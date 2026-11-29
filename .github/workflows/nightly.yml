@@ -1,0 +1,132 @@
+name: nightly
+
+# What a push does not wait for: source coverage, the whole-corpus sweeps on
+# Windows, and macOS. Each is a distinct shape (an instrumented recompile, a
+# long native run, a platform that is not a release target), so none of them
+# gates a merge; a red run here is read the next morning.
+
+on:
+  schedule:
+    - cron: '0 3 * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: nightly
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: 1
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+
+permissions:
+  contents: read
+  # The CI image is a private package of this repository.
+  packages: read
+
+defaults:
+  run:
+    # A container job's default shell is `sh`; the steps use bash.
+    shell: bash
+
+jobs:
+  coverage:
+    # Source-based coverage with cargo-llvm-cov, driven through nextest. sccache
+    # is switched off so instrumented objects never pollute the shared cache.
+    name: coverage
+    runs-on: ubuntu-latest
+    env:
+      # The `sysinfo` sample asserts a non-empty user name, which a container lacks.
+      USER: axle-ci
+    container:
+      image: ghcr.io/axle-lang/axle-ci:latest
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+      # The host's unused toolchains, mounted so a step can delete them (free-disk).
+      volumes:
+        - /usr/share/dotnet:/hostrm/usr_share_dotnet
+        - /usr/local/lib/android:/hostrm/usr_local_lib_android
+        - /opt/ghc:/hostrm/opt_ghc
+        - /opt/hostedtoolcache:/hostrm/opt_hostedtoolcache
+        - /usr/local/.ghcup:/hostrm/usr_local_.ghcup
+        - /usr/share/swift:/hostrm/usr_share_swift
+        - /usr/local/share/chromium:/hostrm/usr_local_share_chromium
+        - /usr/local/share/boost:/hostrm/usr_local_share_boost
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/free-disk
+      - uses: ./.github/actions/setup-rust
+        with:
+          baked: 'true'
+          cache-key: ci-coverage
+      - name: No object cache for the instrumented build
+        run: echo "RUSTC_WRAPPER=" >> "$GITHUB_ENV"
+      - run: cargo llvm-cov clean --workspace
+      # The sample harness links the stdlib, runtime, TLS and reactor archives,
+      # built without instrumentation into target/debug.
+      - run: cargo build -p axle_stdlib -p axle_runtime -p axle_tls -p axle_reactor
+      - name: Run the workspace under instrumentation
+        env:
+          AXLE_LIB_DIR: ${{ github.workspace }}/target/debug
+        run: cargo llvm-cov --no-report --workspace nextest --no-fail-fast
+      - name: Reports
+        run: |
+          cargo llvm-cov report --cobertura --output-path coverage.xml \
+            --ignore-filename-regex '(build\.rs|axle_stdlib_macros)'
+          cargo llvm-cov report --summary-only \
+            --ignore-filename-regex '(build\.rs|axle_stdlib_macros)' | tee summary.txt
+          { echo '### Coverage'; echo '```'; tail -n 5 summary.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: coverage
+          path: coverage.xml
+          retention-days: 7
+
+  windows-sweeps:
+    # The corpus sweeps rebuild every sample at several settings, which is too
+    # long for a push on Windows.
+    name: sweep (windows)
+    runs-on: windows-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-llvm
+      - uses: ./.github/actions/setup-rust
+        with:
+          cache-targets: 'true'
+          cache-key: ci-windows
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: nextest
+      - run: cargo build --workspace
+      - name: The whole-corpus sweeps
+        run: cargo nextest run -p axle_cli --test integration --run-ignored ignored-only --no-fail-fast
+
+  macos:
+    # Not a release target: informational, so a failure never turns the run red.
+    name: tests (macos)
+    runs-on: macos-latest
+    continue-on-error: true
+    timeout-minutes: 90
+    env:
+      # The official LLVM archives are built against libc++, and nothing in the
+      # build asks the linker for it: the C++ runtime symbols of LLVM and of
+      # `lld_shim.cpp` stay undefined. The target-specific variable keeps the
+      # rest of the flags as they are.
+      CARGO_TARGET_AARCH64_APPLE_DARWIN_RUSTFLAGS: -C link-arg=-lc++
+      # The archives target macOS 14; linking at the default 11 floods the log.
+      MACOSX_DEPLOYMENT_TARGET: '14.0'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-llvm
+      - uses: ./.github/actions/setup-rust
+        with:
+          cache-key: ci-macos
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: nextest
+      - run: cargo build --workspace
+      - run: cargo nextest run --workspace --no-fail-fast

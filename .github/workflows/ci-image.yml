@@ -1,0 +1,67 @@
+name: ci-image
+
+# The image the Linux CI jobs run in: LLVM 21 with its static archives and
+# LLD's, both Rust toolchains (the pinned stable and the dated nightly with
+# rust-src), nextest, llvm-cov, cargo-deny, cargo-fuzz, cargo-deb, sccache,
+# debsigs and wixl. The Dockerfile is the one the GitLab pipeline uses
+# (.gitlab/docker/Dockerfile); this builds its `linux` stage, which leaves out
+# the Windows cross layers: a hosted runner has little free disk and the layers
+# of a job's container come out of it.
+#
+# Why an image and not an install step per job: the LLVM packages take minutes,
+# change between runs of a package mirror, and broke the first runs (a missing
+# Polly archive, a missing LLD archive). Baked once, every job starts with the
+# toolchain it will be checked against.
+#
+# Rebuilt when its inputs change (the Dockerfile, the pinned toolchain) and on
+# demand. The first run of every other workflow needs this one to have finished
+# once: until the image exists, a job that names it cannot start.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.gitlab/docker/**'
+      - 'rust-toolchain.toml'
+      - '.github/workflows/ci-image.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: ci-image
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  linux:
+    name: image · linux
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/free-disk
+      # A registry name is lowercase; the organisation is not.
+      - id: owner
+        run: echo "owner=${GITHUB_REPOSITORY_OWNER,,}" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: .gitlab/docker
+          target: linux
+          push: true
+          tags: |
+            ghcr.io/${{ steps.owner.outputs.owner }}/axle-ci:latest
+            ghcr.io/${{ steps.owner.outputs.owner }}/axle-ci:sha-${{ github.sha }}
+          # Links the package to this repository, which is what lets its jobs
+          # pull it with their own token.
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+          cache-from: type=gha,scope=ci-linux
+          cache-to: type=gha,mode=max,scope=ci-linux

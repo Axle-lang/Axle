@@ -1,0 +1,356 @@
+name: release
+
+# Build, package and publish a release. Mirror of the GitLab build → package →
+# release → publish stages (.gitlab/ci/{build,package,release,publish}.yml).
+#
+# Two entry points:
+#   1. Push a `v*.*.*` tag: the whole pipeline runs against that tag.
+#   2. Run this workflow by hand on `main` ("release:trigger" on GitLab): it
+#      reads [workspace.package].version from Cargo.toml, creates `v$VERSION`
+#      at the current commit and carries on in the same run. A tag pushed with
+#      the workflow's own token does not start a second run, which is what keeps
+#      the two entry points from building twice.
+#
+# Concurrency: the build is the reusable build.yml (the two platforms side by
+# side, three parallel jobs each); the .deb, the .msi and the .vsix are
+# packaged in parallel as soon as their inputs exist; and the GitHub release,
+# the download bucket and the apt repository are published in parallel. One
+# release at a time, never cancelled half way.
+#
+# Secrets (repository settings):
+#   GPG_PRIVATE_KEY, GPG_KEY_ID                signs the .deb
+#   CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID  the download bucket (R2)
+#   APT_HOST, APT_DEPLOY_KEY, APT_HOST_FINGERPRINT  the apt repository host
+# Variable: R2_BUCKET (default `axle-downloads`).
+# A publish job whose secrets are unset is skipped, not failed.
+
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+  workflow_dispatch:
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  # The CI image is a private package of this repository.
+  packages: read
+
+defaults:
+  run:
+    # A container job's default shell is `sh`; the steps use bash (process
+    # substitution, pipefail, [[ ]]).
+    shell: bash
+
+jobs:
+  resolve:
+    name: resolve the tag
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+      version: ${{ steps.tag.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: tag
+        name: Tag name and version
+        run: |
+          set -euo pipefail
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            TAG="${GITHUB_REF_NAME}"
+          else
+            if [ "${GITHUB_REF_NAME}" != "${{ github.event.repository.default_branch }}" ]; then
+              echo "::error::run the manual release from the default branch" >&2
+              exit 1
+            fi
+            VERSION=$(awk '
+              /^\[workspace\.package\]/ { in_section = 1; next }
+              /^\[/                     { in_section = 0 }
+              in_section && /^version[[:space:]]*=/ { gsub(/"/, "", $3); print $3; exit }
+            ' Cargo.toml)
+            [ -n "$VERSION" ] || { echo "::error::no [workspace.package].version in Cargo.toml" >&2; exit 1; }
+            TAG="v$VERSION"
+            # The version must not be released yet: re-releasing one is almost
+            # always a forgotten bump of [workspace.package].version, and the tag
+            # would be refused after the fact. This is the guard CI does not run on
+            # every push, because only here is a tag about to be made.
+            if git ls-remote --tags --exit-code origin "refs/tags/$TAG" >/dev/null 2>&1; then
+              echo "::error::tag $TAG already exists; bump the workspace version first" >&2
+              exit 1
+            fi
+            git config user.name  'Axle CI'
+            git config user.email 'ci-bot@axle-lang.dev'
+            git tag -a "$TAG" "$GITHUB_SHA" -m "Release $TAG (from ${GITHUB_SHA::7} on ${GITHUB_REF_NAME})"
+            git push origin "$TAG"
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: build
+    needs: resolve
+    uses: ./.github/workflows/build.yml
+    with:
+      ref: refs/tags/${{ needs.resolve.outputs.tag }}
+
+  package-deb:
+    name: package · .deb
+    needs: [resolve, build]
+    runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/axle-lang/axle-ci:latest
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+      # The host's unused toolchains, mounted so a step can delete them (free-disk).
+      volumes:
+        - /usr/share/dotnet:/hostrm/usr_share_dotnet
+        - /usr/local/lib/android:/hostrm/usr_local_lib_android
+        - /opt/ghc:/hostrm/opt_ghc
+        - /opt/hostedtoolcache:/hostrm/opt_hostedtoolcache
+        - /usr/local/.ghcup:/hostrm/usr_local_.ghcup
+        - /usr/share/swift:/hostrm/usr_share_swift
+        - /usr/local/share/chromium:/hostrm/usr_local_share_chromium
+        - /usr/local/share/boost:/hostrm/usr_local_share_boost
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ needs.resolve.outputs.tag }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: axle-linux-x64
+          path: artifacts/linux-x64
+      - name: cargo-deb over the prebuilt binaries
+        run: |
+          chmod +x artifacts/linux-x64/axle artifacts/linux-x64/axle-lsp
+          # cargo-deb reads the assets at their canonical workspace path.
+          mkdir -p target/x86_64-unknown-linux-gnu/release
+          cp artifacts/linux-x64/* target/x86_64-unknown-linux-gnu/release/
+          # The .deb version follows the tag, no `-1` suffix: a native package.
+          cargo deb -p axle_cli --target x86_64-unknown-linux-gnu --no-build --no-strip \
+            --deb-version "${{ needs.resolve.outputs.version }}"
+          mkdir -p artifacts/deb
+          mv target/x86_64-unknown-linux-gnu/debian/*.deb artifacts/deb/
+      - name: Sign with the project key
+        env:
+          GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
+          GPG_KEY_ID: ${{ secrets.GPG_KEY_ID }}
+        run: |
+          set -euo pipefail
+          if [ -z "${GPG_PRIVATE_KEY:-}" ] || [ -z "${GPG_KEY_ID:-}" ]; then
+            echo "::warning::GPG_PRIVATE_KEY / GPG_KEY_ID are unset: the .deb is NOT signed"
+            exit 0
+          fi
+          tmp=$(mktemp -d)
+          trap 'rm -rf "$tmp"' EXIT
+          printf '%s' "$GPG_PRIVATE_KEY" > "$tmp/key.raw"
+          # An armored key as is, or `gpg --export-secret-keys --armor | base64 -w0`.
+          if tr -d ' \r\n\t' < "$tmp/key.raw" | head -c 5 | grep -q -- '-----'; then
+            cp "$tmp/key.raw" "$tmp/key.in"
+          else
+            tr -d ' \r\n\t' < "$tmp/key.raw" | base64 -d > "$tmp/key.in"
+          fi
+          gpg --import --batch --yes "$tmp/key.in"
+          debsigs --sign=origin -k "$GPG_KEY_ID" artifacts/deb/*.deb
+          # The signature is a member of the .deb's ar archive.
+          for d in artifacts/deb/*.deb; do
+            ar t "$d" | grep -q '^_gpgorigin$' || { echo "missing _gpgorigin in $d"; exit 1; }
+          done
+      - run: ls -lh artifacts/deb/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: deb
+          path: artifacts/deb/*.deb
+          if-no-files-found: error
+
+  package-msi:
+    name: package · .msi
+    needs: [resolve, build]
+    runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/axle-lang/axle-ci:latest
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+      # The host's unused toolchains, mounted so a step can delete them (free-disk).
+      volumes:
+        - /usr/share/dotnet:/hostrm/usr_share_dotnet
+        - /usr/local/lib/android:/hostrm/usr_local_lib_android
+        - /opt/ghc:/hostrm/opt_ghc
+        - /opt/hostedtoolcache:/hostrm/opt_hostedtoolcache
+        - /usr/local/.ghcup:/hostrm/usr_local_.ghcup
+        - /usr/share/swift:/hostrm/usr_share_swift
+        - /usr/local/share/chromium:/hostrm/usr_local_share_chromium
+        - /usr/local/share/boost:/hostrm/usr_local_share_boost
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ needs.resolve.outputs.tag }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: axle-windows-x64
+          path: artifacts/windows-x64
+      - name: Build the installer
+        run: |
+          # wixl reads the .wxs; the template takes $VERSION without the `v`.
+          export VERSION="${{ needs.resolve.outputs.version }}"
+          envsubst < packaging/windows/axle.wxs.in > packaging/windows/axle.wxs
+          mkdir -p artifacts/msi
+          wixl -v packaging/windows/axle.wxs -o "artifacts/msi/axle-${VERSION}-x86_64.msi"
+          msiinfo tables artifacts/msi/axle-*.msi | head -40
+          ls -lh artifacts/msi/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: msi
+          path: artifacts/msi/*.msi
+          if-no-files-found: error
+
+  package-vsix:
+    name: package · .vsix
+    needs: resolve
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: editors/vscode
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ needs.resolve.outputs.tag }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: editors/vscode/package-lock.json
+      - run: npm ci
+      # `npm run package` runs the `vscode:prepublish` bundle, then `vsce
+      # package` into the fixed filename the download page links to.
+      - run: npm run package
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vsix
+          path: editors/vscode/axle-lang.vsix
+          if-no-files-found: error
+
+  # ── Publish, in parallel ───────────────────────────────────────────────
+
+  release-github:
+    name: release · GitHub
+    needs: [resolve, package-deb, package-msi, package-vsix]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: '{deb,msi,vsix}'
+          path: dist
+          merge-multiple: true
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.resolve.outputs.tag }}
+        run: |
+          cat > notes.md <<NOTES
+          Axle compiler ${TAG}.
+
+          * \`axle_<version>_amd64.deb\`: Debian / Ubuntu (signed when the project key is set)
+          * \`axle-<version>-x86_64.msi\`: Windows installer (unsigned)
+          * \`axle-lang.vsix\`: the VS Code extension
+
+          Each package ships the compiler, the language server and the runtime
+          static libraries needed to produce user binaries.
+          NOTES
+          ls -lh dist
+          gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" \
+            --title "Axle $TAG" --notes-file notes.md --verify-tag
+
+  release-r2:
+    name: release · download bucket
+    needs: [resolve, package-deb, package-msi, package-vsix]
+    runs-on: ubuntu-latest
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      R2_BUCKET: ${{ vars.R2_BUCKET || 'axle-downloads' }}
+    steps:
+      - name: Credentials present?
+        id: creds
+        run: |
+          if [ -n "$CLOUDFLARE_API_TOKEN" ] && [ -n "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::Cloudflare secrets are unset: the download bucket is not updated"
+          fi
+      - uses: actions/download-artifact@v4
+        if: steps.creds.outputs.present == 'true'
+        with:
+          pattern: '{deb,msi,vsix}'
+          path: dist
+          merge-multiple: true
+      - uses: actions/setup-node@v4
+        if: steps.creds.outputs.present == 'true'
+        with:
+          node-version: 22
+      - name: Upload to the stable `latest/` keys
+        if: steps.creds.outputs.present == 'true'
+        run: |
+          set -euo pipefail
+          put() {
+            # $1 = local file, $2 = key under the bucket, $3 = content-type.
+            npx -y wrangler@3 r2 object put "${R2_BUCKET}/$2" --file "$1" --content-type "$3"
+            echo "uploaded $1 -> r2://${R2_BUCKET}/$2"
+          }
+          # These keys must match `artifacts` in web/apps/landing/src/lib/site.ts,
+          # the URLs the download page links to.
+          put "$(ls dist/*.deb | head -n1)" "latest/axle-linux-amd64.deb"    "application/vnd.debian.binary-package"
+          put "$(ls dist/*.msi | head -n1)" "latest/axle-windows-x86_64.msi" "application/x-msi"
+          put "dist/axle-lang.vsix"         "latest/axle-lang.vsix"          "application/octet-stream"
+          printf '{"version":"%s","tag":"%s","files":{"linux":"latest/axle-linux-amd64.deb","windows":"latest/axle-windows-x86_64.msi","vscode":"latest/axle-lang.vsix"}}\n' \
+            "${{ needs.resolve.outputs.version }}" "${{ needs.resolve.outputs.tag }}" > version.json
+          put "version.json" "latest/version.json" "application/json"
+
+  publish-apt:
+    name: publish · apt repository
+    needs: [resolve, package-deb]
+    runs-on: ubuntu-latest
+    env:
+      APT_HOST: ${{ secrets.APT_HOST }}
+      APT_DEPLOY_KEY: ${{ secrets.APT_DEPLOY_KEY }}
+      APT_HOST_FINGERPRINT: ${{ secrets.APT_HOST_FINGERPRINT }}
+    steps:
+      - name: Credentials present?
+        id: creds
+        run: |
+          if [ -n "$APT_HOST" ] && [ -n "$APT_DEPLOY_KEY" ] && [ -n "$APT_HOST_FINGERPRINT" ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::APT secrets are unset: the apt repository is not updated"
+          fi
+      - uses: actions/download-artifact@v4
+        if: steps.creds.outputs.present == 'true'
+        with:
+          name: deb
+          path: dist
+      - name: Hand the signed .deb to the forced command
+        if: steps.creds.outputs.present == 'true'
+        run: |
+          set -euo pipefail
+          DEB=$(ls -1 dist/*.deb | head -n1)
+          # Normalise the key: strip CR, end with a newline, 0600.
+          sed 's/\r$//' <<<"$APT_DEPLOY_KEY" > "$RUNNER_TEMP/apt-deploy.key"
+          chmod 600 "$RUNNER_TEMP/apt-deploy.key"
+          ssh-keygen -y -f "$RUNNER_TEMP/apt-deploy.key" >/dev/null \
+            || { echo "::error::APT_DEPLOY_KEY is not a valid private key"; exit 1; }
+          # Pinned host key: refuse to talk to anything else.
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          echo "$APT_HOST_FINGERPRINT" > ~/.ssh/known_hosts && chmod 600 ~/.ssh/known_hosts
+          # The remote side is a forced command that takes the .deb on stdin;
+          # scp / sftp would be refused.
+          ssh -i "$RUNNER_TEMP/apt-deploy.key" -o BatchMode=yes -o StrictHostKeyChecking=yes \
+            -o UserKnownHostsFile=~/.ssh/known_hosts -o ConnectTimeout=15 \
+            "repo@$APT_HOST" ingest < "$DEB"

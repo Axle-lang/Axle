@@ -1,0 +1,32 @@
+name: Free disk space
+description: >
+  The disk of a hosted Linux runner is one 72 GB volume that is mostly full
+  before the job starts (dotnet, the Android SDK, GHC, the hosted tool cache...),
+  and a debug build of the workspace links LLVM's static archives into every
+  test binary. The linker then dies on a bus error, which is what a
+  memory-mapped output file does when the disk fills. This removes preinstalled
+  software the build never uses.
+
+  A job that runs in a container cannot reach the host's `/usr/share/dotnet`
+  by itself: such a job mounts those directories under `/hostrm` (see the
+  `volumes` of its container), and removing their contents there frees the host.
+
+runs:
+  using: composite
+  steps:
+    - name: Remove unused preinstalled software
+      if: runner.os == 'Linux'
+      shell: bash
+      run: |
+        df -h / | tail -1
+        if [ -d /hostrm ]; then
+          # Inside the job's container: delete through the bind mounts.
+          for d in /hostrm/*; do
+            find "$d" -mindepth 1 -delete 2>/dev/null || true
+          done
+        else
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/share/boost \
+            /opt/hostedtoolcache /usr/local/.ghcup /usr/share/swift /usr/local/share/chromium
+          sudo apt-get clean
+        fi
+        df -h / | tail -1

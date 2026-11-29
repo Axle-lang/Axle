@@ -19,13 +19,31 @@ on:
       - 'crates/5-stdlib/axle_stdlib/axle/**'
       - 'Cargo.toml'
       - '.github/workflows/web.yml'
+  # A pull request builds both sites without deploying: a breaking change fails
+  # before it lands (the GitLab `web:check` gate).
+  pull_request:
+    branches: [main]
+    paths:
+      - 'web/**'
+      - 'docs/**'
+      - 'crates/7-dev/axle_doc/**'
+      - 'crates/5-stdlib/axle_stdlib/axle/**'
+      - 'Cargo.toml'
+      - '.github/workflows/web.yml'
   workflow_dispatch:
+
+# A newer push to a pull request replaces the build in flight; a deploy on main
+# is never cancelled half way.
+concurrency:
+  group: web-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
 
 jobs:
   deploy:
+    name: build and deploy
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -58,13 +76,24 @@ jobs:
       - name: Build
         run: pnpm -r build
 
+      # Without the Cloudflare credentials the sites are built and checked, not
+      # deployed, instead of failing the run on a missing token.
+      - name: Cloudflare credentials present?
+        id: cloudflare
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          if [ -n "$CLOUDFLARE_API_TOKEN" ]; then echo "present=true" >> "$GITHUB_OUTPUT"; else echo "::warning::CLOUDFLARE_API_TOKEN is unset: the sites are built, not deployed"; fi
+
       - name: Deploy landing → axle-landing
+        if: github.event_name != 'pull_request' && steps.cloudflare.outputs.present == 'true'
         run: pnpm dlx wrangler@3 pages deploy apps/landing/build --project-name=axle-landing --branch=main
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
 
       - name: Deploy docs → axle-docs
+        if: github.event_name != 'pull_request' && steps.cloudflare.outputs.present == 'true'
         run: pnpm dlx wrangler@3 pages deploy apps/docs/build --project-name=axle-docs --branch=main
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

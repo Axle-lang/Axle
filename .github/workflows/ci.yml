@@ -1,130 +1,185 @@
 name: CI
 
+# Gate every push and pull request. Mirror of the GitLab `test` stage
+# (.gitlab/ci/test.yml): fmt, guards, clippy, tests, dependency audit. The
+# nightly extras (coverage, macOS, the Windows corpus sweeps) are in
+# nightly.yml. The "version is not released" guard is not here: it is made where
+# the tag is created, in release.yml.
+#
+# What makes it fast, in the order it saves time:
+#
+#   1. A tree that already passed is not tested again. `changes` hashes
+#      everything a verdict depends on and looks that hash up in the Actions
+#      cache; a push whose hash was recorded green by `record` skips every heavy
+#      job. A commit that only moves a document, the ledger or an audit costs
+#      the cheap jobs. A pull request, whose diff is known, also skips what it
+#      cannot change.
+#   2. The test binaries are built once. `build-tests` compiles them into a
+#      nextest archive; the tests run from it in four partitions in parallel, and
+#      each slow corpus sweep gets a runner of its own.
+#   3. What cannot be shared is cached by content. sccache holds the compiled
+#      libraries (it cannot hold a test binary or a build script, which are
+#      linked), rust-cache holds the registry and the third-party artefacts, and
+#      every job of one workflow warms the same caches. Only main writes them.
+#
+# Every Rust job except the Windows one runs in the CI image (ci-image.yml):
+# LLVM, both toolchains and the cargo tools are baked in.
+#
+# A new push to the same pull request or branch cancels the run in flight.
+# `ci-ok` is the one check to require in branch protection: it is red when any
+# job was red or cancelled, and ignores the jobs legitimately skipped.
+
 on:
   push:
     branches: [ main ]
   pull_request:
     branches: [ main ]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 env:
   CARGO_TERM_COLOR: always
   RUST_BACKTRACE: 1
+  # Cargo's own incremental state is useless on a runner that starts empty and
+  # would defeat the object cache.
+  CARGO_INCREMENTAL: 0
+  # Line tables keep backtraces readable and cut the size of every debug
+  # artefact several times: the test binaries link all of LLVM.
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+
+permissions:
+  contents: read
+  # The CI image is a private package of this repository.
+  packages: read
+
+defaults:
+  run:
+    # A container job's default shell is `sh`; the steps use bash (process
+    # substitution, pipefail, [[ ]]).
+    shell: bash
 
 jobs:
-  test:
-    name: Test Suite
-    runs-on: ${{ matrix.os }}
-    strategy:
-      matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+  changes:
+    name: what changed
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      run: ${{ steps.gate.outputs.run }}
+      code: ${{ steps.hash.outputs.code }}
+      deps: ${{ steps.gate.outputs.deps }}
     steps:
       - uses: actions/checkout@v4
-
-      - name: Install Rust
-        uses: dtolnay/rust-toolchain@1.94.1
-
-      - name: Install LLVM (Ubuntu)
-        if: runner.os == 'Linux'
+      - id: filter
+        if: github.event_name == 'pull_request'
+        uses: dorny/paths-filter@v3
+        with:
+          filters: |
+            rust:
+              - 'crates/**'
+              - 'Cargo.toml'
+              - 'Cargo.lock'
+              - 'tools/**'
+              - 'tests/**'
+              - 'rust-toolchain*'
+              - '.cargo/**'
+              - '.github/**'
+              - '.gitlab/docker/**'
+            deps:
+              - 'Cargo.lock'
+              - 'Cargo.toml'
+              - 'crates/*/Cargo.toml'
+              - 'deny.toml'
+      # Everything a verdict of the heavy jobs depends on. A change to a
+      # document, the ledger, an audit or the website leaves it as it was.
+      - id: hash
         run: |
-          wget https://apt.llvm.org/llvm.sh
-          chmod +x llvm.sh
-          sudo ./llvm.sh 21
-          # LLD's static archives are their own package, and the compiler
-          # links LLD rather than spawning it.
-          sudo apt-get install -y liblld-21-dev
-          echo "LLVM_SYS_211_PREFIX=/usr/lib/llvm-21" >> $GITHUB_ENV
-
-      - name: Install LLVM (macOS)
-        if: runner.os == 'macOS'
+          echo "code=${{ hashFiles('crates/**', 'tests/**', 'tools/**', 'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', 'deny.toml', '.cargo/**', '.github/**', '.gitlab/docker/**') }}" >> "$GITHUB_OUTPUT"
+      # Recorded by `record` when a push of this exact tree passed everything.
+      # Main's caches are readable from a pull request.
+      - id: marker
+        uses: actions/cache/restore@v4
+        with:
+          path: .ci-green
+          key: green-${{ steps.hash.outputs.code }}
+          lookup-only: true
+      - id: gate
+        env:
+          EVENT: ${{ github.event_name }}
+          RUST_CHANGED: ${{ steps.filter.outputs.rust }}
+          DEPS_CHANGED: ${{ steps.filter.outputs.deps }}
+          GREEN: ${{ steps.marker.outputs.cache-hit }}
         run: |
-          brew install llvm@21
-          echo "LLVM_SYS_211_PREFIX=$(brew --prefix llvm@21)" >> $GITHUB_ENV
-
-      - name: Install LLVM (Windows)
-        if: runner.os == 'Windows'
-        run: |
-          choco install llvm --version=21.1.8
-          echo "LLVM_SYS_211_PREFIX=C:\Program Files\LLVM" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-          # LLVM 21 is built with libxml2, so `llvm-config --system-libs`
-          # reports `libxml2s.lib` — which the Windows distribution does
-          # not bundle. The symbol is dead-stripped, so a zero-member ar
-          # archive stub satisfies the linker's existence check.
-          "!<arch>`n" | Out-File -NoNewline -Encoding ascii "C:\Program Files\LLVM\lib\libxml2s.lib"
-
-      - name: Build
-        run: cargo build --workspace --verbose
-
-      - name: Run tests
-        run: cargo test --workspace --verbose
-
-      # Three whole-corpus sweeps are `#[ignore]`d so a local `cargo test` stays
-      # quick; CI is where they run.
-      - name: Run the whole-corpus sweeps
-        run: cargo test -p axle_cli --test integration --verbose -- --ignored
-
-      - name: Run doc tests
-        run: cargo test --doc --workspace --verbose
+          run=true
+          deps=true
+          if [ "$GREEN" = "true" ]; then run=false; fi
+          if [ "$EVENT" = "pull_request" ]; then
+            [ "$RUST_CHANGED" = "true" ] || run=false
+            [ "$DEPS_CHANGED" = "true" ] || deps=false
+          fi
+          # A manual run is a request to run.
+          if [ "$EVENT" = "workflow_dispatch" ]; then run=true; deps=true; fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+          echo "deps=$deps" >> "$GITHUB_OUTPUT"
+          echo "heavy jobs: $run (green marker: $GREEN)"
 
   fmt:
-    name: Rustfmt
+    name: rustfmt
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.94.1
       - run: cargo fmt --all -- --check
 
-  clippy:
-    name: Clippy
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@1.94.1
-
-      - name: Install LLVM
-        run: |
-          wget https://apt.llvm.org/llvm.sh
-          chmod +x llvm.sh
-          sudo ./llvm.sh 21
-          # LLD's static archives are their own package, and the compiler
-          # links LLD rather than spawning it.
-          sudo apt-get install -y liblld-21-dev
-          echo "LLVM_SYS_211_PREFIX=/usr/lib/llvm-21" >> $GITHUB_ENV
-
-      - run: cargo clippy --workspace --all-targets -- -D warnings
-
   guards:
-    # Run the full watchdog suite (the authoritative list is the §11
-    # table of .claude/rules/CONVENTIONS.md). Each script enforces one
-    # repo invariant and exits non-zero on a violation, failing the job.
-    # check_platform_cross.sh is skipped here: it needs a Rust toolchain
-    # plus a cross rust-std, and the invariant is already covered by the
-    # test matrix, which builds on ubuntu, macos and windows. The gate is
-    # what gives a developer that answer before a push instead of after.
-    name: Guard scripts
+    # The full watchdog suite (the authoritative list is the §11 table of
+    # .claude/rules/CONVENTIONS.md). Each script enforces one repository
+    # invariant and exits non-zero on a violation. `check_platform_cross.sh` runs
+    # here too: a runner has the Rust toolchain and can install the cross
+    # target, and every `#[cfg(windows)]` arm is otherwise read by nothing until
+    # somebody builds for Windows.
+    name: guard scripts
     runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/axle-lang/axle-ci:latest
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+      # The host's unused toolchains, mounted so a step can delete them (free-disk).
+      volumes:
+        - /usr/share/dotnet:/hostrm/usr_share_dotnet
+        - /usr/local/lib/android:/hostrm/usr_local_lib_android
+        - /opt/ghc:/hostrm/opt_ghc
+        - /opt/hostedtoolcache:/hostrm/opt_hostedtoolcache
+        - /usr/local/.ghcup:/hostrm/usr_local_.ghcup
+        - /usr/share/swift:/hostrm/usr_share_swift
+        - /usr/local/share/chromium:/hostrm/usr_local_share_chromium
+        - /usr/local/share/boost:/hostrm/usr_local_share_boost
     steps:
       - uses: actions/checkout@v4
       # `check_toolchain_llvm_matches.sh` compares the LLVM major each pinned
       # toolchain carries against the one `axle_codegen` links, and a job with
-      # neither installed can only skip — which is how the check the whole gate
-      # exists for becomes silently vacuous. `AXLE_GATE_STRICT` below turns
-      # that skip into a failure, so the two are installed here rather than the
-      # verdict being taken on trust. `--profile minimal`: this reads a version
-      # string, it does not build.
-      - uses: dtolnay/rust-toolchain@1.94.1
-      - name: the staticlib nightly, for the toolchain gate
-        run: rustup toolchain install nightly-2026-01-15 --profile minimal
-      # `check_platform_cross.sh` is the only gate that cannot answer from a
-      # parse: it runs the compiler at another target, so it needs that target's
-      # std. Installed here rather than the gate being skipped by name — a gate
-      # skipped in CI and self-skipping on a developer machine runs nowhere, and
-      # every `#[cfg(windows)]` arm in the runtime and the stdlib is then read by
-      # nothing until somebody builds for Windows.
-      - name: the cross target the platform gate compiles for
-        run: rustup target add x86_64-pc-windows-gnu
+      # neither installed can only skip, which is how the check the whole gate
+      # exists for becomes silently vacuous. `AXLE_GATE_STRICT` turns that skip
+      # into a failure, so the two are installed rather than taken on trust.
+      # `check_platform_cross.sh` compiles the compiler for another target, and
+      # its build scripts link the host's LLVM.
+      - uses: ./.github/actions/setup-rust
+        with:
+          with-nightly: 'true'
+          baked: 'true'
+          cache-key: ci-guards
+      # Every target the gate iterates: in strict mode a missing one is a
+      # failure, not a skip.
+      - name: the cross targets the platform gate compiles for
+        run: rustup target add x86_64-pc-windows-gnu aarch64-unknown-linux-gnu aarch64-pc-windows-msvc
       - name: tools/watchdogs/check_*.sh (full suite)
         env:
-          AXLE_GATE_STRICT: "1"
+          AXLE_GATE_STRICT: '1'
         run: |
           failed=0
           for s in tools/watchdogs/check_*.sh; do
@@ -132,23 +187,367 @@ jobs:
             bash "$s" || failed=1
           done
           exit "$failed"
-      # The step above proves the tree satisfies every gate. It cannot
-      # distinguish a gate that found nothing from a gate that looks for
-      # nothing — the shell gate the lint's `raw-builder-in-codegen` replaces was
-      # green for months over 68 real
-      # violations because rustfmt split the chain its pattern assumed was on
-      # one line. This step is what tells the two apart: each covered gate is
-      # run against a fixture it must reject and one it must accept.
+      # The step above proves the tree satisfies every gate. It cannot tell a
+      # gate that found nothing from a gate that looks for nothing: each covered
+      # gate is run against a fixture it must reject and one it must accept.
       - name: tools/watchdogs/test_watchdogs.sh (the gates guard something)
         run: bash tools/watchdogs/test_watchdogs.sh
-
-      # The same apparatus, pointed at the documentation trees: every link,
-      # repository path, `file.rs:120` citation and closed-namespace name in
-      # .claude/docs/ and docs/ resolves. Run explicitly as well as through
-      # the workspace tests, so a failure names the docs rather than arriving
-      # as one red test among hundreds.
+      # Every link, repository path, `file.rs:120` citation and closed-namespace
+      # name in .claude/docs/ and docs/ resolves. Run explicitly as well as
+      # through the workspace tests, so a failure names the docs rather than
+      # arriving as one red test among hundreds.
       - name: axle_doccheck (the docs still say true things)
         run: cargo run -p axle_doccheck
-
       - name: axle_internal_lint (the CONVENTIONS invariants, on the syntax tree)
         run: cargo run -p axle_internal_lint
+      - name: Compile cache statistics
+        if: always()
+        run: sccache --show-stats || true
+
+  clippy:
+    name: clippy
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/axle-lang/axle-ci:latest
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+      # The host's unused toolchains, mounted so a step can delete them (free-disk).
+      volumes:
+        - /usr/share/dotnet:/hostrm/usr_share_dotnet
+        - /usr/local/lib/android:/hostrm/usr_local_lib_android
+        - /opt/ghc:/hostrm/opt_ghc
+        - /opt/hostedtoolcache:/hostrm/opt_hostedtoolcache
+        - /usr/local/.ghcup:/hostrm/usr_local_.ghcup
+        - /usr/share/swift:/hostrm/usr_share_swift
+        - /usr/local/share/chromium:/hostrm/usr_local_share_chromium
+        - /usr/local/share/boost:/hostrm/usr_local_share_boost
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/free-disk
+      - uses: ./.github/actions/setup-rust
+        with:
+          baked: 'true'
+          cache-key: ci-clippy
+      # The whole target graph on every run, pull requests included: a warning
+      # in test or bench code must fail the change that introduces it, not slip
+      # to the run after it has landed. `-D warnings` makes every lint a hard
+      # failure.
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Compile cache statistics
+        if: always()
+        run: sccache --show-stats || true
+
+  build-tests-linux:
+    name: build the tests (linux)
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/axle-lang/axle-ci:latest
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+      # The host's unused toolchains, mounted so a step can delete them (free-disk).
+      volumes:
+        - /usr/share/dotnet:/hostrm/usr_share_dotnet
+        - /usr/local/lib/android:/hostrm/usr_local_lib_android
+        - /opt/ghc:/hostrm/opt_ghc
+        - /opt/hostedtoolcache:/hostrm/opt_hostedtoolcache
+        - /usr/local/.ghcup:/hostrm/usr_local_.ghcup
+        - /usr/share/swift:/hostrm/usr_share_swift
+        - /usr/local/share/chromium:/hostrm/usr_local_share_chromium
+        - /usr/local/share/boost:/hostrm/usr_local_share_boost
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/free-disk
+      - uses: ./.github/actions/setup-rust
+        with:
+          baked: 'true'
+          cache-targets: 'true'
+          cache-key: ci-tests
+      # The sample harness links each sample against the standalone stdlib,
+      # runtime, TLS and reactor archives; a test build emits only rlibs.
+      - name: The four staticlibs
+        run: cargo build -p axle_stdlib -p axle_runtime -p axle_tls -p axle_reactor
+      - name: The test binaries
+        run: cargo nextest archive --workspace --archive-file nextest-archive.tar.zst
+      - name: Gather
+        run: |
+          mkdir -p libs
+          cp target/debug/libaxle_stdlib.a target/debug/libaxle_runtime.a \
+             target/debug/libaxle_tls.a target/debug/libaxle_reactor.a libs/
+          ls -lh nextest-archive.tar.zst libs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tests-build
+          path: |
+            nextest-archive.tar.zst
+            libs
+          if-no-files-found: error
+          # The archive is already compressed.
+          compression-level: 0
+          retention-days: 1
+      - name: Compile cache statistics
+        if: always()
+        run: sccache --show-stats || true
+
+  tests-linux:
+    name: tests (linux, ${{ matrix.partition }}/4)
+    needs: [changes, build-tests-linux]
+    runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/axle-lang/axle-ci:latest
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+      # The host's unused toolchains, mounted so a step can delete them (free-disk).
+      volumes:
+        - /usr/share/dotnet:/hostrm/usr_share_dotnet
+        - /usr/local/lib/android:/hostrm/usr_local_lib_android
+        - /opt/ghc:/hostrm/opt_ghc
+        - /opt/hostedtoolcache:/hostrm/opt_hostedtoolcache
+        - /usr/local/.ghcup:/hostrm/usr_local_.ghcup
+        - /usr/share/swift:/hostrm/usr_share_swift
+        - /usr/local/share/chromium:/hostrm/usr_local_share_chromium
+        - /usr/local/share/boost:/hostrm/usr_local_share_boost
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        partition: [1, 2, 3, 4]
+    env:
+      # std/sysinfo::username() reads $USER and the `sysinfo` sample asserts a
+      # non-empty name, which a container lacks.
+      USER: axle-ci
+    steps:
+      - uses: actions/checkout@v4
+      # The extracted debug archive alone outgrows a hosted runner's free space.
+      - uses: ./.github/actions/free-disk
+      - uses: actions/download-artifact@v4
+        with:
+          name: tests-build
+      - name: Run a quarter of the tests
+        env:
+          AXLE_LIB_DIR: ${{ github.workspace }}/libs
+        run: |
+          cargo nextest run --archive-file nextest-archive.tar.zst \
+            --extract-to "$GITHUB_WORKSPACE" --extract-overwrite --workspace-remap "$GITHUB_WORKSPACE" \
+            --no-fail-fast --partition count:${{ matrix.partition }}/4
+
+  sweeps-linux:
+    # The whole-corpus sweeps are `#[ignore]`d so a local run stays quick. Each
+    # rebuilds the corpus at several settings, so each gets its own runner:
+    # together they cost as much as the slowest.
+    name: sweep (linux, ${{ matrix.sweep }})
+    needs: [changes, build-tests-linux]
+    runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/axle-lang/axle-ci:latest
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+      # The host's unused toolchains, mounted so a step can delete them (free-disk).
+      volumes:
+        - /usr/share/dotnet:/hostrm/usr_share_dotnet
+        - /usr/local/lib/android:/hostrm/usr_local_lib_android
+        - /opt/ghc:/hostrm/opt_ghc
+        - /opt/hostedtoolcache:/hostrm/opt_hostedtoolcache
+        - /usr/local/.ghcup:/hostrm/usr_local_.ghcup
+        - /usr/share/swift:/hostrm/usr_share_swift
+        - /usr/local/share/chromium:/hostrm/usr_local_share_chromium
+        - /usr/local/share/boost:/hostrm/usr_local_share_boost
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        sweep:
+          - alloc_balanced
+          - check_build_agreement
+          - codegen_unit_equivalence
+          - opt_floor_equivalence
+    env:
+      USER: axle-ci
+    steps:
+      - uses: actions/checkout@v4
+      # The extracted debug archive alone outgrows a hosted runner's free space.
+      - uses: ./.github/actions/free-disk
+      - uses: actions/download-artifact@v4
+        with:
+          name: tests-build
+      - name: Run one sweep
+        env:
+          AXLE_LIB_DIR: ${{ github.workspace }}/libs
+        run: |
+          cargo nextest run --archive-file nextest-archive.tar.zst \
+            --extract-to "$GITHUB_WORKSPACE" --extract-overwrite --workspace-remap "$GITHUB_WORKSPACE" \
+            --run-ignored ignored-only --no-fail-fast \
+            -E 'package(axle_cli) and test(${{ matrix.sweep }})'
+
+  doc-tests-linux:
+    # nextest does not run doc tests.
+    name: doc tests (linux)
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/axle-lang/axle-ci:latest
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+      # The host's unused toolchains, mounted so a step can delete them (free-disk).
+      volumes:
+        - /usr/share/dotnet:/hostrm/usr_share_dotnet
+        - /usr/local/lib/android:/hostrm/usr_local_lib_android
+        - /opt/ghc:/hostrm/opt_ghc
+        - /opt/hostedtoolcache:/hostrm/opt_hostedtoolcache
+        - /usr/local/.ghcup:/hostrm/usr_local_.ghcup
+        - /usr/share/swift:/hostrm/usr_share_swift
+        - /usr/local/share/chromium:/hostrm/usr_local_share_chromium
+        - /usr/local/share/boost:/hostrm/usr_local_share_boost
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/free-disk
+      - uses: ./.github/actions/setup-rust
+        with:
+          baked: 'true'
+          cache-targets: 'true'
+          cache-key: ci-doctests
+      - run: cargo test --doc --workspace
+      - name: Compile cache statistics
+        if: always()
+        run: sccache --show-stats || true
+
+  build-tests-windows:
+    # Built natively: GitLab only cross-compiles Windows. This also compiles
+    # `axle_codegen_kernel/lld_shim.cpp` with the Windows C++ front end. The
+    # tests then run from the archive in four partitions, as on Linux. The slow
+    # corpus sweeps run in nightly.yml.
+    name: build the tests (windows)
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-llvm
+      - uses: ./.github/actions/setup-rust
+        with:
+          cache-targets: 'true'
+          cache-key: ci-windows
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: nextest
+      # A test build emits only rlibs; the sample harness links each sample
+      # against the standalone staticlibs.
+      - name: The four staticlibs
+        run: cargo build -p axle_stdlib -p axle_runtime -p axle_tls -p axle_reactor
+      - name: The test binaries
+        run: cargo nextest archive --workspace --archive-file nextest-archive.tar.zst
+      - name: Gather
+        run: |
+          mkdir -p libs
+          cp target/debug/axle_stdlib.lib target/debug/axle_runtime.lib              target/debug/axle_tls.lib target/debug/axle_reactor.lib libs/
+          ls -l nextest-archive.tar.zst libs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tests-build-windows
+          path: |
+            nextest-archive.tar.zst
+            libs
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+      - name: Compile cache statistics
+        if: always()
+        run: sccache --show-stats || true
+
+  tests-windows:
+    name: tests (windows, ${{ matrix.partition }}/4)
+    needs: [changes, build-tests-windows]
+    runs-on: windows-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        partition: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v4
+      # Linking a sample needs the SDK path the cargo configuration names.
+      - uses: ./.github/actions/setup-llvm
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: nextest
+      - uses: actions/download-artifact@v4
+        with:
+          name: tests-build-windows
+      - name: Run a quarter of the tests
+        env:
+          AXLE_LIB_DIR: ${{ github.workspace }}/libs
+        run: |
+          cargo nextest run --archive-file nextest-archive.tar.zst             --extract-to "$GITHUB_WORKSPACE" --extract-overwrite --workspace-remap "$GITHUB_WORKSPACE"             --no-fail-fast --partition count:${{ matrix.partition }}/4
+
+  deny:
+    # Dependency hygiene: RustSec advisories, yanked crates, licences, sources.
+    # Configured in deny.toml. A pull request runs it only when a manifest or
+    # deny.toml changed; main and the nightly run always, so a drifted advisory
+    # database still fails loudly.
+    name: cargo deny
+    needs: changes
+    if: needs.changes.outputs.deps == 'true'
+    runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/axle-lang/axle-ci:latest
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+      # The host's unused toolchains, mounted so a step can delete them (free-disk).
+      volumes:
+        - /usr/share/dotnet:/hostrm/usr_share_dotnet
+        - /usr/local/lib/android:/hostrm/usr_local_lib_android
+        - /opt/ghc:/hostrm/opt_ghc
+        - /opt/hostedtoolcache:/hostrm/opt_hostedtoolcache
+        - /usr/local/.ghcup:/hostrm/usr_local_.ghcup
+        - /usr/share/swift:/hostrm/usr_share_swift
+        - /usr/local/share/chromium:/hostrm/usr_local_share_chromium
+        - /usr/local/share/boost:/hostrm/usr_local_share_boost
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo deny --all-features check advisories licenses bans sources
+
+  record:
+    # Records that this exact tree passed every gate, so a later push of the
+    # same tree skips the heavy jobs. Only a push to main records.
+    name: record the green tree
+    needs: [changes, fmt, guards, deny, clippy, build-tests-linux, tests-linux, sweeps-linux, doc-tests-linux, build-tests-windows, tests-windows]
+    if: >-
+      github.event_name == 'push' && needs.changes.outputs.run == 'true' &&
+      !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "${{ needs.changes.outputs.code }}" > .ci-green
+      - uses: actions/cache/save@v4
+        with:
+          path: .ci-green
+          key: green-${{ needs.changes.outputs.code }}
+
+  ci-ok:
+    name: ci-ok
+    needs: [changes, fmt, guards, deny, clippy, build-tests-linux, tests-linux, sweeps-linux, doc-tests-linux, build-tests-windows, tests-windows]
+    # Always runs, so a failed or cancelled dependency turns it red instead of
+    # leaving it skipped.
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Every job passed or was legitimately skipped
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          echo "$NEEDS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
+          if echo "$NEEDS" | jq -e 'to_entries | any(.value.result == "failure" or .value.result == "cancelled")' >/dev/null; then
+            exit 1
+          fi

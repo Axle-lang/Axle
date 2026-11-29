@@ -44,10 +44,11 @@ fi
 
 # Files whose build lines are allowed to name a strict subset of the set,
 # each with the reason the line does not link anything.
-#   .gitlab/ci/fuzz.yml — wants only the two build.rs producers of *_meta.bin
-#                         seeds; it never links a program.
+#   .gitlab/ci/fuzz.yml, .github/workflows/fuzz.yml — want only the two build.rs
+#                         producers of *_meta.bin seeds; they never link a program.
 ALLOWLIST=(
     ".gitlab/ci/fuzz.yml"
+    ".github/workflows/fuzz.yml"
 )
 
 is_allowed() {

@@ -1,0 +1,61 @@
+name: Set up Rust
+description: >
+  The repository toolchain (the pin in rust-toolchain.toml) and, when asked,
+  the dated nightly that builds the four staticlibs with -Zbuild-std. The two
+  must share one LLVM; tools/watchdogs/check_toolchain_llvm_matches.sh holds
+  that, so a bump of either is a bump of both.
+
+  Compile cache: sccache, content-addressed (a hash of the source and the
+  flags), stored in the GitHub Actions cache. It is the same design as the
+  GitLab pipeline's, and the reason is the same: a hosted runner starts empty,
+  so cargo's own `target/` and its incremental state are not there, and a
+  restored `target/` would carry stale fingerprints. An object cache keyed by
+  content cannot go stale, and every parallel job of one workflow warms it for
+  the others. The cargo registry is restored separately.
+
+inputs:
+  with-nightly:
+    description: Also install the staticlib nightly with rust-src.
+    required: false
+    default: 'false'
+  baked:
+    description: The toolchains are already in the job's container image.
+    required: false
+    default: 'false'
+  cache-targets:
+    description: >
+      Also cache the third-party artefacts of `target/` (rust-cache prunes the
+      workspace's own crates, which sccache holds), for the jobs that link
+      binaries sccache cannot store.
+    required: false
+    default: 'false'
+  cache-key:
+    description: Registry cache shared by the jobs that build the same artefacts.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - uses: dtolnay/rust-toolchain@1.94.1
+      if: inputs.baked != 'true'
+    - name: the staticlib nightly
+      if: inputs.with-nightly == 'true' && inputs.baked != 'true'
+      shell: bash
+      run: rustup toolchain install nightly-2026-01-15 --profile minimal --component rust-src
+    - uses: mozilla-actions/sccache-action@v0.0.9
+    - name: Route rustc through sccache
+      shell: bash
+      run: |
+        echo "RUSTC_WRAPPER=sccache" >> "$GITHUB_ENV"
+        echo "SCCACHE_GHA_ENABLED=true" >> "$GITHUB_ENV"
+        # Bounded on disk, quiet in the log; the stats step of each job says
+        # whether the cache did its work.
+        echo "SCCACHE_CACHE_SIZE=2G" >> "$GITHUB_ENV"
+        echo "SCCACHE_LOG=warn" >> "$GITHUB_ENV"
+    - uses: Swatinem/rust-cache@v2
+      with:
+        shared-key: ${{ inputs.cache-key }}
+        # Only the default branch and tags write the cache, so a pull request
+        # never evicts what the release build restores.
+        cache-targets: ${{ inputs.cache-targets }}
+        save-if: ${{ github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/') }}

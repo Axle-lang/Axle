@@ -1,60 +1,167 @@
 name: benchmarks
 
-# Produces REAL benchmark data: builds the axle compiler (LLVM 21),
-# runs `axle bench --compare cpp,rust` over the corpus in
-# tests/bench/<name>/<stem>.axle (each with sibling <stem>.cpp / .rs;
-# a missing comparison source is skipped with a warning), normalises the
-# BenchReport JSON with gen-bench, and commits the refreshed
-# benchmarks.json. http_server is excluded — it is a long-running server
-# benchmark, not a one-shot exec bench.
+# Produces REAL benchmark data: builds the compiler once, benches the corpus in
+# tests/bench/<category>/<stem>.axle with `axle bench --compare cpp,rust`
+# (each program has sibling <stem>.cpp / .rs; a missing comparison source is
+# skipped with a warning), normalises the BenchReport JSON with gen-bench and
+# commits the refreshed benchmarks.json. http_server is excluded: it is a
+# long-running server benchmark, not a one-shot exec bench.
+# Mirror of the `web:bench` job in .gitlab/ci/web.yml; this is the scheduled
+# one, GitLab's is manual, so two commits never race onto benchmarks.json.
 #
-# Heavy + machine-dependent, so it runs on demand / on a schedule —
-# never on every push. The committed benchmarks.json is the sample until
-# this first runs.
+# Concurrency, and what it may not touch:
+#   * the compiler and the four staticlibs are built ONCE, by `build`;
+#   * every category then runs on its own runner, in parallel (`bench`), which
+#     is what turns a multi-hour serial corpus into the length of the slowest
+#     category;
+#   * `publish` merges the per-program JSON and commits once.
+# A program is always benched against its C++ and Rust siblings on the SAME
+# runner, one after the other, so a ratio never compares two machines and no
+# two measurements share a CPU. Absolute times still vary between runners, as
+# they varied between weeks on one machine; the page states ratios.
+#
+# Heavy and machine-dependent, so it runs on demand or on a schedule, never on
+# every push. The committed benchmarks.json is the placeholder until it runs.
 
 on:
   workflow_dispatch:
   schedule:
     - cron: '0 6 * * 1' # weekly, Monday 06:00 UTC
 
+# Two benchmark runs would race on the same commit; the second waits.
+concurrency:
+  group: benchmarks
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+
 permissions:
   contents: write
+  # The CI image is a private package of this repository.
+  packages: read
+
+defaults:
+  run:
+    # A container job's default shell is `sh`; the steps use bash (process
+    # substitution, pipefail, [[ ]]).
+    shell: bash
 
 jobs:
-  bench:
+  plan:
+    name: plan
     runs-on: ubuntu-latest
+    outputs:
+      categories: ${{ steps.list.outputs.categories }}
     steps:
       - uses: actions/checkout@v4
-
-      - name: Install LLVM 21 + compare toolchains
-        # clang-21 builds the C++ comparison; build-essential covers the
-        # C variants. No hyperfine — axle_bench does its own timing.
+      - id: list
+        name: One matrix entry per category directory
         run: |
-          sudo apt-get update
-          sudo apt-get install -y llvm-21 llvm-21-dev lld-21 liblld-21-dev clang-21 build-essential
-          echo "LLVM_SYS_211_PREFIX=/usr/lib/llvm-21" >> "$GITHUB_ENV"
+          categories=$(find tests/bench -mindepth 1 -maxdepth 1 -type d -not -name http_server -printf '%f\n' | sort \
+            | jq -R . | jq -sc .)
+          echo "categories=$categories" >> "$GITHUB_OUTPUT"
+          echo "$categories"
 
-      - uses: dtolnay/rust-toolchain@1.94.1
-      - uses: Swatinem/rust-cache@v2
-
-      - name: Build the compiler
-        # `axle bench` links each program AOT against the stdlib + runtime +
-        # TLS staticlibs, so they must sit next to the `axle` binary in
-        # target/release/. Building -p axle_cli alone produces only the
-        # compiler — every bench then fails with "libaxle_stdlib.a not found".
+  build:
+    name: build the compiler once
+    runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/axle-lang/axle-ci:latest
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+      # The host's unused toolchains, mounted so a step can delete them (free-disk).
+      volumes:
+        - /usr/share/dotnet:/hostrm/usr_share_dotnet
+        - /usr/local/lib/android:/hostrm/usr_local_lib_android
+        - /opt/ghc:/hostrm/opt_ghc
+        - /opt/hostedtoolcache:/hostrm/opt_hostedtoolcache
+        - /usr/local/.ghcup:/hostrm/usr_local_.ghcup
+        - /usr/share/swift:/hostrm/usr_share_swift
+        - /usr/local/share/chromium:/hostrm/usr_local_share_chromium
+        - /usr/local/share/boost:/hostrm/usr_local_share_boost
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/free-disk
+      - uses: ./.github/actions/setup-rust
+        with:
+          baked: 'true'
+          cache-key: bench-build
+      # `axle bench` links each program AOT against the stdlib, runtime, TLS and
+      # reactor staticlibs, which sit next to the `axle` binary in
+      # target/release/. Building -p axle_cli alone produces only the compiler:
+      # every bench would then fail with "libaxle_stdlib.a not found".
+      - name: Build the compiler and its staticlibs
         run: cargo build --release -p axle_cli -p axle_stdlib -p axle_runtime -p axle_tls -p axle_reactor
+      - name: Compile cache statistics
+        if: always()
+        run: sccache --show-stats || true
+      - name: Collect
+        run: |
+          mkdir -p bench-toolchain
+          cp target/release/axle bench-toolchain/
+          cp target/release/libaxle_stdlib.a target/release/libaxle_runtime.a \
+             target/release/libaxle_tls.a target/release/libaxle_reactor.a bench-toolchain/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bench-toolchain
+          path: bench-toolchain/
+          if-no-files-found: error
+          retention-days: 1
 
-      - name: Run the benchmark corpus
+  bench:
+    name: bench · ${{ matrix.category }}
+    needs: [plan, build]
+    runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/axle-lang/axle-ci:latest
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+      # The host's unused toolchains, mounted so a step can delete them (free-disk).
+      volumes:
+        - /usr/share/dotnet:/hostrm/usr_share_dotnet
+        - /usr/local/lib/android:/hostrm/usr_local_lib_android
+        - /opt/ghc:/hostrm/opt_ghc
+        - /opt/hostedtoolcache:/hostrm/opt_hostedtoolcache
+        - /usr/local/.ghcup:/hostrm/usr_local_.ghcup
+        - /usr/share/swift:/hostrm/usr_share_swift
+        - /usr/local/share/chromium:/hostrm/usr_local_share_chromium
+        - /usr/local/share/boost:/hostrm/usr_local_share_boost
+    timeout-minutes: 240
+    strategy:
+      # One category failing to build must not discard the others.
+      fail-fast: false
+      matrix:
+        category: ${{ fromJSON(needs.plan.outputs.categories) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/free-disk
+      # `--compare cpp` builds with the clang-21 and `--compare rust` uses the
+      # rustc, both baked into the CI image.
+      - uses: actions/download-artifact@v4
+        with:
+          name: bench-toolchain
+          path: bench-toolchain
+      - name: Put the toolchain where `axle bench` looks for it
+        run: |
+          mkdir -p target/release
+          cp bench-toolchain/* target/release/
+          chmod +x target/release/axle
+      - name: Bench the category, one program at a time
+        env:
+          CATEGORY: ${{ matrix.category }}
         run: |
           mkdir -p web/bench-input
-          # One JSON per program, keyed by the .axle stem (unique across
-          # the corpus). http_server is skipped (long-running server).
+          # One JSON per program, keyed by the .axle stem (unique across the
+          # corpus). A broken program warns and is skipped so the rest still
+          # populate the page.
           while IFS= read -r f; do
             name="$(basename "${f%.axle}")"
-            echo "benching $name ($f)"
-            # A broken program must not abort the whole corpus (the step
-            # runs under `set -e`); warn and move on so the rest still
-            # populate the page.
+            echo "::group::benching $name ($f)"
             # --target-cpu native: C++ and Rust are always built for the host
             # (-march=native), so Axle is too, or the ratio measures the
             # instruction set rather than the compiler.
@@ -64,31 +171,60 @@ jobs:
               echo "::warning::axle bench failed for $name — skipped"
               rm -f "web/bench-input/$name.json"
             fi
-          done < <(find tests/bench -name '*.axle' -not -path '*/http_server/*' | sort)
+            echo "::endgroup::"
+          done < <(find "tests/bench/$CATEGORY" -name '*.axle' | sort)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bench-json-${{ matrix.category }}
+          path: web/bench-input/*.json
+          if-no-files-found: warn
+          retention-days: 1
 
+  publish:
+    name: publish benchmarks.json
+    needs: bench
+    # A category that failed outright still lets the others be published.
+    if: ${{ !cancelled() && needs.bench.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # `git pull --rebase` and a push need the history, not a depth-1 clone.
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: bench-json-*
+          path: web/bench-input
+          merge-multiple: true
       - uses: pnpm/action-setup@v4
         with:
           version: 10
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24
           cache: pnpm
           cache-dependency-path: web/pnpm-lock.yaml
-
+      - name: At least one program was measured
+        run: |
+          count=$(ls web/bench-input/*.json 2>/dev/null | wc -l)
+          echo "$count benchmark reports"
+          [ "$count" -gt 0 ] || { echo "::error::no benchmark report was produced"; exit 1; }
       - name: Normalise → benchmarks.json
         working-directory: web
         run: |
+          ls bench-input | wc -l
           pnpm install --frozen-lockfile
           pnpm gen:bench
-
-      - name: Commit refreshed benchmarks
+      - name: Commit the refreshed benchmarks
         run: |
-          if ! git diff --quiet -- web/apps/landing/src/lib/data/benchmarks.json; then
-            git config user.name  'axle-bench-bot'
-            git config user.email 'bench@axle-lang.dev'
-            git add web/apps/landing/src/lib/data/benchmarks.json
-            git commit -m 'chore(web): refresh benchmarks from axle bench'
-            git push
-          else
+          if git diff --quiet -- web/apps/landing/src/lib/data/benchmarks.json; then
             echo 'benchmarks unchanged'
+            exit 0
           fi
+          git config user.name  'axle-bench-bot'
+          git config user.email 'bench@axle-lang.dev'
+          git add web/apps/landing/src/lib/data/benchmarks.json
+          git commit -m 'chore(web): refresh benchmarks from axle bench'
+          # main may have moved during the run; rebase onto it and push.
+          git pull --rebase origin "${{ github.ref_name }}"
+          git push origin "HEAD:${{ github.ref_name }}"

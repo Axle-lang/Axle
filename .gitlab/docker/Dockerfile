@@ -9,10 +9,15 @@
 # Tagging: `:latest` only. Reproducibility comes from pinning every apt
 # package, every URL hash, and every cargo install version below.
 
-FROM debian:12-slim
+FROM debian:12-slim AS linux
 
+# RUSTUP_HOME and CARGO_HOME are spelled out: a GitHub Actions container job runs
+# with HOME=/github/home, where the default `$HOME/.rustup` would find no
+# toolchain.
 ENV DEBIAN_FRONTEND=noninteractive \
     LANG=C.UTF-8 \
+    RUSTUP_HOME=/root/.rustup \
+    CARGO_HOME=/root/.cargo \
     PATH=/root/.cargo/bin:/usr/local/bin:/usr/bin:/bin
 
 # ── Layer 1: base build tooling + Linux LLVM 21 ─────────────────────
@@ -24,7 +29,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       build-essential pkg-config ca-certificates curl wget xz-utils \
       git make cmake ninja-build \
       gnupg debsigs \
-      gettext-base jq \
+      gettext-base jq zstd \
       libssl-dev zlib1g-dev libxml2-dev \
       libzstd-dev libffi-dev libz3-dev libtinfo-dev libedit-dev \
     && curl -fsSL https://apt.llvm.org/llvm-snapshot.gpg.key \
@@ -130,6 +135,43 @@ RUN cargo install --locked cargo-deb@2.7.0 \
     # without each rebuilding the workspace from scratch.
     && cargo install --locked --version 0.8.2 sccache
 
+# ── Layer 6: msitools for .msi build on Linux ───────────────────────
+# `wixl` (GNOME) parses WiX v3 .wxs and produces a Windows-compatible
+# .msi without requiring a Windows host. `msiinfo` lets the package
+# job spot-check what landed in the produced .msi.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      msitools wixl \
+    && rm -rf /var/lib/apt/lists/*
+
+# ── Sanity: print the toolchain versions at image build time ────────
+# Debian's `llvm-21-dev` ships the versioned `llvm-config-21` on PATH;
+# the unversioned `llvm-config` lives under `$LLVM_SYS_211_PREFIX/bin/`
+# (the path llvm-sys resolves at build time). Test both so a regression
+# in either symlink layout fails fast at image build time.
+RUN rustc --version && cargo --version \
+    && llvm-config-21 --version \
+    && "$LLVM_SYS_211_PREFIX/bin/llvm-config" --version \
+    && cargo deb --version \
+    && cargo xwin --version \
+    && cargo nextest --version \
+    && cargo llvm-cov --version \
+    && cargo deny --version \
+    && cargo "+${NIGHTLY_TOOLCHAIN}" fuzz --version \
+    && sccache --version \
+    && wixl --version
+
+WORKDIR /work
+
+# ════════════════════════════════════════════════════════════════════
+# The `windows` stage adds what only the Windows cross build needs: the
+# target's LLVM static libs and the MSVC CRT / SDK. They are several gigabytes,
+# so they sit in a stage of their own. The GitHub Actions jobs run in the
+# `linux` stage above (a hosted runner has little free disk, and the layers of
+# the image come out of it); a plain `docker build` still ends here, which is
+# the full image the GitLab pipeline uses.
+# ════════════════════════════════════════════════════════════════════
+FROM linux AS windows
+
 # ── Layer 4: Windows LLVM 21 static libs (cross-compile target) ─────
 # llvm-sys 211 needs the LLVM static archives built for the *target*
 # (x86_64-pc-windows-msvc). The official LLVM project releases ship a
@@ -176,30 +218,6 @@ RUN chmod +x /opt/llvm-windows/bin/llvm-config \
 ENV XWIN_CACHE_DIR=/opt/xwin-cache
 RUN xwin --accept-license --cache-dir /opt/xwin-cache splat --output /opt/xwin
 
-# ── Layer 6: msitools for .msi build on Linux ───────────────────────
-# `wixl` (GNOME) parses WiX v3 .wxs and produces a Windows-compatible
-# .msi without requiring a Windows host. `msiinfo` lets the package
-# job spot-check what landed in the produced .msi.
-RUN apt-get update && apt-get install -y --no-install-recommends \
-      msitools wixl \
-    && rm -rf /var/lib/apt/lists/*
-
-# ── Sanity: print the toolchain versions at image build time ────────
-# Debian's `llvm-21-dev` ships the versioned `llvm-config-21` on PATH;
-# the unversioned `llvm-config` lives under `$LLVM_SYS_211_PREFIX/bin/`
-# (the path llvm-sys resolves at build time). Test both so a regression
-# in either symlink layout fails fast at image build time.
-RUN rustc --version && cargo --version \
-    && llvm-config-21 --version \
-    && "$LLVM_SYS_211_PREFIX/bin/llvm-config" --version \
-    && /opt/llvm-windows/bin/llvm-config --version \
-    && cargo deb --version \
-    && cargo xwin --version \
-    && cargo nextest --version \
-    && cargo llvm-cov --version \
-    && cargo deny --version \
-    && cargo "+${NIGHTLY_TOOLCHAIN}" fuzz --version \
-    && sccache --version \
-    && wixl --version
+RUN /opt/llvm-windows/bin/llvm-config --version
 
 WORKDIR /work

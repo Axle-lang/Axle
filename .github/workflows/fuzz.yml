@@ -1,0 +1,119 @@
+name: fuzz
+
+# Coverage-guided cargo-fuzz runs on the front end and the metadata round trip.
+# Mirror of .gitlab/ci/fuzz.yml.
+#
+# Each target is time-bounded by a libfuzzer budget, so the minutes stay
+# bounded; a long session is meant to be run locally by whoever touches the
+# parser, sema or codegen. Weekly, and on demand.
+#
+# Concurrency: the five targets run in parallel, one runner each, and warm one
+# another through the shared sccache (they build the same crates under the same
+# instrumentation). Each target keeps its own corpus in the Actions cache: the
+# corpus is the accumulated reach of every past run, so it is restored, extended
+# by the run, minimised with `cargo fuzz cmin` (a corpus only ever grows on its
+# own), and saved back.
+
+on:
+  schedule:
+    - cron: '30 2 * * 0'
+  workflow_dispatch:
+    inputs:
+      max_total_time:
+        description: libfuzzer time budget per target, in seconds
+        default: '180'
+
+concurrency:
+  group: fuzz
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  # Mirrors the dated nightly tools/build-libs.sh names: bump both together.
+  NIGHTLY_TOOLCHAIN: nightly-2026-01-15
+  FUZZ_DIR: crates/axle_fuzz
+
+permissions:
+  contents: read
+  # The CI image is a private package of this repository.
+  packages: read
+
+defaults:
+  run:
+    # A container job's default shell is `sh`; the steps use bash (process
+    # substitution, pipefail, [[ ]]).
+    shell: bash
+
+jobs:
+  fuzz:
+    name: fuzz · ${{ matrix.target }}
+    runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/axle-lang/axle-ci:latest
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+      # The host's unused toolchains, mounted so a step can delete them (free-disk).
+      volumes:
+        - /usr/share/dotnet:/hostrm/usr_share_dotnet
+        - /usr/local/lib/android:/hostrm/usr_local_lib_android
+        - /opt/ghc:/hostrm/opt_ghc
+        - /opt/hostedtoolcache:/hostrm/opt_hostedtoolcache
+        - /usr/local/.ghcup:/hostrm/usr_local_.ghcup
+        - /usr/share/swift:/hostrm/usr_share_swift
+        - /usr/local/share/chromium:/hostrm/usr_local_share_chromium
+        - /usr/local/share/boost:/hostrm/usr_local_share_boost
+    # Hard backstop in case libfuzzer mis-counts its own budget: the
+    # instrumented build is the long part, the budget itself is minutes.
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        target:
+          - fuzz_lexer
+          - fuzz_parse
+          - fuzz_sema
+          - fuzz_codegen
+          - fuzz_hir_meta_roundtrip
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/free-disk
+      - uses: mozilla-actions/sccache-action@v0.0.9
+      - name: Route rustc through sccache
+        run: |
+          echo "RUSTC_WRAPPER=sccache" >> "$GITHUB_ENV"
+          echo "SCCACHE_GHA_ENABLED=true" >> "$GITHUB_ENV"
+          echo "SCCACHE_CACHE_SIZE=2G" >> "$GITHUB_ENV"
+      # The corpus of this target, newest first.
+      - uses: actions/cache@v4
+        with:
+          path: ${{ env.FUZZ_DIR }}/corpus/${{ matrix.target }}
+          key: fuzz-corpus-${{ matrix.target }}-${{ github.run_id }}
+          restore-keys: fuzz-corpus-${{ matrix.target }}-
+      # `fuzz_hir_meta_roundtrip` seeds from the *_meta.bin the stdlib and
+      # runtime build scripts write; a cold runner has none, so build the two
+      # producers first and the round trip starts from realistic inputs.
+      - name: Seed inputs for the metadata round trip
+        if: matrix.target == 'fuzz_hir_meta_roundtrip'
+        run: cargo build -p axle_stdlib -p axle_runtime
+      - run: bash "$FUZZ_DIR/seed_corpus.sh"
+      - name: Fuzz
+        run: |
+          cargo "+$NIGHTLY_TOOLCHAIN" fuzz run --dev -s none --fuzz-dir "$FUZZ_DIR" "${{ matrix.target }}" -- \
+            -max_total_time="${{ inputs.max_total_time || '180' }}"
+      # Keep the smallest input set that reaches the same coverage, before the
+      # corpus goes back into the cache.
+      - name: Minimise the corpus
+        run: |
+          cargo "+$NIGHTLY_TOOLCHAIN" fuzz cmin --dev -s none --fuzz-dir "$FUZZ_DIR" "${{ matrix.target }}"
+          du -sh "$FUZZ_DIR/corpus/${{ matrix.target }}" || true
+      - name: Compile cache statistics
+        if: always()
+        run: sccache --show-stats || true
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: fuzz-${{ matrix.target }}-${{ github.run_id }}
+          path: ${{ env.FUZZ_DIR }}/artifacts/
+          retention-days: 30

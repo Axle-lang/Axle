@@ -1,0 +1,314 @@
+name: build
+
+# The release artefacts, for Linux and Windows: the compiler, the language
+# server, and the four staticlibs every Axle program is linked against.
+# Mirror of .gitlab/ci/build.yml.
+#
+# GitLab builds Windows from Linux with cargo-xwin and a prebuilt LLVM baked
+# into its CI image. A hosted runner has neither, so Windows is built natively
+# on a windows runner against LLVM 21.1.8: same toolchain, same flags, same
+# artefact set.
+#
+# Concurrency: nothing here is serial that does not have to be. Each platform
+# builds its three outputs as three parallel jobs, because they do not share
+# cargo artefacts (the compiler and the language server use different profiles,
+# the staticlibs use a different toolchain), and the two platforms run side by
+# side. A `bundle` job per platform only collects what they produced.
+
+on:
+  # Called by release.yml for a tag, or run by hand to check that a branch
+  # still builds the whole artefact set. It carries no trigger of its own for a
+  # tag: the release workflow owns that, and builds once.
+  workflow_call:
+    inputs:
+      ref:
+        description: 'Git ref to build (empty means the ref the workflow runs on)'
+        type: string
+        default: ''
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: 'Git ref to build (empty means the selected branch)'
+        type: string
+        default: ''
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: 1
+  CARGO_INCREMENTAL: 0
+  # axle_cli's build script reads this to print a clean `axle X.Y.Z` instead of
+  # `axle X.Y.Z-dev (<sha>)` for the shipped binary.
+  AXLE_RELEASE_BUILD: '1'
+
+permissions:
+  contents: read
+  # The CI image is a private package of this repository.
+  packages: read
+
+defaults:
+  run:
+    # A container job's default shell is `sh`; the steps use bash (process
+    # substitution, pipefail, [[ ]]).
+    shell: bash
+
+jobs:
+  # ── Linux ──────────────────────────────────────────────────────────────
+
+  linux-compiler:
+    name: linux · compiler
+    runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/axle-lang/axle-ci:latest
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+      # The host's unused toolchains, mounted so a step can delete them (free-disk).
+      volumes:
+        - /usr/share/dotnet:/hostrm/usr_share_dotnet
+        - /usr/local/lib/android:/hostrm/usr_local_lib_android
+        - /opt/ghc:/hostrm/opt_ghc
+        - /opt/hostedtoolcache:/hostrm/opt_hostedtoolcache
+        - /usr/local/.ghcup:/hostrm/usr_local_.ghcup
+        - /usr/share/swift:/hostrm/usr_share_swift
+        - /usr/local/share/chromium:/hostrm/usr_local_share_chromium
+        - /usr/local/share/boost:/hostrm/usr_local_share_boost
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/free-disk
+        with:
+          ref: ${{ inputs.ref }}
+      - uses: ./.github/actions/setup-rust
+        with:
+          baked: 'true'
+          cache-key: build-linux-compiler
+      - run: cargo build --release --target x86_64-unknown-linux-gnu --workspace --exclude axle_lsp
+      - name: Compile cache statistics
+        if: always()
+        run: sccache --show-stats || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-compiler
+          path: target/x86_64-unknown-linux-gnu/release/axle
+          if-no-files-found: error
+          retention-days: 1
+
+  linux-lsp:
+    name: linux · language server
+    runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/axle-lang/axle-ci:latest
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+      # The host's unused toolchains, mounted so a step can delete them (free-disk).
+      volumes:
+        - /usr/share/dotnet:/hostrm/usr_share_dotnet
+        - /usr/local/lib/android:/hostrm/usr_local_lib_android
+        - /opt/ghc:/hostrm/opt_ghc
+        - /opt/hostedtoolcache:/hostrm/opt_hostedtoolcache
+        - /usr/local/.ghcup:/hostrm/usr_local_.ghcup
+        - /usr/share/swift:/hostrm/usr_share_swift
+        - /usr/local/share/chromium:/hostrm/usr_local_share_chromium
+        - /usr/local/share/boost:/hostrm/usr_local_share_boost
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/free-disk
+        with:
+          ref: ${{ inputs.ref }}
+      - uses: ./.github/actions/setup-rust
+        with:
+          baked: 'true'
+          cache-key: build-linux-lsp
+      # The language server ships under `release-lsp` (panic = "unwind") so its
+      # `catch_unwind` request guard is live; everything else stays `abort`.
+      - run: cargo build --profile release-lsp --target x86_64-unknown-linux-gnu -p axle_lsp
+      - name: Compile cache statistics
+        if: always()
+        run: sccache --show-stats || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-lsp
+          path: target/x86_64-unknown-linux-gnu/release-lsp/axle-lsp
+          if-no-files-found: error
+          retention-days: 1
+
+  linux-libs:
+    name: linux · staticlibs
+    runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/axle-lang/axle-ci:latest
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+      # The host's unused toolchains, mounted so a step can delete them (free-disk).
+      volumes:
+        - /usr/share/dotnet:/hostrm/usr_share_dotnet
+        - /usr/local/lib/android:/hostrm/usr_local_lib_android
+        - /opt/ghc:/hostrm/opt_ghc
+        - /opt/hostedtoolcache:/hostrm/opt_hostedtoolcache
+        - /usr/local/.ghcup:/hostrm/usr_local_.ghcup
+        - /usr/share/swift:/hostrm/usr_share_swift
+        - /usr/local/share/chromium:/hostrm/usr_local_share_chromium
+        - /usr/local/share/boost:/hostrm/usr_local_share_boost
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/free-disk
+        with:
+          ref: ${{ inputs.ref }}
+      - uses: ./.github/actions/setup-rust
+        with:
+          with-nightly: 'true'
+          baked: 'true'
+          cache-key: build-linux-libs
+      # The staticlibs go through tools/build-libs.sh, not a bare cargo line:
+      # they need the dated nightly for -Zbuild-std, which recompiles `std`
+      # without its panic reporter.
+      - run: AXLE_LIBS_TARGET=x86_64-unknown-linux-gnu tools/build-libs.sh
+      - name: Compile cache statistics
+        if: always()
+        run: sccache --show-stats || true
+      - name: Trim leftover debug info
+        run: strip --strip-unneeded target/x86_64-unknown-linux-gnu/release-libs/libaxle_*.a
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-libs
+          # The whole set: `axle build` refuses to run without any of them, so a
+          # release that ships a subset compiles nothing.
+          path: |
+            target/x86_64-unknown-linux-gnu/release-libs/libaxle_stdlib.a
+            target/x86_64-unknown-linux-gnu/release-libs/libaxle_runtime.a
+            target/x86_64-unknown-linux-gnu/release-libs/libaxle_tls.a
+            target/x86_64-unknown-linux-gnu/release-libs/libaxle_reactor.a
+          if-no-files-found: error
+          retention-days: 1
+
+  linux-bundle:
+    name: linux · bundle
+    needs: [linux-compiler, linux-lsp, linux-libs]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: linux-*
+          path: parts
+          merge-multiple: true
+      - name: Gather
+        run: |
+          mkdir -p artifacts/linux-x64
+          cp parts/* artifacts/linux-x64/
+          chmod +x artifacts/linux-x64/axle artifacts/linux-x64/axle-lsp
+          ls -lh artifacts/linux-x64/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: axle-linux-x64
+          path: artifacts/linux-x64/
+          if-no-files-found: error
+          retention-days: 30
+
+  # ── Windows (native) ───────────────────────────────────────────────────
+
+  windows-compiler:
+    name: windows · compiler
+    runs-on: windows-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+      - uses: ./.github/actions/setup-llvm
+      - uses: ./.github/actions/setup-rust
+        with:
+          cache-key: build-windows-compiler
+      - run: cargo build --release --workspace --exclude axle_lsp
+      - name: Compile cache statistics
+        if: always()
+        run: sccache --show-stats || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-compiler
+          # `axle-toolchain.exe` sits beside `axle.exe`: `axle toolchain install`
+          # runs it to fetch the Windows SDK libraries a machine without Visual
+          # Studio lacks.
+          path: |
+            target/release/axle.exe
+            target/release/axle-toolchain.exe
+          if-no-files-found: error
+          retention-days: 1
+
+  windows-lsp:
+    name: windows · language server
+    runs-on: windows-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+      - uses: ./.github/actions/setup-llvm
+      - uses: ./.github/actions/setup-rust
+        with:
+          cache-key: build-windows-lsp
+      - run: cargo build --profile release-lsp -p axle_lsp
+      - name: Compile cache statistics
+        if: always()
+        run: sccache --show-stats || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-lsp
+          path: target/release-lsp/axle-lsp.exe
+          if-no-files-found: error
+          retention-days: 1
+
+  windows-libs:
+    name: windows · staticlibs
+    runs-on: windows-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+      - uses: ./.github/actions/setup-llvm
+      - uses: ./.github/actions/setup-rust
+        with:
+          with-nightly: 'true'
+          cache-key: build-windows-libs
+      - name: Staticlibs (tools/build-libs.sh)
+        shell: bash
+        run: tools/build-libs.sh
+      - name: Compile cache statistics
+        if: always()
+        run: sccache --show-stats || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-libs
+          path: |
+            target/x86_64-pc-windows-msvc/release-libs/axle_stdlib.lib
+            target/x86_64-pc-windows-msvc/release-libs/axle_runtime.lib
+            target/x86_64-pc-windows-msvc/release-libs/axle_tls.lib
+            target/x86_64-pc-windows-msvc/release-libs/axle_reactor.lib
+          if-no-files-found: error
+          retention-days: 1
+
+  windows-bundle:
+    name: windows · bundle
+    needs: [windows-compiler, windows-lsp, windows-libs]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: windows-*
+          path: parts
+          merge-multiple: true
+      - name: Gather
+        run: |
+          mkdir -p artifacts/windows-x64
+          cp parts/* artifacts/windows-x64/
+          ls -lh artifacts/windows-x64/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: axle-windows-x64
+          path: artifacts/windows-x64/
+          if-no-files-found: error
+          retention-days: 30
