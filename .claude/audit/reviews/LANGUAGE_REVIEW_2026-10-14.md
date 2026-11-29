@@ -1,62 +1,72 @@
-# Revue du langage Axle — ce qu'il reste à faire
+# Axle language review — what remains to be done
 
-Revue faite **du point de vue du développeur qui écrit du Axle tous les jours**. Le déclencheur est
-[smalt](https://github.com/Axle-lang/smalt) — une bibliothèque de Axle (trois backends OS, un
-rasteriseur logiciel, des déclarations `extern "C"`, des blocs `unsafe`, écrite sans binding) — mais
-l'objet de la revue est **le langage**. Le critère, posé par l'auteur : *« aussi agréable que faire
-du TS »*, avec du plus bas niveau là où il faut, et le très-bas-niveau confiné dans `unsafe`.
+> Last review: 2026-11-29
 
-Ce fichier ne garde que ce qui reste à faire. Ce que le code a livré, ce que l'auteur a refusé et
-ce qui était faux a été retiré (`git log`, et [`../decisions/surface-refusals-2026-11.md`](../decisions/surface-refusals-2026-11.md)).
-Chaque action renvoie à l'entrée de ledger qui la porte.
+Review done **from the point of view of the developer who writes Axle every day**. The trigger is [smalt](https://github.com/Axle-lang/smalt) — an Axle library (three OS backends, a software rasterizer, `extern "C"` declarations, `unsafe` blocks, written without bindings) — but the subject of the review is **the language**. The criterion, set by the author: *"as pleasant as writing TS"*, with lower-level code where it is needed, and the very-low-level confined to `unsafe`.
 
-## Fichiers
+This file keeps only what remains to be done. What the code delivered, what the author refused and what was wrong has been removed (`git log`, and [`../decisions/surface-refusals-2026-11.md`](../decisions/surface-refusals-2026-11.md)). Each action points to the ledger entry that carries it.
 
-| Fichier | Contenu |
+## Files
+
+| File | Content |
 |---|---|
-| [`01-syntaxe.md`](LANGUAGE_REVIEW_01_SYNTAXE_2026-10-14.md) | Le tour de la syntaxe : ce qui coûte à écrire, ce qui piège. |
-| [`02-nomenclature-et-chemins.md`](LANGUAGE_REVIEW_02_NOMENCLATURE_2026-10-14.md) | Les mots-clés, les noms de la stdlib, les chemins à raccourcir. |
-| [`03-ce-qui-manque.md`](LANGUAGE_REVIEW_03_MANQUES_2026-10-14.md) | Les manques classés par coût quotidien, chacun avec son bloqueur. |
-| [`04-verbosite-et-redondance.md`](LANGUAGE_REVIEW_04_VERBOSITE_2026-10-14.md) | Ce qui est sur-conçu, redondant, ou payé par l'utilisateur sans le concerner. |
-| [`06-plan-actions.md`](LANGUAGE_REVIEW_06_PLAN_ACTIONS_2026-10-14.md) | Le plan : correctifs, chantiers, décisions. |
-| [`08-exceptions.md`](LANGUAGE_REVIEW_08_EXCEPTIONS_2026-10-14.md) | Le modèle d'erreur : chaînage (`cause`) et conversion à la propagation. |
+| [`01-syntaxe.md`](LANGUAGE_REVIEW_01_SYNTAXE_2026-10-14.md) | The tour of the syntax: what costs to write, what traps. |
+| [`02-nomenclature-et-chemins.md`](LANGUAGE_REVIEW_02_NOMENCLATURE_2026-10-14.md) | Keywords, stdlib names, paths to shorten. |
+| [`03-ce-qui-manque.md`](LANGUAGE_REVIEW_03_MANQUES_2026-10-14.md) | What is missing, ranked by daily cost, each with its blocker. |
+| [`04-verbosite-et-redondance.md`](LANGUAGE_REVIEW_04_VERBOSITE_2026-10-14.md) | What is over-designed, redundant, or paid for by the user without concerning them. |
+| [`06-plan-actions.md`](LANGUAGE_REVIEW_06_PLAN_ACTIONS_2026-10-14.md) | The plan: fixes, workstreams, decisions. |
+| [`08-exceptions.md`](LANGUAGE_REVIEW_08_EXCEPTIONS_2026-10-14.md) | The error model: chaining (`cause`) and conversion at propagation. |
 
-## Ce qui reste, par ordre bénéfice / coût
+## What remains, by benefit / cost
 
-1. **La verbosité des maths.** Pas de surcharge d'opérateurs (`§77`, bloquée par `§5.12`) : `Vec3`
-   s'écrit `a.plus(b).scaled(2.0)` au lieu de `(a + b) * 2.0`. C'est le plus gros écart avec la
-   promesse « aussi agréable que TS » pour un langage de jeu.
-2. **Pas de bloc porteur de valeur** (`§71`) : pas d'`if`-expression ni d'`unsafe`-expression ;
-   le ternaire est le seul recours et il ne compose pas.
-3. **La casse des renommages.** `Task<T>` + `.join()` → `Future<T>` + `await` en 0.16.0, `let`
-   immuable en 0.17.0 : deux ruptures dans la même semaine, et rien n'outille la migration (`§499`).
+1. **The verbosity of maths.** No operator overloading (`§77`, blocked by `§5.12`): `Vec3` is written `a.plus(b).scaled(2.0)` instead of `(a + b) * 2.0`. It is the biggest gap with the promise of "as pleasant as TS" for a game language.
+2. **No value-carrying block** (`§71`): no `if`-expression, nor `unsafe`-expression; the ternary is the only recourse and it does not compose.
+3. **The breakage of renamings.** `Task<T>` + `.join()` → `Future<T>` + `await` in 0.16.0, immutable `let` in 0.17.0: two breaks in the same week, and nothing tools the migration (`§499`).
 
-### Vague A — correctifs, sans chantier
+### Wave A — fixes, no workstream
 
-| Action | Entrée |
+| Action | Entry |
 |---|---|
-| Rendre `of` et `drop` contextuels | `§252`, `§281` |
-| Un `assert` runtime et une primitive d'abandon hors de `ffi/` | `§497` |
+| Make `of` and `drop` contextual | `§252`, `§281` |
+| A runtime `assert` and an abort primitive outside `ffi/` | `§497` |
 
-### Vague B — les leviers de confort
+### Wave B — comfort levers
 
-| Action | Entrée |
+| Action | Entry |
 |---|---|
-| Surcharge d'opérateurs, **après** la détection d'ambiguïté | `§5.12`, `§77` |
-| Bloc porteur de valeur → `if`-expression, `unsafe`-expression | `§71` |
-| Motifs de tuple et de flottant dans `match` | `§112` |
-| Constantes de type : `i32::MIN` au lieu de `math::i32Min()` | `§292` |
-| `Thread` dans le prelude | `§300` |
-| `Exception.cause` et la conversion à la propagation | `§257` |
+| Operator overloading, **after** ambiguity detection | `§5.12`, `§77` |
+| Value-carrying block → `if`-expression, `unsafe`-expression | `§71`, `§869` |
+| Tuple and float patterns in `match` | `§112` |
+| `Thread` in the prelude | `§300` |
+| `Exception.cause` and conversion at propagation | `§257` |
 
-### Vague C — décisions de design
+### Wave C — design decisions
 
-| Sujet | Entrée |
+| Subject | Entry |
 |---|---|
-| Un paramètre est réassignable, pas un `let` | [`06`](LANGUAGE_REVIEW_06_PLAN_ACTIONS_2026-10-14.md) C1 |
-| `drop()` nomme le destructeur, et `drop x;` libère : le même mot pour deux actes | `§297` |
-| Polymorphisme sur `class` : pas de vtable, donc un signal au minimum | [`06`](LANGUAGE_REVIEW_06_PLAN_ACTIONS_2026-10-14.md) C5 |
-| Captures de lambda : scalaires et `Shared<T>`, rien d'autre | `§3.5` |
-| Politique de rupture avant d'écrire la doc « v1 » | `§499` |
-| `@upsert` : un mécanisme interne qui a fui dans la surface publique | `§298` |
-| Familles d'erreurs « proches du bug » non vérifiées | `§301` |
+| A parameter is reassignable, a `let` is not | [`06`](LANGUAGE_REVIEW_06_PLAN_ACTIONS_2026-10-14.md) C1 |
+| `drop()` names the destructor, and `drop x;` releases: the same word for two acts | `§297` |
+| Polymorphism on `class`: no vtable, so a signal at least | [`06`](LANGUAGE_REVIEW_06_PLAN_ACTIONS_2026-10-14.md) C5 |
+| Lambda captures: scalars and `Shared<T>`, nothing else | `§3.5` |
+| Breaking-change policy before writing the "v1" doc | `§499` |
+| `@upsert`: an internal mechanism that leaked into the public surface | `§298` |
+| "Close-to-bug" error families, not verified | `§301` |
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in | Ledger |
+|---|---|---|---|
+| Operator overloading (after the ambiguity check) | Not started | sema operator typing | `§77` (blocked by `§5.12`) |
+| Value-carrying block: `if`-expression, `unsafe`-expression | Not started | parser expression forms, then AST / HIR | `§71`, `§869` |
+| Tuple and float patterns in `match` | Not started | `axle_hir` pattern model (only int, bool, char and string literals today) | `§112` |
+| `Thread` in the prelude | Not started | prelude policy | `§300` |
+| `Exception.cause` and conversion at propagation | Not started | `axle_stdlib` `lang` exception classes | `§257` |
+| Make `of` and `drop` contextual | Not started | lexer keywords | `§252`, `§281` |
+| Runtime `assert` and abort primitive outside `ffi/` | Not started | runtime and stdlib | `§497` |
+| Breaking-change policy and migration tooling | Not started | release process | `§499` |
+| `drop()` versus `drop x;` (one word, two acts) | Not started | design decision | `§297` |
+| `@upsert` leaked into the public surface | Not started | annotation surface | `§298` |
+| Close-to-bug error families | Not started | design decision | `§301` |
+| Lambda captures (scalars and `Shared<T>` only) | Not started | lambda capture model | `§3.5` |
+| Parameter reassignability | Not started | design decision (see 06 C1) | none, see [`06`](LANGUAGE_REVIEW_06_PLAN_ACTIONS_2026-10-14.md) |
+| Polymorphism on `class` without a vtable | Not started | design decision (see 06 C5) | none, see [`06`](LANGUAGE_REVIEW_06_PLAN_ACTIONS_2026-10-14.md) |

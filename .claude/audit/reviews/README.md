@@ -1,55 +1,35 @@
-# `reviews/` — le langage vu depuis un projet qui s'en sert
+# `reviews/` — the language, seen from a project that uses it
 
-Une review était écrite **depuis l'extérieur du compilateur** : quelqu'un avait écrit des milliers de
-lignes d'Axle et racontait ce que ça lui avait coûté. C'est la seule source du dossier `audit/` qui ne
-venait pas de la lecture de `crates/`, et c'est aussi ce qui la rendait fragile : **la parole d'une
-review ne compte pas, le fichier qu'elle cite compte.** Sur les 31 constats de la review vue depuis
-smalt, 11 étaient faux contre la source du jour.
+> Last review: 2026-11-29
 
-Ce dossier ne garde que **ce qui reste à faire**. Ce que le code a livré disparaît du fichier
-(`git log`) ; ce que l'auteur a refusé vit dans [`../decisions/`](../decisions/) ; ce qui est faux
-est retiré. Un constat ouvert a son entrée de ledger, et ce qu'une entrée ne peut pas porter — la
-mesure du coût dans une bibliothèque réelle, la démonstration par programme d'une incohérence —
-reste ici.
+A review was written **from outside the compiler**: someone had written thousands of lines of Axle and reported what it had cost them. It is the only source of the `audit/` folder that did not come from reading `crates/`, and that is also what made it fragile: **the word of a review does not count, the file it cites counts.** Of the 31 findings of the review seen from smalt, 11 were wrong against the source of the day.
 
-## Ce qui est ici
+This folder keeps only **what remains to be done**. What the code delivered disappears from the file (`git log`); what the author refused lives in [`../decisions/`](../decisions/); what is wrong is removed. An open finding has its ledger entry, and what an entry cannot carry — the cost measured in a real library, the program that demonstrates an inconsistency — stays here.
 
-| Fichier | Date | Ce que c'est |
+## What is here
+
+| File | Date | What it is |
 |---|---|---|
-| [`LANGUAGE_REVIEW_2026-10-14.md`](LANGUAGE_REVIEW_2026-10-14.md) | 14 oct. | la synthèse de la première revue et ses actions encore ouvertes |
-| `LANGUAGE_REVIEW_01` … `04`, `06`, `08` | 14 oct. | les annexes : syntaxe, nomenclature, manques, verbosité, plan d'actions, exceptions |
-| [`LANGUAGE_REVIEW_2026-11-03.pdf`](LANGUAGE_REVIEW_2026-11-03.pdf) | 3 nov. | la RFC-AXLE-2026-11, un audit statique de la doc publique (`I-01`…`I-26`). **Source** de `§472`, dont le tableau est sa version lisible : un PDF ne se relit pas par recherche |
-| [`axle-surface-syntax-review-2026-11.md`](axle-surface-syntax-review-2026-11.md) | 5 nov. | la revue longue de la surface (constats `M-`, `S-`, `X-`, `A-`, `L-`), rejouée sur le binaire |
-| [`axle-api-incoherences-2026-11.md`](axle-api-incoherences-2026-11.md) | 5 nov. | la version courte, par l'exemple : une paire de bouts de code par fiche |
+| [`LANGUAGE_REVIEW_2026-10-14.md`](LANGUAGE_REVIEW_2026-10-14.md) | 14 Oct. | the synthesis of the first review and its actions still open |
+| `LANGUAGE_REVIEW_01` … `04`, `06`, `08` | 14 Oct. | the annexes: syntax, nomenclature, gaps, verbosity, action plan, exceptions |
+| [`LANGUAGE_REVIEW_2026-11-03.pdf`](LANGUAGE_REVIEW_2026-11-03.pdf) | 3 Nov. | the RFC-AXLE-2026-11, a static audit of the public doc (`I-01`…`I-26`). **Source** of `§472`, whose table is its readable version: a PDF does not read by search |
+| [`axle-surface-syntax-review-2026-11.md`](axle-surface-syntax-review-2026-11.md) | 5 Nov. | the long review of the surface (findings `M-`, `S-`, `X-`, `A-`, `L-`), replayed on the binary |
+| [`axle-api-incoherences-2026-11.md`](axle-api-incoherences-2026-11.md) | 5 Nov. | the short version, by example: one pair of code snippets per finding |
+| [`language-review-findings-2026-11.md`](language-review-findings-2026-11.md) | 9 Nov. | the verification of the RFC findings against the compiler: the verdict per finding, what the fixes left open, and the open items with their Limits table |
 
-Les annexes du 14 octobre ont été purgées de leurs constats livrés (itération, traits génériques) et
-revérifiées sur leurs points périssables ; le reste n'a pas été rejoué phrase par phrase.
+The annexes of 14 October have been purged of their delivered findings (iteration, generic traits) and re-verified on their perishable points; the rest has not been replayed sentence by sentence.
 
-## Où vont les constats
+## Where the findings go
 
-Chaque constat sort par une porte et une seule (le chemin est décrit dans [`../README.md`](../README.md)) :
+Each finding leaves through one door only (the path is described in [`../README.md`](../README.md)):
 
-- **le ledger**, pour ce qui est ouvert : [`roadmap/features.md`](../../roadmap/features.md)
-  `§70…§79`, `§292…§302` (première revue), `§472` (la RFC), `§483…§488` (surface mémoire),
-  `§497…§499` (assert et abandon, `dyn Trait`, politique de rupture), `§507…§513` (move au store, optimisations non locales, getter qui fuit, bas niveau, concurrence, cohérence
-  stdlib, alias de type) ; [`roadmap/docs.md`](../../roadmap/docs.md) `§514` ; [`roadmap/bugs.md`](../../roadmap/bugs.md) `§474` (`mut` sur un paramètre
-  valeur) ;
-- **[`../decisions/`](../decisions/)**, pour ce qui est tranché et ne se rouvre pas, dont
-  [`surface-refusals-2026-11.md`](../decisions/surface-refusals-2026-11.md) (les sept propositions
-  refusées) ;
-- **[`../proposals/`](../proposals/)**, pour ce qui est conçu et pas construit ;
-- **`git log`**, pour ce qui est livré.
+- **the ledger**, for what is open: [`roadmap/features.md`](../../roadmap/features.md) `§70…§79`, `§292…§302` (first review), `§472` (the RFC), `§483…§488` (memory surface), `§497…§499` (assert and abort, `dyn Trait`, breaking-change policy), `§507…§513` (move into the store, non-local optimisations, leaking getter, low level, concurrency, stdlib coherence, type alias); [`roadmap/docs.md`](../../roadmap/docs.md) `§514`;
+- **[`../decisions/`](../decisions/)**, for what is settled and not reopened, including [`surface-refusals-2026-11.md`](../decisions/surface-refusals-2026-11.md) (the seven refused proposals);
+- **[`../proposals/`](../proposals/)**, for what is designed and not built;
+- **`git log`**, for what is delivered.
 
-Tous les constats ouverts ont une entrée de ledger, groupée ou propre ; `§514` (docs.md) porte les règles
-que la doc n'écrit pas. Ne pas supprimer un constat d'ici sans vérifier qu'il y est.
+All open findings have a ledger entry, grouped or their own; `§514` (docs.md) holds the rules that the doc does not write. Do not delete a finding from here without checking that it is there.
 
-## La leçon qui survit
+## The lesson that survives
 
-**Le premier chantier d'une review est rarement dans le compilateur.** Quand l'auteur d'un projet de
-cette taille ne trouve pas une fonctionnalité qui existe, elle est absente du point de vue du produit,
-et le correctif est dans [`docs/`](../../../docs/). Et la seconde : une source qui n'est pas le
-compilateur, même multipliée par deux, ne le remplace pas — `@derive` sur un `struct` fut jugé
-« accepté et ignoré » par trois sources, le binaire le refuse (`E0012`). Et la troisième : deux
-lectures indépendantes d'un même corpus peuvent se contredire parce qu'elles n'ont pas lu le même
-arbre (un site déployé contre des sources, un sous-module en retard contre le dépôt) ; la mesure
-d'un constat porte l'arbre qu'elle a lu.
+**The first workstream of a review is rarely in the compiler.** When the author of a project of this size does not find a feature that exists, the feature is absent from the point of view of the product, and the fix is in [`docs/`](../../../docs/). And the second: a source that is not the compiler, even doubled, does not replace it — `@derive` on a `struct` was judged "accepted and ignored" by three sources, the binary refuses it (`E0012`). And the third: two independent readings of the same corpus can contradict each other because they did not read the same tree (a site deployed against sources, a submodule behind the repository); the measure of a finding carries the tree it read.

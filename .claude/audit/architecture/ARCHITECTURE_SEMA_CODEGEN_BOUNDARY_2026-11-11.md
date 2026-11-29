@@ -1,134 +1,133 @@
-# Frontière sema ↔ codegen : ce que `hir_codegen` décide encore
+# Sema ↔ codegen boundary: what `hir_codegen` still decides
 
-> Snapshot du 11 novembre 2026. Périmètre : `axle_sema/src/hir_builder` et
-> `axle_codegen/src/hir_codegen`, lus contre `.claude/docs/`. Aucun changement de
-> comportement n'est proposé ici ; le travail à prendre est au ledger
-> (`§551` à `§554`, `§559`).
+> Snapshot of 11 November 2026. Scope: `axle_sema/src/hir_builder` and `axle_codegen/src/hir_codegen`,
+> read against `.claude/docs/`. No change of behaviour is proposed here; the work to take is in the
+> ledger (`§623`, `§552` to `§553`, `§559`, `§621`).
 
-## Ce qui tient
+> Last review: 2026-11-29
 
-La frontière est globalement respectée, et il faut le dire avant la liste des écarts :
+## What holds
 
-| Vérifié | Constat |
+The boundary is broadly respected, and it must be said before the list of gaps:
+
+| Checked | Finding |
 |---|---|
-| Surface de lecture `hir_codegen/read/` | 740 lignes ; chaque porte lit un champ ou une table stampée. Les défauts sont nommés avec le sens de l'erreur (`keeps_rtti_header`, `needs_zero_init`). |
-| Conversions | `HirCastExpr` porte un `CastKind` stampé ; le lowerer ne reclasse pas. |
-| Idiomes de boucle | `loops/idiom.rs` n'émet que les `ArrayFill` / `ArrayCopy` / `ArrayMove` déjà stampés. |
-| Diagnostics | Zéro `internal_err("…")` ou `unsupported(format!(…))` en ligne dans `hir_codegen` : tout passe par `error::msg`. |
-| Variables d'environnement | Aucune lecture dans les deux régions. |
-| `unsafe { … }` | Disparaît au lowering ; seul sema en tient compte. |
+| Read surface `hir_codegen/read/` | 2 903 lines in 18 files; each gate reads a field or a table that was stamped. The defaults are named with the direction of the error (`keeps_rtti_header`, `needs_zero_init`). |
+| Conversions | `HirCastExpr` carries a stamped `CastKind`; the lowerer does not reclassify it. |
+| Loop idioms | `loops/idiom.rs` emits only the `ArrayFill` / `ArrayCopy` / `ArrayMove` already stamped. |
+| Diagnostics | Zero inline `internal_err("…")` or `unsupported(format!(…))` in `hir_codegen`: everything goes through `error::msg`. |
+| Environment variables | No read in the two regions. |
+| `unsafe { … }` | Disappears at lowering; only sema takes it into account. |
 
-## Les cinq écarts
+## The five gaps
 
-### 1. Le constructeur d'une classe qui n'en déclare pas (`§551`)
+### 1. The constructor of a class that declares none (`§623`)
 
-`HirAllocation::ctor_fid` est une `Option`. Quand elle est vide, codegen cherche
-lui-même le constructeur à lancer, et les deux sites ne cherchent pas pareil :
-
-```
-alloc/heap.rs        resolve_ctor   site.ctor_fid  ou  le premier ancêtre qui déclare UN constructeur
-concurrency/spawn.rs                alloc.ctor_fid ou  la classe elle-même si elle déclare UN constructeur
-```
-
-Le commentaire de `spawn.rs` annonce le repli sur l'ancêtre ; le code ne remonte pas
-la chaîne. C'est le cas d'école « deux portes pour une frontière ». La règle
-« quel constructeur initialise une sous-classe sans constructeur » est une règle
-du langage : elle appartient à sema, dont `ctor_check` résout déjà les
-constructeurs pour ses propres refus.
-
-Cible : `ctor_fid` toujours renseigné par sema quand un constructeur doit tourner,
-un variant explicite quand aucun ne tourne (`CtorToRun::{Declared(fid), Inherited(fid), None}`),
-et codegen qui ne lit plus `read::class::constructor` depuis un site d'allocation.
-
-### 2. Les builtins génériques se dispatchent sur le type dans codegen (`§552`)
-
-`builtins/hash.rs`, `cmp3.rs`, `sortkey.rs` et `print/coerce.rs` choisissent leur
-émission en inspectant `args[0].ty` : 133 tests de forme sur `HirType` à eux
-quatre, 223 dans tout `builtins/`. Les en-têtes de module l'assument : le choix est
-fait là pour que la monomorphisation n'ait rien à réécrire.
-
-L'argument est réel (un corps cloné change de type sans changer de nœud) mais il
-confond deux choses : *quand* la décision est prise et *qui* la prend. Une passe
-sema qui tourne après la monomorphisation peut stamper la stratégie sur le nœud
-(`HashStrategy::{Integer, Float, String, Fields(..)}`,
-`OrderStrategy`, `PrintCoercion`), et codegen transcrit. Bénéfices attendus :
-
-- les types sans stratégie deviennent un diagnostic sema avec un `Span`, plus une
-  erreur interne de codegen ;
-- une passe HIR peut spécialiser ou plier `hash_key` / `cmp3` avant LLVM ;
-- le tableau « quel type se hache comment » existe une fois (aujourd'hui il est
-  réparti entre trois fichiers qui doivent rester d'accord).
-
-### 3. `signature_return_type` : un repli de production pour des fixtures de test (`§553`)
-
-`functions/return_policy.rs` recalcule le type de retour promu quand
-`effective_return_type` vaut `Unit` et que le type déclaré ne l'est pas. Le cas
-n'existe que pour un `HirFunction` construit à la main par un test. Le repli appelle
-le promoteur canonique, donc il ne diverge pas ; mais c'est du code de production
-dont le seul appelant est le harnais, et il masque un stamp oublié au lieu de le
-signaler. Cible : les fixtures passent par un constructeur de test qui appelle
-`main_signature`, et le lecteur devient une lecture nue.
-
-### 4. L'atomicité des refcounts sans nœud (`§554`)
-
-Trois émissions n'ont pas de nœud `RefcountInc` / `RefcountDec` où lire
-`atomicity` : la capture d'une fermeture, la libération de son environnement,
-`unshare`. Elles passent par `ProgramCodegen::refcount_atomicity(class_id)`, qui
-rejoue la règle « partagé entre threads ou non » depuis une table de programme.
-La table est stampée, donc la décision reste celle de sema ; ce qui manque est le
-porteur. Le fait vit à deux endroits (le nœud, la table) et un site sans nœud ne
-peut pas recevoir une réponse plus fine que sa classe.
-
-Cible : `ClosureEnvLayout` porte l'atomicité de chaque capture, le nœud `unshare`
-la sienne ; `refcount_atomicity` disparaît.
-
-### 5. L'emballage `T | null` deviné d'après la forme LLVM (`§559`)
-
-Sema stampe `CastKind::NullableWrap`, et `expr/casts.rs` le transcrit. Cinq autres
-frontières n'attendent pas ce stamp :
+`HirAllocation::ctor_fid` is an `Option`. The heap and the spawn lowerers now read the constructor
+through one door, `read::class::site_constructor`: the stamped one when present, else the nearest
+ancestor's. The ancestor walk therefore still lives in codegen, but it runs only for an unstamped site
+(a hand-built fixture). A program analysed by sema stamps the inherited constructor on every site.
 
 ```
-exit/clean.rs            return            coerce_nullable_boundary(ret_ty, v)
-expr/control.rs          if-expression     coerce_nullable_boundary(result_ty, v)
-mem/field.rs             lecture de champ  coerce_nullable_boundary(result_ty, loaded)
-stmt/var_decl.rs         let               coerce_nullable_boundary(ty, v)
+alloc/heap.rs        resolve_ctor → read::class::site_constructor(site.ty, site.ctor_fid)
+concurrency/spawn.rs            → read::class::site_constructor(alloc.ty, alloc.ctor_fid)
+```
+
+The rule "which constructor initialises a subclass that has none" is a rule of the language: it belongs
+to sema, whose `ctor_check` already resolves the constructors for its own refusals.
+
+Target: `ctor_fid` always filled in by sema when a constructor must run, an explicit variant when none
+runs (`CtorToRun::{Declared(fid), Inherited(fid), None}`), and the ancestor walk removed from
+`read::class::site_constructor`.
+
+### 2. The generic builtins dispatch on the type inside codegen (`§552`)
+
+`builtins/hash.rs`, `builtins/cmp3.rs`, `builtins/sortkey.rs` and `builtins/print/coerce.rs` choose their emission by inspecting
+`args[0].ty`: 133 shape tests on `HirType` among the four, 223 in all of `builtins/`. The module headers
+own it: the choice is made there so that monomorphisation has nothing to rewrite.
+
+The argument is real (a cloned body changes type without changing node) but it confuses two things:
+*when* the decision is taken and *who* takes it. A sema pass that runs after monomorphisation can stamp
+the strategy on the node (`HashStrategy::{Integer, Float, String, Fields(..)}`, `OrderStrategy`,
+`PrintCoercion`), and codegen transcribes. Expected benefits:
+
+- the types without a strategy become a sema diagnostic with a `Span`, instead of an internal codegen error;
+- an HIR pass can specialise or fold `hash_key` / `cmp3` before LLVM;
+- the table "which type hashes how" exists once (today it is spread over three files that must stay in agreement).
+
+### 3. `signature_return_type`: a production fallback for test fixtures (`§553`)
+
+`functions/return_policy.rs` recomputes the promoted return type when `effective_return_type` is `Unit`
+and the declared type is not, or when the function is the program entry. The case exists only for a `HirFunction` built by hand by a test. The
+fallback calls the canonical promoter, so it does not diverge; but it is production code whose only caller
+is the harness, and it hides a forgotten stamp instead of reporting it. Target: the fixtures go through a
+test constructor that calls `main_signature`, and the reader becomes a bare read.
+
+### 4. Refcount atomicity without a node (`§621`)
+
+Three emissions have no `RefcountInc` / `RefcountDec` node where `atomicity` could be read: the capture of
+a closure, the release of its environment, `unshare`. They go through `ProgramCodegen::refcount_atomicity(class_id)`,
+which replays the rule "shared between threads or not" from a program table. The table is stamped, so the
+decision stays with sema; what is missing is the carrier. The fact lives in two places (the node, the table),
+and a site without a node cannot receive a finer answer than its class.
+
+Target: `ClosureEnvLayout` carries the atomicity of each capture, the `unshare` node carries its own, and
+`refcount_atomicity` disappears.
+
+### 5. The `T | null` wrap chosen by codegen at five boundaries (`§559`)
+
+Sema stamps `CastKind::NullableWrap`, and `expr/casts.rs` transcribes it. Five other typed boundaries do not
+read that stamp. Each calls `nullable::lift_into_slot`, or `expect_slot_shape` at `return`, which decides the
+wrap from the HIR type of the source, not from the LLVM shape of the value:
+
+```
+exit/clean.rs            return            expect_slot_shape(ret_ty, v)
+expr/control.rs          if-expression     lift_into_slot(result_ty, expr.ty, v)
+mem/field.rs             field read        lift_into_slot(result_ty, inner_hir, loaded)
+stmt/var_decl.rs         let               lift_into_slot(ty, init_expr.ty, v)
 assignment/assign.rs     store             reconcile_store_shape(addr, v)
 ```
 
-`coerce_nullable_boundary` regarde le type LLVM de `v` : identique à la struct
-cible, la valeur passe ; un pointeur, c'est le littéral `null` ; sinon on emballe
-`{ true, v }`. Le commentaire de la fonction dit lui-même où le critère est
-mince : un payload struct ne se distingue de son enveloppe que par égalité de
-types. `reconcile_store_shape` fait le même geste pour une adresse rangée dans
-un champ entier de frame async.
+The earlier criterion, the LLVM type of the value, is gone, and with it the struct-payload ambiguity it
+carried. The remaining gap: codegen still builds the wrap at these five boundaries from a type it reads
+off the HIR rather than from a stamp. `reconcile_store_shape` (`assignment/store_shape.rs`) makes the same
+move for an address stored in an integer field of an async frame.
 
-C'est la décision la plus proche d'une vraie re-dérivation dans tout
-`hir_codegen` : codegen ne lit pas un fait, il le reconstruit depuis sa propre
-sortie. Cible : `lower_into_slot` (sema) est la seule porte de toute frontière
-typée, elle pose le `NullableWrap` ; les cinq appels deviennent une assertion.
+Target: `lower_into_slot` (sema, `hir_builder/expr/coerce/into_slot.rs`) is the only door of every typed
+boundary, and it sets the `NullableWrap`; the five calls become an assertion.
 
-Le site `stmt/drop_enum.rs` (`emit_shared_dec`) relève de l'écart 4 : il lit la
-classe sur le type du champ parce qu'aucun nœud ne la porte.
+The site `stmt/drop_enum.rs` (`emit_shared_dec`) belongs to gap 4: it reads the class from the field type
+because no node carries it.
 
-### Déjà au ledger, à lire avec cette fiche
+### Already in the ledger, to be read with this record
 
-- `refactor.md` 15.8 : le saut du refcount sur un paramètre `Borrows`, décidé par
-  un `if let HirExprKind::Param` que le lint ne voit pas ; un `TypeParam`
-  résiduel émis en `i8` muet.
-- `§286` : la liste des types affichables écrite deux fois (recoupe l'écart 2).
-- `§288` : le `return` et `lower_into_slot` (recoupe l'écart 5).
+- `refactor.md` 15.8: the refcount skip on a `Borrows` parameter, decided by an `if let HirExprKind::Param`
+  that the lint does not see; a residual `TypeParam` emitted as a silent `i8`.
+- `§288`: the `return` and `lower_into_slot` (overlaps gap 5).
 
-## Ce que le HIR ne porte pas
+## What the HIR does not carry
 
-| Manque | Conséquence | Statut |
+| Gap | Consequence | Status |
 |---|---|---|
-| `HirStmt` n'a pas d'identité (`span`, `kind`) alors que `HirExpr` a un `HirNodeId` | un fait sur un `if` est indexé par l'id de sa **condition** (`cold_if_arms`, `unpredictable_branches`) ; une réécriture de la condition perd le fait sans bruit | tables à clé de nœud déjà listées au ledger (`reference.md`) ; l'identité de statement est la cause |
-| Aucune marque d'origine sur un nœud désucré (`for-of`, destructuration, interpolation, `?.`, `try`-with-resources) | une passe ne peut pas distinguer ce que l'utilisateur a écrit de ce que le lowering a fabriqué ; le LSP et les diagnostics retombent sur le `Span` | fiche seulement — à ouvrir quand un consommateur en a besoin |
-| Dix drapeaux `bool` sur les payloads (`nonnull`, `branchless`, `inclusive`, `value_owned`, `binding_owned`, `arena_per_iteration`, `arena_finalizers_per_iteration`, `has_outer_continue`, `refcount_on_capture`, `preserves_caller_locals`), 23 sur `HirFunction` / `HirLocal` / `HirParameter` | CONV-015 ; un `true` au site de construction ne dit pas ce qu'il affirme | `§557` |
+| `HirStmt` has no identity (`span`, `kind`) whereas `HirExpr` has a `HirNodeId` | a fact on an `if` is keyed by the id of its **condition** (`cold_if_arms`, `unpredictable_branches`); a rewrite of the condition loses the fact silently | id-keyed tables already listed in the ledger (`reference.md`); the statement identity is the cause (`§882`) |
+| No origin mark on a desugared node (`for-of`, destructuring, interpolation, `?.`, `try`-with-resources) | a pass cannot tell what the user wrote from what lowering made; the LSP and the diagnostics fall back on the `Span` | record only — to open when a consumer needs it (`§882`) |
+| Ten `bool` flags on the payloads (`nonnull`, `branchless`, `inclusive`, `value_owned`, `binding_owned`, `arena_per_iteration`, `arena_finalizers_per_iteration`, `has_outer_continue`, `refcount_on_capture`, `preserves_caller_locals`), 23 on `HirFunction` / `HirLocal` / `HirParameter` | CONV-015; a `true` at the construction site does not say what it asserts | `§557` |
 
-## Ordre conseillé
+## Suggested order
 
-1. `§551` et `§559` (les deux où une divergence est observable).
-2. `§553` (suppression pure).
-3. `§554` (un champ sur une structure existante).
-4. `§552` (la plus grosse : une passe post-monomorphisation, trois lowerers à vider).
+1. `§623` and `§559` (the two where a divergence is observable).
+2. `§553` (pure suppression).
+3. `§621` (a field on an existing structure).
+4. `§552` (the largest: a post-monomorphisation pass, three lowerers to empty).
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in | Ledger |
+|---|---|---|---|
+| Constructor of a class without one: codegen still walks the base chain for an unstamped site (hand-built fixtures) | Not finished | `crates/3-codegen/axle_codegen/src/hir_codegen/read/class/registry.rs` (`site_constructor`), `alloc/heap.rs`, `concurrency/spawn.rs` | §623 |
+| Generic builtins dispatch on the type in codegen (`hash_key`, `cmp3`, `sort_key`, `print` coercion); no `HashStrategy` in the tree | Not started | `builtins/hash.rs`, `builtins/cmp3.rs`, `builtins/sortkey.rs`, `builtins/print/coerce.rs` | §552 |
+| `signature_return_type` fallback kept in production for test fixtures | Not started | `hir_codegen/functions/return_policy.rs` | §553 |
+| Refcount atomicity without a node (closure capture, environment release, `unshare`) | Not started | `ProgramCodegen::refcount_atomicity` | §621 |
+| `T \| null` wrap chosen by codegen at five boundaries (`lift_into_slot`) instead of a sema stamp; sema's `lower_into_slot` does not set `NullableWrap` | Not finished | `exit/clean.rs`, `expr/control.rs`, `mem/field.rs`, `stmt/var_decl.rs`, `assignment/assign.rs`, `hir_codegen/types/nullable.rs`, `hir_builder/expr/coerce/into_slot.rs` | §559 |
+| `HirStmt` has no identity; desugared forms keep no origin mark | Not started | `crates/0-base/axle_hir/src/stmt/mod.rs` | §882 |
+| Ten `bool` payload flags and 23 on `HirFunction` / `HirLocal` / `HirParameter` | Not started | `crates/0-base/axle_hir/src/expr/`, `crates/0-base/axle_hir/src/stmt/` | §557 |

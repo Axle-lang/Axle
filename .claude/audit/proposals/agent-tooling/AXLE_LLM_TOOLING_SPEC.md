@@ -1,88 +1,84 @@
-# Axle — Spec d'outillage sémantique LLM-first
+# Axle — LLM-first semantic tooling specification
 
-> **Statut** : draft de design. **Aucune de ces commandes n'existe** — le binaire `axle`
-> expose aujourd'hui `new`, `build`, `run`, `check`, `ports`, `fmt`, `bench`, `profile`
+> Last review: 2026-11-29
+
+> **Status**: design draft. **None of these commands exists** — the `axle` binary today exposes `new`, `build`, `run`, `check`, `ports`, `fmt`, `bench`, `profile`, `toolchain`
 > (`crates/6-tools/axle_cli/src/cli_args.rs`).
-> **Scope** : commandes du binaire `axle` (et `axle <sub>`) destinées à analyser, documenter, générer et faire évoluer du code `.axle` utilisateur. Aucune de ces commandes ne s'applique au code Rust du compilateur lui-même.
-> **Cible primaire** : agents LLM (Claude Code, etc.) opérant sur des projets Axle. Cible secondaire : développeurs humains.
+> **Scope**: commands of the `axle` binary (and `axle <sub>`) meant to analyse, document, generate and evolve user `.axle` code. None of these commands applies to the Rust code of the compiler itself.
+> **Primary target**: LLM agents (Claude Code, etc.) working on Axle projects. Secondary target: human developers.
 >
-> **Recouvrement à trancher avant de reprendre** : le dépôt sert déjà des agents par un
-> **serveur MCP** (`crates/7-dev/axle_mcp/`) — familles `health`, `sandbox`, `compile`,
-> `ir`, plus `axle_facts` / `axle_verify` / `axle_matrix`. Les familles `search.*` /
-> `api.*` / `docs.*` restées non construites sont recensées dans
+> **Overlap to settle before resuming**: the repository already serves agents through an **MCP server** (`crates/7-dev/axle_mcp/`) — families `health`, `sandbox`, `compile`,
+> `ir`, plus `axle_facts` / `axle_verify` / `axle_matrix`. The families `search.*` /
+> `api.*` / `docs.*` still unbuilt are listed in
 > [`AXLE_MCP_SERVER_FEATURE_SPEC_2026-06-19.md`](AXLE_MCP_SERVER_FEATURE_SPEC_2026-06-19.md).
-> Une même capacité ne se construit pas deux fois : chaque famille ci-dessous doit dire si
-> elle est une sous-commande CLI ou un outil MCP.
+> One capability is not built twice: each family below must say whether it is a CLI subcommand or an MCP tool.
 >
-> **Ce que le serveur MCP sert déjà de la famille 2 (§4), pour une seule source et non
-> pour un projet** : `axle_own` (§4.1, la vie de chaque binding : alias, mains, libération),
-> `axle_why` (§4.2 le tier d'allocation choisi et refusé par site, §4.5 la décision de
-> vectorisation d'une boucle et son blocage), `axle_facts` (§4.3, `throws` et `escapes` par
-> fonction). Restent non servis : la vue par projet et par signature (`--summary`, le
-> parcours `--from main`), `axle async` (§4.4), et les familles 1, 3, 4 et 5.
+> **What the MCP server already serves from family 2 (§4), for a single source and not for a project**: `axle_own` (§4.1, the life of each binding: alias, moves, release),
+> `axle_why` (§4.2 the allocation tier chosen and refused per site, §4.5 the vectorisation decision of a loop and what blocks it), `axle_facts` (§4.3, `throws` and `escapes` per function). Still not served: the per-project and per-signature view (`--summary`, the
+> walk `--from main`), `axle async` (§4.4), and families 1, 3, 4 and 5.
 
 ---
 
-## Table des matières
+## Table of contents
 
-1. [Préambule — principes directeurs](#1-préambule--principes-directeurs)
-2. [Conventions transversales](#2-conventions-transversales)
-3. [Famille 1 — Exploration structurelle](#3-famille-1--exploration-structurelle)
+1. [Preamble — guiding principles](#1-preamble--guiding-principles)
+2. [Cross-cutting conventions](#2-cross-cutting-conventions)
+3. [Family 1 — Structural exploration](#3-family-1--structural-exploration)
    - `axle tree`
    - `axle docs`
    - `axle calls`
    - `axle types`
-4. [Famille 2 — Analyses spécifiques Axle](#4-famille-2--analyses-spécifiques-axle)
+4. [Family 2 — Axle-specific analyses](#4-family-2--axle-specific-analyses)
    - `axle ownership`
    - `axle escape`
    - `axle exceptions`
    - `axle async`
    - `axle simd`
-5. [Famille 3 — Évolution dans le temps (git × HIR)](#5-famille-3--évolution-dans-le-temps-git--hir)
+5. [Family 3 — Evolution over time (git × HIR)](#5-family-3--evolution-over-time-git--hir)
    - `axle compare`
    - `axle since`
    - `axle hotzones`
    - `axle whatif`
    - `axle reach`
    - `axle dups`
-6. [Famille 4 — Génération de doc en masse](#6-famille-4--génération-de-doc-en-masse)
-   - Flow général
+6. [Family 4 — Mass documentation generation](#6-family-4--mass-documentation-generation)
+   - General flow
    - `axle doc-gen plan / pack / apply / review / run / rollback`
-   - Garde-fous
-7. [Famille 5 — Scaffolding sémantique](#7-famille-5--scaffolding-sémantique)
-   - Vue d'ensemble
-   - Grammaire du format ASCII tree
+   - Guardrails
+7. [Family 5 — Semantic scaffolding](#7-family-5--semantic-scaffolding)
+   - Overview
+   - Grammar of the ASCII tree format
    - `axle scaffold / add / from-interface / round-trip / status`
-8. [Workflows combinés](#8-workflows-combinés)
+8. [Combined workflows](#8-combined-workflows)
 9. [Annexes](#9-annexes)
 
 ---
 
-## 1. Préambule — principes directeurs
+## 1. Preamble — guiding principles
 
-L'outillage Axle est pensé pour qu'un LLM puisse opérer un projet Axle sans jamais sortir du terrain sémantique. Quatre principes structurent tout ce qui suit :
+The Axle tooling is designed so that an LLM can operate an Axle project without ever leaving the semantic ground. Four principles structure everything that follows:
 
-**Principe 1 — Toute sortie est consommable par un LLM.** Pas de couleurs ANSI dans le canal de sortie, pas de bordures Unicode décoratives (les caractères de tree `├ └ │ ─` sont OK, ils sont parsables), ordre déterministe, préfixes mono-caractère pour le grep (`+ - ~ = > < ! ?`).
+**Principle 1 — Every output is consumable by an LLM.** No ANSI colours in the output channel, no decorative Unicode borders (the tree characters `├ └ │ ─` are OK, they are parsable), deterministic order, single-character prefixes for grep (`+ - ~ = > < ! ?`).
 
-**Principe 2 — Le compilateur ne parle pas aux LLM directement.** Toute commande qui implique de l'intelligence générative produit ou consomme du JSONL. La partie LLM est externalisée à un wrapper choisi par l'utilisateur. Conséquence : `axle` n'a aucune dépendance réseau, aucune clé API, aucune configuration de modèle.
+**Principle 2 — The compiler does not talk to LLMs directly.** Any command that involves generative intelligence produces or consumes JSONL. The LLM part is externalised to a wrapper chosen by the user. Consequence: `axle` has no network dependency, no API key, no model configuration.
 
-**Principe 3 — Composabilité Unix.** Stdin/stdout, NDJSON pivot, exit codes propres. `axle tree --flat --pub | grep UserStore | axle docs --stdin` doit fonctionner.
+**Principle 3 — Unix composability.** Stdin/stdout, NDJSON pivot, clean exit codes. `axle tree --flat --pub | grep UserStore | axle docs --stdin` must work.
 
-**Principe 4 — Tout ce qui modifie du code est paranoïaque.** Dry-run par défaut, vérification d'invariants après modification, backups automatiques, refus hors-VCS. Le compilateur écrit dans des fichiers source uniquement quand l'utilisateur l'a explicitement demandé.
+**Principle 4 — Anything that modifies code is paranoid.** Dry run by default, invariant checking after modification, automatic backups, refusal outside version control. The compiler writes to source files only when the user has explicitly asked.
 
 ---
 
-## 2. Conventions transversales
+## 2. Cross-cutting conventions
 
-### 2.1 Symboles canoniques
+### 2.1 Canonical symbols
 
-Format universel pour référencer une entité Axle :
+Universal format to refer to an Axle entity:
 
 ```
 <file-path>::<qualified-name>
 ```
 
-Exemples :
+Examples:
 
 ```
 src/services/user_store.axle::UserStore::find_by_email
@@ -92,59 +88,59 @@ src/models/user.axle::User::email          # field
 stdlib::collections::List::push            # stdlib
 ```
 
-Le path peut être omis quand le `qualified-name` est non-ambigu dans le scope courant. Toutes les commandes acceptent `--by-id <FunctionId>` pour les cas où le path n'est pas stable cross-commit.
+The path may be omitted when the `qualified-name` is unambiguous in the current scope. All commands accept `--by-id <FunctionId>` for cases where the path is not stable across commits.
 
-### 2.2 Préfixes mono-caractère
+### 2.2 Single-character prefixes
 
-Utilisés systématiquement en première colonne d'une ligne de sortie pour la grep-ability :
+Used systematically in the first column of an output line for grep-ability:
 
-| Préfixe | Sens |
+| Prefix | Meaning |
 |---------|------|
-| `+` | ajout |
-| `-` | suppression |
+| `+` | addition |
+| `-` | removal |
 | `~` | modification |
-| `=` | inchangé |
-| `>` | appel sortant |
-| `<` | appel entrant |
-| `!` | warning / anomalie / non-conformité |
-| `?` | non résolu / inconnu |
-| `✓` | OK (sorties humaines uniquement) |
-| `✗` | KO (sorties humaines uniquement) |
+| `=` | unchanged |
+| `>` | outgoing call |
+| `<` | incoming call |
+| `!` | warning / anomaly / non-conformity |
+| `?` | unresolved / unknown |
+| `✓` | OK (human outputs only) |
+| `✗` | KO (human outputs only) |
 
-### 2.3 Flags globaux
+### 2.3 Global flags
 
-Disponibles sur toutes les commandes sauf indication contraire :
+Available on all commands unless stated otherwise:
 
 ```
---json                  Sortie JSON (structurée, pour scripts)
---ndjson                Sortie NDJSON (streaming, pour pipelines)
---budget <tokens>       Troncature intelligente diversité-préservante
---filter <regex>        Filtre sur les symboles
---scope <glob>          Restreint à un sous-arbre (e.g. src/services/)
---at <git-ref>          Snapshot du HIR à un commit donné
---no-noop               Masque les entrées inchangées (utile en diff)
---quiet / -q            Supprime les en-têtes et statistiques
+--json                  JSON output (structured, for scripts)
+--ndjson                NDJSON output (streaming, for pipelines)
+--budget <tokens>       Intelligent truncation that preserves diversity
+--filter <regex>        Filter on symbols
+--scope <glob>          Restricts to a subtree (e.g. src/services/)
+--at <git-ref>          Snapshot of the HIR at a given commit
+--no-noop               Hides unchanged entries (useful in a diff)
+--quiet / -q            Suppresses headers and statistics
 ```
 
-### 2.4 Format pivot inter-commande
+### 2.4 Pivot format between commands
 
-NDJSON, une entité par ligne :
+NDJSON, one entity per line:
 
 ```json
 {"id": "src/x.axle::Foo::bar", "kind": "method", "file": "src/x.axle", "line": 42, "sig": "fn bar(self) : void"}
 ```
 
-Toute commande qui accepte un input en stdin peut consommer ce format avec `--stdin`.
+Any command that accepts input on stdin can consume this format with `--stdin`.
 
 ---
 
-## 3. Famille 1 — Exploration structurelle
+## 3. Family 1 — Structural exploration
 
-### 3.1 `axle tree` — recensement ASCII
+### 3.1 `axle tree` — ASCII inventory
 
-Recense **toutes les entités** d'un répertoire en arborescence. C'est un inventaire structurel pur : pas de relations d'appels, pas de doc, pas de body.
+Lists **all the entities** of a directory as a tree. It is a pure structural inventory: no call relations, no documentation, no body.
 
-#### Sortie par défaut (`--sigs`)
+#### Default output (`--sigs`)
 
 ```
 $ axle tree src/
@@ -183,7 +179,7 @@ src/
         └── const JWT_SECRET_ENV : string
 ```
 
-#### Mode `--flat` (grep-able)
+#### `--flat` mode (grep-able)
 
 ```
 $ axle tree src/ --flat --pub
@@ -201,23 +197,23 @@ src/services/user_store.axle::UserStore::find_by_email
 #### Flags
 
 ```
---sigs                  (défaut) signatures complètes
---names                 noms seuls (plus compact)
---flat                  un path::symbol par ligne, sans arborescence
---depth N               limite la profondeur dossiers
---kind class,enum,fn    filtre par sorte d'entité
---pub                   seulement les entités publiques
---mark <ref>            ajoute +/~/- vs ref git
---counts                agrège en compteurs (n files, n classes, ...)
+--sigs                  (default) full signatures
+--names                 names only (more compact)
+--flat                  one path::symbol per line, no tree
+--depth N               limits the directory depth
+--kind class,enum,fn    filters by kind of entity
+--pub                   only public entities
+--mark <ref>            adds +/~/- against a git ref
+--counts                aggregates into counters (n files, n classes, ...)
 ```
 
 ---
 
-### 3.2 `axle docs` — extraction de doc
+### 3.2 `axle docs` — documentation extraction
 
-Extrait les axdocs d'un périmètre, formatées pour consommation LLM.
+Extracts the axdocs of a scope, formatted for LLM consumption.
 
-#### Sortie par défaut
+#### Default output
 
 ```
 $ axle docs src/services/
@@ -254,7 +250,7 @@ fn all_users(self) : ArrayList<Shared<User>>
 (no documentation)
 ```
 
-#### Recherche d'occurrences
+#### Occurrence search
 
 ```
 $ axle docs src/ --grep "thread.?safe"
@@ -267,41 +263,41 @@ A thread-safe in-memory store for users, backed by a shared database
                                                 ^^^^^^^^^^^^
 ```
 
-Le match est surligné via `^^^^` sur la ligne suivante (pas de couleur, ne casse pas un copy-paste).
+The match is highlighted with `^^^^` on the following line (no colour, does not break a copy-paste).
 
 #### Flags
 
 ```
---min                   première phrase seulement (synopsis)
---full                  (défaut) doc complète
---missing               ne lister que les entités SANS doc
---grep <regex>          filtrer par contenu de doc (peut être répété, AND)
+--min                   first sentence only (synopsis)
+--full                  (default) full documentation
+--missing               list only entities WITHOUT documentation
+--grep <regex>          filter by documentation content (may be repeated, AND)
 --grep-not <regex>      exclusion
---list                  forme courte : juste path::symbol
---pub                   seulement les entités publiques
---kind class,fn,...     filtre par sorte
---markdown              sortie markdown propre (## au lieu des séparateurs)
---with-source           ajoute les 3-5 premières lignes du corps
---no-examples           ne pas chercher dans les code fences
---recursive             pour une classe : inclure ses méthodes
---max-lines N           tronque les docs très longues
+--list                  short form: just path::symbol
+--pub                   only public entities
+--kind class,fn,...     filter by kind
+--markdown              clean markdown output (## instead of separators)
+--with-source           adds the first 3-5 lines of the body
+--no-examples           do not search inside code fences
+--recursive             for a class: include its methods
+--max-lines N           truncates very long docs
 ```
 
-#### Cas dérivés utiles
+#### Derived useful cases
 
 ```
-$ axle docs src/ --grep "TODO|FIXME|XXX" --list      # dette de doc
-$ axle docs src/ --grep "deprecated" --kind fn       # API à dégager
-$ axle docs src/ --missing --pub                     # à documenter
+$ axle docs src/ --grep "TODO|FIXME|XXX" --list      # documentation debt
+$ axle docs src/ --grep "deprecated" --kind fn       # API to remove
+$ axle docs src/ --missing --pub                     # to document
 ```
 
 ---
 
-### 3.3 `axle calls` — graphe d'appels
+### 3.3 `axle calls` — call graph
 
-Plusieurs modes selon la question posée.
+Several modes depending on the question asked.
 
-#### Mode `--from` (call graph descendant)
+#### `--from` mode (descending call graph)
 
 ```
 $ axle calls --from main --depth 3 -p ./myapp.axle
@@ -319,13 +315,13 @@ main
         └─> Response.json                  [stdlib]
 ```
 
-Annotations enrichies :
-- `[stdlib]` vs `[stdlib, FFI]` vs `[fichier:line]` — origine
-- `→ Shared<UserStore>` — type de retour avec ownership
-- `! ParseError` — flux d'exceptions inféré
-- `async` — propagation async visible
+Enriched annotations:
+- `[stdlib]` vs `[stdlib, FFI]` vs `[file:line]` — origin
+- `→ Shared<UserStore>` — return type with ownership
+- `! ParseError` — inferred exception flow
+- `async` — async propagation made visible
 
-#### Mode `--to` (call graph inversé)
+#### `--to` mode (inverted call graph)
 
 ```
 $ axle calls --to UserStore::find_by_email
@@ -336,22 +332,22 @@ UserStore::find_by_email
 └─< tests::find_missing_user               [tests/test_users.axle:21, 1×]
 ```
 
-#### Modes complémentaires
+#### Complementary modes
 
 ```
-$ axle calls --unused --pub                # fonctions pubs jamais appelées
-$ axle calls --cycles                      # cycles + récursions, groupés en SCC
-$ axle calls --redundant                   # sous-graphes isomorphes (candidats refacto)
-$ axle calls --hot --top 10                # fonctions les + appelées
-$ axle calls --depth-rank                  # fonctions les + profondes
-$ axle calls --cross-module                # matrice module × module
+$ axle calls --unused --pub                # public functions never called
+$ axle calls --cycles                      # cycles and recursions, grouped into SCCs
+$ axle calls --redundant                   # isomorphic subgraphs (refactoring candidates)
+$ axle calls --hot --top 10                # the most called functions
+$ axle calls --depth-rank                  # the deepest functions
+$ axle calls --cross-module                # module × module matrix
 ```
 
-`--redundant` hash les sous-arbres `HirExprKind`/`HirStmtKind` et reporte les isomorphes. Détecte le copy-paste sémantique que le clone-detection textuel rate.
+`--redundant` hashes the subtrees of `HirExprKind`/`HirStmtKind` and reports the isomorphic ones. It detects semantic copy-paste that textual clone detection misses.
 
 ---
 
-### 3.4 `axle types <T>` — exploration centrée type
+### 3.4 `axle types <T>` — type-centred exploration
 
 ```
 $ axle types User
@@ -375,9 +371,9 @@ callers of constructor:
 
 ---
 
-## 4. Famille 2 — Analyses spécifiques Axle
+## 4. Family 2 — Axle-specific analyses
 
-Ces commandes exploitent des invariants qu'un parseur générique ne peut **pas** produire. C'est le différenciateur fort de l'outillage Axle.
+These commands exploit invariants that a generic parser **cannot** produce. This is the strong differentiator of the Axle tooling.
 
 ### 4.1 `axle ownership` — ownership & lifetimes
 
@@ -398,14 +394,14 @@ UserStore::all_users(self)
                                         hint: prefer .as_slice() for read-only
 ```
 
-Signale aussi :
-- `mut<T>` inutiles (E0502)
-- moves potentiels qui violent l'API (E0501)
-- captures de lambda qui capturent en `own` sans le déclarer
+Also flags:
+- useless `mut<T>` (E0281)
+- potential moves that violate the API (E0501)
+- lambda captures that capture by `own` without declaring it
 
 ---
 
-### 4.2 `axle escape` — escape analysis exposée
+### 4.2 `axle escape` — escape analysis exposed
 
 ```
 $ axle escape src/server.axle
@@ -421,7 +417,7 @@ run_server:
   ✓ Request batches            line 31   →  Arena
 ```
 
-Statistiques globales :
+Global statistics:
 
 ```
 $ axle escape src/ --summary
@@ -435,12 +431,12 @@ $ axle escape src/ --summary
 
 ---
 
-### 4.3 `axle exceptions` — propagation de la clause `!`
+### 4.3 `axle exceptions` — propagation of the `!` clause
 
 ```
 $ axle exceptions --from main
 
-main peut lever : (none — all caught)
+main can raise: (none — all caught)
 ├─ Config.load              !  IoError, ParseError
 │  └─ caught at main:8       → ConfigError (rethrow as)
 ├─ run_server               !  IoError
@@ -449,17 +445,17 @@ main peut lever : (none — all caught)
 └─ caught at main:14         → log + exit(1)
 ```
 
-Aussi disponible :
+Also available:
 
 ```
-$ axle exceptions --uncaught               # exceptions qui remontent à un entry point
-$ axle exceptions --catch-all              # try/catch génériques (anti-pattern)
-$ axle exceptions --silent                 # catch qui ne rethrow ni log (suspect)
+$ axle exceptions --uncaught               # exceptions that bubble up to an entry point
+$ axle exceptions --catch-all              # generic try/catch (anti-pattern)
+$ axle exceptions --silent                 # catch that neither rethrows nor logs (suspicious)
 ```
 
 ---
 
-### 4.4 `axle async` — frontières async/await
+### 4.4 `axle async` — async/await boundaries
 
 ```
 $ axle async src/server.axle
@@ -478,7 +474,7 @@ async fn handle_request(req : Request)
     → req must be Send-safe (currently borrowed, OK)
 ```
 
-Vue d'ensemble :
+Overview:
 
 ```
 $ axle async --summary
@@ -490,7 +486,7 @@ $ axle async --summary
 
 ---
 
-### 4.5 `axle simd` — résultats d'auto-vectorisation
+### 4.5 `axle simd` — auto-vectorisation results
 
 ```
 $ axle simd src/math/vector.axle
@@ -510,11 +506,11 @@ dot_product
 
 ---
 
-## 5. Famille 3 — Évolution dans le temps (git × HIR)
+## 5. Family 3 — Evolution over time (git × HIR)
 
-L'idée fondatrice : substituer aux diffs textuels des diffs sémantiques produits à partir du HIR sérialisé à chaque commit. Le HIR d'Axle est entièrement résolu (types, call targets, storage), donc un diff de HIR ne demande pas de recompilation supplémentaire — juste une sérialisation.
+The founding idea: replace the textual diffs with semantic diffs produced from the HIR serialised at each commit. The Axle HIR is fully resolved (types, call targets, storage), so a HIR diff requires no additional compilation — only a serialisation.
 
-### 5.1 `axle compare <ref-a> <ref-b>` — diff HIR
+### 5.1 `axle compare <ref-a> <ref-b>` — HIR diff
 
 ```
 $ axle compare HEAD~3 HEAD --scope src/services/
@@ -540,20 +536,20 @@ $ axle compare HEAD~3 HEAD --scope src/services/
 summary: 1 added, 1 removed, 2 modified (1 noop), 1 sig-breaking change
 ```
 
-Flags :
+Flags:
 
 ```
---callgraph-impact      étend aux callers transitifs
---llvm                  descend jusqu'à l'IR émis
---invariants            refait tourner les checks (E0001, E0501, E0005, ...)
---breaking-only         masque les changements compatibles
+--callgraph-impact      extends to the transitive callers
+--llvm                  descends to the emitted IR
+--invariants            reruns the checks (E0001, E0501, E0005, ...)
+--breaking-only         hides compatible changes
 ```
 
 ---
 
-### 5.2 `axle since <ref>` — changelog HIR topologique
+### 5.2 `axle since <ref>` — topological HIR changelog
 
-Ordonné **par profondeur dans le graphe d'appels** (feuilles d'abord, entry points après), pas chronologiquement. Un LLM lit dans l'ordre des primitives vers les usages.
+Ordered **by depth in the call graph** (leaves first, entry points after), not chronologically. An LLM reads in the order from primitives towards usages.
 
 ```
 $ axle since HEAD~10
@@ -573,9 +569,9 @@ $ axle since HEAD~10
 
 ---
 
-### 5.3 `axle hotzones <git-range>` — instabilité sémantique
+### 5.3 `axle hotzones <git-range>` — semantic instability
 
-Croisement git × HIR : fonctions modifiées N fois récemment, indicateur de zones instables.
+Git × HIR crossing: functions modified N times recently, an indicator of unstable zones.
 
 ```
 $ axle hotzones --since 3.weeks
@@ -587,7 +583,7 @@ src/parser/expr.axle::parse_call                         4 modifications, 2 auth
 
 ---
 
-### 5.4 `axle whatif <symbol> --change <kind>` — analyse d'impact
+### 5.4 `axle whatif <symbol> --change <kind>` — impact analysis
 
 ```
 $ axle whatif src/services/user_store.axle::UserStore::find_by_email --change sig
@@ -599,13 +595,13 @@ If you change `find_by_email` signature:
   watchdogs at risk: tests/integration_users.axle::test_user_lookup
 ```
 
-C'est `git grep` sémantique : pas de faux positifs textuels, remonte à travers indirections (`Box<dyn>`, trait dispatch, generic monomorphization).
+It is a semantic `git grep`: no textual false positives, it climbs through indirections (`Box<dyn>`, trait dispatch, generic monomorphisation).
 
 ---
 
-### 5.5 `axle reach <symbol>` — chemins d'atteinte
+### 5.5 `axle reach <symbol>` — reachability paths
 
-Tous les chemins depuis un entry point public jusqu'au symbole donné. Utile pour répondre à "à quel moment cette fonction est-elle réellement atteinte ?".
+All the paths from a public entry point to the given symbol. Useful to answer "at what point is this function really reached?".
 
 ```
 $ axle reach stdlib::arena::axle_arena_allocate
@@ -618,9 +614,9 @@ $ axle reach stdlib::arena::axle_arena_allocate
 
 ---
 
-### 5.6 `axle dups` — duplication structurelle HIR
+### 5.6 `axle dups` — structural HIR duplication
 
-Hash isomorphe de sous-arbres `HirExprKind` / `HirStmtKind`, groupé par cluster. Détecte le copy-paste sémantique.
+Isomorphic hash of the subtrees of `HirExprKind` / `HirStmtKind`, grouped by cluster. Detects semantic copy-paste.
 
 ```
 $ axle dups --min-size 8
@@ -636,9 +632,9 @@ cluster #1 [score 0.97, 4 occurrences, body size 14 stmts]:
 
 ---
 
-## 6. Famille 4 — Génération de doc en masse
+## 6. Family 4 — Mass documentation generation
 
-### 6.1 Vue d'ensemble
+### 6.1 Overview
 
 ```
                   ┌───────────────────────────────┐
@@ -647,27 +643,27 @@ cluster #1 [score 0.97, 4 occurrences, body size 14 stmts]:
                              ▼
                   ┌───────────────────────────────┐
    calls / docs   │ 2. CONTEXT PACK (axle doc-gen pack)
-   ownership      │ Bundle tout ce qu'un LLM doit savoir
-   escape         │ pour écrire la doc sans halluciner
+   ownership      │ Bundles everything an LLM must know
+   escape         │ to write the docs without hallucinating
                   └──────────┬────────────────────┘
                              ▼
                   ┌───────────────────────────────┐
-                  │ 3. LLM (externe, JSONL in/out)
-                  │ Reçoit context, écrit doc
+                  │ 3. LLM (external, JSONL in/out)
+                  │ Receives context, writes docs
                   └──────────┬────────────────────┘
                              ▼
                   ┌───────────────────────────────┐
    doc-gen apply  │ 4. APPLY (axle doc-gen apply)
-                  │ Insérer aux bons endroits,
-                  │ atomique, vérifié, réversible
+                  │ Insert at the right places,
+                  │ atomic, verified, reversible
                   └───────────────────────────────┘
 ```
 
-Quatre étapes, débogables séparément. Chaque étape produit un artefact persistant (`.jsonl`) que l'utilisateur peut inspecter.
+Four steps, debuggable separately. Each step produces a persistent artefact (`.jsonl`) that the user can inspect.
 
 ---
 
-### 6.2 `axle doc-gen plan` — inventaire
+### 6.2 `axle doc-gen plan` — inventory
 
 ```
 $ axle doc-gen plan src/ --missing --pub > docs.plan.jsonl
@@ -677,23 +673,23 @@ output: docs.plan.jsonl
 next:   axle doc-gen pack docs.plan.jsonl > docs.context.jsonl
 ```
 
-Flags :
+Flags:
 
 ```
---missing               (défaut) entités sans doc
---stale                 signature divergente depuis la dernière doc
---update                forcer regénération sur ce qui a déjà une doc
---kind fn,class         filtre
+--missing               (default) entities without documentation
+--stale                 signature diverging since the last documentation
+--update                force regeneration of what already has documentation
+--kind fn,class         filter
 --scope <glob>          restriction
 --exclude <glob>        exclusion
---max N                 limite la taille du plan
+--max N                 limits the size of the plan
 ```
 
 ---
 
-### 6.3 `axle doc-gen pack` — bundle de contexte
+### 6.3 `axle doc-gen pack` — context bundle
 
-Pour chaque entité, produit une ligne JSONL avec **tout ce qu'un LLM doit savoir** pour écrire une doc correcte :
+For each entity, produces one JSONL line with **everything an LLM must know** to write a correct documentation:
 
 ```json
 {
@@ -734,22 +730,22 @@ Pour chaque entité, produit une ligne JSONL avec **tout ce qu'un LLM doit savoi
 }
 ```
 
-Justifications point par point :
+Point-by-point justifications:
 
-- **`signature` complet** — le LLM voit les ownership keywords et la clause `!`, n'écrit pas "throws nothing" sur une fonction qui lève.
-- **`owner.doc`** — ton cohérent avec la classe parente.
-- **`body_preview`** — 5-10 lignes : compréhension de l'algo, sans risque de paraphrase de l'implémentation.
-- **`callers` avec `context`** — la fonction utilisée pour "auth check" se documente différemment.
-- **`calls_out` avec sa clause `!`** — origine des exceptions propagées, sans invention.
-- **`sibling_docs`** — exemples de style implicites.
-- **`project_style`** — extrait d'un `.axle/docstyle.toml` ou inféré statistiquement.
-- **`anchor_hash`** — hash de la ligne précédant l'insertion, vérifié à l'apply.
+- **Full `signature`** — the LLM sees the ownership keywords and the `!` clause, and does not write "throws nothing" on a function that raises.
+- **`owner.doc`** — a tone consistent with the parent class.
+- **`body_preview`** — 5 to 10 lines: understanding of the algorithm, without a risk of paraphrasing the implementation.
+- **`callers` with `context`** — the function used for an "auth check" is documented differently.
+- **`calls_out` with its `!` clause** — origin of the propagated exceptions, without invention.
+- **`sibling_docs`** — implicit examples of style.
+- **`project_style`** — extracted from a `.axle/docstyle.toml` or inferred statistically.
+- **`anchor_hash`** — hash of the line preceding the insertion, verified at apply.
 
 ---
 
-### 6.4 Le LLM produit `docs.generated.jsonl`
+### 6.4 The LLM produces `docs.generated.jsonl`
 
-Format de retour attendu :
+Expected return format:
 
 ```json
 {
@@ -759,11 +755,11 @@ Format de retour attendu :
 }
 ```
 
-L'`anchor_hash` est répété : signature que la doc a bien été générée à partir du contexte fourni.
+The `anchor_hash` is repeated: it is the signature that the documentation was indeed generated from the context provided.
 
 ---
 
-### 6.5 `axle doc-gen apply` — écriture
+### 6.5 `axle doc-gen apply` — writing
 
 ```
 $ axle doc-gen apply docs.generated.jsonl --dry-run
@@ -785,30 +781,30 @@ no files modified (--dry-run). re-run without --dry-run to apply.
 
 ---
 
-### 6.6 Garde-fous (par ordre d'importance)
+### 6.6 Guardrails (in order of importance)
 
-1. **`--dry-run` par défaut** — il faut explicitement passer `--write` pour modifier des fichiers.
-2. **Vérification de l'`anchor_hash`** — si une ligne a changé entre `pack` et `apply`, skip avec `!`. Pas d'écrasement silencieux.
-3. **Vérification que la doc compile** — relance lexer + parser sur le fichier après insertion (en mémoire). Si KO, patch rejeté.
-4. **Atomicité par fichier** — toutes les docs d'un fichier ou aucune.
-5. **Backup automatique** — `.axle-docs.backup/<timestamp>/` avec les originaux. `axle doc-gen rollback` restaure.
-6. **Refus hors-VCS** — refus de modifier un fichier non commité. `--force` outrepasse.
-7. **Limite de taille** — refus d'insérer une doc > N lignes (défaut 30). LLM qui balance 80 lignes sur une fn de 5 lignes = probable hallucination.
-8. **Idempotence** — relancer le même `apply` deux fois ne change rien la deuxième fois.
+1. **`--dry-run` by default** — `--write` must be passed explicitly to modify files.
+2. **Verification of the `anchor_hash`** — if a line changed between `pack` and `apply`, skip with `!`. No silent overwrite.
+3. **Verification that the documentation compiles** — re-runs lexer + parser on the file after insertion (in memory). If it fails, the patch is rejected.
+4. **Atomicity per file** — all the documentation of a file, or none.
+5. **Automatic backup** — `.axle-docs.backup/<timestamp>/` with the originals. `axle doc-gen rollback` restores.
+6. **Refusal outside VCS** — refusal to modify a file that is not committed. `--force` overrides.
+7. **Size limit** — refusal to insert a documentation longer than N lines (default 30). An LLM that dumps 80 lines onto a 5-line function is probably hallucinating.
+8. **Idempotence** — running the same `apply` twice changes nothing the second time.
 
 ---
 
-### 6.7 Modes de confort
+### 6.7 Convenience modes
 
-#### `axle doc-gen run` — pipeline en une commande
+#### `axle doc-gen run` — pipeline in one command
 
 ```
 $ axle doc-gen run src/ --missing --llm <command> --write
 ```
 
-Wrapper qui enchaîne les 4 étapes en passant `<command>` à l'étape LLM (qui doit lire JSONL sur stdin et écrire JSONL sur stdout). `--dry-run` reste implicite sauf `--write`.
+A wrapper that chains the 4 steps, passing `<command>` to the LLM step (which must read JSONL on stdin and write JSONL on stdout). `--dry-run` remains implicit unless `--write` is given.
 
-#### `axle doc-gen review` — relecture interactive
+#### `axle doc-gen review` — interactive review
 
 ```
 $ axle doc-gen review docs.generated.jsonl
@@ -825,60 +821,60 @@ Throws DbError only on connection failure, never on missing rows.
 > _
 ```
 
-Mode TUI pour les workflows où on veut relire avant d'`apply`.
+TUI mode for the workflows where one wants to reread before `apply`.
 
-#### `axle doc-gen rollback` — restauration
+#### `axle doc-gen rollback` — restoration
 
 ```
-$ axle doc-gen rollback                    # dernier backup
-$ axle doc-gen rollback --list             # liste les backups
-$ axle doc-gen rollback 2026-05-22T14-03   # backup spécifique
+$ axle doc-gen rollback                    # last backup
+$ axle doc-gen rollback --list             # lists the backups
+$ axle doc-gen rollback 2026-05-22T14-03   # specific backup
 ```
 
 ---
 
-## 7. Famille 5 — Scaffolding sémantique
+## 7. Family 5 — Semantic scaffolding
 
-### 7.1 Vue d'ensemble
+### 7.1 Overview
 
-L'inverse de l'exploration : on fournit une **arborescence sémantique**, le compilateur produit les fichiers `.axle` correspondants, avec signatures résolues et bodies stubbed. Le code généré **compile immédiatement** — chaque stub `throw UnimplementedError(...)` est syntaxiquement et sémantiquement valide.
+The inverse of exploration: one supplies a **semantic tree**, the compiler produces the matching `.axle` files, with resolved signatures and stubbed bodies. The generated code **compiles immediately** — each stub `throw UnimplementedError(...)` is syntactically and semantically valid.
 
-### 7.2 Grammaire du format ASCII tree
+### 7.2 Grammar of the ASCII tree format
 
-Format unique pour les scaffolds. Symétrique exact avec la sortie de `axle tree --sigs`.
+A single format for the scaffolds. Exact symmetry with the output of `axle tree --sigs`.
 
-#### Caractères de branche
+#### Branch characters
 
 ```
-├ └ │ ─    (Unicode standard, recommandé)
-| + - \    (variantes ASCII pures, acceptées pour compatibilité)
+├ └ │ ─    (standard Unicode, recommended)
+| + - \    (pure ASCII variants, accepted for compatibility)
 ```
 
-#### Forme d'une ligne
+#### Shape of a line
 
 ```
 <branch-chars> <kind> <signature-or-name>
 ```
 
-#### Kinds acceptés (obligatoires, non-inférés)
+#### Accepted kinds (mandatory, not inferred)
 
 ```
-fn            fonction libre ou méthode
-field         champ de classe/struct
-const         constante de module
-let           variable globale (déconseillé)
-class         déclaration de classe
-struct        déclaration de struct
-enum          déclaration d'enum
-trait         déclaration de trait
-exception     déclaration d'exception
-import        import (rare en scaffold, mais autorisé)
-constructor   cas spécial — pas de nom, signature seulement
+fn            free function or method
+field         class/struct field
+const         module constant
+let           global variable (discouraged)
+class         class declaration
+struct        struct declaration
+enum          enum declaration
+trait         trait declaration
+exception     exception declaration
+import        import (rare in a scaffold, but allowed)
+constructor   special case — no name, signature only
 ```
 
-#### Héritage et implémentation
+#### Inheritance and implementation
 
-Inline sur la ligne de la classe :
+Inline on the line of the class:
 
 ```
 class JwtAuth : AuthProvider
@@ -886,15 +882,15 @@ class HttpError : Exception
 class TimeoutError : HttpError, Retryable
 ```
 
-#### Variantes d'enum
+#### Enum variants
 
-Forme inline (≤ 80 colonnes) :
+Inline form (≤ 80 columns):
 
 ```
 ├── enum UserError { NotFound, DuplicateEmail, DbDown(string) }
 ```
 
-Forme arbre (variantes complexes ou doc) :
+Tree form (complex variants or documentation):
 
 ```
 ├── enum UserError
@@ -903,9 +899,9 @@ Forme arbre (variantes complexes ou doc) :
 │   └── variant DbDown(string)
 ```
 
-Le générateur émet l'inline si toutes les variantes tiennent sous 80 caractères, sinon l'arbre.
+The generator emits the inline form if all the variants fit under 80 characters, otherwise the tree.
 
-#### Exemple complet
+#### Complete example
 
 ```
 src/
@@ -942,20 +938,20 @@ src/
         └── const JWT_SECRET_ENV : string
 ```
 
-#### Conventions de fichiers
+#### File conventions
 
 ```
-project.scaffold.tree           racine du projet, scaffold complet
-src/services/auth.scaffold.tree scaffold ciblé sur un sous-dossier
+project.scaffold.tree           project root, full scaffold
+src/services/auth.scaffold.tree scaffold targeting a subfolder
 ```
 
-`axle scaffold` sans argument cherche `*.scaffold.tree` dans le répertoire courant.
+`axle scaffold` without an argument looks for `*.scaffold.tree` in the current directory.
 
 ---
 
-### 7.3 `axle scaffold` — génération principale
+### 7.3 `axle scaffold` — main generation
 
-#### Pipeline interne
+#### Internal pipeline
 
 ```
 ASCII tree spec
@@ -964,14 +960,14 @@ ASCII tree spec
       ↓
 [build skeletal HirProgram]    ← bodies = stubs
       ↓
-[validate]                     ← types résolus, traits honorés,
-      ↓                          pas de cycle, imports auto-résolus
+[validate]                     ← types resolved, traits honoured,
+      ↓                          no cycle, imports resolved automatically
 [emit .axle files]
 ```
 
-L'étape de validation est ce qui distingue ça d'un générateur naïf. Avant d'écrire quoi que ce soit, on construit un vrai `HirProgram` où chaque type est résolu. Toute incohérence est rapportée comme erreur, pas comme texte généré.
+The validation step is what distinguishes this from a naive generator. Before writing anything, one builds a real `HirProgram` where every type is resolved. Any inconsistency is reported as an error, not as generated text.
 
-#### Sortie (dry-run)
+#### Output (dry-run)
 
 ```
 $ axle scaffold --from myapp.scaffold.tree --dry-run
@@ -991,7 +987,7 @@ no cycles, no missing implementations.
 re-run with --write to create files.
 ```
 
-#### Fichier généré (exemple)
+#### Generated file (example)
 
 ```axle
 // SCAFFOLD: generated 2026-05-22T14:03 by axle scaffold
@@ -1032,41 +1028,41 @@ class UserStore {
 }
 ```
 
-#### Points de design
+#### Design points
 
-- **En-tête traçable** — première ligne identifie un fichier scaffoldé, utile pour `axle status`.
-- **Imports auto-résolus** — le scaffolder fait l'analyse de résolution de types.
-- **Pas de doc générée** — séparation propre, la doc passe par `axle doc-gen` ensuite.
-- **Ordre stable et déterministe** — classes avant enums, fields avant méthodes, ordre alphabétique au sein de chaque groupe. Re-générer la même spec → même fichier.
-- **Stubs = `throw` compilables** — choisir `throw UnimplementedError(...)` plutôt qu'un placeholder syntaxique permet à `axle build` de réussir immédiatement.
+- **Traceable header** — the first line identifies a scaffolded file, useful for `axle status`.
+- **Imports resolved automatically** — the scaffolder performs the type-resolution analysis.
+- **No generated documentation** — clean separation; the documentation goes through `axle doc-gen` afterwards.
+- **Stable, deterministic order** — classes before enums, fields before methods, alphabetical order within each group. Regenerating the same spec gives the same file.
+- **Stubs = compilable `throw`** — choosing `throw UnimplementedError(...)` rather than a syntactic placeholder lets `axle build` succeed immediately.
 
 #### Flags
 
 ```
---from <file>           spec (défaut: ./*.scaffold.tree)
---from-stdin            lit la spec sur stdin
---dry-run               (défaut) montre sans écrire
---write                 écrit les fichiers
---allow-bodies          autorise les bodies non-stub dans la spec (avancé)
---force                 outrepasse les vérifications (utiliser avec parcimonie)
---style <toml>          fichier de style (ordering, header, ...)
+--from <file>           spec (default: ./*.scaffold.tree)
+--from-stdin            reads the spec on stdin
+--dry-run               (default) shows without writing
+--write                 writes the files
+--allow-bodies          allows non-stub bodies in the spec (advanced)
+--force                 overrides the checks (use sparingly)
+--style <toml>          style file (ordering, header, ...)
 ```
 
 ---
 
-### 7.4 `axle scaffold add` — ajout incrémental
+### 7.4 `axle scaffold add` — incremental addition
 
 ```
 $ axle scaffold add "class Cache { get(key : string) : Value | null; set(key : string, v : own Value) : void; }" --in src/services/cache.axle
 ```
 
-Mini-scaffold qui fusionne avec un fichier existant si présent, ou le crée. Pratique pour ajouter une classe en cours de route depuis la ligne de commande.
+A mini-scaffold that merges with an existing file if present, or creates it. Handy for adding a class in the middle of the work from the command line.
 
 ---
 
-### 7.5 `axle scaffold from-interface` — implémentation d'un trait
+### 7.5 `axle scaffold from-interface` — implementing a trait
 
-Génère un stub-class qui implémente un trait donné :
+Generates a stub class that implements a given trait:
 
 ```
 $ axle scaffold from-interface AuthProvider --as MockAuth --in tests/mocks/
@@ -1077,7 +1073,7 @@ generated tests/mocks/mock_auth.axle:
     fn refresh(self, token : string) : string ! AuthError
 ```
 
-Les signatures viennent du HIR du trait — garanties compatibles. Utile pour générer des mocks de test sans re-frapper les signatures.
+The signatures come from the HIR of the trait — guaranteed compatible. Useful to generate test mocks without retyping the signatures.
 
 ---
 
@@ -1094,13 +1090,13 @@ diffing ...
 ✓ structure identical (only bodies differ — expected)
 ```
 
-Lit un projet, en extrait l'arbre, le regénère, et diffe. Valide que `tree` ↔ `scaffold` est une vraie bijection sur la structure.
+Reads a project, extracts its tree, regenerates it, and diffs. Validates that `tree` ↔ `scaffold` is a true bijection on the structure.
 
 ---
 
-### 7.7 `axle status` — état d'avancement scaffold
+### 7.7 `axle status` — scaffold progress
 
-Basé sur les marqueurs `// SCAFFOLD: implement this`.
+Based on the `// SCAFFOLD: implement this` markers.
 
 ```
 $ axle status
@@ -1116,68 +1112,68 @@ next suggestion: src/services/user_store.axle::find_by_email
   reason: no caller depends on it yet — safe to implement in isolation
 ```
 
-La suggestion "next" est sémantiquement classée : `axle calls` détermine les stubs en feuilles (rien ne dépend d'eux, faciles à tester isolément).
+The "next" suggestion is semantically ranked: `axle calls` determines the leaf stubs (nothing depends on them, easy to test in isolation).
 
 ---
 
-## 8. Workflows combinés
+## 8. Combined workflows
 
-### 8.1 Bootstrap d'un projet from zero (LLM-assisted)
+### 8.1 Bootstrapping a project from zero (LLM-assisted)
 
 ```
-# 1. Description prose → tree (via LLM externe)
+# 1. Prose description → tree (via external LLM)
 $ echo "I want a CLI tool that reads a config, opens HTTP, serves /users" \
   | my-llm "convert to axle scaffold tree" \
   > scaffold.tree
 
-# 2. Revue humaine
+# 2. Human review
 $ vim scaffold.tree
 
-# 3. Génération du squelette
+# 3. Generate the skeleton
 $ axle scaffold --from scaffold.tree --write
 
-# 4. Vérification que ça compile
+# 4. Check that it compiles
 $ axle build
 ok. 23 stubs throw UnimplementedError as expected.
 
-# 5. Doc des signatures
+# 5. Document the signatures
 $ axle doc-gen plan src/ --missing > plan.jsonl
 $ axle doc-gen pack plan.jsonl | my-llm | axle doc-gen apply --write
 
-# 6. Implémentation fonction par fonction
+# 6. Implement function by function
 $ axle status
-$ vim src/services/user_store.axle    # implémente find_by_email
+$ vim src/services/user_store.axle    # implement find_by_email
 $ axle build && axle test
 
-# 7. Maintenance continue
-$ axle calls --from main --depth 3    # map des flux
-$ axle docs src/ --missing             # trous restants
-$ axle compare HEAD~5 HEAD             # voir ce qui a bougé
+# 7. Continuous maintenance
+$ axle calls --from main --depth 3    # map of the flows
+$ axle docs src/ --missing             # remaining gaps
+$ axle compare HEAD~5 HEAD             # see what has moved
 ```
 
-### 8.2 Modernisation d'un projet existant
+### 8.2 Modernising an existing project
 
 ```
-# 1. Vue d'ensemble
+# 1. Overview
 $ axle tree src/ --counts
 $ axle calls --hot --top 20
 
-# 2. Détection de patterns
-$ axle dups --min-size 8                       # candidats refacto
-$ axle calls --unused --pub                    # API morte
-$ axle exceptions --silent                     # catch suspects
+# 2. Pattern detection
+$ axle dups --min-size 8                       # refactoring candidates
+$ axle calls --unused --pub                    # dead API
+$ axle exceptions --silent                     # suspicious catches
 $ axle escape src/ --summary                   # allocation hotspots
 
-# 3. Documentation des trous
-$ axle docs src/ --missing --pub --list | wc -l   # combien à doc
+# 3. Documenting the gaps
+$ axle docs src/ --missing --pub --list | wc -l   # how many to document
 $ axle doc-gen plan src/ --missing --pub > plan.jsonl
 $ axle doc-gen pack plan.jsonl | my-llm | axle doc-gen apply --write
 
-# 4. Tracking des hotzones
-$ axle hotzones --since 6.months              # zones instables
+# 4. Tracking the hotzones
+$ axle hotzones --since 6.months              # unstable zones
 ```
 
-### 8.3 Revue de PR sémantique
+### 8.3 Semantic PR review
 
 ```
 $ axle compare main..feature-branch --callgraph-impact --invariants
@@ -1188,98 +1184,88 @@ affected callers: 7
 new invariant violations: 0
 
 $ axle whatif find_by_email --change sig
-$ axle docs --grep find_by_email --list       # qui dépend de la signature dans la doc ?
+$ axle docs --grep find_by_email --list       # who depends on the signature in the docs?
 ```
 
 ---
 
 ## 9. Annexes
 
-### 9.1 Récap des commandes
+### 9.1 Command summary
 
-| Commande | Famille | Usage principal |
+| Command | Family | Main use |
 |----------|---------|-----------------|
-| `axle tree` | Exploration | Inventaire ASCII des entités |
-| `axle docs` | Exploration | Extraction doc + recherche |
-| `axle calls` | Exploration | Graphe d'appels (descendant, inversé, redondance, ...) |
-| `axle types` | Exploration | Exploration centrée type |
-| `axle ownership` | Analyse Axle | Ownership / lifetimes |
-| `axle escape` | Analyse Axle | Escape analysis exposée |
-| `axle exceptions` | Analyse Axle | Propagation de la clause `!` |
-| `axle async` | Analyse Axle | Frontières async/await |
-| `axle simd` | Analyse Axle | Auto-vectorisation |
-| `axle compare` | Évolution | Diff HIR entre commits |
-| `axle since` | Évolution | Changelog topologique |
-| `axle hotzones` | Évolution | Zones modifiées fréquemment |
-| `axle whatif` | Évolution | Analyse d'impact contrefactuelle |
-| `axle reach` | Évolution | Chemins d'atteinte depuis entry points |
-| `axle dups` | Évolution | Duplication structurelle HIR |
-| `axle doc-gen plan` | Doc bulk | Inventaire à documenter |
-| `axle doc-gen pack` | Doc bulk | Bundle de contexte LLM |
-| `axle doc-gen apply` | Doc bulk | Insertion dans les fichiers |
-| `axle doc-gen review` | Doc bulk | Relecture interactive |
-| `axle doc-gen run` | Doc bulk | Pipeline complet en une cmd |
-| `axle doc-gen rollback` | Doc bulk | Restauration depuis backup |
-| `axle scaffold` | Scaffold | Génération depuis ASCII tree |
-| `axle scaffold add` | Scaffold | Ajout incrémental |
-| `axle scaffold from-interface` | Scaffold | Stub implémentant un trait |
+| `axle tree` | Exploration | ASCII inventory of the entities |
+| `axle docs` | Exploration | Documentation extraction + search |
+| `axle calls` | Exploration | Call graph (descending, inverted, redundancy, ...) |
+| `axle types` | Exploration | Type-centred exploration |
+| `axle ownership` | Axle analysis | Ownership / lifetimes |
+| `axle escape` | Axle analysis | Exposed escape analysis |
+| `axle exceptions` | Axle analysis | Propagation of the `!` clause |
+| `axle async` | Axle analysis | async/await boundaries |
+| `axle simd` | Axle analysis | Auto-vectorisation |
+| `axle compare` | Evolution | HIR diff between commits |
+| `axle since` | Evolution | Topological changelog |
+| `axle hotzones` | Evolution | Frequently modified zones |
+| `axle whatif` | Evolution | Counterfactual impact analysis |
+| `axle reach` | Evolution | Reachability paths from the entry points |
+| `axle dups` | Evolution | Structural HIR duplication |
+| `axle doc-gen plan` | Bulk docs | Inventory to document |
+| `axle doc-gen pack` | Bulk docs | LLM context bundle |
+| `axle doc-gen apply` | Bulk docs | Insertion into the files |
+| `axle doc-gen review` | Bulk docs | Interactive review |
+| `axle doc-gen run` | Bulk docs | Full pipeline in one command |
+| `axle doc-gen rollback` | Bulk docs | Restoration from backup |
+| `axle scaffold` | Scaffold | Generation from ASCII tree |
+| `axle scaffold add` | Scaffold | Incremental addition |
+| `axle scaffold from-interface` | Scaffold | Stub implementing a trait |
 | `axle scaffold round-trip` | Scaffold | Sanity check tree↔scaffold |
-| `axle status` | Scaffold | Avancement des stubs |
+| `axle status` | Scaffold | Progress of the stubs |
 
-### 9.2 Différenciateurs
+### 9.2 Differentiators
 
-Ce que **seul** un compilateur Axle peut produire (impossible pour un outil générique ctags / tree-sitter) :
+What **only** an Axle compiler can produce (impossible for a generic tool such as ctags / tree-sitter):
 
-- **`ownership`** — analyse des 4 keywords (`mut`, `own`, `shared`, borrowed)
-- **`escape`** — décisions de promotion stack/arena/shared/heap
-- **`exceptions`** — propagation typée via E0005
-- **`async`** — frontières et points de suspension
-- **`simd`** — succès/échec d'auto-vectorisation
-- **`calls`** (en bien meilleur que générique) — call graph fiable post-typecheck, avec resolved targets
-- **`compare`** — diff HIR avec invariants typés revérifiés
+- **`ownership`** — analysis of the 4 keywords (`mut`, `own`, `shared`, borrowed)
+- **`escape`** — promotion decisions stack/arena/shared/heap
+- **`exceptions`** — typed propagation via E0005
+- **`async`** — boundaries and suspension points
+- **`simd`** — success/failure of auto-vectorisation
+- **`calls`** (much better than generic) — reliable call graph after typecheck, with resolved targets
+- **`compare`** — HIR diff with typed invariants re-verified
 
-Ce qui reste utile mais moins différenciant : `tree`, `docs`, `dups`, `hotzones` (un outil générique pourrait approcher).
+What remains useful but less differentiating: `tree`, `docs`, `dups`, `hotzones` (a generic tool could approach them).
 
-### 9.3 Décisions de design à confirmer / trancher
+### 9.3 Design decisions to confirm / settle
 
-Quelques points laissés ouverts qui méritent une décision explicite avant implémentation :
+A few points left open that deserve an explicit decision before implementation:
 
-**D1 — Convention de docstring Axle — tranchée.** Axle documente en blocs `/** … */`
-(JSDoc / TS-doc), récupérés hors flux de tokens par `axle_lexer::doc_scan` (le lexer les
-saute comme tout commentaire bloc ; seuls les runs `///` survivent en
-`Token::DocComment`). C'est cette route que la référence d'API et le hover LSP empruntent
-déjà.
+**D1 — Axle docstring convention — settled.** Axle documents with `/** … */` blocks (JSDoc / TS-doc), recovered outside the token stream by `axle_lexer::doc_scan` (the lexer skips them like any block comment; only the `///` runs survive as `Token::DocComment`). This is the route that the API reference and the LSP hover already take.
+*Checked against the code (2026-11-29): `crates/1-frontend/axle_lexer/src/doc_scan.rs` exists and its module doc says so.*
 
-**D2 — Module-level doc.** Il n'y a pas d'équivalent de `//!` : `doc_scan` rattache un
-bloc à la déclaration qui le suit immédiatement (seul du blanc peut s'intercaler). Un doc
-de module demanderait donc une convention à créer, pas seulement une présentation à
-choisir.
+**D2 — Module-level doc.** There is no equivalent of `//!` in the language. `doc_scan` attaches a block to the declaration that immediately follows it (only whitespace may come between). The `axle_doc` extractor has a convention for the file header: the first `/** … */` block of a file is its module header (`crates/7-dev/axle_doc/src/extract/walker.rs:105`). Whether the LSP reads that header is not verified here.
 
-**D3 — `--allow-bodies` dans scaffold.** Off par défaut (suggéré). Garde la séparation "scaffold = architecture, implémentation = phase suivante".
+**D3 — `--allow-bodies` in scaffold.** Off by default (suggested). Keeps the separation "scaffold = architecture, implementation = next phase".
 
-**D4 — Ordre des fichiers dans le tree-scaffold.** L'ordre déclaré dans le tree-ASCII est-il respecté à l'écriture, ou imposé alphabétique ? Recommandation : respecter l'ordre déclaré, c'est intentionnel quand l'utilisateur le fait.
+**D4 — Order of the files in the tree-scaffold.** Is the order declared in the ASCII tree respected at writing time, or imposed alphabetically? Recommendation: respect the declared order, since it is intentional when the user writes it.
 
-**D5 — Manifest projet — tranchée.** `axle.toml` existe
-(`axle_project::manifest`, `MANIFEST_FILE`), avec les crates membres et leurs
-dépendances ; `axle build` / `axle check` acceptent déjà un répertoire de projet. Les
-commandes qui veulent un défaut (`scaffold`, `calls --from`, `doc-gen plan`) peuvent le
-lire au lieu d'exiger `--from <fn>`.
+**D5 — Project manifest — settled.** `axle.toml` exists (`crates/6-tools/axle_project/src/manifest.rs`, with the member crates and their dependencies); `axle build` / `axle check` already accept a project directory. The commands that want a default (`scaffold`, `calls --from`, `doc-gen plan`) can read it instead of requiring `--from <fn>`.
+*Checked against the code (2026-11-29): the manifest file exists; its file name is the constant `MANIFEST_FILE` (`crates/6-tools/axle_project/src/manifest.rs:41`).*
 
-**D6 — Persistance du HIR sérialisé.** Pour `compare` / `since` / `hotzones`, il faut un cache de HIR par commit. Stocké où (`.axle/cache/hir/<sha>.bin`) et géré comment (LRU, gc) ?
+**D6 — Persistence of the serialised HIR.** For `compare` / `since` / `hotzones`, a HIR cache per commit is needed. Stored where (`.axle/cache/hir/<sha>.bin`) and managed how (LRU, gc)?
 
-**D7 — Format de docstyle.** Le `project_style` du `pack` vient d'un `.axle/docstyle.toml` ou d'une inférence statistique ? Les deux ?
+**D7 — Docstyle format.** Does the `project_style` of `pack` come from `.axle/docstyle.toml`, from statistical inference, or from both?
 
-### 9.4 Codes erreur référencés
+### 9.4 Referenced error codes
 
-Le catalogue vivant est [`.claude/docs/errors/catalogue.md`](../../../docs/errors/catalogue.md).
-Une copie ici se périmerait — celle qu'elle remplace l'était : elle listait
-`E0281` comme un code vivant, alors que `E0281` et `E0280` ne sont plus que des
-**alias hérités** de `E0502` et `E0501` (`axle_diagnostics::ErrorCode::legacy_name`).
+The living catalogue is [`.claude/docs/errors/catalogue.md`](../../../docs/errors/catalogue.md).
+A copy here would go stale — the one it replaces did: it listed `E0281` as a live code.
+*Corrected (2026-11-29) against the code: `E0281` is a live code (`crates/2-sema/axle_sema/src/error/code.rs:68`, "`mut<T>` parameter declared but never mutated"); `E0280` is retired (`error/code.rs:11`, superseded for `own` parameters). The earlier sentence said both were legacy aliases of `E0502` and `E0501`; that is not what the code does, and the alias accessor named in that sentence was not found.*
 
 ---
 
-## Note finale
+## Final note
 
-Cette spec a été construite incrémentalement à partir d'une intuition initiale (coupler git avec un AST/HIR pour LLM) et a évolué vers un véritable écosystème de commandes. Les principes structurants — sortie LLM-first, compilateur sans dépendance LLM, paranoïa sur les écritures, composabilité Unix — sont l'épine dorsale et doivent guider toute extension future.
+This spec was built incrementally from an initial intuition (couple git with an AST/HIR for an LLM) and evolved into a real ecosystem of commands. The structuring principles — LLM-first output, a compiler with no LLM dependency, paranoia about writes, Unix composability — are the backbone and must guide any future extension.
 
-Le différenciateur stratégique d'Axle ici n'est pas l'existence d'un AST queryable (Rust, TypeScript, etc. en ont), mais **l'exposition des analyses spécifiques au langage** (ownership, escape, exception flow, async, SIMD). Chaque commande de la Famille 2 répond à une question qu'**aucun autre langage ne peut répondre aussi précisément** avec son outillage. C'est là que l'investissement paye et que l'argument "TypeScript ergonomique sans GC" devient opérationnel — pas juste un slogan.
+The strategic differentiator of Axle here is not the existence of a queryable AST (Rust, TypeScript, etc. have one), but **the exposure of the language-specific analyses** (ownership, escape, exception flow, async, SIMD). Each command of Family 2 answers a question that **no other language can answer as precisely** with its tooling. That is where the investment pays off and where the argument "ergonomic TypeScript without a GC" becomes operational — not just a slogan.

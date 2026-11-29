@@ -3,6 +3,8 @@
 > **VIABLE** — both sites still carry the shape described below, and each fix is
 > local: one `peel_nullable`, one `debug_assert!`.
 
+> Last review: 2026-11-29
+
 ## Context
 
 Two diagnostic / hardening gaps, each low-risk and independently landable.
@@ -49,7 +51,7 @@ iterable asserting the chosen behavior.
 **Problem:** both helpers special-case only `Bool` (stored `i8`, used `i1`) and
 pass every other type through untouched, on the unstated assumption that the
 element **storage** type equals the natural HIR mapping. `Char` is stored as
-`i32` (`hir_codegen/types.rs`), so the assumption holds; a future narrowing
+`i32` (`hir_codegen/types/table.rs`), so the assumption holds; a future narrowing
 (e.g. `Char` → `i16`) would silently corrupt array element reads and writes with
 no diagnostic.
 
@@ -98,10 +100,6 @@ unfixed code certifies it.
 
 ## Out of scope (deferred — rationale)
 
-- **Ownership `walk_loop_fixpoint` 8-iteration cap** (widens silently to the
-  last computed state when it is hit): a real design decision — promote to a diagnostic vs keep coarse.
 - **Single-module arena invariant; TLS arena fast-path non-atomic load**: sound
   under today's single-module-per-binary + thread-local execution model; only
   relevant if a multi-TU link mode or an arena-crossing spawn is introduced.
-- **`double_await` not branch-aware**: intentionally coarse and documented; full
-  lattice tracking is a separate effort.

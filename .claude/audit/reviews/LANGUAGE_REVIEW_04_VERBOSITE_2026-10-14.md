@@ -1,87 +1,51 @@
-# 04 — Verbosité, redondance, sur-conception, et casse
+# 04 — Verbosity, redundancy, over-design, and breakage
 
-Tout ce qui suit est **déjà dans le langage** — donc ce n'est pas une liste de
-manques, c'est une liste de coûts qui n'achètent pas ce qu'ils valent.
+> Last review: 2026-11-29
 
-Quatre sections, par ordre de gravité ressentie : la **casse** (le langage
-trahit son utilisateur), les **annotations** (une mécanique interne qui a fui
-dans la surface), les **redondances** (deux orthographes pour un concept), et
-les **paris** (des choix défendables dont il faut connaître le prix).
+Everything below is **already in the language** — so this is not a list of gaps, it is a list of costs that do not buy what they are worth.
+
+Four sections, by felt gravity: the **breakage** (the language betrays its user), the **annotations** (an internal mechanism that leaked into the surface), the **redundancies** (two spellings for one concept), and the **bets** (defensible choices whose price must be known).
 
 ---
 
-## La casse des renommages
+## Breakage of renamings
 
-C'est le seul point de cette revue où le langage **casse son utilisateur**, et
-il a coûté la bibliothèque vitrine.
+This is the only point of this review where the language **breaks its user**, and it cost the showcase library.
 
-Le `CHANGELOG` documente, à trois jours d'intervalle :
+The `CHANGELOG` documents, three days apart:
 
-**0.16.0 — deux types de handle deviennent un.**
+**0.16.0 — two handle types become one.**
 > *« A call to an `async fn` and a `spawn` used to mint two distinct handle
 > types — a `Future<T>` for the first and a `Task<T>` for the second, each with
 > its own verb and its own rules. (…) **`Future<T>` is the surviving name**, and
 > `Task<T>` is gone. (…) **`.join()` is no longer a task verb.** »*
 
-**0.17.0 — `let` devient immuable.**
+**0.17.0 — `let` becomes immutable.**
 > *« `let x = 0; x = 1;` compiled; it is now **E0004** (…) Write `let mut x = 0;`
 > for a binding the body reassigns. »*
 
-**Conséquence.** Le sous-module de smalt présent dans ce dépôt
-(`tests/programs/smalt`) est un arbre d'avant la migration : `let running =
-true; … running = false;` dans le quick-start du README et dans
-`examples/spinning_cube/src/main.axle`, `Task<i32>` + `.join()` dans le pool de
-tâches, des `const` locaux. Sur cet arbre, la 0.17.0 fait échouer la
-bibliothèque dans presque chaque fichier. La migration existe dans l'historique
-de smalt (un commit `refactor(lang)!: let mut for the bindings these programs
-write`), mais des sites ont été **oubliés** — `let running` en fait partie — et
-rien ne signale un sous-module en retard.
+**Consequence.** The sub-module of smalt present in this repository (`tests/programs/smalt`) is a tree from before the migration: `let running = true; … running = false;` in the quick-start of the README and in `examples/spinning_cube/src/main.axle`, `Task<i32>` + `.join()` in the task pool, local `const`s. On this tree, 0.17.0 makes the library fail in almost every file. The migration exists in smalt's history (a commit `refactor(lang)!: let mut for the bindings these programs write`), but some sites were **forgotten** — `let running` is one of them — and nothing signals a sub-module that is behind.
 
-Ce que ça change à l'argument : **le coût est réel mais il est mécanique.** Ce
-n'est pas une réécriture, c'est une passe (`let` → `let mut` sur les bindings
-réassignés, `Task<T>` → `Future<T>`, `.join()` → `await`) — exactement ce qu'une
-commande `axle migrate` ferait en un diff. Ce qui reste, c'est qu'**aucun outil
-ne l'a faite : elle a été faite à la main, et des sites ont été manqués.**
+What this changes for the argument: **the cost is real but it is mechanical.** It is not a rewrite, it is a pass (`let` → `let mut` on the reassigned bindings, `Task<T>` → `Future<T>`, `.join()` → `await`) — exactly what an `axle migrate` command would do in one diff. What remains is that **no tool did it: it was done by hand, and sites were missed.**
 
-Il n'y a rien à redire à *chacune* des deux décisions. La fusion
-`Task`/`Future` est **la bonne** (un handle, un verbe, le backing lu à
-l'exécution — c'est plus simple que ce que fait JS avec `Promise` vs `Worker`).
-`let` immuable par défaut est **la bonne** aussi (elle alimente l'analyse de
-portée, qui n'existe que sur les immuables).
+There is nothing to object to in *each* of the two decisions. The `Task`/`Future` merge is **the right one** (one handle, one verb, the backing read at run time — it is simpler than what JS does with `Promise` vs `Worker`). Immutable `let` by default is **the right one** too (it feeds the scope analysis, which exists only on immutable bindings).
 
-Ce qui est en cause, ce n'est pas le droit de casser — c'est **le rythme contre
-le délai de resynchronisation**. Deux ruptures en trois jours, pendant qu'une
-bibliothèque de dizaines de milliers de lignes est en cours d'écriture contre le
-langage : même quand chaque rupture est bonne et la migration mécanique,
-l'utilisateur passe des jours à suivre le compilateur au lieu d'écrire du code —
-et il en oublie un site.
+What is at stake is not the right to break — it is **the rhythm against the resynchronisation delay**. Two breaks in three days, while a library of tens of thousands of lines is being written against the language: even when each break is good and the migration mechanical, the user spends days following the compiler instead of writing code — and forgets a site.
 
-**Proposition, par ordre d'efficacité :**
+**Proposal, by order of efficiency:**
 
-1. **Une période de gel** avant de documenter une « v1 ». La mémoire du projet
-   porte déjà « v1 = niveau de qualité v1.0.0 » — la revue propose d'y ajouter
-   *surface gelée*.
-2. **Un mode de compatibilité ou une passe de migration** pour les ruptures
-   purement superficielles. `Task<T>` → `Future<T>` et `t.join()` → `await t`
-   sont **mécaniques** : un `axle migrate --from 0.14` les fait en un diff, et
-   le coût de la rupture tombe à zéro.
-3. **Un avertissement de dépréciation, daté, dans le compilateur**, avant
-   chaque rupture de cette famille : une version qui compile encore l'ancienne
-   forme en émettant un avertissement.
-4. La règle du dépôt pour le CHANGELOG est déjà bonne (une entrée **Breaking**
-   avec la migration, une entrée **Added**, le badge README dans le même
-   commit). Ce qui manque n'est pas le document, c'est **le délai**.
+1. **A freeze period** before documenting a "v1". The project's memory already carries "v1 = quality level v1.0.0" — the review proposes adding *frozen surface* to it.
+2. **A compatibility mode or a migration pass** for the purely superficial breaks. `Task<T>` → `Future<T>` and `t.join()` → `await t` are **mechanical**: an `axle migrate --from 0.14` does them in one diff, and the cost of the break drops to zero.
+3. **A dated deprecation warning, in the compiler**, before each break of this family: a version that still compiles the old form while emitting a warning.
+4. The repository's rule for the CHANGELOG is already good (a **Breaking** entry with the migration, an **Added** entry, the README badge in the same commit). What is missing is not the document, it is **the delay**.
 
 ---
 
-## `@upsert` — une annotation pour une sonde
+## `@upsert` — an annotation for a probe
 
-C'est le seul endroit où la revue dit franchement **« c'est sur-conçu »**, et
-c'est intéressant parce que la mécanique derrière est bonne.
+This is the only place where the review frankly says « it is over-designed », and it is interesting because the mechanism behind it is good.
 
-Le problème : une optimisation d'idiome (fusionner `getOrDefault` + `put` en une
-seule sonde de table de hachage) a exigé que **le conteneur déclare cinq rôles**
-dans sa surface publique :
+The problem: an idiom optimisation (merge `getOrDefault` + `put` into one hash-table probe) required the **container to declare five roles** in its public surface:
 
 ```axle
 @upsert("probe")      fn find(self, key : K) : i64
@@ -91,185 +55,121 @@ dans sa surface publique :
 @upsert("insert")     fn write(mut self, key : K, value : V) : void
 ```
 
-Ce que ça coûte :
+What it costs:
 
-- **Cinq entrées d'API publiques** pour gagner **une** sonde sur **un** idiome.
-  Les méthodes sont `__`-préfixées, donc au moins elles ne polluent pas la
-  complétion — mais elles sont visibles dans la doc du module, expliquées en
-  quinze lignes, avec un tableau de ce qui est prouvé et de ce qui est « sur
-  parole de l'auteur ».
-- **La moitié de l'annotation est une promesse non vérifiée.** Le tableau de
-  `resources-and-annotations.md` est explicite :
+- **Five public API entries** to win **one** probe on **one** idiom. The methods are `__`-prefixed, so at least they do not pollute completion — but they are visible in the module's doc, explained in fifteen lines, with a table of what is proved and what is "on the author's word".
+- **Half of the annotation is an unverified promise.** The table of `resources-and-annotations.md` is explicit:
 
-  | Affirmation | Qui la tient |
+  | Claim | Who holds it |
   |---|---|
-  | `slot_read`/`slot_write` ne bougent pas la géométrie | **prouvé** |
-  | les signatures sont celles que la réécriture attend | **prouvé** |
-  | `probe` nomme la case que `lookup` aurait lue | **l'auteur**, non vérifié |
-  | `lookup`/`probe` ne mutent rien d'observable | **l'auteur**, non vérifié |
-  | `slot_write` écrit une case **occupée** | **l'auteur**, non vérifié |
+  | `slot_read`/`slot_write` do not move the geometry | **proved** |
+  | the signatures are those the rewrite expects | **proved** |
+  | `probe` names the slot that `lookup` would have read | **the author**, unverified |
+  | `lookup`/`probe` do not mutate anything observable | **the author**, unverified |
+  | `slot_write` writes an **occupied** slot | **the author**, unverified |
 
-- **Seul `HashMap` en bénéficie.** Aucun conteneur utilisateur n'est
-  mentionné comme l'ayant adopté.
-- **Le gain est un `_` dans le code de l'utilisateur** : `m.getOrDefault(k,0)` +
-  `m.put(k, c+1)` s'écrit **exactement pareil** avec ou sans. C'est un gain de
-  performance, pas d'ergonomie — donc l'annotation ne devrait pas exister dans
-  la surface du langage.
+- **Only `HashMap` benefits.** No user container is mentioned as having adopted it.
+- **The gain is an `_` in the user's code**: `m.getOrDefault(k,0)` + `m.put(k, c+1)` is written **exactly the same** with or without it. It is a performance gain, not an ergonomic one — so the annotation should not exist in the language's surface.
 
-**Verdict : c'est un mécanisme interne qui a fui.** Trois issues, par ordre de
-préférence :
+**Verdict: it is an internal mechanism that leaked.** Three outcomes, by order of preference:
 
-1. **Reconnaître l'idiome par forme** (comme l'idiome de réallocation, qui
-   "folds" `alloc; copy; free; publish` en un `realloc` sans annotation). Le
-   compilateur sait déjà reconnaître des idiomes ; celui-ci serait
-   `getOrDefault` suivi de `put` sur le même conteneur et la même clé — ce que
-   la réécriture fait déjà comme **test d'entrée**. Il n'y a aucune raison que
-   le conteneur doive *déclarer* ce que le compilateur *détecte*.
-2. Si la reconnaissance par forme est impossible, **sortir l'annotation de la
-   surface utilisateur** (la réserver au stdlib, comme `@wait`, qui est refusé
-   dans un programme avec E0011).
-3. Garder, mais **retirer les trois affirmations non vérifiées du contrat
-   public** — si elles ne sont pas vérifiées, ce ne sont pas des contrats, et
-   les présenter comme telles dans la doc est le vrai défaut.
+1. **Recognise the idiom by shape** (as the reallocation idiom does, which "folds" `alloc; copy; free; publish` into a `realloc` without annotation). The compiler already recognises idioms; this one would be `getOrDefault` followed by `put` on the same container and the same key — which the rewrite already does as an **entry test**. There is no reason for the container to *declare* what the compiler *detects*.
+2. If recognition by shape is impossible, **take the annotation out of the user surface** (reserve it for the stdlib, as `@wait` is, which is refused in a program with E0011).
+3. Keep it, but **remove the three unverified claims from the public contract** — if they are not verified, they are not contracts, and presenting them as such in the doc is the real defect.
 
 ---
 
-## Les redondances
+## Redundancies
 
-### `Console::println(…)` et `println(…)`
+### `Console::println(…)` and `println(…)`
 
-Même builtin, deux orthographes. Le scaffold `axle new` écrit la longue, le
-`hello.md` recommande la courte, et la doc de `Console` doit expliquer pourquoi
-la classe existe (la convention de surface ne la justifie pas — « the one entry
-the convention does not justify »). **Verdict : garder `println` seul**, ou
-donner à `Console` des membres que le builtin n'a pas (par exemple `Console::read`,
-`Console::readLine`, une largeur de terminal). Une classe qui ne fait que
-dupliquer un mot du prelude apprend au lecteur qu'il y a deux choses là où il y
-en a une.
+The same builtin, two spellings. The `axle new` scaffold writes the long one, `hello.md` recommends the short one, and the doc of `Console` must explain why the class exists (the surface convention does not justify it — "the one entry the convention does not justify"). **Verdict: keep `println` alone**, or give `Console` members that the builtin does not have (for example `Console::read`, `Console::readLine`, a terminal width). A class that only duplicates a prelude word teaches the reader there are two things where there is one.
 
-### `const` et `let` au niveau fichier
+### `const` and `let` at file level
 
-Synonymes, assumés comme tels (« The two spellings are synonyms *there* and
-nowhere else »). Voir [`02`](LANGUAGE_REVIEW_02_NOMENCLATURE_2026-10-14.md). **Verdict :
-retirer l'ancienne.**
+Synonyms, admitted as such (« The two spellings are synonyms *there* and nowhere else »). See [`02`](LANGUAGE_REVIEW_02_NOMENCLATURE_2026-10-14.md). **Verdict: remove the old one.**
 
-### Le `use` qui est un symbole **ou** un module
+### The `use` that is a symbol **or** a module
 
-`use std::io;` (module) et `use std::io::File;` (symbole) ont la même syntaxe et
-le lecteur ne peut pas trancher sans la liste des modules de la bibliothèque.
-C'est une économie de grammaire payée par la lisibilité, et le concept-index a
-besoin de **deux entrées** pour l'expliquer. **Verdict : ajuster**, au minimum
-au niveau du tour : la règle « importe le module pour ses fonctions libres, le
-symbole pour un type » est déjà la bonne doctrine, elle devrait être *la*
-syntaxe (`use module std::text;` / `use type ArrayList;`) au lieu d'être une
-convention.
+`use std::io;` (module) and `use std::io::File;` (symbol) have the same syntax, and the reader cannot tell which without the list of the library's modules. It is a grammar economy paid for in readability, and the concept index needs **two entries** to explain it. **Verdict: adjust**, at least at the level of the tour: the rule « import the module for its free functions, the symbol for a type » is already the right doctrine, it should be *the* syntax (`use module std::text;` / `use type ArrayList;`) instead of being a convention.
 
-### `!` non-silence totale : le pari
+### `!` total non-silence: the bet
 
-Ce n'est **pas** une redondance, mais c'est un pari dont le prix mérite d'être
-posé. La non-silence couvre **toutes** les familles, `RuntimeException` et
-`Error` compris, sans exemption. Dans smalt, ce pari coûte **12 signatures
-`! E`** — donc peu, parce que le code ne jette presque pas. Mais le stdlib y est
-soumis aussi, et deux conséquences sont déjà visibles :
+This is **not** a redundancy, but it is a bet whose price deserves to be stated. Non-silence covers **all** families, `RuntimeException` and `Error` included, without exemption. In smalt, this bet costs **12 `! E` signatures** — so little, because the code hardly throws. But the stdlib is subject to it too, and two consequences are already visible:
 
-- `ArrayList.removeAt` / `argAt` jettent une **erreur de bug**
-  (`IndexOutOfBounds`), donc chaque site d'appel exige un `try` ou une
-  déclaration. C'est la taxe la plus fréquente du langage, et elle porte sur un
-  cas qui n'arrive jamais dans un programme correct.
-- Une fonction qui ajoute *un* appel à `s.toI32()` gagne `! ParseException` dans
-  sa signature, ce qui se propage vers tous ses appelants. Le graphe des `!`
-  suit le graphe des appels : une conversion de chaîne trois niveaux plus bas
-  fait porter l'erreur à sept signatures.
+- `ArrayList.removeAt` / `argAt` throw a **bug error** (`IndexOutOfBounds`), so each call site requires a `try` or a declaration. It is the most frequent tax of the language, and it applies to a case that never happens in a correct program.
+- A function that adds *one* call to `s.toI32()` gains `! ParseException` in its signature, which propagates to all its callers. The graph of `!` follows the call graph: a string conversion three levels down makes the error carried by seven signatures.
 
-**Verdict : garder le modèle, assouplir la liste.** La proposition est dans
-[`02`](LANGUAGE_REVIEW_02_NOMENCLATURE_2026-10-14.md) : autoriser les familles « proches du bug »
-(`IndexOutOfBoundsException`, `ArithmeticException`, `NullPointerException`,
-`ClassCastException`) à ne pas exiger de déclaration, en gardant l'obligation
-pour les erreurs de *condition* (IO, parsing, timeout, exceptions utilisateur).
-C'est exactement la distinction Java, mais posée sur le **type d'erreur** et non
-sur la **classe d'origine** — plus simple et plus prévisible.
+**Verdict: keep the model, loosen the list.** The proposal is in [`02`](LANGUAGE_REVIEW_02_NOMENCLATURE_2026-10-14.md): allow the « close-to-bug » families (`IndexOutOfBoundsException`, `ArithmeticException`, `NullPointerException`, `ClassCastException`) to require no declaration, keeping the obligation for *condition* errors (IO, parsing, timeout, user exceptions). It is exactly the Java distinction, but placed on the **error type** and not on the **class of origin** — simpler and more predictable.
 
 ---
 
-## Les mécanismes de nettoyage, et leur densité
+## The cleanup mechanisms, and their density
 
-Il y en a **cinq** qui se recouvrent partiellement :
+There are **five** that partly overlap:
 
-| Mécanisme | Ce qu'il libère | Qui l'écrit |
+| Mechanism | What it releases | Who writes it |
 |---|---|---|
-| destructeur synthétisé | les champs possédés | le compilateur |
-| `drop()` | ce que la classe ajoute | l'auteur |
-| `defer` | n'importe quelle instruction, à la sortie du bloc | l'auteur |
-| `try (r : T = init)` | l'appel à `r.close()`, à chaque sortie | l'auteur |
-| `Closeable` + E0511 | **force** l'un des trois précédents | le compilateur |
+| synthesised destructor | the owned fields | the compiler |
+| `drop()` | what the class adds | the author |
+| `defer` | any instruction, at block exit | the author |
+| `try (r : T = init)` | the call to `r.close()`, at each exit | the author |
+| `Closeable` + E0511 | **forces** one of the three previous ones | the compiler |
 
-Chacun est justifié séparément, et l'ordre d'exécution entre eux est
-**spécifié** (c'est rare et c'est bien). Mais c'est cinq choses à apprendre pour
-« libérer quelque chose », et `E0511` est **une contrainte**, pas un service :
-un local `Closeable` qui atteint la fin de sa portée sans `close()` est une
-erreur de compilation, même quand l'intention était légitime (par exemple
-stocker un handle dans un champ pour le fermer ailleurs — ce qui est refusé ou
-contourné).
-
-**Verdict : garder, mais alléger `E0511`.** Le diagnostic devrait au minimum
-nommer les deux issues (retourner la valeur, ou la passer à une fonction qui la
-consomme), et **autoriser le stockage dans un champ** — le déplacement ne
-« perd » pas la ressource, il la déplace.
+Each is justified separately, and the order of execution between them is **specified** (it is rare and good). But it is five things to learn to « release something », and `E0511` is **a constraint**, not a service: a `Closeable` local that reaches the end of its scope without `close()` is a compilation error, even when the intention was legitimate.
 
 ---
 
-## Les annotations
+## The annotations
 
-`@derive`, `@link`, `@layout`, `@upsert`, `@float`, `@inline`, `@heat`,
-`@target`, `@vectorize`, `@unroll` (plus `@wait`, réservé au stdlib).
+`@derive`, `@link`, `@layout`, `@upsert`, `@float`, `@inline`, `@heat`, `@target`, `@vectorize`, `@unroll` (plus `@wait`, reserved for the stdlib).
 
-| Annotation | Qui devrait l'écrire | Verdict |
+| Annotation | Who should write it | Verdict |
 |---|---|---|
-| `@derive(Eq, Ord, …)` | tout le monde | **garder**, c'est le meilleur des dix |
-| `@link(symbol = "…")` | qui touche au C | garder |
-| `@layout(packed)` | qui touche au C | garder |
-| `@target(os = …)` | qui touche au C, **et** le stdlib | garder |
-| `@vectorize` / `@unroll` / `@float(fast)` | qui optimise | garder, mais **trois annotations de perf** pour une surface qui a déjà l'auto-vectorisation : le défaut devrait suffire dans 95 % des cas, et il ne le fait pas (sinon elles n'existeraient pas) |
-| `@inline(always/never)` | qui optimise | garder, c'est le levier de dernier recours |
-| `@heat(cold)` | rarement | garder (mais `@inline(never) + @heat(cold)` combinés sont E0001 — une contrainte à retenir) |
-| `@upsert("…")` | **personne** sauf la stdlib | voir ci-dessus |
+| `@derive(Eq, Ord, …)` | everyone | **keep**, it is the best of the ten |
+| `@link(symbol = "…")` | whoever touches C | keep |
+| `@layout(packed)` | whoever touches C | keep |
+| `@target(os = …)` | whoever touches C, **and** the stdlib | keep |
+| `@vectorize` / `@unroll` / `@float(fast)` | whoever optimises | keep, but **three performance annotations** for a surface that already has auto-vectorisation: the default should suffice in 95 % of cases, and it does not (otherwise they would not exist) |
+| `@inline(always/never)` | whoever optimises | keep, it is the lever of last resort |
+| `@heat(cold)` | rarely | keep (but `@inline(always)` + `@heat(cold)` combined is E0001 — a constraint to remember) |
+| `@upsert("…")` | **nobody** except the stdlib | see above |
 
-**Le problème de densité n'est pas le nombre, c'est la découvrabilité** : rien
-dans le langage ne dit à un développeur *quand* atteindre `@vectorize`. Le tour
-les présente en fin de page sous « Performance hints », ce qui est le bon
-endroit. **Verdict : garder l'ensemble, mais écrire pour chacune ce qui se passe
-si on ne l'écrit pas** — c'est la seule information qui permet de décider.
+**The density problem is not the number, it is discoverability**: nothing in the language tells a developer *when* to reach for `@vectorize`. The tour presents them at the end of the page under "Performance hints", which is the right place. **Verdict: keep the set, but write for each one what happens if it is not written** — it is the only information that allows deciding.
 
 ---
 
-## Le défaut de visibilité, chiffré
+## The visibility default, quantified
 
-Déjà argumenté en [`01`](LANGUAGE_REVIEW_01_SYNTAXE_2026-10-14.md#déclarations-et-visibilité). Résumé :
+Already argued in [`01`](LANGUAGE_REVIEW_01_SYNTAXE_2026-10-14.md#declarations-and-visibility). Summary:
 
 | | |
 |---|---|
-| marqueurs de visibilité (smalt) | **1 544** |
-| dont restrictions explicites | **586** (491 `pub(crate)` + 95 `pub(file)`) |
-| soit | **une restriction explicite toutes les 36 lignes** |
+| visibility markers (smalt) | **1,544** |
+| of which explicit restrictions | **586** (491 `pub(crate)` + 95 `pub(file)`) |
+| that is | **one explicit restriction every 36 lines** |
 
-C'est le seul item de cette section qui touche *chaque* fichier d'un projet
-réel. Le raisonnement du langage (le défaut suit la forme de déclaration :
-`class` → la classe, `struct` → le fichier) est **bon** ; ce qui est à revoir est
-le barreau par défaut d'une `class`, parce qu'en pratique l'unité de travail est
-le fichier.
+It is the only item of this section that touches *every* file of a real project. The language's reasoning (the default follows the form of the declaration: `class` → the class, `struct` → the file) is **good**; what must be revisited is the default rung of a `class`, because in practice the unit of work is the file.
 
 ---
 
-## Les paris qu'il faut connaître (et qui ne sont pas des défauts)
+## The bet to know (which is not a defect)
 
-Deux choix défendables dont le prix est réel, listés pour mémoire :
+One defensible choice whose price is real, listed for the record:
 
-1. **Pas de vtable.** Une méthode qui redéfinit celle de sa base est résolue au
-   type **statique** du récepteur. Le polymorphisme passe par `trait` (RTTI) ou
-   par `is` + narrowing. C'est cohérent avec la performance, mais un développeur
-   Kotlin/TS écrira `class Chien : Animal` + `override` et **n'aura aucun
-   signal** que ça ne dispatche pas dynamiquement. Le seul remède actuel est de
-   lire la doc. Voir [`01`](LANGUAGE_REVIEW_01_SYNTAXE_2026-10-14.md#classes-et-héritage).
-2. **Division par zéro qui piège, en flottant aussi.** Cohérent avec « l'erreur
-   est une donnée », mais ça retire une propriété IEEE et smalt doit garder
-   chaque diviseur non nul par construction.
+1. **No vtable.** A method that redefines its base's is resolved at the **static** type of the receiver. Polymorphism goes through `trait` (RTTI) or through `is` + narrowing. It is consistent with performance, but a Kotlin/TS developer will write `class Chien : Animal` + `override` and **will have no signal** that it does not dispatch dynamically. The only current remedy is to read the doc. See [`01`](LANGUAGE_REVIEW_01_SYNTAXE_2026-10-14.md#classes-and-inheritance).
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in | Ledger |
+|---|---|---|---|
+| Breaking-change policy: freeze, dated deprecation warning, migration pass (`axle migrate`) | Not started | release process and the compiler warnings | §499 |
+| Sub-module `smalt` migrated to the 0.16 / 0.17 surface (`let mut`, `Future<T>`, `await`) | Not finished | `tests/programs/smalt` (sub-module) | §255 |
+| `@upsert` out of the public surface, or recognised by shape | Not started | annotation surface; the idiom pass | §298 |
+| Close-to-bug error families without declaration (`IndexOutOfBoundsException` and the others) | Not started | exception checking | §301 |
+| Visibility default of a `class` member (file-level open, as for `struct` members) | Not started | visibility rules | §472 (I-08) |
+| `use` module versus symbol: explicit syntax | Not started | `use` declarations (parser and resolution) | §991 |
+| `Console::println` duplicate of the prelude `println` | Not started | prelude and the `Console` declaration | §992 |
+| Annotation pages: default behaviour without each performance annotation | Not started | the docs of the annotations | §993 |
+| `const` / `let` at file level: remove the old spelling | Not started | see [`02`](LANGUAGE_REVIEW_02_NOMENCLATURE_2026-10-14.md) | §995 |
+| No vtable: an override is silently resolved statically | Not started | override check on a base-typed receiver | §981 |

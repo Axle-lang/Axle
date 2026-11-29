@@ -1,77 +1,83 @@
 # Perf HIR — Strength-reduce & peephole
 
+> Last review: 2026-11-29
+
 **Lens:** perf
-**Périmètre:** `hir_passes/strength_reduce.rs`, `hir_passes/peephole.rs` (+ le
-dossier `hir_passes/peephole/`), `hir_passes/transforms_schedule/`
+**Scope:** `hir_passes/numeric/strength_reduce.rs`, `hir_passes/numeric/peephole.rs` (+ the
+folder `hir_passes/numeric/peephole/`), `hir_passes/transforms_schedule/`
 
 ---
 
-## Faits établis
+## Established facts
 
-**L'arithmétique signée d'Axle WRAPPE.** `axle_codegen/src/hir_codegen/ops/arith.rs:112-128`
-émet `int_add` / `int_sub` / `int_mul` nus, sans `nsw` / `nuw` (le kernel documente
-« two's-complement wrapping »). Seuls `Div` et `Mod` trappent. Donc
-`x * -(2^k) = -(x << k)` et `x * (2^k ± 1) = (x << k) ± x` sont **exacts**,
-`i64::MIN` compris.
+**Axle's signed arithmetic WRAPS.** `axle_codegen/src/hir_codegen/ops/arith.rs:220-222` (through `builder/arith.rs:124`)
+emits bare `int_add` / `int_sub` / `int_mul`, without `nsw` / `nuw` (the kernel documents
+"two's-complement wrapping"). `Div` and `Mod` trap, and so does integer negation (a checked `neg`, see `strength_reduce.rs:168-170`). Wrapping `+`, `-` and `*` do not trap. So
+`x * -(2^k) = -(x << k)` and `x * (2^k ± 1) = (x << k) ± x` are **exact**, `i64::MIN`
+included.
 
-**L'ordonnancement vit dans `transforms_schedule/post_check.rs:166-171`**, où la
-ligne `strength_reduce` déclare `requires = &["auto_vectorize"]` (rationale
-`:159`). `strength_reduce` tourne donc **après** `auto_vectorize` : la queue
-scalaire garde son shift, et les nœuds
-Vec-typés que le rewrite a émis sont sautés par la garde de type `I8..I64`. Sans
-cet ordre, `d[i] = s[i] * 2` réduit en `s[i] << 1` ne serait plus vectorisable
-(`build_vec` n'a aucun bras `BitBinary`).
+**The scheduling lives in `transforms_schedule/post_check.rs:195`**, where the
+`strength_reduce` row declares `requires = &["auto_vectorize"]` (rationale in the comment
+at `:187-188`). `strength_reduce` therefore runs **after** `auto_vectorize`: the scalar
+tail keeps its shift, and the Vec-typed nodes the rewrite emitted are skipped by the type
+guard `I8..I64`. Without this order, `d[i] = s[i] * 2` reduced to `s[i] << 1` would no
+longer be vectorisable (`build_vec` has no `BitBinary` arm).
 
-**`UnaryOp = {Neg, LogicalNot, BitNot}`** (`axle_hir/src/ops.rs:69-76`).
+**`UnaryOp = {Neg, LogicalNot, BitNot}`** (`axle_hir/src/ops.rs:83-90`).
 `&&` / `||` = `HirExprKind::LogicBinary`.
 
 ---
 
-## Reste à faire
+## Remaining work
 
-**`x * (2^k ± 1)` → shift+add — REFUSÉ (bench-gaté).** Exact sous wrap, mais le
-gain est target-dépendant : un `imul` pipeliné bat souvent shift+add sur un cœur
-out-of-order. À ne shipper que derrière un bench, jamais à l'aveugle.
+**`x * (2^k ± 1)` → shift+add — REFUSED (bench-gated).** Exact under wrap, but the gain is
+target-dependent: a pipelined `imul` often beats shift+add on an out-of-order core. It
+ships only behind a benchmark, never blind.
 
-Tous les autres findings de la fiche sont livrés : identités exposées par
-l'inliner nettoyées en post-check, `x * -(2^k)` (`strength_reduce.rs:170`), cmp
-réflexives ordonnées (`peephole.rs:336`, exclues sur float), `-(-x)` / `~~x`
-(`peephole.rs:266`), `0 - x → Neg` entier (`peephole.rs:183`), all-ones `x & -1`
-(`peephole.rs:237`), bool-const `b == true` (`peephole.rs:286`),
-const-propagation des inits const-foldables via `const_fold`
-(`transforms_schedule/pre_check.rs:30`), cast identité `Cast{Reinterpret}`
-même-type (`strength_reduce.rs:111`).
+**`x * -(2^k)` → shift + checked `neg` — NOT DELIVERED.** The product is exact, but the negation of the shift is a checked `neg` that traps on the minimum, so the rewrite is left out (`strength_reduce.rs:168-172`, locked by `mul_by_negative_power_of_two_stays_unchanged`, `strength_reduce.rs:475`).
+
+All other findings of the sheet are delivered: identities exposed by the inliner cleaned up
+in post-check, ordered reflexive
+comparisons (`numeric/peephole.rs:336`, excluded on floats), `-(-x)` / `~~x`
+(`numeric/peephole.rs:262`), integer `0 - x → Neg` (`numeric/peephole.rs:163-171`), all-ones
+`x & -1` (`numeric/peephole.rs:230`), bool-constant `b == true` (`numeric/peephole.rs:285`),
+constant propagation of const-foldable initialisers via `const_fold`
+(`transforms_schedule/pre_check.rs:76`), same-type identity cast `Cast{Reinterpret}`
+(`numeric/strength_reduce.rs:111`).
 
 ---
 
-## Folds qui seraient INCORRECTS — gardes présentes
+## Folds that would be INCORRECT — guards in place
 
-- **`x / x → 1`, `x % x → 0`** — absents. `x` peut être `0` : le fold effacerait
-  la trappe. (Seuls `x / 1 → x`, `peephole.rs:192`, et `x % 1 → 0`, `:195`,
-  existent.)
-- **Float `x + 0.0 → x`** — exclu par la garde entière de `literal_eq`
-  (`peephole.rs:362`, qui passe par `as_int_literal()`, donc aucun littéral
-  flottant ne matche) : `(-0.0) + 0.0 = +0.0`.
-- **Float réflexif `x == x`** — gardé (`!unified_ty.is_float()`,
-  `peephole.rs:336`), NaN.
-- **`0 - x → -x` sur float** — exclu par la même garde entière (raison énoncée
-  `peephole.rs:180-182`) : à `x = +0.0`, `0.0 - x` vaut `+0.0` et `-x` vaut
-  `-0.0`.
-- **`-(-x)` sur float** — **autorisé** : la négation IEEE ne fait que flipper le
-  bit de signe, l'involution restitue le bit pattern (NaN et ±0.0 compris). Seul
-  fold flottant du catalogue (`collapse_involution`, `peephole.rs:266-285`,
-  verrouillé par `double_negation_collapses_for_floats:545`).
-- **Shifts ≥ largeur** — aucune passe n'y touche.
+- **`x / x → 1`, `x % x → 0`** — absent. `x` may be `0`: the fold would erase the trap.
+  (Only `x / 1 → x`, `numeric/peephole.rs:180`, and `x % 1 → 0`, `:183`, exist.)
+- **Float `x + 0.0 → x`** — excluded by the integer guard of `literal_eq`
+  (`numeric/peephole.rs:362`, which goes through `as_int_literal()`, so no float literal
+  matches): `(-0.0) + 0.0 = +0.0`.
+- **Float reflexive `x == x`** — guarded (`!unified_ty.is_float()`,
+  `numeric/peephole.rs:336`), NaN.
+- **`0 - x → -x` on float** — excluded by the same integer guard (reason stated at
+  `numeric/peephole.rs:163-167`): at `x = +0.0`, `0.0 - x` is `+0.0` and `-x` is `-0.0`.
+- **`-(-x)` on float** — **allowed**: IEEE negation only flips the sign bit, so the
+  involution restores the bit pattern (NaN and ±0.0 included). The only float fold of the
+  catalogue (`collapse_involution`, `numeric/peephole.rs:262`, locked by
+  `double_negation_collapses_for_floats`, `numeric/peephole.rs:608`).
+- **Shifts ≥ width** — no pass touches them.
 
-## Division par une puissance de deux — sous preuve de non-négativité
+## Division by a power of two — under a non-negativity proof
 
-`Div(x, 2^k)` et `Mod(x, 2^k)` **sont** réduits, mais uniquement derrière une
-preuve : `try_rewrite_nonneg_pow2` (`strength_reduce.rs:213`) exige un diviseur
-littéral positif puissance de deux **et** `dividend_is_nonneg(&ab.lhs)`. Le `Div`
-devient un `Ushr` — un décalage **logique**, pas `ashr` (`:241`) — et le `Mod` un
-masque `& (2^n − 1)` (`:252`). C'est ce qui rend les deux exacts : sur un
-dividende négatif la division signée arrondit vers zéro et `ashr` vers −∞, donc
-sans la preuve le fold divergerait. Un diviseur constant non-puissance-de-deux est
-laissé à la magic-multiply de `ops::const_div` côté codegen. Verrouillé par
-`div_by_pow2_nonneg_local_becomes_ushr:669` et
-`mod_by_pow2_nonneg_local_becomes_and_mask:683`.
+`Div(x, 2^k)` and `Mod(x, 2^k)` **are** reduced, but only behind a proof:
+`try_rewrite_nonneg_pow2` (`numeric/strength_reduce.rs:212`) requires a positive literal
+divisor that is a power of two **and** `dividend_is_nonneg(&ab.lhs)`. The `Div` becomes a
+`Ushr` — a **logical** shift, not `ashr` — and the `Mod` a mask `& (2^n − 1)`. This is what
+makes both exact: on a negative dividend signed division rounds toward zero and `ashr`
+toward −∞, so without the proof the fold would diverge. A constant divisor that is not a
+power of two is left to the magic-multiply of `ops::const_div` on the codegen side. Locked by
+`div_by_pow2_nonneg_local_becomes_ushr` (`numeric/strength_reduce.rs:664`) and
+`mod_by_pow2_nonneg_local_becomes_and_mask` (`numeric/strength_reduce.rs:678`).
+
+---
+
+## Limits / Uncabled
+
+No open item. The two refusals in "Remaining work" have no ledger entry of their own: `x * (2^k ± 1)` is refused pending a benchmark (the refusal row in `.claude/roadmap/optimisations.md`, line 1071, carries no §N id), and `x * -(2^k)` is left unrewritten by the checked-`neg` guard.

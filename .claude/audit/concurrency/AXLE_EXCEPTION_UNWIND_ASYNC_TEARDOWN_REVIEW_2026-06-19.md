@@ -1,57 +1,61 @@
-# Revue exceptions / unwind / teardown async — `codegen` + `sema`
+# Review of exceptions / unwind / async teardown — `codegen` + `sema`
 
-> **Campagne** : 19 juin 2026. **Reste ouvert vérifié contre l'arbre le 9 août 2026.**
-> **Sévérité** : correction (sûreté mémoire sur chemin d'erreur) — haute.
-> Aucun bug actif n'était prouvé : ce rapport **cartographie des invariants porteurs**
-> et ce qui les vérifie.
+> **Campaign**: 19 June 2026. **Still open, verified against the tree on 9 August 2026.**
+> **Severity**: correctness (memory safety on the error path) — high.
+> No active bug was proven: this report **maps the load-bearing invariants** and what verifies them.
 
-Le modèle est inchangé : polling, pas `invoke`/`landingpad`. Un `throw` écrit
-`(ptr, class_id)` dans des thread-locals et lève un flag ; chaque appel utilisateur
-est suivi d'un poll `axle_has_exception`, sauf quand l'appelé est prouvé `nounwind`.
+> Last review: 2026-11-29
 
-Le deuxième invariant a gagné ses gardes depuis la campagne : les cleanups d'unwind
-sont stampés par site d'appel (`call_site_unwind_cleanups`,
-`axle_hir/src/program/mod.rs:475`, portés sur le nœud par `drop_insertion`
-lui-même — `hir_passes/drop_insertion/mod.rs:375` `unwind_stamps`, `:394`
-`stamp_node_unwind_cleanups`, publication `:395`) et le corpus a le sample qui
-les observe à l'exécution
-(`compile_pass/exceptions/l3d_unwind_cleanup_releases_owned_local.axle`). Reste la
-fragilité connue de la table keyée par `HirNodeId` — une entrée ne suit pas un
-sous-arbre cloné — inscrite au ledger vivant (`.claude/roadmap/reference.md`).
-`async_lowering` est le seul consommateur à s'en protéger explicitement, en
-re-keyant ses snapshots à travers les sous-arbres clonés avec une assertion
-(`hir_passes/async_lowering/segments.rs:721-772`, l'assert `:749`).
+The model is unchanged: polling, not `invoke`/`landingpad`. A `throw` writes
+`(ptr, class_id)` into thread-locals and raises a flag; every user call is followed by a
+poll `axle_has_exception`, unless the callee is proven `nounwind`.
+
+The second invariant has gained its guards since the campaign: the unwind cleanups are
+stamped per call site (the `unwind_cleanups` field, `crates/0-base/axle_hir/src/expr/call_effect.rs:189`,
+carried on the node by `drop_insertion` itself — `hir_passes/memory/drop_insertion/driver.rs`:
+`unwind_stamps` at `:65`, the `stamp_node_unwind_cleanups` call at `:91`), and the corpus
+has the sample that observes them at run time
+(`compile_pass/exceptions/l3d_unwind_cleanup_releases_owned_local.axle`). What remains is
+the known fragility of the table keyed by `HirNodeId` — an entry does not follow a cloned
+subtree — recorded in the live ledger (`.claude/roadmap/reference.md`). `async_lowering` is
+the only consumer that guards against it explicitly, by re-keying its snapshots across the
+cloned subtrees with an assertion (`hir_passes/concurrency/async_lowering/`).
 
 ---
 
-## Invariant A — « tout appel pouvant throw est suivi d'un poll »
+## Invariant A — "every call that may throw is followed by a poll"
 
-C'est le plus insidieux, parce que sa violation est **muette** : si `may_throw` produit
-un faux négatif, codegen n'insère pas le poll, et l'exception levée par cet appel n'est
-jamais récupérée — le `catch` ne s'exécute pas, sans le moindre diagnostic.
+It is the most insidious, because its violation is **silent**: if `may_throw` produces a
+false negative, codegen does not insert the poll, and the exception raised by that call is
+never collected — the `catch` does not run, with no diagnostic whatsoever.
 
-La polarité est le cœur du problème : un verdict `may_throw` absent ou `false` fait
-**sauter** le poll. L'analyse doit donc être conservatrice par construction — cible
-inconnue, appel indirect, dispatch de trait, `native fn` non annotée, fonction pas
-encore atteinte par le point fixe : tout doute vaut `true`. Le ledger vivant porte le
-constat sous sa forme actionnable (`.claude/roadmap/reference.md:323`,
-`CONTRACT_EFFECTS_MAY_THROW` F3) :
-il faut **assert que `may_throw` a tourné** avant codegen, sinon une analyse non
-exécutée se lit exactement comme une analyse qui a conclu « ne throw pas ».
+The polarity is the heart of the problem: an absent or `false` `may_throw` verdict **drops**
+the poll. The analysis must therefore be conservative by construction — unknown target,
+indirect call, trait dispatch, unannotated `native fn`, function not yet reached by the
+fixed point: any doubt is `true`. The live ledger carries the finding in its actionable form
+(`.claude/roadmap/reference.md:338`, `CONTRACT_EFFECTS_MAY_THROW` F3): it is necessary to
+**assert that `may_throw` has run** before codegen, otherwise an analysis that did not run
+reads exactly like an analysis that concluded "does not throw".
 
-Le throw depuis une `native fn` attrapé par un `catch` a désormais son sample :
-`compile_pass/exceptions/native_throw_through_callee.axle`. Ce qui manque encore
-est l'autre forme où le point fixe peut perdre l'arête : un throw qui **traverse
-réellement** un dispatch de trait et atterrit dans un `catch`.
-`compile_pass/oop/trait_dispatch_throwing_impl_keeps_poll.axle` épingle la survie
-du poll au-dessus d'une vtable dont un implémenteur throw, mais son en-tête dit
-lui-même que le receveur qui s'exécute ne throw jamais.
+What is still missing is the other form in which the fixed point can lose the edge: a throw
+that **really crosses** a trait dispatch and lands in a `catch`.
+`compile_pass/oop/trait_dispatch_throwing_impl_keeps_poll.axle` pins the survival of the poll
+above a vtable one of whose implementers throws, but its header itself says that the receiver
+that runs never throws.
 
-> **Revérifié le 14 septembre 2026.** L'invariant C est parti : le teardown de
-> coroutine qui ne libère que les champs `string` est ouvert dans le ledger
-> vivant (`roadmap/bugs.md` §0.0), avec la forme de test que cette fiche
-> apportait. Sur l'invariant A, la moitié actionnable est faite —
-> `assert_analyses_ran` asserte `may_throw` — et deux clauses survivent :
-> l'assertion est `#[cfg(debug_assertions)]` seulement, `may_throw_for` répond
-> encore `false` pour une analyse non jouée, et aucun échantillon `compile_pass`
-> ne fait traverser un `throw` par un dispatch de trait jusqu'à un `catch`.
+> **Re-verified on 14 September 2026.** Invariant C has gone: the coroutine teardown that
+> releases only the `string` fields is open in the live ledger (`roadmap/bugs.md` §0.0), with
+> the test shape this report brought. On invariant A, the actionable half is done —
+> `assert_analyses_ran` asserts `may_throw` — and two clauses survive: the call that runs the
+> assertion is `#[cfg(debug_assertions)]` only (`assert_invariants`,
+> `crates/2-sema/axle_sema/src/hir_builder/pipeline/clean_program.rs`), `may_throw_for` still
+> answers `false` for an unplayed analysis, and no `compile_pass` sample makes a `throw` cross
+> a trait dispatch into a `catch`.
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in | Ledger |
+|---|---|---|---|
+| `may_throw_for` answers `false` for a function the analysis did not reach, so the poll is dropped (the assertion covers the program-wide bit, not this per-function answer) | Not finished | `HirProgram::may_throw_for`, `crates/0-base/axle_hir/src/program/query/queries.rs` | CONTRACT_EFFECTS_MAY_THROW F3 (`reference.md`) |
+| A `throw` that crosses a trait dispatch into a `catch` has no `compile_pass` sample | Not started | `tests/samples/compile_pass/oop/` | CONTRACT_EFFECTS_MAY_THROW F3 (`reference.md`) |
+| Coroutine teardown releases only the `string` fields | Not finished | the async teardown (`async_lowering`, frame drops) | bugs.md §0.0 |

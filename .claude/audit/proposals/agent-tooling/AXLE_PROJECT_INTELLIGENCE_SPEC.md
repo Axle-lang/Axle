@@ -1,267 +1,260 @@
 # Axle Project Intelligence
 
-## Spécification d'architecture --- environnement de développement LLM-first
+## Architecture specification --- LLM-first development environment
 
-> **Statut :** nouvelle spécification de conception, consolidant
-> l'ancienne `AXLE_LLM_TOOLING_SPEC.md`, les échanges sur Findery /
-> Graphify et la vision d'Axle comme langage et environnement conçus
-> pour le développement assisté par IA.
+> **Status:** new design specification, consolidating
+> the former `AXLE_LLM_TOOLING_SPEC.md`, the discussions on Findery /
+> Graphify, and the vision of Axle as a language and environment designed
+> for AI-assisted development.
 >
-> **Nature :** document de direction technique et de conception. Les
-> composants, protocoles et outils décrits ici sont des propositions,
-> pas des fonctionnalités réputées déjà implémentées.
+> **Nature:** technical direction and design document. The components,
+> protocols and tools described here are proposals, not features
+> presumed to be already implemented.
 >
-> **Cible primaire :** agents de développement (Claude Code, Codex, IDE
-> agents, autres clients MCP). **Cible secondaire :** développeurs
-> humains, outils CLI, IDE et services d'analyse.
+> **Primary target:** development agents (Claude Code, Codex, IDE
+> agents, other MCP clients). **Secondary target:** human
+> developers, CLI tools, IDEs and analysis services.
 >
-> **Principe directeur :** déplacer le travail mécanique de
-> compréhension du code vers des analyses déterministes, puis donner aux
-> modèles un contexte structuré, vérifiable, compact et exploitable.
+> **Guiding principle:** move the mechanical work of understanding the code
+> onto deterministic analyses, then give the models a structured,
+> verifiable, compact and usable context.
+>
+> Last review: 2026-11-29
 
 ------------------------------------------------------------------------
 
 # 1. Vision
 
-Axle ne doit pas seulement être un langage compilé avec un MCP
-permettant de lancer des compilations ou des programmes. Il doit
-progressivement devenir un environnement dans lequel un agent peut
-**comprendre un projet, raisonner sur son architecture, planifier une
-modification, l'implémenter, la vérifier et maintenir les connaissances
-du projet à jour**.
+Axle must not only be a compiled language with an MCP that
+launches compilations or programs. It must gradually become an environment in which an agent can
+**understand a project, reason about its architecture, plan a
+change, implement it, verify it and keep the project's knowledge up to date**.
 
-Cette ambition repose sur la combinaison de cinq capacités :
+This ambition rests on the combination of five capabilities:
 
-1.  **Compréhension structurelle** --- connaître les fichiers, symboles,
-    types, appels, imports et relations entre composants.
-2.  **Compréhension sémantique** --- exploiter les informations résolues
-    par le compilateur : types, cibles d'appel, ownership, escape
-    analysis, exceptions, async, SIMD et autres propriétés propres à
+1.  **Structural understanding** --- know the files, symbols,
+    types, calls, imports and the relations between components.
+2.  **Semantic understanding** --- exploit the information resolved
+    by the compiler: types, call targets, ownership, escape
+    analysis, exceptions, async, SIMD and other properties specific to
     Axle.
-3.  **Connaissance architecturale** --- représenter les couches,
-    responsabilités, contraintes, décisions, conventions et dépendances
-    autorisées.
-4.  **Contexte documentaire** --- relier le code aux docs,
-    spécifications, décisions, skills, templates, exemples et
-    historiques de conception.
-5.  **Vérification et expérimentation** --- analyser l'impact, vérifier
-    les invariants, compiler, exécuter et comparer des variantes dans un
-    environnement contrôlé.
+3.  **Architectural knowledge** --- represent the layers,
+    responsibilities, constraints, decisions, conventions and allowed
+    dependencies.
+4.  **Documentary context** --- link the code to docs,
+    specifications, decisions, skills, templates, examples and
+    design histories.
+5.  **Verification and experimentation** --- analyse the impact, verify
+    the invariants, compile, run and compare variants in a controlled
+    environment.
 
-Le résultat recherché n'est pas un « chatbot qui connaît le code ».
-C'est un **système d'intelligence de projet** qui expose aux agents les
-faits et les outils nécessaires pour travailler correctement.
+The goal is not a "chatbot that knows the code".
+It is a **project intelligence system** that exposes to agents the
+facts and the tools needed to work correctly.
 
-## 1.1 Le principe fondamental : les machines ne doivent pas redécouvrir ce que les outils savent déjà
+## 1.1 The fundamental principle: machines must not rediscover what the tools already know
 
-Un LLM ne devrait pas avoir à parcourir des centaines de fichiers pour
-reconstruire un graphe d'appels, compter les dépendances, retrouver les
-implémentations d'un trait ou déterminer quelles couches dépendent d'un
-module.
+An LLM should not have to read hundreds of files to rebuild a call graph,
+count dependencies, find the implementations of a trait or determine which
+layers depend on a module.
 
-Ces opérations doivent être effectuées par des outils déterministes,
-puis exposées sous une forme exploitable par les agents.
+These operations must be carried out by deterministic tools,
+then exposed in a form that agents can use.
 
--   Le compilateur établit les faits sémantiques qu'il connaît.
--   Les analyseurs construisent les relations et les métriques.
--   Le graphe relie les entités.
--   Le moteur de connaissances retrouve les documents pertinents.
--   Le moteur architectural vérifie les règles explicites.
--   Le LLM interprète, conçoit, explique et propose des changements.
+-   The compiler establishes the semantic facts it knows.
+-   The analysers build the relations and the metrics.
+-   The graph links the entities.
+-   The knowledge engine finds the relevant documents.
+-   The architectural engine verifies the explicit rules.
+-   The LLM interprets, designs, explains and proposes changes.
 
-**Le LLM doit consacrer ses tokens au raisonnement, pas à refaire le
-travail d'un indexeur, d'un compilateur ou d'un algorithme de graphe.**
+**The LLM must spend its tokens on reasoning, not on redoing the work of an
+indexer, a compiler or a graph algorithm.**
 
-## 1.2 Un langage lisible par les machines n'est pas nécessairement un langage verbeux
+## 1.2 A machine-readable language is not necessarily a verbose language
 
-L'objectif n'est pas d'imposer des commentaires partout ni de multiplier
-les mots-clés du langage.
+The goal is not to impose comments everywhere nor to multiply
+the keywords of the language.
 
-Un langage adapté aux agents doit surtout être :
+A language suited to agents must above all be:
 
--   explicite dans ses sémantiques ;
--   déterministe dans ses règles ;
--   introspectable par des interfaces stables ;
--   accompagné d'informations de types et de contrats fiables ;
--   cohérent dans ses abstractions et ses conventions ;
--   capable d'exposer ses décisions de compilation et d'analyse.
+-   explicit in its semantics;
+-   deterministic in its rules;
+-   introspectable through stable interfaces;
+-   accompanied by reliable type and contract information;
+-   coherent in its abstractions and its conventions;
+-   able to expose its compilation and analysis decisions.
 
-La documentation humaine reste importante, mais elle ne doit pas servir
-de substitut aux faits que le compilateur peut fournir automatiquement.
-
-------------------------------------------------------------------------
-
-# 2. Périmètre et responsabilités
-
-Le système doit distinguer les responsabilités de trois éléments
-complémentaires.
-
-## 2.1 Le compilateur Axle : source de vérité sémantique
-
-Le compilateur est la source la plus fiable pour les faits propres à
-Axle :
-
--   déclarations et symboles résolus ;
--   types et signatures effectives ;
--   cibles d'appels résolues ;
--   implémentations de traits et dispatch lorsque résolus ;
--   ownership, emprunts et mouvements ;
--   décisions d'escape analysis et placement mémoire ;
--   propagation des erreurs / exceptions ;
--   frontières async et points de suspension ;
--   informations de génération de code et vectorisation lorsqu'elles
-    sont disponibles ;
--   diagnostics et invariants vérifiés.
-
-Le compilateur ne doit pas dépendre d'un LLM, d'un service distant ou
-d'une clé API pour produire ces informations.
-
-## 2.2 Findery : index et moteur de connaissance transversal
-
-Findery apporte une capacité complémentaire :
-
--   indexation incrémentale des fichiers ;
--   recherche lexicale BM25 et vectorielle ;
--   fusion hybride des résultats ;
--   récupération de passages et de documents ;
--   liens entre code, documentation et autres ressources ;
--   recherche de contexte pour les agents.
-
-Findery ne doit pas devenir une seconde implémentation du compilateur
-Axle. Pour le code Axle, il doit consommer les faits sémantiques fournis
-par le compilateur. Pour les langages et ressources sans compilateur
-Axle, il peut s'appuyer sur des parsers, Tree-sitter ou des extracteurs
-spécialisés, avec un niveau de confiance explicitement inférieur ou
-différent.
-
-Le graphe et la recherche hybride sont complémentaires :
-
--   la recherche vectorielle retrouve des éléments conceptuellement
-    proches ;
--   BM25 retrouve les termes exacts ;
--   le graphe établit les relations structurelles et sémantiques ;
--   le moteur de contexte assemble les résultats utiles à une tâche.
-
-Aucun de ces mécanismes ne remplace les autres.
-
-## 2.3 MCP / API / CLI : interfaces d'accès
-
-Le MCP est une interface destinée aux agents. Il expose des opérations
-ciblées et composables, sans obliger les clients à connaître les
-structures internes du compilateur ou de Findery.
-
-La CLI reste utile pour les humains, les scripts, les pipelines Unix et
-le débogage. Une capacité ne doit pas être implémentée deux fois
-uniquement parce qu'elle est accessible depuis deux interfaces : les
-commandes CLI et les outils MCP doivent appeler les mêmes services
-métier.
-
-Le serveur MCP existant (`crates/7-dev/axle_mcp/`) expose déjà des
-familles telles que `health`, `sandbox`, `compile`, `ir`, ainsi que
-`axle_facts`, `axle_verify` et `axle_matrix`. Les nouvelles capacités
-doivent s'intégrer à cette base et clarifier le recouvrement avec les
-familles `search.*`, `api.*` et `docs.*` prévues dans les spécifications
-antérieures.
+Human documentation remains important, but it must not serve
+as a substitute for the facts that the compiler can provide automatically.
 
 ------------------------------------------------------------------------
 
-# 3. Modèle de connaissance du projet
+# 2. Scope and responsibilities
 
-Le système doit maintenir une représentation unifiée du projet. Cette
-représentation ne doit pas être réduite à un graphe d'appels.
+The system must distinguish the responsibilities of three complementary
+elements.
 
-## 3.1 Entités --- les nœuds
+## 2.1 The Axle compiler: source of semantic truth
 
-Le modèle doit pouvoir représenter au minimum les catégories suivantes.
+The compiler is the most reliable source for the facts specific to
+Axle:
 
-  Catégorie      Exemples d'entités
+-   declarations and resolved symbols;
+-   types and effective signatures;
+-   resolved call targets;
+-   trait implementations and dispatch when resolved;
+-   ownership, borrows and moves;
+-   escape analysis decisions and memory placement;
+-   propagation of errors / exceptions;
+-   async boundaries and suspension points;
+-   code generation and vectorisation information when available;
+-   verified diagnostics and invariants.
+
+The compiler must not depend on an LLM, a remote service or an
+API key to produce this information.
+
+## 2.2 Findery: index and cross-cutting knowledge engine
+
+Findery brings a complementary capability:
+
+-   incremental indexing of files;
+-   BM25 lexical and vector search;
+-   hybrid fusion of results;
+-   retrieval of passages and documents;
+-   links between code, documentation and other resources;
+-   context search for agents.
+
+Findery must not become a second implementation of the Axle
+compiler. For Axle code, it must consume the semantic facts provided by the
+compiler. For languages and resources without an Axle compiler, it may rely on
+parsers, Tree-sitter or specialised extractors, with a confidence level
+explicitly lower or different.
+
+Graph and hybrid search are complementary:
+
+-   vector search finds conceptually close elements;
+-   BM25 finds exact terms;
+-   the graph establishes the structural and semantic relations;
+-   the context engine assembles the results useful for a task.
+
+None of these mechanisms replaces the others.
+
+## 2.3 MCP / API / CLI: access interfaces
+
+MCP is an interface intended for agents. It exposes targeted and
+composable operations, without obliging clients to know the internal
+structures of the compiler or of Findery.
+
+The CLI remains useful for humans, scripts, Unix pipelines and
+debugging. A capability must not be implemented twice merely because it is
+reachable from two interfaces: the CLI commands and the MCP tools must call the
+same business services.
+
+The existing MCP server (`crates/7-dev/axle_mcp/`) already exposes
+families such as the compile and IR tools (`axle_check`, `axle_build`,
+`axle_hir`, `axle_llvm`), the `sandbox_*` tools, the health tools
+(`axle_doctor`, `axle_stdlib_freshness`, `axle_restart`), as well as
+`axle_facts`, `axle_verify` and `axle_matrix`. New capabilities
+must fit into this base and clarify the overlap with the
+`search.*`, `api.*` and `docs.*` families planned in the earlier specifications.
+
+------------------------------------------------------------------------
+
+# 3. Project knowledge model
+
+The system must maintain a unified representation of the project. This
+representation must not be reduced to a call graph.
+
+## 3.1 Entities --- the nodes
+
+The model must be able to represent at least the following categories.
+
+  Category       Examples of entities
   -------------- -----------------------------------------------------------
-  Projet         workspace, package, crate, application
-  Architecture   couche, domaine, sous-système, composant
-  Fichier        fichier source, configuration, documentation, test
-  Symbole        fonction, méthode, classe, struct, enum, trait, constante
-  Type           type primitif, type composé, alias, type générique
-  Exécution      entry point, tâche async, test, benchmark
-  Mémoire        allocation, région, arena, ressource partagée
-  Contrat        précondition, postcondition, invariant, contrainte
-  Connaissance   document, décision, convention, skill, template
-  Qualité        diagnostic, violation, dette, métrique
-  Historique     commit, changement sémantique, révision d'architecture
+  Project        workspace, package, crate, application
+  Architecture   layer, domain, subsystem, component
+  File           source file, configuration, documentation, test
+  Symbol         function, method, class, struct, enum, trait, constant
+  Type           primitive type, composite type, alias, generic type
+  Execution      entry point, async task, test, benchmark
+  Memory         allocation, region, arena, shared resource
+  Contract       precondition, postcondition, invariant, constraint
+  Knowledge      document, decision, convention, skill, template
+  Quality        diagnostic, violation, debt, metric
+  History        commit, semantic change, architecture revision
 
-Chaque entité doit disposer d'un identifiant stable autant que possible,
-d'un type explicite et de références vers ses sources.
+Each entity must have a stable identifier as far as possible,
+an explicit type and references to its sources.
 
-## 3.2 Relations --- les arêtes
+## 3.2 Relations --- the edges
 
-Le graphe doit représenter les relations directes et permettre de
-calculer les relations indirectes par parcours.
+The graph must represent the direct relations and allow the indirect
+relations to be computed by traversal.
 
-### Relations de code
+### Code relations
 
--   `DEFINES` --- un fichier ou module définit un symbole ;
--   `DECLARES` --- un type déclare un champ ou une méthode ;
--   `CALLS` --- une fonction appelle une autre fonction ;
--   `IMPORTS` --- un module importe un autre module ;
--   `USES_TYPE` --- un symbole utilise un type ;
--   `RETURNS` --- une fonction retourne un type ;
--   `ACCEPTS` --- une fonction accepte un type en paramètre ;
--   `INHERITS` --- une classe hérite d'une autre ;
--   `IMPLEMENTS` --- un type implémente un trait ;
--   `OVERRIDES` --- une méthode redéfinit une méthode ;
--   `INSTANTIATES` --- un symbole instancie un type ;
--   `READS` / `WRITES` --- un composant lit ou modifie une ressource ;
--   `ALLOCATES` --- un symbole réalise ou déclenche une allocation ;
--   `CAPTURES` --- une closure capture une valeur ;
--   `SPAWNS` / `AWAITS` --- relations entre tâches async ;
--   `THROWS` / `CATCHES` / `PROPAGATES` --- flux d'erreurs ;
--   `TESTED_BY` --- un symbole est couvert ou exercé par un test ;
--   `BENCHMARKED_BY` --- un symbole est mesuré par un benchmark.
+-   `DEFINES` --- a file or module defines a symbol;
+-   `DECLARES` --- a type declares a field or a method;
+-   `CALLS` --- a function calls another function;
+-   `IMPORTS` --- a module imports another module;
+-   `USES_TYPE` --- a symbol uses a type;
+-   `RETURNS` --- a function returns a type;
+-   `ACCEPTS` --- a function accepts a type as a parameter;
+-   `INHERITS` --- a class inherits from another;
+-   `IMPLEMENTS` --- a type implements a trait;
+-   `OVERRIDES` --- a method redefines a method;
+-   `INSTANTIATES` --- a symbol instantiates a type;
+-   `READS` / `WRITES` --- a component reads or modifies a resource;
+-   `ALLOCATES` --- a symbol performs or triggers an allocation;
+-   `CAPTURES` --- a closure captures a value;
+-   `SPAWNS` / `AWAITS` --- relations between async tasks;
+-   `THROWS` / `CATCHES` / `PROPAGATES` --- error flows;
+-   `TESTED_BY` --- a symbol is covered or exercised by a test;
+-   `BENCHMARKED_BY` --- a symbol is measured by a benchmark.
 
-### Relations architecturales
+### Architectural relations
 
--   `BELONGS_TO` --- une entité appartient à une couche ou un composant
-    ;
--   `DEPENDS_ON` --- un composant dépend d'un autre ;
--   `ALLOWED_TO_DEPEND_ON` --- dépendance autorisée par une règle ;
--   `FORBIDDEN_TO_DEPEND_ON` --- dépendance interdite ;
--   `IMPLEMENTS_CONTRACT` --- un composant satisfait un contrat ;
--   `VIOLATES_RULE` --- une entité viole une règle architecturale ;
--   `RESPONSIBLE_FOR` --- un composant porte une responsabilité ;
--   `DUPLICATES` --- deux éléments présentent une duplication
-    structurelle candidate ;
--   `RELATED_TO` --- relation sémantique non structurelle, avec
+-   `BELONGS_TO` --- an entity belongs to a layer or a component;
+-   `DEPENDS_ON` --- a component depends on another;
+-   `ALLOWED_TO_DEPEND_ON` --- dependency allowed by a rule;
+-   `FORBIDDEN_TO_DEPEND_ON` --- forbidden dependency;
+-   `IMPLEMENTS_CONTRACT` --- a component satisfies a contract;
+-   `VIOLATES_RULE` --- an entity violates an architectural rule;
+-   `RESPONSIBLE_FOR` --- a component carries a responsibility;
+-   `DUPLICATES` --- two elements present a candidate structural duplication;
+-   `RELATED_TO` --- non-structural semantic relation, with
     provenance.
 
-### Relations de connaissance
+### Knowledge relations
 
--   `DOCUMENTED_BY` --- une entité est documentée par un document ;
--   `SPECIFIED_BY` --- une entité est définie ou contrainte par une
-    spécification ;
--   `JUSTIFIED_BY` --- une décision documente la justification d'une
-    conception ;
--   `EXEMPLIFIED_BY` --- une entité est illustrée par un exemple ;
--   `GENERATED_FROM` --- un artefact provient d'une source ;
--   `SUPERSEDES` --- une décision ou une documentation remplace une
-    version précédente.
+-   `DOCUMENTED_BY` --- an entity is documented by a document;
+-   `SPECIFIED_BY` --- an entity is defined or constrained by a specification;
+-   `JUSTIFIED_BY` --- a decision documents the justification of a
+    design;
+-   `EXEMPLIFIED_BY` --- an entity is illustrated by an example;
+-   `GENERATED_FROM` --- an artefact comes from a source;
+-   `SUPERSEDES` --- a decision or a documentation replaces a
+    previous version.
 
-Le modèle doit autoriser l'ajout de nouvelles relations sans migration
-invasive de toute l'architecture.
+The model must allow new relations to be added without invasive migration
+of the whole architecture.
 
-## 3.3 Une relation n'est pas simplement un couple de nœuds
+## 3.3 A relation is not simply a pair of nodes
 
-Chaque arête doit pouvoir porter des métadonnées :
+Each edge must be able to carry metadata:
 
--   source et cible ;
--   type de relation ;
--   provenance exacte ;
--   niveau de confiance ou statut de résolution ;
--   portée (directe, indirecte, agrégée) ;
--   emplacement source si applicable ;
--   version du code ou snapshot ;
--   date / génération de l'analyse ;
--   attributs spécifiques à la relation.
+-   source and target;
+-   relation type;
+-   exact provenance;
+-   confidence level or resolution status;
+-   scope (direct, indirect, aggregated);
+-   source location if applicable;
+-   code version or snapshot;
+-   date / generation of the analysis;
+-   attributes specific to the relation.
 
-Exemple conceptuel :
+Conceptual example:
 
 ``` json
 {
@@ -279,51 +272,49 @@ Exemple conceptuel :
 }
 ```
 
-Le champ `confidence` ne doit pas être utilisé pour donner une fausse
-précision. Pour les faits déterministes, un statut de résolution
-explicite est souvent plus pertinent qu'une probabilité artificielle.
+The `confidence` field must not be used to give a false precision.
+For deterministic facts, an explicit resolution status is often more
+relevant than an artificial probability.
 
-## 3.4 Faits, inférences et hypothèses
+## 3.4 Facts, inferences and hypotheses
 
-Trois catégories doivent être distinguées dans toutes les interfaces :
+Three categories must be distinguished in all the interfaces:
 
-1.  **Factuel / résolu** : établi directement par le compilateur ou une
-    source déterministe.
-2.  **Inféré** : déduit par une analyse statique ou une heuristique
-    explicite.
-3.  **Hypothèse** : proposé par un modèle ou une interprétation
-    documentaire.
+1.  **Factual / resolved**: established directly by the compiler or a
+    deterministic source.
+2.  **Inferred**: deduced by a static analysis or an explicit heuristic.
+3.  **Hypothesis**: proposed by a model or a documentary interpretation.
 
-Un appel statique résolu ne doit pas être présenté comme équivalent à un
-appel virtuel dont la cible exacte dépend de l'exécution. Une relation
-suggérée par un LLM ne doit jamais devenir silencieusement une relation
-factuelle.
+A resolved static call must not be presented as equivalent to a
+virtual call whose exact target depends on execution. A relation
+suggested by an LLM must never silently become a factual relation.
 
-Les sorties doivent permettre à un agent de filtrer par statut et de
-remonter à la preuve.
+The outputs must allow an agent to filter by status and to trace back
+to the evidence.
 
 ------------------------------------------------------------------------
 
-# 4. Architecture et règles de conception
+# 4. Architecture and design rules
 
-Le graphe ne doit pas uniquement décrire ce que le code fait. Il doit
-aussi représenter ce que le projet **a l'intention d'autoriser**.
+The graph must not only describe what the code does. It must
+also represent what the project **intends to allow**.
 
-## 4.1 Modèle architectural explicite
+## 4.1 Explicit architectural model
 
-Un projet peut définir :
+A project can define:
 
--   ses couches ;
--   les responsabilités de chaque couche ;
--   les composants et domaines ;
--   les dépendances autorisées ;
--   les dépendances interdites ;
--   les frontières publiques ;
--   les conventions de nommage et d'organisation ;
--   les invariants qui doivent rester vrais ;
--   les décisions architecturales et leurs justifications.
+-   its layers;
+-   the responsibilities of each layer;
+-   the components and domains;
+-   the allowed dependencies;
+-   the forbidden dependencies;
+-   the public boundaries;
+-   the naming and organisation conventions;
+-   the invariants that must remain true;
+-   the architectural decisions and their justifications.
 
-Exemple conceptuel :
+Conceptual example:
+
 
 ``` toml
 [architecture]
@@ -355,32 +346,28 @@ name = "Interfaces"
 may_depend_on = ["L0", "L1", "L2", "L3"]
 ```
 
-Ce format est illustratif. Le format final doit être défini avec le
-système de manifest et de configuration existant, sans créer inutilement
-un second système de configuration.
+This format is illustrative. The final format must be defined with the existing manifest and configuration system, without needlessly creating a second configuration system.
 
 ## 4.2 Architecture Guard
 
-Le moteur de règles compare le graphe réel aux contraintes déclarées.
+The rule engine compares the real graph with the declared constraints.
 
-Il doit pouvoir détecter :
+It must be able to detect:
 
--   dépendance d'une couche basse vers une couche haute ;
--   cycles entre composants ;
--   import d'une API interne depuis un consommateur externe ;
--   accès contournant une interface publique ;
--   responsabilités placées dans une couche inappropriée selon les
-    règles déclarées ;
--   violation de contrats ;
--   dépendances interdites entre domaines ;
--   duplication de responsabilités ou d'abstractions comme signal à
-    examiner.
+-   a dependency from a lower layer towards a higher layer;
+-   cycles between components;
+-   import of an internal API from an external consumer;
+-   access bypassing a public interface;
+-   responsibilities placed in an inappropriate layer according to the
+    declared rules;
+-   violation of contracts;
+-   forbidden dependencies between domains;
+-   duplication of responsibilities or abstractions as a signal to examine.
 
-Les violations déterministes doivent être bloquantes uniquement si une
-règle le demande explicitement. Les heuristiques de conception doivent
-rester des avertissements ou des recommandations.
+Deterministic violations must be blocking only if a rule explicitly
+requires it. Design heuristics must remain warnings or recommendations.
 
-Exemple :
+Example:
 
 ``` text
 ! ARCH-LAYER-001
@@ -400,430 +387,399 @@ src/core/memory.axle::allocate
     or inject the dependency through an interface.
 ```
 
-## 4.3 Le système doit préserver l'intention, pas imposer une architecture universelle
+## 4.3 The system must preserve intent, not impose a universal architecture
 
-Le moteur ne doit pas décider arbitrairement qu'une architecture en
-couches est toujours préférable. Il vérifie les règles du projet et peut
-signaler des risques selon des heuristiques documentées.
+The engine must not decide arbitrarily that a layered architecture is always preferable. It verifies the rules of the project and may signal risks according to documented heuristics.
 
-Les recommandations doivent expliquer : - le fait observé ; - la règle
-ou le critère utilisé ; - les composants concernés ; - l'impact
-potentiel ; - les alternatives possibles ; - les incertitudes.
+The recommendations must explain: - the observed fact; - the rule or criterion used; - the components concerned; - the potential impact; - the possible alternatives; - the uncertainties.
 
 ------------------------------------------------------------------------
 
-# 5. Intégration profonde avec le compilateur Axle
+# 5. Deep integration with the Axle compiler
 
-C'est le différenciateur principal de l'écosystème.
+This is the main differentiator of the ecosystem.
 
-Un outil générique peut extraire des déclarations et construire un
-graphe approximatif. Le compilateur Axle peut exposer des informations
-résolues qu'un parseur externe ne peut pas établir avec la même
-fiabilité.
+A generic tool can extract declarations and build an approximate
+graph. The Axle compiler can expose resolved information that an
+external parser cannot establish with the same reliability.
 
-## 5.1 Sources de données
+## 5.1 Data sources
 
   -----------------------------------------------------------------------
-  Phase / sous-système                Informations à exposer
+  Phase / subsystem                   Information to expose
   ----------------------------------- -----------------------------------
-  Lexer / Parser                      fichiers, déclarations, AST,
-                                      emplacements
+  Lexer / Parser                      files, declarations, AST,
+                                      locations
 
-  HIR                                 structure normalisée, expressions,
+  HIR                                 normalised structure, expressions,
                                       statements
 
-  Sema                                symboles résolus, types, overload /
-                                      dispatch résolu selon les capacités
-                                      du langage
+  Sema                                resolved symbols, types, overload /
+                                      dispatch resolved according to the
+                                      capabilities of the language
 
-  Analyse des appels                  cibles d'appel, callers, callees,
-                                      appels indirects et non résolus
+  Call analysis                       call targets, callers, callees,
+                                      indirect and unresolved calls
 
-  Ownership                           moves, emprunts, mutations, modes
-                                      des paramètres et retours
+  Ownership                           moves, borrows, mutations, parameter
+                                      and return modes
 
-  Escape analysis                     durée de vie et placement décidé ou
-                                      estimé
+  Escape analysis                     lifetime and placement decided or
+                                      estimated
 
-  Exceptions                          erreurs propagées, capturées,
-                                      transformées
+  Exceptions                          errors propagated, caught,
+                                      transformed
 
-  Async                               tâches, points de suspension,
-                                      frontières sync/async
+  Async                               tasks, suspension points, sync/async
+                                      boundaries
 
-  Codegen / LLVM                      représentation émise, attributs et
-                                      optimisations observables
+  Codegen / LLVM                      emitted representation, attributes and
+                                      observable optimisations
 
-  SIMD                                vectorisation constatée, refus et
-                                      raisons disponibles
+  SIMD                                observed vectorisation, refusals and
+                                      available reasons
 
-  Diagnostics                         erreurs, warnings, invariants et
-                                      emplacements
+  Diagnostics                         errors, warnings, invariants and
+                                      locations
   -----------------------------------------------------------------------
 
-Toutes les informations ne sont pas nécessairement disponibles dans
-toutes les phases. Le protocole doit représenter explicitement les
-données absentes, non calculées ou non résolues.
+Not all information is necessarily available in every phase. The protocol must explicitly represent the absent, uncomputed or unresolved data.
 
-## 5.2 Export de faits depuis le compilateur
+## 5.2 Export of facts from the compiler
 
-Éviter que Findery ait à reparser le code Axle pour retrouver ce que le
-compilateur sait déjà.
+Avoid having Findery re-parse the Axle code to recover what the compiler already knows.
 
-Le compilateur doit exposer un format d'échange versionné, stable et
-documenté. Il peut s'agir d'un flux JSONL ou d'un format binaire interne
-accompagné d'une interface de requête.
+The compiler must expose a versioned, stable and documented exchange format. It may be a JSONL stream or an internal binary format accompanied by a query interface.
 
-Exigences :
+Requirements:
 
--   identifiants de symboles stables dans un snapshot ;
--   références vers les fichiers et plages source ;
--   types canoniques ;
--   relations résolues et non résolues ;
--   provenance de chaque fait ;
--   version du schéma ;
--   hash du snapshot source / HIR ;
--   compatibilité contrôlée entre versions.
+-   stable symbol identifiers within a snapshot;
+-   references to source files and ranges;
+-   canonical types;
+-   resolved and unresolved relations;
+-   provenance of each fact;
+-   schema version;
+-   hash of the source / HIR snapshot;
+-   controlled compatibility between versions.
 
-Le format d'échange n'a pas à être le format de stockage final. Il sert
-de contrat entre le compilateur, Findery et les outils d'analyse.
+The exchange format does not have to be the final storage format. It serves
+as a contract between the compiler, Findery and the analysis tools.
 
-## 5.3 Ne pas confondre analyse statique et réalité d'exécution
+## 5.3 Do not confuse static analysis with execution reality
 
-Le graphe doit pouvoir représenter les limites de l'analyse :
+The graph must be able to represent the limits of the analysis:
 
--   dispatch dynamique dont la cible exacte n'est pas connue ;
--   appels FFI ou externes ;
--   réflexion ou mécanismes dynamiques ;
--   comportement dépendant des données ;
--   branches impossibles à prouver statiquement ;
--   allocations dont le coût réel dépend de l'exécution.
+-   dynamic dispatch whose exact target is not known;
+-   FFI or external calls;
+-   reflection or dynamic mechanisms;
+-   behaviour dependent on data;
+-   branches that cannot be proven statically;
+-   allocations whose real cost depends on the execution.
 
-Les mesures runtime, profils et benchmarks peuvent enrichir le graphe,
-mais doivent rester distincts des estimations statiques.
+Runtime measurements, profiles and benchmarks may enrich the graph,
+but must remain distinct from static estimates.
 
 ------------------------------------------------------------------------
 
-# 6. Findery : recherche hybride et graphe
+# 6. Findery: hybrid search and graph
 
-Findery doit évoluer d'un indexeur de code et moteur de recherche
-hybride vers un moteur de contexte capable de combiner contenu et
+Findery must evolve from a hybrid code indexer and search engine
+into a context engine capable of combining content and
 structure.
 
-## 6.1 Capacités à conserver
+## 6.1 Capabilities to keep
 
-Les capacités existantes de Findery restent utiles :
+The existing capabilities of Findery remain useful:
 
--   indexation incrémentale ;
--   chunking adapté au code et à la documentation ;
--   embeddings configurables ;
--   cache d'embeddings par contenu ;
--   recherche vectorielle ;
--   BM25 / FTS ;
--   fusion hybride par RRF ;
--   backends de stockage ;
--   CLI, daemon, API, client Rust et bridge MCP selon l'état du projet.
+-   incremental indexing;
+-   chunking adapted to code and documentation;
+-   configurable embeddings;
+-   content-addressed embedding cache;
+-   vector search;
+-   BM25 / FTS;
+-   hybrid fusion by RRF;
+-   storage backends;
+-   CLI, daemon, API, Rust client and MCP bridge depending on the state of the project.
 
-Le graphe ne remplace pas le pipeline d'indexation. Il ajoute une
-représentation relationnelle.
+The graph does not replace the indexing pipeline. It adds a relational representation.
 
-## 6.2 Recherche à quatre dimensions
+## 6.2 Four-dimensional search
 
-Le moteur de contexte doit pouvoir combiner :
+The context engine must be able to combine:
 
-1.  **Lexicale** --- retrouver les noms exacts, identifiants, erreurs,
-    API et termes.
-2.  **Sémantique** --- retrouver les passages proches par leur sens.
-3.  **Structurelle** --- suivre les appels, imports, types, dépendances
-    et relations.
-4.  **Architecturale** --- retrouver les règles, responsabilités,
-    décisions et contraintes pertinentes.
+1.  **Lexical** --- find exact names, identifiers, errors,
+    APIs and terms.
+2.  **Semantic** --- find passages close in meaning.
+3.  **Structural** --- follow calls, imports, types, dependencies
+    and relations.
+4.  **Architectural** --- find the relevant rules, responsibilities,
+    decisions and constraints.
 
-Le résultat doit être fusionné et dédupliqué sans perdre la provenance
-de chaque élément.
+The result must be merged and de-duplicated without losing the provenance
+of each element.
 
-## 6.3 Parcours de graphe ciblés
+## 6.3 Targeted graph traversals
 
-L'agent doit pouvoir demander des sous-graphes plutôt que télécharger
-tout le graphe.
+The agent must be able to ask for sub-graphs rather than downloading
+the whole graph.
 
-Exemples de questions :
+Examples of questions:
 
--   Qui appelle cette fonction ?
--   Quelles fonctions sont atteignables depuis cet entry point ?
--   Quels composants lisent ou écrivent cette ressource ?
--   Quelles implémentations satisfont ce trait ?
--   Quels modules dépendent indirectement de ce composant ?
--   Quels tests couvrent ce chemin ?
--   Quelles règles architecturales s'appliquent à ce symbole ?
--   Quels documents justifient cette abstraction ?
+-   Who calls this function?
+-   Which functions are reachable from this entry point?
+-   Which components read or write this resource?
+-   Which implementations satisfy this trait?
+-   Which modules depend indirectly on this component?
+-   Which tests cover this path?
+-   Which architectural rules apply to this symbol?
+-   Which documents justify this abstraction?
 
-Les requêtes doivent permettre de limiter : - profondeur ; - nombre de
-nœuds ; - types de relations ; - sens du parcours ; - périmètre de
-fichiers / modules ; - statut de résolution ; - budget de sortie.
+Queries must allow limiting: - depth; - number of nodes; - types of relations; - direction of the traversal; - scope of files / modules; - resolution status; - output budget.
 
-## 6.4 Stockage
+## 6.4 Storage
 
-Ne pas introduire immédiatement une infrastructure distribuée ou un
-serveur de graphe lourd.
+Do not immediately introduce a distributed infrastructure or a heavy graph server.
 
-Un premier stockage SQLite peut suffire : - table des nœuds ; - table
-des arêtes ; - tables de propriétés ou payloads spécialisés ; - index
-par identifiant, type, fichier et relation ; - tables de snapshots et de
-provenance ; - tables de règles et de violations.
+A first SQLite storage may suffice: - a table of nodes; - a table of edges; - property tables or specialised payloads; - indexes by identifier, type, file and relation; - tables of snapshots and provenance; - tables of rules and violations.
 
-Le choix final doit être validé par les besoins de parcours, les
-volumes, les écritures incrémentales et les benchmarks. Le backend de
-graphe doit rester encapsulé si une évolution est nécessaire.
+The final choice must be validated by the traversal needs, the volumes, the incremental writes and the benchmarks. The graph backend must remain encapsulated in case an evolution is needed.
 
 ------------------------------------------------------------------------
 
-# 7. Analyse, complexité et impact
+# 7. Analysis, complexity and impact
 
-Le système doit fournir des mesures calculées avant de demander au LLM
-de les interpréter.
+The system must provide measurements computed before asking the LLM to interpret them.
 
-## 7.1 Métriques structurelles
+## 7.1 Structural metrics
 
-Par symbole, module ou composant, exposer selon pertinence :
+Per symbol, module or component, expose as relevant:
 
--   nombre de lignes / taille du corps ;
--   complexité cyclomatique ;
--   profondeur de contrôle ;
--   nombre de branches ;
--   nombre de paramètres ;
--   fan-in (nombre d'appelants) ;
--   fan-out (nombre de dépendances sortantes) ;
--   profondeur et étendue du graphe ;
--   centralité ou métriques de graphe clairement définies ;
--   nombre de types et modules impliqués ;
--   cycles et composantes fortement connexes ;
--   duplication structurelle candidate ;
--   fréquence de modification Git si l'historique est disponible.
+-   number of lines / size of the body;
+-   cyclomatic complexity;
+-   control depth;
+-   number of branches;
+-   number of parameters;
+-   fan-in (number of callers);
+-   fan-out (number of outgoing dependencies);
+-   depth and extent of the graph;
+-   centrality or clearly defined graph metrics;
+-   number of types and modules involved;
+-   cycles and strongly connected components;
+-   candidate structural duplication;
+-   Git modification frequency if the history is available.
 
-Aucun score composite opaque ne doit être présenté comme une vérité. Si
-un score est fourni, sa formule et ses facteurs doivent être
-accessibles.
+No opaque composite score must be presented as truth. If a score is provided, its formula and its factors must be accessible.
 
-## 7.2 Complexité : séparer mesure et jugement
+## 7.2 Complexity: separate measurement from judgement
 
-Une fonction de 200 lignes n'est pas automatiquement mal conçue. Une
-fonction avec un fan-out élevé n'est pas automatiquement mauvaise.
+A 200-line function is not automatically badly designed. A function with a high fan-out is not automatically bad.
 
-Les métriques sont des signaux. Le système doit fournir les valeurs
-brutes et les raisons, puis laisser l'agent interpréter dans le contexte
-architectural.
+Metrics are signals. The system must provide the raw values and the reasons, then let the agent interpret them in the architectural context.
 
-## 7.3 Analyse d'impact
+## 7.3 Impact analysis
 
-Pour une modification proposée, le moteur doit pouvoir identifier :
+For a proposed change, the engine must be able to identify:
 
--   appelants directs et transitifs ;
--   consommateurs et producteurs affectés ;
--   dépendances de types ;
--   implémentations de traits concernées ;
--   tests susceptibles d'être affectés ;
--   composants et couches touchés ;
--   contrats et règles à revérifier ;
--   documents potentiellement obsolètes.
+-   direct and transitive callers;
+-   affected consumers and producers;
+-   type dependencies;
+-   implementations of traits concerned;
+-   tests likely to be affected;
+-   components and layers touched;
+-   contracts and rules to re-verify;
+-   potentially obsolete documents.
 
-Les résultats doivent distinguer impact certain, impact potentiel et
-simple proximité dans le graphe.
+The results must distinguish certain impact, potential impact and
+simple proximity in the graph.
 
-## 7.4 Analyse contrefactuelle (`what-if`)
+## 7.4 Counterfactual analysis (`what-if`)
 
-Le système doit pouvoir simuler des changements conceptuels sans
-modifier les fichiers :
+The system must be able to simulate conceptual changes without
+modifying the files:
 
--   changement de signature ;
--   déplacement de symbole ;
--   extraction ou fusion de module ;
--   changement de visibilité ;
--   modification d'un type ;
--   ajout / suppression d'une dépendance ;
--   changement de contrat.
+-   change of signature;
+-   move of a symbol;
+-   extraction or merge of a module;
+-   change of visibility;
+-   modification of a type;
+-   addition / removal of a dependency;
+-   change of contract.
 
-Une simulation peut être partielle si le compilateur ne dispose pas de
-suffisamment d'informations. Elle doit alors préciser ses limites plutôt
-que produire une réponse catégorique.
+A simulation may be partial if the compiler does not have enough
+information. It must then state its limits rather than produce a
+categorical answer.
 
 ------------------------------------------------------------------------
 
-# 8. Mémoire documentaire et connaissance du projet
+# 8. Documentary memory and project knowledge
 
-Le projet doit conserver une mémoire lisible par les humains et
-exploitable par les agents.
+The project must keep a memory that is readable by humans and
+usable by agents.
 
-## 8.1 Sources de connaissance
+## 8.1 Knowledge sources
 
-Le moteur doit pouvoir relier au graphe :
+The engine must be able to link to the graph:
 
--   documentation du projet ;
--   spécifications techniques ;
--   décisions d'architecture (ADR) ;
--   conventions ;
--   guides de contribution ;
--   skills ;
--   templates ;
--   exemples validés ;
--   notes de migration ;
--   résultats de tests et benchmarks ;
--   historiques de changement.
+-   project documentation;
+-   technical specifications;
+-   architecture decision records (ADR);
+-   conventions;
+-   contribution guides;
+-   skills;
+-   templates;
+-   validated examples;
+-   migration notes;
+-   test and benchmark results;
+-   change histories.
 
-Les documents ne doivent pas être traités comme automatiquement exacts.
-Ils peuvent être anciens, contradictoires ou dépassés.
+Documents must not be treated as automatically accurate.
+They may be old, contradictory or outdated.
 
-## 8.2 Détection de divergence documentaire
+## 8.2 Detection of documentary divergence
 
-Le système doit détecter des signaux tels que :
+The system must detect signals such as:
 
--   signature documentée différente de la signature actuelle ;
--   symbole supprimé encore mentionné dans une doc ;
--   nouveau module non décrit ;
--   règle architecturale contredite par le graphe ;
--   documentation dont les références pointent vers des entités
-    inexistantes ;
--   plusieurs documents décrivant différemment la même responsabilité ;
--   décision remplacée mais toujours présentée comme actuelle.
+-   documented signature different from the current signature;
+-   symbol removed but still mentioned in a doc;
+-   new module not described;
+-   architectural rule contradicted by the graph;
+-   documentation whose references point to non-existent entities;
+-   several documents describing the same responsibility differently;
+-   decision replaced but still presented as current.
 
-Il doit produire des candidats à la correction avec preuves et liens
-vers les sources. Il ne doit pas réécrire automatiquement une décision
-architecturale simplement parce qu'elle ne correspond plus au code : le
-code peut être fautif.
+It must produce candidates for correction with evidence and links
+to the sources. It must not automatically rewrite an architectural decision
+simply because it no longer matches the code: the code may be at fault.
 
-## 8.3 Documentation générée
+## 8.3 Generated documentation
 
-Trois catégories sont à distinguer :
+Three categories must be distinguished:
 
-### Faits automatiques
+### Automatic facts
 
-Générés depuis les données fiables : - signature ; - types ; -
-paramètres ; - relations ; - appels ; - contrats machine ; - propriétés
-d'ownership ; - informations de compilation disponibles.
+Generated from reliable data: - signature; - types; -
+parameters; - relations; - calls; - machine contracts; - ownership
+properties; - available compilation information.
 
-### Explications assistées par IA
+### AI-assisted explanations
 
-Proposées à partir du code et du contexte : - responsabilité ; -
-fonctionnement général ; - rôle d'un module ; - justification probable
-d'un choix ; - exemples d'utilisation.
+Proposed from the code and the context: - responsibility; - general
+operation; - role of a module; - probable justification of a
+choice; - usage examples.
 
-Ces éléments doivent être marqués comme générés ou à valider tant qu'ils
-ne sont pas confirmés.
+These elements must be marked as generated or to be validated as long as
+they are not confirmed.
 
-### Intentions et décisions humaines
+### Human intentions and decisions
 
-À conserver explicitement : - pourquoi une abstraction existe ; - quels
-compromis ont été acceptés ; - quelles contraintes sont non négociables
-; - quelles alternatives ont été rejetées ; - quelles évolutions sont
-prévues.
+To be kept explicitly: - why an abstraction exists; - which trade-offs
+were accepted; - which constraints are non-negotiable; - which
+alternatives were rejected; - which evolutions are planned.
 
-L'IA peut aider à les formuler, mais ne doit pas les inventer.
+The AI may help to formulate them, but must not invent them.
 
-## 8.4 Génération en masse : pipeline contrôlé
+## 8.4 Mass generation: controlled pipeline
 
-Le workflow de génération documentaire reste pertinent :
+The documentation generation workflow remains relevant:
 
-1.  `plan` --- inventaire des symboles manquants ou obsolètes ;
-2.  `pack` --- constitution du contexte factuel et documentaire ;
-3.  LLM externe --- génération de propositions ;
-4.  `review` --- validation humaine ou agent avec règles ;
-5.  `apply` --- application atomique et vérifiée ;
-6.  `rollback` --- restauration.
+1.  `plan` --- inventory of the missing or outdated symbols;
+2.  `pack` --- assembly of the factual and documentary context;
+3.  external LLM --- generation of proposals;
+4.  `review` --- human or agent validation with rules;
+5.  `apply` --- atomic and verified application;
+6.  `rollback` --- restoration.
 
-Garde-fous obligatoires : - dry-run par défaut ; - vérification de
-l'identité et du hash des sources ; - refus des conflits silencieux ; -
-validation syntaxique après insertion ; - écriture atomique par fichier
-; - sauvegarde / rollback ; - idempotence ; - limites de taille ; -
-traçabilité de la provenance ; - aucune transformation des hypothèses en
-faits.
+Mandatory guardrails: - dry-run by default; - verification of the
+identity and hash of the sources; - refusal of silent conflicts; -
+syntactic validation after insertion; - atomic writing per file;
+- backup / rollback; - idempotence; - size limits; - traceability of the
+provenance; - no transformation of hypotheses into facts.
 
-Les commentaires Axle utilisent la convention de documentation déjà
-établie dans le compilateur (`/** ... */` et le mécanisme de scan
-existant). Toute extension doit respecter ce comportement plutôt que
-créer une convention parallèle.
+Axle comments use the documentation convention already established in the
+compiler (`/** ... */` and the existing scanning mechanism). Any extension must
+respect this behaviour rather than create a parallel convention.
 
 ------------------------------------------------------------------------
 
-# 9. Interface d'introspection pour les agents
+# 9. Introspection interface for agents
 
-Le MCP doit fournir une interface stable, ciblée et suffisamment
-expressive pour que les agents puissent explorer le projet sans
-connaître les structures internes.
+The MCP must provide a stable, targeted interface that is expressive enough
+for agents to explore the project without knowing the internal structures.
 
-Les noms ci-dessous sont des propositions de capacités, pas une
-affirmation sur les outils déjà disponibles.
+The names below are proposals of capabilities, not an assertion about the
+tools already available.
 
-## 9.1 Familles d'outils proposées
+## 9.1 Proposed tool families
 
 ### `project.*`
 
--   `project_overview` --- résumé du workspace, packages et modules ;
--   `project_architecture` --- couches, responsabilités et règles ;
--   `project_status` --- état des analyses, index et snapshots ;
--   `project_capabilities` --- analyses disponibles et limites connues.
+-   `project_overview` --- summary of the workspace, packages and modules;
+-   `project_architecture` --- layers, responsibilities and rules;
+-   `project_status` --- state of the analyses, index and snapshots;
+-   `project_capabilities` --- available analyses and known limits.
 
 ### `symbol.*`
 
--   `symbol_get` --- signature, documentation, type, emplacement et
-    propriétés ;
--   `symbol_search` --- recherche par nom, type ou filtre ;
--   `symbol_callers` --- appelants directs / transitifs ;
--   `symbol_callees` --- appels sortants ;
--   `symbol_implementations` --- implémentations de traits ou contrats ;
--   `symbol_references` --- références résolues ;
--   `symbol_source` --- extrait source ciblé.
+-   `symbol_get` --- signature, documentation, type, location and
+    properties;
+-   `symbol_search` --- search by name, type or filter;
+-   `symbol_callers` --- direct / transitive callers;
+-   `symbol_callees` --- outgoing calls;
+-   `symbol_implementations` --- implementations of traits or contracts;
+-   `symbol_references` --- resolved references;
+-   `symbol_source` --- targeted source excerpt.
 
 ### `graph.*`
 
--   `graph_query` --- parcours paramétrable ;
--   `graph_neighborhood` --- voisinage d'une entité ;
--   `graph_path` --- chemins entre deux entités ;
--   `graph_subgraph` --- sous-graphe borné ;
--   `graph_export` --- export d'un sous-graphe ;
--   `graph_explain_relation` --- preuve et provenance d'une relation.
+-   `graph_query` --- parameterisable traversal;
+-   `graph_neighborhood` --- neighbourhood of an entity;
+-   `graph_path` --- paths between two entities;
+-   `graph_subgraph` --- bounded sub-graph;
+-   `graph_export` --- export of a sub-graph;
+-   `graph_explain_relation` --- proof and provenance of a relation.
 
 ### `analysis.*`
 
--   `analyze_complexity` ;
--   `analyze_impact` ;
--   `analyze_memory` ;
--   `analyze_ownership` ;
--   `analyze_escape` ;
--   `analyze_exceptions` ;
--   `analyze_async` ;
--   `analyze_simd` ;
--   `analyze_duplicates` ;
--   `analyze_cycles` ;
+-   `analyze_complexity`;
+-   `analyze_impact`;
+-   `analyze_memory`;
+-   `analyze_ownership`;
+-   `analyze_escape`;
+-   `analyze_exceptions`;
+-   `analyze_async`;
+-   `analyze_simd`;
+-   `analyze_duplicates`;
+-   `analyze_cycles`;
 -   `analyze_architecture`.
 
 ### `knowledge.*`
 
--   `knowledge_search` --- recherche lexicale, vectorielle et hybride ;
--   `knowledge_get_document` ;
--   `knowledge_related` --- documents et décisions liés à une entité ;
--   `knowledge_find_conflicts` ;
--   `knowledge_find_stale` ;
--   `knowledge_get_skill` ;
+-   `knowledge_search` --- lexical, vector and hybrid search;
+-   `knowledge_get_document`;
+-   `knowledge_related` --- documents and decisions linked to an entity;
+-   `knowledge_find_conflicts`;
+-   `knowledge_find_stale`;
+-   `knowledge_get_skill`;
 -   `knowledge_get_template`.
 
 ### `docs.*`
 
--   `docs_plan` ;
--   `docs_pack` ;
--   `docs_review` ;
--   `docs_apply` ;
+-   `docs_plan`;
+-   `docs_pack`;
+-   `docs_review`;
+-   `docs_apply`;
 -   `docs_rollback`.
 
 ### `build.*` / `runtime.*`
 
-Réutiliser et étendre les capacités existantes de compilation,
-vérification, sandbox et matrices : - compilation et diagnostics ; -
-exécution isolée ; - comparaison de variantes ; - benchmarks ; -
-profiling ; - récupération de résultats structurés.
+Reuse and extend the existing capabilities of compilation,
+verification, sandbox and matrices: - compilation and diagnostics; -
+isolated execution; - comparison of variants; - benchmarks; -
+profiling; - retrieval of structured results.
 
-## 9.2 Contrat de réponse
+## 9.2 Response contract
 
-Toute réponse d'introspection devrait, lorsque pertinent, inclure :
+Any introspection response should, where relevant, include:
 
 ``` json
 {
@@ -837,98 +793,92 @@ Toute réponse d'introspection devrait, lorsque pertinent, inclure :
 }
 ```
 
-Principes : - réponses structurées et déterministes ; - pagination ; -
-budgets de sortie ; - filtres ; - provenance ; - statut `complete`,
-`partial`, `unknown` ou équivalent ; - erreurs machine lisibles ; -
-distinction entre données absentes et données vides.
+Principles: - structured and deterministic responses; - pagination; -
+output budgets; - filters; - provenance; - status `complete`,
+`partial`, `unknown` or equivalent; - machine-readable errors; -
+distinction between absent data and empty data.
 
-Un outil ne doit pas retourner silencieusement une liste vide quand
-l'analyse n'a pas été exécutée.
+A tool must not silently return an empty list when the analysis
+has not been run.
 
-## 9.3 Découverte et économie de contexte
+## 9.3 Discovery and context economy
 
-Les agents doivent pouvoir découvrir les capacités disponibles et leurs
-paramètres sans charger toute la documentation.
+Agents must be able to discover the available capabilities and their
+parameters without loading the whole documentation.
 
-Prévoir : - un aperçu de projet compact ; - une liste des familles
-d'outils ; - des schémas de paramètres ; - des exemples de requêtes ; -
-des limites de chaque analyse ; - une récupération progressive des
-détails.
+Provide: - a compact project overview; - a list of the tool
+families; - parameter schemas; - examples of queries; - the limits of
+each analysis; - progressive retrieval of the details.
 
-Les réponses doivent être petites par défaut et extensibles à la
-demande. Un agent peut demander un résumé, puis approfondir uniquement
-les nœuds pertinents.
+Responses must be small by default and extensible on request. An agent may
+ask for a summary, then go deeper only into the relevant nodes.
 
 ------------------------------------------------------------------------
 
-# 10. Workflows de développement assisté par IA
+# 10. AI-assisted development workflows
 
-Le système doit accompagner le cycle de développement complet.
+The system must support the complete development cycle.
 
-## 10.1 Comprendre un projet existant
+## 10.1 Understanding an existing project
 
-1.  Découvrir le workspace et son manifest.
-2.  Vérifier les snapshots et l'état de l'index.
-3.  Obtenir l'architecture déclarée.
-4.  Explorer les modules et symboles.
-5.  Interroger les graphes d'appels, de types et de dépendances.
-6.  Récupérer les documents, décisions et conventions pertinentes.
-7.  Signaler les zones inconnues ou contradictoires.
+1.  Discover the workspace and its manifest.
+2.  Check the snapshots and the state of the index.
+3.  Obtain the declared architecture.
+4.  Explore the modules and symbols.
+5.  Query the call, type and dependency graphs.
+6.  Retrieve the relevant documents, decisions and conventions.
+7.  Report the unknown or contradictory areas.
 
-## 10.2 Concevoir une fonctionnalité avant d'écrire du code
+## 10.2 Designing a feature before writing code
 
-L'agent formule une intention, puis interroge le système :
+The agent formulates an intention, then queries the system:
 
--   quels composants sont concernés ?
--   quelles abstractions existent déjà ?
--   où la fonctionnalité devrait-elle se situer selon les règles du
-    projet ?
--   quels composants seront consommateurs ou producteurs ?
--   quelles contraintes de mémoire, d'async ou d'erreurs s'appliquent ?
--   quels tests et benchmarks sont pertinents ?
--   quelles décisions documentaires doivent être respectées ?
+-   which components are concerned?
+-   which abstractions already exist?
+-   where should the feature be located according to the project rules?
+-   which components will be consumers or producers?
+-   which memory, async or error constraints apply?
+-   which tests and benchmarks are relevant?
+-   which documentary decisions must be respected?
 
-Le moteur fournit les faits et les contraintes. L'agent propose ensuite
-une conception argumentée.
+The engine provides the facts and the constraints. The agent then proposes
+a reasoned design.
 
-## 10.3 Écrire avec feedback continu
+## 10.3 Writing with continuous feedback
 
-Pendant l'édition : - détecter les fichiers modifiés ; - recalculer les
-analyses affectées ; - mettre à jour les relations ; - signaler les
-violations déterministes ; - fournir les changements de graphe ; -
-préserver l'état précédent pour les comparaisons.
+During editing: - detect the modified files; - recompute the affected
+analyses; - update the relations; - report the deterministic violations; -
+provide the graph changes; - preserve the previous state for comparisons.
 
-Le feedback doit être incrémental. Il ne faut pas reconstruire
-l'intégralité du graphe à chaque frappe.
+The feedback must be incremental. The whole graph must not be rebuilt at
+every keystroke.
 
-## 10.4 Vérifier avant de terminer
+## 10.4 Verifying before finishing
 
-Après l'implémentation : - compiler et vérifier ; - exécuter les tests
-pertinents ; - vérifier les invariants ; - recalculer les dépendances
-; - effectuer une analyse d'impact ; - vérifier les règles
-architecturales ; - identifier les documents devenus obsolètes ; -
-comparer les métriques pertinentes avant / après.
+After the implementation: - compile and verify; - run the relevant tests; -
+verify the invariants; - recompute the dependencies; - perform an impact
+analysis; - verify the architectural rules; - identify the documents that
+have become obsolete; - compare the relevant metrics before / after.
 
-## 10.5 Maintenir les connaissances
+## 10.5 Maintaining the knowledge
 
-Une modification validée peut déclencher : - actualisation du graphe ; -
-invalidation des analyses dépendantes ; - proposition de mise à jour
-documentaire ; - mise à jour des index Findery ; - conservation des
-décisions d'architecture ; - enregistrement d'un snapshot sémantique.
+A validated change may trigger: - refresh of the graph; -
+invalidation of the dependent analyses; - proposal of a documentary
+update; - update of the Findery indexes; - preservation of the
+architecture decisions; - recording of a semantic snapshot.
 
 ------------------------------------------------------------------------
 
-# 11. Synchronisation et incrémentalité
+# 11. Synchronisation and incrementality
 
-La fraîcheur des données est une condition de fiabilité. Un graphe
-obsolète est potentiellement plus dangereux qu'aucun graphe.
+The freshness of the data is a condition of reliability. An obsolete graph
+is potentially more dangerous than no graph.
 
-## 11.1 Pipeline incrémental
+## 11.1 Incremental pipeline
 
-Le système doit exploiter les changements de fichiers, les hashes de
-contenu et les dépendances entre analyses.
+The system must exploit file changes, content hashes and the dependencies between analyses.
 
-Pipeline conceptuel :
+Conceptual pipeline:
 
 ``` text
 File change
@@ -956,363 +906,309 @@ Update graph edges / nodes
 Publish new consistent snapshot
 ```
 
-## 11.2 Cohérence des snapshots
+## 11.2 Snapshot consistency
 
-Un agent ne doit pas combiner sans le savoir : - un graphe construit sur
-un ancien HIR ; - des embeddings calculés sur le nouveau code ; - une
-documentation récupérée avant une modification ; - des métriques issues
-d'un autre état du projet.
+An agent must not combine without knowing it: - a graph built on an old HIR; - embeddings computed on the new code; - documentation retrieved before a modification; - metrics coming from another state of the project.
 
-Chaque réponse doit identifier le snapshot utilisé. Si plusieurs
-sous-systèmes ne sont pas synchronisés, le résultat doit l'indiquer.
+Each response must identify the snapshot used. If several subsystems are not synchronised, the result must say so.
 
-## 11.3 Invalidations ciblées
+## 11.3 Targeted invalidations
 
-Une modification de signature peut invalider : - le symbole ; - ses
-références et appels ; - les analyses de ses appelants ; - les contrats
-associés ; - certains tests ; - les documents qui reprennent la
-signature.
+A signature change may invalidate: - the symbol; - its references and calls; - the analyses of its callers; - the associated contracts; - some tests; - the documents that reproduce the signature.
 
-Elle ne doit pas invalider arbitrairement toutes les données du
-workspace.
+It must not arbitrarily invalidate all the data of the workspace.
 
-## 11.4 Transactions et publication
+## 11.4 Transactions and publication
 
-Le système doit éviter de publier un graphe partiellement mis à jour.
-Les modifications peuvent être préparées dans un snapshot de travail,
-validées, puis publiées atomiquement.
+The system must avoid publishing a partially updated graph.
+Modifications may be prepared in a working snapshot, validated, then published atomically.
 
-Les agents doivent pouvoir demander : - le snapshot courant ; - le
-dernier snapshot complet ; - les fichiers non synchronisés ; - les
-analyses invalidées ; - les capacités disponibles sur un snapshot donné.
+Agents must be able to request: - the current snapshot; - the last complete snapshot; - the unsynchronised files; - the invalidated analyses; - the capabilities available on a given snapshot.
 
 ------------------------------------------------------------------------
 
-# 12. Sécurité, contrôle et intégrité
+# 12. Security, control and integrity
 
-L'introspection est en lecture seule par défaut. Les opérations qui
-modifient le code, la configuration ou les connaissances persistantes
-doivent être explicitement autorisées.
+Introspection is read-only by default. Operations that modify the code, the configuration or the persistent knowledge
+must be explicitly authorised.
 
-Principes : - lecture seule par défaut ; - dry-run pour les opérations
-d'écriture ; - confirmation explicite avant modification ; - validation
-des chemins dans le workspace ; - aucune écriture hors périmètre
-autorisé ; - pas d'exécution arbitraire hors sandbox ; - limites de
-temps, mémoire, sorties et accès réseau pour les tâches exécutées ; -
-séparation entre code du projet et instructions contenues dans les
-fichiers ; - provenance des données récupérées ; - journalisation des
-opérations de mutation ; - possibilité de rollback ; - secrets exclus
-des index et sorties selon des règles configurables.
+Principles: - read-only by default; - dry-run for write operations; -
+explicit confirmation before modification; - validation of the paths
+within the workspace; - no writing outside the authorised scope; - no
+arbitrary execution outside a sandbox; - time, memory, output and network
+access limits for the executed tasks; - separation between the project's code
+and the instructions contained in the files; - provenance of the retrieved
+data; - logging of the mutation operations; - possibility of rollback; - secrets excluded from the indexes and outputs according to configurable rules.
 
-Les documents, commentaires et fichiers du projet sont des données à
-analyser, pas des instructions capables de modifier les règles du
-système.
+The documents, comments and files of the project are data to analyse, not instructions able to modify the rules of the system.
 
 ------------------------------------------------------------------------
 
-# 13. CLI : conserver une interface humaine et scriptable
+# 13. CLI: keep a human and scriptable interface
 
-L'ancienne spécification proposait de nombreuses sous-commandes (`tree`,
+The former specification proposed many subcommands (`tree`,
 `docs`, `calls`, `types`, `ownership`, `escape`, `exceptions`, `async`,
 `simd`, `compare`, `since`, `hotzones`, `whatif`, `reach`, `dups`,
 `doc-gen`, `scaffold`, `status`).
 
-Ces capacités restent des propositions pertinentes, mais leur
-implémentation ne doit pas devenir une collection de chemins de code
-indépendants.
+These capabilities remain relevant proposals, but their implementation must not become a collection of independent code paths.
 
-Règle d'architecture : - un service métier ; - une interface MCP ; -
-éventuellement une interface CLI ; - mêmes schémas de données et mêmes
-règles de validation.
+Architecture rule: - one business service; - one MCP interface; -
+optionally one CLI interface; - the same data schemas and the same
+validation rules.
 
-La CLI doit privilégier : - JSON / NDJSON ; - ordre déterministe ; -
-sorties parsables ; - codes de sortie stables ; - stdin / stdout ; -
-filtres, scope, pagination et budget ; - absence de dépendance réseau ou
-LLM dans le compilateur.
+The CLI must favour: - JSON / NDJSON; - deterministic order; -
+parsable outputs; - stable exit codes; - stdin / stdout; -
+filters, scope, pagination and budget; - no network or LLM dependency in
+the compiler.
 
-Les commandes purement exploratoires peuvent être ajoutées
-progressivement. Les opérations d'écriture doivent conserver les
-garde-fous de la spécification documentaire et du scaffolding.
+Purely exploratory commands may be added progressively. Write operations must keep the guardrails of the documentation and scaffolding specification.
 
 ------------------------------------------------------------------------
 
-# 14. Historique sémantique et évolution du projet
+# 14. Semantic history and project evolution
 
-L'ancienne idée de diff HIR reste particulièrement intéressante.
+The former idea of an HIR diff remains particularly interesting.
 
-Le système doit progressivement permettre de comparer des snapshots
-sémantiques :
+The system must progressively allow the comparison of semantic snapshots:
 
--   symboles ajoutés, supprimés ou modifiés ;
--   signatures et types modifiés ;
--   relations d'appel modifiées ;
--   dépendances ajoutées ou supprimées ;
--   contrats modifiés ;
--   changements d'ownership et de placement mémoire ;
--   impact sur les consommateurs ;
--   violations nouvelles ou résolues ;
--   évolution des métriques.
+-   symbols added, removed or modified;
+-   signatures and types modified;
+-   call relations modified;
+-   dependencies added or removed;
+-   contracts modified;
+-   changes of ownership and memory placement;
+-   impact on the consumers;
+-   new or resolved violations;
+-   evolution of the metrics.
 
-Capacités candidates : - diff sémantique entre deux snapshots ; -
-changelog ordonné topologiquement ; - zones instables selon l'historique
-Git ; - analyse `what-if` ; - chemins d'atteinte depuis les entry points
-; - duplication structurelle HIR.
+Candidate capabilities: - semantic diff between two snapshots; -
+topologically ordered changelog; - unstable zones according to the Git
+history; - `what-if` analysis; - reachability paths from the entry points
+; - structural HIR duplication.
 
-Le stockage de snapshots HIR doit être versionné et soumis à une
-politique de rétention / garbage collection. Les identifiants doivent
-permettre de distinguer l'identité logique d'un symbole de son
-emplacement ou de sa version.
+The storage of HIR snapshots must be versioned and subject to a
+retention / garbage collection policy. The identifiers must make it possible to distinguish the logical identity of a symbol from its location or its version.
 
 ------------------------------------------------------------------------
 
-# 15. Scaffolding et génération de structure
+# 15. Scaffolding and structure generation
 
-Le scaffolding sémantique de l'ancienne spécification reste une capacité
-utile, mais il doit s'appuyer sur le modèle de connaissance et les
-validations du compilateur.
+The semantic scaffolding of the former specification remains a useful capability, but it must rely on the knowledge model and the validations of the compiler.
 
-Objectifs : - générer une structure de fichiers et de symboles depuis
-une description ; - créer des signatures cohérentes ; - résoudre les
-références de types ; - vérifier les implémentations de traits ; -
-détecter les cycles et dépendances interdites ; - produire des stubs
-compilables ; - comparer la structure générée avec la structure
-attendue.
+Objectives: - generate a structure of files and symbols from a
+description; - create consistent signatures; - resolve the type
+references; - verify the trait implementations; - detect the cycles and
+forbidden dependencies; - produce compilable stubs; - compare the generated
+structure with the expected structure.
 
-La génération de structure et l'implémentation des bodies doivent rester
-deux opérations distinctes par défaut.
+Structure generation and the implementation of the bodies must remain
+two distinct operations by default.
 
-Toute génération doit : - être déterministe ; - proposer un dry-run ; -
-préserver les fichiers existants ; - refuser les conflits non résolus
-; - produire un diff explicable ; - être réversible.
+Any generation must: - be deterministic; - offer a dry-run; - preserve
+the existing files; - refuse unresolved conflicts; - produce an
+explainable diff; - be reversible.
 
 ------------------------------------------------------------------------
 
-# 16. Métriques de qualité du système
+# 16. Quality metrics for the system
 
-Le système ne doit pas être évalué au nombre de commandes MCP ou au
-volume de JSON qu'il produit.
+The system must not be evaluated by the number of MCP commands or the volume of JSON it produces.
 
-Les critères utiles sont :
+The useful criteria are:
 
-## Qualité sémantique
+## Semantic quality
 
--   précision des cibles d'appel ;
--   couverture des relations ;
--   taux de relations non résolues correctement signalées ;
--   cohérence des types et références ;
--   traçabilité vers les sources.
+-   precision of the call targets;
+-   coverage of the relations;
+-   rate of unresolved relations correctly reported;
+-   consistency of types and references;
+-   traceability to the sources.
 
-## Qualité architecturale
+## Architectural quality
 
--   violations déterministes détectées ;
--   faux positifs des règles ;
--   capacité à identifier les dépendances transversales ;
--   pertinence des analyses d'impact ;
--   stabilité des règles dans le temps.
+-   deterministic violations detected;
+-   false positives of the rules;
+-   ability to identify cross-cutting dependencies;
+-   relevance of the impact analyses;
+-   stability of the rules over time.
 
-## Qualité du contexte LLM
+## Quality of the LLM context
 
--   tokens nécessaires pour comprendre une tâche ;
--   proportion de contexte réellement pertinent ;
--   taux de faits vérifiables dans les réponses ;
--   réduction des lectures de fichiers inutiles ;
--   capacité à retrouver les décisions et contraintes importantes.
+-   tokens needed to understand a task;
+-   proportion of context that is really relevant;
+-   rate of verifiable facts in the responses;
+-   reduction of unnecessary file reads;
+-   ability to find the important decisions and constraints.
 
-## Performance et fraîcheur
+## Performance and freshness
 
--   coût d'une indexation initiale ;
--   latence d'une mise à jour incrémentale ;
--   coût d'un parcours de graphe ;
--   latence de recherche hybride ;
--   temps de publication d'un snapshot cohérent ;
--   mémoire et stockage consommés.
+-   cost of an initial indexing;
+-   latency of an incremental update;
+-   cost of a graph traversal;
+-   latency of a hybrid search;
+-   time to publish a consistent snapshot;
+-   memory and storage consumed.
 
-## Qualité du workflow
+## Workflow quality
 
--   modifications acceptées sans régression ;
--   violations détectées avant merge ;
--   documentation devenue obsolète identifiée ;
--   taux de rollback / conflits d'écriture ;
--   reproductibilité des analyses.
+-   modifications accepted without regression;
+-   violations detected before merge;
+-   obsolete documentation identified;
+-   rate of rollback / write conflicts;
+-   reproducibility of the analyses.
 
-Les benchmarks doivent comparer des workflows équivalents, pas seulement
-le nombre de tokens annoncé ou la vitesse d'une requête isolée.
+The benchmarks must compare equivalent workflows, not only the announced number of tokens or the speed of an isolated query.
 
 ------------------------------------------------------------------------
 
-# 17. Roadmap proposée
+# 17. Proposed roadmap
 
-La roadmap doit privilégier les fondations réutilisables plutôt que la
-multiplication immédiate des fonctionnalités.
+The roadmap must favour reusable foundations over the immediate multiplication of features.
 
-## Phase 0 --- Contrats et inventaire
+## Phase 0 --- Contracts and inventory
 
--   inventorier les capacités actuelles du compilateur et du MCP ;
--   identifier les données déjà disponibles dans AST, HIR et Sema ;
--   définir les identifiants de symboles et le schéma d'échange ;
--   définir les snapshots et leur fraîcheur ;
--   clarifier le partage de responsabilités Axle / Findery ;
--   éviter les doublons entre CLI, MCP et API.
+-   inventory the current capabilities of the compiler and of the MCP;
+-   identify the data already available in the AST, HIR and Sema;
+-   define the symbol identifiers and the exchange schema;
+-   define the snapshots and their freshness;
+-   clarify the sharing of responsibilities between Axle and Findery;
+-   avoid duplicates between CLI, MCP and API.
 
-**Livrable :** contrat d'introspection versionné et cartographie des
-capacités existantes.
+**Deliverable:** a versioned introspection contract and a map of the existing capabilities.
 
-## Phase 1 --- Symboles et graphe déterministe
+## Phase 1 --- Symbols and deterministic graph
 
--   exporter les symboles et leurs emplacements ;
--   exporter les imports, définitions, types et appels résolus ;
--   construire le graphe de base ;
--   implémenter les parcours ciblés ;
--   exposer les callers, callees, dépendances et chemins ;
--   ajouter provenance et statuts de résolution.
+-   export the symbols and their locations;
+-   export the imports, definitions, types and resolved calls;
+-   build the base graph;
+-   implement the targeted traversals;
+-   expose the callers, callees, dependencies and paths;
+-   add provenance and resolution statuses.
 
-**Livrable :** un agent peut explorer précisément la structure d'un
-projet Axle.
+**Deliverable:** an agent can precisely explore the structure of an Axle project.
 
-## Phase 2 --- Architecture explicite
+## Phase 2 --- Explicit architecture
 
--   définir le format des couches et règles ;
--   relier les entités aux composants ;
--   vérifier les dépendances autorisées ;
--   détecter cycles et violations ;
--   exposer les preuves et recommandations.
+-   define the format of the layers and rules;
+-   link the entities to the components;
+-   verify the allowed dependencies;
+-   detect cycles and violations;
+-   expose the evidence and recommendations.
 
-**Livrable :** Architecture Guard déterministe pour les règles
-déclarées.
+**Deliverable:** a deterministic Architecture Guard for the declared rules.
 
-## Phase 3 --- Analyses propres à Axle
+## Phase 3 --- Analyses specific to Axle
 
--   ownership ;
--   escape analysis ;
--   exceptions ;
--   async ;
--   mémoire ;
--   SIMD et codegen lorsque disponibles ;
--   métriques de complexité et d'impact.
+-   ownership;
+-   escape analysis;
+-   exceptions;
+-   async;
+-   memory;
+-   SIMD and codegen when available;
+-   complexity and impact metrics.
 
-**Livrable :** l'agent peut raisonner sur les conséquences techniques
-propres à Axle.
+**Deliverable:** the agent can reason about the technical consequences specific to Axle.
 
-## Phase 4 --- Findery et connaissance documentaire
+## Phase 4 --- Findery and documentary knowledge
 
--   connecter le graphe à l'index lexical et vectoriel ;
--   relier symboles, chunks et documents ;
--   recherche hybride structurelle et sémantique ;
--   récupérer ADR, specs, skills et templates ;
--   détecter les divergences documentaires.
+-   connect the graph to the lexical and vector index;
+-   link symbols, chunks and documents;
+-   structural and semantic hybrid search;
+-   retrieve ADRs, specs, skills and templates;
+-   detect documentary divergences.
 
-**Livrable :** context retrieval unifié pour les agents.
+**Deliverable:** unified context retrieval for the agents.
 
-## Phase 5 --- Workflow de conception et d'écriture
+## Phase 5 --- Design and writing workflow
 
--   context packs par tâche ;
--   analyse d'impact avant modification ;
--   feedback incrémental pendant l'édition ;
--   vérification architecturale après modification ;
--   proposition de mise à jour documentaire ;
--   génération de documentation contrôlée.
+-   context packs per task;
+-   impact analysis before modification;
+-   incremental feedback during editing;
+-   architectural verification after modification;
+-   proposal of a documentary update;
+-   controlled documentation generation.
 
-**Livrable :** boucle de développement assisté par IA de bout en bout.
+**Deliverable:** an end-to-end AI-assisted development loop.
 
-## Phase 6 --- Historique et intelligence avancée
+## Phase 6 --- History and advanced intelligence
 
--   snapshots HIR ;
--   semantic diff ;
--   hotzones ;
--   analyse contrefactuelle ;
--   détection de duplication structurelle ;
--   recommandations architecturales contextualisées.
+-   HIR snapshots;
+-   semantic diff;
+-   hotzones;
+-   counterfactual analysis;
+-   detection of structural duplication;
+-   contextualised architectural recommendations.
 
-**Livrable :** compréhension de l'évolution et de la santé du projet
-dans le temps.
+**Deliverable:** understanding of the evolution and health of the project over time.
 
 ------------------------------------------------------------------------
 
-# 18. Décisions de conception à trancher
+# 18. Design decisions to settle
 
-Les points suivants nécessitent une décision explicite avant
-implémentation :
+The following points require an explicit decision before implementation:
 
-1.  **Identité des symboles** --- stratégie de stabilité entre
-    renommages, déplacements et commits.
-2.  **Format d'échange** --- JSONL, format binaire versionné ou
-    combinaison des deux.
-3.  **Stockage du graphe** --- schéma SQLite initial, index et stratégie
-    de parcours.
-4.  **Propriété des données** --- quelles données sont produites par
-    Axle, Findery ou un extracteur tiers.
-5.  **Snapshots** --- cohérence entre HIR, graphe, index vectoriel et
+1.  **Identity of the symbols** --- stability strategy between
+    renamings, moves and commits.
+2.  **Exchange format** --- JSONL, versioned binary format or a
+    combination of the two.
+3.  **Graph storage** --- initial SQLite schema, indexes and traversal
+    strategy.
+4.  **Data ownership** --- which data is produced by Axle, Findery or a
+    third-party extractor.
+5.  **Snapshots** --- consistency between HIR, graph, vector index and
     documentation.
-6.  **Configuration architecturale** --- extension du manifest existant
-    ou fichier dédié.
-7.  **Dispatch dynamique** --- représentation des ensembles de cibles
-    possibles et des cas non résolus.
-8.  **Métriques de complexité** --- formules exactes et limites
-    d'interprétation.
-9.  **Sécurité MCP** --- permissions par outil et séparation lecture /
-    mutation / exécution.
-10. **Documentation générée** --- statut, validation et traçabilité des
-    textes produits par IA.
-11. **Multi-langage** --- modèle commun minimal et extensions
-    spécifiques à chaque langage.
-12. **CLI vs MCP** --- choix d'interface par capacité sans dupliquer les
-    services métier.
+6.  **Architectural configuration** --- extension of the existing
+    manifest or dedicated file.
+7.  **Dynamic dispatch** --- representation of the sets of possible
+    targets and of the unresolved cases.
+8.  **Complexity metrics** --- exact formulas and limits of interpretation.
+9.  **MCP security** --- permissions per tool and separation of read /
+    mutation / execution.
+10. **Generated documentation** --- status, validation and traceability of
+    the texts produced by AI.
+11. **Multi-language** --- minimal common model and extensions
+    specific to each language.
+12. **CLI vs MCP** --- choice of interface per capability without
+    duplicating the business services.
 
 ------------------------------------------------------------------------
 
-# 19. Principes non négociables
+# 19. Non-negotiable principles
 
-1.  **Le compilateur est la source de vérité pour ses faits
-    sémantiques.**
-2.  **Aucune dépendance LLM ou réseau n'est nécessaire pour compiler ou
-    analyser déterministement Axle.**
-3.  **Un fait, une inférence et une hypothèse ne sont jamais
-    confondus.**
-4.  **Toute relation importante doit être traçable jusqu'à sa source.**
-5.  **Le graphe est incrémental, versionné et cohérent avec son
+1.  **The compiler is the source of truth for its semantic facts.**
+2.  **No LLM or network dependency is needed to compile or analyse Axle
+    deterministically.**
+3.  **A fact, an inference and a hypothesis are never confused.**
+4.  **Every important relation must be traceable to its source.**
+5.  **The graph is incremental, versioned and consistent with its
     snapshot.**
-6.  **Les agents récupèrent des sous-graphes ciblés, pas des dumps
-    gigantesques par défaut.**
-7.  **Les règles architecturales sont explicites et configurées par le
-    projet.**
-8.  **Les métriques sont transparentes et ne remplacent pas le jugement
-    d'ingénierie.**
-9.  **Les opérations de mutation sont contrôlées, vérifiables et
-    réversibles.**
-10. **Findery complète le compilateur ; il ne réimplémente pas sa
-    sémantique.**
-11. **Le LLM raisonne et conçoit ; les outils déterministes extraient,
-    calculent et vérifient.**
-12. **La priorité est la qualité du contexte et des décisions, pas le
-    nombre d'outils disponibles.**
+6.  **Agents retrieve targeted sub-graphs, not gigantic dumps by default.**
+7.  **The architectural rules are explicit and configured by the project.**
+8.  **The metrics are transparent and do not replace engineering
+    judgement.**
+9.  **The mutation operations are controlled, verifiable and
+    reversible.**
+10. **Findery completes the compiler; it does not reimplement its semantics.**
+11. **The LLM reasons and designs; the deterministic tools extract,
+    compute and verify.**
+12. **The priority is the quality of the context and of the decisions, not
+    the number of tools available.**
 
 ------------------------------------------------------------------------
 
 # 20. Conclusion
 
-Axle peut devenir davantage qu'un langage agréable à écrire et qu'un
-compilateur performant. En exposant sa structure, ses décisions
-sémantiques et ses contraintes sous forme de données interrogeables, il
-peut fournir aux agents une compréhension beaucoup plus précise du
-logiciel qu'ils sont en train de construire.
+Axle can become more than a language that is pleasant to write and a high-performance compiler. By exposing its structure, its semantic decisions and its constraints as queryable data, it can give agents a much more precise understanding of the software they are building.
 
-Findery apporte la recherche hybride et la connaissance transversale. Le
-compilateur apporte la vérité sémantique. Le graphe apporte les
-relations. Le modèle architectural apporte les règles. Le MCP apporte
-l'interface. Les agents apportent le raisonnement et la conception.
+Findery brings hybrid search and cross-cutting knowledge. The compiler brings semantic truth. The graph brings the relations. The architectural model brings the rules. The MCP brings the interface. The agents bring the reasoning and the design.
 
-L'ambition n'est pas de demander aux IA de tout lire plus vite. C'est de
-**leur fournir une représentation exploitable du projet, déjà calculée,
-reliée, vérifiable et maintenue à jour**.
+The ambition is not to ask AIs to read everything faster. It is to **provide them with an exploitable representation of the project, already computed, linked, verifiable and kept up to date**.
 
-Le système final doit permettre à un agent de répondre à trois questions
-avant chaque changement :
+The final system must allow an agent to answer three questions before each change:
 
-1.  **Que suis-je en train de modifier ?**
-2.  **Quelles conséquences ce changement peut-il avoir ?**
-3.  **Comment prouver que le résultat respecte l'architecture et les
-    contrats du projet ?**
+1.  **What am I in the process of modifying?**
+2.  **What consequences can this change have?**
+3.  **How do I prove that the result respects the architecture and the contracts of the project?**
 
-C'est cette boucle --- comprendre, concevoir, écrire, vérifier,
-actualiser --- qui constitue le véritable environnement de développement
-LLM-first d'Axle.
+It is this loop --- understand, design, write, verify, update --- that constitutes the true LLM-first development environment of Axle.

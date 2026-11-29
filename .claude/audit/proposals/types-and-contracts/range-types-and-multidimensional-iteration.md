@@ -1,83 +1,67 @@
 # Axle — Range Types, Relational Analysis & Multidimensional Iteration
 
-**Statut :** Proposition de conception  
-**Périmètre :** Types primitifs, analyse statique, boucles `for`, itération multidimensionnelle, matrices et tenseurs.
+> Last review: 2026-11-29
 
-> **Ajouté au dépôt le 2026-11-06** (source : `writing-block.md`). Le suivi
-> actionnable est l'entrée de ledger `§485` (`features.md`). Ce document est le
-> plan ; la surface ci-dessous est celle de la proposition, **pas** celle du
-> Axle d'aujourd'hui — voir la note d'intégration ci-dessous avant de lire un
-> exemple comme compilable.
+**Status:** Design proposal; the bounded integer slot `i32<lo..hi>` is in the tree (`.claude/docs/language/types.md`), the relational and multidimensional parts are not  
+**Scope:** Primitive types, static analysis, `for` loops, multidimensional iteration, matrices and tensors.
 
-## Note d'intégration à la surface actuelle (2026-11-06)
+> **Added to the repository on 2026-11-06** (source: `writing-block.md`). The actionable follow-up is the ledger entry `§485` (`features.md`). This document is the plan; the surface below is that of the proposal, **not** that of today's Axle — see the integration note below before reading an example as compilable.
 
-Le corps du document garde sa syntaxe d'origine. Pour l'implémentation, les
-correspondances suivantes s'appliquent :
+## Integration note on today's surface (2026-11-06)
 
-| Proposition | Axle aujourd'hui |
+The body of the document keeps its original syntax. For the implementation, the following correspondences apply:
+
+| Proposal | Axle today |
 |---|---|
-| `for i in 0..100` | `for (i of 0..100)` — le `in` et le `step` ne parsent pas |
-| `usize` | n'existe pas (**E0014**) ; utiliser `u64` (index et longueurs sont `i64`) |
-| `[i32; 100]` | `i32[100]` (tableau statique inline) ; `i32[]` pour un buffer |
-| `let a: i32<0..100>` | à trancher : `<…>` après un nom est déjà la syntaxe des génériques |
-| `fn f(x : T) -> U` | `fn f(x : T) : U` (le `->` est une proposition de la revue API) |
-| `Matrix<T, ROWS, COLS>` | demande des **const generics** dimensionnels, absents aujourd'hui |
+| `for i in 0..100` | `for (i of 0..100)` — `in` and `step` do not parse |
+| `usize` | does not exist (**E0014**); use `u64` (indices and lengths are `i64`) |
+| `[i32; 100]` | `i32[100]` (inline static array); `i32[]` for a buffer |
+| `let a: i32<0..100>` | **settled in the shipped form (0.24.0)**: `i32<0..100>` is a window, half-open (`0..28` holds `0` through `27`); `i32<0..=27>` is the inclusive spelling (CHANGELOG 0.24.0) |
+| `fn f(x : T) -> U` | `fn f(x : T) : U` (the `->` is a proposal from the API review) |
+| `Matrix<T, ROWS, COLS>` | requires **dimensional const generics**, absent today |
 
-**Trois décisions de surface à prendre avant la phase 1** :
+**Three surface decisions to take before phase 1** (the first is now settled, see the table above):
 
-1. **Bornes vs génériques.** `i32<0..100>` se parse comme `i32` appliqué à des
-   arguments génériques. Il faut une orthographe non ambiguë — par exemple
-   `i32 range 0..100`, `i32[0..100]`, ou un `where` — et la fixer par un
-   `compile_pass` / `compile_fail`.
-2. **`for` multidimensionnel.** `for (x, y) of (0..w, 0..h)` réutilise le
-   `for…of` ; il faut décider si le tuple de ranges est un itérable natif
-   (comme un range) ou une forme dédiée. L'ordre de parcours doit être écrit
-   dans la spec, pas laissé au codegen.
-3. **Const generics.** `Matrix<T, R, C>` et `Tensor<T, …>` exigent des
-   paramètres de dimension au niveau du type. Axle n'a que des génériques de
-   type ; c'est un prérequis, pas un détail de la phase 6.
+1. ~~**Bounds vs generics.**~~ `i32<0..100>` parses as `i32` applied to generic arguments. An unambiguous spelling is needed — for example `i32 range 0..100`, `i32[0..100]`, or a `where` — and it must be fixed by a `compile_pass` / `compile_fail`. **Settled**: the window is written `i32<0..28>` (shipped, 0.24.0).
+2. **Multidimensional `for`.** `for (x, y) of (0..w, 0..h)` reuses `for…of`; one must decide whether the tuple of ranges is a native iterable (like a range) or a dedicated form. The traversal order must be written in the spec, not left to the codegen.
+3. **Const generics.** `Matrix<T, R, C>` and `Tensor<T, …>` require dimension parameters at the type level. Axle has only type generics; this is a prerequisite, not a detail of phase 6.
 
-**Ce qui existe déjà et ne doit pas être réécrit** :
+**What already exists and must not be rewritten**:
 
-- `hir_analyses::bounds` (value-range) et `hir_analyses::relational` : les
-  domaines d'intervalles, de différences et de congruences existent déjà, avec
-  l'élision de bornes. La phase 2 est une **extension** de ces domaines, pas un
-  second moteur.
-- `.claude/audit/proposals/types-and-contracts/refinement-contracts.md` : `@requires` / `@ensures` /
-  `@effect` — la moitié « contrats » du §4.4.
-- `new T[n]` (02de94eb2) : le buffer dynamique de la phase 6 est déjà là.
-- `for (i of 0..n)` : l'inférence d'intervalle de la variable de boucle
-  (`loop_bounds_hoist`, `lowering-time bounds`) est déjà branchée.
+- `hir_analyses::bounds` (value-range) and `hir_analyses::relational`: the interval, difference and congruence domains already exist, with bounds elision. Phase 2 is an **extension** of these domains, not a second engine.
+- `.claude/audit/proposals/types-and-contracts/refinement-contracts.md`: `@requires` / `@ensures` / `@effect` — the « contracts » half of §4.4.
+- `new T[n]` (02de94eb2): the dynamic buffer of phase 6 is already there.
+- `for (i of 0..n)`: the interval inference of the loop variable (`loop_bounds_hoist`, `lowering-time bounds`) is already connected.
 
 ---
 
-# 1. Objectifs
+# 1. Objectives
 
-Étendre Axle afin que le compilateur puisse connaître et exploiter les propriétés numériques des valeurs, aussi bien lorsqu'elles sont déclarées explicitement que lorsqu'elles sont déduites au cours de l'analyse du programme.
+Extend Axle so that the compiler can know and exploit the numeric properties of values, both when they are declared explicitly and when they are deduced during the analysis of the program.
 
-Les objectifs principaux :
+The main objectives:
 
-1. Déclarer des bornes numériques directement dans les types primitifs.
-2. Vérifier statiquement les contraintes lorsque c'est possible.
-3. Insérer des vérifications runtime uniquement lorsqu'elles sont nécessaires.
-4. Déduire automatiquement des intervalles et propriétés numériques.
-5. Propager ces informations à travers les opérations, fonctions, conditions et boucles.
-6. Exploiter les garanties pour supprimer des vérifications et optimiser le code.
-7. Donner aux boucles `for` une sémantique numérique suffisamment précise pour permettre des optimisations avancées.
-8. Introduire une syntaxe native d'itération multidimensionnelle.
-9. Fournir des types `Vector`, `Matrix` et éventuellement `Tensor` exploitant les dimensions statiques.
+1. Declare numeric bounds directly in primitive types.
+2. Check constraints statically where possible.
+3. Insert runtime checks only when they are necessary.
+4. Deduce intervals and numeric properties automatically.
+5. Propagate this information through operations, functions, conditions and loops.
+6. Exploit the guarantees to remove checks and optimise the code.
+7. Give `for` loops numeric semantics precise enough to allow advanced optimisations.
+8. Introduce a native syntax for multidimensional iteration.
+9. Provide `Vector`, `Matrix` and possibly `Tensor` types that exploit static dimensions.
 
-Le principe fondamental :
+The fundamental principle:
 
-> Toute propriété numérique prouvée par le compilateur doit pouvoir devenir une information exploitable par les étapes suivantes du pipeline, notamment le Sema et le Codegen.
+> Any numeric property proved by the compiler must be able to become information usable by the following stages of the pipeline, notably Sema and Codegen.
 
 ---
 
-# 2. Bornes directement dans les types primitifs
+# 2. Bounds directly in primitive types
 
-## 2.1. Syntaxe
+## 2.1. Syntax
 
-Permettre de déclarer des intervalles numériques directement après un type primitif.
+Allow numeric intervals to be declared directly after a primitive type.
 
 ```axle
 struct Thing {
@@ -87,7 +71,7 @@ struct Thing {
 }
 ```
 
-Exemples :
+Examples:
 
 ```axle
 i32<0..100>
@@ -99,53 +83,54 @@ u64<1024..>
 f32<0.0..1.0>
 ```
 
-Les bornes sont inclusives.
+The bounds are inclusive.
+<!-- superseded: the shipped window is half-open (`i32<0..28>` holds 0 through 27); `..=` is the inclusive spelling (CHANGELOG 0.24.0). -->
 
-| Type | Signification |
+| Type | Meaning |
 |---|---|
-| `i32<0..100>` | Valeur comprise entre 0 et 100 |
-| `i32<10..>` | Valeur supérieure ou égale à 10 |
-| `i32<..100>` | Valeur inférieure ou égale à 100 |
-| `i32<-50..50>` | Valeur comprise entre -50 et 50 |
-| `u64<1024..>` | Valeur supérieure ou égale à 1024 |
+| `i32<0..100>` | Value between 0 and 100 |
+| `i32<10..>` | Value greater than or equal to 10 |
+| `i32<..100>` | Value less than or equal to 100 |
+| `i32<-50..50>` | Value between -50 and 50 |
+| `u64<1024..>` | Value greater than or equal to 1024 |
 
-Les bornes doivent être compatibles avec le domaine du type primitif sous-jacent.
+The bounds must be compatible with the domain of the underlying primitive type.
 
-Une contrainte vide ou impossible doit être rejetée à la compilation.
+An empty or impossible constraint must be rejected at compile time.
 
-## 2.2. Nature des types à bornes
+## 2.2. Nature of bounded types
 
-Un type à bornes représente un type primitif accompagné d'une contrainte sur ses valeurs.
+A bounded type represents a primitive type accompanied by a constraint on its values.
 
-Par exemple :
+For example:
 
 ```axle
 i32<0..100>
 ```
 
-reste fondamentalement un entier `i32`, avec une garantie supplémentaire.
+remains fundamentally an `i32` integer, with an additional guarantee.
 
-Il ne doit pas nécessiter un wrapper, une allocation ou une représentation mémoire différente.
+It must not require a wrapper, an allocation or a memory representation different from the primitive's.
 
-La contrainte est une propriété du type, pas une structure de données supplémentaire.
+The constraint is a property of the type, not an additional data structure.
 
-## 2.3. Affectations et vérifications
+## 2.3. Assignments and checks
 
-Le compilateur doit vérifier les affectations en fonction des garanties disponibles.
+The compiler must check assignments against the guarantees available.
 
 ```axle
 let amount: i32<0..100> = 50
 ```
 
-Accepté : la valeur est connue et respecte la contrainte.
+Accepted: the value is known and respects the constraint.
 
 ```axle
 let amount: i32<0..100> = 150
 ```
 
-Erreur de compilation : la valeur est connue et viole la contrainte.
+Compile error: the value is known and violates the constraint.
 
-Pour une valeur dont l'intervalle est inconnu :
+For a value whose interval is unknown:
 
 ```axle
 fn setAmount(value: i32) {
@@ -153,50 +138,51 @@ fn setAmount(value: i32) {
 }
 ```
 
-Le compilateur doit insérer une vérification runtime.
+The compiler must insert a runtime check.
+<!-- superseded: 0.24.0 inserts no runtime check; a store the compiler cannot prove inside the window is refused (E0820). -->
 
-Conceptuellement :
+Conceptually:
 
 ```axle
 if value < 0 || value > 100 {
-    // Violation de contrainte
+    // Constraint violation
 }
 ```
 
-La vérification doit utiliser le mécanisme d'erreur natif d'Axle.
+The check must use Axle's native error mechanism.
 
-Si le Sema peut prouver que la valeur respecte déjà la contrainte, aucune vérification ne doit être générée.
+If Sema can prove that the value already respects the constraint, no check must be generated.
 
-## 2.4. Mutabilité
+## 2.4. Mutability
 
-Les garanties doivent rester valides après chaque mutation.
+The guarantees must remain valid after each mutation.
 
 ```axle
 let mut amount: i32<0..100> = 50
 
-amount = 75 // Valide
-amount = 150 // Vérification ou erreur selon les garanties disponibles
+amount = 75 // Valid
+amount = 150 // Check or error depending on the available guarantees
 ```
 
-Le compilateur ne doit jamais considérer une contrainte comme garantie simplement parce qu'elle était vraie lors de l'initialisation.
+The compiler must never consider a constraint guaranteed merely because it was true at initialisation.
 
-Les mutations, alias, appels de fonctions et écritures indirectes doivent être pris en compte dans l'analyse.
+Mutations, aliases, function calls and indirect writes must be taken into account in the analysis.
 
 ---
 
-# 3. Analyse numérique et relationnelle dans le Sema
+# 3. Numeric and relational analysis in Sema
 
-Les bornes déclarées explicitement ne constituent qu'une partie du système.
+Explicitly declared bounds are only one part of the system.
 
-Le compilateur doit également être capable de déduire des propriétés numériques sans que le développeur ait besoin de les déclarer.
+The compiler must also be able to deduce numeric properties without the developer having to declare them.
 
-Cette analyse doit être intégrée au Sema et exploitable par les autres étapes du compilateur.
+This analysis must be integrated into Sema and usable by the other stages of the compiler.
 
-## 3.1. Analyse par intervalles
+## 3.1. Interval analysis
 
-Chaque expression peut être associée à un intervalle connu.
+Each expression can be associated with a known interval.
 
-Exemple :
+Example:
 
 ```axle
 let a: i32<10..20> = getValue()
@@ -205,15 +191,15 @@ let b: i32<5..10> = getOtherValue()
 let result = a + b
 ```
 
-Le compilateur peut déduire :
+The compiler can deduce:
 
 ```axle
 result: i32<15..30>
 ```
 
-Autres exemples :
+Other examples:
 
-| Expression | Intervalle déduit |
+| Expression | Deduced interval |
 |---|---|
 | `[10..20] + [5..10]` | `[15..30]` |
 | `[10..20] - [5..10]` | `[0..15]` |
@@ -221,13 +207,13 @@ Autres exemples :
 | `[100..200] / [2..4]` | `[25..100]` |
 | `[0..100] + 10` | `[10..110]` |
 
-Les calculs doivent respecter les règles de l'arithmétique entière ou flottante du langage.
+The calculations must respect the rules of integer or floating-point arithmetic of the language.
 
-Le compilateur doit notamment tenir compte des débordements, divisions par zéro et opérations dont les résultats ne peuvent pas être représentés dans le type sous-jacent.
+In particular the compiler must take into account overflows, divisions by zero, and operations whose results cannot be represented in the underlying type.
 
-## 3.2. Analyse des conditions
+## 3.2. Analysis of conditions
 
-Les conditions doivent affiner les intervalles connus.
+Conditions must refine the known intervals.
 
 ```axle
 fn process(value: i32<0..100>) {
@@ -239,7 +225,7 @@ fn process(value: i32<0..100>) {
 }
 ```
 
-Autre exemple :
+Another example:
 
 ```axle
 if value >= 10 && value <= 20 {
@@ -247,44 +233,44 @@ if value >= 10 && value <= 20 {
 }
 ```
 
-Ces garanties sont locales à la branche et doivent être invalidées ou réévaluées lorsque les valeurs peuvent être modifiées.
+These guarantees are local to the branch and must be invalidated or re-evaluated when the values may be modified.
 
-## 3.3. Analyse des congruences et multiples
+## 3.3. Analysis of congruences and multiples
 
-Les intervalles ne suffisent pas à représenter toutes les propriétés numériques.
+Intervals are not enough to represent all numeric properties.
 
-Le Sema doit également pouvoir connaître les propriétés de divisibilité.
+Sema must also be able to know divisibility properties.
 
-Exemple :
+Example:
 
 ```axle
 let value: i32<multiple_of(8)>
 ```
 
-Cette propriété signifie que la valeur est divisible par 8.
+This property means that the value is divisible by 8.
 
-Autres propriétés :
+Other properties:
 
 ```axle
-i32<multiple_of(2)>  // Toujours pair
+i32<multiple_of(2)>  // Always even
 i32<multiple_of(4)>
 i32<multiple_of(16)>
 ```
 
-Exemples de propagation :
+Propagation examples:
 
 ```axle
 let a: i32<multiple_of(8)>
 let b = a / 2
 ```
 
-Le compilateur peut déduire :
+The compiler can deduce:
 
 ```axle
 b: i32<multiple_of(4)>
 ```
 
-Autre exemple :
+Another example:
 
 ```axle
 let a: i32<multiple_of(4)>
@@ -293,23 +279,23 @@ let b: i32<multiple_of(8)>
 let result = a + b
 ```
 
-Résultat :
+Result:
 
 ```axle
 result: i32<multiple_of(4)>
 ```
 
-L'analyse doit également exploiter les propriétés de parité, les masques binaires et les opérations bitwise.
+The analysis must also exploit parity properties, binary masks and bitwise operations.
 
-La syntaxe `multiple_of(...)` est une proposition de notation pour exprimer cette propriété. Elle peut être adaptée à la syntaxe définitive des contraintes Axle.
+The syntax `multiple_of(...)` is a proposed notation for expressing this property. It may be adapted to the final syntax of Axle's constraints.
 
-## 3.4. Propriétés relationnelles
+## 3.4. Relational properties
 
-Le Sema ne doit pas uniquement analyser chaque variable indépendamment.
+Sema must not analyse each variable independently only.
 
-Il doit pouvoir conserver certaines relations entre plusieurs valeurs.
+It must be able to keep certain relations between several values.
 
-Exemple :
+Example:
 
 ```axle
 let width: usize
@@ -318,58 +304,58 @@ let height: usize
 let index = y * width + x
 ```
 
-Si le compilateur connaît :
+If the compiler knows:
 
 ```axle
 0 <= x < width
 0 <= y < height
 ```
 
-il peut prouver que :
+it can prove that:
 
 ```axle
 index < width * height
 ```
 
-Sous réserve que le calcul lui-même ne déborde pas.
+Provided that the calculation itself does not overflow.
 
-Cette information permet notamment de prouver la validité d'un accès mémoire.
+This information makes it possible in particular to prove the validity of a memory access.
 
-Les propriétés intéressantes comprennent :
+The interesting properties include:
 
-- Égalité et inégalité entre variables.
-- Relations d'ordre.
-- Relations affines.
-- Comparaisons avec des constantes.
-- Dépendances entre dimensions et indices.
-- Relations entre une variable et un compteur de boucle.
+- Equality and inequality between variables.
+- Order relations.
+- Affine relations.
+- Comparisons with constants.
+- Dependencies between dimensions and indices.
+- Relations between a variable and a loop counter.
 
-## 3.5. Domaines d'analyse recommandés
+## 3.5. Recommended analysis domains
 
-L'analyse numérique peut progressivement combiner plusieurs domaines abstraits :
+The numeric analysis can progressively combine several abstract domains:
 
-| Domaine | Utilité |
+| Domain | Use |
 |---|---|
-| Intervalles | Minima et maxima |
-| Congruences | Multiples, parité, divisibilité |
-| Relations affines | Relations entre variables |
-| Constantes | Propagation des constantes |
-| Propriétés bitwise | Alignement et masques |
-| Induction | Invariants de boucles |
+| Intervals | Minima and maxima |
+| Congruences | Multiples, parity, divisibility |
+| Affine relations | Relations between variables |
+| Constants | Constant propagation |
+| Bitwise properties | Alignment and masks |
+| Induction | Loop invariants |
 
-Il n'est pas nécessaire de commencer par un solveur SMT complet.
+It is not necessary to start with a full SMT solver.
 
-Une combinaison d'intervalles, de congruences et de relations affines apporte déjà une grande partie des bénéfices recherchés.
+A combination of intervals, congruences and affine relations already brings a large part of the sought benefits.
 
 ---
 
-# 4. Propagation des garanties entre fonctions
+# 4. Propagation of guarantees between functions
 
-Les propriétés numériques doivent pouvoir traverser les frontières des fonctions.
+Numeric properties must be able to cross function boundaries.
 
-Sans cela, les optimisations restent limitées au corps d'une seule fonction.
+Without this, optimisations remain limited to the body of a single function.
 
-## 4.1. Paramètres contraints
+## 4.1. Constrained parameters
 
 ```axle
 fn calculate(value: i32<0..100>) -> i32<0..200> {
@@ -377,9 +363,9 @@ fn calculate(value: i32<0..100>) -> i32<0..200> {
 }
 ```
 
-Le compilateur connaît les garanties à l'entrée et peut en déduire celles de la sortie.
+The compiler knows the guarantees at the entry and can deduce those of the output.
 
-## 4.2. Fonctions avec paramètres non contraints
+## 4.2. Functions with unconstrained parameters
 
 ```axle
 fn calculate(value: i32) -> i32 {
@@ -387,35 +373,35 @@ fn calculate(value: i32) -> i32 {
 }
 ```
 
-Si une fonction appelle `calculate` avec une valeur dont l'intervalle est connu, le compilateur peut exploiter cette information lors de l'analyse du call site.
+If a function calls `calculate` with a value whose interval is known, the compiler can exploit this information when analysing the call site.
 
-## 4.3. Résumés de fonctions
+## 4.3. Function summaries
 
-Pour les fonctions compilées séparément, le compilateur doit pouvoir conserver des informations exploitables.
+For functions compiled separately, the compiler must be able to keep exploitable information.
 
-Exemple conceptuel :
+Conceptual example:
 
 ```axle
 fn calculate(value: i32<0..100>) -> i32<0..200>
 ```
 
-Le résumé de fonction peut contenir :
+The function summary may contain:
 
-- Les contraintes des paramètres.
-- Les contraintes du résultat.
-- Les relations entre paramètres et résultat.
-- Les effets et mutations pertinents.
-- Les conditions nécessaires pour garantir le résultat.
+- The constraints of the parameters.
+- The constraints of the result.
+- The relations between parameters and result.
+- The relevant effects and mutations.
+- The conditions needed to guarantee the result.
 
-Ces informations doivent pouvoir être sérialisées dans les métadonnées des modules ou bibliothèques.
+This information must be serialisable into the metadata of modules or libraries.
 
-Cela permet au compilateur d'exploiter les garanties même sans disposer du corps source de la fonction.
+It allows the compiler to exploit the guarantees even without having the source body of the function.
 
-## 4.4. Contrats
+## 4.4. Contracts
 
-Les mécanismes `requires` et `ensures`, s'ils sont retenus dans Axle, peuvent compléter les garanties exprimées par les types.
+The `requires` and `ensures` mechanisms, if they are retained in Axle, can complement the guarantees expressed by the types.
 
-Exemple :
+Example:
 
 ```axle
 fn divide(a: i32, b: i32) -> i32
@@ -425,17 +411,17 @@ fn divide(a: i32, b: i32) -> i32
 }
 ```
 
-Un contrat doit être considéré comme une garantie vérifiable, et non comme une simple indication destinée au développeur.
+A contract must be considered a verifiable guarantee, and not as a simple indication intended for the developer.
 
-Le compilateur doit distinguer les propriétés prouvées, celles garanties par contrat et celles qui restent inconnues.
+The compiler must distinguish proven properties, those guaranteed by contract, and those that remain unknown.
 
 ---
 
-# 5. Bornes et ranges dans les boucles `for`
+# 5. Bounds and ranges in `for` loops
 
-Les boucles constituent un terrain particulièrement intéressant pour exploiter les informations numériques.
+Loops are a particularly interesting ground for exploiting numeric information.
 
-## 5.1. Syntaxe de base
+## 5.1. Basic syntax
 
 ```axle
 for i in 0..100 {
@@ -443,9 +429,9 @@ for i in 0..100 {
 }
 ```
 
-La variable `i` possède un intervalle connu pendant l'itération.
+The variable `i` has a known interval during the iteration.
 
-Avec un pas explicite :
+With an explicit step:
 
 ```axle
 for i in 0..100 step 2 {
@@ -453,7 +439,7 @@ for i in 0..100 step 2 {
 }
 ```
 
-Boucle décroissante :
+Descending loop:
 
 ```axle
 for i in 100..0 step -1 {
@@ -461,31 +447,32 @@ for i in 100..0 step -1 {
 }
 ```
 
-Les règles exactes de la borne finale doivent être définies sans ambiguïté.
+The exact rules of the final bound must be defined without ambiguity.
 
-Recommandation : conserver la convention des ranges semi-ouverts, avec une borne de fin exclue.
+Recommendation: keep the convention of half-open ranges, with an excluded end bound.
 
-Ainsi :
+Thus:
 
 ```axle
 for i in 0..100
 ```
 
-parcourt les valeurs de 0 à 99.
+iterates over the values from 0 to 99.
 
-Et :
+And:
 
 ```axle
 for i in 100..0 step -1
 ```
 
-parcourt les valeurs de 100 à 1.
+iterates over the values from 100 to 1.
+<!-- note: the shipped range is half-open, so this recommendation is in force. -->
 
-Le pas doit être non nul. Un pas négatif doit être compatible avec le sens de progression de la boucle.
+The step must be non-zero. A negative step must be compatible with the direction of progression of the loop.
 
-## 5.2. Inférence de l'intervalle
+## 5.2. Interval inference
 
-Le compilateur doit connaître les propriétés de la variable d'itération.
+The compiler must know the properties of the iteration variable.
 
 ```axle
 for i in 0..100 {
@@ -493,33 +480,33 @@ for i in 0..100 {
 }
 ```
 
-Avec un pas de 2 :
+With a step of 2:
 
 ```axle
 for i in 0..100 step 2 {
     // i: i32<0..98>
-    // i est toujours pair
+    // i is always even
 }
 ```
 
-Avec un pas de 4 :
+With a step of 4:
 
 ```axle
 for i in 0..100 step 4 {
     // i: i32<0..96>
-    // i est multiple de 4
+    // i is a multiple of 4
 }
 ```
 
-Le type numérique concret de l'indice doit être choisi selon les règles de typage et de résolution des littéraux d'Axle.
+The concrete numeric type of the index must be chosen according to the typing and literal-resolution rules of Axle.
 
-L'important est que le Sema connaisse les garanties effectives de la variable.
+What matters is that Sema knows the effective guarantees of the variable.
 
-## 5.3. Inférence du nombre d'itérations
+## 5.3. Inference of the number of iterations
 
-Les informations disponibles permettent également de calculer le nombre d'itérations lorsque les bornes et le pas sont connus.
+The available information also makes it possible to compute the number of iterations when the bounds and the step are known.
 
-Exemple :
+Example:
 
 ```axle
 for i in 0..100 step 2 {
@@ -527,20 +514,20 @@ for i in 0..100 step 2 {
 }
 ```
 
-Nombre d'itérations : 50.
+Number of iterations: 50.
 
-Cette information peut servir à :
+This information can serve to:
 
-- Dérouler de petites boucles.
-- Estimer le coût d'une boucle.
-- Optimiser les allocations.
-- Dimensionner des buffers.
-- Simplifier les calculs.
-- Préparer des transformations vectorielles.
+- Unroll small loops.
+- Estimate the cost of a loop.
+- Optimise allocations.
+- Size buffers.
+- Simplify calculations.
+- Prepare vector transformations.
 
-## 5.4. Vérifications et élision des bounds checks
+## 5.4. Checks and elision of bounds checks
 
-Exemple :
+Example:
 
 ```axle
 let data: [i32; 100]
@@ -550,11 +537,11 @@ for i in 0..100 {
 }
 ```
 
-Le Sema peut prouver que `i` reste dans les limites du tableau.
+Sema can prove that `i` stays within the limits of the array.
 
-Le Codegen peut donc supprimer le bounds check à chaque accès.
+Codegen can therefore remove the bounds check on each access.
 
-Même principe :
+Same principle:
 
 ```axle
 for i in 0..100 step 2 {
@@ -562,15 +549,15 @@ for i in 0..100 step 2 {
 }
 ```
 
-L'index est toujours compris entre 0 et 98.
+The index is always between 0 and 98.
 
-Aucune vérification supplémentaire n'est nécessaire si les garanties sur la taille du tableau sont elles-mêmes prouvées.
+No additional check is needed if the guarantees on the size of the array are themselves proved.
 
-## 5.5. Invariants de boucle
+## 5.5. Loop invariants
 
-Le Sema doit être capable de déterminer certaines propriétés qui restent vraies pendant toutes les itérations.
+Sema must be able to determine certain properties that remain true during all the iterations.
 
-Exemple :
+Example:
 
 ```axle
 for i in 0..width {
@@ -579,42 +566,42 @@ for i in 0..width {
 }
 ```
 
-Si :
+If:
 
 ```axle
 0 <= y < height
 ```
 
-et que `data` possède exactement `width * height` éléments, le compilateur peut prouver que l'accès est valide.
+and `data` has exactly `width * height` elements, the compiler can prove that the access is valid.
 
-Les invariants doivent être propagés à travers les itérations, en tenant compte des mutations et des éventuels effets des appels.
+Invariants must be propagated across iterations, taking into account mutations and any effects of calls.
 
-## 5.6. Optimisations supplémentaires
+## 5.6. Additional optimisations
 
-Les informations des boucles peuvent débloquer :
+The information of loops can unlock:
 
-- Suppression de bounds checks.
-- Détection des boucles sans débordement.
-- Simplification des conditions.
+- Removal of bounds checks.
+- Detection of loops without overflow.
+- Simplification of conditions.
 - Loop unrolling.
 - Loop interchange.
 - Loop fusion.
-- Vectorisation SIMD.
-- Optimisation des accès mémoire.
-- Détection de parcours contigus.
-- Estimation du nombre d'itérations.
+- SIMD vectorisation.
+- Optimisation of memory accesses.
+- Detection of contiguous traversals.
+- Estimation of the number of iterations.
 
-Attention : connaître le range d'une boucle ne suffit pas à prouver qu'elle est vectorisable.
+Warning: knowing the range of a loop is not enough to prove that it is vectorisable.
 
-Le compilateur doit également analyser les dépendances mémoire, les alias et les effets des opérations exécutées dans le corps de la boucle.
+The compiler must also analyse the memory dependencies, the aliases and the effects of the operations executed in the body of the loop.
 
 ---
 
-# 6. Boucles multidimensionnelles
+# 6. Multidimensional loops
 
-Axle doit pouvoir exprimer une itération multidimensionnelle sans obliger le développeur à écrire plusieurs boucles imbriquées.
+Axle must be able to express multidimensional iteration without forcing the developer to write several nested loops.
 
-## 6.1. Syntaxe
+## 6.1. Syntax
 
 ```axle
 for (x, y) in (0..width, 0..height) {
@@ -622,7 +609,7 @@ for (x, y) in (0..width, 0..height) {
 }
 ```
 
-En trois dimensions :
+In three dimensions:
 
 ```axle
 for (x, y, z) in (0..width, 0..height, 0..depth) {
@@ -630,13 +617,13 @@ for (x, y, z) in (0..width, 0..height, 0..depth) {
 }
 ```
 
-Le principe est celui du produit cartésien des ranges.
+The principle is that of the Cartesian product of the ranges.
 
-Toutes les combinaisons possibles des coordonnées sont parcourues.
+All the possible combinations of the coordinates are traversed.
 
-## 6.2. Équivalent conceptuel
+## 6.2. Conceptual equivalent
 
-La boucle :
+The loop:
 
 ```axle
 for (x, y) in (0..width, 0..height) {
@@ -644,7 +631,7 @@ for (x, y) in (0..width, 0..height) {
 }
 ```
 
-équivaut conceptuellement à :
+is conceptually equivalent to:
 
 ```axle
 for y in 0..height {
@@ -654,48 +641,48 @@ for y in 0..height {
 }
 ```
 
-La syntaxe multidimensionnelle évite de multiplier les niveaux d'indentation et donne au compilateur une représentation explicite des dimensions de l'itération.
+Multidimensional syntax avoids multiplying the levels of indentation and gives the compiler an explicit representation of the dimensions of the iteration.
 
-## 6.3. Ordre de parcours
+## 6.3. Traversal order
 
-L'ordre doit être défini par le langage, pas laissé à l'implémentation.
+The order must be defined by the language, not left to the implementation.
 
-Pour un stockage row-major :
+For a row-major storage:
 
-- `x` représente la colonne.
-- `y` représente la ligne.
-- `x` varie le plus rapidement.
-- `y` varie après l'épuisement de `x`.
+- `x` represents the column.
+- `y` represents the row.
+- `x` varies the fastest.
+- `y` varies after `x` is exhausted.
 
-Ainsi :
+Thus:
 
 ```axle
 for (x, y) in (0..width, 0..height)
 ```
 
-est équivalent à une boucle `y` externe et `x` interne.
+is equivalent to an outer `y` loop and an inner `x` loop.
 
-C'est cohérent avec l'accès mémoire :
+This is consistent with the memory access:
 
 ```axle
 data[y * width + x]
 ```
 
-Le dernier axe de stockage doit être le plus contigu.
+The last storage axis must be the most contiguous.
 
-Pour un parcours en trois dimensions :
+For a three-dimensional traversal:
 
 ```axle
 data[z * width * height + y * width + x]
 ```
 
-`x` varie le plus rapidement, puis `y`, puis `z`.
+`x` varies the fastest, then `y`, then `z`.
 
-## 6.4. Pas indépendants par dimension
+## 6.4. Independent steps per dimension
 
-Chaque dimension doit pouvoir définir son propre pas.
+Each dimension must be able to define its own step.
 
-Exemple :
+Example:
 
 ```axle
 for (x, y) in (
@@ -706,13 +693,13 @@ for (x, y) in (
 }
 ```
 
-Cela permet de parcourir une grille avec un échantillonnage différent selon chaque axe.
+This makes it possible to traverse a grid with a different sampling along each axis.
 
-Le compilateur peut déduire les intervalles et les propriétés de divisibilité de chaque coordonnée.
+The compiler can deduce the intervals and the divisibility properties of each coordinate.
 
-## 6.5. Inférence des indices
+## 6.5. Inference of indices
 
-Pour :
+For:
 
 ```axle
 for (x, y) in (0..width, 0..height) {
@@ -720,51 +707,51 @@ for (x, y) in (0..width, 0..height) {
 }
 ```
 
-Le Sema connaît :
+Sema knows:
 
 ```axle
 0 <= x < width
 0 <= y < height
 ```
 
-Il peut ensuite utiliser ces relations pour prouver la validité des accès.
+It can then use these relations to prove the validity of the accesses.
 
-Cette analyse doit être suffisamment relationnelle pour comprendre que les indices dépendent des dimensions de la structure, et pas simplement de constantes indépendantes.
+This analysis must be relational enough to understand that the indices depend on the dimensions of the structure, and not simply on independent constants.
 
-## 6.6. Optimisations multidimensionnelles
+## 6.6. Multidimensional optimisations
 
-Les boucles multidimensionnelles donnent au compilateur davantage de visibilité sur la structure du parcours.
+Multidimensional loops give the compiler more visibility on the structure of the traversal.
 
-Optimisations possibles :
+Possible optimisations:
 
 - Loop interchange.
 - Tiling / blocking.
 - Cache locality.
-- SIMD sur l'axe contigu.
+- SIMD on the contiguous axis.
 - Unrolling.
-- Fusion de boucles.
-- Réorganisation du parcours.
-- Pré-calcul des strides.
-- Élimination de calculs d'index redondants.
-- Parallélisation lorsque les dépendances le permettent.
+- Loop fusion.
+- Reorganisation of the traversal.
+- Pre-computation of strides.
+- Elimination of redundant index calculations.
+- Parallelisation when dependencies allow it.
 
-Le compilateur doit respecter l'ordre observable des opérations et les dépendances mémoire.
+The compiler must respect the observable order of operations and the memory dependencies.
 
-Une transformation ne doit pas modifier la sémantique du programme.
+A transformation must not modify the semantics of the program.
 
 ---
 
-# 7. Types Vector, Matrix et Tensor
+# 7. Vector, Matrix and Tensor types
 
-L'itération multidimensionnelle devient encore plus intéressante lorsqu'elle peut s'appliquer directement à des structures qui exposent leurs dimensions.
+Multidimensional iteration becomes even more interesting when it can apply directly to structures that expose their dimensions.
 
-Axle devrait proposer une famille de types numériques multidimensionnels.
+Axle should offer a family of multidimensional numeric types.
 
 ## 7.1. Vector
 
-Un vecteur représente une collection à une dimension.
+A vector represents a one-dimensional collection.
 
-Exemples :
+Examples:
 
 ```axle
 Vector<f32, 3>
@@ -772,15 +759,15 @@ Vector<i32, 1024>
 Vector<f64, 16>
 ```
 
-Le paramètre dimensionnel est connu à la compilation.
+The dimensional parameter is known at compile time.
 
-Un vecteur dynamique peut également être représenté avec une dimension déterminée à l'exécution, selon la conception retenue pour les conteneurs Axle.
+A dynamic vector may also be represented with a dimension determined at run time, according to the design retained for Axle containers.
 
 ## 7.2. Matrix
 
-Une matrice représente une collection à deux dimensions.
+A matrix represents a two-dimensional collection.
 
-Syntaxe proposée :
+Proposed syntax:
 
 ```axle
 Matrix<f32, 4, 4>
@@ -788,33 +775,33 @@ Matrix<i32, 1024, 1024>
 Matrix<f64, 3, 5>
 ```
 
-Les paramètres représentent :
+The parameters represent:
 
 ```axle
 Matrix<T, ROWS, COLS>
 ```
 
-Les dimensions statiques permettent au compilateur de connaître la taille de la structure et de vérifier certaines opérations à la compilation.
+The static dimensions allow the compiler to know the size of the structure and to check certain operations at compile time.
 
-Exemple :
+Example:
 
 ```axle
 let matrix: Matrix<f32, 3, 3>
 ```
 
-Pour une matrice dynamique, les dimensions sont déterminées à l'exécution :
+For a dynamic matrix, the dimensions are determined at run time:
 
 ```axle
 let matrix = Matrix<f32>(width, height)
 ```
 
-La représentation statique et la représentation dynamique doivent être cohérentes dans leur API.
+The static representation and the dynamic representation must be consistent in their API.
 
-Il faut éviter de créer deux concepts incompatibles simplement parce que les dimensions ne sont pas connues au même moment.
+One must avoid creating two incompatible concepts simply because the dimensions are not known at the same moment.
 
 ## 7.3. Initialisation
 
-Exemple avec dimensions statiques :
+Example with static dimensions:
 
 ```axle
 let matrix = Matrix<f32, 3, 3>([
@@ -824,42 +811,42 @@ let matrix = Matrix<f32, 3, 3>([
 ])
 ```
 
-Exemple dynamique :
+Dynamic example:
 
 ```axle
 let matrix = Matrix<f32>(width, height)
 ```
 
-Les règles d'initialisation doivent garantir que le stockage correspond aux dimensions annoncées.
+The initialisation rules must guarantee that the storage matches the announced dimensions.
 
-## 7.4. Accès aux éléments
+## 7.4. Access to elements
 
-Convention recommandée pour Axle : utiliser des coordonnées géométriques.
+Recommended convention for Axle: use geometric coordinates.
 
 ```axle
 matrix[x, y]
 ```
 
-Avec :
+With:
 
-- `x` : colonne.
-- `y` : ligne.
+- `x`: column.
+- `y`: row.
 
-Pour un stockage row-major :
+For a row-major storage:
 
 ```axle
 offset = y * width + x
 ```
 
-Cette convention est cohérente avec les images, les textures, les grilles et les voxels.
+This convention is consistent with images, textures, grids and voxels.
 
-Il ne faut pas mélanger cette convention avec une convention mathématique où l'on écrit systématiquement `[row, column]`.
+One must not mix this convention with a mathematical convention where one systematically writes `[row, column]`.
 
-La documentation doit être explicite sur ce point.
+The documentation must be explicit on this point.
 
-## 7.5. Itération directe sur une matrice
+## 7.5. Direct iteration over a matrix
 
-La syntaxe multidimensionnelle doit également fonctionner directement sur les structures qui exposent une itération bidimensionnelle.
+The multidimensional syntax must also work directly on the structures that expose a two-dimensional iteration.
 
 ```axle
 for (x, y) in matrix {
@@ -867,15 +854,15 @@ for (x, y) in matrix {
 }
 ```
 
-Le compilateur connaît alors :
+The compiler then knows:
 
-- Les dimensions de la matrice.
-- Les limites de chaque coordonnée.
-- Le layout mémoire.
-- Les strides.
-- L'ordre de parcours.
+- The dimensions of the matrix.
+- The limits of each coordinate.
+- The memory layout.
+- The strides.
+- The traversal order.
 
-Pour une matrice statique :
+For a static matrix:
 
 ```axle
 let matrix: Matrix<f32, 4, 4>
@@ -886,21 +873,21 @@ for (x, y) in matrix {
 }
 ```
 
-Le compilateur peut déterminer exactement le nombre d'itérations.
+The compiler can determine exactly the number of iterations.
 
-Pour une matrice dynamique, les limites sont connues à l'exécution, mais les mêmes garanties peuvent être exploitées après analyse.
+For a dynamic matrix, the limits are known at run time, but the same guarantees can be exploited after analysis.
 
 ## 7.6. MatrixView
 
-Il est important de ne pas limiter les matrices aux blocs mémoire contigus.
+It is important not to limit matrices to contiguous memory blocks.
 
-Il faut prévoir un type de vue non propriétaire :
+A non-owning view type must be provided:
 
 ```axle
 MatrixView<f32>
 ```
 
-Exemple :
+Example:
 
 ```axle
 let view = matrix.view(100..500, 200..600)
@@ -910,35 +897,35 @@ for (x, y) in view {
 }
 ```
 
-Une vue doit pouvoir représenter :
+A view must be able to represent:
 
-- Une sous-matrice.
-- Une tranche.
-- Une transposition.
-- Un stockage non contigu.
-- Des strides personnalisés.
+- A sub-matrix.
+- A slice.
+- A transposition.
+- Non-contiguous storage.
+- Custom strides.
 
-Une vue doit conserver les informations nécessaires pour accéder correctement aux données :
+A view must keep the information needed to access the data correctly:
 
-- Pointeur de base.
+- Base pointer.
 - Dimensions.
 - Strides.
-- Garanties de durée de vie et d'accès mémoire.
+- Guarantees of lifetime and memory access.
 
-Il ne faut pas supposer qu'une matrice est toujours contiguë simplement parce qu'elle possède deux dimensions.
+One must not assume that a matrix is always contiguous merely because it has two dimensions.
 
 ## 7.7. Tensor
 
-Le même principe peut être étendu aux tenseurs.
+The same principle can be extended to tensors.
 
-Exemples :
+Examples:
 
 ```axle
 Tensor<f32, 3, 4, 5>
 Tensor<f32, 128, 128, 64>
 ```
 
-Une itération tridimensionnelle :
+A three-dimensional iteration:
 
 ```axle
 for (x, y, z) in tensor {
@@ -946,17 +933,17 @@ for (x, y, z) in tensor {
 }
 ```
 
-L'API et le fonctionnement des dimensions doivent rester cohérents avec `Vector` et `Matrix`.
+The API and the behaviour of the dimensions must remain consistent with `Vector` and `Matrix`.
 
-Il n'est pas nécessaire de développer immédiatement toutes les opérations mathématiques sur les tenseurs.
+It is not necessary to develop immediately all the mathematical operations on tensors.
 
 ---
 
-# 8. Vérifications et garanties mémoire
+# 8. Checks and memory guarantees
 
-Les informations numériques doivent pouvoir contribuer à la sécurité mémoire.
+Numeric information must be able to contribute to memory safety.
 
-Exemple :
+Example:
 
 ```axle
 let matrix: Matrix<f32, 100, 100>
@@ -966,11 +953,11 @@ for (x, y) in matrix {
 }
 ```
 
-Le compilateur connaît les dimensions et les bornes des indices.
+The compiler knows the dimensions and the bounds of the indices.
 
-Il peut donc prouver la validité des accès.
+It can therefore prove the validity of the accesses.
 
-Autres exemples :
+Other examples:
 
 ```axle
 let width: usize<1..>
@@ -979,106 +966,106 @@ let height: usize<1..>
 let size = width * height
 ```
 
-Le Sema sait que les dimensions sont strictement positives.
+Sema knows that the dimensions are strictly positive.
 
-Il peut exploiter cette propriété pour simplifier les vérifications qui dépendent de ces dimensions.
+It can exploit this property to simplify the checks that depend on these dimensions.
 
-Cependant, il ne peut pas supposer que `width * height` est toujours représentable dans `usize`.
+However, it cannot assume that `width * height` is always representable in `usize`.
 
-Les opérations de calcul de taille doivent conserver leurs garanties d'absence de débordement.
+The size computation operations must keep their guarantees of absence of overflow.
 
-Les optimisations mémoire doivent toujours tenir compte :
+The memory optimisations must always take into account:
 
-- Des alias.
-- Des mutations indirectes.
-- Des vues.
-- Des strides.
-- Des accès concurrents.
-- Des appels de fonctions ayant des effets.
+- Aliases.
+- Indirect mutations.
+- Views.
+- Strides.
+- Concurrent accesses.
+- Function calls with effects.
 
-Une borne numérique ne constitue pas à elle seule une preuve d'absence de conflit mémoire.
+A numeric bound does not by itself constitute a proof of absence of memory conflict.
 
 ---
 
-# 9. Architecture du compilateur
+# 9. Compiler architecture
 
-Ces fonctionnalités doivent être conçues comme un ensemble cohérent, et non comme plusieurs optimisations isolées.
+These features must be designed as a coherent whole, and not as several isolated optimisations.
 
 ## 9.1. Type System
 
-Responsabilités :
+Responsibilities:
 
-- Représentation des types à bornes.
-- Validation des contraintes.
-- Compatibilité entre types primitifs et types contraints.
-- Vérification des affectations.
-- Résolution des dimensions statiques.
-- Représentation des propriétés numériques déclarées.
+- Representation of bounded types.
+- Validation of constraints.
+- Compatibility between primitive types and constrained types.
+- Checking of assignments.
+- Resolution of static dimensions.
+- Representation of declared numeric properties.
 
-Exemple :
+Example:
 
 ```axle
 i32<0..100>
 ```
 
-Le système de types connaît la contrainte.
+The type system knows the constraint.
 
 ## 9.2. Sema — Numeric / Relational Analysis
 
-Responsabilités :
+Responsibilities:
 
-- Propagation des intervalles.
-- Analyse des congruences.
-- Propagation des constantes.
-- Analyse des conditions.
-- Relations entre variables.
-- Détection des débordements possibles.
-- Analyse des invariants de boucles.
-- Analyse des dimensions et indices.
-- Résumés de fonctions.
-- Élimination des vérifications prouvées inutiles.
+- Propagation of intervals.
+- Analysis of congruences.
+- Constant propagation.
+- Analysis of conditions.
+- Relations between variables.
+- Detection of possible overflows.
+- Analysis of loop invariants.
+- Analysis of dimensions and indices.
+- Function summaries.
+- Elimination of proved, unnecessary checks.
 
-Le Sema doit fournir des informations structurées aux autres parties du compilateur.
+Sema must provide structured information to the other parts of the compiler.
 
 ## 9.3. Sema — Loop Analysis
 
-Responsabilités :
+Responsibilities:
 
-- Analyse des ranges.
-- Analyse des pas.
-- Inférence des intervalles des indices.
-- Calcul du nombre d'itérations.
-- Détection des invariants.
-- Détection des accès mémoire sûrs.
-- Analyse des dépendances.
-- Identification des axes contigus.
+- Analysis of ranges.
+- Analysis of steps.
+- Inference of the intervals of indices.
+- Computation of the number of iterations.
+- Detection of invariants.
+- Detection of safe memory accesses.
+- Analysis of dependencies.
+- Identification of contiguous axes.
 
-Les boucles multidimensionnelles doivent disposer d'une représentation explicite dans le HIR ou une représentation intermédiaire adaptée.
+Multidimensional loops must have an explicit representation in the HIR or in a suitable intermediate representation.
 
-Il ne faut pas uniquement les transformer prématurément en boucles imbriquées en perdant les informations sur leur structure multidimensionnelle.
+One must not merely transform them prematurely into nested loops, losing the information on their multidimensional structure.
 
 ## 9.4. Codegen
 
-Responsabilités :
+Responsibilities:
 
-- Génération des checks runtime nécessaires.
-- Suppression des checks prouvés inutiles.
-- Exploitation des constantes et intervalles.
-- Génération des boucles.
+- Generation of the necessary runtime checks.
+- Removal of proved, unnecessary checks.
+- Exploitation of constants and intervals.
+- Generation of loops.
 - Vectorisation.
 - Unrolling.
-- Optimisations mémoire.
-- Exploitation des dimensions statiques.
+- Memory optimisations.
+- Exploitation of static dimensions.
 
-Le Codegen ne doit pas réimplémenter sa propre logique d'analyse numérique.
+Codegen must not re-implement its own numeric analysis logic.
 
-Il consomme les garanties produites par le Sema.
+It consumes the guarantees produced by Sema.
 
 ---
 
-# 10. Exemples globaux
+# 10. Global examples
 
-## Exemple A — Type contraint et propagation
+## Example A — Constrained type and propagation
 
 ```axle
 fn calculate(value: i32<0..100>) -> i32<0..200> {
@@ -1093,9 +1080,9 @@ fn main() {
 }
 ```
 
-La propriété du paramètre est propagée au résultat.
+The property of the parameter is propagated to the result.
 
-## Exemple B — Bounds checks supprimés
+## Example B — Bounds checks removed
 
 ```axle
 fn process(data: [i32; 100]) {
@@ -1105,25 +1092,25 @@ fn process(data: [i32; 100]) {
 }
 ```
 
-Le Sema prouve que chaque accès est valide.
+Sema proves that each access is valid.
 
-Le Codegen n'a pas besoin de générer un bounds check à chaque itération.
+Codegen does not need to generate a bounds check on each iteration.
 
-## Exemple C — Divisibilité et alignement
+## Example C — Divisibility and alignment
 
 ```axle
 fn process(size: usize<multiple_of(16)>) {
     let half = size / 2
 
-    // half est multiple de 8
+    // half is a multiple of 8
 }
 ```
 
-Le compilateur peut exploiter les garanties de divisibilité pour certaines optimisations.
+The compiler can exploit the guarantees of divisibility for certain optimisations.
 
-Une propriété de divisibilité ne doit cependant pas être confondue automatiquement avec une garantie d'alignement d'un pointeur.
+A divisibility property must however not be automatically confused with a guarantee of alignment of a pointer.
 
-## Exemple D — Parcours d'image
+## Example D — Image traversal
 
 ```axle
 fn invert(image: Matrix<u8, 1920, 1080>) {
@@ -1133,11 +1120,11 @@ fn invert(image: Matrix<u8, 1920, 1080>) {
 }
 ```
 
-Le compilateur connaît les dimensions, les limites des indices et l'ordre de parcours.
+The compiler knows the dimensions, the limits of the indices and the traversal order.
 
-Il peut envisager une vectorisation sur l'axe `x`, qui est contigu en row-major.
+It can consider a vectorisation on the `x` axis, which is contiguous in row-major.
 
-## Exemple E — Parcours 3D
+## Example E — 3D traversal
 
 ```axle
 fn processVolume(
@@ -1149,11 +1136,11 @@ fn processVolume(
 }
 ```
 
-Le nombre total d'itérations est connu à la compilation.
+The total number of iterations is known at compile time.
 
-Les indices sont bornés et le layout permet de déterminer les strides.
+The indices are bounded and the layout makes it possible to determine the strides.
 
-## Exemple F — Parcours avec échantillonnage
+## Example F — Traversal with sampling
 
 ```axle
 for (x, y) in (
@@ -1164,87 +1151,81 @@ for (x, y) in (
 }
 ```
 
-Le parcours saute une coordonnée sur deux dans les deux dimensions.
+The traversal skips one coordinate out of two in both dimensions.
 
-Le Sema connaît les propriétés de parité et les intervalles des indices.
+Sema knows the parity properties and the intervals of the indices.
 
 ---
 
-# 11. Ordre d'implémentation recommandé
+# 11. Recommended implementation order
 
-Il faut éviter de développer simultanément tous les domaines d'analyse et toutes les structures multidimensionnelles.
+One must avoid developing simultaneously all the analysis domains and all the multidimensional structures.
 
-Une progression incrémentale permettra de valider chaque couche.
+An incremental progression will make it possible to validate each layer.
 
-## Phase 1 — Range Types
+## Phase 1 — Range Types (shipped)
 
-- Syntaxe des bornes dans les types primitifs.
-- Validation des bornes.
-- Vérification des constantes.
-- Vérifications runtime.
-- Propagation simple des intervalles.
-- Élimination des checks redondants.
-
-**Résultat attendu :** les types numériques peuvent exprimer et garantir des intervalles.
+**Expected result:** numeric types can express and guarantee intervals.
+<!-- status: shipped in 0.24.0 as bounded integers and ranges (CHANGELOG 0.24.0). Syntax, validation, constant checks, propagation and check elimination are in the shipped form; runtime checks are superseded by compile-time proof with E0820 (see §2.3). -->
 
 ## Phase 2 — Numeric Analysis
 
-- Intervalles sur les opérations arithmétiques.
-- Raffinement des intervalles dans les branches.
-- Gestion des mutations.
-- Gestion des débordements.
-- Congruences et multiples.
-- Propriétés de parité.
-- Premières relations entre variables.
+- Intervals on arithmetic operations.
+- Refinement of intervals in branches.
+- Handling of mutations.
+- Handling of overflows.
+- Congruences and multiples.
+- Parity properties.
+- First relations between variables.
 
-**Résultat attendu :** le compilateur déduit des propriétés numériques sans annotations systématiques.
+**Expected result:** the compiler deduces numeric properties without systematic annotations.
 
 ## Phase 3 — Interprocedural Analysis
 
-- Résumés de fonctions.
-- Propagation des garanties entre appels.
-- Métadonnées intermodules.
-- Exploitation des contrats.
-- Gestion des garanties invalidées par les effets et mutations.
+- Function summaries.
+- Propagation of guarantees between calls.
+- Inter-module metadata.
+- Exploitation of contracts.
+- Handling of guarantees invalidated by effects and mutations.
 
-**Résultat attendu :** les propriétés ne s'arrêtent plus aux frontières des fonctions.
+**Expected result:** properties no longer stop at function boundaries.
 
 ## Phase 4 — Loop Analysis
 
-- Ranges dans `for`.
-- Pas positifs et négatifs.
-- Inférence des intervalles des indices.
-- Congruences des indices.
-- Calcul du nombre d'itérations.
-- Invariants de boucles.
-- Suppression des bounds checks.
-- Premières optimisations de boucles.
+- Ranges in `for`.
+- Positive and negative steps.
+- Inference of the intervals of indices.
+- Congruences of indices.
+- Computation of the number of iterations.
+- Loop invariants.
+- Removal of bounds checks.
+- First loop optimisations.
 
-**Résultat attendu :** le Sema comprend réellement les propriétés numériques des boucles.
+**Expected result:** Sema truly understands the numeric properties of loops.
 
 ## Phase 5 — Multidimensional For
 
-- Produit cartésien de ranges.
-- Plusieurs dimensions.
-- Pas indépendants.
-- Ordre de parcours déterministe.
-- Représentation multidimensionnelle dans le HIR.
-- Analyse des indices et des strides.
+- Cartesian product of ranges.
+- Several dimensions.
+- Independent steps.
+- Deterministic traversal order.
+- Multidimensional representation in the HIR.
+- Analysis of indices and strides.
 
-**Résultat attendu :** les boucles multidimensionnelles sont natives et optimisables.
+**Expected result:** multidimensional loops are native and optimisable.
 
 ## Phase 6 — Multidimensional Types
 
 - `Vector<T, N>`.
 - `Matrix<T, ROWS, COLS>`.
-- Dimensions statiques et dynamiques.
-- Accès indexés.
-- Itération native.
+- Static and dynamic dimensions.
+- Indexed accesses.
+- Native iteration.
 - `MatrixView<T>`.
-- Support des strides.
-- Premières opérations dimensionnellement sûres.
+- Support of strides.
+- First dimensionally safe operations.
 
-**Résultat attendu :** les structures multidimensionnelles exposent leurs propriétés au compilateur.
+**Expected result:** multidimensional structures expose their properties to the compiler.
 
 ## Phase 7 — Advanced Optimizations
 
@@ -1253,57 +1234,57 @@ Une progression incrémentale permettra de valider chaque couche.
 - Loop fusion.
 - SIMD.
 - Unrolling.
-- Optimisation des accès mémoire.
-- Optimisation des matrices et tenseurs.
-- Parallélisation lorsque les dépendances le permettent.
+- Optimisation of memory accesses.
+- Optimisation of matrices and tensors.
+- Parallelisation when dependencies allow it.
 
-**Résultat attendu :** le compilateur exploite les garanties numériques pour produire du code plus performant.
-
----
-
-# 12. Règles de conception à préserver
-
-Ces fonctionnalités doivent respecter plusieurs principes fondamentaux.
-
-### 1. Pas de coût runtime inutile
-
-Une garantie prouvée statiquement ne doit pas générer de vérification runtime.
-
-### 2. Pas de garantie inventée
-
-Une propriété inconnue ne doit jamais être considérée comme vraie simplement parce qu'elle est probable.
-
-### 3. Pas de duplication de logique
-
-Le Type System, le Sema et le Codegen doivent partager une représentation cohérente des garanties.
-
-### 4. Prendre les effets au sérieux
-
-Une mutation, un alias ou un appel de fonction peuvent invalider une propriété précédemment connue.
-
-### 5. Déterminisme
-
-L'ordre de parcours des boucles multidimensionnelles doit être défini par le langage.
-
-### 6. Pas de complexité cachée
-
-Les optimisations ne doivent jamais modifier silencieusement la sémantique observable du programme.
-
-### 7. Dimensions statiques et dynamiques compatibles
-
-Les deux doivent partager une API cohérente, sans créer une multiplication inutile de types.
-
-### 8. Pas de vectorisation aveugle
-
-Les bornes et les pas fournissent des informations utiles, mais les dépendances mémoire et les effets doivent également être analysés.
+**Expected result:** the compiler exploits the numeric guarantees to produce faster code.
 
 ---
 
-# 13. Vision finale
+# 12. Design rules to preserve
 
-L'objectif est de faire des informations numériques un élément central de l'analyse du compilateur Axle.
+These features must respect several fundamental principles.
 
-Un développeur doit pouvoir exprimer simplement :
+### 1. No useless runtime cost
+
+A statically proved guarantee must not generate a runtime check.
+
+### 2. No invented guarantee
+
+An unknown property must never be considered true merely because it is probable.
+
+### 3. No duplication of logic
+
+The Type System, Sema and Codegen must share a coherent representation of the guarantees.
+
+### 4. Take effects seriously
+
+A mutation, an alias or a function call can invalidate a property previously known.
+
+### 5. Determinism
+
+The traversal order of multidimensional loops must be defined by the language.
+
+### 6. No hidden complexity
+
+The optimisations must never silently modify the observable semantics of the program.
+
+### 7. Compatible static and dynamic dimensions
+
+Both must share a coherent API, without creating unnecessary multiplication of types.
+
+### 8. No blind vectorisation
+
+Bounds and steps provide useful information, but memory dependencies and effects must also be analysed.
+
+---
+
+# 13. Final vision
+
+The goal is to make numeric information a central element of the analysis of the Axle compiler.
+
+A developer must be able to express simply:
 
 ```axle
 struct Image {
@@ -1313,7 +1294,7 @@ struct Image {
 }
 ```
 
-Puis écrire :
+Then write:
 
 ```axle
 for (x, y) in image.pixels {
@@ -1321,20 +1302,20 @@ for (x, y) in image.pixels {
 }
 ```
 
-Sans devoir gérer manuellement chaque vérification de bornes, chaque calcul d'index ou chaque détail du parcours mémoire.
+Without having to handle manually each bounds check, each index calculation or each detail of the memory traversal.
 
-Le compilateur doit être capable de comprendre :
+The compiler must be able to understand:
 
-- Quelles valeurs peuvent exister.
-- Quelles valeurs ne peuvent pas exister.
-- Quelles propriétés découlent des opérations.
-- Quelles propriétés sont garanties par les fonctions.
-- Quelles valeurs sont possibles dans chaque branche.
-- Comment évoluent les indices dans une boucle.
-- Comment les dimensions structurent un parcours mémoire.
-- Quelles vérifications sont réellement nécessaires.
-- Quelles transformations sont sûres.
+- Which values can exist.
+- Which values cannot exist.
+- Which properties follow from the operations.
+- Which properties are guaranteed by the functions.
+- Which values are possible in each branch.
+- How the indices evolve in a loop.
+- How the dimensions structure a memory traversal.
+- Which checks are really necessary.
+- Which transformations are safe.
 
-**Le résultat recherché :** un langage dans lequel les garanties exprimées par le programme deviennent directement exploitables par le compilateur, autant pour la sécurité que pour les performances.
+**The result sought:** a language in which the guarantees expressed by the program become directly exploitable by the compiler, as much for safety as for performance.
 
-Les ranges ne sont donc pas seulement une fonctionnalité de typage. Ils constituent la première couche d'un véritable système d'analyse numérique et relationnelle, capable d'alimenter les optimisations du compilateur à tous les niveaux.
+Ranges are therefore not only a typing feature. They constitute the first layer of a true numeric and relational analysis system, capable of feeding the compiler's optimisations at every level.

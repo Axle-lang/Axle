@@ -1,17 +1,17 @@
-# `concurrency/` — tâches, threads natifs, canaux
+# `concurrency/` — tasks, native threads, channels
 
-| Fichier | Objet | Statut |
+> Last review: 2026-11-29
+
+| File | Subject | Status |
 |---|---|---|
-| [`axle-concurrence-spec.md`](axle-concurrence-spec.md) | tâches avec pile, un seul `Task<T>`, un seul `await`, `Chan<T>` fermé par comptage de senders, `async fn` retiré | **en partie construit, sous d'autres noms** : les tâches avec pile, le verbe `await`, le CAS entier et `swap` des atomiques, `synchronized` à clé obligatoire existent ; la poignée s'appelle `Future<T>`, `async fn` reste, le délai est `.timeout`. `Chan<T>` à senders comptés, `TaskGroup`, `Task::any`, annulation coopérative, superviseur de porteurs, `Thread` à priorité/épinglage, non |
-| [`native-thread.md`](native-thread.md) | ce que la classe `Thread` laisse ouvert : la porte d'abandon, le trou des graines de `thread_locality` sur les globales, les limites | la classe, ses entrées runtime et ses samples sont en place ; reste `Thread` seule classe-handle sans `__release` (`§130`) |
+| [`axle-concurrence-spec.md`](axle-concurrence-spec.md) | stackful tasks, one `Task<T>`, one `await`, `Chan<T>` closed by counting senders, `async fn` removed | **partly built, under other names**: stackful tasks, the verb `await`, the full CAS and `swap` of atomics, `synchronized` with a mandatory key exist; the handle is called `Future<T>`, `async fn` remains, the timeout is `.timeout`. `Chan<T>` with counted senders, `TaskGroup`, `Task::any`, cooperative cancellation, carrier supervisor, `Thread` with priority/pinning: not built |
+| [`native-thread.md`](native-thread.md) | what the `Thread` class leaves open: the abandon door, the hole in the `thread_locality` seeds on globals, the stated limits | the class, its runtime entries and its samples are in place; remaining: `Thread` is the only handle class without `__release` (`§130`) |
 
-**Lire la spec avec le registre des décisions à côté** : [`../../decisions/README.md`](../../decisions/README.md)
-dit que **le code fait foi** sur les trois points où la spec diverge de ce qui est construit.
+**Read the spec with the decisions registry beside it**: [`../../decisions/README.md`](../../decisions/README.md)
+says **the code is authoritative** on the three points where the spec diverges from what is built.
 
-## Ce qui les relie à `resource-audit/`
+## What links them to `resource-audit/`
 
-Une tâche a une pile (1 MiB réservés), un frame de coroutine et des blocs d'arguments : ce sont les
-trois portes que la staticlib n'avait pas comptées. Le pic concurrent d'un programme est la **somme**
-des tâches vivantes, et l'analyse statique le borne ainsi. Le détail est dans
-[`../resource-audit/02-mesure-dynamique.md`](../resource-audit/02-mesure-dynamique.md) (M1) et
-[`../resource-audit/03-analyse-statique.md`](../resource-audit/03-analyse-statique.md) (règles `spawn` / `await`).
+A task has a stack (1 MiB reserved), a coroutine frame and argument blocks: these are the three doors the staticlib had not counted. The concurrent peak of a program is the **sum** of the live tasks, and the static analysis bounds it that way. The detail is in
+[`../resource-audit/02-mesure-dynamique.md`](../resource-audit/02-mesure-dynamique.md) (M1) and
+[`../resource-audit/03-analyse-statique.md`](../resource-audit/03-analyse-statique.md) (rules `spawn` / `await`).

@@ -1,5 +1,7 @@
 # Native thread — what the `Thread` class still leaves open
 
+> Last review: 2026-11-29
+
 `Thread` is the concurrency unit that owns a **platform thread** rather than a
 share of the carrier pool. Its launch, handle, entry contract, stack, arena and
 lock-ownership are described by
@@ -46,7 +48,7 @@ author never wrote.
 ## The refcount seeds read signatures and field edges, not globals
 
 A `Thread` launch lowers to the same `HirExprKind::Spawn` node as `spawn`, so
-`hir_analyses::thread_locality` reaches it with no new seed. Its seeds are the
+`hir_analyses::memory::thread_locality` reaches it with no new seed. Its seeds are the
 launch sites, every body-less `extern "C"` signature (a channel it cannot see
 through), and the class-field-graph closure.
 
@@ -78,9 +80,11 @@ second thread, red without a seed on the globals.
   or blocked in a syscall cannot be interrupted; the only way out is to join it
   and wait. Safe cancellation of a native thread is the platform's problem and it
   has no answer that preserves the thread's own invariants.
-- **No name, affinity or priority.** The platform seam exposes neither a name nor
-  a stack size; every thread carries the same name, so a debugger cannot tell one
-  `Thread` from another. A `Thread` buys true parallelism, not pinning.
+- **No per-thread stack size, affinity or priority, and one name.** The platform seam
+  takes a thread name and a fixed stack reservation (`STACK_BYTES`, `thread/os_thread.rs`);
+  no caller chooses either. Every user thread carries the same name, `axle-worker`
+  (`thread_names.rs`), so a debugger cannot tell one `Thread` from another. A `Thread`
+  buys true parallelism, not pinning.
 - **A stack overflow is a crash, not a diagnostic.** The named overflow abandon is
   armed per *task* by the carrier, and a native thread has no reservation in that
   registry, so a body that exhausts its stack takes the process down through the
@@ -88,8 +92,9 @@ second thread, red without a seed on the globals.
 - **`Thread` produces no value.** `join()` returns `void`; a concurrent unit whose
   result you want is a `Future<T>`.
 - **The latch is process-global.** The first `Thread` — or the first `spawn`,
-  which boots the carrier pool — flips `THREADS_SPAWNED`, and from then on every
-  collection-handle access in every thread takes the locked path.
+  which boots the carrier pool — sets `THREADS_SPAWNED` (`thread/spawn_latch.rs`).
+  From then on the paths that are sound only in a single-threaded process, such as
+  `handles::with_mut`, take the locked path.
 - **A `Thread` key does not travel.** A handle is a key into a *thread-local*
   table, so the thread that mints it is the thread that joins it. A task body
   cannot join a `Thread` minted by its caller; each miss is an absent key, refused

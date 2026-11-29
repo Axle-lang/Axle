@@ -1,128 +1,109 @@
-# 06 — Plan d'actions
+# 06 — Action plan
 
-Ce qui reste à faire de la revue du 14 octobre, après rejeu sur le binaire du 7 novembre 2026.
-Chaque action renvoie à l'entrée de ledger qui la porte : c'est là qu'elle se suit.
+> Last review: 2026-11-29
 
-Trois vagues, séparées par ce qu'elles coûtent **et** par ce qu'elles engagent. La vague A ne
-touche **aucune** sémantique, la vague B change ce que le compilateur accepte, la vague C change
-ce que le langage **est** et se tranche avant d'être codée.
+What remains to be done of the 14 October review, after replay on the binary of 7 November 2026. Each action points to the ledger entry that carries it: that is where it is followed.
 
----
-
-## Vague A — correctifs, sans chantier
-
-### A3. Un `assert` runtime et une primitive d'abandon hors de `ffi/` — `§497`
-
-`std::ffi::runtime::panicMsg` est un `extern "C" fn` brut, et c'est le **seul** moyen d'abandonner
-dur. Proposition : `std::sys::panic(msg)` (ou `fail`), et un `assert(cond, msg)` par-dessus.
-Renommer `std::core::checks` (`requireTrue`, `checkState`, `fail`, …) en quelque chose qui dise
-*quand* l'appeler, et faire de `requireTrue` la primitive que les sept autres spécialisent.
-Pas de `static_assert` non plus (`§73`), alors que `sizeof` / `offsetof` sont déjà des nœuds AST
-et qu'`int_eval` évalue déjà des entiers. Un type `Never` (`§472`, I-19) permettrait à l'abandon
-de tenir une position de valeur.
-
-### A4. Rendre `of` et `drop` contextuels — `§252`, `§281`
-
-Un mot réservé seulement dans son contexte (l'en-tête d'un `for` pour `of`, un opérande qui suit
-pour `drop`) ne devrait pas être réservé partout. `malloc` et `free` ne le sont plus.
+Three waves, separated by what they cost **and** by what they commit to. Wave A touches **no** semantics, wave B changes what the compiler accepts, wave C changes what the language **is** and is settled before it is coded.
 
 ---
 
-## Vague B — les leviers de confort
+## Wave A — fixes, no workstream
 
-### B2. Constante associée à un type — `§292`
+### A3. A runtime `assert` and an abort primitive outside `ffi/` — `§497`
 
-`i32::MIN` ne parse pas. La cause racine d'un vocabulaire laid : `math::i32Min()`,
-`math::f64PositiveInfinity()`, `math::f64NotANumber()`, et pas de bornes pour `u32` / `u64`.
-`::` sait déjà atteindre un membre statique (`Color::Red`, `Async::sleep`) ; il ne manque que la
-résolution d'un nom sur un **type** primitif.
+`std::ffi::runtime::panicMsg` is a raw `extern "C" fn`, and it is the **only** means of aborting hard. Proposal: `std::sys::panic(msg)` (or `fail`), and an `assert(cond, msg)` on top of it. Rename `std::core::checks` (`requireTrue`, `checkState`, `fail`, …) to something that says *when* to call it, and make `requireTrue` the primitive that the seven others specialise. No `static_assert` either (`§73`), although `sizeof` / `offsetof` are already AST nodes and `int_eval` already evaluates integers. A `Never` type (`§472`, I-19) would let the abort hold a value position.
 
-### B3. Bloc porteur de valeur — `if`, `unsafe` et `match` ensemble — `§71`
+### A4. Make `of` and `drop` contextual — `§252`, `§281`
 
-Bloqueur : le *tail-store* transfère la propriété, et `drop_insertion` n'a pas la forme. Prendre
-les trois ensemble : `unsafe` seul laisse une asymétrie de grammaire à expliquer pour toujours.
-
-### B4. Fermer la détection d'ambiguïté, **puis** ouvrir la surcharge d'opérateurs — `§5.12`, `§77`
-
-La résolution de surcharge ne détecte aucune ambiguïté ; livrer la surcharge d'opérateurs
-au-dessus rend des appels silencieusement mal résolus. Ordre imposé : `§5.12`, puis `§77`.
-
-### B5. Motifs de tuple et de flottant — `§112`
-
-`match (a, b) { (0, 0) => … }` ne parse pas. Bloqueur : la règle de couverture d'un produit à
-labels, qui n'est pas locale ; poser le motif sans la règle donnerait un `match` d'apparence
-exhaustive qui retombe sur `axle_panic_msg`. Le motif de flottant est une *décision* (quel `==`
-pour `-0.0` et `NaN`), à trancher avant de coder ; en attendant, corriger le message
-(`NON_LITERAL_EXPR` nomme la mauvaise cause).
-
-### B6. Labels de boucle — `§251`
-
-Le meilleur rapport coût/gain de la vague : un champ dans `StatementKind::Break` / `Continue`, un
-dans le HIR, un label LLVM par boucle étiquetée.
-
-### B7. `std::text` : sortir ce qui n'est pas du texte — `§299`
-
-`csv`, `json`, `encoding`, `escape`, `uuid`, `url`, `version`, `hashing`, `checksum` sous un module
-qui veut dire « chaîne de caractères ». Le mangling est clé sur le *stem*, pas sur le groupe :
-déplacer un module ne casse aucun symbole et peut se faire par petits morceaux.
-
-### B8. `dyn Trait` : finir ou retirer — `§498`
-
-Un marqueur de clarté au-dessus du même dispatch RTTI. Soit on livre le fat pointer, soit on le
-retire du tour utilisateur et du concept-index.
-
-### B9. Les propositions d'ergonomie — `§302`, `§253`, `§254`
-
-Membre implicite `.Variant`, inférence depuis la cible (`let l : ArrayList<i32> = new ArrayList();`),
-littéraux de collection, `using`, `! A | B`, dédup des `extern "C"` ; plus les paramètres par défaut
-(`§253`) et la découverte automatique des modules (`§254`).
+A word reserved only in its context (the header of a `for` for `of`, an operand that follows for `drop`) should not be reserved everywhere. `malloc` and `free` no longer are.
 
 ---
 
-## Vague C — décisions à trancher avant de coder
+## Wave B — comfort levers
 
-### C1. Un paramètre est réassignable, pas un `let`
+### B2. Constant associated with a type — `§292`
 
-`fn f(x : i32) { x = 7; }` compile, tandis que `let x = 0; x = 7;` est `E0004`. Deux issues :
-rendre un paramètre non réassignable comme un `let` (coût : `args[i] = …` sur un paramètre devient
-illégal), ou assumer la différence et l'écrire. `mut` sur un paramètre `struct` écrira à travers :
-c'est décidé, `§474`.
+Delivered in part: the integer bounds are written `i32.MIN` and `i32.MAX`, for every integer type (CHANGELOG 0.24.0, line 67). Still open: the float constants, and the `math::` helpers that stand in for them. The root cause of an ugly vocabulary: `math::i32Min()`, `math::f64PositiveInfinity()`, `math::f64NotANumber()`. `::` already reaches a static member (`Color::Red`, `Async::sleep`); what is missing is the resolution of a name on a primitive **type**.
 
-### C3. Les familles d'erreurs « proches du bug » — `§301`
+### B3. Value-carrying block — `if`, `unsafe` and `match` together — `§71`
 
-`IndexOutOfBoundsException` est vérifiée, donc `xs.removeAt(i)` exige un `try` par site d'appel
-pour une erreur qui ne peut pas arriver dans un programme correct. Proposition : autoriser
-`IndexOutOfBoundsException`, `ArithmeticException`, `NullPointerException`, `ClassCastException` à
-ne pas exiger de déclaration, en gardant l'obligation pour les erreurs de *condition* (IO, parsing,
-timeout, exceptions utilisateur). Décision, pas code : elle change la sémantique de tout programme.
+Blocker: the *tail-store* transfers ownership, and `drop_insertion` does not have the shape. Take the three together: `unsafe` alone leaves a grammar asymmetry to explain forever.
 
-### C4. Les captures de closure — `§3.5`
+### B4. Close ambiguity detection, **then** open operator overloading — `§5.12`, `§77`
 
-Scalaire par valeur ou `Shared<T>`, rien d'autre : une closure ne peut pas capturer l'objet sur
-lequel elle travaille, et `spawn` n'accepte aucune closure capturante. À décider : capture par
-référence avec analyse, capture par `move` avec propriété du capturé, ou statu quo documenté.
+Overload resolution detects no ambiguity; delivering operator overloading on top of it silently mis-resolves calls. Imposed order: `§5.12`, then `§77`.
 
-### C5. Pas de vtable — un signal, au minimum
+### B5. Tuple and float patterns — `§112`
 
-`class Chien : Animal` avec `override` compile, tourne, et appelle la méthode **de la base** quand
-le récepteur est statiquement typé base, sans aucun signal. Le remède minimum n'est pas d'ajouter
-des vtables : c'est un avertissement quand une méthode surcharge celle d'une base **et** qu'un
-récepteur de type base la reçoit. *(Non rejoué sur le binaire : la sonde du 7 novembre était mal
-écrite.)*
+`match (a, b) { (0, 0) => … }` does not parse. Blocker: the coverage rule of a product with labels, which is not local; posing the pattern without the rule would give a `match` that looks exhaustive and falls through to `axle_panic_msg`. The float pattern is a *decision* (which `==` for `-0.0` and `NaN`), to settle before coding; meanwhile fix the message (`NON_LITERAL_EXPR` names the wrong cause).
 
-### C6. Politique de rupture et canal de migration — `§499`
+### B6. Loop labels — `§251`
 
-Deux ruptures en trois jours (0.16, 0.17). À écrire : gel de la surface, avertissement daté avant
-rupture, ou passe `axle migrate --from <version>` pour les ruptures mécaniques.
+The best cost/gain ratio of the wave: a field in `StatementKind::Break` / `Continue`, one in the HIR, one LLVM label per labelled loop.
 
-### C7. `@upsert` — sortir la mécanique de la surface — `§298`
+### B7. `std::text`: move out what is not text — `§299`
 
-Reconnaître l'idiome **par forme** (comme `realloc_idiom` le fait pour `alloc; copy; free; publish`,
-sans annotation), ou réserver l'annotation au stdlib comme `@wait`. Dans tous les cas, retirer du
-contrat public les trois affirmations « sur parole de l'auteur ».
+`csv`, `json`, `encoding`, `escape`, `uuid`, `url`, `version`, `hashing`, `checksum` under a module that means "character string". The mangling is keyed on the *stem*, not on the group: moving a module breaks no symbol and can be done in small pieces.
 
-### C8. Chaînage et conversion à la propagation — `§257`
+### B8. `dyn Trait`: finish or remove — `§498`
 
-`Exception.cause` (le wrap perd l'originale) et une conversion à la propagation (un `! Io` ne se
-resserre pas en `! App` sans `try` / `catch` par frontière). Détail en
-[`08`](LANGUAGE_REVIEW_08_EXCEPTIONS_2026-10-14.md).
+A clarity marker on top of the same RTTI dispatch. Either the fat pointer is delivered, or it is removed from the user tour and from the concept index.
+
+### B9. The ergonomics proposals — `§302`, `§253`, `§254`
+
+Implicit member `.Variant`, inference from the target (`let l : ArrayList<i32> = new ArrayList();`), collection literals, `using`, `! A | B`, deduplication of `extern "C"`; plus default parameters (`§253`) and automatic module discovery (`§254`).
+
+---
+
+## Wave C — decisions to settle before coding
+
+### C1. A parameter is reassignable, a `let` is not
+
+`fn f(x : i32) { x = 7; }` compiles, whereas `let x = 0; x = 7;` is `E0004`. Two outcomes: make a parameter non-reassignable like a `let` (cost: `args[i] = …` on a parameter becomes illegal), or accept the difference and write it down. `mut` on a `struct` parameter writes through: that is decided, `§474`.
+
+### C3. The error families "close to a bug" — `§301`
+
+`IndexOutOfBoundsException` is checked, so `xs.removeAt(i)` requires a `try` at each call site for an error that cannot happen in a correct program. Proposal: allow `IndexOutOfBoundsException`, `ArithmeticException`, `NullPointerException`, `ClassCastException` to require no declaration, keeping the obligation for *condition* errors (IO, parsing, timeout, user exceptions). A decision, not code: it changes the semantics of every program.
+
+### C4. Closure captures — `§3.5`
+
+Scalar by value or `Shared<T>`, nothing else: a closure cannot capture the object on which it works, and `spawn` accepts no capturing closure. To decide: capture by reference with analysis, capture by `move` with ownership of the captured value, or the documented status quo.
+
+### C5. No vtable — one signal, at least
+
+`class Chien : Animal` with `override` compiles, runs, and calls the **base's** method when the receiver is statically typed as the base, with no signal at all. The minimum remedy is not to add vtables: it is a warning when a method overrides one of a base **and** a receiver of base type receives it. *(Not replayed on the binary: the probe of 7 November was badly written.)*
+
+### C6. Breaking-change policy and migration channel — `§499`
+
+Two breaks in three days (0.16, 0.17). To write: a freeze of the surface, a dated warning before a break, or an `axle migrate --from <version>` pass for the mechanical breaks.
+
+### C7. `@upsert` — take the mechanism out of the surface — `§298`
+
+Recognise the idiom **by shape** (as `realloc_idiom` does for `alloc; copy; free; publish`, with no annotation), or reserve the annotation for the stdlib, as `@wait` is. In every case, remove the three "on the author's word" claims from the public contract.
+
+### C8. Chaining and conversion at propagation — `§257`
+
+`Exception.cause` (wrapping loses the original) and a conversion at propagation (a `! Io` does not narrow to `! App` without a `try` / `catch` per boundary). Detail in [`08`](LANGUAGE_REVIEW_08_EXCEPTIONS_2026-10-14.md).
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in | Ledger |
+|---|---|---|---|
+| Abort primitive outside `ffi/`, and `assert` | Not started | `std::ffi::runtime::panicMsg`, `std::core::checks` | §497 |
+| `of` and `drop` contextual | Not started | lexer keywords (`crates/1-frontend/axle_lexer/src/keywords.rs`) | §252, §281 |
+| Constants on a type: float constants and `math::` helpers (integer bounds delivered as `i32.MIN`) | Not finished | the stdlib `math` module; name resolution of a primitive type under `::` | §292 |
+| Value-carrying block (`if`, `unsafe`, `match`) | Not started | expression forms, then `drop_insertion` | §71 |
+| Operator overloading, after the ambiguity check | Not started | overload resolution | §5.12, §77 |
+| Tuple and float patterns | Not started | match coverage of a product with labels; the float equality decision | §112 |
+| Loop labels | Not started | `StatementKind::Break` / `Continue`, HIR, LLVM labels | §251 |
+| Non-text modules out of `std::text` | Not started | stdlib module tree | §299 |
+| `dyn Trait` fat pointer | Not started | RTTI dispatch | §498 |
+| Member `.Variant`, target inference, collection literals, `using`, `! A \| B`, default parameters, module discovery | Not started | parser and sema | §302, §253, §254 |
+| Parameter reassignability (decision) | Not started | parameter lowering (`lower_param`) | §474 |
+| Error families close to a bug (decision) | Not started | exception checking | §301 |
+| Closure captures beyond scalars and `Shared<T>` | Not started | lambda capture | §3.5 |
+| Silent base-method call on an override (warning) | Not started | override check on a base-typed receiver | §981 |
+| Breaking-change policy and migration channel | Not started | release process | §499 |
+| `@upsert` out of the public surface | Not started | annotation surface | §298 |
+| Chaining (`cause`) and conversion at propagation | Not started | exception model | §257 |

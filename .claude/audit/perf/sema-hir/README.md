@@ -1,53 +1,51 @@
 # Sprint-11 — perf / sema-hir
 
-Huit fiches, une par famille de passes HIR. Chacune ne liste plus que les points
-**ouverts** (avec leur prérequis bloquant) ou explicitement **refusés/différés**
-pour raison de soundness.
+> Last review: 2026-11-29
 
-| Fiche | Ce qui reste |
+Eight sheets, one per HIR pass family. Each one lists only the **open** points any more
+(with their blocking prerequisite) or those explicitly **refused / deferred** for
+reasons of soundness.
+
+| Sheet | What remains |
 |---|---|
-| `PERF_HIR_STRENGTH_PEEPHOLE` | `x*(2^k±1)` — REFUSÉ (bench-gaté) |
-| `PERF_HIR_LICM` | `ForIn` ; invariance à travers un store de pointeur (bloqué : pas d'alias) |
-| `PERF_HIR_AUTOVEC` | gather / convert élargissant (L) — nouveaux `VectorOp` |
-| `PERF_HIR_CSE_GVN` | F3 (fait de disjonction d'alias absent) ; F6 PRE (dominateurs présents, la PRE reste à écrire) |
-| `PERF_HIR_INLINE_TRE` | P2-c / P3-c (gain sema-amont seul) ; P3-b / P3-e (roadmap) |
-| `PERF_HIR_MONOTONIC_SLOT` | S1 coalescing (champ HIR absent) ; S3 lambda (table absente) |
-| `PERF_HIR_ARRAY_IDIOMS` | P2-c (2D) ; P3-b (`lower_mode`) ; P1-c (fait `noalias` absent) |
-| `PERF_HIR_ALLOC_ROUTING` | F2 (forme bornée ; la fusion littérale est refusée) ; F5/F9 REFUSÉS ; F6/F7/F8 bloqués/différés |
+| `PERF_HIR_STRENGTH_PEEPHOLE` | `x*(2^k±1)` — REFUSED (benchmark-gated) |
+| `PERF_HIR_LICM` | `ForIn`; invariance across a pointer store (blocked: no alias analysis) |
+| `PERF_HIR_AUTOVEC` | gather / widening convert (L) — new `VectorOp`s |
+| `PERF_HIR_CSE_GVN` | F3 (absent aliasing disjointness fact); F6 PRE (dominators present, PRE still to write) |
+| `PERF_HIR_INLINE_TRE` | P2-c / P3-c (sema-upstream gain only); P3-e (roadmap) |
+| `PERF_HIR_MONOTONIC_SLOT` | S1 coalescing (absent HIR field); S3 lambda (absent table) |
+| `PERF_HIR_ARRAY_IDIOMS` | P2-c (2D); P3-b (`lower_mode`); P1-c (`noalias` read door absent) |
+| `PERF_HIR_ALLOC_ROUTING` | F2 (bounded form; literal merge refused); F5/F9 REFUSED; F6/F7/F8 blocked/deferred |
 
-## Faits établis
+## Established facts
 
-Ces faits cadrent le raisonnement de toutes les fiches. Les vérifier avant de
-rouvrir un finding.
+These facts frame the reasoning of every sheet. Check them before reopening a finding.
 
-- **L'arithmétique signée wrappe.** `+ - *` émettent des ops LLVM nues, sans
-  `nsw` / `nuw`, sans garde. Seuls `Div` / `Mod` trappent (zéro diviseur,
-  `INT_MIN / -1`). Les hoists LICM sont légaux ; `x * -(2^k) → -(x << k)` est
-  exact.
-- **`FpMode` par défaut = `Contract`** : la contraction FMA est légale sans
-  opt-in, la réassociation ne l'est pas. `@fast` / `@strict` **sont** branchés
-  (`hir_builder/function/fp_mode.rs:18`), donc une source peut atteindre `Fast`
-  et une optimisation qui réassocie est **gatée sur le `fp_mode` de la
-  fonction**, jamais inconditionnelle.
-- **L'ownership d'un paramètre ne se lit pas sur son type.** Un paramètre de
-  classe est spelled `HeapOwned(User(..))` qu'il soit emprunté ou possédé.
-  Le fait vit dans `HirParameter.ownership`.
-- **`f.locals` a des trous.** Une induction de `for-of` porte un `LocalId`
-  sans `HirLocal`. Tout minter passe par `LocalMinter::for_function(f)` +
-  `commit_to(f)` — `max(locals) + 1` aliase une induction vivante.
-- **`CallEffect` ne porte pas la purité.** Elle vit dans `HirProgram::purity`
-  (`axle_hir/src/program/mod.rs:267`), délibérément absente du nœud `Call`
-  (`axle_hir/src/expr/call_effect.rs:55`). Une passe qui en a besoin fait
-  tourner `hir_analyses::purity` et en prend un snapshot, comme `licm`
-  (`licm/mod.rs:98-101`).
-- **L'`AlwaysInliner` LLVM tourne dès -O0**, et « shape 4 » stampe `Always`
-  sur tout corps ≤ 16 statements. L'inline HIR n'a plus de valeur runtime.
-- **`strength_reduce` tourne après `auto_vectorize`** (`build_vec` n'a pas de
-  bras `BitBinary`) ; l'arête `requires` vit dans
-  `transforms_schedule/post_check.rs:166-171`.
-- **Un arbre de dominateurs existe** (`axle_sema_kernel/src/graph/dominators.rs`
-  + `graph/dominance/`), consommé par `bounds_dom` et `bounds_redundancy` : une
-  fiche qui invoque « pas de dominateurs » comme prérequis bloquant a tort.
+- **Signed arithmetic wraps.** `+ - *` emit bare LLVM ops, without `nsw` / `nuw`,
+  without guard. Only `Div` / `Mod` trap (zero divisor, `INT_MIN / -1`). LICM hoists are
+  legal; `x * -(2^k) → -(x << k)` is exact.
+- **`FpMode` default = `Contract`**: FMA contraction is legal without opt-in, reassociation
+  is not. `@float(fast)` / `@float(strict)` **are** wired (the annotation spelling in
+  `axle_hir/src/program/model/function_hints.rs`), so a source can reach `Fast`, and an
+  optimisation that reassociates is **gated on the function's `fp_mode`**, never
+  unconditional.
+- **A parameter's ownership is not read from its type.** A class parameter is spelled
+  `HeapOwned(User(..))` whether it is borrowed or owned. The fact lives in
+  `HirParameter.ownership`.
+- **`f.locals` has holes.** A `for-of` induction carries a `LocalId` with no `HirLocal`.
+  Every minting goes through `LocalMinter::for_function(f)` + `commit_to(f)` —
+  `max(locals) + 1` aliases a live induction.
+- **`CallEffect` does not carry purity.** It lives in `HirProgram::purity`
+  (`axle_hir/src/program/hir_program.rs:179`), deliberately absent from the `Call` node
+  (`axle_hir/src/expr/call_effect.rs`). A pass that needs it runs `hir_analyses::effects::purity`
+  and takes a snapshot, as `licm` does (`licm/mod.rs`).
+- **The LLVM `AlwaysInliner` runs from `-O1`**, and "shape 4" stamps `Always` on every body
+  of ≤ 16 statements (the `-O0` pipeline is empty). The HIR inline has no runtime value left.
+- **`strength_reduce` runs after `auto_vectorize`** (`build_vec` has no `BitBinary` arm);
+  the `requires` edge lives in `transforms_schedule/post_check.rs:195`.
+- **A dominator tree exists** (`axle_sema_kernel/src/graph/dominators.rs` +
+  `graph/dominance/`), consumed by `bounds_dom` and `bounds_redundancy`: a sheet that
+  invokes "no dominators" as a blocking prerequisite is wrong.
 
-Les items reportés, avec le prérequis qui bloque chacun, sont dans
+The deferred items, with the prerequisite blocking each, are in
 [`../../../roadmap/optimisations.md`](../../../roadmap/optimisations.md).

@@ -1,7 +1,9 @@
 # Ownership decision centre — architecture sketch
 
-Status: accepted; migration in progress (steps 1, 1b, 2, 3, 4, 6, 7, 8, 9, 10 landed; 5 dropped). Author: `arch`. Date: 2026-11-17, updated 2026-11-18.
-Resume from §0 below; the migration is closed, with its guards in `axle_sema/tests/ownership_agreement.rs`.
+Status: accepted; migration closed (steps 1, 1b, 2, 3, 4, 6, 7, 8, 9, 10, 11 landed; 5 dropped). Author: `arch`. Date: 2026-11-17, updated 2026-11-18; checked against `main` on 2026-11-29.
+> Last review: 2026-11-29
+
+The corpus guards are in `axle_sema/tests/ownership_agreement.rs` and `axle_sema/tests/storage_agreement.rs`; the mechanism is described in `.claude/docs/overview/kernels/ownership.md`.
 
 The rule this sketch enforces: **every ownership question has one decider,
 stamped once, read everywhere**. A reader that recomputes a verdict is a second
@@ -11,29 +13,16 @@ decider, and two deciders diverge.
 
 ## 0. Where the work stands
 
-**Resume here (handoff 2026-11-21).** Branch `fix/ledger-sweep`, tip `40791b939`, local only.
-Read this section, then the ledger entries it names.
-
-Closed since the previous handoff (`45ce1c028`):
-
-| What | Commits |
-|---|---|
-| `§755` a `?:` of objects lent to an awaited task is released after the join (and its E0001 refusal is gone) | `cb9e1d08c` |
-| the cancel leak the `§754` rule left: departure / drop flags are local roles, a departure hoist nulls the slot where the value leaves, the descriptor keeps what the body releases | `f75f19dc9` |
-| `b = a.me()` joins the two names' sets like `b = a` (`CalleeReturns::local_that_is`) | `39f4ef72f` |
-| `§750` every string release is counted at the recycler's door; 8 exception-path samples balance, ceiling 61 → 53 | `38a59b4c3`, `40791b939` |
-| `§753` rows: `FieldSlot` keys; kernel `FieldDecisions` (field leaks filed, `HolderWithoutDestructor`); one door for the early call-verdict table with its error direction and an in-pass refinement check | `6eda4b3d1`, `852580d65`, `47477dff5` |
-| `§716`: the last direct scope registrations go through release doors; the gate refuses a new `register_cleanup(` | `04fb7a73b` |
-
-Full pass on `9427fa85b`: green except the alloc sweep (the 8 markers above, fixed) and one net
-test flake (`§771`). Sweep re-run green on `40791b939`.
+**Handoff 2026-11-21.** Branch `fix/ledger-sweep` (tip `40791b939`) is an ancestor of `main`
+since the merge; the work it closed is in the commit log. Its closed items were removed from
+this section: `§755` (`cb9e1d08c`), `§750` (`38a59b4c3`), the `§753` rows that are closed
+(`6eda4b3d1`, `852580d65`, `47477dff5`) and `§716`'s registration door (`04fb7a73b`).
 
 What remains (all in `.claude/roadmap/`), in order:
 
 | Entry | What |
 |---|---|
-| `§770` | a cancelled `async fn` leaks a copied name given a new value after the suspension (its flag is declared set) |
-| `§696`, `§482` | a `share` under a condition (leaks on the skipping path; count `ShareOwned(local)` as a flaggable move); a `drop` in a `defer` of a reassigned name; `AnyInput` results (deferred: needs a runtime identity) |
+| `§696` | a `share` under a condition (leaks on the skipping path; count `ShareOwned(local)` as a flaggable move); a `drop` in a `defer` of a reassigned name (the ledger entry `§482` that named it was deleted as fixed by `6ef83fe0a`, not re-probed: see Limits); `AnyInput` results (deferred: needs a runtime identity) |
 | `§716` | (blockers written in the entry) `FieldReleases` computed once (two programs: before vs after the transforms — design first); a `CountVerdict` per refcount count site (needs an inc → binding pairing); the `(spawn, argument)` key for `ArgHandover`; one launch-result table |
 | `§753` | `CleanMoveIns` computed early and late |
 | `§772` | a getter returning a field of its receiver leaks the receiver at `-O0` (three samples); a `ResultAlias::PartOf` verdict is unsafe as planned (a stack holder could hand back a field into a dead frame): `@arch` / `@memory` decision first |
@@ -54,18 +43,17 @@ Working rules learnt this session (the ones that cost time when broken):
   `CHANGELOG.md` and this record line by line (three-way: keep what either side added,
   drop what either side removed).
 - No `Co-Authored-By` trailer; commit with `rtk proxy git commit -F <file>`.
-- New ledger ids: the highest used is `§771`. Check the README table before writing one.
+- New ledger ids: check the README table before writing one.
 - Writer agents run no test suite (an `AXLE_SAMPLE_FILTER` integration run is the whole corpus): build, their own samples, their own unit tests by name.
 
 Ledger state per lot:
 
 | Entry | Lot | State |
 |---|---|---|
-| `§714` | A — codegen stops deciding | closed (findings 11 and 13 on `codegenReadersRest`) |
-| `§715` | C — hir_passes single deciders | closed |
 | `§716` | D — the four remaining leaks (§0.G) | G1–G4, G.5, G.5b and G.5c merged (a store with no verdict is an internal error); the deciders still outside the centre open |
-| `§717` | B — checks and builder | closed: one `LoopJumps` engine in the kernel |
-| `§718` | E — analyses | closed (5c merged: both readers read `writes_when_called`) |
+
+Lots A (`§714`, `6149b59db`), B (`§717`, `ab92b2ebf`), C (`§715`, `980f5f716`) and E (`§718`,
+`3270b0343`) are closed: their ids are gone from the ledger and each lot's refactor commit is in `main`.
 
 The five scans of 2026-11-18 are `.claude/audit/decisions/2026-11-18-deciders-*.md`.
 Branches live in agent worktrees under `.claude/worktrees/`; a lost branch restarts
@@ -97,14 +85,13 @@ Deviations from §3, decided on reading the code:
 
 | `releaseOwnerVerifier` | step 10: the table closed against every owned allocation site (0.C) |
 
-Next: 11 (one field plan).
-
 | `efcfdf10f` | the four-leak plan, G.4: an adopted `own` parameter, receiver included, is read through its entry binding; `ScalarReadParams`, `exit_may_read_adopted` and the blanket in `held_with` are deleted |
 | `4d5e836d6` | the four-leak plan, G.2: a whole-enum field read bound to a local is an `AccessorViews` view (`ViewSource::Field`) judged by how it is read, what the function can store (`FieldWriters::may_rebind`) and what it can release (`FieldWriters::may_release_a_holder`); a constructor's store into the object it builds reaches its callers but not its builders |
 
-The plan's G.1 (raising constructor fields) and G.3 (own-move flags per backing), and the three
-deciders of G.5 that share one shape, are not built. What they need beyond the plan, from the
-code as read while building G.4 and G.2:
+Status (2026-11-29): G.1 (`ReleaseWrittenField`), G.2 (`owned_enum_field_read_into_local_alias`),
+G.3 (split and parted stores) and G.4 (`ParamNaming::Direct` and `ScalarReadParams` gone) are built.
+The G.5 deciders are partly built (`Escape::Displaced` exists); see Limits. What the plan needed
+beyond its own text, from the code as read while building G.4 and G.2:
 
 - G.1 has no normal-exit filter: `batch` is the one door every normal exit emits through, and it
   today drops nothing, while `raise_of` is the one door an unwind edge reads. An entry run only on
@@ -130,70 +117,20 @@ class Node {
 fn eat(own n : Node) : i32 { return n.n; }
 ```
 
-**1. Done.** `a347591a1` verified and its regression fixed (see 0.0).
+**Closed items of this list** (removed; the locators are the commits and the ledger ids that are
+gone): 1, `a347591a1` and its regression fix; 2, the `b = a` join (`bindings/flagged_stores`,
+`OwnerSet::joined`), whose withheld forms were lifted by G.3 (`06d5c6390`, `ac26ba42a`); 3, the `for`
+header (`802b8cb50`); 5, §695 (`d554f3179`, `1dce793d6`; the ledger entry is gone); 6 and 7, steps 8 to
+10 (0.C, 0.E; `axle_sema/tests/release_owner_verifier.rs` exists).
 
-**2. Done.** §696 `b = a` then a move on one path: `bindings/flag_candidates` joins two
-owners at a statement `target = source;` of their declaring block (`OwnerSet::joined`), and
-`bindings/flagged_stores` releases the displaced value behind the target's own flag, withholds the
-target, and enrols it on the source's flag. `reclaim_reassigned_local` stands aside for a planned
-join. Still withheld: a store in a nested block, a target stored twice or moved before the store,
-a stored source, and a target the declaration withheld (an arena object).
+**4. The other §696 forms, still open.** A call result that may alias (`hands_over` false)
+stays withheld by design. A binding of an `async fn` needs the flag as a coroutine-frame field.
+`httpline.axle` ~92 to re-measure. `drop` in a branch was §482 (now deleted from the ledger; see
+Limits).
 
-**3. Done.** §696 binding of a `for` header: the candidate clause is lifted, and the walk's
-`ForLoop` arm emits the flag declaration ahead of the loop statement.
-
-**4. The other §696 forms.** A call result that may alias (`hands_over` false)
-stays withheld by design. `drop` in a branch is §482 (its own entry). A binding
-of an `async fn` needs the flag as a coroutine-frame field. `httpline.axle` ~92
-to re-measure.
-
-**5. Done.** §695: `escape/handover/joined_tasks` stamps `HirLocal::launch_joins` on a reassigned
-local whose every launch is awaited at every normal exit (`dataflow::pending`); the reclaim scan
-counts that local's launch reads as holds instead of escapes
-(`reclaim/local_reclaim::eligible_after_tasks`), and `reclaim/joined_displaced` binds the displaced
-value to a temp at the store and files `CleanupEntry::ReleaseAfterTasks` for it in the declaring
-block. Served: a store that is a statement of the declaring block, of a value a fresh allocation or
-a handing-over call produces. The launch survey now answers per named local (a raised reference
-beside a lent buffer no longer makes the buffer the task's). Still a leak: a store in a nested block
-or a loop, a store from another name, a body with a `try`, a raise between the launch and the
-await.
-
-**6. Steps 8 + 9. Done** for the heap tier, the branch of confined objects, the stack object
-and the counted object (see 0.C). Step 10 gave the arena tier and the array buffers their
-owner; the displaced value of a reassignment (`reclaim/joined_displaced`) is not an allocation
-site.
-
-**7. Step 10, the verifier. Done** (0.C): the table is closed inside `drop_insertion` against
-every owned allocation site, and `axle_sema/tests/release_owner_verifier.rs` holds the corpus.
-
-**8. Step 11, one field plan.** `fields_with_shared_slots` is now one answer
-read by both `synth_dtor` and `drop_insertion::fields::field_plan` (b4cdd5e5f),
-but `FieldPlan::build` still solves twice (`enum_field_owners.rs` before the
-transforms, `program_facts.rs` inside `drop_insertion`). Keep `synth_dtor`'s
-solve, widen `released_enum_fields` to `released_fields`, and have
-`drop_insertion` check both directions with the kernel's `FieldClaims::verify`
-instead of solving again. The second solve also feeds overwrite reclaim for
-non-enum fields, so the claim must be widened before the solve is removed.
-
-**The second solve cannot go as written.** Solving the plan before and after
-the transforms and comparing the eligible sets over the compile-pass corpus
-(a temporary dump, since removed) gave the same answer for most programs and a
-different one for the programs whose constructors `ctor_inline` splices into
-a caller (`owned_object_field_freed`, `owned_graph_*`,
-`arena_spliced_container_*`, `generic_class_names_generic_class_*`,
-`getter_object_argument_is_borrowed`, `dereferenceable_field_load`, and the
-`inlined_raising_constructor_*` pair). There the first solve admits a
-`DropObject` field the second refutes, always in that direction: the
-eligible set only shrinks, the refuted set only grows. Keeping the first
-solve would release a displaced value at a store the second solve leaves
-alone, so the corpus releases would change, and the field a copy now names is
-the one the destructor frees under. The second solve is the transform-aware
-one; the first exists because destructors are built before the transforms.
-The way forward is the other order: one solve after the last transform that
-reshapes field stores, which needs the enum admission (`EnumFieldOwners`, read
-by `TeardownSet`) to stop depending on a plan solved before the destructors
-exist. **Superseded by §0.D**, which corrects the last-but-one sentence: the
-destructor does not free those fields because of the first solve.
+**8. Step 11, one field plan: done (0.D).** The "two solves" analysis that stood here is
+superseded: `EnumFieldOwners`, `released_enum_fields` and `refuse_unproven_enum_releases` are absent
+from `HEAD`, and `enum_teardown::prune` with `TeardownClaims` replaces them.
 
 Open doubt, no repro (from step 5's reading): `elem_disqualifier` and
 `reclaim_lends` read "lent for the call" with the sync `retains_arg` while an
@@ -374,17 +311,13 @@ second carrier of one fact.
 | teardown | in the body itself | a statement survives `inline_trivial` and instantiation copies by construction; a side set would not |
 | sole-held | a drop_insertion-local value keyed `(TypeId, u32)` | type-keyed, not `HirNodeId`-keyed, so no renumbering reaches it; it lives one pass and is never stamped |
 
-#### 0.D.6 Migration, each step corpus-green alone
+#### 0.D.6 Migration: landed
 
-| # | Step | Expected corpus effect | Seen red by |
-|---|---|---|---|
-| 11a | `TeardownSet` reason 2 seeds on `is_owning_enum` by type; `plan_for_class` keeps an otherwise-empty plan for such a class. Early filter still in place. | Classes whose enum field is refuted gain an **empty** destructor. `ctor_inline` may now admit their constructors, and their leaf children leave the arena gate. Releases do not change; measure `UNBALANCED_CEILING` and the arena perf samples. | `teardown_set_tests`: a class whose only owning field is a refuted enum is in `all()` |
-| 11b | `synth_dtor::enum_teardown::{prune, TeardownClaims}`; the driver prunes, then verifies with `FieldClaims::verify`; `refuse_unproven_enum_releases` deleted; non-enum direction 2 under the audit. Early filter still in place, so prune removes nothing in the corpus. | none | `program_facts_tests`: a program whose copy appears only after the claim now has its candidate pruned (it errored before); a direct `sole_not_torn_down` fixture |
-| 11c | The early filter goes: `DtorFacts::owned_fields` emits every enum candidate; `EnumFieldOwners`, `holds_an_owning_enum` and synth_dtor's `set_released_enum_fields` are deleted. **One solve.** | Release set equal to 11b: late ⊆ early, and the prune applies the late answer | `axle_sema/tests/ownership_agreement.rs::test_corpus_dtor_enum_teardown_equals_final_plan`, with a floor on the number of enum fields inspected |
-| 11d | Delete `OwnershipProofs::released_enum_fields`, its fact door, its fingerprint line and `SemanticError::enum_payload_released_under_a_copy` once unread; update `memory/runtime/synthesised-destructors.md` (admission is by type, proof by prune) and `sema/analyses/lowering-stamps.md` if it lists the claim; close the migration entry. | none | compile break on every remaining reader (CONV-003) |
-
-11a carries the corpus risk and lands alone. 11b–11d move no release in the
-corpus.
+Steps 11a to 11d are built. Locators: `enum_teardown::prune` and `TeardownClaims` in
+`hir_builder/synth_dtor/enum_teardown.rs`; `EnumFieldOwners`, `released_enum_fields`,
+`refuse_unproven_enum_releases` absent from `HEAD`; the one-solve guard
+`axle_sema/tests/ownership_agreement.rs::test_corpus_dtor_enum_teardown_equals_final_plan` exists.
+The per-step table (corpus effect, red test) was removed with the migration.
 
 #### 0.D.7 Left open
 
@@ -400,11 +333,11 @@ corpus.
   class, several fields in one class, an explicit `drop()`, reassignment, a payload-free
   round trip, a generic `Box<T>`, a loop holder, a returned holder, an array of holders, a
   holder inside a holder, a straight-line constructor, and an exception after the store.
-  Four shapes leak and are ledger entries (`§706`–`§709`): a payload bound through a named
-  local, an `own` enum matched in its callee, a constructor that throws after the store, and
-  a whole-enum copy out of the field. None crashed or tripped `enum_teardown_not_sole` /
-  `enum_teardown_missing`. Still unread: a generic enum (the language has none) and
-  carried generic bodies as holders.
+  The four shapes that leaked (`§706`–`§709`: a payload bound through a named local, an `own`
+  enum matched in its callee, a constructor that throws after the store, a whole-enum copy out of
+  the field) are fixed and their ids are gone (`b9000ffaf`, `5974f9755`, `9f32e73ac`, `b94452d65`).
+  Still unread: a generic enum (the language has none) and carried generic bodies as holders
+  (Limits).
 
 ### 0.E Step 10 as built
 
@@ -469,7 +402,7 @@ One difference is kept on purpose: the array idioms read the bare shape, because
 corpus probe found two initialisers where the cast-peeled `is_array_allocation` answers
 fresh and the bare read answers unknown.
 
-Guard: `axle_sema/tests/ownership_agreement.rs::test_corpus_storage_projections_agree_with_the_origin`
+Guard: `axle_sema/tests/storage_agreement.rs::test_corpus_storage_projections_agree_with_the_origin`
 holds the implications between the projections over every `compile_pass` sample
 (a shape is a fresh owner, a fresh owner has storage of its own, a new-object fill is
 an allocation) with a floor per kind, and was seen red by refusing `ArrayConcat` in
@@ -487,7 +420,7 @@ kernel engine.
 
 | # | Question | Decider today | Decider after |
 |---|---|---|---|
-| G.1 §708 | who releases a field a raising constructor already wrote | nobody (`heap.rs:308-309` documents the leak) | `decide_unwind`, which also decides the block; the "written before this raise" half is run by the scope ledger |
+| G.1 §708 | who releases a field a raising constructor already wrote | nobody before G1 (`heap.rs` documented the leak) | `decide_unwind`, which also decides the block; the "written before this raise" half is run by the scope ledger |
 | G.2 §709 | is `let s = h.f` an alias that outlives what the destructor frees | `FieldDisqualifier` `VariableDecl` arm (`disqualifier.rs:198-207`): always yes | `AccessorViews`, the solve that already judges `let s = h.getF()` |
 | G.3 §696 | do these names share one value, and which path moved it | three alias models: `OwnerSet` (`flag_candidates`), `borrow_alias` `Reach`, ledger `Backed` | the ledger backing; `OwnerSet` becomes a view of it |
 | G.4 unfiled | can an exit value name storage an adopted `own` parameter owns | `held_with` blanket (`exit_retention.rs:70-80`), patched by `ScalarReadParams` | `ExitRetention` + `borrow_alias`, which already answer it for every local |
@@ -498,10 +431,9 @@ kernel engine.
 
 | Site | Role | Note |
 |---|---|---|
-| `axle_sema_kernel/.../decide/rules.rs:121` `decide_unwind` | **D** block | `Contained → Allocation`, `Kept/Unread → Leaked` |
-| `hir_passes/memory/retention.rs:44-50` | writer of `HirFunction::unwind_owner` | runs before `ctor_inline` |
+| `axle_sema_kernel/.../decide/rules.rs:135` `decide_unwind` | **D** block | `Contained → Allocation`, `Kept/Unread → Leaked` |
 | `axle_codegen/.../read/function.rs:271-283` `allocation_releases_abandoned_block` | R | the only reader |
-| `axle_codegen/.../alloc/heap.rs:310-327` `call_ctor` | transcribes the block free | doc comment `:308-309` states the field leak |
+| `axle_codegen/.../alloc/heap.rs:291` `call_ctor` | transcribes the block free | its doc (`:286-290`) places the field release on sema's raise-path entries |
 | `drop_insertion/fields/field_plan.rs:160` `FieldPlan::build` | **D** "is this field the sole holder" | the late solve (§0.D) |
 | `hir_builder/synth_dtor` `field_cleanup` | writes the release shape of a field | the one module that knows the shape |
 | `ctor_inline/mod.rs:56,392` `CtorThrows` | inlines a raising constructor only at a non-escaping site | the spliced path keeps the memset and a whole destructor, so it is out of this item |
@@ -609,14 +541,9 @@ The carrier is on the node: the release is a statement list on the raising node,
 which a clone copies (`call_effect.rs:143-147`). It is not a table keyed by
 `HirNodeId`.
 
-**(d) Steps.**
-
-| # | Step | Removes / corpus effect | Seen red by |
-|---|---|---|---|
-| G1a | Kernel: `UnwindOwner<F>`, `ConstructorRaising<F>`, `decide_unwind` over `sole_fields`; `LeakReason::FieldWrittenOffSpine`. The `retention` pass still writes, with `sole_fields: vec![]` | none | exhaustive test extended over `sole_fields ∈ {∅, one}` |
-| G1b | Move the `set_unwind_owner` writer into the `drop_insertion` prologue, fed by `FieldPlan`; codegen reads `matches!(_, Some(Allocation { .. }))` | none (no entry is filed yet) | `retention.rs` tests move to `drop_insertion` and must pass against the late writer |
-| G1c | `CleanupEntry::ReleaseWrittenField` + `ExitPaths::RaisingExitsOnly`, filed at a field store of `self` in a constructor whose owner is `Allocation` and whose field is in `fields`; the release statement from `synth_dtor::field_cleanup`; field verifier | §708 closed; `owned_enum_field_exception_in_constructor` drops its `ALLOC_UNBALANCED`, ceiling −1; the `heap.rs:308-309` comment is rewritten | the sample, and a new array-field sample, both alloc-balanced; red without G1c |
-| G1d | Docs: `language/exceptions.md`, `memory/runtime/propagated-exception.md` (the sentence "nothing tracks which fields were set"), `sema/analyses/lowering-stamps.md`; delete §708 | — | doccheck |
+**(d) Steps: landed.** G1a to G1c are in `HEAD` (`ReleaseWrittenField`, `RaisingExitsOnly`,
+`FieldWrittenOffSpine`, sample `owned_enum_field_exception_in_constructor`); `§708` is deleted from
+the ledger, fixed by `9f32e73ac` and `0e21a638e`. The step table was removed.
 
 **(e) Tests.**
 
@@ -624,8 +551,8 @@ which a clone copies (`call_effect.rs:143-147`). It is not a table keyed by
 |---|---|---|
 | kernel | `test_decide_unwind_contained_releases_sole_fields`, `..._parked_releases_no_field`, exhaustive product over `Retention × sole_fields` | yes: return `Allocation { fields: vec![] }` |
 | sema | per shape: a store then a throw (released); a store in an `if` then a throw (not released, audited); a store under a `try` caught in the constructor (not released); a parked `self` (nothing released); two stores then a throw (one release, of the second value) | the first, by not filing the entry |
-| corpus | `ownership_agreement.rs::test_corpus_unwind_field_releases_match_the_decision`, with a floor of at least one constructor with a non-empty `fields` | yes |
-| samples | `owned_enum_field_exception_in_constructor.axle` plus `ctor_raises_after_array_field.axle`, `ctor_raises_after_object_field.axle`, `ctor_raises_after_field_in_branch.axle` (balanced except the branch, which carries `ALLOC_UNBALANCED` with a reason) | yes |
+| corpus | `ownership_agreement.rs::test_corpus_unwind_field_releases_match_the_decision` (not at HEAD; §919), with a floor of at least one constructor with a non-empty `fields` | yes |
+| samples | `owned_enum_field_exception_in_constructor.axle` plus `ctor_raises_after_array_field.axle`, `ctor_raises_after_object_field.axle`, `ctor_raises_after_field_in_branch.axle` (not at HEAD; balanced except the branch, which carries `ALLOC_UNBALANCED` with a reason) | yes |
 
 **(f) Unprovable.** A store off the constructor's top-level spine, a field written
 by a base constructor, a field the plan refutes, and a parked receiver all leak.
@@ -680,13 +607,9 @@ site changes owner.
 | field solely held | `FieldPlan` (exists) | `FieldPlan::build` (exists) | `drop_insertion` prologue | immutable once built | `prune`, `field_store`, the verify, G.1 |
 | view held in a local | `AccessorViews` (exists, drop_insertion-local, keyed `(FunctionId, LocalId)`) | `FieldDisqualifier` through `hold_in_local` | inside the solve | consumed by the solve | the solve |
 
-**(d) Steps.**
-
-| # | Step | Removes | Seen red by |
-|---|---|---|---|
-| G2a | Test first: `FieldWriters` counts a release of the holder while a view lives (an accessor view, no enum) | — | a sample that drops the holder, then reads the view (must stay disqualified) |
-| G2b | `VariableDecl` arm files a whole-field read as a view; enum match reads in place | the second decider; §709 sample balanced, ceiling −1 | `owned_enum_field_read_into_local_alias.axle`; plus a sample where `s` escapes (must stay unbalanced or balanced by the holder, never a double free) |
-| G2c | Docs: `memory/runtime/synthesised-destructors.md` (field admission), delete §709 | — | doccheck |
+**(d) Steps: landed.** `owned_enum_field_read_into_local_alias.axle` exists at `HEAD`; `§709` is
+deleted from the ledger and fixed by `b94452d65`. The one point the step left open, whether
+`FieldWriters` counts a release of the holder while a view lives, is not settled (Limits).
 
 **(e) Tests.** The disqualifier unit tests get one case per row of the read-in-place
 table. The corpus guard `test_corpus_dtor_enum_teardown_equals_final_plan` stays.
@@ -750,15 +673,10 @@ it is not a new engine.
 | flag of a value | `DepartureReach::Conditional { flag }`, keyed by the acquiring binding of the backing | `drop_flags` | the walk | `DecisionTable` filing | `decide`, the scope release |
 | caller owns result | `ReturnedStorage` (exists) | `returns_fresh::compute` | prologue | per run | all `hands_over` readers |
 
-**(d) Steps** (each lifts one clause, so each is corpus-green alone):
-
-| # | Step | Removes | Seen red by |
-|---|---|---|---|
-| G3a | `b = grow(b)`: lift `entangled` when the call hands over and the statement is `name = call(.., name, ..)` on the spine | clause `entangled` | `test_own_move_of_name_into_its_own_store_*` + sample `own_move_into_own_store_releases.axle` |
-| G3b | Kernel `value_at`; `OwnerSet` built from backings; flags per backing | alias model #1 as an identity source | the existing `drop_flags.rs` tests unchanged + one alias-store case |
-| G3c | Lift `serves`' "no store in an aliased set" | clause in `serves` | `test_own_move_of_an_alias_set_with_a_store_*` |
-| G3d | Lift `drops_leave_the_set_alone`; `hand_release` re-arms by backing | the by-name re-arm | `drop_in_alias_set_releases_on_the_other_path.axle` |
-| G3e | Trim §696 to the call-result form | — | doccheck |
+**(d) Steps: all merged** (G3a to G3d; G3e is the §696 trim, see the ledger). The step table was
+removed; the samples are `own_move_into_own_store_releases.axle`, `alias_set_with_a_store_releases_both_values.axle`,
+`alias_set_stored_on_some_paths_releases_each_value.axle`, `dropped_value_then_stored_releases_each_value.axle`,
+`drop_in_alias_set_releases_on_the_other_path.axle`, all present at `HEAD`.
 
 **Verdicts.**
 
@@ -783,12 +701,10 @@ and leaks. The `Param { index }` verdict is the only route to proving part of it
 
 | Site | Role | Note |
 |---|---|---|
-| `walk/exit_retention.rs:70-80` `held_with` | **D** every adopted parameter is held at every exit, unless `ScalarReadParams` excuses it | blanket |
-| `bindings/scalar_read_params.rs:82` `parameters_of` + `:108` `unnamed_by` | **D** (patch) the parameter is read only as numbers | a second, partial answer to the same question |
-| `bindings/own_params.rs:243` `exit_may_read_adopted` | **D** (function-level copy of the blanket) | steers the scalar hoist |
+| `walk/exit_retention.rs:68` `held_with` | was **D**: every adopted parameter held at every exit (the blanket). At `HEAD` it closes `borrow_aliases` only | landed (G.4 (d)) |
 | `walk/exit_retention.rs:55` `ExitRetention::locals_kept_by` | **D** what an exit value may name, for a `LocalId` | the general answer |
 | `decl.rs:389` `record_borrow_alias` + `borrow_alias` `close` | **D** which local points into which | |
-| `own_params.rs:125-127,219-225` `ParamNaming::Written` → `RetargetedParam` | mechanism: a written parameter is read through its entry binding | already exists |
+| `own_params.rs:128` `ParamNaming::Written` → `caller_owned_params.rs` `RetargetedParam` | mechanism: a written parameter is read through its entry binding | already exists |
 
 **Duplicate:** "may this exit value name the parameter's storage" has three
 answers: the blanket, `ScalarReadParams`, and `exit_may_read_adopted`. The general
@@ -821,13 +737,12 @@ blind, so the blind spot would be moved rather than closed.
 | the name of an adopted parameter | the entry binding (`RetargetedParam`), the body rewritten to read it | `own_params::file_owned_params` | before the walk | the rewritten body | every `LocalId`-keyed test |
 | what an exit keeps | `ExitRetention::locals_kept_by` + `borrow_alias` (exist) | the walk | per exit | value | return / throw / tail exits |
 
-**(d) Steps.**
-
-| # | Step | Removes | Seen red by |
-|---|---|---|---|
-| G4a | Retarget every claimed parameter (`Direct` → `Written` path) | — (`held_with` still holds them; no release moves) | every existing `own_params` / `drop_releases` test unchanged |
-| G4b | Delete the blanket, `ScalarReadParams` and `exit_may_read_adopted` | three partial deciders | new samples `own_string_array_param_returns_element.axle` (balanced, element survives), `own_node_array_param_returns_scalar.axle` (balanced); `own_node_array_param_returns_element.axle` must still hold the array (no double free under `--alloc-stats`) |
-| G4c | Docs: the `exit_retention` page in `memory/ownership/`, ledger entry for the unfiled leak (filed then deleted in the same commit, or never filed) | — | doccheck |
+**(d) Steps: landed** in `07dc50070` (an exit names an adopted `own` parameter through its entry
+binding; the blanket is gone: `held_with` at `HEAD` only closes `borrow_aliases`). `ScalarReadParams`,
+`exit_may_read_adopted` and `ParamNaming::Direct` are absent at `HEAD`. The samples the step named
+(`own_string_array_param_returns_element`, `own_node_array_param_returns_scalar`) are not at `HEAD`;
+the array-parameter samples that exist are `own_array_param_forwarded_releases_its_elements.axle` and
+`own_array_param_read_as_numbers_released_by_callee.axle`.
 
 **(e) Tests.** The `exit_retention.rs` unit tests gain a parameter variant per
 existing local case. Corpus: `alloc_balanced`, with the ceiling lowered by the
@@ -865,7 +780,7 @@ in the same table. Items 1–3 share one shape and would land as one kernel addi
 
 ### 0.1 Branch and commits
 
-Branch `fix/ledger-sweep`, **local only, not pushed** (the user pushes on request).
+Branch `fix/ledger-sweep`, merged into `main` (`40791b939` is an ancestor of `HEAD`, checked 2026-11-29).
 No `Co-Authored-By` trailer in any commit (user rule). Commit with
 `rtk proxy git commit -F <file>`: the `rtk` proxy drops a commit body otherwise.
 
@@ -903,8 +818,9 @@ Kernel (`crates/2-sema/axle_sema_kernel/src/ownership/decide/`, HIR-free, generi
 | `DecisionTable::{new, file -> Filed { Accepted, Held }, get, close -> Closed<S>}` | `table.rs` | `close` reuses the ledger's `Closed` (`Closed::from_parts`, `ownership/close.rs`) |
 | `FieldClaims::{claim_field, holds, verify -> FieldClaimCheck}` | `claims.rs` | both directions |
 
-24 tests in `decide/tests.rs`, including the exhaustive
-`test_decide_every_site_facts_combination_yields_one_owner`. **No sema caller yet.**
+Tests live in `decide/tests/` (`rules.rs`, `retention.rs`), including the exhaustive
+`test_decide_every_enumerated_site_shape_yields_one_owner`. The sema caller is `drop_insertion/decision/`
+(`table.rs` files each verdict through `DecisionTable`).
 
 Other engines that landed in this batch and that the migration must absorb,
 not duplicate:
@@ -919,24 +835,11 @@ not duplicate:
 | `CtorThrows { Declared, Never }` + `escaping_allocations()` | `ctor_inline/mod.rs`, `escape/escaping_allocations.rs` | 7 |
 | `ArgHandover::RootTransferred { root, release }` | `axle_hir/src/expr/payloads/handover.rs` | 9 |
 
-### 0.3 The next step: 1b, before anything else
+### 0.3 Step 1b (exclusive arms): landed
 
-`decide` treats any two departures as `Refusal::TwoRulesClaimed`. Two
-departures on **mutually exclusive branches** (moved to an `own` parameter in the
-`if`, stored in a field in the `else`) are one rule per path, not two. Today that
-is harmless (no caller); once step 10's verifier is a `Verify` row it would
-refuse a valid program.
-
-Fix: give `SiteFacts` per-path structure — e.g. `departures: Vec<PathDepartures>`
-where each path carries at most one departure, or a `DepartureReach::Exclusive
-{ group }` — and make the exhaustive test cover "two exclusive departures → one
-owner (`FrameFlagged`)" and "two departures on one path → `Unproven`". Kernel
-only; no sema change.
-
-Then step 2 (§4): `object_sharing/source.rs:~74` reads
-`CalleeReturns::hands_over` (`drop_insertion/program/callee_returns.rs:~102`)
-with the trait dispatch passed in. Write first a repro where the two disagree
-(a trait call whose implementer hands over its result) and see it red.
+`Departures` now carries its path shape (`Exclusive`, `Stacked`) and `Refusal::MixedArms` exists
+(`facts.rs`, `release.rs`); the exhaustive test holds "two exclusive departures → one owner". The
+`object_sharing` reader calls `CalleeReturns::hands_over` (`object_sharing/source.rs:61`), step 2.
 
 ### 0.4 How to run the work (lessons paid for in this session)
 
@@ -962,8 +865,9 @@ with the trait dispatch passed in. Write first a repro where the two disagree
 
 | Entry | File | Closed by |
 |---|---|---|
-| `§696` own-move forms still withheld: `b = a`, store into an alias-set member, `drop`, `for` header, `async fn`, move inside a condition / `&&` / ternary, call result that may alias, `httpline.axle` ~92 | `bugs.md` | 9 |
-| `§700` a local moved later in its body is not released on an earlier raising call's unwind edge | `bugs.md` | 8–9 (owner up to the departure point, not for the whole body) |
+| `§696` own-move forms still withheld: `async fn` binding, move inside a condition / `&&` / ternary, call result that may alias, `httpline.axle` ~92 | `bugs.md` | 9 (the store, `for`, `drop` and alias-set forms are lifted, see 0.B) |
+
+`§700` (`802b8cb50`) is closed and its id is gone from the ledger.
 
 ---
 
@@ -986,17 +890,16 @@ Five questions. `D` = decides, `R` = reads, `R!` = reads and re-derives
 
 | Site | Role | Note |
 |---|---|---|
-| `axle_hir_facts/src/ownership/param/self_contained.rs:66` `SelfContainedConstructors::of` | **D** (receiver) | greatest fixpoint over the base chain |
-| `axle_hir_facts/src/ownership/param/capture/mod.rs:241` `captured_params_policy` | **D** (engine under both q1 halves) | the one capture walk |
-| `axle_hir_facts/src/ownership/retention.rs:170` `OwnershipFacts::build` | **D** (recomputes `SelfContainedConstructors` per build) | built at `escape/mod.rs:147`, `:167`, and per drop_insertion run |
-| `axle_hir_facts/src/ownership/retention.rs:185` `allocation_may_park_receiver` | R | escape reads q1 here |
-| `axle_sema/src/hir_analyses/memory/ctor_self_containment.rs:18` | **D (again)** | recomputes after the transforms; publishes `HirProgram::self_contained_ctors` |
+| `axle_hir_facts/src/ownership/param/receiver.rs:72` `of` (the walk) | **D** (receiver) | the walk; the fixpoint is `RetentionTable` (kernel). `SelfContainedConstructors` is gone |
+| `axle_hir_facts/src/ownership/param/capture/mod.rs:349` `captured_params_policy` | **D** (engine under both q1 halves) | the one capture walk |
+| `axle_hir_facts/src/ownership/retention.rs:136` `OwnershipFacts::build` | **D** (the build) | built at `escape/mod.rs:147`, `:167`, and per drop_insertion run |
+| `axle_hir_facts/src/ownership/retention.rs:206` `allocation_may_park_receiver` | R | escape reads q1 here |
 | `axle_codegen/src/hir_codegen/read/function.rs:275` `keeps_no_receiver` | R | codegen reads the published set |
 | `axle_codegen/src/hir_codegen/alloc/heap.rs:319` | R | gates the abandoned-block free |
-| `axle_hir_facts/src/ownership/retention/kept.rs:166` `retains_arg` | **D** (argument) | `own` param or body parks it |
-| `axle_hir_facts/src/ownership/retention/kept.rs:173` `retains_arg_async` | **D (variant)** | widens with the coroutine frame |
-| `axle_hir_facts/src/ownership/retention/kept.rs:183,198` `moves_into_container`, `lends_arg` | D (projections of `holders_of`) | sound: one table |
-| `drop_insertion/program/callee_returns.rs:108` `CalleeReturns::retains_arg` | R (forwarder) | a door that refuses nothing |
+| `axle_hir_facts/src/ownership/retention/kept.rs:185` `retains_arg` | **D** (argument) | `own` param or body parks it |
+| `axle_hir_facts/src/ownership/retention/kept.rs:192` `retains_arg_async` | **D (variant)** | widens with the coroutine frame |
+| `axle_hir_facts/src/ownership/retention/kept.rs:202,221` `moves_into_container`, `lends_arg` | D (projections of `holders_of`) | sound: one table |
+| `drop_insertion/program/callee_returns.rs:227` `CalleeReturns::retains_arg` | R (forwarder) | a door that refuses nothing |
 | `drop_insertion/bindings/call_moves.rs:113-116` | R, picks **both** variants | the async/sync choice is made at the reader |
 | `escape/handover/fate.rs:136` | R `retains_arg` (sync) | |
 | `escape/handover/last_use.rs:496` | R `retains_arg_async` | |
@@ -1054,30 +957,27 @@ one-body ledger, so the floor check sees their result only as a `withhold`.
 
 | Site | Role | Note |
 |---|---|---|
-| `drop_insertion/program/callee_returns.rs:102` `hands_over` | **D** (call result fresh) | resolves through trait dispatch |
-| `object_sharing/source.rs:74` `hands_over` | **D (second)** | `resolve` only, **no trait dispatch** → answers `false` where the first answers `true` on a trait call |
+| `drop_insertion/program/callee_returns.rs:160` `hands_over` | **D** (call result fresh) | resolves through trait dispatch |
 | `launch_result/awaited.rs:103` `hands_over` | D (future) | distinct question, same name |
 | `drop_insertion/bindings/call_moves.rs`, `MovedLocals` | **D** moves | |
 | `hir_checks/ownership/receiver_move.rs`, `closeable_check.rs`, `borrow_escape.rs` | **D (checks)** | user-facing use-after-move, independent walks |
 | `payload_binder_move.rs`, `own_arg_temps.rs`, `arg_owner.rs` | D (rewrites) | |
 | `flag_candidates.rs:214`, `walker_ops.rs:348`, `acquisition.rs:82`, `reclaim_proof.rs:201`, `whole_values.rs:194`, `disqualifier.rs:84`, `elem_ownership.rs:291`, `returns_fresh.rs:307` | R `hands_over` | |
 
-**Duplicates.** `object_sharing/source.rs:74` is a confirmed second decider of
-"the caller solely owns this call's result", narrower than the first.
+**Duplicates.** The second decider named here (`object_sharing/source.rs`, a `resolve` with no trait
+dispatch) is closed by step 2 (`e05312a5d`): `object_sharing/source.rs:61` calls `CalleeReturns::hands_over`.
 
 ### q5 — does this class own this field's payload?
 
 | Site | Role | Note |
 |---|---|---|
-| `drop_insertion/fields/field_plan.rs:503` `FieldPlan::build` | **D** engine | |
-| `drop_insertion/fields/enum_field_owners.rs:63` | **D #1** (before transforms, from synth_dtor) | publishes `released_enum_fields` |
+| `drop_insertion/fields/field_plan.rs:177` `FieldPlan::build` | **D** engine | |
 | `drop_insertion/program/program_facts.rs:164` | **D #2** (inside drop_insertion) | cross-checked against the claim; refuses on a second holder |
-| `hir_builder/synth_dtor/mod.rs:93-125` | R #1, writes `released_enum_fields` | also `owned_string_fields`, `CleanMoveIns`, `shared_slots` |
 | `drop_insertion/elements/element_reclaim.rs:192` `owns_field` | R | |
 | `FieldElementOwners::of` (`program_facts.rs:172`) | D (elements) | parallel plan for element slots |
 
-**Duplicates.** Two solves of one plan at two pipeline points, guarded by a
-one-directional check (claim ⊆ second solve's sole holders). The reverse
+**Duplicates.** Closed by step 11 (§0.D): one solve, verified both ways by `TeardownClaims`. Before it,
+two solves of one plan at two pipeline points were guarded by a one-directional check (claim ⊆ second solve's sole holders). The reverse
 direction (second solve releases what no destructor tears down) is unchecked.
 
 ### Count
@@ -1088,11 +988,11 @@ direction (second solve releases what no destructor tears down) is unchecked.
 | q1 argument | 2 variants chosen by ~20 readers | 1 (sync/async choice at the reader) |
 | q2 tier | 3 sequential tier deciders | 0 divergent, 1 spelling reader |
 | q3 release | 7 independent deciders, 1 in codegen | 1 (codegen-assembled unwind release) |
-| q4 sole owner | 2 `hands_over` | 1 (`object_sharing` narrower) |
-| q5 field | 2 `FieldPlan::build` | 1 (one-way cross-check) |
+| q4 sole owner | 2 `hands_over` | 0 (closed by step 2) |
+| q5 field | 2 `FieldPlan::build` | 0 (closed by step 11) |
 
-Six duplicate pairs; the three that matter first are the q1 receiver, the q4
-`hands_over`, and the codegen-assembled unwind release.
+Six duplicate pairs when this inventory was written. Steps 2 (q4), 4 (q1 receiver) and 7
+(codegen-assembled unwind release) have since closed three of them; see the migration table.
 
 ---
 
@@ -1189,7 +1089,6 @@ injected as a closure — the kernel owns the fixpoint, sema owns the walk.
 | `axle_hir_facts::ownership::param::self_contained` (walk only) | `RetentionTable` | the fixpoint loop |
 | `axle_hir_facts::ownership::retention::OwnershipFacts` | argument `Retention` per `(fn, param)` | `retains_arg` / `retains_arg_async` pair |
 | `escape/stamp.rs` | `SiteFacts.escape` | unchanged writer of `AllocEscape` |
-| new `hir_analyses/memory/release_owner.rs` | `SiteFacts` → `decide` → stamp | the codegen assembly in `heap.rs:319` |
 | `drop_insertion` | files against `DecisionTable` and the ledger | its private flag / handover choices become departures |
 | `FieldPlan::build` | `FieldClaims` | one solve, then verify |
 
@@ -1242,7 +1141,9 @@ are the only write (CONV-040); `axle_internal_lint`'s
 
 ### 3.7 Verifier
 
-`hir_checks::release_owner_total` (a `Verify` row after `drop_insertion`):
+Planned as `hir_checks::release_owner_total` (a `Verify` row after `drop_insertion`). Built instead
+inside `drop_insertion` (0.E): the table is closed there, and the function does not exist at `HEAD`.
+The findings table is the planned one; the realised severities are in 0.E.
 
 | Finding | Severity |
 |---|---|
@@ -1270,10 +1171,10 @@ Each step lands alone with the corpus green and names the duplicate it removes.
 | 4 | `OwnershipFacts::allocation_may_park_receiver` and codegen `keeps_no_receiver` read the field; delete `ctor_self_containment` and `HirProgram::self_contained_ctors` (+ fingerprint, fact_doors). | q1 receiver: 4 computations → 1 |
 | 5 ✗ | Dropped. The 37 readers ask two different questions, not one question in two variants: *does the callee take over the release* (`retains_arg`: an `own` parameter or a parking body) and *does the storage outlive the call expression* (`retains_arg_async`: a coroutine frame captures it). Each reader asks the one it needs; two combine both on purpose (`call_moves`, `lent_launch::async_frame_borrows`). Open doubt, no repro: `elem_disqualifier` and `reclaim_lends` read "lent for the call" with the sync answer although an async callee reads until the `await`; an element passed to an `async fn` and overwritten before the `await` ran correct and balanced. | — |
 | 6 ✅ | Kernel `ReleaseOwner`, `SiteFacts`, `decide`, `DecisionTable`. Unit tests only. | — |
-| 7 | `verdict/release.rs` on alloc payloads; `release_owner` pass stamps only the **unwind** owner; codegen `heap.rs:319` reads it; `BlockOwner` derives from it. | q3 codegen-assembled unwind release |
-| 8 | `release_owner` stamps the **normal** owner; `drop_insertion/walk/decl.rs:337` and `branch_owner.rs:102` read `ReleaseOwner` instead of `HeapAlloc + is_confined`. | q2/q3 spelling reader (Heap-tier only) |
-| 9 | Drop flags and handover become `Departures` fed to `decide`; `flag_candidates` keeps the *proof*, not the decision. | q3 flag decider keyed on `let` |
-| 10 | Verifier `release_owner_total` as a `Verify` row. | q3 silent default |
+| 7 ✅ | Landed differently: the unwind owner is stamped as `HirFunction::unwind_owner` by the `drop_insertion` prologue (`program/unwind_owners.rs`), not on `verdict/release.rs` (absent at `HEAD`); codegen `read/function.rs` and `alloc/abandoned.rs` transcribe it. | q3 codegen-assembled unwind release |
+| 8 ✅ | `release_owner` stamps the **normal** owner (realised as the `drop_insertion` decision table, 0.C); `drop_insertion/walk/decl.rs:337` and `branch_owner.rs:102` read `ReleaseOwner` instead of `HeapAlloc + is_confined`. | q2/q3 spelling reader (Heap-tier only) |
+| 9 ✅ | Drop flags and handover become `Departures` fed to `decide`; `flag_candidates` keeps the *proof*, not the decision. | q3 flag decider keyed on `let` |
+| 10 ✅ | Verifier closed inside `drop_insertion` (0.E), not as a `Verify` row. | q3 silent default |
 | 11 | `FieldClaims`: synth_dtor's solve is the only one; drop_insertion verifies both directions instead of re-solving; `released_enum_fields` → `released_fields`. **Replaced by §0.D (11a–11d): the late solve is the only one.** | q5 second `FieldPlan::build` |
 
 Steps 2, 4, 7, 11 each remove a confirmed divergent pair and can be ordered by
@@ -1284,7 +1185,11 @@ for non-enum fields; it needs the claim widened first.
 
 ## 5. Test plan
 
-### 5.1 Kernel engines (`axle_sema_kernel/src/ownership/decide/tests.rs`)
+### 5.1 Kernel engines (`axle_sema_kernel/src/ownership/decide/tests/`)
+
+Every name below exists at `HEAD` in `decide/tests/` (`rules.rs`, `retention.rs`, `table.rs`, `claims.rs`)
+(`git grep`, 2026-11-29), except the one marked in its row. The retention-table tests are
+`test_retention_table_*`; the decide tests are `test_decide_*`.
 
 | Test | Locks |
 |---|---|
@@ -1306,9 +1211,12 @@ for non-enum fields; it needs the claim widened first.
 | `test_decision_table_close_lists_unproven_and_missing` | floor |
 | `test_field_claims_claimed_not_sole_refused` | q5, direction 1 |
 | `test_field_claims_sole_not_torn_down_refused` | q5, direction 2 |
-| `test_decide_every_site_facts_combination_yields_one_owner` | exhaustive product over `Escape × Option<Retention> × Departures` shapes |
+| `test_decide_every_enumerated_site_shape_yields_one_owner` | exhaustive product over the site shapes (named in the design as `..._every_site_facts_combination_...`) |
 
 ### 5.2 Sema adapters
+
+Status 2026-11-29: none of these names exists at `HEAD`; the adapters they name were built under
+other files (`hir_passes/memory/retention.rs`, `drop_insertion/decision/`). Open, see Limits.
 
 | Test | Where |
 |---|---|
@@ -1327,6 +1235,10 @@ for non-enum fields; it needs the claim widened first.
 
 ### 5.3 Cross-checks over the corpus (`axle_sema/tests/ownership_agreement.rs`)
 
+Status 2026-11-29: `ownership_agreement.rs` holds only `test_corpus_dtor_enum_teardown_equals_final_plan`
+at `HEAD`. The storage projection guard is `storage_agreement.rs::test_corpus_storage_projections_*`.
+The other rows are not written. Open, see Limits.
+
 | Test | Property |
 |---|---|
 | `test_corpus_escape_confined_implies_receiver_not_parked` | every `Confined` `new C(..)` has a ctor whose `receiver_retention != Kept` |
@@ -1339,6 +1251,10 @@ Each corpus test carries a non-vacuity floor (at least N sites inspected).
 
 ### 5.4 Samples (`tests/samples/compile_pass/memory/`)
 
+Status 2026-11-29: none of the five planned samples exists at `HEAD` under these names. The
+samples the migration did write are listed in the sections above (`owned_enum_field_*`,
+`alias_set_*`, `dropped_value_then_stored_releases_each_value`). Open, see Limits.
+
 | Sample | `EXPECTED_EXIT` and alloc balance |
 |---|---|
 | `ctor_parks_self_raises.axle` | no free of a stack pointer; leak declared |
@@ -1348,3 +1264,25 @@ Each corpus test carries a non-vacuity floor (at least N sites inspected).
 | `trait_call_result_shared.axle` | balanced, the `object_sharing` divergence |
 
 Every test must be seen red with its step reverted (CLAUDE.md rule 10).
+
+## Limits / Uncabled
+
+State at `main` on 2026-11-29. Ledger ids are the entries that hold each item.
+
+| Item | State | Where it would plug in | Ledger |
+|---|---|---|---|
+| Call result that may alias: a `ReturnedStorage::Param { index }` verdict, so the result is filed in the argument's backing | Not started | `drop_insertion/program/callee_returns.rs`, `drop_insertion/program/returns_fresh.rs` | §696 |
+| `async fn` binding: the drop flag as a coroutine-frame field (0.B item 4) | Not started | `drop_insertion/bindings/flag_candidates`, the coroutine lowering | §696 |
+| `share` under a condition; `drop` in a `defer` of a reassigned name (the §482 residue) | Not finished | `drop_insertion/bindings/flagged_stores.rs`, `drop_insertion/reclaim/` | §915 |
+| `AnyInput` results of a call (needs a runtime identity) | Not started | `ResultAlias::AnyInput`, `axle_sema_kernel/src/ownership/decide/result_alias.rs` | §696 |
+| Element passed to an `async fn` and read until its `await`, judged by the sync `retains_arg` (0.B open doubt, step 5 table) | Not finished | `drop_insertion/elements/elem_disqualifier.rs`, `elements/reclaim_lends.rs` | §916 |
+| `FieldWriters` counts a release of the holder while an accessor view lives (G.2 step G2a, UNSURE) | Not finished | `drop_insertion/fields/field_writers.rs` | §917 |
+| Carried generic bodies as holders (0.D.7: whether `iter_user_functions` includes them) | Not finished | `crates/0-base/axle_hir/src/program/query/function_scan.rs` and the field-plan solve | §918 |
+| Counted release: `refcount_balance` and the `SharingLedger` are not reconciled with a `Counted` verdict (G.5 item 6) | Not finished | `SharingLedger` (`axle_sema_kernel::ownership`, read in `drop_insertion/fields/whole_values.rs`), the refcount-balance pass | §919 |
+| Corpus, adapter and sample guards of §5.2 to §5.4 (none of their names is at `HEAD`) | Not started | `axle_sema/tests/ownership_agreement.rs`, `tests/samples/compile_pass/memory/` | §919 |
+| G.5 deciders outside the centre: Escape::Displaced producers (items 1 to 3 partly built), element reclaim, task-side release, join and thread-result release, string reclaim, destructor field teardown | Not finished | `drop_insertion/decision/facts.rs`, the sites named in 0.G | §716 |
+| `CountVerdict` per refcount count site; `FieldReleases` computed once; the `(spawn, argument)` key for `ArgHandover`; one launch-result table (`CountVerdict` has no hit at `HEAD`) | Not started | `drop_insertion/`, the `launch_result/` module | §716 |
+| `CleanMoveIns` computed early and late | Not finished | `axle_hir_facts/src/ownership/clean_move_ins.rs` | §753 |
+| A getter returning a field of its receiver leaks the receiver at `-O 0` (the `PartOf` verdict is unsafe as planned) | Not started | `drop_insertion/walk/exit_retention.rs`, the `ResultAlias` solve | §772 |
+| Archives shipped without `std` (own campaign) | Not started | `runtime-conversion` ledger zone | §757 |
+| Net test flake: the closed-port test races another test that takes the port | Not finished | the tooling test suite | §771 |

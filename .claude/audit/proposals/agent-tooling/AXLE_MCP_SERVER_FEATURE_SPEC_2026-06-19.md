@@ -1,110 +1,63 @@
-# Axle MCP Server — reste de la spécification
+# Axle MCP Server — the rest of the specification
 
-> **Statut vérifié le 14 septembre 2026.** Le serveur existe
-> (`crates/7-dev/axle_mcp`, catalogue publié par `tools::list_json`) et couvre le cœur ;
-> A3 (honnêteté de toolchain, `blame`) et A4 (plafond de sortie, timeout, bac à
-> sable) sont **construits**. A2 — l'empreinte déterministe — ne l'est pas, et tout ce qui en
-> dépend non plus. §4 a été réécrit : sa moitié CLI tient, sa conclusion sur le
-> re-parsing de texte humain était fausse.
+> **Status checked on 14 September 2026.** The server exists (`crates/7-dev/axle_mcp`, catalogue published by `tools::list_json`) and covers the core; A3 (toolchain honesty, `blame`) and A4 (output ceiling, timeout, sandbox) are **built**. A2 — the deterministic fingerprint — is not, and nothing that depends on it is either. §4 was rewritten: its CLI half holds, its conclusion about re-parsing human text was wrong.
 
+> **Original spec**: 19 June 2026. **Pruning**: 9 August 2026 — what is built has been removed; the contract of what runs is the code (`crates/7-dev/axle_mcp/`) plus the tool descriptions the server publishes, not this spec.
 
-> **Spec d'origine** : 19 juin 2026. **Élagage** : 9 août 2026 — ce qui est construit
-> a été retiré ; le contrat de ce qui tourne est le code (`crates/7-dev/axle_mcp/`)
-> plus les descriptions d'outils que le serveur publie, pas cette spec.
+> Last review: 2026-11-29
 
-Le serveur existe et couvre le cœur du plan : les familles `health`, `sandbox`,
-`compile` et `ir` tournent, sous des noms plats (`axle_hir` plutôt que `ir.hir`).
-Ce fichier ne garde que ce qui n'est pas construit, et les axiomes qui n'ont pas
-encore de mécanisme.
+The server exists and covers the core of the plan: the families `health`, `sandbox`, `compile` and `ir` run, under flat names (`axle_hir` rather than `ir.hir`). This file keeps only what is not built, and the axioms that have no mechanism yet.
 
 ---
 
-## Ce qui gouverne, et ce qui le garde aujourd'hui
+## What governs, and what guards it today
 
-Les axiomes de la spec ne sont pas tous devenus du code. Deux le sont :
+Not all the axioms of the spec have become code. Two have:
 
-- **A3 — honnêteté de la toolchain.** C'est la partie qui compte le plus et elle est
-  livrée : `error_model.rs` classe chaque échec en `TOOLCHAIN` / `DOMAIN` / `TOOL`,
-  avec le `blame` qui va avec. Un `cargo` cassé ou une stdlib périmée ne peut plus
-  être présenté à l'agent comme « ton code Axle est faux » — c'est ce qui lui évite
-  vingt tours à déboguer du code juste.
-- **A4 — bornes dures.** `exec.rs` plafonne la sortie (256 KiB) et impose un timeout
-  par défaut ; le bac à sable vit sous le répertoire temporaire de l'OS et aucune
-  écriture n'en sort.
+- **A3 — toolchain honesty.** This is the part that matters most, and it is delivered: `error_model.rs` classifies each failure as `TOOLCHAIN` / `DOMAIN` / `TOOL`, with the `blame` that goes with it. A broken `cargo` or a stale stdlib can no longer be presented to the agent as "your Axle code is wrong" — which spares it twenty turns debugging correct code.
+- **A4 — hard bounds.** `exec.rs` caps the output (256 KiB) and imposes a default timeout; the sandbox lives under the OS temporary directory and no write leaves it.
 
-Deux ne le sont pas, et c'est là que le reste du travail se trouve.
+Two have not, and that is where the rest of the work lies.
 
-## 1. A2 — l'empreinte déterministe, et tout ce qui en dépend
+## 1. A2 — the deterministic fingerprint, and everything that depends on it
 
-L'enveloppe publie `verdict`, `summary` et `truncated` ; elle ne publie **pas** de
-`fingerprint`. Sans empreinte stable de `(entrée normalisée + version du compilateur)`,
-trois choses annoncées restent impossibles :
+The envelope publishes `verdict`, `summary` and `truncated`; it does **not** publish a `fingerprint`. Without a stable fingerprint of `(normalised input + compiler version)`, three announced things remain impossible:
 
-- **Le garde anti-boucle** (`flow.guard`) : détecter qu'un agent réémet le même appel
-  à l'identique suppose de pouvoir dire que c'est le même appel.
-- **Le cache adressé par contenu** : la clé, c'est l'empreinte. Et sa règle
-  d'invalidation est la vraie valeur — `compiler_version = hash(binaire + métadonnée
-  stdlib)`, de sorte qu'un rebuild du compilateur périme le cache. Sans elle, un cache
-  servirait du vieil IR après un changement de passe, ce qui est pire que pas de cache.
-- **L'écriture conditionnelle** (`expect_fingerprint`) sur les outils mutants.
+- **The anti-loop guard** (`flow.guard`): detecting that an agent re-emits the same call unchanged presupposes being able to say that it is the same call.
+- **The content-addressed cache**: the key is the fingerprint. Its invalidation rule is the real value — `compiler_version = hash(binary + stdlib metadata)`, so that a rebuild of the compiler makes the cache stale. Without it, a cache would serve old IR after a change of pass, which is worse than no cache.
+- **The conditional write** (`expect_fingerprint`) on the mutating tools.
 
-Note : le dépôt a depuis un mécanisme voisin et éprouvé côté stdlib — le stamp de
-contenu `STDLIB_SOURCE_FINGERPRINT` vérifié au démarrage du CLI. La brique existe,
-elle n'est pas câblée dans l'enveloppe MCP.
+Note: the repository has since a neighbouring, proven mechanism on the stdlib side — the content stamp `STDLIB_SOURCE_FINGERPRINT`, checked at CLI startup. The building block exists; it is not wired into the MCP envelope.
 
-## 2. Les paramètres de lecture communs
+## 2. The common read parameters
 
-`budget` existe sur quelques outils. `format` (`summary` / `full`), `select`
-(projection de champs), `cursor` (pagination déterministe) et `depth` (résolution des
-références) ne sont pas implémentés. C'est le levier direct de l'axiome A1 — répondre
-un verdict d'abord, les données seulement si on les demande — et sans `select`, un
-outil d'introspection rend soit trop, soit pas assez.
+`budget` exists on a few tools. `format` (`summary` / `full`), `select` (field projection), `cursor` (deterministic pagination) and `depth` (resolution of references) are not implemented. This is the direct lever of axiom A1 — answer a verdict first, the data only if it is asked for — and without `select`, an introspection tool returns either too much or too little.
 
-## 3. Les familles non construites
+## 3. The families not built
 
-Aucun de ces outils n'existe. Ils sont gardés pour l'intention, pas pour le détail
-d'API — celui-ci se re-décidera au moment de construire, contre le tree d'alors.
+None of these tools exists. They are kept for the intent, not for the API detail — the detail will be decided again when they are built, against the tree of that time.
 
-`roadmap.*` / `changelog.*` est sorti du tableau : sa prémisse est morte, pas à
-revoir. Le ledger et le CHANGELOG sont de la prose argumentée par construction
-(CLAUDE.md §5) ; un outil qui les éditerait mécaniquement produirait des entrées
-sans le pourquoi, qui est ce qui leur donne leur valeur. Une ligne gardée pour
-dire « ne pas construire ça » est une décision, et les décisions sont recensées
-dans [`../../decisions/README.md`](../../decisions/README.md).
+`roadmap.*` / `changelog.*` has left the table: its premise is dead, not to be reviewed. The ledger and the CHANGELOG are argued prose by construction (CLAUDE.md §5); a tool that edited them mechanically would produce entries without the *why*, which is what gives them their value. A line kept to say "do not build that" is a decision, and decisions are listed in [`../../decisions/README.md`](../../decisions/README.md).
 
-| Famille | Intention | Remarque de 2026-08 |
+| Family | Intent | Remark of 2026-08 |
 |---|---|---|
-| `search.*` | recherche distillée (texte, définition, références, « où est-ce géré », codes d'erreur) | le gain visé est réel : remplacer le grep à l'aveugle. `search.def`/`refs` doivent proxifier `axle_lsp`, pas le réimplémenter |
-| `api.*` | découverte de la surface stdlib (recherche, signature, doc) | `axle_doc` génère déjà la référence stdlib depuis les `.axle` — c'est la source à interroger |
-| `docs.*` | lecture des specs `.claude/docs` avec profondeur de référence | la lecture (`read(depth)`, `link_graph`) est le morceau utile ; `write`/`delete` sont à re-décider |
-| `flow.*` | anti-boucle, mémoire de session, checkpoints | dépend de A2 (§1). `flow.guard` est le seul dont l'absence coûte quelque chose aujourd'hui |
-| `test.*` | lancer tests / watchdogs / différentiel O0-vs-O3 | `test.differential` recoupe le harness fuzz `fuzz_roundtrip_source` inscrit au ledger — à faire une fois, pas deux |
+| `search.*` | distilled search (text, definition, references, "where is this handled", error codes) | the targeted gain is real: replacing blind grep. `search.def` / `refs` must proxy `axle_lsp`, not reimplement it |
+| `api.*` | discovery of the stdlib surface (search, signature, doc) | `axle_doc` already generates the stdlib reference from the `.axle` files — it is the source to query |
+| `docs.*` | reading the `.claude/docs` specs with reference depth | reading (`read(depth)`, `link_graph`) is the useful part; `write` / `delete` are to be decided again |
+| `flow.*` | anti-loop, session memory, checkpoints | depends on A2 (§1). `flow.guard` is the only one whose absence costs something today |
+| `test.*` | run tests / watchdogs / the O0-vs-O3 differential | `test.differential` overlaps the fuzz harness `fuzz_roundtrip_source` recorded in the ledger — to be done once, not twice |
 
-## 4. Le pré-requis jamais posé
+## 4. The prerequisite never laid
 
-La spec ouvrait sur `axle --format=json` (diagnostics et `--emit` en JSON) comme
-condition de fiabilité de tout le reste. Côté **CLI** il n'existe toujours pas :
-`axle check` ne prend que `input` / `--target` / `--features`, et `--format json`
-ne vit que sur `axle bench`.
+The spec opened on `axle --format=json` (diagnostics and `--emit` in JSON) as the condition of reliability of everything else. On the **CLI** side it still does not exist: `axle check` takes `input`, `--target`, `--features` and `--deep`, with no JSON output, and `--format json` lives only on `axle bench`.
 
-Mais la conséquence que cette section annonçait est fausse, et il faut la retirer :
-le serveur **ne re-parse aucun texte destiné à un humain**. Il lie le compilateur
-en processus et lit des erreurs typées — `compile/diag.rs` le dit : « the compiler
-hands every phase its errors as data … so the agent never scrapes the ariadne
-stderr frame ». Le seul `Command` du crate lance le binaire *produit*, jamais la
-CLI.
+But the consequence that this section announced is wrong, and must be withdrawn: the server **re-parses no text meant for a human**. It links the compiler in-process and reads typed errors — `compile/diag.rs` says it: "the compiler hands every phase its errors as data … so the agent never scrapes the ariadne stderr frame". The only `Command` of the crate runs the *produced* binary, never the CLI.
 
-Ce qui survit est plus étroit : `axle_hir mode=fn:<name>` découpe le dump
-**texte** de `pretty_hir` par index de liste (`introspect/hir.rs`) et `axle_llvm`
-grep le `.ll` (`introspect/llvm.rs`). C'est du re-découpage de texte, mais de
-sortie compilateur, pas de rapport humain — et ça se corrige **dans le crate**,
-sans aucun drapeau JSON côté CLI. Le bénéficiaire d'un `axle --format=json` est
-donc le scripting et l'intégration éditeur/CI, pas les familles MCP.
+What survives is narrower: `axle_hir mode=fn:<name>` cuts the **text** dump of `pretty_hir` by list index (`introspect/hir.rs`), and `axle_llvm` greps the `.ll` (`introspect/llvm.rs`). This is re-cutting of text, but of compiler output, not of a human report — and it is corrected **in the crate**, with no JSON flag on the CLI. The beneficiary of an `axle --format=json` is therefore scripting and editor / CI integration, not the MCP families.
 
-## 5. Ce qu'il ne faut toujours pas faire
+## 5. What must still not be done
 
-- Ne pas faire matcher le MCP sur des types `axle_hir` internes — passer par une
-  sortie stable du compilateur.
-- Ne pas réimplémenter goto/refs — proxifier `axle_lsp`.
-- Ne pas exposer d'outil non borné.
-- Ne pas confondre `ok` (l'outil a tourné) et `verdict` (le résultat métier).
+- Do not make the MCP match on internal `axle_hir` types — go through a stable output of the compiler.
+- Do not reimplement goto / refs — proxy `axle_lsp`.
+- Do not expose an unbounded tool.
+- Do not confuse `ok` (the tool ran) and `verdict` (the business result).

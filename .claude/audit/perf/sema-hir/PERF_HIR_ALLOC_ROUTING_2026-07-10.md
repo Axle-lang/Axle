@@ -1,144 +1,79 @@
-# Perf HIR — Promotion de tier d'allocation
+# Perf HIR — Allocation tier promotion
+
+> Last review: 2026-11-29
 
 **Lens:** perf
-**Périmètre:** `hir_passes/escape/{collector/, promoter.rs, arena/, seal.rs,
-owned_stack.rs, origin.rs, strategy.rs}`, `hir_analyses/alloc_routing/`,
-`axle_hir_facts/src/ownership/retention.rs`
+**Scope:** `hir_passes/memory/escape/` (`collector/`, `arena/`, `seal.rs`, `owned_stack`, `origin.rs`), `hir_analyses/memory/alloc_routing/`, `axle_hir_facts/src/ownership/retention.rs`
 
-> Une promotion fausse = use-after-free / use-after-reset. Chaque finding
-> cite la garde de soundness qu'il ne faut **pas** retirer.
+> A false promotion = use-after-free / use-after-reset. Each finding
+> cites the soundness guard that must **not** be removed.
 
 ---
 
 ## Structure
 
-La résolution d'ownership de callee vit dans
-`axle_hir_facts/src/ownership/retention.rs` (`OwnershipFacts`) : lire
-`OwnershipFacts::resolve` (`:148`) / `retains_arg` (`:166`) /
-`retains_arg_async` (`:198`).
+Callee ownership resolution lives in `axle_hir_facts/src/ownership/retention.rs` (`OwnershipFacts`): read `OwnershipFacts::resolve` (`retention.rs:219`) / `retains_arg` / `retains_arg_async` (`retention/kept.rs:185`, `:192`).
 
 ---
 
-## État par finding
+## Status per finding
 
-| # | Finding | État |
+| # | Finding | State |
 |---|---|---|
-| F2 | Asymétrie collecteur stack ↔ walker arène | **OUVERT, L** — forme littérale refusée, alternative bornée cadrée |
-| F4 | Branches de conditionnel toujours escaping | **CONSERVATEUR VOULU** |
-| F5 | `NewArray` jamais arène-promu | **REFUSÉ** — pas de tier array-arène en codegen |
-| F6 | `ArrayRepeat` fill non byte-réplicable | **BLOQUÉ** — dépendance codegen |
-| F7 | Builtins retiennent tout | **DIFFÉRÉ** — hors périmètre (`OwnershipFacts`) |
-| F8 | La passe arène saute les lambdas | **BLOQUÉ** — analyse de capture absente |
-| F9 | `SharedAlloc` → owned | **REFUSÉ** — risque UAF |
+| F2 | Asymmetry between the stack collector and the arena walker | **OPEN, L** — literal form refused, bounded alternative framed |
+| F4 | Conditional branches always escaping | **CONSERVATIVE BY DESIGN** |
+| F5 | `NewArray` never arena-promoted | **REFUSED** — no array-arena tier in codegen |
+| F6 | `ArrayRepeat` fill not byte-replicable | **BLOCKED** — codegen dependency |
+| F7 | Builtins retain everything | **DEFERRED** — out of scope (`OwnershipFacts`) |
+| F8 | The arena pass skips lambdas | **BLOCKED** — capture analysis absent |
+| F9 | `SharedAlloc` → owned | **REFUSED** — UAF risk |
 
 ---
 
-## F2 — le gros morceau structurel
+## F2 — the big structural piece
 
-Un fixpoint **est** désormais partagé, mais ce n'est pas celui du finding.
-`escape/seal.rs` est « the one escape-propagation fixpoint, shared by both
-promotion stages » (`:1`, `seal` `:69`, moteur `propagate_bounded` `:16`) : il
-ferme les arêtes de **réassignation** (`q = p` blanchit une valeur dans un slot
-que l'`OriginMap`, qui n'enregistre que l'origine au `let`, ne voit pas), et le
-collecteur stack lui délègue explicitement cette clôture
-(`collector/mod.rs:10-11`).
+A fixpoint **is** now shared, but it is not the one the finding names. `escape/seal.rs` is "the one escape-propagation fixpoint, shared by both promotion stages" (`:1`, `seal` at `:75`, engine `propagate_bounded` in `axle_sema_kernel/src/dataflow/worklist/sets.rs:43`, called at `:105`): it closes the **reassignment** edges (`q = p` whitens a value into a slot that the `OriginMap`, which records the origin only at the `let`, does not see), and the stack collector explicitly delegates that closure to it (`collector/mod.rs:10-11`).
 
-Ce qui reste asymétrique est le suivi de **durée de vie du conteneur**. Le
-**collecteur stack** (`EscapeCollector`) marque escaping toute valeur entrant
-dans un agrégat, sans aucun suivi du conteneur. Le **walker arène**
-(`FrameWalker`, `arena/escape.rs:39`) est nettement plus fin : il construit un
-graphe d'arêtes `held_by_alloc` (`:45`) / `held_by_local` (`:49`) via
-`place_child` (`:166`) et `add_alloc_dep` (`:196`), et ces deux tables
-n'existent **que** dans `arena/escape.rs`.
+What remains asymmetric is the tracking of the **container's lifetime**. The **stack collector** (`EscapeCollector`) marks as escaping every value entering an aggregate, with no tracking of the container. The **arena walker** (`FrameWalker`, `hir_passes/memory/escape/arena/frame_escape/walker.rs:18`) is much finer: it builds a graph of edges `held_by_alloc` (`walker.rs:25`) / `held_by_local` via `place_child` (`walker.rs:226`) and `add_alloc_dep` (`walker.rs:252`), and these two tables exist **only** in the arena walker.
 
-Comme le stack tourne **avant** l'arène (`escape/mod.rs:123
-promote_stack_allocations` puis `:171 promote_arena_allocations`), une alloc
-dont le conteneur est lui-même stack-promouvable ne descend **jamais** en
-stack : elle atterrit au mieux en arène. Structurel.
+As the stack pass runs **before** the arena pass (`escape/mod.rs:195` `promote_stack_allocations`, then `arena/mod.rs:63` `promote_arena_allocations`), an allocation whose container is itself stack-promotable never descends to the stack: at best it lands in the arena. Structural.
 
-Le fix a été cadré et la forme littérale **refusée** :
-[`../../../ideas/alloc-routing-f2-unify-design.md`](../../../ideas/alloc-routing-f2-unify-design.md)
-conclut **NO-GO** sur « un seul fixpoint held-by-container unifié » — un verdict
-d'escape unique ne peut pas choisir le tier, il jette exactement l'information
-dont la séparation stack/arène a besoin (§7.1, argument §242-245). L'alternative
-retenue est **bornée** (§7.2) : généraliser `owned_stack` et **garder les deux
-fixpoints séparés**, en relisant `held_by_alloc` en lecture seule sans changer
-son verdict. Rien n'est implémenté ; la passe compte aujourd'hui trois étages
-(stack / `owned_stack` / arène).
+The fix was framed and the literal form **refused**: [`../../../ideas/alloc-routing-f2-unify-design.md`](../../../ideas/alloc-routing-f2-unify-design.md) concludes **NO-GO** on "one unified held-by-container fixpoint" — a single escape verdict cannot choose the tier; it discards exactly the information the stack/arena separation needs (§7.1, argument at lines 242-245). The retained alternative is **bounded** (§7.2): generalise `owned_stack` and **keep the two fixpoints separate**, reading `held_by_alloc` read-only without changing its verdict. Nothing is implemented; the pass currently has three stages (stack / `owned_stack` / arena).
 
-Gardes à préserver mot pour mot : `is_heap_owned_object` force le heap
-(`arena/frame_util.rs:12`) ; conteneur d'origine inconnue ⇒ escaping ;
-`EnumCtor` / `ShareOwned` / `Spawn` toujours escaping.
+Guards to preserve word for word: `is_heap_owned_object` forces the heap (`axle_hir/src/ty/peel.rs:99`); a container of unknown origin ⇒ escaping; `EnumCtor` / `ShareOwned` / `Spawn` always escaping.
 
-## F4 — conservateur voulu, pas un manque
+## F4 — conservative by design, not a gap
 
-Le classifieur unique `for_each_branch`
-(`axle_hir/src/expr/project.rs:198` — il visite chaque branche de `Ternary`,
-chaque corps d'arm de `Match` / `MatchType`, et les deux côtés d'un
-`NullCoalesce`) marque **inconditionnellement** escaping toutes les branches
-d'un conditionnel-valeur. Ce n'est **pas** à
-assouplir : l'`OriginMap` ne peut pas représenter une liaison à deux origines,
-donc un « à moitié arénifié » exposerait un use-after-return. Sur-approximation
-obligatoire — si *l'une* des branches ou le résultat échappe, **toutes**
-restent heap. Le marquage inconditionnel actuel **est** la garde anti
-use-after-return ; il reste en place volontairement.
+The single classifier `for_each_branch` (`axle_hir/src/expr/project.rs:261` — it visits each branch of `Ternary`, each arm body of `Match` / `MatchType`, and both sides of a `NullCoalesce`) marks **unconditionally** escaping every branch of a value-conditional. It is **not** to be relaxed: the `OriginMap` cannot represent a binding with two origins, so a "half-arena" result would expose a use-after-return. The over-approximation is mandatory — if *one* of the branches or the result escapes, **all** stay on the heap. The present unconditional marking **is** the anti-use-after-return guard; it stays in place on purpose.
 
 ---
 
-## Refusés
+## Refused
 
-**F5 — ne PAS stamper `ArenaBump` sur un `NewArray`.** Le codegen n'a **pas**
-de tier array-arène : `aggregates/array/repeat.rs:103-109` hard-error sur
-`HirAllocStrategy::ArenaBump` (avec `SharedAlloc`), verrouillé par test. Router
-un `NewArray` vers l'arène côté sema produirait un miscompile et violerait
-« sema décide, codegen transcrit ». `decide_new_array`
-(`hir_analyses/alloc_routing/strategy.rs:307`) route donc `LibcMalloc` /
-`HugeAlloc` — jamais arène. Fermé tant qu'un tier array-arène n'existe pas côté codegen.
+**F5 — do NOT stamp `ArenaBump` on a `NewArray`.** Codegen has **no** array-arena tier: `aggregates/array/repeat.rs:155` hard-errors on `HirAllocStrategy::ArenaBump` (together with `SharedAlloc`), locked by a test. Routing a `NewArray` to the arena on the sema side would produce a miscompile and would violate "sema decides, codegen transcribes". `decide_new_array` (`hir_analyses/memory/alloc_routing/strategy.rs:190`) therefore routes `LibcMalloc` / `HugeAlloc` — never arena. Closed as long as no array-arena tier exists on the codegen side.
 
-**F9 — ne PAS implémenter.** L'escape est explicitement function-local.
-Downgrader un `shared` sur une vue locale casserait le refcount dès qu'un
-alias hors-vue existe (double-free / UAF). Classé non recommandé.
+**F9 — do NOT implement.** Escape is explicitly function-local. Downgrading a `shared` on a local view would break the refcount as soon as an alias outside the view exists (double-free / UAF). Classed not recommended.
 
-## Bloqués / différés
+## Blocked / deferred
 
-**F6.** La voie stack n'émet qu'un `@llvm.memset` ; sema ne peut stamper
-`StackAlloca` sur un fill non byte-réplicable que si le lowering array sait
-remplir autrement. La garde `byte_replicable_fill_byte` (`strategy.rs`) est
-précisément là pour que sema et codegen s'accordent. **Dépendance codegen dure.**
+**F6.** The stack path only emits an `@llvm.memset`; sema can stamp `StackAlloca` on a non-byte-replicable fill only if the array lowering can fill otherwise. The guard `byte_replicable_fill_byte` (`strategy.rs:65`) is precisely there so that sema and codegen agree. **Hard codegen dependency.**
 
-**F7 — différé, hors périmètre.** La rétention des builtins vit dans
-`axle_hir_facts::ownership::retention::OwnershipFacts`, hors du périmètre
-alloc-routing.
-Affaiblir une retention-fact est un risque UAF ; le gain est marginal. Laissé
-en l'état.
+**F7 — deferred, out of scope.** Builtin retention lives in `axle_hir_facts::ownership::retention::OwnershipFacts`, outside the alloc-routing scope. Weakening a retention fact is a UAF risk; the gain is marginal. Left as it is.
 
-**F8.** La capture de lambda est opaque ; toute valeur potentiellement
-capturée doit rester heap. Exige une vraie analyse de capture.
+**F8.** The lambda capture is opaque; any value that may be captured must stay on the heap. Requires a real capture analysis.
 
 ---
 
-## Garde-fous — présents
+## Guards — present
 
-`is_heap_owned_object` (`arena/frame_util.rs:12`) ; `promoter.rs` skip
-stdlib-handle (`:32`, `:100`, via `stdlib_handle_classes`) ; `arena/promote.rs`
-skip classes à dtor — désormais par `ClassFacts::dtor` / la table `teardown`
-(`arena/promote.rs:86`, rationale du remplacement de l'ancien bit `has_dtor`
-`:66-77`) ; skip `is_async` / `is_native` / `carried_body` (`arena/mod.rs:84`) ;
-`ShareOwned` (`arena/escape.rs:478`) / `EnumCtor` (`:430`) / `spawn`
-(`:457-460`) escaping ; l'unique fixpoint `seal` (`escape/seal.rs:69`) ;
-`byte_replicable_fill_byte` (`hir_analyses/alloc_routing/strategy.rs:164`) ;
-`arg_to_async_borrowed_param_stays_heap` (le test, `arena/mod.rs:343` +
-`escape/tests.rs:329`). La table `ctor_ownership` (construite par
-`build_ctor_ownership`, `arena/mod.rs:397`) + `ctor_retains_arg` alimentent
-`place_ctor_arg` (`arena/escape.rs:181`, appelé `:403`, consultation du fait
-`:188`) : `mark_frame` (`:115`) seulement si le paramètre du constructeur est
-`own`, sinon l'argument est rattaché à son conteneur.
+`is_heap_owned_object` (`axle_hir/src/ty/peel.rs:99`); the `promoter.rs` skip of stdlib handles (via `stdlib_handle_classes`); the `arena/promote.rs` skip of classes with a destructor — now through `ClassFacts::dtor` / the `teardown` table (rationale of the replacement of the former `has_dtor` bit in the same file); skip of `is_async` / `is_native` / `carried_body` (`arena/mod.rs`); `ShareOwned` / `EnumCtor` / `spawn` escaping in the arena escape visitor (`arena/frame_escape/`); the sole fixpoint `seal` (`escape/seal.rs:75`); `byte_replicable_fill_byte` (`hir_analyses/memory/alloc_routing/strategy.rs:65`); the test `arg_to_async_borrowed_param_stays_heap` (`arena/mod.rs:348`). The `ConstructorArgument::retains()` verdict feeds `place_ctor_arg` (`walker.rs:243`): `mark_frame` (`walker.rs:147`) applies only if the constructor parameter is `own`, otherwise the argument is attached to its container.
 
 ---
 
-## Ordre d'attaque restant
+## Limits / Uncabled
 
-1. **F2** (L) — le seul vrai gain structurel restant (arène→stack généralisé),
-   à mener sous la forme **bornée** du design (généraliser `owned_stack`, garder
-   les deux fixpoints séparés), la fusion littérale étant refusée.
-2. **F6** (bloqué codegen), **F8** (bloqué capture), **F7** (différé).
+| Item | State | Where it would plug in | Ledger |
+|---|---|---|---|
+| F2 bounded alternative: `owned_stack` generalised, two fixpoints kept, `held_by_alloc` read-only | Not started | `hir_passes/memory/escape/owned_stack.rs`, reading `held_by_alloc` (`arena/frame_escape/walker.rs`) | §935 |
+| F6 stack path for a non-byte-replicable fill | Not started (codegen dependency) | `hir_analyses/memory/alloc_routing/strategy.rs` (`byte_replicable_fill_byte`) and the array lowering in codegen | §936 |
+| F8 arena promotion across lambda bodies | Not started (capture analysis absent) | the arena walker of `hir_passes/memory/escape/arena/` | §937 |

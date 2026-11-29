@@ -1,76 +1,58 @@
-# 01 — Constat : ce qu'on sait déjà, ce qui manque
+# 01 — Finding: what we already know, what is missing
 
-## Ce qui existe, par couche
+> Last review: 2026-11-29
 
-| Couche | Pièce | Ce qu'elle donne |
+## What exists, by layer
+
+| Layer | Piece | What it gives |
 |---|---|---|
-| sema | `alloc_routing`, `escape_promote`, `drop_insertion`, `buf_count` / `len_source` / `field_len` | le tier de chaque allocation, sa taille ou son compte quand il est constant, où le bloc est libéré |
-| sema | `value_range`, `relational` (+ interprocédural, entry facts), `loop_bounds_hoist`, noyau d'induction (`Poly`, `Recurrence`) | intervalles, relations `i < n ≤ size`, **formes affines des indices et des nombres d'itérations** |
-| sema | journal de décisions | pour chaque refus, le prémisse manquant et ce qui le lèverait |
-| codegen | attribution IR → nœud HIR | quel nœud a produit quelle valeur SSA (`-O0`) |
-| MCP | `axle_why`, `axle_own`, `axle_facts`, `axle_hir why:`, `axle_llvm`, `axle_matrix`, `axle_trace` | les décisions, les fuites déclarées, les comptes d'IR et de HIR par cellule |
-| runtime | `profile/` : arbre par thread, `calls`, `self_ns`, `alloc`, `live`, `peak` par chemin | la mesure d'exécution par chemin d'appel |
-| runtime | `--alloc-stats` : tally + histogramme des tailles | la distribution globale des tailles demandées |
-| CLI | `axle profile` : rapport coloré + `<n>.cpu.svg` / `<n>.ram.svg` | la lecture humaine |
+| sema | `alloc_routing`, `escape_promote`, `drop_insertion`, `buf_count` / `len_source` / `field_len` | the tier of each allocation, its size or its count when it is constant, where the block is released |
+| sema | `range` (`hir_analyses::bounds::range`), `relational` (+ interprocedural, entry facts), `loop_bounds_hoist`, induction kernel (`Poly`, `Recurrence`) | intervals, relations `i < n ≤ size`, **affine forms of the indices and of the iteration counts** |
+| sema | decision journal | for each refusal, the missing premise and what would lift it |
+| codegen | attribution IR → HIR node | which node produced which SSA value (`-O0`) |
+| MCP | `axle_why`, `axle_own`, `axle_facts`, `axle_hir why:`, `axle_llvm`, `axle_matrix`, `axle_trace` | the decisions, the declared leaks, the IR and HIR counts per cell |
+| runtime | `profile/`: tree per thread, `calls`, `self_ns`, `alloc`, `live`, `peak` per call path | the execution measurement per call path |
+| runtime | `--alloc-stats`: tally + histogram of sizes | the global distribution of requested sizes |
+| CLI | `axle profile`: coloured report + `<n>.cpu.svg` / `<n>.ram.svg` | the human reading |
 
-## Ce qui manque
+## What is missing
 
-### A. Pour la mémoire
+### A. For memory
 
-1. **Aucune plage.** Le compilateur sait qu'un site est `heap` et que son compte est `n`, mais
-   personne ne le multiplie par une borne de boucle, ni ne l'additionne à travers les appels.
-   Le hover LSP de tier (prêt, non construit) s'arrête à l'étiquette.
-2. **Aucune distinction « pic » / « retenu » / « alloué au total » côté statique**, alors
-   que le dynamique les distingue déjà (`peak`, `live`, `alloc`). Les comparer exige les mêmes trois colonnes.
-3. **Le dynamique est aveugle à une moitié des allocations** (§42, §493.1) : arènes,
-   `Shared<T>`, frames de coroutine, piles de tâches. Un « où est passée la RAM » qui oublie
-   `Shared<T>` ment sur les programmes les plus intéressants.
-4. **Pas de temps.** Aucune série « mémoire vive en fonction du temps » : on ne voit ni la
-   montée monotone d'une fuite, ni l'instant du pic, ni qui tenait quoi à cet instant.
-5. **Pas de site.** L'attribution s'arrête à la **fonction**. « `hot()` alloue 400 Mo » ne
-   dit pas lequel de ses six `new`.
+1. **No range.** The compiler knows that a site is `heap` and that its count is `n`, but nobody multiplies it by a loop bound, nor adds it across calls. The LSP tier hover (ready, not built) stops at the label.
+2. **No "peak" / "retained" / "total allocated" distinction on the static side**, whereas the dynamic side already distinguishes them (`peak`, `live`, `alloc`). Comparing them requires the same three columns.
+3. **The dynamic side is blind to half of the allocations** (§42, §493.1): arenas, `Shared<T>`, coroutine frames, task stacks. A "where did the RAM go" that forgets `Shared<T>` lies about the most interesting programs.
+4. **No time.** No "live memory as a function of time" series: one sees neither the monotone climb of a leak, nor the instant of the peak, nor who held what at that instant.
+5. **No site.** The attribution stops at the **function**. "`hot()` allocates 400 MB" does not say which of its six `new`.
 
-### B. Pour le CPU
+### B. For CPU
 
-1. **Seulement du temps mural**, donc bruité et non reproductible. Rien d'exact à citer dans
-   une revue : « 12 % » change d'une exécution à l'autre.
-2. **Pas de compte d'exécution par ligne.** On ne sait pas combien de fois une boucle interne
-   a tourné, ni si la garde de bornes restante est franchie un million de fois.
-3. **Pas de pile à un instant.** Ni « la pile quand la mémoire a franchi 512 Mo », ni la
-   profondeur maximale de récursion, ni les octets de pile native consommés.
-4. **Pas de lien avec l'optimiseur.** Rien ne dit « ce site a coûté N instructions à `-O0` et
-   M à `-O3` » : on lit deux dumps à la main (§307 en témoigne).
+1. **Only wall time**, hence noisy and not reproducible. Nothing exact to quote in a review: "12 %" changes from one run to the next.
+2. **No execution count per line.** One does not know how many times an inner loop ran, nor whether the remaining bounds guard is crossed a million times.
+3. **No stack at an instant.** Neither "the stack when memory crossed 512 MB", nor the maximum recursion depth, nor the native stack bytes consumed.
+4. **No link to the optimiser.** Nothing says "this site cost N instructions at `-O0` and M at `-O3`": one reads two dumps by hand (§307 witnesses it).
 
-### C. Pour un agent
+### C. For an agent
 
-1. **Aucun outil.** §492 : `axle_mcp` n'a rien qui exécute pour mesurer ; `axle_run` ne
-   porte pas les hooks.
-2. **Une sortie faite pour un humain** : couleurs, colonnes alignées sur un terminal, SVG.
-   Pas de sortie machine sur la CLI (§93), pas d'ASCII bornée et déterministe.
-3. **Pas de balayage.** Aucun moyen de demander « comment ça évolue quand `n` croît », ni
-   d'analyser un corps seul avec des entrées choisies.
-4. **Pas de contrôle croisé.** Une analyse statique de coût non sûre ne serait détectée
-   par rien ; une mesure qui sous-compte non plus.
+1. **No tool.** §492: `axle_mcp` has nothing that runs to measure; `axle_run` does not carry the hooks.
+2. **Output made for a human**: colours, columns aligned on a terminal, SVG. No machine output on the CLI (§93), no bounded and deterministic ASCII.
+3. **No sweep.** No way to ask "how does it evolve as `n` grows", nor to analyse a body alone with chosen inputs.
+4. **No cross-check.** An unsafe static cost analysis would be caught by nothing; nor would a measurement that undercounts.
 
-## Ce qu'un agent fait à la place aujourd'hui
+## What an agent does instead today
 
-Il lance `axle build --emit=llvm`, lit quelques centaines de lignes d'IR, compte des `call
-@malloc` à la main, lance `axle build --alloc-stats` et compare deux tallies (valable
-seulement en différentiel, §42), ou parcourt `axle profile` dans un terminal. Chaque étape
-est du texte non borné, non déterministe, et l'agent en tire des **hypothèses**, pas des faits.
+It runs `axle build --emit=llvm`, reads a few hundred lines of IR, counts `call @malloc` by hand, runs `axle build --alloc-stats` and compares two tallies (valid only differentially, §42), or browses `axle profile` in a terminal. Each step is unbounded, non-deterministic text, and the agent draws from it **hypotheses**, not facts.
 
-## Ce que l'IR donne, et ce qu'un listing doit donner **en plus**
+## What the IR gives, and what a listing must give **in addition**
 
-L'IR répond bien à : « quelle instruction exacte est émise », « la boucle est-elle
-vectorisée », « quelle forme a l'appel ». Le listing doit les couvrir par des **comptes**
-(instructions, gardes restantes, `vector.body` présent) et ajouter ce que l'IR n'a pas :
+The IR answers well to: "which exact instruction is emitted", "is the loop vectorised", "what form the call has". The listing must cover these by **counts** (instructions, remaining guards, `vector.body` present) and add what the IR does not have:
 
-| Colonne | IR | Listing annoté |
+| Column | IR | Annotated listing |
 |---|---|---|
-| ligne et colonne source | non | oui, clé primaire |
-| nœud HIR et son genre | non | oui |
-| tier, plage d'octets, vie du bloc | non | oui |
-| raison d'un refus (« garde conservée car… ») | non | oui, du journal |
-| nombre d'exécutions | non | oui, avec le profil |
-| instructions émises à `-O0` / `-O3` | oui, à compter | oui, par nœud |
-| stable d'un niveau d'optimisation à l'autre | non | oui, clé = nœud |
+| source line and column | no | yes, primary key |
+| HIR node and its kind | no | yes |
+| tier, byte range, block lifetime | no | yes |
+| reason for a refusal ("guard kept because…") | no | yes, from the journal |
+| number of executions | no | yes, with the profile |
+| instructions emitted at `-O0` / `-O3` | yes, to count | yes, per node |
+| stable from one optimisation level to the next | no | yes, key = node |

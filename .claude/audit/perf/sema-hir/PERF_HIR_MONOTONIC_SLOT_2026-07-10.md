@@ -1,89 +1,54 @@
 # Perf HIR — Monotonic / slot / uninit
 
+> Last review: 2026-11-29
+
 **Lens:** perf
-**Périmètre:** `hir_passes/{monotonic_break, slot_class, uninit_alloc}/`,
-`hir_analyses/loop_unroll/`
+**Scope:** `hir_passes/loops/monotonic_break/`, `hir_passes/memory/slot_class/`, the unzeroed-allocation pass (`hir_passes/memory/unzeroed_alloc/`), `hir_analyses/loops/loop_unroll/`
 
 ---
 
-## État par finding
+## Status per finding
 
-| # | Finding | État |
+| # | Finding | State |
 |---|---|---|
-| M2 | Un lambda tue tous les flags | **LIVRÉ** — résidu opaque-lambda accepté (voir ci-dessous) |
-| S1 | Pas de coalescing d'allocas | **OUVERT, L** — prérequis structurel |
-| S2 | Scalaires mutés forcés `Alloca` | **NON RECOMMANDÉ** |
-| S3 | Locals de lambda jamais `Direct` | **BLOQUÉ** — prérequis structurel |
-| U1 | Buffers à taille dynamique gardent leur zero-fill | **FINDING FANTÔME** |
+| S1 | No alloca coalescing | **OPEN, L** — structural prerequisite |
+| S2 | Mutated scalars forced to `Alloca` | **NOT RECOMMENDED** |
+| S3 | Lambda locals never `Direct` | **BLOCKED** — structural prerequisite |
+| U1 | Dynamic-count buffers keep their zero-fill | **PHANTOM FINDING** |
 
-Le `ForLoop` C-style est reconnu par `monotonic_break`, gardé par
-`header_owns_its_induction` (`monotonic_break/mod.rs:128`, documenté `:36`) :
-`init` doit **déclarer** l'induction et `update`
-écrire ce seul local avec un membre droit read-only (un header réutilisant une
-induction englobante changerait sa valeur post-boucle sur un `break` anticipé).
-`uninit_alloc` couvre les decl/`for` non adjacents et les ranges inclusives
-`0..=N-1` ; le cover multi-store reste refusé (la preuve de couverture d'index
-ne vaut pas son coût).
+The C-style `ForLoop` is recognised by `monotonic_break`, guarded by `header_owns_its_induction` (`hir_passes/loops/monotonic_break/mod.rs:134`): `init` must **declare** the induction and `update` must write that sole local with a read-only right member (a header reusing an enclosing induction would change its value after the loop on an early `break`). `unzeroed_alloc` covers non-adjacent decl/`for` pairs and the inclusive ranges `0..=N-1`; the multi-store cover stays refused (the index-coverage proof is not worth its cost).
 
 ---
 
-## M2 — précision de `monotonic_break`
+## M2 — accepted residue of `monotonic_break`
 
-Un flag capturé libre dans un corps de lambda invalide sa preuve de monotonie.
-La table `lambda_captured: HashSet<u32>` (`monotonic_break/pattern.rs:39`,
-consultée `:67`, alimentée `:136`) + un fallback opaque (`self.opaque_lambda`,
-consulté au même endroit) remplacent le bit global `has_lambda`, qui n'existe
-plus nulle part : seuls les flags réellement capturés par une lambda
-(`HirExprKind::Closure`, capture matérialisée via `CaptureSource::Local`)
-perdent le stamp — un flag non capturé reste optimisable même quand le corps
-construit une closure sans rapport. Livré et verrouillé par les tests
-`test_forbidden_locals_*` de `monotonic_break/mod.rs` (`:674`, `:687`, `:703`).
+Captured flags are tracked per local (`lambda_captured`, `monotonic_break/pattern.rs:41`), and an opaque fallback (`opaque_lambda`) covers the rest. The residue below is accepted, not a remaining action: an **opaque** `HirExprKind::Lambda` (a function value with no materialised capture set — its body lives offline in `HirProgram.lambdas`) falls to the conservative fallback that disqualifies the whole local set of the function, for lack of a way to read its free variables without re-analysing that body. Tightening this case would require resolving the `LambdaId` and scanning its body for its own free variables — a marginal gain (the opaque `Lambda` is rare next to the materialised `Closure`) for a real regression risk if the capture analysis diverges from the actual body. Left as it is, semantically identical.
 
-Résidu accepté, pas une action restante : un `HirExprKind::Lambda` **opaque**
-(une valeur-fonction sans ensemble de capture matérialisé — son corps vit
-hors-ligne dans `HirProgram.lambdas`) tombe sur le fallback conservateur qui
-disqualifie tout le local set de la fonction, faute de pouvoir en lire les
-variables libres sans re-analyser ce corps. Resserrer ce cas exigerait de
-résoudre le `LambdaId` et de scanner son corps pour ses propres variables
-libres — un gain marginal (l'opaque `Lambda` est rare face au `Closure`
-matérialisé) pour un vrai risque de régression si l'analyse de capture diverge
-de celle du corps réel. Laissé en l'état, iso-sémantique.
+## U1 — a phantom finding
 
-## U1 — un finding fantôme
-
-Supprimer le `memset` d'un buffer à compte dynamique (`let buf = i32[n]`) n'a
-pas de cible : ce cas n'existe pas. Sema **rejette** `T[n]` à compte
-non-littéral (`SemanticError::array_repeat_non_const`, `error/msg/types.rs:242`,
-levé `hir_builder/expr/mem/collections.rs:306`) ; le tableau dynamique s'écrit
-`malloc<T>(n)` → `NewArray`, et `decide_new_array`
-(`hir_analyses/alloc_routing/strategy.rs:307`) ne rend que `HugeAlloc` (`:315`)
-ou `LibcMalloc` (`:321`, `:326`) — **jamais `calloc`**. Aucun zero-fill à supprimer. (Le vrai double-write existait pour les
-comptes littéraux — voir `ARRAY_IDIOMS`.)
+Removing the `memset` of a dynamic-count buffer (`let buf = i32[n]`) has no target: this case does not exist. Sema **rejects** `T[n]` with a non-literal count (`SemanticError::array_repeat_non_const`, `error/msg/types.rs:262`, raised at `hir_builder/expr/mem/array_repeat.rs:124`); the dynamic array is written `malloc<T>(n)` → `NewArray`, and `decide_new_array` (`hir_analyses/memory/alloc_routing/strategy.rs:190`) takes `LibcMalloc` for a dynamic count; a zeroed buffer narrows to `LibcCalloc` there (`strategy.rs:263`, `fill_tier.rs:14`), so a zero-fill of that shape is a `calloc`, not a `memset` to delete. No zero-fill to remove. (The real double write existed for literal counts — see `hir_passes/idioms/array_idioms/`.)
 
 ---
 
-## Prérequis manquants
+## Missing prerequisites
 
-**S1 (coalescing d'allocas).** `HirLocal` ne porte **aucun** champ de groupe —
-`slot_group` n'apparaît nulle part dans `crates/`. Le fix exige un
-`slot_group: SlotGroupId` stampé, une analyse de liveness, et une lecture côté
-codegen (`stmt/var_decl.rs`). Vrai gain « -O0 edge » (LLVM ne fait pas de
-stack-coloring avant -O1), effort L.
+**S1 (alloca coalescing).** `HirLocal` carries **no** group field — `slot_group` appears nowhere in `crates/`. The fix requires a stamped `slot_group: SlotGroupId`, a liveness analysis, and a read on the codegen side (`stmt/var_decl.rs`). A real gain at the "-O0 edge" (LLVM does no stack colouring before -O1), effort L.
 
-**S3 (locals de lambda).** `HirLambda`
-(`axle_hir/src/program/function.rs:735-742`) est exactement
-`{id, params, return_type, body, is_async, span}` : **structurellement aucun**
-`locals: Vec<HirLocal>`, contrairement à `HirFunction`. Les locals d'un corps de
-lambda n'ont donc aucune entrée `HirLocal` à annoter, et codegen aucun
-`slot_class` à lire. Il faut d'abord doter `HirLambda` d'une table de locals et
-la peupler au lowering. Gain faible.
+**S3 (lambda locals).** `HirLambda` (`axle_hir/src/program/model/lambda.rs:13`) is exactly `{id, params, return_type, body, is_async, span}`: **structurally no** `locals: Vec<HirLocal>`, unlike `HirFunction`. The locals of a lambda body therefore have no `HirLocal` entry to annotate, and codegen has no `slot_class` to read. It first needs a local table on `HirLambda`, populated at lowering. Small gain.
 
-**S2 (SSA en sema).** mem2reg-en-sema : dominance + insertion de phis.
-Disproportionné pour des kernels dominés par le trafic tableau. Non recommandé.
+**S2 (SSA in sema).** mem2reg in sema: dominance + phi insertion. Disproportionate for kernels dominated by array traffic. Not recommended.
 
 ---
 
-## Ordre d'attaque restant
+## Remaining order of attack
 
-1. **S1** (L) — le seul vrai gain restant ; à planifier avec son analyse de
-   liveness.
+1. **S1** (L) — the only real gain left; to be planned with its liveness analysis.
+
+---
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in | Ledger |
+|---|---|---|---|
+| S1 alloca coalescing (`slot_group`) | Not started | a `slot_group` field stamped by a sema analysis with liveness, read by `stmt/var_decl.rs` in codegen | `optimisations.md` §7 (row `slot_class` : coalescing d'allocas) |
+| S3 lambda locals `Direct` | Not started | a local table on `HirLambda` (`program/model/lambda.rs`), populated at lowering | `optimisations.md` §7 (row `slot_class` : locals de lambda) |

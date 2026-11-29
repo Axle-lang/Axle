@@ -1,116 +1,86 @@
-# 05 — Lancer un corps sur des entrées générées, et l'oracle qui relie les deux sources
+# 05 — Running a body on generated inputs, and the oracle that links the two sources
 
-## 1. Analyser un **corps**, pas seulement un programme
+> Last review: 2026-11-29
 
-Deux besoins distincts, deux mécanismes :
+## 1. Analysing a **body**, not only a program
 
-| Besoin | Mécanisme | Exige |
+Two distinct needs, two mechanisms:
+
+| Need | Mechanism | Requires |
 |---|---|---|
-| « que coûte `f(n)` pour tout `n` ? » | `axle_cost` (statique) sur `fn:f` | un programme qui passe sema ; `EntryPoint::Optional` dispense de `main` |
-| « que coûte `f(x)` pour ces `x` ? » | `axle_profile entry:f` (dynamique) | un **point d'entrée exécutable** |
+| "what does `f(n)` cost for every `n`?" | `axle_cost` (static) on `fn:f` | a program that passes sema; `EntryPoint::Optional` dispenses with `main` |
+| "what does `f(x)` cost for these `x`?" | `axle_profile entry:f` (dynamic) | an **executable entry point** |
 
-Le second se heurte à une convention : le point d'entrée est reconnu **par son nom**
-(`is_program_entry`, lue en un seul endroit) et `main_present` exige un `main` libre et
-non natif. Une fonction isolée n'est donc pas lançable telle quelle.
+The second runs into a convention: the entry point is recognised **by its name** (`is_program_entry`, read in one place only), and `main_present` requires a free `main` that is not native. An isolated function is therefore not runnable as it stands.
 
-**Solution : un harnais généré.** L'outil construit une unité = le source de l'utilisateur
-**sans `main`** + une fonction `main` générée, en texte `.axle`, qui construit les entrées et
-appelle `entry`. Le harnais passe par le chemin `inline` existant : il est type-vérifié par le
-compilateur, donc une entrée mal générée est un diagnostic, pas un crash.
+**Solution: a generated harness.** The tool builds a unit = the user's source **without `main`** + a generated `main` function, in `.axle` text, which builds the inputs and calls `entry`. The harness goes through the existing `inline` path: it is type-checked by the compiler, so a badly generated input is a diagnostic, not a crash.
 
 ```text
-// généré — la valeur de n arrive par argv, une exécution par taille
+// generated — the value of n arrives through argv, one run per size
 fn main() : i32 {
     let n = argInt(0);
-    let a = genArray<i64>(n, Pattern.Reverse);   // construit une entrée de n éléments
-    entry(a);                                    // l'appel mesuré
+    let a = genArray<i64>(n, Pattern.Reverse);   // builds an input of n elements
+    entry(a);                                    // the measured call
     return 0;
 }
 ```
 
-Si le source contient déjà un `main`, l'outil refuse avec la consigne (`E_ENTRY_CONFLICT` :
-« retire ou renomme `main`, ou passe `entry` »). La composition au niveau de l'AST (retirer le
-`main` d'un `Program`, y ajouter le harnais) est la forme propre ; elle demande une porte que
-le pipeline n'expose pas aujourd'hui. **Décision ouverte** (06).
+If the source already contains a `main`, the tool refuses with the instruction (`E_ENTRY_CONFLICT`: "remove or rename `main`, or pass `entry`"). Composing at the AST level (removing `main` from a `Program`, adding the harness to it) is the clean form; it requires a door the pipeline does not expose today. **Open decision** (06).
 
-## 2. Les générateurs, dirigés par les types
+## 2. Generators, driven by types
 
-Les types des paramètres sont dans le HIR. Un générateur par type, avec des **motifs** qui
-déclenchent des pires cas différents :
+The parameter types are in the HIR. One generator per type, with **patterns** that trigger different worst cases:
 
-| Type | Tailles | Motifs |
+| Type | Sizes | Patterns |
 |---|---|---|
-| entier | `0, 1, 2, −1, MAX, MIN, 2ᵏ, 2ᵏ±1` | — |
-| booléen | `false, true` | — |
-| `T[]` (tableau) | échelle `0,1,2,4,…,2ᵏ` | zéros, constant, croissant, décroissant, alterné, aléatoire à graine, tous égaux sauf un |
-| `string` | échelle de longueurs | vide, ASCII, répété, UTF-8 multi-octets |
-| classe / struct | construit par son constructeur avec des arguments générés | — |
-| collection (`ArrayList<T>`, `HashMap<K,V>`) | échelle de tailles | clés distinctes, **clés qui entrent en collision**, ordre d'insertion croissant / décroissant |
-| `Shared<T>` | un graphe de `k` nœuds | chaîne, étoile, cycle (pour §486) |
+| integer | `0, 1, 2, −1, MAX, MIN, 2ᵏ, 2ᵏ±1` | — |
+| boolean | `false, true` | — |
+| `T[]` (array) | scale `0,1,2,4,…,2ᵏ` | zeros, constant, increasing, decreasing, alternating, seeded random, all equal except one |
+| `string` | scale of lengths | empty, ASCII, repeated, multi-byte UTF-8 |
+| class / struct | built by its constructor with generated arguments | — |
+| collection (`ArrayList<T>`, `HashMap<K,V>`) | scale of sizes | distinct keys, **colliding keys**, increasing / decreasing insertion order |
+| `Shared<T>` | a graph of `k` nodes | chain, star, cycle (for §486) |
 
-L'**échappatoire** : `gen: { "xs": "buildMyInput(n)" }`, une expression Axle qui est
-simplement insérée dans le harnais. Elle sert à tout ce que le générateur ne sait pas
-construire et reste type-vérifiée par le compilateur.
+The **escape hatch**: `gen: { "xs": "buildMyInput(n)" }`, an Axle expression that is simply inserted into the harness. It serves everything the generator does not know how to build, and it stays type-checked by the compiler.
 
-Le **fuzzer d'octets** existant (`axle_fuzz`) est un autre outil : il cherche des plantages.
-Celui-ci cherche des **coûts**, et ses entrées sont typées, pas des octets.
+The **existing byte fuzzer** (`axle_fuzz`) is another tool: it looks for crashes. This one looks for **costs**, and its inputs are typed, not bytes.
 
-## 3. Le balayage de tailles
+## 3. The size sweep
 
-- **Échelle** : `0, 1, 2, 4, 8, …` jusqu'à `to`, bornée par les plafonds ; `steps` limite le
-  nombre de points (10 par défaut).
-- **Un processus par taille.** Le pic mémoire d'un processus est le sien ; le partager
-  mélangerait les tailles. Le coût de lancement est négligeable devant un programme qui
-  alloue des mégaoctets.
-- **Une exécution par point** pour les métriques logiques (identiques à chaque fois, pour un
-  seul thread) ; **trois** pour le temps mural, médiane ± dispersion.
-- **Ajustement**, sur les métriques logiques uniquement :
-  - pente log-log entre points consécutifs, classée constante (≈0), linéaire (≈1),
-    quadratique (≈2), ou « entre 1 et 1.3, rapport à `n log n` » ;
-  - ajustement affine par moindres carrés : `a·n + b`, avec son **résidu**. Un résidu nul sur
-    tous les points est dit « exact » (logiquement une identité, pas une statistique) ;
-  - toujours `empirical_estimate`, avec la plage de `n` où l'ajustement a été fait. Jamais un
-    Big-O affirmé.
-- **Comparaison à la plage statique** : si `axle_cost` a une borne en `n`, elle est évaluée à
-  chaque point et la colonne `✓` / `✗` dit si le mesuré est dedans, avec la **serrure**
-  `hi / mesuré`.
+- **Scale**: `0, 1, 2, 4, 8, …` up to `to`, bounded by the ceilings; `steps` limits the number of points (10 by default).
+- **One process per size.** A process's memory peak is its own; sharing it would mix the sizes. The launch cost is negligible next to a program that allocates megabytes.
+- **One run per point** for the logical metrics (identical each time, for a single thread); **three** for wall time, median ± dispersion.
+- **Fit**, on the logical metrics only:
+  - log-log slope between consecutive points, classed as constant (≈0), linear (≈1), quadratic (≈2), or "between 1 and 1.3, compared with `n log n`";
+  - least-squares affine fit: `a·n + b`, with its **residual**. A zero residual on all the points is called "exact" (logically an identity, not a statistic);
+  - always `empirical_estimate`, with the range of `n` where the fit was made. Never an asserted Big-O.
+- **Comparison with the static range**: if `axle_cost` has a bound in `n`, it is evaluated at each point, and the column `✓` / `✗` says whether the measured value is inside it, with the **lock** (tightness) `hi / measured`.
 
-## 4. La recherche du pire cas
+## 4. The search for the worst case
 
-Le balayage donne la courbe d'**une** famille d'entrées. Le pire cas dépend des valeurs
-(ordre, doublons, collisions). Cible : trouver l'entrée qui **maximise un coût** (pic mémoire
-ou travail) dans un budget d'exécutions.
+The sweep gives the curve of **one** family of inputs. The worst case depends on the values (order, duplicates, collisions). Target: find the input that **maximises a cost** (memory peak or work) within a budget of executions.
 
-- **Rétroaction** : les compteurs de nœud de M4. Une entrée est gardée si elle augmente le
-  maximum d'un compteur (la technique est celle des fuzzers de performance : la couverture
-  d'arêtes est remplacée par le *maximum de visites*).
-- **Mutation** : sur les paramètres des générateurs (taille, motif, graine, valeurs
-  limites), pas sur des octets.
-- **Budget** : `runs` (50 par défaut), `timeout_ms` par exécution, plafond mémoire.
-- **Sortie** : la meilleure entrée (la graine et le motif qui la reproduisent), son profil
-  complet, et la **marge** : `mesuré_pire / borne_statique_hi`. Une marge proche de 1 dit que
-  l'analyse est serrée ; proche de 0, qu'elle est large ou que la recherche a manqué le pire.
+- **Feedback**: the node counters of M4. An input is kept if it raises the maximum of a counter (the technique is that of performance fuzzers: edge coverage is replaced by the *maximum of visits*).
+- **Mutation**: on the parameters of the generators (size, pattern, seed, boundary values), not on bytes.
+- **Budget**: `runs` (50 by default), `timeout_ms` per run, memory ceiling.
+- **Output**: the best input (the seed and the pattern that reproduce it), its complete profile, and the **margin**: `measured_worst / static_bound_hi`. A margin near 1 says the analysis is tight; near 0, that it is loose or that the search missed the worst case.
 
-## 5. Les plafonds : non négociables
+## 5. The ceilings: non-negotiable
 
-Un balayage pousse les tailles jusqu'à ce qu'un programme explose, et la machine de
-développement ne doit pas en souffrir (un `-j24` non borné l'a déjà gelée). `axle_run` impose
-déjà un délai et un plafond de sortie ; il n'y a **pas** de plafond mémoire.
+A sweep pushes the sizes until a program blows up, and the development machine must not suffer from it (an unbounded `-j24` has already frozen it). `axle_run` already imposes a delay and an output ceiling; there is **no** memory ceiling.
 
-| Plafond | Mécanisme | Résultat quand atteint |
+| Ceiling | Mechanism | Result when reached |
 |---|---|---|
-| mémoire (committée) | Windows : objet Job avec `JOB_OBJECT_LIMIT_JOB_MEMORY` ; Linux : `RLIMIT_AS` / cgroup si disponible | `capped: memory` ; la mesure est une **borne basse** (`verdict: degraded`) |
-| temps | existant (`timeout_ms`) | `capped: time` |
-| sortie | existant (256 KiB) | `truncated` |
-| processus | le Job tue l'arbre entier à la fermeture | — |
+| memory (committed) | Windows: Job object with `JOB_OBJECT_LIMIT_JOB_MEMORY`; Linux: `RLIMIT_AS` / cgroup if available | `capped: memory`; the measure is a **lower bound** (`verdict: degraded`) |
+| time | existing (`timeout_ms`) | `capped: time` |
+| output | existing (256 KiB) | `truncated` |
+| processes | the Job kills the whole tree on closing | — |
 
-Le défaut du plafond mémoire est volontairement bas (1 GiB) ; l'augmenter est un choix
-explicite de l'appelant. Le script `cargo-capped` du dépôt est l'implémentation de référence
-côté Windows.
+The default of the memory ceiling is deliberately low (1 GiB); raising it is an explicit choice of the caller. The `cargo-capped` script (outside the repository, in the user's own tooling) is the reference implementation on Windows.
 
-## 6. L'oracle : l'une des deux sources a tort
+## 6. The oracle: one of the two sources is wrong
 
-C'est le mécanisme qui rend le tout digne de confiance. Pour une exécution `e` :
+It is the mechanism that makes the whole thing trustworthy. For an execution `e`:
 
 ```text
  statique  [lo, hi]  contient  mesuré(e)        sinon : analyse non sûre, ou mesure qui oublie
@@ -118,35 +88,20 @@ C'est le mécanisme qui rend le tout digne de confiance. Pour une exécution `e`
                                                   fuite, porte de la staticlib, ou LLVM
 ```
 
-### Les gardes (chacune doit avoir été vue rouge sans le correctif)
+### The guards (each one must have been seen red without the fix)
 
-1. **Confinement sur le corpus marqué.** Les échantillons `// ALLOC_BALANCED` (plancher de 90,
-   déjà balayés par `alloc_balanced.rs`) sont compilés **à `-O0`**, mesurés par le profileur,
-   et la plage statique de `alloué` et de `retenu` doit contenir la mesure. La machinerie de
-   compilation-puis-exécution du test existe : la garde ajoute une comparaison, pas un
-   harnais.
-2. **Non-vacuité.** Une analyse qui répond `[0, +∞)` est sûre et inutile. Le balayage exige
-   qu'une **part plancher** des échantillons ait des bornes finies, et qu'une borne dont la
-   serrure `hi / mesuré` dépasse un seuil soit comptée. Le plancher est un cliquet : il ne
-   baisse que par décision écrite (même forme que `MARKED_FLOOR`).
-3. **Mutation de l'analyse.** On casse volontairement une règle (retirer le facteur de
-   boucle, oublier l'en-tête de `Shared`) : la garde de confinement doit passer au rouge.
-   Sans cela, un oracle qui ne rejette rien est de la décoration.
-4. **Invariance sous l'optimiseur.** Les hooks précèdent LLVM : `calls` doit être **égal** à
-   `-O0` et `-O3`, et `alloc_bytes` aussi **sauf** les paires que LLVM retire. Toute
-   différence de `calls` est un défaut de l'instrumentation ; la différence d'allocations est
-   le gain de LLVM, qu'on rapporte.
-5. **Vérité des fuites.** Pour chaque échantillon marqué équilibré, la liste `leak` du
-   profil est vide ; pour un échantillon qui fuit par construction, elle contient le site
-   attendu avec sa pile.
+1. **Confinement on the marked corpus.** The samples `// ALLOC_BALANCED` (217 samples carry the marker today, swept by `alloc_balanced.rs`) are compiled **at `-O0`**, measured by the profiler, and the static range of `allocated` and `retained` must contain the measure. The compile-then-run machinery of the test exists: the guard adds a comparison, not a harness.
+2. **Non-vacuity.** An analysis that answers `[0, +∞)` is safe and useless. The sweep requires that a **floor share** of the samples have finite bounds, and that a bound whose lock `hi / measured` exceeds a threshold is counted. The floor is a ratchet: it only goes down by written decision (same form as `COUNTED_FLOOR` in `alloc_balanced.rs`).
+3. **Mutation of the analysis.** A rule is deliberately broken (remove the loop factor, forget the `Shared` header): the confinement guard must turn red. Without this, an oracle that rejects nothing is decoration.
+4. **Invariance under the optimiser.** The hooks precede LLVM: `calls` must be **equal** at `-O0` and `-O3`, and `alloc_bytes` too **except** the pairs that LLVM removes. Any difference in `calls` is a defect of the instrumentation; the difference in allocations is the gain of LLVM, which is reported.
+5. **Truth of leaks.** For each marked sample that is balanced, the `leak` list of the profile is empty; for a sample that leaks by construction, it contains the expected site with its stack.
 
-### Ce qui n'est pas un verdict
+### What is not a verdict
 
-- Un écart n'est jamais attribué à du « bruit » avant d'avoir regardé les trois causes
-  (fuite, porte non comptée, LLVM). Le rapport les liste dans cet ordre.
-- Un programme à plusieurs threads n'entre dans l'oracle que sur ses totaux.
+- A gap is never attributed to "noise" before having looked at the three causes (leak, uncounted door, LLVM). The report lists them in that order.
+- A multi-threaded program enters the oracle only on its totals.
 
-## 7. Exemple : un corps, deux sources, un accord
+## 7. Example: one body, two sources, one agreement
 
 ```text
 axle_profile entry:parseRows gen:{rows: "Reverse"} sweep n=1024..65536 + axle_cost fn:parseRows

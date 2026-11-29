@@ -1,14 +1,17 @@
 # LSP Memory-Tier Hover & Inlay Hints — PREPARED (ready to implement)
 
-> **Statut vérifié le 14 septembre 2026 : non construit, prémisses intactes,
-> directement applicable.** Chaque ancre de la pré-vol a été re-trouvée par
-> symbole ; seuls des numéros de ligne ont glissé, et ce fichier est écrit pour
-> être appliqué sans re-vérifier — lire les symboles, pas les numéros. Sa jumelle
-> `LSP_MEMORY_HOVER.md` a été retirée : son §2, la section sur laquelle un
-> implémenteur agirait, décrivait un modèle de données qui n'existe pas.
+> Last review: 2026-11-29
+
+> **Status verified on 14 September 2026: not built, premises intact,
+> directly applicable.** Every anchor of the pre-flight check was found again by
+> symbol; only line numbers had moved, and this file is written to be applied without
+> re-checking: read the symbols, not the numbers. Its twin `LSP_MEMORY_HOVER.md` has been
+> removed: its §2, the section an implementer would act on, described a data model that does not exist.
+> **Re-checked on 29 November 2026:** still not built (`crates/6-tools/axle_lsp/src/alloc_tier.rs` is absent);
+> the line numbers below were corrected where they had moved.
 
 
-> Companion to `LSP_MEMORY_HOVER.md`. This is the **grounded** plan: every
+> This is the **grounded** plan: every
 > type, path, and signature below was verified against the live tree
 > (commit on `dev`, 2026-06-15). The original spec guessed several things
 > wrong — §0 corrects them. §3–§8 are copy-paste-ready code.
@@ -20,11 +23,11 @@
 >
 > **Pre-flight verified against the live tree:**
 > - `axle_hir::HirAllocStrategy` — 8 variants, `Default = LibcMalloc`, re-exported at crate root (`crates/0-base/axle_hir/src/program/model/alloc_strategy.rs:16`).
-> - `HirExprKind::IntLiteral(i128)` (`crates/0-base/axle_hir/src/expr/mod.rs:105`) — `IntLiteral(1)` compiles (used in §3 unit test).
+> - `HirExprKind::IntLiteral(i128)` (`crates/0-base/axle_hir/src/expr/mod.rs:165`) — `IntLiteral(1)` compiles (used in §3 unit test).
 > - `HirVisit::visit_expr(&mut self, expr: &HirExpr)` + `axle_hir::walk_hir_expr(self, expr)` — both used today by `memory.rs::MutFinder`; root re-exports.
-> - `axle_lsp::analysis::analyze_once(&str, &str) -> AnalysisReport` (`analysis.rs:56`, pub) and `Document::new(&str, i32)` (`document.rs:58`) — exact harness used by `tests/hover_memory.rs`.
+> - `axle_lsp::analysis::analyze_once(&str, &str) -> AnalysisReport` (`analysis.rs:64`, pub) and `Document::new(&str, i32)` (`document.rs:79`) — exact harness used by `tests/hover_memory.rs`.
 > - **lsp-types is 0.94.1** (via tower-lsp 0.20). `InlayHintTooltip::String(String)` exists. `InlayHint`, `InlayHintLabel::String`, `InlayHintKind` all present and already imported in `inlay_hints.rs`.
-> - `inlay_hint_provider` already advertised (`capabilities.rs:79`) — no handshake change.
+> - `inlay_hint_provider` already advertised (`capabilities.rs:80`) — no handshake change.
 
 ---
 
@@ -41,7 +44,7 @@ Corrections (these change the whole approach):
 | Need new `SymbolMetadata` struct | No such struct. The LSP reads the `HirProgram` directly via the existing span-index → `find_expr_with_fn` path. |
 | Inlay hints don't exist yet | **They exist** (`inlay_hints.rs`: `: T` type hints on `let` and lambda params, plus `name:` parameter labels on calls, anchored by the `inlay_hints/anchors.rs` submodule). We *extend* the existing `Collector`, not build from scratch. |
 | LSP reads `axle.memoryTiers.*` server settings | The server has **no config handler** (`didChangeConfiguration` = Not planned). Client toggles are enforced by **VS Code middleware** filtering by `InlayHintKind`. See §7. |
-| Escape analysis might not run in LSP mode | **It runs.** `for_lsp()` (`hir_passes/pipeline.rs:236`) starts from `for_optional(true)` and turns off only the span-index hazards — `inline_trivial`, `ctor_inline`, `factory_inline`, `dce`, `peephole`, `strength_reduce`, `auto_vectorize`, `self_tail_call`, `licm`, `cse`, `const_propagate_let`, `safe_field_narrow`, `gather_prefetch`. `escape_promote` stays **on**, and `run_analyses()` (→ `alloc_routing::run`) runs whenever the file compiles clean. So `StackAlloc` vs `HeapAlloc` promotion and the array `strategy` fields are all populated for the LSP. ✅ |
+| Escape analysis might not run in LSP mode | **It runs.** `for_lsp()` (`hir_passes/pipeline.rs:241`) starts from `full()` and turns off the `SPAN_REWRITING` transforms (`pipeline.rs:156`: `inline_trivial`, `ctor_inline`, `factory_inline`, `dce`, `peephole`, `strength_reduce`, `auto_vectorize`, `self_tail_call`, `licm`, `cse`, `safe_field_narrow`, `gather_prefetch`, `branch_outline`, `ptr_offset`), and sets `lets` to `ConstOnly`, which is what keeps a `let` from being substituted away. `escape_promote` stays **on**, and `run_analyses()` (→ `alloc_routing::run`) runs whenever the file compiles clean. So `StackAlloc` vs `HeapAlloc` promotion and the array `strategy` fields are all populated for the LSP. ✅ |
 
 ### The one subtlety that matters
 
@@ -55,10 +58,10 @@ helper in §3 handles this: it hard-maps `StackAlloc(_) → StackAlloca`.
 
 Verified definitions:
 - `crates/0-base/axle_hir/src/program/model/alloc_strategy.rs:16` — `HirAllocStrategy` (8 variants: `StackAlloca, LibcCalloc, HugeCalloc, LibcMalloc, HugeAlloc, ArenaBump, SharedAlloc, StdlibFfiHandle`). `Default = LibcMalloc`. Re-exported as `axle_hir::HirAllocStrategy`.
-- `crates/0-base/axle_hir/src/expr/mod.rs:182-235` — the 6 alloc variants. `StackAlloc/HeapAlloc/SharedAlloc(HirAllocation)`, `ArenaAlloc(HirArenaAllocation)`, `NewArray(HirNewArray)`, `ArrayRepeat { value, count, uninit_ok, strategy }`.
-- `HirAllocation.strategy: HirAllocStrategy` and `HirArenaAllocation.strategy: HirAllocStrategy` (always `ArenaBump`). `HirNewArray.strategy`. (`crates/0-base/axle_hir/src/expr/payloads/alloc.rs:57,148,229`)
-- `alloc_routing::run` is a row of the analyses table: `crates/2-sema/axle_sema/src/hir_analyses/schedule.rs:95`.
-- The `LibcMalloc`-on-`StackAlloc` subtlety above is at `crates/2-sema/axle_sema/src/hir_analyses/memory/alloc_routing/router.rs:120-126`.
+- `crates/0-base/axle_hir/src/expr/mod.rs:243-292` — the 6 alloc variants. `StackAlloc/HeapAlloc/SharedAlloc(HirAllocation)`, `ArenaAlloc(HirArenaAllocation)`, `NewArray(HirNewArray)`, `ArrayRepeat { value, count, uninit_ok, strategy }`.
+- `HirAllocation.strategy: HirAllocStrategy` and `HirArenaAllocation.strategy: HirAllocStrategy` (always `ArenaBump`). `HirNewArray.strategy`. (`crates/0-base/axle_hir/src/expr/payloads/alloc.rs:65,157,248`)
+- `alloc_routing::run` is a row of the analyses table: `crates/2-sema/axle_sema/src/hir_analyses/schedule.rs:97`.
+- The `LibcMalloc`-on-`StackAlloc` subtlety above is at `crates/2-sema/axle_sema/src/hir_analyses/memory/alloc_routing/router.rs:L29` (the arm), pinned by `alloc_routing/tests.rs:L351-L358`.
 
 ---
 
@@ -98,7 +101,7 @@ high-value, low-risk pieces that need *zero* protocol/config/HIR changes:
 | `crates/6-tools/axle_lsp/tests/alloc_tier.rs` | **NEW** test file | ~70 |
 | `.claude/docs/lsp/hover.md` + `capabilities.md` | doc the new block/hint (CONV-035) | ~10 |
 
-No HIR, no sema, no codegen, no capabilities-handshake change. (`inlay_hint_provider` is already advertised, `capabilities.rs:79`.)
+No HIR, no sema, no codegen, no capabilities-handshake change. (`inlay_hint_provider` is already advertised, `capabilities.rs:80`.)
 
 ---
 
@@ -263,7 +266,7 @@ pub mod alloc_tier;
 
 ## 5. `hover.rs` — append the Allocation block
 
-In `render_hover` (`hover.rs:289`), insert the block **before** the trailing
+In `render_hover` (`hover.rs:287`), insert the block **before** the trailing
 `if let Some(md) = memory_md`, so the allocation note sits with the other
 compiler-behaviour material at the bottom. The function already has `expr` in
 scope, so no signature change.
@@ -301,8 +304,9 @@ adds the *why* underneath.
 
 ### 6a. Imports
 
-`HirExpr`, `HirExprKind` and `walk_hir_expr` are already imported by this file;
-only the tooltip type is missing. Change:
+`HirExpr` and `HirExprKind` are already imported by this file, and `visit_expr`
+calls the walk as `axle_hir::walk_hir_expr`, so no import is needed for it. Only the
+tooltip type is missing. Change:
 ```rust
 use tower_lsp::lsp_types::{InlayHint, InlayHintKind, InlayHintLabel, Position, Range};
 ```
@@ -316,7 +320,7 @@ use tower_lsp::lsp_types::{
 ### 6b. Extend `visit_expr` on `impl HirVisit for Collector`
 
 The impl already overrides `visit_function`, `visit_block`, `visit_lambda`,
-`visit_stmt` **and** `visit_expr` (`inlay_hints.rs:139`, where the call-argument
+`visit_stmt` **and** `visit_expr` (`inlay_hints.rs:143`, where the call-argument
 name labels are collected, and which already ends by descending). Add the tier
 branch at the top of that existing method — do not add a second one, and keep
 the existing descent so nested allocations (`new Outer(new Inner())`) are still
@@ -566,9 +570,10 @@ CONV self-check for the new code:
     section — "for an allocation expression, `alloc_tier::describe` appends the
     tier (stack/arena/heap/shared) + rationale, read off the stamped
     `HirAllocStrategy`; nothing re-derived."
-  - `capabilities.md`: bump `inlayHint` row from "Partial — type annotations on
-    `let`" to also list "allocation-tier hints after `new`/array expressions",
-    and note the hover memory block now includes allocation tier.
+  - `capabilities.md`: the `textDocument/inlayHint` row (Highlighting + hints) is
+    now "Implemented", listing `let` / lambda type hints and call-site parameter
+    names. Add "allocation-tier hints after `new`/array expressions" to it, and
+    note the hover memory block now includes allocation tier.
 
 ---
 
@@ -580,4 +585,3 @@ existing `visit_expr`, add `build_alloc_hint` and one import to `inlay_hints.rs`
 the test file (§8). Update the two LSP docs (§10). Build runtime, then
 `cargo test -p axle_lsp`. The whole feature is read-side transcoding over the
 `HirAllocStrategy` sema already stamps — no HIR/sema/codegen/capability change.
-```

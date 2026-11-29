@@ -1,211 +1,170 @@
-# 05 — Catalogue des doublons → helpers, classes d'état, constantes
+# 05 — Catalogue of duplicates → helpers, state classes, constants
 
-> **Catalogue d'origine** : 26 juin 2026 · **Re-vérifié le 9 août 2026.**
-> Objet : recenser les motifs dupliqués que le moteur éliminerait, et nommer le helper,
-> la classe ou la constante qui les remplace. Les numéros de ligne d'origine ont été
-> retirés — ils ont tous glissé depuis, et un `fichier:ligne` faux situe moins bien qu'un
-> chemin seul.
+> Last review: 2026-11-29
+
+> **Original catalogue**: 26 June 2026 · **Re-checked on 9 August 2026.**
+> Purpose: list the duplicated patterns that the engine would eliminate, and name the helper, the class
+> or the constant that replaces them. The original line numbers have been withdrawn — they have all drifted
+> since, and a wrong `file:line` locates less well than a bare path.
 >
-> **Un doublon a été retiré de ce catalogue** : le bookkeeping `AnalysesRun`, fermé
-> depuis par une autre route (voir la note en fin de §3).
+> **One duplicate has been withdrawn from this catalogue**: the `AnalysesRun` bookkeeping, closed since by
+> another route (see the note at the end of §3).
+>
+> **Status of the design (see the README of this folder).** The `axle_attr` helpers sketched in this
+> catalogue (`AttrRegistry`, `AttrSet`, `AttrResolver`, `attr_names.rs`, `attr_errors.rs`) were **not built**:
+> the resolution engine laid on 27 September 2026 is `axle_sema_kernel::annotation`. Their code sketches have
+> been withdrawn. What remains open is the duplicate itself, listed in the "Limits / Uncabled" table at the end.
 
 ---
 
-## Table des matières
+## Table of contents
 
-1. Doublons de **reconnaissance d'annotation** → table + helpers
-2. Doublons d'**accès par champ** (faits compilateur) → `AttrSet::has/get`
-3. Doublons de **propagation de hint** (`VectorizeHint`) → un seul `AttrSet`
-4. **Classes porteuses d'état** à introduire
-5. **Constantes & erreurs** à centraliser (`attr_names.rs`, `attr_errors.rs`)
-6. Nouveaux **watchdogs** garants de non-régression
+1. Duplicates of **annotation recognition** → table + helpers
+2. Duplicates of **field access** (compiler facts) → `AttrSet::has/get`
+3. Duplicates of **hint propagation** (`VectorizeHint`) → a single `AttrSet`
+4. **State-bearing classes** to introduce
+5. **Constants & errors** to centralise (`attr_names.rs`, `attr_errors.rs`)
+6. New **watchdogs** guaranteeing non-regression
 
 ---
 
-## 1. Doublons de reconnaissance d'annotation → table + helpers
+## 1. Duplicates of annotation recognition → table + helpers
 
-### Constat
+### Finding
 
-Trois façons distinctes de « reconnaître un nom d'annotation » coexistent :
+Three distinct ways of "recognising an annotation name" coexist:
 
-| Site | Forme | Source |
+| Site | Form | Source |
 |---|---|---|
 | `@derive` | table `DERIVABLES` + dispatch | `axle_parser/.../derive/mod.rs` |
-| `@link_name` | `if a.name != "link_name"` (string-match) | `axle_sema/.../function/mod.rs` |
-| `@vectorize`/`@unroll` | match sur tokens dans le parser de slot boucle | `axle_parser/.../statements/loops.rs` |
+| `@link_name` | `if a.name != "link_name"` (string match) — since renamed `@link(symbol = …)` | `axle_sema/.../function/mod.rs` at the time of the inventory |
+| `@vectorize`/`@unroll` | match on tokens in the loop-slot parser | `axle_parser/.../statements/loops.rs` at the time of the inventory (now `statements/mod.rs:180-181`) |
 
-### Remplacement
+### Replacement (not built)
 
-Une **unique** table `BUILTIN_ATTRS` (généralisation de `DERIVABLES`) + le helper de résolution :
+A single table `BUILTIN_ATTRS` (generalisation of `DERIVABLES`) and a resolution helper, `AttrRegistry::resolve_name`.
+The kernel engine has taken this place: its `Registry` of `Spec`s is the single table, and `suggest` answers
+for a misspelt name (`registry.rs:82`).
 
-```rust
-// axle_sema/src/attr/registry.rs
-impl AttrRegistry { pub fn resolve_name(&self, name: &str) -> Option<AttrId> { self.by_name.get(name).copied() } }
-```
-
-Tous les sites de reconnaissance appellent `resolve_name`. Plus aucun `if a.name == "..."`.
-
-**Gain** : −3 grammaires de reconnaissance → 1 ; le nom n'est plus un littéral local mais une entrée
-de table.
+**Gain** (the rationale still holds): three recognition grammars → one; the name stops being a local literal
+and becomes an entry of a table.
 
 ---
 
-## 2. Doublons d'accès par champ → `AttrSet::has/get`
+## 2. Duplicates of field access → `AttrSet::has/get`
 
-### Constat
+### Finding
 
-Chaque fait compilateur se lit par un champ dédié, dispersant le même motif `if f.<flag>` /
-`match f.<enum>` à travers codegen :
+Each compiler fact is read through a dedicated field, scattering the same `if f.<flag>` / `match f.<enum>`
+pattern through codegen:
 
-| Lecture | Site exemple |
+| Read | Example site |
 |---|---|
-| `matches!(f.inline_hint, InlineHint::Always)` | `axle_codegen/.../optimization/attrs/inline_hint.rs` |
-| `f.link_name` (Option, lue à plusieurs endroits) | `axle_sema/.../pipeline/front.rs` (`stamp_crate_symbols`), codegen declare |
-| `l.vectorize` (Option lue en codegen loop) | `axle_codegen/.../loops/metadata.rs` |
+| `read::function::inline_hint(f)`, matched against `InlineHint::Always` | `axle_codegen/.../optimization/attrs/inline_hint.rs` |
+| `f.link_symbol` (Option, read in several places) | `axle_sema/.../hir_builder/pipeline/exports.rs` (`stamp_crate_symbols`), codegen declares |
+| `step.vectorize_hint` (Option read in the codegen loop) | `axle_codegen/.../loops/range/latch.rs` |
 
-### Remplacement
+### Replacement (not built)
 
-Deux helpers, un seul motif d'accès :
+Two helpers, one access pattern: `AttrSet::has(id)` in place of every `if f.<bool_flag>`, `AttrSet::get(id)`
+in place of every `f.<opt_field>` plus reading the arguments, and `require(id)` returning a typed error.
+The `HirFunction` stamp fields (report 01 §2) would become entries of a single `attrs: AttrSet`, and the access
+pattern would be uniform and tested once.
 
-```rust
-// axle_attr/src/attr.rs
-impl AttrSet {
-    pub fn has(&self, id: AttrId) -> bool;            // remplace tous les `if f.<bool_flag>`
-    pub fn get(&self, id: AttrId) -> Option<&Attr>;   // remplace tous les `f.<opt_field>` + lecture d'args
-    pub fn require(&self, id: AttrId) -> Result<&Attr, AttrError>;
-}
-```
-
-**Gain** : les champs-stamps de `HirFunction` (rapport 01 §2) deviennent des entrées d'un seul
-`attrs: AttrSet`. Le motif d'accès est uniforme et testé une fois.
-
-> Note de migration (rapport 06) : on **ne supprime pas** les champs en une fois. On ajoute `attrs`,
-> on bascule un reader, on vérifie l'égalité, on supprime le champ. `has/get` est le helper cible.
+> Migration note (report 06): the fields are **not** removed in one go. One adds `attrs`, switches one reader,
+> checks equality, then removes the field. The target helper is `has/get`. This migration method still applies
+> to the fields that remain (see the Limits table).
 
 ---
 
-## 3. Doublons de propagation de hint (`VectorizeHint`) → un seul AttrSet
+## 3. Duplicates of hint propagation (`VectorizeHint`) → a single AttrSet
 
-### Constat (mesuré)
+### Finding (measured)
 
-`VectorizeHint` est copié manuellement à travers dix-neuf fichiers (`grep -rl VectorizeHint crates/`) :
-AST→HIR→codegen, chaque couche redéclarant le transport. C'est le doublon le plus visible — un seul
-concept de hint qui touche toute la hauteur du pipeline.
+`VectorizeHint` is copied by hand across twenty-three files (`git grep -l VectorizeHint -- crates`): AST → HIR →
+codegen, each layer redeclaring the transport. It is the most visible duplicate — a single hint concept that
+touches the whole height of the pipeline.
 
-### Remplacement
+### Replacement (not built)
 
-Le hint **n'est plus un type transporté de couche en couche** : c'est un `Attr` dans l'`AttrSet` de
-la boucle. La conversion en `VectorizeHint` (interne) ne survit qu'à la frontière codegen, via un
-helper unique :
-
-```rust
-// axle_sema/src/attr/handlers/loop/vectorize.rs
-impl Attr { pub(crate) fn to_vectorize_hint(&self) -> VectorizeHint { … } }   // 1 seul site de conversion
-```
-
-**Gain** : dix-neuf fichiers touchant `VectorizeHint` → 2 (le handler `vectorize.rs` + le lecteur
-`attr_emit/loop_attrs.rs`). Les couches AST/HIR ne portent plus qu'un `AttrSet` générique.
+The hint would **no longer be a type carried from layer to layer**: it would be an `Attr` in the `AttrSet` of
+the loop. The conversion into `VectorizeHint` (internal) would survive only at the codegen boundary, through a
+single helper, `Attr::to_vectorize_hint`. The gain would be twenty-three files touching `VectorizeHint` → two (the
+handler and the reader). This is **open**, see the Limits table.
 
 ---
 
-> **Retiré de ce catalogue — le bookkeeping `AnalysesRun`.** La campagne comptait ce
-> doublon parmi les plus gros : un bit, son flip, son assert et ses lecteurs à
-> synchroniser à la main pour chaque analyse. Il est fermé depuis, par une autre route
-> que le registre d'attributs : `hir_analyses/schedule.rs` est une table où chaque ligne
-> déclare ses `requires` et le bit que son `on_ran` bascule, exécutée par le scheduler L0
-> `axle_sema_kernel::pass::Pipeline`. L'ordre « must run after X » n'est plus de la prose
-> commentée, c'est une donnée validée. **Le moteur d'annotations ne doit donc pas
-> re-proposer un ordonnanceur** — il s'y branche.
+> **Withdrawn from this catalogue — the `AnalysesRun` bookkeeping.** The campaign counted this duplicate among
+> the largest: one bit, its flip, its assert and its readers to be synchronised by hand for each analysis. It
+> has since been closed by another route than the attribute registry: `hir_analyses/schedule.rs` is a table
+> where each row declares its `requires` and the bit that its `on_ran` flips, run by the L0 scheduler
+> `axle_sema_kernel::pass::Pipeline`. The "must run after X" order is no longer commented prose, it is validated
+> data. **The annotation engine must therefore not propose a scheduler again** — it plugs into the existing one.
 
 ---
 
-## 4. Classes porteuses d'état à introduire
+## 4. State-bearing classes to introduce
 
-La consigne demande explicitement « certaines notions méritent une classe (états dans le self,
-appels chaînés) ». Deux classes portent l'état du moteur :
+The original brief asked explicitly for "some notions deserve a class (state in `self`, chained calls)". The
+design proposed two classes carrying the engine's state: an `AttrResolver` holding the registry, the error list
+and the lowering context, so that resolution would be a chained call instead of a manual threading of
+`(&mut program, &mut errors, &registry)` at each call; and an `AttrRegistry` built by chaining the built-in table
+with extra specs. Both are **dropped**: the kernel engine exposes `resolve` as a function over its registry, and
+the threading argument is answered there. The rationale is kept because it names the pattern the L0 kernel
+already applies to `Pipeline` and `FnBuilder`.
 
-```rust
-// (1) AttrResolver — porte registry + errors + ctx ; appels chaînés de résolution
-pub struct AttrResolver<'a> { registry: &'a AttrRegistry, errors: &'a mut Vec<SemanticError>, ctx: &'a mut LowerCtx }
-//   usage : resolver.resolve(fn_anns, Fn); resolver.resolve(field_anns, Field);  ← plus de threading manuel
-
-// (2) AttrRegistry — porte la table ; construction chaînée
-let reg = AttrRegistry::builtin().with(extra_spec);   // au lieu d'un threading de HashMap nu
-```
-
-Ces classes remplacent le **threading manuel** de `(&mut program, &mut errors, &registry)` à chaque
-appel — exactement le motif que le kernel L0 applique déjà à `Pipeline` / `FnBuilder`.
-
-| État aujourd'hui threadé à la main | Désormais dans `self` |
+| State threaded by hand today | Would live in `self` |
 |---|---|
-| `&registry` passé à chaque reconnaissance | `AttrResolver.registry` |
-| `&mut errors` passé à chaque diag | `AttrResolver.errors` |
-| `&mut ctx` (intern, ids) | `AttrResolver.ctx` |
+| `&registry` passed to each recognition | `AttrResolver.registry` |
+| `&mut errors` passed to each diagnostic | `AttrResolver.errors` |
+| `&mut ctx` (interning, ids) | `AttrResolver.ctx` |
 
 ---
 
-## 5. Constantes & erreurs à centraliser
+## 5. Constants & errors to centralise
 
-### 5.1 `attr_names.rs` — SSOT des noms (supprime les littéraux)
+### 5.1 `attr_names.rs` — the SSOT of names (removes literals)
 
-```rust
-// axle_sema/src/attr/attr_names.rs — l'unique endroit où un nom d'annotation est une chaîne
-pub const INLINE: &str    = "inline";
-pub const COLD: &str      = "cold";
-pub const LINK_NAME: &str = "link_name";   // ← remplace le littéral de function/mod.rs
-pub const VECTORIZE: &str = "vectorize";
-pub const UNROLL: &str    = "unroll";
-pub const DERIVE: &str    = "derive";
-```
+The design put every annotation name in one module, `attr_names.rs`, the only place where a name is a string
+(`INLINE`, `COLD`, `LINK_NAME`, `VECTORIZE`, `UNROLL`, `DERIVE`). **Partly obtained by another route**: the
+`"link_name"` literal of `function/mod.rs` no longer exists (the annotation is `@link`, a `Spec` of the kernel
+registry, `axle_sema_kernel/src/annotation/registry.rs`). **Still open**: the parser literals `"vectorize"` and
+`"unroll"` in `axle_parser/src/statements/mod.rs:180-181`. See the Limits table.
 
-Sites nettoyés (sourcés rapport 01) :
-- le littéral `"link_name"` de `axle_sema/.../function/mod.rs` → `attr_names::LINK_NAME`
-- parser slot-boucle : tokens `vectorize`/`unroll` → `attr_names::*`
+### 5.2 `attr_errors.rs` — error factories (model of the existing `SemanticError::*`)
 
-### 5.2 `attr_errors.rs` — factories d'erreurs (modèle `SemanticError::*` existant)
+The design gave each annotation error a factory: illegal target (I-1), missing argument, too many arguments,
+bad argument type (which would subsume `malformed_link_name`), and an unknown name ignored with a warning
+(formalising the silent drop). **Dropped with the design**, the kernel `Refusal` values play this role. The
+requirement is kept: for a malformed `@link`, the **same `E0xxx` code** as before must be kept (mapping explicit
+in the handler), so that `compile_fail` stays identical.
 
-```rust
-// axle_sema/src/attr/attr_errors.rs
-impl SemanticError {
-    pub fn attr_illegal_target(name: &str, target: AttrTarget, span: Span) -> Self;   // I-1
-    pub fn attr_missing_arg(name: &str, idx: usize, span: Span) -> Self;
-    pub fn attr_too_many_args(name: &str, span: Span) -> Self;
-    pub fn attr_bad_arg_type(name: &str, idx: usize, expected: &str, span: Span) -> Self;  // englobe malformed_link_name
-    pub fn attr_unknown_ignored(name: &str, span: Span) -> Self;   // warning, formalise l'abandon muet
-}
-```
+### 5.3 Summary of the centralised constants
 
-> `malformed_link_name` (existant, `error/msg/name.rs`) devient un **cas particulier** de
-> `attr_bad_arg_type` — un seul motif de diagnostic pour toutes les annotations, plus de validation
-> ad hoc par annotation. **Iso-sémantique** : on conserve le **même code `E0xxx`** pour `@link_name`
-> malformé (mapping explicite dans le handler) afin que `compile_fail` reste identique.
-
-### 5.3 Récapitulatif des constantes centralisées
-
-| Catégorie | Avant | Après |
+| Category | Before | After |
 |---|---|---|
-| Noms d'annotation | littéraux dispersés | `attr_names::*` |
-| Masques de cibles | implicites par site | `TARGET_FN`, `TARGET_LOOP`, `TARGET_CLASS`, `TARGET_NATIVE_FN` (consts) |
-| Messages d'erreur | `extract_link_name` + `malformed_link_name` | `attr_errors::attr_*` |
-| Attributs LLVM | centralisés dans `axle_codegen_kernel::attributes` (`AttrKind`) | **inchangés** (sains) |
+| Annotation names | literals scattered | the kernel registry for `@link`, parser literals for `vectorize` / `unroll` (open) |
+| Target masks | implicit per site | the kernel `Site` values (`Site::Function`, …) |
+| Error messages | `extract_link_name` + `malformed_link_name` | the kernel `Refusal` values; the `@link` diagnostics are the annotation factories of `error/msg/annotation.rs` (`repeated_annotation_field`, E0001) |
+| LLVM attributes | centralised in `axle_codegen_kernel::attributes` (`AttrKind`) | **unchanged** (sound) |
 
 ---
 
-## 6. Nouveaux watchdogs garants de non-régression
+## 6. New watchdogs guaranteeing non-regression
 
-Sur le modèle des `tools/watchdogs/check_*.sh` existants (un invariant = un script) :
+On the model of the existing `tools/watchdogs/check_*.sh` (one invariant, one script):
 
-| Script | Invariant garanti |
+| Gate | Invariant guaranteed |
 |---|---|
-| nom-d'annotation-littéral | aucun littéral de nom d'annotation hors `attr_names.rs`. **Une passe de lint**, pas un script : CONVENTIONS §11 tranche qu'une propriété du *code* est une règle `axle_internal_lint` — modèle `inline-symbol-literal`, qui a remplacé le `check_no_inline_abi_symbol.sh` que ce tableau citait |
-| `check_no_reflect_table_without_use.sh` | aucune table runtime émise sans site de réflexion dynamique (rapport 04) |
-| `check_attr_handler_one_file.sh` | un handler = un fichier sous `handlers/`, < 120 lignes (CONV-017) |
-| `check_attrset_write_single_entry.sh` | seul `AttrResolver` appelle `AttrSet::push` (invariant §3 du rapport 03) |
-| `check_no_field_attr_drop.sh` | tout site lowering de champ appelle `resolve(field.annotations, Field)` (ferme le manque C) |
+| annotation-name literal | no annotation-name literal outside the registry. **A lint pass**, not a script: CONVENTIONS §11 decides that a property of the *code* is an `axle_internal_lint` rule — model `inline-symbol-literal` |
+| `check_no_reflect_table_without_use.sh` | no runtime table emitted without a dynamic-reflection site (report 04) |
+| `check_no_field_attr_drop.sh` | every field-lowering site calls `resolve(field.annotations, Field)` (closes the gap C) |
+
+The two gates on handlers and on single writers of `AttrSet` are withdrawn with the design they guarded.
 
 ---
 
-## 7. Synthèse chiffrée des éliminations
+## 7. Numerical summary of the eliminations (targets)
 
 ```
   Grammaires de reconnaissance d'annotation   3  → 1   (table BUILTIN_ATTRS)
@@ -216,6 +175,5 @@ Sur le modèle des `tools/watchdogs/check_*.sh` existants (un invariant = un scr
   États illégaux I-1…I-5 (rapport 01 §4)       5  → 0   (fermés par AttrSchema)
 ```
 
----
+These figures are targets written at the time of the design; the status column is the one to read.
 
-*Fin du document 05. Suite : `06-migration.md`.*

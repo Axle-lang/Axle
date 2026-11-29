@@ -1,127 +1,104 @@
-# 06 — Phases, gardes, crates, risques, décisions ouvertes
+# 06 — Phases, guards, crates, risks, open decisions
 
-## L'ordre, et pourquoi cet ordre
+> Last review: 2026-11-29
 
-Chaque phase est **livrable seule** et laisse l'arbre vert. L'ordre suit une règle : *une
-mesure qui ment empoisonne tout ce qui la lit*. On corrige donc d'abord ce qui fausse la
-mesure, puis on rend la mesure lisible, puis on ajoute l'analyse qui la contrôle.
+## The order, and why this order
 
-| Phase | Contenu | Prérequis | Garde (rouge sans le correctif) |
+Each phase is **deliverable on its own** and leaves the tree green. The order follows one rule: *a measure that lies poisons everything that reads it*. So one first corrects what falsifies the measure, then makes the measure readable, then adds the analysis that checks it.
+
+| Phase | Content | Prerequisites | Guard (red without the fix) |
 |---|---|---|---|
-| **P0** | Les défauts qui faussent la mesure : `--features` appliqué (§489), dump écrit sous Windows sur échéance (§490), pile d'ombre réparée au `catch` (§491), allocations de la staticlib comptées (§42, §493.1) | — | test d'intégration d'échéance exigeant « where the time went » sur toutes les plateformes ; échantillon `catch` puis appel ; `frees == allocs` redevenu un gate sur le corpus marqué |
-| **P1** | Crate `axle_profile` : `Report`, lecture du dump et de la table, repliement, rendus ASCII et JSON ; `axle profile --format` ; l'outil MCP `axle_profile` en mode **dynamique simple** (build avec hooks en processus, exécution sous plafonds) | P0 | les rendus sont des fonctions pures : un test par vue sur un `Report` figé, et un test de **parité** CLI ↔ MCP sur le même dump (§X1) |
-| **P2** | Dump `axle-profile 2` : site (M2), série et pic (M3), pile native (M5), `hook_ns` (M6) ; vues `memory`, `timeline`, `peak`, `leaks`, `at=` | P1 | un échantillon dont le pic est connu : la vue `peak` nomme le bon site ; un échantillon qui fuit : `leaks` contient son site et sa pile |
-| **P3a** | **Tranche minimale statique** : le tier de chaque allocation, par site, lu depuis les stamps (aucune plage). C'est la première étape de §X12 et le cas dégénéré du hover LSP | — (indépendante de P1) | le hover et `axle_cost mode=sites` rendent le même tier que `alloc_routing` pour tous les échantillons de `compile_pass/` |
-| **P3b** | L'analyse de ressources : comptes `Poly`, boucles, plages `lo/hi`, vie des blocs, résumés par fonction, appels directs, `CostBlocker`, `assume` ; `axle_cost` complet | P3a, bump du blob (résumés stdlib) | oracle de P4 ; test de chaque règle de transfert, y compris le refus |
-| **P4** | **L'oracle** : confinement de la mesure dans la plage sur le corpus marqué, non-vacuité (cliquet), mutation de l'analyse, invariance `calls` sous `-O0…-O3` | P2, P3b | la mutation (retirer le facteur de boucle) doit rendre la garde rouge — sans cela, la garde ne compte pas |
-| **P5** | Compteurs d'exécution (M4) et `axle_listing` ; le travail statique `W` ; `axle_matrix stage=cost\|profile` | P2, P3b | un échantillon où le compte d'une ligne est connu ; la grille affiche le delta `-O0` contre `-O3` |
-| **P6** | Entrées générées : harnais, générateurs typés, balayage, ajustement ; la recherche du pire cas | P1, P4 | un échantillon de complexité connue (linéaire, `n log n`, quadratique) classé correctement, et le mesuré contenu dans la plage statique |
-| **P7** | Conteneurs et natifs : résumé géométrique de `ArrayList`, fichier de coûts des natifs, attribution par métadonnée `!axle.node` à `-O3` (optionnelle) | P3b | l'IR optimisé sans métadonnée est instruction pour instruction celui du build non annoté |
+| **P0** | The defects that falsify the measure: the allocations of the staticlib counted (§42, §493.1) | — | `frees == allocs` becomes a gate again on the marked corpus (`ALLOC_BALANCED`) |
+| **P1** | `axle_profile` crate: `Report`, reading of the dump and of the table, folding, ASCII and JSON renderings; `axle profile --format`; the MCP tool `axle_profile` in **simple dynamic** mode (build with hooks in process, run under ceilings) | P0 | the renderings are pure functions: one test per view on a frozen `Report`, and a **parity** test CLI ↔ MCP on the same dump (§X1) |
+| **P2** | `axle-profile 2` dump: site (M2), series and peak (M3), native stack (M5), `hook_ns` (M6); views `memory`, `timeline`, `peak`, `leaks`, `at=` | P1 | a sample whose peak is known: the `peak` view names the right site; a sample that leaks: `leaks` contains its site and its stack |
+| **P3a** | **Minimal static slice**: the tier of each allocation, per site, read from the stamps (no range). It is the first step of §X12 and the degenerate case of the LSP hover | — (independent of P1) | the hover and `axle_cost mode=sites` give the same tier as `alloc_routing` for all the samples of `compile_pass/` |
+| **P3b** | The resource analysis: `Poly` counts, loops, `lo/hi` ranges, block lifetimes, per-function summaries, direct calls, `CostBlocker`, `assume`; full `axle_cost` | P3a, bump of the blob (stdlib summaries) | the oracle of P4; a test of each transfer rule, including its refusal |
+| **P4** | **The oracle**: confinement of the measure within the range on the marked corpus, non-vacuity (ratchet), mutation of the analysis, invariance of `calls` under `-O0…-O3` | P2, P3b | the mutation (remove the loop factor) must turn the guard red — without it, the guard does not count |
+| **P5** | Execution counters (M4) and `axle_listing`; the static work `W`; `axle_matrix stage=cost\|profile` | P2, P3b | a sample where the count of a line is known; the grid shows the delta `-O0` against `-O3` |
+| **P6** | Generated inputs: harness, typed generators, sweep, fit; the worst-case search | P1, P4 | a sample of known complexity (linear, `n log n`, quadratic) classified correctly, and the measured value contained in the static range |
+| **P7** | Containers and natives: geometric summary of `ArrayList`, cost file of the natives, attribution by `!axle.node` metadata at `-O3` (optional) | P3b | the optimised IR without metadata is instruction for instruction that of the unannotated build |
 
-P3a est volontairement **indépendante** : elle livre de la valeur (le hover de tier, déjà
-prêt) sans attendre le reste, et elle ne coûte rien à l'analyse complète, dont elle est le
-premier étage.
+P3a is deliberately **independent**: it delivers value (the tier hover, already ready) without waiting for the rest, and it costs nothing to the complete analysis, of which it is the first floor.
 
-## Les crates et la frontière des couches
+## The crates and the boundary of the layers
 
-Aujourd'hui le repliement du dump et son rendu vivent dans `axle_cli` ; le superviseur dans
-`axle_bench`, qui n'a **par conception** aucune dépendance Axle interne ; `axle_mcp` ne lie ni
-l'un ni l'autre. Trois façades ne peuvent pas partager du code qu'aucune d'elles ne possède.
+Today the folding of the dump and its rendering live in `axle_cli`; the supervisor in `axle_bench`, which has **by design** no internal Axle dependency; `axle_mcp` links neither. Three façades cannot share code that none of them owns.
 
-**Proposition : une crate `axle_profile`**, dans `6-tools/`, qui porte :
+**Proposal: an `axle_profile` crate**, in `6-tools/`, which holds:
 
-- les types (`Report`, `Profile`, `FunctionTable`, `Measure`) ;
-- la lecture du dump et de la table ;
-- le repliement et le classement ;
-- les rendus (ASCII, JSON, SVG via le rendu existant).
+- the types (`Report`, `Profile`, `FunctionTable`, `Measure`);
+- the reading of the dump and of the table;
+- the folding and the ranking;
+- the renderings (ASCII, JSON, SVG via the existing rendering).
 
-Elle ne lance rien, ne lit aucun processus, n'a aucune dépendance de compilateur au-delà du
-vocabulaire de `axle_common`. `axle_cli`, `axle_bench` (pour décrire un rapport) et `axle_mcp`
-en dépendent ; aucune flèche ne monte.
+It runs nothing, reads no process, and has no compiler dependency beyond the vocabulary of `axle_common`. `axle_cli`, `axle_bench` (to describe a report) and `axle_mcp` depend on it; no arrow goes up.
 
-Coût de la décision, à payer en connaissance de cause : le dépôt dit « 26 crates » en
-plusieurs endroits (`CLAUDE.md`, `ARCHITECTURE.md`, la page de disposition des crates, le
-README des docs, des watchdogs qui énumèrent les crates). Une crate de plus déplace tous ces
-nombres, et la vérification de couches (`check_layers.sh`) doit la connaître. L'alternative —
-loger le code dans `axle_cli` et le faire lier par `axle_mcp` — tire tout le binaire dans le
-serveur et inverse la règle « rien de `7-dev/` n'est une dépendance de `6-tools/` » dans le
-mauvais sens pour le jour où `axle_cli` voudrait en dépendre. **Recommandation** : la crate.
+Cost of the decision, to be paid knowingly: the repository says "27 crates" in several places (`CLAUDE.md`, `ARCHITECTURE.md`, the page on the crate layout, the README of the docs, watchdogs that enumerate the crates). One more crate moves all these numbers, and the layer check (`check_layers.sh`) must know it. The alternative — putting the code in `axle_cli` and having `axle_mcp` link it — pulls the whole binary into the server, and reverses the rule "nothing of `7-dev/` is a dependency of `6-tools/`" in the wrong direction on the day `axle_cli` wants to depend on it. **Recommendation**: the crate.
 
-Le reste suit les couches existantes :
+The rest follows the existing layers:
 
-| Pièce | Crate | Couche |
+| Piece | Crate | Layer |
 |---|---|---|
-| analyse de coût (`hir_analyses/cost/`) | `axle_sema` | L2 |
-| types de coût (`Poly` réutilisé, `Range`, `CostBlocker` dans le vocabulaire de décision) | `axle_hir` (vocabulaire) et `axle_sema_kernel` (algèbre) | L1 / L0 |
-| porte `type_sizes`, émission des sites et des compteurs | `axle_codegen` (+ le noyau pour la mécanique brute d'inkwell) | L3 |
-| constantes partagées (chunk d'arène, en-tête `Shared`, pile par défaut, modèle de poids) | `axle_common::limits` et `axle_common::cost_model` | L1 |
-| portes qui comptent, dump v2, série, pic | `axle_runtime` | L3 |
-| outils `axle_cost`, `axle_profile`, `axle_listing`, `axle_matrix` étendu | `axle_mcp` | L4 / 7-dev |
+| cost analysis (`hir_analyses/cost/`) | `axle_sema` | L2 |
+| cost types (`Poly` reused, `Range`, `CostBlocker` in the decision vocabulary) | `axle_hir` (vocabulary) and `axle_sema_kernel` (algebra) | L1 / L0 |
+| `type_sizes` gate, emission of the sites and of the counters | `axle_codegen` (+ the kernel for the raw inkwell mechanics) | L3 |
+| shared constants (arena chunk, `Shared` header, default stack, weight model) | `axle_common::limits` and `axle_common::cost_model` | L1 |
+| counting doors, dump v2, series, peak | `axle_runtime` | L3 |
+| tools `axle_cost`, `axle_profile`, `axle_listing`, extended `axle_matrix` | `axle_mcp` | L4 / 7-dev |
 
-## Ce qu'il faut documenter dans la même livraison (CONV-035)
+## What to document in the same delivery (CONV-035)
 
-- `.claude/docs/overview/profiler.md` (existe) : passer de « le profileur instrumenté » à la
-  chaîne complète ; ses lignes `Limits / Uncabled` se ferment une à une avec P0.
-- `.claude/docs/overview/introspection.md` : les trois nouveaux outils et la vue `listing`.
-- `.claude/docs/sema/analyses/` : une page de l'analyse de ressources (ses règles de
-  transfert, ses `CostBlocker`, sa politique de sûreté), liée depuis l'index des analyses.
-- `.claude/docs/runtime/modules/memory.md` : les portes comptées.
-- `docs/src/toolchain/cli.md` : `--format`, les vues, les plafonds.
-- `CHANGELOG.md` : `Added` pour chaque surface visible de l'utilisateur ; `Fixed` pour P0.
-- Le ledger : chaque entrée §489–§495 qu'une phase ferme **disparaît** ; §492 disparaît avec P1.
+- `.claude/docs/overview/profiler.md` (exists): move from "the instrumented profiler" to the complete chain; its `Limits / Uncabled` rows close one by one with P0.
+- `.claude/docs/overview/introspection.md`: the three new tools and the `listing` view.
+- `.claude/docs/sema/analyses/`: a page on the resource analysis (its transfer rules, its `CostBlocker`, its safety policy), linked from the index of the analyses.
+- `.claude/docs/runtime/modules/memory.md`: the counted doors.
+- `docs/src/toolchain/cli.md`: `--format`, the views, the ceilings.
+- `CHANGELOG.md`: `Added` for each user-visible surface; `Fixed` for P0.
+- The ledger: each entry that a phase closes (§42, §492 to §494, §496) **disappears**; §492 disappears with P1.
 
-## Les risques, par ordre de gravité
+## The risks, by order of gravity
 
-| Risque | Pourquoi | Parade |
+| Risk | Why | Parry |
 |---|---|---|
-| **Une plage fausse lue avec confiance** | un agent fait confiance au nombre ; une borne trop basse est pire que pas de borne | l'oracle (P4) en CI ; `unknown` plutôt qu'un chiffre non prouvé ; `loose` marqué ; chaque transfert est sûr ou `Top` |
-| **L'instrument modifie le programme** | les compteurs interdisent la vectorisation ; les hooks changent l'inlining | `perturbation` dans le rapport, compteurs `off` par défaut, restriction à des fonctions nommées |
-| **Plages inutilement larges** | `[0, +∞)` est sûr et inutile | cliquet de non-vacuité sur le corpus ; la largeur est un résultat suivi, pas une honte |
-| **Dérive de `sizeof`** | une seconde table de tailles diverge de la structure émise | aucune taille côté sema ; une seule porte (`AbiLayout`) |
-| **Table indexée par `HirNodeId`** | les ids de nœud ne sont pas un index sûr (re-matérialisation, id 0) | stockage par fonction ; le nœud est une donnée, pas une clé |
-| **Le blob de stdlib** | bincode positionnel : un champ de plus sans bump = mauvais décodage | bump de `CURRENT_SCHEMA_VERSION`, entrée de `METADATA_VERSIONS.md`, `PINNED_SCHEMA_VERSION` |
-| **Coût de compilation** | l'analyse tourne sur tout le programme | opt-in par `AnalyzeOptions`, jamais dans `axle build` par défaut ; rangée `Optimise` |
-| **Machine gelée par un balayage** | une exécution qui alloue sans borne | plafond mémoire obligatoire, objet Job / `RLIMIT_AS`, défaut bas |
-| **Non-déterminisme** | threads, pic, temps | champs murals isolés, `nondeterministic` dans le rapport, oracle sur totaux seulement |
-| **Trois façades qui divergent** | §234 | un `Report`, des rendus purs, un test de parité |
-| **LLVM retire des allocations** | la mesure optimisée tombe sous la borne basse | l'oracle se mesure à `-O0` ; l'écart `-O0` / `-O3` est rapporté comme le gain de LLVM |
+| **A false range read with confidence** | an agent trusts the number; a bound too low is worse than no bound | the oracle (P4) in CI; `unknown` rather than an unproven figure; `loose` marked; each transfer is safe or `Top` |
+| **The instrument modifies the program** | the counters forbid vectorisation; the hooks change inlining | `perturbation` in the report, counters `off` by default, restriction to named functions |
+| **Needlessly wide ranges** | `[0, +∞)` is safe and useless | non-vacuity ratchet on the corpus; the width is a tracked result, not a shame |
+| **Drift of `sizeof`** | a second size table diverges from the emitted structure | no size on the sema side; a single door (`AbiLayout`) |
+| **Table indexed by `HirNodeId`** | node ids are not a safe index (re-materialisation, id 0) | storage per function; the node is data, not a key |
+| **The stdlib blob** | positional bincode: one more field without a bump = bad decoding | bump of `CURRENT_SCHEMA_VERSION`, entry in `METADATA_VERSIONS.md`, `PINNED_SCHEMA_VERSION` |
+| **Compile-time cost** | the analysis runs over the whole program | opt-in through `AnalyzeOptions`, never in `axle build` by default; `Optimise` row |
+| **Machine frozen by a sweep** | an execution that allocates without bound | mandatory memory ceiling, Job object / `RLIMIT_AS`, low default |
+| **Non-determinism** | threads, peak, time | wall-clock fields isolated, `nondeterministic` in the report, oracle on totals only |
+| **Three façades that diverge** | §234 | one `Report`, pure renderings, a parity test |
+| **LLVM removes allocations** | the optimised measure falls under the low bound | the oracle is measured at `-O0`; the `-O0` / `-O3` gap is reported as LLVM's gain |
 
-## Ce que ce plan refuse
+## What this plan refuses
 
-- **Affirmer un Big-O.** Un ajustement est `empirical_estimate`, avec la plage où il a été fait.
-- **Un verdict sur le temps mural.** Il est dans le rapport, jamais dans `verdict`.
-- **Corriger automatiquement.** L'outil dit où et pourquoi (`what_would_unblock`), il ne réécrit rien.
-- **Une taille calculée en sema.** Un seul `sizeof`.
-- **Un deuxième ordonnanceur ou un registre d'attributs.** Les passes passent par la table existante ; les coûts des natifs sont des **données**, pas une annotation de langage.
-- **Reconstruire l'index de projet.** Les graphes d'appel et de dépendances relèvent de la spécification d'intelligence de projet ; ce plan y apporte les familles `analyze_memory` et `profile`, qui y sont nommées sans conception.
+- **Asserting a Big-O.** A fit is `empirical_estimate`, with the range where it was made.
+- **A verdict on wall time.** It is in the report, never in `verdict`.
+- **Correcting automatically.** The tool says where and why (`what_would_unblock`), it rewrites nothing.
+- **A size computed in sema.** A single `sizeof`.
+- **A second scheduler or an attribute registry.** The passes go through the existing table; the costs of the natives are **data**, not a language annotation.
+- **Rebuilding the project index.** The call and dependency graphs belong to the project-intelligence specification; this plan brings to it the `analyze_memory` and `profile` families, which are named there without design.
 
-## Les décisions qui reviennent à l'utilisateur
+## The decisions that fall to the user
 
-1. **Une crate `axle_profile` de plus (27), ou le code dans `axle_cli` ?** Recommandation : la crate.
-2. **Composition du harnais** : accepter pour l'instant « le source n'a pas de `main` », ou ouvrir
-   une porte d'AST pour retirer `main` et injecter le harnais ?
-3. **`!axle.node` à `-O3`** : accepte-t-on une compilation d'inspection dont l'IR diffère du
-   build livré (avec la garde de P7), ou s'arrête-t-on au niveau fonction ?
-4. **Fichier de coûts des natifs** : un fichier de données par module (recommandé), ou attendre le
-   moteur d'annotations ?
-5. **Où vit le seuil du plafond mémoire par défaut** (1 GiB proposé) : dans l'outil, ou dans la
-   configuration du serveur ?
-6. **Familles ou noms plats** pour le serveur MCP : ce plan garde `axle_*` ; l'adoption des
-   familles de la spécification d'intelligence de projet renomme quatre outils.
-7. **Le niveau d'ambition de `worst`** : se limiter au pire cas *statique* (la chaîne la plus
-   coûteuse du graphe d'appels), ou inclure la recherche guidée par compteurs de P6.
+1. **One more crate `axle_profile` (28), or the code in `axle_cli`?** Recommendation: the crate.
+2. **Composition of the harness**: accept for now "the source has no `main`", or open an AST door to remove `main` and inject the harness?
+3. **`!axle.node` at `-O3`**: do we accept an inspection compilation whose IR differs from the shipped build (with the guard of P7), or do we stop at the function level?
+4. **Cost file of the natives**: one data file per module (recommended), or wait for the annotation engine?
+5. **Where the default memory ceiling lives** (1 GiB proposed): in the tool, or in the server configuration?
+6. **Families or flat names** for the MCP server: this plan keeps `axle_*`; adopting the families of the project-intelligence specification renames four tools.
+7. **The ambition level of `worst`**: limit to the *static* worst case (the most costly chain of the call graph), or include the counter-guided search of P6.
 
-## Critère d'acceptation, côté agent
+## Acceptance criterion, on the agent side
 
-« Aussi utile que lire de l'IR » se mesure. Cinq questions, chacune répondue par **un appel**
-et moins de 2 000 jetons de sortie, sur un programme qu'aucun des deux n'a vu :
+"As useful as reading IR" is measured. Five questions, each answered by **one call** and less than 2,000 output tokens, on a program that neither of the two has seen:
 
-1. Quels sites de cette fonction peuvent allouer plus de 1 MiB, et pour quelle valeur de `n` ?
-2. Cette fonction fuit-elle, et combien au plus ?
-3. Quel est le pic de cette exécution, et qui le tient ?
-4. Pourquoi cette boucle chaude alloue-t-elle ?
-5. Qu'est-ce que `-O3` a retiré de cette fonction ?
+1. Which sites of this function can allocate more than 1 MiB, and for which value of `n`?
+2. Does this function leak, and at most how much?
+3. What is the peak of this execution, and who holds it?
+4. Why does this hot loop allocate?
+5. What did `-O3` remove from this function?
 
-Le protocole est celui des suites d'évaluation d'agents de §X13 : mêmes questions, une fois par
-lecture d'IR et une fois par l'outil, jugées sur la justesse et le coût en jetons. Si l'outil
-ne bat pas la lecture d'IR sur la justesse et sur le coût, le plan n'a pas atteint son but.
+The protocol is that of the agent evaluation suites of §X13: the same questions, once by reading IR and once by the tool, judged on correctness and on token cost. If the tool does not beat reading IR on correctness and on cost, the plan has not reached its goal.

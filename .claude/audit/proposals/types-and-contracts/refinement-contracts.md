@@ -1,6 +1,8 @@
 # Refinement contracts — flow-sensitive proof-driven typing for Axle
 
-> **VIABLE — unexecuted.** No contract surface exists anywhere in the tree:
+> Last review: 2026-11-29
+
+> **VIABLE — unexecuted.** No declarative contract surface exists in the tree:
 > `@requires` / `@ensures` / `@effect` / `@non_null_when` are absent from
 > lexer, parser, AST and HIR, and there is no `ContractSet` or
 > `RefinementEnv` type.
@@ -151,7 +153,7 @@ currently proven about it in the active scope frames.
 
 This term vocabulary already exists as
 `hir_analyses::bounds::relational::domain::terms::Term` — `Local` / `Param` / `Field` /
-`FieldLen` / `Len` / `ContainerSize` / `PlaceField` / `Zero`. A contract's
+`FieldLen` / `Len` / `ContainerSize` / `PlaceField` / `PlaceFieldLen` / `Zero`. A contract's
 normalised predicate targets that enum; it does not introduce a second one.
 
 Symbolic size example: `l.size()` is an uninterpreted term `S_l`. A guard
@@ -233,7 +235,7 @@ wherever a body is visible — never trusted over it.
   parses (`axle_parser/src/declarations/derive/`), so this extends an
   attribute parser rather than introducing one.
 - **AST → HIR**: lower each contract to a normalized `Contract` IR
-  (predicates over `relational::terms::Term`). Store on `HirFunction` in a
+  (predicates over `hir_analyses::bounds::relational::domain::terms::Term`). Store on `HirFunction` in a
   new `contracts: ContractSet` field, absorbed via `..Default::default()`
   (CONV-026). `HirFunction` derives `serde::{Serialize, Deserialize}` and
   travels in `stdlib_meta.bin`, so the field needs `#[serde(default)]` to
@@ -317,7 +319,7 @@ not, and turning a fact the compiler must rediscover into one it checks:
   untouched since (effect-tracked). Not reached: no key-set domain exists.
 - Division: `@requires(divisor != 0)` ⇒ elide the runtime zero-trap
   (ties to E0019), and `@ensures(result ...)` for range propagation.
-  `hir_analyses::div_guard` proves a **positive integer literal** divisor, and
+  `hir_analyses::arithmetic::div_guard` proves a **positive integer literal** divisor, and
   `positive_range` adds a variable divisor whose interval excludes `0` and
   `-1`; a divisor no interval bounds is still fully guarded, which is where a
   declared `@requires` would reach.

@@ -1,45 +1,35 @@
-# Axle — cohérence syntaxique : les deux décisions qui restent
+# Axle — syntactic coherence: the two decisions that remain
 
-> Audit d'origine : treize incohérences relevées à travers le lexer, le parser, sema,
-> codegen, la stdlib et le corpus. **Vérifié le 9 août 2026 : le chantier est livré**
-> (C1→C15), et le détail des quinze étapes vit dans `git log`. Ne survivent ici que les
-> deux décisions qu'il ne faut pas rouvrir, parce qu'elles ont été prises *contre* la
-> proposition initiale — et qu'un lecteur qui retrouverait la proposition sans la
-> décision referait le travail à l'envers.
+> Original audit: thirteen incoherences found across the lexer, the parser, sema,
+> codegen, the stdlib and the corpus. **Verified on 9 August 2026: the workstream is
+> delivered** (C1→C15), and the detail of the fifteen steps lives in `git log`. Only
+> the two decisions that must not be reopened survive here, because they were taken
+> *against* the initial proposal — and a reader who found the proposal without the
+> decision would redo the work backwards.
+>
+> Last review: 2026-11-29
 
-## 1. L'instanciation reste `new MyClass()`
+## 1. Instantiation stays `new MyClass()`
 
-La proposition d'origine alignait l'instanciation sur l'accès statique :
-`MyClass::new()`, avec `constructor` remplacé. Elle a été **tentée puis abandonnée**
-avant commit, et tranchée dans l'autre sens : `new X()` et le mot-clé `constructor`
-restent. Seul l'accès statique *de méthode* passe par `::`.
+The original proposal aligned instantiation on static access:
+`MyClass::new()`, with `constructor` replaced. It was **tried, then abandoned**
+before commit, and decided the other way: `new X()` and the keyword `constructor`
+stay. Only static *method* access goes through `::`.
 
-La distinction qui la justifie : `::` nomme un chemin (module, variant d'enum, méthode
-statique) ; `new` est un opérateur d'allocation, pas un chemin. Les fondre aurait fait
-lire `MyClass::new()` comme un appel statique parmi d'autres, là où le site alloue et
-construit.
+The distinction that justifies it: `::` names a path (module, enum variant, static
+method); `new` is an allocation operator, not a path. Merging them would have made
+`MyClass::new()` read as one static call among others, where the site allocates and
+constructs.
 
-## 2. Le nullable reste `T | null`
+## 2. The nullable stays `T | null`
 
-La proposition d'origine adoptait le suffixe `T?`. La décision retenue est de **garder
-`T | null`**, et la spec a été alignée dans ce sens (`language.md`,
-`sema/typing/{nullable-narrowing,assignability}.md`). Un éventuel `Optional<T>` est un
-sujet distinct, pas une réécriture de la surface nullable.
+The original proposal adopted the `T?` suffix. The decision taken is to **keep
+`T | null`**, and the spec was aligned in that direction (`language.md`,
+`sema/typing/{nullable-narrowing,assignability}.md`). A possible `Optional<T>` is a
+separate subject, not a rewrite of the nullable surface.
 
-> Cette décision est celle que le ledger contredisait : `features.md` §15.5 portait
-> encore « PROP-002 : adopt `T?` nullable suffix at parser, drop `T | null` » comme une
-> proposition P0 ouverte. Entrée retirée.
+## Limits / Uncabled
 
-## Ce qui a été livré, pour mémoire
-
-Tout le reste est dans l'arbre et gardé : l'accès statique en `::` (rejeté en `.` par
-E0027, avec son sample `compile_fail`), la fusion des façades `math::` / `Math::` en une
-seule surface, le narrowing `is` avec `as` autorisé seulement
-là où un `is` l'a prouvé, la visibilité réduite à `pub`, le mot-clé `impl` retiré de bout
-en bout, le destructeur sur le membre réservé `drop()`, `KEYWORDS` resynchronisé avec son
-test de complétude, et le corpus normalisé au `;` (1 339 insertions sur 326 fichiers,
-via un fixeur utilisant le parser comme oracle). La normalisation a porté sur les
-sources, pas sur la grammaire : `parse_field_separator`
-(`axle_parser/src/declarations/structs/mod.rs:69-77`) accepte toujours indifféremment
-la virgule, le point-virgule ou rien entre deux champs de classe. Le `;` de fin de
-**statement**, lui, est bien exigé.
+| Item | State | Where it would plug in | Ledger |
+|---|---|---|---|
+| The field separator between class fields is still not tightened: `parse_field_separator` (`axle_parser/src/declarations/structs/mod.rs`) accepts a comma, a semicolon or nothing. Only the corpus was normalised to `;`, the grammar was not. | Not started | the field-separator rule of `axle_parser` | PROP-029 (`features.md` §15.5) |

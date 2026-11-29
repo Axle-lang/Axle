@@ -1,119 +1,107 @@
-# Perf linker — libc/libm statique vs dynamique & staticlib runtime
+# Perf linker — static vs dynamic libc/libm & the runtime staticlib
+
+> Last review: 2026-11-29
 
 **Date:** 2026-07-13
-**Lens:** liaison statique vs dynamique de libc/libm et du staticlib runtime
-(`axle_rt_*`) — démarrage + inlining cross-lib
+**Lens:** static vs dynamic linking of libc/libm and of the runtime staticlib (`axle_rt_*`) — start-up
++ cross-library inlining
 
-> Consolidation sprint-12, lentille NEUVE. Lecture seule. Distincte de
-> `sprint-11/.../PERF_LINKER_RUNTIME_LINKAGE` (angle « internalisation/inlining
-> des symboles runtime ») et de `.../PERF_LINKER_LTO` (angle « runtime opaque
-> au plugin LTO ») : ici l'angle est **la nature statique/dynamique de chaque
-> lib liée et son impact sur le démarrage (ld.so) et sur l'inlining
-> inter-bibliothèques**. Cible : `binary/linker.rs:95-150, 293-371`,
-> `binary/lib_lookup.rs`, `crates/4-runtime/axle_runtime/Cargo.toml`,
-> `Cargo.toml` (profils).
-> `file:line` réels ; `(à confirmer)` = dépend de la libc système.
+> Read-only. The angle is **the static/dynamic nature of each linked library and
+> its impact on start-up (ld.so) and on cross-library inlining**. Target: `binary/linker/argv.rs` (`unix`, `elf_flags`, `unix_user_libs`),
+> 293-371`, `binary/lib_lookup.rs`, `crates/4-runtime/axle_runtime/Cargo.toml`, `Cargo.toml` (profiles).
+> Current locations: the link line is `binary/linker/argv.rs` (`unix`), the flags `binary/linker/flags.rs`,
+> the archive table `binary/lib_lookup.rs`.
+> Real `file:line`; `(to be confirmed)` = depends on the system libc.
 
 ---
 
-## Résumé
+## Summary
 
-Le schéma de liaison est **hybride** : les deux staticlibs Axle
-(`libaxle_stdlib.a`, `libaxle_runtime.a`) sont liés **statiquement** (résolus
-par `find_axle_stdlib`/`find_axle_runtime`, `binary/lib_lookup.rs:103,107`,
-passés comme inputs objet `linker.rs:352-354`), tandis que
-**libc/libm/pthread/dl/rt/util sont dynamiques**
-(`-lpthread -ldl -lm -lrt -lutil`, `linker.rs:364-368`, sans
-`-static`). C'est le bon défaut pour un langage généraliste : le staticlib
-runtime évite une `libaxle_runtime.so` à déployer et son indirection PLT, et
-libc dynamique évite les écueils du glibc statique (NSS, `dlopen`).
+The linking scheme is **hybrid**: the two Axle staticlibs (`libaxle_stdlib.a`, `libaxle_runtime.a`) are
+linked **statically** (resolved through the `ARCHIVES` table, `binary/lib_lookup.rs:71`, looked up at `:103`),
+while **libc/libm/pthread/dl/rt/util are dynamic** (`-lpthread -ldl -lm -lrt -lutil`, `binary/linker/argv.rs:97`,
+no `-static` on the Unix line). This is the right default for
+a general-purpose language: the runtime staticlib avoids a `libaxle_runtime.so` to deploy and its PLT
+indirection, and dynamic libc avoids the pitfalls of static glibc (NSS, `dlopen`).
 
-Le coût de **démarrage** est borné : `-Wl,--as-needed` (`LINKER_AS_NEEDED`,
-`binary/linker/flags.rs:59`) est émis **avant** tout `-l` (`linker.rs:334`, avec
-sa justification d'ordonnancement `:331-333` et un test de régression d'ordre
-`linker.rs:576-615`), donc une lib dont aucun symbole n'est référencé ne produit
-pas de `DT_NEEDED`. Reste le coût d'**inlining cross-lib** : libm dynamique
-interdit d'inliner `sin`/`cos`/`pow` dans le code utilisateur (sauf ce que le
-lowering LLVM matérialise en intrinsèque, ex. `sqrt`→`sqrtsd`).
+The **start-up** cost is bounded: `-Wl,--as-needed` (`LINKER_AS_NEEDED`, `binary/linker/flags.rs:70`) is
+emitted **before** any `-l` (ordering justified in `binary/linker/argv.rs:8` and pinned by the ordering test
+`binary/linker/argv.rs:408-429`), so a library none of whose symbols is referenced produces no
+`DT_NEEDED`. What remains is the **cross-library inlining** cost: a dynamic libm forbids inlining
+`sin`/`cos`/`pow` into user code (except what the LLVM lowering materialises as an intrinsic, e.g.
+`sqrt`→`sqrtsd`).
 
-Compte : **1 S3 · 2 S4**.
+Count: **1 S3 · 2 S4**.
 
 ---
 
 ## Findings
 
-### [S3] libm dynamique bloque l'inlining des transcendantes en boucle chaude
-- **Problème** : libm étant liée dynamiquement (`-lm`, `linker.rs:366`), un
-  appel `sin`/`cos`/`pow`/`exp` dans une boucle utilisateur reste un appel
-  externe via PLT — LLVM ne peut pas l'inliner ni le constant-folder au link.
-  Seules les fonctions que le lowering LLVM reconnaît comme intrinsèques
-  (`sqrt`→`sqrtsd`, `fabs`, `fma` si `-mfma`) échappent à l'indirection.
-- **Pourquoi** : l'inlining/constant-fold d'une routine math exige que son
-  corps soit visible dans l'unité optimisée. Une libm statique **avec plugin
-  LTO** l'ouvrirait ; une libm statique **sans** LTO permettrait au moins l'ICF
-  et le `--gc-sections` de tailler le mort, mais pas l'inlining. La vraie
-  bascule perf est un LTO cross-lib, hors scope de cette fiche (voir sprint-11
-  LTO).
-- **Correction** : à court terme, s'assurer que le maximum de math passe par
-  les **intrinsèques LLVM** (stampées en amont, contrat CONV-001) plutôt que
-  par des appels `@link_name` vers libm, pour que le lowering les matérialise
-  en instructions plutôt qu'en `call`. À moyen terme : offrir un profil
-  `-static` + LTO libm `(à confirmer : nécessite libm statique disponible)`.
-- **Réf** : `linker.rs:366`, `declare.rs:61-71` (`@link_name` → symbole
-  externe), fiche sprint-11 LTO.
+### [S3] Dynamic libm blocks the inlining of transcendental functions in a hot loop
+- **Problem**: libm being linked dynamically (`-lm`, `binary/linker/argv.rs:97`), a call to `sin`/`cos`/`pow`/`exp`
+  in a user loop stays an external call through the PLT — LLVM cannot inline it nor constant-fold it at
+  link time. Only the functions that the LLVM lowering recognises as intrinsics (`sqrt`→`sqrtsd`,
+  `fabs`, `fma` if `-mfma`) escape the indirection.
+- **Why**: inlining/constant-folding of a math routine requires its body to be visible in the optimised
+  unit. A static libm **with LTO plugin** would open it; a static libm **without** LTO would at least let
+  ICF and `--gc-sections` trim the dead code, but not inline. The real perf switch is a cross-library LTO,
+  outside the scope of this record (the cross-library LTO work is ledger §6.11).
+- **Fix**: in the short term, make sure that as much math as possible goes through the **LLVM intrinsics**
+  (set upstream, contract CONV-001) rather than through `@link` calls to libm, so that the lowering
+  materialises them as instructions rather than as `call`. In the medium term: offer a `-static` + libm LTO
+  profile `(to be confirmed: requires an available static libm)`.
+- **Ref**: `binary/linker/argv.rs:97` (`-lm`), `hir_codegen/functions/declare.rs:390` (the external
+  `link_symbol` a declaration carries), ledger §6.11.
 
-### [S4] libc dynamique → coût de démarrage ld.so fixe, non éliminé pour les binaires courts
-- **Problème** : chaque binaire Axle dépend de libc.so ; ld.so doit le
-  `mmap`/relocate/résoudre au démarrage. Pour un outil CLI court-l-lived, ce
-  coût fixe (~ms) domine le temps utile.
-- **Pourquoi** : un exécutable **entièrement statique** (`-static`, musl)
-  supprime ld.so → démarrage quasi-instantané. Mais le glibc statique est
-  déconseillé (NSS/`getaddrinfo`/`dlopen` cassés), et le chemin actuel assume
-  glibc + crt injectés par le driver (`linker.rs:293-300`) — un `-static`
-  glibc n'est pas sûr.
-- **Correction** : ne **pas** forcer `-static` sur glibc. Le levier propre est
-  une cible **musl-static** dédiée (le comment `linker.rs:357-363` la note
-  comme non supportée aujourd'hui : per-target crt/lib-list manquant). C'est un
-  chantier cible, pas un flag. Documenter comme suivi.
-- **Réf** : `linker.rs:293-300, 357-363`.
+### [S4] Dynamic libc → fixed ld.so start-up cost, not eliminated for short binaries
+- **Problem**: every Axle binary depends on libc.so; ld.so must `mmap`/relocate/resolve it at start-up.
+  For a short-lived CLI tool, this fixed cost (~ms) dominates the useful time.
+- **Why**: a fully **static** executable (`-static`, musl) removes ld.so → near-instant start-up. But static
+  glibc is discouraged (NSS/`getaddrinfo`/`dlopen` broken), and the current path assumes glibc + CRT injected
+  by the driver (`binary/linker/argv.rs:67-71`) — a `-static` glibc is not safe.
+- **Fix**: do **not** force `-static` on glibc. The clean lever is a dedicated **musl-static** target (the
+  doc on `argv.rs::unix` notes it as unsupported today: no per-target CRT/lib selection). It is a
+  target workstream, not a flag. Document it as a follow-up.
+- **Ref**: `binary/linker/argv.rs:67-71`.
 
-### [S4] Staticlib runtime opaque au LTO — sauf les feuilles importées en IR (renvoi)
-- **Problème** : `libaxle_runtime.a` est lié statiquement (bon : pas de
-  `.so`/PLT runtime) et reste un `.a` opaque au niveau IR **pour tout ce qui
-  n'est pas déclaré feuille**. La brèche existe : `Compiler::import_native_ir`
-  (`compiler/pipeline.rs:217`, appelé `:90`) importe l'IR de feuilles nommées en
-  `available_externally` via `axle_codegen_kernel::native_ir`, ce qui les rend
-  inlinables. Source de vérité de la liste :
-  `axle_runtime/build.rs:30` (`NATIVE_IR_LEAVES`) et `:63` (`LINKONCE_IR_LEAVES`)
-  — `axle_shared_alloc`, `axle_shared_free`, `axle_shared_dealloc`,
-  `axle_shared_downgrade`, `axle_weak_upgrade`, `axle_string_free`,
-  `axle_string_byte_len`, `axle_string_byte_at`, plus le `linkonce_odr`
-  `axle_sdiv_magic`. **Ni l'arène ni le concat de string n'y sont**, et l'import
-  est gaté `-O ≥ 1` **et** cible hôte exacte (`pipeline.rs:230-233`) : un build
-  `-O0` ou croisé appelle toujours à travers l'archive opaque.
-- **Pourquoi** : statique ≠ visible au LTO. Hors des feuilles importées, le
-  staticlib est lié en **objet déjà compilé** par lld, sans plugin bitcode : le
-  staticlib gagne l'absence d'indirection dynamique, mais pas l'inlining.
-- **Correction** : **hors scope** de cette fiche (voir
-  `sprint-11/.../PERF_LINKER_LTO`). Ne pas re-trancher ici.
-- **Réf** : `crates/4-runtime/axle_runtime/Cargo.toml:8-9` (`staticlib`),
-  `compiler/pipeline.rs:217-233`, `axle_runtime/build.rs:30,63`.
+### [S4] Runtime staticlib opaque to LTO — except the leaves imported as IR (pointer)
+- **Problem**: `libaxle_runtime.a` is linked statically (good: no runtime `.so`/PLT) and remains an opaque
+  `.a` at IR level for **everything not declared a leaf**. The breach exists: `Compiler::import_native_ir`
+  (`compiler/pipeline.rs:217`, called at `:90`) imports the IR of named leaves as `available_externally`
+  via `axle_codegen_kernel::native_ir` (`fold_into`, `native_ir.rs:101`), which makes them inlinable. Source of truth for the
+  list: `axle_runtime/build/native_ir.rs:63` (`NATIVE_IR_LEAVES`), whose rows are the shared-object allocator
+  (`src/mem/shared/shared_obj.rs`), the string free / length / byte-at marshal leaves, the `vmath` kernels
+  (late inline) and the `sdiv` magic (out of line, so it is a real call). **Neither the arena nor the string concat
+  is in it**, and the fold is gated on `-O ≥ 2` (`runs_optimiser`), the exact host target and the absence of
+  alloc-stats (`compiler/fold.rs:64-75`): an `-O0`, `-O1` or cross build always calls through the opaque archive.
+- **Why**: static ≠ visible to LTO. Outside the imported leaves, the staticlib is linked as an **object
+  already compiled** by lld, with no bitcode plugin: the staticlib gains the absence of dynamic indirection,
+  but not the inlining.
+- **Fix**: **out of scope** of this record (ledger §6.11, `roadmap/perf.md`). Do not re-decide it here.
+- **Ref**: `crates/4-runtime/axle_runtime/Cargo.toml:9` (`crate-type`), `crates/3-codegen/axle_codegen/src/compiler/fold.rs:64-75`,
+  `crates/4-runtime/axle_runtime/build/native_ir.rs:63`.
 
 ---
 
-## Synthèse
+## Synthesis
 
-| Sévérité | Finding | Gain attendu |
+| Severity | Finding | Expected gain |
 |---|---|---|
-| S3 | libm dynamique bloque inline transcendantes | hot-loop math (via intrinsèques) |
-| S4 | libc dynamique → coût ld.so fixe (musl-static = chantier) | démarrage binaires courts |
-| S4 | Staticlib runtime opaque au LTO hors feuilles importées (renvoi sprint-11) | — (hors scope) |
+| S3 | Dynamic libm blocks inlining of transcendental functions | hot-loop math (via intrinsics) |
+| S4 | Dynamic libc → fixed ld.so cost (musl-static = a workstream) | start-up of short binaries |
+| S4 | Runtime staticlib opaque to LTO outside the imported leaves (pointer to §6.11) | — (out of scope) |
 
-**Verdict** : le schéma hybride (staticlibs Axle statiques + libc/libm
-dynamiques) est le bon défaut et supprime déjà l'indirection dynamique du
-runtime ; `--as-needed` borne en plus les `DT_NEEDED` au strictement référencé.
-L'inlining des transcendantes passe par favoriser les intrinsèques LLVM plutôt
-que les appels libm. La liaison entièrement statique (musl) est un chantier
-cible, pas un flag, et le glibc statique est à proscrire. L'opacité LTO du
-staticlib runtime reste le levier de fond hors des feuilles nommées dans
-`NATIVE_IR_LEAVES`, traité ailleurs.
+**Verdict**: the hybrid scheme (Axle staticlibs static + libc/libm dynamic) is the right default and
+already removes the dynamic indirection of the runtime; `--as-needed` further bounds the `DT_NEEDED`
+entries to what is strictly referenced. The inlining of transcendental functions goes through favouring
+LLVM intrinsics over libm calls. Fully static linking (musl) is a target workstream, not a flag, and
+static glibc is to be avoided. The LTO opacity of the runtime staticlib remains the underlying lever
+outside the leaves named in `NATIVE_IR_LEAVES`, handled elsewhere.
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in | Ledger |
+|---|---|---|---|
+| Transcendental functions stay libm calls in hot loops (no static libm, no libm LTO) | Not started | the `@link` declarations (`std::ffi::libm`) and the link argv (`-lm`) | §574, §578 |
+| musl / non-glibc Unix target unsupported (CRT and lib list hard-coded for glibc) | Not started | `binary/linker/argv.rs` (`unix`) | `tooling.md`, bullet "musl / non-glibc Unix unsupported" |
+| Runtime staticlib opaque to LTO outside the imported leaves (`NATIVE_IR_LEAVES`) | Not started | `crates/4-runtime/axle_runtime/build/native_ir.rs`, `crates/3-codegen/axle_codegen/src/compiler/fold.rs` (native IR import) | §6.11 (adjacent) |

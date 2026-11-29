@@ -1,156 +1,143 @@
-# Perf codegen — Poids de branche `!prof` sur les gardes
+# Perf codegen — `!prof` branch weights on the guards
 
 **Date:** 2026-07-13
-**Lens:** perf — quels branchements de garde restent sans profil `!prof`, laissant
-le chemin froid inline dans le chemin chaud
+**Lens:** perf — which guard branches remain without a `!prof` profile, leaving the cold path inline in
+the hot path
 
-Audit lecture seule de l'attache des poids de branche. Périmètre :
-`optimization/metadata/branch_weights.rs` (l'infra), tous les sites d'attache
-(`git grep branch_weights::`), et les émetteurs de garde qui *devraient*
-consommer un profil : `runtime/call_builder.rs` (bounds/div/oob),
-`exceptions/post_call_check.rs` (unwind), `alloc/refcount/mod.rs` (inc/dec),
-`expr/match_expr.rs` (bras de match). Sites dont le gain dépend d'un bench :
-**(à confirmer)**.
+> Last review: 2026-11-29
+
+Read-only audit of the attachment of branch weights. Scope: `optimization/metadata/branch_weights.rs` (the
+infrastructure), every attachment site (`git grep branch_weights::`), and the guard emitters that *should*
+consume a profile: `runtime/call_builder.rs` (bounds/div/oob), `exceptions/post_call_check.rs` (unwind),
+`alloc/refcount/` (inc/dec), `expr/match_expr.rs` (match arms). Sites whose gain depends on a bench:
+**(to be confirmed)**.
 
 ---
 
-## Résumé
+## Summary
 
-L'infra `!prof` est mûre. `BranchProfile` (`branch_weights.rs:43`, table de
-poids `:94`) couvre six patrons : `ExceptionUnwind` (1/2000),
-`RuntimeErrorGuard` (1/1000), `LoopContinuation(HirTripCount)`, `NullCheck`
-(256/1), `UserColdArm` (1/1000) et `ArenaChunkExhausted` (1/1000, `:80`), avec
-`attach` (`:136`) / `attach_flipped` (`:151`) selon le sens du prédicat
-physique. `LoopContinuation` est **paramétré par le trip count stampé par sema**
-(`HirLoopMeta::trip_count`) : `loop_backedge_weight` (`:117`) rend `(n, 1)` pour
-`AtMost(n)` et sature à `UNKNOWN_LOOP_BACKEDGE_WEIGHT = 1024` (`:38`), qui est
-aussi le repli `Unknown`.
-**Tous les gardes runtime funnel** correctement via `emit_guard_with` →
-`RuntimeErrorGuard` (`call_builder.rs:289`, attache `:321`, avec un repli
-const-fold de la garde prouvée fausse `:307-310`) : bounds
-(`emit_oob_guard`, défini `call_builder.rs:256`, appelé `mem/index/gep.rs:426` et
-`loops/precheck.rs:40`), div-by-zero / INT_MIN (`ops/div_guard.rs:121,168,202`,
-`ops/vector_div_guard.rs:101`), array-size (`mem/array_alloc_guards.rs:51`,
-`mem/array_size.rs:265`). Les back-edges de boucle (`loops/mod.rs:167-171`,
-`:181-185`, `loops/range/compare.rs:76-81`), le narrowing null-coalesce
-(`expr/control.rs:84-85`), les champs en safe-nav (`mem/field.rs:170-171`) et les
-bras `if` prouvés froids par `hir_analyses::cold_fn` (`stmt/if_stmt.rs:43,52,55`,
-lu depuis `hir.cold_if_arms` `:146`) sont profilés. L'arène a aussi le sien
-(`alloc/arena_inline.rs:374`, `alloc/arena_alloc.rs:150`).
+The `!prof` infrastructure is mature. `BranchProfile` (`branch_weights.rs:43`, weight table `:72`) covers
+seven patterns: `ExceptionUnwind` (1/2000), `RuntimeErrorGuard` (1/1000), `LoopContinuation(HirTripCount)`,
+`NullCheck` (256/1), `UserColdArm` (1/1000), `ArenaChunkExhausted` (1/1000) and `LastStrongRelease` (a
+marker on the last-drop edge, no skew), with `attach` (`:106`) / `attach_flipped` (`:117`) according to the
+direction of the physical predicate. `LoopContinuation` is
+**parameterised by the trip count stamped by sema** (`HirLoopMeta::trip_count`): `loop_backedge_weight`
+(`:92`) gives `(n, 1)` for `AtMost(n)` and saturates at `UNKNOWN_LOOP_BACKEDGE_WEIGHT = 1024` (`:27`), which is
+also the `Unknown` fallback.
+**The runtime guards are profiled.** Most of them go through `emit_runtime_guard`
+(`runtime/call_builder.rs:232`); its `emit_guard_with` (`:256`) attaches `RuntimeErrorGuard` at `:277`. Callers:
+division by zero / INT_MIN (`ops/div_guard.rs:189`, `ops/vector_div_guard.rs:92`), array size
+(`mem/array_alloc_guards.rs:60`, `mem/array_size.rs:225`), overflow (`ops/overflow.rs:223`), refcount
+(`alloc/refcount/inc.rs:87`, `dec.rs:194`). Bounds checks attach the profile directly in
+`mem/index/length.rs:170`, as do `builtins/string_clone.rs:136` and `expr/narrow_guard.rs:124`. The loop
+back-edges (`loops/emit.rs:127`, `loops/range/compare.rs:91`), the null-coalesce narrowing
+(`expr/control.rs:78`), the safe-navigation fields (`mem/field.rs:193`) and the `if` arms proven cold by
+`hir_analyses::cold_fn` (`stmt/if_stmt.rs`, `attach_cold_arm`, read from `read/program.rs:58`) are profiled.
+The arena has its own (`alloc/arena_inline.rs:399`, `alloc/arena_alloc.rs:230`).
 
-Les manques sont **des branchements froids réels non marqués** — chacun laisse
-LLVM traiter le chemin d'abort/rare comme équiprobable, l'inlinant dans la
-fenêtre chaude et polluant la prédiction. Aucun profil *incorrect* n'a été
-trouvé.
+The gaps are **real cold branches that are not marked** — each leaves LLVM to treat the abort/rare path as
+equiprobable, inlining it into the hot window and polluting the prediction. No *incorrect* profile was found.
 
 ---
 
 ## Findings
 
-### [S2] — Les bras de `match` ne portent aucun `!prof`
-**`expr/match_expr.rs:66, 75`**
+### [S2] — `match` arms carry no `!prof`
+**`expr/match_expr.rs:120, 125`**
 
-Chaque bras émet `cg.ir().cond_br(matches, on_match_bb, next_bb)` (`:66`) et, si
-guardé, un second `cond_br` (`:75`) — **sans aucun poids** ; `branch_weights`
-n'est pas même importé dans le fichier. Un `match` à bras
-dominant + bras rares (dispatch de tokens, enum avec une variante d'erreur, AST
-walk avec un cas fréquent) obtient un layout 50/50 par branche.
+Each arm emits `cg.ir().cond_br(matches, on_match_bb, next_bb)` (`:120`) and, if guarded, a second `cond_br`
+(`:125`) — **with no weight at all**; `branch_weights` is not even imported in the file. A `match` with a
+dominant arm and rare arms (token dispatch, an enum with an error variant, an AST walk with a frequent case)
+gets a 50/50 layout per branch.
 
-- **Problème.** Le chemin le plus fréquent n'est pas garanti en fall-through ;
-  LLVM peut placer un bras rare en tête, allongeant la fenêtre I-cache du cas
-  chaud et cassant la prédiction sur la cascade `icmp/br` (cf. fiche SWITCH :
-  ce `match` est déjà une cascade, donc le layout compte double).
-- **Pourquoi.** Le `match` est la construction de dispatch la plus chaude d'un
-  compilateur ; un profil même grossier (dernier bras / `_` = froid, ou
-  fréquence par bras) rapporte sur tout l'arbre.
-- **Correction (côté sema).** L'analyse `cold_fn` qui alimente déjà
-  `UserColdArm` sur `if` (`stmt/if_stmt.rs:52`) s'étend naturellement aux bras
-  de `match` : `cold_if_arms` est aujourd'hui keyé sur des ids de statement
-  `if`, donc aucun stamp n'atteint un bras de `match`. Stamper un bit « bras
-  froid » (un bras qui `throw`/appelle un `cold` sur tout chemin) que
-  `match_expr` lirait pour `attach(UserColdArm)`. À défaut, marquer le bras de
-  garde de non-exhaustivité comme froid trivialement.
-- **Réf.** `match_expr.rs:44-131` ; `stmt/if_stmt.rs:43-56` (patron déjà en
-  place) ; `read/program.rs:71` (accès `cold_if_arms`).
+- **Problem.** The most frequent path is not guaranteed to fall through; LLVM may place a rare arm first,
+  lengthening the I-cache window of the hot case and breaking the prediction on the `icmp/br` cascade (cf. the
+  SWITCH record: this `match` is already a cascade, so the layout counts double).
+- **Why.** The `match` is the hottest dispatch construct of a compiler; even a rough profile (last arm / `_` =
+  cold, or frequency per arm) pays off across the whole tree.
+- **Fix (sema side).** The `cold_fn` analysis that already feeds `UserColdArm` on `if` (`stmt/if_stmt.rs:127-145`)
+  extends naturally to `match` arms: `cold_if_arms` is today keyed on `if` statement ids, so no stamp reaches a
+  `match` arm. Stamp a "cold arm" bit (an arm that `throw`s or calls a `cold` function on every path), that
+  `match_expr` would read to `attach(UserColdArm)`. Failing that, mark a non-exhaustive guard arm as cold
+  trivially.
+- **Ref.** `expr/match_expr.rs:56` (`match_expr`); `stmt/if_stmt.rs:138-147` (pattern already in place);
+  `read/program.rs:58` (access to `cold_if_arms`).
 
-### [S3] — Le null-skip de refcount inc/dec n'est pas profilé
-**`alloc/refcount/mod.rs:199` (`emit_refcount_inc_ptr`), `:293` (dec)**
+### [S3] — The refcount inc/dec null-skip is not profiled
+**`alloc/refcount/inc.rs:65` (`emit_refcount_inc_ptr`, `:54`), `alloc/refcount/dec.rs:78` (decrement)**
 
-`emit_refcount_inc_ptr` (`:184`) émet `cond_br(is_null, cont_bb, do_bb)`
-(`:199`) : le skip sur pointeur null. La branche ne porte pas `NullCheck`. Le
-garde d'overflow, lui, passe par `emit_runtime_guard` (profilé
-`RuntimeErrorGuard`, `:220` et `:315`), et l'arête de dernier-drop porte
-désormais `attach(RuntimeErrorGuard)` (`:404-411`).
+`emit_refcount_inc_ptr` (`inc.rs:54`) opens a kernel `NullGuard` for a `MaybeNull` pointer (`inc.rs:65`): the
+skip on a null pointer. The guard's branch does not carry `NullCheck`. The overflow guard goes through
+`emit_runtime_guard` (profiled `RuntimeErrorGuard`, `inc.rs:87`), and the last-drop edge carries
+`attach(LastStrongRelease)` (`dec.rs:252`).
 
-La branche est aujourd'hui **gatée** sur un paramètre `PointerNullability`
-(ré-exporté d'`axle_hir`, `refcount/mod.rs:56`) : `NonNull` n'émet **aucune
-branche** (`:203`, `:297`). Les producteurs du fait sont
-`PointerNullability::of_operand` (`alloc/transitions.rs:139`) et `of_direct_type`
-(`closures/mod.rs:86`, `:212`). Un `Shared<T>` prouvé non-null ne paie donc plus
-rien ; le résidu `MaybeNull` est ce qui reste non pondéré.
+The branch is today **gated** on a `PointerNullability` parameter (re-exported from `axle_hir`,
+`refcount/mod.rs:40`): `NonNull` emits **no branch** at all (`inc.rs:74`). The producers of the fact are
+`PointerNullability::of_operand` (`axle_hir/src/verdict/abi.rs:153`) and `of_direct_type`
+(`verdict/abi.rs:123`). A `Shared<T>` proven non-null therefore pays nothing any more; the `MaybeNull` residue
+is what remains unweighted.
 
-- **Problème.** Chaque `Shared<T>::clone` / drop *sur un pointeur `MaybeNull`*
-  insère un branchement null que LLVM juge équiprobable, alors que le cas
-  non-null reste le plus courant ; le `do_bb` (atomicrmw + garde) reste inline
-  sur le chemin chaud.
-- **Pourquoi.** Le refcount inc/dec est posé en masse (capture de closure,
-  aliasing partagé) ; c'est exactement le cas `NullCheck` (true=null=froid) →
-  `attach_flipped(NullCheck)`.
-- **Correction.** Attacher `branch_weights::attach_flipped(cg.context, br,
-  NullCheck)` sur le `cond_br(is_null, …)`, comme `mem/field.rs:171` et
-  `expr/control.rs:85` le font déjà pour le même prédicat. Aucun fait neuf.
-- **Réf.** `alloc/refcount/mod.rs:199`, `:293` vs `mem/field.rs:170-171`.
+- **Problem.** Each `Shared<T>::clone` / drop *on a `MaybeNull` pointer* inserts a null branch that LLVM judges
+  equiprobable, whereas the non-null case remains the most common; the `do_bb` (atomicrmw + guard) stays inline
+  on the hot path.
+- **Why.** The refcount inc/dec is laid out in bulk (closure capture, shared aliasing); this is exactly the
+  `NullCheck` case (true = null = cold) → `attach_flipped(NullCheck)`.
+- **Fix.** Attach `branch_weights::attach_flipped(cg.context, br, NullCheck)` on the null guard's branch, as
+  `mem/field.rs:193` and `expr/control.rs:78` already do for the same predicate. No new fact.
+- **Ref.** `alloc/refcount/inc.rs:65`, `alloc/refcount/dec.rs:78` vs `mem/field.rs:193`, `expr/control.rs:78`.
 
-### [S3] — Les `switch` de dispatch (drop enum / trait) n'ont pas de `!prof`
-**`stmt/drop_enum.rs:203` ; `expr/trait_dispatch.rs:116`**
+### [S3] — The `switch` of the enum drop and of trait dispatch carries no `!prof`
+**`stmt/drop_enum.rs:117` ; `expr/trait_dispatch.rs:77`**
 
-Les deux vrais `switch` LLVM émis (`cg.ir().switch(tag, default_bb, &cases)`) ne
-portent aucun poids. Un `switch` accepte `!prof` (une entrée par cas + défaut).
-Le `default_bb` d'un drop enum est souvent le cas « aucune variante à libérer »
-ou une cible morte ; le marquer froid guiderait le layout.
+The two tag switches are opened through the kernel's `TagSwitch` (`stmt/drop_enum.rs:117`,
+`expr/trait_dispatch.rs:77`, closed at `trait_dispatch.rs:115`) and carry no weight. A `switch` accepts `!prof`
+(one entry per case + default). The `default_bb` of an enum drop is often the case
+"no variant to release" or a dead target; marking it cold would guide the layout.
 
-- **Problème.** Sur un enum à variante dominante (un `Option`-like où `Some` est
-  quasi toujours pris), le défaut/les cas rares ne sont pas dépriorisés.
-- **Pourquoi.** Gain modéré, limité aux dispatch enum/trait chauds.
-- **Correction.** Étendre `branch_weights` d'un helper `attach_switch(profile
-  par cas)` ; requiert une fréquence par variante (fait sema à créer) ou, a
-  minima, un poids bas sur le `default_bb` quand sema le sait inatteignable.
-- **Réf.** `stmt/drop_enum.rs:203`, `expr/trait_dispatch.rs:116` ; kernel
-  `builder/ops.rs:456`. Aucun `attach_switch` n'existe dans `crates/3-codegen/`.
+- **Problem.** On an enum with a dominant variant (an `Option`-like where `Some` is almost always taken), the
+  default/rare cases are not deprioritised.
+- **Why.** A moderate gain, limited to hot enum/trait dispatches.
+- **Fix.** Extend `branch_weights` with an `attach_switch(profile per case)` helper; it requires a frequency per
+  variant (a sema fact to create) or, at least, a low weight on the `default_bb` when sema knows it is
+  unreachable.
+- **Ref.** `stmt/drop_enum.rs:117`, `expr/trait_dispatch.rs:77`; kernel `regions::TagSwitch`. No `attach_switch`
+  exists in `crates/`.
 
-### [S4] — `LoopContinuation` : back-edge marqué, mais pas la sortie anticipée
-**`loops/mod.rs:167-171, 181-185`**
+### [S4] — `LoopContinuation`: the back-edge is marked, but not the early exit
+**`loops/emit.rs:127`, `loops/range/compare.rs:91`**
 
-Les back-edges portent `LoopContinuation`. Les `break` conditionnels
-internes (sortie anticipée) restent non profilés : `stmt/break_continue.rs`
-n'émet qu'un `br` inconditionnel, et un `break` conditionnel descend par
-`stmt/if_stmt.rs:43`, pondéré seulement quand `cold_if_arms` le couvre. Dans un
-`while` avec un `break` rare (recherche linéaire trouvant tôt), la branche de
-break est traitée équiprobable.
+The back-edges carry `LoopContinuation`. The internal conditional `break`s (early exit) remain unprofiled:
+`stmt/break_continue.rs` emits only an unconditional `br` (`:76`), and a conditional `break` goes down through
+`stmt/if_stmt.rs`, weighted only when `cold_if_arms` covers it. In a `while` with a rare `break` (a linear
+search that finds early), the break branch is treated as equiprobable.
 
-- **Problème.** Layout sous-optimal du corps quand la sortie est rare — mineur.
-- **Correction.** Observation ; nécessiterait un fait « fréquence de break » que
-  sema ne calcule pas. Différé.
-- **Réf.** `loops/mod.rs:160-190`, `stmt/break_continue.rs`, `stmt/if_stmt.rs:43`.
+- **Problem.** Sub-optimal layout of the body when the exit is rare — minor.
+- **Fix.** Observation; it would need a "break frequency" fact that sema does not compute. Deferred.
+- **Ref.** `loops/emit.rs:127`, `stmt/break_continue.rs:76`, `stmt/if_stmt.rs`.
 
 ---
 
-## Synthèse priorisée
+## Prioritised synthesis
 
-| # | Sévérité | Site | Branche non profilée | Correction | Fait sema |
+| # | Severity | Site | Unprofiled branch | Fix | Sema fact |
 |---|---|---|---|---|---|
-| 1 | S2 (M/L) | `match_expr.rs:66,75` | bras de `match` (dispatch chaud) | `attach(UserColdArm)` sur bras froids | étendre `cold_if_arms` aux bras (existe pour `if`) |
-| 2 | S3 (S) | `alloc/refcount/mod.rs:199,293` | null-skip inc/dec résiduel `MaybeNull` | `attach_flipped(NullCheck)` | aucun (`PointerNullability` élide déjà le cas `NonNull`) |
-| 3 | S3 (M) | `drop_enum.rs:203`, `trait_dispatch.rs:116` | `switch` sans poids | helper `attach_switch` + défaut froid | fréquence par variante (à créer) |
-| 4 | S4 (L) | `loops/mod.rs` | break rare interne | — | différé |
+| 1 | S2 (M/L) | `expr/match_expr.rs:120,125` | `match` arms (hot dispatch) | `attach(UserColdArm)` on cold arms | extend `cold_if_arms` to arms (exists for `if`) |
+| 2 | S3 (S) | `alloc/refcount/inc.rs:65`, `dec.rs:78` | refcount null-skip, `MaybeNull` residue | `attach_flipped(NullCheck)` | none (`PointerNullability` already elides the `NonNull` case) |
+| 3 | S3 (M) | `stmt/drop_enum.rs:117`, `expr/trait_dispatch.rs:77` | `switch` without weights | `attach_switch` helper + cold default | a frequency per variant (to create) |
+| 4 | S4 (L) | `loops/emit.rs` | rare internal `break` | — | deferred |
 
-**Verdict.** L'infra `!prof` est bien conçue et **tous les gardes runtime
-d'abort sont correctement froids** — le socle est sain, et il s'est raffiné :
-`LoopContinuation` lit le trip count stampé au lieu d'un 1024/1 fixe, et le
-null-check de refcount **disparaît entièrement** quand le pointeur est prouvé
-`NonNull`. Le gain net le plus large reste [S2] : le `match`, construction de
-dispatch la plus chaude, n'obtient aucun poids alors que le canal `cold_if_arms`
-alimentant `UserColdArm` existe déjà pour `if`. [S3-2] (le résidu `MaybeNull` du
-null-skip refcount) est un fix trivial et sans fait neuf — même prédicat, même
-helper que `mem/field.rs` déjà en place. Ces deux-là d'abord ; les `switch`
-(S3-3) demandent une analyse de fréquence par variante et attendent.
+**Verdict.** The `!prof` infrastructure is well designed and **all the runtime abort guards are correctly
+cold** — the base is sound, and it has been refined: `LoopContinuation` reads the stamped trip count instead of a
+fixed 1024/1, and the refcount null-check **disappears entirely** when the pointer is proven `NonNull`. The
+broadest net gain remains [S2]: the `match`, the hottest dispatch construct, gets no weight although the
+`cold_if_arms` channel feeding `UserColdArm` already exists for `if`. [S3-2] (the `MaybeNull` residue of the
+refcount null-skip) is a trivial fix with no new fact — same predicate, same helper as `mem/field.rs`, already in
+place. These two first; the `switch` weights (S3-3) require a per-variant frequency analysis and wait.
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in | Ledger |
+|---|---|---|---|
+| `match` arms carry no branch weight (cold arms laid out as likely) | Not started | `crates/3-codegen/axle_codegen/src/hir_codegen/expr/match_expr.rs`; a sema "cold arm" stamp beside `cold_if_arms` | §891 |
+| The refcount null-skip branch on a `MaybeNull` pointer is not weighted | Not started | `crates/3-codegen/axle_codegen/src/hir_codegen/alloc/refcount/inc.rs` (`emit_refcount_inc_ptr`) and `alloc/refcount/dec.rs` | §892 |
+| The `switch` of the enum drop and of trait dispatch carries no weight | Not started | `crates/3-codegen/axle_codegen/src/hir_codegen/stmt/drop_enum.rs`, `crates/3-codegen/axle_codegen/src/hir_codegen/expr/trait_dispatch.rs`; needs a per-variant frequency | §893 |

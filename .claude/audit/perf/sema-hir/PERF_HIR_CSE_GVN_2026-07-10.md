@@ -1,78 +1,46 @@
 # Perf HIR — CSE / GVN
 
+> Last review: 2026-11-29
+
 **Lens:** perf
-**Périmètre:** `hir_passes/cse/{mod.rs, key.rs, writes.rs}`
+**Scope:** `hir_passes/redundancy/cse/{mod.rs, key.rs, writes.rs}`
 
 ---
 
-## Invariant de minting — load-bearing
+## Minting invariant — load-bearing
 
-Une induction de `for-of` est liée à un phi, donc `hir_builder` lui attribue un
-`LocalId` **sans** pousser de `HirLocal` : `f.locals` a des trous. Tout minter
-de temporaire passe donc par `LocalMinter::for_function(f)` +
-`commit_to(f)` (`cse/mod.rs:78,82`) — **jamais** `max(f.locals) + 1`, qui
-aliaserait une induction vivante (l'id le plus haut peut être celui d'une
-induction sans `HirLocal`), un miscompile silencieux à tous les niveaux d'opt.
-`HirFunction::next_local_id` (`axle_hir/src/program/function.rs:293`) transporte
-le compteur. Verrouillé par
-`compile_pass/optimize/cse_temp_does_not_alias_induction.axle` (et
-`cse_reassign_safe.axle`).
+A `for-of` induction is bound to a phi, so `hir_builder` assigns it a `LocalId` **without** pushing a `HirLocal`: `f.locals` has holes. Every minting of a temporary therefore goes through `LocalMinter::for_function(f)` + `commit_to(f)` (`redundancy/cse/mod.rs:66,70`) — **never** `max(f.locals) + 1`, which would alias a live induction (the highest id may be that of an induction without a `HirLocal`), a silent miscompile at every opt level. `HirFunction::next_local_id` (`axle_hir/src/program/model/function.rs:172`) carries the counter. Locked by `compile_pass/optimize/cse_temp_does_not_alias_induction.axle` (and `cse_reassign_safe.axle`).
 
 ---
 
-## État par finding
+## Status per finding
 
-| # | Finding | État |
+| # | Finding | State |
 |---|---|---|
-| F3 | Élimination de load redondant (`Key::Field`) | **BLOQUÉ** — prérequis absent |
-| F6 | CSE / GVN inter-bloc (PRE) | **OUVERT** — le prérequis dominateurs existe désormais |
+| F3 | Redundant load elimination (`Key::Field`) | **BLOCKED** — prerequisite absent |
+| F6 | Inter-block CSE / GVN (PRE) | **OPEN** — the dominator prerequisite now exists |
 
 ---
 
-## Prédicats de descente
+## Descent predicates
 
-`trivial_leaf_children` (`axle_hir/src/expr/predicates.rs:219`) rend
-`Some(vec![])` pour les feuilles pures — littéraux entier / flottant / bool /
-char, `LayoutQuery`, `Local` / `Param` / `SelfExpr` —, `Some(enfants)` pour
-`Unary` / `ArithBinary` / `CmpBinary` / `BitBinary`, `None` pour `Field` /
-`SafeField` / `Index` / `Call` / `Cast` / `TupleAccess` / `Deref` /
-`LogicBinary`. Deux nœuds ne sont **pas** des feuilles malgré l'intuition :
-`StringLiteral` (`:242`) et `Prefetch` (`:223`) tombent dans le bras `None`.
-`is_read_only_expr` (`:120`) accepte `Field` / `SafeField` / `Index` / `Deref` /
-`TupleAccess` / `Cast` (plus `ArrayLen`, `EnvCapture`, `LogicBinary`), refuse
-`Call` et les stores. Les appels de méthode sont abaissés en `Call` (il n'existe
-pas de variante `MethodCall`).
+`trivial_leaf_children` (`axle_hir/src/expr/trivial_leaf.rs:28`) returns `Some(vec![])` for pure leaves — integer / float / bool / char literals, `LayoutQuery`, `Local` / `Param` / `SelfExpr` —, `Some(children)` for `Unary` / `ArithBinary` / `CmpBinary` / `BitBinary`, `None` for `Field` / `SafeField` / `Index` / `Call` / `Cast` / `TupleAccess` / `Deref` / `LogicBinary`. Two nodes are **not** leaves despite intuition: `StringLiteral` (`:56`) and `Prefetch` (`:32`) fall into the `None` arm. `is_read_only_expr` (`axle_hir/src/expr/predicates.rs:263`) accepts `Field` / `SafeField` / `Index` / `Deref` / `TupleAccess` / `Cast` (plus `ArrayLen`, `EnvCapture`, `LogicBinary`), and refuses `Call` and stores. Method calls are lowered to `Call` (there is no `MethodCall` variant).
 
-Les trois invariants de correction : candidat pure-arith sans `Div`/`Mod`
-(pas de déplacement de trap) ; opérandes stables sur le bloc (garde `writes`) ;
-aucun nœud dupliqué n'est un `Call` (contrat `HirNodeId`).
+The three correctness invariants: a pure-arithmetic candidate without `Div`/`Mod` (no trap is moved); operands stable over the block (the `writes` guard); no duplicated node is a `Call` (the `HirNodeId` contract).
 
 ---
 
-## Prérequis manquants
+## Missing prerequisites
 
-**F3 (load redondant, `Key::Field`).** Exige un fait de **disjonction**
-d'aliasing stampé par une passe `hir_analyses::*` (CONV-001, jamais dérivé dans
-la passe). **Aucun n'existe.** Attention au faux ami :
-`axle_hir_facts/src/place/alias.rs` porte bien le mot « alias » mais n'est que
-`peel_transparent` — la réduction d'une place à sa forme canonique en pelant
-Cast / AddrOf / Deref / bloc-valeur, au service du cluster drop / escape /
-reclaim (consommateurs `drop_insertion/collectors.rs:24`,
-`ownership/param/store_away.rs:35`). Elle répond « même place écrite
-autrement », pas « ces deux places sont distinctes ». Le seul fait de
-disjonction réel reste `hir_passes/array_idioms/alias.rs` (`OriginMap`,
-`provably_distinct`, `is_fresh_array_alloc`), local aux tableaux et non stampé
-comme fait de programme.
+**F3 (redundant load, `Key::Field`).** It requires a **disjointness** fact of aliasing, stamped by a `hir_analyses::*` pass (CONV-001, never derived inside the pass). **None exists.** Beware the false friend: `axle_hir/src/query/place_peel.rs` (`peel_transparent`, `:44`) carries no alias fact: it reduces a place to its canonical form by peeling Cast / AddrOf / Deref / value-block, for the drop / escape / reclaim cluster. It answers "the same place written another way", not "these two places are distinct". The only real disjointness fact remains `hir_passes/idioms/array_idioms/alias.rs` (`OriginMap`, `provably_distinct` at `:121`), local to arrays and not stamped as a program fact.
 
-**F6 (PRE inter-bloc).** Le prérequis de dominance est présent : un arbre de
-dominateurs vit dans `axle_sema_kernel/src/graph/dominators.rs` (plus
-`graph/dominance/{mod,frontier,loops,post}.rs`), déjà consommé par
-`hir_analyses/bounds_dom.rs` et `hir_analyses/bounds_redundancy/mod.rs`. Le CFG
-et le dataflow sont eux aussi largement branchés :
-`hir_passes/async_lowering/segments.rs:30`,
-`hir_analyses/assume_utility/tested.rs:21`,
-`hir_analyses/relational/flow.rs:17,292` (`forward_dataflow_widened`),
-`axle_hir_facts/src/call/{from_hir.rs:51, param_index.rs:19}`, et
-`drop_insertion`. Ce qui manque à F6 est le travail propre de la PRE — la
-liveness des expressions à travers les frontières de bloc et le placement des
-temporaires — pas l'infrastructure de dominance.
+**F6 (inter-block PRE).** The dominance prerequisite is present: a dominator tree lives in `axle_sema_kernel/src/graph/dominators.rs` (plus `graph/dominance/{mod,frontier,loops,post}.rs`), already consumed by `hir_analyses/bounds/bounds_dom.rs` and `hir_analyses/bounds/bounds_redundancy/mod.rs`. The CFG and the dataflow are also widely wired: `hir_passes/concurrency/async_lowering/segments/mod.rs:33`, `hir_analyses/arithmetic/assume_utility/tested.rs:21`, `hir_analyses/bounds/relational/dataflow/flow.rs:21,357` (`forward_dataflow_widened`), `axle_hir_facts/src/call/{from_hir.rs:107, param_index.rs:136}`, and `drop_insertion`. What F6 lacks is the PRE work itself — expression liveness across block boundaries and placement of temporaries — not the dominance infrastructure.
+
+---
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in | Ledger |
+|---|---|---|---|
+| F3 redundant field-load elimination | Not started (blocked on a stamped disjointness fact) | a `hir_analyses::*` pass stamping a disjointness fact, read by `redundancy/cse/` (`Key::Field`) | `optimisations.md` §7 (table row "CSE: redundant load elimination") |
+| F6 inter-block CSE / GVN (PRE) | Not started | `redundancy/cse/`, on the dominator tree of `axle_sema_kernel/src/graph/` | `perf.md` §5.8 |

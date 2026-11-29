@@ -1,972 +1,822 @@
-# Revue de la surface syntaxique et de l'API d'Axle — lacunes, état actuel, cible
+# Review of the Axle syntax and API surface — gaps, current state, target
 
-**Date** : 2026-11-05
-**Objet** : cohérence de la syntaxe finale, ergonomie développeur, contrôle bas niveau, déterminisme.
-**Périmètre** : la surface *utilisateur* (ce qu'on écrit dans un `.axle`), l'API stdlib visible, et les règles d'ownership/mémoire telles qu'elles sont documentées et implémentées.
-**Sources** : `.claude/audit/reviews/LANGUAGE_REVIEW_2026-11-03.pdf` (26 constats I‑01…I‑26), croisé avec `docs/src/` (surface utilisateur), `.claude/docs/` (SSOT interne), et le code `crates/1-frontend` + `crates/2-sema` là où la doc et le parseur divergent.
-**Version courte, par l'exemple** : [`axle-api-incoherences-2026-11.md`](axle-api-incoherences-2026-11.md) — 37 fiches, chacune une paire de bouts de code Axle (promesse vs comportement).
-**Règle de lecture** : chaque fiche donne **État actuel** → **Pourquoi c'est un problème** (scénario concret, pas un jugement) → **Cible proposée** (syntaxe exacte) → **Réflexion** (coût, migration, alternatives). Les identifiants `M-`, `S-`, `X-`, `L-`, `A-` sont stables et référençables.
+> Last review: 2026-11-29
 
-> **Vérification du 2026-11-05.** Toutes les affirmations vérifiables ont été confrontées au dépôt : lecture du parseur, de sema, du formatter, et **exécution de programmes de contrôle** avec `target/debug/axle` (0.19.0-dev, f46f889). Le détail sonde par sonde est en §10.2 ; les points restés documentaires en §10.3. Constats **corrigés** après vérification : `for…of` **accepte** `: Iterator<T>` (S‑12 corrigé) ; le `for` C-style n'accepte pas `for (let i = …)` (S‑04 précisé) ; le formateur normalise les parenthèses (S‑04) ; `throw new` est signalé « redundant », pas rejeté pour une autre raison (S‑08) ; `ctor_inline` est une fragilité, pas une divergence constatée (X‑02) ; l'analyse d'atomicité « aveugle aux globals » est une **hypothèse latente**, la surface n'ayant aucun global mutable (X‑05). Constat **ajouté** : M‑20 (`let` / `mut self` — requalifié en sur-promesse documentaire après ton retour : le code applique un modèle de capacité cohérent).
+**Date**: 2026-11-05
+**Subject**: consistency of the final syntax, developer ergonomics, low-level control, determinism.
+**Scope**: the *user* surface (what one writes in a `.axle`), the visible stdlib API, and the ownership/memory rules as they are documented and implemented.
+**Sources**: `.claude/audit/reviews/LANGUAGE_REVIEW_2026-11-03.pdf` (26 findings I‑01…I‑26), cross-checked with `docs/src/` (user surface), `.claude/docs/` (internal SSOT), and the code `crates/1-frontend` + `crates/2-sema` where the doc and the parser diverge.
+**Short version, by example**: [`axle-api-incoherences-2026-11.md`](axle-api-incoherences-2026-11.md) — 37 cards, each a pair of Axle code snippets (promise vs behaviour).
+**Reading rule**: each card gives **Current state** → **Why it is a problem** (a concrete scenario, not a judgement) → **Proposed target** (exact syntax) → **Reflection** (cost, migration, alternatives). The identifiers `M-`, `S-`, `X-`, `L-`, `A-` are stable and referable.
 
-> **Mise à jour du 2026-11-07.** Ont été retirés les constats que le code a livrés depuis la rédaction ou que le ledger porte désormais, et les annexes qui ne les décrivaient plus : `M-04`, `M-05`, `M-06`, `M-09`, `M-10`, `M-12`, `M-14`, et les constats que l'auteur a tranchés dans l'autre sens — `M-02` (un mot `borrow`) et `S-06` (`self` implicite) — (les verbes `share` / `unshare` / `downgrade` / `upgrade`, `new T[n]`, `drop x;`, le refus des qualificatifs de champ), `M-11` et `S-28` (le tableau partagé et la surface `Shared` sont des verbes du langage), `M-03` (suivi au ledger, `§484`). Les fiches restantes sont celles dont l'état décrit tient encore ; la syntaxe de `Shared` qu'elles proposent (`Shared::local`, `Shared::atomic`) précède les verbes et se lit à leur lumière.
-
----
-
-## 0. Verdict en une page
-
-La base est bonne : `match` exhaustif, `!` dans le type de retour, `| null` opt‑in avec narrowing de flux, `defer`, `T | null` vs `T ! E` comme deux absences distinctes, séparation stricte `::` / `.`, pas de GC. Ce sont les fondations à ne pas toucher (§9).
-
-Le problème n'est pas la quantité de fonctionnalités : c'est que **la surface raconte plusieurs histoires différentes pour la même notion**. Le noyau mémoire en est le pire exemple — exactement le sujet demandé :
-
-| Notion | Combien de vocabulaires aujourd'hui | Où |
-|---|---|---|
-| « ce paramètre peut écrire » | 2 (`let mut` vs `mut x : T`) + 1 (`mut self`) | `declarations.md:52`, `keywords.md:24` |
-| « je te passe la propriété » | 2 (`own x : T`, et le move silencieux d'un store) | `transitions.md:215-230` |
-| « nettoyage déterministe » | 5 (`defer`, `finally`, destructeur de portée, `drop x`, rewind d'arène) | `memory.md:477-507`, `error-handling.md:442-487`, `jumps.rs:84-93` |
-| « l'accès a échoué » | 4 (`get → T \| null`, `set → bool`, `removeAt → throw`, `a[i] → abort`) | `tour.md:1087-1093` |
-| « deux valeurs égales » | 5 (`==` convertit, `===` même type, `equals()`, `==` de string par contenu, `==` d'enum par tag) | `tour.md:487-517`, `conventions.md:378-381` |
-| « la valeur est absente » | 2 (`T \| null` utilisateur, `Nullable<T>` dans la doc interne) | `tour.md:290-307`, `transitions.md:51-56` |
-
-**Constat structurel.** Axle a choisi « les mots de l'usage » (`mut`, `own`, `shared`, `new`) plutôt que des types, et l'inférence (tier, refcount, move) là où un mot explicite aurait suffi. Chacun de ces choix est défendable isolément ; mis bout à bout, ils produisent des règles qui **dépendent du contexte plutôt que de ce qui est écrit** :
-
-- `mut p : Point` écrit le caller sur une `class`, une copie locale sur un `struct` ;
-- `h.w = mine` déplace ou copie selon le **type** de `mine`, pas selon la syntaxe ;
-- `own c : Shared<Cache>` ne déplace rien : c'est un incrément de compteur ;
-- ajouter un `spawn` ailleurs dans le programme rend atomiques **tous** les refcounts d'une classe ;
-- ajouter un appel ailleurs peut supprimer l'inc/dec d'un paramètre `Shared<T>` (heuristique `Borrows`/`Consumes`).
-
-C'est cela qui casse l'ergonomie et le déterminisme : le développeur ne peut pas lire une ligne et savoir ce qu'elle fait ; il doit connaître une analyse globale, et cette analyse change quand il édite un fichier sans rapport.
-
-**Plan de correction proposé** (détail §6, feuille de route §7) : garder les fondations, et appliquer quatre règles de propreté —
-
-1. **Un mot = un contrat.** Pas de `mut` qui veut dire trois choses, pas de `own` qui ne déplace pas, pas de qualificatif mort.
-2. **Ce qui se passe est écrit là où ça se passe.** Le move, le tier forcé, la destruction anticipée, le choix d'atomicité : un mot au site, pas une inférence globale invisible.
-3. **L'inférence est un défaut, jamais une obligation.** `new T(…)` reste automatique ; `new heap T(…)` permet de verrouiller quand on veut du bas niveau.
-4. **Un besoin = un canal.** Une égalité, un protocole d'erreur par intention, un système de nettoyage, une grammaire d'annotation.
+> **Verification of 2026-11-05.** All verifiable claims were confronted with the repository: reading of the parser, of sema, of the formatter, and **execution of control programs** with `target/debug/axle` (0.19.0-dev, f46f889). The probe-by-probe detail is in §10.2; the points that remained documentary are in §10.3. Findings **corrected** after verification: `for…of` **accepts** `: Iterator<T>` (S‑12 corrected); the C-style `for` does not accept `for (let i = …)` (S‑04 specified); the formatter normalises parentheses (S‑04); `throw new` is reported as "redundant", not rejected for another reason (S‑08); `ctor_inline` is a fragility, not an observed divergence (X‑02); the atomicity analysis being "blind to globals" is a **latent hypothesis**, the surface having no mutable global (X‑05). Finding **added**: M‑20 (`let` / `mut self` — requalified as a documentary over-promise after your reply: the code applies a coherent capability model).
 
 ---
 
-## 1. Grille de lecture
+## 0. Verdict on one page
 
-Chaque fiche est notée sur quatre axes, avec une sévérité :
+The base is good: exhaustive `match`, `!` in the return type, opt‑in `| null` with flow narrowing, `defer`, `T | null` vs `T ! E` as two distinct absences, strict separation `::` / `.`, no GC. These are the foundations not to touch (§9).
 
-| Axe | Question | Ce qui compte comme défaut |
+The problem is not the quantity of features: it is that **the surface tells several different stories for the same notion**. The memory kernel is the worst example — exactly the subject requested:
+
+| Notion | How many vocabularies today | Where |
 |---|---|---|
-| **Cohérence** | Deux constructions voisines disent-elles la même chose ? | une notion, plusieurs orthographes ; un mot, plusieurs sens ; une règle qui dépend du type sans le dire |
-| **Ergonomie** | Peut-on écrire la ligne juste sans documentation ? | surprise au point d'appel, diagnostic qui ne dit pas quoi faire, cérémonie obligatoire |
-| **Contrôle bas niveau** | Peut-on décider ce que la machine fait ? | tier, alignement, destruction, bornes, layout, absence de `unsafe` ciblé |
-| **Déterminisme** | La même source produit-elle toujours la même exécution ? | analyses globales, heuristiques de site, politiques d'échec différentes par tier |
+| « this parameter can write » | 2 (`let mut` vs `mut x : T`) + 1 (`mut self`) | `declarations.md:52`, `keywords.md:24` |
+| « I pass you ownership » | 2 (`own x : T`, and the silent move of a store) | `transitions.md:215-230` |
+| « deterministic cleanup » | 5 (`defer`, `finally`, scope destructor, `drop x`, arena rewind) | `memory.md:477-507`, `error-handling.md:442-487`, `jumps.rs:84-93` |
+| « the access failed » | 4 (`get → T \| null`, `set → bool`, `removeAt → throw`, `a[i] → abort`) | `tour.md:1087-1093` |
+| « two values are equal » | 5 (`==` converts, `===` same type, `equals()`, `==` on strings by content, `==` on enums by tag) | `tour.md:487-517`, `conventions.md:378-381` |
+| « the value is absent » | 2 (user `T \| null`, `Nullable<T>` in the internal doc) | `tour.md:290-307`, `transitions.md:51-56` |
 
-**Sévérités** : `S1` casse un programme correct ou cache une ressource (fuite/UAF) ; `S2` piège quotidien, contournable mais coûteux ; `S3` incohérence de surface, pas de bug ; `S4` finition.
-**Effort** : `S` = jours, `M` = semaines, `L` = mois.
-**Breaking** : `oui` = du code existant cesse de compiler ou change de sens ; `non` = additif ; `doc` = documentation seule.
+**Structural finding.** Axle chose « the words of use » (`mut`, `own`, `shared`, `new`) rather than types, and inference (tier, refcount, move) where an explicit word would have sufficed. Each of these choices is defensible in isolation; put end to end, they produce rules that **depend on the context rather than on what is written**:
 
-### Tableau de synthèse
+- `mut p : Point` writes the caller on a `class`, a local copy on a `struct`;
+- `h.w = mine` moves or copies according to the **type** of `mine`, not according to the syntax;
+- `own c : Shared<Cache>` moves nothing: it is a counter increment;
+- adding a `spawn` elsewhere in the program makes **all** the refcounts of a class atomic;
+- adding a call elsewhere can remove the inc/dec of a `Shared<T>` parameter (`Borrows`/`Consumes` heuristic).
 
-| ID | Constat | Sév. | Effort | Breaking |
+This is what breaks ergonomics and determinism: the developer cannot read a line and know what it does; he must know a global analysis, and this analysis changes when he edits a file unrelated to it.
+
+**Proposed correction plan** (detail §6, roadmap §7): keep the foundations, and apply four rules of cleanliness —
+
+1. **One word = one contract.** No `mut` that means three things, no `own` that does not move, no dead qualifier.
+2. **What happens is written where it happens.** The move, the forced tier, the early destruction, the choice of atomicity: a word at the site, not an invisible global inference.
+3. **Inference is a default, never an obligation.** `new T(…)` stays automatic; `new heap T(…)` allows locking down when one wants low level.
+4. **One need = one channel.** One equality, one error protocol per intention, one cleanup system, one annotation grammar.
+
+---
+
+## 1. Reading grid
+
+Each card is rated on four axes, with a severity:
+
+| Axis | Question | What counts as a defect |
+|---|---|---|
+| **Consistency** | Do two neighbouring constructions say the same thing? | one notion, several spellings; one word, several meanings; a rule that depends on the type without saying so |
+| **Ergonomics** | Can one write the right line without documentation? | surprise at the call site, a diagnostic that does not say what to do, mandatory ceremony |
+| **Low-level control** | Can one decide what the machine does? | tier, alignment, destruction, bounds, layout, absence of targeted `unsafe` |
+| **Determinism** | Does the same source always produce the same execution? | global analyses, site heuristics, failure policies that differ by tier |
+
+**Severities**: `S1` breaks a correct program or hides a resource (leak/UAF); `S2` daily trap, avoidable but costly; `S3` surface inconsistency, not a bug; `S4` finish.
+**Effort**: `S` = days, `M` = weeks, `L` = months.
+**Breaking**: `yes` = existing code stops compiling or changes meaning; `no` = additive; `doc` = documentation only.
+
+### Synthesis table
+
+| ID | Finding | Sev. | Effort | Breaking |
 |---|---|---|---|---|
-| M-01 | `mut` porte quatre contrats ; sur `struct` la mutation est silencieusement perdue | S1 | M | oui |
-| M-07 | Le move au store dépend du type, pas de la syntaxe | S1 | M | oui |
-| M-08 | `own self` interdit sur `Shared<T>` alors que `unshare` existe | S3 | S | non |
-| M-13 | Aucun moyen de forcer stack/arena/heap : le tier est une décision globale invisible | S1 | M | non |
-| M-15 | Fuite silencieuse du getter (`return self.field`) documentée comme conception | S2 | M | oui |
-| M-16 | `Borrows`/`Consumes` inféré par site d'appel : la perf d'une signature dépend de ses appelants | S2 | M | non |
-| M-17 | Captures de lambda : scalaires + `Shared` seulement, `self` interdit, imbrication interdite, `async` interdit | S2 | L | non |
-| M-18 | Pas de `Never` ; `panicMsg : void` ; trois aborts non rattrapables | S2 | S | non |
-| M-19 | Alias mutable non rejeté ; `mut` n'est pas exclusif | S2 | L | non |
-| X-01 | Ajouter un `spawn` rend atomiques tous les refcounts d'une classe, globalement | S2 | S | non |
-| X-02 | `ctor_inline` change la reconnaissance du move d'arguments | S2 | S | non |
-| X-03 | `defer` par bloc, `finally` par construction, destructeur par portée, dtor d'arène au rewind | S2 | M | non |
-| X-04 | Politique d'OOM différente par tier | S2 | S | non |
-| X-05 | `Shared` publié par un global : hypothèse latente, inatteignable tant que les globals sont des constantes | S3 | S | non |
-| X-06 | Élision `refcount_pair_is_net_zero` : ajouter une lecture change les ops émises | S3 | M | non |
-| S-01 | `==` convertit ; `===` même type ; 5 régimes ; agrégats refusés | S1 | M | oui |
-| S-02 | `==` convertit silencieusement (widening, nullable) | S2 | S | oui |
-| S-03 | Division flottante par zéro : abort, anti‑IEEE | S1 | S | oui |
-| S-04 | Parenthèses optionnelles partout : `if cond` / `if (cond)`, `match (x)` / `match x`, `for` C-style non documenté | S2 | S | oui |
-| S-05 | `:` a sept rôles, deux conventions d'espacement | S3 | M | oui |
-| S-07 | Liste de supertypes à trois sémantiques (base / traits / backing) | S2 | S | oui |
-| S-08 | `throw X(…)` mais `new X(…)` interdit hors throw | S2 | S | oui |
-| S-10 | `const` / défaut de struct / défaut de classe : trois évaluateurs constants | S3 | S | non |
-| S-11 | `if` est une instruction, `match` et `?:` sont des expressions | S2 | M | non |
-| S-12 | `for…of` refuse string et range en variable | S2 | S | non |
-| S-13 | Pas de labels de boucle | S3 | S | non |
-| S-14 | Deux orthographes de chaîne littérale, toutes deux interpolantes | S3 | S | oui |
-| S-15 | Labels d'arguments figés (pas de réordonnancement), pas de valeurs par défaut | S2 | M | partiel |
-| S-16 | Pas d'ADT récursifs (payload d'enum porteur refusé) | S1 | M | extension |
-| S-17 | `@derive` limité aux classes non génériques | S2 | S | non |
-| S-18 | Quatre protocoles d'erreur pour un même hors-bornes | S2 | M | oui (stdlib) |
-| S-19 | Protocole « valeur » du `catch`-expression : dernière instruction `value;` obligatoire | S3 | S | partiel |
-| S-20 | `panicMsg` sans type `Never` | S2 | S | non |
-| S-21 | Trois grammaires d'arguments d'annotation (`@derive(A)`, `@vectorize(width: 4)`, `@link(symbol = "x")`) | S3 | S | non |
-| S-22 | `E0001` fourre-tout : huit diagnostics sous un code | S2 | M | non |
-| S-23 | Orthographes courtes de modules, résolues par unicité globale | S2 | S | oui |
-| S-24 | `type X = Y` n'est pas un alias transparent (TypeId propre, struct wrapper) | S2 | S | oui |
-| S-25 | `print` / `println` / `Console::print` / `PrintWriter.print` : quatre niveaux pour un verbe | S3 | S | non |
-| S-26 | Accès : `.length` propriété pour `string`, `size()` méthode pour les collections | S3 | S | non |
-| S-27 | `char` UTF‑32, `string` UTF‑8, `s.length` en codepoints, `s.byteLength` en octets, pas d'itération sur `string` | S2 | M | non |
-| S-29 | `@derive(ToString)` + `.toString()`, `@derive(Eq)` + `.equals()` vs `==` | S3 | S | non |
-| S-30 | `Thread` hors prelude alors que `Future` y est ; `malloc` est un mot-clé du langage | S2 | S | oui |
-| L-01 | Alignement >16 non honoré ; `@align` absent | S2 | M | non |
-| L-02 | `@layout(packed)` existe, mais pas de contrôle de layout hors `extern "C"` | S3 | S | non |
-| L-03 | Bornes non désactivables localement ; arithmétique de wrapping non choisissable | S2 | M | non |
-| L-04 | Pas d'asm inline, pas de volatile, pas de barrières mémoire exposées | S1 | L | non |
-| L-05 | `sizeof`/`offsetof` seulement au voisinage de `extern "C"` | S3 | S | non |
+| M-07 | The move at a store depends on the type, not on the syntax | S1 | M | yes |
+| M-08 | `own self` forbidden on `Shared<T>` although `unshare` exists | S3 | S | no |
+| M-13 | No way to force stack/arena/heap: the tier is an invisible global decision | S1 | M | no |
+| M-15 | Silent leak of the getter (`return self.field`) documented as design | S2 | M | yes |
+| M-16 | `Borrows`/`Consumes` inferred per call site: the performance of a signature depends on its callers | S2 | M | no |
+| M-17 | Lambda captures: scalars + `Shared` only, `self` forbidden, nesting forbidden, `async` forbidden | S2 | L | no |
+| M-18 | No `Never`; `panicMsg : void`; three non-catchable aborts | S2 | S | no |
+| M-19 | Mutable alias not rejected; `mut` is not exclusive | S2 | L | no |
+| X-01 | Adding a `spawn` makes all the refcounts of a class atomic, globally | S2 | S | no |
+| X-02 | `ctor_inline` changes the recognition of argument moves | S2 | S | no |
+| X-03 | `defer` per block, `finally` per construction, destructor per scope, arena dtor at rewind | S2 | M | no |
+| X-04 | OOM policy different per tier | S2 | S | no |
+| X-05 | `Shared` published by a global: latent hypothesis, unreachable while globals are constants | S3 | S | no |
+| X-06 | `refcount_pair_is_net_zero` elision: adding a read changes the emitted ops | S3 | M | no |
+| S-01 | `==` converts; `===` same type; 5 regimes; aggregates refused | S1 | M | yes |
+| S-04 | Optional parentheses everywhere: `if cond` / `if (cond)`, `match (x)` / `match x`, undocumented C-style `for` | S2 | S | yes |
+| S-05 | `:` has seven roles, two spacing conventions | S3 | M | yes |
+| S-10 | `const`, struct default, class default: three constant evaluators | S3 | S | no |
+| S-11 | `if` is a statement, `match` and `?:` are expressions | S2 | M | no |
+| S-13 | No loop labels | S3 | S | no |
+| S-14 | Two spellings of a string literal, both interpolating | S3 | S | yes |
+| S-15 | Argument labels frozen (no reordering), no default values | S2 | M | partial |
+| S-16 | No recursive ADTs (carrying enum payload refused) | S1 | M | extension |
+| S-17 | `@derive` limited to non-generic classes | S2 | S | no |
+| S-18 | Four error protocols for the same out-of-bounds | S2 | M | yes (stdlib) |
+| S-19 | « Value » protocol of the `catch`-expression: last instruction `value;` mandatory | S3 | S | partial |
+| S-20 | `panicMsg` without a `Never` type | S2 | S | no |
+| S-21 | Three annotation-argument grammars (`@derive(A)`, `@vectorize(width: 4)`, `@link(symbol = "x")`) | S3 | S | no |
+| S-22 | `E0001` catch-all: eight diagnostics under one code | S2 | M | no |
+| S-23 | Short module names, resolved by global uniqueness | S2 | S | yes |
+| S-24 | `type X = Y` is not a transparent alias (own TypeId, struct wrapper) | S2 | S | yes |
+| S-25 | `print` / `println` / `Console::print` / `PrintWriter.print`: four levels for one verb | S3 | S | no |
+| S-26 | Access: `.length` property for `string`, `size()` method for collections | S3 | S | no |
+| S-27 | `char` UTF‑32, `string` UTF‑8, `s.length` in code points, `s.byteLength` in bytes, no iteration over `string` | S2 | M | no |
+| S-29 | `@derive(ToString)` + `.toString()`, `@derive(Eq)` + `.equals()` vs `==` | S3 | S | no |
+| S-30 | `Thread` outside the prelude while `Future` is in it; `malloc` is a language keyword | S2 | S | yes |
+| L-01 | Alignment > 16 not honoured; `@align` absent | S2 | M | no |
+| L-02 | `@layout(packed)` exists, but no layout control outside `extern "C"` | S3 | S | no |
+| L-03 | Bounds not disableable locally; wrapping arithmetic not selectable | S2 | M | no |
+| L-04 | No inline asm, no volatile, no exposed memory barriers | S1 | L | no |
+| L-05 | `sizeof`/`offsetof` only near `extern "C"` | S3 | S | no |
 
-> **Note de méthode.** Les constats `S-01` à `S-23` recoupent le PDF ; ils sont ici **vérifiés dans le dépôt** (références en §10) et reformulés avec une cible. Les constats `M-`, `X-`, `L-`, `A-` sont nouveaux : le PDF audite la doc du site, il ne descend pas dans le noyau mémoire ni dans le parseur.
+> **Method note.** The findings `S-01` to `S-23` overlap the PDF; they are here **verified in the repository** (references in §10) and reformulated with a target. The findings `M-`, `X-`, `L-`, `A-` are new: the PDF audits the site's doc, it does not go down into the memory kernel nor into the parser.
 
 ---
 
-## 2. Le noyau mémoire : `mut`, `own`, `borrow`, `Shared`
+## 2. The memory kernel: `mut`, `own`, `borrow`, `Shared`
 
-C'est la zone la plus critique et la plus incohérente. Les transitions de `Shared` s'écrivent désormais en verbes (`share`, `unshare`, `downgrade`, `upgrade`), la libération manuelle en `drop x;`, et les qualificatifs de champ morts sont refusés ; ce qui suit est ce qui reste du croisement de vocabulaires :
+This is the most critical and most inconsistent zone. The transitions of `Shared` are now written as verbs (`share`, `unshare`, `downgrade`, `upgrade`), manual release as `drop x;`, and dead field qualifiers are refused; what follows is what remains of the crossing of vocabularies:
 
 ```
-let mut x : T                 // binding réassignable
-let mut (a, b) = …            // un seul mut pour plusieurs noms
-fn f(mut p : T)               // borrow mutable (mais copie si T est un struct)
+let mut x : T                 // reassignable binding
+let mut (a, b) = …            // one mut for several names
+fn f(mut p : T)               // mutable borrow (but copy if T is a struct)
 fn f(own p : T)               // move
-fn m(mut self)                // receiver mutable
-fn m(own self)                // receiver consommé (interdit sur Shared, E0504)
-share new T(…) / share x      // allocation ou conversion vers Shared<T>
-Shared<T>                     // type refcounté
-unshare s                     // Shared → own | null, consomme le handle
+fn m(mut self)                // mutable receiver
+fn m(own self)                // consumed receiver (forbidden on Shared, E0504)
+share new T(…) / share x      // allocation or conversion to Shared<T>
+Shared<T>                     // reference-counted type
+unshare s                     // Shared → own | null, consumes the handle
 downgrade s / upgrade w       // Shared ↔ Weak
 ```
 
-Le lecteur doit encore retenir que `mut` porte plusieurs contrats (M‑01), que `own` est un préfixe de paramètre qui ne déplace rien sur un `Shared<T>` (M‑03, suivi au ledger) et que le move au store dépend du type (M‑07).
+The reader must still remember that `own` is a parameter prefix that moves nothing on a `Shared<T>` (M‑03, tracked in the ledger) and that the move at a store depends on the type (M‑07).
+### M-07 — The move at a store depends on the type, not on the syntax
 
-### M-01 — `mut` porte quatre contrats, et sur un `struct` la mutation est perdue
+**Current state.** `transitions.md:215-230` gives the real rule for a `place = value`:
 
-**État actuel.**
-
-```axle
-let mut n : i32 = 0;                 // (1) binding réassignable
-fn translate(mut rect : Rectangle, dx : f64) { rect.w = rect.w + dx; }  // (2)
-pub fn rename(mut self, name : string) { self.name = name; }            // (3)
-let mut (q, r) = divmod(17, 5);      // (4) un mut couvre tous les noms
-```
-
-Le canal (2) est documenté comme « le callee peut écrire à travers l'argument » (`declarations.md:226`). Mais un `struct` est un **type valeur** : « assigning a struct, passing it to a function, or reading it into a derived literal **copies** every field » (`classes-and-structs.md:143-149`). Donc :
-
-```axle
-struct Point { x : f64; y : f64; }
-fn shift(mut p : Point) { p.x = p.x + 10.0; }   // écrit dans une copie
-
-fn main() : i32 {
-    let p = Point { x: 1.0, y: 2.0 };
-    shift(p);
-    // p.x vaut toujours 1.0 : aucune erreur, aucun avertissement.
-}
-```
-
-Alors que pour une `class` :
-
-```axle
-class Box { pub x : f64; }
-fn shiftBox(mut b : Box) { b.x = b.x + 10.0; }  // écrit dans l'objet du caller
-```
-
-et que pour un `struct` **receiver**, la mutation est visible :
-
-```axle
-struct P { x : i32; fn bump(mut self) { self.x = self.x + 1; } }
-p.bump();     // visible : le receiver est passé par pointeur vers le stockage du caller
-```
-
-Trois comportements pour le même mot : visible (class), perdu (struct param), visible (struct receiver). Un développeur venu de C#/Kotlin/TS écrira le `struct` param en croyant au `ref` ; il n'aura aucun diagnostic.
-
-**Pourquoi c'est un problème.** C'est le pire type de bug : le code compile, ne fait rien, et le test qui devrait échouer passe parce que la valeur d'origine est restée intacte. La règle dépend du mot-clé de déclaration (`class` vs `struct`), pas de la ligne de code.
-
-**Cible proposée (recommandée) — `mut` est un vrai `inout` pour tous les types.**
-
-```axle
-fn shift(mut p : Point) { p.x = p.x + 10.0; }   // passe un pointeur vers le stockage du caller
-```
-
-La mutation est visible pour `struct`, `enum`, `class`, primitive. L'ABI est celle qu'utilise déjà `mut self` sur un `struct` (receiver par pointeur vers le stockage du caller, `classes-and-structs.md:240-248`). Aucun cas particulier.
-
-**Alternative (si l'ABI ne suit pas) — refuser `mut` sur un type valeur non-receiver.**
-
-```axle
-fn shift(mut p : Point) { … }   // E0284 : a value-type parameter cannot be mutated in place
-                                // hint: return the new value — `fn shifted(p : Point) : Point`
-```
-
-C'est moins bon : cela transforme une mutation banale en cérémonie de retour, et cela rend `mut` inutilisable sur la moitié des types.
-
-**Réflexion.** Le nom `mut` reste surchargé entre binding et paramètre. La solution la plus propre à long terme est de réserver `mut` au binding et au receiver, et de nommer le paramètre `inout` :
-
-```axle
-let mut n = 0;              // binding
-fn rename(inout self, …)    // receiver
-fn shift(inout p : Point)   // paramètre
-```
-
-C'est une rupture de vocabulaire (des centaines de `mut` dans les samples), mais elle rend chaque ligne lisible sans connaître le type. Si on ne veut pas payer ce prix maintenant, garder `mut` mais **uniformiser la sémantique** (option recommandée) suffit à supprimer le piège.
-
-**Effort** : M · **Breaking** : oui · **Priorité** : P0 (bug silencieux).
-
----
-
-### M-07 — Le move au store dépend du type, pas de la syntaxe
-
-**État actuel.** `transitions.md:215-230` donne la règle réelle d'un `place = value` :
-
-| Type de la valeur | Verdict | Effet sur la source |
+| Type of the value | Verdict | Effect on the source |
 |---|---|---|
-| buffer ou objet de classe | `Sole` | le store prend la valeur, le binding est déplacé |
-| `Shared<T>` ou `string` | `Retained` | le store co-possède, le binding reste |
-| type valeur n'ownant rien | `Nothing` | copie, rien ne bouge |
-| type valeur ownant une ressource | `Retained` | la copie nomme la ressource, le caller la garde |
+| buffer or class object | `Sole` | the store takes the value, the binding is moved |
+| `Shared<T>` or `string` | `Retained` | the store co-owns, the binding stays |
+| value type owning nothing | `Nothing` | copy, nothing moves |
+| value type owning a resource | `Retained` | the copy names the resource, the caller keeps it |
 
-Donc ces trois lignes ont trois sémantiques différentes sans qu'un mot ne les distingue :
-
-```axle
-h.buf    = mine;      // MOVE : `mine` est consommé, toute lecture ensuite est E0501
-h.name   = myString;  // RETENTION : `myString` reste lisible
-h.point  = myPoint;   // COPIE : `myPoint` reste lisible
-```
-
-Et symétriquement, une **lecture** de champ n'est jamais un move :
+So these three lines have three different semantics without a word distinguishing them:
 
 ```axle
-let w = h.buf;        // ALIAS : `w` pointe le buffer de `h`
-                      // si `h` meurt avant `w`, UAF ; si `h` est libéré, double free
+h.buf    = mine;      // MOVE: `mine` is consumed, any later read is E0501
+h.name   = myString;  // RETENTION: `myString` stays readable
+h.point  = myPoint;   // COPY: `myPoint` stays readable
 ```
 
-La distinction est une propriété du **type** (`Keep::of_stored_type`), pas du site. Le développeur ne peut pas voir, à la ligne, laquelle des quatre s'applique ; il doit connaître la table.
-
-**Vérifié : exécution.** `v1` (`h.w = mine` sur un `i32[]`, puis `mine[0]`) → **E0501** ; `v2` (`h.s = mine` sur un `string`, puis `mine.length`) → compile et s'exécute. Le même `=`, deux contrats. Le diagnostic de `v1` dit d'ailleurs « consumed by an `own` argument » alors qu'il n'y a **aucun argument `own`** dans le programme : le message décrit un mécanisme interne, pas ce que l'utilisateur a écrit.
-
-**Pourquoi c'est un problème.** C'est la source du bug « field-read alias is not a move » documenté dans la mémoire du projet : on lit `local = obj.field`, l'objet est détruit à la fin de l'itération, et `local` devient un pointeur mort. Le compilateur ne le refuse pas parce qu'il ne suit pas la durée de vie du conteneur. Un move implicite est aussi **non greppable** : chercher les transferts de propriété dans un diff est impossible.
-
-**Cible proposée.** **Le move s'écrit au site qui le fait.**
+And symmetrically, a **read** of a field is never a move:
 
 ```axle
-h.buf   = move mine;       // transfert explicite ; `mine` devient invalide
-h.name  = myString;        // règle de type : co-possédé (string)
-h.point = myPoint;         // copie
-
-let w = &h.buf;            // un alias est explicite, et sa durée de vie est liée à `h`
-                           // (ou refusé s'il sort de la portée de `h`)
+let w = h.buf;        // ALIAS: `w` points at the buffer of `h`
+                      // if `h` dies before `w`, UAF; if `h` is freed, double free
 ```
 
-- `move` est autorisé sur toute expression de valeur possédée : `f(move x)`, `h.w = move x`, `return move x` (redondant mais lisible).
-- Sans `move`, un store d'une valeur possédée qui n'est pas Copy **copie ou refuse** ; il ne déplace plus silencieusement. Pour les types qui ne peuvent pas être copiés sans coût (buffer), le compilateur exige `move`.
-- Une lecture de champ produit une **référence** (`&h.buf`) ou une copie ; jamais un alias possédé implicite.
+The distinction is a property of the **type** (`Keep::of_stored_type`), not of the site. The developer cannot see, on the line, which of the four applies; he must know the table.
 
-**Réflexion.** C'est le changement le plus coûteux de la liste, perché sur le modèle de propriété existant. Une version additive est possible :
-1. Accepter `move` partout (parseur + HIR) sans changer la sémantique actuelle.
-2. Émettre un avertissement quand un store déplace sans `move`.
-3. Basculer l'avertissement en erreur à la v1.
+**Verified: execution.** `v1` (`h.w = mine` on an `i32[]`, then `mine[0]`) → **E0501**; `v2` (`h.s = mine` on a `string`, then `mine.length`) → compiles and runs. The same `=`, two contracts. The diagnostic of `v1` moreover says « consumed by an `own` argument » although there is **no `own` argument** in the program: the message describes an internal mechanism, not what the user wrote. (The wording is staged as §983.)
 
-Cela laisse du temps aux samples et au stdlib. Le gain est double : lisibilité et greppabilité (`git grep 'move '` liste tous les transferts).
+**Why it is a problem.** It is the source of the « field-read alias is not a move » bug documented in the project's memory: one reads `local = obj.field`, the object is destroyed at the end of the iteration, and `local` becomes a dead pointer. The compiler does not refuse it because it does not follow the lifetime of the container. An implicit move is also **not greppable**: finding the ownership transfers in a diff is impossible.
 
-**Effort** : M · **Breaking** : oui (P2) · **Priorité** : P1.
+**Proposed target.** **The move is written at the site that performs it.**
+
+```axle
+h.buf   = move mine;       // explicit transfer; `mine` becomes invalid
+h.name  = myString;        // type rule: co-owned (string)
+h.point = myPoint;         // copy
+
+let w = &h.buf;            // an alias is explicit, and its lifetime is tied to `h`
+                           // (or refused if it leaves the scope of `h`)
+```
+
+- `move` is allowed on any owned value expression: `f(move x)`, `h.w = move x`, `return move x` (redundant but readable).
+- Without `move`, a store of an owned value that is not Copy **copies or refuses**; it no longer moves silently. For types that cannot be copied without cost (buffer), the compiler requires `move`.
+- A field read produces a **reference** (`&h.buf`) or a copy; never an implicit owned alias.
+
+**Reflection.** It is the most costly change of the list, built on the existing ownership model. An additive version is possible:
+1. Accept `move` everywhere (parser + HIR) without changing the current semantics.
+2. Emit a warning when a store moves without `move`.
+3. Switch the warning to an error at v1.
+
+This leaves time for the samples and the stdlib. The gain is double: readability and greppability (`git grep 'move '` lists all the transfers).
+
+**Effort**: M · **Breaking**: yes (P2) · **Priority**: P1.
 
 ---
 
-### M-08 — `own self` interdit sur un receiver `Shared<T>`
+### M-08 — `own self` forbidden on a `Shared<T>` receiver
 
-**État actuel.** `shared-refcount.md:42` et `shared.md:204-206` : une méthode `own self` sur une classe appelée à travers un handle `Shared<T>` est refusée **E0504**, parce qu'elle prendrait l'objet à tous les autres handles. C'est correct. Mais la seule façon de récupérer la propriété unique est `unshare s`, un verbe préfixe.
+**Current state.** `shared-refcount.md:42` and `shared.md:204-206`: an `own self` method on a class called through a `Shared<T>` handle is refused **E0504**, because it would take the object away from all the other handles. That is correct. But the only way to recover unique ownership is `unshare s`, a prefix verb.
 
 ```axle
 let s = share new Cache();
-let u = unshare s;                 // seule porte
+let u = unshare s;                 // the only door
 ```
 
-Si la classe déclare `fn consume(own self)`, on ne peut pas l'appeler sur `s` ; il faut d'abord `unshare s`, puis `u.consume()` — deux étapes, dont la première peut échouer au runtime.
+If the class declares `fn consume(own self)`, one cannot call it on `s`; one must first `unshare s`, then `u.consume()` — two steps, the first of which can fail at run time.
 
-**Pourquoi c'est un problème.** L'utilisateur voit une méthode `own self` dans la classe et pense qu'elle est appelable ; le compilateur la refuse avec un code dédié (E0504), mais le message doit expliquer la séquence `try_unwrap` + appel. Aujourd'hui, la doc le dit, le diagnostic moins.
+**Why it is a problem.** The user sees an `own self` method in the class and thinks it is callable; the compiler refuses it with a dedicated code (E0504), but the message must explain the sequence `unshare` + call. Today the doc says it; the diagnostic says less. (The former name `try_unwrap` of this sequence no longer exists: the verb is `unshare`.)
 
-**Cible proposée.** Garder le refus (il est sain), et **rendre le hint exécutable** :
+**Proposed target.** Keep the refusal (it is sound), and **make the hint executable**:
 
 ```
 E0504 : `consume` takes `own self`, but `c` is a `Shared<Cache>` — another handle may exist.
         hint: `let u = unshare c; if (u != null) { u.consume(); }`
 ```
 
-**Réflexion.** On pourrait aussi autoriser `own self` sur `Shared<T>` en le faisant abaisser à `unshare self` : la méthode échouerait au runtime si un autre handle existe, ce qui est un piège (un `own` qui peut échouer). Mieux vaut garder l'erreur de compilation et rendre le chemin explicite.
+**Reflection.** One could also allow `own self` on `Shared<T>` by lowering it to `unshare self`: the method would fail at run time if another handle exists, which is a trap (an `own` that can fail). It is better to keep the compile error and make the path explicit.
 
-**Effort** : S · **Breaking** : non.
+**Effort**: S · **Breaking**: no.
 
 ---
 
-### M-13 — Aucun moyen de forcer stack / arena / heap : le tier est une décision globale invisible
+### M-13 — No way to force stack / arena / heap: the tier is an invisible global decision
 
-**État actuel.** Le tier est choisi par l'analyse d'échappement (`escape-analysis.md:16-71`, `tiers/overview.md:33-65`) :
+**Current state.** The tier is chosen by the escape analysis (`escape-analysis.md:16-71`, `tiers/overview.md:33-65`):
 
-1. `new T(…)` est d'abord `HeapAlloc` ;
-2. s'il n'échappe pas, `StackAlloc` ;
-3. s'il échappe à la portée mais pas à la frame, `ArenaAlloc` ;
-4. sinon il reste `HeapAlloc` ;
-5. `share new T(…)` est `SharedAlloc`.
+1. `new T(…)` is first `HeapAlloc`;
+2. if it does not escape, `StackAlloc`;
+3. if it escapes the scope but not the frame, `ArenaAlloc`;
+4. otherwise it stays `HeapAlloc`;
+5. `share new T(…)` is `SharedAlloc`.
 
-L'utilisateur ne peut **rien** forcer. Les conséquences concrètes :
+The user can force **nothing**. The concrete consequences:
 
-- **Un gros objet local peut être promu sur la stack**, ce qui peut dépasser la stack du thread pour un buffer de plusieurs Mo : le programme plante à l'exécution, sans que rien dans la source ne le laisse prévoir.
-- **Ajouter un `return` ou un `throw` demote silencieusement** une allocation de stack vers heap : un changement de perf visible, invisible dans le diff.
-- **Ajouter un `spawn`** dans une fonction sans rapport rend atomique le compteur d'une classe (X-01).
-- **Aucun moyen d'auditer le tier** dans le code source ; il faut `axle build --emit=hir` et lire le HIR (une ligne `stack Point(…)` / `new Point(…)`), ce qui n'est pas une pratique de développement normale.
-- **Aucun moyen de dire « ne promeus pas »** pour un objet dont on sait qu'il doit rester sur le heap (adresse stable pour l'FFI, gros buffer, debug).
+- **A large local object can be promoted to the stack**, which may exceed the thread's stack for a buffer of several MB: the program crashes at run time, with nothing in the source foreshadowing it.
+- **Adding a `return` or a `throw` silently demotes** a stack allocation to the heap: a visible performance change, invisible in the diff.
+- **Adding a `spawn`** in an unrelated function makes a class's counter atomic (X-01).
+- **No way to audit the tier** in the source code; one must run `axle build --emit=hir` and read the HIR (a line `stack Point(…)` / `new Point(…)`), which is not a normal development practice.
+- **No way to say « do not promote »** for an object that must stay on the heap (stable address for the FFI, large buffer, debugging).
 
-**Pourquoi c'est un problème.** C'est la perte de contrôle bas niveau la plus directe : le langage promet « no GC, deterministic cleanup », mais la **localisation** — qui détermine le coût, la durée de vie, et la stabilité d'adresse — est entièrement déléguée à une analyse globale. Le développeur ne peut pas écrire une ligne qui dit « cet objet va sur le heap », ni une ligne qui dit « cet objet va dans l'arène de cette requête ».
+**Why it is a problem.** It is the most direct loss of low-level control: the language promises « no GC, deterministic cleanup », but the **location** — which determines the cost, the lifetime and the stability of the address — is entirely delegated to a global analysis. The developer cannot write a line that says « this object goes on the heap », nor a line that says « this object goes in the arena of this request ».
 
-**Cible proposée.** **`new` accepte un qualificatif de tier, exactement comme `shared` aujourd'hui.**
+**Proposed target.** **`new` accepts a tier qualifier, exactly as `shared` does today.**
 
 ```axle
-let auto  = new Point(3, 4);         // inférence (comportement actuel)
-let st    = new stack Point(3, 4);   // force la stack ; erreur si l'objet échappe
-let ar    = new arena Point(3, 4);   // force l'arène de la frame
-let hp    = new heap Point(3, 4);    // force le heap possédé, jamais promu
+let auto  = new Point(3, 4);         // inference (current behaviour)
+let st    = new stack Point(3, 4);   // forces the stack; error if the object escapes
+let ar    = new arena Point(3, 4);   // forces the frame's arena
+let hp    = new heap Point(3, 4);    // forces the owned heap, never promoted
 ```
 
-- Un tier forcé est **vérifié** : `new stack x` retourné par la fonction est une erreur de compilation (« a stack-pinned value cannot escape its frame »), pas une promotion silencieuse. C'est la différence entre une annotation et un vœu.
-- `new heap` garantit l'adresse stable et la non-promotion — utile pour l'FFI et pour les gros buffers.
-- `new arena` rend explicite l'arène que l'analyse choisit aujourd'hui ; il permet aussi d'écrire `arena { … }` comme portée de reset (voir X-03).
+- A forced tier is **verified**: a `new stack x` returned by the function is a compile error (« a stack-pinned value cannot escape its frame »), not a silent promotion. It is the difference between an annotation and a wish.
+- `new heap` guarantees the stable address and the non-promotion — useful for the FFI and for large buffers.
+- `new arena` makes explicit the arena that the analysis chooses today; it also allows writing `arena { … }` as a reset scope (see X-03).
 
-Et un bloc explicite pour l'arène :
+And an explicit block for the arena:
 
 ```axle
 arena {
     let tmp = new arena Buffer(4096);
     process(tmp);
-}   // reset de l'arène à la sortie du bloc, destructeurs d'abord
+}   // arena reset at block exit, destructors first
 ```
 
-**Réflexion.** Le qualificatif `new <tier>` est la seule extension qui reste cohérente avec `share new` existant. L'alternative — des annotations `@stack` / `@heap` sur la déclaration — est moins bonne : le tier est une propriété de l'**allocation**, pas du binding, et une annotation sur le `let` ne dit pas quelle expression l'a produite. Le mot au site de `new` est la bonne maille.
+**Reflection.** The qualifier `new <tier>` is the only extension that stays coherent with the existing `share new`. The alternative — `@stack` / `@heap` annotations on the declaration — is worse: the tier is a property of the **allocation**, not of the binding, and an annotation on the `let` does not say which expression produced it. The word at the site of `new` is the right granularity.
 
-Le coût d'implémentation est réel mais borné : le HIR a déjà les quatre variantes (`StackAlloc`, `ArenaAlloc`, `HeapAlloc`, `SharedAlloc`, `tiers/overview.md:22-29`) et l'analyse estampille déjà `AllocEscape`. Il s'agit de **court-circuiter l'analyse** quand un tier est écrit, et de produire un diagnostic si l'analyse contredit le choix.
+The implementation cost is real but bounded: the HIR already has the four variants (`StackAlloc`, `ArenaAlloc`, `HeapAlloc`, `SharedAlloc`, `tiers/overview.md:22-29`) and the analysis already stamps `AllocEscape`. It is a matter of **short-circuiting the analysis** when a tier is written, and of producing a diagnostic if the analysis contradicts the choice.
 
-**Effort** : M · **Breaking** : non (additif) · **Priorité** : P1.
+**Effort**: M · **Breaking**: no (additive) · **Priority**: P1.
 
 ---
 
-### M-15 — La fuite silencieuse du getter est documentée comme conception
+### M-15 — The silent leak of the getter is documented as design
 
-**État actuel.** `philosophy.md:95-102` :
+**Current state.** `philosophy.md:95-102`:
 
 > « A getter that returns an owned field (`return self.buf;`) is admitted. So a caller can hold a reference into an object it owns. When that reference is returned out of the scope that owns the object, the program is kept safe by **withholding the owner's teardown**, not by refusing it. **The owner then leaks**, whichever way the result is spelled. »
 
-Donc :
+So:
 
 ```axle
 class Holder {
     buf : i32[];
-    fn data(self) : i32[] { return self.buf; }   // admis
+    fn data(self) : i32[] { return self.buf; }   // admitted
 }
 
 fn leak() : i32[] {
     let h = new Holder(…);
-    return h.data();       // `h` n'est pas détruit -> la fuite est "sûre"
+    return h.data();       // `h` is not destroyed -> the leak is "safe"
 }
 ```
 
-Le compilateur choisit la fuite plutôt que le double-free. C'est le bon côté de la conservativité, mais c'est **une fuite dans un idiome parfaitement normal**, et rien ne la signale.
+The compiler chooses the leak rather than the double free. It is the right side of conservativeness, but it is **a leak in a perfectly normal idiom**, and nothing signals it.
 
-**Pourquoi c'est un problème.** Un getter qui retourne un champ est un motif quotidien. La conséquence est une fuite de l'objet entier (pas seulement du champ), silencieuse, qui ne se voit qu'avec un profileur. La doc la présente comme un choix assumé, ce qui est honnête mais ne rend pas le code correct.
+**Why it is a problem.** A getter that returns a field is a daily pattern. The consequence is a leak of the whole object (not only of the field), silent, visible only with a profiler. The doc presents it as an accepted choice, which is honest but does not make the code correct.
 
-**Cible proposée.** Rendre le cas **visible et corrigeable** :
+**Proposed target.** Make the case **visible and correctable**:
 
-1. **Le getter qui retourne un champ possédé est une erreur** (**E0519**) avec un hint :
+1. **The getter that returns an owned field is an error** (**E0519**) with a hint:
    ```
    E0519 : `data` returns the owned field `buf`, so the caller would outlive its owner.
            hint: return `Shared<T>`, or `return copy self.buf;`, or declare `fn data(own self)`.
    ```
-2. Ou, si l'on veut garder l'idiome, exiger un marqueur explicite :
+2. Or, if one wants to keep the idiom, require an explicit marker:
    ```axle
-   fn data(self) : borrow i32[] { return self.buf; }   // emprunt, durée liée à `self`
-   fn data(self) : i32[]        { return copy self.buf; } // copie
+   fn data(self) : borrow i32[] { return self.buf; }   // borrow, lifetime tied to `self`
+   fn data(self) : i32[]        { return copy self.buf; } // copy
    ```
 
-La première option est plus propre : un getter qui retourne un champ possédé n'a pas de sens sans dire **comment** la valeur survit au propriétaire.
+The first option is cleaner: a getter that returns an owned field makes no sense without saying **how** the value survives its owner.
 
-**Réflexion.** C'est un cas où le langage doit choisir entre « accepter et fuir » et « refuser et expliquer ». La doctrine du dépôt (« une erreur, pas une fuite ») penche pour refuser. Le coût est une migration des getters existants, qui sont probablement peu nombreux dans la stdlib.
+**Reflection.** It is a case where the language must choose between « accept and leak » and « refuse and explain ». The doctrine of the repository (« an error, not a leak ») leans towards refusing. The cost is a migration of the existing getters, which are probably few in the stdlib.
 
-**Effort** : M · **Breaking** : oui · **Priorité** : P1.
+**Effort**: M · **Breaking**: yes · **Priority**: P1.
 
 ---
 
-### M-16 — `Borrows` / `Consumes` inféré par site d'appel : la signature dépend de ses appelants
+### M-16 — `Borrows` / `Consumes` inferred per call site: the signature depends on its callers
 
-**État actuel.** `shared-refcount.md:126-135`. Chaque paramètre `Shared<T>` porte un `rc_convention` :
+**Current state.** `shared-refcount.md:126-135`. Each `Shared<T>` parameter carries an `rc_convention`:
 
-- défaut `Consumes` : le callee est supposé co-posséder, donc chaque store fait un inc et le caller passe une référence possédée ;
-- `Borrows` seulement si **deux preuves** tiennent : non-rétention dans le corps, et **caller-dominance** — chaque site d'appel observé passe une place stable (local/param/self à travers des projections) ;
-- un paramètre sans site d'appel observé (API publique, méthode, constructeur, trait) reste `Consumes`.
+- default `Consumes`: the callee is assumed to co-own, so every store does an inc and the caller passes an owned reference;
+- `Borrows` only if **two proofs** hold: non-retention in the body, and **caller-dominance** — every observed call site passes a stable place (local/param/self through projections);
+- a parameter with no observed call site (public API, method, constructor, trait) stays `Consumes`.
 
-Conséquence : **ajouter un appel** dans une autre fonction peut changer la convention d'un paramètre, donc les inc/dec émis, donc la performance. Le contrat de la fonction change sans que sa signature change.
+Consequence: **adding a call** in another function can change the convention of a parameter, hence the inc/dec emitted, hence the performance. The contract of the function changes without its signature changing.
 
-**Pourquoi c'est un problème.** C'est du déterminisme de performance : la même fonction, le même corps, les mêmes appelants connus produisent un code différent selon le set d'appels que l'analyse voit. Pire, la règle est **non locale** : un utilisateur d'une bibliothèque ne peut pas savoir si son appel est « dominant » ni si son ajout a supprimé une élision.
+**Why it is a problem.** It is performance determinism: the same function, the same body, the same known callers produce different code depending on the set of calls that the analysis sees. Worse, the rule is **non-local**: a user of a library cannot know whether his call is « dominant » nor whether his addition removed an elision.
 
-**Cible proposée.** **La convention est écrite, pas inférée.**
+**Proposed target.** **The convention is written, not inferred.**
 
 ```axle
-fn process(borrow cache : Shared<Cache>) { … }   // inc/dec élidés, prouvé par le corps
-fn keep(consume cache : Shared<Cache>) { … }      // inc à l'appel, dec chez le callee
+fn process(borrow cache : Shared<Cache>) { … }   // inc/dec elided, proved by the body
+fn keep(consume cache : Shared<Cache>) { … }      // inc at the call, dec in the callee
 ```
 
-- `consume` est le défaut actuel, explicite.
-- L'analyse de caller-dominance disparaît : elle optimise un cas que le mot `borrow` rend déjà sûr.
+- `consume` is the current default, made explicit.
+- The caller-dominance analysis disappears: it optimises a case that the word `borrow` already makes safe.
 
-**Réflexion.** On peut garder l'inférence comme **optimisation** (émettre moins d'ops quand c'est prouvé) sans changer le contrat : le mot dirait la sémantique, l'analyse ne ferait que retirer des ops mortes. Mais alors il faut que l'élision soit **stable** : ne jamais dépendre des callers. La règle « un paramètre sans site d'appel garde Consumes » doit disparaître au profit d'un défaut fixe.
+**Reflection.** One can keep the inference as an **optimisation** (emit fewer ops when proved) without changing the contract: the word would state the semantics, the analysis would only remove dead ops. But then the elision must be **stable**: never depend on the callers. The rule « a parameter with no call site keeps Consumes » must disappear in favour of a fixed default.
 
-**Effort** : M · **Breaking** : non (les mots sont additifs) · **Priorité** : P2.
+**Effort**: M · **Breaking**: no (the words are additive) · **Priority**: P2.
 
 ---
 
-### M-17 — Les captures de lambda sont un sous-ensemble arbitraire
+### M-17 — Lambda captures are an arbitrary subset
 
-**État actuel.** `tour.md:992-1012` :
+**Current state.** `tour.md:992-1012`:
 
-| Forme refusée | Erreur |
+| Refused form | Error |
 |---|---|
-| paramètre sans type ni contexte | E0730 |
-| capture d'une valeur owning / non scalaire | E0731 |
-| écriture dans une binding capturée | E0733 |
-| closure capturante passée à `spawn` ou vivante à travers `await` | E0734 |
-| lambda référençant `self`, ou lambda imbriquée capturante | E0700 |
-| `async (params) => body` | erreur de parse |
+| parameter without type or context | E0730 |
+| capture of an owning / non-scalar value | E0731 |
+| write into a captured binding | E0733 |
+| capturing closure passed to `spawn` or alive across `await` | E0734 |
+| lambda referring to `self`, or capturing nested lambda | E0700 |
+| `async (params) => body` | parse error |
 
-Seuls les scalaires et les `Shared<T>` sont capturables. Une lambda qui veut capturer un `struct` copiable, un `string`, un `i32[]`, un `self`, ou simplement en imbriquer une autre, est refusée. Pour un langage qui met les lambdas dans sa surface, c'est une fonctionnalité à moitié livrée.
+Only scalars and `Shared<T>` are capturable. A lambda that wants to capture a copyable `struct`, a `string`, an `i32[]`, a `self`, or simply nest another one, is refused. For a language that puts lambdas in its surface, this is a half-delivered feature.
 
-**Pourquoi c'est un problème.** Toute API qui prend un callback et veut capturer un contexte (un buffer, un compteur, `self`) oblige à passer par des paramètres explicites ou `Shared<T>` — c'est-à-dire à changer la signature de l'API. Les `spawn`/`await` refusent les closures capturantes, donc le code asynchrone ne peut pas utiliser de lambdas.
+**Why it is a problem.** Any API that takes a callback and wants to capture a context (a buffer, a counter, `self`) is forced through explicit parameters or `Shared<T>` — that is, to change the signature of the API. `spawn`/`await` refuse capturing closures, so asynchronous code cannot use lambdas.
 
-**Cible proposée.** Une feuille de route par étapes (celle du PDF I‑23, complétée) :
+**Proposed target.** A step-by-step roadmap (that of the PDF I‑23, completed):
 
-1. **Capture par valeur de tout type copiable** (`struct`, `enum`, `i32[]` via copie profonde ou `Shared`) — E0731 tombe pour ces types.
-2. **Capture explicite du `self`** : `fn f(self) { let cb = (x) => self.n + x; }` capture `self` par référence comptée si c'est un `Shared`, par copie si c'est un `struct`/`enum`, par erreur explicite sinon. E0700 tombe pour `self` seul.
-3. **Capture `move`** pour les valeurs possédées : `let cb = move (x) => buf[x];` — le mot `move` de M-07.
-4. **Lambda imbriquée** : autoriser une lambda capturante dans une lambda capturante, l'environnement étant aplati.
-5. **`async` lambda** : soit l'implémenter (`async (x) => …` = `async fn` locale), soit le documenter comme un manque définitif avec un message dédié (aujourd'hui : erreur de parse brute).
+1. **Capture by value of every copyable type** (`struct`, `enum`, `i32[]` via deep copy or `Shared`) — E0731 falls for these types.
+2. **Explicit capture of `self`**: `fn f(self) { let cb = (x) => self.n + x; }` captures `self` by counted reference if it is a `Shared`, by copy if it is a `struct`/`enum`, by explicit error otherwise. E0700 falls for `self` alone.
+3. **`move` capture** for owned values: `let cb = move (x) => buf[x];` — the word `move` of M-07.
+4. **Nested lambda**: allow a capturing lambda inside a capturing lambda, the environment being flattened.
+5. **`async` lambda**: either implement it (`async (x) => …` = a local `async fn`), or document it as a definitive gap with a dedicated message (today: a raw parse error).
 
-**Réflexion.** La capture par valeur d'un `i32[]` est un piège (copie profonde coûteuse) ; il vaut mieux la refuser et exiger `Shared`, ou la rendre explicite (`copy`). La capture de `self` est le point le plus utile : sans elle, les callbacks orientés objet sont impossibles.
+**Reflection.** Capturing an `i32[]` by value is a trap (costly deep copy); it is better to refuse it and require `Shared`, or make it explicit (`copy`). Capturing `self` is the most useful point: without it, object-oriented callbacks are impossible.
 
-**Effort** : L · **Breaking** : non (extension).
+**Effort**: L · **Breaking**: no (extension).
 
 ---
 
-### M-18 — Pas de `Never` ; `panicMsg : void` ; trois aborts non rattrapables
+### M-18 — No `Never`; `panicMsg : void`; three non-catchable aborts
 
-**État actuel.** `error-handling.md:593-616` :
+**Current state.** `error-handling.md:593-616`:
 
-- `panicMsg(msg)` est une fonction FFI de `std::ffi::runtime`, typée `: void` ;
-- « Axle has no diverging / `Never` type », donc elle ne peut pas remplir un slot de valeur ;
-- une division par zéro non littérale, un `a[i]` hors bornes, un OOM, un overflow de refcount **abortent** le processus ; aucun `catch` ne les intercepte.
+- `panicMsg(msg)` is an FFI function of `std::ffi::runtime`, typed `: void`;
+- « Axle has no diverging / `Never` type », so it cannot fill a value slot;
+- a non-literal division by zero, an `a[i]` out of bounds, an OOM, a refcount overflow **abort** the process; no `catch` intercepts them.
 
-Conséquences concrètes :
+Concrete consequences:
 
 ```axle
 fn f(x : i32 | null) : i32 {
     if (x == null) { panicMsg("null"); }
-    return x.value;      // le flow ne sait pas que la branche est morte
+    return x.value;      // the flow does not know that the branch is dead
 }
 ```
 
-Le narrowing ne peut pas s'appuyer sur l'abort ; le compilateur considère la suite vivante. Pour obtenir un narrowing, il faut `throw` une exception (coût d'unwind) ou dupliquer un `if`.
+Narrowing cannot rely on the abort; the compiler considers the rest alive. To obtain narrowing, one must `throw` an exception (unwind cost) or duplicate an `if`.
 
-**Pourquoi c'est un problème.** `panic` est le seul moyen de dire « ce chemin ne retourne pas » ; sans `Never`, il est inutilisable dans une expression, ne narrow pas, et ne se compose pas avec `??`, les lambdas, ou les `match` exhaustifs. C'est une lacune de typage, pas de sucre.
+**Why it is a problem.** `panic` is the only means of saying « this path does not return »; without `Never`, it is unusable in an expression, does not narrow, and does not compose with `??`, lambdas, or exhaustive `match`. It is a typing gap, not sugar.
 
-**Cible proposée.** Une intrinsèque préimportée, typée `Never` :
+**Proposed target.** A pre-imported intrinsic, typed `Never`:
 
 ```axle
 fn f(x : i32 | null) : i32 {
-    if (x == null) { panic("null"); }   // `panic(msg) : Never` — branche non retournante
-    return x.value;                     // narrowing appliqué
+    if (x == null) { panic("null"); }   // `panic(msg) : Never` — non-returning branch
+    return x.value;                     // narrowing applied
 }
 ```
 
-- `panic` est une **expression** de type `Never` (compatible avec tout slot, comme `throw`).
-- Elle n'entre pas dans le contrat `!` (ce n'est pas une exception).
-- `panicMsg` reste un alias FFI déprécié (il est utilisé par la stdlib, `tour.md:1059`).
+- `panic` is an **expression** of type `Never` (compatible with any slot, like `throw`).
+- It is not part of the `!` contract (it is not an exception).
+- `panicMsg` remains a deprecated FFI alias (it is used by the stdlib, `tour.md:1059`).
 
-**Réflexion.** `Never` sert aussi à `throw` (une expression `throw` devrait être `Never`, pas `void`), aux `match` exhaustifs sur un `Never` (absurde), et aux fonctions qui ne retournent jamais (`exit()`). C'est une brique de typage manquante, pas un confort.
+**Reflection.** `Never` also serves `throw` (a `throw` expression should be `Never`, not `void`), exhaustive `match` on a `Never` (absurd), and functions that never return (`exit()`). It is a missing typing brick, not a comfort.
 
-**Effort** : S · **Breaking** : non · **Priorité** : P1.
+**Effort**: S · **Breaking**: no · **Priority**: P1.
 
 ---
 
-### M-19 — Alias mutable non rejeté ; `mut` n'est pas exclusif
+### M-19 — Mutable alias not rejected; `mut` is not exclusive
 
-**État actuel.** `philosophy.md:82-90` et `:162-167` : deux `mut` borrows du même objet ne sont pas rejetés ; le lattice est « branch-aware, not value-aware ». Le compilateur ne s'appuie pas sur leur absence : `noalias` n'est émis que pour un paramètre `own` seul.
+**Current state.** `philosophy.md:82-90` and `:162-167`: two `mut` borrows of the same object are not rejected; the lattice is « branch-aware, not value-aware ». The compiler does not rely on their absence: `noalias` is emitted only for a sole `own` parameter.
 
 ```axle
 fn f(mut a : Cache, mut b : Cache) { a.n = 1; b.n = 2; }
 let c = new Cache();
-f(c, c);        // accepté : deux mut sur le même objet
+f(c, c);        // accepted: two muts on the same object
 ```
 
-**Pourquoi c'est un problème.** Ce n'est pas un bug de compilation (le compilateur est conservateur), mais c'est une **promesse d'ergonomie** qui n'est pas tenue : un développeur venu de Rust croit que `mut` est exclusif et que le compilateur l'empêchera de faire deux mutations concurrentes. Ici, `mut` veut seulement dire « peut écrire », pas « écriture unique ». La doctrine du « no borrow checker » est assumée, mais il faut alors **nommer le contrat** : `mut` = accès en écriture, pas exclusivité.
+**Why it is a problem.** It is not a compilation bug (the compiler is conservative), but it is an **ergonomic promise** that is not kept: a developer coming from Rust believes that `mut` is exclusive and that the compiler will prevent two concurrent mutations. Here, `mut` only means « can write », not « unique write ». The « no borrow checker » doctrine is accepted, but then **the contract must be named**: `mut` = write access, not exclusivity.
 
-**Cible proposée.** Deux options, à trancher :
+**Proposed target.** Two options, to be settled:
 
-- **A (recommandé)** : garder la sémantique actuelle et **écrire la règle** dans la doc utilisateur, à côté de `mut` : « `mut` n'est pas exclusif ; deux `mut` sur un même objet sont acceptés ; ne les utilisez pas pour prouver une unicité — utilisez `own`. » Et renommer l'axe dans les docs internes : `MutBorrow` plutôt que « mutable borrow » (qui évoque `&mut`).
-- **B** : introduire `unique` / `exclusive` pour un accès prouvé unique, et réserver `mut` à l'écriture non exclusive. Plus coûteux, mais rend `noalias` explicite.
+- **A (recommended)**: keep the current semantics and **write the rule** in the user doc, next to `mut`: « `mut` is not exclusive; two `mut`s on one object are accepted; do not use them to prove uniqueness — use `own`. » And rename the axis in the internal docs: `MutBorrow` rather than « mutable borrow » (which evokes `&mut`).
+- **B**: introduce `unique` / `exclusive` for a proven unique access, and reserve `mut` for non-exclusive writes. More costly, but makes `noalias` explicit.
 
-**Réflexion.** L'option A suffit tant que la doc ne promet pas l'exclusivité. Le vrai risque est de laisser croire que `mut` est un `&mut` Rust ; c'est le genre de faux ami qui produit des data races. Le diagnostic de `spawn` (E0509) protège déjà la fuite inter-thread, mais pas la mutation concurrente d'un `Shared` (X-05).
+**Reflection.** Option A is enough as long as the doc does not promise exclusivity. The real risk is letting it be believed that `mut` is a Rust `&mut`; it is the kind of false friend that produces data races. The `spawn` diagnostic (E0509) already protects against inter-thread leaks, but not against concurrent mutation of a `Shared` (X-05).
 
-**Vérifié : exécution** (n1, n2 : deux `mut` sur le même objet compilent et s'exécutent).
+**Verified: execution** (n1, n2: two `mut`s on the same object compile and run). The question is staged in §1007.
 
 ---
 
-## 3. Déterminisme : ce qui change sans qu'on touche à la ligne
+## 3. Determinism: what changes without touching the line
 
-### X-01 — Un `spawn` ailleurs rend atomiques tous les refcounts d'une classe
+### X-01 — A `spawn` elsewhere makes all the refcounts of a class atomic
 
-**État actuel.** `shared-refcount.md:166-174` et `refcount-and-transitions.md:83-103`. L'analyse de localité de thread est **par classe** :
+**Current state.** `shared-refcount.md:166-174` and `refcount-and-transitions.md:83-103`. The thread-locality analysis is **per class**:
 
-- elle part des sites `spawn` / `Thread::run` / `Thread::create` et des signatures `extern` ;
-- elle ferme sur le graphe des champs ;
-- `thread_local = universe \ escaping` ;
-- l'atomicité est estampillée sur chaque `RefcountInc` / `RefcountDec` (`Atomic` ou `Plain`).
+- it starts from the `spawn` / `Thread::run` / `Thread::create` sites and from the `extern` signatures;
+- it closes over the graph of fields;
+- `thread_local = universe \ escaping`;
+- atomicity is stamped on each `RefcountInc` / `RefcountDec` (`Atomic` or `Plain`).
 
-Donc :
+So:
 
 ```axle
 class Node { … }
 fn hot() { let a = share new Node(); for (…) { let b = a; … } }  // Plain
-// … quelqu'un ajoute ailleurs :
-fn startup() { spawn worker(); }   // si `worker` touche Node, tout `Node` devient Atomic
+// … someone adds elsewhere:
+fn startup() { spawn worker(); }   // if `worker` touches Node, every `Node` becomes Atomic
 ```
 
-Le coût de `hot()` change à cause d'une ligne ajoutée dans une autre fonction. La décision est *over-approximée* : un `spawn` dont la cible ne touche jamais l'objet suffit.
+The cost of `hot()` changes because of a line added in another function. The decision is *over-approximated*: a `spawn` whose target never touches the object is enough.
 
-**Pourquoi c'est un problème.** Une optimisation qui dépend du programme entier est une optimisation non locale ; elle rend les benchmarks instables et les régressions impossibles à bisecter. Le développeur ne peut pas dire « ce `Shared` est local, laisse-le non atomique ».
+**Why it is a problem.** An optimisation that depends on the whole program is a non-local optimisation; it makes benchmarks unstable and regressions impossible to bisect. The developer cannot say « this `Shared` is local, leave it non-atomic ».
 
-**Cible proposée.** Un choix explicite, par construction :
+**Proposed target.** An explicit choice, by construction:
 
 ```axle
-let n = Shared::local(Node());    // promesse utilisateur : jamais partagé entre threads
-                                  // prouvée par sema (erreur si le handle atteint un spawn)
-let n = Shared::atomic(Node());   // force l'atomicité même si l'analyse l'aurait jugée locale
+let n = Shared::local(Node());    // user promise: never shared between threads
+                                  // proved by sema (error if the handle reaches a spawn)
+let n = Shared::atomic(Node());   // forces atomicity even if the analysis would have judged it local
 ```
 
-`Shared::local` est **vérifié** : si le handle atteint une frontière de thread (spawn, Thread, extern, global), c'est une erreur, pas une promotion silencieuse. L'analyse par défaut reste, mais l'utilisateur peut la contredire dans les deux sens, et la contradiction est un diagnostic.
+`Shared::local` is **verified**: if the handle reaches a thread boundary (spawn, Thread, extern, global), it is an error, not a silent promotion. The default analysis stays, but the user can contradict it in both directions, and the contradiction is a diagnostic.
 
-**Réflexion.** C'est le même patron que M-13 (tier) : l'inférence pour le confort, une annotation vérifiée pour le contrôle. La différence est que l'atomicité est une propriété du **handle**, pas de la classe : `Shared::local` sur un handle suffit à fixer le coût de ce handle, et l'analyse n'a plus à choisir pour la classe entière.
+**Reflection.** It is the same pattern as M-13 (tier): inference for comfort, a verified annotation for control. The difference is that atomicity is a property of the **handle**, not of the class: `Shared::local` on a handle suffices to fix the cost of that handle, and the analysis no longer has to choose for the whole class.
 
-**Effort** : S · **Breaking** : non.
-
----
-
-### X-02 — La reconnaissance du move d'arguments est répartie sur deux pilotes dépendants de la forme
-
-**État actuel.** `transitions.md:197-211`. Quand un constructeur est **splicé** (`ctor_inline` : une suite de `self.field = rhs`), chaque champ devient un `Assign` à un lvalue `Field`, que le collecteur de moves reconnaît (`apply_store_consume`). Quand il ne l'est pas (un `if`, une boucle), l'allocation survit avec ses arguments et c'est `allocation_ctor_args` qui décide (`apply_alloc_consume`). Les deux pilotes sont **complémentaires** — chacun voit une forme que l'autre ne voit pas — et le code de `moved_out.rs:444-463` porte un test (`ctor_arg_tests`) qui échoue si le sample est un jour splicé et ne couvre plus la règle.
-
-**Pourquoi c'est un problème (fragilité, pas divergence constatée).** Je n'ai pas trouvé de cas où les deux pilotes donnent des verdicts différents : la doc les présente comme complémentaires et le test de non-vacuité garde le sample. Le risque est structurel : une **transformation d'optimisation** décide quelle forme arrive au collecteur, donc quel pilote s'applique. Si `ctor_inline` gagne ou perd un jour un cas, la couverture change, et seule la garde existante le signale. La note « Unverified » (`transitions.md:250-253`) porte d'ailleurs sur l'exclusion d'une classe dérivée et d'une projection, pas sur le move lui-même.
-
-**Cible proposée.** Le fait (`allocation_ctor_args`) est **estampillé avant** `ctor_inline`, sur l'allocation et le constructeur d'origine ; les deux pilotes lisent le même fait. La transformation peut ensuite réécrire la forme comme elle veut : la reconnaissance du move ne dépend plus de ce qui reste après splicing.
-
-**Réflexion.** C'est l'application de la règle « sema décide, codegen transcrit » à l'intérieur de sema : un pass de transformation ne doit pas décider d'un fait qu'un autre pass lit. La règle générale : les faits d'ownership sont calculés **avant** les transformations de forme, ou copiés sur un nœud stable (l'allocation), jamais lus sur une forme produite par une optimisation.
-
-**Vérifié : code** (`moved_out.rs`, `transitions.md`) — **pas de divergence reproduite** ; le constat est classé fragilité. **Effort** : S · **Breaking** : non.
+**Effort**: S · **Breaking**: no. The ledger entry is §487.
 
 ---
 
-### X-03 — Quatre systèmes de nettoyage, quatre portées
+### X-02 — The recognition of argument moves is split across two drivers that depend on the shape
 
-**État actuel.**
+**Current state.** `transitions.md:197-211`. When a constructor is **spliced** (`ctor_inline`: a sequence of `self.field = rhs`), each field becomes an `Assign` to a `Field` lvalue, which the move collector recognises (`apply_store_consume`). When it is not (an `if`, a loop), the allocation survives with its arguments and it is `allocation_ctor_args` that decides (`apply_alloc_consume`). The two drivers are **complementary** — each sees a shape that the other does not see — and the code of `moved_out.rs:444-463` carries a test (`ctor_arg_tests`) that fails if the sample is one day spliced and no longer covers the rule.
 
-| Mécanisme | Portée | Quand il court | Exemple |
+**Why it is a problem (fragility, not an observed divergence).** I did not find a case where the two drivers give different verdicts: the doc presents them as complementary and the non-vacuity test keeps the sample. The risk is structural: an **optimisation transform** decides which shape reaches the collector, hence which driver applies. If `ctor_inline` gains or loses a case one day, the coverage changes, and only the existing guard signals it. The « Unverified » note (`transitions.md:250-253`) moreover concerns the exclusion of a derived class and of a projection, not the move itself.
+
+**Proposed target.** The fact (`allocation_ctor_args`) is **stamped before** `ctor_inline`, on the allocation and the original constructor; both drivers read the same fact. The transform can then rewrite the shape as it wishes: the recognition of the move no longer depends on what remains after splicing.
+
+**Reflection.** It is the application of the rule « sema decides, codegen transcribes » inside sema: a transformation pass must not decide a fact that another pass reads. The general rule: ownership facts are computed **before** the shape transformations, or copied onto a stable node (the allocation), never read on a shape produced by an optimisation.
+
+**Verified: code** (`moved_out.rs`, `transitions.md`) — **no divergence reproduced**; the finding is classed as fragility. **Effort**: S · **Breaking**: no. The ledger entry is §507.
+
+---
+
+### X-03 — Four cleanup systems, four scopes
+
+**Current state.**
+
+| Mechanism | Scope | When it runs | Example |
 |---|---|---|---|
-| destructeur de champ / d'objet | fin de vie de l'objet | scope exit, dec=0, rewind d'arène | `drop()` de classe, dtor synthétisé |
-| `defer` | **bloc** qui l'enregistre | à la sortie du bloc (return, throw, break, continue, fall-through) | `defer r.close();` |
-| `finally` | **construction `try`** | à toute sortie du `try` (retour, catch, rethrow) | `try { … } finally { … }` |
-| `try (r : T = init) { … }` | bloc `try` | `close()` en ordre inverse | ressource `Closeable` |
-| rewind d'arène | frame / itération de boucle | à la fin de la frame ou du tour | allocations `ArenaAlloc` |
+| field / object destructor | end of the object's life | scope exit, dec=0, arena rewind | class `drop()`, synthesised dtor |
+| `defer` | the **block** that registers it | at block exit (return, throw, break, continue, fall-through) | `defer r.close();` |
+| `finally` | the **`try` construction** | at any exit of the `try` (return, catch, rethrow) | `try { … } finally { … }` |
+| `try (r : T = init) { … }` | `try` block | `close()` in reverse order | `Closeable` resource |
+| arena rewind | frame / loop iteration | at the end of the frame or of the turn | `ArenaAlloc` allocations |
 
-Ces mécanismes se composent, mais leurs ordres relatifs sont documentés par paragraphes (`error-handling.md:470-487`, `memory.md:477-507`) et ne sont pas évidents : `defer` d'abord, puis `finally` ; destructeur après le `defer` écrit sous la déclaration ; dtor d'arène au rewind (tard).
+These mechanisms compose, but their relative orders are documented in paragraphs (`error-handling.md:470-487`, `memory.md:477-507`) and are not obvious: `defer` first, then `finally`; the destructor after the `defer` written under the declaration; the arena dtor at the rewind (late).
 
-**Pourquoi c'est un problème.** Quatre façons de dire « nettoie » et quatre portées différentes, c'est beaucoup pour une seule question. Un utilisateur doit choisir entre `defer` (bloc), `finally` (try), `try-with-resources` (Closeable), et le destructeur (objet). La règle « `defer` dans une boucle tourne à chaque itération » surprend ; « le destructeur d'arène tourne à la fin de la fonction » surprend aussi.
+**Why it is a problem.** Four ways to say « clean up » and four different scopes is a lot for a single question. A user must choose between `defer` (block), `finally` (try), `try-with-resources` (Closeable), and the destructor (object). The rule « `defer` in a loop runs at each iteration » surprises; « the arena destructor runs at the end of the function » also surprises.
 
-**Cible proposée.** Garder les quatre (ils répondent à des besoins distincts), mais **un seul tableau de priorité** dans la doc, et deux ajouts :
+**Proposed target.** Keep the four (they answer distinct needs), but **a single priority table** in the doc, and two additions:
 
-- `drop x;` pour le point de destruction explicite.
-- `arena { … }` (M-13) pour la portée d'arène explicite.
+- `drop x;` for the explicit point of destruction.
+- `arena { … }` (M-13) for the explicit arena scope.
 
-Et une règle unique : **à la sortie d'une portée, l'ordre est LIFO sur tous les enregistrements** (defers, finally, destructeurs, closes), ce qui est déjà vrai en grande partie mais dispersé.
+And a single rule: **at the exit of a scope, the order is LIFO over all the records** (defers, finally, destructors, closes), which is already largely true but scattered.
 
-**Réflexion.** On ne peut pas réduire à un seul mécanisme : `defer` est une instruction, `finally` est une clause, `try-with-resources` est un sucre sur `Closeable`, le destructeur est une propriété de type. Mais on peut réduire à **une seule règle d'ordre** et une seule page.
+**Reflection.** One cannot reduce to a single mechanism: `defer` is an instruction, `finally` is a clause, `try-with-resources` is sugar over `Closeable`, the destructor is a property of the type. But one can reduce to **a single ordering rule** and a single page.
 
-**Effort** : M · **Breaking** : non.
+**Effort**: M · **Breaking**: no. The ledger entry is §1012 (staged).
 
 ---
 
-### X-04 — Politique d'OOM différente par tier
+### X-04 — OOM policy differs by tier
 
-**État actuel.** `memory.md:553-560` et `shared-refcount.md:86` :
+**Current state.** `memory.md:553-560` and `shared-refcount.md:86`:
 
-| Allocation | Échec |
+| Allocation | Failure |
 |---|---|
-| objet / `Shared<T>` | abort du processus |
-| arène | le runtime peut lever `IllegalStateException`, mais le check émis termine le processus d'abord |
-| buffer de chaîne | retourne un sentinel null et lève `IllegalStateException` via le marshalling ; « depends on the lowering, not uniform » |
-| stack | jamais d'échec (la frame est déjà là) |
+| object / `Shared<T>` | process abort |
+| arena | the runtime may raise `IllegalStateException`, but the emitted check terminates the process first |
+| string buffer | returns a null sentinel and raises `IllegalStateException` via marshalling; « depends on the lowering, not uniform » |
+| stack | never fails (the frame is already there) |
 
-**Pourquoi c'est un problème.** La même question (« que se passe-t-il si la mémoire manque ? ») a trois réponses selon le tier, et l'une est explicitement non uniforme. Un programme ne peut pas être écrit pour gérer l'OOM de façon portable.
+**Why it is a problem.** The same question (« what happens if memory runs out? ») has three answers depending on the tier, and one of them is explicitly non-uniform. A program cannot be written to handle OOM portably.
 
-**Cible proposée.** Une seule politique, documentée et appliquée : **abort** pour toutes les allocations, comme `Box::new`/`Rc::new` en Rust. L'OOM est un état irrécupérable ; une exception rattrapable donne l'illusion d'un contrôle que le runtime n'a pas. Si l'on veut une variante rattrapable, elle doit être un type explicite (`tryNew`), pas une différence de tier.
+**Proposed target.** A single policy, documented and applied: **abort** for every allocation, as `Box::new`/`Rc::new` in Rust. OOM is an unrecoverable state; a catchable exception gives the illusion of a control the runtime does not have. If a catchable variant is wanted, it must be an explicit type (`tryNew`), not a difference of tier.
 
-**Réflexion.** L'abort est déjà le choix majoritaire ; l'uniformiser supprime les branches `IllegalStateException` du marshalling et simplifie la doc. Le cas « buffer de chaîne retourne null » doit être converti en abort, ou en `Nullable` explicite — pas un mélange.
+**Reflection.** Abort is already the majority choice; making it uniform removes the `IllegalStateException` branches of the marshalling and simplifies the doc. The case « string buffer returns null » must be converted to abort, or to an explicit `Nullable` — not a mixture.
 
-**Effort** : S · **Breaking** : non.
+**Effort**: S · **Breaking**: no. The ledger entry is §1013 (staged).
 
 ---
 
-### X-05 — `Shared` publié par un global : une hypothèse latente, pas une non-sûreté atteignable
+### X-05 — `Shared` published by a global: a latent hypothesis, not a reachable unsafety
 
-**État actuel — corrigé après vérification.** `shared.md:745-750` et `refcount-and-transitions.md:228-233` documentent que l'analyse d'atomicité ne lit pas les variables globales, et conseillent de ne pas y publier un `Shared<T>`.
+**Current state — corrected after verification.** `shared.md:745-750` and `refcount-and-transitions.md:228-233` document that the atomicity analysis does not read global variables, and advise not to publish a `Shared<T>` there.
 
-En vérifiant la surface, cette mise en garde est **aujourd'hui inatteignable** : Axle n'a pas de global mutable. Un `static` de classe est une constante `E0720` (initialiseur littéral seulement), et un `static` ne peut pas porter `share new C()` :
+On checking the surface, this warning is **unreachable today**: Axle has no mutable global. A class `static` is a constant `E0720` (literal initialiser only), and a `static` cannot carry `share new C()`:
 
 ```axle
 class Holder { pub static G : Shared<C> = share new C(); }   // E0720 (gl2)
 ```
 
-Il n'existe donc aucun chemin source qui range un `Shared<T>` dans un global. Le trou est **latent** : il deviendra réel le jour où un global mutable existera (`§38` du ledger : un `static` est une constante, pas du stockage). La doc doit le dire comme une hypothèse, pas comme un piège que l'utilisateur peut déclencher.
+No source path therefore places a `Shared<T>` in a global. The hole is **latent**: it will become real the day a mutable global exists (ledger `§38`: a `static` is a constant, not storage). The doc must state it as a hypothesis, not as a trap the user can trigger.
 
-**Pourquoi c'est un problème (quand même).** La correction `Free`/escape montre que la doctrine « une analyse qui ne peut pas décider vote le côté sûr » n'est pas tenue partout. Ici l'analyse vote `Plain` (non atomique) sur une forme qu'elle ne voit pas, et la consigne « ne faites pas ça » est le seul garde-fou. Le bon geste n'est pas une correction immédiate, c'est une **assertion de latence** : le jour où un global mutable est introduit, l'analyse doit lire la table des globals ou refuser la publication.
+**Why it is a problem (all the same).** The `Free`/escape correction shows that the doctrine « an analysis that cannot decide votes the safe side » is not held everywhere. Here the analysis votes `Plain` (non-atomic) on a shape it does not see, and the instruction « do not do that » is the only guard. The right gesture is not an immediate correction, it is a **latency assertion**: the day a mutable global is introduced, the analysis must read the globals table or refuse the publication.
 
-**Cible proposée.** Ne pas toucher l'analyse maintenant. Inscrire l'hypothèse dans `reference.md` (§0.06, « hypothèses latentes, saines aujourd'hui ») avec le déclencheur : *le jour où un global mutable existe, l'analyse d'atomicité doit le lire*. Et si un global mutable arrive, `Shared::atomic` (X-01) devient obligatoire sur la forme publiée.
+**Proposed target.** Do not touch the analysis now. Record the hypothesis in `reference.md` (§0.06, « latent hypotheses, sound today ») with the trigger: *the day a mutable global exists, the atomicity analysis must read it*. And if a mutable global arrives, `Shared::atomic` (X-01) becomes mandatory on the published form.
 
-**Réflexion.** J'avais classé ce constat `S1` et « non-sûreté » ; la vérification le requalifie en **hypothèse latente** (S3). C'est une leçon de méthode : une doc qui décrit un risque doit dire si la surface permet de l'exprimer. Une mise en garde contre un programme impossible est de la documentation morte.
+**Reflection.** I had classed this finding `S1` and « unsafety »; the verification reclassifies it as a **latent hypothesis** (S3). It is a lesson of method: a doc that describes a risk must say whether the surface can express it. A warning against an impossible program is dead documentation.
 
-**Vérifié : exécution** (gl1 → E0720) + **code** (`thread_locality/seed.rs` : seeds `spawn` + `extern`, aucun global). **Effort** : S · **Breaking** : non · **Priorité** : S3 (à inscrire, pas à corriger).
-
----
-
-### X-06 — Élision `refcount_pair_is_net_zero` : ajouter une lecture change les ops émises
-
-**État actuel.** `shared-refcount.md:116` : un binding `Shared<T>` qui alias un binding déclaré plus tôt, n'est jamais réassigné, et est lu **exactement une fois comme receiver de projection**, est estampillé `refcount_pair_is_net_zero` ; les deux moitiés (inc + dec) sont supprimées. C'est un « throwaway name » (`let alias = cur; … alias.value`) qui devient une lecture simple.
-
-**Pourquoi c'est un problème.** Une opération de refcount disparaît ou apparaît selon le **nombre de lectures** d'un alias. Ajouter un `println(alias.n)` plus loin (une lecture de plus) rétablit la paire. La sémantique est correcte dans les deux cas, mais le coût dépend d'une modification anodine, et le profil change.
-
-**Cible proposée.** Garder l'élision (elle est sûre et utile), mais **ne pas la rendre dépendante d'une lecture future** : l'élision doit être une décision locale à la déclaration (`let alias = cur;` avec un usage unique dans la portée), pas une propriété globale du binding. Si un second usage apparaît, le compilateur peut conserver l'élision et émettre l'inc au second usage, plutôt que de restaurer la paire entière.
-
-**Réflexion.** C'est un cas d'optimisation qui n'a pas besoin d'être déterministe au bit près, mais qui ne devrait pas changer la **forme** du code émis pour un alias. Le vrai contrat est : « un alias non échappé coûte zéro dans le cas courant » — pas « le nombre d'ops dépend du nombre de lectures ».
-
-**Effort** : M · **Breaking** : non.
+**Verified: execution** (gl1 → E0720) + **code** (`thread_locality/seed.rs`: seeds `spawn` + `extern`, no global). **Effort**: S · **Breaking**: no · **Priority**: S3 (to record, not to correct). The ledger entry is §487.
 
 ---
 
-## 4. Cohérence syntaxique générale
+### X-06 — `refcount_pair_is_net_zero` elision: adding a read changes the emitted ops
 
-Les constats ci-dessous recoupent le PDF ; chacun est vérifié dans le dépôt et assorti d'une cible. Les identifiants `S-` sont locaux à ce document.
+**Current state.** `shared-refcount.md:116`: a `Shared<T>` binding that aliases an earlier-declared binding, is never reassigned, and is read **exactly once as the receiver of a projection**, is stamped `refcount_pair_is_net_zero`; both halves (inc + dec) are removed. It is a « throwaway name » (`let alias = cur; … alias.value`) that becomes a simple read.
 
-### S-01 — `==` convertit, `===` n'est pas l'identité, et les agrégats sont refusés
+**Why it is a problem.** A refcount operation disappears or appears according to the **number of reads** of an alias. Adding a `println(alias.n)` later (one more read) restores the pair. The semantics are correct in both cases, but the cost depends on a harmless edit, and the profile changes.
 
-**État actuel.** `tour.md:487-517`, `conventions.md:378-381`, `expressions-and-control-flow.md:25-40` :
+**Proposed target.** Keep the elision (it is sound and useful), but **do not make it depend on a future read**: the elision must be a decision local to the declaration (`let alias = cur;` with a single use in the scope), not a global property of the binding. If a second use appears, the compiler can keep the elision and emit the inc at the second use, rather than restoring the whole pair.
 
-| Récepteur | `==` | `===` | Autre |
+**Reflection.** It is an optimisation case that does not need to be deterministic to the bit, but it should not change the **shape** of the code emitted for an alias. The true contract is: « an unescaped alias costs zero in the usual case » — not « the number of ops depends on the number of reads ».
+
+**Effort**: M · **Breaking**: no. The ledger entry is §508.
+
+---
+
+## 4. General syntactic consistency
+
+The findings below overlap the PDF; each is verified in the repository and given a target. The `S-` identifiers are local to this document.
+
+### S-01 — `==` converts, `===` is not identity, and aggregates are refused
+
+**Status (0.23.0).** `==` no longer converts on the type of its operands (see CHANGELOG 0.23.0), and `===` is reference identity (`CHANGELOG.md:L179`). `@derive(Eq, Hashable)` applies to a struct and an enum as well as a class (`.claude/docs/language/expressions-and-control-flow.md:50`). The refusal of `==` on aggregates (E0761) remains open (§1003, §582). The table and the target below are the record of the reasoning.
+
+**Current state.** `tour.md:487-517`, `conventions.md:378-381`, `expressions-and-control-flow.md:25-40`:
+
+| Receiver | `==` | `===` | Other |
 |---|---|---|---|
-| `enum` | compare le tag | — | — |
-| `string` | contenu | contenu | `.equals()` |
-| `class` | **adresse** | adresse | `.equals()` si `@derive(Eq)` |
-| `struct` / tuple / `T[N]` / SIMD | **E0761 refusé** | E0761 | — |
-| `T \| null` | compare direct, `null != v` est vrai | — | — |
+| `enum` | compares the tag | — | — |
+| `string` | content | content | `.equals()` |
+| `class` | **address** | address | `.equals()` if `@derive(Eq)` |
+| `struct` / tuple / `T[N]` / SIMD | **E0761 refused** | E0761 | — |
+| `T \| null` | direct comparison, `null != v` is true | — | — |
 
-Cinq régimes, deux opérateurs, plus `equals()`. `===` n'est pas « identité référentielle » : sur une `string` il compare le contenu, comme `==` ; sur un objet il compare l'adresse, comme `==`. Il n'apporte donc rien pour ces deux cas, et son seul effet est de refuser le widening (`i32 === i64` → E0772).
+Five regimes, two operators, plus `equals()`. `===` is not « referential identity »: on a `string` it compares the content, like `==`; on an object it compares the address, like `==`. It brings nothing for these two cases, and its only effect is to refuse widening (`i32 === i64` → E0772).
 
-**Pourquoi c'est un problème.** Le développeur doit retenir une matrice de cinq lignes pour l'opérateur le plus utilisé du langage. `if (a == b)` sur une classe ne veut pas dire « même valeur », et sur un struct ne compile pas ; `@derive(Eq)` + `.equals()` est un troisième chemin. C'est exactement le « cinq régimes pour un opérateur » du PDF (I‑01).
+**Why it is a problem.** The developer must remember a five-line matrix for the most used operator of the language. `if (a == b)` on a class does not mean « same value », and on a struct does not compile; `@derive(Eq)` + `.equals()` is a third path. It is exactly the « five regimes for one operator » of the PDF (I‑01).
 
-**Cible proposée.** **Une égalité structurelle, une identité référentielle explicite.**
+**Proposed target.** **One structural equality, one explicit referential identity.**
 
 ```axle
-if (a == b) { … }        // même valeur : struct champ à champ, enum tag+payload,
-                         // class : contenu si @derive(Eq), sinon erreur de compilation
-if (a is b) { … }        // identité référentielle (même objet), classes/handles seulement
+if (a == b) { … }        // same value: struct field by field, enum tag+payload,
+                         // class: content if @derive(Eq), otherwise a compile error
+if (a is b) { … }        // referential identity (same object), classes/handles only
 ```
 
-- `==` : même type statique, **aucune conversion** (S-02), structurel pour `struct`/`enum`, et pour une classe : soit `@derive(Eq)` (le compilateur appelle `equals`), soit une erreur qui dit « compare l'identité avec `is`, ou ajoute `@derive(Eq)` ».
-- `is` : identité de référence, uniquement pour les types pointeur (class, `Shared`, `T | null`).
-- Supprimer `===`. Il ne reste qu'un opérateur d'égalité, et `is` dit ce qu'il fait (le mot est déjà un opérateur de test de type, ce qui est cohérent : « est-ce cet objet »).
-- `.equals()` reste l'API de classe, mais `==` l'appelle ; on n'a plus à choisir.
+- `==`: same static type, **no conversion** (S-02), structural for `struct`/`enum`, and for a class: either `@derive(Eq)` (the compiler calls `equals`), or an error that says « compare the identity with `is`, or add `@derive(Eq)` ».
+- `is`: reference identity, only for pointer types (class, `Shared`, `T | null`).
+- Remove `===`. Only one equality operator remains, and `is` says what it does (the word is already a type-test operator, which is coherent: « is this the same object »).
+- `.equals()` remains the class API, but `==` calls it; one no longer has to choose.
 
-**Réflexion.** `@derive(Eq)` sur une classe est nécessaire parce qu'une classe a une identité : deux objets distincts avec les mêmes champs ne sont pas égaux. Le défaut `==` = `is` serait plus simple, mais il rendrait `if (a == b)` silencieusement faux pour deux objets « égaux » — le piège de Java. Mieux vaut exiger `@derive(Eq)` et refuser sinon, avec un hint. C'est un coût de migration (chaque `==` de classe sans derive devient une erreur), mais c'est un coût qui **révèle** des comparaisons ambiguës.
+**Reflection.** `@derive(Eq)` on a class is necessary because a class has an identity: two distinct objects with the same fields are not equal. The default `==` = `is` would be simpler, but it would make `if (a == b)` silently false for two « equal » objects — Java's trap. It is better to require `@derive(Eq)` and refuse otherwise, with a hint. It is a migration cost (each class `==` without derive becomes an error), but a cost that **reveals** ambiguous comparisons.
 
-**Effort** : M · **Breaking** : oui · **Priorité** : P1.
+**Effort**: M · **Breaking**: yes · **Priority**: P1. The ledger entries are §582 and §1003.
 
 ---
 
-### S-02 — `==` convertit silencieusement
+### S-04 — Optional parentheses everywhere, and an undocumented C-style `for`
 
-**État actuel.** `tour.md:492` : « `==` converts operands (widening, nullable payloads) ». Donc `if (n == m)` avec `n : i64` et `m : i32` compile, et compare après widening. Le langage refuse pourtant le mélange signed/unsigned dans l'arithmétique (E0037) et exige un cast explicite (`tour.md:192-210`).
+**Current state.** The parser accepts two spellings for almost every control head:
 
-**Pourquoi c'est un problème.** C'est le comportement historique de JavaScript et PHP, unanimement considéré comme un piège : l'égalité dépend d'une conversion que le lecteur doit reconstruire. L'argument d'ergonomie (« le littéral s'adapte ») ne tient pas : `n == 0` sur un `i64` a besoin du littéral, pas d'une conversion de valeur. La cohérence avec l'arithmétique exige la même discipline.
-
-**Cible proposée.** `==` exige le **même type statique** ; seuls les littéraux s'adaptent (ils n'ont pas de type propre).
-
-```axle
-if (n == m) { … }           // E0772 : i64 and i32 are different types
-if (n == (m as i64)) { … }  // conversion écrite
-if (n == 0) { … }           // le littéral 0 s'adapte : ok
-```
-
-C'est exactement la règle de `===` aujourd'hui, appliquée à l'opérateur unique de S-01.
-
-**Réflexion.** La règle « le littéral s'adapte » est importante : sans elle, `n == 0` demanderait `0 as i64` partout. Elle est déjà implémentée pour `===` (`tour.md:506-511`). Il suffit de la déplacer sur `==`.
-
-**Effort** : S · **Breaking** : oui · **Priorité** : P1.
-
----
-
-### S-03 — Division flottante par zéro : abort, anti‑IEEE
-
-**État actuel.** `tour.md:560-564` et `types.md:206-209` : un diviseur littéral nul est E0019 ; un diviseur nul connu à l'exécution **aborte** le processus, pour `int /` **et** pour `float /`. Or la doc décrit `f32`/`f64` comme « IEEE‑754 floats » (`tour.md:185`) et le filtrage numérique courant (`1/x`, inversions de matrices, pondérations) devient un terrain d'aborts.
-
-**Pourquoi c'est un problème.** IEEE‑754 définit précisément `x / 0.0` = ±Inf, `0.0 / 0.0` = NaN. Un langage qui se dit IEEE et qui abort sur un cas défini par la norme force chaque division flottante à être gardée, ce qui détruit la vectorisation et la lisibilité du code numérique. Le PDF (I‑03) le classe `S1` : c'est une rupture de contrat, pas un détail.
-
-**Cible proposée.** **L'abort reste pour les entiers ; IEEE pour les flottants.**
-
-```axle
-let q : i32 = a / 0;      // E0019 (littéral) ; runtime 0 → abort, documenté
-let w : f64 = x / 0.0;    // IEEE : +Inf / -Inf / NaN, pas d'abort
-```
-
-La règle « pas d'Inf/NaN producteur » devient « pas d'Inf/NaN **depuis les entiers** ». Le mode `@float(strict)` (annotations) s'applique naturellement aux flottants.
-
-**Réflexion.** Si l'on veut un contrôle explicite, ajouter `x.checkedDiv(y)` qui abort/throw, et garder `/` IEEE. Le contraire (abort par défaut, `ieeeDiv` opt-in) inverse la convention de tous les langages à flottants et n'est pas défendable.
-
-**Effort** : S · **Breaking** : oui · **Priorité** : P1.
-
----
-
-### S-04 — Parenthèses optionnelles partout, et un `for` C-style non documenté
-
-**État actuel.** Le parseur accepte deux orthographes pour presque chaque tête de contrôle :
-
-| Forme | Les deux marchent | Preuve |
+| Form | Both work | Proof |
 |---|---|---|
-| `if` | `if (cond) {` et `if cond {` | `statements/if_stmt.rs:15` |
-| `while` | `while (cond)` et `while cond` | `statements/loops.rs:249-250` |
-| `do‑while` | idem | `loops.rs:276-277` |
-| `match` | `match (x)` et `match x` | `statements/match_stmt.rs:25` |
-| `for` | `for (i of xs)` et `for i of xs` | `loops.rs:19-44` |
-| `for` C-style | `for (i = 0; i < 10; i = i + 1)` et sans parenthèses | `loops.rs:34, 124` |
+| `if` | `if (cond) {` and `if cond {` | `statements/if_stmt.rs:15` |
+| `while` | `while (cond)` and `while cond` | `statements/loops.rs:249-250` |
+| `do‑while` | same | `loops.rs:276-277` |
+| `match` | `match (x)` and `match x` | `statements/match_stmt.rs:25` |
+| `for` | `for (i of xs)` and `for i of xs` | `loops.rs:19-44` |
+| `for` C-style | `for (i = 0; i < 10; i = i + 1)` and without parentheses | `loops.rs:34, 124` |
 
-Le tour utilisateur ne montre **jamais** le `for` C-style, ni la forme sans parenthèses, ni le motif typé `for (i64 x of nums)`. Ce sont des orthographes supportées mais invisibles : un débutant les découvre par hasard, et une revue de code voit deux styles sans règle.
+The user tour **never** shows the C-style `for`, nor the form without parentheses, nor the typed pattern `for (i64 x of nums)`. These are supported but invisible spellings: a beginner discovers them by chance, and a code review sees two styles with no rule.
 
-**Le `for` C-style est à moitié cassé — vérifié à l'exécution.** La forme idiomatique `for (let i = 0; …)` se parse mais le binding est **immuable**, donc le pas `i = i + 1` échoue avec **E0004** (`c3`). `for (mut i = 0; …)` et `for (i32 i = 0; …)` sont des erreurs de parse. La seule forme utilisable déclare la variable **avant** la boucle :
+**The C-style `for` is half-broken — verified at run time.** The idiomatic form `for (let i = 0; …)` parses, but the binding is **immutable**, so the step `i = i + 1` fails with **E0004** (`c3`). `for (mut i = 0; …)` and `for (i32 i = 0; …)` are parse errors. The only usable form declares the variable **before** the loop:
 
 ```axle
 let mut i = 0;
-for (i = 0; i < 3; i = i + 1) { … }    // c3b : compile et s'exécute
+for (i = 0; i < 3; i = i + 1) { … }    // c3b: compiles and runs
 ```
 
-C'est une syntaxe qui existe, que la doc ne montre pas, et dont la forme naturelle ne marche pas.
+It is a syntax that exists, that the doc does not show, and whose natural form does not work.
 
-**Pourquoi c'est un problème.** C'est le I‑04 du PDF appliqué aux têtes de contrôle : « toute opération qui admet deux syntaxes en produira quatre dans une équipe ». Le formateur **normalise** (vérifié : `axle fmt` réécrit `if cond` en `if (cond)` et `for i of` en `for (i of)`), donc l'équipe converge — mais le langage accepte les deux, la doc et les exemples divergent, et le `for` C-style est un doublon de `while` + `init` qui, en plus, ne permet pas de déclarer sa variable de boucle.
+**Why it is a problem.** It is the PDF's I‑04 applied to control heads: « any operation that admits two syntaxes will produce four in a team ». The formatter **normalises** (verified: `axle fmt` rewrites `if cond` into `if (cond)` and `for i of` into `for (i of)`), so the team converges — but the language accepts both, the doc and the examples diverge, and the C-style `for` is a duplicate of `while` + `init` that, moreover, does not allow declaring its loop variable.
 
-**Cible proposée.** **Une seule orthographe, choisie et appliquée au parseur.**
+**Proposed target.** **One spelling, chosen and applied to the parser.**
 
 ```axle
 if cond { … }
 while cond { … }
 do { … } while cond;
 match x { … }
-for (i of xs) { … }          // le `for…of` garde ses parenthèses, c'est sa forme
+for (i of xs) { … }          // `for…of` keeps its parentheses; that is its form
 ```
 
-- Refuser la forme sans parenthèses pour `for…of` (elle est déjà la forme documentée).
-- **Retirer le `for` C-style de la surface** : `for (i = 0; i < n; i = i + 1) { … }` s'écrit `let mut i = 0; while (i < n) { …; i = i + 1; }`. Si l'on veut le garder, il doit accepter `for (let mut i = 0; …)` et être documenté — mais alors il faut justifier trois clauses contre un `while`.
-- Le motif typé `for (i64 x of nums)` est redondant avec l'inférence ; s'il est nécessaire pour un cas de généricité, le documenter.
+- Refuse the form without parentheses for `for…of` (it is already the documented form).
+- **Remove the C-style `for` from the surface**: `for (i = 0; i < n; i = i + 1) { … }` is written `let mut i = 0; while (i < n) { …; i = i + 1; }`. If one wants to keep it, it must accept `for (let mut i = 0; …)` and be documented — but then three clauses must be justified against a `while`.
+- The typed pattern `for (i64 x of nums)` is redundant with inference; if it is needed for a generics case, document it.
 
-**Réflexion.** Le choix « avec ou sans parenthèses » n'est pas neutre : sans parenthèses, `if x { }` entre en conflit avec le littéral de struct `P { … }`, ce que la doc résout par la position (`classes-and-structs.md:170-180`). Avec parenthèses, la règle est inutile. La cohérence penche pour **parenthèses obligatoires** sur `if`/`while`/`for…of`, et **aucune** sur `match` (déjà documenté sans). Un seul style, une seule règle.
+**Reflection.** The choice « with or without parentheses » is not neutral: without parentheses, `if x { }` clashes with the struct literal `P { … }`, which the doc resolves by position (`classes-and-structs.md:170-180`). With parentheses, the rule is unnecessary. Coherence leans towards **mandatory parentheses** on `if`/`while`/`for…of`, and **none** on `match` (already documented without). One style, one rule.
 
-**Effort** : S · **Breaking** : oui (code existant avec l'autre forme) · **Priorité** : P2.
+**Effort**: S · **Breaking**: yes (existing code with the other form) · **Priority**: P2. The ledger entry is §1005.
 
 ---
 
-### S-05 — `:` a sept rôles, deux conventions d'espacement
+### S-05 — `:` has seven roles, two spacing conventions
 
-**État actuel.** `declarations.md:7-17`, `tour.md:610-625`, `annotations.md` :
+**Current state.** `declarations.md:7-17`, `tour.md:610-625`, `annotations.md`:
 
-| Rôle | Exemple |
+| Role | Example |
 |---|---|
-| annotation de variable | `let x : T` |
-| type de retour | `fn f() : i32` |
-| base de classe / traits | `class A : B, T` |
-| backing d'enum | `enum E : i8` |
-| borne générique | `<T : Trait>` |
-| annotation de catch | `catch e : Type` |
-| label de tuple | `(w: i32, h: i32)` |
+| variable annotation | `let x : T` |
+| return type | `fn f() : i32` |
+| class base / traits | `class A : B, T` |
+| enum backing | `enum E : i8` |
+| generic bound | `<T : Trait>` |
+| catch annotation | `catch e : Type` |
+| tuple label | `(w: i32, h: i32)` |
 
-Et deux espacements : `x : T` (espace avant et après) pour les params/champs, `(w: i32)` (pas d'espace avant) pour les labels de tuple, `@vectorize(width: 4)` (pas d'espace avant) pour les annotations nommées, `@link(symbol = "write")` (égal) pour l'FFI.
+And two spacings: `x : T` (space before and after) for params/fields, `(w: i32)` (no space before) for tuple labels, `@vectorize(width: 4)` (no space before) for named annotations, `@link(symbol = "write")` (equals) for the FFI.
 
-**Pourquoi c'est un problème.** Sept rôles n'est pas fatal en soi (beaucoup de langages partagent `:`) ; deux espacements pour le même glyphe dans le même fichier, si. Le PDF (I‑04) propose de réserver `:` aux annotations et d'utiliser `->` pour le retour. C'est la bonne direction : `fn f() -> i32` sépare visiblement « ce que je reçois » de « ce que je rends », et `:` reste un marqueur d'annotation.
+**Why it is a problem.** Seven roles is not fatal in itself (many languages share `:`); two spacings for the same glyph in the same file is. The PDF (I‑04) proposes reserving `:` for annotations and using `->` for the return. It is the right direction: `fn f() -> i32` visibly separates « what I receive » from « what I return », and `:` remains an annotation marker.
 
-**Cible proposée.**
+**Proposed target.**
 
 ```axle
-fn add(a : i32, b : i32) -> i32 { … }       // retour avec ->
-class Sprite : Node, Renderable { … }       // supertypes : (inchangé)
-enum Level : i8 { … }                       // backing : (inchangé)
-struct P { x : i32, y : i32 }               // champs : (inchangé)
-let size : (w : i32, h : i32) = …;          // labels : espace après le nom, comme les champs
-catch e : IOException { … }                 // catch : (inchangé)
+fn add(a : i32, b : i32) -> i32 { … }       // return with ->
+class Sprite : Node, Renderable { … }       // supertypes: (unchanged)
+enum Level : i8 { … }                       // backing: (unchanged)
+struct P { x : i32, y : i32 }               // fields: (unchanged)
+let size : (w : i32, h : i32) = …;          // labels: space after the name, like fields
+catch e : IOException { … }                 // catch: (unchanged)
 ```
 
-Et **une seule règle d'espacement** : `nom : Type` partout (espace avant et après), y compris dans les labels de tuple et les annotations nommées. Le formateur applique.
+And **a single spacing rule**: `name : Type` everywhere (space before and after), including in tuple labels and named annotations. The formatter applies it.
 
-**Réflexion.** `->` pour le retour est un changement de surface important mais mécanique (le parseur imprime déjà `: i32` ; le formateur et les samples suivent). Il a un bénéfice réel : dans `fn f(x : T) : U ! E`, le second `:` est ambigu au premier regard ; `->` dit « retourne ». C'est aussi ce que font Rust, Swift, Kotlin, TypeScript (pour les types de fonction) — l'argument d'apprentissage joue pour.
+**Reflection.** `->` for the return is an important but mechanical surface change (the parser already prints `: i32`; the formatter and the samples follow). It has a real benefit: in `fn f(x : T) : U ! E`, the second `:` is ambiguous at first glance; `->` says « returns ». It is also what Rust, Swift, Kotlin and TypeScript do (for function types) — the learning argument plays in its favour.
 
-**Effort** : M · **Breaking** : oui · **Priorité** : P2.
+**Effort**: M · **Breaking**: yes · **Priority**: P2. The ledger entry is §1005 (several grammars).
 
 ---
 
-### S-07 — La liste de supertypes a trois sémantiques
+### S-07 — The supertype list has three meanings
 
-**État actuel.** `tour.md:120-146`, `declarations.md` : après `:`, le premier élément est la classe de base, les suivants sont des traits ; pour un `enum`, le premier est le type de backing ; pour une `exception`, le premier est la classe de base. Le lecteur doit connaître le mot-clé de déclaration pour interpréter la liste.
+**Current state.** `tour.md:120-146`, `declarations.md`: after `:`, the first element is the base class, the others are traits; for an `enum`, the first is the backing type; for an `exception`, the first is the base class. The reader must know the declaration keyword to interpret the list.
 
 ```axle
-class Sprite : Node, Renderable, Serialisable { … }   // Node = base, le reste = traits
-enum Level : i8, Area { … }                          // i8 = backing, le reste = traits
+class Sprite : Node, Renderable, Serialisable { … }   // Node = base, the rest = traits
+enum Level : i8, Area { … }                          // i8 = backing, the rest = traits
 exception ConfigError : AppError { … }               // AppError = base
 ```
 
-**Pourquoi c'est un problème.** Une même position syntaxique change de nature selon le mot-clé : le PDF (I‑06) le classe `S2`. Un outil (formateur, LSP, refactoring) doit connaître la déclaration pour lire la liste ; un humain aussi.
+**Why it is a problem.** One same syntactic position changes nature according to the keyword: the PDF (I‑06) classes it `S2`. A tool (formatter, LSP, refactoring) must know the declaration to read the list; so must a human.
 
-**Cible proposée.** **Donner un emplacement propre au backing d'enum.**
+**Status (0.23.0).** The base-class form with `extends` is shipped (the decisions file, point 3.2, and CHANGELOG 0.23.0). The enum backing still shares the list with the traits (probe r2 in the appendix).
+
+**Proposed target.** **Give the enum backing a clean place.**
 
 ```axle
-enum Level(i8) : Area { … }          // backing dans les parenthèses du nom
-class Sprite : Node, Renderable { … } // une seule sémantique pour `:`
-exception ConfigError : AppError { … } // (inchangé)
+enum Level(i8) : Area { … }          // backing in the parentheses of the name
+class Sprite : Node, Renderable { … } // a single meaning for `:`
+exception ConfigError : AppError { … } // (unchanged)
 ```
 
-`enum Level(i8)` se lit comme une construction paramétrée ; le `:` ne contient plus que des supertypes (au plus une classe de base, le reste des traits). C'est aussi plus proche du modèle Scala/Swift pour le backing.
+`enum Level(i8)` reads as a parametrised construction; the `:` only contains supertypes (at most one base class, the rest traits). It is also closer to the Scala/Swift model for the backing.
 
-**Réflexion.** L'alternative `enum Level { backing : i8; … }` est plus verbeuse et mélange la déclaration de type avec le corps. `enum Level(i8)` est le meilleur compromis. Si le changement est trop coûteux, la variante minimale est de garder `enum Level : i8` mais d'**interdire** de mélanger backing et traits dans la même liste (`enum Level : i8, Area` deviendrait une erreur, avec `impl Level : Area { … }` comme remplacement). Cela supprime l'ambiguïté de position sans changer la grammaire.
+**Reflection.** The alternative `enum Level { backing : i8; … }` is more verbose and mixes the type declaration with the body. `enum Level(i8)` is the best compromise. If the change is too costly, the minimal variant is to keep `enum Level : i8` but to **forbid** mixing backing and traits in the same list (`enum Level : i8, Area` would become an error, with `impl Level : Area { … }` as replacement). This removes the positional ambiguity without changing the grammar.
 
-**Effort** : S · **Breaking** : oui · **Priorité** : P2.
+**Effort**: S · **Breaking**: yes · **Priority**: P2. The ledger entry is §1005 (enum backing position, API-28).
 
 ---
+### S-10 — `const`, struct default, class default: three constant evaluators
 
-### S-08 — `throw X(…)` mais `new X(…)` interdit hors throw
+**Current state.** `declarations.md:186-214`, `types.md` / `classes-and-structs.md:170-190`:
 
-**État actuel.** `error-handling.md:305-321` : en position `throw`, une call sur un type d'exception **construit et lance** en un pas ; `throw new X()` est signalé comme redondant. Ailleurs, `new X(…)` est la seule construction. Donc la même classe a deux grammaires de construction selon la position d'usage.
+- `const NAME : T = v;` and `static` field: folded by `eval_const_expr` (`hir_builder/passes/global_const_eval.rs`), which accepts unary and binary operators over literals; anything else is **E0720**;
+- **struct** default: a literal, operators on literals, `::` path (`Mode::On`), and a literal of another struct built from those (a syntactic gate, `hir_builder/type_def/field_default.rs`, E0760);
+- **class** default: not restricted (because it is prefixed to each constructor).
 
-```axle
-let c = new Config("x");           // classe : new obligatoire
-throw NotFound(path);              // exception : new interdit
-throw new NotFound(path);          // E0001 « redundant `new` in throw position — write `throw NF(...)` »
-```
+Two grammars remain for the same notion of constant: the global folder and the struct-default gate.
 
-Le message exact a été vérifié à l'exécution (`r3`).
+**Why it is a problem.** The struct default and the global initialiser now share no evaluator, so the same expression can be accepted in one site and refused in the other when their grammars drift. The PDF (I‑09) proposes a single evaluator: literals, pure operators on constants, `::` paths. It aligns the sites.
 
-**Pourquoi c'est un problème.** Le PDF (I‑07) : deux protocoles d'instanciation pour des corps identiques ; tout lecteur venu de Java/C#/TS désapprend. Le compilateur doit défendre une règle de moins.
-
-**Cible proposée.** **Une seule grammaire : `new`.** `throw new NotFound(path)` est la forme canonique ; `throw NotFound(path)` reste accepté comme sucre, mais `new` est recommandé et documenté. Ou l'inverse : supprimer `new` pour les exceptions et l'autoriser pour les classes — mais ce serait deux règles encore.
-
-Meilleure option : `throw` **prend une valeur**, pas une call :
-
-```axle
-let e = new NotFound(path);
-throw e;                            // toujours
-throw new NotFound(path);           // sucre accepté
-```
-
-Ainsi `throw X(…)` n'est plus une construction spéciale, c'est une construction ordinaire dont le résultat est lancé. La grammaire de `throw` est « throw <expression> », point.
-
-**Réflexion.** La forme `throw NotFound(path)` est agréable et très lisible ; la garder comme sucre ne coûte rien. Le problème n'est pas le sucre, c'est l'**interdiction** de `new`. Retirer `throw new X()` de la liste des erreurs suffit à rendre le langage cohérent ; ajouter la préférence dans la doc est un deuxième pas.
-
-**Effort** : S · **Breaking** : oui · **Priorité** : P2.
-
----
-
-### S-10 — `const`, défaut de struct, défaut de classe : trois évaluateurs constants
-
-**État actuel.** `declarations.md:186-214`, `types.md` / `classes-and-structs.md:170-190` :
-
-- `const NAME : T = v;` : littéral, éventuellement négé ; tout le reste est **E0720** ;
-- défaut de **struct** : littéral, opérateurs sur littéraux, `::` chemin (`Mode::On`), et littéral d'un autre struct construit de ceux-là ;
-- défaut de **classe** : non restreint (parce qu'il est préfixé à chaque constructeur) ;
-- `static` field : littéral, éventuellement négé (E0720).
-
-Trois niveaux d'expression différents pour la même notion de constante, plus un cas « optionnellement négé » qui existe parce que l'évaluateur refuse les opérateurs unaires.
-
-**Pourquoi c'est un problème.** `const MAX = 2 * 8;` est refusé (E0720) alors que `struct Grid { size : i32 = 2 * 8; }` est accepté. Le PDF (I‑09) propose un évaluateur unique : littéraux, opérateurs purs sur constantes, chemins `::`. Cela supprime le cas « négation seule » et aligne les trois sites.
-
-**Cible proposée.**
+**Proposed target.**
 
 ```axle
 const MAX : i32 = 1000;
-const PAGE : i32 = 2 * 8;               // accepté
-const NEG : i32 = 0 - 5;                // plus de cas spécial « -5 »
-struct Grid { size : i32 = PAGE; }      // accepté (chemin const)
-class Buf { cap : i32 = MAX; }          // accepté
+const PAGE : i32 = 2 * 8;               // accepted
+const NEG : i32 = 0 - 5;                // no more special « -5 » case
+struct Grid { size : i32 = PAGE; }      // accepted (const path)
+class Buf { cap : i32 = MAX; }          // accepted
 ```
 
-Un évaluateur unique (`hir_builder/int_eval`) partagé par `const`, `static`, les défauts de struct et de classe.
+**Status (2026-11-29).** `const` and `static` share `eval_const_expr` and accept `2 * 8`; the struct default has its own gate and the class default is unrestricted. The target is one evaluator for all four sites.
 
-**Réflexion.** Le seul cas délicat est le défaut de struct, qui est abaissé **au site du littéral** et non à la déclaration (parce qu'il lit la portée du site). Un évaluateur unique ne change pas ce point : il évalue une expression **fermée** (constante), donc la portée n'a pas d'importance. C'est ce qui rend l'unification possible.
+A single evaluator shared by `const`, `static`, struct and class defaults.
 
-**Effort** : S · **Breaking** : non (additif ; la négation reste acceptée).
+**Reflection.** The only delicate case is the struct default, which is lowered **at the site of the literal** and not at the declaration (because it reads the scope of the site). A single evaluator does not change this point: it evaluates a **closed** expression (constant), so the scope does not matter. That is what makes the unification possible.
+
+**Effort**: S · **Breaking**: no (additive; the negation stays accepted). The ledger entry is §38.
 
 ---
 
-### S-11 — `if` est une instruction, `match` et `?:` sont des expressions
+### S-11 — `if` is a statement, `match` and `?:` are expressions
 
-**État actuel.** `tour.md:497-504` : « `cond ? a : b` is the conditional expression … an `if` is a statement, so there is no `let x = if …` form ». `match` est une expression (`tour.md:410-421`).
+**Current state.** `tour.md:497-504`: « `cond ? a : b` is the conditional expression … an `if` is a statement, so there is no `let x = if …` form ». `match` is an expression (`tour.md:410-421`).
 
-**Pourquoi c'est un problème.** Deux constructions de choix voisines ont des statuts opposés. Le `?:` imbriqué devient vite illisible ; le `match` sur un booléen est un détour. Le PDF (I‑10) : toutes les langues citées en miroir (Rust, Kotlin, Swift) font l'inverse.
+**Why it is a problem.** Two neighbouring choice constructions have opposite statuses. The nested `?:` quickly becomes unreadable; the `match` on a boolean is a detour. The PDF (I‑10): all the languages cited as mirrors (Rust, Kotlin, Swift) do the opposite.
 
-**Cible proposée.** `if` devient une expression, comme `match` :
+**Proposed target.** `if` becomes an expression, like `match`:
 
 ```axle
 let level : i32 = if (lum > 0.5) { 7 } else { 3 };
 let (tint, shade) = if (fuse >= 0) { ("charged", "gold") } else { ("plain", "green") };
 ```
 
-Les deux branches doivent produire un type commun (ou `Never`), sinon erreur de typage. `?:` reste comme raccourci, ou disparaît si l'on veut une seule forme de choix.
+Both branches must produce a common type (or `Never`), otherwise a typing error. `?:` remains as a shortcut, or disappears if one wants a single form of choice.
 
-**Réflexion.** Un `if` expression exige que **toutes** les branches produisent une valeur, donc un `if` sans `else` reste une instruction (type `void`) et ne peut pas être utilisé en valeur. C'est la règle de Rust ; elle est simple. Il faut aussi décider du `;` : `let x = if cond { 1 } else { 2 };` — le `;` termine la déclaration, pas le `if`.
+**Reflection.** An `if` expression requires that **all** the branches produce a value, so an `if` without `else` remains a statement (type `void`) and cannot be used as a value. It is Rust's rule; it is simple. One must also decide the `;`: `let x = if cond { 1 } else { 2 };` — the `;` ends the declaration, not the `if`.
 
-**Effort** : M · **Breaking** : non (extension) · **Priorité** : P1.
+**Effort**: M · **Breaking**: no (extension) · **Priority**: P1. The ledger entry is §71.
 
 ---
 
-### S-12 — `for…of` refuse string et range en variable
+### S-12 — `for…of` refuses a string and a range held in a variable
 
-**État actuel — corrigé après vérification.** `tour.md:394-403`, `expressions-and-control-flow.md:120-145` :
+**Current state — corrected after verification.** `tour.md:394-403`, `expressions-and-control-flow.md:120-145`:
 
-- une **string** n'est pas itérable (E0517) : `for (c of s)` refusé, il faut `for (i of 0..s.length) { let c = s[i]; }` (`c1`, vérifié) ;
-- un **range stocké** dans une variable, un champ ou le résultat d'un appel est refusé (E0517) : il faut l'écrire dans l'en-tête (`for (i of 0..n)`) (`c2`, vérifié) ;
-- `T | null` est refusé (E0517).
+- a **string** is not iterable (E0517): `for (c of s)` is refused; one must write `for (i of 0..s.length) { let c = s[i]; }` (`c1`, verified);
+- a **range held** in a variable, a field or a call result is refused (E0517): one must write it in the header (`for (i of 0..n)`) (`c2`, verified);
+- `T | null` is refused (E0517).
 
-**Correction** : j'avais répété du PDF qu'un « itérateur typé » était refusé. C'est faux : une classe qui déclare `hasNext`/`next`, avec ou sans `: Iterator<T>`, est itérable et la boucle s'exécute (`z3`, `z4` : exit 0). Le protocole fonctionne ; il n'est pas un refus.
+**Correction**: I had repeated from the PDF that a « typed iterator » was refused. That is false: a class that declares `hasNext`/`next`, with or without `: Iterator<T>`, is iterable and the loop runs (`z3`, `z4`: exit 0). The protocol works; it is not a refusal.
 
-Pourtant, « ranges are first-class values » (`tour.md:537`). Un range est une valeur, mais pas itérable s'il est nommé.
+Yet « ranges are first-class values » (`tour.md:537`). A range is a value, but not iterable when named.
 
-**Pourquoi c'est un problème.** Le PDF (I‑11) : deux refus là où le modèle de données promet l'inverse ; chaque page « Limits » en fait l'inventaire. Le cas `string` est le plus visible : `for (c of s)` est la boucle la plus naturelle, et elle est interdite.
+**Status (0.24.0).** A range held in a variable, a field or a call result is iterable as of 0.24.0 (`for (i of r)`, CHANGELOG 0.24.0, « A range is a value and a type »). The string case and the nullable case remain open.
 
-**Cible proposée.** **Itérer tout ce qui est itérable, quel que soit le canal.**
+**Why it is a problem.** The PDF (I‑11): two refusals where the data model promises the reverse; each « Limits » page inventories them. The `string` case is the most visible: `for (c of s)` is the most natural loop, and it is forbidden.
+
+**Proposed target.** **Iterate everything that is iterable, whatever the channel.**
 
 ```axle
-for (c of s) { … }            // c : char (UTF-32, ordre des codepoints)
+for (c of s) { … }            // c : char (UTF-32, code-point order)
 let r = 0..n;
-for (i of r) { … }            // un range est une valeur, donc itérable
-for (x of it) { … }           // tout type qui déclare le protocole (déjà supporté, z3/z4)
-for (x of maybe) { … }        // `T | null` : zéro ou une itération (ou refus explicite, mais documenté)
+for (i of r) { … }            // a range is a value, hence iterable
+for (x of it) { … }           // any type that declares the protocol (already supported, z3/z4)
+for (x of maybe) { … }        // `T | null`: zero or one iteration (or an explicit refusal, but documented)
 ```
 
-Le seul refus qui reste défendable est `T | null` (ambiguïté « absent » vs « vide ») ; il doit alors être uniforme et documenté. L'évaluation du range est faite **une fois**, bornée, ce qui est déjà le cas.
+The only refusal that remains defensible is `T | null` (the « absent » vs « empty » ambiguity); it must then be uniform and documented. The evaluation of the range is done **once**, bounded, which is already the case.
 
-**Réflexion.** L'itération sur `string` doit choisir : codepoints (`char`, O(n) avec décodage UTF‑8) ou octets. Le type `char` est UTF‑32 (`tour.md:187`) et `s.length` est en codepoints ; donc `for (c of s)` doit produire des `char` (codepoints), pas des octets. Pour les octets, `s.byteAt(i)` / une vue `byte[]` explicite.
+**Reflection.** Iteration over a `string` must choose: code points (`char`, O(n) with UTF‑8 decoding) or bytes. The `char` type is UTF‑32 (`tour.md:187`) and `s.length` is in code points; so `for (c of s)` must produce `char` values (code points), not bytes. For bytes, `s.byteAt(i)` or an explicit `byte[]` view.
 
-**Effort** : S · **Breaking** : non (extension).
+**Effort**: S · **Breaking**: no (extension). The ledger entry is §230 (`for…of`).
 
 ---
+### S-13 — No loop labels
 
-### S-13 — Pas de labels de boucle
+**Current state.** `tour.md:391-392`: « a `break` or `continue` applies to the innermost enclosing loop ». Leaving two loops requires a boolean flag tested at each level, or a factoring into a function.
 
-**État actuel.** `tour.md:391-392` : « a `break` or `continue` applies to the innermost enclosing loop ». Sortir de deux boucles exige un drapeau booléen testé à chaque niveau, ou une factorisation en fonction.
+**Why it is a problem.** The PDF (I‑12): the cost of the flag is real (a mutable state, two tests, a reader who must reconstruct the intent). Labels are standard since Java (1995) and present in Rust, Go, Kotlin.
 
-**Pourquoi c'est un problème.** Le PDF (I‑12) : le coût du drapeau est réel (un état mutable, deux tests, un lecteur qui doit reconstituer l'intention). Les labels sont standard depuis Java (1995) et présents en Rust, Go, Kotlin.
-
-**Cible proposée.** Labels optionnels, extension purement additive :
+**Proposed target.** Optional labels, a purely additive extension:
 
 ```axle
 outer: for (r of rows) {
@@ -976,102 +826,104 @@ outer: for (r of rows) {
 }
 ```
 
-**Réflexion.** La grammaire est petite : un identifiant suivi de `:` devant `for` / `while` / `do`, et `break ID;` / `continue ID;`. Aucun impact sur le code existant. C'est un des rares constats `S` où la cible est immédiate.
+**Reflection.** The grammar is small: an identifier followed by `:` before `for` / `while` / `do`, and `break ID;` / `continue ID;`. No impact on existing code. It is one of the rare `S` findings where the target is immediate.
 
-**Effort** : S · **Breaking** : non · **Priorité** : P2 (facile).
+**Effort**: S · **Breaking**: no · **Priority**: P2 (easy). The ledger entry is §251.
 
 ---
 
-### S-14 — Deux orthographes de chaîne littérale, toutes deux interpolantes
+### S-14 — Two spellings of a string literal, both interpolating
 
-**État actuel.** `tour.md:235-246`, `types.md:80-112` : `"…"` et `` `…` `` lexent **le même token**, supportent tous deux `${…}`, et la seule différence est que le backtick traverse les nouvelles lignes. Deux orthographes pour un jeton, donc deux choix stylistiques sans valeur ajoutée.
+**Current state.** `tour.md:235-246`, `types.md:80-112`: `"…"` and `` `…` `` lex **the same token**, both support `${…}`, and the only difference is that the backtick crosses newlines. Two spellings for one token, hence two stylistic choices with no added value.
 
-**Pourquoi c'est un problème.** Le PDF (I‑13) : cela va contre l'attente formée ailleurs (Rust : backtick = brut, JS : template). Un backtick copié d'un shell avec un `$` nu est interprété comme interpolation Axle. Deux orthographes pour un même jeton multiplient les choix sans bénéfice.
+**Why it is a problem.** The PDF (I‑13): this goes against the expectation formed elsewhere (Rust: backtick = raw, JS: template). A backtick copied from a shell with a bare `$` is read as an Axle interpolation. Two spellings for one token multiply the choices without benefit.
 
-**Cible proposée.** **Garder `"…"` comme unique littéral interpolé ; réserver le backtick au texte brut multi-ligne** (pas d'interpolation, pas d'échappement) : SQL, regex, longs textes.
+**Proposed target.** **Keep `"…"` as the only interpolated literal; reserve the backtick for multi-line raw text** (no interpolation, no escapes): SQL, regex, long texts.
 
 ```axle
-println("hi ${name}");      // interpolé, unique
+println("hi ${name}");      // interpolated, the only one
 let sql = `SELECT id, name
-           FROM users`;      // multi-ligne brut : ni ${} ni échappements
+           FROM users`;      // raw multi-line: neither ${} nor escapes
 ```
 
-**Réflexion.** L'alternative — supprimer le backtick — laisse l'interpolation sans forme multi-ligne. Le backtick brut est utile et correspond à l'attente (Rust raw string, template literal JS sans interpolation). Le changement est breaking pour les backticks interpolés existants, mais le corpus est petit.
+**Reflection.** The alternative — removing the backtick — leaves interpolation without a multi-line form. The raw backtick is useful and matches the expectation (Rust raw string, JS template literal without interpolation). The change is breaking for existing interpolated backticks, but the corpus is small.
 
-**Effort** : S · **Breaking** : oui · **Priorité** : P3.
+**Effort**: S · **Breaking**: yes · **Priority**: P3. The ledger entry is §472 (I‑13).
 
 ---
 
-### S-15 — Labels d'arguments figés, pas de valeurs par défaut
+### S-15 — Frozen argument labels, no default values
 
-**État actuel.** `declarations.md:232-260` : un argument peut porter le nom du paramètre (`checker(size: 128, cells: 8, …)`), mais le label **annote une position** et ne déplace pas la valeur : `checker(cells: 1, size: 2)` est E0745. Pas de valeurs par défaut : `p2 : T2 = v` n'est pas lu (`declarations.md:276`). Les surcharges de constructeurs existent (`tour.md:92-116`), avec une ambiguïté de widening (E0774).
+**Current state.** `declarations.md:232-260`: an argument can carry the name of the parameter (`checker(size: 128, cells: 8, …)`), but the label **annotates a position** and does not move the value: `checker(cells: 1, size: 2)` is E0745. No default values: `p2 : T2 = v` is not read (`declarations.md:276`). Constructor overloads exist (`tour.md:92-116`), with a widening ambiguity (E0774).
 
-**Pourquoi c'est un problème.** Le PDF (I‑16) : le pire des deux mondes — écrire les labels et respecter l'ordre déclaratif. Le label perd la moitié de sa valeur (il ne permet pas de réordonner). Et l'absence de défauts oblige à des familles de noms (`appendI32`, `appendI64`) ou à des surcharges ambiguës.
+**Why it is a problem.** The PDF (I‑16): the worst of both worlds — writing the labels and respecting the declaration order. The label loses half of its value (it does not allow reordering). And the absence of defaults forces families of names (`appendI32`, `appendI64`) or ambiguous overloads.
 
-**Cible proposée.** **Le label réordonne dès que tous les arguments sont labellisés ; les paramètres peuvent avoir un défaut.**
+**Proposed target.** **The label reorders as soon as all the arguments are labelled; the parameters may have a default.**
 
 ```axle
 class Texture {
     pub px : i32;
     constructor(size : i32 = 128) { self.px = size; }
 }
-Texture::checker(cells: 8, a: orange, b: brown, size: 2);   // réordonné, légal
+Texture::checker(cells: 8, a: orange, b: brown, size: 2);   // reordered, legal
 ```
 
-- Réordonner exige que **tous** les arguments soient labellisés (sinon ambiguïté d'ordre d'évaluation). L'évaluation reste en ordre **source**, chaque argument lié à un temporaire avant l'appel — c'est exactement l'argument que `declarations.md:245-254` donne pour refuser aujourd'hui ; il devient la solution.
-- Défaut : une expression constante (`E0760` réutilisé), abaissée au site d'appel ou dans le constructeur.
-- Les surcharges de constructeurs deviennent inutiles dans le cas « défaut » ; E0774 disparaît pour ce cas.
+- Reordering requires that **all** the arguments be labelled (otherwise an ambiguity of evaluation order). Evaluation stays in **source** order, each argument bound to a temporary before the call — exactly the argument that `declarations.md:245-254` gives today to refuse; it becomes the solution.
+- Default: a constant expression (`E0760` reused), lowered at the call site or in the constructor.
+- Constructor overloads become unnecessary in the « default » case; E0774 disappears for that case.
 
-**Réflexion.** C'est un changement coûteux mais à fort gain d'ergonomie : les API de configuration (texte, HTTP, collections) sont faites de paramètres nommés avec défauts. En leur absence, la stdlib invente des surcharges et des familles de noms, ce qui est plus coûteux à maintenir que le mécanisme.
+**Reflection.** It is a costly change with a high ergonomic gain: configuration APIs (text, HTTP, collections) are made of named parameters with defaults. In their absence, the stdlib invents overloads and families of names, which costs more to maintain than the mechanism.
 
-**Effort** : M · **Breaking** : partiel (additif pour les défauts ; le réordonnancement est une extension).
+**Effort**: M · **Breaking**: partial (additive for the defaults; the reordering is an extension). The ledger entry is §253 (default parameter values).
 
 ---
 
-### S-16 — Pas d'ADT récursifs
+### S-16 — No recursive ADTs
 
-**État actuel.** `.claude/docs/language/enums-and-matching.md:63-76` et `docs/src/language/enums.md:149-160` : un payload d'enum accepte scalaire, enum sans payload, string, objet possédé, `Shared<T>`/`Weak<T>`, `T[]`. Il **refuse** un enum qui porte lui-même un payload (E0001, `enum_payload_unsupported`), un struct, un tuple, un `T[N]`, un vecteur.
+**Current state.** `.claude/docs/language/enums-and-matching.md:63-76` and `docs/src/language/enums.md:149-160`: an enum payload accepts a scalar, an enum without payload, a string, an owned object, `Shared<T>`/`Weak<T>`, `T[]`. It **refuses** an enum that itself carries a payload (E0001, `enum_payload_unsupported`), a struct, a tuple, a `T[N]`, a vector.
 
 ```axle
 enum Expr {
     Num(f64),
-    Add(Expr, Expr),     // E0001 — payload d'enum porteur
-    Pair(Point),         // E0001 — payload struct
+    Add(Expr, Expr),     // E0001 — enum payload carrying a payload
+    Pair(Point),         // E0001 — struct payload
 }
 ```
 
-Impossible d'écrire un AST, un JSON, un arbre de décision — c'est-à-dire l'usage premier d'un `match` exhaustif. Il faut passer par `Shared<Inner>` et une classe, ce qui impose refcount, allocation, et une indirection à chaque nœud.
+It is impossible to write an AST, a JSON, a decision tree — that is to say the primary use of an exhaustive `match`. One must go through `Shared<Inner>` and a class, which imposes refcount, allocation, and an indirection at each node.
 
-**Pourquoi c'est un problème.** Le PDF (I‑14) le classe `Critique`. Le langage vend `match` exhaustif comme vitrine, puis interdit la moitié des applications sans contournement coûteux. Un enum récursif est le cas d'école du typage algébrique.
+**Why it is a problem.** The PDF (I‑14) classes it `Critical`. The language sells exhaustive `match` as its showcase, then forbids half of its applications without a costly workaround. A recursive enum is the textbook case of algebraic typing.
 
-**Cible proposée.** **Boxer automatiquement ce qui ne tient pas inline.**
+**Proposed target.** **Automatically box what does not fit inline.**
 
 ```axle
 enum Expr {
     Num(f64),
-    Add(Expr, Expr),          // boxé par le compilateur : le variant porte un pointeur
-    Pair(Point),              // struct admissible, inline si petite
-    List(Expr[]),             // tableau dynamique boxé
+    Add(Expr, Expr),          // boxed by the compiler: the variant carries a pointer
+    Pair(Point),              // admissible struct, inline if small
+    List(Expr[]),             // boxed dynamic array
 }
 ```
 
-- L'enum reste une **valeur** (tag + union) ; le variant qui contient un payload non-inline porte un **pointeur** vers le payload, comme `Shared` le fait déjà.
-- Un marqueur `indirect` explicite peut être offert pour la récursion (modèle Swift `indirect`), mais il ne doit pas être nécessaire.
-- Le teardown suit : `DropEnumPayload` libère le box du variant.
+- The enum remains a **value** (tag + union); the variant that contains a non-inline payload carries a **pointer** to the payload, as `Shared` already does.
+- An explicit `indirect` marker may be offered for recursion (the Swift `indirect` model), but it must not be necessary.
+- The teardown follows: `DropEnumPayload` frees the variant's box.
 
-**Réflexion.** L'implémentation est un vrai chantier (layout, teardown, match sur payload boxé, FFI). Mais c'est le constat qui conditionne la crédibilité du `match` : sans lui, le langage ne peut pas modéliser son propre AST. Si le budget ne suit pas, une étape intermédiaire utile est d'autoriser `enum Expr { Add(Shared<Expr>, Shared<Expr>) }` explicitement (c'est déjà possible) et de le **documenter comme le patron ADT** — mais cela ne remplace pas le boxage automatique.
+**Reflection.** The implementation is a real workstream (layout, teardown, match on a boxed payload, FFI). But it is the finding that conditions the credibility of `match`: without it, the language cannot model its own AST. If the budget does not follow, a useful intermediate step is to allow `enum Expr { Add(Shared<Expr>, Shared<Expr>) }` explicitly (it is already possible) and to **document it as the ADT pattern** — but this does not replace automatic boxing.
 
-**Effort** : M · **Breaking** : extension · **Priorité** : P0 (crédibilité du langage).
+**Effort**: M · **Breaking**: extension · **Priority**: P0 (credibility of the language). The ledger entry is §78.
 
 ---
 
-### S-17 — `@derive` limité aux classes non génériques
+### S-17 — `@derive` limited to non-generic classes
 
-**État actuel.** `tour.md:1450-1453` : `@derive` sur un `struct` ou un `enum` est refusé (E0012) ; sur une classe générique, non supporté ; sur une `exception`, refusé. `@derive(Eq, Ord, Hashable, ToString, Clone)` synthétise champ par champ pour une classe concrète.
+**Current state.** `tour.md:1450-1453`: `@derive` on a `struct` or an `enum` is refused (E0012); on a generic class, not supported; on an `exception`, refused. `@derive(Eq, Ord, Hashable, ToString, Clone)` synthesises field by field for a concrete class.
 
-**Pourquoi c'est un problème.** La valeur d'un type de données — un `struct Point`, un `enum Shape` — est précisément celle qu'on veut comparer, ordonner, hasher, afficher. Chaque page concernée renvoie à l'écriture manuelle des membres : le boilerplate que `@derive` existe pour tuer est préservé exactement sur les types qui en ont le plus besoin. Pour les classes génériques, la contrainte `T : Eq` existe déjà (E0601).
+**Why it is a problem.** The value of a data type — a `struct Point`, an `enum Shape` — is precisely the one we want to compare, order, hash, display. Each page concerned refers to writing the members by hand: the boilerplate that `@derive` exists to kill is preserved exactly on the types that need it most. For generic classes, the constraint `T : Eq` already exists (E0601).
 
-**Cible proposée.** Étendre `@derive` aux structs et enums (génération champ à champ, tag + payload pour les enums), et propager la contrainte aux classes génériques.
+**Status (2026-11-29).** `@derive(Eq, Hashable)` is shipped on a struct and an enum (`.claude/docs/language/expressions-and-control-flow.md:50`); `ToString`, `Ord` and `Clone` stay class-only (`ERR_DERIVE_VALUE_TRAIT`). Still refused: a generic class (`ERR_DERIVE_ON_GENERIC_CLASS`) and a generic struct or enum (`ERR_DERIVE_ON_GENERIC_VALUE`).
+
+**Proposed target.** Extend `@derive` to the remaining traits on structs and enums (field-by-field generation, tag + payload for enums), and propagate the constraint to generic classes.
 
 ```axle
 @derive(Eq, Ord, ToString)
@@ -1081,384 +933,386 @@ struct Point { x : i32; y : i32; }
 enum Shape { Circle(i32), Rect(i32, i32) }
 ```
 
-**Réflexion.** L'implémentation pour un enum doit décider de l'égalité par tag + payload (naturelle) et de l'ordre (ordre des variants puis payload). Pour `Hashable`, un enum doit hasher le tag et le payload. C'est mécanique et borné. Une exception reste exclue (elle n'implémente pas de trait, E0609) : c'est une règle de conception, pas une lacune.
+**Reflection.** The implementation for an enum must decide equality by tag + payload (natural) and order (order of the variants, then the payload). For `Hashable`, an enum must hash the tag and the payload. It is mechanical and bounded. An exception remains excluded (it implements no trait, E0609): it is a design rule, not a gap.
 
-**Effort** : S · **Breaking** : non (extension).
+**Effort**: S · **Breaking**: no (extension). The ledger entry is §1003.
 
 ---
 
-### S-18 — Quatre protocoles d'erreur pour un même hors-bornes
+### S-18 — Four error protocols for the same out-of-bounds
 
-**État actuel.** `tour.md:1087-1093`, `conventions.md:218-249`, `error-handling.md:675-677` :
+**Current state.** `tour.md:1087-1093`, `conventions.md:218-249`, `error-handling.md:675-677`:
 
-| Opération | Hors-bornes |
+| Operation | Out of bounds |
 |---|---|
-| `a[i]` | abort du processus (non rattrapable) |
+| `a[i]` | process abort (not catchable) |
 | `get(i)` | `T \| null` |
 | `set(i, v)` | `bool` |
 | `removeAt(i)` | `IndexOutOfBoundsException` (checked) |
 
-Et `replace` / `removeAt` / `substring` lèvent, `get` retourne null, `set` retourne false. Chaque appel exige de connaître le protocole du membre précis appelé.
+And `replace` / `removeAt` / `substring` throw, `get` returns null, `set` returns false. Each call requires knowing the protocol of the precise member called.
 
-**Pourquoi c'est un problème.** Le PDF (I‑17) : quatre canaux pour une même condition ; deux paragraphes de doc de conventions pour une règle qui n'est pas devinable. L'opérateur `a[i]` abort, mais `removeAt` lève : le même index hors-bornes a deux comportements selon l'orthographe.
+**Why it is a problem.** The PDF (I‑17): four channels for one same condition; two paragraphs of convention doc for a rule that is not guessable. The operator `a[i]` aborts, but `removeAt` throws: the same out-of-bounds index has two behaviours depending on the spelling.
 
-**Cible proposée.** **Un canal par intention.**
+**Proposed target.** **One channel per intention.**
 
 ```axle
-let x = xs.get(10);              // lecture : T | null
-let ok = xs.set(10, v);          // écriture : bool
-let rm = xs.removeAt(10);        // retrait : T | null (plus d'exception)
-let y = xs[10];                  // opérateur : abort (bug), documenté comme tel
-let z = xs.at(10);               // lecture vérifiée : T ! IndexOutOfBoundsException
+let x = xs.get(10);              // read: T | null
+let ok = xs.set(10, v);          // write: bool
+let rm = xs.removeAt(10);        // removal: T | null (no more exception)
+let y = xs[10];                  // operator: abort (bug), documented as such
+let z = xs.at(10);               // checked read: T ! IndexOutOfBoundsException
 ```
 
-- Lecture : `T | null` (`get`).
-- Écriture : `bool` (`set`).
-- Retrait : `T | null` (`removeAt`).
-- `a[i]` : abort — c'est un bug de programme, pas une condition récupérable, et c'est cohérent avec la division entière.
-- `at(i)` : la version checked, pour les rares cas où l'on veut une exception.
+- Read: `T | null` (`get`).
+- Write: `bool` (`set`).
+- Removal: `T | null` (`removeAt`).
+- `a[i]`: abort — it is a program bug, not a recoverable condition, and it is consistent with integer division.
+- `at(i)`: the checked version, for the rare cases where one wants an exception.
 
-**Réflexion.** Le changement de `removeAt` de `throw` à `T | null` est breaking pour la stdlib et les appelants, mais il supprime la seule exception « checked » que le langage force à traiter pour une opération de collection. La règle devient : **une absence est un nullable, un bug est un abort, une condition récupérable exceptionnelle est un `!`** — et chaque API choisit selon ce qu'elle *signifie*, pas selon le type de retour qui l'arrange.
+**Reflection.** Changing `removeAt` from `throw` to `T | null` is breaking for the stdlib and the callers, but it removes the only « checked » exception that the language forces one to handle for a collection operation. The rule becomes: **an absence is a nullable, a bug is an abort, an exceptional recoverable condition is a `!`** — and each API chooses according to what it *means*, not according to the return type that suits it.
 
-**Effort** : M · **Breaking** : oui (stdlib) · **Priorité** : P1.
+**Effort**: M · **Breaking**: yes (stdlib) · **Priority**: P1. The ledger entry is §1004.
 
 ---
 
-### S-19 — Protocole « valeur » du `catch`-expression
+### S-19 — The « value » protocol of the `catch`-expression
 
-**État actuel.** `error-handling.md:349-371` : le handler de `expr catch e { … }` doit se terminer par une **instruction-valeur** du type gardé, écrite `value;` avec le point-virgule, ou sortir par `return` / `throw`. Un handler qui ne produit rien est E0001.
+**Current state.** `error-handling.md:349-371`: the handler of `expr catch e { … }` must end with a **value-instruction** of the guarded type, written `value;` with the semicolon, or exit through `return` / `throw`. A handler that produces nothing is E0001.
 
 ```axle
 let cfg = parse(text) catch e {
-    defaultConfig();      // la dernière expression, avec ;
+    defaultConfig();      // the last expression, with ;
 };
 let v = read(path) catch e { return fallback; };
 ```
 
-**Pourquoi c'est un problème.** Le PDF (I‑18) : la subtilité (dernière instruction = expression + point-virgule) est asymétrique avec `try`/`catch` (les clauses peuvent retomber) et signalée par un code générique E0001 plutôt qu'un diagnostic dédié.
+**Why it is a problem.** The PDF (I‑18): the subtlety (last instruction = expression + semicolon) is asymmetric with `try`/`catch` (whose clauses may fall through) and is reported by a generic code E0001 rather than a dedicated diagnostic.
 
-**Cible proposée.** Traiter le handler comme un **bloc-expression**, aligné sur les corps de `match` :
+**Proposed target.** Treat the handler as a **block-expression**, aligned on `match` bodies:
 
 ```axle
-let cfg = parse(text) catch e { defaultConfig() };   // dernière expression = valeur, sans ;
+let cfg = parse(text) catch e { defaultConfig() };   // last expression = value, without ;
 let v = read(path) catch e { fallback };
 ```
 
-Un code d'erreur dédié avec un hint montrant la forme attendue remplace E0001.
+A dedicated error code with a hint showing the expected form replaces E0001.
 
-**Réflexion.** La forme actuelle est correcte mais surprenante : un `;` change le sens (instruction vs expression). Un bloc-expression qui suit la règle de `match` est plus simple. Le coût est faible (le parser sait déjà traiter les blocs de `match`).
+**Reflection.** The current form is correct but surprising: a `;` changes the meaning (statement vs expression). A block-expression that follows the rule of `match` is simpler. The cost is low (the parser already handles `match` blocks).
 
-**Effort** : S · **Breaking** : partiel · **Priorité** : P2.
-
----
-
-### S-20 — `panicMsg` sans `Never`
-
-**État actuel.** `error-handling.md:593-616` : `panicMsg` est typé `: void` ; « Axle has no diverging / `Never` type », donc il ne peut pas remplir un slot de valeur.
-
-Repris de M‑18 : c'est un problème de typage qui affecte le narrowing et la composition. **Cible : `panic(msg) : Never` préimporté**, `panicMsg` alias déprécié.
-
-**Effort** : S · **Breaking** : non.
+**Effort**: S · **Breaking**: partial · **Priority**: P2. The ledger entry is §1005.
 
 ---
 
-### S-21 — Trois grammaires d'arguments d'annotation
+### S-20 — `panicMsg` without `Never`
 
-**État actuel.** `annotations.md` :
+**Current state.** `error-handling.md:593-616`: `panicMsg` is typed `: void`; « Axle has no diverging / `Never` type », so it cannot fill a value slot.
+
+Taken from M‑18: it is a typing problem that affects narrowing and composition. **Target: a pre-imported `panic(msg) : Never`**, `panicMsg` as a deprecated alias.
+
+**Effort**: S · **Breaking**: no. The ledger entry is §497 (with §472 for the `Never` type).
+
+---
+
+### S-21 — Three annotation-argument grammars
+
+**Current state.** `annotations.md`:
 
 ```axle
-@derive(Eq, ToString)         // positionnel
-@vectorize(width: 4)          // nommé avec deux-points
-@link(symbol = "write")       // nommé avec égal
+@derive(Eq, ToString)         // positional
+@vectorize(width: 4)          // named with colon
+@link(symbol = "write")       // named with equals
 ```
 
-Trois mini-grammaires pour le même rôle, documentées sur trois pages différentes (tour, SIMD, FFI).
+Three mini-grammars for the same role, documented on three different pages (tour, SIMD, FFI).
 
-**Pourquoi c'est un problème.** Le PDF (I‑26) : chaque auteur d'annotation doit choisir, et le lecteur doit reconnaître les trois. Ce n'est pas un bug, mais c'est de la surface non apprise.
+**Why it is a problem.** The PDF (I‑26): each author of an annotation must choose, and the reader must recognise all three. It is not a bug, but it is unlearned surface.
 
-**Cible proposée.** **Une forme nommée unique `key: value` ; le positionnel reste admis pour les annotations-ensembles (`@derive`).**
+**Proposed target.** **A single named form `key: value`; the positional form remains admitted for set-annotations (`@derive`).**
 
 ```axle
-@derive(Eq, ToString)         // positionnel (ensemble)
-@vectorize(width: 4)          // nommé
-@link(symbol: "write")        // nommé, même ponctuation
+@derive(Eq, ToString)         // positional (set)
+@vectorize(width: 4)          // named
+@link(symbol: "write")        // named, same punctuation
 ```
 
-Le lien FFI rejoint `@vectorize` avec la même écriture ; la page FFI est corrigée dans la même passe.
+The FFI link joins `@vectorize` with the same spelling; the FFI page is corrected in the same pass.
 
-**Effort** : S · **Breaking** : non (les deux formes peuvent cohabiter une version).
-
----
-
-### S-22 — `E0001` fourre-tout
-
-**État actuel.** `types.md:288-305`, `enums-and-matching.md:190-200`, `error-handling.md` : `E0001` couvre « match non exhaustif ; bornes de range de natures mixtes ; payload struct/tableau/enum porteur ; garde non booléenne ; pattern null sur type non nullable ; handler catch sans valeur ni sortie ; downcast non prouvé ; conflits de déclaration divers ». Chercher `E0001` dans la doc ne mène à rien d'unique.
-
-**Pourquoi c'est un problème.** Le PDF (I‑25) : les éditeurs ne peuvent pas associer un texte d'aide stable ; les équipes ne peuvent pas citer un diagnostic. `E0501-use-after-move` existe déjà dans le domaine ownership : le format est prouvé.
-
-**Cible proposée.** **Un code par diagnostic, ou au minimum une catégorie + un nom stable.**
-
-- Générer la page du catalogue depuis le compilateur (les codes sont dans `error/code.rs` et les messages dans `error/msg/*`), pour que la doc ne dérive pas.
-- Réserver `E0001` aux refus sémantiques non classables, et déplacer les huit cas listés vers des codes dédiés.
-
-**Réflexion.** C'est un travail mécanique mais à haute valeur de diagnostic : chaque code stable devient citable dans une revue, un test, un message d'éditeur. Le format `E0501-use-after-move` est le modèle.
-
-**Effort** : M · **Breaking** : non (les codes changent, pas le programme).
+**Effort**: S · **Breaking**: no (the two forms can coexist for one version). The ledger entry is §1005.
 
 ---
 
-### S-23 — Orthographes courtes de modules, résolues par unicité globale
+### S-22 — `E0001` catch-all
 
-**État actuel.** `tour.md:1352-1357` : `use std::math;` est accepté comme alias de `use std::numeric::math;` **tant que le dernier segment est unique dans la bibliothèque**. Un doublon est E0014.
+**Current state.** `types.md:288-305`, `enums-and-matching.md:190-200`, `error-handling.md`: `E0001` covers « non-exhaustive match; range bounds of mixed kinds; struct/array/enum-carrying payload; non-boolean guard; null pattern on a non-nullable type; catch handler without value or exit; unproven downcast; various declaration conflicts ». Searching `E0001` in the doc leads to nothing unique.
 
-**Pourquoi c'est un problème.** Le PDF (I‑24) : la validité d'un import dépend de l'état global de la stdlib ; une version ajoutant un module dont le dernier segment entre en collision casse le code utilisateur, sans qu'aucune ligne locale n'ait changé. C'est de la non-localité exactement là où le système de modules existe pour l'empêcher.
+**Why it is a problem.** The PDF (I‑25): editors cannot attach a stable help text; teams cannot cite a diagnostic. `E0501-use-after-move` already exists in the ownership domain: the format is proven.
 
-**Cible proposée.** **Supprimer les orthographes courtes** ; exiger le chemin entier (`use std::numeric::math;`). Rust et Go n'ont pas de raccourci de ce type.
+**Proposed target.** **One code per diagnostic, or at least a category plus a stable name.**
 
-**Effort** : S · **Breaking** : oui · **Priorité** : P2.
+- Generate the catalogue page from the compiler (the codes are in `error/code.rs` and the messages in `error/msg/*`), so that the doc does not drift.
+- Reserve `E0001` for unclassifiable semantic refusals, and move the eight listed cases to dedicated codes.
 
----
+**Reflection.** It is mechanical work of high diagnostic value: each stable code becomes citable in a review, a test, an editor message. The format `E0501-use-after-move` is the model.
 
-### S-24 — `type X = Y` n'est pas un alias transparent
-
-**État actuel.** `.claude/docs/language/types.md:276-286` : un alias « gets its own `TypeId` and is a distinct type rather than a substitution for its target » ; codegen lui donne un corps d'un champ (struct wrapper). C'est un nouveau type nominal, pas un alias.
-
-**Pourquoi c'est un problème.** Le mot `type` et le mot « alias » disent le contraire de ce que le langage fait. Un développeur écrit `type UserId = i64` et s'attend à passer un `UserId` partout où un `i64` est attendu (ou l'inverse) ; il obtient un type distinct et des conversions. C'est le genre d'écart qui produit des erreurs de conception (ou des contournements).
-
-**Cible proposée.** **Choisir et nommer.**
-
-- Soit un vrai alias : `type UserId = i64;` est une substitution transparente (aucun TypeId, aucun wrapper).
-- Soit un type nominal : `newtype UserId = i64;` (ou `distinct type`), avec les conversions explicites.
-
-Le second est souvent utile (unités, ids) ; le premier est ce que le mot promet. Les deux peuvent coexister, mais chacun doit dire ce qu'il est.
-
-**Effort** : S · **Breaking** : oui · **Priorité** : P2.
+**Effort**: M · **Breaking**: no (the codes change, not the program). The ledger entry is §1009.
 
 ---
 
-### S-25 — Quatre niveaux pour le verbe « écrire »
+### S-23 — Short module spellings, resolved by global uniqueness
 
-**État actuel.** `prelude.toml:20-122`, `console.axle:83-112`, `io.axle:963-977` : `print` / `println` / `eprint` / `eprintln` sont des builtins préimportés ; `Console::print` / `Console::println` existent dans le runtime Axle ; `PrintWriter.print` / `PrintWriter.println` existent dans `std::io` ; `eprintln` apparaît dans `error-handling.md:297`.
+**Current state.** `tour.md:1352-1357`: `use std::math;` is accepted as an alias of `use std::numeric::math;` **as long as the last segment is unique in the library**. A duplicate is E0014.
 
-**Pourquoi c'est un problème.** Le même verbe à quatre niveaux (builtin, `Console`, `PrintWriter`, `eprintln`) sans règle de choix. Un débutant ne sait pas lequel utiliser ; un lecteur doit savoir si `print` est une fonction, une méthode statique, ou un mot-clé.
+**Why it is a problem.** The PDF (I‑24): the validity of an import depends on the global state of the stdlib; a version adding a module whose last segment collides breaks user code, with no local line having changed. It is non-locality exactly where the module system exists to prevent it.
 
-**Cible proposée.** **Un seul point d'entrée documenté** pour le cas courant, et les autres rangés derrière un type :
+**Proposed target.** **Remove the short spellings**; require the full path (`use std::numeric::math;`). Rust and Go have no shortcut of this kind.
+
+**Effort**: S · **Breaking**: yes · **Priority**: P2. The ledger entry is §254.
+
+---
+
+### S-24 — `type X = Y` is not a transparent alias
+
+**Current state.** `.claude/docs/language/types.md:361-372`: an alias « gets its own `TypeId` and is a distinct type rather than a substitution for its target »; codegen gives it a one-field body (struct wrapper). It is a new nominal type, not an alias.
+
+**Why it is a problem.** The word `type` and the word « alias » say the opposite of what the language does. A developer writes `type UserId = i64` and expects to pass a `UserId` wherever an `i64` is expected (or the reverse); he gets a distinct type and conversions. It is the kind of gap that produces design errors (or workarounds).
+
+**Proposed target.** **Choose and name.**
+
+- Either a true alias: `type UserId = i64;` is a transparent substitution (no TypeId, no wrapper).
+- Or a nominal type: `newtype UserId = i64;` (or `distinct type`), with explicit conversions.
+
+The second is often useful (units, ids); the first is what the word promises. Both can coexist, but each must say what it is.
+
+**Effort**: S · **Breaking**: yes · **Priority**: P2. The ledger entry is §513.
+
+---
+
+### S-25 — Four levels for the verb « write »
+
+**Current state.** `prelude.toml:20-122`, `console.axle:83-112`, `io.axle:963-977`: `print` / `println` / `eprint` / `eprintln` are pre-imported builtins; `Console::print` / `Console::println` exist in the Axle runtime; `PrintWriter.print` / `PrintWriter.println` exist in `std::io`; `eprintln` appears in `error-handling.md:297`.
+
+**Why it is a problem.** The same verb at four levels (builtin, `Console`, `PrintWriter`, `eprintln`) without a rule for choosing. A beginner does not know which to use; a reader must know whether `print` is a function, a static method, or a keyword.
+
+**Proposed target.** **One documented entry point** for the common case, and the others filed behind a type:
 
 ```axle
-println("hi");                       // builtin préimporté, cas courant
-Console.errorln("boom");             // sortie d'erreur, nommée
-let w = new PrintWriter(stream);     // flux
+println("hi");                       // pre-imported builtin, common case
+Console.errorln("boom");             // error output, named
+let w = new PrintWriter(stream);     // stream
 w.println("hi");
 ```
 
-Supprimer `print` / `eprint` (garder `println` / `eprintln`) ou les documenter comme paires. La règle : un verbe, un niveau par intention (console vs flux), pas quatre.
+Remove `print` / `eprint` (keep `println` / `eprintln`) or document them as pairs. The rule: one verb, one level per intention (console vs stream), not four.
 
-**Effort** : S · **Breaking** : non.
-
----
-
-### S-26 — `.length` propriété vs `size()` méthode
-
-**État actuel.** `types.md:129` : `string` expose `.length` (codepoints) et `.byteLength` comme **propriétés** ; `ArrayList` expose `size()` comme **méthode** (`conventions.md:24-27` : « `size()` not `len` »). `conventions.md` dit « Stdlib follows mainstream OO conventions … every name maps to its expected shape (`size()` not `len`, `isEmpty()` not `is_empty`) ».
-
-**Pourquoi c'est un problème.** La règle annoncée (« méthodes OO ») est contredite par `string.length`, qui est une propriété. Deux formes d'accès pour la même question. La justification est technique (`string.length` est une lecture de header, pas un appel), mais elle ne devrait pas fuir dans la syntaxe utilisateur — ou alors il faut la même pour les collections.
-
-**Cible proposée.** Choisir une règle et l'appliquer :
-
-- Option A : `s.length()` et `s.byteLength()` (méthodes), cohérent avec `size()`.
-- Option B : `.length` propriété pour tout ce qui est une lecture de header (`string`, `T[]`, `T[N]`, `ArrayList`), et `size()` supprimé.
-- Option C (recommandée) : `.length` propriété pour les types à longueur intrinsèque (`string`, `T[]`, `T[N]`), et `size()` pour les collections qui la calculent/ stockent différemment — mais alors le document doit dire pourquoi, et `ArrayList.size()` reste.
-
-Le pire est l'état actuel : une règle annoncée et une exception non expliquée.
-
-**Effort** : S · **Breaking** : non (dépend de l'option).
+**Effort**: S · **Breaking**: no. The ledger entry is §1010.
 
 ---
 
-### S-27 — `char` UTF‑32, `string` UTF‑8, longueurs en deux unités, pas d'itération
+### S-26 — `.length` property vs `size()` method
 
-**État actuel.** `tour.md:187` : `char` = « a single UTF‑32 code point » ; `string` = « immutable, UTF‑8, refcounted » ; `.length` = codepoints, `.byteLength` = octets (`types.md:129`) ; `for (c of s)` refusé (E0517) ; `s.charAt` / `s.charCodeAt` / `s.byteAt` existent.
+**Current state.** `types.md:129`: `string` exposes `.length` (code points) and `.byteLength` as **properties**; `ArrayList` exposes `size()` as a **method** (`conventions.md:24-27`: « `size()` not `len` »). `conventions.md` says « Stdlib follows mainstream OO conventions … every name maps to its expected shape (`size()` not `len`, `isEmpty()` not `is_empty`) ».
 
-**Pourquoi c'est un problème.** Le modèle est correct (UTF‑8 pour le stockage, codepoints pour l'API), mais il n'est pas exposé de façon cohérente : la longueur a deux unités, l'itération sur les caractères manque, et `charAt` (index de codepoint) est O(n) sur UTF‑8 sans que la doc le dise. Un développeur qui écrit `for (i of 0..s.length) { s[i] }` parcourt des codepoints avec un accès potentiellement quadratique.
+**Why it is a problem.** The announced rule (« OO methods ») is contradicted by `string.length`, which is a property. Two access forms for the same question. The justification is technical (`string.length` is a header read, not a call), but it should not leak into user syntax — or the same must hold for collections.
 
-**Cible proposée.**
+**Proposed target.** Choose one rule and apply it:
+
+- Option A: `s.length()` and `s.byteLength()` (methods), consistent with `size()`.
+- Option B: `.length` property for everything that is a header read (`string`, `T[]`, `T[N]`, `ArrayList`), and `size()` removed.
+- Option C (recommended): `.length` property for types with an intrinsic length (`string`, `T[]`, `T[N]`), and `size()` for collections that compute/store it differently — but then the document must say why, and `ArrayList.size()` stays.
+
+The worst is the current state: an announced rule and an unexplained exception.
+
+**Effort**: S · **Breaking**: no (depends on the option). The ledger entry is §512.
+
+---
+
+### S-27 — `char` UTF‑32, `string` UTF‑8, lengths in two units, no iteration
+
+**Current state.** `tour.md:187`: `char` = « a single UTF‑32 code point »; `string` = « immutable, UTF‑8, refcounted »; `.length` = code points, `.byteLength` = bytes (`types.md:129`); `for (c of s)` refused (E0517); `s.charAt` / `s.charCodeAt` / `s.byteAt` exist.
+
+**Why it is a problem.** The model is correct (UTF‑8 for storage, code points for the API), but it is not exposed coherently: the length has two units, iteration over characters is missing, and `charAt` (code-point index) is O(n) on UTF‑8 without the doc saying so. A developer who writes `for (i of 0..s.length) { s[i] }` walks code points with a potentially quadratic access.
+
+**Proposed target.**
 
 ```axle
-for (c of s) { … }          // itération par codepoint (char), O(n) total
-s.length                    // codepoints
-s.byteLength                // octets
-s.charAt(i)                 // codepoint à l'index i — documenté O(n)
-s.byteAt(i)                 // octet à l'index i
-let b : byte[] = s.bytes(); // vue d'octets explicite
+for (c of s) { … }          // iteration by code point (char), O(n) total
+s.length                    // code points
+s.byteLength                // bytes
+s.charAt(i)                 // code point at index i — documented as O(n)
+s.byteAt(i)                 // byte at index i
+let b : byte[] = s.bytes(); // explicit byte view
 ```
 
-Et documenter le coût de chaque accès (la doc actuelle ne dit pas que `charAt` est O(n)).
+And document the cost of each access (the current doc does not say that `charAt` is O(n)).
 
-**Réflexion.** Le vrai choix de langage est : `string` est-elle indexable par codepoint (API naturelle, coût caché) ou par octet (API honnête, manipulation de texte pénible) ? Axle a choisi codepoint pour `.length` et `.charAt`, donc il doit assumer le coût et fournir `bytes()` pour l'autre usage.
+**Reflection.** The real language choice is: is `string` indexable by code point (natural API, hidden cost) or by byte (honest API, painful text manipulation)? Axle chose code point for `.length` and `.charAt`, so it must accept the cost and provide `bytes()` for the other use.
 
-**Effort** : M · **Breaking** : non.
+**Effort**: M · **Breaking**: no. The ledger entries are §994 and §230.
 
 ---
 
 ### S-29 — `@derive(ToString)` + `.toString()`, `@derive(Eq)` + `.equals()`
 
-**État actuel.** `tour.md:142-146` : `@derive(Eq, Ord, Hashable, ToString, Clone)` synthétise des implémentations ; `conventions.md:378-381` : `.equals(...)` reste disponible en plus de `==` ; `.toString()` existe pour les primitives.
+**Current state.** `tour.md:142-146`: `@derive(Eq, Ord, Hashable, ToString, Clone)` synthesises implementations; `conventions.md:378-381`: `.equals(...)` remains available in addition to `==`; `.toString()` exists for primitives.
 
-**Pourquoi c'est un problème.** Trois noms pour l'égalité (`==`, `===`, `.equals`) et deux pour l'affichage (`"" + x`, `.toString()`). Le développeur doit choisir à chaque site, et le choix ne change pas la sémantique (sauf pour la classe, où `.equals` est le seul structurel).
+**Why it is a problem.** Three names for equality (`==`, `===`, `.equals`) and two for display (`"" + x`, `.toString()`). The developer must choose at each site, and the choice does not change the semantics (except for the class, where `.equals` is the only structural one).
 
-**Cible proposée.** Aligner sur S‑01 : `==` structurel (via `@derive(Eq)`), `is` identité ; `.equals()` reste l'implémentation, mais n'est plus le point d'entrée recommandé. Pour l'affichage, `toString()` est le seul nom ; l'interpolation `${x}` l'appelle implicitement.
+**Proposed target.** Align on S‑01: `==` structural (via `@derive(Eq)`), `is` identity; `.equals()` remains the implementation, but is no longer the recommended entry point. For display, `toString()` is the only name; the interpolation `${x}` calls it implicitly.
 
-**Réflexion.** C'est moins un changement qu'une clarification de doc : la règle « `==` appelle `equals` quand il existe » supprime le choix.
+**Reflection.** It is less a change than a doc clarification: the rule « `==` calls `equals` when it exists » removes the choice.
 
-**Effort** : S · **Breaking** : non.
-
----
-
-### S-30 — `Thread` hors prelude, `Future` dedans, `malloc` est un mot-clé
-
-**État actuel — corrigé après vérification.** `tour.md:1465` : `Thread` n'est pas un mot du prelude, il faut `use std::concurrent::Thread;` (vérifié : `f4` → E0002 « `Thread` is not in scope »). `Future<T>` est un type du langage (`tour.md:232`) et s'utilise sans import (`f3`). `malloc` n'est **pas** une fonction préimportée : c'est un **mot-clé du lexer** (`Token::Malloc`, `token.rs:112-113`), donc toujours visible, comme `free` (M‑12).
-
-**Pourquoi c'est un problème.** Trois noms de la même famille (concurrence/mémoire) ont trois statuts : `Future` est un type construit par le langage, `Thread` est une classe stdlib qui exige un import, `malloc` est un mot-clé. L'utilisateur voit trois « magies » avec trois règles.
-
-**Cible proposée.** Une règle : **les types construits par le langage sont dans le prelude** (`Future`, `Shared`, `Weak`, `Thread`), **les opérations de bibliothèque ne sont pas des mots-clés** (`malloc`/`free` sortent du vocabulaire, M‑12). Si `Thread` reste une classe stdlib, il doit être importé — mais alors `Future` et `Thread` ne peuvent pas être la même famille sans que l'un des deux change de statut.
-
-**Vérifié : exécution** (f3, f4) + **code** (`Token::Malloc`). **Effort** : S · **Breaking** : oui (pour `Thread` / `malloc`).
+**Effort**: S · **Breaking**: no. The ledger entry is §1003.
 
 ---
 
-## 5. API stdlib : les asymétries qui coûtent tous les jours
+### S-30 — `Thread` outside the prelude, `Future` inside it
 
-### A-01 — La même question a plusieurs formes d'appel
+**Current state — corrected after verification.** `tour.md:1465`: `Thread` is not a prelude word; `use std::concurrent::Thread;` is required (verified: `f4` → E0002 « `Thread` is not in scope »). `Future<T>` is a language type (`tour.md:232`) and is used without import (`f3`). `malloc` **left the language**: it was a lexer keyword until commit `a34e1b6db` (« `malloc` leaves the language »), so this point of the review is no longer current (the same holds for `free`, M‑12).
 
-| Question | Formes aujourd'hui | Problème |
+**Why it is a problem.** Two names of the same family (concurrency) have two statuses: `Future` is a type built by the language, `Thread` is a stdlib class that requires an import. The user sees two « magics » with two rules.
+
+**Proposed target.** One rule: **the types built by the language are in the prelude** (`Future`, `Shared`, `Weak`, and — if it is treated as a language type — `Thread`). If `Thread` remains a stdlib class, it must be imported; then `Future` and `Thread` cannot be the same family without one of the two changing status.
+
+**Verified: execution** (f3, f4) + **code** (`Token::Malloc` removed by `a34e1b6db`). **Effort**: S · **Breaking**: yes (for `Thread`). The ledger entry is §300.
+
+---
+
+## 5. Standard-library API: the asymmetries that cost every day
+
+### A-01 — The same question has several call forms
+
+| Question | Forms today | Problem |
 |---|---|---|
-| longueur | `s.length` (propriété), `xs.size()` (méthode) | S-26 |
-| affichage | `println(x)`, `${x}`, `x.toString()`, `f64ToString(x)` | S-25/S-29 |
-| maths | `x.sqrt()` (méthode), `math::pi()` (fonction), `math::atan2(y, x)` (fonction) | justifié par « pas de constante associée à un type », mais `f64::PI` serait plus découvrable |
-| égalité | `==`, `===`, `.equals()`, `@derive(Eq)` | S-01 |
-| indexation | `a[i]`, `get(i)`, `at(i)`, `set(i, v)`, `removeAt(i)` | S-18 |
-| itération | `for (i of 0..n)`, `for (v of xs)`, protocole `Iterator`, index `hasNext/next` | S-12 |
-| allocation tableau | littéral, `new T[n]`, `T[N](v)`, `ArrayList` | — |
-| concurrence | `spawn f()`, `async fn`, `Thread::run`, `Thread::create` + `.run()` | trois mints pour trois handles, deux mints pour `Thread` |
+| length | `s.length` (property), `xs.size()` (method) | S-26 |
+| display | `println(x)`, `${x}`, `x.toString()`, `f64ToString(x)` | S-25/S-29 |
+| maths | `x.sqrt()` (method), `math::pi()` (function), `math::atan2(y, x)` (function) | justified by « no constant associated with a type », but `f64::PI` would be more discoverable |
+| equality | `==`, `===`, `.equals()`, `@derive(Eq)` | S-01 |
+| indexing | `a[i]`, `get(i)`, `at(i)`, `set(i, v)`, `removeAt(i)` | S-18 |
+| iteration | `for (i of 0..n)`, `for (v of xs)`, `Iterator` protocol, `hasNext/next` index | S-12 (resolved for ranges in 0.24.0) |
+| array allocation | literal, `new T[n]`, `T[N](v)`, `ArrayList` | — |
+| concurrency | `spawn f()`, `async fn`, `Thread::run`, `Thread::create` + `.run()` | three mints for three handles, two mints for `Thread` |
 
-**Réflexion.** Une stdlib propre n'a pas besoin d'uniformité absolue (une propriété de header n'est pas une méthode de collection), mais elle doit suivre **une règle énonçable**. La règle proposée :
+**Reflection.** A clean stdlib does not need absolute uniformity (a header property is not a collection method), but it must follow **a statable rule**. The proposed rule:
 
-> Un nom qui lit un état stocké est une **propriété** (`.length`, `.byteLength`) ; un nom qui calcule ou peut échouer est une **méthode** (`size()`, `get()`). Un nom qui ne dépend d'aucun receiver est une **fonction libre** du module (`math::pi()`). Un nom qui construit est `new` ou `Type::new`.
+> A name that reads a stored state is a **property** (`.length`, `.byteLength`); a name that computes or can fail is a **method** (`size()`, `get()`). A name that depends on no receiver is a **free function** of the module (`math::pi()`). A name that constructs is `new` or `Type::new`.
 
-Appliquer cette règle règle S‑26, S‑25, S‑29 et une partie de A‑01 sans débat.
-
----
-
-### A-02 — `Thread::create` + `.run()` est un second mint
-
-`Thread::run(f, args…)` démarre un thread ; `Thread::create(f, args…)` en crée un non démarré qu'on démarre avec `t.run()` (`tour.md:1278`). Vérifié à l'exécution (`y1`, `y2`) : les deux compilent et s'exécutent. Deux façons de faire la même chose, dont une seule est nécessaire (`run` peut être `create` + `t.start()` ou l'inverse). **Cible : un seul mint** `Thread::start(f, args…)`, et un `Thread::create` non démarré seulement si un cas d'usage le justifie (rare). Le nom `run` sur un handle déjà démarré est ambigu avec `Thread::run` statique.
-
-**Nuance vérifiée** : `Thread::run` et `t.join()` déclarent `! IllegalStateException`, donc **le chemin heureux oblige à écrire `! IllegalStateException`** dans la fonction appelante (`y1`/`y2` sans ce `!` → E0005). Une exception checked sur l'usage normal d'un handle est du bruit : `join` devrait être infaillible sur un handle valide, ou le throw devrait être réservé au double-join.
-
-**Vérifié : exécution** (y1, y2). **Effort** : S · **Breaking** : oui (stdlib).
+Applying this rule settles S‑26, S‑25, S‑29 and part of A‑01 without debate.
 
 ---
 
-### A-03 — `Future` consommé une fois, mais `await f1; await f2;` en instruction
+### A-02 — `Thread::create` + `.run()` is a second mint
 
-`await` consomme un `Future<T>` (`tour.md:1229-1233`). En position d'instruction (`await f1;`), la valeur de retour est `void` pour un `Future<void>` mais un `Future<i32>` non consommé produit une valeur jetée. Le langage accepte `await f1; await f2;` (les exemples de `conventions.md:318-327` le font), mais rien ne dit si la valeur est perdue ou si c'est une erreur.
+`Thread::run(f, args…)` starts a thread; `Thread::create(f, args…)` creates one that is not started, which one starts with `t.run()` (`tour.md:1278`). Verified at run time (`y1`, `y2`): both compile and run. Two ways to do the same thing, of which only one is needed (`run` could be `create` + `t.start()` or the reverse). **Target: a single mint** `Thread::start(f, args…)`, and a non-started `Thread::create` only if a use case justifies it (rare). The name `run` on an already-started handle is ambiguous with the static `Thread::run`.
 
-**Cible proposée.** `await` en position d'instruction sur un `Future<T>` non-`void` est une **erreur** (`E07xx : the result of `await` is discarded; bind it or use `_` explicitly`), ou un `_` explicite. Le handle reste consommé dans tous les cas.
+**Verified nuance**: `Thread::run` and `t.join()` declare `! IllegalStateException`, so **the happy path forces writing `! IllegalStateException`** in the calling function (`y1`/`y2` without this `!` → E0005). A checked exception on the normal use of a handle is noise: `join` should be infallible on a valid handle, or the throw should be reserved for the double join.
 
-**Effort** : S · **Breaking** : partiel.
-
----
-
-### A-04 — `t.timeout(ms)` n'est pas awaitable, `await t.timeout(ms)` est une erreur de type
-
-`tour.md:1280-1284` : `t.timeout(ms)` attend le handle avec une échéance et retourne la valeur directement, en lançant `TimeoutException`. `await t.timeout(ms)` est une erreur de type. C'est cohérent, mais le nom `timeout` suggère un handle (`Future`) attendable. Un développeur écrit naturellement `await t.timeout(1000)`.
-
-**Cible proposée.** Renommer `t.awaitTimeout(ms)` ou `t.waitUntil(ms)` pour que le verbe dise « j'attends et je rends la valeur ». Ou accepter `await t.timeout(ms)` comme sucre (le double `await` étant une erreur, l'accepter ne casse rien).
-
-**Effort** : S · **Breaking** : non.
+**Verified: execution** (y1, y2). **Effort**: S · **Breaking**: yes (stdlib). The ledger entry is §511.
 
 ---
 
-### A-05 — `synchronized` sur un objet `Shared` : le verrou est l'identité, pas le type
+### A-03 — A `Future` consumed once, but `await f1; await f2;` as a statement
 
-`conventions.md:299-344` : `synchronized (lock) { … }` prend un objet dont l'identité clef le mutex runtime ; le motif courant est de verrouiller sur le `Shared<T>` qu'on mute. Mais rien dans le type ne dit qu'un objet est un verrou ; n'importe quel objet peut être passé, et deux objets différents protègent deux sections différentes. Le compilateur ne détecte pas les accès non synchronisés à un payload partagé (`shared.md:296-308`).
+`await` consumes a `Future<T>` (`tour.md:1229-1233`). In statement position (`await f1;`), the return value is `void` for a `Future<void>`, but an unconsumed `Future<i32>` produces a discarded value. The language accepts `await f1; await f2;` (the examples of `conventions.md:318-327` do so), but nothing says whether the value is lost or whether it is an error.
 
-**Pourquoi c'est un problème.** La sécurité des données partagées repose sur une convention (« verrouille sur le même objet »), pas sur le type. Un `Shared<Cache>` muté sans `synchronized` compile et course. C'est assumé (pas de borrow checker, payload non synchronisé), mais l'API pourrait rendre le motif sûr plus facile.
+**Proposed target.** `await` in statement position on a non-`void` `Future<T>` is an **error** (`E07xx: the result of `await` is discarded; bind it or use `_` explicitly`), or an explicit `_`. The handle remains consumed in every case.
 
-**Cible proposée.** Un type `Mutex<T>` (ou `Locked<T>`) qui **possède** la donnée et dont l'accès n'est possible que dans un bloc :
+**Effort**: S · **Breaking**: partial. No ledger entry was found for this item (flagged).
+
+---
+
+### A-04 — `t.timeout(ms)` is not awaitable; `await t.timeout(ms)` is a type error
+
+`tour.md:1280-1284`: `t.timeout(ms)` waits for the handle with a deadline and returns the value directly, throwing `TimeoutException`. `await t.timeout(ms)` is a type error. It is consistent, but the name `timeout` suggests an awaitable handle (`Future`). A developer naturally writes `await t.timeout(1000)`.
+
+**Proposed target.** Rename to `t.awaitTimeout(ms)` or `t.waitUntil(ms)` so that the verb says « I wait and I return the value ». Or accept `await t.timeout(ms)` as sugar (the double `await` being an error, accepting it breaks nothing).
+
+**Effort**: S · **Breaking**: no. The ledger entry is §511 (`await all` and `.timeout`).
+
+---
+
+### A-05 — `synchronized` on a `Shared` object: the lock is the identity, not the type
+
+`conventions.md:299-344`: `synchronized (lock) { … }` takes an object whose identity keys the runtime mutex; the common pattern is to lock on the `Shared<T>` one mutates. But nothing in the type says that an object is a lock; any object can be passed, and two different objects protect two different sections. The compiler does not detect unsynchronised accesses to a shared payload (`shared.md:296-308`).
+
+**Why it is a problem.** The safety of shared data rests on a convention (« lock on the same object »), not on the type. A `Shared<Cache>` mutated without `synchronized` compiles and races. It is accepted (no borrow checker, unsynchronised payload), but the API could make the pattern safer to use.
+
+**Proposed target.** A `Mutex<T>` (or `Locked<T>`) type that **owns** the data and whose access is possible only inside a block:
 
 ```axle
 let cache : Mutex<Cache> = Mutex::new(Cache());
 synchronized (cache) {
-    cache.value = cache.value + 1;    // seul accès possible à la donnée
+    cache.value = cache.value + 1;    // the only possible access to the data
 }
 ```
 
-Le `synchronized` sur un objet nu reste pour la compatibilité, mais le type `Mutex<T>` rend le motif canonique et vérifiable.
+The `synchronized` on a bare object remains for compatibility, but the `Mutex<T>` type makes the pattern canonical and verifiable.
 
-**Effort** : M · **Breaking** : non (extension).
+**Effort**: M · **Breaking**: no (extension). No ledger entry was found by keyword (staged as §1014).
 
 ---
 
-## 6. Contrôle bas niveau : ce que la surface ne permet pas
+## 6. Low-level control: what the surface does not allow
 
-### L-01 — Alignement > 16 non honoré ; `@align` absent
+### L-01 — Alignment above 16 not honoured; `@align` absent
 
-`tiers/overview.md:73-109` : `malloc`, le huge tier, le payload `Shared` et les tableaux sont alignés 16 octets au mieux ; une lane SIMD qui demande 32 est placée « all the same », et **le code émet une revendication d'alignement plafonnée à 16**. `@layout(packed)` existe (`annotations.md`), mais pas `@align(N)`.
+`tiers/overview.md:73-109`: `malloc`, the huge tier, the `Shared` payload and arrays are aligned to 16 bytes at best; a SIMD lane that asks for 32 is placed « all the same », and **the code emits an alignment claim capped at 16**. `@layout(packed)` exists (`annotations.md`), but not `@align(N)`.
 
-**Pourquoi c'est un problème.** Un type qui exige une alignment native (SIMD 32/64, DMA, registres mémoire) ne peut pas l'obtenir. Le compilateur émet des accès unaligned, ce qui est correct mais lent sur certaines architectures, et ne peut pas servir d'API FFI qui exige un alignement. C'est une perte de contrôle bas niveau réelle.
+**Why it is a problem.** A type that requires a native alignment (SIMD 32/64, DMA, memory-mapped registers) cannot obtain it. The compiler emits unaligned accesses, which are correct but slow on some architectures, and cannot serve an FFI API that requires alignment. It is a real loss of low-level control.
 
-**Cible proposée.**
+**Proposed target.**
 
 ```axle
 @align(32)
 struct Vec8 { … }
 
-let v = new align(32) Vec8(…);     // allocation alignée, allocateur dédié
+let v = new align(32) Vec8(…);     // aligned allocation, dedicated allocator
 ```
 
-Avec un allocateur aligné (le runtime sait déjà le faire pour les chunks d'arène) et un `free` correspondant. Le plafond 16 disparaît pour les types qui le demandent explicitement.
+With an aligned allocator (the runtime already does it for the arena chunks) and a matching `free`. The 16 cap disappears for the types that explicitly ask for it.
 
-**Effort** : M · **Breaking** : non.
-
----
-
-### L-02 — `@layout(packed)` existe, mais pas de contrôle de layout hors `extern "C"`
-
-`annotations.md` : `@layout(packed)` refuse le padding dans un `extern "C"` record. Hors FFI, l'ordre des champs et le padding sont décidés par le compilateur (descending field alignment, `ffi.md:245`). Un développeur ne peut pas garantir un layout pour un buffer binaire (parsing de fichier, protocole réseau) sans passer par `extern "C" struct`.
-
-**Cible proposée.** `@layout(C)` / `@layout(packed)` utilisables sur tout `struct`, avec `sizeof<T>()` / `offsetof<T>(field)` en code sûr. Le layout C est déjà implémenté pour l'FFI ; il suffit de l'exposer.
-
-**Effort** : S · **Breaking** : non.
+**Effort**: M · **Breaking**: no. The ledger entry is §510 (`@align` is cited there).
 
 ---
 
-### L-03 — Bornes non désactivables localement ; arithmétique de wrapping non choisissable
+### L-02 — `@layout(packed)` exists, but no layout control outside `extern "C"`
 
-`types.md:230-234` : l'indexation est bornée à l'exécution quand sema ne prouve pas la borne ; l'élision est automatique quand la preuve existe. Il n'existe **aucun** moyen d'écrire « je sais que cet index est valide, ne teste pas » hors d'un `unsafe` (et `unsafe` ne concerne que les `ptr<T>`, pas les tableaux). De même, les entiers **wrappe** toujours (`tour.md:183-184`), et il n'y a pas d'opération checked sur `+`/`*` (seulement `narrowChecked`, `absChecked`).
+`annotations.md`: `@layout(packed)` refuses padding in an `extern "C"` record. Outside the FFI, the field order and the padding are decided by the compiler (descending field alignment, `ffi.md:245`). A developer cannot guarantee a layout for a binary buffer (file parsing, network protocol) without going through `extern "C" struct`.
 
-**Pourquoi c'est un problème.** Un développeur qui a une preuve que l'analyse ne sait pas exprimer (index calculé par un invariant de protocole, boucle dont la borne vient d'un buffer) ne peut pas la donner au compilateur ; il paie le test. Inversement, il ne peut pas demander un `checked_add` pour un calcul où le wrap est un bug.
+**Proposed target.** `@layout(C)` / `@layout(packed)` usable on any `struct`, with `sizeof<T>()` / `offsetof<T>(field)` in safe code. The C layout is already implemented for the FFI; it only needs to be exposed.
 
-**Cible proposée.**
+**Effort**: S · **Breaking**: no. The ledger entry is §510 (the `@layout` outside `extern "C"` refusal is E0751 there).
+
+---
+
+### L-03 — Bounds not disableable locally; wrapping arithmetic not selectable
+
+`types.md:230-234`: indexing is bounds-checked at run time when sema does not prove the bound; elision is automatic when the proof exists. There is **no** way to write « I know this index is valid, do not test » outside an `unsafe` (and `unsafe` concerns only `ptr<T>`, not arrays). Likewise, integers **always wrap** (`tour.md:183-184`), and there is no checked operation on `+`/`*` (only `narrowChecked`, `absChecked`).
+
+**Status (2026-11-29).** The integer intent methods are shipped: `wrappingAdd`, `checkedAdd`, `saturatingAdd` and their siblings lower to the arithmetic node that states the overflow meaning (`crates/0-base/axle_hir/src/tables/integer_intents.rs`). The probes h5/h6 below predate them. The bounds opt-out is still missing.
+
+**Why it is a problem.** A developer who has a proof that the analysis cannot express (an index computed by a protocol invariant, a loop whose bound comes from a buffer) cannot give it to the compiler; he pays the test. Conversely, he cannot ask for a `checked_add` where the wrap is a bug.
+
+**Proposed target.**
 
 ```axle
-let v = xs[i]!;                 // ou `unchecked { xs[i] }` : borne assertée par le développeur
-let s = a.checkedAdd(b)?;       // ou `a +? b : i32 | null`
+let v = xs[i]!;                 // or `unchecked { xs[i] }`: bound asserted by the developer
+let s = a.checkedAdd(b)?;       // or `a +? b : i32 | null`
 ```
 
-Le premier doit rester **explicite et greppable** (comme `unsafe`), pas une option de compilation. Le second est une famille de méthodes sur les primitives (`checkedAdd`, `checkedMul`, `saturatingAdd`, `wrappingAdd`), avec `+` qui reste le wrapping par défaut (aujourd'hui) ou le checked par défaut (plus sûr, plus lent) — trancher.
+The first must stay **explicit and greppable** (like `unsafe`), not a compilation option. The second is a family of methods on the primitives (`checkedAdd`, `checkedMul`, `saturatingAdd`, `wrappingAdd`), with `+` staying wrapping by default (today) or checked by default (safer, slower) — to be decided.
 
-**Réflexion.** Le choix « overflow wraps by default » est documenté comme un choix de langage (`tour.md:183`) ; il est cohérent avec C/Java. Le manque est l'**opt-in** checked, pas le défaut. Pour les bornes, l'opt-out est plus dangereux : il doit être aussi visible qu'`unsafe`.
+**Reflection.** The choice « overflow wraps by default » is documented as a language choice (`tour.md:183`); it is consistent with C/Java. The gap is the **opt-in** checked, not the default. For bounds, the opt-out is more dangerous: it must be as visible as `unsafe`.
 
-**Effort** : M · **Breaking** : non.
+**Effort**: M · **Breaking**: no. The ledger entry is §510 (the checked arithmetic family is `E0015` there).
 
 ---
 
-### L-04 — Pas d'asm inline, pas de volatile, pas de barrières mémoire exposées
+### L-04 — No inline asm, no volatile, no exposed memory barriers
 
-`philosophy.md:111-139` : `ptr<T>` est confiné ; les casts et déréférencements sont gatés par `unsafe`. Mais il n'y a ni `asm!`, ni accès volatile, ni barrière mémoire exposée (`AtomicI32` existe comme classe stdlib, ce qui couvre le cas courant). Pour un langage qui cible le système (runtime, threads, FFI bas niveau), c'est une limite.
+`philosophy.md:111-139`: `ptr<T>` is confined; casts and dereferences are gated by `unsafe`. But there is neither `asm!`, nor volatile access, nor an exposed memory barrier (`AtomicI32` exists as a stdlib class, which covers the common case). For a language that targets the system (runtime, threads, low-level FFI), this is a limit.
 
-**Cible proposée.** Une porte `unsafe` explicite :
+**Proposed target.** An explicit `unsafe` door:
 
 ```axle
 unsafe {
@@ -1468,297 +1322,346 @@ unsafe {
 }
 ```
 
-Ce n'est pas prioritaire pour un utilisateur applicatif, mais c'est nécessaire pour que le langage puisse écrire son propre runtime et des drivers. La stdlib native Rust couvre aujourd'hui ces cas — la question est de savoir si Axle veut rester autonome.
+It is not a priority for an application user, but it is necessary for the language to be able to write its own runtime and drivers. The native Rust stdlib covers these cases today — the question is whether Axle wants to remain self-sufficient.
 
-**Effort** : L · **Breaking** : non · **Priorité** : P3.
-
----
-
-### L-05 — `sizeof` / `offsetof` seulement au voisinage de `extern "C"`
-
-`ffi.md:283-300` : `offsetof(MSG, message)` et `sizeof<MSG>()` existent, mais dans le contexte des records `extern "C"`. Un `struct` Axle ordinaire n'a pas de `sizeof` accessible.
-
-**Cible proposée.** `sizeof<T>()` et `offsetof<T>(field)` disponibles pour tout type à layout stable, en expression constante. C'est utile pour les buffers binaires, les sérialiseurs, et les assertions de layout.
-
-**Effort** : S · **Breaking** : non.
+**Effort**: L · **Breaking**: no · **Priority**: P3. The ledger entry is §510 (`asm!` and volatile are named there).
 
 ---
 
-## 7. La surface cible « v1 » — le contrat en une page
+### L-05 — `sizeof` / `offsetof` only in the neighbourhood of `extern "C"`
 
-Si l'on applique les fiches ci-dessus, la surface tient dans ce contrat. C'est la cible à valider avant d'écrire du code.
+`ffi.md:283-300`: `offsetof(MSG, message)` and `sizeof<MSG>()` exist, but in the context of `extern "C"` records. An ordinary Axle `struct` has no accessible `sizeof`.
 
-### 7.1 Trois canaux de propriété, et un quatrième pour le partage
+**Proposed target.** `sizeof<T>()` and `offsetof<T>(field)` available for any type with a stable layout, as a constant expression. It is useful for binary buffers, serialisers, and layout assertions.
 
-```axle
-let x : T = v;              // binding immuable
-let mut x : T = v;          // binding réassignable
+**Effort**: S · **Breaking**: no. The ledger entry is §510 (`sizeof`/`offsetof` are named there, E0752).
 
-fn f(borrow p : T)          // lecture, le caller garde (défaut, écrivable)
-fn f(inout p : T)           // écriture visible chez le caller (ex-`mut`)
-fn f(own p : T)             // consume, le caller perd (défaut pour un type possédé)
-fn m(inout self)            // receiver mutable
-fn m(own self)              // receiver consommé
+---
 
-T                            // type valeur / objet possédé
-Shared<T>                    // handle compté, co-possédé
-Weak<T>                      // observateur faible
-```
+## 7. The target surface « v1 » — the contract on one page
 
-Règles :
+If one applies the cards above, the surface fits in this contract. It is the target to validate before writing code.
 
-- `own` sur `Shared<T>` est une **erreur** (M‑03) ; la co-possession est le comportement du type.
-- `inout` sur un type valeur est un vrai copy-in/copy-out (M‑01), donc visible.
-- Le move d'un store s'écrit `move` (M‑07) ; sans `move`, un store copie ou refuse.
-
-### 7.2 Un contrôle explicite du tier et de l'atomicité
+### 7.1 Three ownership channels, and a fourth for sharing
 
 ```axle
-let a = new Point(3, 4);             // inférence
-let b = new stack Point(3, 4);       // vérifié : erreur si échappe
-let c = new arena Point(3, 4);       // arène de la frame
-let d = new heap Point(3, 4);        // heap possédé, jamais promu
-arena { … }                          // portée de reset explicite
+let x : T = v;              // immutable binding
+let mut x : T = v;          // reassignable binding
 
-let l = Shared::local(Node());       // promesse vérifiée : jamais cross-thread
-let m = Shared::atomic(Node());      // force l'atomicité
+fn f(borrow p : T)          // read, the caller keeps (default, writable)
+fn f(inout p : T)           // write visible at the caller (formerly `mut`)
+fn f(own p : T)             // consume, the caller loses it (default for an owned type)
+fn m(inout self)            // mutable receiver
+fn m(own self)              // consumed receiver
+
+T                            // value type / owned object
+Shared<T>                    // counted handle, co-owned
+Weak<T>                      // weak observer
 ```
 
-L'analyse d'échappement reste le défaut ; l'annotation est une **contrainte vérifiée**, pas un souhait (M‑13, X‑01).
+Rules:
 
-### 7.4 Une égalité, un canal d'absence, un canal d'échec
+- `own` on `Shared<T>` is an **error** (M‑03); co-ownership is the behaviour of the type.
+- `inout` on a value type is a true copy-in/copy-out (M‑01), hence visible.
+- The move of a store is written `move` (M‑07); without `move`, a store copies or refuses.
+
+### 7.2 An explicit control of the tier and of atomicity
 
 ```axle
-if (a == b) { … }        // égalité structurelle, même type, aucune conversion
-if (a is b) { … }        // identité référentielle
-let x = xs.get(10);      // absence : T | null
-let y = read(p);         // échec : T ! IOException
-panic("bug");            // bug : Never, abort
+let a = new Point(3, 4);             // inference
+let b = new stack Point(3, 4);       // verified: error if it escapes
+let c = new arena Point(3, 4);       // frame arena
+let d = new heap Point(3, 4);        // owned heap, never promoted
+arena { … }                          // explicit reset scope
+
+let l = Shared::local(Node());       // verified promise: never cross-thread
+let m = Shared::atomic(Node());      // forces atomicity
 ```
 
-Plus de `===`, plus de `@derive(Eq)` + `.equals` comme point d'entrée, plus de conversion dans `==` (S‑01, S‑02, S‑18, M‑18).
+The escape analysis remains the default; the annotation is a **verified constraint**, not a wish (M‑13, X‑01).
 
-### 7.5 Un seul nettoyage à quatre portées, une seule règle d'ordre
+### 7.4 One equality, one channel of absence, one channel of failure
+
+```axle
+if (a == b) { … }        // structural equality, same type, no conversion
+if (a is b) { … }        // referential identity
+let x = xs.get(10);      // absence: T | null
+let y = read(p);         // failure: T ! IOException
+panic("bug");            // bug: Never, abort
+```
+
+No more `===`, no more `@derive(Eq)` + `.equals` as the entry point, no more conversion in `==` (S‑01, S‑02, S‑18, M‑18).
+
+### 7.5 One cleanup over four scopes, one ordering rule
 
 ```axle
 let f = open(p);
-defer f.close();         // sortie du bloc
-drop buf;                // maintenant
-try { … } finally { … }  // sortie du try
+defer f.close();         // block exit
+drop buf;                // now
+try { … } finally { … }  // try exit
 try (r : T = init) { … } // Closeable
-arena { … }              // sortie de l'arène
+arena { … }              // arena exit
 ```
 
-Ordre : **LIFO sur tous les enregistrements de la portée**. Une page, un tableau, pas quatre paragraphes dispersés (X‑03).
+Order: **LIFO over all the records of the scope**. One page, one table, not four scattered paragraphs (X‑03).
 
-### 7.6 Une grammaire d'annotation
+### 7.6 One annotation grammar
 
 ```axle
-@derive(Eq, Ord, ToString)     // positionnel (ensemble)
-@vectorize(width: 4)           // nommé `key: value`
-@link(symbol: "write")         // nommé `key: value`
-@align(32)                     // nommé, entier
-@layout(packed)                // nommé, mot
+@derive(Eq, Ord, ToString)     // positional (set)
+@vectorize(width: 4)           // named `key: value`
+@link(symbol: "write")         // named `key: value`
+@align(32)                     // named, integer
+@layout(packed)                // named, word
 ```
 
-### 7.7 Un `if` expression, des labels, une itération uniforme
+### 7.7 An expression `if`, labels, a uniform iteration
 
 ```axle
 let level = if (lum > 0.5) { 7 } else { 3 };
 outer: for (r of rows) { for (c of r.cells) { if (… ) { break outer; } } }
 for (c of s) { … }             // char
-for (i of r) { … }             // range stocké
+for (i of r) { … }             // stored range
 ```
 
-### 7.8 La déclaration
+### 7.8 The declaration
 
 ```axle
-pub static MAX : i32 = 2 * 8;      // un évaluateur constant
-enum Level(i8) : Area { … }        // backing dans le nom, `:` = supertypes
+pub static MAX : i32 = 2 * 8;      // one constant evaluator
+enum Level(i8) : Area { … }        // backing in the name, `:` = supertypes
 exception NotFound : AppError { … }
-type UserId = i64;                 // alias transparent (ou `newtype` pour le nominal)
+type UserId = i64;                 // transparent alias (or `newtype` for the nominal)
 ```
 
 ---
 
-## 8. Feuille de route
+## 8. Roadmap
 
-Trois phases, comme le PDF, mais avec les constats `M`/`X` en tête parce qu'ils sont les seuls qui touchent la correction.
+Three phases, as in the PDF, but with the `M`/`X` findings at the head because they are the only ones that touch correctness.
 
-### Phase 0 — corrections de surface sans rupture (1 à 2 semaines)
+### Phase 0 — surface corrections without breaking change (1 to 2 weeks)
 
-- **X-05** : inscrire l'hypothèse latente (globals constants aujourd'hui) dans `reference.md` ; aucune correction d'analyse tant qu'aucun global mutable n'existe.
-- **M-20** : documenter le modèle de capacité dans `tour.md` et `declarations.md` (`let mut` pour la réassignation et l'écriture directe ; `mut self` pour une mutation déclarée), et retirer la phrase « the only spelling that allows writes ».
-- **S-22** : commencer le catalogue de codes (les huit E0001 → codes dédiés).
-- **M-18** : ajouter `panic : Never` (additif).
-- **S-13** : ajouter les labels de boucle (additif).
-- **S-21** : accepter `key: value` pour `@link` (additif).
+- **X-05**: record the latent hypothesis (globals constant today) in `reference.md`; no analysis correction while no mutable global exists.
+- **S-22**: start the code catalogue (the eight E0001 → dedicated codes).
+- **M-18**: add `panic : Never` (additive).
+- **S-13**: add loop labels (additive).
+- **S-21**: accept `key: value` for `@link` (additive).
 
-### Phase 1 — la série 0.x (additif, non cassant)
+### Phase 1 — the 0.x series (additive, non-breaking)
 
-- **M-13** : `new stack|arena|heap T(…)`, `arena { }`.
-- **M-07** : accepter `move`, avertir sur les moves implicites.
-- **S-11** : `if` expression.
-- **S-12** : itération uniforme (string, range stocké, itérateur).
-- **S-16** : ADT récursifs (boxage automatique).
-- **S-17** : `@derive` sur struct/enum/générique.
-- **S-19** : handler de `catch` en bloc-expression.
-- **S-25 / S-26** : nettoyer `print`/`length`/`size`.
-- **M-17** : captures de lambda par étapes.
+- **M-13**: `new stack|arena|heap T(…)`, `arena { }`.
+- **M-07**: accept `move`, warn on implicit moves.
+- **S-11**: `if` expression.
+- **S-12**: uniform iteration (string, stored range, iterator).
+- **S-16**: recursive ADTs (automatic boxing).
+- **S-17**: `@derive` on struct/enum/generic.
+- **S-19**: `catch` handler as a block-expression.
+- **S-25 / S-26**: clean `print`/`length`/`size`.
+- **M-17**: lambda captures in steps.
 
-### Phase 2 — v1.0 (cassant, à arbitrer)
+### Phase 2 — v1.0 (breaking, to be arbitrated)
 
-- **M-01** : `mut`/`inout` uniforme sur les types valeur.
-- `own` interdit sur `Shared` (suivi au ledger, `§484`).
-- **S-01 / S-02** : égalité unique, `==` sans conversion, `is`.
-- **S-03** : IEEE pour les flottants.
-- **S-04** : une seule forme de parenthèses (le `for` C-style est conservé : décidé).
-- **S-05** : `->` pour le retour, un espacement.
-- **S-07** : backing d'enum dans le nom.
-- **S-08** : `throw new` accepté.
-- **S-09** : visibilité par défaut privée partout.
-- **S-15** : labels réordonnables + défauts de paramètres.
-- **S-23** : retrait des orthographes courtes de modules.
-- **S-24** : alias transparent ou `newtype`.
-- **S-30** : `Thread` dans le prelude.
-- **M-15** : getter qui fuit → erreur.
+- **M-01**: uniform `mut`/`inout` on value types.
+- `own` forbidden on `Shared` (tracked in the ledger, `§484`).
+- **S-01**: a single equality, `is`.
+- **S-04**: a single form of parentheses (the C-style `for` is kept: decided).
+- **S-05**: `->` for the return, one spacing.
+- **S-07**: enum backing in the name.
+- **S-09**: private default visibility everywhere.
+- **S-15**: reorderable labels + parameter defaults.
+- **S-23**: removal of the short module spellings.
+- **S-24**: transparent alias or `newtype`.
+- **S-30**: `Thread` in the prelude.
+- **M-15**: the leaking getter → error.
 
-> **Note de calendrier.** Le PDF propose la fenêtre v1.0 comme « le seul moment où ces ruptures sont gratuites ». Il a raison : chaque cycle de plus ajoute des utilisateurs à migrer. Les ruptures `S` (surface) devraient toutes entrer dans la même version majeure, sinon on paie N migrations.
+> **Calendar note.** The PDF proposes the v1.0 window as « the only moment when these breaks are free ». It is right: each further cycle adds users to migrate. The `S` (surface) breaks should all enter the same major version, otherwise one pays N migrations.
 
 ---
 
-## 9. Ce qu'il ne faut PAS changer
+## 9. What must NOT change
 
-Les fondations sont bonnes et les propositions ci-dessus ne les touchent pas :
+The foundations are good, and the proposals above do not touch them:
 
-- **`match` exhaustif** avec or-patterns et gardes — la meilleure partie du langage.
-- **`T | null` opt-in** avec narrowing de flux et `?.` / `??` — le bon compromis entre nullabilité et sûreté.
-- **`! E` dans le type de retour** — l'échec visible, sans `throws` séparé ; le `!` comme « ou » est lisible.
-- **`T | null` vs `T ! E`** — deux absences distinctes, bonne décision.
-- **`::` vs `.`** — statique vs instance, jamais ambigu.
-- **Pas de GC, pas d'annotations de lifetime** — l'objectif du langage.
-- **`defer`** — le bon outil pour le nettoyage de bloc.
-- **`| null` plutôt que `T?`** — cohérent avec `!`.
-- **Les quatre tiers** — le modèle est bon ; c'est le contrôle qui manque, pas les tiers.
-- **`@derive`, `@vectorize`, `@unroll`, `@float`, `@heat`, `@inline`, `@layout`** — la famille est cohérente, seule la grammaire d'arguments doit s'unifier.
+- **Exhaustive `match`** with or-patterns and guards — the best part of the language.
+- **Opt-in `T | null`** with flow narrowing and `?.` / `??` — the right compromise between nullability and safety.
+- **`! E` in the return type** — visible failure, without a separate `throws`; `!` read as « or » is readable.
+- **`T | null` vs `T ! E`** — two distinct absences, a good decision.
+- **`::` vs `.`** — static vs instance, never ambiguous.
+- **No GC, no lifetime annotations** — the aim of the language.
+- **`defer`** — the right tool for block cleanup.
+- **`| null` rather than `T?`** — consistent with `!`.
+- **The four tiers** — the model is good; it is the control that is missing, not the tiers.
+- **`@derive`, `@vectorize`, `@unroll`, `@float`, `@heat`, `@inline`, `@layout`** — the family is coherent; only the argument grammar must unify.
 
 ---
 
-## 10. Annexe — preuves et vérifications
+## 10. Appendix — evidence and checks
 
-### Vérifié dans le dépôt
+### Verified in the repository
 
-| Fait | Fichier:ligne |
+| Fact | File:line |
 |---|---|
-| `own` n'est consommé que comme préfixe de paramètre | `crates/1-frontend/axle_parser/src/declarations/functions.rs:256-260` |
-| Parenthèses optionnelles `if` / `while` / `match` / `for` | `statements/if_stmt.rs:15` ; `statements/loops.rs:34,249-250,276-277` ; `statements/match_stmt.rs:25` |
-| `for` C-style parsé | `statements/loops.rs:124` |
-| `mut` sur paramètre = « may write » | `.claude/docs/memory/ownership/keywords.md:24` ; `.claude/docs/language/declarations.md:226` |
-| `mut self` visible sur struct, `mut` param copié | `.claude/docs/language/classes-and-structs.md:143-149,240-248` |
-| `own` sur `Shared` = `Keep::Retained` | `.claude/docs/memory/tiers/shared-refcount.md:42` |
-| Tier choisi par analyse, jamais forcé | `.claude/docs/memory/tiers/overview.md:33-65` ; `.claude/docs/memory/ownership/escape-analysis.md:16-71` |
-| `Borrows`/`Consumes` par site d'appel | `.claude/docs/memory/tiers/shared-refcount.md:126-135` |
-| Atomicité par classe, seeds `spawn`/FFI, pas les globals | `.claude/docs/memory/tiers/shared-refcount.md:166-174` ; `docs/src/memory/shared.md:745-750` |
-| Fuite du getter documentée | `.claude/docs/memory/philosophy.md:95-109` |
-| Alias mutable non rejeté | `.claude/docs/memory/philosophy.md:82-90,162-167` |
-| Aborts non rattrapables | `docs/src/errors/error-handling.md:196-211` |
-| `panicMsg : void`, pas de `Never` | `docs/src/errors/error-handling.md:593-616` |
-| Captures de lambda limitées | `docs/src/language/tour.md:992-1012` |
-| `@derive` classe seulement | `docs/src/vectorisation/annotations.md` (tableau des annotations) ; `tour.md:1450-1453` |
-| Payload d'enum porteur refusé | `.claude/docs/language/enums-and-matching.md:63-76` |
-| Pas d'alias transparent | `.claude/docs/language/types.md:276-286` |
-| Champs alignés 16 max, `@layout(packed)` | `.claude/docs/memory/tiers/overview.md:73-109` ; `annotations.md` |
-| `sizeof`/`offsetof` exigent un layout promis (`extern "C"`) | `docs/src/interop/ffi.md:283-300` ; exécution z1/z2 |
-| `synchronized` sur identité d'objet | `docs/src/language/conventions.md:299-354` |
+| `own` is consumed only as a parameter prefix | `crates/1-frontend/axle_parser/src/declarations/functions.rs:256-260` |
+| Optional parentheses for `if` / `while` / `match` / `for` | `statements/if_stmt.rs:15`; `statements/loops.rs:34,249-250,276-277`; `statements/match_stmt.rs:25` |
+| C-style `for` parsed | `statements/loops.rs:124` |
+| `mut` on a parameter = « may write » | `.claude/docs/memory/ownership/keywords.md:24`; `.claude/docs/language/declarations.md:226` |
+| `mut self` visible on a struct, `mut` parameter copied | `.claude/docs/language/classes-and-structs.md:143-149,240-248` |
+| `own` on `Shared` = `Keep::Retained` | `.claude/docs/memory/tiers/shared-refcount.md:42` |
+| Tier chosen by analysis, never forced | `.claude/docs/memory/tiers/overview.md:33-65`; `.claude/docs/memory/ownership/escape-analysis.md:16-71` |
+| `Borrows`/`Consumes` per call site | `.claude/docs/memory/tiers/shared-refcount.md:126-135` |
+| Atomicity per class, seeds `spawn`/FFI, not globals | `.claude/docs/memory/tiers/shared-refcount.md:166-174`; `docs/src/memory/shared.md:745-750` |
+| The getter leak documented | `.claude/docs/memory/philosophy.md:95-109` |
+| Mutable alias not rejected | `.claude/docs/memory/philosophy.md:82-90,162-167` |
+| Non-catchable aborts | `docs/src/errors/error-handling.md:196-211` |
+| `panicMsg : void`, no `Never` | `docs/src/errors/error-handling.md:593-616` |
+| Lambda captures limited | `docs/src/language/tour.md:992-1012` |
+| `@derive` on classes; `Eq` and `Hashable` also on structs and enums (2026-11-29) | `docs/src/vectorisation/annotations.md` (the annotations table); `tour.md:1450-1453`; `expressions-and-control-flow.md:50` |
+| Recursive enum payload refused | `.claude/docs/language/enums-and-matching.md:63-76` |
+| No transparent alias | `.claude/docs/language/types.md:361-372` |
+| Fields aligned to 16 at most, `@layout(packed)` | `.claude/docs/memory/tiers/overview.md:73-109`; `annotations.md` |
+| `sizeof`/`offsetof` require a promised layout (`extern "C"`) | `docs/src/interop/ffi.md:283-300`; run z1/z2 |
+| `synchronized` on object identity | `docs/src/language/conventions.md:299-354` |
 
-### 10.2 Vérifié à l'exécution (binaire `target/debug/axle` 0.19.0-dev, f46f889)
+### 10.2 Verified at run time (binary `target/debug/axle` 0.19.0-dev, f46f889)
 
-| Sonde | Programme | Résultat mesuré | Fiche |
+These probe results are the record of that build. They are kept as evidence; the current state of each finding is in the Limits table and in the body.
+
+| Probe | Program | Measured result | Card |
 |---|---|---|---|
-| t3 | `shiftParam(mut p : Point)`, `r.bump()`, `shiftClass(mut b : Box)` | `p.x=1` (copie), `r.x=2` (visible), `c.x=11` (visible) | M-01 |
-| t4 | `let b = new Box(1); b.bump();` (+ struct) | compile, s'exécute, exit 4 (les deux mutations ont eu lieu) | M-20 |
+| t3 | `shiftParam(mut p : Point)`, `r.bump()`, `shiftClass(mut b : Box)` | `p.x=1` (copy), `r.x=2` (visible), `c.x=11` (visible) | M-01 |
+| t4 | `let b = new Box(1); b.bump();` (+ struct) | compiles, runs, exit 4 (both mutations happened) | M-20 |
 | t5 | `let b = new Box(1); b.x = 99;` | E0004 | M-20 |
-| gl1 | `static G : Shared<C> = share new C()` | E0720 — aucun global mutable, donc X‑05 latent | X-05 |
-| d1 | champ de struct lu depuis une autre classe | compile | S-09 |
+| gl1 | `static G : Shared<C> = share new C()` | E0720 — no mutable global, so X‑05 latent | X-05 |
+| d1 | struct field read from another class | compiles | S-09 |
 | d2 | `enum Expr { Add(Expr, Expr) }` | E0001 | S-16 |
-| d3 | `@derive(Eq)` sur `struct` | E0012 | S-17 |
-| d4 | getter `return self.buf` | compile, s'exécute | M-15 |
-| d5 | `type UserId = i64; let n : i64 = u;` | E0001 (type distinct) | S-24 |
-| e1-e3 | `==` struct / `==` classe / `===` string | E0761 / adresses / contenu | S-01 |
-| v1/v2 | store `h.w = mine` (buffer) / `h.s = mine` (string) | E0501 / compile et s'exécute | M-07 |
-| v3 | défaut de **classe** `cap : i32 = 2 * 8` | compile | S-10 |
-| v4 | `@derive(Eq)` sur une classe générique | PARSE « not supported … yet » | S-17 |
-| c1/c2 | `for (c of s)` / `for (i of r)`, `r` variable | E0517 / E0517 | S-12 |
-| z3/z4 | `for (x of it)` avec `hasNext`/`next`, avec et sans `: Iterator<i32>` | compile et s'exécute (exit 0) | S-12 |
-| c3/c3b | `for (let i = 0; …)` / `let mut i; for (i = 0; …)` | E0004 (init immuable) / compile et s'exécute | S-04 |
-| fmt1/fmt2 | `axle fmt` sur `if cond` / `for i of` | réécrit en `if (cond)` / `for (i of)` | S-04 |
-| c4/c5/c6 | `if cond` sans parenthèses / `i64 == i32` / `string ==` | compile / compile (`==` convertit) / contenu | S-04, S-02 |
+| d3 | `@derive(Eq)` on `struct` | E0012 | S-17 |
+| d4 | getter `return self.buf` | compiles, runs | M-15 |
+| d5 | `type UserId = i64; let n : i64 = u;` | E0001 (distinct type) | S-24 |
+| e1-e3 | `==` struct / `==` class / `===` string | E0761 / addresses / content | S-01 |
+| v1/v2 | store `h.w = mine` (buffer) / `h.s = mine` (string) | E0501 / compiles and runs | M-07 |
+| v3 | **class** default `cap : i32 = 2 * 8` | compiles | S-10 |
+| v4 | `@derive(Eq)` on a generic class | PARSE « not supported … yet » | S-17 |
+| c1/c2 | `for (c of s)` / `for (i of r)`, `r` a variable | E0517 / E0517 | S-12 |
+| z3/z4 | `for (x of it)` with `hasNext`/`next`, with and without `: Iterator<i32>` | compiles and runs (exit 0) | S-12 |
+| c3/c3b | `for (let i = 0; …)` / `let mut i; for (i = 0; …)` | E0004 (immutable init) / compiles and runs | S-04 |
+| fmt1/fmt2 | `axle fmt` on `if cond` / `for i of` | rewritten to `if (cond)` / `for (i of)` | S-04 |
+| c4/c5/c6 | `if cond` without parentheses / `i64 == i32` / `string ==` | compiles / compiles (`==` converts) / content | S-04, S-02 |
 | g1 | `fn f() -> i32` | PARSE | S-05 |
-| g2/g3 | argument nommé réordonné / paramètre par défaut | E0745 / PARSE | S-15 |
-| g4/g5 | lambda capturant un `struct` / `self` | E0731 / E0700 | M-17 |
-| g6 | `use std::math;` | compile (orthographe courte) | S-23 |
-| h2 | `catch e { println(…); }` sans valeur | E0001 | S-19 |
-| h3 | `print`, `println`, `a.length` | compile et s'exécute | S-25, S-26 |
-| h4 | `await t;` sur `Future<i32>` | compile (résultat jeté) | A-03 |
-| h5/h6 | `n.checkedAdd(1)` / `n.wrappingAdd(3)` | E0015 (inexistant) | L-03 |
+| g2/g3 | reordered named argument / default parameter | E0745 / PARSE | S-15 |
+| g4/g5 | lambda capturing a `struct` / `self` | E0731 / E0700 | M-17 |
+| g6 | `use std::math;` | compiles (short spelling) | S-23 |
+| h2 | `catch e { println(…); }` without a value | E0001 | S-19 |
+| h3 | `print`, `println`, `a.length` | compiles and runs | S-25, S-26 |
+| h4 | `await t;` on `Future<i32>` | compiles (result discarded) | A-03 |
+| h5/h6 | `n.checkedAdd(1)` / `n.wrappingAdd(3)` | E0015 (nonexistent) | L-03 |
 | i1 | `@link(symbol: "write")` | PARSE | S-21 |
 | i2 | `@align(32)` | E0011 | L-01 |
-| j1 | `spawn` + `Shared` | IR : 4 `atomicrmw` + 3 fences | X-01 |
-| i4 | `Shared` local, pas de spawn | IR : 0 `atomicrmw` | X-01 |
-| k1-k3 | `s.length`, `t.timeout(ms)`, `await t.timeout(ms)` | compile / compile / E0001 + E0728 | S-26, A-04 |
-| k5 | `@layout(packed)` + `sizeof<H>()` | compile, exit 0 | L-02, L-05 |
-| r1 | `1.0 / x` avec `x = 0.0` | abort « float division: divisor is zero », exit 1 | S-03 |
-| r2 | `enum Level : i8, Area` | parse, E0026 (méthode manquante) — la liste mélange backing et trait | S-07 |
+| j1 | `spawn` + `Shared` | IR: 4 `atomicrmw` + 3 fences | X-01 |
+| i4 | local `Shared`, no spawn | IR: 0 `atomicrmw` | X-01 |
+| k1-k3 | `s.length`, `t.timeout(ms)`, `await t.timeout(ms)` | compiles / compiles / E0001 + E0728 | S-26, A-04 |
+| k5 | `@layout(packed)` + `sizeof<H>()` | compiles, exit 0 | L-02, L-05 |
+| r1 | `1.0 / x` with `x = 0.0` | abort « float division: divisor is zero », exit 1 | S-03 |
+| r2 | `enum Level : i8, Area` | parses, E0026 (missing method) — the list mixes backing and trait | S-07 |
 | r3 | `throw new NF("x")` | E0001 « redundant `new` in throw position » | S-08 |
-| r4/r5 | `const MAX = 2 * 8` / défaut de struct `= 2 * 8` | E0720 / compile | S-10 |
-| r6 | `xs[i]!` | PARSE (pas d'opt-out de borne) | L-03 |
-| r7 | `asm!` | PARSE (inexistant) | L-04 |
+| r4/r5 | `const MAX = 2 * 8` / struct default `= 2 * 8` | E0720 / compiles | S-10 |
+| r6 | `xs[i]!` | PARSE (no bound opt-out) | L-03 |
+| r7 | `asm!` | PARSE (nonexistent) | L-04 |
 | r8 | `outer: for … break outer;` | PARSE | S-13 |
 | f1 | `let x = if …` | PARSE | S-11 |
-| f2 | `` `hi ${n}` `` | compile, imprime `hi 42` | S-14 |
-| f3/f4 | `Future` / `Thread` sans import | compile / E0002 | S-30 |
-| y1/y2 | `Thread::run` + `join` / `Thread::create` + `run` + `join` | compilent et s'exécutent avec `! IllegalStateException` ; E0005 sans | A-02 |
+| f2 | `` `hi ${n}` `` | compiles, prints `hi 42` | S-14 |
+| f3/f4 | `Future` / `Thread` without import | compiles / E0002 | S-30 |
+| y1/y2 | `Thread::run` + `join` / `Thread::create` + `run` + `join` | compile and run with `! IllegalStateException`; E0005 without | A-02 |
 
-### 10.3 Ce qui reste `Doc` (lu, non rejoué)
+### 10.3 What remains `Doc` (read, not re-run)
 
-| Fait | Pourquoi non rejoué |
+| Fact | Why not re-run |
 |---|---|
-| Le getter `return self.buf` **fuit** effectivement (M-15) | il compile (d4) ; mesurer la fuite demande un profileur/ASAN, non disponible ici |
-| `Borrows`/`Consumes` change les inc/dec émis (M-16) | l'analyse est lue dans le code (`param_rc_convention.rs`) ; la variation IR selon les call sites n'a pas été mesurée |
-| `refcount_pair_is_net_zero` (X-06) | comportement lu dans `shared-refcount.md` ; aucun compteur d'ops IR mesuré |
-| `char` UTF-32 / coût O(n) de `charAt` (S-27) | lecture de `types.md:129,187` ; pas de mesure |
-| `@derive` sur classe générique (S-17) | `tour.md:1451` ; non rejoué |
-| L'alignement effectif d'une allocation `Shared` (L-01) | constantes lues (`MAX_CLAIMABLE_ALIGN = 16`) ; pas d'observation binaire |
+| The getter `return self.buf` **leaks** in effect (M-15) | it compiles (d4); measuring the leak needs a profiler or ASAN, not available here |
+| `Borrows`/`Consumes` changes the inc/dec emitted (M-16) | the analysis is read in the code (`param_rc_convention.rs`); the IR variation according to the call sites was not measured |
+| `refcount_pair_is_net_zero` (X-06) | behaviour read in `shared-refcount.md`; no IR op counter measured |
+| `char` UTF-32 / O(n) cost of `charAt` (S-27) | read from `types.md:129,187`; not measured |
+| `@derive` on a generic class (S-17) | `tour.md:1451`; not re-run |
+| The effective alignment of a `Shared` allocation (L-01) | constants read (`MAX_CLAIMABLE_ALIGN = 16`); no binary observation |
 
-### 10.4 Ce que le PDF ne couvre pas et que cette revue ajoute
+### 10.4 What the PDF does not cover and this review adds
 
-1. **`mut` sur struct param copie** (M‑01) : le PDF dit « mut a trois contrats » sans voir que l'un d'eux ne fait rien.
-2. **Le move type-dirigé au store** (M‑07) : absent du PDF, et c'est la source d'UAF la plus documentée du dépôt.
-3. **Le tier non forçable** (M‑13) : absent du PDF, c'est la perte de contrôle bas niveau principale.
-4. **L'inférence `Borrows`/`Consumes`** (M‑16) : absent, c'est le déterminisme de perf.
-5. **L'analyse d'atomicité aveugle aux globals** (X‑05) : absent du PDF ; requalifié en hypothèse latente après vérification (aucun global mutable n'existe).
-6. **`let` contourné par `mut self`** (M‑20) : le comportement est le modèle de capacité (la méthode porte la permission) ; c'est la phrase du tour « the only spelling that allows writes » qui est fausse.
+1. **`mut` on a struct parameter copies** (M‑01): the PDF says « mut has three contracts » without seeing that one of them does nothing.
+2. **The type-directed move at a store** (M‑07): absent from the PDF, and it is the most documented source of UAF in the repository.
+3. **The tier that cannot be forced** (M‑13): absent from the PDF, it is the main loss of low-level control.
+4. **The `Borrows`/`Consumes` inference** (M‑16): absent, it is the determinism of performance.
+5. **The atomicity analysis blind to globals** (X‑05): absent from the PDF; reclassified as a latent hypothesis after verification (no mutable global exists).
+6. **`let` bypassed by `mut self`** (M‑20): the behaviour is the capability model (the method carries the permission); it is the sentence of the tour « the only spelling that allows writes » that is false.
 
-### Points laissés ouverts (à trancher par l'auteur du langage)
+### Points left open (to be settled by the author of the language)
 
-- `mut` reste-t-il le mot du paramètre (option M‑01 recommandée), ou devient-il `inout` (plus propre, plus cassant) ?
-- Le move explicite (`move`) est-il un objectif v1, ou une dépréciation progressive ?
-- `Mutex<T>` (A‑05) : le langage doit-il posséder le verrou, ou rester sur `synchronized` + convention ?
-- `asm!` / volatile (L‑04) : Axle veut-il écrire son runtime en Axle un jour ? Si non, ces portes sont inutiles.
+- Does `mut` remain the word of the parameter (recommended M‑01 option), or does it become `inout` (cleaner, more breaking)?
+- Is the explicit move (`move`) a v1 objective, or a gradual deprecation?
+- `Mutex<T>` (A‑05): should the language own the lock, or stay on `synchronized` + convention?
+- `asm!` / volatile (L‑04): does Axle want to write its runtime in Axle one day? If not, these doors are useless.
 
 ---
 
 ## 11. Conclusion
 
-La surface d'Axle n'a pas un problème de fonctionnalités manquantes : elle a un problème de **contrats implicites**. Les trois questions qui reviennent dans chaque fiche sont toujours les mêmes :
+The surface of Axle does not have a problem of missing features: it has a problem of **implicit contracts**. The three questions that come back in every card are always the same:
 
-1. **Qui possède cette valeur ?** — aujourd'hui, la réponse dépend du type (`Shared`, `string`, buffer), du site (`store` vs appel), et d'une analyse globale (`Borrows`, tier). Elle doit être lisible sur la ligne : un mot par contrat (M‑01…M‑07).
-2. **Où cette valeur vit-elle ?** — aujourd'hui, la réponse est une analyse d'échappement non forçable, non auditables à la lecture. Elle doit être « inférée par défaut, forçable et vérifiée » (M‑13, X‑01).
-3. **Que se passe-t-il si ça échoue ?** — aujourd'hui, quatre canaux pour les bornes, deux pour l'absence, trois pour l'abort. Elle doit être « une intention, un canal » (S‑18, S‑01, M‑18).
+1. **Who owns this value?** — today the answer depends on the type (`Shared`, `string`, buffer), on the site (`store` vs call), and on a global analysis (`Borrows`, tier). It must be readable on the line: one word per contract (M‑01…M‑07).
+2. **Where does this value live?** — today the answer is a non-forceable escape analysis, not auditable at reading. It must be « inferred by default, forceable and verified » (M‑13, X‑01).
+3. **What happens if it fails?** — today, four channels for bounds, two for absence, three for abort. It must be « one intention, one channel » (S‑18, S‑01, M‑18).
 
-Les 26 constats du PDF sont réels et méritent la feuille de route qu'il propose. Cette revue ajoute la couche qui manquait : le **noyau mémoire**, les **analyses globales**, et les **syntaxes mortes** — c'est-à-dire les endroits où la propreté de la surface ne suffira pas, parce que le problème est derrière la ligne, dans ce que le compilateur infère sans le dire.
+The 26 findings of the PDF are real and deserve the roadmap it proposes. This review adds the missing layer: the **memory kernel**, the **global analyses**, and the **dead syntaxes** — that is to say the places where the cleanliness of the surface will not suffice, because the problem is behind the line, in what the compiler infers without saying so.
 
-Le critère de réussite est simple : une ligne d'Axle doit pouvoir être expliquée à un développeur venu de TypeScript **sans ouvrir la documentation**, et un fichier `.axle` doit produire le même binaire et les mêmes performances quels que soient les autres fichiers du projet. Aujourd'hui, ni l'un ni l'autre n'est vrai.
+The success criterion is simple: a line of Axle must be explainable to a developer coming from TypeScript **without opening the documentation**, and a `.axle` file must produce the same binary and the same performance whatever the other files of the project. Today, neither is true.
 
+## Limits / Uncabled
 
-
+| Item | State | Where it would plug in | Ledger |
+|---|---|---|---|
+| M-07 implicit move at a store (type-directed; `move` keyword) | Not started | HIR move classification, `transitions.md` rules | §507 |
+| M-08 `own self` refused on `Shared<T>` (hint to be made executable) | Not finished | the E0504 hint; `unshare` path | §484 |
+| M-13 forced tier (`new stack\|arena\|heap`, `arena { }`) | Not started | parser (`expressions/alloc.rs`), the escape pass short-circuit | §484, §668 |
+| M-15 getter leaking an owned field (E0519 proposal) | Not started | flow checks on `return` of a field | §509 |
+| M-16 `Borrows`/`Consumes` written, not inferred | Not started | `param_rc_convention.rs`, the parameter syntax | §508 |
+| M-17 lambda captures (steps 1 to 5) | Not started | lambda capture model | §3.5 |
+| M-18 `Never` type, `panic : Never` | Not started | the type system and the builtins | §497, §472 |
+| M-19 `mut` is not exclusive (documentation option A or `unique` option B) | Not started | parameter prefixes; the docs | §1007 |
+| X-01 `Shared::local` / `Shared::atomic` (verified per handle) | Not started | thread-locality analysis, `Shared` constructors | §487 |
+| X-02 `allocation_ctor_args` stamped before `ctor_inline` | Not finished | `moved_out.rs`, `ctor_inline` | §507 |
+| X-03 cleanup surface: one table, one ordering rule | Not started | the four cleanup mechanisms | §1012 |
+| X-04 one OOM policy for every tier | Not started | the runtime allocators | §1013 |
+| X-05 latent hypothesis of globals (record in the reference) | Not finished | `reference.md` (the hypothesis), the atomicity analysis (the trigger) | §487 |
+| X-06 elision that does not depend on future reads | Not started | `refcount_pair_is_net_zero` | §508 |
+| S-01 one structural equality, `is` for identity; aggregates (E0761) | Not finished | `hir_builder/expr/binary/cmp.rs` | §582, §1003 |
+| S-04 one spelling of control heads; the C-style `for` | Not started | the parser (`statements/`) and the formatter | §1005 |
+| S-05 `->` for the return type; one spacing rule | Not started | parser, formatter | §1005 |
+| S-07 enum backing out of the supertype list | Not started | `declarations/structs/` | §1005 |
+| S-10 one constant evaluator (`hir_builder/passes/global_const_eval.rs`, `hir_builder/type_def/field_default.rs`) | Not finished | struct and class defaults still outside `eval_const_expr` | §38 |
+| S-11 `if` as an expression | Not started | parser expression forms, the HIR | §71 |
+| S-12 iteration over a string and over a nullable | Not finished (ranges shipped in 0.24.0) | `for…of` lowering | §230 |
+| S-13 loop labels | Not started | `StatementKind::Break`, HIR, LLVM labels | §251 |
+| S-14 one interpolated literal; backtick as raw text | Not started | the lexer (`axle_lexer/src/token.rs`) | §472 |
+| S-15 reorderable labels and parameter defaults | Not started | call argument lowering | §253 |
+| S-16 recursive ADTs (automatic boxing) | Not started | enum layout, `DropEnumPayload` | §78 |
+| S-17 `@derive` on structs and enums beyond `Eq`/`Hashable`, and on generic classes | Not finished | the derive rules (`parser/src/declarations/derive/`) | §1003 |
+| S-18 one channel per intention for out-of-bounds | Not started | stdlib collections | §1004 |
+| S-19 `catch` handler as a block-expression | Not started | expression parser | §1005 |
+| S-20 `panic(msg) : Never` | Not started | builtins, the type system | §497 |
+| S-21 one annotation argument grammar | Not started | annotation parser | §1005 |
+| S-22 one code per diagnostic | Not started | `error/code.rs`, `error/msg/` | §1009 |
+| S-23 full path only for `use` | Not started | `use` resolution | §254 |
+| S-24 transparent alias or `newtype` | Not started | type alias lowering | §513 |
+| S-25 one entry point for console writes | Not started | prelude and `Console` | §1010 |
+| S-26 `.length` property against `size()` method | Not started | builtin properties, collections | §512 |
+| S-27 string iteration by code point; cost documentation | Not started | `builtin_properties.rs`, stdlib text | §994, §230 |
+| S-29 `==` calls `equals` when derived; one display name | Not started | derive and interpolation | §1003 |
+| S-30 `Thread` in the prelude | Not started | `prelude.toml` | §300 |
+| L-01 `@align(N)` and aligned allocation above 16 | Not started | annotations, the allocator | §510 |
+| L-02 `@layout` outside `extern "C"` | Not started | layout of ordinary structs | §510 |
+| L-03 local bounds opt-out | Not started | indexing | §510 |
+| L-04 inline asm, volatile, memory barriers | Not started | `unsafe` door | §510 |
+| L-05 `sizeof`/`offsetof` for any stable layout | Not started | constant expressions | §510 |
+| A-01 one statable rule for property, method, function, constructor | Not started | stdlib surface | §998 |
+| A-02 a single thread mint; `join` infallible on a valid handle | Not started | `Thread` (`concurrent/`) | §511 |
+| A-03 `await` in statement position discards a result | Not finished (no ledger entry for the statement form) | `await` checking | none (flagged) |
+| A-04 `await t.timeout(ms)` or a renamed verb | Not started | `Future` and `timeout` | §511 |
+| A-05 `Mutex<T>` owning its data; `synchronized` identity rule | Not started | concurrency lowering, stdlib | §1014 |

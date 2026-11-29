@@ -1,207 +1,142 @@
-# Contrat sema↔codegen — Layout discriminant/tag d'enum + payload
+# Contract sema↔codegen — enum tag / discriminant layout + payload
+
+> Last review: 2026-11-29
 
 **Date:** 2026-07-13
-**Lens:** CONTRAT du tag d'enum et de son payload. Sema stampe deux faits
-(la **backing** = largeur du tag, et le **discriminant** de chaque variant),
-plus les types de champs déclarés par variant ; codegen transcrit à
-l'écriture (`enum_ctor`) et à la lecture (`match_enum`). Angle neuf par
-rapport à la fiche sprint-11 TYPE_LAYOUT (qui a validé la symétrie
-écriture/lecture) : on regarde la **dualité tag-par-valeur / payload-par-index**
-au sein d'un même stamp, le **bit-pattern des discriminants signés/négatifs**,
-le **couplage d'alignement** de la ré-interprétation d'union, et la
-**politique de largeur** du const-folding des discriminants explicites.
+**Lens:** CONTRACT of the enum tag and its payload. Sema stamps two facts (the **backing** = width of the tag, and the
+**discriminant** of each variant), plus the field types declared per variant; codegen transcribes on write
+(`enum_ctor`) and on read (`match_enum`). New angle compared with the sprint-11 record TYPE_LAYOUT (which validated the
+write/read symmetry): we look at the **duality tag-by-value / payload-by-index** within one stamp, the **bit-pattern of
+signed/negative discriminants**, the **alignment coupling** of the union re-interpretation, and the **width policy** of
+the constant-folding of explicit discriminants.
 
 ---
 
-## Résumé
+## Summary
 
-Le contrat est **sain et à source unique**, comme l'avait relevé la fiche
-sprint-11. Les faits :
+The contract is **sound and single-sourced**, as the sprint-11 record had noted. The facts:
 
-1. **Sema stampe, codegen transcrit.** `backing` (défaut `i32`,
-   `enum_.rs:20,28,189-203`) et `discriminant` (explicite ou auto-incrément
-   `saturating_add`, `enum_.rs:47,69,95`) vivent sur `HirEnumVariant`
-   (`type_def.rs:164-172`). Codegen ne fait que `map(backing)` en type LLVM
-   entier (`decl_types.rs:101`) et écrit/compare la valeur `discriminant`.
-2. **La taille de l'union est calculée une seule fois, dans codegen** via
-   `TargetData` (`decl_types.rs:105-124`, `union_storage`) — sema ne suppose
-   jamais de taille (enum = type valeur, jamais routé en alloc).
-3. **Payload adressé par `variant_index`, tag comparé par `discriminant`.**
-   Les deux faits sont distincts et le couple est verrouillé par
-   `test_enum_ctor_selects_layout_by_index_not_discriminant`
-   (`enum_ctor.rs:239`, `disc=7/99`, `index=0/1`).
-4. **Écriture et lecture partagent le même dériveur de layout de variant**
-   (`variant_payload_struct`, `enum_layout.rs:35`) appelé et par `enum_ctor`
-   (`:90`) et par `match_enum` (`:70`).
-5. **Complétude gérée en amont.** Le jeu accepté s'est élargi depuis :
-   `HirProgram::is_supported_enum_payload` accepte les quatre formes
-   possédantes que `HirType::enum_payload_drop` classe — `string`, objet
-   possédé, handle `Shared`/`Weak`, tableau dynamique — relâchées par le
-   `DropEnumPayload` clé sur le tag. Restent dehors les `T[N]` statiques, les
-   tuples, les vecteurs et les enums à payload. La porte a migré de `enum_.rs`
-   vers `hir_checks/enum_payload.rs` ; discriminants dupliqués / hors-plage /
-   non-const restent rejetés (`enum_.rs`).
+1. **Sema stamps, codegen transcribes.** `backing` (default `i32`, `resolve_backing`, `enum_.rs:164`) and `discriminant`
+   (explicit or auto-incremented with `next_enum_discriminant`, `enum_.rs:85`, which saturates in `axle_common::lang`)
+   live on `HirEnumVariant` (`type_def.rs:260-271`). Codegen only does `map(backing)` into an LLVM integer type
+   (`types/decl_types.rs:268`) and writes/compares the `discriminant` value.
+2. **The size of the union is computed once, in codegen**, via `TargetData` (`types/decl_types.rs:263-289`, `enum_body`) —
+   sema never assumes a size (enum = value type, never routed to an allocation).
+3. **Payload addressed by `variant_index`, tag compared by `discriminant`.** The two facts are distinct and the pair is
+   locked by `test_enum_ctor_selects_layout_by_index_not_discriminant` (`enum_ctor.rs:229`, `disc=7/99`, `index=0/1`).
+4. **Write and read share the same variant-layout derivation** (`variant_payload_struct`, `enum_layout.rs:44`), called
+   both by `enum_ctor` (`enum_ctor.rs:84`) and by `match_enum` (`match_enum.rs:98,161`).
+5. **Completeness handled upstream.** The accepted set has widened since: `HirProgram::is_supported_enum_payload` accepts
+   the four owning forms that `HirType::enum_payload_drop` classifies — `string`, owned object, `Shared`/`Weak` handle,
+   dynamic array — released by the `DropEnumPayload` keyed on the tag. Left out: static `T[N]`, tuples, vectors and
+   enums with payloads. The gate lives in `hir_checks/types/enum_payload.rs`; duplicate / out-of-range /
+   non-const discriminants are still rejected (`enum_.rs`).
 
-Aucun **S1/S2**. Les findings sont trois **couplages implicites** vérifiés
-sains mais non cross-checkés côté codegen (S3/S4), plus une **politique de
-largeur documentée** (S4). Verdict **APPROVED**.
+No **S1/S2**. Open: **F1** (S3), a cross-check the codegen side does not make, and **F3** (S4), an alignment coupling
+that is not yet written down at its reader. **F4** (S4) is a documented width policy. Verdict **APPROVED**.
 
 ---
 
-## Matrice de couverture
+## Coverage matrix
 
-| Fait | Stampé (sema) | Écrit (codegen) | Lu (codegen) | État |
+| Fact | Stamped (sema) | Written (codegen) | Read (codegen) | State |
 |---|---|---|---|---|
-| `backing` (largeur tag) | `enum_.rs:189-203` → `type_def.rs:120` | `map(backing)` `decl_types.rs:101` | `tag.get_type()` `match_enum.rs:38` | ✅ 1 source |
-| `discriminant` (valeur tag) | `enum_.rs:69,95` → `type_def.rs:171` | `const_int(disc as u64)` `enum_ctor.rs:77` | `const_int(disc as u64)` + `EQ` `match_enum.rs:38-41` | ✅ même expr des 2 côtés |
-| `variant_index` (sélecteur payload) | nœud ctor `expr/mod.rs:139-140`, pattern `pattern.rs:87-88` | `variant_payload_struct(idx)` `enum_ctor.rs:90` | idem `match_enum.rs:70` | ✅ dériveur unique |
-| types de champs par variant | `HirTypeDef::Enum.variants[i].fields` | GEP+store `enum_ctor.rs:91-96` | GEP+load `match_enum.rs:71-88` | ✅ `enum_layout.rs:46-50` |
-| taille/align union | — (non supposée) | `abi_size/abi_alignment` `decl_types.rs:118-119` | même struct | ✅ TargetData, 1 calcul |
-| body `{iN}` vs `{iN,[KxiA]}` | ordre déclaration | `decl_types.rs:102-124` | `unwrap_enum_tag` `enum_boundary.rs:27-40` | ✅ |
+| `backing` (tag width) | `enum_.rs:116` → `type_def.rs:194` | `map(backing)` `types/decl_types.rs:268` | `downcast::expect_int(unwrap_enum_tag)` `match_enum.rs:54-60` | ✅ 1 source |
+| `discriminant` (tag value) | `enum_.rs:93` → `type_def.rs:269` | `const_exact(tag_ty, discriminant)` `enum_ctor.rs:77` | `const_bits(…, SignFill::Zeroed)` + `EQ` `match_enum.rs:58-63` | ✅ same tag bit pattern on both sides |
+| `variant_index` (payload selector) | pattern `pattern_variant.rs:122` (`HirPattern::EnumVariant`, `pattern.rs:122`) | `variant_payload_struct(idx)` `enum_ctor.rs:84` | same, `match_enum.rs:98` and `:161` | ✅ single derivation |
+| field types per variant | `HirTypeDef::Enum.variants[i].fields` | GEP+store `enum_ctor.rs:86-92` | GEP+load `match_enum.rs:70-113` (`bind_enum_payload`) | ✅ `enum_layout.rs:44-64` |
+| union size/align | — (not assumed) | `abi_size/abi_alignment` `types/decl_types.rs:285-286` | same struct | ✅ TargetData, 1 computation |
+| body `{iN}` vs `{iN,[KxiA]}` | declaration order | `types/decl_types.rs:263-289` (`enum_body`) | `unwrap_enum_tag` `aggregates/enum_tag.rs:15` | ✅ |
 
 ---
 
 ## Findings
 
-> **Revérifié le 14 septembre 2026.** F2 change de forme : les deux côtés ne
-> passent plus par la même porte (`const_exact` à l'écriture, `const_bits` à la
-> lecture, `SignFill` différents), mais la conclusion tient et le kernel
-> l'énonce (`builder/consts.rs` : « `value as u64` is the full two's-complement
-> pattern »). Ce qui reste vivant de F2 est le commentaire de
-> `stmt/drop_enum.rs`, qui affirme « sema assigns discriminants in
-> `[0, 2^width)` » là où `enum_.rs` accepte une plage signée — `Red = -1` sur un
-> backing `i32` passe.
+### [S3] F1 — Duality `variant_index` / `discriminant`: two fields of the same stamp, not cross-checked in codegen
 
+**Problem.** The pattern node carries **two** independent facts (`pattern.rs:122-123`): `discriminant` (compared with the
+tag, `match_enum.rs:58-63`) and `variant_index` (selector of the payload layout, `match_enum.rs:98` →
+`variant_payload_struct`). Codegen packs both into one `VariantSelector` (`match_pattern.rs:164-166`) without checking
+that they designate **the same** variant.
 
-### [S3] F1 — Dualité `variant_index` / `discriminant` : deux champs du même stamp, non cross-checkés en codegen
+**Why.** If a sema stamp diverged (the `discriminant` of variant A but the `variant_index` of variant B), codegen would
+compare the tag against A and read the payload with the field struct of B → **destructuring the wrong layout** (wrong
+field types, possible width mismatch on the load). The risk is low (both values are set together by the same pattern
+lowering code, `pattern_variant.rs:122`), but no assertion on the codegen side ties the two. The test locks `index ≠
+discriminant` (good), not their **mutual consistency**.
 
-**Problème.** Le nœud pattern porte **deux** faits indépendants
-(`pattern.rs:87-88`) : `discriminant` (comparé au tag,
-`match_enum.rs:38-41`) et `variant_index` (sélecteur du layout de payload,
-`match_enum.rs:70` → `variant_payload_struct`). Codegen les consomme
-séparément sans vérifier qu'ils désignent **le même** variant.
+**Fix.** Optional: on the codegen side, derive `discriminant` from `variants[variant_index].discriminant` rather than
+receiving it in parallel, so that there is a single source. Or a debug assertion linking the two. Low priority
+(intra-stamp drift).
 
-**Pourquoi.** Si un stamp sema divergeait (le `discriminant` du variant A
-mais le `variant_index` du variant B), codegen comparerait le tag contre A
-et lirait le payload avec le struct de champs de B → **destructuration du
-mauvais layout** (mauvais types de champs, potentiel mismatch de largeur au
-load). Le risque est faible (les deux valeurs sont posées ensemble par le
-même code de lowering du pattern, `pattern_lower.rs:266,294`), mais aucune
-assertion côté codegen ne lie les deux. Le test verrouille `index ≠
-discriminant` (bonne chose), pas leur **cohérence mutuelle**.
+**Ref.** `crates/0-base/axle_hir/src/pattern.rs:122-123`; `crates/3-codegen/axle_codegen/src/hir_codegen/expr/match_enum.rs:60,98`;
+`crates/3-codegen/axle_codegen/src/hir_codegen/expr/match_pattern.rs:164-166`.
 
-**Correction.** Optionnel : côté codegen, dériver `discriminant` depuis
-`variants[variant_index].discriminant` plutôt que de le recevoir en
-parallèle, pour n'avoir qu'une source. Ou une assertion debug liant les
-deux. Priorité basse (drift intra-stamp).
+### [S4] F3 — Union re-interpretation: alignment safety rests on `max_align`, an implicit invariant
 
-**Réf.** `crates/axle_hir/src/pattern.rs:87-88` ;
-`crates/axle_codegen/src/hir_codegen/expr/match_enum.rs:38-41,70`.
+**Problem.** `bind_enum_payload` GEPs the storage `[K x iA]` (index 1) then **re-interprets** it as the field struct of the
+variant (`variant_st`, `match_enum.rs:96-105`). That is safe only because the storage is aligned to
+`max_align = max(abi_alignment(variant_st))` over *all* variants (`types/decl_types.rs:274,286`) and `iA` is the integer of that
+alignment (`union_storage`, `types/union_storage.rs:18-29`). So the storage alignment dominates that of any `variant_st`.
 
-### [S4] F2 — Discriminant négatif sur backing signé : bit-pattern vérifié sain, non commenté
+**Why.** The invariant holds today (the `max` is taken over all variants). But the relation "storage alignment ≥ alignment of
+each variant" is an **implicit coupling** between two functions (`enum_body` computes `max_align`; `bind_enum_payload` does
+the re-interpreting GEP assuming sufficient alignment). A change of `union_storage` (for example forcing `i8` to compact)
+would break the safety of the re-interpreted load without any visible error.
 
-**Problème.** L'écriture (`enum_ctor.rs:77`) et la comparaison
-(`match_enum.rs:38`) utilisent toutes deux
-`const_int(discriminant as u64, false)` (sign_extend = false). Pour un
-`discriminant` négatif (`Red = -1`) sur un backing `i32`,
-`(-1_i64) as u64 = 0xFFFF…FFFF`, tronqué par `const_int` à la largeur du
-tag → `0xFFFFFFFF`.
+**Fix.** Document the coupling ("the storage is aligned to the maximum over the variants, so any `variant_st` GEP'd onto it
+is correctly aligned") at the head of `bind_enum_payload`. No code action.
 
-**Pourquoi.** Le résultat est **correct** parce que les deux côtés
-produisent exactement le même bit-pattern tronqué : l'égalité `EQ` sur les
-bits est valide indépendamment de la signedness. C'est un point **vérifié
-sain**, pas un bug. L'invariant est écrit — mais à un seul endroit,
-`aggregates/scoped_path.rs:35-37` — et ni `enum_ctor.rs:77` ni
-`match_enum.rs:38` ne le portent, alors que ce sont eux qu'un refactor naïf
-(ex. passer `sign_extend=true` d'un seul côté) casserait silencieusement. Un
-**troisième** écrivain existe désormais, `stmt/drop_enum.rs:199`, dont le code
-est symétrique donc correct, mais dont le commentaire (`:188-198`) affirme que
-« sema assigne les discriminants dans `[0, 2^width)` » — ce qui est faux :
-`enum_.rs:63` valide via `limits::fits` contre `limits::signed_range_of`
-(`:171`), donc `Red = -1` sur `i32` est accepté.
+**Ref.** `crates/3-codegen/axle_codegen/src/hir_codegen/types/decl_types.rs:274,286`;
+`crates/3-codegen/axle_codegen/src/hir_codegen/types/union_storage.rs:18-29`;
+`crates/3-codegen/axle_codegen/src/hir_codegen/expr/match_enum.rs:70-113`.
 
-**Correction.** Aucune action fonctionnelle. Éventuellement un commentaire
-d'invariant sur `enum_ctor.rs:77` / `match_enum.rs:38` notant que la
-symétrie du bit-pattern (même `const_int(_, false)` des deux côtés) est ce
-qui rend l'égalité correcte pour un discriminant signé.
+### [S4] F4 — Constant folding of explicit discriminants in i64, backing width not applied to sub-terms
 
-**Réf.** `crates/axle_codegen/src/hir_codegen/aggregates/enum_ctor.rs:77` ;
-`crates/axle_codegen/src/hir_codegen/expr/match_enum.rs:38`.
+**Problem.** `eval_const_int` evaluates **the whole** discriminant expression in `i128` (`enum_.rs:205-238`),
+then `enum_def` validates only the **final value** against the backing width (`limits::fits`, `enum_.rs:64`) before
+narrowing it once (`i64::try_from`, `enum_.rs:93`). The intermediate sub-terms are **not** reduced to the backing width.
 
-### [S4] F3 — Ré-interprétation d'union : la sûreté d'alignement repose sur `max_align`, invariant implicite
+**Why.** This is **deliberate and documented** (`enum_.rs:211-220`): the discriminant *is* the constant engraved in the tag,
+with no runtime re-evaluation, so an enum with a narrow backing whose sub-term overflows the backing but whose final value
+fits is accepted. An assumed divergence from the wrap semantics of `int_eval`. Not a drift (no runtime path re-evaluates).
+Noted for completeness.
 
-**Problème.** `bind_enum_payload` GEP la storage `[K x iA]` (index 1) puis
-la **ré-interprète** comme le struct de champs du variant (`variant_st`,
-`match_enum.rs:67-80`). C'est sûr uniquement parce que la storage est
-alignée sur `max_align = max(abi_alignment(variant_st))` sur *tous* les
-variants (`decl_types.rs:107,119`) et que `iA` est l'entier de cette
-alignement (`union_storage`, `decl_types.rs:135-140`). Donc l'alignement de
-la storage domine celui de n'importe quel `variant_st`.
+**Fix.** None. Intended behaviour and commented.
 
-**Pourquoi.** L'invariant tient aujourd'hui (le `max` est pris sur tous les
-variants). Mais la relation « alignement storage ≥ alignement de chaque
-variant » est un **couplage implicite** entre deux fonctions
-(`enum_body` calcule `max_align` ; `bind_enum_payload` fait le GEP
-ré-interprété en supposant l'alignement suffisant). Un changement de
-`union_storage` (ex. forcer `i8` pour compacter) casserait la sûreté du
-load ré-interprété sans erreur visible.
-
-**Correction.** Documenter le couplage (« la storage est alignée sur le max
-des variants, donc tout `variant_st` GEP'd dessus est correctement aligné »)
-en tête de `bind_enum_payload`. Aucune action code.
-
-**Réf.** `crates/axle_codegen/src/hir_codegen/decl_types.rs:107,119,130-143` ;
-`crates/axle_codegen/src/hir_codegen/expr/match_enum.rs:53-90`.
-
-### [S4] F4 — Const-folding des discriminants explicites en i64, largeur backing non appliquée aux sous-termes
-
-**Problème.** `eval_const_int` évalue **toute** l'expression du
-discriminant en `i128` (`enum_.rs:222-244`, le fold entier tournant en `i128`
-depuis `:47-48`), puis `enum_def` ne valide que la **valeur finale** contre la
-largeur du backing (`limits::fits`, `enum_.rs:63`) avant de la rétrécir une
-seule fois (`i64::try_from`, `:97`). Les sous-termes intermédiaires ne sont
-**pas** réduits à la largeur du backing.
-
-**Pourquoi.** C'est **délibéré et documenté** (`enum_.rs:207-221`) : le
-discriminant *est* la constante gravée dans le tag, sans ré-évaluation
-runtime, donc un enum à backing étroit dont un sous-terme déborde le backing
-mais dont la valeur finale tient est accepté. Divergence
-assumée vs la sémantique de wrap de `int_eval`. Pas un drift (aucun chemin
-runtime ne ré-évalue). Noté pour complétude.
-
-**Correction.** Aucune. Comportement voulu et commenté.
-
-**Réf.** `crates/axle_sema/src/hir_builder/type_def/enum_.rs:236-282`.
+**Ref.** `crates/2-sema/axle_sema/src/hir_builder/type_def/enum_.rs:205-238`.
 
 ---
 
-## Canaux de drift
+## Drift channels
 
-| Canal | Statut | Détail |
+| Channel | State | Detail |
 |---|---|---|
-| Tag écriture vs lecture | **Sain** | `const_int(disc as u64, false)` identique (`enum_ctor.rs:77` / `match_enum.rs:38`) ; bit-pattern symétrique même pour disc signé (F2) |
-| Layout payload écriture vs lecture | **Sain** | `variant_payload_struct(variant_index)` unique, appelé des 2 côtés (`enum_ctor.rs:90` / `match_enum.rs:70`) ; test `enum_ctor.rs:239` |
-| Taille union (sema suppose ?) | **Sain** | Calculée 1× dans codegen via `TargetData` (`decl_types.rs:105-124`) ; sema ne suppose rien (enum = valeur) |
-| `variant_index` ↔ `discriminant` cohérence | **Non cross-checké** (F1) | 2 champs du même stamp consommés séparément ; drift intra-stamp non détecté côté codegen |
-| Alignement storage ↔ variant | **Couplage implicite** (F3) | Sûr car `max_align` domine ; relation non documentée entre `enum_body` et `bind_enum_payload` |
-| Payloads non supportés | **Rejeté amont** | `is_supported_payload` (`enum_.rs:61-67,172-185`) rejette Shared/weak/array-dyn en sema → jamais en codegen |
+| Tag write vs read | **Sound** | writer `const_exact(tag_ty, discriminant)` (`enum_ctor.rs:77`), reader `const_bits(…, SignFill::Zeroed)` (`match_enum.rs:60`): both yield the same tag bit pattern, signed discriminants included |
+| Payload layout write vs read | **Sound** | `variant_payload_struct(variant_index)` single, called on both sides (`enum_ctor.rs:84` / `match_enum.rs:98`); test `enum_ctor.rs:229` |
+| Union size (does sema assume it?) | **Sound** | computed once in codegen via `TargetData` (`types/decl_types.rs:263-289`); sema assumes nothing (enum = value) |
+| `variant_index` ↔ `discriminant` consistency | **Not cross-checked** (F1) | two fields of the same stamp consumed separately; intra-stamp drift not detected on the codegen side |
+| Storage ↔ variant alignment | **Implicit coupling** (F3) | safe because `max_align` dominates; the relation between `enum_body` and `bind_enum_payload` is not documented |
+| Unsupported payloads | **Rejected upstream** | `HirProgram::is_supported_enum_payload` (`axle_hir/src/program/model/value_type.rs:198`) admits the owning forms; `hir_checks/types/enum_payload.rs` rejects a static `T[N]`, tuple, vector or payload-bearing enum before codegen |
 
 ---
 
-## Synthèse priorisée
+## Prioritised synthesis
 
-| Prio | ID | Sév. | Sujet | Action |
+| Prio | ID | Sev. | Subject | Action |
 |---|---|---|---|---|
-| 1 | F1 | S3 | `variant_index`/`discriminant` non cross-checkés en codegen | Dériver le disc depuis `variants[index]` OU assertion debug |
-| 2 | F3 | S4 | Sûreté du load ré-interprété couplée à `max_align` (implicite) | Documenter le couplage en tête de `bind_enum_payload` |
-| 3 | F2 | S4 | Bit-pattern disc signé sain mais non commenté | Commentaire d'invariant sur la symétrie `const_int(_, false)` |
-| 4 | F4 | S4 | Const-fold i128, largeur backing non appliquée aux sous-termes | Aucune (délibéré, documenté) |
+| 1 | F1 | S3 | `variant_index`/`discriminant` not cross-checked in codegen | derive the discriminant from `variants[index]`, or a debug assertion |
+| 2 | F3 | S4 | safety of the re-interpreted load coupled to `max_align` (implicit) | document the coupling at the head of `bind_enum_payload` |
+| 3 | F4 | S4 | i128 fold, backing width not applied to sub-terms | none (deliberate, documented) |
 
-**Points sains à ne pas régresser :** source unique de taille d'union
-(codegen/TargetData) ; dériveur de layout de variant partagé écriture/lecture ;
-tag comparé par valeur / payload adressé par index verrouillés par test ;
-payloads non supportés et discriminants invalides rejetés en sema avant
-codegen.
+**Healthy points not to regress:** a single source of union size (codegen / TargetData); the variant-layout derivation shared
+by write and read; tag compared by value / payload addressed by index locked by a test; unsupported payloads and invalid
+discriminants rejected in sema before codegen.
 
-**Verdict : APPROVED** (contrat à source unique, aucune re-dérivation ;
-3 couplages implicites à documenter, 0 correction fonctionnelle requise).
+**Verdict: APPROVED** (single-sourced contract, no re-derivation; 2 open items, neither a functional defect: the F1 cross-check and the F3 coupling to document).
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in | Ledger |
+|---|---|---|---|
+| `variant_index` and `discriminant` are not cross-checked in codegen (intra-stamp drift); the union alignment coupling is undocumented | Not started | `crates/3-codegen/axle_codegen/src/hir_codegen/expr/match_enum.rs`, `crates/3-codegen/axle_codegen/src/hir_codegen/types/decl_types.rs` | §897 |

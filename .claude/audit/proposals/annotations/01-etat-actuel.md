@@ -1,112 +1,108 @@
-# 01 — L'état actuel des annotations dans Axle
+# 01 — The current state of annotations in Axle
 
-> **Inventaire d'origine** : 26 juin 2026 · **Re-vérifié contre l'arbre le 9 août 2026.**
-> Les numéros de ligne de la version d'origine ont été retirés : ils avaient tous glissé,
-> et un `fichier:ligne` faux coûte plus qu'il ne situe. Les chemins de fichier, eux, sont
-> à jour. Les décomptes qui rouillent sont remplacés par la commande qui les recalcule.
+> **Original inventory**: 26 June 2026 · **Re-checked against the tree on 9 August 2026.**
+> The line numbers of the original version have been withdrawn: they had all drifted, and a wrong
+> `file:line` costs more than it locates. The file paths, for their part, are up to date. The counts that
+> go stale are replaced by the command that recomputes them.
 
-Le constat de fond est inchangé : trois mécanismes disjoints transportent le même
-concept, et aucun ne partage une ligne de code avec les autres.
+> Last review: 2026-11-29
+
+The core finding is unchanged: three disjoint mechanisms carry the same concept, and none shares a line
+of code with the others.
 
 ---
 
-## 1. Mécanisme (A) — les annotations de surface, un chemin par nom
+## 1. Mechanism (A) — surface annotations, one path per name
 
-Le modèle AST est commun, et c'est la seule chose qui l'est. Le parseur produit
-uniformément un `Annotation { name, args, span }`, attaché à `Declaration.annotations` et
-à `StructDecl` / `StructField.annotations`. À partir de là, chaque nom prend un chemin
-distinct.
+The AST model is common, and it is the only thing that is. The parser uniformly produces an
+`Annotation { name, args, span }`, attached to `Declaration.annotations` and to `StructDecl` /
+`StructField.annotations`. From there, each name takes a distinct path.
 
-**`@derive` — le bon motif.** `axle_parser/src/declarations/derive/mod.rs` tient une table
-`DERIVABLES` nom → synthétiseur : ajouter un derivable, c'est une ligne et un fichier.
-C'est exactement la forme cible — mais isolée au parseur, limitée à `@derive`, et
-désucrée immédiatement, si bien que l'annotation ne survit pas.
+**`@derive` — the right pattern.** `axle_parser/src/declarations/derive/mod.rs` keeps a table
+`DERIVABLES` from name to synthesiser: adding a derivable is one line and one file. It is exactly the
+target shape — but isolated in the parser, limited to `@derive`, and desugared immediately, so the
+annotation does not survive.
 
-**`@link_name` — comparaison de chaîne en sema.** `hir_builder/function/mod.rs` teste
-`a.name != "link_name"` sur un littéral, et sa validation du cas « présent mais
-malformé » vit dans un enum `LinkName` local à ce module. Le champ qu'elle stampe a un
-second écrivain — `hir_builder/pipeline/front.rs::stamp_crate_symbols` y pose le symbole
-mangé de crate pour toute fonction qui n'en porte pas déjà un — donc le champ ne dit pas
-d'où vient le symbole qu'il transporte.
+**`@link_name` — renamed.** At the time of the inventory, `hir_builder/function/mod.rs` tested
+`a.name != "link_name"` against a literal, and its validation of the "present but malformed" case lived
+in an enum `LinkName` local to that module. The annotation is now `@link(symbol = …)`: a `Spec` named
+`link` with `ValueShape::Fields(["symbol"])` in sema's vocabulary (`axle_sema/src/hir_builder/annotation/vocabulary.rs`, `SPECS`), read by the kernel registry (`axle_sema_kernel/src/annotation/registry.rs`),
+and the CHANGELOG records the migration (`@link_name("write")` → `@link(symbol = "write")`). The field it
+stamped had a second writer —
+`hir_builder/pipeline/exports.rs` (`SemaPipeline::stamp_crate_symbols`) sets there the crate-mangled symbol for any function
+that does not already carry one — so the field does not say where the symbol it carries comes from.
 
-**`@fast` / `@strict`, `@upsert`, `@target`, `@packed` — un résolveur chacun.**
-`hir_builder/function/fp_mode.rs` compare `a.name.as_str()` à `"fast"` / `"strict"`,
-`hir_builder/function/upsert_role.rs` à un `const UPSERT` local,
-`hir_builder/passes/target_filter.rs` à un `const TARGET_ANNOTATION` local, et
-`hir_builder/type_def/layout_decl.rs` passe par `axle_ast::has_marker` avec la constante
-`axle_ast::PACKED`. `hir_builder/function/declared.rs` réunit les deux premiers en un
-point d'appel — un embryon de registre, sans schéma, sans validation de cible, et dont
-`@link_name` est explicitement exclu (une méthode tire son symbole du mangling de classe).
+**`@fast` / `@strict`, `@upsert`, `@target`, `@packed` — one resolver each.** At the time of the
+inventory, `hir_builder/function/fp_mode.rs` compared `a.name.as_str()` to `"fast"` / `"strict"` (the file
+no longer exists; its successor is `hir_builder/function/declared.rs`, which reads `@float(…)` through the engine), `hir_builder/function/upsert_role.rs`
+compares to a local `const UPSERT`, `hir_builder/passes/target_filter.rs` to a local `const
+TARGET_ANNOTATION`, and `hir_builder/type_def/layout_decl.rs` reads `@layout(packed)` through the engine; `axle_ast::has_marker` and `axle_ast::PACKED` no longer exist. `hir_builder/function/declared.rs` gathers the first two into
+one call point. That embryo is superseded: `declared.rs::resolve` now reads every annotation-decided fact
+through the engine, with its schema in `hir_builder/annotation/vocabulary.rs` and its checks in `passes::annotation_check`.
 
-**`@vectorize` / `@unroll` — un enum recopié couche par couche.**
-`axle_common::vectorize::VectorizeHint` traverse dix-neuf fichiers (`grep -rl VectorizeHint
-crates/`), parsé, porté en champ AST, recopié en champ HIR, lu en codegen, plus une
-analyse `loop_unroll` qui en infère d'autres. Un attribut = un type plus N copies
-manuelles à travers les couches.
+**`@vectorize` / `@unroll` — an enum copied layer by layer.** `axle_common::vectorize::VectorizeHint`
+crosses twenty-three files (`git grep -l VectorizeHint crates/`), parsed, carried as an AST field, copied
+into a HIR field, read in codegen, plus a `loop_unroll` analysis which infers others. One attribute = one
+type plus N manual copies across the layers.
 
-**Tout le reste — abandonné.** La documentation dit que les noms inconnus sont « portés
-silencieusement » ; en pratique, après la conversion de fonction — qui ne lit que
-les noms qu'un résolveur épèle en dur — la `Vec<Annotation>` de la déclaration n'est ni
-relue ni stockée : elle
-tombe avec l'AST. Aucune annotation utilisateur ne survit au lowering. `@deprecated`,
-`@cfg`, `@Entity`, `@Column`, `@Test` sont des no-op invisibles.
+**Everything else — dropped.** Unknown names are refused by the annotation check (E0011, `hir_builder/annotation/report.rs`), not carried.
+A declared name is read by its resolver; the declaration's `Vec<Annotation>` is otherwise neither re-read nor
+stored: it falls with the AST. No user annotation survives
+lowering as an attribute.
 
-## 2. Mécanisme (B) — les faits compilateur, un champ chacun
+## 2. Mechanism (B) — compiler facts, one field each
 
-Les faits internes (inline, cold, pureté, terminaison, `fp_mode`, intrinsic…) sont
-conceptuellement des annotations : un nom, un fait attaché à une fonction. Chacun est un
-champ dédié de `HirFunction` — les quarante champs publics de
-`axle_hir/src/program/function.rs`, dont une quinzaine sont des sorties d'analyse — avec
-sa passe qui le stampe et son site codegen qui le lit.
+The internal facts (inline, cold, purity, termination, `fp_mode`, intrinsic…) are conceptually annotations:
+a name, a fact attached to a function. Each is a dedicated field of `HirFunction` — the fifty-six public fields
+of `axle_hir/src/program/model/function.rs`, about fifteen of which are analysis outputs — with its pass that
+stamps it and its codegen site that reads it.
 
-**Ce qui a changé depuis la campagne, et qui retire une part du grief.** Le bookkeeping
-`analyses_run` n'est plus recopié à la main : `hir_analyses/schedule.rs` est une table où
-chaque ligne déclare son label, ses `requires`, son point d'entrée et **le bit que son
-`on_ran` bascule**. L'ordre n'est plus de la prose commentée mais une donnée validée, et
-la table est exécutée par le scheduler L0 `axle_sema_kernel::pass::Pipeline`. Ajouter une
-analyse ne demande plus de penser au flip.
+**What has changed since the campaign, and which removes part of the grievance.** The `analyses_run`
+bookkeeping is no longer hand-copied: `hir_analyses/schedule.rs` is a table where each row declares its
+label, its `requires`, its entry point and **the bit that its `on_ran` flips**. The order is no longer
+commented prose but validated data, and the table is run by the L0 scheduler
+`axle_sema_kernel::pass::Pipeline`. Adding an analysis no longer requires thinking about the flip.
 
-Ce qui reste du grief, et qui est le vrai : **un fait est toujours un champ hardcodé**.
-La table dit *quand* une analyse tourne ; elle ne dit rien de *ce qu'elle stampe*. Deux
-briques voisines sont apparues et devraient être absorbées plutôt que doublées —
-`axle_hir::verdict::*` regroupe des faits jadis épars, et `Stamped<T>` porte
-`{ value, by: PassId, why: Reason }`, c'est-à-dire la provenance qu'un attribut de fait
-devrait offrir.
+What remains of the grievance, and which is the real one: **a fact is still a hard-coded field**. The table
+says *when* an analysis runs; it says nothing about *what it stamps*. Two neighbouring bricks have appeared
+and should be absorbed rather than doubled — `axle_hir::verdict::*` gathers facts once scattered, and
+`Stamped<T>` carries `{ value, by: PassId, why: Reason }`, that is, the provenance that a fact attribute
+should offer.
 
-## 3. Mécanisme (C) — les annotations de champ et de classe, inexistantes
+## 3. Mechanism (C) — field and class annotations, non-existent
 
-`HirField` porte un nom, un type, un span et une visibilité — pas d'attributs. Le variant
-`HirTypeDef::Class` n'a pas davantage de liste d'annotations. L'AST, lui, les a : elles
-sont donc parsées, validées par personne, et jetées au lowering.
+`HirField` carries a name, a type, a span and a visibility — no attributes. The variant `HirTypeDef::Class`
+has no annotation list either. The AST, for its part, has them: they are therefore parsed, validated by no
+one, and dropped at lowering.
 
-La conséquence est structurelle, pas cosmétique : il est impossible d'écrire
-`@Column("user_id") id : i64` et de retrouver `"user_id"` plus tard, parce que
-l'information n'a aucun support dans le HIR. C'est le manque le plus large vis-à-vis de ce
-que la campagne visait — voir quels champs portent quelles annotations, construire des
-objets par réflexion.
+The consequence is structural, not cosmetic: it is impossible to write `@Column("user_id") id : i64` and
+to recover `"user_id"` later, because the information has no support in the HIR. This is the widest gap
+with respect to what the campaign aimed at — seeing which fields carry which annotations, building objects
+by reflection.
 
-## 4. Les états illégaux que rien n'empêche
+## 4. The illegal states nothing prevents
 
-| # | État représentable | Conséquence |
+| # | Representable state | Consequence |
 |---|---|---|
-| I-1 | une annotation sur une cible illégale (`@vectorize` sur une `fn`) n'est rejetée que si un chemin ad hoc la regarde | une annotation utilisateur qui « ne fait rien », sans diagnostic — le pire piège d'ergonomie |
-| I-2 | la validation du `@link_name` malformé vit dans un enum local à `function/mod.rs` | non réutilisable : la prochaine annotation réinventera sa détection du malformé |
-| I-3 | un bit `analyses_run` lu avant que la passe ait tourné vaut `false`, indistinguable de « analysé et négatif » | conservatisme correct mais non typé — c'est la même polarité qui, côté `may_throw`, fait sauter un poll d'exception |
-| I-4 | la seule paire contradictoire conciliée (`@fast` + `@strict` → E0001) l'est dans un résolveur dédié, `function/fp_mode.rs`, pas dans un schéma | la prochaine paire réinventera sa détection, ou ne sera pas détectée |
-| I-5 | une annotation de champ est perdue | réflexion et ORM impossibles |
+| I-3 | a bit `analyses_run` read before the pass has run is `false`, indistinguishable from "analysed and negative" | correct conservatism but untyped — it is the same polarity which, on the `may_throw` side, skips an exception poll |
+| I-5 | a field annotation is lost | reflection and ORM impossible |
 
-Un registre les ferme par construction : la validation de cible, d'arguments et de
-conflits vit dans un schéma unique, un seul résolveur la fait tourner, et l'absence
-d'analyse devient un `Option` typé plutôt qu'un `false` ambigu.
+I-1, I-2 and I-4 are closed by the resolution engine laid on 27 September 2026 (see the README of this
+folder): the kernel `axle_sema_kernel::annotation` refuses a misplaced or unknown annotation with a typed
+`Refusal`, and gives one place to detect a malformed or contradictory pair. Their rows are withdrawn here.
 
-## 5. Ce que chaque constat coûte
+A registry closes the rest by construction: the validation of target, arguments and conflicts lives in a
+single schema, a single resolver runs it, and the absence of an analysis becomes a typed `Option` rather than
+an ambiguous `false`.
 
-| Constat | Coût aujourd'hui |
+## 5. What each finding costs
+
+| Finding | Cost today |
 |---|---|
-| un chemin par annotation | toute nouvelle annotation doit choisir lequel réinventer |
-| noms en littéraux (`"link_name"`) | une typo est silencieuse, aucune SSOT |
-| `VectorizeHint` sur dix-neuf fichiers | un hint se propage à la main de couche en couche |
-| le reste abandonné | des features utilisateur entières sont inexprimables |
-| un fait = un champ hardcodé | l'ajout touche le HIR, la passe, le lecteur codegen |
-| aucun stockage sur champ / classe | réflexion et ORM structurellement impossibles |
-| I-1…I-5 | diagnostics manquants, polarités fragiles |
+| one path per annotation | every new annotation must choose which one to reinvent |
+| names in literals (`"link_name"`) | a typo is silent, no SSOT |
+| `VectorizeHint` in twenty-three files | a hint is propagated by hand from layer to layer |
+| the rest dropped | whole user features cannot be expressed |
+| one fact = one hard-coded field | the addition touches the HIR, the pass, the codegen reader |
+| no storage on field / class | reflection and ORM structurally impossible |
+| I-3, I-5 | a fragile polarity (I-3); reflection and ORM blocked (I-5) |

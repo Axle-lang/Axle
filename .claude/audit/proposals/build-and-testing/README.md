@@ -1,18 +1,20 @@
-# `build-and-testing/` — compiler plus vite, éprouver plus fort
+# `build-and-testing/` — faster compiler, harder testing
 
-| Fichier | Objet | Statut |
+> Last review: 2026-11-29
+
+| File | Subject | Status |
 |---|---|---|
-| [`INCREMENTAL_BUILD_18_05_2026.md`](INCREMENTAL_BUILD_18_05_2026.md) | système de queries à granularité `FunctionId` (empreintes, invalidation rouge/vert, cache disque) | une **première tranche grossière existe** (`axle build --incremental`, un cache d'artefact entier) ; la granularité fine, non. Suivi ledger `§15.2` |
-| [`FUZZING_18_05_2026.md`](FUZZING_18_05_2026.md) | générateurs structurés (`ast_gen` / `hir_gen` / `ty_gen`), différentiel `-O0` contre `-O3`, scripts de triage, couverture du catalogue d'invariants | les cibles octet-à-octet et les deux oracles de kernel tournent ; les quatre pièces de ce plan, non. Suivi ledger `§15.3` |
+| [`INCREMENTAL_BUILD_18_05_2026.md`](INCREMENTAL_BUILD_18_05_2026.md) | query system at `FunctionId` granularity (fingerprints, red/green invalidation, disk cache) | a **first coarse slice exists** (`axle build --incremental`, a whole-artifact cache); the fine granularity does not. Ledger tracking `§15.2` |
+| [`FUZZING_18_05_2026.md`](FUZZING_18_05_2026.md) | structured generators (`ast_gen` / `hir_gen` / `ty_gen`), `-O0` against `-O3` differential, triage scripts, coverage of the invariant catalogue | the byte-level targets and the two kernel oracles run; the four pieces of this plan do not. Ledger tracking `§15.3` |
 
-Les deux ont des dates dans leur nom ; ils les gardent tant que le ledger les cite.
+Both have dates in their names; they keep them as long as the ledger cites them.
 
-## Ce qui les relie à `resource-audit/`
+## What links them to `resource-audit/`
 
-- Les **générateurs typés** de `FUZZING` (§1) et ceux des entrées générées de
-  [`../resource-audit/05-entrees-et-oracle.md`](../resource-audit/05-entrees-et-oracle.md) sont le
-  même besoin — construire une valeur d'un type donné. Les écrire une fois.
-- Le **différentiel `-O0` contre `-O3`** de `FUZZING` (§2) est un cousin de l'invariance des
-  compteurs de l'oracle : `calls` doit être égal à tous les niveaux.
-- Le build incrémental réduit le coût d'un balayage de tailles (un programme recompilé par taille
-  si la taille est compilée en dur ; l'évité si elle arrive par `argv`, comme le plan le propose).
+- The **typed generators** of `FUZZING` (§1) and those of the generated inputs of
+  [`../resource-audit/05-entrees-et-oracle.md`](../resource-audit/05-entrees-et-oracle.md) answer the
+  same need — build a value of a given type. Write them once.
+- The **`-O0` against `-O3` differential** of `FUZZING` (§2) is a cousin of the invariance of the
+  oracle's counters: `calls` must be equal at every level.
+- The incremental build reduces the cost of a size sweep (a program recompiled per size if the size
+  is compiled in; avoided if it arrives through `argv`, as the plan proposes).

@@ -1,49 +1,49 @@
-# Vocabulaire AST ↔ HIR : un construit, un nom
+# AST ↔ HIR vocabulary: one construct, one name
 
-> Snapshot du 11 novembre 2026. Travail à prendre : ledger `§557`.
+> Snapshot of 11 November 2026. Work to take: ledger `§557`.
+> Last review: 2026-11-29
 
-## Le constat
+## The finding
 
-L'AST nomme ses nœuds en toutes lettres ; le HIR abrège, et pas toujours de la même
-façon. Le lecteur qui suit un construit de `axle_ast` à `axle_hir` doit traduire.
+The AST names its nodes in full; the HIR abbreviates, and not always in the same way. A reader
+who follows a construct from `axle_ast` to `axle_hir` has to translate.
 
-| Construit | AST (`Expression`) | HIR (`HirExprKind`) | Écart |
+| Construct | AST (`Expression`) | HIR (`HirExprKind`) | Gap |
 |---|---|---|---|
-| accès à un champ | `FieldAccess` | `Field` | suffixe |
-| accès sûr | `SafeFieldAccess` | `SafeField` | suffixe |
-| indexation | `IndexAccess` | `Index` | suffixe |
-| appel | `FunctionCall`, `MethodCall`, `SafeMethodCall` | `Call` (cible dans `HirCallTarget`) | fusion voulue |
-| adresse | `AddressOf` | `AddrOf` | abréviation |
-| déréférencement | `Dereference` | `Deref` | abréviation |
-| affectation | `Assignment` | `Assign` | abréviation |
-| affectation composée | `CompoundAssignment` | `Compound` | le nom HIR ne dit plus « affectation » |
-| `++` / `--` | `PostIncrement`, `PreIncrement`, `PostDecrement`, `PreDecrement` | `IncDec` | fusion voulue, nom opaque |
-| partage | `Share` | `ShareOwned` | précision HIR |
-| reprise | `Unshare` | `TryUnwrapShared` | deux verbes pour un mot-clé |
-| montée d'un `Weak` | `Upgrade` | `UpgradeWeak` | précision HIR |
-| compteur | `RefcountIncrement`, `RefcountDecrement` | `RefcountInc`, `RefcountDec` | abréviation |
-| allocation | `New`, `ArenaAllocate` | `StackAlloc`, `ArenaAlloc`, `HeapAlloc`, `SharedAlloc` | le HIR porte le palier : voulu |
-| taille / décalage | `SizeOf`, `OffsetOf` | `LayoutQuery` | fusion voulue |
-| binaire | `Binary` | `ArithBinary`, `CmpBinary`, `LogicBinary`, `BitBinary`, `RangeBinary` | le HIR porte la famille : voulu |
+| field access | `FieldAccess` | `Field` | suffix |
+| safe access | `SafeFieldAccess` | `SafeField` | suffix |
+| indexing | `IndexAccess` | `Index` | suffix |
+| call | `FunctionCall`, `MethodCall`, `SafeMethodCall` | `Call` (target in `HirCallTarget`) | deliberate merge |
+| address | `AddressOf` | `AddrOf` | abbreviation |
+| dereference | `Dereference` | `Deref` | abbreviation |
+| assignment | `Assignment` | `Assign` | abbreviation |
+| compound assignment | `CompoundAssignment` | `Compound` | the HIR name no longer says “assignment” |
+| `++` / `--` | `PostIncrement`, `PreIncrement`, `PostDecrement`, `PreDecrement` | `IncDec` | deliberate merge, opaque name |
+| sharing | `Share` | `ShareOwned` | HIR precision |
+| unsharing | `Unshare` | `TryUnwrapShared` | two verbs for one keyword |
+| upgrade of a `Weak` | `Upgrade` | `UpgradeWeak` | HIR precision |
+| counter | `RefcountIncrement`, `RefcountDecrement` | `RefcountInc`, `RefcountDec` | abbreviation |
+| allocation | `New`, `ArenaAllocate` | `StackAlloc`, `ArenaAlloc`, `HeapAlloc`, `SharedAlloc` | the HIR carries the tier: deliberate |
+| size / offset | `SizeOf`, `OffsetOf` | `LayoutQuery` | deliberate merge |
+| binary | `Binary` | `ArithBinary`, `CmpBinary`, `LogicBinary`, `BitBinary`, `RangeBinary` | the HIR carries the family: deliberate |
 
-Côté statements, `Drop` (AST) devient une famille (`Free`, `FreeArray`,
+On the statement side, `Drop` (AST) becomes a family (`Free`, `FreeArray`,
 `DropOwnedObject`, `DropTraitObject`, `DropEnumPayload`, `DropArray`,
 `DropClosureEnv`, `StringFree`, `ReclaimSlot`, `StackDtor`, `MutexDestroy`,
-`CloseStdlibHandle`, `CancelFutureHandle`) où trois verbes — `Free`, `Drop`,
-`Destroy` — et deux ordres de mots (`StringFree`, `FreeArray`) désignent la même
-action : rendre ce qu'un propriétaire tenait.
+`CloseStdlibHandle`, `CancelFutureHandle`) where three verbs — `Free`, `Drop`,
+`Destroy` — and two word orders (`StringFree`, `FreeArray`) name the same action: giving back
+what an owner held.
 
-## Ce qui est un vrai écart et ce qui ne l'est pas
+## What is a real gap and what is not
 
-Une **fusion** ou une **précision** est le travail du lowering : le HIR sait le
-palier d'une allocation, la famille d'un opérateur, et que quatre formes de `++`
-sont une seule opération. Ces lignes restent.
+A **merge** or a **precision** is the job of lowering: the HIR knows the tier of an
+allocation, the family of an operator, and that four forms of `++` are one single operation.
+These lines stay.
 
-Une **abréviation** n'apporte rien et coûte une traduction (CONV-039). Ces lignes
-partent : le HIR prend le mot de l'AST, sans le suffixe `Access` que le contexte
-rend inutile des deux côtés.
+An **abbreviation** adds nothing and costs a translation (CONV-039). These lines go: the HIR
+takes the AST's word, without the `Access` suffix that the context makes useless on both sides.
 
-| Aujourd'hui | Cible, des deux côtés |
+| Today | Target, on both sides |
 |---|---|
 | `FieldAccess` / `Field` | `Field` |
 | `SafeFieldAccess` / `SafeField` | `SafeField` |
@@ -55,27 +55,33 @@ rend inutile des deux côtés.
 | `RefcountIncrement` / `RefcountInc` | `RefcountIncrement` |
 | `Unshare` / `TryUnwrapShared` | `Unshare` |
 | `Upgrade` / `UpgradeWeak` | `UpgradeWeak` |
-| `IncDec` | `Step` avec `StepDirection` et `StepPosition` |
-| `StringFree`, `FreeArray`, `MutexDestroy`, … | un verbe (`Release…`) et un ordre (`Release` + objet) |
+| `IncDec` | `Step` with `StepDirection` and `StepPosition` |
+| `StringFree`, `FreeArray`, `MutexDestroy`, … | one verb (`Release…`) and one order (`Release` + object) |
 
-## Contraintes du renommage
+## Constraints of the renaming
 
-- Les variantes HIR sont sérialisées dans le blob de la stdlib par **position**,
-  pas par nom : un renommage pur ne change pas le schéma. Un réordonnancement ou
-  une fusion, si.
-- `axle_internal_lint` dérive plusieurs listes des noms de `axle_hir`
-  (`kind-match-outside-dispatcher`, `hir-fact-call-in-codegen`) : elles suivent
-  seules. `axle_doccheck` tient les noms cités dans les pages et les commentaires :
-  elles cassent, ce qui est le filet voulu.
-- Les sorties `--emit=hir` et l'outil MCP `axle_hir` affichent ces noms ; les
-  attentes des tests qui les lisent bougent dans le même commit.
-- Un renommage par commit, le dispatcher exhaustif faisant le reste.
+- HIR variants are serialised in the stdlib blob by **position**, not by name: a pure rename
+  does not change the schema. A reordering or a merge does.
+- `axle_internal_lint` derives several lists from the names of `axle_hir`
+  (`kind-match-outside-dispatcher`, `hir-fact-call-in-codegen`): they follow on their own.
+  `axle_doccheck` holds the names cited in the pages and the comments: they break, which is the
+  intended net.
+- The `--emit=hir` outputs and the MCP tool `axle_hir` display these names; the expectations of
+  the tests that read them move in the same commit.
+- One rename per commit, the exhaustive dispatcher doing the rest.
 
-## Informations que l'AST a et que le HIR ne garde pas
+## Information the AST has and the HIR does not keep
 
-| Information | Devenir | Faut-il la garder ? |
+| Information | Fate | Should it be kept? |
 |---|---|---|
-| bloc `unsafe` | fondu dans un `Block` | non : seul sema s'en sert |
-| arguments nommés | réordonnés en positionnels | non pour codegen ; le LSP relit l'AST |
-| forme d'origine d'un nœud désucré (`for-of`, destructuration, interpolation, `?.`) | perdue | à garder le jour où une passe HIR ou un diagnostic en a besoin : une énumération `Origin` sur `HirStmt`, pas un commentaire |
-| identité d'un statement | `HirStmt` n'a pas d'id | oui : c'est la cause des tables indexées par l'id d'une condition |
+| `unsafe` block | lowered as its statements when it declares nothing, the marker only raising the unsafe depth (`hir_builder/stmt/mod.rs`, `lower_unsafe_block`) | no: only sema uses it |
+| named arguments | reordered into positional ones | no for codegen; the LSP re-reads the AST |
+| original form of a desugared node (`for-of`, destructuring, interpolation, `?.`) | lost | to keep the day an HIR pass or a diagnostic needs it: an `Origin` enumeration on `HirStmt`, not a comment |
+| identity of a statement | `HirStmt` has no id | yes: it is the cause of the tables keyed by the id of a condition |
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in | Ledger |
+|---|---|---|---|
+| Renaming of the abbreviated HIR names (the "Target" table above) | Not started | `crates/0-base/axle_hir/src/expr/mod.rs`, `crates/0-base/axle_ast/src/expression/mod.rs` | §557 |
+| `HirStmt` has no identity, and the desugared forms keep no origin mark | Not started | `crates/0-base/axle_hir/src/stmt/mod.rs` (`HirStmt`) | §882 |

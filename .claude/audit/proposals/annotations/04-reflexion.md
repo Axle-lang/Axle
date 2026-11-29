@@ -1,24 +1,27 @@
-# 04 — Réflexion compile-time & runtime à coût nul (+ ORM)
+# 04 — Compile-time and runtime reflection at zero cost (+ ORM)
 
-> **Date** : 26 juin 2026 · **Sprint** : sprint-10
-> **Objet** : comment offrir « les mêmes possibilités que Java/TypeScript » — itérer les champs et méthodes, lire quelles annotations portent quels champs, lire/écrire des champs, construire des objets ORM — **sans aucun coût à l'exécution ni alourdissement du binaire**. Pilier introduit au rapport 02, détaillé ici.
-> **Cadre consigne** : pas de feature de langage livrée ce sprint. Ce rapport **conçoit** la réflexion de sorte qu'elle soit une *addition feuille* (un handler + un builtin) une fois le moteur en place. Il prouve la propriété « zéro coût » par construction.
+> Last review: 2026-11-29
 
----
-
-## Table des matières
-
-1. Deux régimes de réflexion : statique (par défaut) vs dynamique (opt-in)
-2. Le socle déjà présent : ordre des champs + slot `__type_id`
-3. Réflexion compile-time : modèle, API, lowering
-4. Réflexion runtime opt-in : table statique clé `__type_id`
-5. ORM sans `@derive` : construire/lire des objets génériquement
-6. Garanties « zéro coût / zéro bloat » + watchdogs
-7. Frontière feature : ce qui est conçu vs ce qui est livré
+> **Date**: 26 June 2026 · **Sprint**: sprint-10
+> **Purpose**: how to offer "the same capabilities as Java/TypeScript" — iterating over fields and methods, reading which annotations carry which fields, reading and writing fields, building ORM objects — **with no runtime cost and no binary bloat**. Pillar introduced in report 02, detailed here.
+> **Brief framing**: no language feature delivered this sprint. This report **designs** reflection so that it is a *leaf addition* (one handler + one builtin) once the engine is in place. It proves the "zero cost" property by construction.
+> **Status (2026-11-29)**: nothing in this document is built; see the Limits table. The crate `axle_attr` was never created: the annotation engine is `axle_sema_kernel::annotation` (see 02 and 03).
 
 ---
 
-## 1. Deux régimes de réflexion
+## Table of contents
+
+1. Two reflection regimes: static (default) vs dynamic (opt-in)
+2. The foundation already present: field order + `__type_id` slot
+3. Compile-time reflection: model, API, lowering
+4. Opt-in runtime reflection: static table keyed by `__type_id`
+5. ORM without `@derive`: building and reading objects generically
+6. "Zero cost / zero bloat" guarantees + watchdogs
+7. Feature boundary: what is designed vs what is delivered
+
+---
+
+## 1. Two reflection regimes
 
 ```
   RÉGIME STATIQUE (défaut, 100 % des cas ORM/sérialisation typés)
@@ -44,96 +47,75 @@
   COÛT BINAIRE : une table const par type RÉELLEMENT réfléchi dynamiquement.
 ```
 
-> Le point clé : **le régime statique couvre tout l'ORM typé** (le cas dominant). La table runtime
-> n'est émise que si du code réfléchit un type derrière une indirection — et alors seulement pour
-> les types concernés. C'est l'exact « pay-for-what-you-use » demandé.
+> The key point: **the static regime covers all typed ORM** (the dominant case). The runtime table is emitted only if code reflects over a type behind an indirection, and then only for the types concerned. This is exactly the "pay for what you use" the brief asks for.
 
 ---
 
-## 2. Le socle déjà présent (rien à inventer côté layout)
+## 2. The foundation already present (nothing to invent on the layout side)
 
-L'audit (rapport 01) a confirmé deux faits **déjà vrais dans le codebase**, qui rendent la réflexion
-statique gratuite :
+The audit (report 01) confirmed two facts **already true in the codebase**, which make static reflection free:
 
-1. **Placement des champs décidé à la compilation.**
-   Sema assigne à chaque champ son slot (`hir_analyses::field_layout` → `HirProgram::field_slots`)
-   et `decl_types.rs::permute` place les types LLVM dans ces slots ; l'index utilisateur est
-   traduit à chaque accès par `ProgramCodegen::phys_field_index`. Le compilateur connaît donc, pour
-   chaque type, la suite exacte `(name, ty, slot)`. **Aucune table de layout n'est nécessaire** pour
-   itérer les champs : c'est une donnée de compilation.
+1. **Field placement decided at compile time.**
+   Sema assigns each field its slot (`hir_analyses::field_layout` → `HirProgram::field_slots`), and `decl_types.rs::permute` places the LLVM types into those slots. The user index is translated at every access by `ProgramCodegen::phys_field_index`. The compiler therefore knows, for each type, the exact sequence `(name, ty, slot)`. **No layout table is needed** to iterate over the fields: it is compile-time data.
 
-2. **Slot RTTI `__type_id : i32` déjà émis là où il compte.**
-   `decl_types.rs::body_field_types` : une classe **polymorphe** porte le slot `__type_id : i32` en
-   tête (index 0), « readable through any base/trait-typed receiver ». Une classe prouvée monomorphe
-   ne le porte pas — `ClassFacts::rtti` vaut alors `RttiLayout::Tagless`, stampé par
-   `hir_analyses::rtti_layout` — mais c'est précisément la classe qu'aucun récepteur polymorphe ne
-   peut atteindre, donc jamais une ligne de la table runtime. Le régime dynamique s'indexe ainsi sur
-   un tag qui existe déjà pour le dispatch : on ne paie pas un octet de plus pour la clé.
+2. **RTTI slot `__type_id : i32` already emitted where it matters.**
+   `decl_types.rs::body_field_types`: a **polymorphic** class carries the slot `__type_id : i32` at the head (index 0), "readable through any base- or trait-typed receiver". A class proven monomorphic does not carry it: `ClassFacts::rtti` is then `RttiLayout::Tagless`, stamped by `hir_analyses::rtti_layout`. But that is precisely the class that no polymorphic receiver can reach, and so never a row of the runtime table. The dynamic regime therefore indexes on a tag that already exists for dispatch: we pay no extra byte for the key.
 
-`phys_field_index` (codegen) compose déjà le décalage du header et la permutation de slots. La
-réflexion réutilise ce helper tel quel.
+`phys_field_index` (codegen) already composes the header offset and the slot permutation. Reflection reuses this helper as it is.
 
 ---
 
-## 3. Réflexion compile-time : modèle, API, lowering
+## 3. Compile-time reflection: model, API, lowering
 
-### 3.1 Le modèle (sema, `axle_sema::attr::reflect`)
+### 3.1 The model (sema, `axle_sema::attr::reflect`)
 
 ```rust
-// reflect/fields.rs — purement compile-time, aucune trace runtime
+// reflect/fields.rs — purely compile-time, no runtime trace
 pub struct ReflectField<'h> {
     pub name: &'h str,
     pub ty: &'h HirType,
-    pub index: u32,          // index physique (post-__type_id), prêt pour le GEP
-    pub attrs: &'h AttrSet,  // ← les annotations du champ (manque C comblé)
+    pub index: u32,          // physical index (post-__type_id), ready for the GEP
+    pub attrs: &'h AttrSet,  // ← the field's annotations (gap C filled)
 }
 
-/// Renvoie les champs d'un type DANS L'ORDRE DE DÉCLARATION (= ordre LLVM).
+/// Returns the fields of a type IN DECLARATION ORDER (= LLVM order).
 pub fn fields_of<'h>(prog: &'h HirProgram, ty: TypeId) -> Vec<ReflectField<'h>>;
 
-/// Méthodes de la classe (FunctionId + nom + signature + attrs).
+/// Methods of the class (FunctionId + name + signature + attrs).
 pub fn methods_of<'h>(prog: &'h HirProgram, ty: TypeId) -> Vec<ReflectMethod<'h>>;
 
-/// Les attributs d'un item quelconque (fn / champ / classe / param).
+/// The attributes of any item (fn / field / class / param).
 pub fn attrs_of<'h>(prog: &'h HirProgram, item: ReflectItem) -> &'h AttrSet;
 ```
 
-> Ces fonctions ne sont **que des vues** sur le HIR déjà construit. Elles n'allouent rien de durable,
-> n'émettent rien : elles servent au *lowering* des builtins de réflexion et au LSP.
+> These functions are **only views** over the HIR already built. They allocate nothing durable and emit nothing: they serve the *lowering* of the reflection builtins, and the LSP.
 
-### 3.2 L'API surface (conçue ; livrée en feature ultérieure)
+### 3.2 The API surface (designed; delivered in a later feature)
 
-> Forme idiomatique Axle : la réflexion **n'est pas** greffée sur chaque classe (les classes
-> utilisateur restent nues). C'est un **module stdlib `std::reflect`** que l'on *importe à la
-> demande* — exactement le moule `use` + appel nu de `std::text` (`parseI32`, `jsonValidate`…),
-> en `camelCase`. Le type cible entre par l'une des deux seules portes admises par le modèle :
-> un **paramètre générique** `<T>` (monomorphisé, comme `Box<T>`) ou le **type statique d'une
-> instance** passée en argument. Aucun type n'est jamais une valeur runtime.
+> Idiomatic Axle form: reflection is **not** grafted onto every class (user classes stay bare). It is a **stdlib module `std::reflect`** that one *imports on demand*: exactly the `use` + bare-call mould of `std::text` (`parseI32`, `jsonValidate`…), in `camelCase`. The target type enters through one of the only two doors the model admits: a **generic parameter** `<T>` (monomorphised, like `Box<T>`) or the **static type of an instance** passed as an argument. No type is ever a runtime value.
 
 ```axle
 use std::reflect::{getFields, fieldsOf, getField};
 
-// (a) générique — type fourni explicitement, sans instance (cas ORM « construire un T »)
+// (a) generic: type given explicitly, without an instance (the ORM "build a T" case)
 for (f of getFields<User>()) {
     print(f.name);                            // "id", "email", …
-    if (f.has(@Column)) {                     // quel champ porte quelle annotation
-        let col : string = f.attr(@Column).arg(0); // lire l'argument de l'annotation
+    if (f.has(@Column)) {                     // which field carries which annotation
+        let col : string = f.attr(@Column).arg(0); // read the annotation's argument
     }
 }
 
-// (b) instance — type inféré du type statique de l'argument (sucre, zéro générique à écrire)
+// (b) instance: type inferred from the static type of the argument (sugar, no generic to write)
 for (f of fieldsOf(user)) { write(row, f.name, f.get(user)); }
 
-// (c) champ nommé + lecture/écriture — GEP direct ; get/set opèrent sur l'instance
+// (c) named field + read/write: direct GEP; get/set operate on the instance
 let v : string = getField<User>("email").get(user);   // → load (GEP user, idx_email)
 getField<User>("email").set(user, "x@y.z");           // → store (GEP user, idx_email)
 ```
 
-> Le descripteur `f` porte des **méthodes d'instance** (`f.name`, `f.has`, `f.attr`, `f.attrOr`,
-> `f.get(obj)`, `f.set(obj, v)`) — cohérent avec `obj.method()`. Comme tout est résolu pour un `T`
-> concret, ces appels se déplient en accès directs (cf. 3.3).
+> The descriptor `f` carries **instance methods** (`f.name`, `f.has`, `f.attr`, `f.attrOr`, `f.get(obj)`, `f.set(obj, v)`), consistent with `obj.method()`. As everything is resolved for a concrete `T`, these calls unfold into direct accesses (see 3.3).
 
-### 3.3 Le lowering (sema → HIR → codegen), entièrement déroulé
+### 3.3 The lowering (sema → HIR → codegen), fully unrolled
 
 ```
   getFields<User>()             ──sema──►  liste statique [F0(id,i64,1), F1(email,Str,2), …]
@@ -144,21 +126,15 @@ getField<User>("email").set(user, "x@y.z");           // → store (GEP user, id
   f.has(@Column)                ──sema──►  bool constant (true/false) → DCE élimine la branche morte
 ```
 
-Résultat : le code généré est **identique** à une sérialisation écrite à la main, champ par champ.
-La boucle `for (f of getFields<User>())` n'existe plus dans le binaire — elle est dépliée à la
-compilation. C'est la même mécanique que les passes existantes `inline_trivial` + `const_fold` +
-`dce` (déjà dans `hir_passes/`), réutilisées, pas réinventées.
+The result: the generated code is **identical** to a serialisation written by hand, field by field. The loop `for (f of getFields<User>())` no longer exists in the binary: it is unrolled at compile time. This is the same mechanism as the existing passes `inline_trivial` + `const_fold` + `dce` (already in `hir_passes/`), reused and not reinvented.
 
 ---
 
-## 4. Réflexion runtime opt-in : table statique clé `__type_id`
+## 4. Opt-in runtime reflection: static table keyed by `__type_id`
 
-### 4.1 Quand (et seulement quand) une table est émise
+### 4.1 When (and only when) a table is emitted
 
-Une table runtime n'est émise **que** si sema détecte un site `fieldsOf(x)` où `x` est d'un type
-*non résolu statiquement* (récepteur polymorphe `dyn Entity`). Le résolveur marque
-alors les types concrets atteignables (via la `subclass_closure` **déjà calculée** par
-`hir_analyses/subclass_closure.rs`) comme `reflect_runtime_required`.
+A runtime table is emitted **only** if sema detects a `fieldsOf(x)` site where `x` has a *statically unresolved* type (polymorphic receiver `dyn Entity`). The resolver then marks the reachable concrete types (via the `subclass_closure` **already computed** by `hir_analyses/dispatch/subclass_closure.rs`) as `reflect_runtime_required`.
 
 ```
   Détection (sema)                       Émission (codegen, attr_emit/reflect_table.rs)
@@ -170,7 +146,7 @@ alors les types concrets atteignables (via la `subclass_closure` **déjà calcul
               reflect_runtime_required     // USER_FIELDS = &[FieldMeta{name:"id", off:8, attr:…}, …]
 ```
 
-### 4.2 Forme de la table
+### 4.2 Shape of the table
 
 ```
   TypeMeta  { type_id: i32, name: &str, fields: &[FieldMeta], methods: &[MethodMeta] }
@@ -178,86 +154,67 @@ alors les types concrets atteignables (via la `subclass_closure` **déjà calcul
   AttrMeta  { name: &str, args: &[AttrArgMeta] }
 ```
 
-- **Tout `const`, tout en `.rodata`** : aucune allocation, aucune relocation dynamique au-delà des
-  pointeurs statiques. Pas de `GC`, pas de pointeur géré, pas de cleanup — conforme à « aucune merde
-  mémoire ».
-- **Indexée par le `__type_id` déjà chargé** pour le dispatch : `REFLECT_TABLE[load(x.__type_id)]`.
-- **Seuls les types réellement réfléchis dynamiquement** ont une ligne. Les autres : zéro octet.
+- **All `const`, all in `.rodata`**: no allocation, no dynamic relocation beyond static pointers. No GC, no managed pointer, no cleanup: consistent with "no memory mess".
+- **Indexed by the `__type_id` already loaded** for dispatch: `REFLECT_TABLE[load(x.__type_id)]`.
+- **Only types actually reflected dynamically** have a row. The others: zero bytes.
 
-### 4.3 Pourquoi c'est sûr côté mémoire
+### 4.3 Why it is memory-safe
 
-- La table et ses sous-tables sont des `const` immuables en `.rodata` — durée de vie = programme.
-- Aucun champ n'est *déplacé* : `offset` est l'offset LLVM déjà figé par `decl_types`. La réflexion
-  *lit* la donnée existante de l'objet ; elle ne crée pas de copie ni de vue propriétaire.
-- `set_field` dynamique (si activé) écrit à `(ptr + offset)` avec un check de type-tag : un store
-  typé, pas d'`unsafe` exposé à l'utilisateur. `axle_attr` reste `#![forbid(unsafe_code)]` ; le store
-  brut vit côté runtime, déjà sous le régime `unsafe` documenté existant.
+- The table and its sub-tables are immutable `const` in `.rodata`: their lifetime is the program's.
+- No field is *moved*: `offset` is the LLVM offset already frozen by `decl_types`. Reflection *reads* the object's existing data; it creates no copy and no owning view.
+- A dynamic `set_field` (if enabled) writes at `(ptr + offset)` with a type-tag check: a typed store, no `unsafe` exposed to the user. `axle_attr` would stay `#![forbid(unsafe_code)]`; the raw store lives runtime-side, already under the existing documented `unsafe` regime.
 
 ---
 
-## 5. ORM sans `@derive` : construire / lire des objets génériquement
+## 5. ORM without `@derive`: building and reading objects generically
 
-Objectif consigne : « permettre de construire des objets ORM etc. (à part si on utilise les
-@derive) ». La réflexion **statique** répond entièrement, sans macro de dérivation :
+The brief's objective: "allow building ORM objects etc. (unless `@derive` is used)". Static reflection answers this entirely, with no derivation macro:
 
 ```axle
-// désérialisation générique d'une ligne SQL en n'importe quel type — zéro @derive
-// import à la demande ; le bound `<T: Entity>` réutilise la conformité de trait existante (E0601)
+// generic deserialisation of an SQL row into any type: zero @derive
+// on-demand import; the bound `<T: Entity>` reuses the existing trait conformance (E0601)
 use std::reflect::getFields;
 
 fn from_row<T: Entity>(row : Row) : T {
-    let obj : T = T::uninitialized();         // alloc de la taille connue de T (monomorphisée)
-    for (f of getFields<T>()) {               // déroulé compile-time (T → type concret)
-        let col : string = f.attrOr(@Column, f.name);   // @Column("x") ou défaut = nom du champ
-        f.set(obj, row.get(col));             // GEP + store direct, typé par f.ty
+    let obj : T = T::uninitialized();         // allocation of T's known (monomorphised) size
+    for (f of getFields<T>()) {               // compile-time unrolling (T → concrete type)
+        let col : string = f.attrOr(@Column, f.name);   // @Column("x") or default = field name
+        f.set(obj, row.get(col));             // GEP + store direct, typed by f.ty
     }
     return obj;
 }
 ```
 
-- `getFields<T>()` est **dépliée par sema** : `from_row<User>` devient une suite de
-  `row.get("id"); store; row.get("email"); store; …`. Monomorphisé, inliné, **identique au code
-  manuel**.
-- `@Column("user_id")` est *lu* depuis l'`AttrSet` du champ — l'information que le mécanisme (C)
-  rendait impossible (rapport 01 §3) est désormais portée par `HirField.attrs`.
-- Symétriquement, `to_row(obj)` itère `for (f of fieldsOf(obj))` et appelle `f.get(obj)`.
+- `getFields<T>()` is **unrolled by sema**: `from_row<User>` becomes a sequence `row.get("id"); store; row.get("email"); store; …`. Monomorphised, inlined, **identical to hand-written code**.
+- `@Column("user_id")` is *read* from the field's `AttrSet`: the information that mechanism (C) made impossible (report 01 §3) is now carried by `HirField.attrs`.
+- Symmetrically, `to_row(obj)` iterates `for (f of fieldsOf(obj))` and calls `f.get(obj)`.
 
-> C'est exactement la réflexion ORM de Java (`Field.set/get` + annotations `@Column`), **mais
-> entièrement résolue à la compilation** quand le type est connu — le cas ORM normal. Pas de
-> `Class.forName`, pas de coût de réflexion.
+> This is exactly Java's ORM reflection (`Field.set/get` + `@Column` annotations), but **entirely resolved at compile time** when the type is known, which is the normal ORM case. No `Class.forName`, no reflection cost.
 
 ---
 
-## 6. Garanties « zéro coût / zéro bloat » + watchdogs
+## 6. "Zero cost / zero bloat" guarantees + watchdogs
 
-| Propriété | Mécanisme | Garde-fou |
+| Property | Mechanism | Guard |
 |---|---|---|
-| Réflexion statique = 0 coût runtime | déroulage sema + GEP directs + DCE | invariant : aucun appel `getFields`/`fieldsOf`/`f.get`/`f.set` ne survit au lowering en mode `-O0` |
-| Aucune table émise sans usage dynamique | détection `reflect_runtime_required` | `tools/watchdogs/check_no_reflect_table_without_use.sh` : grep table émise ⇒ doit exister ≥1 site `fieldsOf` sur récepteur `dyn` |
-| Clé runtime gratuite | réutilise le `__type_id` que porte déjà toute classe polymorphe | aucun nouveau champ caché ; `decl_types` inchangé |
-| Pas de table de layout par défaut | offsets connus à la compilation | la table n'apparaît **que** dans le régime dynamique |
-| Aucune merde mémoire | tables `const` en `.rodata`, `axle_attr` forbid(unsafe) | `check_no_raw_ptr_outside_unsafe.sh` (existant) couvre le store dynamique |
-| Pas d'alourdissement du binaire pour le code non réflexif | `AttrSet` vide = `Vec` vide = 0 alloc ; handlers `stamp` ne tournent que sur items annotés | mesure : taille binaire des samples `compile_pass` inchangée (±0) |
+| Static reflection = 0 runtime cost | sema unrolling + direct GEPs + DCE | invariant: no call to `getFields` / `fieldsOf` / `f.get` / `f.set` survives lowering in `-O0` mode |
+| No table emitted without dynamic use | detection `reflect_runtime_required` | `tools/watchdogs/check_no_reflect_table_without_use.sh` (planned, not in the tree): grep for an emitted table ⇒ at least one `fieldsOf` site on a `dyn` receiver must exist |
+| Free runtime key | reuses the `__type_id` that every polymorphic class already carries | no new hidden field; `decl_types` unchanged |
+| No default layout table | offsets known at compile time | the table appears **only** in the dynamic regime |
+| No memory mess | `const` tables in `.rodata`, `axle_attr` forbid(unsafe) | `check_no_raw_ptr_outside_unsafe.sh` (existing) covers the dynamic store |
+| No binary bloat for non-reflective code | empty `AttrSet` = empty `Vec` = 0 allocations; `stamp` handlers run only on annotated items | measurement: binary size of the `compile_pass` samples unchanged (±0) |
 
 ---
 
-## 7. Frontière feature : dans le mandat vs hors mandat
+## 7. Feature boundary: within the mandate vs outside it
 
-| Élément | Périmètre du mandat | Justification |
+| Element | Scope of the mandate | Justification |
 |---|---|---|
-| `axle_attr` (AttrSet sur fn/champ/classe) | **dans le mandat** | consolidation : porte l'info aujourd'hui jetée |
-| Re-routage `@link_name`/`@vectorize`/`@unroll`/`@derive` via le moteur | **dans le mandat (iso-sémantique)** | aucune nouvelle surface, même comportement |
-| `reflect/{fields,methods,query}` (vues sema) | **dans le mandat** | requêtes read-only, servent au LSP + préparent la suite |
-| Module surface `std::reflect` (`getFields<T>()`, `fieldsOf(obj)`, `getField<T>(name)`) + `dyn` | **CONÇU, non activé** | feature de langage → respecte « pas de feature cette fois » |
-| Porte générique `getFields<T>()` : dépend de la monomorphisation des **fns libres génériques** | **À VALIDER** | parsable (`generic_params` existe) mais non exercée ; repli sûr = facade-classe `Reflect<T>::fields()` (réutilise la monomo de classe, éprouvée comme `Box<T>`). La porte `fieldsOf(obj)` (instance) ne dépend, elle, d'aucun générique |
-| Table runtime opt-in + `@Entity`/`@Column` | **CONÇU, non activé** | idem ; devient un handler + un builtin une fois le socle posé |
+| `axle_attr` (AttrSet on fn / field / class) | **within the mandate** | consolidation: carries information that is currently thrown away |
+| Re-routing `@link_name` / `@vectorize` / `@unroll` / `@derive` through the engine | **within the mandate (behaviour-preserving)** | no new surface, same behaviour |
+| `reflect/{fields,methods,query}` (sema views) | **within the mandate** | read-only queries, serve the LSP and prepare the rest |
+| Module surface `std::reflect` (`getFields<T>()`, `fieldsOf(obj)`, `getField<T>(name)`) + `dyn` | **DESIGNED, not enabled** | language feature → respects "no feature this time" |
+| Generic gate `getFields<T>()`: depends on the monomorphisation of **generic free functions** | **TO BE VALIDATED** | parseable (`generic_params` exists) but not exercised; safe fallback = facade class `Reflect<T>::fields()` (reuses class monomorphisation, proven like `Box<T>`). The instance gate `fieldsOf(obj)` depends on no generic |
+| Opt-in runtime table + `@Entity` / `@Column` | **DESIGNED, not enabled** | idem; becomes a handler plus a builtin once the foundation is laid |
 
-> Autrement dit : le mandat pose **tout le socle** (donnée, registre, handlers, vues réflexives) de
-> façon que la réflexion utilisateur soit, ensuite, *l'ajout d'un fichier handler et d'un builtin*,
-> sans retoucher l'architecture. La consigne « débloquer toutes les possibilités de Java/TS » est
-> satisfaite *architecturalement* ; son activation surface est une étape feature séparée et
-> explicitement bornée.
-
----
-
-*Fin du document 04. Suite : `03-arbre-appel.md`.*
+> In other words: the mandate lays **the whole foundation** (data, registry, handlers, reflective views) so that user reflection is, afterwards, *the addition of a handler file and a builtin*, without touching the architecture again. The brief "unlock all of Java's and TypeScript's capabilities" is satisfied *architecturally*; its surface activation is a separate, explicitly bounded feature step.

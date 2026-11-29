@@ -1,18 +1,14 @@
-# `types-and-contracts/` — dire ce qu'une valeur peut être, et le prouver
+# `types-and-contracts/` — saying what a value can be, and proving it
 
-| Fichier | Objet | Statut |
+> Last review: 2026-11-29
+
+| File | Object | Status |
 |---|---|---|
-| [`range-types-and-multidimensional-iteration.md`](range-types-and-multidimensional-iteration.md) | bornes dans les types primitifs, analyse numérique et relationnelle interprocédurale, `for` à pas et multidimensionnel, `Vector` / `Matrix` / `Tensor` | **proposition, rien n'est construit** ; recoupe les analyses bounds / relational existantes ; trois décisions de surface à prendre (bornes contre génériques, `for` multidimensionnel, génériques const). Suivi ledger `§485` |
-| [`refinement-contracts.md`](refinement-contracts.md) | contrats de raffinement `@requires` / `@ensures` / `@effect` / `@non_null_when` | **viable, non exécuté** — aucune surface de contrat n'existe ; la moitié *inférence* de la même machinerie existe (`axle_sema_kernel::relational`, les domaines) |
+| [`range-types-and-multidimensional-iteration.md`](range-types-and-multidimensional-iteration.md) | bounds in the primitive types, numeric and relational interprocedural analysis, stepped and multidimensional `for`, `Vector` / `Matrix` / `Tensor` | **phase 1 landed in 0.24.0** (bounded integers `i32<0..28>`, CHANGELOG 0.24.0); the rest is **proposal**, it overlaps the existing bounds and relational analyses. Three surface decisions still to take (bounds against generics, multidimensional `for`, const generics). Ledger tracking `§485` |
+| [`refinement-contracts.md`](refinement-contracts.md) | refinement contracts `@requires` / `@ensures` / `@effect` / `@non_null_when` | **viable, not executed** — no contract surface exists; the *inference* half of the same machinery exists (`axle_sema_kernel::relational`, the domains) |
 
-Les deux plans partent de la même observation : l'analyse relationnelle **infère** déjà des faits
-(`i < n ≤ size`) que l'utilisateur ne peut ni **déclarer** ni **exiger**. Le premier propose de les
-mettre dans les types, le second dans des contrats de fonction. Le choix entre les deux surfaces est
-une décision de langage, à prendre avant d'en exécuter un.
+Both plans start from the same observation: the relational analysis **infers** facts (`i < n ≤ size`) that the user can neither **declare** nor **require**. The first proposes putting them into the types, the second into function contracts. Choosing between the two surfaces is a language decision, to be taken before executing either one.
 
-## Ce qui les relie à `resource-audit/`
+## What links them to `resource-audit/`
 
-Un contrat `@requires(n <= 1000)` est exactement un `assume` permanent : il borne un symbole que
-l'analyse de coût ne sait pas borner (`UnboundedInput`). Si l'un de ces plans est exécuté,
-l'analyse de ressources n'a plus besoin de `assume` pour les fonctions qui le portent
-([`../resource-audit/03-analyse-statique.md`](../resource-audit/03-analyse-statique.md)).
+A contract `@requires(n <= 1000)` is exactly a permanent `assume`: it bounds a symbol that the cost analysis cannot bound (`UnboundedInput`). If one of these plans is executed, the resource analysis no longer needs an `assume` for the functions that carry it ([`../resource-audit/03-analyse-statique.md`](../resource-audit/03-analyse-statique.md)).

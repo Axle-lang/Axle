@@ -5,6 +5,8 @@
 > `ExpressionKind::LlvmInlineIr`, no `HirExprKind::InlineLlvm`, no codegen
 > lowerer. Every premise below is checked against the current tree.
 
+> Last review: 2026-11-29
+
 ## Context
 
 Axle stdlib functions sometimes route through libm/FFI where an LLVM
@@ -140,7 +142,7 @@ let r: f64 = unsafe {
 - New folder `hir_codegen/inline_llvm/mod.rs` — lowerer
   `fn lower(cg, inputs, body, result_ty, expr_id) -> Result<BasicValueEnum, CodegenError>`:
   1. map each `input.ty` and `result_ty` via `HirTypeMapper::map`
-     (`hir_codegen/types.rs`), reading stamped fields only. The lowerer
+     (`hir_codegen/types/table.rs`), reading stamped fields only. The lowerer
      must not reach `cg.hir` — `axle_internal_lint` `hir-read-outside-reading-surface` confines
      that to `hir_codegen/read/`;
   2. build the wrapper module text:
@@ -148,7 +150,7 @@ let r: f64 = unsafe {
      `attributes #0 = { alwaysinline nounwind }`. `<name>` is a
      **generated FFI-visible symbol**, so its factory belongs in
      `axle_common::abi::symbol` beside `spawn_thunk_name` /
-     `join_resume_name` (CONV-005), not in `labels.rs` (CONV-006, which
+     `join_resume_name` (CONV-005), not in `labels/` (CONV-006, which
      carries LLVM labels and globals). Key it on a per-module counter —
      `cg.mcg.thunk_counter` is the precedent
      (`hir_codegen/concurrency/thunk.rs`);

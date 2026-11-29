@@ -1,150 +1,107 @@
-# Contrat sema↔codegen — `inline_hint`
+# Sema ↔ codegen contract — `inline_hint`
+
+> Last review: 2026-11-29
 
 **Date:** 2026-07-13
-**Lens:** CONTRACT du champ `HirFunction::inline_hint`. Comment sema stampe
-`None`/`Hint`/`Always` (la « shape 4 » de la note perf sprint-11 : trivial ⇒
-`alwaysinline`, honoré dès -O0), et comment codegen le traduit en attribut LLVM.
-On audite : l'exhaustivité de la projection des variants, l'absence de
-re-dérivation codegen (CONV-001/028), la sûreté du défaut, et le fait que la
-garantie anti-récursion / anti-bloat vit **entièrement en sema**. Distinct de la
-fiche sprint-11 `CONTRACT_HIRFUNCTION_FIELDS` (qui ne faisait qu'effleurer
-`inline_hint` en F5). CONSOLIDATION — aucune édition.
+**Lens:** CONTRACT of the field `HirFunction::inline_hint`. How sema stamps `None`/`Hint`/`Always` (the "shape 4" of the
+sprint-11 perf note: trivial ⇒ `alwaysinline`, honoured from -O0), and how codegen translates it into an LLVM
+attribute. We audit: the exhaustiveness of the projection of the variants, the absence of codegen re-derivation
+(CONV-001/028), the safety of the default, and the fact that the anti-recursion / anti-bloat guarantee lives **entirely
+in sema**. Distinct from the sprint-11 record `CONTRACT_HIRFUNCTION_FIELDS` (which only touched `inline_hint` in F5).
+CONSOLIDATION — no edit.
 
 ---
 
-## Résumé
+## Summary
 
-Le contrat tient sur l'axe CONV-001 : **codegen ne re-inspecte jamais le corps**
-— toute la décision (`folds_into_caller`, comptage de statements, exclusion des cycles)
-vit dans la passe sema `inline_decision`. Trois observations structurent la
-fiche :
+The contract holds on the CONV-001 axis: **codegen never re-inspects the body** — the whole decision (`folds_into_caller`,
+statement counting, exclusion of cycles) lives in the sema pass `inline_decision`. One observation still open structures
+the record:
 
-1. **La projection des 3 variants est éclatée sur deux fichiers, sans garde
-   d'exhaustivité** (F1, S3). `Always` → `inline_hint::apply_if_trivial`
-   (`optimization/attrs/inline_hint.rs:29`, un `matches!`), `Hint` →
-   `fn_attrs::apply` (`optimization/attrs/fn_attrs.rs:27`, un `matches!`),
-   `None` → implicite. Un 4e variant (p.ex. un futur `Never`/`noinline`)
-   compilerait sans erreur et **perdrait silencieusement son attribut** — aucun
-   `match` exhaustif ne garde l'ensemble. Le même trou que F5 sprint-11, ré-ancré.
-2. **L'enum ne peut pas exprimer `noinline`** (F2, S4). `InlineHint`
-   (`function.rs:455-466`) est `None`/`Hint`/`Always` : le contrat est
-   unidirectionnel — on peut forcer/suggérer l'inlining, pas le supprimer.
-3. **La sûreté anti-récursion et anti-bloat est *sema-only* et invisible à
-   codegen** (F3, S3). `Always` est appliqué **inconditionnellement** à tout
-   niveau d'opt (y compris `-Oz`), et `always-inline` est dans le pipeline -O0
-   (`config.rs:103`). Le seul garde-fou contre le hard-error LLVM
-   « alwaysinline could not be inlined » (récursion) est la gate `!on_cycle`
-   dans `decide` (sema). Codegen fait confiance aveugle.
+1. **The safety against recursion is *sema-only* and invisible to codegen** (F3, S3). The only guard against the LLVM
+   hard error "alwaysinline could not be inlined" on a recursive function is the `unfoldable` gate in
+   `folds_into_caller` (sema). Codegen maps a stamped `Always` to `alwaysinline` without checking the cycle.
 
-Aucun S1/S2 : le défaut `None` est fail-safe, et la décision sema est correcte
-aujourd'hui. Les frictions sont de la dette (projection éclatée, garde sema
-sans défense en profondeur).
+No S1/S2: the `None` default is fail-safe, and the sema decision is correct today. The remaining frictions are debt
+(sema guard without defence in depth).
 
 ---
 
-## Matrice de couverture
+## Coverage matrix
 
-| Élément | Producteur (sema) | Consommateur codegen | Défaut sûr ? |
+| Element | Producer (sema) | Codegen consumer | Safe default? |
 |---|---|---|---|
-| `inline_hint: InlineHint` (`function.rs:473`) | `hir_analyses::inline_decision::run` — `f.inline_hint = decide(f, &recursive, &sizes)` | `declare.rs:73` `apply_if_trivial` + `declare.rs:77` `fn_attrs::apply` | ✅ défaut `None` = aucun attribut (LLVM décide) |
-| `Always` (≤16 stmts, non-arène, hors cycle) | `folds_into_caller` (`inline_decision.rs:133-138`) : `!is_native && !is_async && !uses_arena && !recursive.contains(id) && body.stmt_count() <= INLINE_ALWAYS_STMT_THRESHOLD` | `inline_hint.rs:29` `matches!(_, Always)` → `AttrKind::Alwaysinline` | ✅ jamais stampé sur une fn récursive (gate `recursive`) |
-| `Hint` (`inline` kw ou ≤32 stmts **après expansion**) | `decide` (`inline_decision.rs:104`) : `is_inline \|\| expanded_size(f, sizes) <= INLINE_HINT_STMT_THRESHOLD` | `fn_attrs.rs:27` `matches!(_, Hint)` → `AttrKind::Inlinehint` | ✅ hint mou, LLVM libre de refuser |
-| `None` | `is_native \|\| is_async` (early, `:96-98`) ou fall-through (`:107`) | aucun attribut | ✅ conservateur |
-| Comptage de taille | `HirBlock::stmt_count` (`stmt/mod.rs:179-192`, `HirVisit` sur `walk_hir_block`) ; `expanded_size` (`:113-118`) le corrige de ce que chaque callee `Always` replie, table calculée par `hir_analyses/inline_expansion.rs` | — | ✅ un nouveau `HirStmtKind` est compté automatiquement (CONV-028) ; fn absente de la table ⇒ repli sur son propre compte, jamais plus petit |
+| `inline_hint: InlineHint` (`crates/0-base/axle_hir/src/program/model/function.rs:274`) | `hir_analyses::dispatch::inline_decision::run` — `f.set_inline_hint(decide(f, &unfoldable, &sizes))` (`inline_decision.rs:43-51`) | `functions/declare.rs:272` `inline_hint::attr` → `earned` (`optimization/attrs/inline_hint.rs:51-60`) | ✅ default `None` = no attribute (LLVM decides) |
+| `Always` (not native, async, arena or cycle member; `@inline(always)` or ≤16 stmts) | `folds_into_caller` (`inline_decision.rs:213-226`), reached from `verdict` (`:109-162`) | `earned`: `Alwaysinline` at `-O0` or for an authored `@inline(always)`; `Inlinehint` from `-O1` for a size-derived one (`inline_hint.rs:53-55`) | ✅ never stamped on a recursive function (`unfoldable` gate) |
+| `Hint` (expanded ≤32 stmts, or a body the `Always` gates withdrew) | `verdict` (`inline_decision.rs:152`): `expanded_size(f, sizes) <= INLINE_HINT_STMT_THRESHOLD` | `earned` → `AttrKind::Inlinehint` (`inline_hint.rs:56`) | ✅ soft hint, LLVM free to refuse |
+| `None` | `is_native \|\| is_async` (early, `inline_decision.rs:110-115`) or fall-through (`:158-161`) | no attribute | ✅ conservative |
+| Size count | `HirBlock::stmt_count` (`crates/0-base/axle_hir/src/stmt/block.rs:23`); `expanded_size` (`inline_decision.rs:185-190`) corrects it by what each `Always` callee folds, table computed by `hir_analyses/shared/inline_expansion.rs` | — | ✅ a new `HirStmtKind` is counted automatically (CONV-028); a function absent from the table falls back on its own count, never a smaller one |
 
-Seuils SSOT : `INLINE_HINT_STMT_THRESHOLD = 32` (`limits.rs:157`),
-`INLINE_ALWAYS_STMT_THRESHOLD = 16` (`limits.rs:172`), tous deux dans
-`axle_common::limits`. Pipeline -O0 :
-`"always-inline,mem2reg,sroa,early-cse,simplifycfg"` (`config.rs:192`, asserté
-`:302`) — l'`Always` est **le seul** inliner qui tire à -O0.
+SSOT thresholds: `INLINE_HINT_STMT_THRESHOLD = 32` (`crates/0-base/axle_common/src/limits.rs:212`),
+`INLINE_ALWAYS_STMT_THRESHOLD = 16` (`crates/0-base/axle_common/src/limits.rs:228`), both in `axle_common::limits`.
 
 ---
 
 ## Findings
 
-> **Revérifié le 14 septembre 2026.** F1 et D1 sont partis : la projection est
-> un `match` exhaustif unique (`optimization/attrs/inline_hint.rs`), consommé une
-> fois par `functions/declare.rs` — un quatrième variant casse la compilation,
-> ce que la fiche demandait. F5 se réduit à sa moitié doc : `apply_if_trivial`
-> n'existe plus, mais `InlineHint::Always` cite encore « the `is_trivial` rule »,
-> un prédicat qui n'existe nulle part (la règle est `folds_into_caller`).
+### F3 — Anti-recursion safety 100% in sema, codegen without defence (S3)
+`inline_hint::attr` (`optimization/attrs/inline_hint.rs`) reads the stamp and the request and maps `Always` to
+`alwaysinline` only at `-O0` or for an authored `@inline(always)`. From `-O1` a size-derived `Always` is an
+`inlinehint`, so the cost model keeps the call-site decision. The bloat concern is therefore not a codegen issue; the
+growth budget that bounds the program is sema's (`inline_expansion::over_budget`).
 
+Recursion is still refused by sema alone:
+- `folds_into_caller` (`inline_decision.rs:213-226`) rejects every member of `unfoldable`. `run`
+  (`inline_decision.rs:43-51`) builds that set from `hir_analyses::shared::call_graph::recursive_functions`
+  (`call_graph.rs:35`). An authored `@inline(always)` on a cycle member falls to `Hint` in `verdict`, not `Always`.
+  Unit regression: `test_decide_inline_always_on_cycle_is_hint` (`inline_decision.rs:277`).
+- Codegen has **no** defence in depth: if a sema bug stamped `Always` on a function of the cycle, the failure would be
+  an opaque LLVM `alwaysinline` hard error, not an Axle diagnostic.
 
+**Recommendation:** document that the invariant "`Always` ⇒ non-recursive" is sema-only; consider a codegen
+`debug_assert` (invariant harness) verifying that `Always` does not land on a function of the cycle, to turn a future
+sema bug into a catchable assertion rather than an LLVM abort.
 
-### F2 — L'enum ne peut pas exprimer `noinline` (S4)
-`InlineHint` n'a pas de variant `Never`. Le contrat inline est structurellement
-unidirectionnel : sema peut forcer (`Always`) ou suggérer (`Hint`) l'inlining,
-jamais le supprimer. Ce n'est pas un bug — c'est une limite de surface — mais
-combinée à F1 elle explique pourquoi l'ajout futur d'un `Never` est un piège :
-le premier réflexe (ajouter le variant) ne suffit pas, il faut aussi ajouter le
-site de projection, que rien ne force.
+### F4 — No codegen re-derivation; fail-safe default (info, contract OK)
+Grep confirmed: `inline_hint::attr` reads only the stamp, the request and the opt level. The size detectors
+`folds_into_caller` and `expanded_size` live **only** in sema (`inline_decision.rs`), and the counting rides `HirVisit`
+(CONV-028). CONV-001 respected. The `None` default (via `#[default]`) is fail-safe: `run_on_clean_program` returns before
+`run_analyses` when `errors` is non-empty (`hir_builder/pipeline/clean_program.rs:119-127`), so every function stays
+`None` ⇒ no inline attribute ⇒ LLVM decides. No non-stamped function can become `Always` by accident.
 
-### F3 — Sûreté anti-récursion / anti-bloat 100 % sema, codegen sans défense (S3)
-`apply_if_trivial` malgré son nom **ne re-vérifie pas la trivialité** — il lit
-seulement le stamp (`matches!(f.inline_hint, Always)`), puis LLVM honore
-`alwaysinline` **inconditionnellement** à tout niveau d'opt, y compris `-Oz`
-(le `always-inline` est dans `default<Oz>`). Deux conséquences :
-- **Récursion** : une fn stampée `Always` **et** récursive ferait échouer LLVM
-  (`alwaysinline` sur un appel qui ne peut être inliné = hard-error → abort du
-  compilateur, sans diagnostic Axle). Le seul rempart est le test
-  `recursive.contains(&f.id)` de `folds_into_caller` (`inline_decision.rs:134`),
-  alimenté par `hir_analyses::call_graph::recursive_functions`
-  (`call_graph.rs:35`) — une **unique** ceinture, la seconde qu'offrait
-  l'ancien prédicat de trivialité ayant disparu avec lui. Codegen n'a **aucune**
-  défense en profondeur : si un bug sema stampait `Always` sur une fn du cycle,
-  le crash serait un abort LLVM opaque. Régression couverte côté unitaire par
-  `inline_decision.rs:221`.
-- **Bloat** : `Always` est stampé pour tout corps non-récursif, non-arène,
-  jusqu'à **16 statements**, à tout niveau d'opt. Un helper de 16 lignes appelé
-  depuis N sites est force-inliné partout même sous `-Oz`. Borné, mais le
-  budget est invisible côté codegen.
-**Reco :** documenter que l'invariant « `Always` ⇒ non-récursif » est
-sema-only ; envisager un `debug_assert` codegen (harnais invariant) vérifiant
-que `Always` n'atterrit pas sur une fn du cycle, pour transformer un futur bug
-sema en assertion attrapable plutôt qu'en abort LLVM.
-
-### F4 — Pas de re-dérivation codegen ; défaut fail-safe (info, contrat OK)
-Grep confirmé : ni `apply_if_trivial` ni `fn_attrs::apply` ne marchent le corps
-HIR — les deux détecteurs `folds_into_caller`/`body_size` vivent **uniquement** en sema
-(`inline_decision.rs`), et le comptage ride `HirVisit` (CONV-028). CONV-001
-respecté. Le défaut `None` (via `#[default]`) est fail-safe : sur le chemin
-`errors` / `for_lsp` (où `run_analyses` ne tourne pas), toute fonction reste
-`None` ⇒ aucun attribut inline ⇒ LLVM décide. Aucune fn non-stampée ne peut
-devenir `Always` par accident.
-
-### F5 — Le doc de l'enum nomme une règle `is_trivial` qui n'existe pas (S4, cosmétique)
-Le nom suggère une re-vérification de trivialité qui n'existe plus ; la fn
-applique-si-stampé. Il renvoie désormais à une notion qui n'existe **nulle part**
-dans le dépôt : le prédicat de trivialité a été remplacé par `folds_into_caller`.
-Même dette sur la doc de l'enum, `function.rs:594-595`, qui décrit encore
-`Always` par « the `is_trivial` rule ». Smell documentaire, pas fonctionnel. À
-renommer `apply_stamped_always` le jour d'un refacto.
+### F5 — The `Always` doc names an `is_trivial` rule that does not exist (S4, cosmetic)
+`crates/0-base/axle_hir/src/program/model/function_hints.rs:83-84` still describes `InlineHint::Always` as "the
+`is_trivial` rule". No such inlining rule exists: the tier is decided by `folds_into_caller` on the statement count and
+the growth budget, with no shape recognition (see the module header of `inline_decision.rs`). Documentary, not
+functional. The doc should name the real rule.
 
 ---
 
-## Canaux de drift
+## Drift channels
 
-| # | Canal | Mécanisme | Gravité | Atténuation |
+| # | Channel | Mechanism | Severity | Mitigation |
 |---|---|---|---|---|
-| D2 | `Always` honoré inconditionnel ↔ garde `!on_cycle` sema | codegen sans défense en profondeur | S3 | `decide` gate le cycle ; `folds_into_caller` rejette l'auto-récursion |
-| D3 | défaut `None` vs passe non exécutée | `run_analyses` gardé par `errors.is_empty()` ; `for_lsp` n'appelle pas codegen | (structurel) | fail-safe `None` |
+| D2 | `alwaysinline` on an authored or `-O0` `Always` ↔ sema `unfoldable` gate | codegen without defence in depth | S3 | `folds_into_caller` rejects cycle members, so an authored `@inline(always)` on a cycle member stamps `Hint` |
+| D3 | `None` default vs a pass that did not run | `run_on_clean_program` returns before `run_analyses` on any error (`clean_program.rs:119-127`) | (structural) | fail-safe `None` |
 
 ---
 
-## Synthèse
+## Synthesis
 
-- **S1/S2 :** aucun. Le stamp est correct, codegen le lit sans re-dérivation, le
-  défaut est fail-safe.
-- **S3 :** **F1** projection éclatée non-exhaustive (un futur `Never` perd son
-  attribut en silence) ; **F3** garantie anti-récursion/bloat sema-only sans
-  défense codegen (un mauvais `Always` récursif = abort LLVM opaque).
-- **S4 :** **F2** enum sans `noinline` ; **F5** `apply_if_trivial` mal nommé.
+- **S1/S2:** none. The stamp is correct, codegen reads it without re-derivation, the default is fail-safe.
+- **S3:** **F3** the anti-recursion/bloat guarantee is sema-only, without codegen defence (a wrong recursive `Always` = an
+  opaque LLVM abort).
+- **S4:** **F5** the `Always` doc names a rule that no longer exists.
 
-**Verdict :** contrat **respecté** (CONV-001/028 : codegen lit le stamp, ne
-marche jamais le corps ; comptage via `HirVisit`). Priorité de consolidation :
-unifier la projection en un `match f.inline_hint` exhaustif (ferme F1 et prépare
-`Never`), puis ajouter un harnais invariant « `Always` ∉ cycle » côté codegen
-(défense en profondeur pour F3).
+**Verdict:** contract **respected** (CONV-001/028: codegen reads the stamp, never walks the body; counting through
+`HirVisit`). Consolidation priority: a codegen invariant harness "`Always` ∉ cycle" (defence in depth for F3), and
+the doc rewrite (F5).
 
-**Confiance :** haute — enum, passe `decide`, seuils SSOT, pipeline -O0 et les
-deux sites de projection tous tracés sur le code.
+**Confidence:** high — enum, `decide` pass, SSOT thresholds, and both projection sites all traced on the code.
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in | Ledger |
+|---|---|---|---|
+| Codegen does not check that `Always` never lands on a recursive cycle (a wrong stamp aborts LLVM without an Axle diagnostic) | Not started | `crates/3-codegen/axle_codegen/src/hir_codegen/optimization/attrs/inline_hint.rs` (a `debug_assert` beside the projection) | CONTRACT-INLINE-1 (`cleanup.md`) |
+| The doc of `InlineHint::Always` names an `is_trivial` rule that no longer exists | Not started | `crates/0-base/axle_hir/src/program/model/function_hints.rs` (doc comment) | CONTRACT-INLINE-1 (`cleanup.md`) |

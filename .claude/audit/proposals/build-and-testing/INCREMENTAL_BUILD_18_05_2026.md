@@ -1,282 +1,259 @@
-# Axle — Design d'un système de build incrémental fin
+# Axle — Design of a fine-grained incremental build system
 
-> **Statut.** Design + plan d'implémentation ; le système de queries reste à construire.
-> Une **première tranche grossière existe** : `crates/6-tools/axle_cli/src/build_cache.rs`
-> (`axle build --incremental`, opt-in) — un cache d'artefact entier adressé par contenu qui
-> saute codegen + link quand rien de ce qui détermine la sortie n'a bougé. Son en-tête le
-> dit lui-même : « deliberately whole-artefact, not the per-`FunctionId` query system the
-> audit targets ». Ce document décrit la granularité fine que cette tranche n'atteint pas.
-> **Périmètre.** `axle_cli`, `axle_parser`, `axle_sema`, `axle_codegen`, `axle_hir`, interfaces `axle_runtime` / `axle_stdlib`.
-> **Date.** 18 mai 2026. Les citations `fichier.rs:ligne` ont glissé depuis ; les chemins de fichier, eux, sont à jour.
-> **Hypothèse forte.** Le compilateur reste mono-binaire (`axle build foo.axle` → `foo.exe`). L'incrémentalité opère **dans** une invocation (workspace LSP qui reste vivant, mode `--watch`) **et entre** invocations (cache disque `target/.axle-db/`).
+> **Status.** Design and implementation plan; the query system is still to be built.
+> A **first coarse slice exists**: `crates/6-tools/axle_cli/src/build_cache.rs`
+> (`axle build --incremental`, opt-in) — a content-addressed cache of the whole artefact that skips codegen + link when nothing that determines the output has moved. Its header says so itself: "deliberately whole-artefact, not per-`FunctionId`". This document describes the fine granularity that this slice does not reach.
+> **Scope.** `axle_cli`, `axle_parser`, `axle_sema`, `axle_codegen`, `axle_hir`, interfaces `axle_runtime` / `axle_stdlib`.
+> **Date.** 18 May 2026. The `file.rs:line` citations have drifted since. Several paths named in the body no longer exist (`axle_db`, the `queries/` folders, `hir_passes/transforms_schedule/`, the `.claude/docs/incremental/` and `sema/` pages, `tests/incremental/`); the body still names them as the plan's targets.
+> **Strong hypothesis.** The compiler remains a single binary (`axle build foo.axle` → `foo.exe`). Incrementality operates **within** one invocation (a live LSP workspace, a `--watch` mode) **and between** invocations (an on-disk cache under `target/.axle-db/`).
+
+> Last review: 2026-11-29
 
 ---
 
-## §0. Préambule
+## §0. Preamble
 
-### 0.1 Sources lues
+### 0.1 Sources read
 
-Dans l'ordre de pertinence pour ce design :
+In order of relevance to this design:
 
 - **Architecture/pipeline.**
   - `.claude/docs/overview/{philosophy,pipeline,crate-layout}.md`
   - `.claude/docs/sema/pipeline/{overview,pre-passes,config}.md`
   - `.claude/docs/sema/lowering/{ast-to-hir-contract,lower-ctx,type-resolution,stdlib-class-synthesis,int-eval}.md`
 - **Code pipeline.**
-  - `crates/6-tools/axle_cli/src/pipeline/{mod,front,emit,workspace}.rs` — orchestrateur (`front::run_analysis_pipeline`, `emit::compile_emit_with_opts`, `workspace::compile_workspace_emit`)
-  - `crates/2-sema/axle_sema/src/lib.rs` + `crates/2-sema/axle_sema/src/hir_builder/mod.rs` — entrées `analyze_with_opts` / `analyze_workspace` + `build_with_ctx`, l'orchestration de phases vivant dans `hir_builder/pipeline/orchestrate.rs`
+  - `crates/6-tools/axle_cli/src/pipeline/{mod,front,emit,workspace}.rs` — orchestrator (`front::run_analysis_pipeline`, `emit::compile_emit_with_opts`, `workspace::compile_workspace_emit`)
+  - `crates/2-sema/axle_sema/src/lib.rs` + `crates/2-sema/axle_sema/src/hir_builder/mod.rs` — entry points `analyze_with_opts` / `analyze_workspace` + `build_with_ctx`, the phase orchestration living in `hir_builder/pipeline/orchestrate.rs`
   - `crates/2-sema/axle_sema/src/hir_builder/passes/` (`preregister_ids`, `preregister_signatures`, `lower_decls`)
-  - `crates/2-sema/axle_sema/src/hir_analyses/` (`may_throw`, `tail_call`, `purity`, `termination`, `arena_usage`, … et la table `schedule.rs`)
+  - `crates/2-sema/axle_sema/src/hir_analyses/` (`may_throw`, `tail_call`, `purity`, `termination`, `arena_usage`, … and the table `schedule.rs`)
   - `crates/2-sema/axle_sema/src/hir_passes/{pipeline.rs,transforms_schedule/}`
   - `crates/2-sema/axle_sema/src/hir_builder/tables/mod.rs` (`IdTable`, `freeze()`)
   - `crates/2-sema/axle_sema/src/hir_builder/ctx/{lower_ctx,function_ctx,snapshot}.rs`
-  - `crates/0-base/axle_hir/src/query/span_index.rs` (`SpanIndex`, consommée par le LSP)
+  - `crates/0-base/axle_hir/src/query/span_index.rs` (`SpanIndex`, consumed by the LSP)
   - `crates/3-codegen/axle_codegen/src/compiler/emit.rs` — `Compiler::compile_hir_to_{ir_str,binary,bitcode,asm,object}`
-  - `crates/3-codegen/axle_codegen/src/hir_codegen/{mod,ctx/program_codegen}.rs` — `ProgramCodegen::compile` 3-pass
+  - `crates/3-codegen/axle_codegen/src/hir_codegen/{mod,ctx/program_codegen}.rs` — `ProgramCodegen::compile`, the 3-pass
   - `crates/3-codegen/axle_codegen/src/hir_codegen/functions/{declare,emit_body}.rs`
   - `crates/0-base/axle_hir/src/{lib,ids}.rs` + `program/mod.rs`
-  - `crates/1-frontend/axle_parser/src/lib.rs` (entrée `parse`)
+  - `crates/1-frontend/axle_parser/src/lib.rs` (entry `parse`)
   - `crates/6-tools/axle_lsp/src/{analysis,server,document}.rs` — `analyze_once`, `last_good_analysis`
   - `crates/6-tools/axle_lsp/src/stdlib.rs`
-- **Audits / roadmap / règles.**
-  - `.claude/roadmap/README.md` (intégral, §7 LSP Phase 5 + §10 maintenance)
+- **Audits / roadmap / rules.**
+  - `.claude/roadmap/README.md` (in full, §7 LSP Phase 5 + §10 maintenance)
   - `.claude/roadmap/lsp-roadmap.md`
   - the sprint-02 sema/codegen, hir_builder↔codegen, and perf audits (git history)
-  - `.claude/rules/CONVENTIONS.md` (CONV-001…038, contraintes Result/Option, no-unwrap, etc.) et `ARCHITECTURE.md` (R-01…R-09)
-- **`Cargo.toml`** workspace (22 membres, plus les deux crates fuzz exclus).
-- **Tooling.** `tools/watchdogs/check_layers.sh`, `tools/watchdogs/check_no_debug_format_in_diag.sh`, `tools/watchdogs/check_no_dummy_span.sh`.
+  - `.claude/rules/CONVENTIONS.md` (CONV-001…038, Result/Option constraints, no-unwrap, etc.) and `ARCHITECTURE.md` (R-01…R-09)
+- **`Cargo.toml`** workspace (27 members, `Cargo.toml` L3-L31, plus the two excluded fuzz crates).
+- **Tooling.** `tools/watchdogs/check_layers.sh`. The diagnostic-message rules (CONV-009, CONV-024) are held by `axle_internal_lint`, not by watchdog scripts (`.claude/rules/CONVENTIONS.md`).
 
-### 0.2 État actuel — full rebuild systématique
+### 0.2 Current state — systematic full rebuild
 
-Le pipeline `axle_cli::pipeline` recompile **tout** à chaque invocation (hors `--incremental`, cf. point 4) :
+The `axle_cli::pipeline` recompiles **everything** on every invocation (except `--incremental`, see point 4):
 
 ```
 source : &str ──► tokenize_with_source ──► axle_parser::parse ──► axle_sema::analyze_with_opts ──► axle_codegen::Compiler::compile_hir_to_binary ──► lld
                   (full file)               (full Program)         (full HirProgram, 6 phases)    (full LLVM Module, 3 pass)        (full link)
 ```
 
-La seule incrémentalité à grain fin est absente. Ce qui existe :
+No fine-grained incrementality exists. What does exist:
 
-1. **`OnceLock` sur `stdlib_metadata()`** dans `axle_cli/src/pipeline/mod.rs` (`static CELL`) — déserialise `STDLIB_METADATA` une fois par processus. Persistant entre les compilations d'un même `axle build --watch` si un tel mode existait ; aujourd'hui le processus quitte après chaque invocation.
-2. **`Document::last_good_analysis`** (`axle_lsp/src/document.rs:49`) — garde le dernier `Analysis` réussi pour servir hover/completion pendant que l'utilisateur tape du code invalide. **Ce n'est pas un cache**, c'est un fallback ; chaque keystroke (après le debounce `dispatch.rs::DEBOUNCE_MS` = 150 ms) re-run `analyze_once` complet.
-3. **Codegen LLVM bitcode embedded** dans `axle_stdlib` — la stdlib est pré-compilée à build time du compilateur, linkée au user binary via `axle_codegen::binary`. C'est un cache **inter-build du compilateur**, pas inter-build de l'utilisateur.
+1. **`OnceLock` on `stdlib_metadata()`** in `axle_cli/src/pipeline/mod.rs` (`static CELL`, L181-L182) — deserialises, once per process, the merge of `axle_stdlib::STDLIB_METADATA` and `axle_runtime::RUNTIME_METADATA` (`pipeline/mod.rs:171-202`). It would persist across the compilations of an `axle build --watch` run if such a mode existed; today the process exits after each invocation (no `--watch` flag exists in `cli_args.rs`).
+2. **`Document::last_good_analysis`** (`axle_lsp/src/document.rs:70`) — keeps the last successful `Analysis` so that hover/completion keep working while the user types invalid code. **This is not a cache**, it is a fallback; every keystroke (after the debounce `dispatch.rs::DEBOUNCE_MS` = 150 ms, `dispatch.rs:19`) re-runs the full `analyze_once` (`axle_lsp/src/analysis.rs:64`).
+3. **Codegen LLVM bitcode embedded** in `axle_stdlib` — the standard library is precompiled at build time of the compiler and linked into the user binary via `axle_codegen::binary`. It is a cache **between builds of the compiler**, not between builds of the user.
 
-4. **Cache d'artefact entier** — `axle_cli/src/build_cache.rs`, derrière `axle build
-   --incremental` (opt-in, `cli_args.rs:166`). La clé plie la source résolue, le chemin
-   d'entrée et de sortie, le genre d'`--emit`, chaque option qui affecte codegen, le
-   `STDLIB_SOURCE_FINGERPRINT` et le mtime de l'exécutable compilateur lui-même. Il saute
-   codegen + `lld` sur un rebuild no-op, et ne peut que provoquer une reconstruction
-   inutile, jamais servir un artefact périmé. C'est du tout-ou-rien : un caractère changé
-   dans n'importe quelle fonction rebuild tout.
+4. **Whole-artefact cache** — `axle_cli/src/build_cache.rs`, behind `axle build
+   --incremental` (opt-in, `cli_args.rs:217`). The key folds in the resolved source, the input and output paths, the `--emit` kind, every option that affects codegen, the `STDLIB_SOURCE_FINGERPRINT` (`axle_stdlib/src/lib.rs:67`) and the mtime of the compiler executable itself. It skips codegen + `lld` on a no-op rebuild, and can only cause an unnecessary rebuild, never serve a stale artefact. It is all-or-nothing: one changed character in any function rebuilds everything.
 
-Pas de cache AST, pas de cache HIR, pas de cache LLVM IR utilisateur, pas de cache
-d'analyses — c'est-à-dire aucune granularité en-deçà de l'artefact. Le compilateur reste
-*batch* à l'intérieur d'un build.
+There is no AST cache, no HIR cache, no user LLVM IR cache, no analysis cache — that is, no granularity below the artefact. The compiler stays *batch* inside a build.
 
-### 0.3 Mesures de baseline
+### 0.3 Baseline measurements
 
-> **`axle build --timings` existe** (`axle_common::Profiler`) et imprime le coût
-> par phase. Le tableau ci-dessous est antérieur : ses chiffres sont **estimés**
-> à partir de la taille du code et d'autres compilateurs, jamais mesurés ici.
-> **Prendre une vraie lecture avant de dimensionner quoi que ce soit dessus** —
-> l'étage 7 en particulier est dimensionné par ce tableau.
+> **`axle build --timings` exists** (`axle_common::Profiler`) and prints the cost per phase (`cli_args.rs:140`). The table below predates it: its figures are **estimated** from the size of the code and from other compilers, never measured here. **Take a real reading before sizing anything on it** — stage 7 in particular is sized by this table.
 
-Les ordres de grandeur ci-dessous sont estimés à partir de la taille du code
-(lignes Rust, complexité des passes) et de la connaissance des compilateurs
-Rust/clang similaires :
+The orders of magnitude below are estimated from the size of the code (Rust lines, pass complexity) and from knowledge of similar Rust/clang compilers:
 
-| Phase | Coût relatif (mono-fichier ~1 kLOC) | Cible incrémentale réaliste |
+| Phase | Relative cost (single file ~1 kLOC) | Realistic incremental target |
 |---|---:|---:|
-| Tokenize | ~1 % | inchangé (file-level cache trivial) |
-| Parse | ~5 % | inchangé |
-| Sema pre-passes (3 visiteurs) | ~10 % | cache function-level |
-| Sema transforms (Phase A+B) | ~5 % | cache function-level |
-| Sema checks (5 walkers) | ~10 % | cache function-level |
-| Sema analyses (10 passes) | ~10 % | cache function-level pour passes locales, fixpoint mémoïsé pour passes globales (may_throw) |
-| Codegen 3-pass | ~25 % | cache LLVM function-level + bitcode |
-| **LLVM opt + emit** (`run_passes("default<O…>")` + `write_to_file`) | ~30 % | **gain attendu prioritaire** : éviter de re-lancer LLVM sur les fonctions inchangées |
-| **lld** | ~5 % | toujours nécessaire mais court |
+| Tokenize | ~1 % | unchanged (file-level cache trivial) |
+| Parse | ~5 % | unchanged |
+| Sema pre-passes (3 visitors) | ~10 % | function-level cache |
+| Sema transforms (Phase A+B) | ~5 % | function-level cache |
+| Sema checks (5 walkers) | ~10 % | function-level cache |
+| Sema analyses (10 passes) | ~10 % | function-level cache for local passes, memoised fixpoint for global passes (may_throw) |
+| Codegen 3-pass | ~25 % | function-level LLVM cache + bitcode |
+| **LLVM opt + emit** (`run_passes("default<O…>")` + `write_to_file`) | ~30 % | **priority expected gain**: avoid re-running LLVM on unchanged functions |
+| **lld** | ~5 % | still necessary but short |
 
-**Hypothèses de gain** :
+**Gain assumptions**:
 
-- **Edit trivial** (ajouter une ligne `let x = 1;` dans **une** fonction sur 100) : passer de 100 % du temps à **~5 %** (parse + sema d'une seule fn + codegen + opt d'une seule fn + relink complet).
-- **No-op rebuild** (rien n'a changé) : passer à **~1-2 %** (verif fingerprints + relink éventuel — idéalement skip total via fingerprint du binaire final).
-- **Edit signature publique** (changement d'API d'une fn appelée par 50 autres) : ~30 % du temps (les 51 fonctions doivent re-passer codegen + LLVM opt).
-- **Worst case** (édit du fichier `main.axle` racine ou de la stdlib) : ~100 % — c'est par construction un full rebuild, on ne peut pas mieux.
+- **Trivial edit** (add a line `let x = 1;` in **one** function out of 100): from 100 % of the time to **~5 %** (parse + sema of one fn + codegen + opt of one fn + full relink).
+- **No-op rebuild** (nothing changed): down to **~1-2 %** (fingerprint check + possible relink — ideally a full skip through the fingerprint of the final binary).
+- **Public signature edit** (API change of a fn called by 50 others): ~30 % of the time (the 51 functions must re-run codegen + LLVM opt).
+- **Worst case** (edit of the root `main.axle` or of the standard library): ~100 % — by construction a full rebuild, nothing better is possible.
 
-### 0.4 Note sur la portée "multi-fichier"
+### 0.4 Note on the "multi-file" scope
 
-`axle_ast::Program` est toujours l'unité d'un fichier — `{ declarations, span, link_libs }`
-(`crates/0-base/axle_ast/src/program.rs:6`) — mais le **workspace multi-crate existe
-au-dessus** : `axle_project` lit un manifeste `axle.toml`, `axle_cli/src/pipeline/workspace.rs`
-compile N `axle_project::CrateUnit` en un seul `HirProgram` via
-`axle_sema::analyze_workspace`, chaque crate portant son `CrateId` et son `SourceId` dans
-une `SourceMap` unique, et `pipeline/front.rs` fusionne les modules frères d'un même crate
-avant l'analyse.
+`axle_ast::Program` is still the unit of one file — `{ declarations, span }` (`crates/0-base/axle_ast/src/program.rs:12`) — but the **multi-crate workspace exists above it**: `axle_project` reads an `axle.toml` manifest, `axle_cli/src/pipeline/workspace.rs` compiles N `axle_project::CrateUnit` into a single `HirProgram` via `axle_sema::analyze_workspace`, each crate carrying its `CrateId` and its `SourceId` in one shared `SourceMap` (`crates/0-base/axle_diagnostics/src/source.rs:85`), and `pipeline/front.rs` merges the sibling modules of one crate before analysis.
 
-L'incrémentalité **file-level** a donc déjà un sens utilisateur : les unités de cache sont
-le module et le crate, pas seulement la cible passée en ligne de commande. Le query system
-reste conçu pour les deux — la clef `SourceId` est polymorphique — mais l'« interprétation
-forte » n'est plus un préalable à obtenir : elle est là.
+File-level incrementality therefore already has a user meaning: the cache units are the module and the crate, not only the target passed on the command line. The query system remains designed for both — the `SourceId` key is polymorphic — but the "strong" interpretation no longer has to be obtained first: it is there.
 
 ---
+## §1. Audit of current incrementability
 
-## §1. Audit de l'incrémentabilité actuelle
+### 1.1 Overview by phase
 
-### 1.1 Vue d'ensemble par phase
-
-| Phase | Granularité naturelle | Bloquant à l'incrémental | Effort de levée |
+| Phase | Natural granularity | Blocker to incrementality | Effort to lift |
 |---|---|---|---|
-| Lex | file-level | aucun | trivial |
-| Parse | file-level | aucun | trivial |
-| Pre-pass 1 — `preregister_ids` | **program-level (Vec<Decl>)** | alloue `FunctionId` / `TypeId` séquentiels depuis `program.functions.len()` | refactor IDs |
-| Pre-pass 2 — `preregister_signatures` | program-level | dépend de l'IdTable peuplée par pré-pass 1 | dérive du précédent |
-| Pre-pass 3 — `lower_decls` | function-level (en théorie) | `LowerCtx` porte le `HirProgram` entier, l'allocation de `HirNodeId` (`node_ids: NodeIdAllocator`) est globale | séparer le programme de l'expression dans `LowerCtx` (B-02) |
-| Transforms pre-check (`const_fold`, `escape::promote_stack_allocations`, idiomes) | function-level | mute `HirProgram` directement, mais sans cross-fn dépendance autre que la signature | facile |
-| Checks bloquants (`ownership`, `exception_check`, `flow`, `return_type`, `range_check`, `double_await`, `unsupported_features`) | function-level pure-read | aucun écrit après ce stade ; lit la signature des callees pour `exception_check` | facile |
-| Transforms post-check (`inline_trivial`, `dce`, `strength_reduce`, `slot_class`, `monotonic_break`, `uninit_alloc`) | function-level (sauf `inline_trivial` qui lit les bodies des callees) | dépendance inter-fonction explicite | tractable |
-| Analyses lecture-seule (`may_throw`, `tail_call`, `purity`, `termination`, `arena_usage`, `ctor_init`, `loop_shape`, `main_signature`, `param_abi_attrs`, `inline_decision`) | mixte : function-local pour 8/10, fixpoint module-level pour `may_throw` et indirectement `tail_call` | fixpoint sur call-graph | mémoïsation fixpoint dédiée |
-| Codegen pass 1 — `decl_types` | program-level | itère `hir.types` séquentiellement, alimente `mcg.type_mapper` | facile : type-level caching |
-| Codegen pass 2 — `functions::declare` | program-level mais shape function-level | écrit `mcg.functions[fid.0]` indexé par `FunctionId` | l'index pivot doit être stable cross-edit |
-| Codegen pass 3 — `functions::emit_body` | **function-level pur** | `emit_body(self, i, f)` est strictement function-local ; lit le module pour les helpers runtime déclarés lazily | **point d'incrémentalité le plus immédiat** |
-| LLVM opt (`module.run_passes`) | module-level | passe sur tout le `Module` LLVM en bloc | granularité gérable via per-function bitcode caching (LLVM Module-level merge à la fin) |
-| Object emit (`write_to_file`) | module-level | dépend du Module final | inutile de cacher : c'est rapide une fois le Module prêt |
-| Link (`lld`) | binaire-level | dépend de l'object + libs runtime/stdlib | toujours rejoué si l'object change |
+| Lex | file-level | none | trivial |
+| Parse | file-level | none | trivial |
+| Pre-pass 1 — `preregister_ids` | **program-level (Vec<Decl>)** | allocates sequential `FunctionId` / `TypeId` from `program.functions.len()` | refactor IDs |
+| Pre-pass 2 — `preregister_signatures` | program-level | depends on the IdTable populated by pre-pass 1 | follows from the previous one |
+| Pre-pass 3 — `lower_decls` | function-level (in theory) | `LowerCtx` carries the whole `HirProgram`, and the `HirNodeId` allocation (`node_ids: NodeIdAllocator`) is global | separate the program from the expression in `LowerCtx` (B-02) |
+| Transforms pre-check (`const_fold`, `escape::promote_stack_allocations`, idioms) | function-level | mutates `HirProgram` directly, but with no cross-fn dependency other than the signature | easy |
+| Blocking checks (`ownership`, `exception_check`, `flow`, `return_type`, `range_check`, `double_await`, `unsupported_features`) | function-level, pure read | no write after this stage; reads the callees' signature for `exception_check` | easy |
+| Post-check transforms (`inline_trivial`, `dce`, `strength_reduce`, `slot_class`, `monotonic_break`, `unzeroed_alloc`) | function-level (except `inline_trivial`, which reads the bodies of the callees) | explicit inter-function dependency | tractable |
+| Read-only analyses (`may_throw`, `tail_call`, `purity`, `termination`, `arena_usage`, `ctor_init`, `loop_shape`, `main_signature`, `param_abi_attrs`, `inline_decision`) | mixed: function-local for 8 of 10, module-level fixpoint for `may_throw` and, indirectly, `tail_call` | fixpoint over the call graph | dedicated fixpoint memoisation |
+| Codegen pass 1 — `decl_types` | program-level | iterates `hir.types` sequentially, feeds `mcg.type_mapper` | easy: type-level caching |
+| Codegen pass 2 — `functions::declare` | program-level but function-level in shape | writes `mcg.functions[fid.0]` indexed by `FunctionId` | the pivot index must be stable across edits |
+| Codegen pass 3 — `functions::emit_body` | **pure function-level** | `emit_body(self, i, f)` is strictly function-local; reads the module for the runtime helpers declared lazily | **the most immediate point of incrementality** |
+| LLVM opt (`module.run_passes`) | module-level | runs over the whole LLVM `Module` in one go | manageable granularity through per-function bitcode caching (LLVM Module-level merge at the end) |
+| Object emit (`write_to_file`) | module-level | depends on the final Module | no point caching: fast once the Module is ready |
+| Link (`lld`) | binary-level | depends on the object + runtime/stdlib libs | always replayed if the object changes |
 
-### 1.2 Passes déjà localement incrémentalisables
+### 1.2 Passes already locally incrementalisable
 
-Bonne nouvelle, beaucoup plus que je ne le craignais en démarrant l'audit :
+Good news, much more than I feared when I started the audit:
 
-1. **La plupart des analyses lecture-seule sont function-local.** La table
-   `hir_analyses/schedule.rs` en compte aujourd'hui une cinquantaine de lignes ; les huit
-   ci-dessous restent représentatives de la forme :
-   - `purity::run` (`hir_analyses/purity.rs`) — walk d'un body, sortie dans `program.purity` keyed par `FunctionId`. Pas de dépendance inter-fonction.
-   - `termination::compute` — idem.
-   - `arena_usage::compute` — idem.
-   - `ctor_init::run` — par-class mais ne lit que la définition de la classe, pas les autres bodies.
-   - `loop_shape::run` — function-local.
-   - `main_signature::run` — touche uniquement `main`.
-   - `param_abi_attrs::run` — function-local par paramètre.
-   - `inline_decision::run` — lit le body de la fn, classifie.
+1. **Most read-only analyses are function-local.** The table
+   `hir_analyses/schedule.rs` holds about fifty direct rows today (52 `analysis!`,
+   4 `rewrite!`, plus the `bounds_rows()` extension); the eight below remain
+   representative of the shape:
+   - `purity::run` (`hir_analyses/effects/purity.rs:78`) — walk of a body, output in `program.purity` keyed by `FunctionId`. No inter-function dependency.
+   - `termination::compute` (`hir_analyses/effects/termination/`) — same.
+   - `arena_usage::compute` (`hir_analyses/effects/arena_usage.rs:31`) — same.
+   - `ctor_init::run` (`hir_analyses/memory/ctor_init.rs`) — per class, but reads only the class definition, not the other bodies.
+   - `loop_shape::run` (`hir_analyses/loops/loop_shape.rs`) — function-local.
+   - `main_signature::run` (`hir_analyses/abi/main_signature.rs:14`) — touches only `main`.
+   - `param_abi_attrs::run` (`hir_analyses/abi/param_abi_attrs.rs:61`) — function-local per parameter.
+   - `inline_decision::run` (`hir_analyses/dispatch/inline_decision.rs:43`) — reads the body of the fn, classifies it.
 
-   Chacune peut devenir une query `fn analyze_X_of_function(db, fid) -> XInfo` mémoïsée par `(FunctionId, fingerprint_of_body)`.
+   Each can become a query `fn analyze_X_of_function(db, fid) -> XInfo` memoised by `(FunctionId, fingerprint_of_body)`.
 
-2. **`tail_call::compute`** est local : marque les `HirNodeId` des sites tail-call dans le body. Function-local.
+2. **`tail_call::compute`** (`hir_analyses/effects/tail_call.rs:41`) is local: it marks the `HirNodeId` of the tail-call sites in the body. Function-local.
 
-3. **Checks bloquants sont quasi-function-local** : `ownership`, `flow`, `return_type`, `range_check`, `double_await`, `unsupported_features` n'ont besoin que de la signature des callees, pas de leur body. `exception_check` lit la `throws` clause d'un callee (signature only).
+3. **The blocking checks are almost all function-local**: `ownership` (`hir_checks/ownership`), `flow`, `return_type` (`hir_checks/types/return_type.rs`), `range_check` (`hir_checks/types/range_check.rs`), `double_await` (`hir_checks/concurrency/double_await`), `unsupported_features` (`hir_checks/unsupported_features.rs`) need only the signature of the callees, not their body. `exception_check` (`hir_checks/exceptions/exception_check.rs`) reads a callee's `throws` clause (signature only).
 
-4. **Transforms Phase A** (`const_fold`, `peephole`, `abs_idiom`, `array_idioms`, `strength_reduce`) sont function-local.
+4. **Phase A transforms** (`const_fold` `hir_passes/numeric/const_fold.rs`, `peephole`, `abs_idiom`, `array_idioms`, `strength_reduce`) are function-local.
 
-5. **`escape::promote_stack_allocations`** est function-local.
+5. **`escape::promote_stack_allocations`** (`hir_passes/memory/escape/mod.rs:195`) is function-local.
 
-6. **`dce`** est function-local.
+6. **`dce`** (`hir_passes/redundancy/dce.rs`) is function-local.
 
-7. **`slot_class`** est function-local.
+7. **`slot_class`** (`hir_passes/memory/slot_class/`) is function-local.
 
-8. **`uninit_alloc`, `monotonic_break`** sont function-local.
+8. **`unzeroed_alloc`** (the name used in `hir_analyses/schedule.rs` today) and **`monotonic_break`** (`hir_passes/loops/monotonic_break/`) are function-local.
 
-### 1.3 Passes à effets globaux empêchant l'incrémentalité
+### 1.3 Passes with global effects that prevent incrementality
 
-Les *vrais* obstacles :
+The *real* obstacles:
 
 1. **`preregister_ids` + `IdTable`** (`hir_builder/passes/preregister_ids.rs` + `hir_builder/tables/mod.rs`).
-   - Alloue `FunctionId(N)` séquentiellement depuis `program.functions.len()`.
-   - Si on retire une fonction du fichier source, **tous les `FunctionId` suivants se décalent**.
-   - `IdTable` est ensuite `freeze()`-ée — frozen au sens "personne ne peut ajouter une fonction sans réveiller le panic dans `assert_unfrozen`".
-   - **Conséquence** : pas de stabilité cross-edit. Une query `compute_hir_function(fid)` ne peut pas réutiliser le résultat précédent si `fid` ne désigne plus la même fonction.
+   - Allocates `FunctionId(N)` sequentially from `program.functions.len()` (`ctx.program.push_function`, `preregister_ids.rs:50-67`).
+   - If a function is removed from the source file, **all the following `FunctionId`s shift**.
+   - The `IdTable` is then `freeze()`d — frozen in the sense that nobody can add a function without triggering the panic in `assert_unfrozen` (`hir_builder/tables/names.rs:161-174`).
+   - **Consequence**: no stability across edits. A query `compute_hir_function(fid)` cannot reuse the previous result if `fid` no longer designates the same function.
 
-2. **`HirProgram` est un Vec<HirFunction>** indexé par `FunctionId.0`, densité assertée par `HirProgram::assert_well_formed` (`crates/0-base/axle_hir/src/program/invariants.rs`) : `functions[i].id.0 == i`, idem pour `lambdas` et `types`.
-   - Même problème de décalage qu'au point 1.
-   - Solution standard (rustc, salsa) : **interning content-addressed** via une `DefPath` stable (e.g. `(crate_id, "module::submodule::fn_name")`) + table `DefPath ↔ FunctionId` reconstruite à chaque session.
+2. **`HirProgram` is a Vec<HirFunction>** indexed by `FunctionId.0`, with density asserted by `HirProgram::assert_well_formed` (`crates/0-base/axle_hir/src/program/invariants.rs:28`): `functions[i].id.0 == i`, likewise for `lambdas` and `types`.
+   - Same shift problem as in point 1.
+   - Standard solution (rustc, salsa): **content-addressed interning** via a stable `DefPath` (e.g. `(crate_id, "module::submodule::fn_name")`) + a `DefPath ↔ FunctionId` table rebuilt at each session.
 
-3. **`mcg.functions: Vec<FunctionValue<'ctx>>` indexé par `FunctionId.0`** (`hir_codegen/ctx/program_codegen.rs`).
-   - Même invariant côté LLVM : pousser `FunctionValue` dans l'ordre des `FunctionId`. `freeze()` après pass 2.
-   - **Conséquence** : si `FunctionId` change, l'index LLVM change. Une fonction cachée doit être retrouvée par nom symbolique, pas par index.
+3. **`ModuleCg::functions: Vec<Function<'ctx>>` indexed by `FunctionId.0`** (`hir_codegen/ctx/module_cg.rs`; the field is private and `declare_function` is its only writer, with `frozen` set after pass 2).
+   - Same invariant on the LLVM side: `FunctionValue`s are pushed in `FunctionId` order. `freeze()` after pass 2.
+   - **Consequence**: if `FunctionId` changes, the LLVM index changes. A cached function must be found by its symbol name, not by its index.
 
-4. **Allocation globale des `HirNodeId`** (`LowerCtx.node_ids: NodeIdAllocator`, `ctx/lower_ctx.rs`).
-   - Compteur monotone partagé entre toutes les fonctions du `Program`.
-   - Pour la persistance cross-edit, deux options : (a) ré-allouer à zero à chaque function-level query (alors `HirNodeId` est *local* à une fn), (b) garder un compteur global avec une carte `(FunctionId, local_hir_node_id) → global_hir_node_id`.
-   - Option (a) est plus simple et casse moins de choses. Mais : `program.next_node_id` est aussi consommé par `inline_trivial` pour cloner des bodies — l'inliner doit alors basculer sur des IDs **fonction-locaux** ou un compteur séparé par fn de destination.
+4. **Global allocation of `HirNodeId`s** (`LowerCtx.node_ids: NodeIdAllocator`, `hir_builder/ctx/lower_ctx.rs`, and the high-water mark carried by `HirProgram`: `program.next_node_id`, written through `HirProgram::set_node_id_watermark`, `axle_hir/src/program/mint/node_id_alloc.rs`).
+   - Monotonic counter shared by all the functions of the `Program`.
+   - For cross-edit persistence, two options: (a) reallocate from zero at each function-level query (then `HirNodeId` is *local* to a fn), (b) keep a global counter with a map `(FunctionId, local_hir_node_id) → global_hir_node_id`.
+   - Option (a) is simpler and breaks less. But: `program.next_node_id` is also consumed by `inline_trivial` to clone bodies — the inliner must then switch to **function-local** IDs or to a separate counter per destination fn.
 
-5. **`StringId` interning au niveau `HirProgram`** (`HirProgram::intern_string`, `program/mod.rs`).
-   - `program.strings` est partagé entre toutes les fonctions ; déduplication globale via `string_index`.
-   - **Pour l'incrémental** : transformer en interning fonctionnel-pur via content-addressed hash (e.g. `StringId = Hash128(bytes)`), ou maintenir une table de re-mapping cross-session.
+5. **`StringId` interning at the `HirProgram` level** (`HirProgram::intern_string`, `axle_hir/src/program/doors.rs`).
+   - `program.strings` is shared among all the functions; global deduplication via `string_index`.
+   - **For incrementality**: turn it into a purely functional interning via a content-addressed hash (e.g. `StringId = Hash128(bytes)`), or maintain a cross-session re-mapping table.
 
-6. **`stdlib_handle_classes: HashSet<TypeId>`** (`program/mod.rs`) — peuplé par `stdlib_class` au lowering. Cross-fonction.
-   - À cacher au niveau de la table de types, par `StableTypeId`.
+6. **`stdlib_handle_classes: HashSet<TypeId>`** (`axle_hir/src/program/hir_program.rs`) — filled by `stdlib_class` during lowering. Cross-function.
+   - To be cached at the level of the type table, by `StableTypeId`.
 
-7. **Analyses globales** — `may_throw` est un fixpoint sur le call-graph (`hir_analyses/may_throw.rs`) : worklist sur le call-graph inverse, O(N+E). Pour l'incrémental :
-   - Conserver la version précédente du résultat.
-   - Identifier les fonctions dont le **set de seeds** (`throws T` clause OU direct `throw` OU appels non résolus) a changé.
-   - Conserver les fonctions qui ont changé d'appelés.
-   - Recalculer la propagation **seulement à partir des seeds modifiés** via le même worklist (qui converge vite si peu de seeds bougent).
+7. **Global analyses** — `may_throw` is a fixpoint over the call graph (`hir_analyses/effects/may_throw.rs`): a worklist over the reverse call graph, O(N+E). The worklist now runs in the kernel engine `axle_sema_kernel::dataflow::propagate_joined` (`axle_sema_kernel/src/dataflow/worklist/sets.rs`). For incrementality:
+   - Keep the previous version of the result.
+   - Identify the functions whose **seed set** (`throws T` clause OR direct `throw` OR unresolved calls) has changed.
+   - Keep the functions whose callees have not changed.
+   - Recompute the propagation **only from the modified seeds** via the same worklist (which converges quickly if few seeds move).
 
-8. **`stdlib_meta.bin`** — embedded dans le binaire compilateur. Version stamp du compilateur ⇒ stamp du cache.
+8. **`stdlib_meta.bin`** — embedded in the compiler binary (the blob `STDLIB_METADATA`, `crates/5-stdlib/axle_stdlib/src/lib.rs`). Compiler version stamp ⇒ cache stamp.
 
-### 1.4 Global states à éliminer ou isoler
+### 1.4 Global states to eliminate or isolate
 
-Recensement exhaustif :
+Exhaustive census:
 
-| Global state | Localisation | Stratégie incrémentale |
+| Global state | Location | Incremental strategy |
 |---|---|---|
-| `IdTable` (name→id) | `hir_builder/tables/mod.rs` | reconstruite à chaque session, dérivée d'une `DefPath` table cachée |
-| `LowerCtx.naming.signatures` | `hir_builder/ctx/lower_ctx.rs` | extraite en `compute_function_signature` query mémoïsée |
-| `LowerCtx.node_ids` (`NodeIdAllocator`) | idem | ré-allouée par fn ; cf. §1.3.4 |
-| `LowerCtx.errors` | idem | extraite : chaque query a son propre `Vec<SemanticError>` ; agrégation à la sortie |
-| `LowerCtx.stdlib_meta` | idem | partagé immutable, identifié par hash du blob `stdlib_meta.bin` |
-| La table d'interning derrière `HirProgram::intern_string` (`strings` + son index) | `program/mod.rs` | content-addressed (`StringId = u32` qui *est* l'index de la table session) ou hash stable cross-session |
-| L'allocateur de `HirNodeId` porté par le programme | `program/mod.rs` | cf. plus haut |
-| `program.may_throw` (`HashSet<FunctionId>`) | `program/mod.rs` | bool par fn, mémoïsé en fixpoint |
-| Les tables de faits sur `HirProgram` — `purity`, `termination`, `tail_call_sites`, `cold_functions`, `subclass_closure`, `field_slots`, `nonneg_values`, `fn_entry_facts` / `fn_exit_summaries`, … (une cinquantaine aujourd'hui) | `crates/0-base/axle_hir/src/program/mod.rs` | mémoïsables par `FunctionId` (ou par `TypeId` / `HirNodeId` selon la clé) |
-| `ProgramCodegen.mcg.functions` | `hir_codegen/ctx/program_codegen.rs` | cf. §1.3.3 — keyed par nom symbolique pour cross-session |
-| `ProgramCodegen.mcg.string_globals / cstring_cache / arena_globals` | idem | lazy globals ; reconstructibles à partir des fonctions emit |
-| `ProgramCodegen.mcg.thunk_counter` | idem | deterministic si l'ordre d'émission des thunks est stable — il l'est si on trie par `FunctionId.0` |
-| `OnceLock CELL` dans `stdlib_metadata()` | `axle_cli/src/pipeline/mod.rs` | **contredit par B-11**, qui demande de l'éliminer pour que `StdlibMetadata` soit un input du `Db` avec son hash comme fingerprint. B-11 est la bonne réponse ; cette ligne est l'ancienne. |
+| `IdTable` (name→id) | `hir_builder/tables/mod.rs` | rebuilt each session, derived from a cached `DefPath` table |
+| `LowerCtx.naming.signatures` | `hir_builder/ctx/lower_ctx.rs` | extracted into a memoised `compute_function_signature` query |
+| `LowerCtx.node_ids` (`NodeIdAllocator`) | idem | reallocated per fn; see §1.3.4 |
+| `LowerCtx.errors` | idem | extracted: each query has its own `Vec<SemanticError>`; aggregation at the output |
+| `LowerCtx.stdlib_meta` | idem | shared immutable, identified by the hash of the `stdlib_meta.bin` blob |
+| The interning table behind `HirProgram::intern_string` (`strings` + its index) | `axle_hir/src/program/doors.rs` | content-addressed (`StringId = u32` that *is* the index into the session table) or stable hash across sessions |
+| The `HirNodeId` allocator carried by the program | `axle_hir/src/program/mint/node_id_alloc.rs` | see above |
+| The fact tables on `HirProgram` — `purity`, `termination`, `tail_call_sites`, `cold_functions`, `subclass_closure`, `field_slots`, `nonneg_values`, `fn_entry_facts` / `fn_exit_summaries`, … (53 `pub` fields today) | `crates/0-base/axle_hir/src/program/hir_program.rs` | memoisable by `FunctionId` (or by `TypeId` / `HirNodeId` depending on the key) |
+| `ProgramCodegen.mcg.functions` | `hir_codegen/ctx/module_cg.rs` | see §1.3.3 — keyed by symbol name for cross-session |
+| `ProgramCodegen.mcg.string_globals / cstring_cache / arena_globals` | idem | lazy globals; rebuildable from the emitted functions |
+| `ProgramCodegen.mcg.thunk_counter` | idem | deterministic if the emission order of the thunks is stable — it is if one sorts by `FunctionId.0` |
+| `OnceLock CELL` in `stdlib_metadata()` | `axle_cli/src/pipeline/mod.rs:181-182` | **contradicted by B-11**, which asks to eliminate it so that `StdlibMetadata` becomes an input of the `Db` with its hash as fingerprint. B-11 is the right answer; this line is the old one. |
 
-### 1.5 Drift entre le code actuel et un design query-based propre
+### 1.5 Drift between the current code and a clean query-based design
 
-| Aspect | Aujourd'hui | Query-based propre |
+| Aspect | Today | Clean query-based |
 |---|---|---|
-| Entrée du pipeline | `&str` + `path: &str` séparés | `SourceId` (référence indirecte vers un blob de bytes dans la DB) |
-| `SourceMap` | créée et jetée à chaque appel du pipeline | possédée par la DB ; persistante entre sessions |
-| Sema entrée | `analyze_with_opts(&program, opts) -> Result<HirProgram, Vec<SemanticError>>` | décomposable en queries : `parse(SourceId) -> Ast`, `module_signatures(ModId) -> SigTable`, `hir_function(DefPath) -> Result<HirFunction, Vec<SemErr>>`, etc. |
-| Analyses | passes successives en gros monolithe `build_with_ctx` | chaque pass devient `analyze_X(DefPath) -> XInfo` |
-| Codegen entrée | `compile_hir_to_binary(&hir)` | décomposable en queries : `llvm_function_bitcode(DefPath) -> Vec<u8>` + assemblage final non caché (lld) |
-| Stockage | aucune persistance | `axle_db` possède la DB sur disque, lazily-loaded |
-| Erreurs | `Vec<SemanticError>` agrégé en une fois, trié à la fin | erreurs cachées **par query** ; agrégation/tri à la sortie du pipeline |
-| Stratégie d'invalidation | full rebuild | red/green marking + fingerprint check (à la rustc) |
+| Pipeline input | `&str` + `path: &str`, separate | `SourceId` (indirect reference to a bytes blob in the DB) |
+| `SourceMap` | created and discarded at each call of the pipeline | owned by the DB; persistent across sessions |
+| Sema input | `analyze_with_opts(&program, opts) -> Result<HirProgram, Vec<SemanticError>>` | decomposable into queries: `parse(SourceId) -> Ast`, `module_signatures(ModId) -> SigTable`, `hir_function(DefPath) -> Result<HirFunction, Vec<SemErr>>`, etc. |
+| Analyses | successive passes inside a largely monolithic `build_with_ctx` | each pass becomes `analyze_X(DefPath) -> XInfo` |
+| Codegen input | `compile_hir_to_binary(&hir)` | decomposable into queries: `llvm_function_bitcode(DefPath) -> Vec<u8>` + final assembly not cached (lld) |
+| Storage | no persistence | `axle_db` owns the on-disk DB, lazily loaded |
+| Errors | `Vec<SemanticError>` aggregated at once, sorted at the end | errors cached **per query**; aggregation/sorting at the pipeline output |
+| Invalidation strategy | full rebuild | red/green marking + fingerprint check (as in rustc) |
 
-L'écart est important mais **structurel et linéaire** (pas de refactor algorithmique exotique). C'est essentiellement : (a) introduire un layer de queries au-dessus des passes existantes, (b) déplacer les compteurs globaux vers des compteurs locaux, (c) introduire `StableId` / `DefPath` au-dessus des `*Id` numériques.
+The gap is large but **structural and linear** (no exotic algorithmic refactor). It is essentially: (a) introduce a query layer above the existing passes, (b) move global counters to local counters, (c) introduce `StableId` / `DefPath` above the numeric `*Id`s.
 
-### 1.6 Bonnes nouvelles déjà au crédit
+### 1.6 Good points already in the account
 
-- Les analyses sont déjà séparées en passes nommées dans `hir_analyses/`, chacune avec une fn `compute` / `run` claire, et **déclarées en table** (`hir_analyses/schedule.rs` : label, `requires`, point d'entrée, bit `analyses_run` basculé), la table étant exécutée par le scheduler L0 `axle_sema_kernel::pass::Pipeline`. L'ordre est déjà une donnée validée, pas de la prose.
-- Le contrat **sema décide, codegen transcrit** garantit que codegen ne re-dérive jamais une analyse — on peut donc cacher `HirFunction` + ses metadata d'analyse, et le LLVM IR sera reproductible.
-- Le dispatch HIR est exhaustif (pas de `_ =>`), donc un changement de variant casse à la compilation → on ne risque pas de silently mismatching codegen vs sema cache.
-- Errors sortés déterministement (`(span.start, code)`).
-- `mcg.frozen` + `IdTable::frozen` codifient déjà l'idée de "phase write-once" — c'est la moitié du chemin vers du red/green marking.
-- `hir_analyses/may_throw.rs` est déjà un worklist sur le call-graph inverse, donc *par construction* prêt pour l'incrémentalité fixpoint (il suffit de partir d'un état non-vide).
+- The analyses are already separated into named passes in `hir_analyses/`, each with a clear `compute` / `run` function, and **declared in a table** (`hir_analyses/schedule.rs`: label, `requires`, entry point, `analyses_run` bit flipped), the table being executed by the L0 scheduler `axle_sema_kernel::pass::Pipeline`. The order is already validated data, not prose.
+- The contract **sema decides, codegen transcribes** guarantees that codegen never re-derives an analysis — so `HirFunction` and its analysis metadata can be cached, and the LLVM IR will be reproducible.
+- HIR dispatch is exhaustive (no `_ =>`), so a change of variant breaks compilation → we do not risk silently mismatching codegen vs. a sema cache.
+- Errors are sorted deterministically (`(span.start, code)`).
+- `ModuleCg.frozen` + `IdTable::frozen` already codify the idea of a "write-once phase" — it is half of the path toward red/green marking.
+- `hir_analyses/effects/may_throw.rs` is already a worklist over the reverse call graph, so *by construction* ready for fixpoint incrementality (it is enough to start from a non-empty state).
 
 ---
+## §2. Target architecture
 
-## §2. Architecture cible
+> **State (checked 2026-11-29).** Everything in §2 is a target design: the crate `axle_db`, the `queries/` modules, the watch mode and the stamp types are not in the tree (`crates/0-base/axle_db` absent; no `SpanIgnoringHasher`, `CompilerVersion` or `WATCH_DEBOUNCE_MS` in `crates/`; no `postcard` dependency). See the table in "Limits / Uncabled".
 
-### 2.1 Vue d'ensemble
+### 2.1 Overview
 
-Un nouveau crate **`axle_db`** (L1, pas de dépendance métier) héberge :
-- le **query system** (trait `Query`, registre, exécuteur, dépendance-graph),
-- le **store de fingerprints** (hash stable des inputs),
-- le **cache** (memory + disk),
-- la **persistance** (postcard).
+A new crate **`axle_db`** (L1, no domain dependency) hosts:
+- the **query system** (trait `Query`, registry, executor, dependency graph),
+- the **fingerprint store** (stable hash of the inputs),
+- the **cache** (memory + disk),
+- the **persistence** (postcard).
 
-Tous les autres crates exposent des **queries** consommées via le `Db`. La logique métier reste dans les crates métiers ; `axle_db` n'a aucune connaissance de `HirFunction`, `Ast`, `LLVM`.
+All the other crates expose **queries** consumed through the `Db`. The domain logic stays in the domain crates; `axle_db` has no knowledge of `HirFunction`, `Ast`, `LLVM`.
 
-Layering :
+Layering:
 
 ```
                                       ┌──────────────┐
 axle_cli (L4) ──────────────────────► │              │
-axle_lsp (L4) ──────────────────────► │   axle_db    │ (L1 — pure infra query/cache)
+axle_lsp (L4) ──────────────────────► │   axle_db    │ (L1 — pure query/cache infrastructure)
                                       │              │
 axle_parser  (L2) ────► provides ───► │  trait Query │
 axle_sema    (L2) ────► provides ───► │              │
@@ -284,7 +261,7 @@ axle_codegen (L3) ────► provides ───► │              │
                                       └──────────────┘
                                              ▲
                                              │  (only axle_common, axle_diagnostics, serde, postcard,
-                                             │   parking_lot, ahash — no metier deps)
+                                             │   parking_lot, ahash — no domain dependency)
                                              ▼
                                       ┌──────────────┐
                                       │ axle_common  │
@@ -292,14 +269,14 @@ axle_codegen (L3) ────► provides ───► │              │
                                       └──────────────┘
 ```
 
-Conformité **R-06** : `axle_codegen` continue à ne dépendre que de `axle_common`, `axle_diagnostics`, `axle_hir`, son kernel L0 `axle_codegen_kernel` et `axle_db` (qui est L1).
-Conformité **R-01…R-09** : `axle_db` est L1, donc importable de partout.
+Conformance with **R-06**: `axle_codegen` keeps depending only on `axle_common`, `axle_diagnostics`, `axle_hir`, its L0 kernel `axle_codegen_kernel` and `axle_db` (which is L1). The rule text lives in `.claude/docs/overview/crate-layout.md` (R-06 as written there lists the first three and the kernel; `axle_db` is the addition this design would make).
+Conformance with **R-01…R-09**: `axle_db` is L1, so importable from everywhere.
 
-### 2.2 Dependency graph fin entre unités
+### 2.2 Fine dependency graph between units
 
 ```
 ┌─────────────────────────────────────────────────────────────────────────────┐
-│                          Couche INPUTS (sources)                            │
+│                          INPUTS layer (sources)                             │
 │                                                                             │
 │   ┌────────────────┐         ┌─────────────────────┐                       │
 │   │ SourceFile(id) │ ◄────── │ CompilerVersionStamp│ ◄── version + git SHA │
@@ -307,7 +284,7 @@ Conformité **R-01…R-09** : `axle_db` est L1, donc importable de partout.
 │   │   path         │         └─────────────────────┘                       │
 │   │   mtime        │                                                       │
 │   └──────┬─────────┘         ┌─────────────────────┐                       │
-│          │                   │ StdlibBlobHash      │ ◄── hash du blob bin   │
+│          │                   │ StdlibBlobHash      │ ◄── hash of the bin blob│
 │          │                   │   (singleton)       │                       │
 │          │                   └─────────────────────┘                       │
 │          │                                                                  │
@@ -319,7 +296,7 @@ Conformité **R-01…R-09** : `axle_db` est L1, donc importable de partout.
            │
            ▼
 ┌─────────────────────────────────────────────────────────────────────────────┐
-│                          Couche FRONT-END                                   │
+│                          FRONT-END layer                                    │
 │                                                                             │
 │   ┌────────────────┐                                                        │
 │   │ Tokens(SrcId)  │  Query: tokenize(SourceId)                            │
@@ -327,23 +304,23 @@ Conformité **R-01…R-09** : `axle_db` est L1, donc importable de partout.
 │          │                                                                  │
 │          ▼                                                                  │
 │   ┌────────────────┐                                                        │
-│   │ ModuleAst(MId) │  Query: parse_module(SourceId) — un AST par fichier   │
+│   │ ModuleAst(MId) │  Query: parse_module(SourceId) — one AST per file     │
 │   └──────┬─────────┘                                                        │
 │          │                                                                  │
 │          ▼                                                                  │
 │   ┌──────────────────────┐                                                  │
 │   │ ModuleDeclIndex(MId) │  Query: index_module_decls(ModuleId)            │
-│   │  noms→DefPath        │  — TypeName/FnName → DefPath stable             │
+│   │  names→DefPath       │  — TypeName/FnName → stable DefPath             │
 │   └──────┬───────────────┘                                                  │
 └──────────┼──────────────────────────────────────────────────────────────────┘
            │
            ▼
 ┌─────────────────────────────────────────────────────────────────────────────┐
-│                          Couche MIDDLE-END (sema)                           │
+│                          MIDDLE-END layer (sema)                            │
 │                                                                             │
 │   ┌────────────────────────┐                                                │
 │   │ WorkspaceDefMap        │  Query: workspace_def_map()                    │
-│   │  (DefPath → ItemId)    │  — agrégat des ModuleDeclIndex                │
+│   │  (DefPath → ItemId)    │  — aggregate of the ModuleDeclIndex            │
 │   └─────────┬──────────────┘                                                │
 │             │                                                               │
 │   ┌─────────▼──────────────┐                                                │
@@ -378,27 +355,28 @@ Conformité **R-01…R-09** : `axle_db` est L1, donc importable de partout.
 │             │                                                               │
 │             ▼                                                               │
 │   ┌────────────────────────┐                                                │
-│   │ MayThrowSet(workspace) │  Query: may_throw_set() — fixpoint global      │
+│   │ MayThrowSet(workspace) │  Query: may_throw_set() — global fixpoint      │
 │   │  Set<DefPath>          │                                                │
 │   └────────────┬───────────┘                                                │
 │                │                                                            │
 │   ┌────────────▼──────────────┐                                             │
 │   │ FinalHirFunction(DefPath) │  Query: final_hir_function(path)            │
-│   │  body + all stamps        │  — combine HirItem + analyses + transforms  │
+│   │  body + all stamps        │  — combines HirItem + analyses + transforms │
 │   └────────────┬──────────────┘                                             │
 │                │                                                            │
 │   ┌────────────▼──────────────┐                                             │
 │   │ FinalHirProgram(ws)       │  Query: final_hir_program(workspace)        │
-│   │  agrégat de FinalHirFn    │  — assembly view, peu de calcul propre      │
+│   │  aggregate of FinalHirFn  │  — assembly view, little computation of its │
+│   │                           │    own                                      │
 │   └────────────┬──────────────┘                                             │
 └────────────────┼─────────────────────────────────────────────────────────────┘
                  │
                  ▼
 ┌─────────────────────────────────────────────────────────────────────────────┐
-│                          Couche BACK-END (codegen)                          │
+│                          BACK-END layer (codegen)                           │
 │                                                                             │
 │   ┌──────────────────────────┐                                              │
-│   │ LlvmTypeLayout(DefPath)  │  Query: type_layout — pour HirTypeDef        │
+│   │ LlvmTypeLayout(DefPath)  │  Query: type_layout — for HirTypeDef         │
 │   └─────────────┬────────────┘                                              │
 │                 │                                                           │
 │   ┌─────────────▼───────────────┐                                           │
@@ -407,29 +385,29 @@ Conformité **R-01…R-09** : `axle_db` est L1, donc importable de partout.
 │                 │                                                           │
 │   ┌─────────────▼───────────────┐                                           │
 │   │ LlvmFnBitcode(DefPath)      │  Query: emit_function_bitcode             │
-│   │  — bytes LLVM bitcode       │   (sortie persistée sur disque)           │
-│   │    de la fonction emit-ée   │                                           │
+│   │  — LLVM bitcode bytes       │   (output persisted on disk)              │
+│   │    of the emitted function  │                                           │
 │   └─────────────┬───────────────┘                                           │
 │                 │                                                           │
 │   ┌─────────────▼───────────────┐                                           │
 │   │ ModuleAssembly(ws,opt)      │  Query: assemble_module                   │
-│   │  — link LLVM bitcodes + opt │   (re-run LLVM opt seulement si flag      │
-│   │    + emit object            │    `--full-opt` ou opt_level changée)     │
+│   │  — link LLVM bitcodes + opt │   (LLVM opt re-run only if the flag       │
+│   │    + emit object            │    `--full-opt` or opt_level changed)     │
 │   └─────────────┬───────────────┘                                           │
 │                 │                                                           │
 │   ┌─────────────▼───────────────┐                                           │
-│   │ FinalBinary(ws,opt,target)  │  Query: link_binary — appel lld           │
-│   │  — fichier .exe/.o sur disk │   (toujours run si object change)         │
+│   │ FinalBinary(ws,opt,target)  │  Query: link_binary — call to lld         │
+│   │  — .exe/.o file on disk     │   (always run if the object changes)      │
 │   └─────────────────────────────┘                                           │
 └─────────────────────────────────────────────────────────────────────────────┘
 ```
 
-Arêtes typées :
+Typed edges:
 
-- `parent → child` signifie « calculer `parent` requiert d'abord `child` ».
-- Chaque nœud `Q` enregistre, au moment de son exécution, la liste exacte des autres queries qu'il a appelées. C'est le **dependency edge tracking**.
+- `parent → child` means "computing `parent` first requires `child`".
+- Each node `Q` records, at the time it runs, the exact list of the other queries it called. This is the **dependency edge tracking**.
 
-### 2.3 Query system — schéma
+### 2.3 Query system — schema
 
 ```
 ┌────────────────────────────────────────────────────────────────────────┐
@@ -447,82 +425,78 @@ Arêtes typées :
 │      runtime:     QueryRuntime,        // exec stack, dep tracking     │
 │      cache:       QueryCache,          // memory + disk                │
 │      inputs:      InputStore,          // sources + version stamps     │
-│      version:     CompilerVersion,     // stamp courant                │
+│      version:     CompilerVersion,     // current stamp                │
 │  }                                                                     │
 │                                                                        │
 │  ┌─── Lookup path : db.query::<Q>(key) ─────────────────────────────┐  │
 │  │                                                                  │  │
-│  │   1. push (Q, key) sur la dep-stack courante                    │  │
+│  │   1. push (Q, key) on the current dependency stack              │  │
 │  │   2. cache.get(Q, key) ?                                        │  │
-│  │      ├─ HIT (mémoire ou disque, fingerprint inchangé)           │  │
-│  │      │    └─ return Output cloné                                │  │
-│  │      ├─ MAYBE (entrée trouvée, dépendances à revalider)         │  │
-│  │      │    └─ pour chaque dep enregistrée, re-query()            │  │
-│  │      │       si toutes les fingerprints des deps redonnent      │  │
-│  │      │       la même valeur → output reste valide (green)      │  │
-│  │      │       sinon → MISS                                       │  │
+│  │      ├─ HIT (memory or disk, fingerprint unchanged)             │  │
+│  │      │    └─ return the cloned Output                           │  │
+│  │      ├─ MAYBE (entry found, dependencies to revalidate)         │  │
+│  │      │    └─ for each recorded dep, re-query()                  │  │
+│  │      │       if every dep fingerprint gives back the same value  │  │
+│  │      │       the output stays valid (green)                     │  │
+│  │      │       otherwise → MISS                                   │  │
 │  │      └─ MISS                                                    │  │
 │  │           └─ Q::compute(key, db)                                │  │
-│  │              (chaque sous-query::query::<R>(rk) capture une dep)│  │
-│  │           └─ stocker (Q, key) → (output, fingerprint, deps)     │  │
-│  │   3. pop dep-stack                                              │  │
+│  │              (each sub-query::query::<R>(rk) captures a dep)    │  │
+│  │           └─ store (Q, key) → (output, fingerprint, deps)       │  │
+│  │   3. pop the dependency stack                                    │  │
 │  │   4. return output                                              │  │
 │  │                                                                  │  │
 │  └──────────────────────────────────────────────────────────────────┘  │
 └────────────────────────────────────────────────────────────────────────┘
 ```
 
-### 2.4 Flux : édition → invalidation → re-query
+### 2.4 Flow: edit → invalidation → re-query
 
 ```
-   ┌──── Édition utilisateur (édition de foo.axle) ────┐
-   │                                                    │
-   ▼                                                    │
-1. fs watcher détecte un changement (notify crate)      │
-2. CLI invoque db.set_input::<SourceFile>(id, new_bytes)│
-   └─► axle_db invalide l'input "SourceFile(id)"        │
-       ► son fingerprint change                         │
-       ► toutes les queries qui dépendaient (directly   │
-         or transitivement) de cet input passent en     │
-         "MAYBE" dans le cache                          │
-3. Query consumer (rebuild) demande final_binary()       │
-   └─► Db remonte la chaîne :                            │
-       final_binary                                      │
-        └─ assemble_module                               │
-            └─ pour chaque DefPath :                     │
-                  emit_function_bitcode(p)               │
-                   └─ final_hir_function(p)              │
-                       └─ ...                            │
-                           └─ parse_module(SourceId)     │
-                               └─ tokenize(SourceId)     │
-                                   └─ SourceFile(id) ◄── │ ← invalide
+   ┌──── User edit (editing foo.axle) ────┐
+   │                                       │
+   ▼                                       │
+1. the fs watcher detects a change (notify crate)
+2. the CLI invokes db.set_input::<SourceFile>(id, new_bytes)
+   └─► axle_db invalidates the input "SourceFile(id)"
+       ► its fingerprint changes
+       ► every query that depended (directly or transitively)
+         on this input passes to "MAYBE" in the cache
+3. Query consumer (rebuild) asks for final_binary()
+   └─► the Db walks the chain back up:
+       final_binary
+        └─ assemble_module
+            └─ for each DefPath:
+                  emit_function_bitcode(p)
+                   └─ final_hir_function(p)
+                       └─ ...
+                           └─ parse_module(SourceId)
+                               └─ tokenize(SourceId)
+                                   └─ SourceFile(id) ◄── │ ← invalidated
                                                          │
-   ► Chaque query MAYBE recalcule son fingerprint sur    │
-     ses propres entrées (qui sont des résultats de       │
-     queries dépendantes). Si une dep a changé en sortie │
-     (et pas seulement en "input fingerprint"), la       │
-     query elle-même est invalidée.                     │
-   ► Sinon → green : la valeur cachée est retournée tel  │
-     quel, même si une transitive dépendance a été       │
-     touchée. C'est le red/green marking à la rustc.    │
-4. Seules les queries vraiment touchées sont recalculées.│
-   Le binaire final est relinké.                         │
+   ► Each MAYBE query recomputes its fingerprint on its own inputs (which are
+     results of dependent queries). If a dep changed in output (and not only in
+     "input fingerprint"), the query itself is invalidated.
+   ► Otherwise → green: the cached value is returned as is, even if a transitive
+     dependency was touched. This is the red/green marking of rustc.
+4. Only the queries really touched are recomputed.
+   The final binary is relinked.
 ```
 
-Cas concret : édit de `fn helper()` dont seul le body change (la signature reste identique).
-- `parse_module(src)` → MISS → recalcule l'AST entier (file-level).
-- `module_decl_index(src)` → HIT vert : même set de noms et de signatures déclarés (le hash stable du sous-arbre AST de chaque déclaration est inchangé sauf pour `helper`).
-- `function_signature(helper)` → HIT vert.
-- `function_signature(autres_fns)` → HIT vert.
+Concrete case: editing `fn helper()` whose body alone changes (the signature stays identical).
+- `parse_module(src)` → MISS → recomputes the whole AST (file-level).
+- `module_decl_index(src)` → green HIT: same set of declared names and signatures (the stable hash of the AST subtree of each declaration is unchanged except for `helper`).
+- `function_signature(helper)` → green HIT.
+- `function_signature(other_fns)` → green HIT.
 - `hir_item(helper)` → MISS → re-lowering.
-- `hir_item(autres_fns)` → HIT vert.
+- `hir_item(other_fns)` → green HIT.
 - `check_function_*(helper)` → MISS.
-- `check_function_*(autres_fns)` → HIT vert (sauf ceux qui inlinaient helper, cf. transitive).
+- `check_function_*(other_fns)` → green HIT (except those that inlined `helper`, see transitive).
 - `analyze_function_local(helper)` → MISS.
-- `may_throw_set(workspace)` → MAYBE : on examine si la valeur seed pour `helper` a changé (throws clause / direct throw / appels non-résolus). Si oui, on relance le worklist ; si non, HIT.
+- `may_throw_set(workspace)` → MAYBE: check whether the seed value for `helper` changed (throws clause / direct throw / unresolved calls). If so, re-run the worklist; if not, HIT.
 - `emit_function_bitcode(helper)` → MISS.
-- `emit_function_bitcode(autres_fns)` → HIT vert (sauf ceux ayant `inline_trivial(helper)` dans leurs `transform_function_post` deps).
-- `assemble_module` → MISS (au moins une fn a changé) → re-run LLVM opt sur le module ré-assemblé.
+- `emit_function_bitcode(other_fns)` → green HIT (except those with `inline_trivial(helper)` among their `transform_function_post` deps).
+- `assemble_module` → MISS (at least one function changed) → re-run LLVM opt on the reassembled module.
 - `link_binary` → MISS → relink.
 
 ### 2.5 Watch mode
@@ -548,8 +522,8 @@ Cas concret : édit de `fn helper()` dont seul le body change (la signature rest
 │  │                  let sid = db.source_id_of(&changed_path)?;    ││
 │  │                  db.set_input::<SourceFileQ>(sid, bytes);      ││
 │  │              }                                                 ││
-│  │              // Demande la cible finale ; le query system fait ││
-│  │              // tout le boulot d'invalidation transitive.      ││
+│  │              // Ask for the final target; the query system does ││
+│  │              // all the transitive invalidation work.           ││
 │  │              match db.query::<FinalBinaryQ>(target) {          ││
 │  │                  Ok(_) => println!("[axle] ✓ {:.2?}", ...),    ││
 │  │                  Err(es) => print_errors(&es),                 ││
@@ -561,37 +535,37 @@ Cas concret : édit de `fn helper()` dont seul le body change (la signature rest
 └─────────────────────────────────────────────────────────────────────┘
 ```
 
-Debounce 200 ms est documenté dans `axle_common::limits::WATCH_DEBOUNCE_MS` (constante introduite dans ce design, voir §8).
+The 200 ms debounce is documented in `axle_common::limits::WATCH_DEBOUNCE_MS` (a constant introduced by this design, see §8; not yet present in `axle_common::limits`).
 
-### 2.6 Arborescence proposée
+### 2.6 Proposed layout
 
-Nouveau crate `axle_db` :
+New crate `axle_db`:
 
 ```
 crates/0-base/axle_db/
-├── Cargo.toml                # deps : axle_common, axle_diagnostics, serde,
-│                             #        postcard, ahash, parking_lot
-├── README.md                 # guide d'ajout de queries (intégral)
+├── Cargo.toml                # deps: axle_common, axle_diagnostics, serde,
+│                             #       postcard, ahash, parking_lot
+├── README.md                 # guide for adding queries (complete)
 └── src/
     ├── lib.rs                # //! Layer: L1 — re-exports
-    ├── db.rs                 # struct Db, méthodes publiques (set_input, query)
+    ├── db.rs                 # struct Db, public methods (set_input, query)
     ├── query.rs              # trait Query, type Fingerprint
-    ├── runtime.rs            # QueryRuntime : exec stack, dep tracking, RAII guards
+    ├── runtime.rs            # QueryRuntime: exec stack, dep tracking, RAII guards
     ├── cache/
     │   ├── mod.rs
-    │   ├── memory.rs         # MemoryCache : DashMap<TypeId, DashMap<KeyHash, CacheEntry>>
-    │   ├── disk.rs           # DiskCache : sharded files under target/.axle-db/<query>/<keyhash>
+    │   ├── memory.rs         # MemoryCache: DashMap<TypeId, DashMap<KeyHash, CacheEntry>>
+    │   ├── disk.rs           # DiskCache: sharded files under target/.axle-db/<query>/<keyhash>
     │   └── entry.rs          # CacheEntry { output_bytes, fingerprint, deps, generation }
-    ├── inputs.rs             # InputStore : sources, version stamps, "set_input"
+    ├── inputs.rs             # InputStore: sources, version stamps, "set_input"
     ├── fingerprint.rs        # type Fingerprint = u128 (ahash-based)
-    │                         # helper : SpanIgnoringHasher pour AST/HIR
-    ├── version.rs            # CompilerVersion stamp : env!("CARGO_PKG_VERSION") + git SHA
-    │                         # + hash de STDLIB_METADATA blob
+    │                         # helper: SpanIgnoringHasher for AST/HIR
+    ├── version.rs            # CompilerVersion stamp: env!("CARGO_PKG_VERSION") + git SHA
+    │                         # + hash of the STDLIB_METADATA blob
     ├── error.rs              # type DbError
-    └── tests.rs              # tests unitaires : query trivial, dep cycle, dirty invalidation
+    └── tests.rs              # unit tests: trivial query, dep cycle, dirty invalidation
 ```
 
-Les autres crates exposent des **groupes de queries** dans un sous-module dédié :
+The other crates expose **groups of queries** in a dedicated submodule:
 
 ```
 crates/1-frontend/axle_parser/src/queries.rs       # TokenizeQ, ParseModuleQ
@@ -613,22 +587,23 @@ crates/3-codegen/axle_codegen/src/queries/
     link.rs                             # FinalBinaryQ
 ```
 
-Aucun fichier god-file. Une query majeure = un fichier (sous-module si elle est complexe).
+No god-file. One major query = one file (a submodule if it is complex).
 
-### 2.7 Salsa vs maison — choix tranchant et justification
+### 2.7 Salsa or in-house — the decision and its justification
 
-**Recommandation : maison, scope minimal, ~600 lignes.** Justification détaillée en §7.1. Résumé :
+**Recommendation: in-house, minimal scope, ~600 lines.** Detailed justification in §7.1. Summary:
 
-- `salsa` 0.x est en maintenance, `salsa-2022` n'est pas stable. La macro `#[salsa::tracked]` impose des contraintes sur la shape des structs (notamment `'db` lifetime omniprésent) qui frottent contre la philosophie *plain data* de `axle_hir`. Adopter salsa = imposer un lifetime `'db` à tout HIR.
-- CONV-021 interdit `unwrap` en production. Salsa enchaîne `cycle::recover` à la macro et `expect` à l'intérieur — pas compatible.
-- Le scope incrémental d'Axle est borné : ~15 queries majeures totales. La complexité d'une implémentation maison reste **sous-linéaire** par rapport au coût de réviser la conformité de chaque query salsa au layer R-01…R-09.
-- L'absence de salsa permet aussi un sérialiseur format-stable trivial sans le tooling salsa-jars (qui n'est pas pensé pour la persistance disque cross-version).
+- `salsa` 0.x is in maintenance, `salsa-2022` is not stable. The `#[salsa::tracked]` macro imposes constraints on the shape of the structs (notably the `'db` lifetime, present everywhere) that rub against the *plain data* philosophy of `axle_hir`. Adopting salsa = imposing a `'db` lifetime on all of the HIR.
+- CONV-021 forbids `unwrap` in production. Salsa chains `cycle::recover` to the macro and `expect` inside it — not compatible.
+- The incremental scope of Axle is bounded: ~15 major queries in total. The complexity of an in-house implementation stays **sub-linear** compared with the cost of reviewing each salsa query's conformance with the layer rules R-01…R-09.
+- The absence of salsa also allows a trivial format-stable serialiser without the salsa tooling (which is not designed for cross-version disk persistence).
 
 ---
+## §3. Algorithmic plan
 
-## §3. Plan algorithmique
+> **State (checked 2026-11-29).** §3 describes the intended query system. Of the names it relies on, `AnalyzeOptions` (`crates/2-sema/axle_sema/src/hir_builder/api.rs:49`), `TransformsToggle` (`hir_passes/pipeline.rs:25`) and the error code `E0014` exist; `DbError`, `StableHash`, `StableHasher`, `OPTIONS_SCHEMA_VERSION` and `CACHE_MAGIC` do not; `RUNTIME_METADATA` does (`crates/4-runtime/axle_runtime/src/embedded.rs:31`). The git SHA that §3.8 folds into the version is already injected at build time by `crates/6-tools/axle_cli/build.rs:43` (`git rev-parse --short=7 HEAD`).
 
-### 3.1 Arbre d'appel — édition d'un fichier user
+### 3.1 Call tree — edit of a user file
 
 ```
 db.query::<FinalBinaryQ>(target_spec)
@@ -664,8 +639,8 @@ db.query::<FinalBinaryQ>(target_spec)
                     │     ├── db.query::<TransformPreQ>(def_path)
                     │     ├── inline_trivial: db.query::<HirItemQ>(callee)
                     │     │                   db.query::<AnalyzeInlineDecisionQ>(callee)
-                    │     │   ← seules deps qui violent function-locality
-                    │     └── (dce, strength_reduce, slot_class purement locales)
+                    │     │   ← the only deps that break function-locality
+                    │     └── (dce, strength_reduce, slot_class purely local)
                     ├── db.query::<AnalyzePurityQ>(def_path)
                     │     └── db.query::<TransformPostQ>(def_path)
                     ├── db.query::<AnalyzeTerminationQ>(def_path)
@@ -675,7 +650,7 @@ db.query::<FinalBinaryQ>(target_spec)
                     ├── db.query::<AnalyzeParamAbiAttrsQ>(def_path)
                     ├── db.query::<AnalyzeInlineDecisionQ>(def_path)
                     ├── db.query::<AnalyzeMainSignatureQ>(def_path)
-                    ├── (ctor_init: pour les classes, query séparée par TypeDef)
+                    ├── (ctor_init: for the classes, a separate query per TypeDef)
                     └── db.query::<MayThrowSetQ>(workspace_id)
                           ├── db.query::<MayThrowSeedQ>(def_path)   for each fn
                           │     └── db.query::<HirItemQ>(def_path)
@@ -683,183 +658,183 @@ db.query::<FinalBinaryQ>(target_spec)
                                 └── db.query::<HirItemQ>(def_path)  for each fn
 ```
 
-### 3.2 Queries clés — fiche par query
+### 3.2 Key queries — one card per query
 
-Pour chaque query majeure : `R` = clé, `Pre` = preconditions / deps, `Post` = ce qui est calculé, **Fingerprint inputs** = ce qui détermine si le cache est valide, **Cache key** = clé de hash de stockage, **Dépendances enregistrées** = les queries auxquelles cette query peut faire appel via le runtime (et qui se traduit en arêtes du dep-graph).
+For each major query: `R` = key, `Pre` = preconditions / deps, `Post` = what is computed, **Fingerprint inputs** = what determines whether the cache is valid, **Cache key** = the storage hash key, **Recorded dependencies** = the queries this query may call through the runtime (which become edges of the dep graph).
 
 #### 3.2.1 `TokenizeQ`
 
-- **R** : `SourceId` (newtype `u32`, mais content-addressed via `InputStore`).
-- **Pre** : `InputStore::source(src_id)` doit retourner Some(bytes).
-- **Post** : `Result<Vec<SpannedToken>, Vec<LexError>>`.
-- **Fingerprint inputs** : `hash(bytes)` (déjà fourni par `InputStore`).
-- **Cache key** : `("tokenize", src_id)`.
-- **Dépendances enregistrées** : `SourceFile(src_id)`.
+- **R**: `SourceId` (a `u32` newtype, but content-addressed via `InputStore`).
+- **Pre**: `InputStore::source(src_id)` must return Some(bytes).
+- **Post**: `Result<Vec<SpannedToken>, Vec<LexError>>`.
+- **Fingerprint inputs**: `hash(bytes)` (already supplied by `InputStore`).
+- **Cache key**: `("tokenize", src_id)`.
+- **Recorded dependencies**: `SourceFile(src_id)`.
 
 #### 3.2.2 `ParseModuleQ`
 
-- **R** : `SourceId`.
-- **Pre** : `TokenizeQ(src_id)` réussit.
-- **Post** : `Result<axle_ast::Program, Vec<ParseError>>`.
-- **Fingerprint inputs** : `hash(tokens)` (les tokens contiennent les Spans, qu'on ignore via un hasher dédié — cf. §3.5).
-- **Cache key** : `("parse_module", src_id)`.
-- **Dépendances enregistrées** : `TokenizeQ(src_id)`.
+- **R**: `SourceId`.
+- **Pre**: `TokenizeQ(src_id)` succeeds.
+- **Post**: `Result<axle_ast::Program, Vec<ParseError>>`.
+- **Fingerprint inputs**: `hash(tokens)` (the tokens carry the Spans, which are ignored through a dedicated hasher — see §3.5).
+- **Cache key**: `("parse_module", src_id)`.
+- **Recorded dependencies**: `TokenizeQ(src_id)`.
 
 #### 3.2.3 `ModuleDeclIndexQ`
 
-- **R** : `SourceId` (équivalent à `ModuleId` dans le single-file world).
-- **Pre** : `ParseModuleQ(src_id)` réussit.
-- **Post** : `ModuleDeclIndex { types: Vec<(DefPath, TypeDeclShape)>, functions: Vec<(DefPath, FunctionDeclShape)>, globals: Vec<(DefPath, GlobalShape)> }` où `*Shape` est un hash léger (nom + visibilité + arité) suffisant pour les lookups cross-fonction.
-- **Fingerprint inputs** : hash de chaque `Declaration` du `Program`, **excluant les bodies** des fonctions (on ne veut pas invalider le decl-index quand seul un body change).
-- **Cache key** : `("module_decl_index", src_id)`.
-- **Dépendances enregistrées** : `ParseModuleQ(src_id)`.
+- **R**: `SourceId` (equivalent to `ModuleId` in the single-file world).
+- **Pre**: `ParseModuleQ(src_id)` succeeds.
+- **Post**: `ModuleDeclIndex { types: Vec<(DefPath, TypeDeclShape)>, functions: Vec<(DefPath, FunctionDeclShape)>, globals: Vec<(DefPath, GlobalShape)> }` where `*Shape` is a light hash (name + visibility + arity) sufficient for cross-function lookups.
+- **Fingerprint inputs**: hash of each `Declaration` of the `Program`, **excluding the bodies** of the functions (the decl-index must not be invalidated when only one body changes).
+- **Cache key**: `("module_decl_index", src_id)`.
+- **Recorded dependencies**: `ParseModuleQ(src_id)`.
 
-Cette query est cruciale : elle isole "ce qui est *exposé*" par le module ("la surface") de "ce qui est *implémenté*" (les bodies). Un changement de body laisse le decl-index identique → toutes les queries cross-fonction qui ne dépendent que de la signature sont préservées.
+This query is crucial: it isolates what the module *exposes* (its "surface") from what is *implemented* (the bodies). A change of body leaves the decl-index identical → all the cross-function queries that depend only on the signature are preserved.
 
 #### 3.2.4 `WorkspaceDefMapQ`
 
-- **R** : `WorkspaceId` (single-file ⇒ trivial ; multi-file ⇒ liste des `SourceId`).
-- **Pre** : `ModuleDeclIndexQ` pour chaque `SourceId` du workspace.
-- **Post** : `WorkspaceDefMap { def_path_to_item: HashMap<DefPath, ItemId>, errors: Vec<E0003_duplicate> }`.
-- **Fingerprint inputs** : hash agrégé des decl-indexes (l'ordre des sources est canonisé).
-- **Cache key** : `("workspace_def_map", ws_id)`.
-- **Dépendances** : toutes les `ModuleDeclIndexQ`.
+- **R**: `WorkspaceId` (single file ⇒ trivial; multi-file ⇒ list of the `SourceId`s).
+- **Pre**: `ModuleDeclIndexQ` for each `SourceId` of the workspace.
+- **Post**: `WorkspaceDefMap { def_path_to_item: HashMap<DefPath, ItemId>, errors: Vec<E0003_duplicate> }`.
+- **Fingerprint inputs**: aggregated hash of the decl-indexes (the order of the sources is canonicalised).
+- **Cache key**: `("workspace_def_map", ws_id)`.
+- **Dependencies**: all the `ModuleDeclIndexQ`.
 
 #### 3.2.5 `FunctionSignatureQ`
 
-- **R** : `DefPath` (string-like stable, e.g. `"main"`, `"helper"`, `"Foo::bar"`).
-- **Pre** : `WorkspaceDefMapQ` (pour résoudre les types nommés dans la signature) + `ParseModuleQ` du module contenant.
-- **Post** : `Result<FunctionSignature, Vec<SemErr>>` où `FunctionSignature = { params: Vec<(String, HirType)>, return_type: HirType, throws: Vec<HirType>, ownership_kind, ... }`.
-- **Fingerprint inputs** : hash du sous-arbre AST de la déclaration de fn (sans le body).
-- **Cache key** : `("function_signature", def_path)`.
-- **Dépendances enregistrées** : `WorkspaceDefMapQ`, `ParseModuleQ` (mais granularité fine, cf. note).
+- **R**: `DefPath` (stable string-like, e.g. `"main"`, `"helper"`, `"Foo::bar"`).
+- **Pre**: `WorkspaceDefMapQ` (to resolve the named types in the signature) + `ParseModuleQ` of the containing module.
+- **Post**: `Result<FunctionSignature, Vec<SemErr>>` where `FunctionSignature = { params: Vec<(String, HirType)>, return_type: HirType, throws: Vec<HirType>, ownership_kind, ... }`.
+- **Fingerprint inputs**: hash of the AST subtree of the function declaration (without the body).
+- **Cache key**: `("function_signature", def_path)`.
+- **Recorded dependencies**: `WorkspaceDefMapQ`, `ParseModuleQ` (but at fine granularity, see the note).
 
-> **Note importante.** Pour que `FunctionSignatureQ(helper)` ne soit pas invalidée à chaque édit dans le module, il faut que la dep enregistrée soit **plus fine** que `ParseModuleQ(src_id)`. Une solution : exposer une query intermédiaire `function_ast_node(def_path) -> &FunctionDecl` mémoïsée par `(def_path, body_hash + sig_hash)` ; la signature dépend alors de `sig_hash` seulement.
+> **Important note.** So that `FunctionSignatureQ(helper)` is not invalidated at each edit in the module, the recorded dependency must be **finer** than `ParseModuleQ(src_id)`. One solution: expose an intermediate query `function_ast_node(def_path) -> &FunctionDecl` memoised by `(def_path, body_hash + sig_hash)`; the signature then depends on `sig_hash` only.
 
-#### 3.2.6 `HirItemQ` (cœur du système)
+#### 3.2.6 `HirItemQ` (the heart of the system)
 
-- **R** : `DefPath`.
-- **Pre** : `WorkspaceDefMapQ` + `FunctionSignatureQ` pour les callees (résolution de types nommés) + `ParseModuleQ` du module.
-- **Post** : `Result<HirItem, Vec<SemErr>>` où `HirItem` = soit une `HirFunction` (avec body lowered) soit un `HirTypeDef`.
-- **Fingerprint inputs** : hash du sous-arbre AST de l'item (body + signature) + hash de `WorkspaceDefMapQ` output (clés visibles) + hash de `AnalyzeOptionsHash` (notamment `is_stdlib_module`).
-- **Cache key** : `("hir_item", def_path)`.
-- **Dépendances enregistrées** : `WorkspaceDefMapQ`, `FunctionSignatureQ(callee)` pour chaque callee, `ParseModuleQ`.
+- **R**: `DefPath`.
+- **Pre**: `WorkspaceDefMapQ` + `FunctionSignatureQ` for the callees (resolution of the named types) + `ParseModuleQ` of the module.
+- **Post**: `Result<HirItem, Vec<SemErr>>` where `HirItem` is either a `HirFunction` (with its lowered body) or a `HirTypeDef`.
+- **Fingerprint inputs**: hash of the AST subtree of the item (body + signature) + hash of the `WorkspaceDefMapQ` output (visible keys) + hash of `AnalyzeOptionsHash` (notably `is_stdlib_module`).
+- **Cache key**: `("hir_item", def_path)`.
+- **Recorded dependencies**: `WorkspaceDefMapQ`, `FunctionSignatureQ(callee)` for each callee, `ParseModuleQ`.
 
-#### 3.2.7 Checks (6 queries, toutes function-local)
+#### 3.2.7 Checks (6 queries, all function-local)
 
-- **R** : `DefPath`.
-- **Pre** : `HirItemQ(def_path)` + pour `CheckExceptionQ` seulement : `FunctionSignatureQ(callee)` pour chaque callee.
-- **Post** : `Vec<SemanticError>` (peut être vide).
-- **Fingerprint inputs** : hash de `HirItemQ.output` (le HIR de l'item).
-- **Cache key** : `("check_X", def_path)`.
+- **R**: `DefPath`.
+- **Pre**: `HirItemQ(def_path)` + for `CheckExceptionQ` only: `FunctionSignatureQ(callee)` for each callee.
+- **Post**: `Vec<SemanticError>` (may be empty).
+- **Fingerprint inputs**: hash of `HirItemQ.output` (the HIR of the item).
+- **Cache key**: `("check_X", def_path)`.
 
 #### 3.2.8 `TransformPreQ`
 
-- **R** : `DefPath`.
-- **Pre** : `HirItemQ(def_path)`.
-- **Post** : `HirFunction` (transformed) — la fn après `const_fold + peephole + abs_idiom + array_idioms + escape::promote_stack_allocations`.
-- **Fingerprint inputs** : hash du HIR initial + hash de `TransformsToggle` extrait de `AnalyzeOptions`.
-- **Cache key** : `("transform_pre", def_path)`.
+- **R**: `DefPath`.
+- **Pre**: `HirItemQ(def_path)`.
+- **Post**: `HirFunction` (transformed) — the function after `const_fold + peephole + abs_idiom + array_idioms + escape::promote_stack_allocations`.
+- **Fingerprint inputs**: hash of the initial HIR + hash of the `TransformsToggle` extracted from `AnalyzeOptions`.
+- **Cache key**: `("transform_pre", def_path)`.
 
-#### 3.2.9 Analyses locales (8 queries)
+#### 3.2.9 Local analyses (8 queries)
 
-- **R** : `DefPath`.
-- **Pre** : `TransformPostQ(def_path)` (sauf `param_abi_attrs` qui n'a besoin que de la signature ; sauf `inline_decision` qui peut tourner avant `TransformPostQ`).
-- **Post** : type spécifique de chaque analyse (`PurityInfo`, `TerminationInfo`, `bool` pour `inline_decision`, etc.).
-- **Fingerprint inputs** : hash de `TransformPostQ.output`.
-- **Cache key** : `("analyze_X", def_path)`.
+- **R**: `DefPath`.
+- **Pre**: `TransformPostQ(def_path)` (except `param_abi_attrs`, which needs only the signature; except `inline_decision`, which may run before `TransformPostQ`).
+- **Post**: the specific type of each analysis (`PurityInfo`, `TerminationInfo`, `bool` for `inline_decision`, etc.).
+- **Fingerprint inputs**: hash of `TransformPostQ.output`.
+- **Cache key**: `("analyze_X", def_path)`.
 
-> **Ordering pré-/post-check.** Le contrat documenté (`.claude/docs/sema/pipeline/overview.md`) impose que `inline_trivial` tourne après les checks bloquants. Dans le query system, l'ordering n'est plus imposé par une orchestration ; il est imposé par la **dep-chaîne** : `TransformPostQ(p) → depends on → CheckOwnershipQ(p), CheckFlowQ(p), …`. Si l'utilisateur demande directement `LlvmFnBitcodeQ(p)`, le runtime calculera `FinalHirFunctionQ → TransformPostQ → CheckOwnershipQ → TransformPreQ → HirItemQ`, dans ce sens. L'ordering est donc *garanti par la structure du dep-graph*, pas par un orchestrator.
+> **Ordering pre-check / post-check.** The documented contract (`.claude/docs/sema/pipeline/overview.md`) requires that `inline_trivial` runs after the blocking checks. In the query system, the ordering is no longer imposed by an orchestration; it is imposed by the **dependency chain**: `TransformPostQ(p) → depends on → CheckOwnershipQ(p), CheckFlowQ(p), …`. If a user asks directly for `LlvmFnBitcodeQ(p)`, the runtime computes `FinalHirFunctionQ → TransformPostQ → CheckOwnershipQ → TransformPreQ → HirItemQ`, in that direction. The ordering is therefore *guaranteed by the structure of the dep graph*, not by an orchestrator.
 
-#### 3.2.10 `MayThrowSetQ` (fixpoint global)
+#### 3.2.10 `MayThrowSetQ` (global fixpoint)
 
-- **R** : `WorkspaceId`.
-- **Pre** : `MayThrowSeedQ(p)` pour chaque `p` du workspace + `CallGraphQ(ws)`.
-- **Post** : `MayThrowSet { fns: HashSet<DefPath> }`.
-- **Fingerprint inputs** : hash agrégé des seeds + hash du call-graph.
-- **Cache key** : `("may_throw_set", ws_id)`.
-- **Dépendances enregistrées** : toutes les `MayThrowSeedQ`, `CallGraphQ`.
+- **R**: `WorkspaceId`.
+- **Pre**: `MayThrowSeedQ(p)` for each `p` of the workspace + `CallGraphQ(ws)`.
+- **Post**: `MayThrowSet { fns: HashSet<DefPath> }`.
+- **Fingerprint inputs**: aggregated hash of the seeds + hash of the call graph.
+- **Cache key**: `("may_throw_set", ws_id)`.
+- **Recorded dependencies**: all the `MayThrowSeedQ`, `CallGraphQ`.
 
-Voir §3.4 pour l'algo d'incrémentalité fixpoint.
+See §3.4 for the algorithm of fixpoint incrementality.
 
 #### 3.2.11 `FinalHirFunctionQ`
 
-- **R** : `DefPath`.
-- **Pre** : `TransformPostQ(p)` + toutes les analyses locales + `MayThrowSetQ(ws)`.
-- **Post** : `FinalHirFunction = { body: HirFunction, may_throw: bool, purity: PurityInfo, ... }` — un assemblage immutable consommé par codegen.
-- **Fingerprint inputs** : hash des outputs deps.
-- **Cache key** : `("final_hir_function", def_path)`.
+- **R**: `DefPath`.
+- **Pre**: `TransformPostQ(p)` + all the local analyses + `MayThrowSetQ(ws)`.
+- **Post**: `FinalHirFunction = { body: HirFunction, may_throw: bool, purity: PurityInfo, ... }` — an immutable assembly consumed by codegen.
+- **Fingerprint inputs**: hash of the outputs of the deps.
+- **Cache key**: `("final_hir_function", def_path)`.
 
 #### 3.2.12 `LlvmFnBitcodeQ`
 
-- **R** : `DefPath`.
-- **Pre** : `FinalHirFunctionQ(p)` + `LlvmFnSignatureQ(callee)` pour chaque callee + `LlvmTypeLayoutQ(td)` pour chaque type touché.
-- **Post** : `Result<Vec<u8>, Vec<CodegenError>>` (LLVM bitcode bytes de la fonction émise dans un mini-module isolé).
-- **Fingerprint inputs** : hash de `FinalHirFunctionQ.output` + hash des `LlvmFnSignatureQ` deps + hash de `LlvmTypeLayoutQ` deps + hash de `CompilerVersion`.
-- **Cache key** : `("llvm_fn_bitcode", def_path, compiler_version)`.
+- **R**: `DefPath`.
+- **Pre**: `FinalHirFunctionQ(p)` + `LlvmFnSignatureQ(callee)` for each callee + `LlvmTypeLayoutQ(td)` for each type touched.
+- **Post**: `Result<Vec<u8>, Vec<CodegenError>>` (LLVM bitcode bytes of the function emitted into an isolated mini-module).
+- **Fingerprint inputs**: hash of `FinalHirFunctionQ.output` + hash of the `LlvmFnSignatureQ` deps + hash of the `LlvmTypeLayoutQ` deps + hash of `CompilerVersion`.
+- **Cache key**: `("llvm_fn_bitcode", def_path, compiler_version)`.
 
-> **Note codegen.** Aujourd'hui `emit_body` mute le `mcg.module` global. Pour incrémentalité function-level, on doit isoler l'émission d'une fonction dans un **module LLVM temporaire** dédié, puis sérialiser en bitcode. Au moment d'assembler, on `link` les bitcodes dans un module unique via `inkwell`/`llvm::Linker`. Détails dans §4.
+> **Codegen note.** Today `emit_body` mutates the global `mcg.module` (`hir_codegen/ctx/module_cg.rs` holds the `module` field). For function-level incrementality, one must isolate the emission of a function in a dedicated **temporary LLVM module**, then serialise it to bitcode. When assembling, the bitcodes are `link`ed into a single module via `inkwell` / `llvm::Linker`. Details in §4.
 
 #### 3.2.13 `ModuleAssemblyQ`
 
-- **R** : `(WorkspaceId, OptLevel, TargetSpec)`.
-- **Pre** : `LlvmFnBitcodeQ(p)` pour chaque fn + LLVM-opt sur le module ré-assemblé.
-- **Post** : `Result<Vec<u8>, Vec<CodegenError>>` (object file bytes).
-- **Fingerprint inputs** : hash agrégé des bitcodes + opt_level + target.
-- **Cache key** : `("module_assembly", ws_id, opt_level, target)`.
+- **R**: `(WorkspaceId, OptLevel, TargetSpec)`.
+- **Pre**: `LlvmFnBitcodeQ(p)` for each function + LLVM opt over the reassembled module.
+- **Post**: `Result<Vec<u8>, Vec<CodegenError>>` (object file bytes).
+- **Fingerprint inputs**: aggregated hash of the bitcodes + opt_level + target.
+- **Cache key**: `("module_assembly", ws_id, opt_level, target)`.
 
 #### 3.2.14 `FinalBinaryQ`
 
-- **R** : `(WorkspaceId, OptLevel, TargetSpec, OutputPath)`.
-- **Pre** : `ModuleAssemblyQ`.
-- **Post** : `Result<(), Vec<CodegenError>>` (side-effect : binaire écrit sur disque).
-- **Fingerprint inputs** : hash de l'object + hash des libs runtime/stdlib.
-- **Cache key** : `("final_binary", ws_id, opt_level, target, output_path)`.
+- **R**: `(WorkspaceId, OptLevel, TargetSpec, OutputPath)`.
+- **Pre**: `ModuleAssemblyQ`.
+- **Post**: `Result<(), Vec<CodegenError>>` (side effect: binary written to disk).
+- **Fingerprint inputs**: hash of the object + hash of the runtime/stdlib libs.
+- **Cache key**: `("final_binary", ws_id, opt_level, target, output_path)`.
 
-### 3.3 Algorithme d'invalidation — red/green marking + hash-based
+### 3.3 Invalidation algorithm — red/green marking + hash-based
 
-Hybride rustc-style. Détail :
+A hybrid in the rustc style. Detail:
 
-1. **Inputs ont une fingerprint** stockée dans `InputStore`. Quand `db.set_input::<SourceFileQ>(src_id, bytes)` est appelé, l'`InputStore` calcule `Fingerprint = ahash128(bytes)` et le stocke. La **génération globale** du Db est incrémentée.
+1. **Inputs have a fingerprint** stored in `InputStore`. When `db.set_input::<SourceFileQ>(src_id, bytes)` is called, the `InputStore` computes `Fingerprint = ahash128(bytes)` and stores it. The **global generation** of the Db is incremented.
 
-2. **Chaque entrée du cache** stocke :
-   - `output_bytes` (sérialisé)
-   - `result_fingerprint = ahash128(output_bytes)` — utilisé par les **dépendants** pour décider si leur propre cache reste valide
-   - `deps: Vec<DepEdge>` où `DepEdge = (query_name, key_hash, result_fingerprint_at_call_time)`
-   - `generation: u64` — la génération à laquelle cette entrée a été dernièrement validée (verte)
+2. **Each cache entry** stores:
+   - `output_bytes` (serialised)
+   - `result_fingerprint = ahash128(output_bytes)` — used by the **dependants** to decide whether their own cache stays valid
+   - `deps: Vec<DepEdge>` where `DepEdge = (query_name, key_hash, result_fingerprint_at_call_time)`
+   - `generation: u64` — the generation at which this entry was last validated (green)
 
-3. **Lookup `query::<Q>(key)`** :
-   - Si `entry.generation == db.current_generation` → return cached (déjà vérifié dans ce tick).
-   - Sinon, vérifier chaque `DepEdge` :
-     - Si la dep est un input (`SourceFile`, `CompilerVersion`, `AnalyzeOptions`), comparer son fingerprint actuel à celui stocké dans l'edge. Différent → l'entrée est **rouge**, recalculer.
-     - Si la dep est une autre query, faire un lookup récursif : `dep_value_fingerprint = db.query::<DepQ>(dep_key).map(fingerprint)`. Si égal au fingerprint stocké dans l'edge → cette dep est **verte** ; sinon **rouge** → recalculer.
-   - Si toutes les deps sont vertes : `entry.generation = db.current_generation` et return cached (early-exit même si une dep transitive a été recalculée — c'est le principe rustc).
-   - Sinon : `Q::compute(key, db)` exécute, le nouveau résultat est stocké, **et son `result_fingerprint` est comparé à l'ancien**. Si égal → **la query est verte malgré le recalcul** : les queries dépendantes restent vertes (early-cut).
+3. **Lookup `query::<Q>(key)`**:
+   - If `entry.generation == db.current_generation` → return the cached value (already checked in this tick).
+   - Otherwise, check each `DepEdge`:
+     - If the dep is an input (`SourceFile`, `CompilerVersion`, `AnalyzeOptions`), compare its current fingerprint with the one stored in the edge. Different → the entry is **red**, recompute.
+     - If the dep is another query, do a recursive lookup: `dep_value_fingerprint = db.query::<DepQ>(dep_key).map(fingerprint)`. If equal to the fingerprint stored in the edge → this dep is **green**; otherwise **red** → recompute.
+   - If all the deps are green: `entry.generation = db.current_generation` and return the cached value (early exit even if a transitive dep was recomputed — this is the rustc principle).
+   - Otherwise: `Q::compute(key, db)` runs, the new result is stored, and **its `result_fingerprint` is compared with the old one**. If equal → **the query is green despite the recomputation**: the dependent queries stay green (early cut).
 
-C'est exactement le **truncated re-execution** de rustc : on peut recalculer beaucoup, mais si l'output est identique, on n'invalide pas les dépendants.
+This is exactly the **truncated re-execution** of rustc: one may recompute a lot, but if the output is identical, the dependants are not invalidated.
 
-### 3.4 Cycles et fixpoints
+### 3.4 Cycles and fixpoints
 
 #### 3.4.1 Cycles
 
-Le query system **n'autorise pas les cycles** par défaut. Détection : `QueryRuntime` maintient une `exec_stack: Vec<(query_name, key_hash)>` ; à chaque `query::<Q>(key)`, on vérifie l'absence de doublons. Sur cycle → `DbError::Cycle { path: Vec<...> }` (pas de panic).
+The query system **does not allow cycles** by default. Detection: `QueryRuntime` maintains an `exec_stack: Vec<(query_name, key_hash)>`; at each `query::<Q>(key)`, the absence of duplicates is checked. On a cycle → `DbError::Cycle { path: Vec<...> }` (no panic).
 
-Le pipeline Axle a-t-il des cycles légitimes ? À ma lecture, non :
-- `HirItemQ` dépend de `WorkspaceDefMapQ` (signatures only) et `FunctionSignatureQ(callee)` qui ne dépend pas du body du caller.
-- `MayThrowSetQ` est un fixpoint résolu **à l'intérieur d'une query** (worklist algorithm) — pas un cycle au niveau du dep-graph.
+Does the Axle pipeline have legitimate cycles? On my reading, no:
+- `HirItemQ` depends on `WorkspaceDefMapQ` (signatures only) and on `FunctionSignatureQ(callee)`, which does not depend on the body of the caller.
+- `MayThrowSetQ` is a fixpoint resolved **inside a query** (worklist algorithm) — not a cycle at the level of the dep graph.
 
-#### 3.4.2 Fixpoints (analyses globales)
+#### 3.4.2 Fixpoints (global analyses)
 
-Le cas `may_throw` :
+The `may_throw` case:
 
 ```
 MayThrowSetQ(ws) :
     1. seeds = ∪ { MayThrowSeedQ(p) for p in ws.functions }
-       // MayThrowSeedQ(p) est function-local et mémoïsé !
-       // Il retourne true si la fn a une `throws T` clause, un direct `throw`,
-       // ou un appel à un target non résolu (native, lambda, import, builtin).
+       // MayThrowSeedQ(p) is function-local and memoised!
+       // It returns true if the fn has a `throws T` clause, a direct `throw`,
+       // or a call to an unresolved target (native, lambda, import, builtin).
     2. call_graph = CallGraphQ(ws)
-       // mémoïsé : un edge u→v pour chaque appel statique de u vers v
+       // memoised: an edge u→v for each static call from u to v
     3. result = seeds.clone()  // tainted set
     4. worklist = VecDeque::from_iter(seeds)
     5. while let Some(p) = worklist.pop_front() :
@@ -869,20 +844,20 @@ MayThrowSetQ(ws) :
     6. return result
 ```
 
-Incrémentalité :
+Incrementality:
 
-- Si **seeds** + **call_graph** sont inchangés (toutes deps vertes), le résultat est cached, return immédiat.
-- Si une seed change (ex. `helper` n'a plus de `throw`) : `MayThrowSeedQ(helper)` rouge → `MayThrowSetQ` rouge → recalcul **complet** du fixpoint. Coût O(N+E). Acceptable car O(N) reste sous-linéaire en éditions.
+- If **seeds** + **call_graph** are unchanged (all deps green), the result is cached and returned at once.
+- If a seed changes (e.g. `helper` no longer has a `throw`): `MayThrowSeedQ(helper)` red → `MayThrowSetQ` red → **complete** recomputation of the fixpoint. Cost O(N+E). Acceptable because O(N) stays sub-linear in edits.
 
-**Optimisation possible (étape 6 du plan d'impl)** : stocker non seulement le résultat agrégé, mais aussi un *incremental delta* — ce qui permet, sur changement d'une seule seed, de relancer le worklist uniquement à partir de cette seed. Mais : la complexité du worklist initial est déjà O(N+E), et l'incrémentalité ne gagne qu'au facteur constant. À considérer si bench le justifie. Pour la première itération, **full recompute du fixpoint** est suffisant.
+**Possible optimisation (step 6 of the implementation plan)**: store not only the aggregated result but also an *incremental delta* — which allows, when a single seed changes, to re-run the worklist only from that seed. But: the complexity of the initial worklist is already O(N+E), and incrementality only gains a constant factor. To be considered if a benchmark justifies it. For the first iteration, **full recomputation of the fixpoint** is sufficient.
 
-### 3.5 Fingerprinting — hash stable ignorant les Spans
+### 3.5 Fingerprinting — stable hash ignoring the Spans
 
-Trois familles :
+Three families:
 
-1. **`InputFingerprint`** sur bytes bruts : `ahash128(bytes)`. Cheap, ~3 GB/s sur x86-64.
+1. **`InputFingerprint`** over the raw bytes: `ahash128(bytes)`. Cheap, ~3 GB/s on x86-64.
 
-2. **`StructuralFingerprint`** sur AST/HIR : on dérive un trait `StableHash` qui ignore explicitement les champs `Span`, `SourceId`, et certaines metadata. Implémentation via macro `#[derive(StableHash)]` similaire à `Hash`, mais avec `#[stable_hash(skip)]` sur les champs à ignorer.
+2. **`StructuralFingerprint`** over AST/HIR: a `StableHash` trait is derived that explicitly ignores the `Span`, `SourceId` fields and some metadata. Implementation via a `#[derive(StableHash)]` macro similar to `Hash`, but with `#[stable_hash(skip)]` on the fields to ignore.
 
    ```rust
    // axle_ast/src/expression.rs
@@ -896,11 +871,11 @@ Trois familles :
    }
    ```
 
-   `Span` et `NodeId` sont skip car (a) `Span` change avec n'importe quel reformat, (b) `NodeId` est alloué de façon non-déterministe par le parser (compteur monotone).
+   `Span` and `NodeId` are skipped because (a) `Span` changes with any reformatting, (b) `NodeId` is allocated non-deterministically by the parser (monotonic counter). The example is illustrative: `NodeId` is not a type of `axle_ast` today, and `StableHash` does not exist yet.
 
-3. **`OutputFingerprint`** sur les outputs sérialisés : `ahash128(serialized_bytes)`. Trivial.
+3. **`OutputFingerprint`** over the serialised outputs: `ahash128(serialized_bytes)`. Trivial.
 
-Helper centralisé dans `axle_db/src/fingerprint.rs` :
+Centralised helper in `axle_db/src/fingerprint.rs` (not yet present):
 
 ```rust
 pub fn fingerprint_of<T: StableHash>(v: &T) -> Fingerprint {
@@ -910,63 +885,65 @@ pub fn fingerprint_of<T: StableHash>(v: &T) -> Fingerprint {
 }
 ```
 
-### 3.6 Gestion d'erreurs incrémentale
+### 3.6 Incremental error handling
 
-Principe : **chaque query cache ses erreurs comme partie de son output**. Pas de "side-bin" global d'erreurs.
+Principle: **each query caches its errors as part of its output**. No global "side bin" of errors.
 
-- `HirItemQ` retourne `Result<HirFunction, Vec<SemErr>>` ; cached comme tel.
-- Si une fn a une erreur de typage : l'erreur est dans le cache. Tant que la fn n'est pas re-éditée, on retourne l'erreur cached sans recalcul.
-- Edition d'une autre fn → cette fn-là est re-évaluée ; la fn cassée reste cassée en cache.
-- À l'agrégation finale (`compile_emit_with_opts`), on collecte les erreurs de toutes les queries appelées et on trie par `(span.start, code)` (préservation du tri actuel).
+- `HirItemQ` returns `Result<HirFunction, Vec<SemErr>>`; cached as such.
+- If a function has a typing error: the error is in the cache. As long as the function is not re-edited, the cached error is returned without recomputation.
+- Editing another function → that function is re-evaluated; the broken function stays broken in the cache.
+- At the final aggregation (`compile_emit_with_opts`), the errors of all the queries called are collected and sorted by `(span.start, code)` (preserving the current sort).
 
-Avantage : l'erreur ne re-pollue pas le rebuild. Le compilateur sort *vite* sur edit qui ne touche pas la fn cassée.
+Benefit: the error does not pollute the rebuild. The compiler exits *quickly* on an edit that does not touch the broken function.
 
-**Edge case** : une erreur peut être *cross-fn* (ex. `E0014 Type not found` si un type cessait d'exister). Ces erreurs sont dans `WorkspaceDefMapQ` (déjà queried) ou dans `HirItemQ` qui dépend de `FunctionSignatureQ(callee)` → si la signature du callee a changé, `HirItemQ(caller)` est invalidée correctement par le red/green marking. Donc rien à faire de spécial : le dep-graph fait l'invalidation.
+**Edge case**: an error can be *cross-function* (e.g. `E0014 Type not found` if a type ceased to exist). These errors are in `WorkspaceDefMapQ` (already queried) or in `HirItemQ`, which depends on `FunctionSignatureQ(callee)` → if the callee's signature changed, `HirItemQ(caller)` is invalidated correctly by the red/green marking. So nothing special to do: the dep graph does the invalidation.
 
-### 3.7 Cas pathologiques
+### 3.7 Pathological cases
 
-| Cas | Réponse |
+| Case | Answer |
 |---|---|
-| **Renommer un fichier** | Côté CLI/watch : on observe un événement `Rename(old, new)`. Côté `Db` : `set_input::<SourceFileQ>(new_src_id, bytes); remove_input(old_src_id)`. Le `WorkspaceDefMapQ` est invalidée → re-calculée. Toutes les queries dépendant de l'ancien `SourceFileQ` (qui était un input) deviennent rouges. Le rebuild fonctionne par construction. |
-| **Suppression d'un fichier** | `remove_input(src_id)`. Si une fonction du workspace appelait une fonction supprimée → erreur `E0014` lors de la résolution → cached dans `HirItemQ(caller)`. Rebuild produit la même erreur. |
-| **Ajout d'un fichier** | `set_input::<SourceFileQ>(new_src_id, bytes)` + `Db::add_source_to_workspace(ws, src_id)`. `WorkspaceDefMapQ` invalidée. Les queries existantes ne dépendant pas de ce fichier restent vertes — celles qui appellent une fn nouvellement déclarée bénéficient automatiquement (résolution `Named { "x" }` → trouve la nouvelle déclaration via `WorkspaceDefMapQ` re-calculée). |
-| **Changement de `AnalyzeOptions`** | `AnalyzeOptions` est exposée comme un **input du Db**. Toute query qui le lit enregistre la dep. Changement → invalidation transitive correcte. Important : `is_stdlib_module` et `inline_trivial` doivent y figurer ; `simd_capabilities` aussi (impacte la résolution de `@vectorize`). |
-| **Changement du compilateur** | `CompilerVersion` est un input. Sa valeur = `env!("CARGO_PKG_VERSION") + git_sha_at_build_time + hash(STDLIB_METADATA) + hash(RUNTIME_METADATA)`. Tout changement de l'un de ces facteurs invalide **toutes** les queries (chaque query a la dep `CompilerVersion` enregistrée). Cf. §3.8 pour le mécanisme d'élimination du cache au démarrage. |
-| **Changement de `target`** (cross-compile) | Le `target` n'affecte que `LlvmFnBitcodeQ`, `ModuleAssemblyQ`, `FinalBinaryQ` (clés `(*, *, target)`). Les queries sema sont indépendantes — sauf `simd_capabilities` qui dépend du target (cf. ci-dessus). Les sema queries sont donc invalidées seulement si `simd_capabilities` change. |
-| **Build sans cache (`AXLE_DB_DISABLED=1`)** | Le `Db` est instancié en mode passthrough : chaque `query::<Q>(key)` appelle directement `Q::compute(key, db)`, aucun cache lookup, aucune persistance. Garantit la reproductibilité CI déterministe : un build full-rebuild produit byte-pour-byte le même output. Cf. §6.2 invariants. |
-| **Cache corrompu** | Au démarrage, `Db::open(path)` valide la signature du fichier d'en-tête (`CACHE_MAGIC` + version). Mismatch → discard silencieux et démarre vide. Pas de panic — l'utilisateur peut continuer à compiler. Log warning sur stderr. |
-| **Disk full pendant écriture** | `Db::flush()` propage l'`io::Error` comme `DbError::Persistence(io::Error)`. Le CLI affiche un warning ("incremental cache not persisted: <msg>") mais le build courant succède (les caches in-memory restent valides pour la session). |
-| **Lancement concurrent (deux `axle build` simultanés)** | Fichier de lock `target/.axle-db/.lock` pris à `Db::open`. Si un autre process le tient, on opt-out automatiquement en mode passthrough (full rebuild) avec un warning. Pas de blocage : on n'attend pas. |
+| **Renaming a file** | CLI/watch side: one observes a `Rename(old, new)` event. `Db` side: `set_input::<SourceFileQ>(new_src_id, bytes); remove_input(old_src_id)`. `WorkspaceDefMapQ` is invalidated → recomputed. All the queries depending on the old `SourceFileQ` (an input) become red. The rebuild works by construction. |
+| **Deleting a file** | `remove_input(src_id)`. If a function of the workspace called a deleted function → error `E0014` at resolution → cached in `HirItemQ(caller)`. The rebuild produces the same error. |
+| **Adding a file** | `set_input::<SourceFileQ>(new_src_id, bytes)` + `Db::add_source_to_workspace(ws, src_id)`. `WorkspaceDefMapQ` invalidated. The existing queries not depending on this file stay green — those calling a newly declared function benefit automatically (resolution `Named { "x" }` → finds the new declaration via the recomputed `WorkspaceDefMapQ`). |
+| **Change of `AnalyzeOptions`** | `AnalyzeOptions` is exposed as an **input of the Db**. Any query that reads it records the dep. Change → correct transitive invalidation. Important: `is_stdlib_module` and `inline_trivial` must appear there; `simd_capabilities` too (it affects the resolution of `@vectorize`). (`AnalyzeOptions` today has the fields `trivial_inlining` and `simd_capabilities`, `api.rs:44-86`.) |
+| **Change of the compiler** | `CompilerVersion` is an input. Its value = `env!("CARGO_PKG_VERSION") + git_sha_at_build_time + hash(STDLIB_METADATA) + hash(RUNTIME_METADATA)`. Any change of one of these factors invalidates **all** the queries (each query has the `CompilerVersion` dep recorded). See §3.8 for the mechanism that eliminates the cache at start-up. |
+| **Change of `target`** (cross-compile) | The `target` affects only `LlvmFnBitcodeQ`, `ModuleAssemblyQ`, `FinalBinaryQ` (keys `(*, *, target)`). The sema queries are independent — except `simd_capabilities`, which depends on the target (see above). The sema queries are therefore invalidated only if `simd_capabilities` changes. |
+| **Build without cache (`AXLE_DB_DISABLED=1`)** | The `Db` is instantiated in passthrough mode: each `query::<Q>(key)` calls `Q::compute(key, db)` directly, with no cache lookup and no persistence. Guarantees a deterministic CI reproducibility: a full-rebuild produces byte-for-byte the same output. See §6.2 invariants. |
+| **Corrupted cache** | At start-up, `Db::open(path)` validates the signature of the header file (`CACHE_MAGIC` + version). Mismatch → silent discard and start empty. No panic — the user can keep compiling. Warning logged on stderr. |
+| **Disk full during write** | `Db::flush()` propagates the `io::Error` as `DbError::Persistence(io::Error)`. The CLI shows a warning ("incremental cache not persisted: <msg>") but the current build succeeds (the in-memory caches remain valid for the session). |
+| **Concurrent launch (two simultaneous `axle build`)** | Lock file `target/.axle-db/.lock` taken at `Db::open`. If another process holds it, the build automatically opts out to passthrough mode (full rebuild) with a warning. No blocking: one does not wait. |
 
-### 3.8 Version stamp et purge du cache
+### 3.8 Version stamp and cache purge
 
 ```
 CompilerVersion = ahash128(concat(
     env!("CARGO_PKG_VERSION"),
-    git_sha,             // injecté à build time via build.rs
-    STDLIB_METADATA,     // les bytes embeddés
+    git_sha,             // injected at build time via build.rs
+    STDLIB_METADATA,     // the embedded bytes
     RUNTIME_METADATA,    // idem
-    OPTIONS_SCHEMA_VERSION, // bump manuel si on change la shape de AnalyzeOptions
+    OPTIONS_SCHEMA_VERSION, // manual bump if the shape of AnalyzeOptions changes
 ))
 ```
 
-À `Db::open(path)`, le header sur disque encode la `CompilerVersion` qui a écrit le cache. Mismatch → discard. C'est cheap : un seul check au démarrage avant tout lookup.
+Status of the terms: `CARGO_PKG_VERSION` and the git SHA are available (`axle_cli/build.rs:43`); `STDLIB_METADATA` and `RUNTIME_METADATA` are embedded (`axle_stdlib/src/lib.rs`, `axle_runtime/src/embedded.rs:31`); `OPTIONS_SCHEMA_VERSION` is not defined in the tree.
 
-### 3.9 Sérialisation cross-process
+At `Db::open(path)`, the header on disk encodes the `CompilerVersion` that wrote the cache. Mismatch → discard. This is cheap: a single check at start-up before any lookup.
 
-Format retenu : **`postcard`** (cf. §7.2 pour comparatif). Caractéristiques :
-- compact (varints, pas de schéma duplicate),
-- pas de réflexion runtime,
-- compatible no_std (utile si on package axle_db dans des contextes contraints),
-- format **stable** entre versions de la même crate, **pas stable** entre `serde` major version.
+### 3.9 Cross-process serialisation
 
-Notre garde-fou : le `CompilerVersion` stamp ; tout changement de la `serde` major bump aussi le `CARGO_PKG_VERSION` de `axle_db` via cargo, qui fait partie du stamp.
+Chosen format: **`postcard`** (see §7.2 for the comparison). Characteristics:
+- compact (varints, no duplicated schema),
+- no runtime reflection,
+- `no_std`-compatible (useful if `axle_db` is packaged in constrained contexts),
+- **stable** format between versions of the same crate, **not stable** between `serde` major versions.
 
-Sérialisation par entrée :
+Our safeguard: the `CompilerVersion` stamp; any change of the `serde` major also bumps the `CARGO_PKG_VERSION` of `axle_db` through cargo, which is part of the stamp. (`postcard` is not a dependency of any crate today.)
+
+Serialisation per entry:
 
 ```
 [cache_entry_v1] {
-    output_kind: u8,           // tag de discrimination
+    output_kind: u8,           // discriminating tag
     output_bytes: Vec<u8>,     // postcard::to_allocvec(output)
     result_fingerprint: u128,
     deps: Vec<DepEdge>,
@@ -974,143 +951,155 @@ Sérialisation par entrée :
 }
 ```
 
-Le `output_kind` permet à axle_db d'identifier la query par son `NAME` constant. Postcard lui-même est self-delimiting via les varints — un format-malform produit `DeserializeError`, traité comme cache miss, pas un crash.
+The `output_kind` allows axle_db to identify the query by its constant `NAME`. Postcard is itself self-delimiting through the varints — a malformed format produces a `DeserializeError`, handled as a cache miss, not a crash.
 
-Sérialisation **lazy** : on ne charge depuis disque que les entrées effectivement queryées. Pas de scan de tout le `target/.axle-db/` au démarrage.
+**Lazy** serialisation: only the entries actually queried are loaded from disk. No scan of the whole `target/.axle-db/` at start-up.
 
 ---
+## §4. Identified blockers
 
-## §4. Blockers identifiés
+Exhaustive list of the **prerequisite** refactors to introduce before starting the query system. Each blocker = one separate ticket. **No implementation here**; only the scope, the complexity and the dependencies.
 
-Liste exhaustive des refactors **prérequis** à introduire avant d'enclencher le query system. Chaque blocker = un ticket distinct. **Aucune implémentation ici** ; juste le scope, la complexité, les dépendances.
+> **State (checked 2026-11-29).** Each blocker carries a **State** line: its verdict against the tree and the ledger entry that tracks it. The numbering runs B-01 to B-09, then B-11 and B-12: there is no B-10 in this document. Summary in "Limits / Uncabled".
 
-### B-01 — Stabilité des `FunctionId` / `TypeId` cross-edit
+### B-01 — Stability of `FunctionId` / `TypeId` across edits
 
-- **Description.** Aujourd'hui `FunctionId(N)` est alloué à `program.functions.len() == N` au moment du push. Sur édit qui supprime / ajoute une fn dans le source, tous les IDs suivants se décalent.
-- **Refactor proposé.** Introduire `DefPath` (newtype `String` ou `SmolStr`) comme l'identifiant **stable cross-edit**. `DefPath = "module::sub::item_name"` ou pour les méthodes `"ClassName::method_name"`. Maintenir une `IdResolver { def_path_to_function_id: HashMap<DefPath, FunctionId>, def_path_to_type_id: HashMap<DefPath, TypeId> }` reconstruite à chaque session à partir des queries de decl-index. Le `FunctionId.0` reste un index *intra-session* dans le `Vec<HirFunction>`, mais cessé d'être l'identifiant *de cache* — la cache key est `DefPath`.
-- **Scope.** `axle_hir/src/ids.rs` (ajout de `DefPath`), `axle_sema/src/hir_builder/tables/mod.rs` (`IdTable` reconstruite plutôt que statique), `axle_sema/src/hir_builder/passes/preregister_ids.rs` (route via `DefPath`).
-- **Complexité.** M (1-5 jours).
-- **Dépendances.** Aucune. Préalable indépendant.
+- **Description.** Today `FunctionId(N)` is allocated as `program.functions.len() == N` at the time of the push. On an edit that removes / adds a function in the source, all the following IDs shift.
+- **Proposed refactor.** Introduce `DefPath` (newtype over `String` or `SmolStr`) as the **stable identifier across edits**. `DefPath = "module::sub::item_name"`, or `"ClassName::method_name"` for methods. Maintain an `IdResolver { def_path_to_function_id: HashMap<DefPath, FunctionId>, def_path_to_type_id: HashMap<DefPath, TypeId> }` rebuilt at each session from the decl-index queries. `FunctionId.0` remains an *intra-session* index into the `Vec<HirFunction>`, but it stops being the *cache* identifier — the cache key is the `DefPath`.
+- **Scope.** `axle_hir/src/ids.rs` (adding `DefPath`), `axle_sema/src/hir_builder/tables/mod.rs` (`IdTable` rebuilt rather than static), `axle_sema/src/hir_builder/passes/preregister_ids.rs` (routes through `DefPath`).
+- **Complexity.** M (1-5 days).
+- **Dependencies.** None. Independent prerequisite.
+- **State (2026-11-29): OPEN, not started.** `DefPath` does not exist in `axle_hir`; `preregister_ids` still pushes the placeholder with `ctx.program.push_function` (`hir_builder/passes/preregister_ids.rs:50-67`), so the id is still the vector length. Ledger: §15.2 (the per-`FunctionId` item of its "Reste" list) and the sub-item "Stable `FunctionId`s across edits" of `lsp-roadmap.md` §5.
 
-### B-02 — Frontières strictes autour de `LowerCtx`
+### B-02 — Strict boundaries around `LowerCtx`
 
-- **Description.** `LowerCtx` est déjà partitionné en cinq grappes (`opts`, `crate_ctx`, `fn_ctx`, `generics`, `synthesis_guards`) autour du `HirProgram` en construction, du puits d'erreurs, du `NamingCache` et de l'allocateur `node_ids`. Il reste que chaque fonction de lowering prend `&mut LowerCtx` en entier, donc le `HirProgram` de tout le programme. Le query system veut des frontières strictes : la query *fonction* opère sur un `FunctionCtx<'p>` qui ne touche pas le state d'autres fonctions.
-- **Refactor proposé.** `ProgramCtx` + `ExprCtx<'f>`, avec hiérarchie de borrow. La moitié par-fonction est déjà extraite — `LowerCtx.fn_ctx: FunctionCtx` — donc le reste du split est le partage program / expression.
-- **Scope.** `axle_sema/src/hir_builder/ctx/{lower_ctx,function_ctx,snapshot}.rs` + tous les callsites (passes, transforms, checks).
-- **Complexité.** L (1-2 semaines).
-- **Dépendances.** Préalable indépendant. Peut être fait en parallèle de B-01.
+- **Description.** `LowerCtx` is already partitioned into five clusters (`opts`, `crate_ctx`, `fn_ctx`, `generics`, `synthesis_guards`) around the `HirProgram` being built, the error sink, the `NamingCache` and the `node_ids` allocator. However, each lowering function still takes `&mut LowerCtx` as a whole, and therefore the `HirProgram` of the entire program. The query system wants strict boundaries: the *function* query operates on a `FunctionCtx<'p>` that does not touch the state of other functions.
+- **Proposed refactor.** `ProgramCtx` + `ExprCtx<'f>`, with a borrow hierarchy. The per-function half is already extracted — `LowerCtx.fn_ctx: FunctionCtx` — so the rest of the split is the program / expression sharing.
+- **Scope.** `axle_sema/src/hir_builder/ctx/{lower_ctx,function_ctx,snapshot}.rs` + all the call sites (passes, transforms, checks).
+- **Complexity.** L (1-2 weeks).
+- **Dependencies.** Independent prerequisite. Can be done in parallel with B-01.
+- **State (2026-11-29): OPEN, partly prepared.** The five clusters are in place (`lower_ctx.rs:35-75`, with `fn_ctx: FunctionCtx` at `:100`). `ProgramCtx` and `ExprCtx` do not exist (no match in `hir_builder`). Ledger: §976 (`refactor.md`), the entry for this split.
 
-### B-03 — `HirNodeId` allocation function-local
+### B-03 — Function-local allocation of `HirNodeId`
 
-- **Description.** Aujourd'hui l'allocateur `LowerCtx.node_ids` est global sur le `Program`. Pour la mémoïsation par fn, chaque `lower_function(p)` doit ouvrir un compteur depuis 0 et stocker le HIR avec des IDs *locaux* à la fn. L'agrégation au niveau `FinalHirProgramQ` re-mappe vers un ID global (ou simplement étend les IDs en `(FunctionId, LocalHirNodeId)` pour les usages cross-fn comme `tail_call_sites` qui vit sur `HirProgram`).
-- **Refactor proposé.** Introduire `HirNodeId = (FunctionId, u32)` au lieu de `HirNodeId(u32)`, **ou** garder `u32` mais ne plus l'utiliser comme clé inter-fn — toutes les maps `HashMap<HirNodeId, *>` sur `HirProgram` deviennent `HashMap<(FunctionId, u32), *>`. Préférence : compact, garder `HirNodeId(u32)` mais réinitialiser le counter à 0 par fn (et toujours indexer les maps cross-fn par `(FunctionId, HirNodeId)`).
-- **Scope.** `axle_hir/src/ids.rs`, `axle_hir/src/program/mod.rs` (la douzaine de tables keyées par `HirNodeId` : `cold_if_arms`, `tail_call_sites`, `inlined_ctor_sites`, `div_guard_safe`, `loop_invariant_divisors`, `nonneg_values`, `assume_suppressed`, `discharged_faults`, `call_interface_facts`, `call_site_unwind_cleanups`, …), `axle_sema/src/hir_builder/ctx/snapshot.rs`, `inline_trivial`.
-- **Complexité.** M (1-5 jours).
-- **Dépendances.** Préalable indépendant.
+- **Description.** Today the `LowerCtx.node_ids` allocator is global to the `Program`. For per-function memoisation, each `lower_function(p)` must open a counter from 0 and store the HIR with IDs *local* to the function. The aggregation at the level of `FinalHirProgramQ` re-maps to a global ID (or simply extends the IDs to `(FunctionId, LocalHirNodeId)` for cross-function uses such as `tail_call_sites`, which lives on `HirProgram`).
+- **Proposed refactor.** Introduce `HirNodeId = (FunctionId, u32)` instead of `HirNodeId(u32)`, **or** keep `u32` but stop using it as a cross-function key — all the maps `HashMap<HirNodeId, *>` on `HirProgram` become `HashMap<(FunctionId, u32), *>`. Preference: compact, keep `HirNodeId(u32)` but reset the counter to 0 per function (and always index the cross-function maps by `(FunctionId, HirNodeId)`).
+- **Scope.** `axle_hir/src/ids.rs`, `axle_hir/src/program/hir_program.rs` (the tables keyed by `HirNodeId`: `cold_if_arms`, `nonneg_values`, `discharged_faults` and `call_interface_facts` are `pub` fields of `hir_program.rs` today; `tail_call_sites`, `inlined_ctor_sites`, `div_guard_safe`, `loop_invariant_divisors` and `assume_suppressed` name no field of `HirProgram` in the tree, so the list is re-derived from `hir_program.rs` before the refactor), `axle_sema/src/hir_builder/ctx/snapshot.rs`, `inline_trivial`.
+- **Complexity.** M (1-5 days).
+- **Dependencies.** Independent prerequisite.
+- **State (2026-11-29): OPEN.** The counter is still global: `LowerCtx::alloc_hir_node_id` (`hir_builder/ctx/snapshot.rs:34-44`) and `HirProgram::set_node_id_watermark` (`axle_hir/src/program/mint/node_id_alloc.rs:77-89`), which the `high-water mark` is written back through. The per-table `HirNodeId` keys that the proposal would retype are tracked by §32 (`HirProgram` annex tables, `refactor.md`). Ledger: §32 and §975 (with B-04).
 
-### B-04 — `StringId` content-addressed
+### B-04 — Content-addressed `StringId`
 
-- **Description.** Aujourd'hui `program.intern_string(s)` retourne un `StringId(N)` séquentiel. Pour cacher par fn et reconstituer le programme, deux fonctions qui internalisent la même string doivent recevoir le même ID — sinon le re-assemblage final ré-internalise tout et casse l'idempotence.
-- **Refactor proposé.** `StringId = u32` reste, mais la table d'interning **vit sur le `Db`** plutôt que sur `HirProgram`. Une query `intern_string(bytes) -> StringId` mémoïsée par `bytes` (donc content-addressed). Le `HirProgram` final reconstruit sa table à partir des queries.
-- **Alternative plus simple.** Garder `program.strings` mais le rebuild prend en entrée la liste des strings de toutes les `LlvmFnBitcodeQ` outputs et déduplique. Less invasive.
-- **Scope.** `axle_hir/src/program/mod.rs` (`intern_string`, `strings` et son index).
-- **Complexité.** S (≤ 1 jour) pour l'alternative.
-- **Dépendances.** Préalable indépendant.
+- **Description.** Today `program.intern_string(s)` returns a sequential `StringId(N)`. To cache per function and reconstitute the program, two functions that intern the same string must receive the same ID — otherwise the final reassembly re-interns everything and breaks idempotence.
+- **Proposed refactor.** `StringId = u32` stays, but the interning table **lives on the `Db`** rather than on `HirProgram`. A query `intern_string(bytes) -> StringId` memoised by `bytes` (hence content-addressed). The final `HirProgram` rebuilds its table from the queries.
+- **Simpler alternative.** Keep `program.strings`, but the rebuild takes as input the list of strings of all the `LlvmFnBitcodeQ` outputs and deduplicates. Less invasive.
+- **Scope.** `axle_hir/src/program/mod.rs` (`intern_string`, `strings` and its index; the method is in `program/doors.rs`).
+- **Complexity.** S (≤ 1 day) for the alternative.
+- **Dependencies.** Independent prerequisite.
+- **State (2026-11-29): OPEN.** `HirProgram::intern_string` is still on the program (`axle_hir/src/program/doors.rs`, with `string_index`). Ledger: §975.
 
-### B-05 — Codegen function-isolated emission
+### B-05 — Function-isolated codegen emission
 
-- **Description.** Aujourd'hui `emit_body(self, i, f)` mute `mcg.module` global. Pour cacher le bitcode par fn, on doit isoler l'émission : un mini-`Module` LLVM par fonction.
-- **Refactor proposé.** Restructurer `ProgramCodegen::compile` : pass 1 (decl_types) et pass 2 (declare functions) restent globales (elles sont rapides) ; pass 3 (emit_body) émet **dans un sous-module LLVM frais par fonction**, sérialise en bitcode, persiste. Une dernière étape "assemble" link les bitcodes en un seul `Module` via `inkwell::Module::link_in_module`.
-- **Hint LLVM/inkwell.** Le pattern "thinLTO" de Clang/LLVM fait exactement ça. `llvm::Linker` est exposé via `inkwell::module::Module::link_in_module` (inkwell 0.9+).
-- **Caveat.** Les globals (string literals, arena thread-locals, cstring cache, etc.) doivent être partagés. Solution : pré-déclarer dans un *header module* avant l'émission des fns, et chaque fn `link_in_module`-ée le re-importe.
+- **Description.** Today `emit_body(self, i, f)` mutates the global `mcg.module`. To cache the bitcode per function, the emission must be isolated: one fresh LLVM `Module` per function.
+- **Proposed refactor.** Restructure `ProgramCodegen::compile`: pass 1 (decl_types) and pass 2 (declare functions) stay global (they are fast); pass 3 (emit_body) emits **into a fresh LLVM submodule per function**, serialises it to bitcode, and persists it. A final "assemble" step links the bitcodes into a single `Module` via `inkwell::Module::link_in_module`.
+- **LLVM/inkwell hint.** The "thinLTO" pattern of Clang/LLVM does exactly this. `llvm::Linker` is exposed through `inkwell::module::Module::link_in_module` (inkwell 0.9+; the workspace pins inkwell 0.10 today, `Cargo.toml:79`).
+- **Caveat.** The globals (string literals, arena thread-locals, cstring cache, etc.) must be shared. Solution: pre-declare them in a *header module* before emitting the functions, and each function re-imports it when `link_in_module`-ed.
 - **Scope.** `axle_codegen/src/hir_codegen/{mod, ctx/program_codegen, functions/{declare,emit_body}}.rs`.
-- **Complexité.** L (1-2 semaines). C'est le plus invasif.
-- **Dépendances.** Idéalement B-01 done avant (sinon le mapping des global FunctionId au sous-module est instable).
+- **Complexity.** L (1-2 weeks). This is the most invasive one.
+- **Dependencies.** Ideally B-01 done before (otherwise the mapping of the global FunctionId to the submodule is unstable).
+- **State (2026-11-29): PARTLY DONE at unit granularity, OPEN at function granularity.** The codegen split already exists: `axle_codegen/src/units.rs` (`plan`, longest-processing-time-first over the stamped `expanded_size`), `compiler/parallel.rs` (`emit_units`: one LLVM `Context` and one object file per unit, on its own thread), and the `--codegen-units N` flag (`cli_args.rs:173-174`). Per-function isolation, per-function bitcode and the header module are not built: `emit_body` still writes into the unit's `ModuleCg`. Bitcode-level merging already has a precedent: the stdlib bitcode is folded into the user module (`axle_codegen/src/bitcode_link.rs`, `link_bitcode_module` in `axle_codegen_kernel/src/link.rs`). Ledger: §15.2 (Reste) and §977 (with B-09). `.claude/docs/codegen/binary/codegen-units.md` documents the existing split.
 
 ### B-06 — `stdlib_handle_classes` content-addressed
 
-- **Description.** `program.stdlib_handle_classes: HashSet<TypeId>` est mué par `stdlib_class::register_class` à plusieurs sites. Pour incrémental, le set doit être dérivable par query depuis la définition de chaque classe stdlib.
-- **Refactor proposé.** Au lieu d'un set global, exposer une query `is_stdlib_handle_class(type_def_path) -> bool` mémoïsée par signature de la classe (présence du champ `handle: i64` notamment). Le set global est dérivé à l'assemblage.
+- **Description.** `program.stdlib_handle_classes: HashSet<TypeId>` is mutated by `stdlib_class::register_class` at several sites. For incrementality, the set must be derivable by query from the definition of each stdlib class.
+- **Proposed refactor.** Instead of a global set, expose a query `is_stdlib_handle_class(type_def_path) -> bool` memoised by the class signature (notably the presence of the field `handle: i64`). The global set is derived at assembly.
 - **Scope.** `axle_hir/src/program/mod.rs`, `axle_sema/src/hir_builder/stdlib_class/`.
-- **Complexité.** S.
-- **Dépendances.** Aucune.
+- **Complexity.** S.
+- **Dependencies.** None.
+- **State (2026-11-29): OPEN.** The set is still a `pub` field of `HirProgram` (`hir_program.rs`) and is still inserted from several places: `program/fact_doors.rs:64` (the door), `program/model/value_type.rs:496`, and the register path `hir_builder/function/mod.rs:446` (`register_class`). Ledger: §978 (with B-07 and B-12).
 
-### B-07 — `AnalyzeOptions` réifiée comme input
+### B-07 — `AnalyzeOptions` reified as an input
 
-- **Description.** Aujourd'hui `AnalyzeOptions` est passé par valeur à `analyze_with_opts`. Pour le query system, il doit être un *input* du `Db`, identifié par un hash, pour participer aux fingerprints.
-- **Refactor proposé.** `AnalyzeOptions` implémente `StableHash`. `Db::set_input::<AnalyzeOptionsQ>(opts)`. Toute query qui lit `opts` (la majorité) enregistre la dep.
-- **Scope.** `axle_sema/src/hir_builder/mod.rs` (struct + builders).
-- **Complexité.** S.
-- **Dépendances.** Aucune.
+- **Description.** Today `AnalyzeOptions` is passed by value to `analyze_with_opts`. For the query system, it must be an *input* of the `Db`, identified by a hash, in order to take part in the fingerprints.
+- **Proposed refactor.** `AnalyzeOptions` implements `StableHash`. `Db::set_input::<AnalyzeOptionsQ>(opts)`. Any query that reads `opts` (the majority) records the dependency.
+- **Scope.** `axle_sema/src/hir_builder/api.rs` (struct at line 49 and the builders).
+- **Complexity.** S.
+- **Dependencies.** None.
+- **State (2026-11-29): OPEN.** `AnalyzeOptions` is a plain `Clone` struct (`api.rs:44-86`), no `StableHash` exists. Ledger: §978.
 
-### B-08 — `SourceMap` partagée et mutable
+### B-08 — Shared and mutable `SourceMap`
 
-- **Description.** `SourceMap::new()` est créée et jetée à chaque appel dans `pipeline.rs`. Pour multi-fichier, elle doit persister.
-- **Refactor proposé.** `Db` possède une `SourceMap` partagée. `set_input::<SourceFileQ>(path, bytes)` enregistre le mapping `SourceId ↔ PathBuf` une fois. Les spans HIR cachés référencent stable `SourceId`.
-- **Scope.** `axle_diagnostics/src/source_map.rs` (rendre `Default` ou opérable via add/remove), `axle_cli/src/pipeline/`.
-- **Complexité.** S.
-- **Dépendances.** Aucune.
+- **Description.** `SourceMap::new()` is created and discarded at each call in `pipeline.rs`. For multi-file, it must persist.
+- **Proposed refactor.** `Db` owns a shared `SourceMap`. `set_input::<SourceFileQ>(path, bytes)` records the `SourceId ↔ PathBuf` mapping once. The cached HIR spans refer to a stable `SourceId`.
+- **Scope.** `axle_diagnostics/src/source.rs:85` (`SourceMap`: make it `Default` or operable through add/remove), `axle_cli/src/pipeline/`.
+- **Complexity.** S.
+- **Dependencies.** None.
+- **State (2026-11-29): OPEN.** `SourceMap::new()` is still called per invocation: `axle_cli/src/pipeline/front.rs:195`, `:262`, `:283`, `:300`, `axle_cli/src/pipeline/workspace.rs:195` and `pipeline/mod.rs:401`. Ledger: §979 (with B-11).
 
-### B-09 — `mcg.functions` keyed par symbol (not index)
+### B-09 — `mcg.functions` keyed by symbol, not by index
 
-- **Description.** Aujourd'hui `mcg.functions: Vec<FunctionValue>` indexé par `FunctionId.0`. Si on cache `LlvmFnBitcodeQ(def_path)` et qu'on assemble plus tard, les indices doivent être reconstruits.
-- **Refactor proposé.** Garder le `Vec` interne à `ProgramCodegen` mais ajouter un index `HashMap<DefPath, FunctionValue>` géré au moment de l'assemblage. Les call sites de codegen lookent par `DefPath` (via `IdResolver`), pas par `FunctionId.0`.
-- **Scope.** `axle_codegen/src/hir_codegen/ctx/program_codegen.rs`.
-- **Complexité.** M.
-- **Dépendances.** B-01 (DefPath).
+- **Description.** Today `mcg.functions` is a `Vec` indexed by `FunctionId.0`. If `LlvmFnBitcodeQ(def_path)` is cached and assembled later, the indices must be reconstructed.
+- **Proposed refactor.** Keep the internal `Vec` in `ProgramCodegen`, but add an index `HashMap<DefPath, FunctionValue>` maintained at assembly time. The codegen call sites look up by `DefPath` (via `IdResolver`), not by `FunctionId.0`.
+- **Scope.** `axle_codegen/src/hir_codegen/ctx/program_codegen.rs` (the vector itself is the private field `functions` of `ModuleCg`, `hir_codegen/ctx/module_cg.rs`, typed `Vec<Function<'ctx>>`, and written only by `declare_function`).
+- **Complexity.** M.
+- **Dependencies.** B-01 (DefPath).
+- **State (2026-11-29): OPEN.** Index-keyed and frozen after pass 2 (`module_cg.rs`). Ledger: §977 (with B-05).
 
-### B-11 — Eliminer `OnceLock` global de `stdlib_metadata()`
+### B-11 — Remove the global `OnceLock` of `stdlib_metadata()`
 
-- **Description.** Le `OnceLock<StdlibMetadata> CELL` en `pipeline.rs:62` est un singleton process-wide. Pour le query system, le `StdlibMetadata` doit être un input du `Db` (avec son hash comme fingerprint), pas un singleton.
-- **Refactor proposé.** Le `Db` possède le `StdlibMetadata` chargé depuis `STDLIB_METADATA` au démarrage. Plus de `OnceLock`. C'est compatible avec le watch mode (rechargement seulement si le binaire compilateur change, ce qui n'arrive jamais dans une session watch).
+- **Description.** The `OnceLock<StdlibMetadata> CELL` in `pipeline/mod.rs:181-182` is a process-wide singleton. For the query system, `StdlibMetadata` must be an input of the `Db` (with its hash as the fingerprint), not a singleton.
+- **Proposed refactor.** The `Db` owns the `StdlibMetadata` loaded from `STDLIB_METADATA` at start-up. No more `OnceLock`. This is compatible with the watch mode (reloaded only if the compiler binary changes, which never happens during a watch session).
 - **Scope.** `axle_cli/src/pipeline/`.
-- **Complexité.** S.
-- **Dépendances.** Aucune.
+- **Complexity.** S.
+- **Dependencies.** None.
+- **State (2026-11-29): OPEN.** The singleton is `static CELL: OnceLock<StdlibMetadata>` in `axle_cli/src/pipeline/mod.rs:181-182`. The blob is now the merge of `axle_stdlib::STDLIB_METADATA` and `axle_runtime::RUNTIME_METADATA` (`mod.rs:171-202`). Ledger: §979 (with B-08).
 
-### B-12 — Sources de fingerprint stable pour AST/HIR
+### B-12 — Stable fingerprint sources for AST/HIR
 
-- **Description.** Hash stable des structs AST/HIR sans les Spans. Cf. §3.5.
-- **Refactor proposé.** Ajouter `StableHash` derive macro (nouveau crate `axle_stable_hash_macros` ou intégré à `axle_db`). Annoter les structs AST + HIR avec `#[derive(StableHash)]` + `#[stable_hash(skip)]` sur Spans et NodeIds.
-- **Scope.** Touche ~50 structs dans `axle_ast/`, `axle_hir/`. Mécanique, mais touche beaucoup de fichiers.
-- **Complexité.** M (le coût n'est pas la logique mais le sweep).
-- **Dépendances.** Aucune.
+- **Description.** Stable hash of the AST/HIR structs without the Spans. See §3.5.
+- **Proposed refactor.** Add a `StableHash` derive macro (a new crate `axle_stable_hash_macros`, or integrated into `axle_db`). Annotate the AST and HIR structs with `#[derive(StableHash)]` + `#[stable_hash(skip)]` on the Spans and NodeIds.
+- **Scope.** Touches about 50 structs in `axle_ast/` and `axle_hir/`. Mechanical, but touches many files.
+- **Complexity.** M (the cost is not the logic but the sweep).
+- **Dependencies.** None.
+- **State (2026-11-29): OPEN, not started.** No `StableHash` or `StableHasher` exists in `crates/`. A whole-program HIR hash already exists, used by pass observation (`axle_hir/src/program/fingerprint.rs`, `fingerprint_program` in `axle_sema/src/pass/watch.rs`); it is not a per-item derive. Ledger: §978.
 
-### Récap blockers — table d'ordering
+### Blocker summary — ordering table
 
-| Étape impl | Blockers PRÉ-REQUIS | Optionnels mais souhaitables |
+| Implementation step | PREREQUISITE blockers | Optional but desirable |
 |---|---|---|
-| 0 (axle_db scaffold) | — | B-12 (peut être ajouté en // pendant l'écriture) |
+| 0 (axle_db scaffold) | — | B-12 (can be added in parallel while writing) |
 | 1 (TokenizeQ + ParseModuleQ) | B-08 (SourceMap), B-11 (stdlib), B-12 | — |
-| 2 (`HirItemQ` file-level) | B-07 (AnalyzeOptions) | B-02 (LowerCtx split, sinon contournable via une wrapper API) |
-| 3 (function-level HIR) | B-01 (DefPath), B-02 (LowerCtx split), B-03 (HirNodeId function-local) | B-04 (StringId) |
+| 2 (`HirItemQ` file-level) | B-07 (AnalyzeOptions) | B-02 (LowerCtx split, otherwise bypassable through a wrapper API) |
+| 3 (function-level HIR) | B-01 (DefPath), B-02 (LowerCtx split), B-03 (function-local HirNodeId) | B-04 (StringId) |
 | 4 (`LlvmFnBitcodeQ`) | B-01, B-05 (function-isolated emission), B-09 (mcg keyed by symbol) | B-04, B-06 |
-| 5 (analyses locales) | étape 3 complète | — |
-| 6 (analyses globales / fixpoint) | étape 5 complète | — |
-| 7 (codegen function-level cache effectif) | étape 4 complète + lien bitcode validé | — |
-| 8 (cache disque) | — (le memory cache fonctionne sans disque) | — |
-| 9 (watch mode) | étape 8 utile mais pas strict | — |
-| 10 (LSP integration) | étape 9 inutile (LSP n'a pas besoin de watch CLI) ; étapes 0-7 suffisent | — |
-
+| 5 (local analyses) | step 3 complete | — |
+| 6 (global analyses / fixpoint) | step 5 complete | — |
+| 7 (effective function-level codegen cache) | step 4 complete + bitcode link validated | — |
+| 8 (disk cache) | — (the memory cache works without disk) | — |
+| 9 (watch mode) | step 8 useful but not strictly required | — |
+| 10 (LSP integration) | step 9 useless (the LSP does not need the CLI watch); steps 0-7 suffice | — |
 
 ---
+## §5. Ordered implementation plan
 
-## §5. Plan d'implémentation ordonné
+> **State (checked 2026-11-29).** No step has started: `crates/0-base/axle_db` does not exist (step 0), and the blockers each step requires are open (§4). Paths that the smoke tests below name and that are absent from the tree: `tests/samples/compile_pass/numerics/mandelbrot.axle`, `crates/6-tools/axle_lsp/tests/incremental_responsiveness.rs`, `tests/incremental/`. The `notify` crate is not a workspace dependency.
 
-Chaque étape est un livrable autonome — code mergeable, tests verts, smoke test passe. **Avant** chaque étape, lever les blockers PRÉ-REQUIS (cf. tableau §4).
+Each step is a standalone deliverable — mergeable code, green tests, smoke test passing. **Before** each step, lift the PREREQUISITE blockers (see the table in §4).
 
-Chaque étape ci-dessous précise : **livrable**, **smoke test bash**, **critère de succès quantitatif**.
+Each step below specifies: **deliverable**, **bash smoke test**, **quantitative success criterion**.
 
-### Étape 0 — Scaffold `axle_db`
+### Step 0 — Scaffold `axle_db`
 
-**Livrable.**
-- Nouveau crate `crates/0-base/axle_db/` (cf. arborescence §2.6).
+**Deliverable.**
+- New crate `crates/0-base/axle_db/` (see the layout in §2.6).
 - `trait Query`, `struct Db`, `struct Fingerprint(u128)`, `CompilerVersion`.
-- `MemoryCache` (DashMap-based), pas de disque encore.
+- `MemoryCache` (DashMap-based), no disk yet.
 - `set_input::<I>(value)` + `query::<Q>(key)`.
-- README expliquant comment ajouter une query (cf. §6.3).
-- Smoke tests internes : `tests/trivial_query.rs`, `tests/dep_tracking.rs`, `tests/red_green.rs`, `tests/cycle_detection.rs`.
+- README explaining how to add a query (see §6.3).
+- Internal smoke tests: `tests/trivial_query.rs`, `tests/dep_tracking.rs`, `tests/red_green.rs`, `tests/cycle_detection.rs`.
 
-**Smoke test bash.**
+**Bash smoke test.**
 
 ```bash
 cd crates/axle_db
@@ -1119,58 +1108,58 @@ cargo test --test trivial_query
 cargo clippy -- -D warnings
 ```
 
-**Critère de succès.**
-- Tests verts.
-- Pas de panic possible dans le code production (`unwrap` / `expect` interdits hors tests — CONV-021/022, gardés par les règles `axle_internal_lint` `no-unwrap` et `no-panic-family`).
-- Crate compile en moins de 5s à froid.
-- Une query trivial type `square(x) -> x*x` se mémoïse correctement (vérifié dans `trivial_query.rs`).
-- Une `cycle_detection.rs` renvoie `DbError::Cycle` sans panic.
+**Success criterion.**
+- Tests green.
+- No possible panic in production code (`unwrap` / `expect` forbidden outside tests — CONV-021/022, guarded by the `axle_internal_lint` rules `no-unwrap` and `no-panic-family`).
+- Crate compiles in under 5 s from cold.
+- A trivial query of the type `square(x) -> x*x` is memoised correctly (checked in `trivial_query.rs`).
+- A `cycle_detection.rs` returns `DbError::Cycle` without panicking.
 
-### Étape 1 — Query `parse_file` (file-level)
+### Step 1 — Query `parse_file` (file-level)
 
-**Blockers requis.** B-08, B-11, B-12 (parse-seulement, donc StableHash suffit sur tokens).
+**Required blockers.** B-08, B-11, B-12 (parse only, so StableHash is enough on the tokens).
 
-**Livrable.**
-- `axle_parser/src/queries.rs` : `TokenizeQ`, `ParseModuleQ`.
-- `axle_cli/src/pipeline/` : nouveau path `run_pipeline_via_db(db, source_id) -> Result<HirProgram, ()>` qui appelle `db.query::<ParseModuleQ>(src_id)` au lieu de tokenize+parse manuels. Pour cette étape, **on bascule juste les deux premières phases dans le Db** ; sema et codegen restent appelés directement.
-- Env var `AXLE_DB_DISABLED=1` court-circuite le `Db` (mode passthrough).
+**Deliverable.**
+- `axle_parser/src/queries.rs`: `TokenizeQ`, `ParseModuleQ`.
+- `axle_cli/src/pipeline/`: new path `run_pipeline_via_db(db, source_id) -> Result<HirProgram, ()>` that calls `db.query::<ParseModuleQ>(src_id)` instead of manual tokenize+parse. For this step, **only the first two phases are switched into the Db**; sema and codegen are still called directly.
+- Env var `AXLE_DB_DISABLED=1` bypasses the `Db` (passthrough mode).
 
-**Smoke test bash.**
+**Bash smoke test.**
 
 ```bash
 cd crates/6-tools/axle_cli
 cargo test --test integration
 
-# Idempotence : 2 builds successifs doivent être byte-identiques
+# Idempotence: 2 successive builds must be byte-identical
 cargo run -- build tests/samples/compile_pass/control_flow/try_catch_basic.axle -o /tmp/a.exe
 cargo run -- build tests/samples/compile_pass/control_flow/try_catch_basic.axle -o /tmp/b.exe
 cmp /tmp/a.exe /tmp/b.exe   # diff → fail
 
-# Timing : 2e build via watch mode (à venir étape 9) doit être plus rapide
-# Pour l'étape 1, mesurer manuellement le coût parse-seul :
+# Timing: the 2nd build via watch mode (coming at step 9) must be faster
+# For step 1, measure the parse-only cost manually:
 hyperfine --warmup 2 --runs 10 \
   'cargo run --release -- build tests/samples/compile_pass/numerics/mandelbrot.axle -o /tmp/m.exe'
 ```
 
-**Critère de succès.**
-- Tous les tests existants passent (1174 baseline workspace).
-- `AXLE_DB_DISABLED=1` reproduit byte-pour-byte le mode actuel.
-- Le coût parse ne régresse pas (>= 0% changement).
+**Success criterion.**
+- All the existing tests pass (the workspace baseline must be measured again; no figure is kept here).
+- `AXLE_DB_DISABLED=1` reproduces the current mode byte-for-byte.
+- The parse cost does not regress (≥ 0 % change).
 
-### Étape 2 — Query `build_module_hir` (file-level)
+### Step 2 — Query `build_module_hir` (file-level)
 
-**Blockers requis.** B-07 (AnalyzeOptions input), B-08, B-11.
+**Required blockers.** B-07 (AnalyzeOptions input), B-08, B-11.
 
-**Livrable.**
-- `axle_sema/src/queries/mod.rs` : `BuildModuleHirQ` qui fait *tout* le pipeline sema en une seule query (sans décomposition fonction-level pour l'instant).
-- Output : `Result<HirProgram, Vec<SemanticError>>`.
-- Fingerprint : hash de `ParseModuleQ.output` + `AnalyzeOptionsHash`.
-- `axle_cli/src/pipeline/` : bascule `run_analysis_pipeline` sur `db.query::<BuildModuleHirQ>`.
+**Deliverable.**
+- `axle_sema/src/queries/mod.rs`: `BuildModuleHirQ`, which does *all* the sema pipeline in a single query (no function-level decomposition yet).
+- Output: `Result<HirProgram, Vec<SemanticError>>`.
+- Fingerprint: hash of `ParseModuleQ.output` + `AnalyzeOptionsHash`.
+- `axle_cli/src/pipeline/`: switch `run_analysis_pipeline` to `db.query::<BuildModuleHirQ>`.
 
 **Smoke test.**
 
 ```bash
-# Build first time (cold cache)
+# First build (cold cache)
 time cargo run --release -- build /tmp/big_test.axle -o /tmp/o1.exe
 
 # Build again, no change (warm cache, expecting fast)
@@ -1180,21 +1169,21 @@ time cargo run --release -- build /tmp/big_test.axle -o /tmp/o2.exe
 cmp /tmp/o1.exe /tmp/o2.exe
 ```
 
-**Critère de succès.**
-- Build no-op (deuxième invocation, source non modifiée) : sema + parse skip via cache → temps total dominé par codegen + lld. **Attendu : 30-40 % de speedup** sur un fichier de 1 kLOC.
-- Tous les tests existants verts.
-- Cache disk pas encore impliqué (memory-only).
+**Success criterion.**
+- No-op build (second invocation, source unchanged): sema + parse skipped through the cache → total time dominated by codegen + lld. **Expected: 30-40 % speedup** on a 1 kLOC file.
+- All the existing tests green.
+- Disk cache not involved yet (memory only).
 
-### Étape 3 — Refactor IDs cross-fichier
+### Step 3 — Cross-file ID refactor
 
-**Blockers requis.** B-01 (DefPath), B-02 (LowerCtx split), B-03 (HirNodeId function-local), B-04 (StringId).
+**Required blockers.** B-01 (DefPath), B-02 (LowerCtx split), B-03 (function-local HirNodeId), B-04 (StringId).
 
-**Livrable.**
-- `axle_hir/src/ids.rs` : `DefPath` newtype + `FunctionId`/`TypeId` documentés comme intra-session.
-- `axle_sema/src/hir_builder/tables/mod.rs` : `IdTable` se construit depuis une query `WorkspaceDefMapQ` plutôt qu'en walk imperative.
-- `LowerCtx` splitté en `ProgramCtx + FunctionCtx<'p>`.
-- `HirNodeId` réinitialisé à 0 par fn.
-- Toutes les maps `HirProgram::{may_throw, purity, …}` continuent à utiliser `FunctionId` pour l'ergonomie interne, mais avec un *résolveur* `def_path → FunctionId` au moment d'assembler.
+**Deliverable.**
+- `axle_hir/src/ids.rs`: `DefPath` newtype + `FunctionId`/`TypeId` documented as intra-session.
+- `axle_sema/src/hir_builder/tables/mod.rs`: `IdTable` is built from a `WorkspaceDefMapQ` query rather than by an imperative walk.
+- `LowerCtx` split into `ProgramCtx + FunctionCtx<'p>`.
+- `HirNodeId` reset to 0 per function.
+- All the maps `HirProgram::{may_throw, purity, …}` keep using `FunctionId` for internal ergonomics, but with a `def_path → FunctionId` *resolver* at assembly time.
 
 **Smoke test.**
 
@@ -1204,113 +1193,113 @@ tools/watchdogs/check_layers.sh
 cargo clippy --workspace -- -D warnings
 ```
 
-**Critère de succès.**
-- 1174 tests + 9 invariants cross-pass verts.
-- Aucun changement observable côté CLI (build mono-fichier identique).
-- Pas de régression de perf > 5 %.
+**Success criterion.**
+- All the workspace tests and the cross-pass invariants (`crates/2-sema/axle_sema/tests/invariants.rs`) green.
+- No observable change on the CLI side (single-file build identical).
+- No performance regression above 5 %.
 
-### Étape 4 — Query `lower_function_to_hir` (function-level)
+### Step 4 — Query `lower_function_to_hir` (function-level)
 
-**Blockers requis.** étape 3.
+**Required blockers.** step 3.
 
-**Livrable.**
-- `axle_sema/src/queries/hir.rs` : `HirItemQ(def_path)`.
-- `axle_sema/src/queries/signatures.rs` : `FunctionSignatureQ(def_path)`, `TypeSignatureQ(def_path)`.
-- `axle_sema/src/queries/decl_index.rs` : `ModuleDeclIndexQ`, `WorkspaceDefMapQ`.
-- L'orchestration `build_with_ctx` est décomposée : `BuildModuleHirQ` ne reste utile que comme query d'assemblage final (peut être supprimée si on préfère consommer `FinalHirProgramQ`).
+**Deliverable.**
+- `axle_sema/src/queries/hir.rs`: `HirItemQ(def_path)`.
+- `axle_sema/src/queries/signatures.rs`: `FunctionSignatureQ(def_path)`, `TypeSignatureQ(def_path)`.
+- `axle_sema/src/queries/decl_index.rs`: `ModuleDeclIndexQ`, `WorkspaceDefMapQ`.
+- The `build_with_ctx` orchestration is decomposed: `BuildModuleHirQ` remains useful only as the final assembly query (it can be removed if one prefers to consume `FinalHirProgramQ`).
 
 **Smoke test.**
 
 ```bash
-# Test critique : invalidation fine
+# Critical test: fine invalidation
 echo "// edit one fn" >> tests/samples/compile_pass/numerics/mandelbrot.axle
 time cargo run --release -- build tests/samples/compile_pass/numerics/mandelbrot.axle -o /tmp/o.exe
-# Re-run : doit être ~30 % plus rapide grâce au cache function-level
+# Re-run: must be ~30 % faster thanks to the function-level cache
 time cargo run --release -- build tests/samples/compile_pass/numerics/mandelbrot.axle -o /tmp/o.exe
 ```
 
-**Critère de succès.**
-- Edit d'une fn sur 10 → sema temps réduit de ~80 %.
-- Tests verts.
+**Success criterion.**
+- Edit of one function in ten → sema time reduced by ~80 %.
+- Tests green.
 
-### Étape 5 — Queries analyses sema function-local
+### Step 5 — Function-local sema analysis queries
 
-**Blockers requis.** étape 4.
+**Required blockers.** step 4.
 
-**Livrable.** Une query par analyse :
+**Deliverable.** One query per analysis:
 - `AnalyzePurityQ`, `AnalyzeTerminationQ`, `AnalyzeTailCallQ`, `AnalyzeArenaUsageQ`, `AnalyzeLoopShapeQ`, `AnalyzeCtorInitQ`, `AnalyzeInlineDecisionQ`, `AnalyzeMainSignatureQ`, `AnalyzeParamAbiAttrsQ`.
-- Toutes mémoïsées par `DefPath`.
-- `TransformPreQ`, `TransformPostQ` (queries de transforms).
-- 6 checks queries (`CheckOwnershipQ`, `CheckFlowQ`, etc.).
-- `FinalHirFunctionQ` qui agrège.
+- All memoised by `DefPath`.
+- `TransformPreQ`, `TransformPostQ` (transform queries).
+- 6 check queries (`CheckOwnershipQ`, `CheckFlowQ`, etc.).
+- `FinalHirFunctionQ`, which aggregates.
 
 **Smoke test.**
 
 ```bash
-# Edit purement d'un body local : seule la fn editée doit re-passer sema
+# Purely local body edit: only the edited fn must re-run sema
 cargo run --release -- build foo.axle --timings -v
-# observe in stderr :
+# observe in stderr:
 # [axle] parse  : 0.5ms
-# [axle] sema   : 1.2ms   (vs ~80ms en full)
+# [axle] sema   : 1.2ms   (vs ~80ms in full)
 ```
 
-**Critère de succès.**
-- 95 % des analyses skippent leur compute sur un edit local.
+**Success criterion.**
+- 95 % of the analyses skip their compute on a local edit.
 
-### Étape 6 — Queries analyses globales (fixpoint)
+### Step 6 — Global analysis queries (fixpoint)
 
-**Blockers requis.** étape 5.
+**Required blockers.** step 5.
 
-**Livrable.**
+**Deliverable.**
 - `MayThrowSeedQ` (function-local).
-- `CallGraphQ` (workspace-level).
-- `MayThrowSetQ` (fixpoint mémoïsé, full recompute si seeds OU call-graph changent ; cf. §3.4.2).
+- `CallGraphQ` (workspace level).
+- `MayThrowSetQ` (memoised fixpoint, full recompute if the seeds OR the call graph change; see §3.4.2).
 
 **Smoke test.**
 
 ```bash
-# Edit qui ajoute un `throw` dans une fn appelée par 5 autres
-# → may_throw doit propager incrémentalement
+# Edit that adds a `throw` in a fn called by 5 others
+# → may_throw must propagate incrementally
 ```
 
-**Critère de succès.**
-- `MayThrowSetQ` re-compute uniquement si seeds OU call-graph changent.
-- Tests verts.
+**Success criterion.**
+- `MayThrowSetQ` recomputes only if the seeds OR the call graph change.
+- Tests green.
 
-### Étape 7 — Query `lower_function_to_llvm` (function-level)
+### Step 7 — Query `lower_function_to_llvm` (function-level)
 
-**Blockers requis.** étape 6, B-05 (function-isolated emission), B-09 (mcg keyed by symbol).
+**Required blockers.** step 6, B-05 (function-isolated emission), B-09 (mcg keyed by symbol).
 
-**Livrable.**
-- `axle_codegen/src/queries/fns.rs` : `LlvmFnSignatureQ`, `LlvmFnBitcodeQ`.
-- `axle_codegen/src/queries/types.rs` : `LlvmTypeLayoutQ`.
-- `axle_codegen/src/queries/assemble.rs` : `ModuleAssemblyQ` qui `link_in_module` les bitcodes.
-- `axle_codegen/src/queries/link.rs` : `FinalBinaryQ` qui appelle lld.
+**Deliverable.**
+- `axle_codegen/src/queries/fns.rs`: `LlvmFnSignatureQ`, `LlvmFnBitcodeQ`.
+- `axle_codegen/src/queries/types.rs`: `LlvmTypeLayoutQ`.
+- `axle_codegen/src/queries/assemble.rs`: `ModuleAssemblyQ`, which `link_in_module`s the bitcodes.
+- `axle_codegen/src/queries/link.rs`: `FinalBinaryQ`, which calls lld.
 
 **Smoke test.**
 
 ```bash
-# Edit local — LLVM ne doit re-passer que sur la fn modifiée
+# Local edit: LLVM must re-run only on the modified fn
 time cargo run --release -- build big.axle -o /tmp/o.exe
 echo "// trivial change" >> big.axle  # change body of one fn
 time cargo run --release -- build big.axle -o /tmp/o.exe
-# Expected : 2nd build dominated by lld, not by LLVM opt
+# Expected: 2nd build dominated by lld, not by LLVM opt
 ```
 
-**Critère de succès.**
-- Build incrémental sur 1 fn modifiée sur 100 : temps total ≤ 10 % du full rebuild.
-- Le binaire produit est byte-identique à un full rebuild (déterminisme).
+**Success criterion.**
+- Incremental build with 1 modified fn out of 100: total time ≤ 10 % of the full rebuild.
+- The produced binary is byte-identical to a full rebuild (determinism).
 
-### Étape 8 — Persistance cache disque
+### Step 8 — Disk cache persistence
 
-**Blockers requis.** Étapes 1-7 fournissant tous les outputs sérialisables.
+**Required blockers.** Steps 1-7 providing all the serialisable outputs.
 
-**Livrable.**
-- `axle_db/src/cache/disk.rs` : `DiskCache` shardé sous `target/.axle-db/<query_name>/<key_hash_hex_prefix_2>/<key_hash_hex>.bin`.
-- `Db::open(path)` charge l'index.
-- `Db::flush()` sérialise l'état (best-effort, ne fait pas échouer le build).
-- Lock fichier `.axle-db/.lock`.
-- Eviction : pas de LRU dans cette première itération (cf. §7.4) ; juste un check de **taille totale** ; au-delà de `MAX_CACHE_SIZE_BYTES` (default 2 GB), on supprime les fichiers les plus anciens par `mtime` au démarrage. Documenté comme à itérer.
+**Deliverable.**
+- `axle_db/src/cache/disk.rs`: `DiskCache` sharded under `target/.axle-db/<query_name>/<key_hash_hex_prefix_2>/<key_hash_hex>.bin`.
+- `Db::open(path)` loads the index.
+- `Db::flush()` serialises the state (best effort, does not fail the build).
+- File lock `.axle-db/.lock`.
+- Eviction: no LRU in this first iteration (see §7.4); only a check of the **total size**; above `MAX_CACHE_SIZE_BYTES` (default 2 GB), the oldest files by `mtime` are deleted at start-up. Documented as to be iterated.
 
 **Smoke test.**
 
@@ -1318,127 +1307,128 @@ time cargo run --release -- build big.axle -o /tmp/o.exe
 # Cold build, kill, cold-restart
 rm -rf target/.axle-db/
 cargo run --release -- build big.axle -o /tmp/o.exe
-# Cache disque écrit
+# Disk cache written
 ls target/.axle-db/
 cargo run --release -- build big.axle -o /tmp/o.exe   # cross-process cache hit
 ```
 
-**Critère de succès.**
-- Cross-process cache hit : 2e invocation sur même fichier inchangé doit prendre quasiment le coût d'un `cmp` (deserialize + assemble).
-- `rm -rf target/.axle-db/` redonne un cold build complet, byte-identique.
+**Success criterion.**
+- Cross-process cache hit: a 2nd invocation on the same unchanged file must cost almost as little as a `cmp` (deserialise + assemble).
+- `rm -rf target/.axle-db/` gives back a full cold build, byte-identical.
 
-### Étape 9 — Watch mode CLI
+### Step 9 — CLI watch mode
 
-**Blockers requis.** étape 8 (idéale mais pas strict).
+**Required blockers.** step 8 (ideal but not strict).
 
-**Livrable.**
-- `axle build --watch <path>` : démarre le watcher via `notify` crate.
-- Re-builds sur événement, débounce 200 ms.
-- Le `Db` reste en mémoire entre rebuilds — pas de coût `Db::open`.
+**Deliverable.**
+- `axle build --watch <path>`: starts the watcher through the `notify` crate.
+- Rebuilds on event, 200 ms debounce.
+- The `Db` stays in memory between rebuilds — no `Db::open` cost.
 
-**Dépendance nouvelle.** Ajouter `notify = "6"` à `Cargo.toml` workspace.
+**New dependency.** Add `notify = "6"` to the workspace `Cargo.toml`.
 
 **Smoke test.**
 
 ```bash
-# Lancer en background
+# Launch in background
 cargo run --release -- build --watch foo.axle &
 PID=$!
 
-# Modifier le source
+# Modify the source
 echo "// touch" >> foo.axle
-# Vérifier que le rebuild a triggered dans les 500 ms
+# Check that the rebuild triggered within 500 ms
 
 kill $PID
 ```
 
-**Critère de succès.**
-- Latence édit → binaire reconstitué < 500 ms pour fichier 1 kLOC après le premier build.
+**Success criterion.**
+- Latency from edit to rebuilt binary < 500 ms for a 1 kLOC file after the first build.
 
-### Étape 10 — Intégration LSP
+### Step 10 — LSP integration
 
-**Blockers requis.** étapes 0-7. Étape 8 utile mais pas strict (LSP n'a pas besoin de persister entre sessions).
+**Required blockers.** steps 0-7. Step 8 useful but not strict (the LSP does not need to persist between sessions).
 
-**Livrable.**
-- `axle_lsp/src/analysis.rs` : remplacer `analyze_once` par un `Db` partagé live qui répond à `did_change` via `set_input` + `query::<FinalHirProgramQ>`.
-- Le `last_good_analysis` fallback peut être retiré : le `Db` cache déjà le dernier état vert.
-- Réutilise le **même crate `axle_db`** que le CLI : zéro drift LSP↔compilateur (gain stratégique majeur).
+**Deliverable.**
+- `axle_lsp/src/analysis.rs`: replace `analyze_once` with a shared live `Db` that answers `did_change` via `set_input` + `query::<FinalHirProgramQ>`.
+- The `last_good_analysis` fallback can be removed: the `Db` already caches the last green state.
+- Reuses the **same `axle_db` crate** as the CLI: zero drift between LSP and compiler (major strategic gain).
 
 **Smoke test.**
 
 ```bash
-# Lancer axle_lsp et envoyer didChange en boucle ; vérifier que la latence
-# de chaque réponse diminue après le premier full analyze.
+# Launch axle_lsp and send didChange in a loop; check that the latency
+# of each response decreases after the first full analyze.
 cargo test -p axle_lsp --test incremental_responsiveness
 ```
 
-**Critère de succès.**
-- Latence response < 50 ms sur didChange typique (édit single-line) après warmup.
-- Plus aucun appel à `analyze_once` complet sur la chemin chaud.
+**Success criterion.**
+- Response latency < 50 ms on a typical didChange (single-line edit) after warm-up.
+- No more full `analyze_once` call on the hot path.
 
 ---
-
 ## §6. Invariants
 
-### 6.1 Propriétés que le query system DOIT préserver
+### 6.1 Properties that the query system MUST preserve
 
-#### I-1 : Déterminisme strict
+> **State (checked 2026-11-29).** The invariants are the target of the query system; none is enforced by it yet, since it does not exist. Two of them already have a guard on the current pipeline: the byte-identical determinism of a split build (`crates/6-tools/axle_cli/tests/integration/codegen_unit_equivalence.rs`, `test_codegen_units_split_build_is_byte_identical_across_runs`) and the seed invariance of the IR (`hash_seed_invariance_ir.rs`). The no-`unwrap` rule of I-4 is held by the `axle_internal_lint` pass `no_unwrap.rs`.
 
-- `Q::compute(key, db)` est une fonction pure des inputs (déclarés via dep tracking).
-- **Pas d'I/O** dans `compute` autre que via le `Db` (qui le tracke).
-- **Pas de RNG** sans seed déclaré comme input.
-- **Pas de `now()`** sans seed déclaré comme input.
-- **Pas de `HashMap` non-déterministe** dans les outputs : utiliser `BTreeMap` pour les outputs ordonnés observables (ou trier explicitement).
+#### I-1: Strict determinism
 
-Conséquence : `axle build` avec `AXLE_DB_DISABLED=1` doit produire **byte-pour-byte** le même output qu'avec cache. Test CI à ajouter (voir §6.4).
+- `Q::compute(key, db)` is a pure function of the inputs (declared through dep tracking).
+- **No I/O** in `compute` other than through the `Db` (which tracks it).
+- **No RNG** without a seed declared as an input.
+- **No `now()`** without a time declared as an input.
+- **No non-deterministic `HashMap`** in the outputs: use `BTreeMap` for ordered observable outputs (or sort explicitly).
 
-#### I-2 : Idempotence
+Consequence: `axle build` with `AXLE_DB_DISABLED=1` must produce **byte-for-byte** the same output as with the cache. CI test to add (see §6.4).
 
-- `db.query::<Q>(k)` appelé deux fois consécutivement renvoie la même valeur.
-- Pas d'état mutant caché dans la query (pas de `static mut`, pas de `OnceLock` métier — sauf input registry du Db, et constants).
+#### I-2: Idempotence
 
-#### I-3 : Soundness (correctness incrémentale)
+- `db.query::<Q>(k)` called twice in a row returns the same value.
+- No hidden mutable state in the query (no `static mut`, no business `OnceLock` — except the input registry of the Db, and constants).
 
-**Définition.** Un build incrémental produit le même binaire qu'un full rebuild from-scratch sur les mêmes sources.
+#### I-3: Soundness (incremental correctness)
 
-Conditions :
+**Definition.** An incremental build produces the same binary as a from-scratch full rebuild on the same sources.
 
-a. Toute information lue par une query doit être déclarée comme dépendance (via le runtime dep tracker).
-b. Aucune mutation cross-query : `Q::compute` ne mute pas les outputs d'autres queries.
-c. Le `Fingerprint` d'un output est complet : deux outputs sémantiquement identiques produisent le même hash, et deux outputs différents en produisent toujours un différent (avec haute probabilité — ahash128 collision ≈ 2⁻⁶⁴ par paire).
+Conditions:
 
-Vérification : test CI qui compare full-rebuild vs incremental sur 100 scénarios edit-rebuild aléatoires.
+a. Every piece of information read by a query must be declared as a dependency (through the runtime dep tracker).
+b. No cross-query mutation: `Q::compute` does not mutate the outputs of other queries.
+c. The `Fingerprint` of an output is complete: two semantically identical outputs produce the same hash, and two different outputs always produce a different one (with high probability — ahash128 collision ≈ 2⁻⁶⁴ per pair).
 
-#### I-4 : Pas de panic en prod
+Verification: a CI test that compares full rebuild vs incremental over 100 random edit-rebuild scenarios.
 
-Hérité de CONV-021/023. Toutes les `compute` retournent `Result<T, E>` ou `Output` (où `Output` est soit le valeur attendu soit une `Vec<Error>` cachée). Aucun `unwrap`/`expect` dans `axle_db` ni dans les queries (sauf tests).
+#### I-4: No panic in production
 
-#### I-5 : Backward compat
+Inherited from CONV-021/023. Every `compute` returns `Result<T, E>` or `Output` (where `Output` is either the expected value or a cached `Vec<Error>`). No `unwrap`/`expect` in `axle_db` nor in the queries (except in tests).
 
-`axle build` sans la flag `--watch` et sans `AXLE_DB_DISABLED` doit toujours fonctionner. Le query system est un **détail d'implémentation** dans cette invocation. Si le cache disque est absent / corrompu / inaccessible → fallback silencieux sur cold rebuild.
+#### I-5: Backward compatibility
 
-`AXLE_DB_DISABLED=1` désactive complètement le cache. Préservé pour reproductibilité CI déterministe.
+`axle build` without the `--watch` flag and without `AXLE_DB_DISABLED` must always work. The query system is an **implementation detail** in this invocation. If the disk cache is absent / corrupted / inaccessible → silent fallback to a cold rebuild.
 
-#### I-6 : Version stamp obligatoire
+`AXLE_DB_DISABLED=1` disables the cache completely. Preserved for deterministic CI reproducibility. (The variable does not exist in the tree yet.)
 
-Tout cache sérialisé contient le `CompilerVersion`. Mismatch au load → discard. **Une mise à jour mineure du compilateur invalide la totalité du cache utilisateur**. C'est conservateur mais sound.
+#### I-6: Mandatory version stamp
 
-### 6.2 Règles pour ajouter une nouvelle pass
+Every serialised cache contains the `CompilerVersion`. Mismatch at load → discard. **A minor compiler update invalidates the entire user cache**. This is conservative but sound.
 
-À documenter dans `axle_db/README.md`. Squelette :
+### 6.2 Rules for adding a new pass
+
+To be documented in `axle_db/README.md`. Skeleton:
 
 ```rust
-// 1. Définir la clé et l'output.
+// 1. Define the key and the output.
 #[derive(Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct MyPassKey(pub DefPath);
 
 #[derive(Clone, Serialize, Deserialize)]
 pub struct MyPassOutput {
     pub something: Vec<u32>,
-    // serait dérivé StableHash si imbriqué dans un autre cache
+    // would derive StableHash if nested inside another cache
 }
 
-// 2. Définir la struct query unit.
+// 2. Define the query unit struct.
 pub struct MyPassQ;
 
 impl Query for MyPassQ {
@@ -1447,162 +1437,168 @@ impl Query for MyPassQ {
     const NAME: &'static str = "my_pass";
 
     fn fingerprint(key: &Self::Key, db: &Db) -> Fingerprint {
-        // Hash des inputs structurels (queries appelées).
-        // Le runtime gère ça via les DepEdges enregistrés au precedent
-        // compute. On peut souvent retourner Fingerprint::ZERO ici car
-        // le mécanisme red/green s'occupe du reste (cf. §3.3).
+        // Hash of the structural inputs (queries called).
+        // The runtime handles it through the DepEdges recorded at the previous
+        // compute. We can often return Fingerprint::ZERO here, because the
+        // red/green mechanism takes care of the rest (see §3.3).
         Fingerprint::ZERO
     }
 
     fn compute(key: Self::Key, db: &Db) -> Self::Output {
-        // 1. Demander toutes les deps via db.query::<…>.
-        //    CHAQUE appel est tracké automatiquement.
+        // 1. Ask for all the deps via db.query::<…>.
+        //    EACH call is tracked automatically.
         let hir = db.query::<HirItemQ>(HirItemKey(key.0.clone()));
 
-        // 2. Calculer la sortie.
+        // 2. Compute the output.
         let something = compute_something(&hir);
 
-        // 3. Retourner.
+        // 3. Return.
         MyPassOutput { something }
     }
 }
 
-// 3. Enregistrer dans le registre des queries (dans lib.rs du crate
-//    contenant la query, ou dans un init au démarrage du Db).
-//    Le mécanisme exact dépend de l'impl finale du Db ; voir §8 annexe.
+// 3. Register in the query registry (in the lib.rs of the crate
+//    containing the query, or in an init at Db start-up).
+//    The exact mechanism depends on the final implementation of the Db; see the §8 annex.
 ```
 
-**Règles dures.**
+**Hard rules.**
 
-- Pas de panic. Si la query peut échouer (typing error, etc.), `Output` doit être un `Result<…, Vec<Error>>`.
-- Pas de mutation : `compute` prend `db: &Db`, pas `&mut Db`.
-- Pas de boucle infinie : si une query peut diverger (e.g. mauvaise terminaison), wrapper dans un `compute_with_timeout` avec un budget hard.
-- Pas de pseudo-randomness sans seed déclaré.
-- Tout fingerprint doit dériver de queries enregistrées comme deps. Une query qui lit `std::env::var("FOO")` sans la déclarer comme input du `Db` viole l'invariant — **interdit**.
-- Si la query a un coût non-trivial, ajouter un benchmark dans `axle_bench/`.
+- No panic. If the query can fail (typing error, etc.), `Output` must be a `Result<…, Vec<Error>>`.
+- No mutation: `compute` takes `db: &Db`, not `&mut Db`.
+- No infinite loop: if a query can diverge (e.g. poor termination), wrap it in a `compute_with_timeout` with a hard budget.
+- No pseudo-randomness without a declared seed.
+- Every fingerprint must derive from queries registered as deps. A query that reads `std::env::var("FOO")` without declaring it as an input of the `Db` violates the invariant — **forbidden**.
+- If the query has a non-trivial cost, add a benchmark in `axle_bench/`.
 
-### 6.3 Documentation à produire
+### 6.3 Documentation to produce
 
-- `crates/0-base/axle_db/README.md` — guide d'ajout de query (cf. ci-dessus).
-- `.claude/docs/incremental/` (nouveau) avec sous-pages :
-  - `overview.md` — vue d'ensemble.
-  - `dep-graph.md` — schéma + glossaire.
-  - `red-green.md` — algo d'invalidation.
-  - `fingerprinting.md` — règles `StableHash`.
-  - `troubleshooting.md` — "le build incrémental me donne un résultat différent du full rebuild, comment debug" (`AXLE_DB_DISABLED=1` + diff).
-- `crates/2-sema/axle_sema/queries/README.md` — liste des queries sema.
-- `crates/3-codegen/axle_codegen/queries/README.md` — liste des queries codegen.
+- `crates/0-base/axle_db/README.md` — guide for adding a query (see above).
+- `.claude/docs/incremental/` (new) with sub-pages:
+  - `overview.md` — overview.
+  - `dep-graph.md` — schema + glossary.
+  - `red-green.md` — invalidation algorithm.
+  - `fingerprinting.md` — `StableHash` rules.
+  - `troubleshooting.md` — "the incremental build gives a different result from the full rebuild, how to debug it" (`AXLE_DB_DISABLED=1` + diff).
+- `crates/2-sema/axle_sema/queries/README.md` — list of the sema queries.
+- `crates/3-codegen/axle_codegen/queries/README.md` — list of the codegen queries.
 
-### 6.4 Tests CI à ajouter
+None of these pages exists today (checked 2026-11-29).
 
-- `tests/incremental/determinism.rs` — pour chaque sample, compile avec `AXLE_DB_DISABLED=1` puis sans, `cmp` les binaires.
-- `tests/incremental/soundness.rs` — sur N edits aléatoires, le binaire incrémental matche le binaire from-scratch.
-- `tests/incremental/perf.rs` — guard perf : sur edit trivial d'une fn sur 100, le rebuild prend < 15 % du full rebuild.
+### 6.4 CI tests to add
+
+- `tests/incremental/determinism.rs` — for each sample, compile with `AXLE_DB_DISABLED=1` then without, and `cmp` the binaries.
+- `tests/incremental/soundness.rs` — over N random edits, the incremental binary matches the from-scratch binary.
+- `tests/incremental/perf.rs` — perf guard: on a trivial edit of one fn in 100, the rebuild takes < 15 % of the full rebuild.
+
+None of these tests exists today (`tests/incremental/` is absent).
 
 ---
+## §7. Technical decisions to validate
 
-## §7. Décisions techniques à valider
+> **State (checked 2026-11-29).** The decisions below are not yet taken in code. Dependencies checked in `Cargo.toml`: `dashmap = "6"` (line 139) is a workspace dependency; `bincode = { version = "2.0", features = ["serde"] }` (line 97) is one too; `parking_lot`, `postcard`, `ahash`, `notify` and `salsa` are not.
 
-### 7.1 Salsa vs implémentation maison
+### 7.1 Salsa or in-house implementation
 
-**Comparatif détaillé.**
+**Detailed comparison.**
 
-| Critère | salsa 0.x (mainstream) | salsa-2022 | Maison |
+| Criterion | salsa 0.x (mainstream) | salsa-2022 | In-house |
 |---|---|---|---|
-| Status | Maintenance | Pas stable, jamais 1.0 | À écrire (~600 LoC estimées) |
-| Macro complexity | `#[salsa::query_group]` impose un trait, `#[salsa::tracked]` impose un lifetime `'db` qui se propage à tous les outputs | Idem, plus invasif | Aucune macro requise — trait `Query` standard |
-| Conformité `no panic` (CONV-021/023) | Salsa appelle `expect` en interne sur le storage. Cycle recovery via `cycle_fn`. Pas drop-in compatible avec notre règle. | Idem | Direct |
-| Layering R-01…R-09 | Une dep `axle_*` → `salsa` doit être ajoutée à workspace. salsa pull tokio (non, en fait juste `parking_lot` et `dashmap` qu'on a déjà). Acceptable. | Idem | `parking_lot` et `dashmap` sont déjà des deps workspace ; `postcard` et `ahash` seraient à ajouter |
-| Sérialisation cross-process | Pas de support natif. Salsa stocke en mémoire ; il faut écrire son propre sérialiseur sur les outputs. | Idem | Trivial via postcard sur chaque `Output` (existante via `Serialize`) |
-| Format-stable cross-version | N/A : la lib stocke en mémoire | N/A | Garantie par CompilerVersion stamp + postcard's stability |
-| Dep tracking | Auto via macro `tracked` | Idem | Auto via thread-local exec stack (similaire mécanisme) |
-| Red/green marking | Oui, intégré | Oui, intégré | À implémenter (~150 LoC) |
-| Cycle detection | Oui, avec recovery fns | Idem | À implémenter (~30 LoC, panic-free) |
-| Parallelization | Non par défaut (single-threaded snapshot) ; en cours d'évolution | Vise oui via "parallel salsa" | Easy : exec stack thread-local, cache `DashMap` |
-| Tooling debug | `salsa::debug` modeste | Idem | À ajouter (introspection via `db.dump_deps`) |
-| Surface API à apprendre pour l'équipe | Élevée (macros + jars + ingredients) | Plus élevée | Faible (trait + 2 méthodes) |
-| Risque de breakage upstream | Modéré (mainstream pause) | Élevé (préversion) | Aucun |
+| Status | Maintenance | Not stable, never 1.0 | To write (~600 LoC estimated) |
+| Macro complexity | `#[salsa::query_group]` imposes a trait, `#[salsa::tracked]` imposes a `'db` lifetime that propagates to all the outputs | Same, more invasive | No macro required — standard `Query` trait |
+| `no panic` conformance (CONV-021/023) | Salsa calls `expect` internally on the storage. Cycle recovery via `cycle_fn`. Not drop-in compatible with our rule. | Same | Direct |
+| Layering R-01…R-09 | An `axle_*` dependency → `salsa` must be added to the workspace. salsa pulls in tokio (no, in fact only `parking_lot` and `dashmap`, of which `dashmap` is already a workspace dependency). Acceptable. | Same | `dashmap` is already a workspace dependency (`Cargo.toml:139`); `parking_lot`, `postcard` and `ahash` would have to be added |
+| Cross-process serialisation | No native support. Salsa stores in memory; one must write one's own serialiser on the outputs. | Same | Trivial via postcard on each `Output` (existing via `Serialize`) |
+| Format-stable across versions | N/A: the library stores in memory | N/A | Guaranteed by the CompilerVersion stamp + postcard's stability |
+| Dep tracking | Automatic via the `tracked` macro | Same | Automatic via a thread-local exec stack (similar mechanism) |
+| Red/green marking | Yes, built in | Yes, built in | To implement (~150 LoC) |
+| Cycle detection | Yes, with recovery functions | Same | To implement (~30 LoC, panic-free) |
+| Parallelisation | Not by default (single-threaded snapshot); evolving | Aims for yes via "parallel salsa" | Easy: thread-local exec stack, `DashMap` cache |
+| Debug tooling | `salsa::debug`, modest | Same | To add (introspection via `db.dump_deps`) |
+| API surface to learn for the team | High (macros + jars + ingredients) | Higher | Low (trait + 2 methods) |
+| Risk of upstream breakage | Moderate (mainstream on pause) | High (preview) | None |
 
-**Verdict.** **Maison**, scope volontairement minimal. La complexité du système est largement dans la *structuration des queries métier* (les ~20 queries à définir), pas dans le runtime. Réimplémenter le runtime nous coûte ~600 LoC ; consommer salsa nous coûte une boucle ouverte sur l'évolution salsa + un lifetime `'db` polluant + adaptations potentielles pour la persistance.
+**Verdict.** **In-house**, deliberately minimal scope. The complexity of the system lies largely in the *structuring of the business queries* (the ~20 queries to define), not in the runtime. Reimplementing the runtime costs us ~600 LoC; consuming salsa costs us an open-ended dependence on salsa's evolution + a polluting `'db` lifetime + possible adaptations for persistence.
 
-Cas où on **reviendrait à salsa** : si on découvrait que le runtime maison stagne sur des bugs de dep tracking, ou si on voulait scale vers une parallélisation pré-emptive complexe. Pour le scope actuel (Axle ~50 kLoC source utilisateur prévu, parallélisation deferred), maison est le bon choix.
+The case in which one would **go back to salsa**: if the in-house runtime proved to stagnate on dep-tracking bugs, or if one wanted to scale toward complex pre-emptive parallelisation. For the current scope (Axle with ~50 kLoC of expected user source, parallelisation deferred), in-house is the right choice.
 
-### 7.2 Format de sérialisation cache disque
+### 7.2 Disk cache serialisation format
 
-**Choix : `postcard`.** Justification :
+**Choice: `postcard`.** Justification:
 
-| Critère | `bincode` 1.x | `bincode` 2.x | `postcard` | `rkyv` | `serde_cbor` |
+| Criterion | `bincode` 1.x | `bincode` 2.x | `postcard` | `rkyv` | `serde_cbor` |
 |---|---|---|---|---|---|
-| Compact | Oui | Oui | Oui (varints) | Très oui (zero-copy) | Moyen |
-| Format stable | Cassé entre 1 et 2 | À voir | Stable engagé | Format-specific schema | Stable |
-| Compatible `serde` | Oui | Oui | Oui | Non (rkyv-specific derives) | Oui |
-| no_std | Pas vraiment | À voir | Oui | Oui | Limité |
-| Zero-copy read | Non | Non | Non | Oui (gain majeur sur HirProgram) | Non |
-| Schema robustness | Faible — un champ ajouté casse | Idem | Faible — éviter `#[serde(default)]` n'est pas une protection durable | Robuste via schema | Robuste (CBOR self-described) |
-| Déjà dans workspace | Oui (`bincode = "1.3"`) | Non | Non — à ajouter | Non | Non |
+| Compact | Yes | Yes | Yes (varints) | Very (zero-copy) | Medium |
+| Stable format | Broken between 1 and 2 | To check | Stable, committed | Format-specific schema | Stable |
+| `serde`-compatible | Yes | Yes | Yes | No (rkyv-specific derives) | Yes |
+| no_std | Not really | To check | Yes | Yes | Limited |
+| Zero-copy read | No | No | No | Yes (major gain on HirProgram) | No |
+| Schema robustness | Weak — an added field breaks | Same | Weak — avoiding `#[serde(default)]` is not a lasting protection | Robust via schema | Robust (CBOR self-described) |
+| Already in the workspace | Not any more (the workspace pins `bincode` 2.0) | Yes (`bincode = { version = "2.0", features = ["serde"] }`, `Cargo.toml:97`) | No — to add | No | No |
 
-`bincode 1.3` est **déjà** dans le workspace, utilisé pour `stdlib_meta.bin`. **Tentation initiale** : juste réutiliser. **Pourquoi je le rejette** : (1) `bincode 1` est essentiellement abandonné ; bincode 2 a une API différente. (2) Le format `bincode 1.3` n'est pas stable cross-version garantie. (3) Le `CompilerVersion` stamp nous protège déjà du breaking ; on peut donc choisir le meilleur format sur les autres critères.
+`bincode` 2.0 is **already** in the workspace, and is the serde adapter behind `stdlib_meta.bin` (`StdlibMetadata::encode`, `crates/0-base/axle_hir/src/stdlib_metadata/mod.rs:161`; the blob is positional, and its schema is versioned in `METADATA_VERSIONS.md`). **Initial temptation**: simply reuse it. **Why I reject it**: (1) the format of bincode is not guaranteed stable across versions. (2) The `CompilerVersion` stamp already protects us from breaking changes, so we can choose the best format on the other criteria.
 
-`rkyv` serait tentant pour le zero-copy read sur `HirProgram` mais introduit une cascade de derives spécifiques qui pollueraient tous les structs de `axle_hir`. Trop invasif pour un gain non-prouvé sur la première version. **À reconsidérer en étape 8 ou plus tard** si profiling montre que la deserialization domine.
+`rkyv` would be tempting for zero-copy reads on `HirProgram`, but it introduces a cascade of specific derives that would pollute all the structs of `axle_hir`. Too invasive for an unproven gain in the first version. **To reconsider at step 8 or later** if profiling shows that deserialisation dominates.
 
-`postcard` :
-- Stable format, engagement upstream.
-- Compact (varints sur les indices, ce qui est massif pour nos `Vec<HirNodeId>`).
-- Zero dep transitive nouvelle ailleurs qu'à `serde`.
-- Compatible no_std (utile si on package `axle_db` pour des contextes contraints à l'avenir).
+`postcard`:
+- Stable format, upstream commitment.
+- Compact (varints on the indices, which is massive for our `Vec<HirNodeId>`).
+- No new transitive dependency beyond `serde`.
+- Compatible with no_std (useful if `axle_db` is packaged for constrained contexts in the future).
 
-**Décision** : ajouter `postcard = "1"` au workspace, retire `bincode = "1.3"` à terme (étape 1 garde encore bincode pour `stdlib_meta.bin`, migration différée).
+**Decision**: add `postcard = "1"` to the workspace, and retire `bincode` in the long term (step 1 still keeps bincode for `stdlib_meta.bin`; migration deferred).
 
-### 7.3 Granularité minimale par couche
+### 7.3 Minimal granularity per layer
 
-| Couche | Granularité minimale | Granularité idéale |
+| Layer | Minimal granularity | Ideal granularity |
 |---|---|---|
 | Tokenize | file | file |
 | Parse | file | file |
-| HIR / sema lowering | file (étape 2) | function-level (étape 4) |
-| Sema analyses locales | function | function |
-| Sema analyses globales (may_throw) | workspace (fixpoint) | workspace incremental (étape 6) |
-| LLVM declare types | program | type-level (suffisant : très peu coûteux) |
+| HIR / sema lowering | file (step 2) | function-level (step 4) |
+| Sema local analyses | function | function |
+| Sema global analyses (may_throw) | workspace (fixpoint) | workspace incremental (step 6) |
+| LLVM declare types | program | type-level (sufficient: very cheap) |
 | LLVM declare functions | program | function-level (~ trivial) |
 | LLVM emit body | **function-level** | function-level |
-| LLVM opt pipeline | module-level | module-level (pas d'incrémentalité ici, on absorbe le coût en relink) |
+| LLVM opt pipeline | module-level | module-level (no incrementality here; absorb the cost in the relink) |
 | Object emit | module-level | module-level |
 | Link | binary-level | binary-level |
 
-**Règle d'arbitrage.** Si la granularité fine coûte > 10× en complexité pour < 5 % de gain, on prend la granularité plus large (cf. contrainte du ticket). Conséquence concrète :
+**Arbitration rule.** If fine granularity costs > 10× in complexity for < 5 % gain, take the coarser granularity (see the constraint of the ticket). Concrete consequence:
 
-- LLVM opt **n'est pas** incrémentalisée pass-par-pass. C'est trop d'instrumentation pour un gain probable < 5 %. On absorbe le coût.
-- Les types LLVM ne sont pas incrémentalisés agressivement — ils sont rapides à déclarer.
+- LLVM opt is **not** made incremental pass by pass. It is too much instrumentation for a probable gain below 5 %. We absorb the cost.
+- LLVM types are not made incremental aggressively — they are quick to declare.
 
-### 7.4 Politique de cache
+### 7.4 Cache policy
 
-**Sur disque :**
-- **Sans LRU** dans la première version. Eviction simple : si la somme des tailles dépasse `MAX_CACHE_SIZE_BYTES` (default 2 GB), supprimer les fichiers les plus anciens (`mtime`) au démarrage jusqu'à ramener sous le seuil. Quick + acceptable pour V1.
-- **Time-based eviction** : pas dans V1. À considérer V2 (e.g. après 30 jours sans touch).
-- **Configurable via env var `AXLE_DB_MAX_BYTES`**.
+**On disk:**
+- **No LRU** in the first version. Simple eviction: if the sum of the sizes exceeds `MAX_CACHE_SIZE_BYTES` (default 2 GB), delete the oldest files (`mtime`) at start-up until under the threshold. Quick and acceptable for V1.
+- **Time-based eviction**: not in V1. To consider for V2 (e.g. after 30 days without a touch).
+- **Configurable via the env var `AXLE_DB_MAX_BYTES`**.
 
-**En mémoire :**
-- `DashMap` non bornée pendant la session.
-- Pour `axle build` one-shot, c'est sans effet (process exit après).
-- Pour `axle build --watch` ou LSP : si l'usage mémoire devient un problème observé, ajouter un cap (`MAX_MEM_ENTRIES` = 10 000 par défaut) avec LRU intra-session. Pas prioritaire.
+**In memory:**
+- `DashMap` unbounded during the session.
+- For a one-shot `axle build`, this has no effect (the process exits afterwards).
+- For `axle build --watch` or the LSP: if memory use becomes an observed problem, add a cap (`MAX_MEM_ENTRIES` = 10 000 by default) with an intra-session LRU. Not a priority.
 
-**Eviction par bump de `CompilerVersion`** : automatique au démarrage, cf. §3.8.
+**Eviction by bump of `CompilerVersion`**: automatic at start-up, see §3.8.
 
-### 7.5 Stratégie de parallélisation (préparation, pas implémentation)
+### 7.5 Parallelisation strategy (preparation, not implementation)
 
-Le `Db` est `Send + Sync` (caches `DashMap`, exec stack thread-local). Les queries pures peuvent en théorie tourner en parallèle. **On ne lance pas la parallélisation dans ce ticket** mais on préserve le terrain :
+The `Db` is `Send + Sync` (`DashMap` caches, thread-local exec stack). Pure queries can in theory run in parallel. **Parallelisation is not launched in this ticket**, but the ground is preserved:
 
-- Pas de `RefCell` dans `axle_db`.
-- Toutes les `Output` sont `Send + Sync` (les `HirProgram`/`HirFunction` le sont déjà).
-- Tout `LowerCtx` per-fn (issu de B-02) est thread-isolé par construction.
+- No `RefCell` in `axle_db`.
+- All `Output`s are `Send + Sync` (`HirProgram`/`HirFunction` already are).
+- Every per-fn `LowerCtx` (from B-02) is thread-isolated by construction.
 
-Un futur ticket parallèlisation pourra introduire un `Rayon` pool sur les leaf queries (typiquement `LlvmFnBitcodeQ` sur les ~100 fonctions d'un programme).
+A future parallelisation ticket could introduce a `Rayon` pool on the leaf queries (typically `LlvmFnBitcodeQ` over the ~100 functions of a program).
 
 ---
-
 ## §8. Annexes
 
-### 8.1 Exemples de signatures de queries (Rust pseudo-code)
+> **State (checked 2026-11-29).** The code in §8.1 and §8.2 is pseudo-code for the target crate, not compiled code. The constants of §8.3 are not defined in `crates/0-base/axle_common/src/limits.rs` (which exists). The benchmark directory of §8.4 (`crates/6-tools/axle_bench/benches/incremental/`) does not exist. The "Before" column of §8.8 is checked against the tree: the names are current except where a path is given.
+
+### 8.1 Examples of query signatures (Rust pseudo-code)
 
 ```rust
 // crates/0-base/axle_db/src/query.rs
@@ -1610,7 +1606,7 @@ Un futur ticket parallèlisation pourra introduire un `Rayon` pool sur les leaf 
 use std::hash::Hash;
 use serde::{Serialize, de::DeserializeOwned};
 
-/// Fingerprint stable d'une valeur. 128 bits ahash.
+/// Stable fingerprint of a value. 128-bit ahash.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Fingerprint(pub u128);
 
@@ -1618,33 +1614,33 @@ impl Fingerprint {
     pub const ZERO: Self = Fingerprint(0);
 }
 
-/// Une query mémoïzable.
+/// A memoisable query.
 pub trait Query: 'static {
     type Key:    Hash + Eq + Clone + Serialize + DeserializeOwned + Send + Sync;
     type Output: Clone + Serialize + DeserializeOwned + Send + Sync;
     const NAME: &'static str;
 
-    /// Calcule la valeur. Les appels à `db.query::<…>` enregistrent les
-    /// dépendances ; les appels à `db.input::<…>` enregistrent les inputs.
+    /// Computes the value. Calls to `db.query::<…>` record the dependencies;
+    /// calls to `db.input::<…>` record the inputs.
     fn compute(key: Self::Key, db: &Db) -> Self::Output;
 
-    /// Fingerprint de l'output. Utilisé par les dépendants pour décider
-    /// si leur propre cache reste valide. Default = hash de Output sérialisé.
+    /// Fingerprint of the output. Used by the dependants to decide
+    /// whether their own cache stays valid. Default = hash of the serialised Output.
     fn output_fingerprint(out: &Self::Output) -> Fingerprint {
         let bytes = postcard::to_allocvec(out).unwrap_or_default();
         Fingerprint(ahash::RandomState::with_seeds(0, 0, 0, 0).hash_one(&bytes) as u128)
     }
 }
 
-/// Une dépendance enregistrée pendant un compute.
+/// A dependency recorded during a compute.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct DepEdge {
     pub query_name: &'static str,
-    pub key_hash:   u64,          // hash de Key
-    pub fingerprint_at_call: Fingerprint, // ce que la dep retournait
+    pub key_hash:   u64,          // hash of Key
+    pub fingerprint_at_call: Fingerprint, // what the dep returned
 }
 
-/// Entrée stockée dans le cache.
+/// Entry stored in the cache.
 #[derive(Clone, Serialize, Deserialize)]
 pub struct CacheEntry<O> {
     pub output: O,
@@ -1655,7 +1651,7 @@ pub struct CacheEntry<O> {
 ```
 
 ```rust
-// Exemple : ParseModuleQ
+// Example: ParseModuleQ
 use axle_ast::Program;
 use axle_parser::ParseError;
 
@@ -1671,14 +1667,14 @@ impl Query for ParseModuleQ {
 
     fn compute(key: Self::Key, db: &Db) -> Self::Output {
         let tokens = db.query::<TokenizeQ>(TokenizeKey(key.0))?;
-        // Avec `?`, l'opérateur extrait le Vec<LexError> et c'est l'output.
+        // With `?`, the operator extracts the Vec<LexError>, and that is the output.
         axle_parser::parse(tokens)
     }
 }
 ```
 
 ```rust
-// Exemple : LlvmFnBitcodeQ
+// Example: LlvmFnBitcodeQ
 use axle_codegen::error::CodegenError;
 
 #[derive(Clone, Hash, PartialEq, Eq, Serialize, Deserialize)]
@@ -1699,13 +1695,13 @@ impl Query for LlvmFnBitcodeQ {
         let final_hir = db.query::<FinalHirFunctionQ>(
             FinalHirFunctionKey(key.def_path.clone())
         )?;
-        // Émet dans un mini-module LLVM isolé.
+        // Emits into an isolated LLVM mini-module.
         emit_function_to_isolated_bitcode(&final_hir, key.opt_level, &key.target)
     }
 }
 ```
 
-### 8.2 Structures de données du query system
+### 8.2 Data structures of the query system
 
 ```rust
 // crates/0-base/axle_db/src/db.rs
@@ -1715,30 +1711,30 @@ use dashmap::DashMap;
 use parking_lot::RwLock;
 
 pub struct Db {
-    /// Inputs reified : sources, version stamp, analyze options.
+    /// Inputs reified: sources, version stamp, analyze options.
     inputs: InputStore,
 
-    /// Cache mémoire : TypeId(Q) -> { key_hash -> CacheEntry }.
-    /// Le `Box<dyn Any>` stocke un `CacheEntry<Q::Output>` typé.
+    /// Memory cache: TypeId(Q) -> { key_hash -> CacheEntry }.
+    /// The `Box<dyn Any>` stores a typed `CacheEntry<Q::Output>`.
     memory_cache: DashMap<TypeId, DashMap<u64, Box<dyn AnyCacheEntry>>>,
 
-    /// Cache disque (optionnel).
+    /// Disk cache (optional).
     disk_cache: Option<DiskCache>,
 
-    /// Génération courante : incrémentée à chaque set_input.
+    /// Current generation: incremented at each set_input.
     current_generation: RwLock<u64>,
 
-    /// Runtime per-thread : pile d'exec, dep collection.
+    /// Per-thread runtime: exec stack, dep collection.
     runtime: ThreadLocal<RefCell<QueryRuntime>>,
 
-    /// Version du compilateur (stamp).
+    /// Compiler version (stamp).
     compiler_version: Fingerprint,
 }
 
 /// Per-thread runtime state.
 pub(crate) struct QueryRuntime {
-    pub exec_stack: Vec<(TypeId, u64)>,   // detection de cycle
-    pub current_deps: Vec<Vec<DepEdge>>,  // dep en cours d'enregistrement
+    pub exec_stack: Vec<(TypeId, u64)>,   // cycle detection
+    pub current_deps: Vec<Vec<DepEdge>>,  // dep being recorded
 }
 ```
 
@@ -1802,184 +1798,187 @@ impl DiskCache {
 }
 ```
 
-### 8.3 Constantes centralisées
+### 8.3 Centralised constants
 
-À ajouter dans `axle_common/src/limits.rs` (ou nouveau module `incremental.rs`) :
+To add to `axle_common/src/limits.rs` (or a new module `incremental.rs`). None of these constants exists in the tree today.
 
 ```rust
 // crates/0-base/axle_common/src/limits/incremental.rs
 
-/// Plafond de la taille totale du cache disque, en octets. Au démarrage,
-/// si la somme des fichiers du cache dépasse, eviction par mtime ascendant.
-/// Configurable via env var `AXLE_DB_MAX_BYTES`. Default 2 GB.
+/// Ceiling on the total size of the disk cache, in bytes. At start-up,
+/// if the sum of the cache's files exceeds it, eviction by ascending mtime.
+/// Configurable via the env var `AXLE_DB_MAX_BYTES`. Default 2 GB.
 pub const MAX_CACHE_SIZE_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 
-/// Debounce du watch mode entre deux fs events successifs sur le même path.
+/// Debounce of the watch mode between two successive fs events on the same path.
 pub const WATCH_DEBOUNCE_MS: u64 = 200;
 
-/// Plafond du nombre d'entrées mémoire par query. 0 = illimité.
-/// Activé seulement en mode LSP / watch long-running.
+/// Ceiling on the number of memory entries per query. 0 = unlimited.
+/// Only enabled in LSP / long-running watch mode.
 pub const MAX_MEM_ENTRIES_PER_QUERY: usize = 10_000;
 
-/// Magic number en tête de chaque cache entry. Bump si la structure
-/// `CacheEntry<O>` change.
+/// Magic number at the head of each cache entry. Bump if the structure
+/// of `CacheEntry<O>` changes.
 pub const CACHE_MAGIC: [u8; 4] = *b"AxDB";
 
-/// Bump à chaque changement de la shape `AnalyzeOptions` ou des inputs
-/// canoniques. Fait partie du `CompilerVersion`.
+/// Bump at each change of the shape of `AnalyzeOptions` or of the canonical
+/// inputs. Part of the `CompilerVersion`.
 pub const OPTIONS_SCHEMA_VERSION: u32 = 1;
 
-/// Bump à chaque breaking change du schéma `CacheEntry<O>` ou de l'encoding
-/// des outputs. Fait partie du `CompilerVersion`.
+/// Bump at each breaking change of the `CacheEntry<O>` schema or of the
+/// encoding of the outputs. Part of the `CompilerVersion`.
 pub const CACHE_FORMAT_VERSION: u32 = 1;
 ```
 
-### 8.4 Benchmarks proposés
+### 8.4 Proposed benchmarks
 
-Tous dans `crates/6-tools/axle_bench/benches/incremental/`. Chaque bench mesure **wallclock** sur 10 runs (hyperfine-style), avec un état initial bien défini.
+All in `crates/6-tools/axle_bench/benches/incremental/` (directory not yet created). Each bench measures **wallclock** over 10 runs (hyperfine-style), with a well-defined initial state.
 
-| Bench | Scénario | Baseline | Cible |
+| Bench | Scenario | Baseline | Target |
 |---|---|---|---|
-| `bench_cold_build` | Premier build, cache vide | full rebuild | ≈ same (overhead < 3 %) |
-| `bench_noop_rebuild` | Rebuild sans modif source | full rebuild | < 5 % du baseline |
-| `bench_edit_one_body` | Rebuild après ajout d'un `let x = 1;` dans une fn (100-fn program) | full rebuild | < 15 % |
-| `bench_edit_one_signature` | Rebuild après changement d'arity (50 callsites affectés) | full rebuild | < 35 % |
-| `bench_add_function` | Rebuild après ajout d'une fn isolée | full rebuild | < 12 % |
-| `bench_rename_local_var` | Édition cosmétique no-op sémantique | full rebuild | < 8 % |
-| `bench_remove_function` | Rebuild après suppression d'une fn non-référencée | full rebuild | < 12 % |
-| `bench_change_AnalyzeOptions` | Désactiver un transform via `TransformsToggle::try_disable` (le chemin qu'`axle_matrix` emprunte) | full rebuild | ≈ same (full invalidation OK) |
-| `bench_lsp_didChange_latency` | LSP re-analyze après 1 keystroke | full `analyze_once` | < 50 ms / < 20 % full |
-| `bench_compiler_version_bump` | Simuler upgrade compilateur | full rebuild | ≈ same (cache purgé) |
+| `bench_cold_build` | First build, empty cache | full rebuild | ≈ same (overhead < 3 %) |
+| `bench_noop_rebuild` | Rebuild without source change | full rebuild | < 5 % of the baseline |
+| `bench_edit_one_body` | Rebuild after adding a `let x = 1;` in a fn (100-fn program) | full rebuild | < 15 % |
+| `bench_edit_one_signature` | Rebuild after an arity change (50 affected call sites) | full rebuild | < 35 % |
+| `bench_add_function` | Rebuild after adding an isolated fn | full rebuild | < 12 % |
+| `bench_rename_local_var` | Cosmetic edit with no semantic effect | full rebuild | < 8 % |
+| `bench_remove_function` | Rebuild after deleting an unreferenced fn | full rebuild | < 12 % |
+| `bench_change_AnalyzeOptions` | Disable a transform through `TransformsToggle::try_disable` (the path that `axle_matrix` takes) | full rebuild | ≈ same (full invalidation OK) |
+| `bench_lsp_didChange_latency` | LSP re-analysis after 1 keystroke | full `analyze_once` | < 50 ms / < 20 % of full |
+| `bench_compiler_version_bump` | Simulate a compiler upgrade | full rebuild | ≈ same (cache purged) |
 
-Seuils chiffrés à valider après mesures réelles. La cible "<15 % full" pour `bench_edit_one_body` est ambitieuse mais réaliste si le codegen function-isolated marche bien (le coût restant = LLVM opt sur le module assemblé + lld).
+Numerical thresholds to validate after real measurements. The "< 15 % of full" target for `bench_edit_one_body` is ambitious but realistic if function-isolated codegen works well (the remaining cost = LLVM opt on the assembled module + lld).
 
-### 8.5 Conventions de naming
+### 8.5 Naming conventions
 
-**Queries.** `<verb>_<noun>_at_<grain>` où :
+**Queries.** `<verb>_<noun>_at_<grain>` where:
 
-| Verb | Sémantique |
+| Verb | Meaning |
 |---|---|
-| `compute_` | retourne un fait calculé |
-| `analyze_` | retourne le résultat d'une analyse (read-only sur input) |
-| `lower_` | construit du HIR depuis un autre |
-| `emit_` | construit du LLVM depuis du HIR |
-| `parse_`, `tokenize_` | front-end |
-| `check_` | retourne `Vec<Error>` |
-| `transform_` | retourne un input rewritten |
-| `link_`, `assemble_` | étapes d'assemblage |
+| `compute_` | returns a computed fact |
+| `analyze_` | returns the result of an analysis (read-only on the input) |
+| `lower_` | builds HIR from another |
+| `emit_` | builds LLVM from HIR |
+| `parse_`, `tokenize_` | front end |
+| `check_` | returns `Vec<Error>` |
+| `transform_` | returns a rewritten input |
+| `link_`, `assemble_` | assembly steps |
 
-Suffixes communs : `_local`, `_at_workspace`, `_for_function`, `_for_type`.
+Common suffixes: `_local`, `_at_workspace`, `_for_function`, `_for_type`.
 
-Exemples :
+Examples:
 - `parse_module` (file-level)
 - `lower_function_to_hir` (function-level)
 - `analyze_function_purity` (function-local)
-- `analyze_workspace_may_throw` (fixpoint global)
+- `analyze_workspace_may_throw` (global fixpoint)
 - `check_function_ownership`
 - `emit_function_bitcode`
 - `assemble_workspace_module`
 - `link_workspace_binary`
 
-**Structs Key/Output.**
+**Key / Output structs.**
 
-- `XxxKey` pour la clé : `ParseModuleKey`, `HirItemKey`.
-- `XxxOutput` pour les outputs complexes : `HirItemOutput`.
-- `XxxQ` pour le ZST query unit : `ParseModuleQ`.
+- `XxxKey` for the key: `ParseModuleKey`, `HirItemKey`.
+- `XxxOutput` for complex outputs: `HirItemOutput`.
+- `XxxQ` for the ZST query unit: `ParseModuleQ`.
 
 **StableHash.**
 
-- Tout `pub struct`/`pub enum` traversé par une query a `#[derive(StableHash)]`.
-- Tout champ `Span`, `SourceId`, `NodeId`, `HirNodeId` (en l'attente de B-03) reçoit `#[stable_hash(skip)]`.
-- Documenté dans `.claude/docs/incremental/fingerprinting.md`.
+- Every `pub struct`/`pub enum` traversed by a query has `#[derive(StableHash)]`.
+- Every field of type `Span`, `SourceId`, `NodeId`, `HirNodeId` (pending B-03) receives `#[stable_hash(skip)]`.
+- Documented in `.claude/docs/incremental/fingerprinting.md` (not yet written).
 
-### 8.6 Carte récapitulative — qui change quoi
+### 8.6 Summary map — what changes where
 
 ```
                         ┌───────────────────────────────────────────────┐
-                        │           ÉTAT DU CODE — IMPACT VIVRE         │
+                        │           CURRENT CODE — IMPACT               │
                         └───────────────────────────────────────────────┘
 
-Crate                  Files modifiés (estim.)   Nouveau code     Notes
+Crate                  Files modified (est.)     New code        Notes
 ────────────────────── ───────────────────────  ─────────────── ───────────────────────
-axle_db                — (nouveau crate)         ~600 LoC         core query runtime
-axle_common            +1 module (limits/inc.)   ~30 LoC          constantes incrementales
-axle_diagnostics       +0 ou +1 (SourceMap API)  ~20 LoC          add/remove source
-axle_ast               ~30 fichiers              0 LoC nouveau    derives StableHash uniquement
-axle_hir               ~25 fichiers              ~50 LoC          DefPath, derives StableHash, ids.rs
+axle_db                — (new crate)             ~600 LoC         core query runtime
+axle_common            +1 module (limits/inc.)   ~30 LoC          incremental constants
+axle_diagnostics       +0 or +1 (SourceMap API)  ~20 LoC          add/remove source
+axle_ast               ~30 files                 0 new LoC        StableHash derives only
+axle_hir               ~25 files                 ~50 LoC          DefPath, StableHash derives, ids.rs
 axle_parser            +1 module (queries.rs)    ~80 LoC          TokenizeQ + ParseModuleQ wrappers
-axle_sema              +1 dossier (queries/)     ~600 LoC         15+ queries, refactor ctx, IdTable
-axle_codegen           +1 dossier (queries/)     ~400 LoC         function-isolated emission +
+axle_sema              +1 folder (queries/)      ~600 LoC         15+ queries, ctx refactor, IdTable
+axle_codegen           +1 folder (queries/)      ~400 LoC         function-isolated emission +
                                                                   link_in_module assembly
-axle_cli               pipeline.rs réécrit       ~150 LoC modif.  + watch mode (~100 LoC)
-axle_lsp               analysis.rs simplifié     ~50 LoC modif.   Db partagé live
+axle_cli               pipeline.rs rewritten     ~150 LoC change  + watch mode (~100 LoC)
+axle_lsp               analysis.rs simplified    ~50 LoC change   shared live Db
 
-Total ajouté          ~2 100 LoC                 dont ~50% queries triviales (forwards)
+Total added          ~2 100 LoC                 of which ~50 % trivial queries (forwards)
 ```
 
-### 8.7 Risques résiduels
+### 8.7 Residual risks
 
-| Risque | Probabilité | Impact | Mitigation |
+| Risk | Probability | Impact | Mitigation |
 |---|---|---|---|
-| Bug subtil de dep tracking → résultats incorrects mais silencieux | M | Élevé | `tests/incremental/soundness.rs` aléatoire sur N edits ; `AXLE_DB_DISABLED=1` comme oracle |
-| Coût de sérialisation domine sur les petites queries | M | Faible-Moyen | Mesurer en étape 8. Si problème, ne pas persister sur disque les outputs < N bytes |
-| `inkwell::Module::link_in_module` (étape 7) ne supporte pas certains attributs LLVM critiques | M | Élevé | Tester tôt — étape 7 doit avoir un POC end-to-end avant de continuer aux étapes 8+ |
-| Le pattern function-isolated bitcode invalide certains TBAA cross-fn | F | Moyen | Tester avec `--emit=llvm` sur les samples vectorisés ; le contrat sema↔codegen ne devrait pas dépendre de cette continuité |
-| `notify` crate flaky sur Windows (cf. SETUP-WINDOWS.md) | M | Faible | Fallback polling 1s sur Windows si `notify` fail |
-| Lock concurrent : deux build simultanés sur le même project | Bas | Bas | Mode passthrough auto avec warning (cf. §3.7) |
-| Cache atteint la taille max → eviction agressive cassant le hit-rate | Bas | Moyen | Pluggable eviction policy en étape 8 |
-| Long conversations LSP → fuites mémoire dans le Db | M | Moyen | Activer `MAX_MEM_ENTRIES_PER_QUERY` en mode LSP. Tester avec un session-stress |
+| Subtle dep-tracking bug → incorrect but silent results | M | High | `tests/incremental/soundness.rs` random over N edits; `AXLE_DB_DISABLED=1` as oracle |
+| Serialisation cost dominates on small queries | M | Low-Medium | Measure at step 8. If it is a problem, do not persist outputs below N bytes to disk |
+| `inkwell::Module::link_in_module` (step 7) does not support some critical LLVM attributes | M | High | Test early — step 7 must have an end-to-end POC before continuing to steps 8+ |
+| The function-isolated bitcode pattern invalidates some cross-function TBAA | L | Medium | Test with `--emit=llvm` on the vectorised samples; the sema↔codegen contract should not depend on that continuity |
+| `notify` crate flaky on Windows (see SETUP-WINDOWS.md) | M | Low | Polling fallback of 1 s on Windows if `notify` fails |
+| Lock contention: two simultaneous builds on the same project | Low | Low | Automatic passthrough mode with warning (see §3.7) |
+| Cache reaches its maximum size → aggressive eviction breaking the hit rate | Low | Medium | Pluggable eviction policy at step 8 |
+| Long LSP sessions → memory leaks in the Db | M | Medium | Enable `MAX_MEM_ENTRIES_PER_QUERY` in LSP mode. Test with a session stress run |
 
-### 8.8 Mapping "avant / après"
+### 8.8 Before / after mapping
 
-| Avant (aujourd'hui) | Après (query-based) |
+| Before (today) | After (query-based) |
 |---|---|
-| `axle_cli::pipeline` (`emit::compile_emit_with_opts` / `workspace::compile_workspace_emit`) | `db.query::<FinalBinaryQ>(target)` ; sources injectées via `db.set_input::<SourceFileQ>` |
+| `axle_cli::pipeline` (`emit::compile_emit_with_opts` / `workspace::compile_workspace_emit`) | `db.query::<FinalBinaryQ>(target)`; sources injected via `db.set_input::<SourceFileQ>` |
 | `tokenize_with_source(source, source_id)` | `db.query::<TokenizeQ>(TokenizeKey(src_id))` |
 | `axle_parser::parse(tokens)` | `db.query::<ParseModuleQ>(ParseModuleKey(src_id))` |
 | `axle_sema::analyze_with_opts(&program, opts)` | `db.set_input::<AnalyzeOptionsQ>(opts); db.query::<FinalHirProgramQ>(ws_id)` |
-| `SemaPipeline::run_recovering` (`hir_builder/pipeline/orchestrate.rs`), l'orchestrateur de phases | dep-graph des queries (l'ordre est porté par la chaîne de deps) |
-| `passes::preregister_ids` / `_signatures` / `lower_decls` | `ModuleDeclIndexQ` + `WorkspaceDefMapQ` + `FunctionSignatureQ` + `HirItemQ` |
-| `hir_passes::transforms_schedule::run_pre_check` | `TransformPreQ` mémoïsé par fn |
-| `hir_checks::ownership` (etc.) | `CheckOwnershipQ` mémoïsé par fn |
-| `hir_passes::transforms_schedule::run_post_check` | `TransformPostQ` mémoïsé par fn |
-| `hir_analyses::may_throw::compute(&mut program)` | `MayThrowSetQ(ws_id)` |
-| `hir_analyses::purity::run` (etc.) | `AnalyzePurityQ(def_path)` |
+| `SemaPipeline::run_recovering` (`hir_builder/pipeline/orchestrate.rs`), the phase orchestrator | dep graph of the queries (the order is carried by the dependency chain) |
+| `passes::preregister_ids` / `_signatures` / `lower_decls` (`hir_builder/passes/`) | `ModuleDeclIndexQ` + `WorkspaceDefMapQ` + `FunctionSignatureQ` + `HirItemQ` |
+| `hir_passes::transforms_schedule::run_pre_check` | `TransformPreQ` memoised per fn |
+| `hir_checks::ownership` (etc.) | `CheckOwnershipQ` memoised per fn |
+| `hir_passes::transforms_schedule::run_post_check` | `TransformPostQ` memoised per fn |
+| `hir_analyses::effects::may_throw::compute(&mut program)` | `MayThrowSetQ(ws_id)` |
+| `hir_analyses::effects::purity::run` (etc.) | `AnalyzePurityQ(def_path)` |
 | `axle_codegen::Compiler::compile_hir_to_binary(&hir, &out)` | `db.query::<FinalBinaryQ>(key)` |
 | `ProgramCodegen::compile` 3-pass | `LlvmTypeLayoutQ` + `LlvmFnSignatureQ` + `LlvmFnBitcodeQ` + `ModuleAssemblyQ` |
 | `LSP::analyze_once(source, path)` | `db.set_input::<SourceFileQ>(src_id, bytes); db.query::<FinalHirProgramQ>` |
-| `LSP::last_good_analysis` fallback | retiré (cache du Db tient le dernier état vert) |
-| `OnceLock CELL` pour stdlib_metadata | `db.input::<StdlibMetadataQ>()` |
-| `SourceMap::new()` créée/jetée à chaque appel | `db.source_map` partagée |
+| `LSP::last_good_analysis` fallback | removed (the Db cache holds the last green state) |
+| `OnceLock CELL` for stdlib_metadata | `db.input::<StdlibMetadataQ>()` |
+| `SourceMap::new()` created/discarded at each call | `db.source_map` shared |
 
-### 8.9 Glossaire
+### 8.9 Glossary
 
-| Terme | Définition |
+| Term | Definition |
 |---|---|
-| **Query** | Fonction pure mémoïsée `Q::compute(Key, &Db) -> Output`. |
-| **Db** | Container portant le cache, les inputs, le runtime per-thread. |
-| **Input** | Donnée canonique posée par l'extérieur (source bytes, options) via `db.set_input`. Pas calculée. |
-| **DepEdge** | Une arête `(query, key, fingerprint_at_call)` enregistrée pendant un compute. |
-| **Fingerprint** | Hash 128 bits ahash d'un output ou d'un input. |
-| **Generation** | Compteur monotone bumpé à chaque `set_input`. Sert de quick-check "déjà revalidé ce tick ?". |
-| **Red/Green** | Algorithme rustc : une entrée est verte si ses deps n'ont pas changé en valeur (même output_fingerprint), rouge sinon. Précision : recompute possible avec output identique → entrée verte sans propagation. |
-| **DefPath** | Identifiant stable cross-edit d'un item HIR (`"module::name"`). |
-| **StableHash** | Trait dérivé qui ignore explicitement Span et NodeId pour produire un hash cross-build invariant. |
-| **CompilerVersion** | Fingerprint global = `version + git_sha + stdlib_blob_hash + runtime_blob_hash + schema_versions`. Stamp de tout cache disque. |
-| **Workspace** | Ensemble de modules compilés ensemble. Mono-fichier = workspace à un module. |
+| **Query** | Pure memoised function `Q::compute(Key, &Db) -> Output`. |
+| **Db** | Container holding the cache, the inputs, the per-thread runtime. |
+| **Input** | Canonical datum posed from outside (source bytes, options) via `db.set_input`. Not computed. |
+| **DepEdge** | An edge `(query, key, fingerprint_at_call)` recorded during a compute. |
+| **Fingerprint** | 128-bit ahash of an output or an input. |
+| **Generation** | Monotonic counter bumped at each `set_input`. Serves as a quick check "already revalidated this tick?". |
+| **Red/Green** | rustc algorithm: an entry is green if its deps have not changed in value (same output_fingerprint), red otherwise. Precision: a recompute with identical output → entry green without propagation. |
+| **DefPath** | Stable cross-edit identifier of a HIR item (`"module::name"`). |
+| **StableHash** | Derived trait that explicitly ignores Span and NodeId to produce a cross-build invariant hash. |
+| **CompilerVersion** | Global fingerprint = `version + git_sha + stdlib_blob_hash + runtime_blob_hash + schema_versions`. Stamp of every disk cache. |
+| **Workspace** | Set of modules compiled together. A single-file build is a workspace of one module. |
 
 ---
-
 ## Conclusion
 
-Le compilateur Axle est, **par chance** structurellement, déjà très proche d'un design query-friendly :
+> **State (checked 2026-11-29).** The blockers are still open (see "Limits / Uncabled"); the one partial result is B-05 at the codegen-unit level. The statements below describe the design as of 18 May 2026.
 
-- Les analyses sont déjà factorisées en passes nommées et **ordonnées par une table** (`hir_analyses/schedule.rs`, exécutée par `axle_sema_kernel::pass::Pipeline`).
-- Le contrat sema↔codegen est strict (« sema décide, codegen transcrit »), donc cacher du HIR enrichi donne du LLVM IR déterministe.
-- Les dispatch HIR sont exhaustifs : un changement de variant casse à la compile, évitant les drifts silencieux entre sema cache et codegen.
-- Les errors sortent déjà déterministiquement.
+The Axle compiler is, **by luck**, structurally already very close to a query-friendly design:
 
-Les blockers sont **B-01 à B-09, B-11 et B-12** (la numérotation saute B-10 : le workspace multi-crate existe, le module et le crate sont déjà des unités de cache possibles, cf. §0.4) ; B-12 est du confort, B-11 est trivial. Les plus invasifs : B-02 (split LowerCtx) et B-05 (codegen function-isolated emission). Le reste est mécanique.
+- The analyses are already factored into named passes **ordered by a table** (`hir_analyses/schedule.rs`, executed by `axle_sema_kernel::pass::Pipeline`).
+- The sema↔codegen contract is strict ("sema decides, codegen transcribes"), so caching enriched HIR yields deterministic LLVM IR.
+- HIR dispatch is exhaustive: a change of variant breaks compilation, avoiding silent drift between the sema cache and codegen.
+- Errors already come out deterministically.
 
-La **stratégie ordonnée** propose 10 étapes, chacune **mergeable et testable indépendamment**, qui découplent la valeur livrée (déjà 30-40 % de speedup à l'étape 2 sur file-level) du risque (le gros code-shuffle codegen est en étape 7).
+The blockers are **B-01 to B-09, B-11 and B-12** (the numbering skips B-10: the multi-crate workspace exists, so the module and the crate are already possible cache units, see §0.4); B-12 is a comfort item, B-11 is trivial. The most invasive are B-02 (LowerCtx split) and B-05 (function-isolated codegen emission). The rest is mechanical.
 
-**Recommandation finale** : commencer par B-01 + B-12 + B-08 en parallèle (3 PRs courts mécaniques), puis enchaîner étape 0 → 1 → 2 pour livrer un premier gain visible utilisateur sous 2-3 semaines de travail focused. Les étapes 3-7 démultiplient ensuite l'ampleur du gain. Étape 10 (LSP) consolide stratégiquement le partage du runtime entre CLI et LSP — c'est *le* gain architectural à long terme (zéro drift LSP↔compilateur, le LSP devient un caller du même `Db` que le CLI).
+The **ordered strategy** proposes 10 steps, each **mergeable and independently testable**, which decouple the delivered value (already a 30-40 % speedup at step 2 at file level) from the risk (the large codegen reshuffle is at step 7).
+
+**Final recommendation**: start with B-01 + B-12 + B-08 in parallel (three short mechanical changes), then chain step 0 → 1 → 2 to deliver a first user-visible gain within two to three weeks of focused work. Steps 3-7 then multiply the size of the gain. Step 10 (LSP) strategically consolidates the sharing of the runtime between the CLI and the LSP — it is *the* long-term architectural gain (zero drift between LSP and compiler; the LSP becomes a caller of the same `Db` as the CLI).
+
+---

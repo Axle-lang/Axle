@@ -1,54 +1,46 @@
 # Perf HIR — Inline & TRE
 
+> Last review: 2026-11-29
+
 **Lens:** perf
-**Périmètre:** `hir_passes/inline_trivial/`, `hir_passes/self_tail_call/`,
-`hir_analyses/inline_decision.rs`
+**Scope:** `hir_passes/dispatch/inline_trivial/`, `hir_passes/loops/self_tail_call/`,
+`hir_analyses/dispatch/inline_decision.rs`
 
 ---
 
-## Faits établis — l'inline HIR n'a plus de valeur runtime
+## Established facts — HIR inlining no longer has runtime value
 
-**« Shape 4 ».** `inline_decision::decide` stampe `InlineHint::Always` sur
-**tout corps non-récursif, non-arena, `body_size ≤ 16`** (seuil
-`INLINE_ALWAYS_STMT_THRESHOLD = 16`, `axle_common/src/limits.rs:172`, lu
-`hir_analyses/inline_decision.rs:137` et `:389`).
+**"Shape 4".** `inline_decision::decide` stamps `InlineHint::Always` on every body that `folds_into_caller` accepts: not native, async, arena-using, kept out of line or in the unfoldable set (recursion), with `body_size ≤ 16` or an authored `@inline(always)` (threshold `INLINE_ALWAYS_STMT_THRESHOLD = 16`, `axle_common/src/limits.rs:228`, read at `hir_analyses/dispatch/inline_decision.rs:145` and `:225`).
 
-**L'`AlwaysInliner` LLVM tourne dès -O0** — le spec partagé par `O0` et `O1` est
-`"always-inline,mem2reg,sroa,early-cse,simplifycfg"`
-(`axle_codegen/src/config.rs:192`, verrouillé par
-`pass_pipeline_spec_is_canonicalization_below_o2`, `:301`).
+**The LLVM `AlwaysInliner` is in the pipeline from `-O1`.** The `-O1` spec is `"always-inline,inline,mem2reg,sroa,early-cse,simplifycfg"` (`axle_codegen/src/config.rs:222`); the `-O0` spec is empty (test `pass_pipeline_spec_is_empty_at_o0`). So getters and small helpers are **already inlined into the binary, at `-O1` and above**. What remains of the inline findings is a hypothetical sema-upstream benefit (making the inlined form visible to `licm` / `cse` / `peephole_cleanup`): **to be measured before investing**.
 
-Donc getters et petits helpers sont **déjà inlinés au binaire**, à tous les
-niveaux. Ce qui reste des findings inline est un bénéfice *sema-amont*
-hypothétique (rendre la forme inlinée visible à `licm` / `cse` /
-`peephole_cleanup`) : **à mesurer avant d'investir**.
-
-**Le mode LSP reste intact.** `PipelineConfig::for_lsp()`
-(`hir_passes/pipeline.rs:282`) met `inline_trivial = false` (`:284`) et
-`self_tail_call = false` (`:304`), asserté `:442` ; le retirer casserait le
-hover sur les identifiants inlinés.
+**The LSP mode stays intact.** `PipelineConfig::for_lsp()` (`hir_passes/pipeline.rs`) disables every transform in `SPAN_REWRITING`, which includes `inline_trivial` and `self_tail_call`; the test `lsp_preset_disables_inline_trivial` asserts the first. Removing that would break the hover on inlined identifiers.
 
 ---
 
-## État par finding
+## Status per finding
 
-| # | Finding | État |
+| # | Finding | State |
 |---|---|---|
-| P2-c | Gate de pureté des args | **OUVERT, M** — gain sema-amont seul |
-| P3-b | Callee méthode jamais inliné | **OUVERT, L** — impact atténué |
-| P3-c | Trivial multi-statements | **OUVERT, M** — marginal |
-| P3-e | Récursion mutuelle tail | **OUVERT, L** — roadmap |
+| P2-c | Purity gate on the arguments | **OPEN, M** — sema-upstream gain only |
+| P3-c | Multi-statement trivial bodies | **OPEN, M** — marginal |
+| P3-e | Mutual tail recursion | **OPEN, L** — roadmap |
 
-La TRE expression-bodied est livrée : le helper `single_tail_value(&HirBlock)`
-(`hir_passes/self_tail_call/mod.rs:221`) accepte soit l'unique `Return(Some)`
-soit `HirBlock.result` quand `stmts` est vide, ce que LLVM ne capte pas de
-lui-même. Les trois gates d'inline/TRE ne sont
-plus bloqués par `body.result.is_some()`.
+The expression-bodied TRE is delivered: the helper `single_tail_value(&HirBlock)` (`hir_passes/loops/self_tail_call/eligibility.rs:91`) takes the block's `result` when present, otherwise a trailing `Return(Some)` statement, which LLVM does not catch by itself.
 
 ---
 
-## Ordre d'attaque restant
+## Remaining order of attack
 
-1. **P2-c** (args read-only single-use) puis **P3-c** — gain sema-amont
-   seulement. **Mesurer d'abord** (`--emit=llvm` + `axle bench`).
-2. **P3-b / P3-e** — roadmap, effort L, faible fréquence.
+1. **P2-c** then **P3-c** — sema-upstream gain only. **Measure first** (`--emit=llvm` + `axle bench`).
+2. **P3-e** — roadmap, effort L, low frequency.
+
+---
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in | Ledger |
+|---|---|---|---|
+| P2-c purity gate on the arguments | Not started | `hir_passes/dispatch/inline_trivial/` (the argument check) | §930 |
+| P3-c multi-statement trivial bodies | Not started | `inline_trivial` accepts `stmts.len() == 1` only (`inline_trivial/mod.rs:258`) | §6.4 |
+| P3-e mutual tail recursion | Not started | `hir_passes/loops/self_tail_call/` (self-recursion only; needs an SCC of the call graph) | §5.8 |

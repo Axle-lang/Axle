@@ -1,73 +1,84 @@
-# Perf runtime — Mutex (fast-path non contendu, futex, spin)
+# Perf runtime — Mutex (uncontended fast path, futex, spin)
+
+> Last review: 2026-11-29
 
 **Date:** 2026-07-13
-**Lens:** perf — mécanique du primitif de verrou : fast-path non contendu, spin adaptatif/futex, comptage d'atomiques par section critique
+**Lens:** perf — mechanics of the lock primitive: uncontended fast path, adaptive spin / futex, count of atomics per critical section
 
-Angle **primitif**, distinct de `sprint-11/PERF_RUNTIME_CONCURRENCY_IO` qui traitait la mécanique *de registre* du mutex (P1-c : le `Mutex<HashMap>` global sérialise toutes les clés ; P2-c : compteurs `LOCKS`/`UNLOCKS` non gardés ; P2-d : absence de court-circuit mono-thread). Ces trois findings restent valides et **ne sont pas répétés ici** — on les référence. La lentille neuve : **combien d'opérations atomiques** coûte un `synchronized` non contendu, ce que fournit déjà `parking_lot::RawMutex` (spin adaptatif + futex, à protéger), et pourquoi le **chemin ré-entrant** — censé être quasi gratuit — paie quand même un aller-retour sur le verrou global. Lecture seule ; chiffres `(à confirmer)`. Fichier : `crates/4-runtime/axle_runtime/src/concurrency/mutex.rs`.
+> **Status (checked on 2026-11-29): the implementation named below has moved.** `crates/4-runtime/axle_runtime/src/concurrency/mutex.rs` no longer exists. The runtime `synchronized` lives in `crates/4-runtime/axle_runtime/src/concurrency/synchronized.rs` with its entries in `synchronized/entries.rs` (`axle_mutex_lock`, `axle_mutex_unlock`) and its registry in `synchronized/registry.rs` (`MUTEX_SHARD_COUNT`, `Registry`). Re-entrance is decided by `TaskLock` in `concurrency/wait/lock.rs`, which sits on the `RawMutex` of `concurrency/sync/platform/unix.rs` (see `concurrency/sync/primitives/mutex.rs`). The names `shard_index`, `owner_tid` and `reentries` no longer exist; the shard index is `crate::shard::index`. The findings below are re-read against this tree; the atomic counts are not re-measured.
+
+Angle **primitive**, distinct from `sprint-11/PERF_RUNTIME_CONCURRENCY_IO`, which dealt with the *registry* mechanics of the mutex (P1-c: the global `Mutex<HashMap>` serialises every key; P2-c: unguarded `LOCKS`/`UNLOCKS` counters; P2-d: absence of a single-thread short-circuit). Those three findings remain valid and **are not repeated here** — they are referenced. The new lens: **how many atomic operations** an uncontended `synchronized` costs, what the `parking_lot::RawMutex` already provides (adaptive spin + futex, to be protected), and why the **re-entrant path** — supposed to be almost free — still pays a round trip on the global lock. Read-only; figures `(à confirmer)`. File (at the time of the sheet): `crates/4-runtime/axle_runtime/src/concurrency/mutex.rs`.
 
 ---
 
-## Résumé
+## Summary
 
-Le vrai primitif de blocage — `parking_lot::RawMutex` (`mutex.rs:46,71`) — est **excellent** : il embarque déjà un spin adaptatif puis un park futex (`futex` Linux / `WaitOnAddress` Windows), et n'est atteint (`state.raw.lock()`, `mutex.rs:217`) que sur contention réelle. C'est le bon socle, à ne pas régresser. Le registre au-dessus est **shardé** — 16 shards indépendants (`MUTEX_SHARD_COUNT`, `mutex.rs:109` ; `Registry` `:120-122` ; index Fibonacci `shard_index` `:138-142` ; accesseur `keys(key)` `:146-148`) — donc deux clés distinctes ne se sérialisent plus. Ce qui subsiste est l'**ordre des opérations** : chaque `synchronized`, même non contendu et même **ré-entrant**, traverse d'abord son shard (`keys(key).lock()` + lookup HashMap + `Arc::clone`) *avant* de consulter l'état de ré-entrance. Le fast-path non contendu accumule ainsi ~5-6 opérations atomiques là où un futex nu en demande 1, et le chemin ré-entrant (récursion sous `synchronized`) — qui devrait être un simple `fetch_add` thread-local — paie le même aller-retour registre.
+The real blocking primitive — the custom `RawMutex` of `concurrency/sync/platform/unix.rs` (a state word, a bounded spin, then a futex park; `WaitOnAddress` on Windows) — is **excellent**, and is reached only on real contention. It is the right base, not to be regressed. (The 2026-07-13 sheet called it `parking_lot::RawMutex`; the runtime no longer depends on `parking_lot`.) The registry above it is **sharded** — 16 independent shards (`MUTEX_SHARD_COUNT`, `registry.rs:41`; `Registry` `registry.rs:82-85`; index via `crate::shard::index` in `Registry::shard_of`, `registry.rs:88-108`) — so two distinct keys no longer serialise. What remains is the **order of operations**: each `synchronized`, even uncontended and even **re-entrant**, first goes through its shard (`shard_of(key).lock()` + HashMap entry + `refs` count) *before* `TaskLock::try_lock` decides re-entrance. The re-entrant path (recursion under `synchronized`) therefore still pays the shard round trip that a thread-local counter would avoid. The atomic count of the 2026-07-13 sheet no longer describes the code (see S3).
 
-| Sévérité | Sujet |
+| Severity | Subject |
 |---|---|
-| S2 | Chemin ré-entrant : un `synchronized` ré-entrant paie `keys(key).lock()` + lookup + `Arc::clone` **avant** de voir qu'il est ré-entrant → verrou partagé pour une opération thread-local |
-| S3 | Fast-path non contendu ≈ 5-6 atomiques (registre + Arc + owner_tid load/store + reentries store) là où le futex nu en veut 1 |
-| S4 | `axle_thread_id()` : accès TLS (`TID.with`) à chaque lock **et** unlock ; recalculé au lieu d'être caché en registre |
-| — | `RawMutex` (spin+futex) déjà optimal et registre déjà shardé — **à protéger** |
+| S2 | Re-entrant path: a re-entrant `synchronized` pays `shard_of(key).lock()` + lookup **before** `try_lock` sees that it is re-entrant → shared lock for a thread-local operation |
+| S3 | Uncontended fast path: a shard round trip plus the lock-state step, where a bare futex needs one CAS (atomic count not re-measured) |
+| S4 | `current_tid()`: TLS access (`TID.with`) on the lock state path; recomputed instead of cached |
+| — | `RawMutex` (spin+futex) already optimal and registry already sharded — **to be protected** |
 
 ---
 
 ## Findings
 
-### [S2] — mutex.rs:187-213 — le chemin ré-entrant paie le verrou du shard
+### [S2] — synchronized/entries.rs (`axle_mutex_lock`) — the re-entrant path pays the shard lock
 
-**Problème.** `axle_mutex_lock` acquiert **toujours** l'état de la clé via le registre d'abord : `keys(key).lock()` (`mutex.rs:187`, verrou `parking_lot::Mutex` du shard), `map.entry(key).or_insert_with(…)` (`:203-206`, hash + probe), `entry.refs += 1` (`:207`), `entry.state.clone()` (`:208`, un `Arc::clone` = inc atomique), puis relâche le verrou. **Ensuite seulement** il lit `axle_thread_id()` (`:211`) et teste `state.owner_tid.load(Acquire) == tid` pour détecter la ré-entrance (`:212`). Autrement dit, une acquisition **ré-entrante** — même thread re-verrouillant une clé qu'il détient déjà, le cas d'une fonction récursive ou de deux méthodes `synchronized` imbriquées sur le même moniteur — traverse le registre complet juste pour arriver à un `reentries.fetch_add(1, Relaxed)` (`:213`) qui, lui, est purement thread-local.
+**Problem.** `axle_mutex_lock` *always* takes the key's shard lock first: `KEYS.shard_of(key).lock()` (the first statement of the body, `entries.rs`), `map.entry(key).or_insert_with(…)` (hash + probe), `entry.refs` saturating increment, then `entry.state.try_lock()`. Only that call decides re-entrance: `LockState::take` (`wait/lock.rs`) matches `owner == me` and bumps `depth`. The `Arc::clone` of the 2026-07-13 code is gone from this path; the clone is taken only when the lock is contended. In other words, a **re-entrant** acquisition — the same thread re-locking a key it already holds, the case of a recursive function or of two nested `synchronized` methods on the same monitor — crosses the whole registry only to reach a depth increment that needs no shared state.
 
-**Pourquoi ça coûte.** La ré-entrance est le cas que le design promet gratuit (« a thread that already owns a lock can re-enter it without blocking », `mutex.rs:5-9`). Or il n'est pas gratuit : il paie un `keys(key).lock()`, un hash+probe de HashMap, et un `Arc::clone`/drop (2 atomiques). Le sharding en 16 (`mutex.rs:109`) borne la *contention* — les threads verrouillant d'autres clés tombent le plus souvent sur d'autres shards — mais ne retire **aucune** de ces opérations du chemin ré-entrant. Sur du code à récursion sous `synchronized` (parcours d'arbre synchronisé, rappel réentrant sous moniteur), chaque niveau de récursion refait cet aller-retour — transformant une opération qui devrait être un incrément de compteur local en une prise de verrou partagé.
+**Why it costs.** Re-entrance is the case the design promises to be free (“a thread that already owns a lock can re-enter it without blocking”, `synchronized.rs` module doc). It is not free: it pays a `keys(key).lock()`, a HashMap hash + probe, and an `Arc::clone`/drop (2 atomics). The 16-way sharding (`synchronized/registry.rs:41`) bounds the *contention* — threads locking other keys mostly fall on other shards — but removes **none** of these operations from the re-entrant path. On code that recurses under `synchronized` (a synchronised tree walk, a re-entrant callback under a monitor), each recursion level repeats this round trip, turning an operation that should be a local counter increment into a shared lock acquisition.
 
-**Correction.** Le fix propre reste de **loger le mot de verrou dans l'objet** (état de verrou embarqué pointé par `lock_ptr`), décision à stamper côté sema/codegen — le runtime lirait alors `owner_tid`/`reentries` directement depuis l'objet, sans registre ni `Arc`. Le chemin ré-entrant deviendrait un `fetch_add` sur un champ de l'objet, zéro verrou partagé. À défaut de ce changement de fond : maintenir un **cache thread-local du dernier moniteur détenu** (`(key, Arc<PerKey>)`) permettrait au chemin ré-entrant de court-circuiter le registre quand `key` matche le cache et `owner_tid == tid` — un hit ré-entrant paie alors 0 verrou partagé. Aucun cache de ce genre n'existe aujourd'hui. Sémantique préservée (mêmes compteurs de ré-entrance, même éviction au dernier unlock). `(à confirmer)`.
+**Correction.** The clean fix remains to **store the lock word in the object** (an embedded lock state pointed to by `lock_ptr`), a decision to stamp on the sema/codegen side — the runtime would then read `owner_tid` / `reentries` directly from the object, with no registry and no `Arc`. The re-entrant path would become a `fetch_add` on a field of the object, with zero shared lock. Short of this deeper change: keep a **thread-local cache of the last monitor held** (`(key, Arc<PerKey>)`), letting the re-entrant path short-circuit the registry when `key` matches the cache and `owner_tid == tid` — a re-entrant hit then pays zero shared lock. No such cache exists today. Semantics preserved (same re-entrance counters, same eviction at the last unlock). `(à confirmer)`.
 
-**Réf.** `mutex.rs:187-213` (`axle_mutex_lock`), `:211-213` (test ré-entrance **après** le registre), `:109,120-148` (le sharding, qui borne la contention sans raccourcir le chemin).
-
----
-
-### [S3] — mutex.rs:187-217 — ~5-6 atomiques sur le fast-path non contendu
-
-**Problème.** Un `synchronized` non contendu, non ré-entrant, exécute dans l'ordre : `keys(key).lock()` (1 acquisition futex/atomique, non contendue), `Arc::clone` (1 inc atomique), `owner_tid.load(Acquire)` (1), `raw.lock()` (1 CAS non contendu), `owner_tid.store(Release)` (1), `reentries.store(Relaxed)` (1) — soit **~5-6 opérations atomiques** (`mutex.rs:187-217`). Le `unlock` (`:230`) en ajoute autant, et prend le verrou du shard **deux fois** : une pour le corps (`:234`), une pour l'éviction (`:290`) — un découpage délibéré, jamais tenir le lock de la map à travers `raw.unlock()` sous peine d'inversion d'ordre (`:282-288`). Un verrou uncontended idéal (futex nu type `std::sync::Mutex` non contendu) coûte **1** CAS à l'acquisition.
-
-**Pourquoi ça coûte.** L'architecture registre-indexé-par-adresse impose cet empilement : parce que l'état vit dans un `HashMap` partagé et non dans l'objet, chaque entrée/sortie doit le retrouver (lock+lookup) et maintenir sa liveness (`Arc` + `refs`). Les atomiques `owner_tid`/`reentries` ajoutent la ré-entrance par-dessus le `RawMutex`. En multi-thread, ces atomiques touchent des cache-lines partagées (l'`Arc` de la clé, le compteur `refs` sous le lock du shard) → coût de cohérence au-delà du seul nombre d'instructions.
-
-**Pourquoi c'est S3 et non S2.** Le socle `RawMutex` **est** optimal (spin adaptatif + futex) et n'est atteint que sur contention réelle — l'empilement d'atomiques est le prix de la ré-entrance + du registre, deux features réelles. Le réduire demande le changement de fond (mot dans l'objet, S2 ci-dessus). Rien de neuf à faire ici au-delà de ce levier ; noté pour quantifier l'écart au futex nu.
-
-**Correction.** Couvert par S2 (état dans l'objet → 1 atomique). Ne pas toucher au `RawMutex`, ni au découpage en deux prises du verrou de shard, qui est un anti-inversion et non un oubli. `(à confirmer)`.
-
-**Réf.** `mutex.rs:187-217` (acquisition), `:230-290` (libération + deux prises du shard, rationale `:282-288`), `:46,71` (`RawMutex` — socle à protéger).
+**Ref.** `synchronized/entries.rs` (`axle_mutex_lock`, shard lock then `try_lock`), `wait/lock.rs` (`LockState::take`, the re-entrance test **after** the registry), `synchronized/registry.rs:41,82-108` (the sharding, which bounds contention without shortening the path).
 
 ---
 
-### [S4] — mutex.rs:156-171,211,251 — `axle_thread_id()` recalculé par lock/unlock
+### [S3] — synchronized/entries.rs (`axle_mutex_lock`) — the uncontended fast path crosses the registry
 
-**Problème.** `axle_thread_id()` (`mutex.rs:156`) lit un `thread_local! TID` (`:157-170`) via `TID.with(|v| *v)` (`:171`), appelé une fois dans `lock` (`mutex.rs:211`) et une fois dans `unlock` (`mutex.rs:251`). Chaque appel est un accès TLS (résolution du bloc thread-local + lecture).
+**Problem.** An uncontended, non-re-entrant `synchronized` takes the shard lock (one uncontended acquisition), bumps `refs` under it, then calls `try_lock` on the key's `TaskLock`, which takes the lock state (`wait/lock.rs`). An ideal uncontended lock (a bare futex, like an uncontended `std::sync::Mutex`) costs **1** CAS on acquisition. The 2026-07-13 count of "about 5–6 atomic operations" named `owner_tid` and `reentries` atomics that no longer exist; the current count was not measured.
 
-**Pourquoi ce n'est que S4.** Un accès TLS est bon marché (souvent un `mov` depuis `fs`/`gs` sur x86) et le `TID` est déjà mis en cache après la première init lazy. Le noter seulement parce qu'il s'ajoute à l'empilement du fast-path (S3) : sur un chemin qui vise le minimum d'opérations, un id de thread pourrait être passé/caché plutôt que re-résolu à chaque bout. Marginal.
+**Why it costs.** The registry indexed by address forces this stacking: because the state lives in a shared `HashMap` and not in the object, each entry and exit must find it (lock + lookup) and maintain its liveness (`refs`, plus the `Arc` on the contended path). The owner and depth fields of `LockState` add re-entrance on top of the `RawMutex`. Across threads, the shard lock and the `refs` counter it guards touch shared cache lines, which costs coherence traffic beyond the instruction count alone.
 
-**Correction.** Aucune isolée. Si le cache thread-local du dernier moniteur (S2) est introduit, l'id peut y être stocké et lu avec l'état, économisant la résolution TLS séparée. `(marginal)`.
+**Why this is S3 and not S2.** The `RawMutex` base **is** optimal (adaptive spin + futex) and is reached only on real contention — the stacking of atomics is the price of re-entrance plus the registry, two real features. Reducing it requires the deeper change (the word in the object, S2 above). Nothing new to do here beyond that lever; noted to quantify the gap with the bare futex.
 
-**Réf.** `mutex.rs:156-171` (`axle_thread_id`), `:211`, `:251` (appels).
+**Correction.** Covered by S2 (state in the object → 1 atomic). Do not touch the `RawMutex`. The unlock no longer takes the shard lock twice: the release and the `refs` decrement share one section of `axle_mutex_unlock`, and the waiter is woken after the shard lock is dropped. An evicted free lock is recycled into the shard's spares (`registry.rs`, `Shard::recycle`), so an uncontended entry allocates nothing. `(à confirmer)`.
+
+**Ref.** `synchronized/entries.rs` (`axle_mutex_lock`, `axle_mutex_unlock`), `wait/lock.rs` (`LockState`, `take`), `synchronized/registry.rs` (`Shard::recycle`), `sync/platform/unix.rs` (`RawMutex`, the base to protect).
 
 ---
 
-## Synthèse
+### [S4] — sync/platform/thread_id.rs (`current_tid`) — the thread id recomputed on the lock state path
 
-| Sévérité | Count | Items |
+**Problem.** `current_tid()` (`sync/platform/thread_id.rs:33`) reads a `thread_local! TID` via `TID.with(|v| *v)`, called from `LockState` in `wait/lock.rs` (`take`, `owner_runs_elsewhere`). Each call is a TLS access (resolution of the thread-local block + read).
+
+**Why it is only S4.** A TLS access is cheap (often a single `mov` from `fs`/`gs` on x86) and `TID` is already cached after the first lazy init. Noted only because it adds to the stacking on the fast path (S3): on a path aiming at the minimum number of operations, a thread id could be passed or cached rather than re-resolved at each end. Marginal.
+
+**Correction.** None in isolation. If the thread-local cache of the last monitor (S2) is introduced, the id can be stored there and read with the state, saving the separate TLS resolution. `(marginal)`.
+
+**Ref.** `sync/platform/thread_id.rs:33-47` (`current_tid`), `wait/lock.rs` (`LockState::take`, `owner_runs_elsewhere`).
+
+---
+
+## Synthesis
+
+| Severity | Count | Items |
 |---|---|---|
-| S2 | 1 | Chemin ré-entrant paie le verrou du shard (mutex.rs:187-213) |
-| S3 | 1 | ~5-6 atomiques sur le fast-path non contendu vs 1 pour un futex nu (mutex.rs:187-217) |
-| S4 | 1 | `axle_thread_id()` re-résolu par lock/unlock (mutex.rs:211,251) |
+| S2 | 1 | The re-entrant path pays the shard lock (`synchronized/entries.rs`, `axle_mutex_lock`) |
+| S3 | 1 | The uncontended fast path crosses the registry vs 1 CAS for a bare futex (`synchronized/entries.rs`) |
+| S4 | 1 | `current_tid()` re-resolved on the lock state path (`sync/platform/thread_id.rs`, `wait/lock.rs`) |
 
-**Verdict.** Le **primitif de blocage est déjà idéal** : `parking_lot::RawMutex` embarque le spin adaptatif et le park futex, et n'est touché que sur contention réelle — c'est exactement ce qu'un fast-path non contendu doit avoir en dessous, **à protéger**. Le registre au-dessus a été shardé, ce qui retire la sérialisation inter-clés. Le surcoût restant est le **chemin** : parce que l'état de verrou vit dans un `HashMap` indexé par adresse (et non dans l'objet), chaque `synchronized` — y compris ré-entrant — paie un aller-retour lock+lookup+`Arc` avant même de voir s'il y a contention, et le sharding ne raccourcit pas ce chemin, il en réduit seulement la contention. Le levier qui compte n'est **pas** un patch runtime local : **loger le mot de verrou dans l'objet**, un fait à stamper côté sema/codegen, ramène le fast-path et la ré-entrance à 1 atomique. En attendant, un cache thread-local du dernier moniteur détenu couperait le chemin ré-entrant du registre sans changer la sémantique.
+**Verdict.** The **blocking primitive is already ideal**: the platform `RawMutex` embeds the spin and the futex park, and is touched only on real contention — exactly what an uncontended fast path needs underneath, **to be protected**. The registry above it has been sharded, which removes the serialisation between keys. The remaining overhead is the **path**: because the lock state lives in a `HashMap` indexed by address (and not in the object), each `synchronized` — re-entrant included — pays a lock + lookup + `Arc` round trip before even seeing whether there is contention, and sharding does not shorten this path, it only reduces its contention. The lever that counts is **not** a local runtime patch: **storing the lock word in the object**, a fact to stamp on the sema/codegen side, brings the fast path and re-entrance to 1 atomic. In the meantime, a thread-local cache of the last monitor held would cut the re-entrant path from the registry without changing the semantics.
 
-**Un court-circuit mono-thread est écarté, pas oublié.** Une garde `!threads_spawned()` sur le chemin de verrouillage a été implémentée puis retirée : un `spawn` à l'intérieur d'un bloc déjà détenu bascule le drapeau processus-wide **au milieu de la section critique**, et les mises à jour se perdent. Le drapeau existe toujours (`crate::thread::threads_spawned`, posé par `coro/offload.rs:220`) mais n'est lu que par `mem/frame_pool.rs` ; aucune occurrence dans `mutex.rs`. Rétablir la même forme rouvrirait le même trou — il faudrait un suivi de contention **par verrou**, pas un drapeau global. **Rien à corriger dans le runtime seul sans le levier sema ; ne pas régresser `RawMutex`.**
+**A single-thread short-circuit is rejected, not forgotten.** A guard `!threads_spawned()` on the locking path was implemented and then removed: a `spawn` inside a block already held flips the process-wide flag **in the middle of the critical section**, and the updates get lost. The flag still exists (`crate::spawn_latch::threads_spawned`, set by `coro/offload/pool.rs`, `carrier/registry.rs` and `thread/os_pair.rs`) and is read by `ffi/process_env`, the stdlib's `native/handles.rs` and `native/sys/process.rs`; no occurrence in the lock path. Re-establishing the same form would reopen the same hole — it would take a contention tracking **per lock**, not a global flag. **Nothing to correct in the runtime alone without the sema lever; do not regress `RawMutex`.**
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in | Ledger |
+|---|---|---|---|
+| Re-entrant `synchronized` pays the registry round trip (S2); lock word in the object (the sema-stamped lever) | Not started (re-read 2026-11-29; see the status note) | `concurrency/synchronized/entries.rs` and `concurrency/wait/lock.rs`; a stamped lock-word fact on the HIR | §956 |
+| `current_tid()` re-resolved on the lock state path (S4) | Not started | the same primitive, once the state is in the object | §956 |

@@ -1,23 +1,20 @@
-# `codegen/` — `axle_codegen` : reliquats et dispatch de trait
+# `codegen/` — `axle_codegen`: leftovers and trait dispatch
 
-Quatre plans, tous **viables** et indépendants. Trois sont des reliquats de la règle
-« sema décide, codegen transcrit » ; un seul change une forme émise.
+> Last review: 2026-11-29
 
-| Fichier | Objet | Statut |
+Four plans, all **viable** and independent. Three are leftovers of the rule "sema decides, codegen transcribes"; only one changes an emitted shape.
+
+| File | Subject | Status |
 |---|---|---|
-| [`coverage-gap-hardening.md`](coverage-gap-hardening.md) | deux canaux d'échec silencieux : plages nullables, largeur d'`array_storage` | **viable** — deux corrections locales (un `peel_nullable`, un `debug_assert!`) |
-| [`codegen-transcriber-residue.md`](codegen-transcriber-residue.md) | alias de compatibilité `#[allow(unused_imports)]`, `coerce_numeric`, `LoopShape` | **viable** — les deux blocs d'alias et les appelants de `coerce_numeric` sont toujours là |
-| [`codegen-unwind-consolidation.md`](codegen-unwind-consolidation.md) | reliquat de la chaîne d'unwind ordonnée : `return` et `throw` lisent la même liste, la sortie de boucle recopie son ordre à la main | **viable, réduit** |
-| [`trait-global-vtables.md`](trait-global-vtables.md) | remplacer le `switch` de dispatch de trait par un tableau de vtables global | **viable, gain borné** — le tag RTTI est un hash sparse : un tableau indexé par tag n'a pas de taille |
+| [`coverage-gap-hardening.md`](coverage-gap-hardening.md) | two silent-failure channels: nullable ranges, `array_storage` width | **viable** — two local fixes (a `peel_nullable`, a `debug_assert!`) |
+| [`codegen-transcriber-residue.md`](codegen-transcriber-residue.md) | `#[allow(unused_imports)]` compatibility aliases, `coerce_numeric`, `LoopShape` | **viable** — the two alias blocks and the callers of `coerce_numeric` are still there |
+| [`codegen-unwind-consolidation.md`](codegen-unwind-consolidation.md) | leftover of the ordered unwind chain: `return` and `throw` read the same list, the loop exit copies its order by hand | **viable, reduced** |
+| [`trait-global-vtables.md`](trait-global-vtables.md) | replace the trait-dispatch `switch` with a global vtable array | **viable, bounded gain** — the RTTI tag is a sparse hash: a table indexed by tag has no size |
 
-## Ordre de reprise
+## Resumption order
 
-`coverage-gap-hardening` (le plus petit, aucun risque) → `codegen-transcriber-residue` →
-`codegen-unwind-consolidation` → `trait-global-vtables` (le seul à changer l'IR émis, donc le seul
-à exiger une mesure avant et après).
+`coverage-gap-hardening` (the smallest, no risk) → `codegen-transcriber-residue` → `codegen-unwind-consolidation` → `trait-global-vtables` (the only one to change the emitted IR, so the only one to require a measurement before and after).
 
-## Ce qui les relie à `resource-audit/`
+## What links them to `resource-audit/`
 
-Aucun de ces plans ne touche la mesure. Mais `codegen-unwind-consolidation` précise l'ordre du
-teardown, que l'analyse de ressources lit pour savoir *quand* un bloc est libéré sur un chemin de
-`throw` ([`../resource-audit/03-analyse-statique.md`](../resource-audit/03-analyse-statique.md), règle `throw` / `catch`).
+None of these plans touches measurement. But `codegen-unwind-consolidation` specifies the order of teardown, which the resource analysis reads to know *when* a block is released on a `throw` path ([`../resource-audit/03-analyse-statique.md`](../resource-audit/03-analyse-statique.md), rule `throw` / `catch`).

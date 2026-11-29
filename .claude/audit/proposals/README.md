@@ -1,67 +1,67 @@
-# `proposals/` — ce qui est proposé et pas construit
+# `proposals/` — what is proposed and not built
 
-Un plan ici est **assez précis pour être exécuté** sans rouvrir la conception. Une idée qui
-n'en est pas encore là vit au ledger (`.claude/roadmap/`). Un plan qu'on a décidé de ne pas
-faire, ou de faire d'une façon qui ne se rouvre pas, vit dans [`../decisions/`](../decisions/README.md).
+> Last review: 2026-11-29
 
-**Le statut est en tête de chaque plan, et c'est la première ligne à lire.** Aucun de ceux-ci
-n'est construit en entier, et plusieurs ont vu une part de leur objet fermée par une autre
-route — un plan qui ignore ça fait reconstruire ce qui existe.
+A plan here is **precise enough to be executed** without reopening the design. An idea that is not yet
+there lives in the ledger (`.claude/roadmap/`). A plan that has been decided not to be done, or to be
+done in a way that will not be reopened, lives in [`../decisions/`](../decisions/README.md).
 
-Chaque sujet a son dossier, et chaque dossier son `README.md` : ce qu'il contient, dans quel
-ordre le lire, et la question qui doit être tranchée avant de le reprendre.
+**The status is at the top of each plan, and it is the first line to read.** None of these is built in
+full, and several have seen part of their object closed by another route — a plan that ignores this has
+the existing thing rebuilt.
 
-## Par sujet
+Each subject has its folder, and each folder its `README.md`: what it contains, in which order to read
+it, and the question that must be settled before taking it up again.
 
-| Dossier | Sujet | Plans | Le plus près d'être exécuté |
+## By subject
+
+| Folder | Subject | Plans | Closest to being executed |
 |---|---|---|---|
-| [`resource-audit/`](resource-audit/README.md) | **auditer la mémoire et le CPU d'un programme**, par l'analyse et par l'exécution, lisible par un agent | une campagne de six fiches | P0 : les défauts de mesure (§489–§495) |
-| [`agent-tooling/`](agent-tooling/README.md) | ce qui donne à un agent un compilateur interrogeable : serveur MCP, sous-commandes d'analyse, intelligence de projet | trois specs qui se recouvrent | l'empreinte déterministe (A2) |
-| [`editor-lsp/`](editor-lsp/README.md) | l'éditeur : hover de tier mémoire, inlay hints | un plan préparé | **tout le plan** — le plus près d'être exécuté de l'arbre |
-| [`build-and-testing/`](build-and-testing/README.md) | construire plus vite, éprouver plus fort : build incrémental fin, fuzzing structuré | deux plans | les générateurs typés du fuzzing |
-| [`codegen/`](codegen/README.md) | `axle_codegen` : reliquats de consolidation, dispatch de trait | quatre plans | les deux corrections locales de `coverage-gap-hardening` |
-| [`memory/`](memory/README.md) | collections d'éléments possédés | un plan | — |
-| [`concurrency/`](concurrency/README.md) | tâches, `Thread`, `Chan<T>`, annulation | deux plans | la porte d'abandon de `Thread` |
-| [`language/`](language/README.md) | la surface que l'utilisateur écrit : propositions de syntaxe, bloc d'IR inline | deux plans | — |
-| [`types-and-contracts/`](types-and-contracts/README.md) | bornes dans les types, contrats `@requires` / `@ensures`, itération multidimensionnelle | deux plans qui se recoupent | — |
-| [`annotations/`](annotations/README.md) | le moteur d'annotations unifié (`axle_attr`) | une campagne de six rapports | — |
-| [`sema-analyses/`](sema-analyses/README.md) | les décideurs des analyses de sema : qui écrit la mémoire de l'appelant, le format sérialisé du HIR | un plan | **tout le plan**, en cours |
+| [`resource-audit/`](resource-audit/README.md) | **audit the memory and CPU of a program**, by analysis and by execution, readable by an agent | a campaign of six sheets | P0: the measurement defects (§492–§494 in the ledger; §489–§491 and §495 are no longer listed) |
+| [`agent-tooling/`](agent-tooling/README.md) | what gives an agent a queryable compiler: MCP server, analysis subcommands, project intelligence | three overlapping specs | the deterministic fingerprint (A2) |
+| [`editor-lsp/`](editor-lsp/README.md) | the editor: memory-tier hover, inlay hints | one prepared plan | **the whole plan** — the closest to execution in the tree |
+| [`build-and-testing/`](build-and-testing/README.md) | build faster, test harder: fine incremental build, structured fuzzing | two plans | the typed generators of the fuzzing |
+| [`codegen/`](codegen/README.md) | `axle_codegen`: consolidation leftovers, trait dispatch | four plans | the two local fixes of `coverage-gap-hardening` |
+| [`memory/`](memory/README.md) | collections of owned elements | three plans | — |
+| [`concurrency/`](concurrency/README.md) | tasks, `Thread`, `Chan<T>`, cancellation | two plans | the abandon door of `Thread` |
+| [`language/`](language/README.md) | the surface the user writes: syntax proposals, inline IR block | three plans | — |
+| [`types-and-contracts/`](types-and-contracts/README.md) | bounds in types, `@requires` / `@ensures` contracts, multidimensional iteration | two plans that overlap | — |
+| [`annotations/`](annotations/README.md) | the unified annotation engine (`axle_attr`) | a campaign of six reports | — |
+| [`sema-analyses/`](sema-analyses/README.md) | the deciders of the sema analyses: who writes the caller's memory, the serialised HIR format | one plan | **the whole plan**, in progress |
 
-## Par question
+## By question
 
-| Je veux… | Lire |
+| I want to… | Read |
 |---|---|
-| savoir où passe la RAM / le CPU d'un programme | [`resource-audit/`](resource-audit/README.md) |
-| exposer une capacité d'analyse à un agent (et ne pas la construire deux fois) | [`agent-tooling/`](agent-tooling/README.md), puis son README pour l'arbitrage |
-| afficher le tier d'une allocation dans l'éditeur | [`editor-lsp/LSP_MEMORY_HOVER_prepared.md`](editor-lsp/LSP_MEMORY_HOVER_prepared.md) |
-| comprendre pourquoi `ArrayList<Foo>` refuse un `Foo` by-value | [`memory/owned-collections.md`](memory/owned-collections.md) |
-| ajouter `@requires` / un type borné | [`types-and-contracts/`](types-and-contracts/README.md) |
-| toucher au dispatch de trait ou à la chaîne d'unwind | [`codegen/`](codegen/README.md) |
-| ajouter une annotation de langage | [`annotations/`](annotations/README.md) (le moteur n'existe pas encore) |
-| accélérer la compilation après une édition | [`build-and-testing/INCREMENTAL_BUILD_18_05_2026.md`](build-and-testing/INCREMENTAL_BUILD_18_05_2026.md) |
+| know where a program's RAM / CPU goes | [`resource-audit/`](resource-audit/README.md) |
+| expose an analysis capability to an agent (and not build it twice) | [`agent-tooling/`](agent-tooling/README.md), then its README for the arbitration |
+| show the tier of an allocation in the editor | [`editor-lsp/LSP_MEMORY_HOVER_prepared.md`](editor-lsp/LSP_MEMORY_HOVER_prepared.md) |
+| understand why `ArrayList<Foo>` refuses a `Foo` by value | [`memory/owned-collections.md`](memory/owned-collections.md) |
+| add `@requires` / a bounded type | [`types-and-contracts/`](types-and-contracts/README.md) |
+| touch trait dispatch or the unwind chain | [`codegen/`](codegen/README.md) |
+| add a language annotation | [`annotations/`](annotations/README.md) (the kernel engine `axle_sema_kernel::annotation` exists; the `axle_attr` crate of the plan does not) |
+| speed up compilation after an edit | [`build-and-testing/INCREMENTAL_BUILD_18_05_2026.md`](build-and-testing/INCREMENTAL_BUILD_18_05_2026.md) |
 
-## Les deux arbitrages qui précèdent des sujets entiers
+## The two arbitrations that precede whole subjects
 
-**`agent-tooling/`.** Trois documents parlent de la même ambition (un agent qui interroge le
-compilateur) et **personne n'a tranché** quelle capacité est une sous-commande de `axle` et
-laquelle est un outil MCP. Le dépôt sert déjà des agents par un serveur MCP, et la spec CLI
-propose les mêmes capacités en sous-commandes. Une même capacité ne se construit pas deux fois.
-C'est une décision de produit, pas de conception ; elle appartient à
-[`../decisions/`](../decisions/README.md) le jour où elle est prise. Le détail et la carte
-des recouvrements sont dans [`agent-tooling/README.md`](agent-tooling/README.md).
+**`agent-tooling/`.** Three documents describe the same ambition (an agent that queries the compiler) and
+**nobody has decided** which capability is a subcommand of `axle` and which is an MCP tool. The repository
+already serves agents through an MCP server, and the CLI spec proposes the same capabilities as
+subcommands. One capability is not built twice. It is a product decision, not a design one; it belongs in
+[`../decisions/`](../decisions/README.md) the day it is taken. The detail and the map of overlaps are in
+[`agent-tooling/README.md`](agent-tooling/README.md).
 
-**`annotations/`.** Ce qui justifie le moteur, c'est ce qu'il débloque (réflexion, ORM), et ça
-est une décision de langage. Sans elle, on construit un moteur pour un seul passager : les
-annotations actuelles marchent, mal, mais elles marchent.
+**`annotations/`.** What justifies the engine is what it unblocks (reflection, ORM), and that is a language
+decision. Without it, one builds an engine for a single passenger: the current annotations work, badly,
+but they work.
 
-## Comment ranger un plan neuf
+## How to file a new plan
 
-1. **Un sujet existe ?** Le plan entre dans son dossier ; son README gagne une ligne.
-2. **Aucun sujet ne convient ?** Un dossier neuf, nommé en anglais pour ce qu'il *propose*
-   (`resource-audit`, pas `profiling-stuff`), avec un `README.md` qui dit la thèse, le statut
-   et l'ordre de lecture. Un dossier d'un seul plan est légitime tant qu'il a un README.
-3. **Le plan devient du code** : sa fiche disparaît quand le dernier de ses constats est livré
-   ou monté au ledger. Un résidu qui ne vivrait que dans une fiche supprimée serait un résidu perdu.
-4. **Un nom de fichier** dit la question qu'il traite, pas sa date. Les plans datés dans leur
-   nom (`…_18_05_2026`) sont antérieurs à cette règle et gardent leur nom tant que des liens
-   les citent.
+1. **Does a subject exist?** The plan enters its folder; its README gains a line.
+2. **No subject fits?** A new folder, named in English for what it *proposes* (`resource-audit`, not
+   `profiling-stuff`), with a `README.md` that gives the thesis, the status and the reading order. A folder
+   of a single plan is legitimate as long as it has a README.
+3. **The plan becomes code**: its sheet disappears when the last of its findings is delivered or moved to
+   the ledger. A residue that would live only in a deleted sheet would be a lost residue.
+4. **A file name** says the question it treats, not its date. The dated plans in their name
+   (`…_18_05_2026`) predate this rule and keep their name as long as links cite them.

@@ -1,41 +1,37 @@
-# `agent-tooling/` — un compilateur qu'un agent peut interroger
+# `agent-tooling/` — a compiler an agent can query
 
-> **Le serveur existe ; ces trois documents disent ce qu'il lui reste à devenir.** Le dépôt
-> sert déjà des agents par `crates/7-dev/axle_mcp` (catalogue publié par `tools::list_json`).
-> Les trois specs ci-dessous se recouvrent, et **aucune décision n'a tranché** laquelle
-> gouverne. Les lire dans le désordre fait construire une capacité aux deux endroits.
+> **The server exists; these three documents say what it still has to become.** The repository
+> already serves agents through `crates/7-dev/axle_mcp` (catalogue published by `tools::list_json`).
+> The three specs below overlap, and **no decision has settled which one governs**. Reading them
+> out of order gets a capability built in two places.
 
-## Les plans
+> Last review: 2026-11-29
 
-| Fichier | Objet | Statut |
+## The plans
+
+| File | Subject | Status |
 |---|---|---|
-| [`AXLE_MCP_SERVER_FEATURE_SPEC_2026-06-19.md`](AXLE_MCP_SERVER_FEATURE_SPEC_2026-06-19.md) | le **reste** de la spec du serveur MCP (axiomes, familles non construites) | le serveur existe ; A3 (honnêteté de la toolchain) et A4 (plafond, timeout, bac à sable) sont construits ; A2 (empreinte déterministe) et ce qui en dépend, non |
-| [`AXLE_LLM_TOOLING_SPEC.md`](AXLE_LLM_TOOLING_SPEC.md) | sous-commandes `axle` d'analyse sémantique pour agents (`ownership`, `escape`, `exceptions`, `simd`…) | draft ; **aucune commande n'existe** ; le serveur sert déjà, pour une seule source, les pendants de `axle_own`, `axle_why`, `axle_facts` |
-| [`AXLE_PROJECT_INTELLIGENCE_SPEC.md`](AXLE_PROJECT_INTELLIGENCE_SPEC.md) | l'environnement LLM-first complet : graphe de projet, index (Findery), garde d'architecture, mémoire documentaire, familles d'outils | proposition de direction ; **se déclare le consolidant** de la spec précédente |
+| [`AXLE_MCP_SERVER_FEATURE_SPEC_2026-06-19.md`](AXLE_MCP_SERVER_FEATURE_SPEC_2026-06-19.md) | the **remainder** of the MCP server spec (axioms, families not built) | the server exists; A3 (toolchain honesty) and A4 (ceiling, timeout, sandbox) are built; A2 (deterministic fingerprint) and what depends on it are not |
+| [`AXLE_LLM_TOOLING_SPEC.md`](AXLE_LLM_TOOLING_SPEC.md) | `axle` semantic-analysis subcommands for agents (`ownership`, `escape`, `exceptions`, `simd`…) | draft; **no command exists**; the server already serves, for a single source, the counterparts of `axle_own`, `axle_why`, `axle_facts` |
+| [`AXLE_PROJECT_INTELLIGENCE_SPEC.md`](AXLE_PROJECT_INTELLIGENCE_SPEC.md) | the full LLM-first environment: project graph, index (Findery), architecture guard, documentary memory, tool families | a direction proposal; **declares itself the consolidator** of the previous spec |
 
-## Qui recouvre quoi
+## Who covers what
 
-| Capacité | MCP (spec serveur) | Sous-commande (spec LLM) | Intelligence de projet |
+| Capability | MCP (server spec) | Subcommand (LLM spec) | Project intelligence |
 |---|---|---|---|
-| compiler, vérifier, exécuter, comparer | construit | — | « réutiliser et étendre » |
-| décisions du compilateur (`why`, `own`, `facts`) | construit, **une source** | proposé, vue par projet | `analysis.*` |
-| vue **par projet** et par signature | non | proposé (`--summary`, `--from main`) | `project.*`, `symbol.*`, `graph.*` |
-| recherche, API, docs, idiomes | non construit | proposé | `knowledge.*`, `docs.*` |
-| mémoire / CPU d'un programme | **non** | non | cite `analyze_memory` et `runtime.profiling` sans les concevoir → [`../resource-audit/`](../resource-audit/README.md) |
-| garde d'architecture, impact, what-if | non | non | proposé |
+| compile, verify, run, compare | built | — | "reuse and extend" |
+| compiler decisions (`why`, `own`, `facts`) | built, **one source** | proposed, view per project | `analysis.*` |
+| **per-project** and per-signature view | not | proposed (`--summary`, `--from main`) | `project.*`, `symbol.*`, `graph.*` |
+| search, API, docs, idioms | not built | proposed | `knowledge.*`, `docs.*` |
+| memory / CPU of a program | **no** | no | cites `analyze_memory` and `runtime.profiling` without designing them → [`../resource-audit/`](../resource-audit/README.md) |
+| architecture guard, impact, what-if | no | no | proposed |
 
-La spec d'intelligence de projet est la plus large ; elle dit elle-même qu'elle consolide la
-spec LLM. Si c'est vrai, la spec LLM devient une annexe (ses commandes, ses formats) et ne
-doit plus être reprise seule.
+The project-intelligence spec is the broadest; it says itself that it consolidates the LLM spec. If that holds, the LLM spec becomes an appendix (its commands, its formats) and must no longer be taken up alone.
 
-## La question qui précède la reprise
+## The question that comes first
 
-*Cette famille est-elle une sous-commande de `axle` ou un outil MCP ?* C'est une décision de
-produit : elle va dans [`../../decisions/README.md`](../../decisions/README.md) le jour où
-elle est prise. Le ledger la porte comme `§234`, avec la proposition `§X1` (un registre
-d'outils, deux façades, une projection de la même fonction `Query -> Report`).
+*Is this family a subcommand of `axle` or an MCP tool?* It is a product decision: it goes into [`../../decisions/README.md`](../../decisions/README.md) the day it is taken. The ledger carries it as `§234`, with the proposal `§X1` (one tool registry, two façades, one projection of the same function `Query -> Report`).
 
-## Ordre de lecture
+## Reading order
 
-**Cette page → la spec serveur (ce qui reste) → l'intelligence de projet (la direction) → la
-spec LLM (les commandes)**, en gardant en tête que les deux dernières se chevauchent.
+**This page → the server spec (what remains) → project intelligence (the direction) → the LLM spec (the commands)**, keeping in mind that the last two overlap.

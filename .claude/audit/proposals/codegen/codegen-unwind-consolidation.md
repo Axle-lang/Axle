@@ -1,118 +1,102 @@
-# Consolidation `axle_codegen` — reliquat de la chaîne d'unwind
+# `axle_codegen` consolidation — leftover of the unwind chain
 
-> **VIABLE, réduit** — l'ordre de teardown est une donnée que `return` et `throw`
-> partagent (`hir_codegen/ctx/cleanup/steps.rs`, la table `STEPS`), et
-> `stmt/break_continue.rs` (`unwind_to_loop_edge`) émet les mêmes étapes dans le
-> même ordre. Restent un helper de libération de chaîne FFI recopié, un état mort
-> côté sema, la sonde ownership de l'alias d'un paramètre tableau, et le garde
-> mécanique qui empêcherait la boucle de dériver de la liste.
+> **VIABLE, reduced** — the teardown order is data that `return` and `throw` share
+> (`hir_codegen/ctx/cleanup/steps.rs`, the `STEPS` table), and `stmt/break_continue.rs`
+> (`unwind_to_loop_edge`) emits the same steps in the same order. What remains: a copied FFI-string
+> release helper, a dead state on the sema side, the ownership probe of a parameter-array alias,
+> and the mechanical guard that would stop the loop from drifting away from the list.
 
-## Contexte
+> Last review: 2026-11-29
 
-Le but est de supprimer les **divergences silencieuses en zone mémoire** — la
-classe de défaut qui survit aux linters et produit un double-free ou une fuite
-des mois plus tard — et de transformer les invariants documentés en garanties
-machine : un seul chemin de cleanup ordonné, un helper unique par ressource,
-verrouillés par des watchdogs.
+## Context
 
-La liste ordonnée existe pour les sorties de **fonction**. La sortie de **boucle**
-ne la consomme pas : ses planchers sont ceux de la boucle et elle doit d'abord
-ses `finally`, puis elle appelle à la main les mêmes émetteurs. Le commentaire de
-`steps.rs` demande qu'une étape ajoutée à la liste le soit aussi dans
-`unwind_to_loop_edge` à la même position — une obligation que rien ne vérifie.
+The aim is to remove **silent divergences in the memory zone** — the class of defect that survives
+linters and produces a double-free or a leak months later — and to turn the documented invariants into
+machine guarantees: one ordered cleanup path, one helper per resource, locked by watchdogs.
+
+The ordered list exists for **function** exits. The **loop** exit does not consume it: its floors are
+those of the loop and it must first run its `finally` blocks, then calls the same emitters by hand. The
+comment of `steps.rs` asks that a step added to the list also be added to `unwind_to_loop_edge` at the
+same position — an obligation that nothing verifies.
 
 ---
 
-## Étape 1 — Helpers bas niveau, IR strictement identique
+## Step 1 — Low-level helpers, strictly identical IR
 
-1. **`emit_string_free(cg, ptr)`.** Le motif
+1. **`emit_string_free(cg, ptr)`.** The pattern
    `RuntimeCall::new(cg, symbol::STRING_FREE).arg_ptr(ptr).build(LL_FFI_STR_FREE_CALL)`
-   est recopié sur plusieurs sites :
-   `stmt/cleanup.rs` (`lower_string_free`),
-   `ctx/cleanup_chain.rs` (`free_owned_ffi_slot`),
-   `alloc/array_free.rs` (`emit_free_string_slot`),
-   `stmt/drop_enum.rs`, `concurrency/discard.rs`. Un helper unique, consommé par
-   tous.
-2. **Supprimer l'état mort `DiagnosticToggle`.** L'enum, le champ
-   `PipelineConfig::diagnostics`, l'écriture de `for_lsp` et le test associé
-   (`crates/2-sema/axle_sema/src/hir_passes/pipeline.rs`) n'ont **aucun
-   lecteur** — seulement des écritures.
+   is copied in several sites: `stmt/cleanup.rs` (`lower_string_free`), `ctx/cleanup_chain.rs`
+   (`free_owned_ffi_slot`), `alloc/array_free.rs` (`emit_free_string_slot`), `stmt/drop_enum.rs`,
+   `concurrency/discard.rs`. One single helper, consumed by all of them.
+2. **Remove the dead `DiagnosticToggle` state.** The enum, the field `PipelineConfig::diagnostics`, the
+   write in `for_lsp` and the associated test (`crates/2-sema/axle_sema/src/hir_passes/pipeline.rs`) have
+   **no reader** — only writes.
 
-→ **IR identique** : tous les `compile_pass` / `compile_fail` inchangés.
+→ **Identical IR**: all `compile_pass` / `compile_fail` unchanged.
 
 ---
 
-## Étape 2 — La boucle consomme la liste
+## Step 2 — The loop consumes the list
 
-`unwind_to_loop_edge` émet `emit_finallies_above_depth`,
-`emit_cleanups_above_depth`, `emit_owned_ffi_string_frees_above_depth`,
-`emit_caught_exception_frees_above_depth` puis `emit_arena_scope_exit` avec les
-planchers du `LoopContext`. Faire prendre à `steps::emit` des planchers
-(`Bound ∈ { All, AboveSnapshot(LoopUnwindSnapshot) }`, le snapshot étant déjà
-porté par `LoopContext` : `cleanup_depth` / `ffi_string_depth` /
-`caught_exception_depth` / `arena_mark`) pour que les trois sorties lisent la même
-table et qu'une étape ajoutée ne puisse pas être oubliée côté boucle.
+`unwind_to_loop_edge` emits `emit_finallies_above_depth`, `emit_cleanups_above_depth`,
+`emit_owned_ffi_string_frees_above_depth`, `emit_caught_exception_frees_above_depth`, then
+`emit_arena_scope_exit`, with the floors of the `LoopContext`. Make `steps::emit` take floors
+(`Bound ∈ { All, AboveSnapshot(LoopUnwindSnapshot) }`, the snapshot already carried by `LoopContext`:
+`cleanup_depth` / `ffi_string_depth` / `caught_exception_depth` / `arena_mark`) so that the three exits
+read the same table, and a step added later cannot be forgotten on the loop side.
 
-**Fixture + test IR** : `synchronized(m) { let s = <ffiString>; if c { break; } }`
-et un test `--emit=llvm` sous `crates/6-tools/axle_cli/tests/integration/`
-assertant l'ordre `mutex-unlock` puis `STRING_FREE`, calqué sur
-`bool_store_width_ir.rs`. Il doit être rouge quand `unwind_to_loop_edge`
-réordonne ses appels.
+**Fixture + IR test**: `synchronized(m) { let s = <ffiString>; if c { break; } }` and a `--emit=llvm`
+test under `crates/6-tools/axle_cli/tests/integration/`, asserting the order `mutex-unlock` then
+`STRING_FREE`, modelled on `bool_store_width_ir.rs`. It must be red when `unwind_to_loop_edge` reorders
+its calls.
 
 ---
 
-## Étape 3 — Sonde ownership : alias non-`own` d'un paramètre tableau
+## Step 3 — Ownership probe: a non-`own` alias of a parameter array
 
-Écrire une fixture-sonde `let a : T[] = param;` et observer le verdict du
-checker d'ownership (`crates/2-sema/axle_sema/src/hir_checks/ownership/flow/`,
-E0504) :
+Write a probe fixture `let a : T[] = param;` and observe the verdict of the ownership checker
+(`crates/2-sema/axle_sema/src/hir_checks/ownership/flow/`, E0504):
 
-- **Rejetée** ⇒ couvert en amont : figer par
-  `tests/samples/compile_fail/ownership/alias_param_array.axle`
-  (en-tête `// EXPECT_ERROR: E0504`, à côté de `own_from_borrow.axle` et
-  `edge_own_arg_from_borrowed.axle` qui verrouillent les cas voisins).
-- **Acceptée** ⇒ double-free / use-after-free transfrontalier : supprimer le
-  cleanup de l'alias de paramètre dans `hir_passes/drop_insertion/` (les params
-  ne sont jamais enregistrés — l'origine doit être traitée comme
-  non-collapsible / non-ownée) et figer par un `compile_pass/`.
+- **Rejected** ⇒ covered upstream: freeze it with a new `compile_fail` sample under `tests/samples/compile_fail/ownership/` (no `alias_param_array.axle` exists in the tree)
+  (header `// EXPECT_ERROR: E0504`, beside `own_from_borrow.axle` and `edge_own_arg_from_borrowed.axle`,
+  which lock the neighbouring cases).
+- **Accepted** ⇒ cross-boundary double-free / use-after-free: remove the cleanup of the parameter alias in
+  `hir_passes/memory/drop_insertion/` (parameters are never registered — the origin must be treated as
+  non-collapsible / non-owned) and freeze it with a `compile_pass/`.
 
 ---
 
-## Nouveaux watchdogs — `tools/watchdogs/check_*.sh`
+## New watchdogs — `tools/watchdogs/check_*.sh`
 
-Chaque gate arrive avec sa fixture de rejet **et** sa fixture d'acceptation sous
-`tools/watchdogs/fixtures/<gate>/`, câblées dans
-`tools/watchdogs/test_watchdogs.sh` ; le motif est écrit contre la forme
-**formatée** de ce qu'il interdit (une chaîne longue que rustfmt éclate sur
-trois lignes échappe à un grep mono-ligne). Lister dans CONVENTIONS.md §11.
+Each gate arrives with its reject fixture **and** its accept fixture under
+`tools/watchdogs/fixtures/<gate>/`, wired into `tools/watchdogs/test_watchdogs.sh`; the pattern is written
+against the **formatted** shape of what it forbids (a long chain that rustfmt splits over three lines
+escapes a single-line grep). Listed in CONVENTIONS.md §11.
 
-- `check_single_unwind_chain.sh` : interdit tout appel direct à
-  `emit_cleanups_above_depth` / `emit_owned_ffi_string_frees_above_depth` /
-  `emit_finallies_above_depth` **hors** du module qui porte la liste (après
-  l'étape 2) → force le passage par elle.
-- `check_refcount_release_single.sh` : interdit le motif
-  `icmp eq …, 1` + `SHARED_FREE` **hors**
-  `alloc/refcount/dec.rs::emit_refcount_dec_with_drop`, qui est aujourd'hui le
-  producteur du diamant last-drop (`alloc/array_free.rs` y délègue).
+- `check_single_unwind_chain.sh`: forbids any direct call to `emit_cleanups_above_depth` /
+  `emit_owned_ffi_string_frees_above_depth` / `emit_finallies_above_depth` **outside** the module that
+  holds the list (after step 2) → forces the passage through it.
+- `check_refcount_release_single.sh`: forbids the pattern `icmp eq …, 1` + `SHARED_FREE` **outside**
+  `alloc/refcount/dec.rs::emit_refcount_dec_with_drop`, which is today the producer of the last-drop
+  diamond (`alloc/array_free.rs` delegates to it).
 
-Réutiliser `tools/watchdogs/lib/test_boundary.sh` pour exclure les modules
-`#[cfg(test)]`.
+Reuse `tools/watchdogs/lib/test_boundary.sh` to exclude the `#[cfg(test)]` modules.
 
 ---
 
-## Fichiers clés
+## Key files
 
-| Zone | Fichiers |
+| Zone | Files |
 |---|---|
-| Liste (É2) | `hir_codegen/ctx/cleanup/steps.rs`, `stmt/break_continue.rs`, `ctx/emit_state.rs` (`LoopContext`), `ctx/scope_stacks.rs` |
-| Helpers (É1) | `hir_codegen/stmt/{cleanup,drop_enum}.rs`, `alloc/array_free.rs`, `ctx/cleanup_chain.rs`, `concurrency/discard.rs` |
-| Sema (É1.2) | `crates/2-sema/axle_sema/src/hir_passes/pipeline.rs` |
-| Tests | `crates/6-tools/axle_cli/tests/integration/` (✦), fixture ownership (É3) |
+| List (step 2) | `hir_codegen/ctx/cleanup/steps.rs`, `stmt/break_continue.rs`, `ctx/emit_state.rs` (`LoopContext`), `ctx/scope_stacks.rs` |
+| Helpers (step 1) | `hir_codegen/stmt/{cleanup,drop_enum}.rs`, `alloc/array_free.rs`, `ctx/cleanup_chain.rs`, `concurrency/discard.rs` |
+| Sema (step 1.2) | `crates/2-sema/axle_sema/src/hir_passes/pipeline.rs` |
+| Tests | `crates/6-tools/axle_cli/tests/integration/` (✦), ownership fixture (step 3) |
 | CI | `tools/watchdogs/check_*.sh` (2 ✦) + fixtures + `test_watchdogs.sh`, CONVENTIONS.md §11 |
 
 ---
 
-## Vérification (à chaque étape)
+## Verification (at each step)
 
 ```bash
 cargo build --workspace
@@ -125,13 +109,13 @@ for s in tools/watchdogs/check_*.sh; do bash "$s"; done
 bash tools/watchdogs/test_watchdogs.sh
 ```
 
-- **Refactor pur (É1)** : prouver l'IR identique via `--emit=llvm` + substring
-  sur `synchronized` + `return` et sur un `String` local possédé.
-- **É2** : le test d'ordre `mutex → ffi` dans l'IR de la sortie de boucle doit
-  être rouge quand l'ordre des appels change.
-- **É3** : écrire la fixture, observer le verdict, trancher doc-vs-correctif.
+- **Pure refactor (step 1)**: prove the IR identical via `--emit=llvm` + substring on `synchronized` +
+  `return`, and on an owned local `String`.
+- **Step 2**: the order test `mutex → ffi` in the IR of the loop exit must be red when the order of the
+  calls changes.
+- **Step 3**: write the fixture, observe the verdict, decide doc-vs-fix.
 
-## Ordre & livrabilité
+## Order and deliverability
 
-Étapes 1 → 3, du plus sûr au plus structurant. Chacune est indépendamment
-livrable / testable ; on peut s'arrêter après n'importe laquelle.
+Steps 1 → 3, from the safest to the most structuring. Each one is deliverable and testable on its own;
+the work can stop after any of them.

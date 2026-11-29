@@ -1,30 +1,40 @@
-# Surface du langage — les propositions refusées, et pourquoi
+# Language surface — the proposals refused, and why
 
-> Sept propositions revenaient dans les revues d'octobre et de novembre 2026 (la revue de
-> `smalt`, sa lecture croisée, l'audit de la doc publique, la revue de surface). Chacune a été
-> **refusée** par l'auteur. Un lecteur qui retrouve la proposition sans la décision refait le
-> travail à l'envers : c'est ce qui rend cette fiche utile. Les propositions elles-mêmes ne sont
-> plus dans `reviews/` ; seule la raison du refus survit ici.
+> Last review: 2026-11-29
 
-| Proposition | Décision | Raison retenue |
+> Seven proposals came back in the reviews of October and November 2026 (the review of
+> `smalt`, its cross-reading, the audit of the public docs, the surface review). Each one was
+> **refused** by the author. A reader who finds the proposal without the decision redoes the
+> work backwards: that is what makes this record useful. The proposals themselves are no
+> longer in `reviews/`; only the reason for the refusal survives here.
+
+| Proposal | Decision | Reason kept |
 |---|---|---|
-| Un mot `borrow` pour le contrat par défaut d'un paramètre (`fn read(borrow p : Point)`) | **refusée** | Emprunter est le défaut : un mot qui écrit ce que l'absence de mot dit déjà est du bruit. Une API publique documente son contrat en prose, comme elle le fait pour le reste. |
-| `self` implicite dans la déclaration d'une méthode | **refusée** — `self` reste écrit | Décision de l'auteur (6 nov. 2026). La revue la jugeait coûteuse en frappe pour une information nulle, et l'auteur a gardé la forme explicite : `mut self` et `own self` s'écrivent à la place de `self`, donc un receiver écrit partout garde un seul emplacement pour son contrat. |
-| Une référence non possédante écrite dans un type (`&T`, `ref T`, champ ou paramètre) | **refusée** | La promesse d'Axle est une mémoire inférée, sans annotation de durée de vie ni vérificateur d'emprunts. Un type référence rouvre exactement cette surface. Un objet qu'un autre lit sans le posséder se partage par `Shared<T>` / `Weak<T>`, ou la structure est réorganisée pour qu'un seul le possède. |
-| Fusionner `exception` dans `class` (`class NotFound : Exception`) | **refusée** | Le mot-clé séparé n'est pas une redondance : il **garantit** qu'une exception n'est pas une classe ordinaire (une `class` ne peut pas sous-classer `Exception`) et il ancre les contraintes du modèle d'erreur — pas de `@derive`, pas de paramètre de type, `!` obligatoire au constructeur. Le champ `cause` qui accompagnait la proposition est un manque réel et reste suivi seul (`§257`). |
-| Retirer `new` (instanciation par fonction ou par type) | **refusée** | `new` dit qu'il y a une allocation, ce que la lecture d'un appel ordinaire ne dit pas. Voir [`axle-syntax-coherence-audit.md`](axle-syntax-coherence-audit.md) §1 pour `MyClass::new()`. |
-| `let` mutable par défaut, `const` pour l'immuable (revenir sur la 0.17) | **refusée** | Un `let` immuable alimente l'analyse de portée, qui n'existe que sur les immuables et élide des vérifications de bornes ; il attrape les réécritures accidentelles ; et c'est le sens que Rust, Swift et Kotlin ont convergé à donner au même geste. |
-| Le suffixe `T?` pour le nullable | **refusée** — `T \| null` reste | Voir [`axle-syntax-coherence-audit.md`](axle-syntax-coherence-audit.md) §2. |
+| A `borrow` word for the default contract of a parameter (`fn read(borrow p : Point)`) | **refused** | Borrowing is the default: a word that writes what the absence of a word already says is noise. A public API documents its contract in prose, as it does for the rest. |
+| An implicit `self` in a method declaration | **refused** — `self` stays written | The author's decision (6 Nov. 2026). The review judged it costly in typing for null information, and the author kept the explicit form: `mut self` and `own self` are written in place of `self`, so a receiver written everywhere keeps a single place for its contract. |
+| A non-owning reference written in a type (`&T`, `ref T`, field or parameter) | **refused** | Axle's promise is inferred memory, with no lifetime annotation and no borrow checker. A reference type reopens exactly this surface. An object that another reads without owning it is shared through `Shared<T>` / `Weak<T>`, or the structure is reorganised so that a single one owns it. |
+| Merging `exception` into `class` (`class NotFound : Exception`) | **refused** | The separate keyword is not a redundancy: it **guarantees** that an exception is not an ordinary class (a `class` cannot subclass `Exception`) and it anchors the constraints of the error model — no `@derive`, no type parameter, `!` mandatory at the constructor. The `cause` field that accompanied the proposal is a real gap and stays tracked on its own (`§257`). |
+| Removing `new` (instantiation by function or by type) | **refused** | `new` says that there is an allocation, which the reading of an ordinary call does not say. See [`axle-syntax-coherence-audit.md`](axle-syntax-coherence-audit.md) §1 for `MyClass::new()`. |
+| A mutable `let` by default, `const` for the immutable (going back to 0.17) | **refused** | An immutable `let` feeds the scope analysis, which exists only for immutables and elides bounds checks; it catches accidental rewrites; and it is the meaning that Rust, Swift and Kotlin have converged on for the same gesture. |
+| The `T?` suffix for the nullable | **refused** — `T \| null` stays | See [`axle-syntax-coherence-audit.md`](axle-syntax-coherence-audit.md) §2. |
 
-## Ce que ces refus n'interdisent pas
+## What these refusals do not forbid
 
-- **`mut` sur un paramètre**, qui n'écrit pas chez l'appelant pour un `struct` valeur, **n'est pas** refusé :
-  l'auteur a décidé qu'il écrira à travers, comme pour une `class`, et c'est `§474`.
-- **Le marqueur `own x` au site d'appel** est supprimé ; `own` reste un contrat de paramètre
-  (`../proposals/memory/ownership-contract.md`, `§484`).
+- **`mut` on a parameter** of a value `struct` writes through to the caller, as for a `class`. It **is not**
+  refused: the author decided that it will write through (`.claude/docs/memory/ownership/aggregates.md`).
+- **The `own x` marker at the call site** is kept, not removed: the caller writes the word the parameter
+  claims, and E0795 and E0798 refuse a missing or wrong marker (`.claude/docs/sema/lowering/value-gestures.md`).
+  `own` stays as a parameter contract. The removal decided in the proposal has not landed
+  (`../proposals/memory/ownership-contract.md`, Limits, `§484`).
 
 ## Sources
 
-Ces refus étaient dispersés : le registre [`README.md`](README.md), le ledger (`§484`, `§474`), et les revues
-d'octobre et de novembre 2026, dont la lecture croisée est supprimée — ses trois enseignements de méthode
-sont dans [`../reviews/README.md`](../reviews/README.md).
+These refusals were scattered: the register [`README.md`](README.md), the ledger (`§484`), and
+the reviews of October and November 2026, whose cross-reading is deleted — its three method
+lessons are in the section "The lesson that survives" of [`../reviews/README.md`](../reviews/README.md).
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in | Ledger |
+|---|---|---|---|
+| The `cause` of an exception wrap is lost, and nothing converts it at propagation (the gap that accompanied the `exception`-into-`class` refusal) | Not started | see the ledger entry | §257 |

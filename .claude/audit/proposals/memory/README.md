@@ -1,12 +1,11 @@
-# `memory/` — la propriété, au niveau des collections
+# `memory/` — ownership, at the level of collections
 
-| Fichier | Objet | Statut |
+> Last review: 2026-11-29
+
+| File | Object | Status |
 |---|---|---|
-| [`owned-collections.md`](owned-collections.md) | `ArrayList<T>` / `HashMap<K,V>` / `HashSet<T>` gardent sainement un `Shared<U>`, jamais un élément de classe by-value ni un `own U` | **viable** — la moitié `Shared<U>` est dans l'arbre ; l'autre non. L'élément de classe by-value est refusé par `E0604`. Suivi ledger `§81` ; recoupe la proposition d'objets partagés `.claude/roadmap/object-sharing.md` |
-| [`ownership-contract.md`](ownership-contract.md) | le contrat mémoire cible (propriété, partage, libération, palier) extrait de la revue d'API de novembre | **en partie livré** (`share` / `unshare` / `downgrade` / `upgrade`, `new T[n]`, `drop x;`) ; reste `new stack\|arena\|heap`, `arena { }`, `own x` au site d'appel (`§484`) |
-| [`arena-placement.md`](arena-placement.md) | l'arène dès qu'elle est sûre : tableaux confinés, arguments prêtés, éléments à finaliser, enfants possédés d'un objet d'arène | **plan d'exécution** — suivi ledger `§668` à `§672` |
+| [`owned-collections.md`](owned-collections.md) | `ArrayList<T>` / `HashMap<K,V>` / `HashSet<T>` soundly hold a `Shared<U>`, never a by-value class element nor a `own U` | **viable** — the `Shared<U>` half is in the tree; the other is not. The by-value class element is refused by `E0604`. Ledger tracking `§81`; overlaps the shared-objects proposal `.claude/roadmap/object-sharing.md` |
+| [`ownership-contract.md`](ownership-contract.md) | the target memory contract (ownership, sharing, release, tier) extracted from the November API review | **partly delivered** (`share` / `unshare` / `downgrade` / `upgrade`, `new T[n]`, `drop x;`); remaining: `new stack\|arena\|heap`, `arena { }`, `own x` at the call site (`§484`) |
+| [`arena-placement.md`](arena-placement.md) | the arena as soon as it is safe: confined arrays, lent arguments, elements to finalise, owned children of an arena object | **execution plan** — ledger tracking `§668` to `§672` |
 
-Le plan fixe la frontière de ce que le compilateur peut prouver pour une collection. C'est aussi ce
-qui borne l'analyse de ressources de [`../resource-audit/`](../resource-audit/README.md) : un
-élément de collection retenu sans preuve est une **fuite conservatrice**, donc la borne haute de la
-mémoire retenue d'un corps qui l'utilise. Étendre la preuve rétrécit la plage.
+The plan fixes the boundary of what the compiler can prove for a collection. It also bounds the resource analysis of [`../resource-audit/`](../resource-audit/README.md): a collection element retained without proof is a **conservative leak**, hence the upper bound of the memory retained by a body that uses it. Extending the proof narrows the range.

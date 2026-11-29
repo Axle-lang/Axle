@@ -1,210 +1,151 @@
-# 03 — Analyse statique : des plages d'octets et de travail, par site, par fonction, par appel
+# 03 — Static analysis: byte and work ranges, per site, per function, per call
 
-> Ce qui est demandé : « du moins la range pour chaque truc, avec des variables
-> mathématiques pour les trucs dynamiques ». C'est une analyse de **ressources**
-> (borne supérieure et inférieure d'un coût en fonction des entrées), une classe connue de
-> l'analyse statique. La contribution ici n'est pas l'algorithme : c'est qu'**Axle a déjà
-> les trois quarts de la matière**, stampée et testée.
+> Last review: 2026-11-29
 
-## 1. Ce qu'on réutilise
+> What is asked: « at least the range for each thing, with mathematical variables for the dynamic things ». It is a **resource** analysis (upper and lower bound of a cost as a function of the inputs), a known class of static analysis. The contribution here is not the algorithm: it is that **Axle already has three quarters of the material**, stamped and tested.
 
-| Besoin | Pièce existante |
+## 1. What is reused
+
+| Need | Existing piece |
 |---|---|
-| tier de chaque allocation | `alloc_routing` (`StackAlloc` / `HeapAlloc` / `SharedAlloc` / `ArenaAlloc` / `NewArray` / `ArrayRepeat` + `strategy`) |
-| qui libère, quand | `escape_analyse`, `drop_insertion`, le ledger de libération du noyau ; `axle_own` en tire déjà la liste des bindings non libérés |
-| compte d'éléments constant | `buf_count`, `len_source`, `field_len` |
-| polynômes sur des clés opaques | `axle_sema_kernel::induction::Poly<K>` — addition, soustraction, produit, bornés en termes, degré et coefficients |
-| formes affines des indices d'une boucle | `Recurrence<K>` et le canonicaliseur `axle_hir_facts::loops::canon` |
-| relations `i < n ≤ size` | l'analyse relationnelle (différences bornées), ses faits d'entrée interprocéduraux |
-| intervalles de valeurs | `value_range` (domaine d'intervalles du noyau) |
-| graphe d'appels et cycles | `hir_analyses/shared/call_graph.rs` (`recursive_functions`, qui délègue à `nodes_on_cycle`) |
-| terminaison | `effects/termination` (un point fixe sur le graphe d'appels) |
-| un refus qui dit quoi faire | `axle_hir::decision::Blocker` + `what_would_unblock` |
-| tailles en octets | `AbiLayout::abi_size` (noyau de codegen) |
+| tier of each allocation | `alloc_routing` (`StackAlloc` / `HeapAlloc` / `SharedAlloc` / `ArenaAlloc` / `NewArray` / `ArrayRepeat` + `strategy`) |
+| who releases, when | `escape_analyse`, `drop_insertion`, the release ledger of the kernel; `axle_own` already draws from it the list of unreleased bindings |
+| constant element count | `buf_count`, `len_source`, `field_len` |
+| polynomials over opaque keys | `axle_sema_kernel::induction::Poly<K>` — addition, subtraction, product, bounded in terms, degree and coefficients |
+| affine forms of a loop's indices | `Recurrence<K>` and the canonicaliser `axle_hir_facts::loops::canon` |
+| relations `i < n ≤ size` | the relational analysis (bounded differences), its interprocedural entry facts |
+| value intervals | `value_range` (the kernel's interval domain) |
+| call graph and cycles | `hir_analyses/shared/call_graph.rs` (`recursive_functions`, which delegates to `nodes_on_cycle`) |
+| termination | `effects/termination` (a fixpoint on the call graph) |
+| a refusal that says what to do | `axle_hir::decision::Blocker` + `what_would_unblock` |
+| sizes in bytes | `AbiLayout::abi_size` (codegen kernel) |
 
-Ce qui **manque** : l'assemblage. Aujourd'hui `HirTripCount` ne sait dire qu'une borne
-supérieure **littérale** (« la boucle tourne au plus 3 fois »), parce que son seul lecteur est
-un poids de branche ; une boucle `0..n` reste `Unknown`. Il faut la borne **symbolique**.
+What is **missing**: the assembly. Today `HirTripCount` states only a **literal** upper bound (« the loop runs at most 3 times »), or the ceiling a bounded slot's window gives (`for x of 0..d` with `d : i32<0..9>`, in `hir_analyses/loops/trip_count.rs`), because its only reader is a branch weight; a loop `0..n` with an unbounded `n` stays `Unknown`. The **symbolic** bound is needed.
 
-## 2. Le domaine
+## 2. The domain
 
 ```text
-Sym      = Param(i) | Len(Param(i)) | Size(Param(i))   -- clés d'interface canoniques, déjà en place
-         | Input(k)                                     -- une valeur lue de l'extérieur (args, stdin, fichier)
-         | Trip(loop)                                   -- le nombre d'itérations d'une boucle non affine
-         | Depth(fn)                                    -- la profondeur d'une récursion
+Sym      = Param(i) | Len(Param(i)) | Size(Param(i))   -- canonical interface keys, already in place
+         | Input(k)                                     -- a value read from outside (args, stdin, file)
+         | Trip(loop)                                   -- the number of iterations of a non-affine loop
+         | Depth(fn)                                    -- the depth of a recursion
 Bound    = Poly<Sym>  |  Unknown(CostBlocker)
 Range    = { lo: Bound, hi: Bound }
 ```
 
-Une grandeur est l'un de : `exact(v)` (lo = hi, constante), `range(lo, hi)` (constantes),
-`poly(lo, hi)` (symbolique), `unknown(raison)`.
+A quantity is one of: `exact(v)` (lo = hi, constant), `range(lo, hi)` (constants), `poly(lo, hi)` (symbolic), `unknown(reason)`.
 
-- Un **polynôme** couvre `w·h`, `2·n + 16`, `n²`. Un coût en `n log n`, `2ⁿ` ou
-  `n / k` n'est pas un polynôme : il devient `Unknown(NonPolynomial)`, **jamais** une
-  approximation silencieuse.
-- Les symboles sont **ceux de l'analyse relationnelle** (κ0, paramètres, `Len`,
-  `ContainerSize`), à des positions fixes : un résumé survit à la table de clés qui l'a
-  produit. C'est une seule infrastructure avec §X25.
-- `Max(a, b)` n'est pas un polynôme. L'analyse garde une liste d'au plus quatre candidats ; au-delà
-  elle prend l'enveloppe haute et marque la borne `loose`.
-- Une boucle de tendance non affine (`i *= 2`) donne `Trip(loop)` avec la relation
-  `Trip ≤ ⌈log₂ n⌉ + 1` si la forme est reconnue, sinon `Unknown(NonAffineTripCount)`.
+- A **polynomial** covers `w·h`, `2·n + 16`, `n²`. A cost in `n log n`, `2ⁿ` or `n / k` is not a polynomial: it becomes `Unknown(NonPolynomial)`, **never** a silent approximation.
+- The symbols are **those of the relational analysis** (κ0, parameters, `Len`, `ContainerSize`), at fixed positions: a summary survives the key table that produced it. It is a single infrastructure with §X25.
+- `Max(a, b)` is not a polynomial. The analysis keeps a list of at most four candidates; beyond that it takes the high envelope and marks the bound `loose`.
+- A non-affine trend loop (`i *= 2`) gives `Trip(loop)` with the relation `Trip ≤ ⌈log₂ n⌉ + 1` if the form is recognised, otherwise `Unknown(NonAffineTripCount)`.
 
-### Les raisons de ne pas savoir (`CostBlocker`)
+### The reasons for not knowing (`CostBlocker`)
 
-Même vocabulaire et même discipline que les refus de `axle_why`. Chacune a sa phrase
-`what_would_unblock()` :
+Same vocabulary and same discipline as the refusals of `axle_why`. Each has its sentence `what_would_unblock()`:
 
-| Raison | Ce qui la lève |
+| Reason | What lifts it |
 |---|---|
-| `NonAffineTripCount(loop)` | une garde `i < 1000`, ou une boucle réécrite en forme affine |
-| `RecursionWithoutMeasure(fn)` | un paramètre qui décroît (`n - 1`) vers un cas de base testé |
-| `IndirectCall(site)` | un appel direct, ou un programme dont la classe de la cible est unique |
-| `NativeUndeclared(fn)` | une ligne dans le fichier de coûts de la stdlib pour ce natif |
-| `ForeignCall(fn)` | rien : une fonction étrangère n'est pas comptée, le rapport dit « hors de portée » |
-| `UnboundedInput(sym)` | un `assume` sur ce symbole, ou une garde qui le borne |
-| `NonPolynomial(expr)` | un recadrage du calcul du compte en forme affine |
-| `ClosureUnknown(site)` | un appel à la lambda connue |
+| `NonAffineTripCount(loop)` | a guard `i < 1000`, or a loop rewritten in affine form |
+| `RecursionWithoutMeasure(fn)` | a parameter that decreases (`n - 1`) towards a tested base case |
+| `IndirectCall(site)` | a direct call, or a program where the class of the target is unique |
+| `NativeUndeclared(fn)` | a line in the stdlib cost file for this native |
+| `ForeignCall(fn)` | nothing: a foreign function is not counted, the report says "out of reach" |
+| `UnboundedInput(sym)` | an `assume` on this symbol, or a guard that bounds it |
+| `NonPolynomial(expr)` | a reframing of the count computation in affine form |
+| `ClosureUnknown(site)` | a call to the known lambda |
 
-## 3. Les règles de transfert
+## 3. The transfer rules
 
-Une marche structurée du HIR après `drop_insertion`, qui calcule pour un bloc le
-quadruplet `(alloué, pic transitoire, retenu à la sortie, travail)`.
+A structured walk of the HIR after `drop_insertion`, which computes for a block the quadruple `(allocated, transient peak, retained at exit, work)`.
 
-| Construction | Effet |
+| Construction | Effect |
 |---|---|
-| allocation d'un site | `alloué += n × sizeof(T) + en-tête(tier)` ; vie lue chez `drop_insertion` : `Frame` (libéré à la sortie), `Iteration` (libéré à chaque tour), `Escapes(vers)` (retourné, stocké), `Retenu` (propriétaire sans libération : fuite conservatrice) |
-| séquence | `retenu` s'additionne ; `pic = max(pic, retenu_avant + pic_de_l'instruction)` |
-| `if` | enveloppe : `lo = min`, `hi = max` des bras ; un bras qui `throw` ne contribue pas à `retenu` |
-| boucle de `k` tours (symbolique) | `alloué × k` ; `retenu × k` ; `pic = (k−1) × retenu_par_tour + pic_du_corps` |
-| appel direct | le résumé de l'appelé, ses paramètres remplacés par les expressions affines des arguments |
-| appel récursif | `Depth(fn)` si une mesure décroissante est reconnue (le paramètre diminue d'une constante vers un cas de base) ; sinon `Unknown(RecursionWithoutMeasure)` |
-| appel indirect / trait / lambda | union des cibles **seulement** si le programme est fermé et la table des cibles connue (même porte que `SealedCallees`), sinon `Unknown` |
-| `spawn` / `await` | l'allocation de l'appelé compte à l'endroit du `spawn` ; le pic concurrent est la **somme** des tâches vivantes (borne haute) |
-| `throw` / `catch` | le chemin de levée libère ce que les enregistrements de déroulement libèrent ; l'enveloppe de l'`if` couvre « avant le throw » |
-| appel étranger | non compté, marqué |
-| `defer` | libération ajoutée à la sortie de portée |
+| allocation of a site | `allocated += n × sizeof(T) + header(tier)`; lifetime read from `drop_insertion`: `Frame` (released at exit), `Iteration` (released at each turn), `Escapes(to)` (returned, stored), `Retained` (owner without release: conservative leak) |
+| sequence | `retained` adds up; `peak = max(peak, retained_before + peak_of_the_instruction)` |
+| `if` | envelope: `lo = min`, `hi = max` of the arms; an arm that `throw`s does not contribute to `retained` |
+| loop of `k` turns (symbolic) | `allocated × k`; `retained × k`; `peak = (k−1) × retained_per_turn + peak_of_the_body` |
+| direct call | the summary of the callee, its parameters replaced by the affine expressions of the arguments |
+| recursive call | `Depth(fn)` if a decreasing measure is recognised (the parameter decreases by a constant towards a base case); otherwise `Unknown(RecursionWithoutMeasure)` |
+| indirect / trait / lambda call | union of the targets **only** if the program is closed and the target table known (same door as `SealedCallees`), otherwise `Unknown` |
+| `spawn` / `await` | the allocation of the callee counts at the place of the `spawn`; the concurrent peak is the **sum** of the live tasks (high bound) |
+| `throw` / `catch` | the throw path releases what the unwinding records release; the envelope of the `if` covers "before the throw" |
+| foreign call | not counted, marked |
+| `defer` | release added at scope exit |
 
-### Les bornes de la plage, et ce qu'elles veulent dire
+### The bounds of the range, and what they mean
 
-Pour la mémoire **retenue à la sortie** :
+For the **memory retained at exit**:
 
-- `lo` = ce qui est **prouvé** retenu (un résultat qui s'échappe, un champ possédé) ;
-- `hi` = `lo` + tout ce que l'analyse de propriété a **refusé de prouver libéré** (la fuite
-  conservatrice, que `axle_own unreleased` liste déjà).
+- `lo` = what is **proved** retained (a result that escapes, an owned field);
+- `hi` = `lo` + everything the ownership analysis **refused to prove released** (the conservative leak, which `axle_own unreleased` already lists).
 
-La largeur de la plage est donc la mesure de ce que les preuves de propriété ont coûté, et
-c'est un résultat utile en soi : « ce corps retient entre 0 et 8·n octets ; la différence
-est le binding `tmp` à la ligne 31, non libéré faute de preuve ».
+The width of the range is therefore the measure of what the ownership proofs cost, and it is a useful result in itself: « this body retains between 0 and 8·n bytes; the difference is the binding `tmp` at line 31, unreleased for lack of a proof ».
 
-Pour l'**alloué au total** et le **pic**, la borne basse est ce que **Axle émet**. LLVM peut
-retirer une paire allocation / libération à `-O2`, donc une mesure sur un binaire optimisé
-peut tomber sous cette borne ; l'oracle de [05](05-entrees-et-oracle.md) compare à `-O0`.
+For the **total allocated** and the **peak**, the low bound is what **Axle emits**. LLVM can remove an allocation / release pair at `-O2`, so a measure on an optimised binary may fall under this bound; the oracle of [05](05-entrees-et-oracle.md) compares at `-O0`.
 
-## 4. Les octets : où `sizeof` est décidé
+## 4. The bytes: where `sizeof` is decided
 
-`Poly` compte des **éléments** ; l'octet est un produit par `sizeof(T)`. Le plan n'ajoute
-**aucun** calcul de taille côté sema : la page de la disposition des champs l'interdit
-explicitement (« un `sizeof` qui divergerait de la structure émise est le bug le plus cher
-que ce compilateur puisse produire »). Le fait stampé est `(type d'élément, compte)` ; la
-résolution en octets se fait à la lecture, à travers `AbiLayout::abi_size`.
+`Poly` counts **elements**; the byte is a product by `sizeof(T)`. The plan adds **no** size computation on the sema side: the page on the field layout forbids it explicitly (« a `sizeof` that would diverge from the emitted structure is the most expensive bug this compiler can produce »). The stamped fact is `(element type, count)`; the resolution into bytes is done at read time, through `AbiLayout::abi_size`.
 
-- **Aujourd'hui** `layout_query::size_of` est une fonction privée de codegen. Il faut une
-  porte publique : `Compiler::type_sizes(&HirProgram) -> TypeSizes`, qui rend les tailles
-  et alignements de la cible. `axle_mcp` lie `axle_codegen` et l'appelle ; un lecteur qui ne
-  lie pas codegen (le LSP n'en dépend pas nécessairement : à confirmer) affiche `n × T` sans
-  l'octet.
-- Les constantes du runtime que la plage consomme (taille d'un chunk d'arène, en-tête de
-  `Shared`, taille de pile par défaut) vivent aujourd'hui **dans** `axle_runtime`. Elles
-  passent dans `axle_common::limits` (CONV-007), lues par le runtime et par l'analyse.
+- **Today** `layout_query::size_of` is a private function of codegen. A public door is needed: `Compiler::type_sizes(&HirProgram) -> TypeSizes`, which returns the sizes and alignments of the target. `axle_mcp` links `axle_codegen` and calls it; a reader that does not link codegen (the LSP does not necessarily depend on it: to confirm) displays `n × T` without the byte.
+- The runtime constants that the range consumes (size of an arena chunk, header of `Shared`, default stack size) live today **in** `axle_runtime`. They move into `axle_common::limits` (CONV-007), read by the runtime and by the analysis.
 
-### Table des tiers (ce que la plage ajoute à `n × sizeof(T)`)
+### Table of tiers (what the range adds to `n × sizeof(T)`)
 
-| Tier | Octets demandés | Résidence ajoutée | Compté comme |
+| Tier | Bytes requested | Residence added | Counted as |
 |---|---|---|---|
-| pile (`alloca`) | `n × sizeof` | aucune | **cadre** : s'additionne le long de la chaîne d'appels, pas du tas |
-| arène | `n × sizeof` arrondi à l'alignement | `⌈octets / 64 KiB⌉` chunks ; les libérés restent dans la libre-liste (≤ 8) | tas |
-| tas (`malloc`) | `n × sizeof` | l'allocateur ajoute un reliquat que le programme ne connaît pas : `+ε`, nommé | tas |
-| huge (≥ seuil) | `n × sizeof` | arrondi à la page huge | tas |
-| `Shared<T>` | 16 + `sizeof(T)`, arrondi à la classe de 16 B | le cache garde les blocs libérés (classes ≤ 1024) | tas |
-| frame de coroutine | taille de la structure de frame, par appel `async` vivant | pool par taille exacte | tas |
-| pile de tâche | — | 1 MiB réservés, committés à la demande | headroom |
+| stack (`alloca`) | `n × sizeof` | none | **frame**: adds up along the call chain, not the heap |
+| arena | `n × sizeof` rounded to the alignment | `⌈bytes / 64 KiB⌉` chunks; the released ones stay in the free-list (≤ 8) | heap |
+| heap (`malloc`) | `n × sizeof` | the allocator adds a remainder the program does not know: `+ε`, named | heap |
+| huge (≥ threshold) | `n × sizeof` | rounded to the huge page | heap |
+| `Shared<T>` | 16 + `sizeof(T)`, rounded to the 16 B class | the cache keeps the freed blocks (classes ≤ 1024) | heap |
+| coroutine frame | size of the frame structure, per live `async` call | pool by exact size | heap |
+| task stack | — | 1 MiB reserved, committed on demand | headroom |
 
-Le **headroom** est un résultat à part : `1 MiB − chaîne d'appels la plus profonde` (la somme
-des cadres sur le chemin le plus coûteux du graphe d'appels, `Depth(fn)` pour une récursion).
+The **headroom** is a separate result: `1 MiB − deepest call chain` (the sum of the frames on the most costly path of the call graph, `Depth(fn)` for a recursion).
 
-## 5. Les conteneurs de la stdlib
+## 5. The stdlib containers
 
-Un `ArrayList.add` n'a pas de coût polynomial simple : la capacité double.
+An `ArrayList.add` has no simple polynomial cost: the capacity doubles.
 
-- `ArrayList` double sa capacité (`__growTo(cap * 2)`) ; l'analyse relationnelle reconnaît déjà
-  cette forme pour prouver `size ≤ cap`. Elle sert de **graine** à une reconnaissance de
-  récurrence géométrique.
-- Après `n` ajouts, la capacité `c` vérifie `n ≤ c < 2n` (pour `n` au-delà de la capacité
-  initiale), d'où des octets **stables** dans `[n·s, 2n·s)` et un pic **transitoire** à
-  chaque croissance de `c_ancien + c_nouveau ≤ 3n·s` (l'ancien tampon et le nouveau
-  coexistent le temps de la copie ; pour un tampon du tier huge, `realloc` est
-  allouer-copier-libérer).
-- Ces deux enveloppes sont **affines** : la plage s'exprime en `Poly` sans fonction `log`.
-  Deux colonnes, donc, pour un conteneur : `stable` et `transitoire`.
+- `ArrayList` doubles its capacity (`__growTo(cap * 2)`); the relational analysis already recognises this form to prove `size ≤ cap`. It serves as a **seed** for a geometric-recurrence recognition.
+- After `n` additions, the capacity `c` satisfies `n ≤ c < 2n` (for `n` beyond the initial capacity), hence **stable** bytes in `[n·s, 2n·s)` and a **transient** peak at each growth of `c_old + c_new ≤ 3n·s` (the old buffer and the new one coexist during the copy; for a buffer of the huge tier, `realloc` is allocate-copy-free).
+- These two envelopes are **affine**: the range is expressed in `Poly` without any `log` function. Two columns, therefore, for a container: `stable` and `transient`.
 
-Où vivent les résumés des méthodes de la stdlib ?
+Where do the summaries of the stdlib methods live?
 
-1. **Corps `.axle`** : la même analyse tourne sur le HIR de la stdlib, et le résumé est
-   **porté par le blob de métadonnées** (`stdlib_meta.bin`) — c'est un bump de
-   `CURRENT_SCHEMA_VERSION`, une entrée de `METADATA_VERSIONS.md` et un nouveau
-   `PINNED_SCHEMA_VERSION`, parce que le blob est du bincode positionnel.
-2. **Natifs Rust** (`is_native`, sans corps) : un **fichier de coûts** de données, par
-   module, que `build.rs` valide contre `native_scan` (chaque natif a une ligne, ou une ligne
-   `opaque` explicite). Pas de nouvelle annotation de langage : l'annotation relève de
-   l'engin `axle_attr`, jamais pris. Un natif sans ligne donne `NativeUndeclared`.
+1. **`.axle` bodies**: the same analysis runs over the HIR of the stdlib, and the summary is **carried by the metadata blob** (`stdlib_meta.bin`) — it is a bump of `CURRENT_SCHEMA_VERSION`, an entry in `METADATA_VERSIONS.md` and a new `PINNED_SCHEMA_VERSION`, because the blob is positional bincode.
+2. **Rust natives** (`is_native`, without body): a **cost file** of data, per module, that `build.rs` validates against `native_scan` (each native has a line, or an explicit `opaque` line). No new language annotation: the annotation belongs to the `axle_attr` engine, never taken. A native without a line gives `NativeUndeclared`.
 
-## 6. Le travail (CPU statique)
+## 6. Work (static CPU)
 
-Même marche, une deuxième grandeur : le **travail** `W`, en unités abstraites.
+The same walk, a second quantity: the **work** `W`, in abstract units.
 
-| Événement | Poids (constante de modèle) |
+| Event | Weight (model constant) |
 |---|---|
-| opération arithmétique, comparaison, chargement, rangement | 1 |
-| garde de bornes conservée | 1 + un compteur `bounds_traps` à part |
-| sondage d'exception conservé | 1 + un compteur à part |
-| appel | surcoût fixe + résumé de l'appelé |
-| allocation | selon le tier : pile < arène < tas < huge, `Shared` ajoute un atomique |
-| incrément / décrément de refcount | poids d'un atomique |
+| arithmetic operation, comparison, load, store | 1 |
+| bounds guard kept | 1 + a separate `bounds_traps` counter |
+| exception probe kept | 1 + a separate counter |
+| call | fixed overhead + summary of the callee |
+| allocation | depending on the tier: stack < arena < heap < huge; `Shared` adds an atomic |
+| refcount increment / decrement | weight of an atomic |
 
-Les poids sont des **constantes du modèle** (un module `axle_common::cost_model`, chacune
-documentée par ce qu'elle mesure), jamais des figures mesurées dans un commentaire
-(CONV-038). Ils sont **étalonnés**, non fixés : `axle bench` fournit un `ns / unité` par
-machine, stocké hors de l'arbre source. Le rapport donne toujours `W` d'abord (exact,
-`static_fact`) et un temps estimé ensuite (`empirical_estimate`).
+The weights are **constants of the model** (a module `axle_common::cost_model`, each documented by what it measures), never figures measured in a comment (CONV-038). They are **calibrated**, not fixed: `axle bench` provides a `ns / unit` per machine, stored outside the source tree. The report always gives `W` first (exact, `static_fact`) and an estimated time afterwards (`empirical_estimate`).
 
-## 7. Où ça vit dans le pipeline
+## 7. Where it lives in the pipeline
 
-- **Sema**, `hir_analyses/cost/` : une famille de passes **optionnelle** (`PassTier::Optimise` :
-  nul lecteur obligatoire, donc sûre à omettre), activée par `AnalyzeOptions`, **non** par
-  défaut dans `axle build`. Elle `requires` `alloc_routing`, les analyses de longueur, la
-  relationnelle et le graphe d'appels, et tourne **après** `drop_insertion`.
-- Écriture : un seul écrivain, par un setter nommé (CONV-040), sur `HirProgram`. Le stockage
-  est **par fonction** (`FunctionId` → `FunctionCost { sites, résumé }`), avec le `HirNodeId`
-  du site comme **donnée** et non comme clé : les tables indexées par `HirNodeId` ont déjà
-  coûté deux miscompiles quand un id valait 0 ou qu'un nœud était re-matérialisé.
-- **Journal** : chaque `unknown` est un `Decision` de sujet `ResourceBound`, avec son
-  `CostBlocker` — donc `axle_why not:cost` répond sans code nouveau.
-- Aucun lecteur dans codegen. Les lecteurs sont le MCP (`axle_cost`), le LSP (hover : la
-  tranche « un site, un tier, sans plage » du plan de hover de tier, déjà prête), et la CLI.
-- **Compatibilité LSP.** Le LSP tourne avec `inline_trivial` et d'autres passes **éteintes**
-  (`for_lsp()`). Pour le coût, c'est un avantage : les frontières de fonction sont intactes.
+- **Sema**, `hir_analyses/cost/`: an **optional** family of passes (`PassTier::Optimise`: no mandatory reader, hence safe to omit), activated by `AnalyzeOptions`, **not** by default in `axle build`. It `requires` `alloc_routing`, the length analyses, the relational analysis and the call graph, and runs **after** `drop_insertion`.
+- Writing: a single writer, through a named setter (CONV-040), on `HirProgram`. The storage is **per function** (`FunctionId` → `FunctionCost { sites, summary }`), with the `HirNodeId` of the site as **data** and not as a key: tables indexed by `HirNodeId` have already cost two miscompiles, when an id was 0 or a node had been re-materialised.
+- **Journal**: each `unknown` is a `Decision` of subject `ResourceBound`, with its `CostBlocker` — so `axle_why not:cost` answers without new code.
+- No reader in codegen. The readers are the MCP (`axle_cost`), the LSP (hover: the "one site, one tier, no range" slice of the tier hover plan, already ready), and the CLI.
+- **LSP compatibility.** The LSP runs with `inline_trivial` and other passes **switched off** (`for_lsp()`). For the cost, this is an advantage: the function boundaries are intact.
 
-## 8. Fermer par défaut, comme l'interprocédural
+## 8. Closed by default, like the interprocedural analysis
 
-Les portes de l'analyse relationnelle interprocédurale sont la bonne discipline : un résumé
-n'est conclu que pour un appelé **scellé** (tous ses appelants connus, programme du premier
-ordre, aucune lambda ne le cache). L'analyse de coût copie cette règle : sur un appel dont
-elle ne peut pas fermer l'ensemble des cibles, elle dit `unknown(IndirectCall)` et ne
-suppose jamais « zéro ».
+The doors of the interprocedural relational analysis are the right discipline: a summary is concluded only for a **sealed** callee (all its callers known, first-order program, no lambda hides it). The cost analysis copies this rule: on a call whose set of targets it cannot close, it says `unknown(IndirectCall)` and never assumes « zero ».
 
-## 9. Exemple (valeurs illustratives)
+## 9. Example (illustrative values)
 
 ```text
 axle_cost fn:buildGrid  assume w∈[1,4096] h∈[1,4096]                   verdict: pass  (1 inconnue)

@@ -1,73 +1,48 @@
-# Perf HIR — Auto-vectorisation
+# Perf HIR — Auto-vectorization
+
+> Last review: 2026-11-29
 
 **Lens:** perf
-**Périmètre:** `hir_passes/auto_vectorize/{mod.rs, emit.rs, legality.rs}`
+**Scope:** `hir_passes/loops/auto_vectorize/{mod.rs, emit.rs, legality.rs, reduce.rs}`
 
 ---
 
-## Faits établis
+## Established facts
 
-**`fp_mode` par défaut = `FpMode::Contract`**
-(`axle_hir/src/program/function.rs:30-43`, `#[default] Contract`) : la
-contraction FMA est légale sans opt-in, la réassociation ne l'est pas. `@fast` /
-`@strict` **sont branchés** : `resolve_fp_mode`
-(`hir_builder/function/fp_mode.rs:18`) reconnaît les deux noms d'annotation et
-rend `FpMode::Fast` (`:35`) / `Strict`, les deux ensemble étant rejetés par
-`SemanticError::conflicting_fp_mode` ; le résultat est porté par
-`hir_builder/function/declared.rs:38` → `builder.rs:443`. Une optimisation qui
-réassocie est donc **gatée sur le `fp_mode` de la fonction**, pas gelée.
+**`fp_mode` default = `FpMode::Contract`** (`axle_hir/src/program/model/function_hints.rs`, `#[default] Contract`): FMA contraction is legal without opt-in, reassociation is not. `@float(fast)` / `@float(strict)` **are wired**: the annotation words are `@float(fast | strict | contract)` (`crates/0-base/axle_ast/src/declaration/annotation.rs:47`), and the result is carried on the function. Both at once are rejected by `SemanticError::conflicting_axis_annotation` (`hir_builder/annotation/report.rs`). An optimisation that reassociates is therefore **gated on the function's `fp_mode`**, not frozen.
 
-**`arith_vector` garde la division.** Il appelle `emit_vector_div_guard` pour
-`Div`/`Mod` (`axle_codegen/src/hir_codegen/ops/arith.rs:139,154`, corps
-`ops/vector_div_guard.rs:22`).
+**`arith_vector` guards the division.** It calls `emit_vector_div_guard` for `Div`/`Mod` (`axle_codegen/src/hir_codegen/ops/arith.rs:283`, body `ops/vector_div_guard.rs:29`).
 
-**Périmètre réel.** `array_idioms` tourne en pre-check et absorbe fill/copy purs.
-`auto_vectorize` ne voit que les boucles **arithmétiques** (map, zip-map, AXPY,
-réduction entière). `strength_reduce` tourne **après** lui, donc `s[i] * 2`
-n'est plus réduit en `s[i] << 1` avant qu'il ne passe.
+**Real scope.** `array_idioms` runs in the pre-check and absorbs pure fill/copy. `auto_vectorize` sees only **arithmetic** loops (map, zip-map, AXPY, integer reduction). `strength_reduce` runs **after** it, so `s[i] * 2` is not reduced to `s[i] << 1` before it passes.
 
 ---
 
-## État par finding
+## Status per finding
 
-| # | Finding | État |
+| # | Finding | State |
 |---|---|---|
-| P3-b | Accès stridé / gather | **OUVERT, L** — nouveau `VectorOp` |
-| P3-c | Maps élargissantes | **OUVERT, L** — nouveau `VectorOp` |
+| P3-b | Strided / gather access | **OPEN, L** — new `VectorOp` |
+| P3-c | Widening lane-wise maps | **OPEN, L** — `build_vec` arm for `VectorOp::Convert` |
 
-Les réductions sont couvertes par `analyze_reduction`
-(`auto_vectorize/reduce.rs:87`) : elle cible un accumulateur `Local`, splatte
-l'identité, accumule `vacc = vacc ⊕ build_vec(rhs)`, réduit horizontalement
-(`VectorOp::Sum`, émis `reduce.rs:317`), et laisse une queue scalaire. Elle est
-**gatée sur l'opérateur et sur le `fp_mode` de la fonction** : seul `ArithOp::Add`
-passe, et un élément flottant est refusé sauf `fp_mode == FpMode::Fast`
-(`reduce.rs:127` sur le type unifié, `:145` sur l'élément vectoriel) —
-l'addition entière est exactement associative, la réduction flottante réassocie,
-ce qui n'est légal que sous `Fast`. Il n'y a pas de `VectorOp::Product` : les
-opérateurs autres que `+` laissent la boucle scalaire quel que soit le type.
+Reductions are covered by `analyze_reduction` (`hir_passes/loops/auto_vectorize/reduce.rs:96`): it targets a `Local` accumulator, splats the identity, accumulates `vacc = vacc ⊕ build_vec(rhs)`, reduces horizontally (`VectorOp::Sum`, emitted `reduce.rs:358`), and leaves a scalar tail. It is **gated on the operator and on the function's `fp_mode`**: only `ArithOp::Add` passes, and a float element is refused unless `fp_mode == FpMode::Fast` (`reduce.rs:150` on the unified type, `:172` on the vector element). Integer addition is exactly associative; a float reduction reassociates, which is legal only under `Fast`. There is no `VectorOp::Product`: operators other than `+` leave the loop scalar whatever the type.
 
 ---
 
-## P3-b / P3-c — nouveaux `VectorOp` requis
+## P3-b / P3-c — new `VectorOp`s required
 
-`build_vec` n'a aucun bras pour un accès stridé/gather ni pour une conversion
-lane-wise élargissante. `VectorOp` (`axle_hir/src/expr/vector_op.rs:292`) est
-exactement `Splat, Load, Store, Fma, Sum, Max, Min, Select, Shuffle,
-LiteralConstruct, Eq, Movemask, EqMovemask, Extract, Insert` — ni `Gather`, ni
-convert élargissant. Les deux findings exigent donc d'abord un nouveau variant
-d'op vectorielle, puis son lowering codegen. Effort L chacun.
+`build_vec` has no arm for a strided/gather access nor for a widening lane-wise conversion. `VectorOp` (`axle_hir/src/expr/vector_op.rs:55`) has no `Gather` variant, so P3-b first needs a new vector-op variant. It does have `Convert { to }`, which `build_vec` does not rebuild, so P3-c needs the `build_vec` arm and its legality rather than a new variant. Effort L each.
 
 ---
 
-## Invariants de légalité
+## Legality invariants
 
-Restriction même-index (`mod.rs`), `index_bounds_proven_safe`
-(`auto_vectorize/legality.rs:109`) sur `{dst} ∪ {sources}`, neutralisation du
-span dégénéré `hi < lo` par la troncature signée de `build_n_vec`
-(`auto_vectorize/emit.rs:374`, la propriété étant documentée `:371-373` comme
-load-bearing). Pas de réassociation fp hors `FpMode::Fast`. Pas d'élision de
-trappe OOB ni div-zéro. `legality::select_lanes` (`legality.rs:21`) redescend
-jusqu'à la largeur que le trip count remplit (`None` = laisser scalaire),
-sélectionnée par `SimdCapabilities::max_lane_bits()`
-(`axle_common/src/target_features.rs:129`) contre `SIMD_AVX2_LANE_BITS` /
-`SIMD_AVX512_LANE_BITS` (`axle_common/src/limits.rs:391,394`).
+Same-index restriction (`mod.rs`), the bounds the rebuild owes (`bounds::owed_prechecks`, `auto_vectorize/bounds.rs:128`, fed by the buffers the `build_vec` walk reads, `VecBuild` at `auto_vectorize/mod.rs:217`), and neutralisation of the degenerate span `hi < lo` by the signed truncation of `build_n_vec` (`auto_vectorize/emit.rs:354`), the property being documented beside it as load-bearing. No fp reassociation outside `FpMode::Fast`. No elision of an OOB trap nor of a division-by-zero trap. `legality::select_lanes` (`legality.rs:36`) narrows down to the width the trip count fills (`None` = leave scalar), selected by `SimdCapabilities::max_lane_bits()` (`axle_common/src/target_features.rs:243`) against `SIMD_AVX2_LANE_BITS` / `SIMD_AVX512_LANE_BITS` (`axle_common/src/limits.rs:542,546`).
+
+---
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in | Ledger |
+|---|---|---|---|
+| P3-b strided / gather access | Not started | a new `VectorOp` variant (`axle_hir/src/expr/vector_op.rs`), then `build_vec` in `hir_passes/loops/auto_vectorize/` and its codegen lowering | §931 |
+| P3-c widening lane-wise maps | Not started | the `build_vec` arm for `VectorOp::Convert { to }` (the variant exists), then its legality and codegen lowering | §932 |

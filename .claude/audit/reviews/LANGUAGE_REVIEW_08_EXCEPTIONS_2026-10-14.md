@@ -1,160 +1,84 @@
-# 08 — Les exceptions : du runtime à l'API
+# 08 — Exceptions: from the runtime to the API
 
-Revue du modèle d'erreur d'Axle — ce qu'il fait, ce qu'il coûte, et ce qu'un
-développeur en pense après l'avoir écrit. **Tout ce qui est marqué « mesuré » a
-été exécuté** ; le reste est lu dans les couches (runtime → codegen → sema →
-surface).
+> Last review: 2026-11-29
+
+Review of Axle's error model — what it does, what it costs, and what a developer thinks of it after writing it. **Everything marked "measured" was run**; the rest is read from the layers (runtime → codegen → sema → surface).
 
 ---
 
-## 1. Verdict, en une page
+## 1. Verdict, on one page
 
-**Le cœur du design est bon, et meilleur que celui des deux langages dont il
-s'inspire.** Trois choses le prouvent :
+**The core of the design is good, and better than that of the two languages it draws on.** Three things prove it:
 
-1. **`!` dans le type de retour est le bon endroit.** `: Config ! IOException`
-   se lit comme une somme, exactement comme `: Config | null` se lit comme une
-   option. Java met le même fait dans une clause `throws` *à côté* du type ; Axle
-   le met **dans** le type, ce qui fait qu'un appel ne peut pas être lu sans le
-   voir. C'est un gain réel sur Java, et c'est plus lisible que `Result<Config,
-   IOException>` parce que le chemin heureux n'est pas enveloppé.
-2. **`catch` en position d'expression est la meilleure pièce.** Rust oblige à
-   descendre dans un `match` pour lire une erreur ; ici le chemin de secours
-   s'écrit *là où la valeur est consommée*, en une ligne. Personne d'autre ne
-   l'a.
-3. **La couverture est polymorphique et alignée sur le dispatch** (par `TypeId`,
-   côté sema comme côté codegen, avec un échantillon qui tient la couture
-   stdlib). `catch e : Exception` attrape tout, `catch e : IOException` attrape
-   `FileNotFoundException`, et **déclarer un parent couvre tous ses descendants**
-   — y compris dans le `!` d'une signature.
+1. **`!` in the return type is the right place.** `: Config ! IOException` reads as a sum, exactly as `: Config | null` reads as an option. Java puts the same fact in a `throws` clause *beside* the type; Axle puts it **in** the type, so that a call cannot be read without seeing it. It is a real gain over Java, and it is more readable than `Result<Config, IOException>` because the happy path is not wrapped.
+2. **`catch` in expression position is the best piece.** Rust forces one to descend into a `match` to read an error; here the fallback path is written *where the value is consumed*, in one line. Nobody else has it.
+3. **The coverage is polymorphic and aligned with the dispatch** (by `TypeId`, on the sema side as on the codegen side, with a sample that holds the stdlib seam). `catch e : Exception` catches everything, `catch e : IOException` catches `FileNotFoundException`, and **declaring a parent covers all its descendants** — including in the `!` of a signature.
 
-**Et quatre choses coûtent cher, dans l'ordre où elles mordent :**
+**And four things cost dearly, in the order in which they bite:**
 
-| # | Le problème | Gravité |
+| # | The problem | Severity |
 |---|---|---|
-| 1 | **Aucun chaînage** : wrapper une erreur **perd l'originale** (« carry its message in the new one ») | 🔴 le plus coûteux en pratique |
-| 2 | **Aucune conversion à la propagation** : le `!` d'une erreur « s'infecte » vers le haut, et la seule sortie est un `try`/`catch` manuel | 🔴 |
-| 3 | **La taxe sur les opérations courantes** : `substring` et `removeAt` sont des erreurs **vérifiées** | 🟠 |
-| 4 | **Trois comportements pour « hors bornes »** selon le récepteur | 🟡 |
+| 1 | **No chaining**: wrapping an error **loses the original** ("carry its message in the new one") | 🔴 the most costly in practice |
+| 2 | **No conversion at propagation**: the `!` of an error "infects" upwards, and the only exit is a manual `try`/`catch` | 🔴 |
+| 3 | **The tax on common operations**: `substring` and `removeAt` are **checked** errors | 🟠 |
+| 4 | **Three behaviours for "out of bounds"** depending on the receiver | 🟡 |
 
-**Le paradoxe à nommer**, parce que c'est lui qui décide de tout : la
-non-silence est **totale**, donc *chaque* signature traversée par une erreur doit
-la lister. La soupape existe — `! Exception` — et elle **fonctionne** (mesuré),
-mais elle coûte précisément l'information que le modèle existe pour préserver.
-Le langage pousse donc vers l'élargissement au moment où il faudrait resserrer.
-Ce n'est pas un bug, c'est la **tension structurelle** du choix, et elle se
-soigne par le chaînage (proposition P1), pas par un assouplissement.
-
-*(Résolu depuis la rédaction : le `?` postfixe de propagation a été **retiré** —
-il ne faisait rien, et le `!` de la signature est le seul contrat. Voir la note
-« Les opérateurs » en [`01`](LANGUAGE_REVIEW_01_SYNTAXE_2026-10-14.md#les-opérateurs).)*
+**The paradox to name**, because it is what decides everything: non-silence is **total**, so *every* signature traversed by an error must list it. The valve exists — `! Exception` — and it **works** (measured), but it costs precisely the information the model exists to preserve. The language therefore pushes towards widening at the moment it should tighten. This is not a bug, it is the **structural tension** of the choice, and it is cured by chaining (proposal P1), not by loosening.
 
 ---
 
-## 2. Le mécanisme, du bas vers le haut
+## 2. The mechanism, from the bottom up
 
-### 2.1 Deux transports, pas de l'unwinding
+### 2.1 Two transports, not unwinding
 
-Ce n'est pas de l'unwinding — pas de `landingpad`, pas de SEH MSVC,
-**toute fonction est `nounwind`**. Mais ce n'est plus un polling uniforme non
-plus : le transport d'une faute se décide **par signature**, et une fonction en
-porte un seul des deux.
+This is not unwinding — no `landingpad`, no MSVC SEH, **every function is `nounwind`**. But it is no longer a uniform polling either: the transport of a fault is decided **by signature**, and a function carries only one of the two.
 
-- **Dans la valeur** — une fonction qu'un programme compile et qu'un appel
-  direct atteint reçoit un **enregistrement de faute** (`ptr`, possédé par
-  l'appelant) et rend `{ i64 tag, T }` (le tag seul quand elle ne rend rien).
-  Elle écrit `(payload, class_id)` dans l'enregistrement et rend un tag non nul ;
-  son site branche sur ce tag et lit l'enregistrement. **Le slot runtime n'est
-  pas touché sur ce chemin.**
-- **Dans le slot runtime** — tout le reste : une déclaration étrangère, un corps
-  exporté, le point d'entrée, une machine de coroutine, un constructeur, une
-  fonction atteinte par une valeur. Leurs sites sondent `axle_has_exception`
-  comme avant.
+- **In the value** — a function that a program compiles and that a direct call reaches receives a **fault record** (`ptr`, owned by the caller) and returns `{ i64 tag, T }` (the tag alone when it returns nothing). It writes `(payload, class_id)` into the record and returns a non-zero tag; its call site branches on that tag and reads the record. **The runtime slot is not touched on this path.**
+- **In the runtime slot** — everything else: a foreign declaration, an exported body, the entry point, a coroutine machine, a constructor, a function reached through a value. Their call sites probe `axle_has_exception` as before.
 
-Deux conséquences, toutes deux structurelles :
+Two consequences, both structural:
 
-- **Le payload ne vit jamais dans une frame qui meurt** : il est matérialisé
-  dans le stockage de l'appelant, donc pas de pointeur vers une frame rendue,
-  pas de question de propriété à la frontière, et **pas d'allocation sur le
-  chemin jetant** sauf si le programme boxe lui-même le payload.
-- **L'appelant branche sur une valeur qu'il a déjà**, donc une fois la fonction
-  inlinée le tag est la constante `0` sur tout chemin qui ne jette pas, et la
-  branche de faute quitte le chemin chaud par propagation de constante
-  ordinaire. C'est le point : non pas un garde moins cher, mais un garde qui
-  cesse d'exister.
+- **The payload never lives in a frame that dies**: it is materialised in the caller's storage, so there is no pointer to a returned frame, no ownership question at the boundary, and **no allocation on the throwing path** unless the program boxes the payload itself.
+- **The caller branches on a value it already has**, so once the function is inlined the tag is the constant `0` on every path that does not throw, and the fault branch leaves the hot path by ordinary constant propagation. That is the point: not a cheaper guard, but a guard that ceases to exist.
 
-Une faute passe d'un transport à l'autre à exactement deux endroits
-(`exceptions/unwind.rs`, `post_call_check.rs`) : une frame **non taggée**
-ré-arme le slot avec ce qu'elle a lu d'un enregistrement, et une frame **taggée**
-qui rencontre une faute levée par le slot (un constructeur, un `await`, un throw
-natif) la sort du slot dans son propre enregistrement. `FailureSource` dit lequel
-des deux un site lit.
+A fault passes from one transport to the other at exactly two places (`exceptions/unwind.rs`, `post_call_check.rs`): an **untagged** frame re-arms the slot with what it read from a record, and a **tagged** frame that meets a fault raised by the slot (a constructor, an `await`, a native throw) takes it out of the slot into its own record. `FailureSource` says which of the two a site reads.
 
-**Conséquence pratique** : un `try` n'a pas de coût d'entrée, et une fonction qui
-ne jette pas — la quasi-totalité du chemin chaud — ne paie **rien**. C'est bien
-meilleur que Java (tables d'exceptions) et comparable à Rust sur le chemin
-heureux.
+**Practical consequence**: a `try` has no entry cost, and a function that does not throw — almost the whole hot path — pays **nothing**. It is much better than Java (exception tables) and comparable to Rust on the happy path.
 
-> Le codegen **mutualise** l'épilogue de déroulement : deux sites qui rejouent la
-> même liste de nettoyages partagent un bloc (`guard_split_reusing`), donc une
-> frame qui possède une ressource et fait N appels jetants écrit la libération
-> **une fois**.
+> The codegen **shares** the unwinding epilogue: two sites that replay the same list of cleanups share a block (`guard_split_reusing`), so a frame that owns a resource and makes N throwing calls writes the release **once**.
 
-### 2.2 Le dispatch et l'enregistrement
+### 2.2 Dispatch and registration
 
-`try { … } catch e : X { … }` s'abaisse en **une chaîne de `i32 ==`** sur le
-`class_id`, chacune comparée à `catch_closure(expected)` — l'ensemble {classe
-attendue + tous ses descendants transitifs}, mis en cache sur le `HirProgram` et
-lu en O(1). Une clause multi-type (`catch e : X | Y`) **unit** les fermetures.
-Un `try` dont les clauses couvrent tout ce qui peut l'atteindre n'a **pas** de
-queue de rethrow.
+`try { … } catch e : X { … }` is lowered into **a chain of `i32 ==`** on the `class_id`, each compared to `catch_closure(expected)` — the set {expected class + all its transitive descendants}, cached on the `HirProgram` and read in O(1). A multi-type clause (`catch e : X | Y`) **unites** the closures. A `try` whose clauses cover everything that can reach it has **no** rethrow tail.
 
-Au prologue de `main`, codegen pose un tableau `.rodata` de `(nom, class_id)` et
-l'enregistre en **un** appel (`axle_register_exception_classes`) — seulement pour
-un programme que sema a marqué `uses_exceptions`.
+At the prologue of `main`, codegen lays out a `.rodata` table of `(name, class_id)` and registers it in **one** call (`axle_register_exception_classes`) — only for a program that sema has marked `uses_exceptions`.
 
-L'exception qui remonte jusqu'à `main` finit en `axle_unhandled_exception` :
-affiche la classe et son message, libère l'arène, `exit(1)`.
+The exception that goes up to `main` ends in `axle_unhandled_exception`: it prints the class and its message, frees the arena, and calls `exit(1)`.
 
-### 2.3 La mémoire de l'objet jeté
+### 2.3 Memory of the thrown object
 
-L'objet est `malloc`'é **au site du `throw`**. Qui le possède dépend du chemin :
+The object is `malloc`'d **at the `throw` site**. Who owns it depends on the path:
 
-| Chemin | Propriétaire |
+| Path | Owner |
 |---|---|
-| throw local, `catch` qui lie | le **binding du catch** (propriétaire unique) |
-| sortie du handler — chute, `return`, `break`, `throw` | `axle_exception_free(e)` sur **chaque** sortie qui abandonne le binding |
-| `throw e` (rethrow) | re-stashé, jamais libéré (le binding « s'échappe ») |
-| le binding est **stocké** ailleurs (champ, closure, `spawn`) | **fuite délibérée** — une fuite, jamais un alias pendouillant |
-| jeté par un module stdlib | le runtime, via `emit_native_throw_and_unwind`, sur le verdict `value_owned` |
+| local throw, `catch` that binds | the **catch binding** (sole owner) |
+| exit of the handler — fall-through, `return`, `break`, `throw` | `axle_exception_free(e)` on **each** exit that abandons the binding |
+| `throw e` (rethrow) | re-stashed, never freed (the binding « escapes ») |
+| the binding is **stored** elsewhere (field, closure, `spawn`) | **deliberate leak** — a leak, never a dangling alias |
+| thrown by a stdlib module | the runtime, via `axle_native_throw` (`lower_throw` in `hir_codegen/exceptions/throw.rs`, `abort_by_class_name`), on the `value_owned` verdict |
 
-Le choix « fuir plutôt que libérer ce qu'un autre propriétaire tient encore » est
-le bon, et il est écrit.
+The choice « leak rather than free what another owner still holds » is the right one, and it is written down.
 
-### 2.4 La couture avec la stdlib : **deux représentations pour une exception**
+### 2.4 The seam with the stdlib: **two representations for one exception**
 
-C'est le détail le moins connu et il mérite d'être dit : un `throw` dont la
-classe est une **exception stdlib** ne prend pas le chemin du `class_id`. Il passe
-par `axle_native_throw(nom, message)`, parce que le `TypeId` d'une exception
-stdlib **diffère entre le module bitcode du stdlib (où le throw est émis) et le
-programme utilisateur (où le `catch` matche)**. Le runtime canonicalise par
-**nom** → id, via le registre peuplé au prologue de `main`.
+It is the least known detail and it deserves to be said: a `throw` whose class is a **stdlib exception** does not take the `class_id` path. It goes through `axle_native_throw(name, message)`, because the `TypeId` of a stdlib exception **differs between the stdlib bitcode module (where the throw is emitted) and the user program (where the `catch` matches)**. The runtime canonicalises by **name** → id, through the registry populated at the prologue of `main`.
 
-Corollaire : le `catch` en aval lie un **placeholder par thread**, pas l'objet
-que le site de `throw` a construit. Ce qui est perdu aujourd'hui : rien — les
-classes d'exception du stdlib portent **zéro champ** (`Exception` n'a que
-`message`, et le message, lui, passe). Ce qui serait perdu demain : le jour où une
-exception stdlib porte un champ, ce chemin ne saura pas le transporter. À
-connaître avant d'en ajouter un.
+Corollary: the downstream `catch` binds a **placeholder per thread**, not the object that the `throw` site built. What is lost today: nothing — the stdlib exception classes carry **zero fields** (`Exception` has only `message`, and the message does pass). What would be lost tomorrow: the day a stdlib exception carries a field, this path will not know how to transport it. To know before adding one.
 
-### 2.5 La frontière C et la concurrence
+### 2.5 The C frontier and concurrency
 
-- **`extern "C"`** : « A panic must never unwind across the C-ABI boundary. » Un
-  échec non récupérable atteint une entrée C s'écrit `abort_with_diag` (message
-  sur stderr puis `abort`) — jamais un `panic!`.
-- **Les fautes implicites** (division par zéro, `a[i]` hors bornes) passent par
-  `axle_panic_oob` / `axle_panic_msg` : affichage + `exit(1)`, **sans
-  déroulement**. Mesuré :
+- **`extern "C"`**: « A panic must never unwind across the C-ABI boundary. » An unrecoverable failure reaching a C entry is written `abort_with_diag` (message on stderr, then `abort`) — never a `panic!`.
+- **Implicit faults** (division by zero, `a[i]` out of bounds) go through `axle_panic_oob` / `axle_panic_msg`: printing + `exit(1)`, **without unwinding**. Measured:
 
   ```
   $ ./x3out
@@ -162,93 +86,67 @@ connaître avant d'en ajouter un.
   rc=1
   ```
 
-  avec un `catch e : Exception { return 99; }` autour — **il n'intercepte rien**.
-- **Concurrence** : le `!` d'un callee **voyage avec le handle** `Future<T>` et
-  est chargé **au verbe qui le draine** (`await`, `.timeout`, `await all`), pas
-  au lancement. Le runtime porte le raise d'un contexte à l'autre
-  (`exception/stash.rs`, `StashedException` : machine→awaiter, tâche→porteur,
-  ouvrier→joineur). `Thread::run` fait exception : chargé au lancement.
-- **Trou résiduel documenté** : un handle reçu, stocké sur le tas par le callee,
-  puis consommé par une **troisième** fonction après le retour de l'appelant —
-  aucun binding ne le trace. C'est écrit dans `exception_check.rs`, et c'est le
-  seul endroit où la comptabilité se perd.
+  with a `catch e : Exception { return 99; }` around it — **it catches nothing**.
+- **Concurrency**: the `!` of a callee **travels with the handle** `Future<T>` and is loaded **at the verb that drains it** (`await`, `.timeout`, `await all`), not at launch. The runtime carries the raise from one context to another (`exception/stash.rs`, `StashedException`: machine→awaiter, task→carrier, worker→joiner). `Thread::run` is an exception: loaded at launch.
+- **Documented residual hole**: a handle received, stored on the heap by the callee, then consumed by a **third** function after the caller has returned — no binding traces it. It is written in `.claude/docs/sema/checks/exception-and-return.md`, and it is the only place where the bookkeeping is lost.
 
 ---
 
-## 3. La surface, et ce que chaque pièce vaut
+## 3. The surface, and what each piece is worth
 
-### 3.1 Déclarer
+### 3.1 Declaring
 
 ```axle
 exception NotFound {
     code : i32;
     path : string;
     constructor(message : string, code : i32, path : string) {
-        super(message);          // message vit sur Exception, la racine
+        super(message);          // message lives on Exception, the root
         self.code = code;
         self.path = path;
     }
 }
 ```
 
-`exception` est un mot-clé **dédié** — une `class` ne peut pas hériter
-d'`Exception` (E0001, avec un pointeur vers la bonne forme), et une exception ne
-prend ni paramètre de type, ni trait, ni `@derive`. **C'est une force, pas une
-redondance** : le mot garantit qu'une chose jetable n'est pas une classe
-ordinaire.
+`exception` is a **dedicated** keyword — a `class` cannot inherit from `Exception` (E0001, with a pointer to the right form), and an exception takes no type parameter, no trait, no `@derive`. **It is a strength, not a redundancy**: the word guarantees that a throwable thing is not an ordinary class.
 
-**Prix** : on perd ce qu'une classe a de plus — les traits, donc l'`@derive`, donc
-un `toString` dérivé. Une exception est un objet à champs et à méthodes, rien de
-plus.
+**Cost**: one loses what a class has more — traits, hence `@derive`, hence a derived `toString`. An exception is an object with fields and methods, nothing more.
 
-### 3.2 Jeter
+### 3.2 Throwing
 
-`throw NotFound(path)` — **construit et jette en un pas**, sans `new` ; `throw
-new X()` est refusé (E0001). Concision réelle, magie positionnelle assumée : la
-même expression est une construction dans un `let` et un abandon dans un
-`throw`.
+`throw NotFound(path)` — **constructs and throws in one step**, without `new`; `throw new X()` is refused (E0001). Real concision, positional magic assumed: the same expression is a construction in a `let` and an abort in a `throw`.
 
-`throw e` **relance** une valeur existante.
+`throw e` **re-throws** an existing value.
 
-### 3.3 L'ensemble d'erreurs `!`
+### 3.3 The error set `!`
 
 ```axle
 fn load(p : string) : Config ! IOException, ParseException { … }
 ```
 
-L'ensemble est **requis** : un corps qui jette, ou qui appelle quelque chose qui
-jette, doit le lister ou l'attraper. Mesuré, les messages (E0005) nomment le
-site, le callee, la classe et la règle. **Excellents.**
+The set is **required**: a body that throws, or that calls something that throws, must list it or catch it. Measured, the messages (E0005) name the site, the callee, the class and the rule. **Excellent.**
 
-### 3.4 La propagation — implicite, sans marqueur
+### 3.4 Propagation — implicit, without a marker
 
-L'obligation est portée par la **signature**, pas par le site : `exception_check`
-exige que l'erreur soit couverte par un `catch` ou listée dans le `!` courant.
-Un appel dont le callee déclare `! X` propage **de lui-même** — il n'y a **pas**
-de marqueur au site, et le `?` postfixe a été retiré précisément parce qu'il ne
-faisait rien.
+The obligation is carried by the **signature**, not by the site: `exception_check` requires the error to be covered by a `catch` or listed in the current `!`. A call whose callee declares `! X` propagates **by itself** — there is **no** marker at the site, and the postfix `?` was removed precisely because it did nothing.
 
-C'est la force du modèle (l'erreur est dans le type, donc le site n'a rien à
-dire) **et** sa faiblesse : un corps de dix lignes ne dit pas *lesquelles* de ses
-lignes peuvent échouer. Le jour où `cause` existe, un marqueur au site
-redeviendrait utile — mais c'est `!` qu'il porterait, pas `?` (voir [`01`](LANGUAGE_REVIEW_01_SYNTAXE_2026-10-14.md#les-opérateurs)).
+It is the strength of the model (the error is in the type, so the site has nothing to say) **and** its weakness: a body of ten lines does not say *which* of its lines can fail. The day `cause` exists, a marker at the site would become useful — but it is `!` that it would carry, not `?` (see [`01`](LANGUAGE_REVIEW_01_SYNTAXE_2026-10-14.md#the-operators)).
 
-### 3.5 Attraper — la pièce maîtresse
+### 3.5 Catching — the masterpiece
 
 ```axle
-// bloc
+// block
 try { return divide(a, b); } catch e : ArithmeticException { return 0; }
 
-// expression — la partie que personne d'autre n'a
+// expression — the part nobody else has
 let raw : string = readFile(p) catch e {
     log("read failed: " + e.message);
-    return defaultConfig();          // …ou quitte
+    return defaultConfig();          // …or leaves
 };
-return parseConfig(raw) catch _ { defaultConfig(); };   // …ou fournit une valeur
+return parseConfig(raw) catch _ { defaultConfig(); };   // …or supplies a value
 ```
 
-Le handler doit **produire une valeur** (sa dernière instruction, avec son `;`)
-**ou sortir**. Mesuré, le refus est propre :
+The handler must **produce a value** (its last instruction, with its `;`) **or exit**. Measured, the refusal is clean:
 
 ```
 E0001: the `catch` handler neither produces a value nor exits
@@ -256,71 +154,58 @@ Help: End the handler block with an expression of the guarded type (its value
       replaces the failed call), or exit with `return` / `throw`.
 ```
 
-**Multi-catch** : `catch e : A | B` — `e` est typé **la base commune la plus
-proche**, donc pour discriminer il faut un `is` :
+**Multi-catch**: `catch e : A | B` — `e` is typed as **the nearest common base**, so to discriminate one needs an `is`:
 
 ```axle
 catch e : A | B {
-    if (e is A) { return 1; }        // mesuré : ✓, le narrowing marche
+    if (e is A) { return 1; }        // measured: ✓, the narrowing works
     return 2;
 }
 ```
 
-### 3.6 Le constructeur qui jette
+### 3.6 The constructor that throws
 
-`constructor(...) ! E`, et `new X(...)` propage `E` comme n'importe quel appel.
-Un `new` qui échoue démonte l'objet **à moitié construit** et les possédants de
-la frame, **exactement une fois**. Mesuré : `let c : C = new C(v);` dans une
-fonction qui déclare `! Bad` compile et propage.
+`constructor(...) ! E`, and `new X(...)` propagates `E` like any call. A `new` that fails dismantles the **half-built** object and the owners of the frame, **exactly once**. Measured: `let c : C = new C(v);` in a function that declares `! Bad` compiles and propagates.
 
-C'est mieux que Java (objet partiel observable) et plus lisible que Kotlin. *(La
-surcharge de constructeur est livrée depuis : plusieurs `constructor`s choisis
-par arité puis par type.)*
+It is better than Java (a partial object observable) and more readable than Kotlin.
 
-### 3.7 Le `finally`
+### 3.7 The `finally`
 
-Sémantique **spécifiée et échantillonnée**, ce qui est rare :
+**Specified and sampled** semantics, which is rare:
 
-- un `return` dans le `try` calcule sa valeur **avant** que le `finally` tourne ;
-- les `finally` imbriqués sortent en **LIFO** ;
-- un `finally` qui ne jette pas **préserve l'exception en vol** (message compris) ;
-- un `throw` dans le `finally` est **hors de la région protégée** — E0005 s'il
-  n'est pas couvert plus haut ;
-- `defer` (par bloc) et `finally` (par construction) s'ordonnent : les `defer`
-  d'abord.
+- a `return` in the `try` computes its value **before** the `finally` runs;
+- nested `finally`s exit in **LIFO** order;
+- a `finally` that does not throw **preserves the exception in flight** (message included);
+- a `throw` in the `finally` is **outside the protected region** — E0005 if it is not covered higher up;
+- `defer` (per block) and `finally` (per construction) are ordered: the `defer`s first.
 
-### 3.8 Abandonner
+### 3.8 Aborting
 
-`std::ffi::runtime::panicMsg(msg)` — un `extern "C" fn` `: void`, dans un module
-`ffi/`. Et **`panicMsg` ne peut pas tenir une position de valeur** : Axle n'a pas
-de type `Never`, donc il ne peut pas remplir un `catch _ { … }` ni un bras de
-`match`.
+`std::ffi::runtime::panicMsg(msg)` — an `extern "C" fn` `: void`, in an `ffi/` module. And **`panicMsg` cannot hold a value position**: Axle has no `Never` type, so it cannot initialise a `let`. A call to it does end the path as the last statement of a value `catch` handler and as a `match` arm (`docs/src/errors/error-handling.md`, Limits); a user wrapper around it does not end the path (§987).
 
 ---
 
-## 4. Comparé à Rust, Java et TS
+## 4. Compared with Rust, Java and TS
 
 | | Rust | Java | TypeScript | **Axle** |
 |---|---|---|---|---|
-| Où vit la faiblesse | type de retour `Result<T,E>` | clause `throws` | nulle part (`throw` non typé) | **type de retour `T ! E`** |
-| Le chemin heureux est-il enveloppé | oui (`Ok`) | non | — | **non** |
-| Vérifié par défaut | oui | seulement `Exception` | non | **oui, toutes familles** |
-| Le site de propagation est marqué | `?` obligatoire | non | non | **aucun marqueur (implicite)** |
-| Conversion à la propagation | `?` + `From` | non | non | **aucune** |
-| Chaînage | `source()` | `getCause()` | `cause` | **aucun** |
-| Chemin de secours en expression | `match`/`unwrap_or` | non | `??`/`catch` (promesses) | **`catch` en expression** |
-| Coût du chemin heureux | 0 | table d'exceptions | — | **branche sur un tag, élidée si prouvé non-jetant** |
-| `unreachable` en valeur | `!` / `panic!` | — | `never` | **refusé** (`panicMsg : void`) |
+| Where the weakness lives | return type `Result<T,E>` | `throws` clause | nowhere (untyped `throw`) | **return type `T ! E`** |
+| Is the happy path wrapped? | yes (`Ok`) | no | — | **no** |
+| Checked by default | yes | only `Exception` | no | **yes, all families** |
+| The propagation site is marked | `?` mandatory | no | no | **no marker (implicit)** |
+| Conversion at propagation | `?` + `From` | no | no | **none** |
+| Chaining | `source()` | `getCause()` | `cause` | **none** |
+| Fallback path in expression | `match`/`unwrap_or` | no | `??`/`catch` (promises) | **`catch` in expression** |
+| Cost of the happy path | 0 | exception tables | — | **branch on a tag, elided if proven non-throwing** |
+| `unreachable` in a value | `!` / `panic!` | — | `never` | **refused** (`panicMsg : void`) |
 
-Axle gagne sur quatre lignes et perd sur trois. **Les trois perdues sont les
-mêmes que Java perd** — et ce sont exactement celles qui font qu'on n'écrit pas
-d'erreurs typées en Java : pas de conversion, pas de chaînage, pas de `never`.
+Axle wins on four lines and loses on three. **The three lost are the same that Java loses** — and they are exactly those that make one not write typed errors in Java: no conversion, no chaining, no `never`.
 
 ---
 
-## 5. Les problèmes de DX
+## 5. The DX problems
 
-### 5.1 🔴 Aucun chaînage — le wrap **perd** la cause
+### 5.1 🔴 No chaining — wrapping **loses** the cause
 
 ```axle
 catch e : IOException {
@@ -328,32 +213,17 @@ catch e : IOException {
 }
 ```
 
-`e` est mort à la fin du handler, et il n'existe **aucun** chemin pour retrouver
-l'originale : `Exception` n'a que `message`, la doc le dit (« Axle has no
-exception chaining, so the original `IOException` **is not reachable** from the
-wrapper — carry its message in the new one »). Vérifié : `cause` n'apparaît
-nulle part dans la hiérarchie ni le runtime.
+`e` is dead at the end of the handler, and there is **no** path to recover the original: `Exception` has only `message`, and the doc says so (« Axle has no exception chaining, so the original `IOException` **is not reachable** from the wrapper — carry its message in the new one »). Verified: `cause` appears nowhere in the hierarchy or the runtime.
 
-**Pourquoi c'est le n°1** : le wrap est le **deuxième** usage des erreurs après
-la propagation, et c'est le seul moyen de resserrer un `!` (voir 5.2). On paie
-donc le wrap à chaque frontière de module — et on jette l'information au moment
-précis où on la remplace. Déboguer une pile de trois couches devient une
-archéologie de messages concaténés.
+**Why it is number 1**: wrapping is the **second** use of errors after propagation, and it is the only means of tightening a `!` (see 5.2). One therefore pays the wrap at every module boundary — and discards the information at the very moment it is replaced. Debugging a three-layer stack becomes an archaeology of concatenated messages.
 
-**Ce qu'il faudrait** : un champ `cause : Exception | null` sur `Exception`, posé
-par le constructeur (`super(message, cause)`), **et** une règle qui rende le wrap
-sûr par défaut — par exemple, un diagnostic quand un `catch` construit une
-exception **sans** passer `e` d'une façon ou d'une autre. Aujourd'hui, rien ne
-distingue un wrap qui transporte le contexte d'un wrap qui le détruit.
+**What it would take**: a field `cause : Exception | null` on `Exception`, set by the constructor (`super(message, cause)`), **and** a rule that makes wrapping safe by default — for example, a diagnostic when a `catch` builds an exception **without** passing `e` in some way. Today, nothing distinguishes a wrap that carries the context from a wrap that destroys it.
 
-> C'est la proposition **P1**, et c'est la correction à plus fort effet de toute
-> la revue. *(Un chantier est en cours sur cette branche pour l'ajouter.)*
+> This is proposal **P1**, and it is the correction with the greatest effect of the whole review. *(Still not built: §257 is open.)*
 
-### 5.2 🔴 Aucune conversion : le `!` s'infecte
+### 5.2 🔴 No conversion: the `!` infects
 
-En Rust, `?` convertit via `From` : une `io::Error` devient l'erreur de
-l'appelant sans code. En Axle il n'y a **rien** — la propagation est un test
-d'**appartenance à l'ensemble** :
+In Rust, `?` converts through `From`: an `io::Error` becomes the caller's error with no code. In Axle there is **nothing** — propagation is a test of **membership in the set**:
 
 ```axle
 fn read(p : string) : string ! Io { … }
@@ -365,9 +235,7 @@ E0005: call to `read` may raise `Io`, which is neither caught nor declared in
        this function's `!` error set
 ```
 
-Mesuré. Donc pour passer d'un `! Io` à un `! App` il faut **un `try`/`catch`
-explicite par frontière**. La forme la plus courte qui existe est d'une ligne —
-et c'est déjà bien :
+Measured. So to go from a `! Io` to a `! App` one needs **an explicit `try`/`catch` per boundary**. The shortest form that exists is one line — and it is already good:
 
 ```axle
 fn short(p : string) : string ! App {
@@ -375,25 +243,15 @@ fn short(p : string) : string ! App {
 }
 ```
 
-…mais elle ne convertit rien : elle **remplace**, et perd la cause (5.1). Les
-deux trous se cumulent : *convertir* et *conserver* sont deux choses qu'Axle
-demande d'écrire à la main, l'une après l'autre.
+…but it converts nothing: it **replaces**, and loses the cause (5.1). The two holes compound: *converting* and *keeping* are two things that Axle asks one to write by hand, one after the other.
 
-**Conséquence de bord, et c'est la vraie tension** : comme il n'y a pas de
-conversion, la seule façon de ne pas énumérer les erreurs jusqu'en haut est
-d'**élargir** la signature. Et la soupape marche : `! Exception` (mesuré) et
-`! RuntimeException` (mesuré — couvre les neuf classes de la famille d'un seul
-nom). Mais `! Exception` **détruit exactement l'information que le modèle
-existe pour porter**. Le langage récompense donc l'écriture de la mauvaise
-signature.
+**Side effect, and it is the real tension**: since there is no conversion, the only way not to enumerate the errors all the way up is to **widen** the signature. And the valve works: `! Exception` (measured) and `! RuntimeException` (measured — covers the nine classes of the family under a single name). But `! Exception` **destroys exactly the information that the model exists to carry**. The language therefore rewards writing the wrong signature.
 
-Ce que ça vaut quand même : le `catch` en aval **garde** le type
-(`catch e : Io` marche sur une fonction déclarée `! Exception` — mesuré). La
-perte est dans la signature, pas dans le dispatch.
+What it is worth all the same: the downstream `catch` **keeps the type** (`catch e : Io` works on a function declared `! Exception` — measured). The loss is in the signature, not in the dispatch.
 
-### 5.3 🟠 La taxe : `substring` est une erreur vérifiée
+### 5.3 🟠 The tax: `substring` is a checked error
 
-Mesuré :
+Measured:
 
 ```axle
 fn f(s : string) : i32 { return s.substring(0, 1).length; }
@@ -403,126 +261,91 @@ E0005: call to `substring` may raise `IndexOutOfBoundsException`, which is
        neither caught nor declared in this function's `!` error set
 ```
 
-Découper une chaîne demande donc un `! IndexOutOfBoundsException` ou un `try`.
-Idem `ArrayList.removeAt`, `argAt`, `absChecked`, et **tout** ce qui déclare
-`IndexOutOfBoundsException`.
+Cutting a string therefore requires a `! IndexOutOfBoundsException` or a `try`. Likewise `ArrayList.removeAt`, `argAt`, `absChecked`, and **everything** that declares `IndexOutOfBoundsException`.
 
-Ce n'est pas un accident : c'est un **choix argumenté** — le stdlib est tenu à la
-même règle que le code utilisateur, sans drapeau (`exception-and-return.md` :
-*« a standard library exempted from the rule hides what it raises where nobody
-looks »*), et le prix est payé à l'intérieur du stdlib lui-même, où
-`net/http.axle` « handle the IndexOutOfBoundsException their `substring` cuts can
-raise rather than letting it out of a `: i32` signature ».
+This is not an accident: it is an **argued choice** — the stdlib is held to the same rule as user code, without a flag (`exception-and-return.md`: *« a standard library exempted from the rule hides what it raises where nobody looks »*), and the price is paid inside the stdlib itself, where `net/http.axle` « handle the IndexOutOfBoundsException their `substring` cuts can raise rather than letting it out of a `: i32` signature ».
 
-**Mais le prix est payé par l'utilisateur, sur chaque découpe.** Trois sorties,
-par ordre de préférence :
+**But the price is paid by the user, on each cut.** Three exits, in order of preference:
 
-1. **Ne pas jeter, là où l'absence est représentable.** Un `substring` hors
-   bornes a une réponse évidente (`null`, ou un clamp) — comme `get` face à
-   `removeAt`. La cohérence actuelle est bancale : *pourquoi* `get` renvoie-t-il
-   `T | null` et `substring` jette-t-il ? La doc justifie l'asymétrie
-   « lecture / écriture », mais `substring` est une lecture.
-2. **Rendre la famille « bug » non vérifiée** (c'est la proposition de la revue
-   croisée) — c'est-à-dire assumer la distinction Java : `IndexOutOfBounds`,
-   `Arithmetic`, `NullPointer`, `ClassCast` ne demandent pas de déclaration.
-   Rompt « aucune exemption », donc c'est une décision écrite, pas un ajustement.
-3. **Ne rien changer, mais l'annoncer** : la soupape `! RuntimeException` marche
-   (mesurée) et **n'est documentée nulle part** dans les pages publiques. Une
-   seule phrase dans le tour ferait tomber la taxe à un mot par fonction.
+1. **Do not throw, where absence is representable.** An out-of-bounds `substring` has an obvious answer (`null`, or a clamp) — as `get` has against `removeAt`. The current consistency is lame: *why* does `get` return `T | null` and `substring` throw? The doc justifies the « read / write » asymmetry, but `substring` is a read.
+2. **Make the « bug » family unchecked** (this is the proposal of the cross review) — that is, accept the Java distinction: `IndexOutOfBounds`, `Arithmetic`, `NullPointer`, `ClassCast` require no declaration. It breaks « no exemption », so it is a written decision, not an adjustment.
+3. **Change nothing, but announce it**: the valve `! RuntimeException` works (measured) and is **documented nowhere** in the public pages. A single sentence in the tour would bring the tax down to one word per function.
 
-### 5.4 🟠 Trois comportements pour « hors bornes »
+### 5.4 🟠 Three behaviours for « out of bounds »
 
-| Ce qu'on écrit | Ce qui se passe | Vérifié |
+| What one writes | What happens | Verified |
 |---|---|---|
-| `xs.get(7)` sur une `ArrayList` | renvoie `null` | ✓ (`i32?` — c'est le message du compilateur) |
-| `xs.removeAt(7)` | **jette** `IndexOutOfBoundsException`, vérifiée | ✓ |
-| `a[7]` sur un tableau | **tue le processus** (`axle: index 7 out of bounds for length 3`, rc=1) — **inattrapable** | ✓ mesuré, avec un `catch e : Exception` autour qui n'intercepte rien |
+| `xs.get(7)` on an `ArrayList` | returns `null` | ✓ (`i32?` — it is the compiler's message) |
+| `xs.removeAt(7)` | **throws** `IndexOutOfBoundsException`, checked | ✓ |
+| `a[7]` on an array | **kills the process** (`axle: index 7 out of bounds for length 3`, rc=1) — **uncatchable** | ✓ measured, with a `catch e : Exception` around it that catches nothing |
 
-Trois opérations voisines, trois modes d'échec opposés : l'un renvoie une
-absence, l'autre une exception, le troisième la mort. Le langage argumente
-chacun séparément (et le troisième est défendable : une faute d'index est un bug),
-mais **rien ne les présente ensemble**, donc rien n'apprend au développeur lequel
-il vient d'écrire. C'est le seul endroit du modèle où une même idée se paie de
-trois façons.
+Three neighbouring operations, three opposite failure modes: one returns an absence, another an exception, the third death. The language argues each one separately (and the third is defensible: an index fault is a bug), but **nothing presents them together**, so nothing teaches the developer which one he has just written. It is the only place in the model where one same idea is paid three ways.
 
-### 5.5 🟡 Pas de `Never` — `panicMsg` ne vaut rien en position de valeur
+### 5.5 🟡 No `Never` — `panicMsg` is worth nothing in a value position
 
-`panicMsg` est `: void`, donc :
+`panicMsg` is `: void`, and in a value position it is still refused:
 
 ```axle
-// impossible aujourd'hui
-let v : i32 = ok() catch e { panicMsg("can't happen"); };   // le handler ne fournit rien
+// refused today
+let v : i32 = panicMsg("can't happen");
 ```
 
-Il faut écrire `catch e { … return 0; }` ou sortir autrement. Corollaire : un
-`match` qui devrait avoir un bras « impossible » doit fabriquer une valeur
-bidon. Un type `Never` (ou `!` en position de type, comme Rust) corrige les deux
-et **débloque l'usage de `throw` comme bras de `match`**.
+A `catch` handler whose last statement is such a call is accepted, since the handler's path ends there (`docs/src/errors/error-handling.md`, Limits). A wrapper around the call does not end the path (§987). Corollary: a `match` that should have an « impossible » arm must fabricate a dummy value. A `Never` type (or `!` in type position, as in Rust) fixes the remaining cases and **unlocks the use of `throw` as a `match` arm**.
 
-### 5.6 🟡 Une clause `catch` masquée n'est signalée par personne
+### 5.6 🟡 A masked `catch` clause is reported by nobody
 
-La doc publique l'écrit elle-même : mettre `catch e : IOException` **avant**
-`catch e : FileNotFoundException` « the compiler accepts it but it's **useless
-code** ». Un `catch` inatteignable est du code mort, et l'analyse existe déjà
-(la couverture est polymorphique et par `TypeId`) — la détection est à quelques
-lignes. Mais la famille de warnings est **déclarée et jamais émise** ([`§75`]).
-À faire avec elle.
+The public doc writes it itself: putting `catch e : IOException` **before** `catch e : FileNotFoundException` « the compiler accepts it but it's **useless code** ». An unreachable `catch` is dead code, and the analysis exists already (the coverage is polymorphic and by `TypeId`) — the detection is a few lines. But no warning family is declared at all any more ([`§75`]), and the masked clause itself is tracked as [`§848`]. To do with it.
 
 ---
 
-## 6. Ce que j'ai mesuré (et qui contredit parfois ce qui circule)
+## 6. What I measured (and which sometimes contradicts what circulates)
 
-| Sonde | Résultat | Ce que ça établit |
+| Probe | Result | What it establishes |
 |---|---|---|
-| `throw` d'une `RuntimeException` hors `!` | `E0005` | **la famille « unchecked » est vérifiée** — `stdlib/lang.md` (« Sema does **not** require… ») était faux, la spec et la page publique ont raison |
-| `throw` d'une exception utilisateur hors `!` | `E0005` | idem, sans exception |
-| `ArrayList.removeAt` sans `!` | `E0005` | la taxe est réelle, sur une opération banale |
-| `s.substring(0,1)` sans `!` | `E0005` | **une découpe de chaîne est une erreur vérifiée** |
-| `! RuntimeException` sur un corps qui appelle `removeAt` | `✓` | **la soupape famille marche** — un mot couvre les neuf classes. Non documentée |
-| `fn f() : i32 ! Exception { throw Io("io"); }` + `catch e : Io` | `✓` | élargir la signature ne perd pas le type **au catch** |
-| `return read(p) catch e { throw App(1, "io: " + e.message); };` | `✓` | **le wrap d'une ligne existe** (et perd la cause) |
-| `catch e : A \| B` puis `if (e is A)` | `✓` | le narrowing dans un handler marche |
-| `new C(v)` sur un constructeur `! Bad` | `✓` | le contrat d'erreur du constructeur fonctionne |
-| handler qui ne fait que `eprintln` | `E0001` + un `Help` exact | « logger et continuer » n'a **pas** de forme en expression |
-| `a[7]` hors bornes sous `catch e : Exception` | `axle: index 7 out of bounds…`, rc=1 | **la faute implicite tue le processus, inattrapable** |
-| `cause` dans la hiérarchie / le runtime | introuvable | **aucun chaînage**, confirmé |
+| `throw` of a `RuntimeException` outside `!` | `E0005` | **the « unchecked » family is checked** — `stdlib/lang.md` (« Sema does **not** require… ») was wrong; the spec and the public page are right |
+| `throw` of a user exception outside `!` | `E0005` | same, with no exception |
+| `ArrayList.removeAt` without `!` | `E0005` | the tax is real, on a banal operation |
+| `s.substring(0,1)` without `!` | `E0005` | **a string cut is a checked error** |
+| `! RuntimeException` on a body that calls `removeAt` | `✓` | **the family valve works** — one word covers the nine classes. Undocumented |
+| `fn f() : i32 ! Exception { throw Io("io"); }` + `catch e : Io` | `✓` | widening the signature does not lose the type **at the catch** |
+| `return read(p) catch e { throw App(1, "io: " + e.message); };` | `✓` | **the one-line wrap exists** (and loses the cause) |
+| `catch e : A \| B` then `if (e is A)` | `✓` | narrowing in a handler works |
+| `new C(v)` on a constructor `! Bad` | `✓` | the constructor's error contract works |
+| a handler that only does `eprintln` | `E0001` + an exact `Help` | « log and continue » has **no** expression form |
+| `a[7]` out of bounds under `catch e : Exception` | `axle: index 7 out of bounds…`, rc=1 | **the implicit fault kills the process, uncatchable** |
+| `cause` in the hierarchy / the runtime | not found | **no chaining**, confirmed |
 
 ---
 
-## 7. Ce que je changerais, dans l'ordre
+## 7. What I would change, in order
 
-| # | Proposition | Coût | Ce que ça débloque |
+| # | Proposal | Cost | What it unlocks |
 |---|---|---|---|
-| **P1** | **`Exception.cause`** + un `super(message, cause)`, **et** un diagnostic quand un `catch` construit une exception sans y passer `e` | un champ + une règle de sema | le wrap cesse de détruire l'information. **C'est la correction à plus fort effet de toute la revue** |
-| **P2** | **Documenter les deux soupapes** : `! RuntimeException` couvre la famille des bugs ; `! Exception` à une frontière de requête | une page | la taxe du 5.3 tombe à un mot, sans changer une ligne de compilateur |
-| **P3** | Décider du sort de `substring` (nullable plutôt que jetant) — ou assumer et l'écrire | décision de surface | cohérence avec `get`, et la découpe cesse d'être un cas d'erreur |
-| **P4** | **Un type `Never`** (ou `!` en position de type) | un type + la coercition | `panicMsg` en position de valeur, `throw` en bras de `match`, plus de valeur bidon pour un cas impossible |
-| **P5** | **Conversion à la propagation** (`?` + quelque chose comme `From`) — **après** la détection d'ambiguïté de surcharge ([`§5.12`]) | chantier | un `!` se resserre sans `try`/`catch` par frontière |
-| **P6** | Un warning sur une clause `catch` masquée | avec la famille de warnings ([`§75`]) | du code mort cesse de passer pour un filet |
+| **P1** | **`Exception.cause`** + a `super(message, cause)`, **and** a diagnostic when a `catch` builds an exception without passing `e` | a field + a sema rule | the wrap stops destroying the information. **It is the correction with the greatest effect of the review** |
+| **P2** | **Document the two valves**: `! RuntimeException` covers the family of bugs; `! Exception` at a request boundary | a page | the tax of 5.3 falls to one word, without changing a line of the compiler |
+| **P3** | Decide the fate of `substring` (nullable rather than throwing) — or accept it and write it down | a surface decision | consistency with `get`, and the cut stops being an error case |
+| **P4** | **A `Never` type** (or `!` in type position) | a type + the coercion | `panicMsg` in a value position, `throw` as a `match` arm, no dummy value for an impossible case |
+| **P5** | **Conversion at propagation** (`?` + something like `From`) — **after** the detection of overload ambiguity ([`§5.12`]) | a workstream | a `!` tightens without a `try`/`catch` per boundary |
+| **P6** | A warning on a masked `catch` clause | with the family of warnings ([`§75`]) | dead code stops passing for a safety net |
 
-P1 et P2 sont indépendants de tout le reste et se livrent seuls. P3, P4, et P5
-sont des **ruptures** ou des chantiers : ils appartiennent au lot, avec la
-politique de migration.
+P1 and P2 are independent of everything else and can be delivered alone. P3, P4 and P5 are **breaking changes** or workstreams: they belong to the batch, with the migration policy.
 
 ---
 
-## 8. Le mot final
+## 8. The final word
 
-Le modèle est **meilleur que celui de Rust pour lire, et meilleur que celui de
-Java pour écrire** — `!` dans le type de retour et `catch` en expression sont
-deux vraies bonnes idées, et le chemin heureux ne paie rien. Ce n'est pas un
-compromis entre les deux : c'est un troisième point, et il tient.
+The model is **better than Rust's to read, and better than Java's to write** — `!` in the return type and `catch` in expression are two real good ideas, and the happy path pays nothing. It is not a compromise between the two: it is a third point, and it holds.
 
-Ce qui manque n'est pas dans le modèle, c'est dans **les deux gestes qui font
-vivre un modèle d'erreurs au quotidien** : *convertir* et *conserver*. Axle
-demande d'écrire les deux à la main, à chaque frontière, et l'un des deux
-détruit irrémédiablement ce que l'autre vient de recevoir. C'est le seul endroit
-où le langage est franchement moins bon que Rust — et c'est réparable en un
-champ, une règle et un paragraphe de doc. Le reste (la taxe de `substring`, les
-trois modes d'échec) se discute ; ça ne se **répare** pas de la même façon, parce
-que ce sont des choix.
+What is missing is not in the model; it is in **the two gestures that bring an error model to life day to day**: *converting* and *keeping*. Axle asks one to write both by hand, at each boundary, and one of the two irrevocably destroys what the other has just received. It is the only place where the language is frankly worse than Rust — and it is repairable in one field, one rule and a paragraph of doc. The rest (the tax of `substring`, the three failure modes) is debatable; it is not **repaired** in the same way, because they are choices.
 
-*(Le `?` postfixe, qui occupait la moitié de cette section dans la version
-d'origine, a été retiré du langage : un marqueur qui ne marquait rien et coûtait
-des parenthèses. Le site d'appel n'a plus à rien dire — c'est la force et la
-faiblesse du modèle, et elle est désormais assumée telle quelle.)*
+## Limits / Uncabled
+
+| Item | State | Where it would plug in | Ledger |
+|---|---|---|---|
+| P1: `Exception.cause` and `super(message, cause)`, plus the wrap diagnostic | Not started | the exception classes of `axle_stdlib/axle/lang`, a sema rule in `exception_check` | §257 |
+| P2: documenting the two valves (`! RuntimeException`, `! Exception`) in the public tour | Not started | `docs/src/` (the exceptions pages) | §301 |
+| P3: `substring` nullable rather than throwing (surface decision) | Not started | `axle_stdlib/axle/text/text.axle`, the family decision | §301 |
+| P4: a `Never` type | Not started | the type system and the coercion to a value position | §497, §472 |
+| P5: conversion at propagation, after overload ambiguity detection | Not started | `exception_check`, the `!` set | §257, §5.12 |
+| P6: warning on a masked `catch` clause | Not started | sema catch analysis; no warning family is declared yet | §848, §75 |
+| The residual hole: a handle consumed by a third function after the caller returned | Not finished | `hir_checks/concurrency/handle_origins.rs` (the known gap, documented in `.claude/docs/sema/checks/exception-and-return.md`) | needs ledger |

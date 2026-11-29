@@ -1,31 +1,31 @@
-# 04 — La surface : outils MCP, listing annoté, rendus ASCII
+# 04 — The surface: MCP tools, annotated listing, ASCII renderings
 
-## Ce que l'agent doit pouvoir demander
+> Last review: 2026-11-29
 
-| Question de l'agent | Aujourd'hui | Avec ce plan |
+## What the agent must be able to ask
+
+| Agent's question | Today | With this plan |
 |---|---|---|
-| combien ce corps peut-il allouer, au pire ? | lire de l'IR, compter | `axle_cost` → plages par site, avec symboles |
-| quel site fuit ? | `axle_own unreleased`, sans taille | `axle_cost` : retenu conservateur **et** son poids |
-| où est passée la RAM de cette exécution ? | `axle profile`, terminal | `axle_profile view=memory` : tiers, sites, pic et qui le tient |
-| pourquoi cette ligne coûte ? | rien | `axle_listing fn:f` : la ligne, le nœud, la décision, le compte |
-| qu'a retiré `-O3` ? | deux dumps | `axle_matrix stage=profile` : `-O0` contre `-O3`, ce qui diffère |
-| comment ça passe à l'échelle ? | rien | `axle_profile sweep` : courbe, ajustement, plage statique |
-| quelle est la pile quand ça déborde ? | rien | `axle_profile at=peak` : la pile, l'allocation franchissante |
+| how much can this body allocate, at worst? | read IR, count | `axle_cost` → ranges per site, with symbols |
+| which site leaks? | `axle_own unreleased`, without size | `axle_cost`: conservative retained **and** its weight |
+| where did the RAM of this execution go? | `axle profile`, terminal | `axle_profile view=memory`: tiers, sites, peak and who holds it |
+| why does this line cost? | nothing | `axle_listing fn:f`: the line, the node, the decision, the count |
+| what did `-O3` remove? | two dumps | `axle_matrix stage=profile`: `-O0` against `-O3`, what differs |
+| how does it scale? | nothing | `axle_profile sweep`: curve, fit, static range |
+| what is the stack when it overflows? | nothing | `axle_profile at=peak`: the stack, the crossing allocation |
 
-## Nommage
+## Naming
 
-Le serveur a des noms plats `axle_*`, et `AXLE_PROJECT_INTELLIGENCE_SPEC` propose des familles
-(`analysis.analyze_memory`, `runtime.profiling`). Ce plan garde les noms plats déjà publiés ;
-la correspondance, pour le jour où la proposition de familles est adoptée :
+The server has flat names `axle_*`, and `AXLE_PROJECT_INTELLIGENCE_SPEC` proposes families (`analysis.analyze_memory`, `runtime.profiling`). This plan keeps the flat names already published; the correspondence, for the day the family proposal is adopted:
 
-| Outil | Famille proposée |
+| Tool | Proposed family |
 |---|---|
-| `axle_cost` | `analysis.analyze_memory` (+ travail) |
+| `axle_cost` | `analysis.analyze_memory` (+ work) |
 | `axle_profile` | `runtime.profile` |
 | `axle_listing` | `analysis.explain` |
-| `axle_matrix` (stage étendu) | `runtime.compare` |
+| `axle_matrix` (extended stage) | `runtime.compare` |
 
-## `axle_cost` — l'analyse sans exécuter
+## `axle_cost` — the analysis without running
 
 ```text
 entrée  : inline | file | project  +  fn:<nom> | body   (un corps sans main est admis)
@@ -34,16 +34,12 @@ mode    : summary | fn:<nom> | sites | tiers | stack | leaks | worst
 sortie  : verdict-first ; data = le Report ; view = le rendu ASCII borné
 ```
 
-- **Un corps sans `main`** : sema accepte `EntryPoint::Optional`. L'outil analyse la fonction
-  nommée comme un point d'entrée sans exiger de programme complet.
-- **`assume`** est la seule façon d'injecter une connaissance : il ne **prouve** rien, il
-  **restreint** le domaine d'évaluation. Le rapport répète les hypothèses en tête, pour
-  qu'un nombre ne soit jamais lu sans elles.
-- **`worst`** : la chaîne d'appels de plus fort coût (mémoire ou travail), avec la plage de
-  chaque maillon — c'est la « pile d'appel » du pire cas, statique.
-- Chaque `unknown` imprime sa raison et `what_would_unblock()`.
+- **A body without `main`**: sema accepts `EntryPoint::Optional`. The tool analyses the named function as an entry point, without requiring a complete program.
+- **`assume`** is the only way to inject knowledge: it does not **prove** anything, it **restricts** the evaluation domain. The report repeats the assumptions at the head, so that a number is never read without them.
+- **`worst`**: the call chain of highest cost (memory or work), with the range of each link — this is the "call stack" of the static worst case.
+- Each `unknown` prints its reason and its `what_would_unblock()`.
 
-## `axle_profile` — l'exécution mesurée
+## `axle_profile` — the measured execution
 
 ```text
 entrée  : inline | file | project
@@ -54,15 +50,11 @@ view    : summary | tree | top | flame | memory | timeline | peak | leaks | line
 at      : peak | first_over:<octets> | node:<id>           (la pile à un instant)
 ```
 
-Le build porte `--profile-hooks` dans **le même processus** que le serveur : le MCP lie déjà
-`axle_codegen`, il appelle `with_profile(Profiling::On)` et n'a pas besoin du `.axlemap`, car
-il tient le `HirProgram` (noms, fichiers, lignes). Le binaire tourne dans le sandbox, sous
-les plafonds de [05](05-entrees-et-oracle.md).
+The build carries `--profile-hooks` **in the same process** as the server: the MCP already links `axle_codegen`, whose `with_profile(Profiling::On)` door it does not call yet, and does not need the `.axlemap`, because it holds the `HirProgram` (names, files, lines). The binary runs in the sandbox, under the ceilings of [05](05-entrees-et-oracle.md).
 
-## `axle_listing` — l'objet qui vaut l'IR
+## `axle_listing` — the object that is worth the IR
 
-C'est la pièce centrale : **une ligne de source par ligne de sortie**, avec ce que
-l'agent aurait cherché dans l'IR.
+It is the central piece: **one source line per output line**, with what the agent would have looked for in the IR.
 
 ```text
 axle_listing fn:buildGrid  opt=0,3  profile=sweep(w=h=64)             verdict: pass
@@ -76,64 +68,48 @@ axle_listing fn:buildGrid  opt=0,3  profile=sweep(w=h=64)             verdict: p
 TOTAL INSTR  : 47 → 15       gardes de bornes : 4096 → 0      appels : 4161
 ```
 
-Chaque colonne est un fait **déjà** calculé quelque part ; le listing est une **jointure** :
+Each column is a fact **already** computed somewhere; the listing is a **join**:
 
-| Colonne | Source |
+| Column | Source |
 |---|---|
 | NŒUD, SOURCE | HIR + `SourceMap` |
 | TIER, OCTETS | [03](03-analyse-statique.md) |
-| EXÉC | compteurs de [02](02-mesure-dynamique.md) (M4) |
-| INSTR O0 | attribution IR → nœud, comptée par nœud |
-| INSTR O3 | **comptée par fonction** (voir limite) ; par nœud si l'attribution par métadonnée est acceptée |
-| GARDE | `bounds_traps` restants / élidés, journal de décisions |
-| NOTE | le refus ou la preuve qui explique la ligne (`Blocker`, `what_would_unblock`) |
+| EXÉC | counters of [02](02-mesure-dynamique.md) (M4) |
+| INSTR O0 | attribution IR → node, counted per node |
+| INSTR O3 | **counted per function** (see limit); per node if the attribution by metadata is accepted |
+| GARDE | `bounds_traps` remaining / elided, decision journal |
+| NOTE | the refusal or the proof that explains the line (`Blocker`, `what_would_unblock`) |
 
-**La limite honnête.** À `-O3` les noms SSA ne survivent pas, donc une instruction ne
-remonte pas à un nœud. Deux voies, dont la seconde est optionnelle :
+**The honest limit.** At `-O3` SSA names do not survive, so an instruction cannot be traced back to a node. Two routes, the second being optional:
 
-1. **Par fonction** : le total d'instructions et les gardes restantes à `-O3`, mises face
-   aux comptes par nœud à `-O0`. Suffisant pour « combien a-t-on gagné ici ».
-2. **Par métadonnée** `!axle.node` posée sur chaque instruction émise, dans une compilation
-   d'inspection seulement. LLVM conserve les métadonnées d'une instruction qu'il garde, et
-   les perd ou fusionne quand il combine. C'est une approximation honnête, qui coûte une
-   garde : l'IR optimisé **sans** les métadonnées doit être instruction pour instruction
-   celui du build non annoté, sinon la voie est refusée (même exigence que le test
-   d'attribution actuel : la présence de l'observateur ne change pas le module).
+1. **By function**: the total of instructions and the guards remaining at `-O3`, set against the per-node counts at `-O0`. Sufficient for "how much did we gain here".
+2. **By metadata** `!axle.node` set on each emitted instruction, in an inspection compilation only. LLVM keeps an instruction's metadata when it keeps the instruction, and loses or merges it when it combines. It is an honest approximation, which costs a guard: the optimised IR **without** the metadata must be instruction for instruction that of the unannotated build, otherwise the route is refused (same requirement as the current attribution test: the presence of the observer does not change the module).
 
-## `axle_matrix` étendu
+## `axle_matrix` extended
 
-La cellule est déjà un vecteur de comptes nommés (`Counts`) : ajouter un `stage` est
-l'extension naturelle, et le delta par rapport à la base reste la même opération.
+The cell is already a vector of named counts (`Counts`): adding a `stage` is the natural extension, and the delta with respect to the base remains the same operation.
 
-| `stage` | La cellule compte | Coût | Déterministe |
+| `stage` | What the cell counts | Cost | Deterministic |
 |---|---|---|---|
-| `llvm`, `hir` | (existant) | compile | oui |
-| **`cost`** | la plage statique évaluée sous `assume` : octets lo/hi, travail, retenu | compile + analyse | oui |
-| **`profile`** | `calls`, `alloc`, `peak`, `held`, `work` après exécution | compile **+ exécution** | oui, pour une entrée fixée et un seul thread |
+| `llvm`, `hir` | (existing) | compile | yes |
+| **`cost`** | the static range evaluated under `assume`: bytes lo/hi, work, retained | compile + analysis | yes |
+| **`profile`** | `calls`, `alloc`, `peak`, `held`, `work` after execution | compile **+ execution** | yes, for a fixed input and a single thread |
 
-- Les configurations existantes servent telles quelles : `opt` et `without: [passes]`. Le
-  « **ce que LLVM a acheté** » est `stage=profile` à `opt:0` contre `opt:3` ; le « **ce que
-  cette passe a acheté** » est `without: ["licm"]` sous `stage=cost`.
-- Parce qu'une cellule `profile` exécute, la grille est **bornée** : nombre de cellules,
-  timeout par cellule, plafond mémoire, et une exécution par cellule (les métriques
-  logiques n'ont pas besoin d'être répétées).
-- Les cellules identiques à la base ne sont pas imprimées : la sortie reste lisible à
-  4×4 comme aujourd'hui.
+- The existing configurations serve as they are: `opt` and `without: [passes]`. The "**what LLVM bought**" is `stage=profile` at `opt:0` against `opt:3`; the "**what this pass bought**" is `without: ["licm"]` under `stage=cost`.
+- Because a `profile` cell executes, the grid is **bounded**: number of cells, timeout per cell, memory ceiling, and one execution per cell (logical metrics need not be repeated).
+- Cells identical to the base are not printed: the output stays readable at 4×4 as it is today.
 
-## Les rendus ASCII
+## The ASCII renderings
 
-Principes, dans l'ordre de leur importance pour un modèle :
+Principles, in order of their importance for a model:
 
-1. **Les nombres d'abord, les barres ensuite.** La barre est une aide à la lecture ; la
-   colonne exacte est ce qu'on cite.
-2. **Déterministe.** Même rapport, mêmes octets : tri stable (valeur décroissante, puis
-   nom), arrondis fixes, unités IEC (`KiB`, `MiB`), aucune date, aucun chemin absolu.
-3. **Borné.** Largeur par défaut 100 colonnes (`width`), budget en octets comme `axle_hir`
-   (14 000 par défaut), `truncated: true` et un curseur `next` quand on coupe.
-4. **ASCII pur sur demande** (`ascii: true`) : les boîtes `│ ├ └ █ ▁▂▃▄▅▆▇` deviennent `| + - # . : o`.
-5. **Aucun calcul dans le rendu.** Un rendu est une fonction pure d'un `Report`.
+1. **Numbers first, bars afterwards.** The bar is a reading aid; the exact column is what is quoted.
+2. **Deterministic.** Same report, same bytes: stable sort (decreasing value, then name), fixed rounding, IEC units (`KiB`, `MiB`), no date, no absolute path.
+3. **Bounded.** Default width 100 columns (`width`), a byte budget like the `full` dump budget of `axle_mcp` (14,000 by default), `truncated: true` and a cursor `next` when cut.
+4. **Pure ASCII on request** (`ascii: true`): the boxes `│ ├ └ █ ▁▂▃▄▅▆▇` become `| + - # . : o`.
+5. **No computation in the rendering.** A rendering is a pure function of a `Report`.
 
-### Arbre d'appels (`view=tree`)
+### Call tree (`view=tree`)
 
 ```text
 total 2.31 s   alloc 612 MiB   pic 412 MiB   calls 1 904 112                 [-O3, hooks, hook_ns=41]
@@ -146,7 +122,7 @@ main                              incl 100.0%  self   0.4%  alloc    0 B
 └─ report                         incl   3.5%  self   3.5%  alloc   0 B
 ```
 
-### Icicle (`view=flame`) — la largeur est le temps
+### Icicle (`view=flame`) — the width is the time
 
 ```text
 |main                                                                                      |100%
@@ -155,10 +131,9 @@ main                              incl 100.0%  self   0.4%  alloc    0 B
 |##########################|############################################|#########|#######|
 ```
 
-Un cadre plus étroit que `width/100` est replié dans son parent (`…`) pour que la ligne
-reste lisible ; la somme repliée est imprimée.
+A frame narrower than `width/100` is folded into its parent (`…`) so that the line stays readable; the folded sum is printed.
 
-### Mémoire dans le temps (`view=timeline`)
+### Memory over time (`view=timeline`)
 
 ```text
 live (MiB)   événements mémoire : 0 ──────────────────────────────────────────► 1.9 M
@@ -171,7 +146,7 @@ live (MiB)   événements mémoire : 0 ─────────────�
   ▲ pic 412 MiB @ evt 1 204 330 par load > parseRow  (L14: new Row[])      pente finale: monotone
 ```
 
-### Qui tient le pic (`view=peak`)
+### Who holds the peak (`view=peak`)
 
 ```text
 pic 412.0 MiB @ evt 1 204 330      franchi par  main;load;parseRow  site L14 (new Row[n])
@@ -181,7 +156,7 @@ pic 412.0 MiB @ evt 1 204 330      franchi par  main;load;parseRow  site L14 (ne
    0.0 MiB   (reste)                                 —        0.0 %
 ```
 
-### Balayage et ajustement (`view=sweep`)
+### Sweep and fit (`view=sweep`)
 
 ```text
 sweep entry=sortRows  param=n  ladder: 0 1 2 4 8 … 262144   (10 points, 1 exécution chacun)
@@ -204,23 +179,18 @@ bounds_traps       4 096      0         −4 096   preuve relationnelle (axle_wh
 instr              47         15        −32
 ```
 
-## Les trois façades du même `Report`
+## The three façades of the same `Report`
 
-| Façade | Rend | Consomme |
+| Façade | Renders | Consumes |
 |---|---|---|
-| MCP | enveloppe verdict-first, `data` JSON + `view` ASCII | l'agent |
-| CLI | `axle profile --format ascii\|json\|svg` ; ASCII par défaut quand stdout n'est pas un terminal | l'humain, la CI |
-| SVG | les deux flamegraphs existants + le chronogramme | l'humain |
+| MCP | verdict-first envelope, `data` JSON + `view` ASCII | the agent |
+| CLI | `axle profile --format ascii\|json\|svg`; ASCII by default when stdout is not a terminal | the human, the CI |
+| SVG | the two existing flamegraphs + the timeline | the human |
 
-C'est la forme de §X1 : un `Report` calculé une fois, trois projections. Le SVG reste, pour
-l'humain ; il n'est plus le seul rendu.
+This is the shape of §X1: a `Report` computed once, three projections. The SVG stays, for the human; it is no longer the only rendering.
 
-## Le contrat avec l'enveloppe
+## The contract with the envelope
 
-- `verdict` : `pass` (rapport produit), `degraded` (un plafond a coupé l'exécution, la
-  mesure est une borne basse), `fail`, `blocked` (outil d'exécution indisponible).
-- `summary` tient en une ligne : `pic 412 MiB, alloc 612 MiB, 1.9 M appels ; tient le pic :
-  load;parseRow`. Un agent décide de la suite avec elle seule.
-- Chaque grandeur porte `kind` : `static_fact` ou `empirical_estimate` (le vocabulaire de
-  §X12), et les champs muraux sont isolés pour que le reste soit comparable octet pour octet
-  (§92, empreinte déterministe).
+- `verdict`: `pass` (report produced), `degraded` (a ceiling cut the execution, the measure is a lower bound), `fail`, `blocked` (execution tool unavailable).
+- `summary` fits on one line: `pic 412 MiB, alloc 612 MiB, 1.9 M appels ; tient le pic : load;parseRow`. An agent decides the next step with it alone.
+- Each quantity carries `kind`: `static_fact` or `empirical_estimate` (the vocabulary of §X12), and the wall-clock fields are isolated so that the rest is comparable byte for byte (§92, deterministic fingerprint).

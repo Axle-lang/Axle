@@ -1,35 +1,32 @@
-# Audit de cohérence du langage Axle — propositions ouvertes
+# Axle language coherence audit — open proposals
 
-> Les propositions de cohérence de syntaxe **encore ouvertes** (PROP-029, PROP-047, PROP-049), avec leur
-> identifiant stable `PROP-XXX`, référencées depuis
+> Last review: 2026-11-29
+
+> The syntax coherence proposals **still open** (PROP-029, PROP-047, PROP-049), each with its stable identifier `PROP-XXX`, referenced from
 > [`../../../roadmap/features.md`](../../../roadmap/features.md) §15.5.
-> **Aucune implémentation ici** — uniquement la description actionnable.
+> **No implementation here** — only the actionable description.
 >
-> **Vérifié une par une contre l'arbre le 14 septembre 2026.** Quatorze des
-> dix-neuf propositions du catalogue d'origine étaient closes et sont parties ;
-> ce qui suit est ce qui tient encore, chacune reproduite dans l'arbre. Le
-> détail de ce qui a été livré vit dans `git log` et dans
-> [`../../decisions/axle-syntax-coherence-audit.md`](../../decisions/axle-syntax-coherence-audit.md), qui garde
-> les deux décisions prises *contre* la proposition d'origine.
+> **Checked one by one against the tree on 14 September 2026.** Fourteen of the nineteen proposals in the original catalogue were closed and have gone; what follows is what still holds, each reproduced in the tree. The detail of what was delivered lives in `git log` and in
+> [`../../decisions/axle-syntax-coherence-audit.md`](../../decisions/axle-syntax-coherence-audit.md), which keeps the two decisions taken *against* the original proposal.
 
-Conventions de sévérité :
+Severity conventions:
 
-| Sévérité | Critère |
+| Severity | Criterion |
 |---|---|
-| **P1** | Incohérence visible mais contournable, ou source future de bugs sema (e.g. deux syntaxes équivalentes) |
-| **P2** | Confort d'écriture, complétude attendue (e.g. opérateur manquant standard) |
+| **P1** | Visible inconsistency that can be worked around, or future source of sema bugs (e.g. two equivalent syntaxes) |
+| **P2** | Writing comfort, expected completeness (e.g. a missing standard operator) |
 
-Légende statut : **HARM** = harmonize, **COMP** = complete, **DOC** = document.
+Status legend: **HARM** = harmonize, **COMP** = complete, **DOC** = document.
 
 ---
 
-## §1 Propositions de syntaxe (parser)
+## §1 Syntax proposals (parser)
 
-### PROP-029 · P1 · HARM — Class field separator : fixer `;` obligatoire
+### PROP-029 · P1 · HARM — Class field separator: make `;` mandatory
 
-**Scope** : parser + samples.
+**Scope**: parser + samples.
 
-`structs/mod.rs::parse_field_separator` accepte trois formes :
+`declarations/structs/mod.rs::parse_field_separator` (`crates/1-frontend/axle_parser/src/`, lines 91-99) accepts three forms:
 
 ```rust
 self.match_token(&Token::Comma);     // optional
@@ -45,19 +42,17 @@ class A {
 }
 ```
 
-… parse sans erreur, mélangeant `,`, `;`, et rien.
+… parse without error, mixing `,`, `;` and nothing.
 
-**Proposition.** Exiger **`;` obligatoire** entre fields (cohérent
-Java/C++/TS class fields). Trailing `;` avant `}` accepté. Sed stdlib +
-samples.
+**Proposal.** Require **a mandatory `;`** between fields (consistent with Java/C++/TS class fields). A trailing `;` before `}` accepted. Sed over stdlib + samples.
 
-**Complexité.** Moyenne (impact tests large mais sed-able).
+**Complexity.** Medium (wide test impact but sed-able).
 
 ---
 
-### PROP-047 · P1 · COMP — Sous-patterns dans variant non supportés
+### PROP-047 · P1 · COMP — Sub-patterns in variants not supported
 
-**Scope** : parser + AST.
+**Scope**: parser + AST.
 
 ```axle
 match opt {
@@ -66,41 +61,40 @@ match opt {
 }
 ```
 
-`patterns.rs` n'accepte que des identifiers dans les bindings de variant :
+`patterns.rs` (`crates/1-frontend/axle_parser/src/`, line 40) accepts only identifiers in variant bindings:
 
 ```rust
 loop {
-    bindings.push(self.expect_identifier()?);   // identifier seulement
+    bindings.push(self.expect_identifier()?);   // identifier only
     ...
 }
 ```
 
-**Proposition.** Remplacer `expect_identifier` par un `parse_pattern`
-récursif. Renommer `bindings : Vec<String>` → `subs : Vec<Pattern>`.
+**Proposal.** Replace `expect_identifier` with a recursive `parse_pattern`. Rename `bindings : Vec<String>` → `subs : Vec<Pattern>`.
 
-**Complexité.** Moyenne.
+**Complexity.** Medium.
 
 ---
 
-### PROP-049 · P1 · COMP — `?.` SafeNav : pas d'accès indexé
+### PROP-049 · P1 · COMP — `?.` SafeNav: no indexed access
 
-**Scope** : parser + AST + HIR + sema + codegen.
+**Scope**: parser + AST + HIR + sema + codegen.
 
 ```axle
-obj?.method()       // SafeMethodCall — court-circuite sur null
+obj?.method()       // SafeMethodCall — short-circuits on null
 obj?[idx]           // PARSE ERROR
 ```
 
-`Token::SafeNav` ne branche que sur `(` ou un identifiant
-(`parser/expressions/postfix.rs`) ; `SafeIndexAccess` n'existe ni dans l'AST ni
-plus bas.
+`Token::SafeNav` branches only on `(` or an identifier (`crates/1-frontend/axle_parser/src/expressions/postfix.rs`, line 77); `SafeIndexAccess` exists neither in the AST nor further down.
 
-**Proposition.** Étendre `parse_postfix` sur `SafeNav` :
+**Proposal.** Extend `parse_postfix` on `SafeNav`:
 
 ```text
 obj?[idx]          → SafeIndexAccess { receiver, idx }
 ```
 
-Ajouter les variants HIR / sema / codegen correspondants.
+Add the matching HIR / sema / codegen variants.
 
-**Complexité.** Moyenne (4 étages).
+**Complexity.** Medium (4 stages).
+
+---

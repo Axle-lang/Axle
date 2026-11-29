@@ -1,25 +1,18 @@
-# Incohérences de l'API et de la syntaxe d'Axle — par l'exemple
+# Axle API and syntax incoherences — by example
 
-**Date** : 2026-11-05
-**Méthode** : chaque fiche est une paire de bouts de code Axle. Le premier montre
-ce que la surface **promet** (doc, mot-clé, signature), le second ce que le
-compilateur **fait**. Les résultats marqués `// →` ont été obtenus avec
-`target/debug/axle` (0.19.0-dev, f46f889) ; les autres sont lus dans la doc ou la
-signature stdlib.
-**Version longue (analyse + remédiations)** :
-[`axle-surface-syntax-review-2026-11.md`](axle-surface-syntax-review-2026-11.md).
+> Last review: 2026-11-29
 
-Légende : `// ✗` = incohérence, `// ✓` = ce qui marche déjà et qu'il faut garder,
-`// →` = résultat observé. **Dans un même bloc, chaque ligne `✗` est une
-tentative séparée** : le programme complet ne compilerait pas, c'est le point.
+**Date**: 2026-11-05
+**Method**: each card is a pair of Axle code snippets. The first shows what the surface **promises** (doc, keyword, signature), the second what the compiler **does**. The results marked `// →` were obtained with `target/debug/axle` (0.19.0-dev, f46f889); the others are read from the doc or the stdlib signature.
+**Long version (analysis + remediations)**: [`axle-surface-syntax-review-2026-11.md`](axle-surface-syntax-review-2026-11.md).
 
-> **Mise à jour du 2026-11-07.** Les fiches `API-03` à `API-08` (`own` sur `Shared`, les trois vocabulaires de `Shared`, `try_unwrap`, `downgrade` / `upgrade`, `free` mot-clé, `Shared<T[]>`) sont retirées, ainsi que `API-31` (`self` explicite : décidé, il le reste) : le code les a livrées (`share` / `unshare` / `downgrade` / `upgrade`, `new T[n]`, `drop x;`) ou le ledger les porte (`own` sur `Shared` : `§484`).
+Legend: `// ✗` = incoherence, `// ✓` = what already works and must be kept, `// →` = observed result. **In the same block, each `✗` line is a separate attempt**: the complete program would not compile, that is the point.
 
 ---
 
-## 1. Mémoire et propriété — le noyau
+## 1. Memory and ownership — the core
 
-### API-09 — `mut` n'est pas exclusif
+### API-09 — `mut` is not exclusive
 
 ```axle
 class C { pub n : i32; constructor() { self.n = 0; } }
@@ -28,26 +21,23 @@ fn f(mut a : C, mut b : C) : void { a.n = 1; b.n = 2; }
 
 fn main() : i32 {
     let c = new C();
-    f(c, c);          // ✓ deux `mut` sur le même objet
+    f(c, c);          // ✓ two `mut` on the same object
     return c.n;       // → 2
 }
 ```
 
-**Verdict ✗ (par la doc, pas par le code)** : `mut` veut dire « peut écrire »,
-pas « écriture unique ». Un lecteur venu de Rust croit à un `&mut` exclusif.
-Le code est conservateur (pas de `noalias` sans `own` seul), donc pas de
-miscompile — mais le nom ment sur son contrat.
+**Verdict ✗ (by the doc, not by the code)**: `mut` means « can write », not « unique write ». A reader coming from Rust believes in an exclusive `&mut`. The inferred `noalias` needs a sole `own`; an explicit `@noalias` annotation is the author's responsibility (`.claude/docs/memory/runtime/abi-attributes.md`), so the inferred path is not a miscompile — but the name lies about its contract.
 
-**Cible** : soit l'écrire noir sur blanc, soit nommer l'exclusivité :
+**Target**: either write it black on white, or name the exclusivity:
 
 ```axle
-fn f(unique a : C, unique b : C)   // exclusivité prouvée
-fn f(mut a : C, mut b : C)         // écriture non exclusive, documentée
+fn f(unique a : C, unique b : C)   // exclusivity proven
+fn f(mut a : C, mut b : C)         // non-exclusive write, documented
 ```
 
 ---
 
-### API-10 — Les lambdas capturent les scalaires et `Shared`, pas le reste
+### API-10 — Lambdas capture scalars and `Shared`, not the rest
 
 ```axle
 struct P { x : i32; y : i32; }
@@ -67,22 +57,21 @@ fn main() : i32 {
 }
 ```
 
-**Verdict ✗** : un callback qui capture un `struct`, une `string`, un `self` ou
-une autre closure est refusé. Les trois quarts des usages d'un callback.
+**Verdict ✗**: a callback that captures a `struct`, a `string`, a `self` or another closure is refused. Three quarters of the uses of a callback.
 
-**Cible** :
+**Target**:
 
 ```axle
-let f = () => p.x;              // struct copiable : capture par valeur
-let cb = () => self.n;          // `self` copié (struct) ou co-possédé (Shared)
-let g = move (x : i32) => buf[x];   // capture explicite d'un possédé
+let f = () => p.x;              // copyable struct: captured by value
+let cb = () => self.n;          // `self` copied (struct) or co-owned (Shared)
+let g = move (x : i32) => buf[x];   // explicit capture of an owned value
 ```
 
 ---
 
-## 2. Égalité
+## 2. Equality
 
-### API-11 — Cinq régimes pour `==`
+### API-11 — Five regimes for `==`
 
 ```axle
 enum Color { Red, Green }
@@ -92,15 +81,15 @@ struct P { pub x : i32; }
 fn main() : i32 {
     let c1 = Color::Red;
     let c2 = Color::Red;
-    if (c1 == c2) { … }            // ✓ compare le tag
+    if (c1 == c2) { … }            // ✓ compares the tag
 
     let s1 = "abc";
     let s2 = "ab" + "c";
-    if (s1 == s2) { … }            // ✓ compare le contenu
+    if (s1 == s2) { … }            // ✓ compares the content
 
     let b1 = new Box();
     let b2 = new Box();
-    if (b1 == b2) { … }            // ✓ compare l'adresse — faux pour deux boîtes vides
+    if (b1 == b2) { … }            // ✓ compares the address — false for two empty boxes
 
     let p1 = P { x: 1 };
     let p2 = P { x: 1 };
@@ -109,37 +98,35 @@ fn main() : i32 {
 }
 ```
 
-Et la classe « égale par valeur » demande un troisième chemin :
+And the « equal by value » class requires a third path:
 
 ```axle
 @derive(Eq)
 class Money { pub cents : i64; }
-if (m1.equals(m2)) { … }          // ni `==`, ni `===`
+if (m1.equals(m2)) { … }          // neither `==` nor `===`
 ```
 
-**Verdict ✗** : tag, contenu, adresse, refus, plus `equals()` — cinq règles pour
-un opérateur. `==` sur deux classes compare l'identité, ce que personne
-n'attend en lisant « égal ».
+**Verdict ✗**: tag, content, address, refusal, plus `equals()` — five rules for one operator. `==` on two classes compares identity, which no one expects when reading « equal ».
 
-**Cible** :
+**Target**:
 
 ```axle
-if (a == b) { … }    // structurel : struct champ à champ, enum tag+payload,
-                     // class → @derive(Eq) ou erreur
-if (a is b) { … }    // identité référentielle, classes/handles seulement
+if (a == b) { … }    // structural: struct field by field, enum tag+payload,
+                     // class → @derive(Eq) or an error
+if (a === b) { … }   // referential identity, classes/handles only (`===`, ledger §582)
 ```
 
 ---
 
-### API-12 — `==` convertit en silence
+### API-12 — `==` converts silently
 
 ```axle
 fn main() : i32 {
     let n : i64 = 1;
     let m : i32 = 2;
 
-    if (n == m) { … }          // ✓ compile : widening silencieux
-    if (n == (m as i64)) { … } // la même chose, mais écrite
+    if (n == m) { … }          // ✓ compiles: silent widening
+    if (n == (m as i64)) { … } // the same thing, but written out
     return 0;
 }
 ```
@@ -148,55 +135,26 @@ fn main() : i32 {
 fn main() : i32 {
     let a : u32 = 1;
     let b : i32 = 1;
-    let c = a + b;             // ✗ E0037 — signed/unsigned ne se mélangent pas
+    let c = a + b;             // ✗ E0037 — signed and unsigned do not mix
     return 0;
 }
 ```
 
-**Verdict ✗** : l'arithmétique exige un cast explicite, l'égalité non. Deux
-disciplines pour la même question (« ces deux valeurs sont-elles comparables ? »).
+**Verdict ✗**: arithmetic requires an explicit cast, equality does not. Two disciplines for the same question (« are these two values comparable? »).
 
-**Cible** : même type statique, littéraux adaptables.
+**Target**: same static type, adaptable literals.
 
 ```axle
 if (n == m) { … }             // E0772
 if (n == (m as i64)) { … }    // ✓
-if (n == 0) { … }             // ✓ le littéral s'adapte
+if (n == 0) { … }             // ✓ the literal adapts
 ```
 
 ---
 
-### API-13 — `===` ne fait rien de plus que `==`, sauf refuser le widening
+## 3. Failure and absence
 
-```axle
-fn main() : i32 {
-    let a = "xy";
-    let b = "x" + "y";
-    if (a === b) { … }        // ✓ contenu — exactement comme `==`
-
-    let n : i64 = 1;
-    let m : i32 = 1;
-    if (n === m) { … }        // ✗ E0772 — le seul effet de `===`
-    return 0;
-}
-```
-
-**Verdict ✗** : `===` n'est pas l'identité (sur une string c'est le contenu, sur
-un objet c'est l'adresse, comme `==`). Son unique apport est un refus de
-conversion — ce que `==` devrait faire.
-
-**Cible** : supprimer `===`, déplacer la règle sur `==`, et nommer l'identité :
-
-```axle
-if (a == b) { … }    // structurel, sans conversion
-if (a is b) { … }    // même objet
-```
-
----
-
-## 3. Échec et absence
-
-### API-14 — Quatre protocoles pour un même index hors-bornes
+### API-14 — Four protocols for one out-of-bounds index
 
 ```axle
 use std::collections::ArrayList;
@@ -205,51 +163,48 @@ fn main() : i32 {
     let xs : ArrayList<i32> = new ArrayList<i32>();
     xs.add(10);
 
-    let a = xs[3];            // → abort du processus, non rattrapable
+    let a = xs[3];            // → process abort, uncatchable
     let b = xs.get(3);        // → null
-    let c = xs.set(3, 7);     // → false, rien n'est écrit
+    let c = xs.set(3, 7);     // → false, nothing is written
     let d = xs.removeAt(3);   // → throw IndexOutOfBoundsException (checked)
     return 0;
 }
 ```
 
-**Verdict ✗** : la même condition traverse la bibliothèque par quatre canaux.
-L'opérateur `[]` abort, `removeAt` lève : le même index a deux comportements
-selon l'orthographe.
+**Verdict ✗**: the same condition crosses the library through four channels. The `[]` operator aborts, `removeAt` throws: the same index has two behaviours depending on the spelling.
 
-**Cible** — un canal par intention :
+**Target** — one channel per intention:
 
 ```axle
-let x = xs.get(10);        // lecture : T | null
-let ok = xs.set(10, v);    // écriture : bool
-let rm = xs.removeAt(10);  // retrait : T | null
-let y = xs[10];            // abort : bug de programme, documenté
-let z = xs.at(10);         // checked : T ! IndexOutOfBoundsException
+let x = xs.get(10);        // read: T | null
+let ok = xs.set(10, v);    // write: bool
+let rm = xs.removeAt(10);  // removal: T | null
+let y = xs[10];            // abort: program bug, documented
+let z = xs.at(10);         // checked: T ! IndexOutOfBoundsException
 ```
 
 ---
 
-### API-15 — La valeur d'un `catch`-expression dépend d'un point-virgule
+### API-15 — The value of a `catch` expression depends on a semicolon
 
 ```axle
 fn parse(t : string) : Config ! ParseException { … }
 
 fn main() : i32 {
     let cfg = parse(text) catch e {
-        defaultConfig();       // ✓ valeur du handler (point-virgule)
+        defaultConfig();       // ✓ handler value (semicolon)
     };
 
     let v = parse(text) catch e {
-        println("boom");       // ✗ E0001 — handler sans valeur ni sortie
+        println("boom");       // ✗ E0001 — handler with neither a value nor an exit
     };
     return 0;
 }
 ```
 
-**Verdict ✗** : un `;` change le sens (instruction vs expression), et le
-diagnostic est le fourre-tout E0001.
+**Verdict ✗**: a `;` changes the meaning (statement vs expression), and the diagnostic is the catch-all E0001.
 
-**Cible** — handler = bloc-expression, comme un corps de `match` :
+**Target** — the handler is a block-expression, like a match body:
 
 ```axle
 let cfg = parse(text) catch e { defaultConfig() };
@@ -258,7 +213,7 @@ let v   = parse(text) catch e { fallback };
 
 ---
 
-### API-16 — `throw NotFound(path)` oui, `throw new NotFound(path)` non
+### API-16 — `throw NotFound(path)` yes, `throw new NotFound(path)` no
 
 ```axle
 class Config { constructor(name : string) { } }
@@ -269,83 +224,54 @@ exception NotFound {
 }
 
 fn main() : i32 {
-    let c = new Config("x");        // ✓ une classe se construit avec `new`
-    throw NotFound("a.txt");        // ✓ une exception se construit sans `new`
+    let c = new Config("x");        // ✓ a class is built with new
+    throw NotFound("a.txt");        // ✓ an exception is built without new
 
     throw new NotFound("a.txt");    // ✗ E0001 — redundant `new` in throw position
 }
 ```
 
-**Verdict ✗** : deux grammaires de construction pour des corps identiques, selon
-la position d'usage. Un lecteur venu de Java/C#/TS désapprend `new`.
+**Verdict ✗**: two construction grammars for identical bodies, depending on the position of use. A reader coming from Java/C#/TS unlearns `new`.
 
-**Cible** : `throw` prend une expression ; `new` reste admis partout.
+**Target**: `throw` takes an expression; `new` remains accepted everywhere.
 
 ```axle
 let e = new NotFound("a.txt");
 throw e;
-throw new NotFound("a.txt");    // ✓ sucre accepté
+throw new NotFound("a.txt");    // ✓ accepted sugar
 ```
 
 ---
 
-### API-17 — `panicMsg` ne peut pas occuper une place de valeur
+### API-17 — `panicMsg` cannot occupy a value position
 
 ```axle
 use std::ffi::runtime::panicMsg;
 
 fn f(x : i32 | null) : i32 {
     if (x == null) {
-        panicMsg("null");       // type `void` — le flux ne sait pas que la branche meurt
+        panicMsg("null");       // type `void` — the flow does not know that the branch dies
     }
-    return x.value;             // ✓ compile, mais sans narrowing
+    return x.value;             // ✓ compiles, but without narrowing
 }
 ```
 
-**Verdict ✗** : il n'existe pas de type `Never` ; le seul abort du langage ne
-narrow pas et ne remplit aucun slot.
+**Verdict ✗**: there is no `Never` type; the language's only abort narrows nothing and fills no slot.
 
-**Cible** :
+**Status**: a wrapper function that calls `panicMsg` does not end its caller's path: the `never_returning_call` tests pin that case as not stamped, because the wrapper's body is unknown while its callers are lowered (ledger §472). The narrowing of a direct call is not re-verified here.
+
+**Target**:
 
 ```axle
 fn f(x : i32 | null) : i32 {
-    if (x == null) { panic("null"); }   // Never : branche non retournante
-    return x.value;                      // narrowing appliqué
+    if (x == null) { panic("null"); }   // Never: non-returning branch
+    return x.value;                      // narrowing applied
 }
 ```
 
 ---
 
-### API-18 — La division flottante par zéro abort, contre IEEE
-
-```axle
-fn main() : i32 {
-    let x : f64 = 0.0;
-    let w : f64 = 1.0 / x;      // → "axle: float division: divisor is zero", exit 1
-    return 0;
-}
-```
-
-```axle
-// docs/src/language/tour.md:185
-// "f32 / f64 — IEEE-754 floats"
-```
-
-**Verdict ✗** : un `f64` qui se dit IEEE ne produit ni `Inf` ni `NaN`. Le
-filtrage numérique (`1/x`, inversion de matrice, pondération) devient un
-terrain d'aborts, et chaque division doit être gardée — ce qui casse la
-vectorisation.
-
-**Cible** : abort pour les entiers, IEEE pour les flottants.
-
-```axle
-let q : i32 = a / 0;        // E0019 / abort runtime
-let w : f64 = x / 0.0;      // +Inf / -Inf / NaN
-```
-
----
-
-### API-19 — `Thread.join()` lève une exception checked sur le chemin heureux
+### API-19 — `Thread.join()` raises a checked exception on the happy path
 
 ```axle
 use std::concurrent::Thread;
@@ -359,18 +285,15 @@ fn main() : i32 {
 }
 ```
 
-**Verdict ✗** : l'usage normal d'un handle valide oblige à déclarer
-`! IllegalStateException` ou à envelopper dans un `try`. Une attente qui réussit
-ne devrait pas être un échec déclaré.
+**Verdict ✗**: normal use of a valid handle forces one to declare `! IllegalStateException` or wrap it in a `try`. A wait that succeeds should not be a declared failure.
 
-**Cible** : `join` infaillible sur un handle valide ; le throw réservé au
-double-join, avec un type d'erreur distinct.
+**Target**: `join` infallible on a valid handle; the throw reserved for a double join, with a distinct error type.
 
 ---
 
-## 4. Flux de contrôle
+## 4. Control flow
 
-### API-20 — `if` est une instruction, `match` et `?:` sont des expressions
+### API-20 — `if` is a statement, `match` and `?:` are expressions
 
 ```axle
 fn main() : i32 {
@@ -386,10 +309,9 @@ fn main() : i32 {
 }
 ```
 
-**Verdict ✗** : trois constructions de choix voisines, deux expressions et une
-instruction. Le `?:` imbriqué est le seul recours pour choisir une valeur.
+**Verdict ✗**: three neighbouring constructs for choice, two expressions and one statement. The nested `?:` is the only recourse for choosing a value.
 
-**Cible** : `if` expression, branches de type commun.
+**Target**: `if` expression, branches of a common type.
 
 ```axle
 let level = if (lum > 0.5) { 7 } else { 3 };
@@ -397,7 +319,7 @@ let level = if (lum > 0.5) { 7 } else { 3 };
 
 ---
 
-### API-21 — `for…of` refuse une string et un range nommé
+### API-21 — `for…of` refuses a string and a named range
 
 ```axle
 fn main() : i32 {
@@ -407,24 +329,23 @@ fn main() : i32 {
     for (c of s) { … }       // ✗ E0517 — string is not iterable
     for (i of r) { … }       // ✗ E0517 — range must be written in the header
     for (i of 0..3) { … }    // ✓
-    for (c of "abc") { … }   // ✗ E0517 — même littéral string
+    for (c of "abc") { … }   // ✗ E0517 — the same string literal
     return 0;
 }
 ```
 
-**Verdict ✗** : « ranges are first-class values », mais un range nommé n'est
-pas itérable ; une string n'est jamais itérable, même pour lire des caractères.
+**Verdict ✗**: « ranges are first-class values », but a named range is not iterable; a string is never iterable, even to read characters.
 
-**Cible** :
+**Target**:
 
 ```axle
-for (c of s) { … }       // char, ordre des codepoints
-for (i of r) { … }       // un range est une valeur, donc itérable
+for (c of s) { … }       // char, in code-point order
+for (i of r) { … }       // a range is a value, hence iterable
 ```
 
 ---
 
-### API-23 — Pas de label, donc un drapeau pour sortir de deux boucles
+### API-23 — No label, so a flag to leave two loops
 
 ```axle
 fn main() : i32 {
@@ -436,7 +357,7 @@ fn main() : i32 {
         if (found) { break; }
     }
 
-    outer: for (r of rows) {          // ✗ PARSE — labels inexistants
+    outer: for (r of rows) {          // ✗ PARSE — no such labels
         for (c of r.cells) {
             if (c.id == needle) { break outer; }
         }
@@ -445,10 +366,9 @@ fn main() : i32 {
 }
 ```
 
-**Verdict ✗** : un état mutable, deux tests et un lecteur qui reconstitue
-l'intention, pour une construction standard depuis Java 1995.
+**Verdict ✗**: a mutable state, two tests and a reader who reconstructs the intent, for a standard construct since Java 1995.
 
-**Cible** : labels optionnels.
+**Target**: optional labels.
 
 ```axle
 outer: for (r of rows) {
@@ -460,128 +380,77 @@ outer: for (r of rows) {
 
 ---
 
-### API-24 — Deux orthographes de chaque tête de contrôle, une seule documentée
+### API-24 — Two spellings of each control head, only one documented
 
 ```axle
 fn main() : i32 {
     if (1 < 2) { … }        // ✓
-    if 1 < 2 { … }          // ✓ aussi
+    if 1 < 2 { … }          // ✓ too
     while (true) { break; } // ✓
-    while true { break; }   // ✓ aussi
+    while true { break; }   // ✓ too
     match (1) { _ => 0 };   // ✓
-    match 1 { _ => 0 };     // ✓ aussi
+    match 1 { _ => 0 };     // ✓ too
     return 0;
 }
 ```
 
-`axle fmt` normalise :
+`axle fmt` normalises:
 
 ```text
 if 1 < 2 { … }      →  if (1 < 2) { … }
 for i of 0..3 { … } →  for (i of 0..3) { … }
 ```
 
-**Verdict ✗ (cohérence, pas bug)** : le parseur accepte deux grammaires, le
-formateur en choisit une, la doc n'en montre qu'une. Le langage a deux
-orthographes ; l'outillage en cache une.
+**Verdict ✗ (coherence, not bug)**: the parser accepts two grammars, the formatter chooses one, the doc shows only one. The language has two spellings; the tooling hides one.
 
-**Cible** : une seule forme acceptée par le parseur — parenthèses sur
-`if`/`while`/`for…of`, aucune sur `match`.
+**Target**: a single form accepted by the parser — parentheses on `if`/`while`/`for…of`, none on `match`.
 
 ---
 
-## 5. Déclarations et types
+## 5. Declarations and types
 
-### API-26 — Trois évaluateurs de constantes
-
-```axle
-const MAX : i32 = 1000;        // ✓ littéral
-const PAGE : i32 = 2 * 8;      // ✗ E0720 — opérateur refusé
-
-struct Grid { size : i32 = 2 * 8; }    // ✓ opérateur accepté
-class Buf  { cap  : i32 = 2 * 8; }     // ✓ tout est accepté
-```
-
-**Verdict ✗** : la même expression est constante pour un défaut de `struct`,
-pas pour un `const`. Le cas « négation seule » (`-5`) existe parce que
-l'évaluateur refuse les opérateurs unaires.
-
-**Cible** : un évaluateur unique (littéraux, opérateurs purs, chemins `::`) pour
-`const`, `static`, défauts de struct et de classe.
-
-```axle
-const MAX : i32 = 1000;
-const PAGE : i32 = 2 * 8;
-const NEG : i32 = 0 - 5;
-struct Grid { size : i32 = PAGE; }
-```
-
----
-
-### API-27 — `type X = Y` n'est pas un alias
+### API-27 — `type X = Y` is not an alias
 
 ```axle
 type UserId = i64;
 
 fn main() : i32 {
-    let u : UserId = 4;        // ✗ E0001 — le littéral est i32, UserId est distinct
-    let n : i64 = u;           // ✗ E0001 — UserId n'est pas i64
+    let u : UserId = 4;        // ✗ E0001 — the literal is i32, UserId is distinct
+    let n : i64 = u;           // ✗ E0001 — UserId is not i64
     return 0;
 }
 ```
 
-**Verdict ✗** : le mot `type` et la doc disent « alias » ; le compilateur crée
-un `TypeId` distinct et un wrapper d'un champ. C'est un `newtype` qui s'ignore.
+**Verdict ✗**: the word `type` and the doc say « alias »; the compiler creates a distinct `TypeId` and a one-field wrapper. It is a `newtype` that ignores itself.
 
-**Cible** : nommer les deux notions.
+**Target**: name the two notions.
 
 ```axle
-type UserId = i64;             // alias transparent, zéro TypeId
-newtype UserId = i64;          // type nominal, conversions explicites
+type UserId = i64;             // transparent alias, zero TypeId
+newtype UserId = i64;          // nominal type, explicit conversions
 ```
 
 ---
 
-### API-28 — Le backing d'un enum vit dans la liste des supertypes
-
-```axle
-enum Level : i8, Area { Low, High }    // ✓ parse : i8 = backing, Area = trait
-class Sprite : Node, Renderable { … }  // Node = base, le reste = traits
-exception ConfigError : AppError { … } // AppError = base
-```
-
-**Verdict ✗** : la même position change de nature selon le mot-clé. Un outil
-doit connaître la déclaration pour lire la liste.
-
-**Cible** : le backing dans le nom.
-
-```axle
-enum Level(i8) : Area { Low, High }
-class Sprite : Node, Renderable { … }
-```
-
----
-
-### API-29 — `@derive` manque exactement là où le boilerplate est
+### API-29 — `@derive` is missing exactly where the boilerplate is
 
 ```axle
 @derive(Eq, ToString)
 class Tag { id : i32; }          // ✓
 
 @derive(Eq)
-struct Point { x : i32; y : i32; }   // ✗ E0012 — @derive does not apply to a struct
+struct Point { x : i32; y : i32; }   // ✓ accepted (`derive/value.rs`)
 
 @derive(Eq)
-enum Shape { Circle(i32), Rect(i32, i32) }   // ✗ E0012
+enum Shape { Circle(i32), Rect(i32, i32) }   // ✓ accepted
 
 @derive(Eq)
 class Box<T> { v : T; }          // ✗ parse — @derive is not supported on a generic class
 ```
 
-**Verdict ✗** : le boilerplate que `@derive` existe pour tuer est préservé sur
-les types de données (struct, enum) et les génériques.
+**Verdict ✗ (partly)**: `Eq` and `Hashable` are accepted on `struct` and `enum`. The boilerplate remains on generic classes, on `Ord` and `ToString` for value types, and on `Clone` for enums (`docs/src/language/enums.md`).
 
-**Cible** :
+**Target**:
 
 ```axle
 @derive(Eq, Ord, ToString)
@@ -593,7 +462,7 @@ enum Shape { Circle(i32), Rect(i32, i32) }
 
 ---
 
-### API-30 — Impossible d'écrire un AST, un JSON ou un arbre de décision
+### API-30 — Impossible to write an AST, a JSON or a decision tree
 
 ```axle
 enum Expr {
@@ -603,61 +472,55 @@ enum Expr {
 }
 ```
 
-**Verdict ✗** : le langage vend le `match` exhaustif, puis refuse la structure
-qui le justifie. Le contournement est `Shared<Expr>` partout, avec refcount et
-allocation par nœud.
+**Verdict ✗**: the language sells the exhaustive `match`, then refuses the structure that justifies it. The workaround is `Shared<Expr>` everywhere, with refcount and an allocation per node.
 
-**Cible** : boxage automatique des payloads non inline.
+**Target**: automatic boxing of non-inline payloads.
 
 ```axle
 enum Expr {
     Num(f64),
-    Add(Expr, Expr),      // boxé par le compilateur
-    Pair(Point),          // inline si petite
+    Add(Expr, Expr),      // boxed by the compiler
+    Pair(Point),          // inline if small
 }
 ```
 
 ---
 
-### API-32 — Variante nue dans un `match`, qualifiée partout ailleurs
+### API-32 — Bare variant in a `match`, qualified everywhere else
 
 ```axle
 enum Shape { Circle(i32), Rect(i32, i32), Empty }
 
 fn main() : i32 {
-    let s = Shape::Circle(5);        // dehors : `Shape::` obligatoire
+    let s = Shape::Circle(5);        // outside: `Shape::` required
 
     return match s {
-        Circle(r) => r,              // dedans : nu autorisé
+        Circle(r) => r,              // inside: bare form allowed
         Rect(w, h) => w * h,
         Empty => 0,
     };
 }
 ```
 
-**Verdict ✗ (mineur)** : la même variante s'écrit de deux façons selon la
-position. Une résolution par type attendu marcherait aussi bien dehors
-(`let s : Shape = .Circle(5)`).
+**Verdict ✗ (minor)**: the same variant is written in two ways depending on the position. A resolution by expected type would work outside as well (`let s : Shape = .Circle(5)`).
 
 ---
 
 ## 6. Modules, annotations, diagnostics
 
-### API-33 — Un import dépend de l'unicité globale du dernier segment
+### API-33 — An import depends on the global uniqueness of the last segment
 
 ```axle
-use std::math;            // ✓ tant que `math` est unique dans la stdlib
-use std::numeric::math;   // ✓ stable par construction, mais jamais montré
+use std::math;            // ✓ as long as `math` is unique in the stdlib
+use std::numeric::math;   // ✓ stable by construction, but never shown
 
-// demain, un second module `math` dans une dépendance :
-use std::math;            // ✗ E0014 — undefined, sans qu'aucune ligne locale n'ait changé
+// tomorrow, a second `math` module in a dependency:
+use std::math;            // ✗ E0014 — undefined, although no local line has changed
 ```
 
-**Verdict ✗** : la validité d'un `use` dépend de l'état global de la
-bibliothèque. C'est la non-localité que le système de modules existe pour
-empêcher.
+**Verdict ✗**: the validity of a `use` depends on the global state of the library. It is the non-locality that the module system exists to prevent.
 
-**Cible** : chemin entier uniquement.
+**Target**: full path only.
 
 ```axle
 use std::numeric::math;
@@ -665,18 +528,17 @@ use std::numeric::math;
 
 ---
 
-### API-34 — Trois grammaires d'arguments pour un même `@`
+### API-34 — Three argument grammars for the same `@`
 
 ```axle
-@derive(Eq, ToString)         // positionnel
-@vectorize(width: 4)          // nommé, deux-points
-@link(symbol = "write")       // nommé, égal
+@derive(Eq, ToString)         // positional
+@vectorize(width: 4)          // named, colon
+@link(symbol = "write")       // named, equals
 ```
 
-**Verdict ✗** : trois mini-grammaires pour le même rôle, documentées sur trois
-pages. Le lecteur doit reconnaître les trois.
+**Verdict ✗**: three mini-grammars for the same role, documented on three pages. The reader must recognise all three.
 
-**Cible** : positionnel pour les ensembles, `key: value` partout ailleurs.
+**Target**: positional for sets, `key: value` everywhere else.
 
 ```axle
 @derive(Eq, ToString)
@@ -686,39 +548,36 @@ pages. Le lecteur doit reconnaître les trois.
 
 ---
 
-### API-35 — `E0001` pour huit diagnostics différents
+### API-35 — `E0001` for eight different diagnostics
 
 ```axle
 match c { SPACE => 1 }             // E0001 — non-exhaustive
-enum E { P(S) }                    // E0001 — payload struct refusé
-match c { 'a'..9 => 1 }            // E0001 — bornes de natures mixtes
-let x = parse(t) catch e { print("x"); }   // E0001 — handler sans valeur
+enum E { P(S) }                    // E0001 — struct payload refused
+match c { 'a'..9 => 1 }            // E0001 — bounds of mixed kinds
+let x = parse(t) catch e { print("x"); }   // E0001 — handler without a value
 ```
 
-**Verdict ✗** : chercher `E0001` ne mène à rien d'unique ; un éditeur ne peut
-pas associer d'aide stable, une équipe ne peut pas citer un diagnostic.
+**Verdict ✗**: searching for `E0001` leads to nothing unique; an editor cannot attach a stable help, a team cannot cite a diagnostic.
 
-**Cible** : un code par diagnostic (le format `E0501-use-after-move` est déjà
-la preuve que c'est faisable).
+**Target**: one code per diagnostic (the format `E0501-use-after-move` is already the proof that it is feasible).
 
 ---
 
-### API-36 — Trois séparateurs pour le même « ou »
+### API-36 — Three separators for the same « or »
 
 ```axle
-fn load() : Config ! IOException, ParseException { … }   // erreur : virgule
+fn load() : Config ! IOException, ParseException { … }   // error: comma
 
 try {
     load();
-} catch e : IOException | ParseException { … }           // union : pipe
+} catch e : IOException | ParseException { … }           // union: pipe
 
-let v : Config | null;                                    // absence : pipe
+let v : Config | null;                                    // absence: pipe
 ```
 
-**Verdict ✗** : `!` sépare par virgule, `catch` et `| null` par pipe. Trois
-listes de types, deux ponctuations, aucune règle.
+**Verdict ✗**: `!` separates by comma, `catch` and `| null` by pipe. Three type lists, two punctuations, no rule.
 
-**Cible** : le pipe partout.
+**Target**: the pipe everywhere.
 
 ```axle
 fn load() : Config ! IOException | ParseException { … }
@@ -726,16 +585,15 @@ fn load() : Config ! IOException | ParseException { … }
 
 ---
 
-### API-37 — `let` déstructure un tuple, `match` refuse le même tuple
+### API-37 — `let` destructures a tuple, `match` refuses the same tuple
 
-Le problème n'est pas `let` : c'est que **`let` et `match` n'ont pas la même
-grammaire de motif**, alors que les deux déstructurent une valeur.
+The problem is not `let`: it is that **`let` and `match` do not have the same pattern grammar**, although both destructure a value.
 
 ```axle
 fn main() : i32 {
     let pair = (1, 2);
 
-    let (a, b) = pair;           // ✓ `let` sait déstructurer un tuple
+    let (a, b) = pair;           // ✓ `let` can destructure a tuple
     return a + b;
 
     return match pair {          // ✗ PARSE — Expected pattern, found `(`
@@ -744,11 +602,11 @@ fn main() : i32 {
 }
 ```
 
-Ce que ça interdit, concrètement — brancher sur deux valeurs à la fois :
+What it forbids, concretely — branching on two values at once:
 
 ```axle
 fn quadrant(x : i32, y : i32) : string {
-    return match (x, y) {        // ✗ ne parse pas
+    return match (x, y) {        // ✗ does not parse
         (0, 0) => "origin",
         (_, 0) => "x-axis",
         (0, _) => "y-axis",
@@ -756,10 +614,10 @@ fn quadrant(x : i32, y : i32) : string {
     };
 }
 
-// aujourd'hui : une cascade de if, ou deux match imbriqués
+// today: a cascade of `if`s, or two nested `match`es
 ```
 
-Et le même motif dépend du mot-clé de déclaration :
+And the same pattern depends on the declaration keyword:
 
 ```axle
 struct P { x : i32; y : i32; }
@@ -777,20 +635,11 @@ fn main() : i32 {
 }
 ```
 
-**Pourquoi E0776** : le lowering d'un motif de struct lit les champs **à travers
-un pointeur**. Une classe en est un ; un `struct` valeur est inline, donc il
-faudrait lire les créneaux sur place (ou copier la valeur). C'est un manque
-d'implémentation, pas une impossibilité sémantique — et le message expose la
-raison interne (« no pointer ») au lieu de dire quoi faire.
+**Why E0776**: the lowering of a struct pattern reads the fields **through a pointer**. A class is one; a value `struct` is inline, so the slots would have to be read in place (or the value copied). It is an implementation gap, not a semantic impossibility — and the message exposes the internal reason (« no pointer ») instead of saying what to do.
 
-**Pourquoi c'est un problème** : `match` est vendu comme le choix exhaustif.
-Un tuple et un struct sont les formes de données quotidiennes. Aujourd'hui,
-`let` déstructure les tuples (sans branches ni exhaustivité), `match`
-déstructure les classes et les enums, et aucun des deux ne couvre les deux.
-On ne peut donc pas écrire le `match` à quatre cas qui est le cas d'école.
+**Why it is a problem**: `match` is sold as the exhaustive choice. A tuple and a struct are the everyday data shapes. Today, `let` destructures tuples (without branches or exhaustiveness), `match` destructures classes and enums, and neither covers both. One therefore cannot write the four-case `match` that is the textbook example.
 
-**Cible** — exigence confirmée : le motif de tuple doit fonctionner, et un
-`struct` valeur doit se déstructurer comme une classe.
+**Target** — requirement confirmed: the tuple pattern must work, and a value `struct` must destructure like a class.
 
 ```axle
 fn quadrant(x : i32, y : i32) : string {
@@ -812,67 +661,64 @@ fn origin(p : P) : bool {
 
 ---
 
-## 7. API de la bibliothèque standard
+## 7. Standard library API
 
-### API-38 — `length` est une propriété, `size` une méthode
+### API-38 — `length` is a property, `size` a method
 
 ```axle
 use std::collections::ArrayList;
 
 fn main() : i32 {
     let s = "abc";
-    let n = s.length;              // propriété
+    let n = s.length;              // property
 
     let xs : ArrayList<i32> = new ArrayList<i32>();
-    let m = xs.size();             // méthode
+    let m = xs.size();             // method
 
     return n + m;
 }
 ```
 
-**Verdict ✗** : la règle annoncée (« méthodes OO, `size()` not `len` ») est
-contredite par la string, sans justification dans la doc utilisateur.
+**Verdict ✗**: the announced rule (« OO methods, `size()` not `len` ») is contradicted by strings, without justification in the user doc.
 
-**Cible** : une règle unique — propriété pour un état stocké, méthode pour un
-calcul — et l'appliquer aux deux.
+**Target**: one rule — property for stored state, method for a computation — and apply it to both.
 
 ---
 
-### API-39 — Quatre niveaux pour « écrire »
+### API-39 — Four levels for « write »
 
 ```axle
 fn main() : i32 {
-    print("a");                    // builtin préimporté
-    println("b");                  // builtin préimporté
-    Console::print("c");           // classe du runtime
-    Console::println("d");         // classe du runtime
+    print("a");                    // pre-imported builtin
+    println("b");                  // pre-imported builtin
+    Console::print("c");           // runtime class
+    Console::println("d");         // runtime class
 
     let w = new PrintWriter(stream);
-    w.print("e");                  // méthode de flux
+    w.print("e");                  // stream method
     return 0;
 }
 ```
 
-**Verdict ✗** : le même verbe à quatre niveaux, sans règle de choix. Un débutant
-ne sait pas lequel est « le bon ».
+**Verdict ✗**: the same verb at four levels, without a rule for choosing. A beginner does not know which one is « the right one ».
 
-**Cible** : un point d'entrée par intention.
+**Target**: one entry point per intention.
 
 ```axle
-println("hi");                 // console, cas courant
-Console.errorln("boom");       // erreur
-w.println("hi");               // flux
+println("hi");                 // console, common case
+Console.errorln("boom");       // error
+w.println("hi");               // stream
 ```
 
 ---
 
-### API-40 — `Thread` n'est pas dans le prélude, `Future` si
+### API-40 — `Thread` is not in the prelude, `Future` is
 
 ```axle
 fn work() : i32 { return 1; }
 
 fn main() : i32 {
-    let f : Future<i32> = spawn work();   // ✓ type du langage, aucun import
+    let f : Future<i32> = spawn work();   // ✓ language type, no import
     let r = await f;
 
     let t : Thread = Thread::run(work);   // ✗ E0002 — `Thread` is not in scope
@@ -880,42 +726,37 @@ fn main() : i32 {
 }
 ```
 
-**Verdict ✗** : deux types de la même famille de concurrence, deux statuts de
-préimport.
+**Verdict ✗**: two types of the same concurrency family, two pre-import statuses.
 
-**Cible** : `Future`, `Shared`, `Weak`, `Thread` ensemble, au prélude.
+**Target**: `Future`, `Shared`, `Weak`, `Thread` together, in the prelude.
 
 ---
 
-### API-41 — Les mutations ne retournent jamais la même chose
+### API-41 — Mutations never return the same thing
 
 ```axle
 use std::collections::{ArrayList, HashMap};
 
 fn main() : i32 ! IndexOutOfBoundsException {
     let mut xs : ArrayList<i32> = new ArrayList<i32>();
-    let a = xs.add(1);        // bool — et toujours true
-    let b = xs.set(0, 2);     // bool — false si hors-bornes
+    let a = xs.add(1);        // bool — and always true
+    let b = xs.set(0, 2);     // bool — false if out of bounds
     let c = xs.pop();         // i32 | null
     let d = xs.removeAt(0);   // i32 ! IndexOutOfBoundsException
 
     let mut m : HashMap<string, i32> = new HashMap<string, i32>();
-    m.put("k", 1);            // void — rien à inspecter
+    m.put("k", 1);            // void — nothing to inspect
     return 0;
 }
 ```
 
-**Verdict ✗** : `add` retourne un bool qui ne peut pas être faux, `put` ne
-retourne rien, `pop` un nullable, `removeAt` une exception. Quatre conventions
-pour des mutations de conteneur.
+**Verdict ✗**: `add` returns a bool that cannot be false, `put` returns nothing, `pop` a nullable, `removeAt` an exception. Four conventions for container mutations.
 
-**Cible** : une règle — `add`/`put` retournent `void` (ils ne peuvent pas
-échouer), `set` un bool (il peut rater), `pop`/`removeAt` un nullable, et
-l'accès vérifié qui lève s'appelle `at`/`removeAtChecked`.
+**Target**: one rule — `add`/`put` return `void` (they cannot fail), `set` a bool (it can miss), `pop`/`removeAt` a nullable, and the checked access that throws is called `at`/`removeAtChecked`.
 
 ---
 
-### API-42 — Deux façons de fournir un défaut
+### API-42 — Two ways to supply a default
 
 ```axle
 use std::collections::HashMap;
@@ -924,40 +765,58 @@ fn main() : i32 {
     let m : HashMap<string, i32> = new HashMap<string, i32>();
 
     let a = m.get("k") ?? 0;              // ✓
-    let b = m.getOrDefault("k", 0);       // ✓ la même chose
+    let b = m.getOrDefault("k", 0);       // ✓ the same thing
     return a + b;
 }
 ```
 
-**Verdict ✗ (mineur)** : `??` et `getOrDefault` coexistent sur chaque lecture.
-Deux API pour une intention, donc deux styles dans une base.
+**Verdict ✗ (minor)**: `??` and `getOrDefault` coexist on every read. Two APIs for one intention, hence two styles in one codebase.
 
-**Cible** : garder `get` + `??`, retirer `getOrDefault` (ou l'inverse, mais un
-seul).
+**Target**: keep `get` + `??`, remove `getOrDefault` (or the reverse, but only one).
 
 ---
 
-### API-43 — Une méthode qui échoue, un opérateur qui abort, une méthode qui rend null
+### API-43 — One method fails, one operator aborts, one method returns null
 
 ```axle
 fn main() : i32 {
     let s = "12x";
-    let n = s.toI32();        // ✗ throw ParseException (checked ; exige try ou `!`)
+    let n = s.toI32();        // ✗ throws ParseException (checked; requires a try or a `!`)
     let m = "12".toI32();     // ✓ 12
 
     let neg : f64 = -1.0;
-    let r = neg.sqrt();       // → NaN, pas d'exception
+    let r = neg.sqrt();       // → NaN, no exception
     return 0;
 }
 ```
 
-**Verdict ✓/✗** : `toI32` est checked, `sqrt` rend NaN, `get` rend null,
-`removeAt` lève. Chaque famille a choisi son canal — mais rien ne dit lequel
-s'applique sans lire la signature. La règle « absence = nullable, bug = abort,
-condition récupérable = `!` » doit être écrite et appliquée.
+**Verdict ✓/✗**: `toI32` is checked, `sqrt` returns NaN, `get` returns null, `removeAt` throws. Each family chose its channel — but nothing says which applies without reading the signature. The rule « absence = nullable, bug = abort, recoverable condition = `!` » must be written down and applied.
 
 ---
 
----
+> **The target memory contract** (formerly §8 and §9 of this file) now lives in [`proposals/memory/ownership-contract.md`](../proposals/memory/ownership-contract.md), with what has been delivered.
 
-> **Le contrat mémoire cible** (ex-§8 et §9 de ce fichier) vit désormais dans [`proposals/memory/ownership-contract.md`](../proposals/memory/ownership-contract.md), avec ce qui en est livré.
+## Limits / Uncabled
+
+| Item | State | Where it would plug in | Ledger |
+|---|---|---|---|
+| `mut` is not exclusive; the name reads as Rust's `&mut` (API-09) | Not started | parameter prefixes, ownership facts | §1007 |
+| Lambdas capture scalars and `Shared` only (API-10) | Not started | lambda capture | §3.5 |
+| Four `==` regimes; `==` converts silently (API-11, API-12) | Not started | binary comparison lowering | §582 |
+| Four failure channels; mutation return conventions; `??` against `getOrDefault` (API-14, API-41, API-42, API-43) | Not started | stdlib collections and conversions | §1004 |
+| `catch` handler value depends on a `;` (API-15) | Not started | expression parser | §1005 |
+| `throw new` refused; bare variants; two spellings of heads; three separators; three `@` grammars (API-16, API-24, API-32, API-34, API-36) | Not started | parser and formatter | §1005 |
+| Type alias not transparent (API-27) | Not started | type alias lowering | §1002 |
+| `@derive` on generic classes; `Ord`, `ToString` and `Clone` on value types (API-29) | Not finished | derive rules | §1003 |
+| Recursive payloads of enums (API-30) | Not started | enum layout | §78 |
+| Value-carrying `if` (API-20) | Not started | parser, `drop_insertion` tail-store | §71 |
+| Iteration over strings and named ranges (API-21) | Not started | `for…of` lowering | §230 |
+| Loop labels (API-23) | Not started | `StatementKind::Break`, HIR, LLVM labels | §251 |
+| `Never` and `panicMsg` in a value position (API-17) | Not started | the type system | §472 |
+| Tuple and struct patterns in `match` (API-37) | Not started | pattern model; struct pattern lowering (E0776) | §112 (features.md item 483) |
+| `length` property versus `size()` (API-38) | Not started | builtin properties, collections | §998 |
+| Four entry points for console writes (API-39) | Not started | prelude and `Console` | §1010 |
+| `Thread` and `Future` in the prelude (API-40) | Not started | `crates/5-stdlib/axle_stdlib/axle/prelude.toml` | §300 |
+| `join()` raises on a valid handle (API-19) | Not started | the thread `join` signature | §1008 |
+| Import valid only by global uniqueness of the last segment (API-33) | Not started | `use` resolution | §1006 |
+| One diagnostic code for eight causes (API-35) | Not started | the error code catalogue | §1009 |

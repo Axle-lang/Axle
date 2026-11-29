@@ -1,93 +1,54 @@
 # Perf HIR — LICM
 
+> Last review: 2026-11-29
+
 **Lens:** perf
-**Périmètre:** `hir_passes/licm/{mod.rs, invariance.rs, load_hoist.rs}`
+**Scope:** `hir_passes/loops/licm/{mod.rs, invariance.rs, load_hoist.rs, first_iteration.rs}`
 
 ---
 
-## Faits établis
+## Established facts
 
-**L'arithmétique signée wrappe.** `axle_codegen/src/hir_codegen/ops/arith.rs:112-128`
-émet `add`/`sub`/`mul` nus, sans `nsw`/`nuw`, sans garde ; seuls `Div`/`Mod`
-trappent. Les hoists LICM sont donc sains, et le fait est inscrit dans
-`invariance.rs`.
+**Signed arithmetic wraps by default.** Codegen reads the stamped overflow verdict through one table (`axle_codegen/src/hir_codegen/ops/overflow.rs`, the module doc and `proven`): an operation proven in range carries `nsw` (or `nuw` when unsigned), and an unproven `+` / `-` / `*` takes `PLAIN_OPERATOR`, which is `Wraps`. Only `Div`/`Mod` trap by default. The LICM hoists are sound on the wrapping default.
 
-**Div/Mod à diviseur littéral hors `{0,-1}`** sont totaux, donc hoistables
-(`contains_trapping_div_mod`, `invariance.rs:132` ; `divisor_cannot_trap`
-`:150`) ; diviseurs non littéraux et flottants gardent le refus.
+**Div/Mod with a literal divisor outside `{0,-1}`** are total, hence hoistable (`is_hoistable_trapping_init`, `invariance.rs:129`; the cases are fixed by `test_is_hoistable_init_accepts_literal_divisor`, `invariance.rs:575`, and `test_is_hoistable_init_rejects_zero_and_minus_one_divisors`, `invariance.rs:582`); non-literal and float divisors keep the refusal.
 
-**Modèle mémoire du hoist de load.** `record_binding_write`
-(`axle_hir/src/query/local_collect.rs:234`) ignore par conception les stores *à
-travers* un binding — le bras `HirLValue::Field | Index | Deref | Error => {}`
-(`:246-250`) fait que `obj.f = …`, `arr[i] = …`, `*p = …` n'entrent jamais dans
-`mutated_locals` (un `AddrOf(Local)`, lui, compte comme écriture).
-`body_writes_memory` (consommé `licm/mod.rs:224,271`) est la sous-approximation
-qui remplace l'analyse d'alias absente : refuser tout hoist de load dès que le
-corps contient un store de place, un appel, un `&x`, ou une allocation. Grossier
-volontairement
-— un faux positif coûte un hoist manqué, un faux négatif lit une valeur périmée.
-Conséquence : `px[i] = …` ne bénéficie pas du hoist ; l'accumulateur
-`sum = sum + s * f(i)` (locals seulement) oui.
+**Memory model of the load hoist.** `record_binding_write` (`axle_hir/src/query/local_collect.rs:284`) takes its answer from the binding-reach rule `ExprWrite::binding(WriteReach::Rebinding)` (`axle_hir/src/expr/writes.rs:75`), which ignores by design the stores *through* a binding: `obj.f = …`, `arr[i] = …`, `*p = …` never enter `mutated_locals` (an `AddrOf(Local)`, on the other hand, counts as a write). `body_writes_memory` (`invariance.rs:224`, consumed by `licm/mod.rs`) is the under-approximation that replaces the missing alias analysis: refuse any load hoist as soon as the body contains a place store, a call, a `&x`, or an allocation. Deliberately coarse — a false positive costs a missed hoist, a false negative reads a stale value. Consequence: `px[i] = …` does not benefit from the hoist; the accumulator `sum = sum + s * f(i)` (locals only) does.
 
 ---
 
-## État par finding
+## Status per finding
 
-| # | Finding | État |
+| # | Finding | State |
 |---|---|---|
-| P3-b | Condition de boucle / `iterable` (`ForIn`) | **OUVERT** |
-| — | Invariance à travers un store de pointeur | **BLOQUÉ** — aucune analyse d'alias |
+| P3-b | Loop header expressions: the `while` condition and the `for-of` iterable (named `ForIn` in this sheet) | **OPEN** |
+| — | Invariance across a pointer store | **BLOCKED** — no alias analysis |
 
-Les chaînes d'invariants se règlent en une passe top-down (`pull_invariants`
-retire le local hoisté de `deps.body_decls` au fil du balayage). Le `do-while`
-(`licm/mod.rs:191`) et le `for` C-style (`:169` → `pull_for_loop_invariants:254`)
-hoistent, par extension de `invariance::collect` aux slots `init` / `update` ;
-verrouillé par `test_invariant_let_is_hoisted_before_do_while:896`,
-`test_do_while_variant_operand_blocks_hoist:912` et les tests `ForLoop`
-`:940-992`.
+Chains of invariants are settled in one top-down pass (`pull_invariants` removes the hoisted local from `deps.body_decls` as the scan proceeds). The `do-while` and the C-style `for` hoist, by extending `invariance::collect` to the `init` / `update` slots (`pull_for_loop_invariants`, `licm/mod.rs:277`); locked by `test_invariant_let_is_hoisted_before_do_while` (`licm/mod.rs:1076`), `test_do_while_variant_operand_blocks_hoist` (`licm/mod.rs:1092`) and the `ForLoop` tests.
 
 ---
 
-## Ce que la passe couvre déjà
+## What the pass already covers
 
-**Sous-expressions invariantes.** Une sous-expression pure-arith hoistable
-**enfouie dans** un statement top-level encore variant est extraite dans son
-propre temporaire de préheader : `invariance::extract_subexprs` (`:346`, appelé
-`licm/mod.rs:234` et `:284`), piloté par `operands_all_external` (`:264`). Le
-minting passe par `LocalMinter::for_function` — jamais `max(f.locals) + 1`, qui
-aliaserait une induction de `for-of` liée à un phi sans `HirLocal` (cf.
-l'invariant de minting dans la fiche `CSE_GVN`). Réutiliser les internals de
-`cse` reste exclu : `replace_keys` (`cse/mod.rs:199`), `fresh_local` (`:222`) et
-`make_decl` (`:299`) sont **privés à `Cse`** et hardcodent le nom `"_cse"`.
+**Invariant sub-expressions.** A hoistable pure-arithmetic sub-expression **buried in** a top-level statement that is still variant is extracted into its own pre-header temporary; this is locked by `test_invariant_subexpr_extracted_from_a_larger_variant_term` (`licm/mod.rs:1350`), and driven by `operands_all_external` (`invariance.rs:243`). The minting goes through `LocalMinter::for_function` — never `max(f.locals) + 1`, which would alias a `for-of` induction bound to a phi without a `HirLocal` (see the minting invariant in the `CSE_GVN` sheet). Reusing the internals of `cse` stays excluded: `replace_keys`, `fresh_local` and `make_decl` are **private to `Cse`** and hard-code the name `"_cse"` (`redundancy/cse/mod.rs`).
 
-**Appels purs non-throwing.** Un `Call` vers une fonction top-level prouvée pure
-(`memory(none)`) et non-throwing rejoint le hoist de `let` entier
-(`invariance::is_hoistable_call`, `:314`, consulté `:245` et `licm/mod.rs:354`),
-toujours gardé par `body_writes_memory` — un appel pur ne peut pas bouger si le
-corps écrit une mémoire que l'*appelant* pourrait observer par un alias que
-`record_binding_write` ne voit pas.
+**Pure non-throwing calls.** A `Call` to a top-level function proven pure (`memory(none)`) and non-throwing joins the hoist of the whole `let` (`is_hoistable_call`, `invariance.rs:293`), still guarded by `body_writes_memory` — a pure call cannot move if the body writes memory that the *caller* could observe through an alias that `record_binding_write` does not see.
 
-Le prérequis qui bloquait ce dernier point est levé, mais pas comme la fiche
-l'anticipait. `CallEffect` (`axle_hir/src/expr/call_effect.rs:55`) **ne porte
-toujours pas** de memory-effect — seulement `tail_position`,
-`preserves_caller_locals` et `site` — et la purité reste un fait **par
-fonction** dans `HirProgram::purity : HashMap<FunctionId, PurityInfo>`
-(`axle_hir/src/program/mod.rs:267`). Ce qui a changé est l'accès : `run` prend
-désormais `&mut HirProgram` (`licm/mod.rs:91`), fait tourner
-`hir_analyses::purity::run` et `may_throw::compute` lui-même, et en prend un
-**snapshot** (`:98-101`) qu'il passe en `HoistFacts { purity, may_throw }`
-(`:111-112`). Le snapshot ne survit pas à la passe : `run_analyses`, qui tourne
-après, recalcule les stamps officiels sur le HIR final, et c'est cette
-version-là que codegen lit.
+The prerequisite that blocked this last point is lifted, but not the way the sheet anticipated. `CallEffect` (`axle_hir/src/expr/call_effect.rs:107`) **still carries no** memory effect — none of its fields is one (`tail_position`, `preserves_caller_locals`, `site`, and the buffer, return and vector facts) — and purity remains a **per-function** fact in `HirProgram::purity : HashMap<FunctionId, PurityInfo>` (`axle_hir/src/program/hir_program.rs:179`). What changed is access: `run` now takes `&mut HirProgram` (`licm/mod.rs:94`), runs `hir_analyses::purity::run` and `may_throw::compute` itself, and takes a **snapshot** of them that it passes as `HoistFacts { purity, may_throw }`. The snapshot does not survive the pass: `run_analyses`, which runs afterwards, recomputes the official stamps on the final HIR, and that version is what codegen reads.
 
 ---
 
-## Ce qui reste
+## What remains
 
-**`ForIn`.** La boucle `for-in` n'est pas couverte par `invariance::collect` ;
-c'est le dernier patron de boucle sans hoist.
+**Loop header expressions.** `Licm::hoist` routes the `for-of` body, the C-style `for` header slots, and the `while` / `do-while` bodies through `pull_invariants` and `pull_for_loop_invariants` (`licm/mod.rs:170-202`). The `while` condition and the `for-of` iterable are outside those walks and are not hoisted. This sheet and the ledger (§6.4) call the gap `ForIn`; the HIR has no `ForIn` variant (`HirStmtKind` names `ForOf`, `ForLoop`, `While`, `DoWhile`).
 
-**Invariance à travers un store de pointeur.** Toujours derrière le veto
-grossier `body_writes_memory`, faute d'analyse d'alias — un `px[i] = …` dans le
-corps interdit tout hoist de load, y compris ceux qu'un oracle de provenance
-autoriserait. Même prérequis manquant que le F3 de la fiche `CSE_GVN`.
+**Invariance across a pointer store.** Still behind the coarse veto `body_writes_memory`, for lack of an alias analysis — a `px[i] = …` in the body forbids every load hoist, including those a provenance oracle would allow. The same missing prerequisite as F3 of the `CSE_GVN` sheet.
+
+---
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in | Ledger |
+|---|---|---|---|
+| Loop header expressions (`while` condition, `for-of` iterable), named `ForIn` in the ledger | Not started | `hir_passes/loops/licm/mod.rs` (`hoist`, `hoist_condition_loop`): the header is outside the body walk. Ledger wording needs a fix (it names `ForIn`, which is no HIR variant) | §6.4 |
+| Load hoist across a pointer store | Not started | `licm/load_hoist.rs`, behind a stamped disjointness fact (none exists yet) | §6.4 |

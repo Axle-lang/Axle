@@ -1,95 +1,89 @@
-# Le contrat mémoire cible — propriété, partage, libération, palier
+# The target memory contract — ownership, sharing, release, tier
 
-> **Statut : en partie livré, sous d'autres orthographes.** Extrait le 2026-11-07 de `reviews/axle-api-incoherences-2026-11.md`
-> (§8–§9), où il tenait lieu de « cible ». Livré le 2026-11-06 : `share x` / `share new T(…)`, `unshare s` (et non `.intoOwned()`),
-> `downgrade s` / `upgrade w` (verbes préfixes, et non des méthodes), `new T[n]` (plus de `malloc` côté utilisateur), `drop x;` (statement préfixe),
-> et le refus des qualificatifs `own` / `shared` de champ. Les sous-sections d'allocation, de partage et de libération manuelle,
-> devenues de la documentation, ont été retirées : le comportement est dans `docs/src/memory/shared.md` et
-> `.claude/docs/memory/ownership/transitions.md`.
+> Last review: 2026-11-29
+
+> **Status: partly delivered, under other spellings.** Extracted on 2026-11-07 from `reviews/axle-api-incoherences-2026-11.md` (§8–§9), where it stood in for the "target". The allocation, sharing and manual release sub-sections, having become documentation, have been removed: the behaviour is in `docs/src/memory/shared.md` and `.claude/docs/memory/ownership/transitions.md`.
 >
-> **Encore ouvert** : le marqueur `own x` au site d'appel (décidé supprimé, `§484`), `own` sur un paramètre `Shared<T>` (devrait être une erreur, `§484`),
-> `new T[n](v)` avec remplissage, `drop a;` sur un buffer d'éléments possédants (`§484`), `new stack|arena|heap T(…)` (M-13 de la revue longue) et le bloc
-> `arena { … }`, ci-dessous. Les lignes de la surface cible (§9) qui écrivent encore `.intoOwned()`, `.downgrade()`, `.upgrade()` se lisent
-> `unshare s`, `downgrade s`, `upgrade w`.
+> **Still open**: the `own x` marker at the call site (decided removed, `§484`), `own` on a `Shared<T>` parameter (should be an error, `§484`), `new T[n](v)` with filling, `drop a;` on a buffer of owning elements (`§484`), `new stack|arena|heap T(…)` (M-13 of the long review) and the `arena { … }` block, below.
 
-## 8. Le contrat mémoire cible : share, own, malloc, free
+## 8. The target memory contract: share, own, malloc, free
 
-Quatre questions, quatre réponses. Le reste de la surface doit s'y plier.
+Four questions, four answers. The rest of the surface must bend to them.
 
-| Question | Verbe | Consomme ? |
+| Question | Verb | Consumes? |
 |---|---|---|
-| allouer un possédé | `new T(…)` / `new T[n]` | — |
-| passer la propriété | `own p : T` (callee) ; `own x` au site (optionnel) | oui, le binding source |
-| partager | `share x` | oui, la valeur source |
-| reprendre l'unique | `unshare s` | oui, le handle |
-| libérer maintenant | `drop x` | oui, le binding |
-| libérer à la sortie du bloc | `defer` | à l'exécution |
-| `malloc` / `free` | **absents de la surface** | — |
+| allocate an owned value | `new T(…)` / `new T[n]` | — |
+| pass ownership | `own p : T` (callee); `own x` at the site (optional) | yes, the source binding |
+| share | `share x` | yes, the source value |
+| take back the unique | `unshare s` | yes, the handle |
+| release now | `drop x` | yes, the binding |
+| release at block exit | `defer` | at run time |
+| `malloc` / `free` | **absent from the surface** | — |
 
-### 8.2 Propriété — `own` est un contrat de paramètre, pas un opérateur
+### 8.2 Ownership — `own` is a parameter contract, not an operator
 
 ```axle
-fn read(p : Point) : i32        { … }   // borrow (défaut)
-fn update(mut p : Point)        { … }   // borrow mutable, écriture visible
-fn consume(own p : Point)       { … }   // prend la propriété
-class C { fn close(own self) { … } }    // consomme le receiver
+fn read(p : Point) : i32        { … }   // borrow (default)
+fn update(mut p : Point)        { … }   // mutable borrow, write visible
+fn consume(own p : Point)       { … }   // takes ownership
+class C { fn close(own self) { … } }    // consumes the receiver
 
 let p = new Point(1, 2);
-consume(p);              // déplace p ; toute lecture ensuite est E0501
-consume(own p);          // ✓ marqueur de site vérifié (même appel, explicite)
-read(own p);             // ✗ E0xxx : `read` ne prend pas la propriété
+consume(p);              // moves p; any later read is E0501
+consume(own p);          // ✓ verified site marker (same call, explicit)
+read(own p);             // ✗ E0xxx: `read` does not take ownership
 ```
 
-`own(x)` **n'existe pas** : une valeur possédée l'est déjà, et forcer un
-`Shared` à redevenir possédé peut échouer — c'est `unshare`, pas un
+`own(x)` **does not exist**: an owned value is already owned, and forcing a
+`Shared` to become owned again can fail — that is `unshare`, not a
 cast.
 
-**En retour, pas de `own`** : un retour est déjà possédé par l'appelant.
+**On return, no `own`**: a return is already owned by the caller.
 
 ```axle
-fn make() : Cache        { return new Cache(); }   // le caller possède
-fn makeShared() : Shared<Cache> { … }              // le caller co-possède
+fn make() : Cache        { return new Cache(); }   // the caller owns
+fn makeShared() : Shared<Cache> { … }              // the caller co-owns
 
-fn takeBuf(own self) : i32[] { return self.buf; }  // sortir un champ = consommer le receiver
+fn takeBuf(own self) : i32[] { return self.buf; }  // moving a field out = consuming the receiver
 ```
 
-Un `fn f() : own T` serait au mieux un no-op, au pire un mensonge : il
-suggérerait une distinction que le type ne fait pas.
+A `fn f() : own T` would be at best a no-op, at worst a lie: it
+would suggest a distinction that the type does not make.
 
-#### Comment `arena { }` est branché
+#### How `arena { }` is wired
 
 ```axle
 arena {
     let tmp = new arena Buffer(4096);
     process(tmp);
-}   // finaliseurs en ordre inverse, puis reset au mark
+}   // finalizers in reverse order, then reset to the mark
 ```
 
-- **Entrée** : `axle_arena_mark()` rend un slot de mark (pile de marks par
-  thread, déjà utilisée par l'arène de fonction).
-- **Sortie** : sur fall-through, `return`, `throw`, `break` ou `continue`, les
-  finaliseurs enregistrés dans la région tournent en ordre inverse, puis
+- **Entry**: `axle_arena_mark()` returns a mark slot (a stack of marks per
+  thread, already used by the function arena).
+- **Exit**: on fall-through, `return`, `throw`, `break` or `continue`, the
+  finalizers registered in the region run in reverse order, then
   `axle_arena_reset_to_mark(mark)`.
-- **Imbrication** : chaque bloc empile son mark ; un `return` traverse tous les
-  blocs ouverts, les marks se dépilent en LIFO.
-- **Placement** : `new arena T(…)` est placé dans la région ; `new heap` et
-  `share` en sortent et ne sont pas libérés par le reset. Une valeur d'arène ne
-  peut pas s'échapper du bloc — même règle que l'arène de fonction, avec un
-  diagnostic si elle est pinnée `new arena`.
-- **Coût** : un mark + un reset par bloc (les deux appels existent déjà) ; le
-  compilateur les omet si le bloc n'alloue rien dans l'arène.
+- **Nesting**: each block pushes its mark; a `return` crosses all the open
+  blocks, and the marks are popped LIFO.
+- **Placement**: `new arena T(…)` is placed in the region; `new heap` and
+  `share` leave it and are not released by the reset. An arena value cannot
+  escape the block — the same rule as the function arena, with a
+  diagnostic if it is pinned `new arena`.
+- **Cost**: one mark + one reset per block (both calls already exist); the
+  compiler omits them if the block allocates nothing in the arena.
 
-**La mémoire étrangère n'est pas possédée** : on ne la libère pas avec un mot du
-langage, on appelle l'allocateur qui l'a produite, dans `unsafe`.
+**Foreign memory is not owned**: it is not released with a word of the
+language; one calls the allocator that produced it, inside `unsafe`.
 
 ```axle
 @link(symbol = "free")
 extern "C" fn c_free(p : ptr<i8>) : void;
 
-unsafe { c_free(p); }     // un appel étranger explicite, pas un mot-clé `free`
+unsafe { c_free(p); }     // an explicit foreign call, not a `free` keyword
 ```
 
-### 8.5 Le tout ensemble
+### 8.5 All together
 
 ```axle
 class Buffer {
@@ -101,7 +95,7 @@ class Buffer {
         self.owner = owner;
     }
 
-    drop() { … }                     // les champs possédés sont libérés par le teardown synthétisé
+    drop() { … }                     // owned fields are released by the synthesised teardown
 
     pub fn fill(mut self, v : i32) : void {
         for (i of 0..self.data.length) { self.data[i] = v; }
@@ -114,89 +108,86 @@ fn inspect(b : Buffer) : i32 { return b.data.length; }
 fn main() : i32 {
     let reg = share new Registry();
 
-    let b = new Buffer(1024, reg);   // `reg` co-possédé dans le champ
-    b.fill(7);                        // mut self, sur un `let` : la signature porte la permission
+    let b = new Buffer(1024, reg);   // `reg` co-owned in the field
+    b.fill(7);                        // mut self, on a `let`: the signature carries the permission
     inspect(b);                       // borrow
 
-    let s = share b;                  // own → Shared, consomme `b`
-    let u = unshare s;                  // unique → Buffer, sinon null et `s` relâché
+    let s = share b;                  // own → Shared, consumes `b`
+    let u = unshare s;                  // unique → Buffer, else null and `s` released
     if (u != null) {
-        drop u;                       // libère maintenant, destructeur compris
+        drop u;                       // releases now, destructor included
     }
 
-    let a = share new i32[4096];      // Shared<i32[]>, éléments sans ressources
-    // `a` se libère au scope exit ; `unshare a` pour reprendre le tableau.
+    let a = share new i32[4096];      // Shared<i32[]>, elements without resources
+    // `a` is released at scope exit; `unshare a` to take the array back.
     return 0;
 }
 ```
 
-### 8.6 Les règles, en six lignes
+### 8.6 The rules, in six lines
 
 ```axle
-new T(…)       // alloue un possédé ; le tier est inféré
-new T[n]       // alloue un buffer possédé
-own p : T      // le callee devient propriétaire ; `own x` au site est un marqueur vérifié
-share x        // own → Shared ; `share new T(…)` alloue directement partagé
-unshare s      // Shared → own | null ; consomme le handle dans les deux cas
-drop x         // libère maintenant, destructeur compris ; `free` et `malloc` n'existent plus
+new T(…)       // allocates an owned value; the tier is inferred
+new T[n]       // allocates an owned buffer
+own p : T      // the callee becomes the owner; `own x` at the site is a verified marker
+share x        // own → Shared; `share new T(…)` allocates directly shared
+unshare s      // Shared → own | null; consumes the handle in both cases
+drop x         // releases now, destructor included; `free` and `malloc` no longer exist
 ```
 
-Le critère de cohérence : **aucun verbe ne cache une allocation, une copie ou
-une libération**. `share new T(…)` est la seule fusion (une allocation, zéro
-copie) et elle est visible dans le code.
+The consistency criterion: **no verb hides an allocation, a copy or a
+release**. `share new T(…)` is the only fusion (one allocation, zero
+copy), and it is visible in the code.
 
 ---
 
-## 9. La surface cible, en un fichier
+## 9. The target surface, in one file
 
-Le contrat cohérent tient dans ce programme. Ce n'est pas encore du Axle
-compilable — c'est la cible à valider avant d'écrire du code.
+The coherent contract fits in this program. It is not yet compilable Axle —
+it is the target to validate before writing code.
 
 ```axle
-// ── propriété ────────────────────────────────────────────────
-fn read(p : Point) -> i32                // lecture, le caller garde
-fn shift(mut p : Point) -> void          // écriture visible chez le caller
-fn take(own p : Point) -> void           // le caller perd
-fn keep(c : Shared<Cache>)               // handle compté, co-possédé
+// ── ownership ────────────────────────────────────────────────
+fn read(p : Point) -> i32                // read, the caller keeps
+fn shift(mut p : Point) -> void          // write visible at the caller
+fn take(own p : Point) -> void           // the caller loses it
+fn keep(c : Shared<Cache>)               // counted handle, co-owned
 
-// ── partage ──────────────────────────────────────────────────
-let p = share new Cell(42)               // une allocation partagée
+// ── sharing ──────────────────────────────────────────────────
+let p = share new Cell(42)               // one shared allocation
 let q = share owned                      // own → Shared
-let u = unshare s                          // Shared → own | null, consomme s
+let u = unshare s                          // Shared → own | null, consumes s
 let w = downgrade s
 let b = upgrade w
-let a = share new i32[4096]              // tableau partagé
+let a = share new i32[4096]              // shared array
 
-// ── palier et destruction ────────────────────────────────────
-let x = new Point(3, 4)                 // inférence
-let y = new heap Point(3, 4)            // forcé, vérifié
-let z = new stack Point(3, 4)           // erreur s'il échappe
-let buf = new i32[4096]                 // buffer possédé (plus de malloc)
+// ── tier and destruction ────────────────────────────────────
+let x = new Point(3, 4)                 // inference
+let y = new heap Point(3, 4)            // forced, verified
+let z = new stack Point(3, 4)           // error if it escapes
+let buf = new i32[4096]                 // owned buffer (no more malloc)
 arena { … }
-drop buf                                // destructeur puis libération
-// free/malloc ne sont plus des mots utilisateur
+drop buf                                // destructor, then release
+// free/malloc are no longer user words
 
-// ── égalité et absence ───────────────────────────────────────
-if (a == b) { … }                       // structurel, même type
-if (a is b) { … }                       // identité
+// ── equality and absence ───────────────────────────────────
+if (a == b) { … }                       // structural, same type
+if (a is b) { … }                       // identity
 let v = xs.get(10)                      // T | null
 let r = read(p)                         // T ! IOException
 panic("bug")                            // Never
 
-// ── flux ─────────────────────────────────────────────────────
+// ── flow ─────────────────────────────────────────────────────
 let level = if (lum > 0.5) { 7 } else { 3 }
 outer: for (r of rows) { for (c of r.cells) { if (…) { break outer; } } }
 for (c of s) { … }                      // char
-for (i of r) { … }                      // range nommé
+for (i of r) { … }                      // named range
 
-// ── déclaration ──────────────────────────────────────────────
+// ── declaration ──────────────────────────────────────────────
 enum Level(i8) : Area { Low, High }
-type UserId = i64                       // alias transparent
-newtype OrderId = i64                   // type nominal
+type UserId = i64                       // transparent alias
+newtype OrderId = i64                   // nominal type
 const PAGE : i32 = 2 * 8
 ```
 
-Le critère de réussite : chaque ligne ci-dessus doit être expliquée à un
-développeur venu de TypeScript **sans ouvrir la documentation**, et produire le
-même comportement quel que soit le reste du projet.
-
+The criterion of success: each line above must be explained to a developer coming from TypeScript **without opening the documentation**, and must produce the same behaviour whatever the rest of the project.

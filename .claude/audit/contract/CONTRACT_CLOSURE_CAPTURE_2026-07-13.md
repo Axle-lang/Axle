@@ -1,149 +1,131 @@
-# Contrat sema↔codegen — Capture de closure
+# Sema ↔ codegen contract — Closure capture
 
 **Date:** 2026-07-13
-**Lens:** CONTRAT de capture de closure. Sema stampe le **set capturé**, le
-**mode** de chaque capture, le **tier** de l'environnement et les **champs
-co-possédés** ; le thunk codegen (`closures/mod.rs`) ne fait que
-transcrire. Angle neuf : la note sprint-11 (« lambdas non descendues,
-`HirCallTarget::Lambda` jamais émis, codegen `internal_err ») est
-**périmée** — les closures non-async sont désormais **liftées** en
-`HirFunction` top-level et le codegen émet réellement l'environnement
-(malloc/alloca, GEP, store, fat pointer, refcount). On audite donc le
-**vrai** contrat en place : layout d'environnement, appariement
-inc/dec des refcounts, et la sûreté du tier `Stack`.
+> Last review: 2026-11-29
+
+**Lens:** CONTRACT of closure capture. Sema stamps the **captured set**, the **mode** of each capture, the
+**tier** of the environment and the **co-owned fields**; the codegen thunk (`closures/`) only transcribes.
+New angle: the sprint-11 note ("lambdas not lowered, `HirCallTarget::Lambda` never emitted, codegen
+`internal_err`") is **out of date** — non-async closures are now **lifted** to top-level `HirFunction` and the
+codegen really emits the environment (malloc/alloca, GEP, store, fat pointer, refcount). The audit therefore covers
+the **real** contract in place: environment layout, inc/dec pairing of the refcounts, and the safety of the `Stack`
+tier.
 
 ---
 
-## Résumé
+## Summary
 
-**Mise à jour majeure vs sprint-11.** Le dispatch de closure existe et est
-complet :
+**Major update versus sprint-11.** Closure dispatch exists and is complete:
 
-- L'HIR porte `HirExprKind::Closure(HirClosure)` (`expr/mod.rs:476`),
-  `FnValue` (`:469`), `EnvCapture(u32)` (`:482`) ; le contrat de capture vit
-  dans `expr/closure.rs` (`HirClosure` `:118` : `fid`, `captures`, `env_tier` ;
-  `Capture` `:81` : `source/ty/mode/refcount_on_capture` ; `EnvTier` `:39` ;
-  `ClosureEnvLayout` `:26` ; `OwnedEnvField` `:104`).
-- Le codegen `closures/mod.rs` émet : `lower_closure` (`:11`) construit
-  l'env selon le tier stampé, store chaque capture, incrémente les
-  `Shared<T>` co-possédés, assemble le fat `{code, env}` ; `lower_env_capture`
-  (`:64`) lit le i-ème champ depuis le paramètre trailing ;
-  `lower_drop_closure_env` (`:105`) libère l'env heap en décrémentant chaque
-  champ possédé.
-- **`HirCallTarget::Lambda` n'existe pas** (`call_target.rs:23-55`) — l'appel
-  d'une valeur-fonction passe par `HirCallTarget::Indirect` (`:47-52`,
-  split du fat pointer + env en argument trailing, `expr/calls.rs:89-93`). Le
-  marqueur `LAMBDA_LEAKED_PAST_SEMA` (`stubs.rs:27`, `dispatcher.rs:214`) ne
-  concerne plus que le **résidu async** `HirExprKind::Lambda(_)`, rejeté
-  E0700 (`unsupported_features.rs:77-80`).
-- Le corps d'une lambda non-async est **descendu par toutes les passes** : il
-  est hoisté en `HirFunction` (`ctrl/lambda.rs:233-278`) donc visité comme
-  toute fonction (`visitor/visit.rs:91-93`) — la crainte sprint-11
-  (index_signedness/escape ne descendant pas dans le corps) est **levée**.
+- The HIR carries `HirExprKind::Closure(HirClosure)` (`expr/mod.rs:586`), `FnValue` (`:579`), `EnvCapture(u32)`
+  (`:592`); the capture contract lives in `expr/closure.rs` (`HirClosure` `:130`: `fid`, `captures`, `env_tier`;
+  `Capture` `:82`: `source/ty/mode/refcount_on_capture`; `EnvTier` `:40`; `ClosureEnvLayout` `:27`; `OwnedEnvField`
+  `:112`).
+- The codegen `closures/` folder emits: `lower_closure` (`create.rs:22`) builds the environment according to the stamped tier,
+  stores each capture, increments the co-owned `Shared<T>`, and assembles the fat `{code, env}`; `lower_env_capture`
+  (`capture.rs:22`) reads the i-th field from the trailing parameter; `lower_drop_closure_env` (`drop_env.rs:24`) releases the heap
+  environment by decrementing each owned field.
+- **`HirCallTarget::Lambda` does not exist** (`call_target.rs:31-61`) — the call of a function value goes through
+  `HirCallTarget::Indirect` (`:56-61`, split of the fat pointer + environment as a trailing argument,
+  `hir_codegen/expr/calls.rs:120`). The marker `LAMBDA_LEAKED_PAST_SEMA` (`error/msg/gate_violations.rs:13`, used at `stubs.rs:28`, `dispatcher.rs:202`) now concerns only
+  the **async residue** `HirExprKind::Lambda(_)`, rejected E0700 (`hir_checks/unsupported_features.rs:66`; E0700 factory `error/msg/unsupported.rs:23`).
+- The body of a non-async lambda is **lowered through all passes**: it is hoisted into a `HirFunction`
+  (`hir_builder/expr/ctrl/lambda.rs:221`, `hoist`), so it is visited like any function (`visitor/visit.rs:86-93`) — the sprint-11 fear
+  (index_signedness/escape not descending into the body) is **lifted**.
 
-Le contrat « sema décide, codegen transcrit » est **globalement respecté** :
-le type de struct d'environnement est dérivé identiquement des deux côtés
-(mêmes `field_tys` stampés), le tier / les inc / les dec sont tous des faits
-HIR (CONV-001, explicité `closures/mod.rs:165-168`).
+The contract "sema decides, codegen transcribes" is **broadly respected**: the environment struct type is derived
+identically on both sides (same stamped `field_tys`), the tier / the inc / the dec are all HIR facts (CONV-001,
+made explicit in the `closures/mod.rs` module doc).
 
-Findings : un **canal de drift** structurellement chaud — la sûreté du tier
-`Stack` repose **entièrement** sur la complétude de l'escape analysis
-(S1-latent) — plus un **double source-de-type** au load de capture (S3).
+Findings: a **drift channel that is structurally hot** — the safety of the `Stack` tier relies **entirely** on the
+completeness of the escape analysis (S1-latent).
 
 ---
 
-## Matrice de couverture
+## Coverage matrix
 
-| Fait | Stampé par (sema) | Lu par (codegen) | État |
+| Fact | Stamped by (sema) | Read by (codegen) | State |
 |---|---|---|---|
-| set capturé + ordre | `lambda_capture.rs:40` (`scan_captures`) → `HirClosure.captures` | `lower_closure` boucle `:31-54` | ✅ |
-| `CaptureSource` (Local/Param/SelfRecv) | `closure.rs:55` | `read_capture_source` `:183-193` (SelfRecv → `internal_err`) | ✅ SelfRecv rejeté E0700 amont |
-| `CaptureMode` (ByValueCopy Stage 1) | `closure.rs:66` | non lu (copy implicite) | ✅ Move/Borrow réservés |
-| `env_tier` (Stack/Heap/Shared) | escape `promoter.rs:50-56` | `lower_closure` `:23-29` (Shared → `internal_err`) | ✅ |
-| `refcount_on_capture` (inc) | escape `promoter.rs:79-87` | `lower_closure:40-53` (`emit_refcount_inc_ptr`) | ✅ |
-| `ClosureEnvLayout.field_tys` | `hoist_to_function` `lambda.rs:277` → `HirFunction.closure_env` | `env_struct_type` `:169-178` (2 côtés) | ✅ dérivé identique |
-| `owned_fields` (dec au teardown) | `drop_insertion/mod.rs:242-259` (`closure_env_drop`, filtre sur `refcount_on_capture`) → `DropClosureEnv` | `lower_drop_closure_env:125-159` | ✅ dérivé du même stamp que l'inc |
-| slot env = param trailing | hoisting append env après user params | `env_slot = f.params.len()` `:80` | ✅ couplage |
+| captured set + order | `lambda_capture.rs:87` (`scan_captures`) → `HirClosure.captures` | `lower_closure` loop (`create.rs:22-66`) | ✅ |
+| `CaptureSource` (Local/Param/SelfRecv) | `closure.rs:56` (definition) | `read_capture_source` `create.rs:76` (SelfRecv → `internal_err`) | ✅ SelfRecv rejected upstream E0700 |
+| `CaptureMode` (ByValueCopy Stage 1) | `closure.rs:67` (definition) | not read (implicit copy) | ✅ Move/Borrow reserved |
+| `env_tier` (Stack/Heap/Shared) | escape `promoter.rs:68-72` | `lower_closure` `create.rs:34-39` (Shared → `internal_err`) | ✅ |
+| `refcount_on_capture` (inc) | escape `promoter.rs:87-92` | `lower_closure` `create.rs:40-66` (`emit_refcount_inc_ptr`) | ✅ |
+| `ClosureEnvLayout.field_tys` | `hoist` `lambda.rs:221` → `HirFunction.closure_env` | `env_struct_type` `env_layout.rs:20` (2 sides) | ✅ identical derivation |
+| `owned_fields` (dec at teardown) | `drop_insertion/program/closure_env.rs:129` (`closure_env_drop`, filtered on `refcount_on_capture`) → `DropClosureEnv` | `lower_drop_closure_env` `drop_env.rs:24` | ✅ derived from the same stamp as the inc |
+| env slot = trailing parameter | hoisting appends the env after the user parameters | `env_slot` `capture.rs:44` | ✅ coupling |
 
 ---
 
 ## Findings
 
-> **Revérifié le 14 septembre 2026.** F3 est parti : `lower_env_capture` ne
-> prend plus de `result_ty` et lit au type que la disposition de l'environnement
-> donne au champ. Sur F2, la réclamation générique tient, mais les **deux routes
-> nommées sont fermées** : un store dans un champ tas passe par
-> `store_lands_in_frame` → `mark_if_heap` (qui a un bras `Closure`), et une
-> capture dans une autre closure est refusée par E0700 / E0731.
+> **Re-verified on 14 September 2026.** F3 has gone: `lower_env_capture` no longer takes a `result_ty` and reads
+> at the type the environment layout gives the field. On F2, the generic claim holds, but the **two named routes are
+> closed**: a store into a heap field goes through `store_lands_in_frame` → `mark_if_heap` (which has a `Closure`
+> arm), and a capture into another closure is refused by E0700 / E0731.
 
 
-### [S1] F2 (latent) — La sûreté du tier `Stack` repose entièrement sur la complétude de l'escape analysis
+### [S1] F2 (latent) — The safety of the `Stack` tier relies entirely on the completeness of the escape analysis
 
-**Problème.** Un `EnvTier::Stack` alloue l'environnement dans le frame
-créateur via `build_entry_alloca` (`closures/mod.rs:25-27`) ; la moitié
-`env` du fat pointer `{code, env}` pointe alors **dans la pile du frame
-créateur**. Le tier est choisi par l'escape promoter, qui **downgrade
-Heap→Stack uniquement si le `Closure` n'échappe pas** (`promoter.rs:52-56`).
+**Problem.** An `EnvTier::Stack` allocates the environment in the creator's frame via `entry_slot`
+(`closures/create.rs:37`); the `env` half of the fat pointer `{code, env}` then points **into the stack of the
+creator's frame**. The tier is chosen by the escape promoter, which **downgrades Heap→Stack only if the `Closure`
+does not escape** (`promoter.rs:68-72`).
 
-**Pourquoi.** La correction dépend à 100 % de ce que l'escape analysis
-détecte **toutes** les routes d'échappement d'une valeur closure : retour de
-fonction, store dans un champ d'objet heap, capture dans une **autre**
-closure, passage à `spawn`/`await`, insertion dans une collection. Si une
-seule route est manquée, un `Closure` marqué `Stack` mais qui survit au
-frame créateur laisse un `env` **dangling** → use-after-free au premier
-`EnvCapture`. Le codegen n'a aucun garde-fou : il transcrit le tier stampé
-(`internal_err` seulement pour `Shared`, `:28`). C'est le pire scénario
-(UAF silencieux) si l'analyse d'échappement régresse.
+**Why.** Correctness depends 100% on the escape analysis detecting **all** the escape routes of a closure value:
+return from a function, store into a field of a heap object, capture into **another** closure, passing to
+`spawn`/`await`, insertion into a collection. If a single route is missed, a `Closure` marked `Stack` that outlives
+the creator's frame leaves a **dangling** `env` → use-after-free at the first `EnvCapture`. The codegen has no
+safeguard: it transcribes the stamped tier (`internal_err` only for `Shared`, `create.rs:39`). This is the worst scenario
+(silent UAF) if the escape analysis regresses.
 
-Le sens du défaut est le bon : `env_tier` naît `Heap` au lowering du lambda
-(`ctrl/lambda.rs:202`) et le `Stack` demande une preuve de confinement
-(`closure.escape.is_confined()`), l'argument de closure passé à un appel
-étant classé échappant d'office (`escape/collector/mod.rs:113`). Le sample
-`tests/samples/compile_pass/functions/closure_capture_escaping_heap.axle`
-exerce le retour de closure et la ré-invocation d'une closure antérieure —
-un `Stack` échappant y segfaulterait.
+The direction of the default is right: `env_tier` is born `Heap` at the lowering of the lambda (`ctrl/lambda.rs:178`)
+and `Stack` requires a proof of confinement (`closure.escape.is_confined()`), the closure argument passed to a call
+being classed as escaping by default (`escape/collector/mod.rs:190`). The sample
+`tests/samples/compile_pass/functions/closure_capture_escaping_heap.axle` exercises the return of a closure and the
+re-invocation of an earlier closure — an escaping `Stack` would segfault there.
 
-**Correction.** Étendre la couverture aux routes d'échappement que le sample
-n'exerce pas : capture-dans-closure et store-dans-champ-heap. Le tier
-`Stack` étant une optimisation, un défaut d'analyse doit toujours **retomber
-sur `Heap`** (fail-safe), jamais laisser un `Stack` échappant.
+**Fix.** Extend the coverage to the escape routes that the sample does not exercise: capture-into-closure and
+store-into-heap-field. The `Stack` tier being an optimisation, an analysis defect must always **fall back to
+`Heap`** (fail-safe), never leave an escaping `Stack`.
 
-**Réf.** `crates/3-codegen/axle_codegen/src/hir_codegen/closures/mod.rs:23-29` ;
-`crates/2-sema/axle_sema/src/hir_passes/escape/promoter.rs:50-56` ;
-`crates/2-sema/axle_sema/src/hir_passes/escape/collector/mod.rs:86-113`.
+**Ref.** `crates/3-codegen/axle_codegen/src/hir_codegen/closures/create.rs:37-39` ;
+`crates/2-sema/axle_sema/src/hir_passes/memory/escape/promoter.rs:68-72` ;
+`crates/2-sema/axle_sema/src/hir_passes/memory/escape/collector/mod.rs:138` and `collector/walk.rs:301` (`store_lands_in_frame`).
 
 
-## Canaux de drift
+## Drift channels
 
-| # | Fait stampé | Passe source | Lu par codegen | Risque si divergence | Garde-fou |
+| # | Stamped fact | Source pass | Read by codegen | Risk if divergent | Guard |
 |---|---|---|---|---|---|
-| D1 | `refcount_on_capture` (inc) **et** `owned_fields` (dec) | promoter (un seul stamp ; `closure_env_drop` filtre dessus) | `:40-53` / `:125-159` | — | inc et dec dérivés du même champ ✅ |
-| D2 | `env_tier` | escape promoter | `:23-29` | Stack échappant → env dangling → UAF | fail-safe attendu = Heap ; `internal_err` seulement pour Shared (F2) |
-| D3 | `ClosureEnvLayout.field_tys` | hoisting | `env_struct_type` 2 côtés | mismatch layout store/load | dérivé **identique** des 2 côtés ✅ |
-| D4 | slot env = `f.params.len()` | hoisting (env trailing) | `:80` | mauvais paramètre lu comme env | couplage « env toujours append en dernier » — par construction ✅ |
-| D5 | `CaptureSource::SelfRecv`, `EnvTier::Shared` | gates E0700 / Stage 1 | `internal_err` (`:28,191`) | — | rejets typés ✅ |
+| D1 | `refcount_on_capture` (inc) **and** `owned_fields` (dec) | promoter (a single stamp; `closure_env_drop` filters on it) | `create.rs:40-66` / `drop_env.rs:24` | — | inc and dec derived from the same field ✅ |
+| D2 | `env_tier` | escape promoter | `create.rs:34-39` | escaping Stack → dangling env → UAF | expected fail-safe = Heap; `internal_err` only for Shared (F2) |
+| D3 | `ClosureEnvLayout.field_tys` | hoisting | `env_struct_type` 2 sides | layout mismatch store/load | derived **identically** on both sides ✅ |
+| D4 | env slot = `f.params.len()` | hoisting (trailing env) | `capture.rs:44` | wrong parameter read as the env | "the env is always appended last" coupling — by construction ✅ |
+| D5 | `CaptureSource::SelfRecv`, `EnvTier::Shared` | gates E0700 / Stage 1 | `internal_err` (`create.rs:39,83`) | — | typed rejections ✅ |
 
-Le canal **D2** est le plus chaud : il peut mener à un UAF et n'est protégé
-par aucune exhaustivité Rust — il dépend de la complétude d'une analyse.
+Channel **D2** is the hottest: it can lead to a UAF and is protected by no Rust exhaustiveness — it depends on the
+completeness of an analysis.
 
 ---
 
-## Synthèse priorisée
+## Prioritised synthesis
 
-| Prio | ID | Sév. | Sujet | Action |
+| Prio | ID | Sev. | Subject | Action |
 |---|---|---|---|---|
-| 1 | F2 / D2 | S1 (latent) | Tier `Stack` = sûr seulement si l'escape analysis capte tous les échappements de closure | Couvrir capture-dans-closure et store-dans-champ-heap ; fail-safe = Heap |
-| 2 | F3 | S3 | Load de capture typé par `result_ty`, GEP par `layout.field_tys` | Charger via `layout.field_tys[index]`, `result_ty` → assertion |
+| 1 | F2 / D2 | S1 (latent) | `Stack` tier = safe only if the escape analysis catches every closure escape | Cover capture-into-closure and store-into-heap-field with samples; fail-safe = Heap |
 
-**Points sains confirmés :** le lift des lambdas non-async en `HirFunction`
-fait descendre le corps par toutes les passes (crainte sprint-11 levée) ;
-`env_struct_type` dérivé identiquement store/load (CONV-001) ; l'inc de
-capture et le dec de teardown sont dérivés du même champ stampé
-(`refcount_on_capture`), gardés par
-`tests/samples/compile_pass/functions/closure_capture_shared.axle` ;
-`SelfRecv`, `EnvTier::Shared`, lambda async tous rejetés par des gates
-typés ; l'appel de closure passe par `Indirect` (fat pointer split), pas de
-`HirCallTarget::Lambda`.
+**Healthy points confirmed:** the lift of non-async lambdas to `HirFunction` makes the body go through all passes
+(sprint-11 fear lifted); `env_struct_type` derived identically for store/load (CONV-001); the capture inc and the
+teardown dec are derived from the same stamped field (`refcount_on_capture`), guarded by
+`tests/samples/compile_pass/functions/closure_capture_shared.axle`; `SelfRecv`, `EnvTier::Shared`, async lambda all
+rejected by typed gates; the closure call goes through `Indirect` (fat pointer split), no `HirCallTarget::Lambda`.
 
-**Verdict : NEEDS WORK** — pas de bug actif confirmé, mais le canal D2 porte
-un risque UAF latent sur les routes d'échappement qu'aucun sample n'exerce.
+**Verdict: NEEDS WORK** — no active bug confirmed, but channel D2 carries a latent UAF risk on the escape routes that
+no sample exercises.
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in | Ledger |
+|---|---|---|---|
+| `Stack` safety relies on the escape analysis: no sample exercises the capture-into-closure and store-into-heap-field routes, and the fail-safe fallback to `Heap` is a convention, not a check | Not finished | `tests/samples/compile_pass/functions/` (new samples beside `closure_capture_*.axle`); `crates/2-sema/axle_sema/src/hir_passes/memory/escape/promoter.rs` | §896 |

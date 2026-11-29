@@ -1,104 +1,78 @@
-# 03 — Ce qui manque, par coût quotidien
+# 03 — What is missing, by daily cost
 
-Dix-neuf manques, classés du plus coûteux au moins coûteux **dans la vie d'un
-développeur qui écrit du Axle**, pas par difficulté d'implémentation. (Le n°19 a
-été ajouté après coup et numéroté à part pour ne pas remuer les autres — il se
-lit avec le n°1, pas après le n°18.) Chacun porte :
+> Last review: 2026-11-29
 
-- **aujourd'hui** — ce qu'on écrit réellement (souvent relevé dans smalt) ;
-- **attendu** — ce qu'un développeur TS/Kotlin/Rust écrit sans y penser ;
-- **bloqueur** — le mécanisme précis qui empêche, quand il est connu (le ledger
-  interne nomme la plupart d'entre eux) ;
-- **verdict** — manque réel / arbitrage assumé / à revisiter.
+Nineteen gaps, ranked from the most costly to the least costly **in the life of a developer who writes Axle**, not by implementation difficulty. (Number 19 was added afterwards and numbered apart so as not to move the others — it is read together with number 1, not after number 18.) Each carries:
 
-Une ligne en fin d'entrée dit ce qui **n'est pas** un manque, quand la tentation
-existe.
+- **today** — what one really writes (often noted in smalt);
+- **expected** — what a TS/Kotlin/Rust developer writes without thinking;
+- **blocker** — the precise mechanism that prevents it, when it is known (the internal ledger names most of them);
+- **verdict** — real gap / assumed arbitration / to revisit.
 
-*Les items retirés depuis la rédaction (correctifs livrés) : le `?` postfixe de
-propagation, élargi puis supprimé, et la surcharge de constructeur, livrée.*
+A final line of each entry says what is **not** a gap, when the temptation exists.
 
 ---
 
-## 2. Les blocs ne portent pas de valeur
+## 2. Blocks do not carry a value
 
-**Aujourd'hui :**
+**Today:**
 
 ```axle
 let label : string;
 if (ok) { label = "yes"; } else { label = "no"; }
 
 let h : i64;
-unsafe { h = openNative(); }           // `unsafe { … }` n'est pas une expression
+unsafe { h = openNative(); }           // `unsafe { … }` is not an expression
 ```
 
-**Attendu :**
+**Expected:**
 
 ```axle
 let label = if (ok) { "yes" } else { "no" };
 let h = unsafe { openNative() };
 ```
 
-**Bloqueur** : `[§71]` — la grammaire n'a **aucun bloc porteur de valeur**.
-`Token::Unsafe` n'est traité que dans `parse_statement`, donc `let h = unsafe {
-… };` est *unexpected 'unsafe' in expression position*. Il n'y a pas non plus
-d'`unsafe fn`. Et le bloqueur n'est pas le parser : un *tail-store* transfère la
-propriété, et `drop_insertion` n'a pas la forme pour ça.
+**Blocker**: `[§71]` — the grammar has **no value-carrying block**. `Token::Unsafe` is handled only in `parse_statement`, so `let h = unsafe { … };` is *unexpected 'unsafe' in expression position*. There is no `unsafe fn` either. And the blocker is not the parser: a *tail-store* transfers ownership, and `drop_insertion` does not have the shape for it.
 
-**Verdict : manque réel, et le plus surprenant pour un venu de TS/Kotlin/Rust.**
-Le ternaire `?:` couvre le scalaire et rien d'autre — pas de bloc, pas de
-plusieurs instructions, pas de `match`-libre. Le ledger note honnêtement que le
-périmètre se décide avec : `unsafe` seul laisse une asymétrie de grammaire à
-expliquer pour toujours, `if`/`match`/`unsafe` ensemble est cohérent et touche
-l'insertion de destructeurs.
+**Verdict: a real gap, and the most surprising one for a newcomer from TS/Kotlin/Rust.** The ternary `?:` covers the scalar and nothing else — no block, no several statements, no free `match`. The ledger honestly notes that the scope is decided together: `unsafe` alone leaves a grammar asymmetry to explain forever; `if`/`match`/`unsafe` together is coherent and touches the insertion of destructors.
 
 ---
 
-## 3. Les captures de closure sont minuscules
+## 3. Closure captures are tiny
 
-**Aujourd'hui :**
+**Today:**
 
 ```axle
-let add = (x : i32, y : i32) => x + y;        // OK — ne capture rien
+let add = (x : i32, y : i32) => x + y;        // OK — captures nothing
 fn make_adder(n : i32) : (i32) => i32 {
-    return (x : i32) => x + n;                // OK — capture un scalaire par valeur
+    return (x : i32) => x + n;                // OK — captures a scalar by value
 }
 ```
 
-**Refusé** (chacun avec son code) :
+**Refused** (each with its code):
 
-| Forme | Code |
+| Form | Code |
 |---|---|
-| capturer une valeur possédante / non scalaire | E0731 |
-| écrire dans une capture | E0733 |
-| une closure capturante qui entre dans `spawn`, ou vit à travers un `await` | E0734 |
+| capturing an owning / non-scalar value | E0731 |
+| writing into a capture | E0733 |
+| a capturing closure that enters `spawn`, or lives across an `await` | E0734 |
 | `async (params) => body` | E0700 |
-| une closure qui référence `self` | E0700 |
-| une closure capturante imbriquée | E0700 |
+| a closure that refers to `self` | E0700 |
+| a nested capturing closure | E0700 |
 
-**Attendu :** capturer un objet, et le muter.
+**Expected:** capture an object, and mutate it.
 
-**Bloqueur** : la capture est **par valeur**, dans un environnement
-`{ code, env }` dont la durée de vie est celle de la frame créatrice. Une
-capture par référence exigerait une analyse de fuite sur l'environnement ;
-une capture par move exigerait la propriété de l'objet capturé.
+**Blocker**: the capture is **by value**, in an environment `{ code, env }` whose lifetime is that of the creating frame. A capture by reference would require a leak analysis of the environment; a capture by move would require ownership of the captured object.
 
-**Verdict : manque réel, et le plus grand écart avec TypeScript** après
-l'itération. La conséquence en cascade est lourde : **`spawn` prend un *appel de
-fonction*, jamais un bloc, et refuse toute closure capturante** — donc le
-parallélisme réel se fait avec des fonctions libres + un argument `Shared<T>`.
-smalt le documente comme un *choix* (avec un joli argument sur la lisibilité de
-l'ordre stop/join/close), mais le motif `Thread::run(f, args…)` qui n'accepte
-qu'un **nom de fonction** est une contrainte, pas une préférence.
+**Verdict: a real gap, and the largest divergence from TypeScript** after iteration. The cascade is heavy: **`spawn` takes a *function call*, never a block, and refuses any capturing closure** — so real parallelism is done with free functions + a `Shared<T>` argument. smalt documents it as a *choice* (with a nice argument about the readability of the stop/join/close order), but the pattern `Thread::run(f, args…)` that accepts only a **function name** is a constraint, not a preference.
 
-À noter : une lambda **non capturante** s'hisse en fonction de premier niveau
-(donc `cmp` peut se dégrader en pointeur C fin), et une capture de `Shared<T>`
-est co-propriété avec refcount équilibré. Ce qui marche marche bien.
+Note: a **non-capturing** lambda is lifted to a top-level function (so `cmp` can degrade into a thin C pointer), and a capture of `Shared<T>` is co-ownership with balanced refcount. What works, works well.
 
 ---
 
-## 4. Pas de surcharge d'opérateurs
+## 4. No operator overloading
 
-**Aujourd'hui** (smalt `math/`) :
+**Today** (smalt `math/`):
 
 ```axle
 let v = a.plus(b).scaled(2.0);
@@ -106,30 +80,19 @@ let d = v.dot(w);
 let n = e.cross(f).normalized();
 ```
 
-**Attendu :** `let v = (a + b) * 2.0;`
+**Expected:** `let v = (a + b) * 2.0;`
 
-**Bloqueur** : `[§77]` (🔴) — aucun mot-clé `operator`, et surtout **bloqué par
-`[§5.12]` : la résolution de surcharge ne détecte aucune ambiguïté**. Livrer la
-surcharge au-dessus rendrait des appels silencieusement mal résolus, ce qui est
-strictement pire que l'absence. Le ledger nomme aussi les deux formes
-candidates : par trait (cohérent avec la conformance structurelle existante) ou
-membre `operator +` réservé aux `struct` valeur (périmètre minimal, opt-in).
+**Blocker**: `[§77]` (🔴) — no `operator` keyword, and above all **blocked by `[§5.12]`: overload resolution detects no ambiguity**. Delivering overloading on top would make calls silently mis-resolved, which is strictly worse than the absence. The ledger also names the two candidate forms: by trait (consistent with the existing structural conformance) or an `operator +` member reserved for value `struct`s (minimal scope, opt-in).
 
-**Verdict : manque réel, et le seul de cette liste qui soit *bloqué par un autre
-chantier*.** C'est aussi celui qui rapprocherait le plus le langage de sa
-promesse de confort, parce qu'il touche la ligne la plus fréquente d'un jeu ou
-d'un renderer.
+**Verdict: a real gap, and the only one on this list that is *blocked by another workstream*.** It is also the one that would bring the language closest to its promise of comfort, because it touches the most frequent line of a game or a renderer.
 
-**Conséquence indirecte non documentée** : smalt a **deux représentations de
-`Color`** — un `struct` et un jeu de statiques entiers empaquetés — « plutôt
-qu'un seul type qu'on pourrait utiliser arithmétiquement dans les deux cas ».
-L'absence de surcharge se paie donc en duplication de type.
+**Undocumented indirect consequence**: smalt has **two representations of `Color`** — a `struct` and a set of packed integer statics — « rather than a single type one could use arithmetically in both cases ». The absence of overloading is therefore paid in type duplication.
 
 ---
 
-## 5. Pas de label de boucle
+## 5. No loop label
 
-**Aujourd'hui :** sortir d'une double boucle exige un booléen sentinelle :
+**Today:** leaving a double loop requires a sentinel boolean:
 
 ```axle
 let found : bool = false;
@@ -141,254 +104,152 @@ for (i of 0..rows) {
 }
 ```
 
-**Attendu :** `outer: for (…) { for (…) { break outer; } }`
+**Expected:** `outer: for (…) { for (…) { break outer; } }`
 
-**Bloqueur** : vérifié, `StatementKind::Break` **ne porte pas de label**
-(`crates/0-base/axle_ast/src/statement.rs`). La doc le dit sans le déplorer
-(« nested loops are swallowed by the inner-most »).
+**Blocker**: verified, `StatementKind::Break` **carries no label** (`crates/0-base/axle_ast/src/statement.rs`). The doc states it without deploring it (« nested loops are swallowed by the inner-most »).
 
-**Verdict : manque réel, et le correctif le moins cher de toute la revue.** Un
-champ dans l'AST, un dans le HIR, un label LLVM par boucle étiquetée.
+**Verdict: a real gap, and the cheapest fix of the whole review.** One field in the AST, one in the HIR, one LLVM label per labelled loop.
 
 ---
 
-## 7. Pas de motif de tuple, pas de motif de flottant
+## 7. No tuple pattern, no float pattern
 
-**Aujourd'hui :**
+**Today:**
 
 ```axle
 let (w, h) = clientSize();
-match w { … }                     // il faut déstructurer avant de matcher
+match w { … }                     // one must destructure before matching
 ```
 
-**Attendu :** `match clientSize() { (0, _) => …, (w, h) => … }`
+**Expected:** `match clientSize() { (0, _) => …, (w, h) => … }`
 
-**Bloqueur** : `[§112]` — `axle_ast::pattern::Pattern` porte sept formes et ni un
-produit à N champs ni un flottant n'en fait partie ; les deux tombent en
-`HirPattern::Unsupported`. Le bloqueur du **flottant** est honnête et sérieux
-(`-0.0 == 0.0` est vrai, `NaN == NaN` est faux, et le stdlib tranche de deux
-façons incompatibles). Celui du **tuple** est l'exhaustivité d'un produit à
-labels, qui n'est pas local (il n'existe pas de pendant « produit » à
-`missing_enum_variants`).
+**Blocker**: `[§112]` — `axle_ast::pattern::Pattern` has seven forms and neither a product of N fields nor a float belongs to them; both fall to `HirPattern::Unsupported`. The blocker for the **float** is honest and serious (`-0.0 == 0.0` is true, `NaN == NaN` is false, and the stdlib decides in two incompatible ways). That of the **tuple** is the exhaustiveness of a product with labels, which is not local (there is no « product » counterpart to `missing_enum_variants`).
 
-**Verdict : le tuple est un manque réel ; le flottant est un arbitrage à
-trancher, et le message d'erreur actuel nomme la mauvaise cause**
-(`NON_LITERAL_EXPR`).
+**Verdict: the tuple is a real gap; the float is an arbitration to settle, and the current error message names the wrong cause** (`NON_LITERAL_EXPR`).
 
 ---
 
-## 8. Pas de `match` total sur une hiérarchie de classes
+## 8. No total `match` on a class hierarchy
 
-**Bloqueur** : `[§5.6]` — il n'y a pas de `sealed`, et `match_expr` décline
-l'exhaustivité sur une classe. Il faudrait RTTI + une analyse de fermeture de
-l'ensemble scellé.
+**Blocker**: `[§5.6]` — there is no `sealed`, and `match_expr` declines exhaustiveness over a class. It would need RTTI + an analysis of closure of the sealed set.
 
-**Verdict : manque réel, mais atténué** : le langage pousse vers l'`enum`
-(unions inline, exhaustivité vérifiée), donc l'usage normal ne bute pas. Le cas
-douloureux est celui de smalt : `EventKind` est un `enum` et `Event` est un
-**struct plat** avec un champ `kind`, précisément parce que chaque producteur
-construit « un événement par message OS avec un préfixe partagé ». Le motif est
-justifié dans le code (une table de décodage se lit mieux qu'un constructeur par
-variante), mais on perd l'exhaustivité : **rien ne vérifie que la table de
-décodage couvre tous les `EventKind`**.
+**Verdict: a real gap, but mitigated**: the language pushes towards `enum` (inline unions, verified exhaustiveness), so normal use does not hit it. The painful case is smalt's: `EventKind` is an `enum` and `Event` is a **flat struct** with a `kind` field, precisely because every producer builds « one event per OS message with a shared prefix ». The pattern is justified in the code (a decoding table reads better than a constructor per variant), but exhaustiveness is lost: **nothing checks that the decoding table covers every `EventKind`**.
 
 ---
 
-## 9. `ptr<T>` n'est pas de première classe
+## 9. `ptr<T>` is not first-class
 
-**Aujourd'hui** (smalt `kernel/raw`) :
+**Today** (smalt `kernel/raw`):
 
 ```axle
-unsafe { return (*(p as ptr<Msg>)).message; }    // pas de `p.message`
+unsafe { return (*(p as ptr<Msg>)).message; }    // no `p.message`
 ```
 
-**Bloqueur** : `[§70]` — `HirType::peel_class_id` s'arrête à `HirType::Ptr`,
-donc `p.champ` est **E0016** et `(*p).champ` est obligatoire ; et
-`hir_builder/expr/binary/arith.rs` n'a aucun bras `HirType::Ptr`, donc **`p + n`
-est E0001** (alors que `p[i]` marche, lecture **et** écriture).
+**Blocker**: `[§70]` — `HirType::peel_class_id` stops at `HirType::Ptr`, so `p.field` is **E0016** and `(*p).field` is mandatory; and `hir_builder/expr/binary/arith.rs` has no `HirType::Ptr` arm, so **`p + n` is E0001** (whereas `p[i]` works, for reading **and** writing).
 
-**Verdict : manque réel, mais avec un vrai garde-fou à préserver** : le ledger
-note que retirer `p.champ` en sucre retirerait la propriété « tout
-déréférencement est visible ». Il propose `p.offset(n)` / `p.byteOffset(n)` — le
-nom porte l'unité — ce qui est la bonne réponse.
+**Verdict: a real gap, but with a real safeguard to preserve**: the ledger notes that removing `p.field` as sugar would remove the property « every dereference is visible ». It proposes `p.offset(n)` / `p.byteOffset(n)` — the name carries the unit — which is the right answer.
 
 ---
 
-## 10. Pas d'unions — un `enum` à payload ne peut pas en porter un autre
+## 10. No unions — a `enum` with payload cannot carry another
 
-**Bloqueur** : `[§78]` (🔴) — l'union étiquetée est **inline**, dimensionnée à la
-plus grande variante, donc un payload récursif n'a pas de taille. Trois issues
-nommées : indirection pour le cas imbriqué (un `malloc` là où le modèle promet
-l'inline), rester refusé mais mieux le dire (un code dédié qui nomme le
-contournement `Shared<Inner>`, déjà admis), ou union inline récursive avec
-plafond de profondeur.
+**Blocker**: `[§78]` (🔴) — the tagged union is **inline**, sized to the largest variant, so a recursive payload has no size. Three named outcomes: indirection for the nested case (a `malloc` where the model promises the inline), stay refused but say it better (a dedicated code that names the workaround `Shared<Inner>`, already admitted), or a recursive inline union with a depth ceiling.
 
-**Verdict : manque réel mais rarement touché.** Le payload accepte déjà un
-scalaire, un `enum` **sans payload**, `string`, un objet possédant,
-`Shared`/`Weak`, un tableau dynamique. Donc `Event::KeyDown(Scancode, bool)`
-serait **écrivable aujourd'hui** ; smalt a choisi le struct plat pour d'autres
-raisons. À traiter en dernier, sauf que **l'absence d'un bon message coûte
-déjà** : le code dit *« a tuple, vector, or payload-bearing `enum` is not »*
-alors que la vraie limite est le **dimensionnement inline**.
+**Verdict: a real gap but rarely touched.** The payload already accepts a scalar, an `enum` **without payload**, `string`, an owning object, `Shared`/`Weak`, a dynamic array. So `Event::KeyDown(Scancode, bool)` would be **writable today**; smalt chose the flat struct for other reasons. To be handled last, except that **the absence of a good message already costs**: the code says *« a tuple, vector, or payload-bearing `enum` is not »* while the real limit is the **inline sizing**.
 
 ---
 
-## 11. Pas de surcharge de fonction
+## 11. No function overloading
 
-**Aujourd'hui :**
+**Today:**
 
 ```axle
 platform.open(WindowDesc { title: "game", w: 1280, h: 720, resizable: true })
 ```
 
-**Attendu :** `platform.open("game", 1280, 720)` et une surcharge pour le reste.
+**Expected:** `platform.open("game", 1280, 720)` and an overload for the rest.
 
-**Bloqueur** : même racine que la surcharge d'opérateurs (`[§5.12]`, aucune
-détection d'ambiguïté). Aucun `DefaultValue` n'existe sur `Parameter`.
+**Blocker**: same root as operator overloading (`[§5.12]`, no ambiguity detection). No `DefaultValue` exists on `Parameter`.
 
-**Verdict : arbitrage** — le motif *options record* est bon, se lit, et grandit
-sans casser les appelants (défauts par champ + `..base`). Le coût est réel mais
-borné. *(La surcharge de **constructeur**, elle, est livrée : plusieurs
-`constructor`s par classe, choisis par arité puis par type ; le motif *options
-record* n'est donc plus imposé à la construction.)*
+**Verdict: arbitration** — the *options record* pattern is good, reads well, and grows without breaking callers (defaults per field + `..base`). The cost is real but bounded.
 
 ---
 
-## 12. Pas d'`assert`, et l'abandon dur passe par un module FFI
+## 12. No `assert`, and the hard abort goes through an FFI module
 
-Voir [`02-nomenclature-et-chemins.md#les-chemins-à-raccourcir`](LANGUAGE_REVIEW_02_NOMENCLATURE_2026-10-14.md#les-chemins-à-raccourcir).
-`[§73]` note par ailleurs qu'il n'existe **aucune** assertion à la compilation
-(`static_assert`), alors que `sizeof`/`offsetof` sont déjà des nœuds AST et
-qu'`int_eval` évalue déjà des entiers — le substrat est là.
+See [`02-nomenclature-et-chemins.md#paths-to-shorten`](LANGUAGE_REVIEW_02_NOMENCLATURE_2026-10-14.md#paths-to-shorten). `[§73]` also notes that there is **no** compile-time assertion (`static_assert`), whereas `sizeof`/`offsetof` are already AST nodes and `int_eval` already evaluates integers — the substrate is there.
 
-**Verdict : manque réel, pas cher, et double** (runtime + compile-time).
+**Verdict: a real gap, cheap, and double** (runtime + compile-time).
 
 ---
 
-## 13. Pas de globals mutables
+## 13. No mutable globals
 
-**Bloqueur** : `[§38]` — un champ `static` est matérialisé au site d'usage,
-donc c'est une **constante**, et `Class::MAX = 7` n'a pas de forme. Il n'y a non
-plus aucun `HirLValue::Global` : l'AST **ne sait pas écrire** dans un global.
+**Blocker**: `[§38]` — a `static` field is materialised at the use site, so it is a **constant**, and `Class::MAX = 7` has no form. There is also no `HirLValue::Global`: the AST **cannot write** to a global.
 
-**Conséquence, et c'est le point intéressant :** cette absence n'est pas neutre,
-elle **force le stdlib à rester natif**. `std::sys::getProperty` /
-`setProperty` (la table de propriétés process-wide) est décrite dans la doc
-comme *« the one member of this group that stays native : it is process-wide
-mutable state, and Axle has no module-level `mut` »*. Idem pour toute table
-cachée. Donc le manque de global mutable **bloque une partie de la migration
-natif → Axle**.
+**Consequence, and it is the interesting point:** this absence is not neutral, it **forces the stdlib to stay native**. `std::sys::getProperty` / `setProperty` (the process-wide property table) is described in the doc as *« the one member of this group that stays native: it is process-wide mutable state, and Axle has no module-level `mut` »*. Likewise for any hidden table. So the lack of mutable globals **blocks part of the native → Axle migration**.
 
-**Verdict : arbitrage assumé, mais son coût est caché.** Le ledger mesure
-pourtant le travail : `HirGlobal` gagne `mutable: bool`, `HirLValue` gagne
-`Global(GlobalId)` (4 sites d'exhaustivité), codegen définit le global
-adressable — **et deux pièges** identifiés : `licm::invariance` considère une
-lecture de global comme invariante (donc un miscompile silencieux si on le rend
-mutable), et `get_or_create_internal_global` rend un global **par module** (donc
-deux unités de codegen liraient et écriraient deux mémoires, en IR valide).
-C'est un chantier précisément borné.
+**Verdict: an assumed arbitration, but its cost is hidden.** The ledger nevertheless measures the work: `HirGlobal` gains `mutable: bool`, `HirLValue` gains `Global(GlobalId)` (4 exhaustiveness sites), codegen defines the addressable global — **and two traps** identified: `licm::invariance` considers a global read as invariant (so a silent miscompile if it is made mutable), and `get_or_create_internal_global` yields a global **per module** (so two codegen units would read and write two memories, in valid IR). It is a precisely bounded workstream.
 
 ---
 
-## 14. `T | null` refusé sur un `struct` qui possède une ressource
+## 14. `T | null` refused on a `struct` that owns a resource
 
-**Bloqueur** : `[§21.8]` — la représentation taguée `{ present, value }` est
-réservée aux types valeur **inertes** (`is_inert_value_type`). Un `struct` qui
-porte une `string`, un objet, un `Shared`/`Weak` ou un tableau est refusé par
-`hir_checks::nullable_repr`, avec un message qui **nomme la raison** — et c'est
-ce qui rend le refus acceptable. Le bloqueur est le teardown conditionnel :
-`drop_insertion` n'émet pas « libère si le flag est vrai ».
+**Blocker**: `[§21.8]` — the tagged representation `{ present, value }` is reserved for **inert** value types (`is_inert_value_type`). A `struct` that carries a `string`, an object, a `Shared`/`Weak` or an array is refused by `hir_checks::nullable_repr`, with a message that **names the reason** — and that is what makes the refusal acceptable. The blocker is conditional teardown: `drop_insertion` does not emit « release if the flag is true ».
 
-**Verdict : manque réel, mais le diagnostic est bon.** La correction tient en une
-fonction le jour où le teardown conditionnel existe.
+**Verdict: a real gap, but the diagnostic is good.** The fix fits in one function on the day conditional teardown exists.
 
 ---
 
-## 15. `dyn Trait` ne livre pas la distinction qu'il annonce
+## 15. Trait-typed values are not fat pointers
 
-`dyn Trait` résout vers le **même type trait** et le même dispatch RTTI que
-`Trait` : c'est un **marqueur de clarté**, pas un objet-trait distinct (la page
-`traits-and-generics.md` le dit : « the real fat-pointer representation is a
-later phase »).
+`dyn` is no longer written: the parser refuses `dyn Trait` (`ERR_DYN_IS_RETIRED`), and a trait name is the type of any value implementing it. The misleading marker is gone.
 
-**À ne pas confondre avec l'hétérogénéité, qui marche** : `dyn Mob[]` avec des
-types concrets différents **compile** — le dispatch passe par l'en-tête RTTI de
-chaque objet, et l'`is` + `as` prouvé donne la vue concrète
-(`if (m is Flies) { (m as Flies).flee(); }`). Ça ne demande aucun *fat pointer*.
+Heterogeneity works without a fat pointer: `Mob[]` with different concrete types **compiles** — the dispatch goes through the RTTI header of each object, and `is` + `as` gives the concrete view (`if (m is Flies) { (m as Flies).flee(); }`).
 
-**Verdict, réduit à ce qui reste vrai** : un mot qui laisse croire à une
-distinction et n'en produit aucune coûte plus cher que son absence. À finir (le
-fat pointer est un chantier identifié) ou à retirer du tour utilisateur.
+**Verdict**: the fat-pointer representation of trait-typed values is design-only (`north-star.md`, the limits table). That workstream remains open.
 
 ---
 
-## 16. Pas de `pub(dir)` / `pub(port)`
+## 16. No `pub(dir)` / `pub(port)`
 
-**Bloqueur** : `[§79]` — et le ledger note que ce n'est pas un ajout mais un
-**revirement** : `overview/ports.md` place explicitement l'invariant
-« aucun fichier portable ne nomme un port » côté bibliothèque, avec son
-argument. La sortie intermédiaire proposée — un `axle ports --check` qui
-vérifie la propriété sans nouvelle syntaxe — ne contredit rien et se livre seule.
+**Blocker**: `[§79]` — and the ledger notes that it is not an addition but a **reversal**: `overview/ports.md` explicitly places the invariant « no portable file names a port » on the library side, with its argument. The intermediate output proposed — an `axle ports --check` that verifies the property without new syntax — contradicts nothing and can be delivered on its own.
 
-**Verdict : manque mineur.** smalt tient cet invariant avec son propre
-`tools/check_seam.sh` + `--selftest` (qui plante la violation et vérifie que le
-check échoue). C'est exactement le genre de règle qu'un compilateur devrait tenir
-lui-même, mais la bibliothèque s'en sort bien.
+**Verdict: a minor gap.** smalt holds this invariant with its own `tools/check_seam.sh` + `--selftest` (which plants the violation and checks that the check fails). It is exactly the kind of rule a compiler should hold itself, but the library copes well.
 
 ---
 
-## 17. Concurrence et IO async : le trou est précis
+## 17. Concurrency and async IO: the hole is precise
 
-Ce qui **marche** : `spawn` → `Future<T>` + `await`, `async fn` → `Future<T>` +
-`await`, `Thread` + `.join()`, `Async::sleep`, `t.timeout(ms)`,
-`Async::all(futures)`, les canaux/locks/atomics/latches de `std::concurrent`, et
-les IO **réseau** asynchrones (`Socket.connectAsync/readAsync/writeAsync`,
-`ServerSocket.acceptAsync`, `dnsResolveAsync`).
+What **works**: `spawn` → `Future<T>` + `await`, `async fn` → `Future<T>` + `await`, `Thread` + `.join()`, `Async::sleep`, `t.timeout(ms)`, `Async::all(futures)`, the channels/locks/atomics/latches of `std::concurrent`, and the asynchronous **network** IO (`Socket.connectAsync/readAsync/writeAsync`, `ServerSocket.acceptAsync`, `dnsResolveAsync`).
 
-Ce qui **manque**, et c'est nommé :
+What is **missing**, and it is named:
 
-- **Les fichiers n'ont aucune orthographe asynchrone** —
-  `FileInputStream.readAsync` / `FileOutputStream.writeAsync` n'ont **jamais
-  été écrits** (ni la méthode `.axle`, ni le shim). Un programme qui doit lire
-  200 fichiers ne peut pas les chevaucher. C'est le manque le plus concret de
-  cette entrée.
-- **`HttpClient::getAsync` est écrit en Axle et fait un `spawn`** — donc ça
-  marche, mais par composition, pas par un vrai chemin IO asynchrone.
-- **`BufferedInputStream` / `BufferedOutputStream` polymorphiques** n'existent
-  pas : bloqués sur le codegen des champs typés trait (`own` / `shared` parsent
-  mais ne se baissent pas). Les wrappers texte actuels sont **file-only**, ce
-  qui est une limite de conception visible dans l'API
-  (`BufferedReader(input : FileInputStream)`).
-- **`AtomicReference<T>`** manque (bloqué sur les génériques).
-- **Un `Thread` non joint garde sa place de registre pour toujours** ([`§130`]).
+- **Files have no asynchronous spelling** — `FileInputStream.readAsync` / `FileOutputStream.writeAsync` have **never been written** (neither the `.axle` method nor the shim). A program that must read 200 files cannot overlap them. It is the most concrete gap of this entry.
+- **`HttpClient::getAsync` is written in Axle and does a `spawn`** — so it works, but by composition, not by a real asynchronous IO path.
+- **Polymorphic `BufferedInputStream` / `BufferedOutputStream`** do not exist: blocked on the codegen of trait-typed fields (`own` / `shared` parse but do not lower). The current text wrappers are **file-only**, which is a design limit visible in the API (`BufferedReader(input : FileInputStream)`).
+- **`AtomicReference<T>`** is missing (blocked on generics).
+- **A `Thread` that is not joined keeps its registry slot forever** ([`§130`]).
 
-**Verdict : manque réel mais bien borné.** Le modèle à deux backings est bon ;
-c'est le catalogue d'opérations qui est incomplet, et le trou le plus visible est
-le fichier.
+**Verdict: a real gap but well bounded.** The two-backing model is good; it is the catalogue of operations that is incomplete, and the most visible hole is the file.
 
 ---
 
-## 18. Les non-signés ont une surface incomplète
+## 18. Unsigned types have an incomplete surface
 
-Le *receiver gate* admet désormais les quatre largeurs non-signées (`min` /
-`max` / `toHex` / `toBin` / `toString`), donc `u.abs()`-style et les conversions
-de base par la valeur marchent. Ce qui manque encore ([`§20`]) :
+The *receiver gate* admits the four unsigned widths (`min` / `max` / `toHex` / `toBin` / `toString`), and unsigned values render by base (`__u8ToHex` … `__u64ToBin`, shared formatters in `axle/text/boxing.axle`). What is still missing ([`§20`]):
 
-- **Le formatage / parsing par base est signé seulement** dans
-  `axle/text/boxing.axle` (aucune variante non signée exposée).
+- **Parsing by base is signed only**: `parseI32Base` / `parseI64Base` in `axle/text/boxing.axle` have no unsigned variant, and the unsigned parser takes decimal text.
 
-**Verdict : manque réel, et le plus irritant des quatre points.** Les non-signés, qui sont *le* type du
-travail sur les bits, ont la surface la plus pauvre du langage.
+**Verdict: a real gap, and the most irritating of the four points.** Unsigned types, which are *the* type of bit work, have the poorest surface in the language.
 
 ---
 
-## 19. Une collection ne peut pas posséder ses éléments — et c'est **haut** dans la liste
+## 19. A collection cannot own its elements — and it is **high** on the list
 
-> Numéroté en dernier pour ne pas renuméroter les précédents ; **à traiter
-> avec le n°1**, pas après le n°18. C'est un manque majeur, et je l'avais
-> sous-traité.
+> Numbered last so as not to renumber the previous ones; **to be treated together with number 1**, not after number 18. It is a major gap, and I had under-weighted it.
 
-**Aujourd'hui**, vérifié en lançant le compilateur :
+**Today**, verified by running the compiler:
 
 ```axle
 class Job { n : i32; constructor(n : i32) { self.n = n; } drop() { } }
@@ -401,43 +262,44 @@ Help: storing owned/heap-class elements in a generic collection is not yet
       supported — use a value/primitive element type.
 ```
 
-Il faut donc `ArrayList<Shared<Job>>` + `share new Job(…)` : le partage par
-compteur de références devient le **seul** moyen de mettre un objet dans une
-collection, alors que c'est précisément ce que `Shared<T>` est censé ne pas être
-(un choix explicite de partage, pas la condition d'entrée).
+So one needs `ArrayList<Shared<Job>>` + `share new Job(…)`: sharing by reference count becomes the **only** way to put an object into a collection, whereas that is precisely what `Shared<T>` is supposed not to be (an explicit choice of sharing, not the condition of entry).
 
-**Ce qui n'est PAS en cause**, et il faut le dire parce que la confusion circule :
-**un `string[]` en retour de fonction compile** (`fn parts() : string[] { return
-["a", "b"]; }` — vérifié). La raison pour laquelle `Pattern::split` rend une
-`string` jointe par `\n` n'est donc pas une limite du langage sur les tableaux
-d'éléments possédants : c'est une **liaison `extern "C"`** (`regex.axle`), et un
-tableau de chaînes ne traverse pas l'ABI.
+**What is NOT at fault**, and it must be said because the confusion circulates: **a `string[]` returned from a function compiles** (`fn parts() : string[] { return ["a", "b"]; }` — verified). The reason `Pattern::split` returns a `string` joined by `\n` is therefore not a language limit on arrays of owning elements: it is an **`extern "C"` binding** (`regex.axle`), and an array of strings does not cross the ABI.
 
-**Bloqueur** : la machinerie de *reclaim* par élément. Le ledger la suit déjà —
-`§3.2` (ce qui bloque les collections pure-Axle), `§81` (les collections qui
-possèdent un élément de classe « se ferment d'un bloc »), et
-`.claude/audit/proposals/memory/owned-collections.md`. Donc ce n'est pas un manque
-inconnu, c'est un manque **sous-pondéré** : `Shared<T>` a été livré comme la
-réponse, et la réponse est devenue la seule voie.
+**Blocker**: the per-element *reclaim* machinery. The ledger already tracks it — `§3.2` (what blocks pure-Axle collections), `§81` (collections that own a class element « close as one block »), and `.claude/audit/proposals/memory/owned-collections.md`. So this is not an unknown gap, it is an **under-weighted** gap: `Shared<T>` was delivered as the answer, and the answer became the only route.
 
-**Verdict : manque réel, et il touche la couche `enum`/collection** — donc le
-cœur de « modéliser des données », là où le langage est le meilleur ailleurs.
+**Verdict: a real gap, and it touches the `enum`/collection layer** — hence the core of « modelling data », where the language is best elsewhere.
 
 ---
 
-## Ce qui n'est **pas** un manque (et qu'il ne faut pas « corriger »)
+## What is **not** a gap (and must not be « corrected »)
 
-- **Pas de `null` implicite, pas de `Option<T>`** : `T | null` + `?.` + `??` +
-  narrowing est plus léger, et les primitives sont non-nulles par défaut.
-- **Pas d'héritage multiple de classes**, seulement de traits.
-- **Pas de GC, pas de `free` manuel.**
-- **Pas d'`interface`** (c'est `trait`), pas de `extends`/`implements`
-  (c'est `:`), pas de `arrow function` (c'est `=>`), pas de `this` (c'est
-  `self`). Les cinq décisions sont cohérentes et documentées dans
-  `north-star.md` — le langage a **un** mot par concept là où TS en a trois.
-- **Pas d'ASI** : le `;` est obligatoire. Cohérent, prévisible, et ça ne
-  surprend personne venant de TS.
-- **Pas de `switch`** : `match` fait les trois travails (branchement, test,
-  déstructuration) et vérifie l'exhaustivité.
-- **Le `shadowing`** est permis (`let x = 1; let x = "s";`), ce que Rust
-  autorise et Java refuse. Rien à redire.
+- **No implicit `null`, no `Option<T>`**: `T | null` + `?.` + `??` + narrowing is lighter, and primitives are non-null by default.
+- **No multiple inheritance of classes**, only of traits.
+- **No GC, no manual `free`.**
+- **No `interface`** (it is `trait`), no `extends`/`implements` (it is `:`), no `arrow function` (it is `=>`), no `this` (it is `self`). The five decisions are coherent and documented in `north-star.md` — the language has **one** word per concept where TS has three.
+- **No ASI**: the `;` is mandatory. Coherent, predictable, and it surprises no one coming from TS.
+- **No `switch`**: `match` does the three jobs (branching, testing, destructuring) and checks exhaustiveness.
+- **Shadowing** is allowed (`let x = 1; let x = "s";`), which Rust allows and Java refuses. Nothing to say.
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in | Ledger |
+|---|---|---|---|
+| §2 Value-carrying blocks (`if`, `unsafe`, `match` as expressions) | Not started | expression forms of the parser, then `drop_insertion` (tail-store) | §71 |
+| §3 Closure captures beyond scalars and `Shared<T>` | Not started | lambda capture model | §3.5 |
+| §4 Operator overloading, after ambiguity detection | Not started | operator typing and overload resolution | §77, §5.12 |
+| §5 Loop labels | Not started | `crates/0-base/axle_ast/src/statement.rs` (`StatementKind::Break`), the HIR, LLVM labels | §251 |
+| §7 Tuple and float patterns | Not started | `axle_ast` pattern model, `HirPattern::Unsupported` | §112 |
+| §8 Total `match` on a class hierarchy (`sealed`) | Not started | RTTI and the closure analysis of the sealed set | §5.6 |
+| §9 `ptr<T>` first-class (`p.field`, `p + n`) | Not started | `HirType::peel_class_id`, arithmetic on `Ptr` | §70 |
+| §10 Unions and recursive enum payloads | Not started | enum layout (inline union sizing) | §78 |
+| §11 Function overloading and default parameter values | Not started | `Parameter` (no `DefaultValue`), overload resolution | §5.12 |
+| §12 Compile-time assertion; runtime `assert` | Not started | `sizeof` / `offsetof` nodes, `int_eval`; the runtime abort outside `ffi` | §73, §497 |
+| §13 Mutable globals | Not started | `HirGlobal` (`mutable`), `HirLValue::Global` | §38 |
+| §14 Nullable `struct` owning a resource | Not started | `hir_checks::nullable_repr`, conditional teardown in `drop_insertion` | §21.8 |
+| §15 Fat-pointer representation of trait-typed values | Not started | trait-typed value layout (RTTI dispatch today) | §498 |
+| §16 `pub(dir)` / `pub(port)` | Not started | visibility rules, `overview/ports.md` | §79 |
+| §17 Asynchronous file IO, polymorphic buffered wrappers, `AtomicReference<T>`, unjoined `Thread` slot | Not started | stdlib `io` and `concurrent` | §130 |
+| §18 Unsigned parsing by base | Not started | `axle/text/boxing.axle` (`parseI32Base` / `parseI64Base`) | §20 |
+| §19 Collections that own their elements | Not started | `owned-collections.md` (steps 1 to 6) | §3.2, §81 |

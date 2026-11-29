@@ -1,8 +1,7 @@
 # Phase-3 F2 — Architecture: unify the stack + arena escape passes into one held-by-container fixpoint
 
 > **Status**: @architect design (design-only, no code). Follow-up to the
-> optimisations ledger item *"Escape : fusionner les deux walkers … risque de
-> soundness élevé"*.
+> optimisations ledger item *"Escape: merge the two walkers … high soundness risk"*.
 > **Goal (as posed)**: broaden **stack** promotion to allocations nested inside
 > a stack-promotable aggregate, by merging the currently-separate stack and
 > arena escape fixpoints into one *held-by-container* fixpoint.
@@ -15,11 +14,13 @@
 > prevent. A **bounded GO alternative** (generalise `owned_stack`, keep the two
 > fixpoints separate) captures most of the gain safely. See §7.
 
+> Last review: 2026-11-29
+
 ---
 
 ## 1. What exists today — three promotion stages, not two
 
-The escape subsystem (`hir_passes/escape/`) runs **three** stages in
+The escape subsystem (`hir_passes/memory/escape/`) runs **three** stages in
 `promote_stack_allocations`, in order:
 
 1. **Stack** — `collector::collect_escaped_block` (read) + `promoter::StackPromoter`
@@ -36,7 +37,7 @@ The escape subsystem (`hir_passes/escape/`) runs **three** stages in
    `StackAlloc` are promoted to `StackAlloc`, with an **atomic all-or-nothing
    gate** (every owned field written exactly once with a `HeapAlloc` of a
    dtor-less leaf class) and a dtor-elision record
-   (`HirProgram::dtor_elided_containers`). **No fixpoint** — the container being
+   (stamped on the binding as `HirLocal::frame_reclaims_owned_graph`). **No fixpoint** — the container being
    `StackAlloc` is itself the escape proof.
 
 3. **Arena** — `arena::escape::FrameWalker` / `collect_frame_escape` (read) +
@@ -44,8 +45,8 @@ The escape subsystem (`hir_passes/escape/`) runs **three** stages in
    as `HeapAlloc`, a **container-edge fixpoint**
    (`held_by_alloc` + `held_by_local`, propagated by
    `axle_sema_kernel::dataflow::propagate`) classifies frame-escape vs
-   scope-only-escape. Scope-only → `ArenaAlloc`. Refuses dtor classes and stdlib
-   handle classes; force-heaps `is_heap_owned_object` field stores, `EnumCtor`
+   scope-only-escape. Scope-only → `ArenaAlloc`. Refuses stdlib handle classes and
+   classes whose destructor cannot be named; a class with a destructor is promoted with a finalizer registered at the allocation site; force-heaps `is_heap_owned_object` field stores, `EnumCtor`
    payloads inside a value position, `ShareOwned`, `Spawn`.
 
 The `held-by-container` machinery the goal names **already exists — in the arena
@@ -59,7 +60,7 @@ slice.
 ## 2. Every escape-fact source today (the byte-for-byte preservation checklist)
 
 A unified fixpoint must reproduce **each** of these exactly. Dropping any one is
-a UAF. `S* = collector/{mod,walk}.rs` (stack), `A* = arena/escape.rs` (arena).
+a UAF. `S* = collector/{mod,walk,reassign}.rs` (stack), `A* = arena/frame_escape/collect.rs` (arena).
 
 ### Stack pass (`collector::EscapeCollector`)
 - **S1** block tail of the *function body* → `mark_if_heap`
@@ -103,7 +104,7 @@ a UAF. `S* = collector/{mod,walk}.rs` (stack), `A* = arena/escape.rs` (arena).
   through `collect_alloc_ids`'s `Block` arm)
 - **A3** conditional branches → `mark_frame` (parity with S3 — **always**, no edge)
 - **A4** `Call` args where `retains_arg_async` **or** `moves_into_container` →
-  `mark_frame` (`arena/escape.rs` reads the same pair S4 does — full parity,
+  `mark_frame` (`arena/frame_escape/collect.rs` reads the same pair S4 does — full parity,
   nothing to reconcile here)
 - **A5** aggregate children (`StructInit` / `EnumCtor` / `ArrayInit` /
   `TupleInit` / `HeapArrayInit` / `ArrayRepeat`) → `place_child`: **tie to
@@ -209,7 +210,7 @@ The unified fixpoint must not accidentally re-propose a refused shape
 | Refusal | Why it must not recur | Guard in this design |
 |---|---|---|
 | **F4** branch-partial arena = use-after-return | The `as_control_flow`/`for_each_branch` rule marks **all** branches all-or-nothing (test `conditional_branches_both_stay_heap_all_or_nothing`). | The merge keeps S3/A3 unchanged (always `mark_frame` every branch); it adds edges **only** for the unconditional-aggregate arms (A5/A6/A7), never for conditional branches. T4 below catches a regression. |
-| **F5** `NewArray` arena tier (codegen hard-errors on `ArenaBump`) | `NewArray` is a dynamic array; codegen has no array-arena tier. | `NewArray` is **not** an alloc origin in `collect_alloc_ids` / `OriginMap::resolve` — it stays in the enumerated no-decision arm. The merge must **not** add it as a promotable node. |
+| **F5** `NewArray` arena tier outside the confined scalar case (ledger §8) | Only a confined, scalar, never-grown `new T[n]` declared outside any loop and sized outside the stack-slot range goes to the arena (`HirNewArray::lives_in_arena`); the rest keeps libc. Codegen lowers that case and still hard-errors on a grow over an arena block (`NEW_ARRAY_ARENA_CANNOT_GROW`) and on `ArrayRepeat` with `ArenaBump`. | `NewArray` is **not** an alloc origin in `collect_alloc_ids` (`arena/frame_escape/walker.rs`) / `OriginMap::resolve` — it stays in the enumerated no-decision arm. The merge must **not** add it as a promotable node. |
 | **F9** `SharedAlloc` → owned = UAF | An out-of-view alias breaks the refcount. | `StackPromoter` rewrites **only `HeapAlloc`**; `SharedAlloc` is force-escaped by A8/S8 and never rewritten. The merge keeps "promote `HeapAlloc` only" — a `SharedAlloc` never becomes `StackAlloc`. |
 
 None of F4/F5/F9 is re-opened by the *bounded* alternative (§7) either, because
@@ -219,8 +220,7 @@ conditionals, dynamic arrays, or shared allocations.
 **F4 is filed two ways and they disagree.** This design treats branch-partial
 arena promotion as refused-by-design (a use-after-return), locked by
 `conditional_branches_both_stay_heap_all_or_nothing`. The ledger's `perf.md`
-§6.1 instead lists *"Branches conditionnelles moins conservatrices — aujourd'hui
-chaque branche `if` / `match` frame-escape"* as **open work**. One of the two is
+§6.1 instead lists, among its three open cases, *"Conditional branches. Each `if` / `match` branch frame-escapes"* as **open work**. One of the two is
 wrong. Settle which before any work touches the conditional arms: if the ledger
 row is right, the all-or-nothing rule is an over-approximation with a sound
 refinement to find; if this table is right, the ledger row must go. The bounded
@@ -235,7 +235,7 @@ alternative (§7.2) needs neither answer — it never touches a conditional.
    `ArenaAlloc` → an inlined bump of `@axle_arena_cursor`
    (`alloc/arena_alloc.rs`, dropping to `axle_arena_alloc_slow` only on a full
    chunk) bracketed by the inlined mark / `ARENA_RESET_TO_MARK` scope rewind
-   (`alloc/arena_inline.rs`), and **refuses dtor classes**. Both tiers lower
+   (`alloc/arena_inline.rs`). A class with a destructor registers it at the allocation site (`axle_arena_push_finalizer`); one whose destructor cannot be named stays heap. Both tiers lower
    to plain IR rather than an opaque FFI call, but the arena bump writes into
    thread-local chunk storage LLVM cannot see through, so it is
    un-SROA-able — which is the whole reason a child prefers the stack tier.
@@ -279,7 +279,7 @@ check.
 | **T2** container-move | `let l = new ArrayList<string>(); for … { l.add(new Box()) }` | `new Box()` arg → `HeapAlloc` (`moves_into_container` → `mark_frame`, S4) | ties the element to the list → every element **aliases one slot** (loop) / double-free | IR: the `add`-arg alloc stays `HeapAlloc`. Runtime: elements are distinct, no double-free |
 | **T3** spawn-escape | `spawn(worker(new Job(new State())))` | `Job` **and** nested `State` → `HeapAlloc` (Spawn `mark_frame` + fixpoint edge) | stack-promotes `State` → worker reads freed stack after spawning frame returns → UAF | IR: both stay `HeapAlloc` |
 | **T4** branch-partial | `let x = cond ? new A(new Inner()) : new B()`, `x` non-escaping | both branches → heap all-or-nothing (F4 rule) | promotes one branch child but not the other, or promotes into a conditionally-dead branch → use-after-return | IR: both branch allocs same kind, never split (mirrors `conditional_branches_both_stay_heap_all_or_nothing`) |
-| **T5** is_heap_owned_object store | `obj.field = new Owned()` where `obj` is a stack container whose dtor frees `field` | `new Owned()` → force-escaped `HeapAlloc` (A7), unless the `owned_stack` gate + dtor-elision covers it | ties to container without eliding the dtor → double-free (stack child + dtor free) | IR: the child stays `HeapAlloc` unless the container is in `dtor_elided_containers`. Runtime no double-free |
+| **T5** is_heap_owned_object store | `obj.field = new Owned()` where `obj` is a stack container whose dtor frees `field` | `new Owned()` → force-escaped `HeapAlloc` (A7), unless the `owned_stack` gate + dtor-elision covers it | ties to container without eliding the dtor → double-free (stack child + dtor free) | IR: the child stays `HeapAlloc` unless the container's binding carries `frame_reclaims_owned_graph`. Runtime no double-free |
 | **T6** unknown-origin receiver | `param.field = new T()` / `arr[i] = new T()` (receiver origin unknown) | `new T()` → `mark_frame` (A7 `_`) | promotes a caller-reachable alloc → UAF | IR: stays `HeapAlloc` |
 
 These six correspond one-to-one to the existing arena unit tests
@@ -337,20 +337,22 @@ testable against T1/T5, and provably unable to touch F4/F5/F9.
 
 ### Delta d'arborescence (bounded GO only)
 ```
-~ crates/2-sema/axle_sema/src/hir_passes/escape/owned_stack.rs  (DAG child closure + loop guard + gate)
-~ crates/2-sema/axle_sema/src/hir_passes/escape/owned_util.rs   (dtor-less-leaf DAG helper, if split)
-  crates/2-sema/axle_sema/src/hir_passes/escape/arena/escape.rs (READ-ONLY reuse of held_by_alloc; no verdict change)
+~ crates/2-sema/axle_sema/src/hir_passes/memory/escape/owned_stack.rs  (DAG child closure + loop guard + gate)
+~ crates/2-sema/axle_sema/src/hir_passes/memory/escape/owned_graph.rs  (the atomic gate the stack and arena twins share: the DAG clause belongs here)
+~ crates/2-sema/axle_sema/src/hir_passes/memory/escape/owned_util.rs   (dtor-less-leaf DAG helper, if split)
+  crates/2-sema/axle_sema/src/hir_passes/memory/escape/arena/frame_escape/collect.rs (READ-ONLY reuse of held_by_alloc; no verdict change)
   crates/3-codegen/axle_codegen/…/alloc/*                       (UNCHANGED — dispatches on kind)
 + tests/samples/compile_pass/memory/nested_owned_graph_stack.axle   (T1)
 + tests/samples/compile_pass/memory/nested_owned_graph_dtor_heap.axle (T1 sibling — dtor child stays heap)
-~ crates/2-sema/axle_sema/src/hir_passes/escape/{owned_stack,arena/mod}.rs (unit tests for the DAG gate)
+~ crates/2-sema/axle_sema/src/hir_passes/memory/escape/{owned_stack,arena/mod}.rs (unit tests for the DAG gate)
 ~ .claude/docs/memory/ownership/escape-analysis.md              (document the widened owned_stack slice, CONV-035)
 ```
 
 ## 8. See also
 - `.claude/docs/memory/ownership/escape-analysis.md` — the three-stage pipeline (§2b is the `owned_stack` step)
-- `crates/2-sema/axle_sema/src/hir_passes/escape/owned_stack.rs` — the sound intersection today
-- `crates/2-sema/axle_sema/src/hir_passes/escape/arena/escape.rs` — the container-edge fixpoint (`held_by_alloc`/`held_by_local`/`propagate`)
-- `crates/2-sema/axle_hir_facts/src/ownership/retention.rs` — `retains_arg_async` / `moves_into_container` / `ctor_retains_arg`
-- `.claude/roadmap/optimisations.md` §7 "Bloqué sur un prérequis absent", row *"Escape : fusionner les deux walkers"* — the refusal this design answers
-- `.claude/roadmap/perf.md` §6.1 "Tier arène — élargir la promotion du graphe possédé (Phase 3)" — the live ledger entry for the broadening
+- `crates/2-sema/axle_sema/src/hir_passes/memory/escape/owned_stack.rs` — the sound intersection today
+- `crates/2-sema/axle_sema/src/hir_passes/memory/escape/arena/frame_escape/collect.rs` — the container-edge fixpoint (`held_by_alloc`/`held_by_local`/`propagate`)
+- `crates/2-sema/axle_hir_facts/src/ownership/retention/kept.rs` — `retains_arg_async` / `moves_into_container` / `ctor_retains_arg`
+- `.claude/roadmap/optimisations.md` §7 "Blocked on a missing prerequisite", row *"Escape: merge the two walkers"* — the refusal this design answers
+- `.claude/roadmap/perf.md` §6.1 "Arena tier: widen the owned-graph promotion (Phase 3)" — the live ledger entry for the broadening
+- `.claude/audit/perf/sema-hir/PERF_HIR_ALLOC_ROUTING_2026-07-10.md` — the dated snapshot that cites this NO-GO

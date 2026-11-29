@@ -1,183 +1,129 @@
-# Contrat sema↔codegen — Pureté / `CallEffect`
+# Contract sema↔codegen — Purity / `CallEffect`
+
+> Last review: 2026-11-29
 
 **Date:** 2026-07-13
-**Lens:** CONTRACT de la pureté. La pureté par-fonction vit dans
-`HirProgram::purity` (une table annexe `HashMap<FunctionId, PurityInfo>`),
-**pas** sur le nœud `Call` (`CallEffect` ne porte que des faits par-site).
-On audite : où la pureté est calculée, **qui la lit réellement** (la lens
-présume CSE/LICM/codegen), la sûreté du défaut (une entrée manquante ne doit
-jamais marquer une fn impure `memory(none)`), et l'interaction avec `may_throw`
-/ `nounwind`. CONSOLIDATION — aucune édition.
+**Lens:** CONTRACT of purity. Per-function purity lives in `HirProgram::purity` (an auxiliary table
+`HashMap<FunctionId, PurityInfo>`), **not** on the `Call` node (`CallEffect` only carries per-site facts). We audit:
+where purity is computed, **who actually reads it** (the lens presumes CSE/LICM/codegen), the safety of the default (a
+missing entry must never mark a function impure as `memory(none)`), and the interaction with `may_throw` / `nounwind`.
+CONSOLIDATION — no edit.
 
 ---
 
-## Résumé
+## Summary
 
-Le contrat CONV-001 tient pour le champ `memory_effect` : codegen lit
-`PurityInfo` off la table et le packe verbatim en attribut LLVM 18 `memory(...)`,
-sans re-marcher la forme HIR. Trois asymétries à documenter :
+The CONV-001 contract holds for the field `memory_effect`: codegen reads `PurityInfo` off the table and packs it verbatim
+into the LLVM 21 `memory(...)` attribute, without re-walking the HIR shape. Two asymmetries to document:
 
-1. **La table `HirProgram::purity` a trois lecteurs et deux écrivains** (F1).
-   Codegen la lit par la surface `read::function` (`read/function.rs:86-91`,
-   consommée `declare.rs:178`) ; **LICM la lit aussi** — `licm/mod.rs:99-101`
-   fait tourner `hir_analyses::purity` puis snapshote `program.purity` dans
-   `HoistFacts` (`licm/invariance.rs:296-300`), et `is_hoistable_call`
-   (`:314-326`) hisse un `Call` dont l'entrée dit
-   `memory_effect == MemoryEffect::None` et qui n'est pas dans `may_throw` ;
-   `hir_analyses::field_inline::scan` lit `no_free` (`scan.rs:130-136`).
-   **CSE**, lui, reste aveugle à la table et compte tout appel comme une
-   écriture (`cse/writes.rs:120-127`). Côté écriture, `nofree.rs:141-143` lève
-   `no_free` depuis le graphe d'appel, en plus de `purity::run`.
-2. **Deux catalogues de pureté native, partitionnés par symbole** (F2, S3).
-   `runtime_attrs::apply_if_readonly_query` (`runtime_attrs.rs:994-999`, `CATALOG`
-   `:157`) stampe `memory(read)`/`nofree`/`willreturn` sur les lecteurs runtime
-   à partir d'une table codée en dur, keyée par nom de symbole ; sema en a
-   désormais une seconde, `native_purity` (`purity.rs:115-135`), keyée sur
-   `link_name` pour les opérations libm. Les deux sont **délibérément
-   disjointes**, avec le motif du non-recouvrement écrit des deux côtés
-   (`purity.rs:110-114,126-133`). Le canal de drift demeure : si un symbole
-   runtime devient impur mais reste `readonly` dans le catalogue, LLVM
-   CSE/hisse un appel réellement impur → miscompile.
-3. **Le défaut `nounwind` est optimiste, à contre-sens du défaut `purity`, et sa
-   doc le décrit à l'envers** (F3, S3). `apply_nounwind_if_pure` (`declare.rs:284`)
-   stampe `nounwind` dès que `!callee_may_throw(f.id)` ; comme `may_throw_for`
-   est `set.contains(id)` (`program/queries.rs:42-44`), un set vide (passe non
-   exécutée) rend **toute** fn `nounwind`. Sain uniquement sous l'invariant du
-   modèle de polling d'exceptions (Axle ne déroule jamais via LLVM) — que le
-   bloc de doc réécrit ancre désormais pour la branche native (`declare.rs:274-283`) —
-   mais la puce fn-Axle `declare.rs:281-283` prétend toujours le contraire
-   (« laisse l'attribut off, conservativement »).
+1. **The table `HirProgram::purity` has three readers and two writers** (F1). Codegen reads it through the surface
+   `read::function` (`read/function.rs:313-317`, consumed at `declare.rs:287`); **LICM reads it too** — `licm/mod.rs:100-102`
+   runs `hir_analyses::purity` then snapshots `program.purity` into `HoistFacts` (`licm/mod.rs:117-118`), and
+   `is_hoistable_call` (`invariance.rs:293-305`) hoists a `Call` whose entry says `memory_effect == MemoryEffect::None` and which is not
+   in `may_throw`; `hir_analyses::layout::field_inline::scan` reads `no_free` (`layout/field_inline/scan.rs:128-137`). **CSE**, for its part, stays blind
+   to the table and counts every call as a write (`cse/writes.rs:120-127`). On the write side, `nofree.rs:127` raises
+   `no_free` from the call graph, in addition to `purity::run`.
+2. **Two catalogues of native purity, partitioned by symbol** (F2, S3). `runtime_attrs::apply_if_readonly_query`
+   (`runtime_attrs/plan.rs:78`, `CATALOG` in `runtime_attrs/catalogue.rs:182`) stamps `memory(read)`/`nofree`/`willreturn` on the runtime readers from a
+   hard-coded table, keyed by symbol name; sema now has a second one, `native_purity` (`purity.rs:171-177`), keyed on
+   `link_name` for the libm operations. The two are **deliberately disjoint**, with the non-overlap pattern written on both
+   sides (`purity.rs:38-40,156-170`). The drift channel remains: if a runtime symbol became impure but stayed `readonly` in
+   the catalogue, LLVM would CSE/hoist a really impure call → miscompile.
 
-Le champ `memory_effect` lui-même est **doublement sûr** : le walker classe
-toute fn contenant un appel/branchement en `Unknown`, et `run` n'insère
-l'entrée que si `info != PurityInfo::default()` (`purity.rs:81`) — une fn
-pleinement impure classe exactement au défaut et n'est **jamais insérée** →
-clé absente → aucun attribut → r/w complet. Aucun S1/S2.
+The `memory_effect` field itself is **doubly safe**: the walker classifies any function containing a call or a branch as
+`Unknown`, and `run` inserts the entry only if `info != PurityInfo::default()` (`purity.rs:99`) — a fully impure function
+classifies exactly at the default and is **never inserted** → absent key → no attribute → full read/write. No S1/S2.
 
 ---
 
-## Matrice de couverture
+## Coverage matrix
 
-| Fait | Producteur (sema) | Consommateur | Défaut sûr ? |
+| Fact | Producer (sema) | Consumer | Safe default? |
 |---|---|---|---|
-| `PurityInfo{memory_effect,no_free,no_sync}` (`analysis.rs:64-68`, table `program/mod.rs:267`) | `hir_analyses::purity::run` (`purity.rs:69-91`) — insert gaté `!= default` (`:81`) ; **second écrivain** `nofree.rs:142` (`.entry().or_default()`) | codegen `declare.rs:178` via `read/function.rs:86-91` ; **aussi** `licm/invariance.rs:320-326` et `field_inline/scan.rs:130-136` | ✅ absent ⇒ `memory(...)` complet ; `Unknown` no-op |
-| `memory_effect` → `memory(none/read/argmem…)` | classif. intra-fn 4-voies (`classify_function` `purity.rs:136-172`) | `apply_fn_memory_effect` (`declare.rs:197`) | ✅ `InaccessibleMem`/`Unknown` ⇒ aucun attribut |
-| `no_free` / `no_sync` | walker gaté sur `!observed_side_effect` (`purity.rs:169-170,188-189`) ; `no_free` aussi par `nofree.rs:141-143` | `AttrKind::Nofree`/`Nosync` (`declare.rs:181-186`) | ✅ défaut `false` = pas d'attribut |
-| pureté intra-fn — CSE | **prédicat** `is_pure_arith_leaf` (PAS la table) | `cse/writes.rs:120-127` | ✅ tout `Call` = impur (over-approx) |
-| pureté intra-fn — LICM | **la table** pour un `Call`, le prédicat sinon | `licm/invariance.rs:245` → `is_hoistable_call` `:314-326` | ✅ entrée absente ⇒ non hissable (`:305-313`) |
-| pureté des `native fn` | `CATALOG` keyé par symbole (`runtime_attrs.rs:157`) **et** `native_purity` keyé sur `link_name` (`purity.rs:115-135`), disjoints | `apply_if_readonly_query` (`declare.rs:237`) | ⚠️ manuel (voir F2) |
-| `willreturn`/`mustprogress` | table `termination` (annexe séparée) | `declare.rs:195-201` | ✅ absent = pas d'attribut |
-| `nounwind` | `!may_throw_for(id)` (set `may_throw`) | `apply_nounwind_if_pure` (`declare.rs:273`) | ⚠️ optimiste (voir F3) |
+| `PurityInfo{memory_effect,no_free,no_sync}` (`analysis.rs:84-88`, table `program/hir_program.rs:179`) | `hir_analyses::purity::run` (`purity.rs:78-107`) — insert gated `!= default` (`:99`); **second writer** `nofree.rs:127` via `purity.rs:130` (`.entry().or_default()`) | codegen `declare.rs:287` via `read/function.rs:313-317`; **also** `licm/invariance.rs:293-305` and `layout/field_inline/scan.rs:128-137` | ✅ absent ⇒ full `memory(...)`; `Unknown` no-op |
+| `memory_effect` → `memory(none/read/argmem…)` | intra-function classification, four ways (`classify_function` `purity.rs:179-209`) | `apply_fn_memory_effect` (`axle_codegen_kernel/src/attr_plan.rs:298`, fed by `declare.rs:296`) | ✅ `InaccessibleMem`/`Unknown` ⇒ no attribute |
+| `no_free` / `no_sync` | walker gated on `!observed_side_effect` (`purity.rs:204-206`); `no_free` also by `nofree.rs:127` | `AttrKind::Nofree`/`Nosync` (`declare.rs:290-293`) | ✅ default `false` = no attribute |
+| intra-function purity — CSE | **predicate** `is_pure_arith_leaf` (NOT the table) | `cse/writes.rs:120-127` | ✅ every `Call` = impure (over-approximation) |
+| intra-function purity — LICM | **the table** for a `Call`, the predicate otherwise | `licm/mod.rs:420` → `is_hoistable_call` `invariance.rs:293-305` | ✅ absent entry ⇒ not hoistable (`invariance.rs:301-305`) |
+| purity of `native fn` | `CATALOG` keyed by symbol (`runtime_attrs/catalogue.rs:182`) **and** `native_purity` keyed on `link_name` (`purity.rs:171-177`), disjoint | `apply_if_readonly_query` (`runtime_attrs/plan.rs:78`, called from `declare.rs:357`) | ⚠️ manual (see F2) |
+| `willreturn`/`mustprogress` | `termination` table (separate annex) | `declare.rs:296-304` | ✅ absent = no attribute |
+| `nounwind` | every function (codegen policy; `may_throw_for` only places the poll) | `with_unwind` (`declare.rs:281-284`) | ✅ no unwinding edge exists under the polling model (`declare.rs:200-215`) |
 
-`CallEffect` (`expr/call_effect.rs`) porte `tail_position` + `preserves_caller_locals`
-— faits **par-site** (dépendent des arguments de *cet* appel), lus off le nœud.
-La pureté par-fonction est délibérément **absente** de `CallEffect` (doc
-`call_effect.rs:10-16` : « putting them here would create a field with no reader
-and a future drift channel »). Bon placement.
+`CallEffect` (`expr/call_effect.rs`) carries `tail_position` + `preserves_caller_locals` — **per-site** facts (they depend
+on the arguments of *this* call), read off the node. Per-function purity is deliberately **absent** from `CallEffect` (doc
+`call_effect.rs:9-12`: "putting them here would create a field with no reader and a future drift channel"). Good placement.
 
 ---
 
 ## Findings
 
-### F1 — La pureté est représentée deux fois, et les deux se rejoignent dans LICM (S4, clarification)
-`HirProgram::purity` (`program/mod.rs:267`) a trois lecteurs : codegen
-(`declare.rs:178`, par `read/function.rs:86-91`), LICM
-(`licm/invariance.rs:320-326`) et `field_inline/scan.rs:130-136`. CSE reste sur
-le seul **prédicat de forme** `HirExpr::is_pure_arith_leaf`
-(`expr/predicates.rs:99-103`) et compte tout appel comme une écriture
-(`cse/writes.rs:120-127`). LICM utilise les deux : le prédicat pour les
-expressions ordinaires, la table pour un `Call` (`invariance.rs:245`), qu'il
-hisse quand l'entrée dit `MemoryEffect::None` et que la fn n'est pas dans
-`may_throw`. Conséquence pour l'auditeur : la pureté reste représentée **deux
-fois** (table par-fn ; prédicat par-expr), mais elles ne sont plus étanches —
-une entrée `purity` erronée déplace désormais du code en sema, pas seulement un
-attribut LLVM. Les deux sur-approximent toujours vers l'impur (entrée absente ⇒
-non hissable, `invariance.rs:305-313`).
+### F1 — Purity is represented twice, and the two meet in LICM (S4, clarification)
+`HirProgram::purity` (`program/hir_program.rs:179`) has three readers: codegen (`declare.rs:287`, via `read/function.rs:313-317`),
+LICM (`licm/invariance.rs:320-326`) and `field_inline/scan.rs:130-136`. CSE stays on the single **shape predicate**
+`HirExpr::is_pure_arith_leaf` (`expr/predicates.rs:192-197`) and counts every call as a write (`cse/writes.rs:120-127`).
+LICM uses both: the predicate for ordinary expressions, the table for a `Call` (`licm/mod.rs:420`), which it hoists when
+the entry says `MemoryEffect::None` and the function is not in `may_throw`. Consequence for the auditor: purity remains
+represented **twice** (per-function table; per-expression predicate), but they are no longer watertight — a wrong `purity`
+entry now moves code within sema, not only an LLVM attribute. Both still over-approximate towards impure (absent entry ⇒
+not hoistable, `invariance.rs:305-313`).
 
-### F2 — Catalogue natif : second producteur de pureté, canal de drift (S3)
-Les `native fn` (`@link_name`) n'ont pas de corps analysé, donc `purity` est
-muette pour l'essentiel — sauf les opérations libm, que `native_purity`
-(`purity.rs:115-135`) stampe désormais côté sema — et `apply_purity_attrs`
-retombe sur son `let Some(info) else return` (`declare.rs:178-180`). La pureté
-des lecteurs runtime vient d'un `CATALOG` codé en dur (`runtime_attrs.rs:157`)
-consulté par `apply_if_readonly_query` (`runtime_attrs.rs:994-999`), gaté sur `set.readonly`, qui
-stampe `nounwind`/`nofree`/`willreturn`/`memory(read)`. C'est la SSOT partagée
-avec `declare_runtime_fn` (CONV-005/007 OK sur le nommage), mais c'est une
-**assertion manuelle** : le catalogue promet que `axle_string_byte_len` &c. sont
-purs. Si l'implémentation runtime d'un symbole catalogué gagnait un effet de
-bord (mutation d'un état global, allocation) sans être retiré du catalogue, LLVM
-CSE-rait / hisserait un appel réellement impur → **miscompile silencieuse**. Le
-risque est proportionnel à la discipline de maintenance du couple
-`.rs runtime ↔ CATALOG`. Aucun watchdog ne lie les deux — les seuls tests sur
-`CATALOG` vérifient sa cohérence interne.
-Chaque row porte désormais l'invariant runtime qu'elle suppose
-(`runtime_attrs.rs:157`+). **Reste :** un test qui vérifie que les symboles
-`readonly` du catalogue correspondent à des fns runtime sans `static mut` /
-`alloc` (heuristique).
+### F2 — Native catalogue: a second producer of purity, a drift channel (S3)
+The `native fn` (`@link_name`) have no analysed body, so `purity` is mute for most of them — except the libm operations,
+which `native_purity` (`purity.rs:171-177`) now stamps on the sema side — and `with_purity` falls back on its
+`let Some(info) else return` (`declare.rs:287-289`). The purity of the runtime readers comes from a hard-coded `CATALOG`
+(`runtime_attrs/catalogue.rs:182`) consulted by `apply_if_readonly_query` (`runtime_attrs/plan.rs:78`), gated on `MemoryEffect::ReadOnly`, which
+stamps `nounwind`/`nofree`/`willreturn`/`memory(read)`. It is the SSOT shared with `declare_runtime_fn` (CONV-005/007 OK on
+the naming), but it is a **manual assertion**: the catalogue promises that `axle_string_byte_len` etc. are pure. If the
+runtime implementation of a catalogued symbol gained a side effect (mutation of a global state, allocation) without being
+removed from the catalogue, LLVM would CSE/hoist a really impure call → **silent miscompile**. The risk is proportional to
+the maintenance discipline of the pair `.rs runtime ↔ CATALOG`. No watchdog ties the two — the only tests on `CATALOG`
+check its internal consistency.
+Each row now carries the runtime invariant it assumes (`runtime_attrs/catalogue.rs:182` and after). **Remaining:** a test that checks
+that the catalogue's `readonly` symbols correspond to runtime functions without `static mut` / `alloc` (a heuristic).
 
-### F3 — `nounwind` optimiste, défaut à contre-sens, doc fausse (S3)
-`apply_nounwind_if_pure` (`declare.rs:284-297`) stampe `nounwind` sur toute
-fn Axle où `!cg.callee_may_throw(f.id)`. `may_throw_for(id) = set.contains(id)`
-(`program/queries.rs:42-44`), donc un set `may_throw` **vide** (passe non
-exécutée) rend `!may_throw` vrai pour toutes ⇒ `nounwind` posé largement. Le
-bloc de doc ancre bien la branche native sur le modèle de polling
-(`declare.rs:274-283`), mais la puce fn-Axle `declare.rs:281-283` affirme
-toujours qu'une analyse manquante « laisse l'attribut off, conservativement » —
-le code fait **l'inverse**. C'est sémantiquement sain **uniquement** parce qu'Axle
-n'utilise jamais l'unwind LLVM (les throws sont thread-local + retour normal,
-modèle de polling, `exceptions/post_call_check.rs`), donc `nounwind` est
-toujours valide. Mais le défaut est à contre-sens du défaut conservateur de la
-table `purity`, et la doc induit en erreur. À corriger : la sûreté de `nounwind`
-repose sur l'invariant de polling, pas sur `may_throw` peuplé.
+### F4 — `purity` walker: exhaustive on the statement side, safe over-approximation on the expression side (S4)
+`PurityWalker::visit_stmt` (`purity.rs:251-310`) is an **exhaustive match** whose catch-all arm is an explicit `|` list ending
+with `HirStmtKind::Error` (`:305-306`): a new `HirStmtKind` therefore breaks the compilation instead of being silently
+classified (CONV-003/028). `visit_expr` (`:311-345`) keeps the fall-back `observed_side_effect = true` (`:341`) for anything
+that `is_pure_arith_leaf` / `is_read_only_expr` do not recognise: a new `HirExprKind` is therefore classified **impure** by
+default (safe: never a false `memory(none)`).
 
-### F4 — Walker `purity` : exhaustif côté statement, over-approx sûre côté expression (S4)
-`PurityWalker::visit_stmt` (`purity.rs:202-266`) est un **match exhaustif** dont
-le bras fourre-tout est une liste `|` explicite se terminant par
-`HirStmtKind::Error` (`:255-264`) : un nouveau `HirStmtKind` casse donc la
-compilation au lieu d'être classé en silence (CONV-003/028). `visit_expr`
-(`:268-288`) garde le repli `observed_side_effect = true` (`:286`) pour tout ce
-que `is_pure_arith_leaf`/`is_read_only_expr` ne reconnaissent pas : un nouvel
-`HirExprKind` est donc classé **impur** par défaut (sûr : jamais un faux
-`memory(none)`).
-
-### F5 — CONV-016 respecté ; pas de panic (info)
-Table keyée `HashMap<FunctionId, PurityInfo>`, lue via `.get(&f.id)` avec
-`f.id: FunctionId` — pas de cross-keying `HirNodeId`/`TypeId`. Aucun
-`unwrap`/`panic!`/`unreachable!`/`TypeId::new(0)` en prod dans `purity.rs`,
-`analysis.rs`, `declare.rs` (le seul `.unwrap_or(&f.name)` `declare.rs:58` est
-un `Option::unwrap_or` infaillible, `declare.rs:70`). `pack_memory_effect` est total.
+### F5 — CONV-016 respected; no panic (info)
+Table keyed by `HashMap<FunctionId, PurityInfo>`, read through `.get(&f.id)` with `f.id: FunctionId` — no cross-keying of
+`HirNodeId`/`TypeId`. No `unwrap`/`panic!`/`unreachable!`/`TypeId::new(0)` in production in `purity.rs`, `analysis.rs`,
+`declare.rs`.
+`memory_effect_spec` (`hir_codegen/optimization/attrs/memory_effect.rs:28`) is total.
 
 ---
 
-## Canaux de drift
+## Drift channels
 
-| # | Canal | Mécanisme | Gravité | Atténuation |
+| # | Channel | Mechanism | Severity | Mitigation |
 |---|---|---|---|---|
-| D1 | table `purity` ↔ prédicat `is_pure_arith_leaf` | deux notions de pureté ; couplées dans LICM (`invariance.rs:245`), disjointes dans CSE (`cse/writes.rs:124`) et DCE | S4 | les deux sur-approximent vers l'impur (`invariance.rs:305-313`) ; pas de miscompile |
-| D2 | `CATALOG` natif ↔ implémentation runtime | assertion manuelle de pureté FFI keyée par symbole | S3 | SSOT partagée, aucun watchdog de cohérence runtime↔catalogue |
-| D3 | défaut `nounwind` (optimiste) ↔ défaut `purity` (conservateur) | directions opposées ; puce de doc `declare.rs:281-283` fausse | S3 | sain sous l'invariant de polling (jamais d'unwind LLVM) |
-| D4 | table `purity` insert-gaté `!= default` (`purity.rs:81`) | une fn impure classe au défaut → jamais insérée → clé absente | (sûr) | garde `:81` + `.get() else return` (`declare.rs:178-180`) ; `nofree.rs:142` insère par `.entry().or_default()` **sans** passer la garde — inoffensif (`memory_effect` reste `Unknown`), mais l'invariant « une fn impure n'est jamais insérée » ne tient plus |
+| D1 | `purity` table ↔ predicate `is_pure_arith_leaf` | two notions of purity; coupled in LICM (`licm/mod.rs:420`), disjoint in CSE (`cse/writes.rs:129`) and DCE | S4 | both over-approximate towards impure (`invariance.rs:301-305`); no miscompile |
+| D2 | native `CATALOG` ↔ runtime implementation | manual assertion of FFI purity keyed by symbol | S3 | shared SSOT, no watchdog for runtime↔catalogue consistency |
+| D4 | `purity` table insert gated on `!= default` (`purity.rs:99`) | an impure function classifies at the default → never inserted → absent key | (safe) | guard `:99` + `.get() else return` (`declare.rs:287-289`); `nofree.rs:127` (through `purity.rs:130`) inserts by `.entry().or_default()` **without** passing the guard — harmless (`memory_effect` stays `Unknown`), but the invariant "an impure function is never inserted" no longer holds |
 
 ---
 
-## Synthèse
+## Synthesis
 
-- **S1/S2 :** aucun. `memory_effect` est doublement conservateur (classif. vers
-  `Unknown` + insert gaté), keyé `FunctionId`, packé verbatim. Pas de
-  re-dérivation codegen.
-- **S3 :** **F2** catalogue natif = second producteur de pureté non-couplé au
-  runtime (drift → miscompile si un symbole devient impur) ; **F3** `nounwind`
-  optimiste avec doc à l'envers (sain seulement via le modèle de polling).
-- **S4 :** **F1** table à trois lecteurs (codegen, LICM, `field_inline`) et deux
-  écrivains ; **F4** walker exhaustif côté statement, conservateur côté
-  expression.
+- **S1/S2:** none. `memory_effect` is doubly conservative (classification towards `Unknown` + gated insert), keyed by
+  `FunctionId`, packed verbatim. No codegen re-derivation.
+- **S3:** **F2** the native catalogue is a second producer of purity, not coupled to the runtime (drift → miscompile if a
+  symbol becomes impure).
+- **S4:** **F1** the table with three readers (codegen, LICM, `field_inline`) and two writers; **F4** exhaustive walker on
+  the statement side, conservative on the expression side.
 
-**Verdict :** contrat **respecté** pour le champ `memory_effect` (sema décide,
-codegen packe, défaut sûr). Deux points de dette réels : le catalogue natif
-parallèle (D2, à surveiller comme canal de miscompile) et l'asymétrie
-`nounwind` optimiste + doc fausse (D3). Priorité : corriger la doc de
-`apply_nounwind_if_pure` pour ancrer la sûreté sur l'invariant de polling, puis
-documenter/tester la cohérence catalogue↔runtime.
+**Verdict:** contract **respected** for the field `memory_effect` (sema decides, codegen packs, safe default). One real debt:
+the parallel native catalogue (D2, to watch as a miscompile channel). Priority: document and test the consistency
+catalogue ↔ runtime.
 
-**Confiance :** haute — table, passe `purity`, lecture par LICM, non-lecture par
-CSE, lecteurs codegen et les deux catalogues natifs tous tracés sur le code.
+**Confidence:** high — table, `purity` pass, reading by LICM, non-reading by CSE, the codegen readers and both native
+catalogues all traced on the code.
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in | Ledger |
+|---|---|---|---|
+| The native purity catalogue is a manual assertion: no watchdog or test ties the `readonly` symbols to runtime bodies without side effects | Not finished | `crates/3-codegen/axle_codegen/src/hir_codegen/optimization/attrs/runtime_attrs/catalogue.rs` (`CATALOG`), `crates/4-runtime/axle_runtime/` | CONTRACT-PURITY-1 (`cleanup.md`) |

@@ -1,5 +1,7 @@
 # Trait dispatch — global vtable arrays
 
+> Last review: 2026-11-29
+
 > **VIABLE, modest gain.** Trait dispatch is a `switch` over the receiver's
 > `__type_id`, and the table it switches on is `HirProgram::trait_dispatch_rows`,
 > an in-RAM `HashMap` — no vtable global is emitted. The tag is a name-keyed
@@ -13,7 +15,8 @@
 
 - A trait lowers to `HirTypeDef::Trait`; a trait-typed receiver is a **thin
   `ptr`**, no fat pointer. `dyn Trait` is a clarity marker over the same
-  RTTI path (`AxleType::Named { is_dyn }`, `axle_ast/src/types.rs`).
+  RTTI path. The `dyn` keyword is retired: the parser refuses it
+  (`crates/1-frontend/axle_parser/src/types.rs`, `parse_base_type`).
 - Dispatch: `hir_codegen/expr/trait_dispatch.rs` loads the `__type_id`
   at offset 0 through `cg.ir().load(…)` and `cg.ir().switch(tag, default,
   &cases)`, keyed by `abi::rtti::tag_for_name` of each implementer's qualified
@@ -21,13 +24,13 @@
   `HirProgram::trait_dispatch_rows[(trait, class)][method_index]`
   (filled by `hir_analyses::trait_dispatch_rows`). The default arm aborts
   through `axle_panic_msg` rather than emitting LLVM `unreachable`.
-- E0609 (`hir_checks::trait_conformance`) forbids a throwable class from
+- E0609 (`hir_checks::traits::trait_conformance`) forbids a throwable class from
   implementing a trait, so every implementer's tag *is* the leading header
   word at offset 0.
 - A header-less receiver — a primitive, a `struct`, an `enum` — reaches a
   trait-typed slot through a **synthesised box class** carrying the RTTI
   header (`hir_analyses::trait_box_synth`, `HirProgram::trait_box_rows`,
-  `hir_builder/expr/dispatch/calls/trait_box/`), with one unbox shim per
+  `hir_builder/expr/dispatch/calls/traits/trait_box/`), with one unbox shim per
   contract method.
 
 ## What a global vtable buys
@@ -85,7 +88,7 @@ ABI change to every polymorphic class. Decide between them before Commit B.
 - **A `dyn` fat pointer.** The problem it was for — dispatching on a
   receiver with no RTTI header — is solved by `trait_box_synth`: a
   primitive / `struct` / `enum` is boxed into a synthesised class carrying
-  the header, and a heterogeneous `dyn Draw[]` mixing all three runs
+  the header, and a heterogeneous `Draw[]` mixing all three runs
   (`tests/samples/compile_pass/generics/dyn_trait_array_dispatch.axle`).
   What remains of the owned-trait representation — single-free of an
   escaping box, `String` boxing — is ledger work, not vtable work.

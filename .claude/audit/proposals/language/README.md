@@ -1,13 +1,13 @@
-# `language/` — la surface que l'utilisateur écrit
+# `language/` — the surface the user writes
 
-| Fichier | Objet | Statut |
+> Last review: 2026-11-29
+
+| File | Object | Status |
 |---|---|---|
-| [`syntax-propositions-ouvertes.md`](syntax-propositions-ouvertes.md) | les 3 `PROP-XXX` que le balayage de cohérence laisse ouvertes : séparateur de champ, sous-motifs de variant, `?.` sur index | description actionnable, aucune implémentation. Suivi ledger `§15.5` |
-| [`inline-llvm-block.md`](inline-llvm-block.md) | `llvm<T>(…) { … }` : un bloc d'IR inline, là où la stdlib passe par libm / FFI | **viable, non exécuté** — rien du construit n'est dans l'arbre (pas de jeton `llvm`, pas de nœud HIR, pas de lowerer) |
-| [`closures-capture-the-variable.md`](closures-capture-the-variable.md) | une lambda voit les variables de sa fonction : lecture de la valeur courante, réassignation d'un `var`, la matrice capture × durée de vie, les modes `Copy` / `Address` / `Cell` / `Transfer` | **principe décidé le 2026-11-24, cases à valider** — rien n'est construit |
+| [`syntax-propositions-ouvertes.md`](syntax-propositions-ouvertes.md) | the 3 `PROP-XXX` that the consistency sweep leaves open: field separator, variant sub-patterns, `?.` on index | actionable description, no implementation. Ledger tracking `§15.5` |
+| [`inline-llvm-block.md`](inline-llvm-block.md) | `llvm<T>(…) { … }`: an inline IR block, where the stdlib goes through libm / FFI | **viable, not executed** — nothing built is in the tree (no `llvm` token, no HIR node, no lowerer) |
+| [`closures-capture-the-variable.md`](closures-capture-the-variable.md) | a lambda sees its function's variables: reading the current value, reassigning a `var`, the capture × lifetime matrix, the `Copy` / `Address` / `Cell` / `Transfer` modes | **principle decided 2026-11-24, cases to validate** — nothing is built |
 
-Le registre des décisions ([`../../decisions/`](../../decisions/README.md)) garde ce qui a été
-tranché et ne se rouvre pas ; ces plans sont ce qui est encore ouvert.
+The decisions register ([`../../decisions/`](../../decisions/README.md)) keeps what has been settled and is not reopened; these plans are what is still open.
 
-Deux autres sujets de surface ont leur dossier : [`../types-and-contracts/`](../types-and-contracts/README.md)
-(types bornés, contrats) et [`../annotations/`](../annotations/README.md) (le moteur d'annotations).
+Two other surface topics have their own folder: [`../types-and-contracts/`](../types-and-contracts/README.md) (bounded types, contracts) and [`../annotations/`](../annotations/README.md) (the annotation engine).

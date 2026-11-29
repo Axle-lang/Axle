@@ -1,27 +1,27 @@
-# `.claude/audit` — les campagnes, rangées par thème
+# `.claude/audit` — the campaigns, filed by theme
 
-> **Élagué le 9 octobre 2026.** Seize fiches sont parties : les campagnes dont le
-> sujet est livré ou révolu **et** dont chaque constat encore ouvert a un foyer au
-> ledger. Un rapport qui **cartographie des invariants**, **vérifie un contrat**
-> ou **porte une conception** reste : son argument n'a pas d'autre porteur, et un
-> résidu qui ne vivrait que dans une fiche supprimée serait un résidu perdu.
+> **Pruned on 9 October 2026.** Sixteen records were removed: the campaigns whose subject is
+> delivered or past **and** whose every open finding has a home in the ledger. A report that
+> **maps invariants**, **verifies a contract** or **carries a design** stays: its argument has
+> no other carrier, and a residue that would live only in a deleted record would be a lost residue.
 
-## Ce que ce dossier est, et n'est pas
+> Last review: 2026-11-29
 
-Ces fiches sont des **snapshots datés**. Le travail ne se prend pas ici : il se prend
-dans les ledgers vivants, [`roadmap/README.md`](../roadmap/README.md) pour la
-correction et [`roadmap/optimisations.md`](../roadmap/optimisations.md) pour la perf. Une
-fiche garde ce qu'un ledger ne peut pas porter — l'argument : pourquoi c'est un risque,
-quelle forme de test le ferme, ce qui a déjà été essayé et écarté.
+## What this folder is, and is not
 
-Corollaire : **un résidu qui ne vit que dans une fiche est un résidu perdu.** Quand une
-campagne est traitée, ses constats ouverts montent au ledger et la fiche disparaît.
+These records are **dated snapshots**. Work is not taken here: it is taken in the live ledgers,
+[`roadmap/README.md`](../roadmap/README.md) for correctness and [`roadmap/optimisations.md`](../roadmap/optimisations.md)
+for performance. A record keeps what a ledger cannot carry — the argument: why it is a risk,
+which form of test closes it, what was tried and dropped.
 
-## Les trois dossiers qui ne sont pas des thèmes
+Corollary: **a residue that lives only in a record is a lost residue.** When a campaign is
+handled, its open findings move up to the ledger and the record disappears.
 
-La plupart des dossiers rangent des **campagnes d'audit** : quelqu'un a relu une part du
-compilateur et en a tiré des constats. Trois ne font pas ça. Ils sont les étapes d'un
-même chemin, et c'est le chemin qui les sépare — pas un classement par sujet :
+## The three folders that are not themes
+
+Most folders file **audit campaigns**: someone re-read part of the compiler and drew findings from
+it. Three do not do that. They are the steps of one path, and the path is what separates them,
+not a classification by subject:
 
 ```
   reviews/      →   decisions/   ou   proposals/   ou   roadmap/
@@ -29,31 +29,30 @@ même chemin, et c'est le chemin qui les sépare — pas un classement par sujet
   observé           tranché           conçu           à prendre
 ```
 
-Un utilisateur écrit des milliers de lignes d'Axle et raconte ce que ça lui a coûté
-([`reviews/`](reviews/README.md)). Chaque constat sort ensuite par une porte et une
-seule : une décision qu'on ne rouvre pas ([`decisions/`](decisions/README.md)), un plan
-assez précis pour être exécuté ([`proposals/`](proposals/README.md)), une entrée de ledger —
-ou rien, parce que la vérification l'a démenti.
+A user writes thousands of lines of Axle and reports what it cost them
+([`reviews/`](reviews/README.md)). Each finding then leaves through one door only: a decision that is
+not reopened ([`decisions/`](decisions/README.md)), a plan precise enough to be executed
+([`proposals/`](proposals/README.md)), a ledger entry — or nothing, because verification refuted it.
 
-C'est la seule description de cette frontière : le README de chacun des trois ne dit que
-ce que son dossier contient, et ce qu'il faut savoir avant de le croire.
+This is the only description of that boundary: the README of each of the three says only what its
+folder contains, and what to know before believing it.
 
-## Les thèmes
+## The themes
 
-| Dossier | Contenu | Vérifié contre l'arbre |
+| Folder | Contents | Verified against the tree |
 |---|---|---|
-| `contract/` | contrats sema↔codegen : quel fait sema stampe, quel site codegen le lit, et le canal par lequel les deux divergeraient | **oui** (2026-09-14) |
-| `architecture/` | structure de `hir_builder` et de `hir_codegen` : ce que codegen décide encore, la coupe des dossiers et des fichiers, le vocabulaire AST ↔ HIR — trois fiches, chacune renvoyée par ses entrées du ledger (`§551` à `§560`) | **oui** (2026-11-11) |
-| `concurrency/` | lowering `spawn` / coroutines / `await`, unwind et teardown async — cartographie d'invariants, pas liste de bugs | **oui** (2026-09-14) |
-| `diagnostics/` | couverture du catalogue `E0xxx`, hints, **homogénéité de tournure des messages** | **oui** (2026-08-09) |
-| `perf/sema-hir/` | passes HIR, une fiche par famille — **lire son README d'abord** : il porte la carte de ce qui reste | **oui** (2026-08-31) |
-| `perf/{codegen,linker,runtime}/` | émission IR, édition de liens, `libaxle_runtime` — chaque fiche est un sujet ouvert qu'aucune entrée de `optimisations.md` ne porte | **oui** (2026-08-31) — les `fichier:ligne` ont dérivé, ce sont des indications de lieu |
-| [`proposals/`](proposals/README.md) | plans **non construits**, un dossier par sujet, chacun avec son README : `resource-audit/` (mémoire et CPU), `agent-tooling/` (MCP, intelligence de projet), `editor-lsp/`, `build-and-testing/`, `codegen/`, `memory/`, `concurrency/`, `language/`, `types-and-contracts/`, `annotations/` | le statut est en tête de chaque plan |
-| [`decisions/`](decisions/README.md) | le **registre** : ce qui est tranché et ne se rouvre pas, et où vit l'argument de chacun | **oui** (2026-09-14) |
-| [`reviews/`](reviews/README.md) | la revue du langage vue depuis un projet qui s'en sert : la série du 14 octobre (synthèse et sept annexes), la RFC du 3 novembre (PDF) et deux revues de surface du 5 novembre ; l'index dit l'âge de chacune et ce qui a été retiré | **oui** (2026-11-07), sur les points périssables |
-| `AXLE_PERF_DEBUG_GUIDE.md` | documentation vivante (inspection LLVM, profilage, debug), pas un audit — reste à la racine, référencée par `@debugger`, `@perf` et la roadmap | — |
+| `contract/` | sema↔codegen contracts: which fact sema stamps, which codegen site reads it, and the channel through which the two would diverge | **yes** (2026-09-14) |
+| `architecture/` | structure of `hir_builder` and `hir_codegen`: what codegen still decides, the cut of folders and files, the AST ↔ HIR vocabulary — three records, each pointed to by its ledger entries (`§552` to `§559`, `§623` and `§881`) | **yes** (2026-11-11) |
+| `concurrency/` | lowering of `spawn` / coroutines / `await`, async unwind and teardown — a map of invariants, not a list of bugs | **yes** (2026-09-14) |
+| `diagnostics/` | coverage of the `E0xxx` catalogue, hints, **uniformity of the wording of messages** | **yes** (2026-08-09) |
+| `perf/sema-hir/` | HIR passes, one record per family — **read its README first**: it carries the map of what remains | **yes** (2026-08-31) |
+| `perf/{codegen,linker,runtime}/` | IR emission, link editing, `libaxle_runtime` — each record is an open subject that no entry of `optimisations.md` carries | **yes** (2026-08-31) — the `file:line` references have drifted, they are location hints |
+| [`proposals/`](proposals/README.md) | plans **not built**, one folder per subject, each with its README: `resource-audit/` (memory and CPU), `agent-tooling/` (MCP, project intelligence), `editor-lsp/`, `build-and-testing/`, `codegen/`, `memory/`, `concurrency/`, `language/`, `types-and-contracts/`, `annotations/` | the status is at the head of each plan |
+| [`decisions/`](decisions/README.md) | the **register**: what is decided and not reopened, and where the argument of each lives | **yes** (2026-09-14) |
+| [`reviews/`](reviews/README.md) | the language review seen from a project that uses it: the series of 14 October (summary and six annexes, 05 and 07 withdrawn on 8 November), the RFC of 3 November (PDF) and two surface reviews of 5 November; the index says the age of each and what was withdrawn | **yes** (2026-11-07), on the perishable points |
+| `AXLE_PERF_DEBUG_GUIDE.md` | living documentation (LLVM inspection, profiling, debugging), not an audit — stays at the root, referenced by the roadmap and by the `axle-guide-docs` and `axle-guide-optimize` skills | — |
 
-## Sévérités
+## Severities
 
-`S1` crash / UB / corruption mémoire / miscompile — `S2` bug de logique ou violation
-d'architecture — `S3` convention / dette — `S4` nit.
+`S1` crash / UB / memory corruption / miscompile — `S2` logic bug or architecture violation —
+`S3` convention / debt — `S4` nit.

@@ -1,19 +1,15 @@
-# `editor-lsp/` — ce que l'éditeur pourrait montrer
+# `editor-lsp/` — what the editor could show
 
-| Fichier | Objet | Statut |
+> Last review: 2026-11-29
+
+| File | Object | Status |
 |---|---|---|
-| [`LSP_MEMORY_HOVER_prepared.md`](LSP_MEMORY_HOVER_prepared.md) | hover de tier mémoire sur chaque allocation + inlay hints (`: stack` / `: arena` / `: heap` / `: shared`) | **non construit, prémisses intactes, directement applicable** — le plus près d'être exécuté de tout ce dossier |
+| [`LSP_MEMORY_HOVER_prepared.md`](LSP_MEMORY_HOVER_prepared.md) | memory-tier hover on each allocation + inlay hints (`: stack` / `: arena` / `: heap` / `: shared`) | **not built, premises intact, directly applicable** — the closest to being executed of everything in this folder |
 
-Le plan est écrit pour être appliqué sans re-vérifier : six petites éditions dans trois fichiers
-existants, un module neuf, un fichier de tests. Il ne demande **aucun** changement de HIR, de sema
-ni de capacités du serveur : le tier est déjà stampé (`alloc_routing`), l'éditeur le lit.
+The plan is written to be applied without re-verifying: six small edits in three existing files, one new module, one test file. It requires **no** change to the HIR, to sema or to the server capabilities: the tier is already stamped (`alloc_routing`), and the editor reads it.
 
-## Où il se raccorde ailleurs
+## Where it connects elsewhere
 
-C'est le **cas dégénéré** de l'analyse de ressources de
-[`../resource-audit/`](../resource-audit/README.md) : un site, un tier, aucune plage. Le livrer
-d'abord ne perd rien à ce plan, qui en fait sa tranche P3a. Le jour où l'analyse de coût existe,
-le hover gagne une ligne (« `≤ 8·n + 16` octets »), sans changer de forme.
+It is the **degenerate case** of the resource analysis of [`../resource-audit/`](../resource-audit/README.md): one site, one tier, no range. Delivering it first loses nothing for this plan, which makes it its P3a slice. The day the cost analysis exists, the hover gains a line ("`≤ 8·n + 16` bytes"), without changing its shape.
 
-Les extensions volontairement hors périmètre (CodeLens « N allocations », modificateurs de jetons
-sémantiques, cache incrémental) relèvent de la feuille de route LSP : `.claude/roadmap/lsp-roadmap.md`.
+The extensions deliberately out of scope (CodeLens "N allocations", semantic token modifiers, incremental cache) belong to the LSP roadmap: `.claude/roadmap/lsp-roadmap.md`.

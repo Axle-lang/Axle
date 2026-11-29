@@ -1,118 +1,107 @@
 # Perf runtime — HashMap (SwissTable pure-Axle)
 
-**Date:** 2026-07-13
-**Lens:** perf — probing, facteur de charge, rehash, fonction de hash de la `HashMap<K,V>`
+> Last review: 2026-11-29
 
-Territoire **neuf** : aucune fiche sprint-11 ne couvre la hashmap. La `HashMap<K,V>` est une SwissTable **écrite en Axle** (`crates/5-stdlib/axle_stdlib/axle/collections/hashmap.axle`), pas du code runtime Rust : open-addressing, groupes SIMD de 16 lanes, méta-octets h2, probe `i8x16.eq().movemask()` + `cttz_i32`. Le hash dispatche via le builtin compilateur `hash_key` (SplitMix64 double-keyé pour i32/i64/classes, `hashStringSeeded` pour string, clé 128-bit OS-CSPRNG HashDoS-safe). Lecture seule ; chiffres `(à confirmer)`.
+**Date:** 2026-07-13
+**Lens:** perf — probing, load factor, rehash, hash function of the `HashMap<K,V>`
+
+Not a sprint-11 territory: no sprint-11 sheet covers the hash map. The `HashMap<K,V>` is a SwissTable **written in Axle** (`crates/5-stdlib/axle_stdlib/axle/collections/hashmap.axle`), not Rust runtime code: open addressing, SIMD groups of 16 lanes, h2 metabytes, probe `i8x16.eq().movemask()` + `cttz_i32`. The hash dispatches through the compiler builtin `hash_key` (SplitMix64 double-keyed for i32/i64/classes, `hashStringSeeded` for string, 128-bit key from the OS CSPRNG, HashDoS-safe). Read-only; figures `(to confirm)`.
+
+> **Status (checked on 2026-11-29).** The line numbers below are those of the file as it stands now (`put` at `:184`, `__rehashInto` at `:360`, `__locate` at `:568`). The rehash keeps the capacity when the live keys fill at most half of it, so a tombstone-triggered rehash no longer grows the table (`hashmap.axle:223`).
 
 ---
 
-## Résumé
+## Summary
 
-Le cœur algorithmique est **de première classe** : probing SIMD par groupe de 16, méta-mirror pour le wrap sans overrun, `cttz` pour itérer le match-mask, load factor 7/8 hashbrown, tombstones walkables. C'est du niveau flat_hash_map/hashbrown, à protéger. Les gains résiduels sont dans la **politique de croissance et de rehash**, pas dans le probe : le rehash **grandit toujours** même quand la table est saturée de tombstones (pas de rehash in-place), la vérif de load-factor tourne **avant** de savoir si le `put` est un overwrite (croissance prématurée sur une réécriture au seuil), et chaque `HashMap` neuf fait **3 `malloc` immédiats** même s'il reste vide.
+The algorithmic core is **first class**: SIMD probing by groups of 16, metabyte mirror for wrap-around without overrun, `cttz` to iterate the match mask, 7/8 load factor as in hashbrown, walkable tombstones. This is flat_hash_map / hashbrown level, to be protected. The residual gains lie in the **growth and rehash policy**, not in the probe: the load-factor check runs **before** knowing whether the `put` is an overwrite (premature growth on a rewrite at the threshold, still open), and each new `HashMap` does **3 immediate `malloc`** even if it stays empty (open).
 
-| Sévérité | Sujet |
+| Severity | Subject |
 |---|---|
-| S2 | Rehash tombstone-déclenché **grandit la capacité** au lieu d'un rehash in-place → croissance mémoire non bornée sous churn put/remove |
-| S2 | Load-factor testé **avant** le probe existing-key : un `put` d'overwrite au seuil force une croissance inutile |
-| S3 | Construction eager : 3 `malloc` (meta+keys+values) dès `new HashMap()`, même pour une map qui reste vide ou porte 1 entrée |
-| S3 | Rehash recalcule `hash_key(key)` intégral par entrée vivante — O(octets de clés) pour des clés string |
-| S4 | Boucle de probe dupliquée quasi à l'identique dans sept méthodes |
+| S2 | Load-factor tested **before** the probe for an existing key: an overwriting `put` at the threshold forces a useless growth |
+| S3 | Eager construction: 3 `malloc` (meta + keys + values) at `new HashMap()`, even for a map that stays empty or holds 1 entry |
+| S3 | Rehash recomputes the full `hash_key(key)` per live entry — O(key bytes) for string keys |
+| S4 | The probe loop is duplicated almost identically in seven methods |
 
 ---
 
 ## Findings
 
-### [S2] — hashmap.axle:135-159,293-336 — le rehash grandit la capacité même sur une table saturée de tombstones
+### [S2] — `hashmap.axle:184-231` — load factor tested before the probe: an overwrite at the threshold grows the table for nothing
 
-**Problème.** Le déclencheur de rehash compte `occupied = len + tombstones` (`hashmap.axle:137`) : `(occupied * loadDen) >= (cap * loadNum)` (`:138`). Correct pour éviter des chaînes de probe O(n). Mais quand le seuil est franchi, `put` appelle **toujours** `self.__rehashInto(self.cap * factor)` (`hashmap.axle:158`) avec `factor = 2` par défaut et `factor = 4` tant que `cap < FAST_GROWTH_LIMIT` (65536) (`:155-157`) — une **croissance** systématique, et sur les petites tables une croissance ×4. Or si le franchissement est dû majoritairement aux **tombstones** (workload churn : autant de `remove` que de `put`, `len` stable et petit), la table n'a pas besoin de plus de capacité — elle a besoin d'**évacuer ses tombstones**. Un rehash *in-place à capacité égale* réinsérerait les `len` entrées vivantes et laisserait tomber tous les tombstones (`__rehashInto` les drop déjà par le test de MSB `metaByte >= 0`, `hashmap.axle:326`, rationale `:323-325`), ramenant `tombstones` à 0 **sans** grandir `cap`.
+**Problem.** `put` (`hashmap.axle:184`) tests the load factor and rehashes **first** (the block that ends at `:225`), *before* the probe loop starts (`:227` onward), therefore before knowing whether `key` already exists. Yet a `put(existingKey, newValue)` is an **overwrite**: it increases neither `len` nor `occupied`. If the table sits exactly at the 7/8 threshold, a stream of overwrites of keys already present **triggers a growth** each time the test is crossed — although no entry is added. After the growth the threshold is no longer reached, so it is a one-shot per step — but it is an **entirely free** growth: the table grows to receive insertions that will never happen (they are only rewrites). And below `FAST_GROWTH_LIMIT` the free step is ×4, not ×2.
 
-**Pourquoi ça coûte.** Sous un motif churn (cache LRU, table de sessions, dédup en flux) où `len` oscille autour d'une petite valeur mais où les insert/remove se succèdent, chaque franchissement du seuil **multiplie la capacité de façon permanente** : la table grandit de manière monotone (`cap` ne redescend jamais — il n'y a pas de shrink) alors que le nombre d'entrées vivantes reste borné. Après N cycles de saturation-par-tombstones, `cap` a été multiplié par `factor^N` pour une `len` constante → mémoire gaspillée exponentiellement et probe-chains sur une table trop grande (moins de localité cache). Le `factor = 4` des petites tables — qui est le bon arbitrage pour une map **qui se remplit vraiment** (rationale `:139-154`) — aggrave exactement ce cas, puisqu'ici la croissance ne sert à rien.
+**Why it costs.** A workload "table full at 7/8, repeated rewrite of the same keys" (counters, aggregation `map[k] = f(map[k])`, memoisation that refreshes) pays an O(cap) rehash — allocation of 3 enlarged arrays + reinsertion of all entries — for an operation that should have been a simple in-place store in `values`. The growth is triggered by mere presence at the threshold, regardless of whether the call is an insert or an overwrite.
 
-**Correction.** Décider la cible du rehash selon la composition : si `len * loadDen < cap * loadNum` (les entrées vivantes seules tiennent sous le load-factor à capacité **actuelle**), rehasher in-place à `cap` (évacue les tombstones sans grandir) ; sinon appliquer `factor`. Concrètement au site du déclencheur (`hashmap.axle:138-159`) :
+**Correction.** Probe for an overwrite first, and test/trigger the rehash **only on the real insertion path**. Structurally: move the load-factor block (`:184-225`) after the existing-key match loop, just before claiming a new `claimedSlot`. Subtlety: the probe runs on the current `mask`/`meta`; if the rehash happens in the middle the probe must be redone — so the clean pattern is "probe for an overwrite; if found, store and return; otherwise, if at the threshold, rehash then re-probe for the insertion". A little more code, but it removes any growth on overwrite. A **local Axle** fix, semantics preserved. `(to confirm)`.
 
-```
-let target : i64 = self.cap;
-if ((self.len * loadDen) >= (self.cap * loadNum)) { target = self.cap * factor; }
-self.__rehashInto(target);
-```
-
-`__rehashInto` gère déjà une cible arbitraire puissance-de-2 (`hashmap.axle:293`, doc `:290-291`) — le fix est **local et purement Axle** (aucune décision sema/codegen). Sémantique préservée : même contenu observable, tombstones toujours droppés. Gain : borne la croissance mémoire au véritable working-set sous churn. `(à confirmer par bench churn put/remove)`.
-
-**Attention à l'effet de bord compilateur.** Le pas de croissance est aujourd'hui `self.cap * factor` où `factor` est un **local**, pas un littéral. Toute réécriture de ce site doit être vérifiée sur le compte de gardes à `-O0` : un facteur non littéral prive le domaine relationnel de la preuve `cap` = puissance de deux dont dépend l'élision de l'index masqué `keys[h & self.mask]`, et `-O3` masque la régression.
-
-**Réf.** `hashmap.axle:135-159` (déclencheur + facteur), `:293-336` (`__rehashInto`, accepte toute `newCap`), `:326` (drop des tombstones déjà en place).
+**Ref.** `hashmap.axle:184-231` (`put`), `:198-225` (the threshold test and growth before the probe), `:227` (start of the probe).
 
 ---
 
-### [S2] — hashmap.axle:138-176 — load-factor testé avant le probe : overwrite au seuil ⇒ croissance inutile
+### [S3] — `hashmap.axle:43` constructor — eager construction: 3 mallocs at `new HashMap()`
 
-**Problème.** `put` (`hashmap.axle:124`) teste le load-factor et rehashe **en tout premier** (`:138-159`), *avant* que la boucle de probe ne démarre (`:176`), donc avant de savoir si `key` existe déjà. Or un `put(existingKey, newValue)` est un **overwrite** : il n'augmente ni `len` ni `occupied`. Si la table est pile au seuil 7/8, un flot d'overwrites de clés déjà présentes **déclenche une croissance** à chaque fois qu'on franchit le test — alors qu'aucune entrée n'est ajoutée. Après la croissance le seuil n'est plus atteint, donc c'est un one-shot par palier — mais c'est une croissance **entièrement gratuite** : la table grandit pour accueillir des insertions qui n'auront jamais lieu (ce ne sont que des réécritures). Et sous `FAST_GROWTH_LIMIT` le palier gratuit est un ×4, pas un ×2.
+**Problem.** The constructor allocates three arrays at once — `meta` (32 bytes: 16 + 16 mirror), `keys` (16×sizeof K), `values` (16×sizeof V) — and splats the sentinels in a loop. Every `HashMap` created pays these 3 `malloc` plus the init loop, **even if it stays empty** or receives a single entry.
 
-**Pourquoi ça coûte.** Un workload « table pleine à 7/8, réécriture répétée des mêmes clés » (compteurs, agrégation `map[k] = f(map[k])`, mémoïsation qui rafraîchit) paie un rehash O(cap) — allocation de 3 tableaux agrandis + réinsertion de toutes les entrées — pour une opération qui devait être un simple store en place dans `values`. La croissance est déclenchée par la seule présence au seuil, indépendamment de la nature insert-vs-overwrite de l'appel.
+**Why it costs.** Transient maps and maps-of-maps are a common pattern: `HashMap<string, HashMap<string,i64>>`, a local map per loop iteration, a `group-by` creating a sub-map per key. Each new sub-map = 3 `malloc` + init, often for 0 or 1 entry. hashbrown and abseil delay the allocation: a new table points at a **shared static group** of empty sentinels (no allocation), and allocates only at the first `insert`. Here there is no "empty singleton".
 
-**Correction.** Sonder d'abord pour un overwrite, ne tester/déclencher le rehash **que sur le chemin insertion réelle**. Structurellement : déplacer le bloc load-factor (`hashmap.axle:138-159`) après la boucle de match existing-key, juste avant de revendiquer un `claimedSlot` neuf. Subtilité : le probe se fait sur `mask`/`meta` courants ; si le rehash intervient au milieu il faut re-sonder — donc le pattern propre est « probe pour overwrite ; si trouvé, store et return ; sinon, si au seuil, rehash puis re-probe pour l'insertion ». Un peu plus de code mais supprime toute croissance sur overwrite. Fix **local Axle**, sémantique préservée. `(à confirmer)`.
+**Correction.** Lazy allocation: `cap = 0`, `meta/keys/values` not allocated (or pointing at a shared static sentinel if the language exposed one); the first `put` does the initial `__rehashInto(16)`. `get`/`containsKey` on a map with `cap == 0` return `null`/`false` immediately without probing. Cost: a `cap == 0` branch at the head of the hot accesses — negligible against 3 `malloc` saved per empty map. A **local Axle** fix. Careful with `clear()` (`hashmap.axle:159`), which walks `cap + 16` bytes writing `ctrlEmpty` without any non-allocation guard — making it consistent with the lazy state is part of the fix. `(to confirm)`.
 
-**Réf.** `hashmap.axle:124-241` (`put`), `:138-159` (test avant probe), `:176` (début du probe).
-
----
-
-### [S3] — hashmap.axle:60-86 — construction eager : 3 mallocs dès `new HashMap()`
-
-**Problème.** Le constructeur (`hashmap.axle:60-86`) alloue immédiatement trois tableaux (`:76-78`) — `meta` (32 octets : 16 + 16 mirror), `keys` (16×sizeof K), `values` (16×sizeof V) — et splatte les sentinelles dans une boucle (`:80-85`). Toute `HashMap` créée paie ces 3 `malloc` + la boucle d'init, **même si elle reste vide** ou ne reçoit qu'une seule entrée.
-
-**Pourquoi ça coûte.** Les maps transitoires et les maps-de-maps sont un motif courant : `HashMap<string, HashMap<string,i64>>`, une map locale par itération de boucle, un `group-by` qui crée une sous-map par clé. Chaque sous-map neuve = 3 `malloc` + init, souvent pour 0 ou 1 entrée. hashbrown et abseil retardent l'allocation : une table neuve pointe sur un groupe **statique partagé** de sentinelles vides (aucune allocation), et n'alloue qu'au premier `insert`. Ici il n'y a pas de « empty singleton ».
-
-**Correction.** Allocation paresseuse : `cap = 0`, `meta/keys/values` non alloués (ou pointant un sentinelle statique partagé si le langage l'exposait) ; le premier `put` fait le `__rehashInto(16)` initial. `get`/`containsKey` sur une map `cap == 0` retournent immédiatement `null`/`false` sans probe. Coût : une branche `cap == 0` en tête des accès chauds — négligeable vs 3 `malloc` économisés par map vide. Fix **local Axle**. Attention à `clear()` (`hashmap.axle:99-113`), qui parcourt `cap + 16` octets en écrivant `ctrlEmpty` (`:104-109`) sans aucune garde de non-allocation — le rendre cohérent avec l'état paresseux fait partie du fix. `(à confirmer)`.
-
-**Réf.** `hashmap.axle:60-86` (constructeur), `:99-113` (`clear` suppose alloué).
+**Ref.** `hashmap.axle:43` (constructor), `clear` (`:159`, assumes an allocated table).
 
 ---
 
-### [S3] — hashmap.axle:329 — rehash recalcule le hash intégral par entrée
+### [S3] — `hashmap.axle:360-405` (`__rehashInto`, `hash_key` at `:397`) — rehash recomputes the full hash per entry
 
-**Problème.** `__rehashInto` recompute `let h : i64 = hash_key(key)` pour **chaque** entrée vivante ré-homée (`hashmap.axle:329`, dans le parcours `:321-333`, suivi de `__insertRaw(key, value, h)` `:330`). Le méta-octet ne conserve que les 7 bits h2 (`h2Mask = 0x7F`, encodage documenté `hashmap.axle:29-32`) — le hash complet 64-bit n'est stocké nulle part. Un rehash doit donc re-hasher intégralement chaque clé survivante.
+**Problem.** `__rehashInto` recomputes `let h : i64 = hash_key(key)` for **each** live entry re-homed (`hash_key` at `:397`, inside the walk of `__rehashInto`, followed by `__insertRaw(key, value, h)`, `__insertRaw` at `:317`). The metabyte only keeps the 7 bits of h2 (`h2Mask = 0x7F`, encoding documented at the top of the file) — the full 64-bit hash is stored nowhere. A rehash must therefore rehash every surviving key in full.
 
-**Pourquoi ça coûte.** Pour des clés `i64`/`i32`/classes, `hash_key` est un SplitMix64 inliné (quelques instructions) — négligeable. Pour des clés **string**, `hashStringSeeded` est un mix keyé sur **tous les octets** de la clé : un rehash d'une table de M clés string de longueur moyenne L coûte O(M·L). Sur une table string-keyée qui grandit par doublements successifs jusqu'à des centaines de milliers d'entrées, le coût cumulé des rehashes re-scanne toutes les clés log2(N) fois.
+**Why it costs.** For `i64` / `i32` / class keys, `hash_key` is an inlined SplitMix64 (a few instructions) — negligible. For **string** keys, `hashStringSeeded` is a keyed mix over **all the bytes** of the key: a rehash of a table of M string keys of average length L costs O(M·L). On a string-keyed table that grows by successive doublings up to hundreds of thousands of entries, the cumulative cost of the rehashes rescans all keys log2(N) times.
 
-**Pourquoi c'est *inhérent* (et donc S3, pas S2).** Ne conserver que 7 bits de hash dans le méta est **le** choix SwissTable qui donne la densité mémoire (1 octet de méta/slot au lieu de 8). Stocker le hash 64-bit complet par slot pour l'économiser au rehash **détruirait** l'avantage mémoire — c'est le trade-off de la structure, pas un défaut. Le seul mitigant réaliste : moins de rehashes (voir S2, qui supprime les rehashes gratuits sur tombstones/overwrites), ce qui réduit mécaniquement le nombre de re-hash intégraux. Noté pour visibilité sur les grosses maps string.
+**Why it is *inherent* (hence S3, not S2).** Keeping only 7 bits of hash in the metabyte is **the** SwissTable choice that gives memory density (1 metabyte per slot instead of 8). Storing the full 64-bit hash per slot to save it at rehash would **destroy** the memory advantage — it is the trade-off of the structure, not a defect. The only realistic mitigant: fewer rehashes (see S2 — removing the free rehashes on overwrites reduces the number of full re-hashes mechanically). Noted for visibility on large string maps.
 
-**Correction.** Aucune directe sans casser la densité méta. Bénéficie indirectement des fixes S2 (moins de rehashes = moins de re-hash). Ne pas stocker le hash complet. `(à confirmer)`.
+**Correction.** None direct without breaking the metabyte density. Indirectly benefits from the S2 fix (fewer rehashes = fewer re-hashes). Do not store the full hash. `(to confirm)`.
 
-**Réf.** `hashmap.axle:321-333` (boucle de re-home), `:329` (`hash_key` recalculé), `:29-32` (7 bits h2 seuls conservés).
+**Ref.** `hashmap.axle:360-405` (`__rehashInto`, the re-home walk), `:397` (`hash_key` recomputed), the 7 h2 bits kept alone (documented at the top of the file).
 
 ---
 
-### [S4] — boucle de probe dupliquée 7× — et la duplication est une contrainte, pas un oubli
+### [S4] — the probe loop duplicated seven times — and the duplication is a constraint, not an oversight
 
-**Problème.** La boucle de probe SIMD (charger le groupe, `eq(needle).movemask`, itérer via `cttz`, tester l'empty-mask, avancer de `groupWidth`) est recopiée quasi à l'identique dans **sept** méthodes, chacune redéclarant localement `groupWidth` / `h2Mask` / `ctrlEmpty` :
+**Problem.** The SIMD probe loop (load the group, `eq(needle).movemask`, iterate via `cttz`, test the empty mask, advance by `groupWidth`) is copied almost identically in **seven** methods, each re-declaring locally `groupWidth` / `h2Mask` / `ctrlEmpty`:
 
-| méthode | lignes | consts locales |
+| method | line (now) | local constants |
 |---|---|---|
-| `put` | 124-241 | :126-132 |
-| `__insertRaw` | 251-285 | :253-257 |
-| `containsKey` | 344-377 | :346-348 |
-| `get` | 387-422 | :389-391 |
-| `getOrDefault` | 436-486 | :453-455 |
-| `__locate` | 502-537 | :504-506 |
-| `remove` | 598-656 | :600-605 |
+| `put` | `:184` | `:186-192` (before: 124-241, consts `:126-132`) |
+| `__insertRaw` | `:317` | (before: `:253-257`) |
+| `containsKey` | `:411` | (before: `:346-348`) |
+| `get` | `:454` | (before: `:389-391`) |
+| `getOrDefault` | `:502` | (before: `:453-455`) |
+| `__locate` | `:568` | (before: `:504-506`) |
+| `remove` | `:692` | (before: `:600-605`) |
 
-`__locate` (`@upsert("probe")`, `:501-502`) appartient à la famille upsert probe-once (`__valueAt` `:549`, `__valueAtOr` `:565`, `__setValueAt` `:587`) pilotée par `hir_passes::upsert_idiom` — c'est une copie **ajoutée**, pas une factorisation.
+`__locate` (`@upsert("probe")`, `:567`) belongs to the probe-once upsert family (`__valueAt` `:615`, `__valueAtOr` `:631`, `__setValueAt`) driven by `hir_passes::upsert_idiom` — it is an **added** copy, not a factorisation.
 
-**Pourquoi ce n'est que S4, et pourquoi la factorisation est bloquée.** Ce n'est **pas** un coût runtime : chaque méthode est compilée séparément et le probe y est optimal. C'est de la dette de maintenance — une amélioration du probe (prefetch, unroll, changement de largeur de groupe) doit être appliquée sept fois, et une divergence introduirait un bug silencieux. Mais la duplication est aujourd'hui **documentée comme requise** (`hashmap.axle:437-451`) : déléguer à un helper violerait la règle « pas de corps » de `hir_analyses::ffi_string_ownership` et ferait fuir un buffer de clé par appel.
+**Why this is only S4, and why factorisation is blocked.** It is **not** a runtime cost: each method is compiled separately and the probe is optimal in each. It is maintenance debt — an improvement to the probe (prefetch, unroll, change of group width) must be applied seven times, and a divergence would introduce a silent bug. But the duplication is today **documented as required** (the comment above `getOrDefault`, at `:503-512`): delegating to a helper would break the "no body" rule of `hir_analyses::ffi_string_ownership` and would leak a key buffer per call.
 
-**Correction.** Aucune tant que cette contrainte tient. Un helper `__probe(key) : i64` rendant le slot ou `-1` serait la forme voulue ; il faut d'abord lever la contrainte côté `ffi_string_ownership`, pas côté stdlib. `(sans gain perf mesurable)`.
+**Correction.** None while this constraint holds. A helper `__probe(key) : i64` returning the slot or `-1` would be the wanted form; the constraint must first be lifted on the `ffi_string_ownership` side, not on the stdlib side. `(no measurable perf gain)`.
 
-**Réf.** `hashmap.axle:437-451` (la raison de la duplication), et les sept sites du tableau ci-dessus.
+**Ref.** the comment above `getOrDefault` (`:503-512`) giving the reason for the duplication, and the seven sites of the table above.
 
 ---
 
-## Synthèse
+## Synthesis
 
-| Sévérité | Count | Items |
+| Severity | Count | Items |
 |---|---|---|
-| S2 | 2 | Rehash tombstone-déclenché grandit la capacité (hashmap.axle:137-159,293) ; load-factor avant probe ⇒ croissance sur overwrite (hashmap.axle:138-176) |
-| S3 | 2 | 3 mallocs eager à la construction (hashmap.axle:60-86) ; rehash re-hashe intégralement chaque clé (hashmap.axle:329, inhérent) |
-| S4 | 1 | Probe dupliqué 7× (dette de maintenance, bloquée par `ffi_string_ownership`) |
+| S2 | 1 | Load-factor before the probe ⇒ growth on overwrite (`hashmap.axle:184-231`) |
+| S3 | 2 | 3 eager mallocs at construction; full rehash per live key (`hashmap.axle:360-405`, inherent) |
+| S4 | 1 | Probe duplicated seven times (maintenance debt, blocked by `ffi_string_ownership`) |
 
-**Verdict.** L'algorithme SwissTable est **excellent et à protéger** (probe SIMD 16-lanes, méta-mirror anti-overrun, load-factor hashbrown, hash HashDoS-safe keyé OS-CSPRNG). Les deux vrais leviers sont dans la **politique de croissance**, tous deux **corrigibles en Axle pur, sans toucher sema/codegen** : (1) **rehash in-place à capacité égale** quand le franchissement du seuil est dû aux tombstones et non aux entrées vivantes — supprime une croissance mémoire monotone non bornée sous churn ; (2) **sonder l'overwrite avant de tester le load-factor** — supprime une croissance gratuite sur réécriture au seuil. Les deux préservent la sémantique observable (samples verts) et bornent la mémoire au working-set réel, et les deux sont **aggravés** par le pas ×4 des petites tables, qui est le bon arbitrage pour une map qui se remplit et le mauvais pour une croissance qui ne sert à rien. Contrainte de mesure : le pas de croissance passe par un local (`factor`), donc toute réécriture du site se vérifie sur le compte de gardes **à `-O0`** — `-O3` masque une perte d'élision d'index masqué. Le reste (construction eager, re-hash au rehash) est de l'orientation à conditionner à un bench. **À corriger d'abord : les deux S2, quand un bench churn/overwrite les exhibe.**
+**Verdict.** The SwissTable algorithm is **excellent and to be protected** (16-lane SIMD probe, anti-overrun metabyte mirror, hashbrown load factor, HashDoS-safe hash keyed from the OS CSPRNG). The remaining real lever is the **growth policy for overwrites** (probe for the overwrite before testing the load factor — removes a free growth on a rewrite at the threshold). It is correctable in pure Axle, without touching sema or codegen, preserves the observable semantics (samples green), and bounds memory to the real working set. Measurement constraint: the growth step goes through a local (`factor`), so any rewrite of the site must be checked on the guard count **at `-O0`** — `-O3` hides a loss of the masked-index elision. The rest (eager construction, full re-hash at rehash) is orientation to be conditioned on a bench. **Fix first: the overwrite growth, once a churn/overwrite bench exhibits it.**
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in | Ledger |
+|---|---|---|---|
+| Overwrite probed before the load-factor growth (S2) | Not started | `crates/5-stdlib/axle_stdlib/axle/collections/hashmap.axle` (`put`) | §958 |
+| Lazy allocation of an empty `HashMap` (S3) | Not started | the same file (constructor, `clear`, the `cap == 0` branches) | §959 |
+| Probe loop shared by a helper (S4) | Not started (blocked: `ffi_string_ownership` forbids bodies that leak a key buffer) | `hir_analyses/memory/ffi_string_ownership/` (the constraint) then `hashmap.axle` | §960 |

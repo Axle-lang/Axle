@@ -1,92 +1,102 @@
-# Perf runtime — Arène : croissance & géométrie des chunks
+# Perf runtime — Arena: growth & chunk geometry
+
+> Last review: 2026-11-29
 
 **Date:** 2026-07-13
-**Lens:** perf — géométrie de croissance de l'arène (taille de chunk, facteur de croissance, alignement, réutilisation freelist)
+**Lens:** perf — the growth geometry of the arena (chunk size, growth factor, alignment, freelist reuse)
 
-Lentille **neuve** vs `sprint-11/PERF_RUNTIME_ALLOCATOR` (qui couvrait l'inlining du fast-path bump, le chemin legacy `axle_arena_allocate`, le poolage des big-allocs et le triple `with_state` de `reset_to_mark`). Ici on ne regarde **que** la *géométrie* : la taille fixe des chunks, l'absence de facteur de croissance, le sur-alignement systématique, la fragmentation au raccord de chunk et le plafond de la freelist. Lecture seule, aucune édition, aucun `bench` exécuté — chiffres `(à confirmer)`. Fichier : `crates/4-runtime/axle_runtime/src/mem/arena.rs`.
+A **new** lens compared with `sprint-11/PERF_RUNTIME_ALLOCATOR` (which covered the inlining of the bump fast path, the legacy path `axle_arena_allocate`, the pooling of big allocations and the triple `with_state` of `reset_to_mark`). Here we look **only** at the *geometry*: the fixed chunk size, the absence of a growth factor, the systematic over-alignment, the fragmentation at the chunk join and the freelist cap. Read-only, no edit, no `bench` run — figures `(à confirmer)`. File (at the time of the sheet): `crates/4-runtime/axle_runtime/src/mem/arena.rs`, since split into `mem/arena/{chunk,bump,mod}.rs`.
 
 ---
 
-## Résumé
+## Summary
 
-L'arène a une géométrie **plate et non adaptative** : tout chunk fait exactement `CHUNK_SIZE = 64 KiB` (`arena.rs:91`), toute allocation est arrondie à `ALIGN = 16` (`arena.rs:100`), la freelist retient au plus 8 chunks (`MAX_FREELIST_CHUNKS`, `arena.rs:108`). Ce choix protège la simplicité du fast-path inliné (un masque constant, un cap constant) — c'est délibéré et sain pour le cas dominant. Les coûts n'apparaissent qu'aux **deux extrêmes** : les scopes qui dépassent 64 KiB paient une cascade de `malloc` 64 KiB **sans doublement géométrique** (chaque débordement = un chunk neuf + un tour de slow-path), et les allocations menues (`i8`, `bool`, petits structs) gaspillent jusqu'à 15 octets d'alignement chacune. Aucun de ces coûts n'est un bug ; ce sont des arbitrages de granularité qui deviennent visibles sur des workloads arène-lourds atypiques.
+The arena has a **flat, non-adaptive** geometry: every chunk is exactly `CHUNK_SIZE = 64 KiB` (`mem/arena/chunk.rs:23`), every allocation is rounded to `ALIGN = 16` (`chunk.rs:28`), the freelist keeps at most 8 chunks (`MAX_FREELIST_CHUNKS`, `chunk.rs:36`). This choice protects the simplicity of the inlined fast path (a constant mask, a constant cap) — it is deliberate and sound for the dominant case. The costs appear only at the **two extremes**: scopes that exceed 64 KiB pay a cascade of 64 KiB `malloc` **without geometric doubling** (each overflow = a new chunk plus a round of the slow path), and small allocations (`i8`, `bool`, small structs) waste up to 15 bytes of alignment each. None of these costs is a bug; they are granularity trade-offs that become visible on atypical arena-heavy workloads.
 
-| Sévérité | Sujet |
+| Severity | Subject |
 |---|---|
-| S2 | Pas de croissance géométrique des chunks : un scope > 64 KiB fait N `malloc` de 64 KiB en cascade, sans agrandir la taille de chunk |
-| S3 | Fragmentation au raccord de chunk : le tail inutilisé du chunk actif (jusqu'à ~64 KiB) est abandonné dès qu'une requête n'y tient plus |
-| S3 | `ALIGN = 16` inconditionnel : chaque petite allocation (`i8`/`bool`) arrondie à 16 octets → fragmentation interne pure |
-| S3 | Freelist capée à 8 chunks : un scope à > 8 chunks vivants ré-alloué à chaque itération d'une boucle `arena { … } reset` |
-| S4 | `align_up` : la garde `saturating_add` a été remplacée par un `+` nu, justifié par une borne `CHUNK_SIZE` tenue à chaque site d'appel |
+| S2 | No geometric growth of chunks: a scope above 64 KiB makes N `malloc` of 64 KiB in cascade, without enlarging the chunk size |
+| S3 | Fragmentation at the chunk join: the unused tail of the active chunk (up to ~64 KiB) is abandoned as soon as a request no longer fits |
+| S3 | `ALIGN = 16` unconditional: every small allocation (`i8`/`bool`) rounded to 16 bytes → pure internal fragmentation |
+| S3 | Freelist capped at 8 chunks: a scope with more than 8 live chunks is re-allocated at each iteration of a loop `arena { … } reset` |
+| S4 | `align_up`: the `saturating_add` guard was replaced by a plain `+`, justified by a `CHUNK_SIZE` bound held at each call site |
 
 ---
 
 ## Findings
 
-### [S2] — arena.rs:91,428-490 — pas de facteur de croissance ; cascade de chunks 64 KiB
+### [S2] — `mem/arena/chunk.rs:23`, `mem/arena/bump.rs:130` (pre-split `arena.rs:91,428-490`) — no growth factor; cascade of 64 KiB chunks
 
-**Problème.** `CHUNK_SIZE` est une constante figée (`arena.rs:91`). Quand un scope arène a besoin de plus de 64 KiB de vif simultané, il ne « grandit » jamais la géométrie : chaque fois que le bump cursor déborde le chunk actif, `axle_arena_alloc_slow` (`arena.rs:428`) **pop un chunk de la freelist ou `alloc` un chunk neuf** au `CHUNK_LAYOUT` figé (`arena.rs:135`, sélection `:462-468`) — toujours la même taille. Un scope qui alloue 512 KiB de petits objets fait donc ~8 tours de slow-path, 8 `malloc` de 64 KiB, 8 `Vec::push` dans `chunks`. Les allocateurs à croissance géométrique (le `Vec` de Rust, la plupart des bump-arenas type `bumpalo`) **doublent la taille du bloc** à chaque expansion, ramenant le nombre de `malloc` de O(taille/64 KiB) à O(log taille). Ici la géométrie plate rend le nombre de syscalls d'allocation **linéaire** en la taille du working-set du scope.
+**Problem.** `CHUNK_SIZE` is a frozen constant (`chunk.rs:23`). When an arena scope needs more than 64 KiB of simultaneous live data, it never "grows" the geometry: each time the bump cursor overflows the active chunk, `axle_arena_alloc_slow` (`bump.rs:130`) **pops a chunk from the freelist or allocates a new chunk** at the frozen `CHUNK_LAYOUT` (`chunk.rs:58`) — always the same size. A scope that allocates 512 KiB of small objects therefore makes about 8 rounds of the slow path, 8 `malloc` of 64 KiB, 8 `Vec::push` into `chunks`. Geometric allocators (Rust's `Vec`, most bump arenas of the `bumpalo` type) **double the block size** at each expansion, bringing the number of `malloc` from O(size/64 KiB) to O(log size). Here the flat geometry makes the number of allocation system calls **linear** in the size of the scope's working set.
 
-**Pourquoi ça coûte.** Chaque tour de slow-path n'est pas gratuit : `with_state` (accès TLS + closure), `freelist.pop()` ou `ArenaChunk::new()` (`alloc` système), `chunks.push` (possible réallocation du `Vec` de chunks). Sur un scope arène qui construit un gros graphe request-scoped (le cas d'usage cible de l'arène, cf. `memory/tiers/arena.md`), c'est un coût O(N) là où O(log N) suffirait. Le fast-path inliné, lui, reste rapide **à l'intérieur** d'un chunk — le coût est purement aux **frontières** de chunk, dont la fréquence est fixée par la taille plate.
+**Why it costs.** Each round of the slow path is not free: `with_state` (TLS access + closure), `freelist.pop()` or `ArenaChunk::new()` (system `alloc`), `chunks.push` (possible reallocation of the chunk `Vec`). On an arena scope that builds a large request-scoped graph (the target use case of the arena, cf. `memory/tiers/arena.md`), this is an O(N) cost where O(log N) would suffice. The inlined fast path, for its part, stays fast **inside** a chunk — the cost is purely at the chunk **boundaries**, whose frequency is fixed by the flat size.
 
-**Correction.** Introduire une croissance géométrique de la taille de chunk : le slow-path alloue un chunk de `max(CHUNK_SIZE, prochaine_puissance_2(nb_chunks_actifs) * CHUNK_SIZE)` (capé). Attention — cela touche le contrat du fast-path inliné : `@axle_arena_chunk_end` est un **cap en octets, un offset et non une adresse** (doc `arena.rs:18-21`), et le fast-path compare offset-vs-offset — `new_cur <= end` où `end` vaut aujourd'hui la constante `CHUNK_SIZE` (doc `arena.rs:30-35`), le pointeur n'étant formé qu'ensuite par `base + aligned`. Le global est bien *chargé* et non inliné en constante, donc un `end` variable ne change pas l'IR émis. Le point dur est ailleurs : `axle_arena_mark` (`arena.rs:661`) encode le cursor sur 32 bits (`ARENA_MARK_CURSOR_MASK`, packing `:682-686`) mais **pas** la taille du chunk actif, et le slow-path comme `reset_to_mark` écrivent `CHUNK_SIZE` en dur dans `*out_end` (`arena.rs:488`, `:921`) — ce qui casserait avec des chunks de tailles variables. La géométrie variable exige donc de stocker la taille de chunk survivant (lue depuis `chunks.last()`) plutôt que la constante. C'est un fix **runtime local** (aucune décision sema), mais non trivial — à ne faire que si un `bench` arène-lourd exhibe la cascade. `(à confirmer par bench)`.
+**Correction.** Introduce a geometric growth of the chunk size: the slow path allocates a chunk of `max(CHUNK_SIZE, next_power_of_2(active_chunks) * CHUNK_SIZE)` (capped). Careful — this touches the contract of the inlined fast path: `@axle_arena_chunk_end` is a **byte cap, an offset and not an address** (doc in `mem/arena/mod.rs`), and the fast path compares offset against offset — `new_cur <= end` where `end` is today the constant `CHUNK_SIZE`, the pointer being formed only afterwards by `base + aligned`. The global is indeed *loaded* and not inlined as a constant, so a variable `end` does not change the emitted IR. The hard point is elsewhere: `axle_arena_mark` (`mem/arena/mod.rs:149`) encodes the cursor on 32 bits (`ARENA_MARK_CURSOR_MASK`) but **not** the size of the active chunk, and the slow path as well as `reset_to_mark` write `CHUNK_SIZE` directly into `*out_end` — which would break with chunks of variable size. Variable geometry therefore requires storing the size of the surviving chunk (read from `chunks.last()`) rather than the constant. It is a **local runtime fix** (no sema decision), but not trivial — to do only if an arena-heavy `bench` exhibits the cascade. `(à confirmer par bench)`.
 
-**Réf.** `arena.rs:91` (`CHUNK_SIZE`), `:135` (`CHUNK_LAYOUT`), `:428-490` (slow-path, un chunk fixe par débordement), `:661,682-686` (`axle_arena_mark`, sans taille de chunk), `:488` et `:921` (`CHUNK_SIZE` écrit en dur dans `*out_end` — l'obstacle à la géométrie variable ; le doc-comment `:407-408` qui parle d'un « `chunk_base + CHUNK_SIZE` » est lui-même périmé, la valeur écrite est un offset).
-
----
-
-### [S3] — arena.rs:462-482 — fragmentation au raccord de chunk (tail abandonné)
-
-**Problème.** Quand le chunk actif n'a plus la place pour la requête courante, le slow-path **n'utilise pas** l'espace résiduel : il alloue/recycle un chunk neuf et sert la requête depuis l'offset 0 de ce chunk neuf (`arena.rs:476-482` : `align_up(0, ALIGN)` puis `base.add(aligned)`). Le tail du chunk précédent — de 1 octet jusqu'à presque `CHUNK_SIZE` — est perdu jusqu'au prochain `reset`. Un scope qui alloue des objets de, disons, 40 KiB : le premier tient (0→40 KiB), le second déborde (40 KiB + 40 KiB > 64 KiB) → chunk neuf, **24 KiB perdus** par raccord. Sur une suite d'allocations proches de la demi-taille de chunk, la fragmentation interne au raccord approche 40 %.
-
-**Pourquoi ça coûte.** C'est une caractéristique inhérente des bump-allocators qui ne fragmentent pas une allocation sur deux chunks (correct — un objet doit être contigu). Le coût est une sur-consommation mémoire (RSS) et, indirectement, davantage de `malloc` de chunks (donc renforce le S2). Ce n'est *pas* un bug — juste le prix de la géométrie plate à granularité 64 KiB : plus la taille des objets approche `CHUNK_SIZE/2`, plus le gaspillage au raccord grimpe.
-
-**Correction.** Deux leviers, tous deux optionnels : (1) une taille de chunk plus grande (couvert par le S2) dilue le gaspillage relatif au raccord ; (2) router les objets « moyens » (proches de `CHUNK_SIZE/2`) vers le chemin big-alloc dédié plutôt que de gâcher un demi-chunk. Aucun des deux n'est justifié sans un profil mémoire qui exhibe le motif. `(à confirmer)`.
-
-**Réf.** `arena.rs:462-482` (chunk neuf servi depuis l'offset 0, tail précédent non réutilisé).
+**Ref.** `chunk.rs:23` (`CHUNK_SIZE`), `chunk.rs:58` (`CHUNK_LAYOUT`), `bump.rs:130` (slow path, one fixed chunk per overflow), `mod.rs:149` (`axle_arena_mark`, without chunk size), and the two hard-coded writes of `CHUNK_SIZE` into `*out_end` at `bump.rs:185` and `mod.rs:263` — the obstacle to variable geometry. The doc comment at the pre-split `:407-408`, which speaks of a "`chunk_base + CHUNK_SIZE`", is itself out of date: the value written is an offset.
 
 ---
 
-### [S3] — arena.rs:100,306-315 — `ALIGN = 16` inconditionnel
+### [S3] — `mem/arena/bump.rs` (pre-split `arena.rs:462-482`) — fragmentation at the chunk join (abandoned tail)
 
-**Problème.** Toute allocation arène est arrondie à 16 octets (`arena.rs:100`, appliqué par `align_up` `arena.rs:306-315` et par le masque `~(ALIGN-1)` émis inline par codegen). Un objet d'un octet (`i8`, `bool`, un petit enum) consomme donc 16 octets de curseur ; un `i32` en consomme 16. La fragmentation interne est jusqu'à 15/16 pour les scalaires menus.
+**Problem.** When the active chunk no longer has room for the current request, the slow path **does not use** the residual space: it allocates or recycles a new chunk and serves the request from offset 0 of that new chunk (pre-split `arena.rs:476-482`: `align_up(0, ALIGN)` then `base.add(aligned)`). The tail of the previous chunk — from 1 byte up to nearly `CHUNK_SIZE` — is lost until the next `reset`. A scope that allocates objects of, say, 40 KiB: the first fits (0→40 KiB), the second overflows (40 KiB + 40 KiB > 64 KiB) → new chunk, **24 KiB lost** at the join. On a series of allocations close to half the chunk size, internal fragmentation at the join approaches 40 %.
 
-**Pourquoi ça coûte.** L'alignement 16 est requis pour les types qui en ont besoin (SIMD `i8x16`, `f64` pairs, `i128`) et pour un ABI uniforme — c'est un choix de simplicité qui garde le fast-path à un seul masque constant. Le verrou avec `axle_common::abi::symbol::ARENA_ALIGN` (`crates/0-base/axle_common/src/abi/symbol.rs:209`) n'est **pas** une constante partagée ni un `const_assert` : `ALIGN` est une const locale (`arena.rs:100`, rationale `:96-99` — `axle_common` n'est qu'une build-dep du runtime) épinglée par le test unitaire `tests::abi_align_matches` (`arena.rs:1197`), avec un recoupement côté commun dans `contract_tests.rs:501-503`. Mais pour un scope qui alloue un déluge de petits scalaires (p. ex. un arbre de nœuds `{tag: i8}`), 15 octets sur 16 sont du remplissage — ce qui accélère l'atteinte de la frontière de chunk (renforce S2) et gonfle le RSS.
+**Why it costs.** This is an inherent characteristic of bump allocators that do not split one allocation over two chunks (correct — an object must be contiguous). The cost is over-consumption of memory (RSS) and, indirectly, more `malloc` of chunks (hence it reinforces S2). It is *not* a bug — just the price of the flat geometry at 64 KiB granularity: the closer the object size is to `CHUNK_SIZE/2`, the more waste at the join grows.
 
-**Correction.** Un alignement par-allocation piloté par le type (`align_of<T>`) au lieu du 16 constant serait le fix propre — mais c'est une **décision sema** : le fait « cet objet a besoin d'un alignement de A » doit être stampé sur le HIR et lu par codegen pour émettre le masque `~(A-1)` correct, plutôt que le 16 en dur. Cela déplace le masque d'une constante à un champ. Coût/bénéfice défavorable pour le cas commun (la plupart des objets arène sont des structs ≥ 16 octets), et le fast-path inliné perd sa constante. À documenter comme piste sema, **pas** un patch runtime (CONV-001). `(à confirmer)`.
+**Correction.** Two levers, both optional: (1) a larger chunk size (covered by S2) dilutes the waste relative to the join; (2) route "medium" objects (close to `CHUNK_SIZE/2`) to the dedicated big-allocation path rather than waste half a chunk. Neither is justified without a memory profile that exhibits the pattern. `(à confirmer)`.
 
-**Réf.** `arena.rs:100` (`ALIGN`), `:306-315` (`align_up`), `:96-99` + `:1197` (le verrou ABI, par test).
-
----
-
-### [S3] — arena.rs:108,610-616,861-867 — freelist capée à 8 chunks
-
-**Problème.** `MAX_FREELIST_CHUNKS = 8` (`arena.rs:108`). Un `axle_arena_reset` (`:596`) ou `axle_arena_reset_to_mark` (`:818`) recycle jusqu'à 8 chunks dans la freelist et **dealloc le reste** (`arena.rs:610-616`, `:861-867`). Une boucle `while (…) { arena Foo(); … 700 KiB … reset }` où chaque itération vit sur > 8 chunks (> 512 KiB) rend à la freelist 8 chunks et rend au système (`dealloc`) les autres — puis l'itération suivante les ré-`alloc`. Le pool ne couvre donc que les 512 premiers KiB d'un scope ; au-delà, chaque itération paie `malloc`+`free` sur l'excédent.
-
-**Pourquoi ça coûte.** Le cap est une **protection anti-fuite** délibérée et documentée (`arena.rs:102-108`) : sans elle une boucle pathologique épinglerait une mémoire freelist non bornée. Le prix : un scope arène-lourd (> 512 KiB de vif) en boucle serrée ne recycle pas ses chunks au-delà de 8 et retombe sur l'allocateur système pour l'excédent à chaque tour. 512 KiB est « plenty for realistic arena-heavy workloads » selon le commentaire — vrai pour le cas visé, faux pour un scope qui construit un gros graphe de dizaines de MiB par requête.
-
-**Correction.** Rendre le cap adaptatif (high-water mark : retenir jusqu'au nombre de chunks effectivement utilisés au pic récent, avec un plafond absolu plus haut) recyclerait le working-set complet d'un scope stable sans épingler la mémoire d'un pic ponctuel. Alternativement, exposer le cap via `axle_common::limits` (CONV-007) pour l'ajuster par cible. À conditionner à un bench qui montre la ré-allocation en boucle. `(à confirmer)`.
-
-**Réf.** `arena.rs:102-108` (cap + rationale), `:596,610-616` (`axle_arena_reset`), `:818,861-867` (`axle_arena_reset_to_mark`).
+**Ref.** pre-split `arena.rs:462-482` (new chunk served from offset 0, previous tail not reused).
 
 ---
 
-### [S4] — arena.rs:306-315 — `align_up` : le `saturating_add` est parti
+### [S3] — `mem/arena/chunk.rs:28` (pre-split `arena.rs:100,306-315`) — `ALIGN = 16` unconditional
 
-**Constat.** `align_up` émet aujourd'hui le masque pur `(offset + (align - 1)) & !(align - 1)` (`arena.rs:314`), le même que le fast-path inliné (doc `arena.rs:31`). La garde `saturating_add` contre un offset proche de `usize::MAX` a été remplacée par un **argument de borne** documenté `arena.rs:307-313` : chaque site d'appel garde `offset ≤ CHUNK_SIZE` avant d'y arriver — `legacy_try_alloc` ne stocke dans `legacy_cursor` qu'un `end ≤ CHUNK_SIZE` post-vérifié, et `axle_arena_reset_to_mark` rejette toute mark dont le champ cursor dépasse `CHUNK_SIZE` avant de le réécrire.
+**Problem.** Every arena allocation is rounded to 16 bytes (`chunk.rs:28`, applied by `align_up` at `chunk.rs:118` and by the mask `~(ALIGN-1)` emitted inline by codegen). A one-byte object (`i8`, `bool`, a small enum) therefore consumes 16 bytes of cursor; an `i32` also consumes 16. The internal fragmentation is up to 15/16 for small scalars.
 
-C'est le fix que le finding sprint-11 [P2] (`legacy_try_alloc`) traçait. Le chemin legacy `axle_arena_allocate` (`arena.rs:516`) existe toujours et reste hors du bump inliné chaud. Aucune action ici.
+**Why it costs.** The 16 alignment is required for the types that need it (SIMD `i8x16`, `f64` pairs, `i128`) and for a uniform ABI — it is a simplicity choice that keeps the fast path to a single constant mask. The number is shared: `ALIGN` is `limits::ARENA_ALIGN` (`chunk.rs:28`, `axle_common/src/limits.rs:311`), the same value codegen puts in its mask `!(ARENA_ALIGN - 1)`, so the runtime and the emitted code read one constant (`contract_tests.rs` keeps the cross-check). But for a scope that allocates a flood of small scalars (for example a tree of `{tag: i8}` nodes), 15 bytes of every 16 are padding — which hastens reaching the chunk boundary (reinforces S2) and inflates RSS.
 
-**Réf.** `arena.rs:306-315` (masque pur + l'argument de borne), `:516` (le chemin legacy).
+**Correction.** A per-allocation alignment driven by the type (`align_of<T>`) instead of the constant 16 would be the clean fix — but it is a **sema decision**: the fact "this object needs an alignment of A" must be stamped on the HIR and read by codegen to emit the correct mask `~(A-1)`, instead of a hard-coded 16. This moves the mask from a constant to a field. Cost/benefit is unfavourable for the common case (most arena objects are structs of at least 16 bytes), and the inlined fast path loses its constant. To be documented as a sema lead, **not** a runtime patch (CONV-001). `(à confirmer)`.
+
+**Ref.** `chunk.rs:28` (`ALIGN`), `chunk.rs:118` (`align_up`), `axle_common/src/limits.rs:311` (`ARENA_ALIGN`), `crates/3-codegen/axle_codegen/src/hir_codegen/alloc/arena_alloc.rs:173` (the emitted mask).
 
 ---
 
-## Synthèse
+### [S3] — `mem/arena/chunk.rs:36` (pre-split `arena.rs:108,610-616,861-867`) — freelist capped at 8 chunks
 
-| Sévérité | Count | Items |
+**Problem.** `MAX_FREELIST_CHUNKS = 8` (`chunk.rs:36`). An `axle_arena_reset` or `axle_arena_reset_to_mark` recycles up to 8 chunks into the freelist and **deallocates the rest** (pre-split `arena.rs:610-616` and `:861-867`). A loop `while (…) { arena Foo(); … 700 KiB … reset }` where each iteration lives on more than 8 chunks (more than 512 KiB) gives back 8 chunks to the freelist and returns the others to the system (`dealloc`) — then the next iteration re-`alloc`s them. The pool thus covers only the first 512 KiB of a scope; beyond that, each iteration pays `malloc`+`free` on the excess.
+
+**Why it costs.** The cap is a deliberate and documented **anti-leak protection** (pre-split `arena.rs:102-108`): without it, a pathological loop would pin an unbounded freelist memory. The price: an arena-heavy scope (more than 512 KiB live) in a tight loop does not recycle its chunks beyond 8 and falls back on the system allocator for the excess on each turn. 512 KiB is "plenty for realistic arena-heavy workloads" according to the comment — true for the targeted case, false for a scope that builds a large graph of tens of MiB per request.
+
+**Correction.** Make the cap adaptive (a high-water mark: retain up to the number of chunks actually used at the recent peak, with a higher absolute ceiling) would recycle the full working set of a stable scope without pinning the memory of a one-off peak. Alternatively, expose the cap through `axle_common::limits` (CONV-007) to tune it per target. To be conditioned on a `bench` that shows the re-allocation in a loop. `(à confirmer)`.
+
+**Ref.** `chunk.rs:36` (cap), pre-split `arena.rs:102-108` (cap and its rationale), `:596,610-616` (`axle_arena_reset`), `:818,861-867` (`axle_arena_reset_to_mark`).
+
+---
+
+### [S4] — `mem/arena/chunk.rs:118` (pre-split `arena.rs:306-315`) — `align_up`: the `saturating_add` has gone
+
+**Finding.** `align_up` now emits the pure mask `(offset + (align - 1)) & !(align - 1)` (`chunk.rs:118`), the same as the inlined fast path (doc in `mod.rs`). The `saturating_add` guard against an offset close to `usize::MAX` was replaced by a **bound argument**, documented at the pre-split lines `:307-313`: every call site guards `offset ≤ CHUNK_SIZE` before reaching it — `legacy_try_alloc` only stores into `legacy_cursor` an `end ≤ CHUNK_SIZE` checked afterwards, and `axle_arena_reset_to_mark` rejects any mark whose cursor field exceeds `CHUNK_SIZE` before writing it back.
+
+This is the fix that the sprint-11 finding [P2] (`legacy_try_alloc`) traced. The legacy path `axle_arena_allocate` (pre-split `arena.rs:516`) still exists and stays outside the hot inlined bump. No action here.
+
+**Ref.** `chunk.rs:118` (pure mask and the bound argument), pre-split `:516` (the legacy path).
+
+---
+
+## Synthesis
+
+| Severity | Count | Items |
 |---|---|---|
-| S2 | 1 | Pas de croissance géométrique (cascade de chunks 64 KiB, arena.rs:91,428-490) |
-| S3 | 3 | Tail abandonné au raccord (arena.rs:462-482) ; `ALIGN=16` inconditionnel (arena.rs:100) ; freelist capée à 8 (arena.rs:108) |
-| S4 | — | `align_up` : masque pur, garde remplacée par une borne documentée (arena.rs:306-315) |
+| S2 | 1 | No geometric growth (cascade of 64 KiB chunks, `bump.rs:130`, `chunk.rs:23`) |
+| S3 | 3 | Abandoned tail at the join (`bump.rs`); `ALIGN=16` unconditional (`chunk.rs:28`); freelist capped at 8 (`chunk.rs:36`) |
+| S4 | — | `align_up`: pure mask, guard replaced by a documented bound (`chunk.rs:118`) |
 
-**Verdict.** La géométrie de l'arène est **plate par conception**, et c'est le bon défaut : elle garde le fast-path inliné à un masque et un cap constants — l'avantage structurel d'Axle. Aucun finding n'est un bug ; tous sont des arbitrages de granularité qui ne mordent qu'aux extrêmes (scopes ≫ 64 KiB ou déluge de scalaires ≪ 16 octets). Le seul levier à impact potentiel réel est **S2 (croissance géométrique)**, mais il est bloqué par l'encodage de `axle_arena_mark` qui ne porte pas la taille de chunk, et par les deux écritures en dur de `CHUNK_SIZE` dans `*out_end` — un fix non trivial à ne lancer qu'après un bench arène-lourd le prouvant. Tout le reste (alignement, freelist, raccord) relève de l'orientation, à ne toucher que sur mesure. **Rien à corriger sans profil ; à protéger : la constance du fast-path, la sémantique offset-et-non-adresse de `@axle_arena_chunk_end` (test `test_reset_to_mark_writes_offset_end_not_address`, `arena.rs:1303`), la freelist capée anti-fuite, le verrou `ALIGN`↔`ARENA_ALIGN` (test `abi_align_matches`).**
+**Verdict.** The arena geometry is **flat by design**, and it is the right default: it keeps the inlined fast path to a constant mask and a constant cap — the structural advantage of Axle. No finding is a bug; all are granularity trade-offs that only bite at the extremes (scopes ≫ 64 KiB or a flood of scalars ≪ 16 bytes). The only lever with a real potential impact is **S2 (geometric growth)**, but it is blocked by the encoding of `axle_arena_mark`, which does not carry the chunk size, and by the two hard-coded writes of `CHUNK_SIZE` into `*out_end` — a non-trivial fix to start only after an arena-heavy bench proves it. Everything else (alignment, freelist, join) is a matter of orientation, to be touched only on measurement. **Nothing to correct without a profile; to protect: the constancy of the fast path, the offset-and-not-address semantics of `@axle_arena_chunk_end` (test `test_reset_to_mark_writes_offset_end_not_address`, `mem/arena/mod.rs:635`), the anti-leak freelist cap, the single `limits::ARENA_ALIGN` read by both the runtime and codegen.**
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in | Ledger |
+|---|---|---|---|
+| Geometric chunk growth (S2), with the tail-at-join lever (S3) | Not started (needs a bench; the mark encoding does not carry the chunk size) | `mem/arena/bump.rs` (`axle_arena_alloc_slow`), `mem/arena/mod.rs` (`axle_arena_mark`, `reset_to_mark`), `mem/arena/chunk.rs` | §953 |
+| Adaptive freelist cap (S3) | Not started (needs a bench of a re-allocating loop) | `mem/arena/chunk.rs` (`MAX_FREELIST_CHUNKS`) | §954 |
+| Per-type alignment instead of `ALIGN = 16` (S3) | Not started (a sema fact is required first) | the HIR alignment stamp (sema), then the mask emitted by codegen | §955 |

@@ -1,216 +1,130 @@
-# 02 — Nomenclature, stdlib, chemins
+# 02 — Naming, stdlib, paths
 
-Trois questions, dans cet ordre : **est-ce que les mots-clés disent ce qu'ils
-font ?** puis **est-ce que les noms de la stdlib tiennent la promesse du
-langage ?** puis **est-ce que les chemins d'import coûtent ce qu'ils rapportent ?**
+> Last review: 2026-11-29
 
-La convention de nommage du projet est explicite
-(`docs/src/language/conventions.md`) : *« Stdlib follows mainstream OO
-conventions deliberately — coming from C#, Kotlin or Swift, every name maps to
-its expected shape (`size()` not `len`, `isEmpty()` not `is_empty`,
-`IOException` not `IoError`) »*. C'est une bonne cible. La revue ci-dessous
-mesure l'écart.
+Three questions, in this order: **do the keywords say what they do?** then **do the stdlib names keep the promise of the language?** then **do the import paths cost what they bring?**
+
+The naming convention of the project is explicit (`docs/src/language/conventions.md`): *« Stdlib follows mainstream OO conventions deliberately — coming from C#, Kotlin or Swift, every name maps to its expected shape (`size()` not `len`, `isEmpty()` not `is_empty`, `IOException` not `IoError`) »*. It is a good target. The review below measures the gap.
 
 ---
 
-## Les mots-clés
+## The keywords
 
-| Mot | Ce qu'il fait | Verdict |
+| Word | What it does | Verdict |
 |---|---|---|
-| `fn` | fonction | garder |
-| `class` / `struct` / `enum` / `trait` / `exception` | les cinq sortes de types | garder — `exception` comme déclaration à part entière est une bonne idée (elle a une grammaire de `class` et **ne peut pas** être sous-classée par une `class` ordinaire) |
-| `constructor` | le constructeur | garder, mais voir plus bas |
-| `drop()` | le **destructeur** | **renommer** |
-| `new` | l'expression d'instanciation | garder |
-| `let` / `let mut` | binding immuable / réinscriptible | garder |
-| `own` / `mut` | préfixes de propriété d'un paramètre | **voir `01`** (collision avec `let mut`) |
-| `readonly` | champ écrivable seulement dans le `constructor` | garder |
-| `static` | membre de classe | garder, mais **c'est une constante**, pas du stockage |
-| `const` | constante de fichier (et **synonyme de `let`** au même niveau) | **retirer le doublon** |
-| `defer` | nettoyage à la sortie du bloc | garder — excellent |
-| `spawn` / `await` | les deux backings d'un seul handle | garder |
-| `synchronized` | section critique | garder |
-| `unsafe` | le bloc bas niveau | garder |
-| `extern "C"` | la frontière ABI, en 5 positions | garder — un mot, cinq usages, c'est élégant |
-| `when T : Bound` | groupe de méthodes conditionnel | garder |
-| `is` / `!is` | test de type runtime | garder |
+| `fn` | function | keep |
+| `class` / `struct` / `enum` / `trait` / `exception` | the five kinds of types | keep — `exception` as a declaration of its own is a good idea (it has a `class` grammar and **cannot** be subclassed by an ordinary `class`) |
+| `constructor` | the constructor | keep, but see below |
+| `drop()` | the **destructor** | **rename** |
+| `new` | the instantiation expression | keep |
+| `let` / `let mut` | immutable / reassignable binding | keep |
+| `own` / `mut` | ownership prefixes of a parameter | **see `01`** (clash with `let mut`) |
+| `readonly` | field writable only in the `constructor` | keep |
+| `static` | class member | keep, but **it is a constant**, not storage |
+| `const` | file constant (and **synonym of `let`** at the same level) | **remove the duplicate** |
+| `defer` | cleanup at block exit | keep — excellent |
+| `spawn` / `await` | the two backings of a single handle | keep |
+| `synchronized` | critical section | keep |
+| `unsafe` | the low-level block | keep |
+| `extern "C"` | the ABI boundary, in 5 positions | keep — one word, five uses, that is elegant |
+| `when T : Bound` | conditional group of methods | keep |
+| `is` / `!is` | runtime type test | keep |
 
-*(`volatile` était listé mais ne faisait rien ; il a été **retiré** — c'est un
-identifiant ordinaire depuis.)*
+### `drop()` is the wrong word
 
-### `drop()` est le mauvais mot
+In Rust, `Drop` **frees the memory**. Here, `drop()` is a **user destructor**: the compiler already synthesises the per-field cleanup, and the body of `drop()` runs **before** it. A developer coming from Rust reads `drop()` as "I free", which is false (and dangerous if they free by hand what the compiler will free as well).
 
-En Rust, `Drop` **libère la mémoire**. Ici, `drop()` est un **destructeur
-utilisateur** : le compilateur synthétise déjà le nettoyage par champ, et le
-corps de `drop()` tourne **avant**. Un développeur venu de Rust lira
-`drop()` comme « je libère », ce qui est faux (et dangereux s'il libère à la
-main ce que le compilateur va libérer aussi).
+**Proposal:** `destructor` (which follows `constructor` and completes the pair) or `destroy()` / `finalize()`. The choice of the pair is better — it is self-documenting, and it aligns the vocabulary with that of `constructor`.
 
-**Proposition :** `destructor` (qui suit `constructor` et complète la paire) ou
-`destroy()` / `finalize()`. Le choix de la paire est meilleur — c'est
-auto-documenté, et ça aligne le vocabulaire sur celui du `constructor`.
+### `constructor` + `new`, and the constructor that throws
 
-### `constructor` + `new`, et le constructeur qui jette
+`constructor` is a long keyword for a concept that comes up constantly, and it is **not** the way to instantiate (`new T(…)` is). Two words for one concept, with a third (`super(…)`) inside it.
 
-`constructor` est un mot-clé long pour un concept qui revient constamment, et
-il **n'est pas** la façon d'instancier (`new T(…)` l'est). Deux mots pour un
-concept, avec un troisième (`super(…)`) à l'intérieur.
+What really costs, on the other hand, is the **error contract of the constructor**: `constructor(...) ! E { … }` propagates `E`, and a `new X(...)` that fails dismantles the half-built object *and* the owned locals of the frame, exactly once. It is **very good** (it is what Java does badly and Kotlin makes awkward), and the consequence is visible: `Platform::new()?` in smalt, with the error carried by the signature instead of a half-built object to test.
 
-Ce qui coûte vraiment, en revanche, c'est le **contrat d'erreur du
-constructeur** : `constructor(...) ! E { … }` propage `E`, et un `new X(...)`
-qui échoue démonte l'objet à moitié construit *et* les locals possédés de la
-frame, exactement une fois. C'est **très bien** (c'est ce que Java fait mal et
-ce que Kotlin rend maladroit), et la conséquence est visible : `Platform::new()?`
-dans smalt, avec l'erreur portée par la signature au lieu d'un objet à moitié
-construit à tester.
-
-**Verdict : garder, mais documenter comme une fonctionnalité de premier plan** —
-ce n'est pas mentionné une seule fois dans le tour utilisateur.
-
-*(La surcharge de constructeur existe désormais : plusieurs `constructor`s par
-classe, choisis par arité puis par type d'argument. Le motif *options record*
-reste bon, mais n'est plus obligatoire.)*
+**Verdict: keep, but document as a headline feature** — it is not mentioned once in the user tour.
 
 ### `readonly`, `static`, `const`, `let`, `mut`, `own`
 
-Six mots pour trois canaux (mutabilité du binding / mutabilité du champ /
-propriété du paramètre). Le tableau des modificateurs de
-`declarations.md` en distingue correctement trois, mais un développeur qui
-débarque voit six mots et doit apprendre lequel va où. C'est le prix d'un modèle
-honnête ; le tableau existe, c'est suffisant. **Verdict : garder, mais le
-tableau doit être dans le tour utilisateur**, pas seulement dans la spec interne.
+Six words for three channels (mutability of the binding / mutability of the field / ownership of the parameter). The table of modifiers in `declarations.md` distinguishes the three correctly, but a developer who arrives sees six words and must learn which goes where. It is the price of an honest model; the table exists, and it is sufficient. **Verdict: keep, but the table must be in the user tour**, not only in the internal spec.
 
 ---
 
-## Les noms de la stdlib
+## The stdlib names
 
-### Ce qui est cohérent, et à préserver
+### What is coherent, and to preserve
 
-- Une **règle de placement unique** : *une opération sur une valeur → méthode sur
-  la valeur ; un état entre deux appels → classe avec constructeur ; ni l'un ni
-  l'autre → fonction libre d'un module*. C'est écrit, c'est implémenté, et un
-  `class Math` sans champ est explicitement interdit. Peu de langages ont une
-  règle de placement aussi claire.
-- `toString`, `equals`, `hashCode`, `compareTo` — le vocabulaire Java/Swift que
-  tout le monde connaît, et il est **dérivé** par `@derive(Eq, Ord, Hashable,
-  ToString, Clone)`.
-- Les formes « sujet de l'opération » : `s.toI32()` (le texte est le sujet du
-  parsing), `x.sqrt()`, `a.min(b)`. La règle « le sujet décide » est appliquée
-  partout, y compris là où ça contredit l'habitude (`parseI32(s)` **et**
-  `s.toI32()` coexistent, l'un comme alias de l'autre — voir la réserve
-  ci-dessous).
-- `ArrayList` / `HashMap` / `HashSet` — les noms attendus, monomorphisés, sans
-  matrice de types fixe.
+- A **single placement rule**: *an operation on a value → method on the value; a state between two calls → class with a constructor; neither → free function of a module*. It is written, it is implemented, and a `class Math` with no field is explicitly forbidden. Few languages have a placement rule as clear.
+- `toString`, `equals`, `hashCode`, `compareTo` — the Java/Swift vocabulary everyone knows, and it is **derived** by `@derive(Eq, Ord, Hashable, ToString, Clone)`.
+- The "subject of the operation" forms: `s.toI32()` (the text is the subject of the parsing), `x.sqrt()`, `a.min(b)`. The rule "the subject decides" is applied everywhere, including where it contradicts habit (`parseI32(s)` **and** `s.toI32()` coexist, one as an alias of the other — see the reservation below).
+- `ArrayList` / `HashMap` / `HashSet` — the expected names, monomorphised, without a fixed type matrix.
 
-### Les incohérences relevées
+### The inconsistencies recorded
 
-| # | Fait | Où | Coût |
+| # | Fact | Where | Cost |
 |---|---|---|---|
-| 1 | `string.length` et `arr.length` sont des **propriétés**, `ArrayList.size()` est une **méthode** | `primitive_methods` / `builtin_properties` vs `collections.md` | on écrit `.length` sur un tableau et `.size()` sur une liste : il faut connaître le type du récepteur avant de savoir s'il y a des parenthèses |
-| 2 | `s.length` compte les **codepoints**, `s.byteLength` les **octets** | `builtin_properties.rs` | le mot court est le surprenant ; `charCount` / `byteCount` dirait la vérité |
-| 3 | `removeAt(index)` (liste) vs `remove(arg)` (set/map) | `collections.md` | documenté, mais deux verbes pour « enlever » sur trois conteneurs voisins |
-| 4 | `ArrayList.set(i, v)` renvoie `bool` (pas de throw, rien écrit hors bornes) tandis que `removeAt` **jette** `IndexOutOfBoundsException` | `collections.md` | la lecture et l'écriture d'une liste ont deux modes d'échec distincts ; seul `removeAt` exige un `!` par appel |
-| 5 | Quatre verbes pour « libérer » : `close()` (`Closeable`), `__release` (interne), `drop x`, `dispose()` (`StringBuilder`) | `resources-and-annotations.md`, `text.md` | `dispose` est même documenté comme « logical clear — the buffer is not released », donc le mot dit l'inverse de ce qu'il fait ailleurs |
-| 6 | `Random`, `Async`, `Float`, `Char`, `Console` sont des **classes sans état utilisateur** qui ne portent que des `static fn` | `surface-convention.md` | la doc le revendique comme une exception assumée ; ce sont des namespaces déguisés en classes, et l'appel est trois caractères plus long (`math::pi()` vs `Math::pi()`, soit l'inverse) |
-| 7 | `i64` a `toHex`/`toBin` mais **pas** `toOct` (là où `i32` a les trois) | `text/boxing.axle` | trou dans une famille de trois |
-| 8 | `nextRangeI32` / `nextRangeI64` / `randomI32` — la largeur est dans le **nom** | `numeric.md` | exactement ce que la convention prétend éviter (« one idea, one name ») ; mais ici il n'y a pas de receveur pour la porter, donc c'est le prix |
-| 9 | Trois unités de temps nommées : `ms`, `millis`, `milliseconds` (`timeout(ms)`, `waitForMillis`, `durationFromSeconds`) | `concurrent.md`, `time.md` | cosmétique, mais un langage qui vend le confort peut se payer une unité |
-| 10 | `sha`/`hash` : trois mondes — `hash_key` (builtin), `hashString`/`hashI64` (`std::text::hashing`), `crc32`/`adler32` (`std::text::checksum`) | `text.md` | `checksum` et `hashing` sont deux modules pour la même question |
+| 1 | `string.length` and `arr.length` are **properties**, `ArrayList.size()` is a **method** | `primitive_methods` / `builtin_properties` vs `collections.md` | one writes `.length` on an array and `.size()` on a list: one must know the type of the receiver before knowing whether there are parentheses |
+| 2 | `s.length` counts **code points**, `s.byteLength` counts **bytes** | `builtin_properties.rs` | the short word is the surprising one; `charCount` / `byteCount` would say the truth |
+| 3 | `removeAt(index)` (list) vs `remove(arg)` (set/map) | `collections.md` | documented, but two verbs for "remove" across three neighbouring containers |
+| 4 | `ArrayList.set(i, v)` returns `bool` (no throw, nothing written out of bounds) while `removeAt` **throws** `IndexOutOfBoundsException` | `collections.md` | reading and writing a list have two distinct failure modes; only `removeAt` requires a `!` per call |
+| 5 | Four verbs to "release": `close()` (`Closeable`), `__release` (internal), `drop x`, `dispose()` (`StringBuilder`) | `resources-and-annotations.md`, `text.md` | `dispose` is even documented as "logical clear — the buffer is not released", so the word says the opposite of what it does elsewhere |
+| 6 | `Random`, `Async`, `Float`, `Char`, `Console` are **classes with no user state** that carry only `static fn` | `surface-convention.md` | the doc claims it as an accepted exception; these are namespaces dressed as classes, and the call is three characters longer (`math::pi()` vs `Math::pi()`, which is the reverse) |
+| 7 | `i64` has `toHex`/`toBin` but **not** `toOct` (where `i32` has all three) | `text/boxing.axle` | a hole in a family of three |
+| 8 | `nextRangeI32` / `nextRangeI64` — the width is in the **name** | `numeric.md` | exactly what the convention claims to avoid (« one idea, one name »); but here there is no receiver to carry it, so it is the price |
+| 9 | Three time units named: `ms`, `millis`, `milliseconds` (`timeout(ms)`, `waitForMillis`, `durationFromSeconds`) | `concurrent.md`, `time.md` | cosmetic, but a language that sells comfort can afford one unit |
+| 10 | `sha`/`hash`: three worlds — `hash_key` (builtin), `hashString`/`hashI64` (`std::text::hashing`), `crc32`/`adler32` (`std::text::checksum`) | `text.md` | `checksum` and `hashing` are two modules for the same question |
 
-**Le point 4 mérite un mot de plus**, parce qu'il touche le cœur de la promesse
-« moins de verbosité » : la non-silence totale (aucune exemption, même
-`RuntimeException`) est un bon pari, mais elle est **payée au site d'appel pour
-des erreurs qui sont des bugs**, pas des conditions. `xs.removeAt(i)` peut jeter
-`IndexOutOfBoundsException` — un bug du programmeur, pas un cas à traiter. Le
-langage le traite comme une condition, donc `try { xs.removeAt(i); } catch e :
-IndexOutOfBoundsException { }` ou une déclaration `! IndexOutOfBoundsException`
-dans la signature.
+**Point 4 deserves one more word**, because it touches the heart of the promise "less verbosity": total non-silence (no exemption, not even `RuntimeException`) is a good bet, but it is **paid at the call site for errors that are bugs**, not conditions. `xs.removeAt(i)` can throw `IndexOutOfBoundsException` — a bug of the programmer, not a case to handle. The language treats it as a condition, so `try { xs.removeAt(i); } catch e : IndexOutOfBoundsException { }` or a declaration `! IndexOutOfBoundsException` in the signature.
 
-> **Proposition :** autoriser les familles marquées comme *proches du bug*
-> (`IndexOutOfBoundsException`, `ArithmeticException`,
-> `NullPointerException`, `ClassCastException`) à ne **pas** exiger de
-> déclaration, en gardant l'obligation pour `IOException` / `ParseException` /
-> `TimeoutException` / les exceptions utilisateur. C'est la distinction Java
-> checked/unchecked, mais posée sur *le type d'erreur* et non sur *la classe
-> d'origine*.
+> **Proposal:** allow the families marked as *close to a bug* (`IndexOutOfBoundsException`, `ArithmeticException`, `NullPointerException`, `ClassCastException`) to **not** require a declaration, keeping the obligation for `IOException` / `ParseException` / `TimeoutException` / user exceptions. It is the Java checked/unchecked distinction, but placed on *the error type* and not on *the class of origin*.
 
-### Le bégaiement des modules
+### Module stutter
 
-Le module est déjà dans le chemin, et chaque nom le répète :
+The module is already in the path, and each name repeats it:
 
-| Aujourd'hui | Le nom utile |
+| Today | The useful name |
 |---|---|
 | `json::jsonValidate` / `json::jsonQuoteString` | `json::validate` / `json::quote` |
 | `csv::csvField` / `csv::csvFieldCount` / `csv::csvEncode` | `csv::field` / `csv::fieldCount` / `csv::encode` |
 | `uuid::uuidV4` / `uuid::uuidIsValid` | `uuid::v4` / `uuid::isValid` |
 | `version::versionCompare` / `version::versionMajor` | `version::compare` / `version::major` |
 | `url::urlScheme` / `url::urlEncode` | `url::scheme` / `url::encode` |
-| `hash*` : `hashString`, `hashI64`, `hashCombine` | `hashing::string` / `hashing::i64` |
-| `text::text` (le module `std/text/text.axle`) | — |
+| `hash*`: `hashString`, `hashI64`, `hashCombine` | `hashing::string` / `hashing::i64` |
+| `text::text` (the module `std/text/text.axle`) | — |
 
-Le `module::` est ce qui dit d'où vient un nom (et c'est le principe assumé de la
-convention : *« the `module::` prefix documents the origin at every call site »*).
-Répéter le module **dans** le nom ne documente rien de plus et allonge chaque
-appel. C'est le défaut de nommage le plus visible de la stdlib, et le moins cher
-à corriger (dépréciation + alias, aucun changement de mangling puisque le stem
-change, donc **si** — attention : renommer le *stem* change les symboles, donc
-c'est une vraie rupture, à faire dans un lot avec les alias).
+The `module::` is what says where a name comes from (and it is the principle the convention states: *« the `module::` prefix documents the origin at every call site »*). Repeating the module **inside** the name documents nothing more and lengthens each call. It is the most visible naming defect of the stdlib, and the cheapest to fix (deprecation + alias, no change of mangling since the stem changes, so **yes** — careful: renaming the *stem* changes the symbols, so it is a true break, to be done in a batch with the aliases).
 
-### Les fausses classes
+### The fake classes
 
-`Float`, `Char`, `Random`, `Async`, `ProcessBuilder`, `Process`, `Console` —
-sept entrées dans `[builtin_classes]` (`prelude.toml`).
+`Float`, `Char`, `Random`, `Async`, `ProcessBuilder`, `Process`, `Console` — seven entries in `[builtin_classes]` (`prelude.toml`).
 
-Le *receiver gate* admet désormais `f32`, `char` et les quatre largeurs
-non-signées, donc `x.sqrt()` marche sur un `f32`, `c.toI32()` sur un `char`, et
-`n.abs()` sur un `u32`. **`Float` et `Char` ne survivent plus que pour les
-producteurs** (`Float::parse`, `Char::fromI32`) qui n'ont pas de receveur sur
-lequel dispatcher, et la doc le dit. Ce n'est donc plus le correctif le moins
-cher de la section — c'est un résidu minimal et assumé.
+The *receiver gate* now admits `f32`, `char` and the four unsigned widths, so `x.sqrt()` works on an `f32`, `c.toI32()` on a `char`, and `n.abs()` on a `u32`. **`Float` and `Char` now survive only for the producers** (`Float::parse`, `Char::fromI32`) which have no receiver to dispatch on, and the doc says so. It is therefore no longer the cheapest fix in the section — it is a minimal and admitted residue.
 
-`Console` est l'autre aveu explicite : *« the one entry the convention does not
-justify, and it stays for a reason stated in `runtime/console.md` »*. Il
-duplique exactement `println` (`Console::println(…)` « calls the same builtin »),
-et le scaffold `axle new` écrit la forme longue pendant que `hello.md`
-recommande la courte. **Verdict : garder `Console` seulement s'il gagne des
-membres propres ; sinon deux orthographes pour un seul mot est une leçon
-inutile.**
+`Console` is the other explicit admission: *« the one entry the convention does not justify, and it stays for a reason stated in `runtime/console.md` »*. It duplicates exactly `println` (`Console::println(…)` "calls the same builtin"), and the `axle new` scaffold writes the long form while `hello.md` recommends the short one. **Verdict: keep `Console` only if it gains its own members; otherwise two spellings for one word is a useless lesson.**
 
 ---
 
-## Les chemins à raccourcir
+## Paths to shorten
 
-La règle actuelle est bonne : **importe le symbole pour un type, le module pour
-ses fonctions libres**. Ce qui suit ne la contredit pas ; ce sont les cas où le
-chemin est plus long que ce que le concept vaut.
+The current rule is good: **import the symbol for a type, the module for its free functions**. What follows does not contradict it; these are the cases where the path is longer than the concept is worth.
 
-### Le pire cas : `std::ffi::runtime::panicMsg`
+### The worst case: `std::ffi::runtime::panicMsg`
 
-Le seul moyen d'abandonner dur un programme (un bug qu'on ne veut pas surfacer)
-est :
+The only way to hard-abort a program (a bug one does not want to surface) is:
 
 ```axle
 std::ffi::runtime::panicMsg("invariant broken");
 ```
 
-C'est un `extern "C" fn` brut, dans un module `ffi/`, décrit dans la doc comme
-*« for an unrecoverable bug you don't want to surface, hard-abort with
-`std::ffi::runtime::panicMsg` instead of `throw` »*. Autrement dit : la
-recommandation officielle pour dire « j'abandonne » traverse le module réservé
-aux liaisons C.
+It is a raw `extern "C" fn`, in a module `ffi/`, described in the doc as *« for an unrecoverable bug you don't want to surface, hard-abort with `std::ffi::runtime::panicMsg` instead of `throw` »*. In other words: the official recommendation to say "I abort" goes through the module reserved for C bindings.
 
-**Proposition :** une fonction libre de `std::sys` — `abort(msg)` (elle existe
-déjà sous ce nom pour `SIGABRT`, donc `fail` / `panicMsg` / `die`) — et un
-`assert(cond, msg)` par dessus, qui jette ou abandonne selon un flag de build,
-remplacerait la moitié des `checks::requireTrue` de la stdlib.
+**Proposal:** a free function of `std::sys` — `abort(msg)` (an `abort()` without a message already exists in `std::sys::process`; `fail` / `panicMsg` / `die` are the other names to weigh) — and an `assert(cond, msg)` on top of it, which throws or aborts according to a build flag, would replace half of the `checks::requireTrue` of the stdlib.
 
-### `std::numeric::math` et ses onze alias courts
+### `std::numeric::math` and its eleven short aliases
 
-La résolution par **dernier segment** est une bonne règle (pas de table à
-maintenir), mais elle produit des chemins qui se ressemblent sans être les
-mêmes :
+Resolution by **last segment** is a good rule (no table to maintain), but it produces paths that look alike without being the same:
 
-| Court | Canonique |
+| Short | Canonical |
 |---|---|
 | `std::math` | `std/numeric/math` |
 | `std::regex` | `std/text/regex` |
@@ -219,112 +133,97 @@ mêmes :
 | `std::process` | `std/sys/process` |
 | `std::log` | `std/system/log` |
 
-`std::util` → `std/core/util` est le plus coûteux : le mot `util` ne dit rien,
-et la cible ne dit rien non plus ; c'est le module qui contient `Pair` et
-`Optional` — deux types qui méritent chacun leur nom.
+`std::util` → `std/core/util` is the most costly: the word `util` says nothing, and the target says nothing either; it is the module that holds `Pair` and `Optional` — two types that each deserve their name.
 
-**Proposition :** garder la règle, mais **traiter la longueur du chemin comme un
-signal** : si un module a besoin d'un alias court pour être utilisable, c'est
-que son chemin canonique est mal rangé. `math` est un très bon cas (le nombre de
-`math::` par fichier le justifie). `util` en est le contre-exemple.
+**Proposal:** keep the rule, but **treat the length of the path as a signal**: if a module needs a short alias to be usable, its canonical path is badly placed. `math` is a very good case (the number of `math::` per file justifies it). `util` is the counter-example.
 
-### Les modules fourre-tout
+### The catch-all modules
 
-| Module | Contient | Verdict |
+| Module | Contains | Verdict |
 |---|---|---|
-| `std::text` | `regex`, `csv`, `json`, `encoding`, `escape`, `uuid`, `url`, `version`, `hashing`, `checksum`, `boxing`, `text` | **ce n'est pas un thème, c'est un sac.** Neuf sujets sans rapport sous un mot qui veut dire « chaîne de caractères » |
-| `std::core` | `ascii`, `bits`, `bytes`, `checks`, `util` | idem, `core` est un nom qui ne dit rien |
-| `std::collections` | `arraylist`, `hashmap`, `hashset`, + 5 traits réservés sans implémenteur | cohérent, mais le module le plus utilisé du langage demande 3 `use` pour 3 types |
+| `std::text` | `regex`, `csv`, `json`, `encoding`, `escape`, `uuid`, `url`, `version`, `hashing`, `checksum`, `boxing`, `text` | **it is not a theme, it is a bag.** Nine unrelated subjects under a word that means "character string" |
+| `std::core` | `ascii`, `bits`, `bytes`, `checks`, `util` | same; `core` is a name that says nothing |
+| `std::collections` | `arraylist`, `hashmap`, `hashset`, + 5 traits reserved without an implementer | coherent, but the most used module of the language asks for 3 `use` for 3 types |
 
-**Proposition (text) :** sortir `csv`, `json`, `encoding`, `escape`, `uuid`,
-`url`, `version`, `hashing`, `checksum` de sous `std::text` — ils ne manipulent
-pas tous des `string`. Un `std::data` ou un `std::format` les regrouperait mieux
-que « texte ». Mais attention : **le mangling est clé sur le *stem*, pas sur le
-groupe**, donc déplacer un module entre groupes ne casse **aucun** symbole et
-peut se faire par petits morceaux. C'est le meilleur rapport risque/gain de la
-section.
+**Proposal (text):** move `csv`, `json`, `encoding`, `escape`, `uuid`, `url`, `version`, `hashing`, `checksum` out of `std::text` — they do not all manipulate `string`s. A `std::data` or a `std::format` would group them better than "text". But beware: **the mangling is keyed on the *stem*, not on the group**, so moving a module between groups breaks **no** symbol and can be done in small pieces. It is the best risk/gain ratio of the section.
 
-### Les noms trop longs
+### Names that are too long
 
-| Aujourd'hui | Proposition |
+| Today | Proposal |
 |---|---|
-| `math::f64PositiveInfinity()` | `f64::POSITIVE_INFINITY` (une fois les constantes de type là — voir juste après) |
-| `math::i32Min()` / `math::i64Max()` | `i32::MIN` / `i64::MAX` |
+| `math::f64PositiveInfinity()` | `f64::POSITIVE_INFINITY` (once the type constants are there — see just below) |
 | `durationFromSeconds(s)` / `durationToSeconds(ms)` | `Duration::fromSeconds` / `d.toSeconds` |
-| `instantPlusMillis(t, ms)` | `t.plusMillis(ms)` (une fois `Instant` en classe) |
-| `buildEpochMillis(y, m, d, h, mi, s, ms)` | 7 arguments positionnels de **même type** — c'est exactement le cas d'usage des args nommés, et le nom ne les donne pas |
-| `parseIso8601` / `formatIso8601` | garder |
-| `localDateTime` | garder (le nom est standard) |
+| `instantPlusMillis(t, ms)` | `t.plusMillis(ms)` (once `Instant` is a class) |
+| `buildEpochMillis(y, m, d, h, mi, s, ms)` | 7 positional arguments of the **same type** — exactly the use case of named arguments, and the name does not give them |
+| `parseIso8601` / `formatIso8601` | keep |
+| `localDateTime` | keep (the name is standard) |
 
-### L'absence de constante associée à un type
+### The absence of a constant associated with a type
 
-C'est **la** cause racine de plusieurs noms ci-dessus, et le stdlib le dit :
-*« Axle has **no type-associated constant**. A type's bounds therefore cannot be
-written where they belong (`i32::MIN`), and they are not a value's method
-either. »* D'où `math::i32Min()`.
+It is **the** root cause of several names above, and the stdlib says so:
+*« Axle has **no type-associated constant**. A type's bounds therefore cannot be written where they belong (`i32::MIN`), and they are not a value's method either. »*
+Hence `math::i32Min()`.
 
-**Verdict : manque, à combler.** `Type::CONSTANT` résoudrait d'un coup les
-bornes de tous les types numériques, `f64::NAN`/`INFINITY`, et les maxima des
-non-signés (qui n'ont aujourd'hui **aucun** nom, et s'écrivent
-`4294967295` ou `~(0 as u32)`). C'est un chantier de résolution de noms, pas de
-grammaire — `::` sait déjà atteindre un membre statique.
+**Verdict: partly delivered, the rest to fill.** The integer bounds are delivered as `i32.MIN` / `i32.MAX` for every integer type (CHANGELOG 0.24.0, line 67). `Type::CONSTANT` would still resolve at once the float constants `f64::NAN` / `INFINITY`. It is a name-resolution workstream, not a grammar one — `::` already reaches a static member.
 
-### Les constantes de précondition
+### The precondition constants
 
-`std::core::checks` fournit `requireTrue`, `requireFalse`, `requirePositive`,
-`requireNonNegative`, `requireInRange`, `requireNonEmpty`, `checkState`, `fail`
-— huit fonctions, toutes avec un paramètre `message` obligatoire, toutes dans un
-module dont le nom (`checks`) ne dit pas *quand* les appeler. **Verdict :
-renommer le module** (`preconditions`, `assert`, `require`) et faire de
-`requireTrue(cond, msg)` la primitive que les sept autres spécialisent — la
-plupart s'écrivent en une ligne au-dessus.
+`std::core::checks` provides `requireTrue`, `requireFalse`, `requirePositive`, `requireNonNegative`, `requireInRange`, `requireNonEmpty`, `checkState`, `fail` — eight functions, all with a mandatory `message` parameter, all in a module whose name (`checks`) does not say *when* to call them. **Verdict: rename the module** (`preconditions`, `assert`, `require`) and make `requireTrue(cond, msg)` the primitive that the other seven specialise — most of them are written in one line above it.
 
 ---
 
-## Le prelude
+## The prelude
 
-Le prelude contient, en tout et pour tout :
-`print`, `println`, `eprint`, `eprintln` ; `exit`, `sleep`, `now`, `nanoTime`,
-`argc`, `hasEnv`, `pid`, `parentPid` ; les types d'exception, `Object`,
-`String`, `Console`, `Future` ; et sept `builtin_classes`.
+The prelude contains, in all: `print`, `println`, `eprint`, `eprintln`; `exit`, `sleep`, `now`, `nanoTime`, `argc`, `hasEnv`, `pid`, `parentPid`; the exception types, `Object`, `String`, `Console`, `Future`; and seven `builtin_classes`.
 
-Les deux règles d'admission sont bonnes (un nom **sans ambiguïté** dans tout
-programme, et appelé assez souvent pour que le qualificatif coûte). Mais
-appliquées à la lettre, elles laissent dehors quatre noms dont le qualificatif
-est un coût pur :
+The two admission rules are good (a name **without ambiguity** in any program, and called often enough that the qualifier costs). But applied to the letter, they leave out four names whose qualifier is a pure cost:
 
-| Nom | Aujourd'hui | Pourquoi il devrait être dedans |
+| Name | Today | Why it should be in |
 |---|---|---|
-| `Thread` | `use std::concurrent::Thread;` | **`Future` est dans le prelude.** Deux moitiés du même modèle de concurrence, deux règles. C'est une incohérence, pas un arbitrage |
-| `ArrayList` | `use std::collections::ArrayList;` | c'est le type le plus utilisé du langage (le `hello.md` en construit un à la troisième ligne d'exemple). Le nom est sans ambiguïté |
-| `HashMap` / `HashSet` | idem | idem ; c'est ce qui distingue une stdlib utilisable d'une stdlib qu'on importe dix fois par fichier |
-| `Path` | `use std::io::path::Path;` | trois segments pour le type de tous les I/O fichier |
+| `Thread` | `use std::concurrent::Thread;` | **`Future` is in the prelude.** Two halves of the same concurrency model, two rules. It is an inconsistency, not an arbitration |
+| `ArrayList` | `use std::collections::ArrayList;` | it is the most used type of the language (`hello.md` builds one on the third line of the example). The name is unambiguous |
+| `HashMap` / `HashSet` | idem | same; this is what distinguishes a usable stdlib from one imported ten times per file |
+| `Path` | `use std::io::path::Path;` | three segments for the type of all file I/O |
 
-**Contre-argument à considérer sérieusement** : le langage a déjà tranché que
-`sqrt`, `round`, `pow`, `seed`, `sin` restent dehors **parce qu'un programme est
-en droit de les définir**. Le même argument s'applique à `Path` (fréquent dans
-les programmes de jeu) et marginalement à `ArrayList`. Mais pas à `Thread`, pas
-à `HashMap`, et pas à `ArrayList` au vu de la place qu'il occupe dans la doc.
+**Counter-argument to weigh seriously**: the language has already decided that `sqrt`, `round`, `pow`, `seed`, `sin` stay out **because a program is entitled to define them**. The same argument applies to `Path` (frequent in game programs) and marginally to `ArrayList`. But not to `Thread`, not to `HashMap`, and not to `ArrayList` given the place it occupies in the doc.
 
-**Verdict : au minimum `Thread`**, pour aligner les deux moitiés de la
-concurrence. Le reste est un pari de philosophie (prelude = vocabulaire du
-langage, pas index de la bibliothèque) que la revue ne demande pas de renverser
-— juste de mesurer : dans smalt, `use` apparaît en tête de presque chaque
-fichier, et des centaines de `pub(crate)` montrent que le fichier est l'unité de
-travail. Une bibliothèque écrite en Axle paie l'import sur *chaque* fichier.
+**Verdict: at least `Thread`**, to align the two halves of concurrency. The rest is a bet of philosophy (prelude = vocabulary of the language, not index of the library) that the review does not ask to reverse — just to measure: in smalt, `use` appears at the top of almost every file, and hundreds of `pub(crate)` show that the file is the unit of work. A library written in Axle pays the import on *each* file.
 
 ---
 
-## Résumé des propositions
+## Summary of the proposals
 
-| Priorité | Proposition | Nature |
+| Priority | Proposal | Nature |
 |---|---|---|
-| 1 | `Thread` dans le prelude (aligner avec `Future`) | config |
-| 2 | `std::sys::panic(msg)` + un `assert` runtime, hors du module `ffi` | stdlib |
-| 3 | Constante associée à un type (`i32::MIN`) | résolution de noms |
-| 4 | `destructor` au lieu de `drop()` | **rupture** — à mettre dans un lot |
-| 5 | Retirer `const` au niveau fichier (garder `let`) | **rupture**, mineure |
-| 6 | `charCount` / `byteCount` au lieu de `length` / `byteLength` | **rupture**, mineure |
-| 7 | Sortir `csv`/`json`/`encoding`/`url`/… de `std::text` | stdlib, sans rupture (mangling par stem) |
-| 8 | Familles « proches du bug » non-vérifiées (voir point 4 ci-dessus) | **décision de design** |
-| 9 | `Duration` / `Instant` en classes (les free fns actuelles sont l'aveu) | stdlib |
+| 1 | `Thread` in the prelude (align with `Future`) | config |
+| 2 | `std::sys::panic(msg)` + a runtime `assert`, outside the `ffi` module | stdlib |
+| 3 | Constant associated with a type (integer bounds delivered as `i32.MIN`; float constants open) | name resolution |
+| 4 | `destructor` instead of `drop()` | **breaking** — to put in a batch |
+| 5 | Remove `const` at file level (keep `let`) | **breaking**, minor |
+| 6 | `charCount` / `byteCount` instead of `length` / `byteLength` | **breaking**, minor |
+| 7 | Move `csv`/`json`/`encoding`/`url`/… out of `std::text` | stdlib, without breaking (mangling by stem) |
+| 8 | Unverified "close-to-bug" families (see point 4 above) | **design decision** |
+| 9 | `Duration` / `Instant` as classes (the current free functions are the admission) | stdlib |
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in | Ledger |
+|---|---|---|---|
+| `destructor` instead of `drop()` | Not started | the `drop` keyword and the Drop token (`crates/1-frontend/axle_lexer/src/keywords.rs`) | §297 |
+| `const` at file level: remove the duplicate | Not started | keyword table and the file-level declaration parser | §995 |
+| `charCount` / `byteCount` for `length` / `byteLength` | Not started | builtin properties (`crates/0-base/axle_hir/src/tables/builtin_properties.rs`) | §994 |
+| Module stutter, catch-all modules and short aliases (`std::text`, `std::core`, `std::util`) | Not started | stdlib module tree | §299 |
+| Constants associated with a type: float constants open; integer bounds delivered as `i32.MIN` | Not finished | name resolution of primitive types under `::` | §292 |
+| `Thread` in the prelude | Not started | `crates/5-stdlib/axle_stdlib/axle/prelude.toml` | §300 |
+| Prelude admission of `ArrayList`, `HashMap`, `HashSet`, `Path` | Not started | `crates/5-stdlib/axle_stdlib/axle/prelude.toml` | §999 |
+| `std::sys::panic` and `assert` outside `ffi/`, and the `checks` rename | Not started | stdlib `sys` and `core` | §497 |
+| Fake classes `Random`, `Async`, `Float`, `Char`, `Console` | Not started | `prelude.toml` (`builtin_classes`), `boxing.axle` | §996 |
+| `Console::println` duplicate | Not started | the `Console` declaration and the `axle new` scaffold | §992 |
+| `i64` octal rendering | Not started | `crates/5-stdlib/axle_stdlib/axle/text/boxing.axle` | §997 |
+| `length` property versus `size()`; `dispose()` meaning | Not started | collections and `text.axle` | §998 |
+| Close-to-bug families without declaration | Not started | exception checking | §301 |
+| Failure channels of an out-of-range index: `set` answers `bool`, `removeAt` throws | Not started | `crates/5-stdlib/axle_stdlib/axle/collections/arraylist.axle` | I-17 |
+| Width carried in the name: `nextRangeI32` / `nextRangeI64` | Not started | `crates/5-stdlib/axle_stdlib/axle/numeric/random.axle` | needs ledger |
+| Three spellings of a time unit (`ms`, `millis`, `milliseconds`) | Not started | `crates/5-stdlib/axle_stdlib/axle/concurrent/concurrent.axle` (`waitForMillis`), `axle/time/time.axle` | needs ledger |
+| Two modules for one question: `std/text/hashing` and `std/text/checksum` | Not started | `crates/5-stdlib/axle_stdlib/axle/text/` | needs ledger |
+| `Duration` and `Instant` as free functions over `i64` | Not started | a class in `crates/5-stdlib/axle_stdlib/axle/time/` | needs ledger |

@@ -1,142 +1,84 @@
-# 02 — Mesure dynamique : quoi mesurer en plus, et comment ne pas mentir
+# 02 — Dynamic measurement: what to measure in addition, and how not to lie
 
-Le profileur instrumenté a la bonne architecture (hooks émis avant l'optimiseur, un arbre
-par thread, un dump écrit à la sortie, un nom par fonction joint après coup). Cette fiche
-n'y touche pas : elle l'**étend** par couches, chacune opt-in et chacune dite
-« perturbante » ou non.
+> Last review: 2026-11-29
 
-## M1 — Compter les allocations de la staticlib
+The instrumented profiler has the right architecture (hooks emitted before the optimiser, one tree per thread, a dump written at exit, a name per function attached afterwards). This file does not touch it: it **extends** it by layers, each opt-in and each called "perturbing" or not.
 
-Prérequis de tout le reste (§42, §493.1). Les « portes » du runtime qui allouent sans passer
-par une déclaration que la redirection sait renommer :
+## M1 — Count the allocations of the staticlib
 
-| Porte | Fichier | Taille | Résidence |
+Prerequisite of everything else (§42, §493.1). The runtime's "doors" that allocate without going through a declaration that the redirection can rename:
+
+| Door | File | Size | Residence |
 |---|---|---|---|
-| chunk d'arène | `mem/arena/chunk.rs` | `CHUNK_SIZE` (64 KiB) | libre-liste conservée jusqu'à `MAX_FREELIST_CHUNKS` (8) par contexte |
-| bloc `Shared<T>` | `mem/shared/shared_obj.rs` + `mem/recycle/shared_cache.rs` | 16 B d'en-tête + charge, classes de 16 B jusqu'à 1024 | le cache garde les blocs libérés |
-| frame de coroutine, args de `spawn` | `concurrency/frame_pool.rs` | taille exacte | seaux par taille, par thread |
-| pile de tâche | `concurrency/stack/block.rs` | 1 MiB **réservés**, pages **committées** à la demande | la réservation ne coûte pas de RSS |
-| pile de thread | `concurrency/thread/os_thread.rs` | 2 MiB | idem |
-| tampon de `axle_string_concat_n` | runtime | variable | — |
+| arena chunk | `mem/arena/chunk.rs` | `CHUNK_SIZE` (64 KiB) | free-list kept up to `MAX_FREELIST_CHUNKS` (8) per context |
+| `Shared<T>` block | `mem/shared/shared_obj.rs` + `mem/recycle/shared_cache.rs` | 16 B header + payload, 16 B classes up to 1024 | the cache keeps freed blocks |
+| coroutine frame, `spawn` arguments | `concurrency/frame_pool.rs` | exact size | per-thread buckets by size |
+| task stack | `concurrency/stack/block.rs` | 1 MiB **reserved**, pages **committed** on demand | reserving costs no RSS |
+| thread stack | `concurrency/thread/os_thread.rs` | 2 MiB | likewise |
+| buffer of `axle_string_concat_n` | runtime | variable | — |
 
-Mécanisme : chaque porte appelle `profile::note_runtime_alloc(kind, bytes)` /
-`note_runtime_free(kind, bytes)`. Un build non profilé ne paie qu'une **charge atomique
-relâchée** de « le profileur est armé » (le drapeau qu'`is_active` lit déjà). Le `kind` est
-un enum de **tier** : le dump distingue enfin `arena`, `shared`, `frame`, `stack_reserved`,
-`stack_committed`, `heap`, `huge`, `string_pool`.
+Mechanism: each door calls `profile::note_runtime_alloc(kind, bytes)` / `note_runtime_free(kind, bytes)`. A non-profiled build pays only a **relaxed atomic load** of "the profiler is armed" (the flag that `is_active` already reads). The `kind` is an enum of **tiers**: the dump finally distinguishes `arena`, `shared`, `frame`, `stack_reserved`, `stack_committed`, `heap`, `huge`, `string_pool`.
 
-Deux conséquences à écrire dans le rapport, pas dans un commentaire :
+Two consequences to write in the report, not in a comment:
 
-- une pile de tâche se compte **deux fois** (réservé / committé) — seul le second est du RSS ;
-- le cache ne rend pas la mémoire : `libéré` ≠ `rendu à l'OS`. Le rapport donne les deux
-  colonnes (`live`, `resident`), la seconde bornée par la capacité des caches.
+- a task stack is counted **twice** (reserved / committed) — only the second is RSS;
+- the cache does not return memory: `freed` ≠ `returned to the OS`. The report gives both columns (`live`, `resident`), the second bounded by the capacity of the caches.
 
-La garde est celle de §42 : `frees == allocs` redevient un gate correct sur le corpus
-marqué `ALLOC_BALANCED` (plancher de 90 échantillons), et le sous-système `async` cesse
-d'être à `N/0`.
+The guard is that of §42: `frees == allocs` becomes a correct gate again on the `ALLOC_BALANCED` corpus (floor of 90 samples), and the `async` subsystem stops being at `N/0`.
 
-## M2 — L'attribution au **site**, pas seulement à la fonction
+## M2 — Attribution to the **site**, not only to the function
 
-Aujourd'hui un chemin dit « `hot()` a demandé 400 Mo ». Il faut « ligne 14, le `new
-i64[n]` ».
+Today a path says "`hot()` requested 400 MB". It must say "line 14, the `new i64[n]`".
 
-`alloc_track.rs` garde déjà, par pointeur, le chemin d'appel de l'allocation (il sert aux
-diagnostics de double libération). L'extension est une colonne : `site: SiteId`, posé par
-un appel `__axle_prof_site(site)` que codegen émet **juste avant** chaque allocation d'un
-build profilé et que le runtime consomme (valeur par thread, remise à zéro après usage).
+`alloc_track.rs` already keeps, per pointer, the call path of the allocation (it serves the double-release diagnostics). The extension is one column: `site: SiteId`, set by a call `__axle_prof_site(site)` that codegen emits **just before** each allocation of a profiled build and that the runtime consumes (per-thread value, reset after use).
 
-- **Pourquoi pas un argument en plus.** La redirection renomme des déclarations au niveau du
-  module ; faire porter un `site` à la signature de `malloc` multiplierait les variantes.
-  Un appel séparé est le seul geste qui ne touche aucune signature.
-- **Où.** Codegen l'émet depuis le lowerer d'allocation, qui connaît le nœud (`HirNodeId`)
-  qu'il transcrit : rien n'est dérivé (CONV-001). La table `SiteId → (fonction, nœud, span,
-  genre)` est écrite dans `<binaire>.axlemap` v2, par le pilote, qui a le `SourceMap`.
-- **Bénéfice annexe : la table des fuites.** Chaque pointeur encore vivant à la sortie est un
-  triplet (site, chemin, octets). C'est la liste des fuites **avec leur pile**, sans
-  tampon supplémentaire : la table par pointeur existe.
+- **Why not an extra argument.** The redirection renames declarations at module level; giving a `site` to the signature of `malloc` would multiply the variants. A separate call is the only move that touches no signature.
+- **Where.** Codegen emits it from the allocation lowerer, which knows the node (`HirNodeId`) it transcribes: nothing is derived (CONV-001). The table `SiteId → (function, node, span, kind)` is written into `<binary>.axlemap` v2, by the driver, which has the `SourceMap`.
+- **Side benefit: the leak table.** Each pointer still alive at exit is a triple (site, path, bytes). It is the list of leaks **with their stack**, with no extra buffer: the per-pointer table exists.
 
-## M3 — Une série temporelle bornée, un pic qui sait qui le tient
+## M3 — A bounded time series, a peak that knows who holds it
 
-**L'horloge de la série est logique** : le nombre d'événements mémoire (allocation +
-libération) depuis le début. Elle est déterministe, donc comparable d'une exécution à l'autre ;
-le temps mural est une colonne à part.
+**The series' clock is logical**: the number of memory events (allocation + release) since the start. It is deterministic, hence comparable from one run to the next; wall time is a separate column.
 
-- **Série.** Un échantillon `(clock, live, alloc_total)` tous les `stride` événements ; quand
-  le tampon atteint 4096 points, on jette un point sur deux et `stride` double. Borné,
-  déterministe, sans allocation après l'armement.
-- **Pic.** Le compteur global `live` garde son maximum. Quand il dépasse le maximum précédent
-  d'au moins 1 %, le runtime copie `live` de **chaque nœud** (O(nœuds)) dans un instantané
-  unique — le dernier, donc celui du plus haut pic — avec l'horloge et le chemin de
-  l'allocation qui l'a franchi. L'amortissement est logarithmique en la croissance.
-- **Ce que ça permet.** « Le pic est à 412 Mo à l'événement 90 211 ; voici qui tenait quoi à
-  cet instant, du plus gros au plus petit ; voici la pile de l'allocation qui l'a franchi. »
-  C'est la question que le profil actuel ne peut pas poser, parce que `peak_live` par nœud
-  somme des pics qui n'ont pas eu lieu au même moment (le commentaire de `total_peak` le dit).
-- **Fuite.** Une série dont `live` ne redescend jamais entre deux points du même chemin est
-  signalée « monotone » ; ce n'est pas un verdict, c'est un indice avec la plage d'événements.
+- **Series.** A sample `(clock, live, alloc_total)` every `stride` events; when the buffer reaches 4096 points, one point in two is dropped and `stride` doubles. Bounded, deterministic, no allocation after arming.
+- **Peak.** The global counter `live` keeps its maximum. When it exceeds the previous maximum by at least 1 %, the runtime copies `live` of **each node** (O(nodes)) into a single snapshot — the last one, hence that of the highest peak — with the clock and the path of the allocation that crossed it. The amortisation is logarithmic in the growth.
+- **What it allows.** "The peak is at 412 MB at event 90 211; here is who held what at that instant, from the biggest to the smallest; here is the stack of the allocation that crossed it." This is the question the current profile cannot ask, because `profile_dump::top` sums each function's per-path `peak_live`, and those peaks need not have happened at the same time.
+- **Leak.** A series whose `live` never comes back down between two points of the same path is flagged "monotone"; it is not a verdict, it is a hint with the event range.
 
-## M4 — Des comptes d'exécution exacts : l'horloge logique du CPU
+## M4 — Exact execution counts: the logical clock of the CPU
 
-Le temps mural d'une fonction n'est pas citable ; le **nombre de fois qu'une ligne s'est
-exécutée** l'est. Les compteurs de nœud sont la pièce qui fait du listing annoté
-([04](04-surface-mcp-et-ascii.md)) un objet exact.
+The wall time of a function is not quotable; **the number of times a line ran** is. The node counters are the piece that makes the annotated listing ([04](04-surface-mcp-et-ascii.md)) an exact object.
 
-| Niveau | Ce qui est compté | Perturbation |
+| Level | What is counted | Perturbation |
 |---|---|---|
-| `off` | rien de plus que les entrées de fonction (déjà là : `calls`) | aucune de plus |
-| `loops` | les entrées de corps de boucle et les bras d'`if` | une incrémentation par itération |
-| `statements` | chaque instruction HIR | maximale |
+| `off` | nothing beyond the function entries (already there: `calls`) | none more |
+| `loops` | loop-body entries and `if` arms | one increment per iteration |
+| `statements` | every HIR statement | maximal |
 
-- **Émission.** À l'endroit où l'attribution observe déjà (`expr/dispatcher.rs`, et
-  `stmt/dispatcher.rs`, que la page d'attribution note comme non câblé) : le dispatcher
-  prend l'identifiant du nœud et émet `atomicrmw add monotonic` sur un tableau global de
-  `u64`. **Le dispatcher ne décide de rien** : il transcrit l'identifiant que sema a
-  attribué, et la sélection (`loops` / `statements`, ou « seulement `fn:foo` ») est un
-  paramètre du build, pas une dérivation de la forme du HIR.
-- **Identité d'un compteur.** Un `CounterId` dense, minté à l'émission, écrit dans
-  `.axlemap` v2 avec `(fonction, nœud, span, genre)`. Jamais une table indexée par
-  `HirNodeId` côté runtime : les ids de nœud ne sont pas un index (leur unicité est un
-  contrat que dix tables portent déjà, et un nœud re-matérialisé rend un id inconnu).
-- **Le prix, dit.** Un `atomicrmw` dans une boucle **interdit la vectorisation** et gêne
-  l'inlining. Le rapport porte `perturbation: {counters: statements, vectorise: no}` et le
-  mode par défaut est `off`. C'est aussi pourquoi la restriction à des fonctions nommées
-  existe : on mesure la boucle suspecte, pas tout le programme.
-- **Rendu déterministe.** `travail(ligne) = comptes × poids statique du nœud` donne un
-  « CPU logique » identique d'une machine à l'autre. Les poids sont des constantes de
-  modèle ([03](03-analyse-statique.md)), jamais des mesures.
+- **Emission.** At the point where the attribution already observes (`expr/dispatcher.rs`, and `stmt/dispatcher.rs`, which the attribution page notes as not wired): the dispatcher takes the node identifier and emits `atomicrmw add monotonic` on a global array of `u64`. **The dispatcher decides nothing**: it transcribes the identifier that sema attributed, and the selection (`loops` / `statements`, or "only `fn:foo`") is a parameter of the build, not a derivation from the shape of the HIR.
+- **Identity of a counter.** A dense `CounterId`, minted at emission, written into `.axlemap` v2 with `(function, node, span, kind)`. Never a table indexed by `HirNodeId` on the runtime side: node ids are not an index (their uniqueness is a contract that ten tables already carry, and a re-materialised node gives an unknown id).
+- **The price, stated.** An `atomicrmw` in a loop **forbids vectorisation** and hampers inlining. The report carries `perturbation: {counters: statements, vectorise: no}` and the default mode is `off`. This is also why the restriction to named functions exists: one measures the suspect loop, not the whole program.
+- **Deterministic rendering.** `work(line) = counts × static weight of the node` gives a "logical CPU" identical from one machine to another. The weights are model constants ([03](03-analyse-statique.md)), never measurements.
 
-## M5 — La pile : profondeur et octets natifs
+## M5 — The stack: depth and native bytes
 
-Le crochet d'entrée lit l'adresse d'une variable locale : c'est le pointeur de pile à
-l'appel, sans coût mesurable. Par thread et par nœud, on garde le minimum, d'où :
+The entry hook reads the address of a local variable: that is the stack pointer at the call, at no measurable cost. Per thread and per node, the minimum is kept, hence:
 
-- **`stack_bytes`** d'un chemin = pointeur de pile du premier frame − minimum atteint ;
-- **`depth_max`** = profondeur maximale de la pile d'ombre (déjà connue, jamais exportée) ;
-- le **headroom** d'une tâche = `1 MiB − stack_bytes`, ce qui répond à « cette récursion
-  tient-elle sur une tâche ? » sans qu'une pile soit débordée pour le savoir.
+- **`stack_bytes`** of a path = stack pointer of the first frame − minimum reached;
+- **`depth_max`** = maximum depth of the shadow stack (already known, never exported);
+- the **headroom** of a task = `1 MiB − stack_bytes`, which answers "does this recursion fit in a task?" without overflowing a stack to find out.
 
-## M6 — Le temps mural, corrigé de l'instrument
+## M6 — Wall time, corrected for the instrument
 
-Les hooks coûtent deux lectures d'horloge et un verrou par appel. Au démarrage, le runtime
-mesure `hook_ns` (un million de paires vides) et le dump le porte. Le rapport affiche
-`self_ns` **et** `self_ns − calls × hook_ns` (borné à 0), l'étiquette `empirical_estimate` et
-la phrase « surestime les fonctions courtes et très appelées ». Ça ne rend pas la mesure
-exacte ; ça empêche qu'une fonction d'une instruction paraisse chaude parce qu'elle est
-appelée dix millions de fois.
+The hooks cost two clock reads and a lock per call. At start-up, the runtime measures `hook_ns` (a million empty pairs) and the dump carries it. The report shows `self_ns` **and** `self_ns − calls × hook_ns` (bounded at 0), the label `empirical_estimate` and the sentence "overestimates short and very frequently called functions". This does not make the measurement exact; it prevents a function of one instruction from looking hot because it is called ten million times.
 
-## M7 — Les chemins d'exception
+## M7 — Exception paths
 
-Le crochet de sortie n'est émis que sur la sortie propre (§491). La pile d'ombre ne se
-répare qu'à la prochaine sortie englobante. Le correctif est local au `catch` : relire
-`prof_depth_slot` à l'entrée du handler et appeler `__axle_prof_exit` avec. **Garde** :
-un échantillon qui attrape puis appelle `h()`, dont le dump doit contenir `g;h` et jamais
-`g;f;h`.
+The exit hook is emitted only on a clean exit (`prof_hooks.rs`). The shadow stack is repaired only at the next enclosing exit. The fix is local to `catch`: reread `prof_depth_slot` at the entry of the handler and call `__axle_prof_exit` with it. **Guard**: a sample that catches and then calls `h()`, whose dump must contain `g;h` and never `g;f;h`.
 
-## M8 — Le format `axle-profile 2`
+## M8 — The format `axle-profile 2`
 
-Texte, comme aujourd'hui : on l'écrit une fois, un lecteur le consomme, et un humain peut
-l'ouvrir. L'en-tête est la constante partagée `axle_common::abi::profile_format::HEADER`,
-qui monte à `# axle-profile 2` ; le lecteur refuse une version qu'il ne comprend pas.
+Text, as today: it is written once, a reader consumes it, and a human can open it. The header is the shared constant `axle_common::abi::profile_format::HEADER`, which goes up to `# axle-profile 2`; the reader refuses a version it does not understand.
 
 ```text
 # axle-profile 2
@@ -146,23 +88,18 @@ node   12;7;3 <calls> <self_ns> <alloc> <live> <peak> <stack_bytes>
 tier   12;7;3 <tier> <alloc> <count> <live> <resident>
 site   12;7;3 <site> <alloc_bytes> <count> <peak>
 count  <counter_id> <hits>
-series <clock> <live> <alloc_total>            # ≤ 4096 lignes
-peak   <clock> <live> 12;7;3                   # le chemin qui a franchi le pic
-held   12;7;3 <site> <bytes>                   # qui tenait quoi à cet instant
-leak   12;7;3 <site> <bytes>                   # encore vivant à la sortie
+series <clock> <live> <alloc_total>            # up to 4096 lines
+peak   <clock> <live> 12;7;3                   # the path that crossed the peak
+held   12;7;3 <site> <bytes>                   # who held what at that instant
+leak   12;7;3 <site> <bytes>                   # still alive at exit
 ```
 
-Les colonnes de `node` ne bougent pas d'ordre ; une colonne nouvelle s'ajoute à droite.
-Le mot-clé de ligne et l'ordre des colonnes passent dans `profile_format` (aujourd'hui
-seul l'en-tête y est : §495).
+The columns of `node` do not change order; a new column is added on the right. The line keyword and the column order go through `profile_format`.
 
-## Ce que la mesure ne fait pas, et le dit
+## What the measurement does not do, and says so
 
-- Elle ne mesure pas le programme livré : `perturbation` est un champ du rapport.
-- Elle ne voit pas l'intérieur d'un natif Rust : le temps y est le `self_ns` de l'appelant.
-- Elle ne dit rien des verrous : un thread parqué sur un `synchronized` n'a pas de colonne.
-- Un programme à plusieurs threads a des **totaux** déterministes et un **pic** qui ne l'est
-  pas ; le rapport porte `nondeterministic: peak (threads)`.
-- LLVM peut retirer une paire allocation / libération à `-O2` (la déclaration redirigée
-  garde ses attributs d'allocateur). La mesure est donc celle du binaire **optimisé** ; la
-  différence entre un profil à `-O0` et un à `-O3` est exactement ce que LLVM a acheté.
+- It does not measure the shipped program: `perturbation` is a field of the report.
+- It does not see inside a Rust native: the time there is the `self_ns` of the caller.
+- It says nothing about locks: a thread parked on a `synchronized` has no column.
+- A multi-threaded program has deterministic **totals** and a **peak** that is not; the report carries `nondeterministic: peak (threads)`.
+- LLVM can remove an allocation / release pair at `-O2` (the redirected declaration keeps its allocator attributes). The measurement is therefore that of the **optimised** binary; the difference between a profile at `-O0` and one at `-O3` is exactly what LLVM bought.

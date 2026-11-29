@@ -1,111 +1,64 @@
-# Perf HIR — Idiomes tableau
+# Perf HIR — Array idioms
+
+> Last review: 2026-11-29
 
 **Lens:** perf
-**Périmètre:** `hir_passes/array_idioms/` (`mod.rs`, `alias.rs`,
-`calloc_elision.rs`, `array_move.rs`, `fission.rs`, `for_loop.rs`,
-`recognise.rs`), `axle_hir/src/query/array_fill.rs`
+**Scope:** `hir_passes/idioms/array_idioms/` (`mod.rs`, `alias.rs`, `calloc_elision.rs`, `array_move.rs`, `fission.rs`, `for_loop.rs`, `recognise.rs`), `axle_hir/src/query/array_fill.rs`
 
 ---
 
-## Faits établis
+## Established facts
 
-L'ordre des passes vit dans `transforms_schedule/`. **`const_fold` précède
-`array_idioms`** dans la moitié pre-check (`pre_check.rs:25` → `:35` peephole →
-`:49` array_idioms), donc un `const N = 256; for i in 0..N` est déjà vu comme un
-`IntLiteral`. `array_idioms` tourne en pre-check, `uninit_alloc`
-(`post_check.rs:112`) et `auto_vectorize` (`:130`) en post-check.
+The pass order lives in `crates/2-sema/axle_sema/src/hir_passes/transforms_schedule/`. **`const_fold` precedes `array_idioms`** in the pre-check half (`pre_check.rs:76` → `:89` peephole → `:107` array_idioms), so `const N = 256; for i in 0..N` is already seen as an `IntLiteral`. `array_idioms` runs in the pre-check, `unzeroed_alloc` (`post_check.rs:144`) and `auto_vectorize` (`post_check.rs:164`) in the post-check.
 
-Le `for` C-style est reconnu (`try_rewrite_for_loop`, `array_idioms/for_loop.rs:41`,
-appelé `mod.rs:176` : normalise `init: i=lo` / `cond: i<hi` / `update: i=i+1`
-vers le même `HirRangeBinary` + induction, pas unitaire ascendant, borne
-hoistable). Le fill par valeur runtime octet-large est couvert :
-`HirArrayFillStmt.fill_byte` (`axle_hir/src/stmt/payloads.rs:349`) est un
-`enum FillByte { Const(u8), Runtime(HirExpr) }` (`:365`), le bras `Runtime`
-gardé byte-size == 1, valeur loop-invariante **et** sans effet de bord
-(`:357-362`).
+The C-style `for` is recognised (`try_rewrite_for_loop`, `array_idioms/for_loop.rs:43`, called from `mod.rs:215`: it normalises `init: i=lo` / `cond: i<hi` / `update: i=i+1` to the same `HirRangeBinary` + induction, non-unit ascending, hoistable bound). Byte-wide runtime-value fill is covered: `HirArrayFillStmt.fill_byte` (`axle_hir/src/stmt/payloads/arrays.rs`) is an `enum FillByte { Const(u8), Runtime(HirExpr) }` (`:45`), the `Runtime` arm guarded by byte size == 1, a loop-invariant value **and** no side effect (`recognise.rs:156-160`, guard documented at `recognise.rs:237-241`).
 
 ---
 
-## État par finding
+## Status per finding
 
-| # | Finding | État |
+| # | Finding | State |
 |---|---|---|
-| P1-c | Copie param→param jamais memcpy | **BLOQUÉ** — fait `noalias` absent |
-| P2-a | Fill non octet-réplicable | **LARGEMENT MITIGÉ** |
-| P2-b | Copie affine + memmove | **LIVRÉ** — `HirArrayMoveStmt` |
-| P2-c | Fill/copie 2D non coalescée | **OUVERT, M** |
-| P2-d | Corps multi-statements rejeté | **RÉSOLU** — `fission.rs::try_peel` |
-| P3-a | Réduction absente du catalogue | **HORS PÉRIMÈTRE** |
-| P3-b | `ArrayFill` sans `lower_mode` | **OUVERT, S** — exige un chemin codegen |
+| P1-c | Param→param copy never memcpy | **BLOCKED** — the `noalias` fact exists on parameters, the alias map does not read it yet |
+| P2-a | Non-byte-replicable fill | **LARGELY MITIGATED** |
+| P2-b | Affine copy + memmove | **DELIVERED** — `HirArrayMoveStmt` |
+| P2-c | Uncoalesced 2D fill/copy | **OPEN, M** |
+| P2-d | Multi-statement body rejected | **RESOLVED** — `fission.rs::try_peel` |
+| P3-a | Reduction absent from the catalogue | **OUT OF SCOPE** |
+| P3-b | `ArrayFill` without `lower_mode` | **OPEN, S** — needs a codegen path |
 
-`ArrayMove` → `memmove` est livré : `HirArrayMoveStmt`
-(`axle_hir/src/stmt/payloads.rs:427`, sémantique documentée `:411-422`), passe
-`array_idioms/array_move.rs`, bras de visiteur dans
-`visitor/{visit,visit_mut,rewrite}.rs`, lowering `hir_codegen/loops/idiom.rs:29`.
-`lower_mode` reste **absent** de `HirArrayFillStmt` (`:341-350`) — le champ
-`ArrayBulkMode lower_mode` n'existe que sur `HirArrayCopyStmt` (`:391`).
+`ArrayMove` → `memmove` is delivered: `HirArrayMoveStmt` (`axle_hir/src/stmt/payloads/arrays.rs:131`, semantics documented beside it), pass `array_idioms/array_move.rs`, visitor arms in `visitor/{visit,visit_mut,rewrite}.rs`, lowering `hir_codegen/loops/idiom.rs`. `lower_mode` is still **absent** from `HirArrayFillStmt`: the field `ArrayBulkMode lower_mode` exists only on `HirArrayCopyStmt` (`axle_hir/src/stmt/payloads/arrays.rs:72`, inside the struct opened at `:61`).
 
 ---
 
-## P1-c — la garde est correcte, il manque le fait
+## P1-c — the guard is correct, the fact is missing
 
-`is_fresh_array_alloc` (`array_idioms/alias.rs:130`) ne marque `Fresh` que
-`ArrayRepeat` / `NewArray` / `ArrayInit` ; un `Param` retombe en
-`Origin::Unknown` (`:57`, `:103`, `:105`) et `provably_distinct` (`:77`) rend
-`false`. Deux `T[]` params **peuvent** aliaser à l'appel :
-émettre `memcpy` serait UB. Le fix **enrichit l'analyse**, jamais ne relâche la
-garde : stamper un fait `own` / `noalias` sur les params (via l'analyse
-d'échappement) et le lire dans l'`AliasMap`.
+The freshness test of `array_idioms/alias.rs` marks `Fresh` only the `ArrayRepeat` / `NewArray` / `ArrayInit` origins; a `Param` falls to `Origin::Unknown` (`alias.rs:56`, collapsed at `:70`), and `provably_distinct` (`alias.rs:121`) returns `false`. Two `T[]` params **can** alias at the call: emitting `memcpy` would be UB. The fix **enriches the analysis**, never relaxes the guard. The fact is now half-present: a parameter `noalias` is stamped (`axle_hir/src/program/model/binding.rs:126-150`, from the `@noalias` annotation or the structural lone-`own`-pointer rule), but the `AliasMap` does not read it. The missing piece is the read door, not the stamp.
 
-## P2-a — largement mitigé
+## P2-a — largely mitigated
 
-Quand `extract_fill_byte` (`axle_hir/src/query/array_fill.rs:58`) rend `None` —
-il tuile l'octet de poids faible et compare au brut masqué, donc un `i32` rempli
-de `42` donne `0x2A2A2A2A != 42`, doc `:56-57` — la boucle reste un `ForOf` et
-`auto_vectorize` la splat-vectorise (`build_vec`, `auto_vectorize/emit.rs:60`,
-accepte `IntLiteral` en `Splat` au bras `:96`). Gap résiduel : bornes non prouvables statiquement,
-type d'élément non-SIMD, ou trip count sous le seuil.
+When `extract_fill_byte` (`axle_hir/src/query/array_fill.rs:58`) returns `None` — it tiles the low byte and compares with the masked raw value, so an `i32` filled with `42` gives `0x2A2A2A2A != 42`, doc `:56-57` — the loop stays a `ForOf` and `auto_vectorize` splat-vectorises it (`build_vec`, `loops/auto_vectorize/emit.rs`, accepts `IntLiteral` in `Splat` at the arm `:99`). Residual gap: bounds not statically provable, non-SIMD element type, or a trip count under the threshold.
 
-## P2-d — résolu par fission
+## P2-d — resolved by fission
 
-Un corps de plusieurs statements — `for i of 0..n { a[i] = 0; count = count + 1;
-}` — atteint désormais le memset : `fission.rs::try_peel` (`array_idioms/fission.rs:60`)
-isole le statement qui matche l'idiome, vérifie que chaque AUTRE statement est
-bâti sur `HirExpr::is_pure_arith_leaf` (`:138`, `:158-159`, doc `:22` — aucune
-lecture mémoire, aucun appel, aucune
-allocation, aucun `if` / boucle imbriquée / `break` / `continue` / `return` /
-`throw`) et ne réécrit ni la variable d'induction ni le(s) local(aux)-racine du
-buffer, puis extrait l'idiome en `ArrayFill` / `ArrayCopy` + une boucle
-résiduelle sur le même intervalle portant les autres statements. La liste
-blanche élimine la question de soundness par construction : aucun autre
-statement ne peut sortir de la boucle plus tôt (ni `call`, ni branche), donc la
-boucle résiduelle exécute toujours les mêmes `N` itérations que l'idiome bulk
-— l'ordre relatif des deux devient sans effet observable. Zéro ou plus d'un
-candidat dans le même corps reste ambigu et ne fissionne pas (règle documentée
-`:57`, verrouillée par `test_try_peel_two_idiom_candidates_is_ambiguous:305` et
-`test_try_peel_single_statement_body_returns_none:286`).
+A body of several statements — `for i of 0..n { a[i] = 0; count = count + 1; }` — now reaches the memset: `fission.rs::try_peel` (`array_idioms/fission.rs:49`) isolates the statement that matches the idiom, checks that every OTHER statement is built on `HirExpr::is_pure_arith_leaf` (defined at `crates/0-base/axle_hir/src/expr/predicates.rs:192`, used at `fission.rs:148` — no memory read, no call, no allocation, no `if` / nested loop / `break` / `continue` / `return` / `throw`) and does not rewrite the induction variable nor the root local(s) of the buffer, then extracts the idiom into `ArrayFill` / `ArrayCopy` + a residual loop over the same interval carrying the other statements. The whitelist removes the soundness question by construction: no other statement can leave the loop earlier (neither call nor branch), so the residual loop always runs the same `N` iterations as the bulk idiom — the relative order of the two becomes unobservable. Zero or more than one candidate in the same body stays ambiguous and does not fission (rule documented at `:57`, locked by `test_try_peel_two_idiom_candidates_is_ambiguous` and `test_try_peel_single_statement_body_returns_none`).
 
-## P3-a — hors périmètre
+## P3-a — out of scope
 
-`for i { sum = sum + a[i] }` n'est **pas** une cible d'`array_idioms` :
-`auto_vectorize::analyze` exigeait une lvalue `HirLValue::Index` ; une réduction
-a une lvalue `Local`. Les réductions **entières** sont livrées côté `AUTOVEC`
-(2ᵉ forme de `analyze`, entier seulement).
+`for i { sum = sum + a[i] }` is **not** a target of `array_idioms`: `auto_vectorize::analyze` (`loops/auto_vectorize/mod.rs:312`) required an `HirLValue::Index` lvalue; a reduction has a `Local` lvalue. **Integer** reductions are delivered on the auto-vectorise side (`analyze_reduction`, `loops/auto_vectorize/reduce.rs:96`, integer accumulators only).
 
 ---
 
-## Invariant transverse — soundness des copies
+## Cross-cutting invariant — soundness of copies
 
-`ArrayCopy` → `memcpy` **uniquement** sur non-overlap prouvé. Un overlap
-volontaire (décalage de buffer) passe par `ArrayMove` → `memmove`, qui le
-tolère — jamais étendre `memcpy` à un cas potentiellement aliasé. `ArrayFill` → `memset` est inconditionnel (un seul buffer, aucune
-contrainte d'alias) : les ratés de fill n'ont aucune question de soundness ; les
-ratés de copie en ont toutes.
+`ArrayCopy` → `memcpy` **only** on proven non-overlap. A deliberate overlap (a buffer shift) goes through `ArrayMove` → `memmove`, which tolerates it — never extend `memcpy` to a case that may alias. `ArrayFill` → `memset` is unconditional (a single buffer, no alias constraint): the fill misses have no soundness question; the copy misses have all of them.
 
 ---
 
-## Ordre d'attaque restant
+## Limits / Uncabled
 
-1. **P2-c** (M, 2D contigu prouvé) — rien n'existe encore côté nid de boucles.
-2. **P1-c** — après avoir stampé le fait `noalias`.
-3. **P3-b** — exige d'abord un chemin `memset.inline` côté codegen.
+| Item | State | Where it would plug in | Ledger |
+|---|---|---|---|
+| P2-c 2D contiguous fill/copy (nested `ForOf` pair, affine index proof) | Not started | `array_idioms/` (a nest recogniser) and `axle_hir/src/query/array_fill.rs` | `optimisations.md` §7 (table row "2D fill/copy coalescé") |
+| P1-c param→param copy as `memcpy` | Not started (the `noalias` stamp exists; the `AliasMap` read door does not) | `array_idioms/alias.rs` (`AliasMap`, `Origin`), reading the parameter `noalias` fact | §934 |
+| P3-b `ArrayFill` `lower_mode` | Not started | `HirArrayFillStmt` (`axle_hir/src/stmt/payloads/arrays.rs`), then `hir_codegen/loops/idiom.rs` (the memset lowering, `emit_memset_for_range`) | §933 |
