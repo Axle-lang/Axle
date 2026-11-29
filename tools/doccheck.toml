@@ -68,7 +68,7 @@ why = "The schema log records what moved between versions, a deletion included: 
 # nothing in the versioned tree can resolve it.
 #
 # Accepted limit: this watchdog cannot verify that a reference slug exists on
-# the site side. What keeps it honest is elsewhere — `gen-docs.mjs` regenerates
+# the site side. What keeps it honest is elsewhere — `gen-docs.ts` regenerates
 # `nav.json` from the real modules, and a dead slug does not appear in it.
 
 [[allow]]

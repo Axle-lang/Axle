@@ -11,7 +11,7 @@
 //! ## Consumer
 //!
 //! The Svelte docs site (`web/apps/docs`) reads this JSON directly for
-//! its stdlib reference pages: `web/tools/gen-reference.mjs` runs this
+//! its stdlib reference pages: `web/tools/gen-reference.ts` runs this
 //! tool, then the `MethodSummary` / `MethodDetail` components transcribe
 //! the model — no Markdown is re-parsed in JS.
 //!

@@ -92,7 +92,7 @@ cargo run --release -p axle_doc -- \
 ```
 
 All flags have sensible defaults; the bare `cargo run -p axle_doc` form works from the repo root. In the web build the
-tool is invoked by `web/tools/gen-reference.mjs`.
+tool is invoked by `web/tools/gen-reference.ts`.
 
 ## CLI
 
