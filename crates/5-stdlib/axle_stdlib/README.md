@@ -155,3 +155,9 @@ build if a `.axle` file declares an `extern "C" fn` without a matching Rust shim
 - `crates/5-stdlib/axle_stdlib/axle/` — the `.axle` surface (source of truth)
 - `crates/7-dev/axle_doc/` — generates the site's reference pages from that surface
 - `crates/4-runtime/axle_runtime/` — pre-loaded `Object` / `Exception` / `Closeable`
+
+## License
+
+Part of the Axle Runtime Library: `AGPL-3.0-only WITH AdditionRef-Axle-Runtime-Exception`. A program the Axle compiler builds
+may be released under any license; see
+[`LICENSE-RUNTIME-EXCEPTION`](../../../LICENSE-RUNTIME-EXCEPTION).

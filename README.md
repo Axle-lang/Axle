@@ -13,7 +13,7 @@ value, where it lives, and where it is released.**
 [![LLVM](https://img.shields.io/badge/backend-LLVM%2021-blue.svg)](https://llvm.org/)
 [![Platforms](https://img.shields.io/badge/platforms-Linux%20%C2%B7%20macOS%20%C2%B7%20Windows-lightgrey.svg)](#-quick-start)
 [![Corpus](https://img.shields.io/badge/corpus-2500%2B%20sample%20programs-brightgreen.svg)](tests/samples/)
-[![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
+[![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](LICENSE)
 
 [Quick start](#-quick-start) · [Why](#-why-axle) · [Tour](#-a-taste-of-axle) · [Memory](#-memory-without-a-gc-and-without-lifetime-annotations) · [Performance](#-performance-is-designed-in) · [Concurrency](#-concurrency-one-handle-two-backings) · [Errors](#-errors-typed-and-never-silent) · [Stdlib](#-standard-library) · [Tooling](#-tooling) · [Status](#-where-it-stands) · [Docs](#-documentation)
 
@@ -449,4 +449,19 @@ The workflow, the commands and the definition of done are in
 
 ## 📄 License
 
-[MIT](LICENSE) © the Axle authors.
+Axle is free software under the **[GNU Affero General Public License, version 3](LICENSE)**
+(SPDX `AGPL-3.0-only`), © the Axle authors: the compiler, the tools and the editor
+support.
+
+**What you build with Axle is yours.** The runtime and the standard library are the
+code the compiler links into every program it produces, so they carry the
+[Axle Runtime Library Exception](LICENSE-RUNTIME-EXCEPTION)
+(`AGPL-3.0-only WITH AdditionRef-Axle-Runtime-Exception`): the Axle code you write
+and the binaries made from it can be released under any license, proprietary and
+commercial ones included. The exception covers `axle_runtime`, `axle_reactor`,
+`axle_stdlib`, `axle_tls`, the standard library's Axle sources and the part of
+`axle_common` they include, and nothing else.
+
+Third-party code keeps its own terms: [`vendor/blondie`](vendor/blondie/LICENSE) is
+distributed under the licenses its own manifest lists, and every dependency
+resolved from crates.io is held to the allow-list in [`deny.toml`](deny.toml).

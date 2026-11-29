@@ -41,7 +41,7 @@ exclude = [
 version = "0.24.0"
 edition = "2021"
 authors = ["Axle Contributors"]
-license = "MIT"
+license = "AGPL-3.0-only"
 
 [workspace.dependencies]
 # ── Internal axle_* crates ──────────────────────────────────────────

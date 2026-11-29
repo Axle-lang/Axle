@@ -1,0 +1,74 @@
+AXLE RUNTIME LIBRARY EXCEPTION
+Version 1.0
+
+Additional permission under section 7 of the GNU Affero General Public
+License, version 3 (the "License").
+
+The Runtime Library, defined below, is licensed under the License with the
+additional permission stated here. The rest of the Axle project is licensed
+under the License alone.
+
+
+0. Definitions
+
+"Axle" is the compiler and the tools of this repository.
+
+"Runtime Library" is:
+  - the crates `axle_runtime`, `axle_reactor`, `axle_stdlib` and `axle_tls`,
+    with the Axle-language sources of the standard library under
+    `crates/4-runtime/axle_runtime/axle/` and `crates/5-stdlib/axle_stdlib/axle/`;
+  - the parts of the crate `axle_common` that those crates include;
+  - each of them in source form, in the static archives built from them
+    (`libaxle_runtime`, `libaxle_reactor`, `libaxle_stdlib`, `libaxle_tls`), and in
+    any compiled form (bitcode, object code) that Axle embeds or links into
+    its output.
+
+"Compiled Program" is an executable, a library or an object file that Axle
+produces from Axle source code and into which Axle puts parts of the Runtime
+Library (the "Included Runtime Code").
+
+"Your Source" is the Axle source code a Compiled Program was produced from,
+other than the Runtime Library.
+
+
+1. Permission
+
+You may convey a Compiled Program, and you may license Your Source and the
+Compiled Program under terms of your choice, proprietary terms included,
+although the Compiled Program contains Included Runtime Code. The conditions
+of the License, among them sections 5 and 13, do not apply to Your Source or
+to the Compiled Program because of the Included Runtime Code.
+
+
+2. Conditions
+
+(a) The permission covers the Included Runtime Code as Axle itself puts it
+    into the Compiled Program. It does not cover Runtime Library code taken
+    out and used otherwise, such as copied into another project or conveyed
+    as a library on its own: that code stays under the License alone.
+
+(b) The permission applies to a Compiled Program built with a modified
+    Runtime Library only if the modified Runtime Library carries this
+    exception unchanged. A modified Runtime Library is conveyed under the
+    License, with this exception if its author keeps it.
+
+(c) When you convey a Compiled Program in object form, you preserve the
+    copyright and license notices of the Runtime Library and make them
+    available to its recipients, for example in a notices file shipped with
+    the program.
+
+(d) The permission is limited to the Runtime Library. The Axle compiler and
+    every other part of the project remain under the License alone.
+
+
+3. Third-party code
+
+The exception does not change the terms of any third-party code that the
+Runtime Library includes. Those terms are the ones that code carries.
+
+
+4. Section 7
+
+This text is an additional permission under section 7 of the License. As
+that section allows, a party that conveys a covered work may remove it from
+that copy of the work.

@@ -110,3 +110,9 @@ cargo build -p axle_stdlib -p axle_runtime -p axle_tls -p axle_reactor
 The set is declared once, in `axle_common::abi::libraries`, and
 `tools/watchdogs/check_staticlib_set_is_complete.sh` holds every build line that
 assembles it to the whole set.
+
+## License
+
+Part of the Axle Runtime Library: `AGPL-3.0-only WITH AdditionRef-Axle-Runtime-Exception`. A program the Axle compiler builds
+may be released under any license; see
+[`LICENSE-RUNTIME-EXCEPTION`](../../../LICENSE-RUNTIME-EXCEPTION).

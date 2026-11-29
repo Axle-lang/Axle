@@ -64,6 +64,7 @@ assets = [
     ["../../../target/x86_64-unknown-linux-gnu/release/libaxle_reactor.a", "usr/lib/axle/", "644"],
     ["../../../README.md", "usr/share/doc/axle/README.md", "644"],
     ["../../../LICENSE", "usr/share/doc/axle/LICENSE", "644"],
+    ["../../../LICENSE-RUNTIME-EXCEPTION", "usr/share/doc/axle/LICENSE-RUNTIME-EXCEPTION", "644"],
     ["../../../CHANGELOG.md", "usr/share/doc/axle/changelog", "644"],
 ]
 

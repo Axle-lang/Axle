@@ -58,3 +58,9 @@ measurement is in [`perf.md`](../../../.claude/roadmap/perf.md) §6.9.
 roots everywhere means a program that connects on one host connects on
 all of them — which is what a cross-platform language owes its users, and
 what a platform store cannot promise.
+
+## License
+
+Part of the Axle Runtime Library: `AGPL-3.0-only WITH AdditionRef-Axle-Runtime-Exception`. A program the Axle compiler builds
+may be released under any license; see
+[`LICENSE-RUNTIME-EXCEPTION`](../../../LICENSE-RUNTIME-EXCEPTION).

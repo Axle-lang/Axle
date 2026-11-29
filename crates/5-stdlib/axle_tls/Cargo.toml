@@ -2,7 +2,7 @@
 name = "axle_tls"
 version.workspace = true
 edition = "2021"
-license.workspace = true
+license = "AGPL-3.0-only WITH AdditionRef-Axle-Runtime-Exception"
 authors.workspace = true
 
 # Its own crate, and that is the whole point: a staticlib bundles one

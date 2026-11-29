@@ -60,3 +60,9 @@ where a `LocalId` is expected.
 
 - [`.claude/docs/overview/crate-layout.md`](../../../.claude/docs/overview/crate-layout.md) — the layering and R-01…R-09
 - [`.claude/rules/CONVENTIONS.md`](../../../.claude/rules/CONVENTIONS.md) §2 — the single-source-of-truth rules these tables exist to serve
+
+## License
+
+Part of the Axle Runtime Library: `AGPL-3.0-only WITH AdditionRef-Axle-Runtime-Exception`. A program the Axle compiler builds
+may be released under any license; see
+[`LICENSE-RUNTIME-EXCEPTION`](../../../LICENSE-RUNTIME-EXCEPTION).

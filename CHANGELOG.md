@@ -13,6 +13,17 @@ under **Breaking**.
 
 ## [Unreleased]
 
+### Changed
+
+- **Axle is licensed under the GNU Affero General Public License, version 3
+  (`AGPL-3.0-only`).** The `LICENSE` file, the crate manifests (`license`), the
+  VS Code extension manifest and the Windows installer say so. The runtime and the
+  standard library — what the compiler links into every program — carry the Axle
+  Runtime Library Exception (`LICENSE-RUNTIME-EXCEPTION`), so the Axle code you write
+  and the binaries made from it can be released under any license, proprietary
+  ones included. Releases up to and including 0.24.0 were published under the MIT
+  License and stay available under it.
+
 ## [0.24.0] - 2026-11-29
 
 ### Added

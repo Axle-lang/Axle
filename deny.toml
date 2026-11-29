@@ -74,7 +74,7 @@ allow = [
     "MPL-2.0",
     # Pulled in by `inferno` (perf flamegraph backend, axle_bench).
     # Copyleft but file-scoped (only attached to inferno's own files);
-    # no contagion onto axle's MIT/Apache stack.
+    # no contagion onto the rest of the workspace.
     "CDDL-1.0",
     # The `rustls` stack behind `https://` (axle_tls): `ring` is
     # "Apache-2.0 AND ISC", `untrusted` and `rustls-webpki` are ISC,
@@ -88,6 +88,39 @@ allow = [
     "CDLA-Permissive-2.0",
 ]
 confidence-threshold = 0.8
+
+# The workspace's own license, granted crate by crate: a global allow would let
+# a third-party AGPL dependency in without a decision, which is what the list
+# above exists to force. A new workspace crate adds its line here.
+exceptions = [
+    { crate = "axle_ast", allow = ["AGPL-3.0-only"] },
+    { crate = "axle_bench", allow = ["AGPL-3.0-only"] },
+    { crate = "axle_cli", allow = ["AGPL-3.0-only"] },
+    { crate = "axle_codegen", allow = ["AGPL-3.0-only"] },
+    { crate = "axle_codegen_kernel", allow = ["AGPL-3.0-only"] },
+    { crate = "axle_common", allow = ["AGPL-3.0-only WITH AdditionRef-Axle-Runtime-Exception"] },
+    { crate = "axle_diagnostics", allow = ["AGPL-3.0-only"] },
+    { crate = "axle_doc", allow = ["AGPL-3.0-only"] },
+    { crate = "axle_doccheck", allow = ["AGPL-3.0-only"] },
+    { crate = "axle_fmt", allow = ["AGPL-3.0-only"] },
+    { crate = "axle_hir", allow = ["AGPL-3.0-only"] },
+    { crate = "axle_hir_facts", allow = ["AGPL-3.0-only"] },
+    { crate = "axle_internal_lint", allow = ["AGPL-3.0-only"] },
+    { crate = "axle_lexer", allow = ["AGPL-3.0-only"] },
+    { crate = "axle_lsp", allow = ["AGPL-3.0-only"] },
+    { crate = "axle_mcp", allow = ["AGPL-3.0-only"] },
+    { crate = "axle_parser", allow = ["AGPL-3.0-only"] },
+    { crate = "axle_project", allow = ["AGPL-3.0-only"] },
+    { crate = "axle_reactor", allow = ["AGPL-3.0-only WITH AdditionRef-Axle-Runtime-Exception"] },
+    { crate = "axle_runtime", allow = ["AGPL-3.0-only WITH AdditionRef-Axle-Runtime-Exception"] },
+    { crate = "axle_sema", allow = ["AGPL-3.0-only"] },
+    { crate = "axle_sema_kernel", allow = ["AGPL-3.0-only"] },
+    { crate = "axle_stdlib", allow = ["AGPL-3.0-only WITH AdditionRef-Axle-Runtime-Exception"] },
+    { crate = "axle_stdlib_drift", allow = ["AGPL-3.0-only"] },
+    { crate = "axle_stdlib_macros", allow = ["AGPL-3.0-only"] },
+    { crate = "axle_tls", allow = ["AGPL-3.0-only WITH AdditionRef-Axle-Runtime-Exception"] },
+    { crate = "axle_toolchain", allow = ["AGPL-3.0-only"] },
+]
 
 [bans]
 # Transitive crate dups (windows-sys 0.48/0.52/0.59, etc.) can't be

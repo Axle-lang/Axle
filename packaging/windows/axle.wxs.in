@@ -12,6 +12,7 @@
       artifacts/windows-x64/axle_tls.lib
       artifacts/windows-x64/axle_reactor.lib
       LICENSE
+      LICENSE-RUNTIME-EXCEPTION
       README.md
 
   Layout shipped on the user's machine:
@@ -21,6 +22,7 @@
       C:\Program Files\Axle\axle_stdlib.lib
       C:\Program Files\Axle\axle_runtime.lib
       C:\Program Files\Axle\LICENSE
+      C:\Program Files\Axle\LICENSE-RUNTIME-EXCEPTION
       C:\Program Files\Axle\README.md
 
   `find_axle_lib` rule #1 (`<exe_dir>/{lib_name}`) resolves the staticlibs
@@ -43,7 +45,7 @@
              InstallScope="perMachine"
              Manufacturer="Axle Contributors"
              Description="Axle language compiler ${VERSION}"
-             Comments="MIT-licensed. https://gitlab.com/axle-lang/axle"/>
+             Comments="AGPL-3.0-only. https://gitlab.com/axle-lang/axle"/>
 
     <MediaTemplate EmbedCab="yes"/>
 
@@ -123,6 +125,13 @@
                   KeyPath="yes"/>
           </Component>
 
+          <Component Id="AxleRuntimeException" Guid="1816CC3D-04C6-4A02-95C2-07B78F924522">
+            <File Id="axle_runtime_exception"
+                  Source="LICENSE-RUNTIME-EXCEPTION"
+                  Name="LICENSE-RUNTIME-EXCEPTION"
+                  KeyPath="yes"/>
+          </Component>
+
           <Component Id="AxleReadme" Guid="C6A2B3D4-E5F6-7890-ABCD-EF0123456789">
             <File Id="axle_readme"
                   Source="README.md"
@@ -162,6 +171,7 @@
       <ComponentRef Id="AxleTlsLib"/>
       <ComponentRef Id="AxleReactorLib"/>
       <ComponentRef Id="AxleLicense"/>
+      <ComponentRef Id="AxleRuntimeException"/>
       <ComponentRef Id="AxleReadme"/>
       <ComponentRef Id="InstallDirRegistry"/>
     </Feature>

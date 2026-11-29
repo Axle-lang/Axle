@@ -143,3 +143,9 @@ way, this crate's object leaves **zero** `std` symbols undefined.
 - `.claude/docs/memory/tiers/` — per-tier behaviour
 - `.claude/docs/codegen/runtime-interface/runtime-calls.md` — how codegen emits calls
 - `axle_common::abi` — canonical symbol names
+
+## License
+
+Part of the Axle Runtime Library: `AGPL-3.0-only WITH AdditionRef-Axle-Runtime-Exception`. A program the Axle compiler builds
+may be released under any license; see
+[`LICENSE-RUNTIME-EXCEPTION`](../../../LICENSE-RUNTIME-EXCEPTION).

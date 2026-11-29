@@ -2,7 +2,7 @@
 name = "axle_runtime"
 version.workspace = true
 edition = "2021"
-license.workspace = true
+license = "AGPL-3.0-only WITH AdditionRef-Axle-Runtime-Exception"
 authors.workspace = true
 
 [lib]
