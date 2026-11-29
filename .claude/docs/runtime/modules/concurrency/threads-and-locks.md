@@ -150,8 +150,8 @@ other task — on this carrier or another.
 
 The shape:
 
-- the registry is `[Mutex<ShardMap>; MUTEX_SHARD_COUNT]` (16 shards, each map on
-  the crate's seedless `hash::FxBuildHasher`);
+- the registry is `[Mutex<Shard>; MUTEX_SHARD_COUNT]` (16 shards; each `Shard`
+  holds a map on the crate's seedless `hash::FxBuildHasher` and a list of spare locks);
 - the key is routed to its shard by Fibonacci hashing (`shard::index` — multiply
   by the odd 64-bit golden-ratio constant, keep the top bits — shared with the
   loan home table, so two process-wide maps cannot be indexed by two
@@ -400,9 +400,3 @@ enum is what makes the failure a caller's problem rather than a diagnostic.
 - [`limits.md`](limits.md): the carrier count and the offload pool sizing.
 - [`../../../memory/tiers/arena.md`](../../../memory/tiers/arena.md): the arena a parked task releases at teardown.
 - [`../concurrency.md`](../concurrency.md): the index.
-
-## Uncabled / Unwired
-
-| Page says | Code does | Kind | Evidence |
-|---|---|---|---|
-| The `synchronized` registry is `[Mutex<ShardMap>; MUTEX_SHARD_COUNT]` | The registry holds `[Mutex<Shard>; MUTEX_SHARD_COUNT]`; no `ShardMap` type is declared there | stale | `crates/4-runtime/axle_runtime/src/concurrency/synchronized/registry.rs` (`Registry`, `Shard`) |

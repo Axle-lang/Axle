@@ -188,8 +188,10 @@ hand it out again or release it. Crossing costs reuse, not safety, and the
 retention is bounded by `BUCKET_CAP` per size per thread, returned at the
 thread's teardown.
 
-**Unverified:** the release that pairs a coroutine frame with the pool. The only
-codegen emission of `axle_spawn_args_free` found is the composite-result unbox.
+**Unverified:** the release that pairs a coroutine frame with the pool. The
+codegen emissions of `axle_spawn_args_free` are the argument-block free shared
+by the thunk and the reclaim function (`concurrency/args_block.rs`), and the
+composite-result unbox (`concurrency/await_op.rs`).
 
 ## `mem/stats/alloc_stats.rs` — counting stand-ins
 

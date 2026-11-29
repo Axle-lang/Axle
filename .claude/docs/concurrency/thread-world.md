@@ -24,8 +24,8 @@ The life of a `spawn`, from the launch to the consume:
  spawn f(args)
    │  codegen: axle_spawn_args_alloc, pack args, build the thunk
    ▼
- axle_task_spawn_releasing(thunk, args, result kind, result dtor) ─► handle h
-   │  TaskEntry::Stackful filed in the minting carrier's table
+ axle_task_spawn_releasing(thunk, args, result kind, result dtor, reclaim) ─► handle h
+   │  TaskEntry::Stackful filed in the minting carrier's table (OnLoan while a peer runs it)
    ▼
  await h  ─► axle_await(h)
    │  on a task's stack : park that task on h, its carrier runs the others
@@ -111,17 +111,22 @@ boundary directly, so every `spawn fn(args)` emits a private thunk:
 1. axle_spawn_args_alloc(sizeof_ArgsStruct)   → heap block
 2. store each argument into the block
 3. emit __axle_spawn_thunk_N(ptr *mut u8) → i64:
-     - unpack args from the block
+     - unpack args from the block, then free the block (axle_spawn_args_free)
      - call the target fn
-     - axle_spawn_args_free(block, size)
      - return widened result
-4. axle_task_spawn_releasing(thunk_ptr, args_ptr, result_kind, result_dtor) → i64 handle
+4. axle_task_spawn_releasing(thunk_ptr, args_ptr, result_kind, result_dtor, reclaim) → i64 handle
 ```
+
+The fifth argument of the door is the reclaim function: an internal
+`__axle_spawn_reclaim_N` per argument shape (`spawn_reclaim_name` in
+`axle_common::abi::symbol`), which unpacks, frees and releases the arguments.
+A door that refuses the task calls it before it raises, so a refused launch
+leaks no argument block.
 
 The thunk's body depends on the target shape, which codegen reads off the
 spawned call in `resolve_target` (`hir_codegen/concurrency/spawn.rs`): a plain
-`Function` call, a `Constructor` (`ConstructorLaunch::emit` — malloc +
-memset + ctor), or an `AsyncCoroutine`. This is the one place a spawn's shape is
+`Function` call, a `Constructor` (`ConstructorLaunch::emit` — malloc,
+memset, RTTI tag, ctor), or an `AsyncCoroutine`. This is the one place a spawn's shape is
 unpacked; the door itself comes from the stamp above, not from this shape. The last is `spawn` of an
 `async fn`: the thunk builds and registers the coroutine frame **on the
 task's own stack** (so the carrier's task table and reactor are the ones
@@ -137,7 +142,8 @@ Handed values are widened to `i64` by the thunk
 (`widen_value_to_i64` in `thunk.rs`: `bool`/`char` zext,
 `i8`/`i16`/`i32` sext, floats bitcast through `f64`, pointers
 ptrtoint; a composite result — tuple / struct / static array — is
-boxed into a heap block whose pointer rides the `i64`) and narrowed
+boxed into a heap block whose pointer rides the `i64`, and only behind an
+exception poll: a raising target's undefined value is never boxed) and narrowed
 back on `await` (`narrow_i64_to_hir_type` in `await_op.rs`, which
 unboxes and frees a composite box). A stdlib **handle class** is the one
 type the pointer row does not describe: its value already *is* the `i64`
@@ -152,8 +158,8 @@ for the LLVM IR shape.
 
 **A throwing constructor frees its object.** When the spawn target is a
 constructor (`spawn new Class(…)`), the thunk's `ConstructorLaunch::emit`
-(`hir_codegen/concurrency/thunk.rs`) mallocs the receiver `self_ptr` and calls
-the ctor. A ctor that may throw is followed by an exception poll whose raised
+(`hir_codegen/concurrency/thunk.rs`) mallocs the receiver `self_ptr`, stamps
+its RTTI tag and calls the ctor. A ctor that may throw is followed by an exception poll whose raised
 edge frees `self_ptr`: the `HeapOwned(User)` result rides the `i64` slot as a
 plain pointer, the consumer's poll drops the handle unread, and nothing else
 reaches the object.
@@ -175,7 +181,9 @@ What the lowered `spawn` / `await` reach is `axle_task_spawn_releasing`
 (`concurrency/carrier/spawn.rs`), which also takes the release of a result
 nobody consumes, / `axle_await` (`concurrency/carrier/drive.rs`); `Thread::run`
 reaches `axle_thread_spawn` instead, through the same lowering and a different
-stamp.
+stamp. The worker closure of that path calls `mark_worker_thread` as its first
+statement, so a pool booted from inside a `Thread::run` body reserves row 0 as
+retired.
 
 `axle_task_spawn` (and `axle_task_spawn_releasing`, which shares its body)
 raises `IllegalStateException` on four refusals — the platform refusing the
@@ -275,18 +283,21 @@ the task and hands its carrier to the next one; a plain frame drives its loop.
 | Symbol | Role |
 |---|---|
 | `axle_mutex_lock(lock_ptr)` | acquire, keyed by treating `lock_ptr` as an opaque `usize` |
-| `axle_mutex_unlock(lock_ptr)` | release |
+| `axle_mutex_unlock(lock_ptr)` | release; raises `IllegalStateException` on an unknown key (`UnknownLock`) or on a caller that does not hold the lock (`NotLockHolder`) |
 | `axle_mutex_destroy(lock_ptr)` | the registry-entry removal `HirStmtKind::MutexDestroy` lowers to — a statement no sema pass synthesises, so it is never emitted at scope exit (the registry self-evicts on the final unlock). It removes an entry only when no acquisition is outstanding, so it can never strip a held lock |
 
-**No single-thread elision.** Every `axle_mutex_lock` registers (and every
-`axle_mutex_unlock` resolves) a real per-key entry, so the mutex always
-provides genuine mutual exclusion, single-threaded programs included. An
+**No single-thread elision on the registry.** A `synchronized` block whose
+operand is a confined local is proved unobservable and lowers to its body alone
+(`MonitorExclusion::Vacuous`, see
+[`../codegen/runtime-interface/synchronized.md`](../codegen/runtime-interface/synchronized.md)).
+Every other block registers a real per-key entry, so the mutex provides genuine
+mutual exclusion there, single-threaded programs included. An
 elision keyed on a global `threads_spawned()` snapshot is **not** sound: a
 `spawn` inside the held block flips the flag mid-critical-section, so a peer
 thread joining on the same key sees no registered entry and "acquires" a fresh
 uncontended mutex — lost updates. An elision keyed on contention rather than
-on that snapshot does not exist, so a single-threaded `synchronized` pays the
-registry lookup.
+on that snapshot does not exist, so a non-vacuous single-threaded `synchronized`
+pays the registry lookup.
 
 ### Sharded registry
 
@@ -316,22 +327,3 @@ are those of a single map.
 | `axle_mutex_destroy` emitted from a sema pass | `HirStmtKind::MutexDestroy` exists in HIR, but no pass that synthesises it was traced; the registry instead self-evicts on the final unlock. | A sema stamp that asks for destruction at scope exit, lowered by `hir_codegen/runtime/synchronized.rs`. |
 
 `axle_task_spawn` raises four refusals, each its own `Refusal` variant raised from `concurrency/carrier/spawn.rs`: the fault handler, the stack, a stack too small, and a destroyed task table.
-
-## Uncabled / Unwired
-
-| Page says | Code does | Kind | Evidence |
-|---|---|---|---|
-| Thunk ABI step 4: `axle_task_spawn_releasing(thunk_ptr, args_ptr, result_kind, result_dtor)` | The door takes five arguments; the fifth is the reclaim function every launch door receives | stale | `crates/4-runtime/axle_runtime/src/concurrency/carrier/spawn.rs`, `axle_task_spawn_releasing` |
-| Thunk ABI step 3: call the target, then `axle_spawn_args_free(block, size)` | The block is unpacked and freed before the target runs | wrong | `crates/3-codegen/axle_codegen/src/hir_codegen/concurrency/thunk.rs`, `emit_thunk`; `crates/3-codegen/axle_codegen/src/hir_codegen/concurrency/args_block.rs`, `free_detached` |
-| Thunk ABI has no reclaim function | Each argument shape gets an internal `__axle_spawn_reclaim_N` that unpacks, frees and releases the arguments; a refusing door calls it before it raises | missing | `crates/3-codegen/axle_codegen/src/hir_codegen/concurrency/refused_launch.rs`, `LaunchReclaims`; `crates/0-base/axle_common/src/abi/symbol.rs`, `SPAWN_RECLAIM_PREFIX` |
-| `ConstructorLaunch::emit` is "malloc + memset + ctor" | The sequence also stamps the RTTI tag (`stamp_tag`) before the constructor call; the raised-edge free is already described below | missing | `crates/3-codegen/axle_codegen/src/hir_codegen/concurrency/thunk.rs`, `ConstructorLaunch::emit` |
-| Handed composite results are boxed into the slot | Boxing is guarded by an exception poll, so a raising target's undefined value is never boxed | missing | `crates/3-codegen/axle_codegen/src/hir_codegen/exceptions/post_call_check.rs`, `poll_raised` |
-| Transferred argument releases: "object, trait-typed value, array, struct, handle" | `HandedRelease` also has a `String` variant, released by `axle_string_free` | missing | `crates/0-base/axle_hir/src/expr/payloads/concurrency.rs`, `HandedRelease` |
-| `is_stdlib_thread` is recognised "by identity, never by its spelling" | The check is membership in `stdlib_classes` and also compares the class name to `Thread`, so it is identity plus name | wrong | `crates/2-sema/axle_sema/src/hir_builder/expr/dispatch/concurrency.rs`, `is_stdlib_thread` |
-| A `Thread::run` body is not described as special for the carrier pool | Its first statement calls `mark_worker_thread`; a pool booted from a worker reserves row 0 as retired | missing | `crates/4-runtime/axle_runtime/src/concurrency/carrier/registry.rs`, `mark_worker_thread` |
-| Diagram: `TaskEntry::Stackful` is filed in the minting carrier's table | When a peer takes the task, the minting table keeps an `OnLoan` marker and the block crosses through the injector | missing | `crates/4-runtime/axle_runtime/src/concurrency/distribute/loan.rs`, `lend`; `crates/4-runtime/axle_runtime/src/concurrency/task/table_write.rs`, `mark_on_loan` |
-| Mutex section: "No single-thread elision", every `synchronized` takes the lock | The runtime entries are unconditional, but codegen emits the body alone, with no lock and no cleanup, when sema stamps `MonitorExclusion::Vacuous` (a confined, `Direct` local operand); the page never mentions this elision | missing | `crates/3-codegen/axle_codegen/src/hir_codegen/runtime/synchronized.rs`, `lower_synchronized`; `crates/0-base/axle_hir/src/verdict/monitor.rs`, `MonitorExclusion` |
-| "a single-threaded `synchronized` pays the registry lookup" | Only an `Observable` block pays the lookup; a `Vacuous` block pays nothing | contradiction | `.claude/docs/codegen/runtime-interface/synchronized.md`, section "The exclusion may be vacuous" |
-| Mutex section lists lock, unlock and destroy, with no refusals | `axle_mutex_unlock` raises `IllegalStateException` on an unknown key (`UnknownLock`) and on a non-holder (`NotLockHolder`) | missing | `crates/4-runtime/axle_runtime/src/concurrency/synchronized/entries.rs`, `axle_mutex_unlock`; `crates/4-runtime/axle_runtime/src/concurrency/refusal.rs`, `Refusal` |
-| Thunk ABI shows only the `axle_spawn_args_free` in the thunk | `runtime/modules/memory.md` says the only codegen emission of `axle_spawn_args_free` is the composite unbox; the thunk and the reclaim function also emit it | contradiction | `.claude/docs/runtime/modules/memory.md`, section `concurrency/frame_pool.rs`; `crates/3-codegen/axle_codegen/src/hir_codegen/concurrency/args_block.rs`, `free_detached` |
-| `codegen/lowering/concurrency.md` puts `axle_spawn_args_free` in the common tail after the target | The thunk frees the block right after unpacking, before the target runs | contradiction | `.claude/docs/codegen/lowering/concurrency.md`, section `The three thunk bodies`; `crates/3-codegen/axle_codegen/src/hir_codegen/concurrency/thunk.rs`, `emit_thunk` |

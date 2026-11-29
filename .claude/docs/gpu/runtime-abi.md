@@ -58,7 +58,7 @@ A GPU handle mirrors the shipped task-handle design:
 
 - A per-thread task registry, `TaskTable` (`crates/4-runtime/axle_runtime/src/concurrency/task/table.rs`), lives in a thread-local `LazySlot` (`crates/4-runtime/axle_runtime/src/concurrency/thread/tasks.rs`).
 - Its keys are the ids `mint_handle` draws from one process-wide sequence (`crates/4-runtime/axle_runtime/src/concurrency/task/handle_bind.rs`); the handle also carries its owner in its high bits.
-- Each row is a `TaskEntry`; the entry kind decides which consuming verb is legal, and `axle_await` drives whichever backing the entry holds.
+- Each row is a `TaskEntry`; the entry kind decides which consuming verb is legal, and `axle_await` waits on whichever backing the entry holds.
 - A lazy gate, if one is ever needed, is the runtime's own `sync::PublishOnce` and never a `OnceLock` (see [`../runtime/modules/concurrency.md`](../runtime/modules/concurrency.md)).
 
 Reuse is intentional: the awaiter contract is identical (`await t` does not
@@ -98,10 +98,3 @@ callers:
 | CUDA driver binding, then Vulkan / OpenCL and HIP | not built | the new crate's device layer (phases 4 and 6) |
 | GPU handle entries in the task table | not built; the design reuses the `TaskEntry` kind | a `TaskEntry` variant consumed by `await` |
 | `axle_gpu_alloc`, `axle_gpu_free`, and the `memcpy` family | not built | the device runtime (phase 4) |
-
-## Uncabled / Unwired
-
-| Page says | Code does | Kind | Evidence |
-|---|---|---|---|
-| Launch flow: `axle_await(handle)` reads the entry kind and a GPU entry goes to `axle_gpu_await_v1` | The wait (park or drive) is the caller's; the entry kind only selects the row and the answer. Contradicts `.claude/docs/gpu/annotation.md` and `.claude/docs/concurrency/handle-space.md` | wrong | `crates/0-base/axle_common/src/abi/symbol.rs` const `AWAIT`; `crates/4-runtime/axle_runtime/src/concurrency/carrier/drive.rs` fn `wait_consumed` |
-| Handle table: `axle_await` "drives whichever backing the entry holds" | Same split: the caller chooses park or drive, the entry chooses the backing row | wrong | `crates/4-runtime/axle_runtime/src/concurrency/carrier/drive.rs` fn `wait_consumed` |

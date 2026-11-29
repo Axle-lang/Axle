@@ -43,7 +43,7 @@ head of balanced parentheses, a signature or a type, then the `{ … }` block; f
 
 ## Constructs of another language
 
-Refused in `statements/foreign.rs`, at the word that is wrong, **only in the shape that cannot be anything else**:
+Refused at the word that is wrong, **only in the shape that cannot be anything else**. Most rows are refused in `statements/foreign.rs`; the word operators (`and`, `or`, `not`) and `println!` are refused in `expressions/`, and a stray `}` by the top-level declaration arm in `declarations/mod.rs`:
 
 | Written | Shape that triggers it | Span | Hint names |
 |---|---|---|---|
@@ -57,8 +57,8 @@ Refused in `statements/foreign.rs`, at the word that is wrong, **only in the sha
 | `fn f() -> T`, `fn f() T {` | after the parameter list | the arrow or the type | `: ReturnType` |
 | `a and b`, `a or b`, `not a` | after a finished operand (or before an operand) | the word | `&&`, `\|\|`, `!` |
 | `println!(…)` | a call with `!` | the `!` | the call without it |
-| `new shared C(…)` | `new` followed by `shared` | `shared` | `share new C(…)` |
-| a stray `}` | a closer with no block open | the brace | the brace is not open |
+| `new shared C(…)` | `new` followed by `shared` and then a second identifier | `shared` | `share new C(…)` |
+| a stray `}` | a closer with no block open | the brace | an earlier `}` already closed it, or a `{` is missing above |
 
 Because none of these words is reserved, the guard is the negative case: a function named `switch`, a variable
 named `loop`, `def` or `and`, and a function named `not` called with parentheses keep working. Each refusal is
@@ -107,12 +107,3 @@ reports one instead of retrying another reading of the same text.
 
 - [`README.md`](README.md) — the front end as a whole
 - [`../errors/README.md`](../errors/README.md) — the diagnostic rules sema's errors follow
-
-## Uncabled / Unwired
-
-| Page says | Code does | Kind | Evidence |
-|---|---|---|---|
-| Constructs of another language table: every row is "refused in `statements/foreign.rs`" | `and`, `or`, `not` and `println!` are refused in `expressions/`, not in `foreign.rs` | wrong | `crates/1-frontend/axle_parser/src/expressions/mod.rs` (`WORD_OPERATORS`, `parse_expression_bp_inner`), `crates/1-frontend/axle_parser/src/expressions/prefix.rs` (`parse_prefix`) |
-| Stray `}` row is refused in `foreign.rs` | The stray-brace refusal is a top-level declaration arm | wrong | `crates/1-frontend/axle_parser/src/declarations/mod.rs` (`parse_annotated_declaration`) |
-| `new shared C(…)`: shape is "`new` followed by `shared`" | Refused only when `shared` is followed by a second identifier; `new shared(1)` builds a class named `shared` | wrong | `crates/1-frontend/axle_parser/src/expressions/alloc.rs` (`refuse_retired_new_shared`) |
-| Stray `}`: hint column reads "the brace is not open" | The hint is "an earlier `}` already closed it, or a `{` is missing above"; "not open" is the message text | wrong | `crates/1-frontend/axle_parser/src/messages.rs` (`HINT_UNMATCHED_CLOSING_BRACE`, `ERR_UNMATCHED_CLOSING_BRACE`) |

@@ -96,7 +96,7 @@ does not fit:                        foo(
 | `lower/punct.rs` | the `punctuated` list helpers, delimiter break parameterised by list shape |
 | `lower/braces.rs` | the one brace-attachment rule every compound form shares (`brace_on_same_line` read in one place) |
 | `lower/align.rs` | the shared run-alignment rule (field `:` columns, trailing-comment columns) and its spread bound |
-| `lower/verbatim.rs` | every construct sliced back from source: the trait / `@derive` path, `Error` nodes, and the formatting-directive regions |
+| `lower/verbatim.rs` | every construct sliced back from source: `Error` nodes, literal spellings, and the formatting-directive regions (the trait / `@derive` choice is `is_verbatim_decl` in `lower/decls.rs`) |
 | `lower/uses.rs` | the `use`-line layer sort |
 | `diff.rs` | the line diff both reporting drivers show ("what would change?") |
 | `project.rs` | the one project-model → `FmtConfig` conversion every driver shares |
@@ -253,7 +253,8 @@ So the lowering must name every modifier the AST carries, and two tests hold it
   enum's methods, a class's `when T : Bound { … }` group, and the `extern`
   marker each survive a round trip;
 - **over the corpus** — every `.axle` file under `tests/samples/compile_pass`,
-  `tests/programs` and `crates/5-stdlib` is formatted, and the count of
+  `tests/programs` and `crates/5-stdlib` that `format_source` accepts is
+  formatted (a file it declines is skipped, not reported), and the count of
   `static` / `extern` / `fn` must not drop. Those three can only be
   *lost*; what the formatter is entitled to change — where a line breaks, how
   a list is spaced, `,` and `;` normalised between members — only ever adds
@@ -302,6 +303,8 @@ their source slice rather than reconstructed from the AST:
   directives](#formatting-directives) above.
 - an **`Error` node** and a zero-init `T[N]` array constructor — shapes
   whose surface spelling survives only in the source (`exprs/from_source.rs`).
+- an integer or float literal — `from_source.rs` re-reads it from its span
+  (`int_lit`, `float_lit`), so a hex spelling is kept as written.
 
 Every slice runs over the declaration's **extent** (`Declaration::extent`): from
 its first token, ahead of the annotations and `pub`, through its last — the `;`
@@ -326,7 +329,7 @@ statement.
 preserved at item / statement granularity, and same-line **trailing**
 comments (`x = 1; // note`) are kept on their node's own line
 (`Trivia::take_trailing`), with a run of consecutive trailing comments
-aligned to a common column (`lower_seq`'s two-phase pass: capture each
+aligned to a common column (`lower_seq_spaced`'s two-phase pass: capture each
 node's flat width, then `align_columns` picks the shared column).
 
 Two things bound that column, and both exist because the padding is decided
@@ -426,8 +429,9 @@ forced layer blanks are the author's too.
   be read gets the same `None`, and so does a buffer already in the canonical
   layout.
 - **MCP** — the `axle_fmt` tool (`crates/7-dev/axle_mcp/src/tools/handlers/fmt.rs`)
-  answers `check` / `diff` / `full` over `inline` or `file` source, at the
-  owning project's config. It shares `config_for_project` and the line
+  answers `check` / `diff` / `full` over `inline` or `file` source. A `file`
+  resolves the owning project's config through `config_for_project`; an
+  `inline` snippet has no owning project and uses the formatter default. It shares the line
   diff (`diff.rs`) with the CLI, so the three drivers read one canonical
   layout; source that does not lex or parse comes back with its
   diagnostics and is never rewritten.
@@ -447,13 +451,3 @@ forced layer blanks are the author's too.
 | item | state | where it would plug in |
 |---|---|---|
 | A zero-init `T[N]` array constructor | rendered verbatim from the source slice; the element type is on the AST only as a synthesised default value | the array-constructor arm of `lower/exprs/`, once the element type is kept on the node |
-
-## Uncabled / Unwired
-
-| Page says | Code does | Kind | Evidence |
-|---|---|---|---|
-| Verbatim re-emission covers a zero-init `T[N]` and an `Error` node, the spellings the AST lost | `from_source.rs` also re-reads integer and float literals from their span (`int_lit`, `float_lit`), so a hex mask keeps its spelling; the page never names this | missing | `crates/6-tools/axle_fmt/src/lower/exprs/from_source.rs`, `int_lit` / `float_lit` |
-| The corpus pass checks every `.axle` file under the three roots "is formatted" | The test skips any file `format_source` declines (`let Ok(once) = ... else { continue; }`), so declined files are never checked | wrong | `crates/6-tools/axle_fmt/tests/preserves_the_program.rs`, `test_repo_corpus_keeps_every_declaration_and_reaches_a_fixed_point` |
-| The MCP `axle_fmt` tool answers "at the owning project's config" | An `inline` snippet has no owning project and uses `FmtConfig::default()`; only `file` input resolves through `config_for_project` | wrong | `crates/7-dev/axle_mcp/src/tools/handlers/fmt.rs`, `format` |
-| The comment section attributes the two-phase capture and `align_columns` pass to `lower_seq` | That two-phase pass lives in `lower_seq_spaced`; `lower_seq` only delegates to it | stale | `crates/6-tools/axle_fmt/src/lower/sequence.rs`, `lower_seq_spaced` |
-| `lower/verbatim.rs` "owns" the `trait` / `@derive` path and the directive regions | `verbatim.rs` only holds `verbatim_lines` and `verbatim_expr`; the trait / `@derive` choice is `is_verbatim_decl` in `lower/decls.rs`, the directive slice is `verbatim_item` in `lower/mod.rs` | wrong | `crates/6-tools/axle_fmt/src/lower/decls.rs`, `is_verbatim_decl` |

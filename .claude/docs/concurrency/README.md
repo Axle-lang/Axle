@@ -31,8 +31,8 @@ runtime raises `IllegalStateException` behind it.
 
 **The two backings differ in execution, not in surface.** `await t` lowers to a
 single call, `axle_await(handle)`, which reads the entry kind out of the handle
-table and drives whichever backing answers — the stackful task or the
-coroutine engine. Nothing in the HIR discriminates between them, so codegen has
+table and waits on whichever backing answers — the stackful task or the
+coroutine engine: a task parks, a plain frame drives the loop. Nothing in the HIR discriminates between them, so codegen has
 no fact to re-derive (CONV-001).
 
 **A `Future<T>` handle is one-shot.** E0510 covers a double consumption, by
@@ -300,7 +300,7 @@ sema         — type-check, async_lowering transform (async fn → state machin
 HIR          — HirType::Future, HirExprKind::Spawn / CoroCreate /
   ↓             Await / AwaitTimeout / HandleIsDone / HandleIsAlive /
   ↓             JoinCreate (await all) / AsyncBlock (sema-rejected stub, E0701)
-codegen      — spawn thunk + axle_task_spawn (stackful backing)
+codegen      — spawn thunk + axle_task_spawn_releasing (stackful backing)
   ↓             axle_await (the one door) / axle_coro_create + resume fn (coroutine backing)
 runtime      — axle_runtime::{thread, carrier, carrier_registry, injector,
                 loan, inbox, task_table, coro_round, coro_scheduler,
@@ -351,9 +351,3 @@ full statement is in
 | A thread the runtime did not create that boots the pool | It becomes carrier 0. Its teardown retires its row and drops the results posted to it; borrowed tasks parked in its table are dropped with the table. | `carrier/registry.rs` (`boot`), with a re-homing step for parked borrowed tasks, which need a block that has not run. |
 | Blocking file IO | There is no async verb for regular files. A blocking read or write holds its carrier and every task on it until the call returns. | A file door on `blocker::hand_off_blocking`, the same route the socket natives use. |
 | Accept shapes inside an `async fn` with bounded live frames | Awaited recursion holds one live frame per served connection for the process lifetime, and the shipped coverage stops at `n = 50`. | An accept loop the coroutine machine can express without recursion, admitted past E0721. |
-
-## Uncabled / Unwired
-
-| Page says | Code does | Kind | Evidence |
-|---|---|---|---|
-| Pipeline: codegen emits the spawn thunk with `axle_task_spawn` | Codegen launches every spawn through `axle_task_spawn_releasing` (`axle_task_spawn` is the no-release sibling nothing emits); `handle-space.md` says so | contradiction | `crates/3-codegen/axle_codegen/src/hir_codegen/concurrency/spawn_door.rs`, `.claude/docs/concurrency/handle-space.md` |

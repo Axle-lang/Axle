@@ -12,7 +12,7 @@
 |---|---|---|---|
 | `break` | `unwind_to_loop_edge(LoopEdge::Break)` | the top `LoopContext` on `scopes.loop_stack` | `br break_block` |
 | `continue` | `unwind_to_loop_edge(LoopEdge::Continue)` | the same `LoopContext` | `br continue_block` (header, or the update block when the loop has one) |
-| `return`, tail expression, fall-through | `ProgramCodegen::emit_function_exit` | `0` (every live frame) | `ret`, `ret void`, or `__axle_exit(code)` in `main` |
+| `return`, tail expression, fall-through | `ProgramCodegen::emit_function_exit` | `0` (every live frame) | `ret`, `ret void`, `__axle_exit(code)` in `main`, or a tagged return in a function with a failure slot |
 | `throw` | the unwind chain, `cleanup::steps::emit` | the try scope's floor | a dispatch to the handler or a propagation |
 | `unreachable` (sema bug) | none | none | `unreachable`: no cleanup runs |
 
@@ -56,7 +56,10 @@ loop body registered is released.
 6. The terminator. A `void` signature always ends in `ret void`, and a value
    handed to it is dropped. In `main` the terminator is `__axle_exit(code)`
    instead of `ret`, because returning from `main` enters the C runtime's exit
-   sequence, which can block on Windows. The code must be an `i32`.
+   sequence, which can block on Windows. The code must be an `i32`. A function
+   that takes a failure slot ends instead in a tagged return
+   (`FailureTag::Answered`), and a coroutine resume widens its value to `i64`
+   first (`widen_value_to_i64`); both are in `exit/clean.rs`.
 
 ```
 return / tail / fall-through
@@ -77,7 +80,7 @@ return / tail / fall-through
  profiler exit hook → lifetime.end per slot
         │
         ▼
- terminator: ret v | ret void | __axle_exit(code) in main
+ terminator: ret v | ret void | __axle_exit(code) in main | tagged return (failure slot)
 ```
 
 ## Why one funnel
@@ -148,9 +151,3 @@ must be emitted at the same position on the loop edge.
 None recorded on this page. The loop edge and the function exit share their
 order by reference, through the comment in `stmt/break_continue.rs` that names
 `cleanup::steps` as its owner.
-
-## Uncabled / Unwired
-
-| Page says | Code does | Kind | Evidence |
-|---|---|---|---|
-| The terminator is `ret`, `ret void` or `__axle_exit(code)` in `main` | a function that takes a failure slot ends in a tagged return (`FailureTag::Answered`), and a coroutine resume widens its value to `i64` first | missing | `crates/3-codegen/axle_codegen/src/hir_codegen/exit/clean.rs` (`emit_function_exit`, `emit_valued_terminator`) |

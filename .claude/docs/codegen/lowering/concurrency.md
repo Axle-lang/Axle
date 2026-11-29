@@ -43,7 +43,8 @@ let t : Future<i32> = spawn computeFn(42, "hello");
    consumes (below):
    ```llvm
    %t = call i64 @axle_task_spawn_releasing(ptr @__axle_spawn_thunk_N, ptr %args,
-                                            i64 %result_kind, ptr %result_dtor)
+                                            i64 %result_kind, ptr %result_dtor,
+                                            ptr @__axle_spawn_reclaim_N)
    ```
 
 ### No fence before the launch
@@ -217,7 +218,8 @@ carrier the task runs on, not the spawning frame's.
 diverges on the stamped `SpawnKind` for what the target produces
 (`ThunkValue`: a native value, or a coroutine's already-widened `i64`), then
 settles that value by the node's stamped `HirSpawn::result` (`ThunkResult`)
-before the common `axle_spawn_args_free` + `ret` tail:
+before the common `ret` tail. The argument block was already freed right after
+unpacking, before the target runs:
 
 | `SpawnKind` | Body |
 |---|---|
@@ -317,8 +319,8 @@ runtime and sema's `thread_result_release` analysis refines with the release
 the value is owed.
 
 This is the one place the stamp is load-bearing rather than descriptive. The
-two thread entries are `(ptr thunk, ptr args) -> i64` and the task entry adds
-only the release pair, so a site that reached the wrong one could compile, link
+two thread entries are `(fn, arg, reclaim)` and the task entry adds the result
+kind and destructor before the reclaim, so a site that reached the wrong one could compile, link
 and run; a `Thread::run` launched onto
 the pooled task carrier is a silent loss of a genuine OS thread. The match is
 therefore exhaustive, and the symbol and the call-site label leave `SpawnDoor::of`
@@ -649,16 +651,7 @@ object twice.
 
 ## Limits / Uncabled
 
-| item | state | where it would plug in |
-|---|---|---|
-
-## Uncabled / Unwired
-
-| Page says | Code does | Kind | Evidence |
-|---|---|---|---|
-| Step 3 snippet calls `axle_task_spawn_releasing(@thunk, %args, kind, dtor)` with four arguments | The task door takes five: the reclaim function goes last, as the diagram and "A launch the door refuses" say | wrong | `crates/0-base/axle_common/src/abi/symbol.rs`, `TASK_SPAWN_RELEASING` |
-| "The two thread entries are `(ptr thunk, ptr args) -> i64` and the task entry adds only the release pair" | Both thread entries also take the reclaim last, and the task door takes release pair plus reclaim | wrong | `crates/3-codegen/axle_codegen/src/hir_codegen/concurrency/spawn_door.rs`, `SpawnDoor::of` |
-| Common tail of the three thunk bodies is "`axle_spawn_args_free` + `ret`" after the value is settled | The block is unpacked and freed before the target runs; the tail is `HandedReleases::release` then `ret` | wrong | `crates/3-codegen/axle_codegen/src/hir_codegen/concurrency/thunk.rs`, `emit_thunk` |
+None recorded on this page.
 
 ## The frame releases after it awaits
 

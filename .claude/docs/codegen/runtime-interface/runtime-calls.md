@@ -210,7 +210,9 @@ own report, then the sentinel) and reached from
 It lives in `abi::host_symbol` rather than `abi::symbol` because it is a
 different kind of name — not the lowering detail of a language construct, but an
 interrogation of the host — and it carries no `fn_name` key, no `RuntimeFnDef`
-row and no `InternalRole`, in the same direct manner as `symbol::SIMD_INIT`.
+row and no `InternalRole`. `mem/prefetch.rs` declares it directly through
+`declare_shaped_fn`, where `symbol::SIMD_INIT` has a `RuntimeFnDef` row and is
+emitted through `RuntimeCall::new`.
 
 Its catalogue row is `memory(inaccessiblemem: rw)`, not `memory(none)`: the body
 reads a module-private atomic on every call and writes it on the first. Placement
@@ -303,9 +305,3 @@ declaration alike, in whatever order the bindings arrive.
 | Item | State | Where it would plug in |
 |---|---|---|
 | `RuntimeCall::shaped` takes no row, so its arguments are not checked against a declared parameter list | Unchecked | A parameter list passed to `shaped`, compared through `CallArgs::mismatch_against` the way `check_args_against` does for a row |
-
-## Uncabled / Unwired
-
-| Page says | Code does | Kind | Evidence |
-|---|---|---|---|
-| `__axle_llc_bytes` carries no `RuntimeFnDef` row, "in the same direct manner as `symbol::SIMD_INIT`" | `SIMD_INIT` does have a `RuntimeFnDef` row (no `axle_name`, void, no parameters) and `emit_simd_init` goes through `RuntimeCall::new`; only `LLC_BYTES` is row-less, declared by `declare_shaped_fn` in `mem/prefetch.rs` | wrong | `crates/0-base/axle_common/src/abi/runtime_fn/catalogue.rs` (`symbol::SIMD_INIT`) |

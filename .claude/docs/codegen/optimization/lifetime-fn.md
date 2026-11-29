@@ -43,7 +43,7 @@ that the IR carries no `i64 -1`.
 
 | Marker | Emitted on | Licensing fact | Stamped by | Read by |
 |---|---|---|---|---|
-| `llvm.lifetime.start` | the entry-block alloca of a slot, at `-O1` and above | the slot's address does not escape the frame (an escaping alloca is never registered) | sema escape analysis, whose verdict rides on the allocation node as `AllocEscape` | `ProgramCodegen::entry_slot` (`alloc/stack.rs`) |
+| `llvm.lifetime.start` | the entry-block alloca of a slot, at `-O1` and above | the slot's address does not escape the frame (an escaping value is never given a stack slot, so no escaping alloca reaches the registration) | sema escape analysis (`EscapeStamper`), which routes an escaping value to a non-stack tier before codegen | `ProgramCodegen::entry_slot` (`alloc/stack.rs`), which reads no escape stamp and registers every alloca its callers hand it |
 | `llvm.lifetime.end` | each clean function exit, for every registered slot | the same registration, drained on exit | the same | `emit_function_exit` (`exit/clean.rs`), reached by `ExitReason::Return` and `ExitReason::TailExpr` |
 | the size operand | both markers | the exact ABI byte size of the allocated type | codegen, from the ABI layout oracle | `intrinsics/lifetime.rs::emit_marker` |
 | (no marker) | every slot at `-O0` | `OptLevel::runs_ir_pipeline` is false: stack colouring does not run | the optimisation level | `entry_slot` returns before building the marker |
@@ -101,9 +101,3 @@ cannot skip those slots without re-deriving the fact in codegen.
 | item | state | where it would plug in |
 |---|---|---|
 | Lexical-scope lifetime markers (`start` at a binding's block entry, `end` at its block exit) | not built; every marker is function-scope | a HIR-side scope tracker in sema that stamps each binding's scope, read by the `intrinsics/lifetime.rs` emitters in place of the entry block |
-
-## Uncabled / Unwired
-
-| Page says | Code does | Kind | Evidence |
-|---|---|---|---|
-| The `AllocEscape` verdict is read by `ProgramCodegen::entry_slot` | `entry_slot` reads no escape stamp; it registers every alloca it is handed, so the no-escape rule rests on its callers | wrong | `crates/3-codegen/axle_codegen/src/hir_codegen/alloc/stack.rs` (`entry_slot`), `crates/2-sema/axle_sema/src/hir_passes/memory/escape/stamp.rs` (`EscapeStamper`) |

@@ -36,7 +36,7 @@ object site ───► HIR variant ─────┬─ HeapAlloc ───�
                                   ├─ SharedAlloc ─────► axle_shared_alloc
                                   └─ stdlib FFI class ► __axle_stdlib_<Class>_new
 
-non-FFI object paths ──► zero-init (requires_zero_init) ──► construct_into ──► call_ctor
+non-FFI object paths ──► constructor arguments ──► block ──► zero-init (requires_zero_init) ──► construct_into ──► call_ctor
 ```
 
 The symbol names come from `axle_common::abi::symbol` (`MALLOC`, `CALLOC`,
@@ -70,12 +70,16 @@ Sema writes the strategy. The routing pass is `hir_analyses::memory::alloc_routi
 
 Object paths converge in `alloc/heap.rs`:
 
-1. **Zero-init.** Read `HirProgram::requires_zero_init`, a map keyed by the
+1. **Arguments.** `evaluate_ctor_args` lowers the constructor arguments before the
+   block is obtained, on every tier: an argument that raises leaves nothing to
+   abandon, and an argument may read bytes the zero-init clears. A nested
+   `new A(new B())` takes `B`'s block before `A`'s.
+2. **Zero-init.** Read `HirProgram::requires_zero_init`, a map keyed by the
    allocated `TypeId`. Sema (`hir_analyses::memory::zero_init`) folds in the
    `HirFunction::ctor_inits_all` proof that the constructor writes every field.
    Codegen reads the map and does not recombine the constructor index with
    `ctor_inits_all`.
-2. **Constructor.** `call_ctor` invokes the constructor the site names
+3. **Constructor.** `call_ctor` invokes the constructor the site names
    (`HirAllocation::ctor_fid`), read through `read::class::site_constructor`.
    Sema stamps it on every site of an analysed program: where the source wrote
    `new C(args)` the overload is resolved from the arguments, and a site the
@@ -123,6 +127,7 @@ escape.
 
 A promoted object goes through the same `construct_into` as a heap object:
 
+0. the constructor arguments are evaluated (`evaluate_ctor_args`), before the slot is touched;
 1. the stack slot is allocated (`stack_alloc` → `entry_slot`);
 2. zero-init runs when `requires_zero_init` says so;
 3. the RTTI tag is stamped;
@@ -142,9 +147,3 @@ direct `__dtor` call on the slot.
 - [`../../../memory/runtime/allocator-routing.md`](../../../memory/runtime/allocator-routing.md) — runtime dispatcher
 - [`../../../memory/tiers/heap.md`](../../../memory/tiers/heap.md) — tier semantics
 - [`../../../sema/analyses/lowering-stamps/allocation.md`](../../../sema/analyses/lowering-stamps/allocation.md) — the stamp that decides `HirAllocStrategy` and the tier, which this page's dispatch table transcribes
-
-## Uncabled / Unwired
-
-| Page says | Code does | Kind | Evidence |
-|---|---|---|---|
-| The common tail runs zero-init, then the constructor; construct-in-place runs slot, zero-init, tag, constructor | `evaluate_ctor_args` lowers the constructor arguments first, before the block is obtained (so an argument that raises abandons nothing) and so before zero-init or the tag touch the storage, because an argument may read the bytes zero-init clears. A nested `new A(new B())` therefore takes `B`'s block before `A`'s | missing | `crates/3-codegen/axle_codegen/src/hir_codegen/alloc/heap.rs` (`lower_alloc`, `evaluate_ctor_args`) |

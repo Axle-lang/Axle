@@ -27,7 +27,7 @@ its stamps, and never recomputes the release shape from the type.
 ```
 scope exit (or an explicit release)
    │
-   ├─ owned T[] ───────► DropArray / FreeArray ─► element walk (FreeArray) ─► emit_buffer_free
+   ├─ owned T[] ───────► DropArray / FreeArray ─► element walk (FreeArray) ─► buffer free
    ├─ owned object ────► DropOwnedObject ───────► __dtor (if any) ───────────► libc free
    ├─ Trait ───────► DropTraitObject ───────► switch on __type_id ──────► __dtor + free
    ├─ enum local ──────► DropEnumPayload ───────► switch on tag ───────────► per-field teardown
@@ -57,7 +57,7 @@ for i in 0 .. length            ; length read from the header
     slot = load buf[i]
     if slot == null: continue   ; sparse capacity
     run the element cleanup
-emit_buffer_free(base, free_size)
+free_dynamic_array_buffer(base)        ; always __axle_runtime_huge_free
 ```
 
 The walk is signed on purpose. Its length comes from the heap header, so a signed
@@ -79,12 +79,16 @@ compare ends it at once on a corrupted header. The rule and its exception are on
 | `ValueDtor(struct)` | a struct whose fields hold storage | `<struct>::__dtor` on the slot's address. The walk steps by the struct's size and neither loads nor null-tests the slot |
 | `FreeBuffer` | an inner buffer of a `T[][]` | `emit_free_buffer_slot`: the base at `slot − ARRAY_HEADER_SIZE` (`dynamic_array_alloc_base`), then the same tier-dispatching free the outer buffer takes, typed by the element. No inner walk: the arm is named only when the inner slots owe nothing. `ReclaimSlot` calls the same emitter on a displaced slot, and an async frame's array thunk reaches it through `lower_free_array_ptr` |
 
-The cleanup reads the `[capacity | length]` header and recomputes the exact
-allocation size. It routes through `__axle_runtime_huge_free(base, n)`, which
-unmaps when `n` reaches the huge threshold and calls `free` otherwise. A field or
-local `T[]` therefore releases through the allocator that made it, libc or huge.
+The walk and the buffer free end in `free_dynamic_array_buffer`, which always calls
+`__axle_runtime_huge_free(base, n)`. The runtime ignores `n`: it unmaps a block it
+has a mapping record for (`mmap_registry`, Linux) and calls `free` otherwise, so a
+field or local `T[]` releases through the allocator that made it, libc or huge.
+`n` is the byte total recomputed from the `[capacity | length]` header only when the
+build reports release sizes (`ReleaseSize::Reported`), and constant zero otherwise.
+`emit_buffer_free` serves `DropArray`, a `Free` that is not a dynamic `T[]`, and the
+fallback for an element type with no sized array storage.
 
-That recomputation (`array_total_bytes` with `CountBound::HeaderRoundTrip`) is a
+The recomputation (`array_total_bytes` with `CountBound::HeaderRoundTrip`) is a
 bare multiply and add, with no overflow guard. A capacity sits in a header only
 because a completed allocation computed the same total with the same formula and
 trapped rather than wrapped. Guarding the way back would check a value the program
@@ -97,6 +101,13 @@ cannot hold, at the cost of an overflow check and a panic block at each site.
 | `Free(ptr)` | none | a dynamic `T[]` operand takes the header-reading, tier-dispatching path, because the tier is not knowable at the release site. Anything else is `emit_buffer_free(base, None)` |
 | `DropArray { ptr, has_header, free_size }` | none | the stamped tier. `has_header` says whether the base is `ptr − ARRAY_HEADER_SIZE` |
 | `FreeArray { ptr, element_cleanup: Some(_) }` | yes | the per-slot walk, then the tier-dispatching free |
+
+`FreeArray`, `DropArray` and `Free` of a `T[]` open a null guard before reading the header
+(`array_free::null_guard_labels`), since a never-set or already-released field is null.
+
+`Free`, `DropOwnedObject` and `DropTraitObject` refuse an operand that names an inlined
+field (`read::place::refuse_inlined_release`) with a typed internal error: sema deletes
+every release over a sub-object, so one reaching the lowerer is a fault upstream.
 
 ### Tier resolver safety
 
@@ -267,11 +278,3 @@ design, and sema's null discipline is what rules that case out.
 | item | state | where it would plug in |
 |---|---|---|
 | The two premises of the slot reclaim (the store does not read the released slot; the buffer was zeroed) are not checked where the reclaim is emitted | sema's contract. If broken, the IR stays well formed and the program reads freed memory | a verifier over the `ReclaimSlot` node in `hir_passes`, beside `element_reclaim` and the `unzeroed_alloc` element gate, that refuses a store whose source reads the slot |
-
-## Uncabled / Unwired
-
-| Page says | Code does | Kind | Evidence |
-|---|---|---|---|
-| The buffer release routes through `__axle_runtime_huge_free(base, n)`, which unmaps when `n` reaches the huge threshold and calls `free` otherwise | the runtime ignores `n` (`_size`, read only by the alloc-stats shim); it unmaps through the `mmap_registry` record of the block and calls `free` otherwise | wrong | `crates/4-runtime/axle_runtime/src/mem/heap/memory.rs` (`__axle_runtime_huge_free`) |
-| The `FreeArray` walk and `Free` of a `T[]` end in `emit_buffer_free`, and the cleanup always "recomputes the exact allocation size" | they end in `free_dynamic_array_buffer`, which always calls `__axle_runtime_huge_free`; the size is the recomputed total only under `ReleaseSize::Reported`, else constant zero. `emit_buffer_free` serves `DropArray`, a non-array `Free` and the no-storage fallback | wrong | `crates/3-codegen/axle_codegen/src/hir_codegen/alloc/array_free.rs` (`free_dynamic_array_buffer`, `freed_byte_size`); `crates/3-codegen/axle_codegen/src/hir_codegen/alloc/free.rs` (`lower_free`) |
-| The release kinds table names only the free, the destructor and the walk | `FreeArray`, `DropArray` and `Free` of a `T[]` open a null guard before reading the header; `Free`, `DropOwnedObject` and `DropTraitObject` skip an operand that is an inlined field | missing | `crates/3-codegen/axle_codegen/src/hir_codegen/alloc/free.rs` (`lower_drop_array_ptr`, `lower_free`); `crates/3-codegen/axle_codegen/src/hir_codegen/alloc/array_free.rs` (`lower_free_array_ptr`) |

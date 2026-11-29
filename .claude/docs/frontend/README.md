@@ -17,8 +17,8 @@ source text
 tokens, ending in Token::Eof
   │ axle_parser::parse_recovering → parse_program
   │   top level: parse_top_level_item; on error, synchronise to the next declaration start
-  │   block:     parse_statement / parse_block; on error, synchronize_in_block
-  │   expression: Pratt loop (parse_expression_bp); precedence in operator.rs
+  │   block:     parse_statement / parse_block; the error's Recovery decides (Resync, DiscardStatement or AlreadyConsumed)
+  │   expression: Pratt loop (parse_expression_bp); infix and postfix precedence in operator.rs
   ▼
 axle_ast::Program  +  Vec<ParseError>        no semantic checks: sema starts here
 ```
@@ -52,7 +52,7 @@ axle_ast::Program  +  Vec<ParseError>        no semantic checks: sema starts her
 
 A word is **reserved** only when it can never be a name. A modifier or verb that is a word only where the
 grammar needs it stays an ordinary identifier everywhere else — `share`, `unshare`, `downgrade`, `upgrade`
-and `copy` before an operand, `drop` as a statement head, and `unzeroed` between `new` and an array head.
+and `copy` before an operand, and `unzeroed` between `new` and an array head. `drop` is not among them: it is a reserved word, listed in `KEYWORDS`.
 `own` is the exception among the verbs: it is reserved for the parameter prefix, so `own a` in an expression
 is read from its token and has no reading as a name. The guard is a
 negative test: a class, an element type or a variable of that name must keep working
@@ -79,7 +79,7 @@ with its own constant in `axle_common::limits`:
 
 | Shape | What deepens the tree | Bound | Where it is counted |
 |---|---|---|---|
-| expressions and types | a parenthesised operand, a generic argument, a lambda body, a right-associative operator | `MAX_PARSE_DEPTH` | `with_depth(Nesting::Expression, …)` around `parse_expression_bp` and `parse_type` (and the `extern` marker of a type, which re-enters the base-type parser) |
+| expressions, types and patterns | a parenthesised operand, a generic argument, a lambda body, a right-associative operator, a nested pattern | `MAX_PARSE_DEPTH` | `with_depth(Nesting::Expression, …)` around `parse_expression_bp`, `parse_type` and the pattern parser (and the `extern` marker of a type, which re-enters the base-type parser) |
 | statements | a block inside a block, one more `else if` on a ladder, a `defer` of a `defer` | `MAX_STATEMENT_DEPTH` | `with_depth(Nesting::Statement, …)` around `parse_statement` and around each `else if` link |
 | chains | the operators of `a + b + c`, the calls and selectors of `a.b().c[0]`, the suffixes of `i32[][]` | `MAX_EXPRESSION_CHAIN` | `count_chain_link` in the Pratt loop and in `parse_array_suffix` |
 
@@ -110,9 +110,9 @@ of other languages are refused at which word are in [`parse-errors.md`](parse-er
 
 ## Invariants
 
-- No panic on any input — the language server lexes and parses half-typed text continuously. The recursive entries (expressions, types, statements, `else if` links and expression chains) are each under a depth guard (see below).
+- No panic on any input — the language server lexes and parses half-typed text continuously. The recursive entries (expressions, types, statements, `else if` links and expression chains) are each under a depth guard (see the Bounded depth section above).
 - One mistake earns **one** error. A refusal consumes what it refused so the rest of the function is not read as something else.
-- Precedence lives in one table, never per call site.
+- Infix and postfix precedence live in one table (`operator.rs`); the prefix binding powers are two constants in `expressions/mod.rs`. Neither is restated per call site.
 - Literals are read back from their span; the AST never re-derives a spelling from a parsed value.
 
 ## Tests
@@ -135,13 +135,3 @@ a fixed point.
 - [`../fmt/README.md`](../fmt/README.md) — the main consumer of the extents
 - [`../overview/pipeline.md`](../overview/pipeline.md) — where the front end sits
 - [`../../../crates/1-frontend/axle_lexer/README.md`](../../../crates/1-frontend/axle_lexer/README.md) and [`../../../crates/1-frontend/axle_parser/README.md`](../../../crates/1-frontend/axle_parser/README.md) — the two crates as shipped
-
-## Uncabled / Unwired
-
-| Page says | Code does | Kind | Evidence |
-|---|---|---|---|
-| Reserved and contextual words: `drop` as a statement head stays an ordinary identifier everywhere else | `drop` is a reserved keyword token; the lexer lists it in `KEYWORDS` and its reserved-word test requires it | wrong | `crates/1-frontend/axle_lexer/src/token.rs` (`Token::Drop`), `crates/1-frontend/axle_lexer/src/keywords.rs` (`KEYWORDS`) |
-| Main path and Recovery: block errors go to `synchronize_in_block`, top-level errors to `synchronize` | `parse_block` dispatches on `Recovery`: `DiscardStatement` drops the whole statement, `AlreadyConsumed` skips nothing; `parse_program` synchronises only when the error resynchronises | missing | `crates/1-frontend/axle_parser/src/statements/mod.rs` (`parse_block`), `crates/1-frontend/axle_parser/src/parser/mod.rs` (`parse_program`), `crates/1-frontend/axle_parser/src/error.rs` (`Recovery`) |
-| Invariants: "precedence lives in one table"; Main path: "precedence in `operator.rs`" | `operator.rs` holds the infix and postfix tables; prefix operands bind at `PREFIX_BINDING_POWER` and catch at `CATCH_BINDING_POWER`, both in `expressions/mod.rs`; `prefix_binding_power` is `#[allow(dead_code)]`, read only by unit tests | wrong | `crates/1-frontend/axle_parser/src/operator.rs` (`prefix_binding_power`), `crates/1-frontend/axle_parser/src/expressions/mod.rs` (`PREFIX_BINDING_POWER`, `CATCH_BINDING_POWER`) |
-| Bounded depth: `Nesting::Expression` counted around `parse_expression_bp` and `parse_type` only | Pattern parsing is also counted under `Nesting::Expression` | missing | `crates/1-frontend/axle_parser/src/patterns.rs` (`with_depth`) |
-| Invariants: depth guard "(see below)" | The Bounded depth section sits above the Invariants list | stale | `crates/1-frontend/axle_parser/src/parser/mod.rs` (`with_depth`) |

@@ -331,8 +331,9 @@ rather than a silent fallback.
 
   A task that **finishes** hands its block back through
   `TaskControlBlock::into_stack`, which takes the block apart by hand and so runs
-  no field destructor: the blocks cached on a finished task's stack are still not
-  freed.
+  no field destructor; on Windows it calls `activation.release()` itself, so the
+  loader's frames and the cached blocks reach the same release routine. The
+  finishing-task test in `stack/switch/tests/mod.rs` asserts that handover.
 
   The guarding tests are in `stack/switch/tests/` (the switch, `enter`, the
   two-task interleave, the offset, and the release of a cancelled task's frames,
@@ -347,9 +348,3 @@ rather than a silent fallback.
 - [`waits-and-parking.md`](waits-and-parking.md): `park_on`, `park_until` and the other routes that leave a task's stack.
 - [`../../../memory/tiers/arena.md`](../../../memory/tiers/arena.md): the arena the context carries on `ctx_extra`.
 - [`../concurrency.md`](../concurrency.md): the index.
-
-## Uncabled / Unwired
-
-| Page says | Code does | Kind | Evidence |
-|---|---|---|---|
-| `into_stack` leaves the blocks cached on a finished task's stack unfreed | On Windows `into_stack` calls `activation.release()` itself, handing the loader's frames and cached blocks to the release routine. The finishing-task test asserts that handover | wrong | `crates/4-runtime/axle_runtime/src/concurrency/task/tcb.rs` (`into_stack`) |

@@ -803,12 +803,6 @@ emits no debug info.
 | item | state | where it would plug in |
 |---|---|---|
 | Strict LLVM-EH (`invoke` / `landingpad` / `resume`, with MSVC SEH funclets) | not built; the kernel opens no catch pad, catch switch or cleanup pad | a kernel door for the EH pads, then the call sites in `expr/calls.rs` and `exceptions/post_call_check.rs` emitting `invoke` where a poll is emitted today |
-| The exit release for the locals a `try` withholds (a selector slot per `try`, one store per raising site, a switch at the rethrow that runs each site's withheld release after the `finally`) | built for a call in a synchronous body; open for a `throw` statement, an allocation, an `await`, an `async fn`, and a local declared inside the outermost `try`, all of which leak when the exception leaves the frame | the withheld list stamped by `walker_ops::stamp_throwing_calls` for the other raising shapes, read by `exceptions/exit_release.rs` |
+| The exit release for the locals a `try` withholds (a selector slot per `try`, one store per raising site, a switch at the rethrow that runs each site's withheld release after the `finally`) | built for a call and a `throw` statement in a synchronous body; open for an allocation, an `await`, an `async fn`, and a local declared inside the outermost `try`, all of which leak when the exception leaves the frame | the withheld list stamped by `walker_ops::stamp_throwing_calls` for the other raising shapes, read by `exceptions/exit_release.rs` |
 | A caught object whose binding may escape the handler (`binding_owned = false`) is leaked by design, since no owner takes it | deliberate leak, not a release path; a handler that hands the object on needs an owner transfer | the escape verdict `axle_hir::value_escapes_block` would have to name the new owner before `axle_exception_free` could run on that edge |
 | An indirect call through a fat function value keeps the runtime-slot poll, because no callee id classifies it | conservative: a closure that cannot throw still pays the probe | a points-to or effect summary over function values, read by `expr/calls.rs` in place of the unconditional poll |
-
-## Uncabled / Unwired
-
-| Page says | Code does | Kind | Evidence |
-|---|---|---|---|
-| Limits row: the exit release is "open for a `throw` statement" | A `throw` carries `HirThrowStmt::withheld`, and codegen registers it at the throw site; the body of this page says so | contradiction | `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/walk/throw_exit.rs`, `handle_throw`; `.claude/docs/memory/runtime/propagated-exception.md` |

@@ -83,7 +83,7 @@ arr[lo..hi] = src[lo..hi]        (recognised by sema, one statement)
    │
    ├─ resolve dst and src buffer pointers    (each once)
    ├─ lower_range_bounds → (lo, count)       (each bound once, count clamped)
-   ├─ checked? → trap_outside(lo, count)     (skipped when count == 0)
+   ├─ checked? → trap_outside(lo, count)     (a zero count makes the test false: nothing fires)
    ├─ same SSA buffer? → nothing             (llvm.memcpy over overlap is UB)
    ├─ scale_extent → (start_bytes, total_bytes)
    └─ ArrayBulkMode:
@@ -113,9 +113,3 @@ element type, so one proof covers both.
 ## Limits / Uncabled
 
 None recorded on this page.
-
-## Uncabled / Unwired
-
-| Page says | Code does | Kind | Evidence |
-|---|---|---|---|
-| memcpy steps: "checked? → `trap_outside(lo, count)` (skipped when count == 0)" | `trap_outside` is emitted for every checked copy; a zero count makes its `copies` term false, so nothing fires, but the emit is not skipped | wrong | `crates/3-codegen/axle_codegen/src/hir_codegen/loops/bulk_bounds.rs`, `trap_outside`; `crates/3-codegen/axle_codegen/src/hir_codegen/loops/idiom.rs`, `emit_memcpy_for_range` |

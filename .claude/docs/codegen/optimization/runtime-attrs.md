@@ -12,7 +12,7 @@
 
 - `apply(types, symbol, fn_val)` — invoked at declaration time by `declare_named`, the half `declare_runtime` and `declare_shaped_fn` share, so a symbol is attributed once per module whichever door declared it; stamps the full catalogue set.
 
-- `apply_if_readonly_query(types, symbol, fn_val)` — stamps onto a native `@link(symbol = …)` FFI declaration **only** when its row has `memory: Some(MemoryEffect::ReadOnly)`. A catalogued native whose row is allocator-shaped (`malloc` / `calloc` / `free`, …) is not reached here at all: `functions::declare` (see [`../runtime-interface/runtime-calls.md`](../runtime-interface/runtime-calls.md), section "A native `@link(symbol = …)` import is the same door") declares it through `declare_runtime` before this gate runs, which stamps the row whole — `allocsize` / `alloc_family` / return-`noalias` included, because the symbol is the one external function whichever caller declares it first. This gate then only adds what the full-row declaration does not: the read-purity summary for a query the allocator path never reaches. `functions::declare` itself withholds a different set from that same shared declaration — the per-binding parameter-position plan (`with_params`) built from this one binding's own parameter types, which no other caller of the symbol agreed to.
+- `apply_if_readonly_query(types, symbol, fn_val)` — stamps onto a native `@link(symbol = …)` FFI declaration **only** when its row has `memory == MemoryEffect::ReadOnly`. A catalogued native whose row is allocator-shaped (`malloc` / `calloc` / `free`, …) is not reached here at all: `functions::declare` (see [`../runtime-interface/runtime-calls.md`](../runtime-interface/runtime-calls.md), section "A native `@link(symbol = …)` import is the same door") declares it through `declare_runtime` before this gate runs, which stamps the row whole — `allocsize` / `alloc_family` / return-`noalias` included, because the symbol is the one external function whichever caller declares it first. This gate then only adds what the full-row declaration does not: the read-purity summary for a query the allocator path never reaches. `functions::declare` itself withholds a different set from that same shared declaration — the per-binding parameter-position plan (`with_params`) built from this one binding's own parameter types, which no other caller of the symbol agreed to.
 - `apply_if_native_producer(types, symbol, fn_val)` — the allocating-side counterpart; stamps return-`noalias` / `nofree` / `willreturn` on native `native_producer` rows (e.g. `__stringRepeat` / `__txtFormatDecimal`).
 
 All three look the row up in `plan.rs`, through the one lookup over `CATALOG`. Each projects the row onto the kernel's `FnAttrPlan` through
@@ -274,9 +274,3 @@ To add a new runtime fn:
 - [`attrs-fn.md`](attrs-fn.md)
 - [`../runtime-interface/runtime-calls.md`](../runtime-interface/runtime-calls.md)
 - [`../../sema/analyses/effects.md`](../../sema/analyses/effects.md) — the `nofree` / purity verdicts the `memory` bundle above is derived from
-
-## Uncabled / Unwired
-
-| Page says | Code does | Kind | Evidence |
-|---|---|---|---|
-| `apply_if_readonly_query` stamps only when its row has `memory: Some(MemoryEffect::ReadOnly)` | `memory` is a plain `MemoryEffect` field, not an `Option`; the gate compares it to `MemoryEffect::ReadOnly`; the page's own memory-verdict section says so | stale | `crates/3-codegen/axle_codegen/src/hir_codegen/optimization/attrs/runtime_attrs/plan.rs` (`apply_if_readonly_query`), `crates/3-codegen/axle_codegen/src/hir_codegen/optimization/attrs/runtime_attrs/catalogue.rs` (`RuntimeAttrSet`) |

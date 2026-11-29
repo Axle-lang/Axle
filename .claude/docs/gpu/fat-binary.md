@@ -39,7 +39,7 @@ harness exists, but each adds a separate runtime loader.
 The blob is built in-process, never by shelling out to `llc`: the repository's
 binary path builds a target machine with `build_machine`
 (`crates/3-codegen/axle_codegen_kernel/src/target.rs`), and the device path
-would use the same door.
+would reuse the door consumers already use: `MachineCache::get_or_try_build`, which builds through `build_machine_for_key` from the key's parameters.
 
 ## Toolchain gap
 
@@ -84,9 +84,3 @@ makes it less painful.
 | Embedding kernel blobs in a section of the host object | not built | the host module in `axle_codegen`, one section per kernel (phase 3) |
 | Device modules compiled per `@gpu` fn with the NVPTX, SPIR-V or AMDGPU triple | not built; the LLVM targets are not linked | a second module per kernel in the codegen split (phase 3) |
 | The runtime blob picker and loader | not built | the device runtime (phase 4) |
-
-## Uncabled / Unwired
-
-| Page says | Code does | Kind | Evidence |
-|---|---|---|---|
-| The device path "would use the same door" as `build_machine` | Cached consumers build through `MachineCache::get_or_try_build` with `build_machine_for_key`, which reads every parameter off the key. A device machine cache needs that door, and the page does not name it | missing | `crates/3-codegen/axle_codegen_kernel/src/target.rs` items `MachineCache`, `build_machine_for_key`; `crates/3-codegen/axle_codegen/src/compiler/pipeline.rs` fn `generic_target_machine` |

@@ -22,6 +22,7 @@ Compiler::new(module_name: impl Into<String>) -> Self
     .with_extra_bitcode(bc: &'static [u8]) -> Self   // fold Axle-defined stdlib/runtime bitcode verbatim
     .with_native_ir_leaves(leaves: &[(&str, &[u8])]) -> Self  // fold native hot leaves as `available_externally` (inlinable)
     .with_linkonce_ir_leaves(leaves)       -> Self   // fold native leaves as `linkonce_odr` (call kept, body never inlined into a loop)
+    .with_vector_kernel_leaves(leaves)     -> Self   // register the runtime vector math kernels, folded late by `fold_vector_kernels`
     .with_link_lib(lib)                    -> Self   // external lib (`-l` / `/DEFAULTLIB:`)
     .with_lib_path(dir)                    -> Self   // search dir (`-L` / `/LIBPATH:`)
     .with_reloc_mode(reloc: Reloc)      -> Self   // pin the reloc model, wins over with_final_exe
@@ -60,8 +61,9 @@ command-line flag crosses into the enum once, through `AllocStats::requested` or
 
 ## Errors
 
-`CodegenError` has five variants: `LlvmError`, `EmitError`,
-`Unsupported { feature }`, `Internal`, and `RuntimeLibNotFound`.
+`CodegenError` has six variants: `LlvmError`, `EmitError`,
+`Unsupported { feature }`, `Internal`, `RuntimeLibNotFound` and
+`SystemLibsNotFound { missing, searched }` (the Windows system libraries an image links).
 The kernel's `IrError` converts into them through one `From` impl — LLVM's
 own refusal keeps the `LlvmError` mapping, a shape the kernel refused to
 assemble becomes an `Internal` — so call sites use `?` without naming either.
@@ -82,7 +84,9 @@ Production bitcode merging goes through `with_extra_bitcode`:
 Native hot leaves take a second route. `with_native_ir_leaves` (fed
 `axle_runtime::RUNTIME_NATIVE_IR`) registers Rust leaves that are also defined
 in the linked staticlib, and folds them as `available_externally`;
-`with_linkonce_ir_leaves` folds its batch as `linkonce_odr`. The fold is
+`with_linkonce_ir_leaves` folds its batch as `linkonce_odr`;
+`with_vector_kernel_leaves` (fed `axle_runtime::RUNTIME_VECTOR_KERNEL_IR`) registers the vector
+math kernels, which `compiler/vector_kernels.rs` folds under the same gate once a call names one. The fold is
 `compiler/fold.rs::import_native_ir`, reached from `fold_foreign_code`. It runs
 only when all three hold:
 
@@ -192,10 +196,3 @@ a bounds-checked table lookup decides nothing.
 |---|---|---|
 | Zero-length constant array fill | `emit_memset_fill` has no early return for a zero count, so a constant zero fill still emits `@llvm.memset.inline` with length 0. No IR test was located that pins it. | `hir_codegen/aggregates/array/fill.rs` (`emit_memset_fill`) and an IR test in `aggregates/array/` |
 | `compile_hir_to_binary` linking on Unix in-process | Unix links through a `cc` driver (`cc`, then `gcc`, then `clang`) that runs `ld.lld`; only the Windows link runs in this process | `binary/linker.rs` and `axle_codegen_kernel::machine::lld_link` |
-
-## Uncabled / Unwired
-
-| Page says | Code does | Kind | Evidence |
-|---|---|---|---|
-| `CodegenError` has five variants (`LlvmError`, `EmitError`, `Unsupported`, `Internal`, `RuntimeLibNotFound`) | The enum has six; `SystemLibsNotFound { missing, searched }` is the sixth | stale | `crates/3-codegen/axle_codegen/src/error/mod.rs`, `SystemLibsNotFound` |
-| Builder list and native-leaf routes name `with_native_ir_leaves` and `with_linkonce_ir_leaves` only | A third registry exists: `with_vector_kernel_leaves` (`RUNTIME_VECTOR_KERNEL_IR`), folded late by `fold_vector_kernels` under the same gate | missing | `crates/3-codegen/axle_codegen/src/compiler/mod.rs`, `with_vector_kernel_leaves` |

@@ -5,7 +5,10 @@ lowerer that emits it, plus the builtin, libm, atomic and trait-dispatch paths
 that sit behind a call. Read it when you need to know where a variant ends up.
 
 The two dispatchers are pure `match` routers. Each emits **no IR** itself, only
-routes each HIR variant to a focused lowerer in a sibling module.
+routes each HIR variant to a focused lowerer in a sibling module. The expression
+router `lower_kind` is wrapped by `lower`, which, when an attribution recorder is
+live, observes the builder position around each node (`mark`, `note`) and emits
+nothing.
 
 ## `stmt::dispatcher` — statement routing
 
@@ -14,8 +17,8 @@ routes each HIR variant to a focused lowerer in a sibling module.
 Two entry points:
 
 - `lower_block(cg, block)` — walks `block.stmts` in source order, dispatching
-  each through `lower`; stops early when the current block is terminated (dead
-  code), then evaluates `block.result` (the trailing expression, invariant I11)
+  each through `lower`; returns at once when a statement terminated the block (dead
+  code), and otherwise evaluates `block.result` (the trailing expression, invariant I11)
   for its value/side effects.
 - `lower(cg, stmt)` — the `match HirStmtKind` router itself.
 
@@ -61,7 +64,7 @@ The module is re-exported to the rest of `hir_codegen` as `dispatch_stmt`.
 
 Sibling files under `stmt/`:
 - `if_stmt.rs`, `var_decl.rs`, `return_stmt.rs`, `break_continue.rs`
-- `cleanup.rs` (StringFree, MutexDestroy, CancelFutureHandle, StackDtor — emitted by sema's `drop_insertion`)
+- `cleanup.rs` (StringFree, MutexDestroy, CloseStdlibHandle, CancelFutureHandle, StackDtor — emitted by sema's `drop_insertion`)
 - `drop_enum.rs`
 
 Free/FreeArray/drop statements route into `alloc/{free,array_free}.rs`; loops and
@@ -75,7 +78,7 @@ transcriber.
 
 ## `expr::dispatcher` — expression routing
 
-`expr/dispatcher.rs` — matches on `HirExprKind` in `lower(cg, expr)`.
+`expr/dispatcher.rs` — `lower(cg, expr)` wraps the `match HirExprKind` router `lower_kind`.
 
 Routing by family:
 
@@ -141,6 +144,21 @@ Arithmetic / bitwise / comparison / unary ops live one level up under
 Allocation arms route into `alloc/` and ownership transitions into
 `alloc/transitions.rs`.
 
+### Every call target — `calls::lower_call`
+
+`lower_call` routes on `HirCallTarget`, beyond the paths below:
+
+| Target | Lowering |
+|---|---|
+| `Function` | libm intrinsic, then `offered_vector_math` (the routine sema stamped, so the loop vectoriser can widen it), then atomic cell, else an ordinary call |
+| `Builtin`, `Method`, `TraitMethod` | the sections below |
+| `VectorBuiltin { shape, op }` | `vector_builtins::lower` |
+| `Constructor(ty)` | `Foo(args)` as a call is `new Foo(args)`: always a heap allocation (`alloc::heap::heap_alloc`) |
+| `Indirect(callee)` | `lower_indirect_call` |
+| `Import` | refused as unsupported: no body to call |
+
+After the arm, a call stamped `never_returns` seals the block with `unreachable`.
+
 ### `Call(Builtin(id))` — the builtin lowerings
 
 `calls::lower_call` routes `HirCallTarget::Builtin(id)` to
@@ -202,7 +220,7 @@ wrappers call through:
 
 | Builtin | Intrinsic | Native instr | stdlib wrapper |
 |---|---|---|---|
-| `cttz_iN` / `ctlz_iN` / `popcnt_iN` | `@llvm.cttz` / `.ctlz` / `.ctpop` | `tzcnt` / `lzcnt` / `popcnt` | `trailingZeros*` / `leadingZeros*` / `popcount*` |
+| `cttz_iN` / `ctlz_iN` / `popcnt_iN` (N is 32 or 64) | `@llvm.cttz` / `.ctlz` / `.ctpop` | `tzcnt` / `lzcnt` / `popcnt` | `trailingZeros*` / `leadingZeros*` / `popcount*` |
 | `bitreverse_i64` | `@llvm.bitreverse.i64` | `rbit` (ARM) / lowered tree | `bitReverse64` |
 | `bswap_i64` / `bswap_i32` | `@llvm.bswap.i64` / `@llvm.bswap.i32` | `bswap` | `byteSwap64` / `byteSwap32` |
 | `rotl_i64` / `rotr_i64` | `@llvm.fshl.i64` / `@llvm.fshr.i64` | `rol` / `ror` / `rorx` | `rotateLeft64` / `rotateRight64` |
@@ -211,7 +229,7 @@ wrappers call through:
 own a function: the dispatcher rows name `lower_bit_intrinsic::<FAMILY, BITS>`
 (`bits::lower_bit_intrinsic`) at that pair, and `BitIntrinsicRow::of` resolves
 that pair into the LLVM symbol, the integer type the signature is built at, and
-the operand shape — *one* decision, so the symbol cannot name one width while
+the operand shape (only widths 32 and 64 resolve; `bitreverse`, `rotl` and `rotr` are registered at 64 only, `bswap` at both) — *one* decision, so the symbol cannot name one width while
 the signature is built at another.
 
 The symbol itself is a **stem plus a width**, joined by the kernel's
@@ -337,7 +355,8 @@ for the slot and the value it holds. Each case calls the concrete `FunctionId` r
 `trait_dispatch_rows` analysis); a non-Unit result funnels through a stack slot
 the cases store into and the merge reads back.
 
-After the merge, `exceptions::emit_post_call_unwind_check` polls once for an
+After the merge, `exceptions::emit_polled_unwind_check` (the runtime-slot poll, fed
+`effect.unwind_replay()`) polls once for an
 exception a case body may have stashed. The poll is emitted only when some case
 callee carries a `may_throw` stamp.
 
@@ -356,7 +375,7 @@ receiver.m(args)
         │                                                                       conformant
    merge: load result slot                                                      build
         │
-   emit_post_call_unwind_check   (one poll, after the merge — not per case)
+   emit_polled_unwind_check      (one poll, after the merge — not per case)
 ```
 
 Case order follows `TypeId` (reproducibility only); the `switch` key is the
@@ -416,14 +435,3 @@ and a receiver that did not lower to a pointer.
 | `HirExprKind::Lambda` and `AsyncBlock` | Internal-error stubs; sema refuses both with E0700 and E0701 | the sema check `unsupported_features.rs`, which would have to lower them |
 | `CastKind::Downcast` | Refused with `Unsupported` (no RTTI tag check) | `expr/casts.rs` and `expr/rtti.rs` |
 | `HirStmtKind::Defer` and `NestedItem::Type` | Internal-error stubs; sema's `drop_insertion` and the E0705 check own them | `stmt/dispatcher.rs` arms |
-
-## Uncabled / Unwired
-
-| Page says | Code does | Kind | Evidence |
-|---|---|---|---|
-| `lower_block` stops early on a terminator, "then evaluates `block.result`" | A terminated block returns `Ok` at once; `block.result` is lowered only when no statement terminated the block | wrong | `crates/3-codegen/axle_codegen/src/hir_codegen/stmt/dispatcher.rs`, `lower_block` |
-| Trait dispatch polls once after the merge with `exceptions::emit_post_call_unwind_check` (prose and diagram) | The merge calls `exceptions::emit_polled_unwind_check` with `effect.unwind_replay()`, the runtime-slot variant, which then delegates to `emit_post_call_unwind_check` | wrong | `crates/3-codegen/axle_codegen/src/hir_codegen/expr/trait_dispatch.rs`, `lower`; `crates/3-codegen/axle_codegen/src/hir_codegen/exceptions/post_call_check.rs`, `emit_polled_unwind_check` |
-| `expr::dispatcher` is one `match` router that emits no IR | `lower` wraps the router `lower_kind` and, when an attribution recorder is live, observes each node with `mark` and `note`; the page never names the split | missing | `crates/3-codegen/axle_codegen/src/hir_codegen/expr/dispatcher.rs`, `lower`, `lower_kind` |
-| The call sections describe only the Builtin, libm, atomic, primitive-method and TraitMethod paths | `lower_call` also routes `Constructor` (heap allocation), `Indirect` (`lower_indirect_call`), `VectorBuiltin`, the `offered_vector_math` branch of `Function`, and seals the block with `unreachable` when `effect.never_returns()` | missing | `crates/3-codegen/axle_codegen/src/hir_codegen/expr/calls.rs`, `lower_call` |
-| `stmt/cleanup.rs` holds StringFree, MutexDestroy, CancelFutureHandle, StackDtor | It also holds `lower_close_stdlib_handle`, the handler of the `CloseStdlibHandle` row in the table above | missing | `crates/3-codegen/axle_codegen/src/hir_codegen/stmt/cleanup.rs`, `lower_close_stdlib_handle` |
-| Bit intrinsics are `cttz_iN` / `ctlz_iN` / `popcnt_iN`, width open | `BitIntrinsicRow::of` accepts only widths 32 and 64; the registered rows are `bitreverse`, `rotl` and `rotr` at 64 only, `bswap` at 32 and 64 | missing | `crates/3-codegen/axle_codegen/src/hir_codegen/builtins/bits.rs`, `BitIntrinsicRow::of` |

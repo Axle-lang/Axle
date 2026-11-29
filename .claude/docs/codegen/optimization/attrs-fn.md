@@ -27,7 +27,7 @@ inline_hint, purity, termination,       -->  DeclaredAttrs -> FnAttrPlan     -->
 cold_functions, abi::never_returns                                                 
                                              post_link::stamp_stack_probes   -->  probe-stack   (every definition)
                                              post_link::stamp_unwind_tables  -->  uwtable      (every definition)
-                                             post_link::normalize_module_attrs -> cold off main, personality off pad-less bodies
+                                             post_link::normalize_module_attrs -> cold off main, personality off pad-less bodies (not at -O0)
                                                                                   (runs after default<O...>)
 ```
 
@@ -62,13 +62,15 @@ and is not a pointer claim; its conditions, and the parameter half, are in
 | `cold` | a function declared `@heat(cold)`, or one whose every path leaves by `throw` (a syntactic test with no transitive closure); never the entry point | `hir_analyses::effects::cold_fn` (`HirProgram::cold_functions`), gated by `is_program_entry` in `with_cold` |
 | `noreturn` | a runtime helper on `abi::never_returns`, or LLVM's inference on a body whose every path leaves without returning (value-returning included) | `axle_common::abi::runtime_fn::never_returns`; never stripped — a fact about the body |
 | `nounwind` | every function | the polling exception model: a throw returns, and a native `extern "C"` aborts on panic — no function unwinds |
-| `willreturn` | never stamped — LLVM infers it | a trap ends a path without returning, which `willreturn` makes undefined (see below) |
+| `willreturn` | not stamped on a user declaration — LLVM infers it. Runtime-catalogue rows (`__axle_llc_bytes` among them) and allocator declarations carry it | a trap ends a path without returning, which `willreturn` makes undefined (see below) |
 | `mustprogress` | `termination.must_progress` **and** the function may write memory | `hir_analyses::effects::termination`; withheld from a read-only function, where LLVM reads it as `willreturn` (see below) |
 | `memory(...)` | `purity.memory_effect` (any variant that maps to a spec) | `hir_analyses::effects::purity` |
 | `nofree` | `purity.no_free` | `hir_analyses::effects::purity` (+ the call-graph `hir_analyses::effects::nofree`) |
 | `nosync` | `purity.no_sync` | `hir_analyses::effects::purity` |
 | `"probe-stack"="inline-asm"` | every **defined** function, on a target whose task stacks grow on a fault — stamped on the finished module, not by the plan | `TargetSpec::probes_its_own_stack` — a target fact, not a sema one |
 | `uwtable` | every **defined** function, on every target — stamped on the finished module, not by the plan | a policy fact of the back end (a walkable stack); no sema input |
+| `fastcc` | `read::function::call_convention(f)` is `CallConvention::Fast` (sema's `hir_analyses::abi::call_convention`) **and** the body has internal linkage (`with_call_conv`) | `optimization/attrs/call_conv.rs` (`decl_conv`, `is_fastcc_eligible`); every direct call site reads the same predicate |
+| `"target-cpu"`, `"target-features"` | the build options name them; absent at `-O0` (`with_target`) | `functions/declare.rs`, from `cg.opts` |
 
 `mustprogress` is withheld in the termination step of `functions/declare.rs`:
 it is set only when `termination.must_progress` holds **and** the function
@@ -151,8 +153,9 @@ Two facts hold whatever a derivation produced, and LLVM's own `default<O…>`
 pipeline is the last stage that can contradict either — the function-attribute
 inference derives attributes from a body's control flow, and on a Windows target
 `WinEHPrepare` can attach a personality function to a body no Axle stage gave an
-EH edge. `post_link::normalize_module_attrs` therefore runs on the pipeline's
-output, after the fold, and re-asserts them for every defined function:
+EH edge. `post_link::normalize_module_attrs` therefore runs at the end of `run_pipeline`, on the pipeline's
+output, after the fold, and re-asserts them for every defined function. `run_pipeline`
+returns early when the level runs no IR pipeline (`-O0`), so the pass never runs there:
 
 - **The program entry point is not `cold`.** `cold` sinks a function out of the
   hot text, and the entry point is where the program spends its time; a body
@@ -204,6 +207,17 @@ abort is undefined, so LLVM deletes the check and the access runs out of bounds
 entry points carry no `willreturn`, so LLVM's own inference grants it exactly
 to the functions that reach none.
 
+Two sources do stamp `willreturn`: the runtime catalogue
+(`optimization/attrs/runtime_attrs/catalogue.rs`) on rows whose callee provably
+returns, and `allocator_plan` on an allocator declaration.
+
+`allocator_plan` (`axle_codegen_kernel/src/attr_plan.rs`) files `allocsize(0)`,
+`noalias` on the return, `nounwind`, `nofree` and `willreturn`.
+`apply_allocator_attrs` refuses a callee that does not return a pointer or whose
+parameter 0 is not an integer, and `builtins/string_clone.rs` applies it to the
+string-clone pool allocator. `allockind` and `alloc-family` are left to a caller
+that knows its release path.
+
 `mustprogress` reaches the same place by another road: on a function declared
 `memory(read)` or `memory(none)`, LLVM takes `mustprogress` for `willreturn`
 without looking at what the body calls. The `memory` attribute is sema's claim
@@ -218,7 +232,7 @@ writes.
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| `willreturn` as a stamped attribute | Deliberately never stamped; LLVM infers it from the absence of reachable traps. Stamping it needs every abort entry point proven trap-free | `TerminationInfo::will_return` is the callee gate only; no codegen path reads it as `willreturn` |
+| `willreturn` as a stamped attribute on a user declaration | Deliberately never stamped there; LLVM infers it from the absence of reachable traps. Stamping it needs every abort entry point proven trap-free | `TerminationInfo::will_return` is the callee gate only; no codegen path reads it as `willreturn` |
 | `probe-stack` on synthesised `spawn` / `join` thunks | Covered by a hand-built module test (`post_link` tests) only. No source-level sample checks the attribute on the bodies the compiler synthesises | A `compile_pass` sample emitted with `--emit=llvm` for a Linux target, each `define` line checked for `"probe-stack"` |
 
 ## See also
@@ -227,12 +241,3 @@ writes.
 - [`../../sema/analyses/effects.md`](../../sema/analyses/effects.md) — may_throw / purity / termination
 - [`../../sema/analyses/tail-call-inline.md`](../../sema/analyses/tail-call-inline.md) — inline_decision
 - [`runtime-attrs.md`](runtime-attrs.md) — attrs for runtime fns specifically
-
-## Uncabled / Unwired
-
-| Page says | Code does | Kind | Evidence |
-|---|---|---|---|
-| `willreturn` is never stamped; LLVM infers it | holds for a user declaration plan only: the runtime catalogue stamps `willreturn: true` on many rows (`__axle_llc_bytes` among them), and `apply_allocator_attrs` stamps it on the string-clone pool allocator | wrong | `crates/3-codegen/axle_codegen/src/hir_codegen/optimization/attrs/runtime_attrs/catalogue.rs` (`LLC_BYTES` row); `crates/3-codegen/axle_codegen_kernel/src/attr_plan.rs` (`allocator_plan`); `crates/3-codegen/axle_codegen/src/hir_codegen/builtins/string_clone.rs` |
-| The attribute set of an allocator declaration is not described | `allocator_plan` files `allocsize(0)`, `noalias` on the return, `nounwind`, `nofree` and `willreturn` on an allocator declaration | missing | `crates/3-codegen/axle_codegen_kernel/src/attr_plan.rs` (`allocator_plan`, `apply_allocator_attrs`) |
-| `normalize_module_attrs` runs on the pipeline's output and re-asserts both invariants for every defined function | it is called at the end of `run_pipeline`, which returns early when the level runs no IR pipeline, so it never runs at `-O0` | wrong | `crates/3-codegen/axle_codegen/src/compiler/pipeline.rs` (`run_pipeline`); `crates/3-codegen/axle_codegen/src/post_link.rs` (`normalize_module_attrs`) |
-| The `DeclaredAttrs` chain lists `.with_call_conv` and `.with_target`, but no table says what they file | `with_call_conv` files `fastcc` when `read::function::call_convention(f)` is `CallConvention::Fast` (sema's `hir_analyses::abi::call_convention`) on a body of internal linkage; `with_target` files `target-cpu` and `target-features` strings from the build options | missing | `crates/3-codegen/axle_codegen/src/hir_codegen/functions/declare.rs` (`with_call_conv`, `with_target`); `crates/3-codegen/axle_codegen/src/hir_codegen/optimization/attrs/call_conv.rs` (`decl_conv`) |

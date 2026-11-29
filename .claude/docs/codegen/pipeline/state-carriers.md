@@ -208,8 +208,8 @@ as a fault.
   per-iteration arena rewind point when sema stamped
   `arena_per_iteration`. Both edges run that sequence through the single
   `unwind_to_loop_edge(cg, LoopEdge)` helper in `stmt/break_continue.rs` —
-  the order is observable (finallies → owned-string frees →
-  `synchronized` unlock → caught-exception frees → arena rewind, then the
+  the order is observable (finallies →
+  `synchronized` unlock → owned-string frees → caught-exception frees → arena rewind, then the
   branch), so it is stated once rather than written out per edge. A source `defer` sits
   ahead of all of it, already in the HIR:
   `tests/samples/compile_pass/l1d_loop_break_synchronized_defer.axle`
@@ -392,9 +392,3 @@ exactly one place on `HirFunction` and codegen only reads it.
 | Item | State | Where it would plug in |
 |---|---|---|
 | Cast CSE for truncations | Not cached: `CastOp` names only the widenings | `ctx/cache/cache_keys.rs` (`CastOp`) and the cast lowering in `expr/casts.rs` |
-
-## Uncabled / Unwired
-
-| Page says | Code does | Kind | Evidence |
-|---|---|---|---|
-| `break` / `continue` order: finallies, owned-string frees, synchronized unlock, caught-exception frees, arena rewind, then the branch | Finallies, then the cleanup stack (synchronized unlock), then owned-FFI-string frees, then caught-exception frees, then the arena scope exit, then the branch; the unlock comes before the string frees, matching `cleanup::steps` | wrong | `crates/3-codegen/axle_codegen/src/hir_codegen/stmt/break_continue.rs` (`unwind_to_loop_edge`) |

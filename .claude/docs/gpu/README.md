@@ -72,8 +72,8 @@ The five pages use these names and no others.
  (one section per kernel)               │
                                         │ await f
                                         ▼
-                                      axle_gpu_await_v1(handle)
-                                        ──► i64 status
+                                      axle_await(handle)
+                                        ──► i64 status (a GPU entry reaches axle_gpu_await_v1, open)
 ```
 
 ## Back ends at a glance
@@ -125,9 +125,3 @@ The pages leave these undecided; none is settled here.
 | Fat-binary embedding and the runtime picker | not built | the codegen split and the loader (phases 3 and 4) |
 | SPIR-V and AMDGPU backends | not started | phase 6, after the NVIDIA path |
 | Non-goals of the NVIDIA path: dynamic parallelism, texture and surface memory, cooperative groups, multi-GPU | out of scope by design | a later phase, once the NVIDIA path ships |
-
-## Uncabled / Unwired
-
-| Page says | Code does | Kind | Evidence |
-|---|---|---|---|
-| Host-to-device flow: `await f` goes straight to `axle_gpu_await_v1(handle)` | `annotation.md` says `await` lowers to `axle_await`; `runtime-abi.md` leaves that link open (Open question 1), so the diagram skips a step the other pages do not | contradiction | `.claude/docs/gpu/annotation.md` (Compatibility); `.claude/docs/gpu/runtime-abi.md` (Open questions) |

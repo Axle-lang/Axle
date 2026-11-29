@@ -231,6 +231,13 @@ The out-of-line leaf `axle_sdiv_magic` (the strength-reduction helper) is folded
 the same way but as `linkonce_odr`, so it keeps its call (see
 [`const-div.md`](const-div.md)).
 
+A third folding, `LeafFolding::LateInline`, carries the `vmath` vector kernels
+(`RUNTIME_VECTOR_KERNEL_IR`, registered by `Compiler::with_vector_kernel_leaves`;
+`crates/3-codegen/axle_codegen/src/compiler/vector_kernels.rs`). They are
+`linkonce_odr`, folded only into a module that names one, and inlined after the
+optimiser's loop passes: a kernel has no caller until the loop vectoriser widens
+a math call, and an inline-only body would be discarded before that.
+
 `axle_weak_decrement` is the one lifecycle call that stays out-of-line by
 design. It is defined in `refcount.rs`, outside the `shared_obj` leaf. With
 debug assertions stripped its body is byte-identical to `axle_shared_free`'s,
@@ -268,10 +275,3 @@ Axle has a structural advantage: the static ownership system (`HeapOwned<T>`, `H
 - [`const-div.md`](const-div.md) — constant-divisor strength reduction + division-guard elision (`ops/const_div.rs`, `ops/arith.rs`)
 - [`../../sema/analyses/lowering-stamps.md`](../../sema/analyses/lowering-stamps.md) — the index of every stamp the rows above read, and the pass that wrote each
 - [`../../sema/analyses/effects.md`](../../sema/analyses/effects.md) — `may_throw` / `purity` / `termination`, the sema verdicts behind the attribute sets here
-
-## Uncabled / Unwired
-
-| Page says | Code does | Kind | Evidence |
-|---|---|---|---|
-| No call site remains for `axle_string_byte_len`; length reads lower to an inline header load | The stdlib still binds the symbol with `@link(symbol = "axle_string_byte_len")`, and the runtime leaf's doc names codegen as a caller for `String.length` and `byteAt` | wrong | `crates/5-stdlib/axle_stdlib/axle/ffi/libc/cstr.axle` (the `axle_string_byte_len` link), `crates/4-runtime/axle_runtime/src/ffi/marshal/string_len.rs` (`axle_string_byte_len`) |
-| The leaves folded are the shared, string and `axle_sdiv_magic` ones (`RUNTIME_NATIVE_IR`, `RUNTIME_LINKONCE_IR`) | A third folding, `LateInline`, carries the `vmath` vector kernels (`RUNTIME_VECTOR_KERNEL_IR`, `with_vector_kernel_leaves`), folded only into a module that names them and inlined after the loop passes; this page never mentions it | missing | `crates/4-runtime/axle_runtime/build/native_ir.rs` (`LeafFolding::LateInline`), `crates/3-codegen/axle_codegen/src/compiler/mod.rs` |

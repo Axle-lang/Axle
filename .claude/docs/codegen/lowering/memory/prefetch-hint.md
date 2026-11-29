@@ -51,11 +51,12 @@ It returns `i64::MAX` when the size cannot be established. That answer makes
 `table_bytes >= llc` false for every table, so the hint is suppressed rather than
 misapplied. The runtime caches the answer after its first probe.
 
-`AXLE_LLC_BYTES` overrides the answer. The `tests/samples` corpus runs each
-gather program with the hint forced on, at every optimisation level. Without the
-override, the size test would weigh the sample's table against the runner's real
-cache, and one of the two paths would go untested on any machine where the table
-landed on the other side.
+`AXLE_LLC_BYTES` overrides the answer. The corpus-wide `opt_floor_equivalence`
+runs each binary without the override, so the size test weighs the sample's table
+against the runner's real cache and takes the suppressed path. The
+`gather_prefetch_opt` tests force the override over a fixed set of named gather
+samples, at `-O0`, `-O1` and `-O2`, so both sides of the guard run whatever the
+host cache is.
 
 ## Reading the code
 
@@ -78,9 +79,3 @@ landed on the other side.
 ## Limits / Uncabled
 
 None recorded on this page. The size test is a property of the host by design.
-
-## Uncabled / Unwired
-
-| Page says | Code does | Kind | Evidence |
-|---|---|---|---|
-| The `tests/samples` corpus runs each gather program with the hint forced on, at every optimisation level | the corpus-wide `opt_floor_equivalence` runs each binary with no `AXLE_LLC_BYTES`; only the `gather_prefetch_opt` tests force the override, over five named gather samples at `-O0`, `-O1` and `-O2` (not every level) | wrong | `crates/6-tools/axle_cli/tests/gather_prefetch_opt.rs` (module comment on the corpus-wide harness) |

@@ -360,9 +360,10 @@ The first state that holds picks the door, in this order (`ParkSignals::door`):
 `sleep_at_least` rounds a sub-millisecond wait up: the platform sleep is
 millisecond-granular, and rounding down would turn this park into a busy loop.
 
-**The reactor logic is OS-agnostic.** The only per-OS code is one line in
-`axle_reactor`'s `platform.rs` — the raw handle borrowed as a source the queue
-accepts, `#[cfg(unix)]` vs `#[cfg(windows)]`. The runtime's own side of the
+**The reactor logic is OS-agnostic.** The per-OS code of `axle_reactor` is
+confined to `platform.rs`: three pairs (`add`, `modify`, `delete`), each with a
+`#[cfg(unix)]` and a `#[cfg(windows)]` arm, that take the raw handle as a
+source the queue accepts. The runtime's own side of the
 seam has none: the `RawSocketHandle` alias (a Unix `RawFd`, a Windows `SOCKET`
 as `u64`, `coro/io.rs`) widens to the boundary's `i64`, and no `cfg` reaches
 `coro/io_poller.rs`.
@@ -468,9 +469,3 @@ receives it as a normal `string` value and frees it at scope exit.
 | Interrupting a running offload job | A cancelled offload future releases its result through the slot's `Drop`, but the worker stays inside its blocking syscall until the kernel returns. | A per-platform cancellable call in the stdlib natives, below `register_offload`. |
 | Moving a registration between carriers | A registration belongs to the carrier that armed it; only a close or abandon is posted across carriers. | `io_poller` and `coro/io_abandon.rs`, carrying the key in the mailbox notice. |
 | Equivalence of `try { await op } catch` with the sync verb | The catch of an async read is pinned by a sample; no sample compares it with the sync verb. | A sample pair in `tests/samples/` comparing the two forms. |
-
-## Uncabled / Unwired
-
-| Page says | Code does | Kind | Evidence |
-|---|---|---|---|
-| The only per-OS code is one line in `platform.rs` | `platform.rs` gates three pairs (`add`, `modify`, `delete`), each with a `#[cfg(unix)]` and a `#[cfg(windows)]` arm | wrong | `crates/4-runtime/axle_reactor/src/platform.rs`, `delete` |

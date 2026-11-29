@@ -78,7 +78,8 @@ attribute all come from it.
 count `alloc_routing` sized the tier with. A folded request therefore cannot
 disagree with the tier chosen for it.
 
-Codegen keeps no parallel size table, and does not classify the LLVM type. The
+Codegen keeps no parallel size table, and classifies the LLVM type for one case only:
+`elem_size_bytes` tests the storage type with `as_pointer()` to take the pointer-shaped path. The
 pointer-shaped element types (`string`, `own<T>`, `Shared<T>`, a class element)
 are the one case sema leaves unsized. Sema routes each of them to the plain libc
 tier, so no size-driven decision was taken for them. Their width is read off the
@@ -88,8 +89,8 @@ below `-O1`.
 
 ## The element alignment
 
-`elem_alignment` is the element's **ABI alignment**, read off its LLVM type with
-`AbiLayout::abi_alignment`. It is not derived from the size, because a composite's
+`elem_alignment` is the element's **ABI alignment**, clamped to `ALLOCATION_ALIGN`, read off its LLVM type with
+`AbiLayout::abi_alignment`. The clamp holds because a buffer from `malloc` cannot back a wider claim (an `f64x4` element is 32-aligned). It is not derived from the size, because a composite's
 alignment does not equal its size. Three `i32` fields are twelve bytes and
 four-aligned. Deriving the alignment from the size would claim `align 1` for them.
 `UNNAMED_ELEMENT_ALIGN` (`1`, in `axle_common::limits`) is the answer only when the
@@ -109,8 +110,9 @@ through the buffer, so the three agree by construction.
   `crates/6-tools/axle_cli/tests/integration/array_element_align_ir.rs`, which
   reads `align 4` off a `Triple[]` whose element is twelve bytes. A size-derived
   view answered `align 1` there.
-- An `[a, b, c]` literal carries a `debug_assert_eq!` that the stamped `[N x T]`
-  length equals the element count. That guards the `[0, i]` GEP addressing.
+- Each slot of an `[a, b, c]` literal is addressed through `InBounds::from_const_bound`
+  (`aggregates/array/heap_init.rs`), which checks the constant index against the stamped
+  length and refuses with a typed internal error. That guards the `[0, i]` GEP addressing.
 
 ## Reading the code
 
@@ -133,11 +135,3 @@ through the buffer, so the three agree by construction.
 None recorded on this page. A pointer-shaped element is sized from the module's
 data layout rather than from sema, because sema routes it to the libc tier and
 records no size for it.
-
-## Uncabled / Unwired
-
-| Page says | Code does | Kind | Evidence |
-|---|---|---|---|
-| An `[a, b, c]` literal carries a `debug_assert_eq!` that the stamped `[N x T]` length equals the element count | no such assertion exists; each slot index is checked by `InBounds::from_const_bound`, which refuses with a typed internal error | stale | `crates/3-codegen/axle_codegen/src/hir_codegen/aggregates/array/heap_init.rs` (`heap_array_init`, `InBounds::from_const_bound`) |
-| Codegen "does not classify the LLVM type" for the element size | `elem_size_bytes` tests the storage type with `as_pointer()` to pick the pointer-shaped path | wrong | `crates/3-codegen/axle_codegen/src/hir_codegen/aggregates/array/layout.rs` (`elem_size_bytes`) |
-| The element alignment is the element's ABI alignment | `elem_alignment` also clamps it to `ALLOCATION_ALIGN`, since a buffer from `malloc` cannot back a wider claim | missing | `crates/3-codegen/axle_codegen/src/hir_codegen/aggregates/array/layout.rs` (`elem_alignment`) |

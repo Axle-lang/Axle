@@ -49,8 +49,9 @@ open (see Open questions).
 | `gpu_enqueue(fn, ...)` | GPU worker | `Future<T>` | spec only |
 
 `await` lowers to one call, `axle_await`, which reads the entry kind out of
-the runtime's handle table and drives whichever backing the entry holds; the
-HIR node (`HirAwait`) carries no backing choice. A GPU handle would slot in as
+the runtime's handle table and waits on whichever backing the entry holds (a
+task parks, a plain frame drives the loop); the HIR node (`HirAwait`) carries
+no backing choice. A GPU handle would slot in as
 one more entry kind consumed by `await`, keeping the awaiter side identical
 ([`../concurrency/handle-space.md`](../concurrency/handle-space.md),
 [`runtime-abi.md`](runtime-abi.md)).
@@ -69,7 +70,7 @@ on `HirFunction`, kernel rules, codegen), not adding an annotation slot.
 
 1. What the kernel id is (index, hash of the mangled name, symbol) and which stage mints it.
 2. Whether `gpu_enqueue` is a builtin, a stdlib function, or a stdlib facade over a builtin. The intent says "one stdlib call"; [`phases.md`](phases.md) places a builtin and a facade in phase 5.
-3. How `gpu_enqueue` names its kernel argument in the type system: a `@gpu` fn used as a value is not a shipped surface.
+3. How `gpu_enqueue` names its kernel argument in the type system: a top-level fn used as a value already ships (a `{ code, env }` pair), and the open part is the `@gpu` marker on such a value.
 4. What `T` of the returned `Future<T>` is for a kernel that returns `void`, and how the `i64` status of `axle_gpu_await_v1` surfaces to the awaiter.
 
 ## See also
@@ -86,10 +87,3 @@ on `HirFunction`, kernel rules, codegen), not adding an annotation slot.
 | `gpu_enqueue(fn, args…)` returning `Future<T>` | not built | a builtin on the `Future<T>` handle space |
 | Synchronous direct call of a `@gpu` fn | not built | a codegen launch through the device runtime |
 | The kernel id | not defined | the marker `@gpu` puts on `HirFunction` (phase 1) |
-
-## Uncabled / Unwired
-
-| Page says | Code does | Kind | Evidence |
-|---|---|---|---|
-| `await` lowers to `axle_await`, which "reads the entry kind … and drives whichever backing the entry holds" | The caller picks park or drive (a task parks, a plain frame drives); the entry kind picks the row and what the consume answers. Contradicts `.claude/docs/concurrency/handle-space.md` (the concurrency README repeats the page's wording) | wrong | `crates/0-base/axle_common/src/abi/symbol.rs` const `AWAIT`; `crates/4-runtime/axle_runtime/src/concurrency/carrier/drive.rs` fn `wait_consumed` |
-| Open question 3: a `@gpu` fn used as a value "is not a shipped surface" | Named fn values already ship: `HirExprKind::FnValue` lowers a top-level fn to a `{ code, env }` pair through a synthesised adapter; only the `@gpu` marker is absent | wrong | `crates/3-codegen/axle_codegen/src/hir_codegen/expr/fn_value.rs` module `fn_value` |

@@ -81,11 +81,14 @@ buffer. An unstamped source on a precheck is the typed error described above.
 
 ## Static count and the `.length` read
 
-The completion writes the index surface only. `static_buf_count` is **not** folded
-into `arr.length`. A guard wants the largest index the allocation admits. A
-`.length` read wants the value the program observes. Keeping them apart means a
-`.length` that is not already `Const` loads the header, the live value, so the two
-can never silently disagree over a loop.
+The completion writes the index surface and the two lengths of a checked bulk
+copy. `static_buf_count` is **not** folded into `arr.length` in general. A guard
+wants the largest index the allocation admits. A `.length` read wants the value
+the program observes. Keeping them apart means a `.length` that is not already
+`Const` loads the header, the live value, so the two can never silently disagree
+over a loop. The exception is `FixedLengths`: `.length` of a frame-resident
+`new T[k]` or an array literal whose local is never re-bound is stamped `Const`,
+which leaves no header load to order against the allocation-site store.
 
 ## Dynamic and static element counts in the type
 
@@ -119,9 +122,3 @@ element between `i8` and `i1`.
 | item | state | where it would plug in |
 |---|---|---|
 | The `Header` load is reloaded after any store LLVM cannot prove disjoint | it carries no `!invariant.load`, which the allocation-then-header-store order forbids | a per-buffer fact from sema that the load is dominated by the header store |
-
-## Uncabled / Unwired
-
-| Page says | Code does | Kind | Evidence |
-|---|---|---|---|
-| "The completion writes the index surface only"; `.length` loads the header unless already `Const` | `FixedLengths` also stamps `Const` on `.length` of a frame-resident `new T[k]` or an array literal, and checked bulk copies are completed too | wrong | `crates/2-sema/axle_sema/src/hir_analyses/length/len_source.rs`, `FixedLengths` |

@@ -48,6 +48,7 @@ inline literals at the attach site. The constants:
 
 - kind ids — `KIND_TBAA` (`"tbaa"`), `KIND_RANGE` (`"range"`),
   `KIND_NONNULL` (`"nonnull"`), `KIND_NOUNDEF` (`"noundef"`),
+  `KIND_INVARIANT_GROUP` (`"invariant.group"`),
   `KIND_INVARIANT_LOAD` (`"invariant.load"`),
   `KIND_DEREFERENCEABLE` (`"dereferenceable"`), `KIND_ALIGN` (`"align"`),
   `KIND_PROF` (`"prof"`), `KIND_UNPREDICTABLE` (`"unpredictable"`), and the
@@ -252,8 +253,10 @@ Per user type, a struct node lists every physical field:
 
 The RTTI `__type_id` header is included as its real `i32`. A field access tag
 is `!{ struct_node, field_leaf, i64 offset }`. `mem/field.rs::field` (reads) and
-`assignment/{assign,inc_dec}` (writes) call `tbaa::field_tbaa_plan(cg, origin,
-logical_index)` and replace the flat tag with the field tag. This proves two
+The field reads of `mem/field.rs` call `tbaa::field_tbaa_plan(cg, origin,
+logical_index)` directly. The writes of `assignment/assign.rs` and
+`assignment/inc_dec.rs` reach it through `after_store.rs`
+(`attach_field_tbaa_store`), which replaces the flat tag with the field tag. This proves two
 things:
 
 - **field disjointness.** `A.x @0` and `A.y @8` are distinct offsets of the same
@@ -546,14 +549,14 @@ never miscompiles.
 
 ## `distinct !{}` — identity-pinned MDNodes
 
-`MdNode::distinct_self_referential` — `!llvm.loop`, `!tbaa` and
-`!llvm.access.group` consumers identify nodes by *identity*, not by structural
-equality. LLVM's C API has no `distinct` node builder, so the kernel mints a
+`MdNode::distinct_self_referential` — `!llvm.loop` consumers identify nodes by
+*identity*, not by structural equality. LLVM's C API has no `distinct` node builder, so the kernel mints a
 node whose slot 0 is a placeholder string, then patches that slot to the node
 itself. The `unsafe` that does it lives in `axle_codegen_kernel::metadata::distinct`,
 not in `axle_codegen`. It is used by `loops/metadata.rs::attach_loop_metadata`,
-and the same door backs any other identity-pinned node (TBAA-struct hierarchy,
-access group) that needs a `distinct` node.
+The same door would serve any other identity-pinned node (a TBAA-struct
+hierarchy, an access group); none is emitted today, and the TBAA root and
+struct nodes are plain uniqued nodes.
 
 ## Fast-math flags
 
@@ -610,11 +613,3 @@ the encoding instead, so there is no float instruction for a flag to relax
 | Scoped `!noalias` | not built | a sema aliasing analysis that stamps the facts it rests on; the tree in `metadata/tbaa/` would carry the scope |
 | `!range` on enum tag loads, `!{iN 0, iN n_variants}`, which would make a tag-dispatch jump table bounded | not emitted; `attach_for_hir_load` covers only `bool` and `char` | an arm in `optimization/metadata/range_md.rs::attach_for_hir_load` for the enum tag shape, with the variant count read from the layout the tag belongs to |
 | `range(iN lo, iN hi)` call-site parameter attribute, the vehicle for a flow-sensitive bound | not reachable: a ConstantRange attribute the kernel's `AttrKind` does not expose | `axle_codegen_kernel::annotate::AttrKind`, then a call-argument stamp from `CallEffect::arg_range` |
-
-## Uncabled / Unwired
-
-| Page says | Code does | Kind | Evidence |
-|---|---|---|---|
-| `assignment/{assign,inc_dec}` (writes) call `tbaa::field_tbaa_plan` | Neither calls it: `assign.rs` and `inc_dec.rs` go through `after_store.rs` (`attach_field_tbaa_store` / `attach_field_tbaa_load`), which is the only write-side caller | wrong | `crates/3-codegen/axle_codegen/src/hir_codegen/assignment/after_store.rs`, `attach_field_tbaa_store` |
-| `distinct` door "backs any other identity-pinned node (TBAA-struct hierarchy, access group)" | Only `!llvm.loop` uses it; the TBAA root and struct nodes are plain uniqued nodes and no access group is emitted | unwired | `crates/3-codegen/axle_codegen/src/hir_codegen/loops/metadata.rs`, `attach_loop_metadata` |
-| SSOT list of kind ids names no `KIND_INVARIANT_GROUP` | `llvm_md` holds it and `invariant_md` stamps the hash-seed group with it | missing | `crates/0-base/axle_common/src/abi/llvm_md.rs`, `KIND_INVARIANT_GROUP` |

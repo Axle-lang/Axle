@@ -246,7 +246,7 @@ inspects HIR shape:
 `returns_fresh_alloc` has one write door, `HirFunction::set_returns_fresh_alloc`
 (`axle_hir/src/program/model/function_methods.rs`). Three sites conclude it:
 
-- `hir_passes::memory::drop_insertion` (`driver.rs`), from the return paths.
+- `hir_passes::memory::drop_insertion` (`crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/program/program_facts.rs`), from the return paths.
   This is the freshness proof it shares with the drop logic.
 - `hir_passes::concurrency::async_lowering`, when it replaces the declared
   return.
@@ -346,9 +346,3 @@ pointer, unknown dereferenceable size) and emits much more defensive code.
 - [`../../memory/ownership/keywords.md`](../../memory/ownership/keywords.md) — own/shared/mut/borrow
 - [`metadata.md`](metadata.md) — `!nonnull` MD on loads (complement to `nonnull` attrs on params)
 - [`../../sema/analyses/lowering-stamps/abi.md`](../../sema/analyses/lowering-stamps/abi.md) — the `nonnull` / `readonly` / `writeonly` / `nocapture` classifications sema decides and this page transcribes
-
-## Uncabled / Unwired
-
-| Page says | Code does | Kind | Evidence |
-|---|---|---|---|
-| `returns_fresh_alloc` is concluded by `hir_passes::memory::drop_insertion` (`driver.rs`) | the only `drop_insertion` write of `set_returns_fresh_alloc(stamp)` sits in `program/program_facts.rs`; `driver.rs` makes no call to the write door | stale | `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/program/program_facts.rs` (`set_returns_fresh_alloc`); `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/driver.rs` |

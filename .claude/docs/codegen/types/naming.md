@@ -48,7 +48,7 @@ All in `member_keys.rs`.
 | `impl_method_fn(trait, method, block_idx)` | `("Show", "hash", 0)` | `"Show$impl$hash$0"` | HIR key for an impl-block method; read by `type_def::TraitImplLowering` and `bound_dispatch::Retargeter` |
 | `trait_box_class(trait, prim)` | `("Doubler", "i32")` | `"__box$Doubler$i32"` | Class boxing a primitive or value type for a trait slot (field `TRAIT_BOX_FIELD` = `"value"`) |
 | `trait_box_shim(box, method)` | `("__box$Doubler$i32", "double")` | `"__box$Doubler$i32$unbox$double"` | Unbox shim for one contract method |
-| `trait_call(trait, method)` | `("Widget", "measure")` | `"__axle_trait_call$Widget$measure"` | The one function dispatching a trait method for every call site |
+| `trait_call(trait, method)` | `("Widget", "measure")` | `"__axle_trait_call$Widget$measure"` | The one function dispatching a trait method for every non-applied call site; a trait application, a generic trait used bare and the stdlib build keep the inline switch |
 | `trait_call_parts(symbol)` | the name above | `Some(("Widget", "measure"))` | Reads a `trait_call` name back, so a diagnostic names the call as written |
 | `trait_destroy(trait)` | `"Widget"` | `"__axle_trait_destroy$Widget"` | The function releasing a trait-typed value |
 | `value_copy_fn(type, slot)` | `("Buf", 41)` | `"__copy$Buf$41"` | Function `copy a` calls for a struct |
@@ -141,9 +141,3 @@ The rule that a name is not an identity is a gate, though. `axle_internal_lint`'
 | A hand-built mangled name is caught only in review, not by a gate | Review-only | A confinement row in `crates/7-dev/axle_internal_lint/src/passes/confine/table.rs` for the `::__ctor` and `$`-joined spellings outside `axle_hir::naming` |
 | The `"::__ctor"` literal is checked by a manual `grep`, not by a watchdog | Manual check | A `tools/watchdogs/check_*.sh` gate with a fixture that must be rejected |
 | `ctor_of` and `ctor_of_indexed` have no separate gate that a constructor key is built only through them | Covered by unit tests in `naming.rs` | A confinement row over the constructor key spelling |
-
-## Uncabled / Unwired
-
-| Page says | Code does | Kind | Evidence |
-|---|---|---|---|
-| `trait_call(trait, method)` is "the one function dispatching a trait method for every call site" | Only non-applied sites reach it; a trait application (`Source<i32>`), a generic trait used bare and the stdlib build keep the inline switch | contradiction | `.claude/docs/codegen/pipeline/dispatch/routing.md` (`shared_trait_call` section, other page); `crates/2-sema/axle_sema/src/hir_passes/dispatch/shared_trait_call.rs` (`is_dispatchable`) |
