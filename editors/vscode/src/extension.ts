@@ -33,8 +33,35 @@ import { registerTasks } from "./tasks";
 import { createStatusBar, isServerOlder, StatusBarHandle } from "./statusBar";
 
 let client: LanguageClient | undefined;
+let fileWatcher: vscode.FileSystemWatcher | undefined;
 let outputChannel: vscode.OutputChannel | undefined;
 let statusBar: StatusBarHandle | undefined;
+
+// Start, stop and restart run one at a time. Two of them overlapping (a failed
+// start, then the configuration change it triggers, then a manual restart)
+// leave a client the variable above no longer names: it stays alive and every
+// provider (hover, inlay hints, code lens) answers twice.
+let lifecycle: Promise<void> = Promise.resolve();
+let pendingRestart: Promise<void> | undefined;
+
+function enqueueLifecycle(operation: () => Promise<void>): Promise<void> {
+    const run = lifecycle.then(operation);
+    lifecycle = run.catch(() => undefined);
+    return run;
+}
+
+// A restart asked for while another is still waiting is that same restart.
+function restartClient(context: vscode.ExtensionContext): Promise<void> {
+    if (pendingRestart) {
+        return pendingRestart;
+    }
+    pendingRestart = enqueueLifecycle(async () => {
+        pendingRestart = undefined;
+        await stopClient();
+        await startClient(context);
+    });
+    return pendingRestart;
+}
 
 export async function activate(context: vscode.ExtensionContext): Promise<void> {
     outputChannel = vscode.window.createOutputChannel("Axle Language Server");
@@ -43,8 +70,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     context.subscriptions.push(
         vscode.commands.registerCommand("axle.restartServer", async () => {
             outputChannel?.appendLine("[axle] restart requested");
-            await stopClient();
-            await startClient(context);
+            await restartClient(context);
         }),
     );
 
@@ -90,8 +116,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
                 event.affectsConfiguration("axle.trace.server")
             ) {
                 outputChannel?.appendLine("[axle] config changed → restarting server");
-                await stopClient();
-                await startClient(context);
+                await restartClient(context);
             }
             // Inlay-hints / completion filters are read at request
             // time by the middleware — no restart needed.
@@ -102,14 +127,16 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         registerTasks(context);
     }
 
-    await startClient(context);
+    await restartClient(context);
 }
 
 export async function deactivate(): Promise<void> {
-    await stopClient();
+    await enqueueLifecycle(stopClient);
 }
 
 async function startClient(context: vscode.ExtensionContext): Promise<void> {
+    // Never two clients: whatever is still running goes before a new one starts.
+    await stopClient();
     const config = getConfig();
     const configuredPath = config.get<string>("server.path", "axle-lsp").trim();
     const extraArgs = config.get<string[]>("server.extraArgs", []);
@@ -134,10 +161,11 @@ async function startClient(context: vscode.ExtensionContext): Promise<void> {
         },
     };
 
+    fileWatcher = vscode.workspace.createFileSystemWatcher("**/*.axle");
     const clientOptions: LanguageClientOptions = {
         documentSelector: [{ scheme: "file", language: "axle" }],
         synchronize: {
-            fileEvents: vscode.workspace.createFileSystemWatcher("**/*.axle"),
+            fileEvents: fileWatcher,
         },
         outputChannel,
         traceOutputChannel: outputChannel,
@@ -236,14 +264,21 @@ async function startClient(context: vscode.ExtensionContext): Promise<void> {
         statusBar = createStatusBar(context, client, extensionVersion);
     }
 
+    // The two prompts below can end in a restart, which waits for this very
+    // operation to finish: they run detached, never awaited from here.
     try {
         await client.start();
         outputChannel?.appendLine("[axle] server started");
-        await maybeWarnStaleServer(context, client, extensionVersion);
+        const started = client;
+        void maybeWarnStaleServer(context, started, extensionVersion).catch(
+            (err) => outputChannel?.appendLine(`[axle] stale-server check: ${err}`),
+        );
     } catch (err) {
         outputChannel?.appendLine(`[axle] failed to start server: ${err}`);
-        await reportStartupFailure(resolved.display, err);
         client = undefined;
+        void reportStartupFailure(resolved.display, err).catch((reportErr) =>
+            outputChannel?.appendLine(`[axle] startup report: ${reportErr}`),
+        );
     }
 }
 
@@ -255,6 +290,8 @@ function extensionVersionOf(context: vscode.ExtensionContext): string {
 }
 
 async function stopClient(): Promise<void> {
+    fileWatcher?.dispose();
+    fileWatcher = undefined;
     if (!client) {
         return;
     }
