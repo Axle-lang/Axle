@@ -2,8 +2,10 @@ import js from '@eslint/js';
 import svelte from 'eslint-plugin-svelte';
 import globals from 'globals';
 import prettier from 'eslint-config-prettier';
+import tseslint from 'typescript-eslint';
 
-// Shared flat config for the whole workspace (the landing + docs apps).
+// Shared flat config for the whole workspace (the landing + docs apps and tools/).
+// This file stays JavaScript: a .ts config would sit outside every tsconfig.json.
 export default [
   {
     ignores: [
@@ -34,6 +36,43 @@ export default [
       // Links go through our own cross-domain route() helper, not SvelteKit's resolve().
       'svelte/no-navigation-without-resolve': 'off',
       'no-unused-vars': ['error', { argsIgnorePattern: '^_', varsIgnorePattern: '^_' }]
+    }
+  },
+  // TypeScript: .ts files are parsed and type-checked against the nearest
+  // tsconfig.json (apps/*, tools/); .svelte scripts with lang="ts" use the
+  // same parser through svelte-eslint-parser.
+  tseslint.configs.eslintRecommended,
+  ...tseslint.configs.recommendedTypeCheckedOnly.map((config) => ({
+    ...config,
+    files: ['**/*.ts']
+  })),
+  {
+    files: ['**/*.ts'],
+    languageOptions: {
+      parser: tseslint.parser,
+      parserOptions: { projectService: true, tsconfigRootDir: import.meta.dirname }
+    }
+  },
+  {
+    files: ['**/*.svelte'],
+    languageOptions: {
+      parserOptions: {
+        parser: tseslint.parser,
+        projectService: true,
+        extraFileExtensions: ['.svelte'],
+        tsconfigRootDir: import.meta.dirname
+      }
+    }
+  },
+  {
+    files: ['**/*.ts', '**/*.svelte'],
+    plugins: { '@typescript-eslint': tseslint.plugin },
+    rules: {
+      'no-unused-vars': 'off',
+      '@typescript-eslint/no-unused-vars': [
+        'error',
+        { argsIgnorePattern: '^_', varsIgnorePattern: '^_' }
+      ]
     }
   }
 ];

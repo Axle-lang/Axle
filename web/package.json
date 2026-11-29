@@ -5,24 +5,28 @@
   "scripts": {
     "dev:landing": "pnpm --filter landing dev",
     "dev:docs": "pnpm --filter docs dev",
-    "gen:version": "node tools/gen-version.mjs",
-    "gen:reference": "node tools/gen-reference.mjs",
-    "gen:nav": "node tools/gen-nav.mjs",
-    "gen:docs": "node tools/gen-docs.mjs",
-    "gen:bench": "node tools/gen-bench.mjs",
+    "gen:version": "node tools/gen-version.ts",
+    "gen:reference": "node tools/gen-reference.ts",
+    "gen:nav": "node tools/gen-nav.ts",
+    "gen:docs": "node tools/gen-docs.ts",
+    "gen:bench": "node tools/gen-bench.ts",
     "gen": "pnpm gen:version && pnpm gen:reference && pnpm gen:nav && pnpm gen:docs",
     "prebuild": "pnpm gen:version && pnpm gen:nav && pnpm gen:docs",
     "build": "pnpm -r build",
     "format": "prettier --write .",
-    "lint": "prettier --check . && eslint ."
+    "lint": "prettier --check . && eslint .",
+    "check": "pnpm -r check"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
+    "@types/node": "^24.0.0",
     "eslint": "^10.5.0",
     "eslint-config-prettier": "^10.1.8",
     "eslint-plugin-svelte": "^3.19.0",
     "globals": "^17.6.0",
     "prettier": "^3.8.4",
-    "prettier-plugin-svelte": "^4.1.1"
+    "prettier-plugin-svelte": "^4.1.1",
+    "typescript": "^5.9.0",
+    "typescript-eslint": "^8.40.0"
   }
 }

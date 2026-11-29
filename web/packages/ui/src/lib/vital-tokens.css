@@ -1,0 +1,62 @@
+/* =============================================================
+   Vital tokens on Axle values.
+   The vital-ui components adopted by @axle/ui write vital's semantic
+   utilities (`bg-primary-600`, `rounded-control`, `h-control-md`…). This
+   file defines those names with Axle's own values, so a vital component
+   renders in Axle's colours, radii, heights and shadows in both themes.
+   Colours point at Axle's variables (app.css), so they switch under
+   `.dark` / `[data-theme='dark']` without a second palette here.
+   Only the names the adopted components use are defined; a role is
+   added here in the change that adopts a component using it.
+   Import once, after `tailwindcss`, from app.css.
+   ============================================================= */
+
+/* Only the vital components listed in packages/ui/README.md are scanned. */
+@source '../../node_modules/@mirabelle-labs/vital-ui/dist/components/button/Button';
+@source '../../node_modules/@mirabelle-labs/vital-ui/dist/components/button/IconButton';
+@source '../../node_modules/@mirabelle-labs/vital-ui/dist/components/badge/Badge';
+@source '../../node_modules/@mirabelle-labs/vital-ui/dist/components/badge/Tag';
+@source '../../node_modules/@mirabelle-labs/vital-ui/dist/components/misc/Kbd';
+@source '../../node_modules/@mirabelle-labs/vital-ui/dist/components/typography/Code';
+@source '../../node_modules/@mirabelle-labs/vital-ui/dist/components/typography/Heading';
+@source '../../node_modules/@mirabelle-labs/vital-ui/dist/components/surface/Card';
+@source '../../node_modules/@mirabelle-labs/vital-ui/dist/components/data/Table';
+@source '../../node_modules/@mirabelle-labs/vital-ui/dist/components/layout/Section';
+@source '../../node_modules/@mirabelle-labs/vital-ui/dist/components/editorial/Eyebrow';
+
+@theme inline {
+  /* Colour: vital's accent ramp is Axle's accent; its tints are Axle's accent-soft. */
+  --color-primary-500: var(--accent);
+  --color-primary-600: var(--accent);
+  --color-primary-700: var(--accent);
+  --color-primary-800: var(--accent);
+  --color-primary-fg: var(--accent);
+  --color-primary-soft: var(--accent-soft);
+  --color-primary-soft-hover: var(--accent-soft);
+  --color-primary-soft-fg: var(--accent);
+  /* Neutral tag: no fill, muted ink (Axle's Badge). */
+  --color-neutral-soft: transparent;
+  --color-neutral-soft-fg: var(--muted);
+  --color-fg-muted: var(--muted);
+  --color-fg-subtle: var(--faint);
+  --color-line-strong: var(--line);
+  --color-surface-2: var(--surface2);
+  --color-surface-hover: var(--surface2);
+
+  /* Radius: Axle's Button and Card radii; the inline role is the pill Axle's Badge uses. */
+  --radius-control: 0.5rem;
+  --radius-surface: 0.75rem;
+  --radius-inline: 9999px;
+
+  /* Spacing: the named steps Axle's markup uses, and the Button control height. */
+  --spacing-4xs: 0.125rem;
+  --spacing-xs: 0.75rem;
+  --spacing-control-sm: 2.25rem;
+  --spacing-control-md: 2.75rem;
+
+  /* Type: the eyebrow size, 12px with no line-height of its own. */
+  --text-2xs: 0.75rem;
+
+  /* Elevation: Axle has no raised shadow on these components. */
+  --shadow-raised: 0 0 #0000;
+}

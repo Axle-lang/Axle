@@ -1,0 +1,342 @@
+/* =============================================================
+   Axle — Design System (Tailwind v4)
+   Single source of truth for tokens, fonts and primitives.
+   Import once in your app entry:  @import "./app.css";
+   Works in mdbook (drop into theme/) and SvelteKit (src/app.css).
+   ============================================================= */
+
+@import 'tailwindcss';
+@import './vital-tokens.css';
+
+/* Dark mode is class-based: add `dark` on <html> (or any ancestor).
+   `data-theme="dark"` (vital-ui's convention) selects the same palette. */
+@custom-variant dark (&:where(.dark, .dark *, [data-theme='dark'], [data-theme='dark'] *));
+
+/* -------------------------------------------------------------
+   1. Fonts
+   Self-host for production; the CDN links below are a quick start.
+   ------------------------------------------------------------- */
+
+/* -------------------------------------------------------------
+   2. Raw token values (light is the default theme)
+   Edit these to retheme the whole system.
+   ------------------------------------------------------------- */
+:root {
+  /* Surfaces */
+  --canvas: #ffffff;
+  --surface: #faf9f7;
+  --surface2: #f1efea;
+  /* Text */
+  --fg: #15171c;
+  --muted: #5b626d;
+  --faint: #8b919c;
+  /* Lines & accent */
+  --line: #e9e6e0;
+  --accent: #ff5a1f;
+  --accent-soft: #fff1ea;
+  --ink-soft: #c2774a; /* handwritten annotation tone */
+  /* Code surface */
+  --code-strong: #0d1117;
+
+  /* Syntax (light) */
+  --sx-kw: #9333ea;
+  --sx-ty: #0e7490;
+  --sx-fn: #1d4ed8;
+  --sx-str: #15803d;
+  --sx-num: #b45309;
+  --sx-com: #9aa1ac;
+  --sx-p: #6b7280;
+}
+
+.dark,
+[data-theme='dark'] {
+  --canvas: #0b0d11;
+  --surface: #0f1217;
+  --surface2: #161a21;
+  --fg: #e6e9ee;
+  --muted: #9aa2ae;
+  --faint: #69727f;
+  --line: #222831;
+  --accent: #ff6a33;
+  --accent-soft: #2a160d;
+  --ink-soft: #e0a071;
+  --code-strong: #080a0e;
+
+  --sx-kw: #c792ea;
+  --sx-ty: #5ccfe6;
+  --sx-fn: #82aaff;
+  --sx-str: #c3e88d;
+  --sx-num: #f78c6c;
+  --sx-com: #5c6675;
+  --sx-p: #8b94a3;
+}
+
+/* Code blocks always render on the dark surface, regardless of theme.
+   Add `.dark-code` to a code container to get the dark syntax palette. */
+.dark-code {
+  --sx-kw: #c792ea;
+  --sx-ty: #5ccfe6;
+  --sx-fn: #82aaff;
+  --sx-str: #c3e88d;
+  --sx-num: #f78c6c;
+  --sx-com: #6b7587;
+  --sx-p: #8b94a3;
+}
+
+/* -------------------------------------------------------------
+   3. Expose tokens to Tailwind utilities
+   Enables bg-canvas, text-fg, border-line, text-accent,
+   font-sans, font-mono, etc. — everywhere.
+   ------------------------------------------------------------- */
+@theme inline {
+  --color-canvas: var(--canvas);
+  --color-surface: var(--surface);
+  --color-surface2: var(--surface2);
+  --color-fg: var(--fg);
+  --color-muted: var(--muted);
+  --color-faint: var(--faint);
+  --color-line: var(--line);
+  --color-accent: var(--accent);
+  --color-accent-soft: var(--accent-soft);
+  --color-ink-soft: var(--ink-soft);
+  --color-codebg: var(--code-strong);
+
+  --font-sans: 'Geist', ui-sans-serif, system-ui, sans-serif;
+  --font-mono: 'Geist Mono', ui-monospace, SFMono-Regular, monospace;
+  --font-hand: 'Caveat', cursive;
+
+  /* Type scale used across docs + landing */
+  --text-display: clamp(36px, 5.2vw, 58px); /* hero h1 */
+  --text-h1: 34px; /* page title */
+  --text-h2: 22px; /* section */
+  --text-h3: 18px;
+  --text-body: 16px;
+  --text-sm: 13.5px;
+
+  /* Radii */
+  --radius-card: 12px; /* rounded-xl cards */
+  --radius-md: 8px;
+
+  /* Shadows */
+  --shadow-card: 0 1px 3px rgb(0 0 0 / 0.06);
+  --shadow-pop: 0 10px 30px rgb(0 0 0 / 0.12);
+}
+
+/* -------------------------------------------------------------
+   4. Base resets
+   ------------------------------------------------------------- */
+@layer base {
+  html,
+  body {
+    margin: 0;
+    padding: 0;
+  }
+  body {
+    font-family: var(--font-sans);
+    background: var(--canvas);
+    color: var(--fg);
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+  ::selection {
+    background: var(--accent);
+    color: #fff;
+  }
+}
+
+/* -------------------------------------------------------------
+   5. Component primitives
+   Reusable classes the Svelte components (and mdbook) lean on.
+   ------------------------------------------------------------- */
+@layer components {
+  /* Thin scrollbar used on code/overflow areas */
+  .axle-scroll::-webkit-scrollbar {
+    width: 9px;
+    height: 9px;
+  }
+  .axle-scroll::-webkit-scrollbar-thumb {
+    background: var(--line);
+    border-radius: 9px;
+  }
+  .axle-scroll::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  /* Syntax highlight token colors (pair with a tokenizer that
+     emits .t-kw / .t-ty / .t-fn / .t-str / .t-num / .t-com / .t-p) */
+  .t-kw {
+    color: var(--sx-kw);
+    font-weight: 500;
+  }
+  .t-ty {
+    color: var(--sx-ty);
+  }
+  .t-fn {
+    color: var(--sx-fn);
+  }
+  .t-str {
+    color: var(--sx-str);
+  }
+  .t-num {
+    color: var(--sx-num);
+  }
+  .t-com {
+    color: var(--sx-com);
+    font-style: italic;
+  }
+  .t-p {
+    color: var(--sx-p);
+  }
+  .dark-code pre code {
+    color: #c3cad6;
+  }
+
+  /* Handwritten annotation + thin hand-drawn underline */
+  .ink {
+    font-family: var(--font-hand);
+    color: var(--accent);
+    line-height: 1;
+  }
+  .note {
+    font-family: var(--font-hand);
+    color: var(--ink-soft);
+    line-height: 1.4;
+  }
+  .uline {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 10' preserveAspectRatio='none'%3E%3Cpath d='M2 6 C 22 2, 42 9, 62 5 S 102 2, 118 6' fill='none' stroke='%23c2774a' stroke-width='2.2' stroke-linecap='round'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: 0 100%;
+    background-size: 100% 0.34em;
+    padding-bottom: 0.16em;
+  }
+  .dark .uline,
+  [data-theme='dark'] .uline {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 10' preserveAspectRatio='none'%3E%3Cpath d='M2 6 C 22 2, 42 9, 62 5 S 102 2, 118 6' fill='none' stroke='%23e0a071' stroke-width='2.2' stroke-linecap='round'/%3E%3C/svg%3E");
+  }
+
+  /* Marker swipe highlight (used on the hero word) */
+  .mark {
+    background: linear-gradient(120deg, var(--accent-soft) 0%, var(--accent-soft) 100%);
+    background-repeat: no-repeat;
+    background-position: 0 88%;
+    background-size: 100% 38%;
+    border-radius: 1px;
+  }
+  .dark .mark,
+  [data-theme='dark'] .mark {
+    background-image: linear-gradient(
+      120deg,
+      color-mix(in oklch, var(--accent) 32%, transparent) 0%,
+      color-mix(in oklch, var(--accent) 32%, transparent) 100%
+    );
+  }
+
+  /* --- Buttons --- */
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+    height: 2.75rem;
+    padding-inline: 1.25rem;
+    border-radius: var(--radius-md);
+    font-size: 14px;
+    font-weight: 500;
+    cursor: pointer;
+    transition:
+      opacity 0.15s,
+      background-color 0.15s,
+      border-color 0.15s;
+  }
+  .btn-primary {
+    background: var(--accent);
+    color: #fff;
+  }
+  .btn-primary:hover {
+    opacity: 0.9;
+  }
+  .btn-secondary {
+    background: var(--canvas);
+    color: var(--fg);
+    border: 1px solid var(--line);
+  }
+  .btn-secondary:hover {
+    background: var(--surface);
+  }
+
+  /* --- Card --- */
+  .card {
+    background: var(--canvas);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-card);
+  }
+  .card-muted {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-card);
+  }
+
+  /* --- Inline code chip --- */
+  .code-chip {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    border: 1px solid var(--line);
+    background: var(--surface);
+    color: var(--muted);
+    border-radius: var(--radius-md);
+    padding: 0.25rem 0.5rem;
+  }
+
+  /* --- Callout (info/note banner) --- */
+  .callout {
+    display: flex;
+    gap: 0.75rem;
+    border-left: 2px solid var(--accent);
+    background: var(--accent-soft);
+    border-radius: var(--radius-card);
+    padding: 1rem 1.25rem;
+  }
+
+  /* --- Eyebrow / kicker label --- */
+  .eyebrow {
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--accent);
+  }
+}
+
+/* -------------------------------------------------------------
+   6. Keyframes
+   ------------------------------------------------------------- */
+@keyframes axle-blink {
+  0%,
+  49% {
+    opacity: 1;
+  }
+  50%,
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes axle-deck-in {
+  0% {
+    opacity: 0.4;
+    transform: translateY(6px);
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes axle-prog {
+  0% {
+    width: 0;
+  }
+  100% {
+    width: 100%;
+  }
+}
+.cursor-blink {
+  animation: axle-blink 1.05s steps(1) infinite;
+}
