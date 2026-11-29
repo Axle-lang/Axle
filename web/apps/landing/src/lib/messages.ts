@@ -36,7 +36,18 @@ const messages = {
       // numbers — never fabricated values standing in for measurements.
       pendingTitle: 'Benchmarks for {version} — pending',
       pendingBody:
-        'Numbers appear here only once axle bench has actually run in CI. Nothing on this page is hand-written.'
+        'Numbers appear here only once axle bench has actually run in CI. Nothing on this page is hand-written.',
+      // One page per category, each prerendered so its tables are plain HTML.
+      categorySeoTitle: '{category} benchmarks',
+      categorySeoDesc:
+        'Axle {category} benchmarks against C++ and Rust: {count} programs ({programs}) with run time, peak RAM and binary size, and the source of each.',
+      categoryTitle: '{category} benchmarks',
+      categoryLead:
+        '{count} programs measured with axle bench: {programs}. Run time, peak RAM at compile and run, and binary size, with the exact source for each language.',
+      categoriesHeading: 'Categories',
+      programsCount: '{count} programs',
+      allCategories: 'All benchmark categories',
+      otherCategories: 'Other benchmark categories'
     },
     download: {
       seoTitle: 'Download',

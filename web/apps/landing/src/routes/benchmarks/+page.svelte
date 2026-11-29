@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { PageProps } from './$types';
-  import { BenchExplorer, Seo, Eyebrow } from '@axle/ui';
+  import { Seo, Eyebrow } from '@axle/ui';
+  import { categoryEntries } from '$lib/benchmarkCategories';
   import Shell from '$lib/components/Shell.svelte';
   import { K } from '$lib/messages';
   import { version as siteVersion } from '$lib/site';
@@ -13,11 +14,9 @@
   // version so the badge still reads "for vX.Y.Z".
   const benchVersion = data.benchmarks.version ? `v${data.benchmarks.version}` : siteVersion;
 
-  // A lateral category nav replaces the long scroll: pick a category and
-  // only its table renders, fed to BenchExplorer as a single-category slice
-  // (the same shape the landing teaser uses).
-  const categories = data.benchmarks.categories ?? [];
-  let selected = $state(0);
+  // One prerendered page per category: the index only links to them, so a
+  // crawler follows plain anchors instead of a client-side tab switch.
+  const categories = $derived(categoryEntries(data.benchmarks));
 </script>
 
 <Seo title={$t(K.page.benchmarks.seoTitle)} description={$t(K.page.benchmarks.seoDesc)} />
@@ -46,38 +45,27 @@
         <p class="mb-4 text-[13px] font-medium text-faint">
           {$t(K.page.benchmarks.runFor, { values: { version: benchVersion } })}
         </p>
-        <div class="flex flex-col gap-6 md:flex-row md:gap-8">
-          <nav
-            class="md:sticky md:top-24 md:w-52 md:shrink-0 md:self-start"
-            aria-label={$t(K.page.benchmarks.eyebrow)}
-          >
-            <ul class="flex flex-wrap gap-1.5 md:flex-col">
-              {#each categories as cat, i}
-                <li>
-                  <button
-                    type="button"
-                    aria-current={selected === i ? 'page' : undefined}
-                    onclick={() => (selected = i)}
-                    class={selected === i
-                      ? 'w-full rounded-md border border-accent/40 bg-accent/10 px-3 py-2 text-left text-[13px] font-medium text-accent transition-colors'
-                      : 'w-full rounded-md border border-line bg-surface px-3 py-2 text-left text-[13px] text-muted transition-colors hover:text-fg'}
-                  >
-                    {cat.name}
-                  </button>
-                </li>
-              {/each}
-            </ul>
-          </nav>
-          <div class="min-w-0 flex-1">
-            {#if categories[selected]}
-              {#key selected}
-                <BenchExplorer
-                  data={{ metrics: data.benchmarks.metrics, categories: [categories[selected]] }}
-                />
-              {/key}
-            {/if}
-          </div>
-        </div>
+        <h2 class="sr-only">{$t(K.page.benchmarks.categoriesHeading)}</h2>
+        <ul class="grid gap-4 sm:grid-cols-2">
+          {#each categories as { slug, category }}
+            <li>
+              <a
+                href={`/benchmarks/${slug}`}
+                class="block h-full rounded-lg border border-line bg-surface p-5 transition-colors hover:border-accent/40"
+              >
+                <h3 class="text-[16px] font-semibold">{category.name}</h3>
+                <p class="mt-1 text-[12px] font-medium text-faint">
+                  {$t(K.page.benchmarks.programsCount, {
+                    values: { count: category.programs.length }
+                  })}
+                </p>
+                <p class="mt-3 text-[13px] leading-relaxed text-muted">
+                  {category.programs.map((program) => program.name).join(' · ')}
+                </p>
+              </a>
+            </li>
+          {/each}
+        </ul>
       {/if}
     </div>
   </section>
