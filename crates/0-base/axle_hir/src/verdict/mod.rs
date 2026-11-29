@@ -65,7 +65,7 @@ mod writes;
 
 pub use abandoned::AbandonedBlockRelease;
 pub use abi::{PointerNullability, SelfAbiKind};
-pub use arith::ArithExactness;
+pub use arith::{ArithFit, ArithOverflow, OverflowSafety, PlainOverflow};
 pub use class::{ClassOrigin, DtorOrigin, Finalization, RttiLayout};
 pub use confinement::FrameConfinement;
 pub use ctor::CtorDisposition;

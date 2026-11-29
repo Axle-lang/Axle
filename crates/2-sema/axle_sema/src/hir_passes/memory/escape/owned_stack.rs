@@ -250,6 +250,7 @@ mod tests {
             sp(),
             wrap_owned_ty(),
             HirExprKind::Compound(HirCompoundExpr {
+                exactness: Default::default(),
                 op: CompoundOp::Arith(ArithOp::Add),
                 target,
                 value: Box::new(alloc(child_id, WRAP, false, CtorDisposition::Invoked)),

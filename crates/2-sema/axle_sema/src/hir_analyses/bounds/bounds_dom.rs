@@ -1070,6 +1070,7 @@ mod tests {
         expr_stmt(node(
             HirType::I32,
             HirExprKind::IncDec(HirIncDecExpr {
+                exactness: Default::default(),
                 target: HirLValue::Local(LocalId::new(l)),
                 op: IncDecOp::PostInc,
             }),
@@ -1081,6 +1082,7 @@ mod tests {
         expr_stmt(node(
             HirType::I32,
             HirExprKind::Compound(HirCompoundExpr {
+                exactness: Default::default(),
                 op: CompoundOp::Arith(ArithOp::Add),
                 target: HirLValue::Local(LocalId::new(l)),
                 value: Box::new(value),
@@ -1095,6 +1097,7 @@ mod tests {
         expr_stmt(node(
             HirType::I32,
             HirExprKind::Compound(HirCompoundExpr {
+                exactness: Default::default(),
                 op: CompoundOp::Arith(ArithOp::Add),
                 target: HirLValue::Index {
                     receiver: Box::new(recv),

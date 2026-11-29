@@ -126,6 +126,7 @@ mod tests {
             HirExprKind::Unary(HirUnaryExpr {
                 op: UnaryOp::Neg,
                 operand: Box::new(lit(1.0)),
+                exactness: Default::default(),
             }),
         );
         let mut e = arith(negated, lit(3.0));

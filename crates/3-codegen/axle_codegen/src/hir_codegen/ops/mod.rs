@@ -21,6 +21,7 @@ mod div_guard;
 mod float_intrinsic;
 mod guard_msg;
 mod magic_div;
+pub(in crate::hir_codegen) mod overflow;
 mod vector_div_guard;
 mod vector_math;
 
@@ -32,11 +33,12 @@ pub(in crate::hir_codegen) use bit_vector::{bit_vector, complement_vector, Vecto
 pub(in crate::hir_codegen) use cmp::cmp;
 pub(in crate::hir_codegen) use div_guard::{DivGuardClauses, DivPlan};
 pub(in crate::hir_codegen) use float_intrinsic::lower as lower_float_intrinsic;
+pub(in crate::hir_codegen) use overflow::{lower_int, CheckedOp, IntOperands, OverflowPlan};
 pub(in crate::hir_codegen) use vector_math::{
     lower as lower_vector_math, offered as offered_vector_math,
 };
 
-use axle_hir::{BitOp, HirBitBinary, HirType, HirUnaryExpr, UnaryOp};
+use axle_hir::{BitOp, HirBitBinary, HirType, HirUnaryExpr, OverflowSafety, UnaryOp};
 
 use axle_codegen_kernel::compare::{IntCmp, Signedness};
 use axle_codegen_kernel::downcast;
@@ -48,7 +50,7 @@ use crate::labels;
 
 /// The two integer operands of a bitwise op.
 #[derive(Clone, Copy)]
-struct IntOperands<'ctx> {
+struct BitOperands<'ctx> {
     lhs: Int<'ctx>,
     rhs: Int<'ctx>,
 }
@@ -88,18 +90,18 @@ pub(in crate::hir_codegen) fn bit<'ctx, 'hir>(
     }
     let l = cg.lower_int(&b.lhs)?;
     let r = cg.lower_int(&b.rhs)?;
-    let operands = IntOperands { lhs: l, rhs: r };
+    let operands = BitOperands { lhs: l, rhs: r };
     Ok(match b.op {
         BitOp::And => {
-            let IntOperands { lhs, rhs } = reconcile_bitop_widths(cg.ir(), operands, reading)?;
+            let BitOperands { lhs, rhs } = reconcile_bitop_widths(cg.ir(), operands, reading)?;
             cg.ir().and(lhs, rhs, labels::LL_AND)?.into()
         }
         BitOp::Or => {
-            let IntOperands { lhs, rhs } = reconcile_bitop_widths(cg.ir(), operands, reading)?;
+            let BitOperands { lhs, rhs } = reconcile_bitop_widths(cg.ir(), operands, reading)?;
             cg.ir().or(lhs, rhs, labels::LL_OR)?.into()
         }
         BitOp::Xor => {
-            let IntOperands { lhs, rhs } = reconcile_bitop_widths(cg.ir(), operands, reading)?;
+            let BitOperands { lhs, rhs } = reconcile_bitop_widths(cg.ir(), operands, reading)?;
             cg.ir().xor(lhs, rhs, labels::LL_XOR)?.into()
         }
         BitOp::Shl => {
@@ -138,10 +140,10 @@ pub(in crate::hir_codegen) fn bit<'ctx, 'hir>(
 /// would set all 32 high bits of the `i64`, and `&` would keep them).
 fn reconcile_bitop_widths<'ctx>(
     fb: FnBuilder<'ctx, '_>,
-    operands: IntOperands<'ctx>,
+    operands: BitOperands<'ctx>,
     reading: Signedness,
-) -> Result<IntOperands<'ctx>, CodegenError> {
-    let IntOperands { lhs: l, rhs: r } = operands;
+) -> Result<BitOperands<'ctx>, CodegenError> {
+    let BitOperands { lhs: l, rhs: r } = operands;
     let lhs_bits = l.bits();
     let rhs_bits = r.bits();
     if lhs_bits == rhs_bits {
@@ -157,9 +159,9 @@ fn reconcile_bitop_widths<'ctx>(
         Signedness::Unsigned => fb.int_z_extend(narrow, wide_ty, label)?,
     };
     if lhs_bits < rhs_bits {
-        Ok(IntOperands { lhs: ext, rhs: r })
+        Ok(BitOperands { lhs: ext, rhs: r })
     } else {
-        Ok(IntOperands { lhs: l, rhs: ext })
+        Ok(BitOperands { lhs: l, rhs: ext })
     }
 }
 
@@ -169,9 +171,9 @@ fn reconcile_bitop_widths<'ctx>(
 /// the LLVM langref anyway.
 fn match_shift_width<'ctx>(
     fb: FnBuilder<'ctx, '_>,
-    operands: IntOperands<'ctx>,
+    operands: BitOperands<'ctx>,
 ) -> Result<Int<'ctx>, CodegenError> {
-    let IntOperands { lhs: l, rhs: r } = operands;
+    let BitOperands { lhs: l, rhs: r } = operands;
     let lhs_bits = l.bits();
     let rhs_bits = r.bits();
     if lhs_bits == rhs_bits {
@@ -194,7 +196,7 @@ pub(in crate::hir_codegen) fn unary<'ctx, 'hir>(
 ) -> Result<Value<'ctx>, CodegenError> {
     let v = cg.lower_expr(&unary.operand)?;
     match unary.op {
-        UnaryOp::Neg => lower_neg(cg, v, result_ty),
+        UnaryOp::Neg => lower_neg(cg, v, result_ty, unary.exactness),
         UnaryOp::LogicalNot => lower_logical_not(cg, v),
         UnaryOp::BitNot if matches!(result_ty, HirType::Vec { .. }) => complement_vector(cg, v),
         UnaryOp::BitNot => Ok(cg
@@ -208,11 +210,12 @@ pub(in crate::hir_codegen) fn unary<'ctx, 'hir>(
 }
 
 /// `-x`: float `fneg` (carrying the function's fast-math flags) or integer
-/// two's-complement `neg`.
+/// two's-complement `neg`, as the node's `exactness` says.
 fn lower_neg<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     v: Value<'ctx>,
     result_ty: &HirType,
+    exactness: OverflowSafety,
 ) -> Result<Value<'ctx>, CodegenError> {
     if result_ty.is_float() {
         let fneg = cg.ir().float_neg(
@@ -222,13 +225,20 @@ fn lower_neg<'ctx, 'hir>(
         optimization::fast_math::apply_to_float(fneg, cg.current_fp_mode());
         return Ok(fneg.into());
     }
-    Ok(cg
-        .ir()
-        .int_neg(
-            downcast::expect_int(v, "integer negation operand is an integer")?,
-            labels::LL_NEG,
-        )?
-        .into())
+    // `-x` is `0 - x`, and the exact result of that leaves the width only at the
+    // minimum of a signed type (or for any non-zero unsigned operand): the node
+    // keeps its check unless sema stamped the operand above that minimum.
+    let operand = downcast::expect_int(v, "integer negation operand is an integer")?;
+    let plan = OverflowPlan {
+        op: CheckedOp::Neg,
+        safety: exactness,
+        signedness: result_ty.scalar_signedness(),
+    };
+    let negated = IntOperands {
+        lhs: operand.repr().const_zero(),
+        rhs: operand,
+    };
+    Ok(overflow::lower_int(cg, plan, negated)?.into())
 }
 
 /// `!x` on a bool. Peephole: `!(trunc i8 → i1)`, the shape indexing a `bool[N]`

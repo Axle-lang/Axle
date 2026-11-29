@@ -322,16 +322,20 @@ Two things, both written by `loop_bounds_hoist::groups::flip`:
 
 The precheck proves the formed value lies in `[0, L)`, but its argument is modular:
 the value equals the true one *modulo* the width, so a wrapped sum can land in range
-(`-120 - 20` is `116` in 8 bits) and the range alone licenses no flag. The operands'
-signs do.
+(`-120 - 20` is `116` in 8 bits) and the range alone licenses no verdict. The operands'
+signs do, for a signed type only: an unsigned sum that wrapped (`254 + 3` is `1` in 8 bits)
+lands in the covered range with both operands `≥ 0`, so no sign argument reaches it. The
+verdict is `ArithFit::Proven` or `ProvenBothWays` on the node's `OverflowSafety`
+([`value-range/arith-fit.md`](../analyses/value-range/arith-fit.md)); codegen reads it as
+`nsw` on a signed type.
 
-| Expression | Result `≥ 0` and… | Flag |
+| Expression | Result `≥ 0` and… | Proven for |
 |---|---|---|
-| `x + y` | one operand `≥ 0` | `NoSignedWrap` (`nsw`) |
-| `x + y` | both operands `≥ 0` | `NoWrap` (`nsw nuw`) |
-| `x - y` | `x ≥ 0` | `nsw` |
-| `x - y` | `x ≥ 0` and `y ≥ 0` | `nsw nuw` |
-| product, shift | — | never marked: it can wrap onto any value |
+| `x + y` | one operand `≥ 0` | a signed type |
+| `x + y` | both operands `≥ 0` | a signed type, both ways |
+| `x - y` | `x ≥ 0` | a signed type |
+| `x - y` | `x ≥ 0` and `y ≥ 0` | a signed type, both ways |
+| any unsigned operation, product, shift | — | never marked: it can wrap onto any value |
 
 An operand is known `≥ 0` when it is:
 

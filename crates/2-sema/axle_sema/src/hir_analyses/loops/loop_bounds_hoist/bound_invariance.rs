@@ -211,6 +211,7 @@ mod tests {
             Span::dummy(),
             HirType::I32,
             HirExprKind::IncDec(axle_hir::HirIncDecExpr {
+                exactness: Default::default(),
                 target: HirLValue::Local(LocalId::new(2)),
                 op: IncDecOp::PostInc,
             }),

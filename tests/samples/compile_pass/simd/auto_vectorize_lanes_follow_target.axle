@@ -2,7 +2,8 @@
 // An element-wise loop and a reduction long enough for any lane width. The
 // lane count sema plans comes from the target being emitted for, so the same
 // source vectorises 4-wide on the portable default and 8-wide for AVX2; the
-// result is the same either way: sum(4i + 2) over 0..256 is 131072.
+// result is the same either way: sum(4i + 2) over 0..256 is 131072. The data-
+// dependent sums wrap, since only a modular lane-wise add is vectorised.
 fn main() : i32 {
     var a : i32[] = new i32[256];
     var b : i32[] = new i32[256];

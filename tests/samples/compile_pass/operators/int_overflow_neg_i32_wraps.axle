@@ -1,0 +1,8 @@
+// EXPECTED_EXIT: 0
+// `-i32.MIN` has no `i32` representation: the negation wraps back to `i32.MIN`.
+fn main() : i32 {
+    let xs : i32[] = [-2147483647 - 1];
+    let negated : i32 = -xs[0];
+    if (negated == -2147483647 - 1) { return 0; }
+    return 2;
+}

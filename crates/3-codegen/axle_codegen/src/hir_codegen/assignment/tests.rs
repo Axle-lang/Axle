@@ -6,15 +6,17 @@
 use axle_common::Mutability;
 use axle_diagnostics::Span;
 use axle_hir::{
-    AccessBytes, ArithOp, ArraySize, BitOp, CompoundOp, HirBlock, HirExpr, HirExprKind, HirField,
-    HirFieldExpr, HirFieldInit, HirFunction, HirLValue, HirLenSource, HirLocal, HirNodeId,
-    HirParameter, HirProgram, HirStmt, HirStmtKind, HirType, HirTypeDef, IncDecOp, IndexSignedness,
-    LocalId, ParamAbiAttrs, ParamId, SlotClass, Stamped, Visibility,
+    AccessBytes, ArithFit, ArithOp, ArithOverflow, ArraySize, BitOp, CompoundOp, HirBlock,
+    HirCompoundExpr, HirExpr, HirExprKind, HirField, HirFieldExpr, HirFieldInit, HirFunction,
+    HirIncDecExpr, HirLValue, HirLenSource, HirLocal, HirNodeId, HirParameter, HirProgram, HirStmt,
+    HirStmtKind, HirType, HirTypeDef, IncDecOp, IndexSignedness, LocalId, OverflowSafety,
+    ParamAbiAttrs, ParamId, PassId, Reason, SlotClass, Stamped, Visibility,
 };
 
 use axle_codegen_kernel::ir::Context;
 
 use crate::hir_codegen::compile_hir_to_module;
+use crate::hir_codegen::ops::overflow::assert_unproven_plain;
 
 fn int(v: i128) -> HirExpr {
     HirExpr::new(
@@ -97,6 +99,7 @@ fn compound_add_assign_compiles() {
                 Span::dummy(),
                 HirType::I32,
                 HirExprKind::Compound(axle_hir::HirCompoundExpr {
+                    exactness: Default::default(),
                     op: CompoundOp::Arith(ArithOp::Add),
                     target: HirLValue::Local(local),
                     value: Box::new(int(2)),
@@ -165,6 +168,7 @@ fn compound_bit_or_assign_compiles() {
                 Span::dummy(),
                 HirType::I32,
                 HirExprKind::Compound(axle_hir::HirCompoundExpr {
+                    exactness: Default::default(),
                     op: CompoundOp::Bit(BitOp::Or),
                     target: HirLValue::Local(local),
                     value: Box::new(int(3)),
@@ -238,6 +242,7 @@ fn test_compound_shift_right_on_unsigned_lane_vector_emits_lshr() {
                 Span::dummy(),
                 vec_ty.clone(),
                 HirExprKind::Compound(axle_hir::HirCompoundExpr {
+                    exactness: Default::default(),
                     op: CompoundOp::Bit(BitOp::Shr),
                     target: HirLValue::Local(local),
                     value: Box::new(param(1)),
@@ -510,6 +515,7 @@ fn post_inc_compiles() {
                 Span::dummy(),
                 HirType::I32,
                 HirExprKind::IncDec(axle_hir::HirIncDecExpr {
+                    exactness: Default::default(),
                     target: HirLValue::Local(local),
                     op: IncDecOp::PostInc,
                 }),
@@ -857,6 +863,7 @@ fn compound_add_assign_to_array_element_compiles() {
             Span::dummy(),
             HirType::I32,
             HirExprKind::Compound(axle_hir::HirCompoundExpr {
+                exactness: Default::default(),
                 op: CompoundOp::Arith(ArithOp::Add),
                 target,
                 value: Box::new(int(5)),
@@ -883,11 +890,7 @@ fn compound_add_assign_to_array_element_compiles() {
     let m = compile_hir_to_module(&hir, &ctx, "t").unwrap();
     m.verify().unwrap();
     let ir = m.ir_text();
-    assert!(
-        ir.contains("add i32"),
-        "compound += on an array element must emit add i32 — IR was:\n{}",
-        ir,
-    );
+    assert_unproven_plain(&ir, "llvm.sadd.with.overflow.i32", "add i32");
 }
 
 /// `arr[i]++` on an `i32[]` element must verify — inc/dec on an indexed
@@ -919,6 +922,7 @@ fn post_inc_array_element_compiles() {
             Span::dummy(),
             HirType::I32,
             HirExprKind::IncDec(axle_hir::HirIncDecExpr {
+                exactness: Default::default(),
                 target,
                 op: IncDecOp::PostInc,
             }),
@@ -944,11 +948,7 @@ fn post_inc_array_element_compiles() {
     let m = compile_hir_to_module(&hir, &ctx, "t").unwrap();
     m.verify().unwrap();
     let ir = m.ir_text();
-    assert!(
-        ir.contains("add i32"),
-        "arr[i]++ must emit add i32 — IR was:\n{}",
-        ir,
-    );
+    assert_unproven_plain(&ir, "llvm.sadd.with.overflow.i32", "add i32");
 }
 
 /// `&local` over a mutable local must return the local's own alloca
@@ -1601,6 +1601,7 @@ fn compound_on_i32_param_ir(op: CompoundOp) -> String {
     let body = vec![expr_stmt(
         HirType::I32,
         HirExprKind::Compound(axle_hir::HirCompoundExpr {
+            exactness: Default::default(),
             op,
             target: HirLValue::Param(ParamId::new(0)),
             value: Box::new(int(1)),
@@ -1609,6 +1610,104 @@ fn compound_on_i32_param_ir(op: CompoundOp) -> String {
     let mut hir = HirProgram::new();
     hir.push_function(param_fn("f", HirType::I32, HirType::Unit, body));
     verified_ir(&hir)
+}
+
+/// What an integer step's overflow means to the node, as a fixture states it.
+#[derive(Clone, Copy)]
+enum StepClaim {
+    /// Exact, nothing proven: the plain operator's policy decides.
+    Unproven,
+    /// Exact and proven to stay inside the window.
+    Proven,
+    /// A wrapping intent: the result wraps.
+    Wrapping,
+}
+
+impl StepClaim {
+    fn safety(self) -> OverflowSafety {
+        match self {
+            StepClaim::Unproven => OverflowSafety::default(),
+            StepClaim::Wrapping => OverflowSafety::of(ArithOverflow::Wrapping),
+            StepClaim::Proven => OverflowSafety {
+                meaning: ArithOverflow::Exact,
+                fit: Stamped::new(
+                    ArithFit::Proven,
+                    PassId::ArithFit,
+                    Reason::OperandsFitTheWindow,
+                ),
+            },
+        }
+    }
+}
+
+/// `x <op>= 1` on an `i32` parameter, the compound carrying `claim`.
+fn compound_with_claim_ir(op: ArithOp, claim: StepClaim) -> String {
+    let body = vec![expr_stmt(
+        HirType::I32,
+        HirExprKind::Compound(HirCompoundExpr {
+            exactness: claim.safety(),
+            op: CompoundOp::Arith(op),
+            target: HirLValue::Param(ParamId::new(0)),
+            value: Box::new(int(1)),
+        }),
+    )];
+    let mut hir = HirProgram::new();
+    hir.push_function(param_fn("f", HirType::I32, HirType::Unit, body));
+    verified_ir(&hir)
+}
+
+/// `++x` on an `i32` parameter, the step carrying `claim`.
+fn pre_increment_with_claim_ir(claim: StepClaim) -> String {
+    let body = vec![expr_stmt(
+        HirType::I32,
+        HirExprKind::IncDec(HirIncDecExpr {
+            exactness: claim.safety(),
+            target: HirLValue::Param(ParamId::new(0)),
+            op: IncDecOp::PreInc,
+        }),
+    )];
+    let mut hir = HirProgram::new();
+    hir.push_function(param_fn("f", HirType::I32, HirType::Unit, body));
+    verified_ir(&hir)
+}
+
+/// A compound the engine proved in range is the flagged `add`, with no overflow
+/// intrinsic and so no trap block to carry in a hot loop.
+#[test]
+fn test_compound_add_proven_emits_a_flagged_add_and_no_overflow_intrinsic() {
+    let ir = compound_with_claim_ir(ArithOp::Add, StepClaim::Proven);
+    assert!(ir.contains("add nsw i32"), "IR was:\n{ir}");
+    assert!(!ir.contains("with.overflow"), "IR was:\n{ir}");
+}
+
+/// A compound nothing proved lowers as the plain operator does: the checked add
+/// under a trapping policy, the plain `add` under a wrapping one.
+#[test]
+fn test_compound_add_unproven_lowers_as_the_plain_operator() {
+    let ir = compound_with_claim_ir(ArithOp::Add, StepClaim::Unproven);
+    assert_unproven_plain(&ir, "llvm.sadd.with.overflow.i32", "add i32");
+    assert!(!ir.contains("add nsw i32"), "IR was:\n{ir}");
+}
+
+/// A wrapping multiply is the plain `mul`: it neither traps nor claims no-wrap.
+#[test]
+fn test_compound_mul_wrapping_emits_a_plain_mul() {
+    let ir = compound_with_claim_ir(ArithOp::Mul, StepClaim::Wrapping);
+    assert!(ir.contains("mul i32"), "IR was:\n{ir}");
+    assert!(!ir.contains("mul nsw"), "IR was:\n{ir}");
+    assert!(!ir.contains("with.overflow"), "IR was:\n{ir}");
+}
+
+/// A step the engine proved in range is the flagged `add`; the unproven twin
+/// keeps its check.
+#[test]
+fn test_pre_inc_proven_emits_a_flagged_add_and_unproven_lowers_as_the_plain_operator() {
+    let proven = pre_increment_with_claim_ir(StepClaim::Proven);
+    assert!(proven.contains("add nsw i32"), "IR was:\n{proven}");
+    assert!(!proven.contains("with.overflow"), "IR was:\n{proven}");
+    let unproven = pre_increment_with_claim_ir(StepClaim::Unproven);
+    assert_unproven_plain(&unproven, "llvm.sadd.with.overflow.i32", "add i32");
+    assert!(!unproven.contains("add nsw i32"), "IR was:\n{unproven}");
 }
 
 /// `arr[probe_index()] += 1` must call `probe_index` once: the compound path
@@ -1629,6 +1728,7 @@ fn test_compound_index_target_evaluates_its_index_call_once() {
     let body = vec![expr_stmt(
         HirType::I32,
         HirExprKind::Compound(axle_hir::HirCompoundExpr {
+            exactness: Default::default(),
             op: CompoundOp::Arith(ArithOp::Add),
             target,
             value: Box::new(int(1)),
@@ -1660,6 +1760,7 @@ fn test_post_inc_index_target_evaluates_its_index_call_once() {
     let body = vec![expr_stmt(
         HirType::I32,
         HirExprKind::IncDec(axle_hir::HirIncDecExpr {
+            exactness: Default::default(),
             target,
             op: IncDecOp::PostInc,
         }),
@@ -1680,6 +1781,7 @@ fn test_pre_dec_param_emits_sub_and_no_add() {
     let body = vec![expr_stmt(
         HirType::I32,
         HirExprKind::IncDec(axle_hir::HirIncDecExpr {
+            exactness: Default::default(),
             target: HirLValue::Param(ParamId::new(0)),
             op: IncDecOp::PreDec,
         }),
@@ -1687,8 +1789,11 @@ fn test_pre_dec_param_emits_sub_and_no_add() {
     let mut hir = HirProgram::new();
     hir.push_function(param_fn("f", HirType::I32, HirType::Unit, body));
     let ir = verified_ir(&hir);
-    assert!(ir.contains("sub i32"), "--x must subtract — IR was:\n{ir}");
-    assert!(!ir.contains("add i32"), "--x must not add — IR was:\n{ir}");
+    assert_unproven_plain(&ir, "llvm.ssub.with.overflow.i32", "sub i32");
+    assert!(
+        !ir.contains("llvm.sadd.with.overflow.i32") && !ir.contains("add i32"),
+        "--x must not add — IR was:\n{ir}"
+    );
 }
 
 /// `x >>= 1` on a signed slot shifts arithmetically, the same instruction
@@ -1722,6 +1827,7 @@ fn test_compound_div_on_unsigned_slot_emits_udiv_not_sdiv() {
     let body = vec![expr_stmt(
         HirType::U32,
         HirExprKind::Compound(axle_hir::HirCompoundExpr {
+            exactness: Default::default(),
             op: CompoundOp::Arith(ArithOp::Div),
             target: HirLValue::Param(ParamId::new(0)),
             value: Box::new(rhs),

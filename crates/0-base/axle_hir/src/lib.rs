@@ -91,7 +91,9 @@ pub mod visitor;
 // the `query/` + `tables/` grouping, so external consumers are untouched.
 pub use query::{array_fill, control_flow, span_index};
 pub use tables::vector_math::{VectorLane, VectorMath};
-pub use tables::{builtin_properties, builtins, intrinsics, primitive_methods, vector_math};
+pub use tables::{
+    builtin_properties, builtins, integer_intents, intrinsics, primitive_methods, vector_math,
+};
 
 // === Re-exports: new HIR ===
 pub use build::{
@@ -155,16 +157,17 @@ pub use stmt::{
     LoopUnrollDirective, NestedItemRef, SlotOwnership, StmtSideEffect,
 };
 pub use ty::nullable;
+pub use ty::Conversion;
 pub use ty::{
-    AliasClass, ArraySize, EnumPayloadDrop, FnAbi, FunctionSig, HirType, LayoutRepr,
+    AliasClass, ArraySize, BoundedWindow, EnumPayloadDrop, FnAbi, FunctionSig, HirType, LayoutRepr,
     PrintRendering, RecordPacking, TupleLabels, TupleShape,
 };
 pub use verdict::{
-    AbandonedBlockRelease, AllocEscape, AnnouncedRange, ArithExactness, CalleeWrites, ClassOrigin,
-    ClassSharing, CtorDisposition, DivFacts, DivGuard, DtorOrigin, FieldSlot, Finalization,
-    FrameConfinement, LastDrop, MonitorExclusion, PointerNullability, ProvenRange, Rethrow,
-    ReturnPointerClaim, RttiLayout, SelfAbiKind, SharingSite, SharingWitness, SharingWitnessKind,
-    TraitReleaseBody,
+    AbandonedBlockRelease, AllocEscape, AnnouncedRange, ArithFit, ArithOverflow, CalleeWrites,
+    ClassOrigin, ClassSharing, CtorDisposition, DivFacts, DivGuard, DtorOrigin, FieldSlot,
+    Finalization, FrameConfinement, LastDrop, MonitorExclusion, OverflowSafety, PlainOverflow,
+    PointerNullability, ProvenRange, Rethrow, ReturnPointerClaim, RttiLayout, SelfAbiKind,
+    SharingSite, SharingWitness, SharingWitnessKind, TraitReleaseBody,
 };
 
 pub use axle_common::VectorizeHint;

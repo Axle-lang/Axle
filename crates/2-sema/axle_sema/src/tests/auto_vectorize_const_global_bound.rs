@@ -62,6 +62,25 @@ fn test_auto_vectorize_literal_bound_vectorises_the_loop() {
     );
 }
 
+/// An exact `s[i] + 1` over elements of unknown value can overflow, so it keeps
+/// its trap and the loop stays scalar: a vector add cannot report which lane
+/// overflowed.
+#[test]
+#[ignore = "guards PlainOverflow::Traps; the plain operator wraps"]
+fn test_auto_vectorize_unproven_exact_sum_stays_scalar() {
+    let src = "\
+        const N : i32 = 64;\n\
+        fn f(mut d : i32[], s : i32[]) : void {\n\
+            for (i of 0..N) {\n\
+                d[i] = s[i] + 1;\n\
+            }\n\
+        }\n";
+    assert!(
+        !vectorised(src, "f"),
+        "an overflow trap cannot ride along in a vector lane"
+    );
+}
+
 /// `d[i] = i` never vectorises: the probe can say "no".
 #[test]
 fn test_auto_vectorize_const_global_bound_scalar_body_stays_scalar() {

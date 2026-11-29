@@ -191,6 +191,7 @@ mod tests {
     fn incdec(target: HirLValue) -> HirStmt {
         HirStmt::new(
             HirStmtKind::Expression(ex(HirExprKind::IncDec(HirIncDecExpr {
+                exactness: Default::default(),
                 target,
                 op: IncDecOp::PostInc,
             }))),

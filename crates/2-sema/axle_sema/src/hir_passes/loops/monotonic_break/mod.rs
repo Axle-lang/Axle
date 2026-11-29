@@ -225,6 +225,7 @@ mod tests {
             sp(),
             HirType::Bool,
             HirExprKind::Unary(HirUnaryExpr {
+                exactness: Default::default(),
                 op: UnaryOp::LogicalNot,
                 operand: Box::new(local_expr(id, HirType::Bool)),
             }),
@@ -741,6 +742,7 @@ mod tests {
             sp(),
             HirType::Bool,
             HirExprKind::Compound(axle_hir::HirCompoundExpr {
+                exactness: Default::default(),
                 op: axle_hir::CompoundOp::Arith(axle_hir::ArithOp::Add),
                 target: HirLValue::Local(LocalId::new(0)),
                 value: Box::new(bool_lit(true)),
@@ -773,6 +775,7 @@ mod tests {
             sp(),
             HirType::Bool,
             HirExprKind::Unary(HirUnaryExpr {
+                exactness: Default::default(),
                 op: UnaryOp::Neg,
                 operand: Box::new(local_expr(0, HirType::Bool)),
             }),
@@ -798,6 +801,7 @@ mod tests {
             sp(),
             HirType::Bool,
             HirExprKind::Unary(HirUnaryExpr {
+                exactness: Default::default(),
                 op: UnaryOp::LogicalNot,
                 operand: Box::new(local_expr(0, HirType::I32)),
             }),
@@ -869,6 +873,7 @@ mod tests {
             sp(),
             HirType::I32,
             HirExprKind::IncDec(axle_hir::HirIncDecExpr {
+                exactness: Default::default(),
                 target: HirLValue::Local(LocalId::new(id)),
                 op: axle_hir::IncDecOp::PostInc,
             }),

@@ -27,6 +27,13 @@ use crate::stamp::Stamped;
 /// (a kept guard — harmless) or inherits an entry minted for an unrelated node
 /// (a **dropped** guard on a division that can fault — undefined behaviour). A
 /// field is copied with the node, so the plan and the operation cannot separate.
+///
+/// # Persistence and storage
+///
+/// Not persisted: the proof is rebuilt every compilation, and the default keeps
+/// every guard. A `HirArithBinary` carries it boxed and absent by default, since
+/// only `Div` and `Mod` ever use it while the payload sits on every `+ - *`;
+/// `None` and "every guard kept, nothing proved" are the same statement.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct DivFacts {
     /// What must be emitted around the operation.
@@ -75,10 +82,12 @@ pub enum DivGuard {
     /// The divisor is proven `>= 1`, so neither guard can fire and both are
     /// dropped; the instruction stays the hardware `idiv`.
     ///
-    /// The proof has to cover wrapping. Axle's addition wraps, so "a local
-    /// initialised to a positive literal and only ever incremented" does **not**
-    /// imply the local stays positive: it can wrap to `-1` and reach the
-    /// `INT_MIN / -1` fault the guard was there to catch.
+    /// The proof has to cover every operation that can move the local: a
+    /// `wrappingAdd` wraps, and a plain `+` does what
+    /// `ArithOverflow::PLAIN_OPERATOR` says, so "a local initialised to a
+    /// positive literal and only ever incremented" does **not** imply the local
+    /// stays positive: it can wrap to `-1` and reach the `INT_MIN / -1` fault the
+    /// guard was there to catch.
     ProvenPositiveDivisor,
     /// The divisor is loop-invariant and the operation sits inside a loop, so
     /// the reciprocal is computed once in the preheader and the body keeps a

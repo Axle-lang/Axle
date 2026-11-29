@@ -19,8 +19,7 @@ use axle_diagnostics::Span;
 use axle_hir::{
     ArithOp, CmpOp, FpMode, HirArithBinary, HirBlock, HirCmpBinary, HirExpr, HirExprKind,
     HirForLoopStmt, HirForOfStmt, HirForPattern, HirIndexExpr, HirLocal, HirRangeBinary, HirStmt,
-    HirStmtKind, HirType, HirVariableDecl, LocalId, NodeBuilder, ScalarSignedness, UnaryOp,
-    VectorOp,
+    HirStmtKind, HirType, HirVariableDecl, LocalId, NodeBuilder, ScalarSignedness, VectorOp,
 };
 
 use crate::hir_passes::loops::auto_vectorize::bounds::{IndexedBuffer, LaneSpan};
@@ -40,10 +39,10 @@ impl Vectorizer<'_> {
     /// each same-index load `s[induction]` becomes a `VectorLoad` over
     /// the vector loop's own induction `iv`, each loop-invariant scalar
     /// becomes a `Splat`, and `+ - *` (plus `/` by a provably safe literal
-    /// divisor) stay as a Vec-typed `ArithBinary`. Integer negation lowers
-    /// to `0 - x`. Returns `None` for any shape that can't be vectorised
-    /// (a shifted / foreign index, `i` used as a value, a non-arith op, a
-    /// side-effecting or wrong-typed leaf).
+    /// divisor) stay as a Vec-typed `ArithBinary`, integer ones only when
+    /// they wrap or are proven in range. Returns `None` for any shape that
+    /// can't be vectorised (a shifted / foreign index, `i` used as a value, a
+    /// non-arith op, a side-effecting or wrong-typed leaf).
     ///
     /// The [`VecBuild`] carries out every `Index` receiver this walk read,
     /// so the caller proves the bounds of exactly the buffers the rebuild
@@ -104,33 +103,21 @@ impl Vectorizer<'_> {
                 let splat = self.splat(expr, ctx.shape);
                 Some(VecBuild::leaf(splat))
             }
-            // `-x` on integer lanes → `0 - x`, exact under wraparound.
-            // Float negation is *not* `0.0 - x` (they differ at `x = +0.0`,
-            // which IEEE distinguishes from `-0.0`), and the HIR has no
-            // vector unary op, so float negation stays scalar.
-            HirExprKind::Unary(u) if matches!(u.op, UnaryOp::Neg) && !ctx.shape.elem.is_float() => {
-                let VecBuild {
-                    expr: operand,
-                    buffers,
-                } = self.build_vec(&u.operand, ctx)?;
-                let zero =
-                    self.build_expr(expr.span, ctx.elem_ty.clone(), HirExprKind::IntLiteral(0));
-                let zero_vec = self.splat(&zero, ctx.shape);
-                let vec_ty = ctx.shape.vec();
-                let negated = self.arith(ArithOp::Sub, zero_vec, operand, &vec_ty, expr.span);
-                Some(VecBuild {
-                    expr: negated,
-                    buffers,
-                })
-            }
             // An integer `Div` rides along only when its divisor is a literal that
             // provably cannot trap. `arith_vector` emits a per-lane divide guard,
             // so a runtime divisor would still abort — but on a whole chunk rather
             // than the offending element, changing which stores happened first.
             // A constant safe divisor sidesteps the question entirely; anything
             // else keeps the loop scalar. A float `Div` has no guard to abort in.
+            //
+            // An integer `+ - *` rides along only when lane-wise wrapping computes
+            // the same result: a checked operation traps on the element that
+            // overflows, which a vector instruction cannot report. Integer negation
+            // is a checked operation too, so it stays scalar like the float one
+            // (`0.0 - x` differs from `-x` at `+0.0`).
             HirExprKind::ArithBinary(ab)
-                if matches!(ab.op, ArithOp::Add | ArithOp::Sub | ArithOp::Mul)
+                if (matches!(ab.op, ArithOp::Add | ArithOp::Sub | ArithOp::Mul)
+                    && ab.is_modular_safe())
                     || (matches!(ab.op, ArithOp::Div) && ab.division_cannot_trap()) =>
             {
                 if let Some(fma) = self.try_build_fma(ab, ctx, expr.span) {
@@ -772,34 +759,8 @@ mod tests {
         let induction = LocalId::new(0);
         let ctx = i32x4_ctx(induction, LocalId::new(1));
         let load = index_expr(array_local(10), local_expr(0, HirType::I32));
-        let product = HirExpr::new(
-            HirNodeId::new(0),
-            span(),
-            HirType::I32,
-            HirExprKind::ArithBinary(HirArithBinary {
-                div: Default::default(),
-                signedness: ScalarSignedness::default(),
-                op: ArithOp::Mul,
-                lhs: Box::new(load),
-                rhs: Box::new(i32_lit(3)),
-                unified_ty: HirType::I32,
-                exactness: Default::default(),
-            }),
-        );
-        let sum = HirExpr::new(
-            HirNodeId::new(0),
-            span(),
-            HirType::I32,
-            HirExprKind::ArithBinary(HirArithBinary {
-                div: Default::default(),
-                signedness: ScalarSignedness::default(),
-                op: ArithOp::Add,
-                lhs: Box::new(product),
-                rhs: Box::new(i32_lit(1)),
-                unified_ty: HirType::I32,
-                exactness: Default::default(),
-            }),
-        );
+        let product = i32_arith(ArithOp::Mul, load, i32_lit(3));
+        let sum = i32_arith(ArithOp::Add, product, i32_lit(1));
         let built = v.build_vec(&sum, &ctx).expect("integer map vectorises");
         assert!(matches!(built.expr.kind, HirExprKind::ArithBinary(_)));
     }
@@ -818,7 +779,7 @@ mod tests {
                 lhs: Box::new(lhs),
                 rhs: Box::new(rhs),
                 unified_ty: HirType::I32,
-                exactness: Default::default(),
+                exactness: axle_hir::OverflowSafety::of(axle_hir::ArithOverflow::Wrapping),
             }),
         )
     }
@@ -886,28 +847,56 @@ mod tests {
             span(),
             ty,
             HirExprKind::Unary(axle_hir::HirUnaryExpr {
-                op: UnaryOp::Neg,
+                exactness: Default::default(),
+                op: axle_hir::UnaryOp::Neg,
                 operand: Box::new(operand),
             }),
         )
     }
 
-    /// `-s[i]` on integer lanes becomes `0 - s[i]`, exact under wraparound.
+    /// `-s[i]` on integer lanes stays scalar: negation is a checked operation
+    /// and a vector instruction cannot report the lane that overflowed.
     #[test]
-    fn test_build_vec_lowers_integer_negation_to_zero_minus_x() {
+    fn test_build_vec_leaves_integer_negation_scalar() {
         let mut ids = fresh_alloc();
         let mut locals = vec![];
         let mut v = make_vectorizer(&mut ids, &mut locals);
         let ctx = i32x4_ctx(LocalId::new(0), LocalId::new(1));
         let load = index_expr(array_local(10), local_expr(0, HirType::I32));
-        let neg = neg_of(load, HirType::I32);
-        let built = v
-            .build_vec(&neg, &ctx)
-            .expect("integer negation vectorises");
-        let HirExprKind::ArithBinary(ab) = &built.expr.kind else {
-            panic!("expected `0 - x`, got {:?}", built.expr.kind);
+        assert!(v.build_vec(&neg_of(load, HirType::I32), &ctx).is_none());
+    }
+
+    /// An exact sum no analysis proved in range keeps its trap, so it stays
+    /// scalar; the same sum written to wrap, or proven to fit, vectorises.
+    #[test]
+    #[ignore = "guards PlainOverflow::Traps; the plain operator wraps"]
+    fn test_build_vec_refuses_an_unproven_exact_sum() {
+        let mut ids = fresh_alloc();
+        let mut locals = vec![];
+        let mut v = make_vectorizer(&mut ids, &mut locals);
+        let ctx = i32x4_ctx(LocalId::new(0), LocalId::new(1));
+        let load = || index_expr(array_local(10), local_expr(0, HirType::I32));
+        let mut sum = i32_arith(ArithOp::Add, load(), load());
+        let set_exactness = |sum: &mut HirExpr, safety: axle_hir::OverflowSafety| {
+            if let HirExprKind::ArithBinary(ab) = &mut sum.kind {
+                ab.exactness = safety;
+            }
         };
-        assert!(matches!(ab.op, ArithOp::Sub));
+        set_exactness(&mut sum, axle_hir::OverflowSafety::default());
+        assert!(v.build_vec(&sum, &ctx).is_none());
+        set_exactness(
+            &mut sum,
+            axle_hir::OverflowSafety::of(axle_hir::ArithOverflow::Wrapping),
+        );
+        assert!(v.build_vec(&sum, &ctx).is_some());
+        let mut proven = axle_hir::OverflowSafety::default();
+        proven.set_fit(axle_hir::Stamped::new(
+            axle_hir::ArithFit::Proven,
+            axle_hir::PassId::ArithFit,
+            axle_hir::Reason::OperandsFitTheWindow,
+        ));
+        set_exactness(&mut sum, proven);
+        assert!(v.build_vec(&sum, &ctx).is_some());
     }
 
     /// Float negation is not `0.0 - x`: they differ at `x = +0.0`, which
@@ -950,7 +939,7 @@ mod tests {
                     lhs: Box::new(load),
                     rhs: Box::new(rhs_load),
                     unified_ty: HirType::I32,
-                    exactness: Default::default(),
+                    exactness: axle_hir::OverflowSafety::of(axle_hir::ArithOverflow::Wrapping),
                 }),
             );
             assert!(
@@ -976,7 +965,6 @@ mod tests {
         let cases: Vec<(&str, HirExpr, usize)> = vec![
             ("bare load", load(), 1),
             ("splat leaf", i32_lit(3), 0),
-            ("negated load", neg_of(load(), HirType::I32), 1),
             ("zip map", i32_arith(ArithOp::Add, load(), other()), 2),
             (
                 "div by literal",
@@ -984,9 +972,13 @@ mod tests {
                 1,
             ),
             (
-                "negated zip map",
-                neg_of(i32_arith(ArithOp::Mul, load(), other()), HirType::I32),
-                2,
+                "nested zip map",
+                i32_arith(
+                    ArithOp::Add,
+                    i32_arith(ArithOp::Mul, load(), other()),
+                    load(),
+                ),
+                3,
             ),
         ];
         for (label, expr, expected) in cases {

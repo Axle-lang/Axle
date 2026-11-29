@@ -1473,6 +1473,7 @@ fn test_escape_compound_store_into_a_field_keeps_alloc_heap() {
         sp(),
         HirType::Unit,
         HirExprKind::Compound(HirCompoundExpr {
+            exactness: Default::default(),
             op: CompoundOp::Arith(ArithOp::Add),
             target,
             value: Box::new(heap_node(102, ty)),

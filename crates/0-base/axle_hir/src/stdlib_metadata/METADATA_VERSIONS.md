@@ -1491,3 +1491,31 @@ and the append is what keeps that true.
 **What the mis-decode would have cost:** nothing — the case 68 already named. The bump
 is owed by the rule rather than by a byte: the tag space grew and nothing mechanical can
 see it. A unit variant moves no `size_of`, so the snapshot is unchanged.
+
+## 89 — an integer operation carries what its overflow means
+
+**What changed:** `HirArithBinary::exactness` was never serialised; it is now an
+`OverflowSafety` whose `meaning` (`ArithOverflow`: `Exact`, `Wrapping`, `Saturating`,
+`Reported`) is written, and whose `fit` (the engine's `Stamped<ArithFit>`) stays
+`#[serde(skip)]`. `PassId` gains `ArithFit` and `Reason` gains `OperandsFitTheWindow` and
+`SynthesisedInRange`, all appended. The same `exactness: OverflowSafety` field is added to
+the three payloads that now carry it, `HirUnaryExpr` (`-x`), `HirCompoundExpr`
+(`+= -= *=`) and `HirIncDecExpr` (`++` / `--`).
+
+The same version carries two more layout moves:
+
+- `HirType::Bounded { base, window }` (an integer type with a declared window), inserted
+  after `Range`, and the new `BoundedWindow { lo, hi }`: the positional discriminants of
+  `Vec`, `User`, `TraitObject`, `TypeParam` and `Error` move by one;
+- `CastKind` gains `FallibleIntNarrowing`, `SaturatingIntNarrowing`, `FallibleFloatToInt`
+  and `FallibleCodepoint`, inserted before `IntToFloat`: every later cast kind moves by
+  four.
+
+**Why the bytes move:** the meaning is a new positional field on `HirArithBinary`, which
+rides every `+ - *` of a carried body, so every field after it reads one position out in
+an 88 blob. The meaning must travel: a stdlib body that wraps on purpose (`hashCombine`,
+the string hash) would otherwise decode as an exact operation and trap on the first
+overflow. The appended `PassId` / `Reason` variants move no index.
+
+**What the mis-decode would have cost:** every arithmetic node of a carried body read one
+position out: a wrong operator, a wrong type, and a hash that panics where it should wrap.

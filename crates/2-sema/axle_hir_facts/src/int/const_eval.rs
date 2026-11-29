@@ -14,9 +14,9 @@
 //! folds declines.
 //!
 //! The value is the machine's, wrap included. Axle emits `add` / `sub` / `mul` /
-//! `shl` with neither `nsw` nor `nuw`, so a result that leaves the operand's
-//! window *is* the wrapped value and not an undefined one, and
-//! [`IntKind::wrap`] is that reduction. Answering the arithmetic instead would
+//! `shl` with neither `nsw` nor `nuw` unless a proof says the flag holds, so a
+//! result that leaves the operand's window *is* the wrapped value and not an
+//! undefined one, and [`IntKind::wrap`] is that reduction. Answering the arithmetic instead would
 //! name a number the register never holds — the same miscompile, one step
 //! earlier.
 //!
@@ -28,7 +28,9 @@
 //! that answered any of them would describe a run that cannot happen.
 
 use axle_common::IntKind;
-use axle_hir::{ArithOp, BitOp, HirConstValue, HirExpr, HirExprKind, HirGlobal, UnaryOp};
+use axle_hir::{
+    ArithOp, ArithOverflow, BitOp, HirConstValue, HirExpr, HirExprKind, HirGlobal, UnaryOp,
+};
 
 /// The compile-time value of an integer expression, or `None` when the
 /// expression does not name exactly one.
@@ -53,6 +55,13 @@ pub fn const_int(globals: &[HirGlobal], e: &HirExpr) -> Option<i128> {
         // The operands were converted to the *unified* type, so that is the
         // window the operation wraps in — not the node's own.
         HirExprKind::ArithBinary(b) => {
+            // A clamp and a `T | null` have no value this window arithmetic computes.
+            if matches!(
+                b.exactness.meaning,
+                ArithOverflow::Saturating | ArithOverflow::Reported
+            ) {
+                return None;
+            }
             let kind = b.unified_ty.int_kind()?;
             let lhs = const_int(globals, &b.lhs)?;
             let rhs = const_int(globals, &b.rhs)?;
@@ -363,6 +372,28 @@ mod tests {
             const_int(&[], &cast(lit(HirType::I16, -5888), HirType::I64)),
             Some(-5888)
         );
+    }
+
+    /// A clamp and a `T | null` have no integer value the window arithmetic
+    /// computes, so `checkedAdd` and `saturatingAdd` of two literals decline
+    /// where the plain `+` folds.
+    #[test]
+    fn test_const_int_reported_and_saturating_sums_decline() {
+        let sum_with = |meaning| {
+            let mut node = arith_node(
+                HirType::I32,
+                ArithOp::Add,
+                lit(HirType::I32, 1),
+                lit(HirType::I32, 2),
+            );
+            if let HirExprKind::ArithBinary(b) = &mut node.kind {
+                b.exactness = axle_hir::OverflowSafety::of(meaning);
+            }
+            const_int(&[], &node)
+        };
+        assert_eq!(sum_with(ArithOverflow::Exact), Some(3));
+        assert_eq!(sum_with(ArithOverflow::Reported), None);
+        assert_eq!(sum_with(ArithOverflow::Saturating), None);
     }
 
     /// A node with a runtime input is not a constant, whatever its operator.

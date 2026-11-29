@@ -122,6 +122,39 @@ compound needs a number or a SIMD vector target, updated in place; a struct,
 a class or an array target is refused with **E0001**
 (`arith_compound_non_numeric`).
 
+### Integer overflow wraps, and one switch says so
+
+An integer `+ - *`, unary `-`, `+= -= *=` and `++ --` is taken modulo 2^bits. The
+node carries what the source meant (`ArithOverflow`: `Exact` for the plain
+operator, `Wrapping`, `Saturating`, `Reported`) and, for a plain one, the
+engine's verdict (`ArithFit`): a proven operation lowers to `add nsw` / `nuw`, an
+unproven one to the plain instruction. [`value-range/arith-fit.md`](../sema/analyses/value-range/arith-fit.md)
+holds the engine, the writers of the verdict and the policy.
+
+What the plain operator does outside the width is one constant,
+`ArithOverflow::PLAIN_OPERATOR` (`PlainOverflow::Wraps` or `Traps`), read by
+`OverflowSafety::can_trap` and `permits_modular_rewrite` for every pass and by
+codegen's `ops::overflow` table for the instruction. Under `Traps` an unproven
+plain operation lowers to `llvm.*.with.overflow` and an abort, and the rewrites
+below require it to wrap or be proven; under `Wraps` they hold for every plain
+operation.
+
+The intent methods — `wrappingAdd/Sub/Mul/Neg`, `saturatingAdd/Sub/Mul`,
+`checkedAdd/Sub/Mul` — are rows of `axle_hir::integer_intents`, lowered by
+`hir_builder::expr::dispatch::calls::intrinsics::integer_intents` to an arithmetic
+node with that meaning (`wrappingNeg` is `0 wrappingSub x`; `checked*` is typed
+`T | null`). The receiver and the operand are one integer type: an integer literal
+retypes to it when it fits, anything else is **E0810**, and a wrong argument count
+is **E0811**. A constant expression of the plain operator that overflows is E0001;
+an intent method on literals is not folded or diagnosed.
+
+Three rewrites need the operation to wrap or be proven: `Mul` by a power of two
+as a shift (and a negative factor is never reduced), a sum folded into a product,
+and lane-wise vectorisation of `+ - *` and of a sum reduction. Hoisting an
+operation out of a loop, or merging two of them (CSE keys on the meaning), obeys
+the same rule. A SIMD operation is lane-wise modular by construction. A trapping
+policy keeps a reduction scalar, because the abort sits in its loop body.
+
 ### Safe navigation `?.`
 
 `receiver?.field` and `receiver?.method(args)` reach through a possibly-null
@@ -170,6 +203,8 @@ That equivalence is the definition of the array form. Sema desugars it, so `v` b
 | anything else (a call, for instance) | never: it is read once, before the loop |
 
 When the end is read once, the start is read once first, unless it is a literal, so the two keep the order they are written in. For a per-iteration read, write a `while`.
+
+**A range held in a value is walked from its fields.** `for (i of r)` over a `Range<T>` that is a binding, a field, a parameter or a call result is written by sema as `if (r.inclusive) { for (i of r.start ..= r.end) … } else { for (i of r.start .. r.end) … }`, the body lowered once per arm, so the counted loop codegen lowers is the same one a header range reaches (`hir_builder/stmt/loops/for_of_range_value.rs`). A path to a binding is read where it is written; a computed range is evaluated once into a `$for_range_value` local. A held inclusive range ending at its element type's maximum is walked in full, like the same range written in the header: no `end + 1` is formed.
 
 The loop takes what the type *says* is a run of elements. A `new T[n]` buffer is a `T[]` and is accepted. A pointer to one heap object is refused: iterating it would walk off its end.
 
@@ -324,5 +359,4 @@ escape, and the block then emits its body alone.
 | Page says | Code does | Kind | Evidence |
 |---|---|---|---|
 | Control flow, `for … of`: "Everything else is **E0517**: a `string`, a `T \| null`, … The first and last are iterated by index over `0..items.length`." | Reads as if the compiler iterates them by index. It does not: both are refused, and the hint only tells the author to write the `for (i of 0..items.length)` loop by hand. Also disagrees with this page's Limits row on strings | wrong | `crates/2-sema/axle_sema/src/error/msg/flow.rs` (`for_of_non_range_iterable`) |
-| `for … of` accepts "a range (`0..n`, `0..=n`)" | A range held in a variable is refused (E0517, `for_of_range_not_written_in_place`); the range must be written in the loop header. Not in this page's Limits | missing | `crates/2-sema/axle_sema/src/hir_builder/stmt/loops.rs`; `tests/samples/compile_fail/loops/for_of_range_in_variable.axle` |
 

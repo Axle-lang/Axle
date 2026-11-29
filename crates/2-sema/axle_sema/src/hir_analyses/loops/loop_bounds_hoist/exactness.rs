@@ -1,9 +1,10 @@
-//! The overflow claim a covered index's root operation may carry.
+//! The no-overflow verdict a covered index's root operation may carry.
 //!
 //! **Entry**: the index of an access a precheck covers, whose formed value the
 //! precheck proves lies in `[0, 2^(bits−1))`. **Exit**: the root `+` or `-` of
-//! that index stamped with the [`ArithExactness`] its operands' signs justify,
-//! every other node untouched.
+//! that index of a **signed** operation stamped [`ArithFit::Proven`] or
+//! [`ArithFit::ProvenBothWays`] when its operands' signs justify it, every other
+//! node untouched.
 //!
 //! The precheck's argument is modular — the formed index equals its true value
 //! *modulo* `2^bits`, whichever intermediate sum wrapped — so the result's
@@ -12,12 +13,18 @@
 //!
 //! - `x + y` cannot have overflowed as signed when one operand is `≥ 0`: a sum
 //!   of mixed signs never overflows, and two non-negative ones that did would
-//!   have wrapped below zero. Both `≥ 0` and it is exact unsigned too.
+//!   have wrapped below zero. With both `≥ 0` the sum also stays inside the
+//!   unsigned window ([`ArithFit::ProvenBothWays`]).
 //! - `x - y` cannot have overflowed as signed when `x ≥ 0`: only a negative `y`
 //!   could push it past the top, and that wrap lands below zero. With `y ≥ 0`
-//!   as well, `x ≥ y`, so the unsigned difference is exact.
+//!   as well, `x ≥ y`, so the difference also stays inside the unsigned window
+//!   ([`ArithFit::ProvenBothWays`]).
 //! - `x * y` and `x << y` can wrap onto any value, non-negative operands
 //!   included (`100 · 3` is `44` in 8 bits), so no sign argument reaches them.
+//!
+//! An unsigned operation is never proven here: the modular argument lets a sum
+//! of two non-negative operands wrap onto a covered value (`254 + 3` is `1` in 8
+//! bits), and a no-wrap flag on such a sum is `poison`.
 //!
 //! An operand is known `≥ 0` when it is a non-negative literal, an array
 //! length, a local the body's non-negativity facts hold on every run
@@ -28,7 +35,9 @@
 
 use std::collections::HashSet;
 
-use axle_hir::{ArithExactness, ArithOp, HirExpr, HirExprKind, LocalId};
+use axle_hir::{
+    ArithFit, ArithOp, HirExpr, HirExprKind, LocalId, PassId, Reason, ScalarSignedness, Stamped,
+};
 
 use crate::hir_analyses::nonneg_facts::literal_proves_nonneg;
 
@@ -39,21 +48,39 @@ use super::nest::preserves_value;
 /// induction) has no operation to stamp.
 pub(super) fn mark_exact(idx: &mut HirExpr, nonneg: &HashSet<LocalId>) {
     let ty = idx.ty.clone();
-    match &mut idx.kind {
-        HirExprKind::Cast(c) if preserves_value(&c.expr.ty, &ty) => mark_exact(&mut c.expr, nonneg),
-        HirExprKind::ArithBinary(b) => {
-            let lhs = known_nonneg(&b.lhs, nonneg);
-            let rhs = known_nonneg(&b.rhs, nonneg);
-            b.exactness = match b.op {
-                ArithOp::Add | ArithOp::Sub if lhs && rhs => ArithExactness::NoWrap,
-                ArithOp::Add if lhs || rhs => ArithExactness::NoSignedWrap,
-                ArithOp::Sub if lhs => ArithExactness::NoSignedWrap,
-                ArithOp::Add | ArithOp::Sub | ArithOp::Mul | ArithOp::Div | ArithOp::Mod => {
-                    ArithExactness::Wrapping
-                }
-            };
+    if let HirExprKind::Cast(c) = &mut idx.kind {
+        if preserves_value(&c.expr.ty, &ty) {
+            mark_exact(&mut c.expr, nonneg);
         }
-        _ => {}
+        return;
+    }
+    let HirExprKind::ArithBinary(b) = &mut idx.kind else {
+        return;
+    };
+    let lhs = known_nonneg(&b.lhs, nonneg);
+    let rhs = known_nonneg(&b.rhs, nonneg);
+    let fit = match (b.unified_ty.int_kind(), b.unified_ty.scalar_signedness()) {
+        (Some(_), ScalarSignedness::Signed) => match b.op {
+            ArithOp::Add | ArithOp::Sub if lhs && rhs => ArithFit::ProvenBothWays,
+            ArithOp::Add if lhs || rhs => ArithFit::Proven,
+            ArithOp::Sub if lhs => ArithFit::Proven,
+            ArithOp::Add | ArithOp::Sub | ArithOp::Mul | ArithOp::Div | ArithOp::Mod => {
+                ArithFit::Unproven
+            }
+        },
+        // The argument is modular, so an unsigned sum or difference can have
+        // wrapped onto a covered value (`254 + 3` is `1` in 8 bits): no operand
+        // sign proves it. A type with no integer kind has no window to prove
+        // against.
+        (Some(_), ScalarSignedness::Unsigned)
+        | (None, ScalarSignedness::Signed | ScalarSignedness::Unsigned) => ArithFit::Unproven,
+    };
+    if fit.is_proven() {
+        b.exactness.set_fit(Stamped::new(
+            fit,
+            PassId::LoopBoundsHoist,
+            Reason::HoistedPrecheck,
+        ));
     }
 }
 

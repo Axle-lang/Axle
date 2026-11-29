@@ -269,11 +269,11 @@ src/
     type_alias.rs                              9
     use_decl.rs                               84
     variable.rs                               52
-  expression/                                695  (7 fichiers)
+  expression/                                683  (7 fichiers)
     lambda.rs                                 17
     mod.rs                                   441
     number.rs                                 25
-    operators.rs                             140
+    operators.rs                             128
     parts.rs                                  24
     primitive.rs                              48
     tests.rs                                 209  [test]
@@ -292,11 +292,10 @@ src/
   error.rs                                    60
   keywords.rs                                115
   lexer.rs                                   239
-  lib.rs                                      46
+  lib.rs                                      45
   literals.rs                                220
-  spellings.rs                                74
-  token.rs                                   387
-  token_display.rs                           177
+  token.rs                                   437
+  token_display.rs                           171
 ```
 
 `axle_parser`:
@@ -306,7 +305,7 @@ src/
   error.rs                                   142
   lib.rs                                      59
   messages.rs                                388
-  operator.rs                                 99
+  operator.rs                                 93
   patterns.rs                                279
   types.rs                                   351
   declarations/                             3279  (22 fichiers)
@@ -334,9 +333,9 @@ src/
       trait_decl.rs                          124
       trait_impl.rs                          128
       type_alias.rs                           20
-  expressions/                              1855  (15 fichiers)
+  expressions/                              1852  (15 fichiers)
     alloc.rs                                 166
-    infix.rs                                 183
+    infix.rs                                 180
     lambda.rs                                148
     match_expr.rs                             69
     mod.rs                                   279
@@ -348,16 +347,16 @@ src/
     primitive_type_tests.rs                   54  [test]
     strings.rs                               145
     struct_literal.rs                         87
-    tests.rs                                 583  [test]
+    tests.rs                                 566  [test]
     unzeroed_array_tests.rs                   68  [test]
   messages/                                   76  (1 fichiers)
     foreign_spellings.rs                      76
-  parser/                                   1001  (5 fichiers)
-    cursor.rs                                330
+  parser/                                    998  (5 fichiers)
+    cursor.rs                                327
     mod.rs                                   261
     nesting_tests.rs                         379  [test]
     recovery.rs                              410
-    tests.rs                                 544  [test]
+    tests.rs                                 531  [test]
   statements/                               1286  (10 fichiers)
     foreign.rs                               232
     foreign_tests.rs                         241  [test]

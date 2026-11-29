@@ -6,7 +6,9 @@
 //! here and is shared with [`super::inc_dec`], the single-step special case of
 //! the compound path.
 
-use axle_hir::{ArithOp, BitOp, CompoundOp, HirAssignExpr, HirCompoundExpr, HirLValue, HirType};
+use axle_hir::{
+    ArithOp, BitOp, CompoundOp, HirAssignExpr, HirCompoundExpr, HirLValue, HirType, OverflowSafety,
+};
 
 use axle_codegen_kernel::compare::Signedness;
 use axle_codegen_kernel::downcast;
@@ -123,6 +125,7 @@ pub(in crate::hir_codegen) fn compound<'ctx, 'hir>(
         rhs,
         rhs_ty: &value.ty,
         result_ty,
+        exactness: compound.exactness,
     };
     let combined = match op {
         CompoundOp::Arith(a) => apply_arith_op(cg, a, operands)?,
@@ -158,6 +161,9 @@ pub(super) struct CompoundOperands<'a, 'ctx> {
     pub rhs_ty: &'a HirType,
     /// The target's type, which is also the left operand's.
     pub result_ty: &'a HirType,
+    /// What the node's source meant by an integer result outside the width, and
+    /// the engine's verdict on it; inert for a float, a vector or a bitwise step.
+    pub exactness: OverflowSafety,
 }
 
 /// Bit-family counterpart of [`apply_arith_op`]: a `Compound { op: Bit(_) }`
@@ -173,6 +179,7 @@ fn apply_bit_op<'ctx, 'hir>(
         rhs,
         rhs_ty,
         result_ty,
+        exactness: _,
     } = operands;
     // `coerce_numeric` is a no-op on `Vec` and the integer extractions below
     // refuse a lane bundle, so a vector compound takes the stand-alone
@@ -229,6 +236,7 @@ pub(super) fn apply_arith_op<'ctx, 'hir>(
         rhs,
         rhs_ty,
         result_ty,
+        exactness,
     } = operands;
     // A vector compound takes the stand-alone vector path so the lane-wise
     // division guard and lane signedness apply; `coerce_numeric` is a no-op on
@@ -250,6 +258,17 @@ pub(super) fn apply_arith_op<'ctx, 'hir>(
         // target's type is the left operand, so it names `udiv` vs `sdiv`.
         let l = downcast::expect_int(lhs, msg::COMPOUND_ARITH_NON_INTEGER)?;
         let r = downcast::expect_int(rhs, msg::COMPOUND_ARITH_NON_INTEGER)?;
+        // `+= -= *=` and `++ --` read the node's meaning and verdict through the
+        // same table as the stand-alone operators: checked, flagged or wrapping.
+        if let Some(op) = ops::CheckedOp::of(op) {
+            let plan = ops::OverflowPlan {
+                op,
+                safety: exactness,
+                signedness: result_ty.scalar_signedness(),
+            };
+            let out = ops::lower_int(cg, plan, ops::IntOperands { lhs: l, rhs: r })?;
+            return Ok(out.into());
+        }
         // No per-node `div_guard` stamp exists on a compound target, so every
         // guard clause stays.
         let plan = DivPlan {

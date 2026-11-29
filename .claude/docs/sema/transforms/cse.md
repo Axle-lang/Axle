@@ -42,7 +42,7 @@ let b = (r * 3) + 1;                // not merged with a: its value changed
 | Requirement | Why |
 |---|---|
 | A non-trivial pure-arithmetic tree: a `Unary` / `ArithBinary` / `BitBinary` / `CmpBinary` root over locals, params, `self` and literals | no memory read, call or allocation, so evaluating once loses no effect; a bare leaf is free to recompute |
-| No `Div` / `Mod` anywhere in it | materialising it once before the first use never moves a divide-by-zero trap: a trap is not a value |
+| No `Div` / `Mod` in it that can trap (`HirArithBinary::division_cannot_trap` is false) | materialising it once before the first use never moves a trap: a trap is not a value. A float division, a literal divisor other than `0` / `-1`, and a divisor the stamps prove `>= 1` (`DivGuard::ProvenPositiveDivisor`, `MagicMultiplyProvenPositive`) cannot trap for any dividend, so they are keyed like any other arithmetic. The same holds for `+ - *`: the key does not carry the overflow proof, so one that `HirArithBinary::can_trap_on_overflow` says can abort (an unproven plain operation under a trapping policy) is not keyed, else it would merge with a proven sum of the same operands and drop the abort |
 | No operand it reads is written at or before that occurrence | every textual occurrence then evaluates to the same value |
 
 The third rule is the `WriteWindow` in `writes.rs`. It records each binding's
@@ -159,4 +159,4 @@ because it rewrites user expressions into synthesised temporaries.
 |---|---|---|
 | Subexpressions spanning blocks, `if` bodies, ternaries, match arms or short-circuit operands | Not implemented. The descent stops at nested blocks, and each block is processed on its own. | the block-level `cse_run` in `cse/mod.rs`, with a dominance fact from the caller |
 | Inter-block CSE (a value repeated across two blocks) | Not implemented. | a dominance-aware availability pass; not present in the tree |
-| `Div` / `Mod`, memory reads, calls, allocations | Excluded by design. A trap is not a value, a read can change between occurrences, and a call or allocation has an effect. | not a plug-in point; the exclusion is the soundness argument |
+| A `Div` / `Mod` that can trap, memory reads, calls, allocations | Excluded by design. A trap is not a value, a read can change between occurrences, and a call or allocation has an effect. | not a plug-in point; the exclusion is the soundness argument |

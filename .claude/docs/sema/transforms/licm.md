@@ -7,7 +7,8 @@ that runs once just before the loop. The value is then computed once instead of
 on every iteration.
 
 Module: `crates/2-sema/axle_sema/src/hir_passes/loops/licm/` (`mod.rs` driver,
-`invariance.rs` analysis, `load_hoist.rs` trap-safety predicates). The row runs
+`invariance.rs` analysis, `load_hoist.rs` trap-safety predicates,
+`first_iteration.rs` the guaranteed-execution check). The row runs
 in the post-check schedule and is `PassTier::Optimise`.
 
 The pass also hoists a call to a function proven pure and non-throwing, and an
@@ -41,7 +42,9 @@ A top-level `let x = e` in a loop body is hoistable iff:
 - `e` is one of three surfaces:
   - **non-trapping pure arithmetic** (`is_hoistable_init`). It must have an
     operator at its root, read no memory, and contain no integer `Div` / `Mod` whose
-    divisor could trap.
+    divisor could trap and no exact `+ - *` left unproven (see the first soundness
+    point for the one case where that last trap is carried out:
+    `is_hoistable_trapping_init`).
   - **a read of a field, or a cast over one** (`is_hoistable_load`, e.g.
     `obj.scale`). This is allowed only when the loop body writes no memory at all
     (`body_writes_memory`). `arr[k]` and `*p` never qualify: a bounds check or a
@@ -107,10 +110,25 @@ All four loop kinds are covered:
 
 ## Soundness
 
+- **An overflow trap moves only where it ran first.** Where `ArithOverflow::PLAIN_OPERATOR`
+  makes the plain operator trap, an exact `+ - *` that no analysis proved to fit
+  aborts on overflow, so it is not hoistable from a loop
+  that may run zero times, nor from behind an effect. It is hoisted when two facts
+  hold (`first_iteration.rs`). The loop is entered at least once
+  (`LoopEntry::AlwaysRuns`: a `do-while`, or a `for-of` over a range of two
+  literals that holds a value, by `const_trip_count`). Every statement left behind
+  ahead of it in the body is an effect-free `let` (`FirstIterationPrefix`: a
+  hoisted statement keeps its order, anything else that is not
+  `HirExpr::can_be_discarded` ends the window). The trap then fires at the same
+  point of the run as before, once. A wrapping, saturating, reporting or proven
+  operation has no trap and hoists anywhere. A `while` and a C-style `for` are
+  `MaybeSkipped`, and a `Div` / `Mod` or a negation that can trap stays refused in
+  every loop. A buried sub-expression is never carried with its trap.
 - **No trapping div or mod.** Hoisting a trapping operation ahead of a guard, or
   into a loop that may run zero times, would move the trap. Only two integer
   divisors trap: `0`, and `-1` paired with `INT_MIN`. A literal integer divisor
-  outside that pair is hoistable, and any other integer divisor is refused. A
+  outside that pair is hoistable, so is a divisor whose stamped `DivGuard` has
+  dropped both guards (proven `>= 1`), and any other integer divisor is refused. A
   float division or remainder follows IEEE-754 and cannot trap, so it is
   hoistable whatever its divisor: a float literal (zero included), an integer
   literal converted to the float type (`f / 0`), or a run-time value. The test is

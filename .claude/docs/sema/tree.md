@@ -354,15 +354,15 @@ src/
   assignability/                             620  (2 fichiers)
     mod.rs                                   319
     rules.rs                                 301
-  error/                                    5141  (30 fichiers)
+  error/                                    5135  (30 fichiers)
     code.rs                                  491
     code_wire.rs                              62
     diag.rs                                  168
     mod.rs                                    25
-    msg/                                    4395  (26 fichiers)
+    msg/                                    4389  (26 fichiers)
       access.rs                              249
       annotation.rs                          229
-      arith.rs                               143
+      arith.rs                               137
       async_rules.rs                         194
       bounded.rs                              89
       bounds.rs                               49
@@ -765,7 +765,7 @@ src/
         walk/                                284  (2 fichiers)
           alias.rs                           126
           control.rs                         158
-  hir_builder/                             55561  (322 fichiers)
+  hir_builder/                             55450  (322 fichiers)
     api.rs                                   429
     declaration_visitor.rs                   119
     mod.rs                                    58
@@ -800,7 +800,7 @@ src/
       snapshot.rs                            166
       synthesis_guards.rs                    119
       type_declarations.rs                   142
-    expr/                                  21935  (135 fichiers)
+    expr/                                  21857  (135 fichiers)
       layout_query.rs                        158
       mod.rs                                 401
       tests.rs                               324  [test]
@@ -813,20 +813,20 @@ src/
         pointer_ops.rs                       117
         range_access.rs                       49
         value_write.rs                        48
-      assignment/                           1040  (6 fichiers)
+      assignment/                            981  (6 fichiers)
         bounded_slot.rs                       78
-        classify.rs                           86
-        compound.rs                          349
+        classify.rs                           47
+        compound.rs                          329
         mod.rs                               228
         narrowing.rs                          93
         rmw.rs                               206
-      binary/                               1561  (11 fichiers)
+      binary/                               1542  (11 fichiers)
         arith.rs                             249
         bit.rs                                98
         bit_tests.rs                         316
         bit_vector.rs                        120
         cmp.rs                               191
-        dispatch.rs                          163
+        dispatch.rs                          144
         logic.rs                              42
         mod.rs                               103
         range.rs                              81
@@ -976,7 +976,7 @@ src/
       null_scope.rs                          118
       type_propagate.rs                       88
       type_scope.rs                           95
-    passes/                                 4977  (27 fichiers)
+    passes/                                 4944  (27 fichiers)
       annotation_check.rs                     77
       annotation_check_tests.rs              320
       class_statics.rs                        65
@@ -985,7 +985,7 @@ src/
       folded_const.rs                        114
       global_const_eval.rs                   317
       global_const_eval_tests.rs             542
-      global_const_fold.rs                   341
+      global_const_fold.rs                   308
       global_const_literals.rs               156
       global_const_operands.rs                87
       global_constants.rs                    169

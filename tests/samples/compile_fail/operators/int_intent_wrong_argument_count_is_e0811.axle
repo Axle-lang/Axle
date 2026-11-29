@@ -1,0 +1,8 @@
+// EXPECT_ERROR: E0811
+// An intent method takes exactly the operands its operation has: `wrappingAdd`
+// takes one beside its receiver, and `wrappingNeg` takes none.
+fn main() : i32 {
+    let small : u8 = 250;
+    let sum : u8 = small.wrappingAdd();
+    return 0;
+}

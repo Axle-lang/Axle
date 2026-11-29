@@ -122,6 +122,7 @@ mod tests {
             HirExprKind::Unary(HirUnaryExpr {
                 op: UnaryOp::LogicalNot,
                 operand: Box::new(inner),
+                exactness: Default::default(),
             }),
         )
     }

@@ -6,6 +6,8 @@
 // abort the per-iteration guard would have raised at `a[4]`, just lifted
 // to the loop preheader. An empty/negative `n` accesses nothing and must
 // NOT trap (covered by the signed compare); this locks the failing side.
+// The reduction wraps: a lane-wise sum cannot name the lane that overflowed,
+// so only a modular one is vectorised.
 fn sum_n(a : i32[], n : i32) : i32 {
     var total : i32 = 0;
     for (i of 0..n) {

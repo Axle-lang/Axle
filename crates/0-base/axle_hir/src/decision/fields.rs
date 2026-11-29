@@ -132,7 +132,11 @@ pub fn for_each(expr: &HirExpr, mut f: impl FnMut(Field)) {
         }
         HirExprKind::ArithBinary(b) => {
             f(Field::bare("signed", format!("{:?}", b.signedness)));
-            f(Field::bare("exact", format!("{:?}", b.exactness)));
+            f(Field::bare(
+                "overflow",
+                format!("{:?}", b.exactness.meaning),
+            ));
+            f(stamped("arith_fit", &b.exactness.fit));
             if let Some(div) = &b.div {
                 f(stamped("div_guard", &div.guard));
                 f(stamped("div_lhs", &div.lhs_range));
@@ -538,7 +542,7 @@ mod tests {
     #[test]
     fn test_for_each_addition_without_a_division_plan_reports_no_division_fields() {
         let fields = fields_of(&node(HirExprKind::ArithBinary(arith_expr(ArithOp::Add))));
-        assert_eq!(names_of(&fields), ["signed", "exact"]);
+        assert_eq!(names_of(&fields), ["signed", "overflow", "arith_fit"]);
     }
 
     /// A division carries the guard and both operand ranges beyond the
@@ -550,7 +554,14 @@ mod tests {
         let fields = fields_of(&node(HirExprKind::ArithBinary(division)));
         assert_eq!(
             names_of(&fields),
-            ["signed", "exact", "div_guard", "div_lhs", "div_rhs"]
+            [
+                "signed",
+                "overflow",
+                "arith_fit",
+                "div_guard",
+                "div_lhs",
+                "div_rhs"
+            ]
         );
         assert_eq!(value_of(&fields, "div_guard"), Some("Checked"));
     }

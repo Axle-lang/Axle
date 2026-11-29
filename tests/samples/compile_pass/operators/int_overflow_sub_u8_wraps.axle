@@ -1,0 +1,8 @@
+// EXPECTED_EXIT: 0
+// An unsigned difference below zero wraps: `0u8 - 1` is 255.
+fn main() : i32 {
+    let bytes : u8[] = [0, 1];
+    let difference : u8 = bytes[0] - bytes[1];
+    if (difference == 255) { return 0; }
+    return 2;
+}

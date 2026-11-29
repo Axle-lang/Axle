@@ -34,6 +34,12 @@ under **Breaking**.
   or a return; its fields read as `r.start`, `r.end` and `r.inclusive`; and `for (i of r)` walks
   a range held in a variable, a field or a call result, which was `E0517`. A held inclusive range
   that ends at its type's maximum is walked in full, like the same range written in the header.
+- **Integer intent methods say what an overflow means.** The plain `+ - *` wrap modulo
+  2^bits. `a.wrappingAdd(b)`, `wrappingSub`, `wrappingMul` and `wrappingNeg()` spell that
+  wrap on purpose; `saturatingAdd`, `saturatingSub` and `saturatingMul` clamp to the nearest bound;
+  `checkedAdd`, `checkedSub` and `checkedMul` answer `T | null`, `null` when the exact result
+  does not fit. The receiver and the operand are the same integer type (a literal takes it when
+  it fits): another type is `E0810`, a wrong argument count `E0811`.
 - **A conversion that loses nothing is implicit, wherever a value flows.** `u8` into `i16`,
   `u32` into `i64`, `i32` into `f64` and `f32` into `f64` need no spelling in a `let`, an
   argument, a `return`, a ternary branch or a `match` arm: every source value is a target value.

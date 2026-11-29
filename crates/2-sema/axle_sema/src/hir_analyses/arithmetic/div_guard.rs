@@ -299,6 +299,7 @@ mod tests {
             20,
             HirType::Unit,
             HirExprKind::Compound(HirCompoundExpr {
+                exactness: Default::default(),
                 op: CompoundOp::Arith(ArithOp::Add),
                 target: HirLValue::Local(LocalId::new(0)),
                 value: Box::new(int_lit(21, 3)),

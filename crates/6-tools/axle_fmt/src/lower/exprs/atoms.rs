@@ -71,6 +71,7 @@ pub(crate) fn expr_prec(kind: &ExpressionKind) -> u8 {
         | ExpressionKind::StringInterpolation(_)
         | ExpressionKind::Identifier(_)
         | ExpressionKind::SelfExpr
+        | ExpressionKind::PrimitiveType(_)
         | ExpressionKind::NamedArg { .. }
         | ExpressionKind::SizeOf(_)
         | ExpressionKind::OffsetOf { .. }

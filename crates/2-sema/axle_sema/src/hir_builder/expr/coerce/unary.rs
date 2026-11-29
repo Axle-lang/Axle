@@ -14,7 +14,10 @@
 use axle_ast::expression::UnaryOp as AstUnaryOp;
 use axle_ast::{Expression as AstExpression, ExpressionKind as AstExprKind};
 use axle_diagnostics::Span;
-use axle_hir::{HirExpr, HirExprKind, HirType, HirUnaryExpr, UnaryOp, VectorShape};
+use axle_hir::{
+    ArithOverflow, HirExpr, HirExprKind, HirType, HirUnaryExpr, OverflowSafety, UnaryOp,
+    VectorShape,
+};
 
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
@@ -98,6 +101,7 @@ pub(crate) fn apply(
         HirExprKind::Unary(HirUnaryExpr {
             op: hir_op,
             operand: Box::new(hir_operand),
+            exactness: OverflowSafety::of(ArithOverflow::Exact),
         }),
     )
 }

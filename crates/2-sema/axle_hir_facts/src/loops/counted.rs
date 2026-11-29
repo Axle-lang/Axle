@@ -294,6 +294,11 @@ pub fn step_delta(e: &HirExpr, local: LocalId) -> Option<i128> {
             let HirExprKind::ArithBinary(ab) = &a.value.kind else {
                 return None;
             };
+            // A wrapping step goes back to the bottom of the type, which no
+            // consumer of a literal step may read as a count that only grows.
+            if !ab.exactness.meaning.is_the_operator() {
+                return None;
+            }
             match ab.op {
                 ArithOp::Add if ab.lhs.is_local(local) => literal(&ab.rhs),
                 ArithOp::Add if ab.rhs.is_local(local) => literal(&ab.lhs),
@@ -302,6 +307,7 @@ pub fn step_delta(e: &HirExpr, local: LocalId) -> Option<i128> {
             }
         }
         HirExprKind::Compound(c) if c.target.as_local() == Some(local) => match c.op {
+            CompoundOp::Arith(_) if !c.exactness.meaning.is_the_operator() => None,
             CompoundOp::Arith(ArithOp::Add) => literal(&c.value),
             CompoundOp::Arith(ArithOp::Sub) => literal(&c.value)?.checked_neg(),
             _ => None,

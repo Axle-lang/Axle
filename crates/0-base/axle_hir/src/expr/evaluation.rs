@@ -12,16 +12,19 @@
 //! "safe" points in opposite directions. `is_binding_place` and
 //! `is_repeatable_operand` are whitelists: a shape outside one answers `false`,
 //! which is the **conservative** verdict, so a new `HirExprKind` keeps the safe
-//! lowering until it is classified. `can_trap` is a blacklist narrowed to the two
-//! guarded operations (`/` and `%`): a shape outside them answers `false`, the
+//! lowering until it is classified. `can_trap` is a blacklist narrowed to the
+//! operations that carry a check: a guarded `/` or `%`, and, under a policy that
+//! traps on overflow, an exact integer `+ - *` no analysis proved to fit. A shape
+//! outside them answers `false`, the
 //! **permissive** verdict "does not abort". That is sound only because every other
-//! arithmetic operation the language offers is total — integer `+ - * <<` and
-//! `neg` wrap rather than trap — so a new operation must itself be total before
-//! `false` is the right answer for it.
+//! arithmetic operation the language offers is total (a wrapping, saturating or
+//! reporting one, `<<`), so a new operation must itself be total before `false`
+//! is the right answer for it.
 
 use crate::expr::{HirArithBinary, HirExpr, HirExprKind};
 use crate::ids::LocalId;
-use crate::ops::{ArithOp, CastKind};
+use crate::ops::{ArithOp, CastKind, UnaryOp};
+use crate::verdict::{ArithOverflow, PlainOverflow};
 
 impl HirExpr {
     /// `true` for a name, or a field read down a chain of names.
@@ -50,20 +53,42 @@ impl HirExpr {
     /// A checked narrowing traps, and a float or class cast is not index
     /// arithmetic; both are refused with every call and every memory read.
     pub fn is_repeatable_operand(&self) -> bool {
+        self.is_repeatable_operand_under(ArithOverflow::PLAIN_OPERATOR)
+    }
+
+    /// [`Self::is_repeatable_operand`] under an explicit `policy` rather than
+    /// the language's.
+    pub fn is_repeatable_operand_under(&self, policy: PlainOverflow) -> bool {
         if let HirExprKind::Cast(cast) = &self.kind {
             return matches!(cast.kind, CastKind::IntWidening | CastKind::IntTruncation)
-                && cast.expr.is_repeatable_operand();
+                && cast.expr.is_repeatable_operand_under(policy);
         }
         if let HirExprKind::ArithBinary(arith) = &self.kind {
-            if arith.can_trap() {
+            if arith.can_trap_under(policy) {
                 return false;
             }
         }
-        // `Unary` needs no trap test: the only trapping integer operations are
-        // `/` and `%`, covered above, while integer `-x` lowers to a
-        // two's-complement `neg` and float `-x` to `fneg`, both total.
-        self.trivial_leaf_children()
-            .is_some_and(|children| children.into_iter().all(HirExpr::is_repeatable_operand))
+        if self.is_trapping_negation_under(policy) {
+            return false;
+        }
+        self.trivial_leaf_children().is_some_and(|children| {
+            children
+                .into_iter()
+                .all(|child| child.is_repeatable_operand_under(policy))
+        })
+    }
+
+    /// `true` for an integer `-x` that can still abort under `policy`: it
+    /// leaves the width at the minimum, and its own overflow verdict says
+    /// whether that is checked or proven away. A float `-x` lowers to a total
+    /// `fneg`.
+    pub(crate) fn is_trapping_negation_under(&self, policy: PlainOverflow) -> bool {
+        let HirExprKind::Unary(unary) = &self.kind else {
+            return false;
+        };
+        matches!(unary.op, UnaryOp::Neg)
+            && self.ty.is_integer()
+            && unary.exactness.can_trap_under(policy)
     }
 }
 
@@ -217,17 +242,24 @@ impl HirExpr {
 }
 
 impl HirArithBinary {
-    /// `true` for a `/` or `%` whose zero-divisor or overflow guard is still
-    /// emitted: the operation itself can abort the program.
+    /// `true` for an operation that can still abort the program: a `/` or `%`
+    /// whose zero-divisor or overflow guard is still emitted, or an integer
+    /// `+ - *` whose overflow check is, under a policy that traps.
     ///
-    /// Read off the stamped [`crate::DivFacts`], so a division a pass proved
-    /// harmless is not refused. An unstamped one keeps both guards.
+    /// Read off the stamped [`crate::DivFacts`] and [`crate::OverflowSafety`], so
+    /// an operation a pass proved harmless is not refused. An unstamped one
+    /// keeps its guards. A division answers through
+    /// [`Self::division_cannot_trap`], the one door for "can this division abort".
     pub fn can_trap(&self) -> bool {
-        if !matches!(self.op, ArithOp::Div | ArithOp::Mod) {
-            return false;
+        self.can_trap_under(ArithOverflow::PLAIN_OPERATOR)
+    }
+
+    /// [`Self::can_trap`] under an explicit `policy` rather than the language's.
+    pub fn can_trap_under(&self, policy: PlainOverflow) -> bool {
+        match self.op {
+            ArithOp::Add | ArithOp::Sub | ArithOp::Mul => self.can_trap_on_overflow_under(policy),
+            ArithOp::Div | ArithOp::Mod => !self.division_cannot_trap(),
         }
-        let guard = *self.div_facts().guard;
-        guard.needs_zero_guard() || guard.needs_overflow_guard()
     }
 }
 
@@ -237,8 +269,9 @@ mod tests {
 
     use super::*;
     use crate::{
-        DivFacts, DivGuard, HirCallExpr, HirCallTarget, HirCastExpr, HirFieldExpr, HirNodeId,
-        HirType, LocalId, PassId, Reason, Stamped, TypeId,
+        ArithFit, ArithOverflow, DivFacts, DivGuard, HirCallExpr, HirCallTarget, HirCastExpr,
+        HirFieldExpr, HirNodeId, HirType, LocalId, OverflowSafety, PassId, PlainOverflow, Reason,
+        Stamped, TypeId,
     };
 
     fn expr(kind: HirExprKind) -> HirExpr {
@@ -296,10 +329,78 @@ mod tests {
         assert!(!expr(HirExprKind::IntLiteral(1)).is_binding_place());
     }
 
+    /// Gives an arithmetic node the overflow verdict a test is about, leaving
+    /// every other node untouched.
+    fn with_overflow(mut node: HirExpr, safety: OverflowSafety) -> HirExpr {
+        if let HirExprKind::ArithBinary(b) = &mut node.kind {
+            b.exactness = safety;
+        }
+        node
+    }
+
+    fn wrapping() -> OverflowSafety {
+        OverflowSafety::of(ArithOverflow::Wrapping)
+    }
+
+    fn proven() -> OverflowSafety {
+        let mut safety = OverflowSafety::default();
+        safety.set_fit(Stamped::new(
+            ArithFit::Proven,
+            PassId::ArithFit,
+            Reason::OperandsFitTheWindow,
+        ));
+        safety
+    }
+
     #[test]
     fn test_is_repeatable_operand_accepts_wrapping_arithmetic_and_width_changes() {
-        let sum = arith(ArithOp::Add, DivGuard::Checked, local(), local());
+        let sum = with_overflow(
+            arith(ArithOp::Add, DivGuard::Checked, local(), local()),
+            wrapping(),
+        );
         assert!(cast(CastKind::IntTruncation, sum).is_repeatable_operand());
+    }
+
+    #[test]
+    fn test_is_repeatable_operand_accepts_an_exact_sum_proven_to_fit() {
+        let sum = with_overflow(
+            arith(ArithOp::Add, DivGuard::Checked, local(), local()),
+            proven(),
+        );
+        assert!(sum.is_repeatable_operand());
+    }
+
+    /// Whether a plain sum no analysis proved can abort follows the policy: it
+    /// is repeatable only when the plain operator wraps. Both policies are asked
+    /// directly, so neither answer depends on the language's current choice.
+    #[test]
+    fn test_is_repeatable_operand_of_an_unproven_plain_sum_follows_the_policy() {
+        let sum = arith(ArithOp::Add, DivGuard::Checked, local(), local());
+        assert!(!sum.is_repeatable_operand_under(PlainOverflow::Traps));
+        assert!(sum.is_repeatable_operand_under(PlainOverflow::Wraps));
+        assert_eq!(
+            sum.is_repeatable_operand(),
+            ArithOverflow::PLAIN_OPERATOR == PlainOverflow::Wraps
+        );
+    }
+
+    fn negation_with(safety: OverflowSafety) -> HirExpr {
+        expr(HirExprKind::Unary(crate::HirUnaryExpr {
+            op: UnaryOp::Neg,
+            operand: Box::new(local()),
+            exactness: safety,
+        }))
+    }
+
+    /// An integer negation follows its own overflow verdict like a binary
+    /// `+ - *`: refused while it can abort, accepted once wrapping or proven.
+    #[test]
+    fn test_is_repeatable_operand_of_an_integer_negation_follows_its_verdict() {
+        let unproven = negation_with(OverflowSafety::default());
+        assert!(!unproven.is_repeatable_operand_under(PlainOverflow::Traps));
+        assert!(unproven.is_repeatable_operand_under(PlainOverflow::Wraps));
+        assert!(negation_with(proven()).is_repeatable_operand_under(PlainOverflow::Traps));
+        assert!(negation_with(wrapping()).is_repeatable_operand_under(PlainOverflow::Traps));
     }
 
     #[test]
@@ -330,7 +431,41 @@ mod tests {
         };
         assert!(trap(ArithOp::Mod, DivGuard::Checked));
         assert!(!trap(ArithOp::Mod, DivGuard::ProvenPositiveDivisor));
-        assert!(!trap(ArithOp::Add, DivGuard::Checked));
+    }
+
+    #[test]
+    fn test_can_trap_literal_divisor_under_a_checked_guard_cannot_trap() {
+        let trap = |divisor: HirExpr| {
+            let HirExprKind::ArithBinary(b) =
+                arith(ArithOp::Div, DivGuard::Checked, local(), divisor).kind
+            else {
+                panic!("the fixture builds an arithmetic node");
+            };
+            b.can_trap()
+        };
+        assert!(!trap(expr(HirExprKind::IntLiteral(2))));
+        assert!(trap(expr(HirExprKind::IntLiteral(0))));
+        assert!(trap(expr(HirExprKind::IntLiteral(-1))));
+    }
+
+    #[test]
+    fn test_can_trap_follows_the_overflow_verdict() {
+        let trap = |safety, policy| {
+            let sum = with_overflow(
+                arith(ArithOp::Mul, DivGuard::Checked, local(), local()),
+                safety,
+            );
+            let HirExprKind::ArithBinary(b) = sum.kind else {
+                panic!("the fixture builds an arithmetic node");
+            };
+            b.can_trap_under(policy)
+        };
+        assert!(trap(OverflowSafety::default(), PlainOverflow::Traps));
+        assert!(!trap(OverflowSafety::default(), PlainOverflow::Wraps));
+        for policy in [PlainOverflow::Traps, PlainOverflow::Wraps] {
+            assert!(!trap(wrapping(), policy));
+            assert!(!trap(proven(), policy));
+        }
     }
 
     fn builtin_call(name: &str, operand: HirExpr) -> HirExpr {

@@ -423,6 +423,7 @@ mod tests {
             sp(),
             HirType::I32,
             HirExprKind::Compound(HirCompoundExpr {
+                exactness: Default::default(),
                 op: CompoundOp::Arith(ArithOp::Add),
                 target: HirLValue::Local(LocalId::new(0)),
                 value: Box::new(int(1)),
@@ -446,6 +447,7 @@ mod tests {
             sp(),
             HirType::I32,
             HirExprKind::IncDec(HirIncDecExpr {
+                exactness: Default::default(),
                 target: HirLValue::Local(LocalId::new(0)),
                 op: IncDecOp::PostInc,
             }),
@@ -469,6 +471,7 @@ mod tests {
             sp(),
             HirType::I32,
             HirExprKind::Compound(HirCompoundExpr {
+                exactness: Default::default(),
                 op: CompoundOp::Arith(ArithOp::Add),
                 target: HirLValue::Local(LocalId::new(0)),
                 value: Box::new(int(1)),

@@ -25,6 +25,12 @@
 //! body's writes could still matter to whatever depended on it running in
 //! place.
 //!
+//! An exact `+ - *` no analysis proved to fit is a trap, so it is hoistable only
+//! where the trap would have fired anyway: in the leading statements of a body
+//! certain to run once (`first_iteration`: a `do-while`, or a `for-of` over a
+//! literal non-empty range) with nothing observable before it. Everywhere else
+//! the overflow check stays in the loop.
+//!
 //! A hoistable sub-expression buried in a still-variant term is extracted on
 //! its own ([`SubexprExtractor`]), inside the `trivial_leaf_children_mut`
 //! family only — it never crosses a `Call` / `Field` / `Index` / `Match`
@@ -62,6 +68,7 @@
 //! Descent is [`walk_stmt_rewrite`], bottom-up, and a `let` always precedes its
 //! uses, so one top-down sweep settles a whole chain.
 
+mod first_iteration;
 mod invariance;
 mod load_hoist;
 
@@ -79,7 +86,8 @@ use axle_hir_facts::place::addr_taken::{self, AddressTaken};
 
 use crate::hir_analyses::{may_throw, purity};
 use crate::hir_passes::LocalMinter;
-use invariance::{HoistFacts, LoopDeps, SubexprExtractor};
+use first_iteration::{FirstIterationPrefix, LoopEntry};
+use invariance::{HoistFacts, LoopDeps, OverflowTraps, SubexprExtractor};
 
 /// Hoist loop-invariant scalar `let`s, pure non-throwing calls, and
 /// buried invariant sub-expressions out of every function's loops.
@@ -161,7 +169,8 @@ impl Licm<'_> {
         match stmt.kind {
             HirStmtKind::ForOf(mut fo) => {
                 let pattern = fo.pattern.clone();
-                let hoisted = self.pull_invariants(&mut fo.body, Some(&pattern));
+                let entry = LoopEntry::of_for_of(&fo);
+                let hoisted = self.pull_invariants(&mut fo.body, Some(&pattern), entry);
                 out.extend(hoisted);
                 out.push(HirStmt::new(HirStmtKind::ForOf(fo), span));
             }
@@ -177,18 +186,18 @@ impl Licm<'_> {
     /// Hoist out of a **condition loop** (`while` / `do-while`) — neither
     /// has an induction or header slots, so the whole-body `pull_invariants`
     /// with no pattern applies to both. A `do-while` body runs at least
-    /// once, so hoisting a pure invariant ahead of it is even safer than
-    /// for `while` (the moved computation is not even speculatively
-    /// wasted). Any non-loop statement passes through unchanged.
+    /// once, so it is the one condition loop that may carry a trap out ahead
+    /// of itself ([`LoopEntry::AlwaysRuns`]). Any non-loop statement passes
+    /// through unchanged.
     fn hoist_condition_loop(&mut self, kind: HirStmtKind, span: Span, out: &mut Vec<HirStmt>) {
         match kind {
             HirStmtKind::While(mut w) => {
-                let hoisted = self.pull_invariants(&mut w.body, None);
+                let hoisted = self.pull_invariants(&mut w.body, None, LoopEntry::MaybeSkipped);
                 out.extend(hoisted);
                 out.push(HirStmt::new(HirStmtKind::While(w), span));
             }
             HirStmtKind::DoWhile(mut dw) => {
-                let hoisted = self.pull_invariants(&mut dw.body, None);
+                let hoisted = self.pull_invariants(&mut dw.body, None, LoopEntry::AlwaysRuns);
                 out.extend(hoisted);
                 out.push(HirStmt::new(HirStmtKind::DoWhile(dw), span));
             }
@@ -214,6 +223,7 @@ impl Licm<'_> {
         &mut self,
         body: &mut HirBlock,
         pattern: Option<&HirForPattern>,
+        entry: LoopEntry,
     ) -> Vec<HirStmt> {
         let mut deps = invariance::collect(body);
         if let Some(p) = pattern {
@@ -238,7 +248,7 @@ impl Licm<'_> {
             loads,
             facts: self.facts,
         };
-        let mut hoisted = drain_hoistable(body, &mut deps, rules);
+        let mut hoisted = drain_hoistable(body, &mut deps, rules, entry);
         hoisted.extend(
             SubexprExtractor {
                 deps: &deps,
@@ -304,7 +314,7 @@ impl Licm<'_> {
             loads,
             facts: self.facts,
         };
-        let mut hoisted = drain_hoistable(&mut fl.body, &mut deps, rules);
+        let mut hoisted = drain_hoistable(&mut fl.body, &mut deps, rules, LoopEntry::MaybeSkipped);
         hoisted.extend(
             SubexprExtractor {
                 deps: &deps,
@@ -333,16 +343,26 @@ fn poison_address_taken(deps: &mut LoopDeps, taken: &AddressTaken) {
 /// A hoisted `let` leaves `body_decls` as it goes, so a following `let`
 /// built on it becomes invariant in the same top-down sweep — a `let`
 /// always precedes its uses, so one pass settles a whole chain.
-fn drain_hoistable(body: &mut HirBlock, deps: &mut LoopDeps, rules: HoistRules) -> Vec<HirStmt> {
+///
+/// `entry` decides whether an exact operation that may overflow can leave too:
+/// only while the body is certain to run it first ([`FirstIterationPrefix`]).
+fn drain_hoistable(
+    body: &mut HirBlock,
+    deps: &mut LoopDeps,
+    rules: HoistRules,
+    entry: LoopEntry,
+) -> Vec<HirStmt> {
     let mut hoisted = Vec::new();
     let mut kept = Vec::with_capacity(body.stmts.len());
+    let mut prefix = FirstIterationPrefix::at_entry(entry);
     for stmt in mem::take(&mut body.stmts) {
-        if rules.admits(&stmt, deps) {
+        if rules.admits(&stmt, deps, prefix.overflow_traps()) {
             if let HirStmtKind::VariableDecl(vd) = &stmt.kind {
                 deps.body_decls.remove(&vd.local);
             }
             hoisted.push(stmt);
         } else {
+            prefix.passed_over(&stmt);
             kept.push(stmt);
         }
     }
@@ -380,7 +400,10 @@ impl HoistRules<'_> {
     /// veto for a pure call: the call itself touches no memory, but the
     /// *caller*'s body might still write something the call's result would need
     /// to have observed had it stayed in place.
-    fn admits(&self, stmt: &HirStmt, deps: &LoopDeps) -> bool {
+    ///
+    /// `overflow` widens the arithmetic surface to an exact `+ - *` no analysis
+    /// proved to fit, when the statement is certain to run first.
+    fn admits(&self, stmt: &HirStmt, deps: &LoopDeps, overflow: OverflowTraps) -> bool {
         let HirStmtKind::VariableDecl(vd) = &stmt.kind else {
             return false;
         };
@@ -388,7 +411,11 @@ impl HoistRules<'_> {
             return false;
         };
         let loads_allowed = self.loads == LoadHoisting::Allowed;
-        let computable = invariance::is_hoistable_init(init)
+        let arithmetic = match overflow {
+            OverflowTraps::Refused => invariance::is_hoistable_init(init),
+            OverflowTraps::Carried => invariance::is_hoistable_trapping_init(init),
+        };
+        let computable = arithmetic
             || (loads_allowed && invariance::is_hoistable_load(init))
             || (loads_allowed && invariance::is_hoistable_call(init, self.facts));
         vd.ty.is_by_value_scalar()
@@ -406,10 +433,10 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir::analysis::{MemoryEffect, PurityInfo};
     use axle_hir::{
-        AccessBytes, ArithOp, ArraySize, BoundsCheckPolicy, FunctionId, HirArithBinary,
-        HirAssignExpr, HirCallTarget, HirExpr, HirExprKind, HirLValue, HirLenSource, HirNodeId,
-        HirType, HirVariableDecl, HirWhileStmt, IndexSignedness, LoadAbiAttrs, LocalId,
-        ScalarSignedness, Stamped, TypeId,
+        AccessBytes, ArithOp, ArithOverflow, ArraySize, BoundsCheckPolicy, FunctionId,
+        HirArithBinary, HirAssignExpr, HirCallTarget, HirExpr, HirExprKind, HirLValue,
+        HirLenSource, HirNodeId, HirType, HirVariableDecl, HirWhileStmt, IndexSignedness,
+        LoadAbiAttrs, LocalId, OverflowSafety, ScalarSignedness, Stamped, TypeId,
     };
 
     use super::*;
@@ -423,7 +450,7 @@ mod tests {
         )
     }
 
-    fn mul(a: HirExpr, b: HirExpr) -> HirExpr {
+    fn product(a: HirExpr, b: HirExpr, safety: OverflowSafety) -> HirExpr {
         HirExpr::new(
             HirNodeId::new(0),
             Span::new(0, 1),
@@ -435,9 +462,20 @@ mod tests {
                 lhs: Box::new(a),
                 rhs: Box::new(b),
                 unified_ty: HirType::I32,
-                exactness: Default::default(),
+                exactness: safety,
             }),
         )
+    }
+
+    /// A product that cannot trap: the tests that use it are about where a
+    /// computation may move, not about what its overflow means.
+    fn mul(a: HirExpr, b: HirExpr) -> HirExpr {
+        product(a, b, OverflowSafety::of(ArithOverflow::Wrapping))
+    }
+
+    /// The plain `*` operator no analysis bounded: it aborts on overflow.
+    fn exact_mul(a: HirExpr, b: HirExpr) -> HirExpr {
+        product(a, b, OverflowSafety::default())
     }
 
     fn let_stmt(id: u32, init: HirExpr) -> HirStmt {
@@ -479,6 +517,16 @@ mod tests {
     }
 
     fn for_of_loop(pattern: HirForPattern, body: Vec<HirStmt>) -> HirStmt {
+        for_of_range(int_lit(0), local(50), pattern, body)
+    }
+
+    /// A `for-of` over the half-open range `lo..hi`.
+    fn for_of_range(
+        lo: HirExpr,
+        hi: HirExpr,
+        pattern: HirForPattern,
+        body: Vec<HirStmt>,
+    ) -> HirStmt {
         use axle_hir::{HirForOfStmt, HirRangeBinary, RangeSignedness};
         let range = HirExpr::new(
             HirNodeId::new(0),
@@ -486,13 +534,8 @@ mod tests {
             HirType::I32,
             HirExprKind::RangeBinary(HirRangeBinary {
                 inclusive: false,
-                lo: Box::new(HirExpr::new(
-                    HirNodeId::new(0),
-                    Span::new(0, 1),
-                    HirType::I32,
-                    HirExprKind::IntLiteral(0),
-                )),
-                hi: Box::new(local(50)),
+                lo: Box::new(lo),
+                hi: Box::new(hi),
                 signedness: RangeSignedness::default(),
             }),
         );
@@ -655,6 +698,95 @@ mod tests {
             assign_stmt(5, local(0)),
         ])]);
         assert_eq!(out.len(), 1, "nothing hoisted, got {out:#?}");
+    }
+
+    // ── an exact product may trap: it moves only to where it ran first ──
+
+    /// `while (..) { let x = a * b; }` — the loop may run zero times, so
+    /// hoisting the exact product would raise an overflow abort for a program
+    /// that never evaluated it. The check stays with the loop.
+    #[test]
+    #[ignore = "guards PlainOverflow::Traps; the plain operator wraps"]
+    fn test_unproven_exact_product_stays_in_a_loop_that_may_run_zero_times() {
+        let out = run_block(vec![while_loop(vec![let_stmt(
+            5,
+            exact_mul(local(0), local(1)),
+        )])]);
+        assert_eq!(out.len(), 1, "the product stays, got {out:#?}");
+    }
+
+    /// The same product in a `do-while`, whose body runs before any test: the
+    /// trap fires at the same point of the run, once, so it may leave.
+    #[test]
+    fn test_unproven_exact_product_is_hoisted_before_a_do_while() {
+        let out = run_block(vec![do_while_loop(vec![let_stmt(
+            5,
+            exact_mul(local(0), local(1)),
+        )])]);
+        assert_eq!(out.len(), 2, "hoisted product + do-while, got {out:#?}");
+        assert!(matches!(out[0].kind, HirStmtKind::VariableDecl(_)));
+    }
+
+    /// An effect ahead of the product in the body would run after the hoisted
+    /// trap instead of before it: the product stays.
+    #[test]
+    #[ignore = "guards PlainOverflow::Traps; the plain operator wraps"]
+    fn test_unproven_exact_product_stays_behind_an_effect_in_a_do_while() {
+        let out = run_block(vec![do_while_loop(vec![
+            expr_stmt(call_fn(9, Vec::new())),
+            let_stmt(5, exact_mul(local(0), local(1))),
+        ])]);
+        assert_eq!(out.len(), 1, "the call runs first, got {out:#?}");
+    }
+
+    /// A statement left behind that has no effect of its own does not stand in
+    /// the way: the product still runs first.
+    #[test]
+    fn test_unproven_exact_product_hoists_past_an_inert_let_in_a_do_while() {
+        let out = run_block(vec![do_while_loop(vec![
+            let_stmt(6, add(local(2), local(3))),
+            let_stmt(5, exact_mul(local(0), local(1))),
+            assign_stmt(2, local(3)),
+        ])]);
+        assert_eq!(out.len(), 2, "hoisted product + do-while, got {out:#?}");
+        let HirStmtKind::DoWhile(dw) = &out[1].kind else {
+            panic!("expected do-while");
+        };
+        assert_eq!(dw.body.stmts.len(), 2, "the variant let and the write stay");
+    }
+
+    #[test]
+    fn test_unproven_exact_product_is_hoisted_before_a_for_of_over_a_non_empty_range() {
+        let out = run_block(vec![for_of_range(
+            int_lit(0),
+            int_lit(8),
+            HirForPattern::Identifier(LocalId::new(7)),
+            vec![let_stmt(5, exact_mul(local(0), local(1)))],
+        )]);
+        assert_eq!(out.len(), 2, "hoisted product + for-of, got {out:#?}");
+        assert!(matches!(out[0].kind, HirStmtKind::VariableDecl(_)));
+    }
+
+    #[test]
+    #[ignore = "guards PlainOverflow::Traps; the plain operator wraps"]
+    fn test_unproven_exact_product_stays_in_a_for_of_with_a_runtime_bound() {
+        let out = run_block(vec![for_of_loop(
+            HirForPattern::Identifier(LocalId::new(7)),
+            vec![let_stmt(5, exact_mul(local(0), local(1)))],
+        )]);
+        assert_eq!(out.len(), 1, "the range may be empty, got {out:#?}");
+    }
+
+    #[test]
+    #[ignore = "guards PlainOverflow::Traps; the plain operator wraps"]
+    fn test_unproven_exact_product_stays_in_a_for_of_over_an_empty_literal_range() {
+        let out = run_block(vec![for_of_range(
+            int_lit(5),
+            int_lit(5),
+            HirForPattern::Identifier(LocalId::new(7)),
+            vec![let_stmt(5, exact_mul(local(0), local(1)))],
+        )]);
+        assert_eq!(out.len(), 1, "the loop never runs, got {out:#?}");
     }
 
     // ── invariant loads ─────────────────────────────────────────────
@@ -1205,7 +1337,7 @@ mod tests {
                 lhs: Box::new(a),
                 rhs: Box::new(b),
                 unified_ty: HirType::I32,
-                exactness: Default::default(),
+                exactness: OverflowSafety::of(ArithOverflow::Wrapping),
             }),
         )
     }

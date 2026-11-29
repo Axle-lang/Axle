@@ -7,10 +7,10 @@ use std::collections::HashSet;
 use axle_common::lang::Mutability;
 use axle_diagnostics::Span;
 use axle_hir::{
-    ArithOp, CastKind, CmpOp, CompoundOp, HirArithBinary, HirAssignExpr, HirBlock, HirCastExpr,
-    HirCmpBinary, HirCompoundExpr, HirExpr, HirExprKind, HirForLoopStmt, HirIfStmt, HirIncDecExpr,
-    HirLValue, HirNodeId, HirStmt, HirStmtKind, HirType, HirVariableDecl, HirWhileStmt, IncDecOp,
-    LocalId,
+    ArithOp, ArithOverflow, CastKind, CmpOp, CompoundOp, HirArithBinary, HirAssignExpr, HirBlock,
+    HirCastExpr, HirCmpBinary, HirCompoundExpr, HirExpr, HirExprKind, HirForLoopStmt, HirIfStmt,
+    HirIncDecExpr, HirLValue, HirNodeId, HirStmt, HirStmtKind, HirType, HirVariableDecl,
+    HirWhileStmt, IncDecOp, LocalId, OverflowSafety,
 };
 use axle_sema_kernel::induction::{LevelId, Poly};
 
@@ -81,6 +81,7 @@ fn add_assign(to: LocalId, k: i128) -> HirExpr {
             op: CompoundOp::Arith(ArithOp::Add),
             target: HirLValue::Local(to),
             value: Box::new(int(k)),
+            exactness: Default::default(),
         }),
     )
 }
@@ -91,6 +92,7 @@ fn inc(target: LocalId, op: IncDecOp) -> HirExpr {
         HirExprKind::IncDec(HirIncDecExpr {
             target: HirLValue::Local(target),
             op,
+            exactness: Default::default(),
         }),
     )
 }
@@ -147,6 +149,31 @@ fn test_of_while_compound_step_reads_its_literal() {
     let w = while_loop(vec![stmt(add_assign(I, 2))]);
     let shape = counted::of_while(&w, &AddressTaken::default()).expect("a counted while");
     assert_eq!(shape.step, 2);
+}
+
+/// `c += 1` under a wrapping meaning goes back to the bottom of the type, so it
+/// is not a step a count may read.
+#[test]
+fn test_step_delta_wrapping_compound_is_not_a_step() {
+    let compound = |meaning| {
+        expr(
+            HirType::I64,
+            HirExprKind::Compound(HirCompoundExpr {
+                op: CompoundOp::Arith(ArithOp::Add),
+                target: HirLValue::Local(C),
+                value: Box::new(int(1)),
+                exactness: OverflowSafety::of(meaning),
+            }),
+        )
+    };
+    assert_eq!(
+        counted::step_delta(&compound(ArithOverflow::Exact), C),
+        Some(1)
+    );
+    assert_eq!(
+        counted::step_delta(&compound(ArithOverflow::Wrapping), C),
+        None
+    );
 }
 
 #[test]

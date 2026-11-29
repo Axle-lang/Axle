@@ -28,9 +28,10 @@ A quick vocabulary for the sections below:
 - **strength reduction** — replacing an expensive op with a cheaper
   one that gives the same answer (`x * 8` → `x << 3`).
 
-Axle integer arithmetic **wraps**. The compiler adds LLVM's `nsw` / `nuw`
+Axle integer arithmetic **wraps** modulo 2^bits, and `saturatingAdd`, `checkedAdd` and
+their kin say otherwise. The compiler adds LLVM's `nsw` / `nuw`
 to a `+` or `-` only where sema has proved that operation cannot overflow
-and stamped that fact on it (`ArithExactness`) — the flag turns an overflow into `poison`, and a
+and stamped that fact on it (the range engine's proof) — the flag turns an overflow into `poison`, and a
 branch on poison is undefined, so the default is to claim nothing. The
 proof is about the *operation*, not the value: a sum that lands back in
 range can still have wrapped, so the flag needs the operands' signs, not

@@ -66,6 +66,21 @@ pub const LL_INTR_FSHL: &str = "llvm.fshl";
 /// `n` is `fshr(x, x, n)`; same modulo rule, matching `rotateRight64`.
 pub const LL_INTR_FSHR: &str = "llvm.fshr";
 
+/// Checked integer arithmetic — each returns `{ iN, i1 }`, the wrapped result
+/// and whether the exact one left the width. `llvm.sadd.with.overflow.i32` at
+/// 32 bits.
+pub const LL_INTR_SADD_OVERFLOW: &str = "llvm.sadd.with.overflow";
+/// Unsigned checked add.
+pub const LL_INTR_UADD_OVERFLOW: &str = "llvm.uadd.with.overflow";
+/// Signed checked subtract.
+pub const LL_INTR_SSUB_OVERFLOW: &str = "llvm.ssub.with.overflow";
+/// Unsigned checked subtract.
+pub const LL_INTR_USUB_OVERFLOW: &str = "llvm.usub.with.overflow";
+/// Signed checked multiply.
+pub const LL_INTR_SMUL_OVERFLOW: &str = "llvm.smul.with.overflow";
+/// Unsigned checked multiply.
+pub const LL_INTR_UMUL_OVERFLOW: &str = "llvm.umul.with.overflow";
+
 // ── Lane-wise `llvm.*` intrinsic stems ───────────────────────────────────
 //
 // Overloaded on one vector type and mangled by

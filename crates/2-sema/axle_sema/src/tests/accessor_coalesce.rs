@@ -111,6 +111,18 @@ fn test_coalesce_with_arithmetic_index_becomes_a_guarded_read() {
     assert_eq!(shape.ternaries, 1);
 }
 
+/// `2 * k + 1` over an unbounded parameter can leave its width and then traps:
+/// like a division, it keeps the generic lowering rather than being evaluated
+/// in the guard and again in the happy path.
+#[test]
+#[ignore = "guards PlainOverflow::Traps; the plain operator wraps"]
+fn test_coalesce_with_an_unproven_exact_index_keeps_the_generic_lowering() {
+    let program = probe_program("", "h.get(2 * k + 1) ?? 7");
+    let shape = shape_of(&program, "probe");
+    assert_eq!(shape.get_calls, 1, "an overflow trap would run twice");
+    assert_eq!(shape.ternaries, 0);
+}
+
 #[test]
 fn test_coalesce_default_with_an_effect_stays_on_the_out_of_range_arm() {
     let program = probe_program(

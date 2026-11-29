@@ -19,9 +19,10 @@ use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
 use axle_hir::{
     ArithOp, BitOp, CompoundOp, HirAssignExpr, HirCompoundExpr, HirExpr, HirExprKind, HirLValue,
-    HirType, LogicOp, PlaceRef,
+    HirType, LogicOp, OverflowSafety, PlaceRef,
 };
 
+use super::bounded_slot;
 use super::classify::{classify_arith, classify_bit, classify_logical, LogicalCompound};
 use super::narrowing::{
     invalidate_narrowing, invalidate_null_narrowing, invalidate_type_narrowing,
@@ -79,6 +80,18 @@ pub(crate) fn lower(
 ) -> HirExpr {
     let lv = lvalue::convert(ctx, target);
 
+    // A bounded slot is held to its window by the plain store, so the
+    // read-modify-write is written as one.
+    let site = bounded_slot::CompoundSite {
+        target,
+        op,
+        value,
+        span,
+    };
+    if let Some(lowered) = bounded_slot::lower_compound(ctx, &lv, &site) {
+        return lowered;
+    }
+
     // `x += 1` on a `u32` means the `u32` 1: the right-hand side flows into
     // the slot exactly as a plain assignment's does. Without the slot's type
     // a bare literal took its own default `i32` and the gate below reported
@@ -123,6 +136,7 @@ pub(crate) fn lower(
                 op: CompoundOp::Arith(arith),
                 target: lv,
                 value: Box::new(rhs),
+                exactness: OverflowSafety::default(),
             }),
         );
     }
@@ -161,6 +175,7 @@ pub(crate) fn lower(
                 op: CompoundOp::Bit(bit),
                 target: lv,
                 value: Box::new(rhs),
+                exactness: OverflowSafety::default(),
             }),
         );
     }

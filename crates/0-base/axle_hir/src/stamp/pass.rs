@@ -74,4 +74,10 @@ pub enum PassId {
     /// Appended rather than placed beside `Relational`: `PassId` reaches the
     /// stdlib metadata blob, which bincode writes by variant index.
     FaultLower,
+    /// `hir_analyses::range` asking `arith_fit` whether an integer operation's
+    /// exact result stays inside its type's window, and the passes that build
+    /// arithmetic in range by construction.
+    ///
+    /// Appended: `PassId` reaches the stdlib metadata blob by variant index.
+    ArithFit,
 }

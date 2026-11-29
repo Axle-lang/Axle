@@ -748,6 +748,7 @@ mod tests {
             Span::dummy(),
             HirType::I64,
             HirExprKind::IncDec(axle_hir::HirIncDecExpr {
+                exactness: Default::default(),
                 target: HirLValue::Local(axle_hir::LocalId::new(0)),
                 op: IncDecOp::PostInc,
             }),
@@ -762,6 +763,7 @@ mod tests {
             Span::dummy(),
             HirType::I64,
             HirExprKind::Compound(axle_hir::HirCompoundExpr {
+                exactness: Default::default(),
                 target: HirLValue::Local(axle_hir::LocalId::new(0)),
                 op: CompoundOp::Arith(ArithOp::Add),
                 value: Box::new(lit(1)),
@@ -1373,6 +1375,7 @@ mod tests {
             Span::dummy(),
             HirType::I32,
             HirExprKind::Unary(HirUnaryExpr {
+                exactness: Default::default(),
                 op: UnaryOp::Neg,
                 operand: Box::new(lit_at(I32_MIN, HirType::I32)),
             }),

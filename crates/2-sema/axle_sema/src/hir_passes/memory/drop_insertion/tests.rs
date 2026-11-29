@@ -667,6 +667,7 @@ fn nested_weak_reassign(target: u32, src: u32) -> HirStmt {
             sp(),
             HirType::Unit,
             HirExprKind::Unary(axle_hir::HirUnaryExpr {
+                exactness: Default::default(),
                 op: UnaryOp::Neg,
                 operand: Box::new(assign),
             }),

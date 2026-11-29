@@ -613,24 +613,20 @@ modulo 2^bits**: for an `i32` variable `n` holding `i32::MAX`, `n + 1` is
 `i32::MIN`, in every build. A constant expression that overflows is a compile
 error.
 
-When wrapping on purpose, clamping or a `null` is what you mean, say so. Wrapping
-has operators of its own, `+%`, `-%` and `*%`, which give the plain operator's
-result and tell the reader the wrap is meant, so a hash reads like the formula it
-is; the other intents are methods on the integer, whose receiver and operand are
-the same integer type. The compound forms `+%=`, `-%=` and `*%=` wrap the
-variable in place, so a hash loop reads `h *%= 31;`:
+When wrapping on purpose, clamping or a `null` is what you mean, say so. Each
+intent is a method on the integer, whose receiver and operand are the same
+integer type:
 
 | You mean | Written | `a` and `b` of type `u8`, holding `250` and `10` |
 |---|---|---|
-| modulo 2^bits | `a +% b`, `a -% b`, `a *% b` (also `a.wrappingAdd(b)`, …, `wrappingNeg()`) | `a +% b` is `4` |
+| modulo 2^bits | `a.wrappingAdd(b)`, `wrappingSub`, `wrappingMul`, `wrappingNeg()` | `a.wrappingAdd(b)` is `4` |
 | the nearest bound | `a.saturatingAdd(b)`, `saturatingSub`, `saturatingMul` | `a.saturatingAdd(b)` is `255` |
 | `null` on overflow | `a.checkedAdd(b)`, `checkedSub`, `checkedMul` (answer `T \| null`) | `a.checkedAdd(b)` is `null` |
 
-Hashes and pseudo-random generators that rely on wrapping spell it
-`state *% 1664525 +% 1013904223`; a wrapping operator binds like its plain
-counterpart, and needs integer operands. For the methods, a literal operand takes
-the receiver's type when it fits; an operand of another integer type is **E0810**,
-and a wrong number of arguments is **E0811**. Shifts and bitwise operators never
+Hashes and pseudo-random generators wrap with the plain operators, as in
+`state * 1664525 + 1013904223`, so they need no spelling at all. A literal operand
+of an intent method takes the receiver's type when it fits; an operand of another
+integer type is **E0810**, and a wrong number of arguments is **E0811**. Shifts and bitwise operators never
 overflow-check, and floats follow IEEE 754.
 
 ### Operator summary

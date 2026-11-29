@@ -2,7 +2,7 @@
 // A cursor read three times per iteration, one element per channel. The
 // precheck proves every index it covers lies in `[0, 2^31)`, so the sums that
 // form `source + 1` and `source + 2` are exact; the step that moves the cursor
-// past the last iteration is not, and wraps as the language defines.
+// past the last iteration is not, and is written to wrap.
 fn sum(px : u8[], n : i32) : i32 {
     var total : i32 = 0;
     var source : i32 = 0;
@@ -18,5 +18,7 @@ fn main() : i32 {
     for (k of 0..30) {
         px[k] = 1 as u8;
     }
-    return sum(px, 10) - 30;
+    // The length is unknown to the range analysis, so `n` is not the single value
+    // the one call site would otherwise tell it: the cursor step may wrap.
+    return sum(px, px.length as i32 / 3) - 30;
 }

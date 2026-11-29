@@ -5,6 +5,8 @@
 // which carry no per-element guard. With four-element buffers and `n = 100`,
 // the loop must abort through `axle_panic_oob` (exit 1) before its first lane
 // touches either buffer — never write ninety-six elements past them first.
+// The sum wraps: a lane-wise add cannot name the lane that overflowed, so only
+// a modular one is vectorised.
 fn scale(mut dst : i32[], src : i32[], n : i32) : i32 {
     for (i of 0..n) {
         dst[i] = src[i] + 7;

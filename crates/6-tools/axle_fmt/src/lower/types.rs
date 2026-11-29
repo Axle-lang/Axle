@@ -48,6 +48,16 @@ pub fn type_str(ty: &AxleType) -> String {
             ..
         } => function_type(params, return_type, *abi),
         AxleType::Simd { lane, lanes } => format!("{}x{}", type_str(lane), lanes),
+        // The window is re-rendered as written: the bounds are source text.
+        AxleType::Bounded {
+            base,
+            lo,
+            hi,
+            inclusive,
+        } => {
+            let dots = if *inclusive { "..=" } else { ".." };
+            format!("{}<{}{}{}>", type_str(base), lo, dots, hi)
+        }
         // A slot the parser left to inference carries no surface text.
         AxleType::Inferred | AxleType::Error => String::new(),
     }

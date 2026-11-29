@@ -83,9 +83,10 @@ pub struct NumericMethod {
 /// Keyed on **exact** receiver equality, so `min` on `i32` and on `i64` are
 /// two rows: the resolved stdlib function's own signature is what
 /// `check_call_signature` widens the argument against, and one row cannot
-/// stand for two signatures. [`admits_receiver`] derives admission from this
-/// table, so naming a receiver here is what offers it to the primitive path —
-/// there is no second gate to update. The row's `symbol` must still name a
+/// stand for two signatures. [`admits_receiver`] admits every integer by its
+/// kind and every other numeric receiver by the rows of this table, so naming a
+/// non-integer receiver here is what offers it to the primitive path — there is
+/// no second gate to update. The row's `symbol` must still name a
 /// top-level function the stdlib actually declares, and a row's `ret` must be
 /// the type that function returns; the tests below check the return type,
 /// and the CLI integration test `primitive_method_table` checks the symbol
@@ -364,6 +365,10 @@ const fn n(
 
 /// Is `receiver` a type the primitive-method surface answers for at all?
 ///
+/// `string` and every integer are admitted by kind (every integer carries the
+/// intent methods, whether or not a row lists its width); any other receiver is
+/// admitted when a [`NUMERIC_METHODS`] row names it.
+///
 /// The tables are shared so sema and the LSP cannot disagree about *what* a
 /// receiver offers; this answers the question one step earlier — *whether* a
 /// receiver is offered to them — and is shared for the same reason. Spelled
@@ -380,7 +385,11 @@ const fn n(
 /// leaving `s?.` completing nothing. Peeling here would satisfy the name and
 /// break that caller.
 pub fn admits_receiver(receiver: &HirType) -> bool {
-    matches!(receiver, HirType::String) || NUMERIC_METHODS.iter().any(|e| &e.receiver == receiver)
+    // Every integer carries the intent methods (`wrappingAdd`, …), whether or
+    // not the numeric table lists a method for its width.
+    matches!(receiver, HirType::String)
+        || receiver.is_integer()
+        || NUMERIC_METHODS.iter().any(|e| &e.receiver == receiver)
 }
 
 /// The method spelling a primitive-surface symbol came from, or `None` for a
@@ -440,16 +449,16 @@ mod tests {
         assert!(!admits_receiver(&HirType::Nullable(Box::new(HirType::I64))));
     }
 
-    /// A receiver no row names is not offered, and one a row names is — the
-    /// property that makes naming the receiver the whole gate. `i8` / `i16`
-    /// stand in as the widths still without a row.
+    /// A non-integer receiver no row names is not offered, and one a row names
+    /// is. Every integer is offered by kind (the intent methods), so `unit`
+    /// stands in as the receiver still without a row.
     #[test]
-    fn test_admits_receiver_follows_the_rows() {
+    fn test_admits_receiver_admits_every_integer_and_listed_rows() {
         assert!(admits_receiver(&HirType::F32));
         assert!(admits_receiver(&HirType::Char));
         assert!(admits_receiver(&HirType::U32));
-        assert!(!admits_receiver(&HirType::I8));
-        assert!(!admits_receiver(&HirType::I16));
+        assert!(admits_receiver(&HirType::I8));
+        assert!(!admits_receiver(&HirType::Unit));
     }
 
     /// The narrowed widths reach the members their neighbours have: `f32`

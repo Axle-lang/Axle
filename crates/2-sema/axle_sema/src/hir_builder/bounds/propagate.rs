@@ -214,6 +214,7 @@ mod tests {
             HirExprKind::Unary(axle_hir::HirUnaryExpr {
                 op: UnaryOp::LogicalNot,
                 operand: Box::new(inner),
+                exactness: Default::default(),
             }),
         )
     }

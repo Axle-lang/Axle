@@ -303,6 +303,7 @@ mod tests {
     #[test]
     fn test_compute_nonneg_bare_incdec_demotes_local() {
         let bump = expr(HirExprKind::IncDec(HirIncDecExpr {
+            exactness: Default::default(),
             target: HirLValue::Local(LocalId::new(0)),
             op: IncDecOp::PostInc,
         }));
@@ -440,6 +441,7 @@ mod tests {
     fn test_compute_nonneg_incdec_in_lvalue_index_demotes() {
         // `let i = 0; arr[i++] = 5;` — inc-dec nested in the target.
         let bump = expr(HirExprKind::IncDec(HirIncDecExpr {
+            exactness: Default::default(),
             target: HirLValue::Local(LocalId::new(0)),
             op: IncDecOp::PostInc,
         }));

@@ -22,10 +22,12 @@
 //! `string_concat` uses.
 
 use axle_diagnostics::Span;
+use axle_hir::integer_intents::integer_intent;
 use axle_hir::{
     primitive_methods, HirCallTarget, HirExpr, HirExprKind, HirType, IntExtremum, VectorMath,
 };
 
+use super::integer_intents;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::dispatch::calls::signature;
 use crate::hir_builder::stdlib_class;
@@ -51,6 +53,13 @@ pub(crate) fn try_numeric_method(
     ctx: &mut LowerCtx,
     call: PrimitiveMethodCall<'_>,
 ) -> Option<HirExpr> {
+    // The intent methods are arithmetic nodes, not calls: they have no stdlib
+    // symbol, so they are read before the table that maps a name to one.
+    if call.receiver.ty.is_integer() {
+        if let Some(intent) = integer_intent(call.method) {
+            return Some(integer_intents::lower(ctx, intent, call));
+        }
+    }
     let (fn_name, ret_ty) = primitive_methods::numeric_method(&call.receiver.ty, call.method)?;
     let mut lowered = call.into_free_fn(fn_name, ret_ty).lower(ctx)?;
     // The method's identity is known here and nowhere later: past this point

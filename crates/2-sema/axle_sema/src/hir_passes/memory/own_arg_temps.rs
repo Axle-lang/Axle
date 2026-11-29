@@ -685,6 +685,7 @@ mod tests {
     fn compound_into(target: HirLValue, value: HirExpr) -> HirExpr {
         node(
             HirExprKind::Compound(axle_hir::HirCompoundExpr {
+                exactness: Default::default(),
                 op: axle_hir::CompoundOp::Arith(axle_hir::ArithOp::Add),
                 target,
                 value: Box::new(value),

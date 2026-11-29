@@ -294,6 +294,7 @@ mod tests {
         let nested = expr(HirExprKind::Unary(crate::HirUnaryExpr {
             op: crate::UnaryOp::Neg,
             operand: Box::new(load),
+            exactness: Default::default(),
         }));
         assert!(nested.reads_an_element());
         assert!(!object().reads_an_element());

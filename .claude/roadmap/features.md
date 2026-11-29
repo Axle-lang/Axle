@@ -3737,10 +3737,14 @@ débordement exact (trappe) est rangé : un seul interrupteur,
 `OverflowSafety::can_trap` / `permits_modular_rewrite` et par la table `ops/overflow.rs`. L'état
 complet du débordement exact est sur la branche `shelf/exact-overflow`.
 
+Le langage n'a pas d'opérateur bouclant (`+%` et ses variantes) : l'opérateur simple boucle, comme
+`+` en release de Rust, et les méthodes d'intention (`wrappingAdd`, `saturatingAdd`, `checkedAdd`, …)
+restent pour dire un autre sens.
+
 **Pourquoi.** La trappe est dans le corps de la boucle : LLVM ne vectorise plus une réduction, et
 aucune preuve d'intervalle ne sauve une somme sur des données. Mesuré en `-O3`, meilleur de 3 :
 
-| Cas | Exact | `+%` | Écart |
+| Cas | Exact | Bouclant | Écart |
 |---|---|---|---|
 | somme `i32` sur 4M éléments | 194 ms | 76 ms | ×2,5 |
 | somme `i64` d'éléments `i32` | 194 ms | 124 ms | +56 % |

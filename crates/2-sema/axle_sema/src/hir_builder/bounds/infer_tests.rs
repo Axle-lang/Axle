@@ -134,6 +134,7 @@ fn test_neg_of_i64_min_literal_yields_unknown() {
         HirExprKind::Unary(HirUnaryExpr {
             op: UnaryOp::Neg,
             operand: Box::new(lit(i128::from(i64::MIN))),
+            exactness: Default::default(),
         }),
     );
     assert_eq!(infer_range(&neg, &s), IntRange::unknown());
