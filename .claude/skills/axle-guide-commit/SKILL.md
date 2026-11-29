@@ -1,6 +1,6 @@
 ---
 name: axle-guide-commit
-description: "Turning a branch into readable history on Axle — write the commit plan before the first commit, split by subject and test the split by the revert, order the branch (behaviour, proof, documents, process, changelog last), verify each commit compiles alone with `git rebase --exec`, write the imperative subject and a body carrying mechanism and guard, keep the Co-Authored-By trailer (`git commit -F -`), read exit codes on the command rather than the pipeline, and rebuild a branch with `reset --soft` when its shape is wrong. Use before committing, when a branch needs un-committing or re-splitting, or when a review asks for a commit plan."
+description: "Turning a branch into readable history on Axle — write the commit plan before the first commit, split by subject and test the split by the revert, order the branch (behaviour, proof, documents, process, changelog last), verify each commit compiles alone with `git rebase --exec`, write the imperative subject and a body carrying mechanism and guard (`git commit -F -`), read exit codes on the command rather than the pipeline, and rebuild a branch with `reset --soft` when its shape is wrong. Use before committing, when a branch needs un-committing or re-splitting, or when a review asks for a commit plan."
 ---
 
 # Axle — turning a branch into readable history
@@ -14,7 +14,7 @@ compiled, cost somebody the time to find that out.
 - @.claude/docs/overview/commits.md — the whole of it: the plan before the first
   commit, one subject per commit and the revert as the test, the branch order
   with the changelog last, `git rebase --exec` to prove each commit compiles
-  alone, the message shape, the trailer, and the two repairs (`reset --soft`, the
+  alone, the message shape, and the two repairs (`reset --soft`, the
   verification that reads `$?` on the command).
 
 ## What a commit is the last step of

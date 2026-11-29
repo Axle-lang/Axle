@@ -86,8 +86,8 @@ the stamped signedness`. The body carries the **mechanism** and the **guard** â€
 what was wrong, what changed, and what now stops it coming back. A measured
 figure belongs here, where the commit dates it, and not in a comment.
 
-A body that arrives through a pipe can lose its last line, and the line most
-often lost is the trailer:
+A body that arrives through a pipe can lose its last line, so write it from a
+here-document:
 
 ```bash
 git commit -F - <<'MSG'
@@ -97,12 +97,8 @@ body
 MSG
 ```
 
-The working convention is that every commit ends with the `Co-Authored-By:`
-trailer that names the author of the change. After committing,
-`git log -1 --format='%(trailers)'` shows whether it was kept.
-
-The trailer is not written down in `CONTRIBUTING.md` and no hook checks it; see
-the Limits table below.
+A commit message ends with its body. It carries no `Co-Authored-By` trailer and
+no tool attribution: the author of a commit is the person who commits it.
 
 ## What a commit never does
 
@@ -148,5 +144,4 @@ repair, not a failure: it is cheaper than reading a history nobody can revert.
 |---|---|---|
 | One subject per commit, plan before commit | Reviewer judgement only | `counter-review` agent on the staged series |
 | Each commit compiles alone | Not run by any gate; a manual `git rebase --exec` | A CI job running `cargo check` per commit of a PR |
-| `Co-Authored-By` trailer | Repository convention, not enforced | A `commit-msg` hook under `tools/hooks/` |
 | Imperative, area-scoped subject | Reviewer judgement only | A `commit-msg` hook checking the subject pattern |
