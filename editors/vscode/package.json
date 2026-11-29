@@ -17,7 +17,7 @@
   "bugs": {
     "url": "https://gitlab.com/axle-lang/axle/-/issues"
   },
-  "license": "SEE LICENSE IN ../../LICENSE",
+  "license": "AGPL-3.0-only",
   "engines": {
     "vscode": "^1.78.0"
   },
@@ -60,6 +60,42 @@
         "path": "./syntaxes/axle.tmLanguage.json"
       }
     ],
+    "semanticTokenTypes": [
+      {
+        "id": "builtinType",
+        "superType": "type",
+        "description": "A primitive or SIMD type name: i32, u8, f64, bool, string, i32x4."
+      },
+      {
+        "id": "selfKeyword",
+        "superType": "keyword",
+        "description": "The receiver keyword self."
+      },
+      {
+        "id": "boolean",
+        "superType": "keyword",
+        "description": "The literals true and false."
+      },
+      {
+        "id": "nullLiteral",
+        "superType": "keyword",
+        "description": "The literal null."
+      }
+    ],
+    "semanticTokenModifiers": [
+      {
+        "id": "mutable",
+        "description": "A binding that is written after its declaration (var, or a mut parameter)."
+      },
+      {
+        "id": "controlFlow",
+        "description": "A keyword that redirects control: if, match, for, return, try, throw, await."
+      },
+      {
+        "id": "unsafe",
+        "description": "The unsafe keyword."
+      }
+    ],
     "semanticTokenScopes": [
       {
         "language": "axle",
@@ -67,8 +103,14 @@
           "namespace": [
             "entity.name.namespace"
           ],
+          "type": [
+            "entity.name.type"
+          ],
           "class": [
             "entity.name.type.class"
+          ],
+          "struct": [
+            "entity.name.type.struct"
           ],
           "interface": [
             "entity.name.type.interface"
@@ -78,40 +120,104 @@
           ],
           "enumMember": [
             "variable.other.enummember",
-            "constant.other.enum"
-          ],
-          "type": [
-            "entity.name.type"
+            "variable.other.constant"
           ],
           "typeParameter": [
             "entity.name.type.parameter"
           ],
+          "builtinType": [
+            "support.type.primitive"
+          ],
+          "type.defaultLibrary": [
+            "support.type"
+          ],
+          "class.defaultLibrary": [
+            "support.class"
+          ],
+          "struct.defaultLibrary": [
+            "support.class"
+          ],
+          "interface.defaultLibrary": [
+            "support.class"
+          ],
+          "enum.defaultLibrary": [
+            "support.class"
+          ],
           "function": [
             "entity.name.function"
           ],
+          "function.defaultLibrary": [
+            "support.function"
+          ],
+          "function.static": [
+            "entity.name.function.static"
+          ],
           "method": [
             "entity.name.function.member"
+          ],
+          "method.defaultLibrary": [
+            "support.function"
+          ],
+          "method.static": [
+            "entity.name.function.static"
           ],
           "parameter": [
             "variable.parameter"
           ],
           "variable": [
-            "variable.other"
+            "variable.other.readwrite"
+          ],
+          "variable.readonly": [
+            "variable.other.constant"
           ],
           "property": [
-            "variable.other.property",
-            "support.type.property-name"
+            "variable.other.property"
+          ],
+          "property.readonly": [
+            "variable.other.constant.property",
+            "variable.other.constant"
+          ],
+          "selfKeyword": [
+            "variable.language.self"
+          ],
+          "boolean": [
+            "constant.language.boolean"
+          ],
+          "nullLiteral": [
+            "constant.language.null"
           ],
           "keyword": [
+            "keyword.other"
+          ],
+          "keyword.controlFlow": [
             "keyword.control"
           ],
+          "keyword.unsafe": [
+            "keyword.other.unsafe"
+          ],
+          "decorator": [
+            "meta.decorator",
+            "entity.name.function.decorator"
+          ],
           "string": [
-            "string.quoted"
+            "string.quoted.double"
           ],
           "number": [
             "constant.numeric"
           ]
         }
+      }
+    ],
+    "themes": [
+      {
+        "label": "Axle Dark",
+        "uiTheme": "vs-dark",
+        "path": "./themes/axle-dark-color-theme.json"
+      },
+      {
+        "label": "Axle Light",
+        "uiTheme": "vs",
+        "path": "./themes/axle-light-color-theme.json"
       }
     ],
     "configurationDefaults": {
@@ -125,61 +231,18 @@
         "editor.suggest.snippetSortOrder": "bottom"
       },
       "editor.semanticTokenColorCustomizations": {
-        "enabled": true,
         "rules": {
-          "namespace:axle": "#4EC9B0",
-          "type:axle": "#4EC9B0",
-          "class:axle": "#4EC9B0",
-          "enum:axle": "#4EC9B0",
+          "*.mutable:axle": {
+            "fontStyle": "underline"
+          },
+          "*.abstract:axle": {
+            "fontStyle": "italic"
+          },
           "interface:axle": {
-            "foreground": "#4EC9B0",
             "fontStyle": "italic"
           },
           "typeParameter:axle": {
-            "foreground": "#4EC9B0",
             "fontStyle": "italic"
-          },
-          "function:axle": "#DCDCAA",
-          "method:axle": "#DCDCAA",
-          "variable:axle": "#9CDCFE",
-          "property:axle": "#9CDCFE",
-          "parameter:axle": "#9CDCFE",
-          "enumMember:axle": "#4FC1FF",
-          "variable.readonly:axle": "#4FC1FF",
-          "keyword:axle": "#569CD6",
-          "string:axle": "#CE9178",
-          "number:axle": "#B5CEA8",
-          "*.abstract:axle": {
-            "fontStyle": "italic"
-          }
-        },
-        "[Default Light+][Light Modern][Visual Studio Light][Light (Visual Studio)]": {
-          "rules": {
-            "namespace:axle": "#267F99",
-            "type:axle": "#267F99",
-            "class:axle": "#267F99",
-            "enum:axle": "#267F99",
-            "interface:axle": {
-              "foreground": "#267F99",
-              "fontStyle": "italic"
-            },
-            "typeParameter:axle": {
-              "foreground": "#267F99",
-              "fontStyle": "italic"
-            },
-            "function:axle": "#795E26",
-            "method:axle": "#795E26",
-            "variable:axle": "#001080",
-            "property:axle": "#001080",
-            "parameter:axle": "#001080",
-            "enumMember:axle": "#0070C1",
-            "variable.readonly:axle": "#0070C1",
-            "keyword:axle": "#0000FF",
-            "string:axle": "#A31515",
-            "number:axle": "#098658",
-            "*.abstract:axle": {
-              "fontStyle": "italic"
-            }
           }
         }
       }

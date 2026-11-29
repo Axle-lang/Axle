@@ -34,8 +34,11 @@ VS Code
 | `contributes.languages` | Registers the `.axle` extension under the language id `axle`, with `language-configuration.json` (brackets, comments, indentation, on-enter rules for doc comments). |
 | `contributes.grammars` | The TextMate grammar, `syntaxes/axle.tmLanguage.json`. It colours the file before semantic tokens arrive, and it is the only syntax layer when no language client is running. |
 | *(snippets, served by the server)* | Snippets come from `textDocument/completion`, in bare-identifier position only (`axle_lsp::completion::snippets`). They never appear after `.`, `::` or `:`. The extension ships no `contributes.snippets` file. |
-| `contributes.semanticTokenScopes` | Maps the 15 semantic-token types onto TextMate scopes, so any theme colours Axle without per-theme rules. |
-| `contributes.configurationDefaults` | The `[axle]` editor defaults (parameter hints, inlay hints, snippets sorted last), and the default `editor.semanticTokenColorCustomizations` rules for the `:axle` token scopes, for Dark+ and Light+. |
+| `contributes.semanticTokenTypes` | Registers the four custom token types the server's legend carries: `builtinType` (superType `type`), `selfKeyword`, `boolean` and `nullLiteral` (superType `keyword`). A theme that styles only `type` or `keyword` still colours them. |
+| `contributes.semanticTokenModifiers` | Registers the three custom modifiers: `mutable`, `controlFlow` and `unsafe`. |
+| `contributes.semanticTokenScopes` | Maps all 21 semantic-token types, and the useful `type.modifier` pairs, onto Rust-flavoured TextMate scopes, so any theme colours Axle without per-theme rules. See [Colouring](#colouring). |
+| `contributes.themes` | Two curated themes, `Axle Dark` (`vs-dark`) and `Axle Light` (`vs`), in `themes/`. |
+| `contributes.configurationDefaults` | The `[axle]` editor defaults (semantic highlighting on, parameter hints, inlay hints, snippets sorted last) and four theme-neutral `fontStyle` rules. It forces no colour. |
 | `contributes.taskDefinitions` | Declares the `axle` task type, with `command` (required), `args` and `file`. |
 | `contributes.configuration` | 12 settings, listed below. |
 | `contributes.commands` | `axle.restartServer`, `axle.showServerLog`, `axle.rename`, `axle.findReferences`, `axle.formatDocument`, `axle.toggleCodeLens`. |
@@ -87,7 +90,7 @@ today (see the Limits table).
 | `axle: bench` | `axle bench ${file}` | none |
 | `axle: profile` | `axle profile ${file}` | none |
 
-The `axle` binary is resolved as the **sibling** of `axle.server.path` when that path has a directory part. The packaged `axle` and `axle-lsp` ship together, so the sibling is the right binary. A bare `axle.server.path` falls back to `axle` on `PATH`.
+The `axle` binary is resolved as the **sibling** of `axle.server.path` when that path has a directory part. The packaged `axle` and `axle-lsp` ship together, so the sibling is the right binary. A bare `axle.server.path` falls back to `axle` on `PATH`; the workspace build the language server finds is not used here (see Limits).
 
 Tasks declared by the user in `tasks.json` are accepted by `resolveTask`. The `args` and `file` fields are appended after the subcommand:
 
@@ -124,9 +127,93 @@ The older-server case compares `major.minor` of the server with the extension ve
 - **`provideCompletionItem`** removes `CompletionItemKind.Snippet` items when `axle.completion.snippets` is off. It keeps the `CompletionItem[]` or `CompletionList` shape the server returned.
 - **`provideCodeLenses`** returns `[]` when `axle.codeLens.enable` is off.
 
-## Grammar precedence note
+## Colouring
 
-The TextMate `operators` patterns list multi-character operators (`==`, `=>`, `->`, `<=`, `>=`, `<<`, `>>`) before their single-character prefixes (`=`, `<`, `>`, `&`, `|`). TextMate matches top-down, so a lone `=` rule placed first would colour `==` as two assignment tokens.
+Colour is two layers over one set of names. The TextMate grammar paints the file before the server answers, and is the only layer without a client. The server's semantic tokens then repaint each identifier by what sema decided it is. Both layers name their tokens with Rust-style TextMate scopes, because those are the scopes existing themes already colour: any theme paints Axle close to Rust.
+
+```text
+ axle.tmLanguage.json ──► scopes (keyword.control.axle, entity.name.type.struct.axle, …)
+                                         ▲
+ semantic token (type + modifiers) ──► semanticTokenScopes ──┘     → any theme
+                                    └─► semanticTokenColors of Axle Dark / Axle Light
+```
+
+`configurationDefaults` forces no palette. A colour set there wins over the user's theme on every theme, which is what made Axle look the same, and wrong, everywhere. It keeps only what no theme decides: semantic highlighting on for `[axle]`, and four `fontStyle` rules.
+
+| Rule | Effect |
+|---|---|
+| `*.mutable:axle` | underline, on every token carrying the `mutable` modifier |
+| `*.abstract:axle` | italic |
+| `interface:axle`, `typeParameter:axle` | italic |
+
+The two themes in `themes/` colour both layers: `tokenColors` for the grammar and `semanticTokenColors` for the server. They set no `colors` block, so the base `uiTheme` supplies the editor chrome.
+
+| Group | Dark | Light |
+|---|---|---|
+| keywords and storage (`fn let var class struct impl pub mut own …`) | `#569CD6` | `#0000FF` |
+| control flow (`if match for return try throw await …`) | `#C586C0` | `#AF00DB` |
+| `unsafe` | `#D19A66` | `#A0521A` |
+| `self`, `true`, `false`, `null`, `void` | `#569CD6` | `#0000FF` |
+| namespace, struct, class, enum, builtin type, type parameter | `#4EC9B0` | `#267F99` |
+| function, method | `#DCDCAA` | `#795E26` |
+| variable, parameter, property | `#9CDCFE` | `#001080` |
+| constant (a `readonly` variable, a global `const`) and enum member | `#4FC1FF` | `#0070C1` |
+| decorator | `#D7BA7D` | `#9A6700` |
+| string | `#CE9178` | `#A31515` |
+| escape sequence, interpolation delimiters | `#D7BA7D` | `#EE0000` |
+| number | `#B5CEA8` | `#098658` |
+| comment (doc comment slightly lighter, doc tags) | `#6A9955` (`#7CA668`, `#78AD63`) | `#008000` (`#287A28`, `#006400`) |
+| operator, punctuation | `#D4D4D4` | `#000000` |
+
+The server's token types map to scopes as follows. A modifier pair is listed only where it changes the scope.
+
+| Token | Scope |
+|---|---|
+| `namespace` | `entity.name.namespace` |
+| `type` | `entity.name.type` |
+| `class` | `entity.name.type.class` |
+| `struct` | `entity.name.type.struct` |
+| `interface` | `entity.name.type.interface` |
+| `enum` | `entity.name.type.enum` |
+| `enumMember` | `variable.other.enummember`, `variable.other.constant` |
+| `typeParameter` | `entity.name.type.parameter` |
+| `builtinType` | `support.type.primitive` |
+| `type`, `class`, `struct`, `interface`, `enum` with `defaultLibrary` (never emitted, see Limits) | `support.type` / `support.class` |
+| `function`, `method` | `entity.name.function`, `entity.name.function.member` |
+| `function`, `method` with `defaultLibrary` (never emitted, see Limits) | `support.function` |
+| `function.static`, `method.static` | `entity.name.function.static` |
+| `parameter` | `variable.parameter` |
+| `variable` | `variable.other.readwrite` |
+| `variable.readonly` | `variable.other.constant` |
+| `property` | `variable.other.property` |
+| `property.readonly` | `variable.other.constant.property`, `variable.other.constant` |
+| `selfKeyword` | `variable.language.self` |
+| `boolean` | `constant.language.boolean` |
+| `nullLiteral` | `constant.language.null` |
+| `keyword` | `keyword.other` |
+| `keyword.controlFlow` | `keyword.control` |
+| `keyword.unsafe` | `keyword.other.unsafe` |
+| `decorator` | `meta.decorator`, `entity.name.function.decorator` |
+| `string` | `string.quoted.double` |
+| `number` | `constant.numeric` |
+
+`mutable` has no scope: a TextMate scope cannot express "written after declaration", so only the client-side underline rule carries it. The legend itself is defined in [`semantic-tokens.md`](semantic-tokens.md); the custom ids are registered in `package.json` and must stay in step with it.
+
+## Grammar
+
+The grammar describes the current language, and its reserved words come from `crates/1-frontend/axle_lexer/src/keywords.rs`. Words that are not reserved (`extends`, `copy`, `share`, `unshare`) are patterns that fire only in their context: `extends` before a base type, the verbs before an operand and never after a `.` or a `fn`, the `for` of `impl Trait for Type` by the type and body that follow it.
+
+| Construct | Scopes |
+|---|---|
+| keyword groups | `keyword.control.*`, `storage.type.*`, `storage.modifier.*`, `keyword.operator.expression.*`, `keyword.other.*` |
+| `enum Level as i8` | `storage.type.enum`, `entity.name.type.enum`, `keyword.operator.expression.as`, `support.type.primitive` |
+| `i32<0..28>` | `support.type.primitive`, `punctuation.brackets.angle`, `constant.numeric`, `keyword.operator.range` |
+| `fn Shape::v` | `storage.type.function`, `entity.name.type`, `punctuation.separator.path`, `entity.name.function` |
+| `Color::Red`, `Math::PI` | `variable.other.enummember`, `variable.other.constant` |
+| `"a ${x} \n"` | `string.quoted.double`, `punctuation.section.embedded`, `constant.character.escape` |
+| `@derive` | `meta.decorator`, `entity.name.function.decorator` |
+
+The `operators` patterns list multi-character operators (`===`, `!==`, `==`, `=>`, `<=`, `>=`, `<<`, `>>`, `>>=`, `..=`, `...`, `??`, `?.`) before their single-character prefixes (`=`, `<`, `>`, `&`, `|`, `.`, `?`). TextMate matches top-down, so a lone `=` rule placed first would colour `==` as two assignment tokens, and a `<` rule before `<<` would split every left shift.
 
 ## Status
 
@@ -141,21 +228,20 @@ Not done:
 ## See also
 
 - [`README.md`](README.md): LSP architecture.
-- [`semantic-tokens.md`](semantic-tokens.md): the token legend that `contributes.semanticTokenScopes` maps.
+- [`semantic-tokens.md`](semantic-tokens.md): the token legend that `contributes.semanticTokenScopes` and the two themes map.
 - [`capabilities.md`](capabilities.md): which LSP methods the server answers.
 - `editors/vscode/README.md`: user-facing setup and customisation.
 
 ## Limits / Uncabled
 
-| Item | State | Where it would plug in |
+| Item | State | Evidence |
 |---|---|---|
-| Semantic highlighting toggle | `axle.semanticHighlighting.enable` is declared but not read in `src/`. | `src/extension.ts`, in the configuration listener or a middleware. |
-| Task list | Hand-maintained in `src/tasks.ts`, not generated from the CLI. | Generation from the CLI's `Commands` enum. |
-| Marketplace icon, smoke test, debugger | Not done (see Status). | `package.json` `icon`; a `@vscode/test-electron` script; a debug adapter. |
-
-## Uncabled / Unwired
-
-| Page says | Code does | Kind | Evidence |
-|---|---|---|---|
-| `editors/vscode/README.md` settings table: `axle.semanticHighlighting.enable` "Disable to fall back to the TextMate grammar only." | No file under `editors/vscode/src/` reads the setting, so disabling it changes nothing. This page's Limits row is the accurate one. | contradiction | `editors/vscode/README.md` (settings table), `editors/vscode/src/extension.ts` (no read of the key) |
+| `axle.semanticHighlighting.enable` toggle | Unwired | `editors/vscode/package.json` declares the setting; no file under `editors/vscode/src/` reads the key (`extension.ts`, `statusBar.ts`, `tasks.ts`). |
+| Task binary at the default `axle.server.path` | Unwired | `editors/vscode/src/tasks.ts` `resolveAxleBinary` returns bare `axle` (PATH); the workspace-build discovery lives only in `extension.ts` `resolveServerPath`. |
+| `${workspaceFolder}` in `axle.server.path` for tasks | Not finished | `editors/vscode/src/tasks.ts` `resolveAxleBinary` takes `path.dirname(raw)` without expanding the variable. |
+| Task list | Not started | `editors/vscode/src/tasks.ts` `provideTasks` lists five hand-written tasks; no generation from the CLI's `Commands` enum. |
+| `defaultLibrary` scope keys in `contributes.semanticTokenScopes` | Unwired | `editors/vscode/package.json` (`type.defaultLibrary` … `method.defaultLibrary`); the server never emits the modifier (`crates/6-tools/axle_lsp/src/semantic_tokens/legend.rs`). |
+| Marketplace icon | Not started | `editors/vscode/package.json` has no `icon` key. |
+| Smoke-test harness | Not started | `editors/vscode/package.json` `devDependencies` has no `@vscode/test-electron`. |
+| Debugger | Not started | `editors/vscode/package.json` `contributes` has no `debuggers` key. |
 

@@ -12,6 +12,18 @@ language and `axle-lsp`.
 
 ### Added
 
+- **Colouring overhaul, inspired by Rust.** Two curated themes, **Axle
+  Dark** and **Axle Light**, colour both the grammar and the server's
+  semantic tokens. The extension no longer forces a palette on every
+  theme: it maps all 21 token types (new: `struct`, `builtinType`,
+  `selfKeyword`, `boolean`, `nullLiteral`, `decorator`) and the useful
+  `type.modifier` pairs to Rust-flavoured TextMate scopes, so any theme
+  paints Axle like Rust. Three new modifiers: `mutable` (underlined in
+  every theme), `controlFlow` (`if`, `match`, `return`, `try`, … in their
+  own colour) and `unsafe`. The TextMate grammar is rewritten for the
+  current language: `var`, `impl`, `extends`, `copy` / `share` /
+  `unshare`, `u8`..`u64`, bounded integers (`i32<0..28>`), `enum E as i8`,
+  `fn Shape::v`, `===`, `?.`, `??`, `..=`, `=>` and string interpolation.
 - **Full LSP surface** (server-side; the generic LSP client surfaces
   these automatically): hover, completion (context-aware after `.`,
   `::`, `use`, `:`, `new`), diagnostics, go-to-definition /
@@ -19,24 +31,12 @@ language and `axle-lsp`.
   document highlight, rename (with `prepareRename`), document & workspace
   symbols, signature help, inlay hints, folding ranges, selection ranges,
   code actions, and call hierarchy.
-- **Precise semantic highlighting** — the full 15 token types
-  (variable, parameter, function, method, property, type, typeParameter,
-  string, number, keyword, class, interface, enum, enumMember, namespace)
-  × 6 modifiers (declaration, definition, readonly, static, async,
-  abstract). The legend advertises exactly the set the server emits —
-  generic parameters (`fn id<T>` / `class Box<T>`) now colour as
-  `typeParameter`. Every type is mapped to a TextMate scope via
-  `contributes.semanticTokenScopes` (so any theme colours it through its
-  own rules), with a curated Dark+ / Light+ default palette in
+- **Precise semantic highlighting** — every token type the server
+  advertises is mapped to a TextMate scope via
+  `contributes.semanticTokenScopes`, so any theme colours it through its
+  own rules; generic parameters (`fn id<T>` / `class Box<T>`) colour as
+  `typeParameter`. The curated palettes live in the two themes, not in
   `configurationDefaults`.
-- **Coherent colour scheme** — a TypeScript-flavoured palette with
-  Rust-leaning choices: types / classes / enums / traits in teal
-  (interfaces and generic parameters italic), functions and methods in
-  yellow, variables / properties / parameters in the editor's light blue
-  (`#9CDCFE`), constants and enum members in a distinct constant blue
-  (`#4FC1FF`) rather than the keyword colour, and the fallback TextMate
-  grammar aligned so the look is stable whether or not semantic tokens are
-  live.
 - **Document formatting** — full-document `textDocument/formatting` backed
   by the `axle_fmt` crate, configurable per project through the `axle.toml`
   `[fmt]` table (line width, indent, brace placement, trailing comma,
@@ -52,7 +52,8 @@ language and `axle-lsp`.
   stopped); click opens the log, or restarts the server when stopped.
 - **Client settings**: `axle.server.{path,extraArgs,env}`,
   `axle.trace.server`, `axle.inlayHints.{enable,typeAnnotations,parameterNames}`,
-  `axle.semanticHighlighting.enable`, `axle.completion.snippets`,
+  `axle.semanticHighlighting.enable` (declared, not read yet),
+  `axle.completion.snippets`,
   `axle.tasks.enable`, `axle.statusBar.enable`, `axle.codeLens.enable`.
 - **Full rename** — rename now covers methods, fields, and types
   (class / struct / interface / enum) in addition to locals, parameters,
@@ -71,7 +72,9 @@ language and `axle-lsp`.
   default, the extension now prefers a `target/release/axle-lsp` (then
   `target/debug/axle-lsp`) build in the workspace over a `PATH` lookup,
   so a stale system install no longer shadows the freshly built server.
-  An explicit `axle.server.path` still overrides discovery.
+  An explicit `axle.server.path` still overrides discovery. The language
+  server only: the task runner still resolves `axle` from `PATH` at the
+  default setting.
 - **Server staleness warning** — when the running server is an older
   `major.minor` than the extension, the status bar shows a `$(warning)`
   state and a one-time notification offers **Rebuild & Restart**
@@ -93,14 +96,11 @@ language and `axle-lsp`.
   stdlib symbol now reads `fn sin(x: f64) : f64` instead of the
   FFI-mangled `__axle_stdlib_math_Math_sin(arg0: f64)` — the source name
   and real parameter names are carried through.
-- **Grammar accuracy.** The SIMD rule now matches the parser's full set
-  (`<i8|i16|i32|i64|f32|f64>x<2|4|8|16|32|64>`); the annotation list is
-  the real set (`@vectorize`, `@unroll`, `@noalias`, `@link_name`); the
-  negated type test `!is` is highlighted. The reserved-word set is now
-  aligned with the lexer `KEYWORDS` source of truth: the receiver keyword
-  `self` is highlighted (was mis-set to `this`), and the non-reserved
-  words `abstract` / `extends` / `implements` are no longer coloured as
-  keywords (inheritance and trait conformance are written with `:`).
+- **Grammar accuracy.** The SIMD rule matches the parser's full set
+  (`<i8|i16|i32|i64|f32|f64>x<2|4|8|16|32|64>`), any `@name` annotation is
+  highlighted, and the negated type test `!is` is highlighted. The
+  reserved-word set is aligned with the lexer `KEYWORDS` source of truth:
+  the receiver keyword `self` is highlighted (was mis-set to `this`).
 - **Project-aware analysis**: `use crate::…` resolves across sibling
   modules; goto / references / `workspace/symbol` cross project files;
   saving refreshes cross-file diagnostics.

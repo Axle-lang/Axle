@@ -9,9 +9,11 @@
         { "include": "#strings" },
         { "include": "#chars" },
         { "include": "#numbers" },
+        { "include": "#declarations" },
+        { "include": "#contextual-words" },
         { "include": "#keywords" },
         { "include": "#types" },
-        { "include": "#declarations" },
+        { "include": "#paths-and-calls" },
         { "include": "#operators" },
         { "include": "#punctuation" },
         { "include": "#identifiers" }
@@ -50,7 +52,8 @@
         "doc-tags": {
             "patterns": [
                 {
-                    "name": "storage.type.class.doc.axle",
+                    "comment": "The second scope is the name most existing themes colour for a documentation tag.",
+                    "name": "keyword.other.documentation.tag.axle storage.type.class.doc.axle",
                     "match": "@(param|return|returns|throws|deprecated|since|see|example)\\b"
                 }
             ]
@@ -58,17 +61,12 @@
         "annotations": {
             "patterns": [
                 {
-                    "match": "(@)(vectorize|unroll|target|link|float|heat|layout|upsert|derive|noalias)\\b",
-                    "captures": {
-                        "1": { "name": "punctuation.definition.annotation.axle" },
-                        "2": { "name": "storage.modifier.annotation.axle" }
-                    }
-                },
-                {
+                    "comment": "`@name` in front of a declaration or a loop: `@derive`, `@vectorize`, `@unroll`, `@link`, `@target`, `@float`.",
+                    "name": "meta.decorator.axle",
                     "match": "(@)([A-Za-z_][A-Za-z0-9_]*)",
                     "captures": {
-                        "1": { "name": "punctuation.definition.annotation.axle" },
-                        "2": { "name": "entity.name.tag.annotation.axle" }
+                        "1": { "name": "punctuation.definition.decorator.axle" },
+                        "2": { "name": "entity.name.function.decorator.axle" }
                     }
                 }
             ]
@@ -81,7 +79,7 @@
                     "end": "\"",
                     "patterns": [
                         {
-                            "comment": "Template interpolation `${expr}` — recursive into Axle.",
+                            "comment": "Interpolation `${expr}`: the body is ordinary Axle, with nested braces balanced so a block inside does not end it early.",
                             "name": "meta.interpolation.axle",
                             "begin": "\\$\\{",
                             "end": "\\}",
@@ -92,145 +90,148 @@
                                 "0": { "name": "punctuation.section.embedded.end.axle" }
                             },
                             "patterns": [
+                                { "include": "#interpolation-braces" },
                                 { "include": "$self" }
                             ]
                         },
                         {
                             "name": "constant.character.escape.axle",
-                            "match": "\\\\([\\\\\"nrt0]|x[0-9A-Fa-f]{2}|u\\{[0-9A-Fa-f]+\\})"
-                        },
-                        {
-                            "name": "invalid.illegal.escape.axle",
-                            "match": "\\\\."
+                            "match": "\\\\(?:[\\\\\"nrt0]|u\\{[0-9A-Fa-f]+\\})"
                         }
                     ]
                 }
             ]
         },
+        "interpolation-braces": {
+            "begin": "\\{",
+            "end": "\\}",
+            "patterns": [
+                { "include": "#interpolation-braces" },
+                { "include": "$self" }
+            ]
+        },
         "chars": {
             "patterns": [
                 {
+                    "match": "(')(\\\\(?:[\\\\'\"nrt0]|u\\{[0-9A-Fa-f]+\\}))(')",
+                    "captures": {
+                        "1": { "name": "string.quoted.single.axle" },
+                        "2": { "name": "constant.character.escape.axle" },
+                        "3": { "name": "string.quoted.single.axle" }
+                    }
+                },
+                {
                     "name": "string.quoted.single.axle",
-                    "match": "'(\\\\([\\\\'\"nrt0]|x[0-9A-Fa-f]{2}|u\\{[0-9A-Fa-f]+\\})|[^'\\\\])'"
+                    "match": "'[^'\\\\]'"
                 }
             ]
         },
         "numbers": {
             "patterns": [
                 {
-                    "name": "constant.numeric.hex.axle",
+                    "name": "constant.numeric.integer.hexadecimal.axle",
                     "match": "\\b0x[0-9A-Fa-f_]+\\b"
                 },
                 {
-                    "name": "constant.numeric.binary.axle",
+                    "name": "constant.numeric.integer.binary.axle",
                     "match": "\\b0b[01_]+\\b"
                 },
                 {
-                    "name": "constant.numeric.octal.axle",
+                    "name": "constant.numeric.integer.octal.axle",
                     "match": "\\b0o[0-7_]+\\b"
                 },
                 {
+                    "comment": "A fractional part needs a digit after the dot, so `0..28` stays an integer and a range.",
                     "name": "constant.numeric.float.axle",
-                    "match": "\\b\\d[\\d_]*\\.\\d[\\d_]*([eE][+-]?\\d+)?\\b"
+                    "match": "\\b\\d[\\d_]*\\.\\d[\\d_]*(?:[eE][+-]?\\d+)?\\b"
                 },
                 {
-                    "name": "constant.numeric.decimal.axle",
+                    "name": "constant.numeric.float.axle",
+                    "match": "\\b\\d[\\d_]*[eE][+-]?\\d+\\b"
+                },
+                {
+                    "name": "constant.numeric.integer.decimal.axle",
                     "match": "\\b\\d[\\d_]*\\b"
-                }
-            ]
-        },
-        "keywords": {
-            "patterns": [
-                {
-                    "name": "keyword.control.axle",
-                    "match": "\\b(if|else|while|do|for|of|match|return|break|continue|try|catch|finally|throw|defer|spawn|await|synchronized|unsafe|as|is|malloc|ptr)\\b"
-                },
-                {
-                    "name": "storage.type.declaration.axle",
-                    "match": "\\b(fn|class|trait|enum|struct|exception|type|constructor|drop|use)\\b"
-                },
-                {
-                    "comment": "Reserved modifiers — mirrors the lexer KEYWORDS SSOT (crates/1-frontend/axle_lexer/src/keywords.rs). Inheritance / trait conformance is expressed with `:` (supertype list), not `extends` / `implements`, and there is no `abstract` keyword — those are not reserved words and must not be coloured here.",
-                    "name": "storage.modifier.axle",
-                    "match": "\\b(pub|static|readonly|async|extern|new|shared|own|mut|dyn|const|let)\\b"
-                },
-                {
-                    "name": "constant.language.axle",
-                    "match": "\\b(true|false|null|void)\\b"
-                },
-                {
-                    "comment": "The receiver keyword is `self` (not `this`) — see the lexer `#[token(\"self\")]` rule.",
-                    "name": "variable.language.axle",
-                    "match": "\\b(self|super)\\b"
-                }
-            ]
-        },
-        "types": {
-            "patterns": [
-                {
-                    "name": "support.type.primitive.axle",
-                    "match": "\\b(i8|i16|i32|i64|f32|f64|bool|char|string)\\b"
-                },
-                {
-                    "comment": "SIMD vector types <scalar>x<lanes> — mirrors the parser's parse_simd_sugar rule: scalar in {i8,i16,i32,i64,f32,f64}, lanes in {2,4,8,16,32,64}.",
-                    "name": "support.type.simd.axle",
-                    "match": "\\b(i8|i16|i32|i64|f32|f64)x(2|4|8|16|32|64)\\b"
-                },
-                {
-                    "name": "support.type.builtin.axle",
-                    "match": "\\b(Shared|Weak|Future|Thread|Range|Nullable|ArenaRef|Borrow)\\b"
-                },
-                {
-                    "comment": "PascalCase identifier in a type position. The LSP semantic-tokens layer (when running) classifies these more precisely as class/interface/enum; this rule is a fallback for when the server isn't up yet or isn't available.",
-                    "name": "entity.name.type.axle",
-                    "match": "\\b[A-Z][A-Za-z0-9_]*\\b"
                 }
             ]
         },
         "declarations": {
             "patterns": [
                 {
-                    "comment": "Function declaration head: `fn name(...)`.",
-                    "match": "\\b(fn)\\s+([a-zA-Z_][a-zA-Z0-9_]*)",
+                    "comment": "`fn name`, and the method form `fn Shape::v` that declares `v` on `Shape`.",
+                    "match": "\\b(fn)\\s+(?:([A-Za-z_][A-Za-z0-9_]*)(::))?([A-Za-z_][A-Za-z0-9_]*)",
                     "captures": {
                         "1": { "name": "storage.type.function.axle" },
-                        "2": { "name": "entity.name.function.axle" }
+                        "2": { "name": "entity.name.type.axle" },
+                        "3": { "name": "punctuation.separator.path.axle" },
+                        "4": { "name": "entity.name.function.axle" }
                     }
                 },
                 {
-                    "comment": "Foreign function declaration: `extern \"C\" fn name(...)`.",
-                    "match": "\\b(extern)\\s+\"[^\"]*\"\\s+(fn)\\s+([a-zA-Z_][a-zA-Z0-9_]*)",
+                    "comment": "`extern \"C\" fn name`.",
+                    "match": "\\b(extern)\\s+(\"[^\"]*\")\\s+(fn)\\s+([A-Za-z_][A-Za-z0-9_]*)",
                     "captures": {
-                        "1": { "name": "storage.modifier.axle" },
-                        "2": { "name": "storage.type.function.axle" },
-                        "3": { "name": "entity.name.function.axle" }
+                        "1": { "name": "storage.modifier.extern.axle" },
+                        "2": { "name": "string.quoted.double.axle" },
+                        "3": { "name": "storage.type.function.axle" },
+                        "4": { "name": "entity.name.function.axle" }
                     }
                 },
                 {
-                    "comment": "Class / trait / enum / struct / exception head: `class Foo { ... }`.",
-                    "match": "\\b(class|trait|enum|struct|exception)\\s+([A-Z][A-Za-z0-9_]*)",
+                    "match": "\\b(class)\\s+([A-Za-z_][A-Za-z0-9_]*)",
                     "captures": {
-                        "1": { "name": "storage.type.declaration.axle" },
+                        "1": { "name": "storage.type.class.axle" },
                         "2": { "name": "entity.name.type.class.axle" }
                     }
                 },
                 {
-                    "comment": "Method call: `obj.method(...)`.",
-                    "match": "(\\.)([a-zA-Z_][a-zA-Z0-9_]*)\\s*(?=\\()",
+                    "match": "\\b(exception)\\s+([A-Za-z_][A-Za-z0-9_]*)",
                     "captures": {
-                        "1": { "name": "punctuation.accessor.axle" },
-                        "2": { "name": "entity.name.function.member.axle" }
+                        "1": { "name": "storage.type.exception.axle" },
+                        "2": { "name": "entity.name.type.class.axle" }
                     }
                 },
                 {
-                    "comment": "Free function or static-style call: `name(...)`.",
-                    "match": "\\b([a-z_][a-zA-Z0-9_]*)\\s*(?=\\()",
+                    "match": "\\b(struct)\\s+([A-Za-z_][A-Za-z0-9_]*)",
                     "captures": {
-                        "1": { "name": "entity.name.function.call.axle" }
+                        "1": { "name": "storage.type.struct.axle" },
+                        "2": { "name": "entity.name.type.struct.axle" }
                     }
                 },
                 {
-                    "comment": "Use path: `use std::collections::ArrayList;`.",
+                    "match": "\\b(trait)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+                    "captures": {
+                        "1": { "name": "storage.type.trait.axle" },
+                        "2": { "name": "entity.name.type.interface.axle" }
+                    }
+                },
+                {
+                    "comment": "`enum Name`, with the optional integer representation `enum Level as i8`.",
+                    "match": "\\b(enum)\\s+([A-Za-z_][A-Za-z0-9_]*)(?:\\s+(as)\\s+(i8|i16|i32|i64|u8|u16|u32|u64)\\b)?",
+                    "captures": {
+                        "1": { "name": "storage.type.enum.axle" },
+                        "2": { "name": "entity.name.type.enum.axle" },
+                        "3": { "name": "keyword.operator.expression.as.axle" },
+                        "4": { "name": "support.type.primitive.axle" }
+                    }
+                },
+                {
+                    "match": "\\b(type)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+                    "captures": {
+                        "1": { "name": "storage.type.alias.axle" },
+                        "2": { "name": "entity.name.type.alias.axle" }
+                    }
+                },
+                {
+                    "comment": "`impl Trait for Type`: the trait is named right after `impl`.",
+                    "match": "\\b(impl)\\b(?:\\s+([A-Za-z_][A-Za-z0-9_]*))?",
+                    "captures": {
+                        "1": { "name": "storage.type.impl.axle" },
+                        "2": { "name": "entity.name.type.interface.axle" }
+                    }
+                },
+                {
+                    "comment": "`use std::collections::ArrayList;` and `use a::b as c;`.",
                     "begin": "\\b(use)\\b",
                     "end": ";",
                     "beginCaptures": {
@@ -240,33 +241,311 @@
                         "0": { "name": "punctuation.terminator.statement.axle" }
                     },
                     "patterns": [
+                        { "include": "#comments" },
+                        {
+                            "name": "keyword.operator.expression.as.axle",
+                            "match": "\\bas\\b"
+                        },
+                        {
+                            "name": "entity.name.type.axle",
+                            "match": "\\b[A-Z][A-Za-z0-9_]*\\b"
+                        },
                         {
                             "name": "entity.name.namespace.axle",
-                            "match": "[a-zA-Z_][a-zA-Z0-9_]*"
+                            "match": "[a-z_][A-Za-z0-9_]*"
                         },
                         {
                             "name": "punctuation.separator.path.axle",
                             "match": "::"
                         },
                         {
-                            "name": "keyword.other.import.axle",
-                            "match": "\\bas\\b"
-                        },
-                        {
                             "name": "keyword.operator.wildcard.axle",
                             "match": "\\*"
+                        },
+                        {
+                            "name": "punctuation.separator.comma.axle",
+                            "match": ","
+                        },
+                        {
+                            "name": "punctuation.brackets.curly.axle",
+                            "match": "[{}]"
                         }
                     ]
                 }
             ]
         },
-        "operators": {
-            "comment": "Order matters: TextMate evaluates patterns top-down and the FIRST match wins at each position. Multi-character operators (==, =>, ->, <=, …) must come before the single-character ones they share a prefix with, otherwise `==` gets coloured as two assignments instead of one comparison.",
+        "contextual-words": {
             "patterns": [
                 {
-                    "comment": "Negated runtime type test `!is` — must precede the logical `!` rule so the `!` is not coloured alone.",
-                    "name": "keyword.operator.typetest.axle",
+                    "comment": "`extends` is not reserved: it is a keyword only when a base type follows it, as in `class Sprite extends Node`.",
+                    "match": "\\b(extends)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+                    "captures": {
+                        "1": { "name": "keyword.other.extends.axle" },
+                        "2": { "name": "entity.other.inherited-class.axle" }
+                    }
+                },
+                {
+                    "comment": "The `for` of `impl Trait for Type`: a type name and a body follow it, where a loop has a parenthesised head.",
+                    "name": "keyword.other.for.axle",
+                    "match": "\\bfor\\b(?=\\s+[A-Za-z_][A-Za-z0-9_]*\\s*(?:<[^>{}]*>)?\\s*\\{)"
+                },
+                {
+                    "comment": "`copy`, `share` and `unshare` are not reserved: they are verbs only in front of an operand, never after a `.` or a `fn`.",
+                    "name": "keyword.other.ownership.axle",
+                    "match": "(?<![.\\w])\\b(?:copy|share|unshare)\\b(?=\\s+[A-Za-z_(\\[*])"
+                }
+            ]
+        },
+        "keywords": {
+            "patterns": [
+                {
+                    "name": "keyword.control.conditional.axle",
+                    "match": "\\b(?:if|else|match)\\b"
+                },
+                {
+                    "name": "keyword.control.loop.axle",
+                    "match": "\\b(?:for|while|do)\\b"
+                },
+                {
+                    "name": "keyword.control.flow.axle",
+                    "match": "\\b(?:break|continue|return|defer)\\b"
+                },
+                {
+                    "name": "keyword.control.exception.axle",
+                    "match": "\\b(?:try|catch|finally|throw)\\b"
+                },
+                {
+                    "name": "keyword.control.async.axle",
+                    "match": "\\b(?:await|spawn)\\b"
+                },
+                {
+                    "name": "keyword.control.synchronized.axle",
+                    "match": "\\bsynchronized\\b"
+                },
+                {
+                    "name": "keyword.other.unsafe.axle",
+                    "match": "\\bunsafe\\b"
+                },
+                {
+                    "name": "storage.type.function.axle",
+                    "match": "\\bfn\\b"
+                },
+                {
+                    "name": "storage.type.variable.axle",
+                    "match": "\\b(?:let|var|const)\\b"
+                },
+                {
+                    "name": "storage.type.class.axle",
+                    "match": "\\bclass\\b"
+                },
+                {
+                    "name": "storage.type.struct.axle",
+                    "match": "\\bstruct\\b"
+                },
+                {
+                    "name": "storage.type.trait.axle",
+                    "match": "\\btrait\\b"
+                },
+                {
+                    "name": "storage.type.enum.axle",
+                    "match": "\\benum\\b"
+                },
+                {
+                    "name": "storage.type.exception.axle",
+                    "match": "\\bexception\\b"
+                },
+                {
+                    "name": "storage.type.impl.axle",
+                    "match": "\\bimpl\\b"
+                },
+                {
+                    "name": "storage.type.alias.axle",
+                    "match": "\\btype\\b"
+                },
+                {
+                    "name": "storage.modifier.visibility.axle",
+                    "match": "\\bpub\\b"
+                },
+                {
+                    "name": "storage.modifier.axle",
+                    "match": "\\b(?:static|readonly|async|extern|dyn)\\b"
+                },
+                {
+                    "name": "storage.modifier.mut.axle",
+                    "match": "\\bmut\\b"
+                },
+                {
+                    "name": "storage.modifier.own.axle",
+                    "match": "\\bown\\b"
+                },
+                {
+                    "name": "storage.modifier.pointer.axle",
+                    "match": "\\bptr\\b"
+                },
+                {
+                    "name": "keyword.operator.new.axle",
+                    "match": "\\bnew\\b"
+                },
+                {
+                    "name": "keyword.operator.sizeof.axle",
+                    "match": "\\b(?:sizeof|offsetof)\\b"
+                },
+                {
+                    "name": "keyword.operator.expression.as.axle",
+                    "match": "\\bas\\b"
+                },
+                {
+                    "name": "keyword.operator.expression.is.axle",
+                    "match": "\\bis\\b"
+                },
+                {
+                    "name": "keyword.operator.expression.of.axle",
+                    "match": "\\bof\\b"
+                },
+                {
+                    "name": "keyword.other.use.axle",
+                    "match": "\\buse\\b"
+                },
+                {
+                    "name": "keyword.other.special-method.axle",
+                    "match": "\\b(?:constructor|drop)\\b"
+                },
+                {
+                    "name": "constant.language.boolean.true.axle",
+                    "match": "\\btrue\\b"
+                },
+                {
+                    "name": "constant.language.boolean.false.axle",
+                    "match": "\\bfalse\\b"
+                },
+                {
+                    "name": "constant.language.null.axle",
+                    "match": "\\bnull\\b"
+                },
+                {
+                    "name": "constant.language.void.axle",
+                    "match": "\\bvoid\\b"
+                },
+                {
+                    "name": "variable.language.self.axle",
+                    "match": "\\bself\\b"
+                },
+                {
+                    "name": "variable.language.super.axle",
+                    "match": "\\bsuper\\b"
+                }
+            ]
+        },
+        "types": {
+            "patterns": [
+                {
+                    "comment": "Bounded integer `i32<0..28>` or `u8<0..=9>`: the base type, the angle brackets, the numeric bounds and the range operator.",
+                    "match": "\\b(i8|i16|i32|i64|u8|u16|u32|u64)(<)\\s*(-?\\d[\\d_]*)\\s*(\\.\\.=?)\\s*(-?\\d[\\d_]*)\\s*(>)",
+                    "captures": {
+                        "1": { "name": "support.type.primitive.axle" },
+                        "2": { "name": "punctuation.brackets.angle.axle" },
+                        "3": { "name": "constant.numeric.integer.decimal.axle" },
+                        "4": { "name": "keyword.operator.range.axle" },
+                        "5": { "name": "constant.numeric.integer.decimal.axle" },
+                        "6": { "name": "punctuation.brackets.angle.axle" }
+                    }
+                },
+                {
+                    "comment": "SIMD vector sugar `<scalar>x<lanes>`, mirroring the parser's `parse_simd_sugar`: scalar in {i8,i16,i32,i64,f32,f64}, lanes in {2,4,8,16,32,64}.",
+                    "name": "support.type.primitive.simd.axle",
+                    "match": "\\b(?:i8|i16|i32|i64|f32|f64)x(?:2|4|8|16|32|64)\\b"
+                },
+                {
+                    "name": "support.type.primitive.axle",
+                    "match": "\\b(?:i8|i16|i32|i64|u8|u16|u32|u64|f32|f64|bool|char|string)\\b"
+                },
+                {
+                    "name": "support.class.builtin.axle",
+                    "match": "\\b(?:Shared|Weak|Future|Thread|Range|Nullable|ArenaRef)\\b"
+                },
+                {
+                    "comment": "UPPER_CASE of two characters or more is a constant; a single capital (`T`, `K`) stays a type parameter.",
+                    "name": "variable.other.constant.axle",
+                    "match": "\\b[A-Z][A-Z0-9_]+\\b"
+                },
+                {
+                    "comment": "A PascalCase name is a type. The language server refines it into class, struct, interface or enum once it is running.",
+                    "name": "entity.name.type.axle",
+                    "match": "\\b[A-Z][A-Za-z0-9_]*\\b"
+                }
+            ]
+        },
+        "paths-and-calls": {
+            "patterns": [
+                {
+                    "comment": "Safe member call `a?.f(…)`; the next rule is the safe field read `a?.field`.",
+                    "match": "(\\?\\.)\\s*([A-Za-z_][A-Za-z0-9_]*)(?=\\s*\\()",
+                    "captures": {
+                        "1": { "name": "keyword.operator.nullable.axle" },
+                        "2": { "name": "entity.name.function.member.axle" }
+                    }
+                },
+                {
+                    "match": "(\\?\\.)\\s*([A-Za-z_][A-Za-z0-9_]*)",
+                    "captures": {
+                        "1": { "name": "keyword.operator.nullable.axle" },
+                        "2": { "name": "variable.other.property.axle" }
+                    }
+                },
+                {
+                    "comment": "Member call `obj.method(…)`; the lookbehind and lookahead keep `..` and `...` out of it.",
+                    "match": "(?<!\\.)(\\.)(?!\\.)([A-Za-z_][A-Za-z0-9_]*)(?=\\s*(?:<[^>()]*>)?\\s*\\()",
+                    "captures": {
+                        "1": { "name": "punctuation.accessor.axle" },
+                        "2": { "name": "entity.name.function.member.axle" }
+                    }
+                },
+                {
+                    "match": "(?<!\\.)(\\.)(?!\\.)([A-Za-z_][A-Za-z0-9_]*)",
+                    "captures": {
+                        "1": { "name": "punctuation.accessor.axle" },
+                        "2": { "name": "variable.other.property.axle" }
+                    }
+                },
+                {
+                    "comment": "Module segment in front of `::`: `math::pi()`.",
+                    "name": "entity.name.namespace.axle",
+                    "match": "\\b[a-z_][A-Za-z0-9_]*(?=::)"
+                },
+                {
+                    "comment": "Constant behind `::`, as in `Math::PI`.",
+                    "match": "(::)([A-Z][A-Z0-9_]+)\\b",
+                    "captures": {
+                        "1": { "name": "punctuation.separator.path.axle" },
+                        "2": { "name": "variable.other.constant.axle" }
+                    }
+                },
+                {
+                    "comment": "Enum member behind `::`, as in `Color::Red`.",
+                    "match": "(::)([A-Z][A-Za-z0-9_]*)\\b",
+                    "captures": {
+                        "1": { "name": "punctuation.separator.path.axle" },
+                        "2": { "name": "variable.other.enummember.axle" }
+                    }
+                },
+                {
+                    "comment": "Static or free call: `Shape::v(…)`, `print(…)`.",
+                    "name": "entity.name.function.call.axle",
+                    "match": "\\b[a-z_][A-Za-z0-9_]*(?=\\s*(?:<[^>()]*>)?\\s*\\()"
+                }
+            ]
+        },
+        "operators": {
+            "comment": "TextMate takes the first pattern that matches at a position, so every multi-character operator sits before the shorter operators it begins with: `===` before `==`, `<<` before `<`, `>>=` before `>>`.",
+            "patterns": [
+                {
+                    "comment": "Negated type test `!is`, ahead of the logical `!`.",
+                    "name": "keyword.operator.expression.is.negated.axle",
                     "match": "!is\\b"
+                },
+                {
+                    "name": "keyword.operator.spread.axle",
+                    "match": "\\.\\.\\."
                 },
                 {
                     "name": "keyword.operator.range.axle",
@@ -274,17 +553,19 @@
                 },
                 {
                     "name": "keyword.operator.assignment.compound.axle",
-                    "match": "\\+=|-=|\\*=|/=|%=|&=|\\|=|\\^=|<<=|>>>=|>>="
+                    "match": ">>>=|>>=|<<=|[-+*/%&|^]="
                 },
                 {
-                    "comment": "Match-arm arrow — used in `match`, lambda body (`=> expr`).",
-                    "name": "keyword.operator.arrow.match.axle",
+                    "name": "keyword.operator.arrow.axle",
                     "match": "=>"
                 },
                 {
-                    "comment": "Return arrow — used in function-type annotations and lambda return.",
-                    "name": "keyword.operator.arrow.return.axle",
-                    "match": "->"
+                    "name": "keyword.operator.bitwise.shift.axle",
+                    "match": ">>>|<<|>>"
+                },
+                {
+                    "name": "keyword.operator.comparison.identity.axle",
+                    "match": "===|!=="
                 },
                 {
                     "name": "keyword.operator.comparison.axle",
@@ -296,11 +577,15 @@
                 },
                 {
                     "name": "keyword.operator.bitwise.axle",
-                    "match": "<<|>>>|>>|&|\\||\\^|~"
+                    "match": "&|\\||\\^|~"
                 },
                 {
                     "name": "keyword.operator.nullable.axle",
-                    "match": "\\?\\?|\\?"
+                    "match": "\\?\\?|\\?\\."
+                },
+                {
+                    "name": "keyword.operator.ternary.axle",
+                    "match": "\\?"
                 },
                 {
                     "name": "keyword.operator.assignment.axle",
@@ -308,7 +593,7 @@
                 },
                 {
                     "name": "keyword.operator.arithmetic.axle",
-                    "match": "\\+|-|\\*|/|%"
+                    "match": "[-+*/%]"
                 }
             ]
         },
@@ -327,15 +612,15 @@
                     "match": ","
                 },
                 {
-                    "name": "punctuation.section.block.axle",
+                    "name": "punctuation.brackets.curly.axle",
                     "match": "[{}]"
                 },
                 {
-                    "name": "punctuation.section.brackets.axle",
+                    "name": "punctuation.brackets.square.axle",
                     "match": "[\\[\\]]"
                 },
                 {
-                    "name": "punctuation.section.parens.axle",
+                    "name": "punctuation.brackets.round.axle",
                     "match": "[()]"
                 },
                 {
@@ -351,12 +636,8 @@
         "identifiers": {
             "patterns": [
                 {
-                    "name": "constant.other.upper.axle",
-                    "match": "\\b[A-Z][A-Z0-9_]+\\b"
-                },
-                {
-                    "name": "variable.other.axle",
-                    "match": "\\b[a-z_][a-zA-Z0-9_]*\\b"
+                    "name": "variable.other.readwrite.axle",
+                    "match": "\\b[a-z_][A-Za-z0-9_]*\\b"
                 }
             ]
         }

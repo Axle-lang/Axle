@@ -9,8 +9,9 @@ plus a TextMate grammar for syntax highlighting when the server
 isn't running.
 
 - **Precise semantic highlighting** — distinct colours for classes,
-  traits, enums, enum members, namespaces, functions, methods,
-  properties, parameters, locals, keywords. Highlighting is token-
+  structs, traits, enums, enum members, namespaces, functions, methods,
+  properties, parameters, locals, keywords, with mutable bindings
+  underlined, and two Rust-inspired themes (Axle Dark, Axle Light). Highlighting is token-
   scoped: `print("hi")` colours only `print`, not the parens or the
   string argument.
 - **Context-aware completion** — after `.`, `::`, `use std::`, `:`
@@ -124,10 +125,11 @@ cargo build --release -p axle_lsp --bin axle-lsp
 | `axle.inlayHints.enable` | `true` | Master switch for all inlay hints. |
 | `axle.inlayHints.typeAnnotations` | `true` | Inferred-type hints on `let` bindings. |
 | `axle.inlayHints.parameterNames` | `true` | Parameter-name hints at call sites. |
-| `axle.semanticHighlighting.enable` | `true` | Use the server's semantic tokens. Disable to fall back to the TextMate grammar only. |
+| `axle.semanticHighlighting.enable` | `true` | Declared, but the extension does not read it yet: changing it has no effect. |
 | `axle.completion.snippets` | `true` | Include snippet items in completion proposals. |
 | `axle.tasks.enable` | `true` | Register `axle build` / `axle run` / `axle check` / `axle bench` as tasks. |
 | `axle.statusBar.enable` | `true` | Show the Axle status-bar item. |
+| `axle.codeLens.enable` | `true` | Show the server's reference-count code lenses. `Axle: Toggle Code Lens` flips it. |
 
 ## Commands
 
@@ -156,9 +158,11 @@ The extension contributes five tasks under the `axle` provider:
 | `axle: bench` | `axle bench ${file}` | — |
 | `axle: profile` | `axle profile ${file}` | — |
 
-Open the command palette → "Tasks: Run Task" → pick one. The `axle`
-binary is resolved from the directory of `axle.server.path`
-(`axle-lsp` and `axle` ship together), with a PATH fallback.
+Open the command palette → "Tasks: Run Task" → pick one. When
+`axle.server.path` is a path, the tasks run the `axle` binary beside it
+(`axle-lsp` and `axle` ship together). At its default they run `axle`
+from `PATH`; they do not use the workspace build the language server
+finds (see Known limitations).
 
 You can also write custom tasks in `tasks.json`:
 
@@ -190,7 +194,7 @@ Enable format-on-save for Axle files in `settings.json`:
 
 ```jsonc
 "[axle]": {
-  "editor.defaultFormatter": "axle-lang.axle",
+  "editor.defaultFormatter": "axle-lang.axle-lang",
   "editor.formatOnSave": true
 }
 ```
@@ -210,30 +214,53 @@ max_blank_lines   = 1      # cap on consecutive blank lines kept between items
 
 ## Color customization
 
-The extension contributes per-type defaults for the built-in Dark+ and
-Light+ themes. To override (any theme), add to your `settings.json`:
+The extension forces no colour on your theme. Every token is mapped to the
+TextMate scopes Rust themes already colour, so whatever theme you use paints
+Axle the way it paints Rust. Two curated themes ship with it, inspired by
+Rust: pick **Axle Dark** or **Axle Light** with
+`Preferences: Color Theme`.
+
+Mutable bindings (`var`, `mut` parameters) are underlined, abstract members
+and interfaces are italic, in every theme. To turn that off, or to override
+any colour, add to your `settings.json`:
 
 ```jsonc
 "editor.semanticTokenColorCustomizations": {
   "rules": {
-    "class:axle":      { "foreground": "#FFD580", "bold": true },
-    "trait:axle":      { "foreground": "#C9A0DC", "italic": true },
-    "enum:axle":       { "foreground": "#A8E6CF" },
-    "enumMember:axle": { "foreground": "#FFB6C1" },
-    "namespace:axle":  { "foreground": "#87CEEB" }
+    // by token type
+    "struct:axle":        { "foreground": "#FFD580", "bold": true },
+    "interface:axle":     { "foreground": "#C9A0DC", "italic": true },
+    "enumMember:axle":    { "foreground": "#FFB6C1" },
+    // by modifier, on every token type
+    "*.mutable:axle":     { "fontStyle": "" },
+    "keyword.unsafe:axle": { "foreground": "#FF5555" },
+    // by type and modifier together
+    "variable.readonly:axle": { "foreground": "#4FC1FF" }
   }
 }
 ```
 
-Token types you can target (all suffixed by `:axle` to scope to this
-language only): `namespace`, `class`, `trait`, `enum`, `enumMember`,
-`type`, `function`, `method`, `parameter`, `variable`, `property`,
-`keyword`, `string`, `number`. `trait` is a custom token type with
-`superType: interface`, so a theme that only styles `interface` still
-colours traits. Document **outline** and **completion** icons show a
-trait with the interface glyph — the LSP `SymbolKind` / `CompletionItemKind`
-enums are fixed by the protocol and have no `trait` member (rust-analyzer
-maps traits the same way).
+Token types (suffix `:axle` scopes a rule to this language): `type`, `class`, `struct`, `interface`, `enum`, `enumMember`,
+`typeParameter`, `builtinType`, `function`, `method`, `parameter`,
+`variable`, `property`, `selfKeyword`, `boolean`, `nullLiteral`, `keyword`,
+`decorator`, `string`, `number`. `builtinType` falls back to `type`, and
+`selfKeyword`, `boolean` and `nullLiteral` fall back to `keyword`, so a theme
+that styles only the standard types still colours them.
+
+Modifiers: `declaration`, `definition`, `readonly`, `static`, `async`,
+`abstract`, `mutable` (written after declaration), `defaultLibrary`
+(reserved: the server does not emit it yet), `controlFlow` (`if`, `match`, `for`, `return`, `try`,
+`throw`, `await`, …, so `keyword.controlFlow:axle` targets them) and `unsafe`.
+
+The same colours reach the file before the server answers, through the
+TextMate grammar, which uses Rust-style scopes (`keyword.control`,
+`storage.type.struct`, `variable.language.self`, `support.type.primitive`,
+`meta.decorator`, …) and so follows your theme too.
+
+Document **outline** and **completion** icons show a trait with the
+interface glyph: the LSP `SymbolKind` / `CompletionItemKind` enums are fixed
+by the protocol and have no `trait` member (rust-analyzer maps traits the
+same way).
 
 ## Status bar
 
@@ -265,6 +292,11 @@ The language server is pre-1.0. Remaining gaps:
   granularity (a comment is reattached ahead of the next item or
   statement); same-line trailing comments and `@vectorize` / `@unroll`
   loop decorators are not yet round-tripped.
+- **Semantic-highlighting toggle**: `axle.semanticHighlighting.enable`
+  is declared and not read by the extension yet.
+- **Task binary**: tasks resolve `axle` from `PATH` at the default
+  `axle.server.path`, not from the workspace build, and they do not expand
+  `${workspaceFolder}` in `axle.server.path`.
 
 Track progress on the
 [issue tracker](https://gitlab.com/axle-lang/axle/-/issues).
@@ -288,4 +320,4 @@ npm run package
 
 ## License
 
-[Same as the parent repository.](https://gitlab.com/axle-lang/axle/-/blob/main/LICENSE)
+[AGPL-3.0-only](https://gitlab.com/axle-lang/axle/-/blob/main/LICENSE), the same as the parent repository.

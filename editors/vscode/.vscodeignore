@@ -13,3 +13,6 @@ tsconfig.json
 node_modules/**
 esbuild.js
 **/*.vsix
+# The colour themes and the grammar are runtime assets the manifest points at.
+!themes/**
+!syntaxes/**

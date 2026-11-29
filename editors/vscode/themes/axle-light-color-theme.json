@@ -1,0 +1,161 @@
+{
+    "$schema": "vscode://schemas/color-theme",
+    "name": "Axle Light",
+    "type": "light",
+    "semanticHighlighting": true,
+    "semanticTokenColors": {
+        "namespace": "#267F99",
+        "type": "#267F99",
+        "class": "#267F99",
+        "struct": "#267F99",
+        "enum": "#267F99",
+        "builtinType": "#267F99",
+        "interface": { "foreground": "#267F99", "fontStyle": "italic" },
+        "typeParameter": { "foreground": "#267F99", "fontStyle": "italic" },
+        "function": "#795E26",
+        "method": "#795E26",
+        "variable": "#001080",
+        "parameter": "#001080",
+        "property": "#001080",
+        "variable.readonly": "#0070C1",
+        "property.readonly": "#0070C1",
+        "enumMember": "#0070C1",
+        "keyword": "#0000FF",
+        "keyword.controlFlow": "#AF00DB",
+        "keyword.unsafe": "#A0521A",
+        "selfKeyword": "#0000FF",
+        "boolean": "#0000FF",
+        "nullLiteral": "#0000FF",
+        "decorator": "#9A6700",
+        "string": "#A31515",
+        "number": "#098658",
+        "*.mutable": { "fontStyle": "underline" },
+        "*.abstract": { "fontStyle": "italic" }
+    },
+    "tokenColors": [
+        {
+            "name": "Comment",
+            "scope": ["comment", "punctuation.definition.comment"],
+            "settings": { "foreground": "#008000" }
+        },
+        {
+            "name": "Documentation comment",
+            "scope": ["comment.line.documentation", "comment.block.documentation"],
+            "settings": { "foreground": "#287A28" }
+        },
+        {
+            "name": "Documentation tag",
+            "scope": ["keyword.other.documentation.tag", "storage.type.class.doc"],
+            "settings": { "foreground": "#006400" }
+        },
+        {
+            "name": "Keyword and storage",
+            "scope": [
+                "keyword",
+                "keyword.other",
+                "storage",
+                "storage.type",
+                "storage.modifier",
+                "keyword.operator.expression",
+                "keyword.operator.new",
+                "keyword.operator.sizeof"
+            ],
+            "settings": { "foreground": "#0000FF" }
+        },
+        {
+            "name": "Control flow",
+            "scope": ["keyword.control"],
+            "settings": { "foreground": "#AF00DB" }
+        },
+        {
+            "name": "Unsafe",
+            "scope": ["keyword.other.unsafe"],
+            "settings": { "foreground": "#A0521A" }
+        },
+        {
+            "name": "Language constants and self",
+            "scope": [
+                "variable.language",
+                "constant.language",
+                "constant.language.boolean",
+                "constant.language.null",
+                "constant.language.void"
+            ],
+            "settings": { "foreground": "#0000FF" }
+        },
+        {
+            "name": "Namespace, type, struct, class, enum, builtin type, type parameter",
+            "scope": [
+                "entity.name.namespace",
+                "entity.name.type",
+                "entity.name.type.class",
+                "entity.name.type.struct",
+                "entity.name.type.enum",
+                "entity.name.type.alias",
+                "entity.other.inherited-class",
+                "support.type",
+                "support.type.primitive",
+                "support.class"
+            ],
+            "settings": { "foreground": "#267F99" }
+        },
+        {
+            "name": "Interface and type parameter",
+            "scope": ["entity.name.type.interface", "entity.name.type.parameter"],
+            "settings": { "foreground": "#267F99", "fontStyle": "italic" }
+        },
+        {
+            "name": "Function and method",
+            "scope": ["entity.name.function", "support.function"],
+            "settings": { "foreground": "#795E26" }
+        },
+        {
+            "name": "Decorator and annotation",
+            "scope": [
+                "meta.decorator",
+                "entity.name.function.decorator",
+                "punctuation.definition.decorator"
+            ],
+            "settings": { "foreground": "#9A6700" }
+        },
+        {
+            "name": "Variable, parameter, property",
+            "scope": [
+                "variable",
+                "variable.other.readwrite",
+                "variable.parameter",
+                "variable.other.property"
+            ],
+            "settings": { "foreground": "#001080" }
+        },
+        {
+            "name": "Constant and enum member",
+            "scope": [
+                "variable.other.constant",
+                "variable.other.enummember",
+                "constant.other"
+            ],
+            "settings": { "foreground": "#0070C1" }
+        },
+        {
+            "name": "String and character",
+            "scope": ["string", "string.quoted"],
+            "settings": { "foreground": "#A31515" }
+        },
+        {
+            "name": "Escape sequence and interpolation delimiters",
+            "scope": ["constant.character.escape", "punctuation.section.embedded"],
+            "settings": { "foreground": "#EE0000" }
+        },
+        {
+            "name": "Number",
+            "scope": ["constant.numeric"],
+            "settings": { "foreground": "#098658" }
+        },
+        {
+            "name": "Operator and punctuation",
+            "scope": ["keyword.operator", "punctuation", "meta.brace"],
+            "settings": { "foreground": "#000000" }
+        }
+    ]
+}

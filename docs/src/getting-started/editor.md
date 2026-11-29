@@ -85,7 +85,7 @@ Live filters (applied without restart) :
 | `axle.inlayHints.enable` | `true` | Master switch for inlay hints. |
 | `axle.inlayHints.typeAnnotations` | `true` | Inferred types beside `let`. |
 | `axle.inlayHints.parameterNames` | `true` | Parameter names at call sites. |
-| `axle.semanticHighlighting.enable` | `true` | Use the server's precise tokens. Disabling falls back to grammar-only highlighting. |
+| `axle.semanticHighlighting.enable` | `true` | Declared; the extension does not read it yet, so changing it has no effect. |
 | `axle.completion.snippets` | `true` | Include snippet items in completion proposals. |
 | `axle.codeLens.enable` | `true` | Show the server's code lenses. Toggle at runtime with the `Axle: Toggle Code Lens` command. |
 
@@ -98,26 +98,45 @@ Toggled at extension start :
 
 ### Customising colours
 
-The extension ships defaults that work with VS Code's built-in
-Dark+ and Light+ themes. To override the colour of any token type
-(in any theme), add to your `settings.json`:
+The extension forces no colour on your theme: every token is mapped to
+the scopes Rust themes already colour, so any theme paints Axle the way
+it paints Rust. Two themes inspired by Rust ship with it. Pick
+**Axle Dark** or **Axle Light** from `Preferences: Color Theme`.
+
+Mutable bindings (`var`, `mut` parameters) are underlined, abstract
+members and interfaces are italic, in every theme. To override a colour
+or a style, add to your `settings.json`:
 
 ```jsonc
 "editor.semanticTokenColorCustomizations": {
     "rules": {
-        "class:axle":      { "foreground": "#FFD580", "bold": true },
-        "interface:axle":  { "foreground": "#C9A0DC", "italic": true },
-        "enum:axle":       { "foreground": "#A8E6CF" },
-        "enumMember:axle": { "foreground": "#FFB6C1" },
-        "namespace:axle":  { "foreground": "#87CEEB" }
+        "struct:axle":         { "foreground": "#FFD580", "bold": true },
+        "interface:axle":      { "foreground": "#C9A0DC", "italic": true },
+        "enumMember:axle":     { "foreground": "#FFB6C1" },
+        "keyword.unsafe:axle": { "foreground": "#FF5555" },
+        "*.mutable:axle":      { "fontStyle": "" }
     }
 }
 ```
 
 Every token type you can target, scoped to Axle with `:axle` :
-`namespace`, `class`, `interface`, `enum`, `enumMember`, `type`,
-`typeParameter`, `function`, `method`, `parameter`, `variable`,
-`property`, `keyword`, `string`, `number`.
+
+| Token type | What it paints |
+|---|---|
+| `type`, `class`, `struct`, `interface`, `enum`, `typeParameter` | type names |
+| `builtinType` | `i32`, `u8`, `f64`, `bool`, `string`, SIMD names |
+| `enumMember` | `Color::Red` |
+| `function`, `method` | callees and declarations |
+| `parameter`, `variable`, `property` | bindings and fields |
+| `selfKeyword`, `boolean`, `nullLiteral` | `self`, `true` / `false`, `null` |
+| `keyword`, `decorator` | reserved words, `@annotations` |
+| `string`, `number` | literals |
+
+A rule can also target a modifier: `declaration`, `definition`,
+`readonly`, `static`, `async`, `abstract`, `mutable`, `defaultLibrary`
+(reserved, not emitted yet), `controlFlow` (`if`, `match`, `for`, `return`, `try`, `await`, …) and
+`unsafe`. `*.mutable:axle` matches every mutable binding, and
+`keyword.controlFlow:axle` the control-flow keywords.
 
 ### Tasks
 
@@ -191,10 +210,11 @@ recipe is:
 
 The protocol speaks plain LSP — no custom extensions, no proprietary
 methods. Semantic-token rendering depends on the editor mapping the
-15 token types the server advertises (`namespace`, `class`,
-`interface`, `enum`, `enumMember`, `type`, `typeParameter`,
-`function`, `method`, `parameter`, `variable`, `property`, `keyword`,
-`string`, `number`) to its theme. The VS Code extension does this
+token types the server advertises (`namespace`, `type`, `class`,
+`struct`, `interface`, `enum`, `enumMember`, `typeParameter`,
+`builtinType`, `function`, `method`, `parameter`, `variable`,
+`property`, `selfKeyword`, `boolean`, `nullLiteral`, `keyword`,
+`decorator`, `string`, `number`) to its theme. The VS Code extension does this
 through `semanticTokenScopes`; other editors typically need a few lines
 of configuration to point each token type at the right theme colour.
 
