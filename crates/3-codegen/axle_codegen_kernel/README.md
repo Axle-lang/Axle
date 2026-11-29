@@ -32,10 +32,10 @@ Its fixtures are in
 
 ## `unsafe`
 
-`#![deny(unsafe_code)]`, with eight audited `#[allow]`s in production —
+`#![deny(unsafe_code)]`, with nine audited `#[allow]`s in production —
 `builder/gep.rs`, `builder/flags.rs`, `builder/symbol.rs`,
-`metadata/distinct.rs`, `metadata/rewrite.rs`, `ir_module.rs`, `lld.rs`,
-`link_needed.rs` — and no others. (`src/tests/gep.rs` carries one too, to
+`attributes/value_range.rs`, `metadata/distinct.rs`, `metadata/rewrite.rs`,
+`ir_module.rs`, `lld.rs`, `link_needed.rs` — and no others. (`src/tests/gep.rs` carries one too, to
 exercise the `unsafe fn` GEP family the first of them owns.)
 
 Each covers an operation LLVM offers no safe path to, and each is here rather
@@ -51,6 +51,10 @@ re-deriving the same raw plumbing behind its own `// SAFETY:` note.
 - **`builder/flags.rs`** — no inkwell constructor builds an `add` carrying both
   `nsw` and `nuw`, so the flag bits are set through `llvm-sys` after the
   instruction is built, guarded by an opcode check.
+- **`attributes/value_range.rs`** — inkwell has no constructor for a
+  constant-range attribute, so `range(iN lo, hi)` is created through `llvm-sys`
+  from a `ValueRange`, whose only constructor refuses the empty, the full and the
+  reversed set that LLVM's verifier rejects.
 - **`metadata/distinct.rs`** — a `distinct !{<self>, …}` node needs operand 0
   rewritten in place, which inkwell exposes no constructor for.
 - **`metadata/rewrite.rs`** — LLVM's C API cannot erase a named metadata or drop
@@ -68,7 +72,7 @@ re-deriving the same raw plumbing behind its own `// SAFETY:` note.
   order handle `NeededFold` owns and frees exactly once.
 
 Centralising `unsafe` is what `unsafe` encapsulation is for; `deny` rather than
-`forbid` exists only to make those eight `allow`s expressible.
+`forbid` exists only to make those nine `allow`s expressible.
 
 ## The surface
 

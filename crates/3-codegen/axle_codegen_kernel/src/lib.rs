@@ -252,7 +252,7 @@ pub mod annotate {
     };
     pub use crate::attributes::{
         apply_call_param_align, name_vector_variants, remove_fn_attr, set_call_site_conv, Access,
-        AllocFnKind, AttrKind, MemoryEffectSpec, ProvenAlignment, VectorVariant,
+        AllocFnKind, AttrKind, MemoryEffectSpec, ProvenAlignment, ValueRange, VectorVariant,
         MAX_CLAIMABLE_ALIGN,
     };
     pub use crate::metadata::{MdBuilder, MdNode, MdOperand};

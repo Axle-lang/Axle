@@ -216,7 +216,8 @@ A single-crate build wraps its one `Program` as a `CrateFront` with `CrateId::RO
 ├────────────────────────────────────────────────────────────┤
 │ 4b. Post-check transforms (run_post_check)                 │
 │    inline_trivial → self_tail_call → const_fold_cleanup    │
-│    → peephole_cleanup → safe_field_narrow → licm → cse     │
+│    → peephole_cleanup → safe_field_narrow → div_guard      │
+│    → licm → cse                                            │
 │    → dce → branch_outline → unzeroed_alloc → monotonic_break │
 │    → auto_vectorize → gather_prefetch → strength_reduce    │
 │    → ptr_offset → slot_class                                │
@@ -231,7 +232,7 @@ A single-crate build wraps its one `Program` as a `CrateFront` with `CrateId::RO
 │    loop_shape · alloc_routing · loop_arena_scope            │
 │    trip_count · loop_unroll · len_source                  │
 │    field_len · index_signedness                           │
-│    scalar_signedness · div_guard · range · bounds_dom      │
+│    scalar_signedness · range · bounds_dom                  │
 │    bounds_redundancy · template_body · realloc_idiom       │
 │    callee_writes                                           │
 │    relational · accessor_shape · fault_lower               │
@@ -250,7 +251,7 @@ A single-crate build wraps its one `Program` as a `CrateFront` with `CrateId::RO
 │    intrinsic_lowering · atomic_lowering · join_release     │
 │    thread_result_release · abandoned_release               │
 │    address_taken · call_convention · failure_record        │
-│    nonneg_params                                          │
+│    window_claims · nonneg_params                           │
 │    short_trip · unpredictable_branch                       │
 │    array_count_check_downgrade · assume_utility                 │
 │    mersenne_modulo                                         │

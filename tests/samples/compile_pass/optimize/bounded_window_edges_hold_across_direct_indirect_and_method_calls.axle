@@ -1,0 +1,45 @@
+// EXPECTED_EXIT: 110
+// A bounded parameter and a bounded result are stated to LLVM as `range`, so a
+// window wrongly encoded in the emitted IR changes what a comparison against the
+// window's edge folds to. Both edges (0 and 27) cross every kind of call: a
+// direct call, a call through a function value, a method, and a call from inside
+// a lambda. The two guards in `clamp_edge` are dead under the window and must not
+// change the answer at any optimisation level; the exit code is the sum of what
+// each path returned.
+fn clamp_edge(c : i32<0..28>) : i32 {
+    if (c >= 28) {
+        return 1000;
+    }
+    if (c < 0) {
+        return 2000;
+    }
+    return c;
+}
+
+fn edge_result(flag : i32) : i32<0..28> {
+    if (flag > 0) {
+        return 27;
+    }
+    return 0;
+}
+
+class Gauge {
+    pub fn bump(self, c : i32<0..28>) : i32<0..28> {
+        if (c >= 27) {
+            return 0;
+        }
+        return c + 1;
+    }
+}
+
+fn main() : i32 {
+    let low : i32 = edge_result(0);
+    let high : i32 = edge_result(1);
+    let direct : i32 = clamp_edge(0) + clamp_edge(27);
+    let g = clamp_edge;
+    let indirect : i32 = g(27) + g(0);
+    let gauge : Gauge = new Gauge();
+    let wrapped : i32 = gauge.bump(27) + gauge.bump(0);
+    let h : (i32) => i32 = (y : i32) => clamp_edge(27) + y;
+    return low + high + direct + indirect + wrapped + h(1);
+}

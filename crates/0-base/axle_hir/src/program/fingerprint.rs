@@ -313,6 +313,7 @@ fn hash_function_facts(function: &HirFunction, h: &mut impl Hasher) {
         writes_when_called,
         trait_release_body,
         return_pointer_claim,
+        result_window,
         // Ranked by a numbering that belongs to one compilation, so only the
         // decision codegen reads off it is hashed: whether anything escapes.
         escapes,
@@ -386,6 +387,7 @@ fn hash_function_facts(function: &HirFunction, h: &mut impl Hasher) {
     debug_hash(writes_when_called, h);
     debug_hash(trait_release_body, h);
     debug_hash(return_pointer_claim, h);
+    debug_hash(result_window, h);
 }
 
 /// The same for a lambda: everything but the body, which the walk takes.

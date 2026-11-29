@@ -78,11 +78,13 @@ fn test_apply_fn_plan_lands_every_attribute_at_its_declared_position() {
             attrs: vec![AttrKind::Nonnull, AttrKind::Noalias],
             dereferenceable: Some(16),
             align: Some(claim(8)),
+            ..Default::default()
         }],
         ret: ReturnAttrPlan {
             attrs: vec![AttrKind::Noundef],
             dereferenceable: Some(32),
             align: Some(claim(16)),
+            ..Default::default()
         },
     };
     apply_fn_plan(ctx.types(), f, &plan).expect("a well-formed plan applies");

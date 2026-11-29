@@ -58,11 +58,19 @@ The bounds-elision tiers run in sequence, each pass only upgrading
 The part that matters here, with `…` for rows that do not touch these guards:
 
 ```text
-len_source ─► field_len ─► index_signedness ─► scalar_signedness
-           ─► div_guard ─► range ─► bounds_dom ─► bounds_redundancy
-           ─► template_body ─► realloc_idiom ─► relational ─► … ─► positive_range
-           ─► … ─► loop_bounds_hoist
+transforms:  … ─► peephole_cleanup ─► div_guard ─► licm ─► cse ─► … ─► auto_vectorize ─► …
+
+analyses:    len_source ─► field_len ─► index_signedness ─► scalar_signedness
+             ─► range ─► bounds_dom ─► bounds_redundancy
+             ─► template_body ─► realloc_idiom ─► relational ─► … ─► positive_range
+             ─► … ─► loop_bounds_hoist
 ```
+
+`div_guard` is the one guard-elision row in the **transform** table: it reads only what
+the program states (a literal, or a bounded slot's declared window), so it may run before
+the code-motion rows and hand them a division that cannot trap. Every row that reads a
+*flow* fact stays in the analyses, after the last motion row (see
+[Position-independent facts](#position-independent-facts-before-the-motion-rows)).
 
 | Row | Requires | Why the order |
 |---|---|---|
@@ -70,9 +78,41 @@ len_source ─► field_len ─► index_signedness ─► scalar_signedness
 | `range` | `len_source` | reads the length source stamped on each access |
 | `bounds_dom` | `range`, `len_source` | reads `range`'s stamps and the stamped length source |
 | `bounds_redundancy` | `range`, `index_signedness` | reads `range`'s stamps and the lower-bound witness `relational::proven_nonneg_locals` |
-| `positive_range` | `div_guard`, `range` | `div_guard` runs before `range` because `range` is what fills the intervals `positive_range` (`crates/2-sema/axle_sema/src/hir_analyses/arithmetic/positive_range.rs`) reads to recover the variable divisors `div_guard` refused |
+| `positive_range` | `range` | reads the intervals `range` fills (`crates/2-sema/axle_sema/src/hir_analyses/arithmetic/positive_range.rs`) to recover the variable divisors `div_guard` refused. It folds into the plan `div_guard` wrote, and that row sits in the transform table, so no `requires` here can name it: phase order holds the position and `whole_order`'s tests pin it |
 | `index_signedness` | — | runs *before* `range`, so an interval is no source for it: it classifies an index from the literal seed and from the declared window of a bounded slot the body never writes (`index_signedness/window_seed.rs`), both premises that need no interpretation. What `range` proves about an index or a range bound is filed in `nonneg_values` for the passes after it |
 | `loop_bounds_hoist` (optional) | `template_body`, `len_source`, `termination`, `may_throw_post_fault`, `trait_dispatch_rows` | runs late, so the length it hoists against is already stamped and a callee is admitted on its final exception set and termination proof; a trait call is admitted on the bodies of its dispatch rows |
+
+---
+
+## Position-independent facts, before the motion rows
+
+`licm` lifts a `let` into the preheader of a loop that may never run, `cse` shares a
+value between two positions, and `auto_vectorize` widens a loop. A fact that is true at
+the position of a node is not true where a motion row puts it: a divisor that is `>= 1`
+only under `while (d > 0)`, lifted out of that loop, becomes a division by zero. So until the
+last motion row has run, the HIR may carry only facts that hold at *every* position:
+
+| Fact | Why it holds anywhere |
+|---|---|
+| a literal | its value is the text |
+| the declared window of a slot the body never writes and never takes the address of | every store went through the window check, and no store is left to move |
+
+`BoundedSlots` (`axle_hir_facts::int::bounded_slots`) is the one writer of "which bounded
+slots are premises": `BoundedSlots::of(&HirFunction)` answers a `LocalId` or `ParamId` with
+its window, and refuses (`None`) a slot the body writes or takes the address of
+(`binding_writes` counts `&x`), a window with `lo > hi`, and an id declared twice. It is
+recomputed per function and never persisted, because inlining and instantiation renumber
+the ids a stored copy would be keyed by. Four readers share it:
+
+| Reader | What it reads the window for |
+|---|---|
+| `div_guard` (transform row, before `licm`) | a divisor read whose window floor is `>= 1` proves both the zero and the `INT_MIN / -1` fault impossible |
+| `trip_count` | a `for` bound that is a premise slot gives `HirTripCount::AtMost(ceiling)` through `axle_sema_kernel::interval::trip_ceiling`; never an exact count, and an empty range clamps to one header visit |
+| `auto_vectorize` (`LaneSpan::is_profitable`) | a ceiling under `AUTOVEC_MIN_TRIP_COUNT` leaves the loop scalar |
+| `index_signedness` (`window_seed`) | a window floor `>= 0` makes an index read non-negative |
+
+What `range` proves stays where it is, after the motion rows, and raises its
+stamps on the node there.
 
 ---
 
@@ -127,9 +167,15 @@ address is taken reads as ⊤, and a store inside a `defer` is proven against no
 (it is interpreted dry, as the elision pass does), so each of those keeps its marker
 and is refused with the hint to guard it.
 
-Codegen no longer reads a window: `checked_narrow` lowers `T.exact(x)` only, into the
+Codegen reads no window off a type: `checked_narrow` lowers `T.exact(x)` only, into the
 kind's own window, and a `CheckedIntNarrowing` whose target is bounded is an internal
-error. `HirFunction::window_checks` lists the markers a body holds.
+error. `HirFunction::window_checks` lists the markers a body holds. The one window
+codegen does read is a *stamp*: the `window_claims` row (optional, after `address_taken`)
+writes `ParamAbiAttrs::window` and `HirFunction::result_window` on a function whose every
+caller and every `return` the proof saw — not `main`, an export or a native, not a function
+whose address is taken, not an `async` or carried body, and a result only when the function
+cannot raise — and codegen states them as LLVM `range` attributes
+([`attrs-param.md`](../../codegen/optimization/attrs-param.md#range-on-a-bounded-integer-sema-owned-stamp-one-linkage-gate-here)).
 
 Limits: a guard on a field does not narrow it (only a bounded field's declared
 window is read); a bounded parameter or

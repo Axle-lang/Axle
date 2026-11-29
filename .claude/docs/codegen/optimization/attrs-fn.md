@@ -46,6 +46,11 @@ the diagram and the attribute table give the conditions in full.
 | `memory(...)` | a function declaration | `purity.memory_effect` | `hir_analyses::effects::purity` | `optimization/attrs/memory_effect.rs`, via `with_purity` |
 | `nofree` / `nosync` | a function declaration | `purity.no_free` / `purity.no_sync` | `hir_analyses::effects::purity` | `with_purity` |
 | `"probe-stack"` / `uwtable` | every defined body of the finished module | the effective target and the back-end's walkable-stack policy | none: target and back-end facts | `post_link::stamp_stack_probes`, `post_link::stamp_unwind_tables` |
+| `range(iN lo, hi)` on the **return** | a private definition returning a bounded integer that cannot raise | `HirFunction::result_window`: every `return` and the body's tail passed the window check | `hir_analyses::abi::window_claims` | `attrs/value_window.rs::result_range`, via `with_return` |
+
+The `range` row is the one function-position fact that rides on the return slot
+and is not a pointer claim; its conditions, and the parameter half, are in
+[`attrs-param.md`](attrs-param.md#range-on-a-bounded-integer-sema-owned-stamp-one-linkage-gate-here).
 
 ## Attached attributes
 

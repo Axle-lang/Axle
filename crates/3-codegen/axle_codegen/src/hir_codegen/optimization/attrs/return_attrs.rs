@@ -13,6 +13,9 @@
 //!   else can reach, so a caller may cache loads across the call.
 //! - `dereferenceable(N)` — the pointee is a sized, live value, stated at the
 //!   return slot the same way the parameter door states it.
+//! - `range(iN lo, hi)` — from `result_window`, which sema stamped on a bounded
+//!   integer result whose every return was held to the window; the linkage gate
+//!   is the lowering's own ([`value_window`]).
 //!
 //! A function whose unwind edge returns `undef` is never claimed: `nonnull` and
 //! `noundef` are claims about the returned *value*, and a throwing function has
@@ -30,6 +33,7 @@ use axle_hir::{HirFunction, HirType};
 use axle_codegen_kernel::annotate::{AttrKind, ProvenAlignment, ReturnAttrPlan};
 
 use crate::hir_codegen::optimization::attrs::pointee;
+use crate::hir_codegen::optimization::attrs::value_window::{self, WindowClaim};
 use crate::hir_codegen::{read, ProgramCodegen};
 
 /// The whole return-position plan.
@@ -68,6 +72,7 @@ pub(in crate::hir_codegen) fn plan(
         attrs,
         dereferenceable,
         align,
+        range: value_window::result_range(read::function::result_window(f), WindowClaim::of(cg, f)),
     }
 }
 
@@ -139,6 +144,7 @@ mod tests {
                 attrs: vec![AttrKind::Nonnull, AttrKind::Noundef],
                 dereferenceable: Some(CLASS_SIZE_BYTES),
                 align: Some(ProvenAlignment::claim(CLASS_ALIGN_BYTES).expect("a power of two")),
+                ..Default::default()
             }
         );
         assert_eq!(
@@ -147,6 +153,7 @@ mod tests {
                 attrs: vec![AttrKind::Nonnull, AttrKind::Noundef, AttrKind::Noalias],
                 dereferenceable: Some(CLASS_SIZE_BYTES),
                 align: Some(ProvenAlignment::claim(CLASS_ALIGN_BYTES).expect("a power of two")),
+                ..Default::default()
             }
         );
     }
@@ -165,8 +172,7 @@ mod tests {
             plan(&cg, &owned(), &stamped(true, ReturnPointerClaim::Unclaimed)),
             ReturnAttrPlan {
                 attrs: vec![AttrKind::Noalias],
-                dereferenceable: None,
-                align: None,
+                ..Default::default()
             }
         );
         assert_eq!(

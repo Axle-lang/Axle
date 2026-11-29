@@ -60,7 +60,39 @@ impl BoundedWindow {
     }
 }
 
+/// What a bounded integer slot promises: its window and the machine integer the
+/// slot is laid out as.
+///
+/// The pair a back end needs to state the promise in the integer's own width and
+/// signedness. Only a window that is ordered and lies inside the integer's range
+/// is one, so a consumer never meets a declaration the lowering refused.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SlotWindow {
+    /// The machine integer the slot is laid out as.
+    pub kind: IntKind,
+    /// The values the slot holds, both ends inclusive.
+    pub window: BoundedWindow,
+}
+
 impl HirType {
+    /// The promise this slot type makes, `None` for every type that is not a
+    /// bounded integer with a well-formed window.
+    pub fn slot_window(&self) -> Option<SlotWindow> {
+        let HirType::Bounded { base, window } = self else {
+            return None;
+        };
+        let kind = base.int_kind()?;
+        let ordered = window.lo <= window.hi;
+        let inside = kind.contains(window.lo) && kind.contains(window.hi);
+        match ordered && inside {
+            true => Some(SlotWindow {
+                kind,
+                window: *window,
+            }),
+            false => None,
+        }
+    }
+
     /// This type with a declared window taken off: `i32<0..28>` is `i32`, every
     /// other type is itself.
     pub fn peel_bounds(&self) -> &HirType {
@@ -137,6 +169,34 @@ mod tests {
             "an ordered declaration maps to the kernel window"
         );
         assert_eq!(BoundedWindow { lo: 9, hi: 3 }.window(), None);
+    }
+
+    #[test]
+    fn test_slot_window_names_the_integer_and_the_window() {
+        let bounded = HirType::bounded(HirType::U8, window());
+        assert_eq!(
+            bounded.slot_window(),
+            Some(SlotWindow {
+                kind: IntKind::U8,
+                window: window(),
+            })
+        );
+    }
+
+    #[test]
+    fn test_slot_window_is_absent_for_a_slot_that_promises_nothing() {
+        assert_eq!(HirType::I32.slot_window(), None);
+        assert_eq!(HirType::F64.slot_window(), None);
+        let reversed = BoundedWindow { lo: 9, hi: 3 };
+        assert_eq!(HirType::bounded(HirType::I32, reversed).slot_window(), None);
+    }
+
+    #[test]
+    fn test_slot_window_refuses_a_window_past_its_integer() {
+        let past_u8 = BoundedWindow { lo: 0, hi: 300 };
+        assert_eq!(HirType::bounded(HirType::U8, past_u8).slot_window(), None);
+        let below_u8 = BoundedWindow { lo: -1, hi: 3 };
+        assert_eq!(HirType::bounded(HirType::U8, below_u8).slot_window(), None);
     }
 
     #[test]

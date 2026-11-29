@@ -90,6 +90,7 @@ fn facts_of(unit: &Unit, f: &HirFunction) -> Value {
         writes_when_called,
         trait_release_body,
         return_pointer_claim,
+        result_window,
         self_abi,
         visibility,
         is_template_body,
@@ -173,6 +174,7 @@ fn facts_of(unit: &Unit, f: &HirFunction) -> Value {
     record["writes_when_called"] = debug_text(&writes_when_called);
     record["trait_release_body"] = debug_text(&trait_release_body);
     record["return_pointer_claim"] = debug_text(&return_pointer_claim);
+    record["result_window"] = debug_text(&result_window);
     record
 }
 

@@ -13,6 +13,15 @@
 //! or a `Div`/`Mod` operand are a different kind of fact, announced at their
 //! own site (`@llvm.assume`) instead; the metadata page develops why.
 //!
+//! **A bounded field's window is not one of them.** The window is a promise about
+//! the stores that pass the store check, and a load can see a value that never
+//! did: a write through a raw address or from foreign code, and the zero an
+//! object starts with before any constructor has stored into the field. A wrong
+//! `!range` is `poison` on every use of the load, so the field read stays
+//! unannotated and the interval analysis alone reads the window. The parameter
+//! and result of a function carry theirs as `range` attributes instead, where the
+//! promise is about the calls this program emits and nothing else reaches.
+//!
 //! The endpoints are emitted at the **annotated value's own width**
 //! (`int_operand_of_width`), never a fixed `i64` — a wrong width here is silent
 //! all the way down: LLVM attaches it, the module verifies, and a consumer reads

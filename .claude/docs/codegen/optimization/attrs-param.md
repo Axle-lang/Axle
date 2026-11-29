@@ -14,6 +14,7 @@ The folder splits into sub-modules by the evidence each reads:
 - `annotated.rs::attrs` — `abi_attrs.noalias`
 - `ref_attrs.rs::attrs` — `abi_attrs.readonly` / `abi_attrs.writeonly` / `abi_attrs.nocapture`
 - `dereferenceable.rs::promised_layout` — the pointee's `dereferenceable(n)` / `align(n)`, via `attrs/pointee.rs::layout_of`
+- `attrs/value_window.rs::entry_range` — `range(iN lo, hi)` on a bounded integer, from `abi_attrs.window`
 - `mod.rs` — `contribute`, the single walk
 
 Each answers for **one slot** and answers with data: no LLVM context, no
@@ -31,6 +32,7 @@ sema (HirParameter.abi_attrs)              codegen                              
 nonnull, noundef, noalias         -->      nullness / annotated  (pointer slot)  --> nonnull, noundef, noalias
 readonly, writeonly, nocapture    -->      ref_attrs             (pointer slot)  --> readonly, writeonly, captures(none)
 nonnull (gate) + class layout     -->      dereferenceable::promised_layout   -->  dereferenceable(N), align(A)
+window (window_claims)            -->      value_window::entry_range (int slot)  --> range(iN lo, hi)
                                                    |
                                                    v
                                    contribute() files one ParamAttrPlan per slot
@@ -52,6 +54,7 @@ with one exception: `dereferenceable.rs` reads the pointee's class layout to
 | `noundef` | any parameter slot the stamp marks | `ParamAbiAttrs.noundef`: every Axle parameter is initialised at the call site | `param_abi_attrs::run` | `param_attrs/nullness.rs::attrs` |
 | `readonly` / `writeonly` / `captures(none)` | a pointer parameter | `ParamAbiAttrs.readonly` / `writeonly` / `nocapture`, from the body walk | `hir_analyses::abi::param_ref_attrs` | `param_attrs/ref_attrs.rs::attrs` |
 | `dereferenceable(N)`, `align A` | a pointer parameter whose pointee is a sized user class | the `nonnull` gate, then the pointee's class layout | the gate is sema's; the size is read by `pointee::layout_of` from the layout oracle | `param_attrs/dereferenceable.rs::promised_layout` |
+| `range(iN lo, hi)` | a by-value integer parameter of a bounded type (`i32<0..28>`) in a definition private to the module | `ParamAbiAttrs.window`: every caller was held to the window and none outside the program reaches the function | `hir_analyses::abi::window_claims::run` | `attrs/value_window.rs::entry_range` |
 
 ## Attached attributes
 
@@ -65,6 +68,7 @@ with one exception: `dereferenceable.rs` reads the pointee's class layout to
 | `readonly` | pointer params the body never writes through **and** whose pointer never escapes | sema `hir_analyses::abi::param_ref_attrs` (via `ParamAbiAttrs.readonly`) |
 | `writeonly` | pointer params the body writes through but never reads (no pointee load) **and** never captures (dynamic `T[]` excluded — hidden length-load) | sema `hir_analyses::abi::param_ref_attrs` (via `ParamAbiAttrs.writeonly`) |
 | `align N` | pointer slot with a `dereferenceable` layout | `pointee::layout_of` (the pointee's ABI alignment) |
+| `range(iN lo, hi)` | integer slot whose width matches the stamped window, in a private definition | sema `hir_analyses::abi::window_claims` (via `ParamAbiAttrs.window`) |
 
 `dereferenceable_or_null` is not emitted on a parameter. Its only emitter is
 the allocator call site (`axle_codegen_kernel` call-site attributes), where a
@@ -185,7 +189,46 @@ false attribute. A wrong `readonly` would let `-O2` delete a store, a wrong
 `writeonly` drop a load, a wrong `nocapture` reuse a live allocation; the
 soundness lives wholly in this sema proof.
 
-## Return-position attributes (`nonnull` / `noundef` / `noalias` / `dereferenceable`)
+## `range` on a bounded integer (sema-owned stamp, one linkage gate here)
+
+A slot of a bounded integer type (`i32<0..28>`) holds only values of its window:
+every store, an argument and a `return` included, passes the store check or the
+program is refused (E0820). Inside the program a bounded parameter therefore
+enters in its window and a bounded result leaves in it, and LLVM is told so with
+`range(i32 0, 28)` on the parameter and on the return slot.
+
+A wrong `range` is `poison` at every use of the value, so the claim is made only
+where the proof's reach is the whole function. `hir_analyses::abi::window_claims`
+stamps `ParamAbiAttrs.window` and `HirFunction.result_window` through
+`HirFunction::windows_are_kept`, which refuses:
+
+| Function | Why no window is stated |
+|---|---|
+| `main`, an `extern "C"` export, a native binding | something outside the program calls it, and a foreign caller is held to no window (E0822 refuses a bounded slot on the first two outright) |
+| a function whose address is taken (dispatch row, `spawn` target, function value, lambda) | a switch, a thunk or the coroutine driver calls it, not an argument coercion the proof saw |
+| an `async` function, a carried or unreached body | the declared result is not what the body returns, or the body is not one this program judged |
+| a `mut` struct parameter passed by address | the slot is a pointer, not the integer |
+
+A function that may raise states its parameters but not its result: its unwind
+edge returns a value nothing stored.
+
+Two things sema cannot see are asked in `attrs/value_window.rs`, because they are
+properties of the build and of the emitted slot. `WindowClaim::of` withholds the
+claim unless the definition has internal linkage (a relocatable blob, or an owned
+body of a split build, is called through a declaration this unit does not
+control) and is neither the entry, an export nor a native; `entry_range` states
+it only on an LLVM integer slot of the window's width. The kernel door
+(`ValueRange::of`) refuses what LLVM rejects: a reversed window, one reaching
+outside its integer, and the whole type (the full set). A window ending at the
+top of its type wraps, so `i64<..=MAX>` prints `range(i64 0, -9223372036854775808)`
+and `u8<1..=255>` prints `range(i8 1, 0)`.
+
+The call site needs nothing: LLVM reads a known callee's return `range` at each
+direct call, so no `assume` follows a call of a function declaring a bounded
+result (`expr/args.rs::announce_arg_range` announces *arguments* only, where the
+callee is not necessarily visible).
+
+## Return-position attributes (`nonnull` / `noundef` / `noalias` / `dereferenceable` / `range`)
 
 `hir_codegen/optimization/attrs/return_attrs.rs` stamps the result slot, the
 mirror of the parameter attributes above. It reads sema facts and never
@@ -198,6 +241,7 @@ inspects HIR shape:
 | `noalias` | `HirFunction.returns_fresh_alloc` — every return path (and the body tail) provably yields a freshly-minted `new T()` owned object. Exempt from the `may_throw` gate | `returns_fresh_alloc` read by `return_attrs::plan` (its sema writer is the freshness proof shared with `drop_insertion`) |
 | `dereferenceable(N)` | the `nonnull` predicate holds **and** `pointee::layout_of` resolves the pointee to a user class — the same derivation the parameter slots use | `pointee::layout_of` over the kernel layout oracle |
 | `align(A)` | the same `nonnull` + layout proof: the pointee's ABI alignment, capped by the parameter door's claim ceiling | `pointee::layout_of` → `ProvenAlignment::from_abi_alignment` |
+| `range(iN lo, hi)` | `HirFunction::result_window`: a bounded integer result whose every return was held to the window, in a private definition that cannot raise (see the section above) | `hir_analyses::abi::window_claims` → `value_window::result_range` |
 
 `returns_fresh_alloc` has one write door, `HirFunction::set_returns_fresh_alloc`
 (`axle_hir/src/program/model/function_methods.rs`). Three sites conclude it:

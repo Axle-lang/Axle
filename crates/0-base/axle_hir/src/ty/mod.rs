@@ -61,7 +61,7 @@ mod tuple;
 mod user_id;
 
 pub use alias::AliasClass;
-pub use bounded::BoundedWindow;
+pub use bounded::{BoundedWindow, SlotWindow};
 pub use classify::EnumPayloadDrop;
 pub use conversion::Conversion;
 pub use dimension::{MONO_DIM_F64, MONO_DIM_I32, MONO_DIM_I64, MONO_DIM_STRING};

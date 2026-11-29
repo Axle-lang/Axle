@@ -1,0 +1,37 @@
+// EXPECTED_EXIT: 119
+// A window below zero and a window of one value, stated to LLVM as `range(i32 -5,
+// 5)` and `range(i32 3, 4)`. Each function branches on the exact edge of its
+// window, so a range encoded one off at either end folds the wrong branch away
+// and the exit code moves: the parameters at -5 and 4 must still reach their
+// branches, and the bounded result's own edges must still compare equal to them.
+fn signed_edge(c : i32<-5..5>) : i32 {
+    if (c == 4) {
+        return 40;
+    }
+    if (c == -5) {
+        return 50;
+    }
+    return 0;
+}
+
+fn only_three(c : i32<3..4>) : i32 {
+    if (c == 3) {
+        return 9;
+    }
+    return 1;
+}
+
+fn pick_signed(flag : i32) : i32<-5..5> {
+    if (flag > 0) {
+        return 4;
+    }
+    return -5;
+}
+
+fn main() : i32 {
+    let lo : i32 = pick_signed(0);
+    let hi : i32 = pick_signed(1);
+    let low_edge : i32 = lo == -5 ? 1 : 0;
+    let high_edge : i32 = hi == 4 ? 1 : 0;
+    return signed_edge(4) + signed_edge(-5) + only_three(3) + low_edge * 10 + high_edge * 10;
+}

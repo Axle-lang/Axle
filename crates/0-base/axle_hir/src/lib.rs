@@ -160,7 +160,7 @@ pub use ty::nullable;
 pub use ty::Conversion;
 pub use ty::{
     AliasClass, ArraySize, BoundedWindow, EnumPayloadDrop, FnAbi, FunctionSig, HirType, LayoutRepr,
-    PrintRendering, RecordPacking, TupleLabels, TupleShape,
+    PrintRendering, RecordPacking, SlotWindow, TupleLabels, TupleShape,
 };
 pub use verdict::{
     AbandonedBlockRelease, AllocEscape, AnnouncedRange, ArithFit, ArithOverflow, CalleeWrites,

@@ -21,6 +21,7 @@ pub mod function_hints;
 mod function_inline_gate;
 pub mod function_kind;
 mod function_methods;
+mod function_windows;
 pub mod lambda;
 pub mod object_address;
 pub mod owned_children;

@@ -713,6 +713,227 @@ fn test_alloca_by_value_param_is_stored_into_an_entry_alloca() {
     assert!(ir.contains("store i32"), "IR was:\n{ir}");
 }
 
+// `range` on a bounded integer parameter and result: what the lowering prints for
+// the stamp sema writes, and every place it must print nothing.
+
+use axle_common::IntKind;
+use axle_hir::{BoundedWindow, SlotWindow};
+
+/// The `range` spelling of the window `0..28` on an `i32`, which every positive
+/// case below prints.
+const RANGE_0_TO_28: &str = "range(i32 0, 28)";
+
+fn window_of(kind: IntKind, lo: i128, hi: i128) -> SlotWindow {
+    SlotWindow {
+        kind,
+        window: BoundedWindow { lo, hi },
+    }
+}
+
+fn bounded(base: HirType, lo: i128, hi: i128) -> HirType {
+    HirType::bounded(base, BoundedWindow { lo, hi })
+}
+
+/// Options under which a function that is not an entry or an export is private
+/// to the module — the build a whole program gets.
+fn private_build() -> CodegenOptions {
+    CodegenOptions {
+        internal_linkage_default: true,
+        ..Default::default()
+    }
+}
+
+/// `fn probe(c : i32<0..28>) : i32 { return c; }` with the window stamp sema
+/// writes on a parameter whose callers it proved checked.
+fn bounded_param_fn(name: &str) -> HirFunction {
+    let mut p = param(0, "c", bounded(HirType::I32, 0, 27));
+    p.abi_attrs = ParamAbiAttrs {
+        window: Some(window_of(IntKind::I32, 0, 27)),
+        ..Default::default()
+    };
+    returns_param_fn(name, p)
+}
+
+/// A function returning the bounded type `ty` with `window` stamped on its
+/// result, its body empty.
+fn bounded_result_fn(name: &str, ty: HirType, window: Option<SlotWindow>) -> HirFunction {
+    let mut f = bare_fn(name, ty);
+    f.set_result_window(window);
+    f
+}
+
+/// The `define` line of `name`, which prints the parameter and return attributes.
+fn defined<'a>(ir: &'a str, name: &str) -> &'a str {
+    define_line(ir, name).expect("the probe is defined")
+}
+
+#[test]
+fn test_bounded_parameter_states_its_window_in_a_private_definition() {
+    let mut hir = HirProgram::new();
+    hir.push_function(bounded_param_fn("probe_window"));
+    let ir = ir_under(&hir, private_build());
+    assert!(
+        defined(&ir, "probe_window").contains(&format!("i32 {RANGE_0_TO_28}")),
+        "IR was:\n{ir}"
+    );
+}
+
+#[test]
+fn test_bounded_result_states_its_window_in_a_private_definition() {
+    let mut hir = HirProgram::new();
+    let ty = bounded(HirType::I32, 0, 27);
+    let window = Some(window_of(IntKind::I32, 0, 27));
+    hir.push_function(bounded_result_fn("probe_result", ty, window));
+    let ir = ir_under(&hir, private_build());
+    assert!(
+        defined(&ir, "probe_result").contains(&format!("{RANGE_0_TO_28} i32")),
+        "IR was:\n{ir}"
+    );
+}
+
+/// Each window at its edge prints as the half-open set LLVM reads: a negative
+/// lower bound signed, a window up to the type maximum wrapped to its end, a
+/// single value a set of one, and the top of an unsigned type ending at zero.
+#[test]
+fn test_result_window_prints_at_every_edge_of_its_type() {
+    let i64_max = i64::MAX as i128;
+    let u64_max = u64::MAX as i128;
+    for (base, kind, lo, hi, expected) in [
+        (HirType::I8, IntKind::I8, -5, 4, "range(i8 -5, 5) i8"),
+        (HirType::I32, IntKind::I32, 3, 3, "range(i32 3, 4) i32"),
+        (
+            HirType::I64,
+            IntKind::I64,
+            0,
+            i64_max,
+            "range(i64 0, -9223372036854775808) i64",
+        ),
+        (HirType::U8, IntKind::U8, 1, 255, "range(i8 1, 0) i8"),
+        (
+            HirType::U64,
+            IntKind::U64,
+            1,
+            u64_max,
+            "range(i64 1, 0) i64",
+        ),
+    ] {
+        let mut hir = HirProgram::new();
+        let f = bounded_result_fn(
+            "probe_edge",
+            bounded(base, lo, hi),
+            Some(window_of(kind, lo, hi)),
+        );
+        hir.push_function(f);
+        let ir = ir_under(&hir, private_build());
+        assert!(
+            defined(&ir, "probe_edge").contains(expected),
+            "{kind:?} {lo}..={hi} must print `{expected}`; IR was:\n{ir}"
+        );
+    }
+}
+
+/// A window over the whole type is true and states nothing: LLVM rejects the
+/// full set, so nothing is printed and the module still verifies.
+#[test]
+fn test_result_window_over_the_whole_type_prints_nothing() {
+    let mut hir = HirProgram::new();
+    let f = bounded_result_fn(
+        "probe_whole",
+        bounded(HirType::I8, -128, 127),
+        Some(window_of(IntKind::I8, -128, 127)),
+    );
+    hir.push_function(f);
+    let ir = ir_under(&hir, private_build());
+    assert!(
+        !defined(&ir, "probe_whole").contains("range("),
+        "IR was:\n{ir}"
+    );
+}
+
+/// A definition another object file may call states no window: the caller there
+/// was never held to it.
+#[test]
+fn test_no_window_is_stated_on_a_definition_with_external_linkage() {
+    let mut hir = HirProgram::new();
+    hir.push_function(bounded_param_fn("probe_param"));
+    let ty = bounded(HirType::I32, 0, 27);
+    let window = Some(window_of(IntKind::I32, 0, 27));
+    hir.push_function(bounded_result_fn("probe_result", ty, window));
+    let ir = ir_under(&hir, CodegenOptions::default());
+    for name in ["probe_param", "probe_result"] {
+        assert!(!defined(&ir, name).contains("range("), "IR was:\n{ir}");
+    }
+}
+
+/// The entry point is the runtime's to call, whatever the stamp says.
+#[test]
+fn test_no_window_is_stated_on_the_entry_point() {
+    let mut hir = HirProgram::new();
+    let ty = bounded(HirType::I32, 0, 27);
+    let window = Some(window_of(IntKind::I32, 0, 27));
+    hir.push_function(bounded_result_fn("main", ty, window));
+    let ir = ir_under(&hir, private_build());
+    assert!(!defined(&ir, "main").contains("range("), "IR was:\n{ir}");
+}
+
+/// An `extern "C"` export is callable from C, so no window is stated even
+/// under the whole-program build and a stamp.
+#[test]
+fn test_no_window_is_stated_on_an_extern_c_export() {
+    let mut export = bounded_param_fn("probe_export");
+    export.c_export = true;
+    export.set_result_window(Some(window_of(IntKind::I32, 0, 27)));
+    let mut hir = HirProgram::new();
+    hir.push_function(export);
+    let ir = ir_under(&hir, private_build());
+    assert!(
+        !defined(&ir, "probe_export").contains("range("),
+        "IR was:\n{ir}"
+    );
+}
+
+/// The stamp is the only source: a bounded *type* nobody proved the callers of
+/// states nothing, and a plain integer slot earns none.
+#[test]
+fn test_no_window_is_stated_without_the_stamp() {
+    let unstamped = param(0, "c", bounded(HirType::I32, 0, 27));
+    let plain = param(0, "c", HirType::I32);
+    let mut hir = HirProgram::new();
+    hir.push_function(returns_param_fn("probe_unstamped", unstamped));
+    hir.push_function(returns_param_fn("probe_plain", plain));
+    let ty = bounded(HirType::I32, 0, 27);
+    hir.push_function(bounded_result_fn("probe_unstamped_result", ty, None));
+    let ir = ir_under(&hir, private_build());
+    for name in ["probe_unstamped", "probe_plain", "probe_unstamped_result"] {
+        assert!(!defined(&ir, name).contains("range("), "IR was:\n{ir}");
+    }
+}
+
+/// A window stamped on a slot LLVM lowered to a pointer, or to an integer of
+/// another width, is dropped: the verifier rejects the attribute on either.
+#[test]
+fn test_no_window_is_stated_on_a_non_integer_or_mismatched_slot() {
+    let mut text = param(0, "s", HirType::String);
+    text.abi_attrs = ParamAbiAttrs {
+        window: Some(window_of(IntKind::I32, 0, 27)),
+        ..Default::default()
+    };
+    let mut wide = param(0, "w", HirType::I32);
+    wide.abi_attrs = ParamAbiAttrs {
+        window: Some(window_of(IntKind::I64, 0, 27)),
+        ..Default::default()
+    };
+    let mut takes_text = bare_fn("probe_text", HirType::Unit);
+    takes_text.params = vec![text];
+    let mut hir = HirProgram::new();
+    hir.push_function(takes_text);
+    hir.push_function(returns_param_fn("probe_wide", wide));
+    let ir = ir_under(&hir, private_build());
+    for name in ["probe_text", "probe_wide"] {
+        assert!(!defined(&ir, name).contains("range("), "IR was:\n{ir}");
+    }
+}
+
 /// The profile build brackets a clean exit with the enter and exit hooks.
 #[test]
 fn test_profile_build_brackets_a_clean_exit_with_enter_and_exit_hooks() {

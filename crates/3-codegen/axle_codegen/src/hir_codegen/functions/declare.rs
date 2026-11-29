@@ -14,6 +14,7 @@ use axle_codegen_kernel::{annotate, module};
 
 use super::return_policy::signature_return_type;
 use crate::error::{internal_err, msg, CodegenError};
+use crate::hir_codegen::optimization::attrs::value_window::WindowClaim;
 use crate::hir_codegen::optimization::attrs::{self, call_conv, memory_effect};
 use crate::hir_codegen::optimization::{inline_hint, param_attrs, return_attrs, runtime_attrs};
 use crate::hir_codegen::types::{AbiParam, FailShape};
@@ -125,6 +126,7 @@ pub(in crate::hir_codegen) fn declare<'ctx, 'hir>(
             ParamSite {
                 llvm_fn,
                 params: effective_params,
+                windows: WindowClaim::of(cg, f),
             },
         )?;
     annotate::apply_fn_plan(cg.types(), llvm_fn, &plan)?;
@@ -168,6 +170,8 @@ struct NativeBinding<'a, 'ctx> {
 pub(in crate::hir_codegen) struct ParamSite<'a, 'ctx> {
     pub llvm_fn: Function<'ctx>,
     pub params: &'a [HirParameter],
+    /// Whether the definition may state a bounded parameter's window.
+    pub windows: WindowClaim,
 }
 
 /// What one declaration's attribute plan takes in, one source of evidence at a
@@ -318,7 +322,7 @@ impl DeclaredAttrs for FnAttrPlan {
         cg: &ProgramCodegen<'ctx, '_>,
         site: ParamSite<'_, 'ctx>,
     ) -> Result<Self, CodegenError> {
-        param_attrs::contribute(cg, &mut self, site.llvm_fn, site.params)?;
+        param_attrs::contribute(cg, &mut self, site.llvm_fn, site.params, site.windows)?;
         Ok(self)
     }
 
