@@ -220,7 +220,7 @@ Rejected at parse time:
   call site   m.hit()        (m : Mob, a trait-typed receiver)
         │  trait_method_call: resolve `hit` in Mob's contract (E0030 if absent)
         ▼
-  HirCallTarget::TraitMethod { trait: Mob, method_index }
+  HirCallTarget::TraitMethod { trait_id: Mob, method_index }
         │  hir_passes::dispatch::bound_dispatch, after instantiation
         ├── value receiver with an impl-block method ──▶ Function(method body), direct call
         ├── class whose instances all run one body ─▶ Function(sole body), direct call
@@ -246,9 +246,3 @@ implementer set (`trait_impl_closure`).
 | `String` as a boxed primitive | not a boxable primitive (`boxable_shape` in `trait_box/mod.rs`): the box has no destructor, so an escaping box would free the buffer at the creating scope | the owned-trait representation above |
 | `Trait` as a fat pointer | deferred: the spelling resolves to the named trait and reuses the dispatch-row machinery | a separate representation, with an ABI change |
 | `@derive` on a generic class | refused at parse time (`ERR_DERIVE_ON_GENERIC_CLASS`) | the derive synthesisers would thread the class's type arguments through |
-
-## Uncabled / Unwired
-
-| Page says | Code does | Kind | Evidence |
-|---|---|---|---|
-| Dispatch diagram: `HirCallTarget::TraitMethod { trait: Mob, method_index }` | The variant's field is named `trait_id`, not `trait` | stale | `crates/0-base/axle_hir/src/expr/call_target.rs`: `HirCallTarget::TraitMethod` |

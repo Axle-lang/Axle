@@ -206,7 +206,7 @@ It has no position, so demanding a builder for one is what sends a caller
 looking for the context again; `FnBuilder`'s constant doors are one line over
 the representation's.
 
-[`Types`]: ../../../../crates/3-codegen/axle_codegen_kernel/src/builder/repr.rs
+[`Types`]: ../../../../crates/3-codegen/axle_codegen_kernel/src/builder/type_family.rs
 
 What pays is narrower: a width that is an **ABI contract stated twice**. The
 refcount counters, the exception class id, and the array and string headers are
@@ -559,16 +559,14 @@ What a module records about its target lives here for the same reason:
 - `records_pic(module)` reads that back.
 - `host_triple` / `host_cpu` answer what the compiler is running on, and
   `ensure_backends_for(triple)` registers the backends a triple needs — called
-  by every door above, so a back end never has to remember to.
+  by `build_machine`, so a back end never has to remember to.
 
 [`Reloc`]: ../../codegen/binary/object-emit.md
 
 ## `builder::signature` — a function's shape, and the ABI row's
 
 `nth_param` and `array_type_of` refuse what LLVM's `u32` cannot carry rather
-than narrowing it; `abi_fn_type` turns an `abi::runtime_fn` row — `ParamTy` /
-`ReturnTy`, which name no LLVM type — into the `FunctionType` a runtime extern
-is declared with. It lives here because a caller assembling the parameter list
+than narrowing it; `abi_fn_type` turns the kernel's `AbiParam` / `AbiReturn` into the `FunctionType` a runtime extern is declared with; codegen translates each `abi::runtime_fn` row (`ParamTy` / `ReturnTy`, which name no LLVM type) first. It lives here because a caller assembling the parameter list
 itself would import inkwell's type enums to do it.
 
 ## `builder::fp_flags` — the fast-math bundle
@@ -649,7 +647,7 @@ prevents it, but a literal aggregate reaches around it, and applying both lands
 the later entry on top of the earlier. `AllocSizePlan::bytes` / `::elements` name
 the two allocator shapes, because the two argument indices swap between them.
 
-Attachment itself is `attributes/`, one file per question: `kind` the spellings
+Attachment itself is `attributes/`, one file per question (with `alloc_kind`, `vector_variant` and `labels` beside them): `kind` the spellings
 and their constructors behind the closed `AttrKind` enum, `effects` the
 `memory(...)` summary, `align` the domain of an alignment operand, `declare` the
 attachment on a declaration, `call_site` the attachment on a call. Closed rather
@@ -986,8 +984,4 @@ Every door this page describes was matched to a definition or to a kernel test. 
 
 | Page says | Code does | Kind | Evidence |
 |---|---|---|---|
-| The `[Types]` link targets `builder/repr.rs` | `Types` is defined in `builder/type_family.rs`; `repr.rs` does not define it | stale | `crates/3-codegen/axle_codegen_kernel/src/builder/type_family.rs`, `Types` |
-| `ensure_backends_for` is called by every door above (`pin_to_triple`, `pin_reloc_flags`, `records_pic`, `host_triple`) | Only `build_machine` calls it; the other doors never do | wrong | `crates/3-codegen/axle_codegen_kernel/src/target.rs`, `ensure_backends_for` and `build_machine` |
-| `abi_fn_type` turns an `abi::runtime_fn` row (`ParamTy` / `ReturnTy`) into the signature | It takes the kernel's own `AbiParam` / `AbiReturn`; the row is translated in codegen before the call | wrong | `crates/3-codegen/axle_codegen_kernel/src/builder/signature.rs`, `abi_fn_type`; `crates/3-codegen/axle_codegen/src/hir_codegen/ctx/runtime_decl.rs` |
 | `Cond::assume` has "two callers" that legitimately hold one | Its doc lists four grounds: a `bool` HIR expression through `lower_cond`, a runtime ABI answering `i1`, an LLVM intrinsic answering `i1` (mask reduce), a tagged nullable's present flag | missing | `crates/3-codegen/axle_codegen_kernel/src/builder/cond.rs`, `Cond::assume` |
-| `attributes/` is one file per question: `kind`, `effects`, `align`, `declare`, `call_site` | The folder also holds `alloc_kind.rs`, `vector_variant.rs` and `labels.rs`, which the page does not describe | missing | `crates/3-codegen/axle_codegen_kernel/src/attributes/mod.rs` |

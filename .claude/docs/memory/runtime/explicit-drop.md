@@ -67,7 +67,7 @@ lattice:
 - `drop a[i];` releases the element through the same operand rule, then empties the
   slot with a store of `null` (`explicit_free::clear_freed_slot`), when the access
   names a slot that can be spelled twice (`HirIndexExpr::names_a_stable_slot`: a bare
-  array, a literal index, or a bare local index). The array's teardown walk releases
+  array, a literal index, a bare local index, or a parameter as the array or the index). The array's teardown walk releases
   every non-null slot, so the emptied one is skipped and its siblings still get the
   walk. The element disqualifier clears exactly that shape
   (`names_a_clearable_slot`), so the two cannot disagree about whether the store exists.
@@ -219,9 +219,3 @@ are the mechanism of `drop_insertion`, owned by
 - [`exit-chain.md`](exit-chain.md): the scope-exit release a local `drop` replaces.
 - [`../../sema/transforms/drop-insertion/drop-flags.md`](../../sema/transforms/drop-insertion/drop-flags.md): fresh storage and the drop flags.
 - [`../../language/expressions-and-control-flow.md`](../../language/expressions-and-control-flow.md#drop-x-releases-a-value-by-hand): the user-facing rules.
-
-## Uncabled / Unwired
-
-| Page says | Code does | Kind | Evidence |
-|---|---|---|---|
-| `names_a_stable_slot` admits a bare array, a literal index, or a bare local index | Also admits a parameter as the array and a parameter as the index (`HirExprKind::Param`) | wrong | `crates/0-base/axle_hir/src/expr/projection_root.rs`, `HirIndexExpr::names_a_stable_slot` |

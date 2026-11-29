@@ -5,6 +5,8 @@ the function, and reports use-after-move, double move, use after free and
 refcount imbalance. It is a branch-aware fixpoint walker over a small typed
 lattice of binding states.
 
+The walker also emits **E0514** for a `drop` of a parameter the callee only borrows.
+
 **Why.** A flat counter cannot see a move taken on one path and not on
 another, and loops make the question harder again. A lattice with a join
 (`meet`) at each branch answers both, and a single pass over a function
@@ -232,9 +234,3 @@ The counter-based pre-cursor (`E0280` — own parameter referenced > 1) caught n
 | Value-blind branches | Conditions are not evaluated symbolically, so both arms of every `if` are walked. | A value-aware domain in `flow/`. |
 | Loop fixpoint bound | The bound is per loop: a strict step per binding state, per consuming site and per dependency edge the loop can add, so a settled walk never meets it. A walk that does is an internal error at the loop; the state after it falls back to the entry state. It can reject a valid program and cannot accept an invalid one. | Tighten `State::loop_ascent_steps` only with an argument for the smaller height. |
 | Exception classes vs `catch` clauses | A nested `try` with clauses is taken to answer everything its protected block raises, so a class it does not cover is not forwarded to the enclosing handler. | Match each raising site's class against the clauses, once the walk reads the same throws sets `may_throw` does. |
-
-## Uncabled / Unwired
-
-| Page says | Code does | Kind | Evidence |
-|---|---|---|---|
-| The flow walker emits E0501 to E0506 | The walker also emits E0514, a `drop` of a parameter the callee only borrows | missing | `crates/2-sema/axle_sema/src/hir_checks/ownership/flow/walk/stmt.rs` (`reject_drop_of_borrowed_param`); `crates/2-sema/axle_sema/src/error/msg/ownership.rs` (`drop_of_borrowed_param`) |

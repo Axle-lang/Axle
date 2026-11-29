@@ -120,7 +120,7 @@ Otherwise, by pattern kind:
 - `null` maps to `NullLiteral` only against a `Nullable<T>` (or
   already-`Error`) scrutinee. On a non-nullable scrutinee it is dead code,
   rejected with E0001 (`null_pattern_on_non_nullable`).
-- A `float` literal maps to `Unsupported`.
+- A `float` literal is not a pattern: the parser refuses it (`Expected pattern`), so no float pattern reaches the HIR.
 
 #### String
 
@@ -384,4 +384,4 @@ for the `Match` routing (`match_expr.rs` + `match_enum.rs`).
 |---|---|---|
 | Least-upper-bound of arm types (related class arms unify to a common ancestor) | not implemented; a mismatch is `match_arm_mismatch` | the result-type settlement in `match_expr/mod.rs` `check` |
 | Exhaustiveness for integer and class scrutinees | not proven; such a match needs an explicit irrefutable arm | range-coverage or closed-set analysis in `exhaustive.rs` |
-| Float literal pattern | lowers to `HirPattern::Unsupported`, reported as a codegen `Unsupported` error on a well-formed program | a float comparison in `pattern_lower.rs` and in codegen's `match_pattern.rs` |
+| Float literal pattern | refused by the parser (`Expected pattern, found 1.5`): a `match` on a float needs a guard or an `if` chain | a float arm in the pattern parser (`patterns.rs`), then a float comparison in `pattern_lower.rs` and codegen's `match_pattern.rs` |

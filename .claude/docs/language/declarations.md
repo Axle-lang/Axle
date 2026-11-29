@@ -368,10 +368,3 @@ one, which is the failure the feature exists to prevent.
 | `@inline(always)` with `@heat(cold)` | E0001 | `compile_fail/functions/inline_always_declared_cold.axle` |
 | `Async::all` on a value that is not `Future<T>[]` | E0738 | `compile_fail/concurrency/async_all_not_array.axle` |
 | `Async::all` with the wrong number of arguments | E0739 | none |
-
-## Uncabled / Unwired
-
-| Page says | Code does | Kind | Evidence |
-|---|---|---|---|
-| "`lower_param` stamps `Mutability::Mutable` on every one, with or without `mut`" | `lower_param` only forwards each parameter to `bind_param`, which declares the symbol with `Mutability::Mutable` regardless of the prefix. The stamp lives in `bind_param`. | wrong | `crates/2-sema/axle_sema/src/hir_builder/function/lower_param.rs` (`bind_param`) |
-

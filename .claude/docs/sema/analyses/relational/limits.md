@@ -71,7 +71,7 @@ summary (`HirFunction::writes_when_called`) is not `Anything`, so it frees
 nothing, re-points no array, stores through no pointer and stores only scalars,
 and it either always returns and raises nothing, or carries a write-free,
 `no_free` purity stamp (a pinned native, which has no termination entry)
-([`../effects.md`](../effects.md), *Stable callees of a hoisted loop*).
+([`../effects/stable-callees.md`](../effects/stable-callees.md), *Stable callees of a hoisted loop*).
 
 In the dijkstra relax loop, that call is `heap_push`. `heap_push` may
 reallocate its `Vec` argument, so every array reachable through an alias is a
@@ -165,10 +165,3 @@ facts the local engine carries:
 | `noalias` on borrowed parameters | not built | the parameter attributes in `.claude/docs/codegen/optimization/attrs-param.md` |
 | Buffer supersession across a scope | not built; no consumer | `crates/2-sema/axle_sema/src/hir_passes/idioms/realloc_idiom` |
 | Paired rewrite that hoists an in-loop allocation with its `free` | not built | a `realloc_idiom`-shaped rewrite beside `crates/2-sema/axle_sema/src/hir_passes/idioms/realloc_idiom` |
-
-## Uncabled / Unwired
-
-| Page says | Code does | Kind | Evidence |
-|---|---|---|---|
-| The stable-callee rule is cited as *Stable callees of a hoisted loop* in `../effects.md` | `effects.md` has no such section, only an index row; the section is in `effects/stable-callees.md` (`typing/bounds-analysis.md` repeats the stale citation) | stale | `.claude/docs/sema/analyses/effects/stable-callees.md`, heading "Stable callees of a hoisted loop" |
-

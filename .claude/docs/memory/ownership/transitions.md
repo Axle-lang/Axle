@@ -73,7 +73,7 @@ own T ──share──► Shared<T>          (move into a counted block)
 
 - `HirExprKind::ShareOwned(Box<HirExpr>)`: `share x`. Carries the
   source expression that moves into the counted slot.
-- `HirExprKind::TryUnwrapShared(Box<HirExpr>)`: `unshare s`. Returns
+- `HirExprKind::TryUnwrapShared(Box<HirTryUnwrap>)`: `unshare s`, carrying the operand and a `nullability` stamp that drives the null-check elision. Returns
   `Nullable<own T>`, lowered as a diamond on the runtime strong count.
 
 The verbs reach the dedicated forms through `axle_sema::hir_builder::expr::mem::ownership_verbs`, which calls `shared_call::{share, unshare}`; no ordinary FFI call is involved.
@@ -312,7 +312,7 @@ teardown releases it.
 ### When the constructor is spliced into its caller
 
 `ctor_inline` splices a constructor whose body is a straight line of
-`self.field = rhs`, one per field, and nothing else. It then turns each field
+`self.field = rhs`, one per field, and nothing else, under the gate of `ctor_is_inlinable`: a base-less class with a synthesised destructor, every field written once, owned fields built by `new Leaf(pure args)` of a destructor-free class, and plain fields by a pure leaf. It then turns each field
 store into an ordinary `Assign` to a `Field` lvalue, a shape the move collector
 already recognises. A constructor with any other statement, such as an `if` or a
 loop, is not spliced. The allocation node then survives with its arguments, and
@@ -400,11 +400,3 @@ than releasing it twice.
 | An owned `string` field that the caller's value is parked in | The store reads as `Retained`, so no diagnostic reports that the caller must not keep it. A missing diagnostic, never a wrong one. | A per-field ownership fact read by `Keep::of_stored_type`. |
 | Field charges deeper than the chain bound, and fields reached through an array element | Not charged, so no E0502 is raised for them. | `MAX_FIELD_CHAIN` and `field_chain.rs`. |
 | An enum with an owning payload, read out of a field and handed to an `own` constructor parameter that `ctor_inline` splices (`let c = h.s; new Other(c)`), or stored into a field by hand (`o.t = h.s`) | The spliced store is all the walk sees, and `Keep::of_stored_type` reads an owning enum as `Retained`, a copy, so neither the local nor the field is charged and no E0502 is raised. The unspliced `new Other(h.s)` reads the constructor's declared `own` and is refused. | One verdict for both drivers: the store door reading what the splice erased, or `ctor_inline` leaving such a constructor unspliced. |
-
-## Uncabled / Unwired
-
-| Page says | Code does | Kind | Evidence |
-|---|---|---|---|
-| The code that answers for a projection argument (`new C(h.buf)`) "was not located" (the Unverified note) | `transfer_source` reads a field read through `field_path_of`, charging the field path, or `UnkeyedField` (the root) when the chain is not keyed. The note is stale | stale | `crates/2-sema/axle_sema/src/hir_checks/ownership/flow/transfers.rs` (`transfer_source`); `crates/2-sema/axle_sema/src/hir_checks/ownership/flow/field_chain.rs` (`MAX_FIELD_CHAIN`) |
-| `HirExprKind::TryUnwrapShared(Box<HirExpr>)` | The payload is `Box<HirTryUnwrap>`: the operand plus a `nullability` stamp that drives the null-check elision | stale | `crates/2-sema/axle_sema/src/hir_builder/expr/dispatch/calls/intrinsics/shared_call.rs` (`unshare`); `crates/3-codegen/axle_codegen/src/hir_codegen/alloc/transitions.rs` (`emit_try_unwrap`) |
-| `ctor_inline` splices any constructor that is a straight line of `self.field = rhs` | The gate is narrower: a base-less class with a synthesised destructor, every field written once, owned fields by `new Leaf(pure args)` of a destructor-free class, plain fields by a pure leaf | missing | `crates/2-sema/axle_sema/src/hir_passes/dispatch/ctor_inline/mod.rs` (`ctor_is_inlinable`, `rhs_is_field_init_ok`) |

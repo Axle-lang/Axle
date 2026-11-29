@@ -231,7 +231,7 @@ The desugar and its evaluation rules are in [`../sema/checks/range-and-double-aw
 - a loop over an empty collection never runs its body;
 - the binding borrows the element: do not read it after the body removed or overwrote that element ([`../stdlib/collections.md`](../stdlib/collections.md#the-binding-after-a-mutation)).
 
-Everything else is **E0517**: a `string`, a `T | null`, a trait-typed iterator, and a buffer held through a plain pointer. The first and last are iterated by index over `0..items.length`.
+Everything else is **E0517**: a `string`, a `T | null`, a trait-typed iterator, and a buffer held through a plain pointer. Each is refused; the hint names the `for (i of 0..items.length)` loop the author writes by hand.
 
 ### `drop x;` releases a value by hand
 
@@ -353,10 +353,3 @@ escape, and the block then emits its body alone.
 | `for … of` over a trait-typed iterator (`it : Iterator<i32>`) | Rejected with E0517. | A trait value that carries its type arguments, beside `crates/2-sema/axle_sema/src/hir_builder/stmt/loops/for_of_protocol.rs`. The contract cannot name the element type. |
 | `@vectorize` on a protocol `for … of` | Rejected with E0292. | The loop is a `while` over method calls. |
 | `for … of` over a map's entries | A `HashMap` iterates its keys; the value is `get(key)`. | A tuple-returning `elementAt` on the map. |
-
-## Uncabled / Unwired
-
-| Page says | Code does | Kind | Evidence |
-|---|---|---|---|
-| Control flow, `for … of`: "Everything else is **E0517**: a `string`, a `T \| null`, … The first and last are iterated by index over `0..items.length`." | Reads as if the compiler iterates them by index. It does not: both are refused, and the hint only tells the author to write the `for (i of 0..items.length)` loop by hand. Also disagrees with this page's Limits row on strings | wrong | `crates/2-sema/axle_sema/src/error/msg/flow.rs` (`for_of_non_range_iterable`) |
-

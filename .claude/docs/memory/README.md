@@ -23,9 +23,9 @@ Why there is no GC and no borrow checker is argued in
 | Tier | When | Allocator | Cleanup | Header |
 |---|---|---|---|---|
 | **Stack** | Object proven local (does not escape) | LLVM `alloca` | Frame pop | none |
-| **Arena** | The object escapes its block but not its frame, on a class whose teardown can be registered | inlined bump pointer (`axle_arena_alloc_slow` on chunk exhaustion) | `axle_arena_reset_to_mark` (cost is the chunks since the mark; codegen never emits the whole-pool `axle_arena_reset`) | none |
+| **Arena** | The object escapes its block but not its frame, on a class whose teardown can be registered; a confined `new T[n]` of plain scalars too (`ArenaBump`) | inlined bump pointer (`axle_arena_alloc_slow` on chunk exhaustion) | `axle_arena_reset_to_mark` (cost is the chunks since the mark; codegen never emits the whole-pool `axle_arena_reset`) | none |
 | **Heap (owned)** | `new T(...)` that is neither stack nor arena | `malloc` for single objects; large `T[]` buffers use the huge tier, see [`tiers/huge-alloc.md`](tiers/huge-alloc.md) | `free` / destructor | none |
-| **Shared** | Long-lived collections, threaded `spawn`, constructor return | `axle_shared_alloc` | refcount, then `axle_shared_free(ptr)` | 16 B (strong and weak `AtomicU32` and payload `size`) |
+| **Shared** | The program asks for refcounted ownership: `share new T(...)` or a `Shared<T>` annotation | `axle_shared_alloc` | refcount, then `axle_shared_free(ptr)` | 16 B (strong and weak `AtomicU32` and payload `size`) |
 
 The HIR has one variant per tier: `HirExprKind::{StackAlloc, ArenaAlloc,
 HeapAlloc, SharedAlloc}`. Codegen routes each one through
@@ -55,9 +55,9 @@ Lifecycle of one allocation:
   shared-refcount) and an overview.
 - [`ownership/`](ownership/) covers the keywords, escape analysis, the flow
   lattice (E0501 to E0506) and the `own` to `Shared<T>` transitions.
-  [`ownership/aggregates.md`](ownership/aggregates.md) is the specification
-  (not yet built) of how a struct, an array or an object is owned, lent and
-  shared.
+  [`ownership/aggregates.md`](ownership/aggregates.md) is the specification of
+  how a struct, an array or an object is owned, lent and shared; its header
+  marks which part is code.
 - [`runtime/`](runtime/) covers what happens at run time and on the way out of
   a scope:
 
@@ -365,11 +365,3 @@ says where the missing piece would plug in.
 | Automatic promotion of long-lived collection elements to `Shared<T>` | Not implemented. The user opts in with the `Shared<T>` annotation or `share new T(...)`. | A sema analysis over collection lifetimes, feeding the existing `SharedAlloc` tier. |
 | Per-scope arena pinning (`arena { ... }` nested blocks with their own reset boundary) | Not implemented. Granularity is per function and per loop only. | A new block form in the parser, then a per-block mark in `hir_passes::escape` and `loop_arena_scope`. |
 | Reference-count imbalance as a compile-time diagnostic | None. The ownership walk runs before the passes that insert the counted nodes, and no later check compares them. | A verify pass after `drop_insertion` that proves the pairing per binding, which needs a per-binding balance rule that returns and `Consumes` parameters respect. The `ALLOC_BALANCED` samples are the guard today. |
-
-## Uncabled / Unwired
-
-| Page says | Code does | Kind | Evidence |
-|---|---|---|---|
-| Shared tier is picked for long-lived collections, threaded `spawn` and constructor return | `SharedAlloc` comes only from explicit `share new` and Shared-typed sites. No pass routes by lifetime, and the Limits row above says automatic promotion is not implemented | wrong | `crates/2-sema/axle_sema/src/hir_builder/expr/mem/ownership_verbs.rs` (`transition`); `crates/2-sema/axle_sema/src/hir_builder/expr/dispatch/calls/intrinsics/shared_call.rs` (`share_array_allocation`) |
-| `ownership/aggregates.md` is "the specification (not yet built)" | `.claude/docs/memory/ownership/aggregates.md` is headed PARTLY IMPLEMENTED, and its copy and transfer of a struct is code | contradiction | `.claude/docs/memory/ownership/aggregates.md` (its PARTLY IMPLEMENTED header) |
-| The Arena tier row and the lifecycle diagram describe class objects only | A confined `new T[n]` of plain scalars is also bumped in the arena (`ArenaBump`, no release, rewound with its scope) | missing | `crates/0-base/axle_hir/src/expr/new_array.rs` (`lives_in_arena`); `crates/3-codegen/axle_codegen/src/hir_codegen/mem/new_array/arena.rs` |

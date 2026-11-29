@@ -64,7 +64,7 @@ FFI, emitted
 
 FFI, never emitted by codegen
   axle_arena_allocate(size)          → the pre-inline entry point; per-chunk legacy_cursor
-  axle_arena_mark()                  → the runtime twin of the inlined pack, for the runtime's own callers
+  axle_arena_mark(cursor)            → the runtime twin of the inlined pack, for the runtime's own callers
                                        (each count has 16 bits: the allocation paths refuse to push the
                                        65 535th chunk or big allocation, so a mark never names fewer
                                        entries than exist and a rewind never frees one that predates it)
@@ -133,7 +133,7 @@ So both halves of an arena move on every switch, and either alone is corrupt:
 ### The pair rides `ctx_extra`
 
 The context carries the pair on one word the switch leaves untouched,
-`ctx_extra` (see `TaskContext` in `crates/4-runtime/axle_runtime/src/concurrency/task/tcb.rs`). It holds an `ArenaSlot`: the blob — the
+`ctx_extra` (see `TaskContext` in `crates/4-runtime/axle_runtime/src/concurrency/stack/switch/context.rs`). It holds an `ArenaSlot`: the blob — the
 five globals as the program spells them — and the `ArenaState`.
 
 The blob is opaque to the runtime, which is why the program offers four
@@ -179,7 +179,7 @@ Source: `axle_runtime/src/mem/arena/slot.rs` is the context's half;
 
 ## Hot path: `reset_to_mark`
 
-`axle_arena_reset_to_mark(mark)` rewinds the thread's arena to a
+`axle_arena_reset_to_mark(mark, cursor, base, end, chunks_len, bigs_len)` rewinds the thread's arena to a
 captured position in O(chunks-since-mark), without touching
 system malloc. Chunks taken after the mark return to the freelist; the
 memory stays live and is ready for reuse on the next bump. Everything
@@ -489,7 +489,7 @@ finalizer count is a separate fact, read by a real call (`axle_arena_finalizers_
 rather than another field of the mark word — a count that must be
 re-read after any nested registration has no inlined fast path to justify
 widening the word for it. A frame with no finalizer therefore keeps its
-rewind-by-`store` and pays one call, and the call answers zero.
+rewind-by-`store`, and the watermark call is emitted only when the frame registers a finalizer.
 
 The drain collects into a local vector *before* running anything, outside the
 thread-local borrow: a destructor may itself allocate in the arena, and running
@@ -647,12 +647,3 @@ SCEV fold the round-up across a chunk's successive allocations.
 |---|---|---|
 | Nested `arena { ... }` blocks with their own reset boundary | Not exposed in the surface syntax. Scope is per function and per loop. | A block form in the parser, then a per-block mark in sema. |
 | Arena allocation inside an `async fn` body | Refused by sema with **E0725**: "arena allocation is not supported in an `async fn` body". | The async lowering would have to carry the frame's mark across suspension points. |
-
-## Uncabled / Unwired
-
-| Page says | Code does | Kind | Evidence |
-|---|---|---|---|
-| `TaskContext` is defined in `concurrency/task/tcb.rs` | The struct is defined in `concurrency/stack/switch/context.rs`; `tcb.rs` only uses it | wrong | `crates/4-runtime/axle_runtime/src/concurrency/stack/switch/context.rs`, `TaskContext` |
-| A frame with no finalizer keeps its store-rewind and "pays one call, and the call answers zero" | Codegen gates the `axle_arena_finalizers_len` watermark on `uses_arena_finalizers`; a frame with no finalizer emits no call | wrong | `crates/3-codegen/axle_codegen/src/hir_codegen/functions/arena_scope.rs`, `emit_arena_mark_if_used` |
-| Hot-path section calls `axle_arena_reset_to_mark(mark)` with one argument; the ABI block lists six | The runtime entry takes the mark plus five out-pointers (cursor, base, end, chunks_len, bigs_len) | contradiction | `crates/4-runtime/axle_runtime/src/mem/arena/mod.rs`, `axle_arena_reset_to_mark` |
-| ABI block lists `axle_arena_mark()` with no argument | The runtime twin takes the cursor (`axle_arena_mark(cursor: i64)`) because the cursor lives in codegen globals | wrong | `crates/4-runtime/axle_runtime/src/mem/arena/mod.rs`, `axle_arena_mark` |

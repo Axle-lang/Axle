@@ -62,7 +62,7 @@ one implemented; any other spelling is refused at the declaration,
 where the reader can see it.
 
 An `extern "C"` **record** is a layout the compiler is told not to
-improve. `hir_analyses::field_layout` packs an ordinary type by
+improve. `hir_analyses::layout::field_layout` packs an ordinary type by
 descending alignment — invisible to Axle, since every access is
 translated through the same table, and *not* invisible to C, which
 computes offsets from the declaration. The marker is what excludes the
@@ -391,7 +391,6 @@ Scaffold with `axle new <name>` (bin) or `axle new <name> --lib` (lib).
 | Throwing or `async` callback | Refused by design (**E0748**). | The same refusal function. |
 | Record passed by value across an export | Refused by design (**E0753**). Take a `ptr<T>` parameter. | `check_export_signature` in `crates/2-sema/axle_sema/src/hir_checks/ffi/extern_layout.rs`. |
 | Trait default body of a dependency crate | Grafted onto an implementer in the dependent crate when the body names only literals, `self`, its parameters and the members reached through them; any other body, and a generic trait, is refused with **E0026** at the implementer. | `crates/2-sema/axle_sema/src/hir_builder/type_def/trait_default_carry.rs`. |
-| Link libraries on every build path | The page states that every build path spends `HirProgram::link_libs`. The method `spend_program_link_libs` exists, but each caller was not traced. | The build entry points under `crates/6-tools/axle_cli/src/pipeline/`. |
 
 `Selection::holds` in `crates/2-sema/axle_sema/src/hir_builder/passes/target_filter.rs`
 is where a member's own `@target` narrows the block's: it requires every `@target`
@@ -409,10 +408,3 @@ a declaration carries to select the target.
 | a lambda, a throwing function or an `async fn` as a C function pointer | one word cannot carry it | E0748 | `compile_fail/ffi/c_function_pointer_lambda.axle`, `compile_fail/ffi/c_function_pointer_throws.axle` |
 | a `ptr` cast to or from a thin function pointer outside `unsafe` | the address is unchecked | E0707 | `compile_fail/ffi/c_function_pointer_cast_outside_unsafe.axle` |
 | an annotation other than `@target` on an `extern "C" from` block | a binding names one member | E0012 | none located |
-
-## Uncabled / Unwired
-
-| Page says | Code does | Kind | Evidence |
-|---|---|---|---|
-| Limits: link libraries on every build path, "each caller was not traced" | `spend_program_link_libs` has three production callers: both single-crate entry points and the workspace entry. The body's claim that every build path spends the list holds, so this Limits row should go | stale | `crates/6-tools/axle_cli/src/pipeline/emit.rs` (`compile_to_binary_with_opts`, `compile_emit_unit`); `crates/6-tools/axle_cli/src/pipeline/workspace.rs` (`compile_workspace_emit`); `crates/6-tools/axle_cli/src/pipeline/mod.rs` (`spend_program_link_libs`) |
-| "`hir_analyses::field_layout` packs an ordinary type by descending alignment" | The module sits one level down, at `hir_analyses::layout::field_layout`; the short path names no module. | stale | `crates/2-sema/axle_sema/src/hir_analyses/layout/field_layout/mod.rs` (`field_layout`) |

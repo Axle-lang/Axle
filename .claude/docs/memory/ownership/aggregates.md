@@ -373,7 +373,7 @@ The sharing the compiler does build today is the class case, described in [`tran
 | `mut` on an enum or a scalar parameter | By design a copy: the value crosses in a register. `mut` is accepted and changes nothing, which the signature does not say | a refusal of the prefix on such a parameter |
 | By-address passage of a read-only struct above a size threshold | Not implemented; a plain struct parameter is an aggregate by value | the same stamp, and `readonly` from `param_ref_attrs` |
 | Lent argument with no place | A hidden copy: `shift(make())` writes a temporary and no error says so | the argument classification of the lending |
-| Struct `mut` parameter of a constructor, a spawn target, an `async fn`, an `extern "C"` function | By value, so the write lands in a copy | their callers, which would have to lend an address |
+| Struct `mut` parameter of a constructor, a spawn target, an `async fn`, an `extern "C"` function | Refused where it is declared (E0793), so no write to a copy compiles | their callers, which would have to lend an address |
 | `share` of a value type | Refused until the shared block holds the bytes inline | the shared allocation and the field access through a handle |
 | `unshare` of a struct that owns a resource | Return shape undecided | the transition lowering |
 
@@ -385,9 +385,3 @@ The sharing the compiler does build today is the class case, described in [`tran
 - [`transitions.md`](transitions.md) — what a store does to its source today, and `share` / `unshare`
 - [`flow-lattice.md`](flow-lattice.md) — E0501 to E0506
 - [`../../language/classes-and-structs.md`](../../language/classes-and-structs.md) — the two aggregate kinds
-
-## Uncabled / Unwired
-
-| Page says | Code does | Kind | Evidence |
-|---|---|---|---|
-| Limits row: a struct `mut` parameter of a constructor, spawn target, `async fn` or `extern "C"` function is "by value, so the write lands in a copy" | Such a parameter is refused where it is declared (E0793), so no write to a copy compiles; the row contradicts the body text above | stale | `crates/2-sema/axle_sema/src/hir_checks/ownership/mut_struct.rs` (E0793 check) |

@@ -214,7 +214,7 @@ half. The last three are the clearest case:
   temporaries to names. Reversing the pair would mean finding a clone, moving it
   into a branch, and keeping its release in step.
 
-The six that run in `clean_program.rs` go through `pass::watch::run_step`, which
+The nine that run in `clean_program.rs` go through `pass::watch::run_step`, which
 files the same ran / gated / inert verdict that the schedule loop files. So "not
 observed" never reads as "changed nothing". Their order and justification are in
 [`../pipeline/overview.md`](../pipeline/overview.md).
@@ -239,4 +239,3 @@ observed" never reads as "changed nothing". Their order and justification are in
 |---|---|---|---|
 | Eight steps run directly from `SemaPipeline`, four before the pre-check and four after it, plus `compute_array_elems` | Ten: four before the pre-check, five after it, plus `compute_array_elems` | wrong | `crates/2-sema/axle_sema/src/hir_builder/pipeline/clean_program.rs`, `AFTER_PRE_CHECK` |
 | The post-pre-check steps are returns-owned-string, upsert-idiom, string-acquire, materialize-temps | The list has five labels; `returns-owned-string-after-acquire` runs between string-acquire and materialize-temps and is not named | missing | `crates/2-sema/axle_sema/src/hir_builder/pipeline/clean_program.rs`, `AFTER_PRE_CHECK` |
-| "The six that run in `clean_program.rs` go through `pass::watch::run_step`" | Nine labels go through `run_steps`, each via `pass::watch::run_step` | wrong | `crates/2-sema/axle_sema/src/hir_builder/pipeline/clean_program.rs`, `run_steps` |

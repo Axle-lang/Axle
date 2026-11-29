@@ -69,7 +69,7 @@ A `Thread` is launched by `Thread::run(f, args…)`, which starts it at once, or
 - released on the worker when the entry hands over a value it made;
 - left to its owner when the entry may return one it was handed.
 
-So a synchronous entry's result type is unrestricted: E0729 does not apply. An `async fn` entry's result crosses its coroutine's own handle on the worker, so E0729 gates it as it does for `spawn`.
+So a synchronous entry's result type is unrestricted: E0729 does not apply. An `async fn` entry's result crosses its coroutine's own handle on the worker, so E0729 gates it as it does for `spawn`. E0729 refuses a result that cannot ride the handle slot, and a `Future<T>` handed into a launch; `await` of a value that is not a `Future<T>` is E0728.
 
 `Thread` here is the stdlib's class, recognised by its identity. A program's own class named `Thread` is an ordinary class. See [`codegen/lowering/concurrency.md`](../codegen/lowering/concurrency.md).
 
@@ -142,11 +142,4 @@ every lambda it builds, so it is unreachable. See [Limits](#limits--uncabled).
 |---|---|---|
 | `async (params) => body` lambda | Not produced by the parser. `expressions/lambda.rs` sets `is_async: false` on every lambda, so the form is unreachable and the E0700 row for it has no producer. | `crates/1-frontend/axle_parser/src/expressions/lambda.rs`, and the `lambda_not_implemented` diagnostic (E0700) in `crates/2-sema/axle_sema/src/error/msg/unsupported.rs`. |
 | Captures by reference or by move | Not built. Only by-value scalars and `Shared<T>` are captured. | Would need an escape analysis for the environment; see the captures note in `crates/2-sema/axle_sema/src/hir_builder/expr/ctrl/lambda.rs`. |
-
-## Uncabled / Unwired
-
-| Page says | Code does | Kind | Evidence |
-|---|---|---|---|
-| E0730 has no sample, only a unit test | A sample holds it: `// EXPECT_ERROR: E0730` | stale | `tests/samples/compile_fail/unsupported/lambda_closure.axle` |
-| The `async` lambda E0700 row "has no producer" | Sema has the arm (`ExpressionKind::Lambda { is_async: true }` answers E0700); only the parser never sets the flag, so the arm is unreachable, not absent | wrong | `crates/2-sema/axle_sema/src/hir_builder/expr/mod.rs` (`lambda_not_implemented`); `crates/1-frontend/axle_parser/src/expressions/lambda.rs` |
-| E0729 is named for `Thread` and "as for `spawn`", and `await` is never gated on its operand | The page never states the gates: E0729 refuses a result that cannot ride the handle slot and a `Future<T>` handed into a launch; E0728 refuses `await` of a non-`Future` | missing | `crates/2-sema/axle_sema/src/error/msg/concurrency.rs` (`handle_type_not_portable`, `await_non_future`); `.claude/docs/errors/codes/concurrency.md` |
+| `Thread.join()` on a valid handle | Not finished: the verb is seeded as may-throw for `IllegalStateException`, so a caller that neither catches nor declares it is refused with E0005, even on the happy path. Catching it is the only way to call `join()` today. | `crates/2-sema/axle_sema/src/hir_analyses/effects/may_throw.rs` (module docs); `crates/5-stdlib/axle_stdlib/native/concurrent/thread.rs` (`__axle_stdlib_concurrent_Thread_join`) |

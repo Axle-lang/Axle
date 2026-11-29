@@ -48,7 +48,7 @@ and keeps no variant.
 |---|---|---|---|
 | `E0001` | Type mismatch | live | `error/msg/*.rs` (types, arith, flow, internal and other topic files) |
 | `E0002` | Undefined variable | live | `error/msg/name.rs`, `hir_builder/expr/leaves/identifier.rs` +1 |
-| `E0003` | Duplicate declaration; also a `fn` (top-level or nested) taking a prelude name, an intrinsic's (`getUnchecked` / `setUnchecked` / `narrowChecked`) or a SIMD constructor's (`f32x8`, …) | live | `error/msg/name.rs` |
+| `E0003` | Duplicate declaration; also a `fn` (top-level or nested) taking a prelude name, an intrinsic's (`getUnchecked` / `setUnchecked` / `narrowChecked`, or a word-access name such as `getU32BE`) or a SIMD constructor's (`f32x8`, …) | live | `error/msg/name.rs` |
 | `E0004` | Cannot assign to immutable / access violation | live | `error/msg/access.rs`, `error/msg/name.rs` |
 | `E0005` | Unhandled exception | live | `error/msg/exception.rs`, `hir_checks/exceptions/exception_check.rs` |
 | `E0006` | Wrong number of arguments | live | `error/msg/access.rs`, `error/msg/concurrency.rs` |
@@ -87,7 +87,7 @@ and keeps no variant.
 | `E0281` | mut<T> parameter declared but never mutated | live | `error/msg/ownership.rs` |
 | `E0282` | a refcount operation on a non-`Shared<T>` operand; no lowering reaches it | retired | `error/code.rs` header |
 | `E0283` | A read-only `self` receiver or parameter is mutated: a field or element write, a call to a `mut self` / `own self` method, or the parameter handed to a `mut` parameter of a callee, through one declared without `mut`, whatever its type (struct, class, array, `Shared<T>`, trait). Raised by `hir_checks/ownership/receiver_mut.rs` | live | `error/msg/ownership.rs` |
-| `E0292` | `@vectorize(width: N)` requests a lane width the machine compiling the program cannot execute (`N` exceeds the host CPU's maximum lane count — the cap is read from the compiling machine whichever `--target` is given). Raised by `vectorize_width_unsupported`… | live | `error/msg/simd.rs` |
+| `E0292` | `@vectorize(width: N)` requests a lane width the machine compiling the program cannot execute (`N` exceeds the host CPU's maximum lane count — the cap is read from the emitted target, set by `--target`, `--target-cpu` and `--target-features`). Raised by `vectorize_width_unsupported`… | live | `error/msg/simd.rs` |
 | `E0293` | Index proven out of bounds (literal or static range overflows). | live | `error/msg/bounds.rs` |
 | `E0294` | Index proven negative. | live | `error/msg/bounds.rs` |
 | `E0501` | `own<T>` consumed multiple times along a control-flow path. Refines E0280 with branch-awareness. | live | `error/code.rs`, `error/msg/ownership.rs` |
@@ -114,7 +114,7 @@ and keeps no variant.
 | `E0608` | A non-generic free function is called with explicit type arguments (`f<i32>()` where `f` declares no type parameters). The turbofish form is only meaningful for a generic… | live | `error/msg/oop.rs` |
 | `E0609` | An `exception` declaration names a trait after its base. A throwable is matched by `catch` through its `subclass_closure` and keeps its `__type_id` in a trailing slot, where trait dispatch reads a leading one… | live | `error/msg/oop.rs` |
 | `E0610` | A trait some call site dispatches through has a stdlib handle-class implementor. A handle class's instances are `i64` registry indices with no header for the dispatch switch to read,… | live | `error/msg/oop.rs` |
-| `E0700` | A lambda the closure lowering does not cover — `async (params) => body`, one referencing `self`, or a nested capturing closure — is rejected at sema time with a span. Every other lambda lowers (non-capturing to `HirExprKind::FnValue`, capturing to `HirExprKind::Closure`). | live | `error/msg/unsupported.rs` |
+| `E0700` | A lambda the closure lowering does not cover — `async (params) => body` (the parser never builds one, so it is unreachable), one referencing `self`, or a nested capturing closure — is rejected at sema time with a span. Every other lambda lowers (non-capturing to `HirExprKind::FnValue`, capturing to `HirExprKind::Closure`). | live | `error/msg/unsupported.rs` |
 | `E0701` | Async block at expression position not yet implemented. `spawn fn(...)` and awaiting the `Future<T>` it mints are supported; `async { … }` blocks are not. | live | `error/msg/unsupported.rs` |
 | `E0705` | A type declaration (`class` / `exception` / `struct` / `enum` / `trait` / type alias) inside a function body, or a `use`, variable declaration or destructuring binding where a body statement cannot hold one — only nested `fn` is lifted to a top-level item. | live | `error/msg/unsupported.rs` |
 | `E0707` | Raw-pointer operation outside an `unsafe { … }` block — dereference of a `ptr<T>`, or a `i64 ↔ ptr<T>` cast. Confines the unchecked surface so it is grep-exhaustive in `unsafe`. | live | `error/msg/memory.rs` |
@@ -141,7 +141,7 @@ and keeps no variant.
 | `E0728` | `await` on a non-`Future` operand — `await` takes a `Future<T>`, and only a call to an `async fn` or a `spawn` yields one, so awaiting an already-resolved value (e.g. the result of `t.timeout(ms)`) has no handle to consume… | live | `error/msg/concurrency.rs` |
 | `E0729` | A launch handed a `Future<T>` (in its operand, at any depth), or `spawn` / `await` / `t.timeout(ms)` / `Async::all` of a value whose result type cannot ride the uniform `i64` handle ABI — the launch thunk widens the target's return to `i64` and the consuming verb narrows it back; a synchronous `Thread` entry's result is released on the worker, never carried, so it is not gated; an `async fn` entry's crosses its coroutine's handle and is… | live | `error/msg/concurrency.rs` |
 | `E0730` | A lambda parameter's type cannot be inferred: it is untyped and the lambda is not in a position that supplies an expected function type (a call argument against a `(T, T) => …`… | live | `error/msg/unsupported.rs` |
-| `E0731` | A lambda captures an owning / non-scalar value by value (Stage 1 captures only by-value scalars). Hint: pass it as a parameter. | live | `error/msg/unsupported.rs` |
+| `E0731` | A lambda captures an owning / non-scalar value by value (a lambda captures by-value scalars and `Shared<T>` handles). Hint: pass it as a parameter. | live | `error/msg/unsupported.rs` |
 | `E0732` | a lambda capturing a `Shared<T>` value; the capture is co-owned into the environment, so nothing fires | retired | `error/code.rs` header |
 | `E0733` | An assignment writes to a captured variable — captures are by value, so the write would not be visible outside the lambda. | live | `error/msg/unsupported.rs` |
 | `E0734` | A capturing closure flows into `spawn` (directly, or in a field of a value handed to it) or is held live across `await` — its environment could outlive the creating frame. | live | `error/msg/unsupported.rs` |
@@ -171,7 +171,7 @@ and keeps no variant.
 | `E0758` | A class declares a `static fn` and an instance method under one name, both taking the same number of written arguments — `C::m(…)` builds a receiver and calls the instance one, so the static body is unreachable. A different arity is an ordinary overload and is accepted | live | `error/msg/oop.rs` |
 | `E0759` | `Template::method(…)` on a generic class given no type arguments — only an instantiation carries bodies, so the call named a symbol nothing defines and LLVM refused the module with no span. `Template<Arg>::method(…)` is the form that writes | live | `error/msg/oop.rs` |
 | `E0760` | A `struct` field default that the expression alone does not settle — a name, a call. The default is lowered at each literal's site, so one reading `g` takes whatever `g` means there. An array literal is accepted: it is settled by its spelling, each construction allocates its own buffer, and the struct's synthesised destructor releases it. A class field is unaffected: its default runs in the constructor | live | `error/msg/oop.rs` |
-| `E0761` | `a == b` where an operand is an aggregate — a `struct`, a tuple, a fixed-size `T[N]`, a SIMD vector, a function value (code address plus captured environment), or a `T \| null` over one against anything but the bare `null`. Equality lowers to a comparison of two words (a numeric compare, a pointer identity, a string's contents, an enum's tag) and an aggregate is none of those. Sema accepted the pair and codegen's scalar core reported an internal error instead | live | `error/msg/types.rs` |
+| `E0761` | `a == b` where an operand is an aggregate — a `struct`, a tuple, a fixed-size `T[N]`, a SIMD vector, a function value (code address plus captured environment), or a `T \| null` over one against anything but the bare `null`. Equality lowers to a comparison of two words (a numeric compare, a pointer identity, a string's contents, an enum's tag) and an aggregate is none of those. A sema check refuses the pair before codegen runs | live | `error/msg/types.rs` |
 | `E0762` | An allocation whose compile-time element count describes no buffer: negative, or a count whose `header + count * sizeof(elem)` total leaves `u64`. A constant count is folded while compiling, so no runtime guard can be in front of it — `count * sizeof(elem)` on a negative count reads the count's `i64` as an unsigned byte count and overflows into codegen's internal error. Two messages: the negative count names itself, the oversized one names the element and its byte size | live | `error/msg/bounds.rs` |
 | `E0763` | A word-access intrinsic (`getU32BE`, `setU16LE`, …) whose buffer is not a byte-array place: an element other than `u8` / `i8`, a type with no length, or an expression that is not a variable or field. The span guard reads the buffer's length and the access its address — two reads of one buffer that must not evaluate it twice, and binding a computed buffer to a temporary would hand the array to ownership as a second owner. Two messages: the type, and the non-place | live | `error/msg/memory.rs` |
 | `E0764` | A native binding to a symbol the runtime catalogue declares (`abi::runtime_fn`), or an `extern "C"` export defining one, whose arity, a parameter or its return contradicts that row. Codegen declares a catalogued symbol from its row and can only refuse the pair as an internal error with no span; the check judges only a type whose machine shape is certain, and stays silent elsewhere | live | `error/msg/layout.rs` |
@@ -200,7 +200,6 @@ and keeps no variant.
 | `E0789` | `share` of a `struct` or `enum` *value* (a nullable of one included): a value has a single owner and no pointer to move behind a refcount header. A struct allocated with `new` is a pointer and is unaffected; declare a `class` to share a value | live | `error/msg/oop.rs` |
 | `E0790` | A float (`f32` / `f64`) as the key of a hashing collection (`HashMap<f64, V>`, `HashSet<f32>`): `NaN != NaN` and a float's identity is its rounding, so a stored key could never be found again. Raised at the instantiation | live | `error/msg/oop.rs` |
 | `E0791` | A carried-body collection (`HashMap` / `ArrayList` / `HashSet`) instantiated with a `T \| null` over a `struct` or `enum`: its readers answer `V \| null`, so a stored null and an absent entry would be one answer with no single representation | live | `error/msg/oop.rs` |
-
 | `E0792` | A function with a `mut` struct parameter named as a function value (`apply(bump, a)`): the parameter takes the caller's struct by address, and a call through a value passes every argument by value, so the write would land in a copy | live | `error/msg/unsupported.rs` |
 | `E0793` | A `mut` struct parameter of a function that has no caller storage to write: a constructor, an `async fn`, an `extern "C"` function, a lambda, or the target of a `spawn`. Such a function takes every struct by value, so the body would write a copy and the caller's value would stay as it was | live | `error/msg/ownership.rs` |
 | `E0794` | A struct that holds an array, an object or a `Shared<T>` read whole out of a place into a second one — a `let`, a store, a literal's member, a returned field, an argument to an `own` parameter — with neither `copy` nor `own` written: the line would leave two values naming one buffer | live | `error/msg/ownership.rs` |
@@ -237,8 +236,8 @@ These appear in prose across the family pages but are **not** variants of
 slots — claiming one requires adding the variant first, and nothing in the wire
 protocol holds them.
 
-| Number | Why it appears |
-|---|---|
+| Number | Why it appears | Status | Source |
+|---|---|---|---|
 | `E0007` | gap in the E0001–E0021 range; no check claims it | retired | `error/code.rs` header |
 | `E0020` | gap in the numbering, kept for symmetry with E0021; no emission site | reserved | `error/code.rs` header |
 | `E0035` | a `use dep::NAME` of a non-`pub` global; it now binds and reads as private (E0028) | retired | `error/code.rs` header |
@@ -257,12 +256,12 @@ protocol holds them.
 | `E0812`–`E0814` | skipped between the integer-intent codes (`E0810`, `E0811`) and the primitive-member family (`E0815`…), so those numbers do not shift | reserved | `error/code.rs` |
 | `E0768` | reserved beside `E0767`, so the codes after it do not shift | reserved | `error/code.rs` header |
 
-The distinction matters when allocating: a number in this list is free, and a
-number in the table above is not.
+The distinction matters when allocating: a number in this list is not a slot, and a
+number in the table above is. A retired or reserved number here is never reused.
 
 ## Implementation — adding a code
 
-1. Allocate the variant in `axle_sema::error::code::ErrorCode`. **Keep the slot's first-line comment** — the table above is generated from it.
+1. Allocate the variant in `axle_sema::error::code::ErrorCode`. **Keep the slot's first-line comment** — the table above is written by hand from those comments.
 2. Add the named factory in `crates/2-sema/axle_sema/src/error/msg/<topic>.rs` — never inline `format!` at the diagnostic site (CONV-008).
 3. Wire the check in `crates/2-sema/axle_sema/src/hir_checks/`, or the `hir_analyses/` / `hir_passes/` that owns the rule.
 4. Add a fixture in `tests/samples/compile_fail/`.
@@ -296,19 +295,5 @@ number in the table above is not.
 |---|---|---|
 | The table is hand-maintained | No generator writes it. The enum and the wire table are checked by the compiler; the rows are checked by review. | A generator over `ErrorCode` and the factory files, run by `axle_doccheck`. |
 | E0704 and E0706 | Not slots: no variant, no factory. | Claim the number by adding the variant, a factory and a sample. |
-| E0292 cap | Read from the compiling machine, not from `--target`. | A per-target lane cap read from the port. |
+| E0292 cap | Read from the emitted target's flags, not from a port's own table. | A per-target lane cap read from the port. |
 | E0610 sample | No `compile_fail` fixture: the shape needs a stdlib module that declares the conformance. | The unit pair in `hir_checks::trait_handle_dispatch` is the guard. |
-
-## Uncabled / Unwired
-
-| Page says | Code does | Kind | Evidence |
-|---|---|---|---|
-| E0292 row and Limits row: the cap is read from the compiling machine, whichever `--target` is given | The cap follows the emitted target: `Compiler::simd_capabilities` is built from `--target`, `--target-cpu` and `--target-features`, and the CLI hands it to sema | contradiction (`.claude/docs/simd/target-features.md`, `.claude/docs/errors/codes/simd.md`) | `crates/3-codegen/axle_codegen/src/compiler/pipeline.rs` (`Compiler::simd_capabilities`) |
-| Implementation step 1: the table above is generated from the enum | No generator reads `ErrorCode`; the page says at its top and in its Limits table that it is hand-kept | contradiction (the page itself) | `crates/2-sema/axle_sema/src/error/code.rs` (`ErrorCode`) |
-| E0700 row: `async (params) => body` is rejected at sema | The parser builds every lambda with `is_async: false`, so no async lambda reaches sema | unwired (`.claude/docs/language/unimplemented.md` says the same) | `crates/1-frontend/axle_parser/src/expressions/lambda.rs` (`finish_lambda`) |
-| E0731 row: Stage 1 captures only by-value scalars | A `Shared<T>` capture is co-owned and accepted; only other owning values are refused | wrong | `crates/2-sema/axle_sema/src/hir_builder/expr/ctrl/lambda_capture.rs` (`reject_capture`) |
-| E0761 row: sema accepted the pair and codegen reported an internal error | A sema check refuses the comparison with E0761 before codegen runs | stale | `crates/2-sema/axle_sema/src/hir_checks/types/aggregate_equality.rs` (`AggregateEquality`) |
-| Numbers table: a number in this list is free | The `error/code.rs` header says retired and reserved slots are never reused | contradiction (`error/code.rs` header) | `crates/2-sema/axle_sema/src/error/code.rs` (module header) |
-| Numbers table has a two-column header | Every row carries four cells, so the renderer drops the status and source cells | wrong (markdown table) | `.claude/docs/errors/catalogue.md` (Numbers that are not slots) |
-| E0003 row lists `getUnchecked`, `setUnchecked`, `narrowChecked` as the intrinsic names | `reject_reserved_fn_name` also refuses the word-access intrinsic names (`getU32BE`, …) | missing | `crates/0-base/axle_common/src/word_access.rs` (`WordIntrinsic`) |
-| E0792 to E0796 rows, after the E0791 row | A blank line after E0791 ends the Every-code table, so the five rows render outside it | wrong (markdown table split) | `.claude/docs/errors/catalogue.md` (Every code table) |

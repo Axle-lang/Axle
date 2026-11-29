@@ -20,7 +20,7 @@ alignment section states the one guarantee every tier shares. The per-tier pages
 | Tier | Who routes it | Chosen when | Allocator (codegen emits) | Released by | Header |
 |---|---|---|---|---|---|
 | **Stack** | sema `escape::promote_stack_allocations` (objects); `alloc_routing` (fixed-size and frame-confined arrays) | the object reaches no escape position | LLVM `alloca` in the entry block | frame pop | none |
-| **Arena** | sema `escape::arena::promote_arena_allocations`; `loop_arena_scope` for per-iteration bodies | the object escapes its block but not its frame, on a class whose teardown can be registered | inlined bump pointer; `axle_arena_alloc_slow` on chunk exhaustion | `axle_arena_reset_to_mark` at function or loop exit, after the registered finalizers | none |
+| **Arena** | sema `escape::arena::promote_arena_allocations`; `loop_arena_scope` for per-iteration bodies | the object escapes its block but not its frame, on a class whose teardown can be registered; a confined `new T[n]` of plain scalars too (`ArenaBump`) | inlined bump pointer; `axle_arena_alloc_slow` on chunk exhaustion | `axle_arena_reset_to_mark` at function or loop exit, after the registered finalizers | none |
 | **Heap (owned)** | the default: sema emits `HeapAlloc` for `new T(...)` | the object escapes its frame and is not shared | `malloc` (`emit_struct_malloc`); array buffers may take the huge tier | scope-exit drop: the class's `drop()` if any, then `free` | none |
 | **Shared** | the user: `share new T(...)` or a `Shared<T>` annotation | the program asks for refcounted ownership | `axle_shared_alloc` | refcount reaching zero, then `axle_shared_free` | 16 B |
 
@@ -71,8 +71,9 @@ Codegen dispatches via [`../runtime/allocator-routing.md`](../runtime/allocator-
 ```
 
 `new T[n]` (dynamic-size arrays) never enters this diagram — it is its own
-node, tiered by `decide_new_array`: the heap by default, and a frame slot for
-a constant-count buffer of plain scalars that only its own frame reaches (see
+node, tiered by `decide_new_array`: the heap by default, a frame slot for a
+constant-count buffer of plain scalars that only its own frame reaches, and the
+arena (`ArenaBump`) for a confined buffer no frame slot holds (see
 [`dynamic-arrays.md`](dynamic-arrays.md) §"The frame-resident buffer"). Full
 detail on each arrow: [`../ownership/escape-analysis.md`](../ownership/escape-analysis.md).
 
@@ -154,10 +155,3 @@ which reads the claim itself.
 | A type's own alignment above 16 bytes | Not honoured by any tier. Emitted code claims at most 16 about an address it did not place on the stack. | A change to every allocator and every matching free, not to the claim cap. |
 | `new T[n]` in the arena | Not an arena candidate. A dynamic array is heap-tier, or a frame slot when its count is constant, its elements are plain scalars and only its own frame reaches it. | The promoter's kind filter in `hir_passes/memory/escape/`. |
 | `new T[k]` frame slot for a buffer handed to a callee | Not placed in the frame: a buffer named beyond indexing stays heap, though a borrowing callee could not keep it. | A per-callee retention proof in `hir_passes/memory/escape/frame_confinement.rs`, as `collect_escaped_block` already does for `HeapAlloc`. |
-
-## Uncabled / Unwired
-
-| Page says | Code does | Kind | Evidence |
-|---|---|---|---|
-| Limits row: `new T[n]` in the arena is "not an arena candidate" | A frame-confined plain-scalar buffer that no frame slot takes is `ArenaBump`, rewound by the function or the loop; the page contradicts the arena and dynamic-array pages | contradiction | `crates/0-base/axle_hir/src/expr/new_array.rs` (`HirNewArray::lives_in_arena`); see `arena.md` and `dynamic-arrays.md` |
-| `new T[n]` is "the heap by default, and a frame slot" for a confined constant-count buffer | `decide_new_array` also routes to `ArenaBump`, and the Arena row of the tiers table names objects only | stale | `crates/2-sema/axle_sema/src/hir_analyses/memory/alloc_routing/strategy.rs` (`decide_new_array`) |

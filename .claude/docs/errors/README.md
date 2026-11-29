@@ -76,7 +76,7 @@ a form tools (the LSP) can act on without parsing prose:
   `with_data`: `UndefinedName` (E0002, `undefined_variable`) and
   `StdlibTypeNeedsUse` (E0002, `stdlib_type_needs_use`). The LSP serialises it
   into `Diagnostic.data`, and its `code_actions` provider reads the typed fields
-  instead of pattern-matching the message.
+  first and falls back to the message only when `data` is absent.
 
 ## Style guide
 
@@ -100,9 +100,3 @@ a form tools (the LSP) can act on without parsing prose:
 |---|---|---|
 | Structured `data` on other codes | Set for E0002 only. Every other factory carries the message and the span. | `with_data` on the factory of a code whose quick fix needs a typed field. |
 | The `hint:` line is joined into the LSP message text | Done in `semantic_to_diagnostic`, so a client that reads only `message` sees the hint inline. | A separate `Diagnostic` field for the hint, if a client needs it apart from the message. |
-
-## Uncabled / Unwired
-
-| Page says | Code does | Kind | Evidence |
-|---|---|---|---|
-| the `code_actions` provider reads the typed fields instead of pattern-matching the message | `resolve_undefined_name` reads `SemanticErrorData` first, then falls back to `parse_undefined_name` on the message when `data` is absent | wrong | `crates/6-tools/axle_lsp/src/code_actions.rs` (`resolve_undefined_name`, `parse_undefined_name`) |

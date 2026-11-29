@@ -294,9 +294,3 @@ disagreement and surfaces as a typed internal error, not a panic.
 | Item | State | Where it would plug in |
 |---|---|---|
 | Random-access detector inside some expression shapes | a read under a `StructInit` field or an allocation-count sub-expression is not seen, so the boost is missed. The detector's walk is conservative, so this under-detects and never over-detects | `hir_analyses::loops::loop_unroll::random_access`, in its expression walk |
-
-## Uncabled / Unwired
-
-| Page says | Code does | Kind | Evidence |
-|---|---|---|---|
-| `IterationScope` for a `for-of` over a range is in `loops/range/body.rs` | `IterationScope` is declared in `loops/emit.rs`; the range path reads the stamp into `RangeLoopPlan` and `body.rs` only builds the scope in `emit_range_body` | wrong | `crates/3-codegen/axle_codegen/src/hir_codegen/loops/emit.rs`, `IterationScope` |

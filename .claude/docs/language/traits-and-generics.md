@@ -150,6 +150,7 @@ class Point {
 | a `match type` arm `unsupported "msg"` that is selected | a deliberate compile-time refusal | E0602 | `compile_fail/generics/match_type_unsupported_selected.axle` |
 | `@derive(Eq)` on a generic class | derivation needs the class's own type arguments | parse error (`ERR_DERIVE_ON_GENERIC_CLASS`) | none located |
 | `@derive(Eq)` where the class already has `equals` | a hand-written method collides with the derived one | parse error | none located |
+| `@derive` on an `exception` | derivation is not offered on an exception | parse error (`ERR_DERIVE_ON_EXCEPTION`) | none located |
 | a call through a `when` group the type does not satisfy | the method is absent on that instantiation | E0015 | `compile_fail/generics/when_bound_unsatisfied.axle` |
 
 ## See also
@@ -169,11 +170,4 @@ class Point {
 | An `impl` block giving a generic trait | Refused with E0780: a generic bound does not bind its arguments yet. | Bound-argument binding, then `impl Source<i32> for Type`. |
 | A class of another crate as an `impl` block target | Refused with E0784: a local trait for a foreign class needs a dispatch table beside its vtable. | A per-crate trait row for a foreign class. |
 | `@derive` on a generic class | Refused at parse time. | The derive synthesisers would thread the class's type arguments through. |
-| A class stored in a trait-typed field, `own` and `shared` spellings included | Refused with E0709: the trait-typed field representation for a class implementer is not fully lowered. | The field storage in `crates/2-sema/axle_sema/src/hir_checks/traits/trait_field_gate.rs`, once the class-implementer case lowers. |
-
-## Uncabled / Unwired
-
-| Page says | Code does | Kind | Evidence |
-|---|---|---|---|
-| A class in a trait-typed field, `own` and `shared` spellings included, is refused with E0709 | The `own` / `shared` field qualifier is refused at parse (`ERR_FIELD_OWNERSHIP_QUALIFIER`); E0709 (`trait_typed_field_unlowered`) covers only the class-implementer case | wrong | `crates/1-frontend/axle_parser/src/messages.rs` (`ERR_FIELD_OWNERSHIP_QUALIFIER`), `crates/2-sema/axle_sema/src/hir_checks/traits/trait_field_gate.rs` (`check`) |
-| `@derive` section lists only the collision refusal and the generic-class limit | `@derive` on an `exception` is refused at parse (`ERR_DERIVE_ON_EXCEPTION`), as are an unknown trait name and a non-identifier argument | missing | `crates/1-frontend/axle_parser/src/declarations/derive/mod.rs` (`expand_derives`) |
+| A class stored in a trait-typed field | Refused with E0709: the trait-typed field representation for a class implementer is not fully lowered. | The field storage in `crates/2-sema/axle_sema/src/hir_checks/traits/trait_field_gate.rs`, once the class-implementer case lowers. |

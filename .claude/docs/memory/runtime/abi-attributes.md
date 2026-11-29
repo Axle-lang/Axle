@@ -29,7 +29,7 @@ pub struct ParamAbiAttrs {
     pub noundef: bool,    // value is fully initialised
     pub noalias: bool,    // pointer aliases no other parameter
     pub readonly: bool,   // the body never writes through it, and it never escapes
-    pub writeonly: bool,  // the body writes through it, never reads it, and it never escapes
+    pub writeonly: bool,  // the body writes through it, never reads it, it never escapes, and it is not passed by address
     pub nocapture: bool,  // no copy of the pointer outlives the call
 }
 ```
@@ -152,4 +152,3 @@ pattern ([`../../sema/transforms/slot-class.md`](../../sema/transforms/slot-clas
 | Page says | Code does | Kind | Evidence |
 |---|---|---|---|
 | The lone-pointer count for structural `noalias` is taken over `param_carries_pointer` only | The count also includes every `ByAddress` parameter, so a `mut` struct parameter beside an `own` pointer denies it `noalias` | missing | `crates/2-sema/axle_sema/src/hir_analyses/abi/param_abi_attrs.rs` (`run`) |
-| `readonly` / `writeonly` rules list only body writes and escapes | A `ByAddress` parameter never earns `readonly` or `writeonly`, whatever the body does | missing | `crates/2-sema/axle_sema/src/hir_analyses/abi/param_ref_attrs.rs` (`run`, `by_address`) |

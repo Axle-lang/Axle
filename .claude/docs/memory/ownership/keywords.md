@@ -99,7 +99,7 @@ class Counter {
 
 ## Where it lives in the code
 
-- `hir_checks/ownership/mutate.rs`: the unused `mut` check, E0281.
+- `hir_checks/ownership/mutate.rs`: the unused `mut` check, E0281. A `mut self` receiver and a parameter whose `mut` a trait contract imposes are exempt.
 - `hir_checks/ownership/flow/`: the fixpoint walker over `BindingKey` states,
   E0501 to E0506.
 - `axle_common::OwnershipKind`: the three-variant enum.
@@ -159,9 +159,3 @@ not blessed".
 | `mut` on an enum or a scalar parameter | Accepted and meaningless: the value is a word, copied, so the caller's value does not change and nothing says so | a refusal in `hir_checks/ownership/mutate.rs`, or the `mut` removed from the signature |
 | Closure over an `own` parameter returned from the callee | The escape path is not traced here. | Escape analysis in `hir_passes/memory/escape/`. |
 | `Borrowed` as a read-only proof | Not one. The keyword says who keeps ownership, and the LLVM `readonly` bit is decided from the body by `param_ref_attrs`, not from the keyword. | The `param_ref_attrs` walk in `hir_analyses/abi/`. |
-
-## Uncabled / Unwired
-
-| Page says | Code does | Kind | Evidence |
-|---|---|---|---|
-| `mut x` is refused by E0281 when the body never mutates it | The `mut self` receiver and a parameter whose `mut` a trait contract imposes are exempt | missing | `crates/2-sema/axle_sema/src/hir_checks/ownership/mutate.rs` (`check_function`, `ContractConventions`) |

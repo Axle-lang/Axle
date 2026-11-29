@@ -91,10 +91,7 @@ its subclasses).
 
 A polymorphic class instance carries a hidden `__type_id` tag, stamped at
 allocation before the constructor runs, so the test is a real runtime
-comparison. A class that sema proves has no subclass carries no tag.
-
-> **Unverified:** how an `is` test is lowered against a class that carries no
-> tag was not traced for this page.
+comparison. A class carries no tag only when sema proves it has no subclass, no trait implementer, is never the receiver of an `is` test, and is not a stdlib class. An `is` test's receiver always carries one.
 
 A successful `is` test **narrows** the binding (smart-cast): inside the
 proven scope a base-typed `Local` / `Param` is seen as the subclass, so
@@ -342,9 +339,3 @@ independence, nested field writes, whole-field replacement) plus
 |---|---|---|
 | `is` narrowing on a field read (`obj.f is T`) | not tracked: only `Local` and `Param` bindings are narrowed | a `TypeKey` for the field place, in `crates/2-sema/axle_sema/src/hir_builder/narrowing/type_scope.rs`, after a purity proof on the read |
 | `copy` of a struct holding an object whose class declares no `clone()`, a function value, a `Weak<T>` or a nullable struct | refused with E0796; `own a` is accepted for it (see [`aggregates.md`](../memory/ownership/aggregates.md)) | a duplicate per field shape in `hir_builder::expr::mem::value_gestures` |
-
-## Uncabled / Unwired
-
-| Page says | Code does | Kind | Evidence |
-|---|---|---|---|
-| "A class that sema proves has no subclass carries no tag", with the `is` lowering against a tagless class left **Unverified** | Tagless needs more than no subclass: the class must also be no trait implementer, never the receiver of an `is` check, and not a stdlib class. An `is` receiver is always tagged, so the unverified case cannot arise | wrong | `crates/2-sema/axle_sema/src/hir_analyses/layout/rtti_layout.rs` (`stamp_layouts`); `crates/3-codegen/axle_codegen/src/hir_codegen/expr/rtti.rs` (`type_check`); `.claude/docs/sema/analyses/lowering-stamps/layout-and-dispatch.md` |

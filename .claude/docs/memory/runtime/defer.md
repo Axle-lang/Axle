@@ -11,7 +11,7 @@ point, on every exit path. A `defer` keeps the release next to the acquisition.
 takes the `HirStmtKind::Defer` over at the point it was written and pushes the body
 onto the enclosing block's cleanup frame, in the same list as that block's releases.
 Codegen never sees the statement. Try-with-resources has no HIR node at all: it is
-lowered to a `let` and a `defer` before sema runs.
+lowered to a `let` and a `defer` by sema's statement lowering (`try_resources`).
 
 Related: [`destructors.md`](destructors.md) (index), [`exit-chain.md`](exit-chain.md)
 (the releases a deferred body is interleaved with).
@@ -108,9 +108,3 @@ its order).
 - [`exit-chain.md`](exit-chain.md): the chain that the deferred bodies sit ahead of.
 - [`explicit-drop.md`](explicit-drop.md): `drop`, the other hand-written release.
 - [`../../language/expressions-and-control-flow.md`](../../language/expressions-and-control-flow.md): the statement forms around `defer`.
-
-## Uncabled / Unwired
-
-| Page says | Code does | Kind | Evidence |
-|---|---|---|---|
-| Try-with-resources "is lowered to a `let` and a `defer` before sema runs" (How to read it) | The desugaring runs inside sema, in the AST-to-HIR statement lowering `try_resources`, which emits the binding, the `defer` and the body as one block (or the try block of a `try`/`catch`) | wrong | `crates/2-sema/axle_sema/src/hir_builder/stmt/exceptions.rs` (`try_resources`) |

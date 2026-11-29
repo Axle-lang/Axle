@@ -27,7 +27,7 @@ allocations that escape the block but not the frame onto the function's arena.
 ## Where it runs
 
 `crates/2-sema/axle_sema/src/hir_passes/memory/escape/` — the
-`promote_stack_allocations` pass runs after `lower_declarations` and before the
+`promote_stack_allocations` pass runs after `ctor_inline` and the `escape_analyse` stamp, and before the
 safety walkers.
 
 It's a `HirVisit` (read) + `HirVisitMut` (rewrite) pair.
@@ -970,15 +970,8 @@ Readers of the fact:
 | Independence of a fresh result from its receiver | Open. A fresh result built from a receiver's field keeps the receiver alive, so the receiver's teardown is withheld and the owner leaks. | A dependence fact over `axle_hir_facts::ownership`, reaching fresh results but not projections. |
 | Releasing the object that held a returned field | Not performed. The object leaks, and the field stays owned by it. | A handover that moves the field out of the object before its teardown. |
 | Calls to an unnameable callee (vtable, function value, cross-module import, unresolved method) | Arguments are marked retained. This is conservative and costs a leak. | Resolution of the callee in `axle_hir_facts::call`. |
-| Dynamic arrays (`NewArray`) | Stay heap unless frame-confined with a constant count of plain scalars. `StackPromoter` and the arena pass rewrite only `HeapAlloc`, and a dynamic array is its own node kind; there is no arena tier for it. | The promoter's kind filter in `hir_passes/memory/escape/`, if a dynamic array ever needs an arena tier. |
+| Dynamic arrays (`NewArray`) | Stay heap unless frame-confined with a constant count of plain scalars. `StackPromoter` and the arena pass rewrite only `HeapAlloc`, and a dynamic array is its own node kind; a confined one takes the arena (`ArenaBump`). | The promoter's kind filter in `hir_passes/memory/escape/`, if a dynamic array ever needs an arena tier. |
 | A buffer passed to a borrowing callee | Not frame-confined: any appearance beyond an index or `.length` names the local. | A per-callee retention proof in `frame_confinement`, reading `OwnershipFacts` as `collect_escaped_block` does. |
 
 [`AllocEscape`]: ../../sema/transforms/escape-promote.md
 [`FrameConfinement`]: ../../../../crates/0-base/axle_hir/src/verdict/confinement.rs
-
-## Uncabled / Unwired
-
-| Page says | Code does | Kind | Evidence |
-|---|---|---|---|
-| Dynamic arrays stay heap unless frame-confined with a constant count; "there is no arena tier for it" (Limits row and bullet) | A `NewArray` that is confined and of any other count is `ArenaBump` (`HirNewArray::lives_in_arena`). The arena section of this page says so, so the Limits rows contradict it | stale | `crates/0-base/axle_hir/src/expr/new_array.rs` (`lives_in_arena`); `crates/3-codegen/axle_codegen/src/hir_codegen/mem/new_array/arena.rs` |
-| Escape promotion runs "after `lower_declarations`" and before the safety walkers | `lower_declarations` is a front-end stage, not the promotion's predecessor. In the pre-check schedule `ctor_inline` precedes the `escape_analyse` stamp, which the `escape_promote` row requires. `escape-promote.md` states the `ctor_inline` order | wrong | `crates/2-sema/axle_sema/src/hir_passes/transforms_schedule/pre_check.rs` (`escape_analyse` requires `ctor_inline`, `escape_promote` requires `escape_analyse`); `.claude/docs/sema/transforms/escape-promote.md` |

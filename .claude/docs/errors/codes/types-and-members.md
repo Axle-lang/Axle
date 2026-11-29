@@ -776,7 +776,7 @@ Codes that are declared but cannot fire, or that are reserved.
 
 | Code | State | Why it cannot fire / where it would plug in |
 |---|---|---|
-| E0007 | reserved slot, no variant | the number is held so it is not reused; no pass emits it |
+| E0007 | retired slot, no variant | the number is held so it is not reused; no pass emits it |
 | E0020 | never minted | a gap in the numbering, kept for symmetry with E0021; no emission site |
 | E0022 | retired, variant kept | named "instantiate abstract class"; the `abstract` keyword is not in the language, so nothing emits it |
 | E0023 | retired, no variant | named "abstract method in a non-abstract class"; nothing emits it |
@@ -787,9 +787,3 @@ Codes that are declared but cannot fire, or that are reserved.
 
 E0022 keeps its variant and wire spelling; the others are listed only in the
 `error/code.rs` header. No site in `crates/` raises any of them.
-
-## Uncabled / Unwired
-
-| Page says | Code does | Kind | Evidence |
-|---|---|---|---|
-| E0007 is a "reserved slot, no variant" | the `error/code.rs` header and `catalogue.md` list E0007 as Retired, not Reserved | contradiction | `crates/2-sema/axle_sema/src/error/code.rs`; `.claude/docs/errors/catalogue.md` |

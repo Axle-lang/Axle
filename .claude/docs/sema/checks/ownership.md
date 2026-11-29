@@ -21,6 +21,8 @@ hir_checks/ownership/
 |---|---|---|
 | `mutate.rs` | E0281 | Counter: `mut` parameter never mutated or lent on |
 | `receiver_mut.rs` | E0283 | A read-only `self` receiver is mutated |
+| `launch_borrow.rs` | E0509 | A launch handed something the caller keeps |
+| `mut_struct.rs` | E0793 | A `mut` struct parameter of a function with no caller storage |
 | `flow/` | E0501-E0506 | Fixpoint walker on the binding lattice |
 | `borrow_escape.rs` | E0513 | A `borrowed`/`mut` reference binding — or an owning field read out of one — escaping its owner |
 | `launch_borrow.rs` | E0509 | A borrowed object (parameter, receiver, a field of either, a local bound to one) handed to `spawn`, `Thread::run` or `Thread::create` |
@@ -459,9 +461,3 @@ object whose own `drop()` the base does not know is not seen.
 The skip is the `carried_body` guard in `check` (`hir_checks/ownership/mod.rs`);
 the carried-body model itself is in
 [`../lowering/stdlib-generic-monomorphisation.md`](../lowering/stdlib-generic-monomorphisation.md).
-
-## Uncabled / Unwired
-
-| Page says | Code does | Kind | Evidence |
-|---|---|---|---|
-| The module tree at the top lists mutate, receiver_mut, flow, borrow_escape, receiver_move | The folder also holds `launch_borrow.rs` (E0509) and `mut_struct.rs` (E0793, run by `check`); the tree omits both, and the Sub-modules table omits `mut_struct.rs` | missing | `crates/2-sema/axle_sema/src/hir_checks/ownership/launch_borrow.rs`, `crates/2-sema/axle_sema/src/hir_checks/ownership/mut_struct.rs` |

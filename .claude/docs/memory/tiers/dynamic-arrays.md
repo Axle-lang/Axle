@@ -700,7 +700,7 @@ existed.
 ### The hand-off is filed the same way
 
 And the hand-off is filed the same way, against the same backing. Every producer
-that recognises one — `collect_moved_out`, `collect_explicit_freed`,
+that recognises one — `collect_moved_out`, `collect_frees_in_stmt`,
 `ReleasedElsewhere::consumed_by_transition` — records it under a `LocalId`, and a parameter has
 none, so nothing was recorded and a `let c = xs` re-bind was granted a release of
 storage the hand-off had already given away:
@@ -1079,9 +1079,3 @@ explicitly.
 - [`heap.md`](heap.md) — owned `new T(...)` allocations (single-object cousin)
 - [`shared-refcount.md`](shared-refcount.md) — what `Shared<T>` is and the refcount header the per-element walk decrements
 - [`../runtime/destructors.md`](../runtime/destructors.md) — destructor invocation contract used by the `DtorThenFree` array-element walk
-
-## Uncabled / Unwired
-
-| Page says | Code does | Kind | Evidence |
-|---|---|---|---|
-| `collect_explicit_freed` is one of the producers that file a hand-off under a `LocalId` | No such symbol; a `drop` inside `defer`/`finally` is collected by `ReleasedElsewhere` (`collect_frees_in_stmt`), any other `drop` files `Withheld::ReleasedByHand` in `Walker::free_stmt` | stale | `crates/2-sema/axle_hir_facts/src/ownership/released_elsewhere.rs`, `ReleasedElsewhere` |
