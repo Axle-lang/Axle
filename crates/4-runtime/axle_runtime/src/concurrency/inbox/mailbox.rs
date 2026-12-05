@@ -180,6 +180,10 @@ impl CarrierInbox {
     ///
     /// Each is something only **this** thread can act on, arriving here, so any
     /// of them parks the thread on its inbox rather than the poll tick.
+    ///
+    /// `Relaxed` and outside the queue lock because it only chooses how long a
+    /// park may last; the park's own emptiness test under the lock is what
+    /// keeps a wake from being lost.
     pub(crate) fn has_outstanding(&self) -> bool {
         self.outstanding.load(Ordering::Relaxed) > 0
             || self.lent.load(Ordering::Relaxed) > 0

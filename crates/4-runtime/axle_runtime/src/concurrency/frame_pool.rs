@@ -118,6 +118,10 @@ impl FramePool {
 impl Drop for FramePool {
     fn drop(&mut self) {
         for (size, blocks) in &self.buckets {
+            // Unreachable: a block is pooled only after `alloc` built this same
+            // layout. Leaking the bucket is the safe direction, against a
+            // `dealloc` with a layout the block was not allocated under, and a
+            // panic in `drop` would abort the thread's teardown.
             let Ok(layout) = Layout::from_size_align(*size, FRAME_ALIGN) else {
                 continue;
             };

@@ -52,6 +52,8 @@
 use std::alloc::{alloc, dealloc, handle_alloc_error, Layout};
 use std::{mem, ptr};
 
+use crate::diag;
+
 /// Maximum blocks retained per class per thread. Bounds a free-heavy phase; past
 /// the cap a freed block is returned to the allocator, mirroring the arena
 /// freelist's chunk cap. A policy, so it is shared by every instance.
@@ -217,9 +219,12 @@ impl<const ALIGN: usize, const STEP: usize, const N: usize> BlockCache<ALIGN, ST
         // SAFETY: the caller's obligations, forwarded verbatim.
         let mem = unsafe { self.try_alloc(total) };
         if mem.is_null() {
-            handle_alloc_error(
-                Self::class_layout(Self::class_bytes(total)).unwrap_or(Layout::new::<u8>()),
-            );
+            match Self::class_layout(Self::class_bytes(total)) {
+                Some(layout) => handle_alloc_error(layout),
+                None => diag::abort_with_diag(format_args!(
+                    "a {total}-byte block exceeds the largest layout the allocator can serve"
+                )),
+            }
         }
         mem
     }
@@ -296,7 +301,7 @@ impl<const ALIGN: usize, const STEP: usize, const N: usize> BlockCache<ALIGN, ST
         }
         // Un-pooled (large) or over the cap. A missing layout (overflow) is
         // unreachable — `base` was allocated, so its class formed a valid
-        // layout — but drop the block rather than risk a bad `dealloc`.
+        // layout — but leak the block rather than risk a bad `dealloc`.
         if let Some(layout) = Self::class_layout(class) {
             // SAFETY: `base` was allocated with this exact layout by
             // `Self::alloc` (identical rounding on both sides).

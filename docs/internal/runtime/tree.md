@@ -155,8 +155,8 @@ src/
   strength_reduce.rs                         138
   test_support.rs                             18
   thread_teardown.rs                         101
-  concurrency/                             17880  (126 fichiers)
-    frame_pool.rs                            188
+  concurrency/                             17897  (126 fichiers)
+    frame_pool.rs                            192
     refusal.rs                               203
     result_drop.rs                           127
     resume_cells.rs                           26
@@ -216,8 +216,8 @@ src/
       injector/                              519  (2 fichiers)
         mod.rs                               230
         route.rs                             289
-    inbox/                                   684  (6 fichiers)
-      mailbox.rs                             310
+    inbox/                                   688  (6 fichiers)
+      mailbox.rs                             314
       messages.rs                             93
       mod.rs                                  41
       notifier_wait.rs                        70
@@ -248,11 +248,11 @@ src/
           arm_x86_64_unix.rs                 185
           arm_x86_64_windows.rs              436
           mod.rs                            1046
-    sync/                                   1318  (10 fichiers)
+    sync/                                   1323  (10 fichiers)
       mod.rs                                  72
-      platform/                              742  (4 fichiers)
+      platform/                              747  (4 fichiers)
         thread_id.rs                          48
-        unix.rs                              310
+        unix.rs                              315
         unix_futex.rs                        127
         windows.rs                           257
       primitives/                            504  (5 fichiers)
@@ -276,13 +276,13 @@ src/
       table_wake.rs                          147
       table_write.rs                         372
       tcb.rs                                 396
-    thread/                                 1374  (12 fichiers)
+    thread/                                 1378  (12 fichiers)
       finish.rs                              126
       mod.rs                                  65
       os_pair.rs                             266
       os_sys_unix.rs                          90
       os_sys_windows.rs                      109
-      os_thread.rs                           248
+      os_thread.rs                           252
       spawn_args.rs                          183
       spawn_latch.rs                         105
       tasks.rs                               109
@@ -363,7 +363,7 @@ src/
     largest_cache.rs                          39
     llc.rs                                   247
     mod.rs                                    27
-  mem/                                      6815  (32 fichiers)
+  mem/                                      6825  (32 fichiers)
     arena/                                  3795  (15 fichiers)
       blob.rs                                 79
       bump.rs                                194
@@ -381,26 +381,26 @@ src/
         marks.rs                             416
         slots.rs                             261
         support.rs                           173
-    heap/                                    743  (5 fichiers)
+    heap/                                    745  (5 fichiers)
       global_alloc.rs                        185
       huge_pages.rs                           65
       mapping_move.rs                         90
-      memory.rs                              306
+      memory.rs                              308
       mmap_registry.rs                        97
-    recycle/                                 579  (3 fichiers)
-      block_cache.rs                         307
+    recycle/                                 584  (3 fichiers)
+      block_cache.rs                         312
       shared_cache.rs                        145
       string_cache.rs                        127
-    shared/                                  539  (2 fichiers)
+    shared/                                  540  (2 fichiers)
       refcount.rs                            191
-      shared_obj.rs                          348
-    stats/                                  1159  (7 fichiers)
+      shared_obj.rs                          349
+    stats/                                  1161  (7 fichiers)
       alloc_report.rs                        143
       alloc_stats.rs                         376
       alloc_track.rs                         405
       module_release.rs                       74
       module_release_count.rs                 35
-      recorder_slot.rs                        78
+      recorder_slot.rs                        80
       shared_block_trace.rs                   48
   profile/                                  1009  (9 fichiers)
     dump.rs                                  265

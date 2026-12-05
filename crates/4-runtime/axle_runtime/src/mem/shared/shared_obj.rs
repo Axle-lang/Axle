@@ -8,7 +8,8 @@
 //! (`rustc --emit=llvm-ir`). `axle_codegen` folds that blob into the user
 //! module as `available_externally`, so `axle_shared_alloc`,
 //! `axle_shared_free`, `axle_shared_dealloc`, `axle_shared_downgrade` and
-//! `axle_weak_upgrade` **inline** at their call sites instead of crossing the opaque `libaxle_runtime.a` boundary.
+//! `axle_weak_upgrade` **inline** at their call sites instead of crossing the
+//! opaque `libaxle_runtime.a` boundary.
 //! Because both artefacts come from this one body there is no drift: the
 //! inlined fast path and the linked fallback are the same code.
 //!

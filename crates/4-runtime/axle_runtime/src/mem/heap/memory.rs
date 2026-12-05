@@ -129,6 +129,8 @@ enum Zeroing {
 unsafe fn malloc_fallback(size: usize, zeroing: Zeroing) -> *mut c_void {
     let p = libc::malloc(size);
     if zeroing == Zeroing::Zeroed && !p.is_null() {
+        // SAFETY: `p` is the non-null block `malloc` just answered for exactly
+        // `size` bytes, so the zeroing stays inside it.
         std::ptr::write_bytes(p as *mut u8, 0, size);
     }
     p as *mut c_void

@@ -79,7 +79,7 @@ pub unsafe extern "C" fn axle_arena_reset(
                 dealloc(ptr, layout);
             }
         });
-        // Atomically clear the inlined-fast-path globals so the next
+        // Clear the inlined-fast-path globals so the next
         // allocation cannot bump into a now-recycled chunk. Skipped
         // when the caller passes null (Rust-side test harness etc.).
         if !out_cursor.is_null() {

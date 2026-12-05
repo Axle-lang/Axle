@@ -206,6 +206,11 @@ impl RawRwLock {
     ///
     /// Announces itself first: while this count is non-zero no new reader is
     /// admitted, so the readers already holding drain and the wait terminates.
+    ///
+    /// The announce is `Release`, not `SeqCst`: a reader that misses it only
+    /// skips yielding, which costs fairness and not exclusion. The park/wake
+    /// handshake that must not lose a wake is the `SeqCst` decrement and
+    /// `readers_parked` load below, paired with the reader's `SeqCst` pair.
     pub fn lock_exclusive(&self) {
         self.writers_waiting.fetch_add(1, Ordering::Release);
         loop {

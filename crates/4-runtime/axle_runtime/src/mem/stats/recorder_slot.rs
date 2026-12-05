@@ -43,7 +43,9 @@ impl<Event> RecorderSlot<Event> {
     /// store the same pointer.
     pub(crate) fn install(&self, recorder: fn(Event)) {
         // The round trip `record` relies on: a fn pointer stored as a data
-        // pointer and read back unchanged needs the two to be the same width.
+        // pointer and read back unchanged needs the two to be the same width,
+        // and every target the runtime ships for shares one address space for
+        // code and data, so the representation is the same too.
         const {
             assert!(mem::size_of::<fn(Event)>() == mem::size_of::<*mut ()>());
         }

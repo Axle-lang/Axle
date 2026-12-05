@@ -184,14 +184,18 @@ where
             on_end,
             shared,
         } = *self;
-        if !name.is_empty() {
-            sys::set_current_name(&name);
-        }
         // A Rust panic must not unwind past the platform's entry point:
         // unwinding across an `extern` boundary is undefined, and the
         // thread would take the process with it. Caught here, the missing
-        // outcome is what tells the joiner the body panicked.
-        if let Ok(value) = catch_unwind(AssertUnwindSafe(body)) {
+        // outcome is what tells the joiner the body panicked. The naming call
+        // runs inside the same closure as the body for the same reason.
+        let named_body = || {
+            if !name.is_empty() {
+                sys::set_current_name(&name);
+            }
+            body()
+        };
+        if let Ok(value) = catch_unwind(AssertUnwindSafe(named_body)) {
             *shared.outcome.lock() = Some(value);
         }
         // After the outcome, so a reader that sees the flag sees the value.
