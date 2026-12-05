@@ -78,11 +78,15 @@ extern "C" fn stringFromBytesRaw(buf : ptr, len : i64) : string;
  * NUL cannot appear; the strict, validating door is [`bytesToStringStrict`].
  *
  * @param buf    byte array whose contents are copied
- * @param len    number of bytes to read from `buf`
+ * @param len    number of bytes to read from `buf`; a count past the array's
+ *               own length is clamped to it, so the native read stays inside
+ *               the array.
  */
 fn bytesToString(buf : i8[], len : i64) : string {
+    var count : i64 = len;
+    if (count > buf.length) { count = buf.length; }
     unsafe {
-        return stringFromBytesRaw(buf as ptr, len);
+        return stringFromBytesRaw(buf as ptr, count);
     }
 }
 
@@ -95,12 +99,15 @@ fn bytesToString(buf : i8[], len : i64) : string {
  * caller gets the post-call poll.
  *
  * @param buf    byte array whose contents are copied
- * @param len    number of bytes to read from `buf`
+ * @param len    number of bytes to read from `buf`; clamped to the array's
+ *               own length like [`bytesToString`]'s.
  * @throws IllegalArgumentException when the bytes hold an interior NUL.
  */
 fn bytesToStringStrict(buf : i8[], len : i64) : string ! IllegalArgumentException {
+    var count : i64 = len;
+    if (count > buf.length) { count = buf.length; }
     unsafe {
-        return stringFromBytes(buf as ptr, len);
+        return stringFromBytes(buf as ptr, count);
     }
 }
 

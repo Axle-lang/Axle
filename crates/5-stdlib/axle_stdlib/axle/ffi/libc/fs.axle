@@ -90,13 +90,27 @@ extern "C" fn fputc(c : i32, stream : ptr) : i32;
 /**
  * Reposition `stream` to `off` bytes relative to `whence`
  * (`SEEK_SET` / `SEEK_CUR` / `SEEK_END`). Returns `0` on success, non-zero on error.
+ *
+ * The 64-bit offset is real on every target: the Windows C runtime's plain
+ * `fseek` takes a 32-bit `long`, so it is bound to `_fseeki64` there.
  */
+@target(os=windows)
+@link(symbol = "_fseeki64")
+extern "C" fn fseek(stream : ptr, off : i64, whence : i32) : i32;
+
+@target(os=[linux, macos])
 @link(symbol = "fseek")
 extern "C" fn fseek(stream : ptr, off : i64, whence : i32) : i32;
 
 /**
- * Current byte offset of `stream` from its start, or `-1` on error.
+ * Current byte offset of `stream` from its start, or `-1` on error. Bound to
+ * `_ftelli64` on Windows, whose plain `ftell` answers a 32-bit `long`.
  */
+@target(os=windows)
+@link(symbol = "_ftelli64")
+extern "C" fn ftell(stream : ptr) : i64;
+
+@target(os=[linux, macos])
 @link(symbol = "ftell")
 extern "C" fn ftell(stream : ptr) : i64;
 

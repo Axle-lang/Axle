@@ -27,6 +27,8 @@
 use std::slice;
 use std::sync::Arc;
 
+use axle_common::lang::exception_name;
+
 use axle_runtime::marshal::AxleException;
 use axle_stdlib_macros::axle_native;
 
@@ -45,6 +47,10 @@ const MAX_READ_BYTES: usize = 65536;
 /// Answered by `readInto` once it has raised an `IOException`, so the
 /// Axle side can tell a failure from the `0` that means EOF.
 const READ_FAILED: i32 = -1;
+
+/// Message of the `IOException` a read with no room to write
+/// into raises.
+const INVALID_READ_REQUEST_MESSAGE: &str = "socket read: null buffer or non-positive length";
 
 // ============================================================================
 // SocketInputStream — readable byte stream sharing the socket's Arc
@@ -243,7 +249,11 @@ fn __axle_stdlib_net_SocketOutputStream_rawHandle(handle: i64) -> i64 {
 }
 
 /// Read up to `max` bytes into `buf`, answering the count read — `0` at
-/// EOF, [`READ_FAILED`] once an `IOException` has been raised.
+/// EOF, [`READ_FAILED`] once an exception has been raised.
+///
+/// A null buffer or a non-positive `max` is the caller's bad request and
+/// raises the shim's `IOException`: answering `0` would read as end of
+/// stream, and a body reader would stop early on its own mistake.
 ///
 /// A free function taking the handle, not a method on the stream class:
 /// the HTTP message parser reads through a transport that is either this
@@ -262,7 +272,8 @@ fn __axle_stdlib_net_streamReadInto(
     _err: *mut AxleException,
 ) -> i32 {
     if buf.is_null() || max <= 0 {
-        return 0;
+        AxleException::raise(exception_name::IO_EXCEPTION, INVALID_READ_REQUEST_MESSAGE);
+        return READ_FAILED;
     }
     let cap = (max as usize).min(MAX_READ_BYTES);
     // SAFETY: `buf` is a `ptr` the Axle caller decayed from an `i8[]` of
@@ -363,6 +374,15 @@ mod tests {
     /// `Socket::from_accepted` builds, and what a `Socket` hands a stream.
     fn shared_stream(sock: Sock) -> SharedStream {
         Arc::new(Mutex::new(Some(Arc::new(sock))))
+    }
+
+    /// A read with no room to write into is a failure, never the `0` that
+    /// means end of stream.
+    #[test]
+    fn test_stream_read_into_without_a_buffer_answers_failure_not_eof() {
+        let answer =
+            __axle_stdlib_net_streamReadInto(0, std::ptr::null_mut(), 16, std::ptr::null_mut());
+        assert_eq!(answer, READ_FAILED);
     }
 
     /// `read_into` on a loopback pair returns exactly the bytes written on

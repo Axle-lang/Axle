@@ -1,12 +1,12 @@
 /**
  * std/uuid — RFC 4122 UUID v4 (random) generation and parsing.
  *
- * Generation is backed by `std/random`'s xoshiro256** stream — fast,
- * but NOT suitable for security tokens (the seed is wall-clock-based
- * and observable). Use a real CSPRNG for crypto-grade IDs; this module
- * is for "a unique-enough string for a log line / cache key".
+ * Generation draws its 16 bytes from the OS entropy source and falls back
+ * to a clock-seeded SplitMix64 state only when that refuses. Treat the
+ * result as an identifier, not a secret: this module is for "a unique-enough
+ * string for a log line / cache key", not for security tokens.
  *
- * Generation stays native (shared global RNG state). Validation and
+ * Generation stays native. Validation and
  * normalisation are pure Axle: both accept either the canonical
  * 36-character dashed form or any dash placement, requiring exactly 32
  * hex digits once dashes are removed.

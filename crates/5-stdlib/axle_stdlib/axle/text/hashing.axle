@@ -185,7 +185,7 @@ fn __rotl64(x : i64, n : i64) : i64 {
  * ── Why a PRF and not a keyed FNV ──────────────────────────────
  * HashDoS resistance is a statement about **collisions** under an
  * unknown key, and a strong finaliser cannot supply it. Under the
- * previous construction the digest was `F(fnv(k0, s) ^ k1)` with `F` a
+ * keyed-FNV construction the digest was `F(fnv(k0, s) ^ k1)` with `F` a
  * bijection, so `hash(s1) == hash(s2)` held exactly when
  * `fnv(k0, s1) == fnv(k0, s2)`: every one of the finaliser's rounds ran
  * *after* the state had already collapsed, and contributed nothing an
@@ -201,10 +201,9 @@ fn __rotl64(x : i64, n : i64) : i64 {
  * 8-byte block and `d = 3` finalisation rounds is the fast variant, and
  * the one Rust's `RandomState` uses.
  *
- * The cost is real and was measured, best-of-12 interleaved runs:
- * `word_freq_topk` +27%, `hashmap_string` +17%, `strmap_intensive` and
- * the integer-keyed `hashset_intensive` control both inside a ±2.5%
- * noise floor. A table that hashes untrusted keys is worth that; a
+ * The cost falls on string-keyed tables, which pay the full keyed round
+ * per lookup; integer keys do not reach this path. A table that hashes
+ * untrusted keys is worth that; a
  * caller that wants the old speed on trusted input has `fnv1aBytes`.
  *
  * @param s    key bytes to hash

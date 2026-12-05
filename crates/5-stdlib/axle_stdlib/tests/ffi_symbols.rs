@@ -273,8 +273,24 @@ fn stdlib_bc_declares_only_mangled_ffi_names() {
     // through `axle_rt_file_open` above — but `fopen` stays declared for a
     // caller that binds `std/ffi/libc/fs` directly.
     const LIBC_STDIO_EXTERNS: &[&str] = &[
-        "fopen", "fclose", "fflush", "fread", "fwrite", "fputs", "fgetc", "ungetc", "fputc",
-        "fseek", "ftell", "feof", "remove", "rename",
+        "fopen",
+        "fclose",
+        "fflush",
+        "fread",
+        "fwrite",
+        "fputs",
+        "fgetc",
+        "ungetc",
+        "fputc",
+        "fseek",
+        "ftell",
+        "feof",
+        "remove",
+        "rename",
+        // The Windows CRT's 64-bit spellings: its plain `fseek` / `ftell` take
+        // and answer a 32-bit `long`, so `std/ffi/libc/fs` binds these there.
+        "_fseeki64",
+        "_ftelli64",
     ];
     // Every entry point of `axle_tls`, resolved at user-program link time
     // like the runtime and libc externs above.

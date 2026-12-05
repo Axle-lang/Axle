@@ -33,8 +33,8 @@
 # std/sys — runtime constants & primitives. Only the
 # primitive-typed natives are auto-imported. The string-returning
 # helpers (osName / osArch / *Separator) stay reachable via
-# `use std::sys::osName` until the AxleString return
-# ABI is aligned with Axle's `string == i8*` representation.
+# `use std::sys::osName`: their AxleString return ABI does not match
+# Axle's `string == i8*` representation, so they are not auto-imported.
 exit             = "std/sys"
 sleep            = "std/sys"
 now              = "std/sys"

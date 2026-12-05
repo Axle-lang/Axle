@@ -254,7 +254,7 @@ Context escapers. `sqlEscapeLiteral` is not a substitute for a prepared statemen
 
 ## `std/text/uuid`
 
-RFC 4122 version 4. Generation draws from the process-wide generator that `std/numeric/random` uses. **It is not for cryptographic tokens.**
+RFC 4122 version 4. Each UUID's 16 bytes come from the OS entropy source; only when it refuses does a clock-seeded SplitMix64 state stand in. **It is an identifier, not a secret: do not use it for tokens.**
 
 | fn | sig | throws |
 |---|---|---|

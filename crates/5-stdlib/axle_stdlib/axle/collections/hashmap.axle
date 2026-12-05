@@ -37,7 +37,7 @@ use std::ffi::runtime::panicMsg;
  * builtin — i32/i64 and user classes inline a double-keyed SplitMix64;
  * string routes to a keyed mix (`hashStringSeeded`). Both pull the
  * 128-bit OS-CSPRNG `@axle_hash_seed_lo/_hi` key (HashDoS-safe).
- * Load factor target 7/8 (hashbrown convention) ; the sum of `len` and
+ * Load factor target 7/8 (hashbrown convention); the sum of `len` and
  * `tombstones` counts toward the trigger so a churning workload
  * doesn't degrade to O(n) probe chains. Rehash grows the capacity
  * (unless live keys fill at most half of it, then it keeps it) and
