@@ -17,9 +17,9 @@ contradicts the code is a bug in one of the two — settle which, fix that one,
 never route around it silently. And a behaviour change updates the page in the
 **same** change; a doc that lies is worse than an absent one.
 
-- @.claude/docs/README.md — the docs tree, and how to enter it.
-- @.claude/docs/overview/philosophy.md — the founding contract, in the words the rest of the tree assumes.
-- @.claude/docs/overview/pipeline.md — the pipeline, so a change is placed before it is written.
+- @docs/internal/README.md — the docs tree, and how to enter it.
+- @docs/internal/overview/philosophy.md — the founding contract, in the words the rest of the tree assumes.
+- @docs/internal/overview/pipeline.md — the pipeline, so a change is placed before it is written.
 - @.claude/rules/CONVENTIONS.md — the constitution: every rule, and what enforces it.
 - The area router: `axle-docs-sema`, `axle-docs-codegen`, `axle-docs-memory`, `axle-docs-stdlib`, `axle-docs-runtime`, `axle-docs-errors`, `axle-docs-language`.
 
@@ -53,8 +53,8 @@ cargo test -p axle_cli --test integration
 cargo test -p axle_cli --test integration -- --ignored   # the whole-corpus sweeps
 ```
 
-- @.claude/docs/overview/watchdogs.md — one gate per invariant, what each holds, and the harness that proves a gate still looks for something.
-- @.claude/docs/overview/doc-integrity.md — the documentation gate: every link, anchor, path and closed-namespace name resolves.
+- @docs/internal/overview/watchdogs.md — one gate per invariant, what each holds, and the harness that proves a gate still looks for something.
+- @docs/internal/overview/doc-integrity.md — the documentation gate: every link, anchor, path and closed-namespace name resolves.
 - `axle-guide-build` — the build, rebuild and release mechanics, and the stale-artifact traps.
 
 ## Where open work goes

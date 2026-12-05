@@ -17,7 +17,7 @@ This folder **is** the ledger. The monolithic file that bore that name has been 
 Alongside, two catalogues that are not task lists:
 [`optimisations.md`](optimisations.md) (the catalogue by **missing fact**: what the compiler could establish and does not, with the prerequisite that blocks each) and [`lsp-roadmap.md`](lsp-roadmap.md) (the LSP scope).
 
-Each thematic file opens with an index table (id, title, severity or cost, area) and groups its entries by category; each entry carries the lines **Where** (verified paths), **Docs** (the `.claude/docs` page to read first), **What blocks**, **Guard** and, depending on the file, **Repro**, **Size**, **Severity** or **Cost**, and **Depends on**. A line `> **To reconfirm:**` marks what no reading of the code has yet confirmed.
+Each thematic file opens with an index table (id, title, severity or cost, area) and groups its entries by category; each entry carries the lines **Where** (verified paths), **Docs** (the `docs/internal` page to read first), **What blocks**, **Guard** and, depending on the file, **Repro**, **Size**, **Severity** or **Cost**, and **Depends on**. A line `> **To reconfirm:**` marks what no reading of the code has yet confirmed.
 
 A workstream in progress has its own file: [`cleanup.md`](cleanup.md) — the simplification of the five core crates (`axle_hir`, `axle_sema`, `axle_sema_kernel`, `axle_codegen`, `axle_codegen_kernel`), with the findings, their batch and their proof.
 

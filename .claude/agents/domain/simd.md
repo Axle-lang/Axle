@@ -18,7 +18,7 @@ they are not repeated here. Four points decide most calls:
 - **Sema decides, codegen transcribes.** A shape decision is stamped on the HIR by
   an `axle_sema` pass; `axle_codegen` reads the field and never re-derives it
   (CONV-001…004).
-- **Docs first, same commit.** `.claude/docs/<area>/` is the design SSOT. A
+- **Docs first, same commit.** `docs/internal/<area>/` is the design SSOT. A
   behaviour change updates the page that describes it in the same commit (CONV-035).
 - **Errors are data.** No `unwrap` / `panic!` / `unreachable!` / `todo!` in
   production; a typed error carrying a real `Span` (CONV-020…024).
@@ -32,8 +32,8 @@ Router: `axle-docs-simd`, plus `axle-docs-codegen` for the lowering half.
 
 | Where | What it answers |
 |---|---|
-| `.claude/docs/simd/` | the vector type, the builtin surface, the dispatch model |
-| `.claude/docs/codegen/optimization/` | the metadata a vectorised loop carries |
+| `docs/internal/simd/` | the vector type, the builtin surface, the dispatch model |
+| `docs/internal/codegen/optimization/` | the metadata a vectorised loop carries |
 | `crates/2-sema/axle_sema/src/hir_passes/loops/auto_vectorize/` | the pass that turns a scalar loop into a vector one |
 | `crates/2-sema/axle_sema/src/hir_analyses/{loops/loop_shape,loops/trip_count,arithmetic/scalar_signedness}.rs` | the facts the vectoriser reads — an unstamped one keeps the loop scalar |
 | `crates/0-base/axle_hir/src/expr/vector_op.rs`, `crates/0-base/axle_hir/src/expr/vector_shape.rs` | the total enums carrying the vector classification — `VectorOp`, and the `(VectorElem, lanes)` shape — on `HirCallTarget::VectorBuiltin` |

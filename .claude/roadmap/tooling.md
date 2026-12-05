@@ -179,7 +179,7 @@ see `lsp-roadmap.md`). A debugger is therefore two stacked workstreams: the emis
 
 **Where**: `crates/3-codegen/axle_codegen/` (debug-info emitter),
 `crates/6-tools/axle_cli/src/cli_args.rs` (`-g`), `editors/vscode/package.json`.
-**Docs**: `.claude/docs/codegen/binary/linker.md` ; [`lsp-roadmap.md`](lsp-roadmap.md).
+**Docs**: `docs/internal/codegen/binary/linker.md` ; [`lsp-roadmap.md`](lsp-roadmap.md).
 **Size**: L (DWARF), M (DAP). **Depends on**: §9 (`--no-strip`), §X15 (absolute paths in
 the DWARF break reproducibility).
 
@@ -206,7 +206,7 @@ settle:
 
 **Where**: `crates/3-codegen/axle_codegen/src/target.rs` (`TargetSpec`),
 `crates/4-runtime/axle_runtime/src/concurrency/stack/switch/`, `web/apps/`.
-**Docs**: `.claude/docs/overview/ports.md` (the target mechanism).
+**Docs**: `docs/internal/overview/ports.md` (the target mechanism).
 **Size**: L. **Depends on**: §204 (the same target boundary for the blobs), §88.
 
 **What blocks**: the server-or-browser decision, which decides whether the wasm target is a
@@ -220,7 +220,7 @@ of named diagnostics, not a link failure.
 
 ### §335 — The docs are neither embedded in the compiler, nor versioned, nor served as `.md` to agents 🟡
 
-`docs/src/` is the source, rendered by `web/apps/docs` (`web/tools/gen-docs.ts` regenerates it at
+`docs/public/` is the source, rendered by `web/apps/docs` (`web/tools/gen-docs.ts` regenerates it at
 `prebuild`). Nothing puts it in the binary, nothing keeps a version of it per release, and an agent
 without access to the site has only the repository. Three requests, one same gap:
 
@@ -233,17 +233,17 @@ The embedded form resolves the other two for an agent, and §X11 (`docs.concept`
 facade. The trap is the one of §210 and §255: an embedded doc that does not state its version is
 an artifact that does not state its age.
 
-**Where**: `crates/6-tools/axle_cli/src/cli_args.rs` (subcommand), `docs/src/`,
+**Where**: `crates/6-tools/axle_cli/src/cli_args.rs` (subcommand), `docs/public/`,
 `web/tools/gen-docs.ts`, `crates/6-tools/axle_stdlib_drift/` (the fingerprint to reuse).
-**Docs**: `.claude/docs/overview/doc-integrity.md` ; `docs/src/toolchain/cli.md`.
+**Docs**: `docs/internal/overview/doc-integrity.md` ; `docs/public/toolchain/cli.md`.
 **Size**: M (embedded), M (versioned). **Depends on**: §X14, §X11, §X2 (the version header).
 
 **What blocks**: the size added to the binary and whether the pages are compressed; and that the
 embedded ` ```axle ` blocks are kept by the `doc_blocks` gate, so the shipped copy is a copy
 that compiles.
 
-**Guard**: `axle docs` renders, for each page of `docs/src/`, the text of that page and the
-binary's version; a build whose embedded doc differs from `docs/src/` fails.
+**Guard**: `axle docs` renders, for each page of `docs/public/`, the text of that page and the
+binary's version; a build whose embedded doc differs from `docs/public/` fails.
 
 ### §336 — A Windows host must install the system linker by hand (CRT, SDK) 🟡
 
@@ -256,7 +256,7 @@ repository mentions `msvc-kit` nowhere: it is a lead, not a dependency.
 
 **Where**: `crates/3-codegen/axle_codegen/src/binary/linker.rs` and `binary/linker/argv.rs`
 (the link line and its `/LIBPATH:`), `SETUP-WINDOWS.md`.
-**Docs**: `.claude/docs/codegen/binary/linker.md`.
+**Docs**: `docs/internal/codegen/binary/linker.md`.
 **Size**: M. **Depends on**: §25 (the same toolchain probe), §X18 (pin the version).
 
 **What blocks**: a third-party download that the compiler must not perform without the user
@@ -285,7 +285,7 @@ turns the site build red.
 Announced for after production and absent from [`features.md`](features.md): a Rust-style macro system;
 user-defined annotations (Java/TS); writing inline LLVM IR, read and injected by codegen; Ada-style
 numeric ranges with a proof required at compile time; a dynamic runtime that imports `.axle` files
-at run time. Two others have a trace: the GPU (specified, no code, `.claude/docs/gpu/`) and
+at run time. Two others have a trace: the GPU (specified, no code, `docs/internal/gpu/`) and
 native JSON (`JsonValue` awaits dynamic allocation and generics, see
 `features.md`).
 
@@ -293,12 +293,12 @@ No detailed entry here: these are language changes, which belong to `features.md
 specification (`@planner`) before any line of Rust. This entry only keeps the list until each
 has its own.
 
-**Where**: [`features.md`](features.md) ; `.claude/docs/gpu/`.
-**Docs**: `.claude/docs/language.md`.
+**Where**: [`features.md`](features.md) ; `docs/internal/gpu/`.
+**Docs**: `docs/internal/language.md`.
 **Size**: L each. **Depends on**: phase 4 of §332 for what touches the CLI.
 
 **What blocks**: a specification per subject. Numeric ranges additionally require a sema proof (the
-bounds analyses of `.claude/docs/sema/analyses/lowering-stamps/bounds-and-length.md` are the starting point), inline IR a contract with the optimiser.
+bounds analyses of `docs/internal/sema/analyses/lowering-stamps/bounds-and-length.md` are the starting point), inline IR a contract with the optimiser.
 
 **Guard**: none; each subject gets its own when it leaves this list.
 
@@ -326,7 +326,7 @@ measured under this flag.
 
 **Where**: `crates/6-tools/axle_cli/src/pipeline/emit.rs` (`EmitKind::unreached_bodies`),
 `crates/6-tools/axle_cli/tests/integration/bench_ir_floor.rs`.
-**Docs**: `.claude/docs/sema/transforms/reach.md`.
+**Docs**: `docs/internal/sema/transforms/reach.md`.
 
 **Guard**: an IR test that reads the pruned module of a program with a dead function and finds
 only a declaration there.
@@ -360,7 +360,7 @@ catalogue), one for `synchronized` on a struct, and a test of the E0292 text bui
 other than the host.
 
 **Where**: `crates/2-sema/axle_sema/src/error/msg/{unsupported,async_rules,simd}.rs`,
-`.claude/docs/errors/catalogue.md`, `.claude/docs/errors/codes/`.
+`docs/internal/errors/catalogue.md`, `docs/internal/errors/codes/`.
 **Size**: S.
 
 ### 23.1. Leftover runner volumes — the VPS disk fills up 🟠
@@ -454,7 +454,7 @@ measure before optimising it.
 **Finding (verified)**: no `axle test` subcommand exists; `run_under_watchdog` (`crates/6-tools/axle_cli/tests/integration/run.rs`) serves only the repository's test harness, not a user.
 
 **Where**: `crates/6-tools/axle_cli/src/commands/` (new subcommand), `crates/6-tools/axle_cli/tests/integration/run.rs` (runner to generalise).
-**Docs**: `docs/src/toolchain/cli.md` ; `.claude/docs/overview/watchdogs.md`.
+**Docs**: `docs/public/toolchain/cli.md` ; `docs/internal/overview/watchdogs.md`.
 **Size**: M.
 **First step**: `axle test` that runs each `tests/*.axle` in a process, through convention (b), and renders the exit code of §X4.
 
@@ -474,7 +474,7 @@ who has nothing.
 
 **Where**: `crates/6-tools/axle_cli/src/cli_args.rs` (the subcommand enumeration),
 `crates/6-tools/axle_cli/src/commands/` (one file per subcommand).
-**Docs**: `docs/src/toolchain/cli.md` (subcommand reference).
+**Docs**: `docs/public/toolchain/cli.md` (subcommand reference).
 **Guard**: an `axle test` subcommand that runs a test file and renders the
 verdict by name; a test whose failure must be red without the discovery.
 **Size**: S for (b), L for (a). **Depends on**: §X8 (settle the form and
@@ -499,7 +499,7 @@ sample exercises Mach-O instead of only compiling it.
 > `ci.yml`) has not been read in full.
 
 **Where**: `.github/workflows/ci.yml` (`test` job), `.gitlab/ci/` (the GitLab CI).
-**Docs**: `.claude/docs/codegen/binary/linker.md`.
+**Docs**: `docs/internal/codegen/binary/linker.md`.
 **Guard**: a `compile_pass` sample whose execution on macOS and Windows is
 compared to the Linux result; red if any of the three diverges.
 **Size**: M. **Depends on**: §25, §57.
@@ -568,7 +568,7 @@ enough to hijack it.
 **Finding (not searched)**: the presence of a network seam in `std/net` has not been verified; to reconfirm before any estimate.
 
 **Where**: `crates/5-stdlib/axle_stdlib/axle/` (`std/net`), `crates/4-runtime/` for the connect.
-**Docs**: `.claude/docs/stdlib/` ; `docs/src/recipes/` (network).
+**Docs**: `docs/internal/stdlib/` ; `docs/public/recipes/` (network).
 **Size**: L.
 **First step**: to define after reconfirming the `connect` seam.
 
@@ -595,7 +595,7 @@ drops by more than N points relative to the reference.
 **Finding (to reconfirm)**: no agent evaluation suite has been searched for in the repository; the task schema remains to be written.
 
 **Where**: `tests/` (future task directory), `crates/7-dev/axle_mcp/tests/tools.rs` (tool reference).
-**Docs**: `.claude/docs/overview/watchdogs.md`.
+**Docs**: `docs/internal/overview/watchdogs.md`.
 **Size**: L.
 **First step**: ten tasks with a green reference solution, without ablation.
 
@@ -648,7 +648,7 @@ input order.
 
 **Where**: `crates/2-sema/axle_sema/src/` (`const_fold`, `escape::collector`),
 `crates/0-base/axle_hir/` (AST↔HIR round trip, HIR→IR emission).
-**Docs**: `.claude/docs/sema/README.md`, `.claude/docs/codegen/README.md`.
+**Docs**: `docs/internal/sema/README.md`, `docs/internal/codegen/README.md`.
 **Guard**: each property is a test that fails on a permuted input or a
 non-idempotent `const_fold`; today `proptest` appears in no `Cargo.toml`.
 **Size**: M (infrastructure) + one target per property.
@@ -667,7 +667,7 @@ Tripwire for refactors that silently change user-visible output.
 **Where**: `crates/6-tools/axle_lsp/` (hover / completion responses),
 `crates/2-sema/axle_sema/src/error/` (ariadne output per code),
 `tests/samples/compile_pass/try_catch_basic.axle` (IR).
-**Docs**: `.claude/docs/lsp/README.md`, `.claude/docs/errors/README.md`.
+**Docs**: `docs/internal/lsp/README.md`, `docs/internal/errors/README.md`.
 **Guard**: one snapshot per E0xxx code that breaks when the text changes without
 an update; today `insta` appears in no `Cargo.toml`.
 **Size**: M. **Depends on**: §7 (the LSP responses will change with the memoised
@@ -689,7 +689,7 @@ than off a number written here, which would rot.
 **Where**: `tools/watchdogs/test_watchdogs.sh`, `tools/watchdogs/fixtures/` (one folder
 per gate), `crates/7-dev/axle_internal_lint/` (the passes that replace the
 text scanners).
-**Docs**: `.claude/docs/overview/watchdogs.md` (§ "Limits / Uncabled").
+**Docs**: `docs/internal/overview/watchdogs.md` (§ "Limits / Uncabled").
 **Guard**: for each uncovered gate, a `bad/` `good/` pair wired into
 `test_watchdogs.sh`, whose `bad/` plants a pattern that the gate did not see
 yet. `check_platform_cross.sh` has its fixtures folder under a
@@ -754,7 +754,7 @@ E0xxx and its samples.
 `set_discharged_faults`), `crates/0-base/axle_hir/src/pattern.rs`
 (`HirPattern::Unsupported`), `crates/2-sema/axle_hir_facts/src/cfg/unwind.rs`
 (`node_unwind_cleanups`).
-**Docs**: `.claude/docs/sema/README.md`, `.claude/docs/memory/README.md`.
+**Docs**: `docs/internal/sema/README.md`, `docs/internal/memory/README.md`.
 **Guard**: a test of `inline_trivial` or generic instantiation on a copied `await`,
 which requires its cleanups to survive the cloning; red on a
 keyed table that loses the entry.
@@ -896,7 +896,7 @@ fix, and there are three routes:
 `test_a_thread_that_is_no_worker_boots_as_carrier_zero`, which freezes the defective behaviour
 for a non-worker thread), `crates/4-runtime/axle_runtime/src/test_support.rs`
 (`stay_outside_the_pool`).
-**Docs**: `.claude/docs/concurrency/README.md`, `.claude/docs/concurrency/thread-world.md`.
+**Docs**: `docs/internal/concurrency/README.md`, `docs/internal/concurrency/thread-world.md`.
 **Size**: M. **Depends on**: none.
 
 **Guard**: a test of the registry that boots the pool from an unmarked thread, lets it
@@ -955,7 +955,7 @@ labelled `"kind": "static_fact" | "empirical_estimate"`:
 **Finding (verified)**: the allocation counters exist (`crates/4-runtime/axle_runtime/src/mem/stats/alloc_stats.rs`, `--alloc-stats`); `axle bench --baseline` already renders a bootstrap interval and « not significant » (`crates/6-tools/axle_bench/src/resample.rs`, `consts.rs`). The static tier facts are stamped (`hir_analyses`).
 
 **Where**: `crates/7-dev/axle_mcp/src/tools/` (tool), `crates/6-tools/axle_bench/src/`.
-**Docs**: `.claude/docs/memory/` ; `.claude/docs/overview/introspection.md`.
+**Docs**: `docs/internal/memory/` ; `docs/internal/overview/introspection.md`.
 **Size**: M.
 **First step**: expose the single static fact « storage tier » per symbol, without measurement.
 
@@ -1039,7 +1039,7 @@ a missing one: the runner reports it as a language-speed reading).
 **Where**: `tests/bench/<catégorie>/<nom>/` (none of the eight names exists; only
 `tests/bench/euler/euler10_sum_primes_sieve` and `euler27_quadratic_primes` come close),
 `crates/6-tools/axle_bench/`.
-**Docs**: `docs/src/toolchain/cli.md` (§ `bench`), `crates/6-tools/axle_bench/README.md`.
+**Docs**: `docs/public/toolchain/cli.md` (§ `bench`), `crates/6-tools/axle_bench/README.md`.
 **Guard**: to write — the runner refuses a triplet whose outputs diverge between
 the three languages; a fabricated triplet that diverges must be rejected.
 **Size**: M per triplet. **Depends on**: §18.5 (the ratchet reads these references).
@@ -1059,7 +1059,7 @@ tables from `web/bench-input/`. Still absent:
 
 **Where**: `web/apps/landing/src/routes/benchmarks/` (`+page.svelte`),
 `web/bench-input/` (the JSON that CI produces).
-**Docs**: `docs/src/toolchain/cli.md` (§ `bench`).
+**Docs**: `docs/public/toolchain/cli.md` (§ `bench`).
 **Guard**: to write — the page renders a methodology section and a hardware header
 for each JSON of `web/bench-input/`; today `flamegraph`, `methodology` and
 `hardware` appear in no file of the route.
@@ -1145,7 +1145,7 @@ differential mode (§X12, §42).
 
 **Where**: `crates/7-dev/axle_mcp/src/tools/mod.rs`, `crates/6-tools/axle_cli/src/profile_dump.rs`,
 `crates/6-tools/axle_bench/src/profile/mod.rs`.
-**Docs**: `.claude/docs/overview/introspection.md` ; `.claude/docs/overview/profiler.md` (« Agents »).
+**Docs**: `docs/internal/overview/introspection.md` ; `docs/internal/overview/profiler.md` (« Agents »).
 **Size**: M. **Depends on**: §X1, §93.
 
 **What blocks**: where the folding lives. Moving it out of `axle_cli` into
@@ -1175,7 +1175,7 @@ blind spots, of which only one is measured:
    go through `emit_body` and count as a call?
 
 **Where**: `crates/4-runtime/axle_runtime/src/profile/`, `crates/3-codegen/axle_codegen/src/hir_codegen/functions/emit_body.rs`.
-**Docs**: `.claude/docs/overview/profiler.md` (Limits).
+**Docs**: `docs/internal/overview/profiler.md` (Limits).
 **Size**: S to establish 2 and 4, M for 1.
 **What blocks**: 1 waits for §42; 2 and 4 only need a reading of the IR.
 **Guard**: for 1, the report prints the floor (« n bytes allocated inside the
@@ -1191,7 +1191,7 @@ hardware counters are collected nowhere (§9 « Compiler observability »).
 
 **Where**: `crates/6-tools/axle_bench/src/profile/windows.rs`,
 `crates/6-tools/axle_bench/src/profile/mod.rs`.
-**Docs**: `docs/src/toolchain/cli.md` ; `.claude/docs/overview/profiler.md`.
+**Docs**: `docs/public/toolchain/cli.md` ; `docs/internal/overview/profiler.md`.
 **Size**: M. **Depends on**: none (the Windows supervisor can now ask for a stop through a named event).
 **What blocks**: `blondie` exposes no stop; the session would have to be stopped
 from the supervisor, or the crate replaced.
@@ -1213,7 +1213,7 @@ extended profiler (sites, series and peak, execution counters, stack), joined by
 
 **Where**: `crates/2-sema/axle_sema/src/hir_analyses/`, `crates/4-runtime/axle_runtime/src/profile/`,
 `crates/7-dev/axle_mcp/src/tools/`, `crates/6-tools/axle_cli/src/profile_dump.rs`.
-**Docs**: `.claude/audit/proposals/resource-audit/README.md` ; `.claude/docs/overview/profiler.md`.
+**Docs**: `.claude/audit/proposals/resource-audit/README.md` ; `docs/internal/overview/profiler.md`.
 **Size**: L (eight phases, deliverable only one by one).
 **First step**: P0 — close §42: a measurement that lies poisons the oracle.
 
@@ -1252,7 +1252,7 @@ move for all analyses, since the `Report` is already JSON.
 **Finding (verified)**: the registry exists only on the MCP side — `crates/7-dev/axle_mcp/src/tools/mod.rs` holds the `tools/list` catalogue (schemas written by hand in `json!`) and the `tools/call` dispatch. The CLI has no machine facade (§93) nor generic subcommand: a tool is written twice as soon as a CLI facade is added.
 
 **Where**: `crates/7-dev/axle_mcp/src/tools/mod.rs`, `crates/7-dev/axle_mcp/src/tools/handlers/mod.rs`, `crates/6-tools/axle_cli/src/commands/`.
-**Docs**: `.claude/docs/overview/introspection.md` ; `crates/7-dev/axle_mcp/README.md`.
+**Docs**: `docs/internal/overview/introspection.md` ; `crates/7-dev/axle_mcp/README.md`.
 **Size**: M.
 **First step**: extract a serialisable `Report` type (serde) for a single existing tool (`axle_check`), which the MCP and the CLI project from the same call.
 
@@ -1280,7 +1280,7 @@ from the MCP envelope to every format the toolchain emits.
 **Finding (verified)**: the source fingerprint exists (`axle_stdlib_drift::fingerprint`, consumed by `crates/6-tools/axle_cli/src/stdlib_guard.rs`), but the MCP envelope (§92) publishes none; `bench` and the JSON diagnostics have no version header.
 
 **Where**: `crates/7-dev/axle_mcp/src/tools/mod.rs` (envelope), `crates/6-tools/axle_stdlib_drift/` (fingerprint).
-**Docs**: `.claude/docs/overview/watchdogs.md` ; `crates/7-dev/axle_mcp/README.md`.
+**Docs**: `docs/internal/overview/watchdogs.md` ; `crates/7-dev/axle_mcp/README.md`.
 **Size**: S for the MCP envelope, M for all facades.
 **First step**: add `stdlib_fingerprint` to the MCP envelope, read from `axle_stdlib_drift::fingerprint`.
 
@@ -1301,9 +1301,9 @@ a model trained on old docs will do the same without any server at all.
 Tools: `api.search`, `api.signature`, `docs.concept`, `error.explain(E…)` (the
 catalogue of codes exists), and `idiom.from(rust | cpp | ts, pattern)`.
 
-**Finding (verified)**: no `api.*`, `docs.*`, `error.explain` or `idiom.*` tool exists in `crates/7-dev/axle_mcp/src/tools/`; the tools are all named `axle_*`. The error catalogue exists (`.claude/docs/errors/README.md`, `ErrorCode::stable_id`).
+**Finding (verified)**: no `api.*`, `docs.*`, `error.explain` or `idiom.*` tool exists in `crates/7-dev/axle_mcp/src/tools/`; the tools are all named `axle_*`. The error catalogue exists (`docs/internal/errors/README.md`, `ErrorCode::stable_id`).
 
-**Where**: `crates/7-dev/axle_mcp/src/tools/` (new families), `.claude/docs/errors/README.md` (source of `error.explain`).
+**Where**: `crates/7-dev/axle_mcp/src/tools/` (new families), `docs/internal/errors/README.md` (source of `error.explain`).
 **Docs**: `crates/7-dev/axle_mcp/README.md`.
 **Size**: M for `error.explain` alone, L for the whole family.
 **First step**: `error.explain(E…)` that serves the catalogue text by `stable_id`.
@@ -1357,7 +1357,7 @@ and builds on it. Provenance and promotion by a human break this loop.
 **Finding (verified)**: no `notes_stale`, `docs_draft` or `docs_promote` tool exists; `axle_doccheck` keeps paths, not symbols.
 
 **Where**: `crates/7-dev/axle_doccheck/`, `crates/7-dev/axle_mcp/src/tools/`.
-**Docs**: `.claude/docs/overview/doc-integrity.md`.
+**Docs**: `docs/internal/overview/doc-integrity.md`.
 **Size**: L.
 **First step**: `notes_stale` on a single note anchored to a symbol, without generation.
 
@@ -1389,7 +1389,7 @@ it is the public boundary that carries the contracts.
 **Finding (verified)**: the surface is written `: R ! E1, E2` (the parser reads `Token::Not` in `crates/1-frontend/axle_parser/src/declarations/functions.rs`); there is no `throws` keyword, the word only serves as an internal field name. The form proposed above is therefore a **new keyword**: to be settled against `! E`. The `may_throw` set is computed by sema (`crates/2-sema/axle_sema/src/hir_analyses/effects/may_throw.rs`).
 
 **Where**: `crates/1-frontend/axle_parser/src/declarations/functions.rs`, `crates/2-sema/axle_sema/src/hir_analyses/effects/may_throw.rs`.
-**Docs**: `.claude/docs/language/` ; `.claude/docs/errors/README.md`.
+**Docs**: `docs/internal/language/` ; `docs/internal/errors/README.md`.
 **Size**: M.
 **First step**: check that a `pub` function does not declare fewer than its `may_throw`.
 
@@ -1418,7 +1418,7 @@ exact) does the selection work, the LLM only does what it alone knows how to do.
 **Finding (verified)**: no `view_expanded` nor `context_pack` exists; the LSP hover carries part of the summary (`crates/6-tools/axle_lsp/`).
 
 **Where**: `crates/7-dev/axle_mcp/src/tools/`, `crates/6-tools/axle_lsp/src/`.
-**Docs**: `.claude/docs/lsp/` ; `.claude/docs/overview/introspection.md`.
+**Docs**: `docs/internal/lsp/` ; `docs/internal/overview/introspection.md`.
 **Size**: M for `view_expanded`, L for `context_pack`.
 **First step**: `view_expanded` of a function with its effects and its tier, without budget.
 
@@ -1444,7 +1444,7 @@ fixpoint (§16.2 makes it a tested property).
 **Finding (verified)**: no per-parameter summary nor argument provenance exists; the only interprocedural computation present is `may_throw` (`crates/2-sema/axle_sema/src/hir_analyses/effects/may_throw.rs`), which only propagates a set.
 
 **Where**: `crates/2-sema/axle_sema/src/hir_analyses/effects/` (prior fixpoint), a future analysis module.
-**Docs**: `.claude/docs/sema/analyses/` (lowering-stamps, effects).
+**Docs**: `docs/internal/sema/analyses/` (lowering-stamps, effects).
 **Size**: L.
 **First step**: summarise a single fact (« the parameter is passed on to a callee ») on the strongly connected components, without exposing it.
 
@@ -1540,7 +1540,7 @@ loop that accepts a 2 % improvement within the noise does a random walk.
 **Finding (verified)**: `axle bench --baseline` renders the bootstrap interval and « not significant » (`crates/6-tools/axle_bench/src/resample.rs`); `axle profile` exists (`crates/6-tools/axle_bench/README.md`). The hardware counters are not wired up.
 
 **Where**: `crates/6-tools/axle_bench/src/`, `crates/6-tools/axle_cli/src/commands/`.
-**Docs**: `.claude/docs/overview/introspection.md` ; `docs/src/recipes/` (profiling).
+**Docs**: `docs/internal/overview/introspection.md` ; `docs/public/recipes/` (profiling).
 **Size**: L.
 **First step**: a hot-fields detector on a single struct, weighted by `axle profile`.
 
@@ -1578,7 +1578,7 @@ mechanism to decide (reserved code, or status in the machine output).
 **Finding (verified)**: `crates/6-tools/axle_cli/src/commands/run.rs` (`exit_code_of`) returns the program's code or `1` on signal; no code table for `axle build` was found. The `1` of the inconsistent toolchain remains to be reconfirmed.
 
 **Where**: `crates/6-tools/axle_cli/src/commands/run.rs`, `crates/6-tools/axle_cli/src/stdlib_guard.rs`, `crates/6-tools/axle_cli/src/main.rs`.
-**Docs**: `docs/src/toolchain/cli.md` (user surface) ; `.claude/docs/overview/introspection.md`.
+**Docs**: `docs/public/toolchain/cli.md` (user surface) ; `docs/internal/overview/introspection.md`.
 **Size**: S.
 **First step**: an `enum ExitKind` with five variants in `axle_cli`, used by the only exit function.
 
@@ -1607,7 +1607,7 @@ today splits Rust and Markdown.
 **Finding (to reconfirm)**: findery is a tool external to the repository; no `expand` tool was seen in `axle_mcp`. What lives on the Axle side is limited to the `axle_*` tools.
 
 **Where**: `crates/7-dev/axle_mcp/src/tools/` (machine output of the symbols, to create).
-**Docs**: `.claude/docs/overview/introspection.md`.
+**Docs**: `docs/internal/overview/introspection.md`.
 **Size**: M.
 **First step**: a JSON output of a file's symbols, without search.
 
@@ -1647,7 +1647,7 @@ Tools: `arch_check`, `arch_score`, `arch_scenario`, `arch_diff`, `arch_render`
 **Finding (to reconfirm)**: no `todo()` of type « never » was looked for in the language; Rust's `todo!` are banned from production code (CONV-023), which is not the same thing.
 
 **Where**: `crates/1-frontend/axle_parser/`, `crates/2-sema/axle_sema/`.
-**Docs**: `.claude/docs/language/` ; `.claude/docs/sema/`.
+**Docs**: `docs/internal/language/` ; `docs/internal/sema/`.
 **Size**: M.
 **First step**: a `todo()` expression accepted by the parser and typed « never ».
 
@@ -1691,7 +1691,7 @@ proposed by the LLM — this is where it is better than the compiler).
 **Finding (verified)**: no design detector exists; `axle_doccheck` and `axle_internal_lint` are conformity guards, not design detectors.
 
 **Where**: future analysis crate under `crates/7-dev/` (no location chosen).
-**Docs**: `.claude/docs/overview/crate-layout.md` (where to place a new crate).
+**Docs**: `docs/internal/overview/crate-layout.md` (where to place a new crate).
 **Size**: L, one detector at a time: S.
 **First step**: a single detector (« dead parameter ») on the summaries of §X25.
 
@@ -1738,7 +1738,7 @@ Tools: `design_findings(scope, since?)`, `design_simulate`, `design_apply`,
 **Finding (verified)**: no `design_findings` / `design_simulate` loop exists; the query overlay depends on §X3 (Salsa not built).
 
 **Where**: future tool of the registry `crates/7-dev/axle_mcp/src/tools/`.
-**Docs**: `.claude/docs/overview/introspection.md`.
+**Docs**: `docs/internal/overview/introspection.md`.
 **Size**: L.
 **First step**: `design_reject` alone, with memory anchored to the symbol's fingerprint.
 
@@ -1762,7 +1762,7 @@ designate the HIR transformation that would pay off most.
 **Finding (to reconfirm)**: no aggregated report exists; the aggregation depends on §X28.
 
 **Where**: `tests/samples/`, `tests/bench/`, `crates/6-tools/axle_bench/src/`.
-**Docs**: `.claude/docs/overview/watchdogs.md`.
+**Docs**: `docs/internal/overview/watchdogs.md`.
 **Size**: S after §X28.
 **First step**: count, over `tests/samples/`, the types with unordered fields.
 
@@ -1782,7 +1782,7 @@ on a lagging binary are eight false verdicts confirming each other.
 **Finding (to reconfirm)**: no partitioning of the call graph exists; the MCP server serves the release binary (§210).
 
 **Where**: `crates/7-dev/axle_mcp/src/tools/` (future partition tool).
-**Docs**: `.claude/docs/overview/introspection.md`.
+**Docs**: `docs/internal/overview/introspection.md`.
 **Size**: L.
 **First step**: partition a single module (strongly connected) and render it as JSON.
 
@@ -1805,7 +1805,7 @@ Source: [`../audit/proposals/agent-tooling/AXLE_MCP_SERVER_FEATURE_SPEC_2026-06-
 
 **Where**: `crates/7-dev/axle_mcp/src/tools/health.rs` (consumer),
 `crates/6-tools/axle_stdlib_drift/src/lib.rs` (the building block, `fingerprint` included via `#[path]`).
-**Docs**: `.claude/docs/overview/introspection.md`.
+**Docs**: `docs/internal/overview/introspection.md`.
 **Size**: M. **Depends on**: §X11, §X2.
 
 ### 93. No machine output on the CLI
@@ -1841,7 +1841,7 @@ that lies in silence.
 **Where**: `crates/7-dev/axle_mcp/src/tools/health.rs` (`REBUILD_COMMAND`,
 `source_drift` and the `Degraded` verdict), `crates/6-tools/axle_cli/src/stdlib_guard.rs`
 (the equivalent refusal of the CLI).
-**Docs**: `.claude/docs/overview/introspection.md`.
+**Docs**: `docs/internal/overview/introspection.md`.
 **Guard**: a test that fabricates an `axle-mcp` binary lagging behind HEAD and
 requires that the analysis tools refuse, not only `axle_doctor` which goes to
 `Degraded`; red today, since `health.rs` compares only the stdlib source.
@@ -1874,7 +1874,7 @@ each family recoded twice, and two answers that stop agreeing.
 
 **Where**: `crates/7-dev/axle_mcp/src/tools/mod.rs` (registry of MCP tools),
 `crates/6-tools/axle_cli/src/cli_args.rs` (subcommands).
-**Docs**: `.claude/docs/overview/introspection.md`.
+**Docs**: `docs/internal/overview/introspection.md`.
 **Guard**: to write after the trade-off — a test that fails when one family
 exists in both surfaces.
 **Size**: S for the trade-off, L for the port. **Depends on**: §X1, §X11.
@@ -1933,7 +1933,7 @@ if the optional passes are switched off, replaces **the whole** table with
 `TransformsToggle::floor()`. The floor keeps every `Lower`-tier transformation, and
 three of them (`CtorInline`, `FactoryInline`, `SelfTailCall`) are in the list
 `SPAN_REWRITING` that `for_lsp()` disables because the editor's position index cannot
-follow them. The page `.claude/docs/sema/pipeline/config.md` says that the editor at the
+follow them. The page `docs/internal/sema/pipeline/config.md` says that the editor at the
 floor "drops both sets"; the code does the opposite for those three.
 
 Latent: `axle_lsp` never switches off the optional passes. On the day an editor option
@@ -1969,7 +1969,7 @@ other gaps:
   text. **Repro**: a file whose declaration fails before sema returns a HIR.
 
 **Where**: `crates/6-tools/axle_lsp/src/semantic_tokens/` (`mod.rs`, `lexical.rs`, `legend.rs`).
-**Docs**: `.claude/docs/lsp/semantic-tokens.md`.
+**Docs**: `docs/internal/lsp/semantic-tokens.md`.
 **Guard**: for the last point, a test that requests the tokens of a document without analysis
 and expects its keywords. **Size**: M.
 
@@ -1990,7 +1990,7 @@ profiles; the schedule gap (§7: 1-2 weeks, §15.2: multi-week).
 **Finding (verified)**: no Salsa layer exists in the code; the only trace is `.claude/roadmap/lsp-roadmap.md` ("P0 — Phase 5: Salsa incremental layer", not built).
 
 **Where**: `crates/6-tools/axle_lsp/`, future batch module under `crates/6-tools/axle_cli/`.
-**Docs**: `.claude/docs/lsp/`; `.claude/audit/proposals/build-and-testing/INCREMENTAL_BUILD_18_05_2026.md` (design §15.2).
+**Docs**: `docs/internal/lsp/`; `.claude/audit/proposals/build-and-testing/INCREMENTAL_BUILD_18_05_2026.md` (design §15.2).
 **Size**: decision S (write the ADR), implementation L.
 **First step**: a decision page by `@arch` comparing the two specifications, without code.
 
@@ -2011,7 +2011,7 @@ characters. Probable cause: by default, LSP positions are in
 **Finding (verified)**: the UTF-16 column ↔ byte conversion exists (`crates/0-base/axle_diagnostics/src/source.rs`, `column_utf16_to_bytes` / `span_to_lsp_range`); the shift of semantic tokens has not been reproduced, **to reconfirm**.
 
 **Where**: `crates/6-tools/axle_lsp/src/conversions.rs`, `crates/0-base/axle_diagnostics/src/source.rs`.
-**Docs**: `.claude/docs/lsp/`; `.claude/roadmap/lsp-roadmap.md`.
+**Docs**: `docs/internal/lsp/`; `.claude/roadmap/lsp-roadmap.md`.
 **Size**: S.
 **First step**: reproduce the shift on a line with `é` before any change.
 
@@ -2031,7 +2031,7 @@ remaining ancillary items are listed in
 **Where**: `crates/6-tools/axle_lsp/src/analysis.rs` (`analyze_once`, which reruns
 the pipeline from start to finish), `crates/6-tools/axle_lsp/src/dispatch.rs` (the
 document store that receives each `didChange`).
-**Docs**: `.claude/docs/lsp/README.md` (§ "Limits / Uncabled").
+**Docs**: `docs/internal/lsp/README.md` (§ "Limits / Uncabled").
 **Guard**: to write — a re-analysis test that counts the passes rerun after
 a `didChange` on a file of more than 1 kLOC; red as long as `analyze_once`
 rebuilds everything, green once the queries are memoised.
@@ -2131,8 +2131,8 @@ Three things to check on a clean machine (Windows Sandbox), in this order:
 **Where**: `crates/6-tools/axle_toolchain/src/fetch.rs`,
 `crates/6-tools/axle_cli/src/commands/toolchain/install.rs`,
 `packaging/windows/axle.wxs.in`.
-**Docs**: `.claude/docs/codegen/binary/system-libs.md`,
-`docs/src/getting-started/install.md`.
+**Docs**: `docs/internal/codegen/binary/system-libs.md`,
+`docs/public/getting-started/install.md`.
 
 **Guard**: the repro sequence ends with "Link probe ok". To automate on the day
 a CI job installs a package and compiles with it.
@@ -2201,10 +2201,10 @@ edge  = { git = "…", branch = "main" }
   (`origin` = the fork, `upstream` = the original) and switches the manifest to it.
 - **Storage**: one global cache per user, one checkout per commit.
 
-**Finding (verified)**: dependencies are by path only (`docs/src/toolchain/manifest.md`, `path` key required); no `axle.lock` nor git source resolution exists. `axle new --workspace` exists (`crates/6-tools/axle_cli/src/commands/new.rs`), so the scaffolded root is a starting point, and its reader is still to be decided.
+**Finding (verified)**: dependencies are by path only (`docs/public/toolchain/manifest.md`, `path` key required); no `axle.lock` nor git source resolution exists. `axle new --workspace` exists (`crates/6-tools/axle_cli/src/commands/new.rs`), so the scaffolded root is a starting point, and its reader is still to be decided.
 
 **Where**: `crates/6-tools/axle_project/src/` (project model and `axle.toml`), `crates/6-tools/axle_cli/src/commands/new.rs`.
-**Docs**: `docs/src/toolchain/manifest.md`; `.claude/docs/overview/crate-layout.md`.
+**Docs**: `docs/public/toolchain/manifest.md`; `docs/internal/overview/crate-layout.md`.
 **Size**: L.
 **First step**: write the contract of `axle.lock` (TOML text, without network resolution) and have `axle_project` read it.
 
@@ -2252,7 +2252,7 @@ is whether the two FFI surfaces should share one.
 `crates/5-stdlib/axle_stdlib/axle/ffi/libc/fs.axle`,
 `crates/4-runtime/axle_runtime/axle/console.axle`,
 `crates/7-dev/axle_internal_lint/src/passes/single_libc_binding.rs` (`CANONICAL_TREE`).
-**Docs**: `crates/5-stdlib/axle_stdlib/axle/ffi/README.md`, `docs/src/interop/ffi.md`.
+**Docs**: `crates/5-stdlib/axle_stdlib/axle/ffi/README.md`, `docs/public/interop/ffi.md`.
 **Guard**: the fixture in `tests/passes.rs` that must reject a second binding of
 `fflush` outside `std/ffi`, and the one that must accept the canonical binding alone.
 **Size**: S. **Depends on**: none.
@@ -2279,7 +2279,7 @@ it, the CLI has no guard on its link line.
 
 **Where**: `crates/4-runtime/axle_runtime/src/concurrency/stack/switch/mod.rs`,
 `crates/3-codegen/axle_codegen/src/binary/linker/argv.rs` (link line).
-**Docs**: `.claude/docs/runtime/modules/concurrency.md` ("What the switch does not carry").
+**Docs**: `docs/internal/runtime/modules/concurrency.md` ("What the switch does not carry").
 **Size**: S for the gate (a), M for the probe (b). **Depends on**: §194.
 
 **Repro**: link an Axle program with `/CETCOMPAT` on a CET-capable Windows 11
@@ -2310,7 +2310,7 @@ Windows; the emitted module calls `@_getpid`.
 
 **Where**: `crates/3-codegen/axle_codegen/src/compiler/fold.rs` (the folding of the blobs),
 `crates/0-base/axle_hir/src/stdlib_metadata/mod.rs`, `crates/5-stdlib/axle_stdlib/build.rs`.
-**Docs**: `.claude/docs/overview/ports.md`.
+**Docs**: `docs/internal/overview/ports.md`.
 **Size**: M. **Depends on**: §25 (the same target boundary).
 
 **What blocks**: a single blob per compiler build. A cross build
@@ -2339,7 +2339,7 @@ It is the same family as the drift of the stdlib (`axle_stdlib_drift`) and of th
 MCP binary (§210): an artifact that does not say how old it is.
 
 **Where**: `tests/programs/smalt` (submodule), `.gitmodules`.
-**Docs**: `CLAUDE.md` (§2, `tests/programs/`); no page of `.claude/docs/` names the submodule.
+**Docs**: `CLAUDE.md` (§2, `tests/programs/`); no page of `docs/internal/` names the submodule.
 **Size**: S. **Depends on**: none.
 > **To reconfirm:** the two dates and the two counts (`21 334` / `41 598`, `0` / `345`)
 > come from an earlier reading; they are not rechecked here.
@@ -2373,7 +2373,7 @@ Proposal:
 **Finding (verified)**: no resolved graph nor per-package reading of `[link]` exists; the root's `[link]` is read by `axle_project`.
 
 **Where**: `crates/6-tools/axle_project/src/` (reading of `[link]`), future `axle deps --native`.
-**Docs**: `docs/src/toolchain/manifest.md` (section `[link]`).
+**Docs**: `docs/public/toolchain/manifest.md` (section `[link]`).
 **Size**: M.
 **First step**: list, for a single project, the libraries and foreign symbols declared (read only, without graph).
 
@@ -2400,7 +2400,7 @@ or `__ulock_wait` / `__ulock_wake` on Darwin.
 
 **Where**: `crates/4-runtime/axle_runtime/src/concurrency/sync/platform/unix_futex.rs`
 (`FALLBACK_NAP`, the fallback `cfg(not(target_os = "linux"))`).
-**Docs**: `.claude/docs/concurrency/README.md`.
+**Docs**: `docs/internal/concurrency/README.md`.
 **Guard**: a runtime test that counts the turns of `worker_loop` on a pool
 without work for a fixed duration, on a non-Linux target; red as long as the
 fallback naps.
@@ -2420,7 +2420,7 @@ metadata remains. No consequence; untidy. Erase it at module finalization
 (`post_link`) or do not merge the metadata.
 
 **Where**: `crates/3-codegen/axle_codegen/src/post_link.rs` (module finalization).
-**Docs**: `.claude/docs/codegen/README.md`.
+**Docs**: `docs/internal/codegen/README.md`.
 **Size**: S. **Depends on**: none.
 
 **Guard**: `grep rustc` on the emitted module finds nothing.
@@ -2437,7 +2437,7 @@ classifies the gap (patch / minor / major).
 **Finding (verified)**: `crates/6-tools/axle_project/src/ports/surface.rs` compares the surface of ports of one same seam (arity included), not two revisions of a library.
 
 **Where**: `crates/6-tools/axle_project/src/ports/surface.rs` (the comparison to extract).
-**Docs**: `.claude/docs/overview/ports.md`.
+**Docs**: `docs/internal/overview/ports.md`.
 **Size**: M.
 **First step**: extract the surface comparison function out of `ports/`, without changing it.
 
@@ -2470,7 +2470,7 @@ requests a binary without going through source text. Surface: `axle build --from
 **Finding (verified)**: no AST JSON input exists; `axle_ast` (`crates/7-dev/axle_mcp/src/tools/handlers/mod.rs`) is only a filtered view of a source.
 
 **Where**: `crates/6-tools/axle_cli/src/commands/` (new option), `crates/0-base/axle_ast/` (format to freeze).
-**Docs**: `docs/src/toolchain/cli.md`.
+**Docs**: `docs/public/toolchain/cli.md`.
 **Size**: L.
 **First step**: a `--emit ast` round-trip to versioned JSON, without accepting it as input.
 
@@ -2491,7 +2491,7 @@ iteration order are the usual suspects.
 **Finding (to reconfirm)**: no reproducibility test has been looked for; §274 (`llvm.ident`) is the only known leak in the inputs.
 
 **Where**: `crates/6-tools/axle_cli/src/pipeline/` (binary output), `tools/watchdogs/`.
-**Docs**: `.claude/docs/overview/watchdogs.md`.
+**Docs**: `docs/internal/overview/watchdogs.md`.
 **Size**: M.
 **First step**: a script comparing fingerprints of two builds in two directories.
 
@@ -2519,10 +2519,10 @@ signature or a password.
 **What blocks**: check what `std/text/hashing` and
 `std/text/checksum` already carry.
 
-**Finding (verified)**: `std/text/hashing` is FNV-1a (`docs/src/recipes/strings-text.md`); no MD5 in `crates/5-stdlib/`. An MD5 exists only as a user program (`tests/programs/md5/`, not versioned).
+**Finding (verified)**: `std/text/hashing` is FNV-1a (`docs/public/recipes/strings-text.md`); no MD5 in `crates/5-stdlib/`. An MD5 exists only as a user program (`tests/programs/md5/`, not versioned).
 
 **Where**: `crates/5-stdlib/axle_stdlib/` (new module `std/text/`), `tests/programs/md5/` (comparison base).
-**Docs**: `.claude/docs/stdlib/`; `docs/src/recipes/strings-text.md`.
+**Docs**: `docs/internal/stdlib/`; `docs/public/recipes/strings-text.md`.
 **Size**: M.
 **First step**: an `md5` module in pure Axle, verified on the vectors of RFC 1321.
 
@@ -2539,7 +2539,7 @@ pinned, with the exit code 5 of §X4.
 **Finding (verified)**: no pinning file for a user project exists; `rust-toolchain.toml` pins only the repository's own toolchain (`CLAUDE.md`, §4).
 
 **Where**: `crates/6-tools/axle_cli/src/` (reading of the pin), `crates/6-tools/axle_project/src/` (manifest).
-**Docs**: `docs/src/toolchain/manifest.md`.
+**Docs**: `docs/public/toolchain/manifest.md`.
 **Size**: S.
 **First step**: an `axle = "<version>"` field read by `axle_project` and refused by the CLI with the code of §X4.
 
@@ -2557,7 +2557,7 @@ foundation for the SaaS templates (§X10).
 **Finding (verified)**: `axle new` exists (`crates/6-tools/axle_cli/src/commands/new.rs`, `new_command`, `scaffold_crate`), without a `--template` option or git fetching.
 
 **Where**: `crates/6-tools/axle_cli/src/commands/new.rs`, `crates/6-tools/axle_project/src/`.
-**Docs**: `docs/src/getting-started/projects.md`.
+**Docs**: `docs/public/getting-started/projects.md`.
 **Size**: S after §X5, M otherwise.
 **First step**: `axle new --template <local directory>` that copies and then rereads the manifest.
 
@@ -2586,7 +2586,7 @@ of the official repository.
 > `crates/3-codegen/axle_codegen/src/binary/linker.rs`,
 > `crates/3-codegen/axle_codegen/src/binary/linker/argv.rs` and
 > `binary/linker/flags.rs` (`elf_strip_flag`, `LINKER_STRIP_DEBUG`).
-> **Docs**: `.claude/docs/codegen/binary/linker.md`, `docs/src/toolchain/cli.md`.
+> **Docs**: `docs/internal/codegen/binary/linker.md`, `docs/public/toolchain/cli.md`.
 > **Guard**: each sub-entry below must be red without its feature
 > (a sample that fails without the flag, or a test of the pure selector).
 > **Size**: S for `--no-strip` (the mechanism exists), M for `--sanitize`, L for `-g`.
@@ -2716,7 +2716,7 @@ It is the link driver that stops, for two distinct reasons in
 
 **Where**: `crates/3-codegen/axle_codegen/src/binary/linker.rs` (`find_on_path`,
 `locate_ld_lld`), `crates/3-codegen/axle_codegen/src/binary/linker/argv.rs`.
-**Docs**: `.claude/docs/codegen/binary/linker.md`.
+**Docs**: `docs/internal/codegen/binary/linker.md`.
 **Guard**: a test of `find_on_path` with a Windows extension (`clang.exe`) and an
 expected Unix link line with `--target`; the existing test covers only the absence.
 **Size**: M. **Depends on**: §X18 (pinned toolchain), §X6.
@@ -2752,7 +2752,7 @@ asserts nothing.
 The cost appeared plainly: three citations of a file that never existed
 survived a green run — `crates/4-runtime/axle_runtime/src/concurrency/coro/io.rs`,
 `crates/4-runtime/axle_runtime/src/concurrency/thread/os_thread.rs`, and
-`.claude/docs/concurrency/README.md`, all naming `native/net/async_io_sys.rs`
+`docs/internal/concurrency/README.md`, all naming `native/net/async_io_sys.rs`
 (the real layout is `native/net/async_io.rs` +
 `native/net/sys/{sys_unix,sys_windows}/`). All three are corrected; nothing
 holds the correction. What let them through: none of these spans
@@ -2828,7 +2828,7 @@ tenable, whereas a third pass can only describe the shape it hopes for.
 **Where**: `crates/6-tools/axle_lsp/src/lints.rs` (only emission of an unused warning,
 `axle.unused` / `axle.unused-mut`, editor side);
 `crates/2-sema/axle_sema/src/hir_builder/stmt/block.rs` (E0021 `unreachable_code`).
-**Docs**: `.claude/docs/lsp/lints.md`.
+**Docs**: `docs/internal/lsp/lints.md`.
 > **To reconfirm:** `.claude/roadmap/docs.md` (§17) asserts that sema's `ErrorCode`
 > still carries `W0101…` "never emitted"; the removal described below must be
 > checked against this fact before touching the code.
@@ -2862,7 +2862,7 @@ none today.
 
 **Where**: `crates/5-stdlib/axle_stdlib/build_modules/wait_export.rs` (`link_symbol`
 of the export), `crates/0-base/axle_common/src/abi/` (`mangle_method`).
-**Docs**: `.claude/docs/stdlib/README.md`, `.claude/docs/concurrency/README.md`.
+**Docs**: `docs/internal/stdlib/README.md`, `docs/internal/concurrency/README.md`.
 **Size**: S. **Depends on**: none.
 **What blocks**: nothing; no `@link` method exists, so the rule is a
 prospective guard.
@@ -2920,9 +2920,9 @@ compiled as in §X11, and checked by the same generated-block mechanics as
 **Finding (verified)** : no `llms.txt` nor condensed doc exists; `axle_doccheck` checks the cited paths (`crates/7-dev/axle_doccheck/`), not a generation.
 
 **Where** : `crates/7-dev/axle_doccheck/`, `docs/`.
-**Docs** : `.claude/docs/overview/doc-integrity.md`.
+**Docs** : `docs/internal/overview/doc-integrity.md`.
 **Size** : S.
-**First step** : generate `llms.txt` from the headings of `docs/src/`, checked by `axle_doccheck`.
+**First step** : generate `llms.txt` from the headings of `docs/public/`, checked by `axle_doccheck`.
 
 **Guard** : adding a doc page without regenerating turns red, like the inventory does.
 
@@ -2935,7 +2935,7 @@ ports hold different ones by construction.
 
 For a field, the exclusion is now held by sema: a portable file that reads a
 non-`pub` `seam.field` gets E0004 on every target
-([`sema/checks/visibility.md`](../docs/sema/checks/visibility.md)). For a
+([`sema/checks/visibility.md`](../../docs/internal/sema/checks/visibility.md)). For a
 **value**, it is not: it is bound by a `use`, which nothing governs
 inside a crate. A portable file that binds a value declared by only one
 port is therefore not flagged in advance by R9; the error only arrives at the
@@ -2951,7 +2951,7 @@ String)>` to a map carrying those names, through `use_paths` → `graph` →
 **Where** : `crates/6-tools/axle_project/src/ports/surface.rs` (`seam_surface_gaps`,
 `seams`), `crates/6-tools/axle_project/src/ports/audit.rs` (`seam_coverage`),
 `crates/6-tools/axle_project/src/use_paths.rs` (`classify_leaf`).
-**Docs** : `.claude/docs/overview/ports.md`, `.claude/docs/sema/checks/visibility.md`.
+**Docs** : `docs/internal/overview/ports.md`, `docs/internal/sema/checks/visibility.md`.
 **Repro** : a portable file that binds a value (a `use` of a name that only one port
 declares) — compilation passes on that port's target and fails on the other, without
 R9 flagging it beforehand.
@@ -2963,10 +2963,10 @@ the `seams` map going from `BTreeSet` to a type that keeps the names.
 
 ### 209. The « ten largest files » table of `sema/tree.md` is maintained by hand and is not regenerated
 
-**Where** : `.claude/docs/sema/tree.md`, `crates/7-dev/axle_doccheck` (`--write`, `stale-inventory`).
+**Where** : `docs/internal/sema/tree.md`, `crates/7-dev/axle_doccheck` (`--write`, `stale-inventory`).
 **Size** : S. **Depends on** : none.
 
-`.claude/docs/sema/tree.md` carries the same fact twice: a table written by
+`docs/internal/sema/tree.md` carries the same fact twice: a table written by
 hand (the ten largest files of `src/`) and, further down, the generated
 inventory block. Only the second is checked — `stale-inventory` reads only the framed
 blocks, and `axle_doccheck -- --write` rewrites only those. The table had
@@ -3033,7 +3033,7 @@ were no longer a fixed point.
 `crates/0-base/axle_ast/src/declaration/mod.rs`,
 `crates/1-frontend/axle_parser/src/declarations/mod.rs`.
 
-**Docs** : `.claude/docs/fmt/ast-trivia.md` (the three-phase design).
+**Docs** : `docs/internal/fmt/ast-trivia.md` (the three-phase design).
 
 **Status** : phase 1 done — `Declaration.extent` and the spans of
 `FunctionDecl` / `ConstructorDecl` / `DestructorDecl` are set by the parser,
@@ -3230,14 +3230,14 @@ code when they were moved here. Each entry names the guard that keeps it fixed.
 
 ### §880 — Informational wording-conformance report for the sema diagnostic factories 🟢
 
-The sema factories (`SemanticError::*`, minted by `def_error!`) phrase their messages in several ways: "cannot X", "X is not allowed", "X rejected", with or without a subject, with different final punctuation. The style guide in `.claude/docs/errors/README.md` states the pattern, but nothing reports the messages that deviate from it. The message-construction rules (CONV-008, CONV-009) are checked by `axle_internal_lint` (`diag-message-inline`), not the wording.
+The sema factories (`SemanticError::*`, minted by `def_error!`) phrase their messages in several ways: "cannot X", "X is not allowed", "X rejected", with or without a subject, with different final punctuation. The style guide in `docs/internal/errors/README.md` states the pattern, but nothing reports the messages that deviate from it. The message-construction rules (CONV-008, CONV-009) are checked by `axle_internal_lint` (`diag-message-inline`), not the wording.
 
 Repro: `grep -rn '"cannot ' crates/2-sema/axle_sema/src/error/msg/` lists messages in a phrasing outside the pattern; a message starting with a capital letter breaks the style guide's first rule.
 
 MISSING FACT: a listing of the factories whose wording deviates from the style guide. It is informational: no CI gate, and no mass rewrite is asked for.
 
 **Guard**: a fixture pair for the report script (a deviating message is listed, a conforming one is not), and the report exits 0 in CI.
-**Where**: `crates/2-sema/axle_sema/src/error/msg/*.rs`, `crates/2-sema/axle_sema/src/error/diag.rs` (`def_error!`), `.claude/docs/errors/README.md` (style guide), `crates/7-dev/axle_internal_lint/src/passes/diag_message_inline.rs`.
+**Where**: `crates/2-sema/axle_sema/src/error/msg/*.rs`, `crates/2-sema/axle_sema/src/error/diag.rs` (`def_error!`), `docs/internal/errors/README.md` (style guide), `crates/7-dev/axle_internal_lint/src/passes/diag_message_inline.rs`.
 **Size**: S
 **Source**: `.claude/audit/diagnostics/AXLE_DIAGNOSTICS_QUALITY_ERRORCODE_COVERAGE_2026-06-19.md`, section 1.
 
@@ -3325,7 +3325,7 @@ so an arena or refcount regression is seen by the scheduled run.
 
 ### §974 — The agent-tooling programme is unbuilt: doc generation, scaffolding, the project graph and the Architecture Guard exist only in draft specs 🟡
 
-`axle doc-gen` (six subcommands) and `axle scaffold` (five subcommands, plus `status`) are not built: there is no `UnimplementedError`, no `SCAFFOLD` marker and no `doc-gen` string in `crates/`, `docs/` or `.claude/docs/`. Their design lives only in `AXLE_LLM_TOOLING_SPEC.md` §6 and §7. The subcommand-family question is ledger §234 (its arbitration), not this entry.
+`axle doc-gen` (six subcommands) and `axle scaffold` (five subcommands, plus `status`) are not built: there is no `UnimplementedError`, no `SCAFFOLD` marker and no `doc-gen` string in `crates/`, `docs/` or `docs/internal/`. Their design lives only in `AXLE_LLM_TOOLING_SPEC.md` §6 and §7. The subcommand-family question is ledger §234 (its arbitration), not this entry.
 
 - **Repro (absent)**: `axle doc-gen plan src/` and `axle scaffold --from x.scaffold.tree` are unknown subcommands (the binary exposes `new`, `build`, `run`, `check`, `ports`, `fmt`, `bench`, `profile`).
 - **Guardrails to keep (the design, in order)**: `--dry-run` by default, `--write` explicit; an `anchor_hash` check between `pack` and `apply`, mismatch skips with `!`; re-parse of the file in memory before writing, a failing patch is rejected; per-file atomicity; a backup under a timestamped folder with `rollback`; refusal on files not under version control (`--force` overrides); a size limit on an inserted doc (default 30 lines); idempotence of a second `apply`.

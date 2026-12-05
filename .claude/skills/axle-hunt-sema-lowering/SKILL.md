@@ -17,9 +17,9 @@ verdicts on it are taken. Nothing downstream can recover a fact lowering got wro
 
 ## Read first
 
-- @.claude/docs/sema/lowering/ast-to-hir-contract.md, @.claude/docs/sema/lowering/lower-ctx.md, @.claude/docs/sema/lowering/type-resolution.md, @.claude/docs/sema/lowering/stdlib-generic-monomorphisation.md, @.claude/docs/sema/lowering/stdlib-class-synthesis.md
-- @.claude/docs/sema/checks/ (ownership, flow-reachability, exception-and-return, unsafe-gate, visibility, borrow-escape, closeable, range-and-double-await) and @.claude/docs/sema/typing/
-- @.claude/docs/errors/README.md and `axle-guide-diagnostic` for the diagnostic rules.
+- @docs/internal/sema/lowering/ast-to-hir-contract.md, @docs/internal/sema/lowering/lower-ctx.md, @docs/internal/sema/lowering/type-resolution.md, @docs/internal/sema/lowering/stdlib-generic-monomorphisation.md, @docs/internal/sema/lowering/stdlib-class-synthesis.md
+- @docs/internal/sema/checks/ (ownership, flow-reachability, exception-and-return, unsafe-gate, visibility, borrow-escape, closeable, range-and-double-await) and @docs/internal/sema/typing/
+- @docs/internal/errors/README.md and `axle-guide-diagnostic` for the diagnostic rules.
 
 ## Relations worth knowing (discovered, not assumed)
 

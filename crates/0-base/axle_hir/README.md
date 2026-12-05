@@ -111,6 +111,6 @@ two spellings it shares with the parser are anchored in `axle_common`.
 
 ## See also
 
-- [`.claude/docs/sema/analyses/lowering-stamps.md`](../../../.claude/docs/sema/analyses/lowering-stamps.md) — what is already stamped, before you add a field
-- [`.claude/docs/codegen/README.md`](../../../.claude/docs/codegen/README.md) — the consuming side
-- [`.claude/docs/memory/runtime/allocator-routing.md`](../../../.claude/docs/memory/runtime/allocator-routing.md) — how a slot class becomes an allocator call
+- [`docs/internal/sema/analyses/lowering-stamps.md`](../../../docs/internal/sema/analyses/lowering-stamps.md) — what is already stamped, before you add a field
+- [`docs/internal/codegen/README.md`](../../../docs/internal/codegen/README.md) — the consuming side
+- [`docs/internal/memory/runtime/allocator-routing.md`](../../../docs/internal/memory/runtime/allocator-routing.md) — how a slot class becomes an allocator call

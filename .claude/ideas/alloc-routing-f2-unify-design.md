@@ -345,11 +345,11 @@ testable against T1/T5, and provably unable to touch F4/F5/F9.
 + tests/samples/compile_pass/memory/nested_owned_graph_stack.axle   (T1)
 + tests/samples/compile_pass/memory/nested_owned_graph_dtor_heap.axle (T1 sibling — dtor child stays heap)
 ~ crates/2-sema/axle_sema/src/hir_passes/memory/escape/{owned_stack,arena/mod}.rs (unit tests for the DAG gate)
-~ .claude/docs/memory/ownership/escape-analysis.md              (document the widened owned_stack slice, CONV-035)
+~ docs/internal/memory/ownership/escape-analysis.md              (document the widened owned_stack slice, CONV-035)
 ```
 
 ## 8. See also
-- `.claude/docs/memory/ownership/escape-analysis.md` — the three-stage pipeline (§2b is the `owned_stack` step)
+- `docs/internal/memory/ownership/escape-analysis.md` — the three-stage pipeline (§2b is the `owned_stack` step)
 - `crates/2-sema/axle_sema/src/hir_passes/memory/escape/owned_stack.rs` — the sound intersection today
 - `crates/2-sema/axle_sema/src/hir_passes/memory/escape/arena/frame_escape/collect.rs` — the container-edge fixpoint (`held_by_alloc`/`held_by_local`/`propagate`)
 - `crates/2-sema/axle_hir_facts/src/ownership/retention/kept.rs` — `retains_arg_async` / `moves_into_container` / `ctor_retains_arg`

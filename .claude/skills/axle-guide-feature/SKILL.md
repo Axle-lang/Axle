@@ -18,9 +18,9 @@ re-derives it (CONV-001…004). Two sources for one truth is the costliest drift
 in a compiler: the binary stops honouring the semantics nobody re-checked.
 When in doubt between sema and codegen, the answer is sema.
 
-- @.claude/docs/overview/pipeline.md — the AST → HIR → LLVM trace, what each stage may decide, and the HIR-optimisation catalogue.
-- @.claude/docs/sema/lowering/ast-to-hir-contract.md — what sema guarantees when it hands a `HirProgram` to codegen.
-- @.claude/docs/sema/analyses/lowering-stamps.md — the analyses whose only job is to stamp a field, and which field each one owns.
+- @docs/internal/overview/pipeline.md — the AST → HIR → LLVM trace, what each stage may decide, and the HIR-optimisation catalogue.
+- @docs/internal/sema/lowering/ast-to-hir-contract.md — what sema guarantees when it hands a `HirProgram` to codegen.
+- @docs/internal/sema/analyses/lowering-stamps.md — the analyses whose only job is to stamp a field, and which field each one owns.
 
 ## The order — backend first, each step a compile error until the next lands
 
@@ -39,13 +39,13 @@ When in doubt between sema and codegen, the answer is sema.
 
 ## Routes per step
 
-- Steps 2–5 (front-end and lowering): @.claude/docs/sema/pipeline/overview.md, @.claude/docs/sema/pipeline/pre-passes.md, @.claude/docs/sema/pipeline/config.md
-- Step 6 (the diagnostic): @.claude/docs/errors/README.md, @.claude/docs/errors/catalogue.md
-- Step 7 (a rewrite): @.claude/docs/sema/transforms/overview.md
-- Step 9 (the lowerer): @.claude/docs/codegen/pipeline/dispatch.md, @.claude/docs/codegen/pipeline/overview.md
-- Step 10 (the runtime side): @.claude/docs/codegen/runtime-interface/runtime-calls.md, @.claude/docs/runtime/README.md, @.claude/docs/runtime/modules/memory.md
+- Steps 2–5 (front-end and lowering): @docs/internal/sema/pipeline/overview.md, @docs/internal/sema/pipeline/pre-passes.md, @docs/internal/sema/pipeline/config.md
+- Step 6 (the diagnostic): @docs/internal/errors/README.md, @docs/internal/errors/catalogue.md
+- Step 7 (a rewrite): @docs/internal/sema/transforms/overview.md
+- Step 9 (the lowerer): @docs/internal/codegen/pipeline/dispatch.md, @docs/internal/codegen/pipeline/overview.md
+- Step 10 (the runtime side): @docs/internal/codegen/runtime-interface/runtime-calls.md, @docs/internal/runtime/README.md, @docs/internal/runtime/modules/memory.md
 - The area you are changing: the area router — `axle-docs-sema`, `axle-docs-codegen`, `axle-docs-memory`, `axle-docs-stdlib`, `axle-docs-errors`.
-- The mechanism a shared piece of it needs: @.claude/docs/overview/kernels.md, @.claude/docs/overview/kernels/pass-scheduler.md
+- The mechanism a shared piece of it needs: @docs/internal/overview/kernels.md, @docs/internal/overview/kernels/pass-scheduler.md
 
 ## Before writing any Rust — produce the spec
 
@@ -55,6 +55,6 @@ a named single writer is an incomplete row. Cross every interaction the feature
 can have — ownership × exceptions × async × memory tier — and give every
 misuse its E0xxx and its `compile_fail` sample.
 
-- @.claude/docs/overview/philosophy.md — the founding contract, stated once, in the words the rest of the tree assumes.
+- @docs/internal/overview/philosophy.md — the founding contract, stated once, in the words the rest of the tree assumes.
 - @.claude/rules/CONVENTIONS.md — the constitution, with the enforcement mechanism of each rule.
 - @.claude/roadmap/README.md — where open work goes, and what a `§N.M` id means.

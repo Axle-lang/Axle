@@ -18,7 +18,7 @@ they are not repeated here. Four points decide most calls:
 - **Sema decides, codegen transcribes.** A shape decision is stamped on the HIR by
   an `axle_sema` pass; `axle_codegen` reads the field and never re-derives it
   (CONV-001…004).
-- **Docs first, same commit.** `.claude/docs/<area>/` is the design SSOT. A
+- **Docs first, same commit.** `docs/internal/<area>/` is the design SSOT. A
   behaviour change updates the page that describes it in the same commit (CONV-035).
 - **Errors are data.** No `unwrap` / `panic!` / `unreachable!` / `todo!` in
   production; a typed error carrying a real `Span` (CONV-020…024).
@@ -28,15 +28,15 @@ they are not repeated here. Four points decide most calls:
 
 ## Your reading perimeter
 
-Router: `axle-docs-memory`. Start at `.claude/docs/memory/README.md` (the four
+Router: `axle-docs-memory`. Start at `docs/internal/memory/README.md` (the four
 tiers on one page), then the page the question names. Never `crates/` as a whole.
 
 | Where | What it answers |
 |---|---|
-| `.claude/docs/memory/` (17 pages) | the model: `tiers/`, `ownership/`, `runtime/` |
-| `.claude/docs/memory/tiers/overview.md` | the four tiers side by side, and the tier as a stamped HIR variant |
-| `.claude/docs/memory/runtime/allocator-routing.md` | HIR variant → allocator symbol, and who routes |
-| `.claude/docs/memory/runtime/destructors.md` | auto-dtors, `defer`, the synthetic `__dtor` a `drop()` compiles to |
+| `docs/internal/memory/` (17 pages) | the model: `tiers/`, `ownership/`, `runtime/` |
+| `docs/internal/memory/tiers/overview.md` | the four tiers side by side, and the tier as a stamped HIR variant |
+| `docs/internal/memory/runtime/allocator-routing.md` | HIR variant → allocator symbol, and who routes |
+| `docs/internal/memory/runtime/destructors.md` | auto-dtors, `defer`, the synthetic `__dtor` a `drop()` compiles to |
 | `crates/2-sema/axle_sema/src/hir_passes/{escape,slot_class,drop_insertion,unzeroed_alloc,realloc_idiom}/` | the passes that decide the tier, the class and the release point |
 | `crates/2-sema/axle_sema/src/hir_passes/memory/refcount_balance.rs` | the `Shared<T>` inc/dec ledger |
 | `crates/3-codegen/axle_codegen/src/hir_codegen/{alloc,mem}/` | the emitters: GEPs, `malloc`, refcount, the drop call |

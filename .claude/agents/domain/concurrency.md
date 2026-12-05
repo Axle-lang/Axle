@@ -19,7 +19,7 @@ they are not repeated here. Four points decide most calls:
 - **Sema decides, codegen transcribes.** A shape decision is stamped on the HIR by
   an `axle_sema` pass; `axle_codegen` reads the field and never re-derives it
   (CONV-001…004).
-- **Docs first, same commit.** `.claude/docs/<area>/` is the design SSOT. A
+- **Docs first, same commit.** `docs/internal/<area>/` is the design SSOT. A
   behaviour change updates the page that describes it in the same commit (CONV-035).
 - **Errors are data.** No `unwrap` / `panic!` / `unreachable!` / `todo!` in
   production; a typed error carrying a real `Span` (CONV-020…024).
@@ -34,8 +34,8 @@ scheduler and `axle-docs-memory` for what a suspension keeps alive.
 
 | Where | What it answers |
 |---|---|
-| `.claude/docs/concurrency/` | the model: spawn, await, join, the state machine |
-| `.claude/docs/language/concurrency-and-closures.md` | the surface as a user writes it |
+| `docs/internal/concurrency/` | the model: spawn, await, join, the state machine |
+| `docs/internal/language/concurrency-and-closures.md` | the surface as a user writes it |
 | `crates/2-sema/axle_sema/src/hir_passes/concurrency/async_lowering/` | the pass that turns an async body into a state machine |
 | `crates/2-sema/axle_sema/src/hir_checks/concurrency/{async_check,double_await}.rs` | the E0xxx a bad await earns, and E0767 for a call that parks the machine's task |
 | `crates/2-sema/axle_hir_facts/src/call/suspending/` | which function frames suspend or park — the fact E0767 reads |

@@ -12,51 +12,51 @@
 ### 17. Documentation debt
 
 The links, anchors, cited paths and `file.rs:120` references are guarded by
-`cargo run -p axle_doccheck` over `.claude/docs/`, `docs/`, the crate READMEs,
+`cargo run -p axle_doccheck` over `docs/internal/`, `docs/`, the crate READMEs,
 `CONVENTIONS.md`, the four root pages and the Rust comments. What remains
 is content, not integrity. `.claude/roadmap/` is **outside** the roots of the
 gate: nothing verifies the citations of this ledger.
 
 **Closed since the last audit** (do not reopen without a new fact):
 
-- **Ternary operator**: taught in `docs/src/language/tour.md:441`.
+- **Ternary operator**: taught in `docs/public/language/tour.md:441`.
 - **Two `ErrorCode`**: there is now only one `pub enum ErrorCode`
   (`crates/2-sema/axle_sema/src/error/code.rs`); `W0101` appears neither in
-  `crates/`, nor in `docs/`, nor in `.claude/docs/`.
+  `crates/`, nor in `docs/`, nor in `docs/internal/`.
 
 **Shipped with no page of its own.** Each one exists and is tested; no page of
 `docs/` teaches it.
 
 - **`p[i]` through a `ptr<T>`** has its own lowering, guarded `unsafe` by E0707,
   and appears in the CHANGELOG. The FFI page only teaches the form `index × sizeof(T)`
-  bytes (`docs/src/interop/ffi.md:436`).
+  bytes (`docs/public/interop/ffi.md:436`).
   - **Where** `crates/2-sema/axle_sema/src/hir_builder/expr/mem/collections.rs`
     (`index_access`, read); the write is given to `access_grp/lvalue.rs`,
     **a path absent from the tree** (`> **To reconfirm:** ` its new location).
   - **What blocks**: a page section on the `p[i]` sugar at `ptr<T>`.
   - **Guard**: none; a `compile_pass` that uses it would hold the form.
-- **Static class vs free function**: `docs/src/language/conventions.md` answers
+- **Static class vs free function**: `docs/public/language/conventions.md` answers
   the `Shared<T>` case (state behind the fields, operations as free functions).
-  - **Where** `docs/src/language/conventions.md`.
+  - **Where** `docs/public/language/conventions.md`.
   - **What blocks**: the general rule is written nowhere; the answer
     cannot be derived from either page.
   - **Guard**: none.
 - **Hybrid error model and `expr!`**: the `! E` / `?` / `catch` model is in
-  `docs/src/language/`. The `expr!` capture into a `Result` is a reserved surface.
-  - **Where** `.claude/docs/north-star.md:77` («Reserved surface»).
+  `docs/public/language/`. The `expr!` capture into a `Result` is a reserved surface.
+  - **Where** `docs/internal/north-star.md:77` («Reserved surface»).
   - **What blocks**: `expr!` is not implemented; the subsection would wait for its implementation.
-    > **To reconfirm:** the reference «§15.1» resolves in no page of `.claude/docs/` nor of `docs/`.
+    > **To reconfirm:** the reference «§15.1» resolves in no page of `docs/internal/` nor of `docs/`.
   - **Guard**: none.
 - **Documented forms that do not parse, and a contradiction on the `Shared` tier**:
-  `.claude/docs/memory/ownership/transitions.md:17-26` writes `let buf : own Buffer`
+  `docs/internal/memory/ownership/transitions.md:17-26` writes `let buf : own Buffer`
   and `Nullable<own T>`; no branch of `parse_type` consumes `Token::Own`
   (it is accepted only as a parameter prefix and as a field qualifier, §476).
   The real surface of an owned local is `Buffer` (a local is owned), and an absence is `T | null`, never `Nullable<T>`.
-  `.claude/docs/memory/memory.md:118` asserts that a `Shared<T>` slot is enough to choose
-  the shared tier, whereas `docs/src/memory/shared.md:164-173` and **E0034** say that
+  `docs/internal/memory/memory.md:118` asserts that a `Shared<T>` slot is enough to choose
+  the shared tier, whereas `docs/public/memory/shared.md:164-173` and **E0034** say that
   it is `share new T(…)` that counts (`let p : Shared<Cell> = new Cell()` is
   refused).
-  - **Where**: `.claude/docs/memory/ownership/transitions.md`, `.claude/docs/memory/memory.md`.
+  - **Where**: `docs/internal/memory/ownership/transitions.md`, `docs/internal/memory/memory.md`.
   - **What blocks**: rewriting the two pages; `axle_doccheck` checks links and
     paths, not the semantics of the examples.
   - **Guard**: none; a `compile_pass` on the correct form and a `compile_fail`
@@ -72,7 +72,7 @@ Four rules that the code applies and that no page states, noted by the November 
   exclusive `&mut`. The page must say «`mut` = write access, not exclusivity», and the internal docs
   must speak of `MutBorrow` rather than «mutable borrow».
 - **The scope-exit order** is described by scattered paragraphs
-  (`docs/src/errors/error-handling.md`, `docs/src/memory/memory.md`): `defer` first, then `finally`, the
+  (`docs/public/errors/error-handling.md`, `docs/public/memory/memory.md`): `defer` first, then `finally`, the
   destructor after the `defer` written under the declaration, the arena destructor at the rewind. A single
   order table (LIFO over all the records) is missing.
 - **The atomicity analysis does not read globals**: today unreachable (no mutable global
@@ -83,7 +83,7 @@ Four rules that the code applies and that no page states, noted by the November 
 
 **Guard**: `axle_doccheck` for the links; a `compile_fail` that fixes the text of `E0504`.
 
-**Where**: `docs/src/language/tour.md`, `docs/src/memory/`, `.claude/docs/memory/philosophy.md`,
+**Where**: `docs/public/language/tour.md`, `docs/public/memory/`, `docs/internal/memory/philosophy.md`,
 `.claude/roadmap/reference.md`.
 **Size**: S.
 
@@ -163,13 +163,13 @@ code when they were moved here. Each entry names the guard that keeps it fixed.
 
 ### §908 — Record the `===` decision in the decisions register (review D8 is superseded by §582) 🟢
 
-REPRO: the review's D8 asks for one strict `==` and the removal of `===` with E0772. The ledger decision §582 (`.claude/roadmap/features.md:3295-3323`) keeps `==` as content equality and `===` / `!==` as identity, and lists them as delivered. E0772 is still emitted for `===` on a value (`.claude/docs/errors/codes/types-and-members.md`). The register `.claude/audit/decisions/README.md` has no row for D8.
+REPRO: the review's D8 asks for one strict `==` and the removal of `===` with E0772. The ledger decision §582 (`.claude/roadmap/features.md:3295-3323`) keeps `==` as content equality and `===` / `!==` as identity, and lists them as delivered. E0772 is still emitted for `===` on a value (`docs/internal/errors/codes/types-and-members.md`). The register `.claude/audit/decisions/README.md` has no row for D8.
 
 The `@derive(Eq, Hashable)` half of D8 is delivered (`crates/1-frontend/axle_parser/src/declarations/derive/value.rs`, struct and enum): nothing open there.
 
 **Guard**: a row in `.claude/audit/decisions/README.md` that cites §582 as the decision and marks D8 rejected; `cargo run -p axle_doccheck` green.
 
-**Where**: `.claude/audit/decisions/README.md`; the operator table in `.claude/docs/language/expressions-and-control-flow.md` already names `===`.
+**Where**: `.claude/audit/decisions/README.md`; the operator table in `docs/internal/language/expressions-and-control-flow.md` already names `===`.
 
 **Size**: S
 
@@ -177,9 +177,9 @@ The `@derive(Eq, Hashable)` half of D8 is delivered (`crates/1-frontend/axle_par
 
 ### §923 — The perf/debug guide does not describe the introspection surface 🟡
 
-REPRO: `grep axle_why .claude/audit/AXLE_PERF_DEBUG_GUIDE.md` returns nothing, while `--emit=decisions`, `--emit=checks`, `axle_why`, `axle_matrix`, `axle_trace` and `axle_own` exist (`.claude/docs/overview/introspection.md`, `crates/6-tools/axle_cli/src/cli_args.rs:23-51`).
+REPRO: `grep axle_why .claude/audit/AXLE_PERF_DEBUG_GUIDE.md` returns nothing, while `--emit=decisions`, `--emit=checks`, `axle_why`, `axle_matrix`, `axle_trace` and `axle_own` exist (`docs/internal/overview/introspection.md`, `crates/6-tools/axle_cli/src/cli_args.rs:23-51`).
 
 **Guard**: review (`axle_doccheck` cannot decide completeness); the guide must name these tools in §1, §5 and §16.
 **Where**: `.claude/audit/AXLE_PERF_DEBUG_GUIDE.md` (§1 flags, §5 HIR, §16 verification).
 **Size**: S.
-**Source**: `.claude/docs/overview/introspection.md`; lot 1e check.
+**Source**: `docs/internal/overview/introspection.md`; lot 1e check.

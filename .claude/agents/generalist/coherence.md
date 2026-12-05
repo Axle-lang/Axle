@@ -21,7 +21,7 @@ they are not repeated here. Four points decide most calls:
 - **Sema decides, codegen transcribes.** A shape decision is stamped on the HIR by
   an `axle_sema` pass; `axle_codegen` reads the field and never re-derives it
   (CONV-001…004).
-- **Docs first, same commit.** `.claude/docs/<area>/` is the design SSOT. A
+- **Docs first, same commit.** `docs/internal/<area>/` is the design SSOT. A
   behaviour change updates the page that describes it in the same commit (CONV-035).
 - **Errors are data.** No `unwrap` / `panic!` / `unreachable!` / `todo!` in
   production; a typed error carrying a real `Span` (CONV-020…024).
@@ -49,7 +49,7 @@ L0 (pure data / core)        imports NOTHING internal above it. Zero side effect
 Allowed: top → bottom, and only that. A climbing edge, a cycle A→B→A, and a
 "temporary" shortcut are all executed without appeal.
 
-For Axle the real map is `.claude/docs/overview/crate-layout.md` (R-01…R-09):
+For Axle the real map is `docs/internal/overview/crate-layout.md` (R-01…R-09):
 `axle_common` and the data crates at the bottom, the front end above, then sema,
 then codegen, with the drivers (CLI, LSP) on top. Each crate's `Cargo.toml` is the
 contract of its allowed dependencies — a dependency that has no business there is a

@@ -18,9 +18,9 @@ owned-stack), `unzeroed_alloc/`, refcount balance, slot class.
 
 ## Read first
 
-- @.claude/docs/sema/transforms/overview.md (the pass table and tiers), @.claude/docs/sema/transforms/drop-insertion.md, @.claude/docs/sema/transforms/escape-promote.md, @.claude/docs/sema/transforms/array-idioms.md, @.claude/docs/sema/transforms/slot-class.md
-- @.claude/docs/sema/pipeline/overview.md and @.claude/docs/sema/pipeline/pre-passes.md — what runs when.
-- @.claude/docs/memory/runtime/destructors.md and @.claude/docs/memory/tiers/overview.md — what a release means at the end.
+- @docs/internal/sema/transforms/overview.md (the pass table and tiers), @docs/internal/sema/transforms/drop-insertion.md, @docs/internal/sema/transforms/escape-promote.md, @docs/internal/sema/transforms/array-idioms.md, @docs/internal/sema/transforms/slot-class.md
+- @docs/internal/sema/pipeline/overview.md and @docs/internal/sema/pipeline/pre-passes.md — what runs when.
+- @docs/internal/memory/runtime/destructors.md and @docs/internal/memory/tiers/overview.md — what a release means at the end.
 - `axle-guide-memory` — the diagnostic route for a leak or a double free.
 
 ## Relations worth knowing (discovered, not assumed)

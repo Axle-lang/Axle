@@ -14,18 +14,18 @@ stamps no runtime discriminant and codegen emits one consuming call,
 
 ## Read first
 
-- @.claude/docs/concurrency/README.md — the one-handle, two-backings table, why each thread owns an independent lock-free event loop, the process-globals the design keeps, the carrier pool a `spawn` lands on, which waits leave the carrier, and the async diagnostics (E0721–E0726, E0767).
-- @.claude/docs/concurrency/thread-world.md — `spawn fn(args)` → `Future<T>`: a stackful task on a pooled stack, what `await` / `.isAlive()` / `.timeout(ms)` do; and the OS thread behind `Thread::run` / `Thread::create`, whose entry's value the worker releases.
-- @.claude/docs/concurrency/async-world.md — calling an `async fn` runs nothing: coroutine registration, `await t`, `t.timeout(ms)`, and where the state machine lives.
-- @.claude/docs/concurrency/handle-space.md — `TaskTable` and `TaskEntry`: one global monotonic counter, one table per thread, and what a handle used on the wrong thread means.
-- @.claude/docs/concurrency/io-reactor.md — the two classes of IO operation that do not block the event-loop thread, and the offload workers.
-- @.claude/docs/concurrency/join-all.md — `await all` / `Async::all`: joining a set of futures into one storable `Future<T[]>`.
+- @docs/internal/concurrency/README.md — the one-handle, two-backings table, why each thread owns an independent lock-free event loop, the process-globals the design keeps, the carrier pool a `spawn` lands on, which waits leave the carrier, and the async diagnostics (E0721–E0726, E0767).
+- @docs/internal/concurrency/thread-world.md — `spawn fn(args)` → `Future<T>`: a stackful task on a pooled stack, what `await` / `.isAlive()` / `.timeout(ms)` do; and the OS thread behind `Thread::run` / `Thread::create`, whose entry's value the worker releases.
+- @docs/internal/concurrency/async-world.md — calling an `async fn` runs nothing: coroutine registration, `await t`, `t.timeout(ms)`, and where the state machine lives.
+- @docs/internal/concurrency/handle-space.md — `TaskTable` and `TaskEntry`: one global monotonic counter, one table per thread, and what a handle used on the wrong thread means.
+- @docs/internal/concurrency/io-reactor.md — the two classes of IO operation that do not block the event-loop thread, and the offload workers.
+- @docs/internal/concurrency/join-all.md — `await all` / `Async::all`: joining a set of futures into one storable `Future<T[]>`.
 
 ## Related
 
-- @.claude/docs/sema/transforms/async-lowering.md — the sema transform that makes the async world real.
-- @.claude/docs/sema/transforms/async-exceptions.md — the single exception channel across a suspension point.
-- @.claude/docs/sema/checks/range-and-double-await.md — one-shot handle consumption and iterable shape (E0510, E0517/E0518).
-- @.claude/docs/codegen/lowering/concurrency.md — the codegen half: spawn thunk, coroutine create, verb dispatch.
-- @.claude/docs/runtime/modules/concurrency.md — how the runtime actually implements threads, tasks and the event loop.
-- @.claude/docs/language/concurrency-and-closures.md — the user-facing syntax and the capture rules.
+- @docs/internal/sema/transforms/async-lowering.md — the sema transform that makes the async world real.
+- @docs/internal/sema/transforms/async-exceptions.md — the single exception channel across a suspension point.
+- @docs/internal/sema/checks/range-and-double-await.md — one-shot handle consumption and iterable shape (E0510, E0517/E0518).
+- @docs/internal/codegen/lowering/concurrency.md — the codegen half: spawn thunk, coroutine create, verb dispatch.
+- @docs/internal/runtime/modules/concurrency.md — how the runtime actually implements threads, tasks and the event loop.
+- @docs/internal/language/concurrency-and-closures.md — the user-facing syntax and the capture rules.

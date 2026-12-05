@@ -20,8 +20,8 @@ This is **consolidation, not a feature**: no new language capability.
 
 ## Read first
 
-- @.claude/docs/overview/kernels.md and @.claude/docs/overview/kernels/ — what each kernel module holds and the purity boundary **R-09**.
-- @.claude/docs/overview/crate-layout.md, @.claude/docs/overview/philosophy.md, @.claude/docs/sema/analyses/lowering-stamps.md.
+- @docs/internal/overview/kernels.md and @docs/internal/overview/kernels/ — what each kernel module holds and the purity boundary **R-09**.
+- @docs/internal/overview/crate-layout.md, @docs/internal/overview/philosophy.md, @docs/internal/sema/analyses/lowering-stamps.md.
 - @.claude/roadmap/cleanup.md — the running five-crate simplification with its doctrine, findings, batches and proof; do not duplicate what it records, extend it.
 - @.claude/rules/CONVENTIONS.md — CONV-001…004, 010…016, 028, 040…044.
 - `axle-guide-layers`, `axle-guide-code`, `axle-guide-clean-code`; `axle-guide-findery` to map who calls what.

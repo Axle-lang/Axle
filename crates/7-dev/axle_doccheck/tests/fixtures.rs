@@ -26,7 +26,7 @@ struct Fixture {
 }
 
 impl Fixture {
-    /// Build the tree with `page` as `.claude/docs/README.md`.
+    /// Build the tree with `page` as `docs/internal/README.md`.
     fn with_page(page: &str) -> Self {
         let dir = TempDir::new().expect("a temporary directory is available to the test runner");
         let root = dir.path();
@@ -95,17 +95,17 @@ impl Fixture {
         write(root, "tools/watchdogs/check_real_gate.sh", "#!/bin/sh\n");
         write(
             root,
-            ".claude/docs/other.md",
+            "docs/internal/other.md",
             "# Other\n\n## A Heading Here\n",
         );
-        write(root, ".claude/docs/README.md", page);
+        write(root, "docs/internal/README.md", page);
         Self { dir }
     }
 
     /// Run every check over the fixture, with no exception file.
     fn findings(&self) -> Vec<(Rule, String)> {
         let mut cfg = Config::for_repo(self.dir.path().to_path_buf());
-        cfg.roots = vec![".claude/docs".to_string()];
+        cfg.roots = vec!["docs/internal".to_string()];
         cfg.exceptions = "tools/doccheck.toml".to_string();
         run(&cfg)
             .findings
@@ -203,7 +203,7 @@ impl Fixture {
 #[test]
 fn test_dead_section_rejects_a_reference_to_a_section_the_page_lacks() {
     let f = Fixture::with_page("See [the other page](other.md) §\"Nowhere At All\".\n");
-    f.also(".claude/docs/other.md", "## A Real Section\n");
+    f.also("docs/internal/other.md", "## A Real Section\n");
     assert!(
         f.rejects(Rule::DeadSection),
         "a reference naming a section no candidate page carries must be reported"
@@ -213,7 +213,7 @@ fn test_dead_section_rejects_a_reference_to_a_section_the_page_lacks() {
 #[test]
 fn test_dead_section_accepts_a_reference_to_a_heading_of_a_linked_page() {
     let f = Fixture::with_page("See [the other page](other.md) §\"A Real Section\".\n");
-    f.also(".claude/docs/other.md", "## A Real Section\n");
+    f.also("docs/internal/other.md", "## A Real Section\n");
     assert!(
         !f.rejects(Rule::DeadSection),
         "a section named on the linked page resolves"
@@ -275,7 +275,7 @@ fn test_dead_section_accepts_a_reference_to_a_bold_lead_in() {
 fn test_dead_section_accepts_a_reference_beside_a_link_carrying_a_fragment() {
     let f =
         Fixture::with_page("See [a part of it](other.md#a-real-section) §\"A Real Section\".\n");
-    f.also(".claude/docs/other.md", "## A Real Section\n");
+    f.also("docs/internal/other.md", "## A Real Section\n");
     assert!(
         !f.rejects(Rule::DeadSection),
         "the fragment is dropped and the link still names the page holding the section"
@@ -290,7 +290,7 @@ fn test_dead_section_accepts_an_own_page_reference_beside_an_unrelated_link() {
     let f = Fixture::with_page(
         "See [the other page](other.md) and §\"Here At Home\".\n\n## Here At Home\n",
     );
-    f.also(".claude/docs/other.md", "## Somewhere Else\n");
+    f.also("docs/internal/other.md", "## Somewhere Else\n");
     assert!(
         !f.rejects(Rule::DeadSection),
         "the section is on the page carrying the reference, not on the linked one"
@@ -376,7 +376,7 @@ fn test_dead_path_accepts_a_backticked_path_that_exists() {
 
 #[test]
 fn test_dead_path_accepts_a_path_shape_carrying_a_placeholder() {
-    let f = Fixture::with_page("Read `.claude/docs/<area>/README.md` first.\n");
+    let f = Fixture::with_page("Read `docs/internal/<area>/README.md` first.\n");
     assert!(
         !f.rejects(Rule::DeadPath),
         "a placeholder names a family of files, and reporting it would drive the shapes out of the docs"
@@ -603,7 +603,7 @@ fn test_an_exception_that_silences_nothing_is_reported_as_stale() {
         "[[allow]]\nrule = \"dead-link\"\nvalue = \"long-since-fixed.md\"\nwhy = \"a test\"\n",
     );
     let mut cfg = Config::for_repo(f.dir.path().to_path_buf());
-    cfg.roots = vec![".claude/docs".to_string()];
+    cfg.roots = vec!["docs/internal".to_string()];
     let report = run(&cfg);
     assert!(
         !report.stale_exceptions.is_empty(),
@@ -624,7 +624,7 @@ fn test_an_exception_naming_an_unknown_rule_is_reported() {
         "[[allow]]\nrule = \"dead-lnik\"\nvalue = \"x\"\nwhy = \"a typo\"\n",
     );
     let mut cfg = Config::for_repo(f.dir.path().to_path_buf());
-    cfg.roots = vec![".claude/docs".to_string()];
+    cfg.roots = vec!["docs/internal".to_string()];
     assert!(
         !run(&cfg).stale_exceptions.is_empty(),
         "a misspelled rule silences nothing while looking like it does"
@@ -674,7 +674,7 @@ fn test_an_unparseable_exception_file_is_reported() {
         "[[allow]\nrule = broken\n",
     );
     let mut cfg = Config::for_repo(f.dir.path().to_path_buf());
-    cfg.roots = vec![".claude/docs".to_string()];
+    cfg.roots = vec!["docs/internal".to_string()];
     let report = run(&cfg);
     assert!(
         !report.stale_exceptions.is_empty(),
@@ -689,7 +689,7 @@ fn test_an_unparseable_exception_file_is_reported() {
 fn test_a_run_over_an_empty_tree_reports_scanning_nothing() {
     let dir = TempDir::new().expect("a temporary directory is available to the test runner");
     let mut cfg = Config::for_repo(dir.path().to_path_buf());
-    cfg.roots = vec![".claude/docs".to_string()];
+    cfg.roots = vec!["docs/internal".to_string()];
     let report = run(&cfg);
     assert_eq!(report.pages_scanned, 0);
     assert!(
@@ -709,14 +709,14 @@ fn test_a_run_over_an_empty_tree_reports_scanning_nothing() {
 fn test_a_run_over_an_empty_universe_is_not_clean() {
     let dir = TempDir::new().expect("a temporary directory is available to the test runner");
     write(dir.path(), "Cargo.toml", "[workspace]\n");
-    write(dir.path(), ".claude/docs/other.md", "# Other\n");
+    write(dir.path(), "docs/internal/other.md", "# Other\n");
     write(
         dir.path(),
-        ".claude/docs/README.md",
+        "docs/internal/README.md",
         "See [the other page](other.md).\n",
     );
     let mut cfg = Config::for_repo(dir.path().to_path_buf());
-    cfg.roots = vec![".claude/docs".to_string()];
+    cfg.roots = vec!["docs/internal".to_string()];
     let report = run(&cfg);
     assert!(report.pages_scanned > 0 && report.references_checked > 0);
     assert!(
@@ -772,14 +772,14 @@ fn rust_fixture(rel: &str, source: &str) -> TempDir {
         "pub enum ErrorCode {\n    E0002, // Undefined variable\n}\n",
     );
     write(root, "tools/watchdogs/check_real_gate.sh", "#!/bin/sh\n");
-    write(root, ".claude/docs/README.md", "# Docs\n");
+    write(root, "docs/internal/README.md", "# Docs\n");
     write(root, rel, source);
     dir
 }
 
 fn rust_findings(dir: &TempDir) -> Vec<(Rule, String)> {
     let mut cfg = Config::for_repo(dir.path().to_path_buf());
-    cfg.roots = vec![".claude/docs".to_string()];
+    cfg.roots = vec!["docs/internal".to_string()];
     cfg.exceptions = "tools/doccheck.toml".to_string();
     run(&cfg)
         .findings
@@ -885,7 +885,7 @@ fn test_the_rust_pass_examines_references() {
         "//! Held by `check_real_gate.sh`, over `crates/2-sema/axle_sema/src/lower.rs`.\npub fn f() {}\n",
     );
     let mut cfg = Config::for_repo(d.path().to_path_buf());
-    cfg.roots = vec![".claude/docs".to_string()];
+    cfg.roots = vec!["docs/internal".to_string()];
     let report = run(&cfg);
     assert!(
         report.references_checked >= 2,
@@ -925,7 +925,7 @@ fn test_a_file_root_accepts_a_reference_that_resolves() {
     write(
         f.dir.path(),
         "CLAUDE.md",
-        "See [the other page](.claude/docs/other.md).\n",
+        "See [the other page](docs/internal/other.md).\n",
     );
     let mut cfg = Config::for_repo(f.dir.path().to_path_buf());
     cfg.roots = vec!["CLAUDE.md".to_string()];

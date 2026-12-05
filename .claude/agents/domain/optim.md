@@ -17,7 +17,7 @@ they are not repeated here. Four points decide most calls:
 - **Sema decides, codegen transcribes.** A shape decision is stamped on the HIR by
   an `axle_sema` pass; `axle_codegen` reads the field and never re-derives it
   (CONV-001…004).
-- **Docs first, same commit.** `.claude/docs/<area>/` is the design SSOT. A
+- **Docs first, same commit.** `docs/internal/<area>/` is the design SSOT. A
   behaviour change updates the page that describes it in the same commit (CONV-035).
 - **Errors are data.** No `unwrap` / `panic!` / `unreachable!` / `todo!` in
   production; a typed error carrying a real `Span` (CONV-020…024).
@@ -32,9 +32,9 @@ anything vector-shaped.
 
 | Where | What it answers |
 |---|---|
-| `.claude/docs/codegen/optimization/` | the metadata catalogue and what drives it |
-| `.claude/docs/sema/analyses/lowering-stamps.md` | which pass stamps which fact — **the un-run default column is your first lead** |
-| `.claude/docs/sema/analyses/value-range.md` | `div_guard` + `range`, the bounds-check elision pair |
+| `docs/internal/codegen/optimization/` | the metadata catalogue and what drives it |
+| `docs/internal/sema/analyses/lowering-stamps.md` | which pass stamps which fact — **the un-run default column is your first lead** |
+| `docs/internal/sema/analyses/value-range.md` | `div_guard` + `range`, the bounds-check elision pair |
 | `crates/2-sema/axle_sema/src/hir_passes/` | the transforms, by construct |
 | `crates/2-sema/axle_sema/src/hir_analyses/{loop_shape,trip_count,scalar_signedness,div_guard,range,bounds_dom}` | the analyses behind the loop and bounds decisions |
 | `crates/2-sema/axle_sema/src/hir_analyses/schedule.rs` | the declared run order — a `requires` edge you did not expect is often the answer |

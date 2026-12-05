@@ -1,7 +1,7 @@
 # Allocation baseline
 
 What the bench set asks the allocator for, measured with `axle build
---alloc-stats -O2` (see [`.claude/docs/overview/introspection.md`](../../.claude/docs/overview/introspection.md)).
+--alloc-stats -O2` (see [`docs/internal/overview/introspection.md`](../../docs/internal/overview/introspection.md)).
 Regenerate with:
 
 ```bash

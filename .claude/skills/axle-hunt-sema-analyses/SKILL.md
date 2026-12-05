@@ -19,9 +19,9 @@ default runs** — what the conservative answer protects against and what it ope
 
 ## Read first
 
-- @.claude/docs/sema/analyses/lowering-stamps.md (who writes each fact, how it is read), @.claude/docs/sema/analyses/value-range.md, @.claude/docs/sema/analyses/relational.md, @.claude/docs/sema/analyses/effects.md, @.claude/docs/sema/analyses/conditional-fault-elision.md, @.claude/docs/sema/analyses/decision-journal.md
-- @.claude/docs/overview/kernels/dataflow.md and `domains.md` — the engines these ride on (`axle-hunt-kernels`).
-- @.claude/docs/memory/runtime/allocator-routing.md for `alloc_routing`.
+- @docs/internal/sema/analyses/lowering-stamps.md (who writes each fact, how it is read), @docs/internal/sema/analyses/value-range.md, @docs/internal/sema/analyses/relational.md, @docs/internal/sema/analyses/effects.md, @docs/internal/sema/analyses/conditional-fault-elision.md, @docs/internal/sema/analyses/decision-journal.md
+- @docs/internal/overview/kernels/dataflow.md and `domains.md` — the engines these ride on (`axle-hunt-kernels`).
+- @docs/internal/memory/runtime/allocator-routing.md for `alloc_routing`.
 
 ## Relations worth knowing (discovered, not assumed)
 

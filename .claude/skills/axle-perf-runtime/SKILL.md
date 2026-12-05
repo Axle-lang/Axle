@@ -12,9 +12,9 @@ quality is the compiler's quality on real code.
 
 ## Read first
 
-- @.claude/docs/runtime/modules/native-ir-leaves.md — the **leaf fold**: a registry of self-contained Rust leaves compiled to host IR at build time and merged into every user module (`LeafFolding::Inline` = `available_externally`, so a call LLVM does not inline resolves to the linked definition; out-of-line for the rest). What is folded (shared alloc/free/dealloc/downgrade/upgrade, string length and byte reads, refcount) and **why the fold stops where it does** (e.g. `axle_weak_decrement` stays a real call).
-- @.claude/docs/runtime/modules/memory.md, @.claude/docs/memory/runtime/{allocator-routing,block-cache}.md, @.claude/docs/memory/tiers/ — tier choice, zeroing, the per-thread block cache.
-- @.claude/docs/stdlib/collections.md, @.claude/docs/stdlib/text.md, @docs/src/internals/runtime-inlining.md, @docs/src/optimisations/memory-placement.md.
+- @docs/internal/runtime/modules/native-ir-leaves.md — the **leaf fold**: a registry of self-contained Rust leaves compiled to host IR at build time and merged into every user module (`LeafFolding::Inline` = `available_externally`, so a call LLVM does not inline resolves to the linked definition; out-of-line for the rest). What is folded (shared alloc/free/dealloc/downgrade/upgrade, string length and byte reads, refcount) and **why the fold stops where it does** (e.g. `axle_weak_decrement` stays a real call).
+- @docs/internal/runtime/modules/memory.md, @docs/internal/memory/runtime/{allocator-routing,block-cache}.md, @docs/internal/memory/tiers/ — tier choice, zeroing, the per-thread block cache.
+- @docs/internal/stdlib/collections.md, @docs/internal/stdlib/text.md, @docs/public/internals/runtime-inlining.md, @docs/public/optimisations/memory-placement.md.
 - @tests/bench/ (collections, strings, memory, concurrency, graphs) and `axle bench --compare cpp,rust`.
 
 ## Hot-path inventory (Section 6 of the report)

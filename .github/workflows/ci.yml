@@ -193,7 +193,7 @@ jobs:
       - name: tools/watchdogs/test_watchdogs.sh (the gates guard something)
         run: bash tools/watchdogs/test_watchdogs.sh
       # Every link, repository path, `file.rs:120` citation and closed-namespace
-      # name in .claude/docs/ and docs/ resolves. Run explicitly as well as
+      # name in docs/internal/ and docs/ resolves. Run explicitly as well as
       # through the workspace tests, so a failure names the docs rather than
       # arriving as one red test among hundreds.
       - name: axle_doccheck (the docs still say true things)

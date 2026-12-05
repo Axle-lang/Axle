@@ -20,9 +20,9 @@ L1  axle_common, axle_diagnostics, axle_ast, axle_hir
 L0  axle_sema_kernel, axle_codegen_kernel                    mechanism, no Axle domain types
 ```
 
-- @.claude/docs/overview/crate-layout.md — the authoritative table of the crates, their levels, and R-01…R-09.
-- @.claude/docs/overview/pipeline.md — where each stage sits, and why the order is an invariant.
-- @.claude/docs/overview/ports.md — what each level may reach for from outside, and how target gating is expressed.
+- @docs/internal/overview/crate-layout.md — the authoritative table of the crates, their levels, and R-01…R-09.
+- @docs/internal/overview/pipeline.md — where each stage sits, and why the order is an invariant.
+- @docs/internal/overview/ports.md — what each level may reach for from outside, and how target gating is expressed.
 
 ## The L0 kernels — the boundary with teeth
 
@@ -37,11 +37,11 @@ The split is clean: **the kernel owns termination and algebra; the consumer owns
 correctness** — monotonicity of the transfer functions, the widening thresholds,
 the projection from the HIR onto the domain.
 
-- @.claude/docs/overview/kernels.md — what each kernel holds, and the ownership boundary in full.
-- @.claude/docs/overview/kernels/pass-scheduler.md — schedule, `requires` / `forbids` edges, and the `PassTier` each pass declares.
-- @.claude/docs/overview/kernels/ir-builder.md — the guarded builder that is the single door to IR construction, so a raw builder is rejected.
-- @.claude/docs/overview/kernels/domains.md, @.claude/docs/overview/kernels/dataflow.md — the abstract domains and the fixpoint engines a consumer projects onto.
-- @.claude/docs/overview/kernels/ownership.md — the exactly-once release ledger, and why the opposite failure is unreportable.
+- @docs/internal/overview/kernels.md — what each kernel holds, and the ownership boundary in full.
+- @docs/internal/overview/kernels/pass-scheduler.md — schedule, `requires` / `forbids` edges, and the `PassTier` each pass declares.
+- @docs/internal/overview/kernels/ir-builder.md — the guarded builder that is the single door to IR construction, so a raw builder is rejected.
+- @docs/internal/overview/kernels/domains.md, @docs/internal/overview/kernels/dataflow.md — the abstract domains and the fixpoint engines a consumer projects onto.
+- @docs/internal/overview/kernels/ownership.md — the exactly-once release ledger, and why the opposite failure is unreportable.
 
 ## Deciding where something goes
 
@@ -53,10 +53,10 @@ Is it a repeated mechanism with no Axle semantics?→ a kernel (L0)
 Is it a capability a lower level needs?           → declare the contract below, implement above; never import upward
 ```
 
-- @.claude/docs/codegen/README.md — the back-end's own layout, so a lowering lands in the right folder.
-- @.claude/docs/sema/tree.md — the sema module inventory and the pipeline stage each module belongs to.
-- @.claude/docs/runtime/README.md — the runtime crate's structure and its ABI surface.
-- @.claude/docs/runtime/modules/concurrency.md, @.claude/docs/runtime/modules/ffi-and-exceptions.md — the two runtime areas most likely to be reached from the wrong level.
+- @docs/internal/codegen/README.md — the back-end's own layout, so a lowering lands in the right folder.
+- @docs/internal/sema/tree.md — the sema module inventory and the pipeline stage each module belongs to.
+- @docs/internal/runtime/README.md — the runtime crate's structure and its ABI surface.
+- @docs/internal/runtime/modules/concurrency.md, @docs/internal/runtime/modules/ffi-and-exceptions.md — the two runtime areas most likely to be reached from the wrong level.
 
 ## What the machine cannot see
 
@@ -64,5 +64,5 @@ Is it a capability a lower level needs?           → declare the contract below
 of a fact. A fact written in two places passes every mechanical gate and is
 still a violation. That is the part an eye has to cover.
 
-- @.claude/docs/overview/watchdogs.md — every gate, one invariant each.
+- @docs/internal/overview/watchdogs.md — every gate, one invariant each.
 - @.claude/rules/CONVENTIONS.md — the SSOT rules (one symbol, one label, one threshold, one message) and the mutation-window rules, each with its enforcement.

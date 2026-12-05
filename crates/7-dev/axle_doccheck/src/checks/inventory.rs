@@ -69,7 +69,7 @@ pub struct Tree {
 /// edit that adds the page.
 pub const INVENTORIES: &[Inventory] = &[
     Inventory {
-        page: ".claude/docs/sema/tree.md",
+        page: "docs/internal/sema/tree.md",
         trees: &[
             Tree {
                 dir: "crates/2-sema/axle_sema/src",
@@ -82,14 +82,14 @@ pub const INVENTORIES: &[Inventory] = &[
         ],
     },
     Inventory {
-        page: ".claude/docs/codegen/tree.md",
+        page: "docs/internal/codegen/tree.md",
         trees: &[Tree {
             dir: "crates/3-codegen/axle_codegen/src",
             ext: "rs",
         }],
     },
     Inventory {
-        page: ".claude/docs/overview/tree.md",
+        page: "docs/internal/overview/tree.md",
         trees: &[
             Tree {
                 dir: "crates/0-base/axle_common/src",
@@ -126,7 +126,7 @@ pub const INVENTORIES: &[Inventory] = &[
         ],
     },
     Inventory {
-        page: ".claude/docs/runtime/tree.md",
+        page: "docs/internal/runtime/tree.md",
         trees: &[
             Tree {
                 dir: "crates/4-runtime/axle_runtime/src",
@@ -147,7 +147,7 @@ pub const INVENTORIES: &[Inventory] = &[
         ],
     },
     Inventory {
-        page: ".claude/docs/stdlib/tree.md",
+        page: "docs/internal/stdlib/tree.md",
         trees: &[
             Tree {
                 dir: "crates/5-stdlib/axle_stdlib/src",
@@ -168,7 +168,7 @@ pub const INVENTORIES: &[Inventory] = &[
         ],
     },
     Inventory {
-        page: ".claude/docs/lsp/tree.md",
+        page: "docs/internal/lsp/tree.md",
         trees: &[
             Tree {
                 dir: "crates/6-tools/axle_lsp/src",
@@ -181,7 +181,7 @@ pub const INVENTORIES: &[Inventory] = &[
         ],
     },
     Inventory {
-        page: ".claude/docs/fmt/tree.md",
+        page: "docs/internal/fmt/tree.md",
         trees: &[Tree {
             dir: "crates/6-tools/axle_fmt/src",
             ext: "rs",
@@ -386,7 +386,7 @@ mod tests {
         let root = dir.path();
         fs::write(root.join("Cargo.toml"), "[workspace]\n").expect("the fixture is writable");
         for parent in [
-            ".claude/docs/sema",
+            "docs/internal/sema",
             "crates/2-sema/axle_sema/src",
             "crates/2-sema/axle_hir_facts/src",
         ] {
@@ -400,7 +400,7 @@ mod tests {
         // The page holds the two blocks the registry expects, with the rows
         // deliberately wrong.
         let page = "# sema\n\n```\nsrc/\n  lib.rs  999\n```\n\n```\nsrc/\n  lib.rs  999\n```\n";
-        fs::write(root.join(".claude/docs/sema/tree.md"), page).expect("the fixture is writable");
+        fs::write(root.join("docs/internal/sema/tree.md"), page).expect("the fixture is writable");
 
         let report = crate::run(&Config::for_repo(root.to_path_buf()));
         assert!(

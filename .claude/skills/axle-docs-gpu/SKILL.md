@@ -12,17 +12,17 @@ description: "Axle GPU compute design — the `@gpu` annotation and kernel ID, k
 
 ## Read first
 
-- @.claude/docs/gpu/README.md — the one-annotation / one-stdlib-call intent, the design tension (kernel restrictions as sema rules rather than a sub-language), and the non-goals.
+- @docs/internal/gpu/README.md — the one-annotation / one-stdlib-call intent, the design tension (kernel restrictions as sema rules rather than a sub-language), and the non-goals.
 
 ## Pages
 
-- @.claude/docs/gpu/annotation.md — the `@gpu` marker and the kernel ID it carries.
-- @.claude/docs/gpu/kernel-restrictions.md — the sema rules a `@gpu` fn must satisfy (no alloc, no virtual dispatch, no exceptions, restricted control flow) and their dedicated diagnostics.
-- @.claude/docs/gpu/runtime-abi.md — `axle_gpu_enqueue_v1` / `axle_gpu_await_v1`, the handle table, and the tentatively-named `axle_gpu_runtime` crate.
-- @.claude/docs/gpu/fat-binary.md — the device blob and the runtime picker.
-- @.claude/docs/gpu/phases.md — the independently shippable phases, and when the error codes get allocated.
+- @docs/internal/gpu/annotation.md — the `@gpu` marker and the kernel ID it carries.
+- @docs/internal/gpu/kernel-restrictions.md — the sema rules a `@gpu` fn must satisfy (no alloc, no virtual dispatch, no exceptions, restricted control flow) and their dedicated diagnostics.
+- @docs/internal/gpu/runtime-abi.md — `axle_gpu_enqueue_v1` / `axle_gpu_await_v1`, the handle table, and the tentatively-named `axle_gpu_runtime` crate.
+- @docs/internal/gpu/fat-binary.md — the device blob and the runtime picker.
+- @docs/internal/gpu/phases.md — the independently shippable phases, and when the error codes get allocated.
 
 ## Related
 
-- @.claude/docs/north-star.md — how a design-only surface is marked against the shipped branch.
-- @.claude/docs/concurrency/README.md — `Future<T>`, the handle model the GPU design reuses.
+- @docs/internal/north-star.md — how a design-only surface is marked against the shipped branch.
+- @docs/internal/concurrency/README.md — `Future<T>`, the handle model the GPU design reuses.

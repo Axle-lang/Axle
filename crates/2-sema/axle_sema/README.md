@@ -16,7 +16,7 @@ transcribes.
 ```
 
 The ordering is not incidental and its rationale is a page of its own:
-[`.claude/docs/sema/pipeline/overview.md`](../../../.claude/docs/sema/pipeline/overview.md).
+[`docs/internal/sema/pipeline/overview.md`](../../../docs/internal/sema/pipeline/overview.md).
 Two properties of it are worth knowing before touching anything: a **pre-check**
 transform may never produce HIR that a later check would reject, and a
 **post-check** transform may never introduce a diagnostic. Break either and a
@@ -71,5 +71,5 @@ contract: a change that flips one is a change to the language (CONV-034).
 
 ## See also
 
-- [`.claude/docs/sema/analyses/lowering-stamps.md`](../../../.claude/docs/sema/analyses/lowering-stamps.md) — what is already stamped, before adding a field
-- [`.claude/docs/errors/catalogue.md`](../../../.claude/docs/errors/catalogue.md) — the E-code reference
+- [`docs/internal/sema/analyses/lowering-stamps.md`](../../../docs/internal/sema/analyses/lowering-stamps.md) — what is already stamped, before adding a field
+- [`docs/internal/errors/catalogue.md`](../../../docs/internal/errors/catalogue.md) — the E-code reference

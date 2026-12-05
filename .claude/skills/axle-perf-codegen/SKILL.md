@@ -12,9 +12,9 @@ a claim — overstating `dereferenceable`, `noalias` or `!range` is UB (`axle-hu
 
 ## Read first
 
-- @.claude/docs/codegen/optimization/overview.md (the layout: `attrs/`, `metadata/`, `intrinsics/`), `attrs-fn.md`, `attrs-param.md`, `metadata.md` (its **load metadata catalogue** and **Limits / Uncabled**), `runtime-attrs.md`, `lifetime-fn.md`, `const-div.md`.
-- @docs/src/optimisations/llvm-attributes.md — what users are told is emitted; any divergence is a doc bug or a gap.
-- @.claude/docs/codegen/lowering/ (memory, loops, calls) for the shapes.
+- @docs/internal/codegen/optimization/overview.md (the layout: `attrs/`, `metadata/`, `intrinsics/`), `attrs-fn.md`, `attrs-param.md`, `metadata.md` (its **load metadata catalogue** and **Limits / Uncabled**), `runtime-attrs.md`, `lifetime-fn.md`, `const-div.md`.
+- @docs/public/optimisations/llvm-attributes.md — what users are told is emitted; any divergence is a doc bug or a gap.
+- @docs/internal/codegen/lowering/ (memory, loops, calls) for the shapes.
 - `axle-hunt-codegen` for what must not be over-claimed.
 
 ## The coverage matrix to fill (Section 4 of the report)

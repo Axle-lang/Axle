@@ -69,5 +69,5 @@ carrying the path and the LLVM message.
 
 ## See also
 
-- `.claude/docs/codegen/binary/{object-emit,linker,lib-lookup,target-spec}.md`
+- `docs/internal/codegen/binary/{object-emit,linker,lib-lookup,target-spec}.md`
 - `crates/3-codegen/axle_codegen/src/target.rs` — `TargetSpec`, `Arch`, `Platform`, host SIMD

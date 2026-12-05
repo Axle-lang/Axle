@@ -37,7 +37,7 @@ cargo build --release --workspace
 
 ## The golden rule: read the spec first
 
-Every area of the compiler has a spec under [`.claude/docs/`](.claude/docs/README.md), organised by area (`overview/`, `sema/`, `codegen/`, `memory/`, `concurrency/`, …). **Read the matching `README.md` and the relevant sub-page before you touch an area.** The docs are written so the compiler is understood from the `.md` faster than from the `.rs`, and they are kept in sync with the code (a behaviour change updates its doc in the *same* commit).
+Every area of the compiler has a spec under [`docs/internal/`](docs/internal/README.md), organised by area (`overview/`, `sema/`, `codegen/`, `memory/`, `concurrency/`, …). **Read the matching `README.md` and the relevant sub-page before you touch an area.** The docs are written so the compiler is understood from the `.md` faster than from the `.rs`, and they are kept in sync with the code (a behaviour change updates its doc in the *same* commit).
 
 The one contract everything else protects: **sema decides, codegen transcribes.** Every shape decision is stamped on the HIR by a sema pass; codegen only reads the stamped field. See [ARCHITECTURE.md](ARCHITECTURE.md).
 
@@ -110,7 +110,7 @@ cargo run -p axle_internal_lint   # the CONV invariants that are properties of c
 
 If you touched a watchdog, its fixtures under `tools/watchdogs/fixtures/<gate>/` are part of your change: a gate is tested (it rejects a bad fixture and accepts a good one) or it is decoration.
 
-**And the docs moved with the behaviour.** The area page under `.claude/docs/` is updated in the same commit (CONV-035), `docs/` and the CHANGELOG follow whenever the change is visible from the language, and `cargo run -p axle_doccheck` is what proves the references you wrote still land. Its exception file is `tools/doccheck.toml`, one entry per silenced finding with its justification — and an entry that no longer silences anything fails the run, so the allowlist cannot quietly become the list nobody dares touch.
+**And the docs moved with the behaviour.** The area page under `docs/internal/` is updated in the same commit (CONV-035), `docs/` and the CHANGELOG follow whenever the change is visible from the language, and `cargo run -p axle_doccheck` is what proves the references you wrote still land. Its exception file is `tools/doccheck.toml`, one entry per silenced finding with its justification — and an entry that no longer silences anything fails the run, so the allowlist cannot quietly become the list nobody dares touch.
 
 ---
 
@@ -120,6 +120,6 @@ If you touched a watchdog, its fixtures under `tools/watchdogs/fixtures/<gate>/`
 2. Read the area spec, implement + test together, keep files small and matches exhaustive.
 3. Run the full definition-of-done suite locally.
 4. Open the PR with a clear description of *what* changed and *why*. Link any relevant item in [`.claude/roadmap/README.md`](.claude/roadmap/README.md).
-5. Keep the area doc under `.claude/docs/` updated in the same commit as the behaviour.
+5. Keep the area doc under `docs/internal/` updated in the same commit as the behaviour.
 
 By contributing, you agree that your contributions are licensed under the [GNU Affero General Public License, version 3](LICENSE) (`AGPL-3.0-only`) — with the [Runtime Library Exception](LICENSE-RUNTIME-EXCEPTION) for the runtime and the standard library — and you agree to abide by our [Code of Conduct](CODE_OF_CONDUCT.md).

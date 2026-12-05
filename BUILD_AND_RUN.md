@@ -19,7 +19,7 @@ cargo run -p axle_cli -- build tests/samples/compile_pass/hello.axle --alloc-sta
 ```
 
 A program of more than one file is a project (`axle new`, then `axle run` inside
-it): see [`docs/src/getting-started/projects.md`](docs/src/getting-started/projects.md).
+it): see [`docs/public/getting-started/projects.md`](docs/public/getting-started/projects.md).
 
 The compiler links four static archives into every binary, and nothing builds
 them for you:
@@ -29,6 +29,6 @@ cargo build -p axle_stdlib -p axle_runtime -p axle_tls -p axle_reactor
 ```
 
 Toolchain setup (LLVM 21, `LLVM_SYS_211_PREFIX`, `lld`) lives in
-[`docs/src/getting-started/build.md`](docs/src/getting-started/build.md) and
+[`docs/public/getting-started/build.md`](docs/public/getting-started/build.md) and
 [`README.md`](README.md); Windows specifics in
 [`SETUP-WINDOWS.md`](SETUP-WINDOWS.md).

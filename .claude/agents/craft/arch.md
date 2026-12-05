@@ -17,7 +17,7 @@ they are not repeated here. Four points decide most calls:
 - **Sema decides, codegen transcribes.** A shape decision is stamped on the HIR by
   an `axle_sema` pass; `axle_codegen` reads the field and never re-derives it
   (CONV-001…004).
-- **Docs first, same commit.** `.claude/docs/<area>/` is the design SSOT. A
+- **Docs first, same commit.** `docs/internal/<area>/` is the design SSOT. A
   behaviour change updates the page that describes it in the same commit (CONV-035).
 - **Errors are data.** No `unwrap` / `panic!` / `unreachable!` / `todo!` in
   production; a typed error carrying a real `Span` (CONV-020…024).
@@ -29,10 +29,10 @@ they are not repeated here. Four points decide most calls:
 
 | Where | What it answers |
 |---|---|
-| `.claude/docs/overview/pipeline.md` | where a stage can attach |
-| `.claude/docs/overview/crate-layout.md` and `.claude/docs/overview/kernels.md` | the layer law (R-01…R-09) and the L0 kernels |
-| `.claude/docs/sema/analyses/lowering-stamps.md` | the fact-carrier patterns already in use |
-| `.claude/docs/sema/pipeline/overview.md` | why the pass order is what it is |
+| `docs/internal/overview/pipeline.md` | where a stage can attach |
+| `docs/internal/overview/crate-layout.md` and `docs/internal/overview/kernels.md` | the layer law (R-01…R-09) and the L0 kernels |
+| `docs/internal/sema/analyses/lowering-stamps.md` | the fact-carrier patterns already in use |
+| `docs/internal/sema/pipeline/overview.md` | why the pass order is what it is |
 | `crates/0-base/axle_hir/src/verdict/` | the total-enum carriers: `abi`, `arith`, `class`, `ctor`, `div`, `escape`, `range` |
 | `crates/2-sema/axle_sema/src/hir_analyses/schedule.rs` | the declared pass order and its `requires` edges |
 | `crates/3-codegen/axle_codegen/src/hir_codegen/read/` | what codegen is allowed to read |

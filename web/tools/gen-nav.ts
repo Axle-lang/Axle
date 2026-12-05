@@ -1,4 +1,4 @@
-// Generate the docs sidebar nav from docs/src/SUMMARY.md (the docs
+// Generate the docs sidebar nav from docs/public/SUMMARY.md (the docs
 // table of contents — the single source of truth for doc structure).
 // Writes apps/docs/src/lib/nav.json: [{ title, items: [{label, href, indent}] }].
 // Run via `pnpm gen:nav`.
@@ -19,7 +19,7 @@ interface NavSection {
 
 const here = dirname(fileURLToPath(import.meta.url)); // web/tools
 const repoRoot = resolve(here, '..', '..');
-const summary = readFileSync(resolve(repoRoot, 'docs/src/SUMMARY.md'), 'utf8');
+const summary = readFileSync(resolve(repoRoot, 'docs/public/SUMMARY.md'), 'utf8');
 
 // Map a SUMMARY.md link target to a docs-site route.
 function toHref(target: string): string {

@@ -58,7 +58,7 @@ where a `LocalId` is expected.
 
 ## See also
 
-- [`.claude/docs/overview/crate-layout.md`](../../../.claude/docs/overview/crate-layout.md) — the layering and R-01…R-09
+- [`docs/internal/overview/crate-layout.md`](../../../docs/internal/overview/crate-layout.md) — the layering and R-01…R-09
 - [`.claude/rules/CONVENTIONS.md`](../../../.claude/rules/CONVENTIONS.md) §2 — the single-source-of-truth rules these tables exist to serve
 
 ## License

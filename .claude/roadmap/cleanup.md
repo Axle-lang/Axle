@@ -108,7 +108,7 @@ The central problem to address is **consistency**. Today, I suspect that several
 
 ## Reading (mandatory before any conclusion)
 - The whole codebase provided, with absolute priority on the modules **`axle_sema`** and **`axle_codegen`**.
-- The `.claude/docs` docs.
+- The `docs/internal` docs.
 - **Map first, judge afterwards**: propose no norm before having observed how each thing is *actually* done, in several places.
 
 ## What you must audit (from the angle of consistency)
@@ -196,7 +196,7 @@ Out of scope: any new *feature*. We **consolidate what exists**.
 
 ## 3. Reading scope — and how to read
 
-1. Read **all** the relevant spec before judging: `.claude/docs/{overview,sema,codegen,memory,errors}/` (README + sub-pages), `CLAUDE.md`, `.claude/rules/CONVENTIONS.md`, `.claude/agents/{reviewer,coherence}.md`. The spec is the **claimed contract**.
+1. Read **all** the relevant spec before judging: `docs/internal/{overview,sema,codegen,memory,errors}/` (README + sub-pages), `CLAUDE.md`, `.claude/rules/CONVENTIONS.md`, `.claude/agents/{reviewer,coherence}.md`. The spec is the **claimed contract**.
 2. Verify **two distinct things**, without confusing them:
    - **(A) Conformity**: does the code honour its contract?
    - **(B) Soundness of the contract**: is the contract itself sound? A spec may describe a **wrong assignability or escape-analysis rule**; in that case the « conforming » code is still unsound. You report both.

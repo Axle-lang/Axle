@@ -10,56 +10,56 @@ Codegen reads stamped fields; it never re-derives a fact from HIR shape.
 
 ## Read first
 
-- @.claude/docs/codegen/README.md — the public surface (`Compiler` builder, terminal emitters) and the folder map.
-- @.claude/docs/codegen/pipeline/overview.md — the three passes over the immutable HIR, and how errors accumulate.
-- @.claude/docs/codegen/pipeline/state-carriers.md — `ProgramCodegen` / `ModuleCg` / `EmitState`: the two nested carriers, and why.
-- @.claude/docs/codegen/pipeline/dispatch.md — the two dispatchers as pure match routers that emit no IR.
-- @.claude/docs/codegen/pipeline/dispatch/contract.md — exhaustiveness, the adding-a-variant checklist, and the addressing unpackers.
-- @.claude/docs/codegen/pipeline/dispatch/routing.md — the routing tables: which `HirExprKind` / `HirStmtKind` goes where.
+- @docs/internal/codegen/README.md — the public surface (`Compiler` builder, terminal emitters) and the folder map.
+- @docs/internal/codegen/pipeline/overview.md — the three passes over the immutable HIR, and how errors accumulate.
+- @docs/internal/codegen/pipeline/state-carriers.md — `ProgramCodegen` / `ModuleCg` / `EmitState`: the two nested carriers, and why.
+- @docs/internal/codegen/pipeline/dispatch.md — the two dispatchers as pure match routers that emit no IR.
+- @docs/internal/codegen/pipeline/dispatch/contract.md — exhaustiveness, the adding-a-variant checklist, and the addressing unpackers.
+- @docs/internal/codegen/pipeline/dispatch/routing.md — the routing tables: which `HirExprKind` / `HirStmtKind` goes where.
 
 ## Lowering, by construct
 
-- @.claude/docs/codegen/lowering/calls.md — how a value crosses a call boundary: argument marshalling, ABI types, call conventions.
-- @.claude/docs/codegen/lowering/control-flow.md — `if` / `while` / `do-while` / `for` / `match` / `break` / `continue` / `return` statements.
-- @.claude/docs/codegen/lowering/loops.md — `HirLoopBuilder` keyed on `LoopShape`, idiom recognition, loop metadata.
-- @.claude/docs/codegen/lowering/memory.md — the entry point for all memory management: strategy dispatch, GEPs, lifecycle.
-- @.claude/docs/codegen/lowering/memory/allocation.md — how the sema-stamped allocation strategy determines IR emission and the construct-in-place cases.
-- @.claude/docs/codegen/lowering/memory/addressing.md — field and index GEP emission, and the guards around each.
-- @.claude/docs/codegen/lowering/memory/lifecycle.md — release, cleanup, ownership transitions, and the sema-synthesised array statements.
-- @.claude/docs/codegen/lowering/exceptions.md — the polling MVP: throw / catch lowering and class registration.
-- @.claude/docs/codegen/lowering/concurrency.md — spawn thunk, coroutine create, and how the consumption verb is dispatched.
+- @docs/internal/codegen/lowering/calls.md — how a value crosses a call boundary: argument marshalling, ABI types, call conventions.
+- @docs/internal/codegen/lowering/control-flow.md — `if` / `while` / `do-while` / `for` / `match` / `break` / `continue` / `return` statements.
+- @docs/internal/codegen/lowering/loops.md — `HirLoopBuilder` keyed on `LoopShape`, idiom recognition, loop metadata.
+- @docs/internal/codegen/lowering/memory.md — the entry point for all memory management: strategy dispatch, GEPs, lifecycle.
+- @docs/internal/codegen/lowering/memory/allocation.md — how the sema-stamped allocation strategy determines IR emission and the construct-in-place cases.
+- @docs/internal/codegen/lowering/memory/addressing.md — field and index GEP emission, and the guards around each.
+- @docs/internal/codegen/lowering/memory/lifecycle.md — release, cleanup, ownership transitions, and the sema-synthesised array statements.
+- @docs/internal/codegen/lowering/exceptions.md — the polling MVP: throw / catch lowering and class registration.
+- @docs/internal/codegen/lowering/concurrency.md — spawn thunk, coroutine create, and how the consumption verb is dispatched.
 
 ## LLVM annotations
 
-- @.claude/docs/codegen/optimization/overview.md — the catalogue of annotations the backend is given, partitioned by kind.
-- @.claude/docs/codegen/optimization/attrs-fn.md — function attributes: `alwaysinline`, `cold`, `nounwind`, `willreturn`, `memory(...)`.
-- @.claude/docs/codegen/optimization/attrs-param.md — parameter attributes: `noalias`, `nonnull`, `nocapture`, `readonly`, `writeonly`, `dereferenceable`.
-- @.claude/docs/codegen/optimization/runtime-attrs.md — the keyed table of pre-defined attributes for each runtime function declaration.
-- @.claude/docs/codegen/optimization/metadata.md — `!tbaa`, `!range`, `!invariant.load`, `!nonnull`, `!dereferenceable`, `!noundef`, `!align`, `!prof`, `distinct !{}`, fast-math.
-- @.claude/docs/codegen/optimization/lifetime-fn.md — `llvm.lifetime.start` / `.end` around allocas.
-- @.claude/docs/codegen/optimization/const-div.md — constant divisor strength reduction and division-guard elision.
+- @docs/internal/codegen/optimization/overview.md — the catalogue of annotations the backend is given, partitioned by kind.
+- @docs/internal/codegen/optimization/attrs-fn.md — function attributes: `alwaysinline`, `cold`, `nounwind`, `willreturn`, `memory(...)`.
+- @docs/internal/codegen/optimization/attrs-param.md — parameter attributes: `noalias`, `nonnull`, `nocapture`, `readonly`, `writeonly`, `dereferenceable`.
+- @docs/internal/codegen/optimization/runtime-attrs.md — the keyed table of pre-defined attributes for each runtime function declaration.
+- @docs/internal/codegen/optimization/metadata.md — `!tbaa`, `!range`, `!invariant.load`, `!nonnull`, `!dereferenceable`, `!noundef`, `!align`, `!prof`, `distinct !{}`, fast-math.
+- @docs/internal/codegen/optimization/lifetime-fn.md — `llvm.lifetime.start` / `.end` around allocas.
+- @docs/internal/codegen/optimization/const-div.md — constant divisor strength reduction and division-guard elision.
 
 ## Types, names, labels
 
-- @.claude/docs/codegen/types/type-mapping.md — the single place `HirType` becomes the kernel's LLVM type.
-- @.claude/docs/codegen/types/naming.md — `qualify` / `ctor_of` / `dtor_of` / `llvm_name`; names are never hand-mangled.
-- @.claude/docs/codegen/types/labels.md — `labels/` carries every LLVM label string; no labelled literal lives outside it.
+- @docs/internal/codegen/types/type-mapping.md — the single place `HirType` becomes the kernel's LLVM type.
+- @docs/internal/codegen/types/naming.md — `qualify` / `ctor_of` / `dtor_of` / `llvm_name`; names are never hand-mangled.
+- @docs/internal/codegen/types/labels.md — `labels/` carries every LLVM label string; no labelled literal lives outside it.
 
 ## Runtime interface
 
-- @.claude/docs/codegen/runtime-interface/ffi-resolver.md — `AbiResolver`: internal role → concrete FFI symbol.
-- @.claude/docs/codegen/runtime-interface/runtime-calls.md — the `RuntimeCall` builder, the one entry point for emitting a runtime call.
-- @.claude/docs/codegen/runtime-interface/synchronized.md — lowering of `synchronized (mutex) { … }`.
+- @docs/internal/codegen/runtime-interface/ffi-resolver.md — `AbiResolver`: internal role → concrete FFI symbol.
+- @docs/internal/codegen/runtime-interface/runtime-calls.md — the `RuntimeCall` builder, the one entry point for emitting a runtime call.
+- @docs/internal/codegen/runtime-interface/synchronized.md — lowering of `synchronized (mutex) { … }`.
 
 ## Binary emission
 
-- @.claude/docs/codegen/binary/object-emit.md — module → object / assembly / binary through the kernel's `Machine`.
-- @.claude/docs/codegen/binary/codegen-units.md — one program, several object files: the unit plan and the workers.
-- @.claude/docs/codegen/binary/linker.md — the linker chosen by **target**, and the in-process `lld` path.
-- @.claude/docs/codegen/binary/lib-lookup.md — how the precompiled Axle staticlibs are located.
-- @.claude/docs/codegen/binary/target-spec.md — `TargetSpec`: arch / OS / ABI and the knobs derived from it.
+- @docs/internal/codegen/binary/object-emit.md — module → object / assembly / binary through the kernel's `Machine`.
+- @docs/internal/codegen/binary/codegen-units.md — one program, several object files: the unit plan and the workers.
+- @docs/internal/codegen/binary/linker.md — the linker chosen by **target**, and the in-process `lld` path.
+- @docs/internal/codegen/binary/lib-lookup.md — how the precompiled Axle staticlibs are located.
+- @docs/internal/codegen/binary/target-spec.md — `TargetSpec`: arch / OS / ABI and the knobs derived from it.
 
 ## Introspection
 
-- @.claude/docs/codegen/introspection.md — attributing an emitted value back to the HIR node that produced it.
-- @.claude/docs/overview/introspection.md — the `axle_mcp` tools built on the decision journal and pass trace.
+- @docs/internal/codegen/introspection.md — attributing an emitted value back to the HIR node that produced it.
+- @docs/internal/overview/introspection.md — the `axle_mcp` tools built on the decision journal and pass trace.

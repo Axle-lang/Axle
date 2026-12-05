@@ -20,7 +20,7 @@
 //! the great majority of spans, which are ordinary English prose, and a gate
 //! that cries wolf is a gate somebody adds `|| true` to.
 //!
-//! Three trees are scanned: `.claude/docs/` (the design source of truth) and
+//! Three trees are scanned: `docs/internal/` (the design source of truth) and
 //! `docs/` (the user-facing tree), because CONV-035 makes them one duty, plus
 //! `.claude/rules/`, which holds the authoritative watchdog list and so is the
 //! one page with nobody to contradict a gate name that names nothing.
@@ -74,8 +74,8 @@ impl Config {
         Self {
             repo,
             roots: vec![
-                ".claude/docs".to_string(),
-                "docs".to_string(),
+                "docs/internal".to_string(),
+                "docs/public".to_string(),
                 // The rules directory is the authoritative list of watchdogs,
                 // so it is the one place where a gate name that names nothing
                 // has nobody to contradict it: no other page agrees with it,

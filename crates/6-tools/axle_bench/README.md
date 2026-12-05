@@ -78,5 +78,5 @@ significant" when that interval contains 1.
 
 ## See also
 
-- `.claude/docs/codegen/optimization/` — what the bench is measuring against
-- `docs/src/toolchain/cli.md` — the user-facing flag reference
+- `docs/internal/codegen/optimization/` — what the bench is measuring against
+- `docs/public/toolchain/cli.md` — the user-facing flag reference

@@ -49,7 +49,7 @@ function rehypeScrollableTables() {
   };
 }
 
-// Map a docs/src-relative path to a docs-site route (mirrors gen-nav).
+// Map a docs/public-relative path to a docs-site route (mirrors gen-nav).
 function toHref(p: string): string {
   if (p === 'introduction.md') return '/';
   if (p === 'stdlib/reference/README.md') return '/reference';

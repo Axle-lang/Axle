@@ -17,7 +17,7 @@ what the region is working towards, and how to tell that a change here is right.
 | Load | For |
 |---|---|
 | `axle-docs-language` | the surface the parser must accept, page by page |
-| `.claude/docs/frontend/README.md`, `parse-errors.md` | recovery, speculation, bounded depth, signposted errors |
+| `docs/internal/frontend/README.md`, `parse-errors.md` | recovery, speculation, bounded depth, signposted errors |
 | `axle-hunt-frontend` | how a bug is born here, the census greps, the tests to grow |
 | `axle-guide-frontend` | the procedure for a syntax change |
 

@@ -31,33 +31,33 @@ only effect is on `-O0` emission is build comfort, not a missing fact.
 - @.claude/roadmap/perf.md — the numbered `§6.x` items: LLVM metadata, the arena tier, codegen emission shape, build time.
 - @.claude/roadmap/README.md — the `§N.M` id map, so a citation from a comment or a fiche lands in the right file.
 - @.claude/audit/AXLE_PERF_DEBUG_GUIDE.md — the tooling: benchmarking, reading IR and asm, profiling, LLVM verify, debugging the generated binary.
-- @.claude/docs/overview/pipeline.md — the HIR-optimisation catalogue and the LLVM emission policies whose attributes are quoted by the bench audits.
+- @docs/internal/overview/pipeline.md — the HIR-optimisation catalogue and the LLVM emission policies whose attributes are quoted by the bench audits.
 
 ## Where the facts live
 
-- @.claude/docs/sema/transforms/overview.md — the pre-check and post-check halves, the schedules, and the `PassTier` each transform declares (CONV-037).
-- @.claude/docs/sema/analyses/decision-journal.md — what a pass concluded *and what it refused*, which is what the introspection tools read back.
-- @.claude/docs/sema/analyses/value-range.md — guard elision: a runtime check is dead once sema can prove the fact it tests.
-- @.claude/docs/sema/analyses/relational.md — the same, reasoning between variables rather than per value.
-- @.claude/docs/codegen/optimization/overview.md — the annotation catalogue the adjustments below feed.
-- @.claude/docs/codegen/optimization/attrs-fn.md — what each function attribute buys, and which sema analysis computes it.
-- @.claude/docs/codegen/optimization/metadata.md — `!range`, `!nonnull`, `!tbaa`, branch weights, loop metadata.
+- @docs/internal/sema/transforms/overview.md — the pre-check and post-check halves, the schedules, and the `PassTier` each transform declares (CONV-037).
+- @docs/internal/sema/analyses/decision-journal.md — what a pass concluded *and what it refused*, which is what the introspection tools read back.
+- @docs/internal/sema/analyses/value-range.md — guard elision: a runtime check is dead once sema can prove the fact it tests.
+- @docs/internal/sema/analyses/relational.md — the same, reasoning between variables rather than per value.
+- @docs/internal/codegen/optimization/overview.md — the annotation catalogue the adjustments below feed.
+- @docs/internal/codegen/optimization/attrs-fn.md — what each function attribute buys, and which sema analysis computes it.
+- @docs/internal/codegen/optimization/metadata.md — `!range`, `!nonnull`, `!tbaa`, branch weights, loop metadata.
 
 ## The four tiers are a tax
 
 Every object one tier above its minimum is paid for on every execution. The
 compiler picks the tier; the question is whether it picked the lowest one.
 
-- @.claude/docs/memory/tiers/overview.md — the tiers side by side, and the tier decision as a stamped HIR variant.
-- @.claude/docs/memory/ownership/escape-analysis.md — the analysis that decides which `new T(...)` can live on the stack.
-- @.claude/docs/memory/runtime/allocator-routing.md — sema decides the tier, codegen reaches the symbol.
-- @.claude/docs/memory/tiers/arena.md, @.claude/docs/memory/tiers/shared-refcount.md — the two tiers a promotion usually targets, and what each costs.
+- @docs/internal/memory/tiers/overview.md — the tiers side by side, and the tier decision as a stamped HIR variant.
+- @docs/internal/memory/ownership/escape-analysis.md — the analysis that decides which `new T(...)` can live on the stack.
+- @docs/internal/memory/runtime/allocator-routing.md — sema decides the tier, codegen reaches the symbol.
+- @docs/internal/memory/tiers/arena.md, @docs/internal/memory/tiers/shared-refcount.md — the two tiers a promotion usually targets, and what each costs.
 
 ## Related
 
-- @.claude/docs/sema/analyses/effects.md — `may_throw` and purity: an exception poll and a `nounwind` attribute are the same fact read twice.
-- @.claude/docs/sema/analyses/tail-call-inline.md — `tail_call` and `inline_decision`, the two interprocedural facts.
-- @.claude/docs/codegen/optimization/const-div.md — the constant-divisor path, and what an absent range forces it to keep.
+- @docs/internal/sema/analyses/effects.md — `may_throw` and purity: an exception poll and a `nounwind` attribute are the same fact read twice.
+- @docs/internal/sema/analyses/tail-call-inline.md — `tail_call` and `inline_decision`, the two interprocedural facts.
+- @docs/internal/codegen/optimization/const-div.md — the constant-divisor path, and what an absent range forces it to keep.
 - The vectorisation half of the same work lives in the SIMD router: `axle-docs-simd`.
 
 ## One benchmark or a whole sweep

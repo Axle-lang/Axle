@@ -9,7 +9,7 @@ The Axle source formatter. `axle fmt`, the LSP's
 | Depends on | `axle_common`, `axle_ast`, `axle_lexer`, `axle_parser`, `axle_project` |
 | Depended on by | `axle_cli`, `axle_lsp`, `axle_mcp` |
 | `unsafe` | none |
-| Design pages | [`.claude/docs/fmt/README.md`](../../../.claude/docs/fmt/README.md) |
+| Design pages | [`docs/internal/fmt/README.md`](../../../docs/internal/fmt/README.md) |
 
 ## Where it stops
 
@@ -80,4 +80,4 @@ back from source, `doc/` holds the algebra and the width-aware layout pass,
 
 ## See also
 
-- [`.claude/docs/fmt/README.md`](../../../.claude/docs/fmt/README.md) — the `Doc` variants, the `fits` lookahead, and the lowering rules per construct
+- [`docs/internal/fmt/README.md`](../../../docs/internal/fmt/README.md) — the `Doc` variants, the `fits` lookahead, and the lowering rules per construct

@@ -1,4 +1,4 @@
-// Copy the hand-written prose docs (docs/src/**/*.md) into the docs app
+// Copy the hand-written prose docs (docs/public/**/*.md) into the docs app
 // so mdsvex can compile them as pages. Excludes SUMMARY.md, the home
 // (introduction.md, rendered by the custom landing route), and the
 // auto-generated stdlib reference (handled by gen-reference). Run via
@@ -9,7 +9,7 @@ import { dirname, resolve, relative, join } from 'node:path';
 
 const here = dirname(fileURLToPath(import.meta.url)); // web/tools
 const repoRoot = resolve(here, '..', '..');
-const src = resolve(repoRoot, 'docs/src');
+const src = resolve(repoRoot, 'docs/public');
 const dest = resolve(here, '..', 'apps/docs/src/content/prose');
 
 const EXCLUDE_DIRS = new Set(['reference']); // stdlib/reference → gen-reference

@@ -1,6 +1,6 @@
 //! Rust comments, read as documentation.
 //!
-//! A `//!` or `///` block cites the same things a `.claude/docs` page cites: a
+//! A `//!` or `///` block cites the same things a `docs/internal` page cites: a
 //! repository path, a `file.rs:120` line, an `E0xxx`, a `CONV-XXX`, a
 //! `check_*.sh`, a variant of a closed enum. Those citations rot for exactly the
 //! same reason — a file is split, a gate is retired, a variant is renamed — and

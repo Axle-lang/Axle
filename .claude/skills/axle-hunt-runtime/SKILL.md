@@ -21,9 +21,9 @@ The compiler links **four static archives** (`axle_stdlib`, `axle_runtime`, `axl
 
 ## Read first
 
-- @.claude/docs/runtime/README.md, @.claude/docs/runtime/modules/{memory,concurrency,ffi-and-exceptions,native-ir-leaves}.md
-- @.claude/docs/memory/runtime/{allocator-routing,block-cache,destructors,abi-attributes}.md, @.claude/docs/memory/tiers/{shared-refcount,huge-alloc,arena}.md
-- @.claude/docs/concurrency/{handle-space,io-reactor,thread-world,async-world}.md
+- @docs/internal/runtime/README.md, @docs/internal/runtime/modules/{memory,concurrency,ffi-and-exceptions,native-ir-leaves}.md
+- @docs/internal/memory/runtime/{allocator-routing,block-cache,destructors,abi-attributes}.md, @docs/internal/memory/tiers/{shared-refcount,huge-alloc,arena}.md
+- @docs/internal/concurrency/{handle-space,io-reactor,thread-world,async-world}.md
 - @crates/4-runtime/axle_runtime/README.md if present, and the module `//!` of the file you audit (entry/exit invariants).
 
 ## Relations worth knowing (discovered, not assumed)

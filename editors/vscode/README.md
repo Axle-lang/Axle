@@ -74,7 +74,7 @@ sudo apt install axle
 which axle-lsp
 ```
 
-See the [install guide](https://github.com/Axle-lang/axle/blob/main/docs/src/install.md)
+See the [install guide](https://github.com/Axle-lang/axle/blob/main/docs/public/install.md)
 for macOS / Windows / Docker instructions.
 
 ### Build from source

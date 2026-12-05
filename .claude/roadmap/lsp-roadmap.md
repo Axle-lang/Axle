@@ -1,6 +1,6 @@
 # LSP Roadmap — `axle_lsp`
 
-Docs: `.claude/docs/lsp/` — `README.md` (architecture), `capabilities.md`
+Docs: `docs/internal/lsp/` — `README.md` (architecture), `capabilities.md`
 (per-method matrix), `completion.md`, `hover.md`, `lints.md`,
 `semantic-tokens.md`, `identifier-spans.md`, `doc-comments.md`,
 `project-model.md`, `vscode-extension.md`.
@@ -64,7 +64,7 @@ test that holds the fix), **Taille** (S / M / L) and **Dépendances**.
       `hover/kinds.rs`).
       - **Où** `crates/6-tools/axle_lsp/src/goto.rs`,
         `crates/2-sema/axle_sema/src/hir_builder/expr/ctrl/lambda_capture.rs`
-      - **Docs** `.claude/docs/lsp/identifier-spans.md`
+      - **Docs** `docs/internal/lsp/identifier-spans.md`
       - **Ce qui bloque** the `EnvCapture` index names an env field, not the
         outer source span; sema must carry the captured source's span (or the
         capture list must be exposed to the LSP).
@@ -76,7 +76,7 @@ test that holds the fix), **Taille** (S / M / L) and **Dépendances**.
       on a bare local reads as `READ`, because `HirLValue` carries no source
       span (`hir_builder/expr/access_grp/lvalue.rs`, `identifier_lvalue`).
       - **Où** `crates/6-tools/axle_lsp/src/highlight.rs`
-      - **Docs** `.claude/docs/lsp/capabilities.md` (Navigation)
+      - **Docs** `docs/internal/lsp/capabilities.md` (Navigation)
       - **Ce qui bloque** the lvalue span stamp in sema.
       - **Garde** a highlight test where an assignment target is `WRITE`.
       - **Taille** S · **Dépendances** sema `HirLValue` span.
@@ -89,7 +89,7 @@ test that holds the fix), **Taille** (S / M / L) and **Dépendances**.
       identical span; `SpanIndex::smallest_enclosing` then keeps the outermost.
       The `Async::all(xs)` facade spellings are not affected.
       - **Où** `crates/6-tools/axle_lsp/src/hover.rs`
-      - **Docs** `.claude/docs/lsp/hover.md`, `.claude/docs/lsp/identifier-spans.md`
+      - **Docs** `docs/internal/lsp/hover.md`, `docs/internal/lsp/identifier-spans.md`
       - **Ce qui bloque** not fixable in `axle_lsp`: the span-index tie-break is
         shared infrastructure. The fix is sema stamping `JoinCreate` (and its
         `ArrayConcat`) with a span covering `all futures` only.
@@ -100,7 +100,7 @@ test that holds the fix), **Taille** (S / M / L) and **Dépendances**.
       substring-matches only the open project units (200-result cap). A file
       that belongs to no open project is invisible.
       - **Où** `crates/6-tools/axle_lsp/src/workspace_symbols.rs`, project model in `crates/6-tools/axle_project`
-      - **Docs** `.claude/docs/lsp/project-model.md`, `.claude/docs/lsp/capabilities.md` (Symbols)
+      - **Docs** `docs/internal/lsp/project-model.md`, `docs/internal/lsp/capabilities.md` (Symbols)
       - **Ce qui bloque** no on-disk or in-memory index exists; it needs a
         cache-invalidation rule on file change (`didChangeWatchedFiles` already
         re-analyses open documents).
@@ -114,7 +114,7 @@ test that holds the fix), **Taille** (S / M / L) and **Dépendances**.
       unused-`mut` and unused-binding lints, and the generative cursor actions. Undefined type (`E0014`), method not found (`E0015`)
       and field not found (`E0016`) have none.
       - **Où** `crates/6-tools/axle_lsp/src/code_actions.rs`
-      - **Docs** `.claude/docs/lsp/capabilities.md` (Editing), `.claude/docs/lsp/completion.md`
+      - **Docs** `docs/internal/lsp/capabilities.md` (Editing), `docs/internal/lsp/completion.md`
       - **Ce qui bloque** the fixes must read the structured `SemanticErrorData`
         payload. The sema emitters are `error/msg/types.rs` (E0014) and the
         member-lookup errors. > **À reconfirmer :** whether the payload already
@@ -130,7 +130,7 @@ test that holds the fix), **Taille** (S / M / L) and **Dépendances**.
       and a previous result id kept per `Document`, then a diff of the token
       arrays.
       - **Où** `crates/6-tools/axle_lsp/src/semantic_tokens/mod.rs`, `capabilities.rs`, `document.rs`
-      - **Docs** `.claude/docs/lsp/semantic-tokens.md` (Limits)
+      - **Docs** `docs/internal/lsp/semantic-tokens.md` (Limits)
       - **Ce qui bloque** nothing; the work is LSP-local.
       - **Garde** a test decoding a delta and applying it to the previous vector
         must equal the full vector.
@@ -142,7 +142,7 @@ test that holds the fix), **Taille** (S / M / L) and **Dépendances**.
       namespace as a type, not a namespace. The `use std::…` path segments are
       the target; `documentLink` already locates those module paths.
       - **Où** `crates/6-tools/axle_lsp/src/semantic_tokens/legend.rs`, `collector.rs`
-      - **Docs** `.claude/docs/lsp/semantic-tokens.md`
+      - **Docs** `docs/internal/lsp/semantic-tokens.md`
       - **Ce qui bloque** the `use` path spans are not in the HIR; they must be
         read from the rope or stamped.
       - **Garde** a decode test asserting a `NAMESPACE` token on `use std::…`.
@@ -157,7 +157,7 @@ test that holds the fix), **Taille** (S / M / L) and **Dépendances**.
       array literals, and `: tier` inlay hints) is in
       [`../audit/proposals/editor-lsp/LSP_MEMORY_HOVER_prepared.md`](../audit/proposals/editor-lsp/LSP_MEMORY_HOVER_prepared.md).
       - **Où** `crates/6-tools/axle_lsp/src/memory.rs`, `hover.rs`, `inlay_hints.rs`
-      - **Docs** `.claude/docs/lsp/hover.md`, `.claude/docs/memory/tiers/overview.md`
+      - **Docs** `docs/internal/lsp/hover.md`, `docs/internal/memory/tiers/overview.md`
       - **Ce qui bloque** nothing on the sema side; the transcoding module must be written.
       - **Garde** `tests/alloc_tier.rs`: a stack `new` reports the stack tier.
       - **Taille** M.
@@ -165,7 +165,7 @@ test that holds the fix), **Taille** (S / M / L) and **Dépendances**.
 - [ ] **CodeLens « allocation footprint » on a function.** `code_lens.rs`
       emits only the references and implementors lenses.
       - **Où** `crates/6-tools/axle_lsp/src/code_lens.rs`
-      - **Docs** `.claude/docs/lsp/capabilities.md` (Misc)
+      - **Docs** `docs/internal/lsp/capabilities.md` (Misc)
       - **Ce qui bloque** a per-function aggregate of the allocation verdicts;
         the aggregate must be read off stamped sites, not re-derived in the LSP.
       - **Garde** a lens test on a function with one stack and one heap site.
@@ -174,14 +174,14 @@ test that holds the fix), **Taille** (S / M / L) and **Dépendances**.
 - [ ] **Tier modifiers on semantic tokens.** Adding one changes the legend, and
       the modifier bit indices are a wire contract (new entries append at the end).
       - **Où** `crates/6-tools/axle_lsp/src/semantic_tokens/legend.rs`
-      - **Docs** `.claude/docs/lsp/semantic-tokens.md`
+      - **Docs** `docs/internal/lsp/semantic-tokens.md`
       - **Ce qui bloque** the allocation-tier item above.
       - **Garde** a legend test that the new modifier index is appended, not inserted.
       - **Taille** S · **Dépendances** allocation-tier item.
 
 - [ ] **Lambda return-type inlay hints.** Annotate an inferred lambda return type.
       - **Où** `crates/6-tools/axle_lsp/src/inlay_hints.rs`
-      - **Docs** `.claude/docs/lsp/capabilities.md` (Highlighting + hints)
+      - **Docs** `docs/internal/lsp/capabilities.md` (Highlighting + hints)
       - **Ce qui bloque** > **À reconfirmer :** whether the lambda's inferred
         return type is stamped on the HIR node or only on its type.
       - **Garde** an inlay test on a lambda without an annotated return.
@@ -196,7 +196,7 @@ renders `TypeParam(idx)` as `T{idx}`, and nothing offers members for it.
       `mark_dyn`) but has no HIR variant, so hover on `dyn Printable` shows the
       inner trait name via `HirType::User`.
       - **Où** `crates/0-base/axle_hir/` (the `HirType` enum), `crates/6-tools/axle_lsp/src/hover.rs`
-      - **Docs** `.claude/docs/lsp/hover.md`, `.claude/docs/sema/` (typing pages)
+      - **Docs** `docs/internal/lsp/hover.md`, `docs/internal/sema/` (typing pages)
       - **Ce qui bloque** a sema change: new HIR variant and substitution update.
       - **Garde** a hover test on a `dyn` annotation that is red on the inner-name rendering.
       - **Taille** L · **Dépendances** sema.
@@ -205,7 +205,7 @@ renders `TypeParam(idx)` as `T{idx}`, and nothing offers members for it.
       returns nothing for `TypeParam(n)`: `HirFunction.type_params` stores
       names only, not the bounds (`T : Trait`).
       - **Où** `crates/6-tools/axle_lsp/src/completion/members.rs`
-      - **Docs** `.claude/docs/lsp/completion.md`
+      - **Docs** `docs/internal/lsp/completion.md`
       - **Ce qui bloque** a per-TypeParam bound list stamped on the HIR.
       - **Garde** a completion test on `x.` with `x: T` where `T : Trait`.
       - **Taille** M · **Dépendances** sema generic bounds.
@@ -214,7 +214,7 @@ renders `TypeParam(idx)` as `T{idx}`, and nothing offers members for it.
       `type` keyword shows the generic type-alias doc entry. The keyword
       fallback (`hover_keyword.rs`) has no HIR context to tell the two apart.
       - **Où** `crates/6-tools/axle_lsp/src/hover_keyword.rs`, `crates/6-tools/axle_lsp/src/hover.rs`
-      - **Docs** `.claude/docs/lsp/hover.md`
+      - **Docs** `docs/internal/lsp/hover.md`
       - **Ce qui bloque** the hover path must carry the enclosing expression kind per token.
       - **Garde** a hover test on `type` inside `match type`.
       - **Taille** S.
@@ -224,7 +224,7 @@ renders `TypeParam(idx)` as `T{idx}`, and nothing offers members for it.
       `keyword_docs_keys_lex` test would fail) nor a keyword TextMate pattern
       without mis-colouring user identifiers.
       - **Où** `crates/1-frontend/axle_lexer/`, `crates/6-tools/axle_lsp/src/hover_keyword.rs`
-      - **Docs** `.claude/docs/language.md`
+      - **Docs** `docs/internal/language.md`
       - **Ce qui bloque** the language has not settled their reserved status.
       - **Garde** `keyword_docs_keys_lex`.
       - **Taille** S, once the language decides.
@@ -236,7 +236,7 @@ renders `TypeParam(idx)` as `T{idx}`, and nothing offers members for it.
       no memoisation), and `didSave` re-analyses every open document in the
       unit. Work in `crates/6-tools/axle_lsp/src/analysis.rs`, `dispatch.rs`
       and `document.rs`; the project model is `crates/6-tools/axle_project`.
-      - **Docs** `.claude/docs/lsp/project-model.md`, `.claude/docs/lsp/README.md`
+      - **Docs** `docs/internal/lsp/project-model.md`, `docs/internal/lsp/README.md`
       - **Ce qui bloque** no salsa database and no query groups exist; the
         non-salsa `analyze_once` path stays as the cold-start fallback.
       - **Garde** editing one function in a multi-function file re-lowers that
@@ -265,7 +265,7 @@ renders `TypeParam(idx)` as `T{idx}`, and nothing offers members for it.
       on each change (`document.rs`, `replace_all`). Ranged edits applied to the
       rope cut the per-keystroke copy; the payoff in analysis waits on the salsa layer.
       - **Où** `crates/6-tools/axle_lsp/src/capabilities.rs`, `document.rs`, `server.rs`
-      - **Docs** `.claude/docs/lsp/capabilities.md` (Text synchronisation, Limits)
+      - **Docs** `docs/internal/lsp/capabilities.md` (Text synchronisation, Limits)
       - **Ce qui bloque** nothing for the rope itself; `last_good_analysis` keeps
         names across the edit, so offsets must be re-mapped for the stale HIR.
       - **Garde** a test that a ranged edit and the full text give the same rope
@@ -274,7 +274,7 @@ renders `TypeParam(idx)` as `T{idx}`, and nothing offers members for it.
 
 - [ ] **`$/progress` reporting** for long cold-start analyses of large projects.
       - **Où** `crates/6-tools/axle_lsp/src/server.rs`, `dispatch.rs` (`reanalyze`)
-      - **Docs** `.claude/docs/lsp/README.md`
+      - **Docs** `docs/internal/lsp/README.md`
       - **Ce qui bloque** nothing; it is a server-to-client notification around
         the existing analysis call. Useful until salsa makes cold starts cheap.
       - **Garde** a test that a progress begin and end pair is sent around a cold analysis.
@@ -298,7 +298,7 @@ task providers, status bar, get-started walkthrough). Its manifest is
 - [ ] **Marketplace icon.** No `icon` key is set in `package.json`, and no icon
       file is bundled under `editors/vscode/media/`. The package is published without one.
       - **Où** `editors/vscode/package.json`, `editors/vscode/media/`
-      - **Docs** `.claude/docs/lsp/vscode-extension.md`
+      - **Docs** `docs/internal/lsp/vscode-extension.md`
       - **Ce qui bloque** an icon asset to be designed.
       - **Garde** a packaging check that fails when `icon` is absent.
       - **Taille** S.
@@ -307,7 +307,7 @@ task providers, status bar, get-started walkthrough). Its manifest is
       (Extension Development Host, F5). No test-electron dependency appears in
       `package.json`. > **À reconfirmer :** the dev dependency list before adding one.
       - **Où** `editors/vscode/src/extension.ts`, `editors/vscode/package.json`
-      - **Docs** `.claude/docs/lsp/vscode-extension.md`
+      - **Docs** `docs/internal/lsp/vscode-extension.md`
       - **Ce qui bloque** nothing; the harness is new.
       - **Garde** a test that activates the extension and starts the server.
       - **Taille** M.
@@ -315,7 +315,7 @@ task providers, status bar, get-started walkthrough). Its manifest is
 - [ ] **DAP / debug adapter.** No debugger is contributed. `package.json` has no
       `debuggers` section.
       - **Où** `editors/vscode/package.json`
-      - **Docs** `.claude/docs/lsp/vscode-extension.md`
+      - **Docs** `docs/internal/lsp/vscode-extension.md`
       - **Ce qui bloque** source-level debugging needs debug information from
         codegen > **À reconfirmer :** whether it is emitted today.
       - **Garde** a launch-and-break test once it exists.

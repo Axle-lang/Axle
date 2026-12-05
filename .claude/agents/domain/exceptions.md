@@ -17,7 +17,7 @@ they are not repeated here. Four points decide most calls:
 - **Sema decides, codegen transcribes.** A shape decision is stamped on the HIR by
   an `axle_sema` pass; `axle_codegen` reads the field and never re-derives it
   (CONV-001…004).
-- **Docs first, same commit.** `.claude/docs/<area>/` is the design SSOT. A
+- **Docs first, same commit.** `docs/internal/<area>/` is the design SSOT. A
   behaviour change updates the page that describes it in the same commit (CONV-035).
 - **Errors are data.** No `unwrap` / `panic!` / `unreachable!` / `todo!` in
   production; a typed error carrying a real `Span` (CONV-020…024).
@@ -31,8 +31,8 @@ Router: `axle-docs-errors` (9 pages).
 
 | Where | What it answers |
 |---|---|
-| `.claude/docs/errors/` | the model and the code families |
-| `.claude/docs/language/exceptions.md` | the surface: `try` / `catch` / `finally`, the `!` effect sets |
+| `docs/internal/errors/` | the model and the code families |
+| `docs/internal/language/exceptions.md` | the surface: `try` / `catch` / `finally`, the `!` effect sets |
 | `crates/2-sema/axle_sema/src/hir_checks/exceptions/exception_check.rs` | the checks a `throws` contract earns |
 | `crates/0-base/axle_hir/src/query/exception_coverage.rs` | the exception hierarchy, and what a `catch` covers |
 | `crates/2-sema/axle_sema/src/hir_checks/flow/` | the flow analysis behind "is this throw handled" |

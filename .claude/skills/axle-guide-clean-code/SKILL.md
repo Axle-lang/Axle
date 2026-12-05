@@ -60,6 +60,6 @@ and a module whose own name repeats the item's does not earn the qualifier twice
 ## Routes
 
 - @.claude/rules/CONVENTIONS.md — every rule above with its id, its rationale and its enforcement mechanism, plus the generic Rust hygiene section.
-- @.claude/docs/overview/doc-integrity.md — the mechanical half: what the doc gate checks, and why only closed namespaces are checked.
-- @.claude/docs/overview/watchdogs.md — which rule is a lint pass, which is a text gate, and why the split is not tidiness.
-- @.claude/docs/codegen/pipeline/dispatch.md — the dispatcher contract a new HIR variant must satisfy.
+- @docs/internal/overview/doc-integrity.md — the mechanical half: what the doc gate checks, and why only closed namespaces are checked.
+- @docs/internal/overview/watchdogs.md — which rule is a lint pass, which is a text gate, and why the split is not tidiness.
+- @docs/internal/codegen/pipeline/dispatch.md — the dispatcher contract a new HIR variant must satisfy.

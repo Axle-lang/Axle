@@ -17,7 +17,7 @@ they are not repeated here. Four points decide most calls:
 - **Sema decides, codegen transcribes.** A shape decision is stamped on the HIR by
   an `axle_sema` pass; `axle_codegen` reads the field and never re-derives it
   (CONV-001…004).
-- **Docs first, same commit.** `.claude/docs/<area>/` is the design SSOT. A
+- **Docs first, same commit.** `docs/internal/<area>/` is the design SSOT. A
   behaviour change updates the page that describes it in the same commit (CONV-035).
 - **Errors are data.** No `unwrap` / `panic!` / `unreachable!` / `todo!` in
   production; a typed error carrying a real `Span` (CONV-020…024).
@@ -79,7 +79,7 @@ The two failures this catches, both real in this repository:
 |---|---|
 | `crates/6-tools/axle_cli/` | the driver, the `--emit` flags, `--timings` |
 | `crates/2-sema/axle_sema/tests/invariants.rs` | the cross-pass invariants — the cheapest signal that an order broke |
-| `.claude/docs/overview/pipeline.md` | the stage boundaries you are bisecting |
+| `docs/internal/overview/pipeline.md` | the stage boundaries you are bisecting |
 | `tests/samples/` | whether the shape you are looking at is already a known contract |
 | `.claude/roadmap/` | whether the symptom is already an open entry — if it is, you have your repro already |
 

@@ -15,7 +15,7 @@ export LLVM_SYS_211_PREFIX=$(brew --prefix llvm@21)  # macOS
 cargo build -p axle_stdlib -p axle_runtime -p axle_tls -p axle_reactor
 ```
 
-- @.claude/docs/overview/crate-layout.md — the workspace the commands above address.
+- @docs/internal/overview/crate-layout.md — the workspace the commands above address.
 
 ## Inspect any stage
 
@@ -24,8 +24,8 @@ cargo run -p axle_cli -- build file.axle --emit={ast,hir,llvm,llvm-raw,bitcode,a
 cargo run -p axle_cli -- build file.axle --timings
 ```
 
-- @.claude/docs/overview/introspection.md — the introspection surface: what each dump shows, and the decision-journal tools that answer *why* a pass did or did not fire.
-- @.claude/docs/codegen/binary/linker.md — how the binary is produced, and the in-process linker path.
+- @docs/internal/overview/introspection.md — the introspection surface: what each dump shows, and the decision-journal tools that answer *why* a pass did or did not fire.
+- @docs/internal/codegen/binary/linker.md — how the binary is produced, and the in-process linker path.
 
 ## Test
 
@@ -40,8 +40,8 @@ bash tools/watchdogs/test_watchdogs.sh
 The integration corpus is the anti-double-free tripwire: a double free shows up
 as a wrong exit code or a segfault, not as a failing assertion.
 
-- @.claude/docs/overview/watchdogs.md — what each gate holds, and the harness that proves a gate still looks for something.
-- @.claude/docs/overview/doc-integrity.md — the documentation gate and the exception file it reads.
+- @docs/internal/overview/watchdogs.md — what each gate holds, and the harness that proves a gate still looks for something.
+- @docs/internal/overview/doc-integrity.md — the documentation gate and the exception file it reads.
 
 ## Stale artifacts — the usual clean-tree failure
 

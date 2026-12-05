@@ -139,9 +139,9 @@ way, this crate's object leaves **zero** `std` symbols undefined.
 ## See also
 
 - `crates/4-runtime/axle_runtime/axle/` — the `runtime/console` + `runtime/lang` surface (source of truth)
-- `.claude/docs/memory/runtime/` — allocator routing + destructors
-- `.claude/docs/memory/tiers/` — per-tier behaviour
-- `.claude/docs/codegen/runtime-interface/runtime-calls.md` — how codegen emits calls
+- `docs/internal/memory/runtime/` — allocator routing + destructors
+- `docs/internal/memory/tiers/` — per-tier behaviour
+- `docs/internal/codegen/runtime-interface/runtime-calls.md` — how codegen emits calls
 - `axle_common::abi` — canonical symbol names
 
 ## License

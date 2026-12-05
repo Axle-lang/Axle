@@ -33,8 +33,8 @@ The numbers are kept; an entry does not change them.
 
 The pipeline is HIR-first: `AST → HIR (axle_sema) → LLVM IR
 (axle_codegen) → binary`. Architecture and layering rules (R-01…R-09)
-live in `.claude/docs/overview/pipeline.md` +
-`.claude/docs/overview/crate-layout.md`.
+live in `docs/internal/overview/pipeline.md` +
+`docs/internal/overview/crate-layout.md`.
 
 Hard contracts that must not regress:
 
@@ -73,7 +73,7 @@ code.
   the exception in a thread-local slot of the runtime, and the caller
   emits an `axle_has_exception()` poll after each call it does not know
   to be non-throwing. The detail is in
-  [`../docs/codegen/lowering/exceptions.md`](../docs/codegen/lowering/exceptions.md).
+  [`../docs/codegen/lowering/exceptions.md`](../../docs/internal/codegen/lowering/exceptions.md).
 - Naming: `handle`, `max` (not `maximum`), `removeAt(i)` on
   lists, `remove(arg)` on sets/maps, `from(s)` for the
   string factories (`of` reserved).

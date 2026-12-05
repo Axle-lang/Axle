@@ -12,25 +12,25 @@ type, scope, overload, ownership and exception decision originates in
 
 ## Read first
 
-- @.claude/docs/lsp/README.md — the public surface, the binary, and the transcoder contract.
-- @.claude/docs/lsp/capabilities.md — the full method matrix with per-method status (implemented / partial / planned / not planned) and the one place the advertised set is declared.
+- @docs/internal/lsp/README.md — the public surface, the binary, and the transcoder contract.
+- @docs/internal/lsp/capabilities.md — the full method matrix with per-method status (implemented / partial / planned / not planned) and the one place the advertised set is declared.
 
 ## Features
 
-- @.claude/docs/lsp/semantic-tokens.md — the token legend, span selection rules, theme integration, and the module walk over the cached HIR.
-- @.claude/docs/lsp/completion.md — how the syntactic context at the cursor selects a completion strategy.
-- @.claude/docs/lsp/hover.md — the two-step cursor resolution and the up-to-three markdown blocks it assembles.
-- @.claude/docs/lsp/identifier-spans.md — how position-dependent handlers refer to just the identifier part of a node.
-- @.claude/docs/lsp/doc-comments.md — both documentation syntaxes recovered from source rather than carried on the HIR, and why.
-- @.claude/docs/lsp/lints.md — the editor-only diagnostics (`axle.unused`, `axle.unused-mut`) computed from HIR outside the sema diagnostic stream.
+- @docs/internal/lsp/semantic-tokens.md — the token legend, span selection rules, theme integration, and the module walk over the cached HIR.
+- @docs/internal/lsp/completion.md — how the syntactic context at the cursor selects a completion strategy.
+- @docs/internal/lsp/hover.md — the two-step cursor resolution and the up-to-three markdown blocks it assembles.
+- @docs/internal/lsp/identifier-spans.md — how position-dependent handlers refer to just the identifier part of a node.
+- @docs/internal/lsp/doc-comments.md — both documentation syntaxes recovered from source rather than carried on the HIR, and why.
+- @docs/internal/lsp/lints.md — the editor-only diagnostics (`axle.unused`, `axle.unused-mut`) computed from HIR outside the sema diagnostic stream.
 
 ## Project and client
 
-- @.claude/docs/lsp/project-model.md — multi-file projects resolved by `axle_project`.
-- @.claude/docs/lsp/vscode-extension.md — the reference client under `editors/vscode/` and its contribution points.
+- @docs/internal/lsp/project-model.md — multi-file projects resolved by `axle_project`.
+- @docs/internal/lsp/vscode-extension.md — the reference client under `editors/vscode/` and its contribution points.
 
 ## Related
 
-- @.claude/docs/sema/README.md — the `for_lsp(meta)` preset (trivial inlining disabled, entry point optional) and why hover depends on it.
-- @.claude/docs/sema/pipeline/config.md — `PipelineConfig::for_lsp()`.
-- @.claude/docs/fmt/README.md — the formatter the LSP calls for `textDocument/formatting`.
+- @docs/internal/sema/README.md — the `for_lsp(meta)` preset (trivial inlining disabled, entry point optional) and why hover depends on it.
+- @docs/internal/sema/pipeline/config.md — `PipelineConfig::for_lsp()`.
+- @docs/internal/fmt/README.md — the formatter the LSP calls for `textDocument/formatting`.

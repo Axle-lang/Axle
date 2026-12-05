@@ -3,7 +3,7 @@
 //! Runs over [`crate::corpus::Page::prose`], never the raw page. That is not
 //! an optimisation — it is the check's correctness. Over raw text a link
 //! scanner reports the Axle expressions `i32[100](42)` and `i8[N](v)`, both
-//! real lines of `.claude/docs`, as links to `42` and `v`. Ten such phantoms
+//! real lines of `docs/internal`, as links to `42` and `v`. Ten such phantoms
 //! were the entire "broken link" population of a tree that in fact has none.
 //!
 //! A **directory** target resolves. `[`language/`](language/)` is a page

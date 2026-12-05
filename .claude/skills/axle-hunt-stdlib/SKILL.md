@@ -18,8 +18,8 @@ every user. A stdlib bug is often a compiler bug in disguise — and the reverse
 
 ## Read first
 
-- @.claude/docs/stdlib/README.md and @.claude/docs/stdlib/surface-convention.md, then the module page (`collections.md`, `io.md`, `net.md`, `text.md`, `numeric.md`, `sys.md`, `time.md`, `core.md`, `concurrent.md`, `lang.md`).
-- @.claude/docs/sema/lowering/stdlib-generic-monomorphisation.md and `stdlib-class-synthesis.md` — how a generic stdlib class reaches a user program.
+- @docs/internal/stdlib/README.md and @docs/internal/stdlib/surface-convention.md, then the module page (`collections.md`, `io.md`, `net.md`, `text.md`, `numeric.md`, `sys.md`, `time.md`, `core.md`, `concurrent.md`, `lang.md`).
+- @docs/internal/sema/lowering/stdlib-generic-monomorphisation.md and `stdlib-class-synthesis.md` — how a generic stdlib class reaches a user program.
 - @crates/5-stdlib/axle_stdlib_macros/README.md, @crates/6-tools/axle_stdlib_drift/README.md; `axle-guide-stdlib` for the change procedure.
 
 ## Relations worth knowing (discovered, not assumed)

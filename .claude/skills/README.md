@@ -8,7 +8,7 @@ proceed*).
 
 A skill here holds **no design content**: it names the pages that answer a question, says
 what each holds, and gives the procedure (the order, the commands, the traps). The
-substance stays in `.claude/docs/` and is never duplicated — there is nothing to keep in
+substance stays in `docs/internal/` and is never duplicated — there is nothing to keep in
 sync, and a reorganisation of the docs tree is one edit per affected skill, not a copy job.
 
 ## The discovery constraint — why the grouping is a name prefix
@@ -41,7 +41,7 @@ names the docs router, the hunt map and the perf map that go with it. When the j
 |---|---|
 | `axle-docs-overview` | `overview/`, `north-star.md`, the doc index — pipeline, crate layout, L0 kernels, doc integrity, watchdogs, ports, profiler, introspection, commits |
 | `axle-docs-language` | `language.md` + `language/` — the user-facing surface as specified |
-| `axle-docs-public` | `docs/src/` — the user-facing documentation tree, its sections and pages, conventions, what is generated, when a new page is justified |
+| `axle-docs-public` | `docs/public/` — the user-facing documentation tree, its sections and pages, conventions, what is generated, when a new page is justified |
 | `axle-docs-memory` | `memory/` — tiers, ownership, allocators, destructors |
 | `axle-docs-sema` | `sema/` — pipeline, lowering, stamps, analyses, transforms, checks, typing |
 | `axle-docs-codegen` | `codegen/` — lowering, LLVM annotations, types, runtime interface, binary emission |

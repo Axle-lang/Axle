@@ -16,8 +16,8 @@ something stronger than sema proved, or it emitted IR that is valid enough to li
 
 ## Read first
 
-- @.claude/docs/codegen/README.md, @.claude/docs/codegen/pipeline/ (dispatch contract), @.claude/docs/codegen/lowering/ (calls, control-flow, loops, exceptions, concurrency, memory), @.claude/docs/codegen/optimization/ (attrs-fn, attrs-param, metadata, runtime-attrs, lifetime-fn, const-div)
-- @.claude/docs/codegen/runtime-interface/, @.claude/docs/codegen/binary/, @.claude/docs/codegen/introspection.md
+- @docs/internal/codegen/README.md, @docs/internal/codegen/pipeline/ (dispatch contract), @docs/internal/codegen/lowering/ (calls, control-flow, loops, exceptions, concurrency, memory), @docs/internal/codegen/optimization/ (attrs-fn, attrs-param, metadata, runtime-attrs, lifetime-fn, const-div)
+- @docs/internal/codegen/runtime-interface/, @docs/internal/codegen/binary/, @docs/internal/codegen/introspection.md
 - `axle-hunt-kernels` (the guarded builder codegen assembles through) and `axle-guide-kernel`.
 
 ## Relations worth knowing (discovered, not assumed)

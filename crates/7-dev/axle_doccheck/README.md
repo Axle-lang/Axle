@@ -4,7 +4,7 @@ A written reference is a claim that rots: a page cites a file and a line, the
 file is split, and the citation now points past its end with nothing going red.
 This is the gate that reads every such claim and asks whether it still lands.
 
-**Five roots and the code.** The markdown under `.claude/docs/`, `docs/`,
+**Five roots and the code.** The markdown under `docs/internal/`, `docs/`,
 `.claude/rules/` and `crates/` — the per-crate READMEs — plus the four
 top-level pages, and the **comments** of every Rust file under `crates/`. A
 `//!` block cites the same things a page does: a repository path, a
@@ -12,7 +12,7 @@ top-level pages, and the **comments** of every Rust file under `crates/`. A
 file leaves those citations behind just as surely.
 
 The last three roots are there for a reason the documentation trees do not
-need. A page inside `.claude/docs/` is cross-referenced by its siblings, so a
+need. A page inside `docs/internal/` is cross-referenced by its siblings, so a
 drifting claim tends to contradict one of them; nothing has to agree with
 `CONVENTIONS.md`, with a crate README, or with the pages a reader consults
 before anything else.
@@ -54,13 +54,13 @@ Plus two health readings, which **measure** without failing the run:
   the hubs (where an error propagates furthest).
 - `--coverage` — how much of the compiler's enumerable entities (error codes,
   passes, HIR variants, crates, scripts, stdlib modules) is named somewhere
-  in `.claude/docs/`.
+  in `docs/internal/`.
 
 ## The two design decisions
 
 **Code is not prose.** The link scanner runs over the page *blanked* of its
 code blocks and code spans. Over the raw text it reports the Axle expressions
-`i32[100](42)` and `i8[N](v)` — two real lines of `.claude/docs` — as links to
+`i32[100](42)` and `i8[N](v)` — two real lines of `docs/internal` — as links to
 `42` and `v`. Those ten phantoms were the entire "broken links" population of a
 tree that has none. Blanking rather than deleting preserves the offsets, so
 line numbers stay exact in both views.
@@ -84,7 +84,7 @@ the names each defines are enumerable (`src/modules.rs`, read with `syn`). A
 backticked path whose head is a workspace crate or module is walked to its
 first item (`unknown-module-path`); a head that belongs to std, a dependency,
 the Axle source language or a relative path is left alone, and so is a module
-whose names come from a macro. See `.claude/docs/overview/doc-integrity.md`.
+whose names come from a macro. See `docs/internal/overview/doc-integrity.md`.
 
 ## The exceptions
 

@@ -48,7 +48,7 @@ The canonical layout spellings (`src/`, `main.axle`, `lib.axle`, the
 | `model` | project discovery and file enumeration for the LSP (`ProjectModel`) |
 | `unit` | per-file compilation unit with preserved spans (`UnitFile`, `CrateUnit`) |
 | `workspace` | `[workspace] members` graph, cycle-detected and topo-ordered |
-| `ports` | a named, declared, checkable backend — see [`.claude/docs/overview/ports.md`](../../../.claude/docs/overview/ports.md) |
+| `ports` | a named, declared, checkable backend — see [`docs/internal/overview/ports.md`](../../../docs/internal/overview/ports.md) |
 | `pathutil` | the path and source-slice helpers the graph and the merge share |
 | `layout` | the canonical spellings, inline in `lib.rs` |
 

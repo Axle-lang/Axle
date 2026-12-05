@@ -29,7 +29,7 @@ is finished; load this one before the first edit.
   yield the truth). The asymmetry is the whole argument: a page costs a
   paragraph in the commit that invalidated it, and a wrong conclusion held with
   confidence for every reader afterwards.
-- @.claude/docs/README.md — the tree's index: the recommended reading order, the
+- @docs/internal/README.md — the tree's index: the recommended reading order, the
   area table, and the status convention for a page that is not built.
 - `axle-docs-<area>` — the router for the area you are about to touch. It names
   every page of that area and, in a line each, what it holds, so the first read
@@ -47,12 +47,12 @@ that protection is part of the change, not a detail it can leave behind.
 
 ## The page you write
 
-- @.claude/docs/overview/writing-docs.md — what a page has to be for the gate to
+- @docs/internal/overview/writing-docs.md — what a page has to be for the gate to
   have something worth keeping true: one question and a name that says it, the
   timeless statement, the why that the source cannot give back, the mark a
   not-yet-built design carries, and the link that keeps it out of the orphan
   list.
-- @.claude/docs/overview/doc-integrity.md — the mechanical half: the checks
+- @docs/internal/overview/doc-integrity.md — the mechanical half: the checks
   and the closed set each decides against, why code is blanked rather than
   deleted, the exception file and the stale-entry rule, and the `--full` mesh
   and coverage readings.
@@ -66,7 +66,7 @@ conclusion, with confidence, and that is the only difference that matters.
 ## The form — before you save the page
 
 A page that is true and hard to read is still not read. The rules are in
-@.claude/docs/overview/writing-docs.md, section *It reads without effort*; the
+@docs/internal/overview/writing-docs.md, section *It reads without effort*; the
 checklist below is what to run against the text you just wrote.
 
 1. No paragraph over three sentences. A blank line between every two.
@@ -86,12 +86,12 @@ ask for box-drawn diagrams by name: an agent told "ASCII diagram" draws `+--+`.
 
 - @CONTRIBUTING.md — the definition of done, where the doc half of a change is a
   step rather than a virtue.
-- @.claude/docs/lsp/doc-comments.md — the published API reference is generated
+- @docs/internal/lsp/doc-comments.md — the published API reference is generated
   from the `/** … */` comments on the stdlib surface, so a doc comment is
   documentation with a reader outside this repository.
 - @crates/7-dev/axle_doc/README.md — the generator, and the `docs/` tree it
   feeds.
-- @.claude/docs/overview/commits.md — where the documents sit in a branch: the
+- @docs/internal/overview/commits.md — where the documents sit in a branch: the
   code, then the proof, then the documents — a statement about the branch order,
   never a licence to defer a page, since `CONV-035` still binds it to the commit
   that changed the behaviour.

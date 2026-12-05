@@ -11,7 +11,7 @@ compiled, cost somebody the time to find that out.
 
 ## The doctrine
 
-- @.claude/docs/overview/commits.md — the whole of it: the plan before the first
+- @docs/internal/overview/commits.md — the whole of it: the plan before the first
   commit, one subject per commit and the revert as the test, the branch order
   with the changelog last, `git rebase --exec` to prove each commit compiles
   alone, the message shape, and the two repairs (`reset --soft`, the

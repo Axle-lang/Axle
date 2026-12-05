@@ -16,7 +16,7 @@
 # carried here, so the fourth archive makes this gate demand four.
 #
 # Scanned: CI definitions (`.github/`, `.gitlab/`), the repository-root `.md`
-# files, `crates/**/*.md`, `docs/`, `.claude/docs/`, `.claude/rules/` — and
+# files, `crates/**/*.md`, `docs/`, `docs/internal/`, `.claude/rules/` — and
 # `Cargo.toml`, whose profile comments carry recipes too. A comment is not
 # stripped here, on purpose: rule 1 polices *recipes a human copies*, and a
 # `.md` paragraph and a `# cargo build …` line above a profile are the same
@@ -67,7 +67,7 @@ in_scope() {
         Cargo.toml|*/Cargo.toml) return 0 ;;
         *.md)
             case "$rel" in
-                */*) case "$rel" in crates/*|docs/*|.claude/docs/*|.claude/rules/*) return 0 ;; *) return 1 ;; esac ;;
+                */*) case "$rel" in crates/*|docs/*|docs/internal/*|.claude/rules/*) return 0 ;; *) return 1 ;; esac ;;
                 *) return 0 ;;
             esac ;;
         *) return 1 ;;

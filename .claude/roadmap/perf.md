@@ -136,8 +136,8 @@ call's argument, which LLVM then folds.
 **Where.** `crates/2-sema/axle_sema/src/hir_analyses/bounds/range/` ;
 `crates/2-sema/axle_sema/src/hir_passes/numeric/` (where the rewrite would live).
 
-**Docs.** `.claude/docs/sema/analyses/value-range/range.md`,
-`.claude/docs/codegen/optimization/const-div.md`.
+**Docs.** `docs/internal/sema/analyses/value-range/range.md`,
+`docs/internal/codegen/optimization/const-div.md`.
 
 **Missing fact.**
 
@@ -172,8 +172,8 @@ each remaining guard into its callers. `-O2` duplicates fewer, but `-O3` pays mo
 (the `@llvm.assume` helper); the `-O1` spec is `OptLevel::pass_pipeline_spec` in
 `crates/3-codegen/axle_codegen/src/config.rs`, executed by `axle_codegen_kernel/src/passes.rs`.
 
-**Docs.** `.claude/docs/codegen/optimization/attrs-fn.md`,
-`.claude/docs/codegen/optimization/const-div.md`.
+**Docs.** `docs/internal/codegen/optimization/attrs-fn.md`,
+`docs/internal/codegen/optimization/const-div.md`.
 
 **Repro.** In `voxel-axle`: `for O in 0 1 2 3; do axle build -O $O --emit=llvm
 -o <scratch>/v.ll; grep -cE 'call void @axle_panic_oob' <scratch>/v.ll; done`,
@@ -210,7 +210,7 @@ not a form it knows how to write.
 **Where.** `crates/2-sema/axle_sema/src/hir_analyses/bounds/relational/invariant/invariant_solve.rs`
 (`field_edges`); repro source in `smalt/src/render/soft/target.axle` (external repository).
 
-**Docs.** `.claude/docs/sema/analyses/relational/invariants.md` (section « Class invariants »).
+**Docs.** `docs/internal/sema/analyses/relational/invariants.md` (section « Class invariants »).
 
 **Missing fact.** A product form in the domain or, less ambitious and perhaps sufficient:
 make `length` a field of the buffer, written at each allocation, so that the relation becomes
@@ -240,7 +240,7 @@ guards that field.
 (`invariant_fields`, inference); `invariant_solve.rs` (`field_edges`, to be extended by a
 half "a single field ≤ constant").
 
-**Docs.** `.claude/docs/sema/analyses/relational/invariants.md`. The tier
+**Docs.** `docs/internal/sema/analyses/relational/invariants.md`. The tier
 `invariant/static_lengths.rs` already covers the array with a declared length
 (`items : i32[8]`); the residue is the count field whose bound is a constant set at each write.
 
@@ -309,8 +309,8 @@ instead of re-deriving the length (CONV-001).
 `crates/3-codegen/axle_codegen/src/hir_codegen/mem/index/length.rs` (`emit_bounds_trap`);
 `crates/6-tools/axle_cli/tests/integration/field_len_ir.rs`.
 
-**Docs.** `.claude/docs/sema/analyses/` (bounds and `lowering-stamps.md`),
-`.claude/docs/codegen/optimization/`.
+**Docs.** `docs/internal/sema/analyses/` (bounds and `lowering-stamps.md`),
+`docs/internal/codegen/optimization/`.
 
 **Missing fact.** The length of the receiver, read by sema, for `recv[i]` accesses whose
 length is a recognised accessor; then the class invariants (§212) for the count fields.
@@ -352,8 +352,8 @@ of callees).
 `crates/3-codegen/axle_codegen/src/hir_codegen/expr/args.rs`;
 `crates/3-codegen/axle_codegen_kernel/` (ConstantRange primitive).
 
-**Docs.** `.claude/docs/codegen/optimization/attrs-fn.md`,
-`.claude/docs/codegen/optimization/metadata.md` (`!range`, section « Limits / Uncabled »).
+**Docs.** `docs/internal/codegen/optimization/attrs-fn.md`,
+`docs/internal/codegen/optimization/metadata.md` (`!range`, section « Limits / Uncabled »).
 
 **Missing fact.** For `range`: nothing on the sema side (the fact exists). For the enum
 `!range`: no fact, a representation.
@@ -382,7 +382,7 @@ buffers without a runtime check.
 (`dereferenceable_md.rs`); `crates/3-codegen/axle_codegen/src/hir_codegen/mem/field.rs`
 (`attach_dereferenceable`, field loads); `…/metadata/tbaa/`.
 
-**Docs.** `.claude/docs/codegen/optimization/metadata.md`.
+**Docs.** `docs/internal/codegen/optimization/metadata.md`.
 
 **Missing fact.** For `!dereferenceable`: the size of the pointee at the indexing site (sema
 knows it through the count). For the scopes: a per-pointer alias oracle, which does not exist
@@ -412,8 +412,8 @@ name, never on `TypeId`.
 
 **Where.** `crates/3-codegen/axle_codegen/src/hir_codegen/optimization/metadata/tbaa/plan.rs`.
 
-**Docs.** `.claude/docs/codegen/optimization/metadata.md` (section `!tbaa`, « Struct-path
-fields »); `.claude/docs/sema/analyses/lowering-stamps.md`.
+**Docs.** `docs/internal/codegen/optimization/metadata.md` (section `!tbaa`, « Struct-path
+fields »); `docs/internal/sema/analyses/lowering-stamps.md`.
 
 **Missing fact.** An aliasing fact stamped by sema, which would become the condition of §6.3
 (scopes).
@@ -476,7 +476,7 @@ a large share of the inner loops carry one, and `CantIdentifyArrayBounds` comes 
 times in the vectoriser's remarks.
 
 **Where.** `hir_codegen/read/` (verdict `AliasTag`), `hir_analyses::layout::access_bytes`
-(source of the verdict), `.claude/docs/sema/analyses/lowering-stamps/abi.md` §`access_bytes`.
+(source of the verdict), `docs/internal/sema/analyses/lowering-stamps/abi.md` §`access_bytes`.
 
 **Missing fact.** A proof that the raw pointer does not touch the fields of `self` of a live
 object: either an alias scope per buffer (`!alias.scope` / `!noalias`, see §6.3), or the
@@ -527,7 +527,7 @@ only through a guard.
 
 **What already exists.** `loop_bounds_hoist` hoists a guard in front of the loop: for an affine
 index on the counters of a counted loop, it places **one** `HirBoundsPrecheck` in the preamble and
-passes the guards of the body to `Elided` (`.claude/docs/sema/analyses/value-range.md` §« Complement »).
+passes the guards of the body to `Elided` (`docs/internal/sema/analyses/value-range.md` §« Complement »).
 This is not versioning: a precheck that fails traps before the loop, there is no fallback version.
 It applies only to a counted loop whose user calls are all stable (see below), whose bound and array
 are invariant (the refusals are logged by `loop_declined`: `LoopContainsCall`,
@@ -568,7 +568,7 @@ body (no release, no destructor, no constructor, no pointer write, no call that 
 body), stores only scalars into a field of a class object or an array element, and calls only stable
 callees (smallest fixed point: a cycle never enters). The fields it writes, transitively, join the
 writes of the loop: a bound or index that reads them loses its invariance. The argument is in
-`.claude/docs/sema/analyses/effects.md` (*Stable callees of a hoisted loop*). Guards: the unit tests
+`docs/internal/sema/analyses/effects.md` (*Stable callees of a hoisted loop*). Guards: the unit tests
 of `stable_callees` and `callee_stores`, `src/tests/loop_hoist_purity.rs`, the pair
 `loop_hoist_callee_stores.axle` / `loop_hoist_method_call_writes_keeps_guard.axle` read by
 `loop_hoist_method_call_ir.rs`.
@@ -874,7 +874,7 @@ distinct type `axle_elem_i64` for elements loses the load and gains `nuw nsw`; a
 sites); `vector_builtins/memory.rs` and `builtins/word.rs`, which must keep the same label as a
 `buf[i]`.
 
-**Docs.** `.claude/docs/codegen/optimization/metadata.md` (« Struct-path fields »: the shared scalar
+**Docs.** `docs/internal/codegen/optimization/metadata.md` (« Struct-path fields »: the shared scalar
 leaf is presented there as a property).
 
 **Repro.** `--emit=llvm-raw -O 3` on `arraylist_intensive`, then `opt -passes='default<O3>' -S`
@@ -926,13 +926,13 @@ The benchmarks with hash tables and strings are under 10 % (the work is in the c
 In the other direction, `-O1` beats `-O3` on `euler9` (6 %).
 
 **Where.** `OptLevel::pass_pipeline_spec` (`crates/3-codegen/axle_codegen/src/config.rs`),
-`.claude/docs/codegen/optimization/overview.md` (table of levels).
+`docs/internal/codegen/optimization/overview.md` (table of levels).
 
-**Docs.** `docs/src/toolchain/cli.md` (§ `-O`).
+**Docs.** `docs/public/toolchain/cli.md` (§ `-O`).
 
 **Missing fact.** A policy: `-O1` is the reference level for the IR guards (the optimization guide and the CHANGELOG 0.8.6 say so), but nothing says what this choice costs the numeric code of a user. Three options: default to `-O2` (same spec as `-O3` without the vectorizer tail);
 add `licm` and `loop-rotate` to the `-O1` spec; or keep `-O1` and state it at the top of
-`docs/src/toolchain/cli.md`.
+`docs/public/toolchain/cli.md`.
 
 **What blocks.** A decision, and the measurement of the compile time on large projects (smalt) before moving the default.
 
@@ -954,8 +954,8 @@ chunk**, that is one million libm calls for 131,072 chunks. With `--target-featu
 (`RuntimeKernel::of`, `RuntimeKernel::for_fma`) and `…/fma.rs` (`lower_fma`, `emit_llvm_fma`);
 `crates/4-runtime/axle_runtime/src/simd_dispatch/fma.rs` (`define_fma_shape!`).
 
-**Docs.** `.claude/docs/simd/cpu-dispatch.md` (§ "FMA dispatch"),
-`docs/src/vectorisation/simd-cpu-dispatch.md` ("Which shapes are dispatched").
+**Docs.** `docs/internal/simd/cpu-dispatch.md` (§ "FMA dispatch"),
+`docs/public/vectorisation/simd-cpu-dispatch.md` ("Which shapes are dispatched").
 
 **Repro.** `axle build tests/bench/simd/simd_sort/simd_sort.axle -O 3 --emit=llvm`, then `llc -O3` on the `.ll`: `grep -c "callq.*fma"`.
 
@@ -982,7 +982,7 @@ chunk**, that is one million libm calls for 131,072 chunks. With `--target-featu
 `crates/2-sema/axle_sema/src/hir_passes/idioms/realloc_idiom/`;
 `crates/6-tools/axle_cli/tests/integration/realloc_idiom_ir.rs`.
 
-**Docs.** `.claude/docs/sema/analyses/lowering-stamps/allocation.md` (§ `realloc_idiom`).
+**Docs.** `docs/internal/sema/analyses/lowering-stamps/allocation.md` (§ `realloc_idiom`).
 
 **Repro.** `axle build tests/bench/strings/append/append.axle -O 3 --emit=llvm`: `grep -c buffer_realloc` returns 0.
 
@@ -1008,8 +1008,8 @@ chunk**, that is one million libm calls for 131,072 chunks. With `--target-featu
 (`needs_zero_init`); `…/alloc/heap.rs` (`construct_into`); release:
 `crates/4-runtime/axle_runtime/src/exception/free.rs`.
 
-**Docs.** `.claude/docs/sema/analyses/lowering-stamps/allocation.md` (§ `zero_init`),
-`.claude/docs/codegen/lowering/exceptions.md` (« Catch-binding ownership »).
+**Docs.** `docs/internal/sema/analyses/lowering-stamps/allocation.md` (§ `zero_init`),
+`docs/internal/codegen/lowering/exceptions.md` (« Catch-binding ownership »).
 
 **Repro.** `axle build tests/bench/algorithms/exception_chain/exception_chain.axle -O 3
 --emit=llvm`: `calloc(i64 1, i64 16)` in `leaf`, followed by the stores of the two fields.
@@ -1038,8 +1038,8 @@ chunk**, that is one million libm calls for 131,072 chunks. With `--target-featu
 (`atomicity_for`); `crates/0-base/axle_hir/src/expr/signedness.rs`
 (`RefcountAtomicity`); the lowerer of `share new` on the codegen side.
 
-**Docs.** `.claude/docs/sema/analyses/lowering-stamps/layout-and-dispatch.md`
-(section `thread_locality`), `.claude/docs/memory/tiers/shared-refcount.md`.
+**Docs.** `docs/internal/sema/analyses/lowering-stamps/layout-and-dispatch.md`
+(section `thread_locality`), `docs/internal/memory/tiers/shared-refcount.md`.
 
 **Repro.** `tests/samples/compile_pass/optimize/shared_rc_thread_local_no_spawn.axle`
 (read by `crates/6-tools/axle_cli/tests/integration/thread_local_shared_rc.rs`): the loop of the final IR still carries the allocation and the release.
@@ -1064,7 +1064,7 @@ chunk**, that is one million libm calls for 131,072 chunks. With `--target-featu
 `current_or_mint`); `crates/4-runtime/axle_runtime/src/mem/arena/mod.rs`
 (re-exports); `concurrency/carrier/step.rs`, `concurrency/task/side.rs`.
 
-**Docs.** `.claude/docs/memory/tiers/arena.md` (section "Where each slot lives").
+**Docs.** `docs/internal/memory/tiers/arena.md` (section "Where each slot lives").
 
 **Repro.** N `spawn` in a program in which no `HirFunction::uses_arena` is true; count the allocations.
 
@@ -1086,10 +1086,10 @@ chunk**, that is one million libm calls for 131,072 chunks. With `--target-featu
 **Out of scope, and why.** A value that escapes the frame can never be arena (the rewind would free it): `toString()`, concat, any return. The native collections are opaque `i64` handles on escape (§3.1). Where the stack is enough, the stack wins.
 
 **Where.** `crates/2-sema/axle_sema/src/hir_passes/memory/escape/arena/` (the gate of the owned container, `ctor_inline`, is described in
-`.claude/docs/sema/transforms/escape-promote.md`).
+`docs/internal/sema/transforms/escape-promote.md`).
 
-**Docs.** `.claude/docs/memory/tiers/arena.md` (section "The owned object graph"),
-`.claude/docs/memory/tiers/overview.md`.
+**Docs.** `docs/internal/memory/tiers/arena.md` (section "The owned object graph"),
+`docs/internal/memory/tiers/overview.md`.
 
 **Missing fact.** For transitivity: the fact "the child is itself owned and has no destructor". For branches: an escape per path.
 
@@ -1121,7 +1121,7 @@ chunk**, that is one million libm calls for 131,072 chunks. With `--target-featu
 **Where.** `crates/4-runtime/axle_runtime/src/mem/arena/mod.rs` (tests
 `legacy_allocate_and_reset_basic`).
 
-**Docs.** `.claude/docs/memory/tiers/arena.md` (legacy path, `ARENA_RESET`).
+**Docs.** `docs/internal/memory/tiers/arena.md` (legacy path, `ARENA_RESET`).
 
 **Guard.** A test that fails if two paths touch the same chunk, or the removal of `axle_arena_reset` with regeneration of the blob.
 
@@ -1135,7 +1135,7 @@ chunk**, that is one million libm calls for 131,072 chunks. With `--target-featu
 
 **Where.** `crates/2-sema/axle_sema/src/hir_analyses/memory/thread_locality/`.
 
-**Docs.** `.claude/docs/memory/tiers/shared-refcount.md`.
+**Docs.** `docs/internal/memory/tiers/shared-refcount.md`.
 
 **Missing fact.** A per-path confinement, or a class none of whose instances crosses a `spawn` while the program launches one.
 
@@ -1158,8 +1158,8 @@ This is not a defect: the guards are correct, weighted cold, and cheap next to t
 **Where.** `crates/4-runtime/axle_runtime/src/mem/shared/shared_obj.rs`;
 `crates/3-codegen/axle_codegen/src/hir_codegen/` (lowering of the inc/dec).
 
-**Docs.** `.claude/docs/runtime/modules/memory.md` (section `Shared<T>`),
-`.claude/docs/runtime/modules/native-ir-leaves.md`.
+**Docs.** `docs/internal/runtime/modules/memory.md` (section `Shared<T>`),
+`docs/internal/runtime/modules/native-ir-leaves.md`.
 
 **Missing fact.** A `!range` metadata on the value returned by the allocation, or a gate that tells LLVM the initial count.
 
@@ -1179,7 +1179,7 @@ This is not a defect: the guards are correct, weighted cold, and cheap next to t
 
 **Where.** `crates/3-codegen/axle_codegen/src/hir_codegen/mem/` (`mem/`: the emission path); the fusion `(p as i64 + k) as ptr<T>` is `crates/2-sema/axle_sema/src/hir_passes/memory/ptr_offset.rs`, its IR guard `crates/3-codegen/axle_codegen/tests/ptr_offset_ir.rs`.
 
-**Docs.** `.claude/docs/codegen/optimization/metadata.md` (section "Guards for raw-pointer accesses").
+**Docs.** `docs/internal/codegen/optimization/metadata.md` (section "Guards for raw-pointer accesses").
 
 **Missing fact.** A base provenance (the original buffer) carried to the pointer, which `i64` does not transport.
 
@@ -1213,7 +1213,7 @@ What is in place: `import_ir_as_available_externally`
 `crates/4-runtime/axle_runtime/src/mem/recycle/shared_cache.rs` (header);
 `crates/3-codegen/axle_codegen_kernel/src/link.rs`.
 
-**Docs.** `.claude/docs/runtime/modules/native-ir-leaves.md`.
+**Docs.** `docs/internal/runtime/modules/native-ir-leaves.md`.
 
 **What blocks.** Still to build: the source of the bitcode (shipped next to the archives, in the same compilation), its loading from `AXLE_LIB_DIR`, and the call in `prepare_user_module`. Open questions: the compile cost of merging the stdlib IR into each module at `-O ≥ 2`, and the effect on a real program. Tooling blocking the second measurement: `--emit bitcode` does not carry the merged Axle stdlib: a program calling `std::sys::process::argc` fails to link on `__axle_stdlib_process_argc`.
 
@@ -1250,15 +1250,15 @@ Each point changes the shape of the emitted IR, without any change in surface be
 - **Aggregates by `insertvalue`.** Initializations of fixed-size tuples, structs and arrays emit `alloca + memset + N stores`. When escape proves that no address leaks, lower them as a chain of `insertvalue` (or as a constant when everything is literal) so that LLVM keeps the aggregate in registers.
   **Where.** `crates/3-codegen/axle_codegen/src/hir_codegen/aggregates/` (`mod.rs`: the tuple and array literals, alloca at entry then stores).
   **Missing fact.** The non-escape proof (sema, `escape`).
-- **Unified epilogue.** A single `epilogue` block instead of a `ret` per exit path, reusing `ctx/cleanup/steps`. The `spawn` thunk (`concurrency/thunk.rs`) bypasses the chain deliberately: any implementation must preserve that escape hatch. Unwinding follows the same proof and must not be attempted separately (the duplicated unwind edges are carried by `BranchProfile::ExceptionUnwind`). The gain is size, not time. The three constraints are in `.claude/docs/codegen/lowering/exceptions.md`.
+- **Unified epilogue.** A single `epilogue` block instead of a `ret` per exit path, reusing `ctx/cleanup/steps`. The `spawn` thunk (`concurrency/thunk.rs`) bypasses the chain deliberately: any implementation must preserve that escape hatch. Unwinding follows the same proof and must not be attempted separately (the duplicated unwind edges are carried by `BranchProfile::ExceptionUnwind`). The gain is size, not time. The three constraints are in `docs/internal/codegen/lowering/exceptions.md`.
 - **Type-id omitted for classes never downcast.** Add `has_dynamic_dispatch: bool` to `HirTypeDef::Class`, stamped by a sema scan; codegen elides the type-id store at allocation when it is false. The scan must also clear any class that the exception machinery type-checks (`catch (e : T)` reads the stored type-id): this is done with the owner of exception dispatch, not in isolation. **Where.** `crates/3-codegen/axle_codegen/src/hir_codegen/alloc/heap.rs`
   (`stamp_type_id`, `construct_into`); `…/types/rtti_tag.rs`. **Docs.**
-  `.claude/docs/codegen/types/type-mapping.md` (section `__type_id`).
+  `docs/internal/codegen/types/type-mapping.md` (section `__type_id`).
 - **Reading the enum payload by spill + GEP instead of `extractvalue`.**
   `bind_enum_payload` (`crates/3-codegen/axle_codegen/src/hir_codegen/expr/match_enum.rs`)
   spills the whole enum into an alloca, then `struct_gep` + load for each bound field, whereas the value is already an SSA aggregate and each index is constant.
   `extractvalue` reads without memory. No new sema fact, but the reinterpretation of the storage is an alignment invariant (`max_align`) to keep.
-  **Docs.** `.claude/docs/codegen/lowering/control-flow.md` (the `match` and `expr/match_enum.rs`).
+  **Docs.** `docs/internal/codegen/lowering/control-flow.md` (the `match` and `expr/match_enum.rs`).
 - **`llvm.lifetime` markers on the allocas that `mem2reg` promotes.** At `-O0` none is emitted; at `-O1` and beyond, a `start`/`end` pair is placed on each entry alloca, including promoted scalars, where it is dead.
   `entry_slot` does not have the slot's class at hand: skipping these slots requires the caller to pass the stamped class. Marginal (to be confirmed).
 - **A field read on a struct passed by value copies the struct on each read.**
@@ -1269,7 +1269,7 @@ Each point changes the shape of the emitted IR, without any change in surface be
 - **A value-typed `let` goes through an alloca and is re-read at each use.** The fdct of `tests/programs/jpeg` (`transformRowLineVector`) places 32 allocas of `<16 x i32>` per call, stores its arguments there, then reloads `pair` twice (`evenBytes` / `oddBytes`). Same family: `addrs : i64[16]` in `md5BatchInto` keeps its alloca at `-O3`, with 16 stores + 16 loads per group of sixteen messages, because the fill loop with a conditional index prevents SROA; unrolling its sixteen iterations, which have a literal bound, is enough. An SSA value, when the initializer is pure and the address is never taken, removes the round trip.
 - **Positive divisor with a possibly negative dividend** (E-4, divisor half).
   `positive_range` only reads values in `nonneg_values`, which the engine only fills if the dividend is also proven non-negative (`mark_nonneg` couples the two operands). Marking the divisor independently in `range/eval.rs` is the sound extension.
-  **Docs.** `.claude/docs/sema/analyses/value-range/div-guard.md`.
+  **Docs.** `docs/internal/sema/analyses/value-range/div-guard.md`.
 
 ---
 
@@ -1314,9 +1314,9 @@ array); `crates/0-base/axle_common/src/limits.rs` (ceilings);
 `crates/2-sema/axle_sema/src/hir_passes/loops/auto_vectorize/reduce.rs`
 (`ArithOp::Add` only, l. 123).
 
-**Docs.** `.claude/docs/memory/tiers/stack.md` (two independent thresholds);
-`.claude/docs/sema/transforms/structural.md` (line 35: no DSE pass);
-`.claude/docs/sema/transforms/cse.md`; `.claude/docs/sema/transforms/licm.md`.
+**Docs.** `docs/internal/memory/tiers/stack.md` (two independent thresholds);
+`docs/internal/sema/transforms/structural.md` (line 35: no DSE pass);
+`docs/internal/sema/transforms/cse.md`; `docs/internal/sema/transforms/licm.md`.
 
 **What blocks.** For the stack array: raising the ceilings towards
 `STACK_ALLOC_BYTES_MAX` requires an escape proof that the lowering site does not have,
@@ -1345,8 +1345,8 @@ The post-verification scalar optimizers (TRE, LICM, CSE, peephole) accept only t
 **Where.** `crates/2-sema/axle_sema/src/hir_passes/loops/self_tail_call/`,
 `hir_passes/loops/licm/`, `hir_passes/redundancy/cse/`, `hir_passes/numeric/peephole.rs`.
 
-**Docs.** `.claude/docs/sema/transforms/tail-call-tre.md`,
-`.claude/docs/sema/transforms/licm.md`, `.claude/docs/sema/transforms/cse.md`.
+**Docs.** `docs/internal/sema/transforms/tail-call-tre.md`,
+`docs/internal/sema/transforms/licm.md`, `docs/internal/sema/transforms/cse.md`.
 
 **Cost** 🟡.
 
@@ -1358,7 +1358,7 @@ Some thirty opportunities and missing LLVM attributes have no follow-up pass: th
 
 **The fact.** Source: the performance audit of sprint 02 (git history): some thirty opportunities and missing LLVM attributes, ranked by gain and cost. The head entries are already here. The long tail (escape to TBAA, unrolling heuristics, partial inlining, profile-guided branching) deserves a follow-up pass when the work on the `-O0` level resumes.
 
-**Docs.** `.claude/docs/codegen/optimization/` (folder present, `overview.md` and
+**Docs.** `docs/internal/codegen/optimization/` (folder present, `overview.md` and
 `attrs-fn.md` among others).
 
 **Guard.** No guard of its own: the entry is an index.
@@ -1386,8 +1386,8 @@ Some thirty opportunities and missing LLVM attributes have no follow-up pass: th
 (`build_by_trait` l. 83); `hir_checks/concurrency/async_check.rs` (l. 67);
 `hir_analyses/effects/may_throw.rs` (l. 69).
 
-**Docs.** `.claude/docs/sema/analyses/effects.md` (derivation of the `throws`),
-`.claude/docs/sema/analyses/lowering-stamps/layout-and-dispatch.md` (dispatch table).
+**Docs.** `docs/internal/sema/analyses/effects.md` (derivation of the `throws`),
+`docs/internal/sema/analyses/lowering-stamps/layout-and-dispatch.md` (dispatch table).
 
 **What blocks.** The program changes between the calls (transformations,
 `trait_box_synth`, instantiation); a shared value is safe only if every pass in the
@@ -1424,8 +1424,8 @@ Cloning the body and rebuilding the CFG weigh almost nothing (under 15 ms in tot
 **Where.** `crates/2-sema/axle_sema/src/hir_analyses/bounds/relational/invariant/invariant.rs`
 (`class_invariants`, `verify`), `.../invariant/invariant_solve.rs` (`solve_body`).
 
-**Docs.** `.claude/docs/sema/analyses/` (relational bounds),
-`.claude/docs/sema/transforms/reach.md`.
+**Docs.** `docs/internal/sema/analyses/` (relational bounds),
+`docs/internal/sema/transforms/reach.md`.
 
 **Leads.**
 1. Re-run at a round only the methods whose assumed set has lost an edge that they name: the others return the same verdict.
@@ -1472,7 +1472,7 @@ In `drop_insertion`, the rest of the time is elsewhere: the per-function prepara
 **Where.** `crates/2-sema/axle_hir_facts/src/ownership/retention.rs`
 (`OwnershipFacts::build`), `crates/2-sema/axle_hir_facts/src/ownership/param/store_away.rs`.
 
-**Docs.** `.claude/docs/sema/transforms/drop-insertion.md`.
+**Docs.** `docs/internal/sema/transforms/drop-insertion.md`.
 
 **What blocks.** A cache between passes is correct only if each pass that changes what the snapshot reads invalidates it, and it reads three things: the bodies (`store_away`), the signatures, and the parameter stamps (`body_keep`, `container_move`).
 
@@ -1545,7 +1545,7 @@ A singleton constructor or a startup function, which runs only once, is folded i
 **Where.** `crates/2-sema/axle_sema/src/hir_analyses/dispatch/inline_decision.rs` (the
 only frequency channel is `f.heat == Heat::Cold`, l. 103 and 181, set by the `@heat(cold)` annotation of the source: no "called once" fact is computed).
 
-**Docs.** `.claude/docs/sema/analyses/tail-call-inline.md`.
+**Docs.** `docs/internal/sema/analyses/tail-call-inline.md`.
 
 **Missing fact.** A "called once" fact computed from `main` and the singleton constructors. A frequency hint (`cold` / `optsize` on the entry point and on what only it calls) is a fact that sema could establish (call graph from `main`, outside any loop) and that nothing establishes.
 
@@ -1571,7 +1571,7 @@ a `Mutex<Queues>`) on a single queue: it is the passage point of every distribut
 **Where.** `crates/4-runtime/axle_runtime/src/concurrency/distribute/injector/mod.rs`;
 `concurrency/carrier/load.rs` (`wake_a_taker`).
 
-**Docs.** `.claude/docs/runtime/modules/concurrency.md` (section "The injector",
+**Docs.** `docs/internal/runtime/modules/concurrency.md` (section "The injector",
 l. 663; the wake-up batch is `carrier/load.rs`).
 
 **Missing fact.** The carrier that publishes does not know which peer will take, so it has no one to hand the block to without a shared rendezvous. A scalability measurement (`tests/bench/concurrency/fan_out_scaling`) has shown no ceiling due to the lock: the curve follows the number of workers. The entry therefore remains theoretical.
@@ -1598,7 +1598,7 @@ Nothing is wrong: it is the same sharing as §139, seen through its cost. Wideni
 **Where.** `crates/4-runtime/axle_runtime/src/concurrency/coro/offload/pool.rs`
 (`Completion`, `has_pending`); `concurrency/coro/offload/mod.rs`.
 
-**Docs.** `.claude/docs/runtime/modules/concurrency.md` ("One pool, two submit doors").
+**Docs.** `docs/internal/runtime/modules/concurrency.md` ("One pool, two submit doors").
 
 **What blocks.** The remedy: a queue per worker (work-stealing) and a counter per bucket, hence no mass wake-up: the same remedy as §145.
 
@@ -1626,7 +1626,7 @@ A lead already in place: an `await` on a block that no peer has taken takes that
 **Where.** `crates/4-runtime/axle_runtime/src/concurrency/distribute/injector/`;
 `concurrency/distribute/loan.rs`; `concurrency/task/side.rs`; `concurrency/wait/drive.rs`.
 
-**Docs.** `.claude/docs/runtime/modules/concurrency.md`.
+**Docs.** `docs/internal/runtime/modules/concurrency.md`.
 
 **Repro.** `AXLE_CARRIERS=1 ./target/debug/axle bench
 tests/bench/concurrency/spawn_await_throughput/spawn_await_throughput.axle`
@@ -1655,7 +1655,7 @@ To be re-measured: the owner now takes back a task that no peer has taken after 
 **Where.** `crates/4-runtime/axle_runtime/src/concurrency/distribute/injector/route.rs`
 (`reclaimable`, `own_reclaim_in`); `concurrency/carrier/registry.rs` (`carrier_count`, l. 114).
 
-**Docs.** `.claude/docs/runtime/modules/concurrency.md` ("`take` skips a task this carrier owns").
+**Docs.** `docs/internal/runtime/modules/concurrency.md` ("`take` skips a task this carrier owns").
 
 **Repro.** `for n in 1 2 4 8 11 12; do AXLE_CARRIERS=$n ./target/debug/axle bench
 tests/bench/concurrency/fan_out_scaling/fan_out_scaling.axle; done`.
@@ -1686,7 +1686,7 @@ What the code foresees: `carrier/deference.rs`, `carrier/load.rs`, `distribute/i
 **Where.** `crates/4-runtime/axle_runtime/src/concurrency/carrier/` (`deference.rs`,
 `load.rs`); `concurrency/distribute/injector/route.rs` (`take_from`, `pass_on_claim`).
 
-**Docs.** `.claude/docs/runtime/modules/concurrency.md`.
+**Docs.** `docs/internal/runtime/modules/concurrency.md`.
 
 **Repro.** `crew_fanout task 0` under the bench `tests/bench/concurrency/crew_fanout`
 (line "workers on N/11 OS threads"); `AXLE_CARRIERS=12 ./crew_fanout check` fails today.
@@ -1715,8 +1715,8 @@ which the condvar does not notify: the task resumes late, by up to
 **Where.** `crates/4-runtime/axle_runtime/src/concurrency/task/table_wake.rs` ;
 `concurrency/coro/offload/` ; `concurrency/coro/idle_park.rs` (`park_idle`, `ParkDoor`).
 
-**Docs.** `.claude/docs/runtime/modules/concurrency.md`,
-`.claude/docs/concurrency/io-reactor.md`.
+**Docs.** `docs/internal/runtime/modules/concurrency.md`,
+`docs/internal/concurrency/io-reactor.md`.
 
 **Repro.** A task that does `await dnsResolveAsync("localhost")` on a carrier that keeps
 a socket armed with no traffic; measure the gap between the end of the job and the resumption.
@@ -1750,7 +1750,7 @@ predicate: it is a lost switch, never a wrong answer.
 `concurrency/task/table_wake.rs` (`wake_at`) ;
 `concurrency/wait/drive.rs` (`wait_until_deadline`).
 
-**Docs.** `.claude/docs/concurrency/handle-space.md` (section `park`).
+**Docs.** `docs/internal/concurrency/handle-space.md` (section `park`).
 
 **Repro.** A task does `f.timeout(10000)` on a fast future, then parks on a
 channel; ten seconds later it is switched once with nothing to read.
@@ -1782,7 +1782,7 @@ others: the scan stays linear.
 **Where.** `crates/4-runtime/axle_runtime/src/concurrency/distribute/injector/route.rs`
 (`own_reclaim_in`, `reclaimable`).
 
-**Docs.** `.claude/docs/runtime/modules/concurrency.md`.
+**Docs.** `docs/internal/runtime/modules/concurrency.md`.
 
 **What blocks.** The remedy: one queue per owner: the peer that takes only has to
 choose a non-empty queue, a cost bounded by the number of carriers. Same shape as §145 ;
@@ -1819,7 +1819,7 @@ an unwritten setting.
 `crates/4-runtime/axle_runtime/src/ffi/printf.rs` (`write_stream`: `fwrite` then
 `fflush` for stdout, on every `axle_printf_*` call).
 
-**Docs.** `.claude/docs/runtime/console.md` (section "Surface", l. 55).
+**Docs.** `docs/internal/runtime/console.md` (section "Surface", l. 55).
 
 **Repro.** `Console::println(42)` in a loop within a task while a sibling task
 increments a counter, then the same with `Console::println("x")`; counting the
@@ -1850,7 +1850,7 @@ periodically: same cost as §182, extended to every blocking stream.
 **Where.** `crates/5-stdlib/axle_stdlib/native/net/sys/mod.rs` (`POLL_SLICE_MILLIS`) ;
 `native/net/sys/blocking_wait.rs`.
 
-**Docs.** `.claude/docs/stdlib/net.md` (section "Blocking calls leave the carrier").
+**Docs.** `docs/internal/stdlib/net.md` (section "Blocking calls leave the carrier").
 
 **What blocks.** The remedy is what §182 closes: an availability awaited by the reactor from the native side,
 woken by the abandonment of the socket. The public runtime door for waiting on a handle from Rust
@@ -1876,7 +1876,7 @@ the ceiling of §139 reachable.
 
 **Where.** `crates/5-stdlib/axle_stdlib/native/net/sys/mod.rs` (`POLL_SLICE_MILLIS`).
 
-**Docs.** `.claude/docs/stdlib/net.md`.
+**Docs.** `docs/internal/stdlib/net.md`.
 
 **What blocks.** The remedy: `accept` as a future of the reactor, awaited from the native side.
 No public runtime door exists for waiting on a handle from Rust
@@ -1900,7 +1900,7 @@ allocated buffer and a copy into the caller's buffer.
 
 **Where.** `crates/5-stdlib/axle_stdlib/native/net/stream.rs`.
 
-**Docs.** `.claude/docs/stdlib/net.md`.
+**Docs.** `docs/internal/stdlib/net.md`.
 
 **What blocks.** An in-place attempt needs a non-blocking `recv` / `send` per call
 in the seam (`MSG_DONTWAIT`; on Windows, `FIONREAD` or a temporary switch to
@@ -1926,7 +1926,7 @@ channel: two threads and one allocation per lookup.
 
 **Where.** `crates/5-stdlib/axle_stdlib/native/net/timeout.rs`.
 
-**Docs.** `.claude/docs/stdlib/net.md` (section "std/net/dns").
+**Docs.** `docs/internal/stdlib/net.md` (section "std/net/dns").
 
 **What blocks.** A runtime transfer with a deadline (an offload job that can be abandoned at
 the deadline) would make the detached thread unnecessary.
@@ -1949,7 +1949,7 @@ last release (`purge_retired`) goes through the same mailboxes.
 **Where.** `crates/4-runtime/axle_runtime/src/concurrency/coro/io_abandon.rs` ;
 `crates/5-stdlib/axle_stdlib/native/net/sys/sock.rs` (`Sock::abandon`).
 
-**Docs.** `.claude/docs/concurrency/io-reactor.md` (section "A close from another thread").
+**Docs.** `docs/internal/concurrency/io-reactor.md` (section "A close from another thread").
 
 **What blocks.** The remedy: a per-socket record of the carrier that armed it, on the reactor side,
 so as to post only to it. See also §188 (socket index → keys, next to that
@@ -1975,7 +1975,7 @@ The ceiling `MAX_CARRIER_COUNT` exists; the sizing rule has no quota.
 `crates/4-runtime/axle_runtime/src/concurrency/carrier/registry.rs` (`carrier_count`,
 the only reader of the count).
 
-**Docs.** `.claude/docs/runtime/modules/concurrency.md`.
+**Docs.** `docs/internal/runtime/modules/concurrency.md`.
 
 **What blocks.** Reading `cpu.max` from a runtime module without `std` at that place:
 a `std`-less file read is needed in the host seam.
@@ -2055,7 +2055,7 @@ leaves the binary identical, its code is already dropped by `/OPT:REF`. A hand-w
 **Where.** `tools/build-libs.sh` ; `tools/perf/std_edges.sh` ;
 `crates/7-dev/axle_internal_lint/src/passes/no_std_in_runtime_leaf.rs`.
 
-**Docs.** `.claude/docs/runtime/tree.md` (section "The `no_std` seam", l. 75).
+**Docs.** `docs/internal/runtime/tree.md` (section "The `no_std` seam", l. 75).
 
 **Repro.** Rebuilding `-p axle_runtime` alone makes any mutation proof
 silently inoperative: the link resolves everything from `axle_stdlib.lib`, which embeds
@@ -2105,7 +2105,7 @@ for what is touched.
 **Where.** `crates/4-runtime/axle_runtime/src/mem/heap/memory.rs` (`mmap_aligned`) and
 `crates/4-runtime/axle_runtime/src/mem/heap/huge_pages.rs` (`apply_huge_hints`).
 
-**Docs.** `.claude/docs/memory/tiers/huge-alloc.md`.
+**Docs.** `docs/internal/memory/tiers/huge-alloc.md`.
 
 **What blocks.** A measurement on the bench machine (Debian, KVM, THP in `madvise`): the
 current choice was made for programs that fill the whole table, and nothing here
@@ -2136,7 +2136,7 @@ a heap block.
 (`HirNewArray::frame_region_bytes`), `crates/0-base/axle_common/src/limits.rs`
 (`STACK_ALLOC_BYTES_MAX`).
 
-**Docs.** `.claude/docs/memory/tiers/dynamic-arrays.md` §"The frame-resident buffer".
+**Docs.** `docs/internal/memory/tiers/dynamic-arrays.md` §"The frame-resident buffer".
 
 **What blocks.** A ceiling specific to this case, lower than that of arrays, or a
 refusal in a function that calls itself, requires a measurement of the real depth of
@@ -2165,7 +2165,7 @@ traps against 6: the same duplication, one site more.
 **Where.** `crates/5-stdlib/axle_stdlib/axle/collections/arraylist.axle` (`__growTo`),
 `crates/6-tools/axle_cli/tests/integration/ir_floor_table.rs`.
 
-**Docs.** `.claude/docs/stdlib/collections.md` §"Where growth lives".
+**Docs.** `docs/internal/stdlib/collections.md` §"Where growth lives".
 
 **Repro.** `axle build tests/bench/graphs/graph_bfs_hashset/graph_bfs_hashset.axle
 --emit=llvm -O 2`, count `@axle_panic_oob`.
@@ -2194,7 +2194,7 @@ reads.
 **Where.** `hir_analyses/bounds/range` (propagation of a local constant to the size
 of an array), `hir_analyses/bounds/relational` (the link `slot < M`).
 
-**Docs.** `.claude/docs/sema/analyses/value-range.md`.
+**Docs.** `docs/internal/sema/analyses/value-range.md`.
 
 **Repro.** `axle build tests/bench/graphs/dijkstra_heap/dijkstra_heap.axle --emit=llvm
 -O 3 -o out.ll`, count `@axle_panic_oob` in `main`.
@@ -2225,7 +2225,7 @@ synthesises one function per `(trait, method)` and the sites call it, so the
 **Where**: `crates/2-sema/axle_sema/src/hir_passes/dispatch/shared_trait_call.rs`,
 `crates/3-codegen/axle_codegen/src/hir_codegen/expr/trait_dispatch.rs`.
 
-**Docs**: `.claude/docs/codegen/pipeline/dispatch/routing.md` ("One switch per
+**Docs**: `docs/internal/codegen/pipeline/dispatch/routing.md` ("One switch per
 `(trait, method)`, not per site").
 
 **Guard**: to write: an IR test that counts the `trait.case` labels of a
@@ -2339,7 +2339,7 @@ Each `removeAt` does `new T[self.cap]` (zero-initialising the whole buffer) + co
 
 **Where**: `crates/5-stdlib/axle_stdlib/axle/collections/arraylist.axle` (`removeAt`).
 
-**Docs**: `.claude/docs/stdlib/collections.md`.
+**Docs**: `docs/internal/stdlib/collections.md`.
 
 **Repro**: 100,000 elements, `while (list.size() > 0) { list.removeAt(0); }` —
 100,000 allocations of `cap` slots instead of a single buffer.
@@ -2357,7 +2357,7 @@ Each `removeAt` does `new T[self.cap]` (zero-initialising the whole buffer) + co
 
 **Where**: `crates/5-stdlib/axle_stdlib/axle/text/text.axle` (`__byteIndexOf`, `__stringLastIndexOf`, `__charByteIndex`).
 
-**Docs**: `.claude/docs/stdlib/text.md`.
+**Docs**: `docs/internal/stdlib/text.md`.
 
 **Cost**: 🟡 occasional (test corpora are small; the cost shows up on long texts).
 
@@ -2436,7 +2436,7 @@ The dominant form is the triplet of a `Vec3` stored flat: `a[3g]`, `a[3g + 1]`, 
 
 > **To reconfirm:** the reason LLVM's inliner gives for `resolve` and `texel` (cost at the threshold, or size of the caller) was not read in its remarks.
 
-The language already has the "annotation" half of the missing fact: `@inline(always)` (`.claude/docs/language/declarations.md`), which sema's journal itself proposes ("mark the function `inline` to ask anyway"). Ludax does not write it anywhere; its effect on these four functions has not been tried. What remains specific to this entry is the cost inflated by the trap blocks.
+The language already has the "annotation" half of the missing fact: `@inline(always)` (`docs/internal/language/declarations.md`), which sema's journal itself proposes ("mark the function `inline` to ask anyway"). Ludax does not write it anywhere; its effect on these four functions has not been tried. What remains specific to this entry is the cost inflated by the trap blocks.
 
 **Depends on.** §316, §6.8.
 
@@ -2469,7 +2469,7 @@ The language already has the "annotation" half of the missing fact: `@inline(alw
 **Where.** `crates/3-codegen/axle_codegen/src/units.rs` (`unit_count_for`),
 `crates/3-codegen/axle_codegen/src/compiler/emit.rs` (`emit_split_binary`).
 
-**Docs.** `.claude/docs/codegen/binary/codegen-units.md` (« The stdlib merge is paid per
+**Docs.** `docs/internal/codegen/binary/codegen-units.md` (« The stdlib merge is paid per
 unit »).
 
 **Leads.**
@@ -2700,7 +2700,7 @@ What already works: LLVM recognises the libm symbols and turns them into intrins
 
 **Missing fact.** Vector kernels for `sin`, `cos`, `tan`, `exp`, `ln`, `log2`, `pow`, `atan` (four `f32` lanes, two `f64` lanes, and the wide variants that the runtime's CPU dispatch already selects for its SIMD kernels), and their declaration to LLVM as vector variants of the scalar functions, so that the vectoriser calls the kernel instead of building a vector it will undo. `tests/bench/game_numerics/trig_poly` already contains the polynomials (Cephes, Cody-Waite reduction) written in Axle.
 
-**What exists.** The full path for `sin` and `cos` on four `f32` lanes (`.claude/docs/simd/cpu-dispatch.md`, "How a loop reaches a kernel"): sema stamps the method call, codegen calls the routine with the list of its kernels in an `@float(fast)` function, the compiler folds the kernels into the module, LLVM's vectoriser calls them and the tail of the pipeline merges them into the loop. Guards:
+**What exists.** The full path for `sin` and `cos` on four `f32` lanes (`docs/internal/simd/cpu-dispatch.md`, "How a loop reaches a kernel"): sema stamps the method call, codegen calls the routine with the list of its kernels in an `@float(fast)` function, the compiler folds the kernels into the module, LLVM's vectoriser calls them and the tail of the pipeline merges them into the loop. Guards:
 `test_fast_f32_sine_loop_holds_the_vector_kernel_inline` and its witness in
 `crates/6-tools/axle_cli/tests/codegen_emission_guards.rs`, and
 `tests/samples/compile_pass/simd/float_fast_vector_sine.axle`.
@@ -2818,7 +2818,7 @@ The largest bodies after folding are constructors and start-up routines of 4 000
 **Where.** `crates/2-sema/axle_sema/src/hir_analyses/dispatch/inline_decision.rs`,
 `axle_common::limits::INLINE_HINT_STMT_THRESHOLD`.
 
-**Docs.** `.claude/docs/sema/analyses/tail-call-inline.md`.
+**Docs.** `docs/internal/sema/analyses/tail-call-inline.md`.
 
 **Guard.** The floors of `ir_floor_table.rs` and the run times of the benches.
 

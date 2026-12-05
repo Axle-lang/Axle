@@ -297,7 +297,7 @@ of them forgot to set.
 
 `link` folds one module into another, `link_bitcodes_by_need` folds only what a
 module reaches of a set of blobs and lays it out as the whole fold would
-([`.claude/docs/codegen/pipeline/bitcode-fold.md`](../../../.claude/docs/codegen/pipeline/bitcode-fold.md)),
+([`docs/internal/codegen/pipeline/bitcode-fold.md`](../../../docs/internal/codegen/pipeline/bitcode-fold.md)),
 `lld` drives the linker over a set of
 objects, `redirect` points every call to one function at another, and
 `native_ir` is the registry behind folding a named Rust leaf into the IR.

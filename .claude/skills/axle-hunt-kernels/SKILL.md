@@ -18,8 +18,8 @@ with unit tests over toy lattices and toy graphs.
 
 ## Read first
 
-- @.claude/docs/overview/kernels.md and each page of @.claude/docs/overview/kernels/ — scheduler, dataflow, graph, ownership, induction, domains, annotations, ir-builder.
-- @.claude/docs/overview/crate-layout.md — rule **R-09** (purity) and `tools/watchdogs/check_l0_purity.sh`.
+- @docs/internal/overview/kernels.md and each page of @docs/internal/overview/kernels/ — scheduler, dataflow, graph, ownership, induction, domains, annotations, ir-builder.
+- @docs/internal/overview/crate-layout.md — rule **R-09** (purity) and `tools/watchdogs/check_l0_purity.sh`.
 - `axle-guide-kernel` — when the right fix is to move a mechanism *into* a kernel.
 
 ## How a bug is born here

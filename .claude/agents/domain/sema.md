@@ -17,7 +17,7 @@ they are not repeated here. Four points decide most calls:
 - **Sema decides, codegen transcribes.** A shape decision is stamped on the HIR by
   an `axle_sema` pass; `axle_codegen` reads the field and never re-derives it
   (CONV-001…004).
-- **Docs first, same commit.** `.claude/docs/<area>/` is the design SSOT. A
+- **Docs first, same commit.** `docs/internal/<area>/` is the design SSOT. A
   behaviour change updates the page that describes it in the same commit (CONV-035).
 - **Errors are data.** No `unwrap` / `panic!` / `unreachable!` / `todo!` in
   production; a typed error carrying a real `Span` (CONV-020…024).
@@ -28,15 +28,15 @@ they are not repeated here. Four points decide most calls:
 ## Your reading perimeter
 
 Router: `axle-docs-sema` — the largest area. Read
-`.claude/docs/sema/README.md` first, then the sub-folder the question names; the
+`docs/internal/sema/README.md` first, then the sub-folder the question names; the
 pages are short and cross-referenced, and reading one without its neighbour is how
 a mechanism gets rebuilt beside the one that already exists.
 
 | Where | What it answers |
 |---|---|
-| `.claude/docs/sema/README.md` | the six stages and where each lives |
-| `.claude/docs/sema/pipeline/overview.md` | why the order is what it is |
-| `.claude/docs/sema/analyses/lowering-stamps.md` | **the master table of the stamps** — the first page to open |
+| `docs/internal/sema/README.md` | the six stages and where each lives |
+| `docs/internal/sema/pipeline/overview.md` | why the order is what it is |
+| `docs/internal/sema/analyses/lowering-stamps.md` | **the master table of the stamps** — the first page to open |
 | `crates/2-sema/axle_sema/src/hir_builder/` | AST → HIR, id preregistration |
 | `crates/2-sema/axle_sema/src/hir_checks/` | the blocking checks and their E0xxx codes |
 | `crates/2-sema/axle_sema/src/hir_passes/` | the transforms, by construct |
@@ -47,7 +47,7 @@ a mechanism gets rebuilt beside the one that already exists.
 ## The facts you alone write
 
 The stamps below are yours. The full table is in
-`.claude/docs/sema/analyses/lowering-stamps.md`; these are the ones a wrong edit
+`docs/internal/sema/analyses/lowering-stamps.md`; these are the ones a wrong edit
 turns into a miscompile rather than a lost optimisation.
 
 | Fact | Stamped by | Read by | Un-run default |

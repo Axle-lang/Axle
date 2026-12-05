@@ -12,7 +12,7 @@
 //! [[allow]]
 //! rule  = "dead-link"
 //! value = "../generated/*"
-//! file  = ".claude/docs/north-star.md"   # optional: any page when omitted
+//! file  = "docs/internal/north-star.md"   # optional: any page when omitted
 //! why   = "A page generated outside the repository, so nothing here resolves it."
 //! ```
 

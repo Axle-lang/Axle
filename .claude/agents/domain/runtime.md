@@ -18,7 +18,7 @@ they are not repeated here. Four points decide most calls:
 - **Sema decides, codegen transcribes.** A shape decision is stamped on the HIR by
   an `axle_sema` pass; `axle_codegen` reads the field and never re-derives it
   (CONV-001…004).
-- **Docs first, same commit.** `.claude/docs/<area>/` is the design SSOT. A
+- **Docs first, same commit.** `docs/internal/<area>/` is the design SSOT. A
   behaviour change updates the page that describes it in the same commit (CONV-035).
 - **Errors are data.** No `unwrap` / `panic!` / `unreachable!` / `todo!` in
   production; a typed error carrying a real `Span` (CONV-020…024).
@@ -28,14 +28,14 @@ they are not repeated here. Four points decide most calls:
 
 ## Your reading perimeter
 
-Router: `axle-docs-runtime` (7 pages), plus `.claude/docs/memory/runtime/` for the
+Router: `axle-docs-runtime` (7 pages), plus `docs/internal/memory/runtime/` for the
 teardown half.
 
 | Where | What it answers |
 |---|---|
-| `.claude/docs/runtime/` | the runtime model and its boundaries |
-| `.claude/docs/memory/runtime/{allocator-routing,destructors,block-cache}.md` | what the allocator does and when a destructor runs |
-| `.claude/docs/memory/runtime/abi-attributes.md` | the LLVM attributes sema computes and codegen stamps |
+| `docs/internal/runtime/` | the runtime model and its boundaries |
+| `docs/internal/memory/runtime/{allocator-routing,destructors,block-cache}.md` | what the allocator does and when a destructor runs |
+| `docs/internal/memory/runtime/abi-attributes.md` | the LLVM attributes sema computes and codegen stamps |
 | `crates/4-runtime/axle_runtime/src/mem/` | the arena, the free paths, the block cache |
 | `crates/4-runtime/axle_runtime/src/{concurrency,ffi,host,profile,simd_dispatch}/` | the other runtime services |
 | `crates/4-runtime/axle_runtime/src/exception/` | throw and catch at run time |

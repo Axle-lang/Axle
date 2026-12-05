@@ -16,8 +16,8 @@ every pass, and a *rich* HIR is the cheapest bug prevention there is.
 
 ## Read first
 
-- @.claude/docs/sema/analyses/lowering-stamps.md — what is stamped, by whom, read by whom.
-- @.claude/docs/sema/lowering/ast-to-hir-contract.md, @crates/0-base/axle_hir/README.md, @crates/2-sema/axle_hir_facts/README.md.
+- @docs/internal/sema/analyses/lowering-stamps.md — what is stamped, by whom, read by whom.
+- @docs/internal/sema/lowering/ast-to-hir-contract.md, @crates/0-base/axle_hir/README.md, @crates/2-sema/axle_hir_facts/README.md.
 - @crates/0-base/axle_hir/src/stdlib_metadata/METADATA_VERSIONS.md — the schema history.
 
 ## How a bug is born here

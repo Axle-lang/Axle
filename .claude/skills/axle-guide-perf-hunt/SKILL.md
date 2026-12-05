@@ -17,10 +17,10 @@ fact"). This skill is the **sweep**: breadth, an inventory, and a prioritised pl
 
 ## Read first
 
-- @.claude/docs/codegen/optimization/overview.md, `attrs-fn.md`, `attrs-param.md`, `metadata.md`, `runtime-attrs.md`, `lifetime-fn.md`, `const-div.md` — what is emitted today, and each page's **Limits / Uncabled** table (what is *known* missing).
+- @docs/internal/codegen/optimization/overview.md, `attrs-fn.md`, `attrs-param.md`, `metadata.md`, `runtime-attrs.md`, `lifetime-fn.md`, `const-div.md` — what is emitted today, and each page's **Limits / Uncabled** table (what is *known* missing).
 - @.claude/roadmap/optimisations.md — the catalogue **by missing fact**, with the premise that blocks each, and its section of items explicitly **refused** (read it first so a reason is not rediscovered).
-- @docs/src/optimisations/ — what users are told the compiler does; @docs/src/internals/ — loop rewrites, inlining and tail calls, runtime inlining.
-- @.claude/docs/sema/analyses/ and @.claude/docs/sema/transforms/overview.md — the facts and passes that could produce the missing information.
+- @docs/public/optimisations/ — what users are told the compiler does; @docs/public/internals/ — loop rewrites, inlining and tail calls, runtime inlining.
+- @docs/internal/sema/analyses/ and @docs/internal/sema/transforms/overview.md — the facts and passes that could produce the missing information.
 - @crates/6-tools/axle_bench/README.md, @tests/bench/ (algorithms, collections, graphs, memory, numerics, strings, concurrency, euler …), `bench_ir_floor`.
 - `axle-guide-optimize` (workflow), `axle-guide-mcp` (the compiler as oracle), `axle-guide-findery` (survey).
 

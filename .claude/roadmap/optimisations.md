@@ -399,7 +399,7 @@ disappears under `-O1`.
 `if (!spanFits(buf, offset, len)) { throw … }` establishes, over the whole rest of
 the body, `offset ≥ 0`, `len ≥ 0` and `offset + len ≤ buf.length`. No analysis
 knows it: tier 0 (`bounds::infer`) only narrows from a written comparison
-(`.claude/docs/sema/typing/bounds-analysis.md`, table "Tier 0"), and `relational`
+(`docs/internal/sema/typing/bounds-analysis.md`, table "Tier 0"), and `relational`
 composes comparative guards, not the result of a call. Yet the predicate is a
 conjunction of comparisons on its parameters and the length (`std/text`
 `spanFits`).
@@ -429,7 +429,7 @@ the interval `[0, b)` of `a - (a / b) * b` is constant when `a ≥ 0` and `b > 0
 and, for the `reserve` case, the postcondition of a method projected onto the
 fields of its receiver at the call site.
 
-**Where**: the reference reading is `.claude/docs/sema/typing/bounds-analysis.md`
+**Where**: the reference reading is `docs/internal/sema/typing/bounds-analysis.md`
 (table "Tier 0"); the write would be in `hir_analyses/bounds/range` for the rule
 `a - (a / b) * b`, and in `hir_analyses/bounds/relational` for the two
 projections.
@@ -708,7 +708,7 @@ is not followed here.
 
 **Where**: `crates/3-codegen/axle_codegen/src/hir_codegen/concurrency/thunk.rs` (`widen_call_result`).
 
-**Docs**: `.claude/docs/codegen/lowering/exceptions.md`, `.claude/docs/codegen/lowering/concurrency.md`.
+**Docs**: `docs/internal/codegen/lowering/exceptions.md`, `docs/internal/codegen/lowering/concurrency.md`.
 
 **What is missing**: nothing — the fact exists (`callee_may_throw`); it is the read that is not done at this
 site. The cost is a runtime call that cannot be folded, per spawn with a non-throwing composite result.
@@ -723,7 +723,7 @@ dispatch already builds a `TagSwitch` in O(1) per arm.
 
 **Where**: `crates/3-codegen/axle_codegen/src/hir_codegen/expr/trait_dispatch.rs` (catch chain).
 
-**Docs**: `.claude/docs/codegen/lowering/exceptions.md`.
+**Docs**: `docs/internal/codegen/lowering/exceptions.md`.
 
 **What is missing**: the switch on the ids for the catch chain — the form exists in the file, the catch clause
 does not use it.
@@ -813,7 +813,7 @@ what is missing is the attribute at the site, when sema knows that the result do
 escape.
 
 **Established**: the return `noalias` is only set on an allocation proved fresh
-(`.claude/docs/codegen/optimization/attrs-param.md`, "noalias on the return";
+(`docs/internal/codegen/optimization/attrs-param.md`, "noalias on the return";
 `axle_codegen_kernel/src/attr_plan.rs::allocator_plan`).
 **Missing fact (residue)**: the same attribute at the call site, when the object does not escape, decided by
 sema and not at lowering.
@@ -916,7 +916,7 @@ duplicate the spill.
 
 **Where**: `crates/3-codegen/axle_codegen/src/hir_codegen/mem/index/receiver.rs` (`entry_alloca_init` per site).
 
-**Docs**: `.claude/docs/codegen/lowering/memory.md`.
+**Docs**: `docs/internal/codegen/lowering/memory.md`.
 
 **What is missing**: a fact "this access receiver is already materialised in this block" (the family of per-block
 caches in `ctx/cache/` is the gate); the prerequisite is to prove that the receiver expression is pure and free of
@@ -1003,7 +1003,7 @@ Repro: a loop of one million `pow` calls in an `axle bench` program; compare its
 MISSING FACT: a performance mode, opt-in and measured, that adds `-Wl,-z,relro,-z,now` and `-fno-plt` on the Linux executable path, and an explicit RELRO level chosen by the mode rather than by the distribution. The `pin_reloc_flags` guard (module flags follow the `RelocMode`) must not change.
 
 **Guard**: a link-argv test that the opt-in mode emits `-z now` and `-fno-plt` and that the default mode does not change its argv; a bench that shows the gain on a libm-heavy program.
-**Where**: `crates/3-codegen/axle_codegen/src/binary/linker/argv.rs`, `crates/3-codegen/axle_codegen/src/compiler/mod.rs` (`reloc_mode`), `crates/3-codegen/axle_codegen_kernel/src/target.rs` (`pin_reloc_flags`), `.claude/docs/codegen/binary/linker.md`.
+**Where**: `crates/3-codegen/axle_codegen/src/binary/linker/argv.rs`, `crates/3-codegen/axle_codegen/src/compiler/mod.rs` (`reloc_mode`), `crates/3-codegen/axle_codegen_kernel/src/target.rs` (`pin_reloc_flags`), `docs/internal/codegen/binary/linker.md`.
 **Size**: S
 **Source**: `.claude/audit/perf/linker/PERF_LINKER_PIE_RELRO_2026-07-13.md` (S3 lazy binding, S3 RELRO).
 

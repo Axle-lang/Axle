@@ -65,14 +65,14 @@ A `§592`–`§598` is **a language or tooling prerequisite**, not a conversion.
 
 | Capability | Status | Source |
 |---|---|---|
-| Raw pointers `ptr<T>` and `ptr`, dereference inside `unsafe { }`, casts `i64 ↔ ptr<T>` | present | `docs/src/interop/ffi.md` |
+| Raw pointers `ptr<T>` and `ptr`, dereference inside `unsafe { }`, casts `i64 ↔ ptr<T>` | present | `docs/public/interop/ffi.md` |
 | Unchecked accesses (`getUnchecked`, `setUnchecked`, words `getU32LE`…) | present | same |
-| `extern "C" fn` imported (`@link(symbol = …)`) and **exported** (with body), under a chosen name | present | `docs/src/interop/exporting.md` |
-| `extern "C" struct` / `class`: a fixed imposed layout | present | `docs/src/interop/ffi.md` |
+| `extern "C" fn` imported (`@link(symbol = …)`) and **exported** (with body), under a chosen name | present | `docs/public/interop/exporting.md` |
+| `extern "C" struct` / `class`: a fixed imposed layout | present | `docs/public/interop/ffi.md` |
 | Atomics `atomicrmw`/`cmpxchg` | **only** the methods of the stdlib cells `AtomicI32`, `AtomicI64`, `AtomicBoolean`, via `hir_analyses::atomic_lowering` | `crates/3-codegen/axle_codegen/src/hir_codegen/ops/atomic.rs` |
 | A runtime module written in Axle, shipped as bitcode and merged into the program | present for `lang.axle` and `console.axle` (215 lines); `build.rs` compiles them into `runtime.bc`, `axle_cli` links them with the stdlib bitcode | `crates/4-runtime/axle_runtime/src/embedded.rs`, `build/pipeline.rs` |
-| A module portable per target: one path, one implementation | present | `.claude/docs/overview/ports.md` |
-| Vector types `vec<T,N>` and their builtins | present | `.claude/docs/simd/` |
+| A module portable per target: one path, one implementation | present | `docs/internal/overview/ports.md` |
+| Vector types `vec<T,N>` and their builtins | present | `docs/internal/simd/` |
 
 **What Axle cannot do (or has not been verified)**: see §592 to §597.
 
@@ -84,7 +84,7 @@ A `§592`–`§598` is **a language or tooling prerequisite**, not a conversion.
 
 The allocator, the recyclers, the registries and the counters live in modifiable Rust `static`s.
 On the Axle side, a `static` field is a **class constant**:
-`.claude/docs/language/declarations.md` notes that no form of writing into a `static` is known
+`docs/internal/language/declarations.md` notes that no form of writing into a `static` is known
 (**Unverified**). Without modifiable global state, no piece holding process-wide state converts.
 
 **What blocks**: a language decision (a modifiable `static`, atomic by default?).
@@ -114,7 +114,7 @@ carrier registry (`carrier/registry.rs`) and the `publish_once` lock need atomic
 and barrier. Codegen already knows how to emit the atomic refcount
 (`hir_codegen/alloc/refcount/count.rs`); what is missing is the **surface**: a way to write
 them from Axle on a `ptr<T>`.
-`.claude/docs/stdlib/concurrent.md` also notes that the ordered variants "stay native".
+`docs/internal/stdlib/concurrent.md` also notes that the ordered variants "stay native".
 
 **Guard**: a multi-thread sample that increments by compare-and-swap.
 
@@ -201,7 +201,7 @@ test guards. **A batch with no prerequisite**, the right first step to test §59
 
 It is **glue around system calls**: opening, listing, creating, deleting, `stat`. The stdlib
 already has the precedent: `axle_rt_file_open` and the libc bindings `fread` / `fwrite` **with no
-associated native** (`.claude/docs/stdlib/README.md`). With `[port.*]`, the same import module
+associated native** (`docs/internal/stdlib/README.md`). With `[port.*]`, the same import module
 would choose `posix/`, `win32/` or `wasi/`.
 
 **What it yields**: **portability** (the WASI port is a third implementation, not a rewrite in
@@ -220,7 +220,7 @@ is expected: these calls are dominated by the kernel.
 Same nature as §601. Console output is already half in Axle (`console.axle` binds `puts` and
 `fputs`). **Hard point**: `setEnv`/`unsetEnv` refuse once a second thread exists; this lock is
 `concurrency/thread/spawn_latch.rs`, an atomic (§594), and the native side only reports it
-(`.claude/docs/stdlib/sys.md`).
+(`docs/internal/stdlib/sys.md`).
 
 ### §603 — The SIMD kernels on Axle's `vec<T,N>` 🟡
 
@@ -362,7 +362,7 @@ through `extern "C" from "…"` and `extern "C" struct`):
 | WASI | `poll_oneoff` | clocks and file descriptors only, no sockets: this is the most reduced target |
 
 The reactor is exported under the **same C symbols** through `extern "C" fn` with body
-(`docs/src/interop/exporting.md`): the Rust runtime and `io_poller` do not change. The
+(`docs/public/interop/exporting.md`): the Rust runtime and `io_poller` do not change. The
 `std`-exclusion pattern disappears, since Axle code has none.
 
 **What must be translated, and from where.**

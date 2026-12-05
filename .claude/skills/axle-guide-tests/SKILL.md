@@ -10,7 +10,7 @@ not a slogan: every clause below was paid for by a bug a green gate hid.
 
 ## Which surface holds which contract
 
-- @.claude/docs/overview/test-suite.md — the map of every surface that proves the compiler, with what a red in each one means and how to pick the layer for a new test.
+- @docs/internal/overview/test-suite.md — the map of every surface that proves the compiler, with what a red in each one means and how to pick the layer for a new test.
 - @CONTRIBUTING.md — `## Writing tests` and `## Definition of done`: the suite CI runs, in order, plus the staticlib and LLVM prerequisites without which a run proves nothing.
 - @tests/samples/README.md — the corpus layout: `compile_pass/`, `compile_fail/` (where the **error code is part of the contract**), `pending_features/`, and how to add a sample.
 - @.claude/rules/CONVENTIONS.md §9 — CONV-032 (naming `test_<unit>_<scenario>_<expected>`), CONV-033 (happy path **and** an error case), CONV-034 (the samples and the invariants are authoritative on what compiles).
@@ -25,9 +25,9 @@ half of CONV-037) and `node_id_uniqueness.rs`.
 
 ## What a rule wants: a test, a lint pass, or a gate
 
-- @.claude/docs/overview/watchdogs.md — the authoritative gate list, the fixture harness, and the shared helpers a text gate rides (`test_boundary.sh`, `scan.sh`, `signatures.sh`).
+- @docs/internal/overview/watchdogs.md — the authoritative gate list, the fixture harness, and the shared helpers a text gate rides (`test_boundary.sh`, `scan.sh`, `signatures.sh`).
 - @.claude/rules/CONVENTIONS.md §11 — the rule-to-mechanism mapping: a property of **code** is an `axle_internal_lint` pass, a property of **text** is a `tools/watchdogs/check_*.sh`, judgement is the reviewer.
-- @.claude/docs/overview/doc-integrity.md — when the invariant is about the documentation, and how `tools/doccheck.toml` silences a finding with a justification that itself expires.
+- @docs/internal/overview/doc-integrity.md — when the invariant is about the documentation, and how `tools/doccheck.toml` silences a finding with a justification that itself expires.
 
 Write a grep gate against the **rustfmt-formatted** shape of what it
 forbids, and add both fixtures — one the gate must reject, one it must
@@ -43,7 +43,7 @@ lint pass for that reason.
 - **Allocation balance is the default, not an opt-in.** The `alloc_balanced` sweep builds every sample that declares `// EXPECTED_EXIT` with the allocation counter and requires as many releases as allocations. A sample known to leak says so with `// ALLOC_UNBALANCED: <reason>`, and the sweep fails if a marked sample balances, if the marked count passes its ceiling, or if too few samples were counted. A new run sample therefore proves balance with no extra line.
 - The four staticlibs are separate targets — `cargo build -p axle_stdlib -p axle_runtime -p axle_tls -p axle_reactor` — and nothing builds them for you. `RuntimeLibNotFound` means they are missing; tests green against behaviour you removed means an archive from before a toolchain bump.
 - `tools/hooks/before_done.sh` is the advisory `Stop` hook (`cargo fmt` + `axle_internal_lint`). It replaces nothing: it prints and exits 0 by construction.
-- @.claude/docs/overview/pipeline.md — what a stage-by-stage dump can tell you when a sample's failure is not obvious from its exit code.
+- @docs/internal/overview/pipeline.md — what a stage-by-stage dump can tell you when a sample's failure is not obvious from its exit code.
 
 ## More surfaces that hold a contract
 

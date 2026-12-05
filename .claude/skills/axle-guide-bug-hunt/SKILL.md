@@ -20,8 +20,8 @@ changed only where they make a bug easier to see or harder to introduce.
 
 - @CLAUDE.md §1 and §7 — the non-negotiable rules and the doctrine *a green check is a claim, not a fact*.
 - @.claude/rules/CONVENTIONS.md — CONV-001…044 and G-1…G-7: the constitution every fix must satisfy.
-- @.claude/docs/overview/pipeline.md and @.claude/docs/overview/crate-layout.md — the map, so a finding is placed in the right layer.
-- @.claude/docs/overview/doc-integrity.md — a page that contradicts the code is a bug in one of them: settle which, fix that one.
+- @docs/internal/overview/pipeline.md and @docs/internal/overview/crate-layout.md — the map, so a finding is placed in the right layer.
+- @docs/internal/overview/doc-integrity.md — a page that contradicts the code is a bug in one of them: settle which, fix that one.
 - `axle-guide-findery` — how to run the many varied queries a sweep needs; `axle-guide-mcp` — the compiler as the oracle for a suspected miscompile.
 
 ## The mindset: be the bug

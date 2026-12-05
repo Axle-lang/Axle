@@ -23,7 +23,7 @@ they are not repeated here. Four points decide most calls:
 - **Sema decides, codegen transcribes.** A shape decision is stamped on the HIR by
   an `axle_sema` pass; `axle_codegen` reads the field and never re-derives it
   (CONV-001…004).
-- **Docs first, same commit.** `.claude/docs/<area>/` is the design SSOT. A
+- **Docs first, same commit.** `docs/internal/<area>/` is the design SSOT. A
   behaviour change updates the page that describes it in the same commit (CONV-035).
 - **Errors are data.** No `unwrap` / `panic!` / `unreachable!` / `todo!` in
   production; a typed error carrying a real `Span` (CONV-020…024).
@@ -54,7 +54,7 @@ the shape, not the instance.
 | **A test that is green without the fix** | the assertion holds on the un-fixed code. Ask: *what would this print if the change were reverted?* If the answer is "the same", the test is decoration |
 | **A count that matches but a site that does not** | two emitters produce the same instruction; the guard checks the count |
 | **A justification that outlived its mechanism** | a comment explaining a workaround for something this very diff removed |
-| **A doc left behind** | a behaviour change with no `.claude/docs/` line, or a `docs/` / `CHANGELOG` entry missing for something a user can see (CONV-035) |
+| **A doc left behind** | a behaviour change with no `docs/internal/` line, or a `docs/` / `CHANGELOG` entry missing for something a user can see (CONV-035) |
 | **A ledger entry that should be gone** | the diff fixes something `.claude/roadmap/` lists and leaves the entry in place |
 | **A keyed map that will not survive a copy** | a fact in a side table keyed by `HirNodeId` — `inline_trivial` and generic instantiation renumber what they splice, and a missed lookup reads exactly like a fact never proven |
 | **An exhaustive match that stopped being exhaustive** | a `_ =>` arm on HIR dispatch, or a walker that quietly skips a new field |

@@ -43,7 +43,7 @@ cap misprices; a verdict naming a seam is a CONV-018 split, and is soft
 | `axle_stdlib/axle/net/httpcall.axle`          | 451 | One subject: one request built and sent, with `HttpRequest` as its single class. |
 
 **Where**: the `.axle` files of the table, under `crates/5-stdlib/axle_stdlib/axle/`.
-**Docs**: `.claude/docs/stdlib/io.md` (surface `std/io`) ; `.claude/docs/stdlib/` for the rest.
+**Docs**: `docs/internal/stdlib/io.md` (surface `std/io`) ; `docs/internal/stdlib/` for the rest.
 **Proposal**: `io/io.axle` and `text/json.axle` split along the surfaces their module doc
 names (CONV-018); `concurrent/concurrent.axle` along its five banners;
 the others remain one subject each, but their size is to be reread, not corrected.
@@ -69,7 +69,7 @@ back is scope: their readers are `runtime/synchronized.rs` and
 `crates/3-codegen/axle_codegen/src/hir_codegen/ctx/cleanup_chain.rs` ;
 readers `crates/3-codegen/axle_codegen/src/hir_codegen/runtime/synchronized.rs`,
 `crates/3-codegen/axle_codegen/src/hir_codegen/exceptions/{throw,unwind,post_call_check}.rs`.
-**Docs**: `.claude/docs/codegen/` (body-exit page) > **To reconfirm:** exact page.
+**Docs**: `docs/internal/codegen/` (body-exit page) > **To reconfirm:** exact page.
 **Proposal**: move the clean-exit mechanism to `exit/`; `ctx/` keeps only the carriers. The readers then import the chain from `exit/`.
 **Proof**: `cargo test -p axle_cli --test integration` (compile-and-run corpus, double-free tripwire) remains green; the `git grep` repro above no longer returns `ctx::cleanup`.
 **What blocks**: the scope of the readers (three modules outside `ctx/`), not the shape of the folder.
@@ -81,7 +81,7 @@ readers `crates/3-codegen/axle_codegen/src/hir_codegen/runtime/synchronized.rs`,
 **Where**: `crates/3-codegen/axle_codegen/src/hir_codegen/ctx/program_codegen.rs:200`
 (`ProgramCodegen::state`, `pub(crate)`) ; `crates/3-codegen/axle_codegen/src/hir_codegen/ctx/emit_state.rs`
 (`EmitState` fields `pub(crate)`, around line 427).
-**Docs**: `.claude/docs/codegen/` (carriers `ProgramCodegen` / `EmitState`).
+**Docs**: `docs/internal/codegen/` (carriers `ProgramCodegen` / `EmitState`).
 **Proposal**: make the fields private and go through methods on the carrier (CONV-010), one per family of access.
 **Proof**: `cargo test -p axle_cli --test integration` remains green; the repro below gives the same count before and after the migration.
 **What blocks**: the invasiveness — the accesses are numerous and spread across all of `axle_codegen/src`. Repro: `git grep -c 'cg\.state\|self\.state' -- crates/3-codegen/axle_codegen/src`.
@@ -98,7 +98,7 @@ depend on `axle_cli`: the new crate remains the only route.
 Reconsider if the duplication produces a divergence; today all paths call `analyze_with_opts` directly.
 
 **Where**: see above.
-**Docs**: `.claude/docs/overview/` (pipeline) > **To reconfirm:** exact page.
+**Docs**: `docs/internal/overview/` (pipeline) > **To reconfirm:** exact page.
 **Proposal**: a single front-end entry point (`lex → parse → analyze`) provided by a low-layer crate, called by all consumers.
 **Proof**: `cargo test -p axle_cli --test integration`; `cargo build -p axle_stdlib`
 produces the same bitcode set as before.
@@ -133,7 +133,7 @@ removes duplication across passes.
   is not in lines, it is the inversion made impossible. Repro:
   `grep -rn "too_many_arguments" crates/2-sema crates/3-codegen crates/6-tools`.
 
-**Docs**: `.claude/docs/sema/` (rewriting passes) > **To reconfirm:** exact page.
+**Docs**: `docs/internal/sema/` (rewriting passes) > **To reconfirm:** exact page.
 **Proposal**: a single bottom-up rewrite helper and a single "current function" visitor;
 the four flat lists each receive their group struct.
 **Proof**: `cargo test --workspace` green (including `axle_internal_lint`); the IR tests
@@ -173,7 +173,7 @@ same decision is taken several times.
 (`class_bytes` l.183, `DEPTH_CAP = 64` l.69), `crates/4-runtime/axle_runtime/src/mem/heap/memory.rs`
 (`round_up_to_huge` l.176), `crates/4-runtime/axle_runtime/src/concurrency/frame_pool.rs`
 (`BUCKET_CAP = 1024` l.58) ; on the codegen side, `crates/3-codegen/axle_codegen/src/hir_codegen/alloc/heap.rs`.
-**Docs**: `.claude/docs/runtime/` (memory, recyclers) ; `.claude/docs/memory/tiers/overview.md`.
+**Docs**: `docs/internal/runtime/` (memory, recyclers) ; `docs/internal/memory/tiers/overview.md`.
 
 - **Two overflow disciplines for rounding to a power of two.**
   `align_up` (bare addition, bounded by `CHUNK_SIZE`), `class_bytes` and
@@ -201,7 +201,7 @@ runtime's `mem/` unit tests, red without the fix if a discipline diverges.
 (`ScalableVector`) ; `crates/3-codegen/axle_codegen/src/hir_codegen/{alloc/arena_alloc.rs,builtins/strings.rs,builtins/string_clone.rs,loops/idiom.rs}`
 (`byte_gep` without proof) ; `crates/3-codegen/axle_codegen/src/hir_codegen/{mod.rs,expr/mod.rs,expr/leaves/mod.rs,stmt/mod.rs,alloc/mod.rs,runtime/mod.rs}`
 (`allow(unused_imports)`) ; `crates/3-codegen/axle_codegen/src/hir_codegen/mem/new_array.rs` (`// SAFETY:`).
-**Docs**: `.claude/docs/codegen/` (builder kernel, `byte_gep`) > **To reconfirm:** exact pages.
+**Docs**: `docs/internal/codegen/` (builder kernel, `byte_gep`) > **To reconfirm:** exact pages.
 **Proposal**: each sub-item below is closed by its own action (see line by line).
 **Proof**: `cargo clippy --workspace --all-targets -- -D warnings` (unnecessary allows);
 `cargo test -p axle_cli --test integration` green.
@@ -263,8 +263,8 @@ runtime's `mem/` unit tests, red without the fix if a discipline diverges.
   debt, not a risk — do not re-open it as a CONV-001 violation.
 
 **Where**: the paths above.
-**Docs**: `.claude/docs/codegen/binary/linker.md` (timeout, "Limits / Uncabled");
-`.claude/docs/sema/lowering/type-resolution.md` (`IdTable`).
+**Docs**: `docs/internal/codegen/binary/linker.md` (timeout, "Limits / Uncabled");
+`docs/internal/sema/lowering/type-resolution.md` (`IdTable`).
 **Proposal**: each sub-item is a documented exception. The ledger reopens it only if the named blocker disappears (see line by line). > **To reconfirm:** `IdTable::freeze`
 and `runtime_attrs::CATALOG` carry no active blocker; if they are not open workstreams, both bullets go.
 **Proof**: `catalog_matches_golden_attribute_matrix_exactly` (plan.rs) remains green for
@@ -284,7 +284,7 @@ an opt-in flag; the link timeout awaits a `wait-timeout` dependency or a pipe+th
 `goto.rs`, `references.rs`, `rename`, `diagnostics`, `requests`; folders already done:
 `crates/6-tools/axle_lsp/src/completion/`, `hover/`, `inlay_hints/`, `signature_help/`,
 `semantic_tokens/`, `code_actions/`.
-**Docs**: `.claude/docs/lsp/tree.md`.
+**Docs**: `docs/internal/lsp/tree.md`.
 **Proposal**: fold the remaining flat handlers (about thirty modules) into
 folders per handler, with a stable internal interface for the Salsa hook point.
 **Proof**: `cargo test --workspace` green (including the `axle_lsp` tests); no
@@ -364,7 +364,7 @@ stamp sema does not yet emit — both cross-crate, not codegen-local:
 (`if let HirExprKind::Param(pid) = &inner.kind`) ; `crates/3-codegen/axle_codegen/src/hir_codegen/types/table.rs:234` ;
 `crates/0-base/axle_hir/src/expr/call_target.rs:36` ; lint `crates/7-dev/axle_internal_lint/src/passes/kind_match_outside_dispatcher.rs`
 (visits only the `match` arms and `matches!`).
-**Docs**: `.claude/docs/codegen/` (refcount, type mapping) ; `.claude/docs/codegen/` `type-mapping.md` > **To reconfirm:** exact path.
+**Docs**: `docs/internal/codegen/` (refcount, type mapping) ; `docs/internal/codegen/` `type-mapping.md` > **To reconfirm:** exact path.
 **Reference audit**: `.claude/audit/contract/CONTRACT_GENERIC_MONO_KEY_2026-07-13.md`
 (F2, S2 latent), `.claude/audit/contract/CONTRACT_METHOD_VTABLE_DISPATCH_2026-07-13.md` (F2, S3).
 **Proposal**: (1) stamp the skip of the net-zero increment on the node
@@ -456,7 +456,7 @@ self-driven walks `crates/2-sema/axle_sema/src/hir_analyses/bounds/bounds_redund
 (`new_build` l.137), `.../relational/dataflow/units.rs` (`build_units`, clone of the body),
 `.../relational/run.rs` (stamp), `.../relational/graph/cfg/wire.rs` (`assume_payload`) ;
 kernel `crates/2-sema/axle_sema_kernel/src/relational`.
-**Docs**: `.claude/docs/sema/analyses/` (bounds, relational) > **To reconfirm:** exact pages.
+**Docs**: `docs/internal/sema/analyses/` (bounds, relational) > **To reconfirm:** exact pages.
 **Proposal**: a single descent order described once, consumed in both directions
 (recording then stamping); `descent` receives a `Part::Guard { cond, truth }` variant
 before `relational` migrates.
@@ -485,7 +485,7 @@ a parameter of the calling site. To settle before moving anything.
 consumer `crates/2-sema/axle_sema/src/hir_passes/numeric/const_fold.rs` (`use crate::hir_builder::int_eval`) ;
 two other foldings: `hir_builder/type_def/enum_.rs` (`eval_const_int`, width i64/i128 documented
 differently) and `hir_builder/expr/binary/arith.rs` (`eval_const_arith`) > **To reconfirm:** these two paths.
-**Docs**: `.claude/docs/sema/lowering/` (type resolution, constants) > **To reconfirm:** exact page.
+**Docs**: `docs/internal/sema/lowering/` (type resolution, constants) > **To reconfirm:** exact page.
 **Proposal**: extract the folding alone into an L0 crate; the overflow policy remains
 a parameter of the calling site (criterion 2 of `axle_hir_facts` refuses it as a decision).
 **Proof**: `crates/2-sema/axle_sema/tests/invariants.rs` and the `int_eval` tests; the
@@ -515,7 +515,7 @@ sometimes not. The ten are not handled together.
 **Where**: `crates/0-base/axle_hir/src/program/mod.rs` (struct `HirProgram`, l.64) ;
 `crates/0-base/axle_hir/src/program/fingerprint.rs` (`hash_side_tables` enumerates the fields) ;
 `crates/0-base/axle_hir/src/build/id_refresh.rs` (`NodeIdRemap`, bridge).
-**Docs**: `.claude/docs/overview/` > **To reconfirm:** exact page (`axle_hir` verdict).
+**Docs**: `docs/internal/overview/` > **To reconfirm:** exact page (`axle_hir` verdict).
 **Proposal**: one decision per table: a field on the node, or a justified table
 (program-wide lookup). Four tables keyed by `HirNodeId` are written
 twice (`nonneg_values`, `assume_suppressed`, `discharged_faults`, `call_site_unwind_cleanups`)
@@ -550,7 +550,7 @@ self-contained snapshot because it survives a mutable borrow of the program.
 `.../drop_insertion/moved_out.rs` (l.541), `crates/3-codegen/axle_codegen/src/hir_codegen/ctx/program_codegen.rs` (l.394) ;
 `escape/mod.rs` (`crates/2-sema/axle_sema/src/hir_passes/memory/escape/mod.rs`, `stamp_escapes`, `promote_stack_allocations`).
 > **To reconfirm:** line numbers to reread; `handover/entry.rs` and `call/resolve.rs` (DtorIndex) not re-verified.
-**Docs**: `.claude/docs/sema/analyses/` (escape, ownership) > **To reconfirm:** exact page.
+**Docs**: `docs/internal/sema/analyses/` (escape, ownership) > **To reconfirm:** exact page.
 **Proposal**: one index table per run, set once and read by the stages; the
 only form that works is a place where the fact lives for the duration of a run.
 **Proof**: `cargo test -p axle_cli --test integration` (teardown corpus) remains green;
@@ -617,7 +617,7 @@ if it named `HirType`, testing a region of blocks would require fabricating HIR,
 **Where**: `crates/3-codegen/axle_codegen/src/hir_codegen/types/mod.rs` and `types/table.rs` ;
 `crates/0-base/axle_common/src/abi/runtime_fn/catalogue.rs` ;
 `crates/3-codegen/axle_codegen/src/hir_codegen/ctx/runtime_decl.rs` (building the signature from the table's row).
-**Docs**: `.claude/docs/codegen/` (type mapping, runtime interface) > **To reconfirm:** exact pages.
+**Docs**: `docs/internal/codegen/` (type mapping, runtime interface) > **To reconfirm:** exact pages.
 **Proposal**: separate, in the mapper, the widths that come from a `HirType`
 (they go through it) from the runtime ABI widths (`i64` slot, `i32` refcount, `i1`, `ptr`
 opaque, `*_KIND`) that go through the kernel's doors. The LLVM intrinsics and the
@@ -666,7 +666,7 @@ owned-string-decl near-duplicate collector (leak-critical); on the codegen side,
 `crates/2-sema/axle_sema/src/hir_builder/ctx/generics.rs` (monomorphisation key, `Debug`) ;
 `crates/5-stdlib/axle_stdlib/tests/ffi_symbols.rs` (`stdlib_metadata_shape_is_pinned_to_schema_version`,
 the `size_of` canary) ; `crates/3-codegen/axle_codegen/src/hir_codegen/loops/idiom.rs` ; `.claude/audit/contract/`.
-**Docs**: `.claude/docs/sema/lowering/stdlib-generic-monomorphisation.md`.
+**Docs**: `docs/internal/sema/lowering/stdlib-generic-monomorphisation.md`.
 **Proposal**: each "Confirmed blocked" entry remains a documented decision; an
 adoption (`LocalMinter`, `snapshot_then_stamp`, `IdAllocator` for `thunk_counter`) is done
 alone, with identical semantics, if it reduces a copy.
@@ -792,7 +792,7 @@ a single `drop()` remains what the measurement must show.
 `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/fields/field_plan.rs`
 (`string_elem_ownership`), `crates/5-stdlib/axle_stdlib/axle/collections/arraylist.axle`.
 
-**Docs**: `.claude/docs/stdlib/collections.md`, `.claude/docs/memory/ownership/`.
+**Docs**: `docs/internal/stdlib/collections.md`, `docs/internal/memory/ownership/`.
 
 **Proposal**: the instance gate extends to `HeapOwned<Classe>[]` once the
 single ownership is proven on the caller side; `removeAt` bounds its sweep to `0..len`
@@ -835,7 +835,7 @@ i64 by ABI contract": the change rewrites these three texts along with it.
 `crates/4-runtime/axle_runtime/src/concurrency/task/handle_bind.rs`,
 `crates/4-runtime/axle_runtime/src/concurrency/task/side.rs`.
 
-**Docs**: `.claude/docs/concurrency/handle-space.md`, `.claude/docs/runtime/modules/concurrency.md`.
+**Docs**: `docs/internal/concurrency/handle-space.md`, `docs/internal/runtime/modules/concurrency.md`.
 
 **Proposal**: a `#[repr(transparent)]` newtype on the Rust side that carries the owner tag; the `extern "C"` boundary keeps `i64` and converts it at entry;
 an `axle_internal_lint` pass refuses a parameter or field `handle` / `*_handle` of type `i64` under `concurrency/` outside the `extern "C"`. This pass does not exist
@@ -875,7 +875,7 @@ chains disarming and `note_socket_released`: two indexes for one same fact.
 `crates/4-runtime/axle_runtime/src/concurrency/coro/io_poller.rs`,
 `crates/4-runtime/axle_reactor/src/lib.rs`, `crates/4-runtime/axle_reactor/src/queue.rs`.
 
-**Docs**: `.claude/docs/concurrency/io-reactor.md`.
+**Docs**: `docs/internal/concurrency/io-reactor.md`.
 
 **Proposal**: a reactor entry `axle_reactor_disarm_into(socket, out, cap) -> i64`
 that counts, then fills, then removes the registration in one call; `io_abandon` reads
@@ -924,7 +924,7 @@ the two build scripts can link.
 
 ## §190 — The carrier pool size policy lives in `host/cpu_count.rs` 🟢
 
-**To decide** : the documentation of `host/` (`.claude/docs/runtime/README.md`, l. 65-106)
+**To decide** : the documentation of `host/` (`docs/internal/runtime/README.md`, l. 65-106)
 deliberately assigns the size to `host/` ("what the compiler cannot
 know"), which contradicts the direction of this entry. Decide before any move,
 and rewrite the documentation if the policy migrates.
@@ -938,7 +938,7 @@ that delegates: it is the only remainder of the separation.
 `crates/4-runtime/axle_runtime/src/concurrency/carrier/registry.rs`,
 `crates/7-dev/axle_internal_lint/src/passes/env_read_is_primed.rs`.
 
-**Docs** : `.claude/docs/runtime/README.md` (l. 65-106), `.claude/docs/runtime/modules/concurrency.md`.
+**Docs** : `docs/internal/runtime/README.md` (l. 65-106), `docs/internal/runtime/modules/concurrency.md`.
 
 **Proposal** (if the decision leans toward the registry): move the policy
 (bounds and default) into `carrier/registry.rs` and keep in `host/` only the host fact
@@ -974,7 +974,7 @@ requires a `Struct` kind in `RuntimeReturn`.
 **Where** : the four sites above, `crates/3-codegen/axle_codegen/src/hir_codegen/runtime/returned.rs`,
 `crates/3-codegen/axle_codegen/src/error/msg/invariants/memory.rs`.
 
-**Docs** : `.claude/docs/codegen/runtime-interface/runtime-calls.md`.
+**Docs** : `docs/internal/codegen/runtime-interface/runtime-calls.md`.
 
 **Proposal** : every return read goes through `returned::of_call` / `narrow`, and the
 message no longer copies the name.
@@ -999,7 +999,7 @@ literals in argument position, not the text of `expect` messages).
 answers "is it safe for consuming this handle not to block?" — the re-entry guard of the
 machine — which is narrower than what the HIR node `HirExprKind::HandleIsDone` names,
 and than the word "done": an absent handle answers ready. The name says nothing of it; the
-documentation of `symbol.rs` (near `TASK_IS_ALIVE`) and `.claude/docs/concurrency/handle-space.md`
+documentation of `symbol.rs` (near `TASK_IS_ALIVE`) and `docs/internal/concurrency/handle-space.md`
 are the only things that recall it.
 
 **Where** : `crates/0-base/axle_common/src/abi/symbol.rs`,
@@ -1007,7 +1007,7 @@ are the only things that recall it.
 `crates/4-runtime/axle_runtime/src/concurrency/coro/create.rs` (`axle_coro_is_done`),
 the label `LL_HANDLE_IS_DONE` of `axle_codegen::labels`.
 
-**Docs** : `.claude/docs/concurrency/handle-space.md`.
+**Docs** : `docs/internal/concurrency/handle-space.md`.
 
 **Proposal** : rename the symbol, the node and the label with the question they
 ask (for example "is the handle ready to be consumed without blocking").
@@ -1015,7 +1015,7 @@ ABI rename: the `runtime_fn` catalogue, the runtime definition and the lowering
 change together.
 
 **Proof** : the `runtime_fn` catalogue green after the rename, and no occurrence of the
-old name (`grep` over `crates/` and `.claude/docs/`).
+old name (`grep` over `crates/` and `docs/internal/`).
 
 **What blocks** : nothing functional; the symbol is part of the ABI and the change
 must be atomic.
@@ -1041,7 +1041,7 @@ a wait takes a carrier step).
 `crates/4-runtime/axle_runtime/src/concurrency/carrier/registry.rs`,
 `crates/4-runtime/axle_runtime/src/concurrency/wait/drive.rs`.
 
-**Docs** : `.claude/docs/runtime/modules/concurrency.md` (`os_thread` imports nothing from `wait` nor
+**Docs** : `docs/internal/runtime/modules/concurrency.md` (`os_thread` imports nothing from `wait` nor
 `carrier`; the cycle goes through `thread_finish`).
 
 **Proposal** : a rule on the size of the largest strongly connected component,
@@ -1087,7 +1087,7 @@ pointing into a folder that has its own `mod.rs`.
 `io_poller` l. 204), `crates/4-runtime/axle_runtime/src/concurrency/carrier/`,
 `concurrency/task/`, `concurrency/coro/`, `concurrency/thread/`.
 
-**Docs** : `.claude/docs/runtime/modules/concurrency.md`.
+**Docs** : `docs/internal/runtime/modules/concurrency.md`.
 
 **Proposal** : fold each root module into its folder as a child, when the graph allows it;
 the modules that would create a refused pair stay neighbours, and `lib.rs` no longer carries
@@ -1139,7 +1139,7 @@ Verified state: `for_each_loop_body` does not exist; the `ControlFlowRef` model 
 **Where** : `crates/0-base/axle_hir/src/visitor/mod.rs`, `crates/0-base/axle_hir/src/expr/project.rs`,
 `tools/watchdogs/check_no_hir_stmt_walk_wildcard.sh`, `tools/watchdogs/check_no_manual_full_hir_walk.sh`.
 
-**Docs** : `.claude/docs/overview/watchdogs.md`.
+**Docs** : `docs/internal/overview/watchdogs.md`.
 
 **Proposal** : an exhaustive helper `for_each_loop_body` in `axle_hir` that the analyses
 call instead of enumerating their subset; a parity test on a witness program covering
@@ -1174,7 +1174,7 @@ right side.
 **Where** : `crates/2-sema/axle_sema/src/hir_passes/pipeline.rs` (`for_lsp` l. 295,
 `TransformsToggle::for_optional` l. 231, test `lsp_preset_disables_inline_trivial`).
 
-**Docs** : `.claude/docs/sema/pipeline/config.md`.
+**Docs** : `docs/internal/sema/pipeline/config.md`.
 
 **Proposal** : each transform declares whether it preserves the source spans; `for_lsp()`
 enables only those that do. A pass added without declaration is disabled in LSP by
@@ -1204,9 +1204,9 @@ and **three of their signatures contradict the shipped surface** :
 | `Map::get(key)` | `V ! NoSuchElementException` | `HashMap::get` → `V \| null` (`hashmap.axle:387`) |
 
 The trait `List<T>` therefore describes the surface **from before** the 0.15.0 break, and
-it is that which `docs/src/recipes/collections.md` had copied. Decide: align the traits
+it is that which `docs/public/recipes/collections.md` had copied. Decide: align the traits
 on what the containers do, or remove them if they serve no user class — and bring
-`.claude/docs/stdlib/collections.md` to the same state, whose section
+`docs/internal/stdlib/collections.md` to the same state, whose section
 "Reserved traits" presents them as the surface that
 conformance enforces.
 
@@ -1215,7 +1215,7 @@ conformance enforces.
 `crates/5-stdlib/axle_stdlib/axle/collections/hashmap.axle`,
 `crates/5-stdlib/axle_stdlib/axle/collections/hashset.axle`.
 
-**Docs** : `.claude/docs/stdlib/collections.md` (sections "Reserved traits" and
+**Docs** : `docs/internal/stdlib/collections.md` (sections "Reserved traits" and
 "Limits / Uncabled", which still say that the traits are declared with no class that
 implements them).
 
@@ -1259,7 +1259,7 @@ l. 73), but the three walks keep their own stack and do not call it.
 (`EdgeScan`), `crates/2-sema/axle_sema/src/hir_analyses/effects/call_effects.rs`
 (`CallEffectPass`), `crates/0-base/axle_hir/src/query/exception_coverage.rs`.
 
-**Docs** : `.claude/docs/sema/checks/` (the exceptions walk).
+**Docs** : `docs/internal/sema/checks/` (the exceptions walk).
 
 **Proposal** : a single frame type in `axle_hir`, with a single function "is this class
 covered", read by the three walks.
@@ -1292,7 +1292,7 @@ overloaded.
 `ctor_fid_by_class` l. 64), `crates/2-sema/axle_sema/src/hir_analyses/effects/call_effects.rs`
 (`inherited_ctors` l. 120).
 
-**Docs** : `.claude/docs/sema/` (the shape of calls, `lowering/` pages).
+**Docs** : `docs/internal/sema/` (the shape of calls, `lowering/` pages).
 
 **Proposal** : remove the variant `HirCallTarget::Constructor` and its paths
 (`ctor_fid_by_class`, `resolve_ctor_fid`, `CtorIndex::edge`), or make a class
@@ -1318,7 +1318,7 @@ here, or stamp "the base requires `super`" once.
 l. 61, called at l. 31), `crates/2-sema/axle_sema/src/hir_builder/expr/mem/ctor_check.rs`
 (`inherited_ctor_candidates`, l. 205, **private** today).
 
-**Docs** : `.claude/docs/sema/checks/` (the constructor checks).
+**Docs** : `docs/internal/sema/checks/` (the constructor checks).
 
 **Proposal** : expose `ctor_check::inherited_ctor_candidates` and `user_arity` (`pub(crate)`)
 and read them in `super_required`; or stamp "the base requires
@@ -1345,7 +1345,7 @@ a stamp lost silently costs only performance.
 the readers to audit: `accessor_shape`, `tail_call`, the "returns a
 fresh value" stamps. `recognise.rs` is already a reader that peels.
 
-**Docs** : `.claude/docs/sema/analyses/lowering-stamps.md`.
+**Docs** : `docs/internal/sema/analyses/lowering-stamps.md`.
 
 **Proposal** : a shared helper that peels once, read by each `sole_return` /
 `body.result` matcher.
@@ -1369,7 +1369,7 @@ need to be reproduced.
 **Where** : `crates/2-sema/axle_sema/src/hir_builder/passes/native_symbol_collision.rs`
 (`reject_duplicate_native_symbols`, l. 34), `crates/2-sema/axle_sema/src/hir_builder/pipeline/front.rs`.
 
-**Docs** : `.claude/docs/errors/codes/types-and-members.md` (E0778, "one C symbol, one binding").
+**Docs** : `docs/internal/errors/codes/types-and-members.md` (E0778, "one C symbol, one binding").
 
 **Proposal** : collect the uncatalogued symbols over all the crates, as `declared_type_names`
 does, or restrict the doc of E0778 to the real scope.
@@ -1416,7 +1416,7 @@ side.
 
 **Where** : `crates/2-sema/axle_sema/src/hir_builder/ctx/generics.rs` (`InstantiationKey::of`).
 
-**Docs** : `.claude/docs/sema/typing/traits-and-generics/generics.md`.
+**Docs** : `docs/internal/sema/typing/traits-and-generics/generics.md`.
 
 **Guard** : a newtype deriving `Eq`/`Hash` over a canonical structural form
 (or a derived `HirType: Hash`) brings the key into the compiler — the test
@@ -1443,7 +1443,7 @@ model.
 
 **Where** : `crates/2-sema/axle_sema/src/hir_checks/ownership/flow/`, versus `crates/2-sema/axle_hir_facts/src/cfg/`.
 
-**Docs** : `.claude/docs/memory/ownership/flow-lattice.md`.
+**Docs** : `docs/internal/memory/ownership/flow-lattice.md`.
 
 **What blocks** : the lattice carries facts per binding (not per place) and the
 CFG of `axle_hir_facts` does not know the bindings — the port requires
@@ -1466,7 +1466,7 @@ Yet seventeen sema files walk the table (`return_widening`,
 `dce`, `array_idioms`, `slot_class`, `bound_dispatch`, `field_len/scan`,
 `hir_dump`, …), comments assert the false (« a body left on
 `HirProgram.lambdas` would be skipped » — an impossible scenario), and four
-`.claude/docs` pages repeat the premise (`lsp/hover.md`, `lsp/lints.md`,
+`docs/internal` pages repeat the premise (`lsp/hover.md`, `lsp/lints.md`,
 `sema/analyses/lowering-stamps.md`, `sema/analyses/lowering-stamps/bounds-and-length.md`).
 Two doc intros carry the other face of the same premise (§432).
 
@@ -1599,7 +1599,7 @@ regress, but nothing in their own crate checks it: five copies of the probe are
 
 **Where** : `crates/5-stdlib/axle_stdlib/axle/collections/`, versus `crates/2-sema/axle_sema/src/hir_passes/memory/`.
 
-**Docs** : `.claude/docs/stdlib/collections.md`.
+**Docs** : `docs/internal/stdlib/collections.md`.
 
 **Guard** : a watchdog of the shape of the collection bodies (the integration corpus
 `ALLOC_BALANCED` over the five collections, run at each stdlib PR,
@@ -1624,7 +1624,7 @@ defence.
 
 **Where** : `crates/2-sema/axle_sema/src/hir_checks/exceptions/`, `crates/3-codegen/axle_codegen/src/hir_codegen/exceptions/` (`catch_closure`, `dispatch.rs`).
 
-**Docs** : `.claude/docs/codegen/lowering/exceptions.md`.
+**Docs** : `docs/internal/codegen/lowering/exceptions.md`.
 
 **What blocks** : making the same set carry (both can read a
 sema fact: "this clause covers this type id") — the stamp probably exists

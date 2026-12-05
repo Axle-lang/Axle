@@ -45,4 +45,4 @@ input fails an ordinary PR instead of waiting for a nightly fuzz job.
 
 ## See also
 
-- [`.claude/docs/overview/pipeline.md`](../../../.claude/docs/overview/pipeline.md) — where the parser sits
+- [`docs/internal/overview/pipeline.md`](../../../docs/internal/overview/pipeline.md) — where the parser sits

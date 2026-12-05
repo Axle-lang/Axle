@@ -1,6 +1,6 @@
 # Architecture
 
-This document is the map of the Axle compiler: the pipeline, the layered crate workspace, and the one contract everything is built to protect. For the exhaustive internals — pass by pass, field by field — see [`.claude/docs/`](.claude/docs/README.md), which is written to be read *before* the source.
+This document is the map of the Axle compiler: the pipeline, the layered crate workspace, and the one contract everything is built to protect. For the exhaustive internals — pass by pass, field by field — see [`docs/internal/`](docs/internal/README.md), which is written to be read *before* the source.
 
 ---
 
@@ -93,7 +93,7 @@ L0  KERNEL        axle_sema_kernel · axle_codegen_kernel
 | | [`axle_bench`](crates/6-tools/axle_bench/) | Benchmark + profile harness |
 | | [`axle_toolchain`](crates/6-tools/axle_toolchain/) | The `axle-toolchain` binary: downloads the Windows SDK and MSVC runtime import libraries from Microsoft. Its own binary so that the compiler links no network client; it depends on no `axle_*` crate |
 | | [`axle_doc`](crates/7-dev/axle_doc/) | *(dev)* Stdlib doc-comment extractor → reference pages |
-| | [`axle_doccheck`](crates/7-dev/axle_doccheck/) | *(dev)* Reference watchdog — every citation in `.claude/docs/`, `docs/` **and every Rust comment** resolves, plus the mesh and coverage readings |
+| | [`axle_doccheck`](crates/7-dev/axle_doccheck/) | *(dev)* Reference watchdog — every citation in `docs/internal/`, `docs/` **and every Rust comment** resolves, plus the mesh and coverage readings |
 | | [`axle_internal_lint`](crates/7-dev/axle_internal_lint/) | *(dev)* The `CONVENTIONS.md` invariants, asked of the syntax tree |
 | | [`axle_mcp`](crates/7-dev/axle_mcp/) | *(dev)* MCP server exposing tooling endpoints |
 | | [`axle_stdlib_drift`](crates/6-tools/axle_stdlib_drift/) | Are the stdlib artefacts a driver embeds still the sources on disk? Its own crate because the tree walk names `std::fs`, which cannot live in the archive every compiled program links |
@@ -116,7 +116,7 @@ Escape analysis routes every allocation to one of four tiers, and the compiler i
 | **Owned heap** | Escapes its frame | Compiler-inserted free at the owner's scope exit |
 | **Shared** | Crosses threads / aliased | Refcount, atomic only for a class that can reach another thread; `Weak<T>` for cycles |
 
-Ownership is three parameter keywords (borrow / `mut` / `own`), checked by a branch-aware flow lattice; use-after-move and double-free are compile errors. Underneath, one kernel ledger grants at most one release per storage and reports storage acquired and never released, and one kernel structure answers which releases each way out of a scope runs — a return, a loop jump, a raise — so no pass slices the scope stack by hand. Full model: [`.claude/docs/memory/`](.claude/docs/memory/README.md).
+Ownership is three parameter keywords (borrow / `mut` / `own`), checked by a branch-aware flow lattice; use-after-move and double-free are compile errors. Underneath, one kernel ledger grants at most one release per storage and reports storage acquired and never released, and one kernel structure answers which releases each way out of a scope runs — a return, a loop jump, a raise — so no pass slices the scope stack by hand. Full model: [`docs/internal/memory/`](docs/internal/memory/README.md).
 
 ---
 
@@ -124,4 +124,4 @@ Ownership is three parameter keywords (borrow / `mut` / `own`), checked by a bra
 
 The architecture is not upheld by convention alone — it is mechanically gated, by two mechanisms split on what the invariant is a property *of*. An invariant that is a property of the **code** — no HIR walker in codegen, no `panic!`/`unwrap` in production, no `Span::dummy()`, an ABI symbol spelled inline — is a rule of `axle_internal_lint`, which parses each source once and asks the syntax tree. An invariant that is a property of the **text or of the tree around the code** — layering and dependency direction, a comment's wording, a build line, a file's length, a manifest — is a `tools/watchdogs/check_*.sh`, one per invariant. The line is not tidiness: a text scanner is written against one spelling of a shape, and a formatter produces another. Both are themselves tested against a fixture they must reject and one they must accept — a gate nobody has watched fail proves nothing.
 
-What each gate holds is [`.claude/docs/overview/watchdogs.md`](.claude/docs/overview/watchdogs.md); which mechanism enforces which `CONV-XXX` is §11 of [`.claude/rules/CONVENTIONS.md`](.claude/rules/CONVENTIONS.md).
+What each gate holds is [`docs/internal/overview/watchdogs.md`](docs/internal/overview/watchdogs.md); which mechanism enforces which `CONV-XXX` is §11 of [`.claude/rules/CONVENTIONS.md`](.claude/rules/CONVENTIONS.md).

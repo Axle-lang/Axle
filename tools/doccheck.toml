@@ -15,7 +15,7 @@
 
 # ── Reserved codes: the catalogue names them TO SAY they do not exist ──
 #
-# `.claude/docs/errors/catalogue.md` keeps a table of the slots that are
+# `docs/internal/errors/catalogue.md` keeps a table of the slots that are
 # specified but never allocated. Naming the code there is the point of the
 # table; resolving it against `code.rs` would demand that a family documented
 # as absent be present.
@@ -50,7 +50,7 @@ why = "Reserved slot — same range as E0704."
 [[allow]]
 rule = "unknown-symbol"
 value = "HirExprKind::Foo"
-file = ".claude/docs/codegen/pipeline/dispatch/contract.md"
+file = "docs/internal/codegen/pipeline/dispatch/contract.md"
 why = "Stand-in name for a hypothetical variant: the page explains what happens when a variant is added, and `Foo` plays that part."
 
 [[allow]]
@@ -61,7 +61,7 @@ why = "The schema log records what moved between versions, a deletion included: 
 
 # ── The stdlib reference pages are generated, and live outside the repository ──
 #
-# `docs/src/stdlib/reference/*.md` is not tracked by git (`.gitignore`): the
+# `docs/public/stdlib/reference/*.md` is not tracked by git (`.gitignore`): the
 # site renders those modules from the JSON produced by `axle_doc`, and
 # `mdsvex.config.js` rewrites `../stdlib/reference/io.md` to the `/reference/io`
 # route. The written string is therefore a ROUTING KEY, not a file path —
@@ -169,7 +169,7 @@ why = "An Axle qualified name, the input the qualifier blanking rewrites."
 [[allow]]
 rule = "dead-path"
 value = "src/a/b.axle"
-file = "docs/src/getting-started/projects.md"
+file = "docs/public/getting-started/projects.md"
 why = "Names a file inside the reader's own project to show how a nested module path maps to disk; it lives in their tree, never in this one."
 
 [[allow]]

@@ -4,7 +4,7 @@
   import { navItem } from '../../utils/variants.js';
 
   // Sidebar sections come from the site context (generated from
-  // docs/src/SUMMARY.md by gen-nav). The active item is derived from
+  // docs/public/SUMMARY.md by gen-nav). The active item is derived from
   // the current URL — no prop to thread through every page.
   const { nav } = getSite();
   const sections: NavSection[] = nav ?? [];

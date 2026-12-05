@@ -13,9 +13,9 @@ file. The tools are deferred in a Claude Code session: load a schema with
 ## Read first
 
 - @crates/7-dev/axle_mcp/README.md — every tool, the input model (`inline` / `file` / `project`), the response envelope and the token controls (`budget`, `max`).
-- @.claude/docs/overview/introspection.md — `axle_why`, `axle_matrix`, `axle_trace` and `--alloc-stats`: what each reports and how to read it without fooling yourself.
-- @.claude/docs/sema/analyses/decision-journal.md — the record `axle_why` reads: what each pass concluded **and refused**, with the blocker.
-- @.claude/docs/codegen/introspection.md — the lowering attribution that ties an SSA value back to the HIR node that produced it.
+- @docs/internal/overview/introspection.md — `axle_why`, `axle_matrix`, `axle_trace` and `--alloc-stats`: what each reports and how to read it without fooling yourself.
+- @docs/internal/sema/analyses/decision-journal.md — the record `axle_why` reads: what each pass concluded **and refused**, with the blocker.
+- @docs/internal/codegen/introspection.md — the lowering attribution that ties an SSA value back to the HIR node that produced it.
 
 ## Which tool for which question
 

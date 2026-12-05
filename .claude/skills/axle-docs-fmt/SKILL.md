@@ -18,8 +18,8 @@ sema or codegen — so a lex or parse error leaves the file **untouched**.
 
 ## Read first
 
-- @.claude/docs/fmt/README.md — pipeline role, the Doc IR, lowering by taxonomy, the configuration surface, the layout rules, what the formatter is not allowed to change, verbatim re-emission, comment preservation, directives, `use` layers, the drivers, and **Limits / Uncabled**.
-- @.claude/docs/fmt/ast-trivia.md — the AST facts the formatter needed: declaration extents, trivia, and why a lossless tree was not required.
+- @docs/internal/fmt/README.md — pipeline role, the Doc IR, lowering by taxonomy, the configuration surface, the layout rules, what the formatter is not allowed to change, verbatim re-emission, comment preservation, directives, `use` layers, the drivers, and **Limits / Uncabled**.
+- @docs/internal/fmt/ast-trivia.md — the AST facts the formatter needed: declaration extents, trivia, and why a lossless tree was not required.
 - @crates/6-tools/axle_fmt/README.md — the crate.
 
 ## Where things live
@@ -40,13 +40,13 @@ sema or codegen — so a lex or parse error leaves the file **untouched**.
 2. Add the **failing shape first** to the right `format_*` test with its expected output, plus the neighbour that must *not* change.
 3. Implement it in the owning `lower/` module; a new AST node needs its arm there (the visitor is exhaustive — see `axle-guide-frontend`).
 4. Run the corpus: `cargo test -p axle_fmt` (including `preserves_the_program`) — a rule that moves already-formatted code is a regression, not a style choice.
-5. Update `.claude/docs/fmt/README.md` (the rule and its why) and, for a user-visible change, `docs/src/toolchain/cli.md`; mention it in the CHANGELOG.
+5. Update `docs/internal/fmt/README.md` (the rule and its why) and, for a user-visible change, `docs/public/toolchain/cli.md`; mention it in the CHANGELOG.
 
 ## The user-facing surface
 
-- **CLI** — `axle fmt [paths]` (in place), `--check` (list, non-zero exit, write nothing), `--diff` (coloured diff), `--json` (one stable report: `schema_version` first, per-file status `formatted` / `would_reformat` / `error`; `--json --diff` adds each file's diff). Documented in @docs/src/toolchain/cli.md.
-- **Manifest** — the `[fmt]` table of `axle.toml` (`max_line_width`, `indent_width`, `use_tabs`, `brace_on_same_line`, `trailing_comma`, `max_blank_lines`, `single_line_if_max_width`, `use_sort`, …), documented in @docs/src/toolchain/manifest.md; the same config feeds the editor.
-- **MCP** — `axle_fmt` with `check` / `diff` / `full` (`axle-guide-mcp`); **LSP** — document formatting via @.claude/docs/lsp/capabilities.md.
+- **CLI** — `axle fmt [paths]` (in place), `--check` (list, non-zero exit, write nothing), `--diff` (coloured diff), `--json` (one stable report: `schema_version` first, per-file status `formatted` / `would_reformat` / `error`; `--json --diff` adds each file's diff). Documented in @docs/public/toolchain/cli.md.
+- **Manifest** — the `[fmt]` table of `axle.toml` (`max_line_width`, `indent_width`, `use_tabs`, `brace_on_same_line`, `trailing_comma`, `max_blank_lines`, `single_line_if_max_width`, `use_sort`, …), documented in @docs/public/toolchain/manifest.md; the same config feeds the editor.
+- **MCP** — `axle_fmt` with `check` / `diff` / `full` (`axle-guide-mcp`); **LSP** — document formatting via @docs/internal/lsp/capabilities.md.
 - A `use` run that the author's comments touch is never reordered.
 
 ## Traps

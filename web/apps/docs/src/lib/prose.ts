@@ -1,5 +1,5 @@
 // The prose doc pages, compiled by mdsvex at build. Each .md under
-// content/prose (copied from docs/src by gen-docs) becomes a Svelte
+// content/prose (copied from docs/public by gen-docs) becomes a Svelte
 // component, keyed by slug. Per-page SEO metadata is taken from
 // frontmatter (title / description / tags) when present, otherwise
 // derived from the first heading + first paragraph.

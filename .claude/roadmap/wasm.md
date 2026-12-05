@@ -106,7 +106,7 @@ files, clock, `exit`), what gets replaced (`mmap` and its neighbours, by
 CPU affinity), which is the domain of §588.
 
 **Where**: `crates/4-runtime/axle_runtime/src/mem/heap/`, `ffi/`, `host/`.
-**Docs**: `.claude/docs/overview/ports.md` (the per-target seam).
+**Docs**: `docs/internal/overview/ports.md` (the per-target seam).
 
 **Guard**: a `fn main` program that allocates, writes to the console, reads the clock, then exits
 with the requested `exit` code.
@@ -179,7 +179,7 @@ archive. It is also visible to LTO, where the runtime archive is opaque.
 
 **What is uncertain** (not verified):
 
-- **Ordered atomics.** `.claude/docs/stdlib/concurrent.md` says that the ordered variants
+- **Ordered atomics.** `docs/internal/stdlib/concurrent.md` says that the ordered variants
   "stay native": the refcount of `Shared` and the locks depend on them.
 - **The lowest-level allocator is circular**: Axle code that allocates in order to found the allocator
   would go through the ownership and `drop` passes that assume it. A verified "no allocation" mode

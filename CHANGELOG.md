@@ -3533,7 +3533,7 @@ under **Breaking**.
   nothing, which read as a flag that did nothing. It now prints its
   `axle-alloc-stats:` lines with `allocs=0`. What the runtime allocates
   internally is still not counted; the
-  [Memory placement](docs/src/optimisations/memory-placement.md#counting-what-actually-ran)
+  [Memory placement](docs/public/optimisations/memory-placement.md#counting-what-actually-ran)
   page lists what is.
 
 - **An arena past 65 535 chunks or big allocations stops with an out-of-memory

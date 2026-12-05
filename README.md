@@ -163,8 +163,8 @@ inheritance and traits, `for … of` iteration, `defer` for LIFO cleanup,
 `unsafe { }` as a hard gate for raw-pointer work, `extern "C"` in both
 directions, and a `use std::…` module system.
 
-The reader-facing tour is [`docs/src/language/tour.md`](docs/src/language/tour.md);
-the specification is [`.claude/docs/language.md`](.claude/docs/language.md).
+The reader-facing tour is [`docs/public/language/tour.md`](docs/public/language/tour.md);
+the specification is [`docs/internal/language.md`](docs/internal/language.md).
 
 ### Written in Axle
 
@@ -208,7 +208,7 @@ The guarantee is tested by *running*, not by inspection:
   function that acquires storage and never decides its release is refused as a
   compiler error.
 
-Deep dive: [`.claude/docs/memory/`](.claude/docs/memory/README.md).
+Deep dive: [`docs/internal/memory/`](docs/internal/memory/README.md).
 
 ---
 
@@ -277,7 +277,7 @@ the only one with a blocking verb: `Thread::run(f, args…)` gives a `Thread` yo
 consume with `.join()`. `synchronized` blocks, atomics, latches and channels round
 out the model.
 
-Details: [`.claude/docs/concurrency/`](.claude/docs/concurrency/README.md).
+Details: [`docs/internal/concurrency/`](docs/internal/concurrency/README.md).
 
 ---
 
@@ -324,7 +324,7 @@ a span, a plain-language message and a hint you can act on:
 ───╯
 ```
 
-The catalogue of `E0xxx` codes: [`.claude/docs/errors/`](.claude/docs/errors/README.md).
+The catalogue of `E0xxx` codes: [`docs/internal/errors/`](docs/internal/errors/README.md).
 
 ---
 
@@ -400,7 +400,7 @@ path and code citation in both documentation trees and in every Rust comment, on
 every test run.
 
 The walk-through is **[ARCHITECTURE.md](ARCHITECTURE.md)**; the internals, written
-to be read *before* the code, are under [`.claude/docs/`](.claude/docs/README.md).
+to be read *before* the code, are under [`docs/internal/`](docs/internal/README.md).
 
 ---
 
@@ -423,10 +423,10 @@ minor versions; every breaking change is listed, with its migration, in the
 
 | | |
 |---|---|
-| **User documentation** (tour, recipes, stdlib, interop) | [`docs/src/`](docs/src/SUMMARY.md) |
+| **User documentation** (tour, recipes, stdlib, interop) | [`docs/public/`](docs/public/SUMMARY.md) |
 | **Architecture** (pipeline, crates, layering) | [ARCHITECTURE.md](ARCHITECTURE.md) |
-| **Language specification** | [`.claude/docs/language.md`](.claude/docs/language.md) |
-| **Compiler internals** (sema, codegen, memory, concurrency, LSP…) | [`.claude/docs/`](.claude/docs/README.md) |
+| **Language specification** | [`docs/internal/language.md`](docs/internal/language.md) |
+| **Compiler internals** (sema, codegen, memory, concurrency, LSP…) | [`docs/internal/`](docs/internal/README.md) |
 | **Coding constitution** | [`.claude/rules/CONVENTIONS.md`](.claude/rules/CONVENTIONS.md) |
 | **Release notes** | [CHANGELOG.md](CHANGELOG.md) |
 | **Open work** | [`.claude/roadmap/`](.claude/roadmap/README.md) |

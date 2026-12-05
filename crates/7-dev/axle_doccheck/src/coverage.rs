@@ -4,7 +4,7 @@
 //! other half — "is what the compiler has, said anywhere" — and it is the half
 //! with no natural alarm. A sema pass nobody documented, an error code with no
 //! catalogue entry, a crate no page mentions: nothing goes red, the build is
-//! green, and what is lost is that `.claude/docs/` quietly stops being the
+//! green, and what is lost is that `docs/internal/` quietly stops being the
 //! map it claims to be.
 //!
 //! Mentioned-anywhere is a deliberately weak bar, and it is the right one: a

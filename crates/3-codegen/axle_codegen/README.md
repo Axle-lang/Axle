@@ -137,7 +137,7 @@ which is what the shell gate it replaces got wrong.
 
 The first eight are `axle_internal_lint` rules, asked of the syntax tree; the
 last two are properties of the tree around the code. What each holds and why is
-[`.claude/docs/overview/watchdogs.md`](../../../.claude/docs/overview/watchdogs.md).
+[`docs/internal/overview/watchdogs.md`](../../../docs/internal/overview/watchdogs.md).
 
 ## Build prerequisites
 
@@ -153,10 +153,10 @@ export LLVM_SYS_211_PREFIX=$(brew --prefix llvm@21)
 
 ## See also
 
-- [`.claude/docs/codegen/`](../../../.claude/docs/codegen/) — full design docs
+- [`docs/internal/codegen/`](../../../docs/internal/codegen/) — full design docs
   organised by area (`pipeline/`, `lowering/`, `types/`, `optimization/`,
   `runtime-interface/`, `binary/`).
-- [`.claude/docs/overview/pipeline.md`](../../../.claude/docs/overview/pipeline.md)
+- [`docs/internal/overview/pipeline.md`](../../../docs/internal/overview/pipeline.md)
   — where codegen fits in the AST → HIR → IR → binary pipeline.
 
 [`Compiler`]: src/compiler/mod.rs

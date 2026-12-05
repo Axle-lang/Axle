@@ -38,5 +38,5 @@ colocated so position arithmetic has one home.
 
 ## See also
 
-- [`.claude/docs/errors/README.md`](../../../.claude/docs/errors/README.md) — the diagnostic style guide and the ariadne rendering
-- [`.claude/docs/overview/crate-layout.md`](../../../.claude/docs/overview/crate-layout.md) — the layering and R-01…R-09
+- [`docs/internal/errors/README.md`](../../../docs/internal/errors/README.md) — the diagnostic style guide and the ariadne rendering
+- [`docs/internal/overview/crate-layout.md`](../../../docs/internal/overview/crate-layout.md) — the layering and R-01…R-09

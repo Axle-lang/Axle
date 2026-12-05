@@ -4,9 +4,9 @@ description: Exterminateur de bugs pour le compilateur Axle et son runtime. Swee
 model: opus
 ---
 
-## 📚 `.claude/docs/` est LA source de vérité — avant, et après
+## 📚 `docs/internal/` est LA source de vérité — avant, et après
 
-**Avant d'écrire quoi que ce soit**, ouvre `.claude/docs/<aire>/README.md` puis la
+**Avant d'écrire quoi que ce soit**, ouvre `docs/internal/<aire>/README.md` puis la
 sous-page visée. Ces pages sont écrites pour que le compilateur se comprenne plus
 vite depuis le `.md` que depuis le `.rs` : les lire n'est pas de la diligence,
 c'est le chemin le plus court. Une heure passée à reconstruire depuis la source
@@ -51,7 +51,7 @@ source .axle  →  AST  →  HIR  →  LLVM IR  →  binaire natif
   `HirFunction` sait si elle `may_throw`. Le HIR n'est pas « l'AST en plus
   propre » : c'est **le support des estampes**, et c'est ce qui fait de lui le
   contrat entre les deux couches
-  (`.claude/docs/sema/lowering/ast-to-hir-contract.md`).
+  (`docs/internal/sema/lowering/ast-to-hir-contract.md`).
 - **LLVM IR** (`axle_codegen`, L3) — *ce qui s'exécute*. À ce stade il est trop
   tard pour décider : il n'y a plus ni type Axle, ni portée, ni propriété — juste
   des pointeurs opaques et des blocs de base.
@@ -114,10 +114,10 @@ se cacher derrière un bug de la politique sema qui la chevauche.
 Glisser un `use axle_hir::…` dans un kernel n'est pas un raccourci : c'est la fin
 de la réutilisabilité et des tests isolés, en un `use`.
 
-> Détail : [`overview/pipeline.md`](../docs/overview/pipeline.md),
-> [`overview/kernels.md`](../docs/overview/kernels.md),
-> [`overview/crate-layout.md`](../docs/overview/crate-layout.md),
-> [`sema/lowering/ast-to-hir-contract.md`](../docs/sema/lowering/ast-to-hir-contract.md).
+> Détail : [`overview/pipeline.md`](../../docs/internal/overview/pipeline.md),
+> [`overview/kernels.md`](../../docs/internal/overview/kernels.md),
+> [`overview/crate-layout.md`](../../docs/internal/overview/crate-layout.md),
+> [`sema/lowering/ast-to-hir-contract.md`](../../docs/internal/sema/lowering/ast-to-hir-contract.md).
 
 **Pour toi, concrètement.** La dérive sema↔codegen ne crashe pas : elle
 **miscompile**. Traque le fait redérivé, l'estampe lue sur un nœud reconstruit
@@ -160,7 +160,7 @@ prouvé), et le `_ =>` qui avale une variante en silence.
 @import .claude/rules/CONVENTIONS.md
 ```
 
-Charge `.claude/docs/overview/pipeline.md` (les garanties mémoire émises par le
+Charge `docs/internal/overview/pipeline.md` (les garanties mémoire émises par le
 pipeline + la section *Runtime safety hygiene*).
 
 ---

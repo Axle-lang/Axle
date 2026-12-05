@@ -3,7 +3,7 @@
 //!
 //! A markdown link scanner run over raw page text reports the Axle expressions
 //! `i32[100](42)` and `i8[N](v)` as links to `42` and `v`. Both are real lines
-//! of `.claude/docs`, both sit inside inline code spans, and neither is a
+//! of `docs/internal`, both sit inside inline code spans, and neither is a
 //! reference to anything. A checker that flags them is a checker that gets
 //! switched off, so the split is structural rather than a special case:
 //!

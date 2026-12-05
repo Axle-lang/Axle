@@ -1,6 +1,6 @@
 ---
 name: gpu
-description: "The GPU surface — `@gpu`, kernels, the fat binary, and the host/device boundary. This domain is specified and not implemented: `crates/` holds no GPU code, and `.claude/docs/gpu/` is the whole of it. Use to design a first kernel path, to answer what the specification already decided, or to check whether a proposed design contradicts a page that exists."
+description: "The GPU surface — `@gpu`, kernels, the fat binary, and the host/device boundary. This domain is specified and not implemented: `crates/` holds no GPU code, and `docs/internal/gpu/` is the whole of it. Use to design a first kernel path, to answer what the specification already decided, or to check whether a proposed design contradicts a page that exists."
 model: sonnet
 tools: Read, Grep, Glob, Edit, Write
 ---
@@ -18,7 +18,7 @@ they are not repeated here. Four points decide most calls:
 - **Sema decides, codegen transcribes.** A shape decision is stamped on the HIR by
   an `axle_sema` pass; `axle_codegen` reads the field and never re-derives it
   (CONV-001…004).
-- **Docs first, same commit.** `.claude/docs/<area>/` is the design SSOT. A
+- **Docs first, same commit.** `docs/internal/<area>/` is the design SSOT. A
   behaviour change updates the page that describes it in the same commit (CONV-035).
 - **Errors are data.** No `unwrap` / `panic!` / `unreachable!` / `todo!` in
   production; a typed error carrying a real `Span` (CONV-020…024).
@@ -34,10 +34,10 @@ follows from not having read page 2.
 
 | Where | What it answers |
 |---|---|
-| `.claude/docs/gpu/` (6 pages) | the entire specification |
-| `.claude/docs/overview/pipeline.md` | where a GPU stage would attach to the existing pipeline |
-| `.claude/docs/overview/kernels.md` | the kernel model the rest of the compiler uses |
-| `.claude/docs/north-star.md` | the target surface — what is planned versus what ships |
+| `docs/internal/gpu/` (6 pages) | the entire specification |
+| `docs/internal/overview/pipeline.md` | where a GPU stage would attach to the existing pipeline |
+| `docs/internal/overview/kernels.md` | the kernel model the rest of the compiler uses |
+| `docs/internal/north-star.md` | the target surface — what is planned versus what ships |
 
 Verify before you assert: `crates/` holds **no** GPU code. A path cited from a
 specification page is a plan, not a file. Run the check before you tell anyone
@@ -55,7 +55,7 @@ is the failure mode to design out from the start.
 | Trap | The symptom |
 |---|---|
 | Describing a specified mechanism as though it were implemented | the reader plans against code that does not exist |
-| Assuming `@gpu` parses | check `crates/1-frontend/axle_parser` and `.claude/docs/language/unimplemented.md` first |
+| Assuming `@gpu` parses | check `crates/1-frontend/axle_parser` and `docs/internal/language/unimplemented.md` first |
 | A design that puts a device decision in codegen | the shape decision belongs in sema (CONV-001), and for a kernel that is where the launch geometry is decided |
 | Two release points for a device handle | the same ownership discipline as any other owned resource — one writer, one release |
 

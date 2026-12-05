@@ -19,7 +19,7 @@ purpose:
 | id | root | use it for |
 |---|---|---|
 | `axle` | the whole repository (Rust + Markdown) | code, tests, samples' Rust drivers, crate READMEs, the ledger, the docs |
-| `docs` | `.claude/docs/` only | "which design page answers this?" — the design SSOT, without the code noise |
+| `docs` | `docs/internal/` only | "which design page answers this?" — the design SSOT, without the code noise |
 
 Pass `project: "docs"` with `task: "docs"` when the question is *why* or *what was
 decided*. Pass `project: "axle"` when the answer is in the code or you do not

@@ -31,7 +31,7 @@ most of the download.
 ## What it writes
 
 The layout the compiler reads, described in
-`.claude/docs/codegen/binary/system-libs.md`:
+`docs/internal/codegen/binary/system-libs.md`:
 
 ```text
 <DIR>/crt/lib/<arch>/

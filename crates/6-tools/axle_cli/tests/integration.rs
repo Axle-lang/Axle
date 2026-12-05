@@ -16,7 +16,7 @@
 //! - [`samples`] — the dynamic `tests/samples/{compile_pass,compile_fail}`
 //!   harnesses (the executable language contract), fanned out across the
 //!   pool.
-//! - [`doc_blocks`] — every fenced `axle` block of `docs/src` that is a
+//! - [`doc_blocks`] — every fenced `axle` block of `docs/public` that is a
 //!   complete program compiles, and every block carrying a `✗ E0NNN` marker
 //!   fails with that code: the half `axle_doccheck` does not run.
 //! - [`stdlib_uses`] — `use std::…` resolution checks + the multi-crate

@@ -63,7 +63,7 @@ fn main() {
         panic!(
             "{PREFIX_ENV} is not set. It points at an LLVM 21 install root, and \
              this crate needs its headers and LLD's archives — the same variable \
-             llvm-sys reads. See docs/src/getting-started/build.md."
+             llvm-sys reads. See docs/public/getting-started/build.md."
         )
     }));
     let lib_dir = prefix.join("lib");

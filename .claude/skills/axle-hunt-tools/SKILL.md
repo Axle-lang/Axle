@@ -18,7 +18,7 @@ and the promise that no internal panic reaches a user.
 ## Read first
 
 - @crates/6-tools/axle_cli/README.md (the pipeline it threads, the cache contract, the "no `panic!` reaches the user" invariant), @crates/6-tools/axle_project/README.md, @crates/6-tools/axle_fmt/README.md, @crates/7-dev/axle_mcp/README.md
-- @.claude/docs/fmt/README.md and @.claude/docs/fmt/ast-trivia.md, @.claude/docs/lsp/README.md, @.claude/docs/lsp/project-model.md, @.claude/docs/overview/ports.md, @.claude/docs/overview/doc-integrity.md
+- @docs/internal/fmt/README.md and @docs/internal/fmt/ast-trivia.md, @docs/internal/lsp/README.md, @docs/internal/lsp/project-model.md, @docs/internal/overview/ports.md, @docs/internal/overview/doc-integrity.md
 - `axle-guide-ecosystem` — what each tool owns.
 
 ## Relations worth knowing (discovered, not assumed)
@@ -37,7 +37,7 @@ and the promise that no internal panic reaches a user.
 - **Processes**: the linker or the compiled program hanging, an unread pipe deadlocking, a signal exit mapped to the wrong code, temp files left behind or raced (two builds into the same output), a child inheriting a handle.
 - **Panics as UX**: an internal panic rendered raw; `unwrap` on `current_dir`, an environment variable, a metadata read.
 - **Staleness**: a cache hit after a changed dependency, an LSP answering from a cached HIR older than the buffer, an MCP tool answering from an old compiler.
-- **Exit codes and flags**: a subcommand whose success/failure disagrees with its output; a flag documented in `docs/src/toolchain/cli.md` and not implemented, or the reverse.
+- **Exit codes and flags**: a subcommand whose success/failure disagrees with its output; a flag documented in `docs/public/toolchain/cli.md` and not implemented, or the reverse.
 
 ## Census
 

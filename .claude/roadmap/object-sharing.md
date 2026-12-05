@@ -272,7 +272,7 @@ Read from the tree, not assumed.
 
 ## 11. Docs to move in the same commits (CONV-035)
 
-`docs/src/memory/shared.md` (user page, and `docs/src/SUMMARY.md` if a page is added),
+`docs/public/memory/shared.md` (user page, and `docs/public/SUMMARY.md` if a page is added),
 `kernels/ownership.md` (the third arity: counted), `memory/ownership/*`,
 `memory/tiers/shared-refcount.md` (the "automatic promotion … not implemented"
 row becomes a section), `sema/transforms/drop-insertion.md` (Field reclaim),

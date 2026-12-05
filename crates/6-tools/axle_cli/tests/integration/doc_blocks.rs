@@ -2,7 +2,7 @@
 //!
 //! `axle_doccheck` resolves links, anchors and cited paths; it never compiles a
 //! block, so an example that stops compiling keeps claiming it compiles. This
-//! gate walks `docs/src`, takes every fenced `axle` block and reads it through
+//! gate walks `docs/public`, takes every fenced `axle` block and reads it through
 //! the same sema path as a sample:
 //!
 //! - a block containing `fn main` is a complete program and must pass;
@@ -32,7 +32,7 @@ struct Block {
 
 #[test]
 fn doc_blocks_compile_or_fail_as_marked() {
-    let root = workspace_root().join("docs/src");
+    let root = workspace_root().join("docs/public");
     let mut docs = Vec::new();
     collect_markdown(&root, &mut docs);
     assert!(!docs.is_empty(), "no markdown under {}", root.display());

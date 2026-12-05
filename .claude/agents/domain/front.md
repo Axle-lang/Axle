@@ -19,7 +19,7 @@ they are not repeated here. Four points decide most calls:
 - **Sema decides, codegen transcribes.** A shape decision is stamped on the HIR by
   an `axle_sema` pass; `axle_codegen` reads the field and never re-derives it
   (CONV-001…004).
-- **Docs first, same commit.** `.claude/docs/<area>/` is the design SSOT. A
+- **Docs first, same commit.** `docs/internal/<area>/` is the design SSOT. A
   behaviour change updates the page that describes it in the same commit (CONV-035).
 - **Errors are data.** No `unwrap` / `panic!` / `unreachable!` / `todo!` in
   production; a typed error carrying a real `Span` (CONV-020…024).
@@ -33,10 +33,10 @@ Routers: `axle-docs-language` and `axle-docs-lsp`.
 
 | Where | What it answers |
 |---|---|
-| `.claude/docs/language.md` | the index over `language/` — the surface as a user writes it |
-| `.claude/docs/language/` (12 pages) | one page per syntax area; `.claude/docs/language/unimplemented.md` says what parses and does not work |
-| `.claude/docs/lsp/` (10 pages) | the language-server surface and its per-feature pages |
-| `.claude/docs/fmt/` | formatting behaviour |
+| `docs/internal/language.md` | the index over `language/` — the surface as a user writes it |
+| `docs/internal/language/` (12 pages) | one page per syntax area; `docs/internal/language/unimplemented.md` says what parses and does not work |
+| `docs/internal/lsp/` (10 pages) | the language-server surface and its per-feature pages |
+| `docs/internal/fmt/` | formatting behaviour |
 | `crates/1-frontend/axle_lexer/` | tokens, trivia, spans |
 | `crates/1-frontend/axle_parser/` | the grammar and the parse errors |
 | `crates/0-base/axle_ast/` | the AST node set — the contract with sema |

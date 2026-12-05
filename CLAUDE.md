@@ -30,7 +30,7 @@ with compiler-inferred memory management (no GC, no lifetime annotations). The
 compiler is Rust, a strictly layered Cargo workspace.
 
 **Specification-first repository**: designs are written before they are coded.
-`.claude/docs/` is the design SSOT, written so the compiler is understood from
+`docs/internal/` is the design SSOT, written so the compiler is understood from
 the `.md` faster than from the `.rs`, and kept true in the same commit as the
 behaviour.
 
@@ -51,17 +51,17 @@ calls is a rule you are about to break.
    codegen: stop, go stamp the fact in sema (CONV-001…004, 028).
 
 2. **Docs first, docs in the same commit.** Before editing under
-   `crates/<area>/`, read `.claude/docs/<area>/README.md`, then the targeted
+   `crates/<area>/`, read `docs/internal/<area>/README.md`, then the targeted
    sub-page. Any behaviour change updates that page IN THE SAME COMMIT — never
    in a follow-up. User-visible changes (syntax, stdlib surface, CLI flag,
-   diagnostic text) also update `docs/` and `CHANGELOG.md` (CONV-035).
+   diagnostic text) also update `docs/public/` and `CHANGELOG.md` (CONV-035).
 
 3. **Comments say WHY, nothing else — and stop there.**
    - No WHAT (`// increment the counter`).
    - Keep the why, the how and the references — those stay rich. Cut the
      paraphrase: the sentence that says again what the name or the signature
      already says, and the sentence that restates the previous one. A reason
-     too long for a comment *is* a page under `.claude/docs/` (CONV-029).
+     too long for a comment *is* a page under `docs/internal/` (CONV-029).
    - **Put it where it belongs, and keep it short there.** A rationale goes on
      the item as a doc comment, never wedged into a body: a paragraph inside a
      function is a paragraph the reader must step over to reach the code. More
@@ -130,7 +130,7 @@ calls is a rule you are about to break.
     `#[must_use]`. A door that only renames a call and answers the same thing
     is not an engine: a door must refuse something. Raw LLVM plumbing lives
     behind `axle_codegen_kernel`, never inline in a lowerer.
-    ([`.claude/docs/overview/kernels.md`](.claude/docs/overview/kernels.md))
+    ([`docs/internal/overview/kernels.md`](docs/internal/overview/kernels.md))
 
 13. **Search before reading, and search widely.** `findery` first (many varied
     queries in one parallel batch: the identifier, the concept, the page, the
@@ -174,25 +174,25 @@ crates/            27 workspace crates (+ axle_fuzz outside). Each has a README.
                    anything in 6-tools/ — that line makes it a category.
 tools/watchdogs/   CI watchdogs: one check_*.sh per invariant, fixtures/, lib/,
                    test_watchdogs.sh. What each holds:
-                   .claude/docs/overview/watchdogs.md.
+                   docs/internal/overview/watchdogs.md.
 tools/doccheck.toml  Doc-watchdog allowlist — one entry per silenced finding,
                    each justified; an entry that silences nothing fails the run.
 tests/samples/     Ground truth for what compiles / fails
                    (compile_pass / compile_fail / pending_features).
 tests/programs/    Larger end-to-end demo programs (games, http server).
-docs/              User-facing docs source, rendered by the site under web/.
+docs/public/       User-facing docs source, rendered by the site under web/.
+docs/internal/     Internal specs per area (overview, frontend, sema, codegen,
+                   memory, concurrency, errors, runtime, stdlib, lsp, fmt, simd,
+                   gpu) + language.md + north-star.md. The design SSOT; what a
+                   user reads is `docs/public/`, never this.
 web/               Marketing + docs sites (SvelteKit → Cloudflare Pages).
-
-.claude/docs/      Internal specs per area (overview, frontend, sema, codegen, memory,
-                   concurrency, errors, runtime, stdlib, lsp, fmt, simd, gpu)
-                   + language.md + north-star.md. The design SSOT.
 .claude/rules/     CONVENTIONS.md — the coding constitution.
 .claude/skills/    How Claude Code is taught to work here: routers into
-                   `.claude/docs/` that carry no design content — they name
+                   `docs/internal/` that carry no design content — they name
                    the pages that answer a question, say what each holds, and
                    give the procedure. Five families, by name prefix —
                    `axle-docs-*` one per area (and one for the public
-                   `docs/`), `axle-guide-*` one per task (searching with
+                   `docs/public/`), `axle-guide-*` one per task (searching with
                    findery, driving the compiler through MCP, bug and
                    performance sweeps, kernel consolidation, the ledger),
                    `axle-region-*` one home page per code region (what it
@@ -255,13 +255,13 @@ Rules of reading:
    not its contract; the page is. (`DropOwnedObject.class_id` read as "the class
    with a destructor" was in fact "the class of the object" — one meaning frees
    correctly, the other hands a recycler's block to `libc::free`.)
-4. Leave it true. Same commit. A release ships code + `.claude/docs/` + `docs/`
+4. Leave it true. Same commit. A release ships code + `docs/internal/` + `docs/`
    + CHANGELOG together or it is incomplete.
 5. Leave it readable. No wall of text: a paragraph is one idea and three
    sentences at most, with a blank line before the next. The rule comes first.
    Cases are a table, steps a numbered list, a flow a diagram in box characters
    (`┌─┐ │ ├──► ▼`, never `+--+` or `-->`), the guard on its own line. The
-   full rules: [`.claude/docs/overview/writing-docs.md`](.claude/docs/overview/writing-docs.md),
+   full rules: [`docs/internal/overview/writing-docs.md`](docs/internal/overview/writing-docs.md),
    *It reads without effort*; the checklist: `axle-guide-doc-writer`.
 
 The asymmetry is the whole argument: a page costs one paragraph to fix in the
@@ -271,10 +271,10 @@ with confidence. An absent page at least sends them to the source.
 `cargo run -p axle_doccheck` is the mechanical half: every link, `#anchor`,
 backticked repo path, `file.rs:120` citation and closed-namespace name
 (`E0xxx`, `CONV-XXX`, a script name, a module path like `hir_builder::annotation::read`)
-must resolve — in `.claude/docs/`, `docs/`,
+must resolve — in `docs/internal/`, `docs/public/`,
 `CONVENTIONS.md`, the four top-level pages, the per-crate READMEs **and every
 Rust comment**. `--full` adds mesh + coverage. Runs with workspace tests and CI.
-Design: [`.claude/docs/overview/doc-integrity.md`](.claude/docs/overview/doc-integrity.md).
+Design: [`docs/internal/overview/doc-integrity.md`](docs/internal/overview/doc-integrity.md).
 
 Open work goes in `.claude/roadmap/README.md`, never in ad-hoc scratch docs.
 
@@ -580,7 +580,7 @@ small. When one is requested:
 
 ## 9. FAQ
 
-**The spec is incomplete.** Read the whole `.claude/docs/<area>/` folder. Still
+**The spec is incomplete.** Read the whole `docs/internal/<area>/` folder. Still
 unclear → ask with the exact question.
 
 **Can I swap the error strategy (e.g. `anyhow!`)?** No. Typed, per-phase

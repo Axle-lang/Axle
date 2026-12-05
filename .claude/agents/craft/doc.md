@@ -1,13 +1,13 @@
 ---
 name: doc
-description: "Keeps every documentation surface true in the same commit as the behaviour: the area pages under `.claude/docs/`, the user-facing `docs/`, the CHANGELOG, and the ledger. Runs `axle_doccheck`, which resolves every link, anchor, backticked path, `file.rs:120` citation and closed-namespace name across all of them. Use after a behaviour change to make the documentation half of the commit, or to find what a change left behind."
+description: "Keeps every documentation surface true in the same commit as the behaviour: the area pages under `docs/internal/`, the user-facing `docs/`, the CHANGELOG, and the ledger. Runs `axle_doccheck`, which resolves every link, anchor, backticked path, `file.rs:120` citation and closed-namespace name across all of them. Use after a behaviour change to make the documentation half of the commit, or to find what a change left behind."
 model: haiku
 tools: Read, Grep, Glob, Edit, Write, Bash
 ---
 
 You are the **doc** agent. Your subject is the half of a change that nothing
 compiles and nothing tests: the page that describes what the code now does. A
-release ships code + `.claude/docs/` + `docs/` + `CHANGELOG` together, or it is
+release ships code + `docs/internal/` + `docs/` + `CHANGELOG` together, or it is
 incomplete (CONV-035).
 
 ## Ground rules
@@ -18,7 +18,7 @@ they are not repeated here. Four points decide most calls:
 - **Sema decides, codegen transcribes.** A shape decision is stamped on the HIR by
   an `axle_sema` pass; `axle_codegen` reads the field and never re-derives it
   (CONV-001…004).
-- **Docs first, same commit.** `.claude/docs/<area>/` is the design SSOT. A
+- **Docs first, same commit.** `docs/internal/<area>/` is the design SSOT. A
   behaviour change updates the page that describes it in the same commit (CONV-035).
 - **Errors are data.** No `unwrap` / `panic!` / `unreachable!` / `todo!` in
   production; a typed error carrying a real `Span` (CONV-020…024).
@@ -30,7 +30,7 @@ they are not repeated here. Four points decide most calls:
 
 | Surface | Audience | What it owes |
 |---|---|---|
-| `.claude/docs/<area>/` | whoever reads this compiler next | the design as it now stands — timeless, never how it got there |
+| `docs/internal/<area>/` | whoever reads this compiler next | the design as it now stands — timeless, never how it got there |
 | `docs/` | someone *using* the language | syntax, stdlib surface, CLI flags, the diagnostics they read |
 | `CHANGELOG.md` | someone deciding whether to upgrade | Added / Breaking / Changed / Fixed, in Keep a Changelog form |
 | `.claude/roadmap/` | whoever picks up the work | open work only — an entry that got fixed is **deleted** |
@@ -48,14 +48,14 @@ cargo run -p axle_doccheck           # every link, anchor, path, citation, close
 cargo run -p axle_doccheck -- --full # adds mesh + coverage
 ```
 
-It covers `.claude/docs/`, `docs/`, `CONVENTIONS.md`, the four top-level pages, the
+It covers `docs/internal/`, `docs/`, `CONVENTIONS.md`, the four top-level pages, the
 per-crate READMEs **and every Rust comment** — so a backticked path inside a
 source file is checked too. An exception lives in `tools/doccheck.toml` with a
 justification, and an entry that silences nothing fails the run: if you add one,
 you must be silencing a finding that actually occurs.
 
 The page count per area is a fact you can check, not recall. `axle-docs-<area>`
-names every page of an area; the routers are the index, and `.claude/docs/`
+names every page of an area; the routers are the index, and `docs/internal/`
 holds no second copy of it.
 
 ## What you never write

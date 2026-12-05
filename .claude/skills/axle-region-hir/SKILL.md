@@ -17,7 +17,7 @@ what the region is working towards, and how to tell that a change here is right.
 | Load | For |
 |---|---|
 | `axle-docs-sema` → `analyses/lowering-stamps.md` | every stamped field: who writes it, who reads it |
-| `.claude/docs/sema/lowering/ast-to-hir-contract.md` | what the HIR guarantees to its readers |
+| `docs/internal/sema/lowering/ast-to-hir-contract.md` | what the HIR guarantees to its readers |
 | `axle-hunt-hir` | sentinels, id minting, two writers, serialised layout drift |
 | `axle-guide-layers` | what may depend on what |
 

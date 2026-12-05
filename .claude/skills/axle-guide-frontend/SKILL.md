@@ -16,8 +16,8 @@ be re-run whenever an answer changes.
 - @crates/1-frontend/axle_parser/README.md — the cursor, one directory per syntactic family, the Pratt table, the shape/wording split of errors.
 - @crates/1-frontend/axle_lexer/README.md — tokens, the keyword table, doc-comment recovery.
 - @crates/0-base/axle_ast/README.md — the node set, the visitor, extents.
-- @.claude/docs/frontend/README.md — entry/exit, speculation, recovery, contextual words; @.claude/docs/frontend/parse-errors.md — what an error carries, signposted against "did not fit", the constructs of other languages refused by name.
-- @.claude/docs/language.md — the surface the grammar must accept; @.claude/docs/fmt/README.md — what the formatter does with it.
+- @docs/internal/frontend/README.md — entry/exit, speculation, recovery, contextual words; @docs/internal/frontend/parse-errors.md — what an error carries, signposted against "did not fit", the constructs of other languages refused by name.
+- @docs/internal/language.md — the surface the grammar must accept; @docs/internal/fmt/README.md — what the formatter does with it.
 - @.claude/skills/axle-guide-feature/SKILL.md — the twelve-step order; the front end is steps 1–3.
 
 ## Where things live
@@ -39,7 +39,7 @@ be re-run whenever an answer changes.
 4. **Make every walker break.** `walk_*` in `axle_ast/src/visitor/` is exhaustive on purpose: adding a node or field must stop compilation in each consumer (CONV-003, CONV-028). Do not add a `_ =>` arm to make it compile.
 5. **Update the consumers a new node needs**: the formatter arm (`axle_fmt`, with a round-trip test — the repository corpus must stay a fixed point), the hover kind label (`axle_lsp`), the sema lowering (`hir_builder`) and the debug dump.
 6. **Tests at three levels**: a parser unit test for the shape and the negative case; a formatter test; and a sample under `tests/samples/` (pass and `compile_fail` with its `E0xxx` or parse-error header).
-7. **Docs in the same commit**: `.claude/docs/language*`, the public page that teaches it (`axle-docs-public`), the CHANGELOG, and `docs/src/language/concept-index.md`.
+7. **Docs in the same commit**: `docs/internal/language*`, the public page that teaches it (`axle-docs-public`), the CHANGELOG, and `docs/public/language/concept-index.md`.
 
 ## Diagnostics from the parser
 
@@ -50,7 +50,7 @@ be re-run whenever an answer changes.
 ## Traps
 
 - A literal is **read back from its span**, not re-printed from a float or integer (the formatter keeps `1.0e30`); never re-derive text from a parsed value.
-- The formatter rewrites only what it can re-break; a construct without a break point is left as the author wrote it. A new node needs its layout rule *and* a decision about trivia (comments) — see @.claude/docs/fmt/ast-trivia.md.
+- The formatter rewrites only what it can re-break; a construct without a break point is left as the author wrote it. A new node needs its layout rule *and* a decision about trivia (comments) — see @docs/internal/fmt/ast-trivia.md.
 - Declaration and member **extents** are carried on the AST so tools can address a node; a new declaration form must carry them or the formatter and the LSP lose it.
 - Two `Span` types exist in the workspace; spell the crate when a leaf is ambiguous.
 

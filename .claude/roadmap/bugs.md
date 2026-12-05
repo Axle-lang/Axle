@@ -399,8 +399,8 @@ cancel under a surviving name.
 `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/handles/abandoned.rs`
 (`abandoned_future_handles`).
 
-**Docs**: `.claude/docs/concurrency/handle-space.md` ("An abandoned task reads as
-consumed"), `.claude/docs/sema/transforms/drop-insertion.md` ("Off-ledger
+**Docs**: `docs/internal/concurrency/handle-space.md` ("An abandoned task reads as
+consumed"), `docs/internal/sema/transforms/drop-insertion.md` ("Off-ledger
 releases").
 
 **Repro**: `let fs : Future<i32>[] = [ spawn work(), spawn work() ]; let v = await fs[0];`
@@ -422,7 +422,7 @@ remaining form, to be turned into a per-element cancel).
 
 **Severity**: 🟡 leak (never a wrong release).
 
-**Depends on**: no open entry; linked to the E0769 refusal (`.claude/docs/errors/codes/concurrency.md`).
+**Depends on**: no open entry; linked to the E0769 refusal (`docs/internal/errors/codes/concurrency.md`).
 
 ### §108 — A handle whose index comes out as `i64` keeps its register slot 🟢
 
@@ -439,9 +439,9 @@ fn ask(sock : Socket, path : string) : Wire ! IOException {
 `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/ledger/release.rs`
 (`Withheld::HandleIndexEscaped`).
 
-**Docs** : `.claude/docs/memory/runtime/destructors.md` ; `.claude/docs/memory/tiers/overview.md`
+**Docs** : `docs/internal/memory/runtime/destructors.md` ; `docs/internal/memory/tiers/overview.md`
 (the register slot of a stream) ; `HandleIndexEscaped` is described in
-`.claude/docs/sema/transforms/drop-insertion.md` (« Withholdings », point 4).
+`docs/internal/sema/transforms/drop-insertion.md` (« Withholdings », point 4).
 
 **Repro** : the block above. `rawHandle()` returns the register index as an `i64`,
 and nothing in the HIR follows a number: the `Wire` reads it after `ask` has returned.
@@ -484,8 +484,8 @@ discarded `Future<T[]>` and an element of `join`.
 (`ResultDrop`, which carries neither `Array` nor the per-element walk) ;
 `crates/4-runtime/axle_runtime/src/concurrency/task/tcb.rs` (`ResultRelease`).
 
-**Docs** : `.claude/docs/concurrency/async-world.md` (« A frame's owned fields are
-released on every teardown path, cancel included ») ; `.claude/docs/codegen/lowering/concurrency.md`
+**Docs** : `docs/internal/concurrency/async-world.md` (« A frame's owned fields are
+released on every teardown path, cancel included ») ; `docs/internal/codegen/lowering/concurrency.md`
 (« The teardown descriptor »).
 
 **Repro** : a `Future<i32[]>` coming from an `async fn` that returns a `T[]` (`new T[n]`),
@@ -566,8 +566,8 @@ Four forms stay leaked **on purpose**, because a wrong release would be a double
 `crates/2-sema/axle_sema/src/hir_passes/memory/escape/handover/fate.rs`
 (`thread_result_walk`).
 
-**Docs** : `.claude/docs/concurrency/thread-world.md` (the result of a `Thread` entry) ;
-`.claude/docs/sema/analyses/lowering-stamps.md` (`HirSpawn::result_release`).
+**Docs** : `docs/internal/concurrency/thread-world.md` (the result of a `Thread` entry) ;
+`docs/internal/sema/analyses/lowering-stamps.md` (`HirSpawn::result_release`).
 
 **Repro** : a `Thread` entry that returns a tuple with owned fields, an alias `return p;`,
 an entry reached through a trait slot, or an `async fn`: nobody releases the result.
@@ -608,7 +608,7 @@ protocol goes through an integer cursor (`nextSlot` / `elementAt`) because of th
 
 **Where** : `crates/2-sema/axle_sema/src/hir_builder/stdlib_class/` (`synthesize.rs`, `instantiate/`).
 
-**Docs** : `.claude/docs/sema/typing/traits-and-generics/generics.md` (« Limits / Uncabled »).
+**Docs** : `docs/internal/sema/typing/traits-and-generics/generics.md` (« Limits / Uncabled »).
 
 **Repro** :
 
@@ -658,7 +658,7 @@ stdlib.
 (`test_expect_identifier_accepts_contextual_keywords_with_lexer_spelling`, which shows
 that a few words are already accepted as identifiers at specific places).
 
-**Docs** : `.claude/docs/language.md` (the surface) ; `docs/src/` (the pages that name the
+**Docs** : `docs/internal/language.md` (the surface) ; `docs/public/` (the pages that name the
 words).
 
 **Repro** : `of`, `type`, `drop` are refused as identifiers by the lexer
@@ -692,7 +692,7 @@ fn main() : i32 {
 ```
 
 **Repro** : the program above compiles and prints `base caught`. The second clause is dead
-code that nothing reports, whereas `docs/src/language/conventions.md` asks to catch « the
+code that nothing reports, whereas `docs/public/language/conventions.md` asks to catch « the
 most specific subtype first ».
 
 **Cause** : no check compares a clause with the clauses that precede it.
@@ -710,7 +710,7 @@ left is to choose the code: a dedicated message rather than the generic E0001.
 **Where** : `crates/2-sema/axle_sema/src/hir_checks/exceptions/`,
 `crates/2-sema/axle_sema/src/hir_analyses/effects/call_effects.rs` (`frame_ranks`, `catch_ranks`).
 
-**Docs** : `.claude/docs/language/exceptions.md`, `docs/src/language/conventions.md`.
+**Docs** : `docs/internal/language/exceptions.md`, `docs/public/language/conventions.md`.
 
 **Guard** : a `compile_fail` (the child clause after the parent) and a `compile_pass` (the
 child first, then the parent); a multi-catch of which only one member is covered.
@@ -727,7 +727,7 @@ fn main() : i32 {
 }
 ```
 
-**Repro** : the program above is refused. The page `.claude/docs/language/modules-and-imports.md`
+**Repro** : the program above is refused. The page `docs/internal/language/modules-and-imports.md`
 nonetheless says that `as` « renames whatever the leaf bound — a symbol or a module alike ».
 
 **Cause** : `on_use` (`crates/2-sema/axle_sema/src/hir_builder/passes/preregister_ids.rs`)
@@ -789,7 +789,7 @@ fn f(x : void) : i32 { return 1; }
 fn main() : i32 { return 0; }
 ```
 
-**Repro** : the program compiles. `docs/src/language/tour.md` (« Primitive types ») reserves
+**Repro** : the program compiles. `docs/public/language/tour.md` (« Primitive types ») reserves
 `void` for the return type: « never a value ». Elsewhere, `void` is refused as a value
 (`Box<void>`: E0001 « no flat ABI representation » ; `cast_void_operand`).
 
@@ -847,8 +847,8 @@ fn main() : i32 {
 ```
 
 **Repro** : two unrelated faults under the same code. The catalogue states it as is
-(`.claude/docs/errors/catalogue.md`: « Cannot assign to immutable / access violation »), and
-`.claude/docs/sema/checks/visibility.md` (« E0004 ») documents it. A reader who sees E0004 on a
+(`docs/internal/errors/catalogue.md`: « Cannot assign to immutable / access violation »), and
+`docs/internal/sema/checks/visibility.md` (« E0004 ») documents it. A reader who sees E0004 on a
 **read** looks for a write. The case is frequent: an unmarked class member is private, and
 reading it from outside is one of the first errors of a newcomer.
 
@@ -858,10 +858,10 @@ were given the immutability code (`error/msg/name.rs`).
 **What blocks** : a decision. A stable code is a contract (`ErrorCode::stable_id`, the
 `compile_fail` samples that expect it, the payload the LSP reads). Separating them means
 minting a visibility code, migrating the two factories, the samples that expect E0004 for a
-visibility error, the catalogue and `docs/src/errors/`.
+visibility error, the catalogue and `docs/public/errors/`.
 
 **Where** : `crates/2-sema/axle_sema/src/error/msg/access.rs`, `crates/2-sema/axle_sema/src/error/code.rs`,
-`.claude/docs/errors/catalogue.md`, `docs/src/errors/`.
+`docs/internal/errors/catalogue.md`, `docs/public/errors/`.
 
 **Guard** : the visibility `compile_fail` samples re-pinned on the new code.
 
@@ -884,7 +884,7 @@ The forms where the accessor is consumed within the receiver's scope are balance
 (what the exit keeps alive), the return summary of the function
 (`hir_analyses/shared/return_summary.rs`).
 
-**Docs** : `.claude/docs/sema/transforms/drop-insertion.md`.
+**Docs** : `docs/internal/sema/transforms/drop-insertion.md`.
 
 **Repro** : `grab()` above called a hundred times under `axle build -O 0 --alloc-stats`:
 a hundred allocations, zero releases; the value read is correct.
@@ -910,7 +910,7 @@ on the trait's parameter is not bound.
 **Where** : `crates/2-sema/axle_sema/src/hir_checks/traits/` (`edge_arity.rs`,
 `trait_conformance.rs`).
 
-**Docs** : `.claude/docs/sema/typing/traits-and-generics/traits.md` (« Limits »).
+**Docs** : `docs/internal/sema/typing/traits-and-generics/traits.md` (« Limits »).
 
 **Repro** : the `extends` edge records no argument, so a wrong implementation passes `axle check`:
 
@@ -950,7 +950,7 @@ defect, and it appears as an E0014 on a well-written type.
 `remember_instance`), `crates/2-sema/axle_sema/src/hir_builder/stdlib_class/instantiate/build.rs`,
 `crates/2-sema/axle_sema/src/hir_builder/tables/names.rs` (`bind_instance_name`).
 
-**Docs** : `.claude/docs/sema/lowering/stdlib-class-synthesis.md` (« Generic instantiation »).
+**Docs** : `docs/internal/sema/lowering/stdlib-class-synthesis.md` (« Generic instantiation »).
 
 **Repro** : the matrix in `crates/2-sema/axle_sema/src/tests/workspace.rs` (shape × nesting
 shape × direct, transitive or stdlib dependency).
@@ -980,7 +980,7 @@ E0026 `trait_default_unavailable`).
 `.../type_def/trait_source.rs`,
 `crates/2-sema/axle_sema/src/hir_checks/traits/trait_conformance.rs`.
 
-**Docs** : `.claude/docs/sema/typing/traits-and-generics/traits.md` (Limits).
+**Docs** : `docs/internal/sema/typing/traits-and-generics/traits.md` (Limits).
 
 **Repro** : a dependency `pub trait W { fn m(self) : i32; fn f(self) : i32 { return helper(); } }`
 with `pub fn helper() : i32 { return 3; }`, and a `class C : W { pub fn
@@ -1010,7 +1010,7 @@ forces parsing an English message. Moreover, a negative `timeoutMillis` is treat
 **Where** : `crates/5-stdlib/axle_tls/src/lib.rs` (the `TLS_ERROR` returns), `axle_tls/src/stream.rs`
 (`timeout_millis > 0`), surface `axle/net/tls.axle`.
 
-**Docs** : `.claude/docs/stdlib/net.md`.
+**Docs** : `docs/internal/stdlib/net.md`.
 
 **What blocks** : the error classification needs a new return enumeration (a second channel:
 structured code + message), hence a change to the shim's ABI — to be decided like §0.0.
@@ -1033,7 +1033,7 @@ introducing one in the next PR — the macro is where a net costs zero to the ca
 
 **Where** : `crates/5-stdlib/axle_stdlib_macros/src/lib.rs` (the expansion of the macro).
 
-**Docs** : `.claude/docs/stdlib/surface-convention.md`.
+**Docs** : `docs/internal/stdlib/surface-convention.md`.
 
 **What blocks** : a `catch_unwind` in the macro requires deciding the exception code that
 represents « internal default of the shim » (a dedicated class or the generic exception) and
@@ -1081,8 +1081,8 @@ impossible.
 `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/driver.rs` (`carried_body` refused),
 `crates/5-stdlib/axle_stdlib/build_modules/metadata.rs` (the export).
 
-**Docs** : `.claude/docs/sema/transforms/drop-insertion.md`,
-`.claude/docs/codegen/lowering/exceptions.md`.
+**Docs** : `docs/internal/sema/transforms/drop-insertion.md`,
+`docs/internal/codegen/lowering/exceptions.md`.
 
 **Repro** : a stdlib generic method one of whose inner calls is a raising site with an owned
 local at the point of the call (a temporary string living across a call that raises, or a
@@ -1121,7 +1121,7 @@ over (a `Shared` count raised, a transferred value) leak.
 (`UnstartedThread`), `crates/4-runtime/axle_runtime/src/concurrency/thread/os_pair.rs`
 (`axle_thread_create`).
 
-**Docs** : `.claude/docs/codegen/lowering/concurrency.md` (« A launch the door refuses »).
+**Docs** : `docs/internal/codegen/lowering/concurrency.md` (« A launch the door refuses »).
 
 **Repro** : `let t = Thread::create(worker, sharedObj);` without `t.run()`, in a loop inside a
 worker thread that ends: the object keeps a raised count and the block is never released.
@@ -1527,7 +1527,7 @@ The fifteen suspicions of the re-read were probed (`axle build -O 0/-O 2 --alloc
 | Leak | Program | Measure | Cause and fix |
 |---|---|---|---|
 | an enum payload read from a field, then passed to an `own` constructor that `ctor_inline` splices, or stored by hand in a field | `let c : Slot = h.s; let o = new Other(c);`; `o.t = h.s;` | 1 allocation, 0 releases; `let c = h.s;` alone balances | the local naming a field is loaded at every hand-off that the flow control sees (`transfers.rs`, `charge_field_named_by`): `own` parameter, non-spliced constructor, storage that moves. But `ctor_inline` splices `new Other(c)` before the checks (a `Local` argument is a pure leaf) into `o.t = c`, and `Keep::of_stored_type` reads an enum with an owning payload as `Retained` (a copy): neither `c` nor `h.s` is loaded. `new Other(h.s)` is not spliced (a field read is not a pure leaf) and is refused by the allocation gate, which reads the declared `own`. Two gates, one verdict each. Fix: either `ctor_inline` refuses to splice an `own` parameter whose type owns a resource (as `factory_inline` refuses an `own`), or the storage gate loads the field source of an enum with an owning payload. Guard: a `compile_fail/ownership/` sample on `new Other(c)` expecting E0502, and the unit test of the same case in `field_aliases.rs` |
-| a raw pointer to an element stored in a field (`h.p = &xs[0] as ptr`) | probe a8, `stored`: `fn stored(mut h : Holder) : i32 { let xs : i32[] = [3, 4, 5, 6]; unsafe { h.p = &xs[0] as ptr; } return 0; }` | local: 2 allocations, 1 release, the array's of `stored`, and `h.p` dangles after the return. An `own` parameter in the same shape follows this path since `drop_insertion` reads `&p[i]` as a read of the place (it leaked before) | not a leak: an `unsafe` contract question. Exit retention and `borrow_alias` (`drop_insertion/walk/exit_retention.rs`, `drop_insertion/walk/decl.rs`) follow a pointer to a name or an exit, not to storage in a field or an element. To decide: either the `unsafe` contract says such a pointer does not outlive the owning function (`docs/src/interop/ffi.md` says so), or storing a pointer alias keeps the owner (a leak instead of a dangling pointer). Guard: the probe as a sample, under the decision taken |
+| a raw pointer to an element stored in a field (`h.p = &xs[0] as ptr`) | probe a8, `stored`: `fn stored(mut h : Holder) : i32 { let xs : i32[] = [3, 4, 5, 6]; unsafe { h.p = &xs[0] as ptr; } return 0; }` | local: 2 allocations, 1 release, the array's of `stored`, and `h.p` dangles after the return. An `own` parameter in the same shape follows this path since `drop_insertion` reads `&p[i]` as a read of the place (it leaked before) | not a leak: an `unsafe` contract question. Exit retention and `borrow_alias` (`drop_insertion/walk/exit_retention.rs`, `drop_insertion/walk/decl.rs`) follow a pointer to a name or an exit, not to storage in a field or an element. To decide: either the `unsafe` contract says such a pointer does not outlive the owning function (`docs/public/interop/ffi.md` says so), or storing a pointer alias keeps the owner (a leak instead of a dangling pointer). Guard: the probe as a sample, under the decision taken |
 | an array of strings returned by a call then indexed on return | `let words : string[] = mk(n); return words[0];` | -O0: 1 allocation, 0 releases | `OwnedStringArrays::of` (`axle_sema/src/hir_passes/memory/string_acquire/owned_arrays.rs`) does not seed a local initialised by a call; it would need the verdict that proves the callee returns an array of its own (`drop_insertion/elements/owned_array_producers.rs`) |
 | an element of an owned array concatenated on return | `let words : string[] = [...]; return "x" + words[0];` | -O0: 1 allocation, 0 releases | a concatenation returns a fresh buffer, but exit retention keeps the array whose element is read into the returned value |
 

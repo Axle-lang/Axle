@@ -737,7 +737,7 @@ once).
 into a body where the reader steps over it; inside a body a comment is one or two
 lines, and more means the block wants a name — extract it, and the paragraph
 becomes the new function's doc. A reason too long for a comment **is** a page
-under `.claude/docs/` (CONV-035).
+under `docs/internal/` (CONV-035).
 
 **Why**: the WHAT is in the code; the HOW and the WHY are the non-recoverable
 part. Every other rule pushes volume up (CONV-030); this one says where it must
@@ -890,9 +890,9 @@ justification.
 
 ---
 
-## 10. `.claude/docs/` knowledge base
+## 10. `docs/internal/` knowledge base
 
-`.claude/docs/` is **the** source of truth for how this compiler works: read
+`docs/internal/` is **the** source of truth for how this compiler works: read
 before the code, true at the end of every change. The `.rs` says what happens;
 the page says what was decided and why. `docs/` is its user-facing counterpart,
 updated by the same duty.
@@ -905,7 +905,7 @@ code is a bug in one of them), **update with the behaviour** in the same commit
 (the page is timeless, CONV-031), and **update the public tree too** for a change
 visible from the language (syntax, stdlib surface, CLI flags, a diagnostic a user
 reads), `docs/` and the CHANGELOG carrying it. The three are developed in
-[`.claude/docs/overview/doc-integrity.md`](../docs/overview/doc-integrity.md);
+[`docs/internal/overview/doc-integrity.md`](../../docs/internal/overview/doc-integrity.md);
 the ledger runs the other way: fixing what it lists **deletes** the entry.
 
 **Why**: a doc that lies is worse than an absent one — an absent page sends the
@@ -927,14 +927,14 @@ to existing targets.
 **Why**: an agent reading `memory/` must find the complete memory model, not a
 partial one; a broken reference sends it nowhere.
 
-**✅**: `.claude/docs/overview/{pipeline,crate-layout}.md` describe the real
+**✅**: `docs/internal/overview/{pipeline,crate-layout}.md` describe the real
 pipeline + R-01…R-09.
 
 **❌**: a reference to a file that does not exist at the cited path.
 
 **Enforcement**: hard — `axle_doccheck` (`crates/7-dev/axle_doccheck/`), run on
 every `cargo test --workspace` and in CI, checks the roots and closed sets
-`.claude/docs/overview/doc-integrity.md` defines; exceptions live in
+`docs/internal/overview/doc-integrity.md` defines; exceptions live in
 `tools/doccheck.toml`, and an entry that silences nothing fails the run. Plus
 `reviewer` + `coherence` for what no gate decides — whether the page is
 *complete*.
@@ -991,7 +991,7 @@ one spelling of a shape and rustfmt produces another. Soft rule ⇒ `reviewer`.
 carries**, kept beside the rule so the two cannot drift. A rule is *hard
 (compile)* when the Rust compiler is the gate (exhaustiveness, a trait bound) and
 *hard* when a mechanism names it. The gates not tied to a single CONV are
-[`.claude/docs/overview/watchdogs.md`](../docs/overview/watchdogs.md), one row
+[`docs/internal/overview/watchdogs.md`](../../docs/internal/overview/watchdogs.md), one row
 each with the harness proving a gate still looks for something.
 
 ---

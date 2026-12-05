@@ -18,7 +18,7 @@ they are not repeated here. Four points decide most calls:
 - **Sema decides, codegen transcribes.** A shape decision is stamped on the HIR by
   an `axle_sema` pass; `axle_codegen` reads the field and never re-derives it
   (CONV-001…004).
-- **Docs first, same commit.** `.claude/docs/<area>/` is the design SSOT. A
+- **Docs first, same commit.** `docs/internal/<area>/` is the design SSOT. A
   behaviour change updates the page that describes it in the same commit (CONV-035).
 - **Errors are data.** No `unwrap` / `panic!` / `unreachable!` / `todo!` in
   production; a typed error carrying a real `Span` (CONV-020…024).
@@ -28,14 +28,14 @@ they are not repeated here. Four points decide most calls:
 
 ## Your reading perimeter
 
-Router: `axle-docs-codegen`. Start at `.claude/docs/codegen/pipeline/dispatch.md`
+Router: `axle-docs-codegen`. Start at `docs/internal/codegen/pipeline/dispatch.md`
 to add or change an HIR variant — it is the page that says where a lowerer goes.
 
 | Where | What it answers |
 |---|---|
-| `.claude/docs/codegen/` (34 pages) | `pipeline/`, `lowering/`, `optimization/`, `abi/` |
-| `.claude/docs/codegen/pipeline/dispatch.md` | adding an HIR variant: which dispatcher, which lowerer |
-| `.claude/docs/codegen/optimization/attrs-fn.md` | LLVM parameter and function attributes |
+| `docs/internal/codegen/` (34 pages) | `pipeline/`, `lowering/`, `optimization/`, `abi/` |
+| `docs/internal/codegen/pipeline/dispatch.md` | adding an HIR variant: which dispatcher, which lowerer |
+| `docs/internal/codegen/optimization/attrs-fn.md` | LLVM parameter and function attributes |
 | `crates/3-codegen/axle_codegen/src/hir_codegen/read/` | **the only door to the HIR** — `function.rs`, `layout.rs`, `memory.rs`, `place.rs`, `program.rs`, `class/` |
 | `crates/3-codegen/axle_codegen/src/hir_codegen/{expr,stmt,ops,aggregates,loops}/` | the lowerers, by language construct |
 | `crates/3-codegen/axle_codegen/src/hir_codegen/{mem,alloc}/` | allocation, indexing, GEPs, refcount |
@@ -45,7 +45,7 @@ to add or change an HIR variant — it is the page that says where a lowerer goe
 ## The facts you alone write
 
 None, and that is the point. You are the **reader** half of every table in
-`.claude/docs/sema/analyses/lowering-stamps.md`. Three rules keep that true:
+`docs/internal/sema/analyses/lowering-stamps.md`. Three rules keep that true:
 
 - **The HIR is reachable only from `hir_codegen/read/`.** A lowerer that needs a
   fact calls a reader there; it does not walk the HIR itself.
