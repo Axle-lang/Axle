@@ -21,7 +21,7 @@ value, where it lives, and where it is released.**
 
 ---
 
-```axle
+```rs
 class Box {
     data: i32[],
     n: i32,
@@ -125,7 +125,7 @@ axle build prog.axle --target aarch64-apple-darwin --target-features +neon
 
 **Pattern matching with ranges:**
 
-```axle
+```rs
 fn classify(x : i32) : string {
     return match x {
         0       => "zero",
@@ -137,7 +137,7 @@ fn classify(x : i32) : string {
 
 **Nullables the compiler tracks:**
 
-```axle
+```rs
 let cfg : Box | null = lookup();
 let v = cfg ?? defaultBox();   // null-coalesce — typed non-null after this
 cfg ??= defaultBox();          // assign only when null (short-circuit)
@@ -145,14 +145,14 @@ cfg ??= defaultBox();          // assign only when null (short-circuit)
 
 **Methods on the values they are about:**
 
-```axle
+```rs
 let r = (-9.0).abs().sqrt();          // 3.0
 println("root = ${r.toString()}");    // `println` is in the prelude
 ```
 
 **SIMD that lowers to real vector instructions:**
 
-```axle
+```rs
 let a : f64x4 = f64x4.splat(2.0);    // one scalar, broadcast to 4 lanes
 let b : f64x4 = f64x4.load(buf, 0);  // 4 lanes from a f64[], at offset 0
 let c = a.fma(b, a);                 // a*b + a, fused
@@ -247,7 +247,7 @@ one verb consumes both.
 
 **Tasks** — `spawn` any call, get a typed `Future<T>`, `await` it:
 
-```axle
+```rs
 fn main() : i32 {
     let a : Future<i32> = spawn heavy(21);   // runs on a stack the runtime owns
     let b : Future<i32> = spawn heavy(21);   // ...alongside the first
@@ -260,7 +260,7 @@ fn heavy(x : i32) : i32 { return x * 2; }
 **Async** — `async fn` mints the same handle, driven by the built-in event loop;
 `await` suspends without blocking a thread:
 
-```axle
+```rs
 async fn work(x : i32) : i32 {
     await Async::sleep(1);         // suspends the coroutine, frees the thread
     return x * 2;
@@ -285,7 +285,7 @@ Details: [`docs/internal/concurrency/`](docs/internal/concurrency/README.md).
 
 A function's exception contract is part of its type, after `!`:
 
-```axle
+```rs
 exception Boom {
     constructor(msg : string) { super(msg); }
 }
@@ -345,7 +345,7 @@ Written in Axle itself, over a thin native layer:
 | `ffi` | the single libc / libm binding surface |
 | `core` / `lang` | the prelude types and the exception hierarchy |
 
-```axle
+```rs
 use std::collections::HashMap;
 
 fn scores() : i32 {
