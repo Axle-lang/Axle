@@ -135,7 +135,7 @@ Tests: `crates/6-tools/axle_lsp/tests/project.rs` (LSP side), plus the crate's o
 | Doc of `ProjectModel` says the LSP caches it | The struct's own doc comment claims caching that the LSP does not perform. | `crates/6-tools/axle_project/src/model.rs`, the `ProjectModel` doc comment. |
 
 A save, and a watched-file change on disk, re-analyse every open document
-(`did_save` and `did_change_watched_files` in `server.rs`), so a sibling
+(`did_save` and `did_change_watched_files` in `server/server.rs`), so a sibling
 edited outside the editor reaches the open files.
 
 ## Uncabled / Unwired

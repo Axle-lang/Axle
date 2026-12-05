@@ -70,6 +70,36 @@ pub fn discover(file: &Path) -> ProjectModel {
     fallback(&start)
 }
 
+/// The nearest `axle.toml` above a file, when it cannot be loaded.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ManifestFault {
+    /// The manifest file that was refused.
+    pub manifest: PathBuf,
+    /// Why the manifest was refused, as the loader words it.
+    pub message: String,
+}
+
+/// The fault of the nearest manifest above `file`, or `None` when there is no
+/// manifest or it loads.
+///
+/// [`discover`] degrades a malformed manifest to defaults so analysis keeps
+/// working; a tool that rewrites files under those defaults (the formatter)
+/// asks this first and refuses instead.
+pub fn manifest_fault(file: &Path) -> Option<ManifestFault> {
+    let start = canon(file);
+    let mut dir = start.parent();
+    while let Some(d) = dir {
+        if d.join(manifest::MANIFEST_FILE).is_file() {
+            return Manifest::load(d).err().map(|message| ManifestFault {
+                manifest: d.join(manifest::MANIFEST_FILE),
+                message,
+            });
+        }
+        dir = d.parent();
+    }
+    None
+}
+
 /// The port a manifest's crate resolves through for `facts`.
 ///
 /// A table the compiler would refuse degrades to "no ports" rather than
@@ -81,13 +111,18 @@ pub fn discover(file: &Path) -> ProjectModel {
 /// The crate's own `[features]` defaults are folded in here, because a
 /// feature is declared in the manifest being read and nowhere else.
 fn ports_of(manifest: &Manifest, facts: &TargetFacts) -> ActivePorts {
+    resolved_ports_of(manifest, facts).unwrap_or_default()
+}
+
+/// The port selection of `manifest`, or `None` when its table is one the
+/// compiler would refuse.
+fn resolved_ports_of(manifest: &Manifest, facts: &TargetFacts) -> Option<ActivePorts> {
     let facts = facts
         .clone()
         .with_features(ports::fold_features(&manifest.features, &BTreeMap::new()));
     PortTable::from_manifest(manifest)
         .ok()
         .and_then(|table| ActivePorts::select(table, &facts).ok())
-        .unwrap_or_default()
 }
 
 /// The same, for this machine — what an editor analyses, since it
@@ -139,12 +174,17 @@ pub fn file_context(file: &Path, facts: &TargetFacts) -> (PathBuf, ActivePorts) 
 
 /// The same, for a dependency named by its **source root** — its
 /// manifest sits one directory above.
+///
+/// A dependency is enumerated rather than walked, so "no ports" would not
+/// degrade gracefully here: every backend it declares would land in one
+/// namespace. A table that cannot be resolved therefore excludes all of its
+/// port directories instead.
 fn host_ports_of(src_root: &Path) -> ActivePorts {
-    src_root
-        .parent()
-        .and_then(|dir| Manifest::load(dir).ok())
-        .map(|manifest| host_ports(&manifest))
-        .unwrap_or_default()
+    let Some(manifest) = src_root.parent().and_then(|dir| Manifest::load(dir).ok()) else {
+        return ActivePorts::default();
+    };
+    resolved_ports_of(&manifest, &TargetFacts::host())
+        .unwrap_or_else(|| ActivePorts::excluding_every_port(&manifest))
 }
 
 /// Try to find and load an `axle.toml` in an ancestor directory.
@@ -447,6 +487,32 @@ mod tests {
         let _ = fs::remove_dir_all(&proj);
     }
 
+    /// The formatter trusts `manifest_fault` to speak for the manifest
+    /// `discover` degraded; a nested broken manifest under a sound one is the
+    /// shape on which two ancestor searches would part ways.
+    #[test]
+    fn test_manifest_fault_names_the_manifest_discover_degraded_on() {
+        let proj = scratch_dir("fault_nested");
+        fs::create_dir_all(proj.join("inner/src")).unwrap();
+        fs::write(proj.join("axle.toml"), "[package]\nname = \"outer\"\n").unwrap();
+        fs::write(proj.join("inner/axle.toml"), "this is { not valid toml").unwrap();
+        let file = proj.join("inner/src/main.axle");
+        fs::write(&file, "fn main() : i32 { return 0; }\n").unwrap();
+
+        let fault = manifest_fault(&file).expect("the nearest manifest is malformed");
+        let model = discover(&file);
+
+        assert_eq!(fault.manifest.parent(), model.root.parent());
+        assert_eq!(model.root, canon(&proj.join("inner/src")));
+
+        let sound = proj.join("src");
+        fs::create_dir_all(&sound).unwrap();
+        fs::write(sound.join("main.axle"), "fn main() : i32 { return 0; }\n").unwrap();
+        assert_eq!(manifest_fault(&sound.join("main.axle")), None);
+
+        let _ = fs::remove_dir_all(&proj);
+    }
+
     #[test]
     fn test_build_unit_diamond_import_dedups_shared_dependency() {
         // main imports `a` and `b`, both importing the shared sibling `c`.
@@ -559,6 +625,70 @@ dirs = [\"x11\"]
             taken[0].contains(host_dir),
             "the host's port is the one taken: {taken:?}"
         );
+
+        let _ = fs::remove_dir_all(&proj);
+    }
+
+    /// A dependency whose port table cannot be resolved must contribute none
+    /// of its backends: folding them all into one namespace declares each
+    /// class once per port.
+    #[test]
+    fn test_build_unit_drops_every_port_of_a_dependency_with_an_unresolvable_table() {
+        let proj = scratch_dir("dep_ports_broken");
+        fs::create_dir_all(proj.join("app/src")).unwrap();
+        fs::write(
+            proj.join("app/axle.toml"),
+            "[package]
+name = \"app\"
+
+[dependencies]
+plat = { path = \"../plat\" }
+",
+        )
+        .unwrap();
+        fs::write(
+            proj.join("app/src/main.axle"),
+            "fn main() : i32 { return 0; }
+",
+        )
+        .unwrap();
+
+        fs::create_dir_all(proj.join("plat/src/sys/win32")).unwrap();
+        fs::create_dir_all(proj.join("plat/src/sys/x11")).unwrap();
+        fs::write(
+            proj.join("plat/axle.toml"),
+            "[package]
+name = \"plat\"
+kind = \"lib\"
+
+             [port.win32]
+when = { os = \"windows\" }
+dirs = [\"win32\"]
+
+             [port.x11]
+when = { os = \"linux\" }
+dirs = [\"x11\", \"../escape\"]
+",
+        )
+        .unwrap();
+        for dir in ["win32", "x11"] {
+            fs::write(
+                proj.join(format!("plat/src/sys/{dir}/screen.axle")),
+                "class Screen {
+    static fn width() : i32 { return 1; }
+}
+",
+            )
+            .unwrap();
+        }
+
+        let model = discover(&proj.join("app/src/main.axle"));
+        let files = file_set(&model, &[], &graph::disk_read).expect("file set");
+        let taken: Vec<&PathBuf> = files
+            .iter()
+            .filter(|p| p.ends_with("screen.axle"))
+            .collect();
+        assert!(taken.is_empty(), "no backend of a broken table: {taken:?}");
 
         let _ = fs::remove_dir_all(&proj);
     }

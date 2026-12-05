@@ -18,7 +18,8 @@ use std::path::Path;
 
 use axle_common::target::TargetFacts;
 
-use super::table::{Port, PortError, PortTable};
+use super::table::{is_plain_directory_name, Port, PortError, PortTable};
+use crate::manifest::Manifest;
 
 impl PortTable {
     /// The one port active for `facts` (R2, R3), or `None` when the crate
@@ -125,6 +126,29 @@ impl ActivePorts {
             active,
             dirs,
         })
+    }
+
+    /// A selection that compiles **no** port yet still knows every port
+    /// directory a manifest names, so [`excludes`](Self::excludes) drops all of
+    /// them.
+    ///
+    /// For a crate whose table cannot be resolved: folding every backend into
+    /// one namespace declares each class once per port, while dropping them all
+    /// leaves a missing seam the build reports against the manifest. Entries
+    /// that are not one plain name are skipped; they never name a directory.
+    pub fn excluding_every_port(manifest: &Manifest) -> Self {
+        let dirs = manifest
+            .port
+            .values()
+            .flat_map(|section| section.dirs.iter())
+            .filter(|dir| is_plain_directory_name(dir))
+            .cloned()
+            .collect();
+        Self {
+            table: PortTable::default(),
+            active: None,
+            dirs,
+        }
     }
 
     /// Every declared port.
@@ -290,6 +314,23 @@ mod tests {
             "a directory the active port also declares is not silent"
         );
         assert!(!active.excludes(Path::new("src/core/timer.axle")));
+    }
+
+    #[test]
+    fn test_excluding_every_port_keeps_only_plain_directory_names() {
+        let m = table(vec![(
+            "p",
+            section("windows", &[".", "..", "a\\b", "a/b", "win32/", "win32"]),
+        )]);
+        let every = ActivePorts::excluding_every_port(&m);
+
+        assert!(every.is_port_directory("win32"));
+        for rejected in [".", "..", "a\\b", "a/b", "win32/"] {
+            assert!(
+                !every.is_port_directory(rejected),
+                "{rejected:?} is not one plain name"
+            );
+        }
     }
 
     #[test]

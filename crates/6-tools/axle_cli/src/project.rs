@@ -173,6 +173,11 @@ pub fn describe_ports(dir: &Path, error: &PortError) -> String {
         PortError::NoDirectories { port } => {
             format!("port `{port}` lists no `dirs`, so nothing could resolve through it")
         }
+        PortError::DirectoryEscapes { port, dir } => format!(
+            "port `{port}` lists `{dir}` in `dirs`, which is not a plain directory name\n\
+             note: `dirs` names directories at any depth under `src/`, so an absolute \
+             path, a `..` or a path separator is refused"
+        ),
         PortError::NoPortForTarget { target, ports } => format!(
             "no port applies to `{target}`\nnote: this project declares {}",
             ports.join(", ")

@@ -11,7 +11,7 @@
 //! module" for the resolver.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use axle_common::target::{axis, Arch, Platform, TargetPredicate};
 
@@ -66,6 +66,10 @@ pub enum PortError {
     UndeclaredFeature { port: String, feature: String },
     /// R1 — a port carries no directory, so nothing could ever select it.
     NoDirectories { port: String },
+    /// R1 — a `dirs` entry is not one plain directory name: it is absolute,
+    /// climbs with `..`, or holds a separator, so it could name a place
+    /// outside the crate's source root.
+    DirectoryEscapes { port: String, dir: String },
     /// R2 — a target the project promises to serve has no port.
     NoPortForTarget { target: String, ports: Vec<String> },
     /// A `[package] targets` entry naming no target this compiler has.
@@ -175,11 +179,37 @@ fn port_from_section(
             port: name.to_string(),
         });
     }
+    if let Some(dir) = section
+        .dirs
+        .iter()
+        .find(|dir| !is_plain_directory_name(dir))
+    {
+        return Err(PortError::DirectoryEscapes {
+            port: name.to_string(),
+            dir: dir.clone(),
+        });
+    }
     Ok(Port {
         name: name.to_string(),
         when: predicate_from_section(name, &section.when, declared_features)?,
         dirs: section.dirs.clone(),
     })
+}
+
+/// Whether `dir` is exactly one ordinary path component. `Path::join` replaces
+/// its base with an absolute argument and `..` climbs out of the source root,
+/// so anything else would let a manifest point the compiler at any directory.
+///
+/// Both separators are refused by spelling, not only by the host's component
+/// rules: `a\b` is one component on a Unix host and two on Windows, and a
+/// manifest must mean the same thing on both.
+pub(super) fn is_plain_directory_name(dir: &str) -> bool {
+    let mut components = Path::new(dir).components();
+    let one_normal_component = matches!(
+        (components.next(), components.next()),
+        (Some(Component::Normal(_)), None)
+    );
+    one_normal_component && !dir.contains(['/', '\\'])
 }
 
 /// Convert a `when = { … }` table, naming the first value that is not an
@@ -317,5 +347,19 @@ mod tests {
             PortTable::from_manifest(&m),
             Err(PortError::NoDirectories { .. })
         ));
+    }
+
+    #[test]
+    fn test_from_manifest_rejects_a_directory_that_escapes_the_source_root() {
+        for escaping in ["../outside", "/etc", "a/b", "a\\b", "win32/", "..", "."] {
+            let m = table(vec![("x11", section("linux", &[escaping]))]);
+            assert!(
+                matches!(
+                    PortTable::from_manifest(&m),
+                    Err(PortError::DirectoryEscapes { .. })
+                ),
+                "`{escaping}` must be refused"
+            );
+        }
     }
 }
