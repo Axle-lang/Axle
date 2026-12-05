@@ -77,7 +77,7 @@ A third helper, `axle_hir::naming::is_synthetic_function`, answers "is this a co
 
 `callee_span` and `name_span` are consumed by the semantic-tokens collector. It paints calls, constructors and struct literals on the identifier only. A static-path callee such as `Console::print` has a `callee_span` covering the whole `Type::method` run. `push_callee` splits it at the last `::`, so the type head and the method leaf take their own token kinds. See [`semantic-tokens.md`](semantic-tokens.md), section "Static-path call split".
 
-`HirTypeDef.span` is consumed through `type_def_span` by `goto.rs`, `document_symbols.rs`, `workspace_symbols.rs` and `type_nav.rs`. Member-less types are therefore reachable and appear in the outline. Type aliases are left out of the outline and of workspace symbols, by design: an alias is a transparent name shortcut.
+`HirTypeDef.span` is consumed through `type_def_span` by `navigation/goto.rs`, `outline/document_symbols.rs`, `outline/workspace_symbols.rs` and `navigation/type_nav.rs`. Member-less types are therefore reachable and appear in the outline. Type aliases are left out of the outline and of workspace symbols, by design: an alias is a transparent name shortcut.
 
 ## Why not extract from the rope?
 
@@ -110,5 +110,5 @@ Sema already sees these spans at lowering time, so recording them there costs a 
 
 | Page says | Code does | Kind | Evidence |
 |---|---|---|---|
-| `HirTypeDef.span` is consumed through `type_def_span` by `goto.rs`, `document_symbols.rs`, `workspace_symbols.rs` and `type_nav.rs`. | Those four are not the full set: hover, rename, code lens and type hierarchy read it too. | missing | `crates/6-tools/axle_lsp/src/hover.rs` (`hover_declaration`), `crates/6-tools/axle_lsp/src/rename.rs` (`refuse_if_synthetic`), `crates/6-tools/axle_lsp/src/code_lens.rs`, `crates/6-tools/axle_lsp/src/type_hierarchy.rs` |
+| `HirTypeDef.span` is consumed through `type_def_span` by `navigation/goto.rs`, `outline/document_symbols.rs`, `outline/workspace_symbols.rs` and `navigation/type_nav.rs`. | Those four are not the full set: hover, rename, code lens and type hierarchy read it too. | missing | `crates/6-tools/axle_lsp/src/hover.rs` (`hover_declaration`), `crates/6-tools/axle_lsp/src/navigation/rename.rs` (`refuse_if_synthetic`), `crates/6-tools/axle_lsp/src/outline/code_lens.rs`, `crates/6-tools/axle_lsp/src/navigation/type_hierarchy.rs` |
 

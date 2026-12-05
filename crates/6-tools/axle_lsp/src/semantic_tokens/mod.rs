@@ -10,7 +10,7 @@
 //! The wire format is a flat `Vec<u32>` of 5-tuples
 //! `(deltaLine, deltaChar, length, tokenType, tokenModifiers)` where the
 //! first tuple is absolute and subsequent ones are deltas — handled by
-//! [`encode::encode_tokens`].
+//! [`TokenCollector::encode`].
 //!
 //! A second, lexical layer ([`lexical`]) paints what no HIR node stands for —
 //! keywords, primitive types, annotations, and type names written in type
@@ -46,7 +46,7 @@ use tower_lsp::lsp_types::{Range, SemanticTokens};
 
 use axle_hir::HirVisit;
 
-use crate::document::Document;
+use crate::session::document::Document;
 
 /// `textDocument/semanticTokens/full` — every classifiable token in the
 /// document.
@@ -77,6 +77,6 @@ fn build(doc: &Document, range: Option<Range>) -> SemanticTokens {
     HirVisit::visit_program(&mut collector, &analysis.hir);
     SemanticTokens {
         result_id: None,
-        data: encode::encode_tokens(&collector.raw, &report.source_map, range),
+        data: collector.encode(&report.source_map, range),
     }
 }

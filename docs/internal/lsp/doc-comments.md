@@ -46,6 +46,8 @@ pub struct DocBlock {
 
 Dropped: plain `/* */`, the empty `/**/`, normal `//` comments, and any block with no prose. The `lines` feed a `@param` / `@return` / `@throws` tag parser.
 
+The tag vocabulary is one table, `DOC_TAGS` in `crates/6-tools/axle_lsp/src/hover/doc_tags.rs`: each tag's spelling, its usage line, its role in the rendered block (parameter, return, throws, informational) and whether `@` completion proposes it (`exception` is read as a `throws` alias and never proposed). The renderer and the completion read it, so a tag one understands is a tag the other knows.
+
 ### The binding rule
 
 A block binds to the declaration that follows it when the text between them (the **gap**) passes a test. The test is negative: the gap must **not** contain `{`, `}`, `;` or another `*/`. A gap holding one of these means the block documents something else.
@@ -67,7 +69,7 @@ See [Limits](#limits--uncabled) for what this means for a gap that holds a keywo
 - `DocComments::scan(source)` collects the blocks of both kinds, merged and sorted by start offset.
 - `markdown_for(source, decl_start)` returns the Markdown for the declaration starting at byte `decl_start` (a `HirFunction`, field or type span), or `None`. It uses `lines_for`, which picks the closest preceding block whose gap passes the binding rule.
 
-`hover.rs` appends the result after a `---` separator, below the type signature. `signature_help::callee_docs` reads the same scan for a callee declared in the open document. A declaration in another file of the unit is read from the `SourceMap` and scanned on demand (`hover_docs::doc_for_span`). `Document::doc_comments()` caches the scan per edit, not per request.
+`hover.rs` appends the result after a `---` separator, below the type signature. `signature_help::callee_docs` reads the same scan for a callee declared in the open document. A declaration in another file of the unit is read from the `SourceMap` and scanned on demand (`DocCtx::doc_for_span`). `Document::doc_comments()` caches the scan per edit, not per request.
 
 User docs appear in hover and signature help, not in completion. Completion items carry stdlib docs from the metadata (`completion::doc_markup`), and user symbols in completion carry no documentation. The scan uses no sema data: it is a pure source scan, keyed by the span sema already produced.
 
@@ -112,7 +114,7 @@ A function export name is bare (`println`) for a free function, but mangled `Cla
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| Gap test is negative only | The code accepts any gap that holds no `{`, `}`, `;` or `*/`. The "whitespace, annotations and modifiers" wording in the code comment is not enforced: a gap holding a keyword such as `let` is accepted. The API generator uses a stricter whitespace-only test. | `gap_attaches` in `crates/6-tools/axle_lsp/src/doc_comments.rs`, `doc_before` in `build_modules/doc_index.rs`. |
+| Gap test is negative only | The code accepts any gap that holds no `{`, `}`, `;` or `*/`. The "whitespace, annotations and modifiers" wording in the code comment is not enforced: a gap holding a keyword such as `let` is accepted. The API generator uses a stricter whitespace-only test. | `gap_attaches` in `crates/6-tools/axle_lsp/src/hover/doc_comments.rs`, `doc_before` in `build_modules/doc_index.rs`. |
 | User symbols in completion carry no doc | `append_user_symbols` sets no `documentation`. Only stdlib items get docs. | `completion/scope.rs`, through `Document::doc_comments`. |
 | Parser attachment of `///` | Not wired: the parser skips a leading `///` run (`skip_doc_comments`) and stores it on no declaration; the LSP re-reads the source instead. | `axle_parser`, if the AST ever needs to carry a doc. |
 

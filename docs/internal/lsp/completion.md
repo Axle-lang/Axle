@@ -52,7 +52,7 @@ The two selectors encode the policy that the table above depends on:
 
 ## Trigger characters
 
-Declared in `capabilities.rs`:
+Declared in `server/capabilities.rs`:
 
 ```rust
 trigger_characters: Some(vec![".".into(), ":".into()])
@@ -90,7 +90,22 @@ trigger_characters: Some(vec![".".into(), ":".into()])
 
 Built-in properties such as `arr.length` and `string.length` come from `axle_hir::builtin_properties`, the table sema resolves member access against.
 
-When the current analysis does not resolve the receiver (typically while the file is mid-edit and does not parse), `member_items` falls back to `member_items_by_name`: it reads the identifier before the `.` from the rope and looks its declared type up by name in the last good analysis. A receiver that is not a plain identifier (a call, an index) yields `[]` rather than a guess.
+When the current analysis does not resolve the receiver (typically while the file is mid-edit and does not parse), `member_items` falls back to `member_items_by_name`: it reads the identifier before the `.` from the rope and looks its declared type up by name in the last good analysis, scoped to the function enclosing the cursor first and refused when same-named declarations elsewhere disagree on the type. Comment suppression asks the lexer (`completion/lexical_state.rs`), so a line inside a multi-line `/* */` block is silent too. A receiver that is not a plain identifier (a call, an index) yields `[]` rather than a guess.
+
+### Which function a cursor belongs to
+
+The extent of a function and the function around an offset are `axle_hir`'s (`HirFunction::extent`, `HirProgram::user_function_at`): a free function's extent is its declaration through the end of its body, and a method's is its body block, because every method carries the span of its whole class and two methods of one class would otherwise tie. `completion/enclosing.rs` adds only how far those extents can be believed (`ExtentTrust::function_at`), read by bare-identifier scope, receiver-by-name and signature help's lexical path; the typo fix of an undefined name reads `user_function_at` directly.
+
+| Analysis | `ExtentTrust` | Cursor outside every extent |
+|---|---|---|
+| Current report with no lex or parse error | `Exact` | between functions: no function, so no locals or parameters are offered |
+| Current report with a lex or parse error, or the last-good snapshot | `Recovered` | the function starting closest before the cursor, because the parser may have cut its body short or the snapshot predates the edit |
+
+The fallback is the exception of an analysis that cannot be believed; on an exact one it would hand the locals of the function above to a cursor between two functions.
+
+`Exact` also requires that the report analysed the text the rope holds now: the lengths match **and** the content is equal (`rope_spells`, chunk by chunk, no copy), because an edit can keep the byte length and still move every extent.
+
+Within the enclosing function, a name resolves to the innermost declaration still in scope at the cursor (`axle_hir_facts::scope::ScopePoint::visible_locals`, held by `code_actions/local_scope.rs` as a set to test a local against): a `let` / `var` of a closed block is not admitted, and a for-of binding, a C-style `for` initialiser, a catch variable or a match-arm pattern is admitted only while the cursor sits inside the body, loop or arm that binds it. The receiver lookup by name (`ReceiverSite::declared_type_of`) and the typo fix of an undefined name read the same scope.
 
 ## Import completion (InImport)
 

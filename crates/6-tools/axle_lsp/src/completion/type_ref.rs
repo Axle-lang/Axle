@@ -1,6 +1,6 @@
 //! Rendering of the pre-sema syntactic [`HirTypeRef`] surface.
 //!
-//! Distinct from `crate::render` (which renders resolved `HirType`): the
+//! Distinct from `crate::hover::render` (which renders resolved `HirType`): the
 //! stdlib metadata carries shallow `HirTypeRef`s that never go through
 //! sema, so they have no resolved-type equivalent and are spelled here.
 

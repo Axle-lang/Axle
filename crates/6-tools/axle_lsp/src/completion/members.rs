@@ -9,8 +9,10 @@ use axle_hir::{
 };
 
 use super::context;
-use crate::document::Document;
-use crate::render;
+use super::enclosing::ExtentTrust;
+use super::receiver::ReceiverSite;
+use crate::hover::render;
+use crate::session::document::Document;
 
 /// `snippets` is the client's `completionItem.snippetSupport` capability;
 /// when set, each method item carries a `name(${1:p})$0` call snippet.
@@ -21,7 +23,7 @@ pub(super) fn member_items(
 ) -> Vec<CompletionItem> {
     // Primary path: the current analysis whose byte offsets match the rope
     // lets us resolve the exact receiver expression by its span end.
-    if let Some((analysis, source)) = super::current_analysis(doc) {
+    if let Some((analysis, source)) = doc.current_analysis_with_source() {
         let mut finder = ExprByEndFinder {
             target_end: receiver_end,
             source,
@@ -32,58 +34,38 @@ pub(super) fn member_items(
             return items_for_type(&recv.ty, &analysis.hir, snippets);
         }
     }
-    // Fallback (mid-edit): the file may not parse, so the current analysis is
-    // gone and offsets are stale. The receiver's *declared* type is still
-    // known from the last good analysis, so resolve a bare identifier by name
-    // and keep proposing its members while the user types.
+    // Fallback: `receiver.` with no member after the dot is not an expression
+    // the parser keeps, so no node ends at the dot. The receiver's *declared*
+    // type is still known from the analysis, so resolve a bare identifier by
+    // name and keep proposing its members while the user types.
     member_items_by_name(doc, receiver_end, snippets)
 }
 
-/// Name-based receiver resolution for the mid-edit fallback. Reads the
-/// identifier immediately before the `.` straight from the rope (offsets
-/// are unreliable here), then looks its declared type up in the last good
-/// analysis. A non-identifier receiver (a call, an index) yields nothing —
-/// acceptable while the file is broken.
+/// Name-based receiver resolution. Reads the identifier immediately before
+/// the `.` straight from the rope, then looks its declared type up in the
+/// scope of the function around the cursor. A non-identifier receiver (a
+/// call, an index) yields nothing.
 fn member_items_by_name(doc: &Document, receiver_end: u32, snippets: bool) -> Vec<CompletionItem> {
-    let prefix = doc.rope.byte_slice(..receiver_end as usize).to_string();
-    let name = context::trailing_identifier(&prefix);
+    let Some(slice) = doc.rope.get_byte_slice(..receiver_end as usize) else {
+        return Vec::new();
+    };
+    let name = context::trailing_identifier(&slice.to_string());
     if name.is_empty() {
         return Vec::new();
     }
-    let Some(analysis) = super::names_analysis(doc) else {
+    let analyses = doc.name_analyses();
+    let Some(&(analysis, origin)) = analyses.first() else {
         return Vec::new();
     };
-    let Some(ty) = resolve_receiver_type_by_name(&analysis.hir, &name) else {
+    let site = ReceiverSite {
+        source: doc.report.as_ref().map(|report| report.source_id),
+        offset: receiver_end,
+        extents: ExtentTrust::of(doc, origin),
+    };
+    let Some(ty) = site.declared_type_of(&analysis.hir, &name) else {
         return Vec::new();
     };
     items_for_type(&ty, &analysis.hir, snippets)
-}
-
-/// Resolve a bare receiver identifier to its declared [`HirType`] by name,
-/// scanning every function's locals then params, then the program globals,
-/// and returning the first match. Names stay valid across a broken edit even
-/// when byte offsets don't, which is exactly what keeps `obj.` completion
-/// alive while the file fails to parse. Shared with signature help, whose
-/// lexical method path resolves `receiver.method(` the same way.
-pub(crate) fn resolve_receiver_type_by_name(hir: &HirProgram, name: &str) -> Option<HirType> {
-    for f in &hir.functions {
-        // A user's receiver is never declared inside a stdlib/native synthesised
-        // function; skipping them stops a stdlib param (`s : string`, `data`, …)
-        // from shadowing a same-named user local during the by-name fallback.
-        if f.is_native || naming::is_internal(&f.name) {
-            continue;
-        }
-        if let Some(local) = f.locals.iter().find(|l| l.name == name) {
-            return Some(local.ty.clone());
-        }
-        if let Some(param) = f.params.iter().find(|p| p.name == name) {
-            return Some(param.ty.clone());
-        }
-    }
-    hir.globals
-        .iter()
-        .find(|g| g.name == name)
-        .map(|g| g.ty.clone())
 }
 
 fn items_for_type(ty: &HirType, hir: &HirProgram, snippets: bool) -> Vec<CompletionItem> {
@@ -286,7 +268,7 @@ fn collect_user_type_members(
 }
 
 /// Push a completion item per primitive method, rendering each return type
-/// through the shared [`crate::render`] surface. The method list comes from
+/// through the shared [`crate::hover::render`] surface. The method list comes from
 /// `axle_hir::primitive_methods` — the same SSOT sema dispatches against —
 /// so the proposal set can never drift from what actually resolves.
 /// Parameters are omitted here (they would be a hand-mirror); signature help

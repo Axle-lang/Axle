@@ -1,5 +1,5 @@
 //! Layer: L4 — Handlers — user entry points.
-//! Depends on: axle_common (L1), axle_diagnostics (L1), axle_ast (L1), axle_hir (L1), axle_lexer (L2), axle_parser (L2), axle_project (L3), axle_fmt (L3), axle_sema (L2), axle_stdlib (L3), axle_runtime (L3), axle_stdlib_drift (L4).
+//! Depends on: axle_common (L1), axle_diagnostics (L1), axle_ast (L1), axle_hir (L1), axle_hir_facts (L2), axle_lexer (L2), axle_parser (L2), axle_project (L3), axle_fmt (L3), axle_sema (L2), axle_stdlib (L3), axle_runtime (L3), axle_stdlib_drift (L4).
 //!
 //! Axle Language Server.
 //!
@@ -26,10 +26,12 @@
 //! - `textDocument/signatureHelp` — active-parameter-aware signature
 //!   rendering for a containing `Call` expression,
 //! - `textDocument/references` — full-HIR walk collecting every use
-//!   of the local / param / function under the cursor,
+//!   of the local / param / function / method / field / type under
+//!   the cursor, across the project unit,
 //! - `textDocument/{prepareRename,rename}` — validates identifier
-//!   syntax, refuses stdlib / synthetic ctors, emits a single-file
-//!   `WorkspaceEdit`,
+//!   syntax, refuses stdlib / synthetic ctors and name collisions,
+//!   emits a `WorkspaceEdit` grouping the edits per document URI of
+//!   the project unit,
 //! - `textDocument/inlayHint` — `: T` labels on `let` declarations,
 //!   filtered to the visible range,
 //! - `textDocument/semanticTokens/full` — one token per classified
@@ -45,51 +47,33 @@
 //! modules, `axle.toml` path dependencies) is compiled as one unit, so
 //! `use crate::…` resolves and navigation crosses files.
 //!
-//! What is deliberately absent:
-//! the `salsa` incremental layer (every request re-runs the full
-//! pipeline), error recovery in the parser (sema bails on the
-//! first error, though `last_good_analysis` keeps name-level completion
-//! alive while the user edits through a break), and a source-formatter
-//! crate.
+//! What is deliberately absent: the `salsa` incremental layer (every
+//! re-analysis runs the full pipeline over a rope snapshot). The pipeline
+//! itself recovers at every stage, and `last_good_analysis` keeps name-level
+//! completion alive while the user edits through a break.
 
-pub mod analysis;
-pub mod call_hierarchy;
-pub(crate) mod capabilities;
 pub mod code_actions;
-pub mod code_actions_gen;
-pub mod code_lens;
 pub mod completion;
-pub(crate) mod conversions;
 pub mod diagnostics;
-pub(crate) mod dispatch;
-pub mod doc_comments;
-pub mod document;
-pub mod document_link;
-pub mod document_symbols;
-pub mod folding;
-pub mod goto;
-pub mod highlight;
+pub mod formatting;
 pub mod hover;
-pub(crate) mod hover_docs;
-pub(crate) mod hover_keyword;
-pub(crate) mod imports;
 pub mod inlay_hints;
-pub mod lints;
-pub mod logging;
-pub(crate) mod memory;
-pub mod references;
-pub mod rename;
-pub mod render;
-pub(crate) mod requests;
-pub(crate) mod requests_nav;
-pub mod selection;
 pub mod semantic_tokens;
-pub mod server;
 pub mod signature_help;
-pub mod stdlib;
-pub mod type_hierarchy;
-pub mod type_nav;
-pub(crate) mod type_refs;
-pub mod workspace_symbols;
 
-pub use server::AxleLanguageServer;
+mod navigation;
+mod outline;
+mod server;
+mod session;
+
+pub use diagnostics::lints;
+pub use hover::{doc_comments, render};
+pub use navigation::{
+    call_hierarchy, goto, highlight, identifier_at, references, rename, rename_plan,
+    type_hierarchy, type_nav,
+};
+pub use outline::{
+    code_lens, document_link, document_symbols, folding, selection, workspace_symbols,
+};
+pub use server::{logging, AxleLanguageServer};
+pub use session::{analysis, document, stdlib};

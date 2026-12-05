@@ -18,7 +18,7 @@ use axle_lexer::Token;
 
 use super::collector::TokenCollector;
 use super::legend::{Mod, Tok};
-use crate::type_refs;
+use crate::navigation::type_refs;
 
 /// Colour every user type declaration head, plus its fields / variants /
 /// trait-method signatures.

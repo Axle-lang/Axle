@@ -19,7 +19,7 @@ semantic_tokens::tokens | tokens_in_range          (semantic_tokens/mod.rs)
         │          keywords, primitive types, annotations, type names in annotations
         │     push_mod keeps only spans of this document
         │
-        └─ encode_tokens                           (encode.rs)
+        └─ TokenCollector::encode                  (encode.rs)
               span → UTF-16 (line, column, length); drop multi-line and empty tokens
               range only: keep the window's lines
               stable sort, drop duplicates (the first token of a position wins), delta-encode
@@ -74,7 +74,7 @@ A custom id is one no standard list carries. The client maps it to a scope; a cl
 | 8 | `controlFlow` | custom | `if else match for while do break continue return try catch finally throw defer await` |
 | 9 | `unsafe` | custom | the `unsafe` keyword |
 
-The legend is the public contract between the server and any client. **Re-ordering or removing indices is breaking.** New types and modifiers append to the end. Two tests (`legend_keeps_the_original_types_and_appends_the_new_ones`, `legend_keeps_the_original_modifiers_and_appends_the_new_ones`) pin the whole list, and the `capabilities.rs` test pins that the advertised legend carries the custom ids.
+The legend is the public contract between the server and any client. **Re-ordering or removing indices is breaking.** New types and modifiers append to the end. Two tests (`legend_keeps_the_original_types_and_appends_the_new_ones`, `legend_keeps_the_original_modifiers_and_appends_the_new_ones`) pin the whole list, and the `server/capabilities.rs` test pins that the advertised legend carries the custom ids.
 
 ## The HIR layer
 
@@ -153,7 +153,7 @@ A keyword added to the lexer and not to `keyword_kind` is caught by a test that 
 
 **Type-name precision.** The match rests on the surface convention: a type is PascalCase and a binding camelCase, as `type_refs.rs` documents. A registered type's bare name drops the crate path and the generic arguments (`Box` for `mathx::Box<i32>`). A binding that no HIR token covers and that is spelled like a type would be painted as the type. The HIR layer covers every local, parameter and field declaration, so the edge needs an unusual spot, such as a lowercase `type` alias that is also a name elsewhere.
 
-**SIMD sugar** mirrors the parser's decoder: `<numeric scalar>x<lanes>` with 2, 4, 8, 16, 32 or 64 lanes. `i32x5` and `boolx4` stay ordinary names.
+**SIMD sugar** mirrors the parser's decoder: `<numeric scalar>x<lanes>` with the lane counts of `axle_common::limits::SIMD_SURFACE_LANE_COUNTS`, the table the parser reads too (2, 4, 8, 16, 32 or 64). `i32x5` and `boolx4` stay ordinary names.
 
 ### Overlap rule: the HIR wins
 
@@ -167,11 +167,11 @@ Synthesised HIR nodes (refcount inc/dec, ctor / dtor inserts, inlined bodies) ca
 
 ## Single-line constraint
 
-The LSP delta-encoded format can't span multiple lines per token. `encode_tokens` drops any candidate whose start and end resolve to different lines (multi-line string literals, multi-line method-call chains). The split-on-`::` for scoped paths is single-line by construction.
+The LSP delta-encoded format can't span multiple lines per token. `TokenCollector::encode` drops any candidate whose start and end resolve to different lines (multi-line string literals, multi-line method-call chains). The split-on-`::` for scoped paths is single-line by construction.
 
 ## Wire encoding
 
-`encode_tokens`:
+`TokenCollector::encode`:
 
 1. Resolves each `RawToken { span, ty, mods }` to `(line, character, length, type)` via `SourceMap::span_to_lsp_range`, the one UTF-16-aware conversion the diagnostics path already uses. A line containing multi-byte characters before (or inside) a token shifts neither its column nor its length: the wire counts UTF-16 code units, not bytes. Tokens whose start and end land on different lines are dropped, and zero-length tokens are skipped.
 2. For a `range` request, keeps only tokens on a line inside the requested window.
@@ -195,7 +195,7 @@ Implemented for the legend above. `semanticTokens/range` is served (`range: Some
 | `defaultLibrary` modifier | Unwired | `crates/6-tools/axle_lsp/src/semantic_tokens/legend.rs` (`Mod::DefaultLibrary` sits in `Mod::ALL` and is set by no token). Sema stamps an origin fact only on a class: `crates/0-base/axle_hir/src/program/facts/class_facts.rs`. |
 | Operator tokens | Not started | `crates/6-tools/axle_lsp/src/semantic_tokens/lexical.rs` (`keyword_kind` returns `None` for every operator). |
 | Analysis absent | Not finished | `crates/6-tools/axle_lsp/src/semantic_tokens/mod.rs` (`build` returns the empty result before the lexical layer runs). |
-| `semanticTokens/full/delta` | Not started | `crates/6-tools/axle_lsp/src/capabilities.rs` (`range: Some(true)` is the only token option; no delta option). |
+| `semanticTokens/full/delta` | Not started | `crates/6-tools/axle_lsp/src/server/capabilities.rs` (`range: Some(true)` is the only token option; no delta option). |
 | `namespace` tokens for `use std::…` path segments | Unwired | `crates/6-tools/axle_lsp/src/semantic_tokens/legend.rs` (`Tok::Namespace` appears in `Tok::ALL` and `lsp_type` only). |
 | Lambda locals | Not finished | `crates/6-tools/axle_lsp/src/semantic_tokens/collector.rs` (`visit_lambda` sets `Bindings::default()`). |
 | Multi-line tokens | Not finished | `crates/6-tools/axle_lsp/src/semantic_tokens/encode.rs` (a token spanning two lines is skipped). |

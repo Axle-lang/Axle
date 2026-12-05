@@ -135,6 +135,26 @@ fn test_call_hierarchy_outgoing_and_incoming() {
 }
 
 #[test]
+fn test_call_hierarchy_prepare_between_statements_resolves_the_enclosing_function() {
+    let src = "fn helper() : void { }\n\
+               fn caller() : void { helper(); }\n";
+    let doc = doc_with(src);
+    // One byte past the `;`, where no expression sits: the function whose
+    // extent holds the cursor answers.
+    let items = call_hierarchy::prepare(&doc, &uri(), pos_of(src, "helper(); }", 9))
+        .expect("the cursor is inside `caller`");
+    assert_eq!(items.first().map(|item| item.name.as_str()), Some("caller"));
+}
+
+#[test]
+fn test_call_hierarchy_prepare_between_functions_resolves_nothing() {
+    let src = "fn helper() : void { }\n\nfn caller() : void { helper(); }\n";
+    let doc = doc_with(src);
+    let gap = pos_of(src, "\n\nfn caller", 1);
+    assert!(call_hierarchy::prepare(&doc, &uri(), gap).is_none());
+}
+
+#[test]
 fn test_code_action_uses_structured_data_over_message() {
     use tower_lsp::lsp_types::{
         CodeActionContext, CodeActionOrCommand, CodeActionParams, Diagnostic, NumberOrString,

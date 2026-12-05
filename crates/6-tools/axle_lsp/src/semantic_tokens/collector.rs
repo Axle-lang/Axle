@@ -22,10 +22,11 @@ use axle_hir::{
 use super::bindings::Bindings;
 use super::legend::Tok;
 use super::{decls, exprs, lexical};
-use crate::{imports, render};
+use crate::hover::render;
+use crate::session::imports;
 
 /// Raw, pre-encoding token: byte span, token type, and modifier bitset.
-/// Converted to delta-compressed LSP form by [`super::encode::encode_tokens`].
+/// Converted to delta-compressed LSP form by [`TokenCollector::encode`].
 pub(super) struct RawToken {
     pub(super) span: Span,
     pub(super) ty: Tok,

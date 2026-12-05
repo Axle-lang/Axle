@@ -17,6 +17,7 @@
 //! The enclosing-call search is a containment walk: the SpanIndex keys on
 //! where an expression *starts*, but a call's `(` sits strictly inside it.
 
+pub(crate) mod call_site;
 mod export;
 mod lexical;
 mod trait_method;
@@ -32,69 +33,93 @@ use axle_hir::{
     HirFunction, HirProgram, HirTypeDef, HirVisit,
 };
 
-use crate::conversions::position_to_offset;
-use crate::document::{AnalysisOrigin, Document};
-use crate::render::param_labels;
+use crate::completion::{ExtentTrust, ReceiverSite};
+use crate::hover::render::param_labels;
+use crate::session::conversions::position_to_offset;
+use crate::session::document::{AnalysisOrigin, Document};
+use call_site::UserArgIndex;
 use lexical::LexCallee;
+
+/// One signature-help request: the document and the cursor offset in its
+/// live rope, threaded through both resolution paths.
+struct SignatureRequest<'a> {
+    doc: &'a Document,
+    offset: u32,
+}
 
 pub fn signature_at(doc: &Document, position: Position) -> Option<SignatureHelp> {
     let offset = position_to_offset(&doc.rope, position)?;
-    hir_signature(doc, offset).or_else(|| lexical_signature(doc, offset))
+    let request = SignatureRequest { doc, offset };
+    request
+        .hir_signature()
+        .or_else(|| request.lexical_signature())
 }
 
-/// Primary path: the innermost HIR `Call` whose span contains the cursor.
-/// Requires offsets that match the current rope, so it only fires when
-/// lex + parse are clean (`report.analysis` present and accurate).
-fn hir_signature(doc: &Document, offset: u32) -> Option<SignatureHelp> {
-    let (report, analysis) = doc.current_analysis()?;
-    let call = find_enclosing_call(&analysis.hir, report.source_id, offset)?;
-    let active = active_param_index(&doc.rope, call.start, call.end, offset);
-    if let Some(callee) = resolve_callee(&call.call, &analysis.hir) {
-        // The callee's doc comment, when it lives in this document — shown as
-        // the signature's documentation block, with each `@param` body bound
-        // to its parameter slot.
-        let (doc_md, param_docs) = callee_docs(doc, report.source_id, callee);
-        return Some(help_for_callee(
-            callee,
-            &analysis.hir,
-            active,
-            doc_md,
-            param_docs,
-        ));
-    }
-    // A trait-method call: the concrete callee is selected at runtime via the
-    // vtable, but the contract (params, return type, throws) is known at
-    // compile time from the trait definition — render the popup from there.
-    if let HirCallTarget::TraitMethod {
-        trait_id,
-        method_index,
-    } = call.call.target
-    {
-        if let Some(h) =
-            trait_method::trait_method_signature_help(&analysis.hir, trait_id, method_index, active)
-        {
-            return Some(h);
+impl SignatureRequest<'_> {
+    /// Primary path: the innermost HIR `Call` whose span contains the cursor.
+    /// Requires offsets that match the current rope, so it only fires when
+    /// lex + parse are clean (`report.analysis` present and accurate).
+    fn hir_signature(&self) -> Option<SignatureHelp> {
+        let (report, analysis) = self.doc.current_analysis()?;
+        let call = find_enclosing_call(&analysis.hir, report.source_id, self.offset)?;
+        let active = UserArgIndex::at_cursor(
+            &self.doc.rope,
+            &call.call,
+            call.end,
+            report.source_id,
+            self.offset,
+        )
+        .as_lsp();
+        if let Some(callee) = resolve_callee(&call.call, &analysis.hir) {
+            // The callee's doc comment, when it lives in this document — shown as
+            // the signature's documentation block, with each `@param` body bound
+            // to its parameter slot.
+            let (doc_md, param_docs) = self.callee_docs(report.source_id, callee);
+            return Some(help_for_callee(
+                callee,
+                &analysis.hir,
+                active,
+                doc_md,
+                param_docs,
+            ));
         }
-    }
-    // A complete call that resolved to a codegen builtin (`Console::println("x")`)
-    // has no `HirFunction` body — its signature is recovered from the stdlib
-    // metadata export, keyed by the builtin's bare method name.
-    if let HirCallTarget::Builtin(id) = call.call.target {
-        let export = export::resolve_builtin_export(id)?;
-        return Some(export::render_export(export, active));
-    }
-    // A complete `new StdlibClass(...)` resolves to a `Constructor` target whose
-    // synthetic ctor is FFI-named (not `Class::__ctor`), so `resolve_callee`
-    // finds no user `HirFunction` — recover the ctor parameter types from the
-    // stdlib class export.
-    if let HirCallTarget::Constructor(type_id) = &call.call.target {
-        if let Some(cls) =
-            constructor_class_name(*type_id, &analysis.hir).and_then(export::resolve_stdlib_class)
+        // A trait-method call: the concrete callee is selected at runtime via the
+        // vtable, but the contract (params, return type, throws) is known at
+        // compile time from the trait definition — render the popup from there.
+        if let HirCallTarget::TraitMethod {
+            trait_id,
+            method_index,
+        } = call.call.target
         {
-            return Some(export::render_ctor(cls, active));
+            if let Some(h) = trait_method::trait_method_signature_help(
+                &analysis.hir,
+                trait_id,
+                method_index,
+                active,
+            ) {
+                return Some(h);
+            }
         }
+        // A complete call that resolved to a codegen builtin (`Console::println("x")`)
+        // has no `HirFunction` body — its signature is recovered from the stdlib
+        // metadata export, keyed by the builtin's bare method name.
+        if let HirCallTarget::Builtin(id) = call.call.target {
+            let export = export::resolve_builtin_export(id)?;
+            return Some(export::render_export(export, active));
+        }
+        // A complete `new StdlibClass(...)` resolves to a `Constructor` target whose
+        // synthetic ctor is FFI-named (not `Class::__ctor`), so `resolve_callee`
+        // finds no user `HirFunction` — recover the ctor parameter types from the
+        // stdlib class export.
+        if let HirCallTarget::Constructor(type_id) = &call.call.target {
+            if let Some(cls) = constructor_class_name(*type_id, &analysis.hir)
+                .and_then(export::resolve_stdlib_class)
+            {
+                return Some(export::render_ctor(cls, active));
+            }
+        }
+        None
     }
-    None
 }
 
 /// The type name a `Constructor(type_id)` target builds, when `type_id` is a
@@ -107,107 +132,98 @@ fn constructor_class_name(type_id: axle_hir::TypeId, hir: &HirProgram) -> Option
     }
 }
 
-/// Fallback path for an incomplete call the parser couldn't form: scan
-/// the rope for the enclosing open `(`, read the callee before it, and
-/// resolve it by name. Resolution is tried against the current HIR first,
-/// then the last-good one — a `receiver.method(` receiver is often a local
-/// in a function body the broken edit dropped from the current analysis,
-/// so its declared type survives only in the last-good snapshot. The open
-/// paren and active-parameter come purely from the rope, so they stay
-/// accurate even when HIR offsets are stale.
-fn lexical_signature(doc: &Document, offset: u32) -> Option<SignatureHelp> {
-    let paren = lexical::innermost_open_paren(&doc.rope, offset)?;
-    let target = lexical::read_callee_before(&doc.rope, paren)?;
-    let active = active_param_index(&doc.rope, paren, offset, offset);
-    for (hir, origin) in name_hir_candidates(doc) {
-        let Some((callee, is_method)) = resolve_lex_target(&target, hir) else {
-            continue;
-        };
-        // A free callee resolves by name only and its byte offsets are stale
-        // mid-edit, so it carries no per-parameter doc. A method callee from the
-        // *current* analysis has valid offsets and its `@param` docs are
-        // recovered; one from a stale last-good snapshot leaves them off.
-        let (doc_md, param_docs) = if is_method && origin == AnalysisOrigin::Current {
-            doc.current_analysis()
-                .map(|(report, _)| callee_docs(doc, report.source_id, callee))
-                .unwrap_or((None, Vec::new()))
-        } else {
-            (None, Vec::new())
-        };
-        return Some(help_for_callee(callee, hir, active, doc_md, param_docs));
-    }
-    // No user function resolved the callee. A `Namespace::method(` may name a
-    // stdlib static (`Console::println(`) whose signature lives only in the
-    // embedded metadata export — render it from there.
-    if let LexCallee::Scoped { namespace, name } = &target {
-        let export = export::resolve_stdlib_static_export(namespace, name)?;
-        return Some(export::render_export(export, active));
-    }
-    // A `new StdlibClass(` whose ctor is FFI-named isn't a user function —
-    // recover its parameter types from the stdlib class export.
-    if let LexCallee::Free {
-        name,
-        is_ctor: true,
-    } = &target
-    {
-        if let Some(cls) = export::resolve_stdlib_class(name) {
-            return Some(export::render_ctor(cls, active));
+impl SignatureRequest<'_> {
+    /// Fallback path for an incomplete call the parser couldn't form: scan
+    /// the rope for the enclosing open `(`, read the callee before it, and
+    /// resolve it by name. Resolution is tried against the current HIR first,
+    /// then the last-good one — a `receiver.method(` receiver is often a local
+    /// in a function body the broken edit dropped from the current analysis,
+    /// so its declared type survives only in the last-good snapshot. The open
+    /// paren and active-parameter come purely from the rope, so they stay
+    /// accurate even when HIR offsets are stale.
+    fn lexical_signature(&self) -> Option<SignatureHelp> {
+        let doc = self.doc;
+        let offset = self.offset;
+        let paren = lexical::innermost_open_paren(&doc.rope, offset)?;
+        let target = lexical::read_callee_before(&doc.rope, paren)?;
+        let active = u32::try_from(call_site::separators_before(
+            &doc.rope, paren, offset, offset,
+        ))
+        .unwrap_or(u32::MAX);
+        for (hir, origin) in self.name_hir_candidates() {
+            let site = ReceiverSite {
+                source: doc.report.as_ref().map(|report| report.source_id),
+                offset,
+                extents: ExtentTrust::of(doc, origin),
+            };
+            let Some((callee, is_method)) = target.resolve(hir, site) else {
+                continue;
+            };
+            // A free callee resolves by name only and its byte offsets are stale
+            // mid-edit, so it carries no per-parameter doc. A method callee from the
+            // *current* analysis has valid offsets and its `@param` docs are
+            // recovered; one from a stale last-good snapshot leaves them off.
+            let (doc_md, param_docs) = if is_method && origin == AnalysisOrigin::Current {
+                doc.current_analysis()
+                    .map(|(report, _)| self.callee_docs(report.source_id, callee))
+                    .unwrap_or((None, Vec::new()))
+            } else {
+                (None, Vec::new())
+            };
+            return Some(help_for_callee(callee, hir, active, doc_md, param_docs));
         }
+        // No user function resolved the callee. A `Namespace::method(` may name a
+        // stdlib static (`Console::println(`) whose signature lives only in the
+        // embedded metadata export — render it from there.
+        if let LexCallee::Scoped { namespace, name } = &target {
+            let export = export::resolve_stdlib_static_export(namespace, name)?;
+            return Some(export::render_export(export, active));
+        }
+        // A `new StdlibClass(` whose ctor is FFI-named isn't a user function —
+        // recover its parameter types from the stdlib class export.
+        if let LexCallee::Free {
+            name,
+            is_ctor: true,
+        } = &target
+        {
+            if let Some(cls) = export::resolve_stdlib_class(name) {
+                return Some(export::render_ctor(cls, active));
+            }
+        }
+        None
     }
-    None
-}
 
-/// Resolve a lexically read callee against `hir`, returning the
-/// `HirFunction` and whether it came through the method path (which can
-/// carry `@param` docs).
-fn resolve_lex_target<'a>(
-    target: &LexCallee,
-    hir: &'a HirProgram,
-) -> Option<(&'a HirFunction, bool)> {
-    match target {
-        LexCallee::Free { name, is_ctor } => {
-            lexical::resolve_callee_by_name(hir, name, *is_ctor).map(|f| (f, false))
-        }
-        LexCallee::Method { receiver, method } => {
-            lexical::resolve_method_callee(hir, receiver, method).map(|f| (f, true))
-        }
-        // A static callee resolves by namespace + name; like the free path
-        // its offsets are treated as stale mid-edit, so no per-parameter doc.
-        LexCallee::Scoped { namespace, name } => {
-            lexical::resolve_scoped_callee(hir, namespace, name).map(|f| (f, false))
-        }
+    /// The HIRs to resolve symbol *names* from, in priority order, each paired
+    /// with its origin — the name policy projected from
+    /// [`Document::name_analyses`] onto the HIR. The current analysis comes
+    /// first; the last-good snapshot follows so a name dropped from a broken
+    /// edit still resolves.
+    fn name_hir_candidates(&self) -> Vec<(&HirProgram, AnalysisOrigin)> {
+        self.doc
+            .name_analyses()
+            .into_iter()
+            .map(|(analysis, origin)| (&analysis.hir, origin))
+            .collect()
     }
-}
 
-/// The HIRs to resolve symbol *names* from, in priority order, each paired
-/// with its origin — the name policy projected from
-/// [`Document::name_analyses`] onto the HIR. The current analysis comes
-/// first; the last-good snapshot follows so a name dropped from a broken
-/// edit still resolves.
-fn name_hir_candidates(doc: &Document) -> Vec<(&HirProgram, AnalysisOrigin)> {
-    doc.name_analyses()
-        .into_iter()
-        .map(|(analysis, origin)| (&analysis.hir, origin))
-        .collect()
-}
-
-/// The callee's documentation and `@param` bodies, recovered from this
-/// document's source when the callee is declared in it (`source_id`).
-/// Empty for a callee declared elsewhere — its byte offsets don't address
-/// this rope, so no doc block can be bound from here.
-fn callee_docs(
-    doc: &Document,
-    source_id: SourceId,
-    callee: &HirFunction,
-) -> (Option<String>, Vec<(String, String)>) {
-    if callee.span.source() != source_id {
-        return (None, Vec::new());
+    /// The callee's documentation and `@param` bodies, recovered from this
+    /// document's source when the callee is declared in it (`source_id`).
+    /// Empty for a callee declared elsewhere — its byte offsets don't address
+    /// this rope, so no doc block can be bound from here.
+    fn callee_docs(
+        &self,
+        source_id: SourceId,
+        callee: &HirFunction,
+    ) -> (Option<String>, Vec<(String, String)>) {
+        if callee.span.source() != source_id {
+            return (None, Vec::new());
+        }
+        let (src, comments) = self.doc.doc_comments();
+        (
+            comments.markdown_for(src, callee.span.start()),
+            comments.params_for(src, callee.span.start()),
+        )
     }
-    let (src, comments) = doc.doc_comments();
-    (
-        comments.markdown_for(src, callee.span.start()),
-        comments.params_for(src, callee.span.start()),
-    )
 }
 
 /// Render a [`SignatureHelp`] for `callee`, clamping the raw active
@@ -250,12 +266,9 @@ struct CallFinder {
 
 impl HirVisit for CallFinder {
     fn visit_expr(&mut self, expr: &HirExpr) {
-        if expr.span.source() == self.source
-            && expr.span.start() <= self.offset
-            && self.offset < expr.span.end()
-        {
+        if expr.span.contains(self.source, self.offset) {
             if let HirExprKind::Call(call) = &expr.kind {
-                let length = expr.span.end() - expr.span.start();
+                let length = expr.span.len();
                 match &self.best {
                     Some(b) if (b.end - b.start) <= length => {}
                     _ => {
@@ -318,71 +331,19 @@ pub(crate) fn resolve_callee<'a>(
     }
 }
 
-/// The innermost call enclosing `offset` with the index of the argument
-/// the cursor sits in (by `args[i].span` containment). Between arguments
-/// — on a comma or in whitespace — no span contains the cursor, so the
-/// rope's active-parameter count decides the slot; that index may address
-/// a not-yet-typed trailing slot, so callers clamp it. Shared with hover.
+/// The innermost call enclosing `offset` with the user-argument slot the
+/// cursor sits in. That slot may address a not-yet-typed trailing argument,
+/// so callers that index parameters clamp or bound-check it. Shared with
+/// hover.
 pub(crate) fn enclosing_argument(
     hir: &HirProgram,
     rope: &ropey::Rope,
     source: SourceId,
     offset: u32,
-) -> Option<(HirCallExpr, usize)> {
+) -> Option<(HirCallExpr, UserArgIndex)> {
     let hit = find_enclosing_call(hir, source, offset)?;
-    let idx = hit
-        .call
-        .args
-        .iter()
-        .position(|a| {
-            a.span.source() == source && a.span.start() <= offset && offset < a.span.end()
-        })
-        .unwrap_or_else(|| active_param_index(rope, hit.start, hit.end, offset) as usize);
-    Some((hit.call, idx))
-}
-
-/// The active parameter index: the number of top-level commas between the
-/// call's opening `(` and the cursor. Slices the rope from the call's
-/// start to the cursor, tracks bracket depth, and skips string / char
-/// literals so a `,` inside an argument's nested call or string doesn't
-/// advance the count. Falls back to `0` when no `(` precedes the cursor.
-fn active_param_index(rope: &ropey::Rope, call_start: u32, call_end: u32, cursor: u32) -> u32 {
-    let end = cursor.min(call_end);
-    let (s, e) = (call_start as usize, end as usize);
-    if e <= s || e > rope.len_bytes() {
-        return 0;
-    }
-    let text = rope.byte_slice(s..e).to_string();
-    let Some(open) = text.find('(') else {
-        return 0;
-    };
-    let mut depth = 0i32;
-    let mut commas = 0u32;
-    let mut in_str: Option<char> = None;
-    let mut chars = text[open + 1..].chars();
-    while let Some(c) = chars.next() {
-        if let Some(quote) = in_str {
-            if c == '\\' {
-                chars.next();
-            } else if c == quote {
-                in_str = None;
-            }
-            continue;
-        }
-        match c {
-            '"' | '\'' => in_str = Some(c),
-            '(' | '[' | '{' => depth += 1,
-            ')' | ']' | '}' => {
-                if depth == 0 {
-                    break;
-                }
-                depth -= 1;
-            }
-            ',' if depth == 0 => commas += 1,
-            _ => {}
-        }
-    }
-    commas
+    let index = UserArgIndex::at_cursor(rope, &hit.call, hit.end, source, offset);
+    Some((hit.call, index))
 }
 
 fn render(
@@ -393,11 +354,11 @@ fn render(
     doc_md: Option<String>,
     param_docs: Vec<(String, String)>,
 ) -> SignatureHelp {
-    let label = crate::render::signature_from_labels(hir, callee, &param_labels);
+    let label = crate::hover::render::signature_from_labels(hir, callee, &param_labels);
     // Raw parameter names line up index-for-index with `param_labels`
     // (both skip the synthetic `self`), so a label's `@param` body is the
     // one keyed by the parameter's raw spelling.
-    let raw_names = crate::render::param_names(hir, callee);
+    let raw_names = crate::hover::render::param_names(hir, callee);
     let parameters: Vec<ParameterInformation> = param_labels
         .iter()
         .enumerate()

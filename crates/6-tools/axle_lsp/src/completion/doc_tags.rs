@@ -9,20 +9,8 @@ use std::path::Path;
 use tower_lsp::lsp_types::{CompletionItem, CompletionItemKind};
 
 use super::{ranked, CompletionRank};
-use crate::analysis::options_for;
-
-/// Doc-comment tags — kept in step with the grammar's `doc-tags` rule
-/// and the `@param … @return` text the doc renderer recognises.
-const DOC_TAGS: &[(&str, &str)] = &[
-    ("param", "@param <name> <description>"),
-    ("return", "@return <description>"),
-    ("returns", "@returns <description>"),
-    ("throws", "@throws <Type> <when>"),
-    ("deprecated", "@deprecated <reason>"),
-    ("since", "@since <version>"),
-    ("see", "@see <reference>"),
-    ("example", "@example"),
-];
+use crate::hover::doc_tags::DocTag;
+use crate::session::analysis::options_for;
 
 /// The loop hints — read by the parser straight into the loop, so not in
 /// sema's annotation table. Every declaration annotation comes from that
@@ -38,13 +26,13 @@ const LOOP_HINTS: &[(&str, &str)] = &[
 /// Labels carry no `@` (it is already in the buffer before the cursor).
 pub(super) fn at_items(path: Option<&Path>) -> Vec<CompletionItem> {
     let options = options_for(path);
-    let mut out = Vec::with_capacity(DOC_TAGS.len() + LOOP_HINTS.len());
-    for (name, detail) in DOC_TAGS {
+    let mut out = Vec::new();
+    for tag in DocTag::proposed() {
         out.push(ranked(
             CompletionItem {
-                label: (*name).into(),
+                label: tag.name.into(),
                 kind: Some(CompletionItemKind::KEYWORD),
-                detail: Some((*detail).into()),
+                detail: Some(tag.usage.into()),
                 ..Default::default()
             },
             CompletionRank::Keyword,

@@ -20,11 +20,11 @@ types, and no type, scope, overload, ownership or exception decision originates
 here. Two properties make that a mechanism rather than a resolution to be
 honoured by hand.
 
-- **It calls sema.** `analysis.rs` drives `tokenize_recovering` /
+- **It calls sema.** `session/analysis.rs` drives `tokenize_recovering` /
   `parse_recovering` / `analyze_recovering`, so a mid-edit lex, parse or type
   error never blanks navigation: each stage keeps the valid tokens,
   declarations and lowered HIR and reports its errors in its own vector. Every
-  rendered type goes through `axle_sema::pretty` — `render.rs` is the LSP's thin
+  rendered type goes through `axle_hir::pretty` — `hover/render.rs` is the LSP's thin
   entry onto it — so the editor and the compiler spell a type identically.
 - **It reads sema's stamps, not the HIR's shape.** The identifier-only spans
   (`HirCallExpr.callee_span`, `HirStructInit.name_span`,
@@ -49,12 +49,12 @@ instead — the same preset held to the stdlib's annotation vocabulary
 Everything above sema is the server's. A **full-pipeline re-analysis** runs on
 every change — no Salsa-style memoisation — behind a debounce with generation
 and version guards, so a result superseded by a newer edit is dropped before it
-lands (`dispatch.rs`). The unit it analyses is **project-aware**: the active
+lands (`server/dispatch.rs`). The unit it analyses is **project-aware**: the active
 file's import closure, `axle.toml` path dependencies, the active buffer served
 unsaved and siblings read from disk. That unit is assembled by `axle_project`,
 the same L3 crate the CLI uses, so `use crate::…` resolves and navigation
 crosses files with no L4→L4 edge. Per-document state keeps two analysis slots
-(`document.rs`): the current `report`, which carries the recovered HIR even
+(`session/document.rs`): the current `report`, which carries the recovered HIR even
 mid-error, and `last_good_analysis`, the most recent lex-and-parse-clean
 snapshot. Position-sensitive handlers read only the current report; code actions
 and the name-level completion paths fall back to the last good one across a
@@ -77,18 +77,18 @@ whole-document replacement.
 
 - **stdout carries LSP frames and nothing else.** A stray `println!`
   desynchronises the protocol and the editor goes silent. The tracing subscriber
-  writes to stderr (`logging.rs`), but nothing forbids a second writer: the rule
+  writes to stderr (`server/logging.rs`), but nothing forbids a second writer: the rule
   rests on review.
 - **A handler reads an identifier span, never the enclosing expression span.**
   Reading `expr.span` would paint and rename the whole expression. The
   identifier spans exist and are documented, but which one a handler reads is a
   convention of that handler.
 - **The advertised capability set and the documented matrix agree.**
-  `capabilities.rs` is the answer to "is X on?"; [`capabilities.md`](capabilities.md)
+  `server/capabilities.rs` is the answer to "is X on?"; [`capabilities.md`](capabilities.md)
   explains why, and nothing mechanically ties the code to the prose.
 
 An embedded stdlib whose blob is corrupt or whose schema is stale does **not**
-crash the server: `stdlib.rs` degrades to an empty table, sets a flag and tells
+crash the server: `session/stdlib.rs` degrades to an empty table, sets a flag and tells
 the client once, because a server has no command to refuse.
 
 ## Full tree
@@ -104,75 +104,108 @@ subdirectories. One block per crate, in the order the registry declares them.
 
 ```
 src/
-  analysis.rs                                187
-  call_hierarchy.rs                          190
-  capabilities.rs                            107
-  code_actions.rs                            345
-  code_actions_gen.rs                        388
-  code_lens.rs                               245
-  conversions.rs                              57
-  diagnostics.rs                             215
-  dispatch.rs                                134
-  doc_comments.rs                            205
-  document.rs                                150
-  document_link.rs                           109
-  document_symbols.rs                        218
-  folding.rs                                  72
-  goto.rs                                    171
-  highlight.rs                                71
-  hover.rs                                   335
-  hover_docs.rs                              199
-  hover_keyword.rs                           154
-  imports.rs                                  77
-  inlay_hints.rs                             368
-  lib.rs                                      95
-  lints.rs                                   169
-  logging.rs                                  26
-  memory.rs                                  137
-  references.rs                              428
-  rename.rs                                  218
-  render.rs                                  169
-  requests.rs                                434
-  requests_nav.rs                             85
-  selection.rs                                83
-  server.rs                                  440
-  stdlib.rs                                   93
-  type_hierarchy.rs                          186
-  type_nav.rs                                105
-  type_refs.rs                               291
-  workspace_symbols.rs                       143
+  code_actions.rs                             45
+  diagnostics.rs                             212
+  hover.rs                                   326
+  inlay_hints.rs                             360
+  lib.rs                                      79
   bin/                                        22  (1 fichiers)
     axle-lsp.rs                               22
-  code_actions/                              160  (1 fichiers)
-    unused.rs                                160
-  completion/                               1974  (9 fichiers)
-    context.rs                               211
-    doc_tags.rs                               70
+  code_actions/                             1206  (8 fichiers)
+    binding_site.rs                          174
+    diagnostic_code.rs                        49
+    edit.rs                                  109
+    generate.rs                              368
+    local_scope.rs                            39
+    undefined_name.rs                        243
+    unused.rs                                179
+    var_let.rs                                45
+  completion/                               2219  (12 fichiers)
+    context.rs                               249
+    doc_tags.rs                               58
+    enclosing.rs                             114
     import.rs                                242
-    members.rs                               337
-    mod.rs                                   258
-    scope.rs                                 431
+    lexical_state.rs                          45
+    members.rs                               319
+    mod.rs                                   269
+    receiver.rs                              108
+    scope.rs                                 390
     scoped.rs                                163
     snippets.rs                              207
     type_ref.rs                               55
-  hover/                                     214  (2 fichiers)
-    arguments.rs                              84
-    kinds.rs                                 130
-  inlay_hints/                               156  (1 fichiers)
-    anchors.rs                               156
-  semantic_tokens/                          1285  (8 fichiers)
+  diagnostics/                               169  (1 fichiers)
+    lints.rs                                 169
+  formatting/                                519  (6 fichiers)
+    config.rs                                 28
+    edits.rs                                 128
+    handler.rs                               112
+    mod.rs                                    26
+    request.rs                               177
+    run.rs                                    48
+  hover/                                    1107  (7 fichiers)
+    arguments.rs                              85
+    doc_comments.rs                          210
+    doc_tags.rs                              125
+    hover_docs.rs                            227
+    hover_keyword.rs                         150
+    kinds.rs                                 141
+    render.rs                                169
+  inlay_hints/                               162  (1 fichiers)
+    anchors.rs                               162
+  navigation/                               2319  (15 fichiers)
+    call_hierarchy.rs                        177
+    goto.rs                                  152
+    highlight.rs                              73
+    identifier_at.rs                          71
+    mod.rs                                    17
+    name_window.rs                            73
+    ref_target_name.rs                       165
+    reference_collector.rs                   304
+    references.rs                            328
+    rename.rs                                242
+    rename_plan.rs                           205
+    type_hierarchy.rs                        176
+    type_nav.rs                               86
+    type_refs.rs                             199
+    unit_view.rs                              51
+  outline/                                   865  (7 fichiers)
+    code_lens.rs                             227
+    document_link.rs                         109
+    document_symbols.rs                      206
+    folding.rs                                72
+    mod.rs                                     8
+    selection.rs                              89
+    workspace_symbols.rs                     154
+  semantic_tokens/                          1287  (8 fichiers)
     bindings.rs                               77
-    collector.rs                             222
+    collector.rs                             223
     decls.rs                                 319
-    encode.rs                                 78
+    encode.rs                                 80
     exprs.rs                                  55
     legend.rs                                230
-    lexical.rs                               222
+    lexical.rs                               221
     mod.rs                                    82
-  signature_help/                           1104  (4 fichiers)
+  server/                                   1213  (7 fichiers)
+    capabilities.rs                          109
+    dispatch.rs                              149
+    logging.rs                                26
+    mod.rs                                    15
+    requests.rs                              422
+    requests_nav.rs                           86
+    server.rs                                406
+  session/                                   793  (7 fichiers)
+    analysis.rs                              187
+    conversions.rs                           134
+    document.rs                              150
+    imports.rs                                78
+    memory.rs                                142
+    mod.rs                                     9
+    stdlib.rs                                 93
+  signature_help/                           1296  (5 fichiers)
+    call_site.rs                             225
     export.rs                                243
-    lexical.rs                               337
-    mod.rs                                   435
+    lexical.rs                               343
+    mod.rs                                   396
     trait_method.rs                           89
 ```
 
@@ -181,22 +214,22 @@ src/
 ```
 src/
   graph.rs                                   332
-  lib.rs                                      71
+  lib.rs                                      73
   manifest.rs                                449
-  model.rs                                   324
+  model.rs                                   364
   pathutil.rs                                 39
   qualifiers.rs                              150
   unit.rs                                    244
   use_paths.rs                               280
   use_sig.rs                                  53
   version_req.rs                             138
-  ports/                                    1126  (7 fichiers)
+  ports/                                    1180  (7 fichiers)
     audit.rs                                 179
     mod.rs                                    67
     resolve.rs                               167
-    select.rs                                185
+    select.rs                                209
     surface.rs                               260
-    table.rs                                 268
+    table.rs                                 298
     testing.rs                                35  [test]
   workspace/                                 512  (3 fichiers)
     builder.rs                               355
@@ -210,5 +243,5 @@ src/
 |---|---|---|
 | Stdout discipline | Held by review. No rule in `axle_internal_lint` forbids a stdout write from `axle_lsp`. | A rule in `crates/7-dev/axle_internal_lint`, or a watchdog under `tools/watchdogs/`. |
 | Identifier-span choice per handler | A convention of each handler: a handler that reads `expr.span` compiles and paints the whole expression. | An `axle_internal_lint` rule over the span fields the handlers read. |
-| Capability set and matrix agreement | Not tied mechanically: `capabilities.rs` and `capabilities.md` are maintained separately. | A `axle_doccheck` entry that compares the two. |
-| Persistent `workspace/symbol` index | Not built. Only open project units are searched. | `crates/6-tools/axle_lsp/src/workspace_symbols.rs`, with a file index in `axle_project`. |
+| Capability set and matrix agreement | Not tied mechanically: `server/capabilities.rs` and `capabilities.md` are maintained separately. | A `axle_doccheck` entry that compares the two. |
+| Persistent `workspace/symbol` index | Not built. Only open project units are searched. | `crates/6-tools/axle_lsp/src/outline/workspace_symbols.rs`, with a file index in `axle_project`. |

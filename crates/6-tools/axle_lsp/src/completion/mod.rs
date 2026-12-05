@@ -1,6 +1,6 @@
 //! `textDocument/completion` — context-aware completion.
 //!
-//! [`detect_context`](context::detect_context) classifies what the cursor
+//! [`CompletionContext::detect`] classifies what the cursor
 //! sits in (member access, scoped path, `use` path, type position, `new`,
 //! bare identifier) from a lightweight rope scan, and each context is
 //! served by a focused submodule:
@@ -16,17 +16,23 @@
 
 mod context;
 mod doc_tags;
+mod enclosing;
 mod import;
+mod lexical_state;
 mod members;
+mod receiver;
 mod scope;
 mod scoped;
 mod snippets;
 mod type_ref;
 
-/// Receiver-type resolution by name, shared with signature help's lexical
-/// method path (`receiver.method(`). Re-exported so it reads as one
-/// resolution rule, not two copies.
-pub(crate) use members::resolve_receiver_type_by_name;
+/// How far an analysis' function extents can be believed, shared with
+/// signature help's lexical receiver path.
+pub(crate) use enclosing::ExtentTrust;
+/// Receiver-type resolution by name ([`ReceiverSite::declared_type_of`]),
+/// shared with signature help's lexical method path (`receiver.method(`).
+/// Re-exported so it reads as one resolution rule, not two copies.
+pub(crate) use receiver::ReceiverSite;
 /// The stdlib static-method export lookup and the `HirTypeRef` renderer,
 /// shared with signature help so a stdlib static's popup is rendered from
 /// the same export surface completion proposes — one resolution, one
@@ -41,11 +47,12 @@ use tower_lsp::lsp_types::{
     MarkupContent, MarkupKind, Position,
 };
 
-use crate::analysis::Analysis;
-use crate::conversions::position_to_offset;
-use crate::document::Document;
-use crate::stdlib::stdlib;
-use crate::{doc_comments, render};
+use crate::hover::doc_comments;
+use crate::hover::render;
+use crate::session::analysis::Analysis;
+use crate::session::conversions::position_to_offset;
+use crate::session::document::Document;
+use crate::session::stdlib::stdlib;
 use context::CompletionContext;
 
 /// Compute the completion items for the cursor at `pos` in `doc`.
@@ -56,7 +63,7 @@ use context::CompletionContext;
 /// snippet only when it's set.
 pub fn items(doc: &Document, pos: Position, snippets: bool) -> Vec<CompletionItem> {
     let offset = position_to_offset(&doc.rope, pos);
-    match context::detect_context(&doc.rope, pos) {
+    match CompletionContext::detect(&doc.rope, pos) {
         CompletionContext::InString | CompletionContext::InComment => Vec::new(),
         CompletionContext::AfterDot { receiver_end } => {
             members::member_items(doc, receiver_end, snippets)
@@ -239,21 +246,25 @@ pub(super) fn dedup_by_label(items: Vec<CompletionItem>) -> Vec<CompletionItem> 
         .collect()
 }
 
-/// The best single analysis to read symbol *names* from — the current one,
-/// else the last good — projected from [`Document::name_analyses`]. Names
-/// stay valid across a broken edit even though byte offsets don't.
-pub(super) fn names_analysis(doc: &Document) -> Option<&Analysis> {
-    let analyses = doc.name_analyses();
-    analyses.first().map(|&(analysis, _)| analysis)
-}
+impl Document {
+    /// The best single analysis to read symbol *names* from — the current one,
+    /// else the last good — projected from [`Document::name_analyses`]. Names
+    /// stay valid across a broken edit even though byte offsets don't.
+    pub(super) fn names_analysis(&self) -> Option<&Analysis> {
+        let analyses = self.name_analyses();
+        analyses.first().map(|&(analysis, _)| analysis)
+    }
 
-/// The analysis whose byte offsets match the current rope, with its source
-/// id — the offset-sensitive policy, projected from
-/// [`Document::current_analysis`]. Required for any query that maps a byte
-/// offset to a node (scope of locals, receiver resolution).
-pub(super) fn current_analysis(doc: &Document) -> Option<(&Analysis, axle_diagnostics::SourceId)> {
-    doc.current_analysis()
-        .map(|(report, analysis)| (analysis, report.source_id))
+    /// The analysis whose byte offsets match the current rope, with its source
+    /// id — the offset-sensitive policy, projected from
+    /// [`Document::current_analysis`]. Required for any query that maps a byte
+    /// offset to a node (scope of locals, receiver resolution).
+    pub(super) fn current_analysis_with_source(
+        &self,
+    ) -> Option<(&Analysis, axle_diagnostics::SourceId)> {
+        self.current_analysis()
+            .map(|(report, analysis)| (analysis, report.source_id))
+    }
 }
 
 #[cfg(test)]

@@ -8,7 +8,11 @@
 //! its resolution to a `HirFunction` — byte offsets taken from the rope so
 //! the result stays accurate even when the HIR's own offsets are stale.
 
+use axle_diagnostics::SourceId;
 use axle_hir::{HirFunction, HirProgram, HirTypeDef, TypeId};
+use axle_lexer::{innermost_open_before, tokenize_recovering, BracketFamily};
+
+use crate::completion::ReceiverSite;
 
 /// A callee read lexically from the text before an open `(`.
 pub(super) enum LexCallee {
@@ -21,46 +25,47 @@ pub(super) enum LexCallee {
     Scoped { namespace: String, name: String },
 }
 
+impl LexCallee {
+    /// Resolve this callee against `hir`, returning the `HirFunction` and
+    /// whether it came through the method path (which can carry `@param`
+    /// docs).
+    pub(super) fn resolve<'a>(
+        &self,
+        hir: &'a HirProgram,
+        site: ReceiverSite,
+    ) -> Option<(&'a HirFunction, bool)> {
+        match self {
+            Self::Free { name, is_ctor } => {
+                resolve_callee_by_name(hir, name, *is_ctor).map(|f| (f, false))
+            }
+            Self::Method { receiver, method } => {
+                resolve_method_callee(hir, receiver, method, site).map(|f| (f, true))
+            }
+            // A static callee resolves by namespace + name; like the free path
+            // its offsets are treated as stale mid-edit, so no per-parameter doc.
+            Self::Scoped { namespace, name } => {
+                resolve_scoped_callee(hir, namespace, name).map(|f| (f, false))
+            }
+        }
+    }
+}
+
 /// Byte offset of the innermost still-open `(` enclosing the cursor — the
-/// open paren of a call the parser couldn't complete. Scans the rope
-/// prefix forward tracking a bracket stack and skipping string / char
-/// literals, then returns the topmost unmatched `(`, looking past an inner
-/// unmatched `[` / `{` (an array literal or block inside the argument).
-/// `None` when no `(` encloses the cursor.
+/// open paren of a call the parser couldn't complete. Reads the lexer's
+/// tokens of the rope prefix through the lexer's bracket matcher, so a bracket
+/// inside a comment, a string or a char literal is never seen, a closer of the
+/// wrong family (`f(a]`) closes nothing, and an inner unmatched `[` / `{` (an
+/// array literal or block inside the argument) is looked past. `None` when no
+/// `(` encloses the cursor.
 pub(super) fn innermost_open_paren(rope: &ropey::Rope, cursor: u32) -> Option<u32> {
     let end = (cursor as usize).min(rope.len_bytes());
     if end == 0 {
         return None;
     }
-    let text = rope.byte_slice(0..end).to_string();
-    let mut stack: Vec<(usize, char)> = Vec::new();
-    let mut in_str: Option<char> = None;
-    let mut escaped = false;
-    for (i, c) in text.char_indices() {
-        if let Some(quote) = in_str {
-            if escaped {
-                escaped = false;
-            } else if c == '\\' {
-                escaped = true;
-            } else if c == quote {
-                in_str = None;
-            }
-            continue;
-        }
-        match c {
-            '"' | '\'' => in_str = Some(c),
-            '(' | '[' | '{' => stack.push((i, c)),
-            ')' | ']' | '}' => {
-                stack.pop();
-            }
-            _ => {}
-        }
-    }
-    stack
-        .iter()
-        .rev()
-        .find(|(_, c)| *c == '(')
-        .and_then(|(i, _)| u32::try_from(*i).ok())
+    let text = rope.get_byte_slice(0..end)?.to_string();
+    let (tokens, _) = tokenize_recovering(&text, SourceId::ANONYMOUS);
+    let open = innermost_open_before(&tokens, tokens.len(), BracketFamily::Paren)?;
+    tokens.get(open).map(|opener| opener.span.start())
 }
 
 /// Read the callee sitting immediately before the open paren at `paren`.
@@ -211,7 +216,7 @@ fn rope_prefix(rope: &ropey::Rope, end: u32) -> Option<String> {
 /// resolves to a top-level [`axle_hir::HirFunctionKind::Free`] function —
 /// never a method body that merely shares the name, so the rendered
 /// signature can't misattribute a `self`-taking method to a free call.
-pub(super) fn resolve_callee_by_name<'a>(
+fn resolve_callee_by_name<'a>(
     hir: &'a HirProgram,
     name: &str,
     is_ctor: bool,
@@ -232,12 +237,13 @@ pub(super) fn resolve_callee_by_name<'a>(
 /// instance method named `method` is found on the class or an inherited
 /// base / trait. `None` when the receiver type or the method can't be
 /// resolved — the help is declined rather than guessing a wrong overload.
-pub(super) fn resolve_method_callee<'a>(
+fn resolve_method_callee<'a>(
     hir: &'a HirProgram,
     receiver: &str,
     method: &str,
+    site: ReceiverSite,
 ) -> Option<&'a HirFunction> {
-    let ty = crate::completion::resolve_receiver_type_by_name(hir, receiver)?;
+    let ty = site.declared_type_of(hir, receiver)?;
     let id = ty.peel_class_id()?;
     find_instance_method(hir, id, method, 0)
 }
@@ -249,7 +255,7 @@ pub(super) fn resolve_method_callee<'a>(
 /// the namespace isn't a user class or it exposes no such static — a
 /// stdlib-namespace static (`Console::log`) has no `HirFunction` body, so
 /// it is declined rather than guessing.
-pub(super) fn resolve_scoped_callee<'a>(
+fn resolve_scoped_callee<'a>(
     hir: &'a HirProgram,
     namespace: &str,
     name: &str,

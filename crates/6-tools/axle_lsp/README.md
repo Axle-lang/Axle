@@ -26,22 +26,27 @@ deliberately not planned. It is the only copy: a second table here would be a
 second thing to keep true, and the one that was here had drifted into calling
 implemented features "planned".
 
-What the server advertises is `capabilities.rs`, and that file is the answer to
-"is X on?" — the matrix explains *why*.
+What the server advertises is `server/capabilities.rs`, and that file is the
+answer to "is X on?" — the matrix explains *why*.
 
 ## What is here
 
-`bin/axle-lsp.rs` is the stdio entry point and `server.rs` the dispatch.
-`document.rs` holds per-file state — a rope, the current analysis, and the last
-one that succeeded — and `analysis.rs` drives sema and caches the result.
-`conversions.rs` is the one place a `Span` becomes an LSP `Range`.
+`bin/axle-lsp.rs` is the stdio entry point. Four folders carry the shared
+machinery:
 
-Everything else is one module per request family: hover and its doc-comment
-rendering, goto and the type/declaration navigations, references, rename,
-completion, signature help, code actions and code lenses, document and workspace
-symbols, semantic tokens, inlay hints, folding and selection ranges, document
-highlight, document links, and the call and type hierarchies. `stdlib.rs` loads
-the metadata blob once, `logging.rs` sends tracing to stderr.
+| Folder | Holds |
+|---|---|
+| `server/` | `server.rs` the dispatch, `requests.rs` / `requests_nav.rs` the handler bodies, `dispatch.rs` the re-analysis machinery, `capabilities.rs`, `logging.rs` (tracing to stderr) |
+| `session/` | `document.rs` per-file state — a rope, the current analysis, and the last one that succeeded; `analysis.rs` drives sema and caches the result; `conversions.rs` the one place a `Span` becomes an LSP `Range`; `imports.rs`, `memory.rs`; `stdlib.rs` loads the metadata blob once |
+| `navigation/` | goto, references, rename (and its edit plan), document highlight, type navigation, the call and type hierarchies |
+| `outline/` | document and workspace symbols, folding and selection ranges, document links, code lenses |
+
+The remaining request families keep their own folder or module root: `hover`
+(with its doc-comment recovery, keyword docs and type rendering), `completion`,
+`signature_help`, `code_actions` (with the generative actions in `generate.rs`),
+`diagnostics` (with `lints.rs`), `semantic_tokens`, `inlay_hints` and
+`formatting`. `lib.rs` re-exports every public module at the crate root, so the
+folders are an internal grouping and not part of the public path.
 
 ## Invariants
 
@@ -57,7 +62,7 @@ the metadata blob once, `logging.rs` sends tracing to stderr.
   language server for the rest of the session.
 - **No `axle_codegen`.** The LSP never lowers to LLVM, and the dependency graph
   is what keeps it that way. `axle_runtime` it does take, for one constant: the
-  runtime metadata blob the stdlib surface is read from (`stdlib.rs`). A data
+  runtime metadata blob the stdlib surface is read from (`session/stdlib.rs`). A data
   table, not the emitter.
 
 ## Run

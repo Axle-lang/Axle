@@ -11,10 +11,10 @@ use tower_lsp::lsp_types::{CompletionItem, CompletionItemKind};
 use axle_hir::stdlib_metadata::{HirFunctionExport, HirModuleExport, Visibility};
 use axle_hir::{naming, HirTypeDef};
 
-use crate::completion::{apply_call_snippet, names_analysis, smethod_data};
-use crate::document::Document;
-use crate::render;
-use crate::stdlib::stdlib;
+use crate::completion::{apply_call_snippet, smethod_data};
+use crate::hover::render;
+use crate::session::document::Document;
+use crate::session::stdlib::stdlib;
 
 /// `Namespace::|` completion. A `::` path names a *type-level* scope, so
 /// the only members it can reach are an enum's variants or a class's
@@ -28,7 +28,7 @@ pub(super) fn scoped_items(
     let mut out = Vec::new();
     // Look types up by name only (no offsets), so the last good analysis is
     // enough: `Class::|` static completion survives a mid-edit parse error.
-    if let Some(analysis) = names_analysis(doc) {
+    if let Some(analysis) = doc.names_analysis() {
         let hir = &analysis.hir;
         for (_, def) in &hir.types {
             match def {

@@ -73,7 +73,7 @@ per-document `Document` so handlers query the cache instead of
 re-running sema per request.
 
 Both producers populate `analysis` unconditionally (`analyze_once` and
-`analyze_project` in `analysis.rs`), including on recovering lowering; a
+`analyze_project` in `session/analysis.rs`), including on recovering lowering; a
 document with no analysis at all carries `Document::report == None`, not an
 `AnalysisReport` whose `analysis` is `None`. The `Option` survives for the
 brief window before the first analysis lands at `didOpen`, when every
@@ -107,7 +107,7 @@ node recovery dropped returns empty.
 ## Sema configuration
 
 Every document is analysed with `AnalyzeOptions::for_lsp(stdlib())`
-(`analysis.rs`, `options_for`), the single source of truth for the preset.
+(`session/analysis.rs`, `options_for`), the single source of truth for the preset.
 It is defined in `hir_builder/api.rs` as
 `with_stdlib(meta).with_trivial_inlining(TrivialInlining::Disabled).with_entry_point(EntryPoint::Optional)`.
 A document inside the stdlib crate this server was built from
@@ -146,15 +146,21 @@ buffer is served unsaved; siblings are read from disk and refreshed on
 
 ## Server architecture
 
-`server.rs` owns the `tower_lsp::LanguageServer` impl and the
-document store; `capabilities.rs` declares the advertised capability
-set in one place; `dispatch.rs` carries the re-analysis machinery.
+`server/server.rs` owns the `tower_lsp::LanguageServer` impl and the
+document store; `server/capabilities.rs` declares the advertised capability
+set in one place; `server/dispatch.rs` carries the re-analysis machinery.
 `didOpen` and `didSave` re-analyse **immediately**
 (`Settle::Immediate`; a save, or a watched `.axle` file changing on disk,
 also refreshes every other open document so cross-file edits propagate), `didChange` is debounced per URI
 (`Settle::Debounced`) and runs on a rope snapshot in a
 `tokio::task::spawn_blocking` task, off the server's async reactor. Generation + version guards drop a stale re-analysis result
-when a newer edit superseded it.
+when a newer edit superseded it. A document whose URI is not a `file:` path (an
+untitled buffer) is analysed alone, never against a project: a relative path made
+from the URI would resolve against the server's working directory.
+
+Formatting (`formatting/`) follows the same discipline: the handler copies a
+snapshot out of the document store, formats on a blocking thread with no lock
+held, and fails the request with `ContentModified` if the document moved on.
 
 ## What's planned (not implemented)
 
@@ -188,6 +194,6 @@ also used by `axle_cli`. No direct dep on `axle_codegen`; it does depend on
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| Incremental, memoised re-analysis (a Salsa-style layer) | Not built. Each re-analysis runs the full pipeline on a rope snapshot, so its cost grows with the project unit. | `analysis.rs` and the document store in `dispatch.rs`. |
+| Incremental, memoised re-analysis (a Salsa-style layer) | Not built. Each re-analysis runs the full pipeline on a rope snapshot, so its cost grows with the project unit. | `session/analysis.rs` and the document store in `server/dispatch.rs`. |
 | `textDocument/semanticTokens/full/delta` | Not built. The full token vector is always sent. | `semantic_tokens/`. |
 

@@ -47,6 +47,19 @@ fn hover_on_null_coalesce_operator_explains_it() {
     );
 }
 
+/// A keyword spelled inside a block comment that spans lines is comment text:
+/// lexing the cursor's line alone would read it as the keyword.
+#[test]
+fn hover_on_a_keyword_inside_a_multiline_block_comment_is_none() {
+    let src = "/* first line\n   defer second line\n*/\nfn main() : void { }";
+    let doc = doc_with(src);
+    let col = "   defer".find("defer").unwrap() as u32 + 1;
+    assert!(
+        hover_text(&doc, Position::new(1, col)).is_none(),
+        "a comment word must not produce a keyword hover"
+    );
+}
+
 #[test]
 fn hover_on_plain_whitespace_is_none() {
     let src = "fn main() : void { }";

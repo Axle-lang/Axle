@@ -43,12 +43,13 @@ use axle_hir::{
     TypeId,
 };
 
-use crate::conversions::{self, to_tower_range};
-use crate::document::Document;
-use crate::{render, signature_help};
+use crate::hover::render;
+use crate::session::conversions;
+use crate::session::document::Document;
+use crate::signature_help;
 
 mod anchors;
-use anchors::{build_hint, lambda_param_region, name_end_anchor, starts_with_paren};
+use anchors::{lambda_param_region, name_end_anchor, position_at, starts_with_paren};
 
 pub fn hints_in_range(doc: &Document, range: Range) -> Vec<InlayHint> {
     let Some(report) = &doc.report else {
@@ -133,7 +134,7 @@ impl<'a> HirVisit for Collector<'a> {
             {
                 return;
             }
-            if let Some(hint) = build_hint(s.span, decl, self.rope, self.source_map, self.hir) {
+            if let Some(hint) = self.declaration_hint(s.span, decl) {
                 self.hints.push(hint);
             }
         }
@@ -169,7 +170,7 @@ impl<'a> Collector<'a> {
     /// or instance-method call. A `Method` call prepends the receiver into
     /// `args[0]` (the way sema builds it, mirroring the synthetic `self`
     /// at `params[0]`), so the user arguments start one slot later — the
-    /// `arg_offset` skips that receiver while [`crate::render::param_names`]
+    /// `arg_offset` skips that receiver while [`crate::hover::render::param_names`]
     /// already drops `self`, keeping argument i aligned with parameter i.
     /// Constructor / trait / builtin / vector / lambda / import targets
     /// carry ambiguous indices or no single resolvable callee, so they are
@@ -326,14 +327,10 @@ impl<'a> Collector<'a> {
     /// name. `None` when the anchor byte can't be mapped to an LSP
     /// position.
     fn lambda_type_hint(&self, param: &HirParameter, anchor_byte: u32) -> Option<InlayHint> {
-        let anchor = Span::with_source(self.source, anchor_byte, anchor_byte);
-        let range_start = to_tower_range(self.source_map.span_to_lsp_range(anchor)?).start;
+        let position = position_at(self.source_map, self.source, anchor_byte)?;
         let ty_str = render::render_type(self.hir, &param.ty);
         Some(InlayHint {
-            position: Position {
-                line: range_start.line,
-                character: range_start.character,
-            },
+            position,
             label: InlayHintLabel::String(format!(": {}", ty_str)),
             kind: Some(InlayHintKind::TYPE),
             text_edits: None,
@@ -348,14 +345,9 @@ impl<'a> Collector<'a> {
     /// on the right so it reads `name: value`. `None` when the argument
     /// span can't be mapped to an LSP position.
     fn param_hint(&self, name: &str, arg_span: Span) -> Option<InlayHint> {
-        let start = arg_span.start();
-        let anchor = Span::with_source(arg_span.source(), start, start);
-        let range_start = to_tower_range(self.source_map.span_to_lsp_range(anchor)?).start;
+        let position = position_at(self.source_map, arg_span.source(), arg_span.start())?;
         Some(InlayHint {
-            position: Position {
-                line: range_start.line,
-                character: range_start.character,
-            },
+            position,
             label: InlayHintLabel::String(format!("{}:", name)),
             kind: Some(InlayHintKind::PARAMETER),
             text_edits: None,

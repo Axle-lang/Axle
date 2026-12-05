@@ -1,8 +1,8 @@
-# Editor lints — `lints.rs`
+# Editor lints — `diagnostics/lints.rs`
 
 **What it is.** Two warnings the editor shows that the compiler itself does not emit: an unused binding and a `var` nothing reassigns. **Why it matters.** They are cheap to see while typing and each has a quick fix. **How to use it.** Read the algorithm to see which fact each lint trusts.
 
-The compiler returns only hard errors: every sema diagnostic is an `error`, and the `warning` and `note` severities are not used. The LSP therefore computes these two lints itself, from the HIR, in `crates/6-tools/axle_lsp/src/lints.rs`. They are appended to the published diagnostics for the active file only. In a multi-file unit, sibling files are not linted.
+The compiler returns only hard errors: every sema diagnostic is an `error`, and the `warning` and `note` severities are not used. The LSP therefore computes these two lints itself, from the HIR, in `crates/6-tools/axle_lsp/src/diagnostics/lints.rs`. They are appended to the published diagnostics for the active file only. In a multi-file unit, sibling files are not linted.
 
 ## Request flow
 
@@ -59,9 +59,9 @@ Three kinds of name are exempt from the unused check, through `skip_name`: a bin
 
 | Diagnostic | Fix | Where |
 |---|---|---|
-| `axle.unused` (local) | **Prefix with `_`**, a zero-width insert at the name. **Remove unused `<name>`**, which deletes the whole `let … ;` statement. | `code_actions/unused.rs` |
+| `axle.unused` (local) | **Prefix with `_`**, a zero-width insert at the identifier (read from the lexer's tokens over the diagnostic range, never at the statement start). **Remove unused `<name>`**, which deletes the whole `let … ;` statement; when the initialiser can have an effect (anything but a literal or a plain read) the statement is replaced by the initialiser alone and the title says so. | `code_actions/unused.rs`, `code_actions/binding_site.rs` |
 | `axle.unused` (parameter) | **Prefix with `_`** only. | `code_actions/unused.rs` |
-| `axle.unused-var` | **Make it a `let`**: the text from `var` up to the name is replaced by `let `. | `code_actions.rs`, `var_to_let_action` |
+| `axle.unused-var` | **Make it a `let`**: the text from `var` up to the name is replaced by `let `. | `code_actions/var_let.rs` |
 
 Removing a parameter would change the function's signature, so no removal is offered for one.
 

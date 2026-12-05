@@ -18,6 +18,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use axle_common::limits;
 use axle_diagnostics::{SourceId, Span};
 use axle_hir::{HirProgram, HirTypeDef};
 use axle_lexer::token::primitive_ty;
@@ -25,11 +26,7 @@ use axle_lexer::{tokenize_recovering, Token};
 
 use super::collector::TokenCollector;
 use super::legend::{Mod, Tok};
-use crate::type_refs;
-
-/// Lane counts a SIMD sugar spelling (`i32x4`) may carry: the vector widths
-/// the parser accepts, so a typo like `i32x5` stays an ordinary name.
-const SIMD_LANE_COUNTS: [u32; 6] = [2, 4, 8, 16, 32, 64];
+use crate::navigation::type_refs;
 
 /// Primitive spellings that name no vector lane.
 const NON_LANE_PRIMITIVES: [&str; 3] = [
@@ -148,7 +145,9 @@ fn keyword_kind(token: &Token) -> Option<(Tok, u32)> {
 }
 
 /// `true` for `<scalar>x<lanes>` spelling a SIMD vector type — the shape the
-/// parser decodes in type position.
+/// parser decodes in type position, with the lane counts it accepts
+/// ([`limits::SIMD_SURFACE_LANE_COUNTS`]), so a typo like `i32x5` stays an
+/// ordinary name.
 fn is_simd_sugar(word: &str) -> bool {
     let Some((lane, lanes)) = word.split_once('x') else {
         return false;
@@ -156,7 +155,7 @@ fn is_simd_sugar(word: &str) -> bool {
     let is_scalar = primitive_ty::ALL.contains(&lane) && !NON_LANE_PRIMITIVES.contains(&lane);
     let has_valid_width = lanes
         .parse::<u32>()
-        .is_ok_and(|n| SIMD_LANE_COUNTS.contains(&n));
+        .is_ok_and(|n| limits::SIMD_SURFACE_LANE_COUNTS.contains(&n));
     is_scalar && has_valid_width
 }
 

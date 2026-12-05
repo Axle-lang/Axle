@@ -14,9 +14,9 @@ use axle_project::layout;
 
 use super::type_ref::format_type_ref;
 use super::{class_data, fn_data, ranked, type_data, CompletionRank};
-use crate::document::Document;
-use crate::imports::module_use_path;
-use crate::stdlib::stdlib;
+use crate::session::document::Document;
+use crate::session::imports::module_use_path;
+use crate::session::stdlib::stdlib;
 
 /// Import completion entry: stdlib paths first, then the project's local
 /// modules when the active document has a filesystem path.

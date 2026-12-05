@@ -3,9 +3,9 @@
 **What it is.** The list of LSP requests the server answers, with the status of each. **Why it matters.** An editor feature either works, works partly, or is absent, and the matrix says which. **How to use it.** Find the method, read its status and notes, then follow the link to the page that owns the handler.
 
 State of every protocol method `axle_lsp` advertises (or could). The
-advertised set is declared in one place — `capabilities.rs`
-(`server_capabilities()`); `server.rs` routes each request to its serving
-module, and `dispatch.rs` carries the re-analysis machinery.
+advertised set is declared in one place — `server/capabilities.rs`
+(`server_capabilities()`); `server/server.rs` routes each request to its serving
+module, and `server/dispatch.rs` carries the re-analysis machinery.
 "Implemented" means the feature ships and the handler covers the
 common cases listed; "Partial" means the handler ships but caveats
 apply; "Planned" means the method will land but has no implementation; "Not planned"
@@ -43,17 +43,17 @@ means it has no use case.
 | `textDocument/hover` | Implemented | Expression hover + declaration-identifier hover. Renders the type via the `render::render_type` SSOT, appends the symbol's doc comment (user + stdlib) and, for locals/params, a memory-behaviour block read off sema's stamps. See [`hover.md`](hover.md). |
 | `textDocument/definition` | Partial | Locals, parameters, free-function calls, fields, struct literals, scoped paths, casts (`as Type`) and `is` type-checks land. Methods resolve via `HirCallTarget::Method` to the owning class. Type targets land on the declaration head via `HirProgram::type_def_span` (so member-less types are reachable too). **Cross-file** targets resolve: the target URI comes from the span's source in the project-unit source map. Lambda captures are not covered. |
 | `textDocument/declaration` | Implemented | Aliased to `definition` — Axle has no header/impl split, so a declaration and a definition are the same site. |
-| `textDocument/typeDefinition` | Implemented (`type_nav.rs`) | Expression / binding under the cursor → its type's declaration head (`type_def_span`). |
-| `textDocument/implementation` | Implemented (`type_nav.rs`) | `trait I` → its implementing classes. |
-| `textDocument/references` | Partial | Locals, parameters, free functions, and **user types** (class / struct / trait / enum — the declaration head plus every `new T()` / `T { … }` / `x as T` / `x is T` / `T::Variant` / `: T` occurrence, collected by `type_refs.rs`), **across project files** (each result's URI resolves from its span's source). Methods and fields are not covered. |
-| `textDocument/documentHighlight` | Implemented (`highlight.rs`) | Single-file occurrences of the binding under the cursor. A local / parameter binding is reported `WRITE`, its uses `READ`; a function header is `TEXT`. (Bare-local assignment writes can't be split out — `HirLValue` carries no source span — so they read as `READ`.) |
+| `textDocument/typeDefinition` | Implemented (`navigation/type_nav.rs`) | Expression / binding under the cursor → its type's declaration head (`type_def_span`). |
+| `textDocument/implementation` | Implemented (`navigation/type_nav.rs`) | `trait I` → its implementing classes, structs and enums (`implements` lists included). A generic instantiation is not listed: its template already is, so one declaration site counts once (code lens and subtypes read the same relation). |
+| `textDocument/references` | Partial | Locals, parameters, functions, methods, fields, and **user types** (class / struct / trait / enum — the declaration head plus every `new T()` / `T { … }` / `x as T` / `x is T` / `T::Variant` / `: T` occurrence, collected by `type_refs.rs`), **across project files** (each result's URI resolves from its span's source). Uses reached: calls, a function used as a value, a struct-literal field label, and a binding captured by a lambda (read back through the closure's capture list). A call through a trait-typed receiver resolves to the trait, not the method. |
+| `textDocument/documentHighlight` | Implemented (`navigation/highlight.rs`) | Single-file occurrences of the binding under the cursor. A local / parameter binding is reported `WRITE`, its uses `READ`; a function header is `TEXT`. (Bare-local assignment writes can't be split out — `HirLValue` carries no source span — so they read as `READ`.) |
 
 ## Symbols + outline
 
 | Method | Status | Notes |
 |---|---|---|
 | `textDocument/documentSymbol` | Implemented | Classes / structs / enums / traits nest their children. The type's range + selection range come from `HirProgram::type_def_span` (the declaration head), so **member-less types appear in the outline too**; each child uses its own span. Alias types are omitted from the outline. Generic instantiations (the records the compiler makes per argument list) are skipped, and a function appears once even though its instances share its span. |
-| `workspace/symbol` | Partial | Case-insensitive substring match, capped at 200 results. Because each document is analysed as its whole project unit, results span the project's files once any of them is open. Files belonging to no open project are not indexed (needs a persistent index). Generic instantiations are skipped, and a function is listed once per name and place. |
+| `workspace/symbol` | Partial | Case-insensitive substring match, capped at 200 results. Because each document is analysed as its whole project unit, results span the project's files once any of them is open; a symbol is listed once however many open documents of the unit carry it (the dedup spans the whole search, keyed on name and declaration site). Files belonging to no open project are not indexed (needs a persistent index). Generic instantiations are skipped, and a function is listed once per name and place. |
 
 ## Editing
 
@@ -61,13 +61,14 @@ means it has no use case.
 |---|---|---|
 | `textDocument/completion` | Implemented (context-aware) | 9 contexts: AfterDot, AfterScope, InImport, AfterColon, AfterNew, BareIdent, AfterAt (a doc-comment tag, or a declaration annotation from the document's own vocabulary), InString, InComment. See [`completion.md`](completion.md). |
 | `completionItem/resolve` | Implemented | Advertised (`resolve_provider: true`). The initial list ships a compact `data` descriptor per item; the stdlib doc text is fetched lazily in `resolve` so a large prelude doesn't pay the doc-render cost up front. |
-| `textDocument/signatureHelp` | Implemented | Locates the enclosing call (receiver-offset aware for method calls) and renders its signature via the shared `render::param_labels`. `active_parameter` counts the top-level commas in the rope between `(` and the cursor. |
-| `textDocument/codeAction` | Partial | Quick-fixes: `E0002` (undefined variable) "did you mean" via Levenshtein over in-scope symbols, stdlib auto-import (`use std::…` insertion), the drop-the-`mut` edit for the unused-`mut` lint, the `_`-prefix and remove-declaration edits for the unused-binding lint (`code_actions/unused.rs`), and generative actions offered from the cursor rather than from a diagnostic (`code_actions_gen.rs`): fill a call's missing arguments, generate a constructor for a class or struct with fields and no constructor, and stub a trait's missing methods. The offending name is read from the diagnostic's structured `SemanticErrorData` payload, falling back to parsing the message text. Other codes (`E0014` undefined type, `E0015` method not found, `E0016` field not found) have no fix. Reads `Document::name_analyses()` — the current analysis, then the last good one — so fixes stay live mid-edit. |
+| `textDocument/signatureHelp` | Implemented | Locates the enclosing call (receiver-offset aware for method calls) and renders its signature via the shared `render::param_labels`. `active_parameter` counts the top-level comma tokens (lexer tokens, so commas in strings, comments and nested calls are ignored; a type-argument list such as `g<A, B>(x)` is skipped whole, recognised as an identifier followed by a `<` that a balanced closer closes over type-shaped tokens only, the closer being followed by what can follow a type: `(`, `)`, `,`, `::`, `{` or `[`, so `a < b, c > d` stays two comparisons; the lexer's glued `>>` and `>>>` close two and three levels, and one reaching past the list's depth is a shift) between the call's own `(` and the cursor; hover and signature help share one `UserArgIndex` door that skips the method receiver at `args[0]`. |
+| `textDocument/codeAction` | Partial | Quick-fixes: `E0002` (undefined variable) "did you mean" via Levenshtein over in-scope symbols (a local counts only while the block that declares it is still open at the diagnostic, `code_actions/local_scope.rs`), stdlib auto-import (`use std::…` insertion), the drop-the-`mut` edit for the unused-`mut` lint, the `_`-prefix and remove-declaration edits for the unused-binding lint (`code_actions/unused.rs`), and generative actions offered from the cursor rather than from a diagnostic (`code_actions/generate.rs`): fill a call's missing arguments, generate a constructor for a class or struct with fields and no constructor, and stub a trait's missing methods. The offending name is read from the diagnostic's structured `SemanticErrorData` payload, falling back to parsing the message text. Other codes (`E0014` undefined type, `E0015` method not found, `E0016` field not found) have no fix. Reads `Document::name_analyses()` — the current analysis, then the last good one — so fixes stay live mid-edit. |
 | `codeAction/resolve` | Not planned | Actions ship fully resolved. |
-| `textDocument/rename` | Partial | Locals, parameters, free functions, and **user types** (class / struct / trait / enum — the rename rewrites the declaration head and every `new T()` / `T { … }` / `x as T` / `x is T` / `T::Variant` / `: T` use, with the synthetic `T::__ctor` key remapped); the `WorkspaceEdit` groups edits **per URI**, so a project-wide rename touches every file that references the symbol. Methods and fields are refused with a structured error. |
-| `textDocument/prepareRename` | Implemented | `rename::prepare` returns `RangeWithPlaceholder` from `word_at_offset` over the rope, so the client validates the target before prompting. |
-| `textDocument/formatting` | Implemented | Full-document formatting via `axle_fmt` (`requests::on_formatting`), configured from the project's `axle.toml` `[fmt]` section (`server::fmt_config_for`). |
-| `textDocument/rangeFormatting` / `onTypeFormatting` | Not planned | The formatter reflows whole declarations; partial-range / on-type formatting isn't wired. |
+| `textDocument/rename` | Partial | Locals, parameters, free functions, and **user types** (class / struct / trait / enum — the rename rewrites the declaration head and every `new T()` / `T { … }` / `x as T` / `x is T` / `T::Variant` / `: T` use, with the synthetic `T::__ctor` key remapped); the `WorkspaceEdit` groups edits **per URI**, so a project-wide rename touches every file that references the symbol. Methods and fields are renamed too; only stdlib- or generated-origin targets are refused. See [Rename guards](#rename-guards). |
+| `textDocument/prepareRename` | Implemented | `rename::prepare` returns `RangeWithPlaceholder` for the identifier token under the cursor (`navigation/identifier_at.rs`), so the client validates the target before prompting; a comment, a string or a keyword offers nothing. |
+| `textDocument/formatting` | Implemented | `formatting/` runs `axle_fmt` on a blocking thread over a snapshot and answers with **minimal edits** (one per changed hunk, via `axle_fmt::line_diff`), never a whole-document replace. Config comes from the project's `axle.toml` `[fmt]` section; a buffer with no file behind it takes the defaults plus the client's `tab_size` / `insert_spaces`. A refusal (unparsable buffer, unreadable `[fmt]` table) is an error response (`RequestFailed`) the client shows; an edit that lands during the format fails the request with `ContentModified`. |
+| `textDocument/rangeFormatting` | Implemented | The same engine; the answer keeps the hunks that belong to the range, whole (a hunk can extend past the range, e.g. a reordered `use` block). A hunk that replaces text belongs when its bytes overlap the range, both ends half-open: a hunk ending where the range starts is the previous line's, and a caret holds only the hunk whose bytes contain it. A pure insertion belongs anywhere in the range, ends included. A range outside the document is refused. |
+| `textDocument/onTypeFormatting` | Not planned | While a block is being typed the file does not parse, and the formatter declines unparsable input. |
 
 ## Highlighting + hints
 
@@ -83,15 +84,15 @@ means it has no use case.
 
 | Method | Status | Notes |
 |---|---|---|
-| `textDocument/prepareCallHierarchy` + `callHierarchy/{incoming,outgoing}` | Implemented (`call_hierarchy.rs`) | `prepare` resolves the cursor to the call under it (or the enclosing function); `incoming` / `outgoing` walk the project-unit HIR for referenceable `Function` call edges. The `FunctionId` is stashed in the item's `data`. Synthetic ctor/dtor functions are filtered out. |
-| `textDocument/prepareTypeHierarchy` + `typeHierarchy/{subtypes,supertypes}` | Implemented (`type_hierarchy.rs`) | Advertised by dynamic registration in `initialized` (lsp-types 0.94 has no typed capability field). `prepare` resolves the cursor to a type and stashes its `TypeId` in `data`; *supertypes* reads a class's base + implemented traits (or a trait's parent traits); *subtypes* reuses `type_nav::implementors` — every class/trait that names the target as a supertype. |
+| `textDocument/prepareCallHierarchy` + `callHierarchy/{incoming,outgoing}` | Implemented (`navigation/call_hierarchy.rs`) | `prepare` resolves the cursor to the call under it (or the enclosing function: `HirProgram::user_function_at`, the narrowest user function whose extent holds the cursor); `incoming` / `outgoing` walk the project-unit HIR for referenceable `Function` call edges. The `FunctionId` is stashed in the item's `data`. Synthetic ctor/dtor functions are filtered out. |
+| `textDocument/prepareTypeHierarchy` + `typeHierarchy/{subtypes,supertypes}` | Implemented (`navigation/type_hierarchy.rs`) | Advertised by dynamic registration in `initialized` (lsp-types 0.94 has no typed capability field). `prepare` resolves the cursor to a type and stashes its `TypeId` in `data`; *supertypes* reads a class's base + implemented traits (or a trait's parent traits); *subtypes* reuses `type_nav::implementors` — every class/trait that names the target as a supertype. |
 
 ## Folding + selection
 
 | Method | Status | Notes |
 |---|---|---|
-| `textDocument/foldingRange` | Implemented (`folding.rs`) | Function bodies, type declarations, multi-line blocks. |
-| `textDocument/selectionRange` | Implemented (`selection.rs`) | Smart-expand through the enclosing HIR spans. |
+| `textDocument/foldingRange` | Implemented (`outline/folding.rs`) | Function bodies, type declarations, multi-line blocks. |
+| `textDocument/selectionRange` | Implemented (`outline/selection.rs`) | Smart-expand through the enclosing HIR spans. |
 
 ## Workspace
 
@@ -108,8 +109,8 @@ means it has no use case.
 | Method | Status | Notes |
 |---|---|---|
 | `textDocument/linkedEditingRange` | Not planned | Low priority. |
-| `textDocument/documentLink` | Implemented (`document_link.rs`) | Advertised with `resolve_provider: false` (links ship fully resolved). |
-| `textDocument/codeLens` | Implemented (`code_lens.rs`) | An "N references" lens above every user function and an "N implementors" lens above every user class / trait. A generic instantiation gets no lens; its methods share the template's lens. The initial pass emits only ranges + a `data` tag; the count is computed lazily in `codeLens/resolve` (`resolve_provider: true`), so the O(uses) walk runs once per *visible* lens. |
+| `textDocument/documentLink` | Implemented (`outline/document_link.rs`) | Advertised with `resolve_provider: false` (links ship fully resolved). |
+| `textDocument/codeLens` | Implemented (`outline/code_lens.rs`) | An "N references" lens above every user function and an "N implementors" lens above every user class / trait. A generic instantiation gets no lens; its methods share the template's lens. The initial pass emits only ranges + a `data` tag; the count is computed lazily in `codeLens/resolve` (`resolve_provider: true`), so the O(uses) walk runs once per *visible* lens. |
 | `textDocument/moniker` | Not planned | Out of scope. |
 | `textDocument/inlineValue` | Not planned | Debugger scope. |
 
@@ -124,17 +125,35 @@ means it has no use case.
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| Incremental text sync | Not wired. Every change sends the full text and the rope is rebuilt from it. | `document.rs` and the sync handler in `server.rs`. |
+| Incremental text sync | Not wired. Every change sends the full text and the rope is rebuilt from it. | `session/document.rs` and the sync handler in `server/server.rs`. |
 | `textDocument/semanticTokens/full/delta` | Planned. Every request returns the full token vector. | `semantic_tokens/` next to the full walk. |
 | Lambda return-type inlay hints | Planned. | `inlay_hints/`. |
-| `workspace/symbol` over files outside any open project | Not indexed; needs a persistent index. | `workspace_symbols.rs` and the project model in `axle_project`. |
-| `$/cancelRequest` stopping in-flight work | Not checked by handlers: none runs long pure-Rust work today. | The request handlers in `requests.rs` and `requests_nav.rs`, if a long handler is added. |
+| `workspace/symbol` over files outside any open project | Not indexed; needs a persistent index. | `outline/workspace_symbols.rs` and the project model in `axle_project`. |
+| `$/cancelRequest` stopping in-flight work | Not checked by handlers: none runs long pure-Rust work today. | The request handlers in `server/requests.rs` and `server/requests_nav.rs`, if a long handler is added. |
+
+## Rename guards
+
+A rename is refused, as a structured `InvalidParams` error, rather than applied wrongly. Five doors hold it:
+
+| Door | Refuses when |
+|---|---|
+| `navigation/identifier_at.rs` (`IdentifierAt::locate`) | the cursor is not on an identifier token: inside a comment, a string or number literal, a keyword, an operator. The HIR span index only knows the enclosing *expression*, so it cannot tell. |
+| `Analysis::renameable_target` (`navigation/rename.rs`) | the symbol the cursor's node resolves to is not spelled as the identifier under the cursor (a label inside a struct literal, a trait-dispatched call). A type is otherwise recognised by name. |
+| `RefTarget::collides_with` | the new name is already held in the symbol's scope: another local or parameter of the function, or a global or free function of the program that a local or parameter would then capture, another method or field of the type, a method of any class on the method's inheritance line (the renamed method would become its override), a global or another free function for a free function, another type of the program. |
+| `RefTarget::is_override_family_member` | the method shares its name with a method of an ancestor or a descendant class. Sema pairs an override with the method it shadows by name, and the collector finds only the exact `(class, method)` occurrences, so renaming one half would silently end the override. The whole family is not renamed: the request is refused. |
+| `rename_plan::EditPlan` | any edited range's text differs from the old name, or has no editor position. One bad range refuses the whole rename; nothing is half-applied. A symbol whose declaration identifier cannot be located is refused for the same reason. |
+
+A shorthand struct initialiser (`Vec3 { x, y }`) writes the field label and the value binding as one token, so both the field and the local resolve to the same span. `EditPlan` is told which spans are such tokens (`UnitView::shorthand_init_spans` (`navigation/reference_collector.rs`)) and splits them: renaming the field `x` to `px` writes `px: x`, renaming the local `x` to `px` writes `x: px`. A span counts as shorthand only when it is a lone identifier spelled as the declared field and its value is no field read, which rules out the copy sema synthesises for a struct assignment.
+
+Declaration names carry no span of their own, so they are recovered from a bounded re-lex (`navigation/name_window.rs`, recovering lexer, window ends moved to character boundaries). A recovery that fails yields no declaration, never the enclosing statement or class.
+
+## Line model
+
+An editor ends a line at `\n`, `\r\n` or a lone `\r`. The rope's own line methods also break at U+000B, U+000C, U+0085, U+2028 and U+2029 (ropey's default `unicode_lines`), which would put every position after such a character one line off for the client. Every line number that crosses the wire therefore goes through `session/conversions.rs` (`LspLines`, `lsp_line_texts`, `position_to_offset`), which counts the protocol's terminators only; the rope's line methods are not used for a position.
 
 ## Uncabled / Unwired
 
 | Page says | Code does | Kind | Evidence |
 |---|---|---|---|
-| Rename: "Methods and fields are refused with a structured error." | Methods and fields are resolved and renamed; only stdlib- or generated-origin targets are refused. | wrong | `crates/6-tools/axle_lsp/src/rename.rs` (`refuse_if_synthetic`) |
-| References: "Methods and fields are not covered." | Method and field occurrences are collected. | wrong | `crates/6-tools/axle_lsp/src/references.rs` (`RefTarget::Method`, `RefTarget::Field`) |
 | Parameter-name hints: trait targets are "left alone". | Trait-method call arguments are labelled from the trait contract. | wrong | `crates/6-tools/axle_lsp/src/inlay_hints.rs` (`collect_trait_method_param_hints`) |
 

@@ -1,160 +1,179 @@
 //! Quick fixes for the `axle.unused` editor lint (an unused local /
-//! parameter the LSP flags via [`crate::lints::UNUSED`]).
+//! parameter the LSP flags via [`crate::diagnostics::lints::UNUSED`]).
 //!
 //! Two actions, keyed off the lint diagnostic:
-//! - **Prefix with `_`** — insert `_` at the binding name, silencing the
-//!   lint without removing the binding. Offered for both an unused local
+//! - **Prefix with `_`** — insert `_` at the binding's identifier, silencing
+//!   the lint without removing the binding. Offered for both an unused local
 //!   and an unused parameter.
-//! - **Remove unused `<name>`** — delete the whole `let … ;` declaration.
-//!   Offered only for a local whose declaration-statement span can be
-//!   resolved from the HIR; deleting a parameter would change the
-//!   signature, so it is out of scope. The action is built only when the
-//!   span maps to a well-formed LSP range, never as a half-formed edit.
+//! - **Remove unused `<name>`** — delete the `let … ;` declaration of an
+//!   unused local. When the initialiser has an effect (a call, an
+//!   allocation, an assignment) the statement is replaced by the initialiser
+//!   alone, so the effect still runs. Deleting a parameter would change the
+//!   signature, so none is offered for one.
+//!
+//! The identifier comes from the lexer's tokens over the diagnostic's range
+//! ([`BindingSite`]); the lint's own range is the whole declaration, and
+//! inserting at its start would land before `let` or `mut`.
 
-use std::collections::HashMap;
-
-use tower_lsp::lsp_types::{
-    CodeAction, CodeActionKind, Diagnostic, Range, TextEdit, Url, WorkspaceEdit,
-};
+use tower_lsp::lsp_types::{CodeAction, Diagnostic, Range, TextEdit, Url};
 
 use axle_diagnostics::{SourceId, Span};
-use axle_hir::{walk_hir_program, walk_hir_stmt, HirProgram, HirStmt, HirStmtKind, HirVisit};
+use axle_hir::{
+    walk_hir_program, walk_hir_stmt, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind,
+    HirVisit,
+};
 
-use crate::conversions;
-use crate::document::Document;
+use super::binding_site::BindingSite;
+use super::edit::{CodeActionBuilder, Preference};
+use crate::session::document::Document;
 
-/// Which binding the lint flagged — read from the message wording. A
-/// local can be removed outright; a parameter can only be `_`-prefixed.
-enum Binding {
-    Local,
-    Param,
-}
-
-/// Build the quick fixes for one `axle.unused` diagnostic. Always offers
-/// the `_`-prefix; adds the removal only for a local with a resolvable
-/// declaration span.
+/// Build the quick fixes for one `axle.unused` diagnostic. Always offers the
+/// `_`-prefix; adds the removal only for a local whose declaration the HIR
+/// locates.
 pub(crate) fn actions(doc: &Document, diag: &Diagnostic, uri: &Url) -> Vec<CodeAction> {
-    let Some((name, kind)) = parse_message(&diag.message) else {
+    let Some(site) = BindingSite::of_diagnostic(doc, diag) else {
         return Vec::new();
     };
-    let mut out = vec![prefix_action(diag, uri)];
-    if matches!(kind, Binding::Local) {
-        if let Some(action) = remove_action(doc, diag, uri, &name) {
-            out.push(action);
-        }
+    let prefix = site.prefix_action(doc, diag, uri);
+    let removal = site
+        .is_local()
+        .then(|| site.remove_action(doc, diag, uri))
+        .flatten();
+    prefix.into_iter().chain(removal).collect()
+}
+
+impl BindingSite {
+    /// Insert `_` immediately before the binding's identifier.
+    fn prefix_action(&self, doc: &Document, diag: &Diagnostic, uri: &Url) -> Option<CodeAction> {
+        let at = doc.lsp_range_of(self.name_span)?.start;
+        let insertion = TextEdit {
+            range: Range { start: at, end: at },
+            new_text: "_".to_string(),
+        };
+        Some(
+            CodeActionBuilder::quick_fix("Prefix with `_`")
+                .fixing(diag)
+                .editing(uri, vec![insertion])
+                .ranked(Preference::Preferred)
+                .build(),
+        )
     }
-    out
-}
 
-/// Extract the binding name and kind from the lint message
-/// (`unused variable \`x\` …` / `unused parameter \`x\` …`). `None` when
-/// the phrasing isn't one the lint emits.
-fn parse_message(message: &str) -> Option<(String, Binding)> {
-    let kind = if message.contains("unused variable") {
-        Binding::Local
-    } else if message.contains("unused parameter") {
-        Binding::Param
-    } else {
-        return None;
-    };
-    let start = message.find('`')? + 1;
-    let end = message[start..].find('`')? + start;
-    let name = message.get(start..end)?.trim();
-    if name.is_empty() {
-        return None;
+    /// Remove the declaration of an unused local, keeping an initialiser that
+    /// has an effect. `None` — no action offered — when the declaration
+    /// statement can't be located in the current analysis or its range can't
+    /// be mapped, so a removal is only ever surfaced with a well-formed edit.
+    fn remove_action(&self, doc: &Document, diag: &Diagnostic, uri: &Url) -> Option<CodeAction> {
+        let (report, analysis) = doc.current_analysis()?;
+        let declaration = Declaration::find(
+            &analysis.hir,
+            report.source_id,
+            self.range_start,
+            &self.name,
+        )?;
+        let name = &self.name;
+        let (title, replacement) = match declaration.initialiser {
+            Some(init) if !init.is_effect_free => {
+                let mut kept = doc
+                    .rope
+                    .get_byte_slice(init.start as usize..declaration.statement.end() as usize)?
+                    .to_string();
+                // The expression statement must stay terminated whether or not
+                // the declaration's span included its `;`.
+                if !kept.trim_end().ends_with(';') {
+                    kept.push(';');
+                }
+                (
+                    format!("Remove unused `{name}`, keep its initialiser"),
+                    kept,
+                )
+            }
+            Some(_) | None => (format!("Remove unused `{name}`"), String::new()),
+        };
+        let edit = TextEdit {
+            range: doc.lsp_range_of(declaration.statement)?,
+            new_text: replacement,
+        };
+        Some(
+            CodeActionBuilder::quick_fix(title)
+                .fixing(diag)
+                .editing(uri, vec![edit])
+                .build(),
+        )
     }
-    Some((name.to_string(), kind))
 }
 
-/// Insert `_` at the start of the binding name. The diagnostic range
-/// starts at the name token, so a zero-width insert there prefixes it
-/// (`y` → `_y`) and silences the lint while keeping the binding.
-fn prefix_action(diag: &Diagnostic, uri: &Url) -> CodeAction {
-    let at = diag.range.start;
-    let edit = TextEdit {
-        range: Range { start: at, end: at },
-        new_text: "_".to_string(),
-    };
-    CodeAction {
-        title: "Prefix with `_`".to_string(),
-        kind: Some(CodeActionKind::QUICKFIX),
-        diagnostics: Some(vec![diag.clone()]),
-        edit: Some(single_edit(uri, edit)),
-        is_preferred: Some(true),
-        ..Default::default()
+/// A `let` / `var` statement found in the HIR.
+struct Declaration {
+    /// The whole statement, `let` through `;`.
+    statement: Span,
+    initialiser: Option<Initialiser>,
+}
+
+/// What the removal needs to know about a declaration's initialiser.
+struct Initialiser {
+    /// Byte offset where the initialiser expression starts.
+    start: u32,
+    /// `true` when evaluating it can have no effect, so dropping it is safe.
+    is_effect_free: bool,
+}
+
+impl Declaration {
+    /// The declaration statement that introduces `name` and encloses `offset`,
+    /// in document `source`. `None` when the HIR holds no such statement.
+    fn find(hir: &HirProgram, source: SourceId, offset: u32, name: &str) -> Option<Self> {
+        let mut finder = DeclFinder {
+            source,
+            offset,
+            name,
+            found: None,
+        };
+        walk_hir_program(&mut finder, hir);
+        finder.found
     }
-}
-
-/// Delete the whole `let … ;` declaration of an unused local. The full
-/// statement span is read from the HIR (the parser spans a declaration
-/// from its `let` keyword through the terminating `;`) and converted to
-/// an LSP range. `None` — no action offered — when the current analysis
-/// is absent or the statement can't be located, so a removal is only ever
-/// surfaced with a well-formed edit.
-fn remove_action(doc: &Document, diag: &Diagnostic, uri: &Url, name: &str) -> Option<CodeAction> {
-    // The statement span is read at an offset into the live rope, so this
-    // reads the current analysis only.
-    let (report, analysis) = doc.current_analysis()?;
-    let offset = conversions::position_to_offset(&doc.rope, diag.range.start)?;
-    let stmt_span = find_decl_span(&analysis.hir, report.source_id, offset, name)?;
-    let range = conversions::to_tower_range(report.source_map.span_to_lsp_range(stmt_span)?);
-    let edit = TextEdit {
-        range,
-        new_text: String::new(),
-    };
-    Some(CodeAction {
-        title: format!("Remove unused `{name}`"),
-        kind: Some(CodeActionKind::QUICKFIX),
-        diagnostics: Some(vec![diag.clone()]),
-        edit: Some(single_edit(uri, edit)),
-        ..Default::default()
-    })
-}
-
-/// Span of the `let`/`const` declaration statement that introduces `name`
-/// and encloses `offset`, in document `source`. `None` when no such
-/// statement exists in the HIR.
-fn find_decl_span(hir: &HirProgram, source: SourceId, offset: u32, name: &str) -> Option<Span> {
-    let mut finder = DeclFinder {
-        source,
-        offset,
-        name,
-        found: None,
-    };
-    walk_hir_program(&mut finder, hir);
-    finder.found
 }
 
 struct DeclFinder<'a> {
     source: SourceId,
     offset: u32,
     name: &'a str,
-    found: Option<Span>,
+    found: Option<Declaration>,
 }
 
 impl HirVisit for DeclFinder<'_> {
     fn visit_stmt(&mut self, s: &HirStmt) {
         if let HirStmtKind::VariableDecl(decl) = &s.kind {
             if self.found.is_none()
-                && s.span.source() == self.source
-                && s.span.start() <= self.offset
-                && self.offset < s.span.end()
+                && s.span.contains(self.source, self.offset)
                 && decl.name == self.name
             {
-                self.found = Some(s.span);
+                self.found = Some(Declaration {
+                    statement: s.span,
+                    initialiser: decl.init.as_ref().map(|init| Initialiser {
+                        start: init.span.start(),
+                        is_effect_free: is_effect_free(init),
+                    }),
+                });
             }
         }
         walk_hir_stmt(self, s);
     }
 }
 
-/// Wrap a single edit into a one-file [`WorkspaceEdit`].
-fn single_edit(uri: &Url, edit: TextEdit) -> WorkspaceEdit {
-    let mut changes = HashMap::new();
-    changes.insert(uri.clone(), vec![edit]);
-    WorkspaceEdit {
-        changes: Some(changes),
-        document_changes: None,
-        change_annotations: None,
-    }
+/// Whether evaluating `expr` can have no effect: a literal or a plain read
+/// of a binding. Every other form (a call, an allocation, an assignment, an
+/// operator that can trap) is treated as having one, so a removal keeps it.
+fn is_effect_free(expr: &HirExpr) -> bool {
+    matches!(
+        expr.kind,
+        HirExprKind::IntLiteral(_)
+            | HirExprKind::FloatLiteral(_)
+            | HirExprKind::BoolLiteral(_)
+            | HirExprKind::CharLiteral(_)
+            | HirExprKind::StringLiteral(_)
+            | HirExprKind::NullLiteral
+            | HirExprKind::Local(_)
+            | HirExprKind::Param(_)
+            | HirExprKind::SelfExpr
+    )
 }

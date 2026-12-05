@@ -12,7 +12,7 @@ use tower_lsp::lsp_types::{
 
 use axle_hir::{naming, HirProgram, HirTypeDef, TypeId};
 
-use crate::render;
+use crate::hover::render;
 
 /// Build a [`SignatureHelp`] popup from the `method_index`-th contract of the
 /// trait at `trait_id`.

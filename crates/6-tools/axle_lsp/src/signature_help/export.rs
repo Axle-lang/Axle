@@ -23,8 +23,8 @@ use axle_hir::stdlib_metadata::{HirClassExport, HirFunctionExport, Visibility};
 use axle_hir::{builtins, naming, BuiltinId};
 
 use crate::completion::{format_type_ref, stdlib_static_export};
-use crate::doc_comments;
-use crate::stdlib::stdlib;
+use crate::hover::doc_comments;
+use crate::session::stdlib::stdlib;
 
 /// Render a [`SignatureHelp`] from a stdlib metadata export, clamping the
 /// raw active index to the last declared parameter so an over-typed call
