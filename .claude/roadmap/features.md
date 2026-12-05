@@ -1398,7 +1398,7 @@ The project has chained breaking changes with no migration channel other than th
 in the `CHANGELOG`: `Task<T>` to `Future<T>` and `.join()` to `await` (0.16), the reassigned
 immutable `let` (0.17), then three breaking changes in one day on 3 November 2026 (positions
 and sizes of `ArrayList` as `i64`, strict parsers, date saturation), and `drop p;` replacing
-`free(p)`. The showcase library no longer compiles on `main` (§255). The integration corpus
+`free(p)`. The showcase library no longer compiles on `main`. The integration corpus
 is internal: **nobody knows how many external programs these breaks break**.
 
 **Where**: `CHANGELOG.md` (the `Breaking` heading), `crates/6-tools/axle_cli/src/` (no migration command).
@@ -1407,7 +1407,7 @@ is internal: **nobody knows how many external programs these breaks break**.
 **What blocks**: a decision to write before the next breaking wave: surface freeze, a dated
 warning before the break, or `axle migrate --from <version>` for the mechanical breaks
 (`Task<T>` to `Future<T>` and `.join()` to `await` are such). And a measurement to make
-first: compile `tests/programs/` and the known external libraries against the previous and
+first: compile `examples/` and the known external libraries against the previous and
 the next version.
 
 **Size**: M (the measurement), L (`axle migrate`). **Severity**: user trust.

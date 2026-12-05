@@ -80,7 +80,7 @@ both targets. A second clock inside `axle_stdlib` would be a second thing to
 keep right and a second origin for `nanoTime` to be anchored at.
 
 `__axle_now` has no Axle caller of its own; `__axle_sleep` is what the stdlib's
-`sleep` (`axle/sys/sys.axle`) reaches, and the terminal demos under `tests/programs/` bind it with
+`sleep` (`axle/sys/sys.axle`) reaches, and the terminal demos under `examples/` bind it with
 `@link(symbol = "__axle_sleep")` for their frame pacing. The pair is kept whole:
 they are the same seam at the same ABI.
 

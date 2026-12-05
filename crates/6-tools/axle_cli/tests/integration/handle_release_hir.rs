@@ -25,7 +25,7 @@ const ESCAPED_INDEX_SAMPLE: &str =
 /// The acceptor of the http_server benchmark's `batch()` / `handle()` split:
 /// the one shape the corpus exercises where a handle crosses into a coroutine
 /// frame.
-const SERVER: &str = "tests/http_server/server.axle";
+const SERVER: &str = "tests/bench/http_server/server.axle";
 
 /// A handle-class local acquired from a native call, held to scope exit.
 const ACCEPT_SAMPLE: &str =

@@ -7,8 +7,8 @@ imports.
 ## Build & play
 
 ```bash
-axle run tests/programs/tetris
-# or: axle build tests/programs/tetris -o tetris.exe && ./tetris.exe
+axle run examples/tetris
+# or: axle build examples/tetris -o tetris.exe && ./tetris.exe
 ```
 
 | Key            | Action        |

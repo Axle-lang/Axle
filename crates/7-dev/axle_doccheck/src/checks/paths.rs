@@ -91,7 +91,7 @@ impl SourceTree {
     fn get(&self, scan: &Scan) -> &HashMap<String, PathBuf> {
         self.tails.get_or_init(|| {
             let mut tails = HashMap::new();
-            for group in ["crates", "tests", "docs", ".claude"] {
+            for group in ["crates", "tests", "docs", "examples", ".claude"] {
                 index_tails(scan, Path::new(group), &mut tails);
             }
             tails

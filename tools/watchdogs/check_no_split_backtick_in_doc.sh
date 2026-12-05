@@ -33,7 +33,7 @@ ROOT="${1:-$(pwd)}"
 GATE="check_no_split_backtick_in_doc"
 
 TREES=()
-for tree in "${ROOT}/crates/5-stdlib/axle_stdlib/axle" "${ROOT}/crates/4-runtime/axle_runtime/axle" "${ROOT}/tests/samples" "${ROOT}/tests/programs"; do
+for tree in "${ROOT}/crates/5-stdlib/axle_stdlib/axle" "${ROOT}/crates/4-runtime/axle_runtime/axle" "${ROOT}/tests/samples" "${ROOT}/examples"; do
     [ -d "$tree" ] && TREES+=("$tree")
 done
 

@@ -12,7 +12,7 @@
 //   render    HUD + the camera's slice of the world
 //   input     decode a keystroke into an action
 //
-// Build & play:  axle build tests/programs/mario/main.axle -o mario.exe
+// Build & play:  axle build examples/mario/main.axle -o mario.exe
 //                ./mario.exe
 
 use crate::world::world::Game;

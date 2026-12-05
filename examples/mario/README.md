@@ -8,8 +8,8 @@ multi-file project, one concern per module.
 ## Build & play
 
 ```bash
-axle run tests/programs/mario
-# or: axle build tests/programs/mario -o mario.exe && ./mario.exe
+axle run examples/mario
+# or: axle build examples/mario -o mario.exe && ./mario.exe
 ```
 
 | Key                | Action  |

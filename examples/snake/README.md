@@ -7,8 +7,8 @@ multi-file project: one concern per module, wired together with local
 ## Build & play
 
 ```bash
-axle run tests/programs/snake
-# or: axle build tests/programs/snake -o snake.exe && ./snake.exe
+axle run examples/snake
+# or: axle build examples/snake -o snake.exe && ./snake.exe
 ```
 
 Steer with the arrow keys or `WASD`; press `Q` to quit. Eat the `*` to

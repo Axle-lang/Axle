@@ -112,7 +112,7 @@ counts as absent even when the file is there, and a page in an untracked file
 is not scanned (`crates/7-dev/axle_doccheck/src/untracked.rs`). Generated
 output — `axle_doc`'s reference JSON under `web/`, a build's `target/` — is
 present after a local build and missing from a CI checkout; so are a
-contributor's own untracked programs under `tests/programs/`, and the files of
+contributor's own untracked programs under `examples/`, and the files of
 a submodule CI does not initialise. A reference to any of them resolved here
 and failed there, and the run a contributor saw green was a statement about
 their machine. Asking git makes the two runs the same run. A new file resolves

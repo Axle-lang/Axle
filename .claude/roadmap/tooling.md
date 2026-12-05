@@ -38,7 +38,7 @@
 | `§15.3` | Fuzzing infrastructure (libFuzzer + sanitizers matrix) | — | Tests, fuzzing and CI |
 | `§121` | Some sites wait for a child outside the watchdog, so a sample that does not return control still freezes the suite | — | Tests, fuzzing and CI |
 | `§305` | A host thread that the runtime did not create becomes carrier 0 if it launches the first task, and dies with whatever others have parked on it | — | Tests, fuzzing and CI |
-| `§82` | `tests/http_server/README.md` §"What the numbers show" awaits a Linux measurement | 🟡 | Benchmarks and measurement |
+| `§82` | `tests/bench/http_server/README.md` §"What the numbers show" awaits a Linux measurement | 🟡 | Benchmarks and measurement |
 | `§X12` | Cost and complexity exposed to agents: static facts, measurements, and §42 first | 🟡 | Benchmarks and measurement |
 | `§273` | `dijkstra_heap` reads its heap through an access that stays silent out of bounds | 🟢 | Benchmarks and measurement |
 | `§307` | Auditing the `.ll` of a program or a corpus: the method exists only in throwaway scripts | 🟡 | Benchmarks and measurement |
@@ -78,7 +78,6 @@
 | `§94` | A foreign symbol linked twice, on both sides of a boundary | 🟡 | CLI, project and build chain |
 | `§193` | Nothing refuses an image that enables shadow stacks (CET) | 🟡 | CLI, project and build chain |
 | `§204` | A cross build folds the stdlib and the host runtime into the target's module | 🟡 | CLI, project and build chain |
-| `§255` | The `smalt` submodule is behind, and nothing says so | 🟡 | CLI, project and build chain |
 | `§X6` | A dependency can bring native code without anything saying so | 🟡 | CLI, project and build chain |
 | `§57` | On a unix without `futex`, waiting on synchronization primitives amounts to a nap | 🟢 | CLI, project and build chain |
 | `§274` | The `llvm.ident` tags from rustc survive in a module with no Rust code | 🟢 | CLI, project and build chain |
@@ -918,9 +917,9 @@ full suite right after an interrupted `cargo build -p axle_cli`, blocked by the 
 
 ## Benchmarks and measurement
 
-The multi-language bench lives in `crates/6-tools/axle_bench/` (`axle bench --compare cpp,rust`, `axle profile`) with a corpus under `tests/bench/`; CI produces `web/bench-input/<nom>.json` that the site renders on `/benchmarks`. `http_server` is a separate cross-language harness under `tests/http_server/`. What is missing: the named suite, two dashboard pieces and the ratchet.
+The multi-language bench lives in `crates/6-tools/axle_bench/` (`axle bench --compare cpp,rust`, `axle profile`) with a corpus under `tests/bench/`; CI produces `web/bench-input/<nom>.json` that the site renders on `/benchmarks`. `http_server` is a separate cross-language harness under `tests/bench/http_server/`. What is missing: the named suite, two dashboard pieces and the ratchet.
 
-### §82 — `tests/http_server/README.md` §"What the numbers show" expects a Linux measurement 🟡
+### §82 — `tests/bench/http_server/README.md` §"What the numbers show" expects a Linux measurement 🟡
 
 The perf agenda of the section — reusable / stack response buffer, shared coroutine frame — rests on a gap that the only
 available measurement no longer finds: a Windows run (`windows.sh`, `-O3`, the three servers
@@ -929,9 +928,9 @@ byte-for-byte identical, 0 errors) puts Axle at parity in both regimes —
 → 4196.0 rps against C 4269.0 / Rust 4254.8, that is 1.7 % of C and not 2–3×. The
 section carries a banner that says the agenda is a hypothesis, not a task list.
 
-**Where**: `tests/http_server/README.md` (§ « What the numbers show — and the remaining
-gap »), `tests/http_server/linux.sh`, `tests/http_server/windows.sh`.
-**Docs**: `tests/http_server/README.md`.
+**Where**: `tests/bench/http_server/README.md` (§ « What the numbers show — and the remaining
+gap »), `tests/bench/http_server/linux.sh`, `tests/bench/http_server/windows.sh`.
+**Docs**: `tests/bench/http_server/README.md`.
 **Guard**: the rewritten section cites a Linux measurement replayed by `linux.sh`; without
 it, the banner remains the only protection.
 **Size**: S. **Depends on**: none.
@@ -2320,95 +2319,6 @@ Refusing a blob whose triple is not that of `--target` in
 
 **Guard**: an emission test that builds for a `--target` other than
 the host and checks that the calls of the folded module are those of that target.
-
----
-
-### §255 — The `smalt` submodule is behind, and nothing says so 🟡
-
-`tests/programs/smalt` is pinned to a commit of **2026-10-02** while
-`origin/main` is at **2026-10-12**: 21 334 lines of `.axle` against 41 598,
-**zero** `let mut` against 345, without the GPU examples. No gate compares the
-two and the repository nowhere says which commit it is.
-
-**The cost is measured, and it is the worst failure mode: a wrong measurement held with
-confidence.** Two readings of the language made the same week contradict each other on
-the same repository — one reads the submodule and concludes that 0.17 forbids `let mut`
-(`0` occurrences), the other reads `origin/main` and concludes that the library has migrated
-(`345`) — and the contradiction is attributed to the **language** instead of the snapshot.
-It is the same family as the drift of the stdlib (`axle_stdlib_drift`) and of the
-MCP binary (§210): an artifact that does not say how old it is.
-
-**Where**: `tests/programs/smalt` (submodule), `.gitmodules`.
-**Docs**: `CLAUDE.md` (§2, `tests/programs/`); no page of `docs/internal/` names the submodule.
-**Size**: S. **Depends on**: none.
-> **To reconfirm:** the two dates and the two counts (`21 334` / `41 598`, `0` / `345`)
-> come from an earlier reading; they are not rechecked here.
-
-**What blocks**: the submodule has no automatic fetch, so a local gate
-can only compare against an `origin/main` **already fetched** — enough to
-catch a lag of fifteen commits, not to guarantee freshness. The
-honest version is therefore weaker than a gate: a note giving the pinned commit and
-its date, where the submodule is used, plus a warning when
-`HEAD` has diverged from the local `origin/main`. To be decided between the two before writing.
-
-**Guard**: for the warning, a test that fabricates a lagging submodule and
-checks that the gate reports it — and, for the note, the date in the file that cites the
-corpus.
-
-### §X6 — A dependency can bring native code without anything saying so 🟡
-
-A git package can declare `[link] libs`, `extern "C"` blocks and
-`@link(symbol = …)`. §94 shows what a foreign symbol bound twice with
-divergent signatures costs: a miscompilation with no diagnostic on either side. In an
-ecosystem, two packages that bind `strlen`, one as `string`, the other as `ptr`, is
-§94 outside the repository, where `single-libc-binding` does not look.
-
-Proposal:
-- `axle deps --native`: per package, the libraries bound and the foreign symbols
-  declared (enterprise audit reading: "what does this package bind?").
-- The rule of §94 carried to the **resolved graph**: two bindings of the same symbol with
-  different signatures between packages are refused, or at least reported — depending on
-  what §94 decides about the `string` / `ptr` convenience.
-
-**Finding (verified)**: no resolved graph nor per-package reading of `[link]` exists; the root's `[link]` is read by `axle_project`.
-
-**Where**: `crates/6-tools/axle_project/src/` (reading of `[link]`), future `axle deps --native`.
-**Docs**: `docs/public/toolchain/manifest.md` (section `[link]`).
-**Size**: M.
-**First step**: list, for a single project, the libraries and foreign symbols declared (read only, without graph).
-
-**What blocks**: §X5 (no graph to read) and the decision of §94.
-
-**Guard**: fixture of two packages binding `strlen` with `string` and `ptr` → red;
-same signatures → green.
-
-### §57 — On a unix without `futex`, waiting on synchronization primitives is a nap 🟢
-
-The fallback is exercised by the CI test matrix (`.github/workflows/ci.yml`,
-`macos-latest` included): the nap is therefore observable, not just theoretical.
-
-`concurrency/sync/platform/unix_futex.rs` parks a thread only under Linux
-(`SYS_futex`). The fallback for the other unixes — macOS first — is a nap of
-`FALLBACK_NAP` (200 µs) and an empty `wake`. `Condvar::wait` without a bound thus returns
-every 200 µs: the workers of the offload pool, once parked,
-retake the queue's mutex, re-check, and fall asleep again, for the whole life
-of a program that offloaded an operation once. `Pool::wait_for_completion`
-and `RawMutex::lock_contended` degrade in the same way.
-
-The correct fallback is `pthread_mutex_t` + `pthread_cond_t` (in `libc`, without `std`),
-or `__ulock_wait` / `__ulock_wake` on Darwin.
-
-**Where**: `crates/4-runtime/axle_runtime/src/concurrency/sync/platform/unix_futex.rs`
-(`FALLBACK_NAP`, the fallback `cfg(not(target_os = "linux"))`).
-**Docs**: `docs/internal/concurrency/README.md`.
-**Guard**: a runtime test that counts the turns of `worker_loop` on a pool
-without work for a fixed duration, on a non-Linux target; red as long as the
-fallback naps.
-**Size**: M. **Depends on**: §88.
-
-**What blocks**: nothing structural; the fallback is a choice to make (a
-`pthread_cond_t` or `__ulock_wait` / `__ulock_wake` on Darwin) and the guard above
-locks it on the macOS leg of the matrix.
 
 ---
 

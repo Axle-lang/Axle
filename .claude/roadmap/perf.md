@@ -1997,7 +1997,7 @@ No measurement of heap drift over time exists: only a peak on a short run is rea
 that there is only one allocator for the whole process (a block that crosses the
 FFI boundary between two allocators is a mismatched free). The recyclers (`string_cache`,
 `shared_cache`) change how often libc is called without changing the allocator.
-Nothing in the tree records the RSS over time: `tests/http_server/` reads a peak
+Nothing in the tree records the RSS over time: `tests/bench/http_server/` reads a peak
 on a short run, and a peak is not a drift.
 
 **Where.** `crates/4-runtime/axle_runtime/src/mem/heap/global_alloc.rs` (`LibcAlloc`,

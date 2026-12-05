@@ -181,7 +181,7 @@ tools/doccheck.toml  Doc-watchdog allowlist — one entry per silenced finding,
                    each justified; an entry that silences nothing fails the run.
 tests/samples/     Ground truth for what compiles / fails
                    (compile_pass / compile_fail / pending_features).
-tests/programs/    Larger end-to-end demo programs (games, http server).
+examples/          Larger end-to-end demo programs (terminal games, a 3D torus).
 docs/public/       User-facing docs source, rendered by the site under web/.
 docs/internal/     Internal specs per area (overview, frontend, sema, codegen,
                    memory, concurrency, errors, runtime, stdlib, lsp, fmt, simd,

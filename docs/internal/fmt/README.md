@@ -253,7 +253,7 @@ So the lowering must name every modifier the AST carries, and two tests hold it
   enum's methods, a class's `when T : Bound { … }` group, and the `extern`
   marker each survive a round trip;
 - **over the corpus** — every `.axle` file under `tests/samples/compile_pass`,
-  `tests/programs` and `crates/5-stdlib` that `format_source` accepts is
+  `examples` and `crates/5-stdlib` that `format_source` accepts is
   formatted (a file it declines is skipped, not reported), and the count of
   `static` / `extern` / `fn` must not drop. Those three can only be
   *lost*; what the formatter is entitled to change — where a line breaks, how

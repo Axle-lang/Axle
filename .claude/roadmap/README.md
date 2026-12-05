@@ -169,7 +169,7 @@ The table below says where each id lives today. It is the only place to update w
 | `§79` | No directory visibility or port | [`features.md`](features.md) |
 | `§80` | An LLVM type is minted at the lowering site, not requested from the mapper | [`refactor.md`](refactor.md) |
 | `§81` | Collections that own a class element: the reclaim machinery closes in one block | [`refactor.md`](refactor.md) |
-| `§82` | `tests/http_server/README.md` awaits a Linux measurement | [`tooling.md`](tooling.md) |
+| `§82` | `tests/bench/http_server/README.md` awaits a Linux measurement | [`tooling.md`](tooling.md) |
 | `§83` | A trait-typed field carries no property | [`features.md`](features.md) |
 | `§84` | Enum modernisation: what still blocks | [`features.md`](features.md) |
 | `§86` | `axle_mutex_destroy` has no producer | [`features.md`](features.md) |
@@ -235,7 +235,6 @@ The table below says where each id lives today. It is the only place to update w
 | `§252` | A reserved word is reserved everywhere, and the diagnostic does not say so | [`features.md`](features.md) |
 | `§253` | No default parameters | [`features.md`](features.md) |
 | `§254` | No automatic module discovery | [`features.md`](features.md) |
-| `§255` | The `smalt` submodule is behind, and nothing says so | [`tooling.md`](tooling.md) |
 | `§257` | An exception wrap loses the cause, and nothing converts on propagation | [`features.md`](features.md) |
 | `§263` | Failure must travel in the value flow, rather than in a per-thread state | [`features.md`](features.md) |
 | `§267` | Three walks of the `catch` frames, three coverage relations | [`refactor.md`](refactor.md) |
@@ -351,7 +350,7 @@ The table below says where each id lives today. It is the only place to update w
 | `§646` | Some ten checks each do their own walk of the whole program | [`perf.md`](perf.md) |
 | `§647` | Three hand-written walks beside a shared door | [`perf.md`](perf.md) |
 | `§580` | A native function that fills a buffer is held to `mut` only by its declaration | [`bugs.md`](bugs.md) |
-| `§581` | `tests/programs/taskman` no longer compiles since the removal of `malloc` | [`bugs.md`](bugs.md) |
+| `§581` | `examples/taskman` no longer compiles since the removal of `malloc` | [`bugs.md`](bugs.md) |
 | `§641` | The same misuse is reported twice: an E0501 on the call and one on its argument | [`bugs.md`](bugs.md) |
 | `§582` | `==` compares the contents: exact mixed numbers, tuples and `T[N]` remain to do | [`features.md`](features.md) |
 | `§583` | `Path` cannot list a folder | [`features.md`](features.md) |

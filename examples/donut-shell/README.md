@@ -7,8 +7,8 @@ maths: rotation, perspective projection, a depth buffer, and lighting.
 ## Build & run
 
 ```bash
-axle run tests/programs/donut-shell        # press Q to quit
-# or: axle build tests/programs/donut-shell -o donut.exe && ./donut.exe
+axle run examples/donut-shell        # press Q to quit
+# or: axle build examples/donut-shell -o donut.exe && ./donut.exe
 ```
 
 ## How it works

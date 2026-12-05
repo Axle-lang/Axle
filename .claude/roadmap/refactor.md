@@ -15,7 +15,7 @@
 
 The cap is that of `axle_internal_lint`'s `file-too-long` (CONV-017), which scans only
 `.rs` files; a `.axle` file over the cap is invisible to the rule, so the ones taken up
-here are read off the stdlib by hand. The demo programs under `tests/programs/`
+here are read off the stdlib by hand. The demo programs under `examples/`
 also exceed the cap and are not listed: they are sample sources, not shipped
 surface.
 

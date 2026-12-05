@@ -7,7 +7,7 @@
 //   color    brightness 0..11 → coloured glyph
 //   frame    the z-buffered software renderer + the frame buffer
 //
-// Build & run:  axle build tests/programs/donut3d/main.axle -o donut.exe
+// Build & run:  axle build examples/donut-shell/main.axle -o donut.exe
 //               ./donut.exe        (press Q to quit)
 
 use crate::gfx::frame::Frame;

@@ -10,7 +10,7 @@
 # The parser already refuses the retired spelling with a message naming
 # the replacement, so a source carrying it does not build. This gate is
 # the tree-level statement of the same rule: it catches the spelling in
-# sources no build path happens to compile — a `tests/programs/` demo
+# sources no build path happens to compile — an `examples/` demo
 # nobody ran this week, a doc snippet copied into a sample — where the
 # compiler's refusal would surface only when someone eventually tried.
 #

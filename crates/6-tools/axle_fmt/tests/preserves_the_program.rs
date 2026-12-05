@@ -252,7 +252,7 @@ fn test_repo_corpus_keeps_every_declaration_and_reaches_a_fixed_point() {
     let root = repo_root();
     let mut files = Vec::new();
     axle_files(&root.join("tests/samples/compile_pass"), &mut files);
-    axle_files(&root.join("tests/programs"), &mut files);
+    axle_files(&root.join("examples"), &mut files);
     axle_files(&root.join("crates/5-stdlib"), &mut files);
     assert!(
         files.len() > 100,

@@ -10,7 +10,7 @@
 //   render     draw a frame
 //   input      decode a keystroke into an action
 //
-// Build & play:  axle build tests/programs/tetris/main.axle -o tetris.exe
+// Build & play:  axle build examples/tetris/main.axle -o tetris.exe
 //                ./tetris.exe
 
 use crate::model::game::Game;

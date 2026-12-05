@@ -168,15 +168,15 @@ the specification is [`docs/internal/language.md`](docs/internal/language.md).
 
 ### Written in Axle
 
-Real multi-file projects live in [`tests/programs/`](tests/programs/), each with
+Real multi-file projects live in [`examples/`](examples/), each with
 its own manifest:
 
 | Program | What it is |
 |---|---|
-| [`tetris`](tests/programs/tetris/) | A colour terminal Tetris |
-| [`snake`](tests/programs/snake/) | A real-time terminal Snake |
-| [`mario`](tests/programs/mario/) | A side-scrolling terminal platformer |
-| [`donut-shell`](tests/programs/donut-shell/) | A shaded, spinning 3D torus: software rendering, no graphics library |
+| [`tetris`](examples/tetris/) | A colour terminal Tetris |
+| [`snake`](examples/snake/) | A real-time terminal Snake |
+| [`mario`](examples/mario/) | A side-scrolling terminal platformer |
+| [`donut-shell`](examples/donut-shell/) | A shaded, spinning 3D torus: software rendering, no graphics library |
 
 ---
 

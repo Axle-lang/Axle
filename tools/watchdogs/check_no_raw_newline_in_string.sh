@@ -35,7 +35,7 @@ GATE="check_no_raw_newline_in_string"
 # client never found its end — a sample red for a reason that had nothing to
 # do with what it tests, and this gate looked only at the stdlib.
 TREES=()
-for tree in "${ROOT}/crates/5-stdlib/axle_stdlib/axle" "${ROOT}/tests/samples" "${ROOT}/tests/programs"; do
+for tree in "${ROOT}/crates/5-stdlib/axle_stdlib/axle" "${ROOT}/tests/samples" "${ROOT}/examples"; do
     [ -d "$tree" ] && TREES+=("$tree")
 done
 
