@@ -93,11 +93,12 @@ L0  KERNEL        axle_sema_kernel · axle_codegen_kernel
 | | [`axle_bench`](crates/6-tools/axle_bench/) | Benchmark + profile harness |
 | | [`axle_toolchain`](crates/6-tools/axle_toolchain/) | The `axle-toolchain` binary: downloads the Windows SDK and MSVC runtime import libraries from Microsoft. Its own binary so that the compiler links no network client; it depends on no `axle_*` crate |
 | | [`axle_doc`](crates/7-dev/axle_doc/) | *(dev)* Stdlib doc-comment extractor → reference pages |
-| | [`axle_doccheck`](crates/7-dev/axle_doccheck/) | *(dev)* Reference watchdog — every citation in `docs/internal/`, `docs/` **and every Rust comment** resolves, plus the mesh and coverage readings |
+| | [`axle_doccheck`](crates/7-dev/axle_doccheck/) | *(dev)* Reference watchdog — every citation in `docs/internal/`, `docs/public/` **and every Rust comment** resolves, plus the mesh and coverage readings |
 | | [`axle_internal_lint`](crates/7-dev/axle_internal_lint/) | *(dev)* The `CONVENTIONS.md` invariants, asked of the syntax tree |
 | | [`axle_mcp`](crates/7-dev/axle_mcp/) | *(dev)* MCP server exposing tooling endpoints |
 | | [`axle_stdlib_drift`](crates/6-tools/axle_stdlib_drift/) | Are the stdlib artefacts a driver embeds still the sources on disk? Its own crate because the tree walk names `std::fs`, which cannot live in the archive every compiled program links |
-| _(outside workspace)_ | [`axle_fuzz`](crates/7-dev/axle_fuzz/) | Nightly-only `cargo-fuzz` harnesses for the front-end + runtime |
+| _(dev, outside the workspace)_ | [`axle_fuzz`](crates/7-dev/axle_fuzz/) | Nightly-only `cargo-fuzz` harnesses for the front-end + runtime |
+| | [`axle_fuzz_kernel`](crates/7-dev/axle_fuzz_kernel/) | Nightly-only harnesses for the two L0 kernels; depends on `axle_common` and the kernels alone, so a kernel that stops being self-contained fails to build there |
 
 **Why the isolation matters:** each crate can be worked on — and tested — independently; incremental builds stay fast; a crate can be replaced without rewriting its neighbours.
 

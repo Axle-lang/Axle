@@ -167,11 +167,13 @@ Workspace, pipeline and L0–L4 layering: **[ARCHITECTURE.md](ARCHITECTURE.md)**
 Around it:
 
 ```
-crates/            27 workspace crates (+ axle_fuzz outside). Each has a README.
+crates/            27 workspace crates. Each has a README.
                    6-tools/ = shipped or linked by a shipped binary.
                    7-dev/   = contributor-only (doccheck, internal lint, doc
-                   generator, MCP server). Nothing in 7-dev/ is a dependency of
-                   anything in 6-tools/ — that line makes it a category.
+                   generator, MCP server, and the two nightly-only fuzz crates
+                   `axle_fuzz` / `axle_fuzz_kernel`, which the workspace
+                   excludes). Nothing in 7-dev/ is a dependency of anything in
+                   6-tools/ — that line makes it a category.
 tools/watchdogs/   CI watchdogs: one check_*.sh per invariant, fixtures/, lib/,
                    test_watchdogs.sh. What each holds:
                    docs/internal/overview/watchdogs.md.

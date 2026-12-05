@@ -110,7 +110,7 @@ cargo run -p axle_internal_lint   # the CONV invariants that are properties of c
 
 If you touched a watchdog, its fixtures under `tools/watchdogs/fixtures/<gate>/` are part of your change: a gate is tested (it rejects a bad fixture and accepts a good one) or it is decoration.
 
-**And the docs moved with the behaviour.** The area page under `docs/internal/` is updated in the same commit (CONV-035), `docs/` and the CHANGELOG follow whenever the change is visible from the language, and `cargo run -p axle_doccheck` is what proves the references you wrote still land. Its exception file is `tools/doccheck.toml`, one entry per silenced finding with its justification — and an entry that no longer silences anything fails the run, so the allowlist cannot quietly become the list nobody dares touch.
+**And the docs moved with the behaviour.** The area page under `docs/internal/` is updated in the same commit (CONV-035), `docs/public/` and the CHANGELOG follow whenever the change is visible from the language, and `cargo run -p axle_doccheck` is what proves the references you wrote still land. Its exception file is `tools/doccheck.toml`, one entry per silenced finding with its justification — and an entry that no longer silences anything fails the run, so the allowlist cannot quietly become the list nobody dares touch.
 
 ---
 
