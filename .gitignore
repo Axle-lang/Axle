@@ -27,6 +27,10 @@ Cargo.lock
 
 # JetBrains IDEs
 .idea/
+# The apt repository host's provisioning scripts: they describe a server,
+# not the product, and live on that server.
+/packaging/apt/
+
 # Release announcements and one-off reports written next to the sources.
 /RELEASE-v*-discord.md
 /RELEASE-v*-tag.txt

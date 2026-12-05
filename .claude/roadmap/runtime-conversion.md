@@ -386,7 +386,7 @@ The reactor is exported under the **same C symbols** through `extern "C" fn` wit
 
 **What it yields.** Wasm portability (one more port, not a rewrite), the disappearance of the
 `polling` dependency, and the removal of one archive from the set of four (`check_staticlib_set_is_complete.sh`
-and `tools/build-libs.sh` to be kept in line). **No speed gain expected**: the time is spent
+and `tools/scripts/build-libs.sh` to be kept in line). **No speed gain expected**: the time is spent
 waiting on the kernel.
 
 **Not verified**: the contents of `queue.rs` and `waiters.rs`, the exact behaviour of `polling`
@@ -409,7 +409,7 @@ panic: no binary produced by Axle contains the `std` panic reporter, its backtra
 `libc::exit(1)`.
 
 **The measured state (20 November 2026).** The invariant holds only for the archives of
-`tools/build-libs.sh` (`std` recompiled, `-Cpanic=immediate-abort`, nightly). Those that a
+`tools/scripts/build-libs.sh` (`std` recompiled, `-Cpanic=immediate-abort`, nightly). Those that a
 `cargo build` produces, and that `./target/release/axle` links, violate it for **every** program:
 
 | Program (`-O 2`, archives from `target/release`) | Size | `rustc-demangle` |
@@ -516,7 +516,7 @@ Rust is the OS seam of §608, rewritten in `no_std`.
    `unwrap`, `expect`, `format!`, unproven indexing and `RefCell` (a Rust rule, not a `check_*.sh`).
 
 **What it yields.** The floor of a binary goes from ~300 KB to a few KB **without nightly**;
-`tools/build-libs.sh` and its nightly become useless (and `llvm21-rust-pin` is simplified).
+`tools/scripts/build-libs.sh` and its nightly become useless (and `llvm21-rust-pin` is simplified).
 
 **Not verified.** That `rustls` + `ring` link without `std` in our configuration; the real cost of
 option A on the exception poll; that `-Cpanic=abort` suffices to remove the CIEs of our own

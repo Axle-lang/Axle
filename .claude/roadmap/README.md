@@ -169,7 +169,6 @@ The table below says where each id lives today. It is the only place to update w
 | `§79` | No directory visibility or port | [`features.md`](features.md) |
 | `§80` | An LLVM type is minted at the lowering site, not requested from the mapper | [`refactor.md`](refactor.md) |
 | `§81` | Collections that own a class element: the reclaim machinery closes in one block | [`refactor.md`](refactor.md) |
-| `§82` | `tests/bench/http_server/README.md` awaits a Linux measurement | [`tooling.md`](tooling.md) |
 | `§83` | A trait-typed field carries no property | [`features.md`](features.md) |
 | `§84` | Enum modernisation: what still blocks | [`features.md`](features.md) |
 | `§86` | `axle_mutex_destroy` has no producer | [`features.md`](features.md) |

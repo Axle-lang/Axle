@@ -19,7 +19,7 @@
 #
 # **Which toolchain is expected depends on the profile**, because the
 # repository deliberately has two. `release-libs` is what
-# `tools/build-libs.sh` writes and what ships: it is built by the dated
+# `tools/scripts/build-libs.sh` writes and what ships: it is built by the dated
 # nightly that script names, because `-Zbuild-std` is nightly-only. Every
 # other profile is an ordinary `cargo build`, so it carries the
 # `rust-toolchain.toml` pin. Comparing either against the other would report a
@@ -60,8 +60,8 @@ ROOT="${1:-$(pwd)}"
 GATE="check_staticlib_toolchain_is_pinned"
 SSOT="crates/0-base/axle_common/src/abi/libraries.rs"
 PIN_FILE="rust-toolchain.toml"
-LIBS_SCRIPT="tools/build-libs.sh"
-# The one directory `tools/build-libs.sh` writes, and the one whose expected
+LIBS_SCRIPT="tools/scripts/build-libs.sh"
+# The one directory `tools/scripts/build-libs.sh` writes, and the one whose expected
 # toolchain is the nightly rather than the pin.
 LIBS_PROFILE="release-libs"
 

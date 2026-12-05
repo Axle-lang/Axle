@@ -11,7 +11,7 @@
 # pre-built LLVM 21 Windows static libs baked into the CI image.
 #
 # CI image is built and pushed manually via:
-#     ./.gitlab/docker/build-and-push.sh
+#     ./docker/build-and-push.sh
 # Anything that changes about the toolchain (Rust bump, LLVM bump,
 # cargo-xwin / cargo-deb / wixl bumps) requires re-running that script.
 

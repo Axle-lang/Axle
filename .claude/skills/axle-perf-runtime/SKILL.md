@@ -37,7 +37,7 @@ For each function a benchmark actually calls in its loop, record: **IR size**, *
 
 ## Constraints
 
-A leaf entry must stay **self-contained** (no TLS, no unwinding, no archive-private state) and **byte-identical to its linked body** so the inlined path and the fallback cannot drift. Never trade a correctness argument for a cycle: an owning-element container must still release exactly once. Rebuild `axle_cli` after a stdlib edit and the four staticlibs after a runtime edit before measuring, and build the shipped archives with `tools/build-libs.sh` before quoting a binary size.
+A leaf entry must stay **self-contained** (no TLS, no unwinding, no archive-private state) and **byte-identical to its linked body** so the inlined path and the fallback cannot drift. Never trade a correctness argument for a cycle: an owning-element container must still release exactly once. Rebuild `axle_cli` after a stdlib edit and the four staticlibs after a runtime edit before measuring, and build the shipped archives with `tools/scripts/build-libs.sh` before quoting a binary size.
 
 ## Reports
 

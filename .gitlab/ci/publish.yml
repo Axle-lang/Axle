@@ -9,7 +9,8 @@
 #                         Docker runner; otherwise the public name)
 #   APT_DEPLOY_KEY        File-type variable, an OpenSSH private key
 #                         (ed25519 recommended). Public half is
-#                         pasted into bootstrap.sh as APT_DEPLOY_PUBKEY.
+#                         installed on the repository host as the key the
+#                         forced command accepts.
 #   APT_HOST_FINGERPRINT  Output of `ssh-keyscan -t ed25519 $APT_HOST`
 #                         pinned here to prevent MITM. Variable, masked.
 #

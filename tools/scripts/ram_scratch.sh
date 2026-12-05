@@ -22,7 +22,7 @@
 # in-flight work unit per core, and each holds one sample binary (~350 KB,
 # ~600 KB for the collection-heavy ones) plus one object file.
 #
-# Usage: sh tools/ram_scratch.sh [dir]   (default: /dev/shm)
+# Usage: sh tools/scripts/ram_scratch.sh [dir]   (default: /dev/shm)
 
 set -u
 

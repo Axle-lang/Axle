@@ -26,7 +26,7 @@ runs:
         wget -q https://apt.llvm.org/llvm.sh
         chmod +x llvm.sh
         sudo ./llvm.sh 21
-        # The set of the CI image (.gitlab/docker/Dockerfile, layer 1).
+        # The set of the CI image (docker/Dockerfile, layer 1).
         packages="llvm-21-dev clang-21 lld-21 liblld-21-dev libclang-21-dev libpolly-21-dev \
           pkg-config libssl-dev zlib1g-dev libxml2-dev libzstd-dev libffi-dev libz3-dev libtinfo-dev libedit-dev"
         if [ "${{ inputs.with-clang }}" = "true" ]; then

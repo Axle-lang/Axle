@@ -65,7 +65,7 @@ builds them for you.
 | A symbol renamed here but not in `axle_common::abi` | the linker fails, or worse, resolves a different symbol with the same shape |
 | An unchecked `count * sizeof` on a dynamic allocation | the multiply overflows and the buffer is undersized — the check belongs in a runtime helper, not at each call site |
 | A guard that frees rather than leaking | the conservative default leaks on purpose: a refcount the runtime cannot prove is never decremented, because a second release is worse than a leak |
-| Reading a profile/dev archive as if it were the shipped one | `tools/build-libs.sh` recompiles std without the panic reporter; a plain `cargo build` produces archives that keep panic messages and link binaries an order of magnitude larger |
+| Reading a profile/dev archive as if it were the shipped one | `tools/scripts/build-libs.sh` recompiles std without the panic reporter; a plain `cargo build` produces archives that keep panic messages and link binaries an order of magnitude larger |
 
 ## When you stop
 

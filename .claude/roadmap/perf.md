@@ -1997,7 +1997,7 @@ No measurement of heap drift over time exists: only a peak on a short run is rea
 that there is only one allocator for the whole process (a block that crosses the
 FFI boundary between two allocators is a mismatched free). The recyclers (`string_cache`,
 `shared_cache`) change how often libc is called without changing the allocator.
-Nothing in the tree records the RSS over time: `tests/bench/http_server/` reads a peak
+Nothing in the tree records the RSS over time: no benchmark reads more than a peak
 on a short run, and a peak is not a drift.
 
 **Where.** `crates/4-runtime/axle_runtime/src/mem/heap/global_alloc.rs` (`LibcAlloc`,
@@ -2052,7 +2052,7 @@ The hand-written reactor is not a size lever: removing it from the archives
 leaves the binary identical, its code is already dropped by `/OPT:REF`. A hand-written
 `no_std` epoll/IOCP is a distant prerequisite of `no_std`, never an answer to size.
 
-**Where.** `tools/build-libs.sh` ; `tools/perf/std_edges.sh` ;
+**Where.** `tools/scripts/build-libs.sh` ; `tools/perf/std_edges.sh` ;
 `crates/7-dev/axle_internal_lint/src/passes/no_std_in_runtime_leaf.rs`.
 
 **Docs.** `docs/internal/runtime/tree.md` (section "The `no_std` seam", l. 75).
@@ -2310,7 +2310,7 @@ the place cited, the identifiers exist, and the named guard exists.
 | `§187` | open | `host/cpu_count.rs:158`: "A cgroup's CPU bandwidth quota is not read". |
 | `§208` | open | `route.rs::own_reclaim_in` (l. 243), `reclaimable_in` (l. 278). |
 | `§95` | open | `#[global_allocator]` (`lib.rs:86`); `tests/allocator_stability.rs` does not exist, as stated. |
-| `§6.9` | open | `tools/build-libs.sh`, `tools/perf/std_edges.sh`, `no_std_in_runtime_leaf.rs` present. |
+| `§6.9` | open | `tools/scripts/build-libs.sh`, `tools/perf/std_edges.sh`, `no_std_in_runtime_leaf.rs` present. |
 | `§356` | open | `__axle_runtime_huge_calloc` → `mmap_aligned(total, true)` → `apply_huge_hints` (`huge_pages.rs:34`), which chains `MADV_HUGEPAGE`, `MADV_POPULATE_WRITE`, manual prefault. |
 | `§358` | open | `HirNewArray::frame_region_bytes` (`axle_hir/src/expr/new_array.rs:24`); `stamp_frame_confinement`. |
 | `§359` | open | `__growTo` (`arraylist.axle:138`); budget `graph_bfs_hashset`: 6 traps at `-O1`, 7 at `-O2` (`ir_floor_table.rs:54`). |

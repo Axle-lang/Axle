@@ -88,7 +88,7 @@ jobs:
               - 'rust-toolchain*'
               - '.cargo/**'
               - '.github/**'
-              - '.gitlab/docker/**'
+              - 'docker/**'
             deps:
               - 'Cargo.lock'
               - 'Cargo.toml'
@@ -98,7 +98,7 @@ jobs:
       # document, the ledger, an audit or the website leaves it as it was.
       - id: hash
         run: |
-          echo "code=${{ hashFiles('crates/**', 'tests/**', 'tools/**', 'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', 'deny.toml', '.cargo/**', '.github/**', '.gitlab/docker/**') }}" >> "$GITHUB_OUTPUT"
+          echo "code=${{ hashFiles('crates/**', 'tests/**', 'tools/**', 'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', 'deny.toml', '.cargo/**', '.github/**', 'docker/**') }}" >> "$GITHUB_OUTPUT"
       # Recorded by `record` when a push of this exact tree passed everything.
       # Main's caches are readable from a pull request.
       - id: marker

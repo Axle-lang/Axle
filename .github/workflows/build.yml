@@ -163,10 +163,10 @@ jobs:
           with-nightly: 'true'
           baked: 'true'
           cache-key: build-linux-libs
-      # The staticlibs go through tools/build-libs.sh, not a bare cargo line:
+      # The staticlibs go through tools/scripts/build-libs.sh, not a bare cargo line:
       # they need the dated nightly for -Zbuild-std, which recompiles `std`
       # without its panic reporter.
-      - run: AXLE_LIBS_TARGET=x86_64-unknown-linux-gnu tools/build-libs.sh
+      - run: AXLE_LIBS_TARGET=x86_64-unknown-linux-gnu tools/scripts/build-libs.sh
       - name: Compile cache statistics
         if: always()
         run: sccache --show-stats || true
@@ -274,9 +274,9 @@ jobs:
         with:
           with-nightly: 'true'
           cache-key: build-windows-libs
-      - name: Staticlibs (tools/build-libs.sh)
+      - name: Staticlibs (tools/scripts/build-libs.sh)
         shell: bash
-        run: tools/build-libs.sh
+        run: tools/scripts/build-libs.sh
       - name: Compile cache statistics
         if: always()
         run: sccache --show-stats || true

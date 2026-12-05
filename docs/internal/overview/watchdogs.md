@@ -61,8 +61,8 @@ this list exists so nothing is reachable only by `ls`.
 | `axle_internal_lint` `vestigial-handle` | a `handle : i64` field only lives on a real handle class |
 | `check_handle_release_is_compiler_owned.sh` | a handle class’s registration is released by `__release`, once, by the compiler — never by the idempotent `close()` |
 | `check_staticlib_set_is_complete.sh` | a build line that assembles the Axle archives names every stem `abi::libraries` declares — a job that links programs with a subset fails at `RuntimeLibNotFound` |
-| `check_staticlib_toolchain_is_pinned.sh` | the archives on disk carry the toolchain their directory pins — the ordinary profiles `rust-toolchain.toml`'s, `release-libs` the nightly `tools/build-libs.sh` names. Cargo calls a pre-bump archive fresh, and a mixed set still links, so nothing else notices that every program is linking code the tree no longer holds |
-| `check_toolchain_llvm_matches.sh` | the `rust-toolchain.toml` pin, the dated nightly `tools/build-libs.sh` names, and the LLVM `axle_codegen` links all carry one major — a divergence still links (the archives carry native COFF beside their bitcode) and only stops cross-language LTO, silently |
+| `check_staticlib_toolchain_is_pinned.sh` | the archives on disk carry the toolchain their directory pins — the ordinary profiles `rust-toolchain.toml`'s, `release-libs` the nightly `tools/scripts/build-libs.sh` names. Cargo calls a pre-bump archive fresh, and a mixed set still links, so nothing else notices that every program is linking code the tree no longer holds |
+| `check_toolchain_llvm_matches.sh` | the `rust-toolchain.toml` pin, the dated nightly `tools/scripts/build-libs.sh` names, and the LLVM `axle_codegen` links all carry one major — a divergence still links (the archives carry native COFF beside their bitcode) and only stops cross-language LTO, silently |
 | `check_program_tables_pushed_through_one_door.sh` | `HirProgram::{functions,types,globals}` grow only through `push_*`, which mints the id from the table length — the append-only half of CONV-027. A direct `.push` on the `pub` field is the one write that can compute its own id and shift a slot every consumer has indexed |
 | `axle_internal_lint` `runtime-module-cycle` | no two top-level modules of `axle_runtime` name each other in production code — every mention of `crate::<module>` in a `use` tree, an expression, a type or a macro body, read off the syntax tree through the module tree `lib.rs` declares, so a file counts for the module that owns it (`#[path]` included) and test-gated code is no edge. A pair already present is a row of the pass's `LISTED` table with the reason it exists, and the table only shrinks: a new pair fails, and so does a listed pair no code names any more. A file the module tree does not reach, or an empty graph, is reported rather than certified. Nothing else stops two modules of one crate growing a mutual edge, because the compiler accepts it. A rule of code rather than a gate of text: the parse sees no edge in a comment or a string literal, where a text scan would count every `crate::<module>` spelled there |
 | `axle_internal_lint` `test-module-is-last` | an inline test module is the last item in its file, so the length gate is not measuring blind |
@@ -127,7 +127,7 @@ ones a reader of this page is most likely to go looking for:
   be running, and on Windows the lint executable it is running is a file that
   build cannot replace. The corpus-wide suites stay the deliberate act in
   [`CONTRIBUTING.md`](../../../CONTRIBUTING.md).
-- `tools/ram_scratch.sh` prints a RAM-backed scratch directory for the
+- `tools/scripts/ram_scratch.sh` prints a RAM-backed scratch directory for the
   compile-and-run corpus to point `TMPDIR` at, or prints **nothing** when the
   host has none — which is the normal answer, and how every way the shortcut
   can go wrong stays a silent fallback rather than a broken corpus: a missing

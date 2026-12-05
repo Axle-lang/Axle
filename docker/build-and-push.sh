@@ -2,7 +2,7 @@
 # Build the Axle CI image and push it to the GitLab Container Registry.
 #
 # Usage (from repo root):
-#     ./.gitlab/docker/build-and-push.sh
+#     ./docker/build-and-push.sh
 #
 # Pre-reqs:
 #     - Docker daemon running.

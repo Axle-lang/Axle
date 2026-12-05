@@ -11,14 +11,14 @@ RESET := \033[0m
 #
 # Opt-in, not default, because the shortcut is host-shaped: macOS and
 # Windows have no /dev/shm, and a container's default is 64 MB — small
-# enough for a wide runner to overrun mid-suite. `tools/ram_scratch.sh`
+# enough for a wide runner to overrun mid-suite. `tools/scripts/ram_scratch.sh`
 # vets the directory (exists, writable, exec-capable, large enough for
 # this host's core count) and prints nothing when it is unusable, which
 # leaves TMPDIR alone and the corpus on its normal path.
 #
 # Recursively expanded (`=`), so the probe only runs for the targets that
 # use it — and only when the opt-in is set.
-RAM_SCRATCH = $(if $(AXLE_RAM_SCRATCH),$(shell sh tools/ram_scratch.sh))
+RAM_SCRATCH = $(if $(AXLE_RAM_SCRATCH),$(shell sh tools/scripts/ram_scratch.sh))
 TMPDIR_ENV = $(if $(RAM_SCRATCH),TMPDIR=$(RAM_SCRATCH),)
 
 help:

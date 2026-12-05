@@ -54,7 +54,7 @@ as a wrong exit code or a segfault, not as a failing assertion.
 ## Shipped libraries are a different build
 
 ```bash
-tools/build-libs.sh
+tools/scripts/build-libs.sh
 ```
 
 It carries the dated nightly and the `-Zbuild-std` recipe that recompiles std

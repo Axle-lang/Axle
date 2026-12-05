@@ -4,7 +4,7 @@ name: ci-image
 # LLD's, both Rust toolchains (the pinned stable and the dated nightly with
 # rust-src), nextest, llvm-cov, cargo-deny, cargo-fuzz, cargo-deb, sccache,
 # debsigs and wixl. The Dockerfile is the one the GitLab pipeline uses
-# (.gitlab/docker/Dockerfile); this builds its `linux` stage, which leaves out
+# (docker/Dockerfile); this builds its `linux` stage, which leaves out
 # the Windows cross layers: a hosted runner has little free disk and the layers
 # of a job's container come out of it.
 #
@@ -21,7 +21,7 @@ on:
   push:
     branches: [main]
     paths:
-      - '.gitlab/docker/**'
+      - 'docker/**'
       - 'rust-toolchain.toml'
       - '.github/workflows/ci-image.yml'
   workflow_dispatch:
@@ -53,7 +53,7 @@ jobs:
           password: ${{ github.token }}
       - uses: docker/build-push-action@v6
         with:
-          context: .gitlab/docker
+          context: docker
           target: linux
           push: true
           tags: |

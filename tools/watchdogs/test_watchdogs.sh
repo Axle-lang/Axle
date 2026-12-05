@@ -277,7 +277,7 @@ expect_gate fail check_staticlib_toolchain_is_pinned.sh       "${FIXTURES}/stati
 expect_gate fail check_toolchain_llvm_matches.sh     "${FIXTURES}/toolchain_llvm_matches/bad_undated_nightly"     "an undated nightly for the staticlibs is rejected"
 expect_gate fail check_toolchain_llvm_matches.sh     "${FIXTURES}/toolchain_llvm_matches/bad_llvm_mismatch"     "a toolchain whose LLVM differs from the linked one is rejected"
 expect_gate fail check_toolchain_llvm_matches.sh     "${FIXTURES}/toolchain_llvm_matches/bad_nightly_disagrees"     "an image ARG naming a different nightly than the build recipe is rejected"
-# Strictness off for this one only: the fixture's `tools/build-libs.sh` names a
+# Strictness off for this one only: the fixture's `tools/scripts/build-libs.sh` names a
 # dated nightly, which is a rustup name no fixture can make present. Under
 # strict, "not installed" is a failure — so this case would report red on every
 # machine and say nothing about the gate.

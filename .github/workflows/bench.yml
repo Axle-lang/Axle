@@ -4,8 +4,7 @@ name: benchmarks
 # tests/bench/<category>/<stem>.axle with `axle bench --compare cpp,rust`
 # (each program has sibling <stem>.cpp / .rs; a missing comparison source is
 # skipped with a warning), normalises the BenchReport JSON with gen-bench and
-# commits the refreshed benchmarks.json. http_server is excluded: it is a
-# long-running server benchmark, not a one-shot exec bench.
+# commits the refreshed benchmarks.json.
 # Mirror of the `web:bench` job in .gitlab/ci/web.yml; this is the scheduled
 # one, GitLab's is manual, so two commits never race onto benchmarks.json.
 #
@@ -59,7 +58,7 @@ jobs:
       - id: list
         name: One matrix entry per category directory
         run: |
-          categories=$(find tests/bench -mindepth 1 -maxdepth 1 -type d -not -name http_server -printf '%f\n' | sort \
+          categories=$(find tests/bench -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | sort \
             | jq -R . | jq -sc .)
           echo "categories=$categories" >> "$GITHUB_OUTPUT"
           echo "$categories"

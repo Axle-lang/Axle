@@ -93,11 +93,11 @@ Every program the compiler produces links four static libraries:
 `cargo build -p axle_cli` does **not** build them. Build the workspace, or name
 the four crates, before you run anything that links a program.
 
-**The shipped archives are built differently.** `tools/build-libs.sh` builds
+**The shipped archives are built differently.** `tools/scripts/build-libs.sh` builds
 the archives that ship. It uses a dated nightly and `-Zbuild-std`, which strips
 `std`'s panic reporter. A plain `cargo` build keeps the panic messages, so a
 binary built locally links larger than a released one. Run
-`tools/build-libs.sh` before you quote a binary size.
+`tools/scripts/build-libs.sh` before you quote a binary size.
 
 ## Run the test suite
 
@@ -133,8 +133,8 @@ your pipeline green.
 
 | Feature | State | Detail / workaround |
 |---|---|---|
-| Two toolchains | By design | `rust-toolchain.toml` pins the channel that builds the compiler, the LSP and the tests. The four runtime archives are built by the dated nightly that `tools/build-libs.sh` names, because `-Zbuild-std` is nightly-only. Both must share LLVM 21.1.8, or the archives' bitcode cannot be read by the final link |
-| Locally built archives | Not the shipped ones | A plain `cargo build` keeps the panic reporter. Use `tools/build-libs.sh` before you quote anything about a produced binary's size |
+| Two toolchains | By design | `rust-toolchain.toml` pins the channel that builds the compiler, the LSP and the tests. The four runtime archives are built by the dated nightly that `tools/scripts/build-libs.sh` names, because `-Zbuild-std` is nightly-only. Both must share LLVM 21.1.8, or the archives' bitcode cannot be read by the final link |
+| Locally built archives | Not the shipped ones | A plain `cargo build` keeps the panic reporter. Use `tools/scripts/build-libs.sh` before you quote anything about a produced binary's size |
 | `cargo build -p axle_cli` alone | Builds no archives | The compiler passes all four on every link line, and refuses to run without them. Build the workspace, or name the four crates |
 | Shipping a subset of the archives | Caught by a repository check | The four archives form one set. The repository's watchdog requires every build or packaging line that handles them to name the whole set |
 

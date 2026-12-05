@@ -44,7 +44,7 @@ Record min / median / p95 / std dev. No baseline, no optimisation, no discussion
 "it should be faster" without a figure is a rumour.
 
 **`--release`, and the shipped archives.** A dev-profile build carries panic
-machinery the shipped one does not; `tools/build-libs.sh` is what produces the
+machinery the shipped one does not; `tools/scripts/build-libs.sh` is what produces the
 archives a size or a benchmark may be quoted against.
 
 ## 2 · Read the IR — all of it

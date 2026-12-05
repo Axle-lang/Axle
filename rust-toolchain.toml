@@ -2,7 +2,7 @@
 # Two toolchains, one LLVM. This pin builds everything the repository compiles
 # for itself — the compiler, the LSP, the tests. The four staticlibs the
 # compiler links into every Axle program are built separately, by the nightly
-# named in `tools/build-libs.sh`, because `-Zbuild-std` is nightly-only.
+# named in `tools/scripts/build-libs.sh`, because `-Zbuild-std` is nightly-only.
 #
 # What both must share is **LLVM 21.1.8**, the version `axle_codegen` links
 # and `lld-link` runs: it is what makes the staticlibs' LTO bitcode readable

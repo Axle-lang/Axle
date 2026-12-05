@@ -49,12 +49,12 @@ build:linux-x64:
     # `catch_unwind` request guard is live; everything else stays `abort`.
     - cargo build --profile release-lsp --target x86_64-unknown-linux-gnu -p axle_lsp
     # The staticlibs ship under `release-libs` (lto = "thin") and are built by
-    # `tools/build-libs.sh`, not by a bare cargo line: they need a *second*,
+    # `tools/scripts/build-libs.sh`, not by a bare cargo line: they need a *second*,
     # dated nightly for `-Zbuild-std`, which is what recompiles `std` without
     # its panic reporter. The recipe and the reasons live in that script; the
     # nightly it names is held to the linked LLVM by
     # `check_toolchain_llvm_matches.sh`.
-    - AXLE_LIBS_TARGET=x86_64-unknown-linux-gnu tools/build-libs.sh
+    - AXLE_LIBS_TARGET=x86_64-unknown-linux-gnu tools/scripts/build-libs.sh
     - sccache --show-stats
     - mkdir -p artifacts/linux-x64
     - cp target/x86_64-unknown-linux-gnu/release/axle              artifacts/linux-x64/
@@ -133,10 +133,10 @@ build:windows-x64-cross:
     # The LSP ships under `release-lsp` (panic = "unwind") so its
     # `catch_unwind` request guard is live; everything else stays `abort`.
     - cargo xwin build --profile release-lsp --target x86_64-pc-windows-msvc -p axle_lsp
-    # See the Linux job: the staticlibs go through `tools/build-libs.sh`, which
+    # See the Linux job: the staticlibs go through `tools/scripts/build-libs.sh`, which
     # carries the dated nightly and the `-Zbuild-std` recipe. `AXLE_LIBS_CARGO`
     # is what lets the same recipe cross-build through xwin.
-    - AXLE_LIBS_CARGO="cargo xwin" AXLE_LIBS_TARGET=x86_64-pc-windows-msvc tools/build-libs.sh
+    - AXLE_LIBS_CARGO="cargo xwin" AXLE_LIBS_TARGET=x86_64-pc-windows-msvc tools/scripts/build-libs.sh
     - mkdir -p artifacts/windows-x64
     - cp target/x86_64-pc-windows-msvc/release/axle.exe          artifacts/windows-x64/
     - cp target/x86_64-pc-windows-msvc/release-lsp/axle-lsp.exe  artifacts/windows-x64/

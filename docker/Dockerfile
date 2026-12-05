@@ -4,7 +4,7 @@
 # the LLVM / xwin layers (those are the slow ones).
 #
 # Built and pushed manually whenever its inputs change:
-#     ./.gitlab/docker/build-and-push.sh
+#     ./docker/build-and-push.sh
 #
 # Tagging: `:latest` only. Reproducibility comes from pinning every apt
 # package, every URL hash, and every cargo install version below.
@@ -73,7 +73,7 @@ ENV LLVM_SYS_211_PREFIX=/usr/lib/llvm-21
 # the ~60s `rustup toolchain install nightly` on every cold runner.
 #
 # `--profile minimal` on the nightly side keeps the layer small, plus
-# `rust-src`: `tools/build-libs.sh` needs it, because `-Zbuild-std`
+# `rust-src`: `tools/scripts/build-libs.sh` needs it, because `-Zbuild-std`
 # recompiles `std` from source to strip its panic reporter out of the
 # shipped archives.
 # Pinned to the Rust release whose bundled LLVM matches Axle's own LLVM 21

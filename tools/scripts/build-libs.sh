@@ -25,7 +25,7 @@
 # which is what drops `+crt-static` and the SDK `-L` paths; they are repeated
 # here for that reason.
 set -euo pipefail
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/../.."
 
 TOOLCHAIN="${AXLE_LIBS_TOOLCHAIN:-nightly-2026-01-15}"
 # `cargo` on a Windows host; `cargo xwin` when CI cross-builds the MSVC target
@@ -44,7 +44,7 @@ HOST_TRIPLE="$(rustc "+$TOOLCHAIN" -vV | sed -n 's/^host: //p')"
 # host unit — which is also why the output lands in
 # `target/<triple>/<profile>/` and not `target/<profile>/`.
 #
-# Defaulted to the host rather than to a triple: the bare `tools/build-libs.sh`
+# Defaulted to the host rather than to a triple: the bare `tools/scripts/build-libs.sh`
 # CLAUDE.md documents has to work wherever it is run, and hard-coding
 # `x86_64-pc-windows-msvc` made it an MSVC cross-build on a Linux box. CI names
 # its own (`AXLE_LIBS_TARGET=x86_64-unknown-linux-gnu`).

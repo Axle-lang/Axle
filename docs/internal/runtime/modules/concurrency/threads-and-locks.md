@@ -356,7 +356,7 @@ The answer is nonetheless an `Option`, kept so each caller states, at the call
 site, the answer it would give with no table and the direction that answer
 runs. It is not a link-size measure: on a `const`, drop-free key the
 accessor cannot refuse, and in the shipped archives (built with
-`-Cpanic=immediate-abort` by `tools/build-libs.sh`) a refusal would be an abort,
+`-Cpanic=immediate-abort` by `tools/scripts/build-libs.sh`) a refusal would be an abort,
 never `std`'s panic reporter — so the runtime uses `LocalKey::with` on such
 thread-locals freely elsewhere.
 

@@ -310,12 +310,12 @@ cargo run -p axle_cli -- build file.axle \
 # Benchmarks (crates/6-tools/axle_bench/README.md)
 cargo run --release -p axle_cli -- bench tests/bench/collections/arraylist_intensive/arraylist_intensive.axle
 
-# SHIPPED staticlibs — different build, different toolchain. tools/build-libs.sh
+# SHIPPED staticlibs — different build, different toolchain. tools/scripts/build-libs.sh
 # carries the dated nightly + the -Zbuild-std recipe that recompiles std without
 # its panic reporter. Plain `cargo build` produces dev archives that keep panic
 # messages, so a locally built compiler links binaries an order of magnitude
 # larger than what ships. Build with this before quoting a binary size.
-tools/build-libs.sh
+tools/scripts/build-libs.sh
 ```
 
 CI (`.github/workflows/ci.yml`) runs the definition-of-done suite (§1) on every
@@ -348,7 +348,7 @@ that balances fails the sweep.
   that built it, so a partial rebuild leaves the others in place and a mixed set
   still links. `check_staticlib_toolchain_is_pinned.sh` reads the version out of
   the archives: ordinary profiles carry `rust-toolchain.toml`'s pin,
-  `target/release-libs/` the nightly `tools/build-libs.sh` names.
+  `target/release-libs/` the nightly `tools/scripts/build-libs.sh` names.
 - `axle_rt_*` link failures → stale runtime staticlib: `cargo build -p axle_runtime`.
 - Phantom "undefined symbol" / "declare-only" after a stdlib edit → the CLI embeds
   the stdlib bitcode at build time: rebuild `-p axle_cli`, not just `-p axle_stdlib`.

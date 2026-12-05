@@ -86,7 +86,7 @@ strict_exit() {
 
 # The host flags `.cargo/config.toml` sets for the host triple, as a word list.
 #
-# Read rather than restated, the same way `tools/build-libs.sh` reads them: a
+# Read rather than restated, the same way `tools/scripts/build-libs.sh` reads them: a
 # second copy of `+crt-static` and the SDK `-L` paths would be a copy free to
 # disagree with the one the ordinary build uses.
 config_rustflags_for() {
@@ -104,7 +104,7 @@ config_rustflags_for() {
 # in a wall of linker output.
 #
 # `-Zhost-config` is what puts those flags back on host units, and it is
-# nightly-only. The nightly is the one `tools/build-libs.sh` already requires,
+# nightly-only. The nightly is the one `tools/scripts/build-libs.sh` already requires,
 # so the prerequisite is the repository's, not this gate's. A host whose
 # config sets no rustflags — every Linux CI runner — takes the plain path and
 # nothing about this gate changes there.
@@ -125,7 +125,7 @@ if [ ${#HOST_FLAGS[@]} -gt 0 ]; then
     if ! grep -q "^${TOOLCHAIN}" <<<"${installed_toolchains}"; then
         echo "check_platform_cross: SKIPPED — ${HOST} sets rustflags that only"
         echo "  -Zhost-config carries to host build scripts, and ${TOOLCHAIN} is"
-        echo "  not installed. Install it (tools/build-libs.sh needs it too)."
+        echo "  not installed. Install it (tools/scripts/build-libs.sh needs it too)."
         exit "$(strict_exit)"
     fi
     QUOTED=""

@@ -30,7 +30,7 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: 0
-  # Mirrors the dated nightly tools/build-libs.sh names: bump both together.
+  # Mirrors the dated nightly tools/scripts/build-libs.sh names: bump both together.
   NIGHTLY_TOOLCHAIN: nightly-2026-01-15
   FUZZ_DIR: crates/7-dev/axle_fuzz
 

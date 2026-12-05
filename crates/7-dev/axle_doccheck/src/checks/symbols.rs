@@ -63,7 +63,7 @@ pub fn check(scan: &Scan) -> (Vec<Finding>, usize) {
 /// error code. A token is a claim only when nothing word-like touches it on
 /// either side.
 ///
-/// A hyphen is word-like here, and it is the third shape: `tools/build-libs.sh`
+/// A hyphen is word-like here, and it is the third shape: `tools/scripts/build-libs.sh`
 /// ends in `libs.sh`, which has a script's exact spelling and is a fragment
 /// of a file name rather than a name. A `/` before it would mean a path a page
 /// is citing, which is the claim [`crate::checks::paths`] verifies; a `-`
@@ -112,13 +112,13 @@ mod tests {
 
     /// A hyphen makes the tail half of a word, so it claims nothing.
     ///
-    /// `tools/build-libs.sh` ends in a tail that spells a script exactly.
+    /// `tools/scripts/build-libs.sh` ends in a tail that spells a script exactly.
     /// Scored, it reports a gate that does not exist for a file that does —
     /// the false positive that kept `.claude/rules/CONVENTIONS.md`, the one
     /// file where an invented gate name matters, out of the scanned tree.
     #[test]
     fn test_a_hyphenated_script_name_yields_no_watchdog_claim() {
-        assert!(claims("tools/build-libs.sh").is_empty());
+        assert!(claims("tools/scripts/build-libs.sh").is_empty());
         assert!(claims("build-libs.sh").is_empty());
     }
 

@@ -11,7 +11,7 @@
 // acceptor withholding leaves the slot to nobody. `peer.close()` is not that
 // release: `Closeable` lets it run twice, the registration is handed back once.
 //
-// Mirrors the http_server benchmark's batch()/handle() split, which the
+// The accept-in-one-fn, handle-in-another split of a server loop, which the
 // same-function `async_echo_event_loop.axle` cannot exercise.
 //
 // exit codes:

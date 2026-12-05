@@ -38,7 +38,6 @@
 | `§15.3` | Fuzzing infrastructure (libFuzzer + sanitizers matrix) | — | Tests, fuzzing and CI |
 | `§121` | Some sites wait for a child outside the watchdog, so a sample that does not return control still freezes the suite | — | Tests, fuzzing and CI |
 | `§305` | A host thread that the runtime did not create becomes carrier 0 if it launches the first task, and dies with whatever others have parked on it | — | Tests, fuzzing and CI |
-| `§82` | `tests/bench/http_server/README.md` §"What the numbers show" awaits a Linux measurement | 🟡 | Benchmarks and measurement |
 | `§X12` | Cost and complexity exposed to agents: static facts, measurements, and §42 first | 🟡 | Benchmarks and measurement |
 | `§273` | `dijkstra_heap` reads its heap through an access that stays silent out of bounds | 🟢 | Benchmarks and measurement |
 | `§307` | Auditing the `.ll` of a program or a corpus: the method exists only in throwaway scripts | 🟡 | Benchmarks and measurement |
@@ -120,8 +119,7 @@ Four phases, in this order, each closed before the next:
    entries whose prerequisite is lifted go first; those that wait on a sema fact
    remain. Exit: no entry of `perf.md` whose blocker is lifted remains.
 2. **Perf** — the optimisation phase proper: close the gap with C++ and Rust, then
-   surpass it. Measured with `axle bench --compare cpp,rust`, never by eye (§18.2, §18.5,
-   §82). Exit: the named suite of §18.2 exists and the ratchet of §18.5 holds the position
+   surpass it. Measured with `axle bench --compare cpp,rust`, never by eye (§18.2, §18.5). Exit: the named suite of §18.2 exists and the ratchet of §18.5 holds the position
    acquired.
 3. **Code cleanup** — [`cleanup.md`](cleanup.md) then [`refactor.md`](refactor.md), at
    constant behaviour. Exit: the workstream of `cleanup.md` closed, its entries deleted.
@@ -393,9 +391,9 @@ four places none of which empties itself:
    across 317 592 files).
 
 **Where**: outside the repository (the runner's `config.toml`, the host's cron). The only image producer
-in the repository is `.gitlab/docker/build-and-push.sh`, run by hand
+in the repository is `docker/build-and-push.sh`, run by hand
 (no job calls it).
-**Docs**: none — the entry is on the operations side. `.gitlab/docker/Dockerfile`
+**Docs**: none — the entry is on the operations side. `docker/Dockerfile`
 for what the image contains.
 **Guard**: none on the repository side; the check is the before/after measurement
 (`docker system df -v`) taken at each cron run.
@@ -788,7 +786,7 @@ finds an injected crash, or a CI job that fails on a sanitizer that sees the fau
 **What blocks**: the typed generators require a design decision
 (which AST trees are legal); the sanitizer lane requires an LLVM target and a
 sanitizer runtime on the CI side, which `.gitlab/ci/fuzz.yml` does not have (under `.gitlab/`,
-the only mention of a sanitizer is in `.gitlab/docker/Dockerfile`).
+the only mention of a sanitizer is in `docker/Dockerfile`).
 
 Remaining, genuinely unbuilt:
 
@@ -917,27 +915,7 @@ full suite right after an interrupted `cargo build -p axle_cli`, blocked by the 
 
 ## Benchmarks and measurement
 
-The multi-language bench lives in `crates/6-tools/axle_bench/` (`axle bench --compare cpp,rust`, `axle profile`) with a corpus under `tests/bench/`; CI produces `web/bench-input/<nom>.json` that the site renders on `/benchmarks`. `http_server` is a separate cross-language harness under `tests/bench/http_server/`. What is missing: the named suite, two dashboard pieces and the ratchet.
-
-### §82 — `tests/bench/http_server/README.md` §"What the numbers show" expects a Linux measurement 🟡
-
-The perf agenda of the section — reusable / stack response buffer, shared coroutine frame — rests on a gap that the only
-available measurement no longer finds: a Windows run (`windows.sh`, `-O3`, the three servers
-byte-for-byte identical, 0 errors) puts Axle at parity in both regimes —
-`ITERS=1.5M` → 819.6 rps against C 814.9 / Rust 825.1; `ITERS=200k COUNT=10000`
-→ 4196.0 rps against C 4269.0 / Rust 4254.8, that is 1.7 % of C and not 2–3×. The
-section carries a banner that says the agenda is a hypothesis, not a task list.
-
-**Where**: `tests/bench/http_server/README.md` (§ « What the numbers show — and the remaining
-gap »), `tests/bench/http_server/linux.sh`, `tests/bench/http_server/windows.sh`.
-**Docs**: `tests/bench/http_server/README.md`.
-**Guard**: the rewritten section cites a Linux measurement replayed by `linux.sh`; without
-it, the banner remains the only protection.
-**Size**: S. **Depends on**: none.
-
-**What blocks**: a Linux machine. Replay `./linux.sh` and, if the parity
-holds, rewrite the section on the measured position and delete the
-agenda paragraphs.
+The multi-language bench lives in `crates/6-tools/axle_bench/` (`axle bench --compare cpp,rust`, `axle profile`) with a corpus under `tests/bench/`; CI produces `web/bench-input/<nom>.json` that the site renders on `/benchmarks`. What is missing: the named suite, two dashboard pieces and the ratchet.
 
 ### §X12 — Cost and complexity exposed to agents: static facts, measurements, and §42 first 🟡
 

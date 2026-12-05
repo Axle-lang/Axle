@@ -81,7 +81,7 @@ the other pointer width until the route is taken.
   machine contains `liblldWasm.a`, **but the wasm driver is not verified as wired in**.
 - **Rust tooling.** No Rust wasm target is installed on the development machine: the four
   archives (`axle_stdlib`, `axle_runtime`, `axle_tls`, `axle_reactor`) would have to be rebuilt
-  for wasm with the recipe in `tools/build-libs.sh`.
+  for wasm with the recipe in `tools/scripts/build-libs.sh`.
 
 **Guard**: a `compile_pass` sample that produces a valid module (`wasm-validate`).
 

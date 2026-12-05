@@ -56,7 +56,7 @@ The compiler links **four static archives** (`axle_stdlib`, `axle_runtime`, `axl
 
 ## Tests and tools
 
-Runtime unit tests beside each module; `stress/` (refcount drop races across threads, barriers); platform-arm switch tests; the fuzz targets `fuzz_runtime_arena`, `fuzz_runtime_refcount`, `fuzz_runtime_exception`; the compile-and-run corpus (a double free shows as a wrong exit code or a SIGSEGV); `--alloc-stats` for balance. **Build traps**: the staticlibs are separate targets that nothing builds for you; a stale `target/debug/deps/axle_runtime.lib` shadows the fresh archive; shipped archives are built by `tools/build-libs.sh` (dated nightly, `-Zbuild-std`) and differ from dev archives — use them before quoting a size.
+Runtime unit tests beside each module; `stress/` (refcount drop races across threads, barriers); platform-arm switch tests; the fuzz targets `fuzz_runtime_arena`, `fuzz_runtime_refcount`, `fuzz_runtime_exception`; the compile-and-run corpus (a double free shows as a wrong exit code or a SIGSEGV); `--alloc-stats` for balance. **Build traps**: the staticlibs are separate targets that nothing builds for you; a stale `target/debug/deps/axle_runtime.lib` shadows the fresh archive; shipped archives are built by `tools/scripts/build-libs.sh` (dated nightly, `-Zbuild-std`) and differ from dev archives — use them before quoting a size.
 
 ## Reports
 

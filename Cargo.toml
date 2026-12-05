@@ -207,7 +207,7 @@ panic = "abort"
 # inside `[profile.release]`.
 #
 # **Do not build this profile with a bare `cargo build`.** The shipped archives
-# are produced by `tools/build-libs.sh`, which carries three things this file
+# are produced by `tools/scripts/build-libs.sh`, which carries three things this file
 # cannot: a dated nightly, `-Zbuild-std` recompiling `std` without its panic
 # reporter, and the `--target` both of those require. A bare invocation
 # compiles the same profile without any of them and writes the result to a

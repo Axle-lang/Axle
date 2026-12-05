@@ -176,10 +176,9 @@ web:bench:
     - cargo build --release -p axle_cli -p axle_stdlib -p axle_runtime -p axle_tls -p axle_reactor
     - sccache --show-stats
     # One BenchReport JSON per program, keyed by the .axle stem.
-    # http_server is excluded (long-running server, not a one-shot exec).
     # A broken program warns and is skipped so the rest still populate.
     - mkdir -p web/bench-input
-    - find tests/bench -name '*.axle' -not -path '*/http_server/*' | sort > bench-list.txt
+    - find tests/bench -name '*.axle' | sort > bench-list.txt
     - |
       while IFS= read -r f; do
         name="$(basename "${f%.axle}")"

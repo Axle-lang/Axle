@@ -172,7 +172,7 @@ fixtures:
   nothing word-like touches either edge — and this very paragraph is why the
   rule is worded that way rather than carved out per family: written as its own
   code span, a fragment *is* a claim, and the gate is right to say so.
-  A hyphen is word-like for the same reason a letter is: `tools/build-libs.sh`
+  A hyphen is word-like for the same reason a letter is: `tools/scripts/build-libs.sh`
   ends in a tail that spells a watchdog exactly, and that tail names nothing.
   A `/` before such a tail means a path the page is citing, which `dead-path`
   verifies; a `-` means the token is half of a word, and half of a word claims

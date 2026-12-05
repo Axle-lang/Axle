@@ -22,12 +22,8 @@ const RELEASE: &str = "close_stdlib_handle";
 const ESCAPED_INDEX_SAMPLE: &str =
     "tests/samples/compile_pass/net/http_loopback_pipelined_two_messages.axle";
 
-/// The acceptor of the http_server benchmark's `batch()` / `handle()` split:
-/// the one shape the corpus exercises where a handle crosses into a coroutine
-/// frame.
-const SERVER: &str = "tests/bench/http_server/server.axle";
-
-/// A handle-class local acquired from a native call, held to scope exit.
+/// A handle-class local acquired from a native call, held to scope exit; the
+/// accepting fn and the fn it hands the peer to are the two sides of a server loop.
 const ACCEPT_SAMPLE: &str =
     "tests/samples/compile_pass/concurrency/async_socket_moved_into_handler.axle";
 
@@ -56,17 +52,17 @@ fn function_body(hir: &str, name: &str) -> String {
 /// nothing — one registration per connection, for the life of the process.
 #[test]
 fn test_a_handle_passed_to_a_coroutine_is_released_by_the_caller() {
-    let hir = hir_of(SERVER);
+    let hir = hir_of(ACCEPT_SAMPLE);
 
-    let batch = function_body(&hir, "async batch");
+    let acceptor = function_body(&hir, "async acceptOne");
     assert!(
-        !batch.is_empty(),
-        "the server must define `batch` — HIR:\n{hir}"
+        !acceptor.is_empty(),
+        "the sample must define `acceptOne` — HIR:\n{hir}"
     );
     assert!(
-        batch.contains(RELEASE),
+        acceptor.contains(RELEASE),
         "the scope that accepted the peer must hand its registry slot back — \
-         `batch` was:\n{batch}"
+         `acceptOne` was:\n{acceptor}"
     );
 
     // The mirror: the callee must not release it too. The caller holds the
@@ -75,7 +71,7 @@ fn test_a_handle_passed_to_a_coroutine_is_released_by_the_caller() {
     let handle = function_body(&hir, "async handle");
     assert!(
         !handle.is_empty(),
-        "the server must define `handle` — HIR:\n{hir}"
+        "the sample must define `handle` — HIR:\n{hir}"
     );
     assert!(
         !handle.contains(RELEASE),
