@@ -26,30 +26,29 @@ reintroduces references the rename never saw. Two notes on reading the result:
   not by a call the module emits, so no module-level redirect reaches them.
   `arena_micro` and `shared_rc_micro` therefore report nothing — they are not
   allocation-free, they are allocation-*elsewhere*.
-- **More frees than allocs is not a bug.** A static string literal lives in
-  read-only data and is never allocated, but every binding that holds one still
-  reaches the release path at scope exit, where the tag makes it a no-op. Those
-  calls are counted: they are calls the program made. `hashmap_string` allocates
-  500 028 buffers and performs 700 028 releases for exactly that reason.
+- **The set balances.** Every counted bench releases as many blocks as it
+  allocates: `frees` equals `allocs` on each row. A bench that stops doing so
+  has started to leak, or to free what it did not allocate, and the
+  `alloc_balanced` sweep holds that line over the whole corpus.
 
 ## The set
 
 | Bench | allocs | bytes | frees | reallocs | mean | dominant band |
 |---|---|---|---|---|---|---|
-| word_freq_topk | 150 030 | 13 718 124 | 350 030 | 0 | 91 | **8 = 150 000** |
-| hashmap_string_owned | 500 034 | 46 298 362 | 1 000 034 | 0 | 92 | **8 = 500 000** |
-| hashmap_string | 500 028 | 16 992 567 | 700 028 | 0 | 33 | **8 = 500 000** |
-| hashmap_mixed | 74 354 | 746 808 752 | 74 354 | 0 | 10 043 | 256/1024/4096 = 14 400 each |
-| strmap_intensive | 40 049 | 3 333 248 | 20 049 | 20 000 | 83 | **32 = 40 000** |
+| word_freq_topk | 150 030 | 13 718 124 | 150 030 | 0 | 91 | **8 = 150 000** |
+| hashmap_string_owned | 500 034 | 46 298 362 | 500 034 | 0 | 92 | **8 = 500 000** |
+| hashmap_string | 500 028 | 16 992 567 | 500 028 | 0 | 33 | **8 = 500 000** |
+| hashmap_mixed | 72 554 | 746 707 952 | 72 554 | 0 | 10 291 | 256/1024/4096 = 14 400 each |
+| strmap_intensive | 40 049 | 3 333 248 | 40 049 | 0 | 83 | **32 = 40 000** |
 | set_jaccard | 70 | 93 193 728 | 70 | 0 | 1 331 338 | spread |
-| lru_cache | 23 | 18 683 440 | 23 | 0 | 812 323 | spread |
+| lru_cache | 21 | 9 770 496 | 21 | 0 | 465 261 | spread |
 | hashmap_int | 22 | 34 909 280 | 22 | 0 | 1 586 785 | spread |
 | hashset_intensive | 22 | 18 481 632 | 22 | 0 | 840 074 | spread |
 | lzw_compress | 25 | 86 560 912 | 25 | 0 | 3 462 436 | spread |
-| arraylist_intensive | 19 | 33 554 672 | 1 | **18** | 1 766 035 | geometric, one per doubling |
+| arraylist_intensive | 19 | 33 554 672 | 19 | **18** | 1 766 035 | geometric, one per doubling |
 | rabin_karp_multi | 15 | 32 786 720 | 15 | 0 | 2 185 781 | spread |
 | sliding_window_distinct | 11 | 20 092 992 | 11 | 0 | 1 826 635 | spread |
-| sort_int | 3 | 32 000 112 | 2 | 1 | 10 666 704 | 8 MiB x 2 |
+| sort_int | 3 | 32 000 112 | 3 | 1 | 10 666 704 | 8 MiB x 2 |
 | nucleotides | 2 | 136 262 144 | 2 | 0 | 68 131 072 | 128 MiB x 1 |
 | arena_micro | — | — | — | — | — | allocates in the arena (uncounted) |
 | shared_rc_micro | — | — | — | — | — | allocates in the shared tier (uncounted) |
@@ -58,13 +57,13 @@ reintroduces references the rename never saw. Two notes on reading the result:
 
 **The set splits in two, and only one half has a problem.**
 
-Thirteen of the seventeen benches allocate *fewer than a hundred times* for
+Ten of the fifteen counted benches allocate *fewer than a hundred times* for
 tens of megabytes. Their buffers are large, few, and long-lived: the geometric
 growth of a collection, one buffer per phase. There is no allocation problem
 there and no recycler would find one — `nucleotides` moves 136 MB in two calls.
 
-Three benches allocate in the millions, and they have one shape in common: a
-tiny block, in the 8..32-byte band, taken and released per element.
+Three benches allocate in the hundreds of thousands, and they have one shape in
+common: a tiny block, in the 8..32-byte band, taken and released per element.
 
 `word_freq_topk` takes 150 030 — one per *distinct* key rather than one per
 update, because the copy a container makes of a key it stores is emitted on the
@@ -72,16 +71,20 @@ insert branch only, and `hir_passes::upsert_idiom` is what puts an insert branch
 there. The full A/B is under "Result — the fused upsert" below.
 
 **The growth idiom is already handled.** `arraylist_intensive` performs 18
-reallocs for 19 allocations, and `strmap_intensive` 20 000 for 40 049: sema's
+reallocs for 19 allocations: sema's
 realloc-idiom recogniser rewrites the stdlib's malloc + copy + free growth into
 `realloc`, so a doubling can extend the block in place instead of copying it.
 That lever is spent, not available.
 
-**The uniform tiny block is the target.** Millions of same-sized short-lived
+**The uniform tiny block is the target.** Hundreds of thousands of same-sized short-lived
 allocations are exactly what a size-classed recycler collapses into a pointer
 pop, and exactly what a denser object layout removes outright. That is the
 signal the next phases are aimed at — and it is a stronger one than the static
 reading predicted, because it is dominated by *strings*, not by class objects.
+
+The timings in the sections below were measured once, when each change landed,
+and are not re-run with the counts above: read them as the size of an effect, not
+as current figures. Allocation counts are the ones the table holds.
 
 ## Result — the string-buffer recycler
 
@@ -136,8 +139,8 @@ this one: `--alloc-stats` is itself newer than the baseline the comparison would
 need, so the "before" binary has no counters to read.
 
 **What this does not reach.** The string-buffer band above is untouched by it: a
-string buffer is not an owned child of anything, and the four benches that
-allocate in the millions allocate *strings*. The two results are additive
+string buffer is not an owned child of anything, and the three benches that
+allocate most often allocate *strings*. The two results are additive
 because they target different halves of the same measurement.
 
 ## Where the next lever is, and where it is not
