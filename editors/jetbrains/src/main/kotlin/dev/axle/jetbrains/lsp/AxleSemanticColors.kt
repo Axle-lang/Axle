@@ -33,6 +33,11 @@ object AxleSemanticColors {
     private val KEYWORD = key("KEYWORD", Defaults.KEYWORD)
     private val CONTROL_FLOW = key("CONTROL_FLOW", Defaults.KEYWORD)
     private val UNSAFE = key("UNSAFE", Defaults.KEYWORD)
+    private val CLASS_ABSTRACT = key("CLASS_ABSTRACT", Defaults.CLASS_NAME)
+    private val METHOD_ABSTRACT = key("METHOD_ABSTRACT", Defaults.INSTANCE_METHOD)
+    private val VARIABLE_MUTABLE = key("VARIABLE_MUTABLE", Defaults.LOCAL_VARIABLE)
+    private val PARAMETER_MUTABLE = key("PARAMETER_MUTABLE", Defaults.PARAMETER)
+    private val PROPERTY_MUTABLE = key("PROPERTY_MUTABLE", Defaults.INSTANCE_FIELD)
     private val DECORATOR = key("DECORATOR", Defaults.METADATA)
     private val STRING = key("STRING", Defaults.STRING)
     private val NUMBER = key("NUMBER", Defaults.NUMBER)
@@ -41,10 +46,12 @@ object AxleSemanticColors {
     fun of(tokenType: String, modifiers: List<String>): TextAttributesKey? {
         val readonly = "readonly" in modifiers
         val static = "static" in modifiers
+        val mutable = "mutable" in modifiers
+        val abstract = "abstract" in modifiers
         return when (tokenType) {
             "namespace" -> NAMESPACE
             "type" -> TYPE
-            "class" -> CLASS
+            "class" -> if (abstract) CLASS_ABSTRACT else CLASS
             "struct" -> STRUCT
             "interface" -> INTERFACE
             "enum" -> ENUM
@@ -52,10 +59,22 @@ object AxleSemanticColors {
             "typeParameter" -> TYPE_PARAMETER
             "builtinType" -> BUILTIN_TYPE
             "function" -> if (static) FUNCTION_STATIC else FUNCTION
-            "method" -> if (static) FUNCTION_STATIC else METHOD
-            "parameter" -> PARAMETER
-            "variable" -> if (readonly) CONSTANT else VARIABLE
-            "property" -> if (readonly) CONSTANT else PROPERTY
+            "method" -> when {
+                static -> FUNCTION_STATIC
+                abstract -> METHOD_ABSTRACT
+                else -> METHOD
+            }
+            "parameter" -> if (mutable) PARAMETER_MUTABLE else PARAMETER
+            "variable" -> when {
+                readonly -> CONSTANT
+                mutable -> VARIABLE_MUTABLE
+                else -> VARIABLE
+            }
+            "property" -> when {
+                readonly -> CONSTANT
+                mutable -> PROPERTY_MUTABLE
+                else -> PROPERTY
+            }
             "selfKeyword" -> SELF_KEYWORD
             "boolean" -> BOOLEAN
             "nullLiteral" -> NULL_LITERAL

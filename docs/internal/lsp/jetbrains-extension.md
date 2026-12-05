@@ -35,6 +35,12 @@ IDE
 
 Two tables are written by hand and held against the compiler by `editors/jetbrains/src/test/kotlin/dev/axle/jetbrains/AxleParityTest.kt`: the keyword set (against `crates/1-frontend/axle_lexer/src/keywords.rs`) and the subcommand set (against the `Commands` enum of `crates/6-tools/axle_cli/src/cli_args.rs`). A keyword or subcommand added to the compiler reddens the plugin build until the plugin follows.
 
+## One palette for both editors
+
+The VS Code themes (`editors/vscode/themes/`) are the palette, in the Rust-analyzer idiom: types teal and interfaces italic, functions and methods yellow, variables and parameters light blue, constants and enum members a brighter blue, keywords blue, control flow purple, `unsafe` orange, decorators gold, strings, numbers and comments in the usual green and orange family. The IDE schemes `colorSchemes/AxleDark.xml` and `colorSchemes/AxleLight.xml` carry the same values for the plugin's colour keys, attached to the Darcula and Default schemes. A `mutable` binding is underlined and an `abstract` class or method italic, as in VS Code.
+
+`AxleColorParityTest.kt` binds every IDE key to the VS Code role it must equal and compares colour, italic and underline, so a colour changed on one side reddens the build until the other follows.
+
 ## Differences from the VS Code extension
 
 | VS Code | JetBrains |

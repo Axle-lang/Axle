@@ -20,6 +20,8 @@
         <lang.commenter language="Axle" implementationClass="dev.axle.jetbrains.editing.AxleCommenter"/>
         <lang.braceMatcher language="Axle" implementationClass="dev.axle.jetbrains.editing.AxleBraceMatcher"/>
         <notificationGroup id="Axle" displayType="BALLOON"/>
+        <additionalTextAttributes scheme="Darcula" file="colorSchemes/AxleDark.xml"/>
+        <additionalTextAttributes scheme="Default" file="colorSchemes/AxleLight.xml"/>
         <enterHandlerDelegate implementation="dev.axle.jetbrains.editing.AxleDocCommentEnter"/>
         <applicationService serviceImplementation="dev.axle.jetbrains.settings.AxleSettings"/>
         <applicationConfigurable parentId="language" instance="dev.axle.jetbrains.settings.AxleConfigurable"

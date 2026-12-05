@@ -18,7 +18,7 @@ object AxleColors {
     val STRING = key("AXLE_STRING", Defaults.STRING)
     val NUMBER = key("AXLE_NUMBER", Defaults.NUMBER)
     val KEYWORD = key("AXLE_KEYWORD", Defaults.KEYWORD)
-    val PRIMITIVE_TYPE = key("AXLE_PRIMITIVE_TYPE", Defaults.KEYWORD)
+    val PRIMITIVE_TYPE = key("AXLE_PRIMITIVE_TYPE", Defaults.CLASS_NAME)
     val CONSTANT = key("AXLE_CONSTANT", Defaults.KEYWORD)
     val ANNOTATION = key("AXLE_ANNOTATION", Defaults.METADATA)
     val OPERATOR = key("AXLE_OPERATOR", Defaults.OPERATION_SIGN)
