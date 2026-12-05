@@ -236,18 +236,42 @@ jobs:
           path: editors/vscode/axle-lang.vsix
           if-no-files-found: error
 
+  package-jetbrains:
+    name: package · JetBrains plugin
+    needs: resolve
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: editors/jetbrains
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ needs.resolve.outputs.tag }}
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v4
+      # `buildPlugin` writes the fixed filename the download page links to.
+      - run: ./gradlew --no-daemon test buildPlugin
+      - uses: actions/upload-artifact@v4
+        with:
+          name: jetbrains
+          path: editors/jetbrains/build/distributions/axle-lang-jetbrains.zip
+          if-no-files-found: error
+
   # ── Publish, in parallel ───────────────────────────────────────────────
 
   release-github:
     name: release · GitHub
-    needs: [resolve, package-deb, package-msi, package-vsix]
+    needs: [resolve, package-deb, package-msi, package-vsix, package-jetbrains]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/download-artifact@v4
         with:
-          pattern: '{deb,msi,vsix}'
+          pattern: '{deb,msi,vsix,jetbrains}'
           path: dist
           merge-multiple: true
       - name: Release
@@ -261,6 +285,7 @@ jobs:
           * \`axle_<version>_amd64.deb\`: Debian / Ubuntu (signed when the project key is set)
           * \`axle-<version>-x86_64.msi\`: Windows installer (unsigned)
           * \`axle-lang.vsix\`: the VS Code extension
+          * \`axle-lang-jetbrains.zip\`: the JetBrains plugin (Install Plugin from Disk)
 
           Each package ships the compiler, the language server and the runtime
           static libraries needed to produce user binaries.
@@ -271,7 +296,7 @@ jobs:
 
   release-r2:
     name: release · download bucket
-    needs: [resolve, package-deb, package-msi, package-vsix]
+    needs: [resolve, package-deb, package-msi, package-vsix, package-jetbrains]
     runs-on: ubuntu-latest
     env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -289,7 +314,7 @@ jobs:
       - uses: actions/download-artifact@v4
         if: steps.creds.outputs.present == 'true'
         with:
-          pattern: '{deb,msi,vsix}'
+          pattern: '{deb,msi,vsix,jetbrains}'
           path: dist
           merge-multiple: true
       - uses: actions/setup-node@v4
@@ -310,7 +335,8 @@ jobs:
           put "$(ls dist/*.deb | head -n1)" "latest/axle-linux-amd64.deb"    "application/vnd.debian.binary-package"
           put "$(ls dist/*.msi | head -n1)" "latest/axle-windows-x86_64.msi" "application/x-msi"
           put "dist/axle-lang.vsix"         "latest/axle-lang.vsix"          "application/octet-stream"
-          printf '{"version":"%s","tag":"%s","files":{"linux":"latest/axle-linux-amd64.deb","windows":"latest/axle-windows-x86_64.msi","vscode":"latest/axle-lang.vsix"}}\n' \
+          put "dist/axle-lang-jetbrains.zip" "latest/axle-lang-jetbrains.zip" "application/zip"
+          printf '{"version":"%s","tag":"%s","files":{"linux":"latest/axle-linux-amd64.deb","windows":"latest/axle-windows-x86_64.msi","vscode":"latest/axle-lang.vsix","jetbrains":"latest/axle-lang-jetbrains.zip"}}\n' \
             "${{ needs.resolve.outputs.version }}" "${{ needs.resolve.outputs.tag }}" > version.json
           put "version.json" "latest/version.json" "application/json"
 

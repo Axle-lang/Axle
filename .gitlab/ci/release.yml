@@ -160,6 +160,8 @@ release:r2:
       artifacts: true
     - job: package:vsix
       artifacts: true
+    - job: package:jetbrains
+      artifacts: true
   image: node:22
   variables:
     R2_BUCKET: "axle-downloads"
@@ -172,6 +174,7 @@ release:r2:
         DEB_FILE=$(ls -1 artifacts/deb/*.deb | head -n1)
         MSI_FILE=$(ls -1 artifacts/msi/*.msi | head -n1)
         VSIX_FILE=editors/vscode/axle-lang.vsix
+        JETBRAINS_FILE=editors/jetbrains/build/distributions/axle-lang-jetbrains.zip
 
         # Stable keys — these MUST match `artifacts` in
         # web/apps/landing/src/lib/site.js, the URLs the page links to.
@@ -184,10 +187,11 @@ release:r2:
         put "$DEB_FILE"  "latest/axle-linux-amd64.deb"     "application/vnd.debian.binary-package"
         put "$MSI_FILE"  "latest/axle-windows-x86_64.msi"  "application/x-msi"
         put "$VSIX_FILE" "latest/axle-lang.vsix"           "application/octet-stream"
+        put "$JETBRAINS_FILE" "latest/axle-lang-jetbrains.zip" "application/zip"
 
         # A small manifest so the version behind "latest" is discoverable
         # without parsing filenames (handy for a future status badge).
         VERSION_NO_V="${CI_COMMIT_TAG#v}"
-        printf '{"version":"%s","tag":"%s","files":{"linux":"latest/axle-linux-amd64.deb","windows":"latest/axle-windows-x86_64.msi","vscode":"latest/axle-lang.vsix"}}\n' \
+        printf '{"version":"%s","tag":"%s","files":{"linux":"latest/axle-linux-amd64.deb","windows":"latest/axle-windows-x86_64.msi","vscode":"latest/axle-lang.vsix","jetbrains":"latest/axle-lang-jetbrains.zip"}}\n' \
             "$VERSION_NO_V" "$CI_COMMIT_TAG" > version.json
         put "version.json" "latest/version.json" "application/json"

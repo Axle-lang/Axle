@@ -24,5 +24,6 @@ export const downloads = env.PUBLIC_DOWNLOADS_ORIGIN || 'https://dl.axle-lang.de
 export const artifacts = {
   linux: '/latest/axle-linux-amd64.deb',
   windows: '/latest/axle-windows-x86_64.msi',
-  vscode: '/latest/axle-lang.vsix'
+  vscode: '/latest/axle-lang.vsix',
+  jetbrains: '/latest/axle-lang-jetbrains.zip'
 };

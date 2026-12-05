@@ -199,6 +199,20 @@ Type the prefix and hit Tab. The most-used ones:
 | `println` | `Console::println(value);` |
 | `spread` | `[ ...a, ...b ]` — concatenate two arrays |
 
+## JetBrains IDEs
+
+Works in every IDE of the IntelliJ platform (IntelliJ IDEA, RustRover, CLion, PyCharm, WebStorm, …), Community editions included, from version 2024.3.
+
+1. Install the `axle` compiler — see [Install the compiler](./install.md). `axle-lsp` ships next to `axle`.
+2. Download `axle-lang-jetbrains.zip` from the [releases](https://github.com/axle-lang/axle/releases), then **Settings | Plugins | ⚙ | Install Plugin from Disk…**. The plugin installs LSP4IJ with it.
+3. Open a folder holding an `axle.toml` or any `.axle` file. Colours appear at once; diagnostics, completion and navigation follow as soon as the server starts.
+
+What you get: everything the server answers (see the table above), colouring before the server starts, run configurations for `axle build | run | check | fmt | bench | profile` (use the gutter of a `.axle` file or an `axle.toml`), **Tools | Axle | New Project…** and the toolchain actions.
+
+Settings live under **Settings | Languages & Frameworks | Axle**: the server path (empty means `<project>/target/release|debug/axle-lsp`, then `PATH`), extra arguments and environment, and the inlay-hint, code-lens and snippet switches. Server settings apply at the next server start; the language servers tool window of LSP4IJ restarts it and shows its log.
+
+Not available: a debugger, and the separate type / parameter-name inlay switches of VS Code.
+
 ## Other editors
 
 Any LSP-aware editor can drive `axle-lsp` directly. The general

@@ -201,6 +201,24 @@ package:vsix:
       - editors/vscode/axle-lang.vsix
     expire_in: 1 year
 
+# `package:jetbrains` builds the JetBrains plugin zip beside the .vsix. Like the
+# extension it carries no binary: it starts the `axle-lsp` the packages ship.
+package:jetbrains:
+  stage: package
+  rules:
+    - !reference [.rules-tag, rules]
+  needs: []
+  image: gradle:8.14-jdk21
+  script:
+    - cd editors/jetbrains
+    - gradle --no-daemon test buildPlugin
+    - ls -lh build/distributions/axle-lang-jetbrains.zip
+  artifacts:
+    name: "axle-jetbrains-$CI_COMMIT_TAG"
+    paths:
+      - editors/jetbrains/build/distributions/axle-lang-jetbrains.zip
+    expire_in: 1 year
+
 package:msi:
   stage: package
   rules:

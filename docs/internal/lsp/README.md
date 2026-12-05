@@ -47,6 +47,8 @@ extension in `editors/vscode/` is the reference client.
   `axle_project` (manifest, import graph, per-file model).
 - [`vscode-extension.md`](vscode-extension.md) — what the bundled
   `editors/vscode/` extension contributes on top of the protocol.
+- [`jetbrains-extension.md`](jetbrains-extension.md) — the
+  `editors/jetbrains/` plugin for the IntelliJ platform IDEs, built on LSP4IJ.
 
 ## Pipeline integration
 
