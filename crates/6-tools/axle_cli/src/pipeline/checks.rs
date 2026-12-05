@@ -28,11 +28,11 @@ use std::fmt::{self, Write as _};
 
 use axle_diagnostics::Span;
 use axle_hir::decision::{Decision, Outcome, Subject};
+use axle_hir::pretty;
 use axle_hir::query::emitted_bodies::BodyPosition;
 use axle_hir::query::guard_sites::{GuardKind, GuardSite};
 use axle_hir::query::indexed_accesses::{AccessKind, IndexedAccess};
 use axle_hir::{BoundsCheckPolicy, HirExpr, HirLenSource, HirNodeId, HirProgram, IndexSignedness};
-use axle_sema::pretty;
 
 use crate::errors::SourceIndex;
 

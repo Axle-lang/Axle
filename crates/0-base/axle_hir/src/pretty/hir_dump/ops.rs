@@ -2,7 +2,7 @@
 //! One exhaustive match per operator family, so a new op variant
 //! breaks this module until its spelling is decided.
 
-use axle_hir::{ArithOp, BitOp, CmpOp, LogicOp};
+use crate::{ArithOp, BitOp, CmpOp, LogicOp};
 
 pub(super) fn arith_op_str(op: ArithOp) -> &'static str {
     match op {

@@ -11,7 +11,7 @@ use serde_json::{json, Value};
 
 use axle_hir::{HirConstValue, HirGlobal, HirProgram, HirTypeDef, SlotClass};
 
-use axle_sema::pretty::{pretty_hir_with, pretty_type, DumpDetail};
+use axle_hir::pretty::{pretty_hir_with, pretty_type, DumpDetail};
 
 use crate::compile::Unit;
 use crate::envelope::{Envelope, Verdict};

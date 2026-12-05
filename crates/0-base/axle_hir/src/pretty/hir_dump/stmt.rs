@@ -2,7 +2,7 @@
 
 use std::fmt::Write;
 
-use axle_hir::{
+use crate::{
     ArrayElementCleanup, HirBlock, HirIfStmt, HirProgram, HirStmt, HirStmtKind, HirSuperCall,
     HirTryCatchStmt, HirVariableDecl,
 };
@@ -30,17 +30,17 @@ impl StatementWriter<'_> {
             "if ({}) {{",
             expr_to_str(self.program, &i.condition)
         );
-        self.block(&i.then_block, indent + 2);
+        self.write_block(&i.then_block, indent + 2);
         write_indent(self.out, indent);
         self.out.push('}');
         if let Some(else_b) = i.else_block() {
             self.out.push_str(" else {\n");
-            self.block(else_b, indent + 2);
+            self.write_block(else_b, indent + 2);
             write_indent(self.out, indent);
             self.out.push('}');
         } else if let Some(else_if) = i.else_if() {
             self.out.push_str(" else\n");
-            self.stmt(else_if, indent);
+            self.write_stmt(else_if, indent);
             return;
         }
         self.out.push('\n');
@@ -62,7 +62,7 @@ impl StatementWriter<'_> {
         self.out.push_str(";\n");
     }
 
-    pub(super) fn stmt(&mut self, stmt: &HirStmt, indent: usize) {
+    pub(super) fn write_stmt(&mut self, stmt: &HirStmt, indent: usize) {
         match &stmt.kind {
             HirStmtKind::VariableDecl(v) => self.variable_decl(v, indent),
             HirStmtKind::Expression(e) => {
@@ -104,14 +104,14 @@ impl StatementWriter<'_> {
                 write_indent(self.out, indent);
                 let lock = expr_to_str(self.program, &s.lock);
                 let _ = writeln!(self.out, "synchronized ({}) {{", lock);
-                self.block(&s.body, indent + 2);
+                self.write_block(&s.body, indent + 2);
                 write_indent(self.out, indent);
                 self.out.push_str("}\n");
             }
             HirStmtKind::Defer(inner) => {
                 write_indent(self.out, indent);
                 self.out.push_str("defer\n");
-                self.stmt(inner, indent + 2);
+                self.write_stmt(inner, indent + 2);
             }
             HirStmtKind::Free(e) => {
                 write_indent(self.out, indent);
@@ -304,7 +304,7 @@ impl StatementWriter<'_> {
             HirStmtKind::Block(b) => {
                 write_indent(self.out, indent);
                 self.out.push_str("{\n");
-                self.block(b, indent + 2);
+                self.write_block(b, indent + 2);
                 write_indent(self.out, indent);
                 self.out.push_str("}\n");
             }
@@ -354,9 +354,9 @@ impl StatementWriter<'_> {
         }
     }
 
-    pub(super) fn block(&mut self, block: &HirBlock, indent: usize) {
+    pub(super) fn write_block(&mut self, block: &HirBlock, indent: usize) {
         for stmt in &block.stmts {
-            self.stmt(stmt, indent);
+            self.write_stmt(stmt, indent);
             if self.detail == DumpDetail::WithDecisions {
                 write_decisions(self.out, indent, &stmt_decisions(stmt));
             }
@@ -382,7 +382,7 @@ impl StatementWriter<'_> {
     fn try_catch(&mut self, t: &HirTryCatchStmt, indent: usize) {
         write_indent(self.out, indent);
         self.out.push_str("try {\n");
-        self.block(&t.try_block, indent + 2);
+        self.write_block(&t.try_block, indent + 2);
         for catch in &t.catches {
             write_indent(self.out, indent);
             let types = catch
@@ -392,12 +392,12 @@ impl StatementWriter<'_> {
                 .collect::<Vec<_>>()
                 .join(" | ");
             let _ = writeln!(self.out, "}} catch {} : {} {{", catch.variable_name, types);
-            self.block(&catch.body, indent + 2);
+            self.write_block(&catch.body, indent + 2);
         }
         if let Some(finally_block) = &t.finally_block {
             write_indent(self.out, indent);
             self.out.push_str("} finally {\n");
-            self.block(finally_block, indent + 2);
+            self.write_block(finally_block, indent + 2);
         }
         write_indent(self.out, indent);
         self.out.push_str("}\n");
@@ -412,8 +412,8 @@ pub(super) fn write_indent(out: &mut String, indent: usize) {
 
 #[cfg(test)]
 mod tests {
+    use crate::{HirElse, HirExpr, HirExprKind, HirNodeId, HirType};
     use axle_diagnostics::Span;
-    use axle_hir::{HirElse, HirExpr, HirExprKind, HirNodeId, HirType};
 
     use super::*;
 
@@ -442,7 +442,7 @@ mod tests {
             program: &program,
             detail: DumpDetail::CodeOnly,
         }
-        .stmt(&stmt, 0);
+        .write_stmt(&stmt, 0);
         out
     }
 

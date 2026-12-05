@@ -20,7 +20,6 @@ pub(crate) mod hir_builder;
 pub(crate) mod hir_checks;
 pub(crate) mod hir_passes;
 pub(crate) mod pass;
-pub mod pretty;
 
 #[cfg(test)]
 mod tests;

@@ -162,6 +162,15 @@ pub(super) fn analyze_code(source: &str) -> SemanticResult<HirProgram> {
     )
 }
 
+/// Every stable diagnostic code `source` raises through the whole front end;
+/// empty when it lowers clean.
+pub(super) fn raised_codes(source: &str) -> Vec<&'static str> {
+    match analyze_code(source) {
+        Ok(_) => Vec::new(),
+        Err(errors) => errors.iter().map(|e| e.code.stable_id()).collect(),
+    }
+}
+
 /// [`analyze_code`] with the named transforms left out, so the pass under test
 /// sees the fixture as written — more durable than a fixture hand-picked to
 /// slip past a transform whose reach may grow.
@@ -243,6 +252,7 @@ mod for_of_iteration;
 mod generic_application;
 mod global_const_folding;
 mod guard_narrowing;
+mod hir_dump;
 mod invariants;
 mod local_generation;
 mod local_nullability;

@@ -44,7 +44,7 @@ use axle_hir::{
     LocalId,
 };
 
-use axle_sema::pretty::pretty_type;
+use axle_hir::pretty::pretty_type;
 
 use crate::compile::Unit;
 use crate::envelope::{Envelope, Verdict};

@@ -28,7 +28,7 @@
 //!
 //! ## Provenance
 //!
-//! A [`Stamped`](axle_hir::Stamped) field also carries which pass concluded it
+//! A [`Stamped`](crate::Stamped) field also carries which pass concluded it
 //! and under which rule, rendered as `[Pass: Reason]` by
 //! `Stamped::provenance()`. A bare field has no such record — the value is all
 //! there is — and the absence of a provenance tag is therefore itself
@@ -37,9 +37,9 @@
 
 use std::fmt::Write;
 
-use axle_hir::decision::fields::for_each;
-use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
-use axle_hir::{HirBlock, HirExpr, HirStmt};
+use crate::decision::fields::for_each;
+use crate::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
+use crate::{HirBlock, HirExpr, HirStmt};
 
 /// One rendered decision: the field's short name and its value, with the
 /// provenance appended when the field carries one.
@@ -97,45 +97,5 @@ pub(super) fn write_decisions(out: &mut String, indent: usize, lines: &[Decision
             out.push_str("  ");
         }
         let _ = writeln!(out, "  // {}", line.0);
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use crate::pretty::{pretty_hir, pretty_hir_with, DumpDetail};
-    use crate::tests::analyze_code;
-
-    /// The annotated dump states the decision **and** who proved it, where the
-    /// field carries provenance. `parent` is bounded by the quotient rule, so
-    /// its narrowing cast earns a witness from `relational`.
-    #[test]
-    fn test_with_decisions_shows_the_value_and_its_provenance() {
-        let src = "fn sift(a : i64[], n : i32) : i64 {\n\
-                   \x20   var p : i32 = (n - 1) / 2;\n\
-                   \x20   return a[p];\n\
-                   }";
-        let hir = analyze_code(src).expect("the fixture compiles");
-        let annotated = pretty_hir_with(&hir, DumpDetail::WithDecisions);
-        assert!(
-            annotated.contains("// check="),
-            "an indexed read must state its bounds-check verdict:\n{annotated}"
-        );
-        assert!(
-            annotated.contains("// len="),
-            "…and where its element count comes from:\n{annotated}"
-        );
-    }
-
-    /// The default is byte-identical to what it always was — the property the
-    /// `--emit=hir` guards and the async-lowering tests rest on.
-    #[test]
-    fn test_default_dump_is_unchanged_by_the_annotated_mode() {
-        let src = "fn f(a : i64[]) : i64 { return a[0]; }";
-        let hir = analyze_code(src).expect("the fixture compiles");
-        assert_eq!(
-            pretty_hir(&hir),
-            pretty_hir_with(&hir, DumpDetail::CodeOnly)
-        );
-        assert!(!pretty_hir(&hir).contains("// check="));
     }
 }

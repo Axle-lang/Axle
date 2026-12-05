@@ -14,7 +14,7 @@ use serde_json::{json, Value};
 
 use axle_hir::{HirFunction, HirFunctionKind};
 
-use axle_sema::pretty::pretty_type;
+use axle_hir::pretty::pretty_type;
 
 use crate::compile::Unit;
 use crate::envelope::{Envelope, Verdict};

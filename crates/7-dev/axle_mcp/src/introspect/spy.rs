@@ -22,7 +22,7 @@ use axle_hir::{
     LocalId, ParamId,
 };
 
-use axle_sema::pretty::pretty_type;
+use axle_hir::pretty::pretty_type;
 
 use crate::compile::diag::line_col;
 use crate::compile::Unit;

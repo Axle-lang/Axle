@@ -22,7 +22,7 @@ mod stmt;
 
 use std::fmt::Write;
 
-use axle_hir::{HirExpr, HirFunction, HirProgram, HirTypeDef};
+use crate::{HirExpr, HirFunction, HirProgram, HirTypeDef};
 
 use super::pretty_type;
 use stmt::StatementWriter;
@@ -275,7 +275,7 @@ fn write_function(
             program,
             detail,
         }
-        .block(&f.body, 8);
+        .write_block(&f.body, 8);
     }
     out.push_str("    },\n");
 }
@@ -284,7 +284,7 @@ fn write_lambda(
     out: &mut String,
     program: &HirProgram,
     detail: DumpDetail,
-    lam: &axle_hir::HirLambda,
+    lam: &crate::HirLambda,
 ) {
     let _ = write!(out, "    LambdaId({}): ", lam.id.0);
     if lam.is_async {
@@ -316,20 +316,20 @@ fn write_lambda(
             program,
             detail,
         }
-        .block(&lam.body, 8);
+        .write_block(&lam.body, 8);
     }
     out.push_str("    },\n");
 }
 
 #[cfg(test)]
 mod tests {
-    use axle_common::{Mutability, OwnershipKind};
-    use axle_diagnostics::Span;
-    use axle_hir::{
+    use crate::{
         ArithOp, FunctionId, HirArithBinary, HirBlock, HirExpr, HirExprKind, HirFunction,
         HirFunctionKind, HirNodeId, HirParameter, HirProgram, HirStmt, HirStmtKind, HirType,
         HirVariableDecl, LocalId, ParamId, ScalarSignedness,
     };
+    use axle_common::{Mutability, OwnershipKind};
+    use axle_diagnostics::Span;
 
     use super::expr::expr_to_str;
     use super::*;
@@ -422,78 +422,5 @@ mod tests {
             }),
         );
         assert_eq!(expr_to_str(&p, &e), "(local#0 + 1)");
-    }
-}
-
-/// The dump of programs that reach it through the whole front end: one source
-/// carrying a class, an enum, a tuple, a safe-field read and a payload
-/// construction, so each rendering arm is exercised by a real lowering.
-#[cfg(test)]
-mod source_dump_tests {
-    use super::pretty_hir;
-    use crate::tests::{analyze_code, analyze_code_recovering};
-
-    const MIXED_PROGRAM: &str = "class Wrap {\n\
-        pub a : i32;\n\
-        constructor() { self.a = 1; }\n\
-    }\n\
-    enum E { Q, K(i64) }\n\
-    fn main() : i32 {\n\
-        let w : Wrap | null = null;\n\
-        let v : i32 | null = w?.a;\n\
-        let e : E = E::K(11);\n\
-        let t : (i32, bool) = (1, true);\n\
-        return 0;\n\
-    }\n";
-
-    /// A program that refuses an undefined name recovers with an error node in
-    /// place of the expression, which the dump must print rather than skip.
-    const RECOVERING_PROGRAM: &str =
-        "fn main() : i32 { let x : i32 = undefinedThing + 5; return 0; }";
-
-    #[test]
-    fn test_pretty_hir_same_program_dumps_identically_twice() {
-        let first = pretty_hir(&analyze_code(MIXED_PROGRAM).expect("the fixture must be accepted"));
-        let second =
-            pretty_hir(&analyze_code(MIXED_PROGRAM).expect("the fixture must be accepted"));
-        assert_eq!(first, second, "the dump must not depend on the run");
-    }
-
-    #[test]
-    fn test_pretty_hir_names_the_class_and_the_enum_declarations() {
-        let out = pretty_hir(&analyze_code(MIXED_PROGRAM).expect("the fixture must be accepted"));
-        assert!(out.contains("Class { name: \"Wrap\""), "{out}");
-        assert!(
-            out.contains("Enum { name: \"E\", variants: [Q, K] }"),
-            "{out}"
-        );
-    }
-
-    /// A safe-field read renders its `?.` separator, which tells it apart from
-    /// the plain `.` read the same field would otherwise print as.
-    #[test]
-    fn test_pretty_hir_renders_a_safe_field_read_with_its_separator() {
-        let out = pretty_hir(&analyze_code(MIXED_PROGRAM).expect("the fixture must be accepted"));
-        assert!(out.contains("?.field#"), "{out}");
-    }
-
-    #[test]
-    fn test_pretty_hir_renders_an_enum_payload_by_variant_index() {
-        let out = pretty_hir(&analyze_code(MIXED_PROGRAM).expect("the fixture must be accepted"));
-        assert!(out.contains("#1(11)"), "{out}");
-    }
-
-    #[test]
-    fn test_pretty_hir_renders_a_tuple_literal_in_position() {
-        let out = pretty_hir(&analyze_code(MIXED_PROGRAM).expect("the fixture must be accepted"));
-        assert!(out.contains("(1, true)"), "{out}");
-    }
-
-    #[test]
-    fn test_pretty_hir_prints_the_error_node_of_a_recovered_program() {
-        let (program, errors) = analyze_code_recovering(RECOVERING_PROGRAM);
-        assert!(!errors.is_empty(), "the undefined name must be refused");
-        let out = pretty_hir(&program);
-        assert!(out.contains("<error>"), "{out}");
     }
 }

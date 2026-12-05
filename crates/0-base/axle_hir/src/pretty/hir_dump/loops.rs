@@ -7,7 +7,7 @@
 
 use std::fmt::Write;
 
-use axle_hir::{HirDoWhileStmt, HirForLoopStmt, HirForOfStmt, HirForPattern, HirWhileStmt};
+use crate::{HirDoWhileStmt, HirForLoopStmt, HirForOfStmt, HirForPattern, HirWhileStmt};
 
 use crate::pretty::hir_dump::expr::expr_to_str;
 use crate::pretty::hir_dump::stmt::{write_indent, StatementWriter};
@@ -20,7 +20,7 @@ impl StatementWriter<'_> {
             "while ({}) {{",
             expr_to_str(self.program, &w.condition)
         );
-        self.block(&w.body, indent + 2);
+        self.write_block(&w.body, indent + 2);
         write_indent(self.out, indent);
         self.out.push_str("}\n");
     }
@@ -28,7 +28,7 @@ impl StatementWriter<'_> {
     pub(super) fn do_while_loop(&mut self, dw: &HirDoWhileStmt, indent: usize) {
         write_indent(self.out, indent);
         self.out.push_str("do {\n");
-        self.block(&dw.body, indent + 2);
+        self.write_block(&dw.body, indent + 2);
         write_indent(self.out, indent);
         let _ = writeln!(
             self.out,
@@ -47,7 +47,7 @@ impl StatementWriter<'_> {
                 program: self.program,
                 detail: self.detail,
             }
-            .stmt(init, 0);
+            .write_stmt(init, 0);
             self.out.push_str(init_buf.trim_end().trim_end_matches(';'));
         }
         self.out.push_str("; ");
@@ -59,7 +59,7 @@ impl StatementWriter<'_> {
             self.out.push_str(&expr_to_str(self.program, u));
         }
         self.out.push_str(") {\n");
-        self.block(&fl.body, indent + 2);
+        self.write_block(&fl.body, indent + 2);
         write_indent(self.out, indent);
         self.out.push_str("}\n");
     }
@@ -72,7 +72,7 @@ impl StatementWriter<'_> {
             for_pattern_to_str(&f.pattern),
             expr_to_str(self.program, &f.iterable),
         );
-        self.block(&f.body, indent + 2);
+        self.write_block(&f.body, indent + 2);
         write_indent(self.out, indent);
         self.out.push_str("}\n");
     }
@@ -90,11 +90,11 @@ fn for_pattern_to_str(p: &HirForPattern) -> String {
 
 #[cfg(test)]
 mod tests {
-    use axle_diagnostics::Span;
-    use axle_hir::{
+    use crate::{
         HirBlock, HirExpr, HirExprKind, HirNodeId, HirProgram, HirStmt, HirStmtKind, HirType,
         LocalId,
     };
+    use axle_diagnostics::Span;
 
     use super::*;
     use crate::pretty::hir_dump::DumpDetail;
@@ -124,7 +124,7 @@ mod tests {
             program: &program,
             detail: DumpDetail::CodeOnly,
         }
-        .stmt(&stmt, 0);
+        .write_stmt(&stmt, 0);
         out
     }
 

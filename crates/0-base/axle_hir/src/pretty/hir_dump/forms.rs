@@ -3,7 +3,7 @@
 
 use std::fmt::Write;
 
-use axle_hir::{
+use crate::{
     CompoundOp, DataInit, HirAllocation, HirArenaAllocation, HirArithBinary, HirAssignExpr,
     HirBitBinary, HirCallExpr, HirCallTarget, HirCmpBinary, HirCompoundExpr, HirConditional,
     HirExpr, HirFieldExpr, HirFieldInit, HirIncDecExpr, HirIndexExpr, HirLValue, HirLogicBinary,

@@ -1,10 +1,10 @@
-//! User-facing rendering of HIR types. The late-pass checkers
-//! (`flow`, `return_type`, …) can format diagnostics without holding a
-//! `&LowerCtx`. The function takes only the program-level type table.
+//! User-facing rendering of HIR types, and the `--emit=hir` dump of a whole
+//! program. Both read the program-level type table and nothing else, so a
+//! late-pass checker can format a diagnostic without holding the lowering
+//! context, and the tools can print a program without running sema.
 //!
 //! ★ KEY INVARIANT: diagnostics never embed `format!("{:?}", ty)`
-//!   output. Use this helper or `LowerCtx::pretty_type` (which wraps
-//!   it).
+//!   output. Render a type through this module.
 //!
 //! Recurses through pointer / collection wrappers so a
 //! `HeapOwned(User(TypeId(3)))` shows as `Point*`.
@@ -12,7 +12,7 @@
 //! `axle_internal_lint`'s `diag-message-inline` enforces zero `{:?}` on
 //! types in user-facing strings.
 
-use axle_hir::{ArraySize, HirType, HirTypeDef, TypeId};
+use crate::{ArraySize, HirType, HirTypeDef, TypeId};
 
 mod hir_dump;
 pub use hir_dump::{pretty_expr, pretty_hir, pretty_hir_with, DumpDetail};
@@ -103,6 +103,9 @@ fn pretty_with(
         HirType::Array { elem, size } => {
             // `(T | null)[]` is an array of nullables; without the parentheses
             // it reads as a nullable array.
+            // Only a nullable element needs the parentheses; every other element
+            // type prints bare, so the remaining shapes share one arm.
+            #[allow(clippy::wildcard_enum_match_arm)]
             let elem = match &**elem {
                 HirType::Nullable(inner) if !matches!(**inner, HirType::Unit) => {
                     format!("({})", rec(elem))
@@ -153,13 +156,17 @@ fn pretty_with(
     }
 }
 
+/// What a diagnostic names a type whose id the program table does not hold.
+/// The internal `TypeId(N)` form never reaches a user (CONV-009).
+pub const UNRESOLVED_TYPE_NAME: &str = "<unresolved type>";
+
 /// Render a [`TypeId`] for user-facing diagnostics: declared name
-/// if available, `TypeId(N)` fallback if the id hasn't been
+/// if available, [`UNRESOLVED_TYPE_NAME`] if the id hasn't been
 /// registered yet.
 pub fn pretty_type_id(types: &[(TypeId, HirTypeDef)], id: TypeId) -> String {
     type_name(types, id)
         .map(str::to_owned)
-        .unwrap_or_else(|| format!("TypeId({})", id.0))
+        .unwrap_or_else(|| UNRESOLVED_TYPE_NAME.to_owned())
 }
 
 /// Reverse-lookup the declared name of a user type out of the program
@@ -183,8 +190,8 @@ pub fn type_name(types: &[(TypeId, HirTypeDef)], id: TypeId) -> Option<&str> {
 
 #[cfg(test)]
 mod tests {
+    use crate::FnAbi;
     use axle_diagnostics::Span;
-    use axle_hir::FnAbi;
 
     use super::*;
 
@@ -223,11 +230,10 @@ mod tests {
     }
 
     #[test]
-    fn unregistered_user_type_falls_back_to_typeid() {
-        assert_eq!(
-            pretty_type(&[], &HirType::User(TypeId::new(99))),
-            "TypeId(99)"
-        );
+    fn unregistered_user_type_never_shows_the_internal_id() {
+        let rendered = pretty_type(&[], &HirType::User(TypeId::new(99)));
+        assert_eq!(rendered, UNRESOLVED_TYPE_NAME);
+        assert!(!rendered.contains("TypeId"));
     }
 
     #[test]
@@ -280,7 +286,7 @@ mod tests {
 
     #[test]
     fn test_pretty_type_function_signature() {
-        let sig = axle_hir::FunctionSig {
+        let sig = crate::FunctionSig {
             params: vec![HirType::I32, HirType::Bool],
             return_type: Box::new(HirType::I64),
             is_async: false,
@@ -312,8 +318,8 @@ mod tests {
     #[test]
     fn test_pretty_type_named_survives_into_vec_lane() {
         // A named `TypeParam` nested in a `Vec` lane keeps its declared name:
-        // the unified recursion threads the renderer through every arm, where
-        // the previous `_ => pretty_type` fallthrough reverted it to `T0`.
+        // the one recursion threads the renderer through every arm, so no arm
+        // can fall back to the unnamed `T0` spelling.
         let names = vec!["T".to_string()];
         let ty = HirType::Vec {
             elem: Box::new(HirType::TypeParam(0)),
@@ -450,7 +456,7 @@ mod tests {
     #[test]
     fn test_pretty_type_function_parameter_and_return_are_not_interchangeable() {
         let sig = |param: HirType, ret: HirType| {
-            HirType::Function(axle_hir::FunctionSig {
+            HirType::Function(crate::FunctionSig {
                 params: vec![param],
                 return_type: Box::new(ret),
                 is_async: false,
