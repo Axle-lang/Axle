@@ -371,7 +371,7 @@ the direction its conservativity runs written beside it.
 |---|---|
 | `axle_sema`'s analysis / check / transform tables | `pass::Pipeline` |
 | `returns_owned_string`, `relational::dataflow::nonneg` | `dataflow::grow_fixpoint` |
-| `may_throw` | `dataflow::propagate` — taint along inverse call edges |
+| `may_throw` | `dataflow::propagate_joined` — taint along inverse call edges |
 | `nonneg_params` | `dataflow::iterate_to_fixpoint` |
 | the ownership flow, alias and closeable loop walks | `dataflow::loop_cycle::settle_loop_cycle` (a `TurnBound` argued from the lattice height and the loop size; a `#[must_use] CycleVerdict` that refuses as a value) |
 | `hir_analyses::range` | `interval` over the `dataflow` solvers |

@@ -16,7 +16,7 @@
 use axle_hir::{ArraySize, HirProgram, HirType, HirTypeDef, TypeId};
 
 use crate::error::SemanticError;
-use crate::pretty;
+use axle_hir::pretty;
 
 /// Run every refusal that keeps a C-side promise keepable.
 pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {

@@ -41,7 +41,7 @@ use super::async_cleanup as cleanup;
 use crate::error::msg::async_rules::ProtectedScope;
 use crate::error::SemanticError;
 use crate::hir_checks::concurrency::type_reach::TypeReach;
-use crate::pretty;
+use axle_hir::pretty;
 
 /// Walk one user function's body, pushing every rule it violates. `frames` is
 /// `None` when the suspension graph could not be built: the caller has

@@ -9,7 +9,7 @@ use axle_hir::visitor::{walk_hir_stmt, HirVisit};
 use axle_hir::{HirExpr, HirFunction, HirStmt, HirStmtKind, HirType, HirTypeDef, TypeId};
 
 use crate::error::SemanticError;
-use crate::pretty::pretty_type;
+use axle_hir::pretty::pretty_type;
 
 /// Walk one function body and emit `E0001` for every non-bool
 /// condition.

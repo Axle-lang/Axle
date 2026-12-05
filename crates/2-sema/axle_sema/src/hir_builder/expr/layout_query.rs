@@ -41,7 +41,7 @@ use axle_hir::{ArraySize, HirExpr, HirExprKind, HirLayoutQuery, HirType, TypeId}
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::types::resolve_type;
-use crate::pretty;
+use axle_hir::pretty;
 
 /// Lower `sizeof<T>()`.
 pub(in crate::hir_builder) fn size_of(

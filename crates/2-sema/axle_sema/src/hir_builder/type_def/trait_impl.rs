@@ -32,7 +32,7 @@ use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::function::{self, ImplReceiver};
 use crate::hir_builder::types::resolve_type;
-use crate::pretty;
+use axle_hir::pretty;
 
 /// Lowers one trait's impl blocks. The declaration, its blocks and the context
 /// every body needs are the carrier's state.

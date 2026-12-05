@@ -38,7 +38,7 @@ use axle_hir::{ArraySize, CmpOp, HirExpr, HirExprKind, HirProgram, HirType};
 
 use crate::error::SemanticError;
 use crate::hir_checks::harness;
-use crate::pretty;
+use axle_hir::pretty;
 
 /// Walk every user function and refuse each aggregate equality.
 pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {

@@ -104,7 +104,7 @@ impl Interval {
     /// proof is what a saturating i128 multiply makes unnecessary.
     pub fn shl_by(self, shift: Interval) -> Interval {
         match shift {
-            Interval::Range { lo, hi } if (0..127).contains(&lo) && (0..127).contains(&hi) => {
+            Interval::Range { lo, hi } if is_shift_count(lo) && is_shift_count(hi) => {
                 self.mul(Interval::range(1i128 << lo, 1i128 << hi))
             }
             _ => Interval::top(),
@@ -120,7 +120,7 @@ impl Interval {
     /// [`Interval::shift_count_in`] establishes.
     pub fn shr_by(self, shift: Interval) -> Interval {
         match shift {
-            Interval::Range { lo, hi } if (0..127).contains(&lo) && (0..127).contains(&hi) => {
+            Interval::Range { lo, hi } if is_shift_count(lo) && is_shift_count(hi) => {
                 self.shr(lo as u32).join(self.shr(hi as u32))
             }
             _ => Interval::top(),
@@ -148,10 +148,10 @@ impl Interval {
         self.shr_by(shift)
     }
 
-    /// `self << shift` for a **constant** `shift` in `[0, 127]`, saturating.
+    /// `self << shift` for a **constant** `shift` below `I128_VALUE_BITS` (127), saturating.
     /// Equivalent to `self * 2^shift`.
     pub fn shl_const(self, shift: u32) -> Interval {
-        if shift >= 127 {
+        if shift >= I128_VALUE_BITS {
             // Beyond i128 precision — only 0 stays 0; be conservative.
             return match self {
                 Interval::Range { lo: 0, hi: 0 } => Interval::constant(0),

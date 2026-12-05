@@ -8,7 +8,7 @@ use axle_diagnostics::Span;
 use axle_hir::{HirProgram, HirTypeDef, TypeId};
 
 use crate::hir_checks::zero_init_owner::zero_init_is_a_dangling_owner;
-use crate::pretty;
+use axle_hir::pretty;
 
 /// One field the constructor must assign: its layout index, name, and a
 /// rendered type (for the diagnostic).

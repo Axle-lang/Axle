@@ -6,6 +6,7 @@ use axle_hir::{GlobalId, HirConstValue, HirGlobal, HirNodeId, HirTypeDef, LocalI
 
 use super::exhaustive::pattern_is_irrefutable;
 use super::*;
+use crate::tests::raised_codes;
 
 fn sp() -> Span {
     Span::new(0, 1)
@@ -597,21 +598,11 @@ fn or_pattern_with_binding_is_unsupported() {
     }
 }
 
-/// Every stable diagnostic code the fixture raises; empty when it lowers clean.
-/// These run through the front end, so a check that only a whole program
-/// reaches is reached too.
-fn source_codes(source: &str) -> Vec<&'static str> {
-    match crate::tests::analyze_code(source) {
-        Ok(_) => Vec::new(),
-        Err(errors) => errors.iter().map(|e| e.code.stable_id()).collect(),
-    }
-}
-
 #[test]
 fn test_match_arm_after_wildcard_refused_as_unreachable_e0001() {
     // A literal arm behind an unguarded `_` can never be the first to match.
     let source = "fn pick(n : i32) : i32 { return match n { _ => 0, 2 => 100, }; }";
-    let found = source_codes(source);
+    let found = raised_codes(source);
     assert!(
         found.contains(&"E0001"),
         "an arm after a catch-all must be refused with E0001, got {found:?}"
@@ -622,7 +613,7 @@ fn test_match_arm_after_wildcard_refused_as_unreachable_e0001() {
 fn test_match_repeated_literal_arm_refused_e0001() {
     // The second `1` tests a value the first arm already claimed.
     let source = "fn pick(n : i32) : i32 { return match n { 1 => 10, 1 => 20, _ => 0, }; }";
-    let found = source_codes(source);
+    let found = raised_codes(source);
     assert!(
         found.contains(&"E0001"),
         "a repeated literal arm must be refused with E0001, got {found:?}"
@@ -635,7 +626,7 @@ fn test_match_or_arm_whose_values_are_all_claimed_refused_e0001() {
     let source = "fn pick(n : i32) : i32 { \
                       return match n { 1 => 10, 2 => 20, 2 | 1 => 30, _ => 0, }; \
                   }";
-    let found = source_codes(source);
+    let found = raised_codes(source);
     assert!(
         found.contains(&"E0001"),
         "an or-arm whose values are all claimed must be refused with E0001, got {found:?}"
@@ -646,7 +637,7 @@ fn test_match_or_arm_whose_values_are_all_claimed_refused_e0001() {
 fn test_match_non_bool_guard_refused_e0001() {
     // A guard that is not `bool` cannot select an arm.
     let source = "fn pick(n : i32) : i32 { return match n { _ if n => 1, _ => 0, }; }";
-    let found = source_codes(source);
+    let found = raised_codes(source);
     assert!(
         found.contains(&"E0001"),
         "an `i32` guard must be refused with E0001, got {found:?}"
@@ -657,7 +648,7 @@ fn test_match_non_bool_guard_refused_e0001() {
 fn test_match_arm_of_another_type_refused_e0001() {
     // The first arm fixes the match at `i32`; a `bool` arm cannot share that slot.
     let source = "fn pick(n : i32) : i32 { return match n { 1 => 10, _ => true, }; }";
-    let found = source_codes(source);
+    let found = raised_codes(source);
     assert!(
         found.contains(&"E0001"),
         "a `bool` arm beside an `i32` arm must be refused with E0001, got {found:?}"
@@ -668,7 +659,7 @@ fn test_match_arm_of_another_type_refused_e0001() {
 fn test_match_guarded_binding_alone_refused_e0001() {
     // The guard can fail, so a lone guarded binding leaves a fall-through.
     let source = "fn main() : i32 { let n : i32 = 7; return match n { x if x > 0 => x * 2, }; }";
-    let found = source_codes(source);
+    let found = raised_codes(source);
     assert!(
         found.contains(&"E0001"),
         "a lone guarded binding must be refused with E0001, got {found:?}"
@@ -679,7 +670,7 @@ fn test_match_guarded_binding_alone_refused_e0001() {
 fn test_match_bool_with_only_true_refused_e0001() {
     // Coverage of `bool` needs both literals; `true` alone leaves `false` open.
     let source = "fn pick(b : bool) : i32 { return match b { true => 1, }; }";
-    let found = source_codes(source);
+    let found = raised_codes(source);
     assert!(
         found.contains(&"E0001"),
         "a `bool` match on `true` alone must be refused with E0001, got {found:?}"
@@ -694,7 +685,7 @@ fn test_match_nullable_without_null_arm_refused_e0001() {
                       let n : i32 | null = null; \
                       return match n { 1 => 1, 2 => 2, }; \
                   }";
-    let found = source_codes(source);
+    let found = raised_codes(source);
     assert!(
         found.contains(&"E0001"),
         "a nullable match with no `null` arm must be refused with E0001, got {found:?}"
@@ -706,7 +697,7 @@ fn test_match_binding_does_not_outlive_its_arm_refused_e0002() {
     // Each arm owns its scope: the binder `y` of the first arm is not visible in
     // the second.
     let source = "fn pick(n : i32) : i32 { return match n { y if y > 100 => 1, _ => y, }; }";
-    let found = source_codes(source);
+    let found = raised_codes(source);
     assert!(
         found.contains(&"E0002"),
         "a binder used in a sibling arm must be refused with E0002, got {found:?}"
@@ -720,7 +711,7 @@ fn test_match_enum_missing_variant_refused_e0001() {
                   fn pick(c : Color) : i32 { \
                       return match c { Color::Red => 1, Color::Green => 2, }; \
                   }";
-    let found = source_codes(source);
+    let found = raised_codes(source);
     assert!(
         found.contains(&"E0001"),
         "a non-exhaustive enum match must be refused with E0001, got {found:?}"
@@ -731,7 +722,7 @@ fn test_match_enum_missing_variant_refused_e0001() {
 fn test_match_or_arm_sharing_one_value_accepted() {
     // `1 | 2` after `1` still answers for `2`, so it is not a repeated arm.
     let source = "fn pick(n : i32) : i32 { return match n { 1 => 10, 1 | 2 => 20, _ => 0, }; }";
-    let found = source_codes(source);
+    let found = raised_codes(source);
     assert!(
         found.is_empty(),
         "an or-arm with one fresh value must lower clean, got {found:?}"
@@ -743,7 +734,7 @@ fn test_match_guarded_arm_claims_no_value_accepted() {
     // A guarded `1` may fail, so the later `1` is reachable and is not a repeat.
     let source =
         "fn pick(n : i32) : i32 { return match n { 1 if n > 5 => 10, 1 => 20, _ => 0, }; }";
-    let found = source_codes(source);
+    let found = raised_codes(source);
     assert!(
         found.is_empty(),
         "a later literal behind a guarded one must lower clean, got {found:?}"
@@ -755,7 +746,7 @@ fn test_match_guarded_catch_all_does_not_end_the_chain_accepted() {
     // A guarded `_` can fail, so the arms after it are still reachable.
     let source =
         "fn pick(n : i32) : i32 { return match n { _ if n > 5 => 10, 2 => 20, _ => 0, }; }";
-    let found = source_codes(source);
+    let found = raised_codes(source);
     assert!(
         found.is_empty(),
         "arms after a guarded catch-all must lower clean, got {found:?}"
@@ -766,7 +757,7 @@ fn test_match_guarded_catch_all_does_not_end_the_chain_accepted() {
 fn test_match_exiting_arm_beside_valued_arm_accepted() {
     // The `return` arm yields nothing, so the valued arm alone sets the match type.
     let source = "fn pick(n : i32) : i32 { return match n { 1 => { return 0; }, _ => 22, }; }";
-    let found = source_codes(source);
+    let found = raised_codes(source);
     assert!(
         found.is_empty(),
         "an exiting arm beside a valued one must lower clean, got {found:?}"
@@ -778,7 +769,7 @@ fn test_match_binder_shadows_outer_name_within_its_arm_accepted() {
     // The binder `x` is an `i32` inside the arm; the outer `x : bool` is hidden
     // there, so `x + 1` type-checks.
     let source = "fn pick(n : i32) : i32 { let x : bool = true; return match n { x => x + 1, }; }";
-    let found = source_codes(source);
+    let found = raised_codes(source);
     assert!(
         found.is_empty(),
         "a binder shadowing an outer name must resolve to the binder, got {found:?}"
@@ -789,7 +780,7 @@ fn test_match_binder_shadows_outer_name_within_its_arm_accepted() {
 fn test_match_bool_covered_by_both_literals_accepted() {
     // `true` and `false` together prove coverage without a catch-all.
     let source = "fn pick(b : bool) : i32 { return match b { true => 1, false => 0, }; }";
-    let found = source_codes(source);
+    let found = raised_codes(source);
     assert!(
         found.is_empty(),
         "a `bool` match over both literals must lower clean, got {found:?}"
@@ -803,7 +794,7 @@ fn test_match_nullable_with_null_arm_accepted() {
                       let n : i32 | null = null; \
                       return match n { null => 0, _ => 1, }; \
                   }";
-    let found = source_codes(source);
+    let found = raised_codes(source);
     assert!(
         found.is_empty(),
         "a nullable match with a `null` arm must lower clean, got {found:?}"
@@ -817,7 +808,7 @@ fn test_match_enum_all_variants_accepted_without_wildcard() {
                   fn pick(c : Color) : i32 { \
                       return match c { Color::Red => 1, Color::Green => 2, Color::Blue => 3, }; \
                   }";
-    let found = source_codes(source);
+    let found = raised_codes(source);
     assert!(
         found.is_empty(),
         "an enum match naming every variant must lower clean, got {found:?}"
@@ -830,7 +821,7 @@ fn test_match_literal_arm_beside_an_unsigned_arm_takes_its_type() {
                       let z : u8 = match k { 0 => x, _ => 255 }; \
                       return z; \
                   }";
-    let found = source_codes(source);
+    let found = raised_codes(source);
     assert!(
         found.is_empty(),
         "a literal arm must adopt the unsigned arm's type, got {found:?}"
@@ -843,7 +834,7 @@ fn test_match_literal_arm_beside_a_signed_arm_keeps_its_own_type() {
                       let z : i32 = match k { 0 => x, _ => 200 }; \
                       return z; \
                   }";
-    let found = source_codes(source);
+    let found = raised_codes(source);
     assert!(
         found.is_empty(),
         "a literal beside a signed arm stays an i32, got {found:?}"

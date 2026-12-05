@@ -27,7 +27,7 @@ use axle_hir::{
 
 use crate::error::SemanticError;
 use crate::hir_checks::harness;
-use crate::pretty;
+use axle_hir::pretty;
 
 pub fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
     let dispatchers: HashMap<FunctionId, (TypeId, u32)> = program

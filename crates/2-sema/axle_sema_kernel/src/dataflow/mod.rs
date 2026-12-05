@@ -5,7 +5,7 @@
 //! - **Set-growth over integer node ids** — a set that only ever *grows*,
 //!   where a node joins once a monotone predicate holds of it under the
 //!   set built so far (`returns_owned_string` via [`grow_fixpoint`],
-//!   `may_throw` via [`propagate`], and any future whole-set /
+//!   `may_throw` via [`propagate_joined`], and any future whole-set /
 //!   reachability taint of the same shape). The kernel owns the
 //!   iterate-until-stable loop; the caller supplies the candidate ids and
 //!   the predicate. [`nodes_on_cycle`] is the same family's graph query:

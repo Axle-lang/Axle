@@ -13,7 +13,7 @@ use axle_hir_facts::call::suspending::{FrameReach, SuspendingFrames};
 
 use super::async_callee_name::function_display_name;
 use crate::error::SemanticError;
-use crate::pretty;
+use axle_hir::pretty;
 
 /// Refuse `stmt` when it is a teardown whose destructor's frame suspends, or
 /// holds a call the program cannot name.

@@ -9,8 +9,8 @@
 //! versions must not disagree about what a code says.
 //!
 //! - **Retired**: E0007, E0023, E0024, E0025, E0035, E0280, E0282, E0732, E0746.
-//!   E0035 once refused a `use dep::NAME` of a non-`pub` global, which now binds
-//!   and reads as private (E0028) like any item; E0280 is superseded by the
+//!   A `use dep::NAME` of a non-`pub` global binds and reads as private (E0028)
+//!   like any item, so E0035 has no refusal left to carry; E0280 is superseded by the
 //!   branch-aware flow tracker E0501.
 //! - **Reserved**: E0020, E0295 (an opt-in strict bounds check), E0503, E0507,
 //!   E0508 (the refcount nodes it would count are inserted after the walk),

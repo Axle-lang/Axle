@@ -147,30 +147,25 @@ impl UseCheck {
 /// Minimal read-only descent. The canonical `HirVisit` would serve, but the
 /// checker needs to *consume* a matched shape before its children are walked,
 /// which a post-order visit cannot express.
-fn walk_stmt_ref(c: &mut UseCheck, stmt: &HirStmt) {
-    struct Bridge<'a>(&'a mut UseCheck);
-    impl HirVisit for Bridge<'_> {
-        fn visit_expr(&mut self, e: &HirExpr) {
-            self.0.visit_expr_ref(e);
-        }
-        fn visit_stmt(&mut self, s: &HirStmt) {
-            self.0.visit_stmt_ref(s);
-        }
-    }
-    let mut b = Bridge(c);
-    visitor::walk_hir_stmt(&mut b, stmt);
+fn walk_stmt_ref(use_check: &mut UseCheck, stmt: &HirStmt) {
+    visitor::walk_hir_stmt(&mut UseCheckBridge { use_check }, stmt);
 }
 
-fn walk_expr_ref(c: &mut UseCheck, e: &HirExpr) {
-    struct Bridge<'a>(&'a mut UseCheck);
-    impl HirVisit for Bridge<'_> {
-        fn visit_expr(&mut self, e: &HirExpr) {
-            self.0.visit_expr_ref(e);
-        }
-        fn visit_stmt(&mut self, s: &HirStmt) {
-            self.0.visit_stmt_ref(s);
-        }
+fn walk_expr_ref(use_check: &mut UseCheck, expr: &HirExpr) {
+    visitor::walk_hir_expr(&mut UseCheckBridge { use_check }, expr);
+}
+
+/// Hands each child the default walk reaches back to the checker's own
+/// by-reference descent.
+struct UseCheckBridge<'a> {
+    use_check: &'a mut UseCheck,
+}
+
+impl HirVisit for UseCheckBridge<'_> {
+    fn visit_expr(&mut self, e: &HirExpr) {
+        self.use_check.visit_expr_ref(e);
     }
-    let mut b = Bridge(c);
-    visitor::walk_hir_expr(&mut b, e);
+    fn visit_stmt(&mut self, s: &HirStmt) {
+        self.use_check.visit_stmt_ref(s);
+    }
 }

@@ -139,7 +139,7 @@ pub(in crate::hir_passes) fn run(program: &mut HirProgram, caps: SimdCapabilitie
         v.visit_block(&mut f.body);
         let next_local = v.next_local;
         changed = changed.or(v.rewrote);
-        f.next_local_id = f.next_local_id.max(next_local);
+        f.raise_next_local_id(next_local);
     }
     program.restore_node_id_allocator(ids);
     changed

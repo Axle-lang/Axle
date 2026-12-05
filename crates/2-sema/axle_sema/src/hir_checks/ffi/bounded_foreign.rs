@@ -14,7 +14,7 @@
 use axle_hir::HirProgram;
 
 use crate::error::SemanticError;
-use crate::pretty::pretty_type;
+use axle_hir::pretty::pretty_type;
 
 /// Refuse every bounded parameter or result on an `extern` declaration or an
 /// `extern "C"` export.

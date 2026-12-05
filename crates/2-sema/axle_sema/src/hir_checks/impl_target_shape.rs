@@ -17,7 +17,7 @@ use axle_hir::{HirProgram, HirType, HirTypeDef, TypeId};
 use axle_sema_kernel::claim::ClaimTable;
 
 use crate::error::SemanticError;
-use crate::pretty;
+use axle_hir::pretty;
 
 /// Refuse every equipped receiver whose resolved definition cannot carry a block.
 pub fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {

@@ -15,7 +15,7 @@
 use axle_hir::{HirFunction, HirFunctionKind, HirProgram, HirType};
 
 use crate::error::{program_start_span, SemanticError};
-use crate::pretty;
+use axle_hir::pretty;
 
 /// `true` when `f` is a free, non-native function named `main` — a candidate
 /// for the entry point, whatever its shape.

@@ -332,16 +332,8 @@ mod tests {
     use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
     use axle_hir::{ArithOp, BitOp, CompoundOp, HirExpr, HirExprKind, HirFunction, HirLValue};
 
-    use crate::tests::{analyze_code, analyze_code_uninlined};
+    use crate::tests::{analyze_code_uninlined, raised_codes};
     use crate::HirProgram;
-
-    /// Every stable diagnostic code the fixture raises; empty when it lowers clean.
-    fn codes(source: &str) -> Vec<&'static str> {
-        match analyze_code(source) {
-            Ok(_) => Vec::new(),
-            Err(errors) => errors.iter().map(|e| e.code.stable_id()).collect(),
-        }
-    }
 
     /// Counts the expressions of one function body that `matching` accepts.
     struct Count {
@@ -403,7 +395,7 @@ mod tests {
         // `f &= g` is refused as the stand-alone `f & g` is, so codegen's
         // integer-only bit lowering never receives a float.
         let source = "fn main() : void { var f : f64 = 6.0; let g : f64 = 3.0; f &= g; }";
-        let found = codes(source);
+        let found = raised_codes(source);
         assert!(
             found.contains(&"E0001"),
             "a float `&=` must be refused with E0001, got {found:?}"
@@ -415,7 +407,7 @@ mod tests {
         // `i64` does not narrow into an `i32` slot: the right-hand side flows into
         // the slot under the same width rule a plain assignment applies.
         let source = "fn main() : void { var a : i32 = 1; let b : i64 = 2; a += b; }";
-        let found = codes(source);
+        let found = raised_codes(source);
         assert!(
             found.contains(&"E0001"),
             "`i32 += i64` must be refused with E0001, got {found:?}"
@@ -427,7 +419,7 @@ mod tests {
         // `|=` combines with the slot's own value, so the RHS is gated against the
         // slot like `+=` is.
         let source = "fn main() : void { var a : i32 = 1; let b : i64 = 2; a |= b; }";
-        let found = codes(source);
+        let found = raised_codes(source);
         assert!(
             found.contains(&"E0001"),
             "`i32 |= i64` must be refused with E0001, got {found:?}"
@@ -439,7 +431,7 @@ mod tests {
         // Implicit widening never crosses signedness, so `i32` into a `u32` slot is
         // refused even though both are four bytes wide.
         let source = "fn main() : void { var u : u32 = 1; let v : i32 = 2; u += v; }";
-        let found = codes(source);
+        let found = raised_codes(source);
         assert!(
             found.contains(&"E0001"),
             "`u32 += i32` must be refused with E0001, got {found:?}"
@@ -451,7 +443,7 @@ mod tests {
         // A compound write goes through the same lvalue door as a plain `=`, so an
         // immutable binding is refused the same way.
         let source = "fn main() : void { let x : i32 = 1; x += 1; }";
-        let found = codes(source);
+        let found = raised_codes(source);
         assert!(
             found.contains(&"E0004"),
             "`x += 1` on an immutable `x` must be refused with E0004, got {found:?}"
@@ -463,7 +455,7 @@ mod tests {
         // The induction variable of a `for (… of …)` lives in a phi: a compound
         // write to it would be silently lost, so it is refused like a plain write.
         let source = "fn main() : void { for (i of 0..5) { i += 1; } }";
-        let found = codes(source);
+        let found = raised_codes(source);
         assert!(
             found.contains(&"E0004"),
             "`i += 1` on a for-of variable must be refused with E0004, got {found:?}"
@@ -479,7 +471,7 @@ mod tests {
                           let i : i32 = 1; \
                           flags[i] ||= true; \
                       }";
-        let found = codes(source);
+        let found = raised_codes(source);
         assert!(
             found.contains(&"E0001"),
             "`flags[i] ||= true` must be refused with E0001, got {found:?}"
@@ -519,7 +511,7 @@ mod tests {
         // `i32` widens into an `i64` slot under the same rule a plain assignment
         // uses, so the compound is accepted.
         let source = "fn main() : void { var a : i64 = 1; let b : i32 = 2; a += b; }";
-        let found = codes(source);
+        let found = raised_codes(source);
         assert!(
             found.is_empty(),
             "a widening `i64 += i32` must lower clean, got {found:?}"
@@ -530,7 +522,7 @@ mod tests {
     fn test_compound_nonzero_literal_divisor_accepted() {
         // Only a zero divisor is refused; `y /= 2` is a legal integer division.
         let source = "fn main() : void { var y : i32 = 10; y /= 2; }";
-        let found = codes(source);
+        let found = raised_codes(source);
         assert!(found.is_empty(), "`y /= 2` must lower clean, got {found:?}");
     }
 
@@ -539,7 +531,7 @@ mod tests {
         // The shift count is shifted by, not stored, so a literal `1` is not
         // gated against the `u32` slot.
         let source = "fn main() : void { var c : u32 = 16; c >>= 1; }";
-        let found = codes(source);
+        let found = raised_codes(source);
         assert!(
             found.is_empty(),
             "`c >>= 1` on a `u32` must lower clean, got {found:?}"

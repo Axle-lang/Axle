@@ -11,7 +11,7 @@ use axle_hir::control_flow::TailExpression;
 use axle_hir::{HirFunction, HirTypeDef, TypeId};
 
 use crate::error::SemanticError;
-use crate::pretty::pretty_type;
+use axle_hir::pretty::pretty_type;
 
 /// Emit `E0009 missing return statement` if the function body
 /// doesn't terminate on every path.

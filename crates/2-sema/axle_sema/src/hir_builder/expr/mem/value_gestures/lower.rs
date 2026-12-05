@@ -16,7 +16,7 @@ use super::grants::ArgumentGrant;
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::convert_expression;
-use crate::pretty;
+use axle_hir::pretty;
 
 /// The two gestures a caller writes over a struct value.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -329,13 +329,12 @@ pub(super) fn remap_template_method_slots(
     }
 }
 
-/// A class's declared name for a diagnostic, or its id when the table has no
-/// entry — a `TypeId` a message cannot resolve is still better named than
-/// omitted.
+/// A class's declared name for a diagnostic, or the shared unresolved-type
+/// placeholder when the table has no entry.
 fn class_display_name(ctx: &LowerCtx, class: TypeId) -> String {
     ctx.program
         .types
         .get(class.0 as usize)
         .map(|(_, def)| def.name().to_string())
-        .unwrap_or_else(|| format!("TypeId({})", class.0))
+        .unwrap_or_else(|| axle_hir::pretty::UNRESOLVED_TYPE_NAME.to_owned())
 }

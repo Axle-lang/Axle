@@ -417,15 +417,7 @@ mod source_fixtures {
     use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
     use axle_hir::{BitOp, CompoundOp, HirExpr, HirExprKind, HirFunction, HirProgram};
 
-    use crate::tests::{analyze_code, analyze_code_uninlined};
-
-    /// Every stable diagnostic code the fixture raises; empty when it lowers clean.
-    fn codes(source: &str) -> Vec<&'static str> {
-        match analyze_code(source) {
-            Ok(_) => Vec::new(),
-            Err(errors) => errors.iter().map(|e| e.code.stable_id()).collect(),
-        }
-    }
+    use crate::tests::{analyze_code_uninlined, raised_codes};
 
     struct Count {
         matching: fn(&HirExpr) -> bool,
@@ -488,7 +480,7 @@ mod source_fixtures {
                           let i : i32 = 1; \
                           a[i] = a[i] + 2.5; \
                       }";
-        let found = codes(source);
+        let found = raised_codes(source);
         assert!(
             found.contains(&"E0001"),
             "a repeated place assigned a `f64` into `i32` must be refused with E0001, got {found:?}"

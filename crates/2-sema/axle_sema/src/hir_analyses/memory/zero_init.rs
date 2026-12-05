@@ -27,7 +27,7 @@ use std::collections::HashMap;
 use axle_hir::decision::{record, Blocker, Decision, Outcome, Subject};
 use axle_hir::{HirProgram, Reason, TypeId, TypeIndices};
 
-use crate::pretty;
+use axle_hir::pretty;
 
 /// Stamp `requires_zero_init` for every class type in `program`.
 pub(crate) fn run(program: &mut HirProgram) {

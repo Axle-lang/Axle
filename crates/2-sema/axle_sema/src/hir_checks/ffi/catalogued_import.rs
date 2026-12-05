@@ -24,7 +24,7 @@ use axle_common::abi::runtime_fn::{def_for_symbol, ParamTy, ReturnTy, RuntimeFnD
 use axle_hir::{HirFunction, HirProgram, HirType};
 
 use crate::error::SemanticError;
-use crate::pretty;
+use axle_hir::pretty;
 
 /// Refuse every native binding or export its catalogue row contradicts — the
 /// first contradiction of each, since one wrong signature is one mistake. An

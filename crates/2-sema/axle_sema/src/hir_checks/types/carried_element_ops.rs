@@ -32,7 +32,7 @@ use axle_hir::{
 use axle_sema_kernel::dataflow::propagate;
 
 use crate::error::SemanticError;
-use crate::pretty;
+use axle_hir::pretty;
 
 /// What a carried body does to a value that cannot take it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

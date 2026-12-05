@@ -144,8 +144,8 @@ mod tests {
 
     /// The bound counts edges, not just nodes: a node with several predecessors
     /// is re-queued once per predecessor move. Reddens if the budget is derived
-    /// from the node count alone (the old `nodes · (height + 1) + 1`), which
-    /// undercounts as soon as edges outnumber nodes.
+    /// from the node count alone, which undercounts as soon as edges outnumber
+    /// nodes.
     #[test]
     fn test_budget_counts_one_queue_entry_per_edge_per_ascent() {
         assert_eq!(spec(3, None).budget(size(1, 0)), 2);

@@ -12,7 +12,7 @@ use axle_hir::{HirProgram, HirStmt, HirStmtKind, HirType};
 use crate::assignability::{is_assignable_in_program, AssignContext};
 use crate::error::SemanticError;
 use crate::hir_checks::harness;
-use crate::pretty::pretty_type;
+use axle_hir::pretty::pretty_type;
 
 pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
     harness::for_each_user_function(program, errors, |f, errors| {

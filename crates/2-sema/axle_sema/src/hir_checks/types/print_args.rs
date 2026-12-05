@@ -20,7 +20,7 @@ use axle_hir::{builtins, HirCallTarget, HirExpr, HirExprKind, HirProgram};
 
 use crate::error::SemanticError;
 use crate::hir_checks::harness;
-use crate::pretty;
+use axle_hir::pretty;
 
 /// Walk every user function and refuse each argument of a rendering builtin
 /// whose type has no rendering.

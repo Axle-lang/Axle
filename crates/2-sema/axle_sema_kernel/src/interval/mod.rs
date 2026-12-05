@@ -333,26 +333,36 @@ fn abs_sat(x: i128) -> i128 {
     }
 }
 
+/// The magnitude bits of an `i128` (all but the sign bit): a shift by this many
+/// or more has left the type's precision, and `1 << I128_VALUE_BITS` is the sign
+/// bit itself.
+const I128_VALUE_BITS: u32 = 127;
+
+/// Whether `count` is a shift count inside the `i128` value width.
+fn is_shift_count(count: i128) -> bool {
+    (0..i128::from(I128_VALUE_BITS)).contains(&count)
+}
+
 /// Arithmetic right shift of an endpoint, saturating the shift amount to the
 /// i128 width and keeping ∓∞ absorbing. Floors toward −∞ (signed `>>`).
 fn sat_shr(x: i128, s: u32) -> i128 {
     match x {
         NEG_INF => NEG_INF,
         POS_INF => POS_INF,
-        v => v >> s.min(127),
+        v => v >> s.min(I128_VALUE_BITS),
     }
 }
 
 /// The smallest all-ones value `2^k - 1` covering the non-negative bound `v`:
 /// every value in `[0, v]` fits under it, so a bitwise OR / XOR of operands
-/// bounded by `v` cannot exceed it. Saturates to `+∞` when `v` reaches the top
-/// i128 bit (no finite all-ones mask fits).
+/// bounded by `v` cannot exceed it. Saturates to `+∞` from `2^126` up, where
+/// `1 << bits` would reach the sign bit.
 fn all_ones_cover(v: i128) -> i128 {
     if v <= 0 {
         return 0;
     }
     let bits = 128 - v.leading_zeros();
-    if bits >= 127 {
+    if bits >= I128_VALUE_BITS {
         POS_INF
     } else {
         (1i128 << bits) - 1

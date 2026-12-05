@@ -35,7 +35,7 @@ use axle_hir_facts::int::const_eval::const_int;
 
 use super::harness;
 use crate::error::SemanticError;
-use crate::pretty;
+use axle_hir::pretty;
 
 /// Walk every user function and refuse each allocation count that cannot
 /// describe a buffer.

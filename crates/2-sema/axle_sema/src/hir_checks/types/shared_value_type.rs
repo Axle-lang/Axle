@@ -28,7 +28,7 @@ use axle_hir::{HirExpr, HirExprKind, HirProgram};
 
 use crate::error::SemanticError;
 use crate::hir_checks::harness;
-use crate::pretty;
+use axle_hir::pretty;
 
 /// Refuse every `share` whose operand is a `struct` or `enum` value.
 pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {

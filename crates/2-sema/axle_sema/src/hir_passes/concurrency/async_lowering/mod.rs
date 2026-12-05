@@ -385,8 +385,8 @@ mod tests {
     };
 
     use super::*;
-    use crate::pretty;
     use crate::tests::analyze_code;
+    use axle_hir::pretty;
 
     fn sp() -> Span {
         Span::new(0, 1)

@@ -28,7 +28,7 @@ use axle_hir::{ArraySize, HirProgram, HirType, HirTypeDef};
 
 use crate::error::SemanticError;
 use crate::hir_checks::harness;
-use crate::pretty;
+use axle_hir::pretty;
 
 /// Reject every `T | null` whose `T` is a resource-owning value type.
 pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {

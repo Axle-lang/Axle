@@ -534,8 +534,8 @@ mod tests {
         assert_eq!(cfg.exits(), &[b, a, c], "first-seen order, deduplicated");
     }
 
-    /// Reddens if an unpushed node reaches the exit set (the old behaviour
-    /// recorded it) or if the in-range half is recorded before the refusal.
+    /// Reddens if an unpushed node reaches the exit set, or if the in-range half
+    /// is recorded before the refusal.
     #[test]
     fn test_record_exits_with_an_unpushed_node_is_refused_and_records_nothing() {
         let mut cfg: StructuredCfg<&str> = StructuredCfg::new();

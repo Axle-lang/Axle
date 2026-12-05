@@ -102,7 +102,7 @@ pub fn in_state_from<S: Lattice>(
     match edges {
         EdgeKind::All if ps.is_empty() => entry.clone(),
         EdgeKind::Entry if selected.is_empty() => entry.clone(),
-        _ => meet_all(&selected),
+        EdgeKind::All | EdgeKind::Entry | EdgeKind::Back => meet_all(&selected),
     }
 }
 

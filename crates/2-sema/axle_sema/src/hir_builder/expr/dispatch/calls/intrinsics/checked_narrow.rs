@@ -159,12 +159,14 @@ mod tests {
     use crate::tests::analyze_code;
 
     /// Collects the kind of every cast a body carries.
-    struct CastKinds(Vec<CastKind>);
+    struct CastKinds {
+        kinds: Vec<CastKind>,
+    }
 
     impl axle_hir::visitor::HirVisit for CastKinds {
         fn visit_expr(&mut self, e: &axle_hir::HirExpr) {
             if let HirExprKind::Cast(c) = &e.kind {
-                self.0.push(c.kind);
+                self.kinds.push(c.kind);
             }
             visitor::walk_hir_expr(self, e);
         }
@@ -174,12 +176,12 @@ mod tests {
     fn cast_kind(src: &str) -> CastKind {
         use axle_hir::visitor::HirVisit;
         let prog = analyze_code(src).expect("the fixture compiles");
-        let mut seen = CastKinds(Vec::new());
+        let mut seen = CastKinds { kinds: Vec::new() };
         for f in &prog.functions {
             seen.visit_block(&f.body);
         }
-        assert_eq!(seen.0.len(), 1, "the fixture carries exactly one cast");
-        seen.0[0]
+        assert_eq!(seen.kinds.len(), 1, "the fixture carries exactly one cast");
+        seen.kinds[0]
     }
 
     /// An operand no range bounds keeps its check: this is the whole point

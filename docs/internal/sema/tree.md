@@ -70,7 +70,7 @@ left out however long it is: a file under a `tests/` directory, a `tests.rs`, a
 |---:|---|
 | 422 | `crates/2-sema/axle_sema/src/error/code.rs` |
 | 590 | `crates/2-sema/axle_sema/src/hir_builder/expr/mem/collections.rs` |
-| 574 | `crates/2-sema/axle_sema/src/pretty/hir_dump/expr.rs` |
+| 574 | `crates/0-base/axle_hir/src/pretty/hir_dump/expr.rs` |
 | 450 | `crates/2-sema/axle_sema/src/hir_passes/loops/licm/invariance.rs` |
 | 447 | `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/elements/elem_ownership.rs` |
 | 437 | `crates/2-sema/axle_sema/src/hir_passes/loops/auto_vectorize/emit.rs` |
@@ -350,7 +350,7 @@ then subdirectories.
 
 ```
 src/
-  lib.rs                                      81
+  lib.rs                                      80
   assignability/                             620  (2 fichiers)
     mod.rs                                   319
     rules.rs                                 301
@@ -767,7 +767,7 @@ src/
         walk/                                284  (2 fichiers)
           alias.rs                           126
           control.rs                         158
-  hir_builder/                             55450  (322 fichiers)
+  hir_builder/                             55444  (322 fichiers)
     api.rs                                   429
     declaration_visitor.rs                   119
     mod.rs                                    58
@@ -858,7 +858,7 @@ src/
           mod.rs                             318
           pattern_lower.rs                   443
           pattern_variant.rs                 149
-          tests.rs                           851  [test]
+          tests.rs                           842  [test]
       dispatch/                             7114  (56 fichiers)
         concurrency.rs                       156
         mod.rs                                 6
@@ -1015,13 +1015,13 @@ src/
       orchestrate.rs                         178
       support.rs                              49
       whole_order.rs                          89
-    stdlib_class/                           8385  (40 fichiers)
+    stdlib_class/                           8379  (40 fichiers)
       abstract_instances.rs                   85
       body_remap.rs                          161
       ctor_shape.rs                          150
       definition.rs                          103
       free_function.rs                       223
-      generic_template.rs                    341
+      generic_template.rs                    340
       handle_verdict.rs                      156
       mod.rs                                 180
       native_fn.rs                           191
@@ -1034,7 +1034,7 @@ src/
       synthesize_tests.rs                    467
       synthesize_trait.rs                    206
       type_ref.rs                            198
-      instantiate/                          4756  (22 fichiers)
+      instantiate/                          4751  (22 fichiers)
         args.rs                              156
         body_subst.rs                        108
         bounds.rs                            439
@@ -1054,10 +1054,10 @@ src/
         table_rebuild.rs                      84
         tests.rs                             124  [test]
         when_materialise.rs                  118
-        fuse_entries/                        826  (3 fichiers)
+        fuse_entries/                        821  (3 fichiers)
           mod.rs                             255
           rewrite.rs                         395
-          verify.rs                          176
+          verify.rs                          171
     stmt/                                   3041  (19 fichiers)
       block.rs                               156
       defer.rs                                16
@@ -1669,17 +1669,7 @@ src/
     mod.rs                                    40
     report.rs                                 34
     watch.rs                                 118
-  pretty/                                   1749  (8 fichiers)
-    mod.rs                                   183
-    hir_dump/                               1566  (7 fichiers)
-      decisions.rs                           102
-      expr.rs                                346
-      forms.rs                               244
-      loops.rs                                90
-      mod.rs                                 327
-      ops.rs                                  45
-      stmt.rs                                412
-  tests/                                   21697  (85 fichiers)  [test]
+  tests/                                   21822  (86 fichiers)  [test]
     accessor_coalesce.rs                     288
     arena_placement.rs                       288
     arena_spliced_children.rs                239
@@ -1706,6 +1696,7 @@ src/
     generic_application.rs                   539
     global_const_folding.rs                  306
     guard_narrowing.rs                        76
+    hir_dump.rs                                7
     invariants.rs                            689
     local_generation.rs                      208
     local_nullability.rs                     402
@@ -1713,7 +1704,7 @@ src/
     loop_hoist_purity.rs                     417
     match_scrutinee_release.rs                86
     method_return_summary.rs                 379
-    mod.rs                                   294
+    mod.rs                                   304
     nesting_limits.rs                        111
     never_returning_call.rs                  191
     nullable_owner_release.rs                116
@@ -1775,7 +1766,8 @@ The derivations several pass families read. Its membership rule is on its
 
 ```
 src/
-  lib.rs                                      62
+  lib.rs                                      63
+  scope.rs                                   138
   test_support.rs                             40  [test]
   call/                                     2533  (12 fichiers)
     edge.rs                                  107

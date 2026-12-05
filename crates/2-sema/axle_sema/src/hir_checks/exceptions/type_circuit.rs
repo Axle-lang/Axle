@@ -28,7 +28,7 @@ use axle_common::abi::EXCEPTION_MESSAGE_FIELD_INDEX;
 use axle_hir::{HirProgram, HirTypeDef};
 
 use crate::error::SemanticError;
-use crate::pretty;
+use axle_hir::pretty;
 
 /// Reject every `base` edge that crosses the class / exception circuits, and
 /// every exception whose physical field 0 is not a `string`.

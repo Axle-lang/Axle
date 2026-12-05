@@ -23,7 +23,7 @@ use super::functions::ValueGestureFns;
 use super::lower::ValueGesture;
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
-use crate::pretty;
+use axle_hir::pretty;
 
 /// A struct value read whole out of a place, into a second place.
 pub(super) struct WholeRead {

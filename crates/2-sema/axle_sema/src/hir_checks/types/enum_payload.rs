@@ -21,7 +21,7 @@
 use axle_hir::{HirProgram, HirTypeDef};
 
 use crate::error::SemanticError;
-use crate::pretty;
+use axle_hir::pretty;
 
 /// Reject every variant payload the enum lowering has no teardown for.
 pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {

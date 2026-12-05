@@ -55,7 +55,7 @@ use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
 use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirProgram, HirType, TypeId};
 
 use crate::error::SemanticError;
-use crate::pretty::type_name;
+use axle_hir::pretty::type_name;
 
 /// Reject every `(trait, handle class)` pair a call site dispatches to. One
 /// E0610 per pair, at the first call that reaches it.

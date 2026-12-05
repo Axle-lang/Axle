@@ -56,7 +56,7 @@ is made on top-level declarations; a nested `fn` is not visited by that pass. On
 `unchecked_index::is_reserved_intrinsic_name` — so the two gates cannot
 name different sets. The caller
 asserts `0 ≤ i < arr.length` and the access is stamped
-`BoundsCheckPolicy::Elided`, so codegen emits a bare `inbounds` GEP with
+`BoundsCheckPolicy::Waived` (the author's signed bound, not a sema proof, so `Elided` stays reserved for the compiler's own proofs), and codegen emits a bare `inbounds` GEP with
 no `axle_panic_oob` trap. A wrong index is an out-of-bounds read/write
 with no diagnostic at runtime — the same hazard class as a raw `ptr<T>`
 deref — so the same `ctx.in_unsafe()` check gates it, pushing

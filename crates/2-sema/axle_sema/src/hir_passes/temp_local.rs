@@ -120,7 +120,7 @@ impl LocalMinter {
     /// Append the minted locals onto `f` and raise its id counter, so the
     /// next pass to mint into `f` starts past everything this one used.
     pub(crate) fn commit_to(self, f: &mut HirFunction) {
-        f.next_local_id = f.next_local_id.max(self.alloc.high_water());
+        f.raise_next_local_id(self.alloc.high_water());
         let mut minted = self.minted;
         f.locals.append(&mut minted);
     }

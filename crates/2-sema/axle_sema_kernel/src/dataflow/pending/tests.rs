@@ -270,7 +270,7 @@ fn test_solve_pending_more_obligations_than_the_mask_holds_is_refused() {
 }
 
 /// A descending transfer is its own refusal. Reddens if it is folded into
-/// `NotConverged` (the old behaviour), which names a budget for a broken invariant.
+/// `NotConverged`, which names a budget for a broken invariant.
 #[test]
 fn test_pending_a_descending_solve_is_refused_as_non_monotone_not_as_a_budget() {
     let descended = Solved::<Vec<Pending>>::NonMonotone { node: 3, round: 7 };
@@ -290,7 +290,7 @@ fn test_pending_a_descending_solve_is_refused_as_non_monotone_not_as_a_budget() 
 }
 
 /// A checked exit with no solved state is refused. Reddens if it is dropped
-/// from the answer (the old `filter_map`), which would read the exit as settled.
+/// from the answer, which would read the exit as settled.
 #[test]
 fn test_pending_an_exit_with_no_solved_state_is_refused_not_read_as_settled() {
     let mut b = Builder::new();

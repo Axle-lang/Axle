@@ -268,8 +268,8 @@ mod tests {
 
     #[test]
     fn add_edge_to_an_unpushed_node_returns_err_not_panic() {
-        // The one operation that could have indexed out of range now yields a
-        // value — the kernel never panics on a caller bug.
+        // The operation that could index out of range yields a value instead:
+        // the kernel never panics on a caller bug.
         let mut g = CfgGraph::new();
         let a = g.push("a", &[]).expect("no predecessors");
         assert_eq!(

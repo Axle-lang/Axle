@@ -231,15 +231,7 @@ mod tests {
         CaptureSource, FunctionId, HirExpr, HirExprKind, HirFunction, HirProgram, HirType,
     };
 
-    use crate::tests::{analyze_code, analyze_code_uninlined};
-
-    /// Every stable diagnostic code the fixture raises; empty when it lowers clean.
-    fn codes(source: &str) -> Vec<&'static str> {
-        match analyze_code(source) {
-            Ok(_) => Vec::new(),
-            Err(errors) => errors.iter().map(|e| e.code.stable_id()).collect(),
-        }
-    }
+    use crate::tests::{analyze_code_uninlined, raised_codes};
 
     struct Count {
         matching: fn(&HirExpr) -> bool,
@@ -342,7 +334,7 @@ mod tests {
                           fn adder(self) : (i32) => i32 { return (x : i32) => x + self.v; } \
                       } \
                       fn main() : i32 { return 0; }";
-        let found = codes(source);
+        let found = raised_codes(source);
         assert!(
             found.contains(&"E0700"),
             "a lambda reading `self` must be refused with E0700, got {found:?}"
@@ -360,7 +352,7 @@ mod tests {
                           }; \
                           return f(1); \
                       }";
-        let found = codes(source);
+        let found = raised_codes(source);
         assert!(
             found.contains(&"E0700"),
             "a capturing lambda nested in a lambda must be refused with E0700, got {found:?}"
@@ -376,7 +368,7 @@ mod tests {
                           let f : (i32) => i32 = (x : i32) => { n = x; return n; }; \
                           return 0; \
                       }";
-        let found = codes(source);
+        let found = raised_codes(source);
         assert!(
             found.contains(&"E0733"),
             "a write to a captured binding must be refused with E0733, got {found:?}"
@@ -392,7 +384,7 @@ mod tests {
                           let f : () => string = () => s; \
                           return 0; \
                       }";
-        let found = codes(source);
+        let found = raised_codes(source);
         assert!(
             found.contains(&"E0731"),
             "capturing a `string` must be refused with E0731, got {found:?}"
@@ -408,7 +400,7 @@ mod tests {
                           let later : i32 = 1; \
                           return f(1); \
                       }";
-        let found = codes(source);
+        let found = raised_codes(source);
         assert!(
             found.contains(&"E0002"),
             "a lambda naming a later binding must be refused with E0002, got {found:?}"
@@ -423,7 +415,7 @@ mod tests {
                           let f : (i32) => i32 = (x : i32) => f(x); \
                           return 0; \
                       }";
-        let found = codes(source);
+        let found = raised_codes(source);
         assert!(
             found.contains(&"E0002"),
             "a lambda naming its own binding must be refused with E0002, got {found:?}"
@@ -494,7 +486,7 @@ mod tests {
                           }; \
                           return f(1); \
                       }";
-        let found = codes(source);
+        let found = raised_codes(source);
         assert!(
             found.is_empty(),
             "a non-capturing lambda nested in a lambda must lower clean, got {found:?}"
@@ -510,7 +502,7 @@ mod tests {
                           let f : (i32) => i32 = (x : i32) => x + 1; \
                           return f(2); \
                       }";
-        let found = codes(source);
+        let found = raised_codes(source);
         assert!(
             found.is_empty(),
             "a parameter shadowing an outer name must lower clean, got {found:?}"

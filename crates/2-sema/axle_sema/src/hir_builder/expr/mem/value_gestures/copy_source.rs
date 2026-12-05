@@ -12,7 +12,7 @@ use axle_hir::{
 
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
-use crate::pretty;
+use axle_hir::pretty;
 
 /// A place the copy reads.
 #[derive(Clone)]

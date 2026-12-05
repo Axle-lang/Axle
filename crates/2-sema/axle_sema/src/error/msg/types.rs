@@ -5,7 +5,7 @@ use axle_hir::HirType;
 
 use crate::error::diag::def_error;
 use crate::error::{ErrorCode, SemanticError};
-use crate::pretty;
+use axle_hir::pretty;
 
 impl SemanticError {
     /// Generic "expected X, got Y" used by callers that compose

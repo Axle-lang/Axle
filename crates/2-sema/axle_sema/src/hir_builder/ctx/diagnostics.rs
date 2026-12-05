@@ -6,16 +6,16 @@
 //! halves — a way to push, and a way to render the types it is talking about.
 //!
 //! Entry invariant: a type reaches a message through
-//! [`crate::pretty::pretty_type`] and never through `{:?}` (CONV-009), so the
+//! [`axle_hir::pretty::pretty_type`] and never through `{:?}` (CONV-009), so the
 //! user sees `Point*` and not `HeapOwned(User(TypeId(3)))`. The canonical
-//! renderers live in `crate::pretty` so the late-pass checkers, which hold no
+//! renderers live in `axle_hir::pretty` so the late-pass checkers, which hold no
 //! `&LowerCtx`, format identically.
 
-use axle_hir::{HirType, TypeId};
+use axle_hir::{pretty, HirType, TypeId};
 
 use super::lower_ctx::LowerCtx;
 use crate::hir_builder::expr;
-use crate::{pretty, SemanticError};
+use crate::SemanticError;
 
 impl LowerCtx {
     /// Push an error onto the sink without aborting.
@@ -56,7 +56,7 @@ impl LowerCtx {
     }
 
     /// Render a [`TypeId`] for user-facing diagnostics. Thin wrapper
-    /// over [`crate::pretty::pretty_type_id`].
+    /// over [`axle_hir::pretty::pretty_type_id`].
     pub(crate) fn pretty_type_id(&self, id: TypeId) -> String {
         pretty::pretty_type_id(&self.program.types, id)
     }
@@ -65,7 +65,7 @@ impl LowerCtx {
     /// Recurses through pointer / collection wrappers so a
     /// `HeapOwned(User(TypeId(3)))` shows as `Point*`.
     ///
-    /// Thin wrapper around [`crate::pretty::pretty_type`] — the
+    /// Thin wrapper around [`axle_hir::pretty::pretty_type`] — the
     /// canonical implementation lives there so late-pass checkers
     /// (`flow`, `return_type`, …) can format diagnostics without
     /// holding a `&LowerCtx`.
