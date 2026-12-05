@@ -1,0 +1,47 @@
+<idea-plugin>
+    <id>dev.axle-lang.intellij</id>
+    <name>Axle</name>
+    <vendor url="https://axle-lang.dev">Axle</vendor>
+    <description><![CDATA[
+        Language support for <b>Axle</b>: syntax colouring, diagnostics, completion, navigation, rename,
+        formatting, inlay hints and code lenses through the Axle language server, plus run configurations
+        for <code>axle build / run / check / fmt / bench / profile</code>.
+        Requires the <code>axle</code> toolchain on <code>PATH</code> (or a configured server path).
+    ]]></description>
+
+    <depends>com.intellij.modules.platform</depends>
+    <depends>com.redhat.devtools.lsp4ij</depends>
+
+    <extensions defaultExtensionNs="com.intellij">
+        <fileType name="Axle" implementationClass="dev.axle.jetbrains.language.AxleFileType"
+                  fieldName="INSTANCE" language="Axle" extensions="axle"/>
+        <lang.syntaxHighlighterFactory language="Axle"
+                  implementationClass="dev.axle.jetbrains.lexer.AxleSyntaxHighlighterFactory"/>
+        <lang.commenter language="Axle" implementationClass="dev.axle.jetbrains.editing.AxleCommenter"/>
+        <lang.braceMatcher language="Axle" implementationClass="dev.axle.jetbrains.editing.AxleBraceMatcher"/>
+        <notificationGroup id="Axle" displayType="BALLOON"/>
+        <enterHandlerDelegate implementation="dev.axle.jetbrains.editing.AxleDocCommentEnter"/>
+        <applicationService serviceImplementation="dev.axle.jetbrains.settings.AxleSettings"/>
+        <applicationConfigurable parentId="language" instance="dev.axle.jetbrains.settings.AxleConfigurable"
+                                 id="dev.axle-lang.intellij.settings" displayName="Axle"/>
+        <configurationType implementation="dev.axle.jetbrains.run.AxleConfigurationType"/>
+        <runConfigurationProducer implementation="dev.axle.jetbrains.run.AxleRunConfigurationProducer"/>
+    </extensions>
+
+    <actions>
+        <group id="Axle.Tools" text="Axle" popup="true">
+            <add-to-group group-id="ToolsMenu" anchor="last"/>
+            <action id="Axle.NewProject" class="dev.axle.jetbrains.actions.NewProjectAction"/>
+            <action id="Axle.ToolchainStatus" class="dev.axle.jetbrains.actions.ToolchainStatusAction"/>
+            <action id="Axle.ToolchainInstall" class="dev.axle.jetbrains.actions.ToolchainInstallAction"/>
+        </group>
+    </actions>
+
+    <extensions defaultExtensionNs="com.redhat.devtools.lsp4ij">
+        <server id="axleLanguageServer" name="Axle Language Server"
+                factoryClass="dev.axle.jetbrains.lsp.AxleLanguageServerFactory">
+            <description><![CDATA[The Axle language server (<code>axle-lsp</code>), started over stdio.]]></description>
+        </server>
+        <languageMapping language="Axle" serverId="axleLanguageServer"/>
+    </extensions>
+</idea-plugin>
