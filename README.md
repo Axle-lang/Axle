@@ -51,8 +51,6 @@ fn main() : i32 {
 }
 ```
 
-<p align="center"><i>You wrote <code>new</code>. It cost nothing.</i></p>
-
 ## Why Axle
 
 <table>
