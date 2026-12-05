@@ -8,7 +8,7 @@
 #
 #   rule  = the check's key ("dead-link", "dead-anchor", "dead-section",
 #           "dead-line-ref", "dead-path", "unknown-symbol",
-#           "unknown-module-path")
+#           "unknown-module-path", "stale-inventory")
 #   value = the reference text, verbatim
 #   file  = (optional) restricts the exception to one page
 #   why   = why this reference is allowed not to resolve
@@ -158,11 +158,6 @@ why = "An Axle module path, quoted as the port diagnostic a user reads."
 rule = "unknown-module-path"
 value = "platform::sys_clock"
 why = "An Axle module path, quoted as a reader writes it in a `use`."
-
-[[allow]]
-rule = "unknown-module-path"
-value = "config::WIDTH"
-why = "An Axle qualified name, the input the qualifier blanking rewrites."
 
 # ── A user project's layout, not this repository's ──
 

@@ -48,6 +48,30 @@ hits=$(
   | xargs -0 -r grep -nHE "$PATTERN" || true
 )
 
+# The parser reads a newline as whitespace, so the retired spelling may also be
+# split: `native` ending one line and `fn` / `struct` / `class` opening the
+# next. A line comment is not code, so a prose line that happens to end in the
+# word does not pair with the declaration below it.
+split_hits=$(
+  find "$ROOT" -name '*.axle' \
+    -not -path "${ROOT}/tools/watchdogs/fixtures/*" \
+    -not -path "${ROOT}/.claude/worktrees/*" \
+    -not -path "${ROOT}/tests/samples/compile_fail/*" \
+    -print0 \
+  | xargs -0 -r awk '
+      FNR == 1 { previous = "" }
+      {
+        code = $0
+        sub(/\/\/.*$/, "", code)
+        if (previous ~ /(^|[^A-Za-z_])native[[:space:]]*$/ &&
+            code ~ /^[[:space:]]*(fn|struct|class)([^A-Za-z0-9_]|$)/) {
+          print FILENAME ":" FNR ": native<newline>" $0
+        }
+        previous = code
+      }' || true
+)
+hits="${hits}${split_hits}"
+
 if [ -n "$hits" ]; then
   echo "$hits" >&2
   echo "FAIL: the retired \`native\` spelling of the C boundary is still in the tree (see above)." >&2

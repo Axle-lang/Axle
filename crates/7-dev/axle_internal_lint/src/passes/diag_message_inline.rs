@@ -195,7 +195,7 @@ impl<'ast> Visit<'ast> for Walk {
                     self.out.push((
                         line_of(mac.path.segments[0].ident.span()),
                         "format!(\"{:?}\", … a type field …)".to_string(),
-                        "render the type with `axle_sema::pretty::pretty_type` — `{:?}` \
+                        "render the type with `axle_hir::pretty::pretty_type` — `{:?}` \
                          prints the internal representation, not the source form"
                             .to_string(),
                     ));

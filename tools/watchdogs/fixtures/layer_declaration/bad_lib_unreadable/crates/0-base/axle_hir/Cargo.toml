@@ -1,0 +1,8 @@
+[package]
+name = "axle_hir"
+
+[lib]
+path = "src/model.rs"
+
+[dependencies]
+axle_common.workspace = true

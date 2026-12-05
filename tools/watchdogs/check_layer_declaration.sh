@@ -88,7 +88,16 @@ while IFS= read -r manifest; do
     dir=${manifest%/Cargo.toml}
     crate=${dir##*/}
     lib="${dir}/src/lib.rs"
-    [[ -f "$lib" ]] || continue
+    if [[ ! -f "$lib" ]]; then
+        # A binary-only crate has no library to declare a layer on; a crate
+        # whose manifest promises a `[lib]` that is not where the gate reads it
+        # would otherwise leave the check unrun and the count unchanged.
+        if grep -qE '^\[lib\]' "$manifest"; then
+            echo "[R-07] ${crate}: Cargo.toml has a [lib] table but src/lib.rs does not exist — the gate cannot read its declaration"
+            EXIT=1
+        fi
+        continue
+    fi
     CHECKED=$((CHECKED + 1))
 
     if ! grep -qE '^//! Layer: L[0-4]' "$lib"; then

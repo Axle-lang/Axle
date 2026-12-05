@@ -26,6 +26,10 @@
 #   4. No pre-main static initialiser (`llvm.global_ctors`) can reach a hash
 #      before the prologue runs.
 #
+# Every file or folder a check reads must exist: a rename that left a check
+# with nothing to look at would otherwise print OK over a gate that is blind,
+# so an absent target is a failure of its own.
+#
 # What this gate deliberately does NOT do is read emitted IR: every `*.ll` in
 # a work tree is git-ignored `--emit` scratch describing whichever compiler
 # produced it. The "a module that loads the seed also stores it" property is
@@ -41,8 +45,17 @@ CODEGEN="${ROOT}/crates/3-codegen/axle_codegen/src"
 
 fail=0
 
+# A check whose target is gone cannot say anything about the tree.
+blind() {
+    echo "[FORBIDDEN — the hash-seed gate cannot find ${1#"$ROOT/"}; the gate is blind]"
+    echo "  A moved or renamed target must be followed here, not skipped."
+    fail=1
+}
+
 # ── 1. The flag's writer is an analysis, not a lowering site ──────────
-if [[ -d "${SEMA}/hir_analyses" ]]; then
+if [[ ! -d "${SEMA}/hir_analyses" ]]; then
+    blind "${SEMA}/hir_analyses"
+else
     # rustfmt never breaks between an assignment's LHS and its `=`, so this
     # one-line pattern matches the formatted shape of every write.
     writers=$(grep -rnE '(uses_hash_key[[:space:]]*=[^=]|\.set_uses_hash_key\()' "$SEMA" --include='*.rs' || true)
@@ -52,9 +65,11 @@ if [[ -d "${SEMA}/hir_analyses" ]]; then
         echo "  store and every hash keys against 0."
         fail=1
     fi
-    lowering_writers=$(printf '%s\n' "$writers" | grep -v '/hir_analyses/' || true)
+    # The home is the one analysis file; a second writer elsewhere in the
+    # analyses folder is a second door on the same flag.
+    lowering_writers=$(printf '%s\n' "$writers" | grep -vE '/hir_analyses/([^:]*/)?hash_key_usage\.rs:' || true)
     if [[ -n "$lowering_writers" ]]; then
-        echo "[FORBIDDEN — uses_hash_key written outside hir_analyses/]"
+        echo "[FORBIDDEN — uses_hash_key written outside hir_analyses/…/hash_key_usage.rs]"
         printf '%s\n' "$lowering_writers" | sed "s#${ROOT}/#  #"
         echo "  A lowering-site flip answers only for a hash_key the user source"
         echo "  spells. The containers' calls arrive by template instantiation from"
@@ -66,7 +81,9 @@ if [[ -d "${SEMA}/hir_analyses" ]]; then
 
     # ── 2. The analysis is scheduled ──────────────────────────────────
     schedule="${SEMA}/hir_analyses/schedule.rs"
-    if [[ -f "$schedule" ]] && ! grep -q 'hash_key_usage' "$schedule"; then
+    if [[ ! -f "$schedule" ]]; then
+        blind "$schedule"
+    elif ! grep -q 'hash_key_usage' "$schedule"; then
         echo "[FORBIDDEN — hash_key_usage is not in the analyses schedule] ${schedule#"$ROOT/"}"
         echo "  An unscheduled analysis never writes the flag, which keeps its"
         echo "  unset default — the direction that ships a zero key."
@@ -76,14 +93,18 @@ fi
 
 # ── 3. main's prologue emits the store ────────────────────────────────
 PROLOGUE="${CODEGEN}/hir_codegen/functions/emit_body.rs"
-if [[ -f "$PROLOGUE" ]] && ! grep -q 'emit_hash_seed_init' "$PROLOGUE"; then
+if [[ ! -f "$PROLOGUE" ]]; then
+    blind "$PROLOGUE"
+elif ! grep -q 'emit_hash_seed_init' "$PROLOGUE"; then
     echo "[FORBIDDEN — hash seed init dropped from main prologue] ${PROLOGUE#"$ROOT/"}"
     echo "  Every hash_key would read key=0 (predictable, HashDoS-vulnerable)."
     fail=1
 fi
 
 # ── 4. Nothing runs before the prologue ───────────────────────────────
-if [[ -d "$CODEGEN" ]]; then
+if [[ ! -d "$CODEGEN" ]]; then
+    blind "$CODEGEN"
+else
     ctors=$(grep -rnE 'global_ctors|llvm\.global_ctors' "$CODEGEN" \
         --include='*.rs' || true)
     if [[ -n "$ctors" ]]; then

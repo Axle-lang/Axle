@@ -10,3 +10,6 @@ extern "C" struct Rect {
     pub x : i32;
     pub y : i32;
 }
+
+// A prose line that ends in the word native
+fn describe() : i32 { return 0; }

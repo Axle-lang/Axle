@@ -118,6 +118,15 @@ expect_gate fail check_hash_seed_before_use.sh \
 expect_gate fail check_hash_seed_before_use.sh \
     "${FIXTURES}/hash_seed_before_use/bad_unscheduled" \
     "the hash_key_usage analysis missing from the schedule is rejected"
+expect_gate fail check_hash_seed_before_use.sh \
+    "${FIXTURES}/hash_seed_before_use/bad_prologue_dropped" \
+    "a main prologue that no longer stores the seed is rejected"
+expect_gate fail check_hash_seed_before_use.sh \
+    "${FIXTURES}/hash_seed_before_use/bad_global_ctor" \
+    "a pre-main static initialiser in codegen is rejected"
+expect_gate fail check_hash_seed_before_use.sh \
+    "${FIXTURES}/hash_seed_before_use/bad_codegen_folder_moved" \
+    "a codegen tree the gate can no longer find is rejected, not skipped"
 expect_gate pass check_hash_seed_before_use.sh \
     "${FIXTURES}/hash_seed_before_use/good_analysis_writer" \
     "the whole-program hir_analyses writer is accepted, direct or through the setter"
@@ -175,6 +184,7 @@ expect_gate pass check_facade_delegates.sh     "${FIXTURES}/facade_delegates/goo
 # `native/`), because a gate that greps the bare word would reject every
 # module comment that names that directory.
 expect_gate fail check_no_native_keyword.sh     "${FIXTURES}/no_native_keyword/bad"     'a retired native fn / native struct declaration is rejected'
+expect_gate fail check_no_native_keyword.sh     "${FIXTURES}/no_native_keyword/bad_split" 'the retired spelling split across two lines is rejected'
 expect_gate pass check_no_native_keyword.sh     "${FIXTURES}/no_native_keyword/good"     'extern "C" declarations, and the word native in prose, are accepted'
 
 # check_no_raw_ptr_outside_unsafe — the fixtures also pin the gate's CONTRACT:
@@ -231,7 +241,8 @@ expect_gate fail check_layer_declaration.sh     "${FIXTURES}/layer_declaration/b
 expect_gate pass check_layer_declaration.sh     "${FIXTURES}/layer_declaration/good"     "a matching declaration, with a dev-dependency left unnamed, is accepted"
 expect_gate pass check_layer_declaration.sh     "${FIXTURES}/layer_declaration/good_wrapped"     "a declaration wrapped onto a second line is read whole, and prose after it is not"
 expect_gate pass check_layer_declaration.sh     "${FIXTURES}/layer_declaration/good_wrapped_crlf"     "a declaration checked out with CRLF line endings is read the same way"
-expect_gate fail check_layer_declaration.sh     "${FIXTURES}/layer_declaration/bad_named_only_in_prose"     "an edge named only in prose after the declaration is not declared"
+expect_gate fail check_layer_declaration.sh     "${FIXTURES}/layer_declaration/bad_lib_unreadable"     "a [lib] crate whose src/lib.rs is not where the gate reads is refused, not skipped"
+expect_gate fail check_layer_declaration.sh     "${FIXTURES}/layer_declaration/bad_named_only_in_prose"    "an edge named only in prose after the declaration is not declared"
 
 # check_no_manual_full_hir_walk — the stricter sibling of the wildcard gate, and
 # the one whose must-reject case is easy to get wrong: the bad fixture
@@ -290,7 +301,8 @@ expect_gate fail check_l0_purity.sh                        "${FIXTURES}/l0_purit
 expect_gate fail check_l0_purity.sh                        "${FIXTURES}/l0_purity/bad_policy"                 "a kernel reading axle_common::limits is rejected — the dependency is allowed, the layout half is not"
 expect_gate fail check_l0_purity.sh                        "${FIXTURES}/l0_purity/bad_policy_word"            "a kernel reading the word intrinsic table is rejected — only axle_common::word is mechanism"
 expect_gate fail check_l0_purity.sh                        "${FIXTURES}/l0_purity/bad_policy_transitive"      "a mechanism module of axle_common importing limits is rejected — the kernel inherits the edge"
-expect_gate pass check_l0_purity.sh                        "${FIXTURES}/l0_purity/good"                       "a comment naming the consumer crate is prose, not a dependency"
+expect_gate fail check_l0_purity.sh                        "${FIXTURES}/l0_purity/bad_kernel_missing"         "a listed kernel the gate cannot find is a failure, not a skip"
+expect_gate pass check_l0_purity.sh                        "${FIXTURES}/l0_purity/good"                      "a comment naming the consumer crate is prose, not a dependency"
 expect_gate fail check_no_local_id_in_metadata_label.sh    "${FIXTURES}/no_local_id_in_metadata_label/bad_numeric"       "a TBAA node label factory taking a numeric id is rejected"
 expect_gate fail check_no_local_id_in_metadata_label.sh    "${FIXTURES}/no_local_id_in_metadata_label/bad_numeric_split" "the same factory is rejected with its signature split across lines"
 expect_gate fail check_no_local_id_in_metadata_label.sh    "${FIXTURES}/no_local_id_in_metadata_label/bad_stray_prefix"  "a second producer of the TBAA prefix is rejected"

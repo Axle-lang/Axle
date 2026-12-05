@@ -48,9 +48,19 @@ for crate in "${L0_CRATES[@]}"; do
     # (`crates/<N-layer>/<crate>/`), so a flat `crates/<crate>/src` path misses
     # them and the gate no-ops to green (the reorg drift the tripwire catches).
     manifest=$(find "$CRATES_DIR" -maxdepth 3 -type f -path "*/${crate}/Cargo.toml" | head -n1)
-    [[ -n "$manifest" ]] || continue
+    # A kernel the gate lists but cannot find is a kernel it did not check:
+    # skipping it would let a rename turn the gate green over half of R-09.
+    if [[ -z "$manifest" ]]; then
+        echo "[L0 PURITY] ${crate} was not found under crates/ — the gate cannot check it"
+        EXIT=1
+        continue
+    fi
     src="$(dirname "$manifest")/src"
-    [[ -d "$src" ]] || continue
+    if [[ ! -d "$src" ]]; then
+        echo "[L0 PURITY] ${crate} has no src/ beside its Cargo.toml — the gate cannot check it"
+        EXIT=1
+        continue
+    fi
     MATCHED_CRATES=$((MATCHED_CRATES + 1))
 
     # Cargo.toml dependency check: only axle_common (+ inkwell for the
