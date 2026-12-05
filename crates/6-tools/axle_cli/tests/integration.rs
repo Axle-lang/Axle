@@ -40,6 +40,9 @@
 //!   could only ever check the parser's half: a sample that linked a real
 //!   library would be testing the machine's linker, so the test asks for one
 //!   that does not exist and reads the name back out of the failure.
+//! - [`examples_build`] — every project under `examples/` builds through the
+//!   real executable and starts: a program that loops stays alive past a grace
+//!   period, one that returns returns zero.
 //! - [`workspace_trait_default`] — a class of one crate that implements a trait
 //!   of another and omits a defaulted method is built and run through a trait
 //!   typed receiver: the default body, not an abort, answers.
@@ -506,6 +509,9 @@ mod profiles;
 
 #[path = "integration/root_extern_lib.rs"]
 mod root_extern_lib;
+
+#[path = "integration/examples_build.rs"]
+mod examples_build;
 
 #[path = "integration/workspace_trait_default.rs"]
 mod workspace_trait_default;
