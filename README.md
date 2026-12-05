@@ -1,75 +1,113 @@
 <div align="center">
 
-# ⚙️ Axle
+<img src="https://avatars.githubusercontent.com/u/295487840?s=200&v=4" width="96" alt="Axle" />
 
-### High-level source. Native binary. No garbage collector, no lifetime annotations.
+# Axle
 
-**Axle is a statically-typed language that compiles to native code through LLVM.
-You write classes, generics and `match`; the compiler works out who owns every
-value, where it lives, and where it is released.**
+### Low-level control, high-level code.
+
+Classes, generics and `match` the way you would write them in Kotlin or Swift,<br/>
+compiled ahead of time through LLVM into one native binary.<br/>
+**No garbage collector. No lifetime annotations. No runtime.**
+
+<br/>
+
+[![Get started](https://img.shields.io/badge/get%20started-5B4BE1?style=for-the-badge&labelColor=1b1b2b)](https://doc.axle-lang.dev/guide)
+[![Language tour](https://img.shields.io/badge/language%20tour-1D6FB8?style=for-the-badge&labelColor=1b1b2b)](https://doc.axle-lang.dev/language/tour)
+[![Benchmarks](https://img.shields.io/badge/benchmarks-FF7A45?style=for-the-badge&labelColor=1b1b2b)](https://axle-lang.dev/benchmarks)
+[![Changelog](https://img.shields.io/badge/changelog-2E9E6B?style=for-the-badge&labelColor=1b1b2b)](CHANGELOG.md)
 
 [![Version](https://img.shields.io/badge/version-0.24.0-informational.svg)](CHANGELOG.md)
-[![Status](https://img.shields.io/badge/status-pre--1.0-orange.svg)](#-where-it-stands)
+[![Status](https://img.shields.io/badge/status-pre--1.0-orange.svg)](#where-it-stands)
 [![LLVM](https://img.shields.io/badge/backend-LLVM%2021-blue.svg)](https://llvm.org/)
-[![Platforms](https://img.shields.io/badge/platforms-Linux%20%C2%B7%20macOS%20%C2%B7%20Windows-lightgrey.svg)](#-quick-start)
+[![Platforms](https://img.shields.io/badge/platforms-Linux%20%C2%B7%20macOS%20%C2%B7%20Windows-lightgrey.svg)](#quick-start)
 [![Corpus](https://img.shields.io/badge/corpus-2500%2B%20sample%20programs-brightgreen.svg)](tests/samples/)
 [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](LICENSE)
 
-[Quick start](#-quick-start) · [Why](#-why-axle) · [Tour](#-a-taste-of-axle) · [Memory](#-memory-without-a-gc-and-without-lifetime-annotations) · [Performance](#-performance-is-designed-in) · [Concurrency](#-concurrency-one-handle-two-backings) · [Errors](#-errors-typed-and-never-silent) · [Stdlib](#-standard-library) · [Tooling](#-tooling) · [Status](#-where-it-stands) · [Docs](#-documentation)
+<sub>[Quick start](#quick-start) · [Why Axle](#why-axle) · [Memory](#memory-without-a-gc-and-without-lifetime-annotations) · [Performance](#performance-is-designed-in) · [Concurrency](#concurrency-one-handle-two-backings) · [Errors](#errors-typed-and-never-silent) · [Built with Axle](#built-with-axle) · [Docs](#documentation)</sub>
 
 </div>
 
 ---
 
 ```rs
-class Box {
-    data: i32[],
-    n: i32,
-    constructor(v: i32) {
-        self.data = new i32[4];
-        self.data[0] = v;
-        self.n = v;
-    }
-    pub fn peek(self) : i32 { return self.n; }
-}
+class Point {
+    x : f64,
+    y : f64,
+    constructor(x : f64, y : f64) { self.x = x; self.y = y; }
 
-fn forge(v: i32) : Box {
-    return new Box(v);          // escapes → heap; the CALLER owns it
+    pub fn dist(self, other : Point) : f64 {
+        let dx = self.x - other.x;
+        let dy = self.y - other.y;
+        return (dx * dx + dy * dy).sqrt();
+    }
 }
 
 fn main() : i32 {
-    let m = forge(7);           // owned result — released at scope exit,
-    let r = m.peek();           // its buffer included, no `free` to write
-
-    let t : Future<i32> = spawn work(r);     // a task, one keyword
-    return await t;                          // and one verb to consume it
+    let a = new Point(0.0, 0.0);   // proven non-escaping → a stack slot
+    let b = new Point(3.0, 4.0);   // no malloc, no free, no GC
+    println(a.dist(b));            // 5.0
+    return 0;
 }
-
-fn work(x : i32) : i32 { return x * 6; }
 ```
 
-No `free`. No `Rc<RefCell<…>>`. No GC pause. Escape analysis decides where every
-value lives, the compiler inserts every release, and it refuses at compile time a
-program that would free twice or use a value after it moved.
+<p align="center"><i>You wrote <code>new</code>. It cost nothing.</i></p>
 
----
+## Why Axle
 
-## 🎯 The idea
+<table>
+<tr>
+<td width="50%" valign="top">
 
-Systems languages make you choose. C and C++ hand you the machine and its
-footguns: manual `free`, dangling pointers, undefined behaviour. Rust closes the
-safety gap and charges it back in lifetime annotations. High-level languages are
-pleasant to write and tax every run with a garbage collector.
+**🧠 Memory the compiler places**<br/>
+Every `new T()` lands on the **stack**, in an **arena**, on the **heap** or behind a **refcount**: the cheapest tier the compiler can prove safe. You never annotate it; `Shared<T>` is the one explicit opt-in.
 
-Axle's bet is that the choice is not forced. It reads like a high-level
-language — classes, traits, generics, `match`, nullable types, string
-interpolation — and compiles to a native binary with no GC. The ownership a Rust
-programmer spells out, Axle **infers**: the compiler runs the ownership and
-escape analyses and writes every release itself.
+</td>
+<td width="50%" valign="top">
 
----
+**🛡️ Safe by construction**<br/>
+Use after move, double free and an escaping borrow are **compile errors**. A `Closeable` resource must be closed on every path, or the program does not compile.
 
-## 🚀 Quick start
+</td>
+</tr>
+<tr>
+<td valign="top">
+
+**⚠️ Failure is part of the type**<br/>
+`fn read() : string ! IOException` reads as *a string, or an IOException*. Every call site handles it or passes it on. Nothing throws behind your back.
+
+</td>
+<td valign="top">
+
+**⚡ First-class SIMD**<br/>
+Real vector types (`f64x4`, `f32x8`), fused multiply-add, an auto-vectoriser and `@vectorize`. One binary probes the CPU at startup and runs the widest instructions it has.
+
+</td>
+</tr>
+<tr>
+<td valign="top">
+
+**🔍 Checks it can prove away**<br/>
+Bounds checks, null unwraps and divide guards vanish when the surrounding code already proves them, and stay when it doesn't. *When in doubt, the check stays.*
+
+</td>
+<td valign="top">
+
+**🔋 Batteries included**<br/>
+Lists, maps, sets, JSON, regex, sockets, an HTTP client, tasks and async I/O, and a C FFI in both directions.
+
+</td>
+</tr>
+</table>
+
+Systems languages make you choose: C and C++ hand you the machine and its
+footguns, Rust closes the safety gap and charges it back in lifetime annotations,
+high-level languages tax every run with a garbage collector. Axle's bet is that the
+choice is not forced. The ownership a Rust programmer spells out, Axle **infers**:
+the compiler runs the ownership and escape analyses and writes every release
+itself.
+
+## Quick start
 
 ```bash
 # 1. Prerequisites: Rust (stable) + LLVM 21
@@ -80,7 +118,7 @@ brew install llvm@21 && export LLVM_SYS_211_PREFIX=$(brew --prefix llvm@21) # ma
 # Windows → see docs/public/getting-started/build-windows.md
 
 # 2. Build the compiler
-git clone <repository-url> && cd axle
+git clone https://github.com/Axle-lang/axle && cd axle
 cargo build --release --workspace          # → target/release/axle
 
 # 3. Hello, world
@@ -107,23 +145,13 @@ axle build prog.axle --emit={ast,hir,llvm,llvm-raw,asm,object,bitcode,header,dec
 axle build prog.axle --target aarch64-apple-darwin --target-features +neon
 ```
 
----
+## A taste of Axle
 
-## 💡 Why Axle?
+<table>
+<tr>
+<td width="50%" valign="top">
 
-| | The usual trade-off | Axle's answer |
-|---|---|---|
-| **Memory** | GC pauses *or* hand-written lifetimes | Compiler-checked **ownership** (borrow / `mut` / `own`) and **escape analysis over four storage tiers**: deterministic releases, no lifetime syntax |
-| **Performance** | Interpreter or JIT warm-up | **Native binaries through LLVM 21**, with the facts the front end proved handed to the optimiser as attributes and metadata |
-| **Ergonomics** | Verbose systems languages | Classes, traits, generics, `match`, nullable `T \| null` with flow narrowing, `??` / `?.`, string interpolation |
-| **Concurrency** | Callback soup *or* coloured functions | `spawn f(...)` and `async fn` both give a `Future<T>`, consumed by one verb |
-| **Errors** | Surprises at run time | Every exception a function can raise is part of its type; every diagnostic carries a span, a message and a hint |
-
----
-
-## ✨ A taste of Axle
-
-**Pattern matching with ranges:**
+**Pattern matching with ranges**
 
 ```rs
 fn classify(x : i32) : string {
@@ -135,41 +163,99 @@ fn classify(x : i32) : string {
 }
 ```
 
-**Nullables the compiler tracks:**
+</td>
+<td width="50%" valign="top">
+
+**Nullables the compiler tracks**
 
 ```rs
 let cfg : Box | null = lookup();
-let v = cfg ?? defaultBox();   // null-coalesce — typed non-null after this
-cfg ??= defaultBox();          // assign only when null (short-circuit)
+let v = cfg ?? defaultBox();
+cfg ??= defaultBox();   // only when null
 ```
 
-**Methods on the values they are about:**
+</td>
+</tr>
+<tr>
+<td valign="top">
+
+**Methods on the values they are about**
 
 ```rs
-let r = (-9.0).abs().sqrt();          // 3.0
-println("root = ${r.toString()}");    // `println` is in the prelude
+let r = (-9.0).abs().sqrt();        // 3.0
+println("root = ${r.toString()}");
 ```
 
-**SIMD that lowers to real vector instructions:**
+</td>
+<td valign="top">
+
+**SIMD that lowers to real vector instructions**
 
 ```rs
-let a : f64x4 = f64x4.splat(2.0);    // one scalar, broadcast to 4 lanes
-let b : f64x4 = f64x4.load(buf, 0);  // 4 lanes from a f64[], at offset 0
-let c = a.fma(b, a);                 // a*b + a, fused
+let a : f64x4 = f64x4.splat(2.0);
+let b : f64x4 = f64x4.load(buf, 0);
+let c = a.fma(b, a);   // a*b + a, fused
 ```
+
+</td>
+</tr>
+</table>
 
 Also: structs with value semantics, monomorphised generics, enums with payloads,
 inheritance and traits, `for … of` iteration, `defer` for LIFO cleanup,
 `unsafe { }` as a hard gate for raw-pointer work, `extern "C"` in both
-directions, and a `use std::…` module system.
+directions, and a `use std::…` module system. The reader-facing tour is
+[`docs/public/language/tour.md`](docs/public/language/tour.md); the specification
+is [`docs/internal/language.md`](docs/internal/language.md).
 
-The reader-facing tour is [`docs/public/language/tour.md`](docs/public/language/tour.md);
-the specification is [`docs/internal/language.md`](docs/internal/language.md).
+## Built with Axle
 
-### Written in Axle
+Everything below is written in Axle itself, with **no C, no bindings and no vendored native library**.
 
-Real multi-file projects live in [`examples/`](examples/), each with
-its own manifest:
+```
+┌──────────────────────────────── your program ────────────────────────────────┐
+├────────────────────────┬────────────────────────┬────────────────────────────┤
+│  zaffre                │  ludax                 │  calx                      │
+│  native UI components  │  game engine           │  vectors · matrices · SIMD │
+├────────────────────────┴────────────────────────┴────────────────────────────┤
+│  smalt   window · input · audio · timing · maths · software 3D renderer      │
+├──────────────────────────────────────────────────────────────────────────────┤
+│  Axle compiler + std                                                         │
+└──────────────────────────────────────────────────────────────────────────────┘
+```
+
+<table>
+<tr>
+<td width="50%" valign="top">
+
+**🪟 [smalt](https://github.com/Axle-lang/smalt)**<br/>
+A window, input, audio and a CPU software 3D renderer. Speaks Win32, X11 and Wayland directly: no SDL, no DLL to ship.
+
+</td>
+<td width="50%" valign="top">
+
+**🔷 [zaffre](https://github.com/Axle-lang/zaffre)**<br/>
+A native UI library: 60+ components, light and dark themes, a virtualized data grid.
+
+</td>
+</tr>
+<tr>
+<td valign="top">
+
+**📐 [calx](https://github.com/Axle-lang/calx)**<br/>
+The math foundation: vectors, matrices, quaternions, geometry, with SIMD kernels.
+
+</td>
+<td valign="top">
+
+**🎮 [ludax](https://github.com/Axle-lang/ludax) · [voxel-axle](https://github.com/Axle-lang/voxel-axle) · [netaudit](https://github.com/Axle-lang/netaudit)**<br/>
+A game engine, a voxel game, and a per-process network audit.
+
+</td>
+</tr>
+</table>
+
+Larger programs live in [`examples/`](examples/), each with its own manifest:
 
 | Program | What it is |
 |---|---|
@@ -180,7 +266,7 @@ its own manifest:
 
 ---
 
-## 🧠 Memory without a GC, and without lifetime annotations
+## Memory without a GC, and without lifetime annotations
 
 The flagship. **Sema decides where every allocation lives; codegen transcribes.**
 
@@ -212,7 +298,7 @@ Deep dive: [`docs/internal/memory/`](docs/internal/memory/README.md).
 
 ---
 
-## 🏎 Performance is designed in
+## Performance is designed in
 
 The discipline is always the same: **measure, read the emitted IR, and fix the
 missing fact in the front end** instead of patching the back end. Every semantic
@@ -240,7 +326,7 @@ axle build prog.axle --timings --alloc-stats   # per-phase compile time, then an
 
 ---
 
-## ⚡ Concurrency: one handle, two backings
+## Concurrency: one handle, two backings
 
 Tasks and coroutines share **one** handle type, `Future<T>`, so they compose and
 one verb consumes both.
@@ -281,7 +367,7 @@ Details: [`docs/internal/concurrency/`](docs/internal/concurrency/README.md).
 
 ---
 
-## 🚨 Errors: typed, and never silent
+## Errors: typed, and never silent
 
 A function's exception contract is part of its type, after `!`:
 
@@ -328,7 +414,7 @@ The catalogue of `E0xxx` codes: [`docs/internal/errors/`](docs/internal/errors/R
 
 ---
 
-## 📦 Standard library
+## Standard library
 
 Written in Axle itself, over a thin native layer:
 
@@ -360,7 +446,7 @@ The API reference is generated from doc comments by [`axle_doc`](crates/7-dev/ax
 
 ---
 
-## 🛠 Tooling
+## Tooling
 
 | Tool | What it does |
 |---|---|
@@ -375,7 +461,7 @@ The API reference is generated from doc comments by [`axle_doc`](crates/7-dev/ax
 
 ---
 
-## 🏗 How the compiler is built
+## How the compiler is built
 
 ```
 .axle ──lexer──▶ tokens ──parser──▶ AST ──sema──▶ HIR ──codegen──▶ LLVM IR ──lld──▶ native binary
@@ -404,7 +490,7 @@ to be read *before* the code, are under [`docs/internal/`](docs/internal/README.
 
 ---
 
-## 🧭 Where it stands
+## Where it stands
 
 Axle is **pre-1.0**. The language and the standard library still change between
 minor versions; every breaking change is listed, with its migration, in the
@@ -419,7 +505,7 @@ minor versions; every breaking change is listed, with its migration, in the
 
 ---
 
-## 📚 Documentation
+## Documentation
 
 | | |
 |---|---|
@@ -434,7 +520,7 @@ minor versions; every breaking change is listed, with its migration, in the
 
 ---
 
-## 🤝 Contributing
+## Contributing
 
 Axle is specification-first and heavily gated. In short: read the page for the
 area you touch, keep errors as typed data (no `panic!` or `unwrap` in
@@ -447,7 +533,7 @@ The workflow, the commands and the definition of done are in
 
 ---
 
-## 📄 License
+## License
 
 Axle is free software under the **[GNU Affero General Public License, version 3](LICENSE)**
 (SPDX `AGPL-3.0-only`), © the Axle authors: the compiler, the tools and the editor
