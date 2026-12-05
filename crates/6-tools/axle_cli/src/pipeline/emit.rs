@@ -7,7 +7,8 @@ use std::path::{Path, PathBuf};
 
 use axle_codegen::FinalArtifact;
 use axle_hir::decision::Decision;
-use axle_sema::{pretty, UnreachedBodies};
+use axle_hir::pretty;
+use axle_sema::UnreachedBodies;
 
 use super::checks;
 use super::decisions;

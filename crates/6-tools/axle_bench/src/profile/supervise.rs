@@ -27,10 +27,10 @@
 //! opens (`AXLE_PROFILE_STOP`): there is no signal to send a process outside the
 //! console group, and `TerminateProcess` skips every exit hook.
 //!
-//! Ctrl-C is the same path. The terminal sends `SIGINT` to the whole
-//! foreground group, so the child already has it; what this adds is that
-//! **the profiler does not die with it** — it catches the signal, stops
-//! waiting, and goes on to write the report for the samples taken so far.
+//! Ctrl-C is the same path. On unix the child leads its own process group, so
+//! the terminal's `SIGINT` reaches only the profiler, which catches it,
+//! forwards the stop request to the child's group, and goes on to write the
+//! report for the samples taken so far; **the profiler does not die with it**.
 //! Interrupting a profile is the normal way to end one, not a failure.
 
 use std::io;
@@ -91,7 +91,7 @@ impl Drop for SigintDisposition {
 
 #[cfg(unix)]
 pub fn run_supervised(cmd: &mut Command, deadline: Duration) -> io::Result<Supervised> {
-    use std::os::unix::process::ExitStatusExt;
+    use std::os::unix::process::{CommandExt, ExitStatusExt};
     use std::sync::atomic::{AtomicBool, Ordering};
 
     /// Set by the `SIGINT` handler. A `static` because that is all a signal
@@ -114,11 +114,15 @@ pub fn run_supervised(cmd: &mut Command, deadline: Duration) -> io::Result<Super
         previous: unsafe { libc::signal(libc::SIGINT, handler as libc::sighandler_t) },
     };
 
-    // The child keeps the terminal: it is a program the user is watching,
-    // and a game with its output swallowed is a game that looks hung.
+    // The child keeps the terminal's output: it is a program the user is
+    // watching, and a game with its output swallowed is a game that looks
+    // hung. It leads its own process group so the stop request can reach the
+    // program a wrapper such as `perf record` started; a background group that
+    // read the terminal would be stopped by `SIGTTIN`, so stdin is closed.
     cmd.stdout(Stdio::inherit())
         .stderr(Stdio::inherit())
-        .stdin(Stdio::inherit());
+        .stdin(Stdio::null())
+        .process_group(0);
 
     let start = Instant::now();
     let mut child = cmd.spawn()?;
@@ -151,8 +155,9 @@ pub fn run_supervised(cmd: &mut Command, deadline: Duration) -> io::Result<Super
             // The whole group: `perf record -- prog` is the child, and the
             // program it is recording is *its* child. Signalling only the
             // first leaves the second running with the terminal.
-            // SAFETY: a negative pid addresses the process group, and the
-            // group is the one this child leads.
+            // SAFETY: a negative pid addresses the process group; `process_group(0)`
+            // at spawn made this child its leader, so the group is its own and
+            // never the supervisor's.
             unsafe { libc::kill(-pid, libc::SIGINT) };
             // SAFETY: as above, for the direct child, in case it did not
             // become a group leader.
@@ -427,6 +432,25 @@ mod tests {
         // SAFETY: asks to remove the handler; the answer says whether it was there.
         let still_installed = unsafe { SetConsoleCtrlHandler(Some(on_console_control), 0) };
         assert_eq!(still_installed, 0, "the handler outlived the failed run");
+    }
+
+    /// The child must lead its own group, or the group-wide stop request in
+    /// the supervisor addresses a group that does not exist and never reaches
+    /// the program a wrapper started.
+    #[cfg(unix)]
+    #[test]
+    fn test_the_child_leads_its_own_process_group() {
+        let report = tempfile::NamedTempFile::new().expect("a scratch file");
+        let mut command = Command::new("sh");
+        command.arg("-c").arg(format!(
+            "echo \"$$ $(ps -o pgid= -p $$)\" > {}",
+            report.path().display()
+        ));
+        run_supervised(&mut command, Duration::from_secs(30)).expect("the child runs");
+        let written = std::fs::read_to_string(report.path()).expect("the child reported");
+        let mut words = written.split_whitespace();
+        let (pid, group) = (words.next(), words.next());
+        assert!(pid.is_some() && pid == group, "pid and group: {written}");
     }
 
     /// The same, for the `SIGINT` disposition.

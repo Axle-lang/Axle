@@ -204,6 +204,9 @@ fn fold_request(mut hash: u64, output: &str, emit: EmitKind, opts: &PipelineOpti
     // and a plain one are different artefacts. Left out of the key, whichever
     // ran first is served to the other.
     hash = field(hash, &[u8::from(opts.alloc_stats)]);
+    // The profiler's entry / exit hooks are emitted into every function, so a
+    // hooked binary and a plain one are different artefacts for one output path.
+    hash = field(hash, &[u8::from(opts.profile)]);
     // `--codegen-units N` decides how many object files the program is built
     // from: same behaviour, different bytes, so a pinned count must not share
     // a stamp with the split build's. An unpinned count follows the machine's
@@ -494,6 +497,17 @@ mod tests {
         let a = build_key(&unit_of("s"), "m", EmitKind::Binary, &base_opts());
         let b = build_key(&unit_of("s"), "m", EmitKind::Binary, &counted);
         assert_ne!(a, b, "--alloc-stats must invalidate the key");
+    }
+
+    /// The profiler hooks are emitted into every function: sharing a key with
+    /// the plain build serves the instrumented binary for the plain request.
+    #[test]
+    fn test_build_key_changes_when_profile_hooks_change() {
+        let mut hooked = base_opts();
+        hooked.profile = true;
+        let a = build_key(&unit_of("s"), "m", EmitKind::Binary, &base_opts());
+        let b = build_key(&unit_of("s"), "m", EmitKind::Binary, &hooked);
+        assert_ne!(a, b, "--profile-hooks must invalidate the key");
     }
 
     /// `--codegen-units` changes the artefact's bytes even though it must not

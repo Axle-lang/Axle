@@ -20,6 +20,9 @@ use axle_codegen::{Arch, TargetSpec};
 const DOWNLOADER_STEM: &str = "axle-toolchain";
 /// What is appended to the managed sysroot's name while it is being fetched.
 const INCOMING_SUFFIX: &str = ".incoming";
+/// What the working sysroot is renamed to while its replacement is moved in,
+/// so a failed move can put it back.
+const PREVIOUS_SUFFIX: &str = ".previous";
 
 /// Fetch a sysroot for `target` and install it as the managed one.
 pub(super) fn install(
@@ -64,8 +67,13 @@ pub(super) fn install(
 /// The directory a fetch lands in before it is trusted: a sibling of the
 /// managed sysroot, so the final rename stays on one volume.
 fn incoming_dir(managed: &Path) -> PathBuf {
+    sibling_with_suffix(managed, INCOMING_SUFFIX)
+}
+
+/// `managed`'s name with `suffix` appended, in the same directory.
+fn sibling_with_suffix(managed: &Path, suffix: &str) -> PathBuf {
     let mut name = managed.file_name().unwrap_or_default().to_os_string();
-    name.push(INCOMING_SUFFIX);
+    name.push(suffix);
     managed.with_file_name(name)
 }
 
@@ -120,15 +128,42 @@ fn arch_name(arch: Arch) -> &'static str {
 }
 
 /// Replace `managed` by `incoming`, which is known complete.
+///
+/// The working sysroot is renamed aside first and removed only once the new
+/// one is in place: a rename that fails (another volume, a file held open on
+/// Windows) puts it back, so an install never leaves the machine with none.
 fn swap_into_place(incoming: &Path, managed: &Path) -> Result<(), String> {
-    clear(managed)?;
-    fs::rename(incoming, managed).map_err(|e| {
-        format!(
-            "cannot move {} to {}: {e}",
-            incoming.display(),
-            managed.display()
-        )
-    })
+    let previous = sibling_with_suffix(managed, PREVIOUS_SUFFIX);
+    clear(&previous)?;
+    let had_working_sysroot = managed.exists();
+    if had_working_sysroot {
+        fs::rename(managed, &previous).map_err(|e| {
+            format!(
+                "cannot set aside {} for {}: {e}",
+                managed.display(),
+                incoming.display()
+            )
+        })?;
+    }
+    match fs::rename(incoming, managed) {
+        Ok(()) => {
+            if let Err(e) = clear(&previous) {
+                eprintln!("warning: {e}");
+            }
+            Ok(())
+        }
+        Err(e) => {
+            if had_working_sysroot {
+                // Best effort: the original error is the one worth reporting.
+                let _ = fs::rename(&previous, managed);
+            }
+            Err(format!(
+                "cannot move {} to {}: {e}",
+                incoming.display(),
+                managed.display()
+            ))
+        }
+    }
 }
 
 /// Remove `dir` and what it holds; a directory that is not there is already
@@ -179,6 +214,20 @@ mod tests {
         assert!(managed.join("new").is_dir());
         assert!(!managed.join("old").exists());
         assert!(!incoming.exists());
+    }
+
+    /// A move that fails must leave the sysroot that worked where it was.
+    #[test]
+    fn test_swap_into_place_keeps_the_previous_sysroot_when_the_move_fails() {
+        let root = scratch("swap_fails");
+        let managed = root.join("windows-msvc");
+        let incoming = incoming_dir(&managed);
+        fs::create_dir_all(managed.join("old")).expect("scratch");
+
+        let refusal = swap_into_place(&incoming, &managed).expect_err("nothing to move in");
+
+        assert!(refusal.contains("cannot move"), "{refusal}");
+        assert!(managed.join("old").is_dir(), "the working sysroot survived");
     }
 
     #[test]

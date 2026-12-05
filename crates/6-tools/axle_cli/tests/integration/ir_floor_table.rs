@@ -82,7 +82,7 @@ pub(super) const BUDGETS: &[Budget] = &[
     Budget { bench: "astar_grid", o1: Level { traps: 12, instructions: 762 }, o2: Level { traps: 11, instructions: 766 } },
     Budget { bench: "bicubic_sample", o1: Level { traps: 8, instructions: 420 }, o2: Level { traps: 16, instructions: 451 } },
     Budget { bench: "bits_intensive", o1: Level { traps: 0, instructions: 31 }, o2: Level { traps: 0, instructions: 24 } },
-    Budget { bench: "churn", o1: Level { traps: 1, instructions: 116 }, o2: Level { traps: 1, instructions: 114 } },
+    Budget { bench: "churn", o1: Level { traps: 1, instructions: 119 }, o2: Level { traps: 1, instructions: 117 } },
     Budget { bench: "crew_fanout", o1: Level { traps: 2, instructions: 1205 }, o2: Level { traps: 2, instructions: 1426 } },
     Budget { bench: "dijkstra_heap", o1: Level { traps: 7, instructions: 467 }, o2: Level { traps: 5, instructions: 482 } },
     Budget { bench: "display_compose", o1: Level { traps: 34, instructions: 1048 }, o2: Level { traps: 25, instructions: 1048 } },

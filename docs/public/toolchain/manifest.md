@@ -161,7 +161,7 @@ directories, so a `probes/linux/` directory is an ordinary directory.
 | `when` | table | `{}` (applies everywhere) | the condition under which this port is the active one |
 | `dirs` | list of directory names | **required, non-empty** | this port's code, at any depth under `src/` |
 
-A port with no directory is refused, because nothing could ever select it.
+A port with no directory is refused, because nothing could ever select it. So is an entry that is not one plain name — an absolute path, a `..` or a path separator — since a manifest must not point the compiler outside the crate's `src/`.
 
 ### The `when` axes
 
@@ -218,8 +218,8 @@ key is optional. An absent key uses the formatter's default.
 
 | Key | Type | Meaning |
 |---|---|---|
-| `max_line_width` | integer | width before a breakable construct wraps |
-| `indent_width` | integer | columns of indentation per nesting level |
+| `max_line_width` | integer | width before a breakable construct wraps (1 to 1000) |
+| `indent_width` | integer | columns of indentation per nesting level (1 to 16) |
 | `use_tabs` | bool | indent with hard tabs instead of spaces |
 | `brace_on_same_line` | bool | keep `{` on the construct's line, or move it down |
 | `trailing_comma` | bool | trailing comma on a broken brace-delimited list |
