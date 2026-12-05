@@ -46,7 +46,7 @@ alone.
 - **Never make a decision the renderer owns.** Lowering emits `Doc`
   algebra; only `doc::layout` looks at width — except the two column
   questions asked before it runs (`LowerCtx::indent_cols`, and the
-  alignment runs in `lower/align.rs`), both documented where they live.
+  alignment runs in `lower/layout/align.rs`), both documented where they live.
 - **Fixed point.** Formatting formatted output changes nothing; idempotency
   is what `--check` rests on.
 
@@ -73,10 +73,14 @@ something else.
 ## Layout
 
 `comments.rs` recovers the trivia, `lower/` turns the AST into `Doc` nodes split
-by language taxonomy (`align.rs` and `braces.rs` carry the two rules shared by
-every sequence and every compound form), `verbatim.rs` the constructs sliced
-back from source, `doc/` holds the algebra and the width-aware layout pass,
-`config.rs` the resolved settings and `error.rs` the typed failures.
+by language taxonomy (`lower/layout/` holds the rules shared by every sequence
+and every compound form: `align.rs`, `braces.rs`, `punct.rs`, `sequence.rs`, and
+`verbatim.rs` for the constructs sliced back from source), `doc/` holds the
+algebra and the width-aware layout pass, `config/` the resolved settings, their
+validation and the project conversion, `gate/` the checked door (`checked.rs`,
+`identity.rs`, `budget.rs`), `edits/` the line diff, the minimal edit script and
+line endings, `files/` the directory walk and byte-offset queries, and
+`error.rs` the typed failures.
 
 ## See also
 

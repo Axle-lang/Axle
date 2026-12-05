@@ -43,14 +43,14 @@ intent:
   measures the group flat **plus the text already queued to follow on the same
   line** — a group that fits alone but not with its continuation is not called
   flat.
-- **`doc::flat` resolves the breaks at build time.** A document that is part of
+- **`Doc::flattened` resolves the breaks at build time.** A document that is part of
   a *token* rather than of the layout — the `${…}` hole of a string literal —
   must carry no break for the renderer to choose: a break there does not lay the
   expression out, it edits the literal, and the lexer accepts the result in
   silence. Two column questions are settled before the renderer runs:
   `LowerCtx.indent_cols`, which decides where a trailing comment lands (a fit
   measured at column zero for a node that will sit indented is a wrong answer
-  with nothing to catch it), and the run alignment in `lower/align.rs`.
+  with nothing to catch it), and the run alignment in `lower/layout/align.rs`.
 
 ## What must not change, and what holds it
 
@@ -107,39 +107,63 @@ subdirectories.
 
 ```
 src/
-  comments.rs                                417
-  config.rs                                  185
-  diff.rs                                    165
+  comments.rs                                 24
   error.rs                                    47
-  lib.rs                                      75
-  project.rs                                  47
-  source.rs                                   52
-  doc/                                       318  (2 fichiers)
-    layout.rs                                209
-    mod.rs                                   109
-  lower/                                    3931  (20 fichiers)
-    align.rs                                  33
-    braces.rs                                 64
-    decls.rs                                 352
-    mod.rs                                   185
-    punct.rs                                 206
-    sequence.rs                              319
-    stmts.rs                                 400
-    types.rs                                 123
-    uses.rs                                  238
-    verbatim.rs                               52
-    decls/                                   770  (4 fichiers)
-      aggregates.rs                          255
-      extern_block.rs                        233
+  lib.rs                                     114
+  comments/                                  442  (4 fichiers)
+    comment.rs                               125
+    cursor.rs                                175
+    directives.rs                            100
+    neighbourhood.rs                          42
+  config/                                    425  (4 fichiers)
+    config.rs                                185
+    config_check.rs                          162
+    mod.rs                                    11
+    project.rs                                67
+  doc/                                       351  (2 fichiers)
+    layout.rs                                218
+    mod.rs                                   133
+  edits/                                     321  (4 fichiers)
+    diff.rs                                  169
+    edit.rs                                  105
+    line_ending.rs                            42
+    mod.rs                                     5
+  files/                                     124  (3 fichiers)
+    mod.rs                                     4
+    source.rs                                 61
+    walk.rs                                   59
+  gate/                                      593  (4 fichiers)
+    budget.rs                                 83
+    checked.rs                               131
+    identity.rs                              374
+    mod.rs                                     5
+  lower/                                    4167  (23 fichiers)
+    decls.rs                                 374
+    mod.rs                                   200
+    stmts.rs                                 426
+    decls/                                  1303  (8 fichiers)
+      aggregates.rs                          234
+      annotations.rs                          51
+      extern_block.rs                        249
+      head.rs                                 86
       member_span.rs                          38
-      members.rs                             244
-    exprs/                                  1189  (6 fichiers)
-      atoms.rs                               204
-      calls.rs                               353
+      members.rs                             242
+      types.rs                               168
+      uses.rs                                235
+    exprs/                                  1116  (6 fichiers)
+      atoms.rs                               122
+      calls.rs                               346
       from_source.rs                         117
-      matching.rs                             59
-      mod.rs                                 403
-      patterns.rs                             53
+      matching.rs                             55
+      mod.rs                                 419
+      patterns.rs                             57
+    layout/                                  748  (6 fichiers)
+      align.rs                                33
+      braces.rs                               64
+      mod.rs                                  12
+      punct.rs                               250
+      sequence.rs                            320
+      verbatim.rs                             69
 ```
 
 ## Limits / Uncabled

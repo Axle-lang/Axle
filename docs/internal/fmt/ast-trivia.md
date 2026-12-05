@@ -18,9 +18,9 @@ replaces it. Phase 1 has landed for the member and extent rows.
 | Fact | Read from today | Replaced by |
 |---|---|---|
 | Comments | `Trivia` re-scans the source for `//`, `/* */`, `///` (`crates/6-tools/axle_fmt/src/comments.rs`) | Phase 2 |
-| Blank lines | `blank_lines_before` walks bytes back from a span start (`crates/6-tools/axle_fmt/src/source.rs`) | Phase 2 |
+| Blank lines | `blank_lines_before` walks bytes back from a span start (`crates/6-tools/axle_fmt/src/files/source.rs`) | Phase 2 |
 | A member's start (modifiers, annotations) | the member's own `span`, opened at its first token (`crates/6-tools/axle_fmt/src/lower/decls/member_span.rs`) | Phase 1, done |
-| A verbatim item's extent | `Declaration::extent`, sliced by `crates/6-tools/axle_fmt/src/lower/verbatim.rs` | Phase 1, done |
+| A verbatim item's extent | `Declaration::extent`, sliced by `crates/6-tools/axle_fmt/src/lower/layout/verbatim.rs` | Phase 1, done |
 | `// fmt: off` regions | byte ranges lifted from the comment scan (`crates/6-tools/axle_fmt/src/comments.rs`) | Phase 2 |
 | A comment's gap below it | `Comment::blank_after`, recovered at scan time (`crates/6-tools/axle_fmt/src/comments.rs`) | Phase 2 |
 
@@ -80,15 +80,18 @@ removes the byte scanners without touching a single node the compiler walks.
 
 ## Invariants
 
+The properties Phase 2 must hold. Today no AST type carries trivia: the only
+trivia type is `axle_fmt`'s own `Trivia`, built from a rescan of the source.
+
 - **The compiler does not read trivia.** Sema, HIR lowering and codegen ignore
-  `Program.trivia`; no walker visits it; the stdlib metadata blob (positional
+  the parse's trivia stream (`Program.trivia` once it exists); no walker visits it; the stdlib metadata blob (positional
   bincode) does not carry it.
 - **One scan.** The comments are collected once, where the lexer already walks
   the bytes; nothing rescans the source text.
 - **The formatter stays a function of the text alone.** Trivia is parse data,
   not semantic data: formatting a file never needs a resolved type or symbol.
-- **A cache hit leaves the same trace.** A parser that recovers from an error
-  still fills the trivia stream, so a half-typed editor buffer formats with
+- **A recovering parse leaves the same trace.** A parser that recovers from an
+  error must still fill the trivia stream, so a half-typed editor buffer formats with
   the same comment attachment as a clean file.
 
 ## Risks

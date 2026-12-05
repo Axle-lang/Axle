@@ -11,13 +11,12 @@ use axle_ast::{
     VectorizeHint,
 };
 
-use crate::doc::{concat, text, Doc};
-use crate::lower;
-use crate::lower::braces::{attach, else_join, lower_attached};
+use crate::doc::Doc;
+use crate::lower::decls::types::{type_str, TypeList};
 use crate::lower::decls::{destructure_doc, lower_decl, var_decl_doc, DeclEnd};
 use crate::lower::exprs::lower_expr;
-use crate::lower::types::type_str;
-use crate::lower::{lower_block, punctuated, punctuated_with, LowerCtx};
+use crate::lower::layout::braces::{attach, else_join, lower_attached};
+use crate::lower::{lower_block, LowerCtx};
 
 /// Lower one statement.
 pub fn lower_stmt(cx: &mut LowerCtx, stmt: &Statement) -> Doc {
@@ -40,12 +39,16 @@ pub fn lower_stmt(cx: &mut LowerCtx, stmt: &Statement) -> Doc {
             ) {
                 lower_expr(cx, e)
             } else {
-                concat(vec![lower_expr(cx, e), text(";")])
+                Doc::concat(vec![lower_expr(cx, e), Doc::text(";")])
             }
         }
         StatementKind::Return(opt) => match opt {
-            Some(e) => concat(vec![text("return "), lower_expr(cx, e), text(";")]),
-            None => text("return;"),
+            Some(e) => Doc::concat(vec![
+                Doc::text("return "),
+                lower_expr(cx, e),
+                Doc::text(";"),
+            ]),
+            None => Doc::text("return;"),
         },
         StatementKind::If {
             condition,
@@ -59,7 +62,7 @@ pub fn lower_stmt(cx: &mut LowerCtx, stmt: &Statement) -> Doc {
             update,
             body,
             vectorize_hint,
-        } => hinted(*vectorize_hint, for_loop(cx, init, condition, update, body)),
+        } => for_loop(cx, init, condition, update, body).hinted(*vectorize_hint),
         StatementKind::ForOf {
             pattern,
             iterable,
@@ -69,36 +72,50 @@ pub fn lower_stmt(cx: &mut LowerCtx, stmt: &Statement) -> Doc {
             // Parenthesise the header: a bare `for x of expr {` lets the
             // iterable swallow the body brace as a struct literal
             // (`expr { … }`), so the parens are load-bearing.
-            let head = concat(vec![
-                text("for ("),
+            let head = Doc::concat(vec![
+                Doc::text("for ("),
                 for_pattern(pattern),
-                text(" of "),
+                Doc::text(" of "),
                 lower_expr(cx, iterable),
-                text(")"),
+                Doc::text(")"),
             ]);
-            hinted(*vectorize_hint, lower_attached(cx, head, body))
+            lower_attached(cx, head, body).hinted(*vectorize_hint)
         }
         StatementKind::While {
             condition,
             body,
             vectorize_hint,
         } => {
-            let head = concat(vec![text("while ("), lower_expr(cx, condition), text(")")]);
-            hinted(*vectorize_hint, lower_attached(cx, head, body))
+            let head = Doc::concat(vec![
+                Doc::text("while ("),
+                lower_expr(cx, condition),
+                Doc::text(")"),
+            ]);
+            lower_attached(cx, head, body).hinted(*vectorize_hint)
         }
         StatementKind::DoWhile {
             body,
             condition,
             vectorize_hint,
-        } => hinted(*vectorize_hint, do_while(cx, body, condition)),
-        StatementKind::Break => text("break;"),
-        StatementKind::Continue => text("continue;"),
-        StatementKind::Defer(inner) => concat(vec![text("defer "), lower_stmt(cx, inner)]),
-        StatementKind::Drop(e) => concat(vec![text("drop "), lower_expr(cx, e), text(";")]),
-        StatementKind::Throw(e) => concat(vec![text("throw "), lower_expr(cx, e), text(";")]),
+        } => do_while(cx, body, condition).hinted(*vectorize_hint),
+        StatementKind::Break => Doc::text("break;"),
+        StatementKind::Continue => Doc::text("continue;"),
+        StatementKind::Defer(inner) => {
+            Doc::concat(vec![Doc::text("defer "), lower_stmt(cx, inner)])
+        }
+        StatementKind::Drop(e) => {
+            Doc::concat(vec![Doc::text("drop "), lower_expr(cx, e), Doc::text(";")])
+        }
+        StatementKind::Throw(e) => {
+            Doc::concat(vec![Doc::text("throw "), lower_expr(cx, e), Doc::text(";")])
+        }
         StatementKind::SuperCall { args } => {
             let docs: Vec<Doc> = args.iter().map(|a| lower_expr(cx, a)).collect();
-            concat(vec![text("super"), punctuated(docs, "(", ")"), text(";")])
+            Doc::concat(vec![
+                Doc::text("super"),
+                Doc::punctuated(docs, "(", ")"),
+                Doc::text(";"),
+            ])
         }
         StatementKind::TryCatch {
             try_block,
@@ -112,17 +129,17 @@ pub fn lower_stmt(cx: &mut LowerCtx, stmt: &Statement) -> Doc {
             finally_block,
         } => try_resources(cx, resources, body, catches, finally_block),
         StatementKind::Synchronized { lock, body } => {
-            let head = concat(vec![
-                text("synchronized ("),
+            let head = Doc::concat(vec![
+                Doc::text("synchronized ("),
                 lower_expr(cx, lock),
-                text(")"),
+                Doc::text(")"),
             ]);
             lower_attached(cx, head, body)
         }
         StatementKind::Block(b) => lower_block(cx, b),
         StatementKind::Unsafe(b) => {
             let body = lower_block(cx, b);
-            attach(cx, text("unsafe"), body)
+            attach(cx, Doc::text("unsafe"), body)
         }
         StatementKind::Declaration(d) => lower_decl(cx, d),
     }
@@ -139,15 +156,18 @@ pub fn lower_stmt(cx: &mut LowerCtx, stmt: &Statement) -> Doc {
 /// `UnrollDisable` is deliberately not printed: codegen attaches it to loops it
 /// chose itself, it has no source spelling, and inventing one would write a
 /// decorator the parser cannot read back.
-fn hinted(hint: Option<VectorizeHint>, loop_doc: Doc) -> Doc {
-    let spelling = match hint {
-        Some(VectorizeHint::Enable) => "@vectorize".to_string(),
-        Some(VectorizeHint::Disable) => "@vectorize(disable)".to_string(),
-        Some(VectorizeHint::Width(n)) => format!("@vectorize(width: {n})"),
-        Some(VectorizeHint::Unroll(n)) => format!("@unroll({n})"),
-        Some(VectorizeHint::UnrollDisable) | None => return loop_doc,
-    };
-    concat(vec![text(spelling), Doc::HardLine, loop_doc])
+impl Doc {
+    /// This loop document behind the decorator its `hint` spells, if any.
+    fn hinted(self, hint: Option<VectorizeHint>) -> Doc {
+        let spelling = match hint {
+            Some(VectorizeHint::Enable) => "@vectorize".to_string(),
+            Some(VectorizeHint::Disable) => "@vectorize(disable)".to_string(),
+            Some(VectorizeHint::Width(n)) => format!("@vectorize(width: {n})"),
+            Some(VectorizeHint::Unroll(n)) => format!("@unroll({n})"),
+            Some(VectorizeHint::UnrollDisable) | None => return self,
+        };
+        Doc::concat(vec![Doc::text(spelling), Doc::HardLine, self])
+    }
 }
 
 /// An `if (cond) { … }` chain with its `else if` / `else` tails.
@@ -166,13 +186,17 @@ fn if_stmt(
             return compact;
         }
     }
-    let head = concat(vec![text("if ("), lower_expr(cx, condition), text(")")]);
+    let head = Doc::concat(vec![
+        Doc::text("if ("),
+        lower_expr(cx, condition),
+        Doc::text(")"),
+    ]);
     let mut doc = lower_attached(cx, head, then_block);
     if let Some(eif) = else_if {
-        doc = concat(vec![doc, else_join(cx), lower_stmt(cx, eif)]);
+        doc = Doc::concat(vec![doc, else_join(cx), lower_stmt(cx, eif)]);
     }
     if let Some(eb) = else_block {
-        doc = concat(vec![doc, else_join(cx), lower_block(cx, eb)]);
+        doc = Doc::concat(vec![doc, else_join(cx), lower_block(cx, eb)]);
     }
     doc
 }
@@ -213,14 +237,14 @@ fn compact_if(
     {
         return None;
     }
-    let doc = concat(vec![
-        text("if ("),
+    let doc = Doc::concat(vec![
+        Doc::text("if ("),
         lower_expr(cx, condition),
-        text(") { "),
+        Doc::text(") { "),
         lower_stmt(cx, stmt),
-        text(" }"),
+        Doc::text(" }"),
     ]);
-    match lower::flat_width(&doc, cx.cfg, cx.cfg.max_line_width) {
+    match doc.flat_width(cx.cfg, cx.cfg.max_line_width) {
         Some(w) if w <= limit => Some(doc),
         _ => None,
     }
@@ -263,14 +287,14 @@ fn for_loop(
         Some(e) => lower_expr(cx, e),
         None => Doc::Nil,
     };
-    let head = concat(vec![
-        text("for ("),
+    let head = Doc::concat(vec![
+        Doc::text("for ("),
         init_d,
-        text("; "),
+        Doc::text("; "),
         cond_d,
-        text("; "),
+        Doc::text("; "),
         upd_d,
-        text(")"),
+        Doc::text(")"),
     ]);
     lower_attached(cx, head, body)
 }
@@ -309,12 +333,12 @@ fn for_init(cx: &mut LowerCtx, stmt: &Statement) -> Doc {
 /// A `do { … } while (cond);` loop.
 fn do_while(cx: &mut LowerCtx, body: &Block, condition: &axle_ast::Expression) -> Doc {
     let body_doc = lower_block(cx, body);
-    let head = attach(cx, text("do"), body_doc);
-    concat(vec![
+    let head = attach(cx, Doc::text("do"), body_doc);
+    Doc::concat(vec![
         head,
-        text(" while ("),
+        Doc::text(" while ("),
         lower_expr(cx, condition),
-        text(");"),
+        Doc::text(");"),
     ])
 }
 
@@ -325,7 +349,7 @@ fn try_catch(
     catches: &[CatchClause],
     finally_block: &Option<Block>,
 ) -> Doc {
-    let doc = lower_attached(cx, text("try"), try_block);
+    let doc = lower_attached(cx, Doc::text("try"), try_block);
     catch_tail(cx, doc, catches, finally_block)
 }
 
@@ -342,11 +366,11 @@ fn catch_tail(
     for clause in catches {
         let head = catch_head(clause);
         let body = lower_block(cx, &clause.body);
-        doc = concat(vec![doc, attach(cx, head, body)]);
+        doc = Doc::concat(vec![doc, attach(cx, head, body)]);
     }
     if let Some(fb) = finally_block {
         let body = lower_block(cx, fb);
-        doc = concat(vec![doc, attach(cx, text(" finally"), body)]);
+        doc = Doc::concat(vec![doc, attach(cx, Doc::text(" finally"), body)]);
     }
     doc
 }
@@ -354,13 +378,12 @@ fn catch_tail(
 /// The ` catch name [: T1 | T2]` head that follows a `try`/`catch` block.
 fn catch_head(clause: &CatchClause) -> Doc {
     if clause.exception_types.is_empty() {
-        return text(format!(" catch {}", clause.variable_name));
+        return Doc::text(format!(" catch {}", clause.variable_name));
     }
-    let types: Vec<String> = clause.exception_types.iter().map(type_str).collect();
-    text(format!(
+    Doc::text(format!(
         " catch {} : {}",
         clause.variable_name,
-        types.join(" | ")
+        clause.exception_types.spellings().join(" | ")
     ))
 }
 
@@ -380,13 +403,16 @@ fn try_resources(
         .iter()
         .map(|r| {
             let init = lower_expr(cx, &r.initializer);
-            concat(vec![
-                text(format!("{} : {} = ", r.name, type_str(&r.resource_type))),
+            Doc::concat(vec![
+                Doc::text(format!("{} : {} = ", r.name, type_str(&r.resource_type))),
                 init,
             ])
         })
         .collect();
-    let head = concat(vec![text("try "), punctuated_with(docs, "(", ")", ";")]);
+    let head = Doc::concat(vec![
+        Doc::text("try "),
+        Doc::punctuated_with(docs, "(", ")", ";"),
+    ]);
     let doc = lower_attached(cx, head, body);
     catch_tail(cx, doc, catches, finally_block)
 }
@@ -394,7 +420,7 @@ fn try_resources(
 /// Render a for-loop binding pattern.
 fn for_pattern(pattern: &ForPattern) -> Doc {
     match pattern {
-        ForPattern::Identifier(name) => text(name.clone()),
-        ForPattern::Destructure(names) => text(format!("[{}]", names.join(", "))),
+        ForPattern::Identifier(name) => Doc::text(name.clone()),
+        ForPattern::Destructure(names) => Doc::text(format!("[{}]", names.join(", "))),
     }
 }

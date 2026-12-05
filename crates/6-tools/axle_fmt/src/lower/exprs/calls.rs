@@ -3,17 +3,16 @@
 //!
 //! One responsibility: the head, the delimiters and the items. What goes
 //! *inside* an item is `lower_expr`'s job, and how a list lays out is
-//! `lower::punct`'s.
+//! `lower::layout::punct`'s.
 //!
 //! Entry/exit: each function takes the lowering context and returns a
 //! `Doc`; none of them decides a break by width.
 
-use axle_ast::{Expression, ExpressionKind, FieldInit};
+use axle_ast::{Expression, ExpressionKind, FieldInit, MEMBER_BINDING_POWER};
 
-use super::atoms::MEMBER_PREC;
 use super::{lower_expr, sub};
-use crate::doc::{concat, group, indent, text, Doc};
-use crate::lower::{authored_layout, braced_list, punctuated_kept, Layout, LowerCtx};
+use crate::doc::Doc;
+use crate::lower::{authored_layout, Layout, LowerCtx};
 
 /// A method call `object<sep>method(args)`.
 ///
@@ -28,14 +27,9 @@ pub(super) fn method_call(
     args: &[Expression],
     sep: &'static str,
 ) -> Doc {
-    let list = lower_args(cx, args);
-    chain_link(
-        cx,
-        object,
-        sep,
-        concat(vec![text(method.to_string()), list]),
-        LinkBreak::Yes,
-    )
+    chain_link(cx, object, sep, LinkBreak::Yes, |cx| {
+        Doc::concat(vec![Doc::text(method.to_string()), lower_args(cx, args)])
+    })
 }
 
 /// A field access `object.sep field`, as the last link of its chain.
@@ -45,19 +39,16 @@ pub(super) fn field_access(
     sep: &'static str,
     field: &str,
 ) -> Doc {
-    chain_link(cx, object, sep, text(field.to_string()), LinkBreak::No)
+    chain_link(cx, object, sep, LinkBreak::No, |_| {
+        Doc::text(field.to_string())
+    })
 }
 
 /// An index access `object[index]`, as the last link of its chain.
 pub(super) fn index_access(cx: &mut LowerCtx, object: &Expression, index: &Expression) -> Doc {
-    let idx = lower_expr(cx, index);
-    chain_link(
-        cx,
-        object,
-        "",
-        concat(vec![text("["), idx, text("]")]),
-        LinkBreak::No,
-    )
+    chain_link(cx, object, "", LinkBreak::No, |cx| {
+        Doc::concat(vec![Doc::text("["), lower_expr(cx, index), Doc::text("]")])
+    })
 }
 
 /// Whether a link may start a line of its own when the chain breaks. Only a
@@ -90,38 +81,48 @@ struct ChainLink {
 /// exactly as it was written; broken, each call starts a line with its
 /// leading separator while field and index links stay attached to what they
 /// read.
+///
+/// The receiver is lowered before `body` is built: the comment cursor drains
+/// in source order, and a link's arguments sit after everything to their left.
 fn chain_link(
     cx: &mut LowerCtx,
     object: &Expression,
     sep: &'static str,
-    body: Doc,
     breaks: LinkBreak,
+    body: impl FnOnce(&mut LowerCtx) -> Doc,
 ) -> Doc {
-    let link = ChainLink { sep, body, breaks };
     if cx.in_interpolation {
         // The `${…}` hole is flattened before the renderer sees it, so a
         // `SoftLine` would come back as nothing inside a token the lexer
         // reads as one literal — keep the glued form there.
         let head = chain_glued(cx, object);
-        return glue_link(head, link);
+        let body = body(cx);
+        return ChainLink { sep, body, breaks }.glued_to(head);
     }
     let (head, mut links) = member_chain(cx, object);
-    links.push(link);
-    chain_doc(head, links)
+    let body = body(cx);
+    links.push(ChainLink { sep, body, breaks });
+    head.chained(links)
 }
 
 /// Lower `e` with any chain it heads left glued, as a chain is written inside an
 /// interpolation hole.
 fn chain_glued(cx: &mut LowerCtx, e: &Expression) -> Doc {
     let (head, links) = member_chain(cx, e);
-    links.into_iter().fold(head, glue_link)
+    links
+        .into_iter()
+        .fold(head, |glued, link| link.glued_to(glued))
 }
 
-fn glue_link(head: Doc, link: ChainLink) -> Doc {
-    if link.sep.is_empty() {
-        concat(vec![head, link.body])
-    } else {
-        concat(vec![head, text(link.sep), link.body])
+impl ChainLink {
+    /// `head` with this link appended and nothing between them but the
+    /// separator.
+    fn glued_to(self, head: Doc) -> Doc {
+        if self.sep.is_empty() {
+            Doc::concat(vec![head, self.body])
+        } else {
+            Doc::concat(vec![head, Doc::text(self.sep), self.body])
+        }
     }
 }
 
@@ -137,88 +138,80 @@ fn member_chain(cx: &mut LowerCtx, e: &Expression) -> (Doc, Vec<ChainLink>) {
             method,
             args,
             ..
-        } => {
-            let list = lower_args(cx, args);
-            push_link(
-                cx,
-                object,
-                ".",
-                concat(vec![text(method.to_string()), list]),
-                LinkBreak::Yes,
-            )
-        }
+        } => push_link(cx, object, ".", LinkBreak::Yes, |cx| {
+            Doc::concat(vec![Doc::text(method.to_string()), lower_args(cx, args)])
+        }),
         ExpressionKind::SafeMethodCall {
             object,
             method,
             args,
             ..
-        } => {
-            let list = lower_args(cx, args);
-            push_link(
-                cx,
-                object,
-                "?.",
-                concat(vec![text(method.to_string()), list]),
-                LinkBreak::Yes,
-            )
-        }
+        } => push_link(cx, object, "?.", LinkBreak::Yes, |cx| {
+            Doc::concat(vec![Doc::text(method.to_string()), lower_args(cx, args)])
+        }),
         ExpressionKind::FieldAccess { object, field } => {
-            push_link(cx, object, ".", text(field.to_string()), LinkBreak::No)
+            push_link(cx, object, ".", LinkBreak::No, |_| {
+                Doc::text(field.to_string())
+            })
         }
         ExpressionKind::SafeFieldAccess { object, field } => {
-            push_link(cx, object, "?.", text(field.to_string()), LinkBreak::No)
+            push_link(cx, object, "?.", LinkBreak::No, |_| {
+                Doc::text(field.to_string())
+            })
         }
         ExpressionKind::IndexAccess { object, index } => {
-            let idx = lower_expr(cx, index);
-            push_link(
-                cx,
-                object,
-                "",
-                concat(vec![text("["), idx, text("]")]),
-                LinkBreak::No,
-            )
+            push_link(cx, object, "", LinkBreak::No, |cx| {
+                Doc::concat(vec![Doc::text("["), lower_expr(cx, index), Doc::text("]")])
+            })
         }
-        _ => (sub(cx, e, MEMBER_PREC, false), Vec::new()),
+        _ => (sub(cx, e, MEMBER_BINDING_POWER, false), Vec::new()),
     }
 }
 
+/// The chain of `object` with one more link appended; the receiver is lowered
+/// before `body` so comments drain left to right.
 fn push_link(
     cx: &mut LowerCtx,
     object: &Expression,
     sep: &'static str,
-    body: Doc,
     breaks: LinkBreak,
+    body: impl FnOnce(&mut LowerCtx) -> Doc,
 ) -> (Doc, Vec<ChainLink>) {
     let (head, mut links) = member_chain(cx, object);
+    let body = body(cx);
     links.push(ChainLink { sep, body, breaks });
     (head, links)
 }
 
-/// Lay out a chain: glued when it fits, its calls one per line when it does
-/// not — the renderer's single decision, with the `fits` lookahead counting
-/// the whole chain and what follows on the line.
-///
-/// A chain with fewer than two calls stays glued: the call's argument list
-/// is the better place to pay, so `self.binds.push(Name { … })` opens the
-/// literal's fields and keeps `.push(` attached, instead of dropping the one
-/// call onto its own line and then breaking nothing.
-fn chain_doc(head: Doc, links: Vec<ChainLink>) -> Doc {
-    let mut links = links;
-    let calls = links.iter().filter(|l| l.breaks == LinkBreak::Yes).count();
-    if calls < 2 {
-        return links.drain(..).fold(head, glue_link);
-    }
-    let mut parts: Vec<Doc> = Vec::new();
-    for link in links {
-        if link.breaks == LinkBreak::Yes {
-            parts.push(Doc::SoftLine);
+impl Doc {
+    /// This document as the head of a chain, laid out over `links`: glued when
+    /// it fits, its calls one per line when it does not — the renderer's
+    /// single decision, with the `fits` lookahead counting the whole chain and
+    /// what follows on the line.
+    ///
+    /// A chain with fewer than two calls stays glued: the call's argument list
+    /// is the better place to pay, so `self.binds.push(Name { … })` opens the
+    /// literal's fields and keeps `.push(` attached, instead of dropping the
+    /// one call onto its own line and then breaking nothing.
+    fn chained(self, links: Vec<ChainLink>) -> Doc {
+        let calls = links.iter().filter(|l| l.breaks == LinkBreak::Yes).count();
+        if calls < 2 {
+            return links
+                .into_iter()
+                .fold(self, |glued, link| link.glued_to(glued));
         }
-        if !link.sep.is_empty() {
-            parts.push(text(link.sep));
+        let mut parts: Vec<Doc> = Vec::new();
+        for link in links {
+            if link.breaks == LinkBreak::Yes {
+                parts.push(Doc::SoftLine);
+            }
+            if !link.sep.is_empty() {
+                parts.push(Doc::text(link.sep));
+            }
+            parts.push(link.body);
         }
-        parts.push(link.body);
+        Doc::concat(vec![self, Doc::concat(parts).indent()]).group()
     }
-    group(concat(vec![head, indent(concat(parts))]))
 }
 
 /// A parenthesised, breakable argument list.
@@ -253,18 +246,18 @@ pub(super) fn lower_args(cx: &mut LowerCtx, args: &[Expression]) -> Doc {
         None => false,
     };
     if hug {
-        let mut parts = vec![text("(")];
+        let mut parts = vec![Doc::text("(")];
         for (i, a) in args.iter().enumerate() {
             if i > 0 {
-                parts.push(text(", "));
+                parts.push(Doc::text(", "));
             }
             parts.push(lower_expr(cx, a));
         }
-        parts.push(text(")"));
-        return concat(parts);
+        parts.push(Doc::text(")"));
+        return Doc::concat(parts);
     }
     let docs: Vec<Doc> = args.iter().map(|a| lower_expr(cx, a)).collect();
-    punctuated_kept(docs, "(", ")", layout)
+    Doc::punctuated_kept(docs, "(", ")", layout)
 }
 
 /// The offset just past the `(` opening the list whose first item starts
@@ -321,7 +314,7 @@ pub(super) fn struct_init(
     spread: Option<&Expression>,
 ) -> Doc {
     if fields.is_empty() && spread.is_none() {
-        return text(format!("{} {{}}", name));
+        return Doc::text(format!("{} {{}}", name));
     }
     let mut docs: Vec<Doc> = fields
         .iter()
@@ -329,21 +322,21 @@ pub(super) fn struct_init(
             // Both spellings reach here as the same `FieldInit`; only the
             // parser's flag says which was written.
             if f.shorthand {
-                return text(f.name.clone());
+                return Doc::text(f.name.clone());
             }
             let v = lower_expr(cx, &f.value);
-            concat(vec![text(format!("{}: ", f.name)), v])
+            Doc::concat(vec![Doc::text(format!("{}: ", f.name)), v])
         })
         .collect();
     // `..base` closes the literal and takes no trailing comma, so it is
     // the last entry and it turns the trailing one off.
     if let Some(base) = spread {
         let v = lower_expr(cx, base);
-        docs.push(concat(vec![text(".."), v]));
+        docs.push(Doc::concat(vec![Doc::text(".."), v]));
     }
     let open = format!("{name} {{");
     let trailing = cx.cfg.trailing_comma && spread.is_none();
-    braced_list(
+    Doc::braced_list(
         docs,
         &open,
         "}",

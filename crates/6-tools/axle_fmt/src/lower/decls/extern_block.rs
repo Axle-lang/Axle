@@ -9,21 +9,26 @@
 //! source that compiles and links against nothing.
 //!
 //! So the top-level sequence is grouped first: a run of consecutive
-//! declarations that came from the same block becomes one block again — the
-//! same library, ABI and block annotations. *Consecutive* on purpose — two
-//! blocks over one library, written apart, stay two blocks, because the
-//! author's grouping is what the sugar is for; and two adjacent blocks whose
-//! annotations differ (`@target`) stay two, since merging them would apply one
-//! block's selection to the other's members.
+//! declarations that came from the same block becomes one block again. The
+//! identity is the block's own span, which the parser records on every member —
+//! two blocks over one library, written apart or side by side, stay two blocks,
+//! because the author's grouping is what the sugar is for.
+//!
+//! A block that wrote no member expanded to no declaration, so the parser lists
+//! it on the program and it is put back into the sequence by position.
 //!
 //! The block's annotations are copied onto every member by the parser, ahead of
 //! the member's own; they are printed once, on the block head, and skipped on
-//! each member.
+//! each member. The `extern "<abi>"` marker is the block's too, and a member is
+//! lowered with [`MarkerPolicy::Omitted`] rather than stripped afterwards.
 
-use axle_ast::{Annotation, Declaration, DeclarationKind, Span};
+use axle_ast::declaration::{EmptyExternBlock, UseDecl};
+use axle_ast::{Annotation, Declaration, DeclarationKind, ExternAbi, Program, Span};
 
-use super::annotation_doc;
-use crate::doc::{concat, indent, text, Doc};
+use super::annotations::annotation_lines;
+use super::{lower_decl_in, Enclosure, MarkerPolicy};
+use crate::doc::Doc;
+use crate::lower::decls::types::extern_marker;
 use crate::lower::{lower_seq, LowerCtx, SeqLevel};
 
 /// One entry of the top-level sequence: a declaration, or a run of them
@@ -35,28 +40,43 @@ pub(crate) enum TopItem<'a> {
     ExternBlock {
         /// The ABI, library and annotations the block was written with.
         origin: BlockOrigin<'a>,
-        /// Where the block starts: its first annotation, else the `extern`
-        /// keyword. Not the first member's start: a comment written
-        /// between the `{` and the first `fn` belongs *inside* the
-        /// block, and a span opening at the member would let the
-        /// enclosing sequence drain it out.
-        start: u32,
         /// The declarations it expanded to.
         members: Vec<&'a Declaration>,
     },
+    /// A block that wrote no member.
+    EmptyExternBlock(&'a EmptyExternBlock),
 }
 
 impl TopItem<'_> {
-    /// Where this item starts and ends — a block spans its whole run, so
-    /// the blank lines around it are the ones the author wrote around the
-    /// block rather than around its first member.
+    /// Where this item starts and ends. A block spans from its opening token to
+    /// its `}`, so the blank lines around it are the ones the author wrote
+    /// around the block rather than around its first member, and a comment
+    /// written between the `{` and the first `fn` belongs *inside* the block.
     pub(crate) fn span(&self) -> Span {
         match self {
             TopItem::One(decl) => decl.extent,
-            TopItem::ExternBlock { start, members, .. } => match members.last() {
-                Some(last) => Span::new(*start, last.extent.end()),
-                None => Span::dummy(),
+            TopItem::ExternBlock { origin, .. } => origin.block,
+            TopItem::EmptyExternBlock(block) => block.span,
+        }
+    }
+
+    /// The `use` declaration this item is, when it is one. A block and its
+    /// members are never a `use`.
+    pub(crate) fn use_decl(&self) -> Option<&UseDecl> {
+        match self {
+            TopItem::One(decl) => match &decl.kind {
+                DeclarationKind::Use(u) => Some(u),
+                DeclarationKind::Function(_)
+                | DeclarationKind::Variable(_)
+                | DeclarationKind::Struct(_)
+                | DeclarationKind::Class(_)
+                | DeclarationKind::Exception(_)
+                | DeclarationKind::Trait(_)
+                | DeclarationKind::Impl(_)
+                | DeclarationKind::Enum(_)
+                | DeclarationKind::TypeAlias(_) => None,
             },
+            TopItem::ExternBlock { .. } | TopItem::EmptyExternBlock(_) => None,
         }
     }
 }
@@ -64,78 +84,61 @@ impl TopItem<'_> {
 /// What a block-written import says about the block it came from.
 pub(crate) struct BlockOrigin<'a> {
     /// The ABI every member carries.
-    abi: &'static str,
+    abi: ExternAbi,
     /// The library the block names.
     lib: &'a str,
-    /// The block's own annotations, which lead the member's and are printed on
-    /// the block head.
-    annotations: &'a [Annotation],
+    /// The whole block, from its first token through its `}`.
+    block: Span,
+    /// The annotations as a member carries them: the block's, then its own.
+    annotations: BlockAnnotations<'a>,
 }
 
-impl BlockOrigin<'_> {
-    /// Whether `other` came from the same block, or from one written the same
-    /// way — the annotations compared by where they were written, since two
-    /// blocks never share a source position.
-    fn is_same_block_as(&self, other: &BlockOrigin<'_>) -> bool {
-        self.abi == other.abi
-            && self.lib == other.lib
-            && self.annotations.len() == other.annotations.len()
-            && self
-                .annotations
-                .iter()
-                .zip(other.annotations)
-                .all(|(a, b)| a.span == b.span)
+/// A member's annotation list, split where the block's end and the member's
+/// own begin.
+///
+/// Both halves are iterators over the one list, so a count that outruns it
+/// answers with fewer annotations and never with a slice that does not exist.
+#[derive(Clone, Copy)]
+struct BlockAnnotations<'a> {
+    /// Every annotation the member carries.
+    all: &'a [Annotation],
+    /// How many of the leading ones the block wrote.
+    by_block: usize,
+}
+
+impl<'a> BlockAnnotations<'a> {
+    /// The annotations written on the block head.
+    fn of_block(&self) -> impl Iterator<Item = &'a Annotation> {
+        self.all.iter().take(self.by_block)
     }
 }
 
-/// The block an import declaration came from, when a block wrote it.
-fn block_of(decl: &Declaration) -> Option<BlockOrigin<'_>> {
-    let DeclarationKind::Function(f) = &decl.kind else {
-        return None;
-    };
-    let origin = f.extern_from.as_ref()?;
-    let abi = f.extern_link?.abi().spelling();
-    // A count past the declaration's own list cannot come from the parser; the
-    // empty answer prints every annotation on the member, dropping none.
-    let annotations = decl
-        .annotations
-        .get(..origin.block_annotation_count)
-        .unwrap_or_default();
-    Some(BlockOrigin {
-        abi,
-        lib: &origin.lib,
-        annotations,
-    })
-}
-
-/// Where the block that wrote `member_start` opens: its first annotation, or
-/// the `extern` keyword when it has none.
-///
-/// Scanned back through the source rather than recorded: the block is
-/// desugared before the AST exists, so no node carries its keyword. The
-/// walk is exact because between a block's `{` and its first `fn` there
-/// is only whitespace and comments — find the `{`, then the `extern`
-/// that opened it. An annotation is a node and carries its own span, and
-/// it precedes the keyword.
-fn block_start(src: &str, member_start: u32, annotations: &[Annotation]) -> u32 {
-    let upto = &src[..(member_start as usize).min(src.len())];
-    let keyword = match upto.rfind('{') {
-        Some(brace) => upto[..brace]
-            .rfind("extern")
-            .map_or(member_start, |at| at as u32),
-        None => member_start,
-    };
-    annotations
-        .first()
-        .map_or(keyword, |first| first.span.start().min(keyword))
+impl<'a> BlockOrigin<'a> {
+    /// The block an import declaration came from, when a block wrote it.
+    fn of(decl: &'a Declaration) -> Option<BlockOrigin<'a>> {
+        let DeclarationKind::Function(f) = &decl.kind else {
+            return None;
+        };
+        let origin = f.extern_from.as_ref()?;
+        Some(BlockOrigin {
+            abi: f.extern_link?.abi(),
+            lib: &origin.lib,
+            block: origin.block,
+            annotations: BlockAnnotations {
+                all: &decl.annotations,
+                by_block: origin.block_annotation_count,
+            },
+        })
+    }
 }
 
 /// Group a program's declarations, folding each run of imports that came from
 /// one block back into the block it was written as.
-pub(crate) fn group<'a>(declarations: &'a [Declaration], src: &str) -> Vec<TopItem<'a>> {
-    let mut out: Vec<TopItem<'_>> = Vec::with_capacity(declarations.len());
-    for decl in declarations {
-        match block_of(decl) {
+#[must_use]
+pub(crate) fn group(program: &Program) -> Vec<TopItem<'_>> {
+    let mut out: Vec<TopItem<'_>> = Vec::with_capacity(program.declarations.len());
+    for decl in &program.declarations {
+        match BlockOrigin::of(decl) {
             None => out.push(TopItem::One(decl)),
             Some(origin) => {
                 // Extend the run only when the previous item is the same
@@ -144,21 +147,23 @@ pub(crate) fn group<'a>(declarations: &'a [Declaration], src: &str) -> Vec<TopIt
                 if let Some(TopItem::ExternBlock {
                     origin: open,
                     members,
-                    ..
                 }) = out.last_mut()
                 {
-                    if open.is_same_block_as(&origin) {
+                    if open.block == origin.block {
                         members.push(decl);
                         continue;
                     }
                 }
                 out.push(TopItem::ExternBlock {
-                    start: block_start(src, decl.span.start(), origin.annotations),
                     origin,
                     members: vec![decl],
                 });
             }
         }
+    }
+    for empty in &program.empty_extern_blocks {
+        let at = out.partition_point(|item| item.span().start() < empty.span.start());
+        out.insert(at, TopItem::EmptyExternBlock(empty));
     }
     out
 }
@@ -168,66 +173,108 @@ pub(crate) fn group<'a>(declarations: &'a [Declaration], src: &str) -> Vec<TopIt
 pub(crate) fn top_item_doc(cx: &mut LowerCtx, item: &TopItem<'_>) -> Doc {
     match item {
         TopItem::One(decl) => super::lower_decl(cx, decl),
-        TopItem::ExternBlock {
-            origin, members, ..
-        } => {
-            let BlockOrigin {
-                abi,
-                lib,
-                annotations,
-            } = origin;
-            let mut head_parts: Vec<Doc> = Vec::new();
-            for annotation in *annotations {
-                head_parts.push(annotation_doc(cx, annotation));
-                head_parts.push(Doc::HardLine);
-            }
-            head_parts.push(text(format!("extern \"{abi}\" from \"{lib}\" {{")));
-            let head = concat(head_parts);
-            // The members are lowered through the ordinary declaration
-            // path and then have their own `extern "<abi>"` marker
-            // dropped: inside a block the marker belongs to the block,
-            // which is the repetition the sugar removes.
-            let inner = cx.indented(|cx| {
-                lower_seq(
-                    cx,
-                    members,
-                    |d| d.span,
-                    |cx, decl| {
-                        strip_extern_marker(
-                            abi,
-                            super::lower_decl_skipping_annotations(cx, decl, annotations.len()),
-                        )
-                    },
-                    members.last().map(|d| d.span.end()).unwrap_or(u32::MAX),
-                    SeqLevel::Item,
-                )
-            });
-            concat(vec![
-                head,
-                indent(concat(vec![Doc::HardLine, inner])),
+        TopItem::ExternBlock { origin, members } => block_doc(cx, origin, members),
+        TopItem::EmptyExternBlock(block) => empty_block_doc(cx, block),
+    }
+}
+
+/// A block and the members it expanded to.
+fn block_doc(cx: &mut LowerCtx, origin: &BlockOrigin<'_>, members: &[&Declaration]) -> Doc {
+    let head = head_doc(cx, origin.abi, origin.lib, origin.annotations.of_block());
+    // Inside a block the marker and the block's annotations belong to the block,
+    // which is the repetition the sugar removes.
+    let enclosure = Enclosure {
+        annotations_printed: origin.annotations.by_block,
+        marker: MarkerPolicy::Omitted,
+    };
+    let inner = cx.indented(|cx| {
+        lower_seq(
+            cx,
+            members,
+            |d| d.span,
+            |cx, decl| lower_decl_in(cx, decl, enclosure),
+            origin.block.end(),
+            SeqLevel::Item,
+        )
+    });
+    head.closed_over(inner)
+}
+
+/// A block with no member: its head and whatever comments sit inside it.
+fn empty_block_doc(cx: &mut LowerCtx, block: &EmptyExternBlock) -> Doc {
+    let head = head_doc(cx, block.abi, &block.lib, block.annotations.iter());
+    let inner = cx.indented(|cx| {
+        lower_seq(
+            cx,
+            &[] as &[()],
+            |_| block.span,
+            |_, _| Doc::Nil,
+            block.span.end(),
+            SeqLevel::Item,
+        )
+    });
+    head.closed_over(inner)
+}
+
+/// The block's annotations, then `extern "<abi>" from "<lib>" {`.
+fn head_doc<'a>(
+    cx: &mut LowerCtx,
+    abi: ExternAbi,
+    lib: &str,
+    annotations: impl Iterator<Item = &'a Annotation>,
+) -> Doc {
+    let mut parts = annotation_lines(cx, annotations);
+    parts.push(Doc::text(format!(
+        "{}from \"{lib}\" {{",
+        extern_marker(abi)
+    )));
+    Doc::concat(parts)
+}
+
+impl Doc {
+    /// This block head closed over its body: `{}` when nothing is inside it,
+    /// else the body indented between hard-broken braces.
+    fn closed_over(self, inner: Doc) -> Doc {
+        match &inner {
+            Doc::Concat(parts) if parts.is_empty() => Doc::concat(vec![self, Doc::text("}")]),
+            _ => Doc::concat(vec![
+                self,
+                Doc::concat(vec![Doc::HardLine, inner]).indent(),
                 Doc::HardLine,
-                text("}"),
-            ])
+                Doc::text("}"),
+            ]),
         }
     }
 }
 
-/// Drop the leading `extern "<abi>" ` a member would otherwise repeat.
-///
-/// Textual, and deliberately so: the member is lowered by the same
-/// function every other declaration goes through, so a change to how a
-/// function prints reaches a block's members without this file knowing
-/// about it.
-fn strip_extern_marker(abi: &str, doc: Doc) -> Doc {
-    let marker = format!("extern \"{abi}\" ");
-    match doc {
-        Doc::Concat(parts) => Doc::Concat(
-            parts
-                .into_iter()
-                .map(|part| strip_extern_marker(abi, part))
-                .collect(),
-        ),
-        Doc::Text(t) if t.starts_with(&marker) => text(t[marker.len()..].to_string()),
-        other => other,
+#[cfg(test)]
+mod tests {
+    use axle_lexer::tokenize;
+    use axle_parser::parse;
+
+    use super::*;
+
+    fn program(src: &str) -> Program {
+        parse(tokenize(src).expect("lex")).expect("parse")
+    }
+
+    #[test]
+    fn test_group_keeps_two_adjacent_blocks_over_one_library_apart() {
+        let program = program(
+            "extern \"C\" from \"k\" { fn a() : i32; }\nextern \"C\" from \"k\" { fn b() : i32; }\n",
+        );
+        let items = group(&program);
+        assert_eq!(items.len(), 2, "the author wrote two blocks");
+    }
+
+    #[test]
+    fn test_group_places_an_empty_block_between_its_neighbours() {
+        let program = program(
+            "fn a() : i32 { return 0; }\nextern \"C\" from \"k\" {}\nfn b() : i32 { return 1; }\n",
+        );
+        let items = group(&program);
+        assert!(matches!(items[0], TopItem::One(_)));
+        assert!(matches!(items[1], TopItem::EmptyExternBlock(_)));
+        assert!(matches!(items[2], TopItem::One(_)));
     }
 }

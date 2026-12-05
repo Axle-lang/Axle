@@ -1,4 +1,4 @@
-//! `use`-ordering tests — the layer sort (`lower/uses.rs` + `config.rs`).
+//! `use`-ordering tests — the layer sort (`lower/decls/uses.rs` + `config/config.rs`).
 //!
 //! The layers read stdlib → external packages → this project's other
 //! crates → this crate, lexicographically within a layer, one blank line

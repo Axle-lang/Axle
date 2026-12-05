@@ -54,7 +54,7 @@ directly, so line-breaking is decided by a single width-aware pass:
 | `IfBreak(b, f)` | `f` | `b` (e.g. a trailing comma) |
 | `Concat(v)` | left to right | left to right |
 
-`doc::layout` renders the tree iteratively: each `Group` is laid out flat
+`Doc::render` (`doc/layout.rs`) renders the tree iteratively: each `Group` is laid out flat
 when its flattened content **plus the text that follows on the line**
 fits the remaining columns (the `fits` lookahead), broken otherwise. The
 lookahead probes only the group under test flat; a breakable group in the
@@ -65,7 +65,7 @@ on whether that list was broken by width or by the author, which is not a
 fixed point. A final pass trims trailing whitespace and guarantees a
 single terminating newline.
 
-`doc::flat(d)` resolves every break in `d` at build time — `Line` and
+`Doc::flattened` (`d.flattened()`) resolves every break in `d` at build time — `Line` and
 `HardLine` become a space, `SoftLine` nothing, `IfBreak` its flat side — so
 what comes back carries no decision for the renderer to take. It is for a
 document that is part of a *token* rather than part of the layout: inside the
@@ -92,20 +92,20 @@ does not fit:                        foo(
 | Module | Owns |
 |---|---|
 | `lower/mod.rs` | `LowerCtx` and its two context fields, below; the `SeqLevel` enum; the top-level item dispatcher (which honours the formatting directives) |
-| `lower/sequence.rs` | the program / block sequencer (`lower_seq`) and blank-line preservation |
-| `lower/punct.rs` | the `punctuated` list helpers, delimiter break parameterised by list shape |
-| `lower/braces.rs` | the one brace-attachment rule every compound form shares (`brace_on_same_line` read in one place) |
-| `lower/align.rs` | the shared run-alignment rule (field `:` columns, trailing-comment columns) and its spread bound |
-| `lower/verbatim.rs` | every construct sliced back from source: `Error` nodes, literal spellings, and the formatting-directive regions (the trait / `@derive` choice is `is_verbatim_decl` in `lower/decls.rs`) |
-| `lower/uses.rs` | the `use`-line layer sort |
-| `diff.rs` | the line diff both reporting drivers show ("what would change?") |
-| `project.rs` | the one project-model → `FmtConfig` conversion every driver shares |
-| `source.rs` | the byte-offset questions the lowering asks of the author's text: where a line starts and ends, how many blank lines precede an offset |
-| `lower/decls.rs` | functions, variables, type aliases, `use`, annotations, the `pub` marker; the parent of the declaration slice below |
-| `lower/decls/` | aggregate types — `aggregates.rs` (`class` / `struct` / `trait` / `enum` and their bodies), `members.rs` (one member reads as), `member_span.rs` (where a member begins), `extern_block.rs` (the `extern … { … }` block printed back) |
+| `lower/layout/sequence.rs` | the program / block sequencer (`lower_seq`) and blank-line preservation |
+| `lower/layout/punct.rs` | the delimited-list builders, written as associated functions of `Doc` (`Doc::punctuated`, `Doc::braced_list`, `Doc::filled_list`, `Doc::tuple`, …), delimiter break parameterised by list shape |
+| `lower/layout/braces.rs` | the one brace-attachment rule every compound form shares (`brace_on_same_line` read in one place) |
+| `lower/layout/align.rs` | the shared run-alignment rule (field `:` columns, trailing-comment columns) and its spread bound |
+| `lower/layout/verbatim.rs` | every construct sliced back from source: `Error` nodes, literal spellings, and the formatting-directive regions (the trait / `@derive` choice is `is_verbatim_decl` in `lower/decls.rs`) |
+| `lower/decls/uses.rs` | the `use`-line layer sort |
+| `edits/diff.rs` | the line diff both reporting drivers show ("what would change?") |
+| `config/project.rs` | the one project-model → `FmtConfig` conversion every driver shares |
+| `files/source.rs` | the byte-offset questions the lowering asks of the author's text: where a line starts and ends, how many blank lines precede an offset |
+| `lower/decls.rs` | functions, variables, type aliases, `use`, the `pub` marker, and `Enclosure` (what a construct around a declaration already printed for it); the parent of the declaration slice below |
+| `lower/decls/` | aggregate types — `aggregates.rs` (`class` / `struct` / `trait` / `enum` and their bodies), `members.rs` (one member reads as), `member_span.rs` (where a member begins), `extern_block.rs` (the `extern … { … }` block printed back, empty ones included); and the two engines every declaration site shares — `annotations.rs` (the one door annotations are printed through: a declaration, a method, a field, a block head) and `head.rs` (`DeclHead`, the first line of a `class` / `struct` / `enum` / `exception`) |
 | `lower/stmts.rs` | `let`/`if`/`while`/`for`/`match`/`try`/`return`/`defer`/blocks/… |
-| `lower/exprs/` | expressions (`mod.rs` dispatcher) + operator precedence / literal escaping (`atoms.rs`); `exprs/matching.rs` reconstructs a `match type T { Pattern => body, … }` arm-by-arm; `exprs/patterns.rs` lowers the value-`match` pattern grammar (variants, literals, ranges, or-patterns, struct shapes) |
-| `lower/types.rs` | type syntax (surface spelling, generics, SIMD, nullable, …) |
+| `lower/exprs/` | expressions (`mod.rs` dispatcher) + the expression-kind precedence table and literal re-quoting (`atoms.rs`; operator binding powers and spellings are `axle_ast`'s `BinaryOp::binding_power` / `symbol`, and the escape encoding is `axle_lexer::escape_body`, the inverse of the lexer's decoder, which spells a NUL as `\0`); `exprs/matching.rs` reconstructs a `match type T { Pattern => body, … }` arm-by-arm; `exprs/patterns.rs` lowers the value-`match` pattern grammar (variants, literals, ranges, or-patterns, struct shapes) |
+| `lower/decls/types.rs` | type syntax (surface spelling, the `TypeList` trait that spells and joins a list of types, generics and their `+`-joined bounds, SIMD, nullable, the `extern "<abi>"` marker spelling, …) |
 
 The two context fields of `LowerCtx` carry the questions the `Doc` algebra
 cannot answer:
@@ -113,17 +113,19 @@ cannot answer:
 - `indent_cols` is how deep the node will sit. It is opened one level at a
   time by `LowerCtx::indented`. The `Doc` algebra is free of columns on
   purpose, so this is one of the two column questions asked before the
-  renderer runs (the other is the run alignment in `lower/align.rs`), and its
+  renderer runs (the other is the run alignment in `lower/layout/align.rs`), and its
   answer decides where a trailing comment goes.
 - `in_interpolation` marks a node inside a `${…}` hole, where neither the
-  author's line breaks nor the renderer's mean anything. See `doc::flat`.
+  author's line breaks nor the renderer's mean anything. See `Doc::flattened`.
 
 Because parentheses are **not** stored on the AST, the expression lowerer
-reconstructs them from a precedence table (`exprs/atoms.rs`) mirroring the
-parser's binding powers — that table is the load-bearing contract that
+reconstructs them from a precedence table (`exprs/atoms.rs`) that maps each
+expression form onto the binding powers `axle_ast` publishes for the
+operators (`BinaryOp::binding_power`, `PREFIX_BINDING_POWER`,
+`MEMBER_BINDING_POWER`) — that table is the load-bearing contract that
 keeps a reformatted expression re-parsing to the same tree.
 
-## Configuration (`config.rs`)
+## Configuration (`config/config.rs`)
 
 `FmtConfig` is fully resolved (no `Option`s reach the renderer). Defaults
 live as `const`s:
@@ -186,14 +188,14 @@ Beyond width-driven wrapping, the lowerer applies a few shape rules:
   imports as fit: every import after the first carries its own break
   decision, measured against the import that follows and not the whole list.
   One import per line is wasteful when three of them fit.
-- **A run of numbers fills** (`punct::filled_list`, `exprs/mod.rs`) — an array
+- **A run of numbers fills** (`Doc::filled_list` in `punct.rs`, `exprs/mod.rs`) — an array
   literal whose every entry is a number (`Expression::is_number_literal`: a
   decimal, hex or float literal, or one behind a minus sign) packs as many entries
   per line as fit. The author's line breaks do not count here, unlike the other
   bracketed lists: a table of numbers one per line is what the formatter itself
   used to write for a long run, and honouring it would keep it for good. A list of
   anything else keeps the author's stacking.
-- **Use layers** (`lower/uses.rs`) — see [Use layers](#use-layers).
+- **Use layers** (`lower/decls/uses.rs`) — see [Use layers](#use-layers).
 - **Compact guard `if`** (`stmts::compact_if`) — a single-statement `if`
   with no `else` is kept on one line (`if (cond) { stmt; }`) when the rule
   is enabled (`single_line_if_max_width > 0`), the body holds exactly one
@@ -203,7 +205,7 @@ Beyond width-driven wrapping, the lowerer applies a few shape rules:
   line**. The rule is one-directional: it never collapses an `if` the
   author split across lines, and an interior comment forces the multi-line
   form (`Trivia::has_comment_before`).
-- **Field alignment** (`lower/align.rs`, `decls/members.rs`) — within a run
+- **Field alignment** (`lower/layout/align.rs`, `decls/members.rs`) — within a run
   of fields that sit together, the name part is padded so their `:` line up.
   A run ends at the first field the author separated: a blank line above it,
   or a leading doc-comment / annotation block. The documented field is its
@@ -252,6 +254,12 @@ So the lowering must name every modifier the AST carries, and two tests hold it
 - **per construct** — `static`, a call's explicit type arguments, an
   enum's methods, a class's `when T : Bound { … }` group, and the `extern`
   marker each survive a round trip;
+- **per tree** (`crates/6-tools/axle_fmt/tests/declaration_identity.rs`) — what the parser understood of
+  each declaration (types, generic bounds with their arguments, annotation
+  arguments, modifiers, file-scope `var`, extern blocks empty or not) is equal
+  before and after a format, over the same corpus. A construct the printer gets
+  wrong but still reparses — a bound list read as two parameters, a function type
+  swallowing the `| null` after it — is found here and not by the token count;
 - **over the corpus** — every `.axle` file under `tests/samples/compile_pass`,
   `examples` and `crates/5-stdlib` that `format_source` accepts is
   formatted (a file it declines is skipped, not reported), and the count of
@@ -288,13 +296,14 @@ for**, so the lowering must not print one — inventing a syntax is what made a
 formatted function type unparseable once already, and
 `test_the_grammar_has_no_method_call_turbofish` is the guard that says so.
 
-## Verbatim re-emission (`lower/verbatim.rs`)
+## Verbatim re-emission (`lower/layout/verbatim.rs`)
 
 Constructs the lowering cannot rebuild are re-emitted **verbatim** from
 their source slice rather than reconstructed from the AST:
 
 - a **`trait`** — its `impl` blocks are not rebuilt from the AST, so
   slicing preserves them exactly instead of dropping them.
+- an **`impl` block**, for the same reason.
 - a **`@derive` class** — the parser expands the derives into in-place
   methods, so reconstructing the AST would print those synthesised methods,
   which `@derive` then re-synthesises on the next compile (a
@@ -315,15 +324,37 @@ verbatim path drains the interior comments from the trivia cursor (the
 slice already contains them) so they are not double-emitted before the
 following declaration, keeping the pass idempotent.
 
+A range that does not address the source emits nothing and is noted on the
+context (`LowerCtx::note_unusable_span`, first one kept); `render` hands it to
+`format_checked`, which refuses the file. `format_source` has no way to carry
+it and returns the unproven text, which is why a driver that writes goes
+through the checked door.
+
 ## Comment preservation (`comments.rs`)
 
 The lexer discards comments and the parser stores none on AST nodes, so
 the formatter would delete every comment if it printed the AST alone.
-`comments::Trivia` re-scans the raw source (the span-based approach
-`axle_lexer::doc_scan` uses) for every line / block / doc comment, sorted
-by start offset. The sequencer drains this cursor in source order,
-re-emitting each comment ahead of the nearest following item or
-statement.
+The lexer reports every comment span beside its tokens
+(`axle_lexer::tokenize_with_trivia`, `crates/1-frontend/axle_lexer/src/trivia.rs`):
+a comment can only sit in the gap between two tokens, so the lexer's own string
+forms (a backtick template holding `'` or `//`) can never be misread as one.
+`comments::Trivia` turns those spans into a cursor sorted by start offset. The
+sequencer drains it in source order, re-emitting each comment ahead of the
+nearest following item or statement.
+
+**Trailing rule.** A comment trails a node when it starts on the node's last
+line and no later sibling starts before it: `a(); b(); // note` trails `b`, and
+`var a = 1; while (c) { // loop` leaves `// loop` to the loop's body.
+`Trivia::take_trailing` takes the next sibling's start for that test, because a
+member's own span can be zero-width. A comment on a later line also trails when
+what precedes it on its own line ends in `;` or `}`, because a compound node's
+recorded span ends at its first token. The text between that recorded end and
+the comment must also close every delimiter it opens, read off the lexer's
+tokens (a bracket inside a string, a character literal, a template or a comment
+is never counted, and a gap that does not lex counts as open): a comment inside a
+header (`if (x == // note`) or on the line that opens a body (`while (c) { //
+loop`) belongs to the node's own lowering, which drains it ahead of its first
+inner statement, and is never claimed as trailing.
 
 **Granularity:** leading and standalone comments are
 preserved at item / statement granularity, and same-line **trailing**
@@ -352,9 +383,28 @@ first token — its annotation, its modifier or its keyword — so everything th
 trivia cursor holds before that offset re-emits above the member. A comment is
 therefore drained by the sequence of the member it documents, never by the body
 of the member above or inside it, which would be a reformat a reader reads as
-damage. Nothing is searched in the source: a member whose span did not open at
-its first token would move its comments, and the tests in
-`crates/6-tools/axle_fmt/tests/format_decls.rs` pin each shape.
+damage. A member whose span did not open at its first token would move its
+comments, and the tests in `crates/6-tools/axle_fmt/tests/format_decls.rs` pin
+each shape.
+
+The member walk itself reads no source, but two scans of the author's text
+remain in this slice: a field opens an alignment run where a blank line or a
+leading comment / annotation block precedes it (`decls/members.rs`), and a `use`
+run is left unsorted when a comment touches it (`lower/decls/uses.rs`). An `extern …
+from` block's start is not one of them — the parser records the block's span.
+
+### Extern blocks
+
+An `extern "<abi>" from "<lib>" { … }` block reaches the AST desugared into one
+import per member, each carrying `ExternBlockOrigin` — the library, how many
+leading annotations the block wrote, and the block's own span. That span is the
+block's identity: members that share it are one block, so two blocks over one
+library written side by side stay two. A block that wrote no member has no
+declaration to carry the origin, so the parser lists it on
+`Program::empty_extern_blocks` and the formatter puts it back by position,
+printing `extern "<abi>" from "<lib>" {}` with its annotations and any comment
+written inside. A member is lowered with its marker and the block's annotations
+already printed (`Enclosure`), so nothing is stripped from its text afterwards.
 
 The known gap, zero-init `T[N]` array constructors, is listed under Limits / Uncabled.
 
@@ -363,7 +413,7 @@ The known gap, zero-init `T[N]` array constructors, is listed under Limits / Unc
 `// fmt: off` … `// fmt: on` fences a byte range the lowering must re-emit
 untouched, and `// fmt-ignore` skips the one construct written on the next
 line. The comment scan lifts the directives into byte ranges
-(`comments::FmtOffRegion`); an item whose span meets one is sliced back out
+(`FmtOffRegion` in `crates/6-tools/axle_fmt/src/comments/directives.rs`); an item whose span meets one is sliced back out
 of the source (`lower::top_item_doc` → `verbatim::verbatim_lines`) instead
 of reconstructed. The markers themselves re-emit as the ordinary comments
 they are — which is what makes the region re-detectable on the next pass,
@@ -390,7 +440,7 @@ each item itself.
 ## Use layers
 
 A `use` block is a map of what a file reaches for, and it reads fastest
-grouped by how far the reach goes (`lower/uses.rs`): each contiguous run of
+grouped by how far the reach goes (`lower/decls/uses.rs`): each contiguous run of
 `use` declarations sorts by layer — the standard library first, then the
 external packages (any root the layer table does not name), then this
 project's other crates, then this crate — lexicographically within a layer,
@@ -418,7 +468,7 @@ forced layer blanks are the author's too.
   it formats every `.axle` file under the current directory (skipping
   `target` / `.git` / `node_modules`); `--check` lists files that would
   change and exits non-zero; `--diff` shows the change as a coloured line
-  diff (the LCS walk in `axle_fmt/src/diff.rs`) on the same
+  diff (the LCS walk in `axle_fmt/src/edits/diff.rs`) on the same
   exit contract; `--json` prints the stable report editors and CI gate on
   (`schema_version` first, one entry per file with its status and, under
   `--json --diff`, its plain-text diff). The three reporting modes never
@@ -432,9 +482,50 @@ forced layer blanks are the author's too.
   answers `check` / `diff` / `full` over `inline` or `file` source. A `file`
   resolves the owning project's config through `config_for_project`; an
   `inline` snippet has no owning project and uses the formatter default. It shares the line
-  diff (`diff.rs`) with the CLI, so the three drivers read one canonical
+  diff (`edits/diff.rs`) with the CLI, so the three drivers read one canonical
   layout; source that does not lex or parse comes back with its
   diagnostics and is never rewritten.
+
+## The checked door and the config door
+
+`format_source` renders. A driver that writes a file takes its text from
+`format_checked` (`crates/6-tools/axle_fmt/src/gate/checked.rs`), which returns an
+`Outcome` — `Unchanged`, `Changed` (text plus the minimal line edits) or
+`Refused` — and proves five things first:
+
+1. the source is inside the `FormatBudget` (size, and a deadline checked between
+   stages);
+2. the lowering copied every range it had to copy verbatim: a range that does
+   not address the source (inverted, past the end, inside a character) is
+   recorded on the `LowerCtx` and refused as `Refusal::UnusableSpan` with the
+   range named, rather than surfacing as a token drift of the text it left out;
+3. the source lexes (`verify_identity` refuses a `before` that does not lex as
+   `IdentityDrift::SourceDoesNotLex`, never a pass) and the output lexes to the same token stream and the same ordered comment texts
+   (`gate/identity.rs`); grouping parentheses, commas, semicolons, the `!is`
+   spelling, whitespace inside a `${…}` hole (the text of a string outside its
+   holes is compared exactly) and the order of the declarations of a contiguous
+   top-level `use` run under `use_sort = "layers"` are the only things erased
+   before the comparison. Everything else, a statement's position included,
+   is compared in order; a call's parenthesis and a one-element tuple's comma
+   are kept in the comparison;
+4. the output parses;
+5. formatting the output changes nothing.
+
+`EditScript::between(before, after)` (`edits/edit.rs`) folds the line diff into contiguous
+replacements an editor can apply without replacing its whole buffer.
+
+A configuration enters through `config_for_file` (`config/config_check.rs`): a nearest
+`axle.toml` that does not load is a `FmtConfigError::ManifestUnreadable`, never
+the defaults, and every numeric key is range-checked (`max_line_width` and
+`single_line_if_max_width` up to 1000 columns, `indent_width` 1 to 16,
+`max_blank_lines` up to 16). `config_for_project` applies the same range check
+to an already-discovered model.
+
+A CRLF source is written back with CRLF (`edits/line_ending.rs`): the renderer emits
+`\n` and the dominant ending of the source is applied once to the finished text.
+`collect_axle_files` (`files/walk.rs`) walks a directory without following symbolic
+links, and returns an error for a directory nested deeper than its cap rather than
+reporting a tree it did not cover as clean.
 
 ## See also
 
@@ -451,3 +542,8 @@ forced layer blanks are the author's too.
 | item | state | where it would plug in |
 |---|---|---|
 | A zero-init `T[N]` array constructor | rendered verbatim from the source slice; the element type is on the AST only as a synthesised default value | the array-constructor arm of `lower/exprs/`, once the element type is kept on the node |
+| A comment inside an expression, an argument list, a match arm or between `}` and `else` | no lowerer there reads the cursor, so it re-emits above the next sibling statement | a claim door for sub-expression lowerers |
+| A grouping that differs only by parentheses | the identity gate erases grouping parentheses, so it cannot see `(a + b) * c` read as `a + b * c`, a semicolon moving, or the parenthesis of a call that does not follow an identifier (`f<T>(x)`); the precedence tests pin the first | an AST-shape comparison |
+| Display width | columns are code points, not terminal cells | a measure function used by layout and fit alike |
+| An authored multi-argument list break | a list the author broke after `(` stays broken (`authored_layout`) | a canonical-layout decision |
+| A directive inside a class member or a statement | an ordinary comment; regions fence top-level items only | a verbatim door for members |

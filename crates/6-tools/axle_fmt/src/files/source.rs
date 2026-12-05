@@ -9,23 +9,32 @@
 //! — and they live here so a fourth cannot be written three modules over.
 //!
 //! Entry: the source text and a byte offset inside it. Exit: another byte
-//! offset, or a count; every function is total over the text, clamping rather
-//! than panicking on an offset at or past its end.
+//! offset, or a count; every function is total over the text and never
+//! panics. The two line questions answer `None` for an offset that is not on a
+//! character boundary of the text (or past it) and for a result that does not
+//! fit a `u32`, so a wrong offset is a refusal the caller handles rather than
+//! a plausible-looking `0`.
 
-/// First byte of the line `pos` sits on, or `0` at the start of the text.
-pub(crate) fn line_start(src: &str, pos: u32) -> u32 {
-    src.get(..pos as usize)
-        .and_then(|head| head.rfind('\n').map(|i| i as u32 + 1))
-        .unwrap_or(0)
+/// First byte of the line `pos` sits on, or `0` on the first line. `None` when
+/// `pos` is past the text or inside a multi-byte character.
+pub(crate) fn line_start(src: &str, pos: u32) -> Option<u32> {
+    let head = src.get(..pos as usize)?;
+    match head.rfind('\n') {
+        Some(i) => u32::try_from(i).ok()?.checked_add(1),
+        None => Some(0),
+    }
 }
 
 /// First byte past the newline that ends the line `pos` sits on — or the end of
-/// the text when that line is the last one.
-pub(crate) fn line_end_after(src: &str, pos: u32) -> u32 {
-    match src.get(pos as usize..).and_then(|tail| tail.find('\n')) {
-        Some(i) => pos + i as u32 + 1,
-        None => src.len() as u32,
-    }
+/// the text when that line is the last one. `None` when `pos` is past the text
+/// or inside a multi-byte character, or when the answer does not fit a `u32`.
+pub(crate) fn line_end_after(src: &str, pos: u32) -> Option<u32> {
+    let tail = src.get(pos as usize..)?;
+    let end = match tail.find('\n') {
+        Some(i) => (pos as usize).checked_add(i)?.checked_add(1)?,
+        None => src.len(),
+    };
+    u32::try_from(end).ok()
 }
 
 /// Count the blank lines immediately preceding byte offset `pos`, capped at
@@ -57,15 +66,30 @@ mod tests {
     #[test]
     fn test_line_start_is_the_byte_after_the_previous_newline() {
         let src = "a\n  b\n";
-        assert_eq!(line_start(src, 4), 2);
-        assert_eq!(line_start(src, 0), 0);
+        assert_eq!(line_start(src, 4), Some(2));
+        assert_eq!(line_start(src, 0), Some(0));
+    }
+
+    #[test]
+    fn test_line_start_refuses_an_offset_inside_a_character_or_past_the_end() {
+        let src = "é\nb";
+        assert_eq!(line_start(src, 1), None);
+        assert_eq!(line_start(src, 99), None);
+        assert_eq!(line_start(src, 3), Some(3));
     }
 
     #[test]
     fn test_line_end_after_passes_the_newline_or_clamps_to_the_end() {
         let src = "ab\ncd";
-        assert_eq!(line_end_after(src, 0), 3);
-        assert_eq!(line_end_after(src, 3), src.len() as u32);
+        assert_eq!(line_end_after(src, 0), Some(3));
+        assert_eq!(line_end_after(src, 3), Some(src.len() as u32));
+    }
+
+    #[test]
+    fn test_line_end_after_refuses_an_offset_inside_a_character_or_past_the_end() {
+        let src = "é\nb";
+        assert_eq!(line_end_after(src, 1), None);
+        assert_eq!(line_end_after(src, 99), None);
     }
 
     #[test]

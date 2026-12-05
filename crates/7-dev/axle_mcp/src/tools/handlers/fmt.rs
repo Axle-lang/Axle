@@ -17,7 +17,10 @@ use std::path::Path;
 
 use serde_json::{json, Value};
 
-use axle_fmt::{config_for_project, line_diff, render_plain, DiffLineKind, FmtConfig};
+use axle_fmt::{
+    config_for_file, format_checked, line_diff, render_plain, DiffLineKind, FmtConfig,
+    FormatBudget, Outcome, Refusal,
+};
 
 use crate::envelope::{Envelope, Verdict};
 use crate::error_model::ErrorInfo;
@@ -68,18 +71,20 @@ pub fn format(args: &Value) -> Envelope {
         // An inline snippet has no project to own it; the documented
         // defaults are the one answer every consumer agrees on.
         None => FmtConfig::default(),
-        Some(p) => match config_for_project(&axle_project::discover(Path::new(p))) {
+        Some(p) => match config_for_file(Path::new(p)) {
             Ok(c) => c,
             Err(e) => {
-                return Envelope::new(Verdict::Fail, e.clone())
-                    .with_error(ErrorInfo::tool("E_BAD_MANIFEST", e))
+                let message = e.to_string();
+                return Envelope::new(Verdict::Fail, message.clone())
+                    .with_error(ErrorInfo::tool("E_BAD_MANIFEST", message));
             }
         },
     };
 
-    let formatted = match axle_fmt::format_source(&source, &cfg) {
-        Ok(f) => f,
-        Err(errs) => {
+    let formatted = match format_checked(&source, &cfg, &FormatBudget::default()) {
+        Outcome::Unchanged => return Envelope::pass("already formatted"),
+        Outcome::Changed(done) => done.text,
+        Outcome::Refused(Refusal::Source(errs)) => {
             let diagnostics = errs
                 .iter()
                 .map(|e| json!({ "message": e.to_string() }))
@@ -93,11 +98,16 @@ pub fn format(args: &Value) -> Envelope {
             )
             .with_diagnostics(diagnostics);
         }
+        // The formatter could not prove it kept the program (or exceeded its
+        // budget): the source comes back untouched rather than a guess.
+        Outcome::Refused(refusal) => {
+            return Envelope::new(
+                Verdict::Fail,
+                format!("not formatted, returned untouched: {refusal}"),
+            )
+            .with_error(ErrorInfo::tool("E_FMT_REFUSED", refusal.to_string()));
+        }
     };
-
-    if formatted == source {
-        return Envelope::pass("already formatted");
-    }
     match mode {
         "full" => Envelope::new(Verdict::Stale, "the formatted source").with_data(json!({
             "formatted": formatted,
@@ -135,6 +145,42 @@ mod tests {
         let out = format(&json!({ "inline": "fn f( a:i32 ):i32{return a;}\n" }));
         assert!(out.verdict == Verdict::Stale);
         assert!(out.data.is_none(), "check mode carries no payload");
+    }
+
+    #[test]
+    fn test_fmt_refuses_a_file_whose_project_has_a_malformed_fmt_table() {
+        let dir =
+            std::env::temp_dir().join(format!("axle_mcp_fmt_manifest_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("src")).expect("scratch project");
+        fs::write(
+            dir.join("axle.toml"),
+            "[package]
+name = \"p\"
+version = \"0.1.0\"
+
+[fmt]
+max_line_wdith = 80
+",
+        )
+        .expect("manifest");
+        let file = dir.join("src").join("main.axle");
+        fs::write(
+            &file,
+            "fn   main( ) : i32 { return 0; }
+",
+        )
+        .expect("source");
+
+        let out = format(&json!({ "file": file.to_string_lossy(), "mode": "full" }));
+        let _ = fs::remove_dir_all(&dir);
+
+        assert!(out.verdict == Verdict::Fail);
+        assert!(
+            out.is_tool_error(),
+            "a manifest the formatter cannot read is a tool error"
+        );
+        assert!(out.summary.contains("max_line_wdith"), "{}", out.summary);
     }
 
     #[test]

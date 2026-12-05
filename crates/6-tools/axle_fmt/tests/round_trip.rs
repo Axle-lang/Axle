@@ -6,7 +6,7 @@
 //! function type spelled `fn(A, B): R`, which the grammar has never accepted,
 //! and `axle fmt` on a file carrying one left it uncompilable.
 //!
-//! So each construct of `lower/types.rs` gets a real source, formatted and
+//! So each construct of `lower/decls/types.rs` gets a real source, formatted and
 //! then fed back through the parser.
 
 use axle_fmt::{format_source, FmtConfig};
@@ -23,7 +23,7 @@ fn assert_round_trips(src: &str) {
     assert_eq!(twice, once, "re-parsed output must be stable");
 }
 
-/// One class field per type construct `lower/types.rs` renders.
+/// One class field per type construct `lower/decls/types.rs` renders.
 fn field(ty: &str) -> String {
     format!("class Holder {{\n    pub slot : {ty};\n}}\n")
 }
@@ -73,7 +73,7 @@ fn test_every_type_construct_round_trips() {
 /// The property `function_type` relies on: the grammar has no type-position
 /// spelling for either flag, so a parsed type never carries one and the
 /// renderer has nothing to drop. If a spelling is added, this goes red and
-/// `lower/types.rs` is where it must be taught.
+/// `lower/decls/types.rs` is where it must be taught.
 #[test]
 fn test_the_grammar_has_no_async_or_variadic_function_type() {
     for ty in ["async (i32) => i32", "(i32, ...) => i32"] {

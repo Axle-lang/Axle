@@ -14,13 +14,12 @@
 //! lowered, so the sequencer still owns every separator it emits.
 
 use axle_ast::declaration::{UseDecl, UseItem, UseTree};
-use axle_ast::DeclarationKind;
 
 use crate::comments::leading_block_start;
 use crate::config::{UseLayers, UseSort};
+use crate::files::source::line_end_after;
 use crate::lower::decls::extern_block::TopItem;
 use crate::lower::{LowerCtx, Separation};
-use crate::source::line_end_after;
 
 /// The runs of `use` declarations the sort actually reordered.
 ///
@@ -75,9 +74,9 @@ impl SortedRuns {
             // The first item of a run follows whatever the run's first source
             // line followed, which is not where the sort put this item.
             (None, Some(run)) => return Separation::AuthorAt(run.start),
-            _ => return Separation::Author,
+            (Some(_), None) | (None, None) => return Separation::Author,
         }
-        let (Some(p), Some(c)) = (use_decl(prev), use_decl(cur)) else {
+        let (Some(p), Some(c)) = (prev.use_decl(), cur.use_decl()) else {
             return Separation::Author;
         };
         if UseLayer::of(&use_root(p), layers) != UseLayer::of(&use_root(c), layers) {
@@ -93,48 +92,54 @@ impl SortedRuns {
     }
 }
 
-/// Sort every comment-free run of `use` declarations, in place, by layer
-/// then lexicographically, and report the runs it ordered. A run shorter
-/// than two has nothing to order.
-pub(crate) fn sort_runs(items: &mut [TopItem], cx: &LowerCtx) -> SortedRuns {
-    let mut sorted = SortedRuns::default();
-    if cx.cfg.use_sort == UseSort::None {
-        return sorted;
+impl SortedRuns {
+    /// Sort every comment-free run of `use` declarations, in place, by layer
+    /// then lexicographically, and report the runs it ordered. A run shorter
+    /// than two has nothing to order.
+    pub(crate) fn from_sorting(items: &mut [TopItem], cx: &LowerCtx) -> Self {
+        let mut sorted = Self::default();
+        if cx.cfg.use_sort == UseSort::None {
+            return sorted;
+        }
+        let mut i = 0;
+        while i < items.len() {
+            if items[i].use_decl().is_none() {
+                i += 1;
+                continue;
+            }
+            let mut j = i + 1;
+            while j < items.len() && items[j].use_decl().is_some() {
+                j += 1;
+            }
+            // The guarded range opens on the block of comments standing
+            // directly above the run — a file header separated by a blank line
+            // is not the run's, so it does not stop the sort. Without the
+            // bound, a standing comment just above the first `use` would be
+            // handed to whichever declaration the sort moved to the top.
+            let leading_start = match i {
+                0 => Some(leading_block_start(cx.src, items[i].span().start())),
+                _ => line_end_after(cx.src, items[i - 1].span().end()),
+            };
+            // A run whose guarded range cannot be placed stays in author order.
+            let Some(leading_start) = leading_start else {
+                i = j;
+                continue;
+            };
+            let fenced = items[i..j]
+                .iter()
+                .any(|it| cx.trivia.is_fmt_off(it.span().start()));
+            if j - i >= 2 && !fenced && run_is_comment_free(cx, &items[i..j], leading_start) {
+                let layers = &cx.cfg.use_layers;
+                let (run_start, run_end) = (items[i].span().start(), items[j - 1].span().end());
+                // Inside a run every item is a `use`, so the key is always
+                // present; `None` only exists to keep the key total.
+                items[i..j].sort_by_key(|it| it.use_decl().map(|u| use_key(u, layers)));
+                sorted.record(run_start, run_end);
+            }
+            i = j;
+        }
+        sorted
     }
-    let mut i = 0;
-    while i < items.len() {
-        if use_decl(&items[i]).is_none() {
-            i += 1;
-            continue;
-        }
-        let mut j = i + 1;
-        while j < items.len() && use_decl(&items[j]).is_some() {
-            j += 1;
-        }
-        // The guarded range opens on the block of comments standing directly
-        // above the run — a file header separated by a blank line is not the
-        // run's, so it does not stop the sort. Without the bound, a standing
-        // comment just above the first `use` would be handed to whichever
-        // declaration the sort moved to the top.
-        let leading_start = if i == 0 {
-            leading_block_start(cx.src, items[i].span().start())
-        } else {
-            line_end_after(cx.src, items[i - 1].span().end())
-        };
-        let fenced = items[i..j]
-            .iter()
-            .any(|it| cx.trivia.is_fmt_off(it.span().start()));
-        if j - i >= 2 && !fenced && run_is_comment_free(cx, &items[i..j], leading_start) {
-            let layers = &cx.cfg.use_layers;
-            let (run_start, run_end) = (items[i].span().start(), items[j - 1].span().end());
-            // Inside a run every item is a `use`, so the key is always
-            // present; `None` only exists to keep the key total.
-            items[i..j].sort_by_key(|it| use_decl(it).map(|u| use_key(u, layers)));
-            sorted.record(run_start, run_end);
-        }
-        i = j;
-    }
-    sorted
 }
 
 /// Whether a run of items carries no comment inside it, ahead of it, or
@@ -145,17 +150,9 @@ pub(crate) fn sort_runs(items: &mut [TopItem], cx: &LowerCtx) -> SortedRuns {
 /// whichever item the sort put last.
 fn run_is_comment_free(cx: &LowerCtx, run: &[TopItem], start: u32) -> bool {
     let last_end = run[run.len() - 1].span().end();
-    !cx.trivia
-        .has_comment_between(start, line_end_after(cx.src, last_end))
-}
-
-fn use_decl<'a>(item: &'a TopItem<'a>) -> Option<&'a UseDecl> {
-    match item {
-        TopItem::One(decl) => match &decl.kind {
-            DeclarationKind::Use(u) => Some(u),
-            _ => None,
-        },
-        _ => None,
+    match line_end_after(cx.src, last_end) {
+        Some(end) => !cx.trivia.has_comment_between(start, end),
+        None => false,
     }
 }
 

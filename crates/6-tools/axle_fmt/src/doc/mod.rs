@@ -11,8 +11,6 @@
 
 pub mod layout;
 
-pub use layout::layout;
-
 /// A piece of the document algebra.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Doc {
@@ -45,66 +43,92 @@ pub enum Doc {
     IfBreak(Box<Doc>, Box<Doc>),
 }
 
-/// Wrap literal text.
-pub fn text(s: impl Into<String>) -> Doc {
-    Doc::Text(s.into())
-}
-
-/// Concatenate a list of documents.
-pub fn concat(parts: Vec<Doc>) -> Doc {
-    Doc::Concat(parts)
-}
-
-/// Mark a document as a breakable group.
-pub fn group(d: Doc) -> Doc {
-    Doc::Group(Box::new(d))
-}
-
-/// Indent every break inside a document by one level.
-pub fn indent(d: Doc) -> Doc {
-    Doc::Indent(Box::new(d))
-}
-
-/// Render `broken` when the enclosing group breaks, `flat` when it
-/// stays on one line.
-pub fn if_break(broken: Doc, flat: Doc) -> Doc {
-    Doc::IfBreak(Box::new(broken), Box::new(flat))
-}
-
-/// `d` with every break resolved flat, so the renderer can never put a
-/// newline inside it.
-///
-/// A [`Doc::Group`] only *prefers* one line; the width decides. That is the
-/// wrong contract for a document that is part of a token rather than part of
-/// the layout — the `${…}` hole of a string literal, where a break the
-/// renderer chose lands between the quotes and rewrites the literal. Resolving
-/// the breaks here rather than at render time means the flattened document
-/// carries none: nothing downstream has a decision left to take, and the
-/// fitting scan measures it as the text it is.
-pub fn flat(d: Doc) -> Doc {
-    match d {
-        Doc::Nil | Doc::Text(_) | Doc::Verbatim(_) => d,
-        // A hard line is forced against the *layout*; inside a token there is
-        // no layout to force. A space keeps the two sides apart, which is all
-        // the break was carrying.
-        Doc::Line | Doc::HardLine => Doc::Text(" ".to_string()),
-        Doc::SoftLine => Doc::Nil,
-        Doc::Concat(parts) => Doc::Concat(parts.into_iter().map(flat).collect()),
-        Doc::Group(inner) | Doc::Indent(inner) => flat(*inner),
-        Doc::IfBreak(_, when_flat) => flat(*when_flat),
+impl Doc {
+    /// Literal text.
+    pub fn text(s: impl Into<String>) -> Doc {
+        Doc::Text(s.into())
     }
-}
 
-/// Join `parts` with `sep` between each pair.
-pub fn join(parts: Vec<Doc>, sep: Doc) -> Doc {
-    let mut out = Vec::with_capacity(parts.len().saturating_mul(2));
-    for (i, p) in parts.into_iter().enumerate() {
-        if i > 0 {
-            out.push(sep.clone());
+    /// The documents rendered left to right.
+    pub fn concat(parts: Vec<Doc>) -> Doc {
+        Doc::Concat(parts)
+    }
+
+    /// `parts` with `sep` between each pair.
+    pub fn join(parts: Vec<Doc>, sep: Doc) -> Doc {
+        let mut out = Vec::with_capacity(parts.len().saturating_mul(2));
+        for (i, p) in parts.into_iter().enumerate() {
+            if i > 0 {
+                out.push(sep.clone());
+            }
+            out.push(p);
         }
-        out.push(p);
+        Doc::Concat(out)
     }
-    Doc::Concat(out)
+
+    /// `broken` when the enclosing group breaks, `flat` when it stays on one
+    /// line.
+    pub fn if_break(broken: Doc, flat: Doc) -> Doc {
+        Doc::IfBreak(Box::new(broken), Box::new(flat))
+    }
+
+    /// This document as a breakable group.
+    pub fn group(self) -> Doc {
+        Doc::Group(Box::new(self))
+    }
+
+    /// This document with every break inside indented by one level.
+    pub fn indent(self) -> Doc {
+        Doc::Indent(Box::new(self))
+    }
+
+    /// This document with every break resolved flat, so the renderer can never
+    /// put a newline inside it.
+    ///
+    /// A [`Doc::Group`] only *prefers* one line; the width decides. That is the
+    /// wrong contract for a document that is part of a token rather than part
+    /// of the layout — the `${…}` hole of a string literal, where a break the
+    /// renderer chose lands between the quotes and rewrites the literal.
+    /// Resolving the breaks here rather than at render time means the
+    /// flattened document carries none: nothing downstream has a decision left
+    /// to take, and the fitting scan measures it as the text it is.
+    pub fn flattened(self) -> Doc {
+        match self {
+            Doc::Nil | Doc::Text(_) | Doc::Verbatim(_) => self,
+            // A hard line is forced against the *layout*; inside a token there
+            // is no layout to force. A space keeps the two sides apart, which
+            // is all the break was carrying.
+            Doc::Line | Doc::HardLine => Doc::Text(" ".to_string()),
+            Doc::SoftLine => Doc::Nil,
+            Doc::Concat(parts) => Doc::Concat(parts.into_iter().map(Doc::flattened).collect()),
+            Doc::Group(inner) | Doc::Indent(inner) => inner.flattened(),
+            Doc::IfBreak(_, when_flat) => when_flat.flattened(),
+        }
+    }
+
+    /// The first character the document prints when laid out flat, or `None`
+    /// when it prints nothing before its first break.
+    ///
+    /// A prefix operator asks it of its operand: two operator characters that
+    /// meet lex as one longer token (`-` then `-x` reads `--x`).
+    pub fn first_char(&self) -> Option<char> {
+        let mut pending: Vec<&Doc> = vec![self];
+        while let Some(d) = pending.pop() {
+            match d {
+                Doc::Nil => {}
+                Doc::Text(s) | Doc::Verbatim(s) => {
+                    if let Some(c) = s.chars().next() {
+                        return Some(c);
+                    }
+                }
+                Doc::Line | Doc::SoftLine | Doc::HardLine => return None,
+                Doc::Concat(parts) => pending.extend(parts.iter().rev()),
+                Doc::Group(inner) | Doc::Indent(inner) => pending.push(inner),
+                Doc::IfBreak(_, when_flat) => pending.push(when_flat),
+            }
+        }
+        None
+    }
 }
 
 #[cfg(test)]
@@ -113,7 +137,10 @@ mod tests {
 
     #[test]
     fn test_join_inserts_separator_between_pairs() {
-        let d = join(vec![text("a"), text("b"), text("c")], text(", "));
+        let d = Doc::join(
+            vec![Doc::text("a"), Doc::text("b"), Doc::text("c")],
+            Doc::text(", "),
+        );
         assert_eq!(
             d,
             Doc::Concat(vec![
@@ -127,8 +154,44 @@ mod tests {
     }
 
     #[test]
+    fn test_first_char_sees_through_wrappers_and_empty_text() {
+        let d = Doc::concat(vec![Doc::Nil, Doc::text(""), Doc::text("-x").indent()]).group();
+        assert_eq!(d.first_char(), Some('-'));
+    }
+
+    #[test]
+    fn test_first_char_stops_at_a_break() {
+        assert_eq!(
+            Doc::concat(vec![Doc::SoftLine, Doc::text("x")]).first_char(),
+            None
+        );
+        assert_eq!(Doc::Nil.first_char(), None);
+    }
+
+    #[test]
     fn test_join_empty_is_empty_concat() {
-        let d = join(vec![], text(","));
+        let d = Doc::join(vec![], Doc::text(","));
         assert_eq!(d, Doc::Concat(vec![]));
+    }
+
+    #[test]
+    fn test_flattened_resolves_breaks_and_unwraps_groups() {
+        let d = Doc::concat(vec![
+            Doc::text("a"),
+            Doc::Line,
+            Doc::SoftLine,
+            Doc::text("b").indent().group(),
+            Doc::if_break(Doc::text("!"), Doc::text("?")),
+        ]);
+        assert_eq!(
+            d.flattened(),
+            Doc::Concat(vec![
+                Doc::Text("a".into()),
+                Doc::Text(" ".into()),
+                Doc::Nil,
+                Doc::Text("b".into()),
+                Doc::Text("?".into()),
+            ])
+        );
     }
 }

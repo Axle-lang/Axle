@@ -2,7 +2,7 @@
 //!
 //! Each submodule owns one slice of the language taxonomy: [`decls`]
 //! (top-level items + class members), [`stmts`] (statement forms),
-//! [`exprs`] (expressions), [`types`] (type syntax). They share the
+//! [`exprs`] (expressions), [`decls::types`] (type syntax). They share the
 //! [`LowerCtx`] carrier (config + source + the comment cursor) and the
 //! sequencing helpers below, which interleave recovered comments and
 //! source-faithful blank lines between sibling nodes.
@@ -11,31 +11,23 @@
 //! freshly-scanned [`Trivia`]. Exit invariant: a [`Doc`] whose every
 //! comment has been drained from the cursor exactly once.
 
-mod align;
-mod braces;
 pub mod decls;
 pub mod exprs;
-mod punct;
-mod sequence;
+mod layout;
 pub mod stmts;
-mod uses;
-mod verbatim;
 
-pub(crate) use align::run_column;
-pub use punct::{
-    authored_layout, braced_list, bracketed_list, filled, filled_list, punctuated, punctuated_kept,
-    punctuated_with, Layout,
-};
-pub(crate) use sequence::{flat_width, lower_seq, lower_seq_spaced, Separation};
-pub mod types;
+pub use layout::{authored_layout, Layout};
+pub(crate) use layout::{lower_seq, lower_seq_spaced, run_column, Separation};
 
+use std::cell::Cell;
 use std::collections::HashMap;
 
 use axle_ast::{Block, Program};
 
 use crate::comments::Trivia;
 use crate::config::FmtConfig;
-use crate::doc::{concat, indent, text, Doc};
+use crate::doc::Doc;
+use decls::uses::SortedRuns;
 
 /// What a sequence's entries are, which decides whether documentation above
 /// an entry earns a blank line of its own.
@@ -77,7 +69,7 @@ pub struct LowerCtx<'a> {
     /// before it runs: whether a node will fit on one line, which decides
     /// where its trailing comment goes — and a fit measured at column zero
     /// for a node that lands eight columns in is a wrong answer with nothing
-    /// to catch it (see [`flat_width`]).
+    /// to catch it (see [`Doc::flat_width`]).
     pub indent_cols: usize,
     /// The node being lowered sits inside a `${…}` hole of a string literal.
     ///
@@ -87,9 +79,32 @@ pub struct LowerCtx<'a> {
     /// *author* left is not a layout they chose — it is whatever the bytes of
     /// the literal happen to hold.
     pub in_interpolation: bool,
+    /// The first source slice the lowering had to emit verbatim and could not
+    /// read. Written only by [`LowerCtx::note_unusable_span`] (the verbatim
+    /// emitters, which hold a shared context), read once by the driver after
+    /// the lowering: a document built around a missing slice is not output.
+    pub span_fault: Cell<Option<UnusableSpan>>,
+}
+
+/// A source range the lowering was asked to copy verbatim and that does not
+/// address the source: inverted, past the end, or inside a character.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct UnusableSpan {
+    /// First byte of the range.
+    pub start: u32,
+    /// One past the last byte of the range.
+    pub end: u32,
 }
 
 impl LowerCtx<'_> {
+    /// Record that `start..end` could not be sliced. The first one wins: it is
+    /// the nearest to the cause, and later ones are its consequences.
+    pub(crate) fn note_unusable_span(&self, start: u32, end: u32) {
+        if self.span_fault.get().is_none() {
+            self.span_fault.set(Some(UnusableSpan { start, end }));
+        }
+    }
+
     /// Lower the body of a braced construct, one indent level deeper.
     ///
     /// Depth is state rather than a parameter because what needs it is far
@@ -112,13 +127,13 @@ pub fn lower_program(cx: &mut LowerCtx, program: &Program) -> Doc {
     // Grouped first: an `extern "<abi>" from "<lib>" { … }` block reaches
     // the AST desugared into one declaration per member, and the library
     // it named has no other spelling. See [`decls::extern_block`].
-    let mut items = decls::extern_block::group(&program.declarations, cx.src);
+    let mut items = decls::extern_block::group(program);
     let extents: Vec<(u32, u32)> = items
         .iter()
         .map(|item| (item.span().start(), item.span().end()))
         .collect();
     cx.trivia.discard_regions_inside(&extents);
-    let sorted = uses::sort_runs(&mut items, cx);
+    let sorted = SortedRuns::from_sorting(&mut items, cx);
     let cfg = cx.cfg;
     lower_seq_spaced(
         cx,
@@ -151,7 +166,7 @@ fn top_item_doc(cx: &mut LowerCtx, item: &decls::extern_block::TopItem) -> Doc {
 /// from the cursor (the slice already contains them) so they are not re-emitted
 /// before the following item.
 fn verbatim_item(cx: &mut LowerCtx, extent: axle_ast::Span) -> Doc {
-    let doc = verbatim::verbatim_lines(cx, extent.start(), extent.end());
+    let doc = layout::verbatim::verbatim_lines(cx, extent.start(), extent.end());
     let _ = cx.trivia.take_before(extent.end());
     doc
 }
@@ -172,21 +187,20 @@ pub fn lower_block(cx: &mut LowerCtx, block: &Block) -> Doc {
     });
     if let Doc::Concat(parts) = &inner {
         if parts.is_empty() {
-            return text("{}");
+            return Doc::text("{}");
         }
     }
-    concat(vec![
-        text("{"),
-        indent(concat(vec![Doc::HardLine, inner])),
+    Doc::concat(vec![
+        Doc::text("{"),
+        Doc::concat(vec![Doc::HardLine, inner]).indent(),
         Doc::HardLine,
-        text("}"),
+        Doc::text("}"),
     ])
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::doc::layout;
 
     fn fmt(src: &str) -> String {
         let cfg = FmtConfig::default();
@@ -199,8 +213,9 @@ mod tests {
             decl_field_cols: HashMap::new(),
             indent_cols: 0,
             in_interpolation: false,
+            span_fault: Cell::new(None),
         };
-        layout(&lower_program(&mut cx, &program), &cfg)
+        lower_program(&mut cx, &program).render(&cfg)
     }
 
     #[test]

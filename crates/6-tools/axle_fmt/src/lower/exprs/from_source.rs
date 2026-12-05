@@ -14,8 +14,8 @@
 
 use axle_ast::Expression;
 
-use crate::doc::{text, Doc};
-use crate::lower::verbatim::verbatim_expr;
+use crate::doc::Doc;
+use crate::lower::layout::verbatim::{slice_doc, verbatim_expr};
 use crate::lower::LowerCtx;
 
 /// Emit an integer literal exactly as written — preserving the `0x` / `0b`
@@ -26,8 +26,8 @@ use crate::lower::LowerCtx;
 pub(super) fn int_lit(cx: &LowerCtx, e: &Expression, n: i128) -> Doc {
     let (s, t) = (e.span.start() as usize, e.span.end() as usize);
     match cx.src.get(s..t) {
-        Some(raw) if is_int_literal_text(raw) => text(raw.to_string()),
-        _ => text(n.to_string()),
+        Some(raw) if is_int_literal_text(raw) => Doc::text(raw.to_string()),
+        _ => Doc::text(n.to_string()),
     }
 }
 
@@ -40,8 +40,8 @@ pub(super) fn int_lit(cx: &LowerCtx, e: &Expression, n: i128) -> Doc {
 pub(super) fn float_lit(cx: &LowerCtx, e: &Expression, n: f64) -> Doc {
     let (s, t) = (e.span.start() as usize, e.span.end() as usize);
     match cx.src.get(s..t) {
-        Some(raw) if is_float_literal_text(raw) => text(raw.to_string()),
-        _ => text(super::atoms::float_to_text(n)),
+        Some(raw) if is_float_literal_text(raw) => Doc::text(raw.to_string()),
+        _ => Doc::text(super::atoms::float_to_text(n)),
     }
 }
 
@@ -92,7 +92,7 @@ pub(super) fn array_repeat_doc(cx: &LowerCtx, e: &Expression) -> Doc {
         }
     }
     match cx.src.get(start..end) {
-        Some(slice) => text(slice.trim().to_string()),
+        Some(slice) => slice_doc(slice.trim()),
         None => verbatim_expr(cx, e),
     }
 }

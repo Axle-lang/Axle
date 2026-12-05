@@ -1,27 +1,22 @@
-//! Leaf-expression helpers: operator precedence, operator spellings, and
-//! literal re-quoting.
+//! Leaf-expression helpers: the expression-kind precedence table and literal
+//! re-quoting.
 //!
-//! The precedence table mirrors the parser's binding powers so the
+//! Operator binding powers and spellings live on `axle_ast`'s operator types;
+//! this table maps every [`ExpressionKind`] onto the same scale so the
 //! dispatcher can reconstruct exactly the parentheses the surface grammar
 //! needs — parentheses are not stored on the AST, so this table is the
 //! correctness anchor for round-tripping.
 //!
 //! The escaping helpers turn an AST literal (whose payload is already
-//! unescaped) back into a source-legal token.
+//! unescaped) back into a source-legal token; the encoding itself is the
+//! lexer's, the inverse of its decoder.
 
-use axle_ast::{BinaryOp, ExpressionKind, UnaryOp};
+use axle_ast::{ExpressionKind, MEMBER_BINDING_POWER, PREFIX_BINDING_POWER};
+use axle_lexer::{escape_body, escape_string_body};
 
 /// Precedence of an atom or a tightly-binding postfix chain — above every
 /// operator, so atoms never take parentheses.
 pub(crate) const ATOM_PREC: u8 = 100;
-
-/// Precedence of a prefix operator and of the word-prefixed verbs (`spawn`,
-/// `await`, `share`, …): the operand binds tighter than any binary operator.
-pub(crate) const PREFIX_PREC: u8 = 27;
-
-/// Precedence of a member access, a call and an index: the postfix chain that
-/// binds tighter than any prefix operator.
-pub(crate) const MEMBER_PREC: u8 = 29;
 
 /// Precedence of an expression's outermost operator, mirroring the
 /// parser's binding powers.
@@ -35,7 +30,7 @@ pub(crate) fn expr_prec(kind: &ExpressionKind) -> u8 {
         ExpressionKind::Assignment { .. } | ExpressionKind::CompoundAssignment { .. } => 2,
         ExpressionKind::CatchExpr { .. } => 3,
         ExpressionKind::Ternary { .. } => 4,
-        ExpressionKind::Binary { op, .. } => bin_prec(op),
+        ExpressionKind::Binary { op, .. } => op.binding_power(),
         ExpressionKind::TypeCheck { .. } => 17,
         ExpressionKind::Cast { .. } => 25,
         ExpressionKind::Unary { .. }
@@ -52,7 +47,7 @@ pub(crate) fn expr_prec(kind: &ExpressionKind) -> u8 {
         | ExpressionKind::PreDecrement(_)
         | ExpressionKind::Spawn(_)
         | ExpressionKind::Await(_)
-        | ExpressionKind::AwaitAll(_) => PREFIX_PREC,
+        | ExpressionKind::AwaitAll(_) => PREFIX_BINDING_POWER,
         ExpressionKind::PostIncrement(_) | ExpressionKind::PostDecrement(_) => 28,
         ExpressionKind::FunctionCall { .. }
         | ExpressionKind::MethodCall { .. }
@@ -61,7 +56,7 @@ pub(crate) fn expr_prec(kind: &ExpressionKind) -> u8 {
         | ExpressionKind::SafeFieldAccess { .. }
         | ExpressionKind::TupleAccess { .. }
         | ExpressionKind::IndexAccess { .. }
-        | ExpressionKind::ScopedPath { .. } => MEMBER_PREC,
+        | ExpressionKind::ScopedPath { .. } => MEMBER_BINDING_POWER,
         ExpressionKind::IntLiteral(_)
         | ExpressionKind::FloatLiteral(_)
         | ExpressionKind::StringLiteral(_)
@@ -93,63 +88,6 @@ pub(crate) fn expr_prec(kind: &ExpressionKind) -> u8 {
     }
 }
 
-/// Left binding power of a binary operator.
-pub(crate) fn bin_prec(op: &BinaryOp) -> u8 {
-    match op {
-        BinaryOp::NullCoalesce => 4,
-        BinaryOp::Or => 5,
-        BinaryOp::And => 7,
-        BinaryOp::BitOr => 9,
-        BinaryOp::BitXor => 11,
-        BinaryOp::BitAnd => 13,
-        BinaryOp::Eq | BinaryOp::NotEq | BinaryOp::StrictEq | BinaryOp::StrictNotEq => 15,
-        BinaryOp::Less | BinaryOp::LessEq | BinaryOp::Greater | BinaryOp::GreaterEq => 17,
-        BinaryOp::ShiftLeft | BinaryOp::ShiftRight | BinaryOp::UShiftRight => 19,
-        BinaryOp::Range | BinaryOp::RangeInclusive => 19,
-        BinaryOp::Add | BinaryOp::Sub => 21,
-        BinaryOp::Mul | BinaryOp::Div | BinaryOp::Mod => 23,
-    }
-}
-
-/// Surface symbol for a binary operator.
-pub(crate) fn bin_sym(op: &BinaryOp) -> &'static str {
-    match op {
-        BinaryOp::Add => "+",
-        BinaryOp::Sub => "-",
-        BinaryOp::Mul => "*",
-        BinaryOp::Div => "/",
-        BinaryOp::Mod => "%",
-        BinaryOp::Eq => "==",
-        BinaryOp::NotEq => "!=",
-        BinaryOp::StrictEq => "===",
-        BinaryOp::StrictNotEq => "!==",
-        BinaryOp::Less => "<",
-        BinaryOp::LessEq => "<=",
-        BinaryOp::Greater => ">",
-        BinaryOp::GreaterEq => ">=",
-        BinaryOp::And => "&&",
-        BinaryOp::Or => "||",
-        BinaryOp::BitAnd => "&",
-        BinaryOp::BitOr => "|",
-        BinaryOp::BitXor => "^",
-        BinaryOp::ShiftLeft => "<<",
-        BinaryOp::ShiftRight => ">>",
-        BinaryOp::UShiftRight => ">>>",
-        BinaryOp::Range => "..",
-        BinaryOp::RangeInclusive => "..=",
-        BinaryOp::NullCoalesce => "??",
-    }
-}
-
-/// Surface symbol for a unary operator.
-pub(crate) fn unary_sym(op: &UnaryOp) -> &'static str {
-    match op {
-        UnaryOp::Negate => "-",
-        UnaryOp::LogicalNot => "!",
-        UnaryOp::BitNot => "~",
-    }
-}
-
 /// Render a float so it always re-parses as a float (a value with no
 /// fractional or exponent part gains a `.0`).
 pub(crate) fn float_to_text(n: f64) -> String {
@@ -166,7 +104,7 @@ pub(crate) fn float_to_text(n: f64) -> String {
 pub(crate) fn escape_string(s: &str) -> String {
     let mut out = String::with_capacity(s.len() + 2);
     out.push('"');
-    out.push_str(&escape_body(s, '"'));
+    out.push_str(&escape_string_body(s));
     out.push('"');
     out
 }
@@ -179,27 +117,7 @@ pub(crate) fn escape_char(c: char) -> String {
 /// Escape the body of a string-interpolation literal segment (the same
 /// rules as a plain string, kept inside the surrounding quotes).
 pub(crate) fn escape_in_interp(s: &str) -> String {
-    escape_body(s, '"')
-}
-
-/// Escape backslashes, the active `quote`, and the common control
-/// characters into source-legal escape sequences.
-fn escape_body(s: &str, quote: char) -> String {
-    let mut out = String::with_capacity(s.len());
-    for c in s.chars() {
-        match c {
-            '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"),
-            '\t' => out.push_str("\\t"),
-            '\r' => out.push_str("\\r"),
-            c if c == quote => {
-                out.push('\\');
-                out.push(c);
-            }
-            c => out.push(c),
-        }
-    }
-    out
+    escape_string_body(s)
 }
 
 #[cfg(test)]
@@ -218,7 +136,20 @@ mod tests {
     }
 
     #[test]
-    fn test_bin_prec_orders_mul_above_add() {
-        assert!(bin_prec(&BinaryOp::Mul) > bin_prec(&BinaryOp::Add));
+    fn test_escape_string_spells_a_nul_as_backslash_zero() {
+        assert_eq!(escape_string("a\0b"), "\"a\\0b\"");
+    }
+
+    #[test]
+    fn test_escape_char_escapes_the_single_quote_only() {
+        assert_eq!(escape_char('\''), "'\\''");
+        assert_eq!(escape_char('"'), "'\"'");
+    }
+
+    #[test]
+    fn test_expr_prec_places_a_prefix_verb_above_every_binary_operator() {
+        let verb = ExpressionKind::NullLiteral;
+        assert_eq!(expr_prec(&verb), ATOM_PREC);
+        assert!(PREFIX_BINDING_POWER > axle_ast::BinaryOp::Mul.binding_power());
     }
 }

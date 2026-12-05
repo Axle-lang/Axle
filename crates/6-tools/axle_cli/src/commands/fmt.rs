@@ -15,7 +15,10 @@ use std::path::{Path, PathBuf};
 use colored::*;
 
 use axle_cli::errors;
-use axle_fmt::{config_for_project, line_diff, render_plain, DiffLineKind, FmtConfig, FmtError};
+use axle_fmt::{
+    config_for_file, format_checked, line_diff, render_plain, DiffLineKind, FmtConfig, FmtError,
+    FormatBudget, Outcome, Refusal,
+};
 use axle_project::layout::AXLE_EXT;
 
 /// Schema of the `--json` report; bumped when its shape changes, so an
@@ -120,18 +123,16 @@ pub(crate) fn fmt_command(files: Vec<PathBuf>, mode: FmtMode) -> Result<(), Stri
                 continue;
             }
         };
-        match axle_fmt::format_source(&source, &cfg) {
-            Ok(formatted) if formatted == source => {
+        match format_checked(&source, &cfg, &FormatBudget::default()) {
+            Outcome::Unchanged => {
                 report.push(FmtFileReport::formatted(&path));
             }
-            Ok(formatted) => {
+            Outcome::Changed(done) => {
+                let formatted = done.text;
                 match mode {
                     FmtMode::Write => {
-                        if let Err(e) = fs::write(&path, &formatted) {
-                            eprintln!(
-                                "{}",
-                                format!("error: cannot write {}: {}", path.display(), e).red()
-                            );
+                        if let Err(message) = write_verified(&path, &formatted, &cfg) {
+                            eprintln!("{}", format!("error: {message}").red());
                             had_error = true;
                         } else {
                             println!("{}", format!("formatted {}", path.display()).green());
@@ -151,8 +152,18 @@ pub(crate) fn fmt_command(files: Vec<PathBuf>, mode: FmtMode) -> Result<(), Stri
                     &formatted,
                 ));
             }
-            Err(errs) => {
+            Outcome::Refused(Refusal::Source(errs)) => {
                 report_errors(&path, &source, &errs);
+                had_error = true;
+                report.push(FmtFileReport::error(&path));
+            }
+            Outcome::Refused(refusal) => {
+                // The file stays as it was: a formatter that cannot prove it kept the
+                // program must say so rather than hand back a different one.
+                eprintln!(
+                    "{}",
+                    format!("error: {}: not formatted, {refusal}", path.display()).red()
+                );
                 had_error = true;
                 report.push(FmtFileReport::error(&path));
             }
@@ -267,6 +278,41 @@ fn print_json(report: &[FmtFileReport]) -> Result<(), String> {
     Ok(())
 }
 
+/// What is appended to a file's name while its formatted text is staged
+/// beside it.
+const STAGING_SUFFIX: &str = ".axle-fmt.tmp";
+
+/// Replace `path` by `formatted`, only when the formatter's own output is
+/// itself a program, and without a moment in which the file is half written.
+///
+/// The text is lexed and parsed again before anything is touched: a rewrite the
+/// parser cannot read back is a formatter defect, and the user's file must not
+/// be what pays for it. The write goes to a sibling and is renamed over the
+/// original, so an interrupted run leaves the old file or the new one, never a
+/// truncated one.
+fn write_verified(path: &Path, formatted: &str, cfg: &FmtConfig) -> Result<(), String> {
+    if axle_fmt::format_source(formatted, cfg).is_err() {
+        return Err(format!(
+            "refusing to rewrite {}: the formatted text does not parse back, so the file is left as it was",
+            path.display()
+        ));
+    }
+    let mut staging_name = path.file_name().unwrap_or_default().to_os_string();
+    staging_name.push(STAGING_SUFFIX);
+    let staging = path.with_file_name(staging_name);
+    let cannot_write = |e: std::io::Error| format!("cannot write {}: {e}", path.display());
+
+    fs::write(&staging, formatted).map_err(cannot_write)?;
+    let swapped = fs::metadata(path)
+        .and_then(|original| fs::set_permissions(&staging, original.permissions()))
+        .and_then(|()| fs::rename(&staging, path));
+    if let Err(e) = swapped {
+        let _ = fs::remove_file(&staging);
+        return Err(cannot_write(e));
+    }
+    Ok(())
+}
+
 /// Print a file's would-be change as a coloured line diff.
 fn print_diff(path: &Path, before: &str, after: &str) {
     println!("{}", format!("--- {}", path.display()).bold());
@@ -280,11 +326,11 @@ fn print_diff(path: &Path, before: &str, after: &str) {
 }
 
 /// Resolve the formatter config for `path` from its owning project — the
-/// one conversion every driver shares, so two drivers cannot disagree
-/// about what "formatted" means. An unknown `[fmt]` spelling surfaces
-/// here as the manifest error it is.
+/// one door every driver shares, so two drivers cannot disagree about what
+/// "formatted" means. A malformed manifest or an out-of-range `[fmt]` value
+/// is refused here; it never falls back to the defaults.
 fn config_for(path: &Path) -> Result<FmtConfig, String> {
-    config_for_project(&axle_project::discover(path))
+    config_for_file(path).map_err(|e| e.to_string())
 }
 
 /// Expand the requested paths into a flat list of `.axle` files: a
@@ -316,7 +362,15 @@ fn walk_dir(dir: &Path, out: &mut Vec<PathBuf>) {
     };
     for entry in entries.flatten() {
         let path = entry.path();
-        if path.is_dir() {
+        let Ok(kind) = entry.file_type() else {
+            continue;
+        };
+        // A symbolic link is never followed: a link back into the tree would
+        // make the walk endless, and its target is formatted where it lives.
+        if kind.is_symlink() {
+            continue;
+        }
+        if kind.is_dir() {
             if is_skipped_dir(&path) {
                 continue;
             }
@@ -352,5 +406,95 @@ fn report_errors(path: &Path, source: &str, errs: &[FmtError]) {
     }
     if !parse.is_empty() {
         errors::print_parse_errors(&display, source, &parse);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::process;
+
+    use super::*;
+
+    fn scratch_file(tag: &str, contents: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("axle_fmt_cmd_{tag}_{}", process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).expect("scratch dir");
+        let file = dir.join("a.axle");
+        fs::write(&file, contents).expect("scratch file");
+        file
+    }
+
+    #[test]
+    fn test_write_verified_replaces_the_file_and_leaves_no_staging_file() {
+        let file = scratch_file("replaces", "fn main() : i32 { return 0; }\n");
+        let formatted = "fn main() : i32 {\n    return 1;\n}\n";
+
+        write_verified(&file, formatted, &FmtConfig::default()).expect("a valid rewrite");
+
+        assert_eq!(fs::read_to_string(&file).unwrap(), formatted);
+        let staged: Vec<_> = fs::read_dir(file.parent().unwrap())
+            .unwrap()
+            .flatten()
+            .filter(|e| e.file_name().to_string_lossy().ends_with(STAGING_SUFFIX))
+            .collect();
+        assert!(staged.is_empty(), "the staging file is renamed away");
+    }
+
+    /// A project whose `[fmt]` table misspells a key, with an unformatted source in it.
+    fn project_with_misspelt_fmt_key(tag: &str, source: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("axle_fmt_cmd_{tag}_{}", process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("src")).expect("scratch project");
+        fs::write(
+            dir.join("axle.toml"),
+            "[package]
+name = \"p\"
+version = \"0.1.0\"
+
+[fmt]
+max_line_wdith = 80
+",
+        )
+        .expect("manifest");
+        let file = dir.join("src").join("main.axle");
+        fs::write(&file, source).expect("source");
+        file
+    }
+
+    #[test]
+    fn test_config_for_refuses_a_misspelt_fmt_key_instead_of_using_defaults() {
+        let file = project_with_misspelt_fmt_key(
+            "config",
+            "fn   main( ) : i32 { return 0; }
+",
+        );
+
+        let refusal = config_for(&file).expect_err("a malformed [fmt] table is refused");
+
+        assert!(refusal.contains("max_line_wdith"), "{refusal}");
+    }
+
+    #[test]
+    fn test_fmt_command_leaves_the_file_alone_under_a_malformed_manifest() {
+        let original = "fn   main( ) : i32 { return 0; }
+";
+        let file = project_with_misspelt_fmt_key("untouched", original);
+
+        let outcome = fmt_command(vec![file.clone()], FmtMode::Write);
+
+        assert!(outcome.is_err(), "the run fails");
+        assert_eq!(fs::read_to_string(&file).unwrap(), original);
+    }
+
+    #[test]
+    fn test_write_verified_refuses_text_that_does_not_parse_back() {
+        let original = "fn main() : i32 { return 0; }\n";
+        let file = scratch_file("refuses", original);
+
+        let refusal = write_verified(&file, "fn main( {", &FmtConfig::default())
+            .expect_err("unparseable output is refused");
+
+        assert!(refusal.contains("does not parse back"), "{refusal}");
+        assert_eq!(fs::read_to_string(&file).unwrap(), original);
     }
 }

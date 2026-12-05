@@ -35,9 +35,9 @@ pub(crate) enum CliEmitKind {
     Asm,
     /// Native object file (`.o` / `.obj`), pre-link.
     Object,
-    /// HIR debug dump (provisional `{:#?}` until a real pretty-printer lands).
+    /// HIR debug dump, the `{:#?}` rendering.
     Hir,
-    /// AST debug dump (provisional `{:#?}` — same shape as `hir`).
+    /// AST debug dump, the `{:#?}` rendering — the same shape as `hir`.
     Ast,
     /// A C header (`.h`) declaring this program's `extern "C"` exports.
     Header,

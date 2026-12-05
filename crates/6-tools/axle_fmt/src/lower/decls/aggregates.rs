@@ -11,14 +11,15 @@ use axle_ast::{
     AxleType, ClassDecl, ClassMember, EnumDecl, ExceptionDecl, Span, StructDecl, WhenBlock,
 };
 
+use super::head::{DeclHead, HeadKeyword};
 use super::member_span::{enum_item_start, member_start, struct_item_start};
 use super::members::{
     enum_item_doc, member_doc, populate_decl_field_cols_class, populate_decl_field_cols_struct,
     struct_item_doc, EnumItem, StructItem,
 };
-use crate::doc::{concat, text, Doc};
-use crate::lower::braces::braced;
-use crate::lower::types::{generic_params, type_str};
+use crate::doc::Doc;
+use crate::lower::decls::types::{bound_list, TypeList};
+use crate::lower::layout::braces::braced;
 use crate::lower::{lower_seq, lower_seq_spaced, LowerCtx, Separation, SeqLevel};
 
 /// Lower a `class` and its members.
@@ -50,7 +51,7 @@ pub fn class_doc(cx: &mut LowerCtx, c: &ClassDecl, body_end: u32) -> Doc {
             }
             parts.push(when_doc(cx, w, end));
         }
-        concat(parts)
+        Doc::concat(parts)
     });
     braced(cx, head, inner)
 }
@@ -89,10 +90,17 @@ pub fn exception_doc(cx: &mut LowerCtx, e: &ExceptionDecl, body_end: u32) -> Doc
 /// base stays implicit — the parser injects it where the source wrote no
 /// `extends`, and printing it would add a clause the author did not.
 fn exception_head(e: &ExceptionDecl) -> Doc {
-    let mut s = format!("exception {}{}", e.name, generic_params(&e.generic_params));
-    let written_base = e.base.as_ref().filter(|base| !is_plain_exception(base));
-    s.push_str(&supertype_clause(written_base, &e.traits));
-    text(s)
+    let traits = e.traits.spellings();
+    DeclHead {
+        marker: None,
+        keyword: HeadKeyword::Exception,
+        name: &e.name,
+        generics: &e.generic_params,
+        representation: None,
+        extends: e.base.as_ref().filter(|base| !is_plain_exception(base)),
+        implemented: &traits,
+    }
+    .render()
 }
 
 /// A `when T : A + B { … }` conditional-method group.
@@ -102,7 +110,11 @@ fn exception_head(e: &ExceptionDecl) -> Doc {
 /// they are conditional: printed as ordinary members — or, as it was, not
 /// printed at all — the class means something else.
 fn when_doc(cx: &mut LowerCtx, w: &WhenBlock, end_pos: u32) -> Doc {
-    let head = text(format!("when {} : {}", w.type_param, w.bounds.join(" + ")));
+    let head = Doc::text(format!(
+        "when {} : {}",
+        w.type_param,
+        bound_list(w.bound_list())
+    ));
     let items: Vec<StructItem> = w.methods.iter().map(StructItem::Method).collect();
     let inner = cx.indented(|cx| {
         lower_seq(
@@ -127,19 +139,16 @@ pub fn struct_doc(cx: &mut LowerCtx, s: &StructDecl, body_end: u32) -> Doc {
     for m in &s.methods {
         items.push(StructItem::Method(m));
     }
-    // The `extern "C"` marker is part of the declaration, not decoration:
-    // it says the layout belongs to the other side of an ABI boundary.
-    // Printing the struct without it would hand back a source that
-    // compiles and describes different memory.
-    let head = text(format!(
-        "{}struct {}{}{}",
-        s.extern_abi
-            .map(|abi| format!("extern \"{}\" ", abi.spelling()))
-            .unwrap_or_default(),
-        s.name,
-        generic_params(&s.generic_params),
-        supertype_suffix(&s.implements)
-    ));
+    let head = DeclHead {
+        marker: s.extern_abi,
+        keyword: HeadKeyword::Struct,
+        name: &s.name,
+        generics: &s.generic_params,
+        representation: None,
+        extends: None,
+        implemented: &s.implements,
+    }
+    .render();
     let inner = cx.indented(|cx| {
         lower_seq_spaced(
             cx,
@@ -164,13 +173,16 @@ pub fn struct_doc(cx: &mut LowerCtx, s: &StructDecl, body_end: u32) -> Doc {
 /// representation after `as`, then any trait names after `:`:
 /// `enum Flags as i32 : Serialize`.
 pub fn enum_doc(cx: &mut LowerCtx, e: &EnumDecl, body_end: u32) -> Doc {
-    let representation = e
-        .backing
-        .as_ref()
-        .map(|ty| format!(" as {}", type_str(ty)))
-        .unwrap_or_default();
-    let traits = implemented_list(&e.implements);
-    let head = text(format!("enum {}{representation}{traits}", e.name));
+    let head = DeclHead {
+        marker: None,
+        keyword: HeadKeyword::Enum,
+        name: &e.name,
+        generics: &[],
+        representation: e.backing.as_ref(),
+        extends: None,
+        implemented: &e.implements,
+    }
+    .render();
     let mut items: Vec<EnumItem> = e.variants.iter().map(EnumItem::Variant).collect();
     items.extend(e.written_methods().map(EnumItem::Method));
     let inner = cx.indented(|cx| {
@@ -195,41 +207,17 @@ pub fn enum_doc(cx: &mut LowerCtx, e: &EnumDecl, body_end: u32) -> Doc {
 
 /// The `class Name extends Base : TraitA, TraitB` head.
 fn class_head(c: &ClassDecl) -> Doc {
-    let keyword = "class ".to_string();
-    // The `extern "C"` marker says the layout belongs to the other side of an
-    // ABI boundary, so nothing may reorder its fields. Printed without it, the
-    // class re-parses as one the compiler is free to rearrange, and the two
-    // sides of the boundary describe different memory.
-    let marker = c
-        .extern_abi
-        .map(|abi| format!("extern \"{}\" ", abi.spelling()))
-        .unwrap_or_default();
-    let mut s = format!(
-        "{}{}{}{}",
-        marker,
-        keyword,
-        c.name,
-        generic_params(&c.generic_params)
-    );
-    s.push_str(&supertype_clause(c.base_class.as_ref(), &c.traits));
-    text(s)
-}
-
-/// ` extends Base : TraitA, TraitB`, each part only when it has an entry.
-fn supertype_clause(base: Option<&AxleType>, traits: &[AxleType]) -> String {
-    let extends = base
-        .map(|base| format!(" extends {}", type_str(base)))
-        .unwrap_or_default();
-    let names: Vec<String> = traits.iter().map(type_str).collect();
-    format!("{extends}{}", implemented_list(&names))
-}
-
-/// ` : TraitA, TraitB`, or nothing for an empty list.
-fn implemented_list(names: &[String]) -> String {
-    match names.is_empty() {
-        true => String::new(),
-        false => format!(" : {}", names.join(", ")),
+    let traits = c.traits.spellings();
+    DeclHead {
+        marker: c.extern_abi,
+        keyword: HeadKeyword::Class,
+        name: &c.name,
+        generics: &c.generic_params,
+        representation: None,
+        extends: c.base_class.as_ref(),
+        implemented: &traits,
     }
+    .render()
 }
 
 /// A zero-width span carrying only a position (the sequencer needs a
@@ -243,13 +231,4 @@ fn zero(pos: u32) -> Span {
 fn is_plain_exception(base: &AxleType) -> bool {
     matches!(base, AxleType::Named { name, generic_args, .. }
         if name == "Exception" && generic_args.is_empty())
-}
-
-/// ` : A, B` supertype clause for a non-empty list, else nothing.
-fn supertype_suffix(impls: &[String]) -> String {
-    if impls.is_empty() {
-        String::new()
-    } else {
-        format!(" : {}", impls.join(", "))
-    }
 }

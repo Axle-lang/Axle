@@ -9,7 +9,7 @@
 //!
 //! Each [`Doc::Group`] is laid out flat when its flattened width (plus
 //! the text that follows on the same line) fits the remaining columns,
-//! and broken otherwise. The lookahead is [`fits`]: it scans the group
+//! and broken otherwise. The lookahead is `Doc::fits`: it scans the group
 //! flat and then the continuation in its own mode, stopping at the first
 //! break that ends the current line.
 
@@ -29,68 +29,146 @@ enum Mode {
 /// mode it inherits, and the document to emit.
 type Cmd<'a> = (usize, Mode, &'a Doc);
 
-/// Render `doc` to a string under `cfg`.
-pub fn layout(doc: &Doc, cfg: &FmtConfig) -> String {
-    let width = cfg.max_line_width as i64;
-    let iw = cfg.indent_width.max(1);
-    let mut out = String::new();
-    let mut col: i64 = 0;
-    let mut line: usize = 0;
-    let mut keeps_trailing: HashSet<usize> = HashSet::new();
-    let mut stack: Vec<Cmd> = vec![(0, Mode::Break, doc)];
+impl Doc {
+    /// This document rendered to a string under `cfg`.
+    pub fn render(&self, cfg: &FmtConfig) -> String {
+        let width = i64::try_from(cfg.max_line_width).unwrap_or(i64::MAX);
+        let iw = cfg.indent_width.max(1);
+        let mut out = String::new();
+        let mut col: i64 = 0;
+        let mut line: usize = 0;
+        let mut keeps_trailing: HashSet<usize> = HashSet::new();
+        let mut stack: Vec<Cmd> = vec![(0, Mode::Break, self)];
 
-    while let Some((ind, mode, d)) = stack.pop() {
-        match d {
-            Doc::Nil => {}
-            Doc::Text(s) => {
-                out.push_str(s);
-                col += s.chars().count() as i64;
-            }
-            Doc::Verbatim(s) => {
-                out.push_str(s);
-                col += s.chars().count() as i64;
-                keeps_trailing.insert(line);
-            }
-            Doc::Concat(parts) => {
-                for p in parts.iter().rev() {
-                    stack.push((ind, mode, p));
+        while let Some((ind, mode, d)) = stack.pop() {
+            match d {
+                Doc::Nil => {}
+                Doc::Text(s) => {
+                    out.push_str(s);
+                    col = col.saturating_add(columns_of(s));
                 }
-            }
-            Doc::Indent(inner) => stack.push((ind + iw, mode, inner)),
-            Doc::Group(inner) => {
-                let flat_fits = fits(width - col, ind, inner, &stack, iw);
-                let m = if flat_fits { Mode::Flat } else { Mode::Break };
-                stack.push((ind, m, inner));
-            }
-            Doc::Line => match mode {
-                Mode::Flat => {
-                    out.push(' ');
-                    col += 1;
+                Doc::Verbatim(s) => {
+                    out.push_str(s);
+                    col = col.saturating_add(columns_of(s));
+                    keeps_trailing.insert(line);
                 }
-                Mode::Break => {
+                Doc::Concat(parts) => {
+                    for p in parts.iter().rev() {
+                        stack.push((ind, mode, p));
+                    }
+                }
+                Doc::Indent(inner) => stack.push((ind.saturating_add(iw), mode, inner)),
+                Doc::Group(inner) => {
+                    let flat_fits = inner.fits(width.saturating_sub(col), ind, &stack, iw);
+                    let m = if flat_fits { Mode::Flat } else { Mode::Break };
+                    stack.push((ind, m, inner));
+                }
+                Doc::Line => match mode {
+                    Mode::Flat => {
+                        out.push(' ');
+                        col += 1;
+                    }
+                    Mode::Break => {
+                        col = break_line(&mut out, ind, cfg);
+                        line += 1;
+                    }
+                },
+                Doc::SoftLine => match mode {
+                    Mode::Flat => {}
+                    Mode::Break => {
+                        col = break_line(&mut out, ind, cfg);
+                        line += 1;
+                    }
+                },
+                Doc::HardLine => {
                     col = break_line(&mut out, ind, cfg);
                     line += 1;
                 }
-            },
-            Doc::SoftLine => match mode {
-                Mode::Flat => {}
-                Mode::Break => {
-                    col = break_line(&mut out, ind, cfg);
-                    line += 1;
-                }
-            },
-            Doc::HardLine => {
-                col = break_line(&mut out, ind, cfg);
-                line += 1;
+                Doc::IfBreak(broken, flat) => match mode {
+                    Mode::Flat => stack.push((ind, mode, flat)),
+                    Mode::Break => stack.push((ind, mode, broken)),
+                },
             }
-            Doc::IfBreak(broken, flat) => match mode {
-                Mode::Flat => stack.push((ind, mode, flat)),
-                Mode::Break => stack.push((ind, mode, broken)),
-            },
         }
+
+        finish(out, &keeps_trailing)
     }
 
-    finish(out, &keeps_trailing)
+    /// Decide whether this group (laid out flat) plus the continuation `rest`
+    /// fits within `width` remaining columns.
+    ///
+    /// The group's own contents are scanned in [`Mode::Flat`]; the
+    /// continuation keeps each command's own mode. The scan ends — and the
+    /// line is deemed to fit — at the first break taken in [`Mode::Break`]
+    /// (it ends the current line), or fails the instant the budget goes
+    /// negative or a forced [`Doc::HardLine`] is hit while flat.
+    fn fits(&self, width: i64, ind: usize, rest: &[Cmd], iw: usize) -> bool {
+        if width < 0 {
+            return false;
+        }
+        let mut remaining = width;
+        let mut local: Vec<Cmd> = vec![(ind, Mode::Flat, self)];
+        let mut rest_idx = rest.len();
+
+        loop {
+            let (i, mode, d) = match local.pop() {
+                Some(cmd) => cmd,
+                None => {
+                    if rest_idx == 0 {
+                        return true;
+                    }
+                    rest_idx -= 1;
+                    rest[rest_idx]
+                }
+            };
+            match d {
+                Doc::Nil => {}
+                Doc::Text(s) | Doc::Verbatim(s) => {
+                    remaining = remaining.saturating_sub(columns_of(s));
+                    if remaining < 0 {
+                        return false;
+                    }
+                }
+                Doc::Concat(parts) => {
+                    for p in parts.iter().rev() {
+                        local.push((i, mode, p));
+                    }
+                }
+                Doc::Indent(inner) => local.push((i.saturating_add(iw), mode, inner)),
+                // A nested group inherits the mode it was met in: inside the
+                // group under test that is Flat (the hypothetical being tested),
+                // in the continuation it is Break — a breakable group there is
+                // measured as the break it will take, not as its whole flat
+                // width. Probing it flat instead makes the outer group's
+                // decision read through a list that will break anyway, and the
+                // same statement then lays out differently depending on whether
+                // the list was broken by width or by the author — the output
+                // stops being a fixed point.
+                Doc::Group(inner) => local.push((i, mode, inner)),
+                Doc::Line => match mode {
+                    Mode::Flat => {
+                        remaining -= 1;
+                        if remaining < 0 {
+                            return false;
+                        }
+                    }
+                    Mode::Break => return true,
+                },
+                Doc::SoftLine => match mode {
+                    Mode::Flat => {}
+                    Mode::Break => return true,
+                },
+                Doc::HardLine => match mode {
+                    Mode::Flat => return false,
+                    Mode::Break => return true,
+                },
+                Doc::IfBreak(broken, flat) => match mode {
+                    Mode::Flat => local.push((i, mode, flat)),
+                    Mode::Break => local.push((i, mode, broken)),
+                },
+            }
+        }
+    }
 }
 
 /// Emit a newline followed by `ind` columns of indentation; return the
@@ -106,83 +184,12 @@ fn break_line(out: &mut String, ind: usize, cfg: &FmtConfig) -> i64 {
             out.push(' ');
         }
     }
-    ind as i64
+    i64::try_from(ind).unwrap_or(i64::MAX)
 }
 
-/// Decide whether the group `group` (laid out flat) plus the
-/// continuation `rest` fits within `width` remaining columns.
-///
-/// The group's own contents are scanned in [`Mode::Flat`]; the
-/// continuation keeps each command's own mode. The scan ends — and the
-/// line is deemed to fit — at the first break taken in [`Mode::Break`]
-/// (it ends the current line), or fails the instant the budget goes
-/// negative or a forced [`Doc::HardLine`] is hit while flat.
-fn fits(width: i64, ind: usize, group: &Doc, rest: &[Cmd], iw: usize) -> bool {
-    if width < 0 {
-        return false;
-    }
-    let mut remaining = width;
-    let mut local: Vec<Cmd> = vec![(ind, Mode::Flat, group)];
-    let mut rest_idx = rest.len();
-
-    loop {
-        let (i, mode, d) = match local.pop() {
-            Some(cmd) => cmd,
-            None => {
-                if rest_idx == 0 {
-                    return true;
-                }
-                rest_idx -= 1;
-                rest[rest_idx]
-            }
-        };
-        match d {
-            Doc::Nil => {}
-            Doc::Text(s) | Doc::Verbatim(s) => {
-                remaining -= s.chars().count() as i64;
-                if remaining < 0 {
-                    return false;
-                }
-            }
-            Doc::Concat(parts) => {
-                for p in parts.iter().rev() {
-                    local.push((i, mode, p));
-                }
-            }
-            Doc::Indent(inner) => local.push((i + iw, mode, inner)),
-            // A nested group inherits the mode it was met in: inside the
-            // group under test that is Flat (the hypothetical being tested),
-            // in the continuation it is Break — a breakable group there is
-            // measured as the break it will take, not as its whole flat
-            // width. Probing it flat instead makes the outer group's
-            // decision read through a list that will break anyway, and the
-            // same statement then lays out differently depending on whether
-            // the list was broken by width or by the author — the output
-            // stops being a fixed point.
-            Doc::Group(inner) => local.push((i, mode, inner)),
-            Doc::Line => match mode {
-                Mode::Flat => {
-                    remaining -= 1;
-                    if remaining < 0 {
-                        return false;
-                    }
-                }
-                Mode::Break => return true,
-            },
-            Doc::SoftLine => match mode {
-                Mode::Flat => {}
-                Mode::Break => return true,
-            },
-            Doc::HardLine => match mode {
-                Mode::Flat => return false,
-                Mode::Break => return true,
-            },
-            Doc::IfBreak(broken, flat) => match mode {
-                Mode::Flat => local.push((i, mode, flat)),
-                Mode::Break => local.push((i, mode, broken)),
-            },
-        }
-    }
+/// The width of `s` in code points, saturating at `i64::MAX`.
+fn columns_of(s: &str) -> i64 {
+    i64::try_from(s.chars().count()).unwrap_or(i64::MAX)
 }
 
 /// Final clean-up: trim trailing whitespace from every line but the ones that
@@ -196,7 +203,9 @@ fn finish(rendered: String, keeps_trailing: &HashSet<usize>) -> String {
         if keeps_trailing.contains(&i) {
             out.push_str(line);
         } else {
-            out.push_str(line.trim_end());
+            // Only what the layout itself emits: a no-break space ending a
+            // text is content, not padding.
+            out.push_str(line.trim_end_matches([' ', '\t']));
         }
     }
     let trimmed = out.trim_end_matches('\n');
@@ -210,7 +219,6 @@ fn finish(rendered: String, keeps_trailing: &HashSet<usize>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::doc::{concat, group, indent, text, Doc};
 
     fn cfg(width: usize) -> FmtConfig {
         FmtConfig {
@@ -220,29 +228,42 @@ mod tests {
     }
 
     #[test]
-    fn test_layout_group_stays_flat_when_it_fits() {
-        let d = group(concat(vec![text("a"), Doc::Line, text("b")]));
-        assert_eq!(layout(&d, &cfg(80)), "a b\n");
+    fn test_render_group_stays_flat_when_it_fits() {
+        let d = Doc::concat(vec![Doc::text("a"), Doc::Line, Doc::text("b")]).group();
+        assert_eq!(d.render(&cfg(80)), "a b\n");
     }
 
     #[test]
-    fn test_layout_group_breaks_when_too_wide() {
-        let d = group(concat(vec![
-            text("aaaa"),
-            indent(concat(vec![Doc::Line, text("bbbb")])),
-        ]));
-        assert_eq!(layout(&d, &cfg(5)), "aaaa\n    bbbb\n");
+    fn test_render_group_breaks_when_too_wide() {
+        let d = Doc::concat(vec![
+            Doc::text("aaaa"),
+            Doc::concat(vec![Doc::Line, Doc::text("bbbb")]).indent(),
+        ])
+        .group();
+        assert_eq!(d.render(&cfg(5)), "aaaa\n    bbbb\n");
     }
 
     #[test]
-    fn test_layout_hardline_always_breaks() {
-        let d = concat(vec![text("a"), Doc::HardLine, text("b")]);
-        assert_eq!(layout(&d, &cfg(80)), "a\nb\n");
+    fn test_render_hardline_always_breaks() {
+        let d = Doc::concat(vec![Doc::text("a"), Doc::HardLine, Doc::text("b")]);
+        assert_eq!(d.render(&cfg(80)), "a\nb\n");
+    }
+
+    #[test]
+    fn test_render_width_beyond_i64_still_fits_a_short_group() {
+        let d = Doc::concat(vec![Doc::text("a"), Doc::Line, Doc::text("b")]).group();
+        assert_eq!(d.render(&cfg(usize::MAX)), "a b\n");
+    }
+
+    #[test]
+    fn test_finish_keeps_a_trailing_no_break_space() {
+        let d = Doc::concat(vec![Doc::text("a\u{a0}"), Doc::HardLine, Doc::text("b")]);
+        assert_eq!(d.render(&cfg(80)), "a\u{a0}\nb\n");
     }
 
     #[test]
     fn test_finish_strips_trailing_whitespace() {
-        let d = concat(vec![text("a   "), Doc::HardLine, text("b")]);
-        assert_eq!(layout(&d, &cfg(80)), "a\nb\n");
+        let d = Doc::concat(vec![Doc::text("a   "), Doc::HardLine, Doc::text("b")]);
+        assert_eq!(d.render(&cfg(80)), "a\nb\n");
     }
 }

@@ -12,11 +12,11 @@
 
 use axle_ast::Block;
 
-use crate::doc::{concat, indent, text, Doc};
+use crate::doc::Doc;
 use crate::lower::{lower_block, LowerCtx};
 
 /// Lower a block and attach it to `head` per the brace-placement config.
-pub(super) fn lower_attached(cx: &mut LowerCtx, head: Doc, block: &Block) -> Doc {
+pub(in crate::lower) fn lower_attached(cx: &mut LowerCtx, head: Doc, block: &Block) -> Doc {
     let body = lower_block(cx, block);
     attach(cx, head, body)
 }
@@ -24,41 +24,41 @@ pub(super) fn lower_attached(cx: &mut LowerCtx, head: Doc, block: &Block) -> Doc
 /// Attach an already-lowered block body to `head` per the brace-placement
 /// config: a space (same-line braces) or a hard break (brace on its own
 /// line).
-pub(super) fn attach(cx: &LowerCtx, head: Doc, body: Doc) -> Doc {
+pub(in crate::lower) fn attach(cx: &LowerCtx, head: Doc, body: Doc) -> Doc {
     if cx.cfg.brace_on_same_line {
-        concat(vec![head, text(" "), body])
+        Doc::concat(vec![head, Doc::text(" "), body])
     } else {
-        concat(vec![head, Doc::HardLine, body])
+        Doc::concat(vec![head, Doc::HardLine, body])
     }
 }
 
 /// Wrap a brace-delimited body around `head` per the brace-placement
 /// config; an empty body collapses to ` {}` (no broken braces around
 /// nothing).
-pub(super) fn braced(cx: &LowerCtx, head: Doc, inner: Doc) -> Doc {
+pub(in crate::lower) fn braced(cx: &LowerCtx, head: Doc, inner: Doc) -> Doc {
     if matches!(&inner, Doc::Concat(v) if v.is_empty()) {
-        return concat(vec![head, text(" {}")]);
+        return Doc::concat(vec![head, Doc::text(" {}")]);
     }
     let open = if cx.cfg.brace_on_same_line {
-        concat(vec![head, text(" {")])
+        Doc::concat(vec![head, Doc::text(" {")])
     } else {
-        concat(vec![head, Doc::HardLine, text("{")])
+        Doc::concat(vec![head, Doc::HardLine, Doc::text("{")])
     };
-    concat(vec![
+    Doc::concat(vec![
         open,
-        indent(concat(vec![Doc::HardLine, inner])),
+        Doc::concat(vec![Doc::HardLine, inner]).indent(),
         Doc::HardLine,
-        text("}"),
+        Doc::text("}"),
     ])
 }
 
 /// The ` else ` join between an `if` block and its tail — a space when the
 /// `}` sits on the closing line, a hard break when the placement config
 /// moved braces onto their own lines.
-pub(super) fn else_join(cx: &LowerCtx) -> Doc {
+pub(in crate::lower) fn else_join(cx: &LowerCtx) -> Doc {
     if cx.cfg.brace_on_same_line {
-        text(" else ")
+        Doc::text(" else ")
     } else {
-        concat(vec![Doc::HardLine, text("else ")])
+        Doc::concat(vec![Doc::HardLine, Doc::text("else ")])
     }
 }

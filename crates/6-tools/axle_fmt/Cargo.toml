@@ -4,7 +4,7 @@ version.workspace = true
 edition = "2021"
 license.workspace = true
 description = "Axle language compiler — configurable source formatter (AST → Doc IR → text)"
-readme = "../../../README.md"
+readme = "README.md"
 homepage = "https://github.com/Axle-lang/axle"
 repository = "https://github.com/Axle-lang/axle"
 

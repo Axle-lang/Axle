@@ -16,33 +16,53 @@
 //! read — an unknown spelling is the manifest's problem to surface, never
 //! a silent default.
 
+use crate::config::config_check::FmtConfigError;
 use crate::config::{FmtConfig, FmtOverrides, UseLayers, UseSort};
 
 /// The config the project that owns a file resolves to: its `[fmt]`
 /// section folded onto the documented defaults, the `use` layer table
 /// filled from the model's dependency crates (the layer question is the
 /// project's, not the manifest's), and an unknown `[fmt] use_sort`
-/// spelling returned as an error the driver surfaces.
+/// spelling or an out-of-range width returned as an error the driver
+/// surfaces.
+///
+/// A model discovered from a malformed manifest carries an empty `[fmt]`
+/// table; a driver that rewrites files resolves through
+/// [`crate::config_for_file`], which refuses that case.
 pub fn config_for_project(model: &axle_project::ProjectModel) -> Result<FmtConfig, String> {
-    let section = &model.fmt;
-    let use_sort = match section.use_sort.as_deref() {
-        None => None,
-        Some(spelling) => Some(UseSort::from_spelling(spelling)?),
-    };
-    Ok(FmtConfig::from_overrides(&FmtOverrides {
-        max_line_width: section.max_line_width,
-        indent_width: section.indent_width,
-        use_tabs: section.use_tabs,
-        brace_on_same_line: section.brace_on_same_line,
-        trailing_comma: section.trailing_comma,
-        max_blank_lines: section.max_blank_lines,
-        single_line_if_max_width: section.single_line_if_max_width,
-        use_sort,
-        use_layers: Some(UseLayers {
-            workspace_deps: model.deps.iter().map(|d| d.name.clone()).collect(),
-            ..Default::default()
-        }),
-    }))
+    FmtConfig::for_project(model).map_err(|e| e.to_string())
+}
+
+impl FmtConfig {
+    /// The config `model`'s `[fmt]` section resolves to, with the refusal as
+    /// a typed value ([`config_for_project`] renders it as text).
+    pub(crate) fn for_project(
+        model: &axle_project::ProjectModel,
+    ) -> Result<FmtConfig, FmtConfigError> {
+        let section = &model.fmt;
+        let use_sort = match section.use_sort.as_deref() {
+            None => None,
+            Some(spelling) => Some(
+                UseSort::from_spelling(spelling)
+                    .map_err(|message| FmtConfigError::UseSort { message })?,
+            ),
+        };
+        FmtConfig::from_overrides(&FmtOverrides {
+            max_line_width: section.max_line_width,
+            indent_width: section.indent_width,
+            use_tabs: section.use_tabs,
+            brace_on_same_line: section.brace_on_same_line,
+            trailing_comma: section.trailing_comma,
+            max_blank_lines: section.max_blank_lines,
+            single_line_if_max_width: section.single_line_if_max_width,
+            use_sort,
+            use_layers: Some(UseLayers {
+                workspace_deps: model.deps.iter().map(|d| d.name.clone()).collect(),
+                ..Default::default()
+            }),
+        })
+        .validated()
+    }
 }
 
 #[cfg(test)]
@@ -82,6 +102,43 @@ mod tests {
         assert_eq!(cfg.use_sort, UseSort::None);
         assert_eq!(cfg.use_layers.workspace_deps, vec!["mathx".to_string()]);
         assert_eq!(cfg.use_layers.stdlib_roots, vec!["std".to_string()]);
+    }
+
+    #[test]
+    fn test_config_for_project_refuses_an_out_of_range_width() {
+        let model = discovered(
+            "range",
+            "[package]\nname = \"demo\"\n\n[fmt]\nindent_width = 0\n",
+        );
+        let err = config_for_project(&model).expect_err("a zero indent is refused");
+        assert!(err.contains("indent_width"), "got: {err}");
+    }
+
+    #[test]
+    fn test_config_for_file_refuses_a_manifest_that_does_not_load() {
+        let dir = std::env::temp_dir().join(format!("axle_fmt_cfg_{}_typo", process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("src")).expect("scratch project dir");
+        fs::write(
+            dir.join("axle.toml"),
+            "[package]\nname = \"demo\"\n\n[fmt]\nmax_line_wdith = 80\n",
+        )
+        .expect("write manifest");
+        let err = crate::config_for_file(&dir.join("src").join("main.axle"))
+            .expect_err("a misspelled key must refuse, not format under defaults");
+        assert!(matches!(
+            err,
+            crate::FmtConfigError::ManifestUnreadable { .. }
+        ));
+    }
+
+    #[test]
+    fn test_config_for_file_without_a_manifest_resolves_the_defaults() {
+        let dir = std::env::temp_dir().join(format!("axle_fmt_cfg_{}_loose", process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).expect("scratch dir");
+        let cfg = crate::config_for_file(&dir.join("loose.axle")).expect("no manifest, no refusal");
+        assert_eq!(cfg.max_line_width, crate::config::DEFAULT_MAX_LINE_WIDTH);
     }
 
     #[test]

@@ -41,7 +41,11 @@ pub struct DiffLine {
 /// A line as the script reports it: without its terminating newline, which the
 /// comparison already saw.
 fn shown(line: &str) -> String {
-    line.strip_suffix('\n').unwrap_or(line).to_string()
+    let without_newline = line.strip_suffix('\n').unwrap_or(line);
+    without_newline
+        .strip_suffix('\r')
+        .unwrap_or(without_newline)
+        .to_string()
 }
 
 /// The per-line edit script from `before` to `after`, in output order.
@@ -177,6 +181,13 @@ mod tests {
         assert!(kinds(&out).iter().any(|k| *k != DiffLineKind::Keep));
         let out = line_diff("a", "a\n");
         assert!(kinds(&out).iter().any(|k| *k != DiffLineKind::Keep));
+    }
+
+    #[test]
+    fn test_line_diff_shows_a_crlf_line_without_its_carriage_return() {
+        let out = line_diff("a\r\n", "b\r\n");
+        assert_eq!(out[0].text, "a");
+        assert_eq!(out[1].text, "b");
     }
 
     #[test]

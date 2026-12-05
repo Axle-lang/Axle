@@ -15,14 +15,15 @@ use std::mem;
 
 use axle_ast::{ClassMember, ConstructorDecl, EnumVariant, Mutability, StructField};
 
-use super::{annotation_doc, function_decl_doc, params_doc, throws_doc};
+use super::annotations::annotation_lines;
+use super::{function_decl_doc, params_doc, throws_doc};
 use crate::comments::leading_block_start;
-use crate::doc::{concat, text, Doc};
-use crate::lower::braces::attach;
+use crate::doc::Doc;
+use crate::files::source::{blank_lines_before, line_start};
+use crate::lower::decls::types::{type_str, TypeList};
 use crate::lower::exprs::lower_expr;
-use crate::lower::types::type_str;
+use crate::lower::layout::braces::attach;
 use crate::lower::{lower_block, run_column, LowerCtx};
-use crate::source::{blank_lines_before, line_start};
 
 /// Lower one class member.
 pub(super) fn member_doc(cx: &mut LowerCtx, m: &ClassMember) -> Doc {
@@ -32,15 +33,15 @@ pub(super) fn member_doc(cx: &mut LowerCtx, m: &ClassMember) -> Doc {
         ClassMember::Constructor(c) => constructor_doc(cx, c),
         ClassMember::Destructor(d) => {
             let body = lower_block(cx, &d.body);
-            attach(cx, text("drop()"), body)
+            attach(cx, Doc::text("drop()"), body)
         }
     }
 }
 
 /// A `constructor(params) [! throws]` followed by its body.
 pub(super) fn constructor_doc(cx: &mut LowerCtx, c: &ConstructorDecl) -> Doc {
-    let head = concat(vec![
-        text("constructor"),
+    let head = Doc::concat(vec![
+        Doc::text("constructor"),
         params_doc(&c.params),
         throws_doc(&c.throws),
     ]);
@@ -81,13 +82,9 @@ pub(super) fn field_prefix(f: &StructField) -> String {
 /// field is part of an aligned run) so a block of fields lines their `:` —
 /// and therefore their types — up.
 pub(super) fn field_doc(cx: &mut LowerCtx, f: &StructField) -> Doc {
-    let mut parts: Vec<Doc> = Vec::new();
-    for ann in &f.annotations {
-        // Field annotations carry no arguments in the parsed surface, so
-        // the bare `@Name` form round-trips them.
-        parts.push(text(format!("@{}", ann.name)));
-        parts.push(Doc::HardLine);
-    }
+    // The same door a declaration's annotations go through: a field annotation
+    // carries arguments the compiler reads, and the bare name drops them.
+    let mut parts = annotation_lines(cx, f.annotations.iter());
     let prefix = field_prefix(f);
     let width = cx
         .decl_field_cols
@@ -96,30 +93,32 @@ pub(super) fn field_doc(cx: &mut LowerCtx, f: &StructField) -> Doc {
         .unwrap_or_else(|| prefix.chars().count());
     let mut head = format!("{prefix:<width$} : ");
     head.push_str(&type_str(&f.field_type));
-    parts.push(text(head));
+    parts.push(Doc::text(head));
     // A field's default is not decoration: it is what makes the field
     // optional in a brace literal, so dropping it turns every `T { … }`
     // that omitted the field into an E0743.
     if let Some(default) = &f.default {
-        parts.push(text(" = "));
+        parts.push(Doc::text(" = "));
         parts.push(lower_expr(cx, default));
     }
-    parts.push(text(";"));
-    concat(parts)
+    parts.push(Doc::text(";"));
+    Doc::concat(parts)
 }
 
 /// Populate `cx.decl_field_cols` for a class body: within each run of fields that
 /// are adjacent (no intervening method / constructor / destructor) and
 /// unbroken by a blank line, pad every name part to the run's widest so their
 /// `:` align. A run shorter than two fields, or whose width spread exceeds
-/// `MAX_SPREAD` (`lower/align.rs`), is left at natural width ("within
+/// `MAX_SPREAD` (`lower/layout/align.rs`), is left at natural width ("within
 /// reason").
 pub(super) fn populate_decl_field_cols_class(cx: &mut LowerCtx, members: &[ClassMember]) {
     let mut group: Vec<(u32, usize)> = Vec::new();
     for m in members {
         match m {
             ClassMember::Field(f) => group.push((f.span.start(), field_prefix(f).chars().count())),
-            _ => {
+            // Anything that is not a field closes the run: a new member kind
+            // has to say here whether it does.
+            ClassMember::Method(_) | ClassMember::Constructor(_) | ClassMember::Destructor(_) => {
                 let g = mem::take(&mut group);
                 align_field_group(cx, &g);
             }
@@ -168,23 +167,26 @@ fn align_field_group(cx: &mut LowerCtx, group: &[(u32, usize)]) {
 /// wrote directly above it.
 fn field_opens_a_run(cx: &LowerCtx, pos: u32) -> bool {
     let lead = leading_block_start(cx.src, pos);
-    lead < line_start(cx.src, pos) || blank_lines_before(cx.src, lead, 1) > 0
+    match line_start(cx.src, pos) {
+        Some(line) => lead < line || blank_lines_before(cx.src, lead, 1) > 0,
+        // A position off the text is no run to continue.
+        None => true,
+    }
 }
 
 /// An enum variant, terminated by `,`.
 pub(super) fn variant_doc(cx: &mut LowerCtx, v: &EnumVariant) -> Doc {
     let mut head = v.name.clone();
     if !v.fields.is_empty() {
-        let tys: Vec<String> = v.fields.iter().map(type_str).collect();
-        head.push_str(&format!("({})", tys.join(", ")));
+        head.push_str(&format!("({})", v.fields.comma_separated()));
     }
-    let mut parts = vec![text(head)];
+    let mut parts = vec![Doc::text(head)];
     if let Some(disc) = &v.discriminant {
-        parts.push(text(" = "));
+        parts.push(Doc::text(" = "));
         parts.push(lower_expr(cx, disc));
     }
-    parts.push(text(","));
-    concat(parts)
+    parts.push(Doc::text(","));
+    Doc::concat(parts)
 }
 
 /// A struct member — a field or a method — addressed for the sequencer.
@@ -213,16 +215,12 @@ pub(super) fn struct_item_doc(cx: &mut LowerCtx, it: &StructItem) -> Doc {
 /// says what it meant. Neither can live in `fn_modifiers` instead: the
 /// top-level path emits both already, and a function would carry them twice.
 pub(super) fn method_doc(cx: &mut LowerCtx, fd: &axle_ast::FunctionDecl) -> Doc {
-    let mut parts: Vec<Doc> = Vec::new();
-    for ann in &fd.annotations {
-        parts.push(annotation_doc(cx, ann));
-        parts.push(Doc::HardLine);
-    }
+    let mut parts = annotation_lines(cx, fd.annotations.iter());
     if let Some(marker) = fd.visibility.marker() {
-        parts.push(text(format!("{marker} ")));
+        parts.push(Doc::text(format!("{marker} ")));
     }
     parts.push(function_decl_doc(cx, fd));
-    concat(parts)
+    Doc::concat(parts)
 }
 
 /// An enum body item — a variant or an inherent method.

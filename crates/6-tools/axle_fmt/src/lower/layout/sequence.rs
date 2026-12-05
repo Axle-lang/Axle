@@ -18,11 +18,11 @@
 
 use axle_ast::Span;
 
-use super::{run_column, LowerCtx, SeqLevel};
-use crate::comments::{comment_doc, Comment};
+use crate::comments::Comment;
 use crate::config::FmtConfig;
-use crate::doc::{concat, layout, text, Doc};
-use crate::source::{blank_lines_before, line_start};
+use crate::doc::Doc;
+use crate::files::source::{blank_lines_before, line_start};
+use crate::lower::{run_column, LowerCtx, SeqLevel};
 
 /// What the sequencer puts between two adjacent items.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -37,7 +37,7 @@ pub(crate) enum Separation {
     /// (a class between its fields and its methods, two `use` layers).
     ForceBlank,
     /// No blank at all — a run whose order a rule replaced, so the blank
-    /// lines the author wrote between its items no longer mean anything.
+    /// lines the author wrote between its items say nothing about this order.
     Glue,
 }
 
@@ -103,10 +103,7 @@ pub(crate) fn lower_seq_spaced<T>(
         for c in cx.trivia.take_before(node_start) {
             documented |= level == SeqLevel::Item && c.is_doc();
             comment_break = c.blank_after;
-            leading.push((
-                blank_lines_before(cx.src, c.start, max_blank),
-                comment_doc(&c),
-            ));
+            leading.push((blank_lines_before(cx.src, c.start, max_blank), c.to_doc()));
         }
         let separation = if k == 0 {
             Separation::Author
@@ -122,11 +119,16 @@ pub(crate) fn lower_seq_spaced<T>(
         };
         let force_blank_before = separation == Separation::ForceBlank;
         let node = lower_one(cx, item);
-        let width = flat_width(&node, cx.cfg, avail);
-        let trailing = cx.trivia.take_trailing(cx.src, span_of(item).end());
+        let width = node.flat_width(cx.cfg, avail);
+        let next_start = items
+            .get(k + 1)
+            .map_or(end_pos, |next| span_of(next).start());
+        let trailing = cx
+            .trivia
+            .take_trailing(cx.src, span_of(item).end(), next_start);
         let comment_width = trailing
             .as_ref()
-            .and_then(|c| flat_width(&comment_doc(c), cx.cfg, avail));
+            .and_then(|c| c.to_doc().flat_width(cx.cfg, avail));
         entries.push(SeqEntry {
             leading,
             node_blanks,
@@ -142,12 +144,7 @@ pub(crate) fn lower_seq_spaced<T>(
         .trivia
         .take_before(end_pos)
         .iter()
-        .map(|c| {
-            (
-                blank_lines_before(cx.src, c.start, max_blank),
-                comment_doc(c),
-            )
-        })
+        .map(|c| (blank_lines_before(cx.src, c.start, max_blank), c.to_doc()))
         .collect();
 
     // Phase 2 — per-entry alignment column for trailing comments, then emit.
@@ -182,7 +179,7 @@ pub(crate) fn lower_seq_spaced<T>(
             // (`width == None`) never aligns, so it falls back to one space.
             let own = e.width.unwrap_or(align[i]);
             let pad = align[i].saturating_sub(own).saturating_add(1);
-            node_doc = concat(vec![node_doc, text(" ".repeat(pad)), comment_doc(c)]);
+            node_doc = Doc::concat(vec![node_doc, Doc::text(" ".repeat(pad)), c.to_doc()]);
         }
         parts.push(node_doc);
     }
@@ -191,7 +188,7 @@ pub(crate) fn lower_seq_spaced<T>(
         parts.push(doc);
     }
 
-    concat(parts)
+    Doc::concat(parts)
 }
 
 /// The blank lines between a node and whatever precedes it.
@@ -202,7 +199,8 @@ pub(crate) fn lower_seq_spaced<T>(
 /// author left under the last leading comment — a reordered run must keep
 /// that separation even when the node that now follows was written glued.
 fn gap_before_node(cx: &LowerCtx, node_start: u32, comment_break: bool, max: usize) -> usize {
-    let from_line = blank_lines_before(cx.src, line_start(cx.src, node_start), max);
+    let line = line_start(cx.src, node_start).unwrap_or(node_start);
+    let from_line = blank_lines_before(cx.src, line, max);
     from_line.max(usize::from(comment_break)).min(max)
 }
 
@@ -236,7 +234,7 @@ struct SeqEntry {
 /// the entry's *alignment run* — a maximal stretch of adjacent entries that
 /// each carry a single-line node plus a trailing comment, unbroken by a
 /// blank line, a leading comment, or a comment-less line. Runs shorter than
-/// two lines, or whose width spread exceeds `MAX_SPREAD` (`lower/align.rs`),
+/// two lines, or whose width spread exceeds `MAX_SPREAD` (`lower/layout/align.rs`),
 /// collapse to each line's own width (a single leading space before the
 /// comment).
 fn align_columns(entries: &[SeqEntry], avail: usize) -> Vec<usize> {
@@ -281,27 +279,30 @@ fn align_columns(entries: &[SeqEntry], avail: usize) -> Vec<usize> {
     out
 }
 
-/// The width of `doc` rendered on a single line within `avail` columns, or
-/// `None` when it breaks across lines (an unalignable trailing-comment host).
-///
-/// `avail` is what the caller actually has: the configured width less the
-/// indentation the node sits at. Measured against the full width instead, a
-/// statement that fits only because the measurement forgot its indentation
-/// is called single-line, its trailing comment is padded to a column the
-/// broken node never reaches, and the next run of the formatter moves it —
-/// so the output is not a fixed point, which is the property `--check` rests
-/// on.
-pub(crate) fn flat_width(doc: &Doc, cfg: &FmtConfig, avail: usize) -> Option<usize> {
-    let narrowed = FmtConfig {
-        max_line_width: avail,
-        ..cfg.clone()
-    };
-    let rendered = layout(doc, &narrowed);
-    let line = rendered.trim_end_matches('\n');
-    if line.contains('\n') {
-        None
-    } else {
-        Some(line.chars().count())
+impl Doc {
+    /// The width of this document rendered on a single line within `avail`
+    /// columns, or `None` when it breaks across lines (an unalignable
+    /// trailing-comment host).
+    ///
+    /// `avail` is what the caller actually has: the configured width less the
+    /// indentation the node sits at. Measured against the full width instead,
+    /// a statement that fits only because the measurement forgot its
+    /// indentation is called single-line, its trailing comment is padded to a
+    /// column the broken node never reaches, and the next run of the formatter
+    /// moves it — so the output is not a fixed point, which is the property
+    /// `--check` rests on.
+    pub(crate) fn flat_width(&self, cfg: &FmtConfig, avail: usize) -> Option<usize> {
+        let narrowed = FmtConfig {
+            max_line_width: avail,
+            ..cfg.clone()
+        };
+        let rendered = self.render(&narrowed);
+        let line = rendered.trim_end_matches('\n');
+        if line.contains('\n') {
+            None
+        } else {
+            Some(line.chars().count())
+        }
     }
 }
 

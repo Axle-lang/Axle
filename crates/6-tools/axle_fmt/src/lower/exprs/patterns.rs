@@ -8,7 +8,7 @@
 use axle_ast::Pattern;
 
 use super::lower_expr;
-use crate::doc::{concat, join, text, Doc};
+use crate::doc::Doc;
 use crate::lower::LowerCtx;
 
 /// Lower a match pattern to a document.
@@ -16,17 +16,17 @@ pub(super) fn lower_pattern(cx: &mut LowerCtx, pat: &Pattern) -> Doc {
     match pat {
         Pattern::Variant { name, bindings } => {
             if bindings.is_empty() {
-                text(name.clone())
+                Doc::text(name.clone())
             } else {
-                text(format!("{}({})", name, bindings.join(", ")))
+                Doc::text(format!("{}({})", name, bindings.join(", ")))
             }
         }
         Pattern::Literal(e) => lower_expr(cx, e),
-        Pattern::Binding(name) => text(name.clone()),
-        Pattern::Wildcard => text("_"),
+        Pattern::Binding(name) => Doc::text(name.clone()),
+        Pattern::Wildcard => Doc::text("_"),
         Pattern::Or(pats) => {
             let docs: Vec<Doc> = pats.iter().map(|p| lower_pattern(cx, p)).collect();
-            join(docs, text(" | "))
+            Doc::join(docs, Doc::text(" | "))
         }
         Pattern::Range {
             start,
@@ -36,18 +36,22 @@ pub(super) fn lower_pattern(cx: &mut LowerCtx, pat: &Pattern) -> Doc {
             let s = lower_expr(cx, start);
             let e = lower_expr(cx, end);
             let op = if *inclusive { "..=" } else { ".." };
-            concat(vec![s, text(op), e])
+            Doc::concat(vec![s, Doc::text(op), e])
         }
         Pattern::Struct { name, fields } => {
             let docs: Vec<Doc> = fields
                 .iter()
                 .map(|(fname, fpat)| {
                     let fp = lower_pattern(cx, fpat);
-                    concat(vec![text(format!("{}: ", fname)), fp])
+                    Doc::concat(vec![Doc::text(format!("{}: ", fname)), fp])
                 })
                 .collect();
-            let body = join(docs, text(", "));
-            concat(vec![text(format!("{} {{ ", name)), body, text(" }")])
+            let body = Doc::join(docs, Doc::text(", "));
+            Doc::concat(vec![
+                Doc::text(format!("{} {{ ", name)),
+                body,
+                Doc::text(" }"),
+            ])
         }
     }
 }
