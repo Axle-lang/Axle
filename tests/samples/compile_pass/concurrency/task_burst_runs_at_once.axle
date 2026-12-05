@@ -5,11 +5,14 @@
 // tasks one after the other, so no task would ever see the others started, and
 // each would give up at its deadline.
 //
-// The program prints how many tasks saw the whole burst start. The count is
-// printed rather than asserted here, because it depends on how many carriers
-// the host runs; `axle_cli`'s `task_crew_spread` test fixes the pool and
-// requires every task.
+// The program reports how many tasks saw the whole burst start. The count is
+// reported rather than asserted here, because it depends on how many carriers
+// the host runs and on a race between waking carriers. It is printed only when
+// `AXLE_REPORT_PLACEMENT` is set: `axle_cli`'s `task_crew_spread` test sets it,
+// fixes the pool and requires every task. Every other run, the equivalence
+// sweeps among them, sees an output that no schedule can change.
 use std::concurrent::AtomicI32;
+use std::sys::process::hasEnv;
 use std::time::monotonicNanos;
 
 const BURST : i32 = 4;
@@ -38,6 +41,8 @@ fn main() : i32 {
     for (i of 0..BURST) {
         together = together + await tasks[i];
     }
-    println("together ${together}");
+    if (hasEnv("AXLE_REPORT_PLACEMENT")) {
+        println("together ${together}");
+    }
     return 0;
 }

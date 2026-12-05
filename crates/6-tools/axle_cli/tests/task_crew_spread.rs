@@ -47,6 +47,10 @@ const GROUP: usize = 4;
 /// Carriers the pool runs: the caller plus one per task.
 const CARRIERS: &str = "5";
 
+/// The samples print their count only when this is set, so a run that does not
+/// ask for it (the equivalence sweeps) sees an output no schedule can change.
+const REPORT_PLACEMENT_ENV: &str = "AXLE_REPORT_PLACEMENT";
+
 /// Runs of each program.
 const RUNS: usize = 5;
 
@@ -87,8 +91,14 @@ fn build(name: &str) -> ScratchExe {
 /// The count the program printed after `label`, and its exit code. A run that
 /// outlives the watchdog is a failure of its own, not a missing count.
 fn run_once(exe: &Path, label: &str) -> (Option<usize>, Option<i32>) {
-    let outcome =
-        run_under_watchdog_with_env(exe, RUN_TIMEOUT, &[(runtime_env::CARRIERS_ENV, CARRIERS)]);
+    let outcome = run_under_watchdog_with_env(
+        exe,
+        RUN_TIMEOUT,
+        &[
+            (runtime_env::CARRIERS_ENV, CARRIERS),
+            (REPORT_PLACEMENT_ENV, "1"),
+        ],
+    );
     let RunOutcome::Exited { code, stdout, .. } = outcome else {
         panic!(
             "{} was still running after {}s: a hang, not a placement",

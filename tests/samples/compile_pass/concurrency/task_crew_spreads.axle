@@ -4,12 +4,16 @@
 // tasks: a task is placed once and stays on that carrier for life, so a carrier
 // that took two of a burst would run them one after the other for the rest of
 // the program. Each worker records the OS thread it started on and then parks on
-// a semaphore; the program prints how many distinct threads the crew started on.
+// a semaphore; the program reports how many distinct threads the crew started on.
 //
-// The count is printed rather than asserted here, because it depends on how many
-// carriers the host runs; `axle_cli`'s `task_crew_spread` test fixes the pool at
-// five and requires the count to equal the crew.
+// The count is reported rather than asserted here, because it depends on how many
+// carriers the host runs and on a race between waking carriers. It is printed
+// only when `AXLE_REPORT_PLACEMENT` is set: `axle_cli`'s `task_crew_spread` test
+// sets it, fixes the pool at five and requires the count to equal the crew. Every
+// other run, the equivalence sweeps among them, sees an output that no schedule
+// can change.
 use std::concurrent::Semaphore;
+use std::sys::process::hasEnv;
 use std::lang::InterruptedException;
 
 @target(os = windows)
@@ -92,7 +96,9 @@ fn main() : i32 {
     for (i of 0..WORKERS) {
         takePermit(c.started);
     }
-    println("distinct ${distinctHomes(c)}");
+    if (hasEnv("AXLE_REPORT_PLACEMENT")) {
+        println("distinct ${distinctHomes(c)}");
+    }
     for (i of 0..WORKERS) {
         c.begin.release();
     }
