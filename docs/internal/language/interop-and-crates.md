@@ -148,11 +148,13 @@ Expands to exactly the declarations the long form produces — the same AST
 node, under the block's ABI, each member parsing its own annotations — plus
 the one thing the long form cannot say: which library the symbols come
 from. Each member records it in `FunctionDecl::extern_from`
-(`ExternBlockOrigin`: the library, and how many of the member's leading
-annotations the block wrote), and that is the library's only carrier: the AST has
-no list of them, so a block with no member imports nothing and links nothing. The
-count is what lets the formatter print the block's annotations on the block head
-and group only the members that share them.
+(`ExternBlockOrigin`: the library, how many of the member's leading
+annotations the block wrote, and the block's own span), and that is the library's
+only carrier for linking: a block with no member imports nothing and links
+nothing. Such a block is still listed on `Program::empty_extern_blocks`, which
+sema never reads — it exists so the formatter does not delete a block the author
+wrote. The count is what lets the formatter print the block's annotations on the
+block head, and the span is what groups exactly the members of one block.
 
 The parser reads a declaration's annotations once, ahead of deciding whether
 a block follows (`Parser::parse_top_level_item`), and hands them to the block

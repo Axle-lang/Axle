@@ -29,7 +29,7 @@ impl fmt::Display for SpannedToken {
 
 /// Type-safe conversion from usize (logos span positions) to u32 (AST span positions).
 /// Saturates to u32::MAX if the position exceeds 2^32 bytes (practical limit for source files).
-fn saturate_usize_to_u32(pos: usize) -> u32 {
+pub(crate) fn saturate_usize_to_u32(pos: usize) -> u32 {
     u32::try_from(pos).unwrap_or(u32::MAX)
 }
 
@@ -105,7 +105,9 @@ pub fn tokenize_recovering(
                 // A rejected token that begins with a digit is a numeric
                 // literal the callback could not fit into its target type
                 // (overflow) — report it instead of letting it lex to 0.
-                let slice = &source[lexer_span.start..lexer_span.end];
+                let slice = source
+                    .get(lexer_span.start..lexer_span.end)
+                    .unwrap_or_default();
                 let message = if slice.as_bytes().first().is_some_and(u8::is_ascii_digit) {
                     msg::number_literal_out_of_range(slice)
                 } else {
@@ -230,10 +232,9 @@ pub fn offset_to_line_col(source: &str, offset: usize) -> (usize, usize) {
 fn format_error_char(source: &str, start: u32, end: u32) -> String {
     let start_usize = start as usize;
     let end_usize = end as usize;
-    if start < end && end_usize <= source.len() {
-        source[start_usize..end_usize].to_string()
-    } else {
-        "EOF".to_string()
+    match source.get(start_usize..end_usize) {
+        Some(text) if start < end => text.to_string(),
+        _ => "EOF".to_string(),
     }
 }
 

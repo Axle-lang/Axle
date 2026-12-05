@@ -241,6 +241,10 @@ function and never persisted; an inverted window, a written or address-taken slo
 and an id declared twice each answer `None`, which costs an optimisation and never
 a guard.
 
+### `scope/` — which locals a name can resolve to
+
+`ScopePoint { source, offset }.visible_locals(function)` answers it from the tree around the declarations: a `let` of a closed block is out, and a `for-of`, C-style `for`, `catch` or `match` binder is in only inside what it scopes. It errs towards admitting a local no binder form claims. It lives here, not as a method on `HirFunction`, because it is a walk — a visitor override in `axle_hir` would enter the call graph codegen is forbidden to read facts from.
+
 ### `loops/` — the counted shape of a loop
 
 `counted` is the one recogniser of a counted `for-of`, `while` and C-style `for`

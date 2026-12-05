@@ -16,7 +16,14 @@ traits, enums, aliases, `use`, annotations), `expression/`, `statement.rs`,
 `pattern.rs` for match arms, and `types.rs` for surface type syntax as written
 rather than as resolved.
 
-`visitor/` holds `AstVisitor` and its exhaustive default walks with their default walks. Both are
+`expression/operators.rs` is the one table of operator spellings
+(`BinaryOp::symbol`, `UnaryOp::symbol`) and left binding powers
+(`BinaryOp::binding_power`, `PREFIX_BINDING_POWER`, `MEMBER_BINDING_POWER`) a
+printer reads to rebuild the parentheses the AST drops. `axle_parser`'s
+token-keyed `infix_binding_power` is its twin: this crate cannot reach it, so
+their agreement is held by a test on the parser side.
+
+`visitor/` holds `AstVisitor` and its exhaustive default walks. Both are
 exhaustive on purpose: adding a node variant breaks every walker until it is
 handled, which is the only mechanism that keeps a new syntax from being silently
 skipped by a pass that predates it.

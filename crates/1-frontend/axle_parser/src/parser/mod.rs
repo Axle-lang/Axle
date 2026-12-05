@@ -32,6 +32,7 @@ use axle_common::limits;
 
 use axle_lexer::{SpannedToken, Token};
 
+use crate::declarations::TopLevelItem;
 use crate::error::ParseError;
 use crate::messages;
 
@@ -167,8 +168,8 @@ impl Parser {
 
     /// Run `f` one level deeper in the `kind` budget, returning a `ParseError`
     /// instead of nesting past [`Nesting::limit`]. The recursion entries wrap
-    /// themselves in it (`parse_expression_bp`, `parse_type` for
-    /// [`Nesting::Expression`], `parse_statement` and an `else if` for
+    /// themselves in it (`parse_expression_bp`, `parse_type` and the pattern
+    /// parser for [`Nesting::Expression`], `parse_statement` and an `else if` for
     /// [`Nesting::Statement`]); the depth is always decremented, including on the
     /// error path.
     pub(super) fn with_depth<T>(
@@ -233,6 +234,7 @@ impl Parser {
     pub fn parse_program(&mut self) -> Result<Program, ParseError> {
         let start = self.current_span();
         let mut declarations = vec![];
+        let mut empty_extern_blocks = vec![];
 
         // Skip any leading doc comments.
         self.skip_doc_comments();
@@ -242,7 +244,8 @@ impl Parser {
             self.skip_doc_comments();
 
             match self.parse_top_level_item() {
-                Ok(mut items) => declarations.append(&mut items),
+                Ok(TopLevelItem::Declarations(mut items)) => declarations.append(&mut items),
+                Ok(TopLevelItem::EmptyExternBlock(block)) => empty_extern_blocks.push(block),
                 Err(e) => {
                     let resync = e.resynchronises();
                     self.add_error(e);
@@ -255,7 +258,11 @@ impl Parser {
             }
         }
 
-        let span = start.merge(self.previous_span());
-        Ok(Program::new(declarations, span))
+        // Nothing consumed (an empty file): there is no previous token to extend to.
+        let span = match self.pos {
+            0 => start,
+            _ => start.merge(self.previous_span()),
+        };
+        Ok(Program::new(declarations, span).with_empty_extern_blocks(empty_extern_blocks))
     }
 }

@@ -13,8 +13,16 @@ parse as a name.
 
 `literals.rs` owns the two places a byte sequence stops being itself — string
 escapes (`\n`, `\u{…}`, raw `r"…"`) and numeric forms (binary, hex, octal,
-decimal, `_` separators). `error.rs` gives every failure a span.
+decimal, `_` separators) — and the encoder of the string alphabet beside its
+decoder (`escape_body`, `escape_string_body`), so a printer re-quoting a literal
+and the lexer reading it back share one table. `error.rs` gives every failure a span.
 `token_display.rs` renders a token back to the spelling a diagnostic quotes.
+
+`brackets.rs` answers bracket questions over a token slice — `matching_close`
+(refuses an unclosed or mis-nested stream as a value) and `innermost_open_before`
+(tolerates the stray closers of half-typed code). Working on tokens, a bracket
+inside a string, a char literal or a comment is never seen, which is why a
+consumer asks here instead of scanning text.
 
 `doc_scan.rs` is the odd one and deliberately separate: `/** … */` blocks are
 skipped by the lexer proper, and recovered here for [`axle_doc`](../../7-dev/axle_doc/)

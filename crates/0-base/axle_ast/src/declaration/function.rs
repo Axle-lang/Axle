@@ -56,6 +56,14 @@ pub struct ExternBlockOrigin {
     /// reads one shape; this count is what lets a formatter put them back on
     /// the block head instead of repeating them on each member.
     pub block_annotation_count: usize,
+    /// The whole block: from its first annotation, or its `extern` keyword when
+    /// it has none, through the closing `}`.
+    ///
+    /// Every member of one block carries the same span and no two blocks do,
+    /// which is what makes it the block's identity — the desugared members
+    /// share nothing else a consumer could group them by without comparing
+    /// what the author happened to write on both.
+    pub block: Span,
 }
 
 #[derive(Debug, Clone)]
@@ -212,8 +220,44 @@ pub struct Parameter {
 #[derive(Debug, Clone)]
 pub struct GenericParam {
     pub name: String,
+    /// The trait names of the bound list (`A` and `B` in `T : A + B<E>`).
     pub constraints: Vec<String>,
+    /// The type arguments written on each bound, index-aligned with
+    /// [`Self::constraints`]; an empty entry is a bound written bare. Sema reads
+    /// the names alone, so the arguments exist for the consumer that prints the
+    /// source back.
+    pub constraint_args: Vec<Vec<AxleType>>,
     pub span: Span,
+}
+
+/// One trait bound as written: its name and the type arguments after it.
+#[derive(Debug, Clone, Copy)]
+pub struct TraitBound<'a> {
+    /// The trait's name.
+    pub name: &'a str,
+    /// The type arguments written after the name; empty for a bare bound.
+    pub arguments: &'a [AxleType],
+}
+
+impl GenericParam {
+    /// The bound list as written, in order.
+    pub fn bounds(&self) -> impl Iterator<Item = TraitBound<'_>> {
+        trait_bounds(&self.constraints, &self.constraint_args)
+    }
+}
+
+/// Pair a bound list's names with the arguments recorded beside them.
+///
+/// The two lists are written together by the parser, so a missing entry is a
+/// bound with no arguments rather than a reason to drop the bound.
+pub(crate) fn trait_bounds<'a>(
+    names: &'a [String],
+    arguments: &'a [Vec<AxleType>],
+) -> impl Iterator<Item = TraitBound<'a>> {
+    names.iter().enumerate().map(|(i, name)| TraitBound {
+        name,
+        arguments: arguments.get(i).map(Vec::as_slice).unwrap_or(&[]),
+    })
 }
 
 /// A declaration that may carry a type-parameter clause (`<A, B : Bound>`).

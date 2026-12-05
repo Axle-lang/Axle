@@ -4,7 +4,9 @@ use axle_diagnostics::Span;
 
 use super::annotation::Annotation;
 use super::extern_abi::ExternAbi;
-use super::function::{FunctionDecl, GenericParam, HasGenericParams, Parameter};
+use super::function::{
+    trait_bounds, FunctionDecl, GenericParam, HasGenericParams, Parameter, TraitBound,
+};
 use super::struct_decl::StructField;
 use crate::statement::Block;
 use crate::types::AxleType;
@@ -50,9 +52,20 @@ impl HasGenericParams for ClassDecl {
 #[derive(Debug, Clone)]
 pub struct WhenBlock {
     pub type_param: String,
+    /// The trait names of the bound list, as [`GenericParam::constraints`] is.
     pub bounds: Vec<String>,
+    /// The type arguments written on each bound, index-aligned with
+    /// [`Self::bounds`]; see [`GenericParam::constraint_args`].
+    pub bound_args: Vec<Vec<AxleType>>,
     pub methods: Vec<FunctionDecl>,
     pub span: Span,
+}
+
+impl WhenBlock {
+    /// The bound list as written, in order.
+    pub fn bound_list(&self) -> impl Iterator<Item = TraitBound<'_>> {
+        trait_bounds(&self.bounds, &self.bound_args)
+    }
 }
 
 #[derive(Debug, Clone)]

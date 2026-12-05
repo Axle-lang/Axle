@@ -15,7 +15,7 @@ mod primitive;
 mod tests;
 
 pub use lambda::{LambdaBody, LambdaParam};
-pub use operators::{BinaryOp, UnaryOp};
+pub use operators::{BinaryOp, UnaryOp, MEMBER_BINDING_POWER, PREFIX_BINDING_POWER};
 pub use parts::{FieldInit, StringPart};
 pub use primitive::PrimitiveTypeName;
 

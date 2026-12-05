@@ -33,7 +33,8 @@ pub use declaration::{
 };
 pub use expression::{
     BinaryOp, Expression, ExpressionKind, FieldInit, LambdaBody, LambdaParam, MatchTypeArm,
-    MatchTypeBody, PrimitiveTypeName, StringPart, UnaryOp,
+    MatchTypeBody, PrimitiveTypeName, StringPart, UnaryOp, MEMBER_BINDING_POWER,
+    PREFIX_BINDING_POWER,
 };
 pub use pattern::{ForPattern, Pattern};
 pub use program::Program;

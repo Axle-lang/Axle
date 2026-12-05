@@ -1,14 +1,12 @@
 //! Span hierarchy. The single source of truth for "where did this
 //! HIR node come from".
 //!
-//! ★ KEY INVARIANT: There is no plain `dummy()` constructor. Every
-//!   span ultimately points to a real source location, either
-//!   directly (`Source`), inherited from a parent (`Inherited`), or
-//!   rooted at a function (`RuntimeSynth`). For backwards
-//!   compatibility, `Span::dummy()` still exists as a deprecated
-//!   shim that produces an anonymous `Source` variant; the grep CI
-//!   gate (`axle_internal_lint`'s `no-dummy-span`) blocks any new use of
-//!   it in production code.
+//! ★ KEY INVARIANT: Every span ultimately points to a real source
+//!   location, either directly (`Source`), inherited from a parent
+//!   (`Inherited`), or rooted at a function (`RuntimeSynth`).
+//!   `Span::dummy()` survives only as a deprecated shim that yields an
+//!   anonymous `Source` variant; `axle_internal_lint`'s `no-dummy-span`
+//!   rule blocks any new production use of it.
 //!
 //! ★ KEY INVARIANT: Existing call sites that rely on field access
 //!   (`span.start`, `span.end`, `span.source`) keep working: the
@@ -222,6 +220,14 @@ impl Span {
         self.primary().source
     }
 
+    /// Whether the byte at `offset` of `source` lies inside this span: the same
+    /// file and `start <= offset < end`. The end is exclusive, so an empty span
+    /// contains nothing and a cursor sitting right after a node is outside it.
+    pub fn contains(self, source: SourceId, offset: u32) -> bool {
+        let primary = self.primary();
+        primary.source == source && primary.start <= offset && offset < primary.end
+    }
+
     /// Length of the underlying source span in bytes.
     pub fn len(self) -> u32 {
         let s = self.primary();
@@ -303,6 +309,32 @@ mod tests {
         let id = SourceId::new(3);
         let s = Span::with_source(id, 1, 5);
         assert_eq!(s.source(), id);
+    }
+
+    #[test]
+    fn test_span_contains_offset_inside_is_true() {
+        let source = SourceId::new(2);
+        let span = Span::with_source(source, 4, 9);
+        assert!(span.contains(source, 4));
+        assert!(span.contains(source, 8));
+    }
+
+    #[test]
+    fn test_span_contains_end_other_source_and_empty_are_false() {
+        let source = SourceId::new(2);
+        let span = Span::with_source(source, 4, 9);
+        assert!(!span.contains(source, 3));
+        assert!(!span.contains(source, 9));
+        assert!(!span.contains(SourceId::new(3), 5));
+        assert!(!Span::with_source(source, 5, 5).contains(source, 5));
+    }
+
+    #[test]
+    fn test_span_contains_reads_the_primary_of_a_synthesised_span() {
+        let source = SourceId::new(2);
+        let origin = Span::with_source(source, 4, 9);
+        let synthesised = Span::inherited_from(origin, SyntheticReason::Wrap);
+        assert!(synthesised.contains(source, 6));
     }
 
     #[test]

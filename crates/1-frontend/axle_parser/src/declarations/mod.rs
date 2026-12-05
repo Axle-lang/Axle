@@ -23,6 +23,7 @@ pub(crate) mod functions;
 pub(crate) mod structs;
 pub(crate) mod use_decl;
 
+use axle_ast::declaration::EmptyExternBlock;
 use axle_ast::{Annotation, Declaration, DeclarationKind, NodeId, Span, Visibility};
 
 use axle_lexer::Token;
@@ -31,6 +32,16 @@ use crate::error::ParseError;
 use crate::messages::{self, ERR_EXPECTED_TYPE_AFTER_ASYNC};
 use crate::parser::Parser;
 use crate::statements::variables::VarDeclSite;
+
+/// What one top-level item parsed to.
+pub(crate) enum TopLevelItem {
+    /// The declarations the item expanded to: one, or one per member of an
+    /// `extern … from` block.
+    Declarations(Vec<Declaration>),
+    /// An `extern … from` block that wrote no member, and so expanded to no
+    /// declaration.
+    EmptyExternBlock(EmptyExternBlock),
+}
 
 impl Parser {
     /// Emit a parse error if `is_async` is set. `message` is one of
@@ -62,17 +73,17 @@ impl Parser {
     /// The annotations are read once and handed to whichever parser the token
     /// after them selects, so the block and the ordinary path share one
     /// reading of the annotation grammar.
-    pub(crate) fn parse_top_level_item(&mut self) -> Result<Vec<Declaration>, ParseError> {
+    pub(crate) fn parse_top_level_item(&mut self) -> Result<TopLevelItem, ParseError> {
         let start = self.current_span();
         let annotations = self.parse_annotations()?;
         if self.at_extern_block() {
-            return self.parse_extern_block(annotations);
+            return self.parse_extern_block(start, annotations);
         }
         // Minted here, past the block branch: a block's members each take their
         // own id, so one minted for the block would be burned unused.
         let id = self.next_id();
         self.parse_annotated_declaration(start, id, annotations)
-            .map(|declaration| vec![declaration])
+            .map(|declaration| TopLevelItem::Declarations(vec![declaration]))
     }
 
     /// The declaration that follows `annotations`, already consumed.

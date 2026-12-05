@@ -318,10 +318,6 @@ mod depth_and_inline {
     /// The two inline budgets rank one scale, and their order is the coherence of
     /// the tiers: `Hint` is the **wider**, because "worth suggesting to LLVM"
     /// contains "small enough to force inline".
-    ///
-    /// The reverse order held while `Hint` counted top-level statements and
-    /// `Always` counted them recursively — the softer tier was then the stricter
-    /// one, reachable only by a body whose nesting hid its size.
     #[test]
     fn test_inline_budgets_rank_one_scale() {
         assert!(limits::INLINE_ALWAYS_STMT_THRESHOLD > 0);

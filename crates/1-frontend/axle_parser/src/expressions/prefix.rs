@@ -2,12 +2,11 @@
 //! atoms it delegates to (literal, identifier, unary, await, async
 //! block, struct init, array literal).
 
-use axle_ast::{Expression, ExpressionKind, Span, UnaryOp};
+use axle_ast::{Expression, ExpressionKind, Span, UnaryOp, PREFIX_BINDING_POWER};
 use axle_lexer::Token;
 
 use super::ownership_verb::OwnershipVerb;
 use super::primitive_type;
-use super::PREFIX_BINDING_POWER;
 use crate::error::ParseError;
 use crate::messages;
 use crate::parser::{Parser, Speculation};

@@ -405,7 +405,7 @@ mod tests {
     /// the decisions, not the shapes.
     ///
     /// The stamped cases are covered where a real front end produces them
-    /// (`axle_sema::pretty::hir_dump::decisions`): hand-building an indexed
+    /// (the `decisions` renderer under `axle_hir::pretty`): hand-building an indexed
     /// read here would only prove this file agrees with a model of sema, which
     /// is the failure mode the corpus exists to catch.
     #[test]

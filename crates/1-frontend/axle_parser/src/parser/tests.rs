@@ -529,3 +529,88 @@ fn test_expect_identifier_rejects_non_identifier_token() {
         .expect_err("`+` is not an identifier");
     assert!(err.message.contains("expected an identifier"));
 }
+
+fn recover(src: &str) -> (axle_ast::Program, Vec<crate::error::ParseError>) {
+    let tokens = axle_lexer::tokenize(src).expect("source lexes");
+    crate::parse_recovering(tokens)
+}
+
+#[test]
+fn test_synchronize_stops_at_exception_declaration() {
+    let (program, errors) = recover("fn broken( { }\nexception Boom {}\n");
+    assert!(!errors.is_empty(), "the malformed function is reported");
+    assert!(
+        program
+            .declarations
+            .iter()
+            .any(|d| matches!(d.kind, DeclarationKind::Exception(_))),
+        "the `exception` after the bad declaration must survive resynchronisation"
+    );
+}
+
+#[test]
+fn test_synchronize_stops_at_impl_block() {
+    let (program, _errors) =
+        recover("fn broken( { }\nimpl Marker for i32 { fn size(self) : i32 { return 1; } }\n");
+    assert!(
+        program
+            .declarations
+            .iter()
+            .any(|d| matches!(d.kind, DeclarationKind::Impl(_))),
+        "the `impl` after the bad declaration must be parsed as an impl, not skipped"
+    );
+    assert!(
+        !program
+            .declarations
+            .iter()
+            .any(|d| matches!(d.kind, DeclarationKind::Function(_))),
+        "a method of the impl must not resurface as a top-level function"
+    );
+}
+
+#[test]
+fn test_parse_program_empty_source_span_is_empty() {
+    let (program, errors) = recover("");
+    assert!(errors.is_empty());
+    assert_eq!(program.span.end(), 0, "an empty file has an empty extent");
+}
+
+#[test]
+fn test_parse_struct_literal_field_span_covers_name_and_value() {
+    let kind = parse_expr_str("Point { x: 1, y: 22 }");
+    let ExpressionKind::StructInit { fields, .. } = kind else {
+        panic!("expected a StructInit, got {kind:?}");
+    };
+    let src = "Point { x: 1, y: 22 }";
+    let covered: Vec<&str> = fields
+        .iter()
+        .map(|f| &src[f.span.start() as usize..f.span.end() as usize])
+        .collect();
+    assert_eq!(covered, ["x: 1", "y: 22"]);
+}
+
+#[test]
+fn test_discard_statement_restores_split_tokens() {
+    let tokens = axle_lexer::tokenize("a >> b").expect("source lexes");
+    let glued: Vec<Token> = tokens.iter().map(|t| t.token.clone()).collect();
+    let mut parser = Parser::new(tokens);
+    let splits_at_start = parser.token_splits.len();
+    parser.token_splits.push((1, Token::ShiftRight));
+    parser.tokens[1].token = Token::Greater;
+    parser.discard_statement_from(0, splits_at_start);
+    let after: Vec<Token> = parser.tokens.iter().map(|t| t.token.clone()).collect();
+    assert_eq!(after, glued);
+}
+
+#[test]
+fn test_parse_tuple_index_too_large_points_at_the_literal() {
+    let src = "t.4294967296";
+    let tokens = axle_lexer::tokenize(src).expect("source lexes");
+    let err = Parser::new(tokens)
+        .parse_expression()
+        .expect_err("the index does not fit in u32");
+    assert_eq!(
+        &src[err.span.start() as usize..err.span.end() as usize],
+        "4294967296"
+    );
+}

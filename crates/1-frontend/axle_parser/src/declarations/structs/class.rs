@@ -84,7 +84,8 @@ impl Parser {
         self.expect(Token::RBrace)?;
         Ok(WhenBlock {
             type_param,
-            bounds,
+            bounds: bounds.names,
+            bound_args: bounds.arguments,
             methods,
             span,
         })
@@ -203,7 +204,7 @@ impl Parser {
         let field_start = self.current_span();
         let mods = self.parse_field_modifiers(visibility)?;
 
-        // Official syntax: "name : type" (kept distinct from a future type-first form).
+        // "name : type" is the only field form: the name is read first, then the colon.
         let field_name = self.expect_identifier()?;
         self.expect(Token::Colon)?;
 
@@ -384,6 +385,27 @@ mod destructor_tests {
         assert_eq!(c.when_blocks[0].methods.len(), 2);
         // The gated methods are NOT flattened into the plain member list.
         assert_eq!(c.members.len(), 1);
+    }
+
+    /// A `when` bound keeps its type arguments beside its name, as a generic
+    /// parameter's bound does.
+    #[test]
+    fn test_parse_class_when_bound_keeps_its_type_arguments() {
+        let kind =
+            parse_class("class Vec<T> { when T: Iterable<i32> + Ord { fn sort() { return; } } }")
+                .expect("parse");
+        let DeclarationKind::Class(c) = kind else {
+            panic!("expected a class declaration");
+        };
+        let block = &c.when_blocks[0];
+        assert_eq!(
+            block.bounds,
+            vec!["Iterable".to_string(), "Ord".to_string()]
+        );
+        assert_eq!(
+            block.bound_args,
+            vec![vec![axle_ast::AxleType::I32], vec![]]
+        );
     }
 
     #[test]

@@ -41,11 +41,12 @@ axle_ast::Program  +  Vec<ParseError>        no semantic checks: sema starts her
 |---|---|
 | `axle_lexer/src/lexer.rs` | the `logos` driver; tracks spans and recovers rather than stopping, so one bad escape still yields the tokens around it |
 | `axle_lexer/src/token.rs`, `axle_lexer/src/keywords.rs` | the token set and the keyword table, held in lock-step by a completeness gate |
-| `axle_lexer/src/literals.rs` | string escapes and numeric forms, the two places bytes stop being themselves |
+| `axle_lexer/src/literals.rs` | string escapes and numeric forms, the two places bytes stop being themselves; also the encoder of the string alphabet (`escape_body`, `escape_string_body`), so the formatter re-quotes with the table the decoder reads |
+| `axle_lexer/src/brackets.rs` | bracket matching over tokens: `matching_close` (a refusal is a value) and `innermost_open_before` (stray closers tolerated), three families kept apart |
 | `axle_lexer/src/doc_scan.rs` | `/** … */` blocks are skipped by the lexer proper and recovered here for `axle_doc` and the LSP |
 | `axle_parser/src/parser/` | the cursor (`cursor.rs`), the recovery primitives (`recovery.rs`), `parse_program` |
 | `axle_parser/src/declarations/`, `statements/`, `expressions/`, `types/` | one directory per syntactic family |
-| `axle_parser/src/operator.rs` | precedence and associativity, in one table |
+| `axle_parser/src/operator.rs` | precedence and associativity, in one table (token-keyed; `axle_ast`'s `BinaryOp::binding_power` is the node-keyed twin a printer reads, and the two must agree) |
 | `axle_parser/src/error.rs`, `axle_parser/src/messages.rs` | an error's **shape** and its **wording**, split so a message is edited once |
 
 ## Reserved and contextual words
@@ -97,7 +98,8 @@ interrupted (see [`parse-errors.md`](parse-errors.md)), so one construct past a 
 ## Recovery
 
 `parse_program` calls `parse_top_level_item` and, on an error, records it and **synchronises** to the next
-token that can start a declaration, so one bad declaration does not drop its well-formed siblings. Inside a
+token that can start a declaration, so one bad declaration does not drop its well-formed siblings. The stop set names every declaration head,
+`exception` included, and `impl` through the contextual-word test `at_impl_block`, since no token variant spells it. Inside a
 block the same idea is local: `synchronize_in_block` advances to the next statement start or to the block's
 own `}` **without consuming it**, because consuming the closer would discard the whole function body.
 `expect_semicolon_recovering` records a missing `;` at the end of the statement just parsed and keeps going.

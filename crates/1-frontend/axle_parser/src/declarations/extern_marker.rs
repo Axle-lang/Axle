@@ -12,6 +12,7 @@
 //! thing a call across the boundary cannot afford to get wrong; writing
 //! it also means a second ABI needs no new syntax, only a new spelling.
 
+use axle_ast::declaration::EmptyExternBlock;
 use axle_ast::{
     Annotation, AxleType, Block, Declaration, DeclarationKind, ExternAbi, ExternBlockOrigin,
     ExternLink, Span, Visibility,
@@ -19,6 +20,7 @@ use axle_ast::{
 
 use axle_lexer::Token;
 
+use super::TopLevelItem;
 use crate::error::ParseError;
 use crate::messages;
 use crate::parser::Parser;
@@ -131,13 +133,19 @@ impl Parser {
     /// them the library. The member records how many annotations are the
     /// block's, so sema holds each layer to its own site.
     ///
+    /// `start` is the block's first token — its first annotation, else the
+    /// `extern` keyword — and with the closing `}` it bounds the block's
+    /// [`ExternBlockOrigin::block`]. A block with no member has nothing to
+    /// carry that origin, so it comes back as an [`EmptyExternBlock`] instead.
+    ///
     /// # Errors
     /// A malformed ABI or library string, or an inner item that is not a
     /// body-less `fn`.
     pub(crate) fn parse_extern_block(
         &mut self,
+        start: Span,
         block_annotations: Vec<Annotation>,
-    ) -> Result<Vec<Declaration>, ParseError> {
+    ) -> Result<TopLevelItem, ParseError> {
         let abi = self
             .parse_extern_marker()?
             .ok_or_else(|| self.error(messages::ERR_EXTERN_ABI_MISSING))?;
@@ -153,28 +161,43 @@ impl Parser {
 
         let mut decls = Vec::new();
         while !self.check(&Token::RBrace) && !self.is_at_end() {
-            let start = self.current_span();
+            let member_start = self.current_span();
             let id = self.next_id();
             let mut annotations = block_annotations.clone();
             annotations.extend(self.parse_annotations()?);
             // The marker is the block's, so a member spells only `fn`.
             self.expect(Token::Fn)?;
-            let kind = self.parse_extern_block_member(start, abi)?;
-            let mut decl = Declaration::new(kind, start.merge(self.previous_span()), id);
+            let kind = self.parse_extern_block_member(member_start, abi)?;
+            let mut decl = Declaration::new(kind, member_start.merge(self.previous_span()), id);
             decl.annotations = annotations;
             if let DeclarationKind::Function(f) = &mut decl.kind {
                 f.annotations.clone_from(&decl.annotations);
-                // Kept per declaration so a formatter can reverse the sugar
-                // instead of dropping the library, the link line's only source.
-                f.extern_from = Some(ExternBlockOrigin {
-                    lib: lib.clone(),
-                    block_annotation_count: block_annotations.len(),
-                });
             }
             decls.push(decl);
         }
         self.expect(Token::RBrace)?;
-        Ok(decls)
+        let block = start.merge(self.previous_span());
+        if decls.is_empty() {
+            return Ok(TopLevelItem::EmptyExternBlock(EmptyExternBlock {
+                abi,
+                lib,
+                annotations: block_annotations,
+                span: block,
+            }));
+        }
+        // Recorded per declaration so a formatter can reverse the sugar instead
+        // of dropping the library, the link line's only source. Set once the
+        // block has closed, since its span is not known before.
+        for decl in &mut decls {
+            if let DeclarationKind::Function(f) = &mut decl.kind {
+                f.extern_from = Some(ExternBlockOrigin {
+                    lib: lib.clone(),
+                    block_annotation_count: block_annotations.len(),
+                    block,
+                });
+            }
+        }
+        Ok(TopLevelItem::Declarations(decls))
     }
 
     /// The refusal for `native fn` / `native struct` / `native class`,

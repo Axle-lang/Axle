@@ -42,9 +42,9 @@ impl Parser {
 
     /// Synchronize after a top-level error by advancing until the next
     /// token that can start a declaration. The set spans every
-    /// declaration head — `fn` / `class` / `struct` / `trait` /
-    /// `enum` / `type` / `use` plus the leading modifiers (`pub`,
-    /// `extern`, `async`) and an `@` annotation —
+    /// declaration head — `fn` / `class` / `exception` / `struct` /
+    /// `trait` / `enum` / `type` / `use` / `impl` plus the leading
+    /// modifiers (`pub`, `extern`, `async`) and an `@` annotation —
     /// so a bad declaration is skipped without also dropping the
     /// well-formed siblings that follow it. `const` / `let` keep their
     /// place for a top-level variable declaration.
@@ -52,6 +52,10 @@ impl Parser {
         self.advance();
 
         while !self.is_at_end() {
+            // `impl` is a contextual word, so no token variant names it.
+            if self.at_impl_block() {
+                return;
+            }
             if matches!(
                 self.peek(),
                 Token::Fn
@@ -59,6 +63,7 @@ impl Parser {
                     | Token::Let
                     | Token::Var
                     | Token::Class
+                    | Token::Exception
                     | Token::Struct
                     | Token::Trait
                     | Token::Enum
@@ -108,9 +113,12 @@ impl Parser {
     /// where each token left still looks like the beginning of a statement. Reading
     /// them with [`Self::synchronize_in_block`] would earn an error apiece for one
     /// mistake, so the construct is dropped instead — the same rule as a refusal
-    /// that [`Self::skip_head_and_block`] consumes.
-    pub(crate) fn discard_statement_from(&mut self, start: usize) {
+    /// that [`Self::skip_head_and_block`] consumes. `splits` is the length of the
+    /// split log at `start`: a `>>` read as two `>` inside the dropped statement
+    /// is glued back, so the token array is what the lexer produced.
+    pub(crate) fn discard_statement_from(&mut self, start: usize, splits: usize) {
         self.pos = start;
+        self.undo_token_splits_to(splits);
         self.skip_statement();
     }
 
@@ -325,6 +333,18 @@ impl Parser {
         )
     }
 
+    /// Glue back every `>>` / `>=` slot split after the first `keep` splits
+    /// (newest first), so a rewind leaves the token array as the lexer made it.
+    pub(crate) fn undo_token_splits_to(&mut self, keep: usize) {
+        while self.token_splits.len() > keep {
+            if let Some((idx, orig)) = self.token_splits.pop() {
+                if idx < self.tokens.len() {
+                    self.tokens[idx].token = orig;
+                }
+            }
+        }
+    }
+
     /// Skip all leading doc comments.
     pub(crate) fn skip_doc_comments(&mut self) {
         while matches!(self.peek(), Token::DocComment(_)) {
@@ -375,13 +395,7 @@ impl Parser {
                     Speculation::NoFit
                 };
                 self.pos = saved_pos;
-                while self.token_splits.len() > saved_splits {
-                    if let Some((idx, orig)) = self.token_splits.pop() {
-                        if idx < self.tokens.len() {
-                            self.tokens[idx].token = orig;
-                        }
-                    }
-                }
+                self.undo_token_splits_to(saved_splits);
                 verdict
             }
         }

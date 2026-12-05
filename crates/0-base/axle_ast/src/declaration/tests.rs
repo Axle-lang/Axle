@@ -151,10 +151,29 @@ fn test_generic_param() {
     let param = GenericParam {
         name: "T".to_string(),
         constraints: vec!["Serializable".to_string()],
+        constraint_args: vec![vec![]],
         span: Span::new(0, 1),
     };
     assert_eq!(param.name, "T");
     assert_eq!(param.constraints.len(), 1);
+}
+
+/// A bound keeps the arguments written on it, and a bound with no recorded
+/// entry reads as bare rather than disappearing from the list.
+#[test]
+fn test_generic_param_bounds_pair_each_name_with_its_arguments() {
+    let param = GenericParam {
+        name: "T".to_string(),
+        constraints: vec!["Iterable".to_string(), "Printable".to_string()],
+        constraint_args: vec![vec![AxleType::I32]],
+        span: Span::new(0, 1),
+    };
+    let bounds: Vec<_> = param.bounds().collect();
+    assert_eq!(bounds.len(), 2);
+    assert_eq!(bounds[0].name, "Iterable");
+    assert_eq!(bounds[0].arguments, &[AxleType::I32]);
+    assert_eq!(bounds[1].name, "Printable");
+    assert!(bounds[1].arguments.is_empty());
 }
 
 /// The two questions the ladder answers: what leaves the crate,

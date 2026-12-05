@@ -50,9 +50,6 @@ use crate::parser::{Nesting, Parser, Speculation};
 /// names side by side are never an expression.
 pub(crate) const WORD_OPERATORS: [(&str, &str); 2] = [("and", "&&"), ("or", "||")];
 
-/// Binding power for unary prefix operators (`*`, `&`, `++`, `--`).
-pub(super) const PREFIX_BINDING_POWER: u8 = 27;
-
 /// Binding power of the postfix `expr catch e { … }`. Lower than every
 /// operator (the loosest binding) so the inline catch wraps the whole
 /// preceding expression; ≥1 so it still attaches at an assignment value

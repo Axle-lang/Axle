@@ -24,6 +24,10 @@ The variant *encodes why* a node carries the position it does, which is what
 lets a diagnostic point somewhere a reader recognises. A wrong variant points it
 somewhere real and wrong, and nothing goes red.
 
+`Span::contains(source, offset)` is the one answer to "is this byte inside this
+node": same file, `start <= offset < end`, read from the primary span so a
+synthesised node answers for the source it points at.
+
 Around it: `source.rs` holds the `SourceMap` and the LSP position conversions,
 colocated so position arithmetic has one home.
 
@@ -34,7 +38,8 @@ colocated so position arithmetic has one home.
   nodes). `dummy()` is reserved for tests (CONV-024, enforced by
   `axle_internal_lint`'s `no-dummy-span`).
 - Pure data. No I/O beyond the `SourceMap` it is handed, no `inkwell`, no phase
-  logic — rendering is `axle_cli`'s, conversion to LSP ranges is `axle_lsp`'s.
+  logic — rendering is `axle_cli`'s; the byte-to-UTF-16 position arithmetic is here,
+  the LSP wire types are `axle_lsp`'s.
 
 ## See also
 

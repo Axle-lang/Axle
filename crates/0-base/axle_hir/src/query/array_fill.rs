@@ -1,19 +1,10 @@
-//! Array-fill byte-replication predicate — shared by sema's
-//! `transforms::array_idioms` (the rewrite-decision side, "is
-//! this literal compatible with a memset?") and codegen's
-//! `loops::idiom` (the emission side, "what byte do I pass to
-//! `llvm.memset`?").
+//! Array-fill byte-replication predicate — the one decision sema's
+//! `hir_passes::idioms::array_idioms` takes ("is this literal compatible with
+//! a memset, and which byte is it?") and stamps on the fill payload, which
+//! codegen reads and passes to `llvm.memset` without re-deriving it.
 //!
-//! Before this module the two sites carried byte-for-byte
-//! duplicates: `storage_byte_size(elem)` + a 30-line predicate
-//! that tiled the literal's lowest byte across the element size
-//! and compared the mask. A drift between the two — sema accepting
-//! a literal codegen would later refuse, or codegen miscomputing
-//! a byte sema thought it had pre-validated — would break the
-//! array-fill fast path silently. Centralising the logic here
-//! kills the drift opportunity by construction; both sites
-//! call `extract_fill_byte` and read either the `Option`'s
-//! `.is_some()` (sema) or its inner value (codegen).
+//! The predicate lives here, beside the HIR shapes it reads, so the
+//! recogniser and its tests share one implementation of the byte tiling.
 //!
 //! Lives in `axle_hir` (L1) rather than `axle_common` (also L1)
 //! because the predicate is `HirType`- / `HirExpr`-typed —
@@ -45,10 +36,8 @@ pub fn storage_byte_size(elem: &HirType) -> Option<u32> {
 /// Decide whether `value` packed into `elem_ty`'s storage size is
 /// a tiling of one byte — the only shape `llvm.memset` can fill in
 /// a single call. Returns `Some(byte)` when the rewrite is safe;
-/// `None` otherwise. Both callers (sema's rewrite, codegen's
-/// emission) must agree on this predicate or the rewrite would
-/// route to a defensive guard at -O0 and silently miss the fast
-/// path at -O1+.
+/// `None` otherwise. The rewrite's recogniser is the only caller;
+/// the byte it returns is stamped, so emission cannot disagree.
 ///
 /// The algorithm: convert the literal to a `u64` raw value, take
 /// its lowest 8 bits, tile across the storage size, and compare

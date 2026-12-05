@@ -85,14 +85,24 @@ pub fn parse_int_oct(lex: &mut Lexer<Token>) -> Result<i128, ()> {
 
 /// Parse floating-point number: `3.14`, `1.0e10`, `2.5E-3`
 ///
-/// Returns `Err(())` when the literal overflows `f64` (parses to `±inf`);
-/// the grammar can't produce a literal `inf`/`NaN`, so a non-finite result
-/// is always an out-of-range literal rather than a silent `0.0`.
+/// Returns `Err(())` when the literal overflows `f64` (parses to `±inf`) or
+/// underflows to zero while its mantissa is not zero (`1.0e-400`); the grammar
+/// can't produce a literal `inf`/`NaN`, so either result is an out-of-range
+/// literal rather than a silent `0.0` or infinity.
 pub fn parse_float(lex: &mut Lexer<Token>) -> Result<f64, ()> {
-    match clean_numeric_string(lex.slice()).parse::<f64>() {
-        Ok(v) if v.is_finite() => Ok(v),
+    let cleaned = clean_numeric_string(lex.slice());
+    match cleaned.parse::<f64>() {
+        Ok(v) if v.is_finite() && !(v == 0.0 && mantissa_is_nonzero(&cleaned)) => Ok(v),
         _ => Err(()),
     }
+}
+
+/// Whether the digits before the exponent marker hold any non-zero digit.
+fn mantissa_is_nonzero(float_text: &str) -> bool {
+    float_text
+        .chars()
+        .take_while(|c| !matches!(c, 'e' | 'E'))
+        .any(|c| matches!(c, '1'..='9'))
 }
 
 /// Parse string literal: `"hello"`, `"hello\nworld"`, `"escaped \"quote\""`.
@@ -201,6 +211,36 @@ fn unescape_char(s: &str) -> Option<char> {
     }
 }
 
+/// The inverse of the decoders above: escape `body` so that quoting it with
+/// `quote` yields a literal the lexer reads back as `body`.
+///
+/// Encodes exactly the alphabet [`unescape_string`] and [`unescape_char`]
+/// decode — `\\`, `\n`, `\t`, `\r`, `\0` and the active `quote` — and leaves
+/// every other character as written, a non-ASCII one included.
+pub fn escape_body(body: &str, quote: char) -> String {
+    let mut out = String::with_capacity(body.len());
+    for c in body.chars() {
+        match c {
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\t' => out.push_str("\\t"),
+            '\r' => out.push_str("\\r"),
+            '\0' => out.push_str("\\0"),
+            c if c == quote => {
+                out.push('\\');
+                out.push(c);
+            }
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+/// [`escape_body`] for the inside of a double-quoted string literal.
+pub fn escape_string_body(body: &str) -> String {
+    escape_body(body, '"')
+}
+
 /// Parse `\u{XXXXXX}` unicode escape sequence, consuming through the `}`.
 /// `None` when a brace is missing or the digits name no Unicode scalar value.
 fn parse_unicode_escape<I>(chars: &mut Peekable<I>) -> Option<char>
@@ -231,6 +271,17 @@ mod tests {
     }
 
     #[test]
+    fn test_parse_float_underflow_to_zero_is_refused() {
+        assert!(crate::tokenize("1.0e-400").is_err());
+    }
+
+    #[test]
+    fn test_parse_float_true_zero_is_accepted() {
+        assert!(crate::tokenize("0.0").is_ok());
+        assert!(crate::tokenize("0.0e5").is_ok());
+    }
+
+    #[test]
     fn test_unescape_char_unknown_escape_is_refused() {
         assert_eq!(unescape_char("\\q"), None);
         assert_eq!(unescape_char(""), None);
@@ -243,6 +294,35 @@ mod tests {
         assert_eq!(unescape_string("\\u41"), None);
         assert_eq!(unescape_string("\\u{41"), None);
         assert_eq!(unescape_char("\\u{D800}"), None);
+    }
+
+    #[test]
+    fn test_escape_string_body_round_trips_through_unescape_string() {
+        for text in [
+            "plain",
+            "a\\b",
+            "line\nbreak\ttab\r",
+            "say \"hi\"",
+            "nul\0byte",
+            "é→",
+        ] {
+            let escaped = escape_string_body(text);
+            assert_eq!(unescape_string(&escaped).as_deref(), Some(text));
+        }
+    }
+
+    #[test]
+    fn test_escape_string_body_leaves_a_single_quote_alone() {
+        assert_eq!(escape_string_body("it's"), "it's");
+        assert_eq!(escape_string_body("\""), "\\\"");
+    }
+
+    #[test]
+    fn test_escape_body_round_trips_a_char_through_unescape_char() {
+        for c in ['a', '\'', '\\', '\n', '\t', '\r', '\0'] {
+            let escaped = escape_body(&c.to_string(), '\'');
+            assert_eq!(unescape_char(&escaped), Some(c), "{c:?}");
+        }
     }
 
     #[test]

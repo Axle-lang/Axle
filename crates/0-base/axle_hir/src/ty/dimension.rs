@@ -242,7 +242,9 @@ impl HirType {
 
     /// Storage size in bits — [`storage_size_bytes`](Self::storage_size_bytes) × 8.
     pub fn storage_bit_width(&self) -> Option<u32> {
-        self.storage_size_bytes().map(|b| b as u32 * 8)
+        self.storage_size_bytes()
+            .and_then(|bytes| u32::try_from(bytes).ok())
+            .and_then(|bytes| bytes.checked_mul(8))
     }
 
     /// Bit width of a machine-integer primitive, or `None` for any other type.

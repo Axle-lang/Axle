@@ -87,13 +87,18 @@ pub struct SourceMap {
 }
 
 impl SourceMap {
+    /// An empty map: no file registered yet.
     pub fn new() -> Self {
         Self::default()
     }
 
     /// Register a source file and return its `SourceId`.
     pub fn add_file(&mut self, path: PathBuf, text: String) -> SourceId {
-        let id = SourceId(self.files.len() as u32);
+        let index = u32::try_from(self.files.len())
+            .ok()
+            .filter(|index| *index != SourceId::ANONYMOUS.0)
+            .expect("a source map holds fewer files than the anonymous id reserves");
+        let id = SourceId(index);
         self.files.push(SourceFile::new(id, path, text));
         id
     }
@@ -123,7 +128,9 @@ impl SourceMap {
         let column = byte_offset.saturating_sub(line_start);
         Some(Location {
             path: file.path.clone(),
-            line: line_idx as u32 + 1,
+            line: u32::try_from(line_idx)
+                .unwrap_or(u32::MAX)
+                .saturating_add(1),
             column: column + 1,
         })
     }
@@ -222,7 +229,9 @@ fn compute_line_starts(text: &str) -> Vec<u32> {
     let mut starts = vec![0];
     for (i, b) in text.bytes().enumerate() {
         if b == b'\n' {
-            starts.push((i + 1) as u32);
+            // Past 4 GiB the offsets saturate, which keeps the table sorted
+            // where a wrapping cast would break the binary search over it.
+            starts.push(u32::try_from(i + 1).unwrap_or(u32::MAX));
         }
     }
     starts

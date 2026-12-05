@@ -716,7 +716,7 @@ mod tests {
             v.events,
             vec![
                 "stmt".to_string(),
-                "type:String".to_string(),
+                "type:string".to_string(),
                 "expr:5".to_string(),
                 "block:1".to_string(),
                 "stmt".to_string(),

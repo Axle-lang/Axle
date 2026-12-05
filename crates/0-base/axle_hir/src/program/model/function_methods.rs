@@ -25,6 +25,12 @@ use crate::ty::HirType;
 use crate::verdict::SelfAbiKind;
 
 impl HirFunction {
+    /// Raise [`Self::next_local_id`] to at least `floor`. The one door that
+    /// writes the counter, so it never moves down past an id already handed out.
+    pub fn raise_next_local_id(&mut self, floor: u32) {
+        self.next_local_id = self.next_local_id.max(floor);
+    }
+
     /// The member this function declares, without its class qualifier — `"write"`
     /// for a `HashMap.write`, the function's own name for a free one.
     ///
@@ -528,5 +534,13 @@ mod promote_signature_tests {
         };
         f.promote_main_signature();
         assert_eq!(f.effective_return_type, HirType::F64);
+    }
+
+    #[test]
+    fn test_raise_next_local_id_never_moves_the_counter_down() {
+        let mut f = HirFunction::default();
+        f.raise_next_local_id(5);
+        f.raise_next_local_id(3);
+        assert_eq!(f.next_local_id, 5);
     }
 }

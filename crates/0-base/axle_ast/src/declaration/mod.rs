@@ -5,13 +5,14 @@
 //! Every concrete shape lives in a thematic submodule:
 //! [`function`], [`variable`], [`struct_decl`], [`class`],
 //! [`trait_decl`], [`trait_impl`], [`enum_decl`], [`type_alias`], [`use_decl`],
-//! [`annotation`], [`extern_abi`].
+//! [`annotation`], [`extern_abi`], [`extern_block`].
 
 mod annotation;
 mod class;
 mod enum_decl;
 mod exception;
 mod extern_abi;
+mod extern_block;
 mod function;
 mod struct_decl;
 mod trait_decl;
@@ -33,9 +34,10 @@ pub use class::{ClassDecl, ClassMember, ConstructorDecl, DestructorDecl, WhenBlo
 pub use enum_decl::{EnumDecl, EnumVariant, RawConversion, RAW_CONVERSION};
 pub use exception::ExceptionDecl;
 pub use extern_abi::{ExternAbi, ExternLink};
+pub use extern_block::EmptyExternBlock;
 pub use function::{
     ExternBlockOrigin, FunctionDecl, GenericParam, HasGenericParams, Parameter, ReceiverKind,
-    SELF_RECEIVER_NAME, TRAIT_PATH_SEP,
+    TraitBound, SELF_RECEIVER_NAME, TRAIT_PATH_SEP,
 };
 pub use struct_decl::{StructDecl, StructField};
 pub use trait_decl::{TraitDecl, TraitMethod, TypePattern};

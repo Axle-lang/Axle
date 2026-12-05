@@ -240,9 +240,10 @@ impl Parser {
             Token::IntLiteral(v) => v,
             _ => return Err(self.error(msg)),
         };
+        let literal_span = self.current_span();
         self.advance();
         if v <= 0 || v > u32::MAX as i128 {
-            return Err(self.error(msg));
+            return Err(self.error_at(msg, literal_span));
         }
         Ok(v as u32)
     }
@@ -259,6 +260,7 @@ impl Parser {
             // and the following statements keep parsing instead of being
             // dropped with the propagated error.
             let statement_start = self.pos;
+            let splits_at_start = self.token_splits.len();
             match self.parse_statement() {
                 Ok(stmt) => statements.push(stmt),
                 Err(e) => {
@@ -266,7 +268,9 @@ impl Parser {
                     self.add_error(e);
                     match recovery {
                         Recovery::Resync => self.synchronize_in_block(),
-                        Recovery::DiscardStatement => self.discard_statement_from(statement_start),
+                        Recovery::DiscardStatement => {
+                            self.discard_statement_from(statement_start, splits_at_start)
+                        }
                         Recovery::AlreadyConsumed => {}
                     }
                 }

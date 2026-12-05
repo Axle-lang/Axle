@@ -545,6 +545,13 @@ pub const SIMD_AVX2_LANE_BITS: u32 = 256;
 /// `i32x16`, …). Selected by `SimdCapabilities::max_lane_bits`.
 pub const SIMD_AVX512_LANE_BITS: u32 = 512;
 
+/// Lane counts the `<scalar>x<lanes>` surface spelling (`i32x4`, `f64x2`)
+/// accepts: the widths LLVM takes at the IR level that map to a real register
+/// on the supported targets, from SSE to AVX-512. A 5-lane or 100-lane spelling
+/// is a typo, not a SIMD intent, so the parser leaves it a plain name. Read by
+/// the parser's SIMD sugar and by the language server's lexical colouring.
+pub const SIMD_SURFACE_LANE_COUNTS: &[u32] = &[2, 4, 8, 16, 32, 64];
+
 /// Unroll factor stamped on the vector main loop `auto_vectorize` emits.
 /// One vector op per iteration leaves the loop latency-bound: the store
 /// depends on the load and the arithmetic, and LLVM does not interleave a

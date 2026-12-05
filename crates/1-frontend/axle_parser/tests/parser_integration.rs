@@ -148,6 +148,61 @@ fn test_parse_extern_block_counts_the_annotations_it_wrote() {
     );
 }
 
+/// Two blocks written side by side over one library are two blocks: what ties
+/// a member to its block is the block's span, which is the same for every member
+/// of one block and shared by no other — and it opens at the block's first
+/// annotation and closes at the `}`.
+#[test]
+fn test_parse_extern_block_members_share_one_block_span() {
+    use axle_ast::DeclarationKind;
+
+    let src = "@target(os = windows) extern \"C\" from \"k\" { fn a() : i32; fn b() : i32; }\n\
+               extern \"C\" from \"k\" { fn c() : i32; }\n";
+    let program =
+        parse(axle_lexer::tokenize(src).expect("the source lexes")).expect("the source parses");
+
+    let blocks: Vec<(u32, u32)> = program
+        .declarations
+        .iter()
+        .map(|d| match &d.kind {
+            DeclarationKind::Function(f) => {
+                let block = f.extern_from.as_ref().expect("a block member").block;
+                (block.start(), block.end())
+            }
+            other => panic!("expected a function, got {other:?}"),
+        })
+        .collect();
+    assert_eq!(blocks[0], blocks[1], "a and b are one block");
+    assert_ne!(blocks[1], blocks[2], "c is another block");
+    assert_eq!(blocks[0].0, 0, "the block opens at its annotation");
+    let first_close = src.find('}').expect("the first block closes") as u32 + 1;
+    assert_eq!(blocks[0].1, first_close, "and closes at its `}}`");
+}
+
+/// A block with no member expands to no declaration, so it is recorded on the
+/// program: a consumer that prints the tree back would otherwise delete it.
+#[test]
+fn test_parse_empty_extern_block_is_recorded_on_the_program() {
+    let src = "@target(os = windows) extern \"C\" from \"k\" {}\nfn main() : i32 { return 0; }\n";
+    let program =
+        parse(axle_lexer::tokenize(src).expect("the source lexes")).expect("the source parses");
+
+    assert_eq!(
+        program.declarations.len(),
+        1,
+        "an empty block declares nothing"
+    );
+    assert_eq!(program.empty_extern_blocks.len(), 1);
+    let block = &program.empty_extern_blocks[0];
+    assert_eq!(block.lib, "k");
+    assert_eq!(block.annotations.len(), 1, "its own annotation is kept");
+    assert_eq!(block.span.start(), 0);
+    assert_eq!(
+        block.span.end() as usize,
+        src.find("{}").expect("the block body") + "{}".len()
+    );
+}
+
 /// The ABI string is part of the marker, so a bare `extern` is a parse error
 /// rather than a silent default to C — the guess it would make is the one a
 /// call across the boundary cannot survive getting wrong.

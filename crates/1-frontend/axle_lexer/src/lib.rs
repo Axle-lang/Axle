@@ -1,4 +1,4 @@
-//! Layer: L2 — Analysis — pure functions over the L1 structures.
+//! Layer: L2 — front-end — source bytes to tokens, pure over the L1 structures.
 //! Depends on: axle_diagnostics (L1).
 //!
 //! Axle Lexer — Tokenizer for the Axle Programming Language
@@ -28,6 +28,7 @@
 //! }
 //! ```
 
+pub mod brackets;
 pub mod doc_scan;
 pub mod error;
 pub mod keywords;
@@ -35,11 +36,15 @@ pub mod lexer;
 mod literals;
 pub mod token;
 mod token_display;
+pub mod trivia;
 
+pub use brackets::{innermost_open_before, matching_close, BracketFamily, BracketRefusal};
 pub use doc_scan::{clean_block_doc, scan_doc_blocks, scan_line_doc_blocks, DocBlock};
 pub use error::LexError;
 pub use keywords::{is_identifier, KEYWORDS};
 pub use lexer::{
     offset_to_line_col, tokenize, tokenize_recovering, tokenize_with_source, SpannedToken,
 };
+pub use literals::{escape_body, escape_string_body};
 pub use token::Token;
+pub use trivia::{tokenize_with_trivia, CommentForm, CommentSpan, Lexed};

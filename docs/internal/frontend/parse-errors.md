@@ -79,6 +79,8 @@ catches it returns to where the statement began and consumes all of it (`discard
 statement ends depends on how it begins: one that carries a block ends at the `}` of its body and goes on through
 `else`, `catch`, `finally`, or the `while` of a `do`; any other ends at its `;`. Brackets are balanced on the way,
 and a closer with nothing open belongs to the enclosing block and is left alone.
+Returning to the start also undoes the `>>` splits made inside the dropped statement
+(`undo_token_splits_to`, the door `with_speculation` rolls back through), so the token array is what the lexer produced.
 A `do … while (cond);` ends at the `;` after its condition, and an `@annotation(…)` or `defer` in front of a
 statement does not change what kind of statement it is.
 

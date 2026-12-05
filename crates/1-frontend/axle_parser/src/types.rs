@@ -1,5 +1,5 @@
 use axle_ast::{AxleType, GenericParam, TypePattern};
-
+use axle_common::limits;
 use axle_lexer::token::primitive_ty as prim;
 use axle_lexer::Token;
 
@@ -9,6 +9,17 @@ use crate::parser::{Nesting, Parser};
 
 mod bounded;
 mod paren;
+
+/// A parsed `A + B<E>` bound list: the trait names, and beside each the type
+/// arguments written on it (empty for a bare bound). The two vectors are the
+/// same length — one entry per bound.
+#[derive(Debug, Default)]
+pub(crate) struct BoundList {
+    /// The trait names, in order.
+    pub(crate) names: Vec<String>,
+    /// The arguments written after each name, index-aligned with `names`.
+    pub(crate) arguments: Vec<Vec<AxleType>>,
+}
 
 /// Try to decode `i8x16` / `i32x4` / `f64x2` / … and friends as a
 /// SIMD vector type. Returns `None` for any identifier that
@@ -36,7 +47,7 @@ fn parse_simd_sugar(name: &str) -> Option<AxleType> {
         _ => return None,
     };
     let lanes: u32 = lanes_str.parse().ok()?;
-    if !matches!(lanes, 2 | 4 | 8 | 16 | 32 | 64) {
+    if !limits::SIMD_SURFACE_LANE_COUNTS.contains(&lanes) {
         return None;
     }
     Some(AxleType::Simd {
@@ -225,14 +236,15 @@ impl Parser {
         loop {
             let name = self.expect_identifier()?;
             let span = self.current_span();
-            let constraints = if self.match_token(&Token::Colon) {
+            let bounds = if self.match_token(&Token::Colon) {
                 self.parse_bound_list()?
             } else {
-                vec![]
+                BoundList::default()
             };
             params.push(GenericParam {
                 name,
-                constraints,
+                constraints: bounds.names,
+                constraint_args: bounds.arguments,
                 span,
             });
             if !self.match_token(&Token::Comma) {
@@ -288,25 +300,30 @@ impl Parser {
     /// Bounds are joined with `+` (not `,`) so the comma stays free to
     /// separate generic parameters — `<T: A + B, U: C>` parses `T: A+B`
     /// and `U: C` unambiguously. Each bound is a trait name resolved by
-    /// sema's bound-verification pass; here they are captured as raw
-    /// spellings on `GenericParam::constraints`.
-    pub fn parse_bound_list(&mut self) -> Result<Vec<String>, ParseError> {
-        let mut bounds = vec![self.parse_bound()?];
-        while self.match_token(&Token::Plus) {
-            bounds.push(self.parse_bound()?);
+    /// sema's bound-verification pass; the names land on
+    /// `GenericParam::constraints` and the arguments written beside them on
+    /// `GenericParam::constraint_args`.
+    pub(crate) fn parse_bound_list(&mut self) -> Result<BoundList, ParseError> {
+        let mut list = BoundList::default();
+        loop {
+            let (name, arguments) = self.parse_bound()?;
+            list.names.push(name);
+            list.arguments.push(arguments);
+            if !self.match_token(&Token::Plus) {
+                break;
+            }
         }
-        Ok(bounds)
+        Ok(list)
     }
 
     /// Parse one trait bound: a trait name, optionally with type arguments
-    /// (`Iterable<E>`). The arguments are consumed so the bound list does
-    /// not stop at the `<`; only the trait's base name is retained, since
-    /// `GenericParam::constraints` (a `Vec<String>`) carries trait names, not
-    /// their type arguments.
-    fn parse_bound(&mut self) -> Result<String, ParseError> {
+    /// (`Iterable<E>`). The arguments are returned beside the name: sema reads
+    /// the names alone, and a consumer that prints the bound back needs the
+    /// arguments, or `Iterable<E>` would come back as a different bound.
+    fn parse_bound(&mut self) -> Result<(String, Vec<AxleType>), ParseError> {
         let name = self.expect_identifier()?;
-        let _dropped_args = self.maybe_parse_type_args()?;
-        Ok(name)
+        let arguments = self.maybe_parse_type_args()?;
+        Ok((name, arguments))
     }
 
     /// Parse comma-separated identifier list
@@ -488,15 +505,31 @@ mod tests {
     }
 
     #[test]
-    fn test_parse_generic_params_bound_with_type_args_keeps_base_name() {
-        // `<T: Iterable<E>, U>` must not stop at the bound's `<`; its type
-        // arguments are consumed and dropped, the base name retained.
+    fn test_parse_generic_params_bound_with_type_args_keeps_its_type_arguments() {
+        // `<T: Iterable<E>, U>` must not stop at the bound's `<`; the name is
+        // the constraint and the arguments are kept beside it.
         let tokens = tokenize("<T: Iterable<E>, U>").expect("Lexer failed");
         let mut parser = Parser::new(tokens);
         let params = parser.maybe_parse_generic_params().expect("Parse failed");
         assert_eq!(params.len(), 2);
         assert_eq!(params[0].constraints, vec!["Iterable".to_string()]);
         assert!(params[1].constraints.is_empty());
+    }
+
+    /// The arguments written on a bound reach the AST, aligned with the name
+    /// they belong to: a bare bound beside an applied one keeps its own empty
+    /// entry, so a consumer printing the list back cannot shift one onto the
+    /// other.
+    #[test]
+    fn test_parse_generic_params_bound_keeps_its_type_arguments() {
+        let tokens = tokenize("<T: Iterable<i32> + Printable>").expect("Lexer failed");
+        let mut parser = Parser::new(tokens);
+        let params = parser.maybe_parse_generic_params().expect("Parse failed");
+        assert_eq!(
+            params[0].constraints,
+            vec!["Iterable".to_string(), "Printable".to_string()]
+        );
+        assert_eq!(params[0].constraint_args, vec![vec![AxleType::I32], vec![]]);
     }
 
     /// A bound whose `>` is immediately followed by the enclosing `>` —

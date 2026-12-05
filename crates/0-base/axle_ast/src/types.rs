@@ -226,7 +226,7 @@ impl fmt::Display for AxleType {
             AxleType::F64 => write!(f, "f64"),
             AxleType::Boolean => write!(f, "bool"),
             AxleType::Char => write!(f, "char"),
-            AxleType::String => write!(f, "String"),
+            AxleType::String => write!(f, "string"),
             AxleType::Void => write!(f, "void"),
             AxleType::Named {
                 name, generic_args, ..
@@ -495,7 +495,7 @@ mod tests {
         assert_eq!(AxleType::F32.to_string(), "f32");
         assert_eq!(AxleType::Boolean.to_string(), "bool");
         assert_eq!(AxleType::Char.to_string(), "char");
-        assert_eq!(AxleType::String.to_string(), "String");
+        assert_eq!(AxleType::String.to_string(), "string");
         assert_eq!(AxleType::Void.to_string(), "void");
         assert_eq!(AxleType::Inferred.to_string(), "inferred");
         assert_eq!(AxleType::Error.to_string(), "error");
@@ -507,7 +507,7 @@ mod tests {
             name: "HashMap".to_string(),
             generic_args: vec![AxleType::String, AxleType::I32],
         };
-        assert_eq!(ty.to_string(), "HashMap<String, i32>");
+        assert_eq!(ty.to_string(), "HashMap<string, i32>");
     }
 
     #[test]
@@ -545,13 +545,13 @@ mod tests {
     #[test]
     fn test_display_nullable_renders_the_source_form() {
         let ty = AxleType::Nullable(Box::new(AxleType::String));
-        assert_eq!(ty.to_string(), "String | null");
+        assert_eq!(ty.to_string(), "string | null");
 
         let array_of_nullables = AxleType::Array {
             element_type: Box::new(ty),
             size: None,
         };
-        assert_eq!(array_of_nullables.to_string(), "(String | null)[]");
+        assert_eq!(array_of_nullables.to_string(), "(string | null)[]");
     }
 
     #[test]
@@ -589,7 +589,7 @@ mod tests {
             is_variadic: false,
             abi: None,
         };
-        assert_eq!(ty.to_string(), "fn(i32, bool): String");
+        assert_eq!(ty.to_string(), "fn(i32, bool): string");
     }
 
     #[test]

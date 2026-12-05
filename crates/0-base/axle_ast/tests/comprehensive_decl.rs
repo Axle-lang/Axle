@@ -270,6 +270,7 @@ fn test_generic_param_simple() {
     let param = GenericParam {
         name: "T".to_string(),
         constraints: vec![],
+        constraint_args: vec![],
         span: Span::new(0, 1),
     };
     assert_eq!(param.name, "T");
@@ -280,6 +281,7 @@ fn test_generic_param_with_constraints() {
     let param = GenericParam {
         name: "T".to_string(),
         constraints: vec!["Serializable".to_string(), "Cloneable".to_string()],
+        constraint_args: vec![vec![], vec![]],
         span: Span::new(0, 1),
     };
     assert_eq!(param.constraints.len(), 2);

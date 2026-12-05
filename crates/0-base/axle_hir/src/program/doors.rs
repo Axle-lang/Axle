@@ -19,7 +19,14 @@ use super::model::type_def::{DeclaredKind, HirGlobal, HirTypeDef};
 use super::HirProgram;
 use crate::ids::{FunctionId, GlobalId, LambdaId, StringId, TypeId};
 
+/// The id a table of `len` entries mints next. A table past `u32::MAX` entries
+/// would alias an id, so exhaustion stops the compile instead of truncating.
+fn table_id(len: usize) -> u32 {
+    u32::try_from(len).expect("a program table holds fewer than u32::MAX entries")
+}
+
 impl HirProgram {
+    /// An empty program: no functions, types, globals or strings yet.
     pub fn new() -> Self {
         Self::default()
     }
@@ -27,7 +34,7 @@ impl HirProgram {
     /// Add a function and return its [`FunctionId`]; the incoming `f.id` is
     /// overwritten.
     pub fn push_function(&mut self, mut f: HirFunction) -> FunctionId {
-        let id = FunctionId::new(self.functions.len() as u32);
+        let id = FunctionId::new(table_id(self.functions.len()));
         f.id = id;
         self.functions.push(f);
         id
@@ -48,7 +55,7 @@ impl HirProgram {
     /// Add a type definition and return its [`TypeId`], minted here and nowhere
     /// else.
     pub fn push_type(&mut self, def: HirTypeDef) -> TypeId {
-        let id = TypeId::new(self.types.len() as u32);
+        let id = TypeId::new(table_id(self.types.len()));
         self.types.push((id, def));
         id
     }
@@ -153,7 +160,7 @@ impl HirProgram {
 
     /// Add a lambda body and return its [`LambdaId`].
     pub fn push_lambda(&mut self, mut l: HirLambda) -> LambdaId {
-        let id = LambdaId::new(self.lambdas.len() as u32);
+        let id = LambdaId::new(table_id(self.lambdas.len()));
         l.id = id;
         self.lambdas.push(l);
         id
@@ -162,7 +169,7 @@ impl HirProgram {
     /// Add a top-level global and return its [`GlobalId`]; the incoming `g.id`
     /// is overwritten.
     pub fn push_global(&mut self, mut g: HirGlobal) -> GlobalId {
-        let id = GlobalId::new(self.globals.len() as u32);
+        let id = GlobalId::new(table_id(self.globals.len()));
         g.id = id;
         self.globals.push(g);
         id
@@ -174,7 +181,7 @@ impl HirProgram {
         if let Some(&id) = self.string_index.get(&s) {
             return id;
         }
-        let id = StringId::new(self.strings.len() as u32);
+        let id = StringId::new(table_id(self.strings.len()));
         self.string_index.insert(s.clone(), id);
         self.strings.push(s);
         id

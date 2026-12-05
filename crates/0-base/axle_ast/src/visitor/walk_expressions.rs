@@ -1223,7 +1223,7 @@ mod tests {
         );
         assert_eq!(
             v.events,
-            vec!["t:String[3]".to_string(), "t:String".to_string()]
+            vec!["t:string[3]".to_string(), "t:string".to_string()]
         );
     }
 
@@ -1267,8 +1267,8 @@ mod tests {
         assert_eq!(
             v.events,
             vec![
-                "t:Map<String, i32>".to_string(),
-                "t:String".to_string(),
+                "t:Map<string, i32>".to_string(),
+                "t:string".to_string(),
                 "t:i32".to_string(),
             ]
         );
@@ -1313,10 +1313,10 @@ mod tests {
         assert_eq!(
             v.events,
             vec![
-                "t:fn(i32, bool): String".to_string(),
+                "t:fn(i32, bool): string".to_string(),
                 "t:i32".to_string(),
                 "t:bool".to_string(),
-                "t:String".to_string(),
+                "t:string".to_string(),
             ]
         );
     }

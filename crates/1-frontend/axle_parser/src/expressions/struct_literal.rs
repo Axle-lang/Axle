@@ -61,7 +61,7 @@ impl Parser {
             } else {
                 self.make_expr(ExpressionKind::Identifier(field_name.clone()), field_span)
             };
-            let span = self.current_span();
+            let span = field_span.merge(self.previous_span());
             fields.push(FieldInit {
                 name: field_name,
                 value,

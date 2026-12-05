@@ -1,5 +1,4 @@
-use axle_ast::BinaryOp;
-
+use axle_ast::{BinaryOp, MEMBER_BINDING_POWER, PREFIX_BINDING_POWER};
 use axle_lexer::Token;
 
 /// Get infix operator binding power (left_bp, right_bp)
@@ -50,12 +49,14 @@ pub fn infix_binding_power(op: &Token) -> Option<(u8, u8)> {
 /// Get prefix operator binding power.
 ///
 /// Only the unit tests read this table: the live parser binds prefix
-/// operands at `PREFIX_BINDING_POWER` in `expressions/mod.rs`.
+/// operands at `axle_ast::PREFIX_BINDING_POWER`, the value this table answers.
 #[allow(dead_code)]
 pub fn prefix_binding_power(op: &Token) -> Option<u8> {
     match op {
-        Token::Minus | Token::Not | Token::Tilde | Token::Star | Token::Ampersand => Some(27),
-        Token::PlusPlus | Token::MinusMinus => Some(27),
+        Token::Minus | Token::Not | Token::Tilde | Token::Star | Token::Ampersand => {
+            Some(PREFIX_BINDING_POWER)
+        }
+        Token::PlusPlus | Token::MinusMinus => Some(PREFIX_BINDING_POWER),
         _ => None,
     }
 }
@@ -63,13 +64,17 @@ pub fn prefix_binding_power(op: &Token) -> Option<u8> {
 /// Get postfix operator binding power
 pub fn postfix_binding_power(op: &Token) -> Option<u8> {
     match op {
-        Token::PlusPlus | Token::MinusMinus => Some(28),
+        Token::PlusPlus | Token::MinusMinus => Some(POSTFIX_STEP_BINDING_POWER),
         Token::Dot | Token::SafeNav | Token::LBracket | Token::LParen | Token::ColonColon => {
-            Some(29)
+            Some(MEMBER_BINDING_POWER)
         }
         _ => None,
     }
 }
+
+/// Binding power of postfix `++` / `--`: between the prefix operators and the
+/// member chain.
+const POSTFIX_STEP_BINDING_POWER: u8 = 28;
 
 /// Convert compound assignment token to BinaryOp, or None if not a compound op
 pub fn compound_to_binary_op(token: &Token) -> Option<BinaryOp> {
@@ -90,4 +95,117 @@ pub fn compound_to_binary_op(token: &Token) -> Option<BinaryOp> {
         Token::CoalesceAssign => Some(BinaryOp::NullCoalesce),
         _ => None,
     }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The token the parser reads for `op`. Exhaustive, so a new `BinaryOp`
+    /// cannot join the AST without being paired with its token here.
+    fn token_of(op: &BinaryOp) -> Token {
+        match op {
+            BinaryOp::Add => Token::Plus,
+            BinaryOp::Sub => Token::Minus,
+            BinaryOp::Mul => Token::Star,
+            BinaryOp::Div => Token::Slash,
+            BinaryOp::Mod => Token::Percent,
+            BinaryOp::Eq => Token::EqEq,
+            BinaryOp::NotEq => Token::NotEq,
+            BinaryOp::StrictEq => Token::StrictEqEq,
+            BinaryOp::StrictNotEq => Token::StrictNotEq,
+            BinaryOp::Less => Token::Less,
+            BinaryOp::LessEq => Token::LessEq,
+            BinaryOp::Greater => Token::Greater,
+            BinaryOp::GreaterEq => Token::GreaterEq,
+            BinaryOp::And => Token::And,
+            BinaryOp::Or => Token::Or,
+            BinaryOp::BitAnd => Token::Ampersand,
+            BinaryOp::BitOr => Token::Pipe,
+            BinaryOp::BitXor => Token::Caret,
+            BinaryOp::ShiftLeft => Token::ShiftLeft,
+            BinaryOp::ShiftRight => Token::ShiftRight,
+            BinaryOp::UShiftRight => Token::UShiftRight,
+            BinaryOp::Range => Token::DotDot,
+            BinaryOp::RangeInclusive => Token::DotDotEq,
+            BinaryOp::NullCoalesce => Token::QuestionQuestion,
+        }
+    }
+
+    const ALL_BINARY_OPS: [BinaryOp; 24] = [
+        BinaryOp::Add,
+        BinaryOp::Sub,
+        BinaryOp::Mul,
+        BinaryOp::Div,
+        BinaryOp::Mod,
+        BinaryOp::Eq,
+        BinaryOp::NotEq,
+        BinaryOp::StrictEq,
+        BinaryOp::StrictNotEq,
+        BinaryOp::Less,
+        BinaryOp::LessEq,
+        BinaryOp::Greater,
+        BinaryOp::GreaterEq,
+        BinaryOp::And,
+        BinaryOp::Or,
+        BinaryOp::BitAnd,
+        BinaryOp::BitOr,
+        BinaryOp::BitXor,
+        BinaryOp::ShiftLeft,
+        BinaryOp::ShiftRight,
+        BinaryOp::UShiftRight,
+        BinaryOp::Range,
+        BinaryOp::RangeInclusive,
+        BinaryOp::NullCoalesce,
+    ];
+
+    fn left_power_of(op: &BinaryOp) -> u8 {
+        let token = token_of(op);
+        infix_binding_power(&token)
+            .map(|(left, _)| left)
+            .expect("every binary operator's token is an infix operator")
+    }
+
+    #[test]
+    fn test_binding_power_ast_table_equals_the_parser_left_power() {
+        for op in &ALL_BINARY_OPS {
+            assert_eq!(op.binding_power(), left_power_of(op), "{}", op.symbol());
+        }
+    }
+
+    #[test]
+    fn test_binding_power_ast_order_matches_the_parser_order_for_every_pair() {
+        for a in &ALL_BINARY_OPS {
+            for b in &ALL_BINARY_OPS {
+                assert_eq!(
+                    a.binding_power().cmp(&b.binding_power()),
+                    left_power_of(a).cmp(&left_power_of(b)),
+                    "{} against {}",
+                    a.symbol(),
+                    b.symbol()
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn test_binding_power_prefix_table_answers_the_ast_constant() {
+        for token in [Token::Minus, Token::Not, Token::Tilde, Token::PlusPlus] {
+            assert_eq!(prefix_binding_power(&token), Some(PREFIX_BINDING_POWER));
+        }
+        assert_eq!(prefix_binding_power(&Token::Plus), None);
+    }
+
+    #[test]
+    fn test_binding_power_member_postfix_answers_the_ast_constant() {
+        assert_eq!(
+            postfix_binding_power(&Token::Dot),
+            Some(MEMBER_BINDING_POWER)
+        );
+    }
+
+    /// The three levels keep their order: a prefix verb binds looser than a
+    /// postfix step, which binds looser than member access.
+    const _: () = assert!(PREFIX_BINDING_POWER < POSTFIX_STEP_BINDING_POWER);
+    const _: () = assert!(POSTFIX_STEP_BINDING_POWER < MEMBER_BINDING_POWER);
 }

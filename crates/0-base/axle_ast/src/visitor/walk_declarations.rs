@@ -591,11 +591,13 @@ mod tests {
             generic_params: vec![GenericParam {
                 name: "T".to_string(),
                 constraints: vec![],
+                constraint_args: vec![],
                 span: Span::new(0, 1),
             }],
             when_blocks: vec![WhenBlock {
                 type_param: "T".to_string(),
                 bounds: vec!["Ord".to_string()],
+                bound_args: vec![vec![]],
                 methods: vec![empty_function("compare")],
                 span: Span::new(0, 1),
             }],
@@ -838,7 +840,7 @@ mod tests {
                 "trait:Speak".to_string(),
                 "type:Show".to_string(),       // supertrait
                 "type:i32".to_string(),        // method param
-                "type:String".to_string(),     // method return type
+                "type:string".to_string(),     // method return type
                 "type:SpeakError".to_string(), // method throws
                 "block:1".to_string(),         // method default body
                 "stmt".to_string(),
@@ -905,7 +907,7 @@ mod tests {
             v.events,
             vec![
                 "type:Zero".to_string(),
-                "type:String".to_string(),
+                "type:string".to_string(),
                 "type:i64".to_string(),
                 "type:bool".to_string(),
             ]

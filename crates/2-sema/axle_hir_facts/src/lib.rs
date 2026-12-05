@@ -56,6 +56,7 @@ pub mod int;
 pub mod loops;
 pub mod ownership;
 pub mod place;
+pub mod scope;
 
 /// The front-end round trip the whole-program guards are written against.
 #[cfg(test)]

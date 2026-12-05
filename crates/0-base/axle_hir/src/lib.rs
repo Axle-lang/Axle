@@ -2,7 +2,7 @@
 //! Depends on: axle_common (L1), axle_diagnostics (L1), axle_sema_kernel (L0).
 //!
 //! High-level IR — the typed contract between `axle_sema` (producer)
-//! and `axle_codegen` / `axle_memory` (consumers).
+//! and `axle_codegen` (consumer).
 //!
 //! # Architecture
 //!
@@ -17,7 +17,8 @@
 //! - [`ids`] — typed newtypes for every domain
 //!   ([`TypeId`], [`FunctionId`], [`LocalId`], [`ParamId`], [`HirNodeId`],
 //!   [`ArenaId`], [`StringId`], [`MethodId`], [`BuiltinId`], [`ImportId`],
-//!   [`LambdaId`]). `NodeId`/`SourceId` live in `axle_common`.
+//!   [`LambdaId`]). `NodeId` lives in `axle_common`; `SourceId` lives in
+//!   `axle_diagnostics`.
 //! - `ops` — operator enums partitioned by family ([`ArithOp`],
 //!   [`CmpOp`], [`LogicOp`], [`BitOp`], [`UnaryOp`], [`CastKind`]).
 //! - [`ty`] — [`HirType`] and its helpers ([`ArraySize`],
@@ -27,6 +28,8 @@
 //! - [`stmt`] — [`HirStmt`], [`HirStmtKind`], [`HirBlock`], plus ancillary
 //!   [`HirCatchClause`] / [`HirForPattern`] / [`NestedItemRef`].
 //! - [`pattern`] — [`HirPattern`], the match-arm pattern model.
+//! - [`pretty`] — the user-facing rendering of types and the `--emit=hir` dump:
+//!   a read-only view of the program, so it sits beside the data it prints.
 //! - [`program`] — [`HirProgram`] top-level container plus
 //!   [`HirFunction`], [`HirParameter`], [`HirLocal`], [`HirLambda`],
 //!   `HirField`, `HirTypeDef`, `HirTraitMethod`,
@@ -76,6 +79,7 @@ pub mod ids;
 pub mod naming;
 mod ops;
 pub mod pattern;
+pub mod pretty;
 pub mod program;
 pub mod query;
 mod stamp;
