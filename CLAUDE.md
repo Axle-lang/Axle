@@ -287,7 +287,7 @@ Open work goes in `.claude/roadmap/README.md`, never in ad-hoc scratch docs.
 Standard cargo workspace. Project-specific parts:
 
 ```bash
-# LLVM 21 is required by inkwell (Windows: see SETUP-WINDOWS.md)
+# LLVM 21 is required by inkwell (Windows: see docs/public/getting-started/build-windows.md)
 export LLVM_SYS_211_PREFIX=/usr/lib/llvm-21          # Linux
 export LLVM_SYS_211_PREFIX=$(brew --prefix llvm@21)  # macOS
 

@@ -77,7 +77,7 @@ sudo apt-get install llvm-21 llvm-21-dev lld-21 clang-21 build-essential   # Lin
 export LLVM_SYS_211_PREFIX=/usr/lib/llvm-21
 
 brew install llvm@21 && export LLVM_SYS_211_PREFIX=$(brew --prefix llvm@21) # macOS
-# Windows → see SETUP-WINDOWS.md
+# Windows → see docs/public/getting-started/build-windows.md
 
 # 2. Build the compiler
 git clone <repository-url> && cd axle
@@ -430,7 +430,7 @@ minor versions; every breaking change is listed, with its migration, in the
 | **Coding constitution** | [`.claude/rules/CONVENTIONS.md`](.claude/rules/CONVENTIONS.md) |
 | **Release notes** | [CHANGELOG.md](CHANGELOG.md) |
 | **Open work** | [`.claude/roadmap/`](.claude/roadmap/README.md) |
-| **Windows setup** | [SETUP-WINDOWS.md](SETUP-WINDOWS.md) |
+| **Windows setup** | [Build on Windows](docs/public/getting-started/build-windows.md) |
 
 ---
 

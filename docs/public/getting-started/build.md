@@ -49,7 +49,7 @@ empty `libxml2s.lib` that `llvm-config --system-libs` asks for. The compiler als
 links LLD with LLVM's no-libxml2 manifest merger. The full, reproducible Windows
 setup, including the `.cargo/config.toml` and the Windows SDK `-L native=` paths,
 is in
-[`SETUP-WINDOWS.md`](https://github.com/Axle-lang/axle/blob/main/SETUP-WINDOWS.md).
+[Build the compiler on Windows](./build-windows.md).
 
 ### Rust
 

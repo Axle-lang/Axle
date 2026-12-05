@@ -248,13 +248,13 @@ binary's version; a build whose embedded doc differs from `docs/public/` fails.
 
 LLD is linked in-process (`axle_codegen_kernel::lld::link`): the user does not install
 `lld-link.exe`. What remains is what an MSVC link additionally requires, the C runtime and
-Windows SDK libraries, which `SETUP-WINDOWS.md` has the user install by hand through the Visual
+Windows SDK libraries, which `docs/public/getting-started/build-windows.md` has the user install by hand through the Visual
 Studio Build Tools. Intended: that `axle` fetches them itself (for example by driving `msvc-kit`, a
 downloader of the MSVC toolchain without Visual Studio) and writes the paths for the link. The
 repository mentions `msvc-kit` nowhere: it is a lead, not a dependency.
 
 **Where**: `crates/3-codegen/axle_codegen/src/binary/linker.rs` and `binary/linker/argv.rs`
-(the link line and its `/LIBPATH:`), `SETUP-WINDOWS.md`.
+(the link line and its `/LIBPATH:`), `docs/public/getting-started/build-windows.md`.
 **Docs**: `docs/internal/codegen/binary/linker.md`.
 **Size**: M. **Depends on**: §25 (the same toolchain probe), §X18 (pin the version).
 

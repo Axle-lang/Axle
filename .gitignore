@@ -27,6 +27,12 @@ Cargo.lock
 
 # JetBrains IDEs
 .idea/
+# Release announcements and one-off reports written next to the sources.
+/RELEASE-v*-discord.md
+/RELEASE-v*-tag.txt
+/coverage.xml
+.zcode/
+.findery/
 .idea_modules/
 *.iml
 *.iws

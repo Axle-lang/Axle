@@ -19,7 +19,7 @@ brew install llvm@21
 export LLVM_SYS_211_PREFIX=$(brew --prefix llvm@21)
 ```
 
-Windows: see [SETUP-WINDOWS.md](SETUP-WINDOWS.md).
+Windows: see [the Windows setup](docs/public/getting-started/build-windows.md).
 
 ```bash
 cargo build --release --workspace

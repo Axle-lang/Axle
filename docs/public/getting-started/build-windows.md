@@ -1,4 +1,10 @@
-# Setup Axle Compiler on Windows
+---
+title: "Build the compiler on Windows"
+description: "A complete, reproducible x86_64-pc-windows-msvc setup: Visual C++ build tools, the official LLVM 21 archive, the static CRT and the Windows SDK link paths."
+tags: ["build", "windows", "llvm", "from-source"]
+---
+
+# Build the compiler on Windows
 
 The Axle compiler requires LLVM 21 and a Rust toolchain. This guide covers a
 complete, reproducible Windows (`x86_64-pc-windows-msvc`) setup.
