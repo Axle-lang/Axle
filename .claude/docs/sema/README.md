@@ -287,9 +287,9 @@ Two harnesses lock the pipeline beyond the per-pass unit tests:
   pins the inter-pass contracts (pass ordering, stamp presence,
   cleanup coverage — e.g. `ctor_invoking_alloc_carries_unwind_cleanup_stamp`).
   Any change to the pipeline order must keep the suite green.
-- **Fuzz oracle** — `crates/axle_fuzz/fuzz_targets/fuzz_sema.rs` runs
+- **Fuzz oracle** — `crates/7-dev/axle_fuzz/fuzz_targets/fuzz_sema.rs` runs
   arbitrary source through the full pipeline and validates every `Ok`
-  HIR against the structural oracle in `fuzz_targets/invariants.rs`
+  HIR against the structural oracle in `crates/7-dev/axle_fuzz/fuzz_targets/invariants.rs`
   (no surviving `HirType::Error`; program-wide-unique `HirNodeId`s —
   the ids the unwind-cleanup stamps key on).
 
@@ -309,4 +309,4 @@ L2. Pure. No I/O, no globals, no `process::exit`. Diagnostics returned via `Vec<
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| Fuzz oracle as a libFuzzer target | `fuzz_sema` runs only under the nightly `crates/axle_fuzz` workspace; the stable mirror `crates/6-tools/axle_cli/tests/integration/hir_well_formed.rs` carries the same two invariants | the nightly `fuzz_targets/fuzz_sema.rs`, which already includes `invariants.rs` |
+| Fuzz oracle as a libFuzzer target | `fuzz_sema` runs only under the nightly `crates/7-dev/axle_fuzz` workspace; the stable mirror `crates/6-tools/axle_cli/tests/integration/hir_well_formed.rs` carries the same two invariants | the nightly `crates/7-dev/axle_fuzz/fuzz_targets/fuzz_sema.rs`, which already includes `invariants.rs` |

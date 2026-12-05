@@ -4,7 +4,7 @@
 //! counts below are sized to keep it a smoke test — so the
 //! easiest panic shapes are caught on every PR, not only on the
 //! nightly `cargo +nightly fuzz` schedule under
-//! `crates/axle_fuzz/`.
+//! `crates/7-dev/axle_fuzz/`.
 //!
 //! Strategy: a deterministic xorshift PRNG feeds the lexer + parser
 //! a fixed sequence of random byte vectors. The seed is hardcoded

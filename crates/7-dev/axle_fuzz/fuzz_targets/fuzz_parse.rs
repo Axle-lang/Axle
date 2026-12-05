@@ -14,7 +14,7 @@
 //! ```bash
 //! rustup install nightly
 //! cargo install cargo-fuzz
-//! cd crates/axle_fuzz
+//! cd crates/7-dev/axle_fuzz
 //! cargo +nightly fuzz run fuzz_parse
 //! ```
 

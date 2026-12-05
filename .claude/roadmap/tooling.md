@@ -767,20 +767,20 @@ migration is done one table at a time, each with its proof.
 ### 15.3 Fuzzing infrastructure (libFuzzer + sanitizers matrix)
 
 Source: `.claude/audit/proposals/build-and-testing/FUZZING_18_05_2026.md`.
-The base infra shipped. The `crates/axle_fuzz` workspace exists (excluded
+The base infra shipped. The `crates/7-dev/axle_fuzz` workspace exists (excluded
 from `--workspace`), with eight harnesses
 (`fuzz_{lexer,parse,sema,codegen}`, `fuzz_runtime_{arena,refcount,
 exception}`, `fuzz_hir_meta_roundtrip`) — ten in all, since
-`crates/axle_fuzz_kernel` added `fuzz_sema_kernel` / `fuzz_codegen_kernel`,
+`crates/7-dev/axle_fuzz_kernel` added `fuzz_sema_kernel` / `fuzz_codegen_kernel`,
 property oracles for the two L0 kernels — the HIR structural oracle
 (`fuzz_targets/invariants.rs`, `assert_hir_well_formed` riding
 `HirVisit`), corpus seeding from `tests/samples` (`seed_corpus.sh`), and
 a GitLab CI `fuzz` stage. The known-panic tickets the audit found (T1–T5)
 are all fixed.
 
-**Where**: `crates/axle_fuzz/fuzz_targets/` (harnesses), `crates/axle_fuzz/seed_corpus.sh`,
-`crates/axle_fuzz/regression/`, `.gitlab/ci/fuzz.yml` (the `fuzz` job).
-**Docs**: `crates/axle_fuzz/README.md` (§ "CI"), `crates/axle_fuzz_kernel/README.md`.
+**Where**: `crates/7-dev/axle_fuzz/fuzz_targets/` (harnesses), `crates/7-dev/axle_fuzz/seed_corpus.sh`,
+`crates/7-dev/axle_fuzz/regression/`, `.gitlab/ci/fuzz.yml` (the `fuzz` job).
+**Docs**: `crates/7-dev/axle_fuzz/README.md` (§ "CI"), `crates/7-dev/axle_fuzz_kernel/README.md`.
 **Guard**: each facet below must be red without it — a target that
 finds an injected crash, or a CI job that fails on a sanitizer that sees the fault.
 **Size**: L for the generators, M for the sanitizer lane, S for the wrapper
@@ -808,7 +808,7 @@ Remaining, genuinely unbuilt:
   matrix" that its body never listed.
 - **Triage tooling**: `triage.sh`, `classify.sh` and `update_regression.sh`
   do not exist. The promotion of a minimised crash to a replayed regression
-  remains to be done; the folder `crates/axle_fuzz/regression/` exists and
+  remains to be done; the folder `crates/7-dev/axle_fuzz/regression/` exists and
   `seed_corpus.sh` puts it back in the corpus. The live crash
   (`fuzz_hir_meta_roundtrip`, unstable roundtrip) has **no committed
   seed**: committing one requires a run that reproduces it (an unverified seed
@@ -3321,7 +3321,7 @@ so an arena or refcount regression is seen by the scheduled run.
 **Guard**: a scheduled `fuzz:runtime_*` job that goes red on an injected arena or refcount fault.
 **Where**: `.gitlab/ci/fuzz.yml`.
 **Size**: S.
-**Source**: `crates/axle_fuzz/README.md:L100-L104` ("The three `fuzz_runtime_*` targets are buildable locally but not wired into a CI job yet").
+**Source**: `crates/7-dev/axle_fuzz/README.md:L100-L104` ("The three `fuzz_runtime_*` targets are buildable locally but not wired into a CI job yet").
 
 ### §974 — The agent-tooling programme is unbuilt: doc generation, scaffolding, the project graph and the Architecture Guard exist only in draft specs 🟡
 

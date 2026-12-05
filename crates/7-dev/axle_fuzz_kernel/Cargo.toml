@@ -22,9 +22,9 @@ cargo-fuzz = true
 # test: a kernel that stopped being self-contained would fail to build here.
 [dependencies]
 libfuzzer-sys = "0.4"
-axle_common = { path = "../0-base/axle_common" }
-axle_sema_kernel = { path = "../2-sema/axle_sema_kernel" }
-axle_codegen_kernel = { path = "../3-codegen/axle_codegen_kernel" }
+axle_common = { path = "../../0-base/axle_common" }
+axle_sema_kernel = { path = "../../2-sema/axle_sema_kernel" }
+axle_codegen_kernel = { path = "../../3-codegen/axle_codegen_kernel" }
 
 [profile.release]
 debug = 1

@@ -18,7 +18,7 @@ surfaces are layered from the cheapest to the widest; a property belongs at the 
 | The whole-corpus sweeps | `integration/{codegen_unit_equivalence, opt_floor_equivalence, alloc_balanced, check_build_agreement}.rs`, run with `-- --ignored` | the corpus rebuilt at several codegen-unit counts, optimisation floors, and allocation counting; and a generated type-shape × construct matrix lowered at `-O0` and `-O2` for every program `check` accepts, with a known-divergence table that fails when stale as well as when short | a result that changes with the build configuration, a leak, or a program `check` accepts and a build refuses |
 | Doc blocks | `integration/doc_blocks.rs` | every fenced `axle` block of `docs/src` that is a complete program compiles, and every block marked `✗ E0NNN` fails with that code | a public page teaches code that no longer compiles |
 | Gates | `tools/watchdogs/check_*.sh` with fixtures, `axle_internal_lint`, `axle_doccheck` | a property of text or of the tree (a file length, a layering edge, a comment's wording, a link) | a rule of the constitution is broken |
-| Fuzzing | `crates/axle_fuzz/` | lexer, parser, sema, codegen → `module.verify()`, and the runtime's arena, refcount and exception paths | a panic, a sema-clean program codegen refuses, or verifier-rejected IR the real build would ship |
+| Fuzzing | `crates/7-dev/axle_fuzz/` | lexer, parser, sema, codegen → `module.verify()`, and the runtime's arena, refcount and exception paths | a panic, a sema-clean program codegen refuses, or verifier-rejected IR the real build would ship |
 
 ## Samples and their headers
 

@@ -1640,15 +1640,15 @@ Repro: `fn f(p : i32[]) { let a : i32[] = p; }` — the expected answer is a com
 
 A parse-clean source whose lowering mints two expression nodes with the same
 `HirNodeId` is known to the fuzzer but is not committed: no minimised input is
-under `crates/axle_fuzz/regression/fuzz_sema/`, so the stable mirror
+under `crates/7-dev/axle_fuzz/regression/fuzz_sema/`, so the stable mirror
 `hir_well_formed` does not hold it. The missing fact is the reproducer itself: a
 fuzz run must produce the crash, then the minimised input is dropped there and
 replayed by the mirror, which must fail before the root-cause fix and pass after.
 
 **Guard**: `crates/6-tools/axle_cli/tests/integration/hir_well_formed.rs`, replaying the input dropped under `regression/fuzz_sema/`.
-**Where**: `crates/axle_fuzz/regression/fuzz_sema/` (new `.axle` file); `crates/axle_fuzz/fuzz_targets/invariants.rs` (the oracle that fires).
+**Where**: `crates/7-dev/axle_fuzz/regression/fuzz_sema/` (new `.axle` file); `crates/7-dev/axle_fuzz/fuzz_targets/invariants.rs` (the oracle that fires).
 **Size**: S (one reproducer, then the fix it reveals).
-**Source**: `crates/axle_fuzz/regression/README.md:L50-L60` ("Pending reproducers"); `.claude/audit/proposals/build-and-testing/FUZZING_18_05_2026.md`, Limits table.
+**Source**: `crates/7-dev/axle_fuzz/regression/README.md:L50-L60` ("Pending reproducers"); `.claude/audit/proposals/build-and-testing/FUZZING_18_05_2026.md`, Limits table.
 
 ### §981 — A `class` override is silently bypassed when the receiver is statically typed as the base 🟡
 

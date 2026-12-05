@@ -13,7 +13,7 @@ key, lattice and payload types (rule **R-09**).
 |---|---|
 | **Layer** | L0 — kernel |
 | **Depends on** | `axle_common`, its **mechanism modules** only — the modules that name no language, listed authoritatively as `MECHANISM_MODULES` in [`check_l0_purity.sh`](../../../tools/watchdogs/check_l0_purity.sh) (R-09) |
-| **Depended on by** | [`axle_hir`](../../0-base/axle_hir/) (the `Interval` a stamp carries), [`axle_hir_facts`](../axle_hir_facts/), [`axle_sema`](../axle_sema/), and the out-of-workspace [`axle_fuzz_kernel`](../../axle_fuzz_kernel/README.md) |
+| **Depended on by** | [`axle_hir`](../../0-base/axle_hir/) (the `Interval` a stamp carries), [`axle_hir_facts`](../axle_hir_facts/), [`axle_sema`](../axle_sema/), and the out-of-workspace [`axle_fuzz_kernel`](../../7-dev/axle_fuzz_kernel/README.md) |
 | **`unsafe`** | `#![forbid(unsafe_code)]` — none, anywhere |
 | **Gates** | `tools/watchdogs/check_l0_purity.sh` (R-09), `tools/watchdogs/check_layers.sh` (the forbidden edges) |
 | **Design pages** | [`.claude/docs/overview/kernels.md`](../../../.claude/docs/overview/kernels.md) and its sub-pages |
@@ -408,7 +408,7 @@ rides it.
   the failure it prevents is two producers meeting in an order nobody drew. Each
   such property also asserts it exercised the case it guards, so a green result
   cannot mean "compared nothing".
-- **Fuzzing.** [`axle_fuzz_kernel`](../../axle_fuzz_kernel/README.md) (nightly,
+- **Fuzzing.** [`axle_fuzz_kernel`](../../7-dev/axle_fuzz_kernel/README.md) (nightly,
   outside the workspace) fuzzes `interval` and `relational` for concretisation
   soundness and the lattice laws — precision is deliberately not asserted.
 

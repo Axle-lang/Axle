@@ -40,7 +40,7 @@ cargo test -p axle_parser
 The integration tests assert AST shape over fixtures. `fuzz_smoke.rs` is the
 one to know about: it runs a deterministic random-bytes loop through `tokenize`
 and `parse_program` on *every* run, which is the stable-toolchain complement to
-the libfuzzer targets in [`axle_fuzz`](../../axle_fuzz/) — a panic on garbage
+the libfuzzer targets in [`axle_fuzz`](../../7-dev/axle_fuzz/) — a panic on garbage
 input fails an ordinary PR instead of waiting for a nightly fuzz job.
 
 ## See also

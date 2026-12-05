@@ -97,7 +97,7 @@ L0  KERNEL        axle_sema_kernel · axle_codegen_kernel
 | | [`axle_internal_lint`](crates/7-dev/axle_internal_lint/) | *(dev)* The `CONVENTIONS.md` invariants, asked of the syntax tree |
 | | [`axle_mcp`](crates/7-dev/axle_mcp/) | *(dev)* MCP server exposing tooling endpoints |
 | | [`axle_stdlib_drift`](crates/6-tools/axle_stdlib_drift/) | Are the stdlib artefacts a driver embeds still the sources on disk? Its own crate because the tree walk names `std::fs`, which cannot live in the archive every compiled program links |
-| _(outside workspace)_ | [`axle_fuzz`](crates/axle_fuzz/) | Nightly-only `cargo-fuzz` harnesses for the front-end + runtime |
+| _(outside workspace)_ | [`axle_fuzz`](crates/7-dev/axle_fuzz/) | Nightly-only `cargo-fuzz` harnesses for the front-end + runtime |
 
 **Why the isolation matters:** each crate can be worked on — and tested — independently; incremental builds stay fast; a crate can be replaced without rewriting its neighbours.
 

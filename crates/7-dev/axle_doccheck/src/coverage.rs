@@ -54,7 +54,7 @@ impl Axis {
 /// Is `entity` named in `haystack`?
 ///
 /// A crate directory and its package name differ by one character —
-/// `crates/axle_fuzz/` ships as `axle-fuzz` — and a page naming either has
+/// `crates/7-dev/axle_fuzz/` ships as `axle-fuzz` — and a page naming either has
 /// named the crate. Comparing on the normalised spelling is what keeps the
 /// reading about coverage rather than about punctuation.
 fn names(haystack: &str, entity: &str) -> bool {

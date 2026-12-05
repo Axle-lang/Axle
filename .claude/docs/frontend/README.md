@@ -119,7 +119,7 @@ of other languages are refused at which word are in [`parse-errors.md`](parse-er
 
 `cargo test -p axle_lexer -p axle_parser`. The parser's `fuzz_smoke` pushes deterministic random bytes through
 `tokenize` and `parse_program` on every run, the stable-toolchain complement to the libfuzzer targets in
-`crates/axle_fuzz/`. The formatter's `preserves_the_program` holds the repository corpus through this parser at
+`crates/7-dev/axle_fuzz/`. The formatter's `preserves_the_program` holds the repository corpus through this parser at
 a fixed point.
 
 ## Limits / Uncabled

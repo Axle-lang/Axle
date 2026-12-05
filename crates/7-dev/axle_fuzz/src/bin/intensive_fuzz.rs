@@ -17,7 +17,7 @@
 //! No coverage guidance — the seed corpus already covers the
 //! interesting shapes; mutation density is what catches the residual
 //! panics. For coverage-guided fuzzing, use `cargo +nightly fuzz run`
-//! under `crates/axle_fuzz/fuzz_targets/` (requires nightly +
+//! under `crates/7-dev/axle_fuzz/fuzz_targets/` (requires nightly +
 //! libfuzzer-sys, currently broken on this Windows host).
 
 use std::panic::{self, AssertUnwindSafe};
@@ -124,13 +124,14 @@ fn mutate(state: &mut u64, src: &[u8]) -> Vec<u8> {
                 let chunk = b" return; }";
                 out.splice(pos..pos, chunk.iter().copied());
             }
-            6 => {
+            // `kind` is below seven, so this arm is the one that stays: a deep
+            // nesting of one opener.
+            _ => {
                 let (fewest, most) = NEST_REPEAT_RANGE;
                 let opener = pick(state, NEST_OPENERS);
                 let repeats = fewest + (xorshift(state) as usize) % (most - fewest + 1);
                 out.splice(pos..pos, opener.repeat(repeats));
             }
-            _ => unreachable!(),
         }
         if out.len() > 8192 {
             out.truncate(8192);

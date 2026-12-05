@@ -156,9 +156,9 @@ impl Corpus {
     /// Read and parse every workspace crate's Rust under `root`.
     ///
     /// The depth is what selects the crates: the layout is
-    /// `crates/<layer>/<crate>`, and `crates/axle_fuzz` sits one level up
-    /// because it is outside the workspace — excluded by the same rule that
-    /// includes the rest. Within a crate the whole directory is read, so the
+    /// `crates/<layer>/<crate>`, and a directory at that depth is a crate when
+    /// it carries a manifest — the nightly-only fuzz crates in `7-dev` included,
+    /// although they are outside the workspace. Within a crate the whole directory is read, so the
     /// `native/` shims are covered like anything else.
     pub fn collect(root: &Path) -> Self {
         let mut files = Vec::new();
@@ -167,9 +167,7 @@ impl Corpus {
         for layer in read_dir_sorted(&crates) {
             for krate in read_dir_sorted(&layer) {
                 // A workspace crate declares itself with a manifest at this
-                // depth. `crates/axle_fuzz` carries one a level up because it
-                // is outside the workspace, and is excluded by the same rule
-                // that includes the rest.
+                // depth; a directory without one is not a crate.
                 if !krate.join("Cargo.toml").is_file() {
                     continue;
                 }

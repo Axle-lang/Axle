@@ -43,7 +43,7 @@ panic, never a hang.
 ## Tests and fuzzing
 
 - Unit tests live in the crates' `tests/` and `src/**/tests.rs`; the formatter's `preserves_the_program` holds the repository corpus at a fixed point through this parser.
-- Fuzz targets `crates/axle_fuzz/fuzz_targets/fuzz_lexer.rs` and `fuzz_parse.rs`; `bash crates/axle_fuzz/seed_corpus.sh` seeds them from the samples; the stable-toolchain `intensive_fuzz` binary runs lex → parse → sema → codegen → `module.verify()`.
+- Fuzz targets `crates/7-dev/axle_fuzz/fuzz_targets/fuzz_lexer.rs` and `fuzz_parse.rs`; `bash crates/7-dev/axle_fuzz/seed_corpus.sh` seeds them from the samples; the stable-toolchain `intensive_fuzz` binary runs lex → parse → sema → codegen → `module.verify()`.
 - Grow: a test per hostile input class above (nesting depth, every unterminated token, every contextual word as a plain name), each asserting **one** error with the right span and no panic.
 
 ## Landmines (verified)

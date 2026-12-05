@@ -55,8 +55,8 @@ fn tree_at(sources: &[(&str, &str)]) -> TempDir {
 
 /// The `Cargo.toml` that makes `crates/<layer>/<crate>` a workspace crate.
 ///
-/// The corpus reads the manifest to tell a member from `crates/axle_fuzz`,
-/// which carries its own one level up. A fixture without one is a tree the
+/// The corpus reads the manifest to tell a crate from any other directory
+/// at that depth. A fixture without one is a tree the
 /// corpus declines — which is what `findings`' non-vacuity assertion caught
 /// as soon as that rule applies, rather than a suite quietly passing over
 /// nothing.

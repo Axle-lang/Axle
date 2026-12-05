@@ -31,7 +31,7 @@ hash, so re-running is safe.
 
 ## Run
 
-From this directory (`crates/axle_fuzz/`):
+From this directory (`crates/7-dev/axle_fuzz/`):
 
 ```bash
 cargo +nightly fuzz run fuzz_lexer              # tokenize only — fastest, ~10x throughput vs parse

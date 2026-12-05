@@ -32,7 +32,7 @@ env:
   CARGO_INCREMENTAL: 0
   # Mirrors the dated nightly tools/build-libs.sh names: bump both together.
   NIGHTLY_TOOLCHAIN: nightly-2026-01-15
-  FUZZ_DIR: crates/axle_fuzz
+  FUZZ_DIR: crates/7-dev/axle_fuzz
 
 permissions:
   contents: read

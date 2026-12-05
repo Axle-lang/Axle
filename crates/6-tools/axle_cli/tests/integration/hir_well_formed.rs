@@ -1,8 +1,8 @@
 //! Stable-side (no-nightly) mirror of the fuzz HIR structural oracle
-//! (`crates/axle_fuzz/fuzz_targets/invariants.rs`).
+//! (`crates/7-dev/axle_fuzz/fuzz_targets/invariants.rs`).
 //!
 //! The libFuzzer `fuzz_sema` target only runs under the nightly
-//! `crates/axle_fuzz` workspace, so its two post-sema invariants —
+//! `crates/7-dev/axle_fuzz` workspace, so its two post-sema invariants —
 //!
 //! - **I-SEMA-3** — no `HirType::Error` survives on a signature, local,
 //!   or expression node once analysis reports zero errors, in a body codegen
@@ -253,7 +253,7 @@ fn compile_pass_corpus_hir_is_well_formed() {
 }
 
 /// Replay any committed `fuzz_sema` regression seeds
-/// (`crates/axle_fuzz/regression/fuzz_sema/*.axle`) through the same
+/// (`crates/7-dev/axle_fuzz/regression/fuzz_sema/*.axle`) through the same
 /// oracle. These are minimised past crashes: they may legitimately fail
 /// sema (the oracle only fires on `Ok`), but must never trip a structural
 /// invariant again. Empty until a fuzz reproducer is promoted — the test
@@ -261,7 +261,7 @@ fn compile_pass_corpus_hir_is_well_formed() {
 #[test]
 fn fuzz_sema_regression_seeds_are_well_formed() {
     let root = workspace_root();
-    let dir = root.join("crates/axle_fuzz/regression/fuzz_sema");
+    let dir = root.join("crates/7-dev/axle_fuzz/regression/fuzz_sema");
     if !dir.exists() {
         return;
     }

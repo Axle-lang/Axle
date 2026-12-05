@@ -53,7 +53,7 @@ rather than with MSVC; without that directory the link fails with `LNK1104`, and
 
 ## Run
 
-From this directory (`crates/axle_fuzz_kernel/`):
+From this directory (`crates/7-dev/axle_fuzz_kernel/`):
 
 ```bash
 # Windows only: the ASan runtime DLL must be resolvable at process start,

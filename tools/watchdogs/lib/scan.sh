@@ -109,9 +109,8 @@ scan_production_hits() {
 # Deriving the list means a crate is covered the day it is created, which is the
 # only moment anyone would have remembered to add it.
 #
-# The layout is `crates/<layer>/<crate>/src`, so the depth is what selects:
-# `crates/axle_fuzz` sits one level up because it is outside the workspace,
-# and is excluded by the same rule that includes the rest.
+# The layout is `crates/<layer>/<crate>/src`, so the depth is what selects, the
+# nightly-only fuzz crates of `7-dev` included.
 workspace_src_dirs() {
     local root="${1:-$(pwd)}"
     find "${root}/crates" -mindepth 3 -maxdepth 3 -name src -type d 2>/dev/null | sort

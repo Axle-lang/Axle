@@ -6,7 +6,7 @@
 //! whose bincode encoding is not stable across a decode→encode→decode
 //! cycle — a serde-derive regression that silently corrupts the merged
 //! metadata view and explodes deep in sema with an `undefined_function`
-//! cascade. That target only runs under nightly `crates/axle_fuzz`; this
+//! cascade. That target only runs under nightly `crates/7-dev/axle_fuzz`; this
 //! test pins the same roundtrip-stability contract on the production
 //! blobs so a broken derive fails `cargo test --workspace` directly.
 //!

@@ -73,7 +73,7 @@ Files without a marker describe production code.
 
 The workspace has 27 crates. Two more — `axle_fuzz` and
 `axle_fuzz_kernel` — sit outside it (`exclude` in the root `Cargo.toml`)
-because they are nightly-only `cargo-fuzz` targets; `crates/axle_fuzz/seed_corpus.sh`
+because they are nightly-only `cargo-fuzz` targets; `crates/7-dev/axle_fuzz/seed_corpus.sh`
 fills their corpus from `tests/samples/`, since coverage-guided fuzzing
 converges faster from inputs that already exercise diverse pipeline paths.
 Each crate carries its own README :
@@ -106,8 +106,8 @@ Each crate carries its own README :
 | `axle_doccheck` | `crates/7-dev/axle_doccheck/README.md` |
 | `axle_internal_lint` | `crates/7-dev/axle_internal_lint/README.md` |
 | `axle_mcp` | `crates/7-dev/axle_mcp/README.md` |
-| `axle_fuzz` | `crates/axle_fuzz/README.md` |
-| `axle_fuzz_kernel` | `crates/axle_fuzz_kernel/README.md` |
+| `axle_fuzz` | `crates/7-dev/axle_fuzz/README.md` |
+| `axle_fuzz_kernel` | `crates/7-dev/axle_fuzz_kernel/README.md` |
 
 ## Limits / Uncabled
 

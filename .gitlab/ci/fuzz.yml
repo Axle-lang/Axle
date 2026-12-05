@@ -49,14 +49,14 @@ variables:
     # cargo-fuzz writes corpus + artifacts under the fuzz crate's
     # `corpus/` and `artifacts/` dirs; keep them inside the project
     # so the GitLab cache + artifacts upload pick them up.
-    FUZZ_DIR: "crates/axle_fuzz"
+    FUZZ_DIR: "crates/7-dev/axle_fuzz"
   cache:
     # ONE per-target cache for the corpus, PLUS the workspace-wide sccache so
     # libfuzzer's instrumented builds share `.o` with everything else.
     # `$CARGO_HOME` already lives under `$CI_PROJECT_DIR` per the top-level
     # `.gitlab-ci.yml`.
     #
-    # `crates/axle_fuzz/target/` is cached, and bounded: an uncollected
+    # `crates/7-dev/axle_fuzz/target/` is cached, and bounded: an uncollected
     # `target/` under a static key grows without bound — here multiplied by the
     # number of fuzz targets — so `after_script` runs `cargo sweep --maxsize`
     # before the push. Dropping the cache instead would trade build time for
@@ -70,8 +70,8 @@ variables:
       paths:
         - .cargo/registry/index
         - .cargo/registry/cache
-        - crates/axle_fuzz/target/
-        - crates/axle_fuzz/corpus/
+        - crates/7-dev/axle_fuzz/target/
+        - crates/7-dev/axle_fuzz/corpus/
       policy: pull-push
     - *sccache-cache-fuzz
   before_script:
@@ -91,7 +91,7 @@ variables:
       fi
     - bash "$FUZZ_DIR/seed_corpus.sh"
   script:
-    # The fuzz crate lives at `crates/axle_fuzz` (non-default layout),
+    # The fuzz crate lives at `crates/7-dev/axle_fuzz` (non-default layout),
     # so point cargo-fuzz at it explicitly instead of its default `./fuzz`.
     - cargo "+$NIGHTLY_TOOLCHAIN" fuzz run
         --fuzz-dir "$FUZZ_DIR"
@@ -113,7 +113,7 @@ variables:
     when: on_failure
     name: "fuzz-$FUZZ_TARGET-$CI_PIPELINE_ID"
     paths:
-      - crates/axle_fuzz/artifacts/
+      - crates/7-dev/axle_fuzz/artifacts/
     expire_in: 30 days
   # Hard backstop in case libfuzzer mis-counts its own budget or the
   # corpus seed grows too large. Budget = the coverage-instrumented

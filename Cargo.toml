@@ -29,12 +29,12 @@ members = [
     "crates/6-tools/axle_stdlib_drift",
     "crates/6-tools/axle_toolchain",
 ]
-# Nightly-only cargo-fuzz crate — see crates/axle_fuzz/README.md.
+# Nightly-only cargo-fuzz crate — see crates/7-dev/axle_fuzz/README.md.
 # Kept outside the workspace so `cargo build --workspace` on stable
 # doesn't try to pull `libfuzzer-sys`.
 exclude = [
-    "crates/axle_fuzz",
-    "crates/axle_fuzz_kernel",
+    "crates/7-dev/axle_fuzz",
+    "crates/7-dev/axle_fuzz_kernel",
 ]
 
 [workspace.package]

@@ -49,6 +49,6 @@ lint pass for that reason.
 
 - **Sample headers.** A `compile_pass` sample may carry `// EXPECTED_EXIT: N` (compiled **and run**) and `// EXPECTED_STDERR: <text>`; a `compile_fail` sample carries `// EXPECT_ERROR: Exxxx` (the code is part of the contract). The Euler-style `tests/samples/problems/` runner compares each program's one printed line to a solutions file and enforces a `PASS_FLOOR`.
 - **IR guards.** `axle_cli/tests/integration/*_ir.rs` read the emitted IR (raw when the point is what codegen wrote, optimised when it is what survived); `bench_ir_floor` holds every shipped benchmark's bounds traps and instruction count at O1/O2 and fails in **both** directions — lower a row in the change that earned it.
-- **Fuzzing.** `crates/axle_fuzz` (its own workspace) drives lex → parse → sema → codegen → `module.verify()` and the runtime arena, refcount and exception paths; the real build does not run `module.verify()`, so this is the gate that sees invalid-but-linkable IR.
+- **Fuzzing.** `crates/7-dev/axle_fuzz` (its own workspace) drives lex → parse → sema → codegen → `module.verify()` and the runtime arena, refcount and exception paths; the real build does not run `module.verify()`, so this is the gate that sees invalid-but-linkable IR.
 - **MCP.** `axle_expect_fail` authors a `compile_fail` fixture with its codes; `axle_verify` re-parses and verifies emitted IR (`axle-guide-mcp`).
 - Sweeps for hardening are `axle-guide-bug-hunt`; per-region test growth lists live in the `axle-hunt-*` maps.

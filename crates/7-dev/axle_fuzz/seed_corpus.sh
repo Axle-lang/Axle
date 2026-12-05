@@ -12,10 +12,10 @@
 set -euo pipefail
 
 cd "$(dirname "$0")"
-samples_root="../../tests/samples"
+samples_root="../../../tests/samples"
 
 if [[ ! -d "$samples_root" ]]; then
-    echo "error: $samples_root not found — run from crates/axle_fuzz/" >&2
+    echo "error: $samples_root not found — run from crates/7-dev/axle_fuzz/" >&2
     exit 1
 fi
 
@@ -69,7 +69,7 @@ done
 meta_corpus="corpus/fuzz_hir_meta_roundtrip"
 mkdir -p "$meta_corpus"
 meta_count=0
-build_root="../../target"
+build_root="../../../target"
 if [[ -d "$build_root" ]]; then
     while IFS= read -r -d '' bin; do
         # File hash in the name keeps the seeds unique when several
