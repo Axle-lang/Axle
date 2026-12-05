@@ -21,7 +21,6 @@ An entry stays open as long as the blocker described below is not lifted
 | `§842` | The payload of an enum field of a struct is never released | 🟢 | sema · drop_insertion (field plan) × synth_dtor |
 | `§843` | The environment of a closure passed directly as an argument is never released at `-O 0` | 🟢 | sema · escape × drop_insertion (closures) |
 | `§580` | A native function that fills a buffer is held to `mut` only by its declaration | 🟢 | stdlib · native declarations |
-| `§581` | `examples/taskman` no longer compiles since the removal of `malloc` | 🟢 | tests · programs |
 | `§641` | The same misuse is reported twice: an E0501 on the call and one on its argument | 🟢 | sema · hir_checks/ownership |
 | `§524` | `mut` is accepted on a scalar or enum parameter, where it changes nothing | 🟢 | sema · hir_checks/ownership |
 | `§526` | Reassigning a `mut` parameter does not have the same effect for a class and for a struct | 🟢 | sema · parameters |
@@ -291,19 +290,6 @@ argument, and a decision on the raw address: count it as a write for E0281.
 
 **Guard**: a test that lists the stdlib natives taking an array without `mut` and checks them against
 a hand-kept list.
-
-**Severity**: 🟢.
-
-### §581 — `examples/taskman` no longer compiles since the removal of `malloc` 🟢
-
-`axle check examples/taskman` reports 148 `Undefined function: malloc`, 12 `free` and the
-type errors that follow: the program was not migrated to `new T[n]` and
-`drop p;` when 0.20.0 removed `malloc<T>(n)` and `free(p)`. It is therefore covered by
-no check, including the rules added since.
-
-**What blocks**: nothing; migrate the program (it depends on a neighbouring copy of `smalt`).
-
-**Guard**: `axle check` of the project in the programs CI.
 
 **Severity**: 🟢.
 

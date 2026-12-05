@@ -349,7 +349,6 @@ The table below says where each id lives today. It is the only place to update w
 | `§646` | Some ten checks each do their own walk of the whole program | [`perf.md`](perf.md) |
 | `§647` | Three hand-written walks beside a shared door | [`perf.md`](perf.md) |
 | `§580` | A native function that fills a buffer is held to `mut` only by its declaration | [`bugs.md`](bugs.md) |
-| `§581` | `examples/taskman` no longer compiles since the removal of `malloc` | [`bugs.md`](bugs.md) |
 | `§641` | The same misuse is reported twice: an E0501 on the call and one on its argument | [`bugs.md`](bugs.md) |
 | `§582` | `==` compares the contents: exact mixed numbers, tuples and `T[N]` remain to do | [`features.md`](features.md) |
 | `§583` | `Path` cannot list a folder | [`features.md`](features.md) |
