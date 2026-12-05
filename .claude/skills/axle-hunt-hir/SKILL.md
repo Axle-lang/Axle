@@ -22,7 +22,7 @@ every pass, and a *rich* HIR is the cheapest bug prevention there is.
 
 ## How a bug is born here
 
-- **Sentinel confusion.** `TypeId(0)` is the "unresolved" sentinel; `HirNodeId(0)` is **not** — it is mintable and carried by every synthesized or hand-built node. A memo keyed by `HirNodeId` collides across structures; key by node identity over a live immutable tree, and clear between rewrites.
+- **Sentinel confusion.** `TypeId(0)` is the "unresolved" sentinel, and so is `HirNodeId(0)` (`HirNodeId::SYNTHETIC`): no minter issues it, every synthesized or hand-built node carries it, and it is never a table key — a recorder asks `names_one_node()`. A memo keyed by a real `HirNodeId` still goes stale when a pass re-materialises the node; key by node identity over a live immutable tree, and clear between rewrites.
 - **Id minting from holes.** `f.locals` has holes (a `for`-of induction is bound to a phi and gets a `LocalId` with no `HirLocal`); `max(locals) + 1` can alias a live induction. Mint from the allocator, never from a table length that is not dense.
 - **A field with two writers.** A stamp a pass concludes is written through its one named `set_<fact>` (CONV-040); a bare assignment from elsewhere breeds a second opinion. Look for `\.<fact> = ` outside the declaring folder.
 - **Append-only tables bypassed.** `HirProgram::{functions, types, globals}` are minted through `push_*`; a direct `.push` shifts nothing but skips the door's invariants.

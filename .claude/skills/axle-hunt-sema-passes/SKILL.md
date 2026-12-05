@@ -34,7 +34,7 @@ owned-stack), `unzeroed_alloc/`, refcount balance, slot class.
 
 ## How a bug is born here
 
-- A rewrite re-materialises a node and an id-keyed map (or `HirNodeId(0)` memo) returns the old answer; `max(locals)+1` minting over a table with holes.
+- A rewrite re-materialises a node and an id-keyed map (or a memo that let `HirNodeId::SYNTHETIC` in as a key) returns the old answer; `max(locals)+1` minting over a table with holes.
 - **A release path forgets an exit**: early return, throw, `break`/`continue` out of a loop body, a `catch` handler's abrupt exit, a `try` body versus its enclosing frame, an `await` suspension.
 - **An exit that keeps too little or too much alive**: what a `return`, a block tail or a `throw` still reads is one question, answered by `Walker::kept_at_exit` / `read_at_exit` and closed through the kernel's reach relation (a local that points into another keeps it). A new way of pointing into a value (a getter result, a pattern binder, a view) that is not recorded there frees the source first: safe code corrupting memory, with the allocation counts still balanced.
 - **A slice of the scope stack made by hand**: which entries an exit runs is asked of the kernel's exit frames (`leaving_body`, `leaving_loop`, `raising`), which also say what each enclosing `try` withholds. A hand-made range over the frames is how a level gets run twice or never.

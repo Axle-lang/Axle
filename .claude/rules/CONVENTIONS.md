@@ -197,12 +197,12 @@ holding prose, reached from a diagnostic construction, plus the
 ### CONV-009 — No `{:?}` on a type inside a diagnostic
 
 **Rule**: rendering a type for the user goes through
-`axle_sema::pretty::pretty_type(types, ty)`; never `format!("{:?}", *_ty)`.
+`axle_hir::pretty::pretty_type(types, ty)`; never `format!("{:?}", *_ty)`.
 
 **Why**: `{:?}` exposes the internal representation (`HeapOwned(User(TypeId(3)))`)
 instead of the source form (`Point*`), making the diagnostic unreadable.
 
-**✅**: `crates/2-sema/axle_sema/src/pretty/mod.rs` `pretty_type`.
+**✅**: `crates/0-base/axle_hir/src/pretty/mod.rs` `pretty_type`.
 
 **❌**: `format!("expected {:?}, found {:?}", expected.ty, found.ty)`.
 
@@ -880,7 +880,7 @@ a test a panic IS the assertion.
 **Why**: these are the end-to-end contracts, and the cross-pass invariants suite
 locks the pass ordering.
 
-**✅**: `try_catch_basic.axle` + `try_catch_caught.axle` +
+**✅**: `control_flow/try_catch_basic.axle` + `control_flow/try_catch_caught.axle` +
 `try_catch_function_throw.axle` must stay green.
 
 **❌**: a refactor flipping a `compile_fail` or reddening an invariant with no

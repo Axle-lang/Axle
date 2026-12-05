@@ -31,7 +31,7 @@ touched, and writing one that survives, is the other half and the other skill:
 
 ## The ledger — three verbs, and only three
 
-- @.claude/roadmap/README.md — the id table, the rule that ids are stable and global, and `## Comment ajouter une entrée`: what an entry must carry (the **blocker**, not the wish) and what happens when one closes.
+- @.claude/roadmap/README.md — the id table, the rule that ids are stable and global, and `## How to add an entry`: what an entry must carry (the **blocker**, not the wish) and what happens when one closes.
 - @CLAUDE.md — §5, the same three verbs stated where a session reads them first.
 
 Fixed something the ledger lists → **delete the entry.** Fixed something it

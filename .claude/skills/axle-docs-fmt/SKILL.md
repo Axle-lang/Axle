@@ -27,10 +27,11 @@ sema or codegen — so a lex or parse error leaves the file **untouched**.
 | Question | Place |
 |---|---|
 | The document algebra and the single width-aware layout pass | `axle_fmt/src/doc/` |
-| Lowering AST → documents, by construct | `lower/{decls,exprs,stmts,types}`, `punct.rs` (delimiter breaking), `braces.rs` (brace attachment), `align.rs` (field alignment runs), `sequence.rs` (gaps a member sequence preserves), `uses.rs` (ordering), `verbatim.rs` |
-| Byte-offset questions and the line diff | `source.rs`, `diff.rs` |
-| Comments and trivia | `comments.rs` |
-| Configuration and the project-model conversion | `config.rs`, `project.rs` (`config_for_project` is the one conversion) |
+| Lowering AST → documents, by construct | `lower/{decls,exprs,stmts}`, `lower/decls/types.rs` (type syntax), `lower/decls/uses.rs` (ordering), `lower/layout/` (`punct.rs` delimiter breaking, `braces.rs` brace attachment, `align.rs` field alignment runs, `sequence.rs` gaps a member sequence preserves, `verbatim.rs`) |
+| Byte-offset questions and the line diff | `files/source.rs`, `edits/diff.rs` |
+| The checked door and its proofs | `gate/` (`checked.rs`, `identity.rs`, `budget.rs`), `edits/` (`edit.rs`, `line_ending.rs`), `files/walk.rs` |
+| Comments and trivia | `comments.rs`, `comments/` |
+| Configuration and the project-model conversion | `config/config.rs`, `config/project.rs` (`config_for_project` is the one conversion), `config/config_check.rs` |
 | The error contract | `error.rs` — `Err(Vec<FmtError>)`, caller leaves the file alone |
 | Tests | `tests/format_{decls,exprs,stmts,uses,directives}.rs` (one shape each), `round_trip.rs`, `preserves_the_program.rs` |
 

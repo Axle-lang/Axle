@@ -54,6 +54,12 @@ An entry stays open as long as the blocker described below is not lifted
 | `§860` | A diagnostic does not say which crate a same-named trait comes from | 🟢 | sema · type rendering |
 | `§863` | A vector `store` into a parameter does not count as a write: E0281 has an exact `mut` removed | 🟡 | sema · `mut` rule |
 | `§864` | A struct or a `pub(file)` method declared further down the file cannot be found | 🟢 | sema · declaration order |
+| `§1015` | A swap whose temporary is declared inside a loop body corrupts the heap (exit `0xC0000374`) | 🟠 | sema · drop_insertion × loops |
+| `§1016` | A field assigned from a local array that then leaves scope is left dangling, with no diagnostic | 🟠 | sema · ownership (field store) |
+| `§1017` | `--target-cpu x86-64-v4`: a pivot search loop yields a garbage index | 🟠 | codegen · AVX-512 |
+| `§1018` | Two files of one package that import each other cannot see each other's struct fields (E0016) | 🟡 | sema · module resolution |
+| `§1019` | A module or directory named `f32` cannot appear in a `use` path | 🟢 | front-end · parser (same family as §281) |
+| `§1020` | Two owned fields of a class cannot be swapped (E0765) | 🟢 | sema · ownership |
 
 ## Leaks and memory releases
 
@@ -1452,7 +1458,7 @@ With two `Shape` traits (one in the dependency `geo`, one in `app`), the message
 
 **Cause**: rendering a type (`pretty_type`, `pretty_type_id`) writes the bare name. When two visible types share the same name, the reader cannot tell which one is expected.
 **Lead**: qualify by crate (`geo::Shape`) when the name is ambiguous in the program, and only then, so as not to weigh down every message.
-**Where**: `crates/2-sema/axle_sema/src/pretty/mod.rs`, `crates/2-sema/axle_sema/src/error/msg/types.rs`
+**Where**: `crates/0-base/axle_hir/src/pretty/mod.rs`, `crates/2-sema/axle_sema/src/error/msg/types.rs`
 (`Argument type mismatch`), `crates/2-sema/axle_sema/src/error/msg/oop.rs` (`impl_method_ambiguous`).
 **Guard**: a two-crate diagnostic test that requires `geo::Shape` in the text.
 **Severity**: 🟢 (misleading message, never a wrong binary).
@@ -1722,3 +1728,101 @@ MISSING FACT: the policy per tier, written as one rule, and the decision whether
 **Where**: `crates/4-runtime/axle_runtime/src/mem/` (the arena slow path, the heap, the huge allocator, `Shared`), `crates/3-codegen/axle_codegen/src/hir_codegen/alloc/`.
 **Size**: S
 **Source**: `.claude/audit/reviews/axle-surface-syntax-review-2026-11.md` (X-04)
+
+## Found while writing the calx library (2026-12-05, Axle 0.24.0)
+
+Reported from `calx` (math/SIMD library, about 11 million checks at `x86-64-v2`, `v3` and `v4`). Each repro was run on 0.24.0 unless it says otherwise.
+
+### §1015 — A swap whose temporary is declared inside a loop body corrupts the heap 🟠
+
+```axle
+fn main() : i32 {
+    var a : i32[] = new i32[4];
+    var b : i32[] = new i32[4];
+    a[0] = 1; b[0] = 2;
+    for (k of 0..3) {
+        let t = a;
+        a = b;
+        b = t;
+    }
+    return a[0] + b[0];
+}
+```
+
+Observed: builds, then the process dies with `0xC0000374` (Git Bash reports exit 127) at `-O0` and at `-O2`, from the second iteration. The same program with `var t : i32[] = a;` declared before the loop and `t = a;` inside returns 3 (correct). A straight-line `let t = a; a = b; b = t;`, even twice in a row, is correct. The 0.23.0 report of the same swap ("freed twice") is the same defect: it is not fixed, only no longer visible in straight-line code.
+
+Expected: a swap through a body-local `let` behaves as through an outer `var`: each array released once.
+
+**Guard**: a `compile_pass` of the repro with `EXPECTED_EXIT` 3, red today; the same at `-O0` and `-O2`.
+**Where**: drop insertion for a local that is assigned from an owned local inside a loop body (`crates/2-sema/axle_sema/src/hir_analyses/` drop plan); to be confirmed.
+**Size**: M
+**Source**: calx `tests/src/scalar/swap_suite.axle` (which can pin only the working form), `LuDecomposition32` and `Cholesky` swaps rewritten with an outer `var`.
+
+### §1016 — A field assigned from a local array that then leaves scope is left dangling 🟠
+
+Reported by a sparse-matrix implementation in calx (`self.rowPtr = other.rowPtr` in an `analyze` method, where `other` is a local object that dies at the end of the call): the next call to the object failed with a wrong factorisation, then `index N out of bounds`, with no diagnostic at compile time. The fix in calx was to copy the array element by element. A direct repro (`self.rows = o.rows` for a parameter `o`) is correctly refused by the ownership check (E0501-family "belongs to … releases it"), so the hole is on another path — a local object built inside the method, or a field of a class reached through a call chain.
+
+MINIMAL REPRO (to build, not yet written): in calx `src/linalg/sparse/ordering.axle` (`SparseGraph::fromEdges`) and `src/linalg/sparse/sparsesolve.axle` (`analyze`) reproduce it if the explicit copies are replaced by the direct field assignment.
+
+**Guard**: a `compile_fail` (preferred: refuse the store) or a `compile_pass` with `EXPECTED_EXIT` for the minimal program, once built.
+**Where**: the ownership check of a field store (`hir_checks/ownership`), field plan of `drop_insertion`; related to §862 and §982.
+**Size**: M
+**Source**: calx sparse agent report, 2026-12-05.
+
+### §1017 — `x86-64-v4`: a pivot search loop yields a garbage index 🟠
+
+`LuDecomposition32::factor` (calx, `src/linalg/dense/single/lu32.axle`) searched the largest column entry inline:
+
+```axle
+var p : i64 = k;
+var best : f32 = data[k * n + k].abs();
+for (i of k + 1..n) {
+    let v = data[i * n + k].abs();
+    if (v > best) { best = v; p = i; }
+}
+piv[k] = p;
+```
+
+At `--target-cpu x86-64-v4` (and only there; `x86-64-v2` and `v3` are correct) `piv[0]` held a pointer-sized value (2021039814576 printed after the loop, before any use), so the later `x[p]` aborted with `index … out of bounds for length 4`. Moving the same loop into a function marked `@inline(never)` and returning `p` fixed it.
+
+MINIMAL REPRO (to build, not yet written): remove `@inline(never)` from `lu32PivotRow` in the file above and run the calx `tests` package at `--target-cpu x86-64-v4` (`checkD32Lu`).
+
+**Guard**: a `compile_pass` with the loop and an `EXPECTED_EXIT`, run at `x86-64-v4`, once minimised.
+**Where**: codegen of an index-valued select/phi in a loop vectorised or predicated for AVX-512; to be confirmed with `axle check --deep` IR.
+**Size**: M
+**Source**: calx `LuDecomposition32` (commit pending), 2026-12-05.
+
+### §1018 — Two files of one package that import each other cannot see each other's struct fields 🟡
+
+`src/a.axle`: `use crate::b::B; pub struct A { pub x : f32; } pub fn aOf(b : B) : A { return A { x: b.y }; }`
+`src/b.axle`: `use crate::a::A; pub struct B { pub y : f32; } pub fn bOf(a : A) : B { return B { y: a.x }; }`
+`main.axle` uses both. Observed: `[E0016] Error: Field `x` not found on type `A`` at `b.axle:3:39`, although `A` is declared with `x`. A one-directional import works. Expected: a mutual import resolves, or a clear "import cycle" diagnostic.
+
+**Guard**: a `compile_pass` (preferred) or a `compile_fail` naming the cycle.
+**Where**: module and type resolution order in the package loader.
+**Size**: M
+**Source**: calx rectangular matrices (`Mat2x3` / `Mat3x2`), which are one-directional for this reason.
+
+### §1019 — A module or directory named `f32` cannot appear in a `use` path 🟢
+
+`use crate::f32::k::one;` → `[PARSE] Error: expected an identifier or `{` after `::` in a use path, found `f32``. Same family as §281 (a reserved word is reserved everywhere): `f32` is a type name, not a keyword in a path position. calx had to name its directory `dense/single/`. Also seen: a *file* called `f32.axle` is refused.
+
+**Guard**: a `compile_pass` with `src/f32/k.axle`, or a `compile_fail` whose message names the reserved word and suggests a rename.
+**Where**: the `use`-path parser.
+**Size**: S
+**Source**: calx `src/linalg/dense/single/`.
+
+### §1020 — Two owned fields of a class cannot be swapped 🟢
+
+```axle
+class P { pub a : i32[]; pub b : i32[];
+  constructor() { self.a = new i32[2]; self.b = new i32[2]; }
+  pub fn swap(mut self) : void { let t = self.a; self.a = self.b; self.b = t; } }
+```
+
+→ `[E0765] `self.b` is handed to a new owner here, and `self` still owns it`. The rule is consistent, but there is no way to express a swap of two owned fields (no `std::swap`, no `own` move out of a field of `mut self`), so ping-pong buffers need an extra copy or an index. A library function `swap(mut a, mut b)` would settle it; related to §1015, whose workaround (an outer `var`) does not apply to fields.
+
+**Guard**: a `compile_pass` of a swap of two fields through whatever form is chosen.
+**Where**: ownership of field moves; stdlib.
+**Size**: S
+**Source**: calx `tests/src/scalar/swap_suite.axle`.

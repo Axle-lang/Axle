@@ -1957,7 +1957,7 @@ array as `[T; n]` and `[T]`, Rust's syntax, when the language writes `T[n]` and 
 
 **Repro** : `let p : Point = 3;` → the message cites `Point*`.
 
-**Where** : `crates/2-sema/axle_sema/src/pretty/mod.rs` (`pretty_with`),
+**Where** : `crates/0-base/axle_hir/src/pretty/mod.rs` (`pretty_with`),
 `crates/6-tools/axle_lsp/src/completion/type_ref.rs` (`format_type_ref`).
 
 **Leads** : decide what a diagnostic must show of the tier (nothing, or a separate note),

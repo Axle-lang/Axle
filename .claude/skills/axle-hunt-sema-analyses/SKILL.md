@@ -38,7 +38,7 @@ default runs** — what the conservative answer protects against and what it ope
 - **A conditional append reported as guaranteed** drops a bounds guard against a container that did not grow: the size-effect walk's definite path must cap every nested summary conservatively and be **exhaustive** on statement kinds.
 - **`None => true` / `None => false`**: for each defaulting rule write which direction it protects (`retains_arg`'s `None => true` is safe for double free, anti-conservative for leaks).
 - **FP reassociation**: `FpMode::Contract` freezes reassociation; an analysis that licenses a reduction rewrite must check the mode.
-- **Id-keyed memos**: `HirNodeId(0)` is carried by all synthesized and hand-built nodes; a within-pass cache keyed by it merges unrelated nodes.
+- **Id-keyed memos**: `HirNodeId(0)` (`HirNodeId::SYNTHETIC`) is carried by all synthesized and hand-built nodes and is never a key (`names_one_node()` refuses it at the recorder); a cache keyed by it would merge unrelated nodes.
 - **Order and idempotence**: an analysis that is not recomputed from scratch on a second run keeps stale facts (the thread-locality rerun test exists for this).
 
 ## Census
