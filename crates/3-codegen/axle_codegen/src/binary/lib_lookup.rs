@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 
 use axle_common::abi::libraries;
 
-use crate::error::CodegenError;
+use crate::error::{msg, CodegenError};
 use crate::target::TargetSpec;
 
 /// The path of one compiled Axle library, by stem. `target` (not the host)
@@ -39,9 +39,9 @@ fn find_axle_lib(
         if Path::new(&path).exists() {
             return Ok(path);
         }
-        tried.push(format!("{} env: {}", env_var_full, path));
+        tried.push(msg::library_override_missing(env_var_full, path));
     } else {
-        tried.push(format!("{} env (unset)", env_var_full));
+        tried.push(msg::library_override_unset(env_var_full));
     }
 
     for directory in search_directories() {
@@ -52,12 +52,12 @@ fn find_axle_lib(
         tried.push(directory.origin.describe(&candidate));
     }
     if env::var_os(libraries::LIB_DIR_ENV).is_none() {
-        tried.push(format!("{} env (unset)", libraries::LIB_DIR_ENV));
+        tried.push(msg::library_override_unset(libraries::LIB_DIR_ENV));
     }
 
     let searched = tried
         .iter()
-        .map(|p| format!("  - {}", p))
+        .map(msg::library_search_step)
         .collect::<Vec<_>>()
         .join("\n");
     Err(CodegenError::RuntimeLibNotFound { lib_name, searched })
@@ -131,7 +131,7 @@ impl DirectoryOrigin {
         match self {
             DirectoryOrigin::Relocatable => candidate.display().to_string(),
             DirectoryOrigin::LibDirOverride => {
-                format!("{}: {}", libraries::LIB_DIR_ENV, candidate.display())
+                msg::library_candidate_from_override(libraries::LIB_DIR_ENV, candidate.display())
             }
         }
     }

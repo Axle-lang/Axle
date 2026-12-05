@@ -177,9 +177,40 @@ pub const CODEGEN_UNIT_PLAN_MISSING: &str = "codegen unit index has no plan";
 /// path, kept so narrowing a list of errors to one never needs a panic.
 pub const EMIT_FAILED_WITHOUT_DETAIL: &str = "object emission failed";
 
+/// `<VAR> env: <path>` — a library path override that is set but names nothing.
+pub fn library_override_missing(variable: impl Display, path: impl Display) -> String {
+    format!("{} env: {}", variable, path)
+}
+
+/// `<VAR> env (unset)` — a library override variable the search found empty.
+pub fn library_override_unset(variable: impl Display) -> String {
+    format!("{} env (unset)", variable)
+}
+
+/// `<VAR>: <path>` — a candidate under the directory a variable pointed to.
+pub fn library_candidate_from_override(variable: impl Display, candidate: impl Display) -> String {
+    format!("{}: {}", variable, candidate)
+}
+
+/// `  - <step>` — one line of the missing-library search trace.
+pub fn library_search_step(step: impl Display) -> String {
+    format!("  - {}", step)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_library_search_trace_lines_keep_their_wording() {
+        assert_eq!(library_override_missing("AXLE_X", "/p"), "AXLE_X env: /p");
+        assert_eq!(library_override_unset("AXLE_X"), "AXLE_X env (unset)");
+        assert_eq!(
+            library_candidate_from_override("AXLE_X", "/p"),
+            "AXLE_X: /p"
+        );
+        assert_eq!(library_search_step("a"), "  - a");
+    }
 
     #[test]
     fn test_pass_manager_target_resolution_failed_embeds_detail() {

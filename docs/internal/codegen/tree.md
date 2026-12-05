@@ -291,15 +291,15 @@ src/
     parallel.rs                              152
     pipeline.rs                              380
     vector_kernels.rs                        146
-  error/                                    2313  (16 fichiers)
+  error/                                    2333  (16 fichiers)
     mod.rs                                   173
-    msg/                                    2140  (15 fichiers)
+    msg/                                    2160  (15 fichiers)
       builtin.rs                             280
       cast.rs                                 43
       exception.rs                            94
       gate_violations.rs                      84
       layout.rs                               98
-      linker.rs                              179
+      linker.rs                              199
       mod.rs                                  47
       runtime.rs                             147
       invariants/                           1168  (7 fichiers)

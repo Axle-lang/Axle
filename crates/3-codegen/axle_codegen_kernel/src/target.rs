@@ -306,12 +306,18 @@ pub fn host_cpu() -> (String, String) {
 pub fn baseline_cpu(arch: Arch) -> (String, String) {
     match arch {
         Arch::X86_64 => (
-            "x86-64-v2".to_string(),
+            X86_64_BASELINE_CPU.to_string(),
             X86_64_BASELINE_FEATURES.to_string(),
         ),
-        Arch::Aarch64 => ("generic".to_string(), String::new()),
+        Arch::Aarch64 => (AARCH64_BASELINE_CPU.to_string(), String::new()),
     }
 }
+
+/// The CPU name a plain x86-64 build targets: SSE4.2 and POPCNT, no AVX.
+pub(crate) const X86_64_BASELINE_CPU: &str = "x86-64-v2";
+
+/// The CPU name a plain AArch64 build targets: the architecture's own model.
+pub(crate) const AARCH64_BASELINE_CPU: &str = "generic";
 
 /// The tuning bit `x86-64-v2` carries that its real hardware does not: LLVM's
 /// virtual model turns a `rol` into `shld`.

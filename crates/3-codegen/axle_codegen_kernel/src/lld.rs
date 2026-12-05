@@ -97,9 +97,9 @@ static POISONED: AtomicBool = AtomicBool::new(false);
 /// allocator of its own — and two `lldMain` calls in flight at once corrupt it.
 /// The symptom is not a wrong image: the process dies mid-link, which is what
 /// two of this module's own tests did when the harness ran them in parallel.
-/// A link is milliseconds of work in a compiler that spends its time elsewhere,
-/// so serialising costs nothing measurable and removes a whole class of failure
-/// that only appears once a caller links from more than one thread.
+/// A link is short next to the rest of a compile, so serialising is cheap
+/// against the failure it removes, which only appears once a caller links from
+/// more than one thread.
 ///
 /// Separate from [`POISONED`]: this one orders callers, that one refuses them.
 static LINK_LOCK: Mutex<()> = Mutex::new(());
@@ -117,13 +117,15 @@ const POISON_MESSAGE: &str =
 /// [`LldError::Unusable`] when an argument cannot cross the C boundary, or when
 /// LLD has declared its state spent.
 pub fn link(flavor: Flavor, args: &[impl AsRef<OsStr>]) -> Result<(), LldError> {
-    if POISONED.load(Ordering::Relaxed) {
-        return Err(LldError::Unusable(POISON_MESSAGE.to_string()));
-    }
-
     // A panicking caller leaves the mutex poisoned; the guard is still sound to
     // take, because what it protects is LLD's state and not any data of ours.
     let _serialised = LINK_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+
+    // Read under the lock: a link still inside LLD may be about to poison it,
+    // and a check made before waiting would let this caller run on that state.
+    if POISONED.load(Ordering::Relaxed) {
+        return Err(LldError::Unusable(POISON_MESSAGE.to_string()));
+    }
 
     let owned = c_argv(flavor, args)?;
     let argv: Vec<*const c_char> = owned.iter().map(|a| a.as_ptr()).collect();

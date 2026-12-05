@@ -367,8 +367,10 @@ impl<'ctx> FnBuilder<'ctx, '_> {
         let ptr = match shape {
             ElemGep::Inline(arr) => {
                 let zero = self.int_type(IntBits::B32).const_zero();
+                // SAFETY: as above — `gep` is used for its no-`inbounds` form here.
                 unsafe { self.gep(arr, ptr, &[zero, idx], name) }
             }
+            // SAFETY: as above — `gep` is used for its no-`inbounds` form here.
             ElemGep::Flat(elem) => unsafe { self.gep(elem, ptr, &[idx], name) },
         }?;
         // The element type travels even here: what the address holds is a
