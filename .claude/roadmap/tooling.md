@@ -79,7 +79,6 @@
 | `§204` | A cross build folds the stdlib and the host runtime into the target's module | 🟡 | CLI, project and build chain |
 | `§X6` | A dependency can bring native code without anything saying so | 🟡 | CLI, project and build chain |
 | `§57` | On a unix without `futex`, waiting on synchronization primitives amounts to a nap | 🟢 | CLI, project and build chain |
-| `§274` | The `llvm.ident` tags from rustc survive in a module with no Rust code | 🟢 | CLI, project and build chain |
 | `§X7` | Checking a library's semver with the R9 machinery | 🟢 | CLI, project and build chain |
 | `§X10` | `build` from an AST (template generation, SaaS) | 🟢 | CLI, project and build chain |
 | `§X15` | Reproducible builds | 🟢 | CLI, project and build chain |
@@ -90,7 +89,6 @@
 | `§15.2` | Incremental build / function-level cache | — | CLI, project and build chain |
 | `§25` | A Windows host cannot link for Linux | — | CLI, project and build chain |
 | `§129` | A path cited outside the gate's roots escapes `axle_doccheck` | 🟡 | Documentation and lint gates |
-| `§150` | The environment-seam guard does not see a reader that does not cache | 🟡 | Documentation and lint gates |
 | `§75` | The warnings family is not declared, and nothing emits it | 🟢 | Documentation and lint gates |
 | `§195` | A stdlib class method carrying `@link` would escape the expectations export | 🟢 | Documentation and lint gates |
 | `§203` | `fact-write-outside-setter` only knows the setters of `HirLocal` / `HirParameter` / `HirFunction` | 🟢 | Documentation and lint gates |
@@ -440,7 +438,7 @@ of this file almost settle it:
   the task of another test, die, and leave a wake-up posted in the inbox of a dead one. A
   runner that ran user Axle tests on threads it creates itself would reproduce
   §305 for the user.
-- **§150**: the runtime **caches** the environment at the first thread creation. A
+- **The environment cache**: the runtime **caches** the environment at the first thread creation. A
   runner that changed the env between two tests of the same process would not see it.
 
 Both argue for **one process per test (or per profile, §X9)**, run by
@@ -544,7 +542,7 @@ ready   = { tcp = "127.0.0.1:18080", timeout = "10s" }
 
 **Mechanism**: a seam in `std/net`, at the level of DNS resolution and of the
 `connect`. Portable, without privilege. Configuration read **at process start-up**
-— compatible with the env cache of §150, and one more reason for the process per
+— compatible with the environment cache, and one more reason for the process per
 profile of §X8.
 
 **Security invariant**: the hook exists **only in a test image**. A shipped binary
@@ -572,7 +570,7 @@ enough to hijack it.
 **What blocks**: §X8 ; the distinction test image / release image
 (equivalent of `cfg(test)`) to verify in the code.
 
-**Guard**: like the guard of §274 (`grep rustc` on the emitted module), `nm` / `grep` of the
+**Guard**: like a `grep rustc` on the emitted module, `nm` / `grep` of the
 hook's symbol on a release binary → nothing. And under the `deny` profile, a test that calls an
 external host fails with a diagnostic that names the host.
 
@@ -1063,6 +1061,8 @@ of the threshold N.
 ---
 
 ### §42 — The two sides of the allocation counter do not cover the same paths
+
+> **To reconfirm:** much of this may be closed. `mem/stats/module_release.rs` is a door that records, in a measured build, the module-allocated blocks the runtime releases itself (a task result, a frame slot, a join buffer, the string recycler), and the `alloc_balanced` sweep holds every sample to as many releases as allocations. What no reading has settled: whether `frees == allocs` is now a sound gate for the `async` subsystem (`N/0` signature) and whether the dependents of this entry (`§X12`, `§X28`, the profile entries) can drop their wait on it.
 
 `--alloc-stats` redirects eleven entries through
 `axle_codegen::compiler::alloc_stats::ALLOC_STATS_REDIRECTS` (libc `malloc` / `calloc` /
@@ -2300,19 +2300,6 @@ the host and checks that the calls of the folded module are those of that target
 
 ---
 
-### §274 — rustc's `llvm.ident` tags survive in a module without Rust code 🟢
-
-The emitted module carries `!llvm.ident = !{!2, !2, !2, !2, !2}` with "rustc version
-1.94.1" five times: runtime bitcode is linked then eliminated, and its
-metadata remains. No consequence; untidy. Erase it at module finalization
-(`post_link`) or do not merge the metadata.
-
-**Where**: `crates/3-codegen/axle_codegen/src/post_link.rs` (module finalization).
-**Docs**: `docs/internal/codegen/README.md`.
-**Size**: S. **Depends on**: none.
-
-**Guard**: `grep rustc` on the emitted module finds nothing.
-
 ### §X7 — Check a library's semver with R9's machinery 🟢
 
 `ports::surface` already compares the public surface of two ports of one seam. The
@@ -2372,11 +2359,11 @@ existing ones (§15.3).
 ### §X15 — Reproducible builds 🟢
 
 The lockfile (§X5), the cache (§15.2) and the agents all assume "same input, same
-binary". §274 already shows a metadata leak (five rustc `llvm.ident`); the
+binary". the
 `-g` of §9 will bring absolute paths into the DWARF; timestamps and the
 iteration order are the usual suspects.
 
-**Finding (to reconfirm)**: no reproducibility test has been looked for; §274 (`llvm.ident`) is the only known leak in the inputs.
+**Finding (to reconfirm)**: no reproducibility test has been looked for; the `llvm.ident` leak is closed (`rename_producer` in `compiler/pipeline.rs`), and no other is known in the inputs.
 
 **Where**: `crates/6-tools/axle_cli/src/pipeline/` (binary output), `tools/watchdogs/`.
 **Docs**: `docs/internal/overview/watchdogs.md`.
@@ -2665,51 +2652,6 @@ extension? a first segment that already exists
 somewhere in the repository?) and which remain prose. The guard must be
 red on the three sites above, and **green** on a legitimate module-relative
 comment — both halves, or it is worth nothing.
-
-### §150 — The environment-seam guard does not see a reader that does not cache 🟡
-
-`env_read_is_primed` holds two halves: no file outside its table calls
-`os_env::{is_set, read_ascii}`, and `os_thread::spawn` calls the `prime` of each
-row. A row is a **pair** — the reader file, and the prime that answers for it —
-precisely so that one cannot add one without the other.
-
-**Where**: `crates/7-dev/axle_internal_lint/tests/passes.rs` (rule `EnvReadIsNotPrimed`),
-`crates/4-runtime/axle_runtime/src/exception/verbose.rs` and `host/llc.rs` (`prime`).
-**Guard**: a reader fixture that rereads without a cache, to be refused.
-**Size**: M. **Depends on**: none.
-> **To reconfirm:** the state of `os_env::read_ascii` in the seam (the lint has gained
-> shape rules on `Cached`; the `os_env::cached` form is not verified).
-
-**The gap**: a row whose file does call `os_env`, whose `prime` is indeed
-called, and which nevertheless **rereads** the environment each time. Both
-halves stay green and the invariant of the seam — every reader caches, then no
-one queries the environment — is violated: `prime()` forces a call to the read
-function, it does not force that function to cache.
-
-**Repro**: give `host/cpu_count.rs` a `from_env()` that calls
-`os_env::read_ascii` without consulting a cache, keep `cpu_count::prime()` in
-`concurrency/thread/os_thread.rs`, then `cargo test -p axle_internal_lint` — green. The
-first thread creation reads, and each of the following redoes a walk of
-`environ`: the `setenv` window that the seam exists to close is reopened
-at the very moment the process has the most threads.
-
-**What blocks**: "does this function cache?" is a property of flow, not of shape. The
-structural proxy — the call to the seam must be preceded by the loading of a
-`static` in the same body — describes the shape the four readers have today
-and would be silent
-about a fifth written differently. A proxy that stays silent on a correct
-write ends up widened until it says nothing.
-
-**What would close it**: move the guard from the door to the **shape**, as the repository
-already does for the frozen tables. `os_env` exposes a read that returns the value *with*
-its cache — `os_env::cached(name, |buf| …)`, the `static` carried by the function
-itself — and the seam stops offering a bare `read_ascii`. A reader can then no longer be
-written without a cache: there is no call that permits it.
-
-**Guard that would keep it closed**: the four readers rewritten on
-`os_env::cached`, the old `read_ascii` removed from the seam, and the two halves of
-`env_read_is_primed` unchanged. Removing the door is what makes the rule
-tenable, whereas a third pass can only describe the shape it hopes for.
 
 ### §75. The warnings family is not declared, and nothing emits it 🟢
 

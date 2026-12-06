@@ -117,30 +117,20 @@ removes duplication across passes.
   `git grep -l walk_hir_expr_mut -- crates/2-sema | wc -l`). `BlockReacher` already exists
   in `crates/0-base/axle_hir/src/visitor/rewrite.rs`. A single helper
   (macro or function over `walk_hir_expr_mut`) generates the visitor and the recursion.
-- **"Current function" context copied into the LSP.** `crates/6-tools/axle_lsp/src/goto.rs`
-  (`Finder`) and `crates/6-tools/axle_lsp/src/references.rs` (`CursorClassifier`,
+- **"Current function" context copied into the LSP.** `crates/6-tools/axle_lsp/src/navigation/goto.rs`
+  (`Finder`) and `crates/6-tools/axle_lsp/src/navigation/references.rs` (`CursorClassifier`,
   `Collector`) each carry an ad hoc `current_fn: Option<FunctionId>`. A common base visitor
   carries it once.
 - **`Slot<'ctx>` trait** (C1), low priority. `LocalSlot` / `ParamSlot`
   (`crates/3-codegen/axle_codegen/src/hir_codegen/state/slot.rs`) remain two enums.
   To do only if a third kind of slot (captured, backed by a phi) appears.
-- **`#[allow(clippy::too_many_arguments)]` — four remaining sites.**
-  `crates/2-sema/axle_sema/src/hir_builder/expr/dispatch/calls/path/scoped_call.rs`
-  (`scoped_path_call`), `crates/2-sema/axle_sema/src/hir_builder/synth_dtor/plan.rs`
-  (`plan_for_class`), `crates/2-sema/axle_sema_kernel/src/dataflow/forward.rs`,
-  `crates/6-tools/axle_lsp/src/code_actions_gen.rs` (`type_member_actions`). Each flat list
-  awaits an `XxxPlan` / `XxxSpec` / `XxxLayout` (CONV-014): the gain
-  is not in lines, it is the inversion made impossible. Repro:
-  `grep -rn "too_many_arguments" crates/2-sema crates/3-codegen crates/6-tools`.
 
 **Docs**: `docs/internal/sema/` (rewriting passes) > **To reconfirm:** exact page.
-**Proposal**: a single bottom-up rewrite helper and a single "current function" visitor;
-the four flat lists each receive their group struct.
+**Proposal**: a single bottom-up rewrite helper and a single "current function" visitor.
 **Proof**: `cargo test --workspace` green (including `axle_internal_lint`); the IR tests
 of the `axle_cli --test integration` corpus remain green, because the rewrite must change nothing in the output.
-**What blocks**: nothing conceptual; the volume of files touched. Each site
-is a refactor of its own.
-**Size**: M (rewrite) / S (too_many_arguments).
+**What blocks**: nothing conceptual; the volume of files touched.
+**Size**: M.
 **Depends on**: none.
 
 #### 10.7 Naming + visibility opportunistic cleanups
@@ -247,13 +237,11 @@ runtime's `mem/` unit tests, red without the fix if a discipline diverges.
   holds LLVM values already unpacked, not HIR).
 #### 6.7 Deferred-with-rationale (each has a doc-comment at source)
 
-- `is_same_buffer` (`crates/3-codegen/axle_codegen/src/hir_codegen/loops/idiom.rs`) — trivial textual check;
-  real alias analysis is gated on the ownership rewrite.
 - `new_array` (`crates/3-codegen/axle_codegen/src/hir_codegen/mem/new_array.rs`) — runtime count check
   would panic on every dynamic-count site; gated on opt-in flag.
 - Linker subprocess timeout (`crates/3-codegen/axle_codegen/src/binary/linker.rs`) — needs
   `wait-timeout` dep or thread+pipe. lld hangs are rare.
-- `IdTable::freeze` (`crates/2-sema/axle_sema/src/hir_builder/tables/names.rs:85`) — `assert!` by design;
+- `IdTable::freeze` (`crates/2-sema/axle_sema/src/hir_builder/tables/names.rs:104`) — `assert!` by design;
   structural-violation guard the diagnostic channel can't
   represent.
 - `runtime_attrs::CATALOG` (`crates/3-codegen/axle_codegen/src/hir_codegen/optimization/attrs/runtime_attrs/plan.rs`)
@@ -269,10 +257,10 @@ runtime's `mem/` unit tests, red without the fix if a discipline diverges.
 and `runtime_attrs::CATALOG` carry no active blocker; if they are not open workstreams, both bullets go.
 **Proof**: `catalog_matches_golden_attribute_matrix_exactly` (plan.rs) remains green for
 the golden matrix; the `assert!` of `IdTable` is tested by the `axle_sema` suite.
-**What blocks**: `is_same_buffer` awaits the ownership rewrite; `new_array` awaits
+**What blocks**: `new_array` awaits
 an opt-in flag; the link timeout awaits a `wait-timeout` dependency or a pipe+thread.
 **Size**: S (each sub-item taken alone).
-**Depends on**: ownership rewrite (for `is_same_buffer`).
+**Depends on**: none.
 
 ---
 

@@ -34,7 +34,6 @@
 | `§872` | Safe numerics: finish the batch, `+ - *` still wraps | 🟡 | Language surface — types, syntax, ergonomics |
 | `§870` | `Trait::m(s)` consumes a struct | 🟢 | Language surface — types, syntax, ergonomics |
 | `§73` | No compile-time assertion | 🟢 | Language surface — types, syntax, ergonomics |
-| `§29` | `&param` does not count as a mutation for E0281 | 🟢 | Language surface — types, syntax, ergonomics |
 | `§21.8` | `T \| null` on a value type **owning a resource** | 🟢 | Language surface — types, syntax, ergonomics |
 | `§4.1` | Handles in a user class: tag or generation first | 🟢 | Language surface — types, syntax, ergonomics |
 | `§251` | No loop label | 🟢 | Language surface — types, syntax, ergonomics |
@@ -883,31 +882,6 @@ false assertion, once the form is chosen.
 **Size**: M.
 **Severity**: 🟢.
 **Depends on**: §31 (scope of `int_eval`).
-
-### §29 — `&param` does not count as a mutation for E0281 🟢
-
-`hir_checks/ownership/mutate.rs:45` reads `lvalue_write_target`, which returns a
-*destination* and never an `ExprWrite::AddrOf` — handing out an address names an
-operand, not a destination. So `&p` on a `borrowed` parameter does not trigger E0281,
-although a store through that pointer mutates exactly what the diagnostic protects.
-
-This is not a soundness hole: the memory layer does not rely on it, and everything
-that depends on it (LICM, CSE, bounds elision, the termination proof, the ownership
-of FFI `String`s, the array idioms) reads `axle_hir_facts::place::addr_taken`.
-It is a question of **diagnostic completeness**, and therefore of language: widening
-E0281 rejects programs accepted today. It is to be decided deliberately, with a
-`compile_fail` that fixes the answer — not as a side effect of a refactor.
-
-**Where**: `crates/2-sema/axle_sema/src/hir_checks/ownership/mutate.rs` (line 45,
-`lvalue_write_target`), `crates/2-sema/axle_hir_facts/src/place` (`addr_taken`).
-**Docs**: `docs/internal/sema/checks/` (E0281 / ownership page).
-**Repro**: `fn f(borrowed p : T) { let q = &p; … }` — `&p` does not trigger E0281.
-**What blocks**: a language decision on the completeness of the diagnostic
-(widening E0281 rejects programs accepted today).
-**Guard**: a `compile_fail` that fixes the answer retained.
-**Size**: S.
-**Severity**: 🟢.
-**Depends on**: none.
 
 ### §21.8 — `T | null` on a value type **that owns a resource** 🟢
 
@@ -3234,7 +3208,7 @@ This entry is **removed** when `axle_runtime_main` is put in place, not before.
 `crates/4-runtime/axle_runtime/src/concurrency/carrier/drive.rs` (the phrase
 "leaves `main` a carrier"), `crates/4-runtime/axle_runtime/src/concurrency/blocker/handoff.rs`
 (`may_run_in_place`).
-**Docs**: `docs/internal/runtime/modules/concurrency.md` (section *Boot*).
+**Docs**: `docs/internal/runtime/modules/concurrency/carrier-registry.md` (section *Boot*).
 **Repro**: none — design, no behaviour to reproduce. `axle_runtime_main`
 does not exist in any file of the repository (verified).
 **What blocks**: two open decisions — (1) prove that a parkable `main`

@@ -568,7 +568,7 @@ body (no release, no destructor, no constructor, no pointer write, no call that 
 body), stores only scalars into a field of a class object or an array element, and calls only stable
 callees (smallest fixed point: a cycle never enters). The fields it writes, transitively, join the
 writes of the loop: a bound or index that reads them loses its invariance. The argument is in
-`docs/internal/sema/analyses/effects.md` (*Stable callees of a hoisted loop*). Guards: the unit tests
+`docs/internal/sema/analyses/effects/stable-callees.md`. Guards: the unit tests
 of `stable_callees` and `callee_stores`, `src/tests/loop_hoist_purity.rs`, the pair
 `loop_hoist_callee_stores.axle` / `loop_hoist_method_call_writes_keeps_guard.axle` read by
 `loop_hoist_method_call_ir.rs`.
@@ -1302,7 +1302,7 @@ Several long-tail optimization forms are not established by sema: the compute lo
 - **Elimination of refcount inc/dec pairs.** When a local is proven to be the sole
   owner (no alias read), the pair can be dropped. Low gain.
 
-**Where.** `crates/2-sema/axle_sema/src/hir_builder/expr/mem/collections.rs` (stack
+**Where.** `crates/2-sema/axle_sema/src/hir_builder/expr/mem/array_repeat.rs` (stack
 array); `crates/0-base/axle_common/src/limits.rs` (ceilings);
 `crates/2-sema/axle_sema/src/hir_passes/redundancy/dce.rs`;
 `crates/2-sema/axle_sema/src/hir_passes/redundancy/cse`;
@@ -1567,8 +1567,7 @@ a `Mutex<Queues>`) on a single queue: it is the passage point of every distribut
 **Where.** `crates/4-runtime/axle_runtime/src/concurrency/distribute/injector/mod.rs`;
 `concurrency/carrier/load.rs` (`wake_a_taker`).
 
-**Docs.** `docs/internal/runtime/modules/concurrency.md` (section "The injector",
-l. 663; the wake-up batch is `carrier/load.rs`).
+**Docs.** `docs/internal/runtime/modules/concurrency/injector-and-loans.md` (section "The injector"; the wake-up batch is `carrier/load.rs`).
 
 **Missing fact.** The carrier that publishes does not know which peer will take, so it has no one to hand the block to without a shared rendezvous. A scalability measurement (`tests/bench/concurrency/fan_out_scaling`) has shown no ceiling due to the lock: the curve follows the number of workers. The entry therefore remains theoretical.
 
@@ -1594,7 +1593,7 @@ Nothing is wrong: it is the same sharing as §139, seen through its cost. Wideni
 **Where.** `crates/4-runtime/axle_runtime/src/concurrency/coro/offload/pool.rs`
 (`Completion`, `has_pending`); `concurrency/coro/offload/mod.rs`.
 
-**Docs.** `docs/internal/runtime/modules/concurrency.md` ("One pool, two submit doors").
+**Docs.** `docs/internal/runtime/modules/concurrency/coroutines-and-blocking.md` ("One pool, two submit doors").
 
 **What blocks.** The remedy: a queue per worker (work-stealing) and a counter per bucket, hence no mass wake-up: the same remedy as §145.
 
@@ -1651,7 +1650,7 @@ To be re-measured: the owner now takes back a task that no peer has taken after 
 **Where.** `crates/4-runtime/axle_runtime/src/concurrency/distribute/injector/route.rs`
 (`reclaimable`, `own_reclaim_in`); `concurrency/carrier/registry.rs` (`carrier_count`, l. 114).
 
-**Docs.** `docs/internal/runtime/modules/concurrency.md` ("`take` skips a task this carrier owns").
+**Docs.** `docs/internal/runtime/modules/concurrency/injector-and-loans.md` ("`take` skips a task this carrier owns").
 
 **Repro.** `for n in 1 2 4 8 11 12; do AXLE_CARRIERS=$n ./target/debug/axle bench
 tests/bench/concurrency/fan_out_scaling/fan_out_scaling.axle; done`.
@@ -2980,7 +2979,7 @@ Repro: `fn even(n : i64) : bool { if n == 0 { return true; } return odd(n - 1); 
 MISSING FACT: a sema fact "the callee's ABI is compatible with the caller's for `musttail`" (same return and argument types and calling convention), which codegen reads to emit `musttail` (or enables `tailcallopt` on the target machine for the internal functions that are already `fastcc`).
 
 **Guard**: a `compile_pass` sample whose mutual recursion runs at depth 10^7 at `-O0` and `-O1` (exits with the expected value, no stack overflow); an IR test that a `musttail` call is emitted for a compatible pair and that an incompatible pair is refused.
-**Where**: `crates/3-codegen/axle_codegen/src/hir_codegen/expr/calls.rs` (the `tail` marking), `crates/3-codegen/axle_codegen/src/hir_codegen/optimization/attrs/call_conv.rs` (`fastcc`), `crates/3-codegen/axle_codegen/src/config.rs` (pass spec), `crates/2-sema/axle_sema/src/hir_analyses/call_effects.rs` (the new fact).
+**Where**: `crates/3-codegen/axle_codegen/src/hir_codegen/expr/calls.rs` (the `tail` marking), `crates/3-codegen/axle_codegen/src/hir_codegen/optimization/attrs/call_conv.rs` (`fastcc`), `crates/3-codegen/axle_codegen/src/config.rs` (pass spec), `crates/2-sema/axle_sema/src/hir_analyses/effects/call_effects.rs` (the new fact).
 **Size**: L
 **Source**: `.claude/audit/perf/codegen/PERF_CODEGEN_TAILCALL_2026-07-13.md` (S2 `musttail`, S3 `tailcallelim`). Adjacent: perf §5.8 covers the HIR-side self/mutual TRE, a different mechanism.
 

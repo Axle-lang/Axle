@@ -421,7 +421,7 @@ fn ask(sock : Socket, path : string) : Wire ! IOException {
 ```
 
 **Where** : `crates/0-base/axle_hir/src/naming/handles.rs` (`HANDLE_RAW_INDEX_METHOD`) ;
-`crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/program/collectors.rs`
+`crates/2-sema/axle_hir_facts/src/ownership/released_elsewhere.rs` (`ReleasedElsewhere::index_escaped`, l. 64 and 195)
 (`ReleasedElsewhere::index_escaped`) ;
 `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/ledger/release.rs`
 (`Withheld::HandleIndexEscaped`).
@@ -1137,13 +1137,13 @@ has been updated against the tree.*
 |---|---|---|
 | `§280` | open, declared copy fixed | `let g = spawn work(); let h = g;` now emits a `cancel_future_handle` on the owner (`Flow::rebind`, `Flow::revive_release`, `walk/alias.rs` ; guards `test_abandoned_handle_copy_*` in `handles/abandoned.rs`). Remain open: the assignment `h = g;` (lifetimes not ordered) and `let fs : Future<i32>[] = [ spawn work(), spawn work() ]; await fs[0];`, which emits no cancel for `fs[1]` — the release is indexed by `LocalId`, so there is no element. |
 | `§108` | open | `HANDLE_RAW_INDEX_METHOD = "rawHandle"` (`naming/handles.rs:50`) ; `ReleasedElsewhere::index_escaped` (`axle_hir_facts/src/ownership/released_elsewhere.rs`) ; guard `handle_release_hir.rs::test_a_handle_whose_index_is_read_out_is_released_by_nobody` present. |
-| `§0.0` | open | `ResultDrop` carries only `None`, `String`, `Shared`, `Owned` (`coro/types.rs:40-52`), and its doc says that an array releases nothing; `SlotDrop::from_abi` decodes `ASYNC_DROP_ARRAY` for a frame field only. |
+| `§0.0` | open | `ResultDrop` carries only `None`, `String`, `Shared`, `Owned` (`coro/types.rs:30-58`), and its doc says that an array releases nothing; `SlotDrop::from_abi` decodes `ASYNC_DROP_ARRAY` for a frame field only. |
 | `§174` | open | `launch_result/proofs.rs`, `handover/fate.rs::thread_result_walk` (l. 93) present; the three tests cited exist (`handover/tests.rs`, `launch_result_ir.rs` ×2); the two `string` result samples exist under `tests/samples/compile_pass/memory/`. |
 | `§340` | open | `axle check` on the repro: `E0001 class ListIterator is not generic`. Guard `compile_fail/generics/mutual_generic_cycle.axle` added. |
 | `§281` | open | `KEYWORDS` contains `type`, `drop`, `malloc`, `free` (`keywords.rs:31,61,63,64`) and `of` (l. 87); `let of : i32 = 1;`: « expected an identifier, found `of` ». |
 | `§344` | open, not replayed | The pass has no notion of a projection result (`own_arg_temps.rs`: a field read « names a storage that its container owns », test `test_owes_release_refuses_a_field_projection`). My attempt (`take()` followed by `drop b`) double-releases because `h` already releases the buffer: it does not reproduce the receiver leak. |
 | `§345` | open, repro replaced | `trait Named<T> : Source<T>` with `pull(self) : string` for `Named<i32>`: `✓ Check successful`. The `ArrayList<T>` slot in a trait is refused by E0014 at the declaration. |
-| `§351` | open | `instantiate_nested_generics` → `named_instance(ctx, pretty: String, …)` (`types/mod.rs:163,205`) ; the test `test_named_instance_unregistered_name_reports_internal_error` exists (`types/tests.rs:92`). |
+| `§351` | open | `instantiate_nested_generics` → `named_instance(ctx, pretty: String, …)` (`types/mod.rs:204`) ; the test `test_named_instance_unregistered_name_reports_internal_error` exists (`types/tests.rs:92`). |
 | `§354` | open | `trait_default_not_carried` (`error/msg/oop.rs:111`, reasons `carry_reason::*`) ; `trait_default_carry.rs` ; the two tests cited exist (`src/tests/workspace_traits.rs`). |
 
 ### Context of the file moves
@@ -1165,47 +1165,34 @@ this page cited before 2026-10-24 read as follows:
 Sema's workspace tests live under `crates/2-sema/axle_sema/src/tests/`
 (`workspace.rs`, `workspace_traits.rs`), not under a `tests/` at the root.
 
-### §515 — A value type cannot be shared: `share a` on a struct is the intended door, and it does not work
+### §515 — A value type cannot be shared: `share a` on a struct is the intended door, and it is refused
 
-`share a`, `share P { … }` and `Shared<P>` on a struct, an enum, a payload enum or a nullable
-of a struct are accepted by `axle check`, then `axle build` fails: `Internal codegen error:
-Shared::wrap source: expected a pointer SSA value, got %T.P = type { i32, i32 } — sema invariant
-violated`. Codegen assumes a class (an object pointer); a struct is an inline aggregate.
-An internal error reaches the user, which the rule « errors are data » forbids, and
-`axle check` sees it only with `--deep`.
+`share a`, `share P { … }` and `Shared<P>` on a struct or an enum are refused by sema with
+**E0789** (`error/msg/oop.rs`, checked by `hir_checks/types/shared_value_type.rs`), whose hint
+says to declare a `class`. The refusal is a stop-gap, not the design: a struct has a single owner
+(`§507`), and `share a` is meant to be the planned door to several.
 
-It is also **the only planned way** to share a struct: a struct has a single owner
-(`§507`), and `share a` is the door to several.
+**Decision**: implement it. `share a` moves the struct into a shared block (refcount header +
+the bytes inline), without a copy; `s.x` reads and writes through the handle; at zero, the
+struct's synthesised destructor runs on the payload's address (`StackDtor` already exists),
+then the block is released. As with a class, the payload is not synchronised: it is
+`synchronized` that protects it.
 
-**Decision** :
-1. **Right away**, sema refuses `share` and `Shared<V>` on a value type with a dedicated error
-   (this is the part closed by the synchronisation commits of `check` and `build`).
-2. **Then**, we implement it: `share a` moves the struct into a shared block (refcount header +
-   the bytes inline), without a copy; `s.x` reads and writes through the handle; at zero, the
-   struct's synthesised destructor runs on the payload's address (`StackDtor` already exists),
-   then the block is released. As with a class, the payload is not synchronised: it is
-   `synchronized` that protects it.
-
-**What remains open** : `unshare` returns `S | null`, and a struct that owns a resource cannot
+**What remains open**: `unshare` returns `S | null`, and a struct that owns a resource cannot
 be nullable (`E0001`, see `types.md`): its return shape is to be decided.
 
-**Repro** :
-```axle
-struct P { x : i32; y : i32; }
-fn main() : i32 {
-    let s = share P { x: 1, y: 2 };
-    return s.x;
-}
-```
-`axle check` succeeds, `axle build` → internal codegen error (until the refusal).
+**What blocks**: codegen assumes a class pointer where a struct is an inline aggregate
+(`hir_codegen/alloc/transitions.rs`, `emit_share_owned`), so removing the refusal without the
+shared-block layout brings back an internal codegen error.
 
-**Guard** : a `compile_fail` per kind of value type while refusal is the answer; then a
+**Guard**: the `compile_fail` for E0789 stays until the implementation lands; then a
 `compile_pass` that shares a struct, written through one handle and read through the other.
 
-**Where** : `crates/3-codegen/axle_codegen/src/hir_codegen/` (`Shared::wrap`, `ShareOwned`),
-`crates/2-sema/axle_sema/src/hir_builder/expr/mem/` (the `share` verb).
-**Size** : S for the refusal, M for the implementation. **Severity** : 🟡.
-**Depends on** : §507.
+**Where**: `crates/3-codegen/axle_codegen/src/hir_codegen/alloc/transitions.rs`
+(`emit_share_owned`), `crates/2-sema/axle_sema/src/hir_checks/types/shared_value_type.rs`
+(the refusal to lift), `crates/2-sema/axle_sema/src/hir_builder/expr/mem/` (the `share` verb).
+**Size**: M. **Severity**: 🟡.
+**Depends on**: §507.
 
 ### §836 — A cancelled `async fn` leaks a value that a release flag frees 🟢
 

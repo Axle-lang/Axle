@@ -132,7 +132,6 @@ The table below says where each id lives today. It is the only place to update w
 | `§26` | R9 does not see what a `use` binds across a seam | [`tooling.md`](tooling.md) |
 | `§27` | Field privacy stops at the stdlib threshold | [`features.md`](features.md) |
 | `§28` | A struct literal initialises a field the site does not see | [`features.md`](features.md) |
-| `§29` | `&param` does not count as a mutation for E0281 | [`features.md`](features.md) |
 | `§31` | `int_eval` derives a shared fact from `hir_builder` | [`refactor.md`](refactor.md) |
 | `§32` | `HirProgram` carries side tables | [`refactor.md`](refactor.md) |
 | `§35` | A program-wide derivation is redone up to nine times | [`refactor.md`](refactor.md) |
@@ -153,7 +152,7 @@ The table below says where each id lives today. It is the only place to update w
 | `§512` | The same intent has several call forms in the stdlib | [`features.md`](features.md) |
 | `§513` | `type X = Y` creates a distinct type, not an alias | [`features.md`](features.md) |
 | `§514` | Language rules the docs do not write down | [`docs.md`](docs.md) |
-| `§515` | A value type cannot be shared: `share a` on a struct is the intended door, and it does not work | [`bugs.md`](bugs.md) |
+| `§515` | A value type cannot be shared: `share a` on a struct is the intended door, and it is refused | [`bugs.md`](bugs.md) |
 | `§501` | Corpus sweeps redo the same compilations | [`tooling.md`](tooling.md) |
 | `§503` | `ArrayRepeat.uninit_ok` is a `bool` where `NewArray.data_init` is a `DataInit` | [`refactor.md`](refactor.md) |
 | `§504` | `HirAllocStrategy` restates `DataInit` in libc vocabulary | [`refactor.md`](refactor.md) |
@@ -192,7 +191,6 @@ The table below says where each id lives today. It is the only place to update w
 | `§146` | The end of a coroutine offload job wakes every carrier parked on its condvar | [`perf.md`](perf.md) |
 | `§148` | A distributed `spawn` followed by an `await` costs ~44× the same local round trip | [`perf.md`](perf.md) |
 | `§149` | The carrier that boots runs none of the tasks it launches | [`perf.md`](perf.md) |
-| `§150` | The guard of the environment seam does not see a reader that does not cache | [`tooling.md`](tooling.md) |
 | `§165` | A task handle is a bare `i64` throughout the runtime | [`refactor.md`](refactor.md) |
 | `§168` | Since the carrier reservation, a burst-launched team of tasks slumps again | [`perf.md`](perf.md) |
 | `§174` | Four `Thread` results stay leaking by choice (tuple, alias, trait slot, `async fn`) | [`bugs.md`](bugs.md) |
@@ -242,7 +240,6 @@ The table below says where each id lives today. It is the only place to update w
 | `§271` | Atomic reference counts in code that never leaves the thread | [`perf.md`](perf.md) |
 | `§272` | A pointer base that comes from an `i64` loses provenance, and its accesses are `align 1` | [`perf.md`](perf.md) |
 | `§273` | `dijkstra_heap` reads its heap through an access that stays silent out of bounds | [`tooling.md`](tooling.md) |
-| `§274` | The rustc `llvm.ident` tags survive in a module with no Rust code | [`tooling.md`](tooling.md) |
 | `§362` | Two samples "parked then returned" leak at `-O1` | [`tooling.md`](tooling.md) |
 | `§535` | A value stored behind a trait, or a conversion box to a trait, is not released | [`bugs.md`](bugs.md) |
 | `§536` | The exception path leaves an allocation unreleased | [`bugs.md`](bugs.md) |
