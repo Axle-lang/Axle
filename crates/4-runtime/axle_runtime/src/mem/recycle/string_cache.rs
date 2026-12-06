@@ -101,6 +101,9 @@ pub unsafe extern "C" fn axle_string_pool_alloc(total: usize) -> *mut u8 {
 /// by [`axle_string_pool_alloc`] for the same `total`, no longer referenced.
 #[no_mangle]
 pub unsafe extern "C" fn axle_string_pool_free(base: *mut u8, total: usize) {
+    if base.is_null() {
+        return;
+    }
     // Recorded first: once the block is back, this thread may be handed the
     // same address and count it out again.
     MODULE_RELEASES.record(ModuleRelease::StringBlock { base, total });

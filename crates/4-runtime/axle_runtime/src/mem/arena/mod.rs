@@ -68,8 +68,8 @@
 //! arithmetic stays inside each chunk. The state access is sound because a
 //! context is entered by one thread at a time — see `state::with_state`.
 
+use alloc::alloc::dealloc;
 use core::ptr;
-use std::alloc::dealloc;
 
 use axle_common::limits::{
     ARENA_MARK_BIGS_SHIFT, ARENA_MARK_CHUNKS_SHIFT, ARENA_MARK_COUNT_MASK, ARENA_MARK_CURSOR_MASK,

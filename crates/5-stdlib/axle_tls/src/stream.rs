@@ -102,11 +102,20 @@ impl TlsStream {
     }
 
     /// Encrypt and send. Answers what was taken; the caller loops.
+    ///
+    /// Once the plaintext is taken, the count is the answer even if the flush
+    /// fails: a `-1` would read as "nothing taken" and the caller would send the
+    /// bytes again. The unsent records stay queued, so the next call retries the
+    /// flush and reports the failure itself.
     pub(crate) fn write(&mut self, data: &[u8]) -> Result<usize, String> {
-        self.inner
+        let taken = self
+            .inner
             .write(data)
-            .and_then(|n| self.inner.flush().map(|()| n))
-            .map_err(|e| format!("tls write: {e}"))
+            .map_err(|e| format!("tls write: {e}"))?;
+        match self.inner.flush() {
+            Err(e) if taken == 0 => Err(format!("tls write: {e}")),
+            _ => Ok(taken),
+        }
     }
 
     /// Send close-notify. A failure here is not reported: the caller is
@@ -153,6 +162,7 @@ fn open_socket(host: &str, port: u16, deadline: Option<Duration>) -> Result<TcpS
 #[cfg(test)]
 mod tests {
     use std::io::Error;
+    use std::net::TcpListener;
 
     use super::*;
 
@@ -168,10 +178,16 @@ mod tests {
 
     #[test]
     fn test_connecting_to_a_closed_port_names_the_target() {
-        let Err(err) = TlsStream::connect("127.0.0.1", 9, 500) else {
-            panic!("port 9 refuses a connection");
+        // A port that was just bound and released refuses, where a fixed
+        // well-known one may have a listener on the host running the test.
+        let closed = TcpListener::bind("127.0.0.1:0")
+            .and_then(|listener| listener.local_addr())
+            .expect("the loopback interface binds an ephemeral port")
+            .port();
+        let Err(err) = TlsStream::connect("127.0.0.1", i32::from(closed), 500) else {
+            panic!("a released port refuses a connection");
         };
-        assert!(err.contains("127.0.0.1:9"), "{err}");
+        assert!(err.contains(&format!("127.0.0.1:{closed}")), "{err}");
     }
 
     /// The two values a bare `as u16` would turn into a different endpoint

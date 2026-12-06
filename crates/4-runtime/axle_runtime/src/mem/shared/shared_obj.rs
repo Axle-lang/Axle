@@ -24,10 +24,10 @@
 //! must point to a definition"). `axle_weak_decrement` keeps calling the
 //! linked staticlib body instead — correct, just not inlined.
 //!
-//! The module depends only on `std::alloc` + `std::sync::atomic` (no
+//! The module depends only on `core` and on the block cache's C symbols (no
 //! `axle_common`, no `marshal::raise` — none of these paths ever raises), so
-//! its IR is a clean leaf whose only external reference is the Rust
-//! allocator. `refcount.rs` re-exports `axle_shared_downgrade` /
+//! its IR is a clean leaf whose only external references are those symbols.
+//! `refcount.rs` re-exports `axle_shared_downgrade` /
 //! `axle_weak_upgrade` from here so external callers (codegen's ABI
 //! resolver, tests) see no path change.
 //!

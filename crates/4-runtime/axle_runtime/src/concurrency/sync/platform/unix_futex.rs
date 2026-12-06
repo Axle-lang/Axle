@@ -27,7 +27,7 @@ const OP_WAKE: libc::c_int = 1;
 /// `FUTEX_PRIVATE_FLAG` — the word is never shared between processes, so
 /// the kernel may key the wait queue on the address alone.
 #[cfg(target_os = "linux")]
-const PRIVATE: libc::c_int = 128;
+const FUTEX_PRIVATE_FLAG: libc::c_int = 128;
 
 /// How long a wait naps on a unix without `futex`. Short enough that a
 /// missed wake costs bounded latency, long enough not to be a spin.
@@ -55,7 +55,7 @@ pub fn wait(word: &AtomicU32, expected: u32, timeout: Option<Duration>) {
         libc::syscall(
             libc::SYS_futex,
             std::ptr::from_ref(word),
-            OP_WAIT | PRIVATE,
+            OP_WAIT | FUTEX_PRIVATE_FLAG,
             expected,
             spec_ptr,
         );
@@ -71,7 +71,7 @@ pub fn wake(word: &AtomicU32, count: i32) {
         libc::syscall(
             libc::SYS_futex,
             std::ptr::from_ref(word),
-            OP_WAKE | PRIVATE,
+            OP_WAKE | FUTEX_PRIVATE_FLAG,
             count,
         );
     }

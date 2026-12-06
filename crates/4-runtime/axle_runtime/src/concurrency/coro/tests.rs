@@ -917,3 +917,35 @@ fn test_the_budgeted_reactor_look_harvests_an_armed_socket_without_a_park() {
     // SAFETY: `handle` names an IO future of this thread's table, awaited once.
     assert_eq!(unsafe { axle_coro_await(handle) }, 7);
 }
+
+/// A frame too small for the state word.
+const SHORT_FRAME_BYTES: i64 = 7;
+
+/// The refused frame goes back to the pool, so the next allocation of its size
+/// is the same block: the runtime owns the frame from the call on.
+#[test]
+fn test_create_a_too_small_frame_is_released_on_refusal() {
+    let _guard = serialize();
+    // SAFETY: the block is minted at `SHORT_FRAME_BYTES` and handed to the
+    // runtime, which releases it on the refusal.
+    unsafe {
+        let frame = axle_spawn_args_alloc(SHORT_FRAME_BYTES);
+        assert!(!frame.is_null());
+        let handle = axle_coro_create(
+            one_state_resume,
+            frame,
+            SHORT_FRAME_BYTES,
+            ptr::null(),
+            0,
+            0,
+            None,
+        );
+        assert_eq!(handle, 0, "a refused frame mints no handle");
+        let raised = exception::axle_take_exception();
+        assert!(!raised.is_null(), "the refusal raises");
+        exception::axle_exception_free(raised);
+        let again = axle_spawn_args_alloc(SHORT_FRAME_BYTES);
+        assert_eq!(again, frame, "the refused frame was not released");
+        spawn_args::axle_spawn_args_free(again, SHORT_FRAME_BYTES);
+    }
+}

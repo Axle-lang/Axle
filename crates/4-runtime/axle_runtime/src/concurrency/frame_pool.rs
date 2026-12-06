@@ -41,8 +41,8 @@
 //! compiler produces. The runtime owns
 //! every thread it spawns, so it has a point of its own to free at.
 
+use alloc::alloc::{self as heap, Layout};
 use core::ptr;
-use std::alloc::{self, Layout};
 
 use axle_common::limits;
 
@@ -135,7 +135,7 @@ impl Drop for FramePool {
                 // FRAME_ALIGN)` layout (the bucket key is the alloc
                 // size) and handed to the pool by `free` without being
                 // released elsewhere — so this is its single dealloc.
-                unsafe { alloc::dealloc(ptr, layout) };
+                unsafe { heap::dealloc(ptr, layout) };
             }
         }
     }
@@ -159,7 +159,7 @@ pub(crate) unsafe fn alloc(size: usize) -> *mut u8 {
     };
     // SAFETY: `layout` has a non-zero size (checked) and a valid
     // alignment; the returned block is exclusively owned by the caller.
-    unsafe { alloc::alloc(layout) }
+    unsafe { heap::alloc(layout) }
 }
 
 /// Park a block on this thread for reuse, or release it if its size bucket
@@ -191,7 +191,7 @@ pub(crate) unsafe fn free(ptr: *mut u8, size: usize) {
     // SAFETY: the bucket is full, so the block bypasses the pool — `ptr` was
     // alloc'd with this `(size, FRAME_ALIGN)` layout and is released exactly
     // once here.
-    unsafe { alloc::dealloc(ptr, layout) };
+    unsafe { heap::dealloc(ptr, layout) };
 }
 
 #[cfg(test)]

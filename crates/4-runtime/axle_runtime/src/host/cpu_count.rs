@@ -108,8 +108,8 @@ fn narrowed_to_allowed(online: usize, allowed: Option<usize>) -> usize {
     }
 }
 
-/// The width of a single processor group's affinity mask, or `None` for an
-/// empty one — which a platform answers when it has no mask to report.
+/// The number of processors a single processor group's affinity mask allows, or
+/// `None` for an empty mask — which a platform answers when it has no mask to report.
 #[cfg(any(windows, test))]
 fn allowed_from_mask(mask: usize) -> Option<usize> {
     (mask != 0).then(|| mask.count_ones() as usize)

@@ -15,7 +15,7 @@
 //! than aborted, because the caller can still raise. A chunk releases its
 //! block in its own `Drop`, so one dropped anywhere gives its bytes back.
 
-use std::alloc::{alloc, dealloc, Layout};
+use alloc::alloc::{alloc, dealloc, Layout};
 
 use axle_common::limits;
 

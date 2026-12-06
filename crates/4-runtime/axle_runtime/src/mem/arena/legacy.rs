@@ -147,10 +147,11 @@ pub extern "C" fn axle_arena_allocate(size: usize) -> *mut u8 {
             fresh.reset_legacy_cursor();
             // A fresh CHUNK_SIZE chunk always serves any ≤CHUNK_SIZE request
             // (`size > CHUNK_SIZE` was routed to `big_alloc` above), so a `None`
-            // here is an internal invariant violation, not user-reachable — a
-            // null served pointer, no OOM raise.
+            // here is an internal invariant violation, not user-reachable. It is
+            // answered as an exhausted arena: a null served as success would be
+            // dereferenced by a caller that polls only for a raised exception.
             let Some(p) = fresh.legacy_try_alloc(size) else {
-                return ArenaAlloc::Served(ptr::null_mut());
+                return ArenaAlloc::Oom;
             };
             state.chunks.push(fresh);
             ArenaAlloc::Served(p)

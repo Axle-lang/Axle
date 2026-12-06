@@ -22,7 +22,7 @@ use crate::thread::file_into_tasks;
 /// The reactor is the only consumer — IO futures obtain theirs through the
 /// stdlib's single platform seam (`native/net/sys/mod.rs`).
 #[cfg(unix)]
-pub type RawSocketHandle = std::os::fd::RawFd;
+pub type RawSocketHandle = core::ffi::c_int;
 /// See the unix variant above.
 #[cfg(not(unix))]
 pub type RawSocketHandle = u64;

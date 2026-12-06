@@ -110,8 +110,8 @@ enum Directive {
 
 /// One argument slot, rendered by the directive that consumes it.
 enum Slot<'a> {
-    /// Rendered through `std::fmt::Display`, whatever the directive.
-    Show(&'a dyn std::fmt::Display),
+    /// Rendered through `core::fmt::Display`, whatever the directive.
+    Show(&'a dyn core::fmt::Display),
     /// An `i32` the directive above turns into a character, a boolean or a
     /// number.
     CodePoint(i32),
@@ -263,7 +263,13 @@ fn write_stream(stream: Stream, output: &str) -> c_int {
     if wrote != bytes.len() {
         return -1;
     }
-    output.len() as c_int
+    reported_length(output.len())
+}
+
+/// The byte count a write reports: saturated at what a `c_int` holds, because
+/// a wrapped count above that would read as the `-1` of a failed write.
+fn reported_length(len: usize) -> c_int {
+    c_int::try_from(len).unwrap_or(c_int::MAX)
 }
 
 /// The whole body every `axle_printf_*` / `axle_eprintf_*` wrapper shares:
@@ -371,6 +377,12 @@ mod tests {
     use std::ptr;
 
     use super::*;
+
+    #[test]
+    fn test_reported_length_saturates_instead_of_wrapping_negative() {
+        assert_eq!(reported_length(usize::MAX), c_int::MAX);
+        assert_eq!(reported_length(5), 5);
+    }
 
     /// An Axle `string` for a `%s` slot: length header, the bytes verbatim
     /// (an interior NUL included) and the trailing NUL. Ownership transfers to

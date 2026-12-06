@@ -334,9 +334,11 @@ burst) and, for each ready handle:
 
 `settle_io` is the single attempt→entry transition, shared with
 `register_io_eager`'s fast path, and it wraps `try_complete` in
-`catch_unwind`: a stray panic in stdlib-native poll code becomes a settled
-`IllegalStateException` instead of unwinding across the `extern "C"`
-boundary.
+`catch_unwind`: in an unwinding profile (the test build), a stray panic in
+stdlib-native poll code becomes a settled `IllegalStateException` instead of
+unwinding across the `extern "C"` boundary. The shipped archives are built
+with `-Cpanic=immediate-abort`, where no panic is caught: it ends the process.
+The wrapper is a property of the profile, not a promise to a compiled program.
 
 No drain-all, no per-round rescan: the round touches only the fds that fired.
 

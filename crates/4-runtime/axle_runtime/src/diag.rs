@@ -32,10 +32,9 @@ use crate::win32;
 
 /// How much of one diagnostic line is kept.
 ///
-/// A design bound, not a measurement: it is what one line of an `extern "C"`
-/// entry point's failure report may occupy on the stack, and the longest such
-/// line the runtime writes — the `--alloc-stats` histogram — is well inside it.
-/// Overflow truncates rather than growing, because growing means allocating.
+/// A design bound: the stack space one line of an `extern "C"` entry point's
+/// failure report may occupy. Overflow truncates rather than growing, because
+/// growing means allocating.
 const DIAG_LINE_BYTES: usize = 1024;
 
 /// One diagnostic line, on the stack.

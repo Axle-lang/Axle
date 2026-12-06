@@ -111,8 +111,8 @@ fn level_of(regs: ProbeRegisters) -> CpuLevel {
 /// hard-coded to `Baseline`.
 ///
 /// A handful of reads — cheap, but not free, so
-/// [`crate::simd_dispatch::__axle_simd_init`] caches the result in
-/// the dispatch tables and the kernels never call this directly.
+/// [`crate::simd_dispatch::__axle_simd_init`] calls it on every init, and the
+/// kernels never call it directly; the level is installed in the dispatch tables.
 #[cfg(target_arch = "x86_64")]
 pub fn detect() -> CpuLevel {
     use core::arch::x86_64::{__cpuid, __cpuid_count, _xgetbv};

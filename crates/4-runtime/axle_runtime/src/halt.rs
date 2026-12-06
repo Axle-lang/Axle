@@ -44,7 +44,8 @@ pub(crate) fn abort() -> ! {
     unsafe { libc::abort() }
 }
 
-/// Leave with `code`, running no destructor and unwinding nothing.
+/// Leave with `code`: the C runtime's exit handlers run and C stdio is flushed,
+/// but no Axle destructor does and nothing unwinds.
 pub(crate) fn exit(code: i32) -> ! {
     // SAFETY: libc's `exit`, which does not return.
     unsafe { libc::exit(code) }

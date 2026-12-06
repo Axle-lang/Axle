@@ -14,7 +14,8 @@
 //! What is reproduced is what the runtime uses of `JoinHandle`: run a closure on
 //! a new thread, publish its value, let one joiner take it, tell a caller
 //! whether it has finished, report a panicked body as a failure rather than a
-//! value, and run a caller's hook once the end is published.
+//! value (in an unwinding profile; the shipped archives abort on a panic), and
+//! run a caller's hook once the end is published.
 //!
 //! **A leaf of the crate.** It imports the raw locks and the readers that prime
 //! the process's environment, and nothing from `wait`, `blocker`, the carrier

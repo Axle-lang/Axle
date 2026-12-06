@@ -19,7 +19,7 @@
 //! [`ALLOCATION_ALIGN`], the alignment the module's `malloc` gave it, or an
 //! abort with a diagnostic; never null.
 
-use std::alloc::{self, Layout};
+use alloc::alloc::{self as heap, Layout};
 
 use axle_common::limits::ALLOCATION_ALIGN;
 
@@ -46,7 +46,7 @@ pub unsafe extern "C" fn axle_arena_blob_alloc(size: i64) -> *mut u8 {
         ));
     };
     // SAFETY: `blob_layout` only answers a layout of non-zero size.
-    let block = unsafe { alloc::alloc(layout) };
+    let block = unsafe { heap::alloc(layout) };
     if block.is_null() {
         // Codegen writes through the block at once: abort rather than hand back
         // a null to segfault on.
@@ -74,7 +74,7 @@ pub unsafe extern "C" fn axle_arena_blob_free(blob: *mut u8, size: i64) {
     // SAFETY: the caller guarantees `blob` came from `axle_arena_blob_alloc`
     // with this `size`, so `layout` is the one it was allocated under, and it is
     // released exactly once.
-    unsafe { alloc::dealloc(blob, layout) };
+    unsafe { heap::dealloc(blob, layout) };
 }
 
 #[cfg(test)]

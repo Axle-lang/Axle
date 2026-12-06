@@ -29,8 +29,8 @@
 //! # Cross-platform contract
 //!
 //! - **x86_64** : `cpuid` probe at startup; dispatch by `CpuLevel`.
-//! - **aarch64 / others** : `init` is a no-op and every kernel
-//!   resolves to a single portable LLVM-intrinsic-backed variant.
+//! - **aarch64 / others** : `init` installs the baseline kernels, so every
+//!   kernel resolves to a single portable LLVM-intrinsic-backed variant.
 //!   When NEON-specific kernels land they slot in here without
 //!   touching the public API surface.
 //!

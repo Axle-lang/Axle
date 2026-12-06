@@ -35,12 +35,12 @@
 //! first switch-in, so the frame that hosts tasks has somewhere to keep its
 //! arena while a task runs on its stack.
 
+use alloc::alloc::dealloc;
 use core::cell::Cell;
 use core::ffi::c_void;
 use core::mem;
 use core::ptr;
 use core::sync::atomic::{AtomicPtr, Ordering};
-use std::alloc::dealloc;
 
 use crate::lazy_slot::LazySlot;
 

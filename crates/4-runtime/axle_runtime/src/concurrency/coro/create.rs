@@ -7,6 +7,7 @@
 use crate::handle_bind::{mint_handle, HandleOwner};
 use crate::os_time::Monotonic;
 use crate::refusal::{self, Door, Refusal};
+use crate::spawn_args::axle_spawn_args_free;
 use crate::task_table::TaskEntry;
 use crate::thread::{file_into_tasks, with_tasks};
 
@@ -46,6 +47,11 @@ pub unsafe extern "C" fn axle_coro_create(
     // The scheduler reads the `__state` word 0 on every resume, so a smaller
     // frame is refused here rather than read out of bounds there.
     if frame.is_null() || frame_size < 8 {
+        // Ownership transferred at the call, so a refused frame is released here
+        // rather than left for nobody to free; a null frame is a no-op.
+        // SAFETY: a non-null `frame` is the pool block of `frame_size` bytes the
+        // contract above requires, released exactly once.
+        unsafe { axle_spawn_args_free(frame, frame_size) };
         refusal::raise(Door::AsyncCall, Refusal::FrameTooSmall);
         return 0;
     }

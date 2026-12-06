@@ -145,14 +145,15 @@ impl ArmedWaiters {
     /// direction it asked for, and answer whether it was recorded. A key the
     /// index already knows is refused rather than re-pointed: one key names one
     /// pending future, and a second descriptor claiming it would have an event
-    /// name a future that parks elsewhere.
+    /// name a future that parks elsewhere. A descriptor already registered is
+    /// refused for the same reason: replacing its set would orphan the keys in it.
     pub(crate) fn open(
         &mut self,
         socket: SocketHandle,
         key: ReadyKey,
         direction: Direction,
     ) -> bool {
-        if self.by_key.contains_key(&key) {
+        if self.by_key.contains_key(&key) || self.by_socket.contains_key(&socket) {
             return false;
         }
         self.by_socket
@@ -348,6 +349,17 @@ mod tests {
             .expect("the descriptor is registered and holds the key");
         assert_eq!(word, FIRST);
         assert_eq!(interest, Interest::Read);
+    }
+
+    /// A second opener of a registered descriptor is refused and leaves the
+    /// first set intact.
+    #[test]
+    fn test_open_a_registered_descriptor_is_refused_and_keeps_its_set() {
+        let mut w = ArmedWaiters::new();
+        assert!(w.open(SOCKET, FIRST, Direction::Read));
+        assert!(!w.open(SOCKET, SECOND, Direction::Write));
+        assert!(!w.is_armed(SECOND), "the refused opener was indexed");
+        assert_eq!(w.waiters_of(FIRST).collect::<Vec<_>>(), vec![FIRST]);
     }
 
     /// An unregistered descriptor refuses a re-arm.

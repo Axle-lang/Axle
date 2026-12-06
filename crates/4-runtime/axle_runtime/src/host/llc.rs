@@ -147,7 +147,7 @@ fn parse_override(raw: Option<&str>) -> Option<i64> {
 /// decoder serves both, and the only per-vendor part is which leaf exists.
 #[cfg(target_arch = "x86_64")]
 fn from_cpuid() -> Option<i64> {
-    use std::arch::x86_64::__cpuid;
+    use core::arch::x86_64::__cpuid;
 
     /// Highest basic leaf the CPU supports is reported by this leaf.
     const LEAF_BASIC_RANGE: u32 = 0;
@@ -191,10 +191,9 @@ fn from_cpuid() -> Option<i64> {
 
 /// Enumerate one deterministic cache-parameter leaf and return the size of its
 /// deepest data-carrying cache.
-///
 #[cfg(target_arch = "x86_64")]
 fn cache_leaf_largest(leaf: u32) -> Option<i64> {
-    use std::arch::x86_64::__cpuid_count;
+    use core::arch::x86_64::__cpuid_count;
 
     /// The enumeration ends at a null cache type. The bound is here so that a
     /// leaf which never reports one cannot spin.
@@ -222,10 +221,10 @@ fn cache_leaf_largest(leaf: u32) -> Option<i64> {
         let partitions = i64::from((regs.ebx >> 12) & 0x3ff) + 1;
         let ways = i64::from((regs.ebx >> 22) & 0x3ff) + 1;
         let sets = i64::from(regs.ecx) + 1;
-        // Checked, not because a real part reports these sizes, but because the
-        // four factors are attacker-shaped kernel data reaching an `extern "C"`
-        // frame declared `nounwind`: an overflow panic here would unwind across
-        // it. A descriptor whose product does not fit is no cache size.
+        // Checked because the four factors are read from a descriptor the CPU
+        // reports, and an overflow panic here would unwind across the
+        // `extern "C"` frame this runs under. A descriptor whose product does
+        // not fit is no cache size.
         let Some(bytes) = line_bytes
             .checked_mul(partitions)
             .and_then(|n| n.checked_mul(ways))

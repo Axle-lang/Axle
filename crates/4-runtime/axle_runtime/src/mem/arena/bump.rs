@@ -17,8 +17,8 @@
 //! [`ArenaAlloc`] exists to sequence. Nothing here runs user code, so nothing
 //! here can re-enter the arena.
 
+use alloc::alloc::{alloc, Layout};
 use core::ptr;
-use std::alloc::{alloc, Layout};
 
 use axle_common::lang::exception_name;
 use axle_common::limits::ARENA_MARK_COUNT_MASK;

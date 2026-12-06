@@ -119,12 +119,11 @@ pub(crate) fn wait_for_completion(timeout: Duration) {
 
 #[cfg(test)]
 mod tests {
+    // `std::thread` is named here for `sleep` / `yield_now` only: production
+    // threads come from `crate::os_thread`, see its module docs for why.
     use std::thread;
     use std::time::Instant;
 
-    // `sleep` / `yield_now` only. A thread is created through
-    // `crate::os_thread`, never `std::thread::spawn` — see that module
-    // for why naming it anywhere in this crate is not free.
     use axle_common::lang::exception_name as exception_class_name;
 
     use super::pool::OFFLOAD_POOL_SIZE;

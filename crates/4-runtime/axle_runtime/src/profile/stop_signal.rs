@@ -6,7 +6,7 @@
 
 use core::sync::atomic::{AtomicBool, Ordering};
 
-use crate::os_sleep;
+use crate::{diag, os_sleep};
 
 /// Set by the `SIGINT` handler, read by the writer thread.
 static INTERRUPTED: AtomicBool = AtomicBool::new(false);
@@ -39,8 +39,12 @@ pub(super) fn arm() {
     let handler = on_sigint as *const ();
     // SAFETY: `on_sigint` sets one atomic and returns — the only thing a
     // handler may safely do here.
-    unsafe {
-        libc::signal(libc::SIGINT, handler as libc::sighandler_t);
+    let previous = unsafe { libc::signal(libc::SIGINT, handler as libc::sighandler_t) };
+    if previous == libc::SIG_ERR {
+        diag::abort_with_diag(format_args!(
+            "the platform refused the profile stop handler; a stop request would end \
+             this run with nothing on disk"
+        ));
     }
     super::spawn_dump_writer(|| {
         while !INTERRUPTED.load(Ordering::SeqCst) {

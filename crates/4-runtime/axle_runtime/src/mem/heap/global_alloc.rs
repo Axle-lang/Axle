@@ -1,6 +1,6 @@
 //! The process allocator — libc's, for Rust's heap as well as Axle's.
 //!
-//! Two reasons, and the second is the one that shows in no profile.
+//! Two reasons.
 //!
 //! **One allocator for the whole process.** Axle's own heap already goes
 //! through libc (`memory.rs`, the recyclers, `axle_string_pool_free`).
@@ -40,6 +40,13 @@ use core::{mem, ptr};
 /// failure would be a wrong answer from a SIMD load, on one platform only.
 const MALLOC_ALIGN: usize = 2 * mem::size_of::<usize>();
 
+/// Whether `layout` is served by plain `malloc`. Every entry point of
+/// [`LibcAlloc`] asks this one question, so the allocating and the releasing
+/// side can never pick different allocators for one block.
+const fn served_by_malloc(layout: Layout) -> bool {
+    layout.align() <= MALLOC_ALIGN
+}
+
 /// libc's heap, installed as Rust's.
 pub struct LibcAlloc;
 
@@ -50,7 +57,7 @@ pub struct LibcAlloc;
 // allocation failed.
 unsafe impl GlobalAlloc for LibcAlloc {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        if layout.align() <= MALLOC_ALIGN {
+        if served_by_malloc(layout) {
             // SAFETY: a non-zero size, and the caller owns the block.
             return unsafe { libc::malloc(layout.size()) }.cast();
         }
@@ -60,7 +67,7 @@ unsafe impl GlobalAlloc for LibcAlloc {
     }
 
     unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
-        if layout.align() <= MALLOC_ALIGN {
+        if served_by_malloc(layout) {
             // `calloc` rather than malloc-then-memset: it can hand back
             // pages the OS has already zeroed, so a large zeroed block
             // costs no writes at all.
@@ -77,7 +84,7 @@ unsafe impl GlobalAlloc for LibcAlloc {
     }
 
     unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
-        if layout.align() <= MALLOC_ALIGN {
+        if served_by_malloc(layout) {
             // SAFETY: `ptr` came from `malloc` / `calloc` / `realloc`,
             // since the same alignment test chose that path.
             return unsafe { libc::free(ptr.cast()) };
@@ -88,7 +95,7 @@ unsafe impl GlobalAlloc for LibcAlloc {
     }
 
     unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
-        if layout.align() <= MALLOC_ALIGN {
+        if served_by_malloc(layout) {
             // SAFETY: `ptr` came from the same path, and `realloc`
             // preserves the contents it can.
             return unsafe { libc::realloc(ptr.cast(), new_size) }.cast();

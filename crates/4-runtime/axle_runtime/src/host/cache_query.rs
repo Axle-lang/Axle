@@ -153,7 +153,7 @@ pub(super) fn largest_cache_bytes() -> Option<i64> {
 #[cfg(target_os = "macos")]
 fn sysctl_i64(name: &[u8]) -> Option<i64> {
     let mut value: i64 = 0;
-    let mut len = std::mem::size_of::<i64>();
+    let mut len = core::mem::size_of::<i64>();
     // SAFETY: `name` is a NUL-terminated byte-string literal; `value` and `len`
     // are a matched out-parameter pair sized by `size_of`; the new-value
     // pointer is null with length zero, which `sysctl` reads as "query only"
@@ -161,13 +161,13 @@ fn sysctl_i64(name: &[u8]) -> Option<i64> {
     let rc = unsafe {
         libc::sysctlbyname(
             name.as_ptr().cast::<libc::c_char>(),
-            std::ptr::from_mut(&mut value).cast::<libc::c_void>(),
+            core::ptr::from_mut(&mut value).cast::<libc::c_void>(),
             &mut len,
-            std::ptr::null_mut(),
+            core::ptr::null_mut(),
             0,
         )
     };
-    if rc == 0 && len == std::mem::size_of::<i64>() && value > 0 {
+    if rc == 0 && len == core::mem::size_of::<i64>() && value > 0 {
         Some(value)
     } else {
         None
@@ -234,11 +234,11 @@ pub(super) fn largest_cache_bytes() -> Option<i64> {
     const CACHE_UNIFIED: i32 = 0;
     const CACHE_DATA: i32 = 2;
 
-    let record_size = std::mem::size_of::<ProcessorInfo>();
+    let record_size = core::mem::size_of::<ProcessorInfo>();
     let mut needed: u32 = 0;
     // SAFETY: the documented sizing call — a null buffer with a zero length
     // writes only through `needed` and returns failure.
-    let sized = unsafe { GetLogicalProcessorInformation(std::ptr::null_mut(), &mut needed) };
+    let sized = unsafe { GetLogicalProcessorInformation(core::ptr::null_mut(), &mut needed) };
     // A *success* here would mean the kernel accepted a null buffer, which its
     // contract does not allow; treat it as no answer rather than trusting it.
     if sized != 0 || needed == 0 {

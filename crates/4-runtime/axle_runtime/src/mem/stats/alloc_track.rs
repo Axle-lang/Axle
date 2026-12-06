@@ -8,8 +8,8 @@
 //! Split from the counters it serves because the two are different kinds of
 //! thing: the counters are per-address atomics on the allocator's own path,
 //! and this is a map behind a lock. That difference is the reason the whole
-//! mechanism is a diagnostic build and not a permanent one, and it reads
-//! better stated once, here, than mixed into the shims.
+//! mechanism is a diagnostic build and not a permanent one; the
+//! tracker is kept apart from the shims that call it.
 
 use core::cell::Cell;
 use core::sync::atomic::{AtomicU64, Ordering};
@@ -178,10 +178,21 @@ fn outside_shim_value<R: Default>(f: impl FnOnce() -> R) -> R {
             return R::default();
         }
         flag.set(true);
-        let answer = f();
-        flag.set(false);
-        answer
+        let _inside = ShimExit { flag };
+        f()
     })
+}
+
+/// Clears the re-entrancy flag when the body leaves, however it leaves: a body
+/// that unwound would otherwise keep the thread's tracker disabled for good.
+struct ShimExit<'a> {
+    flag: &'a Cell<bool>,
+}
+
+impl Drop for ShimExit<'_> {
+    fn drop(&mut self) {
+        self.flag.set(false);
+    }
 }
 
 /// Record that `ptr` was handed out.
@@ -547,5 +558,16 @@ mod tests {
         assert_eq!(Release::of(second), Release::Double);
         assert_eq!(second.map(|slot| slot.origin().bytes), Some(BLOCK_BYTES));
         TRACKED.lock().remove(&FAKE_ADDRESS);
+    }
+
+    /// A body that unwinds leaves the thread's tracker enabled: the flag is
+    /// cleared on the way out, not by the body's last statement.
+    #[test]
+    fn test_outside_shim_a_panicking_body_does_not_disable_the_tracker() {
+        let unwound = std::panic::catch_unwind(|| outside_shim(|| panic!("body failed")));
+        assert!(unwound.is_err());
+        let mut ran = false;
+        outside_shim(|| ran = true);
+        assert!(ran, "the flag stayed set after the body unwound");
     }
 }

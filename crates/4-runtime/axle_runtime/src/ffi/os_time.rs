@@ -155,7 +155,7 @@ fn timespec_unix_millis(secs: i64, nanos: i64) -> i64 {
 
 #[cfg(windows)]
 mod sys {
-    use std::sync::atomic::{AtomicU64, Ordering};
+    use core::sync::atomic::{AtomicU64, Ordering};
 
     /// Intervals of 100 ns between 1601-01-01 (the FILETIME epoch) and
     /// 1970-01-01 (the Unix one). A layout constant of the platform's clock,

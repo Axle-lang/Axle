@@ -29,12 +29,11 @@ use crate::sync::RwLock;
 /// [`crate::hash`].
 type ClassMap = HashMap<String, u32, FxBuildHasher>;
 
-/// Built at compile time rather than behind a `OnceLock`, which would name
-/// `std::sys::sync::once::futex::Once::call` — an undefined symbol in the
-/// object holding this crate's `extern "C"` entry points, followed by the
-/// linker into `std` in every program. An
-/// empty `HashMap` allocates nothing until its first insertion, so the static
-/// costs a lock word and an empty table.
+/// Built at compile time rather than behind a `OnceLock`, whose lazy-init cell
+/// would leave an undefined symbol in the object holding this crate's
+/// `extern "C"` entry points, followed by the linker into `std` in every
+/// program. An empty `HashMap` allocates nothing until its first insertion, so
+/// the static costs a lock word and an empty table.
 static EXCEPTION_REGISTRY: RwLock<ClassMap> =
     RwLock::new(HashMap::with_hasher(FxBuildHasher::new()));
 
@@ -51,11 +50,15 @@ pub unsafe extern "C" fn axle_register_exception_class(name_ptr: *const c_char, 
     if name_ptr.is_null() {
         return;
     }
-    let name = match CStr::from_ptr(name_ptr).to_str() {
-        Ok(s) => s.to_string(),
-        Err(_) => return,
-    };
-    EXCEPTION_REGISTRY.write().insert(name, class_id);
+    if let Ok(name) = CStr::from_ptr(name_ptr).to_str() {
+        bind(&mut EXCEPTION_REGISTRY.write(), name, class_id);
+    }
+}
+
+/// Store `name` under the short form [`id_for_name`] looks up by, so a
+/// registration made under a module-qualified name stays reachable.
+fn bind(registry: &mut ClassMap, name: &str, class_id: u32) {
+    registry.insert(exception_name::short(name).to_string(), class_id);
 }
 
 /// One row of the table [`axle_register_exception_classes`] walks: the
@@ -106,7 +109,7 @@ pub unsafe extern "C" fn axle_register_exception_classes(
             continue;
         }
         if let Ok(name) = CStr::from_ptr(entry.name).to_str() {
-            registry.insert(name.to_string(), entry.class_id);
+            bind(&mut registry, name, entry.class_id);
         }
     }
 }
@@ -221,5 +224,12 @@ mod tests {
         assert_eq!(id_for_name("RegistryProbeOverwrite"), Some(9005));
         register("RegistryProbeOverwrite", 9006);
         assert_eq!(id_for_name("RegistryProbeOverwrite"), Some(9006));
+    }
+
+    #[test]
+    fn test_register_a_qualified_name_is_reachable_by_lookup() {
+        register("std/io::RegistryProbeQualifiedKey", 9007);
+        assert_eq!(id_for_name("RegistryProbeQualifiedKey"), Some(9007));
+        assert_eq!(id_for_name("std/io::RegistryProbeQualifiedKey"), Some(9007));
     }
 }

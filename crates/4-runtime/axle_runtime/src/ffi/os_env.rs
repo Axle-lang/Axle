@@ -234,7 +234,7 @@ mod sys {
 
 #[cfg(unix)]
 mod sys {
-    use std::os::raw::c_char;
+    use core::ffi::c_char;
 
     /// The pointer libc hands back for `name`, or null when it is unset.
     ///

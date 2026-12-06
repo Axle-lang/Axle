@@ -49,8 +49,8 @@
 //! other would round every 8-byte string to 16. `DEPTH_CAP` is the opposite: a
 //! retention policy, the same for everyone.
 
+use alloc::alloc::{alloc, dealloc, handle_alloc_error, Layout};
 use core::{mem, ptr};
-use std::alloc::{alloc, dealloc, handle_alloc_error, Layout};
 
 use crate::diag;
 

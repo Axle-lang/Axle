@@ -34,7 +34,9 @@ pub(crate) fn set_error(msg: &str) {
         end -= 1;
     }
     let src = &msg.as_bytes()[..end];
-    LAST_ERROR.with(|cell| {
+    // `try_with`: a call made while the thread's slots are being torn down
+    // records nothing instead of panicking across the `extern "C"` boundary.
+    let _ = LAST_ERROR.try_with(|cell| {
         // SAFETY: the cell is thread-local and no reference to it escapes
         // this closure, so this is the only live borrow.
         let slot = unsafe { &mut *cell.get() };
@@ -46,7 +48,7 @@ pub(crate) fn set_error(msg: &str) {
 /// Forget the previous error. Called on entry to every fallible shim so a
 /// stale message can never be read as this call's reason.
 pub(crate) fn clear_error() {
-    LAST_ERROR.with(|cell| {
+    let _ = LAST_ERROR.try_with(|cell| {
         // SAFETY: as in `set_error`.
         let slot = unsafe { &mut *cell.get() };
         slot.len = 0;
@@ -56,13 +58,15 @@ pub(crate) fn clear_error() {
 /// Copy the parked message into `out`, answering how many bytes were
 /// written.
 pub fn last_error_into(out: &mut [u8]) -> usize {
-    LAST_ERROR.with(|cell| {
-        // SAFETY: as in `set_error`.
-        let slot = unsafe { &*cell.get() };
-        let n = slot.len.min(out.len());
-        out[..n].copy_from_slice(&slot.bytes[..n]);
-        n
-    })
+    LAST_ERROR
+        .try_with(|cell| {
+            // SAFETY: as in `set_error`.
+            let slot = unsafe { &*cell.get() };
+            let n = slot.len.min(out.len());
+            out[..n].copy_from_slice(&slot.bytes[..n]);
+            n
+        })
+        .unwrap_or(0)
 }
 
 #[cfg(test)]
