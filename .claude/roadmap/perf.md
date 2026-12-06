@@ -3018,7 +3018,7 @@ Repro: a loop reading `a[idx[i]]` (or `a[16 * i]`) and summing into an integer a
 
 ### §932 — Auto-vectorisation: widening lane-wise conversions need a conversion vector op 🟠
 
-A map whose lanes change width (`i8` to `i32`, `f32` to `f64`) is refused by `auto_vectorize`, since no `VectorOp` converts lanes. Refusing is correct; the operation is missing.
+A map whose lanes change width (`i8` to `i32`, `f32` to `f64`) is refused by `auto_vectorize`. `VectorOp::Convert` exists as a user-facing builtin, but the auto-vectoriser never emits it, so the widening map has no vector form to be rewritten into. Refusing is correct until it does.
 
 Repro: `for (i of 0..n) out[i] = src[i] as i32;` over an `i8` array stays scalar under `--emit=llvm`.
 

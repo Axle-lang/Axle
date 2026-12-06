@@ -183,7 +183,6 @@ The table below says where each id lives today. It is the only place to update w
 | `§121` | Some sites wait for a child outside the watchdog, so a sample that does not return still freezes the suite | [`tooling.md`](tooling.md) |
 | `§125` | `Console::print*` pays a round trip per call, and the numeric half pays none | [`perf.md`](perf.md) |
 | `§127` | The program entry: the design is settled, nothing is built | [`features.md`](features.md) |
-| `§129` | A path cited outside the gate's roots escapes `axle_doccheck` | [`tooling.md`](tooling.md) |
 | `§130` | A `Thread` that is never joined keeps its register slot for ever | [`features.md`](features.md) |
 | `§139` | The offload pool caps out: beyond that, the blocking spellings queue on it | [`features.md`](features.md) |
 | `§145` | The injector is a single `Mutex<VecDeque>`, taken by every frame `spawn` | [`perf.md`](perf.md) |
@@ -209,7 +208,6 @@ The table below says where each id lives today. It is the only place to update w
 | `§192` | `axle_coro_is_done` does not say the question it asks | [`refactor.md`](refactor.md) |
 | `§193` | Nothing refuses an image that enables shadow stacks (CET) | [`tooling.md`](tooling.md) |
 | `§194` | No end-to-end test sees the `probe-stack` of a `spawn` or `join` thunk | [`tooling.md`](tooling.md) |
-| `§195` | A stdlib class method bearing `@link` would escape the export of waits | [`tooling.md`](tooling.md) |
 | `§199` | A blocking-mode stream read or write wakes its worker every `POLL_SLICE_MILLIS` at rest | [`perf.md`](perf.md) |
 | `§200` | The runtime's module graph is only checked in pairs: its long cycles are seen by nothing | [`refactor.md`](refactor.md) |
 | `§201` | Root runtime modules live in a folder that has its own `mod.rs` | [`refactor.md`](refactor.md) |

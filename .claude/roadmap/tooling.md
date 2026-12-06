@@ -2614,45 +2614,6 @@ from a Windows runner, and an
 
 `axle_doccheck`, `axle_internal_lint` and the watchdogs: what they do not yet see.
 
-### §129 — A path cited outside the gate's roots escapes `axle_doccheck` 🟡
-
-`axle_doccheck` retains as a *claim* a span between backticks only if it
-starts with one of the seven repository roots (`crates/7-dev/axle_doccheck/src/checks/paths.rs`,
-constant `ROOTS`) — `crates/`, `tools/`, `tests/`,
-`docs/`, `web/`, `.claude/`, `.github/` (`crates/7-dev/axle_doccheck/src/checks/paths.rs`, constant `ROOTS`).
-This is what makes the verification **closed**: a span that starts with one
-of them asserts unambiguously that a file exists, whereas `foo/bar` in prose
-asserts nothing.
-
-The cost appeared plainly: three citations of a file that never existed
-survived a green run — `crates/4-runtime/axle_runtime/src/concurrency/coro/io.rs`,
-`crates/4-runtime/axle_runtime/src/concurrency/thread/os_thread.rs`, and
-`docs/internal/concurrency/README.md`, all naming `native/net/async_io_sys.rs`
-(the real layout is `native/net/async_io.rs` +
-`native/net/sys/{sys_unix,sys_windows}/`). All three are corrected; nothing
-holds the correction. What let them through: none of these spans
-starts with a root, so none was examined.
-
-**The asymmetry, and it is that which makes the gap surprising.** The resolver already
-knows how to read a path relative to a crate: `paths.rs:43-50` tries the crate's directory
-second, for the reason that "a comment inside a crate addresses
-its own crate too". But `as_path_claim` refuses these spans **before** the
-resolver sees them — the half that resolves accepts what the half that detects
-does not recognise.
-
-**Why this is not a simple widening.** Admitting every span that resolves under the crate
-would cry wolf on module-relative prose: a comment in `axle_runtime/src/` that writes
-`concurrency/task.rs` designates
-`src/concurrency/task.rs`, and the gate would report it
-as absent. That is precisely the failure the doc-integrity page says it wants to avoid —
-a gate that cries wolf is a gate that someone silences.
-
-**What must be settled before writing the guard**: which forms are claims (a source-file
-extension? a first segment that already exists
-somewhere in the repository?) and which remain prose. The guard must be
-red on the three sites above, and **green** on a legitimate module-relative
-comment — both halves, or it is worth nothing.
-
 ### §75. The warnings family is not declared, and nothing emits it 🟢
 
 **Where**: `crates/6-tools/axle_lsp/src/lints.rs` (only emission of an unused warning,
@@ -2680,29 +2641,6 @@ same place — reachability and the unused variable require the HIR built,
 dead function the resolved call graph. Delivering them together has no
 interest; the first one to go fixes the emission mechanics that the other two
 reuse.
-
-### §195 — A stdlib class method carrying `@link` would escape the wait export 🟢
-
-`build_modules/wait_export.rs` finds the owner of an imported function by
-`link_symbol ?? mangle(chemin, nom)`. For a method, the importer
-synthesises its symbol through `mangle_method` and ignores the `link_symbol` of
-the export: a stdlib class method that would carry `@link` would not be
-found, and its `@wait(parks)` fact would not propagate to its callers. There is
-none today.
-
-**Where**: `crates/5-stdlib/axle_stdlib/build_modules/wait_export.rs` (`link_symbol`
-of the export), `crates/0-base/axle_common/src/abi/` (`mangle_method`).
-**Docs**: `docs/internal/stdlib/README.md`, `docs/internal/concurrency/README.md`.
-**Size**: S. **Depends on**: none.
-**What blocks**: nothing; no `@link` method exists, so the rule is a
-prospective guard.
-
-**What would close it**: either an assertion in `wait_export` that no
-own method carries a `link_symbol`, or the synthesis of a native method
-that honours the `link_symbol` of the export.
-
-**Guard**: the assertion, red on a `@link` method added to a fixture of the
-build.
 
 ### §203 — `fact-write-outside-setter` only knows the setters of `HirLocal` / `HirParameter` / `HirFunction` 🟢
 
