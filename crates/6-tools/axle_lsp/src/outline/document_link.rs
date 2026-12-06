@@ -1,7 +1,8 @@
 //! `textDocument/documentLink`.
 //!
-//! Turns the module path in each `use crate::… ;` / `use <sibling>::… ;`
-//! line into a click-through link to the target `.axle` file. `use`
+//! Turns each segment of the module path in a `use crate::… ;` /
+//! `use <sibling>::… ;` line into a click-through link: the segment's module
+//! file, or the folder of the modules below it. `use`
 //! declarations are dropped during lowering, so the paths are recovered
 //! from the rope (sharing `imports`' `USE_PREFIX` / `PATH_SEP`) and
 //! resolved with the same `axle_project` rules the compiler uses.
@@ -18,7 +19,7 @@ use crate::session::conversions;
 use crate::session::document::Document;
 use crate::session::imports;
 
-/// Resolve every importable `use`-path in `doc` to its module file.
+/// Resolve every importable `use`-path in `doc`: one link per module segment.
 pub fn links(doc: &Document) -> Vec<DocumentLink> {
     let Some(path) = doc.path.as_ref() else {
         return Vec::new();
@@ -31,79 +32,81 @@ pub fn links(doc: &Document) -> Vec<DocumentLink> {
 
     let mut out = Vec::new();
     for (line_idx, text) in conversions::lsp_line_texts(&doc.rope).enumerate() {
-        if let Some(link) = link_for_line(&text, line_idx as u32, &dir, &model) {
-            out.push(link);
-        }
+        out.extend(links_for_line(&text, line_idx as u32, &dir, &model));
     }
     out
 }
 
-/// Build a link for one source line if it is a `use` of a resolvable
-/// project module. The link covers the module-path portion of the line.
-fn link_for_line(
-    line: &str,
-    line_no: u32,
-    dir: &Path,
-    model: &ProjectModel,
-) -> Option<DocumentLink> {
+/// The links of one source line if it is a `use` of a project module: each
+/// segment of the module path links to what the path up to it names — the
+/// module file, or the folder holding the modules below it — so a click lands
+/// one level at a time instead of always on the last file. The imported leaf
+/// (a symbol, not a module) gets none.
+fn links_for_line(line: &str, line_no: u32, dir: &Path, model: &ProjectModel) -> Vec<DocumentLink> {
     let trimmed_start = line.len() - line.trim_start().len();
-    let after_use = line.trim_start().strip_prefix(imports::USE_PREFIX)?;
+    let Some(after_use) = line.trim_start().strip_prefix(imports::USE_PREFIX) else {
+        return Vec::new();
+    };
     let path_start = trimmed_start + imports::USE_PREFIX.len();
 
     // The module path is everything up to the first `{` (grouped import),
-    // `;`, or whitespace — and never includes the trailing symbol's
-    // braces. The leaf may be a symbol or the module itself.
+    // `;`, or whitespace — and never includes the trailing symbol's braces.
     let path_end_rel = after_use
         .find(['{', ';', ' ', '\t', '\r', '\n'])
         .unwrap_or(after_use.len());
     let path_text = &after_use[..path_end_rel];
-    if path_text.is_empty() {
-        return None;
-    }
     let segs: Vec<&str> = path_text.split(imports::PATH_SEP).collect();
 
-    let (target, covered_segs) = resolve_module_file(dir, model, &segs)?;
-    let target_uri = Url::from_file_path(target).ok()?;
-
-    // Cover from the path start to the end of the segments that form the
-    // module (dropping a trailing symbol leaf when the module is shorter).
-    let covered_len: usize = covered_segs.iter().map(|s| s.len()).sum::<usize>()
-        + imports::PATH_SEP.len() * covered_segs.len().saturating_sub(1);
-    let start_col = path_start as u32;
-    let end_col = (path_start + covered_len.min(path_text.len())) as u32;
-
-    Some(DocumentLink {
-        range: Range::new(
-            Position::new(line_no, start_col),
-            Position::new(line_no, end_col),
-        ),
-        target: Some(target_uri),
-        tooltip: Some("Go to module".into()),
-        data: None,
-    })
-}
-
-/// Resolve `segs` to an existing module `.axle` file, returning the file
-/// and the segment slice that forms the module. Tries the full path first
-/// (a module import), then drops the trailing symbol leaf (a symbol
-/// import). `std::…` and unresolved paths yield `None`.
-fn resolve_module_file<'a>(
-    dir: &Path,
-    model: &ProjectModel,
-    segs: &'a [&'a str],
-) -> Option<(PathBuf, &'a [&'a str])> {
-    for take in [segs.len(), segs.len().saturating_sub(1)] {
-        if take == 0 {
+    let mut out = Vec::new();
+    let mut column = path_start;
+    for (index, seg) in segs.iter().enumerate() {
+        let start = column;
+        column += seg.len() + imports::PATH_SEP.len();
+        if seg.is_empty() {
             continue;
         }
-        let candidate_segs = &segs[..take];
-        let Some(base) = module_dir_for(dir, &model.root, candidate_segs) else {
-            return None; // `std::…` — module_dir_for already rejected it.
+        let Some((target, tooltip)) = module_target(dir, model, &segs[..=index]) else {
+            break;
         };
-        let file = base.with_extension("axle");
-        if canon(&file).is_file() {
-            return Some((file, candidate_segs));
-        }
+        let Ok(uri) = Url::from_file_path(target) else {
+            break;
+        };
+        out.push(DocumentLink {
+            range: Range::new(
+                Position::new(line_no, start as u32),
+                Position::new(line_no, (start + seg.len()) as u32),
+            ),
+            target: Some(uri),
+            tooltip: Some(tooltip.into()),
+            data: None,
+        });
     }
-    None
+    out
+}
+
+/// What the path `segs` names on disk: its module file, else the folder of
+/// the modules below it. `None` for `std::…`, for an imported symbol, and for
+/// an unresolved path.
+fn module_target(
+    dir: &Path,
+    model: &ProjectModel,
+    segs: &[&str],
+) -> Option<(PathBuf, &'static str)> {
+    let base = module_dir_for(dir, &model.root, segs)?;
+    let file = base.with_extension("axle");
+    if canon(&file).is_file() {
+        return Some((file, "Go to module"));
+    }
+    canon(&base).is_dir().then_some((base, "Show folder"))
+}
+
+/// The `.axle` file of the module named by `segments`, relative to the
+/// importing file `from`, using the project rules the compiler uses.
+pub(crate) fn module_file_of(from: &Path, segments: &[String]) -> Option<PathBuf> {
+    let model = axle_project::discover(from);
+    let dir = from.parent().unwrap_or_else(|| Path::new("."));
+    let refs: Vec<&str> = segments.iter().map(String::as_str).collect();
+    let base = module_dir_for(dir, &model.root, &refs)?;
+    let file = base.with_extension("axle");
+    canon(&file).is_file().then_some(file)
 }

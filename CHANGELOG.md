@@ -19,6 +19,7 @@ under **Breaking**.
 
 ### Changed
 
+- In a `use` path every module segment of a project import is its own link: it opens that module, or shows the folder holding the modules below it, instead of always opening the last file.
 - **Axle is licensed under the GNU Affero General Public License, version 3
   (`AGPL-3.0-only`).** The `LICENSE` file, the crate manifests (`license`), the
   VS Code extension manifest and the Windows installer say so. The runtime and the

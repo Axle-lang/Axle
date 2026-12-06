@@ -31,13 +31,29 @@ fn test_use_crate_path_links_to_sibling_module() {
         !links.is_empty(),
         "expected a document link for the use path"
     );
-    let link = &links[0];
+    let link = links
+        .iter()
+        .find(|l| {
+            l.target
+                .as_ref()
+                .is_some_and(|t| t.path().ends_with("config.axle"))
+        })
+        .expect("the `config` segment links to config.axle");
     assert_eq!(link.range.start.line, 0);
-    let target = link.target.as_ref().expect("link target");
-    assert!(
-        target.path().ends_with("config.axle"),
-        "link should point at config.axle, got {target}"
-    );
+    // Only the segment is underlined: `config` sits after `use crate::`.
+    assert_eq!(link.range.start.character, 11);
+    assert_eq!(link.range.end.character, 17);
+    // The `crate` segment links to the folder, not to the file.
+    let root = links
+        .iter()
+        .find(|l| l.range.start.character == 4)
+        .expect("crate segment");
+    assert!(root
+        .target
+        .as_ref()
+        .is_some_and(|t| !t.path().ends_with("config.axle")));
+    // The imported symbol is not a module.
+    assert_eq!(links.len(), 2, "{links:?}");
 
     let _ = fs::remove_dir_all(src.parent().unwrap());
 }
