@@ -1,29 +1,16 @@
 <div align="center">
 
-<img src="https://avatars.githubusercontent.com/u/295487840?s=200&v=4" width="96" alt="Axle" />
+<img src="assets/brand/logo/axle-logo-katana.svg" width="88" alt="Axle logo" />
 
 # Axle
 
-### Low-level control, high-level code.
-
+**Low-level control, high-level code.**<br/>
 Classes, generics and `match` the way you would write them in Kotlin or Swift,<br/>
 compiled ahead of time through LLVM into one native binary.<br/>
 **No garbage collector. No lifetime annotations. No runtime.**
 
-<br/>
-
-[![Get started](https://img.shields.io/badge/get%20started-5B4BE1?style=for-the-badge&labelColor=1b1b2b)](https://doc.axle-lang.dev/guide)
-[![Language tour](https://img.shields.io/badge/language%20tour-1D6FB8?style=for-the-badge&labelColor=1b1b2b)](https://doc.axle-lang.dev/language/tour)
-[![Benchmarks](https://img.shields.io/badge/benchmarks-FF7A45?style=for-the-badge&labelColor=1b1b2b)](https://axle-lang.dev/benchmarks)
-[![Changelog](https://img.shields.io/badge/changelog-2E9E6B?style=for-the-badge&labelColor=1b1b2b)](CHANGELOG.md)
-
-[![Version](https://img.shields.io/badge/version-0.24.0-informational.svg)](CHANGELOG.md)
-[![Status](https://img.shields.io/badge/status-pre--1.0-orange.svg)](#where-it-stands)
-[![LLVM](https://img.shields.io/badge/backend-LLVM%2021-blue.svg)](https://llvm.org/)
-[![Platforms](https://img.shields.io/badge/platforms-Linux%20%C2%B7%20macOS%20%C2%B7%20Windows-lightgrey.svg)](#quick-start)
-[![Corpus](https://img.shields.io/badge/corpus-2500%2B%20sample%20programs-brightgreen.svg)](tests/samples/)
-[![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](LICENSE)
-
+[![Get started](https://img.shields.io/badge/get%20started-5B4BE1?style=for-the-badge&labelColor=1b1b2b)](https://doc.axle-lang.dev/guide) [![Language tour](https://img.shields.io/badge/language%20tour-1D6FB8?style=for-the-badge&labelColor=1b1b2b)](https://doc.axle-lang.dev/language/tour) [![Benchmarks](https://img.shields.io/badge/benchmarks-FF7A45?style=for-the-badge&labelColor=1b1b2b)](https://axle-lang.dev/benchmarks) [![Changelog](https://img.shields.io/badge/changelog-2E9E6B?style=for-the-badge&labelColor=1b1b2b)](CHANGELOG.md)<br/>
+[![Version](https://img.shields.io/badge/version-0.24.0-informational.svg)](CHANGELOG.md) [![Status](https://img.shields.io/badge/status-pre--1.0-orange.svg)](#where-it-stands) [![LLVM](https://img.shields.io/badge/backend-LLVM%2021-blue.svg)](https://llvm.org/) [![Platforms](https://img.shields.io/badge/platforms-Linux%20%C2%B7%20macOS%20%C2%B7%20Windows-lightgrey.svg)](#quick-start) [![Corpus](https://img.shields.io/badge/corpus-2500%2B%20sample%20programs-brightgreen.svg)](tests/samples/) [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](LICENSE)<br/>
 <sub>[Quick start](#quick-start) · [Why Axle](#why-axle) · [Memory](#memory-without-a-gc-and-without-lifetime-annotations) · [Performance](#performance-is-designed-in) · [Concurrency](#concurrency-one-handle-two-backings) · [Errors](#errors-typed-and-never-silent) · [Built with Axle](#built-with-axle) · [Docs](#documentation)</sub>
 
 </div>
