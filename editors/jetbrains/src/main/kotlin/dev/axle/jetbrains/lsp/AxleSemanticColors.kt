@@ -4,7 +4,7 @@ import com.intellij.openapi.editor.DefaultLanguageHighlighterColors as Defaults
 import com.intellij.openapi.editor.colors.TextAttributesKey
 
 /**
- * The server's semantic-token legend (21 types, 10 modifiers) mapped onto IDE colours. The table follows
+ * The server's semantic-token legend (21 types, 11 modifiers) mapped onto IDE colours. The table follows
  * the `semanticTokenScopes` of the VS Code extension so both editors colour a token alike.
  */
 object AxleSemanticColors {
@@ -33,6 +33,7 @@ object AxleSemanticColors {
     private val KEYWORD = key("KEYWORD", Defaults.KEYWORD)
     private val CONTROL_FLOW = key("CONTROL_FLOW", Defaults.KEYWORD)
     private val UNSAFE = key("UNSAFE", Defaults.KEYWORD)
+    private val OWNERSHIP = key("OWNERSHIP", Defaults.KEYWORD)
     private val CLASS_ABSTRACT = key("CLASS_ABSTRACT", Defaults.CLASS_NAME)
     private val METHOD_ABSTRACT = key("METHOD_ABSTRACT", Defaults.INSTANCE_METHOD)
     private val VARIABLE_MUTABLE = key("VARIABLE_MUTABLE", Defaults.LOCAL_VARIABLE)
@@ -80,6 +81,7 @@ object AxleSemanticColors {
             "nullLiteral" -> NULL_LITERAL
             "keyword" -> when {
                 "unsafe" in modifiers -> UNSAFE
+                "ownership" in modifiers -> OWNERSHIP
                 "controlFlow" in modifiers -> CONTROL_FLOW
                 else -> KEYWORD
             }

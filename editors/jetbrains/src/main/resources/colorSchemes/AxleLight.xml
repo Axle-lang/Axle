@@ -13,7 +13,7 @@
   </option>
   <option name="AXLE_SEM_STRUCT">
     <value>
-      <option name="FOREGROUND" value="1B7F8C"/>
+      <option name="FOREGROUND" value="17806A"/>
     </value>
   </option>
   <option name="AXLE_SEM_ENUM">
@@ -28,12 +28,12 @@
   </option>
   <option name="AXLE_SEM_BUILTIN_TYPE">
     <value>
-      <option name="FOREGROUND" value="0033B3"/>
+      <option name="FOREGROUND" value="1B7F8C"/>
     </value>
   </option>
   <option name="AXLE_PRIMITIVE_TYPE">
     <value>
-      <option name="FOREGROUND" value="0033B3"/>
+      <option name="FOREGROUND" value="1B7F8C"/>
     </value>
   </option>
   <option name="AXLE_SEM_INTERFACE">
@@ -59,9 +59,15 @@
       <option name="FOREGROUND" value="00627A"/>
     </value>
   </option>
+  <option name="AXLE_FUNCTION">
+    <value>
+      <option name="FOREGROUND" value="00627A"/>
+    </value>
+  </option>
   <option name="AXLE_SEM_FUNCTION_STATIC">
     <value>
       <option name="FOREGROUND" value="00627A"/>
+      <option name="FONT_TYPE" value="2"/>
     </value>
   </option>
   <option name="AXLE_SEM_METHOD">
@@ -161,6 +167,16 @@
   <option name="AXLE_SEM_UNSAFE">
     <value>
       <option name="FOREGROUND" value="C7402E"/>
+    </value>
+  </option>
+  <option name="AXLE_SEM_OWNERSHIP">
+    <value>
+      <option name="FOREGROUND" value="A02C6D"/>
+    </value>
+  </option>
+  <option name="AXLE_OWNERSHIP">
+    <value>
+      <option name="FOREGROUND" value="A02C6D"/>
     </value>
   </option>
   <option name="AXLE_SEM_DECORATOR">

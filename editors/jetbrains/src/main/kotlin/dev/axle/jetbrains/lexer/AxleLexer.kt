@@ -167,10 +167,32 @@ class AxleLexer : LexerBase() {
         val type = when (word) {
             in AxleKeywords.CONSTANTS -> AxleTokenTypes.CONSTANT
             in AxleKeywords.PRIMITIVE_TYPES -> AxleTokenTypes.PRIMITIVE_TYPE
+            in AxleKeywords.OWNERSHIP -> AxleTokenTypes.OWNERSHIP
             in AxleKeywords.WORDS -> AxleTokenTypes.KEYWORD
-            else -> if (isSimdTypeName(word)) AxleTokenTypes.PRIMITIVE_TYPE else AxleTokenTypes.IDENTIFIER
+            else -> when {
+                isSimdTypeName(word) -> AxleTokenTypes.PRIMITIVE_TYPE
+                follows("fn", end) || isCalled(end) -> AxleTokenTypes.FUNCTION_NAME
+                else -> AxleTokenTypes.IDENTIFIER
+            }
         }
         finish(type, end)
+    }
+
+    /** True when the word starting at [tokenStart] comes right after the keyword [word]. */
+    private fun follows(word: String, wordEnd: Int): Boolean {
+        var i = tokenStart - 1
+        while (i >= 0 && buffer[i].isWhitespace()) i--
+        val start = i - word.length + 1
+        if (start < 0 || wordEnd < 0) return false
+        if (buffer.subSequence(start, i + 1).toString() != word) return false
+        return start == 0 || !isIdentifierPart(buffer[start - 1])
+    }
+
+    /** True when the next significant character after [wordEnd] opens an argument list. */
+    private fun isCalled(wordEnd: Int): Boolean {
+        var i = wordEnd
+        while (i < endOffset && buffer[i].isWhitespace()) i++
+        return i < endOffset && buffer[i] == '('
     }
 
     private fun lexPunctuation(c: Char) {

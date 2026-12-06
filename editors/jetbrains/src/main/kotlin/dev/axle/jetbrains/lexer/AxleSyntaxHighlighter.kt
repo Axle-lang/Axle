@@ -18,6 +18,8 @@ object AxleColors {
     val STRING = key("AXLE_STRING", Defaults.STRING)
     val NUMBER = key("AXLE_NUMBER", Defaults.NUMBER)
     val KEYWORD = key("AXLE_KEYWORD", Defaults.KEYWORD)
+    val FUNCTION_NAME = key("AXLE_FUNCTION", Defaults.FUNCTION_DECLARATION)
+    val OWNERSHIP = key("AXLE_OWNERSHIP", Defaults.KEYWORD)
     val PRIMITIVE_TYPE = key("AXLE_PRIMITIVE_TYPE", Defaults.KEYWORD)
     val CONSTANT = key("AXLE_CONSTANT", Defaults.KEYWORD)
     val ANNOTATION = key("AXLE_ANNOTATION", Defaults.METADATA)
@@ -46,6 +48,8 @@ class AxleSyntaxHighlighter : SyntaxHighlighterBase() {
             AxleTokenTypes.STRING, AxleTokenTypes.CHAR -> AxleColors.STRING
             AxleTokenTypes.NUMBER -> AxleColors.NUMBER
             AxleTokenTypes.KEYWORD -> AxleColors.KEYWORD
+            AxleTokenTypes.OWNERSHIP -> AxleColors.OWNERSHIP
+            AxleTokenTypes.FUNCTION_NAME -> AxleColors.FUNCTION_NAME
             AxleTokenTypes.PRIMITIVE_TYPE -> AxleColors.PRIMITIVE_TYPE
             AxleTokenTypes.CONSTANT -> AxleColors.CONSTANT
             AxleTokenTypes.ANNOTATION -> AxleColors.ANNOTATION

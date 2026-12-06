@@ -13,17 +13,20 @@ object AxleKeywords {
         "i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "f32", "f64", "bool", "char", "string",
     )
 
+    /** The words that say who owns a value or who may write it. */
+    val OWNERSHIP: Set<String> = setOf("own", "mut", "var", "drop")
+
     /** Every other reserved word. */
     val WORDS: Set<String> = setOf(
-        "fn", "const", "let", "var", "class", "struct", "trait", "enum", "type", "exception",
+        "fn", "const", "let", "class", "struct", "trait", "enum", "type", "exception",
         "if", "else", "for", "while", "do", "match", "break", "continue", "return",
-        "static", "mut", "own", "extern", "dyn", "pub",
-        "new", "self", "super", "constructor", "drop",
+        "static", "extern", "dyn", "pub",
+        "new", "self", "super", "constructor",
         "sizeof", "offsetof", "defer", "ptr", "unsafe",
         "spawn", "async", "await", "readonly", "synchronized",
         "try", "catch", "throw", "finally", "use", "as", "is", "of",
     )
 
     /** The whole reserved set, as the compiler lists it. */
-    val ALL: Set<String> = CONSTANTS + PRIMITIVE_TYPES + WORDS
+    val ALL: Set<String> = CONSTANTS + PRIMITIVE_TYPES + OWNERSHIP + WORDS
 }

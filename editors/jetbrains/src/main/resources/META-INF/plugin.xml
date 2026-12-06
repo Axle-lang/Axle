@@ -15,6 +15,7 @@
     <extensions defaultExtensionNs="com.intellij">
         <fileType name="Axle" implementationClass="dev.axle.jetbrains.language.AxleFileType"
                   fieldName="INSTANCE" language="Axle" extensions="axle"/>
+        <lang.parserDefinition language="Axle" implementationClass="dev.axle.jetbrains.language.AxleParserDefinition"/>
         <lang.syntaxHighlighterFactory language="Axle"
                   implementationClass="dev.axle.jetbrains.lexer.AxleSyntaxHighlighterFactory"/>
         <lang.commenter language="Axle" implementationClass="dev.axle.jetbrains.editing.AxleCommenter"/>

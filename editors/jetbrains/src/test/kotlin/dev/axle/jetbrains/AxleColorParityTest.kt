@@ -22,10 +22,12 @@ class AxleColorParityTest {
             keys.forEach { put(it, Triple(kind to name, italic, underline)) }
         }
         fun sem(vararg keys: String) = keys.map { "AXLE_SEM_$it" }
-        bind(sem("TYPE", "CLASS", "STRUCT", "ENUM", "NAMESPACE"), semantic, "type")
+        bind(sem("TYPE", "CLASS", "ENUM", "NAMESPACE"), semantic, "type")
+        bind(sem("STRUCT"), semantic, "struct")
         bind(sem("INTERFACE", "TYPE_PARAMETER", "CLASS_ABSTRACT"), semantic, "type", italic = true)
         bind(sem("BUILTIN_TYPE") + "AXLE_PRIMITIVE_TYPE", semantic, "builtinType")
-        bind(sem("FUNCTION", "FUNCTION_STATIC", "METHOD"), semantic, "function")
+        bind(sem("FUNCTION", "METHOD") + "AXLE_FUNCTION", semantic, "function")
+        bind(sem("FUNCTION_STATIC"), semantic, "function", italic = true)
         bind(sem("METHOD_ABSTRACT"), semantic, "function", italic = true)
         bind(sem("VARIABLE", "PARAMETER"), semantic, "variable")
         bind(sem("VARIABLE_MUTABLE", "PARAMETER_MUTABLE"), semantic, "variable", underline = true)
@@ -38,6 +40,7 @@ class AxleColorParityTest {
         bind(sem("BOOLEAN") + "AXLE_CONSTANT", semantic, "boolean")
         bind(sem("NULL_LITERAL"), semantic, "nullLiteral")
         bind(sem("UNSAFE"), semantic, "keyword.unsafe")
+        bind(sem("OWNERSHIP") + "AXLE_OWNERSHIP", semantic, "keyword.ownership")
         bind(sem("DECORATOR") + "AXLE_ANNOTATION", semantic, "decorator")
         bind(sem("STRING") + "AXLE_STRING", semantic, "string")
         bind(sem("NUMBER") + "AXLE_NUMBER", semantic, "number")

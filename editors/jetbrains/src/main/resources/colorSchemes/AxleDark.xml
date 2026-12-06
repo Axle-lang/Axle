@@ -13,7 +13,7 @@
   </option>
   <option name="AXLE_SEM_STRUCT">
     <value>
-      <option name="FOREGROUND" value="56B6C2"/>
+      <option name="FOREGROUND" value="5FC4A0"/>
     </value>
   </option>
   <option name="AXLE_SEM_ENUM">
@@ -28,12 +28,12 @@
   </option>
   <option name="AXLE_SEM_BUILTIN_TYPE">
     <value>
-      <option name="FOREGROUND" value="CC7832"/>
+      <option name="FOREGROUND" value="56B6C2"/>
     </value>
   </option>
   <option name="AXLE_PRIMITIVE_TYPE">
     <value>
-      <option name="FOREGROUND" value="CC7832"/>
+      <option name="FOREGROUND" value="56B6C2"/>
     </value>
   </option>
   <option name="AXLE_SEM_INTERFACE">
@@ -59,9 +59,15 @@
       <option name="FOREGROUND" value="FFC66D"/>
     </value>
   </option>
+  <option name="AXLE_FUNCTION">
+    <value>
+      <option name="FOREGROUND" value="FFC66D"/>
+    </value>
+  </option>
   <option name="AXLE_SEM_FUNCTION_STATIC">
     <value>
       <option name="FOREGROUND" value="FFC66D"/>
+      <option name="FONT_TYPE" value="2"/>
     </value>
   </option>
   <option name="AXLE_SEM_METHOD">
@@ -125,42 +131,52 @@
   </option>
   <option name="AXLE_SEM_KEYWORD">
     <value>
-      <option name="FOREGROUND" value="CC7832"/>
+      <option name="FOREGROUND" value="CF8E6D"/>
     </value>
   </option>
   <option name="AXLE_SEM_SELF_KEYWORD">
     <value>
-      <option name="FOREGROUND" value="CC7832"/>
+      <option name="FOREGROUND" value="CF8E6D"/>
     </value>
   </option>
   <option name="AXLE_SEM_BOOLEAN">
     <value>
-      <option name="FOREGROUND" value="CC7832"/>
+      <option name="FOREGROUND" value="CF8E6D"/>
     </value>
   </option>
   <option name="AXLE_SEM_NULL_LITERAL">
     <value>
-      <option name="FOREGROUND" value="CC7832"/>
+      <option name="FOREGROUND" value="CF8E6D"/>
     </value>
   </option>
   <option name="AXLE_KEYWORD">
     <value>
-      <option name="FOREGROUND" value="CC7832"/>
+      <option name="FOREGROUND" value="CF8E6D"/>
     </value>
   </option>
   <option name="AXLE_CONSTANT">
     <value>
-      <option name="FOREGROUND" value="CC7832"/>
+      <option name="FOREGROUND" value="CF8E6D"/>
     </value>
   </option>
   <option name="AXLE_SEM_CONTROL_FLOW">
     <value>
-      <option name="FOREGROUND" value="CC7832"/>
+      <option name="FOREGROUND" value="CF8E6D"/>
     </value>
   </option>
   <option name="AXLE_SEM_UNSAFE">
     <value>
       <option name="FOREGROUND" value="D95F5B"/>
+    </value>
+  </option>
+  <option name="AXLE_SEM_OWNERSHIP">
+    <value>
+      <option name="FOREGROUND" value="E58FB8"/>
+    </value>
+  </option>
+  <option name="AXLE_OWNERSHIP">
+    <value>
+      <option name="FOREGROUND" value="E58FB8"/>
     </value>
   </option>
   <option name="AXLE_SEM_DECORATOR">
