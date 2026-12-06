@@ -606,6 +606,13 @@ The table below says where each id lives today. It is the only place to update w
 | `§1012` | Four cleanup mechanisms with four scopes: `defer` per block, `finally` per construction, scope destructor, arena rewind | [`refactor.md`](refactor.md) |
 | `§1013` | The out-of-memory policy differs by tier | [`bugs.md`](bugs.md) |
 | `§1014` | `synchronized` on a `Shared<T>` locks the object's identity, not the type | [`features.md`](features.md) |
+| `§1021` | `--features` is ignored on a single-file build, and a file inside a project resolves its ports without the root's features | [`tooling.md`](tooling.md) |
+| `§1022` | The `--incremental` build key does not fold the Windows system sysroot | [`tooling.md`](tooling.md) |
+| `§1023` | A misspelt top-level manifest table is ignored without a diagnostic | [`tooling.md`](tooling.md) |
+| `§1024` | `axle_mcp` `exec`: the timeout is not enforced while a grandchild holds the pipes, a stdin write failure is invisible, the protocol version is echoed, and the sandbox root is shared by every user | [`tooling.md`](tooling.md) |
+| `§1025` | `axle_lsp`: `did_open` / `did_change` / `did_save` and re-analysis are not panic-trapped, and a failed analysis leaves the previous diagnostics on screen | [`tooling.md`](tooling.md) |
+| `§1026` | No lint holds the stdout discipline of `axle_lsp` or the identifier-span choice of its handlers | [`tooling.md`](tooling.md) |
+| `§1027` | Ledger ids collide across files, and a heading form defeats lookup by `§` | [`tooling.md`](tooling.md) |
 
 ## How to add an entry
 

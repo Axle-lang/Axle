@@ -49,7 +49,8 @@ The kernels reference no Axle domain type (`HirProgram`, `HirExpr`,
 `AxleType`, …), and read only the **mechanism** half of `axle_common`:
 `IntKind` / `IntBits`, `strength_reduce`, `word` (a machine word's width and
 byte order), `span_width` (the width a span is formed in) and `edit_distance`
-(with the typo ceiling it ranks names under), which name no language. Its
+(with the typo ceiling it ranks names under), plus `timed` and `Profiler`
+(how long a scheduled pass took), which name no language. Its
 policy half stays above them — `limits` states where a field of an Axle object
 lives, `abi` names Axle's runtime symbols, `word_access` names the word
 intrinsics a program calls. A kernel that reads any of them is one that a back
