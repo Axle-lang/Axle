@@ -125,8 +125,8 @@ pub fn fingerprint_tree(manifest_dir: &Path) -> Option<String> {
 /// threads.
 ///
 /// The compiler runs this guard before every build of a checkout, and the
-/// time goes to opening and reading a hundred-odd small files one after
-/// another; the reads are independent, so they overlap. The digest is folded
+/// time goes to opening and reading many small files one after another; the
+/// reads are independent, so they overlap. The digest is folded
 /// afterwards, in the sorted order, so it does not depend on which thread read
 /// what. `None` as soon as any file is unreadable. A thread the platform
 /// refuses to start leaves its share to the calling thread: the guard degrades

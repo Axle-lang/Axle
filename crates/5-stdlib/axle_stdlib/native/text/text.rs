@@ -60,8 +60,8 @@ fn __axle_stdlib_text___string_concat(a: AxleString, b: AxleString) -> AxleStrin
 
 /// `std/text::__txtFormatDecimal(v : i64) : string` — base-10 text of a
 /// signed 64-bit integer, backing `i64ToString`. Counts the digits, then
-/// formats them in place into a single right-sized allocation (no scratch
-/// buffer, no reversal pass, no `bytesToString` re-validation/re-copy).
+/// writes them in place into one right-sized allocation, so the payload is
+/// touched once and never re-validated.
 #[axle_native]
 fn __axle_stdlib_text___txtFormatDecimal(v: i64) -> AxleString {
     let negative = v < 0;
@@ -90,7 +90,7 @@ fn __axle_stdlib_text___txtFormatDecimal(v: i64) -> AxleString {
 /// the `String.repeat` method. Builds the `n * s.len()` payload in a
 /// single allocation, filled in place — a repetition of valid UTF-8 is
 /// valid UTF-8, so no per-byte validation or re-copy is needed (the
-/// scratch-buffer-then-`from_bytes` shape would touch the bytes 3-4×).
+/// scratch buffer followed by `from_bytes` would touch each byte again).
 #[axle_native]
 fn __axle_stdlib_text___stringRepeat(s: AxleString, n: i32) -> AxleString {
     if n <= 0 {

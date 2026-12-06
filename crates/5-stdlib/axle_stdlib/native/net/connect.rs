@@ -25,6 +25,7 @@
 
 use core::fmt;
 use core::time::Duration;
+use std::time::Instant;
 
 use axle_runtime::coro::{register_io_eager, IoPollable, PollInterest};
 use axle_runtime::marshal::AxleException;
@@ -169,13 +170,20 @@ pub(in crate::native::net) fn offload_connect(
 /// answers — the whole blocking body of a connect, free on its arguments so a
 /// carrier can hand it to a worker. The one deadline bounds both phases.
 fn connect_now(host: &str, port: u16, timeout: Duration) -> Result<Sock, ConnectFailure> {
+    let started = Instant::now();
     let addrs =
         timeout::resolve_with_timeout(host, port, timeout).map_err(ConnectFailure::Resolve)?;
     // An IPv6 and an IPv4 address may resolve with only one reachable: try
-    // each, report the last failure.
+    // each, report the last failure. Each attempt gets what the resolution and
+    // the earlier attempts left of the one deadline, so N addresses cannot
+    // cost N deadlines.
     let mut last: Option<SysError> = None;
     for addr in addrs {
-        match Sock::connect_timeout(&addr, timeout) {
+        let Some(remaining) = deadline_left(timeout, started.elapsed()) else {
+            last = Some(SysError::TimedOut);
+            break;
+        };
+        match Sock::connect_timeout(&addr, remaining) {
             Ok(sock) => return Ok(sock),
             Err(e) => last = Some(e),
         }
@@ -183,9 +191,30 @@ fn connect_now(host: &str, port: u16, timeout: Duration) -> Result<Sock, Connect
     Err(last.map_or(ConnectFailure::NoAddress, ConnectFailure::Connect))
 }
 
+/// What is left of `timeout` after `spent`, or `None` once it is used up.
+fn deadline_left(timeout: Duration, spent: Duration) -> Option<Duration> {
+    let remaining = timeout.saturating_sub(spent);
+    (!remaining.is_zero()).then_some(remaining)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The attempts after the first share what the earlier ones left.
+    #[test]
+    fn test_deadline_left_counts_the_time_already_spent() {
+        let left = deadline_left(Duration::from_secs(3), Duration::from_secs(2));
+        assert_eq!(left, Some(Duration::from_secs(1)));
+    }
+
+    /// A used-up budget refuses the next attempt instead of granting a fresh one.
+    #[test]
+    fn test_deadline_left_used_up_budget_answers_none() {
+        let exact = deadline_left(Duration::from_secs(3), Duration::from_secs(3));
+        let over = deadline_left(Duration::from_secs(3), Duration::from_secs(9));
+        assert_eq!((exact, over), (None, None));
+    }
 
     /// A blocking connect's failure reads as the async verb's does, under the
     /// blocking verb's name and against the `host:port` it aimed at.

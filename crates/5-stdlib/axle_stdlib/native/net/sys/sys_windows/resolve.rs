@@ -18,8 +18,8 @@
 //! this group can use is an error rather than an empty list, so a caller
 //! cannot read "nothing to try" as "try nothing and report success".
 
+use core::ffi::CStr;
 use core::{mem, ptr};
-use std::ffi::CStr;
 
 use super::{ffi, sockaddr};
 use crate::native::net::addr::SocketAddr;

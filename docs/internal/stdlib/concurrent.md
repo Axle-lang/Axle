@@ -190,11 +190,11 @@ A queue holding at most `capacity` values. A `send` into a full queue parks the 
 
 ### Atomic cells
 
-`AtomicI32`, `AtomicI64` and `AtomicBoolean` each hold their value in a boxed cell. Their common methods are **lowered in place**: `get`, `set`, the counter steps, `compareAndSet` and `swap` become one hardware atomic on the cell's address. Sema stamps `atomic_lowering` on the native stub of each of those methods, and codegen reads the stamp. The ordered `getAcquire`, `setRelease` and `compareAndSetAcqRel` variants are not in that stamp's list, so they go through the native call.
+`AtomicI32`, `AtomicI64` and `AtomicBoolean` each hold their value in a boxed cell. Their common methods are **lowered in place**: `get`, `set`, the counter steps, `compareAndSet` and `swap` become one hardware atomic on the cell's address. Sema stamps `atomic_lowering` on the native stub of each of those methods, and codegen reads the stamp. The ordered `getAcquire`, `setRelease` and `compareAndSetAcqRel` variants are lowered in place too, with the `Acquire`, `Release` and `AcquireRelease` orderings (`axle_hir`'s `tables/atomics.rs` lists every symbol).
 
 The native constructor and release still use the native functions, and their wrappers are `repr(transparent)` over the standard atomic, so the cell is exactly its integer.
 
-> **Unverified:** the stamp list that lowers `get`, `set`, the counter steps, `compareAndSet` and `swap` in place was not traced to its source, so the claim that the ordered variants stay native rests on the page's own description. On the native path a default-constructed cell (handle `0`) answers `false` (a test in `native/concurrent/atomics.rs`); the store on handle `0` was not traced.
+> **Unverified:** on the native path a default-constructed cell (handle `0`) answers `false` (a test in `native/concurrent/atomics.rs`); the store on handle `0` was not traced.
 
 ### `class AtomicI32`
 

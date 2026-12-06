@@ -1,6 +1,6 @@
 //! `AtomicI32`, `AtomicI64`, `AtomicBoolean`.
 //!
-//! Thin wrappers over `std::sync::atomic::Atomic{I32,I64,Bool}`, each a single
+//! Thin wrappers over `core::sync::atomic::Atomic{I32,I64,Bool}`, each a single
 //! hardware atomic per operation. The handle registry owns the value outright,
 //! so no `Arc` and no `Mutex` enter the picture — and the `Sync` every one of
 //! them carries is what lets `handles::with`, which takes `&T`, call their

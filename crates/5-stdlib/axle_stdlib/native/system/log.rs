@@ -1,7 +1,7 @@
 //! `std/log` — leveled stderr logger.
 //!
 //! Entry: a level and a message, from any thread. Exit: at most one line on
-//! stderr per call, written whole in a single `fwrite`.
+//! stderr per call, written whole in one `eprint_bytes` call.
 //!
 //! The write goes through [`axle_runtime::diag::eprint_bytes`] rather than
 //! `std::io::stderr()`. std's handle is reached through a thread-local with a

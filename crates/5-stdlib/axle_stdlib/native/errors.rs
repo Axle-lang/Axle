@@ -3,9 +3,9 @@
 //! # Pipeline role
 //!
 //! One enum every native shim answers with, so a caller reads a variant
-//! rather than a string. Each variant carries the wording a raise will show;
-//! nothing here reaches the operating system, and nothing here formats a
-//! diagnostic a second time.
+//! rather than a string. Each variant carries the wording a raise will show
+//! (the `#[error("…")]` text); nothing here reaches the operating system, and
+//! nothing here formats a diagnostic a second time.
 //!
 //! # Entry / exit invariants
 //!

@@ -170,8 +170,7 @@ fn osVersion() : string {
  * there is no collection to ask for and nothing this could start.
  *
  * Kept so source ported from a collected language compiles rather than
- * failing on an unknown identifier; it will gain meaning only if a
- * generational collector ever lands.
+ * failing on an unknown identifier.
  */
 fn gc() : void {}
 

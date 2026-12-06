@@ -7,8 +7,8 @@
 //! still declared, because a struct's *size* is part of what
 //! `CreateProcessW` is promised.
 
+use core::ffi::c_void;
 use core::{mem, ptr};
-use std::os::raw::c_void;
 
 /// A Win32 kernel object handle.
 pub(super) type Handle = *mut c_void;

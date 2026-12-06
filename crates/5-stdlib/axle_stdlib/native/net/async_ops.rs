@@ -15,7 +15,7 @@
 //! settles, and every terminal failure has already raised through the
 //! exception slot.
 
-use std::sync::atomic::Ordering;
+use core::sync::atomic::Ordering;
 
 use axle_runtime::coro::{IoPollable, PollInterest};
 use axle_runtime::marshal::AxleString;

@@ -92,7 +92,7 @@ TimeoutException              = "std/lang"
 ParseException                = "std/lang"
 
 # Library types that need an explicit `use`:
-#   Array / ArrayList / HashMap / HashSet
+#   ArrayList / HashMap / HashSet
 #       → `use std::collections::HashMap;`
 #   Pair / Optional
 #       → `use std::core::util::Pair;`

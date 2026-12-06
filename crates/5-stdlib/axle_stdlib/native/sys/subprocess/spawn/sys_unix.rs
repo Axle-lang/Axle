@@ -17,9 +17,9 @@
 mod actions;
 mod marshal;
 
+use core::ffi::{c_char, c_int};
 use core::ptr;
 use std::ffi::CString;
-use std::os::raw::{c_char, c_int};
 use std::sync::Arc;
 
 use axle_runtime::sync::Mutex;

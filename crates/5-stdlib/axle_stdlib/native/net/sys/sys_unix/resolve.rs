@@ -17,8 +17,8 @@
 //! this group can use is an error rather than an empty list, so a caller
 //! cannot read "nothing to try" as "try nothing and report success".
 
+use core::ffi::CStr;
 use core::{mem, ptr};
-use std::ffi::CStr;
 
 use super::sockaddr;
 use crate::native::net::addr::SocketAddr;
@@ -123,8 +123,9 @@ fn collect(head: *mut libc::addrinfo) -> Vec<SocketAddr> {
     out
 }
 
-/// What a `getaddrinfo` return code means. These codes are negative on the
-/// platforms this seam is built for, so they never collide with an `errno`.
+/// What a `getaddrinfo` return code means. The codes travel in their own
+/// error variant, never in `errno`, so a value one platform shares with an
+/// `errno` cannot be misread.
 fn lookup_reason(code: i32) -> &'static str {
     match code {
         libc::EAI_AGAIN => "the name server is temporarily unavailable",

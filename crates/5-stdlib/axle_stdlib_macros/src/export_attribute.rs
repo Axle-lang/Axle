@@ -6,6 +6,8 @@
 //! every spelling: bare, `export_name = "…"`, and the `unsafe(…)` wrapper the
 //! 2024 edition requires.
 
+use syn::punctuated::Punctuated;
+use syn::token::Comma;
 use syn::{Attribute, Meta};
 
 /// Whether `attr` is `no_mangle` or `export_name`, bare or inside `unsafe(…)`.
@@ -16,8 +18,8 @@ pub(crate) fn is_export_attribute(attr: &Attribute) -> bool {
     }
     path.is_ident("unsafe")
         && attr
-            .parse_args::<Meta>()
-            .is_ok_and(|inner| names_export(inner.path()))
+            .parse_args_with(Punctuated::<Meta, Comma>::parse_terminated)
+            .is_ok_and(|inner| inner.iter().any(|meta| names_export(meta.path())))
 }
 
 /// Whether `path` is one of the two attribute names that fix a symbol.
@@ -39,6 +41,8 @@ mod tests {
             parse_quote!(#[unsafe(no_mangle)]),
             parse_quote!(#[unsafe(export_name = "sym")]),
         ];
+        let paired: Attribute = parse_quote!(#[unsafe(no_mangle, link_section = "x")]);
+        assert!(is_export_attribute(&paired), "{paired:?}");
         for attr in &spellings {
             assert!(is_export_attribute(attr), "{attr:?}");
         }

@@ -642,7 +642,7 @@ allocates `len + 1` bytes and copies `len` octets into them
 
 | Method | Signature | Notes |
 |---|---|---|
-| `getByName(host)` | `(string) : InetAddress` | declared with a receiver (`self`), so it is called on an instance. The handle-0 failure answer is not verified in this pass |
+| `getByName(host)` | `(string) : InetAddress` | declared with a receiver (`self`), so it is called on an instance. A failed lookup answers a zero handle, whose `getHostAddress()` is `""` |
 | `getLocalHost()` | `() : InetAddress` | handle 0 on failure |
 | `getHostName` / `getHostAddress` | `() : string` | |
 | `isReachable(timeoutMillis)` | `(i32) : bool` | TCP probe of port 7/80/443 |

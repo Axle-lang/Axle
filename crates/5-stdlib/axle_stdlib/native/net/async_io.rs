@@ -218,9 +218,17 @@ enum EagerRead {
 /// than to the largest buffer the fast path ever uses.
 fn eager_read<const N: usize>(on: &StreamShare, max: usize) -> EagerRead {
     let mut buf = [0u8; N];
-    match read_step(on, buf.get_mut(..max).unwrap_or(&mut [])) {
+    // A window the buffer cannot hold is handed to the reactor path rather
+    // than read as an empty answer, which the caller would take for end of
+    // stream.
+    let Some(window) = buf.get_mut(..max) else {
+        return EagerRead::Blocked;
+    };
+    match read_step(on, window) {
         ReadStep::Read(n) => {
-            let read = buf.get(..n).unwrap_or(&[]);
+            let Some(read) = buf.get(..n) else {
+                return EagerRead::Blocked;
+            };
             EagerRead::Settled(register_ready(AxleString::from_bytes(read).into_raw_i64()))
         }
         ReadStep::Failed => EagerRead::Settled(register_ready(0)),

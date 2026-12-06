@@ -3,7 +3,7 @@
 //!
 //! Axle Standard Library — Rust Runtime
 //!
-//! Implementations of I/O, networking, concurrency, and collections.
+//! The Rust halves of the stdlib: networking, concurrency, numeric, sys, system and text.
 //! Types are opaque handles passed between Axle code and Rust.
 //!
 //! Split between two trees:

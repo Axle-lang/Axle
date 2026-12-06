@@ -115,9 +115,8 @@ fn __axle_stdlib_regex_Pattern_replaceFirst(
 
 #[axle_native]
 fn __axle_stdlib_regex_Pattern_split(handle: i64, input: AxleString) -> AxleString {
-    // Returns the parts joined by `\n` because `string[]` ABI
-    // marshalling isn't wired yet — callers split the result on
-    // the same delimiter.
+    // The parts come back joined by `\n`: the `string[]` return is not
+    // marshalled, so callers split the result on the same delimiter.
     let out = handles::with::<PatternHandle, String>(handle, |p| {
         p.0.split(input.as_str()).collect::<Vec<_>>().join("\n")
     })

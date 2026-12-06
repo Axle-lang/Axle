@@ -1,0 +1,15 @@
+// EXPECTED_EXIT: 0
+// `hashCombine` mixes the bit pattern of its accumulator: the right shift is
+// logical, so a negative accumulator brings zeros in at the top and the
+// result does not depend on the sign extension.
+//
+// -1 ^ (0 + 0x9e3779b9 + (-1 << 6) + 0x3FFFFFFFFFFFFFFF)
+use std::text::hashing::hashCombine;
+
+const NEGATIVE_ACCUMULATOR : i64 = -1;
+const EXPECTED_MIX : i64 = -4611686021081823609;
+
+fn main() : i32 {
+    if (hashCombine(NEGATIVE_ACCUMULATOR, 0) != EXPECTED_MIX) { return 1; }
+    return 0;
+}

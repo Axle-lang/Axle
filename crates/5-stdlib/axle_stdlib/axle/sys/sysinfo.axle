@@ -51,7 +51,7 @@ extern "C" fn __activeProcessorCount(group : i32) : i32;
 /** Number of hardware threads available; never below `1`. */
 @target(os=windows)
 fn cpuCount() : i32 {
-    /** `ALL_PROCESSOR_GROUPS`. */
+    // ALL_PROCESSOR_GROUPS: every group, not the calling thread's own.
     let EVERY_GROUP : i32 = 65535;
     let count : i32 = __activeProcessorCount(EVERY_GROUP);
     if (count < 1) { return 1; }

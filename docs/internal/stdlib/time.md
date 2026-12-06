@@ -51,7 +51,7 @@ UTC calendar formatting and parsing, using Howard Hinnant's proleptic Gregorian 
 - **Floor division.** `__dtFloorDiv` and `__dtFloorMod` exist because Axle's `/` and `%` truncate toward zero. Truncation would put an instant before the epoch on the wrong day.
 - **Shared renderers.** The `__dtFormat*` renderers serve both the free functions and `LocalDateTime`. A method named like a free function cannot reach that function by its bare name, so both call the renderer.
 
-`parseIso8601` reads the digits byte by byte. It refuses a signed field, and it refuses any text after the optional `Z`. It accepts a space in place of the `T` separator, and an optional fraction of the second — a decimal point must be followed by at least one digit. The guard is `compile_pass/stdlib/time/datetime_calendar_edges.axle`.
+`parseIso8601` reads the digits byte by byte. It refuses a signed field, and it refuses any text after the optional `Z`. A component outside its range is not refused: it carries into the next unit, so `2026-13-01` names January 2027 and `2026-02-31` names 3 March. It accepts a space in place of the `T` separator, and an optional fraction of the second — a decimal point must be followed by at least one digit. The guard is `compile_pass/stdlib/time/datetime_calendar_edges.axle`.
 
 ### Free functions
 

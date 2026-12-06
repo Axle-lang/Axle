@@ -78,18 +78,9 @@ extern "C" fn strCharCountPrefix(s : string, byteEnd : i64) : i32;
  * overlap the source. The read side of materialising a `string` into a
  * scratch buffer.
  *
- * The non-overlap is a property of the string representation, not a
- * promise asked of the caller: a `string`'s payload is either a static
- * literal global or its own heap allocation. `stringFromBytes` — the one
- * bridge from raw bytes to a `string` — performs one allocation and one
- * copy, so a `string` is never a *view* into a scratch buffer, and no
- * `dst` a caller can name is reachable from `src`. Fabricating a
- * borrowing `string` would take an `unsafe` pointer cast the surface does
- * not offer.
- *
- * That is what earns `memcpy` over `memmove`: the overlap test is dead
- * work, and glibc's `memcpy` reaches its ERMS paths where `memmove` does
- * not.
+ * The non-overlap holds because a `string` payload is a literal global or
+ * its own allocation, never a view into a caller's buffer. The caller must
+ * bound `n` by the string's byte length: nothing here checks it.
  */
 @link(symbol = "memcpy")
 extern "C" fn copyFromString(dst : ptr, src : string, n : i64) : ptr;

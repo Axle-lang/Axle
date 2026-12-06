@@ -119,7 +119,7 @@ Pure Axle. The transcendentals delegate to libm through the shared `std/ffi/libm
 
 ## `std/numeric/random`
 
-A process-wide xoshiro256** generator. It is seeded on first use from the OS CSPRNG (`getrandom`), and falls back to the wall clock. It is deliberately not the monotonic clock, whose origin is set by the first read. A seed drawn from that clock would be near zero and nearly the same on every run, and this seed keys the bucket order of `HashMap` and `HashSet`.
+A process-wide xoshiro256** generator. It is seeded on first use from the OS CSPRNG (`getrandom`), and falls back to the wall clock. It is deliberately not the monotonic clock, which counts from boot: runs on one boot would read nearly the same value, and this seed keys the bucket order of `HashMap` and `HashSet`.
 
 ### Free functions
 

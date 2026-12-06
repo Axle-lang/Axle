@@ -34,7 +34,7 @@ class Pair<A, B> {
 
 /**
  * Minimal surface: the heavy `map` / `filter` / `ifPresent`
- * methods require lambdas (deferred). `orElse(fallback)` is the
+ * methods are not provided yet. `orElse(fallback)` is the
  * only safe accessor — a typed `get() throws NoSuchElementException`
  * needs a throwing `i32` return the compiler does not yet express.
  */

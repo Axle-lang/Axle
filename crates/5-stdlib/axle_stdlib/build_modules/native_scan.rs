@@ -71,14 +71,18 @@ fn extract_symbols_from_source(
             })
             .count();
         let name = func.sig.ident.to_string();
-        out.insert(
-            name.clone(),
-            RustSig {
-                param_count: func.sig.inputs.len(),
-                exc_ptr_count,
-                raised: fallibility.classes_of(&name),
-            },
-        );
+        let sig = RustSig {
+            param_count: func.sig.inputs.len(),
+            exc_ptr_count,
+            raised: fallibility.classes_of(&name),
+        };
+        // Two shims under one name export one symbol, and the check below
+        // would read only the signature that happened to be inserted last.
+        if out.insert(name.clone(), sig).is_some() {
+            return Err(format!(
+                "`#[axle_native]` function `{name}` is declared twice in one file"
+            ));
+        }
     }
     Ok(out)
 }
@@ -111,9 +115,8 @@ fn has_axle_native_attr(attrs: &[syn::Attribute]) -> bool {
 
 /// Validator. Enforces that every `extern "C" fn` declared in the
 /// `.axle` has a Rust export under the mangled name. The reverse
-/// direction (every Rust `#[axle_native]` referenced by the
-/// `.axle`) is noisier because of compiler-internal fns like
-/// `__string_concat` and is a follow-up.
+/// direction is not checked: compiler-internal fns such as
+/// `__string_concat` are exported with no `.axle` declaration to match.
 pub(crate) fn validate_coherence(
     module_path: &str,
     axle_file: &Path,
@@ -490,6 +493,29 @@ mod tests {
         let refs = collect_axle_native_names("exception Empty extends RuntimeException {}")
             .expect("a body with no extern fn parses");
         assert!(refs.is_empty(), "no extern fn, no native ref");
+    }
+
+    /// Two shims of one name in a file export one symbol: the extraction
+    /// refuses instead of keeping whichever signature came last.
+    #[test]
+    fn test_extract_symbols_same_name_twice_in_one_file_is_refused() {
+        let src = "#[axle_native] fn dup(a: i64) {}\n#[axle_native] fn dup(a: i64, b: i64) {}";
+        let fallibility = fallibility_of(src);
+        let result = extract_symbols_from_source(src, &fallibility);
+        assert!(
+            matches!(&result, Err(message) if message.contains("dup")),
+            "expected a duplicate refusal, got {:?}",
+            result.map(|map| map.len())
+        );
+    }
+
+    /// The accepting half: distinct names in one file are all collected.
+    #[test]
+    fn test_extract_symbols_distinct_names_are_all_collected() {
+        let src = "#[axle_native] fn one(a: i64) {}\n#[axle_native] fn two(a: i64) {}";
+        let fallibility = fallibility_of(src);
+        let symbols = extract_symbols_from_source(src, &fallibility).expect("distinct names");
+        assert_eq!(symbols.len(), 2);
     }
 
     /// Error path: a malformed `.axle` source must propagate the parse

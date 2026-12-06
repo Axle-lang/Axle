@@ -4,9 +4,9 @@
  * The API is the global RNG: `nextI32` / `nextI64` / `nextF64` /
  * `nextBool` / `nextRange` consume from a process-wide xoshiro256**
  * state seeded once at first use from the OS CSPRNG, falling back to
- * the wall clock. Not the monotonic clock: its origin is set by the
- * first read, so it would yield near-zero and near-constant across
- * runs — and this seed keys `HashMap` bucket order.
+ * the wall clock. Not the monotonic clock: it counts from boot, so runs
+ * on one boot read nearly the same value — and this seed keys `HashMap`
+ * bucket order.
  */
 
 // ─── Global RNG ─────────────────────────────────────────────

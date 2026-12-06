@@ -199,8 +199,8 @@ const LARGEST_POWER_OF_TWO_64 : i64 = 4611686018427387904;
 
 /**
  * Smallest power of two ≥ x. `nextPowerOfTwo*(0) = 1` by
- * convention. Saturates at the type's max power of two (no overflow
- * promotion to a wider type).
+ * convention. Above the largest power of two the type holds, the result
+ * saturates there, so it is below `x` rather than at least `x`.
  *
  * @param x   32-bit value; `x <= 1` returns 1, else rounds up to a power of two
  */

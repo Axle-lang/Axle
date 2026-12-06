@@ -355,11 +355,14 @@ class FileInputStream : InputStream {
             throw IOException("FileInputStream.skip: stream closed");
         }
         if (n <= 0) { return 0; }
+        // `fseek` accepts a position past the end, so the step is bounded by what is left.
+        let left : i64 = self.available();
+        if (left <= 0) { return 0; }
+        var step : i64 = n;
+        if (step > left) { step = left; }
         let stream : ptr = asStream(self.handle);
-        let before : i64 = fs::ftell(stream);
-        fs::fseek(stream, n, fs::SEEK_CUR());
-        let after : i64 = fs::ftell(stream);
-        return after - before;
+        if (fs::fseek(stream, step, fs::SEEK_CUR()) != 0) { return 0; }
+        return step;
     }
 
     /**
@@ -370,6 +373,7 @@ class FileInputStream : InputStream {
         if (self.handle == 0) { return 0; }
         let stream : ptr = asStream(self.handle);
         let cur : i64 = fs::ftell(stream);
+        if (cur < 0) { return 0; } // not seekable: the remaining length is unknowable
         fs::fseek(stream, 0, fs::SEEK_END());
         let end : i64 = fs::ftell(stream);
         fs::fseek(stream, cur, fs::SEEK_SET());
@@ -396,6 +400,9 @@ class FileInputStream : InputStream {
 
 // ─── FileOutputStream ─────────────────────────────────────────
 
+/** Stands in for the open code of a mode that cannot be written; never a valid `fileOpen` mode. */
+const OPEN_NOT_WRITABLE : i32 = -1;
+
 /**
  * Byte-oriented write stream backed by a libc FILE*. Implements
  * `OutputStream`, so it can be written as text via `PrintWriter`.
@@ -409,15 +416,19 @@ class FileOutputStream : OutputStream {
      * Open `path` for binary writing.
      * @param path  filesystem path to open
      * @param mode  `FileOpenMode::APPEND` writes past the end;
-     *              any other mode truncates
-     * @throws IOException if the path cannot be opened.
+     *              `FileOpenMode::WRITE` truncates
+     * @throws IOException if the path cannot be opened or `mode` is `READ`,
+     *         which opens read-only and could never write.
      */
     constructor(path : string, mode : FileOpenMode) ! IOException {
         let openMode : i32 = match mode {
-            FileOpenMode::READ => OPEN_READ,
+            FileOpenMode::READ => OPEN_NOT_WRITABLE,
             FileOpenMode::WRITE => OPEN_WRITE,
             FileOpenMode::APPEND => OPEN_APPEND,
         };
+        if (openMode == OPEN_NOT_WRITABLE) {
+            throw IOException("FileOutputStream: READ mode cannot be written");
+        }
         let stream : ptr = fileOpen(path, openMode);
         self.handle = streamHandle(stream);
         if (self.handle == 0) {
@@ -443,7 +454,9 @@ class FileOutputStream : OutputStream {
         if (self.handle == 0) {
             throw IOException("FileOutputStream.write: stream closed");
         }
-        fs::fputc(b, asStream(self.handle));
+        if (fs::fputc(b, asStream(self.handle)) == fs::EOF()) {
+            throw IOException("FileOutputStream.write: write failed");
+        }
     }
 
     /**
@@ -468,14 +481,19 @@ class FileOutputStream : OutputStream {
         }
     }
 
-    /** Flush libc's buffer to disk. */
+    /**
+     * Flush libc's buffer to disk.
+     * @throws IOException if the buffered bytes could not be written.
+     */
     pub fn flush(self) : void ! IOException {
         if (self.handle != 0) {
-            fs::fflush(asStream(self.handle));
+            if (fs::fflush(asStream(self.handle)) != 0) {
+                throw IOException("FileOutputStream.flush: flush failed");
+            }
         }
     }
 
-    /** Flush and release the handle when the stream dies still open. */
+    /** Flush and release the handle when the stream dies still open; a failure has no caller to reach. */
     drop() {
         if (self.handle != 0) {
             fs::fflush(asStream(self.handle));
@@ -484,12 +502,20 @@ class FileOutputStream : OutputStream {
         }
     }
 
-    /** Flush then close the handle; idempotent once closed. */
+    /**
+     * Flush then close the handle; idempotent once closed. The handle is
+     * released even when the final flush fails.
+     * @throws IOException if the final flush or the close failed.
+     */
     pub fn close(mut self) : void ! IOException {
         if (self.handle != 0) {
-            fs::fflush(asStream(self.handle));
-            fs::fclose(asStream(self.handle));
+            let stream : ptr = asStream(self.handle);
+            let flushed : i32 = fs::fflush(stream);
+            let closed : i32 = fs::fclose(stream);
             self.handle = 0;
+            if (flushed != 0 || closed != 0) {
+                throw IOException("FileOutputStream.close: buffered bytes were not written");
+            }
         }
     }
 }
@@ -948,14 +974,19 @@ class BufferedWriter : Closeable {
         fs::fputs("\n", stream);
     }
 
-    /** Flush libc's buffer to disk. */
+    /**
+     * Flush libc's buffer to disk.
+     * @throws IOException if the buffered bytes could not be written.
+     */
     pub fn flush(self) : void ! IOException {
         if (self.handle != 0) {
-            fs::fflush(asStream(self.handle));
+            if (fs::fflush(asStream(self.handle)) != 0) {
+                throw IOException("BufferedWriter.flush: flush failed");
+            }
         }
     }
 
-    /** Flush and release the handle when the writer dies still open. */
+    /** Flush and release the handle when the writer dies still open; a failure has no caller to reach. */
     drop() {
         if (self.handle != 0) {
             fs::fflush(asStream(self.handle));
@@ -964,12 +995,20 @@ class BufferedWriter : Closeable {
         }
     }
 
-    /** Flush then close the handle; idempotent once closed. */
+    /**
+     * Flush then close the handle; idempotent once closed. The handle is
+     * released even when the final flush fails.
+     * @throws IOException if the final flush or the close failed.
+     */
     pub fn close(mut self) : void ! IOException {
         if (self.handle != 0) {
-            fs::fflush(asStream(self.handle));
-            fs::fclose(asStream(self.handle));
+            let stream : ptr = asStream(self.handle);
+            let flushed : i32 = fs::fflush(stream);
+            let closed : i32 = fs::fclose(stream);
             self.handle = 0;
+            if (flushed != 0 || closed != 0) {
+                throw IOException("BufferedWriter.close: buffered bytes were not written");
+            }
         }
     }
 }
@@ -1031,14 +1070,19 @@ class PrintWriter : Closeable {
         fs::fputs(format, asStream(self.handle));
     }
 
-    /** Flush libc's buffer to disk without closing. */
+    /**
+     * Flush libc's buffer to disk without closing.
+     * @throws IOException if the buffered bytes could not be written.
+     */
     pub fn flush(self) : void ! IOException {
         if (self.handle != 0) {
-            fs::fflush(asStream(self.handle));
+            if (fs::fflush(asStream(self.handle)) != 0) {
+                throw IOException("PrintWriter.flush: flush failed");
+            }
         }
     }
 
-    /** Flush and release the handle when the writer dies still open. */
+    /** Flush and release the handle when the writer dies still open; a failure has no caller to reach. */
     drop() {
         if (self.handle != 0) {
             fs::fflush(asStream(self.handle));
@@ -1047,12 +1091,20 @@ class PrintWriter : Closeable {
         }
     }
 
-    /** Flush then close the handle; idempotent once closed. */
+    /**
+     * Flush then close the handle; idempotent once closed. The handle is
+     * released even when the final flush fails.
+     * @throws IOException if the final flush or the close failed.
+     */
     pub fn close(mut self) : void ! IOException {
         if (self.handle != 0) {
-            fs::fflush(asStream(self.handle));
-            fs::fclose(asStream(self.handle));
+            let stream : ptr = asStream(self.handle);
+            let flushed : i32 = fs::fflush(stream);
+            let closed : i32 = fs::fclose(stream);
             self.handle = 0;
+            if (flushed != 0 || closed != 0) {
+                throw IOException("PrintWriter.close: buffered bytes were not written");
+            }
         }
     }
 }

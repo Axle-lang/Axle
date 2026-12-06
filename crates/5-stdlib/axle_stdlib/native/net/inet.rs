@@ -71,7 +71,6 @@ fn register_resolved(host: String) -> i64 {
 /// worker.
 fn probe_reachable(address: &str, deadline: Duration) -> bool {
     PROBE_PORTS.iter().any(|port| {
-        // Already numeric: the lookup is just the resolver's own parse.
         timeout::resolve_with_timeout(address, *port, deadline)
             .map(|addrs| {
                 addrs

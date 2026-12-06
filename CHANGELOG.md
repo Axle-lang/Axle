@@ -37,6 +37,8 @@ under **Breaking**.
 
 ### Fixed
 
+- `FileOutputStream` refuses `FileOpenMode::READ` instead of silently dropping every write; `write`, `flush` and `close` (also on `BufferedWriter` and `PrintWriter`) raise `IOException` when the bytes did not reach the file, `FileInputStream.skip` answers the bytes really skipped, and `Path.copy` refuses a source that cannot seek instead of writing an empty file.
+- `hashCombine` mixes the bit pattern of a negative accumulator (logical shift); `Path::from("..").extension()` is empty; `findFirstOf3` no longer matches past the end of the string; `Socket.connectWithin` spends one deadline across the name lookup and every address instead of one per address.
 - The editor no longer offers declaration words, exception classes or compiler-internal names inside a function body, and offers nothing while a new name is being typed after `var`, `let`, `const`, `fn`, `class` and the other declaring words.
 - A `${…}` hole in a string ends at the `}` that closes it: a `}` inside a nested
   string or character literal, or one closing a brace opened in the hole, no longer

@@ -59,8 +59,13 @@ pub(super) fn prime() {
     }
     let mut data = [0u8; ffi::WSADATA_BYTES];
     // SAFETY: `data` is larger than any `WSADATA` and outlives the call.
-    unsafe { ffi::WSAStartup(ffi::WINSOCK_VERSION, data.as_mut_ptr()) };
-    WINSOCK_READY.store(true, Ordering::Release);
+    let started = unsafe { ffi::WSAStartup(ffi::WINSOCK_VERSION, data.as_mut_ptr()) };
+    // A refused startup leaves the flag down, so the next call tries again and
+    // the failure surfaces as the socket call's own error, not as a flag that
+    // claims Winsock is up.
+    if started == 0 {
+        WINSOCK_READY.store(true, Ordering::Release);
+    }
 }
 
 /// The last Winsock error on this thread.

@@ -1,0 +1,13 @@
+// EXPECTED_EXIT: 0
+// The parent-directory name `..` is not a file name with an empty extension:
+// it carries no extension at all, and stripping one leaves the path alone.
+use std::io::path::Path;
+
+fn main() : i32 {
+    if (!Path::from("..").extension().equals("")) { return 1; }
+    if (!Path::from("a/..").extension().equals("")) { return 2; }
+    if (!Path::from("a/..").stripExtension().toString().equals("a/..")) { return 3; }
+    if (!Path::from("a/b.txt").extension().equals(".txt")) { return 4; }
+    if (!Path::from("a/.hidden").extension().equals("")) { return 5; }
+    return 0;
+}

@@ -1,0 +1,50 @@
+// EXPECTED_EXIT: 0
+// A write stream refuses the read-only open mode (its writes could only be
+// dropped), and `skip` past the end answers the bytes that were really
+// skipped, not the count asked for.
+//
+// exit codes:
+//   1 — a write stream opened read-only was accepted
+//   2 — skip past the end reported more than what was left
+//   3 — skip inside the file reported the wrong count
+//   4 — the stream did not sit at the end after the skip
+use std::io::File;
+use std::io::FileInputStream;
+use std::io::FileOutputStream;
+use std::io::FileOpenMode;
+
+const PAYLOAD_BYTES : i64 = 10;
+const SKIP_INSIDE : i64 = 4;
+const SKIP_PAST_END : i64 = 1000;
+
+fn main() : i32 ! IOException, FileNotFoundException {
+    let path : string = "axle_sample_file_stream_edges.tmp";
+
+    let out : FileOutputStream = new FileOutputStream(path, FileOpenMode::WRITE);
+    out.writeBytes(new i8[PAYLOAD_BYTES], 0, PAYLOAD_BYTES);
+    out.close();
+
+    var refused : bool = false;
+    try {
+        let bad : FileOutputStream = new FileOutputStream(path, FileOpenMode::READ);
+        bad.close();
+    } catch e : IOException {
+        refused = true;
+    }
+    if (!refused) { return 1; }
+
+    let verdict : i32 = checkSkips(path);
+    new File(path).delete();
+    return verdict;
+}
+
+// Closes the reader on its own scope exit, so the file is released before
+// the caller deletes it.
+fn checkSkips(path : string) : i32 ! IOException, FileNotFoundException {
+    let reader : FileInputStream = new FileInputStream(path);
+    defer reader.close();
+    if (reader.skip(SKIP_INSIDE) != SKIP_INSIDE) { return 3; }
+    if (reader.skip(SKIP_PAST_END) != PAYLOAD_BYTES - SKIP_INSIDE) { return 2; }
+    if (reader.available() != 0) { return 4; }
+    return 0;
+}

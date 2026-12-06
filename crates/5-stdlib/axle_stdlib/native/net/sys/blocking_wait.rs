@@ -26,7 +26,8 @@
 //! before the write began. The owner's deadline is counted here, because a
 //! readiness wait does not honour the one set on the socket.
 
-use std::time::{Duration, Instant};
+use core::time::Duration;
+use std::time::Instant;
 
 use super::sock_shared::Lease;
 use super::{millis_of, recv_raw, send_raw, sys, SysError, SysResult, POLL_SLICE_MILLIS};

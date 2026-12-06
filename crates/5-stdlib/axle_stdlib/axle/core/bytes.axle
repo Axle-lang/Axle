@@ -194,7 +194,12 @@ fn findFirstOf3(
     targetB : i32,
     targetC : i32
 ) : i64 {
-    for (pos of start..end) {
+    // Clamped like `findByte`; the not-found answer stays the caller's `end`.
+    var lower : i64 = start;
+    if (lower < 0) { lower = 0; }
+    var upper : i64 = end;
+    if (upper > s.byteLength) { upper = s.byteLength; }
+    for (pos of lower..upper) {
         let byte : i32 = s.byteAt(pos) & 0xFF;
         if (byte == targetA || byte == targetB || byte == targetC) {
             return pos;

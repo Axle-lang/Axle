@@ -42,7 +42,7 @@ Bit-level arithmetic over raw patterns. The counts, the byte swaps and the 64-bi
 | `isPowerOfTwo32` / `nextPowerOfTwo32` | `(i32) : bool` / `(i32) : i32` |
 | `isPowerOfTwo64` / `nextPowerOfTwo64` | `(i64) : bool` / `(i64) : i64` |
 
-**Conventions.** `leadingZerosN(0)` and `trailingZerosN(0)` are `N`. Rotates take `n` modulo the width. `nextPowerOfTwo*(x)` for `x <= 1` is `1`, and it saturates at the largest power of two the type holds (2^30 for `i32`, 2^62 for `i64`) instead of shifting into the sign bit.
+**Conventions.** `leadingZerosN(0)` and `trailingZerosN(0)` are `N`. Rotates take `n` modulo the width. `nextPowerOfTwo*(x)` for `x <= 1` is `1`, and it saturates at the largest power of two the type holds (2^30 for `i32`, 2^62 for `i64`) instead of shifting into the sign bit, so above that bound the result is *below* `x`: a caller that sizes a buffer from it checks the bound first.
 
 ## `std/core/bytes`
 
@@ -116,7 +116,7 @@ An immutable pair. `first` and `second` are set once at construction.
 
 ### `class Optional<T>`
 
-A value or an absence. The `map`, `filter` and `ifPresent` methods take a function argument, which is deferred (see Limits).
+A value or an absence. The `map`, `filter` and `ifPresent` methods take a function argument and are not provided yet (see Limits).
 
 | Field | Type | Notes |
 |---|---|---|

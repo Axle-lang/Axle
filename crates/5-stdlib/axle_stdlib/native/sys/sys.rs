@@ -163,7 +163,7 @@ mod os_version {
 
 #[cfg(windows)]
 mod os_version {
-    use std::os::raw::c_void;
+    use core::ffi::c_void;
 
     /// What this module answers when the kernel will not say.
     ///

@@ -31,7 +31,7 @@
 #![allow(clippy::not_unsafe_ptr_arg_deref)]
 
 use core::fmt;
-use std::sync::atomic::{AtomicBool, Ordering};
+use core::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use axle_common::lang::exception_name as exception_class_name;

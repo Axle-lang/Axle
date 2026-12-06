@@ -6,9 +6,9 @@
 //! list on drop, so an error path that returns early between two of these
 //! calls leaves nothing open behind it.
 
+use core::ffi::{c_char, c_int, CStr};
 use core::mem::MaybeUninit;
-use std::ffi::{CStr, CString};
-use std::os::raw::{c_char, c_int};
+use std::ffi::CString;
 
 use super::{errno, SpawnRefusal};
 

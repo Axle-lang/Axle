@@ -79,13 +79,10 @@ impl Xoshiro256 {
 
 /// The process-wide generator, empty until the first draw seeds it.
 ///
-/// `Mutex<Option<_>>` rather than a lazily-initialised cell: the runtime's
-/// mutex is `const`-constructible, so the `static` needs no first-use gate at
-/// all, and the one lock that already guards the state against concurrent
-/// draws also serialises the seeding. A `OnceLock` here would be a second
-/// synchronisation primitive layered over the first — and one whose
-/// initialisation path is an undefined `std` symbol in the object every
-/// compiled program links.
+/// `Mutex<Option<_>>` rather than a `OnceLock`: the runtime mutex is
+/// `const`-constructible, and the lock that guards draws also serialises the
+/// seeding. A `OnceLock` would add a second primitive whose initialisation
+/// pulls an undefined `std` symbol into every compiled program.
 static GLOBAL: Mutex<Option<Xoshiro256>> = Mutex::new(None);
 
 /// The next 64 bits from the shared generator, seeding it from OS entropy on

@@ -81,10 +81,7 @@ fn __axle_stdlib_dns_dnsResolveAsync(host: AxleString, _err: *mut AxleException)
     register_offload(
         move || match timeout::resolve_host_with_timeout(&host, deadline) {
             Ok(addrs) => {
-                let first = addrs
-                    .first()
-                    .map(|a| a.ip.to_string())
-                    .unwrap_or_else(String::new);
+                let first = addrs.first().map(|a| a.ip.to_string()).unwrap_or_default();
                 // `ok_string`: an expired `.timeout(ms)` cancels rather than
                 // awaits, so the outcome must know how to free its buffer.
                 OffloadOutcome::ok_string(AxleString::from_rust(first).into_raw_i64())

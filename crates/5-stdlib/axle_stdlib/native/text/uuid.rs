@@ -13,8 +13,6 @@ use axle_stdlib_macros::axle_native;
 /// The bytes of one v4 UUID, version and variant stamped.
 fn random_bytes_16() -> [u8; 16] {
     let mut bytes = [0u8; 16];
-    // Two clock-seeded SplitMix64 draws are the fallback only: two processes
-    // started in one millisecond would otherwise share a whole sequence.
     if getrandom::fill(&mut bytes).is_err() {
         bytes = clock_seeded_bytes_16();
     }
@@ -24,6 +22,9 @@ fn random_bytes_16() -> [u8; 16] {
     bytes
 }
 
+/// Two clock-seeded SplitMix64 draws, the fallback when the OS entropy source
+/// refuses: two processes started in one millisecond would otherwise share a
+/// whole sequence.
 fn clock_seeded_bytes_16() -> [u8; 16] {
     let mut bytes = [0u8; 16];
     bytes[..8].copy_from_slice(&clock_seeded_u64().to_le_bytes());

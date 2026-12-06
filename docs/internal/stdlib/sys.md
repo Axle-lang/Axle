@@ -127,11 +127,9 @@ parent that has exited leaves its number to somebody else.
 
 The two that stay native, and why:
 
-* **`setEnv` / `unsetEnv`** are declared `: void` with no `throws` clause,
-  and their contract is to *refuse* — not fail — once a thread exists. An
-  Axle body cannot raise without declaring it, and declaring it would change
-  the signature of a function the sample corpus calls bare. The refusal
-  itself is the runtime's (`axle_runtime::process_env` owns the
+* **`setEnv` / `unsetEnv`** are declared `: void ! IllegalStateException`,
+  and their contract is to *refuse* — not fail — once a thread exists. The
+  refusal itself is the runtime's (`axle_runtime::process_env` owns the
   single-threaded window); the native only reports it — as an
   `IllegalStateException` naming the rule a caller can satisfy — so there is
   one latch and not two.
@@ -292,7 +290,7 @@ The five directory lookups are **total** and answer `""` when the host names no
 convention: a caller has no better default to offer than the convention itself.
 A variable set to the *empty* string counts as unset throughout — it names no
 directory, so it must not shadow the fallback behind it — and a value is read
-through `std/process::getEnv`, which grows its buffer up to
+through `std/sys/process::getEnv`, which grows its buffer up to
 `ENV_VALUE_MAX_BYTES`; past that the value reads as unset rather than cut,
 because a cut path names a different directory.
 

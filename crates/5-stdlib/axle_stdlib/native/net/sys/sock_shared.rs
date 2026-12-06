@@ -20,7 +20,7 @@
 //! a `send`, so a concurrent open that reuses the number cannot have a stranger
 //! read or write its socket.
 
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 
 use axle_runtime::coro::RawSocketHandle;

@@ -1,0 +1,20 @@
+// EXPECTED_EXIT: 0
+// findFirstOf3 clamps its window to the string like findByte does: a read past
+// the end answers -1, which masks to 255, so a search for 255 must not match
+// there. The not-found answer is still the caller's `end`.
+use std::core::bytes::findFirstOf3;
+
+const PAST_THE_END : i64 = 10;
+const MASKED_SENTINEL : i32 = 255;
+const UNUSED_TARGET : i32 = -1;
+
+fn main() : i32 {
+    let s : string = "abc";
+    if (findFirstOf3(s, 0, PAST_THE_END, MASKED_SENTINEL, UNUSED_TARGET, UNUSED_TARGET) != PAST_THE_END) {
+        return 1;
+    }
+    if (findFirstOf3(s, 0, 3, 99, UNUSED_TARGET, UNUSED_TARGET) != 2) { return 2; }
+    if (findFirstOf3(s, -4, 3, 97, 98, UNUSED_TARGET) != 0) { return 3; }
+    if (findFirstOf3(s, 0, 3, 120, UNUSED_TARGET, UNUSED_TARGET) != 3) { return 4; }
+    return 0;
+}

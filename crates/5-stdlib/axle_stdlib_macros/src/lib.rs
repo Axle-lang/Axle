@@ -19,17 +19,16 @@ use syn::Visibility;
 
 mod error;
 mod export_attribute;
-use error::{compile_error, ERR_ASYNC, ERR_DUP_EXPORT, ERR_EXPLICIT_ABI};
-use export_attribute::is_export_attribute;
+mod refusal;
+use refusal::first_refusal;
 
 /// Mark a Rust function as an Axle stdlib FFI export.
 ///
 /// Expands `#[axle_native] fn foo(x: i32) -> i64 { … }` into
 /// `#[no_mangle] pub extern "C" fn foo(x: i32) -> i64 { … }`.
 ///
-/// Preserves the original visibility modifier when one is present
-/// (the `pub` on `extern "C"` is additive — `pub` functions stay
-/// `pub`, `pub(crate)` / private functions are promoted to `pub`).
+/// Always emits `pub`, whatever the declared visibility: the symbol must
+/// reach the static archive, so a `pub(crate)` or private shim is promoted.
 ///
 /// The macro does **not** mangle the function name — the caller
 /// must follow the convention
@@ -46,18 +45,10 @@ pub fn axle_native(_attr: TokenStream, item: TokenStream) -> TokenStream {
         Err(e) => return e.to_compile_error().into(),
     };
 
-    // The macro emits `#[no_mangle] pub extern "C" <sig>`. Reject inputs
-    // where that expansion would be invalid or duplicated, with a pointed
-    // error rather than a confusing downstream failure on the synthesised
-    // tokens.
-    if let Some(async_tok) = func.sig.asyncness {
-        return compile_error(async_tok, ERR_ASYNC);
-    }
-    if let Some(abi) = &func.sig.abi {
-        return compile_error(abi, ERR_EXPLICIT_ABI);
-    }
-    if let Some(attr) = func.attrs.iter().find(|a| is_export_attribute(a)) {
-        return compile_error(attr, ERR_DUP_EXPORT);
+    // The expansion is `#[no_mangle] pub extern "C" <sig>`: shapes it would
+    // turn invalid are refused on their own tokens, not on synthesised ones.
+    if let Some(refusal) = first_refusal(&func) {
+        return refusal.to_compile_error().into();
     }
 
     // Strip any pre-existing visibility — we always emit `pub` so the

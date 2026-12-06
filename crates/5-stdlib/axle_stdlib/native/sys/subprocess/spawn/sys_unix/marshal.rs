@@ -6,9 +6,9 @@
 //! alive across the spawn — the pointer arrays built from them borrow, so
 //! dropping the owners before the call would hand the OS freed memory.
 
+use core::ffi::c_char;
 use core::slice;
 use std::ffi::CString;
-use std::os::raw::c_char;
 
 use super::SpawnRefusal;
 
@@ -68,6 +68,14 @@ pub(super) fn merged_env(
     if overrides.is_empty() {
         return Ok(None);
     }
+    // `NAME=value` is split at the first `=`, so a name that holds one would
+    // be read back as a different name with a different value.
+    if overrides
+        .iter()
+        .any(|(key, _)| key.is_empty() || key.as_bytes().contains(&b'='))
+    {
+        return Err(SpawnRefusal::Unrepresentable("an environment name"));
+    }
     let mut out: Vec<CString> = Vec::new();
     for_each_parent_entry(|entry| {
         let name_len = entry.iter().position(|&b| b == b'=').unwrap_or(entry.len());
@@ -107,4 +115,35 @@ pub(super) fn argv_strings(command: &str, args: &[String]) -> Result<Vec<CString
         );
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_merged_env_name_with_equals_sign_is_refused() {
+        let overrides = [("A=B".to_string(), "x".to_string())];
+        assert!(matches!(
+            merged_env(&overrides),
+            Err(SpawnRefusal::Unrepresentable(_))
+        ));
+    }
+
+    #[test]
+    fn test_merged_env_empty_name_is_refused() {
+        let overrides = [(String::new(), "x".to_string())];
+        assert!(merged_env(&overrides).is_err());
+    }
+
+    #[test]
+    fn test_merged_env_plain_override_is_layered_on_the_table() {
+        let overrides = [("AXLE_MERGED_ENV_PROBE".to_string(), "x".to_string())];
+        let merged = merged_env(&overrides)
+            .expect("a plain name is representable")
+            .expect("an override asks for a copy of the table");
+        assert!(merged
+            .iter()
+            .any(|entry| entry.as_bytes() == b"AXLE_MERGED_ENV_PROBE=x"));
+    }
 }

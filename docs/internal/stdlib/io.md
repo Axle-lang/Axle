@@ -134,11 +134,21 @@ a directory being no file. Whether the thing at the path can be *read* is
 | `static fromFile(file)` | `(File) : FileOutputStream` (truncate) | `IOException` |
 | `write` / `writeBytes` / `flush` / `close` | (the `OutputStream` contract) | `IOException` |
 
+`write` raises when the byte was not accepted. `flush` and `close` (and the
+same two on `BufferedWriter` and `PrintWriter`) raise when the buffered bytes
+could not be written or the descriptor could not be closed; `close` releases the
+handle first, so a failed flush leaves nothing open. The `drop` that runs when an
+object dies still open has no caller to tell and ignores both. `FileInputStream.skip`
+answers the bytes actually skipped, never past the end, and `available` answers 0 on
+a descriptor that cannot seek.
+
 ## `enum FileOpenMode as i32`
 
 `READ = 0`, `WRITE = 1`, `APPEND = 2`. The write-open mode for
 `FileOutputStream` (`File.openWrite` passes `WRITE`, `File.openAppend`
-passes `APPEND`). `use std::io::FileOpenMode` resolves it in user code.
+passes `APPEND`). `FileOutputStream` refuses `READ` with an `IOException`: a
+read-only descriptor could only drop every write. `use std::io::FileOpenMode`
+resolves it in user code.
 
 ## `class ByteArrayInputStream : InputStream`
 
