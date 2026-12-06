@@ -99,6 +99,7 @@
 | `§861` | Two modules of the same crate cannot declare the same type name | 🟢 | Project, CLI, modules and entry point |
 | `§19` | Multi-crate / workspaces — follow-ups | — | Project, CLI, modules and entry point |
 | `§24` | No CLI spelling to switch off a feature | — | Project, CLI, modules and entry point |
+| `§1076` | No shared-library output: an Axle library cannot be loaded by a host that loads DLLs (Node addon, Python `ctypes`, a plugin host) | 🟡 | Project, CLI, modules and entry point |
 | `§232` | Unified annotation engine (`axle_attr`) — design not built, never taken up | — | Project, CLI, modules and entry point |
 | `§8` | SIMD — follow-ups | — | SIMD |
 | `§847` | A string keeps an unknown escape as is, and `${` cannot be written literally | 🟢 | Language surface — types, syntax, ergonomics |
@@ -3407,6 +3408,24 @@ migrated annotation.
 **Size**: L.
 **Severity**: low (design debt; the four annotations work).
 **Depends on**: §292–§302 (surface ergonomics), §15.5 (syntax coherence).
+
+### §1076 — No shared-library output: an Axle library cannot be loaded by a host that loads DLLs 🟡
+
+Exporting is done (`extern "C"` with a body, `--emit=object`, `--emit=header`: `docs/public/interop/exporting.md`), but the only artefacts are an executable and a relocatable object. There is no `--emit=shared` / `kind = "cdylib"`, so a program that wants to *load* Axle code instead of linking it has nothing to load. The case that surfaced it: `smalt` (a window, 2-D and software-3-D library written in Axle) wants a Node.js package, and the natural shape is a native addon (`.node` is a DLL exporting `napi_register_module_v1`, importing `napi_*` from `node.exe`). Without a shared output the package has to ship a separate executable and talk to it over stdin/stdout (`smalt/nodejs/host`), which costs a process, a copy of every pixel buffer and the loss of in-process calls. The same gap blocks `ctypes` / `dlopen` consumers and plugin hosts.
+
+What a shared output needs, none of it verified:
+- **The link step**: `.dll` on Windows (an import library beside it), `.so` on Linux, from the object plus the four runtime archives (`axle_stdlib`, `axle_runtime`, `axle_tls`, `axle_reactor`), with the exported symbols and nothing else visible.
+- **Runtime initialisation**: the runtime assumes it owns the process (allocator, refcounting, exception state, task scheduler, `axle_simd_init`). Loaded into somebody else's process it needs an explicit init/teardown pair the host calls (or runs from `DllMain` / a constructor), and a statement of what is thread-safe when the host calls in from several threads.
+- **Unload**: what happens to tasks and timers still running when the library is unloaded.
+- **Imports resolved against the host**: an `extern "C" from "node"` block names a module with no import library on Windows (the symbols live in `node.exe`); either a delay-load/`GetProcAddress` idiom (the one smalt's Vulkan loader already uses) or an `@link` form that leaves a symbol unresolved until load.
+
+**Repro**: `axle build lib.axle --emit=shared` is not a spelling; `--emit=object` then a hand-written `link /DLL` has not been tried against the runtime archives.
+**Guard**: to write — a sample that builds a library exporting one function, loads it from a C program with `dlopen` / `LoadLibrary`, calls it twice from two threads, unloads it, and exits clean; plus a leak check on the runtime state.
+**Where**: `crates/6-tools/axle_cli/src/` (the `--emit` selector and the link step), `docs/public/interop/exporting.md` ("Linking it").
+**Docs**: `docs/public/interop/exporting.md`.
+**What blocks**: the runtime-initialisation contract above, not the linker command.
+**Size**: M (link step), L (runtime init and unload).
+**Source**: smalt Node.js package, 2026-12-06.
 
 ---
 
