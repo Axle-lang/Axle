@@ -64,7 +64,9 @@ use context::CompletionContext;
 pub fn items(doc: &Document, pos: Position, snippets: bool) -> Vec<CompletionItem> {
     let offset = position_to_offset(&doc.rope, pos);
     match CompletionContext::detect(&doc.rope, pos) {
-        CompletionContext::InString | CompletionContext::InComment => Vec::new(),
+        CompletionContext::InString
+        | CompletionContext::InComment
+        | CompletionContext::DeclaringName => Vec::new(),
         CompletionContext::AfterDot { receiver_end } => {
             members::member_items(doc, receiver_end, snippets)
         }

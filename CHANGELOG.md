@@ -30,6 +30,7 @@ under **Breaking**.
 
 ### Fixed
 
+- The editor no longer offers declaration words, exception classes or compiler-internal names inside a function body, and offers nothing while a new name is being typed after `var`, `let`, `const`, `fn`, `class` and the other declaring words.
 - A `${…}` hole in a string ends at the `}` that closes it: a `}` inside a nested
   string or character literal, or one closing a brace opened in the hole, no longer
   cuts the hole short.

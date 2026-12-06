@@ -1,244 +1,246 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- Generated from editors/vscode/themes/axle-dark-color-theme.json: the same palette as the VS Code extension. -->
+<!-- Generated from the palette of editors/vscode/themes: the same colours as the VS Code extension. -->
 <list>
   <option name="AXLE_SEM_TYPE">
     <value>
-      <option name="FOREGROUND" value="4EC9B0"/>
+      <option name="FOREGROUND" value="56B6C2"/>
     </value>
   </option>
   <option name="AXLE_SEM_CLASS">
     <value>
-      <option name="FOREGROUND" value="4EC9B0"/>
+      <option name="FOREGROUND" value="56B6C2"/>
     </value>
   </option>
   <option name="AXLE_SEM_STRUCT">
     <value>
-      <option name="FOREGROUND" value="4EC9B0"/>
+      <option name="FOREGROUND" value="56B6C2"/>
     </value>
   </option>
   <option name="AXLE_SEM_ENUM">
     <value>
-      <option name="FOREGROUND" value="4EC9B0"/>
+      <option name="FOREGROUND" value="56B6C2"/>
     </value>
   </option>
   <option name="AXLE_SEM_NAMESPACE">
     <value>
-      <option name="FOREGROUND" value="4EC9B0"/>
+      <option name="FOREGROUND" value="56B6C2"/>
     </value>
   </option>
   <option name="AXLE_SEM_BUILTIN_TYPE">
     <value>
-      <option name="FOREGROUND" value="4EC9B0"/>
+      <option name="FOREGROUND" value="CC7832"/>
     </value>
   </option>
   <option name="AXLE_PRIMITIVE_TYPE">
     <value>
-      <option name="FOREGROUND" value="4EC9B0"/>
+      <option name="FOREGROUND" value="CC7832"/>
     </value>
   </option>
   <option name="AXLE_SEM_INTERFACE">
     <value>
-      <option name="FOREGROUND" value="4EC9B0"/>
+      <option name="FOREGROUND" value="56B6C2"/>
       <option name="FONT_TYPE" value="2"/>
     </value>
   </option>
   <option name="AXLE_SEM_TYPE_PARAMETER">
     <value>
-      <option name="FOREGROUND" value="4EC9B0"/>
+      <option name="FOREGROUND" value="56B6C2"/>
       <option name="FONT_TYPE" value="2"/>
     </value>
   </option>
   <option name="AXLE_SEM_CLASS_ABSTRACT">
     <value>
-      <option name="FOREGROUND" value="4EC9B0"/>
+      <option name="FOREGROUND" value="56B6C2"/>
       <option name="FONT_TYPE" value="2"/>
     </value>
   </option>
   <option name="AXLE_SEM_FUNCTION">
     <value>
-      <option name="FOREGROUND" value="DCDCAA"/>
+      <option name="FOREGROUND" value="FFC66D"/>
     </value>
   </option>
   <option name="AXLE_SEM_FUNCTION_STATIC">
     <value>
-      <option name="FOREGROUND" value="DCDCAA"/>
+      <option name="FOREGROUND" value="FFC66D"/>
     </value>
   </option>
   <option name="AXLE_SEM_METHOD">
     <value>
-      <option name="FOREGROUND" value="DCDCAA"/>
+      <option name="FOREGROUND" value="FFC66D"/>
     </value>
   </option>
   <option name="AXLE_SEM_METHOD_ABSTRACT">
     <value>
-      <option name="FOREGROUND" value="DCDCAA"/>
+      <option name="FOREGROUND" value="FFC66D"/>
       <option name="FONT_TYPE" value="2"/>
     </value>
   </option>
   <option name="AXLE_SEM_VARIABLE">
     <value>
-      <option name="FOREGROUND" value="9CDCFE"/>
+      <option name="FOREGROUND" value="A9B7C6"/>
     </value>
   </option>
   <option name="AXLE_SEM_PARAMETER">
     <value>
-      <option name="FOREGROUND" value="9CDCFE"/>
+      <option name="FOREGROUND" value="A9B7C6"/>
     </value>
   </option>
   <option name="AXLE_SEM_PROPERTY">
     <value>
-      <option name="FOREGROUND" value="9CDCFE"/>
+      <option name="FOREGROUND" value="9876AA"/>
     </value>
   </option>
   <option name="AXLE_SEM_VARIABLE_MUTABLE">
     <value>
-      <option name="FOREGROUND" value="9CDCFE"/>
-      <option name="EFFECT_COLOR" value="9CDCFE"/>
+      <option name="FOREGROUND" value="A9B7C6"/>
+      <option name="EFFECT_COLOR" value="A9B7C6"/>
       <option name="EFFECT_TYPE" value="1"/>
     </value>
   </option>
   <option name="AXLE_SEM_PARAMETER_MUTABLE">
     <value>
-      <option name="FOREGROUND" value="9CDCFE"/>
-      <option name="EFFECT_COLOR" value="9CDCFE"/>
+      <option name="FOREGROUND" value="A9B7C6"/>
+      <option name="EFFECT_COLOR" value="A9B7C6"/>
       <option name="EFFECT_TYPE" value="1"/>
     </value>
   </option>
   <option name="AXLE_SEM_PROPERTY_MUTABLE">
     <value>
-      <option name="FOREGROUND" value="9CDCFE"/>
-      <option name="EFFECT_COLOR" value="9CDCFE"/>
+      <option name="FOREGROUND" value="9876AA"/>
+      <option name="EFFECT_COLOR" value="9876AA"/>
       <option name="EFFECT_TYPE" value="1"/>
     </value>
   </option>
   <option name="AXLE_SEM_CONSTANT">
     <value>
-      <option name="FOREGROUND" value="4FC1FF"/>
+      <option name="FOREGROUND" value="9876AA"/>
+      <option name="FONT_TYPE" value="2"/>
     </value>
   </option>
   <option name="AXLE_SEM_ENUM_MEMBER">
     <value>
-      <option name="FOREGROUND" value="4FC1FF"/>
+      <option name="FOREGROUND" value="9876AA"/>
+      <option name="FONT_TYPE" value="2"/>
     </value>
   </option>
   <option name="AXLE_SEM_KEYWORD">
     <value>
-      <option name="FOREGROUND" value="569CD6"/>
+      <option name="FOREGROUND" value="CC7832"/>
     </value>
   </option>
   <option name="AXLE_SEM_SELF_KEYWORD">
     <value>
-      <option name="FOREGROUND" value="569CD6"/>
+      <option name="FOREGROUND" value="CC7832"/>
     </value>
   </option>
   <option name="AXLE_SEM_BOOLEAN">
     <value>
-      <option name="FOREGROUND" value="569CD6"/>
+      <option name="FOREGROUND" value="CC7832"/>
     </value>
   </option>
   <option name="AXLE_SEM_NULL_LITERAL">
     <value>
-      <option name="FOREGROUND" value="569CD6"/>
+      <option name="FOREGROUND" value="CC7832"/>
     </value>
   </option>
   <option name="AXLE_KEYWORD">
     <value>
-      <option name="FOREGROUND" value="569CD6"/>
+      <option name="FOREGROUND" value="CC7832"/>
     </value>
   </option>
   <option name="AXLE_CONSTANT">
     <value>
-      <option name="FOREGROUND" value="569CD6"/>
+      <option name="FOREGROUND" value="CC7832"/>
     </value>
   </option>
   <option name="AXLE_SEM_CONTROL_FLOW">
     <value>
-      <option name="FOREGROUND" value="C586C0"/>
+      <option name="FOREGROUND" value="CC7832"/>
     </value>
   </option>
   <option name="AXLE_SEM_UNSAFE">
     <value>
-      <option name="FOREGROUND" value="D19A66"/>
+      <option name="FOREGROUND" value="D95F5B"/>
     </value>
   </option>
   <option name="AXLE_SEM_DECORATOR">
     <value>
-      <option name="FOREGROUND" value="D7BA7D"/>
+      <option name="FOREGROUND" value="BBB529"/>
     </value>
   </option>
   <option name="AXLE_ANNOTATION">
     <value>
-      <option name="FOREGROUND" value="D7BA7D"/>
+      <option name="FOREGROUND" value="BBB529"/>
     </value>
   </option>
   <option name="AXLE_SEM_STRING">
     <value>
-      <option name="FOREGROUND" value="CE9178"/>
+      <option name="FOREGROUND" value="6A8759"/>
     </value>
   </option>
   <option name="AXLE_STRING">
     <value>
-      <option name="FOREGROUND" value="CE9178"/>
+      <option name="FOREGROUND" value="6A8759"/>
     </value>
   </option>
   <option name="AXLE_SEM_NUMBER">
     <value>
-      <option name="FOREGROUND" value="B5CEA8"/>
+      <option name="FOREGROUND" value="6897BB"/>
     </value>
   </option>
   <option name="AXLE_NUMBER">
     <value>
-      <option name="FOREGROUND" value="B5CEA8"/>
+      <option name="FOREGROUND" value="6897BB"/>
     </value>
   </option>
   <option name="AXLE_LINE_COMMENT">
     <value>
-      <option name="FOREGROUND" value="6A9955"/>
+      <option name="FOREGROUND" value="7A7E85"/>
     </value>
   </option>
   <option name="AXLE_BLOCK_COMMENT">
     <value>
-      <option name="FOREGROUND" value="6A9955"/>
+      <option name="FOREGROUND" value="7A7E85"/>
     </value>
   </option>
   <option name="AXLE_DOC_COMMENT">
     <value>
-      <option name="FOREGROUND" value="7CA668"/>
+      <option name="FOREGROUND" value="629755"/>
     </value>
   </option>
   <option name="AXLE_OPERATOR">
     <value>
-      <option name="FOREGROUND" value="D4D4D4"/>
+      <option name="FOREGROUND" value="A9B7C6"/>
     </value>
   </option>
   <option name="AXLE_PAREN">
     <value>
-      <option name="FOREGROUND" value="D4D4D4"/>
+      <option name="FOREGROUND" value="A9B7C6"/>
     </value>
   </option>
   <option name="AXLE_BRACE">
     <value>
-      <option name="FOREGROUND" value="D4D4D4"/>
+      <option name="FOREGROUND" value="A9B7C6"/>
     </value>
   </option>
   <option name="AXLE_BRACKET">
     <value>
-      <option name="FOREGROUND" value="D4D4D4"/>
+      <option name="FOREGROUND" value="A9B7C6"/>
     </value>
   </option>
   <option name="AXLE_COMMA">
     <value>
-      <option name="FOREGROUND" value="D4D4D4"/>
+      <option name="FOREGROUND" value="A9B7C6"/>
     </value>
   </option>
   <option name="AXLE_SEMICOLON">
     <value>
-      <option name="FOREGROUND" value="D4D4D4"/>
+      <option name="FOREGROUND" value="A9B7C6"/>
     </value>
   </option>
   <option name="AXLE_DOT">
     <value>
-      <option name="FOREGROUND" value="D4D4D4"/>
+      <option name="FOREGROUND" value="A9B7C6"/>
     </value>
   </option>
 </list>

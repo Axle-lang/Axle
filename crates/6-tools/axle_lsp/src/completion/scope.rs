@@ -102,9 +102,10 @@ pub(super) fn bare_items(
 
     // 1. In-scope locals + parameters first — the most relevant items
     //    at any cursor. Needs current (offset-matching) analysis.
+    let mut inside_body = false;
     if let (Some((analysis, source_id)), Some(off)) = (doc.current_analysis_with_source(), offset) {
         let trust = ExtentTrust::of(doc, AnalysisOrigin::Current);
-        append_scope_symbols(&mut out, &analysis.hir, source_id, off, trust);
+        inside_body = append_scope_symbols(&mut out, &analysis.hir, source_id, off, trust);
     }
 
     // 2. User-declared functions / types. Falls back to the last good
@@ -114,7 +115,15 @@ pub(super) fn bare_items(
     }
 
     // 3. Keywords + snippets — fuzzy-filtered by the editor on label.
+    let snippet_items = snippets::items(inside_body);
     for k in axle_lexer::KEYWORDS {
+        // A snippet of the same name already offers the construct; and a
+        // function body starts no declaration.
+        let starts_declaration = inside_body && DECLARATION_KEYWORDS.contains(k);
+        let has_snippet = snippet_items.iter().any(|s| s.label == *k);
+        if starts_declaration || has_snippet {
+            continue;
+        }
         out.push(ranked(
             CompletionItem {
                 label: (*k).into(),
@@ -124,7 +133,7 @@ pub(super) fn bare_items(
             CompletionRank::Keyword,
         ));
     }
-    out.extend(snippets::items());
+    out.extend(snippet_items);
 
     // 4. Stdlib surface — every top-level export, lowest priority.
     //    A function / class / type that isn't auto-visible and isn't
@@ -132,8 +141,28 @@ pub(super) fn bare_items(
     //    completes the name and inserts the `use`.
     ImportCtx::of(doc).append_stdlib_prelude(&mut out, snippets);
 
+    // A compiler-internal name is never something to type, whichever surface
+    // (user, stdlib function, class or type) it came from.
+    out.retain(|item| !naming::is_internal(&item.label));
     dedup_by_label(out)
 }
+
+/// Keywords that open a declaration, which no statement of a function body can
+/// begin with.
+const DECLARATION_KEYWORDS: [&str; 12] = [
+    "fn",
+    "class",
+    "struct",
+    "trait",
+    "enum",
+    "type",
+    "exception",
+    "pub",
+    "extern",
+    "constructor",
+    "use",
+    "static",
+];
 
 /// Context for completion-driven auto-import: where a `use` line goes
 /// and what's already in scope. Built once per completion request.
@@ -210,7 +239,7 @@ impl ImportCtx {
                 }
                 // Skip mangled class methods (`Class.method`); they only
                 // show up via `.` completion on a receiver.
-                if f.name.contains(naming::LLVM_SEP) {
+                if f.name.contains(naming::LLVM_SEP) || naming::is_internal(&f.name) {
                     continue;
                 }
                 // The export carries param types but no names; tab-stops are
@@ -254,6 +283,10 @@ impl ImportCtx {
                 ));
             }
             for c in &module.hir.classes {
+                // An exception is thrown or caught, never named as a statement.
+                if c.is_exception {
+                    continue;
+                }
                 out.push(ranked(
                     self.stdlib_type_item(
                         &module.path,
@@ -280,17 +313,18 @@ fn stdlib_detail(kind: &str, module_path: &str, auto_import: bool) -> String {
 }
 
 /// Append the parameters and the already-declared locals of the
-/// function enclosing `offset`. Locals after the cursor are omitted —
-/// they aren't in scope yet at the point of completion.
+/// function enclosing `offset`, and say whether the cursor sits inside that
+/// function's body. Locals after the cursor are omitted — they aren't in
+/// scope yet at the point of completion.
 fn append_scope_symbols(
     out: &mut Vec<CompletionItem>,
     hir: &HirProgram,
     source_id: SourceId,
     offset: u32,
     trust: ExtentTrust,
-) {
+) -> bool {
     let Some(func) = trust.function_at(hir, source_id, offset) else {
-        return;
+        return false;
     };
     for p in &func.params {
         if p.name == naming::SELF_PARAM_NAME {
@@ -321,6 +355,8 @@ fn append_scope_symbols(
             ));
         }
     }
+    let body = func.body.span;
+    body.source() == source_id && body.start() < offset && offset <= body.end()
 }
 
 fn append_user_symbols(out: &mut Vec<CompletionItem>, hir: &HirProgram, snippets: bool) {
@@ -343,6 +379,10 @@ fn append_user_symbols(out: &mut Vec<CompletionItem>, hir: &HirProgram, snippets
         out.push(ranked(item, CompletionRank::User));
     }
     for (_, def) in &hir.types {
+        // An exception is thrown or caught, never named as a statement.
+        if matches!(def, HirTypeDef::Exception { .. }) {
+            continue;
+        }
         let (label, kind) = type_completion_entry(def);
         out.push(ranked(
             CompletionItem {

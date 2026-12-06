@@ -37,7 +37,25 @@ pub(super) enum CompletionContext {
     InString,
     /// Inside a comment — suppress completion.
     InComment,
+    /// Right after a word that introduces a name (`var`, `let`, `fn`, …): the
+    /// user is inventing an identifier, so nothing existing fits.
+    DeclaringName,
 }
+
+/// Words after which the next identifier is a fresh name being declared. The
+/// declaration words have no `kw` constant; each is a lexer keyword.
+const NAME_INTRODUCERS: [&str; 10] = [
+    kw::VAR,
+    kw::LET,
+    kw::CONST,
+    "fn",
+    "class",
+    "struct",
+    "enum",
+    "trait",
+    "type",
+    "exception",
+];
 
 impl CompletionContext {
     /// What the cursor at `pos` of `rope` sits in, read from the text of its
@@ -132,6 +150,13 @@ impl CompletionContext {
         // are identifiers, not the allocation keyword.
         if trailing_identifier(before_prefix.trim_end()) == kw::NEW {
             return Self::AfterNew;
+        }
+
+        let introducer = trailing_identifier(before_prefix.trim_end());
+        if before_prefix.ends_with(char::is_whitespace)
+            && NAME_INTRODUCERS.contains(&introducer.as_str())
+        {
+            return Self::DeclaringName;
         }
 
         // `: ` (type position) — but not `::` which was handled above.

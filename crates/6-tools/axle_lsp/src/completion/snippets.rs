@@ -186,10 +186,19 @@ const SNIPPETS: &[(&str, &str, &str)] = &[
     ),
 ];
 
-/// Snippet completion items for bare context.
-pub(super) fn items() -> Vec<CompletionItem> {
+/// Snippets that write a declaration. Inside a function body no declaration
+/// may start, so they are left out there.
+const DECLARATION_SNIPPETS: [&str; 14] = [
+    "main", "mainv", "fn", "fnt", "class", "trait", "method", "use", "extern", "externas",
+    "struct", "gfn", "gclass", "enum",
+];
+
+/// Snippet completion items for bare context; `inside_body` hides the ones
+/// that write a declaration.
+pub(super) fn items(inside_body: bool) -> Vec<CompletionItem> {
     SNIPPETS
         .iter()
+        .filter(|(prefix, _, _)| !(inside_body && DECLARATION_SNIPPETS.contains(prefix)))
         .map(|(prefix, body, detail)| {
             ranked(
                 CompletionItem {
