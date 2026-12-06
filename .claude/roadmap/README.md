@@ -612,6 +612,22 @@ The table below says where each id lives today. It is the only place to update w
 | `§1026` | No lint holds the stdout discipline of `axle_lsp` or the identifier-span choice of its handlers | [`tooling.md`](tooling.md) |
 | `§1027` | Ledger ids collide across files, and a heading form defeats lookup by `§` | [`tooling.md`](tooling.md) |
 | `§1028` | `axle_own` reports a `StringBuilder` binding with no release | [`tooling.md`](tooling.md) |
+| `§1029` | A `Matcher` keeps only the id of its `Pattern`, so a released pattern leaves it a dangling handle | [`bugs.md`](bugs.md) |
+| `§1030` | `handles::with` and `with_mut` are safe functions that dereference an arbitrary `i64` | [`bugs.md`](bugs.md) |
+| `§1031` | The `HashMap` key is drawn from the same generator user code can read and reseed | [`bugs.md`](bugs.md) |
+| `§1032` | `Pattern.matches` recompiles the pattern on every call and reads a compile error as `false`; `split` joins by newline | [`bugs.md`](bugs.md) |
+| `§1033` | Two entropy paths and two fallback states in the stdlib natives | [`refactor.md`](refactor.md) |
+| `§1034` | Two natives concatenate two strings | [`refactor.md`](refactor.md) |
+| `§1035` | The native `AtomicI32` / `AtomicI64` / `AtomicBoolean` methods may be reached only as a fallback | [`refactor.md`](refactor.md) |
+| `§1036` | The runtime and the natives still name `std::` for items that `core` or `alloc` hold | [`refactor.md`](refactor.md) |
+| `§1037` | Rust natives that convert to Axle with no blocking feature | [`refactor.md`](refactor.md) |
+| `§1038` | Small hygiene left in the runtime | [`refactor.md`](refactor.md) |
+| `§1039` | No widening multiply (`mulhi`, a 128-bit product) in the language | [`features.md`](features.md) |
+| `§1040` | No primitive that builds a string in place | [`features.md`](features.md) |
+| `§1041` | `extern "C"` cannot import a C-variadic function | [`features.md`](features.md) |
+| `§1042` | No `u16` buffer view for UTF-16 paths | [`features.md`](features.md) |
+| `§1043` | A function cannot be compiled for a chosen CPU feature set | [`features.md`](features.md) |
+| `§1044` | Doc and comment drift on stdlib handles and natives | [`docs.md`](docs.md) |
 
 ## How to add an entry
 

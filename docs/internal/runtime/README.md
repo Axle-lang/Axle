@@ -207,6 +207,7 @@ presence, single-writer, …).
 
 ## See also
 
+- [`migration-to-axle.md`](migration-to-axle.md) — which Rust files convert to Axle, what blocks the rest, and the `std` to `core` reduction
 - [`../memory/`](../memory/) — the model this runtime provides
 - [`../memory/runtime/block-cache.md`](../memory/runtime/block-cache.md) — the recycler behind two of its allocators
 - [`../concurrency/`](../concurrency/) — the two-worlds model `concurrency/` implements

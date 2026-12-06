@@ -3329,3 +3329,71 @@ MISSING FACT: the target surface (which of the four stays a user word) and the s
 **Where**: `crates/3-codegen/axle_codegen/src/hir_codegen/exceptions/` (the `finally` lowering), `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/` (the scope destructor), the arena finalizers in `crates/4-runtime/axle_runtime/src/mem/arena/`.
 **Size**: M
 **Source**: `.claude/audit/reviews/axle-surface-syntax-review-2026-11.md` (X-03, §7.5)
+
+### §1033 — Two entropy paths and two fallback states in the stdlib natives 🟡
+
+`random.rs` (`getrandom`, then a clock-seeded xoshiro) and `uuid.rs` (`getrandom`, then a clock-seeded SplitMix behind its own global `Mutex`) each carry the draw and its weak fallback. One runtime door `entropy_fill(buf) -> bool` with one fallback policy would serve both; the UUID formatting and the xoshiro arithmetic then convert to Axle (§1037).
+
+**Guard**: a test that forces the fallback through the one door and reads the flag.
+**Where**: `crates/5-stdlib/axle_stdlib/native/numeric/random.rs`, `crates/5-stdlib/axle_stdlib/native/text/uuid.rs`.
+**Size**: S
+**Source**: scout hunt of stdlib and runtime natives.
+
+### §1034 — Two natives concatenate two strings 🟢
+
+`__string_concat` (`native/text/text.rs`) and `axle_string_concat_n` (`ffi/marshal/string_concat.rs`, the `+`-chain path) do the same one-allocation join. Pick one door and delete the other; check first which symbol each call form binds.
+
+**Guard**: the concat samples in `tests/samples/compile_pass/stdlib/text/` stay green.
+**Where**: `crates/5-stdlib/axle_stdlib/native/text/text.rs`, `crates/4-runtime/axle_runtime/src/ffi/marshal/string_concat.rs`.
+**Size**: S
+**Source**: scout hunt of stdlib and runtime natives.
+
+### §1035 — The native `AtomicI32` / `AtomicI64` / `AtomicBoolean` methods may be reached only as a fallback 🟢
+
+`hir_analyses::atomic_lowering` and `hir_codegen/ops/atomic.rs` lower the stdlib atomic-cell methods to hardware atomics, while `native/concurrent/atomics.rs` (about 560 lines, boxed handles) still implements the same methods. TO CONFIRM which symbol a call binds at `-O 0` and `-O 2`; if the native is unreachable it goes, with its entries in the symbol tables.
+
+**Guard**: an IR test that the call lowers to `atomicrmw`, then the deletion with the FFI-symbol test green.
+**Where**: `crates/5-stdlib/axle_stdlib/native/concurrent/atomics.rs`, `crates/3-codegen/axle_codegen/src/hir_codegen/ops/atomic.rs`.
+**Size**: M
+**Source**: scout hunt of stdlib and runtime natives.
+
+### §1036 — The runtime and the natives still name `std::` for items that `core` or `alloc` hold 🟡
+
+`core` items (`cell`, `ptr`, `mem`, `alloc::{GlobalAlloc, Layout}`, `ffi::{CStr, c_char}`, `fmt`, `sync::atomic`, `time::Duration`) and `alloc` items (`sync::Arc`, `collections::{BTreeMap, VecDeque}`, `borrow::Cow`, `ffi::CString`) are spelled through `std` in production files. The list per file and the order are in `docs/internal/runtime/migration-to-axle.md`. A mechanical change, one commit per group; it moves no binary floor alone (§757). Two mutex types coexist in the native crate (`std::sync::Mutex` in the subprocess and TLS code, the runtime's `Mutex` elsewhere).
+
+**Guard**: `axle_internal_lint` `std-in-runtime-leaf` stays green; a lint pass for the wider `std::` ban in the runtime is the ratchet (§757, batch 6).
+**Where**: `crates/4-runtime/axle_runtime/src/`, `crates/5-stdlib/axle_stdlib/native/`.
+**Size**: M
+**Source**: scout hunt of stdlib and runtime natives.
+
+### §1037 — Rust natives that convert to Axle with no blocking feature 🟡
+
+| Native | Axle shape | Blocker |
+|---|---|---|
+| `uuid.rs` canonical and hex formatting | `StringBuilder` over 16 bytes with `toHex` | none (the 16 random bytes stay native, §1033) |
+| `random.rs` xoshiro core | `u64` wrapping state class | §592 for the shared generator; the arithmetic converts now |
+| `text.rs` `__txtFormatDecimal`, `__stringRepeat`, `parseBool` | digit loop, doubling copy, comparison | a string build-in-place primitive for the repeat (§1040) |
+| `text.rs` `parseI32/I64/U32/U64` | loop with `!` throws | checked integer arithmetic (§872, §20) |
+| `system/log.rs` filter and line format | Axle module with one native write door | §592 for the level cell |
+
+What the sibling fixers convert is deleted from this table. Stays Rust, with the reason: `parseF64` and `__f64ToString` (correctly rounded, shortest round-trip), the regex engine, `handles.rs`, the context switch and the exception slot (§593).
+
+**Guard**: the existing samples under `tests/samples/compile_pass/stdlib/` for each module; the FFI-symbol test and the stdlib metadata blob stay consistent.
+**Where**: `crates/5-stdlib/axle_stdlib/native/`, `docs/internal/runtime/migration-to-axle.md`.
+**Size**: M
+**Source**: scout hunt of stdlib and runtime natives.
+
+### §1038 — Small hygiene left in the runtime 🟢
+
+- `mem/arena/mod.rs`: the `debug_assert!` bounds read `u16::MAX` where `ARENA_MARK_COUNT_MASK` is the source of truth.
+- `exception/slot.rs`: `axle_has_exception` and `axle_current_exception_class_id` are `unsafe extern "C" fn` yet documented as reading a thread-local only; the `unsafe` claims an obligation that does not exist, and a caller in `native/handles.rs` wraps the call in `unsafe`.
+- `ffi/marshal/mod.rs` and `native/text/regex.rs` carry a module-wide `#![allow(clippy::not_unsafe_ptr_arg_deref)]` that silences the lint that names exactly the helpers taking raw pointers; each wants `unsafe fn` with a `# Safety` section.
+- `ffi/ffi.rs` re-exports two arena entry points "for documentation coherence".
+- `ffi/printf.rs` mixes the printf engine, interpolation and stream writers; split along the existing seam.
+- `profile/registry.rs` leaks one tree per thread for the life of the process (TO CONFIRM it runs only in a profile build).
+- `mem/recycle/shared_cache.rs` `teardown` and `free` say "as on the allocation side" for their SAFETY.
+
+**Guard**: `cargo clippy --workspace --all-targets -- -D warnings` and `axle_internal_lint` after each.
+**Where**: the files above under `crates/4-runtime/axle_runtime/src/` and `crates/5-stdlib/axle_stdlib/native/`.
+**Size**: S
+**Source**: scout hunt of stdlib and runtime natives.

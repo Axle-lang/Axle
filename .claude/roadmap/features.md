@@ -3993,3 +3993,48 @@ MISSING FACT: the decision that the monitor belongs to the object (not to the ha
 **Where**: `crates/3-codegen/axle_codegen/src/hir_codegen/concurrency/` (the `synchronized` lowering), `crates/6-tools/axle_cli/tests/integration/synchronized_monitor_ir.rs` (existing IR test).
 **Size**: S
 **Source**: `.claude/audit/reviews/axle-surface-syntax-review-2026-11.md` (A-05)
+
+### §1039 — No widening multiply (`mulhi`, a 128-bit product) in the language 🟡
+
+The runtime's signed-division magic number (`strength_reduce.rs`) needs the high half of a 64-bit product, and copies `axle_common`'s algorithm only because it must compile as one standalone file. Written in Axle it needs a high-multiply builtin or `u128`. Blocks the conversion of that file (`docs/internal/runtime/migration-to-axle.md`).
+
+**Guard**: a `compile_pass` sample whose result is pinned against known products, and the existing `magic_matches_axle_common` test ported.
+**Where**: `crates/4-runtime/axle_runtime/src/strength_reduce.rs`, the numeric builtins of sema.
+**Size**: M
+**Source**: scout hunt of stdlib and runtime natives.
+
+### §1040 — No primitive that builds a string in place 🟡
+
+A native that fills a string buffer (`__stringRepeat`, decimal formatting, the interpolation engine) has no Axle counterpart that writes into a fresh `AxleString` without a copy; without it a conversion adds copies the native avoids.
+
+**Guard**: `--alloc-stats` and an IR floor on a repeat/format bench before and after.
+**Where**: `crates/5-stdlib/axle_stdlib/axle/text/`, `crates/5-stdlib/axle_stdlib/native/text/text.rs`.
+**Size**: M
+**Source**: scout hunt of stdlib and runtime natives.
+
+### §1041 — `extern "C"` cannot import a C-variadic function 🟡
+
+The printf family (`ffi/printf.rs`) is the one place the runtime calls variadic libc; an Axle replacement needs a variadic `extern` declaration. TO CONFIRM against `docs/public/interop/ffi.md`: no variadic form was found.
+
+**Guard**: a `compile_pass` that calls `snprintf` through the declaration, exit code pinned.
+**Where**: the `extern` parser and `hir_codegen` call lowering.
+**Size**: M
+**Source**: scout hunt of stdlib and runtime natives.
+
+### §1042 — No `u16` buffer view for UTF-16 paths 🟡
+
+The Windows half of the file-system shims (about 1,150 lines, 258 of them the UTF-8 to UTF-16 conversion) builds wide strings. Without a `u16` element type for raw buffers, that code cannot move to Axle FFI.
+
+**Guard**: a `compile_pass` writing and reading a `u16` buffer through `ptr<u16>`.
+**Where**: `crates/4-runtime/axle_runtime/src/ffi/fs_shims/sys_windows/`.
+**Size**: M
+**Source**: scout hunt of stdlib and runtime natives.
+
+### §1043 — A function cannot be compiled for a chosen CPU feature set 🟡
+
+The SIMD kernels (`simd_dispatch/{fma,reduce,vmath}.rs`, about 1,200 lines) pick a kernel per CPU level at run time. Axle's `vec<T,N>` expresses the loops but no per-function `target_feature`, so the multi-version selection cannot be written in Axle. Related: §330 (no multiversioning of auto-vectorised loops).
+
+**Guard**: an IR test that two functions of one program carry different `target-features`.
+**Where**: annotation table, `crates/3-codegen/axle_codegen/src/hir_codegen/optimization/attrs/`.
+**Size**: L
+**Source**: scout hunt of stdlib and runtime natives.

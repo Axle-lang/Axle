@@ -1826,3 +1826,45 @@ class P { pub a : i32[]; pub b : i32[];
 **Where**: ownership of field moves; stdlib.
 **Size**: S
 **Source**: calx `tests/src/scalar/swap_suite.axle`.
+
+### §1029 — A `Matcher` keeps only the id of its `Pattern`, so a released pattern leaves it a dangling handle 🟠
+
+`Pattern.matcher` stores the pattern's handle (an `i64` box address) in the matcher's state and re-resolves it on every `find`; nothing extends the pattern's life, and the Axle `Matcher` class holds no reference to its `Pattern`. A `Pattern` released at its scope exit while a matcher built from it is still used makes the next `find` read a freed box.
+
+> **To reconfirm:** `fn make(s : string) : Matcher { let p : Pattern = new Pattern("a+"); return p.matcher(s); }` then `make("aaa").find()` in `main` exits 0 at `-O 0` (a use-after-free does not have to crash). The release order was read in the code, not observed under a checker.
+
+**Guard**: a `compile_pass` sample with the repro above run under `--alloc-stats`, plus a native test that releases the pattern then calls the matcher; red before the fix. The fix is to give the matcher its own `Arc<Regex>` (the native side) so the pattern's release is independent.
+**Where**: `crates/5-stdlib/axle_stdlib/native/text/regex.rs` (`Pattern_matcher`, `matcher_with`), `crates/5-stdlib/axle_stdlib/axle/text/regex.axle`.
+**Size**: S
+**Source**: scout hunt of stdlib and runtime natives.
+
+### §1030 — `handles::with` and `with_mut` are safe functions that dereference an arbitrary `i64` 🟡
+
+`pub fn with<T, R>(handle: i64, ..)` casts the handle to `*const T` and reads it, with no `unsafe` at any call site; a stale or wrong-typed handle is undefined behaviour reachable from safe Rust. The module header rests the whole model on codegen emitting the receiver-typed symbol, and on `release` running once per sole owner (no generation word, so a double release is a double free).
+
+MISSING FACT: either `unsafe fn` for the family (the build then names every caller) or a typed `Handle<T>` produced only by `register`; and a decision on a per-handle generation word that `with` checks.
+
+**Guard**: the build itself for the `unsafe fn` form; a native test that a released handle is refused if a generation word is chosen.
+**Where**: `crates/5-stdlib/axle_stdlib/native/handles.rs` (`with`, `with_mut`, `release`).
+**Size**: M
+**Source**: scout hunt of stdlib and runtime natives.
+
+### §1031 — The `HashMap` key is drawn from the same generator user code can read and reseed 🟠
+
+`main`'s prologue draws the two seed words (`@axle_hash_seed_lo` / `_hi`) through `__axle_stdlib_random_nextI64`, the shared xoshiro256** stream that `Random` serves. Its output reveals its state, so a program that reads later draws can roll the stream back to the prologue draws; `Random.seed` also replaces that state outright. The hash-flooding resistance of every map therefore depends on a stream the program controls. When `getrandom` fails the seed also falls back to the two clocks without any report.
+
+MISSING FACT: a generator the program cannot reach for the hash key (a private `getrandom` draw), and a one-time report through the runtime's diagnostic writer when the entropy source refuses.
+
+**Guard**: a native test that the key draw is independent of `seed(..)`, and a test that forces the fallback and reads a flag.
+**Where**: `crates/5-stdlib/axle_stdlib/native/numeric/random.rs`, `crates/3-codegen/axle_codegen/src/hir_codegen/builtins/hash.rs` (`emit_hash_seed_init`).
+**Size**: S
+**Source**: scout hunt of stdlib and runtime natives.
+
+### §1032 — `Pattern.matches` recompiles the pattern on every call and reads a compile error as `false`; `split` joins by newline 🟡
+
+`matches` builds `^(?:..)$` and calls `Regex::new` per call (cost, and an `Err` answers `false` without a reason). `split` returns its parts joined by `\n`, so an input piece that contains a newline is cut again by the caller.
+
+**Guard**: a `compile_pass` calling `matches` in a loop (exit code pinned) and a native test that the anchored form is compiled once; for `split`, a sample with a newline inside a piece once an array return exists.
+**Where**: `crates/5-stdlib/axle_stdlib/native/text/regex.rs`, `docs/internal/stdlib/text.md` (says a `Pattern` is compiled once).
+**Size**: S
+**Source**: scout hunt of stdlib and runtime natives.

@@ -183,3 +183,17 @@ REPRO: `grep axle_why .claude/audit/AXLE_PERF_DEBUG_GUIDE.md` returns nothing, w
 **Where**: `.claude/audit/AXLE_PERF_DEBUG_GUIDE.md` (§1 flags, §5 HIR, §16 verification).
 **Size**: S.
 **Source**: `docs/internal/overview/introspection.md`; lot 1e check.
+
+### §1044 — Doc and comment drift on stdlib handles and natives 🟢
+
+- A stdlib handle is a raw `Box` address widened to `i64` (`native/handles.rs`: no registry, no index), yet "registry index" or "registry handle" survives in the HIR doc comments (`axle_hir` `expr/payloads/handover.rs`, `stmt/kind.rs`, `ty/element_class.rs`, `verdict/abi.rs`, `program/hir_program.rs`, `naming/handles.rs`), the sema stdlib-class synthesis, codegen `read/class/naming.rs`, the E0031 / E0711 / E0712 rows of `docs/internal/errors/` and, if the factory text carries it, the diagnostic itself.
+- `docs/internal/stdlib/text.md` says a `Pattern` is compiled once and reused; `matches` recompiles (§1032).
+- `crates/5-stdlib/axle_stdlib/src/lib.rs` header lists collections among the native implementations; they are pure Axle.
+- `crates/5-stdlib/axle_tls/src/lib.rs` header says the linker leaves TLS out of an http-only program; `docs/internal/stdlib/net.md` says every `HttpClient` user links it whole.
+- The `numeric/math` row of the stdlib migration plan (§15.6) lists the module as native; only the four-line constructor factory remains.
+- `ffi/ffi.rs` says the arena entry points are re-exported "for documentation coherence".
+
+**Guard**: `cargo run -p axle_doccheck`; review for what it cannot decide.
+**Where**: the files above.
+**Size**: S
+**Source**: scout hunt of stdlib and runtime natives.
