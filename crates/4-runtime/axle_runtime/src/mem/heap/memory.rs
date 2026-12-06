@@ -133,7 +133,7 @@ unsafe fn malloc_fallback(size: usize, zeroing: Zeroing) -> *mut c_void {
         // `size` bytes, so the zeroing stays inside it.
         std::ptr::write_bytes(p as *mut u8, 0, size);
     }
-    p as *mut c_void
+    p
 }
 
 /// Linux-only huge-page allocator, falling back to `malloc_fallback` when every
