@@ -5,13 +5,10 @@
 //!
 //! # Why this exists
 //!
-//! The renderer this replaces converted backticks and escaped everything
-//! else, and left the line breaks to the consumer's CSS. Both halves of that
-//! failed: `**bold**`, `- ` bullets and `[text](url)` reached the browser as
-//! literal characters, and the one element that mattered — the method
-//! summary — is rendered without `white-space: pre-line`, so every newline
-//! collapsed into a space and a carefully written paragraph arrived as one
-//! run-on line.
+//! Escaping alone would leave the markup and the line breaks to the browser:
+//! `**bold**`, `- ` bullets and `[text](url)` would reach the reader as literal
+//! characters, and a newline would collapse into a space in the method summary,
+//! which is rendered without `white-space: pre-line`.
 //!
 //! Converting the markup and the breaks **here** settles both, and settles
 //! them where one file decides it: a line break that is a `<br>` needs no
@@ -68,8 +65,8 @@ pub(super) fn doc_html(src: &str) -> String {
     out
 }
 
-/// Minimal HTML escape for the four characters that break a element or an
-/// attribute. Not the full HTML5 entity set — this is text going into a
+/// Minimal HTML escape for the characters that break an element or an
+/// attribute (`&`, `<`, `>`, `"`). Not the full HTML5 entity set — this is text going into a
 /// document we generate, not arbitrary input.
 pub(super) fn html_escape(s: &str) -> String {
     let mut out = String::with_capacity(s.len());

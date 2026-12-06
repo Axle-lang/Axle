@@ -153,6 +153,7 @@ fn spawn_and_capture(exe: &path::Path, args: &Value) -> Envelope {
     let deadline = Instant::now() + Duration::from_millis(timeout_ms);
     let mut timed_out = false;
     let mut exit_code: Option<i32> = None;
+    let mut status_error: Option<String> = None;
     loop {
         match child.try_wait() {
             Ok(Some(status)) => {
@@ -170,9 +171,10 @@ fn spawn_and_capture(exe: &path::Path, args: &Value) -> Envelope {
             }
             // A child whose status cannot be read is still a child: kill it so
             // the drains see their pipes close instead of waiting forever.
-            Err(_) => {
+            Err(e) => {
                 let _ = child.kill();
                 let _ = child.wait();
+                status_error = Some(e.to_string());
                 break;
             }
         }
@@ -184,6 +186,14 @@ fn spawn_and_capture(exe: &path::Path, args: &Value) -> Envelope {
     let (stdout, out_trunc) = out_handle.and_then(|h| h.join().ok()).unwrap_or_default();
     let (stderr, err_trunc) = err_handle.and_then(|h| h.join().ok()).unwrap_or_default();
     let truncated = out_trunc || err_trunc;
+
+    if let Some(reason) = status_error {
+        return Envelope::new(
+            Verdict::Broken,
+            format!("cannot read the program's status: {reason}"),
+        )
+        .with_error(ErrorInfo::toolchain("E_SPAWN", reason));
+    }
 
     if timed_out {
         return Envelope::new(

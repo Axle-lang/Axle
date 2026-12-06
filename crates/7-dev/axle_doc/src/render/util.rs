@@ -77,8 +77,7 @@ impl<'a> SignatureParts<'a> {
 ///
 /// Kept as a name of its own because every JSON field goes through it: the
 /// emitter names one function for "this string is prose the site renders",
-/// and what that means is decided in one place rather than at nine call
-/// sites.
+/// and what that means is decided in one place rather than at each call site.
 pub(super) fn inline_md_html(s: &str) -> String {
     markdown::doc_html(s)
 }

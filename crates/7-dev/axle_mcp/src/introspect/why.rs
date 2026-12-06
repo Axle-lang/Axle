@@ -232,10 +232,10 @@ enum Site {
 /// A verdict that names no node is placed by its function instead. Dropping it
 /// was the instrument's own defect and it read as the program's: a pass whose
 /// conclusion is whole-function — "no local in this function carries a known
-/// element count" — filed a fifth of the refusals on one measured program and
-/// reported zero places, which says the refusals are unlocatable when what is
-/// missing is only the finer locator. A decision carrying neither is genuinely
-/// unplaceable and still counts for nothing.
+/// element count" — filed its refusals under no place at all, which reads as
+/// unlocatable when what is missing is only the finer locator. A
+/// decision carrying neither is genuinely unplaceable and still counts for
+/// nothing.
 fn distinct_sites(hits: &[&Decision]) -> usize {
     hits.iter()
         .filter_map(|d| match (d.node, d.function) {

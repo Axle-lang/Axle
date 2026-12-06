@@ -265,6 +265,22 @@ fn test_sandbox_rejects_path_traversal() {
 }
 
 #[test]
+fn test_sandbox_write_dot_and_device_names_rejected_as_bad_args() {
+    for name in [".", "NUL", "con.axle", "Com1"] {
+        let r = axle_mcp::call_tool(
+            "sandbox_write",
+            &json!({ "session": "mcp-test-names", "name": name, "source": "" }),
+        );
+        assert_eq!(verdict(&r), "fail", "{name}: {r}");
+        assert_eq!(
+            r.pointer("/error/code").and_then(Value::as_str),
+            Some("E_BAD_ARGS"),
+            "{name}: {r}"
+        );
+    }
+}
+
+#[test]
 fn test_ast_summary_lists_main() {
     let r = axle_mcp::call_tool("axle_ast", &json!({ "inline": VALID, "mode": "summary" }));
     assert_eq!(verdict(&r), "pass", "{r}");

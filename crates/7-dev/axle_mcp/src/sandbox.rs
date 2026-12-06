@@ -27,12 +27,25 @@ pub fn base_dir() -> PathBuf {
     env::temp_dir().join("axle-mcp")
 }
 
+/// Windows device names: a file with one of these stems is a device handle,
+/// not a file, whatever its extension.
+const RESERVED_DEVICE_STEMS: [&str; 22] = [
+    "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8",
+    "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
+];
+
 /// Accept a single path component (session or file name): letters, digits,
-/// `-`, `_`, `.` only, and never a `..` traversal. Returns the cleaned
-/// component or `None` if it is unsafe.
+/// `-`, `_`, `.` only, never `.` itself, a `..` traversal or a Windows device
+/// name. Returns the cleaned component or `None` if it is unsafe.
 fn safe_component(s: &str) -> Option<String> {
+    let stem = s.split('.').next().unwrap_or_default();
+    let is_device = RESERVED_DEVICE_STEMS
+        .iter()
+        .any(|device| device.eq_ignore_ascii_case(stem));
     let ok = !s.is_empty()
+        && s != "."
         && !s.contains("..")
+        && !is_device
         && s.chars()
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'));
     ok.then(|| s.to_string())

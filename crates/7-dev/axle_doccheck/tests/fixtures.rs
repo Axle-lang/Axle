@@ -632,8 +632,8 @@ fn test_an_exception_naming_an_unknown_rule_is_reported() {
 }
 
 /// The trailing `*` form, which `tools/doccheck.toml` relies on for the
-/// generated stdlib reference routes. Untested, it is a syntax the live
-/// allowlist depends on and nothing pins.
+/// generated stdlib reference routes: the live allowlist depends on this
+/// syntax, so the test pins it.
 #[test]
 fn test_an_exception_glob_silences_the_class_it_names() {
     let f = Fixture::with_page("See [a route](./generated/io.md).\n");

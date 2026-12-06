@@ -232,15 +232,25 @@ fn run_one(input: &[u8]) -> Result<(), String> {
     }
 }
 
+/// Reads a numeric knob from the environment. A variable that is set but does
+/// not parse ends the run with status 2: a silent default would report a run
+/// as the requested seed or budget when it was not.
+fn env_number<T: str::FromStr>(name: &str, default: T) -> T {
+    let Ok(raw) = env::var(name) else {
+        return default;
+    };
+    match raw.parse() {
+        Ok(value) => value,
+        Err(_) => {
+            eprintln!("intensive_fuzz: {name}=`{raw}` is not a valid number");
+            process::exit(2);
+        }
+    }
+}
+
 fn main() {
-    let budget = env::var("FUZZ_BUDGET_SECS")
-        .ok()
-        .and_then(|s| s.parse().ok())
-        .unwrap_or(DEFAULT_BUDGET_SECS);
-    let seed = env::var("FUZZ_SEED")
-        .ok()
-        .and_then(|s| s.parse().ok())
-        .unwrap_or(0xCAFE_BABE_DEAD_BEEF_u64);
+    let budget = env_number("FUZZ_BUDGET_SECS", DEFAULT_BUDGET_SECS);
+    let seed = env_number("FUZZ_SEED", 0xCAFE_BABE_DEAD_BEEF_u64);
 
     let corpus = load_corpus();
     eprintln!(

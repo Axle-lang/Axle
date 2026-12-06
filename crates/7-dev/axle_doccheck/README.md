@@ -97,6 +97,6 @@ the list nobody dares touch, which is how a guardian dies.
 
 `tests/fixtures.rs` runs each check over a tree it **must reject** and one it
 **must accept**. A gate never seen to fail is not a gate: this repository's
-raw-builder gate reported OK over 68 violations for months. The
-fixtures are what distinguishes "this check found nothing" from "this check
+raw-builder gate reported OK over every violation, because rustfmt had split
+the chains it grepped for. The fixtures are what distinguishes "this check found nothing" from "this check
 looks for nothing".
