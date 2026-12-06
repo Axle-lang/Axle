@@ -137,7 +137,7 @@ and keeps no variant.
 | `E0724` | Retired wire slot, kept so the codes above it do not shift: `spawn` of an `async fn` is a supported composition, and no site emits it. | retired | — |
 | `E0725` | Arena allocation in an `async fn` body — the arena resets at every exit and a suspension is an exit. | live | `error/msg/async_rules.rs` |
 | `E0726` | `async fn` without a suspension point — a one-state machine is a plain function paying coroutine overhead for nothing. | live | `error/msg/async_rules.rs` |
-| `E0727` | retired — was: `movemask` over more than 32 lanes; the mask word widens to `i64` | retired | — |
+| `E0727` | retired — was: `movemask` over more than 32 lanes; the mask word widens to `i64` | retired | `error/code.rs` header |
 | `E0728` | `await` on a non-`Future` operand — `await` takes a `Future<T>`, and only a call to an `async fn` or a `spawn` yields one, so awaiting an already-resolved value (e.g. the result of `t.timeout(ms)`) has no handle to consume… | live | `error/msg/concurrency.rs` |
 | `E0729` | A launch handed a `Future<T>` (in its operand, at any depth), or `spawn` / `await` / `t.timeout(ms)` / `Async::all` of a value whose result type cannot ride the uniform `i64` handle ABI — the launch thunk widens the target's return to `i64` and the consuming verb narrows it back; a synchronous `Thread` entry's result is released on the worker, never carried, so it is not gated; an `async fn` entry's crosses its coroutine's handle and is… | live | `error/msg/concurrency.rs` |
 | `E0730` | A lambda parameter's type cannot be inferred: it is untyped and the lambda is not in a position that supplies an expected function type (a call argument against a `(T, T) => …`… | live | `error/msg/unsupported.rs` |

@@ -40,8 +40,7 @@ impl Parser {
             // off `remaining` moves the only thing that measured it.
             let hole_start = s.len() - remaining.len();
 
-            let end = remaining
-                .find('}')
+            let end = hole_end(remaining)
                 .ok_or_else(|| self.error(messages::ERR_UNTERMINATED_INTERPOLATION))?;
             let expr_str = &remaining[..end];
             remaining = &remaining[end + 1..];
@@ -98,6 +97,51 @@ impl Parser {
         }
         Ok(expr)
     }
+}
+
+/// Byte offset of the `}` that closes a hole whose first byte starts
+/// `content`, or `None` when none does.
+///
+/// A `}` inside a nested string or character literal, or one that
+/// closes a brace the hole itself opened, belongs to the hole's expression:
+/// ending at the first `}` would cut `"${ f("}") }"` in the wrong place and
+/// hand the expression parser half a program.
+fn hole_end(content: &str) -> Option<usize> {
+    let bytes = content.as_bytes();
+    let mut depth = 0usize;
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            quote @ (b'"' | b'\'') => i = past_quoted(bytes, i, quote),
+            b'{' => {
+                depth += 1;
+                i += 1;
+            }
+            b'}' => match depth.checked_sub(1) {
+                Some(outer) => {
+                    depth = outer;
+                    i += 1;
+                }
+                None => return Some(i),
+            },
+            _ => i += 1,
+        }
+    }
+    None
+}
+
+/// Index just past the literal opened by `quote` at `open`, honouring
+/// backslash escapes; the end of `bytes` when it never closes.
+fn past_quoted(bytes: &[u8], open: usize, quote: u8) -> usize {
+    let mut i = open + 1;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'\\' => i += 2,
+            byte if byte == quote => return i + 1,
+            _ => i += 1,
+        }
+    }
+    bytes.len()
 }
 
 /// Where the hole opening at `hole_start` in the literal's decoded content

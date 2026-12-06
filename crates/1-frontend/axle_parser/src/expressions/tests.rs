@@ -379,6 +379,19 @@ mod tests {
     }
 
     #[test]
+    fn test_string_interpolation_hole_closes_after_a_brace_inside_a_nested_string() {
+        use axle_ast::StringPart;
+        let expr = parse_expr_ok(r#""a${ \"}\" }b""#);
+        let ExpressionKind::StringInterpolation(parts) = expr.kind else {
+            panic!("expected StringInterpolation, got {:?}", expr.kind);
+        };
+        assert_eq!(parts.len(), 3);
+        assert!(matches!(&parts[0], StringPart::Literal(s) if s == "a"));
+        assert!(matches!(&parts[1], StringPart::Expression(_)));
+        assert!(matches!(&parts[2], StringPart::Literal(s) if s == "b"));
+    }
+
+    #[test]
     fn postfix_bang_on_identifier_is_rejected_as_capture() {
         // A trailing `!` is the reserved capture-into-Result surface; it
         // must report the signposted message, not a generic parse error.

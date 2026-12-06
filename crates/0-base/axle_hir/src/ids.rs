@@ -90,7 +90,9 @@ impl CleanupSetId {
     /// The id of a set codegen must emit per site.
     pub const UNSHAREABLE: CleanupSetId = CleanupSetId(None);
 
-    /// The id of the set `n`-th interned, `n` counting from one.
+    /// The id of the set `n`-th interned, `n` counting from one. A zero `n`
+    /// yields [`Self::UNSHAREABLE`]: a numbering slip then costs a copy of the
+    /// unwind arm and never a wrong share.
     pub fn shared(n: u32) -> Self {
         Self(NonZeroU32::new(n))
     }

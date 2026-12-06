@@ -59,22 +59,32 @@ pub struct Lexed {
 ///
 /// Every lexer error, as [`crate::tokenize`] would return them.
 pub fn tokenize_with_trivia(source: &str) -> Result<Lexed, Vec<LexError>> {
-    let (tokens, errors) = tokenize_recovering(source, SourceId::ANONYMOUS);
+    tokenize_with_trivia_in(source, SourceId::ANONYMOUS)
+}
+
+/// [`tokenize_with_trivia`] tagging every token and comment span with
+/// `source_id`, so a caller holding a `SourceMap` resolves them to the file.
+///
+/// # Errors
+///
+/// Every lexer error, as [`crate::tokenize_with_source`] would return them.
+pub fn tokenize_with_trivia_in(source: &str, source_id: SourceId) -> Result<Lexed, Vec<LexError>> {
+    let (tokens, errors) = tokenize_recovering(source, source_id);
     if !errors.is_empty() {
         return Err(errors);
     }
-    let comments = comment_spans(source, &tokens);
+    let comments = comment_spans(source, source_id, &tokens);
     Ok(Lexed { tokens, comments })
 }
 
-fn comment_spans(source: &str, tokens: &[SpannedToken]) -> Vec<CommentSpan> {
+fn comment_spans(source: &str, source_id: SourceId, tokens: &[SpannedToken]) -> Vec<CommentSpan> {
     let mut out = Vec::new();
     let mut cursor = 0usize;
     for token in tokens {
         let start = token.span.start() as usize;
         let end = token.span.end() as usize;
         if let Some(gap) = source.get(cursor..start) {
-            scan_gap(gap, cursor, &mut out);
+            scan_gap(gap, cursor, source_id, &mut out);
         }
         if matches!(token.token, Token::DocComment(_)) {
             out.push(CommentSpan {
@@ -89,7 +99,7 @@ fn comment_spans(source: &str, tokens: &[SpannedToken]) -> Vec<CommentSpan> {
 
 /// Read the comments out of `gap`, which starts at byte `base` of the source
 /// and holds nothing but whitespace and comments.
-fn scan_gap(gap: &str, base: usize, out: &mut Vec<CommentSpan>) {
+fn scan_gap(gap: &str, base: usize, source_id: SourceId, out: &mut Vec<CommentSpan>) {
     let bytes = gap.as_bytes();
     let mut i = 0;
     while i < bytes.len() {
@@ -99,14 +109,14 @@ fn scan_gap(gap: &str, base: usize, out: &mut Vec<CommentSpan>) {
                 .get(i..)
                 .and_then(|rest| rest.find('\n'))
                 .map_or(bytes.len(), |p| i + p);
-            out.push(comment(base, i, end, CommentForm::Line));
+            out.push(comment(source_id, base, i, end, CommentForm::Line));
             i = end;
         } else if opener == Some(BLOCK_COMMENT_OPEN.as_slice()) {
             let end = gap
                 .get(i + 2..)
                 .and_then(|rest| rest.find(BLOCK_COMMENT_CLOSE))
                 .map_or(bytes.len(), |p| i + 2 + p + BLOCK_COMMENT_CLOSE.len());
-            out.push(comment(base, i, end, CommentForm::Block));
+            out.push(comment(source_id, base, i, end, CommentForm::Block));
             i = end;
         } else {
             i += 1;
@@ -114,10 +124,16 @@ fn scan_gap(gap: &str, base: usize, out: &mut Vec<CommentSpan>) {
     }
 }
 
-fn comment(base: usize, start: usize, end: usize, form: CommentForm) -> CommentSpan {
+fn comment(
+    source_id: SourceId,
+    base: usize,
+    start: usize,
+    end: usize,
+    form: CommentForm,
+) -> CommentSpan {
     CommentSpan {
         span: Span::with_source(
-            SourceId::ANONYMOUS,
+            source_id,
             saturate_usize_to_u32(base + start),
             saturate_usize_to_u32(base + end),
         ),

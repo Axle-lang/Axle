@@ -118,7 +118,11 @@ then must stand at the end of the hole: `"${a b}"` is refused at `b`, because
 an expression parser stops where its expression ends and anything after it
 would leave the program unread.
 
-**An escape names a character or is refused.** A `char` literal accepts `\n`,
+**A hole ends at the `}` that closes it.** A `}` inside a string, character or
+template literal written in the hole, or one that closes a brace the hole itself
+opened, belongs to the expression: `"${ f("}") }"` is one hole.
+
+**A `char` escape names a character or is refused; a string escape may stay as written.** A `char` literal accepts `\n`,
 `\t`, `\r`, `\\`, `\'`, `\"`, `\0` and `\u{…}`; any other escape is a lex error.
 A string keeps an escape it does not define as written (`"a\qb"` is four
 characters). In both, `\u{…}` must name a Unicode scalar value — a surrogate,

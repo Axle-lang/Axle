@@ -47,4 +47,4 @@ pub use lexer::{
 };
 pub use literals::{escape_body, escape_string_body};
 pub use token::Token;
-pub use trivia::{tokenize_with_trivia, CommentForm, CommentSpan, Lexed};
+pub use trivia::{tokenize_with_trivia, tokenize_with_trivia_in, CommentForm, CommentSpan, Lexed};

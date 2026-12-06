@@ -8,10 +8,11 @@
 //! A number once shown to a user keeps its meaning or stays empty: two compiler
 //! versions must not disagree about what a code says.
 //!
-//! - **Retired**: E0007, E0023, E0024, E0025, E0035, E0280, E0282, E0732, E0746.
+//! - **Retired**: E0007, E0023, E0024, E0025, E0035, E0280, E0282, E0727, E0732, E0746.
 //!   A `use dep::NAME` of a non-`pub` global binds and reads as private (E0028)
 //!   like any item, so E0035 has no refusal left to carry; E0280 is superseded by the
-//!   branch-aware flow tracker E0501.
+//!   branch-aware flow tracker E0501; E0727 had nothing left to refuse once the
+//!   `movemask` word widened to `i64`.
 //! - **Reserved**: E0020, E0295 (an opt-in strict bounds check), E0503, E0507,
 //!   E0508 (the refcount nodes it would count are inserted after the walk),
 //!   E0607 (a future monomorphisation diagnostic), E0702, E0703, E0768.
@@ -272,7 +273,6 @@ pub enum ErrorCode {
     /// `async fn` without a suspension point — a one-state machine is a plain function paying
     /// coroutine overhead for nothing.
     E0726,
-    E0727, // retired: `movemask` over more than 32 lanes
     /// `await` on a non-`Future` operand — `await` peels `Future<T>` only, so
     /// awaiting an already-resolved value (e.g. the result of
     /// `fut.timeout(ms)`) or any non-awaitable would emit a coroutine resume
@@ -504,7 +504,6 @@ mod tests {
         ErrorCode::E0501,
         ErrorCode::E0707,
         ErrorCode::E0719,
-        ErrorCode::E0727,
     ];
 
     #[test]

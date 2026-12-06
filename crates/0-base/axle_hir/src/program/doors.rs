@@ -4,8 +4,9 @@
 //! Entry invariant: every id equals the table length at the push, so an append
 //! never moves an id already handed out. That is what lets a pass run after the
 //! name tables freeze (`synth_dtor`, `async_lowering`) and still push.
-//! `set_function` and `set_type` only fill a slot a push or a reservation
-//! already made, which moves nothing.
+//! `set_function` and `set_type` overwrite a slot a push or a reservation
+//! already made, which moves nothing; neither checks that the slot was still
+//! empty, so the caller owns the "written once" half of the contract.
 //! `check_program_tables_pushed_through_one_door.sh` holds every length-changing
 //! or order-changing call on `functions` / `types` / `globals` to these doors,
 //! because a caller that computed its own id, or reordered the table under one

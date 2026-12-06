@@ -40,6 +40,7 @@ pub fn scan_doc_blocks(source: &str) -> Vec<DocBlock> {
     while i < len {
         match bytes[i] {
             b'"' => i = skip_quoted(bytes, i, b'"'),
+            b'`' => i = skip_quoted(bytes, i, b'`'),
             b'\'' => i = skip_quoted(bytes, i, b'\''),
             b'/' if i + 1 < len && bytes[i + 1] == b'/' => {
                 i += 2;
@@ -77,6 +78,7 @@ pub fn scan_line_doc_blocks(source: &str) -> Vec<DocBlock> {
     while i < len {
         match bytes[i] {
             b'"' => i = skip_quoted(bytes, i, b'"'),
+            b'`' => i = skip_quoted(bytes, i, b'`'),
             b'\'' => i = skip_quoted(bytes, i, b'\''),
             b'/' if i + 1 < len && bytes[i + 1] == b'*' => i = skip_block_comment(bytes, i),
             b'/' if i + 2 < len && bytes[i + 1] == b'/' && bytes[i + 2] == b'/' => {
@@ -179,7 +181,7 @@ pub fn clean_block_doc(inner: &str) -> Vec<String> {
     lines
 }
 
-/// Advance past a `"…"` / `'…'` literal opened at `open`, honouring
+/// Advance past a `"…"` / `'…'` / `` `…` `` literal opened at `open`, honouring
 /// backslash escapes. Returns the index just past the closing quote
 /// (or end of input on an unterminated literal).
 fn skip_quoted(bytes: &[u8], open: usize, quote: u8) -> usize {
@@ -242,6 +244,22 @@ mod tests {
     fn test_scan_doc_blocks_ignores_plain_block_and_string() {
         let src = "/* not doc */\nfn g() : string { return \"/** in string */\"; }";
         assert!(scan_doc_blocks(src).is_empty());
+    }
+
+    #[test]
+    fn test_scan_doc_blocks_template_with_quote_does_not_derail_recovery() {
+        let src = "const T = `it's /** not doc */`;\n/** Real. */\nfn f() {}";
+        let blocks = scan_doc_blocks(src);
+        assert_eq!(blocks.len(), 1);
+        assert_eq!(blocks[0].lines, vec!["Real.".to_string()]);
+    }
+
+    #[test]
+    fn test_scan_line_doc_blocks_template_with_quote_does_not_derail_recovery() {
+        let src = "const T = `it's`;\n/// Real.\nfn f() {}";
+        let blocks = scan_line_doc_blocks(src);
+        assert_eq!(blocks.len(), 1);
+        assert_eq!(blocks[0].lines, vec!["Real.".to_string()]);
     }
 
     #[test]

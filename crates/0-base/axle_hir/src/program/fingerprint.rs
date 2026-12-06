@@ -160,9 +160,9 @@ fn hash_side_tables<H: Hasher>(program: &HirProgram, h: &mut H) {
     // with, and an instantiation appended by lowering is a change to it.
     ordered(types, h);
     ordered(globals, h);
-    // Literal text, not a decision — but a fold that mints one is, and the
-    // count is what says so.
-    strings.len().hash(h);
+    // The bytes, not the count: a rewrite of an interned literal that mints no
+    // new entry is still a change.
+    ordered(strings, h);
 
     // Front-end facts about the merged stdlib surface.
     unordered(stdlib_handle_classes, h);
@@ -826,5 +826,16 @@ mod tests {
     fn test_fingerprint_handles_an_empty_program() {
         let empty = HirProgram::default();
         assert_ne!(fingerprint(&empty), fingerprint(&program()));
+    }
+
+    /// Rewriting an interned literal in place keeps the count, so only its
+    /// bytes can tell the two programs apart.
+    #[test]
+    fn test_fingerprint_moves_when_a_string_literal_is_rewritten_in_place() {
+        let mut a = program();
+        let mut b = program();
+        a.strings.push("alpha".into());
+        b.strings.push("omega".into());
+        assert_ne!(fingerprint(&a), fingerprint(&b));
     }
 }
