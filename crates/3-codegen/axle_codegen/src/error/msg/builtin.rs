@@ -59,7 +59,7 @@ pub fn match_arm_pattern_unsupported(what: impl Display) -> String {
 
 /// `await` produced a result kind the narrower can't unpack.
 pub fn await_cannot_produce(other: impl Debug) -> String {
-    format!("await cannot yet produce {:?}", other)
+    format!("await cannot produce {:?}", other)
 }
 
 /// `hash_key(k)` with a key type the static dispatcher can't
@@ -320,7 +320,7 @@ mod tests {
     fn test_await_cannot_produce_embeds_debug_form() {
         assert_eq!(
             await_cannot_produce(HirType::Bool),
-            "await cannot yet produce Bool"
+            "await cannot produce Bool"
         );
     }
 

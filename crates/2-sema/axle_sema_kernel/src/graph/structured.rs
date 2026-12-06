@@ -190,6 +190,7 @@ impl<N> StructuredCfg<N> {
     /// construct built later cannot target a loop that has ended, and after
     /// [`close_loop`](Self::close_loop) wires the back edge, so a refused back
     /// edge leaves the frame of the loop it could not close in place.
+    #[must_use = "the popped frame is the loop the builder just closed"]
     pub fn close_frame(&mut self) -> Option<LoopFrame> {
         self.loops.pop()
     }

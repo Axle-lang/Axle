@@ -167,7 +167,7 @@ Its doors, the φ type-state, the element-address proof and the regions are in
 
 Expr/stmt dispatchers have **no** wildcard arm on `HirExprKind` / `HirStmtKind` / `HirCallTarget`. Adding a HIR variant breaks codegen compilation until handled.
 
-Variants sema rejects upstream (`AsyncBlock` → E0701, `Lambda` → E0700)
+Variants sema rejects upstream (`AsyncBlock` → E0701, a capturing `Lambda` → E0700)
 reach `expr/stubs.rs`, which returns an `internal_err` — unreachable in
 a sema-clean compile, firing only on a bypassed check. A statement kind
 sema rejects upstream (`NestedItem::Type` → E0705) returns an `internal_err`

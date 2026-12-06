@@ -120,7 +120,16 @@ pub fn redirect_symbols(module: &Module<'_>, pairs: &[(&str, &str)]) -> IrResult
         }
     }
     for (from, to) in &planned {
-        let _: RedirectOutcome = redirect_symbol(module, from, to)?;
+        match redirect_symbol(module, from, to)? {
+            // A source already renamed by an earlier pair of the table is gone.
+            RedirectOutcome::Redirected | RedirectOutcome::Absent => {}
+            refused => {
+                return Err(IrError::Shape {
+                    invariant: ERR_REDIRECT_REFUSED,
+                    detail: Some(format!("`{from}` -> `{to}`: {refused:?}")),
+                })
+            }
+        }
     }
     Ok(planned.len())
 }

@@ -17,8 +17,9 @@
 use std::collections::BTreeMap;
 
 /// Largest coefficient magnitude a polynomial keeps. Far inside `i128`, so the
-/// sum or product of two in-bound coefficients is computed exactly before it is
-/// compared against the bound.
+/// sum of two in-bound coefficients is exact before it is compared against the
+/// bound; a product that would leave `i128` is refused by `checked_mul`, never
+/// wrapped.
 pub const COEFF_BOUND: i128 = 1 << 100;
 
 /// Most distinct monomials one polynomial may hold.

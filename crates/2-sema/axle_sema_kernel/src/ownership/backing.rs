@@ -227,7 +227,8 @@ impl<K: Eq + Hash + Clone> Backings<K> {
         let joined = self.intern(of).0;
         if left == joined {
             // Reassigning a name to a backing it already reached is a no-op
-            // in machine terms, so the name goes back where it was.
+            // in machine terms: the name stays a member, appended last, so the
+            // member order (which picks the successor) is not restored.
             if let Some(set) = self.members.get_mut(left) {
                 set.push(name);
             }

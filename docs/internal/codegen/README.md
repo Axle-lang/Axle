@@ -162,7 +162,7 @@ a bounds-checked table lookup decides nothing.
 
 1. **All dispatchers exhaustive.** No wildcard on `HirExprKind` / `HirStmtKind` / `HirCallTarget`.
 2. **HIR only.** No AST fallback.
-3. **No silent fallback.** Variants without lowering → `CodegenError::Unsupported`.
+3. **No silent fallback.** Variants without lowering → `CodegenError::Unsupported`. Two reads answer where they could refuse: `field_count` (`hir_codegen/read/class/layout.rs`) counts zero fields for an id naming no type, and a trait `is` test over an empty implementer set folds to `false`.
 4. **All LLVM labels from `labels/`.**
 5. **All runtime symbols from `axle_common::abi`.**
 6. **All runtime declarations through `declare_runtime` / `declare_shaped_fn`** — which refuse each other's symbols — usually by way of `RuntimeCall`; `llvm.*` intrinsics through the kernel's `module::get_or_declare_fn`.

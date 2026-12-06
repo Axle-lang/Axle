@@ -62,10 +62,10 @@ impl<K: Eq + Hash, V> ScopeStack<K, V> {
     /// Bind `key → value` in the innermost frame, shadowing any binding
     /// of `key` in an outer frame until this frame is popped.
     pub fn insert(&mut self, key: K, value: V) {
-        // `frames` is non-empty by construction, so `last_mut` is `Some`.
-        if let Some(frame) = self.frames.last_mut() {
-            frame.insert(key, value);
-        }
+        self.frames
+            .last_mut()
+            .expect("the root frame is never popped")
+            .insert(key, value);
     }
 
     /// The value bound to `key`, searching innermost → outermost so the
@@ -140,8 +140,7 @@ impl<K: Eq + Hash, V> ScopeStack<K, V> {
     {
         self.frames
             .last()
-            .map(|frame| frame.contains_key(key))
-            .unwrap_or(false)
+            .is_some_and(|frame| frame.contains_key(key))
     }
 
     /// Iterate every `(key, value)` binding, innermost frame first, so a

@@ -178,6 +178,36 @@ fn test_apply_fn_plan_with_a_slot_past_arity_is_a_shape_error() {
     );
 }
 
+/// `dereferenceable` on an integer parameter is rejected by LLVM only at
+/// `verify()`, far from the plan; the screen refuses it up front and attaches
+/// nothing.
+#[test]
+fn test_apply_fn_plan_refuses_dereferenceable_on_an_integer_parameter() {
+    const BYTES: u64 = 8;
+    let ctx = Context::new();
+    let (_module, f) = size_and_ptr_params_fn(&ctx);
+
+    let plan = FnAttrPlan {
+        fn_attrs: vec![AttrKind::Nounwind],
+        params: vec![ParamAttrPlan {
+            slot: 0,
+            dereferenceable: Some(BYTES),
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    assert!(matches!(
+        apply_fn_plan(ctx.types(), f, &plan),
+        Err(IrError::Shape { .. })
+    ));
+    assert_eq!(
+        attr_count(f, AttributeLoc::Function),
+        0,
+        "the screen must run before any attachment"
+    );
+    assert_eq!(attr_count(f, AttributeLoc::Param(0)), 0);
+}
+
 /// Degenerate plan: two entries claiming one slot. `FnAttrPlan::param` is the
 /// merge door, but the fields are `pub` and the plan derives `Default`, so a
 /// literal aggregate reaches the duplicate without it — and applying both

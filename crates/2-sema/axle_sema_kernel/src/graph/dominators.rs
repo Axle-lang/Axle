@@ -43,11 +43,6 @@ impl BlockId {
     pub fn index(self) -> usize {
         self.0 as usize
     }
-
-    /// The dense index this id addresses.
-    fn ix(self) -> usize {
-        self.index()
-    }
 }
 
 /// An immediate-dominator tree: `idom[b]` is `b`'s immediate dominator, or
@@ -86,7 +81,7 @@ impl DomTree {
     /// immediate dominator.
     pub fn from_preds(preds: &[Vec<usize>], entry: BlockId) -> DomTree {
         let n = preds.len();
-        let entry = entry.ix();
+        let entry = entry.index();
         if n == 0 || entry >= n {
             return DomTree {
                 idom: vec![None; n],
@@ -175,10 +170,10 @@ impl DomTree {
         let mut stack = vec![root];
         while let Some(b) = stack.pop() {
             preorder.push(b);
-            let d = depth.get(b.ix()).copied().unwrap_or(0);
-            if let Some(kids) = children.get(b.ix()) {
+            let d = depth.get(b.index()).copied().unwrap_or(0);
+            if let Some(kids) = children.get(b.index()) {
                 for &c in kids.iter().rev() {
-                    if let Some(slot) = depth.get_mut(c.ix()) {
+                    if let Some(slot) = depth.get_mut(c.index()) {
                         *slot = d.saturating_add(1);
                     }
                     stack.push(c);
@@ -200,12 +195,12 @@ impl DomTree {
     /// unreachable from it.
     #[must_use = "dropping the answer discards the dominance fact it carries"]
     pub fn idom(&self, b: BlockId) -> Option<BlockId> {
-        self.idom.get(b.ix()).copied().flatten().map(BlockId)
+        self.idom.get(b.index()).copied().flatten().map(BlockId)
     }
 
     /// `true` when `b` is reachable from the entry block.
     pub fn reachable(&self, b: BlockId) -> bool {
-        self.reachable.get(b.ix()).copied().unwrap_or(false)
+        self.reachable.get(b.index()).copied().unwrap_or(false)
     }
 
     /// `true` when `a` dominates `b` — every path from the entry to `b`
@@ -243,7 +238,10 @@ impl DomTree {
     /// The blocks whose immediate dominator is `b`, in ascending index order —
     /// the downward edge [`idom`](Self::idom) only gives upward.
     pub fn children(&self, b: BlockId) -> &[BlockId] {
-        self.children.get(b.ix()).map(Vec::as_slice).unwrap_or(&[])
+        self.children
+            .get(b.index())
+            .map(Vec::as_slice)
+            .unwrap_or(&[])
     }
 
     /// Every reachable block, each yielded **after** its immediate dominator.
@@ -260,7 +258,7 @@ impl DomTree {
     /// unreachable block — it is in no tree, and 0 is the reading that claims
     /// the least about it.
     pub fn depth(&self, b: BlockId) -> u32 {
-        self.depth.get(b.ix()).copied().unwrap_or(0)
+        self.depth.get(b.index()).copied().unwrap_or(0)
     }
 }
 

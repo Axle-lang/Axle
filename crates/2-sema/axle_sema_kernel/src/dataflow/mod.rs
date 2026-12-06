@@ -202,12 +202,10 @@ where
 /// dereferenced: it names nothing, so nothing can lead from it back to the
 /// start, and it is on no cycle.
 ///
-/// **Which way that runs.** Dropping such an edge can only *shrink* the
-/// reported set, so a caller rejecting an operation for nodes on a cycle (the
-/// motivating use: never claim "always inline" for a recursive definition) gets
-/// the anti-conservative direction from a malformed adjacency — it protects
-/// against the process abort, not against the caller's own bug. The in-range
-/// invariant stays the caller's to keep.
+/// **Which way that runs.** No cycle can pass through an id that names no node,
+/// so dropping its edge changes no answer. A mis-numbered node is the case that
+/// does change one, and it is the caller's to rule out (the motivating use:
+/// never claim "always inline" for a recursive definition).
 ///
 /// Cost: one DFS per node, `O(V · (V + E))` overall — right for the modest
 /// graphs a per-unit analysis builds; a caller with a very large, dense

@@ -359,8 +359,10 @@ pub fn ensure_backends_for(triple: &str) {
 /// instructions to match. So this runs on an empty module, before a single
 /// instruction exists.
 ///
-/// A module that already carries a layout keeps it: repeated pins over one
-/// compilation are a no-op rather than a re-scrape.
+/// A module that already carries a layout keeps it while the triple is
+/// unchanged: repeated pins over one compilation are a no-op rather than a
+/// re-scrape. A pin to another triple installs that triple's layout, because a
+/// kept layout would sit under a triple it was not made for.
 ///
 /// A triple LLVM cannot resolve leaves the module on LLVM's default layout
 /// rather than failing: every triple that reaches here was validated upstream,
@@ -368,8 +370,9 @@ pub fn ensure_backends_for(triple: &str) {
 /// gates the output.
 pub fn pin_to_triple(module: &Module<'_>, triple: &str) {
     let module = module.llvm();
+    let same_target = module.get_triple().as_str().to_bytes() == triple.as_bytes();
     module.set_triple(&TargetTriple::create(triple));
-    if !module.get_data_layout().as_str().to_bytes().is_empty() {
+    if same_target && !module.get_data_layout().as_str().to_bytes().is_empty() {
         return;
     }
     if let Some(layout) = layout_of(triple) {

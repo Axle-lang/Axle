@@ -95,8 +95,7 @@ static POISONED: AtomicBool = AtomicBool::new(false);
 ///
 /// Its state is process-global — a driver context, a diagnostic sink, an
 /// allocator of its own — and two `lldMain` calls in flight at once corrupt it.
-/// The symptom is not a wrong image: the process dies mid-link, which is what
-/// two of this module's own tests did when the harness ran them in parallel.
+/// The symptom is not a wrong image: the process dies mid-link.
 /// A link is short next to the rest of a compile, so serialising is cheap
 /// against the failure it removes, which only appears once a caller links from
 /// more than one thread.

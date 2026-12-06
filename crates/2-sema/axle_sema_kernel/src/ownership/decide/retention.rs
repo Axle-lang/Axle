@@ -1,4 +1,4 @@
-//! What a function keeps of an input, and its greatest fixpoint over a call
+//! What a function keeps of an input, and its least fixpoint over a call
 //! graph.
 //!
 //! The solve starts from "every function contains its inputs" and only ever
@@ -99,7 +99,7 @@ pub struct Unconverged {
     pub rounds: usize,
 }
 
-/// One [`Retention`] per function, solved as a greatest fixpoint.
+/// One [`Retention`] per function, solved as the least fixpoint of the severity climb.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RetentionTable<F: Ord> {
     verdicts: BTreeMap<F, Retention>,
@@ -117,7 +117,7 @@ impl<F: Ord + Clone> RetentionTable<F> {
                 .map(|function| (function, Retention::Contained))
                 .collect(),
         };
-        let round_cap = table.verdicts.len() * 2 + 2;
+        let round_cap = table.verdicts.len().saturating_mul(2).saturating_add(2);
         for _ in 0..round_cap {
             if !table.run_round(walk) {
                 return Ok(table);

@@ -27,7 +27,8 @@ impl Interval {
     /// `self & mask` for a **constant** `mask`. A non-negative mask bounds the
     /// result to `[0, mask]` (every set bit is within `mask`), the exact fact a
     /// power-of-two-sized hash table's `slot = h & (cap-1)` relies on. A
-    /// negative mask is not bounded this way → ⊤.
+    /// negative mask bounds it only through `self`: a non-negative `self` keeps
+    /// `[0, self.hi]`, anything else is ⊤.
     pub fn and_mask(self, mask: i128) -> Interval {
         self.bitand(Interval::constant(mask))
     }
@@ -97,6 +98,10 @@ impl Interval {
     /// takes the extremes over the four corners, saturating rather than wrapping.
     /// A count that is negative, unbounded, or at least the i128 width gives no
     /// power to multiply by, so the answer is ⊤.
+    ///
+    /// The count is taken as given: a caller narrows it through
+    /// [`Interval::shift_count_in`] first, since `shl_by` has no operand width to
+    /// reduce it by.
     ///
     /// [`Interval::shl_const`] is this with a singleton count. The caller states
     /// the shift as a value and the algebra stays here: a hand-written version has

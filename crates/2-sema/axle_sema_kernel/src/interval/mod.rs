@@ -141,6 +141,7 @@ impl Interval {
     }
 
     /// `true` when every value is `>= 1` (`lo >= 1`). ⊥ is vacuously true.
+    #[must_use]
     pub fn is_positive(self) -> bool {
         match self {
             Interval::Empty => true,
@@ -179,6 +180,7 @@ impl Interval {
     }
 
     /// Lattice order: `self ⊑ other` (subset). ⊥ ⊑ everything.
+    #[must_use]
     pub fn le(self, other: Interval) -> bool {
         match (self, other) {
             (Interval::Empty, _) => true,
@@ -214,8 +216,8 @@ impl Interval {
 
     /// Interval widening `old ▽ new` — the termination guarantee for a loop
     /// fixpoint: an endpoint that moved outward is pushed straight to ∓∞ so the
-    /// ascending chain stabilises in one step instead of crawling. `new` must
-    /// be `old ⊔ new`'s side (the caller passes the post-join state).
+    /// ascending chain stabilises in one step instead of crawling. `new` is the
+    /// post-join state: it must contain `old`.
     pub fn widen(self, new: Interval) -> Interval {
         match (self, new) {
             (Interval::Empty, x) => x,

@@ -31,6 +31,7 @@
 
 mod alloc;
 mod attr_plan;
+mod attr_plan_validation;
 mod attributes;
 mod builder;
 mod builtins;

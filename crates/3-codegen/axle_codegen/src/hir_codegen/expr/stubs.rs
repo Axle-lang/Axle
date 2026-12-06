@@ -1,6 +1,6 @@
 //! Internal-error stubs for HIR variants that have no runtime lowering.
 //!
-//! Sema's `checks::unsupported_features` rejects `Lambda` (E0700) and
+//! Sema's `checks::unsupported_features` rejects a capturing `Lambda` (E0700) and
 //! `AsyncBlock` (E0701) with a span before codegen runs. The stubs
 //! here only fire when the check was bypassed (test fixture that
 //! builds HIR directly, or a sema regression). They surface as
@@ -20,7 +20,7 @@ pub(in crate::hir_codegen) fn async_block<'ctx, 'hir>(
     Err(internal_err(msg::ASYNC_BLOCK_LEAKED_PAST_SEMA))
 }
 
-/// `LambdaId` — sema rejects with E0700 before codegen runs.
+/// A capturing `LambdaId` — sema rejects with E0700 before codegen runs.
 pub(in crate::hir_codegen) fn lambda<'ctx, 'hir>(
     _cg: &ProgramCodegen<'ctx, 'hir>,
 ) -> Result<Value<'ctx>, CodegenError> {

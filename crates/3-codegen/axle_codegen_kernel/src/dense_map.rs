@@ -10,8 +10,9 @@
 //! is the caller's own `T: Copy` — so it stays L0 (R-09).
 //!
 //! A key past [`DENSE_KEY_CEILING`] is kept in a side `HashMap` instead of
-//! growing the vector, so a sparse or hostile id costs one entry, never an
-//! allocation proportional to its value.
+//! growing the vector, so a hostile id costs one entry. A key at or below the
+//! ceiling grows the vector to its index, so the allocation is bounded by the
+//! ceiling and not by the key's magnitude alone.
 //!
 //! The `T: Copy` bound lets `Vec::resize` clone the `None` filler in O(N)
 //! without invoking a user `Drop` impl; the caller's slot payloads

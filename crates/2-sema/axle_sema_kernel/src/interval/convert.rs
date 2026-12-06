@@ -17,7 +17,7 @@
 
 use axle_common::IntKind;
 
-use super::Interval;
+use super::{Interval, NEG_INF, POS_INF};
 
 /// What a conversion does with a value its target kind cannot hold.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -95,6 +95,9 @@ impl Interval {
         let Interval::Range { lo, hi } = self else {
             return Some(Interval::Empty);
         };
+        if lo == NEG_INF || hi == POS_INF {
+            return None;
+        }
         let modulus = 1i128.checked_shl(to.bits())?;
         let lap = |value: i128| -> Option<i128> {
             let above_window_floor = value.checked_sub(to.min())?;
@@ -303,6 +306,22 @@ mod tests {
         assert_eq!(reduced, Interval::range(-56, -46));
         let straddling = Interval::range(100, 300).converted(widened);
         assert_eq!(straddling, Interval::of_kind(IntKind::I8));
+    }
+
+    /// Two endpoints at the unbounded sentinel share a lap, so only the explicit
+    /// refusal keeps a sentinel from being read as a finite value.
+    #[test]
+    fn test_wrapped_into_endpoint_at_the_unbounded_sentinel_is_refused() {
+        let below = Interval::Range {
+            lo: NEG_INF,
+            hi: NEG_INF + 1,
+        };
+        assert_eq!(below.wrapped_into(IntKind::U8), None);
+        let above = Interval::Range {
+            lo: POS_INF - 1,
+            hi: POS_INF,
+        };
+        assert_eq!(above.wrapped_into(IntKind::U8), None);
     }
 
     #[test]

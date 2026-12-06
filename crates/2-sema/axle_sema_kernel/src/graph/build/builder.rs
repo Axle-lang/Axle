@@ -261,7 +261,12 @@ impl<N> StructuredBuilder<N> {
             });
         }
         self.cfg.close_loop(ids.header, body_tail.nodes())?;
-        self.cfg.close_frame();
+        if self.cfg.close_frame() != Some(expected) {
+            return Err(KernelError::LoopFrameMismatch {
+                expected_depth: handle.depth,
+                actual_depth,
+            });
+        }
         Ok(Frontier::at(ids.exit_join))
     }
 

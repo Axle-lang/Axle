@@ -89,10 +89,10 @@ mod tests {
 
     use super::*;
 
-    /// Every keyed row answers with the symbol it names. A second copy of the
-    /// pairing is what this replaces, and a copy is only ever as true as the
-    /// last edit that remembered it: the sweep caught `exit` answering
-    /// `__axle_stdlib_sys_exit` while its row said `__axle_exit`.
+    /// Every keyed row answers with the symbol it names. A hand-kept copy of the
+    /// pairing drifts from its row unseen: a copy answering
+    /// `__axle_stdlib_sys_exit` for a row that says `__axle_exit` passes every
+    /// call site and links nothing.
     #[test]
     fn test_runtime_symbol_answers_every_keyed_row_with_its_own_symbol() {
         let mut keyed = 0;

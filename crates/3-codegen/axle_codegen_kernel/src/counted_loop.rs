@@ -88,8 +88,9 @@ impl<'ctx, 'a> CountedLoop<'ctx, 'a> {
         order: Signedness,
         labels: CountedLoopLabels<'a>,
     ) -> IrResult<Self> {
-        // Every refusal comes before the first block is appended: a refused open
-        // leaves the function as it found it.
+        // The slot and open-block refusals come before the first block is appended.
+        // The counter read in the header is refused after the four blocks exist,
+        // so an error there leaves them behind.
         let counter_ty = bound.repr();
         if slot.holds() != counter_ty.into() {
             return Err(IrError::shape(SLOT_TYPE_MISMATCH));

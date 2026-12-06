@@ -96,7 +96,7 @@ impl LoopInvariants {
 /// reached in at most `n + 1` solves regardless of what `solve` reports.
 ///
 /// `max_rounds` is therefore a **compile-latency** guard, not a correctness one:
-/// pass `n as u32 + 1` (or a limits constant) and it is never hit. Exceeding it
+/// pass `u32::try_from(n + 1)` (or a limits constant) and it is never hit. Exceeding it
 /// discards the result.
 ///
 /// # Contract
@@ -254,9 +254,9 @@ mod tests {
 
     #[test]
     fn test_a_solve_that_fails_only_after_narrowing_still_fails_closed() {
-        // The first round verifies everything; the second (after no change…)
-        // — force a shrink first, then have the solve go untrustworthy. Nothing
-        // may survive from the earlier, larger guess.
+        // Round one shrinks the guess, which forces a second round; round two
+        // reports the solve untrustworthy. Nothing may survive from the earlier,
+        // larger guess.
         let mut round = 0;
         let out = assume_verify_loop_invariants(2, 8, |_| {
             round += 1;

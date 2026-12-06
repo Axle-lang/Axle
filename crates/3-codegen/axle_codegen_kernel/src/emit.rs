@@ -76,7 +76,9 @@ pub struct EmitTimings {
 ///
 /// # Errors
 /// [`BackendError::InvalidModule`] when the module does not verify;
-/// [`BackendError::WriteFailed`] when the machine cannot emit it.
+/// [`BackendError::WriteFailed`] when the machine cannot emit it; a write that
+/// fails midway can leave a truncated file at `path`, so a caller that keeps
+/// artefacts stamps them only after this returns `Ok`.
 pub fn verify_and_write(
     machine: &Machine,
     module: &Module<'_>,

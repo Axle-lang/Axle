@@ -402,7 +402,7 @@ src/
     mod.rs                                   138
     repair.rs                                242
     subject.rs                               124
-  expr/                                     8187  (50 fichiers)
+  expr/                                     8202  (50 fichiers)
     access_bytes.rs                          132
     aggregate_flow.rs                        108
     allocation.rs                             79
@@ -421,7 +421,7 @@ src/
     float_width.rs                            78
     hand_off.rs                              117
     int_extremum.rs                           42
-    mod.rs                                   621
+    mod.rs                                   631
     new_array.rs                             134
     place_root.rs                            212
     predicates.rs                            389
@@ -439,7 +439,7 @@ src/
     unwind_edge.rs                           301
     value_children.rs                        211
     vector_op.rs                             359
-    vector_shape.rs                          314
+    vector_shape.rs                          319
     writes.rs                                251
     payloads/                               1437  (12 fichiers)
       access.rs                              134
@@ -680,7 +680,7 @@ src/
   lib.rs                                     106
   pass.rs                                     63
   provenance.rs                              148
-  scope.rs                                   167
+  scope.rs                                   166
   annotation/                                583  (7 fichiers)
     mod.rs                                    26
     refusal.rs                                80
@@ -697,7 +697,7 @@ src/
     window.rs                                 76
     facts/                                     0  (1 fichiers)
       tests.rs                               673  [test]
-  dataflow/                                 3334  (21 fichiers)
+  dataflow/                                 3332  (21 fichiers)
     conjunctive.rs                            84
     forward.rs                               332
     gfp.rs                                    93
@@ -706,7 +706,7 @@ src/
     loop_cycle.rs                             90
     loop_invariant.rs                        155
     loop_jumps.rs                            155
-    mod.rs                                   341
+    mod.rs                                   339
     must_assigned.rs                          84
     ordered.rs                               160
     tests.rs                                 617  [test]
@@ -721,14 +721,14 @@ src/
       sets.rs                                334
       spec.rs                                126
       tests.rs                               909  [test]
-  graph/                                    2326  (15 fichiers)
+  graph/                                    2330  (15 fichiers)
     cfg.rs                                   185
     chain.rs                                 146
-    dominators.rs                            324
+    dominators.rs                            322
     mod.rs                                    20
-    structured.rs                            323
-    build/                                   785  (6 fichiers)
-      builder.rs                             287
+    structured.rs                            324
+    build/                                   790  (6 fichiers)
+      builder.rs                             292
       built.rs                               174
       frontier.rs                            139
       mod.rs                                  63
@@ -739,22 +739,22 @@ src/
       loops.rs                               292
       mod.rs                                  33
       post.rs                                102
-  induction/                                 569  (4 fichiers)
+  induction/                                 570  (4 fichiers)
     mod.rs                                    28
-    poly.rs                                  197
+    poly.rs                                  198
     recurrence.rs                            133
     span.rs                                  211
-  interval/                                 1173  (8 fichiers)
-    bitwise.rs                               224
+  interval/                                 1183  (8 fichiers)
+    bitwise.rs                               229
     cell.rs                                   68
-    convert.rs                               114
-    mod.rs                                   385
+    convert.rs                               117
+    mod.rs                                   387
     soundness_tests.rs                      1060  [test]
     tests.rs                                1108  [test]
     transfers.rs                             337
     trip.rs                                   45
-  ownership/                                3325  (32 fichiers)
-    backing.rs                               323
+  ownership/                                3326  (32 fichiers)
+    backing.rs                               324
     close.rs                                  96
     handover.rs                              186
     mod.rs                                    59
@@ -822,31 +822,32 @@ src/
 ```
 src/
   alloc.rs                                    94
-  attr_plan.rs                               428
+  attr_plan.rs                               316
+  attr_plan_validation.rs                    154
   builtins.rs                                167
   context.rs                                 115
-  counted_loop.rs                            159
-  dense_map.rs                               102
+  counted_loop.rs                            160
+  dense_map.rs                               103
   diamond.rs                                 129
-  emit.rs                                    103
+  emit.rs                                    105
   fast_path.rs                               124
   globals.rs                                 180
   identity.rs                                 77
   intrinsics.rs                              179
   ir_module.rs                               449
   layout.rs                                   70
-  lib.rs                                     330
+  lib.rs                                     331
   link.rs                                    288
   link_needed.rs                             234
-  lld.rs                                     198
+  lld.rs                                     197
   loop_skeleton.rs                            64
   native_ir.rs                               164
   passes.rs                                  155
-  redirect.rs                                181
+  redirect.rs                                190
   scoped_cache.rs                            256
   synth_fn.rs                                105
   tag_switch.rs                              155
-  target.rs                                  444
+  target.rs                                  447
   units.rs                                   100
   unwind.rs                                  132
   attributes/                               1011  (15 fichiers)
@@ -925,7 +926,7 @@ src/
     mod.rs                                   175
     rewrite.rs                               100
     writer.rs                                247
-  tests/                                   21442  (91 fichiers)  [test]
+  tests/                                   21499  (91 fichiers)  [test]
     abi64.rs                                 399
     addr.rs                                  182
     addr_guards.rs                           386
@@ -934,7 +935,7 @@ src/
     assume_range.rs                          256
     atomics_coverage.rs                      210
     attr_and_metadata_edges.rs               160
-    attr_plan.rs                             352
+    attr_plan.rs                             382
     attr_plan_builders.rs                    120
     attr_plan_range.rs                       152
     block_shapes.rs                          151
@@ -987,7 +988,7 @@ src/
     sizes.rs                                 117
     synth_fn.rs                              262
     tag_switch.rs                            262
-    target.rs                                484
+    target.rs                                511
     terminators.rs                           413
     unwind.rs                                265
     vector.rs                                224

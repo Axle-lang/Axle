@@ -118,7 +118,9 @@ repoint(name, of)        name — and only name — reaches `of`'s storage from 
 plus `declare` (a name of its own, no origin yet), `withdraw` (retract a
 filing, leaving the backing claimable) and `rebind` (this name reaches
 *fresh* storage, leaving the old backing intact, with no origin until the store
-says what it placed).
+says what it placed). The old filing stays with the old backing; a caller that
+wants a surviving alias to release it `withdraw`s it before the `rebind` and
+claims it under the alias.
 
 `close` is the sixth, and it is the only one that consumes the ledger. The
 ceiling needs no closing step — `claim` refusing a second filing is a property

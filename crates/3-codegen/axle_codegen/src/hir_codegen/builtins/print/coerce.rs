@@ -107,8 +107,8 @@ pub(super) fn coerce_print_arg<'ctx, 'hir>(
             Ok(PrintArg::present(&PRINTF_LD_SPEC, address))
         }
         PrintRendering::Nullable(payload) => coerce_nullable(cg, value, *payload, ty),
-        // Sema accepts these before their rendering is settled, so a deferred
-        // rendering reaching codegen means sema and codegen disagree.
+        // Sema never stamps a deferred rendering on a value it accepts, so one
+        // reaching codegen means sema and codegen disagree.
         PrintRendering::Deferred => Err(internal_err(msg::print_unsupported_hir_type(ty))),
     }
 }

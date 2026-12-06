@@ -450,6 +450,33 @@ fn test_pin_to_triple_gives_the_module_the_data_layout_of_a_machine_for_it() {
     );
 }
 
+/// Re-pinning to a different triple replaces the layout: a kept layout would sit
+/// under a triple it was not made for, the mismatch the pin exists to prevent.
+#[test]
+fn test_pin_to_triple_repinned_to_another_triple_takes_that_triples_layout() {
+    const FIRST: &str = "x86_64-unknown-linux-gnu";
+    const SECOND: &str = "aarch64-unknown-linux-gnu";
+    let ctx = Context::new();
+    let repinned = ctx.open_module("repinned");
+    let fresh = ctx.open_module("fresh");
+    let first_only = ctx.open_module("first_only");
+    pin_to_triple(&first_only, FIRST);
+    pin_to_triple(&fresh, SECOND);
+    pin_to_triple(&repinned, FIRST);
+    pin_to_triple(&repinned, SECOND);
+
+    assert_ne!(
+        first_only.data_layout(),
+        fresh.data_layout(),
+        "the two targets must disagree on layout for the probe to mean anything"
+    );
+    assert_eq!(
+        repinned.data_layout(),
+        fresh.data_layout(),
+        "a re-pin must install the new triple's layout"
+    );
+}
+
 /// A machine always reports the layout its target imposes, so a caller that reads it
 /// back never receives an empty string to pass on.
 #[test]
