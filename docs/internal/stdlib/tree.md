@@ -156,11 +156,11 @@ src/
 
 ```
 axle/
-  collections/                              2122  (4 fichiers)
+  collections/                              2091  (4 fichiers)
     arraylist.axle                           727
     collections.axle                         150
-    hashmap.axle                             771
-    hashset.axle                             474
+    hashmap.axle                             754
+    hashset.axle                             460
   concurrent/                                663  (1 fichiers)
     concurrent.axle                          663
   core/                                     1111  (5 fichiers)
