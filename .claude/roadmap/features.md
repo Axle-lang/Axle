@@ -3832,19 +3832,6 @@ Staged in three stages (2 to 4, each shippable on its own, each only narrowing):
 **Size**: L
 **Source**: `.claude/audit/proposals/types-and-contracts/refinement-contracts.md`
 
-### §1001 — An array literal does not coerce into a `T[]` parameter, so `takes([1, 2, 3])` fails while `let t : i32[] = [1, 2, 3]; takes(t);` works 🟡
-
-The literal has type `T[N]` and the parameter wants `T[]`: the compiler already performs this "unsizing" at `let` and at `return`, but not at an argument. The review notes that smalt republished its glyph tables as functions to work round it (LIMITATIONS §2.15 of smalt).
-
-MINIMAL REPRO: `fn takes(xs : i32[]) : i32 { return xs.length; }` then `return takes([1, 2, 3]);` (refused with E0001); the same through a `let` compiles.
-
-MISSING FACT: the coercion rule at the argument door, which must be the same door as `let` and `return` (one rule, three doors).
-
-**Guard**: a `compile_pass` calling a `T[]` parameter with a literal (exit code = length), and a `compile_fail` where the literal element types do not match.
-**Where**: `crates/2-sema/axle_sema/src/hir_builder/expr/calls/` (argument conversion) and the array literal lowering.
-**Size**: S
-**Source**: `.claude/audit/reviews/LANGUAGE_REVIEW_01_SYNTAXE_2026-10-14.md` (section "Types")
-
 ### §1002 — Type aliases are not transparent: `type UserId = i64;` builds a one-field struct 🟡
 
 `type UserId = i64;` creates its own `TypeId` and codegen materialises a struct with one field that wraps the target. It is neither a zero-cost synonym (which everyone expects from the word "alias") nor a named newtype. The review's verdict: make the alias transparent, or name it `newtype`, which is what it is.

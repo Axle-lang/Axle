@@ -200,7 +200,7 @@ The table below says where each id lives today. It is the only place to update w
 | `§183` | A blocking-mode read or write on a socket always takes a worker, a `Vec` and a copy | [`perf.md`](perf.md) |
 | `§184` | A bounded name resolution costs a worker, a detached thread and a channel | [`perf.md`](perf.md) |
 | `§185` | A task that allocates nothing in the arena still mints its `ArenaSlot` | [`perf.md`](perf.md) |
-| `§186` | `build_by_trait` is derived three times per compilation | [`perf.md`](perf.md) |
+| `§186` | The trait dispatch rows are re-derived by every caller of `TraitRows::of` | [`perf.md`](perf.md) |
 | `§187` | The carrier pool size ignores a cgroup's CPU quota | [`perf.md`](perf.md) |
 | `§188` | `io_abandon` keeps a socket → keys index beside the reactor's | [`refactor.md`](refactor.md) |
 | `§189` | The export rule for waits is written once per build script | [`refactor.md`](refactor.md) |
@@ -544,7 +544,6 @@ The table below says where each id lives today. It is the only place to update w
 | `§952` | Compiler facts are read through dedicated fields, not through one uniform attribute access | [`refactor.md`](refactor.md) |
 | `§953` | Arena chunks have a fixed 64 KiB size: a scope above it makes a cascade of chunk allocations | [`perf.md`](perf.md) |
 | `§954` | The arena freelist keeps at most 8 chunks: a loop over a larger scope re-allocates the excess every iteration | [`perf.md`](perf.md) |
-| `§955` | The arena aligns every object to 16 bytes: a per-type alignment needs a sema fact, which does not exist | [`perf.md`](perf.md) |
 | `§956` | `synchronized` re-entrance pays the registry round trip; the lock word should live in the object | [`perf.md`](perf.md) |
 | `§957` | `StringBuilder`: a float and a boolean go through throw-away strings, and there is no capacity constructor | [`perf.md`](perf.md) |
 | `§958` | The map's growth check runs before the key probe, so an overwrite at the load threshold grows the table for nothing | [`perf.md`](perf.md) |
@@ -588,7 +587,6 @@ The table below says where each id lives today. It is the only place to update w
 | `§998` | Collections name the same act differently: `length` property against `size()` method, and `dispose()` meaning a logical clear | [`features.md`](features.md) |
 | `§999` | `ArrayList`, `HashMap`, `HashSet` and `Path` need an import in every file, while `Future` is in the prelude | [`features.md`](features.md) |
 | `§1000` | Declarative refinement contracts (`@requires`, `@ensures`, `@non_null_when`) checked by the flow engine | [`features.md`](features.md) |
-| `§1001` | An array literal does not coerce into a `T[]` parameter, so `takes([1, 2, 3])` fails while `let t : i32[] = [1, 2, 3]; takes(t);` works | [`features.md`](features.md) |
 | `§1002` | Type aliases are not transparent: `type UserId = i64;` builds a one-field struct | [`features.md`](features.md) |
 | `§1003` | `@derive` is refused on a `struct`, so value types such as `Vec3`, `Mat4` and `Rect` get no derived `equals` | [`features.md`](features.md) |
 | `§1004` | Failure channels and mutation return conventions are not one rule: an index fails four ways, and containers return four kinds of result | [`features.md`](features.md) |

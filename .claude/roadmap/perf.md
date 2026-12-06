@@ -336,9 +336,10 @@ blocker does not drop; IR tests `field_len_ir.rs` and `relational_*_ir.rs`.
 - **`range(iN lo, iN hi)` as a parameter attribute on a call site (LLVM 19+).** It is the only
   sound vehicle for a flow-sensitive interval: carried by the call, so it does not survive a
   hoisting as a `!range` on a load would. The fact exists (`CallEffect::arg_range`); today it is
-  announced by `assume`s (`expr::args::announce_arg_range`). **Blocked**: it is a ConstantRange
-  attribute, which inkwell does not expose (`create_enum_attribute`, `create_type_attribute`,
-  `create_string_attribute` only).
+  announced by `assume`s (`expr::args::announce_arg_range`). **Partly open**: the ConstantRange
+  attribute is already built through `llvm-sys` in
+  `crates/3-codegen/axle_codegen_kernel/src/attributes/value_range.rs` and applied to parameters
+  and returns; what is missing is the call-site form.
 - **`!range` on an enum tag.** An enum loads like the full struct and the tag comes out by
   `extractvalue`; LLVM accepts `!range` only on a `load` / `call` / `invoke`. The tag would have
   to be loaded by a dedicated `struct_gep` + `load`.
@@ -1367,20 +1368,13 @@ Some thirty opportunities and missing LLVM attributes have no follow-up pass: th
 
 ## Compile time on the sema side
 
-### 186. `build_by_trait` is derived three times per compilation 🟢
+### 186. The trait dispatch rows are re-derived by every caller of `TraitRows::of` 🟢
 
-`build_by_trait` is re-derived at each call, and three sites do it per compilation.
+`TraitRows::of` rebuilds the table keyed by trait (`build_by_trait`) at each call, and a dozen sema sites call it.
 
-**The fact.** `hir_checks/concurrency/async_check.rs` (l. 67) and
-`hir_analyses/effects/may_throw.rs` (l. 69) each call `build_by_trait`. A third site,
-`trait_dispatch_rows::run` (l. 36), redoes the derivation per trait × class pair
-(`build_table`, l. 53) and writes it into `program.trait_dispatch_rows`. The function
-`build_by_trait` therefore re-derives `build_table` at each call: the doc says
-"re-keyed by **trait**", it does not say "once".
+**The fact.** `crates/2-sema/axle_hir_facts/src/call/trait_rows.rs` holds `build_table` and `build_by_trait`; `TraitRows::of(program)` runs `build_by_trait` and appends the box rows each time. Its module doc requires that two derivations over one program agree, which is what makes recomputing safe, and also what a shared value would have to preserve. The call sites counted by search number about fourteen outside tests; the earlier count of three (`async_check`, `may_throw`, `trait_dispatch_rows`) no longer matches the code.
 
-**Where.** `crates/2-sema/axle_sema/src/hir_analyses/dispatch/trait_dispatch_rows.rs`
-(`build_by_trait` l. 83); `hir_checks/concurrency/async_check.rs` (l. 67);
-`hir_analyses/effects/may_throw.rs` (l. 69).
+**Where.** `crates/2-sema/axle_hir_facts/src/call/trait_rows.rs` (`TraitRows::of`, `build_by_trait`); the callers are found with `TraitRows::of(`.
 
 **Docs.** `docs/internal/sema/analyses/effects.md` (derivation of the `throws`),
 `docs/internal/sema/analyses/lowering-stamps/layout-and-dispatch.md` (dispatch table).
@@ -2215,7 +2209,7 @@ synthesises one function per `(trait, method)` and the sites call it, so the
 - **The `switch` itself**: once per pair, it compares the tag against one
   implementer at a time. On a trait with a hundred classes (`Widget`), an
   indirect call through a dense table would replace these comparisons and their code,
-  beyond a threshold (`axle_common::limits`).
+  beyond a threshold still to be chosen (`axle_common::limits` holds none for this today).
 
 **Where**: `crates/2-sema/axle_sema/src/hir_passes/dispatch/shared_trait_call.rs`,
 `crates/3-codegen/axle_codegen/src/hir_codegen/expr/trait_dispatch.rs`.
@@ -3175,20 +3169,6 @@ Repro: a loop `arena { … 700 KiB … } reset` run under `axle bench`: the chun
 **Size**: S
 
 **Source**: `.claude/audit/perf/runtime/PERF_RUNTIME_ARENA_GROWTH_2026-07-13.md` (finding S3, freelist cap).
-
-### §955 — The arena aligns every object to 16 bytes: a per-type alignment needs a sema fact, which does not exist 🟢
-
-`ALIGN = 16` is applied to every arena allocation, so a one-byte object consumes sixteen bytes of cursor. A per-type alignment (`align_of<T>`) would be the clean fix, but the alignment of each object must be stamped on the HIR and read by codegen to emit the right mask; today the mask is a constant in the inlined fast path. Cost and benefit are unfavourable for the common case, which is why this is a lead, not a fix.
-
-Repro: a scope allocating a flood of `{tag: i8}` nodes: each node occupies 16 bytes of the chunk; the same scope with a 1-byte alignment would fit sixteen times as many nodes per chunk.
-
-**Guard**: the existing `abi_align_matches` test pins the runtime constant to `axle_common::abi::symbol::ARENA_ALIGN` and must stay green until the sema fact replaces it; a sema test asserting the stamp once it exists.
-
-**Where**: `crates/4-runtime/axle_runtime/src/mem/arena/chunk.rs` (`ALIGN`, `align_up`); `crates/0-base/axle_hir/src/` (the alignment stamp to add); the codegen mask in `crates/3-codegen/axle_codegen/src/hir_codegen/`.
-
-**Size**: M
-
-**Source**: `.claude/audit/perf/runtime/PERF_RUNTIME_ARENA_GROWTH_2026-07-13.md` (finding S3, `ALIGN = 16`).
 
 ### §956 — `synchronized` re-entrance pays the registry round trip; the lock word should live in the object 🟡
 
