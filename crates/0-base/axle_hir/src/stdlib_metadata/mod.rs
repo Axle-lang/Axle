@@ -27,7 +27,7 @@
 //!   that inspects an older blob deliberately.
 //!
 //! Internal split:
-//! - this file: lookups + `empty()` constructor + tests.
+//! - this file: the decode error, the module-path lookups, `encode` / `decode`, `empty()` and tests.
 //! - `types`: every serializable data shape.
 //! - `defaults`: [`StdlibMetadata::with_defaults`].
 

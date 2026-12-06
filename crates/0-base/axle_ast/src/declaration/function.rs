@@ -96,9 +96,9 @@ pub struct FunctionDecl {
     /// Class-level `static fn` — no implicit `self` parameter, dispatched
     /// via the class name (`Math.sqrt(x)`) rather than an instance. Always
     /// `false` for free functions; the parser sets it on class members
-    /// declared with the `static` modifier. Sema/codegen still treat it
-    /// like a regular method today; the distinction is wired through the
-    /// AST so the future static-dispatch pass has the flag available.
+    /// declared with the `static` modifier. Sema and codegen treat it as a
+    /// regular method; the flag is carried on the AST for a static-dispatch
+    /// pass to read.
     pub is_static: bool,
     pub generic_params: Vec<GenericParam>,
     /// The `extern "<abi>" from "<lib>" { … }` block this function was

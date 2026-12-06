@@ -43,19 +43,17 @@ impl SourceSpan {
         Self { source, start, end }
     }
 
-    /// Combine two spans into one covering both. Both spans should
-    /// belong to the same source file; debug-asserts otherwise.
-    /// `ANONYMOUS` on either side is permissive (preserves the
-    /// other side's source) for transitional call sites.
+    /// Combine two spans into one covering both. A span over a different
+    /// source file cannot be merged into a range, so `self` is kept;
+    /// `ANONYMOUS` on either side is permissive and keeps the other side's
+    /// source.
     pub fn merge(self, other: SourceSpan) -> SourceSpan {
-        debug_assert!(
-            self.source == other.source
-                || self.source.is_anonymous()
-                || other.source.is_anonymous(),
-            "SourceSpan::merge across different source files: {:?} vs {:?}",
-            self.source,
-            other.source
-        );
+        let compatible = self.source == other.source
+            || self.source.is_anonymous()
+            || other.source.is_anonymous();
+        if !compatible {
+            return self;
+        }
         let source = if self.source.is_anonymous() {
             other.source
         } else {
@@ -68,10 +66,12 @@ impl SourceSpan {
         }
     }
 
+    /// Byte length of the span; zero when the fields were built inverted.
     pub fn len(self) -> u32 {
-        self.end - self.start
+        self.end.saturating_sub(self.start)
     }
 
+    /// Whether the span covers no byte.
     pub fn is_empty(self) -> bool {
         self.start >= self.end
     }
@@ -122,7 +122,7 @@ pub enum SyntheticReason {
 /// Span of a HIR (or AST) node. Three variants only.
 ///
 /// Constructors (`Span::new(start, end)`, `Span::with_source(...)`,
-/// `Span::dummy()`) cover the common cases; the variant structure
+/// `Span::dummy()`, tests only) cover the common cases; the variant structure
 /// only manifests when consumers pattern-match or call the
 /// `synthetic_reason()` accessor.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
@@ -294,6 +294,20 @@ impl fmt::Display for Span {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_source_span_merge_across_files_keeps_self() {
+        let left = SourceSpan::new(SourceId::new(0), 2, 5);
+        let right = SourceSpan::new(SourceId::new(1), 0, 40);
+        assert_eq!(left.merge(right), left);
+    }
+
+    #[test]
+    fn test_source_span_merge_same_file_covers_both() {
+        let left = SourceSpan::new(SourceId::new(0), 2, 5);
+        let right = SourceSpan::new(SourceId::new(0), 4, 9);
+        assert_eq!(left.merge(right), SourceSpan::new(SourceId::new(0), 2, 9));
+    }
 
     #[test]
     fn span_new_creates_source_variant() {

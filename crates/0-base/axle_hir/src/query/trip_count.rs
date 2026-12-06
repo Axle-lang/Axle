@@ -43,9 +43,13 @@ pub fn const_trip_count(lo: &HirExpr, hi: &HirExpr, inclusive: bool) -> Option<u
     // The subtraction is why the payload's width matters here: a span across
     // the full range (`i64::MIN..i64::MAX`) overflows `i64`, and the inclusive
     // `+ 1` overflows again at `lo..=i64::MAX`. Literals arrive as `i128`, whose
-    // headroom over every window a literal may denote makes both exact.
-    let span = hi - lo;
-    let count = if inclusive { span + 1 } else { span };
+    // headroom over every window a literal may denote makes both exact; a
+    // literal outside its type's window still refuses instead of wrapping.
+    let span = hi.checked_sub(lo)?;
+    let count = match inclusive {
+        true => span.checked_add(1)?,
+        false => span,
+    };
     u64::try_from(count).ok()
 }
 
@@ -105,6 +109,15 @@ mod tests {
         );
         assert_eq!(const_trip_count(&lit(5), &lit(5), false), Some(0));
         assert_eq!(const_trip_count(&lit(5), &lit(5), true), Some(1));
+    }
+
+    #[test]
+    fn test_const_trip_count_of_extreme_literals_is_unknown_not_wrapped() {
+        assert_eq!(
+            const_trip_count(&lit(i128::MIN), &lit(i128::MAX), false),
+            None
+        );
+        assert_eq!(const_trip_count(&lit(0), &lit(i128::MAX), true), None);
     }
 
     #[test]

@@ -28,7 +28,8 @@ impl FunctionExtent {
         self.start <= offset && offset <= self.end
     }
 
-    /// Bytes covered, used to pick the innermost of nested extents.
+    /// Distance from `start` to the inclusive `end` (one less than the bytes
+    /// covered), used to pick the innermost of nested extents.
     pub fn width(self) -> u32 {
         self.end.saturating_sub(self.start)
     }

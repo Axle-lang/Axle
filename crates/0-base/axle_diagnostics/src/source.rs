@@ -103,6 +103,7 @@ impl SourceMap {
         id
     }
 
+    /// The file registered under `id`; `None` for the anonymous id and for an id this map never minted.
     pub fn file(&self, id: SourceId) -> Option<&SourceFile> {
         if id.is_anonymous() {
             None
@@ -111,6 +112,7 @@ impl SourceMap {
         }
     }
 
+    /// Every registered file, in registration order.
     pub fn files(&self) -> &[SourceFile] {
         &self.files
     }
@@ -120,6 +122,9 @@ impl SourceMap {
     /// out-of-range offsets.
     pub fn locate(&self, source: SourceId, byte_offset: u32) -> Option<Location> {
         let file = self.file(source)?;
+        if byte_offset as usize > file.text.len() {
+            return None;
+        }
         let line_idx = file
             .line_starts
             .partition_point(|&s| s <= byte_offset)
@@ -131,7 +136,7 @@ impl SourceMap {
             line: u32::try_from(line_idx)
                 .unwrap_or(u32::MAX)
                 .saturating_add(1),
-            column: column + 1,
+            column: column.saturating_add(1),
         })
     }
 
@@ -175,8 +180,8 @@ impl SourceMap {
 /// `column - 1` form produced by [`SourceMap::locate`]); the
 /// function re-walks that stretch of bytes in the source text to
 /// count UTF-16 code units instead of bytes. Falls back to the
-/// byte count when the slice isn't valid UTF-8 (shouldn't happen
-/// — `SourceFile::text` is a `String`).
+/// byte count when the offset does not fall on a character boundary,
+/// where no UTF-16 count of that stretch exists.
 fn column_bytes_to_utf16(text: &str, offset: u32, col_bytes: u32) -> u32 {
     let end = offset as usize;
     let start = end.saturating_sub(col_bytes as usize);
@@ -271,6 +276,18 @@ mod tests {
         let loc = sm.locate(id, 4).unwrap();
         assert_eq!(loc.line, 2);
         assert_eq!(loc.column, 2);
+    }
+
+    #[test]
+    fn test_locate_offset_past_end_of_file_is_none() {
+        let mut sm = SourceMap::new();
+        let id = sm.add_file(PathBuf::from("x.axle"), "abc".into());
+        assert!(
+            sm.locate(id, 3).is_some(),
+            "the end-of-file offset is valid"
+        );
+        assert!(sm.locate(id, 4).is_none());
+        assert!(sm.locate(id, u32::MAX).is_none());
     }
 
     #[test]

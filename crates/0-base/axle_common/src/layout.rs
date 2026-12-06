@@ -19,10 +19,11 @@
 //!
 //! # Entry / exit invariants
 //!
-//! Entry: every [`FieldShape`] carries a non-zero, power-of-two alignment
-//! (an alignment of zero has no meaning and would divide by it). A shape
-//! that violates that is corrected to `1` rather than propagated, because
-//! the alternative is a panic in a solver whose whole output is arithmetic.
+//! Entry: every [`FieldShape`] carries an alignment; zero has no meaning and
+//! would divide by it, so it is corrected to `1` rather than propagated,
+//! because the alternative is a panic in a solver whose whole output is
+//! arithmetic. The rounding assumes a power of two, which the solver does not
+//! check: a caller passes the target's alignments.
 //!
 //! Exit: [`RecordLayout::slots`] is a genuine permutation of
 //! `0..fields.len()`, and `offsets[i]` is the byte offset of the field
