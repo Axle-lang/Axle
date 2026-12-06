@@ -8,13 +8,13 @@
 # package (an lld alternative and a C driver are pulled in automatically
 # as dependencies; LLVM itself is linked into the binary).
 # For non-Debian systems, build from source:
-#   https://github.com/Axle-lang/axle  (Rust stable + LLVM 21)
+#   https://github.com/Axle-lang/Axle  (Rust stable + LLVM 21)
 set -eu
 
 die() { printf 'axle-install: %s\n' "$1" >&2; exit 1; }
 
 command -v apt-get >/dev/null 2>&1 || die \
-  "this installer targets Debian/Ubuntu (apt). Build from source instead: https://github.com/Axle-lang/axle"
+  "this installer targets Debian/Ubuntu (apt). Build from source instead: https://github.com/Axle-lang/Axle"
 
 # Run privileged steps with sudo unless already root.
 if [ "$(id -u)" -eq 0 ]; then

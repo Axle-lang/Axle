@@ -16,7 +16,9 @@
   const fullTitle = $derived(
     !title ? 'Axle' : title.startsWith('Axle') ? title : `${title} · Axle`
   );
-  const card = $derived(image ? 'summary_large_image' : 'summary');
+  // Every page shares the repository's social preview unless it brings its own.
+  const preview = $derived(image || `${origin}/axle-social.png`);
+  const card = 'summary_large_image';
 </script>
 
 <svelte:head>
@@ -29,10 +31,10 @@
   <meta property="og:title" content={fullTitle} />
   {#if description}<meta property="og:description" content={description} />{/if}
   <meta property="og:url" content={url} />
-  {#if image}<meta property="og:image" content={image} />{/if}
+  <meta property="og:image" content={preview} />
 
   <meta name="twitter:card" content={card} />
   <meta name="twitter:title" content={fullTitle} />
   {#if description}<meta name="twitter:description" content={description} />{/if}
-  {#if image}<meta name="twitter:image" content={image} />{/if}
+  <meta name="twitter:image" content={preview} />
 </svelte:head>

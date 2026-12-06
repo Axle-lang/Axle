@@ -233,6 +233,9 @@ build and keeps the binary.
 
 ## See also
 
+- [The source](https://github.com/Axle-lang/Axle): the compiler is open source
+  (AGPL-3.0, with a runtime exception: what you build with Axle is yours).
+  Bugs and questions go to its [issues](https://github.com/Axle-lang/Axle/issues).
 - [Build the compiler](./build.md): if you want to work on the compiler
   itself, instead of using a pre-built binary.
 - [Concept index](../language/concept-index.md): every Axle concept on one

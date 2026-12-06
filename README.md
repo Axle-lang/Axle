@@ -103,7 +103,7 @@ brew install llvm@21 && export LLVM_SYS_211_PREFIX=$(brew --prefix llvm@21) # ma
 # Windows → see docs/public/getting-started/build-windows.md
 
 # 2. Build the compiler
-git clone https://github.com/Axle-lang/axle && cd axle
+git clone https://github.com/Axle-lang/Axle && cd Axle
 cargo build --release --workspace          # → target/release/axle
 
 # 3. Hello, world

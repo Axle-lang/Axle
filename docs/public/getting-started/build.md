@@ -64,8 +64,8 @@ needed.
 ## Build the workspace
 
 ```bash
-git clone https://github.com/Axle-lang/axle.git
-cd axle
+git clone https://github.com/Axle-lang/Axle.git
+cd Axle
 cargo build --workspace --release
 ```
 

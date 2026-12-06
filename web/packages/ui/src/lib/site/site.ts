@@ -12,7 +12,7 @@ export const DEFAULT_DOMAINS = {
 } as const;
 
 /** Canonical source repository — single source for repo/issues/roadmap links. */
-const REPO = 'https://github.com/Axle-lang/axle';
+const REPO = 'https://github.com/Axle-lang/Axle';
 
 type SiteKind = 'landing' | 'docs';
 type InternalRoute = { site: SiteKind; path: string };
@@ -33,8 +33,8 @@ const ROUTES: Record<string, RouteDef> = {
   simd: { site: 'docs', path: '/simd' },
   ffi: { site: 'docs', path: '/ffi' },
   repo: { url: REPO },
-  issues: { url: `${REPO}/-/issues` },
-  roadmap: { url: REPO }
+  issues: { url: `${REPO}/issues` },
+  roadmap: { url: `${REPO}/tree/main/.claude/roadmap` }
 };
 
 /** Resolver returned by `createRoute`: maps a route key to an href. */
