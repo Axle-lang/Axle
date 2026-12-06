@@ -12,6 +12,7 @@ mod arguments;
 pub mod doc_comments;
 pub mod doc_tags;
 pub(crate) mod hover_docs;
+mod hover_import;
 pub(crate) mod hover_keyword;
 mod kinds;
 pub mod render;
@@ -25,10 +26,17 @@ use crate::navigation::goto;
 use crate::session::conversions::position_to_offset;
 use crate::session::document::Document;
 use crate::session::memory;
+use crate::signature_help::builtin_signature;
 use hover_docs::DocCtx;
 
 /// Compute the hover payload for `position` in `doc`.
 pub fn hover_at(doc: &Document, position: Position) -> Option<Hover> {
+    // A word of a `use` line: no HIR node survives lowering for it, and the
+    // answer comes from the rope and the files, so it needs no analysis — a
+    // file with an error elsewhere still explains its imports.
+    if let Some(block) = hover_import::resolve(doc, position) {
+        return Some(markup(block));
+    }
     // Hover maps the cursor's byte offset to a node, so it reads the current
     // analysis only — resolving that offset against a stale last-good HIR
     // would land on a node the edited rope no longer holds there.
@@ -299,6 +307,7 @@ impl DocCtx<'_> {
         let f = match &call.target {
             HirCallTarget::Function(id) => hir.functions.get(id.0 as usize)?,
             HirCallTarget::Method { class, method } => hir.resolve_method(*class, *method)?,
+            HirCallTarget::Builtin(id) => return builtin_signature(*id),
             _ => return None,
         };
         Some(render::function_signature(hir, f))
@@ -350,6 +359,55 @@ mod tests {
         let mut doc = Document::new(source, 1);
         doc.report = Some(analyze_once(source, path));
         doc
+    }
+
+    /// A word of a `use` line answers with what it names: the leaf with its
+    /// stdlib doc, a module segment with the module and its exports.
+    #[test]
+    fn test_hover_at_use_path_describes_leaf_and_module() {
+        let source = "use std::collections::HashMap;
+fn main() : void {}
+";
+        let doc = doc_with_analysis(source, "use_hover.axle");
+        let leaf = hover_at(
+            &doc,
+            position_at(source, source.find("HashMap").unwrap() + 2),
+        )
+        .expect("hover must resolve over the imported name");
+        assert!(
+            hover_markdown(&leaf).contains("class `HashMap`"),
+            "got: {}",
+            hover_markdown(&leaf)
+        );
+        let module = hover_at(
+            &doc,
+            position_at(source, source.find("collections").unwrap() + 2),
+        )
+        .expect("hover must resolve over a module segment");
+        assert!(
+            hover_markdown(&module).contains("stdlib module `std::collections`"),
+            "got: {}",
+            hover_markdown(&module)
+        );
+    }
+
+    /// A call that lowers to a codegen builtin shows the declaration's
+    /// signature in the fence, not the bare return type with a role line.
+    #[test]
+    fn test_hover_at_builtin_call_shows_the_declared_signature() {
+        let source = "fn main() : void {
+    println(\"hi\");
+}
+";
+        let doc = doc_with_analysis(source, "builtin_hover.axle");
+        let offset = source.find("println").expect("sample calls println") + 1;
+        let hover =
+            hover_at(&doc, position_at(source, offset)).expect("hover must resolve over `println`");
+        let text = hover_markdown(&hover);
+        assert!(
+            text.contains("fn println(") && !text.contains("builtin"),
+            "expected the declared signature, got: {text}"
+        );
     }
 
     /// `Async::all(futures)`, stored rather than awaited (the storability

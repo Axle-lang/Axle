@@ -19,6 +19,7 @@
 
 pub(crate) mod call_site;
 mod export;
+pub(crate) use export::builtin_signature;
 mod lexical;
 mod trait_method;
 

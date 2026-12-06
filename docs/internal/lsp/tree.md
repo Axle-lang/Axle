@@ -106,7 +106,7 @@ subdirectories. One block per crate, in the order the registry declares them.
 src/
   code_actions.rs                             45
   diagnostics.rs                             212
-  hover.rs                                   326
+  hover.rs                                   335
   inlay_hints.rs                             360
   lib.rs                                      79
   bin/                                        22  (1 fichiers)
@@ -120,18 +120,18 @@ src/
     undefined_name.rs                        243
     unused.rs                                179
     var_let.rs                                45
-  completion/                               2219  (12 fichiers)
-    context.rs                               249
+  completion/                               2295  (12 fichiers)
+    context.rs                               274
     doc_tags.rs                               58
     enclosing.rs                             114
     import.rs                                242
     lexical_state.rs                          45
     members.rs                               319
-    mod.rs                                   269
+    mod.rs                                   271
     receiver.rs                              108
-    scope.rs                                 390
+    scope.rs                                 430
     scoped.rs                                163
-    snippets.rs                              207
+    snippets.rs                              216
     type_ref.rs                               55
   diagnostics/                               169  (1 fichiers)
     lints.rs                                 169
@@ -142,19 +142,20 @@ src/
     mod.rs                                    26
     request.rs                               177
     run.rs                                    48
-  hover/                                    1107  (7 fichiers)
+  hover/                                    1382  (8 fichiers)
     arguments.rs                              85
     doc_comments.rs                          210
     doc_tags.rs                              125
     hover_docs.rs                            227
+    hover_import.rs                          275
     hover_keyword.rs                         150
     kinds.rs                                 141
     render.rs                                169
   inlay_hints/                               162  (1 fichiers)
     anchors.rs                               162
-  navigation/                               2319  (15 fichiers)
+  navigation/                               2338  (15 fichiers)
     call_hierarchy.rs                        177
-    goto.rs                                  152
+    goto.rs                                  171
     highlight.rs                              73
     identifier_at.rs                          71
     mod.rs                                    17
@@ -168,22 +169,22 @@ src/
     type_nav.rs                               86
     type_refs.rs                             199
     unit_view.rs                              51
-  outline/                                   865  (7 fichiers)
+  outline/                                   868  (7 fichiers)
     code_lens.rs                             227
-    document_link.rs                         109
+    document_link.rs                         112
     document_symbols.rs                      206
     folding.rs                                72
     mod.rs                                     8
     selection.rs                              89
     workspace_symbols.rs                     154
-  semantic_tokens/                          1287  (8 fichiers)
+  semantic_tokens/                          1336  (8 fichiers)
     bindings.rs                               77
     collector.rs                             223
     decls.rs                                 319
     encode.rs                                 80
     exprs.rs                                  55
-    legend.rs                                230
-    lexical.rs                               221
+    legend.rs                                237
+    lexical.rs                               263
     mod.rs                                    82
   server/                                   1248  (7 fichiers)
     capabilities.rs                          109
@@ -201,11 +202,11 @@ src/
     memory.rs                                142
     mod.rs                                     9
     stdlib.rs                                 93
-  signature_help/                           1296  (5 fichiers)
+  signature_help/                           1309  (5 fichiers)
     call_site.rs                             225
-    export.rs                                243
+    export.rs                                255
     lexical.rs                               343
-    mod.rs                                   396
+    mod.rs                                   397
     trait_method.rs                           89
 ```
 

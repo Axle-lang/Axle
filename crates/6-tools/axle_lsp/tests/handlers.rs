@@ -54,8 +54,8 @@ fn hover_on_bare_int_literal_returns_none() {
 #[test]
 fn hover_on_console_builtin_shows_name_and_stdlib_doc() {
     // `Console::println` resolves to a codegen builtin, not a stdlib
-    // FunctionId. It must still hover as `println` with the runtime
-    // Console doc — never the bare "call — builtin".
+    // FunctionId. It must still hover with the declared `println`
+    // signature and the runtime Console doc — never the bare "call — builtin".
     let src = "fn main() : void { Console::println(\"hi\"); }";
     let doc = doc_with(src);
     let h = hover::hover_at(&doc, pos_of(src, "println", 1)).expect("hover on builtin");
@@ -64,7 +64,7 @@ fn hover_on_console_builtin_shows_name_and_stdlib_doc() {
         other => panic!("expected Markup, got {:?}", other),
     };
     assert!(
-        text.contains("`println`") && !text.contains("call — builtin"),
+        text.contains("fn println(") && !text.contains("call — builtin"),
         "builtin hover should name the method, not say 'call — builtin':\n{text}"
     );
     assert!(
@@ -324,6 +324,18 @@ fn goto_definition_on_local_resolves_to_declaration() {
 }
 
 #[test]
+fn goto_definition_of_a_function_lands_on_its_name_not_on_fn() {
+    let src = "fn helper() : void { }
+fn main() : void { helper(); }";
+    let doc = doc_with(src);
+    let loc = goto::definition_at(&doc, &uri(), Position::new(1, 20))
+        .expect("a call resolves to its declaration");
+    // `helper` follows `fn ` on line 0: columns 3 to 9.
+    assert_eq!(loc.range.start, Position::new(0, 3));
+    assert_eq!(loc.range.end, Position::new(0, 9));
+}
+
+#[test]
 fn document_symbols_lists_top_level_function() {
     let doc = doc_with("fn helper() : void { } fn main() : void { helper(); }");
     let syms = document_symbols::symbols(&doc);
@@ -509,6 +521,47 @@ fn completion_includes_keywords_and_stdlib_and_user_symbols() {
         labels.iter().any(|l| *l == "Console" || *l == "ArrayList"),
         "expected a stdlib class label in {:?}",
         labels
+    );
+}
+
+#[test]
+fn completion_in_a_statement_position_offers_no_declaration_exception_or_internal() {
+    use tower_lsp::lsp_types::Position;
+    let doc = doc_with(
+        "fn main() : void {
+    
+}
+",
+    );
+    let items = completion::items(&doc, Position::new(1, 4), false);
+    let labels: Vec<_> = items.iter().map(|i| i.label.as_str()).collect();
+    for banned in ["trait", "class", "struct", "pub", "TimeoutException"] {
+        assert!(
+            !labels.contains(&banned),
+            "`{banned}` has no place in a body"
+        );
+    }
+    assert!(
+        labels.iter().all(|l| !l.starts_with("__")),
+        "an internal name leaked into the list"
+    );
+    assert!(labels.contains(&"return"), "statements keep their keywords");
+}
+
+#[test]
+fn completion_after_a_declaring_word_offers_nothing() {
+    use tower_lsp::lsp_types::Position;
+    let doc = doc_with(
+        "fn main() : void {
+    var mu
+}
+",
+    );
+    let items = completion::items(&doc, Position::new(1, 10), false);
+    assert!(
+        items.is_empty(),
+        "a fresh name has no candidate, got {} items",
+        items.len()
     );
 }
 

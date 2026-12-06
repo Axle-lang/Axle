@@ -14,6 +14,7 @@ use axle_hir::{
     HirProgram, HirType, HirTypeDef, HirVisit, LocalId, ParamId,
 };
 
+use super::references::classify_cursor;
 use super::unit_view::UnitView;
 use crate::session::conversions::position_to_offset;
 use crate::session::document::Document;
@@ -31,7 +32,25 @@ pub fn definition_at(doc: &Document, uri: &Url, position: Position) -> Option<Lo
         .smallest_enclosing(report.source_id, offset)?;
     let (expr, enclosing) = find_expr_with_fn(unit.hir, node)?;
     let span = unit.definition_span(&expr, enclosing)?;
-    unit.location_of(span, uri)
+    // The stamped span is the declaration's first token (`fn`, `let`, `class`);
+    // landing on the name keeps the client's underline and preview on the
+    // identifier rather than on the keyword.
+    let name_span = match is_trait_method_call(&expr) {
+        true => None,
+        false => {
+            classify_cursor(unit.hir, node).and_then(|target| target.declaration_name_span(&unit))
+        }
+    };
+    unit.location_of(name_span.unwrap_or(span), uri)
+}
+
+/// A trait-method call navigates to the method contract, which has no name
+/// span of its own to narrow to.
+fn is_trait_method_call(expr: &HirExpr) -> bool {
+    matches!(
+        &expr.kind,
+        HirExprKind::Call(call) if matches!(call.target, HirCallTarget::TraitMethod { .. })
+    )
 }
 
 impl UnitView<'_> {

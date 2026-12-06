@@ -71,6 +71,18 @@ pub(super) fn render_export(export: &HirFunctionExport, active_raw: u32) -> Sign
     }
 }
 
+/// The hover signature of a codegen builtin, `static fn println(text: string) : void`,
+/// read off the stdlib export that declares it.
+pub(crate) fn builtin_signature(id: BuiltinId) -> Option<String> {
+    let export = resolve_builtin_export(id)?;
+    Some(format!(
+        "static fn {}({}) : {}",
+        bare_name(&export.name),
+        param_labels(export).join(", "),
+        format_type_ref(&export.return_type),
+    ))
+}
+
 /// One `name: Type` label per parameter of a stdlib static export. A static
 /// has no synthetic `self` at index 0, so every slot is user-facing; the
 /// name comes from `param_names` (index-aligned, possibly shorter than
