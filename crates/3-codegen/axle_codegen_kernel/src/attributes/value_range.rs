@@ -43,6 +43,7 @@ impl ValueRange {
     /// The range of the values `lo` through `hi`, both inclusive, of an integer of
     /// `kind` — `None` when the window states nothing LLVM accepts: reversed,
     /// reaching outside `kind`, or covering all of it.
+    #[must_use = "`None` means LLVM accepts no range attribute for this window"]
     pub fn of(kind: IntKind, lo: i128, hi: i128) -> Option<Self> {
         let ordered = lo <= hi;
         let inside = kind.contains(lo) && kind.contains(hi);

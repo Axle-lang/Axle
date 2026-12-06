@@ -18,7 +18,7 @@ pub fn pass_manager_target_machine_failed() -> &'static str {
 /// `Failed to create target machine` — `Target::create_target_machine`
 /// returned `None` on the object-emit path (`binary::object`). Kept as
 /// a factory so the wording is not an inline literal at the diagnostic
-/// site (CONV-008).
+/// site.
 pub fn target_machine_create_failed() -> &'static str {
     "Failed to create target machine"
 }

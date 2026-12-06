@@ -14,7 +14,7 @@
 //!
 //! A row's guard is part of its identity: an unchecked row was either written
 //! under `unsafe` or rewritten from a checked one by a sema pass that proved
-//! the span, so the lowering never decides whether to check (CONV-001).
+//! the span, so the lowering never decides whether to check.
 
 use axle_common::word::WordWidth;
 use axle_common::word_access::{WordAccess, WordGuard, WordOp};

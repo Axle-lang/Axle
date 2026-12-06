@@ -99,7 +99,7 @@ fn test_ll_load_param_formats_id() {
 }
 
 /// A local and a param sharing the same numeric id must not produce
-/// the same label — `TypeId`/`LocalId`-style id confusion (CONV-016)
+/// the same label — `TypeId`/`LocalId`-style id confusion
 /// would otherwise alias a param load's SSA name onto a local's.
 #[test]
 fn test_ll_load_local_and_load_param_do_not_collide() {

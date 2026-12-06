@@ -5,7 +5,7 @@
 //! node exists only where `hir_passes::gather_prefetch` minted it, its child is
 //! the place expression that pass built with the lookahead already clamped, and
 //! the table's length arrives as a stamp on that child. Nothing here re-derives
-//! any of it (CONV-001).
+//! any of it.
 //!
 //! # The one thing that is not a compile-time decision
 //!

@@ -30,7 +30,7 @@
 //!
 //! A reviewer changing an `axle_runtime` body reaches this table through its
 //! symbol, which is the one thread tying the two: a symbol here is spelled from
-//! `axle_common::abi`, never inline (CONV-005).
+//! `axle_common::abi`, never inline.
 
 use axle_common::abi::{host_symbol as host_sym, stdlib_text, symbol as sym};
 use axle_hir::analysis::MemoryEffect;
@@ -89,7 +89,7 @@ pub(super) struct RuntimeAttrSet {
     /// Named rather than a pair of positional `u32`s because the two
     /// indices are *swapped* between the two shapes — `malloc` sizes from
     /// argument 0, `calloc` from argument 1 — so a positional pair reads
-    /// the same either way round (CONV-014).
+    /// the same either way round.
     pub(super) allocsize: Option<AllocSizePlan>,
     /// The role flags LLVM reads as the integer attribute `allockind`:
     /// `FRESH_UNINITIALIZED` for malloc / arena / huge_alloc / frame,

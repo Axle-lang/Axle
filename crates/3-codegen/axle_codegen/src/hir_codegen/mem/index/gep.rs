@@ -31,8 +31,7 @@ use crate::labels;
 ///
 /// The three stamps travel together through the read path, the write path and
 /// the vector builtins, and two of them are same-typed enums whose swap would
-/// be silent, so they are grouped rather than threaded positionally
-/// (CONV-013/014).
+/// be silent, so they are grouped rather than threaded positionally.
 #[derive(Clone, Copy)]
 pub(in crate::hir_codegen) struct IndexAccess<'a> {
     /// The array place being indexed.
@@ -266,8 +265,8 @@ fn discharge_bounds<'ctx, 'hir>(
 /// The shape is picked from the SAME `len_source` [`discharge_bounds`] reads,
 /// not from a second lookup of the count on `HirLocal`: a `Header` guard paired
 /// with an `[N x elem]` `inbounds` GEP is undefined behaviour rather than a
-/// trap, and two predicates that merely happen to agree are a drift channel
-/// (CONV-001). One field, one decision.
+/// trap, and two predicates that merely happen to agree are a drift channel.
+/// One field, one decision.
 fn gep_shape<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     receiver: &axle_hir::HirExpr,

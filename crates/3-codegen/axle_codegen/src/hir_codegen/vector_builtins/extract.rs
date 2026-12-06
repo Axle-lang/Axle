@@ -3,7 +3,7 @@
 //! Sema (E0716) guarantees `k` is a const in `[0, lanes)`. LLVM's
 //! `extractelement` accepts any integer index width, so we lower the
 //! already-typed index expression directly — codegen reads, it does
-//! not re-derive the lane (CONV-001). Result is the lane scalar.
+//! not re-derive the lane. Result is the lane scalar.
 
 use axle_hir::{HirExpr, VectorShape};
 

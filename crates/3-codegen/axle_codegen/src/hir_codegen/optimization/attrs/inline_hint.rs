@@ -9,7 +9,7 @@
 //!   sites call the body, how hot they are, and what the caller has already
 //!   grown to. Forcing there removes its say. Every small function folds into
 //!   every caller whatever the caller has become, so a startup routine ends up
-//!   as one body of tens of thousands of lines, and — with no InstCombine or
+//!   as one enormous body, and — with no InstCombine or
 //!   GVN in the `-O1` pipeline — the guard each inlined copy re-emits is never
 //!   folded back. `inlinehint` keeps the nudge toward folding and leaves the
 //!   verdict to the model.

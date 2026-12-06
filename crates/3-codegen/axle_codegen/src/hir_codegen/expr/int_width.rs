@@ -21,7 +21,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     ///
     /// The witness is a **parameter, not a derivation**: the high bits a
     /// widening invents are a fact about the source *type*, and an LLVM
-    /// value's width cannot tell a `u32` from an `i32` (CONV-001). `i1` is
+    /// value's width cannot tell a `u32` from an `i32`. `i1` is
     /// the one case decided here rather than passed in — `bool` classifies
     /// as signed, and a `sext` would land `true` as `-1`.
     pub(in crate::hir_codegen) fn match_int_width(

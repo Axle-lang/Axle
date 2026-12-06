@@ -11,7 +11,7 @@
 //! `trunc`).
 //!
 //! Codegen reads the stamped fact off the callee — it never inspects
-//! the symbol name to pick the intrinsic (CONV-001).
+//! the symbol name to pick the intrinsic.
 
 use axle_hir::{HirExpr, IntrinsicLowering};
 

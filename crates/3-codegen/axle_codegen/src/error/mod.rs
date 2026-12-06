@@ -227,7 +227,7 @@ mod tests {
     }
 
     /// The error case: a `BuilderError` converts into the `LlvmError`
-    /// variant (CONV-033 — at least one error path covered).
+    /// variant.
     #[test]
     fn test_from_builder_error_produces_llvm_error_variant() {
         let e: CodegenError = IrError::Builder("the builder is not positioned".into()).into();

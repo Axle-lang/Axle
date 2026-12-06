@@ -68,6 +68,7 @@ impl ProvenAlignment {
     /// already assumes states nothing and yields `None`, and a value outside the
     /// representable domain — which a layout does not produce — is left
     /// unstated rather than fabricated, the direction that cannot over-claim.
+    #[must_use = "`None` means no alignment is stated"]
     pub fn from_abi_alignment(align: u64) -> Option<Self> {
         if align <= 1 {
             return None;

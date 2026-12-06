@@ -1,5 +1,4 @@
-//! Internal-error stubs for HIR variants whose runtime lowering is
-//! deferred.
+//! Internal-error stubs for HIR variants that have no runtime lowering.
 //!
 //! Sema's `checks::unsupported_features` rejects `Lambda` (E0700) and
 //! `AsyncBlock` (E0701) with a span before codegen runs. The stubs

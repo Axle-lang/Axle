@@ -15,8 +15,8 @@
 //! or tested — one iteration of the walk a `ValueDtor` teardown runs.
 //!
 //! Entry invariant: `place` already carries the store's signedness / bounds
-//! policy, and the disposition is already decided by sema (CONV-001) — codegen
-//! re-derives nothing and keeps no `EmitState` mirror (CONV-004). Exit
+//! policy, and the disposition is already decided by sema — codegen
+//! re-derives nothing and keeps no `EmitState` mirror. Exit
 //! invariant: the current block continues at `reclaim.cont`, so the following
 //! store lowers into a live block.
 //!

@@ -43,21 +43,21 @@ fn collect_samples() -> Vec<(String, PathBuf)> {
 
     // A missing directory means the path resolution is wrong (e.g. the crate
     // depth changed): fail loudly rather than return zero samples and let the
-    // suite pass vacuously — an empty CONV-034 corpus certifies nothing.
+    // suite pass vacuously — an empty sample corpus certifies nothing.
     assert!(
         samples_dir.exists(),
         "samples directory {samples_dir:?} does not exist — the runner would \
-         otherwise test zero samples and pass vacuously (CONV-034)"
+         otherwise test zero samples and pass vacuously"
     );
 
     collect_samples_recursive(&samples_dir, &mut samples, &samples_dir);
     samples.sort_by(|a, b| a.0.cmp(&b.0));
     // The corpus is never empty: an empty result means the walk found no
     // `.axle` under an existing directory (a wrong base), which would again
-    // certify nothing. Fail rather than pass on zero samples (CONV-034).
+    // certify nothing. Fail rather than pass on zero samples.
     assert!(
         !samples.is_empty(),
-        "no `.axle` samples found under {samples_dir:?} — the CONV-034 corpus \
+        "no `.axle` samples found under {samples_dir:?} — the sample corpus \
          must not be empty"
     );
     samples

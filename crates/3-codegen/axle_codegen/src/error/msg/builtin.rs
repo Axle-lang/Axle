@@ -111,7 +111,7 @@ pub const CMP_STRINGS_ORDERED_UNSUPPORTED: &str =
 /// `axle_codegen::hir_codegen::vector_builtins`; new ops should add
 /// their lowering there rather than hit this branch.
 pub const VECTOR_BUILTIN_UNSUPPORTED_OP: &str =
-    "vector_builtins: (elem, op) combination not yet lowered";
+    "vector_builtins: (elem, op) combination has no lowering";
 
 /// `VectorBuiltin` reached codegen with the wrong number of args.
 /// Sema's `try_vector_method` enforces arity with E0715; if codegen

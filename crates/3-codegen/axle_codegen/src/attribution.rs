@@ -22,8 +22,8 @@
 //! recorder live must yield a byte-identical module. That property is a test,
 //! not a claim.
 //!
-//! It also decides nothing. Codegen may not derive a fact from HIR shape
-//! (CONV-001); reading `expr.id` to file a record is not deriving one, because
+//! It also decides nothing. Codegen may not derive a fact from HIR shape, but
+//! reading `expr.id` to file a record is not deriving one, because
 //! no emitted instruction depends on it. Turning the recorder on and off cannot
 //! change the program — which is the same statement as the byte-identity test.
 //!

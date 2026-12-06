@@ -3,7 +3,7 @@
 //! `axle_join_results` exposes an `i64[count]` buffer — every child result
 //! boxed through the uniform 64-bit coroutine slot. Turning that
 //! into the `T[]` the program asked for is a per-element narrowing only
-//! codegen can perform, because only codegen knows `T` (CONV-001).
+//! codegen can perform, because only codegen knows `T`.
 //!
 //! [`super::join_resume`] owns the state machine; this is the one phase about
 //! converting values rather than about machine state.
@@ -35,7 +35,7 @@ pub(super) struct NarrowWalk<'ctx, 'a> {
     pub(super) dst: Pointer<'ctx>,
     /// How many children settled.
     pub(super) count: Int<'ctx>,
-    /// `T` — only codegen knows it (CONV-001).
+    /// `T` — only codegen knows it.
     pub(super) elem: &'a HirType,
     /// `T`'s storage-shaped LLVM type, which the destination GEP strides by.
     pub(super) elem_storage: Repr<'ctx>,

@@ -31,9 +31,11 @@ Three related lowerings that keep integer `/` `%` fast and UB-free:
                           -O2/-O3 only)                 node's DivGuard)
 ```
 
-Both are called from `ops::arith::arith_int`, the shared integer-op
-lowerer (standalone `x / y` and compound `x /= y` both route through
-it). The array-bounds guard is the parallel case on the memory side —
+`const_div` and the guard plan are reached from `ops::arith::arith_int`, the
+shared integer-op lowerer (standalone `x / y` and compound `x /= y` both route
+through it). `magic_div::try_lower` is reached from `lower_int_node` only: it
+reads the node's loop-invariance stamp, which a compound target does not carry,
+so `x /= y` keeps the hardware divide. The array-bounds guard is the parallel case on the memory side —
 [`../lowering/memory/addressing.md`](../lowering/memory/addressing.md#bounds-guard).
 
 ## Why strength-reduce in codegen
@@ -290,9 +292,4 @@ the answer, never a default.
 |---|---|---|
 | Runtime magic on Win64 and on cross targets | Gated off by `runtime_div_magic_ok`: the leaf returns a pair that Win64 passes through `sret`, and cross builds would pull the monolithic archive | a register-pair return path or an `sret` lowering in `ops::magic_div`, read against `CodegenOptions::runtime_div_magic_ok` |
 | Compound `x /= y` and `x %= y` guard elision | No arithmetic node carries a `DivGuard`, so the compound path always emits the guard | the compound assignment lowering in `assignment/assign.rs` would need a node that carries `DivFacts` |
-
-## Uncabled / Unwired
-
-| Page says | Code does | Kind | Evidence |
-|---|---|---|---|
-| Both are called from `ops::arith::arith_int` | Only the constant path and `emit_div_guard` are; `magic_div::try_lower` is called from `lower_int_node`, so the compound `x /= y` path, which calls `arith_int` directly, never reaches the magic path | miswired | `crates/3-codegen/axle_codegen/src/hir_codegen/ops/arith.rs` (`lower_int_node`, `arith_int`), `crates/3-codegen/axle_codegen/src/hir_codegen/assignment/assign.rs` |
+| Compound `x /= y` and `x %= y` magic multiply | `magic_div::try_lower` reads a node's loop-invariance stamp and is reached from `lower_int_node` alone; the compound path calls `arith_int` directly | the same node carrying the stamp |

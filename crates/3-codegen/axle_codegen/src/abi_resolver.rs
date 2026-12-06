@@ -2,7 +2,7 @@
 //! function keys to their actual LLVM symbol names.
 //!
 //! Three doors reach the same `axle_common::abi` constant, and a site picks by
-//! *what it holds*, never by resolving one fact twice (CONV-005):
+//! *what it holds*, never by resolving one fact twice:
 //!
 //! - [`AbiResolver::resolve_internal`] — the caller holds an [`InternalRole`]
 //!   and the resolver consults `StdlibMetadata`, because a *build* may rebind

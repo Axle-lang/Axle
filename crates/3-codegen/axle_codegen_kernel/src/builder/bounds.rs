@@ -111,6 +111,7 @@ impl<'ctx> InBounds<'ctx> {
     /// `None` when the index is not in range, or when either operand is not a
     /// constant — a refusal, not a claim, so a caller that cannot satisfy it
     /// has to reach for [`IndexProof::Unbounded`] and take the honest GEP.
+    #[must_use = "`None` means no proof was made, so the access stays checked"]
     pub fn from_const_bound(index: Int<'ctx>, len: u64) -> Option<Self> {
         let k = index.llvm().get_zero_extended_constant()?;
         (k < len).then_some(Self {

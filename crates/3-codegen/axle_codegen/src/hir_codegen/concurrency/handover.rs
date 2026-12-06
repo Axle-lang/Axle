@@ -1,5 +1,5 @@
 //! The two halves of a launch argument's handover, transcribed from the
-//! `ArgHandover` stamp the escape pass writes on the `Spawn` node (CONV-001).
+//! `ArgHandover` stamp the escape pass writes on the `Spawn` node.
 //!
 //! Frame side, at the launch ([`raise_co_owned`]): a co-owned `Shared<T>` the
 //! frame keeps its own reference to is raised once for the task, before the

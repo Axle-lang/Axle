@@ -540,7 +540,7 @@ fn test_post_call_unwind_no_try_scope_clears_exception_before_finally() {
 #[test]
 fn test_match_any_id_unions_subclass_ids() {
     // Sema stamps subclass_closure[Base(9)] = [Base(9), Derived(11)];
-    // codegen only reads the stamped union (CONV-001).
+    // codegen only reads the stamped union.
     let mut hir = HirProgram::new();
     hir.subclass_closure
         .insert(TypeId::new(9), vec![TypeId::new(9), TypeId::new(11)]);

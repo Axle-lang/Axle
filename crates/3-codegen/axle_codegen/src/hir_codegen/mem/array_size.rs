@@ -62,8 +62,8 @@ pub(super) fn widen_count_to_i64<'ctx, 'hir>(
 /// `alloc_routing` routed the tier with, so request and tier cannot disagree. A
 /// composite or user element takes its width as a literal off the layout oracle
 /// so a constant count folds; the overflow *ceiling* ([`CountBound`])
-/// reads only the HIR-side size, since it must decide on the number sema
-/// measured.
+/// reads only a size [`elem_size_bytes`] knows statically (the HIR-side size, or
+/// a pointer's data-layout width), never a composite's layout-oracle size.
 pub(in crate::hir_codegen) fn array_total_bytes<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     size: ArraySize<'ctx, '_>,
@@ -148,8 +148,9 @@ impl CountBound {
     /// replace the checked pair.
     ///
     /// `Ceiling` applies the same `checked_mul` / `checked_add` to the request's
-    /// `elem_size`, and only when the HIR knows that size: the layout oracle's
-    /// answer would decide on a different number than sema measured.
+    /// `elem_size`, and only when [`elem_size_bytes`] answers statically: a
+    /// composite has no such size, and the layout oracle's answer for it would
+    /// decide on a different number than sema measured.
     /// `HeaderRoundTrip` needs no size, the paired allocation having proved the
     /// total fits.
     fn discharges_overflow(self, elem_size: Option<u64>, header: u64) -> bool {

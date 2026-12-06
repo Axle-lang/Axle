@@ -9,8 +9,8 @@
 //! captures it; `nocapture` when the pointer's escapable-ref value never
 //! escapes the call. This file reads the stamped
 //! `HirParameter.abi_attrs.{readonly, writeonly, nocapture}` and answers
-//! the matching LLVM attribute — it never inspects `HirType` or the body
-//! (CONV-001). `readonly` and `writeonly` are mutually exclusive by
+//! the matching LLVM attribute — it never inspects `HirType` or the body.
+//! `readonly` and `writeonly` are mutually exclusive by
 //! construction in sema, so at most one is ever answered.
 //!
 //! All three are meaningful only on a pointer-shaped LLVM slot, so a

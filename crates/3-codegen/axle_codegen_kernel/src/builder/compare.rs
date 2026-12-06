@@ -56,6 +56,7 @@ pub enum IntCmp {
 }
 
 impl IntCmp {
+    /// `rel` read over two's-complement values.
     pub fn signed(rel: OrderRel) -> Self {
         IntCmp::Ordered {
             rel,
@@ -63,6 +64,7 @@ impl IntCmp {
         }
     }
 
+    /// `rel` read over the bit pattern as a non-negative number.
     pub fn unsigned(rel: OrderRel) -> Self {
         IntCmp::Ordered {
             rel,

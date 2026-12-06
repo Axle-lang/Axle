@@ -394,8 +394,7 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// sets the same three attributes): a C string is read, never compared by
     /// address, so every one of them wants the linker to fold equal contents.
     ///
-    /// Leaving that to the caller is how one call site got it and the other did
-    /// not.
+    /// Set by the door rather than by each call site, so no site can omit it.
     pub fn global_string_ptr(&self, text: &str, name: &str) -> IrResult<Global<'ctx>> {
         let global: Global<'ctx> = self.emit(|b| b.build_global_string_ptr(text, name))?;
         globals::mark_content_addressed(global.llvm());

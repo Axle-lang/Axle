@@ -136,7 +136,7 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     }
 
     /// Signed integer `lhs / rhs` (`sdiv`) — the caller guards the UB shapes
-    /// (`r == 0`, `INT_MIN / -1`). Scalar or vector.
+    /// (`rhs == 0`, `INT_MIN / -1`). Scalar or vector.
     pub fn int_signed_div<T: IntOperand<'ctx>>(&self, lhs: T, rhs: T, name: &str) -> IrResult<T> {
         self.int_binary(lhs, rhs, name, Builder::build_int_signed_div)
     }

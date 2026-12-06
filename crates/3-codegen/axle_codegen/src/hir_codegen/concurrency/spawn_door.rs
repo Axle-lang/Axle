@@ -1,8 +1,8 @@
 //! Which runtime entry a launch goes through, and what it hands that entry
 //! beside the thunk and its argument block.
 //!
-//! Read off the stamped `SpawnRuntime` and `HirSpawn::unclaimed_release`
-//! (CONV-001); the node's shape is never asked which backing it runs on.
+//! Read off the stamped `SpawnRuntime` and `HirSpawn::unclaimed_release`:
+//! the node's shape is never asked which backing it runs on.
 
 use axle_common::abi::symbol;
 use axle_common::IntBits;

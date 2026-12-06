@@ -1081,7 +1081,7 @@ fn deref_pointer_param_loads() {
     );
 }
 
-/// Error case (CONV-033): an `Assign` whose target is `HirLValue::Error`
+/// Error case: an `Assign` whose target is `HirLValue::Error`
 /// must surface a typed internal error (lvalue resolution fails loudly),
 /// never panic.
 #[test]

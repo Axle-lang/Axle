@@ -31,7 +31,7 @@ pub fn ll_fma_intrinsic(lanes: u32, scalar: &str) -> String {
 // ── Integer-overloaded `llvm.*` intrinsic stems ──────────────────────────
 //
 // A stem, not a symbol: the width belongs to the call site, and LLVM's own
-// mangling joins the two — `axle_codegen_kernel::intrinsics::int_intrinsic_symbol`.
+// mangling joins the two — `axle_codegen_kernel::module::int_intrinsic_symbol`.
 // Naming the stem here and the rule there is what keeps a symbol from being
 // built at one width while its signature is built at another.
 
