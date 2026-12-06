@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" role="img" aria-label="Axle">
+  <title>Axle</title>
+  <defs>
+    <linearGradient id="tile" x1="40" y1="0" x2="216" y2="256" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ff8a4c"/>
+      <stop offset="1" stop-color="#f23a00"/>
+    </linearGradient>
+    <linearGradient id="sheen" x1="0" y1="0" x2="0" y2="140" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#fff" stop-opacity=".22"/>
+      <stop offset="1" stop-color="#fff" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <rect width="256" height="256" rx="60" fill="url(#tile)"/>
+  <rect width="256" height="256" rx="60" fill="url(#sheen)"/>
+  <circle cx="128" cy="132" r="86" fill="none" stroke="#fff" stroke-opacity=".34" stroke-width="9"/>
+  <path fill="#fff" fill-rule="evenodd" d="M128 52 204 204H170L158 180H98L86 204H52ZM128 120 150 164H106Z"/>
+</svg>

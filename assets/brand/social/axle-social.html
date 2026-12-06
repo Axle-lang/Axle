@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<style>
+  :root { --bg:#0f1217; --fg:#e6e9ee; --muted:#9aa2ae; --faint:#69727f; --line:#222831; --accent:#ff6a33; --surface:#161a21; }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  html,body { width:1280px; height:640px; background:var(--bg); overflow:hidden; }
+  body { font-family:'Geist','Segoe UI','Helvetica Neue',Arial,sans-serif; color:var(--fg); position:relative; }
+  .glow { position:absolute; right:-160px; top:-200px; width:760px; height:760px; border-radius:50%;
+          background:radial-gradient(circle, rgba(255,106,51,.20), rgba(255,106,51,0) 66%); }
+  .grid { position:absolute; inset:0; opacity:.5;
+          background-image:linear-gradient(var(--line) 1px, transparent 1px), linear-gradient(90deg, var(--line) 1px, transparent 1px);
+          background-size:64px 64px; -webkit-mask-image:radial-gradient(ellipse at 75% 40%, #000 0%, transparent 70%); mask-image:radial-gradient(ellipse at 75% 40%, #000 0%, transparent 70%); }
+  .left { position:absolute; left:80px; top:70px; width:640px; }
+  .brand { display:flex; align-items:center; gap:22px; }
+  .brand img { width:92px; height:92px; display:block; }
+  .brand span { font-size:84px; font-weight:800; letter-spacing:-3px; }
+  h1 { margin-top:40px; font-size:60px; line-height:1.08; font-weight:800; letter-spacing:-2px; }
+  h1 em { font-style:normal; color:var(--accent); }
+  .sub { margin-top:24px; font-size:24px; line-height:1.42; color:var(--muted); max-width:620px; }
+  .pills { position:absolute; left:80px; bottom:60px; display:flex; gap:12px; }
+  .pill { font-family:'Geist Mono',Consolas,'Cascadia Mono',monospace; font-size:18px; color:var(--fg);
+          border:1px solid #2c333d; background:rgba(22,26,33,.85); border-radius:999px; padding:9px 16px; white-space:nowrap; }
+  .pill b { color:var(--accent); font-weight:600; }
+  .code { position:absolute; right:64px; top:96px; width:470px; border:1px solid #2c333d; border-radius:18px;
+          background:var(--surface); box-shadow:0 30px 80px rgba(0,0,0,.5); overflow:hidden; }
+  .bar { height:44px; border-bottom:1px solid var(--line); display:flex; align-items:center; gap:9px; padding:0 18px; }
+  .dot { width:12px; height:12px; border-radius:50%; background:#2c333d; }
+  .bar small { margin-left:10px; font-family:Consolas,monospace; font-size:15px; color:var(--faint); }
+  pre { font-family:'Geist Mono',Consolas,'Cascadia Mono',monospace; font-size:18px; line-height:1.55; padding:20px 26px 24px; color:#cdd3dc; white-space:pre; }
+  .k { color:#ff8a5c; } .t { color:#7fd1b9; } .f { color:#8ab4ff; } .n { color:#e6c07b; } .c { color:var(--faint); }
+</style></head>
+<body>
+  <div class="glow"></div><div class="grid"></div>
+  <div class="left">
+    <div class="brand">
+      <img src="../logo/axle-logo-katana.svg" alt="Axle">
+      <span>Axle</span>
+    </div>
+    <h1>Low-level control,<br><em>high-level</em> code.</h1>
+    <p class="sub">Its own HIR and optimization passes prove memory placement, bounds checks and vectorization before LLVM.</p>
+  </div>
+  <div class="code">
+    <div class="bar"><span class="dot"></span><span class="dot"></span><span class="dot"></span><small>point.axle</small></div>
+<pre><span class="k">class</span> <span class="t">Point</span> {
+    x : <span class="t">f64</span>, y : <span class="t">f64</span>,
+
+    <span class="k">fn</span> <span class="f">dist</span>(<span class="k">self</span>, o : <span class="t">Point</span>) : <span class="t">f64</span> {
+        <span class="k">let</span> dx = <span class="k">self</span>.x - o.x;
+        <span class="k">let</span> dy = <span class="k">self</span>.y - o.y;
+        <span class="k">return</span> (dx*dx + dy*dy).<span class="f">sqrt</span>();
+    }
+}
+
+<span class="k">fn</span> <span class="f">main</span>() : <span class="t">i32</span> {
+    <span class="k">let</span> p = <span class="k">new</span> <span class="t">Point</span>(<span class="n">3.0</span>, <span class="n">4.0</span>);
+    <span class="c">// proven local: stack, no malloc</span>
+    <span class="k">return</span> <span class="n">0</span>;
+}</pre>
+  </div>
+  <div class="pills"><span class="pill"><b>no</b> GC</span><span class="pill"><b>no</b> lifetime annotations</span><span class="pill">native via <b>LLVM</b></span></div>
+</body></html>

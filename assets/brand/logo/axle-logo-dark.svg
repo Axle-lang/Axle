@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" role="img" aria-label="Axle">
+  <title>Axle</title>
+  <defs>
+    <linearGradient id="mark" x1="52" y1="52" x2="204" y2="204" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ff8a4c"/>
+      <stop offset="1" stop-color="#f23a00"/>
+    </linearGradient>
+  </defs>
+  <rect width="256" height="256" rx="60" fill="#0f1217"/>
+  <circle cx="128" cy="132" r="86" fill="none" stroke="#ff6a33" stroke-opacity=".38" stroke-width="9"/>
+  <path fill="url(#mark)" fill-rule="evenodd" d="M128 52 204 204H170L158 180H98L86 204H52ZM128 120 150 164H106Z"/>
+</svg>
