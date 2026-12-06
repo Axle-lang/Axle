@@ -56,8 +56,11 @@ folders are an internal grouping and not part of the public path.
   `HirCallExpr.callee_span`, `HirStructInit.name_span` or `HirTypeDef.span` —
   never the enclosing `expr.span`, which would highlight and rename the whole
   expression. See [`docs/internal/lsp/identifier-spans.md`](../../../docs/internal/lsp/identifier-spans.md).
-- **A crash is non-fatal.** Each handler runs under `panic::catch_unwind`; a
-  panic returns that request's fallback and the server keeps serving. An editor
+- **A crash is non-fatal.** Each request handler runs under
+  `panic::catch_unwind` and a panic returns that request's fallback; the
+  document store's writes and the re-analysis go through `dispatch::trapped`,
+  and an analysis that panics clears the file's diagnostics. The server keeps
+  serving. An editor
   whose language server dies on one malformed buffer is an editor with no
   language server for the rest of the session.
 - **No `axle_codegen`.** The LSP never lowers to LLVM, and the dependency graph

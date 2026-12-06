@@ -39,7 +39,8 @@ pub(crate) fn check_command(
 /// [`unit_file`](axle_cli::project::unit_file). A file with no
 /// manifest above it keeps the single-file behaviour it always had.
 fn check_file(input: &Path, opts: PipelineOptions, depth: CheckDepth) -> Result<(), String> {
-    let files = project::unit_file(input, &opts.target_facts()).map_err(|_| String::new())?;
+    let files = project::unit_file(input, &opts.target_facts(), &opts.features)
+        .map_err(|_| String::new())?;
     check_unit(&files, opts, depth)
 }
 

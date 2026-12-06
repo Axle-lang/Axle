@@ -185,14 +185,14 @@ src/
     legend.rs                                230
     lexical.rs                               221
     mod.rs                                    82
-  server/                                   1213  (7 fichiers)
+  server/                                   1248  (7 fichiers)
     capabilities.rs                          109
-    dispatch.rs                              149
+    dispatch.rs                              170
     logging.rs                                26
     mod.rs                                    15
     requests.rs                              422
     requests_nav.rs                           86
-    server.rs                                406
+    server.rs                                420
   session/                                   793  (7 fichiers)
     analysis.rs                              187
     conversions.rs                           134
@@ -214,9 +214,9 @@ src/
 ```
 src/
   graph.rs                                   332
-  lib.rs                                      73
+  lib.rs                                      74
   manifest.rs                                449
-  model.rs                                   364
+  model.rs                                   388
   pathutil.rs                                 39
   qualifiers.rs                              150
   unit.rs                                    244

@@ -61,16 +61,28 @@ impl AxleLanguageServer {
         // The pipeline (project discovery + lex + parse + sema) is
         // CPU-bound and reads sibling files from disk; run it off the
         // reactor. The active buffer's unsaved `text` wins; siblings from disk.
-        let report = match tokio::task::spawn_blocking(move || match path {
-            Some(path) => {
-                let model = axle_project::discover(&path);
-                analyze_project(&model, &path, &text)
-            }
-            None => analyze_once(&text, &buffer_name),
+        let outcome = tokio::task::spawn_blocking(move || {
+            trapped(|| match path {
+                Some(path) => {
+                    let model = axle_project::discover(&path);
+                    analyze_project(&model, &path, &text)
+                }
+                None => analyze_once(&text, &buffer_name),
+            })
         })
-        .await
-        {
-            Ok(r) => r,
+        .await;
+        let report = match outcome {
+            Ok(Ok(report)) => report,
+            Ok(Err(reason)) => {
+                // Squiggles from the last good run describe text that has
+                // since changed; showing none is the honest answer to an
+                // analysis that did not finish.
+                tracing::error!(?uri, %reason, "analysis panicked");
+                self.client
+                    .publish_diagnostics(uri, Vec::new(), Some(version))
+                    .await;
+                return;
+            }
             Err(e) => {
                 tracing::error!(?uri, error = %e, "analysis task failed to join");
                 return;
@@ -137,6 +149,15 @@ impl AxleLanguageServer {
     }
 }
 
+/// Run `f`, turning a panic into the text it carried.
+///
+/// The one door through which a notification handler or a blocking analysis
+/// runs code that reads a buffer it did not validate: a crash there would end
+/// the handler's task, and the editor would keep what it last showed.
+pub(crate) fn trapped<T>(f: impl FnOnce() -> T) -> Result<T, String> {
+    panic::catch_unwind(AssertUnwindSafe(f)).map_err(|payload| panic_message(&*payload))
+}
+
 /// The text a panic carried, for the log. A `Box<dyn Any>` payload debug-prints
 /// as `Any { .. }`, which hides the one thing a crash report needs.
 pub(crate) fn panic_message(payload: &(dyn Any + Send)) -> String {
@@ -158,6 +179,15 @@ mod tests {
         let formatted =
             panic::catch_unwind(|| panic!("{}", String::from("owned reason"))).expect_err("panics");
         assert_eq!(panic_message(&*formatted), "owned reason");
+    }
+
+    #[test]
+    fn test_trapped_returns_the_panic_text_and_passes_a_value_through() {
+        assert_eq!(trapped(|| 3), Ok(3));
+        assert_eq!(
+            trapped(|| -> u32 { panic!("buffer shape") }),
+            Err("buffer shape".to_string())
+        );
     }
 
     #[test]

@@ -35,7 +35,7 @@ use tower_lsp::{Client, LanguageServer};
 use tracing::instrument;
 
 use super::capabilities;
-use super::dispatch::Settle;
+use super::dispatch::{trapped, Settle};
 use crate::session::document::Document;
 use crate::session::stdlib;
 
@@ -160,9 +160,20 @@ impl LanguageServer for AxleLanguageServer {
     #[instrument(skip_all, fields(uri = %params.text_document.uri))]
     async fn did_open(&self, params: DidOpenTextDocumentParams) {
         let uri = params.text_document.uri.clone();
-        let mut doc = Document::new(&params.text_document.text, params.text_document.version);
-        doc.path = uri.to_file_path().ok();
-        self.documents.insert(uri.clone(), doc);
+        let built = trapped(|| {
+            let mut doc = Document::new(&params.text_document.text, params.text_document.version);
+            doc.path = uri.to_file_path().ok();
+            doc
+        });
+        match built {
+            Ok(doc) => {
+                self.documents.insert(uri.clone(), doc);
+            }
+            Err(reason) => {
+                tracing::error!(?uri, %reason, "opening the document panicked");
+                return;
+            }
+        };
         self.reanalyze(uri, Settle::Immediate).await;
     }
 
@@ -172,7 +183,10 @@ impl LanguageServer for AxleLanguageServer {
         let version = params.text_document.version;
         if let Some(change) = params.content_changes.into_iter().next_back() {
             if let Some(mut d) = self.documents.get_mut(&uri) {
-                d.replace_all(&change.text, version);
+                if let Err(reason) = trapped(|| d.replace_all(&change.text, version)) {
+                    tracing::error!(?uri, %reason, "applying the edit panicked");
+                    return;
+                }
             }
         }
         self.reanalyze(uri, Settle::Debounced).await;

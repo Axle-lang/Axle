@@ -114,7 +114,8 @@ pub(crate) fn build_command(
     // A file inside a project roots at that project's `src/` and reaches its
     // seams through the port this build compiles; one with no manifest above
     // it keeps the single-file behaviour.
-    let files = project::unit_file(input, &opts.target_facts()).map_err(|_| String::new())?;
+    let files = project::unit_file(input, &opts.target_facts(), &opts.features)
+        .map_err(|_| String::new())?;
 
     // The output's parent directory (`-o out/x.ll` with no `out/`) and its
     // writability, settled before emitting, as the project build does.

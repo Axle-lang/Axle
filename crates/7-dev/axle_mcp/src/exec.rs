@@ -12,6 +12,7 @@ use std::env::consts;
 use std::io::{Read, Write};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 use std::{fs, path, process, thread};
 
@@ -30,34 +31,75 @@ const MAX_OUTPUT: usize = 256 * 1024;
 const DEFAULT_TIMEOUT_MS: u64 = 10_000;
 /// Poll interval while waiting for the child to exit.
 const POLL_MS: u64 = 10;
+/// How long the drains get to reach end of stream once the child is gone. A
+/// process the child started can inherit the pipes and outlive it; waiting for
+/// its end of stream would hold the call past its own timeout.
+const DRAIN_GRACE_MS: u64 = 500;
 
 static RUN_COUNTER: AtomicU64 = AtomicU64::new(0);
 
-/// Read a child stream to EOF, keeping at most `MAX_OUTPUT` bytes but
-/// still draining the rest so the child never blocks on a full pipe.
-fn drain_capped<R: Read>(mut reader: R) -> (String, bool) {
-    let mut kept: Vec<u8> = Vec::new();
-    let mut buf = [0u8; 8192];
-    let mut truncated = false;
-    loop {
-        match reader.read(&mut buf) {
-            Ok(0) => break,
-            Ok(n) => {
-                if kept.len() < MAX_OUTPUT {
-                    let room = MAX_OUTPUT - kept.len();
-                    let take = room.min(n);
-                    kept.extend_from_slice(&buf[..take]);
-                    if take < n {
-                        truncated = true;
-                    }
-                } else {
-                    truncated = true;
+/// What one stream has delivered so far, shared with its reader thread so a
+/// stream that never ends still yields what it wrote.
+#[derive(Default)]
+struct Capture {
+    kept: Vec<u8>,
+    truncated: bool,
+}
+
+/// A thread reading one child stream into a [`Capture`].
+struct Drain {
+    capture: Arc<Mutex<Capture>>,
+    reader: thread::JoinHandle<()>,
+}
+
+impl Drain {
+    /// Read `source` to end of stream on a thread, keeping at most
+    /// `MAX_OUTPUT` bytes but still draining the rest so the child never
+    /// blocks on a full pipe.
+    fn start<R: Read + Send + 'static>(mut source: R) -> Self {
+        let capture = Arc::new(Mutex::new(Capture::default()));
+        let sink = Arc::clone(&capture);
+        let reader = thread::spawn(move || {
+            let mut buf = [0u8; 8192];
+            loop {
+                match source.read(&mut buf) {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => sink
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .absorb(&buf[..n]),
                 }
             }
-            Err(_) => break,
+        });
+        Self { capture, reader }
+    }
+
+    /// The text read, waiting at most `grace` for the stream to end. A stream
+    /// still open after that is reported as what it wrote so far, and its
+    /// thread is left to finish when the last holder of the pipe closes it.
+    fn finish(self, grace: Duration) -> (String, bool) {
+        let deadline = Instant::now() + grace;
+        while !self.reader.is_finished() && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(POLL_MS));
+        }
+        let capture = self.capture.lock().unwrap_or_else(PoisonError::into_inner);
+        (
+            String::from_utf8_lossy(&capture.kept).into_owned(),
+            capture.truncated,
+        )
+    }
+}
+
+impl Capture {
+    /// Keep `chunk` up to the cap and flag what does not fit.
+    fn absorb(&mut self, chunk: &[u8]) {
+        let room = MAX_OUTPUT.saturating_sub(self.kept.len());
+        let take = room.min(chunk.len());
+        self.kept.extend_from_slice(&chunk[..take]);
+        if take < chunk.len() {
+            self.truncated = true;
         }
     }
-    (String::from_utf8_lossy(&kept).into_owned(), truncated)
 }
 
 /// Compile `unit` to a binary and run it, bounded. `opt` is the codegen
@@ -132,14 +174,8 @@ fn spawn_and_capture(exe: &path::Path, args: &Value) -> Envelope {
     // thread: a child that fills its stdout pipe while stdin is still being
     // fed would otherwise block both ends, and the deadline below would never
     // be reached.
-    let out_handle = child
-        .stdout
-        .take()
-        .map(|s| thread::spawn(move || drain_capped(s)));
-    let err_handle = child
-        .stderr
-        .take()
-        .map(|s| thread::spawn(move || drain_capped(s)));
+    let out_drain = child.stdout.take().map(Drain::start);
+    let err_drain = child.stderr.take().map(Drain::start);
     let stdin_handle = match (stdin_data, child.stdin.take()) {
         (Some(data), Some(mut sink)) => {
             let bytes = data.as_bytes().to_vec();
@@ -183,8 +219,9 @@ fn spawn_and_capture(exe: &path::Path, args: &Value) -> Envelope {
     if let Some(handle) = stdin_handle {
         let _ = handle.join();
     }
-    let (stdout, out_trunc) = out_handle.and_then(|h| h.join().ok()).unwrap_or_default();
-    let (stderr, err_trunc) = err_handle.and_then(|h| h.join().ok()).unwrap_or_default();
+    let grace = Duration::from_millis(DRAIN_GRACE_MS);
+    let (stdout, out_trunc) = out_drain.map(|d| d.finish(grace)).unwrap_or_default();
+    let (stderr, err_trunc) = err_drain.map(|d| d.finish(grace)).unwrap_or_default();
     let truncated = out_trunc || err_trunc;
 
     if let Some(reason) = status_error {
@@ -219,4 +256,63 @@ fn spawn_and_capture(exe: &path::Path, args: &Value) -> Envelope {
     Envelope::new(verdict, summary)
         .with_data(json!({ "exit": exit_code, "stdout": stdout, "stderr": stderr }))
         .truncated(truncated)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io;
+    use std::sync::mpsc;
+
+    use super::*;
+
+    /// A stream that delivers one chunk and then stays open, as a pipe does
+    /// while a process the child started still holds it.
+    struct OpenAfter {
+        chunk: Option<&'static [u8]>,
+        release: mpsc::Receiver<()>,
+    }
+
+    impl Read for OpenAfter {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            match self.chunk.take() {
+                Some(chunk) => {
+                    buf[..chunk.len()].copy_from_slice(chunk);
+                    Ok(chunk.len())
+                }
+                None => {
+                    let _ = self.release.recv();
+                    Ok(0)
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn test_drain_finish_returns_what_an_open_stream_wrote_within_the_grace() {
+        let (hold, release) = mpsc::channel::<()>();
+        let drain = Drain::start(OpenAfter {
+            chunk: Some(b"partial"),
+            release,
+        });
+
+        let started = Instant::now();
+        let (text, truncated) = drain.finish(Duration::from_millis(100));
+
+        assert_eq!(text, "partial");
+        assert!(!truncated);
+        assert!(
+            started.elapsed() < Duration::from_secs(5),
+            "an open stream must not hold the call"
+        );
+        drop(hold);
+    }
+
+    #[test]
+    fn test_drain_flags_output_past_the_cap_as_truncated() {
+        let big = vec![b'x'; MAX_OUTPUT + 10];
+        let drain = Drain::start(io::Cursor::new(big));
+        let (text, truncated) = drain.finish(Duration::from_secs(5));
+        assert_eq!(text.len(), MAX_OUTPUT);
+        assert!(truncated);
+    }
 }

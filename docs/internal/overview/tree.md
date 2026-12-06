@@ -290,7 +290,7 @@ src/
 ```
 src/
   brackets.rs                                142
-  doc_scan.rs                                223
+  doc_scan.rs                                225
   error.rs                                    60
   keywords.rs                                115
   lexer.rs                                   240
@@ -298,7 +298,7 @@ src/
   literals.rs                                260
   token.rs                                   437
   token_display.rs                           171
-  trivia.rs                                  126
+  trivia.rs                                  142
 ```
 
 `axle_parser`:
@@ -336,7 +336,7 @@ src/
       trait_decl.rs                          124
       trait_impl.rs                          128
       type_alias.rs                           20
-  expressions/                              1849  (15 fichiers)
+  expressions/                              1893  (15 fichiers)
     alloc.rs                                 166
     infix.rs                                 180
     lambda.rs                                148
@@ -348,9 +348,9 @@ src/
     prefix.rs                                393
     primitive_type.rs                        113
     primitive_type_tests.rs                   54  [test]
-    strings.rs                               145
+    strings.rs                               189
     struct_literal.rs                         87
-    tests.rs                                 566  [test]
+    tests.rs                                 579  [test]
     unzeroed_array_tests.rs                   68  [test]
   messages/                                   76  (1 fichiers)
     foreign_spellings.rs                      76
@@ -381,7 +381,7 @@ src/
 ```
 src/
   analysis.rs                                120
-  ids.rs                                     441
+  ids.rs                                     443
   lib.rs                                     202
   naming.rs                                   60
   ops.rs                                     287
@@ -470,9 +470,9 @@ src/
       mod.rs                                 323
       ops.rs                                  45
       stmt.rs                                412
-  program/                                  8520  (60 fichiers)
+  program/                                  8521  (60 fichiers)
     analyses_run.rs                          141
-    doors.rs                                 199
+    doors.rs                                 200
     error_mask.rs                            205
     fact_doors.rs                            214
     fingerprint.rs                           448
@@ -826,7 +826,7 @@ src/
   builtins.rs                                167
   context.rs                                 115
   counted_loop.rs                            159
-  dense_map.rs                                83
+  dense_map.rs                               102
   diamond.rs                                 129
   emit.rs                                    103
   fast_path.rs                               124

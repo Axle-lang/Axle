@@ -3257,24 +3257,6 @@ MINIMAL REPRO: the command above, counting the tests run.
 **Size**: S
 **Source**: `.claude/audit/reviews/language-review-findings-2026-11.md` (§6, §7 item 7)
 
-### §1021 — `--features` is ignored on a single-file build, and a file inside a project resolves its ports without the root's features 🟡
-
-`axle build f.axle --features x` (also `run` and `check`) never reads `PipelineOptions::features`: `project::unit_file` is handed `opts.target_facts()`, which carries no features, and `axle_project::file_context` folds only the manifest's declared defaults. REPRO: a project with `[features] fancy = false` and a port `when = { feature = "fancy" }`; `axle build src/main.axle --features fancy` selects the plain port, `axle build <dir> --features fancy` the fancy one.
-
-**Guard**: an integration case beside `profile_features.rs` building the same project by file and by directory with `--features`, asserting the same port; or a typed refusal of `--features` on a file with no manifest.
-**Where**: `crates/6-tools/axle_cli/src/commands/{build,check,run}.rs`, `crates/6-tools/axle_cli/src/project.rs` (`unit_file`), `crates/6-tools/axle_project/src/model.rs` (`file_context`, which needs the requested-feature map `fold_features` already takes).
-**Size**: M
-**Source**: `docs/public/toolchain/cli.md` documents the flag as ignored for a single file until this is fixed.
-
-### §1022 — The `--incremental` build key does not fold the Windows system sysroot 🟡
-
-`build_cache::build_key` folds `runtime_lib_paths()` but not the system libraries the link resolves through `AXLE_SYSROOT` and the managed sysroot (`axle_codegen` `system_libs/locate.rs`). TO CONFIRM: `axle build app.axle --incremental --target x86_64-pc-windows-msvc`, change `AXLE_SYSROOT` to a sysroot with different import libraries, rebuild: a stale "Up to date (cached)" would show.
-
-**Guard**: a `build_cache` unit test that two resolved sysroots give two keys, red before the fold.
-**Where**: `crates/6-tools/axle_cli/src/build_cache.rs` (`fold_archives`).
-**Size**: S
-**Source**: scout hunt of the CLI tools.
-
 ### §1023 — A misspelt top-level manifest table is ignored without a diagnostic 🟡
 
 `Manifest` carries no `deny_unknown_fields` at the top level, for forward compatibility. REPRO: `[dependecies] mathx = { path = "../mathx" }` in `axle.toml` builds clean, then fails on an unresolved import. Same for `[profle.dev]`.
@@ -3284,20 +3266,20 @@ MINIMAL REPRO: the command above, counting the tests run.
 **Size**: S
 **Source**: scout hunt of the CLI tools.
 
-### §1024 — `axle_mcp` `exec`: the timeout is not enforced while a grandchild holds the pipes, a stdin write failure is invisible, the protocol version is echoed, and the sandbox root is shared by every user 🟡
+### §1024 — `axle_mcp`: a stdin write failure is invisible, the protocol version is echoed, and the sandbox root is shared by every user 🟡
 
-(a) After the deadline kills the child, `exec.rs` joins the stdout/stderr drains, which wait for EOF: a program that spawns a process inheriting the pipe blocks the call past `timeout_ms`. REPRO: a compiled program spawning `sleep 60` with `timeout_ms: 1000`. (b) The stdin writer ignores `write_all` errors, so a child that exits before reading reports as if it had read everything. (c) `initialize_result` answers with whatever `protocolVersion` the client sent instead of one the server implements. (d) The sandbox root `<tmp>/axle-mcp` is shared across users and `sandbox_list` without a session lists every session.
+(a) The stdin writer in `exec.rs` ignores `write_all` errors, so a child that exits before reading reports as if it had read everything. (b) `initialize_result` answers with whatever `protocolVersion` the client sent instead of one the server implements; the supported set and what a newer client does with an older answer need a decision. (c) The sandbox root `<tmp>/axle-mcp` is shared across users and `sandbox_list` without a session lists every session.
 
-**Guard**: a `tests/tools.rs` case for (a) with a pipe-holding child; (d) a per-user root test.
+**Guard**: a `tests/tools.rs` case that a program closing stdin early reports the short write in its envelope; (b) an `initialize` test with an unknown version; (c) a per-user root test.
 **Where**: `crates/7-dev/axle_mcp/src/{exec,protocol,sandbox}.rs`.
 **Size**: M
 **Source**: scout hunt of the language server and dev tools.
 
-### §1025 — `axle_lsp`: `did_open` / `did_change` / `did_save` and re-analysis are not panic-trapped, and a failed analysis leaves the previous diagnostics on screen 🟡
+### §1025 — `axle_lsp` re-analysis does redundant work on every settle 🟢
 
-The README and `lsp-roadmap.md` promise that every entry point catches panics; only the request handlers do. A panic in `Document::new` or inside `analyze_project` kills the notification task, the join error is logged without its payload (`panic_message` is not used) and the stale squiggles stay. Also: `axle_project::discover` runs on every debounced keystroke, `reanalyze_open_documents` spawns one analysis per open document without coalescing, and `position_to_offset` allocates the whole line on every call.
+`axle_project::discover` runs on every debounced keystroke with filesystem reads and no cache (`docs/internal/lsp/project-model.md` says so), `reanalyze_open_documents` spawns one analysis per open document without coalescing, and `position_to_offset` allocates the whole line on every call, on the inlay-hint, token and rename loops.
 
-**Guard**: a server test forcing a panic in re-analysis and asserting the diagnostics are cleared and the payload logged.
+**Guard**: a server test counting `discover` calls across a burst of edits, red until the model is cached by manifest path and mtime and invalidated by `did_change_watched_files`.
 **Where**: `crates/6-tools/axle_lsp/src/server/{dispatch,server}.rs`, `src/session/conversions.rs`.
 **Size**: M
 **Source**: scout hunt of the language server and dev tools.
@@ -3317,5 +3299,14 @@ The README and `lsp-roadmap.md` promise that every entry point catches panics; o
 
 **Guard**: a watchdog that every heading id in the ledger is unique across files, with a fixture it must reject.
 **Where**: `.claude/roadmap/{cleanup,optimisations,reference,perf,features}.md`, `tools/watchdogs/`.
+**Size**: S
+**Source**: scout hunt of ledger sync.
+
+### §1028 — `axle_own` reports a `StringBuilder` binding with no release 🟡
+
+TO CONFIRM. REPRO: `use std::text::StringBuilder;` then a `main` with `let mut sb : StringBuilder = new StringBuilder();`, a loop of `sb.appendI32(i); let s : string = sb.toString();`; `axle_own` with `unreleased: true` lists one binding `own$discard$<n>` of type `StringBuilder*`, `released: false`, while the `toString()` result `s` is released. Whether the builder is truly leaked at scope end or the pass misreports a discarded temporary is not settled.
+
+**Guard**: `axle build f.axle -O 0 --alloc-stats` run to compare allocations and releases, then a sample with `ALLOC_UNBALANCED` if it leaks, or a fix of the report if it does not.
+**Where**: `crates/5-stdlib/axle_stdlib/axle/text/text.axle` (`StringBuilder`), `crates/2-sema/axle_sema/src/hir_passes/memory/`.
 **Size**: S
 **Source**: scout hunt of ledger sync.

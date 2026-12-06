@@ -85,7 +85,7 @@ axle build --incremental      # skip codegen and link when nothing changed
 | `--codegen-units N` | how many object files to build from, concurrently (see below) |
 | `--alloc-stats` | print the program's allocation tally to its stderr when it exits (see below) |
 | `--timings` | per-phase timings (lex, parse, sema) on stderr |
-| `--features NAMES` | turn features on in the **root** crate, comma-separated or repeated; a build of a single `.axle` file ignores it |
+| `--features NAMES` | turn features on in the **root** crate, comma-separated or repeated; a single `.axle` file takes it for the crate whose `axle.toml` sits above the file, and a file with no manifest has no feature to turn on |
 | `-v`, `--verbose` | per-phase detail. `-v` prints the same timings as `--timings` |
 
 `--codegen-units` defaults to a value that follows the program's size and the

@@ -28,7 +28,10 @@
 //!   executable's identity alone would serve a binary linked against the
 //!   previous runtime. Resolving them costs a path probe per archive on every
 //!   incremental build, hits included; a `touch` misses the cache, which is
-//!   the cheap direction.
+//!   the cheap direction,
+//! - on a Windows target, the sysroot the link resolves its system libraries
+//!   through: the paths the environment and the managed install name, and the
+//!   directories the winning source adds to the link line.
 //!
 //! The cache can only ever cause a **rebuild that was not strictly
 //! necessary**, never a stale artefact: a missing / unreadable stamp, a
@@ -43,6 +46,8 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 use std::{env, fs, io, thread};
 
+use axle_codegen::binary::system_libs::{HostPaths, SystemLibSource, SystemLibs};
+use axle_codegen::TargetSpec;
 use axle_hir::CrateId;
 
 use axle_project::{CrateKind, CrateUnit};
@@ -128,7 +133,12 @@ fn fold_toolchain(hash: u64, opts: &PipelineOptions) -> u64 {
     let hash = field(hash, env!("AXLE_VERSION_STRING").as_bytes());
     let hash = field(hash, axle_stdlib::STDLIB_SOURCE_FINGERPRINT.as_bytes());
     let hash = field(hash, &compiler_identity().to_le_bytes());
-    fold_archives(hash, opts)
+    let hash = fold_archives(hash, opts);
+    fold_system_libs(
+        hash,
+        &opts.effective_target(),
+        &HostPaths::from_environment(),
+    )
 }
 
 /// Every archive the binary is linked against, each by path and by
@@ -147,6 +157,44 @@ fn fold_archives(mut hash: u64, opts: &PipelineOptions) -> u64 {
         hash = fold_file_identity(hash, Path::new(path));
     }
     hash
+}
+
+/// Where a Windows link finds the system libraries, as the link resolves it:
+/// the sysroot the environment names, the one Axle manages, and the
+/// directories the winning source adds to the line.
+///
+/// The archives above are Axle's own; these are the SDK and C runtime import
+/// libraries, and a different sysroot serves different ones under the same
+/// archives. A lookup that refuses folds a fixed marker, because that build
+/// stops at the link pre-flight and writes no stamp. A target that is not
+/// Windows links none of them and folds nothing.
+fn fold_system_libs(hash: u64, target: &TargetSpec, host: &HostPaths) -> u64 {
+    if !target.is_windows() {
+        return hash;
+    }
+    let hash = fold_optional_path(hash, host.sysroot_override.as_deref());
+    let hash = fold_optional_path(hash, host.managed_sysroot.as_deref());
+    match SystemLibs::locate(target, host) {
+        Ok(libs) => {
+            let source: &[u8] = match libs.source {
+                SystemLibSource::Override => b"override",
+                SystemLibSource::Managed => b"managed",
+                SystemLibSource::Linker => b"linker",
+            };
+            libs.dirs.iter().fold(field(hash, source), |hash, dir| {
+                field(hash, dir.to_string_lossy().as_bytes())
+            })
+        }
+        Err(_) => field(hash, b"|system-libs-unresolved|"),
+    }
+}
+
+/// A path that may be absent, framed so absence and a path cannot collide.
+fn fold_optional_path(hash: u64, path: Option<&Path>) -> u64 {
+    match path {
+        Some(path) => field(field(hash, b"|set|"), path.to_string_lossy().as_bytes()),
+        None => field(hash, b"|unset|"),
+    }
 }
 
 /// Fold what identifies a file's content cheaply: its modification time and
@@ -385,6 +433,36 @@ mod tests {
 
     fn base_opts() -> PipelineOptions {
         PipelineOptions::default()
+    }
+
+    /// A different sysroot serves different import libraries under the same
+    /// archives, so a Windows link's key must move with the sysroot it
+    /// resolves through, and a target that links none must not.
+    #[test]
+    fn test_fold_system_libs_moves_with_the_sysroot_for_a_windows_target() {
+        let windows =
+            TargetSpec::from_triple_str("x86_64-pc-windows-msvc").expect("a known triple");
+        let linux =
+            TargetSpec::from_triple_str("x86_64-unknown-linux-gnu").expect("a known triple");
+        let one = HostPaths {
+            sysroot_override: Some(PathBuf::from("sysroot-one")),
+            managed_sysroot: None,
+        };
+        let other = HostPaths {
+            sysroot_override: Some(PathBuf::from("sysroot-other")),
+            managed_sysroot: None,
+        };
+
+        assert_ne!(
+            fold_system_libs(FNV_OFFSET_BASIS, &windows, &one),
+            fold_system_libs(FNV_OFFSET_BASIS, &windows, &other),
+            "another sysroot is another link"
+        );
+        assert_eq!(
+            fold_system_libs(FNV_OFFSET_BASIS, &linux, &one),
+            fold_system_libs(FNV_OFFSET_BASIS, &linux, &other),
+            "a target that links no system library ignores the sysroot"
+        );
     }
 
     /// The archive half of the key must move when an archive is rewritten: a

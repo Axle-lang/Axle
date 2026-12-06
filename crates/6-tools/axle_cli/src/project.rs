@@ -261,8 +261,12 @@ fn join_lines(parts: impl Iterator<Item = String>) -> String {
 /// A file with no manifest above it roots at its own directory with no
 /// ports, which is every sample and scratch file.
 #[allow(clippy::result_unit_err)]
-pub fn unit_file(entry: &Path, facts: &TargetFacts) -> Result<Vec<axle_project::UnitFile>, ()> {
-    let (root, ports) = axle_project::file_context(entry, facts);
+pub fn unit_file(
+    entry: &Path,
+    facts: &TargetFacts,
+    features: &[String],
+) -> Result<Vec<axle_project::UnitFile>, ()> {
+    let (root, ports) = axle_project::file_context_with_features(entry, facts, features);
     axle_project::unit_at(entry, &root, &ports)
         .map(|u| u.files)
         .map_err(report)

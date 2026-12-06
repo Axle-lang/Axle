@@ -110,16 +110,24 @@ pub fn manifest_fault(file: &Path) -> Option<ManifestFault> {
 ///
 /// The crate's own `[features]` defaults are folded in here, because a
 /// feature is declared in the manifest being read and nowhere else.
-fn ports_of(manifest: &Manifest, facts: &TargetFacts) -> ActivePorts {
-    resolved_ports_of(manifest, facts).unwrap_or_default()
+fn ports_of(
+    manifest: &Manifest,
+    facts: &TargetFacts,
+    requested: &BTreeMap<String, bool>,
+) -> ActivePorts {
+    resolved_ports_of(manifest, facts, requested).unwrap_or_default()
 }
 
 /// The port selection of `manifest`, or `None` when its table is one the
 /// compiler would refuse.
-fn resolved_ports_of(manifest: &Manifest, facts: &TargetFacts) -> Option<ActivePorts> {
+fn resolved_ports_of(
+    manifest: &Manifest,
+    facts: &TargetFacts,
+    requested: &BTreeMap<String, bool>,
+) -> Option<ActivePorts> {
     let facts = facts
         .clone()
-        .with_features(ports::fold_features(&manifest.features, &BTreeMap::new()));
+        .with_features(ports::fold_features(&manifest.features, requested));
     PortTable::from_manifest(manifest)
         .ok()
         .and_then(|table| ActivePorts::select(table, &facts).ok())
@@ -128,7 +136,7 @@ fn resolved_ports_of(manifest: &Manifest, facts: &TargetFacts) -> Option<ActiveP
 /// The same, for this machine — what an editor analyses, since it
 /// analyses the build this machine makes and never a `--target`'s.
 fn host_ports(manifest: &Manifest) -> ActivePorts {
-    ports_of(manifest, &TargetFacts::host())
+    ports_of(manifest, &TargetFacts::host(), &BTreeMap::new())
 }
 
 /// The crate root and active ports a **single-file** compilation resolves
@@ -147,6 +155,22 @@ fn host_ports(manifest: &Manifest) -> ActivePorts {
 /// A file with no manifest above it — a sample, a scratch file — roots at
 /// its own directory with no ports.
 pub fn file_context(file: &Path, facts: &TargetFacts) -> (PathBuf, ActivePorts) {
+    file_context_with_features(file, facts, &[])
+}
+
+/// The same, with `enable` turned on in the manifest that owns the file.
+///
+/// What `--features` hands a single-file build: the file belongs to its
+/// project's root crate, so the request reaches it the way it reaches the
+/// root of a directory build. A name the manifest does not declare enables
+/// nothing.
+pub fn file_context_with_features(
+    file: &Path,
+    facts: &TargetFacts,
+    enable: &[String],
+) -> (PathBuf, ActivePorts) {
+    let requested: BTreeMap<String, bool> =
+        enable.iter().map(|name| (name.clone(), true)).collect();
     let start = canon(file);
     let mut dir = start.parent();
     while let Some(d) = dir {
@@ -161,7 +185,7 @@ pub fn file_context(file: &Path, facts: &TargetFacts) -> (PathBuf, ActivePorts) 
                 .parent()
                 .map(Path::to_path_buf)
                 .unwrap_or_else(|| d.to_path_buf());
-            return (root, ports_of(&manifest, facts));
+            return (root, ports_of(&manifest, facts, &requested));
         }
         dir = d.parent();
     }
@@ -183,7 +207,7 @@ fn host_ports_of(src_root: &Path) -> ActivePorts {
     let Some(manifest) = src_root.parent().and_then(|dir| Manifest::load(dir).ok()) else {
         return ActivePorts::default();
     };
-    resolved_ports_of(&manifest, &TargetFacts::host())
+    resolved_ports_of(&manifest, &TargetFacts::host(), &BTreeMap::new())
         .unwrap_or_else(|| ActivePorts::excluding_every_port(&manifest))
 }
 
@@ -689,6 +713,49 @@ dirs = [\"x11\", \"../escape\"]
             .filter(|p| p.ends_with("screen.axle"))
             .collect();
         assert!(taken.is_empty(), "no backend of a broken table: {taken:?}");
+
+        let _ = fs::remove_dir_all(&proj);
+    }
+
+    /// A file named directly belongs to its project's root crate, so a
+    /// requested feature reaches its port selection the way it reaches the
+    /// root of a directory build.
+    #[test]
+    fn test_file_context_with_features_selects_the_port_the_feature_enables() {
+        let src = scratch_src("file_features");
+        let proj = src.parent().unwrap().to_path_buf();
+        for dir in ["plain", "fancy"] {
+            fs::create_dir_all(src.join("platform").join(dir)).unwrap();
+        }
+        fs::write(
+            proj.join("axle.toml"),
+            "[package]
+name = \"featured\"
+             [features]
+fancy = false
+             [port.plain]
+when = { os = [\"windows\", \"linux\", \"macos\"] }
+dirs = [\"plain\"]
+             [port.fancy]
+when = { os = [\"windows\", \"linux\", \"macos\"], feature = \"fancy\" }
+dirs = [\"fancy\"]
+",
+        )
+        .unwrap();
+        let entry = src.join("main.axle");
+        fs::write(
+            &entry,
+            "fn main() : i32 { return 0; }
+",
+        )
+        .unwrap();
+        let facts = TargetFacts::host();
+
+        let (_, without) = file_context(&entry, &facts);
+        let (_, with) = file_context_with_features(&entry, &facts, &["fancy".to_string()]);
+        let active = |ports: &ActivePorts| ports.active().map(|port| port.name.clone());
+        assert_eq!(active(&without).as_deref(), Some("plain"));
+        assert_eq!(active(&with).as_deref(), Some("fancy"));
 
         let _ = fs::remove_dir_all(&proj);
     }
