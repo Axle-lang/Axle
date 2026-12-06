@@ -106,7 +106,7 @@ mod tests {
         assert!(axle_string_clone(raw(&src)).is_empty());
     }
 
-    /// Error case (CONV-033): null is the post-exception sentinel every shim
+    /// Error case: null is the post-exception sentinel every shim
     /// with an `AxleString` return may hand on, so it must clone to the empty
     /// string rather than dereference.
     #[test]

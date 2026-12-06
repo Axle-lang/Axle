@@ -16,7 +16,7 @@
 //! Entry: an `i64` handle plus marshalled strings. Exit: every shim is total
 //! — a failure is an `AxleException` raised into the thread-local slot plus a
 //! sentinel return (`0` for a handle, `-1` for a status), never a panic,
-//! which at a C-ABI boundary would be undefined behaviour (CONV-023).
+//! which at a C-ABI boundary would be undefined behaviour.
 
 use std::mem;
 use std::sync::Arc;

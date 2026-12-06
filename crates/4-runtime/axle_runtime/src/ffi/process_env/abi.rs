@@ -12,7 +12,7 @@
 //!
 //! Entry: NUL-terminated `i8*` names and values, as an Axle `string` crosses.
 //! Exit: every entry point is **total** and none panics — an unwind at a C-ABI
-//! boundary is undefined behaviour (CONV-023). A failure is a sentinel in the
+//! boundary is undefined behaviour. A failure is a sentinel in the
 //! return value, and the `.axle` side mirrors the sentinels by name.
 
 // Every entry point below takes a raw pointer because the C ABI it

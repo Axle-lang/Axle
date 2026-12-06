@@ -3,8 +3,9 @@
 //!
 //! Pattern compilation failure raises `IllegalArgumentException`
 //! (the standard contract for `PatternSyntaxException`, which we don't
-//! ship as a distinct class). Empty / invalid regex syntax flows
-//! through the standard exception bridge.
+//! ship as a distinct class). Invalid regex syntax flows through the
+//! standard exception bridge, carrying the engine's reason; the empty
+//! pattern is valid and matches the empty string.
 
 #![allow(clippy::not_unsafe_ptr_arg_deref)]
 
@@ -37,21 +38,20 @@ pub struct MatcherState {
     captures: Vec<(usize, usize)>,
 }
 
-fn compile(regex: &str) -> Option<Regex> {
-    Regex::new(regex).ok()
+/// The message of a pattern that does not compile: the source text and the
+/// reason the engine gives, so the caller learns where the syntax is wrong.
+fn compile_failure_message(source: &str, reason: &regex::Error) -> String {
+    format!("Pattern.compile({source:?}): invalid regex syntax: {reason}")
 }
 
 #[axle_native]
 fn __axle_stdlib_regex_Pattern_new(regex: AxleString) -> i64 {
-    match compile(regex.as_str()) {
-        Some(re) => handles::register(PatternHandle(re)),
-        None => {
+    match Regex::new(regex.as_str()) {
+        Ok(re) => handles::register(PatternHandle(re)),
+        Err(reason) => {
             AxleException::raise(
                 exception_class_name::ILLEGAL_ARGUMENT,
-                &format!(
-                    "Pattern.compile({:?}): invalid regex syntax",
-                    regex.as_str()
-                ),
+                &compile_failure_message(regex.as_str(), &reason),
             );
             0
         }
@@ -333,4 +333,25 @@ fn __axle_stdlib_regex_Matcher_replaceAll(handle: i64, replacement: AxleString) 
 #[axle_native]
 fn __axle_stdlib_regex_Matcher___release(handle: i64) {
     handles::release::<MatcherHandle>(handle);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // The pattern is invalid on purpose: the test needs the engine's own refusal.
+    #[allow(clippy::invalid_regex)]
+    #[test]
+    fn test_compile_failure_message_carries_the_engine_reason() {
+        let reason = Regex::new("(").expect_err("an unclosed group is invalid");
+        let message = compile_failure_message("(", &reason);
+        assert!(message.starts_with("Pattern.compile(\"(\"): invalid regex syntax: "));
+        assert!(message.len() > "Pattern.compile(\"(\"): invalid regex syntax: ".len());
+    }
+
+    #[test]
+    fn test_the_empty_pattern_compiles_and_matches_the_empty_string() {
+        let re = Regex::new("").expect("the empty pattern is valid");
+        assert!(re.is_match(""));
+    }
 }

@@ -80,7 +80,8 @@ pub unsafe extern "C" fn axle_unhandled_exception() -> ! {
 /// so the lifetime is the program's. The 4096-byte cap matches
 /// `strlen`-class behaviour: a missing NUL inside a mapped page is
 /// truncated rather than walked unbounded, and a NUL-free buffer that
-/// runs into an unmapped page faults exactly like libc `strlen` would.
+/// runs into an unmapped page within that cap faults exactly like libc
+/// `strlen` would.
 #[no_mangle]
 pub unsafe extern "C" fn axle_panic_msg(msg: *const u8) -> ! {
     const MAX_LEN: usize = 4096;

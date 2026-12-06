@@ -61,7 +61,7 @@ impl Monotonic {
     /// Saturating rather than wrapping because `millis` is user-controlled
     /// (`Timer.after(hugeValue)`, `wait_for`): a wrap would land the deadline
     /// in the *past* and resolve a timer the program asked to be far away,
-    /// and a panic would unwind across the `extern "C"` boundary (CONV-023).
+    /// and a panic would unwind across the `extern "C"` boundary.
     /// Clamped, the far-future deadline is simply never reached.
     pub(crate) fn saturating_add_millis(self, millis: u64) -> Monotonic {
         self.saturating_add_nanos(millis.saturating_mul(NANOS_PER_MILLI))
@@ -94,7 +94,7 @@ impl Monotonic {
 /// Total by design. The callers are `__axle_now` and the stdlib's
 /// `std::sys::now`, both `extern "C"` entry points with an `i64` return and
 /// no error channel — a failure here would have to become a panic crossing
-/// the C-ABI boundary (UB, CONV-023), so the clock that cannot be read
+/// the C-ABI boundary (UB), so the clock that cannot be read
 /// reports the epoch instead.
 pub fn wall_clock_millis() -> i64 {
     sys::wall_clock_millis()

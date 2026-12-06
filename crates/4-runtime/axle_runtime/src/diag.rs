@@ -1,6 +1,6 @@
 //! Shared runtime-diagnostic primitives for `extern "C"` entry points, where a
 //! panicking `eprintln!` on a broken stderr would unwind across the C-ABI
-//! boundary (UB, CONV-023).
+//! boundary (undefined behaviour).
 //!
 //! It is also the crate's **one** writer to stderr: [`eprint_bytes`] is what
 //! `axle_stdlib`'s leveled logger reaches for in place of `std::io::stderr()`,

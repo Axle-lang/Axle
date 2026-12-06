@@ -18,7 +18,7 @@
 //! a NUL byte is refused rather than truncated at it. Exit: reads are
 //! **total** and answer `Option`; writes answer `Result` and change nothing on
 //! the refusing path. Neither panics — this is reached from `extern "C"` entry
-//! points, where an unwind is undefined behaviour (CONV-023).
+//! points, where an unwind is undefined behaviour.
 //!
 //! **The platform lives in the `sys` blocks at the bottom** and nowhere else,
 //! the shape [`crate::os_thread`], [`crate::os_time`] and [`crate::os_env`]

@@ -226,6 +226,10 @@ that retention is bounded by `BUCKET_CAP` per size per thread and returned at
 the thread's teardown. A carrier releasing the frames it minted keeps
 recycling after the pool boots.
 
+Every block is aligned to `axle_common::limits::ALLOCATION_ALIGN`, the
+guarantee of every allocating tier, so a frame member as wide as a SIMD vector
+is not placed on a narrower boundary than codegen may assume.
+
 `frame_pool` is also used by the async world for coroutine frames.
 
 ---

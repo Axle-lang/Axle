@@ -15,7 +15,7 @@
 //! Entry: a NUL-terminated `i8*` path, or a caller-owned out-buffer and its
 //! capacity. Exit: every entry point is **total** and none allocates; a
 //! failure is a sentinel in the return value, never a panic, which at a C-ABI
-//! boundary would be undefined behaviour (CONV-023).
+//! boundary would be undefined behaviour.
 
 use axle_common::abi::runtime_ffi_symbol::code;
 

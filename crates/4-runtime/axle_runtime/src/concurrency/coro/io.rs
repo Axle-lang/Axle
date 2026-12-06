@@ -1,8 +1,9 @@
 //! Readiness-driven IO integration — the reactor side of the async runtime.
 //!
 //! The event loop drives IO futures by calling [`IoPollable::try_complete`]
-//! every round (a cheap non-blocking syscall attempt) and `poll(2)`s
-//! [`IoPollable::interest`] while parked. Implementations live in the
+//! every round (a cheap non-blocking syscall attempt) and arms
+//! [`IoPollable::interest`] with the readiness reactor (see `io_poller`) while
+//! parked. Implementations live in the
 //! stdlib's async natives; the runtime only schedules.
 //!
 //! [`register_io`] and [`register_io_eager`] are the entry points for the

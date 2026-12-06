@@ -155,8 +155,8 @@ src/
   strength_reduce.rs                         138
   test_support.rs                             18
   thread_teardown.rs                         101
-  concurrency/                             17897  (126 fichiers)
-    frame_pool.rs                            192
+  concurrency/                             17907  (126 fichiers)
+    frame_pool.rs                            196
     refusal.rs                               203
     result_drop.rs                           127
     resume_cells.rs                           26
@@ -184,11 +184,11 @@ src/
       send.rs                                 85
       state.rs                               138
       tests.rs                               419  [test]
-    coro/                                   4144  (23 fichiers)
+    coro/                                   4145  (23 fichiers)
       consume.rs                             259
       create.rs                              138
       idle_park.rs                           176
-      io.rs                                  110
+      io.rs                                  111
       io_abandon.rs                          334
       io_poller.rs                           362
       io_poller_contract_tests.rs            792
@@ -248,16 +248,16 @@ src/
           arm_x86_64_unix.rs                 185
           arm_x86_64_windows.rs              436
           mod.rs                            1046
-    sync/                                   1323  (10 fichiers)
+    sync/                                   1328  (10 fichiers)
       mod.rs                                  72
-      platform/                              747  (4 fichiers)
+      platform/                              751  (4 fichiers)
         thread_id.rs                          48
         unix.rs                              315
         unix_futex.rs                        127
-        windows.rs                           257
-      primitives/                            504  (5 fichiers)
+        windows.rs                           261
+      primitives/                            505  (5 fichiers)
         condvar.rs                            71
-        mutex.rs                             107
+        mutex.rs                             108
         oneshot.rs                           119
         publish_once.rs                       88
         rwlock.rs                            119
@@ -301,12 +301,12 @@ src/
       semaphore.rs                            99
       sleep.rs                                25
       tests.rs                               696  [test]
-  exception/                                1422  (10 fichiers)
+  exception/                                1423  (10 fichiers)
     context.rs                                38
     free.rs                                   89
     mod.rs                                    68
     native_throw.rs                          299
-    panic.rs                                 184
+    panic.rs                                 185
     payload.rs                               342
     registry.rs                              143
     slot.rs                                  140
@@ -439,8 +439,8 @@ axle/
 ```
 src/
   error.rs                                    67
-  handles.rs                                  78
-  lib.rs                                     157
+  handles.rs                                 101
+  lib.rs                                     159
   stream.rs                                  160
 ```
 

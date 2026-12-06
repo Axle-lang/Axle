@@ -12,7 +12,7 @@
 //! This is the read-only mirror of the shared `axle_hir::HirTypeIdRewrite`
 //! walker (driven by `axle_sema`'s `stdlib_class::body_remap`): the set of
 //! id-bearing sites noted here MUST equal the set it rewrites, or a stdlib id
-//! leaks into the user program (CONV-001). Both walkers are exhaustive (no
+//! leaks into the user program. Both walkers are exhaustive (no
 //! `_` arm), so a new id-bearing variant breaks the build on both sides
 //! simultaneously.
 

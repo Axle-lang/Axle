@@ -590,7 +590,7 @@ pub(crate) fn method_slot_names(
 /// the `SourceId`s it accumulated during the stdlib build would point
 /// ariadne diagnostics and debug-info at byte ranges of the wrong
 /// (stdlib) source file. [`Span::RuntimeSynth`] marks each node as having
-/// no user-source origin — never `Span::dummy()` (CONV-024).
+/// no user-source origin — never `Span::dummy()`.
 fn synthesize_generic_body_spans(mut f: axle_hir::HirFunction) -> axle_hir::HirFunction {
     use axle_diagnostics::{SourceId, SourceSpan};
     use axle_hir::HirVisitMut;

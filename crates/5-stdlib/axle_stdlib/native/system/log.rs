@@ -116,4 +116,10 @@ mod tests {
         assert_eq!(level_name(LEVEL_WARN), "WARN");
         assert_eq!(level_name(LEVEL_ERROR), "ERROR");
     }
+
+    #[test]
+    fn test_level_name_clamps_out_of_range_levels() {
+        assert_eq!(level_name(i32::MIN), "TRACE");
+        assert_eq!(level_name(i32::MAX), "ERROR");
+    }
 }

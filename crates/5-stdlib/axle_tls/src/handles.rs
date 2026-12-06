@@ -9,7 +9,7 @@
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicI64, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use crate::stream::TlsStream;
 
@@ -36,55 +36,104 @@ fn next_id() -> i64 {
     NEXT.fetch_add(1, Ordering::Relaxed)
 }
 
-/// File `stream` and answer its handle, or `0` if the registry is poisoned
-/// (a panic while it was held — the connection is dropped rather than
-/// handed out under a lock nobody can trust).
+/// Why a handle could not be worked, so a caller does not report a broken
+/// connection as a mistyped handle.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Unavailable {
+    /// No stream is filed under the handle.
+    Unknown,
+    /// A panic while the stream's own lock was held: its rustls session is
+    /// in an unknown state and is not worked again.
+    Poisoned,
+}
+
+impl Unavailable {
+    /// The text parked for the Axle side, prefixed by the operation.
+    pub(crate) fn describe(&self, operation: &str) -> String {
+        match self {
+            Unavailable::Unknown => format!("{operation}: unknown handle"),
+            Unavailable::Poisoned => {
+                format!("{operation}: connection poisoned by an earlier panic")
+            }
+        }
+    }
+}
+
+/// The map's lock, recovered when poisoned: the `HashMap` behind it holds
+/// whole entries only (an insert or a remove is one step), so it stays valid,
+/// and refusing it would strand every live connection's socket.
+fn lock_registry() -> MutexGuard<'static, HashMap<i64, Arc<Mutex<TlsStream>>>> {
+    registry().lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// File `stream` and answer its handle, never `0`.
 pub(crate) fn register(stream: TlsStream) -> i64 {
-    let Ok(mut map) = registry().lock() else {
-        return 0;
-    };
     let id = next_id();
-    map.insert(id, Arc::new(Mutex::new(stream)));
+    lock_registry().insert(id, Arc::new(Mutex::new(stream)));
     id
 }
 
-/// Run `f` against the stream `handle` names. `None` when no such stream
-/// is filed — which the caller reports rather than treating as an empty
-/// read, since the two mean opposite things.
+/// Run `f` against the stream `handle` names. [`Unavailable`] when it cannot
+/// be worked, which the caller reports rather than treating as an empty read,
+/// since the two mean opposite things.
 ///
 /// The map's lock is released before `f` runs: `f` blocks on a socket, and
 /// holding the registry across that would serialise every connection in the
 /// process behind the slowest one. Two calls on the *same* handle still take
 /// their turn, which is correct — they share one rustls session.
-pub(crate) fn with<F>(handle: i64, f: F) -> Option<Result<usize, String>>
+pub(crate) fn with<F>(handle: i64, f: F) -> Result<Result<usize, String>, Unavailable>
 where
     F: FnOnce(&mut TlsStream) -> Result<usize, String>,
 {
     let stream = {
-        let map = registry().lock().ok()?;
-        Arc::clone(map.get(&handle)?)
+        let map = lock_registry();
+        Arc::clone(map.get(&handle).ok_or(Unavailable::Unknown)?)
     };
-    let mut guard = stream.lock().ok()?;
-    Some(f(&mut guard))
+    let mut guard = stream.lock().map_err(|_| Unavailable::Poisoned)?;
+    Ok(f(&mut guard))
 }
 
 /// Drop the stream `handle` names. Releasing an unknown handle is not an
 /// error: a close after a failed connect is the ordinary shape.
 pub(crate) fn release(handle: i64) {
-    if let Ok(mut map) = registry().lock() {
-        map.remove(&handle);
-    }
+    lock_registry().remove(&handle);
 }
 
 #[cfg(test)]
 mod tests {
     use std::net::TcpListener;
+    use std::sync::TryLockError;
 
     use super::*;
 
     #[test]
     fn test_an_unknown_handle_is_not_a_stream() {
-        assert!(with(i64::MAX, |_| Ok(0)).is_none());
+        assert_eq!(with(i64::MAX, |_| Ok(0)).unwrap_err(), Unavailable::Unknown);
+    }
+
+    /// A panic while the map is held must neither hand out handle `0` nor
+    /// keep `release` from dropping the stream.
+    #[test]
+    fn test_a_poisoned_registry_still_registers_and_releases() {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind loopback listener");
+        let port = listener.local_addr().expect("local_addr").port();
+        let poisoner = std::thread::spawn(|| {
+            let _held = registry().lock();
+            panic!("poison the registry");
+        });
+        assert!(poisoner.join().is_err());
+        assert!(registry().is_poisoned());
+
+        let handle = register(
+            TlsStream::connect("127.0.0.1", i32::from(port), 500).expect("lazy handshake connects"),
+        );
+        assert_ne!(
+            handle, 0,
+            "a poisoned registry must not answer the failure handle"
+        );
+        assert!(with(handle, |_| Ok(0)).is_ok());
+        release(handle);
+        assert_eq!(with(handle, |_| Ok(0)).unwrap_err(), Unavailable::Unknown);
     }
 
     #[test]
@@ -114,12 +163,12 @@ mod tests {
 
         let seen = with(handle, |_| {
             assert!(
-                registry().try_lock().is_ok(),
+                !matches!(registry().try_lock(), Err(TryLockError::WouldBlock)),
                 "the registry is still locked while a stream is being worked"
             );
             Ok(0)
         });
-        assert!(seen.is_some(), "the handle was filed, so it must be found");
+        assert!(seen.is_ok(), "the handle was filed, so it must be found");
         release(handle);
     }
 

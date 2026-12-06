@@ -11,7 +11,7 @@
 //!
 //! Entry: an index, and a caller-owned out-buffer with its capacity. Exit:
 //! both entry points are **total** and neither panics — an unwind at a C-ABI
-//! boundary is undefined behaviour (CONV-023). A failure is a sentinel in the
+//! boundary is undefined behaviour. A failure is a sentinel in the
 //! return value, and the `.axle` side mirrors the sentinels by name.
 
 // The indexed read below takes a raw pointer because the C ABI it implements

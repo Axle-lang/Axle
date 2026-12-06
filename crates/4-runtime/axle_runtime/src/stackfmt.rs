@@ -48,7 +48,7 @@ impl<const N: usize> StackStr<N> {
     ///
     /// Always the whole of them: only complete characters are appended, so the
     /// decode cannot fail. `""` on the impossible branch rather than a panic
-    /// (CONV-021/023) — a caller on the throw path has no channel for one.
+    /// — a caller on the throw path has no channel for one.
     pub(crate) fn as_str(&self) -> &str {
         str::from_utf8(self.as_bytes()).unwrap_or("")
     }

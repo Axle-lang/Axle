@@ -227,7 +227,7 @@ fn interpolate_format(fmt: &str, args: &[Slot<'_>]) -> String {
 
 /// Which of the two standard streams a `printf` wrapper writes to. Named
 /// rather than a bare `bool` so a call site says `Stream::Stderr` instead of
-/// `true` (CONV-015).
+/// `true`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Stream {
     Stdout,

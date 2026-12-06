@@ -44,12 +44,16 @@
 use std::alloc::{self, Layout};
 use std::ptr;
 
+use axle_common::limits;
+
 use crate::lazy_slot::LazySlot;
 
-/// Alignment of every frame block: the widest scalar Axle stores inline. The
-/// one definition; `axle_spawn_args_alloc` allocates through this pool and its
-/// teardown asserts the slot width divides it.
-pub(crate) const FRAME_ALIGN: usize = 8;
+/// Alignment of every frame block: the allocation alignment every tier
+/// guarantees, which is what a frame member as wide as a SIMD vector is
+/// entitled to assume from the codegen side. The one definition;
+/// `axle_spawn_args_alloc` allocates through this pool and its teardown
+/// asserts the slot width divides it.
+pub(crate) const FRAME_ALIGN: usize = limits::ALLOCATION_ALIGN as usize;
 
 /// Upper bound on parked blocks per size class. Caps idle memory at
 /// `CAP × size` per distinct frame size; beyond it `free` returns the
@@ -138,7 +142,7 @@ impl Drop for FramePool {
 }
 
 /// Reuse a parked block of `size` bytes, or allocate a fresh one.
-/// Returns null on a zero/negative size or allocation failure.
+/// Returns null on a zero size or allocation failure.
 ///
 /// # Safety
 /// `size` is the exact byte size the matching [`free`] will pass back.

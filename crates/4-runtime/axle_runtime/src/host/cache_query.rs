@@ -56,9 +56,9 @@ pub(super) fn largest_cache_bytes() -> Option<i64> {
 /// word such as `Instruction`, or a size such as `32K`.
 ///
 /// A stack buffer's capacity, not a threshold sema and codegen share — which
-/// is why it is spelled `_BUF_BYTES`. CONV-007 reserves the `_MAX_BYTES`
-/// suffix for the values that must live in `axle_common::limits`, and a name
-/// claiming to be one would send the next reader looking there.
+/// is why it is spelled `_BUF_BYTES`: a `_MAX_BYTES` name is reserved for the
+/// values that live in `axle_common::limits`, and this one would send the
+/// reader looking there.
 #[cfg(target_os = "linux")]
 const FIELD_BUF_BYTES: usize = 64;
 

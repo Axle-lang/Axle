@@ -37,8 +37,8 @@ const TLS_ERROR: i32 = -1;
 
 /// Open a TLS connection to `host:port` and answer its handle, or `0`.
 ///
-/// `timeout_millis` bounds the connect and every later read and write; `0`
-/// leaves the OS default, which is to wait forever.
+/// `timeout_millis` bounds the connect and every later read and write; zero
+/// or negative leaves the OS default, which is to wait forever.
 ///
 /// # Safety
 /// `host` must be a NUL-terminated C string valid for this call.
@@ -87,13 +87,13 @@ pub unsafe extern "C" fn __axle_tls_read(handle: i64, buf: *mut u8, max: i32) ->
     // SAFETY: the caller guarantees `max` writable bytes at `buf`.
     let out = unsafe { slice::from_raw_parts_mut(buf, max as usize) };
     match handles::with(handle, |s| s.read(out)) {
-        Some(Ok(n)) => n as i32,
-        Some(Err(e)) => {
+        Ok(Ok(n)) => n as i32,
+        Ok(Err(e)) => {
             set_error(&e);
             TLS_ERROR
         }
-        None => {
-            set_error("tls read: unknown handle");
+        Err(unavailable) => {
+            set_error(&unavailable.describe("tls read"));
             TLS_ERROR
         }
     }
@@ -116,13 +116,13 @@ pub unsafe extern "C" fn __axle_tls_write(handle: i64, buf: *const u8, len: i32)
     // SAFETY: the caller guarantees `len` readable bytes at `buf`.
     let data = unsafe { slice::from_raw_parts(buf, len as usize) };
     match handles::with(handle, |s| s.write(data)) {
-        Some(Ok(n)) => n as i32,
-        Some(Err(e)) => {
+        Ok(Ok(n)) => n as i32,
+        Ok(Err(e)) => {
             set_error(&e);
             TLS_ERROR
         }
-        None => {
-            set_error("tls write: unknown handle");
+        Err(unavailable) => {
+            set_error(&unavailable.describe("tls write"));
             TLS_ERROR
         }
     }
@@ -132,7 +132,9 @@ pub unsafe extern "C" fn __axle_tls_write(handle: i64, buf: *const u8, len: i32)
 /// handle is not an error — the registry may already have dropped it.
 #[no_mangle]
 pub extern "C" fn __axle_tls_close(handle: i64) {
-    handles::with(handle, |s| {
+    // A handle that is unknown or poisoned has nothing to shut down; the
+    // release below still drops whatever is filed under it.
+    let _ = handles::with(handle, |s| {
         s.shutdown();
         Ok(0)
     });

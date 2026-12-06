@@ -6,8 +6,8 @@
 //! LLVM doesn't emit automatically) and with Rust stack frames on any
 //! platform (setjmp must be in the caller's frame — wrapping it is UB
 //! once the wrapper returns). LLVM's native invoke/landingpad/resume is
-//! also blocked: inkwell 0.9 (and every later release) does not expose
-//! the MSVC SEH funclet primitives that LLVM IR needs to emit
+//! also blocked: the LLVM binding does not expose the MSVC SEH funclet
+//! primitives that LLVM IR needs to emit
 //! `catchpad`/`catchswitch`/`cleanuppad`, and Itanium-style EH on a MSVC
 //! linker has no personality-function support.
 //!

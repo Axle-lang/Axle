@@ -25,7 +25,8 @@ pub struct Mutex<T: ?Sized> {
 // SAFETY: the lock is what makes `&Mutex<T>` usable from several threads, and
 // it hands out `&mut T` to one of them at a time — which is exactly `T: Send`.
 unsafe impl<T: ?Sized + Send> Send for Mutex<T> {}
-// SAFETY: as above.
+// SAFETY: a shared reference reaches `T` only through a guard, and the lock
+// admits one guard at a time, so no two threads hold `&mut T` together.
 unsafe impl<T: ?Sized + Send> Sync for Mutex<T> {}
 
 impl<T> Mutex<T> {

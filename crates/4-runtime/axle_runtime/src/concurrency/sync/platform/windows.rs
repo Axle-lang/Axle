@@ -84,7 +84,9 @@ pub struct RawMutex {
 // SAFETY: the platform lock is a process-wide object usable from any thread;
 // the `UnsafeCell` exists only because the calls take a `*mut`.
 unsafe impl Send for RawMutex {}
-// SAFETY: as above — serialising concurrent access is what the object is.
+// SAFETY: a shared reference only reaches the slim reader/writer lock through
+// its own acquire and release calls, which the platform serialises across
+// threads.
 unsafe impl Sync for RawMutex {}
 
 impl RawMutex {
@@ -189,7 +191,9 @@ pub struct RawCondvar {
 // and woken from any thread; the `UnsafeCell` exists only because the calls
 // take a `*mut`.
 unsafe impl Send for RawCondvar {}
-// SAFETY: as above.
+// SAFETY: a shared reference only reaches the condition variable through its
+// own wait and wake calls, which the platform makes safe to issue from
+// several threads at once.
 unsafe impl Sync for RawCondvar {}
 
 impl RawCondvar {

@@ -297,10 +297,10 @@ native/
   system/                                    102  (2 fichiers)
     log.rs                                    96
     mod.rs                                     6
-  text/                                      879  (5 fichiers)
+  text/                                      880  (5 fichiers)
     json.rs                                   19
     mod.rs                                     6
-    regex.rs                                 336
+    regex.rs                                 337
     text.rs                                  415
     uuid.rs                                  103
 ```
