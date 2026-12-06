@@ -1318,7 +1318,7 @@ array); `crates/0-base/axle_common/src/limits.rs` (ceilings);
 `STACK_ALLOC_BYTES_MAX` requires an escape proof that the lowering site does not have,
 because it decides before `hir_passes::escape`. For CSE: remain the memory read behind
 an invalidation table, and the inter-block CSE (GVN), which requires liveness at the
-boundaries. For LICM: remain `ForIn`, and invariance across pointer stores, blocked by
+boundaries. For LICM: remain the loop condition and the `for-of` iterable header (nothing is hoisted out of them), and invariance across pointer stores, blocked by
 the coarse veto `body_writes_memory` (no alias analysis).
 
 **Cost** 🔴 (compute loops; some entries are multi-day).
@@ -1333,7 +1333,7 @@ The post-verification scalar optimizers (TRE, LICM, CSE, peephole) accept only t
 
 **The fact.** The post-verification optimizers (`self_tail_call`, `licm`, `cse`, peephole) are delivered cautiously; each leaves a documented "unbranched" edge. These are throughput gains, not correctness gaps: each is safe by omission.
 
-- **TRE**: handles only direct self-recursion with scalar parameters passed by value. Remain: mutual tail recursion (requires an SCC of the call graph), non-terminal recursive calls, and non-scalar parameters (which require the drop and the per-iteration refcount to be replayable).
+- **TRE**: handles only direct self-recursion with scalar parameters passed by value. Remain: mutual tail recursion (requires an SCC of the call graph) and non-terminal recursive calls. A non-scalar `own` parameter is refused by design (`ParameterOwnsItsArgument`): overwriting its shadow would leak.
 - **LICM**: see §6.4; remain the non-scalar invariants (reasoning about drop order) and invariance across pointer stores (aliasing).
 - **CSE**: intra-block, pure non-trapping arithmetic. Remain CSE across a control-flow join (inter-block liveness) and div/mod candidates (which require a trap-position analysis).
 - **Peephole**: the reductions `x % 1` and `c ? x : x` are guarded by the purity of literal/local leaves. Remains: extend the purity oracle to proven-pure subtrees (a call to a function stamped `nofree`/`readnone`).

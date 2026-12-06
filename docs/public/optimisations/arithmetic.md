@@ -167,7 +167,7 @@ patterns for cheaper equivalents:
 |---|---|---|
 | `x * 2^k` (signed or unsigned, including negative powers) | a shift, `x << k`, with the negation kept where needed | strength reduction in sema |
 | `x + 0`, `x * 1` | `x` | peephole rewrites |
-| `x - x` | `0`, when `x` has no side effects | peephole rewrites |
+| `x - x` | `0`, when `x` is a local, a parameter, `self` or a literal | peephole rewrites |
 | a constant-only expression | its value | constant folding |
 | a repeated pure subexpression in one block | computed once, reused | common-subexpression elimination |
 | `x ?? c` where `c` is side-effect-free and cannot trap | a branchless `select` rather than a jump | peephole rewrites, read by codegen |

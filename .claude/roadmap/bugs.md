@@ -21,7 +21,7 @@ An entry stays open as long as the blocker described below is not lifted
 | `§842` | The payload of an enum field of a struct is never released | 🟢 | sema · drop_insertion (field plan) × synth_dtor |
 | `§843` | The environment of a closure passed directly as an argument is never released at `-O 0` | 🟢 | sema · escape × drop_insertion (closures) |
 | `§580` | A native function that fills a buffer is held to `mut` only by its declaration | 🟢 | stdlib · native declarations |
-| `§641` | The same misuse is reported twice: an E0501 on the call and one on its argument | 🟢 | sema · hir_checks/ownership |
+| `§641` | A checked `throw` of a local bound from a call is reported twice | 🟢 | sema · hir_checks/ownership |
 | `§524` | `mut` is accepted on a scalar or enum parameter, where it changes nothing | 🟢 | sema · hir_checks/ownership |
 | `§526` | Reassigning a `mut` parameter does not have the same effect for a class and for a struct | 🟢 | sema · parameters |
 | `§527` | A `for … of` variable or a `try` resource cannot be written | 🟢 | sema · loops / try |
@@ -58,6 +58,9 @@ An entry stays open as long as the blocker described below is not lifted
 | `§1016` | A field assigned from a local array that then leaves scope is left dangling, with no diagnostic | 🟠 | sema · ownership (field store) |
 | `§1017` | `--target-cpu x86-64-v4`: a pivot search loop yields a garbage index | 🟠 | codegen · AVX-512 |
 | `§1018` | Two files of one package that import each other cannot see each other's struct fields (E0016) | 🟡 | sema · module resolution |
+| `§1072` | A `void` call is accepted as a call argument and as the arm of a value `match` | 🟠 | sema · assignability |
+| `§1073` | A `catch` of a pointer-like non-class type is accepted silently | 🟡 | sema · hir_checks/exceptions |
+| `§1074` | E0740 may treat a trait-typed or closure-typed unassigned constructor field as inert | 🟡 | sema · hir_checks (constructor) |
 | `§1019` | A module or directory named `f32` cannot appear in a `use` path | 🟢 | front-end · parser (same family as §281) |
 | `§1020` | Two owned fields of a class cannot be swapped (E0765) | 🟢 | sema · ownership |
 
@@ -299,32 +302,24 @@ a hand-kept list.
 
 **Severity**: 🟢.
 
-### §641 — The same misuse is reported twice: an E0501 on the call and one on its argument 🟢
+### §641 — A checked `throw` of a local bound from a call is reported twice 🟢
 
 ```axle
-fn take(own w : Widget) : void { drop w; }
-fn drop_twice(own w : Widget) : void {
-    take(w);
-    take(w);        // a single second transfer, two E0501: column 5 (the call), column 10 (the argument)
-}
+let t : Boom = mkBoom();
+throw t;        // the call is blamed, then the `throw` of `t`
 ```
 
-`axle check tests/samples/compile_fail/ownership/edge_double_consume.axle` prints two
-identical diagnostics for a single use after consumption. The same duplicate for a
-`drop` in a loop (E0506) and for the checked `throw` of a constructor at an uncaught
-`new` (E0005). The user reads two errors for one fault.
+The second transfer of a binding, the `drop` in a loop and the checked `throw` of a constructor at an
+uncaught `new` each report once (their unit tests assert the single code). What stays open is the
+`throw` of a local bound from a call: the call is blamed, then the `throw` of `t`, which
+`callee_already_charges` does not recognise as the same call. The user reads two errors for one fault.
 
-The same E0005 duplicate for `let t : Boom = mkBoom(); throw t;` not covered: the call is
-blamed, then the `throw` of `t`, which `callee_already_charges` no longer recognises as the same call. A
-`throw mkBoom();` that releases a local before it takes this form, the exit binding the thrown value
-into a temporary (`walk/exit_value.rs`).
+> **To reconfirm:** the repro was not run on the current tree.
 
-**What blocks**: deciding which site carries the diagnostic (the argument, which is what is read) and
-de-duplicating at emission rather than by a case per code.
+**What blocks**: deciding which site carries the diagnostic and de-duplicating at emission rather
+than by a case per code.
 
-**Guard**: the three `#[ignore]` tests of `hir_checks/ownership/flow/mod.rs` and
-`hir_checks/exceptions/exception_check.rs` (`…second_transfer…_is_e0501`,
-`…drop_inside_a_loop_is_e0506`, `…constructor_checked_throw_at_new_is_e0005`), to be re-enabled.
+**Guard**: a `hir_checks/exceptions/exception_check.rs` test over this shape asserting one `E0005`.
 
 **Severity**: 🟢 (duplicated message, no program wrongly compiled).
 
@@ -1535,15 +1530,12 @@ Raised by the re-read and left by the reviewers for lack of proof. The probe in 
 
 | Suspicion | Where | Probe |
 |---|---|---|
-| a call that parks (`@wait(parks)`) is not a field barrier for a relational guard | `hir_analyses/bounds/relational/graph/field_barrier.rs` (`is_barrier`) | a guard on `self.len` across `ch.receive()` while another task rewrites `len` through a `Shared` |
 | `Overwrite::AnyField` keeps `Term::Len` | `hir_analyses/bounds/relational/` | a store through a raw pointer into the header of a dynamic array, then a guard on its length |
 | a refused inheritance clause is resolved a second time | `hir_builder/type_def/class_inherit.rs` (`inheritance_of`) | a class whose clause is refused: one diagnostic expected, not two |
 | `call_keeps_arg` and `kept_call_args` diverge for an `async` callee | `drop_insertion/bindings/value_positions.rs`, `call_moves.rs` | an `async fn` that returns a view of its argument, launched with a named local and with `new T()`: balance expected |
-| `flow_extra_sites` no longer filters `moved_out` | `drop_insertion/reclaim/local_reclaim.rs` | `consume(a)` in one branch, then `a` reassigned and read after the join |
 | exit retention no longer holds an adopted `own` parameter | `drop_insertion/walk/exit_retention.rs` (`held_with`) | `fn f(own p: T[]) { g(p); return; }` where `g` keeps the array |
 | an explicit `drop` then `return` expects a second release guarded by a flag, recognised by the name's prefix | `drop_insertion/exit_paths_tests.rs` | `let a = new T(); if (c) { drop a; } return 0;` |
 | the escape rule of `StructInit` is stated by two gates with different predicates | `hir_passes/memory/escape/collector/` | a struct literal that captures a returned allocation |
-| a native function that returns its receiver receives `NoInput` | `hir_passes/memory/result_alias.rs` | a native method of the standard library that returns `self` |
 | the `Borrows` refusal exists only on the decrement gate | `hir_codegen/alloc/refcount/dec.rs`, `inc.rs` | an increment on a borrowed parameter |
 | the guard `if/while (i < xs.length)` set at construction stays valid when `xs`, whose address is taken, is rewritten through a pointer before the access | `hir_builder/bounds/**` (`invalidate_place` only sees `&xs` and a write by name) | `var p = &xs; if (i < xs.length) { unsafe { *p = ys; } s = xs[i]; }` with `ys` shorter: an « out of bounds » stop expected |
 
@@ -2055,3 +2047,42 @@ MISSING FACT: either per-instance state (a handle through `native/handles.rs`, o
 **Where**: `crates/5-stdlib/axle_stdlib/build.rs`, `crates/5-stdlib/axle_stdlib/build_modules/`, `crates/2-sema/axle_sema/src/`, `crates/5-stdlib/axle_stdlib/src/lib.rs`
 **Size**: M
 **Source**: scout hunt of stdlib and runtime natives, third pass.
+
+### §1072 — A `void` call is accepted as a call argument and as the arm of a value `match` 🟠
+
+```axle
+fn touch() : void {}
+fn takes(x : i32) : i32 { return x; }
+fn main() : i32 { return takes(touch()); }   // sema accepts; codegen: "call arguments do not match the callee"
+```
+
+The assignability door absorbs a `void` source for the `CallArgument` and `MatchArm` contexts (`assignability/rules.rs`, `unit_verdict`), so a `void` value reaches codegen as an argument or types a value `match` from its other arm. The same root as §853 (a `void` parameter). A `void` value in a return, an index, an array count, a dereference, a negation and a `releaseSlot` index is refused already.
+
+**What blocks**: the stdlib runtime sources type some exception names as `Unit` when the exception policy degrades (`UnknownExceptionPolicy::Degrade`), so the absorb may be load-bearing; `Degrade` first has to yield an error-typed placeholder, then the absorb goes.
+**Repro**: the program above; for the arm, `let x : i32 = match (n) { 1 => touch(), _ => 2 };`.
+**Guard**: `compile_fail` `functions/void_call_as_an_argument.axle` and a value `match` with a `void` arm; a `compile_pass` statement `match` whose arms are all `void`.
+**Where**: `crates/2-sema/axle_sema/src/assignability/rules.rs`, `hir_builder/expr/ctrl/match_expr/mod.rs`.
+**Size**: M
+
+### §1073 — A `catch` of a pointer-like non-class type is accepted silently 🟡
+
+```axle
+exception E {}
+fn main() : i32 { try { } catch e : Shared<E> { } return 0; }   // compiles
+```
+
+`type_is_throwable` answers true for a type it cannot classify, so `Shared<E>` binds a catch clause that no raise can reach. Observed on the release binary.
+
+**Guard**: a `compile_fail` `catch_pointer_like_type.axle` expecting E0001 (or the dedicated code §1009 settles).
+**Where**: `crates/2-sema/axle_sema/src/hir_checks/exceptions/`.
+**Size**: S
+
+### §1074 — E0740 may treat a trait-typed or closure-typed unassigned constructor field as inert 🟡
+
+`zero_init_is_a_dangling_owner` classifies `Function` and `TraitObject` fields as needing no assignment. A constructor that leaves such a field unassigned then compiles, and the teardown of the zeroed environment or box is not probed.
+
+> **To reconfirm:** `class C { f : () => i32; constructor() { } }` passes sema and the LLVM verifier; the runtime teardown was not run.
+
+**Guard**: a `compile_fail` `ctor_field/closure_field_unassigned.axle` expecting E0740 and its trait twin, if the teardown crashes or leaks.
+**Where**: `crates/2-sema/axle_sema/src/hir_checks/ctor_field_init/`, `hir_checks/zero_init_owner.rs`.
+**Size**: S

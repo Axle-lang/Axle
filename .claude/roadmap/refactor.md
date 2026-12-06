@@ -2028,7 +2028,8 @@ the same work for a constant (`const_div.rs`: power of two, `0`, `±1`, with its
 path (`magic_div.rs`: type `i64`, signedness recomputed, constant operand), and the
 division of a vector ignores `DivFacts` to always emit the full guard. The compound division
 `x /= n` has no guard stamp (`HirCompoundExpr` carries none): full guard, even when
-sema proved the divisor positive.
+sema proved the divisor positive, and it is not routed through `magic_div::try_lower`, so a
+loop-invariant divisor gets no multiply on the assignment form.
 
 **Where** : `crates/3-codegen/axle_codegen/src/hir_codegen/ops/div_guard.rs:92-117,144,148`,
 `ops/const_div.rs:60-263`, `ops/magic_div.rs:97-103`, `ops/arith.rs:255-265`,
@@ -2168,16 +2169,13 @@ function, and the silent renaming of a duplicated symbol by `declare_function`. 
 of an `i64` slot (`abi64`), the order of a wide pointer and the tag-first layout are
 also there. Four language literals (`"axle.probe"`, `"axle.md.identity"`, `"Axle"`) live
 in `metadata/`. The catalogue of effects of runtime symbols (`runtime_attrs/plan.rs`)
-duplicates `axle_common::abi::runtime_fn` (CONV-005). `BuiltinDispatcher::register(u32::MAX, …)`
-asks `DenseMap::insert` for about four billion slots:
-an abort where a typed refusal is due, the identifier not being bounded at the door. `builtins/string_clone.rs:89`
-reads `args[0]` without checking the arity: a call with no argument panics instead of refusing.
+duplicates `axle_common::abi::runtime_fn` (CONV-005).
 
 **Where** : `crates/3-codegen/axle_codegen_kernel/src/attributes/align.rs:22`, `memory.rs:55-84`,
 `attr_plan.rs:205-247`, `globals.rs:67-74`, `target.rs:94-101,304-342,361-370`,
 `ir_module.rs:124-134,264`, `units.rs:59-70`, `alloc.rs:87-92`, `link.rs:261-287`,
 `synth_fn.rs:81`, `builder/abi64.rs`, `builder/fat_ptr.rs`, `builder/tagged.rs`,
-`builtins.rs:118`, `dense_map.rs:40`, `metadata/{mod,distinct,rewrite}.rs`,
+`builtins.rs:118`, `metadata/{mod,distinct,rewrite}.rs`,
 `crates/3-codegen/axle_codegen/src/hir_codegen/optimization/attrs/runtime_attrs/plan.rs:123,135`.
 
 **Leads** : each becomes a parameter (a target, an output type, an `OnNull`, a metadata
@@ -2251,7 +2249,7 @@ and the kernel compares.
 **Leads** : an allocation identity (`HirLenSource` on the sema side, an opaque token on the kernel
 side) carried by the guard and by `element_addr`, which refuses a mismatch; `Asserted` refused where
 a guard is possible; the sites that assert today (`concat`, `fill`, `array_free`, `join_narrow`,
-`gep.rs` Elided/Waived) first move to a named identity.
+`gep.rs` Elided/Waived, the preserved prefix of `new_array/grow.rs`, the word span of `builder/word.rs`) first move to a named identity.
 
 **Guard** : a kernel test that builds the repro and must go red without the comparison; an `axle_internal_lint`
 rule that refuses `assume_static` outside the listed sites.
@@ -2577,9 +2575,7 @@ Found on re-reading the branch, without changing anything.
 
 | Finding | Where | Lead |
 |---|---|---|
-| a supplied label (`provides`) that takes up the label of a mandatory pass silently overwrites the entry: a pass that requires it is refused as "requires an optional pass", and two passes supplying the same label are accepted | `pass/order.rs`, `check_order` | refuse with `DuplicateLabel` |
 | two union-finds, one of which indexes directly where the other goes through `.get()` | `ownership/backing.rs` (`Backings`), `ownership/sharing.rs` (`SharingLedger`) | a `UnionFind` whose caller chooses the survivor |
-| `scale_bound` returns a `ScaleOutcome` without `#[must_use]`: an ignored refusal skips the bounds | `relational/zone.rs` | `#[must_use]` |
 | `KernelError::Schedule*` copies `OrderError` variant by variant | `error.rs` | `KernelError::Schedule(OrderError)` |
 | `ParamIndex::of` adds `start + param` without saturation, whereas `nodes_of` saturates | `axle_hir_facts/src/call/param_index.rs` | compare `param < end - start` |
 | the test helper `edge(dbc, hi, lo, c)` copied eight times, `GRID_EDGES` and `grid_store` twice | `relational/`, `bounds/` | a shared test module |
@@ -3477,3 +3473,69 @@ Its module doc says codegen inlines the fast path and rewinds a frame to its own
 **Where**: `crates/5-stdlib/axle_stdlib/axle/`
 **Size**: M
 **Source**: scout hunt of stdlib and runtime natives, third pass.
+
+### §1069 — The sema kernel's doors lean on a precondition the caller keeps, or truncate an id 🟡
+
+Each of these is correct today only because the one caller does the right thing first:
+
+- `relational/zone.rs` `scale_bound` does not forget its target. A stale `base − target ≤ −5` survives with `k = 0` and claims `target ≥ base + 5` for the new value. The sema caller (`hir_analyses/bounds/relational/dataflow/flow.rs`) runs `forget_keys` before `close_products`.
+- `induction/span.rs` `admit` documents "an iteration count below `2^64`" and receives no trip count; the premise is held by the caller.
+- `graph/dominators.rs`, `graph/dominance/{frontier,loops}.rs` mint `BlockId` with `x as u32`: a silent truncation above `u32::MAX` blocks.
+- `ownership/backing.rs` `repoint` onto the same backing appends the name last, so the member order, which picks the successor in `ledger/write.rs`, changes after a no-op repoint.
+- `ownership/exits/leave.rs` `run_order` answers an empty release list for a range the stack does not hold: a release goes missing, never a double free.
+- `dataflow/mod.rs` `reaches_self` allocates a set per start node (`O(V·(V+E))`).
+
+**Guard**: `scale_bound` with a stale edge then `k = 0` (the target bound is `0`); `admit` with `trips = 2^64 + 1` refuses; `BlockId::from_index(u32::MAX as usize + 1)` is `None`; `members` order `[a, b]` unchanged after `repoint(a, a)`; `run_order` over a missing range fails a `debug_assert` and its test.
+**Where**: `crates/2-sema/axle_sema_kernel/src/` (the files named above).
+**Docs**: `docs/internal/overview/kernels/induction.md` (the wrap argument), `docs/internal/overview/kernels/ownership.md`.
+**Size**: M
+
+### §1070 — Doors of the codegen kernel accept what they cannot prove 🟡
+
+- `builder/consts.rs` `const_of_kind` wraps an out-of-window literal where `const_exact` refuses (`const_of_kind(I8, 300)` answers `44`); the callers in `axle_codegen` would take a `Result`.
+- `redirect.rs` `decide_redirect` sees a function or a global named like its target, not an alias: LLVM renames the new declaration and the redirect reports success under a name nobody asked for. The pinned inkwell exposes no alias lookup, so the probe is a raw FFI call inside the kernel.
+- `target.rs` `ensure_backends_for` hard-codes the x86 and AArch64 backends; a third `Arch` needs its inkwell feature as well, and an exhaustive `match` over `Arch::ALL` is the guard to write when it lands.
+- `link_needed.rs` closes its shim status `match` with a wildcard that reports an unknown status as a link error carrying the shim's message.
+- `passes.rs` `names_verifying_instcombine` guesses at LLVM's pipeline grammar by substring: a typed pass spec built by the caller would make it a value.
+- `builder/consts.rs` `const_array` / `const_array_of` and `type_family.rs` `Types::const_array` are two `Option` doors to one fold with no `#[must_use]`.
+- `passes.rs` `cleanup_function_passes` is `#[macro_export]`, a second door at the crate root.
+- Tests: the `emit.rs` assertion `timings.write > Duration::ZERO` depends on the clock's resolution and the `units.rs` ordering test depends on sleeps; both flake under load. `labels/testing.rs` exports `LL_TEST_*` from production labels, and `first_line_where` / `internal_messages` / `bool_lit` / `thunk_body` / `emit_message` / `block_text` are copied across `*_tests.rs`.
+
+**Guard**: `const_of_kind(I8, 300)` is `Err`; `@counted_alloc = alias …` then `redirect_symbol(m, "alloc", "counted_alloc")` is `TargetExists`; every `Arch::ALL` triple builds a machine.
+**Where**: `crates/3-codegen/axle_codegen_kernel/src/` (the files named above).
+**Size**: M
+
+### §1071 — Codegen lowerers answer a quiet default where a refusal is due 🟡
+
+- `hir_codegen/expr/rtti.rs`: an `is` test whose `accept_set` is empty folds to `false` with no diagnostic. Right only if the implementer table is complete for every unit; a trait implemented by a class registered in another module's table would test false and skip a dispatch. Sema should stamp the implementer set, or an empty set on a trait with implementers is an internal error.
+- `hir_codegen/read/class/layout.rs` `field_count` and `types/rtti_tag.rs`: an unknown `TypeId` reads as a class of zero fields (`layout_tests.rs` pins the zero). `Result` at the door.
+- `hir_codegen/exit/failure.rs` `given_failure_record` maps any `nth_param` failure to "tagged return is not a pair", discarding the kernel's detail; propagate with `?`.
+- `hir_codegen/functions/declare.rs` `native_declaration` looks the bare name up, so a third native binding that repeats the second one's signature declares `name.2` again.
+- `hir_codegen/functions/bind_params.rs` checks the slot count with a `debug_assert_eq!`; a release build ignores extra slots.
+- `hir_codegen/expr/calls.rs` and `expr/trait_dispatch.rs` each carry the "callee returned void but HIR expected a value" refusal: two doors for one boundary.
+- `units.rs` `BodySelection::role` answers `Absent` for an index past a `Selected` plan: a stale plan surfaces only as an undefined symbol at link time.
+- `hir_codegen/concurrency/spawn.rs` raises the co-owned counts before the argument block and the thunk are built; an error after the raise leaves them raised (compile-time only, no binary results).
+- Codegen messages render a type with `{:?}` (`error/msg/builtin.rs`, `cast.rs`, `invariants/hir_contract.rs`, `invariants/memory.rs`), leaking `HirType` debug text; the factories need the type table to call `pretty_type`. `DOWNCAST_NEEDS_RTTI` and `VECTOR_BUILTIN_UNSUPPORTED_OP` carry temporal wording ("until the RTTI feature lands", "not yet lowered") in a text a user can reach: wording and CHANGELOG decision.
+
+**Guard**: `layout_tests.rs` flips its zero-field expectation to an `Err`; a tagged function whose trailing failure parameter is missing reports the kernel's detail; an IR-text test counting the `declare` lines of a three-binding native; a cross-module trait `is` sample (`compile_pass`) whose implementer lives in a second module.
+**Where**: `crates/3-codegen/axle_codegen/src/` (the files named above).
+**Size**: M
+
+### §1075 — Sema doors that answer a quiet default, a second spelling, or a hole nobody pins 🟡
+
+- `hir_analyses/effects/tail_call.rs` `args_are_by_value_scalar` inspects arguments only; the day an aggregate return is planned through `sret`, the tail marker needs a result-type check. Guard: `test_tail_call_aggregate_return_is_not_tagged`.
+- `stmt/release_slot.rs` stamps `synthesised_in_bounds` on a user index with an unknown length source. It wants an `unchecked_by_contract` stamp reason (a serialisable `axle_hir` stamp: schema-version bump) and a line in `docs/internal/sema/checks/unsafe-gate.md`.
+- `hir_builder/expr/dispatch/concurrency.rs` `flag_borrowed_caller_locals` misses a local that aliases a borrow; only `hir_checks/ownership/launch_borrow.rs` refuses `let r = &x; spawn f(r);`. Guard: a unit test with the checks door disabled.
+- Three arity gates for the inliners: `factory_inline/shape.rs` and `inline_trivial/mod.rs` accept a call with more arguments than the callee's arity (`<`), `ctor_inline` refuses it (`!=`). Guard: a hand-built factory of arity 1 called with 2 arguments is refused.
+- `hir_builder/stdlib_class/instantiate/subst.rs` `substitute` returns `HirType::Error` silently for a `TypeParam` past the arguments in a release build. Guard: a unit test with arguments shorter than the index asserting a diagnostic.
+- `hir_checks/ownership/flow/field_chain.rs` leaves a field chain deeper than `MAX_FIELD_CHAIN` uncharged: a write through a depth-5 chain cannot conflict with a live borrow of its outer object. Documented, but no sample pins it. Guard: `compile_fail` `ownership/field_chain_depth5_write.axle` once the bound is raised or an explicit refusal chosen.
+- `hir_builder/pipeline/checks_schedule.rs` switches `shared_trait_call` and `shared_trait_destroy`, two `Lower` rows, off for the stdlib build. Confirm the stdlib build never hands a `DropTraitObject` to codegen unlowered; if it can, both rows are mandatory in both builds.
+- `hir_builder/passes/mod.rs` `reg_fn`: after an E0003 clash with an import, the reserved function that `on_function` pushed stays in `program.functions`, where partial analysis (the LSP) can read it as real. Guard: a unit test asserting no function named after the import survives.
+- `hir_checks/main_present.rs` builds its E0001 at byte 0 of the first file; in a multi-file project the span names the wrong file (to reconfirm on a project with no `main`).
+- `hir_checks/exceptions/exception_check.rs` `check_trait_method_throws` skips a trait method index past the table without a word.
+- `signed_range_of` is also used for unsigned types: rename `int_range_of`.
+- Bare `u32` where a newtype belongs: `escape/seal.rs` (an `as u32` and a silent `None` on an edge), `drop_insertion/ledger/release_order.rs` (`len() as u32 + 1`), the match-exhaustiveness and lambda-capture indices.
+
+**Guard**: the one named on each line.
+**Where**: `crates/2-sema/axle_sema/src/` (the files named above).
+**Size**: M

@@ -106,7 +106,7 @@ subdirectories. One block per crate, in the order the registry declares them.
 src/
   code_actions.rs                             45
   diagnostics.rs                             212
-  hover.rs                                   356
+  hover.rs                                   348
   inlay_hints.rs                             360
   lib.rs                                      79
   bin/                                        22  (1 fichiers)

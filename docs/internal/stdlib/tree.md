@@ -163,27 +163,27 @@ axle/
     hashset.axle                             460
   concurrent/                                663  (1 fichiers)
     concurrent.axle                          663
-  core/                                     1111  (5 fichiers)
+  core/                                     1116  (5 fichiers)
     ascii.axle                               230
     bits.axle                                225
-    bytes.axle                               410
+    bytes.axle                               415
     checks.axle                              131
     util.axle                                115
-  ffi/                                      1034  (10 fichiers)
+  ffi/                                      1025  (10 fichiers)
     args.axle                                 40
     env.axle                                  93
     file.axle                                 50
     libm.axle                                329
     panic.axle                                15
     path.axle                                125
-    libc/                                    382  (4 fichiers)
-      cstr.axle                               95
+    libc/                                    373  (4 fichiers)
+      cstr.axle                               86
       fs.axle                                162
       mem.axle                               100
       proc.axle                               25
-  io/                                       1792  (2 fichiers)
-    io.axle                                 1207
-    path.axle                                585
+  io/                                       1853  (2 fichiers)
+    io.axle                                 1259
+    path.axle                                594
   lang/                                      128  (1 fichiers)
     lang.axle                                128
   net/                                      3297  (11 fichiers)
@@ -202,11 +202,11 @@ axle/
     ieee.axle                                134
     math.axle                                649
     random.axle                              107
-  sys/                                      1255  (6 fichiers)
+  sys/                                      1254  (6 fichiers)
     cli.axle                                 154
     env.axle                                 206
     process.axle                             427
-    sys.axle                                 206
+    sys.axle                                 205
     sysinfo.axle                             219
     target.axle                               43
   system/                                    112  (1 fichiers)
@@ -247,53 +247,53 @@ native/
     mod.rs                                    18
     thread.rs                                 42
     waiting.rs                                89
-  net/                                      5044  (26 fichiers)
+  net/                                      5069  (26 fichiers)
     addr.rs                                  173
-    async_io.rs                              368
+    async_io.rs                              376
     async_ops.rs                             113
     blocking.rs                               70
-    connect.rs                               185
-    dns.rs                                   140
-    inet.rs                                  136
+    connect.rs                               199
+    dns.rs                                   137
+    inet.rs                                  135
     mod.rs                                    51
     refusal.rs                               178
     server_socket.rs                         275
     socket.rs                                383
     stream.rs                                357
     timeout.rs                                90
-    sys/                                    2525  (13 fichiers)
-      blocking_wait.rs                       164
+    sys/                                    2532  (13 fichiers)
+      blocking_wait.rs                       165
       mod.rs                                 305
       sock.rs                                307
       sock_shared.rs                         140
-      sys_unix/                              683  (4 fichiers)
+      sys_unix/                              684  (4 fichiers)
         error.rs                              68
         mod.rs                               376
-        resolve.rs                           141
+        resolve.rs                           142
         sockaddr.rs                           98
-      sys_windows/                           926  (5 fichiers)
+      sys_windows/                           931  (5 fichiers)
         error.rs                              77
         ffi.rs                               210
-        mod.rs                               391
+        mod.rs                               396
         resolve.rs                           144
         sockaddr.rs                          104
   numeric/                                   234  (3 fichiers)
     math.rs                                   22
     mod.rs                                     4
     random.rs                                208
-  sys/                                      2560  (12 fichiers)
+  sys/                                      2569  (12 fichiers)
     mod.rs                                    17
     process.rs                                67
     subprocess.rs                            349
     sys.rs                                   250
-    subprocess/                             1877  (8 fichiers)
+    subprocess/                             1886  (8 fichiers)
       spawn.rs                               217
-      spawn/                                1660  (7 fichiers)
+      spawn/                                1669  (7 fichiers)
         sys_unix.rs                          405
         sys_windows.rs                       412
-        sys_unix/                            285  (2 fichiers)
+        sys_unix/                            294  (2 fichiers)
           actions.rs                         175
-          marshal.rs                         110
+          marshal.rs                         119
         sys_windows/                         558  (3 fichiers)
           encode.rs                          228
           ffi.rs                             193
@@ -313,9 +313,10 @@ native/
 
 ```
 src/
-  error.rs                                    24
-  export_attribute.rs                         27
-  lib.rs                                      76
+  error.rs                                    18
+  export_attribute.rs                         29
+  lib.rs                                      68
+  refusal.rs                                  41
 ```
 
 ## Limits / Uncabled

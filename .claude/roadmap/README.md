@@ -349,7 +349,7 @@ The table below says where each id lives today. It is the only place to update w
 | `§646` | Some ten checks each do their own walk of the whole program | [`perf.md`](perf.md) |
 | `§647` | Three hand-written walks beside a shared door | [`perf.md`](perf.md) |
 | `§580` | A native function that fills a buffer is held to `mut` only by its declaration | [`bugs.md`](bugs.md) |
-| `§641` | The same misuse is reported twice: an E0501 on the call and one on its argument | [`bugs.md`](bugs.md) |
+| `§641` | A checked `throw` of a local bound from a call is reported twice | [`bugs.md`](bugs.md) |
 | `§582` | `==` compares the contents: exact mixed numbers, tuples and `T[N]` remain to do | [`features.md`](features.md) |
 | `§583` | `Path` cannot list a folder | [`features.md`](features.md) |
 | `§585` | The runtime refuses any 32-bit pointer: choose `wasm64` or `wasm32` | [`wasm.md`](wasm.md) |
@@ -652,6 +652,13 @@ The table below says where each id lives today. It is the only place to update w
 | `§1066` | No `i32` bit-reverse or rotate builtin, no float to integer bit cast, no string to pointer decay | [`features.md`](features.md) |
 | `§1067` | A generic `T` cannot require `Hashable`, so `hash_key` cannot be written for `i32` and `i64` in Axle | [`features.md`](features.md) |
 | `§1068` | The runtime cannot call Axle code, so its pure logic stays Rust | [`features.md`](features.md) |
+| `§1069` | The sema kernel's doors lean on a precondition the caller keeps, or truncate an id | [`refactor.md`](refactor.md) |
+| `§1070` | Doors of the codegen kernel accept what they cannot prove | [`refactor.md`](refactor.md) |
+| `§1071` | Codegen lowerers answer a quiet default where a refusal is due | [`refactor.md`](refactor.md) |
+| `§1072` | A `void` call is accepted as a call argument and as the arm of a value `match` | [`bugs.md`](bugs.md) |
+| `§1073` | A `catch` of a pointer-like non-class type is accepted silently | [`bugs.md`](bugs.md) |
+| `§1074` | E0740 may treat a trait-typed or closure-typed unassigned constructor field as inert | [`bugs.md`](bugs.md) |
+| `§1075` | Sema doors that answer a quiet default, a second spelling, or a hole nobody pins | [`refactor.md`](refactor.md) |
 
 ## How to add an entry
 

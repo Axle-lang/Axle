@@ -944,7 +944,6 @@ what blocks, not only what is missing.
 |---|---|
 | CSE: redundant load elimination (`Key::Field`) | An aliasing fact stamped by an `hir_analyses::*` pass. None exists. |
 | Inter-block CSE / GVN (PRE) | A dominator tree over the HIR. None exists; the only building block is `axle_sema_kernel::cfg::CfgGraph` + `solve_forward`, used by `drop_insertion` alone. |
-| LICM: hoisting of sub-expressions | The real core of LICM. Mint via `LocalMinter` (**not** the private internals of `cse.rs`, which hardcode `_cse`). |
 | LICM: invariant pure calls | The pass has no access to the `HirProgram`; purity lives in `HirProgram::purity`, **not** on `CallEffect`. |
 | Escape: merge the two walkers | The stack collector does not have the "held-by-container" fixpoint of the arena walker. Structural gain (arena → generalised stack), high soundness risk. |
 | `slot_class`: coalescing of allocas | `HirLocal` has no `slot_group`; requires a liveness analysis plus a codegen read. |
