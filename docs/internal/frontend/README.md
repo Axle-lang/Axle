@@ -114,7 +114,7 @@ of other languages are refused at which word are in [`parse-errors.md`](parse-er
 
 - No panic on any input — the language server lexes and parses half-typed text continuously. The recursive entries (expressions, types, statements, `else if` links and expression chains) are each under a depth guard (see the Bounded depth section above).
 - One mistake earns **one** error. A refusal consumes what it refused so the rest of the function is not read as something else.
-- Infix and postfix precedence live in one table (`operator.rs`); the prefix binding powers are two constants in `expressions/mod.rs`. Neither is restated per call site.
+- Infix and postfix precedence live in one table (`operator.rs`); the prefix and member binding powers are constants in `axle_ast`'s `expression/operators.rs`, and the postfix step is in `operator.rs`. None is restated per call site.
 - Literals are read back from their span; the AST never re-derives a spelling from a parsed value.
 
 ## Tests

@@ -3,6 +3,7 @@
 //! block, struct init, array literal).
 
 use axle_ast::{Expression, ExpressionKind, Span, UnaryOp, PREFIX_BINDING_POWER};
+use axle_lexer::token::kw;
 use axle_lexer::Token;
 
 use super::ownership_verb::OwnershipVerb;
@@ -79,9 +80,8 @@ impl Parser {
             // `ptr` is also a legal identifier in expression position (a field
             // or a local named `ptr`).
             Token::Ptr => {
-                let name = "ptr";
                 self.advance();
-                Ok(self.make_expr(ExpressionKind::Identifier(name.to_string()), start))
+                Ok(self.make_expr(ExpressionKind::Identifier(kw::PTR.to_string()), start))
             }
 
             // Parenthesis or tuple or lambda

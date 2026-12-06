@@ -222,8 +222,8 @@ impl Parser {
 
     /// `@unroll` keyword already consumed — parse `(N)`. `N == 0` is
     /// rejected so the user doesn't accidentally request "fully
-    /// unroll" through a typo; LLVM accepts 0 as unbounded but the
-    /// MVP keeps the door narrowly open.
+    /// unroll" through a typo; LLVM accepts 0 as unbounded, so the
+    /// parser is the only place that refuses it.
     fn parse_unroll_args(&mut self) -> Result<VectorizeHint, ParseError> {
         self.expect(Token::LParen)?;
         let n =

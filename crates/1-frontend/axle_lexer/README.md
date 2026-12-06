@@ -12,7 +12,7 @@ gate: a keyword added to one and not the other would lex as an identifier and
 parse as a name.
 
 `literals.rs` owns the two places a byte sequence stops being itself — string
-escapes (`\n`, `\u{…}`, raw `r"…"`) and numeric forms (binary, hex, octal,
+escapes (`\n`, `\u{…}`) and numeric forms (binary, hex, octal,
 decimal, `_` separators) — and the encoder of the string alphabet beside its
 decoder (`escape_body`, `escape_string_body`), so a printer re-quoting a literal
 and the lexer reading it back share one table. `error.rs` gives every failure a span.
@@ -24,8 +24,8 @@ and the lexer reading it back share one table. `error.rs` gives every failure a 
 inside a string, a char literal or a comment is never seen, which is why a
 consumer asks here instead of scanning text.
 
-`doc_scan.rs` is the odd one and deliberately separate: `/** … */` blocks are
-skipped by the lexer proper, and recovered here for [`axle_doc`](../../7-dev/axle_doc/)
+`doc_scan.rs` is the odd one and deliberately separate: `/** … */` blocks and
+`///` runs are skipped by the lexer proper, and recovered here for [`axle_doc`](../../7-dev/axle_doc/)
 and for the LSP's hover. A doc comment is not a token, so it does not belong in
 the token stream — but it does belong to the position it was written at.
 

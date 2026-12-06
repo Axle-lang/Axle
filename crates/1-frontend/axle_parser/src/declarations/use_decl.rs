@@ -23,7 +23,7 @@ impl Parser {
     ///                 | ident "::" use_tail
     /// ```
     ///
-    /// Only the common forms are currently exercised; empty groups
+    /// The tests cover the common forms; empty groups
     /// (`use a::{};`) and trailing `::` both surface as parse errors
     /// with the constants defined in [`crate::messages`].
     pub(crate) fn parse_use(&mut self) -> Result<DeclarationKind, ParseError> {

@@ -79,10 +79,11 @@ impl Parser {
             self.pos += 1;
             token
         } else {
-            // If we've exhausted the token stream, return synthetic EOF with dummy span.
+            // Past the end the Eof keeps the span of the last token, so a
+            // diagnostic built from it still points into the file.
             SpannedToken {
                 token: Token::Eof,
-                span: Span::dummy(),
+                span: self.end_span(),
             }
         }
     }
@@ -226,7 +227,7 @@ impl Parser {
     /// Current token span.
     pub fn current_span(&self) -> Span {
         if self.is_at_end() {
-            self.tokens.last().map(|t| t.span).unwrap_or(Span::dummy())
+            self.end_span()
         } else {
             self.tokens[self.pos].span
         }
@@ -235,10 +236,18 @@ impl Parser {
     /// Previous token span.
     pub fn previous_span(&self) -> Span {
         if self.pos == 0 {
-            Span::dummy()
+            // Nothing precedes the first token: its own span is the nearest
+            // real location.
+            self.tokens.first().map_or(Span::new(0, 0), |t| t.span)
         } else {
             self.tokens[self.pos - 1].span
         }
+    }
+
+    /// The span of the last token, the Eof the lexer appends; an empty
+    /// stream (which the lexer never produces) reads as the file start.
+    fn end_span(&self) -> Span {
+        self.tokens.last().map_or(Span::new(0, 0), |t| t.span)
     }
 
     /// Check if at end of tokens.

@@ -234,3 +234,21 @@ fn test_parse_extern_unknown_abi_is_rejected() {
         "an unimplemented ABI must not parse"
     );
 }
+
+/// An unclosed `(` inside a broken statement must not make the `}` that closes
+/// its block look nested: the declaration after the block is still read.
+#[test]
+fn test_recovery_after_an_unclosed_paren_keeps_the_next_declaration() {
+    use axle_ast::DeclarationKind;
+
+    let src = "fn f() : void { let a = (1; let b = 2; }\nfn g() : void { }\n";
+    let tokens = axle_lexer::tokenize(src).expect("the source lexes");
+    let (program, errors) = axle_parser::parse_recovering(tokens);
+
+    assert!(!errors.is_empty(), "the unclosed paren is reported");
+    let reads_g = program.declarations.iter().any(|d| match &d.kind {
+        DeclarationKind::Function(f) => f.name == "g",
+        _ => false,
+    });
+    assert!(reads_g, "the declaration after the broken block survives");
+}

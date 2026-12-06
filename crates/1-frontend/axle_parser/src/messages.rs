@@ -17,7 +17,7 @@ pub fn expected_declaration(found: &Token) -> String {
     )
 }
 
-/// `new shared C(..)`: the allocation modifier that `share new C(..)` replaced.
+/// `new shared C(..)`: a spelling `share new C(..)` takes the place of.
 /// The fault is the word `shared`, which reads as a class name here, so the
 /// generic "expected `(`" would point at the class that follows it.
 pub const ERR_NEW_SHARED_RETIRED: &str =
@@ -271,7 +271,7 @@ pub const ERR_DERIVE_CLONE_COLLISION: &str = "cannot derive `Clone`: `clone` is 
 // literal (`@derive("Eq")`) or a number (`@derive(1)`) is not a name.
 pub const ERR_DERIVE_ARG_NOT_TRAIT: &str = "a `@derive` argument must be a trait name";
 
-// === `dyn`, retired ===
+// === `dyn`: reserved to refuse a bare trait name ===
 /// `Trait`: the marker changed nothing, a trait name is already the type
 /// of any value implementing it.
 pub const ERR_DYN_IS_RETIRED: &str =

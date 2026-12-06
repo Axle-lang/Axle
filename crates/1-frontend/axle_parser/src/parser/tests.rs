@@ -36,6 +36,29 @@ fn test_parser_with_token() {
 }
 
 #[test]
+fn test_previous_span_before_the_first_token_is_a_real_span() {
+    let first = Span::new(7, 9);
+    let parser = Parser::new(vec![SpannedToken {
+        token: Token::IntLiteral(42),
+        span: first,
+    }]);
+    assert_eq!(parser.previous_span(), first);
+}
+
+#[test]
+fn test_advance_past_the_end_keeps_the_last_token_span() {
+    let last = Span::new(3, 3);
+    let mut parser = Parser::new(vec![SpannedToken {
+        token: Token::Eof,
+        span: last,
+    }]);
+    parser.advance();
+    let past_end = parser.advance();
+    assert_eq!(past_end.token, Token::Eof);
+    assert_eq!(past_end.span, last);
+}
+
+#[test]
 fn test_parse_int_literal() {
     let tokens = vec![
         SpannedToken::new(Token::IntLiteral(42), Span::new(0, 2)),

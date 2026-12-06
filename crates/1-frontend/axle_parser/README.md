@@ -27,7 +27,8 @@ here is the shape that was written, right or wrong.
 
 - Every AST node carries a span, taken from the tokens it spans.
 - **Recovery, not surrender.** On a syntax error the cursor syncs to the next
-  `;`, `}` or declaration keyword and keeps going, accumulating errors — one
+  declaration head (at top level) or to the closing `}` / next block item (inside
+  a block) and keeps going, accumulating errors — one
   typo should not hide the twenty real problems below it.
 - No panic on malformed input.
 

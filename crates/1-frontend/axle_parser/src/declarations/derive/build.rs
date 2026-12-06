@@ -171,7 +171,7 @@ impl Parser {
         // A derived method is an instance method that only reads `self` (its
         // `self.field` comparisons) — so it declares a read-only `self`
         // receiver, encoded as the parser's `self`-named, `Inferred`-typed
-        // sentinel, matching a migrated trait contract (`fn equals(self, …)`).
+        // sentinel, the shape a trait contract's `fn equals(self, …)` has.
         let mut params = vec![Parameter {
             name: "self".to_string(),
             param_type: AxleType::Inferred,

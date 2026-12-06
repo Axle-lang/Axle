@@ -99,9 +99,9 @@ fn front_end_does_not_panic_on_random_bytes() {
 
 /// Deep nesting is the most likely stack-overflow trigger for
 /// recursive-descent parsers. Feed `((((((…))))))` of growing
-/// depth and assert no panic up to a reasonable cap. The MVP
-/// parser doesn't implement Pratt-style iteration for grouping,
-/// so this locks the upper bound that's currently safe.
+/// depth and assert no panic up to a reasonable cap. Grouping recurses
+/// through the expression entry, so this pins the depth the recursive
+/// descent survives.
 #[test]
 fn parser_survives_deep_paren_nesting() {
     const MAX_DEPTH: usize = 256;

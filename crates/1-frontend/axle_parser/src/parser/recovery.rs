@@ -137,17 +137,22 @@ impl Parser {
         let started_with_do = matches!(head, Token::Do);
         let ends_at_brace = Self::carries_a_block(&head);
         let mut seeking_semicolon = false;
-        let mut open = 0usize;
+        // Braces and the other two families are counted apart: an unclosed `(`
+        // must not make the `}` that closes the enclosing block look nested.
+        let mut open_braces = 0usize;
+        let mut open_groups = 0usize;
         while !self.is_at_end() {
+            let at_top_level = open_braces == 0 && open_groups == 0;
             match self.peek() {
-                Token::LParen | Token::LBracket | Token::LBrace => open += 1,
-                Token::RParen | Token::RBracket => open = open.saturating_sub(1),
+                Token::LParen | Token::LBracket => open_groups += 1,
+                Token::LBrace => open_braces += 1,
+                Token::RParen | Token::RBracket => open_groups = open_groups.saturating_sub(1),
                 Token::RBrace => {
-                    if open == 0 {
+                    if open_braces == 0 {
                         return;
                     }
-                    open -= 1;
-                    if open == 0 && ends_at_brace && !seeking_semicolon {
+                    open_braces -= 1;
+                    if open_braces == 0 && open_groups == 0 && ends_at_brace && !seeking_semicolon {
                         self.advance();
                         match self.peek() {
                             Token::Else | Token::Catch | Token::Finally => continue,
@@ -163,7 +168,7 @@ impl Parser {
                         return;
                     }
                 }
-                Token::Semicolon if open == 0 && (!ends_at_brace || seeking_semicolon) => {
+                Token::Semicolon if at_top_level && (!ends_at_brace || seeking_semicolon) => {
                     self.advance();
                     return;
                 }

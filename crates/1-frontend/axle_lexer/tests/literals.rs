@@ -227,7 +227,7 @@ fn test_every_radix_reaches_the_widest_integer_window() {
 /// The boundary bit patterns: `i64::MAX` lexes as itself, and the value one
 /// past it is a `u64`, not an error.
 #[test]
-fn test_a_literal_past_the_signed_window_is_no_longer_an_error() {
+fn test_a_literal_past_the_signed_window_lexes_as_unsigned() {
     let tokens = tokenize("9223372036854775807").unwrap();
     assert_eq!(tokens[0].token, Token::IntLiteral(i64::MAX as i128));
     let tokens = tokenize("9223372036854775808").unwrap();
