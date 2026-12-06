@@ -724,10 +724,10 @@ local explicitly; the two halves close together or not at all.
 add/get/iterate/grow/rehash/set/removeAt are sound
 (`instantiate::element_ownership` inc + destructor dec, drop-counter samples).
 The surviving leak is on the **abandoned buffer**, not on an overwrite.
-`clear` (reset of the metadata) and `remove` (tombstone) leave the element
-*unreachable but alive* in the buffer; only the full-capacity sweep of the destructor frees it. When a `__rehashInto` / `__growTo` runs before, it copies only the **live** entries, and the abandoned buffer is
+`clear` (reset of the metadata) leaves the element
+*unreachable but alive* in the buffer (`remove` releases the slot it retires, and is out of this entry); only the full-capacity sweep of the destructor frees it. When a `__rehashInto` / `__growTo` runs before, it copies only the **live** entries, and the abandoned buffer is
 released **bare**: bound to a local (`oldData` / `oldMeta` / `oldKeys` / `oldVals`) and released at scope exit without per-element cleanup. The drop-counter repros
-(`HashMap<i32, Shared<Guard>>`, a shared cell) give: clear alone → 10/10; clear + forced grow → 48/50; remove ×10 + forced grow → 43/50.
+(`HashMap<i32, Shared<Guard>>`, a shared cell) give: clear alone → 10/10; clear + forced grow → 48/50.
 
 **Re-measurement required.** These counts come from one-off runs. What the
 measurement must show, for the entry to hold: the number of missing `drop()` calls
@@ -737,7 +737,7 @@ each dead slot to a local.
 
 Not repairable from `.axle` — the same repros show that binding each dead slot
 to a local in `__rehashInto` (`let deadVal : V = oldVals[i];`) changes
-nothing (48/43), because a carried body bypasses `refcount_balance`, and `element_ownership` stamps only
+nothing (48), because a carried body bypasses `refcount_balance`, and `element_ownership` stamps only
 **parameter stores**. Closing it requires one dec per element on the abandoned
 buffer plus a nulling of the moved slots, so that the null-skip of the
 sweep makes the two halves disjoint.
@@ -3332,7 +3332,7 @@ MISSING FACT: the target surface (which of the four stays a user word) and the s
 
 ### §1033 — Two entropy paths and two fallback states in the stdlib natives 🟡
 
-`random.rs` (`getrandom`, then a clock-seeded xoshiro) and `uuid.rs` (`getrandom`, then a clock-seeded SplitMix behind its own global `Mutex`) each carry the draw and its weak fallback. One runtime door `entropy_fill(buf) -> bool` with one fallback policy would serve both; the UUID formatting and the xoshiro arithmetic then convert to Axle (§1037).
+`random.rs` (`getrandom`, then a clock-seeded xoshiro) and `uuid.rs` (`getrandom`, then a clock-seeded SplitMix behind its own global `Mutex`) each carry the draw and its weak fallback. `hash.rs` (`hashmap_random_keys`) is a third edge into `std::sys::random`, and every `Random` draw takes the global `Mutex` (a per-thread generator seeded once from the global would drop the contention). One runtime door `entropy_fill(buf) -> bool` with one fallback policy would serve all three; the UUID formatting and the xoshiro arithmetic then convert to Axle (§1037).
 
 **Guard**: a test that forces the fallback through the one door and reads the flag.
 **Where**: `crates/5-stdlib/axle_stdlib/native/numeric/random.rs`, `crates/5-stdlib/axle_stdlib/native/text/uuid.rs`.
@@ -3359,7 +3359,7 @@ MISSING FACT: the target surface (which of the four stays a user word) and the s
 
 ### §1036 — The runtime and the natives still name `std::` for items that `core` or `alloc` hold 🟡
 
-`core` items (`cell`, `ptr`, `mem`, `alloc::{GlobalAlloc, Layout}`, `ffi::{CStr, c_char}`, `fmt`, `sync::atomic`, `time::Duration`) and `alloc` items (`sync::Arc`, `collections::{BTreeMap, VecDeque}`, `borrow::Cow`, `ffi::CString`) are spelled through `std` in production files. The list per file and the order are in `docs/internal/runtime/migration-to-axle.md`. A mechanical change, one commit per group; it moves no binary floor alone (§757). Two mutex types coexist in the native crate (`std::sync::Mutex` in the subprocess and TLS code, the runtime's `Mutex` elsewhere).
+`core` items (`cell`, `ptr`, `mem`, `alloc::{GlobalAlloc, Layout}`, `ffi::{CStr, c_char}`, `fmt`, `sync::atomic`, `time::Duration`) and `alloc` items (`sync::Arc`, `collections::{BTreeMap, VecDeque}`, `borrow::Cow`, `ffi::CString`) are spelled through `std` in production files. The list per file and the order are in `docs/internal/runtime/migration-to-axle.md`. A mechanical change, one commit per group; it moves no binary floor alone (§757). Two mutex types coexist in the native crate (`std::sync::Mutex` in the subprocess and TLS code, the runtime's `Mutex` elsewhere), and `mem/heap/mmap_registry.rs` takes `std::sync::Mutex` on the huge-tier allocation path, where `crate::sync::Mutex` is the runtime's own rule (it drops the poison branch too). Also `std::sync::Arc` against `alloc::sync::Arc` across the runtime, `std::panic::AssertUnwindSafe` against `core::panic::AssertUnwindSafe` at the three catch boundaries, `std::collections::BTreeMap` in `native/sys/sys.rs`, and `std::collections::HashMap` with an explicit hasher in five runtime files (`hashbrown` or `BTreeMap`).
 
 **Guard**: `axle_internal_lint` `std-in-runtime-leaf` stays green; a lint pass for the wider `std::` ban in the runtime is the ratchet (§757, batch 6).
 **Where**: `crates/4-runtime/axle_runtime/src/`, `crates/5-stdlib/axle_stdlib/native/`.
@@ -3375,6 +3375,10 @@ MISSING FACT: the target surface (which of the four stays a user word) and the s
 | `text.rs` `__txtFormatDecimal`, `__stringRepeat`, `parseBool` | digit loop, doubling copy, comparison | a string build-in-place primitive for the repeat (§1040) |
 | `text.rs` `parseI32/I64/U32/U64` | loop with `!` throws | checked integer arithmetic (§872, §20) |
 | `system/log.rs` filter and line format | Axle module with one native write door | §592 for the level cell |
+| `net/addr.rs` IPv6 group parse and format, port range check | pure Axle over `u8[]` and `StringBuilder` | none (the socket calls stay) |
+| `stackfmt.rs` and `hash.rs` `FxI64Hasher` | `StringBuilder` for the non-abort path; wrapping `u64` multiply and rotate | none for the formatter; wrapping `u64` for the hash |
+| `text.rs` `isBlank`, `trim*` ASCII paths | `equalsIgnoreCase` and `trim` | none (the Unicode whitespace cases stay native) |
+| `regex.rs` `Pattern.matches` anchored wrapper | Axle wrapper over the one engine call | §1032 first |
 
 What the sibling fixers convert is deleted from this table. Stays Rust, with the reason: `parseF64` and `__f64ToString` (correctly rounded, shortest round-trip), the regex engine, `handles.rs`, the context switch and the exception slot (§593).
 
@@ -3392,8 +3396,84 @@ What the sibling fixers convert is deleted from this table. Stays Rust, with the
 - `ffi/printf.rs` mixes the printf engine, interpolation and stream writers; split along the existing seam.
 - `profile/registry.rs` leaks one tree per thread for the life of the process (TO CONFIRM it runs only in a profile build).
 - `mem/recycle/shared_cache.rs` `teardown` and `free` say "as on the allocation side" for their SAFETY.
+- `axle_tls/src/handles.rs` keys a `HashMap` of sequential ids with `RandomState` (an entropy read and SipHash per map); the runtime's seedless hasher or a `BTreeMap` is enough for keys the program does not choose.
+- `native/concurrent/channels.rs` narrows an `i64` with `value as i32` on a stated invariant (every value entered as `i32`); `i32::try_from` with a typed refusal checks it at the door.
+- `concurrency/stack/grow.rs` and `concurrency/inbox/park.rs` each carry an `#[allow(dead_code)]` with no stated reason (test-only items hidden from the production build, or dead).
 
 **Guard**: `cargo clippy --workspace --all-targets -- -D warnings` and `axle_internal_lint` after each.
 **Where**: the files above under `crates/4-runtime/axle_runtime/src/` and `crates/5-stdlib/axle_stdlib/native/`.
 **Size**: S
 **Source**: scout hunt of stdlib and runtime natives.
+
+### §1045 — Sema demands a `_new` symbol for a class it only calls static methods of 🟢
+
+`native/numeric/math.rs` holds one zero-argument function, `__axle_stdlib_math_Math_new`, because sema calls `mangle_method(module, "Math", "new")` for every `Math.X(...)` lookup. Every other `Math` member is Axle. A static-only class needs no instance, so the demand can go and the file with it. This is the one native whose conversion needs a sema change and no language feature.
+
+**Guard**: the `Math` samples stay green with the symbol removed, and `ffi_symbols` lists no `Math_new`.
+**Where**: `crates/5-stdlib/axle_stdlib/native/numeric/math.rs`, the call to `mangle_method` in `crates/2-sema/`.
+**Size**: S
+**Source**: scout hunt of stdlib and runtime natives.
+
+### §1052 — `mem/arena/legacy.rs` keeps whole-pool entry points no compiled program calls 🟡
+
+Its module doc says codegen inlines the fast path and rewinds a frame to its own mark, so nothing compiled reaches `axle_arena_allocate` or `axle_arena_reset`, yet the symbols stay in the runtime table and the ABI catalogue, and `axle_arena_allocate` bumps a cursor the fast path never reads: a Rust-side caller mixing the two allocates over live frame memory. The module is also named for history, not for what it holds.
+
+> **To reconfirm:** every caller of `axle_arena_allocate` (the ABI catalogue and the internal role table name it; only a test in `mem/arena/mod.rs` calls it in the runtime). If none is real, delete the symbols and the `legacy_cursor` field; otherwise make it bump the cursor the fast path reads and rename the file for what it holds.
+
+**Guard**: the arena tests green after the deletion, and the exported symbol set compared before and after.
+**Where**: `crates/4-runtime/axle_runtime/src/mem/arena/legacy.rs`, `crates/4-runtime/axle_runtime/src/mem/arena/chunk.rs`, `crates/0-base/axle_common/src/abi/symbol.rs`.
+**Size**: S
+**Source**: scout hunt of stdlib and runtime natives.
+
+### §1053 — A diagnostic or profile build grows without bound on a long program 🟢
+
+`mem/stats/alloc_track.rs` never evicts a `Slot::Freed` tombstone, so its map holds every distinct address the program ever allocated; `profile/registry.rs` leaks one tree per thread for the life of the process, so a program that spawns many short-lived threads grows with each. Both are off in a normal build.
+
+**Guard**: a test that cycles many blocks under `--alloc-stats` and bounds the map, once the tombstone is evicted on address reuse or counted past a cap.
+**Where**: `crates/4-runtime/axle_runtime/src/mem/stats/alloc_track.rs`, `crates/4-runtime/axle_runtime/src/profile/registry.rs`.
+**Size**: S
+**Source**: scout hunt of stdlib and runtime natives.
+
+### §1054 — The text natives repeat work Axle already does, and their parse refusals are inline and unbounded 🟡
+
+- `__txtFormatDecimal` (`text.rs`) formats an `i64` that `StringBuilder._writeI64` already formats in Axle, `i64::MIN` included; `i64ToString` can route through the builder and the native goes (the `I32_TO_STRING` / `I64_TO_STRING` ABI names stay: sema and codegen name them).
+- `__txtSubstr` copies byte by byte through `byteAt` while the same file argues that per-byte access is the cost to avoid; one bulk copy through the `putStr` bridge replaces it.
+- `stringFromBytes`, on invalid UTF-8, allocates a lossy `String` and then copies it into an `AxleString`: two allocations where the sibling raw door builds once.
+- `parseI32/I64/U32/U64/F64/Bool` each build their refusal with an inline `format!("parseX({:?}): ..")`: seven copies of one shape outside the message factories, and the message embeds the whole input, so the exception grows with a 10 MB string. One factory with a bounded echo replaces them.
+
+**Guard**: `i64::MIN` through both decimal paths gives one text; a perf sample on a long `substring`; `parseI32` of a 10 MB string raises a message of bounded size (red before the fix).
+**Where**: `crates/5-stdlib/axle_stdlib/native/text/text.rs`, `crates/5-stdlib/axle_stdlib/axle/text/text.axle`.
+**Size**: M
+**Source**: scout hunt of stdlib and runtime natives.
+
+### §1064 — Runtime hygiene, third pass 🟢
+
+- `distribute/injector/route.rs` reads `queued` relaxed in the take path: the bound rests on a lock re-check, not on the atomic (to confirm on ARM).
+- `frame_pool` `bucket` and `bucket_or_default` scan twice: one position lookup.
+- `axle_mutex_destroy` (`synchronized/entries.rs`) has an unreachable body: delete it with its ABI row.
+- `reserve_aligned_span` (`mapping_move.rs`) and `mmap_aligned` (`memory.rs`) are one over-map and trim sequence written twice with different overflow checks (`checked_add` against `saturating_add`); `mmap_registry` `record` checks its boundary with `debug_assert` only and recovers from poison.
+- The exception registry, the alloc tracker maps and the profile tree are the last `std` collections in the runtime (`alloc` `BTreeMap` or a crate table removes `std`); `axle_register_exception_class` has only test callers.
+- Safe `pub extern "C" fn`s that dereference raw pointers (`fs_shims/abi.rs`, `process_args/abi.rs`, `marshal/*.rs`, `mem/arena/finalizers.rs`) become `unsafe extern "C"` and the `not_unsafe_ptr_arg_deref` allows go (ABI unchanged); `platform::modify` and `delete` in the reactor are safe fns over `borrow_raw` where only `add` is unsafe.
+- `pub mod test_support` ships in the production staticlib: gate it. `printf` has twelve one-line wrappers from one macro and a dead `pub use` in `ffi/ffi.rs`.
+- The `std-in-runtime-leaf` lint pass could cover the core-equivalent `std` paths (the ratchet of §1036).
+
+**Guard**: `cargo clippy --workspace --all-targets -- -D warnings`, `axle_internal_lint`, and the exported symbol set compared before and after.
+**Where**: `crates/4-runtime/axle_runtime/src/`, `crates/4-runtime/axle_reactor/src/`, `crates/7-dev/axle_internal_lint/`
+**Size**: M
+**Source**: scout hunt of stdlib and runtime natives, third pass.
+
+### §1065 — Dead surface and doubled rules in the stdlib `.axle` files 🟢
+
+- `strByteLen` is imported and unused in `core/bytes`, `core/checks`, `io/path`, `text/{encoding,escape,json,url,uuid,version}`; remove with a compile, since an import can be what pulls a module into the build graph.
+- No stdlib caller binds `libc_strlen`, `libc_strcmp`, `libc_strncmp`, `libc_memcmp`, `libc_calloc`, `libc_realloc` (`ffi/libc/mem.axle`), `envSet` / `envUnset` with their `ENV_WRITE_*` codes, or libm `fmod`; `strlen` is bound twice (pointer and string).
+- `putUtf8` accepts surrogates and values above U+10FFFF; `utf8Valid` has no direct sample; `nextPowerOfTwo` above `2^30` / `2^62` answers a value below `x` (documented in `core.md`).
+- `HashSet.remove` always tombstones where `HashMap.remove` picks empty when no probe runs through: two doors for one rule; `h >> 7` is a literal in `hashmap.axle` and `H2_SHIFT` in `hashset.axle`.
+- Fixtures shipped in the stdlib (`OptionalCell` in `util.axle`, `DefaultRankable` with an `i32` `handle` in `lang.axle`) belong in tests.
+- A native `release` has no generation check, so a second `__release` of one handle is a use-after-free (the doc says compiler-bug-only; §1030 holds the fix).
+- A pop followed by an add on an owned-element `ArrayList` may release the popped reference twice; unproven, repro first with `ArrayList<Shared<Guard>>`.
+- Two decisions with no code yet: `Process.close()` and a `close` that declares `IOException`, and whether `net` `InetAddress` becomes a field-only class with static factories.
+
+**Guard**: the stdlib samples stay green after each removal; `ffi_symbols` and the metadata blob stay consistent.
+**Where**: `crates/5-stdlib/axle_stdlib/axle/`
+**Size**: M
+**Source**: scout hunt of stdlib and runtime natives, third pass.

@@ -28,7 +28,7 @@ size and build time. Each entry carries a **Cost** (🔴 hot path, 🟡 occasion
 | 322 | TBAA: an array element and a field of the same type share a leaf | 🟡 | codegen metadata |
 | 323 | The default level `-O1` leaves 1.1× to 2.7× on numeric code | 🟡 | LLVM pipeline |
 | 324 | `f64x8.fma` becomes eight `fma` calls from libm at the baseline target | 🟡 | simd + runtime |
-| 325 | `StringBuilder._reserve` does not fold into `realloc` in the shipped stdlib | 🟢 | stdlib + sema |
+| 325 | `StringBuilder._reserve` grows by an explicit copy, and what a `realloc` would recover is unmeasured | 🟢 | stdlib + sema |
 | 328 | A class with a base always pays the pre-constructor `memset`: a `throw` allocates through `calloc` | 🟢 | sema + codegen |
 | 330 | No multiversioning of auto-vectorised loops (v2 baseline against a modern CPU) | 🟡 | runtime + codegen |
 | 395 | `ArrayList.removeAt` reallocates the whole buffer at each removal | 🟡 | stdlib + sema |
@@ -971,11 +971,11 @@ chunk**, that is one million libm calls for 131,072 chunks. With `--target-featu
 
 ---
 
-### 325. `StringBuilder._reserve` does not fall back to `realloc` in the shipped stdlib, contrary to what its source says 🟢
+### 325. `StringBuilder._reserve` grows by an explicit copy, and what a `realloc` would recover is unmeasured 🟢
 
 **Cost** 🟢 (the doublings cost ≈ 2 ms over 8 `append` calls, measured by reserving the whole buffer in advance; what a `realloc` would recover depends on the allocator and the tier, to be measured on Linux).
 
-**The fact.** The comment of `_reserve` asserts that `realloc_idiom` folds `alloc; copy; free; publish` into a single `realloc` and names its guard (`realloc_growth_published.axle`). In the emitted module of `append`, `churn`, `int_format` and `strmap_intensive`, there is no `__axle_runtime_buffer_realloc`: `StringBuilder__reserve$tail` contains a `malloc`, a vectorized copy loop and a `huge_free`. The same function copied into a user program does fold (`buffer_realloc` present). The guard only exercises a user sample, never the shipped stdlib.
+**The fact.** The shipped stdlib grows the buffer with an explicit copy that `array_idioms` lowers to one `memcpy`, on purpose: `branch_outline` moves the growth into a free function that the `realloc` rewrite never reaches in a stdlib build. The comment of `_reserve` says so and `string_builder_grow_ir` pins the shape. What is open is the gap with a `realloc` on Linux.
 
 **Where.** `crates/5-stdlib/axle_stdlib/axle/text/text.axle` (`_reserve`);
 `crates/5-stdlib/axle_stdlib/build.rs` (compilation of the module);
@@ -986,15 +986,11 @@ chunk**, that is one million libm calls for 131,072 chunks. With `--target-featu
 
 **Repro.** `axle build tests/bench/strings/append/append.axle -O 3 --emit=llvm`: `grep -c buffer_realloc` returns 0.
 
-**Missing fact.** Knowing why the pass does not fire when the stdlib is built, which does not pass the same options (`is_stdlib_build`, `AnalyzeOptions::for_stdlib`). Hypothesis to verify: the fallback is refused in the stdlib for the sole reason that the destructive rewrite must not reach a compilation that expects the whole form; if it is a choice, the comment must say so.
+**What blocks.** A measurement on the bench VM: whether glibc extending a large block by `mremap` beats the copy.
 
-**What blocks.** The answer to the question above.
-
-**Guard.** An IR test on `append.axle`: either `buffer_realloc` present, or the comment of `_reserve` corrected and a test that pins the absence.
+**Guard.** `string_builder_grow_ir` stays green; a `bench` run before and after any switch to `realloc`.
 
 **Status of the copy.** The shipped copy is a counted `for` over a fresh buffer, which `array_idioms` lowers to a single `memcpy` (pinned by `string_builder_grow_ir`) instead of an element loop guarded by a runtime overlap check. What remains open is the gap with a `realloc` on Linux, where glibc extends a large block by `mremap` without copying or touching pages; to be measured on the bench VM.
-
-**Instruction (code re-read).** The question "why the pass does not fire when the stdlib is built" is settled. `branch_outline` (a transform run after verification) runs before the analysis table that carries `realloc_idiom`; it extracts the growth of `_reserve` into `StringBuilder._reserve$tail`, a **free** function; and `realloc_idiom` only admits, at stdlib construction, the methods of a concrete class (`body_stays_in_this_compilation`). The explicit copy is therefore shipped. The comment of `_reserve` is corrected and the absence of the fallback is pinned by `string_builder_grow_ir`.
 
 ---
 

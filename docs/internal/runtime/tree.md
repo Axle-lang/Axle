@@ -145,7 +145,7 @@ declares them.
 
 ```
 src/
-  diag.rs                                    184
+  diag.rs                                    183
   embedded.rs                                 33
   halt.rs                                     51
   hash.rs                                     91
@@ -312,8 +312,8 @@ src/
     slot.rs                                  140
     stash.rs                                  82
     verbose.rs                                37
-  ffi/                                      5860  (38 fichiers)
-    contract_tests.rs                        148
+  ffi/                                      5879  (38 fichiers)
+    contract_tests.rs                        167
     ffi.rs                                    97
     os_env.rs                                284
     os_sleep.rs                              224
@@ -357,11 +357,11 @@ src/
     process_env/                             476  (2 fichiers)
       abi.rs                                 153
       mod.rs                                 323
-  host/                                      865  (5 fichiers)
+  host/                                      864  (5 fichiers)
     cache_query.rs                           292
     cpu_count.rs                             260
     largest_cache.rs                          39
-    llc.rs                                   247
+    llc.rs                                   246
     mod.rs                                    27
   mem/                                      6826  (32 fichiers)
     arena/                                  3795  (15 fichiers)

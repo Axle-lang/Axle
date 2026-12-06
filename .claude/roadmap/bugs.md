@@ -1868,3 +1868,190 @@ MISSING FACT: a generator the program cannot reach for the hash key (a private `
 **Where**: `crates/5-stdlib/axle_stdlib/native/text/regex.rs`, `docs/internal/stdlib/text.md` (says a `Pattern` is compiled once).
 **Size**: S
 **Source**: scout hunt of stdlib and runtime natives.
+
+### §1046 — `padStart` / `padEnd` wrap their `i32` pad count, and `StringBuilder._reserve` can double past `i64` 🟠
+
+`__stringPadStart` and `__stringPadEnd` compute `let padCount : i32 = len - cur;`. `i32` arithmetic wraps, so `"x".padStart(-2147483648, 48)` gives a huge positive count and an allocation of `padCount * 4 + srcLen` bytes with a loop of that many steps, where the answer is the string unchanged; `"x".padStart(2147483647, 48)` asks for the same allocation honestly and no refusal names it. Likewise `StringBuilder._reserve` doubles `newcap` in a `while (newcap < need)` loop that wraps to a non-positive value once `need` passes `2^62` and then never ends; only a huge `extra` reaches it, which is why it is low.
+
+MISSING FACT: the pad count computed in `i64`, a named ceiling shared with the string bound, and a typed refusal above it; `_reserve` refusing `need` above that ceiling at its door.
+
+**Repro**: `"x".padStart(2147483647, 48)` (allocation of about 8 GiB); `"x".padStart(-2147483648, 48)` (must be a no-op).
+**Guard**: two `compile_pass` samples, one per call, expecting the refusal and the no-op; red before the fix.
+**Where**: `crates/5-stdlib/axle_stdlib/axle/text/text.axle` (`__stringPadStart`, `__stringPadEnd`, `_reserve`).
+**Size**: S
+**Source**: scout hunt of stdlib and runtime natives.
+
+### §1047 — A string above the payload bound is reported as out of memory 🟢
+
+`alloc_string_uninit` returns null both when `len` exceeds `STRING_MAX_PAYLOAD_BYTES` and when the recycler fails, and `AxleString::build` raises `ILLEGAL_STATE` with the out-of-memory text for either. A concat or a repeat that is merely too long reads as an exhausted machine.
+
+MISSING FACT: the two refusals told apart at the allocator door (a typed result, not a null) and one message per cause.
+
+**Repro**: `"ab".repeat(n)` whose result exceeds `STRING_MAX_PAYLOAD_BYTES`; the raised message is the out-of-memory text.
+**Guard**: a runtime test that builds `STRING_MAX_PAYLOAD_BYTES + 1` and asserts the message is not the out-of-memory one; red before the fix.
+**Where**: `crates/4-runtime/axle_runtime/src/ffi/marshal/mod.rs` (`alloc_string_uninit`, `AxleString::build`), `crates/5-stdlib/axle_stdlib/native/text/text.rs` (`__string_concat`, `__stringRepeat`).
+**Size**: S
+**Source**: scout hunt of stdlib and runtime natives.
+
+### §1048 — `Socket.readAsync(0)` is read as one byte where the stream read refuses it 🟢
+
+`Socket_readAsync` clamps `max` with `max.clamp(1, ASYNC_READ_MAX_BYTES)`, so `max <= 0` becomes a one-byte read; the synchronous stream read refuses the same request with `INVALID_READ_REQUEST_MESSAGE`. Two doors for one request answer differently. `isReachable` (`dns.rs`) turns a zero or negative timeout into `Duration::ZERO` and answers `false` without trying, which the surface does not say.
+
+> **To reconfirm:** that the `.axle` doc of `readAsync` promises no coercion, and that `isReachable` documents the zero timeout.
+
+**Guard**: a sample calling both reads with `max = 0` expecting the same refusal; red before the fix.
+**Where**: `crates/5-stdlib/axle_stdlib/native/net/async_io.rs`, `crates/5-stdlib/axle_stdlib/native/net/stream.rs`, `crates/5-stdlib/axle_stdlib/native/net/dns.rs`.
+**Size**: S
+**Source**: scout hunt of stdlib and runtime natives.
+
+### §1049 — `System.getProperty` cannot tell an unset key from an empty value 🟢
+
+An unknown key answers `""`, the same as a property set to the empty string. The `.axle` doc states it, so this is a surface decision, not a defect of the code: a nullable result or a `hasProperty` companion would carry the difference. A surface change moves the declaration, `docs/public/` and the CHANGELOG together.
+
+**Guard**: a sample setting a key to `""` and reading an unset key, asserting the two answers differ once the surface exists.
+**Where**: `crates/5-stdlib/axle_stdlib/native/sys/sys.rs`, `crates/5-stdlib/axle_stdlib/axle/sys/sys.axle`.
+**Size**: S
+**Source**: scout hunt of stdlib and runtime natives.
+
+### §1050 — Every `Random` instance is the one process-wide stream, and `seed` reseeds them all 🟡
+
+`Random_seed` reseeds the process-wide stream, so `new Random(42)` followed by `new Random(7).seed(1)` changes the first instance's sequence. The `.axle` doc says the class has no per-instance state, but the class name and a `seed` method on the instance promise it.
+
+MISSING FACT: either per-instance state (a handle through `native/handles.rs`, or an Axle class over `u64` fields once §592 settles the shared stream), or the instance `seed` removed so the surface says what it is.
+
+**Guard**: a `compile_pass` sample creating two instances and seeding one, asserting the other's draws do not move; red before the fix.
+**Where**: `crates/5-stdlib/axle_stdlib/native/numeric/random.rs`, `crates/5-stdlib/axle_stdlib/axle/numeric/random.axle`.
+**Size**: M
+**Source**: scout hunt of stdlib and runtime natives.
+
+### §1051 — `stringFromBytesRaw` hands an interior NUL to `AxleString::build`, whose contract says NUL-free 🟢
+
+`AxleString::build` documents that the caller guarantees NUL-free UTF-8; `__axle_stdlib_text_stringFromBytesRaw` passes interior NUL bytes through by design. A C view of such a string stops at the NUL, so `printString` of `"a\0b"` may show `a`. One contract has to give: `build` allows NUL for a length-headed string, or the raw door refuses it.
+
+> **To reconfirm:** what `printString` shows for `"a\0b"` before the guard is written.
+
+**Guard**: a sample building a string with an interior NUL and printing it, with the chosen contract pinned.
+**Where**: `crates/4-runtime/axle_runtime/src/ffi/marshal/mod.rs` (`AxleString::build`), `crates/5-stdlib/axle_stdlib/native/text/text.rs` (`__axle_stdlib_text_stringFromBytesRaw`).
+**Size**: S
+**Source**: scout hunt of stdlib and runtime natives.
+
+### §1055 — The runtime's panic containment does not run in the shipped archives 🟠
+
+`catch_unwind` in `concurrency/thread/os_thread.rs`, `concurrency/coro/offload/pool.rs` and `concurrency/coro/scheduler/capture.rs` is dead in archives built with `-Cpanic=immediate-abort`: a Rust panic inside a native called from a `Thread` body aborts the process instead of surfacing as a `Panicked` result. The docs now say so; the behaviour is the open part. Either the containment is real (a different panic strategy for the archives) or the three sites and their fallbacks are deleted, which is also the set §757 must move.
+
+> **Repro:** build the archives with `tools/scripts/build-libs.sh`, run a native that panics under a `Thread` body.
+
+**Guard**: a watchdog asserting the panic strategy the docs name for the shipped archives; red when they differ.
+**Where**: `crates/4-runtime/axle_runtime/src/concurrency/thread/os_thread.rs`, `concurrency/coro/offload/pool.rs`, `concurrency/coro/scheduler/capture.rs`, `tools/scripts/build-libs.sh`, `docs/internal/concurrency/io-reactor.md`
+**Size**: M
+**Source**: scout hunt of stdlib and runtime natives, third pass.
+
+### §1056 — Runtime doors that hide a refusal or trust a pointer 🟡
+
+- The offload pool aborts through `abort_with_diag` when the OS refuses every worker (`Pool::start`), where `Thread.run` raises. Repro: lower `RLIMIT_NPROC` to the process count, then an offloaded await.
+- `axle_join_results`, `axle_join_finish`, `axle_join_step` and `axle_join_count` (`coro/join.rs`) dereference the join pointer with no null refusal, and `axle_join_begin` takes `count.max(0)` into an unbounded `Vec::with_capacity`. Codegen always passes a live box, so a codegen bug becomes undefined behaviour instead of a refusal.
+- `axle_arena_reset_to_mark` returns silently on a mark whose cursor exceeds `CHUNK_SIZE` and clamps over-large chunk and big targets: a forged mark is hidden, not refused.
+- Exception registry: a non-UTF-8 name is dropped silently in both doors, and a native class never registered prints one stderr line per throw regardless of `AXLE_VERBOSE`. `throw_native_str` keeps an interior NUL while the clip lives one call up in `raise`, and `snapshot_if_native` reads through `CStr`: two doors for one boundary.
+- `axle_panic_msg` marks a message of exactly `MAX_LEN` bytes "(truncated)" even when the NUL follows.
+
+**Guard**: a test per door: a refusing spawn hook asserts `IllegalStateException`; null-refusal tests on the four join entry points; `test_reset_to_mark_rejects_out_of_range_cursor` asserts a diagnostic; a `throw_native_str` test with an interior NUL; a boundary-length `axle_panic_msg` test; each red before its fix.
+**Where**: `crates/4-runtime/axle_runtime/src/concurrency/coro/offload/pool.rs`, `concurrency/coro/join.rs`, `mem/arena/mod.rs`, `exception/registry.rs`, `exception/native_throw.rs`, `diag.rs`
+**Size**: M
+**Source**: scout hunt of stdlib and runtime natives, third pass.
+
+### §1057 — The stats shims count before the allocation succeeds, and the profile hooks are unproven under the tracker 🟡
+
+- `__axle_stats_malloc`, `__axle_stats_calloc` and `__axle_stats_realloc` call `note_alloc` before the libc call, so a failed allocation counts an allocation that is never tracked; `__axle_stats_realloc` calls `track_free` before `libc::realloc`, so a null result leaves a tombstone and the later real free reads as a double free.
+- `profile/registry.rs` `snapshot()` pops the open frames of live threads at exit, so a worker still running loses its time and later attaches to the root. `NodeId(len as u32)` and `FunctionId::from_hook_argument(i64 as u32)` wrap silently at the limit (unreachable in memory terms).
+
+> **To reconfirm:** profile hooks' `note_alloc` locks the tree under the alloc tracker (`outside_shim` guards only the tracker), and `alloc_track.rs` and `alloc_stats.rs` disagree on whether Rust-internal allocations are redirected. Verify with a `--profile` build of a deep call tree. Also unverified: `%f` through `Display` in `ffi/printf.rs` prints the shortest representation, not fixed precision; check against `docs/public/`.
+
+**Guard**: a shim test with a failing allocator (red before the fix); a profile sample with a worker alive at exit; boundary tests refusing through `try_from`.
+**Where**: `crates/4-runtime/axle_runtime/src/mem/stats/`, `crates/4-runtime/axle_runtime/src/profile/`, `crates/4-runtime/axle_runtime/src/ffi/printf.rs`
+**Size**: M
+**Source**: scout hunt of stdlib and runtime natives, third pass.
+
+### §1058 — `axle_tls` and the reactor: deadlines and re-arms that do not do what the surface says 🟡
+
+- TLS connect applies its timeout per resolved address and DNS has no deadline, while `tls.axle` says it bounds the connect.
+- `__axle_tls_close` locks the stream mutex before shutdown, so a close behind a blocked read waits for the read; a `try_clone` kept for close-notify would not.
+- `TlsStream::write` now reports the taken count after a flush failure; no network-free test exists (a loopback TLS server fixture is missing).
+- Reactor `add` of the same key and descriptor with another direction answers `Added` and drops the new direction (first wins, undocumented at the call site); `rearm` and `disarm_key` discard a failed `modify` (`queue.rs`), so the descriptor keeps a wider kernel interest than its set (verify the caller settles through `forget_dropped`); `wait` sizes its event buffer from the first call's `out.len()` for the thread's life.
+
+**Guard**: a connect test against a blackholed address with several records; a close-during-read test; the loopback fixture for the partial write.
+**Where**: `crates/5-stdlib/axle_tls/src/stream.rs`, `crates/5-stdlib/axle_tls/src/handles.rs`, `crates/4-runtime/axle_reactor/src/waiters.rs`, `crates/4-runtime/axle_reactor/src/queue.rs`
+**Size**: M
+**Source**: scout hunt of stdlib and runtime natives, third pass.
+
+### §1059 — `std::io`: a NUL cuts a written line, a read error reads as end of input, a pipe has no size 🟡
+
+- `BufferedWriter` and `PrintWriter` `write`, `writeLine`, `print` and `println` go through `fs::fputs`: a string with an interior NUL is cut at it and the return is unchecked. Repro: copy a `"a\0b"` line from a `BufferedReader` to a `BufferedWriter`; one byte survives. Blocked on a `string` to pointer decay for `fwrite` (§1066).
+- `BufferedReader.__refill` reads an `fread` error as end of input, so `readLine` returns the partial line as complete.
+- `FileInputStream.skip`, `available` and `Path.size` on a pipe see `ftell == -1`: `available` now answers 0, `Path.size` still clamps to 0 silently.
+- `Path.isAbsolute("C:foo")` answers true and `path_separators_windows.axle` pins it (return 6); a drive-relative path is not absolute, so decide, then change the sample and the code together. `Path.extension("a.")` answers `"."` where Rust answers empty; decide, then table `a.`, `.bashrc`, `a.b.c`.
+- `Path.readText` says "byte-exact" but goes through the total bridge (invalid UTF-8 becomes U+FFFD, NUL is carried), the same gap as `ByteArrayOutputStream.toString` against the `bytesToString` doc.
+
+**Guard**: round-trip sample of `a\0b` (three bytes); a read from a directory handle; a pipe sample; a file with the byte `0xFF` and one with `0x00` through `readText`.
+**Where**: `crates/5-stdlib/axle_stdlib/axle/io/`, `tests/samples/compile_pass/stdlib/io/path_separators_windows.axle`
+**Size**: M
+**Source**: scout hunt of stdlib and runtime natives, third pass.
+
+### §1060 — `std::text`: quoting, JSON numbers, version, offsets and base64 strictness answer against their docs 🟡
+
+- `shellQuoteWindows` does not neutralise `%VAR%` and disagrees with the subprocess encoder (`sys_windows/encode.rs` refuses `%`).
+- `Json.int("1e3")` returns 1 against a doc saying the exponent is truncated; `Json.num("1e400")` answers 0.0 because `parseF64` refuses a non-finite value: refuse, or answer the IEEE infinity.
+- `version` accepts `"1.0.0+"` (empty build metadata) though its header says strict.
+- `Matcher.start()` and `end()` are byte offsets on a character-indexed string surface: verify the unit of `substring`, then add `byteStart` / `byteEnd` or convert.
+- base64 decode accepts non-zero unused low bits (`"QR=="` equals `"QQ=="`); decide strict.
+- `parseI32Base` and `parseI64Base` do not trim, the native `parseI32` and `parseI64` do.
+- `csvFieldCount` and `csvField` run two copies of the quote state machine: one scanner.
+
+**Guard**: one sample per line above, written to fail on the present answer; `shellQuoteWindows("%PATH%")` first.
+**Where**: `crates/5-stdlib/axle_stdlib/axle/text/`, `crates/5-stdlib/axle_stdlib/native/text/`
+**Size**: M
+**Source**: scout hunt of stdlib and runtime natives, third pass.
+
+### §1061 — `std::sys`: a long argument reads as empty, a long path reads as empty, `Process` loses its child 🟡
+
+- An argv token longer than `ARG_BYTES` reads `""` (`__argAt`), so `argParseFlag` misses it and `argFirstPositional` counts an overlong option as the first positional. Refuse, or grow as `getEnv` does.
+- `cwd()` folds `PATH_TOO_LONG` and `PATH_DOES_NOT_FIT` into `""`; `getEnv` past `ENV_VALUE_MAX_BYTES` returns `""` while `hasEnv` is true, against the "never cut" header. A typed refusal changes the surface.
+- `pageSize()` is the constant 4096, wrong on Apple Silicon, and `sys.md` says 4 KiB: a `sysconf` binding with a per-target selector.
+- `copyFromString(dst, src, n)` is public with an unbounded `n`; make it private to `std::core::bytes` or add a checked door.
+- `Process.close()` declares `! IOException` and only calls `destroy()`, which throws nothing; scope exit kills a live child (a design question).
+- `ProcessBuilder` setters on a dead handle are silent no-ops (`edit_builder` discards the answer of `with_mut`), and `ProcessBuilder_start` spawns while holding the builder lock.
+- `Process.waitFor` loses the child and its captured output when `offload_or` answers the fallback (a worker panic): the child is taken out of the state first and never put back.
+- `spawn_gate` (`sys_windows.rs`) uses `std` `OnceLock` and `Mutex` where the runtime's const-constructible `Mutex` would do; needs an `nm` check of the staticlib first.
+
+**Guard**: a sample per line (overlong argument, overlong path, `waitFor` after a failed offload); a test of the typed refusals once the surface is chosen.
+**Where**: `crates/5-stdlib/axle_stdlib/axle/sys/`, `crates/5-stdlib/axle_stdlib/native/sys/`
+**Size**: M
+**Source**: scout hunt of stdlib and runtime natives, third pass.
+
+### §1062 — `std::time` and `std::net`: a recursion on `i64::MIN`, probes that multiply a deadline, closes that declare what they never raise 🟡
+
+- `__dtPad(i64::MIN, w)` recurses forever (`-v` wraps); latent, callers pass days and years. `parseIso8601` carries out-of-range components by design (stated in `time.md`): decide whether to refuse.
+- `isReachable` probes ports 7, 80 and 443, each with the full deadline and its own resolve (up to three times the deadline); the same for the `dns` form.
+- A resolver worker that dies before sending is reported as `TimedOut`: `OneshotReceiver::recv_timeout` answers `None` for both, so the runtime has to tell an abandoned sender from a late one.
+- `Socket.close`, `ServerSocket.close` and the stream closes declare `IOException` and never raise; the shutdown error is discarded.
+- `streamReadInto` clamps `max` to a constant, not to the caller's buffer length, against its own comment; the array has to be passed across.
+- `ReentrantLock.lock` and `ReadWriteLock.readLock` / `writeLock` on a null or closed handle return with no hold, and the surface declares no throw: it needs `! IllegalStateException`, a surface change.
+- `native/net/sys` platform pairs (`resolve.rs`, unix and windows) duplicate `service_of`, `collect` and `lookup_reason` line for line.
+
+**Guard**: `__dtPad(i64::MIN, w)` unit test; a timing test that `isReachable` keeps one deadline; a sample per refusal once the surface exists.
+**Where**: `crates/5-stdlib/axle_stdlib/axle/time/`, `crates/5-stdlib/axle_stdlib/native/net/`, `crates/5-stdlib/axle_stdlib/native/concurrent/`
+**Size**: M
+**Source**: scout hunt of stdlib and runtime natives, third pass.
+
+### §1063 — The stdlib build script checks less than it claims, and folds an enum discriminant with a wrapping shift 🟡
+
+- `#[axle_native]` duplicate-shim detection covers one file; a generic class shim is checked only at the `i32` mono-dimension (`native_scan.rs` `validate_coherence_source`), so a missing `u32` or `i64` shim surfaces at the user's link line.
+- `collect_files` in `fingerprint.rs` treats a symlink to a directory as a file, `fs::read` fails and the drift check answers `Unavailable`: follow it (cycle risk) or refuse. `handle.join().ok()?` turns a panicking reader thread into `Unavailable`; non-UTF-8 names hash by lossy spelling; the framing bytes are unescaped.
+- `eval_enum_discriminant` (`build.rs`) and `axle_sema` `enum_.rs` `apply_bin` share the `checked_shl` flaw: `2 << 127` folds to 0. Fix both together, as one exhaustive `pub` fn in `axle_sema`, with a `compile_fail` sample.
+- `ast_type_to_shallow_ref` uses the `<unmodeled>` sentinel and a wildcard arm; several build panics stand where `issues` belongs (`build.rs`, `metadata.rs`, `generic_body_refs.rs`, `wait_export.rs`); `runtime_metadata` panics inside a `OnceLock`; coherence issues are pushed in `HashMap` order.
+- `axle_stdlib_drift` includes `build_modules/fingerprint.rs` by `#[path]`, so moving `build_modules` breaks it with a path error.
+- `STDLIB_SOURCE_DIR` embeds the build machine's absolute path in every binary (see the docs drift entry).
+
+**Guard**: a native-scan test with a duplicate shim in two files and a missing `u32` shim; a fingerprint test over a symlinked directory; `compile_fail` for `2 << 127`.
+**Where**: `crates/5-stdlib/axle_stdlib/build.rs`, `crates/5-stdlib/axle_stdlib/build_modules/`, `crates/2-sema/axle_sema/src/`, `crates/5-stdlib/axle_stdlib/src/lib.rs`
+**Size**: M
+**Source**: scout hunt of stdlib and runtime natives, third pass.

@@ -2522,7 +2522,7 @@ module's compile_pass samples.
 
 - **Where**: `crates/5-stdlib/axle_stdlib/native/` (`numeric/`, `sys/`, `system/log.rs`, `net/async_io.rs` verified present), `crates/5-stdlib/axle_stdlib/axle/`.
 - **Docs**: `docs/internal/stdlib/` (pages per module), `docs/internal/stdlib/concurrent.md`.
-- **What blocks**: `numeric/{math,random}`, `sys/*`, `system/log` wait on the syscall layer (§3.4); the rest is declared permanently native (§15.6).
+- **What blocks**: `numeric/random`, `sys/*`, `system/log` wait on the syscall layer (`numeric/math` is pure Axle but for a four-line constructor factory, §1045) (§3.4); the rest is declared permanently native (§15.6).
 - **Guard**: `check_staticlib_set_is_complete.sh` and the `compile_pass` samples of the migrated module.
 - **Size**: M per module.
 - **Depends on**: §3.4, §15.6.
@@ -2700,7 +2700,7 @@ audit was retired as substantially landed — the `@link(symbol = …)` / `ptr` 
 collections, `StringBuilder` are pure Axle.) The live tracking is
 §3.3 here (per-module state: what is pure Axle, what stays native) and
 §3.7 (pure-Axle stdlib classes). What still has a live `native/*.rs`:
-`numeric/{math,random}`, `sys/{process,subprocess,sys}`, `system/log` —
+`numeric/random` (and the `numeric/math` constructor factory), `sys/{process,subprocess,sys}`, `system/log` —
 each migrates onto the §3.4 syscall layer when reached. Permanent-native
 (design decision, not pending): `regex`, the Unicode/IEEE boundaries in
 `native/text/{text,json,uuid}.rs`, `concurrent/*`, `net` resolution, RNG
@@ -4038,3 +4038,33 @@ The SIMD kernels (`simd_dispatch/{fma,reduce,vmath}.rs`, about 1,200 lines) pick
 **Where**: annotation table, `crates/3-codegen/axle_codegen/src/hir_codegen/optimization/attrs/`.
 **Size**: L
 **Source**: scout hunt of stdlib and runtime natives.
+
+### §1066 — No `i32` bit-reverse or rotate builtin, no float to integer bit cast, no string to pointer decay 🟡
+
+Three gaps the stdlib works around with slower code or a native:
+- `bitReverse32` and `rotateLeft32` have no `bitreverse_i32` / `rotl_i32` builtin (only the `i64` rotate exists).
+- A radix `sortKey` for floats and the `numeric/ieee.axle` stack-slot pun need a `bitcast` intrinsic between a float and an integer of the same width.
+- `putByte` and `putStr` write typed buffers through a `bytePtrFromAddr` integer round trip, and `BufferedWriter` cannot hand `fwrite` a string's bytes (§1059): both want a `string` to pointer decay, or `copyFromString` on an array.
+
+**Guard**: a sample per builtin, its IR pinned (`bswap` / `bitreverse` / `fshl`, `bitcast`), and the stdlib call sites switched in the same change.
+**Where**: `crates/5-stdlib/axle_stdlib/axle/core/`, `crates/5-stdlib/axle_stdlib/axle/numeric/ieee.axle`, `crates/5-stdlib/axle_stdlib/axle/io/`
+**Size**: M
+**Source**: scout hunt of stdlib and runtime natives, third pass.
+
+### §1067 — A generic `T` cannot require `Hashable`, so `hash_key` cannot be written for `i32` and `i64` in Axle 🟢
+
+A collection that hashes its key needs a bound on `T` that says the key hashes; without it `hash_key` for the integer keys stays a native or a per-type copy. A bound is new syntax (a trait on a type parameter exists only where the language already allows it): decide with the user before any code.
+
+**Guard**: a `HashMap<i32, V>` sample whose hash is the Axle one, IR pinned.
+**Where**: `crates/5-stdlib/axle_stdlib/axle/collections/`, `crates/2-sema/axle_sema/src/`
+**Size**: M
+**Source**: scout hunt of stdlib and runtime natives, third pass.
+
+### §1068 — The runtime cannot call Axle code, so its pure logic stays Rust 🟡
+
+Decoders in `result_drop` and `types`, the injector predicates, the `cpu_count` arithmetic, the `hash` fold, `strength_reduce`, the printf scanner and the profile dump are pure and convertible, yet callable only from Rust runtime code, which cannot call an Axle function. `cpuid`, `xgetbv` and `madvise` also need a native-binding shim, and per-thread state needs thread-local storage in Axle (§593). Until a mechanism exists for the runtime to call into Axle bitcode, converting these only moves a callee out of reach of its caller.
+
+**Guard**: a runtime test calling one converted leaf through the chosen mechanism, with the symbol set compared before and after.
+**Where**: `crates/4-runtime/axle_runtime/src/`, `docs/internal/runtime/migration-to-axle.md`
+**Size**: L
+**Source**: scout hunt of stdlib and runtime natives, third pass.

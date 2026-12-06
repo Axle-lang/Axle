@@ -192,6 +192,9 @@ REPRO: `grep axle_why .claude/audit/AXLE_PERF_DEBUG_GUIDE.md` returns nothing, w
 - `crates/5-stdlib/axle_tls/src/lib.rs` header says the linker leaves TLS out of an http-only program; `docs/internal/stdlib/net.md` says every `HttpClient` user links it whole.
 - The `numeric/math` row of the stdlib migration plan (§15.6) lists the module as native; only the four-line constructor factory remains.
 - `ffi/ffi.rs` says the arena entry points are re-exported "for documentation coherence".
+- `axle/text/text.axle`: the `__charCountPrefix` doc calls the count an O(1) header read (it is one pass over the slice) and narrates how `length` used to behave; the `_reserve` doc spends a dozen lines on optimiser fold rules and sample names that belong in a page under `docs/internal/sema/`; the `appendChar` doc cites a native `char::from_u32` that does not exist; `json.axle` imports the `__`-reserved `__boolToString` across modules.
+- `axle/text/regex.axle` says `Pattern.close` "hands the registry slot back"; the handle is a box address, not a registry slot.
+- `STDLIB_SOURCE_DIR` embeds the absolute development path of the stdlib tree in the library; to reconfirm whether it reaches a binary a user ships (a reproducibility leak if so).
 
 **Guard**: `cargo run -p axle_doccheck`; review for what it cannot decide.
 **Where**: the files above.

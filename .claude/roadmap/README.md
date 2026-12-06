@@ -289,7 +289,7 @@ The table below says where each id lives today. It is the only place to update w
 | `§322` | TBAA: an array element and a field of the same type share a leaf | [`perf.md`](perf.md) |
 | `§323` | The default `-O1` level leaves 1,1× to 2,7× on numeric code | [`perf.md`](perf.md) |
 | `§324` | `f64x8.fma` becomes eight libm `fma` calls at the baseline target | [`perf.md`](perf.md) |
-| `§325` | `StringBuilder._reserve` does not fold into `realloc` in the shipped stdlib | [`perf.md`](perf.md) |
+| `§325` | `StringBuilder._reserve` grows by an explicit copy, and what a `realloc` would recover is unmeasured | [`perf.md`](perf.md) |
 | `§328` | A class that has a base always pays the pre-constructor `memset`: a `throw` allocates through `calloc` | [`perf.md`](perf.md) |
 | `§330` | No multiversioning of auto-vectorised loops (v2 baseline against a modern CPU) | [`perf.md`](perf.md) |
 | `§332` | Phase order: the perf drain, perf, cleanup, then CLI functions | [`tooling.md`](tooling.md) |
@@ -628,6 +628,30 @@ The table below says where each id lives today. It is the only place to update w
 | `§1042` | No `u16` buffer view for UTF-16 paths | [`features.md`](features.md) |
 | `§1043` | A function cannot be compiled for a chosen CPU feature set | [`features.md`](features.md) |
 | `§1044` | Doc and comment drift on stdlib handles and natives | [`docs.md`](docs.md) |
+| `§1045` | Sema demands a `_new` symbol for a class it only calls static methods of | [`refactor.md`](refactor.md) |
+| `§1046` | `padStart` / `padEnd` wrap their `i32` pad count, and `StringBuilder._reserve` can double past `i64` | [`bugs.md`](bugs.md) |
+| `§1047` | A string above the payload bound is reported as out of memory | [`bugs.md`](bugs.md) |
+| `§1048` | `Socket.readAsync(0)` is read as one byte where the stream read refuses it | [`bugs.md`](bugs.md) |
+| `§1049` | `System.getProperty` cannot tell an unset key from an empty value | [`bugs.md`](bugs.md) |
+| `§1050` | Every `Random` instance is the one process-wide stream, and `seed` reseeds them all | [`bugs.md`](bugs.md) |
+| `§1051` | `stringFromBytesRaw` hands an interior NUL to `AxleString::build`, whose contract says NUL-free | [`bugs.md`](bugs.md) |
+| `§1052` | `mem/arena/legacy.rs` keeps whole-pool entry points no compiled program calls | [`refactor.md`](refactor.md) |
+| `§1053` | A diagnostic or profile build grows without bound on a long program | [`refactor.md`](refactor.md) |
+| `§1054` | The text natives repeat work Axle already does, and their parse refusals are inline and unbounded | [`refactor.md`](refactor.md) |
+| `§1055` | The runtime's panic containment does not run in the shipped archives | [`bugs.md`](bugs.md) |
+| `§1056` | Runtime doors that hide a refusal or trust a pointer | [`bugs.md`](bugs.md) |
+| `§1057` | The stats shims count before the allocation succeeds, and the profile hooks are unproven under the tracker | [`bugs.md`](bugs.md) |
+| `§1058` | `axle_tls` and the reactor: deadlines and re-arms that do not do what the surface says | [`bugs.md`](bugs.md) |
+| `§1059` | `std::io`: a NUL cuts a written line, a read error reads as end of input, a pipe has no size | [`bugs.md`](bugs.md) |
+| `§1060` | `std::text`: quoting, JSON numbers, version, offsets and base64 strictness answer against their docs | [`bugs.md`](bugs.md) |
+| `§1061` | `std::sys`: a long argument reads as empty, a long path reads as empty, `Process` loses its child | [`bugs.md`](bugs.md) |
+| `§1062` | `std::time` and `std::net`: a recursion on `i64::MIN`, probes that multiply a deadline, closes that declare what they never raise | [`bugs.md`](bugs.md) |
+| `§1063` | The stdlib build script checks less than it claims, and folds an enum discriminant with a wrapping shift | [`bugs.md`](bugs.md) |
+| `§1064` | Runtime hygiene, third pass | [`refactor.md`](refactor.md) |
+| `§1065` | Dead surface and doubled rules in the stdlib `.axle` files | [`refactor.md`](refactor.md) |
+| `§1066` | No `i32` bit-reverse or rotate builtin, no float to integer bit cast, no string to pointer decay | [`features.md`](features.md) |
+| `§1067` | A generic `T` cannot require `Hashable`, so `hash_key` cannot be written for `i32` and `i64` in Axle | [`features.md`](features.md) |
+| `§1068` | The runtime cannot call Axle code, so its pure logic stays Rust | [`features.md`](features.md) |
 
 ## How to add an entry
 

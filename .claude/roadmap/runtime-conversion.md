@@ -402,6 +402,8 @@ names in `axle_common`).
 
 ### §757 — The archives shipped without `std`: `no_std` on the stable toolchain, Windows parity 🔴
 
+> Catch-boundary inventory: `catch_unwind` has three production sites, `concurrency/thread/os_thread.rs`, `concurrency/coro/offload/pool.rs` and `concurrency/coro/scheduler/capture.rs`. They are the exact set that must move to a non-unwinding boundary before the archives drop `std`; the list is kept in `docs/internal/runtime/migration-to-axle.md`.
+
 **The invariant.** The runtime, the native stdlib, TLS and the reactor **never** emit a Rust
 panic: no binary produced by Axle contains the `std` panic reporter, its backtrace (`gimli`,
 `addr2line`) or the demangler (`rustc_demangle`). An impossible case leaves through Axle's door,
