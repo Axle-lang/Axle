@@ -10,8 +10,8 @@
 //
 // `Guard` increments a heap cell from `drop()`; after the recovered owner
 // leaves scope the cell must read exactly 1.
-use std::ffi::libc::mem::libc_malloc;
-use std::ffi::libc::mem::libc_free;
+use std::ffi::libc::libc_malloc;
+use std::ffi::libc::libc_free;
 
 class Guard {
     cell : i64;

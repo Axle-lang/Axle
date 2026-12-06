@@ -14,8 +14,8 @@
 // realias 50 times turns a regression into a crash; exit 0 proves one
 // destructor per shared object.
 
-use std::ffi::libc::mem::libc_malloc;
-use std::ffi::libc::mem::libc_free;
+use std::ffi::libc::libc_malloc;
+use std::ffi::libc::libc_free;
 
 class Bag2 {
     buf : i64;

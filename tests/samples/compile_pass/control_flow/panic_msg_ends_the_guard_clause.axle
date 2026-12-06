@@ -1,7 +1,7 @@
 // EXPECTED_EXIT: 5
 // `panicMsg` never returns, so a guard clause ending in it leaves the nullable
 // proven non-null for every statement after the `if`.
-use std::ffi::runtime::panicMsg;
+use std::ffi::panic::panicMsg;
 
 class Box {
     pub value : i32;

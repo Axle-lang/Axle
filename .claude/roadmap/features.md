@@ -1353,7 +1353,7 @@ that fixes the form refused today.
 ### §497. No runtime `assert`, and the only hard-abort primitive is an `extern "C"` of the `ffi/` module 🟡
 
 Hard-aborting a program (an invariant one does not want caught) is written only with
-`std::ffi::runtime::panicMsg`, a raw foreign declaration typed `void`. The catchable
+`std::ffi::panic::panicMsg`, a raw foreign declaration typed `void`. The catchable
 assertions exist (`requireTrue`, `checkState`, `fail` of `std/core/checks` raise an
 `IllegalArgumentException` or `IllegalStateException`); an assertion that **cannot be caught** has no name. The eight helpers of `checks` do not say either *when* to call them.
 
@@ -1973,7 +1973,7 @@ dummy value).
 `compile_fail` on a `catch` that builds without passing `e`.
 
 **Where**: `crates/5-stdlib/axle_stdlib/axle/lang/` (the `Exception` hierarchy, without a
-`cause` field), `crates/5-stdlib/axle_stdlib/axle/ffi/runtime.axle` (`panicMsg`, declared
+`cause` field), `crates/5-stdlib/axle_stdlib/axle/ffi/panic.axle` (`panicMsg`, declared
 `: void`), `crates/2-sema/axle_sema/src/error/msg/` (the messages of `throws` / `catch`, to be
 extended for the rule "catch without passing e").
 **Docs**: `docs/internal/language/exceptions.md` and

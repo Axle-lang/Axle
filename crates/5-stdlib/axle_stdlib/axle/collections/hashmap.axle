@@ -7,7 +7,7 @@
 
 // ─── HashMap<K, V> — pure-Axle SwissTable ─────────────────────
 
-use std::ffi::runtime::panicMsg;
+use std::ffi::panic::panicMsg;
 
 /**
  * `get(K) : V | null` returns `null` on a miss — `null` is a distinct
@@ -128,9 +128,9 @@ class HashMap<K, V> {
 
     /**
      * The key in `slot`, an occupied slot `nextSlot` returned. This is the
-     * iteration protocol's read: it cannot raise, and a slot `nextSlot` did not return aborts
-     * the process with a message instead of reading a released key. Use `elementAtChecked` for
-     * any other slot.
+     * iteration protocol's read: it cannot raise, and a slot `nextSlot` did not
+     * return aborts the process with a message instead of reading a released
+     * key. Use `elementAtChecked` for any other slot.
      *
      * @param slot  an occupied position `nextSlot` returned
      */

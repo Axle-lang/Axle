@@ -8,8 +8,8 @@
 // took ownership:
 //   * a missing release leaves the cell at 0 → return 1
 //   * a second release reads 2 → return 2
-use std::ffi::libc::mem::libc_free;
-use std::ffi::libc::mem::libc_malloc;
+use std::ffi::libc::libc_free;
+use std::ffi::libc::libc_malloc;
 
 class Guard {
     cell : i64;

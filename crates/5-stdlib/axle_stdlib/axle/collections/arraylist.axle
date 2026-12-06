@@ -27,7 +27,7 @@
  * is kept) and the live buffer when the list itself is dropped.
  */
 
-use std::ffi::runtime::panicMsg;
+use std::ffi::panic::panicMsg;
 
 /** Sort direction for `ArrayList<T>.sort(dir)`. */
 enum Sort {
@@ -643,7 +643,7 @@ class ArrayList<T> {
 
         // One scratch buffer (runtime size `n` ⇒ heap `malloc`, auto-freed
         // at method exit). The keys are NOT materialised: `sortKey(elem)` is
-        // a few register operations, so recomputing it per access
+        // a few register operations, so recomputing it per access is
         // cheaper than a second cache-hostile stream of key moves — the
         // scatter then shifts one array, not two.
         let scratch : T[] = self.__unwrittenBuffer(n);

@@ -63,7 +63,7 @@ impl GuardEnd<'_> {
 fn test_make_call_guard_ending_in_panic_msg_narrows_nullable() {
     let source = GuardEnd {
         call: "panicMsg(\"null\")",
-        imports: "use std::ffi::runtime::panicMsg;\n",
+        imports: "use std::ffi::panic::panicMsg;\n",
     }
     .source();
     let program = analyze_code(&source).expect("the read after the guard clause is proven");
@@ -155,7 +155,7 @@ fn test_make_call_match_with_a_diverging_first_arm_is_typed_by_the_next_arm() {
 #[test]
 fn test_make_call_wrapper_of_panic_msg_is_not_stamped() {
     let source = format!(
-        "use std::ffi::runtime::panicMsg;\n\
+        "use std::ffi::panic::panicMsg;\n\
          fn die(message : string) : void {{ panicMsg(message); }}\n{}",
         GuardEnd {
             call: "die(\"null\")",

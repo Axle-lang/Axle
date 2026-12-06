@@ -21,7 +21,7 @@
  * byte is named once, at module scope, in the `const` block below.
  */
 
-use std::ffi::libc::cstr::strByteLen; // byte length of a `string`
+use std::ffi::libc::strByteLen; // byte length of a `string`
 use std::core::bytes::{putByte, putStr, bytePtrFromAddr};
 use std::core::ascii::{hexLower, hexVal, isHexDigit};
 use std::text::{bytesToString, stringFromBytesRaw, bufferPtr, parseF64, __boolToString, __txtPutUtf8};
@@ -738,6 +738,9 @@ fn __jsonScanMember(src : string, pos : i64, len : i64, key : string) : i64 ! Pa
     return -1;
 }
 
+/** `i64`'s most negative value — the bound `Json.int` accumulates against. */
+const I64_MIN : i64 = -9223372036854775808;
+
 /**
  * A read cursor over one JSON document.
  *
@@ -754,9 +757,6 @@ fn __jsonScanMember(src : string, pos : i64, len : i64, key : string) : i64 ! Pa
  * document read repeatedly. Members of nested objects are not reachable from
  * here.
  */
-/** `i64`'s most negative value — the bound `Json.int` accumulates against. */
-const I64_MIN : i64 = -9223372036854775808;
-
 class Json {
     /** The document, owned by this cursor for its lifetime. */
     src : string;
@@ -873,9 +873,9 @@ class Json {
         if (pos < 0) { return 0.0; }
         let end : i64 = __jsonParseNumber(self.src, pos, self.len);
         if (end < 0) { return 0.0; }
-        // The span validated as a JSON number and every JSON number is a shape
-        // `parseF64` accepts, so the catch is unreachable — it is there to keep
-        // the accessor total, not to handle a case.
+        // The span validated as a JSON number, but a magnitude past f64's range
+        // (`1e400`) is refused by `parseF64`; the catch answers that as `0.0`,
+        // keeping the accessor total.
         try {
             return parseF64(__jsonSpan(self.src, pos, end));
         } catch e : ParseException {

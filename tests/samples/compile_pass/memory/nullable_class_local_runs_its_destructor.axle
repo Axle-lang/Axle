@@ -3,8 +3,8 @@
 // scope ends. The nullable type widens the initialiser with a cast, and a
 // destructor registered only for a bare allocation never saw through it: the
 // program answered correctly and the destructor did not run.
-use std::ffi::libc::mem::libc_malloc;
-use std::ffi::libc::mem::libc_free;
+use std::ffi::libc::libc_malloc;
+use std::ffi::libc::libc_free;
 
 class Guard {
     cell : i64;

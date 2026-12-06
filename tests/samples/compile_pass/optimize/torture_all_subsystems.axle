@@ -40,9 +40,9 @@
 // 100..119 — interprocedural + nested bounds
 use std::collections::ArrayList;
 use std::collections::HashMap;
-use std::ffi::libc::mem::libc_calloc;
-use std::ffi::libc::mem::libc_free;
-use std::ffi::libc::mem::libc_memset;
+use std::ffi::libc::libc_calloc;
+use std::ffi::libc::libc_free;
+use std::ffi::libc::libc_memset;
 
 // ---------------------------------------------------------------------------
 // A user container: field-backed array, field length, power-of-two mask.

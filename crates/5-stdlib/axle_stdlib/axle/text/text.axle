@@ -19,8 +19,8 @@
  */
 
 // Cross-module `use` resolves at stdlib-build time.
-use std::ffi::libc::cstr::{strByteLen, strByteAt, strCharCountPrefix}; // O(1) byte length / bounds-checked byte / char-count reads
-use std::ffi::libc::mem::{libc_memcpy}; // buffer-to-buffer copy
+use std::ffi::libc::{strByteLen, strByteAt, strCharCountPrefix}; // O(1) byte length / bounds-checked byte / char-count reads
+use std::ffi::libc::{libc_memcpy}; // buffer-to-buffer copy
 use std::core::bytes::{putByte, putStr, bytesMatchAt}; // shared byte primitives
 use std::core::ascii::toLowerAscii; // ASCII case fold
 use std::lang::IndexOutOfBoundsException;
@@ -890,22 +890,10 @@ fn __stringHashCode(s : string) : i32 {
 
 // ─── Comparison (pure Axle) ─────────────────────────────────
 //
-// Length here comes from the `__string_byte_len` compiler builtin (the
-// same inline `gep -8 + load i64 + and` header read `hashStringSeeded`
-// uses in `std/text/hashing`), not the `strByteLen` FFI shim the rest of
-// this file calls. `__stringEquals` is the compare-side of every
-// `HashMap<string, V>` probe: it runs right after `hashStringSeeded`
-// computes the same key's hash, over the same candidate string. Reading
-// the header through the FFI shim there emitted an opaque
-// `call @axle_string_byte_len` LLVM can't see through, so the two reads
-// of one length never collapsed even after inlining — routing both
-// through the identical builtin makes the two reads textually identical,
-// so LLVM's CSE folds them into one. `a` / `b` are non-nullable `string`
-// operands here (codegen's `cmp_strings` only reaches `__stringEquals`
-// once sema has proven neither operand is `Nullable<String>`; see
-// `axle_codegen::hir_codegen::ops::cmp::strings`), the same non-null
-// invariant `hashStringSeeded` already relies on — so skipping
-// `strByteLen`'s null guard is sound here.
+// Length comes from the `__string_byte_len` builtin, the same header read
+// `hashStringSeeded` uses, so the two reads of one probe's length are
+// textually identical and LLVM's CSE folds them. `a` and `b` are non-nullable
+// here: codegen reaches `__stringEquals` only once sema has proven that.
 
 /**
  * Byte-exact equality (no case folding, no Unicode normalisation).
@@ -1213,7 +1201,7 @@ class StringBuilder {
         self._reserve(srcLen);
         // One bounded `memcpy` of the source bytes into the buffer at
         // `self.len`, via the safe `putStr` bridge — a per-byte `byteAt`
-        // loop would be an FFI call per byte (O(srcLen^2) per append).
+        // loop would be an FFI call per byte.
         self.len = putStr(bufferPtr(self.data), self.len, s);
         return self;
     }

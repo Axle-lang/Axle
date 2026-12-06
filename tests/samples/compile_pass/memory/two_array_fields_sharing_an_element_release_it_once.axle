@@ -11,8 +11,8 @@
 //  101 — the element's `drop` ran fewer than once
 //  102 — it ran more than once (two fields released one object)
 
-use std::ffi::libc::mem::libc_malloc;
-use std::ffi::libc::mem::libc_free;
+use std::ffi::libc::libc_malloc;
+use std::ffi::libc::libc_free;
 
 class Item {
     cell : i64;

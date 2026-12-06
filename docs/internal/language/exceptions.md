@@ -63,7 +63,7 @@ error set or catch it — **every** family, including `RuntimeException`,
 otherwise E0005. A constructor declares its error set the same way:
 `constructor(...) ! E { … }`, and constructing it (`throw X(...)`) propagates
 `E` to its caller like any call. For unrecoverable bugs you don't want to
-declare, hard-abort with `std::ffi::runtime::panicMsg` (outside the `!`
+declare, hard-abort with `std::ffi::panic::panicMsg` (outside the `!`
 contract — there is no `panic` keyword).
 
 **Catching.** The binding is name-first (`catch e : Type`, like `let x : T`),
@@ -168,7 +168,7 @@ written inside a branch, a loop or a `try` is left to leak.
 
 The standard library is held to the same rule as user code, with no model
 toggle, so a stdlib function that can raise says so. For an unrecoverable bug
-you don't want to surface, hard-abort with `std::ffi::runtime::panicMsg`
+you don't want to surface, hard-abort with `std::ffi::panic::panicMsg`
 instead of `throw`.
 
 Hierarchy: `Exception` is the root and derives nothing. `Exception` →

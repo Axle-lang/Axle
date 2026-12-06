@@ -1,0 +1,50 @@
+/**
+ * Opening a file through the runtime (`libaxle_runtime`, not libc).
+ * Shared across the stdlib by `use std::ffi::file::…`; the narrow libc
+ * entry point is avoided for the reason `std::ffi::path::setCwd` documents.
+ */
+
+/**
+ * Open `path` and return its `FILE*` stream, or `NULL` when the
+ * platform refused it — the same report `fopen` makes, so a caller
+ * reads one contract.
+ *
+ * A runtime seam and not libc's `fopen`, for the reason `path::setCwd` is
+ * one: the narrow entry point renders its argument through the
+ * process code page on Windows, so a file whose name carries
+ * anything outside it cannot be opened at all — while `Path::exists`
+ * on that same name answered `true`, because it already came
+ * through here.
+ *
+ * @param mode  one of `OPEN_READ` / `OPEN_WRITE` / `OPEN_APPEND` /
+ *              `OPEN_UPDATE` / `OPEN_RECREATE`; every one of them opens
+ *              in binary form. Any other value opens nothing.
+ */
+@link(symbol = "axle_rt_file_open")
+extern "C" fn fileOpen(path : string, mode : i32) : ptr;
+
+// ─── How a file is opened ────────────────────────────────────────────
+//
+// The three codes `fileOpen` takes, mirroring
+// `axle_runtime::fs_shims::OpenMode`, whose `test_open_mode_codes_are_the_abi`
+// pins them. The mode does not cross as text: the `b` that keeps a
+// stream byte-exact on Windows is easy to leave out of a string and
+// impossible to leave out of a name.
+
+/** Read an existing file (`"rb"`); a missing one is refused. */
+pub const OPEN_READ : i32 = 0;
+
+/** Create or truncate, then write (`"wb"`). */
+pub const OPEN_WRITE : i32 = 1;
+
+/** Create if missing, then write past the end (`"ab"`). */
+pub const OPEN_APPEND : i32 = 2;
+
+/**
+ * Read and write an existing file at any position (`"r+b"`): nothing is
+ * truncated, and a missing file is refused.
+ */
+pub const OPEN_UPDATE : i32 = 3;
+
+/** Create or truncate, then read and write at any position (`"w+b"`). */
+pub const OPEN_RECREATE : i32 = 4;

@@ -1,0 +1,40 @@
+/**
+ * The command line from `libaxle_runtime` (not libc).
+ * Shared across the stdlib by `use std::ffi::args::…`.
+ */
+
+// ─── Command line (`axle_runtime::process_args`) ─────────────
+//
+// Windows hands a process one UTF-16 command line rather than a vector,
+// and only `GetCommandLineW` reads it without loss for the same reason
+// the environment does. The split into arguments is resolved once in the
+// runtime; the parsing of flags and options above it is pure Axle
+// (`std/cli`).
+
+/** How many arguments this process was started with, the program name
+ *  at index `0` included. `0` when the platform will not say. */
+@link(symbol = "axle_rt_arg_count")
+extern "C" fn argCount() : i32;
+
+/**
+ * Write the argument at `index` into `buf` (at most `cap` bytes, no
+ * NUL). Returns the byte length written, or one of the codes below.
+ */
+@link(symbol = "axle_rt_arg_at")
+extern "C" fn argAtInto(index : i32, buf : ptr, cap : i64) : i64;
+
+/** No argument at that index — negative, or at or past the count. */
+pub const ARG_OUT_OF_RANGE : i64 = -1;
+
+/** The argument is longer than the buffer supplied for it. */
+pub const ARG_DOES_NOT_FIT : i64 = -4;
+
+/**
+ * How large a scratch buffer a caller of `argAtInto` gives it.
+ *
+ * A capacity, not a bound the platform imposes; an argument that outruns it
+ * comes back as `ARG_DOES_NOT_FIT`. Smaller than an environment value's,
+ * because an argument that long is a file list a program should have been
+ * handed through a file.
+ */
+pub const ARG_BYTES : i64 = 4096;

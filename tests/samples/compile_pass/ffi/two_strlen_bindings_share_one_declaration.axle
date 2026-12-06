@@ -2,8 +2,8 @@
 // `cstr::strlen` (`string`) and `mem::libc_strlen` (`ptr`) both bind libc's
 // `strlen` and must share one declaration, not leave an unresolvable
 // `@strlen.1`.
-use std::ffi::libc::cstr::{copyFromString, strlen};
-use std::ffi::libc::mem::{libc_free, libc_malloc, libc_memset, libc_strlen};
+use std::ffi::libc::{copyFromString, strlen};
+use std::ffi::libc::{libc_free, libc_malloc, libc_memset, libc_strlen};
 
 fn main() : i32 {
     unsafe {

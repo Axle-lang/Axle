@@ -227,7 +227,7 @@ mod tests {
         );
         assert_eq!(axle_rt_env_unset(name.as_ptr()), WRITE_REFUSED_THREADS);
     }
-    /// The sentinels **are** the ABI: `std/ffi/runtime` mirrors them as
+    /// The sentinels **are** the ABI: `std/ffi/env` mirrors them as
     /// `pub const`s and `std/sys/process` branches on the numbers, so
     /// renumbering one silently turns a refusal into a byte length — `-4` read
     /// as four bytes written.

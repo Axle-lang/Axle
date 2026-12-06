@@ -20,8 +20,8 @@
 // dec on the abandoned buffer; this sample deliberately stays on the sweep path
 // so it locks the invariant that path guarantees.
 use std::collections::HashMap;
-use std::ffi::libc::mem::libc_malloc;
-use std::ffi::libc::mem::libc_free;
+use std::ffi::libc::libc_malloc;
+use std::ffi::libc::libc_free;
 
 class Guard {
     cell : i64;

@@ -12,8 +12,8 @@
 //   * a missing inc → double-free / premature drop (cell 2, or SIGSEGV)
 //   * a missing dec → leak (cell 0)
 
-use std::ffi::libc::mem::libc_malloc;
-use std::ffi::libc::mem::libc_free;
+use std::ffi::libc::libc_malloc;
+use std::ffi::libc::libc_free;
 
 class Point {
     cell : i64;

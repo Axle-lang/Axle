@@ -4,7 +4,7 @@
 #![allow(clippy::not_unsafe_ptr_arg_deref)]
 //! The `extern "C"` entry points `std/io/path` and `std/sys/process` bind
 //! through
-//! `@link(symbol = …)` in `axle_stdlib/axle/ffi/runtime.axle`, in two wire shapes:
+//! `@link(symbol = …)` in `axle_stdlib/axle/ffi/path.axle` and `axle_stdlib/axle/ffi/file.axle`, in two wire shapes:
 //!
 //! * **a path in, a code out** — `0` is success for the mutating calls,
 //!   `0 / 1 / 2` is nothing / file / directory for the query.
@@ -536,7 +536,7 @@ mod tests {
     }
 
     /// The open-mode codes are the wire, not an ordering of an enum: the
-    /// `.axle` side spells the same three numbers (`std/ffi/runtime`), so a
+    /// `.axle` side spells the same three numbers (`std/ffi/file`), so a
     /// renumbering here has to break a test rather than a program's reading
     /// of the mode it asked for.
     #[test]

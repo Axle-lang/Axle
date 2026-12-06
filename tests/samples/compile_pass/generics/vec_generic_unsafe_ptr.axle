@@ -4,9 +4,9 @@
 // fit). Validates that `ptr<T>` deref + `ptr ↔ i64` reinterpret carry
 // through a non-trivial loop-based workload.
 
-use std::ffi::libc::mem::libc_malloc;
-use std::ffi::libc::mem::libc_free;
-use std::ffi::libc::mem::libc_realloc;
+use std::ffi::libc::libc_malloc;
+use std::ffi::libc::libc_free;
+use std::ffi::libc::libc_realloc;
 
 class Vec<T> {
     data : i64;

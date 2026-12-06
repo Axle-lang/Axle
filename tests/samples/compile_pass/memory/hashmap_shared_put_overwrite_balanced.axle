@@ -15,8 +15,8 @@
 // (count < 20 and RSS growth); a double-dec would free early (count > 20 /
 // SIGSEGV).
 use std::collections::HashMap;
-use std::ffi::libc::mem::libc_malloc;
-use std::ffi::libc::mem::libc_free;
+use std::ffi::libc::libc_malloc;
+use std::ffi::libc::libc_free;
 
 class Guard {
     cell : i64;

@@ -99,8 +99,8 @@ Raw foreign bindings live **once**, in dedicated binding modules under
 - `ffi/libm.axle` — libm transcendentals (`sqrt`, `cbrt`, `tanh`, …);
   a sibling of `libc` (separate library), bindings unprefixed (the
   `libm::` namespace qualifies).
-- `ffi/runtime.axle` — `axle_rt_*` runtime shims (filesystem metadata,
-  cwd / exe-path; see [`../runtime/README.md`](../runtime/README.md)).
+- `ffi/{panic,path,file,env,args}.axle` — `axle_rt_*` runtime shims, one module per theme
+  (panic reporter, path metadata / cwd / exe-path, file open, environment, command line; see [`../runtime/README.md`](../runtime/README.md)).
 
 Three watchdogs hold the layering: `axle_internal_lint` `single-libc-binding` (one
 `@link(symbol = …)` binding per libc/libm symbol, under `ffi/`),

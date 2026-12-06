@@ -19,8 +19,8 @@
 // exit codes:
 //  1 — the exception never reached the catch clause
 //  2 — the owned local's destructor did not run on the unwind edge
-use std::ffi::libc::mem::libc_malloc;
-use std::ffi::libc::mem::libc_free;
+use std::ffi::libc::libc_malloc;
+use std::ffi::libc::libc_free;
 
 exception Boom {
     constructor(message : string) {

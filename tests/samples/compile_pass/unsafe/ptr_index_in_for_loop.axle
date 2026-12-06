@@ -3,8 +3,8 @@
 // Neither the bounds hoist nor the auto-vectoriser may stamp a precheck on it:
 // codegen would reject it as an internal error on a program valid at `-O0`.
 // 0 + 1 + … + 63 = 2016, and the exit code is 2016 & 0xFF.
-use std::ffi::libc::mem::libc_malloc;
-use std::ffi::libc::mem::libc_free;
+use std::ffi::libc::libc_malloc;
+use std::ffi::libc::libc_free;
 
 fn main() : i32 {
     let raw : ptr = libc_malloc(256);

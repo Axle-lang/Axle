@@ -112,7 +112,7 @@ mod tests {
         assert_eq!(axle_rt_arg_at(0, ptr::null_mut(), 4096), ARG_DOES_NOT_FIT);
     }
     /// The sentinels **are** the ABI, for the reason
-    /// `test_env_codes_are_the_abi` gives: `std/ffi/runtime` mirrors them and
+    /// `test_env_codes_are_the_abi` gives: `std/ffi/args` mirrors them and
     /// `std/sys/process` branches on the numbers. Literals, not the constants
     /// themselves — naming them would make this agree with any renumbering.
     #[test]

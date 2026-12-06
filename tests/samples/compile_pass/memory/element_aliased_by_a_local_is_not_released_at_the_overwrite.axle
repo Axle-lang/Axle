@@ -12,8 +12,8 @@
 // Deliberately not `// ALLOC_BALANCED`: the refusal leaks the aliased object,
 // and that leak is the point.
 
-use std::ffi::libc::mem::libc_free;
-use std::ffi::libc::mem::libc_malloc;
+use std::ffi::libc::libc_free;
+use std::ffi::libc::libc_malloc;
 
 class Big {
     pub(file) cell : i64;

@@ -12,7 +12,7 @@
  *   - `check*`   = state invariant (throws IllegalStateException)
  */
 
-use std::ffi::libc::cstr::strByteLen; // byte length of a `string`
+use std::ffi::libc::strByteLen; // byte length of a `string`
 
 // ─── Preconditions (IllegalArgumentException) ─────────────────
 

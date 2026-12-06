@@ -12,7 +12,7 @@
 // 5 the byte rewritten in place · 6 the byte after it was truncated
 // 7 a leftover file · 8 an IOException escaped
 use std::ffi::libc::fs;
-use std::ffi::runtime::{fileOpen, OPEN_RECREATE, OPEN_UPDATE};
+use std::ffi::file::{fileOpen, OPEN_RECREATE, OPEN_UPDATE};
 use std::io::path::Path;
 
 const NAME : string = "axle_sample_rf_§_é.bin";

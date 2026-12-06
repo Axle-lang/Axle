@@ -19,6 +19,10 @@ under **Breaking**.
 - Hovering a name or a module in a `use` line describes it: the project module and its file, the stdlib module and what it exports, or the imported declaration with its doc. The hover of a builtin call such as `println` shows its declared signature, and go-to-definition lands on the declared name instead of its first keyword.
 - A JetBrains plugin (`editors/jetbrains/`, shipped as `axle-lang-jetbrains.zip`) for every IDE of the IntelliJ platform from 2024.3: colouring, the language server's diagnostics, completion, navigation, rename, formatting, inlay hints and code lenses, run configurations for the `axle` subcommands, a new-project action and the toolchain actions.
 
+### Breaking
+
+- **`std::ffi::runtime` is split by theme.** The grab-bag module becomes five: `std::ffi::panic` (`panicMsg`), `std::ffi::path` (`pathKind`, `pathMtimeMs`, `pathMkdir`, `pathMkdirs`, `pathRemoveRecursive`, `getCwd`, `setCwd`, `getExePath`, the `PATH_*` and `CWD_MOVED` constants), `std::ffi::file` (`fileOpen`, the `OPEN_*` codes), `std::ffi::env` (`envGet`, `envIsSet`, `envSet`, `envUnset`, the `ENV_*` constants) and `std::ffi::args` (`argCount`, `argAtInto`, the `ARG_*` constants). Names and signatures are unchanged: move each `use std::ffi::runtime::name;` to the module that now holds `name`. The libc bindings keep their paths, and `use std::ffi::libc::libc_malloc;` names the group without the `mem` segment.
+
 ### Changed
 
 - In a `use` path every module segment of a project import is its own link: it opens that module, or shows the folder holding the modules below it, instead of always opening the last file.

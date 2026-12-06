@@ -5,8 +5,8 @@
 // frame slot is torn down once, over whatever it holds last, so such an object
 // does not live in the frame; the program answered correctly and two of the
 // three destructors never ran.
-use std::ffi::libc::mem::libc_malloc;
-use std::ffi::libc::mem::libc_free;
+use std::ffi::libc::libc_malloc;
+use std::ffi::libc::libc_free;
 
 class Guard {
     cell : i64;

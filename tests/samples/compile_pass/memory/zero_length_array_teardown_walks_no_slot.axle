@@ -22,8 +22,8 @@
 // zero-length buffer. The drop cell must read exactly 0 at the end: a walk
 // that ran even once on an empty buffer would either crash or increment it.
 
-use std::ffi::libc::mem::libc_malloc;
-use std::ffi::libc::mem::libc_free;
+use std::ffi::libc::libc_malloc;
+use std::ffi::libc::libc_free;
 
 class Guard {
     cell : i64;

@@ -7,8 +7,8 @@
 // that abandons the old object leaves the count short.
 // A loop rebinds the name each iteration: every intermediate dies, four drops.
 
-use std::ffi::libc::mem::libc_malloc;
-use std::ffi::libc::mem::libc_free;
+use std::ffi::libc::libc_malloc;
+use std::ffi::libc::libc_free;
 
 class Guard {
     cell : i64;

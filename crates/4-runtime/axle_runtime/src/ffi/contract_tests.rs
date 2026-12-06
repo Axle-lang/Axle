@@ -14,8 +14,14 @@ use axle_common::abi::reactor_symbol;
 use axle_common::abi::runtime_ffi_symbol::{code, entry, libc_stream};
 use axle_common::abi::symbol;
 
-const RUNTIME_BINDINGS: &str =
-    include_str!("../../../../5-stdlib/axle_stdlib/axle/ffi/runtime.axle");
+/// The `.axle` modules binding the runtime's own symbols, one per theme.
+const RUNTIME_BINDINGS: [&str; 5] = [
+    include_str!("../../../../5-stdlib/axle_stdlib/axle/ffi/panic.axle"),
+    include_str!("../../../../5-stdlib/axle_stdlib/axle/ffi/path.axle"),
+    include_str!("../../../../5-stdlib/axle_stdlib/axle/ffi/file.axle"),
+    include_str!("../../../../5-stdlib/axle_stdlib/axle/ffi/env.axle"),
+    include_str!("../../../../5-stdlib/axle_stdlib/axle/ffi/args.axle"),
+];
 const STDIN_BINDING: &str = include_str!("../../../../5-stdlib/axle_stdlib/axle/io/io.axle");
 const CONSOLE_BINDINGS: &str = include_str!("../../axle/console.axle");
 const FS_ENTRIES: &str = include_str!("fs_shims/abi.rs");
@@ -64,6 +70,16 @@ fn axle_constant(source: &str, name: &str) -> i64 {
         .unwrap_or_else(|| panic!("`{name}` is not an integer literal"))
 }
 
+/// The integer constant `name`, read from whichever runtime binding module declares it.
+fn runtime_constant(name: &str) -> i64 {
+    let declaration = format!("pub const {name} :");
+    let source = RUNTIME_BINDINGS
+        .iter()
+        .find(|source| source.lines().any(|line| line.starts_with(&declaration)))
+        .unwrap_or_else(|| panic!("no runtime binding module declares `{name}`"));
+    axle_constant(source, name)
+}
+
 fn set_of(names: &[&str]) -> BTreeSet<String> {
     names.iter().map(|name| (*name).to_owned()).collect()
 }
@@ -80,7 +96,10 @@ fn test_runtime_entries_defined_in_the_abi_files_are_the_shared_set() {
 #[test]
 fn test_runtime_entries_bound_by_the_stdlib_are_the_shared_set() {
     assert_eq!(
-        linked_symbols(RUNTIME_BINDINGS, "axle_rt_"),
+        RUNTIME_BINDINGS
+            .iter()
+            .flat_map(|source| linked_symbols(source, "axle_rt_"))
+            .collect::<BTreeSet<String>>(),
         set_of(&entry::ALL)
     );
 }
@@ -143,6 +162,6 @@ fn test_the_axle_numeric_codes_equal_the_rust_constants() {
         ("OPEN_RECREATE", code::OPEN_RECREATE.into()),
     ];
     for (name, expected) in mirrored {
-        assert_eq!(axle_constant(RUNTIME_BINDINGS, name), expected, "{name}");
+        assert_eq!(runtime_constant(name), expected, "{name}");
     }
 }

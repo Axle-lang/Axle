@@ -2,8 +2,8 @@
 // `new T[n]` and an imported `libc_malloc` name the same external
 // `malloc`: they share one declaration (not a renamed `@malloc.1`) and both
 // allocations round-trip their value.
-use std::ffi::libc::mem::libc_malloc;
-use std::ffi::libc::mem::libc_free;
+use std::ffi::libc::libc_malloc;
+use std::ffi::libc::libc_free;
 
 fn main() : i32 {
     var a : i32[] = new i32[1];

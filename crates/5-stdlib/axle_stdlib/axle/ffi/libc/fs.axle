@@ -22,7 +22,7 @@
  * The narrow C entry point: on Windows it reads `path` through the
  * process ANSI code page, so a name carrying anything outside it
  * opens a different file than the one `Path` names. A file whose
- * name the user chose opens through `std::ffi::runtime::fileOpen`,
+ * name the user chose opens through `std::ffi::file::fileOpen`,
  * which covers the positional modes too (`OPEN_UPDATE` for "r+b",
  * `OPEN_RECREATE` for "w+b").
  * @param mode  prefer binary ("rb"/"wb"/"ab") for byte-exact I/O.

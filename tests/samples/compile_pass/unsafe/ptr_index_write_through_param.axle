@@ -11,8 +11,8 @@
 // whose destination slot type resolves through the same peel as the
 // read: before both sides agreed, this shape was rejected outright
 // with "cannot assign i8 to a slot of type void".
-use std::ffi::libc::mem::libc_malloc;
-use std::ffi::libc::mem::libc_free;
+use std::ffi::libc::libc_malloc;
+use std::ffi::libc::libc_free;
 
 fn fill(buf : ptr<i8>, n : i64) : void {
     var i : i64 = 0;

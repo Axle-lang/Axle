@@ -81,7 +81,7 @@ impl PathRefusal {
 /// buffer to bound and to widen for a handful of values that never vary, and the
 /// spelling matters: `"r"` without the `b` translates line endings on Windows,
 /// which nobody reading the call site would see. The wire carries a code the
-/// Axle side's `FileOpenMode` maps onto (`std/ffi/runtime`).
+/// Axle side's `FileOpenMode` maps onto (`std/ffi/file`).
 ///
 /// The values are an **ABI**, pinned by `test_open_mode_codes_are_the_abi`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

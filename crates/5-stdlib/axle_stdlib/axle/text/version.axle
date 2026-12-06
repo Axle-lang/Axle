@@ -16,11 +16,10 @@
  * identifier sorts below an alphanumeric one; a prerelease sorts
  * before the corresponding release.
  *
- * The structural ASCII bytes are named in each function (module-level
- * `const` is unsupported).
+ * The structural ASCII bytes are named in each function that reads them.
  */
 
-use std::ffi::libc::cstr::strByteLen; // byte length of a `string`
+use std::ffi::libc::strByteLen; // byte length of a `string`
 use std::core::bytes::{findByte, byteRangeCompare};
 use std::core::ascii::{isDigit, isAlphanumeric};
 use std::text::{stringFromBytesRaw, bufferPtr};

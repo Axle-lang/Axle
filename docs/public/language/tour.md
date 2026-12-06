@@ -1389,7 +1389,7 @@ Any failure a function doesn't list in its `!` set must be caught — the
 compiler enforces it statically (**E0005**), and that holds for **every**
 family (`RuntimeException` and `Error` included): there is no unchecked
 exemption. There is no `panic` keyword; for a bug you never want to
-surface, hard-abort with `std::ffi::runtime::panicMsg`.
+surface, hard-abort with `std::ffi::panic::panicMsg`.
 
 Checked failure is not just for functions *you* mark — stdlib operations
 throw too, and the same rule applies. `ArrayList.removeAt` raises a

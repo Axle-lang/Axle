@@ -1,0 +1,15 @@
+/**
+ * The runtime's panic reporter, from `libaxle_runtime` (not libc). Declared once
+ * here and shared across the stdlib by `use std::ffi::panic::…`, so the
+ * `@link(symbol = …)` binding lives in a single place rather than being
+ * re-declared inline in every module.
+ */
+
+/**
+ * Abort the process with `msg`, never returning. Used on unrecoverable
+ * paths that are not `throws` (e.g. an allocation failure inside a
+ * mutating method), where dereferencing a NULL buffer would be worse
+ * than a clean, described abort.
+ */
+@link(symbol = "axle_panic_msg")
+extern "C" fn panicMsg(msg : string) : void;

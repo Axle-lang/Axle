@@ -10,8 +10,8 @@
 //
 // exit codes: 1 — the receiver was torn down under the returned buffer
 //             2 — the returned buffer lost its contents
-use std::ffi::libc::mem::libc_malloc;
-use std::ffi::libc::mem::libc_free;
+use std::ffi::libc::libc_malloc;
+use std::ffi::libc::libc_free;
 
 class Holder {
     buf  : i8[];

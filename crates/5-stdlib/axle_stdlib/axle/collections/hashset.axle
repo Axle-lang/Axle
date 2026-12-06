@@ -6,7 +6,7 @@
  * parallel value array removed (`add` either inserts the element or
  * reports it was already present; there is nothing to store
  * alongside it). The meta-byte / h2 / probe machinery is identical to
- * `HashMap`; see `collections.axle` for the full layout commentary.
+ * `HashMap`, whose module comment carries the layout.
  *
  *   meta   : i8[cap + 16]  — control byte per slot + 16-byte mirror.
  *   keys   : T[cap]        — the elements.
@@ -23,7 +23,7 @@
  * an `f64` key. Collect floats in an `ArrayList<f64>` instead.
  */
 
-use std::ffi::runtime::panicMsg;
+use std::ffi::panic::panicMsg;
 
 class HashSet<T> {
     meta       : i8[];
@@ -99,9 +99,9 @@ class HashSet<T> {
 
     /**
      * The element in `slot`, a value `nextSlot` returned. This is the iteration
-     * protocol's read: it cannot raise, and a slot `nextSlot` did not return aborts
-     * the process with a message instead of reading a released key. Use `elementAtChecked` for any other
-     * slot.
+     * protocol's read: it cannot raise, and a slot `nextSlot` did not return
+     * aborts the process with a message instead of reading a released key.
+     * Use `elementAtChecked` for any other slot.
      *
      * @param slot  an occupied position `nextSlot` returned
      */

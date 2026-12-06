@@ -18,8 +18,8 @@
 //  102 — more drops than adds (a second releaser appeared)
 
 use std::collections::ArrayList;
-use std::ffi::libc::mem::libc_malloc;
-use std::ffi::libc::mem::libc_free;
+use std::ffi::libc::libc_malloc;
+use std::ffi::libc::libc_free;
 
 class Guard {
     cell : i64;

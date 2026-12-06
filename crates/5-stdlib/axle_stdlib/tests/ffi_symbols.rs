@@ -182,7 +182,7 @@ fn stdlib_bc_declares_only_mangled_ffi_names() {
         "axle_libc_stdin",
         // Filesystem shims behind the pure-Axle `Path` (`std/io/path`) and the
         // `std/io` streams. Bound once by `@link(symbol = …)` in
-        // `axle/ffi/runtime.axle`; defined in `axle_runtime::fs_shims` and
+        // `axle/ffi/path.axle` and `axle/ffi/file.axle`; defined in `axle_runtime::fs_shims` and
         // resolved against `libaxle_runtime.a` at user-program link time.
         // `axle_rt_file_open` is among them and `fopen` is not used to open
         // anything: the narrow C entry point renders a path through the

@@ -19,7 +19,7 @@
  * decimals.
  */
 
-use std::ffi::libc::cstr::strByteLen; // byte length of a `string`
+use std::ffi::libc::strByteLen; // byte length of a `string`
 use std::core::bytes::{putStr, putUtf8, bytesMatchAt, findByte};
 use std::text::{bytesToString, bufferPtr}; // safe string-from-bytes bridges
 

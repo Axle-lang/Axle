@@ -14,8 +14,8 @@
 // `StackAlloc` and got NO scope-exit cleanup at all — on ANY path, not
 // only the unwind edge. The cell would read 0 instead of 5.
 
-use std::ffi::libc::mem::libc_malloc;
-use std::ffi::libc::mem::libc_free;
+use std::ffi::libc::libc_malloc;
+use std::ffi::libc::libc_free;
 
 class Res {
     cell : i64;

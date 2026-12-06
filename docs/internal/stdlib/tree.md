@@ -169,17 +169,21 @@ axle/
     bytes.axle                               410
     checks.axle                              131
     util.axle                                115
-  ffi/                                      1016  (6 fichiers)
+  ffi/                                      1034  (10 fichiers)
+    args.axle                                 40
+    env.axle                                  93
+    file.axle                                 50
     libm.axle                                329
-    runtime.axle                             305
+    panic.axle                                15
+    path.axle                                125
     libc/                                    382  (4 fichiers)
       cstr.axle                               95
       fs.axle                                162
       mem.axle                               100
       proc.axle                               25
-  io/                                       1793  (2 fichiers)
-    io.axle                                 1206
-    path.axle                                587
+  io/                                       1792  (2 fichiers)
+    io.axle                                 1207
+    path.axle                                585
   lang/                                      128  (1 fichiers)
     lang.axle                                128
   net/                                      3297  (11 fichiers)
@@ -198,16 +202,16 @@ axle/
     ieee.axle                                134
     math.axle                                649
     random.axle                              107
-  sys/                                      1251  (6 fichiers)
+  sys/                                      1255  (6 fichiers)
     cli.axle                                 154
     env.axle                                 206
-    process.axle                             423
+    process.axle                             427
     sys.axle                                 206
     sysinfo.axle                             219
     target.axle                               43
   system/                                    112  (1 fichiers)
     log.axle                                 112
-  text/                                     5643  (12 fichiers)
+  text/                                     5630  (12 fichiers)
     boxing.axle                              692
     checksum.axle                             99
     csv.axle                                 247
@@ -216,10 +220,10 @@ axle/
     hashing.axle                             305
     json.axle                                904
     regex.axle                               169
-    text.axle                               1454
+    text.axle                               1442
     url.axle                                 460
     uuid.axle                                 93
-    version.axle                             489
+    version.axle                             488
   time/                                      679  (2 fichiers)
     datetime.axle                            534
     time.axle                                145
@@ -273,10 +277,10 @@ native/
         mod.rs                               391
         resolve.rs                           144
         sockaddr.rs                          104
-  numeric/                                   237  (3 fichiers)
+  numeric/                                   234  (3 fichiers)
     math.rs                                   22
     mod.rs                                     4
-    random.rs                                211
+    random.rs                                208
   sys/                                      2560  (12 fichiers)
     mod.rs                                    17
     process.rs                                67
@@ -300,9 +304,9 @@ native/
   text/                                      882  (5 fichiers)
     json.rs                                   19
     mod.rs                                     6
-    regex.rs                                 339
+    regex.rs                                 338
     text.rs                                  415
-    uuid.rs                                  103
+    uuid.rs                                  104
 ```
 
 `axle_stdlib_macros`:
@@ -311,7 +315,7 @@ native/
 src/
   error.rs                                    24
   export_attribute.rs                         27
-  lib.rs                                      77
+  lib.rs                                      76
 ```
 
 ## Limits / Uncabled

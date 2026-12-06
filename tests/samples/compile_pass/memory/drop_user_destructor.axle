@@ -8,8 +8,8 @@
 // This is the end-to-end proof that `drop() { … }` parses, lowers to
 // `ClassMember::Destructor`, and fires at scope exit exactly once.
 
-use std::ffi::libc::mem::libc_malloc;
-use std::ffi::libc::mem::libc_free;
+use std::ffi::libc::libc_malloc;
+use std::ffi::libc::libc_free;
 
 class Guard {
     cell : i64;

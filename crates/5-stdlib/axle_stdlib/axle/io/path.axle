@@ -13,15 +13,15 @@
  * output, and a drive prefix (`X:`) counts as a root. File I/O rides
  * the ISO C stdio bindings (`std/ffi/libc/fs`), like `std/io::File`;
  * the stat / directory / process-path operations whose OS APIs
- * diverge ride the `axle_rt_*` runtime shims (`std/ffi/runtime`).
+ * diverge ride the `axle_rt_*` runtime shims (`std/ffi/path`).
  */
 
 use std::ffi::libc::fs;                     // fread / fwrite / fclose / rename + SEEK_*
-use std::ffi::libc::cstr::strByteLen;       // O(1) byte length of a `string`
+use std::ffi::libc::strByteLen;       // O(1) byte length of a `string`
 use std::text::{bytesToString, bufferAddr}; // byte-array → string / address bridges
-use std::ffi::runtime::{pathKind, pathMtimeMs, pathMkdir, pathMkdirs, pathRemoveRecursive, getCwd, getExePath};
-use std::ffi::runtime::{fileOpen, OPEN_READ, OPEN_WRITE};
-use std::ffi::runtime::{PATH_DOES_NOT_FIT, PATH_NOT_UTF8, PATH_TOO_LONG, PATH_UNAVAILABLE};
+use std::ffi::path::{pathKind, pathMtimeMs, pathMkdir, pathMkdirs, pathRemoveRecursive, getCwd, getExePath};
+use std::ffi::file::{fileOpen, OPEN_READ, OPEN_WRITE};
+use std::ffi::path::{PATH_DOES_NOT_FIT, PATH_NOT_UTF8, PATH_TOO_LONG, PATH_UNAVAILABLE};
 use std::lang::IOException;
 use std::io::{FileInputStream, FileOutputStream, FileOpenMode, ByteArrayOutputStream};
 
@@ -129,16 +129,14 @@ fn __pathLastSegIsDotDot(joined : string) : bool {
  */
 fn __pathNormalize(s : string) : string {
     let rl : i64 = __pathRootLen(s);
+    // Root prefix: "/" for a POSIX root, "C:" for a drive, "C:/" for a drive
+    // with its separator, "" for a relative path.
     let root : string = match rl {
         1 => "/",
         2 => __pathSlice(s, 0, 2),
         3 => __pathSlice(s, 0, 2) + "/",
         _ => "",
     };
-    // POSIX root
-    // Windows drive, e.g. "C:"
-    // Windows drive + separator
-    // relative path, no root
 
     var out : string = "";
     let l : i64 = s.byteLength;
@@ -224,7 +222,7 @@ fn __pathOsQuery(wantExe : bool) : string {
     // The four are named rather than folded into `n < 0`, so this says which
     // conditions it is choosing to treat alike instead of leaving a reader to
     // assume there is only one. A caller that needs them apart reads the code
-    // itself — the constants are `std::ffi::runtime`'s, declared once beside
+    // itself — the constants are `std::ffi::path`'s, declared once beside
     // the two functions that return them.
     if (n == PATH_UNAVAILABLE || n == PATH_NOT_UTF8) {
         return "";

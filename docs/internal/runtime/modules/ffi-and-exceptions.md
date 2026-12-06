@@ -337,7 +337,7 @@ Three tests hold the other copies to it:
 | Test | Holds |
 |---|---|
 | `axle_reactor` `lib.rs` tests | every exported entry is spelled as its constant, and the verdicts equal `WATCHING` / `UNWATCHED` |
-| `ffi/contract_tests.rs` | the runtime's definitions, `runtime.axle`, `console.axle`, `io.axle` and `io_poller`'s `extern` block name exactly the shared set, and every numeric code `runtime.axle` spells equals the Rust constant |
+| `ffi/contract_tests.rs` | the runtime's definitions, the runtime modules of `crates/5-stdlib/axle_stdlib/axle/ffi/`, `console.axle`, `io.axle` and `io_poller`'s `extern` block name exactly the shared set, and every numeric code those modules spell equals the Rust constant |
 | the per-module `test_*_codes_are_the_abi` | the constants themselves, as literals, so a renumbering in `axle_common` goes red |
 
 ## `ffi/fs_shims/` — filesystem
@@ -357,7 +357,7 @@ follows.
 | `axle_rt_getcwd` / `axle_rt_exe_path` | Bytes written or a `PathRefusal` code | Out-buffer pair, no NUL |
 | `axle_rt_file_open(path, mode)` | A `FILE*`, or null | Binary mode, `mode` an `OpenMode` code (`rb`, `wb`, `ab`, `r+b`, `w+b`); a directory is refused in read mode too, and an unknown code refuses rather than picking a mode |
 
-Paths cross the boundary as NUL-terminated `i8*`. Bound Axle-side exactly once in `crates/5-stdlib/axle_stdlib/axle/ffi/runtime.axle`.
+Paths cross the boundary as NUL-terminated `i8*`. Bound Axle-side exactly once in `crates/5-stdlib/axle_stdlib/axle/ffi/path.axle`.
 
 **The layers.** `path.rs` is the conversion seam — every path becomes one
 bounded, NUL-terminated `CPath` on entry, extended and cut back in place so the
@@ -396,7 +396,7 @@ continuation:
   actionable by the caller who reads them, which is why they are distinct
   codes rather than one `-1`. The values are
   an ABI, pinned by `test_path_refusal_codes_are_the_abi` and written once on
-  the Axle side beside the two declarations in `std::ffi::runtime`.
+  the Axle side beside the two declarations in `std::ffi::path`.
 - **A path past `MAX_PATH_BYTES` is refused, never truncated.** A cut path
   names a different file, and the operations here include removal. The same
   rule governs the out-buffer pair and the Windows UTF-8 ↔ UTF-16 conversion,

@@ -5,9 +5,9 @@
 // `char*`, so it passes straight to a `char*`-typed libc binding), and
 // this is how a filled read buffer becomes an owned `string`.
 
-use std::ffi::libc::mem::libc_malloc;
-use std::ffi::libc::mem::libc_memset;
-use std::ffi::libc::mem::libc_free;
+use std::ffi::libc::libc_malloc;
+use std::ffi::libc::libc_memset;
+use std::ffi::libc::libc_free;
 use std::text::stringFromBytes;
 
 fn main() : i32 {

@@ -11,8 +11,8 @@
 // writes and reads the same wrong place and still sums to 7. Crossing
 // the two paths is what makes the wrong base observable: the deref
 // reads the heap buffer the writes were supposed to reach.
-use std::ffi::libc::mem::libc_malloc;
-use std::ffi::libc::mem::libc_free;
+use std::ffi::libc::libc_malloc;
+use std::ffi::libc::libc_free;
 
 fn main() : i32 {
     let raw : ptr = libc_malloc(4);

@@ -20,7 +20,8 @@
  */
 
 use std::ffi::libc::fs; // fs::fread / fs::fseek / fs::fclose / ... + fs::SEEK_* / fs::EOF
-use std::ffi::runtime::{fileOpen, pathKind, OPEN_APPEND, OPEN_READ, OPEN_WRITE, PATH_IS_ABSENT, PATH_IS_DIRECTORY};
+use std::ffi::file::{fileOpen, OPEN_APPEND, OPEN_READ, OPEN_WRITE};
+use std::ffi::path::{pathKind, PATH_IS_ABSENT, PATH_IS_DIRECTORY};
 use std::text::{bytesToString, bufferAddr, spanFits, parseI32, parseI64, parseF64};
 use std::lang::{IOException, FileNotFoundException, ParseException};
 

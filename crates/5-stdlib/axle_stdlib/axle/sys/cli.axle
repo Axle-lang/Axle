@@ -9,7 +9,7 @@
  *
  * Only the *split* of a command line into arguments diverges per OS
  * (Windows hands a process one UTF-16 string rather than a vector), and
- * that is resolved once behind `std/ffi/runtime`'s two shims. Everything
+ * that is resolved once behind `std/ffi/args`'s two shims. Everything
  * here — the two spellings of a flag, the two spellings of an option,
  * the first-positional walk — is portable text logic and stays Axle.
  *
@@ -18,7 +18,7 @@
  * flag at startup.
  */
 
-use std::ffi::runtime::argCount;
+use std::ffi::args::argCount;
 use std::sys::process::__argAt;
 use std::text::__txtSubstr;
 

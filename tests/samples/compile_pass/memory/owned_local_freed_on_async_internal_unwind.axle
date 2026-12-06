@@ -22,8 +22,8 @@
 //      cleanup is either silently orphaned (leak) or run against a stale
 //      `LocalId` (UAF).
 
-use std::ffi::libc::mem::libc_malloc;
-use std::ffi::libc::mem::libc_free;
+use std::ffi::libc::libc_malloc;
+use std::ffi::libc::libc_free;
 
 class Res {
     cell : i64;

@@ -25,7 +25,7 @@
  * anywhere. `text::bufferPtr` is the one place an `i8[]` decays.
  */
 
-use std::ffi::libc::cstr::{strByteLen, copyFromString}; // O(1) byte length + string-typed memcpy (for putStr)
+use std::ffi::libc::{strByteLen, copyFromString}; // O(1) byte length + string-typed memcpy (for putStr)
 
 // ─── Scratch byte buffer access ───────────────────────────────
 
@@ -86,8 +86,8 @@ fn getByte(buffer : ptr<i8>, offset : i64) : i32 {
  */
 fn putStr(buffer : ptr<i8>, offset : i64, lit : string) : i64 {
     let litLen : i64 = lit.byteLength;
-    // One `memcpy` instead of a per-byte `byteAt` loop (`byteAt` is an
-    // FFI call that re-walks the source, making the loop O(litLen) per byte).
+    // One `memcpy` moves the whole literal in a single call, where a per-byte
+    // `byteAt` loop would read the source once per byte.
     // A `string` payload never views a scratch buffer, so the copy cannot
     // overlap — see `copyFromString`.
     //

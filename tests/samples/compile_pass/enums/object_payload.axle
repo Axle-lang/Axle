@@ -11,8 +11,8 @@
 //   * a missing drop leaves it 0 → return 1
 //   * a doubled drop leaves it 2 → return 2
 
-use std::ffi::libc::mem::libc_malloc;
-use std::ffi::libc::mem::libc_free;
+use std::ffi::libc::libc_malloc;
+use std::ffi::libc::libc_free;
 
 class Guard {
     cell : i64;

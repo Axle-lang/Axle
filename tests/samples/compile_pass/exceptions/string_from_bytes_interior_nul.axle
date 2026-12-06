@@ -8,8 +8,8 @@
 // `parseI32` that follows — the repro's next poll — answers 42 instead of
 // inheriting the exception.
 
-use std::ffi::libc::mem::libc_free;
-use std::ffi::libc::mem::libc_malloc;
+use std::ffi::libc::libc_free;
+use std::ffi::libc::libc_malloc;
 use std::text::stringFromBytes;
 use std::text::parseI32;
 

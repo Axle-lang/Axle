@@ -8,10 +8,10 @@ use std::ffi::libc::fs::fclose;
 use std::ffi::libc::fs::fread;
 use std::ffi::libc::fs::fwrite;
 use std::ffi::libc::fs::remove;
-use std::ffi::libc::mem::libc_malloc;
-use std::ffi::libc::mem::libc_free;
-use std::ffi::libc::mem::libc_memset;
-use std::ffi::libc::mem::libc_memcmp;
+use std::ffi::libc::libc_malloc;
+use std::ffi::libc::libc_free;
+use std::ffi::libc::libc_memset;
+use std::ffi::libc::libc_memcmp;
 
 fn main() : i32 {
     let path : string = "axle_fs_stdio_smoke.tmp";

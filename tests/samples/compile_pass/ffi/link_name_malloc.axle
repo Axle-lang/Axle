@@ -5,8 +5,8 @@
 // HIR carries `Ptr(None)`, codegen emits `declare ptr @malloc(i64)`,
 // linker resolves against libc.
 
-use std::ffi::libc::mem::libc_malloc;
-use std::ffi::libc::mem::libc_free;
+use std::ffi::libc::libc_malloc;
+use std::ffi::libc::libc_free;
 
 fn main() : i32 {
     let p : ptr = libc_malloc(16);

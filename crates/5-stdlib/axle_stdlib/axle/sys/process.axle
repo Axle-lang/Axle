@@ -17,7 +17,7 @@
  * `@target(…)` beside the one function that calls it. Everything else
  * that diverges is resolved once in the runtime and reached here as one
  * symbol per question — argv and the environment are UTF-16 on Windows
- * and only the wide entry points read them without loss, so `std/ffi/runtime`
+ * and only the wide entry points read them without loss, so `std/ffi/env`
  * is what this module reads them through rather than libc's narrow view.
  *
  * **API shape**: free functions, some auto-imported via the prelude
@@ -25,9 +25,13 @@
  * `use std::sys::process::…;`.
  */
 
-use std::ffi::libc::proc::libcAbort;
-use std::ffi::runtime::{argAtInto, argCount, envGet, envIsSet, getCwd, setCwd};
-use std::ffi::runtime::{ARG_BYTES, CWD_MOVED, ENV_DOES_NOT_FIT, ENV_VALUE_BYTES, ENV_VALUE_MAX_BYTES, PATH_BYTES};
+use std::ffi::libc::libcAbort;
+use std::ffi::args::{argAtInto, argCount};
+use std::ffi::env::{envGet, envIsSet};
+use std::ffi::path::{getCwd, setCwd};
+use std::ffi::args::ARG_BYTES;
+use std::ffi::path::{CWD_MOVED, PATH_BYTES};
+use std::ffi::env::{ENV_DOES_NOT_FIT, ENV_VALUE_BYTES, ENV_VALUE_MAX_BYTES};
 use std::text::{addrAsPtr, bufferAddr, bytesToString};
 
 // ─── Working directory ─────────────────────────────────────

@@ -15,7 +15,7 @@
 
 use std::net::{HttpClient, ServerSocket, Socket};
 use std::net::{SocketInputStream, SocketOutputStream};
-use std::ffi::libc::cstr::strByteLen;
+use std::ffi::libc::strByteLen;
 use std::text::bytesToString;
 
 /**

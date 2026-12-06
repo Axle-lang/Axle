@@ -27,8 +27,8 @@
 //  3 — uncontended arm failed to recover the sole reference
 //  4 — the recovered owner's value did not survive the unwrap
 //  5 — destructor ran the wrong number of times across the two arms
-use std::ffi::libc::mem::libc_malloc;
-use std::ffi::libc::mem::libc_free;
+use std::ffi::libc::libc_malloc;
+use std::ffi::libc::libc_free;
 
 class Guard {
     cell        : i64;

@@ -2,7 +2,7 @@
 // A value `match` whose arm is a call that never returns takes its type from the
 // other arms: the `panicMsg` arm has no string to store, and the arm that does
 // run must still reach the merge with its own value.
-use std::ffi::runtime::panicMsg;
+use std::ffi::panic::panicMsg;
 
 fn pick() : i32 {
     return 2;

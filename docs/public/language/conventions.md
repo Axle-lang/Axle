@@ -156,7 +156,7 @@ A function's failure set lives in its return type — `: R ! E1, E2`. A
 function that can fail **must** list it there; callers must either
 propagate (declare it onward) or catch. This holds for every family —
 there is no unchecked exemption. For a bug you never want to surface,
-hard-abort with `std::ffi::runtime::panicMsg`.
+hard-abort with `std::ffi::panic::panicMsg`.
 
 ```axle
 class Config {

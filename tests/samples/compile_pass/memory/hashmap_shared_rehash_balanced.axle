@@ -17,8 +17,8 @@
 // read > 30 (and free-after-free); a missing inc would free values early.
 
 use std::collections::HashMap;
-use std::ffi::libc::mem::libc_malloc;
-use std::ffi::libc::mem::libc_free;
+use std::ffi::libc::libc_malloc;
+use std::ffi::libc::libc_free;
 
 class Guard {
     cell : i64;

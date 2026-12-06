@@ -15,8 +15,8 @@
 //   102 — a read answered null where the list still holds the element
 //
 use std::collections::ArrayList;
-use std::ffi::libc::mem::libc_malloc;
-use std::ffi::libc::mem::libc_free;
+use std::ffi::libc::libc_malloc;
+use std::ffi::libc::libc_free;
 
 class Guard {
     cell : i64;

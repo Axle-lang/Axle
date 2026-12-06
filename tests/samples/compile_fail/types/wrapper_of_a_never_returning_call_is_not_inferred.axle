@@ -2,7 +2,7 @@
 // Only a call to the runtime's own entry point ends the path. `die` is an
 // ordinary function whose body is not known when its callers are lowered, so a
 // guard clause ending in it narrows nothing.
-use std::ffi::runtime::panicMsg;
+use std::ffi::panic::panicMsg;
 
 class Box {
     pub value : i32;

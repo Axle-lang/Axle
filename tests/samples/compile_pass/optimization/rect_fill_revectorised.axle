@@ -4,8 +4,8 @@
 // then each row is a run of constant stores at unit stride through a 64-bit
 // index. `rect_fill_revectorised_ir` reads the inner loop out of the `-O3`
 // module; the checksum fixes what the fills wrote.
-use std::ffi::libc::mem::libc_malloc;
-use std::ffi::libc::mem::libc_free;
+use std::ffi::libc::libc_malloc;
+use std::ffi::libc::libc_free;
 
 struct Rect {
     x : i32;

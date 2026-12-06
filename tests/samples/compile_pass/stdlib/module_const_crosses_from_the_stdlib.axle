@@ -17,7 +17,7 @@
 //   3 — a constant is not usable where an ordinary `i64` is
 
 use std::io::println;
-use std::ffi::runtime::{PATH_DOES_NOT_FIT, PATH_NOT_UTF8, PATH_TOO_LONG, PATH_UNAVAILABLE};
+use std::ffi::path::{PATH_DOES_NOT_FIT, PATH_NOT_UTF8, PATH_TOO_LONG, PATH_UNAVAILABLE};
 
 /** A constant crosses as a value, so it passes to a function like one. */
 fn negated(v : i64) : i64 {

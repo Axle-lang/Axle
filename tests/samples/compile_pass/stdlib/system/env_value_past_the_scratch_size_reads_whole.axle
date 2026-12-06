@@ -2,7 +2,7 @@
 // A long environment value is read **whole**, and one past every ceiling is
 // refused rather than cut.
 //
-// `std/ffi/runtime::ENV_VALUE_BYTES` is the scratch size a reader starts at,
+// `std/ffi/env::ENV_VALUE_BYTES` is the scratch size a reader starts at,
 // not a bound the platform imposes, and the direction it runs matters twice
 // over.
 //
@@ -30,7 +30,7 @@
 //   5..9 — a value past the starting scratch size was not read back whole
 
 use std::sys::process::{getEnv, hasEnv, setEnv, unsetEnv};
-use std::ffi::runtime::ENV_VALUE_BYTES;
+use std::ffi::env::ENV_VALUE_BYTES;
 
 fn main() : i32 ! IllegalStateException {
     // 10 bytes doubled twelve times: past the starting scratch size by a wide

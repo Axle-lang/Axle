@@ -257,9 +257,9 @@ These await front-end / runtime work and are intentionally absent:
 
 Pure-Axle FS path: a regular heap class around `repr : string`. Lexical ops
 accept `/` and `\` (plus `X:` drive roots) and emit `/`; opening rides
-`std/ffi/runtime`'s `fileOpen`, the reads and writes on the stream it hands
+`std/ffi/file`'s `fileOpen`, the reads and writes on the stream it hands
 back ride `std/ffi/libc/fs`, and stat / mkdir / recursive delete / cwd / exe
-ride the `axle_rt_*` runtime shims (`std/ffi/runtime`). Static-style factories
+ride the `axle_rt_*` runtime shims (`std/ffi/path`). Static-style factories
 desugar via the zero-arg ctor.
 
 | Method | Signature | Throws |

@@ -12,7 +12,7 @@
  * hex digits once dashes are removed.
  */
 
-use std::ffi::libc::cstr::strByteLen; // byte length of a `string`
+use std::ffi::libc::strByteLen; // byte length of a `string`
 use std::core::bytes::{putByte, bytePtrFromAddr};
 use std::core::ascii::{isHexDigit, toLowerAscii};
 use std::text::stringFromBytesRaw;

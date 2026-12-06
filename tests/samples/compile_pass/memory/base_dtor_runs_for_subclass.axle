@@ -9,8 +9,8 @@
 //   * cell == 0 → the base drop never ran (the chain is broken) → 1
 //   * cell == 2 → the base drop ran twice (double chain)         → 2
 
-use std::ffi::libc::mem::libc_malloc;
-use std::ffi::libc::mem::libc_free;
+use std::ffi::libc::libc_malloc;
+use std::ffi::libc::libc_free;
 
 class Loud {
     cell : i64;

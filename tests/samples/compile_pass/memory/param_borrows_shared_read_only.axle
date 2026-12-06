@@ -13,8 +13,8 @@
 //   * a wrong Borrows that dropped a needed inc → premature free (cell 2 / SIGSEGV)
 //   * a wrong Borrows that dropped a needed dec → leak (cell 0)
 
-use std::ffi::libc::mem::libc_malloc;
-use std::ffi::libc::mem::libc_free;
+use std::ffi::libc::libc_malloc;
+use std::ffi::libc::libc_free;
 
 class Point {
     cell        : i64;

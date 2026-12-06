@@ -5,7 +5,7 @@
 // nine others — but not this one. The import used to bind the name
 // regardless, and the call to it reached codegen as a target with no
 // implementation.
-use std::ffi::libc::mem::libc_nonesuch;
+use std::ffi::libc::libc_nonesuch;
 
 fn main() : i32 {
     let p : ptr = libc_nonesuch(8);

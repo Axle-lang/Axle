@@ -2,7 +2,7 @@
 //! codes they answer with.
 //!
 //! The stdlib binds these by literal `@link(symbol = …)` in
-//! `axle_stdlib/axle/ffi/runtime.axle`, `axle/io/io.axle` and the runtime's own
+//! the runtime modules of `axle_stdlib/axle/ffi/`, `axle/io/io.axle` and the runtime's own
 //! `console.axle`; the runtime defines them as `#[no_mangle]` functions whose
 //! names Rust cannot take from a constant. This module is the one spelling the
 //! runtime's contract tests pin both halves against, so a rename on either side
@@ -77,7 +77,7 @@ pub mod libc_stream {
 }
 
 /// Numeric codes that cross the runtime/stdlib boundary. The `.axle` half
-/// spells each as a `pub const` in `std/ffi/runtime`; a runtime test reads that
+/// spells each as a `pub const` in the matching `std/ffi/` module (`path`, `file`, `env`, `args`); a runtime test reads that
 /// file and asserts the two agree.
 pub mod code {
     /// `axle_rt_env_get`: no such variable, or one this runtime cannot render.

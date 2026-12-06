@@ -19,8 +19,8 @@ one compiled module.
 
 `libc/` holds the C standard-library bindings; `libm.axle` sits beside it
 because the math library is a separate link unit (`-lm` on Linux, folded
-into the CRT elsewhere). `runtime.axle` binds the Axle runtime's own
-`extern "C"` surface.
+into the CRT elsewhere). `panic`, `path`, `file`, `env` and `args` bind the
+Axle runtime's own `extern "C"` surface, one module per theme.
 
 - `libc/mem.axle` — `malloc` / `calloc` / `realloc` / `free` / `memcpy` /
   `memcmp`. Takes and returns opaque `ptr`-typed values, for raw-buffer
@@ -33,17 +33,22 @@ into the CRT elsewhere). `runtime.axle` binds the Axle runtime's own
   `ftell` / `remove` and the `SEEK_*` constants (ISO C `<stdio.h>`).
 - `libm.axle` — transcendental functions (`sqrt` / `sin` / `cos` / `exp`
   / `log` / `pow` / …), reached as `libm::sqrt(...)`. All `f64`-only.
-- `runtime.axle` — `@link(symbol = …)` bindings to `libaxle_runtime`: the panic
-  reporter (`axle_panic_msg`) and the filesystem / process-path shims
-  whose libc names diverge per OS (`axle_rt_path_kind`,
-  `axle_rt_path_mtime_ms`, `axle_rt_mkdir`, `axle_rt_getcwd`,
-  `axle_rt_exe_path`, …). Paths cross as Axle `string`; statuses use
-  `0` = success.
+- `panic.axle` — the panic reporter (`axle_panic_msg`), which aborts with a
+  described message.
+- `path.axle` — the stat / mkdir / cwd / exe-path shims whose libc names
+  diverge per OS (`axle_rt_path_kind`, `axle_rt_path_mtime_ms`,
+  `axle_rt_mkdir`, `axle_rt_getcwd`, `axle_rt_exe_path`, …). Paths cross as
+  Axle `string`; statuses use `0` = success.
+- `file.axle` — `fileOpen` and its `OPEN_*` mode codes, the open that goes
+  through the runtime so a non-ASCII name reaches the right file on Windows.
+- `env.axle` — the environment shims (`axle_rt_env_get` / `_is_set` /
+  `_set` / `_unset`) and the sizes a reader starts from.
+- `args.axle` — the command line (`axle_rt_arg_count` / `axle_rt_arg_at`).
 
 ## Usage
 
 ```axle
-use std::ffi::libc::mem::{libc_malloc, libc_free};
+use std::ffi::libc::{libc_malloc, libc_free};
 use std::ffi::libm;
 
 fn main() : i32 {
@@ -63,14 +68,15 @@ A raw-pointer cast outside an `unsafe { … }` block is rejected by sema
 ## Cross-platform notes
 
 The libc symbols bound here are stable across the GNU / MS C runtimes.
-The runtime bindings in `runtime.axle` are the seam for operations whose
+The runtime bindings (`path`, `file`, `env`, `args`) are the seam for operations whose
 libc spelling diverges per OS: the divergence is resolved once inside
 `axle_runtime`, so the Axle side sees one stable symbol per operation.
 `libm` (`sqrt`, `sin`, `cos`, …) is unconditionally portable.
 
 ## See also
 
-- `crates/4-runtime/axle_runtime/` — the `axle_rt_*` symbols `runtime.axle` binds
+- `crates/4-runtime/axle_runtime/` — the `axle_rt_*` symbols the runtime modules bind
 - `axle_common::abi` — canonical names for the `__axle_*` runtime symbols
 - `crates/7-dev/axle_doc/` — generates the per-module reference pages
-  (`ffi/libc/mem`, `ffi/libc/cstr`, `ffi/libc/fs`, `ffi/libm`, `ffi/runtime`)
+  (`ffi/libc/mem`, `ffi/libc/cstr`, `ffi/libc/fs`, `ffi/libm`, `ffi/panic`, `ffi/path`,
+  `ffi/file`, `ffi/env`, `ffi/args`)

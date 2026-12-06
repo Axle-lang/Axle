@@ -104,7 +104,7 @@ Argv, the environment and the working directory come from the runtime's
 one-symbol-per-question seams (`axle_rt_arg_count` / `axle_rt_arg_at`,
 `axle_rt_env_get` / `_is_set` / `_set` / `_unset`, `axle_rt_getcwd` and
 `axle_rt_chdir`), bound
-in `std/ffi/runtime`. They are the runtime's and not libc's because Windows
+in `std/ffi/env`, `std/ffi/args` and `std/ffi/path`. They are the runtime's and not libc's because Windows
 keeps both argv and the environment as UTF-16 and only the wide entry points
 read them without loss: libc's narrow view is the same table rendered through
 the process code page, so a value holding anything outside it comes back

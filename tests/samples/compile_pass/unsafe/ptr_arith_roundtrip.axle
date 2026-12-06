@@ -5,8 +5,8 @@
 // read them back and sum. Exercises the full gated cast chain
 // (`ptr → ptr`, `ptr → i64`, `i64 → ptr`) plus deref write/read, and
 // proves they compile and run correctly when properly marked.
-use std::ffi::libc::mem::libc_malloc;
-use std::ffi::libc::mem::libc_free;
+use std::ffi::libc::libc_malloc;
+use std::ffi::libc::libc_free;
 
 fn main() : i32 {
     let raw : ptr = libc_malloc(2);

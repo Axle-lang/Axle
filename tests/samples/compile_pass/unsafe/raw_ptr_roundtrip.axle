@@ -3,8 +3,8 @@
 // write it through a `ptr<i8>`, read it back, then free. Proves the
 // gated operations (`ptr` cast, deref read, deref write) compile and
 // run correctly when properly marked `unsafe`.
-use std::ffi::libc::mem::libc_malloc;
-use std::ffi::libc::mem::libc_free;
+use std::ffi::libc::libc_malloc;
+use std::ffi::libc::libc_free;
 
 fn main() : i32 {
     let raw : ptr = libc_malloc(1);

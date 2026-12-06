@@ -26,7 +26,7 @@ use common::{merged_stdlib_metadata, raw_ir_of, sweep_corpus};
 /// The canonical chain, kept live by reading through the offset pointer: the
 /// source the fold exists for.
 const ROUND_TRIP: &str = r#"
-use std::ffi::libc::mem::libc_malloc;
+use std::ffi::libc::libc_malloc;
 
 fn main() : i32 {
     let raw : ptr = libc_malloc(2);

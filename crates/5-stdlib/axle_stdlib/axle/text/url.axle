@@ -19,7 +19,7 @@
  * read in characters.
  */
 
-use std::ffi::libc::cstr::strByteLen; // byte length of a `string`
+use std::ffi::libc::strByteLen; // byte length of a `string`
 use std::core::bytes::{findByte, rfindByte, findFirstOf3, utf8Valid};
 use std::core::ascii::{isAlphanumeric, hexUpper, hexVal};
 use std::text::{bytesToString, bufferPtr};
@@ -291,7 +291,7 @@ fn __authorityEnd(url : string, srcLen : i64, authStart : i64) : i64 {
  * @param start   inclusive start byte offset of the decimal digits
  * @param end     exclusive end byte offset of the decimal digits
  */
-fn __parsePortOrNeg(s : string, start : i64, end : i64) : i64 {
+fn __parsePort(s : string, start : i64, end : i64) : i64 {
     let ZERO_CHAR : i32 = 48;       // '0'
     let NINE_CHAR : i32 = 57;       // '9'
     let I32_MAX : i64 = 2147483647; // i32::MAX
@@ -401,7 +401,7 @@ fn urlPort(url : string) : i32 {
 
     let colon : i64 = __portColon(url, userStart, authEnd);
     if (colon < 0) { return -1; }
-    return __parsePortOrNeg(url, colon + 1, authEnd) as i32;
+    return __parsePort(url, colon + 1, authEnd) as i32;
 }
 
 /**

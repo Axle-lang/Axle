@@ -9,8 +9,8 @@
 //
 // exit codes: 1 — the consumed receiver's `drop()` did not run exactly once
 //             2 — the field returned from the class without a `drop()` lost its contents
-use std::ffi::libc::mem::libc_malloc;
-use std::ffi::libc::mem::libc_free;
+use std::ffi::libc::libc_malloc;
+use std::ffi::libc::libc_free;
 
 class Counted {
     cell : i64;

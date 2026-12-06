@@ -12,8 +12,8 @@
 // freed exactly ONCE: `Point::drop()` bumps a heap cell that must read 1.
 //   * a wrong Borrows (skipped inc) → premature free (cell 2 / SIGSEGV)
 
-use std::ffi::libc::mem::libc_malloc;
-use std::ffi::libc::mem::libc_free;
+use std::ffi::libc::libc_malloc;
+use std::ffi::libc::libc_free;
 
 class Point {
     cell        : i64;

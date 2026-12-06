@@ -10,8 +10,8 @@
 //   * a missing inc -> strong-count underflow abort (exit 1)
 //   * a missing dec -> leak (cell 0, exit 3)
 
-use std::ffi::libc::mem::libc_malloc;
-use std::ffi::libc::mem::libc_free;
+use std::ffi::libc::libc_malloc;
+use std::ffi::libc::libc_free;
 
 class Point {
     cell : i64;

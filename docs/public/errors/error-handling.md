@@ -596,11 +596,11 @@ exception declared above).
 
 Axle has **no `panic` keyword** — exceptions (`throw` + `!`) are the whole
 failure model. For an unrecoverable bug you don't want to surface as a
-declared failure, `panicMsg` — a low-level intrinsic in `std::ffi::runtime`
+declared failure, `panicMsg` — a low-level intrinsic in `std::ffi::panic`
 — aborts the process with a message instead of entering the `!` contract:
 
 ```axle
-use std::ffi::runtime::panicMsg;
+use std::ffi::panic::panicMsg;
 
 fn applyBuiltinTemplate(name : string) : void {
     if (!isKnownTemplate(name)) {
@@ -623,7 +623,7 @@ guard clause that ends in `panicMsg(...)` or `exit(...)` narrows what
 follows it, exactly as one that ends in `return` does.
 
 ```axle
-use std::ffi::runtime::panicMsg;
+use std::ffi::panic::panicMsg;
 
 fn unwrap(box : Box | null) : i32 {
     if (box == null) { panicMsg("no box"); }
@@ -766,7 +766,7 @@ fn squareRoot(x : f64) : f64 ! IllegalArgumentException {
 ```
 
 Both are `RuntimeException` subclasses. They fire on programmer mistakes,
-so prefer a hard abort (`std::ffi::runtime::panicMsg`) when the caller
+so prefer a hard abort (`std::ffi::panic::panicMsg`) when the caller
 genuinely cannot recover; declare them in `!` when a caller is expected to
 catch and react.
 

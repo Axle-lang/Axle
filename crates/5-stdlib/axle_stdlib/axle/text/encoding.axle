@@ -12,7 +12,7 @@
  * result raises `ParseException`, never a silently-corrupted value.
  */
 
-use std::ffi::libc::cstr::strByteLen; // byte length of a `string`
+use std::ffi::libc::strByteLen; // byte length of a `string`
 use std::core::bytes::utf8Valid;
 use std::core::ascii::{hexVal, hexLower, isWhitespace};
 use std::text::{bytesToString, bytesToStringStrict, bufferPtr}; // safe string-from-bytes bridges

@@ -1,0 +1,125 @@
+/**
+ * Filesystem and process-path shims from `libaxle_runtime` (not libc).
+ * Shared across the stdlib by `use std::ffi::path::…`, so each
+ * `@link(symbol = …)` binding lives in a single place.
+ */
+
+// ─── Filesystem shims (`axle_runtime::fs_shims`) ─────────────
+//
+// The stat / process-path operations whose libc names diverge per OS
+// (and which ISO C stdio cannot express) are resolved once in the
+// runtime; `std/io/path` binds them here. Paths cross as Axle
+// `string` (NUL-terminated `i8*`); statuses are `0` = success.
+
+/**
+ * What exists at `path`: 0 = nothing, 1 = regular file, 2 = directory.
+ * Symlinks are followed; query failures report 0.
+ */
+@link(symbol = "axle_rt_path_kind")
+extern "C" fn pathKind(path : string) : i32;
+
+/** Nothing is at the path, or the query itself failed. */
+pub const PATH_IS_ABSENT : i32 = 0;
+
+/** A regular file — or a symlink to one, since links are followed. */
+pub const PATH_IS_FILE : i32 = 1;
+
+/** A directory. */
+pub const PATH_IS_DIRECTORY : i32 = 2;
+
+/**
+ * Last-modification time of `path` in milliseconds since the Unix
+ * epoch, or -1 when the path cannot be stat-ed.
+ */
+@link(symbol = "axle_rt_path_mtime_ms")
+extern "C" fn pathMtimeMs(path : string) : i64;
+
+/**
+ * Create the directory at `path` (parent must exist). 0 on success.
+ */
+@link(symbol = "axle_rt_mkdir")
+extern "C" fn pathMkdir(path : string) : i32;
+
+/**
+ * Create the directory at `path` and every missing ancestor. 0 on success.
+ */
+@link(symbol = "axle_rt_mkdirs")
+extern "C" fn pathMkdirs(path : string) : i32;
+
+/**
+ * Remove `path` — recursively for a directory, as a single file
+ * otherwise. 0 on success (missing path is a failure).
+ */
+@link(symbol = "axle_rt_remove_recursive")
+extern "C" fn pathRemoveRecursive(path : string) : i32;
+
+/**
+ * Write the current working directory into `buf` (at most `cap`
+ * bytes, no NUL). Returns the byte length written, or one of the
+ * negative codes below.
+ */
+@link(symbol = "axle_rt_getcwd")
+extern "C" fn getCwd(buf : ptr, cap : i64) : i64;
+
+/**
+ * Write the running executable's path into `buf` (at most `cap`
+ * bytes, no NUL). Returns the byte length written, or one of the
+ * negative codes below.
+ */
+@link(symbol = "axle_rt_exe_path")
+extern "C" fn getExePath(buf : ptr, cap : i64) : i64;
+
+/**
+ * Move this process's working directory to `path`. `0` on success,
+ * non-zero when the platform refused it.
+ *
+ * A runtime seam and not libc's `chdir` / `_chdir`, for the reason the
+ * environment has one: the narrow entry point renders its argument
+ * through the process code page on Windows, so a directory whose name
+ * carries anything outside it addresses the wrong path or none.
+ */
+@link(symbol = "axle_rt_chdir")
+extern "C" fn setCwd(path : string) : i32;
+
+/** The working directory moved. */
+pub const CWD_MOVED : i32 = 0;
+
+// ─── Why a path query answered nothing ───────────────────────────────
+//
+// The four refusals `axle_rt_getcwd` and `axle_rt_exe_path` return in
+// place of a byte length. They are separate because they are not one
+// condition and do not get fixed the same way — a caller told only
+// "it failed" cannot tell a bound it can raise from content no bound
+// changes.
+//
+// Mirrors `axle_runtime::fs_shims::PathRefusal`, whose `code()` is
+// pinned by `test_path_refusal_codes_are_the_abi`. Change one side and
+// that test goes red.
+
+/** The platform refused to answer, or reported a length its own buffer
+ *  could not have held. Also a malformed request — a null out-pointer,
+ *  a negative capacity. */
+pub const PATH_UNAVAILABLE : i64 = -1;
+
+/** The path is not representable as UTF-8. Windows only: NTFS permits an
+ *  unpaired surrogate, and no larger buffer changes that. */
+pub const PATH_NOT_UTF8 : i64 = -2;
+
+/** The path is longer than a runtime path buffer holds — this runtime's
+ *  bound, reached before the caller's was consulted. */
+pub const PATH_TOO_LONG : i64 = -3;
+
+/** The path did not fit the buffer **the caller** supplied. The one
+ *  refusal the caller can act on directly: pass a bigger one. */
+pub const PATH_DOES_NOT_FIT : i64 = -4;
+
+/**
+ * How large a scratch buffer a caller of `getCwd` / `getExePath` gives them.
+ *
+ * A capacity, not a bound the platform imposes: a path that outruns it comes
+ * back as `PATH_DOES_NOT_FIT` rather than as a prefix, because a cut path names
+ * a different file and would be acted on. Stated once so two callers of the
+ * same seam cannot disagree about how long an answer they will accept — which
+ * is the shape where one surface reports absent what another returns.
+ */
+pub const PATH_BYTES : i64 = 4096;
