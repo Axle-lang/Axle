@@ -368,7 +368,7 @@ pub(crate) enum Commands {
         ///
         /// `3` is the program as it ships. Every frame is still named — the
         /// hooks are emitted before the optimiser runs — but a function the
-        /// optimiser inlined no longer costs a call, so its share moves to
+        /// optimiser inlined costs no call, so its share moves to
         /// where the work actually ended up.
         #[arg(short = 'O', value_name = "LEVEL", default_value_t = 3)]
         opt_level: u8,

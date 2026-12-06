@@ -35,7 +35,7 @@ pub fn insert_position(rope: &Rope) -> Position {
 }
 
 /// Leaf names already brought into scope by `use …::Name;` and
-/// `use …::{A, B as C};` lines — used to skip a redundant auto-import.
+/// `use …::{A, B as C};` lines, so an auto-import never duplicates one.
 pub fn imported_names(rope: &Rope) -> HashSet<String> {
     let mut out = HashSet::new();
     for line in conversions::lsp_line_texts(rope) {

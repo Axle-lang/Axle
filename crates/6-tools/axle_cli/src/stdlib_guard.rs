@@ -78,7 +78,7 @@ impl fmt::Display for StaleStdlib {
 
 impl std::error::Error for StaleStdlib {}
 
-/// Fail when this binary's embedded stdlib no longer matches the sources
+/// Fail when this binary's embedded stdlib does not match the sources
 /// on disk.
 ///
 /// # Errors

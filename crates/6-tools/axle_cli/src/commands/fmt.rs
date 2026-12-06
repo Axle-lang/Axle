@@ -297,15 +297,18 @@ fn write_verified(path: &Path, formatted: &str, cfg: &FmtConfig) -> Result<(), S
             path.display()
         ));
     }
-    let mut staging_name = path.file_name().unwrap_or_default().to_os_string();
-    staging_name.push(STAGING_SUFFIX);
-    let staging = path.with_file_name(staging_name);
     let cannot_write = |e: std::io::Error| format!("cannot write {}: {e}", path.display());
+    // A symlink is replaced by the rename, so the staging file sits beside the
+    // file the link names and the link survives.
+    let target = fs::canonicalize(path).map_err(cannot_write)?;
+    let mut staging_name = target.file_name().unwrap_or_default().to_os_string();
+    staging_name.push(STAGING_SUFFIX);
+    let staging = target.with_file_name(staging_name);
 
     fs::write(&staging, formatted).map_err(cannot_write)?;
-    let swapped = fs::metadata(path)
+    let swapped = fs::metadata(&target)
         .and_then(|original| fs::set_permissions(&staging, original.permissions()))
-        .and_then(|()| fs::rename(&staging, path));
+        .and_then(|()| fs::rename(&staging, &target));
     if let Err(e) = swapped {
         let _ = fs::remove_file(&staging);
         return Err(cannot_write(e));
@@ -422,6 +425,30 @@ mod tests {
         let file = dir.join("a.axle");
         fs::write(&file, contents).expect("scratch file");
         file
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn test_write_verified_through_a_symlink_rewrites_the_target_and_keeps_the_link() {
+        let file = scratch_file(
+            "symlink",
+            "fn main() : i32 { return 0; }
+",
+        );
+        let link = file.with_file_name("link.axle");
+        std::os::unix::fs::symlink(&file, &link).expect("symlink");
+        let formatted = "fn main() : i32 {
+    return 1;
+}
+";
+
+        write_verified(&link, formatted, &FmtConfig::default()).expect("a valid rewrite");
+
+        assert!(fs::symlink_metadata(&link)
+            .unwrap()
+            .file_type()
+            .is_symlink());
+        assert_eq!(fs::read_to_string(&file).unwrap(), formatted);
     }
 
     #[test]

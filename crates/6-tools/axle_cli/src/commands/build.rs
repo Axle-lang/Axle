@@ -3,6 +3,8 @@
 
 use std::path::Path;
 
+use colored::Colorize;
+
 use axle_cli::manifest::Manifest;
 use axle_cli::pipeline::{EmitKind, PipelineOptions};
 use axle_cli::{build_cache, pipeline, port_audit, project};
@@ -162,7 +164,6 @@ fn cached_emit(
 /// The one line a finished build prints, in the two words that distinguish a
 /// skip from an emit — the only signal a caller has that the cache answered.
 fn report(cache_hit: bool) {
-    use colored::*;
     if cache_hit {
         println!("{}", "✓ Up to date (cached)".green());
     } else {

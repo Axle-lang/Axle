@@ -203,7 +203,7 @@ fn binding_name_span(c: &TokenCollector, decl_span: Span, name: &str) -> Option<
     ))
 }
 
-/// Byte look-ahead from a binding's declaration start used to find its
+/// Byte look-ahead from a binding's declaration start, to find its
 /// name identifier. A `let` / `const` header (modifiers, name, type
 /// annotation) fits comfortably; the search stops at the first identifier
 /// match regardless.

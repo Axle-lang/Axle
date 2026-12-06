@@ -353,7 +353,7 @@ pub fn run_supervised(cmd: &mut Command, deadline: Duration) -> io::Result<Super
             Ok(Some(status)) => break Some(status),
             Ok(None) => {}
             Err(e) => {
-                // A child this supervisor can no longer watch is one nobody will stop.
+                // A child this supervisor cannot watch is one nobody will stop.
                 stop.signal();
                 let _ = child.kill();
                 let _ = child.wait();

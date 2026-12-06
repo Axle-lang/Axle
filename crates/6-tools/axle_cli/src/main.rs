@@ -104,7 +104,7 @@ fn main() {
     // An axle linked before the last stdlib edit still answers from the
     // stdlib it embedded — silently, since nothing about the older copy is
     // malformed. Refuse to compile against it rather than report contracts
-    // that no longer hold.
+    // that do not hold.
     if cli.command.as_ref().is_some_and(reads_stdlib_contracts) {
         if let Err(e) = axle_cli::stdlib_guard::ensure_fresh_stdlib() {
             eprintln!("{}", format!("error: {}", e).red());

@@ -12,6 +12,8 @@
 
 use std::path::Path;
 
+use colored::Colorize;
+
 use axle_cli::pipeline::{self, CheckDepth, PipelineOptions};
 use axle_cli::{port_audit, project};
 use axle_project::{version_req, ActivePorts, Manifest};
@@ -28,7 +30,6 @@ pub(crate) fn check_command(
     } else {
         check_file(input, opts, depth)?;
     }
-    use colored::*;
     println!("{}", "✓ Check successful".green());
     Ok(())
 }

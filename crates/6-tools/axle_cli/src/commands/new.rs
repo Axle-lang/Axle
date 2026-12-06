@@ -10,6 +10,8 @@
 use std::fs;
 use std::path::Path;
 
+use colored::Colorize;
+
 use axle_fmt::config;
 
 const MAIN_TEMPLATE: &str = "fn main() : void {\n    Console::println(\"Hello from Axle!\");\n}\n";
@@ -189,7 +191,6 @@ pub(crate) fn new_command(name: &str, lib: bool) -> Result<(), String> {
     };
     with_fresh_tree(root, || scaffold_crate(root, &spec))?;
 
-    use colored::*;
     let noun = if lib { "library" } else { "project" };
     println!("{}", format!("Created {} `{}`", noun, name).green());
     println!("  {}", root.join("axle.toml").display());
@@ -233,7 +234,6 @@ pub(crate) fn new_workspace_command(name: &str) -> Result<(), String> {
     }
     with_fresh_tree(root, || write_workspace(root, name))?;
 
-    use colored::*;
     println!("{}", format!("Created workspace `{}`", name).green());
     println!("  {}", root.join("axle.toml").display());
     println!("  {}/src/main.axle  (binary, depends on core)", name);

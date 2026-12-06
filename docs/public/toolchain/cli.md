@@ -11,10 +11,10 @@ section per subcommand, then the flags that cut across them.
 
 ```bash
 axle new     <NAME> [--lib | --workspace]
-axle build   [SOURCE] [-O LEVEL] [-o PATH] [--emit KIND]
+axle build   [SOURCE] [-O LEVEL] [-o PATH] [--emit KIND] [--release] [--incremental] [--features NAMES]
 axle run     [SOURCE] [-O LEVEL] [--release] [-- ARGS]
-axle check   [SOURCE] [--target TRIPLE] [--deep]
-axle ports   [SOURCE] [--target TRIPLE]
+axle check   [SOURCE] [--target TRIPLE] [--deep] [--features NAMES]
+axle ports   [SOURCE] [--target TRIPLE] [--features NAMES]
 axle fmt     [FILES...] [--check] [--diff] [--json]
 axle bench   <SOURCE> [-O LEVEL]
 axle profile [SOURCE] [-O LEVEL] [-- ARGS]
@@ -85,7 +85,7 @@ axle build --incremental      # skip codegen and link when nothing changed
 | `--codegen-units N` | how many object files to build from, concurrently (see below) |
 | `--alloc-stats` | print the program's allocation tally to its stderr when it exits (see below) |
 | `--timings` | per-phase timings (lex, parse, sema) on stderr |
-| `--features NAMES` | turn features on in the **root** crate, comma-separated or repeated |
+| `--features NAMES` | turn features on in the **root** crate, comma-separated or repeated; a build of a single `.axle` file ignores it |
 | `-v`, `--verbose` | per-phase detail. `-v` prints the same timings as `--timings` |
 
 `--codegen-units` defaults to a value that follows the program's size and the
