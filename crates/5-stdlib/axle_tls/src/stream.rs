@@ -16,6 +16,7 @@ use std::net::{TcpStream, ToSocketAddrs};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
+use rustls::crypto::ring;
 use rustls::{ClientConfig, ClientConnection, RootCertStore, StreamOwned};
 use rustls_pki_types::ServerName;
 
@@ -24,7 +25,9 @@ pub(crate) struct TlsStream {
     inner: StreamOwned<ClientConnection, TcpStream>,
 }
 
-/// The verified root set, built once. Building it walks every bundled
+/// The verified root set, built once, with the `ring` provider named: asking
+/// rustls for "the" default would fail whenever another crate in the build
+/// enables a second provider. Building the set walks every bundled
 /// certificate, and a program that opens many connections would otherwise
 /// pay for that on each one.
 fn client_config() -> Arc<ClientConfig> {
@@ -35,7 +38,9 @@ fn client_config() -> Arc<ClientConfig> {
                 roots: webpki_roots::TLS_SERVER_ROOTS.to_vec(),
             };
             Arc::new(
-                ClientConfig::builder()
+                ClientConfig::builder_with_provider(Arc::new(ring::default_provider()))
+                    .with_safe_default_protocol_versions()
+                    .expect("the ring provider supports the default protocol versions")
                     .with_root_certificates(roots)
                     .with_no_client_auth(),
             )
@@ -165,6 +170,15 @@ mod tests {
     use std::net::TcpListener;
 
     use super::*;
+
+    #[test]
+    fn test_client_config_never_installs_a_process_default_provider() {
+        let _config = client_config();
+        assert!(
+            rustls::crypto::CryptoProvider::get_default().is_none(),
+            "building the client config must not depend on, or install, the process default"
+        );
+    }
 
     #[test]
     fn test_a_host_that_is_not_a_server_name_is_refused_before_connecting() {
