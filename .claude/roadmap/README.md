@@ -142,7 +142,6 @@ The table below says where each id lives today. It is the only place to update w
 | `§494` | `axle profile --sample`: Windows ignores `--frequency` and `--timeout`, the other platforms have nothing | [`tooling.md`](tooling.md) |
 | `§496` | Auditing a program's memory and CPU: plan written, nothing built | [`tooling.md`](tooling.md) |
 | `§497` | No runtime `assert`, and the only hard-abort primitive is an `extern "C"` of the `ffi/` module | [`features.md`](features.md) |
-| `§498` | `dyn Trait` is a marker that changes nothing in dispatch | [`features.md`](features.md) |
 | `§499` | No breaking-change policy, and nothing measures what breaking changes break | [`features.md`](features.md) |
 | `§507` | An aggregate has only one owner: no implicit copy, `own` to transfer, `share` to share | [`features.md`](features.md) |
 | `§508` | Three optimisations depend on the whole program, so they change without the line changing | [`features.md`](features.md) |

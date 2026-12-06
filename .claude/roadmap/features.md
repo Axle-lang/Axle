@@ -50,7 +50,6 @@
 | `§297` | `drop()` names the destructor with Rust's word for « free » | — | Language surface — types, syntax, ergonomics |
 | `§302` | Surface ergonomics: the proposals of the second review | — | Language surface — types, syntax, ergonomics |
 | `§497` | No runtime `assert`, and the only hard-abort primitive is an `extern "C"` of the `ffi/` module | 🟡 | Language surface — types, syntax, ergonomics |
-| `§498` | `dyn Trait` is a marker that changes nothing about dispatch | 🟢 | Language surface — types, syntax, ergonomics |
 | `§499` | No breaking-change policy, and nothing measures what breaking changes break | 🟡 | Language surface — types, syntax, ergonomics |
 | `§507` | An aggregate has only one owner: no implicit copy, `own` to transfer, `share` to share | 🟠 | Language surface — types, syntax, ergonomics |
 | `§508` | Three optimisations depend on the whole program, so they change without the line changing | 🟡 | Language surface — types, syntax, ergonomics |
@@ -1345,25 +1344,6 @@ the abort to hold a value position.
 
 **Guard**: a `compile_pass` that calls `assert(true, …)`; a sample that fails it and exits
 with the abort code, without going through a `catch`.
-
----
-
-### §498. `dyn Trait` is a marker that changes nothing about dispatch 🟢
-
-A value typed by a trait already dispatches dynamically (RTTI): the parser sets an
-`is_dyn` flag on the named type and nothing else reads it to decide an emission. The word
-suggests a distinction (fat pointer, vtable) that the compiler does not make, and the user
-tour teaches it as if it existed.
-
-**Where**: `crates/1-frontend/axle_parser/src/` (where the flag is set), `docs/internal/sema/typing/traits-and-generics/dispatch.md`.
-**Docs**: `docs/public/language/generics-and-traits.md`; `.claude/audit/proposals/codegen/trait-global-vtables.md` (the vtable table that would give the word a meaning).
-
-**What blocks**: a choice. Either we ship the fat pointer (an identified workstream, which
-overlaps `trait-global-vtables`), or we remove the word from the tour and from the concept index.
-
-**Size**: S to remove, L to ship. **Severity**: consistency.
-
-**Guard**: if removed, a `compile_fail` on `dyn`; if shipped, a sample whose IR shows the fat pointer.
 
 ---
 
