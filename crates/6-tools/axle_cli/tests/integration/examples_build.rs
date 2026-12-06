@@ -7,6 +7,10 @@
 //! program that loops until it is stopped (a renderer, a game) counts as
 //! working while it is still alive after the grace period; one that returns
 //! must return zero.
+//!
+//! An example that polls the keyboard through the Windows C runtime
+//! (`_kbhit`, `_getch`) has no implementation of those symbols to link on
+//! another host, so it is held to the build only where they exist.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -31,6 +35,32 @@ fn example_projects() -> Vec<PathBuf> {
         .collect();
     projects.sort();
     projects
+}
+
+/// The Windows C-runtime console symbols an example may bind: no other host
+/// links them.
+const WINDOWS_CONSOLE_SYMBOLS: [&str; 2] = ["\"_kbhit\"", "\"_getch\""];
+
+/// Whether any source file under `dir` binds a Windows-only console symbol.
+fn binds_windows_console(dir: &Path) -> bool {
+    fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|entry| entry.path())
+        .any(|path| match path.is_dir() {
+            true => binds_windows_console(&path),
+            false => fs::read_to_string(&path).is_ok_and(|text| {
+                WINDOWS_CONSOLE_SYMBOLS
+                    .iter()
+                    .any(|symbol| text.contains(symbol))
+            }),
+        })
+}
+
+/// Whether this host can link `project`.
+fn builds_on_this_host(project: &Path) -> bool {
+    cfg!(windows) || !binds_windows_console(&project.join("src"))
 }
 
 /// Builds `project` into `exe`, or says why it did not.
@@ -84,6 +114,18 @@ fn test_examples_found_are_not_empty() {
 }
 
 #[test]
+fn test_windows_console_symbols_are_found_in_the_examples_that_bind_them() {
+    let binding: Vec<PathBuf> = example_projects()
+        .into_iter()
+        .filter(|project| binds_windows_console(&project.join("src")))
+        .collect();
+    assert!(
+        !binding.is_empty(),
+        "no example binds a Windows console symbol: the host filter below has nothing to skip"
+    );
+}
+
+#[test]
 fn test_every_example_builds_and_starts() {
     let scratch = workspace_root()
         .join("target")
@@ -92,6 +134,7 @@ fn test_every_example_builds_and_starts() {
 
     let failures: Vec<String> = example_projects()
         .iter()
+        .filter(|project| builds_on_this_host(project))
         .filter_map(|project| {
             let name = project.file_name()?.to_string_lossy().into_owned();
             let exe = scratch.join(if cfg!(windows) {
