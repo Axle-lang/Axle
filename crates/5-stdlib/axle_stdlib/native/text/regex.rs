@@ -171,31 +171,32 @@ fn __axle_stdlib_regex_Matcher_find(handle: i64) -> bool {
         if state.cursor > state.input.len() {
             return false;
         }
-        let slice = &state.input[state.cursor..];
-        match re.captures(slice) {
+        // The search starts at the cursor inside the whole input, so `^` and
+        // `\b` still see the text before it.
+        match re.captures_at(&state.input, state.cursor) {
             Some(caps) => {
-                let base = state.cursor;
                 // Group 0 is the whole match — `Captures` from a
-                // successful `captures()` always has it. Fall back
+                // successful `captures_at()` always has it. Fall back
                 // to "no match" instead of panicking across the FFI
                 // boundary if the `regex` crate ever changes that.
                 let Some(m) = caps.get(0) else {
                     return false;
                 };
-                let abs_start = base + m.start();
-                let abs_end = base + m.end();
-                state.last_match = Some((abs_start, abs_end));
+                let (start, end) = (m.start(), m.end());
+                state.last_match = Some((start, end));
                 state.captures = caps
                     .iter()
                     .map(|opt| match opt {
-                        Some(g) => (base + g.start(), base + g.end()),
+                        Some(g) => (g.start(), g.end()),
                         None => (usize::MAX, usize::MAX),
                     })
                     .collect();
-                state.cursor = if abs_end == abs_start {
-                    abs_end + 1
+                // An empty match steps over one whole character so the
+                // cursor never lands inside a multi-byte sequence.
+                state.cursor = if end == start {
+                    end + state.input[end..].chars().next().map_or(1, char::len_utf8)
                 } else {
-                    abs_end
+                    end
                 };
                 true
             }

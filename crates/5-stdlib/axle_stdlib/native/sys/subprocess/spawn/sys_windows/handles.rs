@@ -14,7 +14,7 @@
 //! two of these calls leaves nothing open.
 
 use core::mem;
-use std::ptr;
+use core::ptr;
 
 use super::ffi::{
     CloseHandle, CreateFileW, CreatePipe, GetLastError, Handle, SecurityAttributes,

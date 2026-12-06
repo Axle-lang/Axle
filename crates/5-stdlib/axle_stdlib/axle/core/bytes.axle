@@ -10,7 +10,7 @@
  * `csv` / `json` / `encoding` / … . Single-character classification and
  * case / hex-digit conversion live in `std/core/ascii`.
  *
- * Buffers are `libc_malloc` allocations addressed as a `ptr<i8>`; reads
+ * Buffers are byte arrays addressed as a `ptr<i8>`; reads
  * and writes go through `getByte` / `putByte`, which index it. A
  * `string`'s bytes are read with the `byteAt` builtin. Nothing here
  * allocates or builds a `string` (that needs `stringFromBytes`, which
@@ -42,6 +42,8 @@ use std::ffi::libc::cstr::{strByteLen, copyFromString}; // O(1) byte length + st
  * @param addr   address of a buffer that outlives every access made through it
  */
 fn bytePtrFromAddr(addr : i64) : ptr<i8> {
+    // SAFETY: the caller guarantees `addr` names a live buffer that outlives
+    // every access made through the returned pointer.
     unsafe {
         return addr as ptr<i8>;
     }
@@ -55,6 +57,7 @@ fn bytePtrFromAddr(addr : i64) : ptr<i8> {
  * @param value    source word; only its low 8 bits are stored
  */
 fn putByte(buffer : ptr<i8>, offset : i64, value : i32) : void {
+    // SAFETY: the caller sized `buffer` to cover `offset`.
     unsafe {
         buffer[offset] = value as i8;
     }
@@ -67,6 +70,7 @@ fn putByte(buffer : ptr<i8>, offset : i64, value : i32) : void {
  * @param offset   byte offset from `buffer` of the slot to read
  */
 fn getByte(buffer : ptr<i8>, offset : i64) : i32 {
+    // SAFETY: the caller sized `buffer` to cover `offset`.
     unsafe {
         return (buffer[offset]) as i32 & 0xFF;
     }
@@ -90,6 +94,9 @@ fn putStr(buffer : ptr<i8>, offset : i64, lit : string) : i64 {
     // `&buffer[offset]` is the destination slot itself: the address of an
     // index is the element's own address, so the copy lands in the buffer
     // without an integer round trip through the pointer.
+    //
+    // SAFETY: `litLen` is `lit`'s own byte length; the caller sized `buffer`
+    // to hold it from `offset`.
     unsafe {
         copyFromString((&buffer[offset]) as ptr, lit, litLen);
     }
@@ -101,10 +108,16 @@ fn putStr(buffer : ptr<i8>, offset : i64, lit : string) : i64 {
  * read from `lit`.
  */
 fn putStrLen(buffer : ptr<i8>, offset : i64, lit : string, litLen : i64) : i64 {
+    // A count past the string's own bytes would read beyond its payload.
+    var count : i64 = litLen;
+    if (count > lit.byteLength) { count = lit.byteLength; }
+    if (count < 0) { count = 0; }
+    // SAFETY: `count` is within `lit`'s bytes; the caller sized `buffer` to
+    // hold `count` bytes from `offset`.
     unsafe {
-        copyFromString((&buffer[offset]) as ptr, lit, litLen);
+        copyFromString((&buffer[offset]) as ptr, lit, count);
     }
-    return offset + litLen;
+    return offset + count;
 }
 
 // ─── Byte search over a `string` ──────────────────────────────
@@ -120,7 +133,13 @@ fn putStrLen(buffer : ptr<i8>, offset : i64, lit : string, litLen : i64) : i64 {
  * @return byte index of the first matching byte, or -1 if none in the window
  */
 fn findByte(s : string, start : i64, end : i64, target : i32) : i64 {
-    for (pos of start..end) {
+    // `byteAt` answers -1 outside the string, which masks to 255: the window
+    // is clamped so a search for 255 never matches past the end.
+    var lower : i64 = start;
+    if (lower < 0) { lower = 0; }
+    var upper : i64 = end;
+    if (upper > s.byteLength) { upper = s.byteLength; }
+    for (pos of lower..upper) {
         if ((s.byteAt(pos) & 0xFF) == target) {
             return pos;
         }
@@ -139,8 +158,13 @@ fn findByte(s : string, start : i64, end : i64, target : i32) : i64 {
  * @return byte index of the last matching byte, or -1 if none in the window
  */
 fn rfindByte(s : string, start : i64, end : i64, target : i32) : i64 {
-    var pos : i64 = end - 1;
-    while (pos >= start) {
+    // Clamped like `findByte`: an out-of-range read would mask to 255.
+    var lower : i64 = start;
+    if (lower < 0) { lower = 0; }
+    var upper : i64 = end;
+    if (upper > s.byteLength) { upper = s.byteLength; }
+    var pos : i64 = upper - 1;
+    while (pos >= lower) {
         if ((s.byteAt(pos) & 0xFF) == target) {
             return pos;
         }
@@ -184,8 +208,8 @@ fn findFirstOf3(
  *
  * The reads go through the `__string_byte_at` builtin: an inline
  * `gep i8 + load i8` with no FFI hop and no -1 sentinel, so the loop
- * vectorises. Nothing here checks `at + subl` against the length: the
- * caller keeps the window inside `s`.
+ * vectorises. A window that leaves `s` (or asks for more bytes than `sub`
+ * holds) does not match, so the unchecked read never leaves either string.
  *
  * @param s      haystack string compared against
  * @param sub    needle string whose leading bytes are matched
@@ -193,6 +217,9 @@ fn findFirstOf3(
  * @param at     byte offset in `s` where the comparison starts
  */
 fn bytesMatchAt(s : string, sub : string, subl : i64, at : i64) : bool {
+    if (at < 0 || subl < 0 || at + subl > s.byteLength || subl > sub.byteLength) {
+        return false;
+    }
     for (j of (0 as i64)..subl) {
         if (__string_byte_at(s, at + j) != __string_byte_at(sub, j)) {
             return false;

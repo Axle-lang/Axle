@@ -191,6 +191,12 @@ fn isPowerOfTwo64(x : i64) : bool {
     return x > 0 && (x & (x - 1)) == 0;
 }
 
+/** Largest power of two an `i32` holds: 2^30 (2^31 is the sign bit). */
+const LARGEST_POWER_OF_TWO_32 : i32 = 1073741824;
+
+/** Largest power of two an `i64` holds: 2^62 (2^63 is the sign bit). */
+const LARGEST_POWER_OF_TWO_64 : i64 = 4611686018427387904;
+
 /**
  * Smallest power of two ≥ x. `nextPowerOfTwo*(0) = 1` by
  * convention. Saturates at the type's max power of two (no overflow
@@ -200,6 +206,7 @@ fn isPowerOfTwo64(x : i64) : bool {
  */
 fn nextPowerOfTwo32(x : i32) : i32 {
     if (x <= 1) { return 1; }
+    if (x > LARGEST_POWER_OF_TWO_32) { return LARGEST_POWER_OF_TWO_32; }
     return 1 << (32 - leadingZeros32(x - 1));
 }
 
@@ -212,6 +219,7 @@ fn nextPowerOfTwo64(x : i64) : i64 {
     // The `1 as i64` casts type the literal and the shift as i64, so the
     // return matches the i64 signature; a bare `1` would stay i32.
     if (x <= 1) { return 1 as i64; }
+    if (x > LARGEST_POWER_OF_TWO_64) { return LARGEST_POWER_OF_TWO_64; }
     let shift : i32 = 64 - leadingZeros64(x - 1);
     return (1 as i64) << shift;
 }

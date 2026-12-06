@@ -161,7 +161,7 @@ track presence separately, or declare the element a `class`.
 **E0605 and E0610.** Trait dispatch selects a body by the receiver's runtime
 type id, reading a row from the trait's dispatch table. A trait with no row has
 nowhere to dispatch (E0605). A stdlib handle class has no leading header for
-that switch to read, because its value is an `i64` registry index (E0610). The
+that switch to read, because its value is an `i64` handle, the address of a native box (E0610). The
 E0610 gate reads the pair, a dispatched trait and a handle implementor, not the
 declaration, so a class that only declares `: Closeable` and is never dispatched
 through is accepted.

@@ -1,0 +1,29 @@
+// EXPECTED_EXIT: 0
+// clear() on a string-keyed map and set releases the copies the container made
+// of each key and value: the allocation-balance sweep holds this sample to as
+// many releases as allocations, so a clear that only reset the control bytes
+// leaves the copies behind and fails it.
+use std::collections::HashMap;
+use std::collections::HashSet;
+
+fn main() : i32 {
+    let m : HashMap<string, string> = new HashMap<string, string>();
+    m.put("alpha", "one");
+    m.put("beta", "two");
+    m.put("gamma", "three");
+    m.clear();
+    if (!m.isEmpty()) { return 1; }
+    m.put("delta", "four");
+    if (!m.containsKey("delta")) { return 2; }
+    if (m.containsKey("alpha")) { return 6; }
+
+    let s : HashSet<string> = new HashSet<string>();
+    s.add("alpha");
+    s.add("beta");
+    s.clear();
+    if (s.size() != 0) { return 3; }
+    s.add("gamma");
+    if (!s.contains("gamma")) { return 4; }
+    if (s.contains("alpha")) { return 5; }
+    return 0;
+}

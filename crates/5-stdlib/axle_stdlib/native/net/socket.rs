@@ -28,8 +28,8 @@
 
 #![allow(clippy::not_unsafe_ptr_arg_deref)]
 
+use core::time::Duration;
 use std::sync::Arc;
-use std::time::Duration;
 
 use axle_common::lang::exception_name as exception_class_name;
 

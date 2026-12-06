@@ -18,7 +18,7 @@
 
 #![allow(clippy::not_unsafe_ptr_arg_deref)]
 
-use std::time::Duration;
+use core::time::Duration;
 
 use axle_runtime::marshal::AxleString;
 use axle_stdlib_macros::axle_native;

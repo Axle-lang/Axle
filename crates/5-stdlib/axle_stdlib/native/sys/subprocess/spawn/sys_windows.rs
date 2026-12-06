@@ -23,9 +23,9 @@ mod encode;
 mod ffi;
 mod handles;
 
+use core::ptr;
 use core::slice;
 use std::os::raw::c_void;
-use std::ptr;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
 use super::{Captured, SpawnPlan, SpawnRefusal, Stdio, NO_STATUS, READ_CHUNK_BYTES};

@@ -18,7 +18,9 @@ use syn::token::Pub;
 use syn::Visibility;
 
 mod error;
-use error::{compile_error, ERR_ASYNC, ERR_DUP_NO_MANGLE, ERR_EXPLICIT_ABI};
+mod export_attribute;
+use error::{compile_error, ERR_ASYNC, ERR_DUP_EXPORT, ERR_EXPLICIT_ABI};
+use export_attribute::is_export_attribute;
 
 /// Mark a Rust function as an Axle stdlib FFI export.
 ///
@@ -54,8 +56,8 @@ pub fn axle_native(_attr: TokenStream, item: TokenStream) -> TokenStream {
     if let Some(abi) = &func.sig.abi {
         return compile_error(abi, ERR_EXPLICIT_ABI);
     }
-    if let Some(attr) = func.attrs.iter().find(|a| a.path().is_ident("no_mangle")) {
-        return compile_error(attr, ERR_DUP_NO_MANGLE);
+    if let Some(attr) = func.attrs.iter().find(|a| is_export_attribute(a)) {
+        return compile_error(attr, ERR_DUP_EXPORT);
     }
 
     // Strip any pre-existing visibility — we always emit `pub` so the

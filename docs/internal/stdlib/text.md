@@ -185,7 +185,8 @@ A `Pattern` is compiled once and reused. A `Matcher` walks one input.
 
 ## `std/text/csv`
 
-An RFC 4180 single-row parser.
+An RFC 4180 single-row parser. A field comes back byte for byte (a non-ASCII field round-trips through `csvEncode`), and `csvEncode` quotes a field holding `,`, `"`, `
+` or ``.
 
 | fn | sig | throws |
 |---|---|---|
@@ -235,7 +236,7 @@ fn port(config : string) : i64 ! ParseException {
 
 ## `std/text/encoding`
 
-Hex (lowercase, no spaces), base64 standard (`+/`, padded) and base64url (`-_`, no padding). The vectors follow RFC 4648.
+Hex (lowercase, no spaces), base64 standard (`+/`, padded) and base64url (`-_`, no padding). The vectors follow RFC 4648. `base64Decode` accepts `=` only as trailing padding, at most two: padding followed by data, or a third `=`, raises `ParseException`.
 
 | fn | sig | throws |
 |---|---|---|
@@ -249,6 +250,8 @@ Context escapers. `sqlEscapeLiteral` is not a substitute for a prepared statemen
 | fn | sig |
 |---|---|
 | `htmlEscape(s)` / `htmlAttrEscape(s)` / `htmlUnescape(s)` | `(string) : string` |
+
+`htmlUnescape` leaves a numeric reference to NUL (`&#0;`) as written: a string never carries a NUL.
 | `shellQuotePosix(s)` / `shellQuoteWindows(s)` | `(string) : string` |
 | `sqlEscapeLiteral(s)` | `(string) : string` |
 
@@ -271,7 +274,9 @@ RFC 3986 percent-encoding, in a standard and a form variant, and a full URL deco
 | `urlEncode(s)` / `urlEncodeForm(s)` | `(string) : string` | — |
 | `urlDecode(s)` / `urlDecodeForm(s)` | `(string) : string` | `ParseException` |
 | `urlScheme` / `urlHost` / `urlPath` / `urlQuery` / `urlFragment` | `(string) : string` | — |
-| `urlPort(url)` | `(string) : i32`, `-1` if absent | — |
+| `urlPort(url)` | `(string) : i32`, `-1` if absent, signed or non-numeric | — |
+
+`urlHost` and `urlPort` keep a bracketed IPv6 literal whole (`[::1]`): only a `:` after the closing bracket starts a port. `urlQuery` stops at the first `#`, so a `?` inside the fragment is not a query.
 
 ## `std/text/version`
 
@@ -303,6 +308,8 @@ The `hash_key` compiler builtin routes string keys here, see `axle_codegen::hir_
 |---|---|
 | `crc32(data)` / `crc32Update(seed, data)` | `(string) : i64` / `(i64, string) : i64` |
 | `adler32(data)` / `adler32Update(seed, data)` | `(string) : i64` / `(i64, string) : i64` |
+
+Both fold every UTF-8 byte of the string, not one per codepoint.
 
 ## Limits / Uncabled
 

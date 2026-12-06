@@ -26,8 +26,8 @@
 
 #![allow(clippy::not_unsafe_ptr_arg_deref)]
 
-use std::fmt::{self, Write};
-use std::{slice, str};
+use core::fmt::{self, Write};
+use core::{slice, str};
 
 use axle_common::lang::exception_name as exception_class_name;
 
@@ -381,7 +381,7 @@ const F64_STACK_BUF_SHORT: usize = 64;
 /// point and `inf` / `NaN` only, so the NUL scan `from_bytes` would run over the
 /// result has nothing to find.
 fn display_f64_in<const N: usize>(v: f64) -> Option<AxleString> {
-    use std::fmt::Write as _;
+    use core::fmt::Write as _;
     let mut stack = [0u8; N];
     let mut w = StackBuf {
         buf: &mut stack,

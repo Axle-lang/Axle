@@ -11,8 +11,8 @@
 // ─── Pair<A, B> ───────────────────────────────────────────────
 
 /**
- * An immutable two-value tuple — `first` / `second` are set once at
- * construction and read back as plain fields.
+ * A two-value tuple — `first` / `second` are set at construction and
+ * read back as plain fields; they stay assignable, nothing freezes them.
  */
 class Pair<A, B> {
     first  : A;

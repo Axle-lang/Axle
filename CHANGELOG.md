@@ -60,6 +60,7 @@ under **Breaking**.
 - The language server's rename refuses an override family, a global, a comment and a string, and renames a shorthand struct field; it serves `rangeFormatting` with minimal edits, counts only LF, CRLF and CR as line breaks, and no longer hovers a keyword inside a multi-line block comment.
 - A `[port.<name>] dirs` entry with a path separator is reported as escaping the project directory.
 - A diagnostic that prints the `string` type spells it `string`, not `String`.
+- Standard library: `nextPowerOfTwo32` / `nextPowerOfTwo64` saturate instead of wrapping into the sign bit; `crc32` and `adler32` checksum the bytes of a string, not its code points; CSV fields keep non-ASCII bytes and quote a carriage return; `Regex.find` keeps `^` and `` context and no longer panics on a multibyte match; `Path.copy` onto itself no longer truncates the file; `urlPort` accepts digits only and `urlQuery` stops at `#`; base64 accepts `=` only as trailing padding; `HashMap.clear` and `HashSet.clear` release their entries; a blocking wait shorter than a millisecond rounds up instead of waiting forever.
 - `axle fmt` on a symbolic link rewrites the file the link names and keeps the link.
 - After an unclosed `(` inside a statement, parsing resumes at the next declaration instead of skipping past the end of the enclosing block.
 - `bytesToString` clamps `len` to the array it reads, and a socket

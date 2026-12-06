@@ -15,9 +15,11 @@
 //! # Entry / exit invariants
 //!
 //! Entry: a `ServerSocket` holds no descriptor until `bind()` lands, and
-//! `listening` moves with the presence of that descriptor. A bound listener is
-//! **non-blocking** from `bind()` on, whichever verb accepts on it: no accept
-//! ever sleeps inside `accept(2)`, where a `close()` cannot reach it.
+//! `bind()` runs once: a second one, or one after `close()`, is refused rather
+//! than replacing the listener under a flag that already says closed. A bound
+//! listener is **non-blocking** from `bind()` on, whichever verb accepts on
+//! it: no accept ever sleeps inside `accept(2)`, where a `close()` cannot
+//! reach it.
 //!
 //! Exit: `accept()` on an unbound or closed listener is a typed error naming
 //! which, never a wait that cannot end. `close()` clears the table; the
@@ -28,7 +30,7 @@
 
 #![allow(clippy::not_unsafe_ptr_arg_deref)]
 
-use std::fmt;
+use core::fmt;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
@@ -67,7 +69,6 @@ pub struct ServerSocket {
     requested: i32,
     /// The port the listener actually carries; 0 until `bind()` lands.
     port: u16,
-    listening: bool,
 }
 
 /// What an accept holds while it waits: its own share of the listener, so a
@@ -88,6 +89,8 @@ pub(crate) enum NotAccepting {
     Unbound,
     /// `close()` ran.
     Closed,
+    /// `bind()` ran again on a listener that already holds a descriptor.
+    AlreadyBound,
 }
 
 impl fmt::Display for NotAccepting {
@@ -97,6 +100,7 @@ impl fmt::Display for NotAccepting {
                 write!(f, "{} is not listening (call bind() first)", SERVER_SOCKET)
             }
             NotAccepting::Closed => write!(f, "{} is closed", SERVER_SOCKET),
+            NotAccepting::AlreadyBound => write!(f, "{} is already bound", SERVER_SOCKET),
         }
     }
 }
@@ -125,7 +129,6 @@ impl ServerSocket {
             // an invalid one has no `u16` spelling and reads as the ephemeral
             // request until `bind()` reports it.
             port: checked_port(port).unwrap_or(0),
-            listening: false,
         })
     }
 
@@ -136,6 +139,14 @@ impl ServerSocket {
     /// The listener is switched non-blocking here, once, for every accept that
     /// follows — see the module header.
     pub fn bind(&mut self) -> AxleResult<()> {
+        // The close flag is never reset, so a listener bound after `close()`
+        // would answer "closed" to every accept.
+        if self.closed.load(Ordering::Acquire) {
+            return Err(AxleError::Network(NotAccepting::Closed.to_string()));
+        }
+        if self.listener.is_some() {
+            return Err(AxleError::Network(NotAccepting::AlreadyBound.to_string()));
+        }
         let port = checked_port(self.requested).map_err(|outside| {
             AxleError::Network(refusal::message(
                 Subject::Bind,
@@ -154,7 +165,6 @@ impl ServerSocket {
         let bound = listener.local_addr().map_err(bind_error)?;
         self.port = bound.port;
         self.listener = Some(Arc::new(listener));
-        self.listening = true;
         Ok(())
     }
 
@@ -182,7 +192,6 @@ impl ServerSocket {
     /// owner, and its return drops the descriptor and its registration.
     pub fn close(&mut self) -> AxleResult<()> {
         self.closed.store(true, Ordering::Release);
-        self.listening = false;
         if let Some(listener) = self.listener.take() {
             if Arc::strong_count(&listener) > 1 {
                 listener.abandon();
@@ -295,6 +304,27 @@ mod tests {
                 "{err}"
             );
         }
+    }
+
+    /// A listener binds once: a second `bind()` would drop the first
+    /// listener and free its port under the program, and a `bind()` after
+    /// `close()` would install a listener every accept refuses as closed.
+    #[test]
+    fn test_bind_after_close_or_twice_is_refused() {
+        let mut twice = bound_server();
+        let port = twice.get_local_port();
+        let Err(err) = twice.bind() else {
+            panic!("a second bind must be refused");
+        };
+        assert!(err.to_string().contains("already bound"), "{err}");
+        assert_eq!(twice.get_local_port(), port, "the listener is kept");
+
+        let mut closed = bound_server();
+        closed.close().expect("close is infallible");
+        let Err(err) = closed.bind() else {
+            panic!("a bind after close must be refused");
+        };
+        assert!(err.to_string().contains("is closed"), "{err}");
     }
 
     /// An ephemeral bind reports the port the OS actually gave it — the

@@ -24,7 +24,7 @@
 
 #![allow(clippy::not_unsafe_ptr_arg_deref)]
 
-use std::slice;
+use core::slice;
 use std::sync::Arc;
 
 use axle_common::lang::exception_name;
@@ -51,6 +51,10 @@ const READ_FAILED: i32 = -1;
 /// Message of the `IOException` a read with no room to write
 /// into raises.
 const INVALID_READ_REQUEST_MESSAGE: &str = "socket read: null buffer or non-positive length";
+
+/// Message of the `IOException` a write from no buffer, or of a negative
+/// length, raises: the bytes the caller meant to send would be dropped.
+const INVALID_WRITE_REQUEST_MESSAGE: &str = "socket write: null buffer or negative length";
 
 // ============================================================================
 // SocketInputStream — readable byte stream sharing the socket's Arc
@@ -307,7 +311,11 @@ fn __axle_stdlib_net_streamWriteFrom(
     len: i32,
     _err: *mut AxleException,
 ) {
-    if buf.is_null() || len <= 0 {
+    if len == 0 {
+        return;
+    }
+    if buf.is_null() || len < 0 {
+        AxleException::raise(exception_name::IO_EXCEPTION, INVALID_WRITE_REQUEST_MESSAGE);
         return;
     }
     // SAFETY: `buf` is a `ptr` the Axle caller decayed from an `i8[]` of
@@ -383,6 +391,30 @@ mod tests {
         let answer =
             __axle_stdlib_net_streamReadInto(0, std::ptr::null_mut(), 16, std::ptr::null_mut());
         assert_eq!(answer, READ_FAILED);
+    }
+
+    /// A write from no buffer raises instead of dropping the bytes it was
+    /// asked to send, and a zero-length write is the no-op it reads as.
+    #[test]
+    fn test_stream_write_from_without_a_buffer_raises() {
+        AxleException::reset_last_raised();
+        __axle_stdlib_net_streamWriteFrom(0, std::ptr::null(), 16, std::ptr::null_mut());
+        let raised = AxleException::last_raised().map(|(class, _)| class);
+        AxleException::reset_last_raised();
+        // SAFETY: the take hands this thread's armed exception (or null) to
+        // this frame, its one owner, and the free releases it once.
+        unsafe {
+            axle_runtime::exception::axle_exception_free(
+                axle_runtime::exception::axle_take_exception(),
+            )
+        };
+        assert_eq!(raised.as_deref(), Some(exception_name::IO_EXCEPTION));
+
+        __axle_stdlib_net_streamWriteFrom(0, std::ptr::null(), 0, std::ptr::null_mut());
+        assert!(
+            AxleException::last_raised().is_none(),
+            "zero bytes is a no-op"
+        );
     }
 
     /// `read_into` on a loopback pair returns exactly the bytes written on

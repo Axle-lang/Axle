@@ -317,7 +317,7 @@ count above the FFI's width is ever narrowed silently.
 | `getLocalPort` | `() : i32` | — |
 | `close` | `() : void` | `IOException` |
 
-`bind()` with port 0 reports the real ephemeral port through `getLocalPort()` (the standard bind(0)+connect pattern).
+`bind()` with port 0 reports the real ephemeral port through `getLocalPort()` (the standard bind(0)+connect pattern). A listener binds once: a second `bind()`, or one after `close()`, raises `IOException` (`is already bound` / `is closed`).
 
 **A port is checked once, at the operation that can report it.** The surface
 writes a port as an `i32`, and narrowing that with a bare `as u16` wraps: `-1`

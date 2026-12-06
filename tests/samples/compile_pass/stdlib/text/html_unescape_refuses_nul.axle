@@ -1,0 +1,12 @@
+// EXPECTED_EXIT: 0
+// htmlUnescape keeps a numeric reference to NUL verbatim: a decoded NUL would
+// end the string early for every consumer that assumes a NUL-free payload.
+use std::text::escape::htmlUnescape;
+
+fn main() : i32 {
+    let kept : string = htmlUnescape("a&#0;b");
+    if (!kept.equals("a&#0;b")) { return 1; }
+    if (!htmlUnescape("&#x0;").equals("&#x0;")) { return 2; }
+    if (!htmlUnescape("&#65;").equals("A")) { return 3; }
+    return 0;
+}

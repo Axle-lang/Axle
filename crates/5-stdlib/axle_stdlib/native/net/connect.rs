@@ -23,8 +23,8 @@
 //! connection reports through the same readiness, so the verdict is always
 //! the socket's own pending error.
 
-use std::fmt;
-use std::time::Duration;
+use core::fmt;
+use core::time::Duration;
 
 use axle_runtime::coro::{register_io_eager, IoPollable, PollInterest};
 use axle_runtime::marshal::AxleException;

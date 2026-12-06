@@ -34,7 +34,7 @@ a call that hands back a view of its own argument — an accessor returning a
 count is balanced for you. A throw is not a path the check follows, so a
 `close()` after a call that may throw is accepted; `try (…)` covers that case.
 Standard-library handle classes get their scope-exit teardown from
-a *different* method — `__release`, which hands the registry slot back and which
+a *different* method — `__release`, which frees the native box behind the handle and which
 only the compiler names ([`../runtime/lang.md`](../runtime/lang.md)). `close()`
 releases the resource this check is about, and stays idempotent.
 

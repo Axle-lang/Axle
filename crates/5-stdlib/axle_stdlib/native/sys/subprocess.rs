@@ -18,7 +18,7 @@
 //! sentinel return (`0` for a handle, `-1` for a status), never a panic,
 //! which at a C-ABI boundary would be undefined behaviour.
 
-use std::mem;
+use core::mem;
 use std::sync::Arc;
 
 use axle_common::lang::exception_name as exception_class_name;

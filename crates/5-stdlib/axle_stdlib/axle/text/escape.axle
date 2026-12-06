@@ -43,7 +43,7 @@ fn __rangeEquals(s : string, start : i64, len : i64, lit : string) : bool {
  * `len` of them starting at `start`) to a Unicode scalar value. A
  * leading `x`/`X` selects hex, otherwise decimal. Returns -1 when the
  * body is empty, holds a non-digit, or yields a value that is not a
- * valid scalar (a UTF-16 surrogate or above U+10FFFF) — the caller
+ * valid non-NUL scalar (NUL, a UTF-16 surrogate or above U+10FFFF) — the caller
  * then emits the reference verbatim, matching the native behaviour.
  *
  * @param s       string holding the numeric-reference body
@@ -103,6 +103,9 @@ fn __numericEntity(s : string, start : i64, len : i64) : i64 {
 
     if (value >= SURROGATE_LO && value <= SURROGATE_HI) {
         return -1; // UTF-16 surrogate
+    }
+    if (value == 0) {
+        return -1; // a NUL would break the string's NUL-free invariant
     }
     return value;
 }

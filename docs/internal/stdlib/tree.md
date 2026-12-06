@@ -156,17 +156,17 @@ src/
 
 ```
 axle/
-  collections/                              2091  (4 fichiers)
+  collections/                              2122  (4 fichiers)
     arraylist.axle                           727
     collections.axle                         150
-    hashmap.axle                             754
-    hashset.axle                             460
+    hashmap.axle                             771
+    hashset.axle                             474
   concurrent/                                663  (1 fichiers)
     concurrent.axle                          663
-  core/                                     1076  (5 fichiers)
+  core/                                     1111  (5 fichiers)
     ascii.axle                               230
-    bits.axle                                217
-    bytes.axle                               383
+    bits.axle                                225
+    bytes.axle                               410
     checks.axle                              131
     util.axle                                115
   ffi/                                      1016  (6 fichiers)
@@ -177,9 +177,9 @@ axle/
       fs.axle                                162
       mem.axle                               100
       proc.axle                               25
-  io/                                       1779  (2 fichiers)
+  io/                                       1793  (2 fichiers)
     io.axle                                 1206
-    path.axle                                573
+    path.axle                                587
   lang/                                      128  (1 fichiers)
     lang.axle                                128
   net/                                      3297  (11 fichiers)
@@ -207,17 +207,17 @@ axle/
     target.axle                               43
   system/                                    112  (1 fichiers)
     log.axle                                 112
-  text/                                     5623  (12 fichiers)
+  text/                                     5643  (12 fichiers)
     boxing.axle                              692
-    checksum.axle                             98
-    csv.axle                                 248
-    encoding.axle                            350
-    escape.axle                              366
+    checksum.axle                             99
+    csv.axle                                 247
+    encoding.axle                            362
+    escape.axle                              369
     hashing.axle                             305
     json.axle                                904
     regex.axle                               169
     text.axle                               1454
-    url.axle                                 455
+    url.axle                                 460
     uuid.axle                                 93
     version.axle                             489
   time/                                      679  (2 fichiers)
@@ -243,7 +243,7 @@ native/
     mod.rs                                    18
     thread.rs                                 42
     waiting.rs                                89
-  net/                                      5021  (26 fichiers)
+  net/                                      5044  (26 fichiers)
     addr.rs                                  173
     async_io.rs                              368
     async_ops.rs                             113
@@ -253,13 +253,13 @@ native/
     inet.rs                                  136
     mod.rs                                    51
     refusal.rs                               178
-    server_socket.rs                         266
+    server_socket.rs                         275
     socket.rs                                383
-    stream.rs                                349
+    stream.rs                                357
     timeout.rs                                90
-    sys/                                    2519  (13 fichiers)
+    sys/                                    2525  (13 fichiers)
       blocking_wait.rs                       164
-      mod.rs                                 299
+      mod.rs                                 305
       sock.rs                                307
       sock_shared.rs                         140
       sys_unix/                              683  (4 fichiers)
@@ -297,10 +297,10 @@ native/
   system/                                    102  (2 fichiers)
     log.rs                                    96
     mod.rs                                     6
-  text/                                      881  (5 fichiers)
+  text/                                      882  (5 fichiers)
     json.rs                                   19
     mod.rs                                     6
-    regex.rs                                 338
+    regex.rs                                 339
     text.rs                                  415
     uuid.rs                                  103
 ```
@@ -310,7 +310,8 @@ native/
 ```
 src/
   error.rs                                    24
-  lib.rs                                      75
+  export_attribute.rs                         27
+  lib.rs                                      77
 ```
 
 ## Limits / Uncabled

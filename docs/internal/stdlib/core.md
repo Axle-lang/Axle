@@ -42,7 +42,7 @@ Bit-level arithmetic over raw patterns. The counts, the byte swaps and the 64-bi
 | `isPowerOfTwo32` / `nextPowerOfTwo32` | `(i32) : bool` / `(i32) : i32` |
 | `isPowerOfTwo64` / `nextPowerOfTwo64` | `(i64) : bool` / `(i64) : i64` |
 
-**Conventions.** `leadingZerosN(0)` and `trailingZerosN(0)` are `N`. Rotates take `n` modulo the width. `nextPowerOfTwo*(x)` for `x <= 1` is `1`.
+**Conventions.** `leadingZerosN(0)` and `trailingZerosN(0)` are `N`. Rotates take `n` modulo the width. `nextPowerOfTwo*(x)` for `x <= 1` is `1`, and it saturates at the largest power of two the type holds (2^30 for `i32`, 2^62 for `i64`) instead of shifting into the sign bit.
 
 ## `std/core/bytes`
 
@@ -58,11 +58,11 @@ Shared byte-level primitives for the pure-Axle stdlib: the low-level toolbox tha
 | `putByte(buffer, offset, value)` | `(ptr<i8>, i64, i32) : void` | write one byte into a scratch buffer |
 | `getByte(buffer, offset)` | `(ptr<i8>, i64) : i32` | read one byte, `0..255` |
 | `putStr(buffer, offset, lit)` | `(ptr<i8>, i64, string) : i64` | copy a literal's bytes; returns the next offset |
-| `putStrLen(buffer, offset, lit, litLen)` | `(ptr<i8>, i64, string, i64) : i64` | as `putStr`, with the byte length supplied, so the length is not measured again |
-| `findByte(s, start, end, target)` | `(string, i64, i64, i32) : i64` | first index of `target` in `[start, end)`, `-1` if absent |
-| `rfindByte(s, start, end, target)` | `(string, i64, i64, i32) : i64` | last index of `target` in `[start, end)`, `-1` if absent |
+| `putStrLen(buffer, offset, lit, litLen)` | `(ptr<i8>, i64, string, i64) : i64` | as `putStr`, with the byte length supplied, so the length is not measured again; a length past `lit`'s bytes is clamped to them |
+| `findByte(s, start, end, target)` | `(string, i64, i64, i32) : i64` | first index of `target` in `[start, end)` (the window is clamped to the string), `-1` if absent |
+| `rfindByte(s, start, end, target)` | `(string, i64, i64, i32) : i64` | last index of `target` in `[start, end)` (clamped likewise), `-1` if absent |
 | `findFirstOf3(s, start, end, a, b, c)` | `(string, i64, i64, i32, i32, i32) : i64` | first index of any of three bytes |
-| `bytesMatchAt(s, sub, subl, at)` | `(string, string, i64, i64) : bool` | whether `sub`'s first `subl` bytes match `s` at `at` |
+| `bytesMatchAt(s, sub, subl, at)` | `(string, string, i64, i64) : bool` | whether `sub`'s first `subl` bytes match `s` at `at`; a window that leaves either string does not match |
 | `byteRangeCompare(a, aStart, aEnd, b, bStart, bEnd)` | `(string, i64, i64, string, i64, i64) : i32` | lexicographic compare of two byte ranges |
 | `putUtf8(buffer, offset, codepoint)` | `(ptr<i8>, i64, i32) : i64` | UTF-8 encode one scalar; returns the next offset |
 | `utf8Valid(buffer, len)` | `(ptr<i8>, i64) : bool` | strict UTF-8 validation |

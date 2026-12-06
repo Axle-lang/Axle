@@ -262,9 +262,28 @@ fn run_pipeline() -> Result<(), BuildError> {
         // (`__axle_stdlib_{stem}_…`) keeps the wider scan collision-free.
         let mut rust_symbols = HashMap::new();
         if let Some(native) = &m.native_file {
-            for path in &native_files_for(native) {
+            // A symbol exported by two sibling files passes the coherence check
+            // on whichever copy wins and fails only at the user's link line,
+            // so the second export is refused here with both paths.
+            let mut origins: HashMap<String, PathBuf> = HashMap::new();
+            for path in &native_files_for(native, &mut issues) {
                 match native_scan::extract_axle_native_symbols(path, &fallibility) {
-                    Ok(syms) => rust_symbols.extend(syms),
+                    Ok(syms) => {
+                        for (name, sig) in syms {
+                            match origins.get(&name) {
+                                Some(first) => issues.push(format!(
+                                    "native symbol `{}` is exported by both {} and {}",
+                                    name,
+                                    first.display(),
+                                    path.display()
+                                )),
+                                None => {
+                                    origins.insert(name.clone(), path.clone());
+                                    rust_symbols.insert(name, sig);
+                                }
+                            }
+                        }
+                    }
                     Err(e) => issues.push(format!("scanning {}: {}", path.display(), e)),
                 }
             }
@@ -1499,20 +1518,32 @@ fn runtime_metadata() -> Option<&'static StdlibMetadata> {
 /// All `.rs` files whose `#[axle_native]` symbols may satisfy
 /// `extern "C" fn`s in the same module group. Always includes `path`
 /// itself; for files inside a group dir (`native/<group>/foo.rs`),
-/// also returns every other `.rs` in that dir.
-fn native_files_for(path: &Path) -> Vec<PathBuf> {
+/// also returns every other `.rs` in that dir. A directory or entry that
+/// cannot be read is reported through `issues`: dropping it would make the
+/// coherence check blame a missing export for a shim that exists.
+fn native_files_for(path: &Path, issues: &mut Vec<String>) -> Vec<PathBuf> {
     let mut out = vec![path.to_path_buf()];
     if let Some(dir) = path.parent() {
-        if let Ok(entries) = fs::read_dir(dir) {
-            for e in entries.flatten() {
-                let p = e.path();
-                if p == path {
-                    continue;
-                }
-                let is_rs = p.extension().and_then(|s| s.to_str()) == Some("rs");
-                let is_mod = p.file_stem().and_then(|s| s.to_str()) == Some("mod");
-                if is_rs && !is_mod {
-                    out.push(p);
+        match fs::read_dir(dir) {
+            Err(e) => issues.push(format!("reading {}: {}", dir.display(), e)),
+            Ok(entries) => {
+                for entry in entries {
+                    let e = match entry {
+                        Ok(e) => e,
+                        Err(err) => {
+                            issues.push(format!("reading an entry of {}: {}", dir.display(), err));
+                            continue;
+                        }
+                    };
+                    let p = e.path();
+                    if p == path {
+                        continue;
+                    }
+                    let is_rs = p.extension().and_then(|s| s.to_str()) == Some("rs");
+                    let is_mod = p.file_stem().and_then(|s| s.to_str()) == Some("mod");
+                    if is_rs && !is_mod {
+                        out.push(p);
+                    }
                 }
             }
         }

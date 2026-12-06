@@ -276,6 +276,8 @@ desugar via the zero-arg ctor.
 | `mkdir` / `mkdirs` / `delete` | `() : void` | `IOException` |
 | `rename(to)` / `copy(to)` | `(string) : void` | `IOException` |
 
+`parent` of a root-level entry is the root (`/a` gives `/`, `C:/a` gives `C:/`). `copy` reads the source whole and closes it before opening the destination, so copying a file onto itself keeps its content; a short write raises `IOException`.
+
 ## Limits / Uncabled
 
 | Item | State | Where it would plug in |

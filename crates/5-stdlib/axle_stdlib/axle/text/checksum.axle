@@ -6,9 +6,10 @@
  * friendly : pass the previous result as the seed to extend an
  * existing checksum without re-hashing.
  *
- * Use `std/hashing` for HashMap keys; `std/crypto` for
- * security-relevant integrity. These are for "did the file arrive
- * intact" / "is the cache stale" checks.
+ * Use `std/hashing` for HashMap keys. These are not
+ * security-relevant integrity checks: they answer "did the file arrive
+ * intact" / "is the cache stale". Both fold every UTF-8 byte of the
+ * string, not its codepoints.
  *
  * Implemented in pure Axle.
  */
@@ -18,7 +19,7 @@
 /**
  * IEEE 802.3 CRC32, reflected form.
  *   POLY = 0xEDB88320, mask = 0xFFFFFFFF.
- * Table-less inner loop : 8 polynomial divisions per byte. Slower
+ * Table-less inner loop : one shift per bit of each byte. Slower
  * than a 256-entry lookup, but the algorithm is exact.
  *
  * @param seed   previous CRC32 result to extend (0 to start fresh)
@@ -29,7 +30,7 @@ fn crc32Update(seed : i64, data : string) : i64 {
     let CRC32_MASK : i64 = 0xFFFFFFFF;       // emulate u32 wrapping on i64
 
     var crc : i64 = (seed ^ CRC32_MASK) & CRC32_MASK; // !seed in u32
-    let length : i32 = data.length;
+    let length : i32 = data.byteLength as i32;
 
     for (i of 0..length) {
         let byte : i64 = data.byteAt(i as i64) as i64;
@@ -78,7 +79,7 @@ fn adler32Update(seed : i64, data : string) : i64 {
         b = (seed >> 16) & ADLER_HALF_MASK;
     }
 
-    let length : i32 = data.length;
+    let length : i32 = data.byteLength as i32;
     for (i of 0..length) {
         let byte : i64 = data.byteAt(i as i64) as i64;
         a = (a + byte) % ADLER_MODULO;

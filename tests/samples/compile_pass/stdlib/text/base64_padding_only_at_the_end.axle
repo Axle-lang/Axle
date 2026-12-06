@@ -1,0 +1,24 @@
+// EXPECTED_EXIT: 0
+// base64Decode accepts `=` only as trailing padding (at most two): padding in
+// the middle of the input, or a third `=`, is malformed rather than skipped.
+use std::text::encoding::base64Decode;
+
+/// The decoded text, or "refused" when the input is malformed.
+fn decoded(s : string) : string {
+    try {
+        return base64Decode(s);
+    } catch e : ParseException {
+        return "refused";
+    } catch e : IllegalArgumentException {
+        return "refused";
+    }
+}
+
+fn main() : i32 {
+    if (!decoded("aGVsbG8=").equals("hello")) { return 1; }
+    if (!decoded("YQ==").equals("a")) { return 2; }
+    if (!decoded("QQ==QQ==").equals("refused")) { return 3; }
+    if (!decoded("YQ===").equals("refused")) { return 4; }
+    if (!decoded("YQ=Q").equals("refused")) { return 5; }
+    return 0;
+}

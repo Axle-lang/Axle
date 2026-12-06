@@ -324,7 +324,12 @@ class Path {
         if (cut < 0) {
             return p; // bare name
         }
-        if (cut < rl) { cut = rl; }
+        if (cut < rl) {
+            // The last separator belongs to the root prefix, so the
+            // parent is the root itself ("/a" -> "/", "C:/a" -> "C:/").
+            p.repr = __pathSlice(t, 0, rl);
+            return p;
+        }
         p.repr = __pathTrimEnd(__pathSlice(t, 0, cut + 1));
         return p;
     }
@@ -547,18 +552,27 @@ class Path {
         fs::fseek(src, 0, fs::SEEK_END());
         let size : i64 = fs::ftell(src);
         fs::fseek(src, 0, fs::SEEK_SET());
-        let dst : ptr = fileOpen(to, OPEN_WRITE);
-        if (__pathStreamId(dst) == 0) {
-            fs::fclose(src);
-            throw IOException("Path::copy: cannot open destination");
-        }
+        // The source is read whole and closed before the destination is
+        // opened for writing: opening it first truncates the source when
+        // both name the same file.
+        let buf : i8[] = new i8[size + 1]; // +1 keeps an empty file's buffer non-empty
+        var got : i64 = 0;
         if (size > 0) {
-            let buf : i8[] = new i8[size];
-            let got : i64 = fs::fread(__pathPtr(bufferAddr(buf)), 1, size, src);
-            fs::fwrite(__pathPtr(bufferAddr(buf)), 1, got, dst);
+            got = fs::fread(__pathPtr(bufferAddr(buf)), 1, size, src);
         }
         fs::fclose(src);
+        let dst : ptr = fileOpen(to, OPEN_WRITE);
+        if (__pathStreamId(dst) == 0) {
+            throw IOException("Path::copy: cannot open destination");
+        }
+        var written : i64 = 0;
+        if (got > 0) {
+            written = fs::fwrite(__pathPtr(bufferAddr(buf)), 1, got, dst);
+        }
         fs::fclose(dst);
+        if (written != got) {
+            throw IOException("Path::copy: short write to destination");
+        }
     }
 
     /**

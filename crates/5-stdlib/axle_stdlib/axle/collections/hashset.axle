@@ -129,11 +129,25 @@ class HashSet<T> {
 
     /**
      * Reset every control byte to empty and zero the live / tombstone
-     * counters, keeping the current capacity.
+     * counters, keeping the current capacity. Each live key is released
+     * as `remove` releases it.
      */
     pub fn clear(mut self) : void {
         let MIRROR_WIDTH : i64 = 16;
         let CTRL_EMPTY : i8 = -128 as i8;
+
+        // A live slot is retired before its key is released, so the
+        // release rests on the same unreachability `remove` proves.
+        var slot : i64 = 0;
+        while (slot < self.cap) {
+            if ((self.meta[slot] as i32) >= 0) {
+                self.meta[slot] = CTRL_EMPTY;
+                unsafe {
+                    releaseSlot(self.keys, slot);
+                }
+            }
+            slot = slot + 1;
+        }
 
         var i : i64 = 0;
         let metaLen : i64 = self.cap + MIRROR_WIDTH;

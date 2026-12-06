@@ -1,0 +1,14 @@
+// EXPECTED_EXIT: 0
+// crc32 and adler32 fold every UTF-8 byte of a string, not one per codepoint.
+
+use std::text::checksum::crc32;
+use std::text::checksum::adler32;
+
+fn main() : i32 {
+    // Reference values over the UTF-8 bytes of "é" and "aé€".
+    if (crc32("é") != 235179326) { return 1; }
+    if (adler32("é") != 36766061) { return 2; }
+    if (crc32("aé€") != 2416945180) { return 3; }
+    if (adler32("aé€") != 219481054) { return 4; }
+    return 0;
+}

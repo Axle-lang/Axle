@@ -248,9 +248,15 @@ pub(crate) fn send_raw(raw: RawSocketHandle, data: &[u8]) -> SysResult<usize> {
 
 /// A duration as whole milliseconds, clamped rather than wrapped — a wrap
 /// would turn a long deadline into an immediate one, which is the failure a
-/// caller would least expect from asking to wait *longer*.
+/// caller would least expect from asking to wait *longer*. A sub-millisecond
+/// wait rounds up to one: truncating it to zero would read as "no limit" to
+/// the OS timeout options and to the blocking wait alike.
 fn millis_of(wait: Duration) -> u32 {
-    u32::try_from(wait.as_millis()).unwrap_or(u32::MAX)
+    let millis = u32::try_from(wait.as_millis()).unwrap_or(u32::MAX);
+    match wait.is_zero() {
+        true => millis,
+        false => millis.max(1),
+    }
 }
 
 /// Resolve `host` and `port` into the addresses to try, in the order the
@@ -355,6 +361,14 @@ mod tests {
                 .all(|a| a.ip.to_string() == "127.0.0.1" || a.ip.to_string() == "::1"),
             "localhost must resolve to loopback only: {addrs:?}"
         );
+    }
+
+    #[test]
+    fn test_millis_of_rounds_a_sub_millisecond_wait_up_to_one() {
+        assert_eq!(millis_of(Duration::from_micros(500)), 1);
+        assert_eq!(millis_of(Duration::from_millis(7)), 7);
+        assert_eq!(millis_of(Duration::ZERO), 0);
+        assert_eq!(millis_of(Duration::from_secs(u64::MAX / 2)), u32::MAX);
     }
 
     #[test]

@@ -11,8 +11,8 @@ pub(crate) const ERR_ASYNC: &str =
     "#[axle_native] cannot wrap an `async fn` — `extern \"C\"` has no async ABI";
 pub(crate) const ERR_EXPLICIT_ABI: &str =
     "#[axle_native] already emits `extern \"C\"`; remove the explicit ABI";
-pub(crate) const ERR_DUP_NO_MANGLE: &str =
-    "#[axle_native] already emits `#[no_mangle]`; remove the duplicate";
+pub(crate) const ERR_DUP_EXPORT: &str =
+    "#[axle_native] already emits `#[no_mangle]`; remove the `no_mangle` / `export_name` attribute";
 
 /// Build a `compile_error!` token stream pointing at `tokens`, so the
 /// diagnostic lands on the offending part of the user's function rather

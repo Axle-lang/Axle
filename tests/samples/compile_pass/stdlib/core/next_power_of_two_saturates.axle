@@ -1,0 +1,18 @@
+// EXPECTED_EXIT: 0
+// nextPowerOfTwo* saturates at the largest power of two the type holds
+// instead of shifting into the sign bit.
+
+use std::core::bits::nextPowerOfTwo32;
+use std::core::bits::nextPowerOfTwo64;
+
+fn main() : i32 {
+    if (nextPowerOfTwo32(1073741824) != 1073741824) { return 1; }
+    if (nextPowerOfTwo32(1073741825) != 1073741824) { return 2; }
+    if (nextPowerOfTwo32(2147483647) != 1073741824) { return 3; }
+
+    let top : i64 = 4611686018427387904;
+    if (nextPowerOfTwo64(top) != top) { return 4; }
+    if (nextPowerOfTwo64(top + 1) != top) { return 5; }
+    if (nextPowerOfTwo64(9223372036854775807) != top) { return 6; }
+    return 0;
+}

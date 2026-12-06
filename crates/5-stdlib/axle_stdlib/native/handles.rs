@@ -30,7 +30,7 @@
 //!   default-constructed (`handle = 0`) instance fails cleanly
 //!   instead of dereferencing null.
 
-use std::fmt::Display;
+use core::fmt::Display;
 
 use axle_common::lang::exception_name as exception_class_name;
 

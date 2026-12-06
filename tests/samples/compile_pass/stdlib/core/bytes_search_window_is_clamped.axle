@@ -1,0 +1,22 @@
+// EXPECTED_EXIT: 0
+// findByte / rfindByte clamp their window to the string (an out-of-range read
+// answers -1, which masks to 255), and bytesMatchAt refuses a window that
+// leaves either string instead of reading it.
+use std::core::bytes::findByte;
+use std::core::bytes::rfindByte;
+use std::core::bytes::bytesMatchAt;
+
+fn main() : i32 {
+    let s : string = "abc";
+    if (findByte(s, 0, 10, 255) != -1) { return 1; }
+    if (rfindByte(s, 0, 10, 255) != -1) { return 2; }
+    if (findByte(s, -4, 3, 97) != 0) { return 3; }
+    if (rfindByte(s, 0, 10, 99) != 2) { return 4; }
+    if (findByte(s, 0, 10, 100) != -1) { return 5; }
+
+    if (!bytesMatchAt(s, "bc", 2, 1)) { return 6; }
+    if (bytesMatchAt(s, "bc", 2, 2)) { return 7; }
+    if (bytesMatchAt(s, "bc", 2, -1)) { return 8; }
+    if (bytesMatchAt(s, "bc", 3, 0)) { return 9; }
+    return 0;
+}

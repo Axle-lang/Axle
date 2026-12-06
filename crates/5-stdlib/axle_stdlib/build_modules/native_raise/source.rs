@@ -37,7 +37,14 @@ fn collect_rust_files(dir: &Path, out: &mut Vec<PathBuf>, issues: &mut Vec<Strin
         issues.push(format!("scanning {}: unreadable directory", dir.display()));
         return;
     };
-    for entry in entries.flatten() {
+    for entry in entries {
+        let entry = match entry {
+            Ok(entry) => entry,
+            Err(e) => {
+                issues.push(format!("scanning an entry of {}: {}", dir.display(), e));
+                continue;
+            }
+        };
         let path = entry.path();
         if path.is_dir() {
             collect_rust_files(&path, out, issues);

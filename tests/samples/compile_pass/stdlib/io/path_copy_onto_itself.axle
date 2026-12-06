@@ -1,0 +1,19 @@
+// EXPECTED_EXIT: 0
+// Path::copy onto the same file leaves its content intact (the destination is
+// opened only after the source has been read), and Path::parent of a
+// root-level entry is the root.
+use std::io::path::Path;
+
+fn main() : i32 ! IOException {
+    let p : Path = Path::from("axle_sample_path_copy_self.tmp");
+    p.writeText("keep me");
+    p.copy("axle_sample_path_copy_self.tmp");
+    let got : string = p.readText();
+    p.delete();
+    if (!got.equals("keep me")) { return 1; }
+
+    if (!Path::from("/a").parent().toString().equals("/")) { return 2; }
+    if (!Path::from("C:/a").parent().toString().equals("C:/")) { return 3; }
+    if (!Path::from("/a/b").parent().toString().equals("/a")) { return 4; }
+    return 0;
+}

@@ -1,0 +1,22 @@
+// EXPECTED_EXIT: 0
+// std/url — a `?` inside the fragment is not a query, a signed port is no
+// port, and a bracketed IPv6 host keeps its colons.
+use std::text::url::urlQuery;
+use std::text::url::urlFragment;
+use std::text::url::urlHost;
+use std::text::url::urlPort;
+
+fn main() : i32 {
+    if (urlQuery("http://h/p#a?b").byteLength != 0) { return 1; }
+    if (!urlFragment("http://h/p#a?b").equals("a?b")) { return 2; }
+    if (!urlQuery("http://h/p?k=v#f?x").equals("k=v")) { return 3; }
+
+    if (urlPort("http://h:-1/") != -1) { return 4; }
+    if (urlPort("http://h:+80/") != -1) { return 5; }
+    if (urlPort("http://h:8080/") != 8080) { return 6; }
+
+    if (!urlHost("http://[::1]:8080/").equals("[::1]")) { return 7; }
+    if (urlPort("http://[::1]:8080/") != 8080) { return 8; }
+    if (urlPort("http://[::1]/") != -1) { return 9; }
+    return 0;
+}

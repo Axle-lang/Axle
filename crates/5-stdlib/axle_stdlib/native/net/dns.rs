@@ -19,7 +19,7 @@
 
 #![allow(clippy::not_unsafe_ptr_arg_deref)]
 
-use std::time::Duration;
+use core::time::Duration;
 
 use axle_common::lang::exception_name as exception_class_name;
 

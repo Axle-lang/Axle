@@ -251,10 +251,22 @@ fn __b64Decode(s : string, urlSafe : bool) : string ! ParseException, IllegalArg
 
     let BYTE_MASK : i32 = 0xFF; // low 8 bits of a reconstructed byte
 
+    let MAX_PADDING : i32 = 2; // a final quantum carries at most two `=`
+
     var symbolCount : i64 = 0;
+    var paddingCount : i32 = 0;
     for (pos of (0 as i64)..srcLen) {
         let ch : i32 = s.byteAt(pos) & 0xFF;
+        if (ch == PADDING_CHAR) {
+            paddingCount = paddingCount + 1;
+            if (paddingCount > MAX_PADDING) {
+                throw ParseException("base64Decode: too much padding");
+            }
+        }
         let skip : bool = isWhitespace(ch) || ch == PADDING_CHAR;
+        if (!skip && paddingCount > 0) {
+            throw ParseException("base64Decode: data after padding");
+        }
         if (!skip) {
             let symbol : i32 = __b64Symbol(ch, urlSafe);
             if (symbol < 0) {

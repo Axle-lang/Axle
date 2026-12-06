@@ -1,0 +1,17 @@
+// EXPECTED_EXIT: 0
+// std/csv — a non-ASCII field comes back byte for byte, and a field holding
+// a carriage return is quoted.
+use std::text::csv::csvFieldCount;
+use std::text::csv::csvField;
+use std::text::csv::csvEncode;
+
+fn main() : i32 ! IndexOutOfBoundsException {
+    let row : string = "café,\"naïve,€\"";
+    if (csvFieldCount(row) != 2) { return 1; }
+    if (!csvField(row, 0).equals("café")) { return 2; }
+    if (!csvField(row, 1).equals("naïve,€")) { return 3; }
+    if (csvField(row, 0).byteLength != 5) { return 4; }
+
+    if (!csvEncode("a\rb").equals("\"a\rb\"")) { return 5; }
+    return 0;
+}

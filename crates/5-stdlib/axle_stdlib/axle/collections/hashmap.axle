@@ -155,11 +155,28 @@ class HashMap<K, V> {
         return self.keys[slot];
     }
 
-    /** Reset every slot to empty and drop all entries and tombstones. */
+    /**
+     * Reset every slot to empty and drop all entries and tombstones,
+     * releasing the key and value of each live entry as `remove` does.
+     */
     pub fn clear(mut self) : void {
         // META_MIRROR trailing mirror bytes; CTRL_EMPTY = 0x80 sentinel.
         let metaMirror : i64 = 16;
         let ctrlEmpty : i8 = -128 as i8;
+
+        // A live slot is retired before its entry is released, so the
+        // release rests on the same unreachability `remove` proves.
+        var slot : i64 = 0;
+        while (slot < self.cap) {
+            if ((self.meta[slot] as i32) >= 0) {
+                self.meta[slot] = ctrlEmpty;
+                unsafe {
+                    releaseSlot(self.keys, slot);
+                    releaseSlot(self.values, slot);
+                }
+            }
+            slot = slot + 1;
+        }
 
         let metaLen : i64 = self.cap + metaMirror;
         var i : i64 = 0;

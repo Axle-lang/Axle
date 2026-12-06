@@ -1,0 +1,30 @@
+// EXPECTED_EXIT: 0
+// Matcher.find searches the whole input from its cursor: an anchor or a word
+// boundary still sees the text before it, and an empty match steps over one
+// whole multi-byte character instead of into it.
+use std::text::regex::Matcher;
+use std::text::regex::Pattern;
+
+fn main() : i32 {
+    let anchored : Pattern = new Pattern("^a");
+    let first : Matcher = anchored.matcher("aa");
+    if (!first.find()) { return 1; }
+    if (first.find()) { return 2; }
+
+    let boundary : Pattern = new Pattern("\\bb");
+    let second : Matcher = boundary.matcher("ab b");
+    var hits : i32 = 0;
+    while (second.find()) {
+        hits = hits + 1;
+    }
+    if (hits != 1) { return 3; }
+
+    let empty : Pattern = new Pattern("");
+    let walk : Matcher = empty.matcher("é€");
+    var steps : i32 = 0;
+    while (walk.find()) {
+        steps = steps + 1;
+    }
+    if (steps != 3) { return 4; }
+    return 0;
+}

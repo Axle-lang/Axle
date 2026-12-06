@@ -15,8 +15,8 @@
  * authority is what follows `//` up to the next `/ ? #`; the host
  * drops any `user@` prefix and `:port` suffix.
  *
- * The structural ASCII bytes are named in each function (module-level
- * `const` is unsupported) so the branches read in characters.
+ * The structural ASCII bytes are named in each function so the branches
+ * read in characters.
  */
 
 use std::ffi::libc::cstr::strByteLen; // byte length of a `string`
@@ -284,50 +284,57 @@ fn __authorityEnd(url : string, srcLen : i64, authStart : i64) : i64 {
 }
 
 /**
- * Parse `[start, end)` as a decimal i32 (optional leading sign), or -1
- * when empty, non-numeric, or out of the i32 range — matching the
- * native port parse with its -1 fallback.
+ * Parse `[start, end)` as a decimal port number, or -1 when empty, not
+ * all digits (a sign is not a digit), or past the i32 range.
  *
  * @param s       source string
  * @param start   inclusive start byte offset of the decimal digits
  * @param end     exclusive end byte offset of the decimal digits
  */
-fn __parseI32OrNeg(s : string, start : i64, end : i64) : i64 {
-    let MINUS_CHAR : i32 = 45;          // '-'
-    let PLUS_CHAR : i32 = 43;           // '+'
-    let ZERO_CHAR : i32 = 48;           // '0'
-    let NINE_CHAR : i32 = 57;           // '9'
-    let I32_MAX : i64 = 2147483647;     // i32::MAX
-    let I32_ABS_MIN : i64 = 2147483648; // |i32::MIN|
+fn __parsePortOrNeg(s : string, start : i64, end : i64) : i64 {
+    let ZERO_CHAR : i32 = 48;       // '0'
+    let NINE_CHAR : i32 = 57;       // '9'
+    let I32_MAX : i64 = 2147483647; // i32::MAX
 
     if (end <= start) { return -1; }
 
-    var digitsStart : i64 = start;
-    var negative : bool = false;
-    let first : i32 = s.byteAt(start) & 0xFF;
-    if (first == MINUS_CHAR || first == PLUS_CHAR) {
-        negative = first == MINUS_CHAR;
-        digitsStart = start + 1;
-        if (digitsStart >= end) {
-            return -1; // sign with no digits
-        }
-    }
-
     var value : i64 = 0;
-    for (pos of digitsStart..end) {
+    for (pos of start..end) {
         let byte : i32 = s.byteAt(pos) & 0xFF;
         if (byte < ZERO_CHAR || byte > NINE_CHAR) {
             return -1; // not '0'..'9'
         }
         value = value * 10 + (byte - ZERO_CHAR);
-        if (value > I32_ABS_MIN) { return -1; }
-    }
-
-    if (negative) { value = -value; }
-    if (value > I32_MAX || value < (-I32_ABS_MIN)) {
-        return -1;
+        if (value > I32_MAX) { return -1; }
     }
     return value;
+}
+
+/**
+ * Offset of the `:` that separates host from port in the authority
+ * `[userStart, authEnd)`, or -1 when there is none. A bracketed IPv6
+ * literal (`[::1]`) keeps its own colons: only a `:` right after the
+ * closing bracket separates a port.
+ *
+ * @param url         URL being decomposed
+ * @param userStart   first byte after any `user@` prefix
+ * @param authEnd     exclusive end of the authority
+ */
+fn __portColon(url : string, userStart : i64, authEnd : i64) : i64 {
+    let COLON_CHAR : i32 = 58;         // ':'
+    let OPEN_BRACKET_CHAR : i32 = 91;  // '['
+    let CLOSE_BRACKET_CHAR : i32 = 93; // ']'
+
+    if (userStart < authEnd && (url.byteAt(userStart) & 0xFF) == OPEN_BRACKET_CHAR) {
+        let close : i64 = findByte(url, userStart, authEnd, CLOSE_BRACKET_CHAR);
+        if (close < 0) { return -1; }
+        let next : i64 = close + 1;
+        if (next < authEnd && (url.byteAt(next) & 0xFF) == COLON_CHAR) {
+            return next;
+        }
+        return -1;
+    }
+    return findByte(url, userStart, authEnd, COLON_CHAR);
 }
 
 /**
@@ -349,8 +356,7 @@ fn urlScheme(url : string) : string {
  * @param url    URL to decompose
  */
 fn urlHost(url : string) : string {
-    let AT_CHAR : i32 = 64;    // '@'
-    let COLON_CHAR : i32 = 58; // ':'
+    let AT_CHAR : i32 = 64; // '@'
 
     let srcLen : i64 = url.byteLength;
     let after : i64 = __afterScheme(url, srcLen);
@@ -365,7 +371,7 @@ fn urlHost(url : string) : string {
     var userStart : i64 = authStart;
     if (at >= 0) { userStart = at + 1; }
 
-    let colon : i64 = findByte(url, userStart, authEnd, COLON_CHAR); // first ':'
+    let colon : i64 = __portColon(url, userStart, authEnd);
     var hostEnd : i64 = authEnd;
     if (colon >= 0) { hostEnd = colon; }
 
@@ -378,8 +384,7 @@ fn urlHost(url : string) : string {
  * @param url    URL to decompose
  */
 fn urlPort(url : string) : i32 {
-    let AT_CHAR : i32 = 64;    // '@'
-    let COLON_CHAR : i32 = 58; // ':'
+    let AT_CHAR : i32 = 64; // '@'
 
     let srcLen : i64 = url.byteLength;
     let after : i64 = __afterScheme(url, srcLen);
@@ -394,9 +399,9 @@ fn urlPort(url : string) : i32 {
     var userStart : i64 = authStart;
     if (at >= 0) { userStart = at + 1; }
 
-    let colon : i64 = rfindByte(url, userStart, authEnd, COLON_CHAR); // last ':'
+    let colon : i64 = __portColon(url, userStart, authEnd);
     if (colon < 0) { return -1; }
-    return __parseI32OrNeg(url, colon + 1, authEnd) as i32;
+    return __parsePortOrNeg(url, colon + 1, authEnd) as i32;
 }
 
 /**
@@ -430,14 +435,14 @@ fn urlQuery(url : string) : string {
     let HASH_CHAR : i32 = 35;     // '#'
 
     let srcLen : i64 = url.byteLength;
-    let q : i64 = findByte(url, 0, srcLen, QUESTION_CHAR);
-    if (q < 0) { return ""; }
-
-    let qStart : i64 = q + 1;
-    let hash : i64 = findByte(url, qStart, srcLen, HASH_CHAR);
+    // A `?` after the `#` belongs to the fragment, so the search stops there.
+    let hash : i64 = findByte(url, 0, srcLen, HASH_CHAR);
     var qEnd : i64 = srcLen;
     if (hash >= 0) { qEnd = hash; }
-    return __substr(url, qStart, qEnd);
+
+    let q : i64 = findByte(url, 0, qEnd, QUESTION_CHAR);
+    if (q < 0) { return ""; }
+    return __substr(url, q + 1, qEnd);
 }
 
 /**
