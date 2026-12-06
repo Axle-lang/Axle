@@ -349,13 +349,10 @@ fn emit_stdlib_artifacts(
     // Names are mangled to their FFI symbols before merging, so two modules
     // can reuse a short name (`fileNew`, `socketNew`) without colliding.
     //
-    // Compiles carry the target's portable baseline CPU (`x86-64` /
-    // `generic`), never the build machine's: codegen stamps the effective
-    // target's baseline at every level, so the shipped `stdlib.bc` is not
-    // tinted by whichever CPU built it — the portability the build depends on
-    // (`SIGILL` on a CPU the build never saw) is now the default rather than a
-    // level's side effect. Only the merge below is raised, and it stamps no
-    // per-fn attribute.
+    // Each compile targets the portable baseline CPU (`x86-64` / `generic`),
+    // never the build machine's, so the shipped `stdlib.bc` cannot emit an
+    // instruction a CPU that never saw the build lacks (`SIGILL`). The merge
+    // below stamps no per-fn attribute.
     let mut per_module: Vec<(String, Vec<u8>)> = Vec::with_capacity(compiled.len());
     for (module_path, hir, _throws, _rungs) in compiled {
         let mut mangled = hir.clone();

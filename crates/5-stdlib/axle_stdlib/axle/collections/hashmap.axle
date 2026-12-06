@@ -234,7 +234,7 @@ class HashMap<K, V> {
         let emptyNeedle : i8x16 = i8x16.splat(ctrlEmpty);
         // No in-band sentinel: a separate `claimed` flag says whether the slot
         // has been picked, so its value never leaves `[0, mask]`. With `-1`
-        // standing for "unclaimed" the interval was `[-1, mask]`, which proves
+        // standing for "unclaimed" would widen it to `[-1, mask]`, which proves
         // neither half of a bounds obligation.
         var claimed : bool = false;
         var claimedSlot : i64 = 0;

@@ -111,8 +111,8 @@ pub(super) fn write_dump() {
             );
         }
     }
-    // Under the lock rather than copied out of it: the buffer is a kilobyte of
-    // path, and nothing contends here — one writer, at exit.
+    // Under the lock rather than copied out of it: the buffer holds path text only, and
+    // nothing contends here — one writer, at exit.
     OUT_PATH.with_cached(|held| match held.and_then(Option::as_ref) {
         Some(path) => write_file(path, out.as_bytes()),
         // `prime` never ran, or named a path that did not fit. Neither is a

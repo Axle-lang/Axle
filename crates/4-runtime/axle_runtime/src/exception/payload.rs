@@ -188,9 +188,7 @@ impl MsgBuf {
 /// This is the one caller of [`MsgBuf::release`] whose position matters: the
 /// recycler that block goes back to is still there because
 /// `thread_teardown::run` fixes where this runs. `fill`'s growth path reaches
-/// the same function from live user code, with no such guarantee — which is
-/// why the pool's entry point reaches its cache through `try_with` and falls
-/// back to the global allocator rather than requiring the cache to exist.
+/// the same function from live user code, with no such guarantee.
 pub(crate) fn teardown() {
     MESSAGE_BUF.with(|cell| cell.borrow_mut().release());
 }

@@ -30,10 +30,10 @@
 /// An Axle program has the compiler to put `libaxle_reactor.a` on its link
 /// line; a Rust one has this.
 ///
-/// Here rather than at each of the twenty-odd binaries and test crates that
-/// need it: every Rust executable in this workspace links this rlib, and an
-/// incantation repeated per link point is one the next test file forgets. As
-/// `_`, because nothing is imported from it.
+/// Here rather than at each binary and test crate that needs it: every Rust
+/// executable in this workspace links this rlib, and an incantation repeated
+/// per link point is one the next test file forgets. As `_`, because nothing
+/// is imported from it.
 extern crate axle_reactor as _;
 
 // Mounting `native/` by path gives the shims their canonical `native::…`

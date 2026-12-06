@@ -1,11 +1,11 @@
 //! Terminal abort paths.
 //!
 //! `axle_unhandled_exception` is reached when a pending exception
-//! escapes `main`; `axle_panic_msg` / `axle_panic_oob` are the
-//! codegen-emitted traps for guards that can't arise from
-//! user-throwable code (bad array size, `INT_MIN / -1`, runtime
-//! division by zero, out-of-bounds index). All three diverge via
-//! libc's `exit(1)`.
+//! escapes `main`; `axle_panic_msg`, `axle_panic_oob` and
+//! `axle_panic_narrow` are the codegen-emitted traps for guards that can't
+//! arise from user-throwable code (bad array size, `INT_MIN / -1`, runtime
+//! division by zero, out-of-bounds index, a narrowing that does not fit).
+//! All four diverge via libc's `exit(1)`.
 //!
 //! libc's and not `std::process::exit`, for the reason
 //! [`crate::ffi`]'s entry points give: the Rust one is reachable from the

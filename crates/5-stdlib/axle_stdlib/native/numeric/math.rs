@@ -7,14 +7,12 @@
 //! through the `std/ffi/libm` bindings, facade methods delegate to
 //! same-file free fns.
 //!
-//! What's left here: the `Math` zero-arg factory ctor. User-side
-//! sema synthesises a call to `mangle_method(module, "Math", "new")`
-//! for every `Math.X(...)` lookup, which expects an
-//! `__axle_stdlib_math_Math_new() -> i64` symbol. The Axle-declared
-//! `constructor` lowers to a `Math::__ctor` symbol — close, but
-//! lld won't match the two without an explicit `_new` shim. Until
-//! the rename machinery picks up `::__ctor` → `_new` automatically
-//! for ctor-less classes, the four-line factory below stays.
+//! What's left here: the `Math` zero-arg factory. Sema calls
+//! `mangle_method(module, "Math", "new")` for every `Math.X(...)`
+//! lookup, so the symbol `__axle_stdlib_math_Math_new() -> i64` must
+//! exist. Naming a class constructor `_new` is not derived from the
+//! Axle-declared `constructor` (which lowers to `Math::__ctor`), so
+//! this factory supplies the symbol sema asks for.
 
 use axle_stdlib_macros::axle_native;
 

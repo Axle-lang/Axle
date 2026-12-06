@@ -127,7 +127,7 @@ fn stdlib_bc_declares_only_mangled_ffi_names() {
         // the HIR codegen so the throw lowering can call them.
         "axle_unhandled_exception",
         // Post-call check the codegen emits around any extern "C" fn
-        // declared `throws X`. Resides in axle_runtime/src/exception.rs.
+        // declared `throws X`. Defined in `axle_runtime::exception`.
         "axle_has_exception",
         "axle_take_exception",
         "axle_current_exception_class_id",

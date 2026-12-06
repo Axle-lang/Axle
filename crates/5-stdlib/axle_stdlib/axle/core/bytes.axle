@@ -97,8 +97,8 @@ fn putStr(buffer : ptr<i8>, offset : i64, lit : string) : i64 {
 }
 
 /**
- * Like `putStr` but accepts a pre-computed byte length — avoids a
- * redundant `strByteLen` call when the caller already knows it.
+ * Like `putStr`, with the byte length supplied by the caller rather than
+ * read from `lit`.
  */
 fn putStrLen(buffer : ptr<i8>, offset : i64, lit : string, litLen : i64) : i64 {
     unsafe {
@@ -182,12 +182,10 @@ fn findFirstOf3(
 /**
  * `true` if the `subl` bytes of `sub` occur in `s` at byte offset `at`.
  *
- * The iteration bound `subl` is already validated by the caller, so
- * the `__string_byte_at` builtin's inline `gep i8 + load i8` path is
- * safe — it lowers to a direct memory read with no FFI hop and no -1
- * sentinel, unlike the codepoint-aware `byteAt` shim this loop
- * formerly used. The two `byteAt` calls per iteration were opaque to
- * the vectoriser; the builtin form is fully inlinable.
+ * The reads go through the `__string_byte_at` builtin: an inline
+ * `gep i8 + load i8` with no FFI hop and no -1 sentinel, so the loop
+ * vectorises. Nothing here checks `at + subl` against the length: the
+ * caller keeps the window inside `s`.
  *
  * @param s      haystack string compared against
  * @param sub    needle string whose leading bytes are matched

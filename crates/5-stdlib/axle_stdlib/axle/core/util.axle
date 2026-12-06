@@ -36,7 +36,7 @@ class Pair<A, B> {
  * Minimal surface: the heavy `map` / `filter` / `ifPresent`
  * methods require lambdas (deferred). `orElse(fallback)` is the
  * only safe accessor — a typed `get() throws NoSuchElementException`
- * depends on the throwing-i32-return gap (api/stdlib.md #9).
+ * needs a throwing `i32` return the compiler does not yet express.
  */
 
 class Optional<T> {

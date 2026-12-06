@@ -15,10 +15,6 @@
  * which matches LLVM's `is_zero_poison = false`.
  */
 
-// Operand bit-widths, used as the upper bound in rotates and
-// next-power-of-two so the intent ("the full word width") reads
-// clearly at each call site.
-
 // ─── Population count (Hamming weight) ──────────────────────
 
 /**
@@ -213,11 +209,8 @@ fn nextPowerOfTwo32(x : i32) : i32 {
  * @param x   64-bit value; `x <= 1` returns 1, else rounds up to a power of two
  */
 fn nextPowerOfTwo64(x : i64) : i64 {
-    // The `1 as i64` casts force the literal and the shift result to
-    // i64 so codegen returns an i64-typed value matching the function
-    // signature. Bare `return 1;` and `return 1 << shift;` emit
-    // `ret i32` from an i64-typed function (lli rejects ; the static
-    // linker accepts but the wider use case is fragile).
+    // The `1 as i64` casts type the literal and the shift as i64, so the
+    // return matches the i64 signature; a bare `1` would stay i32.
     if (x <= 1) { return 1 as i64; }
     let shift : i32 = 64 - leadingZeros64(x - 1);
     return (1 as i64) << shift;

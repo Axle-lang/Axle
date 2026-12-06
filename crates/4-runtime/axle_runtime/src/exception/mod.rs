@@ -34,7 +34,7 @@
 //! - [`panic`] — the terminal abort paths (`axle_unhandled_exception`,
 //!   `axle_panic_msg`, `axle_panic_oob`).
 //! - [`verbose`] — the `AXLE_VERBOSE` gate the throw diagnostics read.
-//! - [`context`] — the three per-thread cells above as one execution
+//! - [`context`] — the per-thread slot, placeholder and message buffer as one execution
 //!   context's state, exchanged at every task switch so a context's raise and
 //!   its caught message stay its own.
 //! - [`stash`] — `StashedException`, a raise captured off one context's slot

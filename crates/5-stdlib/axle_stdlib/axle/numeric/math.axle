@@ -1,10 +1,10 @@
 /**
  * std/numeric/math — numeric utilities.
  *
- * Pure functions over scalar primitives. No state, no allocation,
- * no exceptions: every operation that would mathematically fail
- * (sqrt of a negative, log of zero, …) follows IEEE 754 semantics
- * and returns NaN / ±∞ rather than throwing.
+ * Pure functions over scalar primitives. No state, no allocation.
+ * Every operation that would mathematically fail (sqrt of a negative,
+ * log of zero, …) follows IEEE 754 semantics and returns NaN / ±∞
+ * rather than throwing; the checked magnitude pair is the one exception.
  *
  * Constants and operations that DO have a natural receiver (`x.sqrt()`,
  * `n.abs()`, `a.min(b)`, `x.ln()`, …) resolve through the primitive
@@ -549,9 +549,9 @@ fn hypot(x : f64, y : f64) : f64 {
 
 /**
  * Combined `sin` + `cos` of the same argument. The GNU `sincos` extension
- * would fuse the two through one shared argument reduction (~33% on glibc /
- * musl), but it isn't part of the MSVC / lld libm, so a portable wrapper
- * that issues both calls keeps the surface usable everywhere.
+ * would fuse the two through one shared argument reduction, but it is not
+ * part of the MSVC / lld libm, so a portable wrapper that issues both calls
+ * keeps the surface usable everywhere.
  *
  * @param x  angle in radians
  */

@@ -620,10 +620,9 @@ fn synthesize_generic_body_spans(mut f: axle_hir::HirFunction) -> axle_hir::HirF
 /// stdlib-relative ids through (mirror of `generic_body` on a generic
 /// class method).
 ///
-/// Returns `(None, None)` when no stdlib class grafts the method: the
-/// contract is still carried, the default body simply links nowhere yet —
-/// the carry-only state (behaviour unchanged) for a trait whose only
-/// implementer is in a downstream user compilation.
+/// Returns `(None, None)` when no stdlib class grafts the method: the contract
+/// is still carried, and the default body links nowhere — the carry-only state
+/// for a trait whose only implementer is in a downstream user compilation.
 fn trait_default_body_export(
     hir: &axle_hir::HirProgram,
     method_name: &str,

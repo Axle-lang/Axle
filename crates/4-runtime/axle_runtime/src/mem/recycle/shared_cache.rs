@@ -5,8 +5,8 @@
 //! Every `share new T()` allocates a fresh block and every last-strong drop
 //! frees it. A churn-heavy program (a hot loop that allocates one node per
 //! iteration and drops the previous) hands the global allocator a stream of
-//! same-size `alloc` / `dealloc` pairs — a locked, general-purpose path that
-//! dominates the refcount bench. This cache intercepts that pair: a freed
+//! same-size `alloc` / `dealloc` pairs — a locked, general-purpose path paid
+//! on every churn. This cache intercepts that pair: a freed
 //! block is pushed onto a per-thread, per-size-class LIFO free-list instead of
 //! returned to the allocator, and the next allocation of the same class pops
 //! it back — a handful of unlocked instructions, no `malloc`/`free`.

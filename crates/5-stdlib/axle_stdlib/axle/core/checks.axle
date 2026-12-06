@@ -10,7 +10,6 @@
  * `assert` / `Preconditions.checkArgument` conventions:
  *   - `require*` = precondition (throws IllegalArgumentException)
  *   - `check*`   = state invariant (throws IllegalStateException)
- *   - `ensure*`  = postcondition (throws IllegalStateException)
  */
 
 use std::ffi::libc::cstr::strByteLen; // byte length of a `string`

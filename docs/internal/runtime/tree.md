@@ -301,13 +301,13 @@ src/
       semaphore.rs                            99
       sleep.rs                                25
       tests.rs                               696  [test]
-  exception/                                1423  (10 fichiers)
+  exception/                                1421  (10 fichiers)
     context.rs                                38
     free.rs                                   89
     mod.rs                                    68
     native_throw.rs                          299
     panic.rs                                 185
-    payload.rs                               342
+    payload.rs                               340
     registry.rs                              143
     slot.rs                                  140
     stash.rs                                  82
@@ -363,7 +363,7 @@ src/
     largest_cache.rs                          39
     llc.rs                                   247
     mod.rs                                    27
-  mem/                                      6825  (32 fichiers)
+  mem/                                      6824  (32 fichiers)
     arena/                                  3795  (15 fichiers)
       blob.rs                                 79
       bump.rs                                194
@@ -387,10 +387,10 @@ src/
       mapping_move.rs                         90
       memory.rs                              308
       mmap_registry.rs                        97
-    recycle/                                 584  (3 fichiers)
+    recycle/                                 583  (3 fichiers)
       block_cache.rs                         312
       shared_cache.rs                        145
-      string_cache.rs                        127
+      string_cache.rs                        126
     shared/                                  540  (2 fichiers)
       refcount.rs                            191
       shared_obj.rs                          349
@@ -440,8 +440,8 @@ axle/
 src/
   error.rs                                    67
   handles.rs                                 101
-  lib.rs                                     159
-  stream.rs                                  160
+  lib.rs                                     160
+  stream.rs                                  153
 ```
 
 `axle_reactor`:

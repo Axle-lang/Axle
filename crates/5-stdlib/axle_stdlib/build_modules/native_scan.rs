@@ -132,9 +132,14 @@ fn validate_coherence_source(
     rust_symbols: &HashMap<String, RustSig>,
 ) -> Result<(), BuildError> {
     let axle_natives = collect_axle_native_names(text).map_err(BuildError::from)?;
+    // A prelude that cannot be read must stop the build: an empty set would
+    // quietly treat every free function as non-prelude and pass the gate.
     let prelude_names: HashSet<String> = metadata::load_prelude_toml()
-        .map(|p| p.free_fns.into_iter().map(|(n, _)| n).collect())
-        .unwrap_or_default();
+        .map_err(BuildError::from)?
+        .free_fns
+        .into_iter()
+        .map(|(name, _)| name)
+        .collect();
 
     let mut issues = Vec::new();
     for nref in &axle_natives {

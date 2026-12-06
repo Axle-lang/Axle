@@ -140,8 +140,8 @@ extern "C" fn sleep(ms : i64) : void;
 // ─── OS version + GC hook ──────────────────────────────────
 
 /**
- * `osVersion` is a best-effort string ("Windows 11", "5.15.0",
- * "macOS 14.4"). Exact format is host-dependent — code that
+ * `osVersion` is a best-effort string ("6.8.0-45-generic" on Linux,
+ * "10.0.26100" on Windows). Exact format is host-dependent — code that
  * branches on it should use prefix / contains rather than `==`.
  * `gc()` is a no-op (Axle has no GC) but accepted for source
  * compatibility with callers porting code over.
@@ -178,8 +178,8 @@ fn gc() : void {}
 // ─── In-process properties (key/value, distinct from env) ──
 
 /**
- * `getProperty` / `setProperty` operate on a process-wide
- * `OnceLock<Mutex<HashMap>>` rather than the host environment.
+ * `getProperty` / `setProperty` operate on a process-wide table held
+ * behind a runtime lock, not on the host environment.
  * Writes via `setProperty` survive only inside this process;
  * child processes do NOT inherit them. Use `std::sys::process::setEnv`
  * for inherited values.

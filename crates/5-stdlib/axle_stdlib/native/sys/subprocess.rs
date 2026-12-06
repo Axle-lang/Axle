@@ -72,7 +72,7 @@ pub struct ProcessState {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Waiting {
     /// The child, if any, is in the state.
-    No,
+    Idle,
     /// A worker holds the child and is waiting for it to exit.
     OnWorker,
 }
@@ -185,7 +185,7 @@ fn register_process(child: Child) -> i64 {
         child: Some(child),
         output: Captured::default(),
         exit_code: None,
-        waiting: Waiting::No,
+        waiting: Waiting::Idle,
     };
     handles::register::<SharedProcess>(Arc::new(Mutex::new(state)))
 }
@@ -233,7 +233,7 @@ fn __axle_stdlib_process_Process_waitFor(handle: i64) -> i32 {
     );
     let (code, exited) = {
         let mut state = process.lock();
-        state.waiting = Waiting::No;
+        state.waiting = Waiting::Idle;
         let code = match waited {
             Some((code, output)) => {
                 state.output = output;

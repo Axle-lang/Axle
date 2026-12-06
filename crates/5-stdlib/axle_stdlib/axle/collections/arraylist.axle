@@ -8,7 +8,7 @@
  *
  * Backing store:
  *
- *   data : T[cap]   — `libc_malloc` allocation addressed as a `T[]`,
+ *   data : T[cap]   — `new unzeroed` buffer addressed as a `T[]`,
  *                     the first `len` slots hold the live elements.
  *   len  : i64      — element count.
  *   cap  : i64      — allocated slot count; doubles when `len` hits it.
@@ -643,7 +643,7 @@ class ArrayList<T> {
 
         // One scratch buffer (runtime size `n` ⇒ heap `malloc`, auto-freed
         // at method exit). The keys are NOT materialised: `sortKey(elem)` is
-        // ~2 cheap instructions, so recomputing it each access is far
+        // a few register operations, so recomputing it per access
         // cheaper than a second cache-hostile stream of key moves — the
         // scatter then shifts one array, not two.
         let scratch : T[] = self.__unwrittenBuffer(n);

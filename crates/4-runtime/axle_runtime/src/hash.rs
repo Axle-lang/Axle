@@ -19,8 +19,8 @@ use std::hash::{BuildHasherDefault, Hasher};
 
 /// FxHash-style hasher: one rotate-xor-multiply round per word.
 ///
-/// The byte fallback folds one byte per round. Only the class-name registry
-/// takes it — written once per class at startup, read on a throw.
+/// The byte fallback folds one byte per round, so it suits short byte slices;
+/// the word paths above take every integer key the crate hashes.
 #[derive(Default)]
 pub(crate) struct FxI64Hasher {
     accumulator: u64,

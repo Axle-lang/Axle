@@ -91,8 +91,7 @@ InterruptedException          = "std/lang"
 TimeoutException              = "std/lang"
 ParseException                = "std/lang"
 
-# Library types that USED to be auto-imported and now need an
-# explicit `use`:
+# Library types that need an explicit `use`:
 #   Array / ArrayList / HashMap / HashSet
 #       → `use std::collections::HashMap;`
 #   Pair / Optional
@@ -136,11 +135,10 @@ ParseException                = "std/lang"
 [builtin_classes]
 Console = "runtime/console"
 
-# The two remaining class-form facades. A class earns its place by holding
-# state between calls; these two hold a stream (`Random`'s shared PRNG, the
-# executor `Async` drives). The stateless ones — `Math`, `System`, `I32`,
-# `I64`, `F64`, `Bool` — are gone: every member of each is a method on the
-# value it was about, or a free function of its module.
+# A class earns its place by holding state between calls: `Random` holds a
+# shared PRNG, `Async` the executor it drives. A stateless group is not a
+# class: each member is a method on the value it is about, or a free
+# function of its module.
 Random  = "std/numeric/random"
 Async   = "std/concurrent"
 

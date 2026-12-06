@@ -38,9 +38,8 @@
 //! # Grain
 //!
 //! Eight bytes, not sixteen: a string buffer's alignment requirement is its
-//! `i64` length word, and the dominant allocation in the corpus is an 8-byte
-//! total. Rounding those to 16 would double the memory of the single most
-//! common block in the language to buy nothing.
+//! `i64` length word, and the smallest total is 8 bytes. Rounding every such
+//! block to 16 would double its footprint for no alignment gain.
 
 use std::cell::UnsafeCell;
 

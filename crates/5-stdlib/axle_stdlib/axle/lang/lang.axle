@@ -105,7 +105,7 @@ exception ParseException {}
 // (`HirTraitMethodExport::default_body`) and is grafted by
 // `axle_sema::hir_builder::type_def::trait_default`. The body is
 // deliberately a self-referential primitive (the shape the metadata graft
-// relocates today). `DefaultRankable` satisfies the trait and omits
+// relocates). `DefaultRankable` satisfies the trait and omits
 // `rank()` so the stdlib build itself grafts — and thus carries — the body.
 
 /**

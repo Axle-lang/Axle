@@ -163,11 +163,11 @@ axle/
     hashset.axle                             460
   concurrent/                                663  (1 fichiers)
     concurrent.axle                          663
-  core/                                     1086  (5 fichiers)
+  core/                                     1076  (5 fichiers)
     ascii.axle                               230
-    bits.axle                                224
-    bytes.axle                               385
-    checks.axle                              132
+    bits.axle                                217
+    bytes.axle                               383
+    checks.axle                              131
     util.axle                                115
   ffi/                                      1016  (6 fichiers)
     libm.axle                                329
@@ -205,8 +205,8 @@ axle/
     sys.axle                                 206
     sysinfo.axle                             219
     target.axle                               43
-  system/                                    111  (1 fichiers)
-    log.axle                                 111
+  system/                                    112  (1 fichiers)
+    log.axle                                 112
   text/                                     5623  (12 fichiers)
     boxing.axle                              692
     checksum.axle                             98
@@ -273,15 +273,15 @@ native/
         mod.rs                               391
         resolve.rs                           144
         sockaddr.rs                          104
-  numeric/                                   239  (3 fichiers)
-    math.rs                                   24
+  numeric/                                   237  (3 fichiers)
+    math.rs                                   22
     mod.rs                                     4
     random.rs                                211
-  sys/                                      2561  (12 fichiers)
+  sys/                                      2560  (12 fichiers)
     mod.rs                                    17
     process.rs                                67
     subprocess.rs                            349
-    sys.rs                                   251
+    sys.rs                                   250
     subprocess/                             1877  (8 fichiers)
       spawn.rs                               217
       spawn/                                1660  (7 fichiers)
@@ -297,10 +297,10 @@ native/
   system/                                    102  (2 fichiers)
     log.rs                                    96
     mod.rs                                     6
-  text/                                      880  (5 fichiers)
+  text/                                      881  (5 fichiers)
     json.rs                                   19
     mod.rs                                     6
-    regex.rs                                 337
+    regex.rs                                 338
     text.rs                                  415
     uuid.rs                                  103
 ```

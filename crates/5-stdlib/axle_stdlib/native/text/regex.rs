@@ -23,9 +23,10 @@ use crate::native::handles;
 /// directly; immutable after construction so it can be shared across matchers.
 pub struct PatternHandle(pub Regex);
 
-/// Mutable matcher iterator. Holds a borrowed pattern handle (by
-/// id, not pointer, so the handle registry stays the single owner)
-/// plus a snapshot of the input and the running cursor.
+/// Mutable matcher iterator. Holds the pattern's handle value, not a reference:
+/// nothing keeps the pattern alive while the matcher lives, so a released
+/// pattern leaves an id that the next `find` dereferences. Plus a snapshot of
+/// the input and the running cursor.
 pub struct MatcherHandle(pub Mutex<MatcherState>);
 
 /// Inner state of a `Matcher` — the pattern handle id, the input string,

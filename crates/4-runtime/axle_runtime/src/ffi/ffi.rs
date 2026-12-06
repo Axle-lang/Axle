@@ -93,7 +93,7 @@ pub use crate::refcount::{
 };
 
 // ============ Exception Handling ============
-// `__axle_throw` lives in `crate::exception` (setjmp/longjmp-backed).
+// `__axle_throw` lives in `crate::exception` (post-call polling, no unwinding).
 
 #[cfg(test)]
 mod tests {

@@ -129,8 +129,8 @@ fn __axle_stdlib_random_nextBool() -> bool {
     (next_global_u64() & 1) != 0
 }
 
-/// The exclusive upper bound of the acceptance zone: the largest multiple of
-/// `span` that fits in a `u64`. A draw at or above it is discarded, so every
+/// The exclusive upper bound of the acceptance zone: `u64::MAX` rounded down to
+/// a multiple of `span`. A draw at or above it is discarded, so every
 /// residue keeps the same count (a bare `raw % span` biases the low ones).
 fn accept_below(span: u64) -> u64 {
     u64::MAX - (u64::MAX % span)

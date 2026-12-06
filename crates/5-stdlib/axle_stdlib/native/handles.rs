@@ -1,12 +1,12 @@
 //! Direct-pointer handles for opaque stdlib class instances.
 //!
 //! A handle is the **raw pointer** to a heap-`Box`ed Rust value,
-//! widened to `i64` for the FFI ABI. There is no registry, no
-//! lock, no hash lookup, no `downcast`: `with` casts the
-//! handle straight back to `*const T` and dereferences it, so an
-//! operation resolves its object with one pointer cast rather than a
-//! global lookup. `0` is the null / invalid sentinel so zero-initialised
-//! memory never points at a real resource.
+//! widened to `i64` for the FFI ABI. There is no registry and no hash
+//! lookup: `with` casts the handle straight back to `*const T` and
+//! dereferences it. Only the `_locked` / `with_mut` family takes a lock,
+//! and only once a second thread exists (see [`with_mut`]). `0` is the
+//! null / invalid sentinel so zero-initialised memory never points at a
+//! real resource.
 //!
 //! A class whose methods park registers an `Arc<T>` as its `T`, and a parking
 //! method waits on a share taken out by `concurrent::waiting`.

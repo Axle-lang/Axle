@@ -53,7 +53,7 @@ pub struct SdivMagic {
 /// call out of any loop whose divisor `d` is loop-invariant. Safe for **every**
 /// `d`: `signed_magic_64` is defined only for `|d| ≥ 2`, and for
 /// `d ∈ {−1, 0, 1}` codegen never takes the magic path (its unswitch routes
-/// those to the guarded hardware `idiv`, which handles `0 →` panic and `±1`),
+/// those to the guarded hardware `idiv`, which owns the zero divisor and `±1`),
 /// so this returns unused zeros there rather than calling `signed_magic_64` out
 /// of its domain.
 /// `#[inline(never)]` is load-bearing: the whole point of the out-of-line call

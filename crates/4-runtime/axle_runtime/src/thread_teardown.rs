@@ -40,9 +40,9 @@
 //! thread per event leaks once per event, unbounded. The exit is a teardown
 //! hooked to the FFI entry path, which needs a per-thread first-call marker —
 //! and a marker with drop glue is the TLS callback this whole arrangement
-//! exists to keep out of the binary. Until an entry-path hook exists that
-//! does not reintroduce it, an embedder that spawns its own threads and calls
-//! into Axle from them is outside what this module reclaims.
+//! exists to keep out of the binary. No entry-path hook avoids it, so an
+//! embedder that spawns its own threads and calls into Axle from them is
+//! outside what this module reclaims.
 
 use crate::exception::payload;
 use crate::{

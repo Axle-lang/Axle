@@ -11,8 +11,9 @@
  * the same moment cannot interleave inside a line.
  *
  * Filtering : a process-wide minimum level (`setLevel(L)`) gates
- * emission. Default is `INFO`. Calls below the threshold are
- * O(1) — the message is *not* formatted.
+ * emission. Default is `INFO`. A call below the threshold is dropped
+ * before the logger formats it; the caller's own argument is still built,
+ * so a costly message is guarded with `isEnabled`.
  *
  * Levels (lowest to highest): TRACE = 0, DEBUG = 10, INFO = 20,
  * WARN = 30, ERROR = 40.

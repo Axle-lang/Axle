@@ -1,6 +1,7 @@
 //! Layer: L3 — Infrastructure — concrete implementations and driver-shared tools.
 //! Depends on: nothing in the workspace — a leaf over `rustls`, which is what
 //! lets the linker keep it out of a program that speaks only `http://`.
+//!
 //! TLS for `https://` — the byte stream `std::net`'s HTTP client asks for
 //! when the scheme is secure.
 //!

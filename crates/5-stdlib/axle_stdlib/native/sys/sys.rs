@@ -23,9 +23,8 @@ use axle_stdlib_macros::axle_native;
 
 /// Wall-clock time in milliseconds since the Unix epoch.
 ///
-/// Maps to `std/sys::now() : i64`. Subject to the host
-/// clock's resolution (≈ 1ms on Linux/macOS, ≈ 16ms on default
-/// Windows timers).
+/// Maps to `std/sys::now() : i64`. Subject to the host clock's
+/// resolution, which is coarser on Windows by default.
 #[axle_native]
 fn __axle_stdlib_sys_now() -> i64 {
     wall_clock_millis()

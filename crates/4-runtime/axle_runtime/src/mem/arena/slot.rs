@@ -118,7 +118,7 @@ pub extern "C" fn axle_arena_ops_register(
 }
 
 /// The registered table, or [`NOOPS`].
-fn ops() -> ArenaOps {
+fn registered_ops() -> ArenaOps {
     let table = OPS.load(Ordering::Acquire);
     if table.is_null() {
         return NOOPS;
@@ -155,7 +155,7 @@ impl Drop for ArenaSlot {
             unsafe { dealloc(ptr, layout) };
         }
         if !self.blob.is_null() {
-            (ops().release)(self.blob);
+            (registered_ops().release)(self.blob);
         }
     }
 }
@@ -176,7 +176,7 @@ thread_local! {
 /// one.
 fn fresh_slot() -> ArenaSlot {
     ArenaSlot {
-        blob: (ops().blob_new)(),
+        blob: (registered_ops().blob_new)(),
         state: ArenaState::empty(),
     }
 }
@@ -233,7 +233,7 @@ pub(crate) fn switch_arena(out: *mut ArenaSlot, incoming: *mut ArenaSlot) {
         out != incoming,
         "a switch is between two contexts, each owning its own arena slot"
     );
-    let table = ops();
+    let table = registered_ops();
     // SAFETY: the caller passes the incoming context's slot and the outgoing
     // context's slot, both this thread's and neither reachable from the other
     // side of the switch that follows: each is parked on a context that is
@@ -260,7 +260,7 @@ pub(crate) fn switch_arena(out: *mut ArenaSlot, incoming: *mut ArenaSlot) {
 /// this loads a freshly reserved blob — zeroed, which is the empty arena — and
 /// hands it back. With no table registered there are no globals to reset.
 pub(crate) fn clear_live_globals() {
-    let table = ops();
+    let table = registered_ops();
     let blob = (table.blob_new)();
     if blob.is_null() {
         return;
@@ -370,7 +370,7 @@ mod tests {
         // Registered, since `switch_arena` reads the registered table: the no-op
         // default would leave the five words in the cell no swap can fail.
         axle_arena_ops_register(test_blob_new, test_save, test_load, test_release);
-        let table = ops();
+        let table = registered_ops();
         let mut left = ArenaSlot {
             blob: (table.blob_new)(),
             state: ArenaState::default(),

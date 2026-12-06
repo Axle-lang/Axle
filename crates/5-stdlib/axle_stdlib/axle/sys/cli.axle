@@ -2,7 +2,7 @@
  * std/cli — small argv-parsing helpers, in pure Axle.
  *
  * Layered over the command line the runtime captures once from the
- * platform — the same vector `std/process::argc` / `argAt` report.
+ * platform — the same vector `std/sys/process::argc` / `argAt` report.
  * Covers the "does the user pass --flag?" / "what value follows
  * --opt?" cases without pulling clap-equivalent machinery into the
  * binary.

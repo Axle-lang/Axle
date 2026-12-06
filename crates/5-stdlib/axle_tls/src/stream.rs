@@ -118,19 +118,12 @@ impl TlsStream {
     }
 }
 
-/// `true` when the error means the peer went away without the alert.
+/// `true` when the peer closed without the close-notify alert.
 ///
-/// `UnexpectedEof` alone, because that is the one rustls **synthesises** for a
-/// peer that closed without `close_notify` — the case HTTP/1.1's framing by
-/// EOF depends on reading. Every other kind comes off the socket and names a
-/// network that failed.
-///
-/// `ConnectionAborted` in particular is not this: it is `ECONNABORTED` /
-/// `WSAECONNABORTED`, and reading it as an ending turns a body cut in half
-/// into a complete one — a 2 MB response that stops at 800 KB answers `Ok(0)`,
-/// the read loop ends, and the caller is handed a truncation with a `200`.
-/// The sibling `ConnectionReset` is refused for exactly that reason and this
-/// one was let in beside it without the same argument.
+/// Only `UnexpectedEof`, which rustls synthesises for that case; HTTP/1.1
+/// framing by EOF depends on reading it as a clean end. Every other kind is a
+/// socket failure, `ConnectionAborted` included: read as an ending, a body
+/// cut short would look complete.
 fn is_clean_close(e: &io::Error) -> bool {
     matches!(e.kind(), ErrorKind::UnexpectedEof)
 }
