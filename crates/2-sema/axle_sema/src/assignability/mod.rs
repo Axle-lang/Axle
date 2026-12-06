@@ -128,16 +128,16 @@ pub fn is_subclass_of(types: &[(TypeId, HirTypeDef)], sub: TypeId, sup: TypeId) 
 /// The language-level situation in which two types must line up.
 ///
 /// Each variant names the subset of rules that situation applies. One variant
-/// serves several call sites when they share a rule set — `MatchArm`,
-/// `ArrayElement` and `Comparison` ask the same question.
+/// serves several call sites when they share a rule set — `MatchArm` is also
+/// the question an array element and an equality operand ask.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AssignContext {
     /// `let x : T = init` — a numeric value flows only when
     /// [`HirType::conversion`] is lossless (the rule every context
     /// shares), pointer wrappers peel,
     /// `Array<Static>` flows into `Array<Dynamic>` when elements are
-    /// assignable, `Nullable` flows into any slot, `Unit`-as-source
-    /// absorbs (already-errored guard).
+    /// assignable, `Nullable` flows into any slot; a `Unit` source is
+    /// refused, since a `void` call initialises nothing.
     VariableInit,
 
     /// Function / method call argument. Lossless numeric flow,
@@ -145,8 +145,9 @@ pub enum AssignContext {
     CallArgument,
 
     /// `return e` where the function returns `T`. Lossless numeric flow,
-    /// pointer-wrapper peel, User↔User, `Nullable` both dirs,
-    /// `Unit`-source absorbs but `Unit`-target rejects (so
+    /// pointer-wrapper peel, User↔User, `Nullable` into `Nullable` only (the
+    /// reverse would strip the null guard), `Unit`-source absorbs but
+    /// `Unit`-target rejects (so
     /// `fn f(): void { return 42; }` still diagnoses).
     Return,
 
@@ -215,8 +216,8 @@ pub fn join_branch_types(a: &HirType, b: &HirType) -> Option<HirType> {
 
 /// Numeric promotion rank — shared with [`promote_numeric`] and the
 /// `VariableInit` numeric rule so widening and assignability stay
-/// synchronised. `None` on non-numeric types so `rank_a <= rank_b`
-/// short-circuits to false when either side isn't numeric.
+/// synchronised. `None` on a non-numeric type, so a caller ranking both
+/// operands fails closed.
 pub fn numeric_rank(ty: &HirType) -> Option<u8> {
     // Integers rank by width, off the one mapping that knows what an integer type
     // is. A second table would be a second answer, and its `_ => None` would

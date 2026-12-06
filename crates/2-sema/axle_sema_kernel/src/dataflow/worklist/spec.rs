@@ -95,6 +95,7 @@ impl<S> Solved<S> {
     /// A capped or non-monotone solve yields `None`: the value exists, but no
     /// analysis is entitled to read it, and returning it behind an ignorable
     /// flag is how it gets read anyway.
+    #[must_use = "`None` is the refusal to read an untrusted state"]
     pub fn trusted(self) -> Option<S> {
         match self {
             Solved::Converged { state, .. } => Some(state),

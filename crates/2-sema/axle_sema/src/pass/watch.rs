@@ -93,7 +93,7 @@ impl PassObserver<HirProgram> for Watch {
             outcome: if changed {
                 Outcome::Applied(Reason::Conservative)
             } else {
-                // Ran and left every decision field alone: the answer to "which pass stopped touching my program".
+                // Ran and left every field codegen reads as it was.
                 Outcome::Declined(Blocker::NothingToDo)
             },
             detail: if changed {

@@ -367,7 +367,7 @@ impl CallSites<'_> {
 }
 
 /// Synthesised-node span: inherits the rewritten source position,
-/// tagged as async lowering (never `Span::dummy` in production).
+/// tagged as async lowering.
 fn synth(from: Span) -> Span {
     Span::Inherited {
         from: from.primary(),

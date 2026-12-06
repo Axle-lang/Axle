@@ -158,7 +158,7 @@ mod tests {
     #[test]
     fn test_node_of_a_key_the_store_never_named_is_none_in_both_lookups() {
         // Reddens if either lookup answers for a stranger: the dense table's
-        // `UNNAMED` slot or a search miss used to be a panic or a bogus index.
+        // `UNNAMED` slot or a search miss must answer `None`, never a bogus index.
         let dense = Numbering::of(&store_of(&[(1, 2)]));
         assert!(matches!(dense.lookup, Lookup::Table(_)));
         let sparse = Numbering::of(&store_of(&[(DENSE_KEY_LIMIT as u32 + 1, 2)]));

@@ -265,6 +265,7 @@ impl<S> Fixpoint<S> {
     /// `None` on a cap-exhausted run: the state exists, but it is a truncated
     /// ascent, and no analysis is entitled to read it as a fixpoint. Mirror of
     /// [`crate::dataflow::worklist::Solved::trusted`].
+    #[must_use = "`None` is the refusal to read an untrusted state"]
     pub fn trusted(self) -> Option<S> {
         self.converged.then_some(self.state)
     }

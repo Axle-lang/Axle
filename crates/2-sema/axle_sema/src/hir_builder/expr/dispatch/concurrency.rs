@@ -137,7 +137,7 @@ fn flag_borrowed_caller_locals(ctx: &mut LowerCtx, arg: &HirExpr) {
                     .fn_ctx
                     .current_locals
                     .iter()
-                    .find(|l| l.id.0 == id.0)
+                    .find(|l| l.id == *id)
                     .map(|l| l.name.clone())
                     .unwrap_or_else(|| naming::fallback_local_label(id.0)),
                 HirExprKind::Param(id) => naming::fallback_param_label(id.0),

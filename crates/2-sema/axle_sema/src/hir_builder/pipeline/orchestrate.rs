@@ -1,6 +1,6 @@
 //! `SemaPipeline` — the named-stage orchestrator for AST → HIR.
 //!
-//! One method per phase, each under 40 lines. The driver
+//! One method per phase. The driver
 //! [`SemaPipeline::run_recovering`] encodes the phase ordering, the two
 //! `errors.is_empty()` gates, and always returns the lowered HIR (even on
 //! error) for tooling; [`SemaPipeline::run`] wraps it into the strict

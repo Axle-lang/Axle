@@ -325,7 +325,7 @@ fn test_grow_precondition_rejects_reassigned_guard_term() {
     );
 }
 
-/// S1-001 (aliased self-field store, soundness): a method that mutates a field
+/// Aliased self-field store, a soundness case: a method that mutates a field
 /// through a **self-alias** (`let r = self; r.mask = huge`) must be seen as a
 /// rebind, so the false invariant `mask == cap - 1` (broken by that store) is
 /// **dropped**, not skipped. Fields: keys=0, cap=1, mask=2. Without the

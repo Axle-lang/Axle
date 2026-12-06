@@ -94,6 +94,8 @@ pub(super) fn pattern_is_irrefutable(pat: &HirPattern, scrutinee_ty: &HirType) -
 /// Anything else returns `false` and the caller emits a
 /// `match_not_exhaustive` diagnostic. Integer / class exhaustiveness is
 /// deliberately not proven — that needs range-coverage / closed-set analysis.
+/// An enum scrutinee with every variant listed also answers `false` here:
+/// the caller then asks `missing_enum_variants`, which owns enum coverage.
 pub(super) fn is_match_exhaustive(
     arms: &[HirMatchArm],
     scrutinee_ty: &HirType,

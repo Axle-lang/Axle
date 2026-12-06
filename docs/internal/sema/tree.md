@@ -14,7 +14,7 @@ any single file:
   the rows of the pass tables plus the hand-placed steps, and no directory maps
   onto one table.
 - **A table row is not a unit of work.** Rows range from one short file
-  to 12 525 lines and 77 files (`relational`), and a row's
+  to 14 540 lines and 95 files (`relational`), and a row's
   internal order is described by no table.
 
 ## What this crate does not hold
@@ -351,9 +351,9 @@ then subdirectories.
 ```
 src/
   lib.rs                                      80
-  assignability/                             620  (2 fichiers)
-    mod.rs                                   319
-    rules.rs                                 301
+  assignability/                             623  (2 fichiers)
+    mod.rs                                   320
+    rules.rs                                 303
   error/                                    5135  (30 fichiers)
     code.rs                                  491
     code_wire.rs                              62
@@ -767,7 +767,7 @@ src/
         walk/                                284  (2 fichiers)
           alias.rs                           126
           control.rs                         158
-  hir_builder/                             55444  (322 fichiers)
+  hir_builder/                             55446  (322 fichiers)
     api.rs                                   429
     declaration_visitor.rs                   119
     mod.rs                                    58
@@ -802,7 +802,7 @@ src/
       snapshot.rs                            166
       synthesis_guards.rs                    119
       type_declarations.rs                   142
-    expr/                                  21857  (135 fichiers)
+    expr/                                  21859  (135 fichiers)
       layout_query.rs                        158
       mod.rs                                 401
       tests.rs                               324  [test]
@@ -847,14 +847,14 @@ src/
         type_ops_tests.rs                    451
         unary.rs                             159
         window_store.rs                      132
-      ctrl/                                 2176  (10 fichiers)
+      ctrl/                                 2178  (10 fichiers)
         catch_expr.rs                        222
         lambda.rs                            306
         lambda_capture.rs                    226
         match_type.rs                        143
         mod.rs                               114
-        match_expr/                         1165  (5 fichiers)
-          exhaustive.rs                      255
+        match_expr/                         1167  (5 fichiers)
+          exhaustive.rs                      257
           mod.rs                             318
           pattern_lower.rs                   443
           pattern_variant.rs                 149
@@ -1242,7 +1242,7 @@ src/
       return_type.rs                          96
       shared_value_type.rs                    58
       window_contract.rs                      42
-  hir_passes/                              60176  (363 fichiers)
+  hir_passes/                              60175  (363 fichiers)
     mod.rs                                    61
     pipeline.rs                              278
     temp_local.rs                            137
@@ -1630,8 +1630,8 @@ src/
       safe_field_narrow.rs                    71
       test_support.rs                         84  [test]
       value_needs.rs                         316  [test]
-    numeric/                                2638  (15 fichiers)
-      abs_idiom.rs                           300
+    numeric/                                2637  (15 fichiers)
+      abs_idiom.rs                           299
       const_fold.rs                          395
       mod.rs                                  11
       peephole.rs                            414

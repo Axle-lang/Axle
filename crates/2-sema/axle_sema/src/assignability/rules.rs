@@ -37,7 +37,7 @@ pub(super) fn is_assignable_dyn(
         return true;
     }
 
-    // User↔User is the caller's hierarchy walker; the bare test helper accepts any pair.
+    // User↔User is decided by the caller's hierarchy walker.
     if let (HirType::User(a), HirType::User(b)) = (from, to) {
         return class_base(*a, *b);
     }
@@ -64,7 +64,7 @@ pub(super) fn is_assignable_dyn(
                 class_base(*sub, *sup)
             };
         }
-        // A bare or super-trait slot reads the trait's own slots; a caller stating no arguments reads none.
+        // A class slot names no trait arguments, so only the trait identity is compared.
         (HirType::TraitObject { trait_id, .. }, HirType::User(sup)) => {
             return class_base(*trait_id, *sup);
         }
@@ -217,7 +217,7 @@ fn init_extents_compatible(from: ArraySize, to: ArraySize) -> bool {
 /// through and is most likely rejected.
 ///
 /// 1. **Identity** — same `Nullable<T>` on both sides.
-/// 2. **Null literal** — `Nullable<Unit>` into any `Nullable<T>`, in every
+/// 2. **Null literal** — `Nullable<Unit>` into any `Nullable<T>`, in a storage
 ///    context. Into a non-nullable slot it stays refused: `null` is a type.
 /// 3. **Source widening** — a non-null `T` into `Nullable<U>` when `T` reaches
 ///    the payload `U`. The reverse direction (`Nullable<U>` → `U`) is
@@ -293,6 +293,8 @@ fn numeric_assignable(from: &HirType, to: &HirType) -> bool {
     from.conversion(to) == Conversion::Lossless
 }
 
+/// Contexts that look through a pointer wrapper. A ternary branch and a match
+/// arm compare the wrapper itself, so the flow is refused there.
 fn peels_pointers(ctx: AssignContext) -> bool {
     matches!(
         ctx,

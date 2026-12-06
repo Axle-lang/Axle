@@ -316,7 +316,7 @@ mod tests {
     fn test_close_over_makes_a_transitive_relation_one_hop() {
         // Chain 0−1≤−1, 1−2≤0, 2−3≤−1: 0−3 is only a 3-hop composition. After
         // closing over all four keys, the same bound is a DIRECT edge, so a
-        // 1-hop-capped query already sees it — the property `close_fields` exists
+        // 1-hop-capped query already sees it — the property `close_over` exists
         // to provide (survive a sparse merge).
         let mut d = Dbc::new();
         edge(&mut d, 0, 1, -1);

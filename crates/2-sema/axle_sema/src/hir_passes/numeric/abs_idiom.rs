@@ -38,9 +38,8 @@ use axle_hir::{
 };
 
 pub(in crate::hir_passes) fn run(program: &mut HirProgram) {
-    // No `abs` builtin registered → nothing to rewrite. Should never happen in
-    // production (the `BUILTINS` table is append-only) but a missing entry must
-    // not panic the pipeline.
+    // Without an `abs` builtin there is nothing to rewrite; the builtin table is
+    // append-only, so this arm is a missing entry, not a crash.
     let Some(abs_id) = builtins::id_for(fn_name::ABS) else {
         return;
     };

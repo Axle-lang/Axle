@@ -35,6 +35,7 @@ pub struct OpenObligations {
 
 impl OpenObligations {
     /// The set naming exactly `ids`, or `None` when one does not fit the mask.
+    #[must_use = "`None` means an obligation does not fit the mask"]
     pub fn of(ids: &[ObligationId]) -> Option<Self> {
         Self::fitting(ids).ok()
     }

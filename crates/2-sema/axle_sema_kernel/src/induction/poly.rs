@@ -86,6 +86,7 @@ impl<K: Ord + Clone> Poly<K> {
     }
 
     /// The constant `value`, or `None` past [`COEFF_BOUND`].
+    #[must_use = "`None` is the overflow refusal"]
     pub fn constant(value: i128) -> Option<Self> {
         let mut p = Self::zero();
         p.accumulate(Monomial::unit(), value)?;
@@ -122,6 +123,7 @@ impl<K: Ord + Clone> Poly<K> {
     }
 
     /// `self + other`.
+    #[must_use = "`None` is the overflow refusal"]
     pub fn add(&self, other: &Self) -> Option<Self> {
         let mut sum = self.clone();
         for (m, c) in &other.terms {
@@ -131,11 +133,13 @@ impl<K: Ord + Clone> Poly<K> {
     }
 
     /// `self - other`.
+    #[must_use = "`None` is the overflow refusal"]
     pub fn sub(&self, other: &Self) -> Option<Self> {
         self.add(&other.scale(-1)?)
     }
 
     /// `factor · self`.
+    #[must_use = "`None` is the overflow refusal"]
     pub fn scale(&self, factor: i128) -> Option<Self> {
         let mut out = Self::zero();
         for (m, c) in &self.terms {
@@ -145,6 +149,7 @@ impl<K: Ord + Clone> Poly<K> {
     }
 
     /// `self · other`, distributing every pair of terms.
+    #[must_use = "`None` is the overflow refusal"]
     pub fn mul(&self, other: &Self) -> Option<Self> {
         let mut out = Self::zero();
         for (ma, ca) in &self.terms {
@@ -156,6 +161,7 @@ impl<K: Ord + Clone> Poly<K> {
     }
 
     /// `self · 2^shift`.
+    #[must_use = "`None` is the overflow refusal"]
     pub fn shl(&self, shift: u32) -> Option<Self> {
         self.scale(power_of_two_factor(shift)?)
     }

@@ -447,10 +447,8 @@ mod tests {
     }
 
     /// `register_cleanup` with no open scope frame (the scope stack drifted
-    /// from the block structure — unreachable in a sema-clean compilation)
-    /// must push a typed `drop_insertion_scope_imbalance` diagnostic, never
-    /// panic on an empty-stack index. CONV-023: an "impossible" case is data,
-    /// not a crash.
+    /// from the block structure) records a typed `drop_insertion_scope_imbalance`
+    /// diagnostic instead of indexing the empty stack.
     #[test]
     fn test_register_cleanup_empty_scope_pushes_imbalance_error() {
         // No scope pushed: the stack is empty.

@@ -34,6 +34,10 @@ use std::hash::Hash;
 /// so consumers may name it as a literal endpoint without consulting the table.
 pub const SENTINEL_KEY: u32 = 0;
 
+/// The most terms a table can hold, sentinel included: the largest count whose
+/// keys (`0..count`) all fit a `u32` and whose `count` itself does too.
+pub const MAX_TERMS: usize = u32::MAX as usize;
+
 /// A term → `u32` interning table with a reserved sentinel and a hard capacity.
 ///
 /// Backed by a `Vec` for key → term (the key *is* the index, so iteration is in
@@ -56,14 +60,15 @@ impl<T: Clone + Eq + Hash> KeyIntern<T> {
     ///
     /// `cap` is clamped to at least 1 — the sentinel always has a key, so a
     /// caller passing 0 gets a table that can hold only κ0 rather than one whose
-    /// sentinel key is a lie.
+    /// sentinel key is a lie. It is also clamped to [`MAX_TERMS`], so every key
+    /// fits the `u32` it is minted as and none wraps onto another term.
     pub fn new(sentinel: T, cap: usize) -> Self {
         let mut to_key = HashMap::new();
         to_key.insert(sentinel.clone(), SENTINEL_KEY);
         KeyIntern {
             by_key: vec![sentinel],
             to_key,
-            cap: cap.max(1),
+            cap: cap.clamp(1, MAX_TERMS),
         }
     }
 
@@ -192,6 +197,12 @@ mod tests {
         let mut t = KeyIntern::new(T::Zero, 0);
         assert_eq!(t.get(&T::Zero), Some(0), "the sentinel key is never a lie");
         assert_eq!(t.intern(T::Var(0)), None);
+    }
+
+    #[test]
+    fn test_a_cap_past_the_key_width_is_clamped_to_it() {
+        let t = KeyIntern::new(T::Zero, usize::MAX);
+        assert_eq!(t.cap, MAX_TERMS, "a key is a u32 and must not wrap");
     }
 
     #[test]

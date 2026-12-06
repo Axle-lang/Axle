@@ -274,7 +274,7 @@ pub enum ErrorCode {
     E0726,
     E0727, // retired: `movemask` over more than 32 lanes
     /// `await` on a non-`Future` operand — `await` peels `Future<T>` only, so
-    /// awaiting an already- resolved value (e.g. the result of
+    /// awaiting an already-resolved value (e.g. the result of
     /// `fut.timeout(ms)`) or any non-awaitable would emit a coroutine resume
     /// over a value with no future handle.
     E0728,
@@ -493,8 +493,8 @@ pub enum ErrorCode {
 mod tests {
     use super::ErrorCode;
 
-    // A representative spread across the families, including the most
-    // recently allocated slots (E0031, E0292) and the async/spawn tail.
+    // A representative spread across the families, including the late-numbered
+    // slots (E0031, E0292) and the async/spawn tail.
     const SAMPLE: &[ErrorCode] = &[
         ErrorCode::E0001,
         ErrorCode::E0022,
