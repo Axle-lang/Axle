@@ -8,8 +8,8 @@
 //! still unrecorded, so the caller's copy path starts from the state it would
 //! have had without this module.
 
-use std::os::raw::c_void;
-use std::ptr;
+use core::ffi::c_void;
+use core::ptr;
 
 use crate::huge_pages::{apply_huge_hints, round_up_to_huge, HUGE_THRESHOLD};
 use crate::mmap_registry;

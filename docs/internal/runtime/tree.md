@@ -155,7 +155,7 @@ src/
   strength_reduce.rs                         138
   test_support.rs                             18
   thread_teardown.rs                         101
-  concurrency/                             17907  (126 fichiers)
+  concurrency/                             17919  (126 fichiers)
     frame_pool.rs                            196
     refusal.rs                               203
     result_drop.rs                           127
@@ -223,13 +223,13 @@ src/
       notifier_wait.rs                        70
       park.rs                                113
       slot.rs                                 57
-    stack/                                  3405  (22 fichiers)
+    stack/                                  3410  (22 fichiers)
       block.rs                               400
       block_sys_unix.rs                       82
       block_sys_windows.rs                    90
       grow.rs                                295
-      grow_sys_unix.rs                       419
-      grow_sys_windows.rs                    150
+      grow_sys_unix.rs                       421
+      grow_sys_windows.rs                    153
       mod.rs                                  35
       pool.rs                                189
       switch/                               1745  (14 fichiers)
@@ -276,14 +276,14 @@ src/
       table_wake.rs                          147
       table_write.rs                         372
       tcb.rs                                 396
-    thread/                                 1378  (12 fichiers)
+    thread/                                 1385  (12 fichiers)
       finish.rs                              126
       mod.rs                                  65
       os_pair.rs                             266
       os_sys_unix.rs                          90
       os_sys_windows.rs                      109
       os_thread.rs                           252
-      spawn_args.rs                          183
+      spawn_args.rs                          190
       spawn_latch.rs                         105
       tasks.rs                               109
       tests.rs                               116  [test]
@@ -312,12 +312,12 @@ src/
     slot.rs                                  140
     stash.rs                                  82
     verbose.rs                                37
-  ffi/                                      5855  (38 fichiers)
+  ffi/                                      5860  (38 fichiers)
     contract_tests.rs                        148
     ffi.rs                                    97
     os_env.rs                                284
     os_sleep.rs                              224
-    os_time.rs                               298
+    os_time.rs                               303
     printf.rs                                367
     stdio_streams.rs                          83
     win32.rs                                  74
@@ -363,7 +363,7 @@ src/
     largest_cache.rs                          39
     llc.rs                                   247
     mod.rs                                    27
-  mem/                                      6824  (32 fichiers)
+  mem/                                      6826  (32 fichiers)
     arena/                                  3795  (15 fichiers)
       blob.rs                                 79
       bump.rs                                194
@@ -387,8 +387,8 @@ src/
       mapping_move.rs                         90
       memory.rs                              308
       mmap_registry.rs                        97
-    recycle/                                 583  (3 fichiers)
-      block_cache.rs                         312
+    recycle/                                 585  (3 fichiers)
+      block_cache.rs                         314
       shared_cache.rs                        145
       string_cache.rs                        126
     shared/                                  540  (2 fichiers)
@@ -402,11 +402,11 @@ src/
       module_release_count.rs                 35
       recorder_slot.rs                        80
       shared_block_trace.rs                   48
-  profile/                                  1009  (9 fichiers)
+  profile/                                  1019  (9 fichiers)
     dump.rs                                  265
     entry.rs                                  42
-    hooks.rs                                 147
-    interrupt.rs                              91
+    hooks.rs                                 151
+    interrupt.rs                              97
     mod.rs                                    75
     registry.rs                              115
     stop_event.rs                             65
@@ -441,18 +441,18 @@ src/
   error.rs                                    67
   handles.rs                                 101
   lib.rs                                     160
-  stream.rs                                  153
+  stream.rs                                  152
 ```
 
 `axle_reactor`:
 
 ```
 src/
-  ids.rs                                      33
+  ids.rs                                      40
   lib.rs                                     270
   platform.rs                                 96
   poller.rs                                   63
-  queue.rs                                   396
+  queue.rs                                   400
   slot.rs                                     79
   waiters.rs                                 309
 ```

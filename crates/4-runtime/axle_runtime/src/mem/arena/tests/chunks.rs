@@ -7,7 +7,7 @@
 //! back. So the **newest** chunks are retained, and they come back oldest-of-
 //! the-retained first.
 
-use std::ptr;
+use core::ptr;
 
 use super::chunk::{align_up, ArenaChunk, ALIGN, CHUNK_SIZE, MAX_FREELIST_CHUNKS};
 use super::tests_support::{on_fresh_thread, pool_counts, InlineArena, PoolCounts};

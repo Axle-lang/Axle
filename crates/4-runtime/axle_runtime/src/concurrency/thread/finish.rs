@@ -16,7 +16,7 @@
 //! Entry: [`ThreadHandle::spawn`]. Exit: the hook has woken every waiter and
 //! nudged the filer, once, and the state holds neither.
 
-use std::sync::Arc;
+use alloc::sync::Arc;
 
 use crate::inbox::CarrierInbox;
 use crate::os_thread::{self, JoinHandle, Panicked};

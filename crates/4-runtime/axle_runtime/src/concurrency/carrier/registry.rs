@@ -73,8 +73,8 @@
 //! ends, or never began, [`retire`]s so no peer leaves a task to it, then runs
 //! [`crate::thread_teardown::run`] like every other thread the runtime creates.
 
+use alloc::sync::Arc;
 use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::Arc;
 
 use crate::carrier_deference::{AtomicPhase, CarrierPhase};
 use crate::carrier_id::CarrierId;

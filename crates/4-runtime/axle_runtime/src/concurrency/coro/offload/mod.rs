@@ -49,8 +49,8 @@ mod gate;
 mod outcome;
 mod pool;
 
+use alloc::sync::Arc;
 use core::time::Duration;
-use std::sync::Arc;
 
 pub use gate::pool_is_started;
 use gate::{pool, started_pool};

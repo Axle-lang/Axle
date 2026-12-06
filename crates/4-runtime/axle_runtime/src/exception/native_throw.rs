@@ -14,10 +14,10 @@
 //! is the naming — how a class name becomes an id, and what happens when it
 //! has none.
 
-use std::cell::UnsafeCell;
-use std::ffi::CStr;
-use std::os::raw::c_char;
-use std::str;
+use core::cell::UnsafeCell;
+use core::ffi::c_char;
+use core::ffi::CStr;
+use core::str;
 
 use axle_common::abi::NO_CLASS_ID;
 use axle_common::lang::exception_name;

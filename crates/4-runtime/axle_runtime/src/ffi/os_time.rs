@@ -43,17 +43,20 @@ pub(crate) fn duration_nanos(d: Duration) -> u64 {
 /// backwards with it would fire late. A `BTreeMap` key in
 /// [`crate::task_table`], so `Copy` and eight bytes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub(crate) struct Monotonic(u64);
+pub(crate) struct Monotonic {
+    /// Nanoseconds on the platform's monotonic clock, from an arbitrary origin.
+    nanos: u64,
+}
 
 impl Monotonic {
     /// What [`Monotonic::now`] answers when the platform refuses its clock:
     /// the maximum rather than zero, for the reason the module header gives.
-    pub(crate) const UNREADABLE: Monotonic = Monotonic(u64::MAX);
+    pub(crate) const UNREADABLE: Monotonic = Monotonic { nanos: u64::MAX };
 
     /// Read the clock now, or [`Monotonic::UNREADABLE`] when the platform
     /// will not answer.
     pub(crate) fn now() -> Monotonic {
-        sys::monotonic_nanos().map_or(Monotonic::UNREADABLE, Monotonic)
+        sys::monotonic_nanos().map_or(Monotonic::UNREADABLE, |nanos| Monotonic { nanos })
     }
 
     /// This reading advanced by `millis`, clamped at the representable end.
@@ -73,7 +76,9 @@ impl Monotonic {
     }
 
     fn saturating_add_nanos(self, nanos: u64) -> Monotonic {
-        Monotonic(self.0.saturating_add(nanos))
+        Monotonic {
+            nanos: self.nanos.saturating_add(nanos),
+        }
     }
 
     /// How long after `earlier` this reading is; zero when it is not after it.
@@ -84,7 +89,7 @@ impl Monotonic {
     /// A wrapped subtraction would report five hundred years and park the
     /// event loop for the life of the process.
     pub(crate) fn saturating_duration_since(self, earlier: Monotonic) -> Duration {
-        Duration::from_nanos(self.0.saturating_sub(earlier.0))
+        Duration::from_nanos(self.nanos.saturating_sub(earlier.nanos))
     }
 }
 
@@ -110,7 +115,7 @@ pub fn wall_clock_millis() -> i64 {
 /// direction — a refused clock reads as the far future, so a difference taken
 /// against it is large rather than negative.
 pub fn monotonic_nanos() -> i64 {
-    let Monotonic(nanos) = Monotonic::now();
+    let Monotonic { nanos } = Monotonic::now();
     nanos.min(i64::MAX as u64) as i64
 }
 

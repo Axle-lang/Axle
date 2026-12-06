@@ -45,8 +45,8 @@
 //! with no `Handoff` row is dropped at the lookup. The [`MAX_PARK`](crate::coro_scheduler::idle_park::MAX_PARK)
 //! ceiling bounds the waits whose wake has no such lock, not these.
 
+use alloc::collections::VecDeque;
 use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::collections::VecDeque;
 
 use crate::io_poller::ReactorNotifier;
 use crate::sync::{Condvar, Mutex};

@@ -1,9 +1,9 @@
 //! Coroutine creation, timers, the readiness peek and the event loop that
 //! drives them, exercised against the test thread's own task table.
 
-use std::mem;
-use std::ptr;
-use std::sync::atomic::{AtomicBool, Ordering};
+use core::mem;
+use core::ptr;
+use core::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard};
 use std::time::Instant;
 

@@ -5,10 +5,10 @@
 //! only after the shard lock is dropped, because the raise touches thread-local
 //! state.
 
-use std::ffi::c_void;
+use alloc::sync::Arc;
+use core::ffi::c_void;
 #[cfg(any(debug_assertions, test))]
-use std::sync::atomic::Ordering;
-use std::sync::Arc;
+use core::sync::atomic::Ordering;
 
 use crate::refusal::{self, Door, Refusal};
 use crate::wait::{self, TaskLock};

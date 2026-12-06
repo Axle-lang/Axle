@@ -4,7 +4,7 @@
 //! Arithmetic convention: `ALIGN` is 16 and `CHUNK_SIZE` 65 536; a request
 //! starts at `align_up(cursor)` and the cursor becomes `start + size`.
 
-use std::ptr;
+use core::ptr;
 
 use super::chunk::{ALIGN, CHUNK_SIZE};
 use super::tests_support::{

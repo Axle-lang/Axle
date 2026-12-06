@@ -9,7 +9,7 @@
 //! trigger that is a design decision and not an implementation detail — see
 //! [`started_pool`].
 
-use std::sync::Arc;
+use alloc::sync::Arc;
 
 use super::pool::{Pool, OFFLOAD_POOL_SIZE};
 use crate::sync::PublishOnce;

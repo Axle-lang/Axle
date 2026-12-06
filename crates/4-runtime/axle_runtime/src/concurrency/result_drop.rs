@@ -7,7 +7,7 @@
 //! value exactly once. It sits above the coroutine engine, the task side and the
 //! carrier inbox so each can release a result without naming the others.
 
-use std::os::raw;
+use core::ffi;
 
 use axle_common::abi;
 
@@ -90,7 +90,7 @@ impl ResultDrop {
                 // SAFETY: `result` is the owned `AxleString` pointer a
                 // `Future<string>` resume fn returned; the release is
                 // null-safe and header-aware.
-                unsafe { marshal::axle_string_free(result as *const raw::c_char) };
+                unsafe { marshal::axle_string_free(result as *const ffi::c_char) };
             }
             ResultDrop::Shared(dtor) => {
                 let ptr = result as *mut u8;

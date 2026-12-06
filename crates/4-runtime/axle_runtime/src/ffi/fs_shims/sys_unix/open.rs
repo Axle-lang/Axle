@@ -12,9 +12,9 @@
 //! Exit: the `FILE*` the C library's own `fread` / `fwrite` / `fclose` take,
 //! or null.
 
-use std::mem::MaybeUninit;
-use std::os::raw::{c_char, c_void};
-use std::ptr;
+use core::ffi::{c_char, c_void};
+use core::mem::MaybeUninit;
+use core::ptr;
 
 use crate::fs_shims::path::CPath;
 use crate::fs_shims::sys::kind_of;

@@ -20,7 +20,7 @@
 //! `axle_common::limits` with `const` assertions so a divergence fails the
 //! build.
 
-use std::os::raw::c_char;
+use core::ffi::c_char;
 
 extern "C" {
     /// The string-buffer recycler's release, matching the

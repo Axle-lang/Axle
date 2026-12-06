@@ -35,9 +35,9 @@
 //! standalone); `refcount.rs` ties them back to `axle_common::limits` with a
 //! `const` assertion so a divergence fails the build.
 
-use std::alloc::Layout;
-use std::ptr;
-use std::sync::atomic::{fence, AtomicU32, Ordering};
+use core::alloc::Layout;
+use core::ptr;
+use core::sync::atomic::{fence, AtomicU32, Ordering};
 
 // The thread-local block cache, referenced by stable `#[no_mangle]` name (like
 // `__rust_alloc`) so this standalone-compiled leaf can call across the crate

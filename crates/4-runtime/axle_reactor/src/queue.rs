@@ -39,7 +39,7 @@
 
 use core::cell::Cell;
 use core::num::NonZeroUsize;
-use std::time::Duration;
+use core::time::Duration;
 
 use polling::{Event, Events};
 
@@ -127,11 +127,15 @@ pub(crate) fn arm(key: ReadyKey, socket: SocketHandle, direction: Direction) -> 
 
 /// Re-point `socket`'s registration and answer whether the kernel took it; a
 /// refusal backs `key` out and leaves the siblings for [`forget_dropped`].
+///
+/// The back-out is a full release of `key`: when it was the descriptor's only
+/// waiter the registration and its count go with it, or the driver would wait
+/// on a queue that holds nothing.
 fn confirm_join(key: ReadyKey, socket: SocketHandle, word: ReadyKey, interest: Interest) -> Watch {
     match with_poller(|p| platform::modify(p, socket, event_of(word, interest))) {
         Some(Ok(())) => Watch::Watching,
         _ => {
-            let _ = with_waiters(|w| w.close_key(socket, key));
+            disarm_key(key, socket);
             Watch::Unwatched
         }
     }
@@ -489,6 +493,30 @@ mod tests {
             forget_dropped(socket),
             vec![ReadyKey(1)],
             "the refused key backs out; the sibling on it is handed back"
+        );
+        teardown();
+    }
+
+    /// The same key armed again on a descriptor the kernel dropped is the set's
+    /// only waiter, so its back-out releases the whole registration and the
+    /// count with it.
+    #[cfg(unix)]
+    #[test]
+    fn test_a_refused_rejoin_of_the_only_key_releases_the_count() {
+        teardown();
+        let (client, _peer) = socket_pair();
+        let socket = handle_of(&client);
+        assert_eq!(arm(ReadyKey(1), socket, Direction::Read), Watch::Watching);
+
+        drop(client);
+        assert_eq!(
+            arm(ReadyKey(1), socket, Direction::Read),
+            Watch::Unwatched,
+            "a descriptor closed under its only waiter must not be rejoined as watched"
+        );
+        assert!(
+            !has_armed(),
+            "the registration left with its last key, so nothing is armed"
         );
         teardown();
     }

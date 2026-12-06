@@ -32,7 +32,7 @@
 //! a bounded recursion. A path buffer that is one helper's frame would become
 //! one per level.
 
-use std::ptr;
+use core::ptr;
 
 use super::ffi::{
     self, ByHandleFileInformation, Handle, FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_REPARSE_POINT,

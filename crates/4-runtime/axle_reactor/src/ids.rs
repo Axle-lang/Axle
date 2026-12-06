@@ -23,11 +23,31 @@ impl ReadyKey {
     /// The caller's output buffer reinterpreted as keys, for a wait that fills
     /// it in place.
     ///
+    /// A slice never spans more than `isize::MAX` bytes, so an absurd length
+    /// from the caller is cut to the most keys a slice can name; the batch is
+    /// "at most `cap`" either way.
+    pub(crate) const MAX_BATCH: usize = isize::MAX as usize / core::mem::size_of::<i64>();
+
     /// # Safety
     /// `out` is non-null, aligned, and valid for `len` writes for the borrow.
     pub(crate) unsafe fn slice_from_c<'a>(out: *mut i64, len: usize) -> &'a mut [ReadyKey] {
         // SAFETY: `ReadyKey` is `repr(transparent)` over `i64`, so the layouts
-        // agree; the rest is the caller's contract.
-        unsafe { core::slice::from_raw_parts_mut(out.cast::<ReadyKey>(), len) }
+        // agree; the length is within what a slice may span, and the rest is
+        // the caller's contract.
+        unsafe { core::slice::from_raw_parts_mut(out.cast::<ReadyKey>(), len.min(Self::MAX_BATCH)) }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_slice_from_c_length_is_cut_to_what_a_slice_may_span() {
+        assert!(ReadyKey::MAX_BATCH * core::mem::size_of::<i64>() <= isize::MAX as usize);
+        let mut keys = [0i64; 2];
+        // SAFETY: `keys` is aligned and valid for the two writes the length asks.
+        let batch = unsafe { ReadyKey::slice_from_c(keys.as_mut_ptr(), 2) };
+        assert_eq!(batch.len(), 2);
     }
 }

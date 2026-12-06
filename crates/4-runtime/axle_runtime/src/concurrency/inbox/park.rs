@@ -5,8 +5,8 @@
 //! that never built one has nothing anybody can post to, and asking must not
 //! make it pay for one.
 
+use alloc::sync::Arc;
 use core::time::Duration;
-use std::sync::Arc;
 
 use crate::os_sleep;
 

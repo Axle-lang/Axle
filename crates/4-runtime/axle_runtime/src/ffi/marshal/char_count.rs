@@ -21,7 +21,7 @@
 //! so it reuses [`super::string_len`]'s `HEADER` / `STATIC_LEN_TAG` directly
 //! instead of restating them.
 
-use std::os::raw::c_char;
+use core::ffi::c_char;
 
 use super::string_len::{HEADER, STATIC_LEN_TAG};
 

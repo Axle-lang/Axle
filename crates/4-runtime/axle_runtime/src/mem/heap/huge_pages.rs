@@ -8,7 +8,7 @@
 //! best-effort advice applied to a 2 MiB-aligned region.
 
 #[cfg(target_os = "linux")]
-use std::os::raw::c_void;
+use core::ffi::c_void;
 
 #[cfg(any(target_os = "linux", test))]
 use axle_common::limits;

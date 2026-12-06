@@ -11,7 +11,7 @@
 //! queried is [`Kind::Missing`] rather than an error, which is the ABI's own
 //! contract.
 
-use std::ptr;
+use core::ptr;
 
 use super::ffi::{
     self, ByHandleFileInformation, FileAttributeData, FILE_ATTRIBUTE_DIRECTORY,

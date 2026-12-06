@@ -20,9 +20,9 @@
 //! between cases, and `--ignored` keeps the two off it at the same time.
 
 use core::ffi::c_void;
-use std::sync::atomic::{AtomicBool, Ordering};
+use core::sync::atomic::{AtomicBool, Ordering};
+use core::time::Duration;
 use std::thread;
-use std::time::Duration;
 
 use crate::mutex::{axle_mutex_lock, axle_mutex_unlock};
 

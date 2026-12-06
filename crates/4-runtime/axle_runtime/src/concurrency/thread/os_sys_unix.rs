@@ -1,8 +1,8 @@
 //! The unix half of the OS-thread seam ([`super`]): `pthread_create` and the
 //! thread it answers.
 
-use std::ffi::c_void;
-use std::mem::MaybeUninit;
+use core::ffi::c_void;
+use core::mem::MaybeUninit;
 
 /// A live thread's id. Joined or detached exactly once.
 pub(super) struct Thread(libc::pthread_t);

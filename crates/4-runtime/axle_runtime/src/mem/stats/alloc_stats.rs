@@ -53,8 +53,8 @@
 
 mod module_release_count;
 
-use std::os::raw::c_char;
-use std::sync::atomic::{AtomicU64, Ordering};
+use core::ffi::c_char;
+use core::sync::atomic::{AtomicU64, Ordering};
 
 use libc::c_void;
 

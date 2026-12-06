@@ -39,9 +39,9 @@ mod write;
 pub(crate) use abandon::AbandonedOutcome;
 pub(crate) use write::WakeOutcome;
 
+use alloc::sync::Arc;
+use core::ops::Deref;
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
-use std::ops::Deref;
-use std::sync::Arc;
 
 use crate::coro::types::ResultDrop;
 use crate::coro::{CoroTask, IoPollable, OffloadSlot, StashedException};

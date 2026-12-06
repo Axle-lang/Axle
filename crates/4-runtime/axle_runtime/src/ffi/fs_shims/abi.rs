@@ -14,8 +14,8 @@
 //! * **a path in, a stream out** — `axle_rt_file_open` answers the `FILE*`
 //!   the C library's own `fread` / `fwrite` / `fclose` take, or null.
 
-use std::os::raw::{c_char, c_void};
-use std::ptr::{self, copy_nonoverlapping};
+use core::ffi::{c_char, c_void};
+use core::ptr::{self, copy_nonoverlapping};
 
 use super::path::CPath;
 use super::sys;

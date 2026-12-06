@@ -283,7 +283,6 @@ fn fault_addr(info: *const libc::siginfo_t) -> usize {
 /// first one got: a second `sigaction` would change nothing but could race a
 /// thread already inside the handler.
 pub(super) fn set_fault_resolver(resolver: FaultResolver) -> bool {
-    RESOLVER.store(resolver as *mut (), Ordering::Release);
     loop {
         match INSTALLED.compare_exchange(
             INSTALL_NONE,
@@ -297,6 +296,9 @@ pub(super) fn set_fault_resolver(resolver: FaultResolver) -> bool {
             Err(_) => core::hint::spin_loop(),
         }
     }
+    // Published only by the call that wins the gate, so a later call with another
+    // resolver cannot replace the one the installed handler already reads.
+    RESOLVER.store(resolver as *mut (), Ordering::Release);
     // SAFETY: `sigaction` is a C struct of integers and function pointers, so
     // an all-zero value is a valid one — the empty action — and the handler
     // field is overwritten before the struct is used.
@@ -423,6 +425,25 @@ mod tests {
     use std::sync::{Mutex, MutexGuard, PoisonError};
 
     use super::*;
+
+    use crate::task::fault::resolve_task_fault;
+
+    /// A resolver distinct from the runtime's, to be refused.
+    fn decoy_resolver(_report: FaultReport) -> FaultDisposition {
+        FaultDisposition::Unhandled
+    }
+
+    /// The first registration is the one the handler keeps: a later call with
+    /// another resolver answers the install's verdict without replacing it.
+    #[test]
+    fn test_set_fault_resolver_keeps_the_first_resolver_after_a_second_call() {
+        assert!(set_fault_resolver(resolve_task_fault));
+        let first = RESOLVER.load(Ordering::Acquire);
+
+        assert!(set_fault_resolver(decoy_resolver));
+
+        assert_eq!(RESOLVER.load(Ordering::Acquire), first);
+    }
 
     /// A recorded action with `handler` and `flags`, the rest empty.
     fn action_with(handler: libc::sighandler_t, flags: libc::c_int) -> libc::sigaction {

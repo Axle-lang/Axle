@@ -41,7 +41,7 @@
 //! settled; every other outcome is discarded and the other children's values
 //! are released with it.
 
-use std::{mem, ptr};
+use core::{mem, ptr};
 
 use axle_common::abi::{JOIN_STEP_DONE, JOIN_STEP_PENDING, JOIN_STEP_THREW};
 use axle_common::limits::{ARRAY_CAP_OFFSET, ARRAY_HEADER_SIZE};

@@ -8,8 +8,8 @@
 //! holds at most one in-flight exception per thread between throw and
 //! catch.
 
-use std::cell::Cell;
-use std::ptr::null_mut;
+use core::cell::Cell;
+use core::ptr::null_mut;
 
 use axle_common::abi::NO_CLASS_ID;
 

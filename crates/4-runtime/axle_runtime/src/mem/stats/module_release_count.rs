@@ -4,7 +4,7 @@
 //! A child of `alloc_stats`, so it counts through the same private notes the
 //! shims use; [`crate::module_release`] itself names no counter.
 
-use std::sync::atomic::Ordering;
+use core::sync::atomic::Ordering;
 
 use super::{note_free, note_string_release, FREED_BYTES};
 use crate::alloc_track::take_live;

@@ -8,7 +8,7 @@
 //! Entry: a [`CPath`]. Exit: whether the operation happened, read off each
 //! call's own return value.
 
-use std::ptr;
+use core::ptr;
 
 use super::ffi::{self, FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_READONLY};
 use super::query::attributes;

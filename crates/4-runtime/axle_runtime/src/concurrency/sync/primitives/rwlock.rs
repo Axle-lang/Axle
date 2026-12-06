@@ -10,9 +10,9 @@
 //! every native throw thereafter. Readers share the lock; a waiting writer
 //! stops admitting new ones, so the rare write is never starved.
 
-use std::cell::UnsafeCell;
-use std::marker::PhantomData;
-use std::ops::{Deref, DerefMut};
+use core::cell::UnsafeCell;
+use core::marker::PhantomData;
+use core::ops::{Deref, DerefMut};
 
 use super::sys::RawRwLock;
 

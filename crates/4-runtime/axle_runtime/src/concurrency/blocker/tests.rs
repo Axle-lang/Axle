@@ -5,10 +5,10 @@
 //! leaves the task parked for good, and an unbounded drive would turn that into
 //! a hung test run instead of a red one.
 
+use alloc::sync::Arc;
 use core::ptr;
 use core::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
 use std::net::{TcpListener, TcpStream};
-use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 

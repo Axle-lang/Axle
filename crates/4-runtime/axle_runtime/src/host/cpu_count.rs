@@ -27,7 +27,7 @@
 //! atomics for [`super::llc`]'s reason: a `OnceLock` is a link edge into
 //! `std`'s `Once`.
 
-use std::sync::atomic::{AtomicUsize, Ordering};
+use core::sync::atomic::{AtomicUsize, Ordering};
 
 use axle_common::abi::runtime_env;
 

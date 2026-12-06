@@ -104,7 +104,6 @@ unsafe extern "system" fn on_fault(pointers: *mut ExceptionPointers) -> i32 {
 /// Register the handler once for the process; every later call answers what
 /// the first one got.
 pub(super) fn set_fault_resolver(resolver: FaultResolver) -> bool {
-    RESOLVER.store(resolver as *mut (), Ordering::Release);
     loop {
         match INSTALLED.compare_exchange(
             INSTALL_NONE,
@@ -118,6 +117,9 @@ pub(super) fn set_fault_resolver(resolver: FaultResolver) -> bool {
             Err(_) => core::hint::spin_loop(),
         }
     }
+    // Published only by the call that wins the gate, so a later call with another
+    // resolver cannot replace the one the installed handler already reads.
+    RESOLVER.store(resolver as *mut (), Ordering::Release);
     // SAFETY: a first-chance vectored handler that stays registered for the
     // life of the process.
     let handle = unsafe { AddVectoredExceptionHandler(1, on_fault) };
@@ -148,3 +150,27 @@ pub(super) fn arm_fault_stack() -> bool {
 
 /// Nothing to release: the guarantee is a word of the TEB, gone with it.
 pub(super) fn disarm_fault_stack() {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    use crate::task::fault::resolve_task_fault;
+
+    /// A resolver distinct from the runtime's, to be refused.
+    fn decoy_resolver(_report: FaultReport) -> FaultDisposition {
+        FaultDisposition::Unhandled
+    }
+
+    /// The first registration is the one the handler keeps: a later call with
+    /// another resolver answers the install's verdict without replacing it.
+    #[test]
+    fn test_set_fault_resolver_keeps_the_first_resolver_after_a_second_call() {
+        assert!(set_fault_resolver(resolve_task_fault));
+        let first = RESOLVER.load(Ordering::Acquire);
+
+        assert!(set_fault_resolver(decoy_resolver));
+
+        assert_eq!(RESOLVER.load(Ordering::Acquire), first);
+    }
+}

@@ -9,15 +9,15 @@
 //! The `FILE*` handles the engine writes to come from [`stdio_streams`], which
 //! also exports them to `console.axle` and `std/io`.
 
+use alloc::borrow::Cow;
+use core::ffi::CStr;
 use core::str;
-use std::borrow::Cow;
-use std::ffi::CStr;
 // `fmt::Write` (aliased `_` to avoid clashing with the `io::Write`
 // below) lets `interpolate_format` render each argument straight into
 // the output buffer via `write!`, sparing a `format!` String per slot.
-use std::fmt::Write as _;
-use std::os::raw::{c_char, c_int};
-use std::slice;
+use core::ffi::{c_char, c_int};
+use core::fmt::Write as _;
+use core::slice;
 
 #[path = "stdio_streams.rs"]
 mod stdio_streams;

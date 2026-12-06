@@ -7,7 +7,7 @@
 //! **Anything past [`MAX_PATH_BYTES`] is refused, never truncated**: a cut
 //! path names a different file, and the operations here include removal.
 
-use std::os::raw::c_char;
+use core::ffi::c_char;
 
 #[cfg(windows)]
 use super::sys::{is_separator, SEPARATOR};

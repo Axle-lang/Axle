@@ -41,8 +41,8 @@
 //! `user_ptr - HEADER_SIZE` is sound while the pointer came from
 //! `axle_shared_alloc`.
 
-use std::mem;
-use std::sync::atomic::{fence, Ordering};
+use core::mem;
+use core::sync::atomic::{fence, Ordering};
 
 use axle_common::limits::{self, REFCOUNT_LAST_DROP};
 

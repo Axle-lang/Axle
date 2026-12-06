@@ -15,8 +15,8 @@
 //! globals agree — [`axle_arena_reset`] zeroes the globals it is handed, and
 //! [`axle_arena_allocate`] bumps a cursor the fast path never reads.
 
+use core::ptr;
 use std::alloc::dealloc;
-use std::ptr;
 
 use super::bump::{at_mark_capacity, big_alloc, ArenaAlloc};
 use super::chunk::{ArenaChunk, CHUNK_SIZE, MAX_FREELIST_CHUNKS};

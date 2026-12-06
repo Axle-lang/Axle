@@ -47,9 +47,9 @@
 //! the last owner's drop runs only once no thread has a key left on it, and a
 //! post about the next socket on that number comes from *its* `close()`.
 
+use alloc::sync::{Arc, Weak};
 use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::collections::HashMap;
-use std::sync::{Arc, Weak};
 
 use crate::hash::FxBuildHasher;
 use crate::lazy_slot::LazySlot;

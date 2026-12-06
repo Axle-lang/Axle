@@ -15,10 +15,10 @@
 //! surface is a handful of calls, and a dependency the linker must then walk
 //! is a poor trade for them.
 
+use core::cell::UnsafeCell;
+use core::ffi::c_void;
+use core::ptr;
 use core::time::Duration;
-use std::cell::UnsafeCell;
-use std::ffi::c_void;
-use std::ptr;
 
 use crate::win32;
 

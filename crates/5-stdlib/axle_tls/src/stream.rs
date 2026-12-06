@@ -13,7 +13,7 @@
 
 use std::io::{self, ErrorKind, Read, Write};
 use std::net::{TcpStream, ToSocketAddrs};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use rustls::{ClientConfig, ClientConnection, RootCertStore, StreamOwned};
@@ -28,7 +28,6 @@ pub(crate) struct TlsStream {
 /// certificate, and a program that opens many connections would otherwise
 /// pay for that on each one.
 fn client_config() -> Arc<ClientConfig> {
-    use std::sync::OnceLock;
     static CONFIG: OnceLock<Arc<ClientConfig>> = OnceLock::new();
     CONFIG
         .get_or_init(|| {

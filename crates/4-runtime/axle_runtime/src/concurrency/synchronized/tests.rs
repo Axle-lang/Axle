@@ -1,7 +1,7 @@
 //! Tests of the `synchronized` registry and its three C entries.
 
-use std::ffi::c_void;
-use std::sync::atomic::{AtomicBool, Ordering};
+use core::ffi::c_void;
+use core::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc as StdArc, Mutex as StdMutex};
 use std::thread;
 use std::time::{Duration, Instant};

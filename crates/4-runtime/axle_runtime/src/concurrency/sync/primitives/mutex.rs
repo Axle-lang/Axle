@@ -10,9 +10,9 @@
 //! layers `synchronized`'s re-entrance on top of [`RawMutex`] rather than
 //! asking for it here, so the uncontended path stays one atomic exchange.
 
-use std::cell::UnsafeCell;
-use std::marker::PhantomData;
-use std::ops::{Deref, DerefMut};
+use core::cell::UnsafeCell;
+use core::marker::PhantomData;
+use core::ops::{Deref, DerefMut};
 
 pub use super::sys::RawMutex;
 

@@ -4,8 +4,8 @@
 //! borrow. The recorder is thread-local because the arena it observes is, and
 //! each test body runs on its own thread, so no test sees another's log.
 
-use std::cell::{Cell, RefCell};
-use std::ptr;
+use core::cell::{Cell, RefCell};
+use core::ptr;
 
 use super::chunk::{ALIGN, CHUNK_SIZE};
 use super::finalizers::run_all_finalizers;

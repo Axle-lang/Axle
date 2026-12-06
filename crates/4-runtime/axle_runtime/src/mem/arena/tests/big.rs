@@ -5,8 +5,8 @@
 //! pool: the system allocator serves it, `big_allocs` records it, and the five
 //! fast-path globals except `bigs_len` are left untouched.
 
+use core::ptr;
 use std::alloc::{alloc, Layout};
-use std::ptr;
 
 use super::chunk::{ALIGN, CHUNK_SIZE};
 use super::state::with_state;

@@ -54,8 +54,8 @@ mod waiters;
 
 use core::ffi::c_void;
 use core::ptr;
+use core::time::Duration;
 use std::sync::Arc;
-use std::time::Duration;
 
 use polling::Poller;
 

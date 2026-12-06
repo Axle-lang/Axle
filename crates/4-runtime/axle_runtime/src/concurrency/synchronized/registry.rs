@@ -6,10 +6,10 @@
 //! (`refs`), and an evicted free lock is parked in the shard's spares for the
 //! next key.
 
-use std::collections::HashMap;
+use alloc::sync::Arc;
 #[cfg(any(debug_assertions, test))]
-use std::sync::atomic::AtomicU64;
-use std::sync::Arc;
+use core::sync::atomic::AtomicU64;
+use std::collections::HashMap;
 
 use crate::hash::FxBuildHasher;
 use crate::sync::Mutex;

@@ -6,8 +6,8 @@
 //! after the thread's own teardown — when the pool is asked to stop, or at once
 //! when the platform refused the fault path.
 
+use alloc::sync::Arc;
 use core::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
 
 use crate::carrier_id::CarrierId;
 use crate::inbox::{self, CarrierInbox};

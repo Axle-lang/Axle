@@ -27,8 +27,8 @@
 //! allocation hot path and prove nothing the callers do not already
 //! guarantee.
 
-use std::cell::Cell;
-use std::ptr;
+use core::cell::Cell;
+use core::ptr;
 
 /// A per-thread `T`, created on demand and released explicitly.
 pub(crate) struct LazySlot<T> {

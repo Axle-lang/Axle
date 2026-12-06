@@ -12,9 +12,9 @@
 //! a read on every native throw and every unhandled-exception
 //! diagnostic.
 
+use core::ffi::c_char;
+use core::ffi::CStr;
 use std::collections::HashMap;
-use std::ffi::CStr;
-use std::os::raw::c_char;
 
 use axle_common::lang::exception_name;
 

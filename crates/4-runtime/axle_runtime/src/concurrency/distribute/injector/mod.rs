@@ -72,9 +72,9 @@
 
 mod route;
 
+use alloc::collections::VecDeque;
 use core::sync::atomic::{AtomicUsize, Ordering};
 use core::time::Duration;
-use std::collections::VecDeque;
 
 use crate::handle_bind::HandleOwner;
 use crate::os_time::Monotonic;

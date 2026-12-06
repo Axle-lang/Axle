@@ -15,7 +15,7 @@
 //! The compiled language's own `HashMap` is separate: `hash_key` seeds from
 //! `emit_hash_seed_init`, held by `check_hash_seed_before_use.sh`.
 
-use std::hash::{BuildHasherDefault, Hasher};
+use core::hash::{BuildHasherDefault, Hasher};
 
 /// FxHash-style hasher: one rotate-xor-multiply round per word.
 ///

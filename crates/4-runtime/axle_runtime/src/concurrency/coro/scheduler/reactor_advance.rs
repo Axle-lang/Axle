@@ -9,7 +9,7 @@
 //! Entry: the thread-local [`READY`] set. Exit: every ready future settled or
 //! re-armed, the table borrow never held across an attempt or a raise.
 
-use std::mem;
+use core::mem;
 
 use axle_common::lang::exception_name;
 

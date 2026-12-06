@@ -13,11 +13,11 @@
 //! Exit: every submitted job publishes an outcome into its slot exactly once,
 //! panicking or not, and its worker survives to take the next.
 
+use alloc::collections::VecDeque;
+use alloc::sync::Arc;
+use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use core::time::Duration;
-use std::collections::VecDeque;
 use std::panic::{self, AssertUnwindSafe};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::Arc;
 
 use axle_common::lang::exception_name as exception_class_name;
 

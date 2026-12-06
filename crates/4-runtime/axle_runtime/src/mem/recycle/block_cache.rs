@@ -49,8 +49,8 @@
 //! other would round every 8-byte string to 16. `DEPTH_CAP` is the opposite: a
 //! retention policy, the same for everyone.
 
+use core::{mem, ptr};
 use std::alloc::{alloc, dealloc, handle_alloc_error, Layout};
-use std::{mem, ptr};
 
 use crate::diag;
 
@@ -139,6 +139,8 @@ impl<const ALIGN: usize, const STEP: usize, const N: usize> BlockCache<ALIGN, ST
                 // references it: a block reaches the free-list only once it is
                 // dead.
                 let next = unsafe { *(cur as *const *mut u8) };
+                // SAFETY: `next` is read above, so `cur` is not touched again;
+                // `layout` is the class layout the block was allocated with.
                 unsafe { dealloc(cur, layout) };
                 cur = next;
             }

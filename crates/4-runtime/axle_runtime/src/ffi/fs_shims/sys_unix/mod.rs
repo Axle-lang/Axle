@@ -9,9 +9,9 @@
 //! describe the process rather than a file; the rest of the seam — what exists
 //! at a path, the entry mutations, the pinned descent — is here.
 
-use std::mem::MaybeUninit;
-use std::os::raw::c_char;
-use std::ptr;
+use core::ffi::c_char;
+use core::mem::MaybeUninit;
+use core::ptr;
 
 use crate::fs_shims::path::CPath;
 use crate::fs_shims::Kind;

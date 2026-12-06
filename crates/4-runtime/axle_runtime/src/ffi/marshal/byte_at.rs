@@ -16,7 +16,7 @@
 //! back to `axle_common::limits` with `const` assertions so a divergence
 //! fails the build.
 
-use std::os::raw::c_char;
+use core::ffi::c_char;
 
 /// Length-header size preceding a string payload, in bytes. Tied to
 /// `axle_common::limits::STRING_HEADER_SIZE` by an assertion in `marshal`.

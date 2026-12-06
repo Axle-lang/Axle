@@ -7,7 +7,7 @@
 //! the keys spelled in `axle_common::abi::alloc_report`.
 
 use core::fmt::{self, Display, Formatter};
-use std::sync::atomic::Ordering;
+use core::sync::atomic::Ordering;
 
 use axle_common::abi::alloc_report::{self, LINE_PREFIX};
 

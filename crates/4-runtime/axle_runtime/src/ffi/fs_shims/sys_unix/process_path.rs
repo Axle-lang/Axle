@@ -6,7 +6,7 @@
 //! executable's own path is the one answer whose source differs between the
 //! unixes.
 
-use std::os::raw::c_char;
+use core::ffi::c_char;
 
 use crate::fs_shims::path::{CPath, MAX_PATH_BYTES};
 use crate::fs_shims::PathRefusal;

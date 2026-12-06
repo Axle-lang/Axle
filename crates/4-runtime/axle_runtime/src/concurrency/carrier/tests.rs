@@ -2,9 +2,9 @@
 //! an await, a nested task, a distributed spawn, and a neighbour's rewind
 //! beside a parked context.
 
+use alloc::sync::Arc;
 use core::sync::atomic::{AtomicI64, AtomicU64, AtomicUsize, Ordering};
 use core::time::Duration;
-use std::sync::Arc;
 use std::time::Instant;
 
 use crate::arena::{

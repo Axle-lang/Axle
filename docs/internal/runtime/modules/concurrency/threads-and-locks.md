@@ -129,8 +129,8 @@ repeated `malloc`/`free`.
   segfault.
 - Releasing a coroutine frame's drop slots is the work of `teardown_coro_frame`
   in `concurrency/thread/spawn_args.rs`. It walks the codegen descriptor and
-  skips any entry whose offset falls outside the frame, so a drifted entry cannot
-  free an arbitrary address. Each live slot is released by the `SlotDrop` kind its
+  skips any entry whose offset falls outside the frame or off the word grid, so a
+  drifted entry cannot free an arbitrary address or touch a misaligned slot. Each live slot is released by the `SlotDrop` kind its
   entry names, then nulled. An array slot (`ASYNC_DROP_ARRAY`) is released by
   calling the function the entry's destructor word names — codegen emitted it,
   the runtime knows neither the element walk nor the buffer's tier.

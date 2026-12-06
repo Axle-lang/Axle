@@ -1,7 +1,7 @@
 //! The waiters parked on one primitive, in the order they arrived.
 
+use alloc::sync::Arc;
 use std::collections::{HashMap, VecDeque};
-use std::sync::Arc;
 
 use crate::hash::FxBuildHasher;
 use crate::inbox::CarrierInbox;

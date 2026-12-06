@@ -36,8 +36,8 @@
 //!   need `SeLockMemoryPrivilege` and a reserved pool, and macOS has Mach VM
 //!   hints this does not expose; libc is the safer baseline.
 
-use std::os::raw::c_void;
-use std::ptr;
+use core::ffi::c_void;
+use core::ptr;
 
 #[cfg(target_os = "linux")]
 use crate::huge_pages::{apply_huge_hints, round_up_to_huge, HUGE_THRESHOLD};
@@ -76,7 +76,7 @@ pub unsafe extern "C" fn __axle_runtime_huge_alloc(size: usize) -> *mut c_void {
             return mmap_aligned(size, Zeroing::Unzeroed);
         }
     }
-    libc::malloc(size) as *mut c_void
+    libc::malloc(size)
 }
 
 /// Drop-in `calloc(nmemb, size)` replacement. `mmap(MAP_ANONYMOUS)`
@@ -109,7 +109,7 @@ pub unsafe extern "C" fn __axle_runtime_huge_calloc(nmemb: usize, size: usize) -
         }
     }
     // An overflowing product is a null from `calloc` itself.
-    libc::calloc(nmemb, size) as *mut c_void
+    libc::calloc(nmemb, size)
 }
 
 /// Whether the caller needs the block zero-filled.
@@ -269,7 +269,7 @@ pub unsafe extern "C" fn __axle_runtime_buffer_realloc(
     new_size: usize,
 ) -> *mut c_void {
     if ptr.is_null() {
-        return libc::malloc(new_size) as *mut c_void;
+        return libc::malloc(new_size);
     }
     #[cfg(target_os = "linux")]
     {
@@ -291,7 +291,7 @@ pub unsafe extern "C" fn __axle_runtime_buffer_realloc(
             let new = if new_size >= HUGE_THRESHOLD {
                 __axle_runtime_huge_alloc(new_size)
             } else {
-                libc::malloc(new_size) as *mut c_void
+                libc::malloc(new_size)
             };
             if new.is_null() {
                 // `realloc` semantics: a failed grow leaves the old block live.
@@ -303,7 +303,7 @@ pub unsafe extern "C" fn __axle_runtime_buffer_realloc(
             return new;
         }
     }
-    libc::realloc(ptr, new_size) as *mut c_void
+    libc::realloc(ptr, new_size)
 }
 
 #[cfg(test)]
@@ -578,7 +578,7 @@ mod tests {
         // SAFETY: `malloc`'d at 16, grown through the entry point, released
         // once through the same allocator.
         unsafe {
-            let old = libc::malloc(16) as *mut c_void;
+            let old = libc::malloc(16);
             assert!(!old.is_null());
             let grown = __axle_runtime_buffer_realloc(old, HUGE_THRESHOLD);
             assert!(!grown.is_null());

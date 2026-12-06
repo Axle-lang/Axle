@@ -13,7 +13,7 @@
 //! only owns the memory the two sides pass through, and a coroutine frame
 //! never involves a thread at all.
 
-use std::{mem, os::raw, ptr};
+use core::{ffi, mem, ptr};
 
 use axle_common::abi;
 
@@ -106,22 +106,29 @@ pub(crate) unsafe fn teardown_coro_frame(
 ) {
     if !frame.is_null() && !drops.is_null() && count > 0 {
         for i in 0..count as u64 {
+            let Some(entry_start) = i.checked_mul(abi::ASYNC_FRAME_DROP_STRIDE) else {
+                break;
+            };
             // SAFETY: `i < count` and the caller guarantees `drops` addresses
             // `count` entries of `ASYNC_FRAME_DROP_STRIDE` bytes, so the entry
             // start stays inside the descriptor.
-            let entry = unsafe { drops.add((i * abi::ASYNC_FRAME_DROP_STRIDE) as usize) };
+            let entry = unsafe { drops.add(entry_start as usize) };
             // SAFETY: `entry` addresses a whole entry (above) and the offset
             // field is one of the `ASYNC_FRAME_DROP_*` offsets.
             let off = unsafe { read_word(entry, abi::ASYNC_FRAME_DROP_OFFSET) };
             // A drifted offset outside the frame would free an arbitrary
             // address (`checked_add`, so a huge one cannot wrap past the test);
-            // offset 0 is the live state word.
-            if off <= 0 || off.checked_add(SLOT).is_none_or(|end| end > frame_size) {
+            // offset 0 is the live state word, and a slot is word-aligned
+            // because it is read and written as an `i64`.
+            if off <= 0
+                || off % SLOT != 0
+                || off.checked_add(SLOT).is_none_or(|end| end > frame_size)
+            {
                 continue;
             }
-            // SAFETY: `0 < off` and `off + SLOT <= frame_size` (checked above),
-            // and the frame is a `frame_size`-byte allocation, so the slot is
-            // inside it.
+            // SAFETY: `0 < off`, `off` is a multiple of `SLOT` and
+            // `off + SLOT <= frame_size` (checked above), and the frame is a
+            // `frame_size`-byte allocation, so the slot is inside it.
             let slot = unsafe { frame.add(off as usize) } as *mut i64;
             // SAFETY: as for `off` above.
             let kind = unsafe { read_word(entry, abi::ASYNC_FRAME_DROP_KIND) };
@@ -167,7 +174,7 @@ unsafe fn read_dtor(entry: *const u8) -> Option<extern "C" fn(*mut u8)> {
     // `read_word`.
     let raw = unsafe {
         ptr::read_unaligned(
-            entry.add(abi::ASYNC_FRAME_DROP_DTOR as usize) as *const *const raw::c_void
+            entry.add(abi::ASYNC_FRAME_DROP_DTOR as usize) as *const *const ffi::c_void
         )
     };
     if raw.is_null() {
@@ -177,7 +184,7 @@ unsafe fn read_dtor(entry: *const u8) -> Option<extern "C" fn(*mut u8)> {
         // resolved for this exact class and wrote into the descriptor — the
         // same `extern "C" fn(*mut u8)` crossing every other codegen↔runtime
         // function pointer uses (the resume fn, the spawn thunk).
-        Some(unsafe { mem::transmute::<*const raw::c_void, extern "C" fn(*mut u8)>(raw) })
+        Some(unsafe { mem::transmute::<*const ffi::c_void, extern "C" fn(*mut u8)>(raw) })
     }
 }
 
@@ -419,6 +426,32 @@ mod tests {
             libc::free(word as *mut libc::c_void);
         }
         assert_eq!(dtor_calls(), 0, "the state word is not a payload");
+    }
+
+    /// A slot offset that is not a multiple of the word width.
+    const MISALIGNED_SLOT: i64 = 9;
+    /// A frame wide enough that the misaligned slot still lies inside it.
+    const MISALIGNED_FRAME: i64 = 24;
+
+    /// An offset inside the frame but off the word grid would be read and
+    /// written as a misaligned `i64`, so it is skipped.
+    #[test]
+    fn test_teardown_ignores_a_misaligned_slot_offset() {
+        reset_dtor_calls();
+        // SAFETY: the frame is the allocation `axle_spawn_args_alloc` made, zeroed
+        // apart from a fabricated word the skipped entry must never follow, and
+        // torn down once.
+        unsafe {
+            let frame = axle_spawn_args_alloc(MISALIGNED_FRAME);
+            ptr::write_bytes(frame, 0, MISALIGNED_FRAME as usize);
+            ptr::write_unaligned(
+                frame.add(MISALIGNED_SLOT as usize) as *mut i64,
+                ARRAY_POINTER,
+            );
+            let d = entry(MISALIGNED_SLOT, abi::ASYNC_DROP_ARRAY, Some(recording_dtor));
+            teardown_coro_frame(frame, MISALIGNED_FRAME, d.as_ptr(), 1);
+        }
+        assert_eq!(dtor_calls(), 0);
     }
 
     /// A drifted descriptor whose offset lands at or after the frame end, or

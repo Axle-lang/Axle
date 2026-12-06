@@ -5,7 +5,7 @@
 //! a plain frame makes or the first OS thread it files. Exit: [`teardown`]
 //! releases it; a job still running holds its own `Arc`.
 
-use std::sync::Arc;
+use alloc::sync::Arc;
 
 use crate::lazy_slot::LazySlot;
 

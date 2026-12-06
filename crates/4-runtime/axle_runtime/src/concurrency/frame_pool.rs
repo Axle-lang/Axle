@@ -41,8 +41,8 @@
 //! compiler produces. The runtime owns
 //! every thread it spawns, so it has a point of its own to free at.
 
+use core::ptr;
 use std::alloc::{self, Layout};
-use std::ptr;
 
 use axle_common::limits;
 

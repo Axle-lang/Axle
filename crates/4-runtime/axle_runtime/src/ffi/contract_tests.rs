@@ -8,7 +8,7 @@
 //! any one side turns a test red here instead of surfacing as a link error or a
 //! misread negative return.
 
-use std::collections::BTreeSet;
+use alloc::collections::BTreeSet;
 
 use axle_common::abi::reactor_symbol;
 use axle_common::abi::runtime_ffi_symbol::{code, entry, libc_stream};

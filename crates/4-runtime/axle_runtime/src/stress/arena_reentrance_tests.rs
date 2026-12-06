@@ -22,7 +22,7 @@
 //! The second half is `#[ignore]`d, for the reason the stress module header
 //! gives.
 
-use std::sync::atomic::{AtomicUsize, Ordering};
+use core::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
 
 use crate::arena::{

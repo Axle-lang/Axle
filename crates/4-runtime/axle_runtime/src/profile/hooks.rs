@@ -112,7 +112,9 @@ impl Charged {
     pub(crate) fn release(self, bytes: u64) {
         let mut tree = self.tree.lock();
         if let Some(n) = tree.nodes.get_mut(self.node.index()) {
-            n.live_bytes = n.live_bytes.saturating_sub(bytes as i64);
+            n.live_bytes = n
+                .live_bytes
+                .saturating_sub(i64::try_from(bytes).unwrap_or(i64::MAX));
         }
     }
 }
@@ -138,7 +140,9 @@ pub(crate) fn note_alloc(bytes: u64) -> Option<Charged> {
         let node = tree.stack.last()?.node;
         let n = tree.nodes.get_mut(node.index())?;
         n.alloc_bytes = n.alloc_bytes.saturating_add(bytes);
-        n.live_bytes = n.live_bytes.saturating_add(bytes as i64);
+        n.live_bytes = n
+            .live_bytes
+            .saturating_add(i64::try_from(bytes).unwrap_or(i64::MAX));
         if n.live_bytes > 0 && n.live_bytes as u64 > n.peak_live {
             n.peak_live = n.live_bytes as u64;
         }

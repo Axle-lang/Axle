@@ -14,9 +14,9 @@
 //! polling. That fallback is the only `cfg` in this seam and stays inside the
 //! [`futex`] submodule, so the three locks are written once for every unix.
 
+use core::hint;
+use core::sync::atomic::{AtomicU32, Ordering};
 use core::time::Duration;
-use std::hint;
-use std::sync::atomic::{AtomicU32, Ordering};
 
 /// Spins before a contended [`RawMutex`] parks. A lock held for a few
 /// instructions is released before the syscall would have returned, so the

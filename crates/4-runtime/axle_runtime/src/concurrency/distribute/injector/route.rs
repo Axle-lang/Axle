@@ -10,8 +10,8 @@
 //! their own bookkeeping ([`super::Queues`]), which is the half the counters
 //! exist for.
 
+use alloc::collections::VecDeque;
 use core::time::Duration;
-use std::collections::VecDeque;
 
 use crate::carrier_id::CarrierId;
 use crate::carrier_registry::{self, peek_carrier};

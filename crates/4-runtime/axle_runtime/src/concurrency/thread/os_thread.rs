@@ -28,10 +28,10 @@
 //! cross-compile gates can hold the line. A target that is neither has no thread
 //! API here and says so at compile time.
 
-use std::ffi;
+use alloc::sync::Arc;
+use core::ffi;
+use core::sync::atomic::{AtomicBool, Ordering};
 use std::panic::{catch_unwind, AssertUnwindSafe};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
 
 use crate::exception::verbose;
 use crate::host::{cpu_count, llc};

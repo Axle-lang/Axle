@@ -7,7 +7,7 @@
 //! `process_env`'s writer) read it to know whether they may still run. [`retract_threads_spawned`] is the one clearing move, sound in
 //! exactly the case [`SpawnLatch::retract`] states.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use core::sync::atomic::{AtomicBool, Ordering};
 
 /// `true` once the process has announced an OS thread.
 ///

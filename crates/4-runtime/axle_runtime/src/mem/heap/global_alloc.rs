@@ -27,8 +27,8 @@
 //! the caller hands back to `dealloc`, which is what makes choosing the
 //! right one at release time possible at all.
 
-use std::alloc::{GlobalAlloc, Layout};
-use std::{mem, ptr};
+use core::alloc::{GlobalAlloc, Layout};
+use core::{mem, ptr};
 
 /// What `malloc` guarantees: an alignment suitable for any fundamental
 /// type, which every C library this runtime builds against defines as two
@@ -180,7 +180,7 @@ mod sys {
 // entry point must say so here rather than hand back a misaligned block.
 #[cfg(not(any(windows, unix)))]
 compile_error!(
-    "axle_runtime: global_alloc has no aligned allocator for this target —      add a `sys` block beside the windows and unix ones"
+    "axle_runtime: global_alloc has no aligned allocator for this target — add a `sys` block beside the windows and unix ones"
 );
 
 #[cfg(test)]

@@ -16,7 +16,7 @@
 //! applied to this thread's table or posted to that inbox, never both and never
 //! nowhere.
 
-use std::sync::Arc;
+use alloc::sync::Arc;
 
 use crate::inbox::CarrierInbox;
 use crate::task_table::WakeOutcome;

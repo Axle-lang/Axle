@@ -1,7 +1,7 @@
 //! The hand-off itself: count it, file the row, give the job to the pool —
 //! and the in-place shortcut a thread with nothing else filed may take instead.
 
-use std::sync::Arc;
+use alloc::sync::Arc;
 
 use crate::coro::{OffloadOutcome, OffloadSlot};
 use crate::exception::{axle_has_exception, take_pending_exception_pair};

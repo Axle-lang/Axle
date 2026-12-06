@@ -9,7 +9,7 @@
 //! not render as UTF-8, is refused rather than cut — and the two do not get
 //! fixed the same way, so they do not arrive as one answer.
 
-use std::ptr;
+use core::ptr;
 
 use super::ffi;
 use super::wide::{self, WidePath};

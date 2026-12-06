@@ -6,7 +6,7 @@
 //! task table is this thread's own. The loans queue is the third drain, and
 //! [`crate::loan::settle_round`] is its.
 
-use std::sync::Arc;
+use alloc::sync::Arc;
 
 use crate::inbox::with_existing_inbox;
 use crate::task_table::{TaskEntry, WakeOutcome};

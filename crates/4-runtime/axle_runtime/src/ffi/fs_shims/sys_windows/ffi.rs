@@ -6,7 +6,7 @@
 //! Layouts are the SDK's, field for field. A field nothing here reads is still
 //! declared: the struct's *size* is part of `FindFirstFileW`'s contract.
 
-use std::os::raw::c_void;
+use core::ffi::c_void;
 
 /// Declared once for every Windows seam in [`crate::win32`]; re-exported so
 /// this seam's callers keep spelling it beside the calls only it makes.

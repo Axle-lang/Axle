@@ -9,10 +9,10 @@
 //! class *name* becomes an id, and what a throw does once its storage is
 //! filled.
 
-use std::cell::{RefCell, UnsafeCell};
-use std::ffi::CStr;
-use std::os::raw::c_char;
-use std::{ptr, str};
+use core::cell::{RefCell, UnsafeCell};
+use core::ffi::c_char;
+use core::ffi::CStr;
+use core::{ptr, str};
 
 use axle_common::abi::{EXCEPTION_MESSAGE_FIELD_INDEX, NO_CLASS_ID};
 use axle_common::limits;

@@ -7,7 +7,7 @@
 //! [`consume_or_raise`]. The readiness peek,
 //! [`axle_coro_is_done`](super::axle_coro_is_done), lives in `create.rs`.
 
-use std::sync::Arc;
+use alloc::sync::Arc;
 
 use crate::coro::{OffloadSlot, StashedException};
 use crate::os_time::Monotonic;

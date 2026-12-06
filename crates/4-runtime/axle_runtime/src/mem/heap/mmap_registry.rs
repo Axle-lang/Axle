@@ -17,9 +17,9 @@
 //! 2 MiB boundary passes it and still goes through the lock and the scan, which
 //! is what tells it apart from a mapping.
 
-use std::ffi::c_void;
+use alloc::vec::Vec;
+use core::ffi::c_void;
 use std::sync::Mutex;
-use std::vec::Vec;
 
 use axle_common::limits;
 

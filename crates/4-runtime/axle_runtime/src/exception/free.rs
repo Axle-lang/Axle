@@ -22,8 +22,8 @@
 //! (`hir_passes::string_acquire`): the buffer is a literal (immortal, the
 //! release skips it), a fresh producer's, or a copy — never a caller's.
 
-use std::os::raw::c_void;
-use std::ptr;
+use core::ffi::c_void;
+use core::ptr;
 
 use super::payload::{placeholder_addr, ExceptionPayload};
 use crate::marshal;

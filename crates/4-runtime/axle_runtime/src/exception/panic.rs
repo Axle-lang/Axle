@@ -15,7 +15,7 @@
 //! through libc.
 
 use core::fmt::{self, Display, Formatter};
-use std::{slice, str};
+use core::{slice, str};
 
 use axle_common::abi::narrow_trap::{Reading, Readings};
 

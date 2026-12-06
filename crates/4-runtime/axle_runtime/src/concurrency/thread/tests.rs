@@ -1,7 +1,7 @@
 //! The OS-thread pair end to end: spawn, join, the raise a join re-arms, and
 //! the refusals a wrong or spent handle earns.
 
-use std::ptr;
+use core::ptr;
 
 use super::*;
 use crate::spawn_args::{axle_spawn_args_alloc, axle_spawn_args_free};

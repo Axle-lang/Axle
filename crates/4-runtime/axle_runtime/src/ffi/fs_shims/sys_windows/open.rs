@@ -12,8 +12,8 @@
 //! Exit: the `FILE*` the C library's own `fread` / `fwrite` / `fclose` take,
 //! or null.
 
-use std::os::raw::c_void;
-use std::ptr;
+use core::ffi::c_void;
+use core::ptr;
 
 use super::ffi::{self, ByHandleFileInformation, FILE_ATTRIBUTE_DIRECTORY, INVALID_HANDLE_VALUE};
 use super::wide::WidePath;

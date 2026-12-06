@@ -31,9 +31,9 @@
 //! the common path untouched keeps that resolution where the OS already
 //! performs it.
 
+use core::char::decode_utf16;
+use core::ptr;
 use core::str;
-use std::char::decode_utf16;
-use std::ptr;
 
 use super::ffi::{self, LEGACY_DIR_UNITS};
 use crate::fs_shims::path::MAX_PATH_BYTES;

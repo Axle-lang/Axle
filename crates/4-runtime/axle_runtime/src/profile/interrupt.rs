@@ -74,9 +74,15 @@ fn spawn_dump_writer(wait_for_stop: impl FnOnce() -> bool + Send + 'static) {
         }
         super::dump::write_dump();
         // The stopped program has no reason to carry on, and `_exit` skips the
-        // `atexit` hook that would write the dump a second time.
-        // SAFETY: ends the process; the dump is already on disk.
-        unsafe { libc::_exit(STOPPED_EXIT_CODE) };
+        // `atexit` hook that would write the dump a second time. That also skips
+        // libc's stream flush, so the buffered stdout the program wrote through
+        // `fputs` is flushed here.
+        // SAFETY: a null stream flushes every open output stream; `_exit` then
+        // ends the process, and the dump is already on disk.
+        unsafe {
+            libc::fflush(core::ptr::null_mut());
+            libc::_exit(STOPPED_EXIT_CODE)
+        };
     });
     if writer.is_none() {
         diag::abort_with_diag(format_args!(

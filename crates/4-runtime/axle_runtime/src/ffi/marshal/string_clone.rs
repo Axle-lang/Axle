@@ -25,8 +25,8 @@
 //! of the standalone-compiled inlinable leaves: it allocates, so the call to
 //! the allocator dominates and there is nothing for a fold to save.
 
-use std::os::raw::c_char;
-use std::slice;
+use core::ffi::c_char;
+use core::slice;
 
 use super::{axle_string_byte_len, AxleString};
 

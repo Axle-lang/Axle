@@ -6,8 +6,8 @@
 //! through it. Keeping the facts in one place is what makes "a wake is a
 //! permission to look" true: what a woken task re-reads is what a release wrote.
 
+use alloc::collections::VecDeque;
 use core::sync::atomic::{AtomicBool, Ordering};
-use std::collections::VecDeque;
 
 use crate::sync::Mutex;
 use crate::wait::WaitList;

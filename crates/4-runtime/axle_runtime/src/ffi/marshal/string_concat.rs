@@ -17,7 +17,7 @@
 //! freed by codegen via `axle_string_free` exactly like the binary concat's
 //! result, so the `ffi_string_ownership` drop pipeline is unchanged.
 
-use std::slice;
+use core::slice;
 
 use super::AxleString;
 

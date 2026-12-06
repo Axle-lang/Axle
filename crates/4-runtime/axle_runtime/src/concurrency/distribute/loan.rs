@@ -41,8 +41,8 @@
 //! liveness: the owner's `OnLoan` row is never settled, so an `await` on that
 //! handle does not return.
 
+use alloc::sync::Arc;
 use std::collections::HashMap;
-use std::sync::Arc;
 
 use crate::coro::types::ResultDrop;
 use crate::handle_bind::HandleOwner;

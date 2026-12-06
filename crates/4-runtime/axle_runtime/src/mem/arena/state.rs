@@ -29,12 +29,12 @@
 //! context's state is released by its own slot, which runs the destructors the
 //! list still holds before dropping it.
 
+use core::alloc::Layout;
 /// Carried by [`ArenaBorrowGuard`]'s counter, which is a debug-build guard —
 /// so the import wears the same `cfg` the counter does, or a release build
 /// warns on an import nothing reaches.
 #[cfg(debug_assertions)]
 use core::cell::Cell;
-use std::alloc::Layout;
 
 use super::chunk::ArenaChunk;
 use crate::lazy_slot::LazySlot;

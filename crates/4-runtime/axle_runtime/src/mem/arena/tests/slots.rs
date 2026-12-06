@@ -6,10 +6,10 @@
 //! process-wide table belongs to the slot module's own tests), so no blob
 //! moves, only the state half the runtime owns.
 
+use core::cell::RefCell;
 use core::ffi::c_void;
+use core::ptr;
 use core::ptr::addr_of_mut;
-use std::cell::RefCell;
-use std::ptr;
 
 use super::chunk::{ALIGN, CHUNK_SIZE};
 use super::tests_support::{on_fresh_thread, pool_counts, PoolCounts};

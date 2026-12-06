@@ -30,7 +30,7 @@
 //! conservative in name and a regression in fact: a prefetch issued below the
 //! last-level cache spends bandwidth it cannot recover.
 
-use std::sync::atomic::{AtomicI64, Ordering};
+use core::sync::atomic::{AtomicI64, Ordering};
 
 use axle_common::abi::runtime_env;
 

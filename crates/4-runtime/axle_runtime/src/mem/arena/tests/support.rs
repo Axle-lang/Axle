@@ -6,7 +6,7 @@
 //! The transcription mirrors what codegen inlines, so the tests exercise the
 //! cursor the compiler actually advances and not the per-chunk legacy one.
 
-use std::ptr;
+use core::ptr;
 use std::thread;
 
 use axle_common::limits::{ARENA_MARK_BIGS_SHIFT, ARENA_MARK_CHUNKS_SHIFT, ARENA_MARK_CURSOR_MASK};

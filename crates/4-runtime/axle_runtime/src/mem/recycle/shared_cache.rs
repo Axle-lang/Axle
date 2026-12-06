@@ -58,7 +58,7 @@
 //! neither entry point re-enters the cache (a cache miss / overflow calls the
 //! global allocator, never back through these functions).
 
-use std::cell::UnsafeCell;
+use core::cell::UnsafeCell;
 
 use crate::block_cache::BlockCache;
 use crate::shared_block_trace::{trace_shared_block, untrace_shared_block};

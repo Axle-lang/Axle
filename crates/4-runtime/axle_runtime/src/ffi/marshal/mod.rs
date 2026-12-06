@@ -45,8 +45,8 @@
 
 #![allow(clippy::not_unsafe_ptr_arg_deref)]
 
-use std::os::raw::c_char;
-use std::{ptr, slice, str};
+use core::ffi::c_char;
+use core::{ptr, slice, str};
 
 use axle_common::lang::exception_name;
 use axle_common::limits;

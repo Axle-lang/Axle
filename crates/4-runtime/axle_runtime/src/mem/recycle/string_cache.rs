@@ -41,7 +41,7 @@
 //! `i64` length word, and the smallest total is 8 bytes. Rounding every such
 //! block to 16 would double its footprint for no alignment gain.
 
-use std::cell::UnsafeCell;
+use core::cell::UnsafeCell;
 
 use crate::block_cache::BlockCache;
 use crate::module_release::{ModuleRelease, MODULE_RELEASES};

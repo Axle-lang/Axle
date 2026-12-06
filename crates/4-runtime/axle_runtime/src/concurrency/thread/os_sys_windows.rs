@@ -1,7 +1,7 @@
 //! The Windows half of the OS-thread seam ([`super`]): `CreateThread` and the
 //! handle it answers.
 
-use std::ffi::c_void;
+use core::ffi::c_void;
 
 use crate::win32;
 

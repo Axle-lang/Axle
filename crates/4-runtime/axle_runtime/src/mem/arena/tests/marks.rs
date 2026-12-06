@@ -5,7 +5,7 @@
 //! 32..48, cursor in bits 0..32) so a change of layout in `axle_common::limits`
 //! turns these red instead of silently agreeing with itself.
 
-use std::ptr;
+use core::ptr;
 
 use super::chunk::CHUNK_SIZE;
 use super::tests_support::{on_fresh_thread, pool_counts, InlineArena, PoolCounts};

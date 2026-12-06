@@ -174,7 +174,7 @@ exact slab size** rather than by rounded class.
 
 | Entry point | Behaviour |
 |---|---|
-| `frame_pool::alloc(size)` | pop a matching slab, else `malloc` |
+| `frame_pool::alloc(size)` | pop a matching slab, else the global allocator |
 | `frame_pool::free(ptr, size)` | push it on the freeing thread's list; a full bucket returns it to the global allocator |
 
 Used by `axle_spawn_args_alloc` / `_free` (thread world, `concurrency/thread/spawn_args.rs`).
