@@ -94,6 +94,10 @@
       {
         "id": "unsafe",
         "description": "The unsafe keyword."
+      },
+      {
+        "id": "ownership",
+        "description": "A keyword that says who owns a value or who may write it: own, mut, var, drop."
       }
     ],
     "semanticTokenScopes": [
@@ -194,6 +198,9 @@
           ],
           "keyword.unsafe": [
             "keyword.other.unsafe"
+          ],
+          "keyword.ownership": [
+            "keyword.other.ownership"
           ],
           "decorator": [
             "meta.decorator",

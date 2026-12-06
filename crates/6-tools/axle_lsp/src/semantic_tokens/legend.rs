@@ -28,6 +28,8 @@ const MUTABLE_ID: &str = "mutable";
 const CONTROL_FLOW_ID: &str = "controlFlow";
 /// Legend name of [`Mod::Unsafe`].
 const UNSAFE_ID: &str = "unsafe";
+/// Legend name of [`Mod::Ownership`].
+const OWNERSHIP_ID: &str = "ownership";
 
 /// The semantic-token *types* Axle emits. Each variant's discriminant is
 /// its index in the advertised [`token_types`] legend. The legend is a
@@ -168,12 +170,15 @@ pub(super) enum Mod {
     ControlFlow,
     /// The `unsafe` keyword.
     Unsafe,
+    /// A keyword that says who owns a value or who may write it: `own`,
+    /// `mut`, `var`, `drop`.
+    Ownership,
 }
 
 impl Mod {
     /// Every modifier in legend (= bit) order. The
     /// `mod_all_in_discriminant_order` test enforces `ALL[i] as u32 == i`.
-    const ALL: [Mod; 10] = [
+    const ALL: [Mod; 11] = [
         Mod::Declaration,
         Mod::Definition,
         Mod::Readonly,
@@ -184,6 +189,7 @@ impl Mod {
         Mod::DefaultLibrary,
         Mod::ControlFlow,
         Mod::Unsafe,
+        Mod::Ownership,
     ];
 
     /// The bit this modifier sets in a token's `token_modifiers_bitset`.
@@ -204,6 +210,7 @@ impl Mod {
             Mod::DefaultLibrary => SemanticTokenModifier::DEFAULT_LIBRARY,
             Mod::ControlFlow => SemanticTokenModifier::new(CONTROL_FLOW_ID),
             Mod::Unsafe => SemanticTokenModifier::new(UNSAFE_ID),
+            Mod::Ownership => SemanticTokenModifier::new(OWNERSHIP_ID),
         }
     }
 }
@@ -291,7 +298,7 @@ mod tests {
     }
 
     /// Same contract for the modifier bits: the six released bits keep their
-    /// positions and the new ones take bits 6 to 9.
+    /// positions and the new ones take bits 6 to 10.
     #[test]
     fn legend_keeps_the_original_modifiers_and_appends_the_new_ones() {
         let expected: Vec<SemanticTokenModifier> = vec![
@@ -305,6 +312,7 @@ mod tests {
             SemanticTokenModifier::DEFAULT_LIBRARY,
             SemanticTokenModifier::new("controlFlow"),
             SemanticTokenModifier::new("unsafe"),
+            SemanticTokenModifier::new("ownership"),
         ];
         assert_eq!(token_modifiers(), expected);
     }

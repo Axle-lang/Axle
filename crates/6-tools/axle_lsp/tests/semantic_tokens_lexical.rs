@@ -152,6 +152,39 @@ fn unsafe_keyword_carries_the_unsafe_modifier_only() {
 }
 
 #[test]
+fn ownership_words_carry_the_ownership_modifier_and_declarations_do_not() {
+    let scene = Scene::of("fn main() : void { var count : i32 = 0; let fixed : i32 = 1; }");
+    let keyword = type_index(&SemanticTokenType::KEYWORD);
+    let ownership = custom_mod("ownership");
+
+    let var = scene.expect_token("var count", 0);
+    assert_eq!(var.ty, keyword);
+    assert_ne!(var.mods & ownership, 0, "`var` is an ownership word");
+
+    let binding = scene.expect_token("let fixed", 0);
+    assert_eq!(binding.ty, keyword);
+    assert_eq!(binding.mods & ownership, 0, "`let` owns nothing new");
+}
+
+#[test]
+fn use_path_segments_are_modules_and_imported_names_follow_their_spelling() {
+    let scene = Scene::of(
+        "use std::collections::HashMap;
+use std::math::{absI, MAX_LEVEL};
+",
+    );
+    let namespace = type_index(&SemanticTokenType::NAMESPACE);
+    let class = type_index(&SemanticTokenType::CLASS);
+    let function = type_index(&SemanticTokenType::FUNCTION);
+    let variable = type_index(&SemanticTokenType::VARIABLE);
+
+    assert_eq!(scene.expect_token("collections", 0).ty, namespace);
+    assert_eq!(scene.expect_token("HashMap", 0).ty, class);
+    assert_eq!(scene.expect_token("absI", 0).ty, function);
+    assert_eq!(scene.expect_token("MAX_LEVEL", 0).ty, variable);
+}
+
+#[test]
 fn primitive_type_names_are_builtin_types() {
     let scene = Scene::of(
         "fn half(x : f64) : f64 { return x; }\nfn name(s : string) : string { return s; }",

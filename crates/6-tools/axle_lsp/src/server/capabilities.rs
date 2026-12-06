@@ -156,7 +156,13 @@ mod tests {
             .iter()
             .map(|m| m.as_str())
             .collect();
-        for id in ["mutable", "defaultLibrary", "controlFlow", "unsafe"] {
+        for id in [
+            "mutable",
+            "defaultLibrary",
+            "controlFlow",
+            "unsafe",
+            "ownership",
+        ] {
             assert!(
                 modifiers.contains(&id),
                 "token modifier `{id}` is not advertised"

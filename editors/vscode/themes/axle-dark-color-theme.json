@@ -7,9 +7,9 @@
         "namespace": "#56B6C2",
         "type": "#56B6C2",
         "class": "#56B6C2",
-        "struct": "#56B6C2",
+        "struct": "#5FC4A0",
         "enum": "#56B6C2",
-        "builtinType": "#CC7832",
+        "builtinType": "#56B6C2",
         "interface": {
             "foreground": "#56B6C2",
             "fontStyle": "italic"
@@ -35,15 +35,22 @@
             "foreground": "#9876AA",
             "fontStyle": "italic"
         },
-        "keyword": "#CC7832",
-        "keyword.controlFlow": "#CC7832",
+        "keyword": "#CF8E6D",
+        "keyword.controlFlow": "#CF8E6D",
         "keyword.unsafe": "#D95F5B",
-        "selfKeyword": "#CC7832",
-        "boolean": "#CC7832",
-        "nullLiteral": "#CC7832",
+        "keyword.ownership": "#E58FB8",
+        "selfKeyword": "#CF8E6D",
+        "boolean": "#CF8E6D",
+        "nullLiteral": "#CF8E6D",
         "decorator": "#BBB529",
         "string": "#6A8759",
         "number": "#6897BB",
+        "function.static": {
+            "fontStyle": "italic"
+        },
+        "method.static": {
+            "fontStyle": "italic"
+        },
         "*.mutable": {
             "fontStyle": "underline"
         },
@@ -95,7 +102,7 @@
                 "keyword.operator.sizeof"
             ],
             "settings": {
-                "foreground": "#CC7832"
+                "foreground": "#CF8E6D"
             }
         },
         {
@@ -104,7 +111,7 @@
                 "keyword.control"
             ],
             "settings": {
-                "foreground": "#CC7832"
+                "foreground": "#CF8E6D"
             }
         },
         {
@@ -126,7 +133,7 @@
                 "constant.language.void"
             ],
             "settings": {
-                "foreground": "#CC7832"
+                "foreground": "#CF8E6D"
             }
         },
         {
@@ -135,7 +142,6 @@
                 "entity.name.namespace",
                 "entity.name.type",
                 "entity.name.type.class",
-                "entity.name.type.struct",
                 "entity.name.type.enum",
                 "entity.name.type.alias",
                 "entity.other.inherited-class",
@@ -219,7 +225,7 @@
                 "punctuation.section.embedded"
             ],
             "settings": {
-                "foreground": "#CC7832"
+                "foreground": "#CF8E6D"
             }
         },
         {
@@ -248,7 +254,23 @@
                 "storage.type.primitive"
             ],
             "settings": {
-                "foreground": "#CC7832"
+                "foreground": "#56B6C2"
+            }
+        },
+        {
+            "scope": [
+                "keyword.other.ownership"
+            ],
+            "settings": {
+                "foreground": "#E58FB8"
+            }
+        },
+        {
+            "scope": [
+                "entity.name.type.struct"
+            ],
+            "settings": {
+                "foreground": "#5FC4A0"
             }
         }
     ]

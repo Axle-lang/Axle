@@ -15,6 +15,7 @@ under **Breaking**.
 
 ### Added
 
+- The language server tells the words that say who owns a value or may write it (`own`, `mut`, `var`, `drop`) with a new `ownership` semantic token modifier, and colours the segments of a `use` path (modules, then constants, types and functions by their spelling). The VS Code themes get a softer keyword colour, pink ownership words, a distinct struct colour and the type colour for primitive types.
 - Hovering a name or a module in a `use` line describes it: the project module and its file, the stdlib module and what it exports, or the imported declaration with its doc. The hover of a builtin call such as `println` shows its declared signature, and go-to-definition lands on the declared name instead of its first keyword.
 - A JetBrains plugin (`editors/jetbrains/`, shipped as `axle-lang-jetbrains.zip`) for every IDE of the IntelliJ platform from 2024.3: colouring, the language server's diagnostics, completion, navigation, rename, formatting, inlay hints and code lenses, run configurations for the `axle` subcommands, a new-project action and the toolchain actions.
 

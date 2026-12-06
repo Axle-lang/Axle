@@ -52,6 +52,7 @@ pub(super) fn color(c: &mut TokenCollector) {
                     c.push(span, Tok::Decorator);
                 }
             }
+            Token::Use => paint_use_path(c, &mut cursor),
             Token::Identifier(word) => {
                 if let Some(ty) = names.classify(word) {
                     c.push(t.span, ty);
@@ -91,6 +92,7 @@ fn keyword_kind(token: &Token) -> Option<(Tok, u32)> {
         | Token::Defer
         | Token::Await => (Tok::Keyword, Mod::ControlFlow.bit()),
         Token::Unsafe => (Tok::Keyword, Mod::Unsafe.bit()),
+        Token::Own | Token::Mut | Token::Var | Token::Drop => (Tok::Keyword, Mod::Ownership.bit()),
         Token::SelfKw => (Tok::SelfKeyword, 0),
         Token::True | Token::False => (Tok::Boolean, 0),
         Token::Null => (Tok::NullLiteral, 0),
@@ -110,7 +112,6 @@ fn keyword_kind(token: &Token) -> Option<(Tok, u32)> {
         Token::Fn
         | Token::Const
         | Token::Let
-        | Token::Var
         | Token::Class
         | Token::Struct
         | Token::Trait
@@ -119,15 +120,12 @@ fn keyword_kind(token: &Token) -> Option<(Tok, u32)> {
         | Token::Exception
         | Token::Void
         | Token::Static
-        | Token::Mut
-        | Token::Own
         | Token::Extern
         | Token::Dyn
         | Token::Pub
         | Token::New
         | Token::Super
         | Token::Constructor
-        | Token::Drop
         | Token::SizeOf
         | Token::OffsetOf
         | Token::Ptr
@@ -142,6 +140,50 @@ fn keyword_kind(token: &Token) -> Option<(Tok, u32)> {
         _ => return None,
     };
     Some(kind)
+}
+
+/// Colour one `use` statement, up to its `;`: every segment followed by `::`
+/// names a module; the names it imports are read off the surface convention
+/// (CONSTANT_CASE a constant, PascalCase a type, camelCase a function), since an
+/// import carries no HIR node to ask.
+fn paint_use_path<'t>(
+    c: &mut TokenCollector,
+    cursor: &mut std::iter::Peekable<impl Iterator<Item = &'t axle_lexer::SpannedToken>>,
+) {
+    while let Some(t) = cursor.next_if(|t| !matches!(t.token, Token::Semicolon)) {
+        let Token::Identifier(word) = &t.token else {
+            continue;
+        };
+        let before_separator = cursor
+            .peek()
+            .is_some_and(|next| matches!(next.token, Token::ColonColon));
+        match (before_separator, ImportedName::of(word)) {
+            (true, _) => c.push(t.span, Tok::Namespace),
+            (false, ImportedName::Constant) => {
+                c.push_mod(t.span, Tok::Variable, Mod::Readonly.bit())
+            }
+            (false, ImportedName::Type) => c.push(t.span, Tok::Class),
+            (false, ImportedName::Function) => c.push(t.span, Tok::Function),
+        }
+    }
+}
+
+/// What the spelling of an imported name says it is.
+enum ImportedName {
+    Constant,
+    Type,
+    Function,
+}
+
+impl ImportedName {
+    fn of(word: &str) -> Self {
+        let has_lower = word.chars().any(|ch| ch.is_lowercase());
+        match (word.starts_with(|ch: char| ch.is_uppercase()), has_lower) {
+            (true, false) => ImportedName::Constant,
+            (true, true) => ImportedName::Type,
+            (false, _) => ImportedName::Function,
+        }
+    }
 }
 
 /// `true` for `<scalar>x<lanes>` spelling a SIMD vector type — the shape the

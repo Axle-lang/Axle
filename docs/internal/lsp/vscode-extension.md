@@ -35,7 +35,7 @@ VS Code
 | `contributes.grammars` | The TextMate grammar, `syntaxes/axle.tmLanguage.json`. It colours the file before semantic tokens arrive, and it is the only syntax layer when no language client is running. |
 | *(snippets, served by the server)* | Snippets come from `textDocument/completion`, in bare-identifier position only (`axle_lsp::completion::snippets`). They never appear after `.`, `::` or `:`. The extension ships no `contributes.snippets` file. |
 | `contributes.semanticTokenTypes` | Registers the four custom token types the server's legend carries: `builtinType` (superType `type`), `selfKeyword`, `boolean` and `nullLiteral` (superType `keyword`). A theme that styles only `type` or `keyword` still colours them. |
-| `contributes.semanticTokenModifiers` | Registers the three custom modifiers: `mutable`, `controlFlow` and `unsafe`. |
+| `contributes.semanticTokenModifiers` | Registers the four custom modifiers: `mutable`, `controlFlow`, `unsafe` and `ownership`. |
 | `contributes.semanticTokenScopes` | Maps all 21 semantic-token types, and the useful `type.modifier` pairs, onto Rust-flavoured TextMate scopes, so any theme colours Axle without per-theme rules. See [Colouring](#colouring). |
 | `contributes.themes` | Two curated themes, `Axle Dark` (`vs-dark`) and `Axle Light` (`vs`), in `themes/`. |
 | `contributes.configurationDefaults` | The `[axle]` editor defaults (semantic highlighting on, parameter hints, inlay hints, snippets sorted last) and four theme-neutral `fontStyle` rules. It forces no colour. |
@@ -193,6 +193,7 @@ The server's token types map to scopes as follows. A modifier pair is listed onl
 | `keyword` | `keyword.other` |
 | `keyword.controlFlow` | `keyword.control` |
 | `keyword.unsafe` | `keyword.other.unsafe` |
+| `keyword.ownership` | `keyword.other.ownership` |
 | `decorator` | `meta.decorator`, `entity.name.function.decorator` |
 | `string` | `string.quoted.double` |
 | `number` | `constant.numeric` |

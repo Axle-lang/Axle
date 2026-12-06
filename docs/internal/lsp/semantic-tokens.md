@@ -57,9 +57,9 @@ The order is `Tok::ALL` in `legend.rs`; a `tok_all_in_discriminant_order` test e
 
 A custom id is one no standard list carries. The client maps it to a scope; a client that does not know it paints nothing, so the TextMate grammar stays the floor. See [`vscode-extension.md`](vscode-extension.md).
 
-## Modifiers (10, ordered by bit)
+## Modifiers (11, ordered by bit)
 
-`Mod::ALL` in `legend.rs` (bit `i` = `1 << i`), advertised so a client can resolve each token's `token_modifiers_bitset`. Bits 0 to 5 are the original legend and never move. Bits 6 to 9 were appended.
+`Mod::ALL` in `legend.rs` (bit `i` = `1 << i`), advertised so a client can resolve each token's `token_modifiers_bitset`. Bits 0 to 5 are the original legend and never move. Bits 6 to 10 were appended.
 
 | Bit | Id | Kind | Carried by |
 |---:|---|---|---|
@@ -73,6 +73,7 @@ A custom id is one no standard list carries. The client maps it to a scope; a cl
 | 7 | `defaultLibrary` | standard | **Advertised, never emitted** (see limits) |
 | 8 | `controlFlow` | custom | `if else match for while do break continue return try catch finally throw defer await` |
 | 9 | `unsafe` | custom | the `unsafe` keyword |
+| 10 | `ownership` | custom | `own mut var drop` |
 
 The legend is the public contract between the server and any client. **Re-ordering or removing indices is breaking.** New types and modifiers append to the end. Two tests (`legend_keeps_the_original_types_and_appends_the_new_ones`, `legend_keeps_the_original_modifiers_and_appends_the_new_ones`) pin the whole list, and the `server/capabilities.rs` test pins that the advertised legend carries the custom ids.
 
@@ -137,6 +138,7 @@ A local is found through the declaration that binds it, never by position in `Hi
 | a reserved word of `KEYWORDS` | `keyword` |
 | `if else match for while do break continue return try catch finally throw defer await` | `keyword` + `controlFlow` |
 | `unsafe` | `keyword` + `unsafe` |
+| `own mut var drop` | `keyword` + `ownership` |
 | `self` | `selfKeyword` |
 | `true`, `false` | `boolean` |
 | `null` | `nullLiteral` |

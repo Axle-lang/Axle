@@ -7,9 +7,9 @@
         "namespace": "#1B7F8C",
         "type": "#1B7F8C",
         "class": "#1B7F8C",
-        "struct": "#1B7F8C",
+        "struct": "#17806A",
         "enum": "#1B7F8C",
-        "builtinType": "#0033B3",
+        "builtinType": "#1B7F8C",
         "interface": {
             "foreground": "#1B7F8C",
             "fontStyle": "italic"
@@ -38,12 +38,19 @@
         "keyword": "#0033B3",
         "keyword.controlFlow": "#0033B3",
         "keyword.unsafe": "#C7402E",
+        "keyword.ownership": "#A02C6D",
         "selfKeyword": "#0033B3",
         "boolean": "#0033B3",
         "nullLiteral": "#0033B3",
         "decorator": "#9E880D",
         "string": "#067D17",
         "number": "#1750EB",
+        "function.static": {
+            "fontStyle": "italic"
+        },
+        "method.static": {
+            "fontStyle": "italic"
+        },
         "*.mutable": {
             "fontStyle": "underline"
         },
@@ -135,7 +142,6 @@
                 "entity.name.namespace",
                 "entity.name.type",
                 "entity.name.type.class",
-                "entity.name.type.struct",
                 "entity.name.type.enum",
                 "entity.name.type.alias",
                 "entity.other.inherited-class",
@@ -248,7 +254,23 @@
                 "storage.type.primitive"
             ],
             "settings": {
-                "foreground": "#0033B3"
+                "foreground": "#1B7F8C"
+            }
+        },
+        {
+            "scope": [
+                "keyword.other.ownership"
+            ],
+            "settings": {
+                "foreground": "#A02C6D"
+            }
+        },
+        {
+            "scope": [
+                "entity.name.type.struct"
+            ],
+            "settings": {
+                "foreground": "#17806A"
             }
         }
     ]
