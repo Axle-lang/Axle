@@ -1,0 +1,8 @@
+// A float literal bound to an `f32 | null` slot adopts the `f32` width of the
+// non-null layer, instead of defaulting to `f64` and failing the declaration
+// with an `f64` against `f32` mismatch.
+fn main() : i32 {
+    let x : f32 | null = 1.5;
+    return 0;
+}
+// EXPECTED_EXIT: 0

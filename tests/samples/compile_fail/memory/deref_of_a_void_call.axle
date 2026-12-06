@@ -1,0 +1,9 @@
+// EXPECT_ERROR: E0001
+// A `void` call is not a pointer: dereferencing it is refused instead of
+// producing an error-typed node that only codegen would notice.
+fn touch() : void { }
+
+fn main() : i32 {
+    let x : i32 = *touch();
+    return x;
+}

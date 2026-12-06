@@ -269,7 +269,7 @@ back, so a payload of another width or a subclass stays refused.
 |---|---|---|
 | `VariableInit` | **refused** — a `void` call initialises nothing | settled by the `from == to` fast path |
 | `CallArgument`, `MatchArm` | absorbed | absorbed |
-| `Return` | absorbed (a `void` fn's bare `return`) | refused, so `fn f(): void { return 42; }` is diagnosed |
+| `Return` | **refused** — `return f();` with a `void` `f` hands back no value (`void` to `void` passes the `from == to` fast path) | refused, so `fn f(): void { return 42; }` is diagnosed |
 | `TernaryBranch` | no absorb — each branch must be real | no absorb |
 
 The `VariableInit` cell is `refused`, and `HirType::Error` cannot change that

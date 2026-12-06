@@ -64,7 +64,7 @@ pub(super) fn build_literal_construct(
     span: Span,
 ) -> HirExpr {
     let op = VectorOp::LiteralConstruct;
-    if args.len() as u32 != shape.lanes {
+    if u32::try_from(args.len()).ok() != Some(shape.lanes) {
         ctx.err(SemanticError::vector_literal_lane_mismatch(
             &shape.name(),
             shape.lanes,

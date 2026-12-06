@@ -1,0 +1,10 @@
+// EXPECT_ERROR: E0001
+// A `void` call yields no value, so it cannot address an element: the index
+// must be refused in sema, not reach codegen as a unit-typed GEP operand.
+fn touch() : void { }
+
+fn main() : i32 {
+    let a : i32[] = new i32[3];
+    a[touch()] = 1;
+    return 0;
+}

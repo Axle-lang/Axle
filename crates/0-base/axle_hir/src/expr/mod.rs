@@ -145,6 +145,16 @@ impl HirExpr {
         }
     }
 
+    /// `true` when a diagnostic was already reported for this node, so a check
+    /// that reads its type must stay silent instead of cascading a second one.
+    ///
+    /// A recovery placeholder may advertise `Unit` as its type, and a genuine
+    /// `void` call has that same type: the node kind, not the type, tells them
+    /// apart, so a `void` value is still refused where a value is required.
+    pub fn is_recovery_placeholder(&self) -> bool {
+        matches!(self.kind, HirExprKind::Error) || matches!(self.ty, HirType::Error)
+    }
+
     /// Move this node out, leaving an `Error` placeholder that keeps its id and
     /// span, for a rewrite that rebuilds the node around its own content and
     /// writes the result back.
@@ -623,6 +633,26 @@ pub enum HirExprKind {
 mod tests {
     use super::*;
     use crate::ids::{BuiltinId, FunctionId, ImportId, MethodId};
+
+    #[test]
+    fn test_recovery_placeholder_unit_typed_error_node_is_one_and_void_value_is_not() {
+        let placeholder = HirExpr::error(HirNodeId::new(1), Span::dummy(), HirType::Unit);
+        let typed_error = HirExpr::new(
+            HirNodeId::new(2),
+            Span::dummy(),
+            HirType::Error,
+            HirExprKind::IntLiteral(0),
+        );
+        let void_value = HirExpr::new(
+            HirNodeId::new(3),
+            Span::dummy(),
+            HirType::Unit,
+            HirExprKind::IntLiteral(0),
+        );
+        assert!(placeholder.is_recovery_placeholder());
+        assert!(typed_error.is_recovery_placeholder());
+        assert!(!void_value.is_recovery_placeholder());
+    }
 
     #[test]
     fn construct_int_literal() {

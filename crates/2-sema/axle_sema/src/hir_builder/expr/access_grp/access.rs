@@ -367,8 +367,9 @@ pub(in crate::hir_builder::expr) fn self_field_ref(
 /// and `lvalue::index_access_lvalue` (writes) so both surfaces stamp the
 /// same "a GEP index is an integer" invariant codegen relies on.
 ///
-/// `Unit` / `Error` are post-error sentinels and skipped so the diagnostic
-/// isn't doubled on an already-failing sub-expression.
+/// A recovery placeholder is skipped so the diagnostic isn't doubled on an
+/// already-failing sub-expression; a `void` call is a real value of no type
+/// and is refused.
 pub(in crate::hir_builder::expr) fn require_integer_index(
     ctx: &mut LowerCtx,
     idx: &HirExpr,
@@ -376,9 +377,8 @@ pub(in crate::hir_builder::expr) fn require_integer_index(
 ) {
     // Delegate integer classification to `HirType::is_integer` so a new integer
     // width added there is accepted on the write path too — a hard-coded list
-    // would reject it silently, a read/write asymmetry. `Unit`/`Error` are
-    // post-error sentinels absorbed so the diagnostic isn't doubled.
-    if !(idx.ty.is_integer() || matches!(idx.ty, HirType::Unit | HirType::Error)) {
+    // would reject it silently, a read/write asymmetry.
+    if !(idx.ty.is_integer() || idx.is_recovery_placeholder()) {
         let idx_p = ctx.pretty_type(&idx.ty);
         ctx.err(SemanticError::array_index_not_integer(&idx_p, span));
     }
@@ -436,7 +436,7 @@ mod tests {
     #[test]
     fn field_access_without_layout_emits_error_and_returns_error_node() {
         // Receiver is an i32 literal — no user type, no layout.
-        // Now returns HirExpr::Error (not a Field node with sentinel ids).
+        // Returns HirExpr::Error (not a Field node with sentinel ids).
         let mut ctx = LowerCtx::new();
         let obj = int(1);
         let e = field_access(&mut ctx, &obj, "x", sp());

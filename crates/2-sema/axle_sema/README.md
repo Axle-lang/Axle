@@ -9,9 +9,9 @@ transcribes.
 ```
 1. Stdlib synth          preregister the builtin classes (String, List, Future, …)
 2. Pre-passes            preregister ids and signatures, lower declarations, freeze
-3. Pre-check transforms  int_eval, monotonic_break, structural cleanups
+3. Pre-check transforms  int_eval, const_fold, peephole, array idioms, factory and constructor inlining, escape → stack promotion
 4. Blocking checks       ownership, exception and return flow, ranges, unsupported gates
-5. Post-check transforms arithmetic folds, array idioms, escape → stack promotion
+5. Post-check transforms inline_trivial, self-tail-call, licm, cse, dce, monotonic_break, branch_outline, auto_vectorize
 6. Analyses              effects (may_throw, purity), tail-call and inline, shape
 ```
 

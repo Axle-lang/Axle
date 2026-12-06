@@ -261,9 +261,9 @@ pub(crate) fn new_array(ctx: &mut LowerCtx, array: ArrayAllocation<'_>, span: Sp
     let count_hir = convert_expression(ctx, count);
     // The count is the number of elements — it must be integer.
     // Floats / strings / objects / null land here as hard errors.
-    // `Unit` / `Error` are post-error sentinels (a diagnostic was
-    // already emitted upstream), so skip the redundant cascade.
-    if !count_hir.ty.is_integer() && !matches!(count_hir.ty, HirType::Unit | HirType::Error) {
+    // A recovery placeholder already has its diagnostic, so skip the
+    // redundant cascade; a `void` call is refused.
+    if !count_hir.ty.is_integer() && !count_hir.is_recovery_placeholder() {
         let found = ctx.pretty_type(&count_hir.ty);
         ctx.err(SemanticError::array_count_not_integer(
             &found,

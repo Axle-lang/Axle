@@ -106,18 +106,17 @@ pub(crate) fn check_with(
         // are poison in LLVM `sdiv` / `srem`. `checked_div` / `checked_rem`
         // cover the i64 case; check the narrower promoted range too so
         // `i8 INT_MIN / -1` is caught.
-        if matches!(op, ArithOp::Div | ArithOp::Mod) && *r == -1 {
-            if let Some((min, _)) = limits::signed_range_of(&ty) {
-                if *l == min {
-                    ctx.err(SemanticError::division_overflow(span));
-                }
-            }
+        let quotient_of_minimum_by_minus_one = matches!(op, ArithOp::Div | ArithOp::Mod)
+            && *r == -1
+            && limits::signed_range_of(&ty).is_some_and(|(min, _)| *l == min);
+        if quotient_of_minimum_by_minus_one {
+            ctx.err(SemanticError::division_overflow(span));
         }
         // The message names a **constant expression**, not a literal: this fold
         // computed the value. Only the innermost fold speaks, so
         // `let x : i8 = 100 * 2 - 1;` is one error about the 200, not two.
-        let diagnosed_range =
-            limits::signed_range_of(&ty).filter(|_| meaning == ArithOverflow::Exact);
+        let diagnosed_range = limits::signed_range_of(&ty)
+            .filter(|_| meaning == ArithOverflow::Exact && !quotient_of_minimum_by_minus_one);
         if let Some(range) = diagnosed_range {
             let operands_fit = [*l, *r].iter().all(|v| range.0 <= *v && *v <= range.1);
             let folded = overflow_of(eval_const_arith(op, *l, *r), range);
@@ -388,6 +387,27 @@ mod tests {
             !ctx.errors.is_empty(),
             "i32::MIN / -1 must emit a division-overflow diagnostic"
         );
+    }
+
+    /// One expression, one diagnostic: the quotient guard speaks and the range
+    /// fold stays silent about the same `INT_MIN / -1`.
+    #[test]
+    fn test_arith_division_overflow_min_by_neg_one_reports_once() {
+        let mut ctx = LowerCtx::new();
+        let lhs = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::I8,
+            HirExprKind::IntLiteral(i8::MIN as i128),
+        );
+        let rhs = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::I8,
+            HirExprKind::IntLiteral(-1),
+        );
+        let _ = check(&mut ctx, ArithOp::Div, lhs, rhs, sp());
+        assert_eq!(ctx.errors.len(), 1, "got {:?}", ctx.errors);
     }
 
     /// `i64::MAX * 2` typed `i64` overflows `i64` during the fold itself —

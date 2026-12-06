@@ -1,5 +1,5 @@
 //! `releaseSlot(arr, i)` — the statement a container uses to say that one of its
-//! element slots no longer owns what it holds.
+//! element slots stops owning what it holds.
 //!
 //! Every other element release hangs off a **store**: the reclaim
 //! `element_reclaim` prepends to `self.<arr>[i] = v`, the destructor's per-element
@@ -91,7 +91,7 @@ fn lower(ctx: &mut LowerCtx, args: &[AstExpression], span: Span) -> HirStmt {
 
     let receiver = convert_expression(ctx, &args[0]);
     let idx = convert_expression(ctx, &args[1]);
-    if !matches!(idx.ty, HirType::Unit | HirType::Error) && !idx.ty.is_integer() {
+    if !idx.is_recovery_placeholder() && !idx.ty.is_integer() {
         let found = ctx.pretty_type(&idx.ty);
         ctx.err(SemanticError::array_index_not_integer(&found, idx.span));
     }

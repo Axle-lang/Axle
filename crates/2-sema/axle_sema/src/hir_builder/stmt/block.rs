@@ -272,7 +272,7 @@ mod tests {
         let _ = var_decl::check(&mut ctx, &decl, sp());
         assert!(ctx.fn_ctx.scope.lookup("x").is_some());
         ctx.fn_ctx.scope.pop();
-        // After the block's scope is popped, `x` should no longer be
+        // After the block's scope is popped, `x` is not
         // reachable.
         assert!(ctx.fn_ctx.scope.lookup("x").is_none());
     }

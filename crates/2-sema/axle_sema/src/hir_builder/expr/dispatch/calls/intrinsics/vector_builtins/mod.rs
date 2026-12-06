@@ -137,7 +137,7 @@ pub(super) fn make_vec_call(
 }
 
 /// `VectorShape` of a `HirType::Vec`, else `None`. The value-side mirror
-/// of `parse_vec_recv` (which keys off a type *name*): used to route a
+/// of `parse_vec_recv` (which keys off a type *name*): it routes a
 /// `Vec`-typed receiver (`v[k]`, `v.method(..)`) into the SIMD path.
 pub(crate) fn vec_shape(ty: &HirType) -> Option<VectorShape> {
     VectorShape::from_vec_type(ty)

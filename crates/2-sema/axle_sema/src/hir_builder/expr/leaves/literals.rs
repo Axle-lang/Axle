@@ -125,7 +125,7 @@ pub(crate) fn float_literal_with_target(
     target: Option<&HirType>,
     span: Span,
 ) -> HirExpr {
-    let ty = match target {
+    let ty = match target.map(HirType::peel_nullable) {
         Some(HirType::F32) => HirType::F32,
         _ => HirType::F64,
     };

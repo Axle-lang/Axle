@@ -274,9 +274,11 @@ fn unit_verdict(from: &HirType, to: &HirType, ctx: AssignContext) -> Option<bool
         (AssignContext::CallArgument | AssignContext::MatchArm, Unit, _) => Some(true),
         (AssignContext::CallArgument | AssignContext::MatchArm, _, Unit) => Some(true),
 
-        // Return: a `Unit` source absorbs (already errored), a `Unit` target
-        // rejects, so `return 42;` in a void fn is diagnosed.
-        (AssignContext::Return, Unit, _) => Some(true),
+        // Return: a `Unit` source reaching a value slot is `return f();` with a
+        // `void` `f`, which hands back nothing; a `Unit` target rejects, so
+        // `return 42;` in a void fn is diagnosed. `void` to `void` is accepted
+        // by the `from == to` rule before this table.
+        (AssignContext::Return, Unit, _) => Some(false),
         (AssignContext::Return, _, Unit) => Some(false),
 
         // Each ternary branch must be real.

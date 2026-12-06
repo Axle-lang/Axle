@@ -1,0 +1,8 @@
+// EXPECT_ERROR: E0001
+// The element count of `new T[n]` is a value; a `void` call has none.
+fn touch() : void { }
+
+fn main() : i32 {
+    let a : i32[] = new i32[touch()];
+    return 0;
+}

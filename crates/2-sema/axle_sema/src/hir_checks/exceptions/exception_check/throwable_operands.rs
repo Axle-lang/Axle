@@ -8,6 +8,7 @@
 //! the walk keeps the state they are asked against: the catch stack and the
 //! declared set.
 
+use axle_hir::pretty::pretty_type;
 use axle_hir::{HirExpr, HirExprKind, HirType};
 
 use super::ExceptionVisitor;
@@ -23,13 +24,7 @@ impl ExceptionVisitor<'_> {
         for c in &tc.catches {
             for ty in &c.exception_types {
                 if !self.type_is_throwable(ty) {
-                    let name = self
-                        .program
-                        .thrown_chain(ty)
-                        .names
-                        .first()
-                        .cloned()
-                        .unwrap_or_default();
+                    let name = self.operand_display_name(ty);
                     self.errors
                         .push(SemanticError::catch_non_throwable(&name, c.span));
                 }
@@ -46,8 +41,6 @@ impl ExceptionVisitor<'_> {
     /// call arm reports the same uncovered requirement at the call's span, so
     /// this check stays silent and one cause is one diagnostic.
     pub(super) fn check_throw(&mut self, e: &HirExpr) {
-        // One walk yields both chains: the name-chain is the diagnostic's
-        // display name, the id-chain (codegen-aligned) decides coverage.
         let chain = self.program.thrown_chain(&e.ty);
         // A throw site requires an ACTUAL throwable class: peel to a class id and
         // confirm it derives from a stdlib root. Stricter than the shared
@@ -58,7 +51,7 @@ impl ExceptionVisitor<'_> {
             e.ty.peel_class_id()
                 .is_some_and(|id| self.program.class_is_throwable(id));
         if !throwable {
-            let name = chain.names.first().cloned().unwrap_or_default();
+            let name = self.operand_display_name(&e.ty);
             self.errors
                 .push(SemanticError::throw_non_exception(&name, e.span));
             return;
@@ -67,10 +60,19 @@ impl ExceptionVisitor<'_> {
             if self.callee_already_charges(e) {
                 return;
             }
-            let name = chain.names.first().cloned().unwrap_or_default();
+            let name = self.operand_display_name(&e.ty);
             self.errors
                 .push(SemanticError::unhandled_thrown_checked(&name, e.span));
         }
+    }
+
+    /// The name a diagnostic gives an operand of `throw` / `catch`: the class
+    /// name, or the rendered type when the operand is not a class (`throw 42`),
+    /// so the message never names an empty string.
+    fn operand_display_name(&self, ty: &HirType) -> String {
+        self.program
+            .exception_name(ty)
+            .unwrap_or_else(|| pretty_type(&self.program.types, ty))
     }
 
     /// `true` when `e` is a direct call whose callee declares the thrown class

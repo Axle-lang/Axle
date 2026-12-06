@@ -117,6 +117,11 @@ impl VectorShape {
         }
     }
 
+    /// `true` when `movemask` packs this shape into an `i64` rather than an `i32`.
+    pub fn mask_word_is_wide(self) -> bool {
+        self.mask_word_bits() == MASK_WIDE_WORD_BITS
+    }
+
     /// Result shape of `dotPairs`: each pair of adjacent lanes becomes one
     /// lane of twice the width, so the whole width is unchanged.
     /// `None` for a lane with no wider signed integer to widen into.

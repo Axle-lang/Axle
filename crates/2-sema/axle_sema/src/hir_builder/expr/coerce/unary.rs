@@ -86,7 +86,9 @@ pub(crate) fn apply(
     span: Span,
 ) -> HirExpr {
     let hir_op = translate_op(op);
-    check_operand_ty(ctx, hir_op, &hir_operand.ty, span);
+    if !hir_operand.is_recovery_placeholder() {
+        check_operand_ty(ctx, hir_op, &hir_operand.ty, span);
+    }
     // `LogicalNot` always yields `Bool`, even on an invalid operand
     // (`!42`): the diagnostic is already emitted, and a `Bool` recovery
     // type keeps the surrounding boolean context from cascading on the
@@ -107,7 +109,7 @@ pub(crate) fn apply(
 }
 
 fn check_operand_ty(ctx: &mut LowerCtx, op: UnaryOp, ty: &HirType, span: Span) {
-    if matches!(ty, HirType::Unit | HirType::Error) {
+    if matches!(ty, HirType::Error) {
         // Already-errored upstream; don't cascade.
         return;
     }
@@ -351,6 +353,19 @@ mod tests {
         };
         check_operand_ty(&mut ctx, UnaryOp::BitNot, &ty, sp());
         assert!(!ctx.errors.is_empty());
+    }
+
+    #[test]
+    fn test_apply_neg_on_void_value_errors_but_recovery_placeholder_stays_silent() {
+        let mut ctx = LowerCtx::new();
+        let void_value = ctx.make_expr(sp(), HirType::Unit, HirExprKind::IntLiteral(0));
+        let _ = apply(&mut ctx, &AstUnaryOp::Negate, void_value, sp());
+        assert!(!ctx.errors.is_empty());
+
+        let mut quiet = LowerCtx::new();
+        let placeholder = quiet.make_error(sp(), HirType::Unit);
+        let _ = apply(&mut quiet, &AstUnaryOp::Negate, placeholder, sp());
+        assert!(quiet.errors.is_empty(), "got {:?}", quiet.errors);
     }
 
     #[test]

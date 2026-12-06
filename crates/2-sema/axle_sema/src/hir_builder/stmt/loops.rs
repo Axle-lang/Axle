@@ -468,7 +468,7 @@ mod tests {
         };
         assert!(matches!(pattern, HirForPattern::Identifier(_)));
         // binding is scoped to the loop, so after conversion it must
-        // no longer be visible.
+        // not be visible.
         assert!(ctx.fn_ctx.scope.lookup("item").is_none());
     }
 }

@@ -1,0 +1,8 @@
+// EXPECT_ERROR: E0001
+// Negating a `void` call has no operand to negate.
+fn touch() : void { }
+
+fn main() : i32 {
+    -touch();
+    return 0;
+}

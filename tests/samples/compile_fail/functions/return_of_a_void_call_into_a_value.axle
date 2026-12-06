@@ -1,0 +1,12 @@
+// EXPECT_ERROR: E0001
+// `return touch();` in a value-returning function hands back no value: the
+// `void` call must be refused in sema, not reach codegen as an `i8` return.
+fn touch() : void { }
+
+fn forward() : i32 {
+    return touch();
+}
+
+fn main() : i32 {
+    return forward();
+}

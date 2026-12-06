@@ -58,7 +58,7 @@ pub(crate) fn dereference(ctx: &mut LowerCtx, operand: &AstExpression, span: Spa
     let ty = match inner.ty.peel_pointer() {
         Some(inner_ty) => inner_ty.clone(),
         None => {
-            if !matches!(inner.ty, HirType::Unit | HirType::Error) {
+            if !inner.is_recovery_placeholder() {
                 let inner_p = ctx.pretty_type(&inner.ty);
                 ctx.err(SemanticError::deref_non_pointer(&inner_p, span));
             }

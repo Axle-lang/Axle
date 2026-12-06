@@ -105,7 +105,7 @@ pub(crate) fn vector_builtin_return_type(shape: VectorShape, op: VectorOp) -> Hi
         VectorOp::DotPairs => shape.pair_sums().unwrap_or(shape).vec(),
         VectorOp::Store | VectorOp::StoreCompressed => HirType::Unit,
         VectorOp::Movemask | VectorOp::EqMovemask => {
-            if shape.mask_word_bits() == 64 {
+            if shape.mask_word_is_wide() {
                 HirType::I64
             } else {
                 HirType::I32

@@ -80,16 +80,11 @@ fn fold_concrete(
             arms.iter()
                 .position(|a| matches!(a.pattern, HirMatchTypePattern::Wildcard))
         });
-    match chosen {
-        Some(i) => {
-            let arm = arms.into_iter().nth(i).unwrap_or_else(|| HirMatchTypeArm {
-                pattern: HirMatchTypePattern::Wildcard,
-                body: ctx.make_error(span, HirType::Error),
-                unsupported: None,
-            });
+    match chosen.and_then(|i| arms.into_iter().nth(i)) {
+        Some(arm) => {
             // Selecting an `unsupported "msg"` arm is a deliberate
             // compile-time rejection — raise it here so the `Error`
-            // placeholder never travels to codegen (CONV-001).
+            // placeholder never travels to codegen.
             if let Some(msg) = arm.unsupported {
                 ctx.err(SemanticError::match_type_unsupported(&msg, span));
                 return ctx.make_error(span, HirType::Error);

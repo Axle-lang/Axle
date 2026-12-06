@@ -7,9 +7,9 @@
 //! The detector is intentionally conservative:
 //!
 //!   * Only `Return(Some(Call(_)))` is recognised. The block walker
-//!     descends into `Block` / `If` / `While` / loop bodies so a
-//!     return nested inside structured control flow still gets
-//!     picked up.
+//!     descends into `If`, `While`, `DoWhile`, `ForOf` and `TryCatch`
+//!     bodies so a return nested inside those still gets picked up; a
+//!     counted `ForLoop` and a nested `Block` are not descended.
 //!   * Every argument's HIR type must be a by-value scalar. Passing
 //!     a pointer into a caller alloca through a `tail` call lets LLVM
 //!     deallocate that alloca before the jump — the callee's first
@@ -60,9 +60,9 @@ impl HirVisitMut for ClearTails {
 }
 
 /// Mark the tail calls of a block and recurse into nested structured
-/// control flow. Doesn't differentiate "this block is at the function tail";
-/// any return-of-call is still a tail call from LLVM's point of view because
-/// `ret <call>` is the next instruction.
+/// control flow. Doesn't differentiate "this block is at the function tail":
+/// the qualifier is a hint LLVM may ignore, and codegen may place stores
+/// between the call and the `ret`.
 fn mark_block(block: &mut HirBlock) {
     for stmt in &mut block.stmts {
         mark_stmt(stmt);

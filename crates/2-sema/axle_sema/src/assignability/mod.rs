@@ -602,9 +602,9 @@ mod tests {
     }
 
     #[test]
-    fn return_accepts_unit_source() {
-        // `return <already-errored>` flows through.
-        assert!(is_assignable(&Unit, &I32, AssignContext::Return));
+    fn test_return_void_source_into_value_slot_is_refused() {
+        assert!(!is_assignable(&Unit, &I32, AssignContext::Return));
+        assert!(is_assignable(&Unit, &Unit, AssignContext::Return));
     }
 
     // ── Pointer peel on call / init / return ──────────────────────────

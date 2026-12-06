@@ -88,7 +88,7 @@ pub(in crate::hir_builder::expr::dispatch::calls) fn finish_method_call(
     // Every method call is built here and nowhere else, which is the only
     // reason one check can stand for all of them. A call refused by its rung
     // is still lowered: one diagnostic, not a cascade from a caller that gave
-    // up on an expression it could no longer type.
+    // up on an expression it cannot type.
     check_method_visible(ctx, method_name, sight, method_span);
     let is_static = ctx
         .program

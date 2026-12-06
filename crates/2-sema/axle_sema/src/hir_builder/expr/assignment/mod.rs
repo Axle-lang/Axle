@@ -186,12 +186,21 @@ pub(crate) fn inc_dec(
 ///
 /// `Index` peels the pointer/array wrappers (`HeapOwned` / `HeapShared`
 /// / `Borrow` / `Array` / `ArenaRef`) to reach the element type.
-/// Unknown `Local` / `Param` IDs fall back to `Unit` — an upstream error
-/// path dropped the binding and already emitted a diagnostic.
+/// Unknown `Local` / `Param` IDs and a missed field layout fall back to
+/// `Error`: the placeholder is absorbed by every check, where `Unit` would be
+/// a real `void` that silently types the assignment.
 pub(crate) fn lvalue_type(ctx: &LowerCtx, lv: &HirLValue) -> HirType {
     match lv {
-        HirLValue::Local(id) => ctx.fn_ctx.scope.type_of_local(*id).unwrap_or(HirType::Unit),
-        HirLValue::Param(id) => ctx.fn_ctx.scope.type_of_param(*id).unwrap_or(HirType::Unit),
+        HirLValue::Local(id) => ctx
+            .fn_ctx
+            .scope
+            .type_of_local(*id)
+            .unwrap_or(HirType::Error),
+        HirLValue::Param(id) => ctx
+            .fn_ctx
+            .scope
+            .type_of_param(*id)
+            .unwrap_or(HirType::Error),
         HirLValue::Field { origin, index, .. } => {
             let looked = ctx
                 .naming
@@ -202,14 +211,14 @@ pub(crate) fn lvalue_type(ctx: &LowerCtx, lv: &HirLValue) -> HirType {
                 .map(|entry| entry.ty.clone());
             // `access::lookup_field` validated this field before the
             // `HirLValue::Field` was built, so on well-formed HIR the layout
-            // lookup cannot miss — pin that in debug. The `Unit` fallback
-            // survives in release only as a post-error inert value.
+            // lookup cannot miss — pin that in debug. The `Error` fallback
+            // keeps release from typing the store as a real `void`.
             debug_assert!(
                 looked.is_some(),
                 "lvalue_type: Field layout lookup missed a field access already \
                  validated by access::lookup_field"
             );
-            looked.unwrap_or(HirType::Unit)
+            looked.unwrap_or(HirType::Error)
         }
         // Index / Deref both peel the receiver and agree on a typed `ptr<T>`:
         // `p[i] = v` resolves its slot as `*p = v` does — load-bearing, since a
@@ -250,6 +259,13 @@ mod tests {
             sp(),
             NodeId::new(0),
         )
+    }
+
+    #[test]
+    fn test_lvalue_type_unknown_local_is_the_error_placeholder_not_void() {
+        let ctx = LowerCtx::new();
+        let ty = lvalue_type(&ctx, &HirLValue::Local(LocalId::new(99)));
+        assert_eq!(ty, HirType::Error);
     }
 
     fn declare(ctx: &mut LowerCtx, name: &str, id: u32, ty: HirType) {

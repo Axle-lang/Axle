@@ -3,9 +3,10 @@
 //!
 //! Codegen consults the annotation to pick between `Direct` (LLVM
 //! SSA value, no alloca) and `Alloca` (entry-block alloca, mem2reg-
-//! friendly). The decision depends purely on whether the binding is
-//! mutated or has its address taken — both facts the HIR walkers
-//! already know how to extract.
+//! friendly). The decision depends on whether the binding is mutated or has
+//! its address taken, and, for a local, on whether its type is an aggregate
+//! that must live in memory — facts the HIR walkers already know how to
+//! extract.
 //!
 //! Locals follow the same rules as parameters: a `let x = expr;` whose body
 //! never reassigns `x` and never takes `&x` is a write-once binding, and the

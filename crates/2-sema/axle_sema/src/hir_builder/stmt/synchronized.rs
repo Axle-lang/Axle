@@ -5,7 +5,7 @@
 use axle_ast::statement::Block as AstBlock;
 use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
-use axle_hir::{HirExprKind, HirStmt, HirStmtKind, HirSynchronizedStmt, HirType, MonitorExclusion};
+use axle_hir::{HirExpr, HirStmt, HirStmtKind, HirSynchronizedStmt, HirType, MonitorExclusion};
 
 use super::block;
 use crate::error::SemanticError;
@@ -19,29 +19,7 @@ pub(crate) fn synchronized(
     span: Span,
 ) -> HirStmt {
     let lock_hir = expr::convert_expression(ctx, lock);
-    // The monitor is keyed on the address this operand names, so an operand
-    // that names none must be refused: codegen's `as_ptr_or_spill` would spill
-    // the value into a slot of its own and take the block on that temporary,
-    // which excludes nothing while reading as though it did.
-    //
-    // Two shapes reach that dead end. A value with no address at all — an
-    // integer, a `string`, an array slot. And a stdlib lock object, which is
-    // the trap worth naming: its type *is* a reference, so the type check alone
-    // lets it through, while the value it lowers to is the `i64` handle. That
-    // one keys on the handle rather than on the lock the object's own `lock()`
-    // takes. An operand that already failed to lower is reported where it
-    // failed — both placeholders are tested, as `await_expr` does.
-    if !matches!(lock_hir.kind, HirExprKind::Error)
-        && !matches!(lock_hir.ty, HirType::Error)
-        && (is_stdlib_handle(&lock_hir.ty, ctx)
-            || is_value_type(&lock_hir.ty, ctx)
-            || !lock_hir.ty.is_escapable_ref())
-    {
-        let found = ctx.pretty_type(&lock_hir.ty);
-        ctx.err(SemanticError::synchronized_operand_not_a_reference(
-            &found, span,
-        ));
-    }
+    check_lock_operand(ctx, &lock_hir, span);
     let body_hir = block::convert_as_statement(ctx, body);
     HirStmt::new(
         HirStmtKind::Synchronized(HirSynchronizedStmt {
@@ -54,6 +32,34 @@ pub(crate) fn synchronized(
         }),
         span,
     )
+}
+
+/// Refuses a lock operand that names no address.
+///
+/// The monitor is keyed on the address this operand names: codegen's
+/// `as_ptr_or_spill` would spill a value with no address into a slot of its
+/// own and take the block on that temporary, which excludes nothing while
+/// reading as though it did.
+///
+/// Two shapes reach that dead end. A value with no address at all, such as an
+/// integer, a `string` or an array slot. And a stdlib lock object, the trap
+/// worth naming: its type *is* a reference, so the type check alone lets it
+/// through, while the value it lowers to is the `i64` handle. That one keys on
+/// the handle rather than on the lock the object's own `lock()` takes. An
+/// operand that already failed to lower is reported where it failed.
+fn check_lock_operand(ctx: &mut LowerCtx, lock: &HirExpr, span: Span) {
+    if lock.is_recovery_placeholder() {
+        return;
+    }
+    if is_stdlib_handle(&lock.ty, ctx)
+        || is_value_type(&lock.ty, ctx)
+        || !lock.ty.is_escapable_ref()
+    {
+        let found = ctx.pretty_type(&lock.ty);
+        ctx.err(SemanticError::synchronized_operand_not_a_reference(
+            &found, span,
+        ));
+    }
 }
 
 /// `true` when `ty` is a stdlib class whose value is an `i64` handle rather than
