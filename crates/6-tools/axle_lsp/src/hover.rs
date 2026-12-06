@@ -118,6 +118,9 @@ pub fn hover_at(doc: &Document, position: Position) -> Option<Hover> {
     keyword.map(|k| k.hover)
 }
 
+/// The byte that ends a source line.
+const LINE_BREAK: char = '\n';
+
 impl DocCtx<'_> {
     /// Hover for a declaration identifier (a binding / type name), which has
     /// no `HirExpr` node in the span index — matched against the declaration
@@ -129,7 +132,8 @@ impl DocCtx<'_> {
         // behaviour is most useful right here, at the `let` / parameter.
         for f in &hir.functions {
             for p in &f.params {
-                if p.span.contains(source, offset) {
+                if p.span.contains(source, offset) && self.word_at(offset) == Some(p.name.as_str())
+                {
                     let mem = memory::describe(&HirExprKind::Param(p.id), f);
                     return Some(self.binding_hover(&p.ty, "parameter", mem));
                 }
@@ -137,7 +141,8 @@ impl DocCtx<'_> {
             // A binding the compiler wrote into a loop's own AST carries the span of
             // the loop head; it is nothing the author can hover.
             for l in f.locals.iter().filter(|l| !naming::is_internal(&l.name)) {
-                if l.span.contains(source, offset) {
+                if l.span.contains(source, offset) && self.word_at(offset) == Some(l.name.as_str())
+                {
                     let mem = memory::describe(&HirExprKind::Local(l.id), f);
                     return Some(self.binding_hover(&l.ty, "local binding", mem));
                 }
@@ -219,6 +224,22 @@ impl DocCtx<'_> {
             }
         }
         None
+    }
+
+    /// The identifier the byte `offset` touches. A binding's span can reach
+    /// past its name (a synthesised local inherits the span of the construct
+    /// that introduced it), so a binding answers only when the word under the
+    /// cursor is its own name.
+    fn word_at(&self, offset: u32) -> Option<&str> {
+        let offset = offset as usize;
+        let before = self.src_text.get(..offset)?;
+        let line_start = before.rfind(LINE_BREAK).map_or(0, |i| i + 1);
+        let line_end = self.src_text[offset..]
+            .find(LINE_BREAK)
+            .map_or(self.src_text.len(), |i| offset + i);
+        let line = &self.src_text[line_start..line_end];
+        let (start, end) = hover_import::word_around(line, offset - line_start)?;
+        line.get(start..end)
     }
 
     /// End offset of a type-declaration head — the keyword span extended

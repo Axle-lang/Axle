@@ -257,7 +257,7 @@ fn declaration_in(source: &str, name: &str) -> Option<(String, Option<String>)> 
 }
 
 /// The byte range of the identifier the cursor `column` touches in `line`.
-fn word_around(line: &str, column: usize) -> Option<(usize, usize)> {
+pub(super) fn word_around(line: &str, column: usize) -> Option<(usize, usize)> {
     let is_word = |c: char| c.is_alphanumeric() || c == '_';
     let column = column.min(line.len());
     let start = line[..column]
