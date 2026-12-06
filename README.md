@@ -126,7 +126,7 @@ codegen emits it**, before LLVM has had the chance to make it look better than i
 is, and the journal of what each optimisation decided and why:
 
 ```bash
-axle build prog.axle --emit={ast,hir,llvm,llvm-raw,asm,object,bitcode,header,decisions,binary}
+axle build prog.axle --emit={ast,hir,llvm,llvm-raw,asm,object,bitcode,header,decisions,checks,binary}
 axle build prog.axle --target aarch64-apple-darwin --target-features +neon
 ```
 
@@ -248,6 +248,9 @@ Larger programs live in [`examples/`](examples/), each with its own manifest:
 | [`snake`](examples/snake/) | A real-time terminal Snake |
 | [`mario`](examples/mario/) | A side-scrolling terminal platformer |
 | [`donut-shell`](examples/donut-shell/) | A shaded, spinning 3D torus: software rendering, no graphics library |
+
+The four read the keyboard through the Windows console runtime, so they build on
+Windows only; on Linux and macOS they are not compiled.
 
 ---
 
@@ -413,6 +416,7 @@ Written in Axle itself, over a thin native layer:
 | `concurrent` | `Thread`, locks, channels, atomics, latches, semaphores |
 | `numeric` | numeric helpers, math |
 | `sys` | environment, process, CLI arguments, system info |
+| `system` | levelled logging (`std::system::log`) |
 | `ffi` | the single libc / libm binding surface |
 | `core` / `lang` | the prelude types and the exception hierarchy |
 
@@ -435,9 +439,10 @@ The API reference is generated from doc comments by [`axle_doc`](crates/7-dev/ax
 
 | Tool | What it does |
 |---|---|
-| **`axle`** | `new`, `build`, `run`, `check`, `fmt`, `bench`, `profile`, `ports`: one binary |
+| **`axle`** | `new`, `build`, `run`, `check`, `fmt`, `bench`, `profile`, `ports`, `toolchain`: one binary |
 | **Language server** (`axle-lsp`) | Diagnostics as you type, completion, go-to and rename across files, inlay hints, semantic highlighting, and hover that shows the **memory behaviour** of a value: its tier and its ownership |
 | **VS Code extension** ([`editors/vscode/`](editors/vscode/)) | Grammar, themes, snippets, walkthrough |
+| **JetBrains plugin** ([`editors/jetbrains/`](editors/jetbrains/)) | Every IDE of the IntelliJ platform: the language server through LSP4IJ, syntax highlighting that works before the server starts, the same colour palette as VS Code |
 | **Formatter** ([`axle_fmt`](crates/6-tools/axle_fmt/)) | Width-aware pretty-printer behind `axle fmt` |
 | **Projects** | An `axle.toml` manifest, `use crate::…` imports, path dependencies, workspaces, native-library linking |
 | **Cross-compilation** | `--target`, `--target-cpu`, `--target-features` |
