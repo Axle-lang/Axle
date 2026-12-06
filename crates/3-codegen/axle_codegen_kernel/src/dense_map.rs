@@ -9,21 +9,33 @@
 //! indexed directly by the key. It names no HIR / Axle type — the value
 //! is the caller's own `T: Copy` — so it stays L0 (R-09).
 //!
+//! A key past [`DENSE_KEY_CEILING`] is kept in a side `HashMap` instead of
+//! growing the vector, so a sparse or hostile id costs one entry, never an
+//! allocation proportional to its value.
+//!
 //! The `T: Copy` bound lets `Vec::resize` clone the `None` filler in O(N)
 //! without invoking a user `Drop` impl; the caller's slot payloads
 //! (`LocalSlot` / `ParamSlot`) are `#[derive(Copy)]`.
 
+use std::collections::HashMap;
+
+/// Largest key stored in the dense vector; ids minted in registration order
+/// stay far below it, and a key above it takes the sparse side map.
+const DENSE_KEY_CEILING: u32 = 1 << 20;
+
 /// Dense `u32 → T` map backed by a `Vec<Option<T>>`. Grows on insert past
 /// the current end, padding with `None`; monotone keys keep that growth
-/// amortised.
+/// amortised. Keys above [`DENSE_KEY_CEILING`] live in `sparse`.
 pub struct DenseMap<T: Copy> {
     entries: Vec<Option<T>>,
+    sparse: HashMap<u32, T>,
 }
 
 impl<T: Copy> Default for DenseMap<T> {
     fn default() -> Self {
         Self {
             entries: Vec::new(),
+            sparse: HashMap::new(),
         }
     }
 }
@@ -31,6 +43,9 @@ impl<T: Copy> Default for DenseMap<T> {
 impl<T: Copy> DenseMap<T> {
     /// `HashMap`-style lookup by reference to the key.
     pub fn get(&self, id: &u32) -> Option<&T> {
+        if *id > DENSE_KEY_CEILING {
+            return self.sparse.get(id);
+        }
         self.entries.get(*id as usize).and_then(|opt| opt.as_ref())
     }
 
@@ -38,12 +53,12 @@ impl<T: Copy> DenseMap<T> {
     /// Grows the backing vec with `None` padding when `id` is past the
     /// current end.
     pub fn insert(&mut self, id: u32, value: T) -> Option<T> {
+        if id > DENSE_KEY_CEILING {
+            return self.sparse.insert(id, value);
+        }
         let idx = id as usize;
         if idx >= self.entries.len() {
-            // `saturating_add` over `idx + 1`: on a 32-bit host the `u32::MAX`
-            // sentinel would overflow `usize`. Real ids stay far below, so the
-            // saturation only removes the unreachable panic path.
-            self.entries.resize(idx.saturating_add(1), None);
+            self.entries.resize(idx + 1, None);
         }
         self.entries[idx].replace(value)
     }
@@ -51,6 +66,9 @@ impl<T: Copy> DenseMap<T> {
     /// `HashMap`-style remove by reference; returns the prior value if it
     /// was set. No vec shrink — the slot just becomes `None`.
     pub fn remove(&mut self, id: &u32) -> Option<T> {
+        if *id > DENSE_KEY_CEILING {
+            return self.sparse.remove(id);
+        }
         self.entries.get_mut(*id as usize).and_then(|o| o.take())
     }
 
@@ -63,6 +81,7 @@ impl<T: Copy> DenseMap<T> {
         for slot in &mut self.entries {
             *slot = None;
         }
+        self.sparse.clear();
     }
 
     /// Number of **occupied** slots — not the length of the backing vec,
@@ -72,12 +91,12 @@ impl<T: Copy> DenseMap<T> {
     /// reading would be non-zero after a [`Self::clear`] and would report a
     /// cache that was never populated as full.
     pub fn len(&self) -> usize {
-        self.entries.iter().filter(|slot| slot.is_some()).count()
+        self.entries.iter().filter(|slot| slot.is_some()).count() + self.sparse.len()
     }
 
     /// `true` when no slot is occupied.
     pub fn is_empty(&self) -> bool {
-        self.entries.iter().all(|slot| slot.is_none())
+        self.sparse.is_empty() && self.entries.iter().all(|slot| slot.is_none())
     }
 }
 
@@ -131,6 +150,18 @@ mod tests {
         // backing store it keeps.
         m.insert(7, 3);
         assert_eq!(m.get(&7), Some(&3));
+    }
+
+    #[test]
+    fn test_dense_map_a_key_near_the_u32_ceiling_is_kept_without_a_huge_vector() {
+        let mut m = DenseMap::default();
+        assert_eq!(m.insert(u32::MAX, 5), None);
+        assert_eq!(m.insert(u32::MAX, 6), Some(5));
+        assert_eq!(m.get(&u32::MAX), Some(&6));
+        assert_eq!(m.len(), 1);
+        assert!(m.entries.len() <= DENSE_KEY_CEILING as usize);
+        assert_eq!(m.remove(&u32::MAX), Some(6));
+        assert!(m.is_empty());
     }
 
     #[test]

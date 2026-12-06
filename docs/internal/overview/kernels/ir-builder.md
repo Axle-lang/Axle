@@ -476,6 +476,9 @@ Datalayout-driven size / alignment oracle a back-end queries for concrete `align
 Monotone-`u32`-keyed id → slot store the back-end's per-function binding state
 rides instead of a `HashMap` (direct indexing for ids minted in order).
 
+A key past `DENSE_KEY_CEILING` goes to a side `HashMap`, so a sparse id costs one
+entry instead of a vector grown to its value.
+
 ## `globals` — module-global definition
 
 Module-global definition (`get_or_define_tls_global`), the linkage / storage-class
