@@ -53,7 +53,7 @@ this list exists so nothing is reachable only by `ls`.
 | `check_no_raw_ptr_outside_unsafe.sh` | every `as ptr` in the `.axle` surface sits inside `unsafe` |
 | `check_no_native_keyword.sh` | the C boundary has one spelling, `extern "<abi>"` — never `native fn` |
 | `check_web_sites_ship_security_headers.sh` | each site under `web/apps/` ships nosniff, a referrer policy and `frame-ancestors` in `static/_headers`, and passes the shared CSP to SvelteKit |
-| `check_workflows_hold_least_privilege.sh` | no workflow-level `contents: write`, and no `github.ref_name` / `github.head_ref` inside a `run:` script |
+| `check_workflows_hold_least_privilege.sh` | no workflow-level `contents: write`, and no `github.ref_name` / `github.head_ref` inside a `run:` script, and no package fetched at run time (`npx`, `pnpm dlx`) |
 | `axle_doccheck` `stale-inventory` | each area's `tree.md` module inventory is generated from the tree, and says so in line counts (production for a Rust tree, raw for the `.axle` surface) |
 | `check_no_raw_newline_in_string.sh` | no `"…"` literal spans a line break — its content would be the checkout’s, not the author’s |
 | `check_no_split_backtick_in_doc.sh` | no `` `…` `` span in a doc comment spans a line break — a span names a token, and a break inside one means the token was typed instead of named; a ``` fence is the exemption |

@@ -1,0 +1,12 @@
+name: w
+on: push
+permissions:
+  contents: read
+jobs:
+  j:
+    runs-on: ubuntu-latest
+    steps:
+      - name: s
+        run: |
+          set -e
+          npx -y wrangler@3 r2 object put bucket/key --file f

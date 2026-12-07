@@ -194,6 +194,8 @@ expect_gate pass check_web_sites_ship_security_headers.sh "${FIXTURES}/web_sites
 expect_gate fail check_workflows_hold_least_privilege.sh "${FIXTURES}/workflows_hold_least_privilege/bad_top_level_write"     "a workflow-level contents: write is rejected"
 expect_gate fail check_workflows_hold_least_privilege.sh "${FIXTURES}/workflows_hold_least_privilege/bad_ref_in_run"           "github.ref_name inside a run block is rejected"
 expect_gate fail check_workflows_hold_least_privilege.sh "${FIXTURES}/workflows_hold_least_privilege/bad_ref_in_inline_run"    "github.head_ref inside an inline run is rejected"
+expect_gate fail check_workflows_hold_least_privilege.sh "${FIXTURES}/workflows_hold_least_privilege/bad_package_fetched_at_run_time" "pnpm dlx in an inline run is rejected"
+expect_gate fail check_workflows_hold_least_privilege.sh "${FIXTURES}/workflows_hold_least_privilege/bad_npx_in_run_block"             "npx inside a run block is rejected"
 expect_gate pass check_workflows_hold_least_privilege.sh "${FIXTURES}/workflows_hold_least_privilege/good"                      "a job-level write and a ref passed through env are accepted"
 
 # check_no_native_keyword — the retired spelling of the C boundary. The good

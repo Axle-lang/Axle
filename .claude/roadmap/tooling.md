@@ -104,7 +104,6 @@
 | `§1089` | No Cargo.lock is committed and no workflow builds with --locked | 🟡 | Security and supply chain |
 | `§1090` | Third-party GitHub Actions are pinned by a movable tag, release path included | 🟡 | Security and supply chain |
 | `§1091` | A pushed release tag still starts a signed release with no protected environment | 🟡 | Security and supply chain |
-| `§1092` | The Cloudflare token reaches a wrangler@3 downloaded at run time | 🟡 | Security and supply chain |
 | `§1093` | Release artifacts carry unsigned checksums, no provenance, and a missing GPG key only warns | 🟡 | Security and supply chain |
 | `§1095` | Build tools and base images are downloaded without an integrity check | 🟢 | Security and supply chain |
 | `§1098` | web/pnpm-lock.yaml carries dependency advisories and CI never audits it | 🟢 | Security and supply chain |
@@ -3225,15 +3224,6 @@ Every `uses:` in `.github/` names a tag or branch, none a commit SHA. First-part
 **Guard**: A tag pushed by an account without environment approval stops at the approval gate (a settings-level fact; not testable from the tree). The script half is covered by the existing `check-release-tag.sh` behaviour.
 **Where**: `.github/workflows/release.yml`, `tools/scripts/check-release-tag.sh`
 **Size**: M
-**Source**: security review of the tree at `c5038b5`, read and not run.
-
-### §1092 — The Cloudflare token reaches a wrangler@3 downloaded at run time 🟡
-
-Three places fetch wrangler on the fly with a major-version range and run it with the Cloudflare credentials in the environment: `release.yml:373` (`npx -y wrangler@3 r2 object put`, with `CLOUDFLARE_API_TOKEN` set at job level for `release-r2`), `web.yml:99` and `:106` (`pnpm dlx wrangler@3 pages deploy`, token at step level). `wrangler` is in no `package.json`. A compromised `wrangler@3` publish, or one of its transitive packages, runs with a token that can write the download bucket and the Pages projects.
-
-**Guard**: No `wrangler@` range remains in `.github/`; a grep gate (with a rejecting fixture) holds it.
-**Where**: `release.yml`, `web.yml`, `package.json`, `pnpm-lock.yaml`
-**Size**: S
 **Source**: security review of the tree at `c5038b5`, read and not run.
 
 ### §1093 — Release artifacts carry unsigned checksums, no provenance, and a missing GPG key only warns 🟡
