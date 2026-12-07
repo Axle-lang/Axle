@@ -658,7 +658,6 @@ The table below says where each id lives today. It is the only place to update w
 | `§1085` | A completed IO future that is cancelled never releases its result | [`bugs.md`](bugs.md) |
 | `§1086` | The profile dump opens its file following symbolic links | [`bugs.md`](bugs.md) |
 | `§1087` | The offload pool queue is unbounded and cancelling a future leaves its job queued | [`bugs.md`](bugs.md) |
-| `§1088` | Orphaned IO operations are dropped while the task table is borrowed | [`bugs.md`](bugs.md) |
 | `§1089` | No Cargo.lock is committed and no workflow builds with --locked | [`tooling.md`](tooling.md) |
 | `§1090` | Third-party GitHub Actions are pinned by a movable tag, release path included | [`tooling.md`](tooling.md) |
 | `§1091` | A pushed release tag still starts a signed release with no protected environment | [`tooling.md`](tooling.md) |

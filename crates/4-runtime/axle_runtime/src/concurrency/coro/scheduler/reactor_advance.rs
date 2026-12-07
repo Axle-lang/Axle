@@ -112,14 +112,19 @@ pub(crate) fn advance_io_round() -> bool {
 /// Each orphan gets **its own** raise, outside any table borrow:
 /// `capture_done` drains the slot on every call, so one shared raise would
 /// leave every sibling but the first with a plain success.
+///
+/// The removed operations are dropped after the table borrow is released:
+/// dropping one releases its share of a descriptor and may run any `Drop`,
+/// which must not find the table borrowed.
 pub(crate) fn settle_orphaned_io(orphaned: Vec<i64>) {
-    let keys: Vec<i64> = with_tasks(|table| {
+    let (keys, operations): (Vec<i64>, Vec<Box<dyn IoPollable>>) = with_tasks(|table| {
         orphaned
             .into_iter()
-            .filter(|key| table.remove_io(*key).is_some())
-            .collect()
+            .filter_map(|key| table.remove_io(key).map(|io| (key, io)))
+            .unzip()
     })
     .unwrap_or_default();
+    drop(operations);
     if keys.is_empty() {
         return;
     }
@@ -171,6 +176,8 @@ fn file_outcomes(outcomes: Vec<KeyedEntry>) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::atomic::{AtomicBool, Ordering};
+
     use super::{file_outcomes, settle_orphaned_io};
     use crate::coro::{IoPollable, PollInterest};
     use crate::task_table::TaskEntry;
@@ -182,15 +189,65 @@ mod tests {
 
     impl IoPollable for Pending {
         fn interest(&self) -> PollInterest {
-            PollInterest {
-                socket: 0,
-                write: false,
-            }
+            never_ready_interest()
         }
 
         fn try_complete(&mut self) -> Option<i64> {
             None
         }
+    }
+
+    fn never_ready_interest() -> PollInterest {
+        PollInterest {
+            socket: 0,
+            write: false,
+        }
+    }
+
+    /// An operation whose `Drop` reaches for the task table, as one releasing a
+    /// stream that files a wake would.
+    struct ReentersOnDrop {
+        reached: &'static AtomicBool,
+    }
+
+    impl IoPollable for ReentersOnDrop {
+        fn interest(&self) -> PollInterest {
+            never_ready_interest()
+        }
+
+        fn try_complete(&mut self) -> Option<i64> {
+            None
+        }
+    }
+
+    impl Drop for ReentersOnDrop {
+        fn drop(&mut self) {
+            let reached = with_tasks(|_| ()).is_some();
+            self.reached.store(reached, Ordering::SeqCst);
+        }
+    }
+
+    /// The removed operation is dropped outside the table borrow, so a `Drop`
+    /// that reaches for the table finds it free.
+    #[test]
+    fn test_settle_orphaned_io_drops_the_operation_outside_the_table_borrow() {
+        const KEY: i64 = 0xC_2001;
+        static REACHED: AtomicBool = AtomicBool::new(false);
+
+        assert!(
+            with_tasks(|table| {
+                table.insert_io(KEY, Box::new(ReentersOnDrop { reached: &REACHED }));
+            })
+            .is_some(),
+            "this thread must have a task table to file the pending IO into"
+        );
+
+        settle_orphaned_io(vec![KEY]);
+
+        assert!(
+            REACHED.load(Ordering::SeqCst),
+            "the operation's Drop ran while the task table was still borrowed"
+        );
     }
 
     /// Every key the queue dropped with the descriptor is settled `Done`, not

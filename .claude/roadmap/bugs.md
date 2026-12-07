@@ -71,7 +71,6 @@ An entry stays open as long as the blocker described below is not lifted
 | `§1085` | A completed IO future that is cancelled never releases its result | 🟡 | concurrency · security review |
 | `§1086` | The profile dump opens its file following symbolic links | 🟢 | runtime · security review |
 | `§1087` | The offload pool queue is unbounded and cancelling a future leaves its job queued | 🟢 | concurrency · security review |
-| `§1088` | Orphaned IO operations are dropped while the task table is borrowed | 🟢 | concurrency · security review |
 
 ## Leaks and memory releases
 
@@ -2186,15 +2185,4 @@ Same queue as §139, a different symptom: here the queue grows.
 **Guard**: A runtime test that saturates the pool with blocked jobs, submits more than the bound, and asserts the refusal; and a test that cancels a queued job and asserts it never runs.
 **Where**: `crates/4-runtime/axle_runtime/src/concurrency/coro/offload/pool.rs`
 **Size**: M
-**Source**: security review of the tree at `c5038b5`, read and not run.
-
-### §1088 — Orphaned IO operations are dropped while the task table is borrowed 🟢
-
-`settle_orphaned_io` (`crates/4-runtime/axle_runtime/src/concurrency/coro/scheduler/reactor_advance.rs:115`) runs inside `with_tasks` the filter `table.remove_io(*key).is_some()`. `remove_io` returns the boxed `IoPollable`; `is_some()` drops it while the table borrow is still held. Dropping an IO operation releases its share of a descriptor or stream and can run arbitrary `Drop` code.
-
-`axle_coro_cancel` avoids this deliberately: it removes under the borrow and tears down after it.
-
-**Guard**: A unit test with an `IoPollable` whose `Drop` calls `with_tasks`, settled through `settle_orphaned_io`: it fails (borrow conflict) before the change.
-**Where**: `crates/4-runtime/axle_runtime/src/concurrency/coro/scheduler/reactor_advance.rs`
-**Size**: S
 **Source**: security review of the tree at `c5038b5`, read and not run.
