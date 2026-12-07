@@ -54,7 +54,7 @@ esac
 # bump in one place and not the others gives a build that is green and no
 # longer the one this gate checked. Absent files are skipped: the gate also
 # runs over fixtures, which carry only what they exercise.
-for named_in in docker/Dockerfile .gitlab/ci/fuzz.yml; do
+for named_in in docker/Dockerfile .github/workflows/fuzz.yml; do
     [ -f "$named_in" ] || continue
     grep -qE "nightly-[0-9]{4}-[0-9]{2}-[0-9]{2}" "$named_in" || continue
     grep -q "$NIGHTLY" "$named_in" || fail "$named_in names a different nightly than tools/scripts/build-libs.sh ($NIGHTLY) — the archives would be built by one toolchain and the image would carry another"

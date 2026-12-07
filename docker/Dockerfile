@@ -68,7 +68,7 @@ ENV LLVM_SYS_211_PREFIX=/usr/lib/llvm-21
 #
 # A pinned nightly is co-installed for `cargo-fuzz` (libfuzzer wants
 # `-Z sanitizer=address` which only the nightly compiler exposes). The
-# pin matches `.gitlab/ci/fuzz.yml`'s `NIGHTLY_TOOLCHAIN` so the image
+# pin matches `.github/workflows/fuzz.yml`'s `NIGHTLY_TOOLCHAIN` so the image
 # and the YAML can't drift — bake-time install means fuzz jobs skip
 # the ~60s `rustup toolchain install nightly` on every cold runner.
 #
@@ -116,11 +116,10 @@ RUN cargo install --locked cargo-deb@2.7.0 \
     # change can't surprise the pipeline between rebuilds.
     && cargo install --locked cargo-llvm-cov@0.6.13 \
     # Dependency-hygiene checker (advisories / licenses / bans /
-    # sources). Pin matches `.gitlab/ci/test.yml`'s `test:deny`
-    # bake-fallback so an out-of-date image still works via the
-    # `command -v cargo-deny || cargo install` path.
+    # sources). The `cargo deny` job of
+    # `.github/workflows/ci.yml` runs from this image.
     && cargo install --locked --version 0.19.4 cargo-deny \
-    # libFuzzer driver (cargo subcommand). Used by `.gitlab/ci/fuzz.yml`
+    # libFuzzer driver (cargo subcommand). Used by `.github/workflows/fuzz.yml`
     # — baking it shaves ~60s off every fuzz job that hits a cold
     # cache. The crate must be installed against the nightly
     # toolchain that runs it; `+nightly` invokes the variant pinned
@@ -130,7 +129,7 @@ RUN cargo install --locked cargo-deb@2.7.0 \
     # the test stage's parallel jobs. Sccache hits when `rustc`
     # re-compiles the same crate+flags pair, regardless of which
     # cargo invocation triggered it; combined with the pipeline-
-    # wide `RUSTC_WRAPPER=sccache` env (set in `.gitlab-ci.yml`)
+    # wide `RUSTC_WRAPPER=sccache` env (set by `.github/actions/setup-rust`)
     # this lets `test:clippy` and `test:unit` run in parallel
     # without each rebuilding the workspace from scratch.
     && cargo install --locked --version 0.8.2 sccache

@@ -15,7 +15,7 @@
 # runtime edit) and is left alone. The stems are read from the SSOT, not
 # carried here, so the fourth archive makes this gate demand four.
 #
-# Scanned: CI definitions (`.github/`, `.gitlab/`), the repository-root `.md`
+# Scanned: CI definitions (`.github/`), the repository-root `.md`
 # files, `crates/**/*.md`, `docs/`, `docs/internal/`, `.claude/rules/` — and
 # `Cargo.toml`, whose profile comments carry recipes too. A comment is not
 # stripped here, on purpose: rule 1 polices *recipes a human copies*, and a
@@ -44,10 +44,9 @@ fi
 
 # Files whose build lines are allowed to name a strict subset of the set,
 # each with the reason the line does not link anything.
-#   .gitlab/ci/fuzz.yml, .github/workflows/fuzz.yml — want only the two build.rs
+#   .github/workflows/fuzz.yml — wants only the two build.rs
 #                         producers of *_meta.bin seeds; they never link a program.
 ALLOWLIST=(
-    ".gitlab/ci/fuzz.yml"
     ".github/workflows/fuzz.yml"
 )
 
@@ -63,7 +62,7 @@ in_scope() {
     local rel="$1"
     case "$rel" in
         tools/watchdogs/fixtures/*|.claude/roadmap/*|.claude/audit/*) return 1 ;;
-        .github/*|.gitlab/*) return 0 ;;
+        .github/*) return 0 ;;
         Cargo.toml|*/Cargo.toml) return 0 ;;
         *.md)
             case "$rel" in

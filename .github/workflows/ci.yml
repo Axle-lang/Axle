@@ -1,7 +1,7 @@
 name: CI
 
-# Gate every push and pull request. Mirror of the GitLab `test` stage
-# (.gitlab/ci/test.yml): fmt, guards, clippy, tests, dependency audit. The
+# Gate every push and pull request: fmt, guards, clippy, tests, dependency
+# audit. The
 # nightly extras (coverage, macOS, the Windows corpus sweeps) are in
 # nightly.yml. The "version is not released" guard is not here: it is made where
 # the tag is created, in release.yml.

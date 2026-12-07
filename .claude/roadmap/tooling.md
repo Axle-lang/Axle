@@ -106,9 +106,7 @@
 | `§1091` | A pushed release tag still starts a signed release with no protected environment | 🟡 | Security and supply chain |
 | `§1092` | The Cloudflare token reaches a wrangler@3 downloaded at run time | 🟡 | Security and supply chain |
 | `§1093` | Release artifacts carry unsigned checksums, no provenance, and a missing GPG key only warns | 🟡 | Security and supply chain |
-| `§1094` | GitLab caches are read-write for merge requests and share keys with the release build | 🟢 | Security and supply chain |
 | `§1095` | Build tools and base images are downloaded without an integrity check | 🟢 | Security and supply chain |
-| `§1096` | The GitLab GPG import error path prints key material to the job log | 🟢 | Security and supply chain |
 | `§1098` | web/pnpm-lock.yaml carries dependency advisories and CI never audits it | 🟢 | Security and supply chain |
 | `§1099` | The bincode exemption in deny.toml describes a dependency the tree does not have | 🟢 | Security and supply chain |
 | `§1100` | The landing and docs sites ship no CSP or security headers | 🟢 | Security and supply chain |
@@ -3211,7 +3209,7 @@ TO CONFIRM. REPRO: `use std::text::StringBuilder;` then a `main` with `let mut s
 `.gitignore:7` lists `Cargo.lock`, and `.gitignore` also carries `*.lock` (session locks). `git ls-files` holds no `Cargo.lock`. Every CI and release build therefore resolves the whole dependency graph (about 310 crates in a local lock) from the registry at build time. No `cargo build`, `cargo test`, `cargo nextest`, `cargo deb` or `tools/scripts/build-libs.sh` line passes `--locked`; only `cargo install --locked <tool>` lines do. The web side is the contrary case: `pnpm install --frozen-lockfile` is used and `web/pnpm-lock.yaml` is committed.
 
 **Guard**: A workflow step that runs `cargo metadata --locked` and fails when `Cargo.lock` is absent or stale; a pull request that edits a manifest without the lock goes red.
-**Where**: `tools/scripts/build-libs.sh`, `web/pnpm-lock.yaml`, `.github/workflows/{ci,build,release,nightly,bench,fuzz}.yml`, `.gitlab/ci/*.yml`
+**Where**: `tools/scripts/build-libs.sh`, `web/pnpm-lock.yaml`, `.github/workflows/{ci,build,release,nightly,bench,fuzz}.yml`
 **Size**: S
 **Source**: security review of the tree at `c5038b5`, read and not run.
 
@@ -3235,31 +3233,21 @@ Every `uses:` in `.github/` names a tag or branch, none a commit SHA. First-part
 
 ### §1092 — The Cloudflare token reaches a wrangler@3 downloaded at run time 🟡
 
-Four places fetch wrangler on the fly with a major-version range and run it with the Cloudflare credentials in the environment: `release.yml:373` (`npx -y wrangler@3 r2 object put`, with `CLOUDFLARE_API_TOKEN` set at job level for `release-r2`), `web.yml:99` and `:106` (`pnpm dlx wrangler@3 pages deploy`, token at step level), `.gitlab/ci/release.yml:183` and `.gitlab/ci/web.yml:119,121`. `wrangler` is in no `package.json`. A compromised `wrangler@3` publish, or one of its transitive packages, runs with a token that can write the download bucket and the Pages projects. The GitLab release script's own comment names the token scope as "Workers R2 Storage: Edit".
+Three places fetch wrangler on the fly with a major-version range and run it with the Cloudflare credentials in the environment: `release.yml:373` (`npx -y wrangler@3 r2 object put`, with `CLOUDFLARE_API_TOKEN` set at job level for `release-r2`), `web.yml:99` and `:106` (`pnpm dlx wrangler@3 pages deploy`, token at step level). `wrangler` is in no `package.json`. A compromised `wrangler@3` publish, or one of its transitive packages, runs with a token that can write the download bucket and the Pages projects.
 
-**Guard**: No `wrangler@` range remains in `.github/` and `.gitlab/`; a grep gate (with a rejecting fixture) holds it.
+**Guard**: No `wrangler@` range remains in `.github/`; a grep gate (with a rejecting fixture) holds it.
 **Where**: `release.yml`, `web.yml`, `package.json`, `pnpm-lock.yaml`
 **Size**: S
 **Source**: security review of the tree at `c5038b5`, read and not run.
 
 ### §1093 — Release artifacts carry unsigned checksums, no provenance, and a missing GPG key only warns 🟡
 
-- Checksums exist on GitHub: `release-github` writes `SHA256SUMS` (`release.yml:333`) and uploads it with the release. It is not signed and sits next to the files it vouches for, so it proves integrity against corruption, not against a tampered release. GitLab publishes no checksum file (no `sha256sum` over the artifacts in `.gitlab/ci/`).
+- Checksums exist on GitHub: `release-github` writes `SHA256SUMS` (`release.yml:333`) and uploads it with the release. It is not signed and sits next to the files it vouches for, so it proves integrity against corruption, not against a tampered release.
 - No provenance or attestation step exists in either pipeline, and the workflows request no `id-token` permission.
 - Confirmed: in `package-deb` (`release.yml:170-173`) an unset `GPG_PRIVATE_KEY` or `GPG_KEY_ID` logs a warning and `exit 0`; the unsigned `.deb` then goes to the GitHub release, the bucket and the apt repository, and the release notes say "signed when the project key is set". The `.msi` is stated unsigned.
-- GitLab differs: `package.yml` runs under `set -eu` and reads `$GPG_PRIVATE_KEY_B64` first, so an undefined variable looks like a failure rather than a skip (inferred from the script, not run).
 
 **Guard**: A release run with the key unset fails before publishing; `gh attestation verify` passes on a released file.
-**Where**: `release.yml`, `.gitlab/ci/`, `package.yml`
-**Size**: M
-**Source**: security review of the tree at `c5038b5`, read and not run.
-
-### §1094 — GitLab caches are read-write for merge requests and share keys with the release build 🟢
-
-`.gitlab-ci.yml` defines `.cargo-cache` (key `cargo-workspace`) and `.sccache-cache` (key `sccache-v1`), both `policy: pull-push`, and `.gitlab/ci/build.yml` (the tag build) uses the same two keys, also pull-push. Merge-request jobs (`.rules-mr-or-default-branch`) use them too. A job that runs code from a merge request can therefore write entries the tag build later restores: sccache is content-addressed, but the registry cache and any restored path is trusted as is. The file's own comment states that `target/` is deliberately not cached, which narrows the poisoned surface to the registry and sccache objects.
-
-**Guard**: 
-**Where**: `.gitlab-ci.yml`, `.gitlab/ci/build.yml`, `target/`
+**Where**: `release.yml`
 **Size**: M
 **Source**: security review of the tree at `c5038b5`, read and not run.
 
@@ -3275,18 +3263,9 @@ Lines: `action.yml:26-28` and `:65`; `Dockerfile:12` and `:90`.
 **Size**: M
 **Source**: security review of the tree at `c5038b5`, read and not run.
 
-### §1096 — The GitLab GPG import error path prints key material to the job log 🟢
-
-`.gitlab/ci/package.yml:143`: when `gpg --import` fails the script runs `head -n 1 "$tmp/key.in" >&2`, together with `cat "$tmp/gpg.err"` and the decoded size. For an armored key the first line is `-----BEGIN PGP PRIVATE KEY BLOCK-----`, which is not secret. If the variable was supplied as base64 of the binary key, the decoded first line is binary key-packet bytes and does reach the log. The same script also prints the byte count of the variable and the hashes of its first and last 24 characters (`:87-90`, hashes only). "First line of the private key" is accurate for the second shape and overstated for the first. Masked variables are redacted by GitLab only when the exact value appears, which a decoded fragment does not.
-
-**Guard**: A grep gate on `head .*key` in `.gitlab/ci/package.yml` with a rejecting fixture.
-**Where**: `.gitlab/ci/package.yml`
-**Size**: S
-**Source**: security review of the tree at `c5038b5`, read and not run.
-
 ### §1098 — web/pnpm-lock.yaml carries dependency advisories and CI never audits it 🟢
 
-A `pnpm audit` run reported 48 advisories (1 critical, 20 high). It was not re-run here, so the count is unconfirmed. What the tree shows: `web/apps/{docs,landing}/package.json` ask for `@sveltejs/kit ^2.66.0` and `vite ^8.0.16`; the sites are `adapter-static`, so the exposure is the contributor machine and the CI build, not a runtime server; CI installs with `--frozen-lockfile` but no workflow or GitLab job runs `pnpm audit` (grep over `.github` and `.gitlab` finds only `cargo deny`).
+A `pnpm audit` run reported 48 advisories (1 critical, 20 high). It was not re-run here, so the count is unconfirmed. What the tree shows: `web/apps/{docs,landing}/package.json` ask for `@sveltejs/kit ^2.66.0` and `vite ^8.0.16`; the sites are `adapter-static`, so the exposure is the contributor machine and the CI build, not a runtime server; CI installs with `--frozen-lockfile` but no workflow runs `pnpm audit` (a grep over `.github` finds only `cargo deny`).
 
 **Guard**: `pnpm audit --prod` exits 0 in CI.
 **Where**: `web/apps/{docs,landing}/package.json`, `web.yml`

@@ -667,9 +667,7 @@ The table below says where each id lives today. It is the only place to update w
 | `§1091` | A pushed release tag still starts a signed release with no protected environment | [`tooling.md`](tooling.md) |
 | `§1092` | The Cloudflare token reaches a wrangler@3 downloaded at run time | [`tooling.md`](tooling.md) |
 | `§1093` | Release artifacts carry unsigned checksums, no provenance, and a missing GPG key only warns | [`tooling.md`](tooling.md) |
-| `§1094` | GitLab caches are read-write for merge requests and share keys with the release build | [`tooling.md`](tooling.md) |
 | `§1095` | Build tools and base images are downloaded without an integrity check | [`tooling.md`](tooling.md) |
-| `§1096` | The GitLab GPG import error path prints key material to the job log | [`tooling.md`](tooling.md) |
 | `§1098` | web/pnpm-lock.yaml carries dependency advisories and CI never audits it | [`tooling.md`](tooling.md) |
 | `§1099` | The bincode exemption in deny.toml describes a dependency the tree does not have | [`tooling.md`](tooling.md) |
 | `§1100` | The landing and docs sites ship no CSP or security headers | [`tooling.md`](tooling.md) |

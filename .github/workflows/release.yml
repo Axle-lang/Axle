@@ -1,7 +1,6 @@
 name: release
 
-# Build, package and publish a release. Mirror of the GitLab build → package →
-# release → publish stages (.gitlab/ci/{build,package,release,publish}.yml).
+# Build, package and publish a release.
 #
 # Two entry points:
 #   1. Push a `v*.*.*` tag: the whole pipeline runs against that tag.

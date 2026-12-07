@@ -5,7 +5,7 @@ name: benchmarks
 # (each program has sibling <stem>.cpp / .rs; a missing comparison source is
 # skipped with a warning), normalises the BenchReport JSON with gen-bench and
 # commits the refreshed benchmarks.json.
-# Mirror of the `web:bench` job in .gitlab/ci/web.yml; this is the scheduled
+# This is the scheduled
 # one, GitLab's is manual, so two commits never race onto benchmarks.json.
 #
 # Concurrency, and what it may not touch:

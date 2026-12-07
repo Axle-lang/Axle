@@ -1,7 +1,6 @@
 name: fuzz
 
 # Coverage-guided cargo-fuzz runs on the front end and the metadata round trip.
-# Mirror of .gitlab/ci/fuzz.yml.
 #
 # Each target is time-bounded by a libfuzzer budget, so the minutes stay
 # bounded; a long session is meant to be run locally by whoever touches the

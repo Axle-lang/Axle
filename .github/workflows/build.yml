@@ -2,7 +2,6 @@ name: build
 
 # The release artefacts, for Linux and Windows: the compiler, the language
 # server, and the four staticlibs every Axle program is linked against.
-# Mirror of .gitlab/ci/build.yml.
 #
 # GitLab builds Windows from Linux with cargo-xwin and a prebuilt LLVM baked
 # into its CI image. A hosted runner has neither, so Windows is built natively

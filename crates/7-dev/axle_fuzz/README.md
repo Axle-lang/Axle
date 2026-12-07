@@ -106,7 +106,7 @@ optional `max_total_time`). The three `fuzz_runtime_*` targets are buildable
 locally but not wired into a CI job yet. Each target gets a libfuzzer time
 budget (default 180s), a 45-minute hard timeout, and its own corpus, restored
 from the Actions cache, extended, minimised with `cargo fuzz cmin` and saved
-back. `.gitlab/ci/fuzz.yml` is the GitLab equivalent.
+back.
 
 ## Reproducing a crash
 
