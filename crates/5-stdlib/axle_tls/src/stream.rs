@@ -30,6 +30,13 @@ pub(crate) struct TlsStream {
 /// enables a second provider. Building the set walks every bundled
 /// certificate, and a program that opens many connections would otherwise
 /// pay for that on each one.
+///
+/// Newer `rustls` releases deprecate `ring::default_provider` in favour of
+/// `aws-lc-rs`, whose post-quantum key exchange is the reason given. The
+/// workspace excludes `aws-lc-rs` on purpose (it needs CMake and a C
+/// toolchain), so the `ring` provider stays and the deprecation is allowed
+/// here, at its only use.
+#[allow(deprecated)]
 fn client_config() -> Arc<ClientConfig> {
     static CONFIG: OnceLock<Arc<ClientConfig>> = OnceLock::new();
     CONFIG
