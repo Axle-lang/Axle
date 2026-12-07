@@ -402,8 +402,8 @@ src/
       module_release_count.rs                 35
       recorder_slot.rs                        80
       shared_block_trace.rs                   48
-  profile/                                  1023  (9 fichiers)
-    dump.rs                                  265
+  profile/                                  1028  (9 fichiers)
+    dump.rs                                  270
     entry.rs                                  42
     hooks.rs                                 151
     interrupt.rs                              97

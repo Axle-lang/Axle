@@ -37,6 +37,7 @@ under **Breaking**.
 
 ### Fixed
 
+- A profiled program (`axle profile`) no longer writes its dump through a symbolic link planted at the dump's name, and creates it readable by its owner alone.
 - `std/log` writes a control character of a message as an escape (`\n`, `\r`, `\xNN`) and doubles a backslash, so a logged string can no longer forge extra log lines.
 - `sqlEscapeLiteral` documents the servers it holds for (standard-conforming literals); on a server where a backslash escapes, pass a bound parameter.
 - On Windows, a batch target spelled with trailing dots or spaces (`build.bat.`) gets the `cmd.exe` argument encoding like `build.bat`.

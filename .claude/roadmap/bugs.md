@@ -69,7 +69,6 @@ An entry stays open as long as the blocker described below is not lifted
 | `§1081` | A TLS close without close-notify is read as a normal end of an EOF-delimited HTTP body | 🟢 | stdlib · security review |
 | `§1082` | The HTTP client has no default timeout, and a timeout bounds each read, not the exchange | 🟢 | stdlib · security review |
 | `§1085` | A completed IO future that is cancelled never releases its result | 🟡 | concurrency · security review |
-| `§1086` | The profile dump opens its file following symbolic links | 🟢 | runtime · security review |
 | `§1087` | The offload pool queue is unbounded and cancelling a future leaves its job queued | 🟢 | concurrency · security review |
 
 ## Leaks and memory releases
@@ -2161,17 +2160,6 @@ Two IO operations hand out an owned value through that path (`crates/5-stdlib/ax
 **Guard**: A runtime test that registers an `IoPollable` completing with an owned string, lets it settle, cancels it, and asserts one release (red today); and an integration sample that runs N expired `await all([...]).timeout(ms)` over a socket pair and compares open descriptors before and after.
 **Where**: `crates/4-runtime/axle_runtime/src/concurrency/coro/scheduler/capture.rs`, `concurrency/coro/consume.rs`, `crates/5-stdlib/axle_stdlib/native/net/async_ops.rs`, `concurrency/coro/join.rs`
 **Size**: M
-**Source**: security review of the tree at `c5038b5`, read and not run.
-
-### §1086 — The profile dump opens its file following symbolic links 🟢
-
-`write_file` in `crates/4-runtime/axle_runtime/src/profile/dump.rs:195` calls `libc::open` with `O_WRONLY | O_CREAT | O_TRUNC` and mode `0o644` (`DUMP_MODE`), without `O_NOFOLLOW` or `O_CLOEXEC`. The destination is `axle-profile.txt` in the current directory unless the profile output environment variable names another path (`DEFAULT_PATH`, `prime`).
-
-If that name is a symbolic link planted in the working directory, the profiled program truncates and overwrites the link's target with the dump, with the privileges of the profiled process.
-
-**Guard**: A unix test that points the destination at a symlink to a scratch file and asserts the target is untouched.
-**Where**: `crates/4-runtime/axle_runtime/src/profile/dump.rs`
-**Size**: S
 **Source**: security review of the tree at `c5038b5`, read and not run.
 
 ### §1087 — The offload pool queue is unbounded and cancelling a future leaves its job queued 🟢

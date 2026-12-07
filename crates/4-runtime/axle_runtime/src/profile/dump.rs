@@ -28,9 +28,21 @@ use crate::sync::Mutex;
 /// Where the dump goes when the environment names nothing.
 const DEFAULT_PATH: &str = "axle-profile.txt";
 
-/// Permission bits a freshly created dump gets: readable by all, writable by
-/// its owner. Ignored on a path that already exists, and on Windows.
-const DUMP_MODE: libc::c_int = 0o644;
+/// Permission bits a freshly created dump gets: its owner alone. Ignored on a
+/// path that already exists, and on Windows.
+const DUMP_MODE: libc::c_int = 0o600;
+
+/// How the dump is opened: created or truncated, never through a symbolic
+/// link planted at its name (the open then fails before anything is
+/// truncated), and not inherited by a child the profiled program spawns.
+#[cfg(unix)]
+const DUMP_OPEN_FLAGS: libc::c_int =
+    libc::O_WRONLY | libc::O_CREAT | libc::O_TRUNC | libc::O_NOFOLLOW | libc::O_CLOEXEC;
+
+/// Windows has neither flag: a link there needs a privilege to create, and the
+/// CRT's descriptors are not inherited unless asked.
+#[cfg(not(unix))]
+const DUMP_OPEN_FLAGS: libc::c_int = libc::O_WRONLY | libc::O_CREAT | libc::O_TRUNC;
 
 /// Capacity the dump text starts with: a few hundred call paths of path text
 /// and five counters each, so a typical profile is written without regrowth.
@@ -193,16 +205,9 @@ fn last_error_was_interrupt() -> bool {
 /// and a diagnostic about a missing profile would replace the exit status the
 /// user is waiting on.
 fn write_file(path: &NulPath, data: &[u8]) {
-    // SAFETY: `path` is NUL-terminated by construction. The flags create or
-    // truncate and never follow into a read, so the descriptor is either
-    // valid or -1, which the check below rejects.
-    let fd = unsafe {
-        libc::open(
-            path.as_ptr(),
-            libc::O_WRONLY | libc::O_CREAT | libc::O_TRUNC,
-            DUMP_MODE,
-        )
-    };
+    // SAFETY: `path` is NUL-terminated by construction. The descriptor is
+    // either valid or -1, which the check below rejects.
+    let fd = unsafe { libc::open(path.as_ptr(), DUMP_OPEN_FLAGS, DUMP_MODE) };
     if fd < 0 {
         return;
     }
@@ -285,6 +290,71 @@ mod tests {
         let nodes = vec![node(ROOT, 9), node(NodeId(0), 4), node(NodeId(1), 7)];
         assert_eq!(render_path(&nodes, NodeId(2)).as_deref(), Some("9;4;7"));
         assert_eq!(render_path(&nodes, NodeId(0)).as_deref(), Some("9"));
+    }
+
+    /// A fresh scratch directory, named for the test that owns it.
+    #[cfg(unix)]
+    fn scratch_dir(test: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("axle_dump_{test}_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir(&dir).expect("a scratch directory");
+        dir
+    }
+
+    /// `write_file` aimed at `target`.
+    #[cfg(unix)]
+    fn write_dump_to(target: &std::path::Path) {
+        use super::{write_file, NulPath};
+
+        let path = NulPath::new(target.to_str().expect("a UTF-8 path")).expect("a short path");
+        write_file(&path, b"overwritten");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn test_write_file_does_not_follow_a_symbolic_link_at_its_name() {
+        use std::fs;
+        use std::os::unix::fs::symlink;
+
+        const VICTIM_TEXT: &str = "precious";
+        let dir = scratch_dir("link");
+        let victim = dir.join("victim");
+        let planted = dir.join("axle-profile.txt");
+        fs::write(&victim, VICTIM_TEXT).expect("a file to protect");
+        symlink(&victim, &planted).expect("a planted link");
+
+        write_dump_to(&planted);
+
+        let kept = fs::read_to_string(&victim).expect("the victim stays readable");
+        let _ = fs::remove_dir_all(&dir);
+        assert_eq!(
+            kept, VICTIM_TEXT,
+            "the dump followed the link and overwrote its target"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn test_write_file_creates_a_dump_only_its_owner_can_read() {
+        use std::fs;
+        use std::os::unix::fs::PermissionsExt;
+
+        const GROUP_AND_OTHERS: u32 = 0o077;
+        let dir = scratch_dir("mode");
+        let file = dir.join("axle-profile.txt");
+
+        write_dump_to(&file);
+
+        let mode = fs::metadata(&file)
+            .expect("the dump exists")
+            .permissions()
+            .mode();
+        let _ = fs::remove_dir_all(&dir);
+        assert_eq!(
+            mode & GROUP_AND_OTHERS,
+            0,
+            "mode {mode:o} lets others read the dump"
+        );
     }
 
     #[test]

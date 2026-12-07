@@ -171,6 +171,12 @@ single-threaded, on the first hook call. Every write failure is silent: the dump
 is written from an `atexit` hook and a signal-driven thread, where the program is
 leaving and a diagnostic would replace the exit status.
 
+The file is opened without following a symbolic link at its name and without
+inheritance by a child, and is created readable by its owner alone. `axle
+profile` gives the instrumented run a directory it created exclusively (owner-only
+on Unix) and removes it afterwards, so the name the program writes to is not one
+a neighbour could guess in the shared temp directory.
+
 ### How a run ends
 
 | Ending | Unix | Windows |
