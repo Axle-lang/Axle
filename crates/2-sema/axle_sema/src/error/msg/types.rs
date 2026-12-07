@@ -167,7 +167,7 @@ impl SemanticError {
 
     def_error!(
         implicit_float_to_int_forbidden(from: &str, to: &str) = E0001,
-        "cannot pass `{from}` where `{to}` is expected: an implicit \
+        "cannot use `{from}` where `{to}` is expected: an implicit \
          float-to-int conversion is lossy, and the rounding it would take \
          has to be named at the site",
         hint = "Write the conversion: `x as {to}` truncates toward zero and \

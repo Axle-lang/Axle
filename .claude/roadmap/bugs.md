@@ -1543,26 +1543,6 @@ The paths are under `crates/2-sema/axle_sema/src/` except `hir_codegen` (`crates
 Open findings the `.claude/audit/` and `.claude/ideas/` documents carried, verified against the
 code when they were moved here. Each entry names the guard that keeps it fixed.
 
-### §902 — A float→integer refusal has the dedicated text only at call arguments and `return` 🟢
-
-A float passed where an integer is expected is refused with the dedicated factory `implicit_float_to_int_forbidden` (hint: `x as T`) only at a call argument (`hir_builder/ctx/diagnostics.rs:84`) and at a `return` (`hir_checks/types/return_type.rs:86`). A `let`, a plain assignment, a compound assignment and `++` / `--` reach the generic mismatch through `check_assignability`, so the same refusal reads differently by its form. Found by reading (2026-11-29): the slot door `slot_fit::fit_to_declared_slot` (`hir_builder/expr/coerce/slot_fit.rs:67`) is called at every slot site and does not carry the float→int branch.
-
-Repro (by reading, not run):
-
-```axle
-fn main() : i32 {
-    let n : i32 = 1.5;
-    return n;
-}
-```
-
-expected: the dedicated `implicit_float_to_int_forbidden` text with the `x as i32` hint, as the `return` form gives. Actual: the generic mismatch.
-
-**Guard**: one `compile_fail` sample per door (`let`, assignment, call argument, `return`) that pins the dedicated text; red today for `let` and assignment.
-**Where**: `crates/2-sema/axle_sema/src/hir_builder/expr/coerce/slot_fit.rs`, `crates/2-sema/axle_sema/src/hir_builder/ctx/diagnostics.rs`, `crates/2-sema/axle_sema/src/hir_checks/types/return_type.rs`, `crates/2-sema/axle_sema/src/error/msg/types.rs:168`.
-**Size**: S
-**Source**: `.claude/audit/decisions/2026-11-18-deciders-checks-builder.md`, Limits table (F3).
-
 ### §915 — A `share` under a condition, or a `drop` nested in a `defer` of a reassigned name, leaks on the path that skips it 🟡
 
 REPRO (not re-probed at `HEAD`; the record reports it, and the ledger entry that named it, §482, was deleted as fixed by `6ef83fe0a` before this pass): a local that a later statement reassigns, released by a `drop` inside a `defer` or `finally`; and an object `share`d under an `if` whose other branch skips it. Build each with `axle build <file> -O 0 --alloc-stats`, run it, and compare the counts: `allocs > frees` is the leak. Which of the two still leaks is not known.
@@ -2064,7 +2044,7 @@ fn main() : i32 { try { } catch e : Shared<E> { } return 0; }   // compiles
 
 **Guard**: a `compile_fail` `ctor_field/closure_field_unassigned.axle` expecting E0740 and its trait twin, if the teardown crashes or leaks.
 **Where**: `crates/2-sema/axle_sema/src/hir_checks/ctor_field_init/`, `hir_checks/zero_init_owner.rs`.
-**Size**: S
+**Size**: S
 
 ## Security review of the tree (2026-12-07)
 

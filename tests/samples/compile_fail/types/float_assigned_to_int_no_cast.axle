@@ -1,0 +1,8 @@
+// EXPECT_ERROR: E0001
+// The refusal of an implicit float→int conversion holds for a plain
+// assignment as it does for a `let`: the rounding has to be named, so a float
+// stored into an integer variable is refused with the same dedicated text.
+fn main() : void {
+    var n : i32 = 0;
+    n = 3.14;
+}

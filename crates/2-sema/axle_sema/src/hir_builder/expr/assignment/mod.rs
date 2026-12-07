@@ -131,11 +131,10 @@ pub(in crate::hir_builder) fn lower_rhs_for_slot(
 /// coercion, so `VariableInit` is the single init/reassign context.
 fn check_assignable(ctx: &mut LowerCtx, found: &HirType, target: &HirType, span: Span) {
     if !ctx.is_assignable_in(found, target, AssignContext::VariableInit) {
-        let found_p = ctx.pretty_type(found);
-        let target_p = ctx.pretty_type(target);
-        ctx.err(SemanticError::assignment_type_mismatch(
-            &found_p, &target_p, span,
-        ));
+        let refusal = ctx.slot_mismatch(found, target, span, |found_p, target_p| {
+            SemanticError::assignment_type_mismatch(found_p, target_p, span)
+        });
+        ctx.err(refusal);
     }
 }
 

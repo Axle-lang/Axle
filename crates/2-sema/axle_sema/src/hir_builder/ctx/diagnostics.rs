@@ -81,31 +81,43 @@ impl LowerCtx {
         (self.pretty_type(from), self.pretty_type(to))
     }
 
-    /// Emit the diagnostic for a call argument whose type isn't
-    /// assignable to its parameter slot. A lossy `float → int` flow
-    /// gets the dedicated [`SemanticError::implicit_float_to_int_forbidden`]
-    /// — the same verdict the surface `as` cast produces — so the two
-    /// coercion paths stay consistent; every other mismatch falls back
-    /// to the generic [`SemanticError::argument_type_mismatch`].
+    /// The refusal for a value of type `from` that cannot fill a slot of type
+    /// `to`. A `float` into an integer slot, which the surface `as` cast refuses
+    /// the same way, is always [`SemanticError::implicit_float_to_int_forbidden`];
+    /// any other pair is worded by `generic`, which receives the rendered
+    /// `(from, to)`. Every site that fits a value to a declared slot — an
+    /// argument, a `let`, an assignment — builds its refusal here, so the one
+    /// mistake reads one way wherever it is made.
+    pub(crate) fn slot_mismatch(
+        &self,
+        from: &HirType,
+        to: &HirType,
+        span: axle_diagnostics::Span,
+        generic: impl FnOnce(&str, &str) -> SemanticError,
+    ) -> SemanticError {
+        let (from_p, to_p) = self.pretty_pair(from, to);
+        match from.is_float_into_integer(to) {
+            true => SemanticError::implicit_float_to_int_forbidden(&from_p, &to_p, span),
+            false => generic(&from_p, &to_p),
+        }
+    }
+
+    /// Emit the diagnostic for a call argument whose type isn't assignable to
+    /// its parameter slot.
+    ///
+    /// `expected` is the parameter slot (`to`), `found` is the argument that was
+    /// passed (`from`) — the natural reading of a call mismatch. (`from` flows
+    /// into `to`, so the assignability order is the reverse of the diagnostic's.)
     pub(crate) fn err_argument_mismatch(
         &mut self,
-        from: &axle_hir::HirType,
-        to: &axle_hir::HirType,
+        from: &HirType,
+        to: &HirType,
         span: axle_diagnostics::Span,
     ) {
-        let from_p = self.pretty_type(from);
-        let to_p = self.pretty_type(to);
-        if from.is_float() && to.is_integer() {
-            self.err(SemanticError::implicit_float_to_int_forbidden(
-                &from_p, &to_p, span,
-            ));
-        } else {
-            // `expected` is the parameter slot (`to`), `found` is the argument
-            // that was passed (`from`) — the natural reading of a call
-            // mismatch. (`from` flows into `to`, so the assignability order is
-            // the reverse of the diagnostic's.)
-            self.err(SemanticError::argument_type_mismatch(&to_p, &from_p, span));
-        }
+        let refusal = self.slot_mismatch(from, to, span, |from_p, to_p| {
+            SemanticError::argument_type_mismatch(to_p, from_p, span)
+        });
+        self.err(refusal);
     }
 }
 

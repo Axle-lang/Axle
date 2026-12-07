@@ -202,12 +202,11 @@ fn check_assignability(
         return;
     }
     let declared_pretty = ctx.pretty_type(slot_ty);
-    let init_pretty = ctx.pretty_type(&init.ty);
     let label = decl_label::declared_as(&declared_pretty);
-    ctx.err(
-        SemanticError::var_decl_type_mismatch(&declared_pretty, &init_pretty, init.span)
-            .with_label(decl_span, label),
-    );
+    let refusal = ctx.slot_mismatch(&init.ty, slot_ty, init.span, |init_text, declared_text| {
+        SemanticError::var_decl_type_mismatch(declared_text, init_text, init.span)
+    });
+    ctx.err(refusal.with_label(decl_span, label));
 }
 
 /// Detect `let x : iN = constant_expression` where the folded value

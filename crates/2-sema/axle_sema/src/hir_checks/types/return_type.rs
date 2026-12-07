@@ -82,7 +82,7 @@ impl<'a> HirVisit for ReturnTypeChecker<'a> {
                 // `return <float>;` into an integer slot is the lossy conversion
                 // the surface `as` cast rejects: give it the dedicated diagnostic
                 // so the implicit and explicit paths stay consistent.
-                let err = if e.ty.is_float() && self.expected.is_integer() {
+                let err = if e.ty.is_float_into_integer(self.expected) {
                     SemanticError::implicit_float_to_int_forbidden(&found, &expected, e.span)
                 } else {
                     SemanticError::return_expr_type_mismatch(&expected, &found, e.span)

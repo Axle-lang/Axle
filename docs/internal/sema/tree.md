@@ -767,7 +767,7 @@ src/
         walk/                                284  (2 fichiers)
           alias.rs                           126
           control.rs                         158
-  hir_builder/                             55457  (322 fichiers)
+  hir_builder/                             55467  (322 fichiers)
     api.rs                                   429
     declaration_visitor.rs                   119
     mod.rs                                    58
@@ -789,10 +789,10 @@ src/
       propagate.rs                           170
       scope.rs                               264
       tests.rs                               306  [test]
-    ctx/                                    1918  (12 fichiers)
+    ctx/                                    1930  (12 fichiers)
       callable.rs                            111
       crate_ctx.rs                            91
-      diagnostics.rs                         111
+      diagnostics.rs                         123
       function_ctx.rs                        153
       generics.rs                            206
       lower_ctx.rs                           418
@@ -802,7 +802,7 @@ src/
       snapshot.rs                            166
       synthesis_guards.rs                    119
       type_declarations.rs                   142
-    expr/                                  21864  (135 fichiers)
+    expr/                                  21863  (135 fichiers)
       layout_query.rs                        158
       mod.rs                                 401
       tests.rs                               324  [test]
@@ -815,11 +815,11 @@ src/
         pointer_ops.rs                       117
         range_access.rs                       49
         value_write.rs                        48
-      assignment/                            990  (6 fichiers)
+      assignment/                            989  (6 fichiers)
         bounded_slot.rs                       78
         classify.rs                           47
         compound.rs                          329
-        mod.rs                               237
+        mod.rs                               236
         narrowing.rs                          93
         rmw.rs                               206
       binary/                               1541  (11 fichiers)
@@ -1058,7 +1058,7 @@ src/
           mod.rs                             255
           rewrite.rs                         395
           verify.rs                          171
-    stmt/                                   3047  (19 fichiers)
+    stmt/                                   3046  (19 fichiers)
       block.rs                               156
       defer.rs                                16
       destructure.rs                         167
@@ -1072,7 +1072,7 @@ src/
       return_stmt.rs                          40
       super_call.rs                          186
       synchronized.rs                        100
-      var_decl.rs                            311
+      var_decl.rs                            310
       loops/                                 924  (5 fichiers)
         for_of_array.rs                      205
         for_of_iteration.rs                  278
@@ -1669,7 +1669,7 @@ src/
     mod.rs                                    40
     report.rs                                 34
     watch.rs                                 118
-  tests/                                   21887  (86 fichiers)  [test]
+  tests/                                   21938  (87 fichiers)  [test]
     accessor_coalesce.rs                     288
     arena_placement.rs                       288
     arena_spliced_children.rs                239
@@ -1697,6 +1697,7 @@ src/
     global_const_folding.rs                  306
     guard_narrowing.rs                        76
     hir_dump.rs                                7
+    implicit_float_to_int.rs                  50
     invariants.rs                            689
     local_generation.rs                      208
     local_nullability.rs                     402
@@ -1704,7 +1705,7 @@ src/
     loop_hoist_purity.rs                     417
     match_scrutinee_release.rs                86
     method_return_summary.rs                 379
-    mod.rs                                   304
+    mod.rs                                   305
     nesting_limits.rs                        111
     never_returning_call.rs                  191
     nullable_owner_release.rs                116

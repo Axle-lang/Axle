@@ -39,6 +39,7 @@ under **Breaking**.
 
 ### Fixed
 
+- A float written into an integer variable by `let` or by an assignment now gets the same explanation as a call argument or a `return` (the conversion is lossy; write `x as T` or name a rounding), instead of a generic type mismatch. The text says "cannot use" where it said "cannot pass".
 - E0501 on a read after a value was stored into another object now says it was stored, instead of naming an `own` argument the program does not contain.
 - `padStart` and `padEnd` return the string unchanged for a target length far below `i32`'s range, instead of computing a wrapped pad count and asking for gigabytes; `StringBuilder` growth no longer loops forever on a request above 2^62 bytes.
 - A redirect whose `Location` is an absolute URL no longer makes the HTTP client read a released string on the next hop.

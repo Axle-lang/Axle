@@ -151,6 +151,14 @@ impl HirType {
         }
     }
 
+    /// `true` when a value of this type would fill the integer slot `slot` only
+    /// by an implicit float-to-int conversion, which loses the fraction and
+    /// leaves the rounding unnamed. The one place the rule is stated: every
+    /// site that refuses the flow asks it, so none words the refusal alone.
+    pub fn is_float_into_integer(&self, slot: &HirType) -> bool {
+        self.is_float() && slot.is_integer()
+    }
+
     /// `true` if the type is numeric (integer or float).
     pub fn is_numeric(&self) -> bool {
         self.is_integer() || self.is_float()
@@ -417,6 +425,15 @@ mod tests {
         ] {
             assert_eq!(ty.int_kind(), None, "{ty:?} is not a machine integer");
         }
+    }
+
+    #[test]
+    fn test_is_float_into_integer_only_for_a_float_flowing_into_an_integer() {
+        assert!(HirType::F64.is_float_into_integer(&HirType::I32));
+        assert!(HirType::F32.is_float_into_integer(&HirType::U8));
+        assert!(!HirType::I32.is_float_into_integer(&HirType::F64));
+        assert!(!HirType::F32.is_float_into_integer(&HirType::F64));
+        assert!(!HirType::I64.is_float_into_integer(&HirType::I32));
     }
 
     #[test]

@@ -496,7 +496,6 @@ The table below says where each id lives today. It is the only place to update w
 | `§899` | The tier of a stack-promoted value is pinned only by a comment; no single `tier_of(alloc_expr)` door guards it against `type_tier()` | [`refactor.md`](refactor.md) |
 | `§900` | "Can this operand be duplicated, reordered or dropped?" is answered by six local deciders that accept different shapes | [`refactor.md`](refactor.md) |
 | `§901` | `ctor_inline` decides on a pre-splice escape verdict that the post-splice run may reverse | [`refactor.md`](refactor.md) |
-| `§902` | A float→integer refusal has the dedicated text only at call arguments and `return` | [`bugs.md`](bugs.md) |
 | `§903` | The `DefScan` write scan classifies writes by hand instead of `ExprWrite` | [`refactor.md`](refactor.md) |
 | `§904` | The `synchronized` monitor exclusion keys its sets on bare `u32` ids | [`refactor.md`](refactor.md) |
 | `§907` | Primary constructor in the class header (`class Point(pub x : i32)`) | [`features.md`](features.md) |
