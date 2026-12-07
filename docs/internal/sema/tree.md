@@ -354,12 +354,12 @@ src/
   assignability/                             625  (2 fichiers)
     mod.rs                                   320
     rules.rs                                 305
-  error/                                    5135  (30 fichiers)
+  error/                                    5141  (30 fichiers)
     code.rs                                  491
     code_wire.rs                              62
     diag.rs                                  168
     mod.rs                                    25
-    msg/                                    4389  (26 fichiers)
+    msg/                                    4395  (26 fichiers)
       access.rs                              249
       annotation.rs                          229
       arith.rs                               137
@@ -378,7 +378,7 @@ src/
       mod.rs                                  31
       name.rs                                239
       oop.rs                                 386
-      ownership.rs                           364
+      ownership.rs                           370
       pattern.rs                              83
       simd.rs                                157
       target.rs                               64
@@ -1130,7 +1130,7 @@ src/
       tests.rs                               297  [test]
     visibility/                              184  (1 fichiers)
       mod.rs                                 184
-  hir_checks/                              13950  (94 fichiers)
+  hir_checks/                              13958  (94 fichiers)
     allocation_count.rs                       94
     harness.rs                                28
     impl_target_shape.rs                      48
@@ -1183,7 +1183,7 @@ src/
       definite_assignment/                   247  (2 fichiers)
         collect.rs                           144
         mod.rs                               103
-    ownership/                              6815  (33 fichiers)
+    ownership/                              6823  (33 fichiers)
       borrow_escape.rs                       331
       closeable_check.rs                     230
       launch_borrow.rs                       174
@@ -1202,19 +1202,19 @@ src/
         flow/                                312  (2 fichiers)
           expressions.rs                     163
           loops.rs                           149
-      flow/                                 3690  (17 fichiers)
+      flow/                                 3698  (17 fichiers)
         binders.rs                           215
         binding_state.rs                     214
         dependents.rs                        218
-        diagnostics.rs                       217
+        diagnostics.rs                       219
         element_views.rs                     121
         explicit_drops.rs                     56
         field_aliases.rs                     163
         field_chain.rs                        85
-        mod.rs                               169
+        mod.rs                               170
         state.rs                             282
-        tracker.rs                           287
-        transfers.rs                         406
+        tracker.rs                           291
+        transfers.rs                         407
         transition_right.rs                  207
         walk/                               1050  (4 fichiers)
           branches.rs                        201
@@ -1669,7 +1669,7 @@ src/
     mod.rs                                    40
     report.rs                                 34
     watch.rs                                 118
-  tests/                                   21822  (86 fichiers)  [test]
+  tests/                                   21887  (86 fichiers)  [test]
     accessor_coalesce.rs                     288
     arena_placement.rs                       288
     arena_spliced_children.rs                239
@@ -1734,7 +1734,7 @@ src/
     site_constructor.rs                      117
     slot_widening.rs                         184
     stdlib_factory_release.rs                 55
-    store_consume.rs                         327
+    store_consume.rs                         392
     store_verdicts.rs                        104
     strict_errors.rs                         167
     string_concat_fresh.rs                    55

@@ -566,7 +566,6 @@ The table below says where each id lives today. It is the only place to update w
 | `§980` | Inline LLVM IR block `llvm<T>(…) { … }` inside `unsafe` | [`features.md`](features.md) |
 | `§981` | A `class` override is silently bypassed when the receiver is statically typed as the base | [`bugs.md`](bugs.md) |
 | `§982` | A class store into a nullable field leaves the source readable, a store into a non-null field moves it | [`bugs.md`](bugs.md) |
-| `§983` | The E0501 raised by a store says "consumed by an `own` argument" | [`bugs.md`](bugs.md) |
 | `§984` | `T[]` aliases on assignment while `T[N]` copies: one rule, or a documented split | [`features.md`](features.md) |
 | `§985` | A read-only struct parameter is passed by value, with no inferred address-passing | [`perf.md`](perf.md) |
 | `§986` | A mutable global imported from a dependency is not refused as a constant | [`bugs.md`](bugs.md) |

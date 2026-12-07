@@ -29,7 +29,7 @@ pub(super) fn check_readable(t: &mut Tracker<'_>, key: BindingKey, span: Span, s
     };
     match s {
         BindingState::LiveOwned | BindingState::LiveBorrow => {}
-        BindingState::Consumed { .. } => {
+        BindingState::Consumed { at } => {
             let name = t.name_of(key);
             // A `match` binder that took a local's payload leaves that local
             // only partially alive: the slot behind its tag is cleared, so a
@@ -45,6 +45,8 @@ pub(super) fn check_readable(t: &mut Tracker<'_>, key: BindingKey, span: Span, s
                 SemanticError::payload_moved_out(&name, span)
             } else if released_view {
                 SemanticError::element_view_released(&name, span)
+            } else if t.store_sites.contains(&at) {
+                SemanticError::use_after_store(&name, span)
             } else {
                 SemanticError::use_after_consume(&name, span)
             };

@@ -127,6 +127,7 @@ pub(super) fn apply_store_consume(
     let Some(source) = transfer_source(value) else {
         return;
     };
+    t.store_sites.insert(span);
     apply_transfer(
         t,
         source,

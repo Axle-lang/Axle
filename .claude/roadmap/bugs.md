@@ -1653,17 +1653,6 @@ MISSING FACT: the store must stamp, once, whether it moves the source, for both 
 **Size**: M
 **Source**: `.claude/audit/reviews/language-review-findings-2026-11.md` (§5, §7 item 1)
 
-### §983 — The E0501 raised by a store says "consumed by an `own` argument" 🟢
-
-The message names an `own` argument, but a store has none.
-
-MINIMAL REPRO: `h.n = a; return a.x;` with a non-null field of a class: E0501 with the argument wording.
-
-**Guard**: a `compile_fail` sample whose message is checked (or a unit test on the factory) for the store wording.
-**Where**: `crates/2-sema/axle_sema/src/error/msg/` (the E0501 factories) and the store path of `hir_checks/ownership/`.
-**Size**: S
-**Source**: `.claude/audit/reviews/language-review-findings-2026-11.md` (§5, §7 item 2)
-
 ### §986 — A mutable global imported from a dependency is not refused as a constant 🟡
 
 The same file refuses a mutable global read as a constant, but a `pub var` of a dependency crate is accepted. `HirGlobal` carries no mutability, so the check cannot see it. The prerequisite (reading a dependency's `pub const` in pass 1) holds by construction but has no multi-crate sample.

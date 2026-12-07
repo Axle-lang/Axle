@@ -136,6 +136,7 @@ pub(super) fn check_function(
         sources,
         owning_bindings: dependents::owning_bindings(program, f),
         receiver: f.receiver_param(),
+        store_sites: HashSet::new(),
     };
 
     walk::walk_block(&mut tracker, &f.body, &mut state);
