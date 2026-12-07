@@ -105,7 +105,6 @@
 | `§1091` | A pushed release tag still starts a signed release with no protected environment | 🟡 | Security and supply chain |
 | `§1093` | Release artifacts carry unsigned checksums, no provenance, and a missing GPG key only warns | 🟡 | Security and supply chain |
 | `§1095` | Build tools and base images are downloaded without an integrity check | 🟢 | Security and supply chain |
-| `§1098` | web/pnpm-lock.yaml carries dependency advisories and CI never audits it | 🟢 | Security and supply chain |
 
 ---
 
@@ -3237,13 +3236,4 @@ Lines: `action.yml:26-28` and `:65`; `Dockerfile:12` and `:90`.
 **Guard**: A watchdog that rejects `curl|sh`, `sudo ./llvm.sh` and an unpinned `FROM`, with a rejecting fixture.
 **Where**: `.github/actions/setup-llvm/action.yml`, `llvm.sh`
 **Size**: M
-**Source**: security review of the tree at `c5038b5`, read and not run.
-
-### §1098 — web/pnpm-lock.yaml carries dependency advisories and CI never audits it 🟢
-
-A `pnpm audit` run reported 48 advisories (1 critical, 20 high). It was not re-run here, so the count is unconfirmed. What the tree shows: `web/apps/{docs,landing}/package.json` ask for `@sveltejs/kit ^2.66.0` and `vite ^8.0.16`; the sites are `adapter-static`, so the exposure is the contributor machine and the CI build, not a runtime server; CI installs with `--frozen-lockfile` but no workflow runs `pnpm audit` (a grep over `.github` finds only `cargo deny`).
-
-**Guard**: `pnpm audit --prod` exits 0 in CI.
-**Where**: `web/apps/{docs,landing}/package.json`, `web.yml`
-**Size**: S
 **Source**: security review of the tree at `c5038b5`, read and not run.

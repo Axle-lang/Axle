@@ -81,6 +81,11 @@ jobs:
       - name: Install
         run: pnpm install --frozen-lockfile
 
+      # What the built sites ship, and what a deploy step runs; a dev-only
+      # advisory does not gate a deploy.
+      - name: Audit production dependencies
+        run: pnpm audit --prod
+
       - name: Generate content (version, stdlib reference, nav, prose)
         run: pnpm gen
 
