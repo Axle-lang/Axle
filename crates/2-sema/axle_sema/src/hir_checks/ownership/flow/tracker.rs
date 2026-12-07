@@ -100,6 +100,10 @@ pub(super) struct Tracker<'a> {
     /// The parameter `self` reads, when the function has a receiver: a `share
     /// self` is asked of its declared ownership like any other parameter.
     pub(super) receiver: Option<ParamId>,
+    /// The spans of the stores that moved a value out of a binding. The lattice
+    /// records where a binding was consumed, not by what, so a later read asks
+    /// this set to word the refusal for a store and not for an `own` argument.
+    pub(super) store_sites: HashSet<Span>,
 }
 
 impl<'a> Tracker<'a> {

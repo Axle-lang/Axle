@@ -89,6 +89,12 @@ impl SemanticError {
     );
 
     def_error!(
+        use_after_store(name: &str) = E0501,
+        "Use of '{name}' after it was stored into another object earlier on this path",
+        hint = "Read the value before the store, or read it back through the place that now holds it."
+    );
+
+    def_error!(
         element_view_released(name: &str) = E0501,
         "`{name}` names an element of the container, and an earlier call on this path may have released it",
         hint = "Read what you need from `{name}` before the call that modifies the container, \

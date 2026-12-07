@@ -325,3 +325,68 @@ fn main() : i32 {
     let e0502 = errs.iter().filter(|e| e.code == ErrorCode::E0502).count();
     assert_eq!(e0502, 1, "one transfer, one diagnostic: {errs:?}");
 }
+
+/// The refusal for a read after a store names the store. The text a value
+/// consumed by an `own` argument earns says `own` argument, which points the
+/// author at a construct the program does not contain.
+#[test]
+fn test_store_consume_read_after_a_store_names_the_store_not_an_own_argument() {
+    let result = analyze_code(
+        "class Node {
+    pub(file) x : i32;
+}
+
+class Holder {
+    pub(file) n : Node;
+
+    constructor() {
+        self.n = new Node();
+    }
+}
+
+fn main() : i32 {
+    let h : Holder = new Holder();
+    let a : Node = new Node();
+    h.n = a;
+    return a.x;
+}
+",
+    );
+    let errs = result.expect_err("`a` was stored into `h.n` and is read after");
+    let refusal = errs
+        .iter()
+        .find(|e| e.code == ErrorCode::E0501)
+        .unwrap_or_else(|| panic!("expected E0501, got {errs:?}"));
+    assert!(
+        refusal.message.contains("stored into another object"),
+        "{refusal:?}"
+    );
+    assert!(!refusal.message.contains("`own` argument"), "{refusal:?}");
+}
+
+/// The control: a value an `own` argument consumed keeps the `own` wording.
+#[test]
+fn test_store_consume_read_after_an_own_argument_keeps_the_own_wording() {
+    let result = analyze_code(
+        "class Node {
+    pub(file) x : i32;
+}
+
+fn take(own n : Node) : void {
+    drop n;
+}
+
+fn main() : i32 {
+    let a : Node = new Node();
+    take(own a);
+    return a.x;
+}
+",
+    );
+    let errs = result.expect_err("`a` was consumed by `take` and is read after");
+    let refusal = errs
+        .iter()
+        .find(|e| e.code == ErrorCode::E0501)
+        .unwrap_or_else(|| panic!("expected E0501, got {errs:?}"));
+    assert!(refusal.message.contains("`own` argument"), "{refusal:?}");
+}
