@@ -824,10 +824,10 @@ fn __stringCharAt(s : string, i : i32) : i32 {
 fn __stringPadStart(s : string, len : i32, c : i32) : string {
     let srcLen : i64 = s.byteLength;
     let cur : i32 = __charCountPrefix(s, srcLen);
-    let padCount : i32 = len - cur;
+    let padCount : i64 = (len as i64) - (cur as i64);
     if (padCount <= 0) { return s; }
 
-    let bufferStore : i8[] = new i8[(padCount as i64) * 4 + srcLen];
+    let bufferStore : i8[] = new i8[padCount * 4 + srcLen];
     let buffer : ptr<i8> = bufferPtr(bufferStore);
 
     var out : i64 = 0;
@@ -851,10 +851,10 @@ fn __stringPadStart(s : string, len : i32, c : i32) : string {
 fn __stringPadEnd(s : string, len : i32, c : i32) : string {
     let srcLen : i64 = s.byteLength;
     let cur : i32 = __charCountPrefix(s, srcLen);
-    let padCount : i32 = len - cur;
+    let padCount : i64 = (len as i64) - (cur as i64);
     if (padCount <= 0) { return s; }
 
-    let bufferStore : i8[] = new i8[srcLen + (padCount as i64) * 4];
+    let bufferStore : i8[] = new i8[srcLen + padCount * 4];
     let buffer : ptr<i8> = bufferPtr(bufferStore);
 
     var out : i64 = putStr(buffer, 0, s);
@@ -1111,6 +1111,12 @@ fn __u64ToString(v : u64) : string {
 // ─── StringBuilder — mutable byte buffer (pure Axle) ────────
 
 /**
+ * The largest capacity the doubling in [`StringBuilder::_reserve`] may reach
+ * (2^62 bytes): one more doubling would still fit an `i64`.
+ */
+const MAX_DOUBLED_CAPACITY : i64 = 4611686018427387904;
+
+/**
  * Growable UTF-8 byte buffer. `data` is an owned `i8[]` — the compiler
  * frees it through the synthesised destructor at scope exit, so no
  * manual release is needed. Mutating methods return `self` so chains
@@ -1158,6 +1164,11 @@ class StringBuilder {
         if (need <= self.cap) { return; }
         var newcap : i64 = self.cap;
         if (newcap < 16) { newcap = 16; }
+        // Doubling past 2^62 wraps to a negative and the loop never leaves;
+        // a request that large is the capacity, and the allocation refuses it.
+        if (need > MAX_DOUBLED_CAPACITY) {
+            newcap = need;
+        }
         while (newcap < need) {
             newcap = newcap * 2;
         }

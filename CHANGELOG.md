@@ -39,6 +39,7 @@ under **Breaking**.
 
 ### Fixed
 
+- `padStart` and `padEnd` return the string unchanged for a target length far below `i32`'s range, instead of computing a wrapped pad count and asking for gigabytes; `StringBuilder` growth no longer loops forever on a request above 2^62 bytes.
 - A redirect whose `Location` is an absolute URL no longer makes the HTTP client read a released string on the next hop.
 - `axle profile` and `axle toolchain status` build in a directory they create exclusively (owner-only on Unix) instead of one named from the pid in the shared temp directory, so a neighbour can no longer plant a link there.
 - A profiled program (`axle profile`) no longer writes its dump through a symbolic link planted at the dump's name, and creates it readable by its owner alone.

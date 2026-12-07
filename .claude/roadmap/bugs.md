@@ -1854,15 +1854,13 @@ MISSING FACT: a generator the program cannot reach for the hash key (a private `
 **Size**: S
 **Source**: scout hunt of stdlib and runtime natives.
 
-### §1046 — `padStart` / `padEnd` wrap their `i32` pad count, and `StringBuilder._reserve` can double past `i64` 🟠
+### §1046 — `padStart` / `padEnd` accept a pad target no ceiling refuses 🟢
 
-`__stringPadStart` and `__stringPadEnd` compute `let padCount : i32 = len - cur;`. `i32` arithmetic wraps, so `"x".padStart(-2147483648, 48)` gives a huge positive count and an allocation of `padCount * 4 + srcLen` bytes with a loop of that many steps, where the answer is the string unchanged; `"x".padStart(2147483647, 48)` asks for the same allocation honestly and no refusal names it. Likewise `StringBuilder._reserve` doubles `newcap` in a `while (newcap < need)` loop that wraps to a non-positive value once `need` passes `2^62` and then never ends; only a huge `extra` reaches it, which is why it is low.
+`"x".padStart(2147483647, 48)` asks for a result of `padCount * 4` bytes and gets it: about 8 GiB are requested with no refusal that names the pad, and a machine that cannot supply them reports a plain out-of-memory. The count is exact (computed in `i64`); what is missing is a ceiling shared with the string payload bound, and a typed refusal above it, so that an oversized pad reads as a length error and not as an exhausted machine (the same split `§1047` asks of the allocator door).
 
-MISSING FACT: the pad count computed in `i64`, a named ceiling shared with the string bound, and a typed refusal above it; `_reserve` refusing `need` above that ceiling at its door.
-
-**Repro**: `"x".padStart(2147483647, 48)` (allocation of about 8 GiB); `"x".padStart(-2147483648, 48)` (must be a no-op).
-**Guard**: two `compile_pass` samples, one per call, expecting the refusal and the no-op; red before the fix.
-**Where**: `crates/5-stdlib/axle_stdlib/axle/text/text.axle` (`__stringPadStart`, `__stringPadEnd`, `_reserve`).
+**Repro**: `"x".padStart(2147483647, 48)`.
+**Guard**: a `compile_pass` sample expecting the refusal for a target above the ceiling; red before the fix.
+**Where**: `crates/5-stdlib/axle_stdlib/axle/text/text.axle` (`__stringPadStart`, `__stringPadEnd`).
 **Size**: S
 **Source**: scout hunt of stdlib and runtime natives.
 

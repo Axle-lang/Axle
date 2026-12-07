@@ -619,7 +619,7 @@ The table below says where each id lives today. It is the only place to update w
 | `§1043` | A function cannot be compiled for a chosen CPU feature set | [`features.md`](features.md) |
 | `§1044` | Doc and comment drift on stdlib handles and natives | [`docs.md`](docs.md) |
 | `§1045` | Sema demands a `_new` symbol for a class it only calls static methods of | [`refactor.md`](refactor.md) |
-| `§1046` | `padStart` / `padEnd` wrap their `i32` pad count, and `StringBuilder._reserve` can double past `i64` | [`bugs.md`](bugs.md) |
+| `§1046` | `padStart` / `padEnd` accept a pad target no ceiling refuses | [`bugs.md`](bugs.md) |
 | `§1047` | A string above the payload bound is reported as out of memory | [`bugs.md`](bugs.md) |
 | `§1048` | `Socket.readAsync(0)` is read as one byte where the stream read refuses it | [`bugs.md`](bugs.md) |
 | `§1049` | `System.getProperty` cannot tell an unset key from an empty value | [`bugs.md`](bugs.md) |

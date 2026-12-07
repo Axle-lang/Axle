@@ -1,0 +1,17 @@
+// EXPECTED_EXIT: 0
+// A pad target far below the string's own length leaves it unchanged. The
+// pad count is `target - length`; computed in `i32`, a target near the bottom
+// of the range wraps to a huge positive count and asks for gigabytes.
+fn main() : i32 {
+    let source : string = "x";
+
+    if (!source.padStart(-2147483648, 48).equals("x")) { return 1; }
+    if (!source.padEnd(-2147483648, 48).equals("x")) { return 2; }
+    if (!source.padStart(-2147483647, 48).equals("x")) { return 3; }
+    if (!source.padEnd(-2147483647, 48).equals("x")) { return 4; }
+
+    // The ordinary path still pads.
+    if (!source.padStart(3, 48).equals("00x")) { return 5; }
+    if (!source.padEnd(3, 48).equals("x00")) { return 6; }
+    return 0;
+}
