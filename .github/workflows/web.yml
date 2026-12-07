@@ -31,11 +31,18 @@ on:
       - 'Cargo.toml'
       - '.github/workflows/web.yml'
   workflow_dispatch:
+  # Called by release.yml once the download bucket holds the release.
+  workflow_call:
+    inputs:
+      ref:
+        description: 'Git ref to build (empty means the ref the workflow runs on)'
+        type: string
+        default: ''
 
 # A newer push to a pull request replaces the build in flight; a deploy on main
 # is never cancelled half way.
 concurrency:
-  group: web-${{ github.ref }}
+  group: web-${{ inputs.ref || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
@@ -53,6 +60,8 @@ jobs:
       PUBLIC_DOCS_DOMAIN: ${{ vars.PUBLIC_DOCS_DOMAIN }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
 
       # axle_doc is lexer-only (no LLVM) — builds in seconds.
       - uses: dtolnay/rust-toolchain@1.94.1

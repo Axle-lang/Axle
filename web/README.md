@@ -86,6 +86,7 @@ the CI upload writes (`.github/workflows/release.yml`, the `release-r2` job):
 | `latest/axle-linux-amd64.deb`    | `package:deb`           |
 | `latest/axle-windows-x86_64.msi` | `package:msi`           |
 | `latest/axle-lang.vsix`          | `package:vsix`          |
+| `latest/axle-lang-jetbrains.zip` | `package:jetbrains`     |
 | `latest/version.json`            | written by `release:r2` |
 
 One-time Cloudflare setup:
@@ -99,6 +100,26 @@ One-time Cloudflare setup:
    variables (the Pages-deploy token already used by `web:deploy` can
    carry the extra R2 scope). Override the bucket name with `R2_BUCKET`
    if it differs.
+
+### What a release sets in motion
+
+Pushing a `vX.Y.Z` tag, or running `release` by hand on `main` (which makes the
+tag itself), starts `.github/workflows/release.yml`. Its first job refuses the
+tag unless `tools/scripts/check-release-tag.sh` finds the same version in
+`Cargo.toml`, a non-empty `CHANGELOG.md` section and the `README.md` badge, on a
+commit that is on the default branch. Then:
+
+| Step                | What it does                                              | Needs                                                    |
+| ------------------- | --------------------------------------------------------- | -------------------------------------------------------- |
+| `release-github`    | files the GitHub release: `.deb`, `.msi`, `.vsix`, JetBrains zip, `SHA256SUMS`, the changelog section as text | nothing: the workflow token |
+| `release-r2`        | overwrites `latest/*` in the bucket                       | `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`          |
+| `publish-apt`       | hands the signed `.deb` to the apt host                   | `APT_HOST`, `APT_DEPLOY_KEY`, `APT_HOST_FINGERPRINT`     |
+| `deploy-web`        | rebuilds and deploys both sites once the bucket is updated | the Cloudflare pair above                               |
+
+`.deb` signing reads `GPG_PRIVATE_KEY` and `GPG_KEY_ID`. A step whose secrets are
+unset is skipped with a warning, not failed. The last three steps run only when
+the tag is the newest `vX.Y.Z`, so re-running an old tag files its GitHub release
+and leaves what users download untouched.
 
 R2's free tier (10 GB storage, free egress) covers latest-only hosting
 comfortably. Override the download origin per Pages project with

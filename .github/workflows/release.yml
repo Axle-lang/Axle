@@ -53,18 +53,26 @@ jobs:
     outputs:
       tag: ${{ steps.tag.outputs.tag }}
       version: ${{ steps.tag.outputs.version }}
+      # The tag is the newest release: only then do the stable `latest/` keys,
+      # the apt repository and the sites move. Re-running an older tag still
+      # files its GitHub release and leaves what users download untouched.
+      latest: ${{ steps.tag.outputs.latest }}
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
       - id: tag
-        name: Tag name and version
+        name: Tag name, version and checks
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
           set -euo pipefail
           if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
             TAG="${GITHUB_REF_NAME}"
+            CREATE_TAG=no
           else
-            if [ "${GITHUB_REF_NAME}" != "${{ github.event.repository.default_branch }}" ]; then
+            if [ "${GITHUB_REF_NAME}" != "${DEFAULT_BRANCH}" ]; then
               echo "::error::run the manual release from the default branch" >&2
               exit 1
             fi
@@ -75,21 +83,38 @@ jobs:
             ' Cargo.toml)
             [ -n "$VERSION" ] || { echo "::error::no [workspace.package].version in Cargo.toml" >&2; exit 1; }
             TAG="v$VERSION"
-            # The version must not be released yet: re-releasing one is almost
-            # always a forgotten bump of [workspace.package].version, and the tag
-            # would be refused after the fact. This is the guard CI does not run on
-            # every push, because only here is a tag about to be made.
-            if git ls-remote --tags --exit-code origin "refs/tags/$TAG" >/dev/null 2>&1; then
-              echo "::error::tag $TAG already exists; bump the workspace version first" >&2
-              exit 1
-            fi
+            CREATE_TAG=yes
+          fi
+
+          # The tree must already say the version it is released as. Run before
+          # the tag exists: a refused release leaves nothing to delete.
+          bash tools/scripts/check-release-tag.sh "$TAG" "$DEFAULT_BRANCH"
+
+          # Re-releasing a version is almost always a forgotten bump of
+          # [workspace.package].version.
+          if [ "$CREATE_TAG" = yes ] && git ls-remote --tags --exit-code origin "refs/tags/$TAG" >/dev/null 2>&1; then
+            echo "::error::tag $TAG already exists; bump the workspace version first" >&2
+            exit 1
+          fi
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "::error::$TAG already has a GitHub release" >&2
+            exit 1
+          fi
+
+          if [ "$CREATE_TAG" = yes ]; then
             git config user.name  'Axle CI'
             git config user.email 'ci-bot@axle-lang.dev'
             git tag -a "$TAG" "$GITHUB_SHA" -m "Release $TAG (from ${GITHUB_SHA::7} on ${GITHUB_REF_NAME})"
             git push origin "$TAG"
           fi
+
+          NEWEST=$( (git ls-remote --tags origin 'refs/tags/v*' | sed 's|.*refs/tags/||; /\^{}$/d'; echo "$TAG") \
+            | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n1)
+          if [ "$NEWEST" = "$TAG" ]; then LATEST=true; else LATEST=false; fi
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+          echo "latest=$LATEST" >> "$GITHUB_OUTPUT"
+          [ "$LATEST" = true ] || echo "::notice::$NEWEST is newer than $TAG: latest/, apt and the sites are left alone"
 
   build:
     name: build
@@ -274,29 +299,47 @@ jobs:
           pattern: '{deb,msi,vsix,jetbrains}'
           path: dist
           merge-multiple: true
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ needs.resolve.outputs.tag }}
+          sparse-checkout: CHANGELOG.md
+          sparse-checkout-cone-mode: false
       - name: Release
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.resolve.outputs.tag }}
+          VERSION: ${{ needs.resolve.outputs.version }}
         run: |
-          cat > notes.md <<NOTES
-          Axle compiler ${TAG}.
+          set -euo pipefail
+          # The changelog section of this version is the release text.
+          awk -v h="## [${VERSION}]" '
+            index($0, h) == 1 { in_section = 1; next }
+            /^## \[/          { in_section = 0 }
+            in_section        { print }
+          ' CHANGELOG.md > notes.md
+          cat >> notes.md <<NOTES
 
-          * \`axle_<version>_amd64.deb\`: Debian / Ubuntu (signed when the project key is set)
-          * \`axle-<version>-x86_64.msi\`: Windows installer (unsigned)
+          ### Files
+
+          * \`axle_${VERSION}_amd64.deb\`: Debian / Ubuntu (signed when the project key is set)
+          * \`axle-${VERSION}-x86_64.msi\`: Windows installer (unsigned)
           * \`axle-lang.vsix\`: the VS Code extension
           * \`axle-lang-jetbrains.zip\`: the JetBrains plugin (Install Plugin from Disk)
+          * \`SHA256SUMS\`: the checksum of each file above
 
           Each package ships the compiler, the language server and the runtime
           static libraries needed to produce user binaries.
           NOTES
+          (cd dist && sha256sum -- * > SHA256SUMS)
           ls -lh dist
           gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" \
-            --title "Axle $TAG" --notes-file notes.md --verify-tag
+            --title "Axle $TAG" --notes-file notes.md --verify-tag \
+            --latest="${{ needs.resolve.outputs.latest }}"
 
   release-r2:
     name: release · download bucket
     needs: [resolve, package-deb, package-msi, package-vsix, package-jetbrains]
+    if: needs.resolve.outputs.latest == 'true'
     runs-on: ubuntu-latest
     env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -343,6 +386,7 @@ jobs:
   publish-apt:
     name: publish · apt repository
     needs: [resolve, package-deb]
+    if: needs.resolve.outputs.latest == 'true'
     runs-on: ubuntu-latest
     env:
       APT_HOST: ${{ secrets.APT_HOST }}
@@ -380,3 +424,17 @@ jobs:
           ssh -i "$RUNNER_TEMP/apt-deploy.key" -o BatchMode=yes -o StrictHostKeyChecking=yes \
             -o UserKnownHostsFile=~/.ssh/known_hosts -o ConnectTimeout=15 \
             "repo@$APT_HOST" ingest < "$DEB"
+
+  # The download page links to the `latest/` keys, so the sites move only once
+  # the bucket holds this release (a push to main that only touches the web
+  # sources deploys them on its own, from web.yml).
+  deploy-web:
+    name: deploy · sites
+    needs: [resolve, release-r2]
+    if: needs.resolve.outputs.latest == 'true'
+    uses: ./.github/workflows/web.yml
+    with:
+      ref: refs/tags/${{ needs.resolve.outputs.tag }}
+    secrets: inherit
+    permissions:
+      contents: read
