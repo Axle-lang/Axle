@@ -6,3 +6,10 @@ allowBuilds:
   esbuild: true
 onlyBuiltDependencies:
   - '@tailwindcss/oxide'
+# Transitive packages whose advisories the dependents' own ranges do not reach.
+# Each line names the package that pulls the old version in; an entry goes when
+# that package's range covers the patched one.
+overrides:
+  devalue: '>=5.9.3 <6'
+  source-map-js: '>=1.2.2'
+  'svelte-i18n>esbuild': '^0.25.0'
