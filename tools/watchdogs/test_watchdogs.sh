@@ -187,6 +187,14 @@ expect_gate fail check_web_sites_ship_security_headers.sh "${FIXTURES}/web_sites
 expect_gate fail check_web_sites_ship_security_headers.sh "${FIXTURES}/web_sites_ship_security_headers/bad_no_csp"     "a vite config that does not pass the shared csp is rejected"
 expect_gate pass check_web_sites_ship_security_headers.sh "${FIXTURES}/web_sites_ship_security_headers/good"           "a site with the headers and the csp is accepted"
 
+# check_workflows_pin_actions_by_commit — an external action named by a tag or a
+# branch can be re-pointed under the job that runs it; a full commit SHA cannot,
+# and a dependabot entry is what moves the pin.
+expect_gate fail check_workflows_pin_actions_by_commit.sh "${FIXTURES}/workflows_pin_actions_by_commit/bad_tag"                 "an action named by a tag is rejected"
+expect_gate fail check_workflows_pin_actions_by_commit.sh "${FIXTURES}/workflows_pin_actions_by_commit/bad_branch_in_composite" "an action named by a branch in a composite action is rejected"
+expect_gate fail check_workflows_pin_actions_by_commit.sh "${FIXTURES}/workflows_pin_actions_by_commit/bad_no_dependabot"      "pins with no dependabot entry to move them are rejected"
+expect_gate pass check_workflows_pin_actions_by_commit.sh "${FIXTURES}/workflows_pin_actions_by_commit/good"                   "SHA pins, a local action and a dependabot entry are accepted"
+
 # check_workflows_hold_least_privilege — a workflow-level `contents: write` is
 # inherited by every job, and a branch name substituted into a `run:` script is
 # executed. The accepted form keeps the write on the publishing job and passes

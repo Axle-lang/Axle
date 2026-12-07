@@ -657,7 +657,6 @@ The table below says where each id lives today. It is the only place to update w
 | `§1087` | The offload pool queue is unbounded and cancelling a future leaves its job queued | [`bugs.md`](bugs.md) |
 | `§1103` | A redirect's absolute Location is read after the response that owned it is released | [`bugs.md`](bugs.md) |
 | `§1089` | No Cargo.lock is committed and no workflow builds with --locked | [`tooling.md`](tooling.md) |
-| `§1090` | Third-party GitHub Actions are pinned by a movable tag, release path included | [`tooling.md`](tooling.md) |
 | `§1091` | A pushed release tag still starts a signed release with no protected environment | [`tooling.md`](tooling.md) |
 | `§1093` | Release artifacts carry unsigned checksums, no provenance, and a missing GPG key only warns | [`tooling.md`](tooling.md) |
 | `§1095` | Build tools and base images are downloaded without an integrity check | [`tooling.md`](tooling.md) |

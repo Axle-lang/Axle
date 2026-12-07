@@ -102,7 +102,6 @@
 | `§545` | No artifact shows the IR of the path pruned by `reach` | 🟡 | Tests, fuzzing and CI |
 | `§634` | The files of `axle_codegen` and its kernel that the wave of tests did not cover | 🟢 | Tests, fuzzing and CI |
 | `§1089` | No Cargo.lock is committed and no workflow builds with --locked | 🟡 | Security and supply chain |
-| `§1090` | Third-party GitHub Actions are pinned by a movable tag, release path included | 🟡 | Security and supply chain |
 | `§1091` | A pushed release tag still starts a signed release with no protected environment | 🟡 | Security and supply chain |
 | `§1093` | Release artifacts carry unsigned checksums, no provenance, and a missing GPG key only warns | 🟡 | Security and supply chain |
 | `§1095` | Build tools and base images are downloaded without an integrity check | 🟢 | Security and supply chain |
@@ -3205,15 +3204,6 @@ TO CONFIRM. REPRO: `use std::text::StringBuilder;` then a `main` with `let mut s
 
 **Guard**: A workflow step that runs `cargo metadata --locked` and fails when `Cargo.lock` is absent or stale; a pull request that edits a manifest without the lock goes red.
 **Where**: `tools/scripts/build-libs.sh`, `web/pnpm-lock.yaml`, `.github/workflows/{ci,build,release,nightly,bench,fuzz}.yml`
-**Size**: S
-**Source**: security review of the tree at `c5038b5`, read and not run.
-
-### §1090 — Third-party GitHub Actions are pinned by a movable tag, release path included 🟡
-
-Every `uses:` in `.github/` names a tag or branch, none a commit SHA. First-party: `actions/checkout@v4`, `upload-artifact@v4`, `download-artifact@v4`, `cache@v4`, `setup-node@v4`, `setup-java@v4`. Third-party: `dorny/paths-filter@v3` (`ci.yml:79`), `taiki-e/install-action@v2` (`ci.yml:442,482`, `nightly.yml:101,128`), `mozilla-actions/sccache-action@v0.0.9` (`setup-rust/action.yml:45`, `fuzz.yml:82`), `Swatinem/rust-cache@v2` (`setup-rust/action.yml:55`, `web.yml:68`), `dtolnay/rust-toolchain@1.94.1` (a tag named like a version, still a tag), `docker/{setup-buildx,login,build-push}-action`, `pnpm/action-setup@v4`, `gradle/actions/setup-gradle@v4`. The release workflow uses `actions/*`, `gradle/actions` and, through `setup-rust`, the sccache and rust-cache actions. There is no `dependabot.yml` or Renovate config.
-
-**Guard**: The watchdog fails on a workflow with `@v4` and passes on the pinned tree.
-**Where**: `.github/`, `ci.yml`, `nightly.yml`, `setup-rust/action.yml`, `fuzz.yml`
 **Size**: S
 **Source**: security review of the tree at `c5038b5`, read and not run.
 
