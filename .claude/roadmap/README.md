@@ -650,7 +650,6 @@ The table below says where each id lives today. It is the only place to update w
 | `§1074` | E0740 may treat a trait-typed or closure-typed unassigned constructor field as inert | [`bugs.md`](bugs.md) |
 | `§1075` | Sema doors that answer a quiet default, a second spelling, or a hole nobody pins | [`refactor.md`](refactor.md) |
 | `§1076` | No shared-library output: an Axle library cannot be loaded by a host that loads DLLs | [`features.md`](features.md) |
-| `§1077` | shellQuoteWindows leaves %VAR%, a trailing backslash and CR/LF able to break out of the quotes | [`bugs.md`](bugs.md) |
 | `§1079` | isLoopback answers false for loopback spellings the connection resolves | [`bugs.md`](bugs.md) |
 | `§1080` | HTTP redirects strip only three headers across origins and replay the body on 307 and 308 | [`bugs.md`](bugs.md) |
 | `§1081` | A TLS close without close-notify is read as a normal end of an EOF-delimited HTTP body | [`bugs.md`](bugs.md) |

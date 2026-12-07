@@ -1,0 +1,34 @@
+// EXPECTED_EXIT: 0
+// shellQuoteWindows never hands cmd.exe a line it would read differently:
+// `%VAR%` expands inside quotes, a CR or LF ends the command line, and a
+// trailing backslash would escape the closing quote. What cannot be carried is
+// refused; what can is quoted, with a final backslash run doubled.
+use std::text::escape::shellQuoteWindows;
+
+fn refuses(s : string) : bool {
+    var refused : bool = false;
+    try {
+        let quoted : string = shellQuoteWindows(s);
+        if (quoted.byteLength < 0) { return false; }
+    } catch e : IllegalArgumentException {
+        refused = true;
+    }
+    return refused;
+}
+
+fn main() : i32 ! IllegalArgumentException {
+    if (!refuses("%PATH%")) { return 1; }
+    if (!refuses("a\nb")) { return 2; }
+    if (!refuses("a\rb")) { return 3; }
+    if (!refuses("a\\\"b")) { return 4; }
+
+    // A trailing backslash run is doubled so it cannot escape the closing quote.
+    if (!shellQuoteWindows("a\\").equals("\"a\\\\\"")) { return 5; }
+    if (!shellQuoteWindows("a\\\\").equals("\"a\\\\\\\\\"")) { return 6; }
+    // A backslash inside the argument, away from a quote, is left alone.
+    if (!shellQuoteWindows("C:\tmp\x").equals("\"C:\tmp\x\"")) { return 7; }
+    // An inner quote is doubled; the empty argument is still one token.
+    if (!shellQuoteWindows("a\"b").equals("\"a\"\"b\"")) { return 8; }
+    if (!shellQuoteWindows("").equals("\"\"")) { return 9; }
+    return 0;
+}

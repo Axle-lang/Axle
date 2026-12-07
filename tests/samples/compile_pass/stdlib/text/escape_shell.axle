@@ -4,7 +4,7 @@ use std::text::escape::htmlAttrEscape;
 use std::text::escape::shellQuotePosix;
 use std::text::escape::shellQuoteWindows;
 
-fn main() : i32 {
+fn main() : i32 ! IllegalArgumentException {
     // Attribute escape neutralises quotes / angle brackets.
     if (htmlAttrEscape("a\"b").equals("a\"b")) {
         return 1;

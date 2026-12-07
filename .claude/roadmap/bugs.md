@@ -63,7 +63,6 @@ An entry stays open as long as the blocker described below is not lifted
 | `§1074` | E0740 may treat a trait-typed or closure-typed unassigned constructor field as inert | 🟡 | sema · hir_checks (constructor) |
 | `§1019` | A module or directory named `f32` cannot appear in a `use` path | 🟢 | front-end · parser (same family as §281) |
 | `§1020` | Two owned fields of a class cannot be swapped (E0765) | 🟢 | sema · ownership |
-| `§1077` | shellQuoteWindows leaves %VAR%, a trailing backslash and CR/LF able to break out of the quotes | 🟡 | stdlib · security review |
 | `§1079` | isLoopback answers false for loopback spellings the connection resolves | 🟢 | stdlib · security review |
 | `§1080` | HTTP redirects strip only three headers across origins and replay the body on 307 and 308 | 🟢 | stdlib · security review |
 | `§1081` | A TLS close without close-notify is read as a normal end of an EOF-delimited HTTP body | 🟢 | stdlib · security review |
@@ -1984,7 +1983,6 @@ MISSING FACT: either per-instance state (a handle through `native/handles.rs`, o
 
 ### §1060 — `std::text`: quoting, JSON numbers, version, offsets and base64 strictness answer against their docs 🟡
 
-- `shellQuoteWindows` does not neutralise `%VAR%` and disagrees with the subprocess encoder (`sys_windows/encode.rs` refuses `%`).
 - `Json.int("1e3")` returns 1 against a doc saying the exponent is truncated; `Json.num("1e400")` answers 0.0 because `parseF64` refuses a non-finite value: refuse, or answer the IEEE infinity.
 - `version` accepts `"1.0.0+"` (empty build metadata) though its header says strict.
 - `Matcher.start()` and `end()` are byte offsets on a character-indexed string surface: verify the unit of `substring`, then add `byteStart` / `byteEnd` or convert.
@@ -1992,7 +1990,7 @@ MISSING FACT: either per-instance state (a handle through `native/handles.rs`, o
 - `parseI32Base` and `parseI64Base` do not trim, the native `parseI32` and `parseI64` do.
 - `csvFieldCount` and `csvField` run two copies of the quote state machine: one scanner.
 
-**Guard**: one sample per line above, written to fail on the present answer; `shellQuoteWindows("%PATH%")` first.
+**Guard**: one sample per line above, written to fail on the present answer.
 **Where**: `crates/5-stdlib/axle_stdlib/axle/text/`, `crates/5-stdlib/axle_stdlib/native/text/`
 **Size**: M
 **Source**: scout hunt of stdlib and runtime natives, third pass.
@@ -2082,23 +2080,6 @@ fn main() : i32 { try { } catch e : Shared<E> { } return 0; }   // compiles
 **Size**: S
 
 ## Security review of the tree (2026-12-07)
-
-### §1077 — shellQuoteWindows leaves %VAR%, a trailing backslash and CR/LF able to break out of the quotes 🟡
-
-`shellQuoteWindows` (`crates/5-stdlib/axle_stdlib/axle/text/escape.axle:309`) wraps its argument in double quotes and doubles each inner `"`. Nothing else is handled:
-
-- `%VAR%` is expanded by `cmd.exe` inside quotes as well;
-- a trailing backslash before the closing quote escapes it under the C runtime's rules;
-- a CR or LF ends the command line.
-
-The function's own doc says it is "the conservative form ... enough for the common case"; it makes no promise about untrusted input. The process-launch encoder in the same crate (`crates/5-stdlib/axle_stdlib/native/sys/subprocess/spawn/sys_windows/encode.rs:82`) already refuses `%`, CR, LF and NUL for batch targets and escapes `& | < > ( ) ^` with a caret, for exactly these reasons.
-
-This extends §1060, which lists only the `%VAR%` point.
-
-**Guard**: A sample or native test over `shellQuoteWindows("%PATH%")`, `shellQuoteWindows("a\\")` and `shellQuoteWindows("a\nb")`, written to fail on the present answer, and a round-trip against the subprocess encoder on Windows.
-**Where**: `crates/5-stdlib/axle_stdlib/axle/text/escape.axle`, `crates/5-stdlib/axle_stdlib/native/sys/subprocess/spawn/sys_windows/encode.rs`
-**Size**: S
-**Source**: security review of the tree at `c5038b5`, read and not run.
 
 ### §1079 — isLoopback answers false for loopback spellings the connection resolves 🟢
 

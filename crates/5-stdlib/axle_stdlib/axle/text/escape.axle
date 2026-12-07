@@ -301,18 +301,52 @@ fn shellQuotePosix(s : string) : string {
 
 /**
  * `cmd.exe` quoting: wrap in double quotes and double each inner `"`.
- * The conservative form (no special handling of `\`-runs) — enough for
- * the common case of arguments without embedded backslash sequences.
+ *
+ * What cannot be carried is refused rather than guessed at, because a
+ * different command than the one written is the failure this exists to
+ * prevent (the process launcher's own encoder refuses the same bytes):
+ *
+ * - `%`: `%VAR%` expands inside quotes as well, and no spelling carries a
+ *   literal percent through;
+ * - CR and LF: they end the command line instead of sitting in it;
+ * - a `\` directly before a `"` inside the argument: the C runtime reads
+ *   such a run by a different rule than `cmd.exe`, so no single spelling
+ *   holds for both.
+ *
+ * A run of `\` at the very end is doubled, so it cannot escape the closing
+ * quote.
  *
  * @param s   argument to quote for `cmd.exe`
+ * @throws IllegalArgumentException   on a `%`, a CR, an LF, or a `\` that
+ *                                    directly precedes a `"`
  */
-fn shellQuoteWindows(s : string) : string {
+fn shellQuoteWindows(s : string) : string ! IllegalArgumentException {
     let DOUBLE_QUOTE_CHAR : i32 = 34; // '"'
+    let BACKSLASH_CHAR : i32 = 92;    // '\'
+    let PERCENT_CHAR : i32 = 37;      // '%'
+    let CR_CHAR : i32 = 13;           // '\r'
+    let LF_CHAR : i32 = 10;           // '\n'
 
     let srcLen : i64 = s.byteLength;
 
-    // Worst case is every byte being `"` → `""` (2 bytes), plus the two
-    // wrapping quotes.
+    var trailingBackslashes : i64 = 0;
+    for (pos of (0 as i64)..srcLen) {
+        let byte : i32 = s.byteAt(pos) & 0xFF;
+        if (byte == PERCENT_CHAR || byte == CR_CHAR || byte == LF_CHAR) {
+            throw IllegalArgumentException("shellQuoteWindows: a '%', CR or LF cannot be carried through cmd.exe");
+        }
+        if (byte == DOUBLE_QUOTE_CHAR && trailingBackslashes > 0) {
+            throw IllegalArgumentException("shellQuoteWindows: a backslash before a quote has no single spelling");
+        }
+        if (byte == BACKSLASH_CHAR) {
+            trailingBackslashes = trailingBackslashes + 1;
+        } else {
+            trailingBackslashes = 0;
+        }
+    }
+
+    // Worst case is every byte being `"` → `""` or `\` → `\` (2 bytes), plus
+    // the two wrapping quotes.
     var bufferStore : i8[] = new i8[srcLen * 2 + 2];
     let buffer : ptr<i8> = bufferPtr(bufferStore);
 
@@ -327,6 +361,11 @@ fn shellQuoteWindows(s : string) : string {
             bufferStore[outLen] = byte as i8;
             outLen = outLen + 1;
         }
+    }
+    // The run of backslashes against the closing quote is doubled.
+    for (extra of (0 as i64)..trailingBackslashes) {
+        bufferStore[outLen] = BACKSLASH_CHAR as i8;
+        outLen = outLen + 1;
     }
     bufferStore[outLen] = DOUBLE_QUOTE_CHAR as i8;
     outLen = outLen + 1; // closing "

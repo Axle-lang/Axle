@@ -211,12 +211,12 @@ axle/
     target.axle                               43
   system/                                    117  (1 fichiers)
     log.axle                                 117
-  text/                                     5637  (12 fichiers)
+  text/                                     5676  (12 fichiers)
     boxing.axle                              692
     checksum.axle                             99
     csv.axle                                 247
     encoding.axle                            362
-    escape.axle                              376
+    escape.axle                              415
     hashing.axle                             305
     json.axle                                904
     regex.axle                               169

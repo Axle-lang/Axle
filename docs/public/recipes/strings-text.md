@@ -606,7 +606,7 @@ function produces text that is safe in exactly that context and no other:
 | `htmlAttrEscape(s)` | a quoted HTML attribute value |
 | `htmlUnescape(s)` | reverses HTML escapes |
 | `shellQuotePosix(s)` | one argument for a POSIX shell |
-| `shellQuoteWindows(s)` | one argument for a Windows command line |
+| `shellQuoteWindows(s)` | one argument for a Windows command line; throws `IllegalArgumentException` on a `%`, a line break, or a backslash before a quote |
 | `sqlEscapeLiteral(s)` | a string literal inside an SQL statement |
 
 > **Attention**

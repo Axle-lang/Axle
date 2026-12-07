@@ -252,7 +252,10 @@ Context escapers. `sqlEscapeLiteral` is not a substitute for a prepared statemen
 | `htmlEscape(s)` / `htmlAttrEscape(s)` / `htmlUnescape(s)` | `(string) : string` |
 
 `htmlUnescape` leaves a numeric reference to NUL (`&#0;`) as written: a string never carries a NUL.
-| `shellQuotePosix(s)` / `shellQuoteWindows(s)` | `(string) : string` |
+
+`shellQuoteWindows` refuses what `cmd.exe` cannot be given as text — `%`, CR, LF, and a backslash directly before a quote — as the subprocess encoder does, and doubles a trailing run of backslashes so it cannot escape the closing quote.
+| `shellQuotePosix(s)` | `(string) : string` | |
+| `shellQuoteWindows(s)` | `(string) : string` | `IllegalArgumentException` |
 | `sqlEscapeLiteral(s)` | `(string) : string` |
 
 ## `std/text/uuid`

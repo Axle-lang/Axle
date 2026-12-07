@@ -21,6 +21,7 @@ under **Breaking**.
 
 ### Breaking
 
+- **`shellQuoteWindows` throws `IllegalArgumentException`** on a `%`, a CR or LF, or a backslash directly before a quote, instead of returning a line `cmd.exe` would read as something else; a trailing run of backslashes is doubled. A caller wraps the call in `try`/`catch`, or passes the arguments through `ProcessBuilder`.
 - **`std::ffi::runtime` is split by theme.** The grab-bag module becomes five: `std::ffi::panic` (`panicMsg`), `std::ffi::path` (`pathKind`, `pathMtimeMs`, `pathMkdir`, `pathMkdirs`, `pathRemoveRecursive`, `getCwd`, `setCwd`, `getExePath`, the `PATH_*` and `CWD_MOVED` constants), `std::ffi::file` (`fileOpen`, the `OPEN_*` codes), `std::ffi::env` (`envGet`, `envIsSet`, `envSet`, `envUnset`, the `ENV_*` constants) and `std::ffi::args` (`argCount`, `argAtInto`, the `ARG_*` constants). Names and signatures are unchanged: move each `use std::ffi::runtime::name;` to the module that now holds `name`. The libc bindings keep their paths, and `use std::ffi::libc::libc_malloc;` names the group without the `mem` segment.
 
 ### Changed
