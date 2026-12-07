@@ -11,6 +11,10 @@
 #    a `run:` script. The expression is substituted into the script text
 #    before bash reads it, so a branch name carrying `$(...)` runs. The value
 #    goes through `env:` and the script reads the variable.
+# 3. A `run:` script never fetches a package at run time (`npx`, `pnpm dlx`,
+#    `yarn dlx`). Such a package is outside the lockfile, so a republished
+#    version runs with whatever credentials the step holds; a tool is a
+#    dependency in `package.json` and runs through `pnpm exec`.
 #
 # Scanned: `.github/workflows/*.yml`. Not scanned: this suite's own fixtures.
 set -euo pipefail
@@ -43,6 +47,9 @@ for f in "${files[@]}"; do
       inline_run = (line ~ /^[ ]*(- )?run:[ ]*[^|> ]/)
       if ((in_run || inline_run) && line ~ /\$\{\{[ ]*github\.(ref_name|head_ref)[ ]*\}\}/) {
         printf "%s:%d: `${{ github.ref_name }}` / `${{ github.head_ref }}` inside a run script; pass it through env:\n", FILENAME, NR
+      }
+      if ((in_run || inline_run) && line ~ /(^|[^[:alnum:]_.-])(npx|(pnpm|yarn)[ ]+dlx)([^[:alnum:]_-]|$)/) {
+        printf "%s:%d: a package fetched at run time (npx / dlx); declare it in package.json and run it with pnpm exec\n", FILENAME, NR
       }
     }
   ' "$f")

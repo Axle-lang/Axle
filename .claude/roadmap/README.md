@@ -659,7 +659,6 @@ The table below says where each id lives today. It is the only place to update w
 | `§1089` | No Cargo.lock is committed and no workflow builds with --locked | [`tooling.md`](tooling.md) |
 | `§1090` | Third-party GitHub Actions are pinned by a movable tag, release path included | [`tooling.md`](tooling.md) |
 | `§1091` | A pushed release tag still starts a signed release with no protected environment | [`tooling.md`](tooling.md) |
-| `§1092` | The Cloudflare token reaches a wrangler@3 downloaded at run time | [`tooling.md`](tooling.md) |
 | `§1093` | Release artifacts carry unsigned checksums, no provenance, and a missing GPG key only warns | [`tooling.md`](tooling.md) |
 | `§1095` | Build tools and base images are downloaded without an integrity check | [`tooling.md`](tooling.md) |
 | `§1098` | web/pnpm-lock.yaml carries dependency advisories and CI never audits it | [`tooling.md`](tooling.md) |

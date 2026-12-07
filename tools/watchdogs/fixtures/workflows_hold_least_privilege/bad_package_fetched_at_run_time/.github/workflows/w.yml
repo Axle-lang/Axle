@@ -1,0 +1,10 @@
+name: w
+on: push
+permissions:
+  contents: read
+jobs:
+  j:
+    runs-on: ubuntu-latest
+    steps:
+      - name: s
+        run: pnpm dlx wrangler@3 pages deploy build
