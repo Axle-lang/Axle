@@ -1,0 +1,97 @@
+name: Performance, refactor, tooling or docs
+description: Work with no wrong behaviour to report, such as a missed optimisation, duplicated logic, a gap in a tool, a page that no longer matches the code.
+labels: ["needs-triage"]
+body:
+  - type: dropdown
+    id: kind
+    attributes:
+      label: Kind
+      options:
+        - Performance (a slowdown, a missed optimisation, a size or build-time cost)
+        - Refactor (debt, duplication, a fact derived twice)
+        - Tooling (CLI, language server, editors, CI, tests, benchmarks)
+        - Docs (a page that disagrees with the code, or is missing)
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - parser (lexer, parser, AST)
+        - sema (HIR, passes, checks)
+        - memory (tiers, ownership, release)
+        - codegen (LLVM, linking)
+        - runtime
+        - stdlib
+        - concurrency (tasks, async, threads)
+        - exceptions
+        - simd
+        - ffi
+        - lsp
+        - cli (axle binary, manifest, projects)
+        - fmt
+        - editors
+        - mcp
+        - docs
+        - web
+        - ci
+        - wasm
+        - other
+    validations:
+      required: true
+  - type: textarea
+    id: observation
+    attributes:
+      label: What you observed
+      description: What you saw and where. For performance, the program, the command and the numbers (`axle bench`, `--emit=llvm`, `--emit=decisions`, `--emit=checks`), with the machine and the optimisation level. For a refactor, the sites that repeat the same thing, listed.
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: What is missing or wrong underneath
+      description: The missing fact and which pass could establish it, the duplicated rule and where each copy lives, the page and the line that is out of date. This is the part a reader cannot recover from the symptom.
+    validations:
+      required: true
+  - type: textarea
+    id: cost
+    attributes:
+      label: What it costs today
+      description: Time, size, memory, maintenance, or the bug it invites. Who pays it and when.
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What you would change
+      description: The files and functions, in the order you would touch them, and the choice you are unsure about with what each option costs.
+  - type: textarea
+    id: proof
+    attributes:
+      label: How to tell it worked
+      description: The measurement before and after, the test or sample that fails without the change, the gate that would hold it.
+  - type: textarea
+    id: unverified
+    attributes:
+      label: What is not verified
+  - type: textarea
+    id: depends
+    attributes:
+      label: What blocks it, or has to come first
+      description: Include the pages to read first and the related issues.
+  - type: dropdown
+    id: size
+    attributes:
+      label: Rough size
+      options:
+        - S (one place, a few lines)
+        - M (one area, several files)
+        - L (several areas, a design step first)
+        - Not sure
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before sending
+      options:
+        - label: I looked for an existing issue about this.
+        - label: I read the page of `docs/` that covers the area, and it does not already answer.
+        - label: I reproduced it on a recent `main`, not only on a release.

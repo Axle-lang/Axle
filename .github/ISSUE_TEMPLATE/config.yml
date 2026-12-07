@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Question about the language or the tools
+    url: https://doc.axle-lang.dev/guide
+    about: The guide and the language tour answer most of them. Open an issue only for something that is wrong or missing.
+  - name: Security vulnerability
+    url: https://github.com/Axle-lang/Axle/security/policy
+    about: Do not open a public issue. Follow SECURITY.md.

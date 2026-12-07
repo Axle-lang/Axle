@@ -1,0 +1,46 @@
+# The label set of the repository. One family per prefix, one colour per family,
+# so a filter reads at a glance. Applied by `gh label create --force`.
+- { name: "type: bug",       color: "d73a4a", description: "Wrong behaviour: crash, miscompile, leak, lying diagnostic" }
+- { name: "type: feature",   color: "0e8a16", description: "A capability the language, library or tools lack" }
+- { name: "type: perf",      color: "fbca04", description: "Throughput, size or build time; a missed optimisation" }
+- { name: "type: refactor",  color: "5319e7", description: "Debt with no change in behaviour" }
+- { name: "type: tooling",   color: "1d76db", description: "CLI, language server, editors, CI, tests, benchmarks" }
+- { name: "type: docs",      color: "0075ca", description: "A page that is missing or disagrees with the code" }
+
+- { name: "impact: miscompile",       color: "b60205", description: "The program runs and computes the wrong thing" }
+- { name: "impact: crash",            color: "b60205", description: "The compiled program or the compiler aborts or hangs" }
+- { name: "impact: memory",           color: "b60205", description: "Leak, double free or use after free" }
+- { name: "impact: diagnostic",       color: "b60205", description: "A wrong, missing or misleading diagnostic" }
+- { name: "impact: accepts-invalid",  color: "b60205", description: "A program is accepted that should be refused" }
+- { name: "impact: rejects-valid",    color: "b60205", description: "A valid program is refused" }
+
+- { name: "area: parser",      color: "c5def5", description: "Lexer, parser, AST" }
+- { name: "area: sema",        color: "c5def5", description: "HIR, passes, checks, analyses" }
+- { name: "area: memory",      color: "c5def5", description: "Tiers, ownership, escape, release" }
+- { name: "area: codegen",     color: "c5def5", description: "HIR to LLVM IR, linking" }
+- { name: "area: runtime",     color: "c5def5", description: "The native runtime archives" }
+- { name: "area: stdlib",      color: "c5def5", description: "The standard library and its native half" }
+- { name: "area: concurrency", color: "c5def5", description: "Tasks, async, threads, the reactor" }
+- { name: "area: exceptions",  color: "c5def5", description: "try, catch, finally, effect sets" }
+- { name: "area: simd",        color: "c5def5", description: "Vector types, builtins, auto-vectorisation" }
+- { name: "area: ffi",         color: "c5def5", description: "extern C in both directions, linking native code" }
+- { name: "area: lsp",         color: "c5def5", description: "The language server" }
+- { name: "area: cli",         color: "c5def5", description: "The axle binary, the manifest, projects" }
+- { name: "area: fmt",         color: "c5def5", description: "The formatter" }
+- { name: "area: editors",     color: "c5def5", description: "VS Code and JetBrains extensions" }
+- { name: "area: mcp",         color: "c5def5", description: "The MCP server" }
+- { name: "area: wasm",        color: "c5def5", description: "A WebAssembly target" }
+- { name: "area: docs",        color: "c5def5", description: "The documentation trees" }
+- { name: "area: web",         color: "c5def5", description: "The websites" }
+- { name: "area: ci",          color: "c5def5", description: "Workflows, watchdogs, release" }
+
+- { name: "size: S", color: "bfdadc", description: "One place, a few lines" }
+- { name: "size: M", color: "bfdadc", description: "One area, several files" }
+- { name: "size: L", color: "bfdadc", description: "Several areas, a design step first" }
+
+- { name: "needs-triage",   color: "ededed", description: "Not yet sorted" }
+- { name: "needs-repro",    color: "f9d0c4", description: "No program yet that shows it" }
+- { name: "design-needed",  color: "d4c5f9", description: "A choice has to be made before any code" }
+- { name: "blocked",        color: "000000", description: "Waits on another issue or a missing prerequisite" }
+- { name: "good first issue", color: "7057ff", description: "Small and self-contained" }
+- { name: "help wanted",      color: "008672", description: "Open to a contributor" }

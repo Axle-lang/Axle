@@ -1,0 +1,120 @@
+name: Feature
+description: Something the language, the standard library or a tool cannot do, or does in a way that gets in the way.
+labels: ["type: feature", "needs-triage"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What you cannot do today
+      description: Start from a concrete case, with the code you would like to write, or the code you have to write instead. A paragraph and an example, not a wish.
+      placeholder: |
+        Giving a parameter a default means writing a second overload that forwards to the first.
+
+        ```rs
+        fn open(path : string) : File { return open(path, FileOpenMode::READ); }
+        ```
+    validations:
+      required: true
+  - type: textarea
+    id: motivation
+    attributes:
+      label: Where it came from
+      description: The program, benchmark or review that ran into it, with a link or a path. A real case says how much it matters.
+  - type: textarea
+    id: missing
+    attributes:
+      label: What is missing
+      description: The gap, in the terms of the pipeline if you can (lexer, parser, sema, codegen, runtime, stdlib), and what the user sees at each point today (a diagnostic, a silent behaviour).
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - parser (lexer, parser, AST)
+        - sema (HIR, passes, checks)
+        - memory (tiers, ownership, release)
+        - codegen (LLVM, linking)
+        - runtime
+        - stdlib
+        - concurrency (tasks, async, threads)
+        - exceptions
+        - simd
+        - ffi
+        - lsp
+        - cli (axle binary, manifest, projects)
+        - fmt
+        - editors
+        - mcp
+        - docs
+        - web
+        - ci
+        - wasm
+        - other
+    validations:
+      required: true
+  - type: textarea
+    id: change
+    attributes:
+      label: What would have to change or be added
+      description: Per area, with the files you expect to be involved. If it needs a new fact stamped by sema, a new HIR node, a runtime symbol or a stdlib method, say so. Syntax is never added without an agreement, so propose, do not assume.
+      placeholder: |
+        - parser: `crates/1-frontend/axle_parser/...`
+        - sema: a pass that stamps ...
+        - codegen: reads the stamp in ...
+        - docs: `docs/public/language/...`, `docs/internal/...`
+  - type: textarea
+    id: choices
+    attributes:
+      label: Choices to make
+      description: Each open question with the options and what each costs. This is the most useful part of the issue, so keep it honest and do not hide a trade-off.
+      placeholder: |
+        1. Evaluate the default at the call site or at the declaration?
+           - call site: ...
+           - declaration: ...
+  - type: dropdown
+    id: breaking
+    attributes:
+      label: Does it break existing programs
+      options:
+        - No
+        - Yes, with a migration (describe it above)
+        - Not sure
+  - type: textarea
+    id: blocks
+    attributes:
+      label: What blocks it, or has to come first
+      description: A missing prerequisite, another issue, a measurement that would settle whether to build it.
+  - type: textarea
+    id: interactions
+    attributes:
+      label: What it touches
+      description: "The interactions worth checking, such as ownership and moves, exceptions, async, generics, the memory tiers, the formatter and the language server."
+  - type: textarea
+    id: unverified
+    attributes:
+      label: What is not verified
+      description: What you believe about the current behaviour but did not run.
+  - type: textarea
+    id: tests
+    attributes:
+      label: How we would know it works
+      description: The samples (`tests/samples/compile_pass`, `compile_fail`), the diagnostics it adds or changes, the docs pages and the CHANGELOG entry it needs.
+  - type: dropdown
+    id: size
+    attributes:
+      label: Rough size
+      options:
+        - S (one place, a few lines)
+        - M (one area, several files)
+        - L (several areas, a design step first)
+        - Not sure
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before sending
+      options:
+        - label: I looked for an existing issue about this.
+        - label: I read the page of `docs/` that covers the area, and it does not already answer.
+        - label: I reproduced it on a recent `main`, not only on a release.

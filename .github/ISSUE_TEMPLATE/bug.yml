@@ -1,0 +1,123 @@
+name: Bug
+description: The compiler, the runtime, the standard library or a tool does something wrong.
+labels: ["type: bug", "needs-triage"]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: What goes wrong
+      description: One short paragraph, said plainly. A crash, a wrong result, a leak, a diagnostic that lies, a program that is accepted and should not be.
+      placeholder: "Reassigning a field that a struct literal copied from never releases the old array, so a loop that grows it keeps every previous buffer."
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Smallest program that shows it
+      description: Source, the exact command, and what you look at (exit code, `--alloc-stats`, an `--emit` dump). Cut it down until removing any line makes the problem go away.
+      placeholder: |
+        ```rs
+        fn main() : i32 { ... }
+        ```
+
+        ```bash
+        axle build prog.axle -O 0 --alloc-stats -o prog && ./prog
+        ```
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected, and what you got
+      description: Both, side by side. Paste the real output, and the text of a diagnostic.
+    validations:
+      required: true
+  - type: dropdown
+    id: impact
+    attributes:
+      label: What kind of failure
+      options:
+        - Miscompile (the program runs and computes the wrong thing)
+        - Crash or hang in the compiled program
+        - Memory (leak, double free, use after free)
+        - Compiler panic or internal error
+        - Wrong, missing or misleading diagnostic
+        - Accepted when it should be refused
+        - Refused when it should be accepted
+        - Other
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - parser (lexer, parser, AST)
+        - sema (HIR, passes, checks)
+        - memory (tiers, ownership, release)
+        - codegen (LLVM, linking)
+        - runtime
+        - stdlib
+        - concurrency (tasks, async, threads)
+        - exceptions
+        - simd
+        - ffi
+        - lsp
+        - cli (axle binary, manifest, projects)
+        - fmt
+        - editors
+        - mcp
+        - docs
+        - web
+        - ci
+        - wasm
+        - other
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: Where it does and does not happen
+      description: Which `-O` levels, which platforms and targets, whether `axle check --deep` sees it, whether a small change to the program makes it go away. Many defects only show at `-O 0` or on one path.
+  - type: textarea
+    id: cause
+    attributes:
+      label: What you know about the cause
+      description: Which stage is at fault (`--emit=hir`, `--emit=llvm`, `--emit=decisions` help to say), the pass or function you suspect, a path and a line. Say "unknown" when it is, and what you already ruled out.
+      placeholder: "The release flag is only set for a `let` of a bare allocation; a call result that aliases an argument goes through `bindings/drop_flags` ..."
+  - type: textarea
+    id: unverified
+    attributes:
+      label: What is not verified
+      description: What you suspect but did not confirm. Keeping it apart stops a guess from reading as a fact.
+  - type: textarea
+    id: impact_users
+    attributes:
+      label: Who it hits, and the workaround
+      description: What kind of program runs into it, how often, and how to avoid it today.
+  - type: textarea
+    id: fix
+    attributes:
+      label: What a fix would touch
+      description: The files and the fact that has to change, and the test or sample that goes red without the fix (`tests/samples/...`, a unit test, an invariant). A fix that has several shapes is worth listing, with what each costs.
+  - type: textarea
+    id: docs
+    attributes:
+      label: Pages to read first, and related issues
+      description: The `docs/internal/` page for the area, and any issue this depends on or resembles.
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: Output of `axle --version`, the commit if you built from source, release or debug build of the compiler, the LLVM version, the OS, the optimisation level, the target if you cross-compile. Line numbers you cite are only good for that commit.
+      render: text
+    validations:
+      required: true
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before sending
+      options:
+        - label: I looked for an existing issue about this.
+        - label: I read the page of `docs/` that covers the area, and it does not already answer.
+        - label: I reproduced it on a recent `main`, not only on a release.
