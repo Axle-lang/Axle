@@ -37,6 +37,7 @@ under **Breaking**.
 
 ### Fixed
 
+- `std/log` writes a control character of a message as an escape (`\n`, `\r`, `\xNN`) and doubles a backslash, so a logged string can no longer forge extra log lines.
 - A void call used as a `return` value in a value function, an array index, a `new T[n]` count, a dereference or a negation operand is refused with a diagnostic instead of failing in code generation; `let x : f32 | null = 1.5` compiles; `-128 / -1` on `i8` reports one diagnostic.
 - Hovering a keyword such as `unsafe` no longer describes a compiler-generated local; a binding answers only when the cursor is on its own name.
 - `FileOutputStream` refuses `FileOpenMode::READ` instead of silently dropping every write; `write`, `flush` and `close` (also on `BufferedWriter` and `PrintWriter`) raise `IOException` when the bytes did not reach the file, `FileInputStream.skip` answers the bytes really skipped, and `Path.copy` refuses a source that cannot seek instead of writing an empty file.

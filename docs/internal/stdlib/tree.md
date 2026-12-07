@@ -209,8 +209,8 @@ axle/
     sys.axle                                 205
     sysinfo.axle                             219
     target.axle                               43
-  system/                                    112  (1 fichiers)
-    log.axle                                 112
+  system/                                    117  (1 fichiers)
+    log.axle                                 117
   text/                                     5630  (12 fichiers)
     boxing.axle                              692
     checksum.axle                             99
@@ -298,8 +298,8 @@ native/
           encode.rs                          228
           ffi.rs                             193
           handles.rs                         137
-  system/                                    102  (2 fichiers)
-    log.rs                                    96
+  system/                                    129  (2 fichiers)
+    log.rs                                   123
     mod.rs                                     6
   text/                                      882  (5 fichiers)
     json.rs                                   19

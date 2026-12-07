@@ -70,7 +70,6 @@ An entry stays open as long as the blocker described below is not lifted
 | `§1081` | A TLS close without close-notify is read as a normal end of an EOF-delimited HTTP body | 🟢 | stdlib · security review |
 | `§1082` | The HTTP client has no default timeout, and a timeout bounds each read, not the exchange | 🟢 | stdlib · security review |
 | `§1083` | sqlEscapeLiteral doubles quotes but leaves backslash, which closes the literal on MySQL | 🟢 | stdlib · security review |
-| `§1084` | Log lines can be forged: std/log writes the message with its CR and LF unescaped | 🟢 | stdlib · security review |
 | `§1085` | A completed IO future that is cancelled never releases its result | 🟡 | concurrency · security review |
 | `§1086` | The profile dump opens its file following symbolic links | 🟢 | runtime · security review |
 | `§1087` | The offload pool queue is unbounded and cancelling a future leaves its job queued | 🟢 | concurrency · security review |
@@ -2175,17 +2174,6 @@ The function's doc and the stdlib page (`docs/internal/stdlib/text.md`, `std/tex
 
 **Guard**: A test of `sqlEscapeLiteral("a\\'b")` against the chosen contract; red before.
 **Where**: `crates/5-stdlib/axle_stdlib/axle/text/escape.axle`, `docs/internal/stdlib/text.md`
-**Size**: S
-**Source**: security review of the tree at `c5038b5`, read and not run.
-
-### §1084 — Log lines can be forged: std/log writes the message with its CR and LF unescaped 🟢
-
-`emit` in `crates/5-stdlib/axle_stdlib/native/system/log.rs:38` formats `"[{millis}] [{level}] {message}\n"` and writes it once with `eprint_bytes`. The message is inserted as given, so a message containing `\n` produces additional lines, each of which a reader of the log takes as a separate entry with whatever timestamp and level prefix the message spells out.
-
-The single write per call (so two threads cannot interleave inside a line) is intact; the issue is the content of the line.
-
-**Guard**: A native test that `emit(level, "a\nb")` writes one line. `emit` writes to stderr, so the test needs the formatting split out from the write. Red before.
-**Where**: `crates/5-stdlib/axle_stdlib/native/system/log.rs`
 **Size**: S
 **Source**: security review of the tree at `c5038b5`, read and not run.
 

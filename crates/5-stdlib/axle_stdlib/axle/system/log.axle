@@ -10,6 +10,11 @@
  * included, reaches stderr in one write, so two threads logging at
  * the same moment cannot interleave inside a line.
  *
+ * A control character in the message is written as an escape (`\n`,
+ * `\r`, `\t`, `\xNN`) and a backslash is doubled, so a message cannot
+ * start a second record: a log reader that takes a line for an entry sees
+ * one per call, whatever the caller logged.
+ *
  * Filtering : a process-wide minimum level (`setLevel(L)`) gates
  * emission. Default is `INFO`. A call below the threshold is dropped
  * before the logger formats it; the caller's own argument is still built,
