@@ -26,6 +26,7 @@ An entry stays open as long as the blocker described below is not lifted
 | `§526` | Reassigning a `mut` parameter does not have the same effect for a class and for a struct | 🟢 | sema · parameters |
 | `§527` | A `for … of` variable or a `try` resource cannot be written | 🟢 | sema · loops / try |
 | `§108` | A handle whose index comes out as `i64` keeps its register slot | 🟢 | sema · drop_insertion / stdlib net |
+| `§1103` | A redirect's absolute Location is read after the response that owned it is released | 🟠 | stdlib · net, ownership |
 | `§0.0` | `AsyncDropKind::of_value` returns `None` for an array: result discarded without release | 🟢 | sema · launch_result / async_drop |
 | `§174` | Four `Thread` results remain leaked by choice (tuple, alias, trait slot, `async fn`) | 🟡 | sema · launch_result |
 | `§340` | Two generic classes that are named after their parameter are refused | 🟢 | sema · instantiation |
@@ -64,7 +65,6 @@ An entry stays open as long as the blocker described below is not lifted
 | `§1019` | A module or directory named `f32` cannot appear in a `use` path | 🟢 | front-end · parser (same family as §281) |
 | `§1020` | Two owned fields of a class cannot be swapped (E0765) | 🟢 | sema · ownership |
 | `§1079` | isLoopback answers false for loopback spellings the connection resolves | 🟢 | stdlib · security review |
-| `§1080` | HTTP redirects strip only three headers across origins and replay the body on 307 and 308 | 🟢 | stdlib · security review |
 | `§1081` | A TLS close without close-notify is read as a normal end of an EOF-delimited HTTP body | 🟢 | stdlib · security review |
 | `§1082` | The HTTP client has no default timeout, and a timeout bounds each read, not the exchange | 🟢 | stdlib · security review |
 | `§1085` | A completed IO future that is cancelled never releases its result | 🟡 | concurrency · security review |
@@ -2095,19 +2095,6 @@ fn main() : i32 { try { } catch e : Shared<E> { } return 0; }   // compiles
 **Size**: S
 **Source**: security review of the tree at `c5038b5`, read and not run.
 
-### §1080 — HTTP redirects strip only three headers across origins and replay the body on 307 and 308 🟢
-
-`runExchange` (`crates/5-stdlib/axle_stdlib/axle/net/httpcall.axle:292`) follows 301, 302, 303, 307 and 308. When the next URL is not the same origin it calls `withoutCredentials` (line 429), which removes only `Authorization`, `Cookie` and `Proxy-Authorization` (`isCredentialHeader`, line 446). Every other header the caller set, including custom authentication headers such as `X-Api-Key`, goes to the new host.
-
-For 301/302/303 the body is dropped and the method becomes GET; for 307 and 308 the code keeps both (`httpcall.axle:330-333` and the doc at line 287), so a request body is re-sent to the new origin as well.
-
-The scheme is not in the redirect refusal: `sameOrigin` makes a switch from `https` to `http` count as a cross-origin hop, which strips the three headers, but the redirect is still followed in clear text (`httpcall.axle:326-329`).
-
-**Guard**: A loopback test with two servers: a request carrying `X-Api-Key` and a body, answered by a 307 to the second origin; the second server sees neither. Red before.
-**Where**: `crates/5-stdlib/axle_stdlib/axle/net/httpcall.axle`
-**Size**: M
-**Source**: security review of the tree at `c5038b5`, read and not run.
-
 ### §1081 — A TLS close without close-notify is read as a normal end of an EOF-delimited HTTP body 🟢
 
 `TlsStream::read` (`crates/5-stdlib/axle_tls/src/stream.rs:108`) maps the `UnexpectedEof` that rustls raises for a peer that closed without a close-notify alert to `Ok(0)`, the same answer as a clean end of stream. The doc on the function states that this is deliberate: "HTTP/1.1 framing by EOF depends on reading that case, and most servers on the web close that way".
@@ -2155,3 +2142,13 @@ Same queue as §139, a different symptom: here the queue grows.
 **Where**: `crates/4-runtime/axle_runtime/src/concurrency/coro/offload/pool.rs`
 **Size**: M
 **Source**: security review of the tree at `c5038b5`, read and not run.
+
+### §1103 — A redirect's absolute Location is read after the response that owned it is released 🟠
+
+`runExchange` (`crates/5-stdlib/axle_stdlib/axle/net/httpcall.axle`) takes `response.header("Location")`, resolves it, and stores the answer in `url` for the next hop while `response` is released at the end of the iteration. For a relative reference `resolveLocation` builds a new string; for an absolute one it returned its argument, a view into the released response, so the next `exchange` read freed memory (`unsupported URL scheme: AxleString`, or a crash). The loop now copies the absolute case, which closes this site; the mechanism is general: a borrowed getter result that survives its owner is not refused anywhere in sema.
+
+**Repro**: `HttpClient().get` against a server that answers `302` with `Location: http://127.0.0.1:<other port>/x`, built without the copy in `resolveLocation`.
+**Guard**: a sema check that a value derived from a `string` getter of a local is not stored in an outer-scope local that outlives that local; `http_loopback_redirect_policy` holds the site.
+**Where**: `crates/5-stdlib/axle_stdlib/axle/net/httpcall.axle`, `crates/2-sema/axle_sema/src/hir_checks/`
+**Size**: M
+**Source**: found while testing the cross-origin redirect change.

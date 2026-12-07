@@ -515,9 +515,9 @@ other.
 **`https://` works**, over `axle_tls` — rustls with the `ring` provider and
 the compiled-in `webpki-roots` trust anchors. The same roots on every
 platform, deliberately: a program that connects on one host connects on
-all of them. A redirect may cross schemes in either direction, which is
-the ordinary shape of the web and the reason the client is one class
-rather than two.
+all of them. A redirect may go from `http` to `https`, the ordinary shape of
+the web and the reason the client is one class rather than two; one from
+`https` to `http` is refused, since it would send the request in clear text.
 
 The transport is a `Wire`: two scalars, a handle and whether it is
 secure, owning nothing. The connection's lifetime stays where it was
@@ -551,7 +551,13 @@ it is hexadecimal. A response is read by `Content-Length`, by
 `maxRedirects()`, and a 301, 302 or 303 answering anything but a `HEAD` drops
 the body and becomes a `GET` — mandatory for 303, and what deployed clients
 have always done for the other two. A 307 or 308 keeps both the method and the
-body.
+body on the same origin.
+
+A hop to **another origin** forwards only `Accept`, `Accept-Charset`,
+`Accept-Encoding`, `Accept-Language` and `User-Agent`: an allow-list, because a
+deny-list of credential names misses every header a caller invented
+(`X-Api-Key`). A 307 or 308 that would replay a body to another origin is not
+followed; its response is returned.
 
 A `1xx` is **not** an answer. RFC 9110 has the client discard an interim
 response and read the next head, and `103 Early Hints` is sent unsolicited

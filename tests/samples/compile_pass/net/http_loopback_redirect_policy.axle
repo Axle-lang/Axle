@@ -1,0 +1,175 @@
+// EXPECTED_EXIT: 0
+// ALLOC_UNBALANCED: the http client leaves buffers unreleased
+// What a redirect carries, over a real loopback exchange. The same origin
+// follows a 302 by rewriting the POST to a GET and dropping the body (RFC
+// 9110). Another origin (another port) gets only the headers that name the
+// client, never one the caller invented to authenticate, and never a body: a
+// 307 over a POST is not followed at all. Each second server echoes the head
+// it received, so a client that kept the POST or forwarded `X-Api-Key` fails
+// on content rather than by sending something nobody asked for.
+//
+// exit codes:
+//   1 — the same-origin redirect was not followed to the second path
+//   2 — the method was not rewritten to GET, or the body survived
+//   3 — the cross-origin hop did not arrive
+//   4 — a caller-defined credential header crossed the origin
+//   5 — a header that names the client did not cross
+//   6 — a 307 over a body was followed to another origin
+//   7 — an IOException escaped
+//   8 — a server worker failed
+
+use std::net::{HttpClient, HttpResponse, ServerSocket, Socket};
+use std::net::{SocketInputStream, SocketOutputStream};
+use std::ffi::libc::strByteLen;
+use std::text::bytesToString;
+
+/**
+ * Consume the whole request — head and body — before answering.
+ *
+ * Replying to the head alone races the client's second write: the server
+ * would close while the body was still in flight, and the client would
+ * see a reset instead of the redirect. The deadline is what ends the
+ * drain, since the client sends no more and does not close.
+ */
+fn drainRequest(peer : Socket, inp : SocketInputStream) : void ! IOException {
+    peer.setTimeoutMillis(200);
+    let buf : i8[] = new i8[4096];
+    var more : bool = true;
+    while (more) {
+        try {
+            let got : i64 = inp.readBytes(buf, 0, 4096);
+            if (got <= 0) { more = false; }
+        } catch e : IOException {
+            more = false;
+        }
+    }
+    peer.setTimeoutMillis(0);
+}
+
+/** The request head the client sent, up to the blank line that ends it. */
+fn readHead(peer : Socket, inp : SocketInputStream) : string ! IOException {
+    peer.setTimeoutMillis(1000);
+    let buf : i8[] = new i8[4096];
+    var used : i64 = 0;
+    var end : i64 = -1;
+    while (end < 0 && used < 4000) {
+        let got : i64 = inp.readBytes(buf, used, 4000 - used);
+        if (got <= 0) { break; }
+        used = used + got;
+        var j : i64 = 0;
+        while (j + 3 < used) {
+            if (buf[j] == 13 && buf[j + 1] == 10 && buf[j + 2] == 13 && buf[j + 3] == 10) {
+                end = j;
+                break;
+            }
+            j = j + 1;
+        }
+    }
+    if (end < 0) { return ""; }
+    return bytesToString(buf, end);
+}
+
+/** Answer the first request with `status`, naming `location`, then close. */
+fn redirectTo(srv : ServerSocket, status : string, location : string) : i32 ! IOException {
+    let a : Socket = srv.accept();
+    let ai : SocketInputStream = a.getInputStream();
+    let ao : SocketOutputStream = a.getOutputStream();
+    drainRequest(a, ai);
+    ao.writeString("HTTP/1.1 " + status + "\r\nLocation: " + location + "\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+    ao.flush();
+    ai.close();
+    ao.close();
+    a.close();
+    return 2;
+}
+
+/** Answer one request with its own head as the body. */
+fn echoHead(srv : ServerSocket) : i32 ! IOException {
+    let b : Socket = srv.accept();
+    let bi : SocketInputStream = b.getInputStream();
+    let bo : SocketOutputStream = b.getOutputStream();
+    let head : string = readHead(b, bi);
+    let n : i64 = strByteLen(head);
+    bo.writeString("HTTP/1.1 200 OK\r\nContent-Length: " + n.toString() + "\r\nConnection: close\r\n\r\n");
+    bo.writeString(head);
+    bo.flush();
+    bi.close();
+    bo.close();
+    b.close();
+    return 2;
+}
+
+/** A redirect to `location` on this same server, then the echo. */
+fn redirectThenEcho(srv : ServerSocket, location : string) : i32 ! IOException {
+    redirectTo(srv, "302 Found", location);
+    return echoHead(srv);
+}
+
+fn main() : i32 {
+    try {
+        // Same origin: a 302 turns the POST into a GET and drops its body.
+        let only : ServerSocket = new ServerSocket(0);
+        only.bind();
+        let onlyPort : i32 = only.getLocalPort();
+        let both : Future<i32> = spawn redirectThenEcho(only, "/second");
+        let sameOrigin : string = new HttpClient().post(
+            "http://127.0.0.1:" + onlyPort.toString() + "/first",
+            "this body must not survive the redirect"
+        ).body();
+        let served : i32 = await both;
+        only.close();
+        if (served != 2) { return 8; }
+        if (!sameOrigin.contains("/second")) { return 1; }
+        if (!sameOrigin.startsWith("GET ") || sameOrigin.contains("Content-Length")) { return 2; }
+
+        // Another origin: a GET carrying a caller-defined credential.
+        let first : ServerSocket = new ServerSocket(0);
+        first.bind();
+        let second : ServerSocket = new ServerSocket(0);
+        second.bind();
+        let firstPort : i32 = first.getLocalPort();
+        let secondPort : i32 = second.getLocalPort();
+
+        let redirector : Future<i32> = spawn redirectTo(first, "307 Temporary Redirect", "http://127.0.0.1:" + secondPort.toString() + "/next");
+        let echoer : Future<i32> = spawn echoHead(second);
+
+        let client : HttpClient = new HttpClient()
+            .header("X-Api-Key", "hunter2")
+            .header("Accept", "text/plain");
+        let echoed : string = client.get("http://127.0.0.1:" + firstPort.toString() + "/first").body();
+        let a : i32 = await redirector;
+        let b : i32 = await echoer;
+        first.close();
+        second.close();
+
+        if (a != 2 || b != 2) { return 8; }
+        if (echoed.isEmpty()) { return 3; }
+        let lower : string = echoed.toLowerCase();
+        if (lower.contains("x-api-key") || lower.contains("hunter2")) { return 4; }
+        if (!lower.contains("accept: text/plain")) { return 5; }
+
+        // A 307 over a body is not replayed to another origin: the redirect
+        // itself is the answer, and the second server is never contacted.
+        let third : ServerSocket = new ServerSocket(0);
+        third.bind();
+        let untouched : ServerSocket = new ServerSocket(0);
+        untouched.bind();
+        let thirdPort : i32 = third.getLocalPort();
+        let untouchedPort : i32 = untouched.getLocalPort();
+        let hop : Future<i32> = spawn redirectTo(third, "307 Temporary Redirect", "http://127.0.0.1:" + untouchedPort.toString() + "/never");
+        let answer : HttpResponse = new HttpClient().post(
+            "http://127.0.0.1:" + thirdPort.toString() + "/first",
+            "a body that must stay here"
+        );
+        let hopped : i32 = await hop;
+        third.close();
+        untouched.close();
+        if (hopped != 2) { return 8; }
+        if (answer.status != 307) { return 6; }
+        return 0;
+    } catch e : IOException {
+        return 7;
+    } catch e : IllegalArgumentException {
+        return 7;
+    }
+}
