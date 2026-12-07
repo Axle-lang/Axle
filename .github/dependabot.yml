@@ -1,0 +1,14 @@
+# Moves the commit-SHA pins of every external action by reviewed pull request
+# (check_workflows_pin_actions_by_commit.sh holds the pins themselves).
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directories:
+      - /
+      - /.github/actions/*
+    schedule:
+      interval: weekly
+    groups:
+      github-actions:
+        patterns:
+          - '*'
