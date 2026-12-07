@@ -108,7 +108,6 @@
 | `§1093` | Release artifacts carry unsigned checksums, no provenance, and a missing GPG key only warns | 🟡 | Security and supply chain |
 | `§1095` | Build tools and base images are downloaded without an integrity check | 🟢 | Security and supply chain |
 | `§1098` | web/pnpm-lock.yaml carries dependency advisories and CI never audits it | 🟢 | Security and supply chain |
-| `§1099` | The bincode exemption in deny.toml describes a dependency the tree does not have | 🟢 | Security and supply chain |
 | `§1101` | axle profile writes its dump to a predictable path in the shared temp directory | 🟢 | Security and supply chain |
 | `§1102` | axle toolchain status builds its link probe in a predictable shared temp directory | 🟢 | Security and supply chain |
 
@@ -3268,17 +3267,6 @@ A `pnpm audit` run reported 48 advisories (1 critical, 20 high). It was not re-r
 
 **Guard**: `pnpm audit --prod` exits 0 in CI.
 **Where**: `web/apps/{docs,landing}/package.json`, `web.yml`
-**Size**: S
-**Source**: security review of the tree at `c5038b5`, read and not run.
-
-### §1099 — The bincode exemption in deny.toml describes a dependency the tree does not have 🟢
-
-`deny.toml:23-30` ignores RUSTSEC-2025-0141 with the reason "bincode 1.3.3 ... reaches us only as a transitive dep through tower-lsp ... no migration path". The workspace pins `bincode = { version = "2.0", features = ["serde"] }` (`Cargo.toml:97`), eight crates depend on it directly (`axle_hir`, `axle_sema`, `axle_codegen`, `axle_runtime`, `axle_stdlib`, `axle_cli`, `axle_lsp`), and a local `Cargo.lock` resolves only `bincode 2.0.1`. So the advisory applies to a direct dependency that the project controls, and the exemption's reason is false. The substance of the risk is unchanged (an unmaintained serializer behind `stdlib_meta.bin`), but a reader of `deny.toml` is told it is out of the project's hands.
-
-The migration itself is §22.2.
-
-**Guard**: The exemption's text names the real dependency path; the migration entry closes the exemption.
-**Where**: `deny.toml`
 **Size**: S
 **Source**: security review of the tree at `c5038b5`, read and not run.
 
