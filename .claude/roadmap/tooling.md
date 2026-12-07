@@ -109,7 +109,6 @@
 | `§1094` | GitLab caches are read-write for merge requests and share keys with the release build | 🟢 | Security and supply chain |
 | `§1095` | Build tools and base images are downloaded without an integrity check | 🟢 | Security and supply chain |
 | `§1096` | The GitLab GPG import error path prints key material to the job log | 🟢 | Security and supply chain |
-| `§1097` | bench.yml grants contents write to every job and expands the ref name in the shell | 🟢 | Security and supply chain |
 | `§1098` | web/pnpm-lock.yaml carries dependency advisories and CI never audits it | 🟢 | Security and supply chain |
 | `§1099` | The bincode exemption in deny.toml describes a dependency the tree does not have | 🟢 | Security and supply chain |
 | `§1100` | The landing and docs sites ship no CSP or security headers | 🟢 | Security and supply chain |
@@ -3282,15 +3281,6 @@ Lines: `action.yml:26-28` and `:65`; `Dockerfile:12` and `:90`.
 
 **Guard**: A grep gate on `head .*key` in `.gitlab/ci/package.yml` with a rejecting fixture.
 **Where**: `.gitlab/ci/package.yml`
-**Size**: S
-**Source**: security review of the tree at `c5038b5`, read and not run.
-
-### §1097 — bench.yml grants contents write to every job and expands the ref name in the shell 🟢
-
-`.github/workflows/bench.yml:39-40` sets `permissions: contents: write` for the whole workflow, so `plan`, `build`, `bench` and `publish` all hold a write token; only the final commit step needs it. At `:228-229` the step runs `git pull --rebase origin "${{ github.ref_name }}"` and `git push origin "HEAD:${{ github.ref_name }}"`: the ref name is substituted into the script text before bash runs. The triggers are `workflow_dispatch` and a weekly `schedule` (default branch), so the input is a branch name chosen by someone who can already dispatch the workflow, i.e. with write access; a ref name may contain shell metacharacters such as `$(...)`. The practical gain is small, hence low.
-
-**Guard**: A watchdog that rejects `${{ github.ref_name }}` inside a `run:` block and a top-level `contents: write`.
-**Where**: `.github/workflows/bench.yml`
 **Size**: S
 **Source**: security review of the tree at `c5038b5`, read and not run.
 

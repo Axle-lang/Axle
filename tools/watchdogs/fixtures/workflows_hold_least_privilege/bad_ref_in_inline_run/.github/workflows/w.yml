@@ -1,0 +1,9 @@
+name: w
+on: push
+permissions:
+  contents: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - run: git fetch origin ${{ github.head_ref }}

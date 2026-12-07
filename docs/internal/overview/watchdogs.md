@@ -52,6 +52,7 @@ this list exists so nothing is reachable only by `ls`.
 | `axle_internal_lint` `std-in-runtime-leaf` | the runtime leaf names no `std` OS entry point — one undefined `std` symbol in its object pulls `std`'s whole codegen unit into every compiled program, and no size check sees it, because the floor is all-or-nothing |
 | `check_no_raw_ptr_outside_unsafe.sh` | every `as ptr` in the `.axle` surface sits inside `unsafe` |
 | `check_no_native_keyword.sh` | the C boundary has one spelling, `extern "<abi>"` — never `native fn` |
+| `check_workflows_hold_least_privilege.sh` | no workflow-level `contents: write`, and no `github.ref_name` / `github.head_ref` inside a `run:` script |
 | `axle_doccheck` `stale-inventory` | each area's `tree.md` module inventory is generated from the tree, and says so in line counts (production for a Rust tree, raw for the `.axle` surface) |
 | `check_no_raw_newline_in_string.sh` | no `"…"` literal spans a line break — its content would be the checkout’s, not the author’s |
 | `check_no_split_backtick_in_doc.sh` | no `` `…` `` span in a doc comment spans a line break — a span names a token, and a break inside one means the token was typed instead of named; a ``` fence is the exemption |

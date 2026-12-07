@@ -179,6 +179,15 @@ expect_gate pass check_facade_delegates.sh     "${FIXTURES}/facade_delegates/goo
 # (`crates/7-dev/axle_doccheck/src/checks/inventory.rs`). A generated page has
 # no shell gate of its own.
 
+# check_workflows_hold_least_privilege — a workflow-level `contents: write` is
+# inherited by every job, and a branch name substituted into a `run:` script is
+# executed. The accepted form keeps the write on the publishing job and passes
+# the ref through `env:`.
+expect_gate fail check_workflows_hold_least_privilege.sh "${FIXTURES}/workflows_hold_least_privilege/bad_top_level_write"     "a workflow-level contents: write is rejected"
+expect_gate fail check_workflows_hold_least_privilege.sh "${FIXTURES}/workflows_hold_least_privilege/bad_ref_in_run"           "github.ref_name inside a run block is rejected"
+expect_gate fail check_workflows_hold_least_privilege.sh "${FIXTURES}/workflows_hold_least_privilege/bad_ref_in_inline_run"    "github.head_ref inside an inline run is rejected"
+expect_gate pass check_workflows_hold_least_privilege.sh "${FIXTURES}/workflows_hold_least_privilege/good"                      "a job-level write and a ref passed through env are accepted"
+
 # check_no_native_keyword — the retired spelling of the C boundary. The good
 # fixture also plants the word in prose (the Rust shims still live in
 # `native/`), because a gate that greps the bare word would reject every

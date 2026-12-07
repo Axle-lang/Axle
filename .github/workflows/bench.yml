@@ -37,7 +37,7 @@ env:
   CARGO_INCREMENTAL: 0
 
 permissions:
-  contents: write
+  contents: read
   # The CI image is a private package of this repository.
   packages: read
 
@@ -185,6 +185,9 @@ jobs:
     # A category that failed outright still lets the others be published.
     if: ${{ !cancelled() && needs.bench.result != 'skipped' }}
     runs-on: ubuntu-latest
+    # The only job that pushes: the commit of the refreshed benchmarks.
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
         with:
@@ -215,6 +218,8 @@ jobs:
           pnpm install --frozen-lockfile
           pnpm gen:bench
       - name: Commit the refreshed benchmarks
+        env:
+          BRANCH: ${{ github.ref_name }}
         run: |
           if git diff --quiet -- web/apps/landing/src/lib/data/benchmarks.json; then
             echo 'benchmarks unchanged'
@@ -225,5 +230,5 @@ jobs:
           git add web/apps/landing/src/lib/data/benchmarks.json
           git commit -m 'chore(web): refresh benchmarks from axle bench'
           # main may have moved during the run; rebase onto it and push.
-          git pull --rebase origin "${{ github.ref_name }}"
-          git push origin "HEAD:${{ github.ref_name }}"
+          git pull --rebase origin "$BRANCH"
+          git push origin "HEAD:${BRANCH}"

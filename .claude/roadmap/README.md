@@ -670,7 +670,6 @@ The table below says where each id lives today. It is the only place to update w
 | `§1094` | GitLab caches are read-write for merge requests and share keys with the release build | [`tooling.md`](tooling.md) |
 | `§1095` | Build tools and base images are downloaded without an integrity check | [`tooling.md`](tooling.md) |
 | `§1096` | The GitLab GPG import error path prints key material to the job log | [`tooling.md`](tooling.md) |
-| `§1097` | bench.yml grants contents write to every job and expands the ref name in the shell | [`tooling.md`](tooling.md) |
 | `§1098` | web/pnpm-lock.yaml carries dependency advisories and CI never audits it | [`tooling.md`](tooling.md) |
 | `§1099` | The bincode exemption in deny.toml describes a dependency the tree does not have | [`tooling.md`](tooling.md) |
 | `§1100` | The landing and docs sites ship no CSP or security headers | [`tooling.md`](tooling.md) |
