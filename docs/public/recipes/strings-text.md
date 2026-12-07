@@ -612,8 +612,10 @@ function produces text that is safe in exactly that context and no other:
 > **Attention**
 > Escaping protects one context. Do not reuse an HTML escape inside a shell
 > command, or a shell quote inside SQL. Use the function for the place the
-> text lands. `sqlEscapeLiteral` escapes a literal only: prepared statements
-> remain the way to pass values to a database.
+> text lands. `sqlEscapeLiteral` escapes a literal only, and only for servers
+> where a backslash is an ordinary character (SQLite, PostgreSQL by default,
+> MySQL with `NO_BACKSLASH_ESCAPES`): prepared statements remain the way to
+> pass values to a database.
 
 ## Hashing
 

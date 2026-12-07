@@ -342,6 +342,13 @@ fn shellQuoteWindows(s : string) : string {
  * escapes the literal only; it is NOT a substitute for prepared
  * statements.
  *
+ * Correct for standard-conforming literals, where the backslash is an
+ * ordinary character: SQLite, PostgreSQL by default, and MySQL or MariaDB
+ * with `NO_BACKSLASH_ESCAPES` or `ANSI_QUOTES`. A server that reads a
+ * backslash as an escape (the MySQL and MariaDB default) turns `\'` into
+ * an escaped quote followed by the one that closes the literal, so this is
+ * not safe there: pass the value as a bound parameter.
+ *
  * @param s   string-literal body whose `'` quotes to double
  */
 fn sqlEscapeLiteral(s : string) : string {

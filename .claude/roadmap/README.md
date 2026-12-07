@@ -656,7 +656,6 @@ The table below says where each id lives today. It is the only place to update w
 | `§1080` | HTTP redirects strip only three headers across origins and replay the body on 307 and 308 | [`bugs.md`](bugs.md) |
 | `§1081` | A TLS close without close-notify is read as a normal end of an EOF-delimited HTTP body | [`bugs.md`](bugs.md) |
 | `§1082` | The HTTP client has no default timeout, and a timeout bounds each read, not the exchange | [`bugs.md`](bugs.md) |
-| `§1083` | sqlEscapeLiteral doubles quotes but leaves backslash, which closes the literal on MySQL | [`bugs.md`](bugs.md) |
 | `§1085` | A completed IO future that is cancelled never releases its result | [`bugs.md`](bugs.md) |
 | `§1086` | The profile dump opens its file following symbolic links | [`bugs.md`](bugs.md) |
 | `§1087` | The offload pool queue is unbounded and cancelling a future leaves its job queued | [`bugs.md`](bugs.md) |

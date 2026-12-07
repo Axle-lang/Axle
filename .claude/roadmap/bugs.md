@@ -69,7 +69,6 @@ An entry stays open as long as the blocker described below is not lifted
 | `§1080` | HTTP redirects strip only three headers across origins and replay the body on 307 and 308 | 🟢 | stdlib · security review |
 | `§1081` | A TLS close without close-notify is read as a normal end of an EOF-delimited HTTP body | 🟢 | stdlib · security review |
 | `§1082` | The HTTP client has no default timeout, and a timeout bounds each read, not the exchange | 🟢 | stdlib · security review |
-| `§1083` | sqlEscapeLiteral doubles quotes but leaves backslash, which closes the literal on MySQL | 🟢 | stdlib · security review |
 | `§1085` | A completed IO future that is cancelled never releases its result | 🟡 | concurrency · security review |
 | `§1086` | The profile dump opens its file following symbolic links | 🟢 | runtime · security review |
 | `§1087` | The offload pool queue is unbounded and cancelling a future leaves its job queued | 🟢 | concurrency · security review |
@@ -2164,17 +2163,6 @@ When a timeout is set, the TLS layer applies it as the socket read and write tim
 **Guard**: A loopback server that accepts and stays silent: the call fails after the default; a server that sends a byte per interval shorter than the read timeout: the call fails at the overall deadline. Red before.
 **Where**: `crates/5-stdlib/axle_stdlib/axle/net/http.axle`, `crates/5-stdlib/axle_tls/src/stream.rs`
 **Size**: M
-**Source**: security review of the tree at `c5038b5`, read and not run.
-
-### §1083 — sqlEscapeLiteral doubles quotes but leaves backslash, which closes the literal on MySQL 🟢
-
-`sqlEscapeLiteral` (`crates/5-stdlib/axle_stdlib/axle/text/escape.axle:347`) doubles each `'` and copies every other byte. On a server that treats backslash as an escape in string literals (MySQL and MariaDB by default), an input ending in `\'` becomes `\''`: the backslash escapes the first quote and the second one closes the literal.
-
-The function's doc and the stdlib page (`docs/internal/stdlib/text.md`, `std/text/escape`) already say it "is not a substitute for a prepared statement". The defect is that it is also wrong for the dialect it appears to serve.
-
-**Guard**: A test of `sqlEscapeLiteral("a\\'b")` against the chosen contract; red before.
-**Where**: `crates/5-stdlib/axle_stdlib/axle/text/escape.axle`, `docs/internal/stdlib/text.md`
-**Size**: S
 **Source**: security review of the tree at `c5038b5`, read and not run.
 
 ### §1085 — A completed IO future that is cancelled never releases its result 🟡

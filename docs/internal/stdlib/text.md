@@ -245,7 +245,7 @@ Hex (lowercase, no spaces), base64 standard (`+/`, padded) and base64url (`-_`, 
 
 ## `std/text/escape`
 
-Context escapers. `sqlEscapeLiteral` is not a substitute for a prepared statement.
+Context escapers. `sqlEscapeLiteral` is not a substitute for a prepared statement, and doubles the quote only: it holds for standard-conforming literals (SQLite, PostgreSQL by default, MySQL with `NO_BACKSLASH_ESCAPES`), not for a server that reads a backslash as an escape.
 
 | fn | sig |
 |---|---|
