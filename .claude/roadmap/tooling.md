@@ -101,6 +101,20 @@
 | `§544` | `axle toolchain install` has never been run end to end | 🟠 | CLI, project and build chain |
 | `§545` | No artifact shows the IR of the path pruned by `reach` | 🟡 | Tests, fuzzing and CI |
 | `§634` | The files of `axle_codegen` and its kernel that the wave of tests did not cover | 🟢 | Tests, fuzzing and CI |
+| `§1089` | No Cargo.lock is committed and no workflow builds with --locked | 🟡 | Security and supply chain |
+| `§1090` | Third-party GitHub Actions are pinned by a movable tag, release path included | 🟡 | Security and supply chain |
+| `§1091` | A pushed release tag still starts a signed release with no protected environment | 🟡 | Security and supply chain |
+| `§1092` | The Cloudflare token reaches a wrangler@3 downloaded at run time | 🟡 | Security and supply chain |
+| `§1093` | Release artifacts carry unsigned checksums, no provenance, and a missing GPG key only warns | 🟡 | Security and supply chain |
+| `§1094` | GitLab caches are read-write for merge requests and share keys with the release build | 🟢 | Security and supply chain |
+| `§1095` | Build tools and base images are downloaded without an integrity check | 🟢 | Security and supply chain |
+| `§1096` | The GitLab GPG import error path prints key material to the job log | 🟢 | Security and supply chain |
+| `§1097` | bench.yml grants contents write to every job and expands the ref name in the shell | 🟢 | Security and supply chain |
+| `§1098` | web/pnpm-lock.yaml carries dependency advisories and CI never audits it | 🟢 | Security and supply chain |
+| `§1099` | The bincode exemption in deny.toml describes a dependency the tree does not have | 🟢 | Security and supply chain |
+| `§1100` | The landing and docs sites ship no CSP or security headers | 🟢 | Security and supply chain |
+| `§1101` | axle profile writes its dump to a predictable path in the shared temp directory | 🟢 | Security and supply chain |
+| `§1102` | axle toolchain status builds its link probe in a predictable shared temp directory | 🟢 | Security and supply chain |
 
 ---
 
@@ -3190,3 +3204,143 @@ TO CONFIRM. REPRO: `use std::text::StringBuilder;` then a `main` with `let mut s
 **Where**: `crates/5-stdlib/axle_stdlib/axle/text/text.axle` (`StringBuilder`), `crates/2-sema/axle_sema/src/hir_passes/memory/`.
 **Size**: S
 **Source**: scout hunt of ledger sync.
+
+## Security and supply chain (review of 2026-12-07)
+
+### §1089 — No Cargo.lock is committed and no workflow builds with --locked 🟡
+
+`.gitignore:7` lists `Cargo.lock`, and `.gitignore` also carries `*.lock` (session locks). `git ls-files` holds no `Cargo.lock`. Every CI and release build therefore resolves the whole dependency graph (about 310 crates in a local lock) from the registry at build time. No `cargo build`, `cargo test`, `cargo nextest`, `cargo deb` or `tools/scripts/build-libs.sh` line passes `--locked`; only `cargo install --locked <tool>` lines do. The web side is the contrary case: `pnpm install --frozen-lockfile` is used and `web/pnpm-lock.yaml` is committed.
+
+**Guard**: A workflow step that runs `cargo metadata --locked` and fails when `Cargo.lock` is absent or stale; a pull request that edits a manifest without the lock goes red.
+**Where**: `tools/scripts/build-libs.sh`, `web/pnpm-lock.yaml`, `.github/workflows/{ci,build,release,nightly,bench,fuzz}.yml`, `.gitlab/ci/*.yml`
+**Size**: S
+**Source**: security review of the tree at `c5038b5`, read and not run.
+
+### §1090 — Third-party GitHub Actions are pinned by a movable tag, release path included 🟡
+
+Every `uses:` in `.github/` names a tag or branch, none a commit SHA. First-party: `actions/checkout@v4`, `upload-artifact@v4`, `download-artifact@v4`, `cache@v4`, `setup-node@v4`, `setup-java@v4`. Third-party: `dorny/paths-filter@v3` (`ci.yml:79`), `taiki-e/install-action@v2` (`ci.yml:442,482`, `nightly.yml:101,128`), `mozilla-actions/sccache-action@v0.0.9` (`setup-rust/action.yml:45`, `fuzz.yml:82`), `Swatinem/rust-cache@v2` (`setup-rust/action.yml:55`, `web.yml:68`), `dtolnay/rust-toolchain@1.94.1` (a tag named like a version, still a tag), `docker/{setup-buildx,login,build-push}-action`, `pnpm/action-setup@v4`, `gradle/actions/setup-gradle@v4`. The release workflow uses `actions/*`, `gradle/actions` and, through `setup-rust`, the sccache and rust-cache actions. There is no `dependabot.yml` or Renovate config.
+
+**Guard**: The watchdog fails on a workflow with `@v4` and passes on the pinned tree.
+**Where**: `.github/`, `ci.yml`, `nightly.yml`, `setup-rust/action.yml`, `fuzz.yml`
+**Size**: S
+**Source**: security review of the tree at `c5038b5`, read and not run.
+
+### §1091 — A pushed release tag still starts a signed release with no protected environment 🟡
+
+`.github/workflows/release.yml` triggers on `push` of `v[0-9]+.[0-9]+.[0-9]+` and on manual dispatch. Before that commit, nothing checked that the tagged commit was on the default branch. Commit `0394f0b410` changed that: the `resolve` job now checks out with `fetch-depth: 0` and runs `tools/scripts/check-release-tag.sh`, which refuses the tag unless it has the `vX.Y.Z` shape, `[workspace.package].version` in `Cargo.toml` and the `CHANGELOG.md` section and the README badge all name that version, and `git merge-base --is-ancestor HEAD origin/<default-branch>` holds. A newest-tag gate (`latest` output) means only the highest `vX.Y.Z` moves `latest/`, the apt repository and the sites; an older tag still files its GitHub release. The manual path refuses to run off the default branch and refuses an existing tag.
+
+**Guard**: A tag pushed by an account without environment approval stops at the approval gate (a settings-level fact; not testable from the tree). The script half is covered by the existing `check-release-tag.sh` behaviour.
+**Where**: `.github/workflows/release.yml`, `tools/scripts/check-release-tag.sh`
+**Size**: M
+**Source**: security review of the tree at `c5038b5`, read and not run.
+
+### §1092 — The Cloudflare token reaches a wrangler@3 downloaded at run time 🟡
+
+Four places fetch wrangler on the fly with a major-version range and run it with the Cloudflare credentials in the environment: `release.yml:373` (`npx -y wrangler@3 r2 object put`, with `CLOUDFLARE_API_TOKEN` set at job level for `release-r2`), `web.yml:99` and `:106` (`pnpm dlx wrangler@3 pages deploy`, token at step level), `.gitlab/ci/release.yml:183` and `.gitlab/ci/web.yml:119,121`. `wrangler` is in no `package.json`. A compromised `wrangler@3` publish, or one of its transitive packages, runs with a token that can write the download bucket and the Pages projects. The GitLab release script's own comment names the token scope as "Workers R2 Storage: Edit".
+
+**Guard**: No `wrangler@` range remains in `.github/` and `.gitlab/`; a grep gate (with a rejecting fixture) holds it.
+**Where**: `release.yml`, `web.yml`, `package.json`, `pnpm-lock.yaml`
+**Size**: S
+**Source**: security review of the tree at `c5038b5`, read and not run.
+
+### §1093 — Release artifacts carry unsigned checksums, no provenance, and a missing GPG key only warns 🟡
+
+- Checksums exist on GitHub: `release-github` writes `SHA256SUMS` (`release.yml:333`) and uploads it with the release. It is not signed and sits next to the files it vouches for, so it proves integrity against corruption, not against a tampered release. GitLab publishes no checksum file (no `sha256sum` over the artifacts in `.gitlab/ci/`).
+- No provenance or attestation step exists in either pipeline, and the workflows request no `id-token` permission.
+- Confirmed: in `package-deb` (`release.yml:170-173`) an unset `GPG_PRIVATE_KEY` or `GPG_KEY_ID` logs a warning and `exit 0`; the unsigned `.deb` then goes to the GitHub release, the bucket and the apt repository, and the release notes say "signed when the project key is set". The `.msi` is stated unsigned.
+- GitLab differs: `package.yml` runs under `set -eu` and reads `$GPG_PRIVATE_KEY_B64` first, so an undefined variable looks like a failure rather than a skip (inferred from the script, not run).
+
+**Guard**: A release run with the key unset fails before publishing; `gh attestation verify` passes on a released file.
+**Where**: `release.yml`, `.gitlab/ci/`, `package.yml`
+**Size**: M
+**Source**: security review of the tree at `c5038b5`, read and not run.
+
+### §1094 — GitLab caches are read-write for merge requests and share keys with the release build 🟢
+
+`.gitlab-ci.yml` defines `.cargo-cache` (key `cargo-workspace`) and `.sccache-cache` (key `sccache-v1`), both `policy: pull-push`, and `.gitlab/ci/build.yml` (the tag build) uses the same two keys, also pull-push. Merge-request jobs (`.rules-mr-or-default-branch`) use them too. A job that runs code from a merge request can therefore write entries the tag build later restores: sccache is content-addressed, but the registry cache and any restored path is trusted as is. The file's own comment states that `target/` is deliberately not cached, which narrows the poisoned surface to the registry and sccache objects.
+
+**Guard**: 
+**Where**: `.gitlab-ci.yml`, `.gitlab/ci/build.yml`, `target/`
+**Size**: M
+**Source**: security review of the tree at `c5038b5`, read and not run.
+
+### §1095 — Build tools and base images are downloaded without an integrity check 🟢
+
+- `.github/actions/setup-llvm/action.yml`: Linux downloads `https://apt.llvm.org/llvm.sh` and runs it with `sudo`; macOS and Windows download the LLVM 21.1.8 archive from GitHub releases and extract it, with no hash.
+- `docker/Dockerfile`: `FROM debian:12-slim` (no digest); `curl ... https://sh.rustup.rs | sh` for the toolchain; the Windows LLVM archive is fetched and unpacked unhashed; the apt.llvm.org signing key is fetched over https and dearmored without a fingerprint check (apt then verifies packages against it).
+- Several workflow `rustup toolchain install nightly-2026-01-15` lines trust rustup's own channel signature check, which is fine and not a problem here.
+Lines: `action.yml:26-28` and `:65`; `Dockerfile:12` and `:90`.
+
+**Guard**: A watchdog that rejects `curl|sh`, `sudo ./llvm.sh` and an unpinned `FROM`, with a rejecting fixture.
+**Where**: `.github/actions/setup-llvm/action.yml`, `llvm.sh`
+**Size**: M
+**Source**: security review of the tree at `c5038b5`, read and not run.
+
+### §1096 — The GitLab GPG import error path prints key material to the job log 🟢
+
+`.gitlab/ci/package.yml:143`: when `gpg --import` fails the script runs `head -n 1 "$tmp/key.in" >&2`, together with `cat "$tmp/gpg.err"` and the decoded size. For an armored key the first line is `-----BEGIN PGP PRIVATE KEY BLOCK-----`, which is not secret. If the variable was supplied as base64 of the binary key, the decoded first line is binary key-packet bytes and does reach the log. The same script also prints the byte count of the variable and the hashes of its first and last 24 characters (`:87-90`, hashes only). "First line of the private key" is accurate for the second shape and overstated for the first. Masked variables are redacted by GitLab only when the exact value appears, which a decoded fragment does not.
+
+**Guard**: A grep gate on `head .*key` in `.gitlab/ci/package.yml` with a rejecting fixture.
+**Where**: `.gitlab/ci/package.yml`
+**Size**: S
+**Source**: security review of the tree at `c5038b5`, read and not run.
+
+### §1097 — bench.yml grants contents write to every job and expands the ref name in the shell 🟢
+
+`.github/workflows/bench.yml:39-40` sets `permissions: contents: write` for the whole workflow, so `plan`, `build`, `bench` and `publish` all hold a write token; only the final commit step needs it. At `:228-229` the step runs `git pull --rebase origin "${{ github.ref_name }}"` and `git push origin "HEAD:${{ github.ref_name }}"`: the ref name is substituted into the script text before bash runs. The triggers are `workflow_dispatch` and a weekly `schedule` (default branch), so the input is a branch name chosen by someone who can already dispatch the workflow, i.e. with write access; a ref name may contain shell metacharacters such as `$(...)`. The practical gain is small, hence low.
+
+**Guard**: A watchdog that rejects `${{ github.ref_name }}` inside a `run:` block and a top-level `contents: write`.
+**Where**: `.github/workflows/bench.yml`
+**Size**: S
+**Source**: security review of the tree at `c5038b5`, read and not run.
+
+### §1098 — web/pnpm-lock.yaml carries dependency advisories and CI never audits it 🟢
+
+A `pnpm audit` run reported 48 advisories (1 critical, 20 high). It was not re-run here, so the count is unconfirmed. What the tree shows: `web/apps/{docs,landing}/package.json` ask for `@sveltejs/kit ^2.66.0` and `vite ^8.0.16`; the sites are `adapter-static`, so the exposure is the contributor machine and the CI build, not a runtime server; CI installs with `--frozen-lockfile` but no workflow or GitLab job runs `pnpm audit` (grep over `.github` and `.gitlab` finds only `cargo deny`).
+
+**Guard**: `pnpm audit --prod` exits 0 in CI.
+**Where**: `web/apps/{docs,landing}/package.json`, `web.yml`
+**Size**: S
+**Source**: security review of the tree at `c5038b5`, read and not run.
+
+### §1099 — The bincode exemption in deny.toml describes a dependency the tree does not have 🟢
+
+`deny.toml:23-30` ignores RUSTSEC-2025-0141 with the reason "bincode 1.3.3 ... reaches us only as a transitive dep through tower-lsp ... no migration path". The workspace pins `bincode = { version = "2.0", features = ["serde"] }` (`Cargo.toml:97`), eight crates depend on it directly (`axle_hir`, `axle_sema`, `axle_codegen`, `axle_runtime`, `axle_stdlib`, `axle_cli`, `axle_lsp`), and a local `Cargo.lock` resolves only `bincode 2.0.1`. So the advisory applies to a direct dependency that the project controls, and the exemption's reason is false. The substance of the risk is unchanged (an unmaintained serializer behind `stdlib_meta.bin`), but a reader of `deny.toml` is told it is out of the project's hands.
+
+The migration itself is §22.2.
+
+**Guard**: The exemption's text names the real dependency path; the migration entry closes the exemption.
+**Where**: `deny.toml`
+**Size**: S
+**Source**: security review of the tree at `c5038b5`, read and not run.
+
+### §1100 — The landing and docs sites ship no CSP or security headers 🟢
+
+Neither `web/apps/landing/static/` nor `web/apps/docs/static/` has a `_headers` file (only `axle-social.png`, plus `install.sh` on the landing); no config sets `Content-Security-Policy`, `X-Content-Type-Options` or `Referrer-Policy`. `{@html}` appears 15 times in the Svelte sources (the exact count depends on what is included), for example `web/apps/docs/src/routes/reference/[slug]/+page.svelte:42,67,105` and `web/apps/landing/src/routes/+page.svelte:60`, on content generated from the repository. No XSS was found today; each site was not traced.
+
+**Guard**: A build check that the `_headers` file exists in each output, and a header check against the deployed site.
+**Where**: `web/apps/landing/static/`, `install.sh`
+**Size**: S
+**Source**: security review of the tree at `c5038b5`, read and not run.
+
+### §1101 — axle profile writes its dump to a predictable path in the shared temp directory 🟢
+
+`axle profile` names the instrumented run's dump `axle-profile-<pid>.txt` in `env::temp_dir()` (`crates/6-tools/axle_cli/src/commands/profile.rs:84`) and passes it to the profiled program through `AXLE_PROFILE_OUT` (`crates/6-tools/axle_bench/src/profile/instrumented.rs:28`). The runtime opens it with `O_WRONLY | O_CREAT | O_TRUNC` and no `O_EXCL` or `O_NOFOLLOW` (`crates/4-runtime/axle_runtime/src/profile/dump.rs:199-205`). Another local user who guesses the pid can leave a symlink at that name, and the dump then truncates and overwrites whatever it points to with the profile text.
+
+Only the instrumented mode is affected (`!req.sample`, `profile.rs:95`).
+
+**Guard**: A test that plants a symlink at the old predictable name and checks the target is left alone; it fails on the current tree. Not run.
+**Where**: `crates/6-tools/axle_cli/src/commands/profile.rs`, `crates/6-tools/axle_bench/src/profile/instrumented.rs`, `crates/4-runtime/axle_runtime/src/profile/dump.rs`, `crates/6-tools/axle_cli/src/commands/run.rs`
+**Size**: S
+**Source**: security review of the tree at `c5038b5`, read and not run.
+
+### §1102 — axle toolchain status builds its link probe in a predictable shared temp directory 🟢
+
+`probe_link` (`crates/6-tools/axle_cli/src/commands/toolchain/status.rs:87-101`) uses `env::temp_dir().join("axle_toolchain_probe_<pid>")` and creates it with `create_dir_all`, which succeeds when the directory already exists or is a symlink to a directory. It then writes the probe source into it, builds and links there, and finally runs `remove_dir_all`. Someone who pre-creates the name controls where the probe files land and what the linker reads.
+
+The probe is only linked, never executed: a search of `status.rs` finds no process spawn. The consequence is a file written into a directory the planter chose, or a substituted input to the link, not code execution by itself. That is why this is rated below OUT-5.
+
+**Guard**: A test that pre-creates the old name and expects `probe_link` to use a different, fresh directory. Not run.
+**Where**: `crates/6-tools/axle_cli/src/commands/toolchain/status.rs`, `crates/6-tools/axle_cli/src/commands/run.rs`
+**Size**: S
+**Source**: security review of the tree at `c5038b5`, read and not run.

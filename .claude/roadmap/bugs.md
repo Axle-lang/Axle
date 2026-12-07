@@ -63,6 +63,18 @@ An entry stays open as long as the blocker described below is not lifted
 | `§1074` | E0740 may treat a trait-typed or closure-typed unassigned constructor field as inert | 🟡 | sema · hir_checks (constructor) |
 | `§1019` | A module or directory named `f32` cannot appear in a `use` path | 🟢 | front-end · parser (same family as §281) |
 | `§1020` | Two owned fields of a class cannot be swapped (E0765) | 🟢 | sema · ownership |
+| `§1077` | shellQuoteWindows leaves %VAR%, a trailing backslash and CR/LF able to break out of the quotes | 🟡 | stdlib · security review |
+| `§1078` | A batch target named with a trailing dot or space skips the cmd.exe argument encoder | 🟢 | stdlib · security review |
+| `§1079` | isLoopback answers false for loopback spellings the connection resolves | 🟢 | stdlib · security review |
+| `§1080` | HTTP redirects strip only three headers across origins and replay the body on 307 and 308 | 🟢 | stdlib · security review |
+| `§1081` | A TLS close without close-notify is read as a normal end of an EOF-delimited HTTP body | 🟢 | stdlib · security review |
+| `§1082` | The HTTP client has no default timeout, and a timeout bounds each read, not the exchange | 🟢 | stdlib · security review |
+| `§1083` | sqlEscapeLiteral doubles quotes but leaves backslash, which closes the literal on MySQL | 🟢 | stdlib · security review |
+| `§1084` | Log lines can be forged: std/log writes the message with its CR and LF unescaped | 🟢 | stdlib · security review |
+| `§1085` | A completed IO future that is cancelled never releases its result | 🟡 | concurrency · security review |
+| `§1086` | The profile dump opens its file following symbolic links | 🟢 | runtime · security review |
+| `§1087` | The offload pool queue is unbounded and cancelling a future leaves its job queued | 🟢 | concurrency · security review |
+| `§1088` | Orphaned IO operations are dropped while the task table is borrowed | 🟢 | concurrency · security review |
 
 ## Leaks and memory releases
 
@@ -2073,3 +2085,152 @@ fn main() : i32 { try { } catch e : Shared<E> { } return 0; }   // compiles
 **Guard**: a `compile_fail` `ctor_field/closure_field_unassigned.axle` expecting E0740 and its trait twin, if the teardown crashes or leaks.
 **Where**: `crates/2-sema/axle_sema/src/hir_checks/ctor_field_init/`, `hir_checks/zero_init_owner.rs`.
 **Size**: S
+
+## Security review of the tree (2026-12-07)
+
+### §1077 — shellQuoteWindows leaves %VAR%, a trailing backslash and CR/LF able to break out of the quotes 🟡
+
+`shellQuoteWindows` (`crates/5-stdlib/axle_stdlib/axle/text/escape.axle:309`) wraps its argument in double quotes and doubles each inner `"`. Nothing else is handled:
+
+- `%VAR%` is expanded by `cmd.exe` inside quotes as well;
+- a trailing backslash before the closing quote escapes it under the C runtime's rules;
+- a CR or LF ends the command line.
+
+The function's own doc says it is "the conservative form ... enough for the common case"; it makes no promise about untrusted input. The process-launch encoder in the same crate (`crates/5-stdlib/axle_stdlib/native/sys/subprocess/spawn/sys_windows/encode.rs:82`) already refuses `%`, CR, LF and NUL for batch targets and escapes `& | < > ( ) ^` with a caret, for exactly these reasons.
+
+This extends §1060, which lists only the `%VAR%` point.
+
+**Guard**: A sample or native test over `shellQuoteWindows("%PATH%")`, `shellQuoteWindows("a\\")` and `shellQuoteWindows("a\nb")`, written to fail on the present answer, and a round-trip against the subprocess encoder on Windows.
+**Where**: `crates/5-stdlib/axle_stdlib/axle/text/escape.axle`, `crates/5-stdlib/axle_stdlib/native/sys/subprocess/spawn/sys_windows/encode.rs`
+**Size**: S
+**Source**: security review of the tree at `c5038b5`, read and not run.
+
+### §1078 — A batch target named with a trailing dot or space skips the cmd.exe argument encoder 🟢
+
+`routes_through_cmd` (`crates/5-stdlib/axle_stdlib/native/sys/subprocess/spawn/sys_windows/encode.rs:60`) lowercases the command and tests `ends_with(".bat") || ends_with(".cmd")`. Windows strips trailing dots and spaces from the file name, so `build.bat.` still resolves to a batch file that `cmd.exe` runs, while this test is false and the arguments are encoded for an ordinary executable (`append_argument`, C-runtime rules) rather than `append_cmd_argument`. The metacharacter escaping and the `%`/CR/LF refusal then do not apply.
+
+The code side is confirmed: the test is a plain suffix match. The Windows name-normalisation behaviour was not run or verified here.
+
+**Guard**: `line("build.bat.", &["x&calc"])` encodes the argument as the batch encoder does (caret-escaped) or is refused; red before.
+**Where**: `crates/5-stdlib/axle_stdlib/native/sys/subprocess/spawn/sys_windows/encode.rs`
+**Size**: S
+**Source**: security review of the tree at `c5038b5`, read and not run.
+
+### §1079 — isLoopback answers false for loopback spellings the connection resolves 🟢
+
+`isLoopback` (`crates/5-stdlib/axle_stdlib/axle/net/dns.axle:328`) accepts: the name `localhost` compared case-insensitively over exactly nine bytes (`__isLocalhostName`, line 283), a strict dotted quad whose first octet is 127, and an IPv6 address equal to `::1`. Read against that code:
+
+- `127.1`, `2130706433`, `0x7f.0.0.1`: `__ipv4SpanValue` (line 96) requires exactly four decimal octets with no leading zero, so these are not recognised, yet the system resolver may treat them as loopback.
+- `0.0.0.0`: parses, first octet 0, answers false.
+- `::ffff:127.0.0.1`: the IPv6 branch requires groups 0-6 to be zero and group 7 equal to 1, so a v4-mapped address answers false.
+- `localhost.`: length differs from nine, answers false.
+
+**Guard**: Table test of the spellings above (red for each before) and a `urlPort("http://h:abc/")` case that is not confused with "no port".
+**Where**: `crates/5-stdlib/axle_stdlib/axle/net/dns.axle`
+**Size**: S
+**Source**: security review of the tree at `c5038b5`, read and not run.
+
+### §1080 — HTTP redirects strip only three headers across origins and replay the body on 307 and 308 🟢
+
+`runExchange` (`crates/5-stdlib/axle_stdlib/axle/net/httpcall.axle:292`) follows 301, 302, 303, 307 and 308. When the next URL is not the same origin it calls `withoutCredentials` (line 429), which removes only `Authorization`, `Cookie` and `Proxy-Authorization` (`isCredentialHeader`, line 446). Every other header the caller set, including custom authentication headers such as `X-Api-Key`, goes to the new host.
+
+For 301/302/303 the body is dropped and the method becomes GET; for 307 and 308 the code keeps both (`httpcall.axle:330-333` and the doc at line 287), so a request body is re-sent to the new origin as well.
+
+The scheme is not in the redirect refusal: `sameOrigin` makes a switch from `https` to `http` count as a cross-origin hop, which strips the three headers, but the redirect is still followed in clear text (`httpcall.axle:326-329`).
+
+**Guard**: A loopback test with two servers: a request carrying `X-Api-Key` and a body, answered by a 307 to the second origin; the second server sees neither. Red before.
+**Where**: `crates/5-stdlib/axle_stdlib/axle/net/httpcall.axle`
+**Size**: M
+**Source**: security review of the tree at `c5038b5`, read and not run.
+
+### §1081 — A TLS close without close-notify is read as a normal end of an EOF-delimited HTTP body 🟢
+
+`TlsStream::read` (`crates/5-stdlib/axle_tls/src/stream.rs:108`) maps the `UnexpectedEof` that rustls raises for a peer that closed without a close-notify alert to `Ok(0)`, the same answer as a clean end of stream. The doc on the function states that this is deliberate: "HTTP/1.1 framing by EOF depends on reading that case, and most servers on the web close that way".
+
+`readEofBody` (`crates/5-stdlib/axle_stdlib/axle/net/httpbody.axle:116`) reads until a read returns 0 or less and then accepts the body. A response delimited by connection close (no `Content-Length`, no chunking) can therefore be cut short by someone on the network path who injects a TCP close, and the client returns it as complete.
+
+Bodies with a declared length are protected: the length reader throws "connection closed before the declared HTTP body arrived" (`httpbody.axle:90`). Chunked bodies are said to be protected too; the chunked reader was not read here.
+
+**Guard**: A TLS loopback fixture that closes without close-notify mid-body of an EOF-delimited response: the client raises. The tracker already notes that no loopback TLS server fixture exists.
+**Where**: `crates/5-stdlib/axle_tls/src/stream.rs`, `crates/5-stdlib/axle_stdlib/axle/net/httpbody.axle`
+**Size**: S
+**Source**: security review of the tree at `c5038b5`, read and not run.
+
+### §1082 — The HTTP client has no default timeout, and a timeout bounds each read, not the exchange 🟢
+
+`HttpClient::new` sets `timeout = 0` (`crates/5-stdlib/axle_stdlib/axle/net/http.axle:66`), and the value is passed to every exchange. A zero timeout means no deadline, so a server that accepts the connection and never answers holds the caller for as long as the socket lives.
+
+When a timeout is set, the TLS layer applies it as the socket read and write timeout (`crates/5-stdlib/axle_tls/src/stream.rs:88-95`), that is, per operation. A server that sends one byte just before each expiry can keep the exchange open indefinitely.
+
+**Guard**: A loopback server that accepts and stays silent: the call fails after the default; a server that sends a byte per interval shorter than the read timeout: the call fails at the overall deadline. Red before.
+**Where**: `crates/5-stdlib/axle_stdlib/axle/net/http.axle`, `crates/5-stdlib/axle_tls/src/stream.rs`
+**Size**: M
+**Source**: security review of the tree at `c5038b5`, read and not run.
+
+### §1083 — sqlEscapeLiteral doubles quotes but leaves backslash, which closes the literal on MySQL 🟢
+
+`sqlEscapeLiteral` (`crates/5-stdlib/axle_stdlib/axle/text/escape.axle:347`) doubles each `'` and copies every other byte. On a server that treats backslash as an escape in string literals (MySQL and MariaDB by default), an input ending in `\'` becomes `\''`: the backslash escapes the first quote and the second one closes the literal.
+
+The function's doc and the stdlib page (`docs/internal/stdlib/text.md`, `std/text/escape`) already say it "is not a substitute for a prepared statement". The defect is that it is also wrong for the dialect it appears to serve.
+
+**Guard**: A test of `sqlEscapeLiteral("a\\'b")` against the chosen contract; red before.
+**Where**: `crates/5-stdlib/axle_stdlib/axle/text/escape.axle`, `docs/internal/stdlib/text.md`
+**Size**: S
+**Source**: security review of the tree at `c5038b5`, read and not run.
+
+### §1084 — Log lines can be forged: std/log writes the message with its CR and LF unescaped 🟢
+
+`emit` in `crates/5-stdlib/axle_stdlib/native/system/log.rs:38` formats `"[{millis}] [{level}] {message}\n"` and writes it once with `eprint_bytes`. The message is inserted as given, so a message containing `\n` produces additional lines, each of which a reader of the log takes as a separate entry with whatever timestamp and level prefix the message spells out.
+
+The single write per call (so two threads cannot interleave inside a line) is intact; the issue is the content of the line.
+
+**Guard**: A native test that `emit(level, "a\nb")` writes one line. `emit` writes to stderr, so the test needs the formatting split out from the write. Red before.
+**Where**: `crates/5-stdlib/axle_stdlib/native/system/log.rs`
+**Size**: S
+**Source**: security review of the tree at `c5038b5`, read and not run.
+
+### §1085 — A completed IO future that is cancelled never releases its result 🟡
+
+`capture_done` (`crates/4-runtime/axle_runtime/src/concurrency/coro/scheduler/capture.rs:72`) builds every IO and offload-poll completion with `result_drop: ResultDrop::None`; its own comment says the classification rides `axle_coro_create`, the coroutine path only. `axle_coro_cancel` (`concurrency/coro/consume.rs:184`) releases a `Done` entry's result through `result_drop.release(result)`, which is a no-op for `None`.
+
+Two IO operations hand out an owned value through that path (`crates/5-stdlib/axle_stdlib/native/net/async_ops.rs`): `ReadOp` returns an owned `AxleString` (`into_raw_i64`), and `AcceptOp` returns a handle registered with `handles::register_locked`, which owns the accepted socket. When such a future has settled `Done` and is then cancelled instead of awaited, the string or the socket descriptor is never released.
+
+**Guard**: A runtime test that registers an `IoPollable` completing with an owned string, lets it settle, cancels it, and asserts one release (red today); and an integration sample that runs N expired `await all([...]).timeout(ms)` over a socket pair and compares open descriptors before and after.
+**Where**: `crates/4-runtime/axle_runtime/src/concurrency/coro/scheduler/capture.rs`, `concurrency/coro/consume.rs`, `crates/5-stdlib/axle_stdlib/native/net/async_ops.rs`, `concurrency/coro/join.rs`
+**Size**: M
+**Source**: security review of the tree at `c5038b5`, read and not run.
+
+### §1086 — The profile dump opens its file following symbolic links 🟢
+
+`write_file` in `crates/4-runtime/axle_runtime/src/profile/dump.rs:195` calls `libc::open` with `O_WRONLY | O_CREAT | O_TRUNC` and mode `0o644` (`DUMP_MODE`), without `O_NOFOLLOW` or `O_CLOEXEC`. The destination is `axle-profile.txt` in the current directory unless the profile output environment variable names another path (`DEFAULT_PATH`, `prime`).
+
+If that name is a symbolic link planted in the working directory, the profiled program truncates and overwrites the link's target with the dump, with the privileges of the profiled process.
+
+**Guard**: A unix test that points the destination at a symlink to a scratch file and asserts the target is untouched.
+**Where**: `crates/4-runtime/axle_runtime/src/profile/dump.rs`
+**Size**: S
+**Source**: security review of the tree at `c5038b5`, read and not run.
+
+### §1087 — The offload pool queue is unbounded and cancelling a future leaves its job queued 🟢
+
+`Pool::enqueue` (`crates/4-runtime/axle_runtime/src/concurrency/coro/offload/pool.rs:198`) pushes onto `q.jobs`, a `VecDeque`, with no limit. The pool grows workers only up to `OFFLOAD_POOL_MAX` (256, line 39); past that, jobs wait in the queue. Cancelling the future that submitted a job does not remove or flag the queued job: it still runs, and `OffloadSlot` releases its outcome afterwards.
+
+A burst of slow jobs (for example name resolutions that block on the resolver) behind a saturated pool makes the queue, and the memory it holds, grow with the number of submissions.
+
+Same queue as §139, a different symptom: here the queue grows.
+
+**Guard**: A runtime test that saturates the pool with blocked jobs, submits more than the bound, and asserts the refusal; and a test that cancels a queued job and asserts it never runs.
+**Where**: `crates/4-runtime/axle_runtime/src/concurrency/coro/offload/pool.rs`
+**Size**: M
+**Source**: security review of the tree at `c5038b5`, read and not run.
+
+### §1088 — Orphaned IO operations are dropped while the task table is borrowed 🟢
+
+`settle_orphaned_io` (`crates/4-runtime/axle_runtime/src/concurrency/coro/scheduler/reactor_advance.rs:115`) runs inside `with_tasks` the filter `table.remove_io(*key).is_some()`. `remove_io` returns the boxed `IoPollable`; `is_some()` drops it while the table borrow is still held. Dropping an IO operation releases its share of a descriptor or stream and can run arbitrary `Drop` code.
+
+`axle_coro_cancel` avoids this deliberately: it removes under the borrow and tears down after it.
+
+**Guard**: A unit test with an `IoPollable` whose `Drop` calls `with_tasks`, settled through `settle_orphaned_io`: it fails (borrow conflict) before the change.
+**Where**: `crates/4-runtime/axle_runtime/src/concurrency/coro/scheduler/reactor_advance.rs`
+**Size**: S
+**Source**: security review of the tree at `c5038b5`, read and not run.

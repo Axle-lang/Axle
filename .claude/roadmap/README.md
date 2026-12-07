@@ -650,6 +650,32 @@ The table below says where each id lives today. It is the only place to update w
 | `§1074` | E0740 may treat a trait-typed or closure-typed unassigned constructor field as inert | [`bugs.md`](bugs.md) |
 | `§1075` | Sema doors that answer a quiet default, a second spelling, or a hole nobody pins | [`refactor.md`](refactor.md) |
 | `§1076` | No shared-library output: an Axle library cannot be loaded by a host that loads DLLs | [`features.md`](features.md) |
+| `§1077` | shellQuoteWindows leaves %VAR%, a trailing backslash and CR/LF able to break out of the quotes | [`bugs.md`](bugs.md) |
+| `§1078` | A batch target named with a trailing dot or space skips the cmd.exe argument encoder | [`bugs.md`](bugs.md) |
+| `§1079` | isLoopback answers false for loopback spellings the connection resolves | [`bugs.md`](bugs.md) |
+| `§1080` | HTTP redirects strip only three headers across origins and replay the body on 307 and 308 | [`bugs.md`](bugs.md) |
+| `§1081` | A TLS close without close-notify is read as a normal end of an EOF-delimited HTTP body | [`bugs.md`](bugs.md) |
+| `§1082` | The HTTP client has no default timeout, and a timeout bounds each read, not the exchange | [`bugs.md`](bugs.md) |
+| `§1083` | sqlEscapeLiteral doubles quotes but leaves backslash, which closes the literal on MySQL | [`bugs.md`](bugs.md) |
+| `§1084` | Log lines can be forged: std/log writes the message with its CR and LF unescaped | [`bugs.md`](bugs.md) |
+| `§1085` | A completed IO future that is cancelled never releases its result | [`bugs.md`](bugs.md) |
+| `§1086` | The profile dump opens its file following symbolic links | [`bugs.md`](bugs.md) |
+| `§1087` | The offload pool queue is unbounded and cancelling a future leaves its job queued | [`bugs.md`](bugs.md) |
+| `§1088` | Orphaned IO operations are dropped while the task table is borrowed | [`bugs.md`](bugs.md) |
+| `§1089` | No Cargo.lock is committed and no workflow builds with --locked | [`tooling.md`](tooling.md) |
+| `§1090` | Third-party GitHub Actions are pinned by a movable tag, release path included | [`tooling.md`](tooling.md) |
+| `§1091` | A pushed release tag still starts a signed release with no protected environment | [`tooling.md`](tooling.md) |
+| `§1092` | The Cloudflare token reaches a wrangler@3 downloaded at run time | [`tooling.md`](tooling.md) |
+| `§1093` | Release artifacts carry unsigned checksums, no provenance, and a missing GPG key only warns | [`tooling.md`](tooling.md) |
+| `§1094` | GitLab caches are read-write for merge requests and share keys with the release build | [`tooling.md`](tooling.md) |
+| `§1095` | Build tools and base images are downloaded without an integrity check | [`tooling.md`](tooling.md) |
+| `§1096` | The GitLab GPG import error path prints key material to the job log | [`tooling.md`](tooling.md) |
+| `§1097` | bench.yml grants contents write to every job and expands the ref name in the shell | [`tooling.md`](tooling.md) |
+| `§1098` | web/pnpm-lock.yaml carries dependency advisories and CI never audits it | [`tooling.md`](tooling.md) |
+| `§1099` | The bincode exemption in deny.toml describes a dependency the tree does not have | [`tooling.md`](tooling.md) |
+| `§1100` | The landing and docs sites ship no CSP or security headers | [`tooling.md`](tooling.md) |
+| `§1101` | axle profile writes its dump to a predictable path in the shared temp directory | [`tooling.md`](tooling.md) |
+| `§1102` | axle toolchain status builds its link probe in a predictable shared temp directory | [`tooling.md`](tooling.md) |
 
 ## How to add an entry
 
