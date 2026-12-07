@@ -7,7 +7,7 @@
 //! link" is a link.
 
 use std::path::{Path, PathBuf};
-use std::{env, fs, process};
+use std::{env, fs};
 
 use colored::*;
 
@@ -17,12 +17,14 @@ use axle_codegen::binary::system_libs::{
 };
 use axle_codegen::TargetSpec;
 
-use crate::commands::{build_command, BuildCache};
+use crate::commands::{build_command, create_private_dir, BuildCache};
 
 /// The program the probe links: the smallest one that needs the whole line.
 const PROBE_SOURCE: &str = "fn main() : i32 { return 0; }
 ";
 const PROBE_SOURCE_FILE: &str = "probe.axle";
+/// What the probe's private directory is named for.
+const PROBE_DIR_PURPOSE: &str = "axle_toolchain_probe";
 const PROBE_IMAGE_STEM: &str = "probe";
 
 /// Report the sources of `target`'s system libraries, then link the probe.
@@ -85,9 +87,8 @@ fn report_sysroot(label: &str, root: Option<&Path>, target: &TargetSpec) {
 /// Compile and link the probe for `target`, and say which way it went. The
 /// build prints its own diagnostics, so a failure here is already explained.
 fn probe_link(target: &TargetSpec) -> Result<(), String> {
-    let scratch = env::temp_dir().join(format!("axle_toolchain_probe_{}", process::id()));
-    fs::create_dir_all(&scratch)
-        .map_err(|e| format!("cannot create {}: {e}", scratch.display()))?;
+    let scratch = create_private_dir(&env::temp_dir(), PROBE_DIR_PURPOSE)
+        .map_err(|e| format!("cannot create the probe directory: {e}"))?;
     let outcome = link_probe_in(&scratch, target);
     // Best-effort: a scratch directory left behind is not the user's problem.
     let _ = fs::remove_dir_all(&scratch);

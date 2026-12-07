@@ -2074,7 +2074,8 @@ fn test_the_repository_itself_honours_every_rule() {
     );
     assert!(
         outcome.report.is_empty(),
-        "the repository breaks a CONVENTIONS invariant:\n{}",
+        "the repository breaks a CONVENTIONS invariant (reproduce with \
+         `cargo run -p axle_internal_lint`):\n{}",
         outcome.report.render()
     );
 }

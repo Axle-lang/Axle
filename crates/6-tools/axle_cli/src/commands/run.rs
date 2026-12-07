@@ -11,10 +11,8 @@
 //! `build_project_command`. Both always build fresh — the incremental cache is
 //! a `build`-only opt-in, so a stale binary is never run off a cache hit.
 
-use std::io;
 use std::path::{Path, PathBuf};
 use std::process::{self, Command, ExitStatus};
-use std::time::{SystemTime, UNIX_EPOCH};
 use std::{env, fs};
 
 use colored::Colorize;
@@ -22,7 +20,7 @@ use colored::Colorize;
 use axle_cli::pipeline::{EmitKind, PipelineOptions};
 use axle_codegen::{NativeLeaves, OptLevel};
 
-use super::{build_command, build_project_command, BuildCache, BuildIntent};
+use super::{build_command, build_project_command, create_private_dir, BuildCache, BuildIntent};
 
 /// What `axle run` accepts that reaches the build.
 pub(crate) struct RunOptions {
@@ -74,7 +72,7 @@ impl RunOptions {
 /// Build the file `input` into a temporary directory, run it, and exit with
 /// its code.
 pub(crate) fn run_command(input: &Path, opts: RunOptions, args: &[String]) -> Result<(), String> {
-    let dir = create_private_dir(&env::temp_dir())
+    let dir = create_private_dir(&env::temp_dir(), "axle_run")
         .map_err(|e| format!("Failed to create temp directory: {e}"))?;
 
     let (_, pipeline) = opts.into_build();
@@ -91,44 +89,6 @@ pub(crate) fn run_command(input: &Path, opts: RunOptions, args: &[String]) -> Re
     }
 
     process::exit(exit_code_of(outcome?));
-}
-
-/// How many names [`create_private_dir`] tries before giving up.
-const PRIVATE_DIR_ATTEMPTS: u32 = 16;
-
-/// Create a fresh directory under `base` that nobody else made first.
-///
-/// The name carries the pid and the clock, and the creation is exclusive
-/// (`create_dir`, never `create_dir_all`): a directory another user planted
-/// under a guessed name makes it fail with `AlreadyExists` and the next name
-/// is tried, instead of the binary being written and run inside a place the
-/// planter controls. On Unix the directory is owner-only.
-fn create_private_dir(base: &Path) -> io::Result<PathBuf> {
-    let mut last = io::Error::from(io::ErrorKind::AlreadyExists);
-    for attempt in 0..PRIVATE_DIR_ATTEMPTS {
-        let nanos = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_or(0, |since| since.as_nanos());
-        let dir = base.join(format!("axle_run_{}_{nanos:x}_{attempt}", process::id()));
-        match create_owner_only_dir(&dir) {
-            Ok(()) => return Ok(dir),
-            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => last = error,
-            Err(error) => return Err(error),
-        }
-    }
-    Err(last)
-}
-
-#[cfg(unix)]
-fn create_owner_only_dir(dir: &Path) -> io::Result<()> {
-    use std::os::unix::fs::DirBuilderExt;
-
-    fs::DirBuilder::new().mode(0o700).create(dir)
-}
-
-#[cfg(not(unix))]
-fn create_owner_only_dir(dir: &Path) -> io::Result<()> {
-    fs::create_dir(dir)
 }
 
 /// Build the project at `dir` where `axle build` would, run it, and exit with
@@ -216,23 +176,6 @@ mod tests {
             path,
             Path::new("tmp").join(format!("hello{}", env::consts::EXE_SUFFIX))
         );
-    }
-
-    #[test]
-    fn test_create_private_dir_never_reuses_an_existing_directory() {
-        let base = env::temp_dir().join(format!("axle_run_test_{}", process::id()));
-        let _ = fs::remove_dir_all(&base);
-        fs::create_dir_all(&base).expect("scratch base");
-
-        let first = create_private_dir(&base).expect("first directory");
-        let second = create_private_dir(&base).expect("second directory");
-        assert_ne!(first, second, "two runs must not share a directory");
-        assert!(
-            create_owner_only_dir(&first).is_err(),
-            "creation is exclusive"
-        );
-
-        let _ = fs::remove_dir_all(&base);
     }
 
     #[test]

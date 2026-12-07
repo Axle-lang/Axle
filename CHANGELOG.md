@@ -37,6 +37,7 @@ under **Breaking**.
 
 ### Fixed
 
+- `axle profile` and `axle toolchain status` build in a directory they create exclusively (owner-only on Unix) instead of one named from the pid in the shared temp directory, so a neighbour can no longer plant a link there.
 - A profiled program (`axle profile`) no longer writes its dump through a symbolic link planted at the dump's name, and creates it readable by its owner alone.
 - `std/log` writes a control character of a message as an escape (`\n`, `\r`, `\xNN`) and doubles a backslash, so a logged string can no longer forge extra log lines.
 - `sqlEscapeLiteral` documents the servers it holds for (standard-conforming literals); on a server where a backslash escapes, pass a bound parameter.

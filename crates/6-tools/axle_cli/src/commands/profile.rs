@@ -18,7 +18,7 @@
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
-use std::{env, fs, process};
+use std::{env, fs};
 
 use colored::*;
 
@@ -30,6 +30,9 @@ use axle_cli::profile_dump::{self, FunctionTable, Measure, Profile};
 use axle_cli::profile_map::{self, MappedFn};
 use axle_cli::project;
 use axle_project::Manifest;
+
+use super::create_private_dir;
+use super::profile_units::{fmt_bytes, fmt_kb, fmt_ms, fmt_ns};
 
 /// Everything the dispatch resolved for one profiling run.
 ///
@@ -81,7 +84,12 @@ pub(crate) fn profile_command(req: ProfileRequest) -> Result<(), String> {
         "press Ctrl-C to stop early and keep the samples".dimmed()
     );
 
-    let dump = env::temp_dir().join(format!("axle-profile-{}.txt", process::id()));
+    // The dump is written by the profiled program under its own name, so it
+    // goes in a directory this run created exclusively: a predictable name in
+    // the shared temp directory is one a neighbour can plant a link at.
+    let dump_dir = create_private_dir(&env::temp_dir(), PROFILE_DUMP_DIR_PURPOSE)
+        .map_err(|e| format!("Failed to create the profile directory: {e}"))?;
+    let dump = dump_dir.join(PROFILE_DUMP_FILE);
     let spec = axle_bench::ProfileSpec {
         input: req.input.as_path(),
         axle_bin: axle_bin.as_path(),
@@ -95,13 +103,16 @@ pub(crate) fn profile_command(req: ProfileRequest) -> Result<(), String> {
         instrument: !req.sample,
         dump_path: dump.as_path(),
     };
-    let report = axle_bench::profile_program(spec).map_err(|e| format!("{}", e))?;
-    print_report(&report);
-    if !req.sample {
-        print_call_tree(&report, &svg_path, req.top);
+    let outcome = axle_bench::profile_program(spec);
+    if let Ok(report) = &outcome {
+        print_report(report);
+        if !req.sample {
+            // Reads the dump back, so the directory outlives it.
+            print_call_tree(report, &svg_path, req.top);
+        }
     }
-    let _ = fs::remove_file(&dump);
-    Ok(())
+    let _ = fs::remove_dir_all(&dump_dir);
+    outcome.map(|_| ()).map_err(|e| format!("{}", e))
 }
 
 /// The input as a line of the report names it.
@@ -152,6 +163,12 @@ fn default_svg(input: &Path) -> PathBuf {
 /// Column the hot list's numbers end at, shared by its header and its rows so
 /// the two cannot drift apart.
 const SAMPLE_COL: usize = 12;
+
+/// What the private directory of an instrumented run is named for.
+const PROFILE_DUMP_DIR_PURPOSE: &str = "axle_profile";
+
+/// The dump's file name inside that directory.
+const PROFILE_DUMP_FILE: &str = "axle-profile.txt";
 
 fn print_report(report: &axle_bench::ProfileReport) {
     println!();
@@ -236,26 +253,6 @@ fn ended_text(report: &axle_bench::ProfileReport) -> String {
         },
         Ended::TimedOut => "stopped at the --timeout cap".to_string(),
         Ended::Interrupted => "stopped by Ctrl-C".to_string(),
-    }
-}
-
-/// A duration, in the unit a reader can hold: seconds past a second,
-/// milliseconds below it.
-fn fmt_ms(ms: Option<f64>) -> String {
-    match ms {
-        None => "—".to_string(),
-        Some(ms) if ms >= 1000.0 => format!("{:.2} s", ms / 1000.0),
-        Some(ms) => format!("{:.0} ms", ms),
-    }
-}
-
-/// A size, in the unit a reader can hold.
-fn fmt_kb(kb: Option<u64>) -> String {
-    match kb {
-        None => "—".to_string(),
-        Some(kb) if kb >= 1024 * 1024 => format!("{:.2} GiB", kb as f64 / (1024.0 * 1024.0)),
-        Some(kb) if kb >= 1024 => format!("{:.1} MiB", kb as f64 / 1024.0),
-        Some(kb) => format!("{kb} KiB"),
     }
 }
 
@@ -411,51 +408,9 @@ fn render_graph(
     }
 }
 
-/// Nanoseconds in the unit a reader can hold.
-fn fmt_ns(ns: u64) -> String {
-    if ns >= 1_000_000_000 {
-        format!("{:.2} s", ns as f64 / 1e9)
-    } else if ns >= 1_000_000 {
-        format!("{:.0} ms", ns as f64 / 1e6)
-    } else if ns >= 1_000 {
-        format!("{:.0} µs", ns as f64 / 1e3)
-    } else {
-        format!("{ns} ns")
-    }
-}
-
-/// Bytes in the unit a reader can hold.
-fn fmt_bytes(bytes: u64) -> String {
-    const MIB: u64 = 1024 * 1024;
-    if bytes >= 1024 * MIB {
-        format!("{:.2} GiB", bytes as f64 / (1024.0 * MIB as f64))
-    } else if bytes >= MIB {
-        format!("{:.1} MiB", bytes as f64 / MIB as f64)
-    } else if bytes >= 1024 {
-        format!("{:.1} KiB", bytes as f64 / 1024.0)
-    } else {
-        format!("{bytes} B")
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{fmt_kb, fmt_ms, pretty_symbol};
-
-    #[test]
-    fn test_fmt_ms_changes_unit_at_a_second() {
-        assert_eq!(fmt_ms(Some(940.0)), "940 ms");
-        assert_eq!(fmt_ms(Some(1500.0)), "1.50 s");
-        assert_eq!(fmt_ms(None), "—");
-    }
-
-    #[test]
-    fn test_fmt_kb_changes_unit_at_each_step() {
-        assert_eq!(fmt_kb(Some(512)), "512 KiB");
-        assert_eq!(fmt_kb(Some(2048)), "2.0 MiB");
-        assert_eq!(fmt_kb(Some(3 * 1024 * 1024)), "3.00 GiB");
-        assert_eq!(fmt_kb(None), "—");
-    }
+    use super::pretty_symbol;
 
     #[test]
     fn test_pretty_symbol_drops_a_compiler_prefix_and_nothing_else() {

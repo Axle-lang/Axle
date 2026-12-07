@@ -108,8 +108,6 @@
 | `§1093` | Release artifacts carry unsigned checksums, no provenance, and a missing GPG key only warns | 🟡 | Security and supply chain |
 | `§1095` | Build tools and base images are downloaded without an integrity check | 🟢 | Security and supply chain |
 | `§1098` | web/pnpm-lock.yaml carries dependency advisories and CI never audits it | 🟢 | Security and supply chain |
-| `§1101` | axle profile writes its dump to a predictable path in the shared temp directory | 🟢 | Security and supply chain |
-| `§1102` | axle toolchain status builds its link probe in a predictable shared temp directory | 🟢 | Security and supply chain |
 
 ---
 
@@ -3267,27 +3265,5 @@ A `pnpm audit` run reported 48 advisories (1 critical, 20 high). It was not re-r
 
 **Guard**: `pnpm audit --prod` exits 0 in CI.
 **Where**: `web/apps/{docs,landing}/package.json`, `web.yml`
-**Size**: S
-**Source**: security review of the tree at `c5038b5`, read and not run.
-
-### §1101 — axle profile writes its dump to a predictable path in the shared temp directory 🟢
-
-`axle profile` names the instrumented run's dump `axle-profile-<pid>.txt` in `env::temp_dir()` (`crates/6-tools/axle_cli/src/commands/profile.rs:84`) and passes it to the profiled program through `AXLE_PROFILE_OUT` (`crates/6-tools/axle_bench/src/profile/instrumented.rs:28`). The runtime opens it with `O_WRONLY | O_CREAT | O_TRUNC` and no `O_EXCL` or `O_NOFOLLOW` (`crates/4-runtime/axle_runtime/src/profile/dump.rs:199-205`). Another local user who guesses the pid can leave a symlink at that name, and the dump then truncates and overwrites whatever it points to with the profile text.
-
-Only the instrumented mode is affected (`!req.sample`, `profile.rs:95`).
-
-**Guard**: A test that plants a symlink at the old predictable name and checks the target is left alone; it fails on the current tree. Not run.
-**Where**: `crates/6-tools/axle_cli/src/commands/profile.rs`, `crates/6-tools/axle_bench/src/profile/instrumented.rs`, `crates/4-runtime/axle_runtime/src/profile/dump.rs`, `crates/6-tools/axle_cli/src/commands/run.rs`
-**Size**: S
-**Source**: security review of the tree at `c5038b5`, read and not run.
-
-### §1102 — axle toolchain status builds its link probe in a predictable shared temp directory 🟢
-
-`probe_link` (`crates/6-tools/axle_cli/src/commands/toolchain/status.rs:87-101`) uses `env::temp_dir().join("axle_toolchain_probe_<pid>")` and creates it with `create_dir_all`, which succeeds when the directory already exists or is a symlink to a directory. It then writes the probe source into it, builds and links there, and finally runs `remove_dir_all`. Someone who pre-creates the name controls where the probe files land and what the linker reads.
-
-The probe is only linked, never executed: a search of `status.rs` finds no process spawn. The consequence is a file written into a directory the planter chose, or a substituted input to the link, not code execution by itself. That is why this is rated below OUT-5.
-
-**Guard**: A test that pre-creates the old name and expects `probe_link` to use a different, fresh directory. Not run.
-**Where**: `crates/6-tools/axle_cli/src/commands/toolchain/status.rs`, `crates/6-tools/axle_cli/src/commands/run.rs`
 **Size**: S
 **Source**: security review of the tree at `c5038b5`, read and not run.

@@ -664,8 +664,6 @@ The table below says where each id lives today. It is the only place to update w
 | `§1093` | Release artifacts carry unsigned checksums, no provenance, and a missing GPG key only warns | [`tooling.md`](tooling.md) |
 | `§1095` | Build tools and base images are downloaded without an integrity check | [`tooling.md`](tooling.md) |
 | `§1098` | web/pnpm-lock.yaml carries dependency advisories and CI never audits it | [`tooling.md`](tooling.md) |
-| `§1101` | axle profile writes its dump to a predictable path in the shared temp directory | [`tooling.md`](tooling.md) |
-| `§1102` | axle toolchain status builds its link probe in a predictable shared temp directory | [`tooling.md`](tooling.md) |
 
 ## How to add an entry
 
