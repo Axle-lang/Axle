@@ -64,7 +64,6 @@ An entry stays open as long as the blocker described below is not lifted
 | `§1019` | A module or directory named `f32` cannot appear in a `use` path | 🟢 | front-end · parser (same family as §281) |
 | `§1020` | Two owned fields of a class cannot be swapped (E0765) | 🟢 | sema · ownership |
 | `§1077` | shellQuoteWindows leaves %VAR%, a trailing backslash and CR/LF able to break out of the quotes | 🟡 | stdlib · security review |
-| `§1078` | A batch target named with a trailing dot or space skips the cmd.exe argument encoder | 🟢 | stdlib · security review |
 | `§1079` | isLoopback answers false for loopback spellings the connection resolves | 🟢 | stdlib · security review |
 | `§1080` | HTTP redirects strip only three headers across origins and replay the body on 307 and 308 | 🟢 | stdlib · security review |
 | `§1081` | A TLS close without close-notify is read as a normal end of an EOF-delimited HTTP body | 🟢 | stdlib · security review |
@@ -2100,17 +2099,6 @@ This extends §1060, which lists only the `%VAR%` point.
 
 **Guard**: A sample or native test over `shellQuoteWindows("%PATH%")`, `shellQuoteWindows("a\\")` and `shellQuoteWindows("a\nb")`, written to fail on the present answer, and a round-trip against the subprocess encoder on Windows.
 **Where**: `crates/5-stdlib/axle_stdlib/axle/text/escape.axle`, `crates/5-stdlib/axle_stdlib/native/sys/subprocess/spawn/sys_windows/encode.rs`
-**Size**: S
-**Source**: security review of the tree at `c5038b5`, read and not run.
-
-### §1078 — A batch target named with a trailing dot or space skips the cmd.exe argument encoder 🟢
-
-`routes_through_cmd` (`crates/5-stdlib/axle_stdlib/native/sys/subprocess/spawn/sys_windows/encode.rs:60`) lowercases the command and tests `ends_with(".bat") || ends_with(".cmd")`. Windows strips trailing dots and spaces from the file name, so `build.bat.` still resolves to a batch file that `cmd.exe` runs, while this test is false and the arguments are encoded for an ordinary executable (`append_argument`, C-runtime rules) rather than `append_cmd_argument`. The metacharacter escaping and the `%`/CR/LF refusal then do not apply.
-
-The code side is confirmed: the test is a plain suffix match. The Windows name-normalisation behaviour was not run or verified here.
-
-**Guard**: `line("build.bat.", &["x&calc"])` encodes the argument as the batch encoder does (caret-escaped) or is refused; red before.
-**Where**: `crates/5-stdlib/axle_stdlib/native/sys/subprocess/spawn/sys_windows/encode.rs`
 **Size**: S
 **Source**: security review of the tree at `c5038b5`, read and not run.
 

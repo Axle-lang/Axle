@@ -281,21 +281,21 @@ native/
     math.rs                                   22
     mod.rs                                     4
     random.rs                                208
-  sys/                                      2569  (12 fichiers)
+  sys/                                      2572  (12 fichiers)
     mod.rs                                    17
     process.rs                                67
     subprocess.rs                            349
     sys.rs                                   250
-    subprocess/                             1886  (8 fichiers)
+    subprocess/                             1889  (8 fichiers)
       spawn.rs                               217
-      spawn/                                1669  (7 fichiers)
+      spawn/                                1672  (7 fichiers)
         sys_unix.rs                          405
         sys_windows.rs                       412
         sys_unix/                            294  (2 fichiers)
           actions.rs                         175
           marshal.rs                         119
-        sys_windows/                         558  (3 fichiers)
-          encode.rs                          228
+        sys_windows/                         561  (3 fichiers)
+          encode.rs                          231
           ffi.rs                             193
           handles.rs                         137
   system/                                    129  (2 fichiers)

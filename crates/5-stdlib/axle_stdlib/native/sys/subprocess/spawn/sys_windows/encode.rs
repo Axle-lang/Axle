@@ -57,8 +57,11 @@ pub(super) fn command_line(command: &str, args: &[String]) -> Option<Vec<u16>> {
 /// the command interpreter, whose parser runs **before** the C runtime's and
 /// obeys none of its rules. Everything [`append_argument`] does is undone
 /// there, so the target decides which encoder an argument gets.
+///
+/// Win32 drops trailing dots and spaces from the last path component, so
+/// `build.bat.` names the same file as `build.bat` and must be read the same.
 fn routes_through_cmd(command: &str) -> bool {
-    let lower = command.to_ascii_lowercase();
+    let lower = command.trim_end_matches(['.', ' ']).to_ascii_lowercase();
     lower.ends_with(".bat") || lower.ends_with(".cmd")
 }
 
@@ -290,6 +293,21 @@ mod tests {
         assert!(routes_through_cmd(r"C:\tools\Deploy.Cmd"));
         assert!(!routes_through_cmd("build.exe"));
         assert!(!routes_through_cmd("bat"));
+    }
+
+    #[test]
+    fn test_a_batch_target_with_trailing_dots_or_spaces_is_still_a_batch() {
+        // Win32 strips them, so the loader still starts `build.bat` through
+        // `cmd.exe`; the encoder has to agree or `&` is a second command.
+        for target in ["build.bat.", "build.bat ", "build.cmd. .", "build.bat..."] {
+            let got = line(target, &["x&calc"]).expect("a batch argument encodes");
+            assert!(
+                got.contains("^&"),
+                "{target:?} must use the batch encoder, got: {got}"
+            );
+        }
+        assert!(!routes_through_cmd("build.exe."));
+        assert!(!routes_through_cmd("..."));
     }
 
     fn rendered(command: &str, args: &[&str]) -> String {
