@@ -42,5 +42,6 @@
 - { name: "needs-repro",    color: "f9d0c4", description: "No program yet that shows it" }
 - { name: "design-needed",  color: "d4c5f9", description: "A choice has to be made before any code" }
 - { name: "blocked",        color: "000000", description: "Waits on another issue or a missing prerequisite" }
+- { name: "security",       color: "b60205", description: "A weakness an attacker could use; hardening counts" }
 - { name: "good first issue", color: "7057ff", description: "Small and self-contained" }
 - { name: "help wanted",      color: "008672", description: "Open to a contributor" }
