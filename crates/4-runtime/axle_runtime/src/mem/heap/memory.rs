@@ -561,7 +561,7 @@ mod tests {
         unsafe {
             // One byte past the threshold maps two huge pages, so a request for
             // exactly that span fits the mapping already held.
-            let block = __axle_runtime_huge_alloc(HUGE_THRESHOLD + 1) as *mut c_void;
+            let block = __axle_runtime_huge_alloc(HUGE_THRESHOLD + 1);
             assert!(!block.is_null());
             let same = __axle_runtime_buffer_realloc(block, HUGE_THRESHOLD * 2);
             assert_eq!(same, block);
