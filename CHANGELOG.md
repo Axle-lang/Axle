@@ -26,6 +26,7 @@ under **Breaking**.
 
 ### Changed
 
+- The HTTP client forwards only `Accept*` and `User-Agent` headers when a redirect leaves the origin (it removed just `Authorization`, `Cookie` and `Proxy-Authorization`), does not replay a body to another origin on a 307 or 308 (the redirect response is returned), and refuses a redirect from `https` to `http`.
 - In a `use` path every module segment of a project import is its own link: it opens that module, or shows the folder holding the modules below it, instead of always opening the last file.
 - **Axle is licensed under the GNU Affero General Public License, version 3
   (`AGPL-3.0-only`).** The `LICENSE` file, the crate manifests (`license`), the
@@ -38,6 +39,7 @@ under **Breaking**.
 
 ### Fixed
 
+- A redirect whose `Location` is an absolute URL no longer makes the HTTP client read a released string on the next hop.
 - `axle profile` and `axle toolchain status` build in a directory they create exclusively (owner-only on Unix) instead of one named from the pid in the shared temp directory, so a neighbour can no longer plant a link there.
 - A profiled program (`axle profile`) no longer writes its dump through a symbolic link planted at the dump's name, and creates it readable by its owner alone.
 - `std/log` writes a control character of a message as an escape (`\n`, `\r`, `\xNN`) and doubles a backslash, so a logged string can no longer forge extra log lines.

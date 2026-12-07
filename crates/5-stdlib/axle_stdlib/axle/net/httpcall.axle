@@ -284,10 +284,18 @@ class HttpRequest {
  *
  * A 301, 302 or 303 answering anything but HEAD is re-issued as a GET with
  * the body dropped: mandatory for a 303, and for the other two what RFC 9110
- * codifies from what deployed clients already did. A 307 or 308 keeps both.
+ * codifies from what deployed clients already did. A 307 or 308 keeps both
+ * on the same origin.
+ *
+ * A hop to another origin carries only the headers that name the client and
+ * its preferences (see [`isOriginNeutralHeader`]), never the caller's own
+ * credentials under whatever name, and never a body: a 307 or 308 that would
+ * replay a body to another origin is not followed, and its response is
+ * returned for the caller to read. A hop from `https` to `http` is refused.
  *
  * @throws IOException on a connect failure, a malformed response, a bound
- *         exceeded, or a scheme that is neither `http` nor `https`.
+ *         exceeded, a scheme that is neither `http` nor `https`, or a
+ *         redirect from `https` to `http`.
  */
 fn runExchange(
     verb : string,
@@ -319,12 +327,17 @@ fn runExchange(
         let location : string = response.header("Location");
         if (location.isEmpty()) { return response; }
         let next : string = resolveLocation(url, location);
-        // A credential is granted to one origin. Following a redirect to
-        // another and re-sending it hands the secret to whoever controls
-        // the `Location` header, which on a compromised or merely open
-        // redirect is not the server the caller trusted.
+        // A header or a body is granted to one origin. Following a redirect
+        // to another and re-sending them hands whatever they carry to
+        // whoever controls the `Location` header, which on a compromised or
+        // merely open redirect is not the server the caller trusted.
         if (!sameOrigin(url, next)) {
-            headers = withoutCredentials(headers);
+            if (urlScheme(url).equalsIgnoreCase("https") && urlScheme(next).equalsIgnoreCase("http")) {
+                throw IOException("HTTP redirect from https to http refused");
+            }
+            let keepsBody : bool = code == 307 || code == 308;
+            if (keepsBody && !body.isEmpty()) { return response; }
+            headers = onlyOriginNeutralHeaders(headers);
         }
         url = next;
         if (code == 301 || code == 302 || code == 303) {
@@ -355,7 +368,10 @@ fn runExchange(
  */
 fn resolveLocation(base : string, location : string) : string {
     if (!urlScheme(location).isEmpty()) {
-        return location;
+        // A copy, not the argument: the value is a view into the response
+        // that was read to get it, and the response is released when the
+        // loop turns over, which is when this answer becomes the next URL.
+        return byteSlice(location, 0, location.byteLength);
     }
     let scheme : string = urlScheme(base);
     if (location.startsWith("//")) {
@@ -418,15 +434,15 @@ fn sameOrigin(a : string, b : string) : bool {
 }
 
 /**
- * The header block with every credential-bearing field removed.
+ * The header block reduced to the fields that are safe to send to any origin.
  *
- * `Authorization` and `Cookie` are what a caller grants to one origin;
- * `Proxy-Authorization` is granted to one hop. Everything else the caller
- * set is its own business and travels on.
+ * A deny-list of credential names misses every one the caller invented
+ * (`X-Api-Key`, a signed-request header), so a hop to another origin forwards
+ * an allow-list instead: what is not named here stays behind.
  *
  * @param headers  the request's field block, `Name: Value\r\n` repeated
  */
-fn withoutCredentials(headers : string) : string {
+fn onlyOriginNeutralHeaders(headers : string) : string {
     let n : i64 = headers.byteLength;
     var kept : string = "";
     var lineStart : i64 = 0;
@@ -434,7 +450,7 @@ fn withoutCredentials(headers : string) : string {
         let lineEnd : i64 = fieldLineEnd(headers, lineStart);
         let colon : i64 = fieldNameEnd(headers, lineStart, lineEnd);
         let name : string = byteSlice(headers, lineStart, colon).trim();
-        if (!isCredentialHeader(name)) {
+        if (isOriginNeutralHeader(name)) {
             kept = kept + byteSlice(headers, lineStart, lineEnd) + "\r\n";
         }
         lineStart = lineEnd + 2;
@@ -442,10 +458,13 @@ fn withoutCredentials(headers : string) : string {
     return kept;
 }
 
-/** Whether `name` carries a credential scoped to one origin or one hop. */
-fn isCredentialHeader(name : string) : bool {
+/**
+ * Whether `name` says who the client is or what it can read, and so tells the
+ * next origin nothing the caller meant to keep from it.
+ */
+fn isOriginNeutralHeader(name : string) : bool {
     return match name.toLowerCase() {
-        "authorization" | "cookie" | "proxy-authorization" => true,
+        "accept" | "accept-charset" | "accept-encoding" | "accept-language" | "user-agent" => true,
         _ => false,
     };
 }

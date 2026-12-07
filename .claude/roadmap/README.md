@@ -651,11 +651,11 @@ The table below says where each id lives today. It is the only place to update w
 | `§1075` | Sema doors that answer a quiet default, a second spelling, or a hole nobody pins | [`refactor.md`](refactor.md) |
 | `§1076` | No shared-library output: an Axle library cannot be loaded by a host that loads DLLs | [`features.md`](features.md) |
 | `§1079` | isLoopback answers false for loopback spellings the connection resolves | [`bugs.md`](bugs.md) |
-| `§1080` | HTTP redirects strip only three headers across origins and replay the body on 307 and 308 | [`bugs.md`](bugs.md) |
 | `§1081` | A TLS close without close-notify is read as a normal end of an EOF-delimited HTTP body | [`bugs.md`](bugs.md) |
 | `§1082` | The HTTP client has no default timeout, and a timeout bounds each read, not the exchange | [`bugs.md`](bugs.md) |
 | `§1085` | A completed IO future that is cancelled never releases its result | [`bugs.md`](bugs.md) |
 | `§1087` | The offload pool queue is unbounded and cancelling a future leaves its job queued | [`bugs.md`](bugs.md) |
+| `§1103` | A redirect's absolute Location is read after the response that owned it is released | [`bugs.md`](bugs.md) |
 | `§1089` | No Cargo.lock is committed and no workflow builds with --locked | [`tooling.md`](tooling.md) |
 | `§1090` | Third-party GitHub Actions are pinned by a movable tag, release path included | [`tooling.md`](tooling.md) |
 | `§1091` | A pushed release tag still starts a signed release with no protected environment | [`tooling.md`](tooling.md) |
