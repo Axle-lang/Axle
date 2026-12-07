@@ -384,7 +384,6 @@ The table below says where each id lives today. It is the only place to update w
 | `§398` | `InstantiationKey::of` = `format!("{args:?}")`: a cache key by Debug format | [`refactor.md`](refactor.md) |
 | `§399` | The ownership lattice walker is a tree, not a CFG | [`refactor.md`](refactor.md) |
 | `§400` | The memory correctness of the collections lives in sema, with no safety net in their crate | [`refactor.md`](refactor.md) |
-| `§401` | Catch coverage is counted by names (sema) and by ids (codegen) | [`refactor.md`](refactor.md) |
 | `§414` | TLS: all failures indistinguishable, negative timeout unspecified | [`bugs.md`](bugs.md) |
 | `§417` | `#[axle_native]`: no panic safety net → exception ahead of the C ABI | [`bugs.md`](bugs.md) |
 | `§418` | The native scan of `build.rs` checks only the name and the arity: neither the parameter types, nor the order, nor the return type | [`tooling.md`](tooling.md) |
@@ -574,7 +573,6 @@ The table below says where each id lives today. It is the only place to update w
 | `§987` | A user function that wraps `panicMsg` is not known never to return | [`bugs.md`](bugs.md) |
 | `§988` | `AXLE_SAMPLE_FILTER` filters nothing in the integration suite | [`tooling.md`](tooling.md) |
 | `§989` | Six `control_flow/` samples have no `EXPECTED_EXIT`, so their exit code is not held | [`tooling.md`](tooling.md) |
-| `§990` | `axle_fmt::bin_sym` duplicates `BinaryOp::symbol` | [`refactor.md`](refactor.md) |
 | `§991` | `use` gives a module and a symbol the same syntax; the reader needs the module list to tell them apart | [`features.md`](features.md) |
 | `§992` | `Console::println` duplicates the prelude `println` | [`features.md`](features.md) |
 | `§993` | Annotation pages do not say what happens when the annotation is left out | [`features.md`](features.md) |

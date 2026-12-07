@@ -1600,39 +1600,6 @@ and not to reading.
 **Depends on** : §42 (the two sides of the allocation counter do not cover
 the same paths).
 
-### §401 — The catch coverage is counted by names (sema) and by ids (codegen)
-
-The coverage of `catch` clauses is established by **names** on the sema side
-(`exception_check`) and by **ids** on the codegen side (`catch_closure`) — two
-sets that are equivalent-but-different. `dispatch.rs` picks the last handler
-without a test when `Rethrow::Never`: if the two models diverge, it is the
-wrong handler that runs, without a diagnostic. It is the only place in the
-backend where "if this set were false, X would be false first" is the only
-defence.
-
-**Where** : `crates/2-sema/axle_sema/src/hir_checks/exceptions/`, `crates/3-codegen/axle_codegen/src/hir_codegen/exceptions/` (`catch_closure`, `dispatch.rs`).
-
-**Docs** : `docs/internal/codegen/lowering/exceptions.md`.
-
-**What blocks** : making the same set carry (both can read a
-sema fact: "this clause covers this type id") — the stamp probably exists
-already in a form written for the E0xxx coverage; the gate is to name it
-and read it from both sides.
-
-**Guard** : an IR-text test where a named catch clause and its id diverge —
-the current one is the control: they do not diverge today.
-
-**Size** : M.
-
-**Depends on** : §267 (three walks of the catch frames).
-
-## #glm — GLM audit, pass 3 (2026-11-01)
-
-*The `lambdas` table has not been replayed: the entry remains here pending
-verification.*
-
-## #glm — GLM audit, pass 4 (2026-11-01)
-
 ### §454 — The handover reads the `returns_owned_string` proof before it is complete
 
 > **To reconfirm:** the window inversion is traced; the divergence of
@@ -3293,15 +3260,6 @@ Minimal repro to write: none; a missing fact. The guard: a second pipeline call 
 **Where**: `crates/0-base/axle_diagnostics/src/source.rs:85`, `crates/6-tools/axle_cli/src/pipeline/{front,mod}.rs`.
 **Size**: S for both.
 **Source**: `.claude/audit/proposals/build-and-testing/INCREMENTAL_BUILD_18_05_2026.md` §4 B-08, B-11.
-
-### §990 — `axle_fmt::bin_sym` duplicates `BinaryOp::symbol` 🟢
-
-Two operator-symbol tables exist: `bin_sym` in `crates/6-tools/axle_fmt/src/lower/exprs/atoms.rs:115` and `BinaryOp::symbol` in `crates/0-base/axle_ast/src/expression/operators.rs:83`.
-
-**Guard**: the formatter's existing tests keep their output unchanged after `bin_sym` is removed in favour of `BinaryOp::symbol`.
-**Where**: `crates/6-tools/axle_fmt/src/lower/exprs/atoms.rs`, `crates/0-base/axle_ast/src/expression/operators.rs`.
-**Size**: S
-**Source**: `.claude/audit/reviews/language-review-findings-2026-11.md` (§6, §7 item 7)
 
 ### §1012 — Four cleanup mechanisms with four scopes: `defer` per block, `finally` per construction, scope destructor, arena rewind 🟡
 
