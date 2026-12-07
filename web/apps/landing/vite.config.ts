@@ -2,6 +2,7 @@ import tailwindcss from '@tailwindcss/vite';
 import adapter from '@sveltejs/adapter-static';
 import { sveltekit } from '@sveltejs/kit/vite';
 import { defineConfig } from 'vite';
+import { csp } from '../../csp';
 
 export default defineConfig({
   plugins: [
@@ -15,6 +16,7 @@ export default defineConfig({
       adapter: adapter(),
       // Demo links point at not-yet-built routes during early phases;
       // warn instead of aborting the prerender crawl.
+      csp,
       prerender: { handleHttpError: 'warn', handleMissingId: 'warn' }
     })
   ]

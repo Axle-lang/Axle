@@ -670,7 +670,6 @@ The table below says where each id lives today. It is the only place to update w
 | `§1095` | Build tools and base images are downloaded without an integrity check | [`tooling.md`](tooling.md) |
 | `§1098` | web/pnpm-lock.yaml carries dependency advisories and CI never audits it | [`tooling.md`](tooling.md) |
 | `§1099` | The bincode exemption in deny.toml describes a dependency the tree does not have | [`tooling.md`](tooling.md) |
-| `§1100` | The landing and docs sites ship no CSP or security headers | [`tooling.md`](tooling.md) |
 | `§1101` | axle profile writes its dump to a predictable path in the shared temp directory | [`tooling.md`](tooling.md) |
 | `§1102` | axle toolchain status builds its link probe in a predictable shared temp directory | [`tooling.md`](tooling.md) |
 

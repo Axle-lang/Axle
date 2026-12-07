@@ -52,6 +52,16 @@ The generators in `tools/` are TypeScript files that Node runs itself
 (`node tools/gen-docs.ts`): they use only syntax that can be erased, which needs
 Node 22.18 or newer.
 
+## Security headers
+
+`web/csp.ts` is the Content-Security-Policy both sites pass to SvelteKit: in
+`hash` mode the framework hashes each page's one inline script and writes the
+policy into a `<meta>` tag, so `script-src` stays free of `'unsafe-inline'`.
+`static/_headers` of each app carries what a `<meta>` cannot (`frame-ancestors`)
+plus `nosniff` and the referrer policy; the landing's also fixes the content
+type of `install.sh`. A new origin a page loads from (fonts, images) is added to
+`web/csp.ts`, or the browser refuses it.
+
 ## Environment (per Cloudflare Pages project)
 
 `PUBLIC_LANDING_DOMAIN`, `PUBLIC_DOCS_DOMAIN`, `PUBLIC_AXLE_VERSION` —

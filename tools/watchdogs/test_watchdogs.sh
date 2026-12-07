@@ -179,6 +179,14 @@ expect_gate pass check_facade_delegates.sh     "${FIXTURES}/facade_delegates/goo
 # (`crates/7-dev/axle_doccheck/src/checks/inventory.rs`). A generated page has
 # no shell gate of its own.
 
+# check_web_sites_ship_security_headers — every site under web/apps/ carries
+# nosniff, a referrer policy and frame-ancestors in static/_headers, and passes
+# the shared CSP to SvelteKit.
+expect_gate fail check_web_sites_ship_security_headers.sh "${FIXTURES}/web_sites_ship_security_headers/bad_no_headers" "a site with no static/_headers is rejected"
+expect_gate fail check_web_sites_ship_security_headers.sh "${FIXTURES}/web_sites_ship_security_headers/bad_no_nosniff" "a _headers file without nosniff is rejected"
+expect_gate fail check_web_sites_ship_security_headers.sh "${FIXTURES}/web_sites_ship_security_headers/bad_no_csp"     "a vite config that does not pass the shared csp is rejected"
+expect_gate pass check_web_sites_ship_security_headers.sh "${FIXTURES}/web_sites_ship_security_headers/good"           "a site with the headers and the csp is accepted"
+
 # check_workflows_hold_least_privilege — a workflow-level `contents: write` is
 # inherited by every job, and a branch name substituted into a `run:` script is
 # executed. The accepted form keeps the write on the publishing job and passes

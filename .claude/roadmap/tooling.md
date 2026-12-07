@@ -109,7 +109,6 @@
 | `§1095` | Build tools and base images are downloaded without an integrity check | 🟢 | Security and supply chain |
 | `§1098` | web/pnpm-lock.yaml carries dependency advisories and CI never audits it | 🟢 | Security and supply chain |
 | `§1099` | The bincode exemption in deny.toml describes a dependency the tree does not have | 🟢 | Security and supply chain |
-| `§1100` | The landing and docs sites ship no CSP or security headers | 🟢 | Security and supply chain |
 | `§1101` | axle profile writes its dump to a predictable path in the shared temp directory | 🟢 | Security and supply chain |
 | `§1102` | axle toolchain status builds its link probe in a predictable shared temp directory | 🟢 | Security and supply chain |
 
@@ -3280,15 +3279,6 @@ The migration itself is §22.2.
 
 **Guard**: The exemption's text names the real dependency path; the migration entry closes the exemption.
 **Where**: `deny.toml`
-**Size**: S
-**Source**: security review of the tree at `c5038b5`, read and not run.
-
-### §1100 — The landing and docs sites ship no CSP or security headers 🟢
-
-Neither `web/apps/landing/static/` nor `web/apps/docs/static/` has a `_headers` file (only `axle-social.png`, plus `install.sh` on the landing); no config sets `Content-Security-Policy`, `X-Content-Type-Options` or `Referrer-Policy`. `{@html}` appears 15 times in the Svelte sources (the exact count depends on what is included), for example `web/apps/docs/src/routes/reference/[slug]/+page.svelte:42,67,105` and `web/apps/landing/src/routes/+page.svelte:60`, on content generated from the repository. No XSS was found today; each site was not traced.
-
-**Guard**: A build check that the `_headers` file exists in each output, and a header check against the deployed site.
-**Where**: `web/apps/landing/static/`, `install.sh`
 **Size**: S
 **Source**: security review of the tree at `c5038b5`, read and not run.
 
