@@ -1,5 +1,5 @@
 //! Declaration / aggregate-type formatter tests
-//! (`crates/6-tools/axle_fmt/src/lower/decls.rs` and `crates/6-tools/axle_fmt/src/lower/decls/`).
+//! (`crates/6-tools/axle_fmt/src/lower/decls/`).
 //!
 //! Each case asserts the exact formatted output and re-formats it to prove
 //! idempotency (`format(format(x)) == format(x)`) — see `tests/format.rs`

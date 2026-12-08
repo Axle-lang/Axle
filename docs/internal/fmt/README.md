@@ -96,12 +96,17 @@ does not fit:                        foo(
 | `lower/layout/punct.rs` | the delimited-list builders, written as associated functions of `Doc` (`Doc::punctuated`, `Doc::braced_list`, `Doc::filled_list`, `Doc::tuple`, …), delimiter break parameterised by list shape |
 | `lower/layout/braces.rs` | the one brace-attachment rule every compound form shares (`brace_on_same_line` read in one place) |
 | `lower/layout/align.rs` | the shared run-alignment rule (field `:` columns, trailing-comment columns) and its spread bound |
-| `lower/layout/verbatim.rs` | every construct sliced back from source: `Error` nodes, literal spellings, and the formatting-directive regions (the trait / `@derive` choice is `is_verbatim_decl` in `lower/decls.rs`) |
+| `lower/layout/verbatim.rs` | every construct sliced back from source: `Error` nodes, literal spellings, and the formatting-directive regions (the trait / `@derive` choice is `is_verbatim_decl` in `lower/decls/dispatch.rs`) |
 | `lower/decls/uses.rs` | the `use`-line layer sort |
 | `edits/diff.rs` | the line diff both reporting drivers show ("what would change?") |
 | `config/project.rs` | the one project-model → `FmtConfig` conversion every driver shares |
 | `files/source.rs` | the byte-offset questions the lowering asks of the author's text: where a line starts and ends, how many blank lines precede an offset |
-| `lower/decls.rs` | functions, variables, type aliases, `use`, the `pub` marker, and `Enclosure` (what a construct around a declaration already printed for it); the parent of the declaration slice below |
+| `lower/decls/mod.rs` | wiring and re-exports of the declaration slice below |
+| `lower/decls/dispatch.rs` | the declaration dispatcher: annotations, the `pub` marker, the verbatim choice, type aliases |
+| `lower/decls/function.rs` | functions: signature, parameter list, `throws` clause, body |
+| `lower/decls/binding.rs` | `let` / `var` / `const` and destructuring, and `DeclEnd` (who terminates the binding) |
+| `lower/decls/use_decl.rs` | one `use` declaration rebuilt from its path and tree |
+| `lower/decls/enclosure.rs` | `Enclosure` (what a construct around a declaration already printed for it) and `MarkerPolicy` |
 | `lower/decls/` | aggregate types — `aggregates.rs` (`class` / `struct` / `trait` / `enum` and their bodies), `members.rs` (one member reads as), `member_span.rs` (where a member begins), `extern_block.rs` (the `extern … { … }` block printed back, empty ones included); and the two engines every declaration site shares — `annotations.rs` (the one door annotations are printed through: a declaration, a method, a field, a block head) and `head.rs` (`DeclHead`, the first line of a `class` / `struct` / `enum` / `exception`) |
 | `lower/stmts.rs` | `let`/`if`/`while`/`for`/`match`/`try`/`return`/`defer`/blocks/… |
 | `lower/exprs/` | expressions (`mod.rs` dispatcher) + the expression-kind precedence table and literal re-quoting (`atoms.rs`; operator binding powers and spellings are `axle_ast`'s `BinaryOp::binding_power` / `symbol`, and the escape encoding is `axle_lexer::escape_body`, the inverse of the lexer's decoder, which spells a NUL as `\0`); `exprs/matching.rs` reconstructs a `match type T { Pattern => body, … }` arm-by-arm; `exprs/patterns.rs` lowers the value-`match` pattern grammar (variants, literals, ranges, or-patterns, struct shapes) |
@@ -183,7 +188,7 @@ Beyond width-driven wrapping, the lowerer applies a few shape rules:
 - **A lone brace literal is hugged** (`exprs/calls.rs::lower_args`) —
   `f(Vec3 { … })` breaks the literal's fields and keeps the parentheses
   against it, instead of putting the whole literal on a line of its own.
-- **Use lists fill** (`decls::use_doc`, `punct::filled`) — a braced `use`
+- **Use lists fill** (`use_decl::use_doc`, `punct::filled`) — a braced `use`
   group breaks when it does not fit, then packs each line with as many
   imports as fit: every import after the first carries its own break
   decision, measured against the import that follows and not the whole list.

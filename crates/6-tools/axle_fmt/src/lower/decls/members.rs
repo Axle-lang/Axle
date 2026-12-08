@@ -16,7 +16,7 @@ use std::mem;
 use axle_ast::{ClassMember, ConstructorDecl, EnumVariant, Mutability, StructField};
 
 use super::annotations::annotation_lines;
-use super::{function_decl_doc, params_doc, throws_doc};
+use super::function::{function_decl_doc, params_doc, throws_doc};
 use crate::comments::leading_block_start;
 use crate::doc::Doc;
 use crate::files::source::{blank_lines_before, line_start};

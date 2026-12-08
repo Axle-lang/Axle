@@ -26,7 +26,8 @@ use axle_ast::declaration::{EmptyExternBlock, UseDecl};
 use axle_ast::{Annotation, Declaration, DeclarationKind, ExternAbi, Program, Span};
 
 use super::annotations::annotation_lines;
-use super::{lower_decl_in, Enclosure, MarkerPolicy};
+use super::dispatch::lower_decl_in;
+use super::enclosure::{Enclosure, MarkerPolicy};
 use crate::doc::Doc;
 use crate::lower::decls::types::extern_marker;
 use crate::lower::{lower_seq, LowerCtx, SeqLevel};
