@@ -231,5 +231,5 @@ Strong refcounting doesn't break cycles. Two `Shared<T>` values that point at ea
 |---|---|---|
 | Strong-count cycles | Leak. The compiler does not detect cycles, and choosing the weak edge is the user's job. | A cycle analysis in sema that proposes weak edges. |
 | Race-freedom of the payload | Not provided. The atomic counts protect the block, not the fields. | Out of the tier. Use `synchronized` around the fields. |
-| Automatic promotion of collection elements to `Shared<T>` | Not implemented. The user opts in. | A sema analysis over collection lifetimes. |
+| Automatic promotion of collection elements to `Shared<T>` | Not implemented. The user opts in with `share new T(...)`. | A sema analysis over collection lifetimes. |
 | Moving an existing array into the shared tier (own to `Shared<T[]>` for a flat buffer) | Refused. `share` accepts only an allocation written inside the call (`shared_call::share_array_allocation`), and `unshare` on a `Shared<T[]>` is E0766. | Teaching `alloc/transitions.rs` the `[capacity \| length]` header, so the transitions can copy a flat buffer. |

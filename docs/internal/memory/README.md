@@ -25,7 +25,7 @@ Why there is no GC and no borrow checker is argued in
 | **Stack** | Object proven local (does not escape) | LLVM `alloca` | Frame pop | none |
 | **Arena** | The object escapes its block but not its frame, on a class whose teardown can be registered; a confined `new T[n]` of plain scalars too (`ArenaBump`) | inlined bump pointer (`axle_arena_alloc_slow` on chunk exhaustion) | `axle_arena_reset_to_mark` (cost is the chunks since the mark; codegen never emits the whole-pool `axle_arena_reset`) | none |
 | **Heap (owned)** | `new T(...)` that is neither stack nor arena | `malloc` for single objects; large `T[]` buffers use the huge tier, see [`tiers/huge-alloc.md`](tiers/huge-alloc.md) | `free` / destructor | none |
-| **Shared** | The program asks for refcounted ownership: `share new T(...)` or a `Shared<T>` annotation | `axle_shared_alloc` | refcount, then `axle_shared_free(ptr)` | 16 B (strong and weak `AtomicU32` and payload `size`) |
+| **Shared** | The program asks for refcounted ownership: `share new T(...)`; a `Shared<T>` annotation alone does not choose the tier, and a plain `new T(...)` put into such a slot is refused (E0034) | `axle_shared_alloc` | refcount, then `axle_shared_free(ptr)` | 16 B (strong and weak `AtomicU32` and payload `size`) |
 
 The HIR has one variant per tier: `HirExprKind::{StackAlloc, ArenaAlloc,
 HeapAlloc, SharedAlloc}`. Codegen routes each one through
@@ -362,6 +362,6 @@ says where the missing piece would plug in.
 | Item | State | Where it would plug in |
 |---|---|---|
 | Automatic cycle detection | Not implemented. Strong refcounting alone does not break cycles, and a cycle made only of `Shared<T>` edges leaks its backing storage. | A cycle collector would be a new sema analysis stamping weak edges. Today the user breaks a cycle with `Weak<T>`. |
-| Automatic promotion of long-lived collection elements to `Shared<T>` | Not implemented. The user opts in with the `Shared<T>` annotation or `share new T(...)`. | A sema analysis over collection lifetimes, feeding the existing `SharedAlloc` tier. |
+| Automatic promotion of long-lived collection elements to `Shared<T>` | Not implemented. The user opts in with `share new T(...)`. | A sema analysis over collection lifetimes, feeding the existing `SharedAlloc` tier. |
 | Per-scope arena pinning (`arena { ... }` nested blocks with their own reset boundary) | Not implemented. Granularity is per function and per loop only. | A new block form in the parser, then a per-block mark in `hir_passes::escape` and `loop_arena_scope`. |
 | Reference-count imbalance as a compile-time diagnostic | None. The ownership walk runs before the passes that insert the counted nodes, and no later check compares them. | A verify pass after `drop_insertion` that proves the pairing per binding, which needs a per-binding balance rule that returns and `Consumes` parameters respect. The `ALLOC_BALANCED` samples are the guard today. |

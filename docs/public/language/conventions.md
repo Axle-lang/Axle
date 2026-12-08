@@ -150,6 +150,15 @@ See [Memory model](../memory/memory.md) and
 [`Shared<T>` reference counting](../memory/shared.md) for the lifecycle
 details.
 
+## Reading `Name::thing`
+
+A capitalised name before `::` is a type: `Config::defaults()` calls a
+`static fn` of the class `Config`, and `Role::ADMIN` names a variant of the
+enum `Role`. A lowercase name before `::` is a module: `text::f64ToString(x)`
+calls a free function. The case of the name tells the two apart, for your own
+classes exactly as for the standard library; the library's side of the rule is
+in [How the library is shaped](../stdlib/overview.md).
+
 ## Error handling
 
 A function's failure set lives in its return type — `: R ! E1, E2`. A

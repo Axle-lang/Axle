@@ -137,9 +137,10 @@ extern "C" fn libc_free(p : ptr) : void;
 
 The opaque form has no element type; dereferencing it is
 rejected. The typed form `ptr<T>` is dereferenced with `*p`
-inside an `unsafe` block. To walk an array of elements, step the
-address explicitly — cast the pointer to `i64`, add
-`index × element size`, and cast back to `ptr<T>`.
+inside an `unsafe` block. To reach element `i`, index it with `p[i]`
+(see "Indexing a `ptr<T>`" below), or step the address
+explicitly — cast the pointer to `i64`, add `index × element size`, and
+cast back to `ptr<T>`.
 
 ## `unsafe { … }` blocks
 
@@ -171,6 +172,41 @@ fn norm(xs : ptr<f64>, n : i64) : f64 {
 > block with **E0707** at semantic-analysis time. The block itself
 > lowers to an ordinary block at codegen; it carries no runtime cost,
 > it only marks the unchecked region the gate allows.
+
+## Indexing a `ptr<T>` — `p[i]`
+
+A typed pointer can be indexed like a buffer: `p[i]` reads, and `p[i] = v`
+writes, the element `i` elements past the address. It is the same access as
+stepping the address by `i × sizeof(T)` bytes and dereferencing, without the
+casts.
+
+```axle
+fn readThrough(p : ptr<i64>) : i64 {
+    unsafe {
+        return p[0];
+    }
+}
+
+fn main() : i32 {
+    var slot : i64 = 5;
+    unsafe {
+        var p : ptr<i64> = (&slot) as ptr<i64>;
+        if (p[0] != 5) { return 1; }
+        p[0] = 11;
+        if (readThrough(p) != 11) { return 2; }
+    }
+    if (slot != 11) { return 3; }
+    return 0;
+}
+```
+
+- Nothing in the program says how many elements the pointer has, so the
+  access carries **no bounds check**. An index past the allocation is a wrong
+  read or write with no diagnostic.
+- Both directions are gated like `*p`: `p[i]` or `p[i] = v` outside an
+  `unsafe { }` block is rejected with **E0707**. The gate does not cross a
+  call, so a function that indexes a pointer parameter needs its own
+  `unsafe` block, as `readThrough` has.
 
 ## Unchecked array access — `getUnchecked` / `setUnchecked`
 

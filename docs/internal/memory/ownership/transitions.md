@@ -66,7 +66,7 @@ own T ──share──► Shared<T>          (move into a counted block)
            last reference           another reference live
                 │                        │
      copy to malloc, free block    release our handle,
-     ──► Nullable::Some(own T)     ──► Nullable::None
+     ──► the value (T | null)      ──► null
 ```
 
 ## HIR variants
@@ -74,7 +74,7 @@ own T ──share──► Shared<T>          (move into a counted block)
 - `HirExprKind::ShareOwned(Box<HirExpr>)`: `share x`. Carries the
   source expression that moves into the counted slot.
 - `HirExprKind::TryUnwrapShared(Box<HirTryUnwrap>)`: `unshare s`, carrying the operand and a `nullability` stamp that drives the null-check elision. Returns
-  `Nullable<own T>`, lowered as a diamond on the runtime strong count.
+  `T | null` (the owned value on the unique path, `null` otherwise), lowered as a diamond on the runtime strong count.
 
 The verbs reach the dedicated forms through `axle_sema::hir_builder::expr::mem::ownership_verbs`, which calls `shared_call::{share, unshare}`; no ordinary FFI call is involved.
 
@@ -204,16 +204,16 @@ if is_last {
     own_ptr = malloc(sizeof T)
     memcpy(own_ptr, shared_ptr, sizeof T)
     axle_shared_free(shared_ptr)      ; orphaned header and payload released
-    return Nullable::Some(own_ptr)
+    return own_ptr                    ; the T | null result, non-null
 } else {
-    return Nullable::None             ; another reference is live; our handle is released
+    return null                       ; another reference is live; our handle is released
 }
 ```
 
 - The contended branch does not restore the increment. `try_unwrap` consumes
   `s` on both paths. A failed unwrap really releases the reference, and the
   surviving holders free at their own scope exits.
-- `Nullable<own T>` lowers to an opaque pointer, so the merge is a single phi
+- The `T | null` result lowers to an opaque pointer, so the merge is a single phi
   against null.
 - On the unique branch an `Acquire` fence precedes the `memcpy` when the count is
   atomic, so the copy sees the writes another thread made before its release
@@ -224,7 +224,7 @@ if is_last {
 The `own T` that `try_unwrap` recovers is a fresh libc allocation that the escape
 pass cannot promote. `drop_insertion` registers it and emits a scope-exit
 `HirStmtKind::DropOwnedObject`: destructor, then `free`, null-guarded because
-the value is `Nullable<own T>`. The binding is excluded from cleanup when it is
+the value is `T | null`. The binding is excluded from cleanup when it is
 moved out (returned, passed, stored or re-wrapped), so `free` fires once.
 The codegen path is `axle_codegen::hir_codegen::alloc::free::lower_drop_owned_object`.
 
