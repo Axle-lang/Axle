@@ -100,20 +100,9 @@ that of a vanished mechanism, and the sentence around it is then wrong beyond th
 
 | Name cited | Where | What exists |
 |---|---|---|
-| `invoke_ctor`, `lower_alloc` | nine comments: `hir_builder/expr/mem/ctor_check.rs`, `stdlib_class/ctor_shape.rs`, `handle_verdict.rs`, `register.rs`, `trait_box/synth.rs`, and `axle_codegen/.../alloc/tests.rs` | `resolve_ctor` and `call_ctor` in `alloc/heap.rs`; to verify: does codegen still walk the chain of bases? |
 | `synthesize_destructors` | `synth_dtor/field_cleanup.rs`, `pipeline/exports.rs` | `synth_dtor::run` |
-| `renumber_in_place`, `rewrite_params_in_place` | `hir_passes/dispatch/inline_trivial/mod.rs`, `axle_hir/src/expr/predicates.rs` | nothing of that name |
-| `callee_ownership` | doc of `collect_moved_out`, `drop_insertion/bindings/moved_out.rs` | nothing of that name |
-| `entries_to_emit` | doc of `mark_release_order`, `drop_insertion/ledger/release_order.rs` | nothing of that name |
-| `super::consume` | module doc of `hir_checks/ownership/flow/mod.rs` (E0501) | nothing of that name |
-| `close_fields` | a test comment of `axle_sema_kernel/src/relational/summary.rs`, `axle_sema/tests/relational_invariant.rs` | nothing of that name |
 | `Machine::write_to_file` | module doc of `axle_codegen/src/binary/object/machine.rs` | nothing of that name |
-| `link_in_module` | two docs of `axle_codegen/src/compiler/mod.rs` | perhaps `internalize_post_link` |
-| `emit_null_guard(cg, ptr)` | `mem/array_alloc_guards.rs` | nothing of that name; perhaps an assumption |
 | `init` (in a link) | `axle_runtime/src/simd_dispatch/mod.rs` | `__axle_simd_init` |
-| `runtime_meta` | doc of `transitive_extends`, `axle_stdlib/build_modules/metadata.rs` | `runtime_metadata()`, `RUNTIME_METADATA` |
-| `mem::block_cache` | doc of `frame_pool`, `axle_runtime/src/lib.rs` | `block_cache` at the crate root |
-| a `Const` mutability | four comments of `hir_builder/scope.rs` | `Mutability::{Mutable, Immutable}` |
 
 **Short paths to confirm** (perhaps re-exports)
 

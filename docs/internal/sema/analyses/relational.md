@@ -69,7 +69,7 @@ strict loop bound `i < n` contributes the `−1`; the outer guard
 | Page | Covers |
 |---|---|
 | [domain.md](relational/domain.md) | The sparse difference-bound kernel, the Axle→kernel vocabulary mapping (`Term`, `KeyMap`, `decompose`), and the kernel's primitive transfers |
-| [dataflow.md](relational/dataflow.md) | The CFG, forward must-dataflow transfer, `close_fields` / `close_masks` / `close_selections` / `close_clamps` / `close_products`, the fault-elision bridge, and width stamping |
+| [dataflow.md](relational/dataflow.md) | The CFG, forward must-dataflow transfer, the field closure (`KeyClosure`) / `close_masks` / `close_selections` / `close_clamps` / `close_products`, the fault-elision bridge, and width stamping |
 | [invariants.md](relational/invariants.md) | Class-invariant inference and verification, the positivity tier for container grow methods, the `ArrayList` grow transfer, and soundness discipline |
 | [interprocedural.md](relational/interprocedural.md) | Entry facts, the dijkstra wall that motivated the whole-program fixpoint, and what the co-inductive engine proves |
 | [limits.md](relational/limits.md) | Where composition succeeds but the local engine cannot, what requires data invariants, and why an alias oracle does not pay here |

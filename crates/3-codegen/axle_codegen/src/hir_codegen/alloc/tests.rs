@@ -5,7 +5,7 @@
 //! never throw and never returns null for a live request. Codegen emits
 //! **no** post-alloc `axle_has_exception` poll — the alloc folds in and
 //! inlines as a native-IR leaf. A throwing *ctor* is still polled after
-//! `invoke_ctor`. These tests drive `compile_hir_to_module` on a minimal
+//! the constructor call. These tests drive `compile_hir_to_module` on a minimal
 //! `HirProgram` and assert the OOM poll is absent, locking the abort-on-OOM
 //! contract structurally.
 

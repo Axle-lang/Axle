@@ -77,9 +77,10 @@ fn test_class_invariant_dropped_when_a_method_breaks_it() {
 /// A user container that reallocates (a copy loop) and throws a bounds guard —
 /// the two shapes the stdlib `ArrayList` / `HashMap` reallocation methods have.
 /// Its `data.length == cap` invariant must survive verification, which exercises
-/// the `close_fields` transitive loop-merge (the copy loop's back-edge holds the
-/// relation only transitively) and the `throw`-terminator modelling (a bounds
-/// guard throws before any field rebind). A *user* class is used deliberately:
+/// the field-key transitive closure (`KeyClosure`) at the loop merge (the copy
+/// loop's back-edge holds the relation only transitively) and the
+/// `throw`-terminator modelling (a bounds guard throws before any field
+/// rebind). A *user* class is used deliberately:
 /// the real stdlib containers reach a user program as `carried_body` templates
 /// (never consumed, so not analysed), while their concrete instances verify at
 /// stdlib-build — a context a `analyze_code` unit test cannot observe.
@@ -124,7 +125,7 @@ fn test_user_container_invariant_survives_realloc_and_throw() {
     assert!(
         verified_invariant_edges(&program) >= 1,
         "`data.length == cap` must verify through the reallocating `grow` (a copy loop, \
-         `close_fields`) and the throwing `removeAt` (a `throw`-terminator guard) — got {}",
+         transitive field closure) and the throwing `removeAt` (a `throw`-terminator guard) — got {}",
         verified_invariant_edges(&program),
     );
 }

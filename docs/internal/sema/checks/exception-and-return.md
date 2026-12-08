@@ -227,7 +227,7 @@ stamps them per call site and codegen re-emits them before propagating.
 A throwing **constructor** unwinds the same way: the ctor-invoking
 allocation expression (`HeapAlloc` / `StackAlloc` / `ArenaAlloc` /
 `SharedAlloc`) carries the stamp on its own node id, and codegen's
-`invoke_ctor` reads it on the post-ctor unwind edge.
+`call_ctor` reads it on the post-ctor unwind edge.
 See
 [`../../memory/runtime/propagated-exception.md`](../../memory/runtime/propagated-exception.md).
 

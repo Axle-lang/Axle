@@ -280,7 +280,7 @@ fn trivial_return_expr<'f>(program: &HirProgram, f: &'f HirFunction) -> Option<&
 ///
 /// Sema validates argument counts upstream so the guard never fires, but it
 /// makes the "every referenced param is covered" precondition explicit rather
-/// than relying on a silent no-op in `rewrite_params_in_place`.
+/// than relying on the substitution leaving an uncovered `Param` as it is.
 struct TrivialBody {
     arity: usize,
     /// The position of the receiver argument `self` reads, for a method.
@@ -347,7 +347,7 @@ fn try_inline_call(expr: &mut HirExpr, callees: &Callees<'_>, ids: &mut NodeIdAl
         return false;
     }
 
-    // `substitute_call` → `renumber_in_place` already allocated a
+    // `substitute_call` (through `splice_expr`) already allocated a
     // fresh `HirNodeId` for the substituted root, so reuse it rather
     // than minting a second id from `next_node_id` for the same node
     // (which would waste an id and leave `inlined.id` unassigned).

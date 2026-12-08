@@ -25,8 +25,8 @@
 //!
 //! - **E0501** — `own<T>` consumed multiple times along a path, or any read of
 //!   an enum local a `match` binder moved a payload out of (its union slot is
-//!   cleared, so a later binding or pass by value would carry null). Refines
-//!   the counter-based `super::consume` with branch awareness.
+//!   cleared, so a later binding or pass by value would carry null). Branch
+//!   awareness is what separates this from a flat count of consumes.
 //! - **E0502** — a field's value handed to a new owner while the object it was
 //!   read out of still releases that field at teardown. A `match` payload
 //!   binder is such a field: it projects the scrutinee's union storage, so

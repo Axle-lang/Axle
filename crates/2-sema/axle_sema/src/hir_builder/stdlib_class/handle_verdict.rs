@@ -43,7 +43,7 @@ pub(super) enum StdlibClassShape {
     NativeFieldless,
     /// A body-bearing heap class: its ctor and methods are compiled into
     /// `stdlib.bc`, and `new C()` takes the standard struct-alloc path
-    /// (`lower_alloc` + `invoke_ctor`).
+    /// (`lower_alloc`, which calls the compiled `__ctor`).
     RegularHeap,
 }
 

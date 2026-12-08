@@ -77,7 +77,7 @@ pub(super) fn synth_box(ctx: &mut LowerCtx, trait_id: TypeId, boxable: &Boxable)
 
 /// Synthesise the box constructor `(self, value)` with body
 /// `self.<field> = value`, registered as `Constructor { class: box_id }` so
-/// `TypeIndices` finds it and codegen's `invoke_ctor` stores the field.
+/// `TypeIndices` finds it and the allocation's constructor call stores the field.
 fn synth_ctor(
     ctx: &mut LowerCtx,
     box_id: TypeId,

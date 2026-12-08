@@ -220,7 +220,7 @@ the windows of step 6, derived once per solve. The order the code applies:
 6. Inject the **container-size floor** and the **length floor** (`cs ≥ 0`,
    `len ≥ 0`), then every term's **machine window** (`lo ≤ t ≤ hi`, see
    [Machine windows](#machine-windows)).
-7. **`close_fields`**: close the field subgraph over κ0 to direct edges.
+7. **The field closure** (`field_closure`, a `KeyClosure`): close the field subgraph over κ0 to direct edges.
 8. Inject **nonneg** locals as κ0 edges.
 9. **`close_masks`**, then **`close_quotients`**, **`close_products`**,
    **`close_selections`** and **`close_clamps`**, each gated on the state.
@@ -305,7 +305,7 @@ verdict is traced under `AXLE_REL_TRACE`. The capacity grow is the same kind of
 transfer, `grown_edges`, wired by `container::grow`. The upper half of a minimum
 comes from the CFG builder's own recognition (see `close_selections` below).
 
-### `close_fields`
+### The field closure
 
 The sparse merge is *syntactic*: a field↔field relation held directly on one path
 and only transitively (through a constructor argument) on another has two

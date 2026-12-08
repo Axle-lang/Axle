@@ -269,7 +269,7 @@ The **handle-vs-regular** verdict is `declares_native_instance_method` (see "The
 - **Regular heap class** — declares **no** native instance method; its ctor
   and methods are Axle bodies compiled into `stdlib.bc`. Not a handle: the
   instance is a heap struct pointer, `new C()` runs the standard
-  `lower_alloc` + `invoke_ctor` path, and `register_external_ctor` registers
+  `lower_alloc` + `call_ctor` path, and `register_external_ctor` registers
   an **extern** `Constructor` bound to the `__ctor` symbol `stdlib.bc` exports.
   Methods reuse `synthesise_native_fn` (the mangled extern resolves against the
   compiled body). `StringBuilder` (`axle/text/text.axle`) is the first such
@@ -333,7 +333,7 @@ disagree across the ctor forms. A **handle class** has no mangled `__ctor`
 `abi::stdlib_naming::CTOR_METHOD_KEY` (`"new"`), the slot the handle-`new`
 lowering probes. Every other class (exception roots, body-bearing regular
 heap classes, generic reconstructions) keys under `naming::CTOR_NAME`
-(`"__ctor"`), consulted by `invoke_ctor` / `check_ctor_signature`. Deciding
+(`"__ctor"`), consulted by `read::class::site_constructor` and `check_ctor_signature_on`. Deciding
 by handle-class-ness mirrors `ctor_self_param`: a heap ctor keyed under
 `"new"` (or vice versa) would make `new Class(args)` unresolvable.
 

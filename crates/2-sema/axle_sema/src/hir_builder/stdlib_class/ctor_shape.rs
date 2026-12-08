@@ -29,7 +29,7 @@ use crate::hir_builder::ctx::LowerCtx;
 ///
 /// Every other class (exception roots, body-bearing regular heap classes)
 /// crosses the receiver as a `HeapOwned<User(class)>` struct pointer — the
-/// shape `invoke_ctor` prepends and the compiled `__ctor` body expects. A
+/// shape the allocation's constructor call prepends and the compiled `__ctor` body expects. A
 /// by-value self on a non-handle class would make codegen decode the passed
 /// struct pointer as an inline value and corrupt it.
 pub(super) fn ctor_self_param(
@@ -82,7 +82,7 @@ pub(super) fn ctor_self_abi(ctx: &LowerCtx, class_id: TypeId) -> SelfAbiKind {
 ///
 /// Every other class (exception roots, body-bearing regular heap classes,
 /// generic reconstructions) keys under `naming::CTOR_NAME` (`"__ctor"`),
-/// the slot `invoke_ctor` / `check_ctor_signature` consult.
+/// the slot constructor resolution (`check_ctor_signature_on`) consults.
 ///
 /// Deciding by handle-class-ness here mirrors [`ctor_self_param`]: a heap ctor
 /// mistakenly keyed under `"new"` (or vice versa) would make `new Class(args)`

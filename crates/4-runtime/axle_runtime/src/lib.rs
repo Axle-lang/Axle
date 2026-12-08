@@ -213,7 +213,7 @@ pub(crate) mod coro_scheduler;
 #[path = "ffi/contract_tests.rs"]
 mod ffi_contract;
 /// The thread-local pool for spawn arguments and coroutine frames — exact-size
-/// buckets, distinct from `mem::block_cache`'s size-classed ones.
+/// buckets, distinct from the size-classed ones of `block_cache`.
 #[allow(unsafe_code)]
 #[path = "concurrency/frame_pool.rs"]
 pub(crate) mod frame_pool;

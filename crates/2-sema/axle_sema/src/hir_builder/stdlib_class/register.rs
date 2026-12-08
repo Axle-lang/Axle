@@ -213,8 +213,8 @@ pub(super) fn register_exception_ctor(
 }
 
 /// Register an already-pushed ctor `fid` into the class method table
-/// under the canonical `new` key — the slot `lower_alloc`'s `invoke_ctor`
-/// and `check_ctor_signature` consult.
+/// under the canonical `new` key — the slot constructor resolution
+/// (`check_ctor_signature_on`) consults.
 ///
 /// Used when the ctor is reconstructed from a generic class's carried body
 /// (`generic_template::synthesise_generic_template_fn`) rather than one of the
@@ -256,7 +256,7 @@ pub(super) fn register_ctor_table_entry(
 /// extern decl that links to the compiled body in `stdlib.bc`.
 ///
 /// `kind = Constructor` so `TypeIndices` registers it as the class
-/// ctor and `lower_alloc`'s `invoke_ctor` calls it with the
+/// ctor and `lower_alloc` calls it with the
 /// struct-pointer `self` prepended (the standard heap-class path).
 pub(super) fn register_external_ctor(
     ctx: &mut LowerCtx,
@@ -410,7 +410,7 @@ mod tests {
     }
 
     /// A non-handle class crosses the receiver as a `HeapOwned` struct
-    /// pointer — the shape `invoke_ctor` prepends. A by-value self here
+    /// pointer — the shape the allocation's constructor call prepends. A by-value self here
     /// would make codegen decode the passed pointer as an inline value.
     #[test]
     fn test_ctor_self_param_non_handle_class_is_heap_pointer() {

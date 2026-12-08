@@ -6,15 +6,14 @@
 //! does not wrap ([`super::array_size::array_total_bytes`], which owns its own
 //! emission), and the allocator actually served it.
 //!
-//! The third is **not** a function here, and that is the point. A
-//! `emit_null_guard(cg, ptr)` a caller has to remember to call is a guard that
-//! holds until someone adds an allocator tier or a second emitter — and it did
-//! not hold: it stood in front of one of the two heap-array emitters while the
-//! other stored through the pointer with nothing between.
+//! The third is **not** a standalone guard function, and that is the point. A
+//! null check a caller has to remember to call holds only until someone adds an
+//! allocator tier or a second emitter that stores through the pointer with
+//! nothing between.
 //!
-//! So allocating is now [`ProgramCodegen::emit_checked_alloc`], which returns
-//! the pointer *after* branching on null. There is no call that yields an
-//! unchecked one, so there is nothing left to forget.
+//! So allocating is [`ProgramCodegen::emit_checked_alloc`], which returns the
+//! pointer *after* branching on null. There is no call that yields an unchecked
+//! one, so there is nothing to forget.
 //!
 //! Each aborts rather than continues, because every one of them stands in front
 //! of a write through the returned pointer: a wrapped size under-allocates a

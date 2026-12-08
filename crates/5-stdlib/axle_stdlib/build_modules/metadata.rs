@@ -775,7 +775,7 @@ pub(crate) fn type_name_of(hir: &axle_hir::HirProgram, id: axle_hir::TypeId) -> 
 /// Walk a class' `base` chain and collect every ancestor class
 /// name, immediate parent first. Resolution stays within the
 /// module's own HIR — the runtime root (`Exception`
-/// …) are synthesised into it from `runtime_meta`, so an
+/// …) are synthesised into it from the runtime's metadata blob, so an
 /// `FileNotFoundException -> IOException -> Exception`
 /// chain resolves fully. A depth cap guards against a malformed
 /// cyclic `base` link.

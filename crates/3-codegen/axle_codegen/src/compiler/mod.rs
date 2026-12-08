@@ -47,9 +47,9 @@ pub struct Compiler {
     /// own stdlib modules or `InternalRole::StringConcat`.
     stdlib_meta: Option<StdlibMetadata>,
     opt_level: OptLevel,
-    /// Must stay `External` for the stdlib bitcode build: `link_in_module`
-    /// renames Internal symbols, which breaks the user side's post-link
-    /// resolution against stdlib bodies.
+    /// Must stay `External` for the stdlib bitcode build: linking the bitcode
+    /// into the user module renames Internal symbols, which breaks the user
+    /// side's post-link resolution against stdlib bodies.
     internal_linkage_default: DefaultLinkage,
     /// Bitcode blobs folded into the user module before emit (the CLI injects
     /// `axle_stdlib::STDLIB_BITCODE` and `axle_runtime::RUNTIME_BITCODE`), so
@@ -310,8 +310,8 @@ impl Compiler {
 
     /// Make every emitted user fn internal except `main` and native
     /// declarations. The stdlib bitcode build leaves it `External` so
-    /// `link_in_module`'s post-link resolution still binds user calls to
-    /// stdlib bodies; the CLI sets it for end-user compiles.
+    /// the post-link resolution still binds user calls to stdlib bodies; the CLI
+    /// sets it for end-user compiles.
     pub fn with_internal_linkage_default(mut self, linkage: DefaultLinkage) -> Self {
         self.internal_linkage_default = linkage;
         self

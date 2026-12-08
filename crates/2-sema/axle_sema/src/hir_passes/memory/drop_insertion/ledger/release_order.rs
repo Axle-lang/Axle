@@ -97,7 +97,7 @@ impl Walker<'_> {
     /// Two bindings that alias one `Shared<T>` allocation each hold a share, so
     /// the count is at least two at the first of their releases and only the
     /// last of them can reach zero. The batch is emitted in the order
-    /// `entries_to_emit` returns and a popped frame is emitted whole —
+    /// [`Self::batch`] returns and a popped frame is emitted whole —
     /// nothing can withdraw an entry once the frame is gone — so "released
     /// later in this batch" is exactly "its share is still counted here".
     ///

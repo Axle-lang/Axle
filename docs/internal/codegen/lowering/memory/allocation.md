@@ -66,7 +66,7 @@ not from literals in codegen.
 
 Sema writes the strategy. The routing pass is `hir_analyses::memory::alloc_routing`.
 
-## Common tail: zero-init + `invoke_ctor`
+## Common tail: zero-init + `call_ctor`
 
 Object paths converge in `alloc/heap.rs`:
 

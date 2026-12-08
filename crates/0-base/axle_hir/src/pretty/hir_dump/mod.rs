@@ -2,8 +2,8 @@
 //!
 //! Drives `--emit=hir`.
 //!
-//! A `Debug` dump of the HIR is ten times longer than the structural shape
-//! warrants (one line per field per node); this printer keeps one line per
+//! A `Debug` dump of the HIR spends one line per field per node, far more than
+//! the structural shape needs; this printer keeps one line per
 //! statement / expression and reuses [`super::pretty_type`] so types read as
 //! `Point*` instead of `HeapOwned(User(TypeId(3)))`.
 //!

@@ -61,7 +61,7 @@ pub(in super::super) struct MovedLocals {
 /// avoid a double-free.
 ///
 /// Move vs borrow is read off the callee's parameter ownership
-/// (`callee_ownership` / `method_fids`): an argument to an **`own`** param
+/// (`CallMoves`, over the ownership facts): an argument to an **`own`** param
 /// is a move; to a **borrowed** param or method receiver it is not — so a
 /// `let m = make(); m.use();` binding stays freeable here. An unknown
 /// callee (constructor / builtin / lambda / import — no param list) is

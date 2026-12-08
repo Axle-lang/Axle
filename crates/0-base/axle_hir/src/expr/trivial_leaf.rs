@@ -1,9 +1,9 @@
 //! The children a trivial-leaf expression is built from — the whitelist the
-//! inliner and the parameter rewriters substitute through.
+//! expression-moving passes (loop-invariant hoisting, common-subexpression
+//! elimination) recurse through.
 //!
-//! Pipeline role: read by `hir_passes` rewrites (`rewrite_params_in_place`,
-//! `renumber_in_place`, …) and by [`super::evaluation`]'s repeatability
-//! predicates. Entry: any expression. Exit: its children when it is inside the
+//! Pipeline role: read by those `hir_passes` and by [`super::evaluation`]'s
+//! repeatability predicates. Entry: any expression. Exit: its children when it is inside the
 //! whitelist, `None` when it is not. Both matches name every variant, so a kind
 //! joining the HIR is classified here before the workspace compiles.
 
@@ -11,8 +11,8 @@ use crate::expr::{HirExpr, HirExprKind};
 
 impl HirExpr {
     /// Children of a trivial-leaf expression that downstream
-    /// transformations (`rewrite_params_in_place`,
-    /// `renumber_in_place`, …) must recurse into.
+    /// transformations (hoisting, common-subexpression elimination) must
+    /// recurse into.
     ///
     /// Returns:
     /// - `None` — `self` is **outside** the trivial-leaf whitelist;

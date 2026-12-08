@@ -6,7 +6,8 @@
 //! a `new Class(args)` runs — by arity, then by argument types — and stamps it
 //! on the allocation node so codegen calls that one rather than re-selecting by
 //! class. When the class declares none of its own, the nearest ancestor's set is
-//! resolved the same way (mirroring codegen's `invoke_ctor` base-chain walk).
+//! resolved the same way (the rule codegen's `read::class::site_constructor`
+//! applies to a site sema left unstamped).
 //!
 //! Exit invariant: the HIR args match the resolved ctor's LLVM signature, so
 //! the emitted call passes module verification, and the node carries the
@@ -205,8 +206,8 @@ fn own_ctor_candidates(ctx: &LowerCtx, class_id: TypeId) -> Vec<FunctionId> {
 }
 
 /// The nearest ancestor's constructor set — the constructors `new Class(args)`
-/// resolves against when the class declares none of its own. Mirrors the
-/// base-chain walk codegen's `invoke_ctor` performs.
+/// resolves against when the class declares none of its own. Follows the same
+/// base-chain rule as codegen's `read::class::site_constructor`.
 fn inherited_ctor_candidates(ctx: &LowerCtx, class_id: TypeId) -> Vec<FunctionId> {
     // `all_ancestors` rather than a hand-rolled walk: a cyclic hierarchy earns
     // E0032 but the `base` link is not cut and lowering still runs, so an
