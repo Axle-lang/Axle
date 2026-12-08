@@ -203,7 +203,16 @@ fn main() : i32 {
 
 The one method a handle cannot call is an `own self` one: it would take the
 object away from every other handle still holding it (**E0504**). Declare it
-`self` or `mut self`, or call it on an owned object.
+`self` or `mut self`, or call it on an owned object. To get an owned object
+out of a handle, `unshare` it first. That succeeds only when the handle is the
+last one, and answers `null` otherwise, so the call sits behind a check:
+
+```axle
+let unique = unshare c;          // the object if `c` was the last handle, else null
+if (unique != null) {
+    unique.consume();            // an `own self` method, on an owned object
+}
+```
 
 A mutation through a handle is an ordinary memory access — see the warning in
 [Passing `Shared<T>` to a task](#passing-sharedt-to-a-task) before

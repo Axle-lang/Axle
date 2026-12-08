@@ -491,3 +491,4 @@ carry it. A local handed to a `throw` on one path keeps the flag for the same re
 | Item | State | Where it would plug in |
 |---|---|---|
 | Thread channels other than `spawn` and `extern "C" fn` | not modelled; a `Shared<T>` handle passed through another channel would leave a `Plain` class unsound | a new seed for each channel in `hir_analyses/memory/thread_locality/` |
+| A global read from a task | the seeds are every `spawn` site and every body-less `extern "C"` signature, and none reads a global. A global is a folded constant today (a non-constant initialiser is **E0720**), so none can hold a `Shared<T>` handle. | the day a global can hold a handle, a seed for it in `hir_analyses/memory/thread_locality/seed.rs` |

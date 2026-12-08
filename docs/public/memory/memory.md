@@ -377,6 +377,42 @@ contract is what lets escape analysis work:
   enum or a struct of plain data is copied: neither takes the caller's
   binding.
 
+### `mut` is write access, not exclusivity
+
+`mut` says the callee may write the caller's value. It does not say nobody else
+can reach that value during the call. The compiler checks each argument against
+its own parameter and never compares two arguments with each other, so one
+object may be passed to two `mut` parameters, and both writes land on it:
+
+```axle
+class Point {
+    pub x : i64;
+    constructor(x : i64) {
+        self.x = x;
+    }
+}
+
+fn bump(mut a : Point, mut b : Point) : void {
+    a.x = a.x + 1;
+    b.x = b.x + 1;
+}
+
+fn main() : i32 {
+    let p = new Point(1);
+    bump(mut p, mut p);          // both parameters name the one object
+    return (p.x - 3) as i32;     // → 0
+}
+```
+
+Nothing in the generated code relies on the two parameters being distinct. The
+one place the compiler assumes it is the only holder is a lone `own` pointer
+parameter, which no sibling parameter can alias; a function with two pointer
+parameters earns no such assumption (see
+[What the compiler tells LLVM](../optimisations/llvm-attributes.md)). `own` is
+the exclusive form: the callee takes the value and the caller stops using it.
+If a function must not see one object through two names, take one parameter and
+read the other from it, or take `own`.
+
 A **struct** that holds an array, an object or a `Shared<T>` adds one
 gesture at the call: an `own` parameter is passed `keep(copy a)` or
 `keep(own a)`, so the line says whether the caller keeps its value. See
@@ -665,6 +701,29 @@ sema rejects the function with **E0511**, naming the binding it cannot
 see a `close()` for on every path. A `defer` is how every path gets one:
 a `close()` written by hand has to be on each `return`, and in each arm of a
 branch.
+
+### What runs at an exit, in order
+
+Four mechanisms clean up when control leaves a scope. When one exit leaves
+several of them, they run in this order:
+
+| Order | What runs | When it is registered | Rule inside the row |
+|---|---|---|---|
+| 1 | `defer` bodies and the release of the block's own locals | at the `defer`, or at the declaration | one list, newest first: a `defer` written under a declaration runs before that binding is released |
+| 2 | the `finally` of each `try` the exit leaves | at the `try` | innermost first |
+| 3 | the destructors of the objects the arena holds | at the allocation | newest first |
+| 4 | the arena's memory is reclaimed | at function entry, or at the start of a loop iteration | once, after row 3 |
+
+Row 3 comes before row 4 because a destructor reads an object that lives in the
+memory row 4 gives back. A `defer` has already run by then, so it may still use
+arena objects.
+
+Rows 1 and 2 meet when a `defer` and a `try` are both left at once: the
+deferred bodies run first, then the `finally`
+([`finally` and `defer`](../errors/error-handling.md#finally)). The one
+exception is the locals declared before the outermost `try` when an exception
+leaves the function: they are released after every `finally`, so a `finally`
+can still read them.
 
 ---
 

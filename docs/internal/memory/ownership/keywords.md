@@ -61,7 +61,7 @@ receiver as an explicit first parameter. The same three contracts apply to it:
 | Receiver | Semantics |
 |---|---|
 | `self` | Read-only borrow. Fields may be read. A write through the receiver, or a call to a `mut self` / `own self` method on it, is **E0283**. |
-| `mut self` | Mutable borrow. Field writes are allowed, and for a class or a by-pointer struct they are visible to the caller. |
+| `mut self` | `OwnershipKind::Mutable`: write access, not exclusivity. Two `mut` parameters may name one object, because a call never compares its arguments with each other. Field writes are allowed, and for a class or a by-pointer struct they are visible to the caller. |
 | `own self` | Consumes the receiver. The callee takes ownership. |
 
 A method with no `self` receiver is a static, or associated, function, called

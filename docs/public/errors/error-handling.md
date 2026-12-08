@@ -486,7 +486,9 @@ Guarantees you can rely on:
 - `finally` is **per-construct** (it fires when its `try` exits); `defer`
   is **per-block** (it fires when the block that registered it exits — at
   the top level of a function body, that is function exit). Leaving both at
-  once runs the deferred bodies first, then the `finally`.
+  once runs the deferred bodies first, then the `finally`. The whole order,
+  arena destructors included, is one table in
+  [Memory model → What runs at an exit](../memory/memory.md#what-runs-at-an-exit-in-order).
 
 ## Cleanup with `defer`
 

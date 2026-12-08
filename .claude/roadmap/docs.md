@@ -62,29 +62,19 @@ gate: nothing verifies the citations of this ledger.
   - **Guard**: none; a `compile_pass` on the correct form and a `compile_fail`
     on `let x : own T` would fix the surface.
 
-### §514 — Language rules that the docs do not write
+### §514 — The `E0504` message does not state the executable sequence
 
-Four rules that the code applies and that no page states, noted by the November reviews:
+`E0504` on an `own self` method called through a `Shared<T>`: the hint
+(`own_self_through_shared` in `crates/2-sema/axle_sema/src/error/msg/ownership.rs`) says to
+declare the method `self` / `mut self` or to call it on an owned object, but not the
+sequence that gets an owned object out of a handle
+(`let u = unshare c; if (u != null) { u.consume(); }`). The public page
+`docs/public/memory/shared.md` now states it.
 
-- **`mut` is not exclusive**: two `mut` parameters can designate the same object
-  (`f(c, c)` compiles and runs). The compiler does not rely on their absence (`noalias` is
-  emitted only for a lone `own`), so there is no miscompilation; but a reader coming from Rust believes in an
-  exclusive `&mut`. The page must say «`mut` = write access, not exclusivity», and the internal docs
-  must speak of `MutBorrow` rather than «mutable borrow».
-- **The scope-exit order** is described by scattered paragraphs
-  (`docs/public/errors/error-handling.md`, `docs/public/memory/memory.md`): `defer` first, then `finally`, the
-  destructor after the `defer` written under the declaration, the arena destructor at the rewind. A single
-  order table (LIFO over all the records) is missing.
-- **The atomicity analysis does not read globals**: today unreachable (no mutable global
-  exists, a `static` is a constant, `E0720`), so a latent assumption and not a trap. To be written in `reference.md` with its trigger: the day a mutable global exists,
-  the analysis must read it (see `§38`).
-- **`E0504` on `own self` called through a `Shared<T>`**: the message must state the
-  executable sequence (`let u = unshare c; if (u != null) { u.consume(); }`).
+**Guard**: a `compile_fail` that fixes the text of `E0504`
+(`tests/samples/compile_fail/ownership/own_self_through_shared_handle.axle`).
 
-**Guard**: `axle_doccheck` for the links; a `compile_fail` that fixes the text of `E0504`.
-
-**Where**: `docs/public/language/tour.md`, `docs/public/memory/`, `docs/internal/memory/philosophy.md`,
-`.claude/roadmap/reference.md`.
+**Where**: `crates/2-sema/axle_sema/src/error/msg/ownership.rs`.
 **Size**: S.
 
 ---
