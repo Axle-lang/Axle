@@ -71,20 +71,35 @@ pub enum InlineRequest {
 }
 
 /// Compiler hint to the LLVM inliner — set by sema, read by codegen.
+///
+/// Sema's offer, not the verdict: codegen forces `alwaysinline` only at `-O0`,
+/// where no pass runs, and for an authored `@inline(always)`; from `-O1` a
+/// size-derived `Always` is an `inlinehint` the cost model weighs.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum InlineHint {
-    /// No hint — let LLVM's cost model decide.
+    /// No hint — let LLVM's cost model decide. Also the tier of a native or
+    /// async body, which has no Axle-side body to fold.
     #[default]
     None,
-    /// `inlinehint` — soft suggestion. Sema picks this when the
-    /// body has at most `axle_common::limits::INLINE_HINT_STMT_THRESHOLD`
-    /// statements but isn't a single-return-leaf.
+    /// `inlinehint` — soft suggestion. Sema picks this when the body, counted
+    /// after its `Always` callees have landed in it, has at most
+    /// `axle_common::limits::INLINE_HINT_STMT_THRESHOLD` statements and does not
+    /// earn `Always`; also for a small body the `Always` gates refuse (a call
+    /// cycle, an arena body, the growth budget) and an `@inline(always)` one
+    /// they refuse.
     Hint,
-    /// `alwaysinline` — body is a single trivial expression, must
-    /// inline regardless of opt level (the `is_trivial` rule).
+    /// `alwaysinline` — the body is folded into every caller wherever folding is
+    /// legal: `@inline(always)`, or a body of at most
+    /// `axle_common::limits::INLINE_ALWAYS_STMT_THRESHOLD` statements (counted
+    /// at every nesting depth) within the growth budget
+    /// (`inline_decision::folds_into_caller`). Never granted to a call-cycle
+    /// member (LLVM rejects `alwaysinline` there) or an arena body (folding
+    /// merges the two arena scopes).
     Always,
-    /// `noinline` — the body was moved out of a caller so the caller folds
-    /// small (`HirFunction::split_from`); folding it back undoes the move.
+    /// `noinline` — rarely-run code kept off the hot path: a body moved out of
+    /// a caller so the caller folds small (`HirFunction::split_from`), or one
+    /// declared `@heat(cold)` or `@inline(never)`. Folding it back undoes the
+    /// move or the declaration.
     Never,
 }
 

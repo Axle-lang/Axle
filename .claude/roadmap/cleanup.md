@@ -521,27 +521,16 @@ The `axle_internal_lint` pass `runtime-attr-claim` (with its half `runtime_attr_
 
 **Guard**: one `tests/passes.rs` fixture per added column, the rejected one and the accepted one.
 
-### CONTRACT-INLINE-1 — `InlineHint::Always`: a stale comment, and a fact held without a guard on the codegen side 🟡
+### CONTRACT-INLINE-1 — `InlineHint::Always ⇒ non-recursive` is held only in sema 🟡
 
-Two remnants, same subject.
+`alwaysinline` on a recursive function is a **hard error** in LLVM.
+`inline_decision` excludes the members of a call cycle (`unfoldable`), but on
+the codegen side `optimization/attrs/inline_hint.rs` only maps
+`Always → Alwaysinline` — no defence. This conforms to CONV-001 (the fact is
+the stamp), except that the guarantee is a fact only the upstream pass holds: a
+regression of its cycle guard gives not a diagnostic but a failure of
+`module.verify()`.
 
-1. **The variant's doc cites a rule that no longer exists.**
-   `program/model/function.rs:668-669` describes `InlineHint::Always` as "body
-   is a single trivial expression, must inline regardless of opt level (the
-   `is_trivial` rule)". Yet there is no longer any shape recognition: the
-   `inline_decision` module itself says "There is no shape recognition", and the
-   level is decided on `INLINE_ALWAYS_STMT_THRESHOLD` + the growth budget, not on
-   `is_trivial`. The comment lies on both points.
-2. **"`Always` ⇒ non-recursive" is held only in sema.**
-   `alwaysinline` on a recursive function is a **hard error** in LLVM.
-   `inline_decision` excludes the members of a call cycle (`unfoldable`), but on
-   the codegen side `optimization/attrs/inline_hint.rs` only maps
-   `Always → Alwaysinline` — no defence. This conforms to CONV-001 (the fact is
-   the stamp), except that the guarantee is a fact only the upstream pass holds: a
-   regression of its cycle guard gives not a diagnostic but a failure of
-   `module.verify()`.
-
-**What would close (1)**: rewrite the doc on the real rule (count threshold +
-budget), without `is_trivial`. **For (2)**: either a `debug_assert` on the codegen
-side (the slot must not be on a cycle), or explicitly accept the contract. Low
-value; to take up with the next change to the level.
+**What would close it**: either a `debug_assert` on the codegen side (the slot
+must not be on a cycle), or explicitly accept the contract. Low value; to take
+up with the next change to the level.
