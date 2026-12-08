@@ -66,11 +66,12 @@ pub struct HirProgram {
     /// Reverse index `string bytes -> StringId` for O(1) deduplication, kept in
     /// lockstep with `strings` by `intern_string`.
     pub(super) string_index: HashMap<String, StringId>,
-    /// TypeIds whose LLVM representation is a 32-bit handle, not a heap struct:
-    /// the native FFI side treats each instance as an `i32` registry index, so
-    /// the Axle side follows. Populated from metadata by
-    /// `hir_builder::stdlib_class` through [`Self::add_stdlib_handle_class`], so
-    /// a non-handle TypeId cannot break the i32-versus-pointer ABI.
+    /// TypeIds whose LLVM representation is an `i64` handle, not a heap struct:
+    /// the native FFI side treats each instance as the address of a boxed Rust
+    /// value widened to an integer, so the Axle side carries the integer.
+    /// Populated from metadata by `hir_builder::stdlib_class` through
+    /// [`Self::add_stdlib_handle_class`], so a non-handle TypeId cannot break
+    /// the integer-versus-pointer ABI.
     pub stdlib_handle_classes: HashSet<TypeId>,
     /// Every class `TypeId` synthesised from stdlib metadata (handle, value or
     /// namespace). Their bodies are compiled once into the embedded `stdlib.bc`

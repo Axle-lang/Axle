@@ -41,7 +41,7 @@ pub enum ArgHandover {
         /// The release the worker owes the root.
         release: HandedRelease,
     },
-    /// A stdlib handle the launching frame stops closing: a registry index any
+    /// A stdlib handle the launching frame stops closing: an `i64` box address any
     /// number of tasks may name, with no count to say when the last one is done.
     /// Left open rather than closed under a task still using it.
     Abandoned,
@@ -109,7 +109,7 @@ pub enum HandedRelease {
     /// A struct value whose type owns heap fields: its destructor over the
     /// worker's copy, which the frame reclaims.
     Struct(TypeId),
-    /// A stdlib handle-class instance — an `i64` registry index, not storage,
+    /// A stdlib handle-class instance — an `i64` box address, not storage the frame owns,
     /// so `free` would be handed a number. The release is the class's native
     /// `__release` ([`crate::naming::HANDLE_RELEASE_METHOD`]), the same call
     /// `drop_insertion` stamps at a handle local's scope exit. Carries the

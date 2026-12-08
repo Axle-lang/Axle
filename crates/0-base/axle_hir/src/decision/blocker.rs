@@ -155,7 +155,7 @@ pub enum Blocker {
     /// applies.
     SizeNotStatic,
     /// A stdlib handle class has no struct to place anywhere: its value is a
-    /// registry id an FFI call hands back, so no tier applies to it.
+    /// box address an FFI call hands back, so no tier applies to it.
     HandleClassHasNoStorage,
     /// The class's teardown does something and no destructor is named for it,
     /// so a rewind of the arena would reclaim the storage without running it.

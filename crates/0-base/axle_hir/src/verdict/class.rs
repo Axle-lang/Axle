@@ -12,7 +12,7 @@ use crate::ty::HirType;
 /// Where a class comes from, and under which ABI contract its instances live.
 ///
 /// The provenance decides two things at once — whether the instance is a
-/// pointer or a registry index, and whether this build may re-lay out the
+/// pointer or an integer handle, and whether this build may re-lay out the
 /// fields — which is why they are one fact and not two membership sets.
 ///
 /// # Which way "conservative" runs
@@ -37,7 +37,7 @@ pub enum ClassOrigin {
     /// byte for byte here.
     StdlibValue,
     /// Synthesised from stdlib metadata as a **handle** class: an instance is an
-    /// integer registry index, never a pointer, and the native side consumes the
+    /// integer (a widened box address), never a pointer, and the native side consumes the
     /// integer.
     ///
     /// Which native `__release` tears it down is **not** part of the

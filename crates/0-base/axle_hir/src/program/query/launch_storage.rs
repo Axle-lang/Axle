@@ -20,7 +20,7 @@ use crate::ty::HirType;
 impl HirProgram {
     /// Whether a launch argument of type `ty` is a class object, a `Trait`
     /// value or a dynamic array — storage whose owner is not a count. A stdlib
-    /// handle is a registry index, not storage, and is not one.
+    /// handle is a box address, not storage, and is not one.
     pub fn is_launch_object(&self, ty: &HirType) -> bool {
         let counted = ty.is_strong_refcounted() || ty.is_weak_handle();
         let bare = ty.peel_nullable();

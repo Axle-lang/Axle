@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 /// How the `self` receiver appears in a function's LLVM signature.
 ///
 /// The three shapes are genuinely different ABIs — a pointer, an integer
-/// registry index, and a parameter the HIR carries but the signature does not —
+/// handle address, and a parameter the HIR carries but the signature does not —
 /// and picking the wrong one is not a pessimisation: a signature whose parameter
 /// count disagrees with its call sites fails verification, and one whose
 /// parameter *type* disagrees passes verification and reads a pointer out of an
@@ -34,7 +34,7 @@ pub enum SelfAbiKind {
     /// `self` is the receiver itself, passed by value: a primitive impl-block
     /// method, whose receiver is an `i64` / `f64` / … rather than an address.
     Value,
-    /// `self` is the integer registry index of a stdlib handle-class instance.
+    /// `self` is the integer box address of a stdlib handle-class instance.
     /// The native side takes the integer; there is no pointer anywhere.
     HandleIndex,
     /// The HIR carries a synthetic `self` parameter that the LLVM signature

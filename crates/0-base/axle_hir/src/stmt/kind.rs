@@ -120,7 +120,7 @@ pub enum HirStmtKind {
     MutexDestroy(HirExpr),
 
     /// Compiler-inserted release of a stdlib **handle-class** instance
-    /// (an `i64` registry index — `HirType::User(id)` with
+    /// (an `i64` box address — `HirType::User(id)` with
     /// `id ∈ stdlib_handle_classes`) at its owning scope-exit. `handle`
     /// reads the owning local; `teardown` is the class's native `__release`
     /// FFI [`crate::ids::FunctionId`] — *not* its `close`, which releases the
@@ -147,7 +147,7 @@ pub enum HirStmtKind {
 
     /// Compiler-inserted release of a `Future<T>` handle whose task nobody
     /// joins, at the exit of the frame that dropped it (`axle_coro_cancel`).
-    /// `handle` reads the owning local — an `i64` registry index, like every
+    /// `handle` reads the owning local — an `i64` box address, like every
     /// other handle.
     ///
     /// A task that is never awaited outlives every name to it: the result it

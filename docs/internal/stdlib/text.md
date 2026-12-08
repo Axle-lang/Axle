@@ -161,6 +161,8 @@ Neither class needs a compiler-side `char`, `i32` or `f32` FFI boundary. `f32` l
 
 A `Pattern` is compiled once and reused. A `Matcher` walks one input.
 
+`Pattern.matches` builds its anchored form (`^(?:pattern)$`) from the compiled pattern's source on every call, so it compiles a regex per call. `find`, `replaceAll`, `replaceFirst`, `split` and `matcher` read the stored compiled regex.
+
 ### `class Pattern : Closeable`
 
 | Method | Signature | Throws |

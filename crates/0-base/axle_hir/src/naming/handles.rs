@@ -30,23 +30,23 @@ pub const CLOSEABLE_TRAIT_NAME: &str = "Closeable";
 pub const CLOSEABLE_RELEASE_METHOD: &str = "close";
 
 /// The method name a stdlib **handle class** reserves for handing its
-/// registry slot back — the `Box` address the instance *is*.
+/// boxed value back — the `Box` address the instance *is*.
 ///
 /// Distinct from [`CLOSEABLE_RELEASE_METHOD`]: `close()` releases the
 /// *resource*, is idempotent, and source calls it. This one releases the
-/// *registration*, is not idempotent — `handles::release` reconstructs a
+/// *boxed value*, is not idempotent — `handles::release` reconstructs a
 /// `Box` — and is stamped exactly once, on the sole owner, by
 /// `hir_passes::drop_insertion`. Folding the two would make a second `close()`
 /// a double free. The `__` prefix keeps it off the surface a program can name.
 pub const HANDLE_RELEASE_METHOD: &str = "__release";
 
-/// The method a stdlib handle class declares to hand its registry index out as
+/// The method a stdlib handle class declares to hand its box address out as
 /// a bare `i64` (`SocketInputStream.rawHandle()`).
 ///
-/// Past this call the index is a number nothing in the HIR follows, and a
+/// Past this call the address is a number nothing in the HIR follows, and a
 /// `Wire` built from one outlives its binding. `drop_insertion` therefore
-/// withholds the scope-exit release of a handle whose index is read out here:
-/// releasing it would recycle a slot a reader still names by number.
+/// withholds the scope-exit release of a handle whose address is read out here:
+/// releasing it would free a box a reader still names by number.
 pub const HANDLE_RAW_INDEX_METHOD: &str = "rawHandle";
 
 /// The method a [`THREAD_TYPE_NAME`] instance reserves for consuming the

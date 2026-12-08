@@ -17,7 +17,7 @@ use crate::{HirType, HirTypeDef, TypeId};
 
 /// `true` when `id` names a heap class: a `Class` definition whose instance
 /// lives behind a pointer, not an inline struct/enum and not a stdlib handle
-/// (whose value is a registry index).
+/// (whose value is a box address).
 pub fn is_heap_class(
     types: &[(TypeId, HirTypeDef)],
     handle_classes: &HashSet<TypeId>,

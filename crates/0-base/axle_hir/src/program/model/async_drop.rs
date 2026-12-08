@@ -251,7 +251,7 @@ mod tests {
         );
     }
 
-    /// A tier-wrapped handle class is an `i64` registry handle, and an owned
+    /// A tier-wrapped handle class is an `i64` box-address handle, and an owned
     /// array is a header-bearing buffer: neither may reach the `Owned` release,
     /// whose libc `free` would be handed a number or an interior address.
     #[test]
