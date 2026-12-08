@@ -20,7 +20,7 @@ this list exists so nothing is reachable only by `ls`.
 | Gate | Holds |
 |---|---|
 | `axle_internal_lint` `unsupported-ratchet` | holds the count of `CodegenError::Unsupported` sites to a baseline in both directions — each site is a feature sema should have refused upstream with an E0xxx, and a removed site must lower the baseline |
-| `check_layers.sh` | R-01…R-09: every dependency edge descends |
+| `check_layers.sh` | R-01…R-09: no `[dependencies]` edge reaches a higher layer |
 | `check_l0_purity.sh` | R-09: the L0 kernels name no Axle domain type |
 | `check_layer_declaration.sh` | R-07: every library `lib.rs` declares its layer and its dependencies, cross-checked against the manifest. The declaration is the paragraph that starts at `Depends on:` and ends at the first blank `//!` line, so a header may wrap, and prose after it names nothing |
 | `axle_internal_lint` `hir-read-outside-reading-surface` | `cg.hir` is reachable only from `hir_codegen/read/`, and so is any field of a `HirLocal` / `HirParameter` / `HirFunction` — the access-level half of CONV-001, anchored on the node's type rather than on how the value was obtained |
