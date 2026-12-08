@@ -11,10 +11,12 @@ use std::collections::{HashMap, HashSet};
 
 use axle_ast::declaration::{ClassDecl, TraitDecl};
 use axle_diagnostics::Span;
+use axle_hir::stdlib_metadata::HirTraitExport;
 use axle_hir::{
     naming, visitor, FunctionId, HirExpr, HirFunction, HirVisitMut, NodeIdAllocator,
     TraitDefaultImpl, TypeId,
 };
+use axle_sema_kernel::dataflow::{walk_ordered, Order};
 
 use super::as_named;
 use super::trait_default::ast_class_provides_method;
@@ -59,11 +61,57 @@ pub(super) fn reserve_metadata_grafts(
     }
 }
 
+/// A stdlib trait reached from a class's supertype list, with the name the
+/// walk reached it by.
+struct StdlibTrait<'m> {
+    name: String,
+    export: &'m HirTraitExport,
+}
+
+impl TraitScope<'_, '_> {
+    /// The stdlib export a name denotes, unless this unit already resolves the
+    /// name — a trait of the unit or of a dependency crate grafts via the AST
+    /// path, and its supertraits belong to that path's walk, not this one.
+    fn stdlib_export_named(&self, name: &str) -> Option<&HirTraitExport> {
+        if self.node_named(name).is_some() {
+            return None;
+        }
+        self.ctx
+            .stdlib_meta
+            .find_trait_any_module(name)
+            .map(|(_, export)| export)
+    }
+
+    /// The stdlib traits class `c` implements, trait plus transitive `extends`,
+    /// each once, in visit order: last-named first, the order the AST walk in
+    /// [`super::supertypes`] resolves a default in. Reservation and fill both
+    /// read it, so the trait that supplies a method is the same in both passes.
+    #[must_use]
+    fn stdlib_trait_closure(&self, c: &ClassDecl) -> Vec<StdlibTrait<'_>> {
+        // `walk_ordered` visits its first seed first; the rule is last-named-wins.
+        let mut seeds: Vec<String> = c
+            .traits
+            .iter()
+            .filter_map(|t| as_named(t).map(str::to_string))
+            .collect();
+        seeds.reverse();
+        let visited = walk_ordered(seeds, Order::Depth, |name: String| {
+            self.stdlib_export_named(&name)
+                .map(|export| export.extends.clone())
+                .unwrap_or_default()
+        });
+        visited
+            .into_iter()
+            .filter_map(|name| {
+                let export = self.stdlib_export_named(&name)?;
+                Some(StdlibTrait { name, export })
+            })
+            .collect()
+    }
+}
+
 /// The defaulted methods the class omits across every stdlib trait it
-/// implements (trait plus transitive `extends`), each with the trait's id when
-/// the name lookup finds it. A name the scope already resolves — a trait of
-/// this unit or of a dependency crate — is skipped: that trait grafts via the
-/// AST path.
+/// implements, each with the trait's id when the name lookup finds it.
 fn metadata_default_method_names(
     c: &ClassDecl,
     scope: &TraitScope<'_, '_>,
@@ -71,22 +119,7 @@ fn metadata_default_method_names(
 ) -> Vec<DefaultGraft> {
     let mut out: Vec<DefaultGraft> = Vec::new();
     let mut seen: HashSet<String> = HashSet::new();
-    let mut visited: HashSet<String> = HashSet::new();
-    let mut stack: Vec<String> = c
-        .traits
-        .iter()
-        .filter_map(|t| as_named(t).map(str::to_string))
-        .collect();
-    while let Some(name) = stack.pop() {
-        if !visited.insert(name.clone()) {
-            continue;
-        }
-        if scope.node_named(&name).is_some() {
-            continue; // an AST trait grafts via the AST path
-        }
-        let Some((_, export)) = scope.ctx.stdlib_meta.find_trait_any_module(&name) else {
-            continue;
-        };
+    for StdlibTrait { name, export } in scope.stdlib_trait_closure(c) {
         let trait_id = scope.ctx.naming.ids.lookup_type(&name);
         for m in &export.methods {
             if m.default_body.is_none() {
@@ -102,9 +135,6 @@ fn metadata_default_method_names(
                 });
             }
         }
-        for parent in &export.extends {
-            stack.push(parent.clone());
-        }
     }
     out
 }
@@ -116,10 +146,12 @@ pub(super) fn fill_metadata_default(
     ctx: &mut LowerCtx,
     c: &ClassDecl,
     class_id: TypeId,
+    traits: &HashMap<&str, &TraitDecl>,
     method_name: &str,
     fid: FunctionId,
 ) {
-    if let Some(reconstructed) = reconstruct_metadata_default(ctx, c, class_id, method_name) {
+    if let Some(reconstructed) = reconstruct_metadata_default(ctx, c, class_id, traits, method_name)
+    {
         ctx.program.set_function(fid, reconstructed);
     }
 }
@@ -132,9 +164,14 @@ fn reconstruct_metadata_default(
     ctx: &mut LowerCtx,
     c: &ClassDecl,
     class_id: TypeId,
+    traits: &HashMap<&str, &TraitDecl>,
     method_name: &str,
 ) -> Option<HirFunction> {
-    let mut f = find_metadata_default_export(ctx, c, method_name)?;
+    let scope = TraitScope {
+        local: traits,
+        ctx: &*ctx,
+    };
+    let mut f = find_metadata_default_export(&scope, c, method_name)?;
     let mut type_map: HashMap<TypeId, TypeId> = HashMap::new();
     if let Some(sid) = f.params.first().and_then(|p| p.ty.peel_user_id()) {
         type_map.insert(sid, class_id);
@@ -156,39 +193,20 @@ fn reconstruct_metadata_default(
     Some(f)
 }
 
-/// The carried default body for `method_name` among the stdlib traits the
-/// class implements (trait plus transitive `extends`); cloned to drop the borrow.
+/// The carried default body for `method_name` from the first stdlib trait of
+/// the class's closure that carries one; cloned to drop the borrow.
 fn find_metadata_default_export(
-    ctx: &LowerCtx,
+    scope: &TraitScope<'_, '_>,
     c: &ClassDecl,
     method_name: &str,
 ) -> Option<HirFunction> {
-    let mut visited: HashSet<String> = HashSet::new();
-    let mut stack: Vec<String> = c
-        .traits
-        .iter()
-        .filter_map(|t| as_named(t).map(str::to_string))
-        .collect();
-    while let Some(name) = stack.pop() {
-        if !visited.insert(name.clone()) {
-            continue;
-        }
-        let Some((_, export)) = ctx.stdlib_meta.find_trait_any_module(&name) else {
-            continue;
-        };
-        if let Some(body) = export
+    scope.stdlib_trait_closure(c).into_iter().find_map(|t| {
+        t.export
             .methods
             .iter()
             .find(|m| m.name == method_name)
-            .and_then(|m| m.default_body.as_ref())
-        {
-            return Some(body.clone());
-        }
-        for parent in &export.extends {
-            stack.push(parent.clone());
-        }
-    }
-    None
+            .and_then(|m| m.default_body.clone())
+    })
 }
 
 /// `HirVisitMut` re-allocating each expression's node id and re-mapping its

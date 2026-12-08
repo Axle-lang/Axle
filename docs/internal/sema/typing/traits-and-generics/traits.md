@@ -52,6 +52,10 @@ picking another equivalent body: it indexes another row
   (`HirTraitMethodExport::default_body`) and grafted cross-crate by the same
   two-pass shape, but only for the self-referential primitive bodies the build
   admits (`default_body_graftable`); see the Limits table at the end of this page.
+  Both passes read one walk over the stdlib `extends` graph
+  (`TraitScope::stdlib_trait_closure`, last-named trait first, each trait once),
+  which stops at any name the unit already resolves, so the trait that supplies a
+  method is the same in reservation and in fill.
 
   The reserved row carries the trait the reservation could name (a local trait
   above the implementer, or a dependency trait), so `try_trait_default_method`

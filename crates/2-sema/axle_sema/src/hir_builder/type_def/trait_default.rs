@@ -188,7 +188,7 @@ pub(in crate::hir_builder) fn fill_trait_default_bodies(
             }
             // No AST default — the reserved graft came from a stdlib trait;
             // reconstruct the carried metadata body.
-            None => fill_metadata_default(ctx, c, class_id, &method_name, fid),
+            None => fill_metadata_default(ctx, c, class_id, traits, &method_name, fid),
         }
     }
 }
