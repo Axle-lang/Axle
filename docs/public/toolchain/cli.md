@@ -1,6 +1,6 @@
 ---
 title: "Command-line reference"
-description: "Every axle subcommand and flag: build, run, check, ports, fmt, bench, profile, toolchain and new — what each takes, what -O levels and [profile] mean, the eleven --emit kinds, and the exit codes."
+description: "Every axle subcommand and flag: build, run, check, ports, fmt, bench, profile, toolchain and new, plus the axle-mcp introspection tools — what each takes, what -O levels and [profile] mean, the eleven --emit kinds, and the exit codes."
 tags: ["cli", "reference", "build", "tooling"]
 ---
 
@@ -292,6 +292,40 @@ nowhere else.
 when the probe does not link, with the build's own diagnostic above it.
 [Install the compiler](../getting-started/install.md#what-a-windows-machine-needs-besides-the-installer)
 says what a Windows machine needs and how to provide it.
+
+## Introspection tools (`axle-mcp`)
+
+`axle-mcp` is a separate binary, an [MCP](https://modelcontextprotocol.io)
+server that links the compiler as a library. It is built from the compiler's
+source tree (`cargo build --release -p axle_mcp`) and is not part of the
+`axle` command. An editor or an agent connects to it and asks the compiler
+questions, instead of reading a whole `--emit` dump.
+
+Each question takes one input, exactly one of `inline` (source text), `file`
+(a `.axle` path) or `project` (a directory with an `axle.toml`), and answers
+with a small verdict-first JSON envelope. Dumps are filtered by `mode` and
+bounded.
+
+| Tool | What it answers |
+|---|---|
+| `axle_check` | sema only, no codegen: a verdict and structured diagnostics. `deep: true` also lowers to LLVM IR and verifies the module |
+| `axle_ast` | the parsed syntax tree before sema, by `mode`: `summary`, `decl:<name>` or `full` |
+| `axle_hir` | the analysed HIR, by `mode`: `summary`, `fn:<name>`, `why:<name>` (what sema decided about the function, and which pass proved it), `spy` (every read and write of one binding), `full` or `full-decisions` |
+| `axle_llvm` | the LLVM IR, filtered by `mode`: `summary`, `fn:<name>`, `grep:<pattern>` or `full`. Never the whole module unasked |
+| `axle_verify` | re-parses the emitted IR in a fresh context and runs the module verifier |
+| `axle_facts` | the facts sema stamps on each function for codegen to read: `may_throw`, `uses_arena`, `inline_hint`, `returns_owned_string`, `throws`, and the lowering stamps |
+| `axle_own` | the life of each variable: what aliases it, where it was handed, and where it is released. `unreleased: true` lists the bindings that own storage and carry no release |
+| `axle_why` | why the compiler did, or did not, apply a transform, from what this compilation recorded: `summary`, `not:<subject>`, `fn:<name>` or `ir:<ssa-name>` |
+| `axle_trace` | every pass that ran, in order, with its time and how many conclusions it applied against how many it declined |
+| `axle_matrix` | compiles several sources under several configurations (`-O` level, transforms turned off) and reports only what differs |
+
+`axle_why` reads the decision journal that
+[`--emit decisions`](#--emit-kind) prints. The server also carries tools to build
+and run (`axle_build`, `axle_run`), format (`axle_fmt`), author failing tests
+(`axle_expect_fail`), keep scratch files (`sandbox_*`) and check its own
+health (`axle_doctor`, `axle_stdlib_freshness`, `axle_restart`). The server's
+full tool list, its input shapes and how to connect a client are in
+`crates/7-dev/axle_mcp/README.md`.
 
 ## `-O LEVEL`
 
