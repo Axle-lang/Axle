@@ -492,19 +492,46 @@ the rule itself, one justified row per path.
 
 ### CONV-018 — 1 file = 1 responsibility; folders by language taxonomy
 
-**Rule**: a file carries one responsibility; folders follow the taxonomy of the
-compiled language (`ops/`, `mem/`, `aggregates/`, `concurrency/`, `loops/`,
-`exceptions/`…), not the Rust type.
+**Rule**: a file carries one responsibility; a folder names a **subject of the
+compiled language**, never a Rust type. What the subject's files *do* is the verb
+of the phase that owns the crate area, and the verb is not repeated in the
+folder name:
 
-**Why**: you look for "where is index lowering" → `mem/index/`, not "where are
-the `impl`s of `Foo`".
+| Area | A folder names… | Its files… | Folders |
+|---|---|---|---|
+| `axle_codegen/hir_codegen/` | the construct being lowered | **lower** it | `ops/`, `mem/`, `aggregates/`, `concurrency/`, `loops/`, `exceptions/` |
+| `axle_sema/hir_passes/` | what the passes **rewrite** | rewrite the HIR in place | `numeric/` (an arithmetic or comparison shape), `nullability/` (a `Nullable<T>` narrowed to `T`), `redundancy/` (work that need not be redone), `memory/`, `loops/`, `dispatch/` |
+| `axle_sema/hir_analyses/` | the **fact** the passes stamp | **stamp** it on the HIR | `effects/` (what a call does), `bounds/`, `length/`, `layout/`, `abi/` |
+| `axle_hir/` | the part of the program model it **carries** | define and carry it | `expr/`, `program/`, `pretty/` |
 
-**✅**: `hir_codegen/{ops,mem,aggregates,alloc,loops,exceptions,concurrency}/` —
-split by language construct.
+A new pass picks the folder by asking *what does it rewrite* (`hir_passes/`) or
+*which fact does it stamp* (`hir_analyses/`), not what its Rust type is called.
+A module no folder can hold stays beside `mod.rs` (`hir_analyses/schedule.rs`,
+`hir_passes/pipeline.rs`), and in `hir_analyses/` a module with no schedule row
+is a mechanism the rows share (`shared/`), not a pass.
 
-**❌**: a `structs/` folder grouping all the Rust `struct`s of codegen.
+**Why**: you look for "where is index lowering" → `mem/index/`, "which pass
+narrows a nullable" → `nullability/`, "who stamps `may_throw`" → `effects/`; not
+"where are the `impl`s of `Foo`". One grammar per area means a reviewer places a
+new file by reading, instead of deciding the placement again.
 
-**Enforcement**: `reviewer`.
+**Module layout**: `foo/mod.rs` is the rule. The sibling form `foo.rs` + `foo/`
+exists once (`binary/linker.rs`); a second needs a page that records why.
+Every module a folder holds is re-exported by its parent, so a folder is
+organisation and not a path (`hir_analyses::may_throw` reaches
+`effects/may_throw.rs`).
+
+**✅**: `hir_passes/numeric/` (rewrites an arithmetic shape);
+`hir_analyses/effects/` (stamps what a call does);
+`hir_codegen/{ops,mem,loops,exceptions}/` (lower a construct).
+
+**❌**: a `structs/` folder grouping all the Rust `struct`s of codegen; a
+`hir_analyses/visitors/` folder grouping passes by the trait they implement.
+
+**Enforcement**: `reviewer`, from the `//!` of `hir_passes/mod.rs` and
+`hir_analyses/mod.rs`, which list the folders and what each holds. The one
+mechanical part is the size of each file (CONV-017); the grouping itself is not
+gated.
 
 ### CONV-019 — `mod.rs` = wiring + re-exports
 
