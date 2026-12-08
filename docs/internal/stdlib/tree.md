@@ -301,10 +301,10 @@ native/
   system/                                    129  (2 fichiers)
     log.rs                                   123
     mod.rs                                     6
-  text/                                      882  (5 fichiers)
+  text/                                      883  (5 fichiers)
     json.rs                                   19
     mod.rs                                     6
-    regex.rs                                 338
+    regex.rs                                 339
     text.rs                                  415
     uuid.rs                                  104
 ```

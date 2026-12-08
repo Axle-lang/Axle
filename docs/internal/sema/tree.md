@@ -767,7 +767,7 @@ src/
         walk/                                284  (2 fichiers)
           alias.rs                           126
           control.rs                         158
-  hir_builder/                             55467  (322 fichiers)
+  hir_builder/                             55486  (322 fichiers)
     api.rs                                   429
     declaration_visitor.rs                   119
     mod.rs                                    58
@@ -802,7 +802,7 @@ src/
       snapshot.rs                            166
       synthesis_guards.rs                    119
       type_declarations.rs                   142
-    expr/                                  21863  (135 fichiers)
+    expr/                                  21864  (135 fichiers)
       layout_query.rs                        158
       mod.rs                                 401
       tests.rs                               324  [test]
@@ -931,7 +931,7 @@ src/
         mod.rs                                 8
         scoped_path.rs                       301
         self_expr.rs                          57
-      mem/                                  4943  (21 fichiers)
+      mem/                                  4944  (21 fichiers)
         allocation.rs                        306
         allocation_tests.rs                  255
         array_buf_binding.rs                 188
@@ -939,7 +939,7 @@ src/
         array_repeat.rs                      274
         collections.rs                       355
         collections_tests.rs                 571
-        ctor_check.rs                        338
+        ctor_check.rs                        339
         mod.rs                                19
         ownership_verbs.rs                    67
         shared_array.rs                      108
@@ -1101,7 +1101,7 @@ src/
       mod.rs                                  30
       names.rs                               366
       signatures.rs                          285
-    type_def/                               3632  (19 fichiers)
+    type_def/                               3650  (19 fichiers)
       alias.rs                                21
       class.rs                               272
       class_inherit.rs                       231
@@ -1116,7 +1116,7 @@ src/
       trait_def.rs                           145
       trait_default.rs                       228
       trait_default_carry.rs                 315
-      trait_default_metadata.rs              209
+      trait_default_metadata.rs              227
       trait_default_value.rs                 264
       trait_impl.rs                          343
       trait_source.rs                        163
@@ -1669,7 +1669,7 @@ src/
     mod.rs                                    40
     report.rs                                 34
     watch.rs                                 118
-  tests/                                   21938  (87 fichiers)  [test]
+  tests/                                   21939  (87 fichiers)  [test]
     accessor_coalesce.rs                     288
     arena_placement.rs                       288
     arena_spliced_children.rs                239
@@ -1723,7 +1723,7 @@ src/
     relational_constructor_solves.rs         160
     relational_consume.rs                    358
     relational_interproc.rs                  197
-    relational_invariant.rs                  569
+    relational_invariant.rs                  570
     relational_unsat_state.rs                 94
     relational_whole_program.rs              276
     relational_write_shape.rs                310

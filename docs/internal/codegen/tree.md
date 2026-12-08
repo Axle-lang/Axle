@@ -310,7 +310,7 @@ src/
         memory.rs                            254
         mod.rs                                41
         types.rs                             103
-  hir_codegen/                             49548  (331 fichiers)
+  hir_codegen/                             49547  (331 fichiers)
     mod.rs                                   213
     aggregates/                             1593  (16 fichiers)
       enum_ctor.rs                           100
@@ -521,8 +521,8 @@ src/
         lower.rs                             171
         mod.rs                                19
         plan.rs                               51
-    mem/                                    4552  (25 fichiers)
-      array_alloc_guards.rs                  180
+    mem/                                    4551  (25 fichiers)
+      array_alloc_guards.rs                  179
       array_alloc_guards_tests.rs            367
       array_size.rs                          238
       field.rs                               220

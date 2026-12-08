@@ -470,13 +470,13 @@ src/
       mod.rs                                 323
       ops.rs                                  45
       stmt.rs                                412
-  program/                                  8521  (60 fichiers)
+  program/                                  8537  (60 fichiers)
     analyses_run.rs                          141
     doors.rs                                 200
     error_mask.rs                            205
     fact_doors.rs                            214
     fingerprint.rs                           448
-    hir_program.rs                           435
+    hir_program.rs                           436
     invariants.rs                            240
     mod.rs                                    75
     facts/                                   325  (6 fichiers)
@@ -490,7 +490,7 @@ src/
       mod.rs                                   9
       node_id_alloc.rs                       114
       node_id_uniqueness.rs                   66
-    model/                                  4413  (29 fichiers)
+    model/                                  4428  (29 fichiers)
       alloc_strategy.rs                      191
       analysis_doors.rs                      370
       annotation_value.rs                     92
@@ -503,7 +503,7 @@ src/
       dispatch_tables.rs                      95
       equality_shape.rs                      103
       function.rs                            460
-      function_hints.rs                      154
+      function_hints.rs                      169
       function_inline_gate.rs                 68
       function_kind.rs                        90
       function_methods.rs                    431
