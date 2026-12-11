@@ -91,7 +91,7 @@ declaration order.
 
 | | Rule | Held by |
 |---|---|---|
-| R1 | Every value a `when` names is a real axis value, every feature it requires is declared, and a port has at least one directory | [`ports::table`](../../../crates/6-tools/axle_project/src/ports/table.rs), when the manifest becomes a crate node |
+| R1 | Every value a `when` names is a real axis value, an axis it writes lists at least one, every feature it requires is declared, and a port has at least one directory | [`ports::table`](../../../crates/6-tools/axle_project/src/ports/table.rs), when the manifest becomes a crate node |
 | R2 | A target the build asks for — or the manifest promises — has a port | [`ports::select`](../../../crates/6-tools/axle_project/src/ports/select.rs) |
 | R3 | Two ports never apply with neither narrower | same |
 | R4 | A path is not answered by both a portable file and the active port | [`ports::resolve`](../../../crates/6-tools/axle_project/src/ports/resolve.rs) |

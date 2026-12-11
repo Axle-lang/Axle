@@ -62,6 +62,9 @@ pub enum PortError {
         value: String,
         valid: Vec<String>,
     },
+    /// R1 — a `when` axis lists no value (`os = []`): no target satisfies it,
+    /// so the port could never apply.
+    EmptyAxis { port: String, axis: &'static str },
     /// R1 — a `when` requires a feature the manifest never declared.
     UndeclaredFeature { port: String, feature: String },
     /// R1 — a port carries no directory, so nothing could ever select it.
@@ -250,8 +253,15 @@ fn parse_axis<T>(
     let Some(written) = written.clone() else {
         return Ok(None);
     };
+    let words = written.into_vec();
+    if words.is_empty() {
+        return Err(PortError::EmptyAxis {
+            port: port.to_string(),
+            axis,
+        });
+    }
     let mut values = Vec::new();
-    for word in written.into_vec() {
+    for word in words {
         match parse(&word) {
             Some(v) => values.push(v),
             None => {
@@ -327,6 +337,20 @@ mod tests {
             }
             other => panic!("expected UnknownAxisValue, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn test_from_manifest_rejects_an_axis_that_lists_no_value() {
+        let mut s = section("linux", &["x11"]);
+        s.when.os = Some(OneOrMany::Many(Vec::new()));
+        let m = table(vec![("x11", s)]);
+        assert_eq!(
+            PortTable::from_manifest(&m),
+            Err(PortError::EmptyAxis {
+                port: "x11".to_string(),
+                axis: "os",
+            })
+        );
     }
 
     #[test]

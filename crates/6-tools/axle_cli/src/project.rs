@@ -165,6 +165,10 @@ pub fn describe_ports(dir: &Path, error: &PortError) -> String {
              note: valid values are {}",
             valid.join(", ")
         ),
+        PortError::EmptyAxis { port, axis } => format!(
+            "port `{port}` has `{axis} = []`, which no target satisfies\n\
+             note: omit `{axis}` to apply to every {axis}, or list the values it covers"
+        ),
         PortError::UndeclaredFeature { port, feature } => format!(
             "port `{port}` requires feature `{feature}`, which `[features]` does not \
              declare\n\
