@@ -29,7 +29,8 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::path::PathBuf;
 
-use axle_project::{CrateNode, PortTable, Workspace};
+use axle_project::ports::PortTable;
+use axle_project::workspace::{CrateNode, Workspace};
 
 use crate::project;
 

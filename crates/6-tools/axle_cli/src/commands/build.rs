@@ -9,7 +9,8 @@ use axle_cli::manifest::Manifest;
 use axle_cli::pipeline::{EmitKind, PipelineOptions};
 use axle_cli::{build_cache, pipeline, port_audit, project};
 use axle_codegen::OptLevel;
-use axle_project::{version_req, ActivePorts};
+use axle_project::ports::ActivePorts;
+use axle_project::version_req;
 
 use super::{output_path, DEFAULT_OPT_LEVEL, DEFAULT_RELEASE_OPT_LEVEL};
 

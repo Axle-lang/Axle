@@ -25,7 +25,7 @@ use axle_ast::program::Program;
 use axle_hir::program::HirProgram;
 
 use axle_lexer::{tokenize_with_source, SpannedToken};
-use axle_project::UnitFile;
+use axle_project::unit::UnitFile;
 use axle_sema::{EntryPoint, OptionalPasses, UnreachedBodies};
 
 use super::{stdlib_metadata, AnalyzeOptions, OptLevel};

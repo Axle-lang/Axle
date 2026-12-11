@@ -314,7 +314,8 @@ mod tests {
         let dir = scratch("workspace");
         write_workspace(&dir, "studio").expect("scaffold");
 
-        let manifest = axle_project::Manifest::load(&dir).expect("root manifest must load");
+        let manifest =
+            axle_project::manifest::Manifest::load(&dir).expect("root manifest must load");
         assert_eq!(manifest.package.name, "studio");
         let members = manifest
             .workspace
@@ -322,7 +323,8 @@ mod tests {
             .members;
         assert_eq!(members, vec!["core".to_string()]);
 
-        let ws = axle_project::load_workspace(&dir).expect("scaffold must load as a workspace");
+        let ws = axle_project::workspace::load_workspace(&dir)
+            .expect("scaffold must load as a workspace");
         let names: Vec<&str> = ws.crates.iter().map(|c| c.name.as_str()).collect();
         assert_eq!(names, vec!["core", "studio"]);
         let root = ws.crates.iter().find(|c| c.id == ws.root).expect("root");

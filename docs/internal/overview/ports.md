@@ -176,7 +176,7 @@ The target reaches it from the build:
 |---|---|---|
 | `axle build` / `run` | `PipelineOptions::target_facts()` — `--target`'s, else the host | The unit compiled must be the unit the object is for |
 | `axle check` | the same, and `--target` is worth passing on its own: no code is generated (unless `--deep` asks for a lowering), so a cross check needs the other target's *sources* and nothing else | Whether the other port still compiles is a question sema answers |
-| `axle_lsp` | `TargetFacts::host()`, read through the project model that `axle_project::compilation_unit` consumes | An editor analyses the build this machine makes |
+| `axle_lsp` | `TargetFacts::host()`, read through the project model that `axle_project::unit::compilation_unit` consumes | An editor analyses the build this machine makes |
 | `axle_mcp` | `TargetFacts::host()` | Same |
 
 Features are **per crate**, folded in beside the target's axes: a

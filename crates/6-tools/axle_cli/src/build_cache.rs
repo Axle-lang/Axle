@@ -52,7 +52,8 @@ use axle_hir_core::ids::CrateId;
 use axle_link::system_libs::{HostPaths, SystemLibSource, SystemLibs};
 use axle_link::RuntimeArchives;
 
-use axle_project::{CrateKind, CrateUnit};
+use axle_project::manifest::CrateKind;
+use axle_project::unit::CrateUnit;
 
 use crate::pipeline::{EmitKind, PipelineOptions};
 
@@ -231,7 +232,7 @@ fn debug_info_requested() -> bool {
 /// sees — an edit confined to a suppressed `use` line changes neither.
 /// The path is folded too: the same texts under different module names
 /// are a different program.
-fn fold_unit(hash: u64, files: &[axle_project::UnitFile]) -> u64 {
+fn fold_unit(hash: u64, files: &[axle_project::unit::UnitFile]) -> u64 {
     files.iter().fold(hash, |h, f| {
         let h = field(h, f.path.to_string_lossy().as_bytes());
         field(h, f.sema_source.as_bytes())
@@ -294,7 +295,7 @@ fn fold_request(mut hash: u64, output: &str, emit: EmitKind, opts: &PipelineOpti
 /// Framed field-by-field (a length-prefixed feed) so concatenation
 /// ambiguities — `link_libs = ["ab"]` vs `["a", "b"]` — cannot collide.
 pub fn build_key(
-    files: &[axle_project::UnitFile],
+    files: &[axle_project::unit::UnitFile],
     output: &str,
     emit: EmitKind,
     opts: &PipelineOptions,
@@ -425,8 +426,8 @@ mod tests {
     use axle_codegen::OptLevel;
 
     /// A one-file unit, which is what every key test compares.
-    fn unit_of(src: &str) -> Vec<axle_project::UnitFile> {
-        vec![axle_project::UnitFile {
+    fn unit_of(src: &str) -> Vec<axle_project::unit::UnitFile> {
+        vec![axle_project::unit::UnitFile {
             path: PathBuf::from("m.axle"),
             original: src.to_string(),
             sema_source: src.to_string(),

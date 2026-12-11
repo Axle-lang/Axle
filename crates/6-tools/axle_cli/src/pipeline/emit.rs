@@ -204,7 +204,7 @@ pub fn compile_emit_with_opts(
     emit: EmitKind,
     opts: PipelineOptions,
 ) -> Result<(), ()> {
-    let one = [axle_project::UnitFile {
+    let one = [axle_project::unit::UnitFile {
         path: PathBuf::from(path),
         original: source.to_string(),
         sema_source: source.to_string(),
@@ -217,7 +217,7 @@ pub fn compile_emit_with_opts(
 /// `--emit=ast` prints the tree the analysis was handed.
 #[allow(clippy::result_unit_err)]
 pub fn compile_emit_unit(
-    files: &[axle_project::UnitFile],
+    files: &[axle_project::unit::UnitFile],
     output: &str,
     emit: EmitKind,
     opts: PipelineOptions,

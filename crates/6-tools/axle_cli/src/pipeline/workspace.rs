@@ -1,7 +1,7 @@
 //! Workspace builds — many crates, one artefact.
 //!
 //! Pipeline role: the multi-crate counterpart of the single-source path in
-//! [`super`]. Entry: one [`axle_project::CrateUnit`] per member plus the
+//! [`super`]. Entry: one [`axle_project::unit::CrateUnit`] per member plus the
 //! root crate's id. Exit: the same artefact `--emit` names, produced from
 //! one `HirProgram` the crates were lowered into together.
 //!
@@ -38,7 +38,7 @@ use super::{emit, errors, make_profiler, render, stdlib_metadata, EmitKind, Pipe
 /// fails — diagnostics are printed to stderr first.
 #[allow(clippy::result_unit_err)]
 pub fn compile_workspace_emit(
-    units: &[axle_project::CrateUnit],
+    units: &[axle_project::unit::CrateUnit],
     root: axle_hir_core::ids::CrateId,
     output: &str,
     emit: EmitKind,
@@ -103,7 +103,7 @@ pub fn compile_workspace_emit(
 /// are printed to stderr first.
 #[allow(clippy::result_unit_err)]
 pub fn check_workspace(
-    units: &[axle_project::CrateUnit],
+    units: &[axle_project::unit::CrateUnit],
     root: axle_hir_core::ids::CrateId,
     opts: &PipelineOptions,
 ) -> Result<(), ()> {
@@ -132,7 +132,7 @@ pub fn check_workspace(
 /// printed to stderr first.
 #[allow(clippy::result_unit_err)]
 pub fn deep_check_workspace(
-    units: &[axle_project::CrateUnit],
+    units: &[axle_project::unit::CrateUnit],
     root: axle_hir_core::ids::CrateId,
     opts: &PipelineOptions,
 ) -> Result<(), ()> {
@@ -188,7 +188,7 @@ fn release_parsed_tree(input: &mut axle_sema::CrateInput) {
 /// an id no other file shares — a fresh map per crate would hand every
 /// crate `SourceId(0)` and make two crates' spans indistinguishable.
 fn front(
-    units: &[axle_project::CrateUnit],
+    units: &[axle_project::unit::CrateUnit],
     root: axle_hir_core::ids::CrateId,
     prof: &axle_common::Profiler,
 ) -> Result<Front, ()> {

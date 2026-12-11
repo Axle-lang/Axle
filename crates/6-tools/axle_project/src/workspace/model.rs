@@ -31,7 +31,7 @@ pub enum WorkspaceError {
     /// A crate's `[port.*]` table does not describe a buildable project.
     PortTable {
         dir: PathBuf,
-        /// Boxed for the reason [`ResolveError`](crate::ResolveError)'s
+        /// Boxed for the reason [`ResolveError`](crate::graph::ResolveError)'s
         /// twin is: this is the rarest variant and the widest, and an
         /// unboxed copy would set the size of every `Result` the
         /// workspace loader returns.

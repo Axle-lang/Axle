@@ -170,7 +170,7 @@ fn append_local_module_items(out: &mut Vec<CompletionItem>, segments: &[String],
     {
         return; // the stdlib branch owns `std::…`
     }
-    let model = axle_project::discover(active);
+    let model = axle_project::model::discover(active);
     let file_dir = active.parent().unwrap_or(&model.root);
     let segs: Vec<&str> = segments.iter().map(String::as_str).collect();
 

@@ -16,7 +16,9 @@ use colored::Colorize;
 
 use axle_cli::pipeline::{self, CheckDepth, PipelineOptions};
 use axle_cli::{port_audit, project};
-use axle_project::{version_req, ActivePorts, Manifest};
+use axle_project::manifest::Manifest;
+use axle_project::ports::ActivePorts;
+use axle_project::version_req;
 
 use super::BuildIntent;
 
@@ -50,7 +52,7 @@ fn check_file(input: &Path, opts: PipelineOptions, depth: CheckDepth) -> Result<
 /// Pipeline prints errors directly to stderr; we just propagate the failure
 /// marker (empty error to suppress double-reporting).
 fn check_unit(
-    files: &[axle_project::UnitFile],
+    files: &[axle_project::unit::UnitFile],
     opts: PipelineOptions,
     depth: CheckDepth,
 ) -> Result<(), String> {

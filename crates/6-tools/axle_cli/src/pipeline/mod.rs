@@ -286,7 +286,7 @@ pub fn run_pipeline_with_opts(
     path: &str,
     opts: PipelineOptions,
 ) -> Result<String, ()> {
-    let one = [axle_project::UnitFile {
+    let one = [axle_project::unit::UnitFile {
         path: PathBuf::from(path),
         original: source.to_string(),
         sema_source: source.to_string(),
@@ -297,7 +297,7 @@ pub fn run_pipeline_with_opts(
 /// [`run_pipeline_with_opts`] over a resolved unit.
 #[allow(clippy::result_unit_err)]
 pub fn run_pipeline_unit(
-    files: &[axle_project::UnitFile],
+    files: &[axle_project::unit::UnitFile],
     opts: PipelineOptions,
 ) -> Result<String, ()> {
     let prof = Profiler::disabled();
@@ -362,7 +362,7 @@ pub fn run_check_pipeline_with_opts(
 /// and counts its lines from there.
 #[allow(clippy::result_unit_err)]
 pub fn run_check_pipeline_unit(
-    files: &[axle_project::UnitFile],
+    files: &[axle_project::unit::UnitFile],
     opts: PipelineOptions,
 ) -> Result<(), ()> {
     let prof = make_profiler(&opts);

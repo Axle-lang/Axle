@@ -131,7 +131,7 @@ Tests: `crates/6-tools/axle_lsp/tests/project.rs` (LSP side), plus the crate's o
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| `ProjectModel` caching | Not cached across edits. Discovery reruns on each re-analysis. | `dispatch::reanalyze`, where `axle_project::discover` is called. |
+| `ProjectModel` caching | Not cached across edits. Discovery reruns on each re-analysis. | `dispatch::reanalyze`, where `axle_project::model::discover` is called. |
 | Doc of `ProjectModel` says the LSP caches it | The struct's own doc comment claims caching that the LSP does not perform. | `crates/6-tools/axle_project/src/model.rs`, the `ProjectModel` doc comment. |
 
 A save, and a watched-file change on disk, re-analyse every open document

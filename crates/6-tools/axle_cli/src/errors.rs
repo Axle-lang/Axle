@@ -37,7 +37,7 @@ use axle_diagnostics::{SourceId, Span};
 /// different file lands somewhere arbitrary — the report shows a real
 /// line of a real file, just not the one the error is about.
 ///
-/// There is one entry per **file** (`axle_project::unit`), across every
+/// There is one entry per **file** (`axle_project::unit::unit`), across every
 /// crate of a workspace, so an error raised in a dependency's third
 /// module is framed by that module and its line number counts from it.
 ///

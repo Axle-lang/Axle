@@ -1,4 +1,4 @@
-//! Local-module resolution — thin CLI wrapper over `axle_project::unit`.
+//! Local-module resolution — thin CLI wrapper over `axle_project::unit::unit`.
 //!
 //! The resolution and import-discovery graph live in `axle_project`,
 //! shared with the LSP so neither driver depends on the other. This
@@ -10,9 +10,9 @@ use std::path::{Component, Path, PathBuf};
 
 use axle_common::target::TargetFacts;
 
-use axle_project::{
-    ActivePorts, PortError, PortResolveError, ResolveError, SurfaceGap, Workspace, WorkspaceError,
-};
+use axle_project::graph::ResolveError;
+use axle_project::ports::{ActivePorts, PortError, PortResolveError, SurfaceGap};
+use axle_project::workspace::{Workspace, WorkspaceError};
 
 use crate::errors;
 
@@ -269,23 +269,26 @@ pub fn unit_file(
     entry: &Path,
     facts: &TargetFacts,
     features: &[String],
-) -> Result<Vec<axle_project::UnitFile>, ()> {
-    let (root, ports) = axle_project::file_context_with_features(entry, facts, features);
-    axle_project::unit_at(entry, &root, &ports)
+) -> Result<Vec<axle_project::unit::UnitFile>, ()> {
+    let (root, ports) = axle_project::model::file_context_with_features(entry, facts, features);
+    axle_project::unit::unit_at(entry, &root, &ports)
         .map(|u| u.files)
         .map_err(report)
 }
 
 /// A resolved unit and the seams its portable code reached through the
 /// active port.
-pub type UnitWithSeams = (Vec<axle_project::UnitFile>, BTreeSet<(PathBuf, String)>);
+pub type UnitWithSeams = (
+    Vec<axle_project::unit::UnitFile>,
+    BTreeSet<(PathBuf, String)>,
+);
 
 /// The per-file unit, keeping the seams — the module paths portable code
 /// reached through the active port, which is what the completeness check
 /// compares every port against.
 #[allow(clippy::result_unit_err)]
 pub fn unit_with_seams(entry: &Path, ports: &ActivePorts) -> Result<UnitWithSeams, ()> {
-    axle_project::unit(entry, ports)
+    axle_project::unit::unit(entry, ports)
         .map(|u| (u.files, u.seams))
         .map_err(report)
 }
@@ -334,7 +337,7 @@ pub fn load_workspace_with_features(
     project_dir: &Path,
     features: &[String],
 ) -> Result<Workspace, ()> {
-    axle_project::load_workspace_with_features(project_dir, features).map_err(report_ws)
+    axle_project::workspace::load_workspace_with_features(project_dir, features).map_err(report_ws)
 }
 
 /// Resolve every crate of a workspace into its own merged source (cross-
@@ -344,8 +347,8 @@ pub fn load_workspace_with_features(
 pub fn resolve_workspace(
     ws: &Workspace,
     facts: &TargetFacts,
-) -> Result<Vec<axle_project::CrateUnit>, ()> {
-    axle_project::workspace_units(ws, facts).map_err(report)
+) -> Result<Vec<axle_project::unit::CrateUnit>, ()> {
+    axle_project::unit::workspace_units(ws, facts).map_err(report)
 }
 
 #[cfg(test)]

@@ -29,7 +29,7 @@ use crate::config::{FmtConfig, FmtOverrides, UseLayers, UseSort};
 /// A model discovered from a malformed manifest carries an empty `[fmt]`
 /// table; a driver that rewrites files resolves through
 /// [`crate::config_for_file`], which refuses that case.
-pub fn config_for_project(model: &axle_project::ProjectModel) -> Result<FmtConfig, String> {
+pub fn config_for_project(model: &axle_project::model::ProjectModel) -> Result<FmtConfig, String> {
     FmtConfig::for_project(model).map_err(|e| e.to_string())
 }
 
@@ -37,7 +37,7 @@ impl FmtConfig {
     /// The config `model`'s `[fmt]` section resolves to, with the refusal as
     /// a typed value ([`config_for_project`] renders it as text).
     pub(crate) fn for_project(
-        model: &axle_project::ProjectModel,
+        model: &axle_project::model::ProjectModel,
     ) -> Result<FmtConfig, FmtConfigError> {
         let section = &model.fmt;
         let use_sort = match section.use_sort.as_deref() {
@@ -75,12 +75,12 @@ mod tests {
     /// way a driver discovers it. `ActivePorts` is opaque outside
     /// `axle_project`, so the model is built by discovery rather than by
     /// struct literal.
-    fn discovered(tag: &str, body: &str) -> axle_project::ProjectModel {
+    fn discovered(tag: &str, body: &str) -> axle_project::model::ProjectModel {
         let dir = std::env::temp_dir().join(format!("axle_fmt_cfg_{}_{}", process::id(), tag));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).expect("scratch project dir");
         fs::write(dir.join("axle.toml"), body).expect("write manifest");
-        axle_project::discover(&dir.join("src").join("lib.axle"))
+        axle_project::model::discover(&dir.join("src").join("lib.axle"))
     }
 
     #[test]

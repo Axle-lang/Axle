@@ -44,7 +44,7 @@ pub fn lower_and_verify(
 /// [`super::run_check_pipeline_unit`] followed by [`lower_and_verify`].
 #[allow(clippy::result_unit_err)]
 pub fn run_deep_check_pipeline_unit(
-    files: &[axle_project::UnitFile],
+    files: &[axle_project::unit::UnitFile],
     opts: PipelineOptions,
 ) -> Result<(), ()> {
     let prof = make_profiler(&opts);

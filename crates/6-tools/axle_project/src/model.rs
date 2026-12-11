@@ -319,7 +319,7 @@ pub fn file_set(
 /// each `extra_root` (the LSP passes the active file so an as-yet-
 /// unimported buffer still gets project context), returning the
 /// dependency-first file order **and** the parsed [`FileInfo`] cache so a
-/// caller (the LSP's span-preserving [`unit`](crate::unit)) can reuse the
+/// caller (the LSP's span-preserving [`unit`](crate::unit::unit)) can reuse the
 /// per-file use-sites without re-parsing. `read` lets the caller serve the
 /// active file from an unsaved buffer.
 pub(crate) fn build_unit(

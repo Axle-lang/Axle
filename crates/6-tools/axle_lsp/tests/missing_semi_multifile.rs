@@ -12,7 +12,7 @@ use tower_lsp::lsp_types::{InlayHintLabel, Position, Range};
 use axle_lsp::analysis::analyze_project;
 use axle_lsp::document::Document;
 use axle_lsp::{inlay_hints, semantic_tokens};
-use axle_project::discover;
+use axle_project::model::discover;
 
 fn scratch_src(tag: &str) -> PathBuf {
     let dir = env::temp_dir()

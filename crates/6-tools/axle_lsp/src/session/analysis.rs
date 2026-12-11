@@ -20,7 +20,8 @@ use axle_hir::query::span_index::SpanIndex;
 
 use axle_lexer::{tokenize_recovering, LexError};
 use axle_parser::ParseError;
-use axle_project::{canon, ProjectModel};
+use axle_project::graph::canon;
+use axle_project::model::ProjectModel;
 use axle_sema::{AnalyzeOptions, SemanticError};
 
 use super::stdlib;
@@ -134,7 +135,7 @@ pub fn analyze_project(model: &ProjectModel, active: &Path, active_text: &str) -
         }
     };
     let extra = [active.to_path_buf()];
-    let files = match axle_project::compilation_unit(model, &extra, &read) {
+    let files = match axle_project::unit::compilation_unit(model, &extra, &read) {
         Ok(f) if !f.is_empty() => f,
         _ => return analyze_once(active_text, active.to_string_lossy().as_ref()),
     };
