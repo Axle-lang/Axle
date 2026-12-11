@@ -156,37 +156,37 @@ src/
 
 ```
 axle/
-  collections/                              2091  (4 fichiers)
+  collections/                              2091  (4 files)
     arraylist.axle                           727
     collections.axle                         150
     hashmap.axle                             754
     hashset.axle                             460
-  concurrent/                                663  (1 fichiers)
+  concurrent/                                663  (1 files)
     concurrent.axle                          663
-  core/                                     1116  (5 fichiers)
+  core/                                     1116  (5 files)
     ascii.axle                               230
     bits.axle                                225
     bytes.axle                               415
     checks.axle                              131
     util.axle                                115
-  ffi/                                      1025  (10 fichiers)
+  ffi/                                      1025  (10 files)
     args.axle                                 40
     env.axle                                  93
     file.axle                                 50
     libm.axle                                329
     panic.axle                                15
     path.axle                                125
-    libc/                                    373  (4 fichiers)
+    libc/                                    373  (4 files)
       cstr.axle                               86
       fs.axle                                162
       mem.axle                               100
       proc.axle                               25
-  io/                                       1853  (2 fichiers)
+  io/                                       1853  (2 files)
     io.axle                                 1259
     path.axle                                594
-  lang/                                      128  (1 fichiers)
+  lang/                                      128  (1 files)
     lang.axle                                128
-  net/                                      3316  (11 fichiers)
+  net/                                      3316  (11 files)
     dns.axle                                 344
     http.axle                                305
     httpbody.axle                            299
@@ -198,20 +198,20 @@ axle/
     httpxchg.axle                            231
     net.axle                                 616
     tls.axle                                  64
-  numeric/                                   890  (3 fichiers)
+  numeric/                                   890  (3 files)
     ieee.axle                                134
     math.axle                                649
     random.axle                              107
-  sys/                                      1254  (6 fichiers)
+  sys/                                      1254  (6 files)
     cli.axle                                 154
     env.axle                                 206
     process.axle                             427
     sys.axle                                 205
     sysinfo.axle                             219
     target.axle                               43
-  system/                                    117  (1 fichiers)
+  system/                                    117  (1 files)
     log.axle                                 117
-  text/                                     5687  (12 fichiers)
+  text/                                     5687  (12 files)
     boxing.axle                              692
     checksum.axle                             99
     csv.axle                                 247
@@ -224,7 +224,7 @@ axle/
     url.axle                                 460
     uuid.axle                                 93
     version.axle                             488
-  time/                                      679  (2 fichiers)
+  time/                                      679  (2 files)
     datetime.axle                            534
     time.axle                                145
 ```
@@ -238,7 +238,7 @@ native/
   errors.rs                                   37
   handles.rs                                 257
   mod.rs                                      37
-  concurrent/                               1195  (8 fichiers)
+  concurrent/                               1195  (8 files)
     async_facade.rs                           19
     atomics.rs                               431
     channels.rs                              314
@@ -247,7 +247,7 @@ native/
     mod.rs                                    18
     thread.rs                                 42
     waiting.rs                                89
-  net/                                      5069  (26 fichiers)
+  net/                                      5069  (26 files)
     addr.rs                                  173
     async_io.rs                              376
     async_ops.rs                             113
@@ -261,47 +261,47 @@ native/
     socket.rs                                383
     stream.rs                                357
     timeout.rs                                90
-    sys/                                    2532  (13 fichiers)
+    sys/                                    2532  (13 files)
       blocking_wait.rs                       165
       mod.rs                                 305
       sock.rs                                307
       sock_shared.rs                         140
-      sys_unix/                              684  (4 fichiers)
+      sys_unix/                              684  (4 files)
         error.rs                              68
         mod.rs                               376
         resolve.rs                           142
         sockaddr.rs                           98
-      sys_windows/                           931  (5 fichiers)
+      sys_windows/                           931  (5 files)
         error.rs                              77
         ffi.rs                               210
         mod.rs                               396
         resolve.rs                           144
         sockaddr.rs                          104
-  numeric/                                   234  (3 fichiers)
+  numeric/                                   234  (3 files)
     math.rs                                   22
     mod.rs                                     4
     random.rs                                208
-  sys/                                      2572  (12 fichiers)
+  sys/                                      2572  (12 files)
     mod.rs                                    17
     process.rs                                67
     subprocess.rs                            349
     sys.rs                                   250
-    subprocess/                             1889  (8 fichiers)
+    subprocess/                             1889  (8 files)
       spawn.rs                               217
-      spawn/                                1672  (7 fichiers)
+      spawn/                                1672  (7 files)
         sys_unix.rs                          405
         sys_windows.rs                       412
-        sys_unix/                            294  (2 fichiers)
+        sys_unix/                            294  (2 files)
           actions.rs                         175
           marshal.rs                         119
-        sys_windows/                         561  (3 fichiers)
+        sys_windows/                         561  (3 files)
           encode.rs                          231
           ffi.rs                             193
           handles.rs                         137
-  system/                                    129  (2 fichiers)
+  system/                                    129  (2 files)
     log.rs                                   123
     mod.rs                                     6
-  text/                                      883  (5 fichiers)
+  text/                                      883  (5 files)
     json.rs                                   19
     mod.rs                                     6
     regex.rs                                 339

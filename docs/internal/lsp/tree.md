@@ -109,9 +109,9 @@ src/
   hover.rs                                   348
   inlay_hints.rs                             360
   lib.rs                                      79
-  bin/                                        22  (1 fichiers)
+  bin/                                        22  (1 files)
     axle-lsp.rs                               22
-  code_actions/                             1206  (8 fichiers)
+  code_actions/                             1206  (8 files)
     binding_site.rs                          174
     diagnostic_code.rs                        49
     edit.rs                                  109
@@ -120,7 +120,7 @@ src/
     undefined_name.rs                        243
     unused.rs                                179
     var_let.rs                                45
-  completion/                               2295  (12 fichiers)
+  completion/                               2295  (12 files)
     context.rs                               274
     doc_tags.rs                               58
     enclosing.rs                             114
@@ -133,16 +133,16 @@ src/
     scoped.rs                                163
     snippets.rs                              216
     type_ref.rs                               55
-  diagnostics/                               169  (1 fichiers)
+  diagnostics/                               169  (1 files)
     lints.rs                                 169
-  formatting/                                519  (6 fichiers)
+  formatting/                                519  (6 files)
     config.rs                                 28
     edits.rs                                 128
     handler.rs                               112
     mod.rs                                    26
     request.rs                               177
     run.rs                                    48
-  hover/                                    1382  (8 fichiers)
+  hover/                                    1382  (8 files)
     arguments.rs                              85
     doc_comments.rs                          210
     doc_tags.rs                              125
@@ -151,9 +151,9 @@ src/
     hover_keyword.rs                         150
     kinds.rs                                 141
     render.rs                                169
-  inlay_hints/                               162  (1 fichiers)
+  inlay_hints/                               162  (1 files)
     anchors.rs                               162
-  navigation/                               2338  (15 fichiers)
+  navigation/                               2338  (15 files)
     call_hierarchy.rs                        177
     goto.rs                                  171
     highlight.rs                              73
@@ -169,7 +169,7 @@ src/
     type_nav.rs                               86
     type_refs.rs                             199
     unit_view.rs                              51
-  outline/                                   868  (7 fichiers)
+  outline/                                   868  (7 files)
     code_lens.rs                             227
     document_link.rs                         112
     document_symbols.rs                      206
@@ -177,7 +177,7 @@ src/
     mod.rs                                     8
     selection.rs                              89
     workspace_symbols.rs                     154
-  semantic_tokens/                          1336  (8 fichiers)
+  semantic_tokens/                          1336  (8 files)
     bindings.rs                               77
     collector.rs                             223
     decls.rs                                 319
@@ -186,7 +186,7 @@ src/
     legend.rs                                237
     lexical.rs                               263
     mod.rs                                    82
-  server/                                   1248  (7 fichiers)
+  server/                                   1248  (7 files)
     capabilities.rs                          109
     dispatch.rs                              170
     logging.rs                                26
@@ -194,7 +194,7 @@ src/
     requests.rs                              422
     requests_nav.rs                           86
     server.rs                                420
-  session/                                   793  (7 fichiers)
+  session/                                   793  (7 files)
     analysis.rs                              187
     conversions.rs                           134
     document.rs                              150
@@ -202,7 +202,7 @@ src/
     memory.rs                                142
     mod.rs                                     9
     stdlib.rs                                 93
-  signature_help/                           1309  (5 fichiers)
+  signature_help/                           1309  (5 files)
     call_site.rs                             225
     export.rs                                255
     lexical.rs                               343
@@ -224,7 +224,7 @@ src/
   use_paths.rs                               280
   use_sig.rs                                  53
   version_req.rs                             138
-  ports/                                    1180  (7 fichiers)
+  ports/                                    1180  (7 files)
     audit.rs                                 179
     mod.rs                                    67
     resolve.rs                               167
@@ -232,7 +232,7 @@ src/
     surface.rs                               260
     table.rs                                 298
     testing.rs                                35  [test]
-  workspace/                                 512  (3 fichiers)
+  workspace/                                 512  (3 files)
     builder.rs                               355
     mod.rs                                    61
     model.rs                                  96

@@ -110,37 +110,37 @@ src/
   comments.rs                                 24
   error.rs                                    47
   lib.rs                                     114
-  comments/                                  442  (4 fichiers)
+  comments/                                  442  (4 files)
     comment.rs                               125
     cursor.rs                                175
     directives.rs                            100
     neighbourhood.rs                          42
-  config/                                    425  (4 fichiers)
+  config/                                    425  (4 files)
     config.rs                                185
     config_check.rs                          162
     mod.rs                                    11
     project.rs                                67
-  doc/                                       351  (2 fichiers)
+  doc/                                       351  (2 files)
     layout.rs                                218
     mod.rs                                   133
-  edits/                                     321  (4 fichiers)
+  edits/                                     321  (4 files)
     diff.rs                                  169
     edit.rs                                  105
     line_ending.rs                            42
     mod.rs                                     5
-  files/                                     124  (3 fichiers)
+  files/                                     124  (3 files)
     mod.rs                                     4
     source.rs                                 61
     walk.rs                                   59
-  gate/                                      593  (4 fichiers)
+  gate/                                      593  (4 files)
     budget.rs                                 83
     checked.rs                               131
     identity.rs                              374
     mod.rs                                     5
-  lower/                                    4227  (28 fichiers)
+  lower/                                    4227  (28 files)
     mod.rs                                   200
     stmts.rs                                 426
-    decls/                                  1737  (14 fichiers)
+    decls/                                  1737  (14 files)
       aggregates.rs                          234
       annotations.rs                          51
       binding.rs                              87
@@ -155,14 +155,14 @@ src/
       types.rs                               168
       use_decl.rs                             67
       uses.rs                                235
-    exprs/                                  1116  (6 fichiers)
+    exprs/                                  1116  (6 files)
       atoms.rs                               122
       calls.rs                               346
       from_source.rs                         117
       matching.rs                             55
       mod.rs                                 419
       patterns.rs                             57
-    layout/                                  748  (6 fichiers)
+    layout/                                  748  (6 files)
       align.rs                                33
       braces.rs                               64
       mod.rs                                  12

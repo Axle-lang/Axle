@@ -121,10 +121,10 @@ fn walk(dir: &Path, indent: &str, ext: &str) -> Walk {
         // module just as a file one is: it wears the tag and reports its raw
         // sum, and its lines stay out of the parent's production total.
         if is_rust && is_test_module(dir, sub) {
-            let suffix = format!("  ({} fichiers)  [test]", inner.files);
+            let suffix = format!("  ({} files)  [test]", inner.files);
             rows.push(row(indent, &label, inner.raw, &suffix));
         } else {
-            let suffix = format!("  ({} fichiers)", inner.files);
+            let suffix = format!("  ({} files)", inner.files);
             rows.push(row(indent, &label, inner.total, &suffix));
             total += inner.total;
         }
@@ -415,7 +415,7 @@ mod tests {
             .expect("the test directory has a row");
         assert_eq!(
             got,
-            &row("  ", "tests/", 8, "  (2 fichiers)  [test]"),
+            &row("  ", "tests/", 8, "  (2 files)  [test]"),
             "the directory is tagged and reports its raw sum"
         );
     }
