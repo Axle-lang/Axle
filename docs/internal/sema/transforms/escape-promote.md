@@ -211,10 +211,23 @@ generics are not rewritten at all. The arena pass only visits rewritable bodies.
 
 `escape_analyse` writes the **fact**. `escape_promote` acts on it.
 
-| Row | Tier | Answers |
-|---|---|---|
-| `escape_analyse` | `Lower` | Does this allocation outlive its scope? It stamps `AllocEscape` on every `HeapAlloc` and every `Closure`, in **every** body, including the bodies the promotion declines. It also stamps each launch's argument handover (`hir_passes::escape::handover`), which says what a task keeps alive past its scope, and each `new T[k]` buffer's `FrameConfinement` (`hir_passes::escape::frame_confinement`), which says whether the frame alone reaches it. The release of an unconsumed task result is `thread_result_release`'s, in the analyses phase. |
-| `escape_promote` | `Lower` | Should a confined allocation live on the stack, or in the arena instead? It rewrites the kind. |
+**Row.** `escape_analyse`
+
+- **Tier.** `Lower`
+- **Answers.** Does this allocation outlive its scope? It stamps `AllocEscape`
+  on every `HeapAlloc` and every `Closure`, in **every** body, including the
+  bodies the promotion declines. It also stamps each launch's argument handover
+  (`hir_passes::escape::handover`), which says what a task keeps alive past its
+  scope, and each `new T[k]` buffer's `FrameConfinement`
+  (`hir_passes::escape::frame_confinement`), which says whether the frame alone
+  reaches it. The release of an unconsumed task result is
+  `thread_result_release`'s, in the analyses phase.
+
+**Row.** `escape_promote`
+
+- **Tier.** `Lower`
+- **Answers.** Should a confined allocation live on the stack, or in the arena
+  instead? It rewrites the kind.
 
 Read as one pass, the rewrite would itself be the fact. A surviving `HeapAlloc`
 would then mean "escaped" only when the promotion had run, and "unknown" when it

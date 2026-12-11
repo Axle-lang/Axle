@@ -5,7 +5,7 @@ description: "Home page of the sema lowering region (`hir_builder`, `hir_checks`
 
 # Region: sema lowering and checks
 
-**Owns** `crates/2-sema/axle_sema/src/{hir_builder, hir_checks, error, assignability}`.
+**Owns** `crates/2-sema/axle_sema/src/{hir_builder, hir_checks}` and `crates/2-sema/axle_sema_base/src/{error, assignability}`.
 
 **Contract.** User source becomes HIR here, and the first verdicts are taken. Nothing downstream recovers a fact lowering got wrong; an `Error` node reaching codegen is a compiler bug.
 

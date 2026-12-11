@@ -2,7 +2,7 @@
 //! and the name → overload table every call is resolved against.
 //!
 //! Built from **one** walk, called twice. Once in
-//! [`crate::hir_builder::passes::preregister_method_tables`], before any body
+//! [`crate::hir_builder::pre_passes::preregister_method_tables`], before any body
 //! is lowered, so a call reaches a method of a class declared further down the
 //! file; and once while the class itself is lowered, where the same walk is
 //! the one that reports a member whose pre-pass id is missing.

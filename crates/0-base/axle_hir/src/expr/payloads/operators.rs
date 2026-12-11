@@ -21,7 +21,7 @@ pub struct HirArithBinary {
     pub rhs: Box<HirExpr>,
     /// Unified type the two operands must be coerced to before the
     /// operation. Computed by sema (using
-    /// `axle_sema::assignability::promote_numeric`) at lowering time;
+    /// `axle_sema_base::assignability::promote_numeric`) at lowering time;
     /// codegen reads the field instead of re-running the promotion
     /// rule. Defaults to `Unit` when sema couldn't promote — codegen
     /// then falls back to `lhs.ty`.

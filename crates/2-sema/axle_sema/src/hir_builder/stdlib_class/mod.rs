@@ -43,6 +43,7 @@ mod synthesize_struct;
 mod synthesize_trait;
 mod type_ref;
 
+pub(crate) use instantiate::settle_awaited_elements;
 #[cfg(test)]
 pub(crate) use instantiate::TemplateKind;
 pub(in crate::hir_builder) use instantiate::{
@@ -52,7 +53,6 @@ pub(in crate::hir_builder) use instantiate::{
     monomorphise_free_fn_call,
     rebind_kind_class,
     remap_signature_ids,
-    settle_awaited_elements,
     try_instantiate,
     // Renamed on export: `instance_type_name` says *whose* name it is at the
     // call site, where a bare `type_name` would read as any type's.

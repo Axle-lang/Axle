@@ -409,8 +409,7 @@ fn string_elem_ownership(program: &HirProgram, origin: TypeId, index: u32) -> Sl
 
 #[cfg(test)]
 mod tests {
-    use axle_ast::Mutability;
-    use axle_common::OwnershipKind;
+    use axle_common::{Mutability, OwnershipKind};
     use axle_diagnostics::Span;
     use axle_hir::{
         AccessBytes, ArraySize, CastKind, FieldPayloadOwnership, FunctionId, HirAllocStrategy,

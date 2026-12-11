@@ -7,7 +7,7 @@
 
 use std::collections::HashSet;
 
-use axle_ast::Mutability;
+use axle_common::Mutability;
 use axle_diagnostics::Span;
 use axle_hir::analysis::TerminationInfo;
 use axle_hir::naming::{ctor_of, dtor_of};

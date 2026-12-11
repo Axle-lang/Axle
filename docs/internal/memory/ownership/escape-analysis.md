@@ -678,7 +678,7 @@ every body the late one refuses, so a confined loop buffer sits in a loop that
 rewinds; a refused body keeps its buffer on the heap, freed each turn. See
 [`../tiers/arena.md`](../tiers/arena.md#scratch-buffers--new-tn-in-the-arena).
 
-The exact ordering lives in `hir_passes/pipeline.rs` — see also
+The exact ordering lives in `hir_passes/config.rs` — see also
 [`../../sema/transforms/escape-promote.md`](../../sema/transforms/escape-promote.md).
 
 ## Downstream

@@ -421,7 +421,7 @@ impl SemanticError {
 /// about the same fact, so they say it in the same words from one place. Two
 /// `format!`s of one sentence at two diagnostic sites is the duplication
 /// CONV-008 names, and it drifts on the first reword.
-pub(crate) fn proven_range(lo: i128, hi: i128) -> String {
+pub fn proven_range(lo: i128, hi: i128) -> String {
     match lo == hi {
         true => format!("`{lo}`"),
         false => format!("in `{lo}..={hi}`"),

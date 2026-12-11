@@ -429,7 +429,7 @@ impl HoistRules<'_> {
 mod tests {
     use std::collections::{HashMap, HashSet};
 
-    use axle_ast::Mutability;
+    use axle_common::Mutability;
     use axle_diagnostics::Span;
     use axle_hir::analysis::{MemoryEffect, PurityInfo};
     use axle_hir::{

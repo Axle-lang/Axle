@@ -3,7 +3,7 @@
 //! Pipeline role: pass 3, per trait, after pass 1 reserved one function slot
 //! per callable method and per omitted default (`preregister_ids::on_trait`).
 //! The blocks of a trait are the module-level ones naming it, gathered by
-//! `passes::impl_index`. A block is validated as a whole — target, methods,
+//! `pre_passes::impl_index`. A block is validated as a whole — target, methods,
 //! signatures, duplicates — and is either lowered completely or refused
 //! completely: a refused block writes an error body into every slot it
 //! reserved, so the write-once function table never keeps pass 1's placeholder.

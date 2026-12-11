@@ -48,7 +48,7 @@ The plan is withheld in four cases, each of which keeps the dispatcher:
   source, an argument, a return, a capture or an element's address (`&buf[i]`)
   may hand the storage to a name with a different lifetime, and a libc `free`
   that LLVM can see would turn a read through that name into undefined behaviour
-  the opaque dispatcher used to hide;
+  the opaque dispatcher hides;
 - the count is **dynamic** or the total reaches the huge threshold;
 - the elements **need a per-slot walk** — that release is a `FreeArray`.
 
@@ -837,13 +837,15 @@ is never freed twice.
 
 ### What `returns_fresh` answers
 
-`returns_fresh` answers that question, and it used to answer it from one
-provenance only: *was this allocated here*. A returned `own` parameter is the
-second, and reading only the first left every object that went through such a
-function leaking from both sides at once — the caller saw a call it could not
-prove fresh, the callee saw a parameter it had given away. The `T[]` shape did
-not share it, because the array declaration path claims unconditionally rather
-than on a provenance.
+`returns_fresh` answers that question from two provenances. The first is *was
+this allocated here*; a returned `own` parameter is the second.
+
+Read alone, the first leaves every object that goes through such a function
+leaking from both sides at once: the caller sees a call it cannot prove fresh,
+the callee sees a parameter it gave away.
+
+The `T[]` shape does not share the problem, because the array declaration path
+claims unconditionally rather than on a provenance.
 
 The refusal the widening leaves standing is `return self`. A returned
 *borrowed* parameter and a returned field are both
@@ -977,8 +979,8 @@ not read or call qualifies. Any other is refused with **E0773**, which names the
 index loop that says what the author meant. Held end-to-end by:
 
 - `tests/samples/compile_pass/arrays/inline_array_field_filled_in_place.axle` —
-  which straddles the size at which the initialiser used to spill to a heap
-  buffer;
+  which straddles the size at which a fill built out of place would spill to
+  a heap buffer;
 - `tests/samples/compile_fail/arrays/inline_array_field_needs_constant_fill.axle`.
 
 ### The fill is typed by the slot's element
@@ -988,9 +990,9 @@ the fill's type. When the declaration states an element, `array_repeat_impl`
 types the fill through `into_slot::lower_scalar_constant` — the function a bare
 `let x : i64 = -5` goes through — so `-5`, `-1.5` and `0 - 5` become an `i64`,
 an `f64` and an `i64` constant in an `i64[N]` / `f64[N]` slot, and a small
-constant fill still lowers to `ArrayInit`. Left untyped, the prefix operator hid
-the literal from the slot: the fill stayed an `i32`, the heap form no longer
-matched the declared `i64[N]`, and an inline slot received a pointer.
+constant fill still lowers to `ArrayInit`. Left untyped, the prefix operator hides
+the literal from the slot: the fill stays an `i32`, the heap form does not
+match the declared `i64[N]`, and an inline slot receives a pointer.
 
 A fill whose value is not a constant keeps its own type, and a heap buffer built
 from a different numeric element is refused at the binding (E0001):

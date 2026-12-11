@@ -393,7 +393,7 @@ fn walk_expr_children<'a>(e: &'a HirExpr, f: &mut dyn FnMut(&'a HirExpr)) {
 
 #[cfg(test)]
 mod tests {
-    use axle_ast::Mutability;
+    use axle_common::Mutability;
     use axle_diagnostics::Span;
     use axle_hir::{
         AccessBytes, ArithOp, BoundsCheckPolicy, CompoundOp, HirIndexExpr, HirLenSource, HirNodeId,

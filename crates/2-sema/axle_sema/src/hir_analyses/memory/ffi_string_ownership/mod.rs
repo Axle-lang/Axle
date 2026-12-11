@@ -56,8 +56,7 @@ pub(crate) use run::compute;
 
 #[cfg(test)]
 mod tests {
-    use axle_ast::Mutability;
-    use axle_common::OwnershipKind;
+    use axle_common::{Mutability, OwnershipKind};
     use axle_diagnostics::Span;
     use axle_hir::{
         AccessBytes, FunctionId, HirAssignExpr, HirAwait, HirBlock, HirCallExpr, HirCallTarget,

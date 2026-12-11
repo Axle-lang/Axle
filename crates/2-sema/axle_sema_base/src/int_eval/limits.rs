@@ -12,7 +12,7 @@ use axle_hir::HirType;
 /// `None` for non-integer types — callers treat that as "no constraint to
 /// check". `Bool` and `Char` answer `None` deliberately: they are not
 /// arithmetic types, and a literal is never lowered into one through this path.
-pub(crate) fn signed_range_of(ty: &HirType) -> Option<(i128, i128)> {
+pub fn signed_range_of(ty: &HirType) -> Option<(i128, i128)> {
     ty.int_kind().map(|k| (k.min(), k.max()))
 }
 
@@ -21,7 +21,7 @@ pub(crate) fn signed_range_of(ty: &HirType) -> Option<(i128, i128)> {
 /// Non-integer / unsupported types pass through (no constraint). The check is
 /// [`axle_common::IntKind::contains`], so the answer here and the window every
 /// other phase reasons against cannot come apart.
-pub(crate) fn fits(value: i128, ty: &HirType) -> bool {
+pub fn fits(value: i128, ty: &HirType) -> bool {
     ty.int_kind().is_none_or(|k| k.contains(value))
 }
 

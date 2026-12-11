@@ -95,7 +95,7 @@ FMA takes the runtime path only when the compiled target has no FMA unit; with o
 | Sema method dispatch | `axle_sema::hir_builder::expr::dispatch::calls::vector_builtins::*` |
 | Vector arith check | `axle_sema::hir_builder::expr::binary::arith::check` |
 | Vector bitwise / shift check (stand-alone and compound) | `axle_sema::hir_builder::expr::binary::bit_vector::check_operands` |
-| Sema diagnostic factories (E0714-E0718, E0292 `@vectorize` width) | `axle_sema::error::msg::simd` |
+| Sema diagnostic factories (E0714-E0718, E0292 `@vectorize` width) | `axle_sema_base::error::msg::simd` |
 | Codegen lowering | `axle_codegen::hir_codegen::vector_builtins::*` |
 | LLVM intrinsic name factories | `axle_codegen::labels::ll_fma_intrinsic` + `ll_reduce_{fadd,fmax,fmin,smax,smin,iadd}_intrinsic` |
 | LLVM SSA label constants | `axle_codegen::labels::LL_VEC_*` |

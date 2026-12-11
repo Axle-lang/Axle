@@ -285,7 +285,7 @@ the tier-agnostic `FreeArray` path.
 ## Diagnostics
 
 The three codes are declared with `def_error!` in
-`crates/2-sema/axle_sema/src/error/msg/types.rs`. Each factory takes a real span.
+`crates/2-sema/axle_sema_base/src/error/msg/types.rs`. Each factory takes a real span.
 
 | Code | Factory | Message and hint, as declared |
 |---|---|---|

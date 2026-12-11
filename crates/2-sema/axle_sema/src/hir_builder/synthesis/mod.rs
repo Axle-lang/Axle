@@ -1,6 +1,6 @@
 //! Prelude / `use`-directive synthesis passes.
 //!
-//! The three pre-passes run before `passes::preregister_ids`, so the stdlib
+//! The three pre-passes run before `pre_passes::preregister_ids`, so the stdlib
 //! ids they inject occupy `program.functions[0..N]` while user ids
 //! reserved later start from `N`. This keeps `functions_by_name`
 //! lookups consistent with the positions `lower_declarations`
@@ -16,7 +16,7 @@ use axle_diagnostics::{SourceId, SourceSpan, Span};
 use axle_hir::stdlib_metadata::StdlibKind;
 
 use super::ctx::LowerCtx;
-use super::{declaration_visitor, passes, stdlib_class};
+use super::{declaration_visitor, pre_passes, stdlib_class};
 use referenced_types::collect_referenced_types;
 
 /// Walk every `use` directive in `ast` and synthesise the stdlib
@@ -26,14 +26,14 @@ use referenced_types::collect_referenced_types;
 /// [`stdlib_class::synthesize`]; the module path itself is not
 /// consulted — the stdlib metadata lookup accepts plain leaf
 /// names.
-pub(super) fn synthesize_imports(ctx: &mut LowerCtx, ast: &Program) {
+pub(crate) fn synthesize_imports(ctx: &mut LowerCtx, ast: &Program) {
     for decl in declaration_visitor::non_synthetic_declarations(ast) {
         if let DeclarationKind::Use(u) = &decl.kind {
             // Snapshot the metadata behind a clone so the
             // classifier doesn't fight the `&mut ctx` borrow that
             // `synthesize_module_namespace` needs.
             let stdlib = ctx.stdlib_meta.clone();
-            let (symbols, modules) = passes::classify_use_bindings(&u.path, &u.tree, &stdlib);
+            let (symbols, modules) = pre_passes::classify_use_bindings(&u.path, &u.tree, &stdlib);
             for import in &symbols {
                 // The module the author wrote decides which declaration this
                 // is: `std/io` declares `trait InputStream` and `std/net` a
@@ -91,7 +91,7 @@ pub(super) fn synthesize_imports(ctx: &mut LowerCtx, ast: &Program) {
 /// closes the window : `preregister_ids` then sees the final
 /// `program.types.len()` and assigns user ids that match their
 /// final positions.
-pub(super) fn synthesize_user_class_bases(ctx: &mut LowerCtx, ast: &Program) {
+pub(crate) fn synthesize_user_class_bases(ctx: &mut LowerCtx, ast: &Program) {
     // Runs for both user and stdlib compiles; the stdlib build filters the
     // synthesised decls out of `stdlib_meta.bin`. Necessary for the reason the
     // doc above gives: a lazy synthesis during lowering would push a class onto
@@ -204,7 +204,7 @@ type TypeRef = (
 /// process-random order, so both lists are sorted before synthesis — an
 /// unsorted build would assign different class-ids per process, an ABI hazard
 /// the moment a precompiled module's frozen ids meet a separately-compiled one.
-pub(super) fn synthesize_prelude(ctx: &mut LowerCtx) {
+pub(crate) fn synthesize_prelude(ctx: &mut LowerCtx) {
     let span = Span::Source(SourceSpan::new(SourceId::ANONYMOUS, 0, 0));
     // Snapshot the names so we can iterate without holding a borrow on
     // `ctx.stdlib_meta`, and sort for reproducible ids (see the doc above).
@@ -250,7 +250,7 @@ pub(super) fn synthesize_prelude(ctx: &mut LowerCtx) {
 /// A descendant no source line mentions is in neither, so a stdlib body that
 /// raises it by name resolves to no id and the catch the source wrote never
 /// fires.
-pub(super) fn close_exception_hierarchy(ctx: &mut LowerCtx) {
+pub(crate) fn close_exception_hierarchy(ctx: &mut LowerCtx) {
     let span = Span::Source(SourceSpan::new(SourceId::ANONYMOUS, 0, 0));
     // In id order, because a `TypeId` is the class-id the RTTI slot carries and
     // the mint order has to be the same on every build. One round: `extends` is

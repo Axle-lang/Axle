@@ -435,6 +435,6 @@ The slot stays reserved for a dedicated diagnostic if an unresolvable alias orig
 
 | Page says | Code does | Kind | Evidence |
 |---|---|---|---|
-| E0295 is "Not a slot" (bounds section and Limits table) | The `error/code.rs` header and the catalogue list E0295 as reserved, and the wire list has no entry for it | contradiction (`docs/internal/errors/catalogue.md`) | `crates/2-sema/axle_sema/src/error/code.rs` (module header) |
+| E0295 is "Not a slot" (bounds section and Limits table) | The `error/code.rs` header and the catalogue list E0295 as reserved, and the wire list has no entry for it | contradiction (`docs/internal/errors/catalogue.md`) | `crates/2-sema/axle_sema_base/src/error/code.rs` (module header) |
 | E0502 row: only a field read out of an object | A `match` binder handed on while the scrutinee still releases its payload is also E0502 | missing | `crates/2-sema/axle_sema/src/hir_checks/ownership/flow/transfers.rs` (`charge_scrutinee_owned_binder`) |
 | E0506 row lists `use_after_drop` only | `conditional_drop` also mints E0506, for a `drop` covering some paths only | missing | `crates/2-sema/axle_sema/src/hir_checks/ownership/flow/tracker.rs` (`report_partial_drops`) |

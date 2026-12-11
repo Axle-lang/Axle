@@ -17,7 +17,7 @@
 //! zero-init-owner predicate): mechanisms, not checks.
 //!
 //! The `pub use` re-exports below keep every `hir_checks::<name>` path
-//! resolving: `hir_builder::pipeline` names each check through this module, and
+//! resolving: `driver` names each check through this module, and
 //! the folder a check lives in is not its caller's concern.
 
 pub mod concurrency;

@@ -81,8 +81,8 @@ Axle's half lives in `hir_builder::annotation`, one file per question:
 |---|---|
 | `vocabulary.rs` | which names exist — the table, the only list of names — and `Vocabulary`, the handle a source is held to |
 | `site.rs` | which `Site` a declaration is |
-| `members.rs` | which methods (each with the type it is declared on) and fields a declaration carries — the one enumeration `passes::annotation_check`, `passes::target_filter` and `passes::declared_bindings` share |
-| `resolve.rs` | the two doors: `check` (the pass `passes::annotation_check`) and `read` (every lowering that takes a value), each taking the vocabulary it holds the annotations to |
+| `members.rs` | which methods (each with the type it is declared on) and fields a declaration carries — the one enumeration `pre_passes::annotation_check`, `pre_passes::target_filter` and `pre_passes::declared_bindings` share |
+| `resolve.rs` | the two doors: `check` (the pass `pre_passes::annotation_check`) and `read` (every lowering that takes a value), each taking the vocabulary it holds the annotations to |
 | `binding.rs` | the two facts a module's siblings need before it is lowered — `@wait` and `@link` — read as one `DeclaredBinding` |
 | `report.rs` | the wording of each refusal: unknown name, missing or unknown axis word, unknown field → E0011; off its sites → E0012; malformed or contradictory → E0001 |
 
@@ -113,7 +113,7 @@ stdlib prediscovery and the editor's completion
   means, while a binding (`@link`, `@wait`) names one declaration and would
   silently name them all. A member carries the block's annotations ahead of its
   own (`ExternBlockOrigin::block_annotation_count` says how many), and
-  `passes::annotation_check` holds each layer to its site — the block's to
+  `pre_passes::annotation_check` holds each layer to its site — the block's to
   `ExternBlock`, reported once per block, the member's to its own. A member's
   `@target` beside the block's is therefore a narrowing (`target_filter`
   requires both), not one annotation written twice.
@@ -121,7 +121,7 @@ stdlib prediscovery and the editor's completion
 ### The binding the stdlib build relies on
 
 `function::declared` stamps the `DeclaredBinding` on the `HirFunction`;
-`passes::declared_bindings` (`axle_sema::declared_bindings`) hands the same
+`pre_passes::declared_bindings` (`axle_sema::declared_bindings`) hands the same
 reading to the stdlib build's prediscovery, after the same `@target` selection
 and keyed by the name each function lowers under. The build then holds every
 function's lowered `HirFunction::wait` to the prediscovered word and fails on a

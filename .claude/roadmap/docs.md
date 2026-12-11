@@ -21,7 +21,7 @@ gate: nothing verifies the citations of this ledger.
 
 - **Ternary operator**: taught in `docs/public/language/tour.md:441`.
 - **Two `ErrorCode`**: there is now only one `pub enum ErrorCode`
-  (`crates/2-sema/axle_sema/src/error/code.rs`); `W0101` appears neither in
+  (`crates/2-sema/axle_sema_base/src/error/code.rs`); `W0101` appears neither in
   `crates/`, nor in `docs/`, nor in `docs/internal/`.
 
 **Shipped with no page of its own.** Each one exists and is tested; no page of
@@ -65,7 +65,7 @@ gate: nothing verifies the citations of this ledger.
 ### §514 — The `E0504` message does not state the executable sequence
 
 `E0504` on an `own self` method called through a `Shared<T>`: the hint
-(`own_self_through_shared` in `crates/2-sema/axle_sema/src/error/msg/ownership.rs`) says to
+(`own_self_through_shared` in `crates/2-sema/axle_sema_base/src/error/msg/ownership.rs`) says to
 declare the method `self` / `mut self` or to call it on an owned object, but not the
 sequence that gets an owned object out of a handle
 (`let u = unshare c; if (u != null) { u.consume(); }`). The public page
@@ -74,7 +74,7 @@ sequence that gets an owned object out of a handle
 **Guard**: a `compile_fail` that fixes the text of `E0504`
 (`tests/samples/compile_fail/ownership/own_self_through_shared_handle.axle`).
 
-**Where**: `crates/2-sema/axle_sema/src/error/msg/ownership.rs`.
+**Where**: `crates/2-sema/axle_sema_base/src/error/msg/ownership.rs`.
 **Size**: S.
 
 ---

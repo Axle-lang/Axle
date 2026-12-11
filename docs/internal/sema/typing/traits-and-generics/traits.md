@@ -102,7 +102,7 @@ picking another equivalent body: it indexes another row
   another crate) a trait of the crate. The orphan rule holds it to a trait
   the unit declares (`lower_decls::on_impl`, E0800); a type the unit declares
   names the trait in its own header and is refused as a target (E0784). The
-  unit's blocks are gathered by the trait they name (`passes::impl_index`), so
+  unit's blocks are gathered by the trait they name (`pre_passes::impl_index`), so
   pass 1 reserves a slot per method under
   `naming::impl_method_fn(trait, method, block_idx)` and pass 3 lowers them
   with the trait, wherever the block is written. `TraitImplLowering`
@@ -173,10 +173,10 @@ service the contract:
   contracts, and a borrowed receiver is not otherwise held read-only. The check re-walks the full
   **base chain**, so an inherited / overriding method whose signature drifts
   from the contract is caught (E0029), not silently accepted. A **static**
-  class method never satisfies an instance contract: `signature_matches`
-  (`trait_binding`) rejects a receiver-less method (trait dispatch prepends a receiver with no
+  class method never satisfies an instance contract: `TraitBinding::signature_matches`
+  (`axle_hir`) rejects a receiver-less method (trait dispatch prepends a receiver with no
   parameter slot to land in), so the contract method is reported missing
-  (**E0026**). `class_satisfies_trait` is the reusable structural predicate
+  (**E0026**). `HirProgram::class_satisfies_trait` is the reusable structural predicate
   the bound check also calls. A **struct** or **enum** satisfies a trait too:
   a value type carries no base chain, so conformance walks its
   `value_type_trait_closure` and resolves each contract slot through the
@@ -333,7 +333,7 @@ a `Closeable` is expected.
 
 **Conformance binds before it compares.**
 
-- `TraitBinding::admits` (`trait_binding`) rewrites the contract slot's `TypeParam(i)` to `args[i]` (`HirType::with_type_params_bound`) and `Self` to the class (`HirType::with_user_type_as`).
+- `TraitBinding::admits` (`axle_hir`) rewrites the contract slot's `TypeParam(i)` to `args[i]` (`HirType::with_type_params_bound`) and `Self` to the class (`HirType::with_user_type_as`).
 - The class's slot must equal the result: `next : T` is `next : i32` for `: Iterator<i32>`.
 - A slot that names a type parameter is compared only against the bound slot.
 - The trait's `TypeParam(i)` and the class's own `TypeParam(i)` are different scopes. So `class Pair<K, V> : Iterator<V>` with `next : K` is E0029 even though both are index `0`.

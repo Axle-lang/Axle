@@ -38,7 +38,7 @@ in the `hir_passes/transforms_schedule/` tables —
 disabled passes.
 
 ```rust
-// crates/2-sema/axle_sema/src/hir_passes/pipeline.rs
+// crates/2-sema/axle_sema/src/hir_passes/config.rs
 #[derive(Debug, Clone, Default)]
 pub struct TransformsToggle {
     // Phase A — scalar simplifications
@@ -106,7 +106,7 @@ A new transform lights up along a six-step chain, every link of it a
 compile error until it is written: the `bool` here; the variant in
 `hir_passes/transform.rs`; its `Transform::ALL` entry; its `tier()` arm
 (the verdict that decides whether the floor may drop it); its `slot()`
-arm in `hir_passes/pipeline.rs` (the one place the typed vocabulary meets
+arm in `hir_passes/config.rs` (the one place the typed vocabulary meets
 the field table, so `enable` / `disable` cannot disagree about which field
 a transform owns); and the row in `hir_passes/transforms_schedule/`. The
 `Transform` enum's own doc states why it is typed — a caller cannot spell
@@ -178,7 +178,7 @@ The LSP needs to see expressions **as the user wrote them** for
 hover / signature-help / goto-def. Transforms that rewrite or remove
 user expressions break the `HirNodeId` → source-span mapping, so
 `for_lsp()` turns off the fourteen transforms of its `SPAN_REWRITING` list
-(`hir_passes/pipeline.rs`):
+(`hir_passes/config.rs`):
 
 - `ctor_inline` splices a constructor body into the caller at the
   `new C(...)` site; the original allocation shape vanishes from the index.

@@ -55,7 +55,7 @@
 use std::collections::HashSet;
 use std::mem;
 
-use axle_ast::Mutability;
+use axle_common::Mutability;
 use axle_diagnostics::Span;
 use axle_hir::visitor::{walk_hir_expr_mut, walk_hir_lvalue_mut, walk_hir_stmt_mut, HirVisitMut};
 use axle_hir::{

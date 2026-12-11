@@ -16,7 +16,7 @@
 
 use std::collections::HashMap;
 
-use axle_ast::Mutability;
+use axle_common::Mutability;
 use axle_diagnostics::{Span, SyntheticReason};
 use axle_hir::{
     FunctionId, HirAssignExpr, HirBlock, HirCallTarget, HirElse, HirExpr, HirExprKind, HirIfStmt,

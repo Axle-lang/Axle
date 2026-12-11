@@ -108,7 +108,7 @@ impl MethodEntry {
 /// Phase-2 output: shape information for every type and function
 /// reachable in the program.
 ///
-/// Filled incrementally as `passes::lower_declarations` walks each
+/// Filled incrementally as `pre_passes::lower_declarations` walks each
 /// declaration, and consumed by the expression-level type checks
 /// in `hir_builder/expr/`.
 #[derive(Default)]
@@ -162,7 +162,7 @@ pub(crate) struct SignatureTable {
     /// what pairs each constructor with its lowered body.
     pub class_ctor_decl_fids: HashMap<TypeId, Vec<axle_hir::FunctionId>>,
     /// Every user class's and exception's resolved `: Base, Trait` clause,
-    /// written by `passes::preregister_inheritance` before any body lowers and
+    /// written by `pre_passes::preregister_inheritance` before any body lowers and
     /// taken by the declaration's own lowering. Resolved once: the resolution
     /// reports its diagnostics and records each trait edge's arguments, which a
     /// second resolution would repeat.

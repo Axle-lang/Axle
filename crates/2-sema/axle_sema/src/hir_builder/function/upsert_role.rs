@@ -24,7 +24,7 @@ use crate::hir_builder::ctx::LowerCtx;
 /// A malformed or unknown argument is **reported**, not ignored: the author
 /// asked for a fusion, and silently declining would leave them looking at
 /// unchanged output with nothing to read. A second `@upsert` is refused by
-/// `passes::annotation_check`, so the first is the one there is.
+/// `pre_passes::annotation_check`, so the first is the one there is.
 pub(super) fn resolve_upsert_role(
     ctx: &mut LowerCtx,
     annotations: &[Annotation],

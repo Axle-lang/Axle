@@ -19,7 +19,7 @@ use crate::hir_builder::expr::dispatch::calls;
 use crate::hir_builder::expr::mem::value_gestures;
 use crate::hir_builder::stdlib_class;
 use crate::hir_builder::tables::NameView;
-use crate::hir_builder::{declaration_visitor, passes, synthesis};
+use crate::hir_builder::{declaration_visitor, pre_passes, synthesis};
 
 impl SemaPipeline<'_> {
     /// Synthesis + name registration + body lowering for every crate,
@@ -81,36 +81,36 @@ impl SemaPipeline<'_> {
     /// Pre-pass name registration: assign every `TypeId` / `FunctionId`
     /// without walking bodies.
     fn register_names(&mut self, ast: &Program) {
-        passes::preregister_ids(&mut self.ctx, ast);
-        passes::preregister_signatures(&mut self.ctx, ast);
+        pre_passes::preregister_ids(&mut self.ctx, ast);
+        pre_passes::preregister_signatures(&mut self.ctx, ast);
 
         // Record every user class's flattened field layout in base-first
         // order so a subclass declared before its base still resolves
         // inherited field access during body lowering (pass 3).
-        passes::preregister_field_layouts(&mut self.ctx, ast);
+        pre_passes::preregister_field_layouts(&mut self.ctx, ast);
 
         // Install every class's method table before any body lowers, so a
         // call reaches a method of a class declared further down the file —
         // the same availability guarantee the field layouts above give
         // inherited access.
-        passes::preregister_method_tables(&mut self.ctx, ast);
+        pre_passes::preregister_method_tables(&mut self.ctx, ast);
 
         // Validate the inheritance graph once every class id is
         // registered, so the extends-Exception guard (E0001) and the
         // inheritance-cycle check (E0032) see the complete base chain
         // regardless of source declaration order.
-        passes::check_inheritance(&mut self.ctx, ast);
+        pre_passes::check_inheritance(&mut self.ctx, ast);
 
         // Install every class's supertypes before any body lowers, so a
         // coercion to a trait or a base reads a complete subtype relation
         // whatever order the declarations come in.
-        passes::preregister_inheritance(&mut self.ctx, ast);
+        pre_passes::preregister_inheritance(&mut self.ctx, ast);
     }
 
     /// Conversion pass: lower each declaration body to HIR (may
     /// register nested-function names discovered in bodies).
     fn lower_bodies(&mut self, ast: &Program) {
-        passes::lower_declarations(&mut self.ctx, ast);
+        pre_passes::lower_declarations(&mut self.ctx, ast);
         // Every struct of this crate now has its fields, which a copy's body
         // is written from, and which an owned collection element is judged by.
         value_gestures::settle(&mut self.ctx);

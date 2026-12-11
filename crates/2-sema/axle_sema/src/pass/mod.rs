@@ -7,7 +7,7 @@
 //! because they are this language's and not the scheduler's — and all three are
 //! read by the schedule tables rather than owned by any one of them
 //! ([`hir_analyses::schedule`](crate::hir_analyses::schedule),
-//! [`hir_builder::pipeline`](crate::hir_builder::pipeline)'s
+//! [`driver`](crate::driver)'s
 //! `checks_schedule`, [`hir_passes::transforms_schedule`](crate::hir_passes::transforms_schedule)):
 //!
 //! - [`facts`] — *which facts exist*, so a row can declare what its rewrite

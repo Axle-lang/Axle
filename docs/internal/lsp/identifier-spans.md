@@ -51,7 +51,7 @@ Every sema site that builds a `HirCallExpr` fills `callee_span` explicitly. The 
 
 `HirStructInit.name_span` is filled by `struct_init` in `hir_builder/expr/mem/struct_literal.rs`, from the AST `name_span`.
 
-`HirTypeDef.span` is filled by the type-definition lowerings in `hir_builder/type_def/`, which reuse the `span` that `hir_builder/passes/lower_decls.rs` passes down.
+`HirTypeDef.span` is filled by the type-definition lowerings in `hir_builder/type_def/`, which reuse the `span` that `hir_builder/pre_passes/lower_decls.rs` passes down.
 
 > **Unverified:** the list above names files that exist; the thread of `method_span` through each call path was not traced line by line. The vector-builtin fallback to the whole call span was not traced to the call builder that sets it.
 

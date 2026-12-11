@@ -21,7 +21,6 @@ use crate::error::SemanticError;
 use crate::hir_builder::ctx::generics::AwaitedElement;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::mem::value_gestures;
-use crate::hir_checks::trait_conformance;
 
 /// Underlying class [`TypeId`] of a concrete type argument, unwrapping every
 /// memory-tier wrapper through the canonical [`HirType::peel_class_id`]
@@ -146,8 +145,9 @@ fn graft_structural_impl(ctx: &mut LowerCtx, arg: &HirType, bound: TypeId) {
     if program::class_implements(&ctx.program.types, class_id, bound) {
         return;
     }
-    let provides_all =
-        trait_conformance::class_provides_all_trait_methods(&ctx.program, class_id, bound);
+    let provides_all = ctx
+        .program
+        .class_provides_all_trait_methods(class_id, bound);
     if !provides_all {
         return;
     }
@@ -183,9 +183,10 @@ fn structural_default_reliance(ctx: &LowerCtx, arg: &HirType, bound: TypeId) -> 
     if program::class_implements(&ctx.program.types, class_id, bound) {
         return None;
     }
-    let conforms = trait_conformance::class_satisfies_trait(&ctx.program, class_id, bound);
-    let provides_all =
-        trait_conformance::class_provides_all_trait_methods(&ctx.program, class_id, bound);
+    let conforms = ctx.program.class_satisfies_trait(class_id, bound);
+    let provides_all = ctx
+        .program
+        .class_provides_all_trait_methods(class_id, bound);
     if !conforms || provides_all {
         return None;
     }
@@ -207,9 +208,10 @@ fn first_defaulted_omitted_method(
             continue;
         };
         for m in methods {
-            let omitted =
-                trait_conformance::resolve_class_method(&ctx.program, class_id, iface, &m.name)
-                    .is_none();
+            let omitted = ctx
+                .program
+                .trait_slot_member(class_id, iface, &m.name)
+                .is_none();
             if m.has_default && omitted {
                 return Some(m.name.clone());
             }
@@ -433,7 +435,6 @@ pub(super) fn satisfies(ctx: &LowerCtx, arg: &HirType, bound: TypeId) -> bool {
         .trait_impl_targets
         .get(&bound)
         .is_some_and(|targets| targets.iter().any(|t| t == arg));
-    let by_struct =
-        arg_class.is_some_and(|c| trait_conformance::class_satisfies_trait(&ctx.program, c, bound));
+    let by_struct = arg_class.is_some_and(|c| ctx.program.class_satisfies_trait(c, bound));
     by_impl || by_header || by_impl_block || by_struct
 }

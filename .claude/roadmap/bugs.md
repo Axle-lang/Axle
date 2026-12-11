@@ -723,7 +723,7 @@ fn main() : i32 {
 **Repro** : the program above is refused. The page `docs/internal/language/modules-and-imports.md`
 nonetheless says that `as` « renames whatever the leaf bound — a symbol or a module alike ».
 
-**Cause** : `on_use` (`crates/2-sema/axle_sema/src/hir_builder/passes/preregister_ids.rs`)
+**Cause** : `on_use` (`crates/2-sema/axle_sema/src/hir_builder/pre_passes/preregister_ids.rs`)
 stores the alias → original-name pair through `register_import_binding` (`passes/mod.rs`)
 in `imports_by_name`. The only reader of this table is call resolution
 (`IdTable::lookup_import`, read by `hir_builder/ctx/callable.rs`): the resolution of a type
@@ -734,7 +734,7 @@ and `hir_builder/ctx/lower_ctx.rs`) must read the import table before it returns
 stdlib class is synthesised under its original name (`synthesize_imports`): the alias must
 name that same `TypeId`, and never cause a second synthesis.
 
-**Where** : `crates/2-sema/axle_sema/src/hir_builder/passes/` (`preregister_ids.rs`, `mod.rs`,
+**Where** : `crates/2-sema/axle_sema/src/hir_builder/pre_passes/` (`preregister_ids.rs`, `mod.rs`,
 `use_tree.rs`), `crates/2-sema/axle_sema/src/hir_builder/tables/names.rs`.
 
 **Guard** : a `compile_pass` that names the type by its alias in an annotation, a `new` and a
@@ -755,10 +755,10 @@ fn main() : i32 { return File(); }
 bug — please report it`, then `E0003 Duplicate declaration: File`, then `E0002 Undefined function:
 File` on the call.
 
-**Cause** : `RegisterVisitor::on_function` (`hir_builder/passes/preregister_ids.rs`) reserves
-the slot, then `reg_fn` (`hir_builder/passes/mod.rs`) finds the name taken by the import: it
+**Cause** : `RegisterVisitor::on_function` (`hir_builder/pre_passes/preregister_ids.rs`) reserves
+the slot, then `reg_fn` (`hir_builder/pre_passes/mod.rs`) finds the name taken by the import: it
 signals E0003 and returns **without** registering the name. `LowerDeclarationsVisitor::on_function`
-(`hir_builder/passes/lower_decls.rs`) then does not find the reservation and concludes to a
+(`hir_builder/pre_passes/lower_decls.rs`) then does not find the reservation and concludes to a
 bug of the pre-pass (`SemanticError::pre_pass_missing`).
 
 **What blocks** : the second pass cannot tell « no reservation, because a duplicate was
@@ -767,8 +767,8 @@ with the reservation (a reservation marked as refused, or the slot filed under t
 despite the duplicate), so that the second pass stays silent. The six other sites of
 `pre_pass_label` (types, globals, …) must be checked for the same shape.
 
-**Where** : `crates/2-sema/axle_sema/src/hir_builder/passes/{preregister_ids,mod,lower_decls}.rs`,
-`crates/2-sema/axle_sema/src/error/msg/internal.rs` (`pre_pass_missing`).
+**Where** : `crates/2-sema/axle_sema/src/hir_builder/pre_passes/{preregister_ids,mod,lower_decls}.rs`,
+`crates/2-sema/axle_sema_base/src/error/msg/internal.rs` (`pre_pass_missing`).
 
 **Guard** : a `compile_fail` that expects E0003 alone for the shape above, and one per kind of
 declaration (class, struct, global) named like an import.
@@ -845,7 +845,7 @@ fn main() : i32 {
 **read** looks for a write. The case is frequent: an unmarked class member is private, and
 reading it from outside is one of the first errors of a newcomer.
 
-**Cause** : `field_not_visible` and `method_not_visible` (`crates/2-sema/axle_sema/src/error/msg/access.rs`)
+**Cause** : `field_not_visible` and `method_not_visible` (`crates/2-sema/axle_sema_base/src/error/msg/access.rs`)
 were given the immutability code (`error/msg/name.rs`).
 
 **What blocks** : a decision. A stable code is a contract (`ErrorCode::stable_id`, the
@@ -853,7 +853,7 @@ were given the immutability code (`error/msg/name.rs`).
 minting a visibility code, migrating the two factories, the samples that expect E0004 for a
 visibility error, the catalogue and `docs/public/errors/`.
 
-**Where** : `crates/2-sema/axle_sema/src/error/msg/access.rs`, `crates/2-sema/axle_sema/src/error/code.rs`,
+**Where** : `crates/2-sema/axle_sema_base/src/error/msg/access.rs`, `crates/2-sema/axle_sema_base/src/error/code.rs`,
 `docs/internal/errors/catalogue.md`, `docs/public/errors/`.
 
 **Guard** : the visibility `compile_fail` samples re-pinned on the new code.
@@ -1446,8 +1446,8 @@ With two `Shape` traits (one in the dependency `geo`, one in `app`), the message
 
 **Cause**: rendering a type (`pretty_type`, `pretty_type_id`) writes the bare name. When two visible types share the same name, the reader cannot tell which one is expected.
 **Lead**: qualify by crate (`geo::Shape`) when the name is ambiguous in the program, and only then, so as not to weigh down every message.
-**Where**: `crates/0-base/axle_hir/src/pretty/mod.rs`, `crates/2-sema/axle_sema/src/error/msg/types.rs`
-(`Argument type mismatch`), `crates/2-sema/axle_sema/src/error/msg/oop.rs` (`impl_method_ambiguous`).
+**Where**: `crates/0-base/axle_hir/src/pretty/mod.rs`, `crates/2-sema/axle_sema_base/src/error/msg/types.rs`
+(`Argument type mismatch`), `crates/2-sema/axle_sema_base/src/error/msg/oop.rs` (`impl_method_ambiguous`).
 **Guard**: a two-crate diagnostic test that requires `geo::Shape` in the text.
 **Severity**: 🟢 (misleading message, never a wrong binary).
 
@@ -2020,7 +2020,7 @@ The assignability door absorbs a `void` source for the `CallArgument` and `Match
 **What blocks**: the stdlib runtime sources type some exception names as `Unit` when the exception policy degrades (`UnknownExceptionPolicy::Degrade`), so the absorb may be load-bearing; `Degrade` first has to yield an error-typed placeholder, then the absorb goes.
 **Repro**: the program above; for the arm, `let x : i32 = match (n) { 1 => touch(), _ => 2 };`.
 **Guard**: `compile_fail` `functions/void_call_as_an_argument.axle` and a value `match` with a `void` arm; a `compile_pass` statement `match` whose arms are all `void`.
-**Where**: `crates/2-sema/axle_sema/src/assignability/rules.rs`, `hir_builder/expr/ctrl/match_expr/mod.rs`.
+**Where**: `crates/2-sema/axle_sema_base/src/assignability/rules.rs`, `hir_builder/expr/ctrl/match_expr/mod.rs`.
 **Size**: M
 
 ### §1073 — A `catch` of a pointer-like non-class type is accepted silently 🟡

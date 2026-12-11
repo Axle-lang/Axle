@@ -43,7 +43,7 @@ impl Fixture {
         );
         write(
             root,
-            "crates/2-sema/axle_sema/src/error/code.rs",
+            "crates/2-sema/axle_sema_base/src/error/code.rs",
             "pub enum ErrorCode {\n    E0002, // Undefined variable\n}\n",
         );
         write(
@@ -367,7 +367,7 @@ fn test_dead_path_rejects_a_backticked_path_that_does_not_exist() {
 
 #[test]
 fn test_dead_path_accepts_a_backticked_path_that_exists() {
-    let f = Fixture::with_page("It lives in `crates/2-sema/axle_sema/src/error/code.rs`.\n");
+    let f = Fixture::with_page("It lives in `crates/2-sema/axle_sema_base/src/error/code.rs`.\n");
     assert!(
         !f.rejects(Rule::DeadPath),
         "a real path must not be reported"
@@ -385,7 +385,8 @@ fn test_dead_path_accepts_a_path_shape_carrying_a_placeholder() {
 
 #[test]
 fn test_dead_path_accepts_a_path_with_a_symbol_suffix() {
-    let f = Fixture::with_page("See `crates/2-sema/axle_sema/src/error/code.rs::ErrorCode`.\n");
+    let f =
+        Fixture::with_page("See `crates/2-sema/axle_sema_base/src/error/code.rs::ErrorCode`.\n");
     assert!(
         !f.rejects(Rule::DeadPath),
         "the file half is checkable and real; the item half is an open set"
@@ -494,7 +495,7 @@ fn test_dead_path_rejects_a_rootless_source_path_found_nowhere() {
 
 #[test]
 fn test_dead_line_ref_rejects_a_line_past_the_end_of_the_file() {
-    let f = Fixture::with_page("See `crates/2-sema/axle_sema/src/error/code.rs:9000`.\n");
+    let f = Fixture::with_page("See `crates/2-sema/axle_sema_base/src/error/code.rs:9000`.\n");
     assert!(
         f.rejects(Rule::DeadLineRef),
         "a citation past the end of the file must be reported"
@@ -503,7 +504,7 @@ fn test_dead_line_ref_rejects_a_line_past_the_end_of_the_file() {
 
 #[test]
 fn test_dead_line_ref_accepts_a_line_the_file_reaches() {
-    let f = Fixture::with_page("See `crates/2-sema/axle_sema/src/error/code.rs:2`.\n");
+    let f = Fixture::with_page("See `crates/2-sema/axle_sema_base/src/error/code.rs:2`.\n");
     assert!(
         !f.rejects(Rule::DeadLineRef),
         "line 2 of a three-line file exists"
@@ -768,7 +769,7 @@ fn rust_fixture(rel: &str, source: &str) -> TempDir {
     );
     write(
         root,
-        "crates/2-sema/axle_sema/src/error/code.rs",
+        "crates/2-sema/axle_sema_base/src/error/code.rs",
         "pub enum ErrorCode {\n    E0002, // Undefined variable\n}\n",
     );
     write(root, "tools/watchdogs/check_real_gate.sh", "#!/bin/sh\n");

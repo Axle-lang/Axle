@@ -6,7 +6,7 @@
 //! *means* is sema's, and it is decided in one place: the engine holds every
 //! annotation to its spec in [`vocabulary`] — known name, a site it concerns
 //! ([`Site`]), a value of the right shape, no contradiction — and
-//! `passes::annotation_check` reports whatever it refuses, before any name is
+//! `pre_passes::annotation_check` reports whatever it refuses, before any name is
 //! registered. The lowerings then [`read`] the values through the same
 //! resolution, so none of them decodes an annotation on its own and none can
 //! honour one the check refused.
@@ -19,12 +19,12 @@
 //!
 //! | name | shape | read by | becomes |
 //! |---|---|---|---|
-//! | [`TARGET`] | free | `passes::target_filter` | the declaration survives this build, or is removed before any name is registered |
-//! | [`LINK`] | fields | [`DeclaredBinding`], for `function::declared` and `passes::declared_bindings` | `HirFunction::link_symbol`, and the stdlib prediscovery's `HirFunctionExport::link_symbol` |
+//! | [`TARGET`] | free | `pre_passes::target_filter` | the declaration survives this build, or is removed before any name is registered |
+//! | [`LINK`] | fields | [`DeclaredBinding`], for `function::declared` and `pre_passes::declared_bindings` | `HirFunction::link_symbol`, and the stdlib prediscovery's `HirFunctionExport::link_symbol` |
 //! | [`FLOAT`] | axis | `function::declared` | `HirFunction::fp_mode` |
 //! | [`HEAT`] | axis | `function::declared` | `HirFunction::heat` |
 //! | [`INLINE`] | axis | `function::declared` | `HirFunction::inline_request` |
-//! | [`WAIT`] | axis | [`DeclaredBinding`], for `function::declared` and `passes::declared_bindings` | `HirFunction::wait`, `HirFunctionExport::wait` — the stdlib's alone, on a native alone |
+//! | [`WAIT`] | axis | [`DeclaredBinding`], for `function::declared` and `pre_passes::declared_bindings` | `HirFunction::wait`, `HirFunctionExport::wait` — the stdlib's alone, on a native alone |
 //! | [`UPSERT`] | free | `function::upsert_role` | `HirFunction::upsert_role` |
 //! | [`LAYOUT`] | axis | `type_def::layout_decl` | the record's layout refuses padding |
 //! | [`DERIVE`](axle_ast::DERIVE) | free | *(the parser, before sema starts)* | synthesised methods + trait conformance |

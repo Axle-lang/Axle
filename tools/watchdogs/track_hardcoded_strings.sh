@@ -54,7 +54,7 @@ ALLOW_PATTERNS=(
     'crates/3-codegen/axle_codegen/src/error/mod.rs'
 
     # Sema diagnostic messages + the named error-factory module.
-    'crates/2-sema/axle_sema/src/error/'
+    'crates/2-sema/axle_sema_base/src/error/'
 
     # Parse / lex diagnostics.
     'crates/1-frontend/axle_parser/src/error.rs'

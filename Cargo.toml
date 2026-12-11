@@ -9,6 +9,7 @@ members = [
     "crates/0-base/axle_hir",
     "crates/2-sema/axle_sema_kernel",
     "crates/2-sema/axle_hir_facts",
+    "crates/2-sema/axle_sema_base",
     "crates/2-sema/axle_sema",
     "crates/6-tools/axle_project",
     "crates/6-tools/axle_fmt",
@@ -56,6 +57,7 @@ axle_sema_kernel   = { path = "crates/2-sema/axle_sema_kernel",   version = "0.2
 axle_hir_facts     = { path = "crates/2-sema/axle_hir_facts",     version = "0.24.0" }
 axle_lexer         = { path = "crates/1-frontend/axle_lexer",         version = "0.24.0" }
 axle_parser        = { path = "crates/1-frontend/axle_parser",        version = "0.24.0" }
+axle_sema_base     = { path = "crates/2-sema/axle_sema_base",     version = "0.24.0" }
 axle_sema          = { path = "crates/2-sema/axle_sema",          version = "0.24.0" }
 axle_project       = { path = "crates/6-tools/axle_project",       version = "0.24.0" }
 axle_fmt           = { path = "crates/6-tools/axle_fmt",           version = "0.24.0" }

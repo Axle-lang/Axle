@@ -6,7 +6,7 @@ layering is what keeps codegen from re-deriving sema's decisions and keeps the
 runtime free of compiler code. **How to use it.** Find the crate that owns your
 question in the table, then check the layer rule before adding a dependency.
 
-27 workspace crates organised in 5 layers (L0–L4). Two further crates,
+28 workspace crates organised in 5 layers (L0–L4). Two further crates,
 `axle_fuzz` and `axle_fuzz_kernel`, are kept outside the workspace
 (`exclude` in the root `Cargo.toml`) because they are nightly-only
 `cargo-fuzz` targets — see `crates/7-dev/axle_fuzz/README.md`.
@@ -22,6 +22,7 @@ question in the table, then check the layer rule before adding a dependency.
 | `axle_lexer` | L2 | Tokenisation via logos | `crates/1-frontend/axle_lexer/README.md` |
 | `axle_parser` | L2 | Recursive descent + Pratt → AST | `crates/1-frontend/axle_parser/README.md` |
 | `axle_hir_facts` | L2 | The derivations several `axle_sema` pass families read and none owns: the call graph and its resolution, the one HIR→CFG descent and the unwind-site list, the place classifiers, the ownership tables, the integer window/transfer pair. Sits **below** every pass family; `check_layers.sh` pins the five edges that would invert that | `crates/2-sema/axle_hir_facts/README.md` |
+| `axle_sema_base` | L2 | What the lowering and the passes over the HIR both read and neither owns: `SemanticError` with its codes and message factories, the assignability rules, the literal-integer evaluator. Walks no program and holds no state | `crates/2-sema/axle_sema_base/README.md` |
 | `axle_sema` | L2 | AST → HIR + ownership/exception/type/escape walkers | `crates/2-sema/axle_sema/README.md` |
 | `axle_project` | L3 | Package model shared by CLI + LSP: `axle.toml` manifest (including `[profile]` and the `[package] axle` version requirement, `version_req::enforce`), import graph, dependencies-first source merge (the CLI's single translation unit), per-file `ProjectModel` (LSP), `layout::` canonical package-layout spellings. Depends only on `axle_common` / `axle_diagnostics` / `axle_ast` / `axle_hir` / `axle_lexer` / `axle_parser` | `crates/6-tools/axle_project/README.md` |
 | `axle_fmt` | L3 | Source formatter (driver-shared tool): tokenize + parse, AST → Wadler/Prettier-style `Doc`, render under `FmtConfig`; the line diff both reporting drivers show. Called by `axle_cli` (`axle fmt`), `axle_lsp` (`textDocument/formatting`) and the MCP's `axle_fmt` tool; depends on `axle_project` for the one project-model → config conversion (`config_for_project`), and never reaches sema or codegen | `crates/6-tools/axle_fmt/README.md` |
@@ -42,9 +43,9 @@ question in the table, then check the layer rule before adding a dependency.
 | `axle_internal_lint` | L4 | The invariants of `CONVENTIONS.md` asked of a **syntax tree** rather than of text — the half of enforcement a grep cannot hold, since a text scanner is written against one spelling of a shape and rustfmt is free to produce another. Reads this repository's own `.rs` and `.axle`; lints no Axle program | `crates/7-dev/axle_internal_lint/README.md` |
 
 > The single sema entry point is `axle_sema::analyze_with_opts(&Program, AnalyzeOptions) -> Result<HirProgram, Vec<SemanticError>>`.
-> It builds a `LowerCtx` and hands it to `hir_builder::pipeline::SemaPipeline`, the named-stage orchestrator that drives:
+> It builds a `LowerCtx` and hands it to `driver::SemaPipeline`, the named-stage orchestrator that drives:
 > - AST→HIR lowering
-> - `hir_checks::*` blocking diagnostics (sequenced as data by the schedule table in `pipeline/checks_schedule.rs`, run by the kernel `Pipeline`)
+> - `hir_checks::*` blocking diagnostics (sequenced as data by the schedule table in `driver/checks_schedule.rs`, run by the kernel `Pipeline`)
 > - `hir_passes::*` HIR rewrites
 > - `hir_analyses::*` read-only stamps
 >
@@ -63,7 +64,7 @@ question in the table, then check the layer rule before adding a dependency.
                          axle_runtime · axle_reactor · axle_stdlib ·
                          axle_stdlib_macros · axle_tls
                                        │
-  L2  analysis           axle_lexer · axle_parser · axle_hir_facts · axle_sema
+  L2  analysis           axle_lexer · axle_parser · axle_hir_facts · axle_sema_base · axle_sema
                                        │
   L1  domain              axle_common · axle_diagnostics · axle_ast · axle_hir
                                        │

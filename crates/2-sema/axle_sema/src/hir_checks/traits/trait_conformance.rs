@@ -14,15 +14,14 @@
 //!   one): the contract slots would be bound to arguments that are not there.
 //!
 //! A contract slot naming a trait parameter the clause gives no argument for is
-//! not compared (`trait_binding`): a trait reached only through another's
+//! not compared (`TraitBinding::admits`): a trait reached only through another's
 //! closure carries none.
 
 use axle_diagnostics::Span;
-use axle_hir::program::collect_trait_closure;
+use axle_hir::program::TraitBinding;
 use axle_hir::{HirFunction, HirProgram, HirTraitMethod, HirTypeDef, TypeId};
 
 use super::edge_arity::MismatchedEdges;
-use super::trait_binding::{signature_matches, TraitBinding};
 use crate::error::SemanticError;
 
 /// Run the trait-conformance checks over `program`.
@@ -174,7 +173,7 @@ impl TraitImplementer<'_> {
                 )),
                 Some(func)
                     if !mismatched.contains(type_id, iface)
-                        && !signature_matches(contract, func, binding, type_id) =>
+                        && !binding.signature_matches(contract, func, type_id) =>
                 {
                     errors.push(SemanticError::trait_method_signature_mismatch(
                         type_name,
@@ -233,94 +232,6 @@ fn impl_throws_within_contract(
         let chain = program.thrown_chain(thrown).names;
         chain.is_empty() || contract_names.iter().any(|c| chain.contains(c))
     })
-}
-
-/// How strict a structural-conformance scan is about a contract method the
-/// class omits while the trait supplies a default body.
-enum Conformance {
-    /// A defaulted-but-omitted method is satisfied (lowering grafts the
-    /// default). The predicate used by trait-bound checking.
-    Structural,
-    /// Every contract slot must resolve to a real class body — a
-    /// defaulted-but-omitted method does NOT satisfy.
-    Complete,
-}
-
-/// Core scan shared by [`class_satisfies_trait`] and
-/// [`class_provides_all_trait_methods`]: every method in `iface_id`'s closure
-/// must resolve to a class body whose signature matches the contract; `mode`
-/// decides whether a defaulted-but-omitted method is accepted.
-fn class_conforms(
-    program: &HirProgram,
-    class_id: TypeId,
-    iface_id: TypeId,
-    mode: Conformance,
-) -> bool {
-    let mut ifaces: Vec<TypeId> = Vec::new();
-    collect_trait_closure(program, iface_id, &mut ifaces);
-    for iface in ifaces {
-        let HirTypeDef::Trait { methods, .. } = program.type_def(iface) else {
-            continue;
-        };
-        let binding = TraitBinding {
-            id: iface,
-            args: program.edge_args_of(class_id, iface).unwrap_or(&[]),
-        };
-        for contract in methods {
-            match resolve_class_method(program, class_id, iface, &contract.name) {
-                Some(func) if signature_matches(contract, func, binding, class_id) => {}
-                None if matches!(mode, Conformance::Structural) && contract.has_default => {}
-                _ => return false,
-            }
-        }
-    }
-    true
-}
-
-/// `true` when concrete class `class_id` structurally provides a matching
-/// body (name + signature) for every method in `iface_id`'s closure —
-/// the **structural conformance** predicate. Used by trait-bound checking
-/// so a class satisfies `<T: Trait>` by shape, with no explicit
-/// `implements`.
-///
-/// A marker trait (no methods) is satisfied by any class.
-pub(crate) fn class_satisfies_trait(
-    program: &HirProgram,
-    class_id: TypeId,
-    iface_id: TypeId,
-) -> bool {
-    class_conforms(program, class_id, iface_id, Conformance::Structural)
-}
-
-/// `true` when `class_id` provides a **real body** for every method in
-/// `iface_id`'s closure — stronger than [`class_satisfies_trait`], which also
-/// accepts an omitted method the trait defaults.
-///
-/// The generic-bound path uses it to decide whether a structurally conforming
-/// class can be grafted an implicit `implements`: `trait_default_impls` is
-/// keyed on *declared* implementers, so only a class with every slot bodied
-/// yields a complete vtable row.
-pub(crate) fn class_provides_all_trait_methods(
-    program: &HirProgram,
-    class_id: TypeId,
-    iface_id: TypeId,
-) -> bool {
-    class_conforms(program, class_id, iface_id, Conformance::Complete)
-}
-
-/// The member `class_id` declares for slot `method` of `iface`. A wrapper over
-/// [`HirProgram::trait_slot_member`] so conformance and the dispatch rows
-/// resolve a slot identically; a divergence would raise a false E0026 against
-/// a class the rows fully dispatch.
-pub(crate) fn resolve_class_method<'p>(
-    program: &'p HirProgram,
-    class_id: TypeId,
-    iface: TypeId,
-    method: &str,
-) -> Option<&'p HirFunction> {
-    program
-        .trait_slot_member(class_id, iface, method)
-        .map(|fid| program.function(fid))
 }
 
 /// Resolve `method` on any concrete implementer `type_id` — a class (through
@@ -1105,7 +1016,7 @@ mod tests {
         describe.has_default = true;
         let area = p.push_type(iface("Area", vec![describe]));
         let shape = p.push_type(class("Shape", vec![area], vec![]));
-        assert!(class_satisfies_trait(&p, shape, area));
+        assert!(p.class_satisfies_trait(shape, area));
     }
 
     /// The complete predicate, used to build a vtable row, needs a real body for
@@ -1117,7 +1028,7 @@ mod tests {
         describe.has_default = true;
         let area = p.push_type(iface("Area", vec![describe]));
         let shape = p.push_type(class("Shape", vec![area], vec![]));
-        assert!(!class_provides_all_trait_methods(&p, shape, area));
+        assert!(!p.class_provides_all_trait_methods(shape, area));
     }
 
     /// The structural predicate still reads the signature: a present method with a
@@ -1131,7 +1042,7 @@ mod tests {
         ));
         let read = p.push_function(method_fn("Mem", "read", vec![], HirType::I64));
         let mem = p.push_type(class("Mem", vec![reader], vec![read]));
-        assert!(!class_satisfies_trait(&p, mem, reader));
+        assert!(!p.class_satisfies_trait(mem, reader));
     }
 
     /// The control for the complete predicate: a class with a matching body for
@@ -1145,7 +1056,7 @@ mod tests {
         ));
         let read = p.push_function(method_fn("Mem", "read", vec![], HirType::I32));
         let mem = p.push_type(class("Mem", vec![reader], vec![read]));
-        assert!(class_provides_all_trait_methods(&p, mem, reader));
+        assert!(p.class_provides_all_trait_methods(mem, reader));
     }
 }
 

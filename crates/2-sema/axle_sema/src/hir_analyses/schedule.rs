@@ -401,7 +401,7 @@ pub(super) fn analyses_table() -> Result<Pipeline<HirProgram, (), AnalysesCtx, F
 }
 
 /// The order-relevant face of every analyses row, for the whole-pipeline order
-/// check in [`crate::hir_builder::pipeline`].
+/// check in [`crate::driver`].
 ///
 /// # Errors
 /// Whatever [`analyses_table`] refuses.

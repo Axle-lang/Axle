@@ -146,7 +146,7 @@ pattern for a saved instruction. Associativity is never normalised, for any type
 | `dce` | `requires` `cse`: the single-use temporary `cse` may leave is cleaned up there |
 | `strength_reduce` | runs later, after `auto_vectorize`, so it canonicalises the shapes `cse` leaves, and not the reverse |
 
-`cse` is disabled on the LSP path (`SPAN_REWRITING` in `hir_passes/pipeline.rs`),
+`cse` is disabled on the LSP path (`SPAN_REWRITING` in `hir_passes/config.rs`),
 because it rewrites user expressions into synthesised temporaries.
 
 ## See also

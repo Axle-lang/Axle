@@ -460,7 +460,7 @@ this pass touches the structure of the `Index` nodes.
 
 ## §31. `int_eval` folds a shared fact under a policy 🟢
 
-`axle_sema/src/int_eval/` folds a literal expression into `i64` under an overflow policy, and `hir_passes/const_fold` reads it precisely so that
+`axle_sema_base/src/int_eval/` folds a literal expression into `i64` under an overflow policy, and `hir_passes/const_fold` reads it precisely so that
 "the same overflow / division-by-zero rules that drive the overflow check of a `let` also decide what is folded" — a single-answer requirement, stated
 in prose and held only by the one `use`.
 
@@ -469,7 +469,7 @@ It does not descend into `axle_hir_facts` as is: the overflow policy
 is the part that is not one — the folding itself — the policy remaining
 a parameter of the calling site. To settle before moving anything.
 
-**Where**: `crates/2-sema/axle_sema/src/int_eval/{mod,limits}.rs` (folding) ;
+**Where**: `crates/2-sema/axle_sema_base/src/int_eval/{mod,limits}.rs` (folding) ;
 consumer `crates/2-sema/axle_sema/src/hir_passes/numeric/const_fold.rs` (`use crate::int_eval`) ;
 two other foldings: `hir_builder/type_def/enum_.rs` (`eval_const_int`, width i64/i128 documented
 differently) and `hir_builder/expr/binary/arith.rs` (`eval_const_arith`) > **To reconfirm:** these two paths.
@@ -1145,7 +1145,7 @@ once the threshold is lowered (to verify in `test_watchdogs.sh`).
 
 ## §229. `for_lsp()` is an exclusion list, and a comment has outlived its function 🟡
 
-`PipelineConfig::for_lsp()` (`hir_passes/pipeline.rs`) starts from `for_optional(true)`
+`PipelineConfig::for_lsp()` (`hir_passes/config.rs`) starts from `for_optional(true)`
 then **disables by hand** the passes that rewrite or delete expressions (`inline_trivial`,
 `ctor_inline`, `factory_inline`, `dce`, `peephole`,
 `strength_reduce`, `auto_vectorize`, `self_tail_call`, `licm`,
@@ -1159,7 +1159,7 @@ preserves the source spans, and `for_lsp()` enables only those that do — a pas
 added without declaring it is **OFF in LSP by default**; the default lands on the
 right side.
 
-**Where** : `crates/2-sema/axle_sema/src/hir_passes/pipeline.rs` (`for_lsp` l. 295,
+**Where** : `crates/2-sema/axle_sema/src/hir_passes/config.rs` (`for_lsp` l. 295,
 `TransformsToggle::for_optional` l. 231, test `lsp_preset_disables_inline_trivial`).
 
 **Docs** : `docs/internal/sema/pipeline/config.md`.
@@ -1351,11 +1351,11 @@ The documentation of the pass now says "per crate" (`//!` of `native_symbol_coll
 the "say" half of the remedy is done. The substantive half remains: `reject_duplicate_native_symbols`
 runs once per crate AST, with a fresh table, so two crates of a workspace that link the same
 uncatalogued symbol are not compared. `declared_type_names`
-(`hir_builder/pipeline/front.rs`) shows the collection over all the crates that would
+(`driver/front.rs`) shows the collection over all the crates that would
 need to be reproduced.
 
-**Where** : `crates/2-sema/axle_sema/src/hir_builder/passes/native_symbol_collision.rs`
-(`reject_duplicate_native_symbols`, l. 34), `crates/2-sema/axle_sema/src/hir_builder/pipeline/front.rs`.
+**Where** : `crates/2-sema/axle_sema/src/hir_builder/pre_passes/native_symbol_collision.rs`
+(`reject_duplicate_native_symbols`, l. 34), `crates/2-sema/axle_sema/src/driver/front.rs`.
 
 **Docs** : `docs/internal/errors/codes/types-and-members.md` (E0778, "one C symbol, one binding").
 
@@ -1536,7 +1536,7 @@ the whole Verify phase, with no `requires`/`forbids` edge — a monotone flag wi
 retraction gate: if an intermediate transform introduced an array whose init
 became necessary again, nothing turns red.
 
-**Where** : `crates/2-sema/axle_sema/src/hir_passes/idioms/array_idioms/calloc_elision.rs`, `unzeroed_alloc/mod.rs`, `crates/2-sema/axle_sema/src/hir_builder/pipeline/clean_program.rs`.
+**Where** : `crates/2-sema/axle_sema/src/hir_passes/idioms/array_idioms/calloc_elision.rs`, `unzeroed_alloc/mod.rs`, `crates/2-sema/axle_sema/src/driver/clean_program.rs`.
 
 **Guard** : a single gate with the protocol inside the gate, or a
 `forbids` edge from one to the other.
@@ -1558,7 +1558,7 @@ contract. Reordering `lower_async` after the post-check would make
 `thread_result_release` read a "fresh" proof on the machine body instead of the
 natural body — and license a false `noalias`.
 
-**Where** : `crates/2-sema/axle_sema/src/hir_passes/concurrency/async_lowering/mod.rs` (the erasure), `memory/drop_insertion`, `hir_builder/pipeline/free_function.rs`.
+**Where** : `crates/2-sema/axle_sema/src/hir_passes/concurrency/async_lowering/mod.rs` (the erasure), `memory/drop_insertion`, `driver/free_function.rs`.
 
 **Guard** : a `SemaFact::FreshAllocProof` destroyed by the async_lowering row —
 the `destroys` mechanism already exists for transforms.
@@ -1615,7 +1615,7 @@ of one same proof at two different windows can diverge on one same
 `HirSpawn`. Both directions are documented leaks, never a release
 of an alias — inconsistency of verdict, not of safety.
 
-**Where** : `crates/2-sema/axle_sema/src/hir_passes/memory/escape/handover/entry.rs`, `crates/2-sema/axle_sema/src/hir_builder/pipeline/clean_program.rs`.
+**Where** : `crates/2-sema/axle_sema/src/hir_passes/memory/escape/handover/entry.rs`, `crates/2-sema/axle_sema/src/driver/clean_program.rs`.
 
 **Guard** : a second pass of the handover after the step that completes the
 string proof, or the proof carried on the node.
@@ -2153,7 +2153,7 @@ and statement placeholders; that is where these bounds should be added.
 not have that local; `validate_references()` does not panic.
 
 **Where** : `crates/0-base/axle_hir/src/program/invariants.rs` (`validate_references`), called by
-`hir_builder/pipeline/clean_program.rs` (`assert_invariants`).
+`driver/clean_program.rs` (`assert_invariants`).
 
 **Leads** : extend the `HirVisit` walk of `assert_well_formed` (or a neighbouring visitor) to bound these
 identifiers; a typed refusal rather than an `assert!`, since the door serves production.
@@ -2912,9 +2912,9 @@ code when they were moved here. Each entry names the guard that keeps it fixed.
 
 ### §881 — Several folders of `hir_builder` and `hir_codegen` are named for a mix of subjects, and `hir_builder/expr` holds 110 files 🟢
 
-The folders do not say what they hold. `hir_builder/passes` (23 files) mixes pre-registration (`preregister_*`, `register_refusals`), global constants (seven `global_const*`/`folded_const` files), three checks, the `@target` filter and the `use` resolution. `hir_codegen/concurrency` (23 files) mixes the launch, the join, the hand-over of results and the coroutines. `hir_codegen/expr` holds three `match_*` files and the calls beside the conversions. `hir_builder/type_def` (19 files) mixes traits, classes and layouts. `hir_builder/stdlib_class` mixes the synthesis of stdlib classes and the monomorphisation of every generic class, user classes included. `hir_builder/expr/dispatch/` holds the calls, the concurrency and the intrinsics, which is not dispatch. Five files sit loose at the root of `hir_builder` (`api.rs`, `scope.rs`, `rebound.rs`, `module_key.rs`, `declaration_visitor.rs`).
+The folders do not say what they hold. `hir_builder/pre_passes` (23 files) mixes pre-registration (`preregister_*`, `register_refusals`), global constants (seven `global_const*`/`folded_const` files), three checks, the `@target` filter and the `use` resolution. `hir_codegen/concurrency` (23 files) mixes the launch, the join, the hand-over of results and the coroutines. `hir_codegen/expr` holds three `match_*` files and the calls beside the conversions. `hir_builder/type_def` (19 files) mixes traits, classes and layouts. `hir_builder/stdlib_class` mixes the synthesis of stdlib classes and the monomorphisation of every generic class, user classes included. `hir_builder/expr/dispatch/` holds the calls, the concurrency and the intrinsics, which is not dispatch. Five files sit loose at the root of `hir_builder` (`api.rs`, `scope.rs`, `rebound.rs`, `module_key.rs`, `declaration_visitor.rs`).
 
-Repro: `ls crates/2-sema/axle_sema/src/hir_builder/passes` lists 23 files of unrelated subjects; the same construct has different folder names on each side (`expr/mem/` against `alloc/` + `aggregates/` for allocation, `expr/access_grp/` against `mem/` for access).
+Repro: `ls crates/2-sema/axle_sema/src/hir_builder/pre_passes` lists 23 files of unrelated subjects; the same construct has different folder names on each side (`expr/mem/` against `alloc/` + `aggregates/` for allocation, `expr/access_grp/` against `mem/` for access).
 
 MISSING FACT: a folder per subject, with the same name for a construct on both sides (the two `vector_builtins` folders, one per crate, are the model). Each move is one folder per commit, with `axle_doccheck` and the `kind-match-outside-dispatcher` allowlist updated in the same commit; the emitted IR must stay identical.
 
@@ -3206,7 +3206,7 @@ reports it only in a debug build; the two lists are kept in step by hand.
 ### §975 — Function ids and string ids are not stable across edits 🟡
 
 Missing fact: the incremental cache needs a key that survives an edit. Today `FunctionId` is the vector length at push time, `HirNodeId` comes from one counter for the whole program, and `StringId` is a sequential index of `HirProgram::intern_string`, so removing one declaration renumbers every later id.
-Static reading (not run): `hir_builder/passes/preregister_ids.rs:50-67` pushes the placeholder with `push_function`; `hir_builder/ctx/snapshot.rs:34-44` mints `HirNodeId` from one counter; `axle_hir/src/program/doors.rs` interns strings sequentially.
+Static reading (not run): `hir_builder/pre_passes/preregister_ids.rs:50-67` pushes the placeholder with `push_function`; `hir_builder/ctx/snapshot.rs:34-44` mints `HirNodeId` from one counter; `axle_hir/src/program/doors.rs` interns strings sequentially.
 Minimal repro to write: two programs that differ only by one removed leading function; the cache key of an untouched function must be equal in both.
 
 **Guard**: a test that compiles the two programs and asserts equal keys for the untouched functions (to write; there is no `tests/incremental/` yet).
@@ -3461,8 +3461,8 @@ Each of these is correct today only because the one caller does the right thing 
 - Three arity gates for the inliners: `factory_inline/shape.rs` and `inline_trivial/mod.rs` accept a call with more arguments than the callee's arity (`<`), `ctor_inline` refuses it (`!=`). Guard: a hand-built factory of arity 1 called with 2 arguments is refused.
 - `hir_builder/stdlib_class/instantiate/subst.rs` `substitute` returns `HirType::Error` silently for a `TypeParam` past the arguments in a release build. Guard: a unit test with arguments shorter than the index asserting a diagnostic.
 - `hir_checks/ownership/flow/field_chain.rs` leaves a field chain deeper than `MAX_FIELD_CHAIN` uncharged: a write through a depth-5 chain cannot conflict with a live borrow of its outer object. Documented, but no sample pins it. Guard: `compile_fail` `ownership/field_chain_depth5_write.axle` once the bound is raised or an explicit refusal chosen.
-- `hir_builder/pipeline/checks_schedule.rs` switches `shared_trait_call` and `shared_trait_destroy`, two `Lower` rows, off for the stdlib build. Confirm the stdlib build never hands a `DropTraitObject` to codegen unlowered; if it can, both rows are mandatory in both builds.
-- `hir_builder/passes/mod.rs` `reg_fn`: after an E0003 clash with an import, the reserved function that `on_function` pushed stays in `program.functions`, where partial analysis (the LSP) can read it as real. Guard: a unit test asserting no function named after the import survives.
+- `driver/checks_schedule.rs` switches `shared_trait_call` and `shared_trait_destroy`, two `Lower` rows, off for the stdlib build. Confirm the stdlib build never hands a `DropTraitObject` to codegen unlowered; if it can, both rows are mandatory in both builds.
+- `hir_builder/pre_passes/mod.rs` `reg_fn`: after an E0003 clash with an import, the reserved function that `on_function` pushed stays in `program.functions`, where partial analysis (the LSP) can read it as real. Guard: a unit test asserting no function named after the import survives.
 - `hir_checks/main_present.rs` builds its E0001 at byte 0 of the first file; in a multi-file project the span names the wrong file (to reconfirm on a project with no `main`).
 - `hir_checks/exceptions/exception_check.rs` `check_trait_method_throws` skips a trait method index past the table without a word.
 - `signed_range_of` is also used for unsigned types: rename `int_range_of`.

@@ -234,7 +234,7 @@ binding is a `let`, and being immutable is what a `let` already is.
 The initialiser must be a compile-time constant: a literal, an operator over
 constants (arithmetic, bitwise, shifts, comparisons, `&&` / `||`, `-` / `!` /
 `~`), or the name of another constant. Pass 1 folds it
-(`crates/2-sema/axle_sema/src/hir_builder/passes/global_const_eval.rs`, literals in `global_const_literals.rs`,
+(`crates/2-sema/axle_sema/src/hir_builder/pre_passes/global_const_eval.rs`, literals in `global_const_literals.rs`,
 operators in `global_const_fold.rs` and `global_const_operands.rs`, names in
 `global_constants.rs`), so a name resolves to a constant declared **above or
 below** — a forward read folds the other constant on demand and registration

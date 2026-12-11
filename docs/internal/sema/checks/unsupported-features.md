@@ -47,7 +47,7 @@ and this check does not mint it.
 
 Codegen's `CodegenError::Unsupported { feature: "lambda" }` doesn't carry a span. The user sees "lambda: not supported" without knowing where.
 
-`unsupported_features` walks the HIR and emits a typed diagnostic per shape (for example `async_block_not_implemented`, `nested_type_not_implemented`, `spawn_target_not_direct`), each with an actionable message and the exact span. The messages live in `crates/2-sema/axle_sema/src/error/msg/unsupported.rs`.
+`unsupported_features` walks the HIR and emits a typed diagnostic per shape (for example `async_block_not_implemented`, `nested_type_not_implemented`, `spawn_target_not_direct`), each with an actionable message and the exact span. The messages live in `crates/2-sema/axle_sema_base/src/error/msg/unsupported.rs`.
 
 ## When a code transitions from SPEC ONLY to shipped
 

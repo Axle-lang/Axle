@@ -1,7 +1,7 @@
 //! Pruning the candidate enum teardowns of a destructor body, and checking what
 //! is left against the plan's proven fields, both ways.
 
-use axle_ast::Mutability;
+use axle_common::Mutability;
 use axle_diagnostics::Span;
 use axle_hir::{
     HirBlock, HirEnumVariant, HirExpr, HirExprKind, HirField, HirFieldExpr, HirFunction,

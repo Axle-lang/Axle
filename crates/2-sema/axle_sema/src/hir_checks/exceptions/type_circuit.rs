@@ -20,7 +20,7 @@
 //! It reads the stamped variant ([`HirProgram::class_is_throwable`]), never a name,
 //! so a stdlib-synthesised base is seen like a declared one.
 //!
-//! `hir_builder::passes::inheritance_check` rejects a base *cycle* earlier; this
+//! `hir_builder::pre_passes::inheritance_check` rejects a base *cycle* earlier; this
 //! owns the circuit question, since only the lowered program knows which circuit
 //! a cross-crate base belongs to.
 

@@ -102,7 +102,7 @@ initialisation.
 fills it from `PipelineOptions::simd_capabilities`, which builds the same
 compiler the emit path uses, so sema and codegen cannot disagree. The value
 gates the `vectorize_width_unsupported` rejection
-(`axle_sema::error::msg::simd`, **E0292**) and feeds `auto_vectorize`.
+(`axle_sema_base::error::msg::simd`, **E0292**) and feeds `auto_vectorize`.
 
 `None` falls back to `SimdCapabilities::baseline()`. The LSP and the tests use
 that fallback: the editor preset `AnalyzeOptions::for_lsp` does not set the

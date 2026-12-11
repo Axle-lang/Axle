@@ -142,11 +142,7 @@ impl<'a> TraitScope<'a, '_> {
 /// Keep trait `id`'s declaration for the crates that depend on this one. Runs
 /// while this crate's names are still bound, because the supertrait names it
 /// resolves mean nothing once the namespace is cleared.
-pub(in crate::hir_builder) fn record_trait_source(
-    ctx: &mut LowerCtx,
-    decl: &TraitDecl,
-    id: TypeId,
-) {
+pub(crate) fn record_trait_source(ctx: &mut LowerCtx, decl: &TraitDecl, id: TypeId) {
     let supertraits: Vec<TypeId> = decl
         .supertraits
         .iter()

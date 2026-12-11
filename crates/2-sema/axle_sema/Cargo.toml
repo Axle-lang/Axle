@@ -11,6 +11,7 @@ axle_common.workspace = true
 axle_diagnostics.workspace = true
 axle_hir.workspace = true
 axle_hir_facts.workspace = true
+axle_sema_base.workspace = true
 axle_sema_kernel.workspace = true
 serde.workspace = true
 

@@ -45,7 +45,7 @@ comparison remains the net.
 - **Rule:** a symbol the runtime catalogue does not declare takes one top-level
   `extern "C" fn` binding per crate. The second is refused at its declaration, carrying
   the position of the first
-  (`hir_builder::passes::native_symbol_collision`).
+  (`hir_builder::pre_passes::native_symbol_collision`).
 - **Why:** codegen shares one declaration between bindings that marshal alike
   and leaves a differing twin under a suffixed name (`@strlen.1`) that no object
   provides; pass 1 cannot tell which pairs marshal alike, so every second
@@ -179,7 +179,7 @@ not once per member it was copied onto (`annotation::dedup_repeated`: the same
 span and message is one finding).
 
 The link line is derived from what survives that selection, once:
-`hir_builder::passes::link_libs::named_by` reads the `extern_from.lib` of the
+`hir_builder::pre_passes::link_libs::named_by` reads the `extern_from.lib` of the
 filtered programs — first occurrence first, each library once — and the
 `axle_sema` entry point publishes it as `HirProgram::link_libs`
 (`hir_builder::api::with_link_libs`, through the field's one write door
@@ -394,7 +394,7 @@ Scaffold with `axle new <name>` (bin) or `axle new <name> --lib` (lib).
 | Record passed by value across an export | Refused by design (**E0753**). Take a `ptr<T>` parameter. | `check_export_signature` in `crates/2-sema/axle_sema/src/hir_checks/ffi/extern_layout.rs`. |
 | Trait default body of a dependency crate | Grafted onto an implementer in the dependent crate when the body names only literals, `self`, its parameters and the members reached through them; any other body, and a generic trait, is refused with **E0026** at the implementer. | `crates/2-sema/axle_sema/src/hir_builder/type_def/trait_default_carry.rs`. |
 
-`Selection::holds` in `crates/2-sema/axle_sema/src/hir_builder/passes/target_filter.rs`
+`Selection::holds` in `crates/2-sema/axle_sema/src/hir_builder/pre_passes/target_filter.rs`
 is where a member's own `@target` narrows the block's: it requires every `@target`
 a declaration carries to select the target.
 

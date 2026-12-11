@@ -2,9 +2,9 @@
 //!
 //! Which members a declaration carries is one fact, enumerated once here for
 //! every walk that reads a member's annotations: the pass that judges them
-//! (`passes::annotation_check`), the one that acts on `@target`
-//! (`passes::target_filter`) and the stdlib prediscovery's reading
-//! (`passes::declared_bindings`). A member one of them missed would be an
+//! (`pre_passes::annotation_check`), the one that acts on `@target`
+//! (`pre_passes::target_filter`) and the stdlib prediscovery's reading
+//! (`pre_passes::declared_bindings`). A member one of them missed would be an
 //! annotation another judged and nobody honoured — which is why a `when`
 //! block's methods are enumerated here with the class's own.
 

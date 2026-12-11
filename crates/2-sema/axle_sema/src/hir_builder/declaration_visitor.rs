@@ -83,7 +83,7 @@ pub(super) trait DeclarationVisitor {
 /// a re-introduced synthetic-decl mechanism cannot have one pass skip a
 /// decl the others still process (re-exporting a class method as a
 /// top-level function, or re-triggering a materialisation).
-pub(super) fn non_synthetic_declarations(ast: &Program) -> impl Iterator<Item = &Declaration> {
+pub(crate) fn non_synthetic_declarations(ast: &Program) -> impl Iterator<Item = &Declaration> {
     ast.declarations
         .iter()
         .filter(|decl| !decl.id.is_synthetic())

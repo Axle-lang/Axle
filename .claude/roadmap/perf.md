@@ -1489,7 +1489,7 @@ What is needed is dependency-based invalidation: each pass declares what it chan
 
 **Missing fact.** A shared walk: a visitor that carries several read-only rules and calls all of them on each node. The kernel already orders the `Verify` lines; it lacks the ability to merge consecutive ones.
 
-**Where.** `crates/2-sema/axle_sema/src/hir_builder/pipeline/checks_schedule.rs`,
+**Where.** `crates/2-sema/axle_sema/src/driver/checks_schedule.rs`,
 `crates/2-sema/axle_sema_kernel/src/pass/`.
 
 **Guard.** The `compile_fail` samples of each rule, and the order of diagnostics unchanged (they are sorted on output).

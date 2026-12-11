@@ -51,7 +51,7 @@ codegen
 
 | Phase | Where the wording lives | Shape |
 |---|---|---|
-| sema | `SemanticError::*` factories in `crates/2-sema/axle_sema/src/error/msg/<topic>.rs`, minted by the `def_error!` macro in `crates/2-sema/axle_sema/src/error/diag.rs` | `def_error!(name(args) = E0xxx, "message", hint = "hint")`; the span is appended as the last parameter |
+| sema | `SemanticError::*` factories in `crates/2-sema/axle_sema_base/src/error/msg/<topic>.rs`, minted by the `def_error!` macro in `crates/2-sema/axle_sema_base/src/error/diag.rs` | `def_error!(name(args) = E0xxx, "message", hint = "hint")`; the span is appended as the last parameter |
 | codegen | `axle_codegen::error::msg::*` constants and factories, next to the `CodegenError` enum | a `String` handed to `CodegenError::Internal` / `Unsupported` |
 
 A factory that needs prose built at run time (a pretty-printed type, a list) stays

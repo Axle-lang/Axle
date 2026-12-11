@@ -6,9 +6,11 @@ re-derives no shape. Each guarantee below is a fact that sema has already
 settled before the handover.
 
 **How to read.** Each numbered guarantee names the property, the code that
-settles it and the consumer that relies on it. Items 15 and 16 are the long
-ones: 15 is the single door every typed slot passes, 16 the primitive-method
-tables. The Limits table at the end lists what is not yet cabled.
+settles it and the consumer that relies on it.
+
+Items 15 and 16 are the long ones: 15 is the single door every typed slot
+passes, 16 the primitive-method tables. The Limits table at the end lists what
+is not yet cabled.
 
 ```
   AST (what the author wrote)

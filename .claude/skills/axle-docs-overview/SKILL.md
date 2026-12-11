@@ -1,6 +1,6 @@
 ---
 name: axle-docs-overview
-description: "Axle compiler orientation — the compilation pipeline, the 27-crate workspace and its L0–L4 layering, the two L0 kernels (pass scheduler, fixpoint engines, abstract domains, guarded IR builder, exactly-once release), ports/target gating, the introspection surface, doc integrity and the watchdog suite. Load when the question is \"where does X live\", \"which layer may depend on which\", \"what runs when\", or before any change that crosses a crate boundary."
+description: "Axle compiler orientation — the compilation pipeline, the 28-crate workspace and its L0–L4 layering, the two L0 kernels (pass scheduler, fixpoint engines, abstract domains, guarded IR builder, exactly-once release), ports/target gating, the introspection surface, doc integrity and the watchdog suite. Load when the question is \"where does X live\", \"which layer may depend on which\", \"what runs when\", or before any change that crosses a crate boundary."
 ---
 
 # Axle — overview and orientation
@@ -8,7 +8,7 @@ description: "Axle compiler orientation — the compilation pipeline, the 27-cra
 The map before the territory. Area specs live one level down (each has its own
 skill); this one answers *where* and *in what order*.
 
-Canonical companions: `ARCHITECTURE.md` (pipeline, 27 crates, L0–L4, R-01…R-09),
+Canonical companions: `ARCHITECTURE.md` (pipeline, 28 crates, L0–L4, R-01…R-09),
 `CLAUDE.md` (navigation and build).
 
 ## Read first

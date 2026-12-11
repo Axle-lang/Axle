@@ -21,7 +21,7 @@
 //!
 //! - **E0010** — read of a local uninitialised on every path (`flow::definite_assignment`).
 //! - **E0011** / **E0012** — an `@<name>` outside the closed annotation vocabulary,
-//!   and an annotation on a site it does not concern (`passes::annotation_check`).
+//!   and an annotation on a site it does not concern (`pre_passes::annotation_check`).
 //!
 //! ## E0001 — generic catch-all
 //!
@@ -85,7 +85,7 @@ pub enum ErrorCode {
     /// no name for, a value that axis does not have, a positional argument, or
     /// a `feature` gate, which is refused until a declaration can be checked
     /// against the manifest that declares the feature. Raised by
-    /// `hir_builder::passes::target_filter`.
+    /// `hir_builder::pre_passes::target_filter`.
     E0757,
     /// A class declares a `static fn` and an instance method under one name, both taking the same
     /// number of arguments the caller writes.
@@ -372,7 +372,7 @@ pub enum ErrorCode {
     E0777,
     /// Two top-level `extern "C" fn` declarations bind one **uncatalogued** C symbol — through
     /// `@link(symbol = …)` or their own name.
-    /// Raised by `hir_builder::passes::native_symbol_collision`.
+    /// Raised by `hir_builder::pre_passes::native_symbol_collision`.
     E0778,
     /// Retired: an impl block written inside a trait naming another trait. An impl
     /// block is written at module level, and the trait it names is the one it gives.

@@ -30,7 +30,7 @@
 use std::collections::HashSet;
 use std::mem;
 
-use axle_ast::Mutability;
+use axle_common::Mutability;
 use axle_diagnostics::Span;
 use axle_hir::naming::async_throw_temp_name;
 use axle_hir::visitor::{self, HirVisit, HirVisitMut};

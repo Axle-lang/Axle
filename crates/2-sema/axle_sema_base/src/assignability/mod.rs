@@ -23,7 +23,7 @@ use axle_hir::{Conversion, HirExpr, HirExprKind, HirProgram, HirType, HirTypeDef
 /// (`Shared<T*>`), so the construction sites reject it with E0034 and point to
 /// `share new T(...)` / `share x`. Those, and aliasing an existing
 /// `Shared`, are not a `HeapAlloc` and pass.
-pub(crate) fn plain_new_into_shared(value: &HirExpr, target: &HirType) -> Option<TypeId> {
+pub fn plain_new_into_shared(value: &HirExpr, target: &HirType) -> Option<TypeId> {
     if !matches!(target, HirType::HeapShared(_)) {
         return None;
     }
@@ -95,7 +95,7 @@ pub fn is_assignable_in_program(
 /// `extends` (`trait_chain_reaches`), so a `Reader` passes where a `Closeable`
 /// is expected when `trait Reader : Closeable`.
 ///
-/// A free function so [`LowerCtx::is_subclass_or_same`](crate::hir_builder::ctx::LowerCtx::is_subclass_or_same)
+/// A free function so `LowerCtx::is_subclass_or_same`
 /// and the late `ReturnTypeChecker`, which holds only the type table, share it.
 pub fn is_subclass_of(types: &[(TypeId, HirTypeDef)], sub: TypeId, sup: TypeId) -> bool {
     if sub == sup {
@@ -166,7 +166,7 @@ pub enum AssignContext {
 /// diagnostic.
 ///
 /// `User(a) ↔ User(b)` accepts identity only. Production sema calls
-/// [`LowerCtx::is_assignable_in`](crate::hir_builder::ctx::LowerCtx::is_assignable_in),
+/// `LowerCtx::is_assignable_in`,
 /// which walks the `base` chain; fixtures with no hierarchy call this.
 #[cfg(test)]
 pub fn is_assignable(from: &HirType, to: &HirType, ctx: AssignContext) -> bool {
@@ -766,11 +766,11 @@ mod tests {
         assert!(!is_assignable(&cat, &plane, AssignContext::Return));
     }
 
-    /// The class-base callback now fires through pointer wrappers as
-    /// well — `HeapOwned<Cat> → HeapOwned<Animal>` flows under the
-    /// hierarchy walker, but `HeapOwned<Cat> → HeapOwned<Plane>` is
-    /// rejected. Previously the recursive call dropped the callback
-    /// and silently accepted any inner User↔User pair.
+    /// The class-base callback is threaded through pointer wrappers:
+    /// `HeapOwned<Cat> → HeapOwned<Animal>` flows under the hierarchy
+    /// walker, but `HeapOwned<Cat> → HeapOwned<Plane>` is rejected. A
+    /// recursive call that dropped the callback would accept any inner
+    /// User↔User pair.
     #[test]
     fn class_base_threaded_through_pointer_wrappers() {
         let animal = User(TypeId::new(1));

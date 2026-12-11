@@ -9,10 +9,11 @@ synthesised by sema.
 allocation that no scope exit releases on its own. The destructor is the one
 place that does, and it runs once per instance.
 
-**How to read it.** Sema builds the destructor body as HIR (`hir_passes::synth_destructors`),
-one cleanup statement per owned field. Codegen emits the body like any other
-function. The release shape of each field is chosen by sema and read off the
-statement; codegen never re-derives it.
+**How to read it.** Sema builds the destructor body as HIR
+(`hir_passes::synth_destructors`), one cleanup statement per owned field.
+
+Codegen emits the body like any other function. The release shape of each field
+is chosen by sema and read off the statement; codegen never re-derives it.
 
 Related: [`destructors.md`](destructors.md) (index), [`explicit-drop.md`](explicit-drop.md)
 (the same releases spelled by hand).
@@ -31,6 +32,7 @@ released exactly as a synthesised destructor releases them. A field the body
 releases (`drop self.buf;`), names a second time (`let b = self.buf;`), stores
 over, or hands to a callee that keeps it is left to the body: a release after it
 would free the storage twice, or read a place the ownership check marks dropped.
+
 The doubt runs toward a leak. A field the body only reads *through*
 (`self.buf[0]`, `self.c.n`, a borrowing argument) is released by the tail.
 
@@ -58,12 +60,14 @@ Guard: `crates/2-sema/axle_sema/src/hir_passes/memory/synth_destructors/teardown
 ## The explicit `drop()` body
 
 `ClassName::__dtor(self)` is the mangled name (`axle_hir::naming::dtor_of`).
-`drop()` takes no parameters. The body is the user's; sema appends its tail:
-the release of every owned field the body leaves alone (reverse declaration
-order), then the base-destructor chain call, so an ancestor's `drop()` still
-runs. A body's last statement, which lowering parks as the block's result, is
-moved back among the statements first, or it would run after the tail: a field
-released before the line that reads it, a base destructor before the derived one.
+`drop()` takes no parameters.
+
+The body is the user's; sema appends its tail: the release of every owned field
+the body leaves alone (reverse declaration order), then the base-destructor
+chain call, so an ancestor's `drop()` still runs. A body's last statement, which
+lowering parks as the block's result, is moved back among the statements first,
+or it would run after the tail: a field released before the line that reads it,
+a base destructor before the derived one.
 
 The body is walked by `drop_insertion` like any other: a local it builds and a
 `drop` it writes owe their releases there. Its receiver is a borrowed `self`,
@@ -83,12 +87,14 @@ Built by `hir_passes::synth_destructors` (`plan.rs::build_body`):
    scope exit);
 2. then the base-destructor chain call, when an ancestor has a destructor.
 
-A subclass's layout is flattened (`class B : A` stores `[A's fields…, B's own…]`).
-Each destructor releases its class's **own** fields only, then tail-invokes the
-nearest ancestor destructor on the same object pointer (`StackDtor { class: base }`,
-dtor-only, no free). Each inherited field is released by exactly one destructor of
-the chain. Codegen invokes only the most-derived destructor per teardown site; the
-chaining lives in the HIR bodies.
+A subclass's layout is flattened (`class B : A` stores `[A's fields…, B's
+own…]`). Each destructor releases its class's **own** fields only, then
+tail-invokes the nearest ancestor destructor on the same object pointer
+(`StackDtor { class: base }`, dtor-only, no free).
+
+Each inherited field is released by exactly one destructor of the chain. Codegen
+invokes only the most-derived destructor per teardown site; the chaining lives
+in the HIR bodies.
 
 The body's `self` receiver is typed `HirType::heap_owned_class`, a pointer like every
 method, so the `StackDtor` and refcount-drop call sites pass the object pointer.
@@ -158,18 +164,21 @@ storage somebody else releases.
 
 ### An enum field
 
-`DropEnumPayload` reads a **local**, so the destructor binds the field's value to a
-temp first (`let copy = self.s; DropEnumPayload(copy)`). The copy is not a second owner:
-its declaration reads a field place, which `drop_insertion` files as the container's, so
-no scope exit releases it again. The temp is a local of the destructor, minted through
-`LocalMinter` and committed onto it, like an explicit destructor's tail. It carries the
-role `LocalRole::FieldReleaseCopy`, stamped through `HirLocal::set_role`: the field plan
-is solved again once destructors exist, and it reads that role as the release itself
-rather than as a whole-enum copy, which would otherwise refuse every field the
-destructor was synthesised for and leave the stores' displaced payloads unreleased. The
-role is a property of the binding, so an author's local never matches it whatever it is
-named; it is not persisted, and a local that reaches a later build without it costs a
-leak, never a second release.
+`DropEnumPayload` reads a **local**, so the destructor binds the field's value
+to a temp first (`let copy = self.s; DropEnumPayload(copy)`). The copy is not a
+second owner: its declaration reads a field place, which `drop_insertion` files
+as the container's, so no scope exit releases it again. The temp is a local of
+the destructor, minted through `LocalMinter` and committed onto it, like an
+explicit destructor's tail.
+
+It carries the role `LocalRole::FieldReleaseCopy`, stamped through
+`HirLocal::set_role`: the field plan is solved again once destructors exist, and
+it reads that role as the release itself rather than as a whole-enum copy, which
+would otherwise refuse every field the destructor was synthesised for and leave
+the stores' displaced payloads unreleased. The role is a property of the
+binding, so an author's local never matches it whatever it is named; it is not
+persisted, and a local that reaches a later build without it costs a leak, never
+a second release.
 
 Whether the holder is the payload's only holder is the field plan's question, asked
 once, after the transforms (the plan of
@@ -237,32 +246,38 @@ field as the raw slot it is.
 
 ## `T[]` fields and the shared-slot test
 
-A `T[]` field of owned objects is walked only while nothing else can hold a slot's
-object. `synth_destructors/shared_slots.rs` lists the fields that some element store fills
-with a value that is not a unique owner: an allocation, a `null`, a clean temporary,
-a call whose callee hands its result over, or an `own` parameter read once. The call
-verdict is `CalleeReturns::hands_over`, read off `ProgramCallees::returns()`. It is
-solved over the program as `synth_destructors` sees it by `ProgramCallees::solved_returns`
-(`synth_destructors/field_payloads.rs`), reached through `hir_analyses::memory`. It is a second solve: it omits the taken-element
-refinement `drop_insertion` applies, which only adds verdicts that hand a result over, so
-this list can name a field the store-time reclaim would treat as owned and leak its
-objects, never the reverse. `drop_insertion` refuses, as an internal error
-(`callee_returns_refinement_lost`), a program where the refined solve drops a verdict the
-early one proved.
-Example: `self.b[0] = self.a[0]` lists `b`; `self.items[i] = make(v)` with a `make`
-that returns a fresh object does not. Its
-destructor frees the buffer and abandons the objects, so `a` alone releases the shared
-one. Without the list, both destructors would release the same object.
+A `T[]` field of owned objects is walked only while nothing else can hold a
+slot's object. `synth_destructors/shared_slots.rs` lists the fields that some
+element store fills with a value that is not a unique owner: an allocation, a
+`null`, a clean temporary, a call whose callee hands its result over, or an
+`own` parameter read once. The call verdict is `CalleeReturns::hands_over`, read
+off `ProgramCallees::returns()`.
+
+It is solved over the program as `synth_destructors` sees it by
+`ProgramCallees::solved_returns` (`synth_destructors/field_payloads.rs`),
+reached through `hir_analyses::memory`. It is a second solve: it omits the
+taken-element refinement `drop_insertion` applies, which only adds verdicts that
+hand a result over, so this list can name a field the store-time reclaim would
+treat as owned and leak its objects, never the reverse. `drop_insertion`
+refuses, as an internal error (`callee_returns_refinement_lost`), a program
+where the refined solve drops a verdict the early one proved.
+
+Example: `self.b[0] = self.a[0]` lists `b`; `self.items[i] = make(v)` with a
+`make` that returns a fresh object does not. Its destructor frees the buffer and
+abandons the objects, so `a` alone releases the shared one. Without the list,
+both destructors would release the same object.
 
 The direction this test errs is a leak. A store through a local alias of the buffer
 names no field and is not seen.
 
-**One decision for the destructor and the reclaim.** The shared-slot list and the
-owned-`string` fields are decided once, by `crates/2-sema/axle_sema/src/hir_passes/memory/synth_destructors/field_payloads.rs`, and
-stamped on `HirProgram::ownership_proofs` (`set_field_payloads`). The overwrite
-reclaim (`drop_insertion`'s `FieldPlan::build`) reads that stamp through
-`owns_string_field` / `slots_may_be_shared` instead of asking again on the
-transformed program. Before the stamp exists the doors answer in the safe
+**One decision for the destructor and the reclaim.** The shared-slot list and
+the owned-`string` fields are decided once, by
+`crates/2-sema/axle_sema/src/hir_passes/memory/synth_destructors/field_payloads.rs`,
+and stamped on `HirProgram::ownership_proofs` (`set_field_payloads`).
+
+The overwrite reclaim (`drop_insertion`'s `FieldPlan::build`) reads that stamp
+through `owns_string_field` / `slots_may_be_shared` instead of asking again on
+the transformed program. Before the stamp exists the doors answer in the safe
 direction: no owned string, every slot possibly shared.
 
 ## Stdlib generic collections
@@ -286,13 +301,14 @@ A rehash or grow copies each slot from the old buffer to the new one as a **move
 freed by the old buffer's teardown.
 
 A displaced element without a move-out (`HashMap.put` over an existing key, an
-insert into a `remove` tombstone) is released by a `HirStmtKind::ReclaimSlot { place, cleanup }`
-inserted before the overwriting store
+insert into a `remove` tombstone) is released by a `HirStmtKind::ReclaimSlot {
+place, cleanup }` inserted before the overwriting store
 (`instantiate::element_reclaim::insert_reclaim_and_mark_moves`). Codegen
-(`hir_codegen::mem::reclaim_slot`) loads the slot, skips a null, and dispatches on the
-same `ArrayElementCleanup` disposition the teardown walk uses. A fresh or tombstoned
-slot is null, so a plain insert is unaffected. The rewrite never runs in a rehash or
-grow helper.
+(`hir_codegen::mem::reclaim_slot`) loads the slot, skips a null, and dispatches
+on the same `ArrayElementCleanup` disposition the teardown walk uses.
+
+A fresh or tombstoned slot is null, so a plain insert is unaffected. The rewrite
+never runs in a rehash or grow helper.
 
 Acquisition follows the same rewrite. A container takes its own reference to every
 element it stores:

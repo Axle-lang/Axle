@@ -67,7 +67,7 @@ pub struct SemanticError {
 
 /// Anchor for a diagnostic about the program as a whole — no missing `main`, an
 /// invalid pass table — which has no source node to point at.
-pub(crate) fn program_start_span() -> Span {
+pub fn program_start_span() -> Span {
     Span::new(0, 0)
 }
 

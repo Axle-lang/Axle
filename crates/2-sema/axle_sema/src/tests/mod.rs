@@ -254,6 +254,7 @@ mod global_const_folding;
 mod guard_narrowing;
 mod hir_dump;
 mod implicit_float_to_int;
+mod int_literal_ranges;
 mod invariants;
 mod local_generation;
 mod local_nullability;

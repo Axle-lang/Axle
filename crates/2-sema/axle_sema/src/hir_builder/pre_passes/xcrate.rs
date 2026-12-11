@@ -55,7 +55,7 @@ pub(super) fn register_xcrate_use(ctx: &mut LowerCtx, dep_alias: &str, tree: &Us
 /// Intermediate path segments inside a group are dropped: a dependency's
 /// items live in its flat per-crate namespace, so only the leaf name
 /// keys the cross-crate lookup.
-pub(in crate::hir_builder) fn collect_use_leaves(tree: &UseTree, out: &mut Vec<(String, String)>) {
+pub(crate) fn collect_use_leaves(tree: &UseTree, out: &mut Vec<(String, String)>) {
     match tree {
         UseTree::Leaf { name, alias, .. } => {
             out.push((alias.clone().unwrap_or_else(|| name.clone()), name.clone()));

@@ -2,7 +2,7 @@
 
 Every diagnostic code, its condition, whether it is live, and where it is minted.
 
-The enum in `crates/2-sema/axle_sema/src/error/code.rs` is the **authoritative**
+The enum in `crates/2-sema/axle_sema_base/src/error/code.rs` is the **authoritative**
 list. This page is kept by hand against it: no tool writes it, so a new code is
 added here in the same commit that mints it. The wire spelling is kept in lock-step
 by `error_code_wire!`, whose `match` is exhaustive — adding a variant without
@@ -261,8 +261,8 @@ number in the table above is. A retired or reserved number here is never reused.
 
 ## Implementation — adding a code
 
-1. Allocate the variant in `axle_sema::error::code::ErrorCode`. **Keep the slot's first-line comment** — the table above is written by hand from those comments.
-2. Add the named factory in `crates/2-sema/axle_sema/src/error/msg/<topic>.rs` — never inline `format!` at the diagnostic site (CONV-008).
+1. Allocate the variant in `axle_sema_base::error::code::ErrorCode`. **Keep the slot's first-line comment** — the table above is written by hand from those comments.
+2. Add the named factory in `crates/2-sema/axle_sema_base/src/error/msg/<topic>.rs` — never inline `format!` at the diagnostic site (CONV-008).
 3. Wire the check in `crates/2-sema/axle_sema/src/hir_checks/`, or the `hir_analyses/` / `hir_passes/` that owns the rule.
 4. Add a fixture in `tests/samples/compile_fail/`.
 5. Add the detail to the matching page under [`codes/`](codes/).
@@ -286,7 +286,7 @@ number in the table above is. A retired or reserved number here is never reused.
 ## See also
 
 - [`README.md`](README.md) — the 5 non-negotiable rules for writing a diagnostic
-- `crates/2-sema/axle_sema/src/error/code.rs` — the authoritative enum
+- `crates/2-sema/axle_sema_base/src/error/code.rs` — the authoritative enum
 - `crates/3-codegen/axle_codegen/src/error/msg/` — codegen message templates
 
 ## Limits / Uncabled

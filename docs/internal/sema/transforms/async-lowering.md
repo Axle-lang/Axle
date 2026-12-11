@@ -27,7 +27,7 @@ return a + b;                         if (__state == 0) { __frame.a = f();
 ```
 
 The picture is a simplification. The real arms carry the frame writes, the
-unwind edges, and the `__state = DONE` store that every return now performs.
+unwind edges, and the `__state = DONE` store that every return performs.
 
 ## Why this position
 
@@ -465,8 +465,8 @@ refused.
 
 For a method, the walk carries a second index (`AsyncFrames::by_method_slot`)
 built from the classes' method tables before it takes `&mut` on the functions.
-Recognising only the id leaves a method call as a plain `Call` to what is now
-`i64 resume(frame*)`, still carrying the user's arguments. That is IR that
+Recognising only the id leaves a method call as a plain `Call` to a function whose
+signature is `i64 resume(frame*)`, still carrying the user's arguments. That is IR that
 fails LLVM verification with *Call parameter type does not match function
 signature* (`async_static_method_coro_create.axle`).
 

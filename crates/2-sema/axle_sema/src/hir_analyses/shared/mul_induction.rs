@@ -269,7 +269,7 @@ fn int_type_max(ty: Option<&HirType>) -> Option<i128> {
 
 #[cfg(test)]
 mod tests {
-    use axle_ast::Mutability;
+    use axle_common::Mutability;
     use axle_diagnostics::Span;
     use axle_hir::{
         ArithOp, BitOp, HirArithBinary, HirAssignExpr, HirBitBinary, HirCmpBinary, HirElse,

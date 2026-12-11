@@ -14,7 +14,7 @@ use super::orchestrate::SemaPipeline;
 use super::support::type_decl_name;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::exports::{CrateExports, ExportedStatic};
-use crate::hir_builder::{declaration_visitor, passes, type_def};
+use crate::hir_builder::{declaration_visitor, pre_passes, type_def};
 
 impl SemaPipeline<'_> {
     /// Snapshot one crate's `pub` (and private) top-level items into the
@@ -191,7 +191,7 @@ fn record_reexports(
         .filter(|root| ctx.crate_ctx.dep_aliases.contains_key(*root));
 
     let mut leaves = Vec::new();
-    passes::collect_use_leaves(&u.tree, &mut leaves);
+    pre_passes::collect_use_leaves(&u.tree, &mut leaves);
     for (alias, name) in leaves {
         if let Some(fid) = ids.lookup_function(&alias) {
             exports.functions.insert(alias, fid);

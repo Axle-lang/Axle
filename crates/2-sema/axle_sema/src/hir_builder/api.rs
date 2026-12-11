@@ -18,8 +18,8 @@ use axle_hir::{CrateId, HirProgram};
 use super::ctx::{
     EntryPoint, LowerCtx, LoweringOptions, OptionalPasses, TrivialInlining, UnreachedBodies,
 };
-use super::passes::{annotation_check, link_libs, target_filter};
-use super::pipeline::{CrateFront, SemaPipeline};
+use super::pre_passes::{annotation_check, link_libs, target_filter};
+use crate::driver::{CrateFront, SemaPipeline};
 use crate::{SemanticError, Transform};
 
 /// One crate of a workspace build, handed to [`build_workspace_with_opts`].
@@ -359,7 +359,7 @@ fn build_with_ctx(
 /// working on a mid-edit file. The returned HIR may carry `HirType::Error`
 /// nodes and skips the late analysis stamps; never feed it to codegen when
 /// the error list is non-empty. See
-/// [`crate::hir_builder::pipeline::SemaPipeline::run_recovering`].
+/// [`crate::driver::SemaPipeline::run_recovering`].
 pub fn build_hir_recovering_with_opts(
     ast: &Program,
     opts: AnalyzeOptions<'_>,

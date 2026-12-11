@@ -53,7 +53,11 @@ impl Universe {
     /// Read every namespace out of the tree at `repo`.
     pub fn scan(repo: &Path) -> Self {
         Self {
-            error_codes: from_pattern(repo, "crates/2-sema/axle_sema/src/error/code.rs", code_re()),
+            error_codes: from_pattern(
+                repo,
+                "crates/2-sema/axle_sema_base/src/error/code.rs",
+                code_re(),
+            ),
             conv_ids: from_pattern(repo, ".claude/rules/CONVENTIONS.md", conv_re()),
             scripts: shell_scripts(repo, &["tools", "crates"]),
             crates: crate_names(repo),
@@ -140,7 +144,7 @@ impl Namespace {
     /// Where a reader is pointed when the token is unknown.
     pub fn home(self) -> &'static str {
         match self {
-            Namespace::ErrorCode => "crates/2-sema/axle_sema/src/error/code.rs",
+            Namespace::ErrorCode => "crates/2-sema/axle_sema_base/src/error/code.rs",
             Namespace::ConvId => ".claude/rules/CONVENTIONS.md",
             Namespace::Script => "tools/ or crates/",
             Namespace::HirVariant => "crates/0-base/axle_hir/src/",
@@ -283,7 +287,7 @@ fn tree_captures(dir: &Path, re: &Regex) -> BTreeSet<String> {
 /// The transform names, read off `TransformsToggle`'s `pub … : bool` fields —
 /// the table a new pass lights up in, so the set cannot lag behind the passes.
 fn toggle_fields(repo: &Path) -> BTreeSet<String> {
-    let text = read(repo, "crates/2-sema/axle_sema/src/hir_passes/pipeline.rs");
+    let text = read(repo, "crates/2-sema/axle_sema/src/hir_passes/config.rs");
     let Some(start) = text.find("pub struct TransformsToggle") else {
         return BTreeSet::new();
     };

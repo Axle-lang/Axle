@@ -226,7 +226,7 @@ root naming a declared dependency goes to `xcrate::register_xcrate_use`, which
 resolves each leaf against that crate's export table (E0036 / E0028). Everything
 else is classified against the standard library.
 
-**Classification** (`passes/use_tree.rs`, `classify_use_bindings`) splits a
+**Classification** (`pre_passes/use_tree.rs`, `classify_use_bindings`) splits a
 tree's leaves into module aliases and symbol imports. A leaf whose joined path
 matches a stdlib module exactly, or is a strict prefix of one, is a **module**
 alias; anything else is a **symbol**. Short spellings resolve first through
@@ -292,17 +292,17 @@ The freeze reaches the **maps**, not the id-indexed **vectors**:
 
 ## Source
 
-- `crates/2-sema/axle_sema/src/hir_builder/passes/preregister_ids.rs`
-- `crates/2-sema/axle_sema/src/hir_builder/passes/preregister_reserve.rs`
-- `crates/2-sema/axle_sema/src/hir_builder/passes/preregister_signatures.rs`
-- `crates/2-sema/axle_sema/src/hir_builder/passes/field_layouts.rs`
-- `crates/2-sema/axle_sema/src/hir_builder/passes/method_tables.rs`
+- `crates/2-sema/axle_sema/src/hir_builder/pre_passes/preregister_ids.rs`
+- `crates/2-sema/axle_sema/src/hir_builder/pre_passes/preregister_reserve.rs`
+- `crates/2-sema/axle_sema/src/hir_builder/pre_passes/preregister_signatures.rs`
+- `crates/2-sema/axle_sema/src/hir_builder/pre_passes/field_layouts.rs`
+- `crates/2-sema/axle_sema/src/hir_builder/pre_passes/method_tables.rs`
 - `crates/2-sema/axle_sema/src/hir_builder/type_def/class_methods.rs`
-- `crates/2-sema/axle_sema/src/hir_builder/passes/inheritance_check.rs`
-- `crates/2-sema/axle_sema/src/hir_builder/passes/inheritance_clause.rs`
-- `crates/2-sema/axle_sema/src/hir_builder/passes/lower_decls.rs`
-- `crates/2-sema/axle_sema/src/hir_builder/passes/use_tree.rs`
-- `crates/2-sema/axle_sema/src/hir_builder/passes/xcrate.rs`
+- `crates/2-sema/axle_sema/src/hir_builder/pre_passes/inheritance_check.rs`
+- `crates/2-sema/axle_sema/src/hir_builder/pre_passes/inheritance_clause.rs`
+- `crates/2-sema/axle_sema/src/hir_builder/pre_passes/lower_decls.rs`
+- `crates/2-sema/axle_sema/src/hir_builder/pre_passes/use_tree.rs`
+- `crates/2-sema/axle_sema/src/hir_builder/pre_passes/xcrate.rs`
 
 ## See also
 

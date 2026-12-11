@@ -10,7 +10,7 @@
 //! nothing else.
 //!
 //! Entry: a parsed `ClassDecl` whose members already hold pre-reserved
-//! `FunctionId`s (`passes::preregister_ids`). Exit: the class's `HirTypeDef`
+//! `FunctionId`s (`pre_passes::preregister_ids`). Exit: the class's `HirTypeDef`
 //! plus the field layout and method table its accesses are resolved against —
 //! each method entry carrying the rung `member_rung` settled for it.
 
@@ -255,7 +255,7 @@ fn lower_class_members(
                 fields.push(hir_field);
             }
             // The method half is `class_methods`: the same walk runs in
-            // `passes::preregister_method_tables` before any body is lowered,
+            // `pre_passes::preregister_method_tables` before any body is lowered,
             // which is what lets a call reach a class declared further down.
             ClassMember::Method(_) | ClassMember::Constructor(_) | ClassMember::Destructor(_) => {}
         }

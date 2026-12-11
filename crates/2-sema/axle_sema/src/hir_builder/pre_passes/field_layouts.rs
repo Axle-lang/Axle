@@ -41,7 +41,7 @@ type ClassEntry<'a> = (ClassBody<'a>, Span);
 
 /// Record the flattened field layout of every user class in base-first
 /// order. See the module docs.
-pub(in crate::hir_builder) fn preregister_field_layouts(ctx: &mut LowerCtx, ast: &Program) {
+pub(crate) fn preregister_field_layouts(ctx: &mut LowerCtx, ast: &Program) {
     // Map each user class's registered `TypeId` to its declaration so
     // the base-first recursion can reach a base declared later in
     // source. Duplicate names collapse onto one id — that's already an

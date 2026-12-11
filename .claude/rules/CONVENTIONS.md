@@ -507,7 +507,7 @@ folder name:
 A new pass picks the folder by asking *what does it rewrite* (`hir_passes/`) or
 *which fact does it stamp* (`hir_analyses/`), not what its Rust type is called.
 A module no folder can hold stays beside `mod.rs` (`hir_analyses/schedule.rs`,
-`hir_passes/pipeline.rs`), and in `hir_analyses/` a module with no schedule row
+`hir_passes/config.rs`), and in `hir_analyses/` a module with no schedule row
 is a mechanism the rows share (`shared/`), not a pass.
 
 **Why**: you look for "where is index lowering" → `mem/index/`, "which pass
@@ -640,7 +640,7 @@ source bytes, `Span::RuntimeSynth { function }` for a synthesised node);
 **Rule**: `TypeId(0)` is the "unresolved" sentinel: ids are minted in
 registration order by `HirProgram::push_type`
 (`crates/0-base/axle_hir/src/program/mod.rs`), so index 0 belongs to the first
-type sema pre-registers (`hir_builder::passes::preregister_ids`). No production
+type sema pre-registers (`hir_builder::pre_passes::preregister_ids`). No production
 sema/codegen code constructs `TypeId::new(0)`.
 
 **Why**: a fabricated `TypeId(0)` aliases whichever type owns slot 0; feeding it

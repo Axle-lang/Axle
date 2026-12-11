@@ -9,7 +9,7 @@ transcribes.
 ```
 1. Stdlib synth          preregister the builtin classes (String, List, Future, …)
 2. Pre-passes            preregister ids and signatures, lower declarations, freeze
-3. Pre-check transforms  int_eval, const_fold, peephole, array idioms, factory and constructor inlining, escape → stack promotion
+3. Pre-check transforms  const_fold, peephole, array idioms, factory and constructor inlining, escape → stack promotion
 4. Blocking checks       ownership, exception and return flow, ranges, unsupported gates
 5. Post-check transforms inline_trivial, self-tail-call, licm, cse, dce, monotonic_break, branch_outline, auto_vectorize
 6. Analyses              effects (may_throw, purity), tail-call and inline, shape
@@ -42,8 +42,9 @@ fixpoint budget — and this side supplies what the kernel cannot know: the fact
 the report, and the watches. A pass is a **row of that table**, never a
 statement in a driver; `check_pass_is_scheduled.sh` holds the difference.
 
-Around them: `assignability/` for coercion and numeric promotion, `error/` with
-its `msg/` submodule, and `pretty/` for the HIR printer and `pretty_type`.
+Below them, in [`axle_sema_base`](../axle_sema_base/): `assignability` for
+coercion and numeric promotion, `error` with its `msg/` factories, and
+`int_eval`. The HIR printer and `pretty_type` are `axle_hir::pretty`.
 
 ## Invariants
 

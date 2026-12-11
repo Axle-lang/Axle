@@ -4,7 +4,7 @@
 //! Pipeline role: shared by stdlib-class synthesis
 //! (`stdlib_class::synthesize`), the user-class lowerer
 //! (`type_def::class`), and the order-independent layout pre-pass
-//! (`passes::preregister_field_layouts`).
+//! (`pre_passes::preregister_field_layouts`).
 //!
 //! Entry: a base class's already-flattened layout plus the derived class's own
 //! fields/layout. Exit: the flattened field list / layout with each field name

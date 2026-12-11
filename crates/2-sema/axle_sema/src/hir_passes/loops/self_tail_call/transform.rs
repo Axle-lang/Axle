@@ -7,7 +7,7 @@
 use std::collections::HashMap;
 use std::mem;
 
-use axle_ast::Mutability;
+use axle_common::Mutability;
 use axle_diagnostics::{Span, SyntheticReason};
 use axle_hir::decision::{recording, Outcome};
 use axle_hir::{

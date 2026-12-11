@@ -1,10 +1,12 @@
 # Ownership checks — E0281 + E0283 + E0793 + flow lattice E0501-E0506 + borrow escape E0513 + receiver move E0765 + consumed-receiver drop E0788
 
 **What this page covers.** The ownership walkers in `hir_checks/ownership/`.
-They decide who may read, move or lend a value. An `own` value has exactly one
-owner, and a `borrowed` or `mut` parameter is lent only for the duration of the
-call. The walkers reject a program that reads a value after it moved, writes
-through a read-only receiver, or lets a borrow escape its call.
+They decide who may read, move or lend a value.
+
+An `own` value has exactly one owner, and a `borrowed` or `mut` parameter is
+lent only for the duration of the call. The walkers reject a program that reads
+a value after it moved, writes through a read-only receiver, or lets a borrow
+escape its call.
 
 ```text
 hir_checks/ownership/
@@ -50,13 +52,14 @@ fn maybeUpdate(mut x : MyClass) {
 }
 ```
 
-The write counter tallies assignments / compound-assigns / inc-dec whose
-root binding is the parameter — a whole-binding write (`x = ...`), a field
-write (`x.field = ...`), or an element write (`x.0 = ...`). A call that lends
-the parameter on to a callee taking it `mut` (`x.inc()` with `mut self`,
-`bump(x)` with `mut p`) counts too, through `HirProgram::lent_arguments`. A call
-to a method that does not take `mut self` does not. If the write counter is 0,
-warn.
+The write counter tallies assignments / compound-assigns / inc-dec whose root
+binding is the parameter — a whole-binding write (`x = ...`), a field write
+(`x.field = ...`), or an element write (`x.0 = ...`). A call that lends the
+parameter on to a callee taking it `mut` (`x.inc()` with `mut self`, `bump(x)`
+with `mut p`) counts too, through `HirProgram::lent_arguments`.
+
+A call to a method that does not take `mut self` does not. If the write counter
+is 0, warn.
 
 A lent argument is resolved through `StorageNames::reaches`, the relation E0283
 reads. It looks through casts, and a `Shared<T>` receiver reaches its callee as
@@ -82,34 +85,38 @@ parameter*:
   `compile_fail/oop/self_readonly_calls_mut_method.axle` and
   `compile_fail/functions/param_readonly_struct_*.axle`.
 
-All four factories key on the same E0283. The rule is one sentence a reader
-can apply to a signature without opening the type: **without `mut`, the call
-cannot change the argument**. What the write would have done differs by type
-(through a struct it lands in a copy the caller never sees, through a class, an
-array or a `Shared<T>` it reaches the caller's object unannounced), and both are
-refused. The class and array forms are held by
+All four factories key on the same E0283. The rule is one sentence a reader can
+apply to a signature without opening the type: **without `mut`, the call cannot
+change the argument**. What the write would have done differs by type (through a
+struct it lands in a copy the caller never sees, through a class, an array or a
+`Shared<T>` it reaches the caller's object unannounced), and both are refused.
+The class and array forms are held by
 `compile_fail/ownership/readonly_class_param_field_write.axle`,
 `readonly_class_param_calls_mut_method.axle`,
 `readonly_array_param_element_write.axle`,
 `readonly_shared_param_field_write.axle` and
-`readonly_class_param_lent_to_a_mut_parameter.axle`. A raw `ptr<T>` parameter is
-not checked: it is memory the program manages by hand, announced by `unsafe`.
-A local bound to a call result is the parameter when the callee may hand back
-its storage (`let d = h.cell(); d.n = 0;`): `StorageNames` follows a call
-through `ResultSources`, which solves, once per program, which argument
-positions each function's result may name (the parameter itself or `self`, a
-field, an element, a local bound to one, or another call's result, to a
-fixpoint). A result built from `new` or a scalar names none; a callee that
-cannot be named hands back every argument that can hold storage, which refuses a
-little more than the program does and never less.
-Reassigning a parameter as a whole (`n = n + 1`) is not a write through it. Constructors and destructors carry an
-implicitly mutable receiver (`OwnershipKind::Mutable`, injected by
-`hir_builder::function::builder`) and are never checked. Handing the parameter to a callee's `mut` parameter is a write too
-(`readonly_param_lent_to_mut`): the callee writes what it is handed. The
-arguments are paired with the callee's parameters through
+`readonly_class_param_lent_to_a_mut_parameter.axle`.
+
+A raw `ptr<T>` parameter is not checked: it is memory the program manages by
+hand, announced by `unsafe`. A local bound to a call result is the parameter
+when the callee may hand back its storage (`let d = h.cell(); d.n = 0;`):
+`StorageNames` follows a call through `ResultSources`, which solves, once per
+program, which argument positions each function's result may name (the parameter
+itself or `self`, a field, an element, a local bound to one, or another call's
+result, to a fixpoint). A result built from `new` or a scalar names none; a
+callee that cannot be named hands back every argument that can hold storage,
+which refuses a little more than the program does and never less.
+
+Reassigning a parameter as a whole (`n = n + 1`) is not a write through it.
+Constructors and destructors carry an implicitly mutable receiver
+(`OwnershipKind::Mutable`, injected by `hir_builder::function::builder`) and are
+never checked. Handing the parameter to a callee's `mut` parameter is a write
+too (`readonly_param_lent_to_mut`): the callee writes what it is handed.
+
+The arguments are paired with the callee's parameters through
 `HirProgram::bound_value_arguments`, because a trait contract lists no receiver
-while the call's arguments lead with one; the contract's own receiver
-convention is `HirTraitMethod::receiver`, read by `callee_receiver`.
+while the call's arguments lead with one; the contract's own receiver convention
+is `HirTraitMethod::receiver`, read by `callee_receiver`.
 
 **What a declaration from another build says.** A stdlib function reaches a
 program as a declaration rebuilt from the metadata. Its parameters carry the
@@ -125,12 +132,14 @@ never mutated.
 
 ## E0793 — a `mut` struct parameter with no caller storage
 
-`mut_struct.rs` refuses a `mut` struct parameter where `param_passing` keeps
-the by-value convention: a constructor or destructor, an `async fn`, an
-`extern "C"` function or export, a lambda, and at the launch site a `spawn`
-whose target declares one. The body would write a copy and the caller's value
-would stay as it was. An argument that names no storage (`bump(make())`) is
-accepted: the value is a temporary nobody else holds, as
+`mut_struct.rs` refuses a `mut` struct parameter where `param_passing` keeps the
+by-value convention: a constructor or destructor, an `async fn`, an `extern "C"`
+function or export, a lambda, and at the launch site a `spawn` whose target
+declares one. The body would write a copy and the caller's value would stay as
+it was.
+
+An argument that names no storage (`bump(make())`) is accepted: the value is a
+temporary nobody else holds, as
 `compile_pass/structs/mut_param_writes_through_to_the_caller_local.axle` holds.
 Rejecting here keeps a `mut self` promise honest: a method that mutates must
 declare it, so a caller passing a shared receiver knows what can change.
@@ -211,24 +220,28 @@ through the shared `meet_all` fold. Expression-position arms ride
 `walk_branch_body`, the statement-position `if` its `walk_scoped_block`; both
 walk the arm and then **forget the arm's own block-scope locals** before the
 meet, so a `let` bound inside one alternative never leaks a binding into the
-join. That arm-local hygiene is applied uniformly across `If` / `Ternary` /
-`Match` / `MatchType` / `NullCoalesce`. A consume that only happens
-on the rhs of `a ?? b` widens to `MaybeConsumed` past the merge instead of
-polluting the lhs-succeeded path.
+join.
+
+That arm-local hygiene is applied uniformly across `If` / `Ternary` / `Match` /
+`MatchType` / `NullCoalesce`. A consume that only happens on the rhs of `a ?? b`
+widens to `MaybeConsumed` past the merge instead of polluting the lhs-succeeded
+path.
 
 A `catch` is not a sibling arm of the `try`: it is entered from any point the
 protected block can raise, so its entry state is the **join of the states at
 those raising sites** (the lattice's handler policy, stated on `State` and read
-through the kernel's `ProtectedBlock::join_of_raising_sites` door) — every `throw`, and every node the unwind-edge predicate
+through the kernel's `ProtectedBlock::join_of_raising_sites` door) — every
+`throw`, and every node the unwind-edge predicate
 (`axle_hir_facts::cfg::unwind`) names as able to leave the frame, plus the base
 constructor a `super(...)` runs. A call or an allocation is a raising site only
 when its callee declares a `!` set (see
 [`flow-lattice.md`](../../memory/ownership/flow-lattice.md#a-handler-starts-where-its-try-can-raise)).
-A binding the block consumed before the raise
-is therefore spent in the handler rather than reading as live. The block's own
-`let` bindings are forgotten from those states (they do not exist in the
-handler), a nested `try` with clauses keeps its own raises off the outer
-handler's entry, and a bare `try`/`finally` hands them on.
+
+A binding the block consumed before the raise is therefore spent in the handler
+rather than reading as live. The block's own `let` bindings are forgotten from
+those states (they do not exist in the handler), a nested `try` with clauses
+keeps its own raises off the outer handler's entry, and a bare `try`/`finally`
+hands them on.
 
 Loops (`while` / `do-while` / `for` / `for-of`) converge the binding lattice
 over the **cycle** — the header test, the body and the latch — until the state
@@ -236,13 +249,15 @@ stabilises, a bounded fixpoint driven by the shared L0 door
 `axle_sema_kernel::dataflow::loop_cycle::settle_loop_cycle`. The turn bound is
 argued from the height of the binding lattice and the size of the loop, and a
 walk that still meets it is a typed internal error at the loop, not a state kept
-(see [`../../memory/ownership/flow-lattice.md`](../../memory/ownership/flow-lattice.md),
-*Current limits*). The header is a node of the
-cycle, so the test is re-walked on the state the previous turn left and a
-consume the body performed surfaces there; a `for`'s update runs at the latch,
-where the language puts it; and the state after the loop is the header with the
-test applied. The kernel owns the converge-until-`state == prev` loop, the
-`meet` stays here as policy.
+(see
+[`../../memory/ownership/flow-lattice.md`](../../memory/ownership/flow-lattice.md),
+*Current limits*).
+
+The header is a node of the cycle, so the test is re-walked on the state the
+previous turn left and a consume the body performed surfaces there; a `for`'s
+update runs at the latch, where the language puts it; and the state after the
+loop is the header with the test applied. The kernel owns the
+converge-until-`state == prev` loop, the `meet` stays here as policy.
 
 A re-bind through an lvalue (`apply_lvalue_write`) restores a `Local` to
 `LiveOwned` (a later use is valid even after a prior consume), but a **`Param`**
@@ -257,13 +272,15 @@ transfer left there.
 
 ### The places a transfer is charged to
 
-The lattice tracks bindings **and their fields** (`BindingKey::Field { root, chain }`,
-where `chain` is the sequence of fields read out of `root`). A transfer out of a bare place charges the binding; a transfer
-out of a field read (`new Wrapper(h.buf)`, `w.w = h.buf`) charges the **field**.
-The difference is what survives: a charged binding is gone, while a charged field
-leaves the object readable, its remaining fields usable, and a field written
-again holding a value again — so an object refilled field by field is accepted.
-Charging the **root** instead would refuse that legitimate read.
+The lattice tracks bindings **and their fields** (`BindingKey::Field { root,
+chain }`, where `chain` is the sequence of fields read out of `root`). A
+transfer out of a bare place charges the binding; a transfer out of a field read
+(`new Wrapper(h.buf)`, `w.w = h.buf`) charges the **field**.
+
+The difference is what survives: a charged binding is gone, while a charged
+field leaves the object readable, its remaining fields usable, and a field
+written again holding a value again — so an object refilled field by field is
+accepted. Charging the **root** instead would refuse that legitimate read.
 
 A field still charged at the end of the function is a block two owners will
 release — the object's synthesised destructor and the new owner — which is
@@ -295,16 +312,18 @@ started from. An alias bound at the end of the body is therefore seen by an esca
 at its start, which the next turn runs. A refusal found on two turns is reported
 once.
 
-The may-reading is a **set of places per local**, not one place. A write on a path
-that cannot be skipped replaces the set; inside a branch, a loop or a handler it
-only adds to it, and a rebinding to anything else leaves it. A single place per
-local cannot settle a rotation (`let t = a; a = b; b = t;` over two locals bound
-to different fields hands every turn a different place) and would drop a place
-bound on one arm when another arm binds a different one. A set only grows, so every
-turn is monotone over a finite set, and each check asks about every place a local
-may name: `receiver_move` and `launch_borrow` refuse once per site, naming the
-first; `borrow_escape` judges each carried borrow on its own, so a binding and an
-owned field of it are not merged into whichever was written last.
+The may-reading is a **set of places per local**, not one place. A write on a
+path that cannot be skipped replaces the set; inside a branch, a loop or a
+handler it only adds to it, and a rebinding to anything else leaves it.
+
+A single place per local cannot settle a rotation (`let t = a; a = b; b = t;`
+over two locals bound to different fields hands every turn a different place)
+and would drop a place bound on one arm when another arm binds a different one.
+A set only grows, so every turn is monotone over a finite set, and each check
+asks about every place a local may name: `receiver_move` and `launch_borrow`
+refuse once per site, naming the first; `borrow_escape` judges each carried
+borrow on its own, so a binding and an owned field of it are not merged into
+whichever was written last.
 
 The turn bound is argued from that: at most one local changes per node of the
 loop, a set grows by the places held at entry and those the nodes name, and the
@@ -357,22 +376,24 @@ See [`../../memory/ownership/flow-lattice.md`](../../memory/ownership/flow-latti
 A `borrowed` / `mut` reference is second-class — valid only for the call that
 lent it. The flow lattice does no region inference, so a borrow that is
 *returned* or *stored into a location that outlives the call* would dangle with
-no diagnostic. `borrow_escape.rs` closes that hole by forbidding the escape
-positions outright: an explicit `return <borrow>`, the implicit tail-expression
-return, or a store into a field / array element / through a pointer
-(`obj.f = b`, `arr[i] = b`, `*p = b`) surfaces **E0513** (a value laundered
-through a value-position conditional is destructured into its branches, so each
-is itself a return position). The receiver `self` is exempt (builder-pattern
-`return self`), and a `Shared<T>` stored into a field / element is co-ownership,
-not an escape.
+no diagnostic.
+
+`borrow_escape.rs` closes that hole by forbidding the escape positions outright:
+an explicit `return <borrow>`, the implicit tail-expression return, or a store
+into a field / array element / through a pointer (`obj.f = b`, `arr[i] = b`, `*p
+= b`) surfaces **E0513** (a value laundered through a value-position conditional
+is destructured into its branches, so each is itself a return position). The
+receiver `self` is exempt (builder-pattern `return self`), and a `Shared<T>`
+stored into a field / element is co-ownership, not an escape.
 
 A field read out of a borrow is a copy only when the field owns nothing.
 `m.store` of a class type, or `m.buf` of an array type, is the object `m`'s
 owner releases: stored into a field, an array element or through a pointer, it
 gains a second owner and is released twice. Such an owning projection rooted at
 a tracked borrow (`m.store`, `m.inner.store`, or a local bound to one) is
-refused in those **store** positions as E0513, worded for the field. A
-**return** of one stays legal — it is the getter shape the `self` exemption
+refused in those **store** positions as E0513, worded for the field.
+
+A **return** of one stays legal — it is the getter shape the `self` exemption
 admits, answered at the caller by `drop_insertion`. `Shared<T>` / `Weak<T>`
 fields are refcounted and stay out.
 
@@ -412,36 +433,40 @@ parameter's only appearance in the body, outside a loop, the worker releases it.
 
 The flow lattice charges a transfer to the binding it comes from: handing
 `o.store` to a parameter that takes it makes `o` dead, and the next read of `o`
-is E0501. `self` is no binding there —
-it outlives every statement of the body — so a transfer out of a field of
-`self` has no state to spend, while `self`'s synthesised destructor still
-releases the field: `new Holder(self.store)` into an `own` parameter would be a
-double free at `Owner`'s teardown. `receiver_move.rs` refuses every such
-transfer — an argument a callee consumes, a constructor argument it consumes, a
-store into a place outliving the binding (`other.f = self.store`,
-`self.a = self.b`) — reading the same three `OwnershipFacts` verdicts the flow
-tracker applies, so the two agree on what moved. A local bound to a field of
-`self` (`let s = self.store;`) names the object without owning it, and the flow
-lattice seeds every declared local as an owner, so the rule carries the field
-through the local: handing `s` on is refused as handing `self.store` on, until
-`s` is rebound. A field moved out and refilled before any read is refused too:
-the field's own liveness is not modelled for a `self` field — the flow lattice
-tracks fields of a local or a parameter, not of `self`, which has no binding.
+is E0501. `self` is no binding there — it outlives every statement of the body —
+so a transfer out of a field of `self` has no state to spend, while `self`'s
+synthesised destructor still releases the field: `new Holder(self.store)` into
+an `own` parameter would be a double free at `Owner`'s teardown.
+`receiver_move.rs` refuses every such transfer — an argument a callee consumes,
+a constructor argument it consumes, a store into a place outliving the binding
+(`other.f = self.store`, `self.a = self.b`) — reading the same three
+`OwnershipFacts` verdicts the flow tracker applies, so the two agree on what
+moved.
+
+A local bound to a field of `self` (`let s = self.store;`) names the object
+without owning it, and the flow lattice seeds every declared local as an owner,
+so the rule carries the field through the local: handing `s` on is refused as
+handing `self.store` on, until `s` is rebound. A field moved out and refilled
+before any read is refused too: the field's own liveness is not modelled for a
+`self` field — the flow lattice tracks fields of a local or a parameter, not of
+`self`, which has no binding.
 
 **E0788.** The same file refuses the one transfer that leaves through no call
 and no store: a `return` of a sole-owned field of a **consumed** receiver (`own
 self`) — directly, through a local bound to it, or from a branch of a
 value-position conditional — when the receiver's class has a `drop()` written by
 the user, itself or through a base (`Finalization::UserEffecting`, stamped by
-`synth_destructors` before the checks run). Returning the field takes the storage out
-of the object, so `drop_insertion` withholds the owner's teardown to keep the
-buffer from being freed twice; that teardown is where the user's `drop()` runs,
-so it would be skipped, and running it after the move would read a field that is
-gone. The verdict on what is sole-owned is the one E0765 uses
-(`store_consumes`). A class whose teardown is synthesised only returns a field
-freely, and an `own self` that moves nothing out keeps running its `drop()`. The
-static class of the receiver decides: a base-class method consumed on a subclass
-object whose own `drop()` the base does not know is not seen.
+`synth_destructors` before the checks run). Returning the field takes the
+storage out of the object, so `drop_insertion` withholds the owner's teardown to
+keep the buffer from being freed twice; that teardown is where the user's
+`drop()` runs, so it would be skipped, and running it after the move would read
+a field that is gone. The verdict on what is sole-owned is the one E0765 uses
+(`store_consumes`).
+
+A class whose teardown is synthesised only returns a field freely, and an `own
+self` that moves nothing out keeps running its `drop()`. The static class of the
+receiver decides: a base-class method consumed on a subclass object whose own
+`drop()` the base does not know is not seen.
 
 ## See also
 

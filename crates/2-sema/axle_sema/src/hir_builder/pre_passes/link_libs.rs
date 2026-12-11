@@ -29,7 +29,7 @@ pub(crate) fn named_by<'a>(programs: impl IntoIterator<Item = &'a Program>) -> V
 mod tests {
     use axle_common::target::{Arch, Platform, TargetFacts};
 
-    use crate::hir_builder::passes::target_filter::apply;
+    use crate::hir_builder::pre_passes::target_filter::apply;
 
     use super::*;
 

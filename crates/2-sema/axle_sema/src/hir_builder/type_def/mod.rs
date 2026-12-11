@@ -47,7 +47,7 @@ pub(in crate::hir_builder) use trait_default_value::{
     reserve_struct_default_grafts,
 };
 pub(in crate::hir_builder) use trait_impl::TraitImplLowering;
-pub(in crate::hir_builder) use trait_source::record_trait_source;
+pub(crate) use trait_source::record_trait_source;
 pub(in crate::hir_builder) use when_methods::lower_when_methods;
 
 use axle_ast::declaration::StructField;

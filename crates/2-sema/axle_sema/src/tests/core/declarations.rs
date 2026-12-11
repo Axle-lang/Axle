@@ -272,7 +272,7 @@ fn test_outer_locals_survive_nested_function() {
 /// A call resolves against the program, not against the reading order. Every
 /// use below is written *above* the class it names — and each was refused
 /// with `E0015 Method not found on type \`Later\`` until
-/// `passes::preregister_method_tables` installed the tables before any body
+/// `pre_passes::preregister_method_tables` installed the tables before any body
 /// lowered.
 #[test]
 fn test_method_of_a_class_declared_later_resolves() {

@@ -39,7 +39,7 @@ mod writes;
 use std::collections::{HashMap, HashSet};
 use std::mem;
 
-use axle_ast::Mutability;
+use axle_common::Mutability;
 use axle_hir::visitor::{walk_hir_block_mut, HirVisitMut};
 use axle_hir::NodeBuilder;
 use axle_hir::{

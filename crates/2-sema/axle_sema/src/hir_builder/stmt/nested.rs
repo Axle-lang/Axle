@@ -13,7 +13,7 @@ use axle_hir::{HirExpr, HirStmt, HirStmtKind, HirType, NestedItemRef};
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::{LowerCtx, LowerFnCtx};
 use crate::hir_builder::function;
-use crate::hir_builder::passes::reject_reserved_fn_name;
+use crate::hir_builder::pre_passes::reject_reserved_fn_name;
 
 /// Lower one declaration found in statement position.
 pub(super) fn lower(ctx: &mut LowerCtx, decl: &Declaration, span: Span) -> HirStmt {

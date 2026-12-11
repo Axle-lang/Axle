@@ -52,7 +52,7 @@ fn main() : i32 {
 | E0008 | `break` with no enclosing loop; a `break` in a loop's own test, update or `for` init counts against the loop around it | `break outside loop` | `hir_checks/flow/break_continue.rs` | `break_outside_loop.axle` |
 | E0009 | Bare `return;` in a function with a non-unit return type | `Missing return value` | `hir_checks/flow/bare_return.rs` | `functions/bare_return_in_typed_fn.axle` |
 | E0010 | A local declared without an initialiser is read on a path where it was never assigned | `` `{name}` is read before it is assigned a value on every path `` | `hir_checks/flow/definite_assignment/` | `s08_use_before_init.axle`, `flow/match_arm_leaves_local_unassigned.axle` |
-| E0011 | An `@name` outside the closed annotation vocabulary, or an axis annotation with a missing or unknown word | `` `@{name}` is not a recognised annotation `` (hint names the closest known one) | `hir_builder/passes/annotation_check.rs`, `error::msg::annotation` | `annotations/inline_unknown_word.axle` |
+| E0011 | An `@name` outside the closed annotation vocabulary, or an axis annotation with a missing or unknown word | `` `@{name}` is not a recognised annotation `` (hint names the closest known one) | `hir_builder/pre_passes/annotation_check.rs`, `error::msg::annotation` | `annotations/inline_unknown_word.axle` |
 | E0012 | A recognised annotation on a site it does not concern | `` `@{annotation}` does not apply to {site} `` | `error::msg::annotation` (`misplaced_annotation`) | `annotations/inline_on_a_struct.axle` |
 | E0013 | `continue` with no enclosing loop (the same scope rule as E0008) | `continue outside loop` | `hir_checks/flow/break_continue.rs` | `continue_outside_loop.axle` |
 | E0014 | A type name that is not registered | `Undefined type: {type_name}` | `hir_builder/ctx/diagnostics.rs` (`lookup_type_or_err`) | `classes/new_unknown_class.axle` |
@@ -151,7 +151,7 @@ impl Two for i32 {      // E0782: `b` is never written
 }
 ```
 
-- **Emitted by:** `hir_builder::passes::lower_decls` (`on_impl`, E0800),
+- **Emitted by:** `hir_builder::pre_passes::lower_decls` (`on_impl`, E0800),
   `hir_builder::type_def::TraitImplLowering` (E0780, E0781, E0782, E0029,
   E0783 for a repeated block, E0784 for a target the crate declares or that is
   wrong by kind, E0786) and `hir_checks::impl_target_shape` (E0784 for a
@@ -303,7 +303,7 @@ Three things are deliberately **not** rejected here:
   owning class and shows the `list.add(x)` form.
 
 The rule itself is `StdlibMetadata::resolve_import`, asked by
-`hir_builder/passes/register_refusals.rs` (`stdlib_path_holds`); see
+`hir_builder/pre_passes/register_refusals.rs` (`stdlib_path_holds`); see
 [`../../sema/pipeline/pre-passes.md`](../../sema/pipeline/pre-passes.md).
 Samples: `tests/samples/compile_fail/import_errors/`.
 
@@ -615,7 +615,7 @@ store, in `types/bounded_param_proven_by_an_early_return.axle`,
 
 ## Inheritance graph (E0001 subclasses-Exception, E0032 cycle, E0033 multiple bases, E0040–E0041 `super`)
 
-Enforced by `hir_builder/passes/inheritance_check.rs`, which runs once every
+Enforced by `hir_builder/pre_passes/inheritance_check.rs`, which runs once every
 class id is registered, so it sees the **complete** base chain regardless of source
 declaration order. The `super(...)` rows are raised later, at the `super(...)`
 statement itself (`hir_builder/stmt/super_call.rs`), where the chain is walked for
@@ -630,7 +630,7 @@ the constructor the call reaches.
 | E0040 | `super(...)` in a class that declares no base class | `` `super(...)` in `{class}`, which declares no base class `` | `hir_builder/stmt/super_call.rs` | `classes/super_in_class_without_base.axle` |
 | E0041 | `super(...)` where no class from the base up the chain declares a constructor | `` `super(...)` calls a constructor of `{base}`, and no class from there up the base chain declares one `` | `hir_builder/stmt/super_call.rs` | `classes/super_base_declares_no_constructor.axle` |
 | E0777 | A derived constructor may complete without reaching any `super(...)`, and the nearest ancestor with constructors has no zero-argument entry | `` `{class}` may complete construction without ever calling a `{base}` constructor `` | `hir_checks/ctor_field_init/` (the E0740 dataflow) | `classes/derived_constructor_without_a_super_call.axle` |
-| E0778 | A second top-level `extern "C" fn` binding one uncatalogued C symbol. See [E0778](#e0778--one-c-symbol-one-binding). | see the detail section | `hir_builder/passes/native_symbol_collision.rs` | `ffi/duplicate_native_symbol.axle` |
+| E0778 | A second top-level `extern "C" fn` binding one uncatalogued C symbol. See [E0778](#e0778--one-c-symbol-one-binding). | see the detail section | `hir_builder/pre_passes/native_symbol_collision.rs` | `ffi/duplicate_native_symbol.axle` |
 
 E0001 is refused in `error::msg::exception` and is order-independent: `class A : B`
 with `class B : Exception` is rejected whichever is declared first. The
@@ -728,7 +728,7 @@ extern "C" fn len32(s : string) : i32;   // E0778: strlen is already bound
   every second binding.
 - **Scope:** one crate's declarations per run.
 - **Message:** `` `{func}` binds the C symbol `{symbol}`, which `{first}` already binds ``.
-- **Raised by:** `hir_builder/passes/native_symbol_collision.rs`.
+- **Raised by:** `hir_builder/pre_passes/native_symbol_collision.rs`.
 - **Held by:** `ffi/duplicate_native_symbol.axle`.
 
 ## Enums (E0001 factories)
@@ -756,7 +756,7 @@ lowering and exhaustiveness (`hir_builder/expr/ctrl/match_expr/`).
 
 | Code | Meaning | Message | Emitted by | Held by sample |
 |---|---|---|---|---|
-| E0720 | A top-level global (`const` / `let`) has no initialiser, or its initialiser is not a constant expression (a literal, an operator over constants, another constant; a call, an unknown name or a cycle is refused) | `Top-level global `{name}` must be initialised by a constant expression`; a name that is not a constant (a function, a local, a misspelt name or a file-scope `var`): `Constant `{reader}` reads `{name}`, which is not a constant` | `hir_builder/passes/global_const_eval.rs`, `hir_builder/passes/global_constants.rs`, `error/msg/globals.rs` | `globals/non_const_initializer.axle`, `globals/const_cycle.axle`, `globals/const_mutable_global.axle` |
+| E0720 | A top-level global (`const` / `let`) has no initialiser, or its initialiser is not a constant expression (a literal, an operator over constants, another constant; a call, an unknown name or a cycle is refused) | `Top-level global `{name}` must be initialised by a constant expression`; a name that is not a constant (a function, a local, a misspelt name or a file-scope `var`): `Constant `{reader}` reads `{name}`, which is not a constant` | `hir_builder/pre_passes/global_const_eval.rs`, `hir_builder/pre_passes/global_constants.rs`, `error/msg/globals.rs` | `globals/non_const_initializer.axle`, `globals/const_cycle.axle`, `globals/const_mutable_global.axle` |
 
 A type clash between the annotation and the constant (`Top-level global `{name}` is declared `{expected}` but its initializer is `{found}``), two operands with no common type (`Constant `{name}`: `{lhs}` and `{rhs}` cannot meet under `{op}``) and a result outside its type or a shift count outside the width are **E0001**; each is reported once.
 

@@ -98,6 +98,7 @@ Sema's checks, transforms and analyses are each authored as a schedule *table* r
 
 | Sub-dir | Role |
 |---|---|
+| [`driver/`](#driver) | The whole-program driver: the four families run in order |
 | [`hir_builder/`](#hir_builder) | The AST→HIR builder itself |
 | [`hir_checks/`](#hir_checks) | Blocking diagnostics, one folder per family |
 | [`hir_passes/`](#hir_passes) | HIR rewrites (pre-check, post-check, check-interleaved) |
@@ -105,19 +106,23 @@ Sema's checks, transforms and analyses are each authored as a schedule *table* r
 | [`pass/`](#pass) | The Axle half of the kernel's pass driver |
 | `assignability/`, `typing/`, `pretty/`, `error/` | Supporting modules — assignability rules, nullable narrowing helpers, HIR pretty-printer, named diagnostic factories |
 
+#### `driver/`
+
+The whole-program driver. It belongs to no family: it runs the four of them in order.
+
+- `orchestrate.rs` — `SemaPipeline`, the driver: lower, freeze, gate.
+- `clean_program.rs` — the late phases that run on a clean program, as a second `impl SemaPipeline`.
+- `front.rs` — the per-crate lowering half: synthesis, name registration, body lowering.
+- `exports.rs` — export recording for a workspace.
+- `checks_schedule.rs` — the blocking-check schedule table.
+- `support.rs` — the per-crate input record and the deterministic diagnostic sort.
+- `whole_order.rs` — the tier-rule check across all four schedule tables at once.
+
 #### `hir_builder/`
 
 - `mod.rs` — module wiring and re-exports.
-- `api.rs` — `AnalyzeOptions`, `CrateInput`, the entry points; `build_with_ctx` is the one-line delegator to `SemaPipeline::new(ast, ctx, profiler).run()`.
-- `pipeline/`
-  - `orchestrate.rs` — `SemaPipeline`, the driver: lower, freeze, gate.
-  - `clean_program.rs` — the late phases that run on a clean program, as a second `impl SemaPipeline`.
-  - `front.rs` — the per-crate lowering half: synthesis, name registration, body lowering.
-  - `exports.rs` — export recording for a workspace.
-  - `checks_schedule.rs` — the blocking-check schedule table.
-  - `support.rs` — the per-crate input record and the deterministic diagnostic sort.
-  - `whole_order.rs` — the tier-rule check across all four schedule tables at once.
-- `passes/` — AST vetting, and the lowering passes: `preregister_ids` (reservations in `preregister_reserve`), `preregister_signatures`, `field_layouts`, `lower_decls`.
+- `api.rs` — `AnalyzeOptions`, `CrateInput`, the entry points; `build_with_ctx` is the one-line delegator to `SemaPipeline::new(ast, ctx, profiler).run()`, which lives in [`driver/`](#driver).
+- `pre_passes/` — AST vetting, and the lowering passes: `preregister_ids` (reservations in `preregister_reserve`), `preregister_signatures`, `field_layouts`, `lower_decls`.
 - `tables/` — `names.rs` (phase-1 name → id maps), `signatures.rs` (phase-2 shape tables), `exports.rs`.
 - `narrowing/` — `null_propagate.rs`, `null_scope.rs`.
 - Lowering folders: `ctx/`, `expr/`, `stmt/`, `function/`, `type_def/`, `types/`, `stdlib_class/`, `bounds/`.
@@ -153,7 +158,7 @@ Detail on the less obvious rows:
 HIR rewrites. The pre-check and post-check ones are two tables in
 `hir_passes/transforms_schedule/` (entry points `run_pre_check` /
 `run_post_check`); the toggle table and the presets stay in
-`hir_passes/pipeline.rs`.
+`hir_passes/config.rs`.
 
 | Where the pass runs | Modules |
 |---|---|

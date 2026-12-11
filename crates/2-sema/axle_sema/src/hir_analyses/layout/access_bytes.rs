@@ -473,7 +473,7 @@ mod tests {
 
     /// `let x : ty = init;`
     fn decl(id: u32, ty: HirType, init: HirExpr) -> HirStmt {
-        use axle_ast::Mutability;
+        use axle_common::Mutability;
         HirStmt::new(
             HirStmtKind::VariableDecl(HirVariableDecl {
                 local: LocalId::new(id),

@@ -1,5 +1,5 @@
 //! Layer: L2 — Analysis — pure functions over the L1 structures.
-//! Depends on: axle_ast (L1), axle_common (L1), axle_diagnostics (L1), axle_hir (L1), axle_hir_facts (L2), axle_sema_kernel (L0).
+//! Depends on: axle_ast (L1), axle_common (L1), axle_diagnostics (L1), axle_hir (L1), axle_hir_facts (L2), axle_sema_base (L2), axle_sema_kernel (L0).
 //!
 //! Semantic analysis (Phase 04).
 //!
@@ -13,19 +13,20 @@
 // rather than reflowing the existing tables.
 #![allow(clippy::doc_overindented_list_items)]
 
-pub(crate) mod assignability;
-pub(crate) mod error;
+pub(crate) mod driver;
 pub(crate) mod hir_analyses;
 pub(crate) mod hir_builder;
 pub(crate) mod hir_checks;
 pub(crate) mod hir_passes;
-pub(crate) mod int_eval;
 pub(crate) mod pass;
 
 #[cfg(test)]
 mod tests;
 
-pub use error::{ErrorCode, NameKind, SemanticError, SemanticErrorData};
+pub(crate) use axle_sema_base::assignability;
+pub(crate) use axle_sema_base::error;
+pub(crate) use axle_sema_base::int_eval;
+pub use axle_sema_base::{ErrorCode, NameKind, SemanticError, SemanticErrorData};
 pub use hir_builder::annotation::DeclaredBinding;
 pub use hir_builder::{
     declared_bindings, AnalyzeOptions, CrateInput, DeclaredBindings, EntryPoint, OptionalPasses,

@@ -25,7 +25,7 @@
 //! - otherwise — [`CastKind::CheckedIntNarrowing`], which codegen lowers to
 //!   the compare and the trap.
 //!
-//! The name is reserved (E0003, `passes::preregister_ids`): a call to
+//! The name is reserved (E0003, `pre_passes::preregister_ids`): a call to
 //! `narrowChecked` is always this, so a user function under that name could never
 //! be reached.
 

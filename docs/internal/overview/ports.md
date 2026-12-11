@@ -323,7 +323,7 @@ ordinary undefined-name error. The axes, the spellings (`os = linux`,
 [`TargetPredicate`](../../../crates/0-base/axle_common/src/target.rs).
 
 Three properties come from *where* the filter runs
-([`passes::target_filter`](../../../crates/2-sema/axle_sema/src/hir_builder/passes/target_filter.rs)),
+([`pre_passes::target_filter`](../../../crates/2-sema/axle_sema/src/hir_builder/pre_passes/target_filter.rs)),
 which is before a single name is registered:
 
 * a declaration this target does not select **never typechecks**, so it
@@ -406,7 +406,7 @@ second probe of the disk could have disagreed with the first.
 | The target asked for is the one whose code reaches codegen | `axle_cli` integration `ports.rs` — asserts the target's marker **and** the absence of the other's, so a merge that folded in both passes neither |
 | A promise is refused when a port cannot keep it | same file — R7 / R8 / R9 / coverage / unknown triple |
 | The listing and the refusal read the same coverage | `ports::audit` — `seam_coverage` asserted beside the `missing_seam_files` derived from it |
-| `@target` selects, refuses, and runs before name resolution | `passes::target_filter` unit tests; `ports.rs` end to end — a declaration the target does not select calls a function that exists nowhere, and the build for the *other* target is green |
+| `@target` selects, refuses, and runs before name resolution | `pre_passes::target_filter` unit tests; `ports.rs` end to end — a declaration the target does not select calls a function that exists nowhere, and the build for the *other* target is green |
 | A dependency edge enables a feature, and two edges union | `axle_project::workspace` — one library, two dependents asking for different features, both present afterwards |
 | `--features` reaches the root and no further | same file — the root and its dependency each declare a feature of the same name, and only the root's is on |
 | `target::os` follows the target, and an unknown axis is refused | `axle_cli` integration `ports.rs` — the same source emitted for two targets carries two different constants; `compile_pass/target_os_match_selects_a_value.axle` and `compile_fail/target_unknown_axis_value.axle` |

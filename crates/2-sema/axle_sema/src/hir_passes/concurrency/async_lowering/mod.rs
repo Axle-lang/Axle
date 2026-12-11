@@ -377,7 +377,7 @@ fn synth(from: Span) -> Span {
 
 #[cfg(test)]
 mod tests {
-    use axle_ast::Mutability;
+    use axle_common::Mutability;
     use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
     use axle_hir::{
         visitor, ArithOp, HirAwait, HirBlock, HirCallExpr, HirElse, HirFunction, HirNodeId,

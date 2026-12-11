@@ -170,7 +170,7 @@ fn update_writes_only(update: &axle_hir::HirExpr, induction: axle_hir::LocalId) 
 
 #[cfg(test)]
 mod tests {
-    use axle_ast::Mutability;
+    use axle_common::Mutability;
     use axle_diagnostics::Span;
     use axle_hir::visitor::HirVisitMut;
     use axle_hir::{

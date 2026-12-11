@@ -22,7 +22,7 @@ use super::support::{sort_errors, CrateFront};
 use super::whole_order;
 use crate::hir_analyses::crate_symbols::CrateSymbols;
 use crate::hir_builder::LowerCtx;
-use crate::hir_passes::pipeline::{PipelineConfig, TransformsToggle};
+use crate::hir_passes::config::{PipelineConfig, TransformsToggle};
 use crate::pass::report::report_mandatory_transform;
 use crate::SemanticError;
 

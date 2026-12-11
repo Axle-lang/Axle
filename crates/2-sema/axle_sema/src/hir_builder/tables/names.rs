@@ -2,7 +2,7 @@
 //!
 //! [`IdTable`] answers one question: does this name exist, and what id does it
 //! resolve to? It holds every top-level type, function, import, module-form
-//! `use` alias and global. Filled by `passes::preregister_ids`, grown during
+//! `use` alias and global. Filled by `pre_passes::preregister_ids`, grown during
 //! phase-1 body lowering by nested-function lowering, then frozen at the end
 //! of the pre-passes — every post-freeze insertion trips an `assert!` so drift
 //! fails loudly instead of corrupting resolution.

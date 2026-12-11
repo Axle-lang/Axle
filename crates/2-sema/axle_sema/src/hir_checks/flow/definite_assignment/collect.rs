@@ -144,7 +144,7 @@ impl HirVisit for AssignedAnywhereScan {
 
 #[cfg(test)]
 mod tests {
-    use axle_ast::Mutability;
+    use axle_common::Mutability;
     use axle_diagnostics::Span;
     use axle_hir::{
         ArraySize, FunctionId, HirAssignExpr, HirBlock, HirFunction, HirNodeId, HirType,

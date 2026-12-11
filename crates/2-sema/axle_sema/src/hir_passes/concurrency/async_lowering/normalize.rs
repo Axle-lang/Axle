@@ -15,7 +15,7 @@
 
 use std::mem;
 
-use axle_ast::Mutability;
+use axle_common::Mutability;
 use axle_diagnostics::Span;
 use axle_hir::naming::async_await_temp_name;
 use axle_hir::visitor::{walk_stmt_rewrite, HirStmtRewrite};
@@ -271,7 +271,7 @@ fn child_exprs_mut(e: &mut HirExpr) -> Vec<&mut HirExpr> {
 
 #[cfg(test)]
 mod tests {
-    use axle_ast::Mutability;
+    use axle_common::Mutability;
     use axle_diagnostics::Span;
     use axle_hir::{
         ArithOp, FunctionId, HirArithBinary, HirAssignExpr, HirAwait, HirBlock, HirCallExpr,

@@ -28,7 +28,7 @@ pub mod numeric;
 pub mod redundancy;
 
 pub(crate) mod branch_outline;
-pub mod pipeline;
+pub mod config;
 pub(crate) mod reach;
 pub(crate) mod temp_local;
 pub(crate) mod transform;

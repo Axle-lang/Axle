@@ -127,8 +127,8 @@ The stdlib metadata is deserialised once (via
 analysis. A corrupt blob *or* a stale schema degrades to an empty table
 (logged, `stdlib_load_failed()` flag set, surfaced once to the client)
 instead of panicking the server. Disabling trivial inlining makes
-`hir_builder/pipeline/orchestrate.rs` choose `PipelineConfig::for_lsp()`
-(defined in `hir_passes/pipeline.rs`), which turns off every transform in
+`driver/orchestrate.rs` choose `PipelineConfig::for_lsp()`
+(defined in `hir_passes/config.rs`), which turns off every transform in
 `SPAN_REWRITING`, the ones that reshape the HIR. `EntryPoint::Optional` lets an in-progress
 buffer with no entry point still analyse. The LSP must see expressions as
 the user wrote them so hover, signature help, and goto-def land on real

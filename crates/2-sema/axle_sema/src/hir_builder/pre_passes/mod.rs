@@ -61,12 +61,12 @@ pub(crate) mod target_filter;
 mod use_tree;
 mod xcrate;
 
-pub(super) use field_layouts::preregister_field_layouts;
-pub(super) use inheritance_check::check_inheritance;
-pub(super) use method_tables::preregister_method_tables;
+pub(crate) use field_layouts::preregister_field_layouts;
+pub(crate) use inheritance_check::check_inheritance;
+pub(crate) use method_tables::preregister_method_tables;
 pub(super) use register_refusals::reject_reserved_fn_name;
 pub(super) use use_tree::{classify_use_bindings, SymbolImport};
-pub(super) use xcrate::collect_use_leaves;
+pub(crate) use xcrate::collect_use_leaves;
 
 use axle_ast::Program;
 use axle_diagnostics::Span;
@@ -82,7 +82,7 @@ use crate::error::SemanticError;
 /// Pass 1 — assign a `FunctionId` / `TypeId` to every declaration,
 /// pushing a placeholder `HirFunction` for each so nested-fn walks
 /// during pass 3 don't collide with an outer's reserved slot.
-pub(super) fn preregister_ids(ctx: &mut LowerCtx, ast: &Program) {
+pub(crate) fn preregister_ids(ctx: &mut LowerCtx, ast: &Program) {
     // User ids land **after** anything `synthesize_imports` already pushed: each
     // `take_*` reserves the slot at the current table length, so a user function
     // / type never reuses a slot a stdlib-synthesised extern "C" fn occupies,
@@ -132,14 +132,14 @@ fn class_decl_map(ast: &Program) -> HashMap<&str, &ClassDecl> {
 /// and param-type information. Lets forward references and recursive
 /// calls resolve against the real signature before pass 3 lowers
 /// bodies.
-pub(super) fn preregister_signatures(ctx: &mut LowerCtx, ast: &Program) {
+pub(crate) fn preregister_signatures(ctx: &mut LowerCtx, ast: &Program) {
     let mut v = preregister_signatures::SignatureVisitor;
     declaration_visitor::walk_declarations(ctx, ast, &mut v);
 }
 
 /// Pass 2.7 — resolve every class's and exception's inheritance clause before
 /// any body lowers. See [`inheritance_clause`].
-pub(super) fn preregister_inheritance(ctx: &mut LowerCtx, ast: &Program) {
+pub(crate) fn preregister_inheritance(ctx: &mut LowerCtx, ast: &Program) {
     let mut v = inheritance_clause::InheritanceClauseVisitor;
     declaration_visitor::walk_declarations(ctx, ast, &mut v);
 }
@@ -147,7 +147,7 @@ pub(super) fn preregister_inheritance(ctx: &mut LowerCtx, ast: &Program) {
 /// Pass 3 — walk each declaration and lower its body, overwriting
 /// the placeholder pushed in pass 1 via
 /// [`axle_hir::HirProgram::set_function`].
-pub(super) fn lower_declarations(ctx: &mut LowerCtx, ast: &Program) {
+pub(crate) fn lower_declarations(ctx: &mut LowerCtx, ast: &Program) {
     // Index trait declarations by name so a class's omitted-but-defaulted
     // trait method can reach the (AST-only) default body when it is grafted.
     let traits = trait_decl_map(ast);

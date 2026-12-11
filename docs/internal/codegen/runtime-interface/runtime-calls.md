@@ -282,7 +282,7 @@ declaration of its own, which the module names with a suffix: that is how two
 overloads of one stdlib method, sharing a mangled stem, stay apart, in the
 order the stdlib's own build declared them. A program's own second binding of
 one uncatalogued C symbol is refused by sema before codegen with E0778
-(`hir_builder::passes::native_symbol_collision`); the stdlib build is exempt,
+(`hir_builder::pre_passes::native_symbol_collision`); the stdlib build is exempt,
 because its overloads share a mangled stem by construction.
 
 Which of those bindings may put a parameter claim on the declaration is

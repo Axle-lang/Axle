@@ -176,7 +176,7 @@ LEXER → AST → PARSER
 
 Real entry points and structure (reconcile these names with the source; if the source diverges from the spec, that is already a finding):
 
-- `axle_sema::analyze_with_opts(&Program, AnalyzeOptions) -> Result<HirProgram, Vec<SemanticError>>` builds a `LowerCtx` then hands it to `hir_builder::pipeline::SemaPipeline`, which orchestrates: AST→HIR lowering, the blocking diagnostics `hir_checks::*` (sequenced as data by `CheckRegistry` in `pipeline/checks_run.rs`), the rewrites `hir_passes::*`, and the read-only *stamps* `hir_analyses::*`.
+- `axle_sema::analyze_with_opts(&Program, AnalyzeOptions) -> Result<HirProgram, Vec<SemanticError>>` builds a `LowerCtx` then hands it to `driver::SemaPipeline`, which orchestrates: AST→HIR lowering, the blocking diagnostics `hir_checks::*` (sequenced as data by `CheckRegistry` in `pipeline/checks_run.rs`), the rewrites `hir_passes::*`, and the read-only *stamps* `hir_analyses::*`.
 - `axle_codegen`: `compile_hir_to_binary(hir, out) -> Result<(), Vec<CodegenError>>`. Exceptions / strings / generics **are not phases**: they are `HirExprKind`/`HirStmtKind` variants dispatched in `hir_codegen/{exceptions, strings, …}.rs`.
 - **HIR-level optimisations** (in `hir_passes::*` / `sema/transforms/*`) so that **-O0 already has its optimisations**. This very point creates the risk of *miscompilation*: every HIR pass must be **semantics-preserving**.
 
@@ -258,7 +258,7 @@ Plus the same architecture instructions as block 1.
 | dev · V1/V3/V5 | `axle_codegen_kernel/{builder/callable,attr_plan,builder/abi64}`, `hir_codegen/expr/calls.rs` | yes | **returned** |
 | dev · V2 | `axle_codegen/src/labels/`, `hir_codegen/builtins/bits.rs` | yes | **returned** |
 | dev · FLAT-4+TBL-1 | `axle_hir/src/program/` → `{model,query,facts,mint}/`, `tables/intrinsics.rs` | yes | to reconfirm (tree) |
-| dev · F4 | `axle_sema/src/int_eval/`, `axle_hir_facts/src/int/` | yes | **returned — finding refuted** |
+| dev · F4 | `axle_sema_base/src/int_eval/`, `axle_hir_facts/src/int/` | yes | **returned — finding refuted** |
 | dev · FLAT-5 | `axle_codegen/src/hir_codegen/ctx/` → `ctx/cache/` | yes | **returned** |
 | dev · F1/F2/F5/F7 | `axle_sema_kernel/src/{bounds,interval/dataflow}`, `hir_builder/bounds/mod.rs`, `hir_checks/ownership/flow/walk/branches.rs` | yes | to reconfirm (tree) |
 | coherence #2 | `axle_sema_kernel` + `axle_hir_facts` | no | **returned** |
@@ -316,7 +316,7 @@ cost a line of `crates/`.
 ### Set aside, accepted
 
 By `@arch`, explicitly: `axle_sema/src/tests/` (27 flat) and
-`axle_codegen_kernel/src/tests/` (30) — tests; a grouping costs paths for a small gain in reading · `axle_sema/src/error/msg/` (22) — a homogeneous surface of **message tables**, not a mix · `axle_hir/src/{expr,ty}`, `verdict/`, `tables/` — coherent or already subdivided · `axle_codegen/src/labels/` — a **pure table**, cited model, not a flat-folder defect · `hir_builder/` — already largely subdivided, marginal gain · `TBL-2` (`HirProgram` carries its table of facts in `program/mod.rs`) — **explicitly allowlisted**, "one documented field per analysis result, no cohesion split"; splitting it would go against the constitution.
+`axle_codegen_kernel/src/tests/` (30) — tests; a grouping costs paths for a small gain in reading · `axle_sema_base/src/error/msg/` (22) — a homogeneous surface of **message tables**, not a mix · `axle_hir/src/{expr,ty}`, `verdict/`, `tables/` — coherent or already subdivided · `axle_codegen/src/labels/` — a **pure table**, cited model, not a flat-folder defect · `hir_builder/` — already largely subdivided, marginal gain · `TBL-2` (`HirProgram` carries its table of facts in `program/mod.rs`) — **explicitly allowlisted**, "one documented field per analysis result, no cohesion split"; splitting it would go against the constitution.
 
 **Two false audit findings, set aside after reading — recorded so they are not rediscovered:**
 
@@ -358,8 +358,8 @@ The defect this pass actually found — `returns_fresh.rs:89`, a climb toward a 
 | Id | Location | What it is |
 |---|---|---|
 | **ALLOWLIST** | `crates/7-dev/axle_internal_lint/src/passes/file_length.rs` | `schedule.rs` is no longer in `ORGANIC`: this point of the flag is closed. `async_lowering/segments.rs` became `segments/` (`mod.rs`, `dispatch.rs`). The list counts **twenty-three** entries (the text said sixteen). The rule stands: an entry that silences nothing is reported — **to reconfirm** by the lint, not by reading. |
-| **REF-PATHS** | `file_length.rs` (allowlist); `axle_doccheck/src/universe.rs:220,286,304` | A move **breaks these hard-coded paths**, and an allowlist entry that no longer silences anything is **reported**: every FLAT batch handles `file_length.rs` in the same commit. Verified at the source: the three paths of `universe.rs` — `hir_builder/expr/leaves/scoped_path.rs`, `hir_passes/pipeline.rs`, `axle_hir/src/{expr,stmt}/mod.rs` — are under **no** planned FLAT batch; the flag only bites if a future batch moves them. |
-| ↳ | — | **Where** `crates/7-dev/axle_doccheck/src/universe.rs:220,286,304-305`. **Proof** the paths exist: `hir_builder/expr/leaves/scoped_path.rs`, `hir_passes/pipeline.rs`, `axle_hir/src/expr/mod.rs`, `axle_hir/src/stmt/mod.rs`. **Size** 4 hard-coded paths. |
+| **REF-PATHS** | `file_length.rs` (allowlist); `axle_doccheck/src/universe.rs:220,286,304` | A move **breaks these hard-coded paths**, and an allowlist entry that no longer silences anything is **reported**: every FLAT batch handles `file_length.rs` in the same commit. Verified at the source: the three paths of `universe.rs` — `hir_builder/expr/leaves/scoped_path.rs`, `hir_passes/config.rs`, `axle_hir/src/{expr,stmt}/mod.rs` — are under **no** planned FLAT batch; the flag only bites if a future batch moves them. |
+| ↳ | — | **Where** `crates/7-dev/axle_doccheck/src/universe.rs:220,286,304-305`. **Proof** the paths exist: `hir_builder/expr/leaves/scoped_path.rs`, `hir_passes/config.rs`, `axle_hir/src/expr/mod.rs`, `axle_hir/src/stmt/mod.rs`. **Size** 4 hard-coded paths. |
 
 ---
 
@@ -440,11 +440,11 @@ P0: **eight fossil folders** in `concurrency/` (their names — `carrier`, `stac
 has a dead half.** `Diagnostic`, `Severity`,
 `DiagResult`, `ErrorCode` have **zero readers
 outside the crate** (`Span` has 545, `SourceId` 17) whereas the crate declares itself their SSOT; the real
-catalogue is `axle_sema/src/error/code.rs`. The dead-surface sweep of 30/09 did not see it **because it covered
-the six other crates** · P2: narrow the `pub` of what has a reader · P3: the **four pass tables have three homes** (`checks_schedule` under `hir_builder/pipeline/`, `transforms_schedule/` under `hir_passes/`, `schedule.rs` under `hir_analyses/`) plus a fourth for their vocabulary, `pass/`, whose name **collides** with `axle_sema_kernel::pass` · P4: **one vocabulary of subjects** for the three trees — they diverge today on the same subjects (memory = `memory`/`ownership`/`mem`, ops = `arithmetic`/`numeric`/`ops`, C boundary = `abi`/`ffi`, flow = `branch_outline`/`flow`), and two files are in the wrong place: a rewriting pass of **1432 lines** under `bounds/relational/`, and `thread_locality` under `memory/` · P8: `rmdir
+catalogue is `axle_sema_base/src/error/code.rs`. The dead-surface sweep of 30/09 did not see it **because it covered
+the six other crates** · P2: narrow the `pub` of what has a reader · P3: the **four pass tables have three homes** (`checks_schedule` under `driver/`, `transforms_schedule/` under `hir_passes/`, `schedule.rs` under `hir_analyses/`) plus a fourth for their vocabulary, `pass/`, whose name **collides** with `axle_sema_kernel::pass` · P4: **one vocabulary of subjects** for the three trees — they diverge today on the same subjects (memory = `memory`/`ownership`/`mem`, ops = `arithmetic`/`numeric`/`ops`, C boundary = `abi`/`ffi`, flow = `branch_outline`/`flow`), and two files are in the wrong place: a rewriting pass of **1432 lines** under `bounds/relational/`, and `thread_locality` under `memory/` · P8: `rmdir
 crates/0-base/axle_hir/src/naming/` (empty).
 
-**State on the tree.** P3 **open**: the three table homes persist (`hir_builder/pipeline/checks_schedule.rs`, `hir_passes/transforms_schedule/`, `hir_analyses/schedule.rs`), and `axle_sema/src/pass/` still exists. P8 **obsolete**: `crates/0-base/axle_hir/src/naming/` is not empty (`handles.rs`). P1 **partial**: three files outside `axle_diagnostics` touch `Severity` or `DiagResult`.
+**State on the tree.** P3 **open**: the three table homes persist (`driver/checks_schedule.rs`, `hir_passes/transforms_schedule/`, `hir_analyses/schedule.rs`), and `axle_sema/src/pass/` still exists. P8 **obsolete**: `crates/0-base/axle_hir/src/naming/` is not empty (`handles.rs`). P1 **partial**: three files outside `axle_diagnostics` touch `Severity` or `DiagResult`.
 
 **periphery** (plan `/tmp/reorg_periphery_arch.md` + `…_coherence.md`) — **P2.1: the stdlib inventory
 describes 108 lines out of 27 641.** `axle/` (17 413 lines, the surface) and `native/` (10 120, the shims) are in **no** inventory, and **`axle/` has no size ceiling** — thirteen modules exceed 450 lines, up to **1315**. (Correction of a premise: `native/` **is** read, by the Rust corpus of `axle_internal_lint`; the gap is `axle/`.) · P2.3, P3.5, P4.3: narrow the dead `pub` of three crates · **the mangle keys on the last route segment, not on the group** — re-filing a `.axle` moves no symbol, **renaming its stem renames them all** · P4.1: `axle_fmt/lower/` — the `//!` declares four slices, the disk splits one of them over four flat files · P1.2: `axle_tls` under `5-stdlib/` — **set aside** (see §4.4).

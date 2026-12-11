@@ -1,6 +1,6 @@
 //! The transform vocabulary — one name per HIR transform, typed.
 //!
-//! Split from [`super::pipeline`](crate::hir_passes::pipeline) because it is a
+//! Split from [`super::config`] because it is a
 //! vocabulary, not a configuration: the toggle table says what *this* run does,
 //! this says what there is to talk about. A caller naming a transform — to run
 //! without it, or to read a journal line about it — needs the second without

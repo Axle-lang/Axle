@@ -30,7 +30,7 @@
 //! bound naming the accumulator would take the folded sum as its limit; such a
 //! loop stays scalar ([`Blocker::BoundNotLoopInvariant`]).
 
-use axle_ast::Mutability;
+use axle_common::Mutability;
 use axle_hir::decision::Blocker;
 use axle_hir::{
     ArithOp, CmpOp, FpMode, HirBlock, HirCmpBinary, HirExpr, HirExprKind, HirForLoopStmt,

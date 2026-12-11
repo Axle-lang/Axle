@@ -6,12 +6,12 @@
 //! mutates both uses `&mut NamingCache`.
 //!
 //! - [`names`] — phase 1 output: top-level name → id maps. Filled
-//!   by `passes::preregister_ids`, grown by nested-function lowering,
+//!   by `pre_passes::preregister_ids`, grown by nested-function lowering,
 //!   then frozen at the end of phase 1 (read-only after `freeze()`).
 //! - [`signatures`] — phase 2 output: shape (field layout,
 //!   method tables, class-vs-struct marker) keyed by `TypeId`.
-//!   Filled by `passes::preregister_signatures` /
-//!   `passes::lower_declarations`.
+//!   Filled by `pre_passes::preregister_signatures` /
+//!   `pre_passes::lower_declarations`.
 //! - [`NamingCache`] — façade combining both, threaded through
 //!   `LowerCtx`. New code should consume the typed sub-tables
 //!   directly.

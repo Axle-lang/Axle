@@ -7,7 +7,7 @@
 //! (`annotation::read`) under the vocabulary the compilation names, which the
 //! check pass has already held them to. The two facts a module's siblings must
 //! know before it is lowered are read as one [`DeclaredBinding`] — the reading
-//! `passes::declared_bindings` hands the stdlib build — so the export and the
+//! `pre_passes::declared_bindings` hands the stdlib build — so the export and the
 //! stamp cannot read one declaration two ways.
 
 use axle_ast::Annotation;

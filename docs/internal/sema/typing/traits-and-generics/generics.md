@@ -98,7 +98,7 @@ template. `stdlib_class/instantiate/bounds.rs::verify` checks each bound with
    equipped by an **`impl` block** inside the trait, when the block answers
    every contract method.
 3. **structural conformance** — the class structurally has every method of
-   the trait (`hir_checks/traits/trait_conformance::class_satisfies_trait`,
+   the trait (`HirProgram::class_satisfies_trait`, a query in `axle_hir`,
    reusing the signature-matching used for trait conformance). A class that
    satisfies the bound *only* structurally (no `:` clause) gets its
    `trait_dispatch_rows` row grafted at the instantiation site

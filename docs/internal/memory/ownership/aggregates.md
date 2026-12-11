@@ -201,7 +201,7 @@ The struct shape is asked **before** the class shape. A struct id read as a clas
 loads the slot's first word as an object pointer — the first field's buffer — and frees it as an object.
 
 Which way the proof fails: an array the proof refuses frees its buffer and leaves the elements' storage allocated.
-That is a leak, never a second release. The shapes it refuses today are in the limits table.
+That is a leak, never a second release. The shapes it refuses are in the limits table.
 
 ### What a field store releases
 
@@ -321,13 +321,13 @@ let b = Vec3 { x: a.x, y: a.y, z: a.z };   // build a new value
 let s = share a;               // several owners: `a` moves into a `Shared<Vec3>`
 ```
 
-and one way to let a function look at it without taking it: pass it. Built today: the struct row, with `copy` as
+and one way to let a function look at it without taking it: pass it. Built: the struct row, with `copy` as
 the fourth way. An array and a class object keep the meaning they had.
 
 ### `own` on a field, an element, an array or an object
 
 `own place` cedes ownership of the value at `place` with the contract the `own` parameter already has: the source
-is consumed. Built today for a struct **binding** only; a field or an element is refused (E0795), and the gesture is
+is consumed. Built for a struct **binding** only; a field or an element is refused (E0795), and the gesture is
 not accepted on an array or an object.
 
 - **Written** where no declaration states the transfer and a named source would stay readable: a store, a `let` or
@@ -336,7 +336,7 @@ not accepted on an array or an object.
   `return`.
 - On a `string` or a `Shared<T>` it transfers without a count change; it is optional there.
 - On a scalar or a payload-free enum it is an error: there is nothing to transfer.
-- It is the **single source** of a consumption. Today two drivers recognise a store that moves
+- It is the **single source** of a consumption. Two drivers recognise a store that moves
   (`apply_store_consume` and `apply_alloc_consume`, see [`transitions.md`](transitions.md)), and which one applies
   depends on a transform's shape; an explicit node removes that dependence.
 
@@ -355,7 +355,7 @@ As for a class, the payload would not be synchronised; `synchronized` is what pr
 `S | null`, and a struct that owns a resource cannot be nullable (the tagged form carries no teardown), so its return
 shape is undecided.
 
-The sharing the compiler does build today is the class case, described in [`transitions.md`](transitions.md):
+The sharing the compiler builds is the class case, described in [`transitions.md`](transitions.md):
 `share` consumes an owned class object into a `Shared<T>` block.
 
 ## Limits / Uncabled
@@ -381,7 +381,7 @@ The sharing the compiler does build today is the class case, described in [`tran
 
 - [`../../sema/lowering/value-gestures.md`](../../sema/lowering/value-gestures.md) — how `copy` and `own` are lowered and where a missing gesture is found
 - [`../../sema/transforms/drop-insertion/elements.md`](../../sema/transforms/drop-insertion/elements.md) — the proof an array of structs is released under
-- [`keywords.md`](keywords.md) — the parameter prefixes as they behave today
-- [`transitions.md`](transitions.md) — what a store does to its source today, and `share` / `unshare`
+- [`keywords.md`](keywords.md) — the parameter prefixes as they behave
+- [`transitions.md`](transitions.md) — what a store does to its source, and `share` / `unshare`
 - [`flow-lattice.md`](flow-lattice.md) — E0501 to E0506
 - [`../../language/classes-and-structs.md`](../../language/classes-and-structs.md) — the two aggregate kinds

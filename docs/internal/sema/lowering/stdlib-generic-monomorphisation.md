@@ -52,7 +52,7 @@ breaks the build on both sides at once. A body reaching an id with **no
 portable name** — a `LambdaId` (its subprogram lives in a separate table, not
 carried) or a `GlobalId` (program-relative) — fails the build with an
 actionable message rather than leaking a stale id; no generic collection uses
-either today. Schema is `CURRENT_SCHEMA_VERSION`
+either. Schema is `CURRENT_SCHEMA_VERSION`
 (`axle_hir::stdlib_metadata::types`).
 
 ## The user-compilation side
@@ -169,13 +169,15 @@ but never clear one; a read it makes is the one thing the proof does not see.
 **`Shared<U>` elements — re-derived per instance.** A `carried_body` collection
 skips `refcount_balance`, so a `Shared<U>` element store in its carried body
 gets no `RefcountInc` (the element was an abstract `TypeParam` at the stdlib
-build). The per-instance pass
+build).
+
+The per-instance pass
 [`instantiate::element_ownership`](../../../../crates/2-sema/axle_sema/src/hir_builder/stdlib_class/instantiate/element_ownership.rs)
 restores it: after `BodySubstituter` makes the element type concrete, it
 prepends a `RefcountInc` before each backing-array store whose value is a
 parameter read (`self.data[i] = value`). The instance's synthesised destructor
-already classifies the `Shared<U>[]` backing field as `RefcountDec` and
-releases each live slot once — so the inc + the per-slot dec balance.
+already classifies the `Shared<U>[]` backing field as `RefcountDec` and releases
+each live slot once — so the inc + the per-slot dec balance.
 
 Two filters keep it sound, neither hard-coding a collection name:
 - **Per store** — only a *parameter*-valued store co-owns a fresh element. An
@@ -232,16 +234,19 @@ where `Point` has a destructor or owns a heap field) is refused by
 on the order of the declarations: an element still a reservation at the
 instantiation is recorded (`GenericsCtx::awaited_elements`) and judged by
 `bounds::settle_awaited_elements` once `lower_bodies` has lowered the crate's
-declarations. The reason is **not** the
-teardown: `synth_destructors` skips a generic *template* and synthesises a destructor
-per instance from the concrete fields, and `owned_field_cleanup` hands
-`classify` `objects: SlotOwnership::Owned` unconditionally for a `T[]` field —
-so an instance whose element is `Shared<U>` already emits a per-slot walk, which
-the emitted IR shows. What the element's life still lacks is everything around
-that teardown: the caller-side sole-ownership guarantee covers only a `string`
-(`hir_passes::memory::string_acquire` detaches nothing else), `get` hands back a slot
-the collection still owns, and `clear` resets `len` without releasing one. The
-design that lifts this is a collection-level teardown that walks `len` slots through the per-slot release, with sole ownership on `get` and `clear`.
+declarations.
+
+The reason is **not** the teardown: `synth_destructors` skips a generic
+*template* and synthesises a destructor per instance from the concrete fields,
+and `owned_field_cleanup` hands `classify` `objects: SlotOwnership::Owned`
+unconditionally for a `T[]` field — so an instance whose element is `Shared<U>`
+already emits a per-slot walk, which the emitted IR shows. What the element's
+life still lacks is everything around that teardown: the caller-side
+sole-ownership guarantee covers only a `string`
+(`hir_passes::memory::string_acquire` detaches nothing else), `get` hands back a
+slot the collection still owns, and `clear` resets `len` without releasing one.
+The design that lifts this is a collection-level teardown that walks `len` slots
+through the per-slot release, with sole ownership on `get` and `clear`.
 
 This `carried_body` limitation is **distinct** from a *user-defined*
 generic class owning a single `own` class-typed field (`class Box<T> {

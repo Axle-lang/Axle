@@ -5,7 +5,7 @@
 
 use std::collections::HashSet;
 
-use axle_ast::Mutability;
+use axle_common::Mutability;
 use axle_diagnostics::Span;
 use axle_hir::{
     ArraySize, FrameConfinement, HirAllocStrategy, HirAllocation, HirAssignExpr, HirBlock, HirExpr,

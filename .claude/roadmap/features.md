@@ -250,7 +250,7 @@ value `struct`, a minimal and opt-in scope).
 
 **Where**: `crates/1-frontend/axle_lexer` (no `operator` keyword),
 `crates/2-sema/axle_sema/src/hir_builder/expr/binary/arith.rs` (`check`, refusal of the
-non-numeric operands), `crates/2-sema/axle_sema/src/error/msg/arith.rs`
+non-numeric operands), `crates/2-sema/axle_sema_base/src/error/msg/arith.rs`
 (`arithmetic_non_numeric`).
 **Docs**: no page of `docs/internal/` treats the subject (neither refusal nor plan).
 **Repro**: two values of a user class `a + b` → `arithmetic_non_numeric`
@@ -265,7 +265,7 @@ ambiguity); closing `§5.12` is the prerequisite, whatever the form retained.
 ### §78. A payload enum cannot carry another one 🔴
 
 `enum_payload_unsupported` is an **E0001**
-(`crates/2-sema/axle_sema/src/error/msg/flow.rs`): « a scalar, a payload-free
+(`crates/2-sema/axle_sema_base/src/error/msg/flow.rs`): « a scalar, a payload-free
 `enum`, `string`, owning object, `Shared`/`Weak` reference, or dynamic array
 payload is supported … a tuple, vector, or payload-bearing `enum` is not ».
 
@@ -278,7 +278,7 @@ better (a dedicated code that names the inline sizing and the workaround
 diagnostic).
 
 **Where**: `crates/2-sema/axle_sema/src/hir_checks/types/enum_payload.rs` (refusal),
-`crates/2-sema/axle_sema/src/error/msg/flow.rs` (`enum_payload_unsupported`, E0001),
+`crates/2-sema/axle_sema_base/src/error/msg/flow.rs` (`enum_payload_unsupported`, E0001),
 `crates/3-codegen/axle_codegen/src/hir_codegen/types/decl_types.rs` (`enum_body`,
 inline union sized to the largest variant).
 **Docs**: `docs/internal/codegen/types/type-mapping.md` («Enum representation»),
@@ -335,7 +335,7 @@ external with a mangled name per class.
 in a model built on the single owner. This is said in the docs at the same
 place as the feature.
 
-**Where**: `crates/2-sema/axle_sema/src/hir_builder/passes/class_statics.rs`
+**Where**: `crates/2-sema/axle_sema/src/hir_builder/pre_passes/class_statics.rs`
 (registration), `crates/3-codegen/axle_codegen/src/hir_codegen/expr/leaves/globals.rs`
 (materialisation), `crates/2-sema/axle_sema/src/hir_passes/loops/licm/invariance.rs`
 (`ExternalCheck`, `_ => {}` arm line 289), `crates/0-base/axle_hir/src/program/model/type_def.rs`
@@ -692,9 +692,9 @@ default, aligned on E0760.
 
 **Where**: `crates/0-base/axle_ast/src/declaration/function.rs` (`Parameter`, without a
 default field), `crates/1-frontend/axle_parser/src/` (reading of parameters),
-`crates/2-sema/axle_sema/src/error/msg/oop.rs` (`struct_field_default_not_constant`,
+`crates/2-sema/axle_sema_base/src/error/msg/oop.rs` (`struct_field_default_not_constant`,
 E0760, to be reused), named arguments E0745 in
-`crates/2-sema/axle_sema/src/error/msg/access.rs`.
+`crates/2-sema/axle_sema_base/src/error/msg/access.rs`.
 **Docs**: `docs/internal/language/` (functions and parameters); `docs/internal/errors/codes/` (E0745, E0760).
 **Repro**: `fn f(x : i32, scale : f64 = 1.0)` — the parameter has no default value in
 the AST (verified finding: `Parameter` has only `name`, `param_type`, `ownership`,
@@ -801,7 +801,7 @@ primitive, `String` boxing, `own`/`shared` trait-typed fields parse-only —
    on type Rect`) at the arm. The same order also hides the block's methods from
    any function declared above the trait. Kind checks and the content checks of
    `hir_checks::impl_target_shape` do not depend on the order.
-   - **Where**: `crates/2-sema/axle_sema/src/hir_builder/passes/lower_decls.rs` (`on_trait`), `crates/2-sema/axle_sema/src/hir_builder/type_def/trait_impl.rs`.
+   - **Where**: `crates/2-sema/axle_sema/src/hir_builder/pre_passes/lower_decls.rs` (`on_trait`), `crates/2-sema/axle_sema/src/hir_builder/type_def/trait_impl.rs`.
    - **Docs**: `docs/internal/sema/typing/traits-and-generics/traits.md`.
    - **What blocks**: type definitions and bodies are read in the same pass; the definitions must be laid down separately from the lowering of the bodies so that blocks see all their targets.
    - **Guard**: a `compile_pass` where the target is declared under the trait and an arm reads a field.
@@ -865,13 +865,13 @@ A program that wants to check a size or an offset does so at runtime.
 
 **What blocks**: nothing structural, and that is what makes the entry
 interesting. The substrate already exists — `SizeOf` and `OffsetOf` are AST nodes
-(`crates/0-base/axle_ast/src/expression/mod.rs`) and `axle_sema::int_eval`
+(`crates/0-base/axle_ast/src/expression/mod.rs`) and `axle_sema_base::int_eval`
 already evaluates integers under an overflow policy. What remains to choose is the
 **const-evaluable scope**: the same question that `§31` poses on `int_eval`, and
 the two are answered together or one contradicts the other.
 
 **Where**: `crates/0-base/axle_ast/src/expression/mod.rs` (`SizeOf`, `OffsetOf`),
-`crates/2-sema/axle_sema/src/int_eval` (integer evaluation).
+`crates/2-sema/axle_sema_base/src/int_eval` (integer evaluation).
 **Docs**: `docs/internal/sema/` (no dedicated page on compile-time assertions).
 **Repro**: no `static_assert` form exists; a program that wants
 `sizeof(T) == 8` only learns it at runtime.
@@ -1078,7 +1078,7 @@ the stdlib for legitimate-but-loose call sites before refining
 the rules. Closing this means either accepting the looseness as
 permanent or doing a stdlib-wide migration to typed widths.
 
-- **Where**: `crates/2-sema/axle_sema/src/assignability/mod.rs` (`AssignContext`, rules of `rules.rs`), `crates/5-stdlib/axle_stdlib/axle/ffi/libc/` (FFI signatures).
+- **Where**: `crates/2-sema/axle_sema_base/src/assignability/mod.rs` (`AssignContext`, rules of `rules.rs`), `crates/5-stdlib/axle_stdlib/axle/ffi/libc/` (FFI signatures).
 - **Docs**: `docs/internal/sema/typing/` (assignability).
 - **What blocks**: a design decision (tolerate or tighten); tightening breaks the FFI signatures that pass `i64` for `i32`.
 - **Guard**: a `compile_fail` for `i64 → i32` in `Return` once the decision is taken; the test `int_to_float_accepted_in_loose_contexts` holds the opposite path.
@@ -1310,7 +1310,7 @@ default parameters (§253) and automatic module discovery (§254).
 
 **Where**: `crates/1-frontend/axle_lexer/src/keywords.rs` (`using` absent from the list;
 `defer` and `catch` present), `crates/1-frontend/axle_parser/src/` (`match` patterns,
-`!` types, `new`), `crates/2-sema/axle_sema/src/error/msg/` (E0001, E0511).
+`!` types, `new`), `crates/2-sema/axle_sema_base/src/error/msg/` (E0001, E0511).
 **Docs**: `docs/internal/language/` (surface: `match`, exceptions, types);
 `docs/internal/errors/codes/` (E0001, E0511).
 **What blocks**: each proposal is a grammar or resolution decision; none has a shared
@@ -1434,8 +1434,8 @@ The two critical findings each have an entry already carrying the representation
 a stdlib test that refuses the same error condition traversing two channels.
 
 **Where**: `crates/1-frontend/axle_parser/src/` (I-10, I-11, I-12, I-13, I-16,
-I-18), `crates/2-sema/axle_sema/src/error/` (I-01, I-02, I-25),
-`crates/2-sema/axle_sema/src/hir_builder/passes/use_tree.rs` (I-24),
+I-18), `crates/2-sema/axle_sema_base/src/error/` (I-01, I-02, I-25),
+`crates/2-sema/axle_sema/src/hir_builder/pre_passes/use_tree.rs` (I-24),
 `crates/5-stdlib/axle_stdlib/axle/collections/` (I-17),
 `docs/public/language/tour.md` and the nine pages it expands on (half of the phase 0
 remediations are documentation).
@@ -1929,7 +1929,7 @@ dummy value).
 
 **Where**: `crates/5-stdlib/axle_stdlib/axle/lang/` (the `Exception` hierarchy, without a
 `cause` field), `crates/5-stdlib/axle_stdlib/axle/ffi/panic.axle` (`panicMsg`, declared
-`: void`), `crates/2-sema/axle_sema/src/error/msg/` (the messages of `throws` / `catch`, to be
+`: void`), `crates/2-sema/axle_sema_base/src/error/msg/` (the messages of `throws` / `catch`, to be
 extended for the rule "catch without passing e").
 **Docs**: `docs/internal/language/exceptions.md` and
 `docs/internal/errors/failure-transport.md` (the failure model);
@@ -2639,7 +2639,7 @@ generics). What is missing is stdlib, performance and proof:
   `total_bits ∈ {64,128,256,512}`, so `i8x2` passes one and not the other, and
   `i64x64` the reverse. The two also split the name differently
   (`split_once('x')` against `rsplit_once('x')`).
-- **Where (section 20)**: `crates/2-sema/axle_sema/src/hir_builder/passes/global_const_literals.rs` (`fold_int_literal`, the fallback for an integer literal), `crates/3-codegen/axle_codegen_kernel/src/builder/flags.rs` (`IntWrapFlags`, `nuw`), `crates/5-stdlib/axle_stdlib/axle/numeric/math.axle` (`i32Max` etc.), `crates/5-stdlib/axle_stdlib/axle/text/boxing.axle` (signed formatting), `crates/1-frontend/axle_parser/src/types.rs` (`parse_simd_sugar`), `crates/2-sema/axle_sema/src/hir_builder/types/names.rs` (`parse_simd_vec_name`).
+- **Where (section 20)**: `crates/2-sema/axle_sema/src/hir_builder/pre_passes/global_const_literals.rs` (`fold_int_literal`, the fallback for an integer literal), `crates/3-codegen/axle_codegen_kernel/src/builder/flags.rs` (`IntWrapFlags`, `nuw`), `crates/5-stdlib/axle_stdlib/axle/numeric/math.axle` (`i32Max` etc.), `crates/5-stdlib/axle_stdlib/axle/text/boxing.axle` (signed formatting), `crates/1-frontend/axle_parser/src/types.rs` (`parse_simd_sugar`), `crates/2-sema/axle_sema/src/hir_builder/types/names.rs` (`parse_simd_vec_name`).
 - **Docs**: `docs/internal/stdlib/numeric.md`, `docs/internal/stdlib/text.md`, `docs/internal/simd/`.
 - **What blocks**: the `.axle` surface for unsigned values (parse, format, constants); unsigned file-level `const` (`fold_int_literal`, the fallback for an integer literal in `global_const_literals.rs`, to be reread for unsigned widths); `nuw` with no production consumer (the only site passes `NSW`); divergence of the two SIMD validators.
 - **Guard**: the `compile_pass` of unsigned constants at the bounds proposed above; a `compile_fail` for `const X : u8 = 256;`; a coherence test of the two SIMD validators on `i8x2` and `i64x64`.
@@ -3249,7 +3249,7 @@ Across two **crates**, the same name is accepted and the two traits stay distinc
 
 **What to decide**: a namespace per module (the `use` path already qualifies the symbol), or a namespace per crate, accepted — and in that case written in `docs/public/language/` and in the E0003 message, which does not say that the other declaration lives in another module.
 **Where**: `crates/2-sema/axle_sema/src/hir_builder/tables/names.rs` (`types_by_name` per crate,
-`lookup_type`), `crates/2-sema/axle_sema/src/error/msg/name.rs` (`duplicate_declaration`).
+`lookup_type`), `crates/2-sema/axle_sema_base/src/error/msg/name.rs` (`duplicate_declaration`).
 **Docs**: `docs/public/getting-started/projects.md`.
 **Guard**: a multi-module `compile_pass` with two same-named types if the namespace becomes per module; a
 `compile_fail` E0003 naming the two modules otherwise.
@@ -3287,7 +3287,7 @@ Open follow-ups (none blocking):
 > Ownership note: the resolution gaps — qualified cross-crate type without
 > `use`, unknown crate alias, stdlib `use` aliases global to the workspace — are **sema** work (`axle_sema::types::resolve_named` / the `base`/`local` split of the `IdTable`), not `axle_project`. The only item on the `axle_project` side is the heavy one: the `git`/registry sources of `Dependency` (a fetcher + a SemVer resolver, not a bounded patch).
 
-- **Where**: `crates/6-tools/axle_project/src/manifest.rs` (`enum Dependency`, path only); `crates/2-sema/axle_sema/src/hir_builder/passes/xcrate.rs` (`register_xcrate_use`); `crates/2-sema/axle_sema/src/hir_builder/ctx/crate_ctx.rs` (dependency alias); `crates/6-tools/axle_project/` for the LSP model (`unit` / `model::build_unit`).
+- **Where**: `crates/6-tools/axle_project/src/manifest.rs` (`enum Dependency`, path only); `crates/2-sema/axle_sema/src/hir_builder/pre_passes/xcrate.rs` (`register_xcrate_use`); `crates/2-sema/axle_sema/src/hir_builder/ctx/crate_ctx.rs` (dependency alias); `crates/6-tools/axle_project/` for the LSP model (`unit` / `model::build_unit`).
 - **Docs**: `docs/public/toolchain/manifest.md` (`[dependencies]`), `docs/internal/lsp/` (multi-file project), `docs/internal/overview/`.
 - **What blocks**: (1) cross-crate LSP: `keep_cross_crate=false` in `build_unit`; the workspace graph and `ExportTable` are needed; (2) qualified type `dep::Type`: `AxleType::Named` carries only a `name: String` (`axle_parser/src/types.rs`), so `resolve_named` never receives a path; (3) unknown crate alias: no dedicated diagnostic, a code to mint (`E0026` taken over); (4) `use std::…` aliases global to the workspace; (5) git/registry sources: fetcher + SemVer resolver.
 - **Guard**: (1) LSP hover/completion test crossing a crate boundary; (2) `compile_pass` of a `dep::Type` in type position; (3) `compile_fail` on `use foo::x;` with `foo` unknown; (4) two-crate fixture with different aliases.
@@ -3625,7 +3625,7 @@ REPRO: `fn f() : i32 { const k : i32 = 3; return k; }` is refused: the refusal `
 
 **Guard**: a `compile_pass` sample with a local `const` folded at compile time (an `i32` used as an array length), and the current refusal kept as a `compile_fail` for a non-constant initialiser.
 
-**Where**: `crates/1-frontend/axle_parser/src/statements/mod.rs`, `crates/2-sema/axle_sema/src/hir_builder/stmt/var_decl.rs` (the binding), const folding in `hir_builder/passes/`.
+**Where**: `crates/1-frontend/axle_parser/src/statements/mod.rs`, `crates/2-sema/axle_sema/src/hir_builder/stmt/var_decl.rs` (the binding), const folding in `hir_builder/pre_passes/`.
 
 **Size**: S
 
@@ -3633,11 +3633,11 @@ REPRO: `fn f() : i32 { const k : i32 = 3; return k; }` is refused: the refusal `
 
 ### §914 — Parser scoria: nested type declarations (E0705), or-pattern bindings (E0001), `>>>=` lexed 🟢
 
-REPRO (three items, grouped; each is a separate fix): (a) a `class` or `struct` declared inside a function or class body is refused with E0705 (`crates/2-sema/axle_sema/src/error/msg/unsupported.rs:96,103`); (b) `Some(x) | None` is refused with E0001 (`or_pattern_binding`, `crates/2-sema/axle_sema/src/error/msg/flow.rs:284`) even though a Rust-style rule ("every branch binds the same names and types") would accept it; (c) `>>>=` still lexes as a compound token (`crates/1-frontend/axle_lexer/src/token.rs:282`), which the review asks to refuse with a hint. None is in the ledger (grep `E0705`, `or-pattern`, `>>>=` in `.claude/roadmap/`: no hit).
+REPRO (three items, grouped; each is a separate fix): (a) a `class` or `struct` declared inside a function or class body is refused with E0705 (`crates/2-sema/axle_sema_base/src/error/msg/unsupported.rs:96,103`); (b) `Some(x) | None` is refused with E0001 (`or_pattern_binding`, `crates/2-sema/axle_sema_base/src/error/msg/flow.rs:284`) even though a Rust-style rule ("every branch binds the same names and types") would accept it; (c) `>>>=` still lexes as a compound token (`crates/1-frontend/axle_lexer/src/token.rs:282`), which the review asks to refuse with a hint. None is in the ledger (grep `E0705`, `or-pattern`, `>>>=` in `.claude/roadmap/`: no hit).
 
 **Guard**: per item, a `compile_pass` (nested class in a function body; or-pattern with the same bindings) or a `compile_fail` with the hint (`>>>=`), each red before its fix.
 
-**Where**: (a) `crates/2-sema/axle_sema/src/hir_builder/`, the type-declaration lowering; (b) `crates/2-sema/axle_sema/src/error/msg/flow.rs:284` (the refusal site; the binding check that raises it is to be located with findery); (c) `crates/1-frontend/axle_lexer/src/token.rs`.
+**Where**: (a) `crates/2-sema/axle_sema/src/hir_builder/`, the type-declaration lowering; (b) `crates/2-sema/axle_sema_base/src/error/msg/flow.rs:284` (the refusal site; the binding check that raises it is to be located with findery); (c) `crates/1-frontend/axle_lexer/src/token.rs`.
 
 **Size**: M (a and b), S (c)
 
@@ -3926,7 +3926,7 @@ MINIMAL REPRO: `match c { SPACE => 1 }` (E0001, non-exhaustive); `enum E { P(S) 
 MISSING FACT: the code allocation for each cause (the catalogue of `E0xxx` codes), and the migration of the messages.
 
 **Guard**: a `compile_fail` sample per cause, each pinning its own code.
-**Where**: `crates/2-sema/axle_sema/src/error/` (the code catalogue) and the sites that raise `E0001` for these causes.
+**Where**: `crates/2-sema/axle_sema_base/src/error/` (the code catalogue) and the sites that raise `E0001` for these causes.
 **Size**: M
 **Source**: `.claude/audit/reviews/axle-api-incoherences-2026-11.md` (API-35)
 

@@ -45,7 +45,7 @@ Exceptions, strings, and generics are **not** separate phases — they are HIR v
 
 ## The layered workspace
 
-Twenty-seven crates are filed in five layers. A `[dependencies]` edge never reaches a **higher** layer than its own crate: L4 → L3 → L2 → L1 → L0, and a crate may also depend on a crate of its own layer (`axle_parser` on `axle_lexer`, `axle_fmt` on `axle_project`). Climbing is a CI failure (`tools/watchdogs/check_layers.sh`).
+Twenty-eight crates are filed in five layers. A `[dependencies]` edge never reaches a **higher** layer than its own crate: L4 → L3 → L2 → L1 → L0, and a crate may also depend on a crate of its own layer (`axle_parser` on `axle_lexer`, `axle_fmt` on `axle_project`). Climbing is a CI failure (`tools/watchdogs/check_layers.sh`).
 
 Two edges climb by declaration: `axle_sema_kernel` and `axle_codegen_kernel` (L0) read the mechanism half of `axle_common` (L1). `axle_hir` (L1) depends on `axle_sema_kernel` (L0): that edge descends, though it reads as sideways in the directory tree because the kernel is filed under `crates/2-sema/`. `[dev-dependencies]` are outside the rule: a test edge is not a layering edge, so `axle_sema`'s tests may pull in `axle_stdlib` (L3). The rules and the exceptions are in [`crate-layout.md`](docs/internal/overview/crate-layout.md).
 
@@ -59,7 +59,7 @@ L3  BACK-END      axle_codegen · axle_runtime · axle_reactor · axle_stdlib
      │            HIR → LLVM IR → binary; the C-ABI runtime and the two archives
      │            it reaches by symbol; the stdlib; the formatter
      ▼
-L2  FRONT-END     axle_lexer · axle_parser · axle_hir_facts · axle_sema
+L2  FRONT-END     axle_lexer · axle_parser · axle_hir_facts · axle_sema_base · axle_sema
      │            tokenize → AST → HIR + analysis walkers (side-effect free)
      ▼
 L1  DATA / CORE   axle_common · axle_diagnostics · axle_ast · axle_hir
@@ -81,6 +81,7 @@ L0  KERNEL        axle_sema_kernel · axle_codegen_kernel
 | **L2** front-end | [`axle_lexer`](crates/1-frontend/axle_lexer/) | Source bytes → tokens (`logos`) |
 | | [`axle_parser`](crates/1-frontend/axle_parser/) | Tokens → AST |
 | | [`axle_hir_facts`](crates/2-sema/axle_hir_facts/) | The derivations several sema pass families read and none owns — call graph, HIR→CFG descent, place classifiers, ownership tables, integer transfers |
+| | [`axle_sema_base`](crates/2-sema/axle_sema_base/) | What the lowering and the passes over the HIR both read — the diagnostic type and its codes, assignability, the literal-integer evaluator |
 | | [`axle_sema`](crates/2-sema/axle_sema/) | AST → HIR + ownership / exception / type / escape analysis |
 | **L3** back-end | [`axle_project`](crates/6-tools/axle_project/) | `axle.toml` + import-graph resolution, shared by CLI & LSP |
 | | [`axle_fmt`](crates/6-tools/axle_fmt/) | Source formatter (tokenize + parse → Doc → text) |

@@ -7,7 +7,7 @@
 //! layout under the class's own fields. The two meet at one call each, and
 //! neither reads the other's intermediate state.
 //!
-//! Entry invariant: `passes::preregister_field_layouts` has recorded every
+//! Entry invariant: `pre_passes::preregister_field_layouts` has recorded every
 //! user class's layout in base-first order, so a base's layout is present here
 //! whatever the source declaration order. Exit: a resolved
 //! [`InheritanceClause`], and a field list in base-first offset order.
@@ -28,7 +28,7 @@ use crate::hir_builder::types::resolve_type;
 /// so a derived-class instance can read/write inherited fields (e.g.
 /// `self.message` on a subclass of `Exception`). The base's layout is
 /// itself already composed with *its* base, so the chain is covered
-/// transitively — and `passes::preregister_field_layouts` records every
+/// transitively — and `pre_passes::preregister_field_layouts` records every
 /// user class's layout in base-first order before any body lowers, so
 /// the base layout is present here regardless of source declaration
 /// order.
@@ -80,7 +80,7 @@ pub(in crate::hir_builder) fn lower_class_inheritance(
     // The base is the one `extends` names. The `extends Exception` (E0001) and
     // cycle (E0032) rejections need the complete base chain (a
     // forward-referenced base is still a placeholder here in pass 3), so they
-    // live in `passes::check_inheritance`, order-independent.
+    // live in `pre_passes::check_inheritance`, order-independent.
     let base = decl
         .base
         .and_then(|base_ty| resolve_inherited_type(ctx, base_ty, span));
@@ -106,7 +106,7 @@ pub(in crate::hir_builder) fn lower_class_inheritance(
     InheritanceClause { base, traits }
 }
 
-/// The clause `passes::preregister_inheritance` resolved for `class_id`, or a
+/// The clause `pre_passes::preregister_inheritance` resolved for `class_id`, or a
 /// resolution here when that pass did not reach the declaration.
 ///
 /// Taken rather than read: the entry exists to be consumed by the one lowering

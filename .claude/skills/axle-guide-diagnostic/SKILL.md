@@ -17,7 +17,7 @@ the `compile_fail` sample, and the catalogue entry.
 - @docs/internal/errors/codes/ — the seven families: `types-and-members.md`, `ownership-and-bounds.md`, `concurrency.md`, `closures-and-arrays.md`, `simd.md`, `internal-and-codegen.md`, `unimplemented.md`. Read the family the new code joins, not just the catalogue row.
 - @.claude/rules/CONVENTIONS.md §6 — CONV-020…024: a typed per-phase error enum, no `unwrap`, no `panic!`, no `Span::dummy()`, and what an `.expect("…")` is allowed to say.
 
-The enum in `crates/2-sema/axle_sema/src/error/code.rs` is authoritative, and
+The enum in `crates/2-sema/axle_sema_base/src/error/code.rs` is authoritative, and
 `error_code_wire!`'s exhaustive `match` is what makes the wire spelling and the
 enum unable to drift. A number is **reserved** when the slot exists and no
 factory mints it, **retired** when it deliberately never will be — neither is a

@@ -100,8 +100,7 @@ pub(super) fn promote_arena_allocations(program: &mut HirProgram, facts: &Owners
 mod tests {
     use std::collections::HashSet;
 
-    use axle_ast::Mutability;
-    use axle_common::OwnershipKind;
+    use axle_common::{Mutability, OwnershipKind};
     use axle_diagnostics::Span;
     use axle_hir::decision::{recorder, Blocker, Decision, Outcome, Subject};
     use axle_hir::{

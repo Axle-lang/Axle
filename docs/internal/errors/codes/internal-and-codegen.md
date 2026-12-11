@@ -24,8 +24,8 @@ earlier pass skips its work ──▶ a later pass reads the missing fact
              (or, for the stdlib family: "rebuild the stdlib")
 ```
 
-These are *not* user-programming errors. The factories live in the sema crate,
-`crates/2-sema/axle_sema/src/error/msg/internal.rs`:
+These are *not* user-programming errors. The factories live in `axle_sema_base`,
+`crates/2-sema/axle_sema_base/src/error/msg/internal.rs`:
 
 | Factory | Surfaced when |
 |---|---|

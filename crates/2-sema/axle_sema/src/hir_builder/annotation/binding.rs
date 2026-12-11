@@ -4,7 +4,7 @@
 //! Two readers need exactly these two facts from one declaration — lowering,
 //! which stamps them on the `HirFunction` (`function::declared`), and the
 //! stdlib build's prediscovery, which exports them to sibling modules before
-//! any module is lowered (`passes::declared_bindings`). Both take them from
+//! any module is lowered (`pre_passes::declared_bindings`). Both take them from
 //! [`DeclaredBinding::from_resolved`], so the export and the stamp cannot read
 //! one declaration two ways.
 

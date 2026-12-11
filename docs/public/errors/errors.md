@@ -203,7 +203,7 @@ The catalogue is organised by concern, not by phase:
 | `W01xx`         | *(reserved)* warning channel — the compiler emits no warnings                      |
 
 The authoritative list is the `ErrorCode` enum in
-`crates/2-sema/axle_sema/src/error/code.rs`: every code the
+`crates/2-sema/axle_sema_base/src/error/code.rs`: every code the
 compiler can emit is one of its variants, and the reserved slots
 are documented there beside the variants they hold.
 

@@ -14,7 +14,7 @@
 //! `build_n_vec` and `fresh_local` are `pub(super)` for the sibling `reduce`
 //! module; `try_build_fma` and the two loop emitters stay private to this file.
 
-use axle_ast::Mutability;
+use axle_common::Mutability;
 use axle_diagnostics::Span;
 use axle_hir::{
     ArithOp, CmpOp, FpMode, HirArithBinary, HirBlock, HirCmpBinary, HirExpr, HirExprKind,

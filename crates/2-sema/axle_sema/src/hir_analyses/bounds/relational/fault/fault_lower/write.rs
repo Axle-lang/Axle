@@ -405,7 +405,7 @@ mod tests {
         ScalarSignedness, Stamped,
     };
 
-    use axle_ast::Mutability;
+    use axle_common::Mutability;
     use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_lvalue, HirVisit};
     use axle_hir::{
         BitOp, CastKind, CmpOp, HirAssignExpr, HirBitBinary, HirCallExpr, HirCallTarget,

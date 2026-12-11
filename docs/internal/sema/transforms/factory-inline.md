@@ -73,7 +73,7 @@ the tier rules reject.
 - The row declares `SemaFact::DropPlan` as a fact it may clear, like the other
   pre-check rows that move where a binding's storage lives (`ctor_inline`,
   `escape_analyse`, `escape_promote`).
-- It is disabled on the LSP path (`SPAN_REWRITING` in `hir_passes/pipeline.rs`):
+- It is disabled on the LSP path (`SPAN_REWRITING` in `hir_passes/config.rs`):
   hover on the call would otherwise find a `new T(...)` the user never wrote at
   that position.
 

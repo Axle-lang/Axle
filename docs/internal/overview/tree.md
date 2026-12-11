@@ -472,7 +472,7 @@ src/
       mod.rs                                 323
       ops.rs                                  45
       stmt.rs                                412
-  program/                                  8537  (60 files)
+  program/                                  8715  (61 files)
     analyses_run.rs                          141
     doors.rs                                 200
     error_mask.rs                            205
@@ -480,7 +480,7 @@ src/
     fingerprint.rs                           448
     hir_program.rs                           436
     invariants.rs                            240
-    mod.rs                                    75
+    mod.rs                                    76
     facts/                                   325  (6 files)
       class_facts.rs                         122
       class_invariant.rs                      54
@@ -522,7 +522,7 @@ src/
       type_def_accessors.rs                  215
       upsert.rs                               88
       value_type.rs                          396
-    query/                                  1636  (14 files)
+    query/                                  1813  (15 files)
       accessor.rs                             77
       binding_queries.rs                     116
       call_resolve.rs                        230
@@ -530,11 +530,12 @@ src/
       function_scan.rs                        40
       hierarchy.rs                           155
       launch_storage.rs                       30
-      mod.rs                                  20
+      mod.rs                                  21
       native_result.rs                        62
       queries.rs                             413
       spelled_names.rs                        31
       trait_call_arms.rs                      94
+      trait_conformance.rs                   176
       trait_queries.rs                       112
       trait_slot.rs                          112
   query/                                    3224  (28 files)

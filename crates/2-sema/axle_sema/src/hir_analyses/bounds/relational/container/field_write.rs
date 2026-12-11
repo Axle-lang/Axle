@@ -132,7 +132,7 @@ impl<F: FnMut(SelfFieldWrite<'_>)> HirVisit for SelfFieldWrites<'_, F> {
 
 #[cfg(test)]
 mod tests {
-    use axle_ast::Mutability;
+    use axle_common::Mutability;
     use axle_diagnostics::Span;
     use axle_hir::{
         AccessBytes, ArithOp, BoundsCheckPolicy, ClassFacts, CompoundOp, HirAssignExpr, HirBlock,

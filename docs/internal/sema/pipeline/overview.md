@@ -20,7 +20,7 @@ the blocking-check table.
 `hir_builder/api.rs`), which delegates to
 `SemaPipeline::new(ast, ctx, profiler).run()`.
 
-| File under `hir_builder/pipeline/` | Holds |
+| File under `driver/` | Holds |
 |---|---|
 | `orchestrate.rs` | the driver: lower, freeze, gate |
 | `front.rs` | the per-crate front half: stdlib synthesis, name registration, body lowering |
@@ -40,9 +40,9 @@ crates sharing one id-space.
 `vet_and_select` (in `hir_builder/api.rs`) runs over the unfiltered AST, in two
 steps:
 
-1. `passes::annotation_check::check` holds every `@<name>` to its spec through
+1. `pre_passes::annotation_check::check` holds every `@<name>` to its spec through
    the kernel's annotation engine.
-2. `passes::target_filter::apply` drops what `@target` excludes.
+2. `pre_passes::target_filter::apply` drops what `@target` excludes.
 
 The check runs first because a misspelled annotation is wrong on every target.
 
@@ -200,7 +200,7 @@ over every `compile_pass` sample:
 │    synthesize_imports        (per crate, `use` graph)      │
 │    synthesize_user_class_bases                             │
 ├────────────────────────────────────────────────────────────┤
-│ 1. Pre-passes (hir_builder/passes/), per crate             │
+│ 1. Pre-passes (hir_builder/pre_passes/), per crate             │
 │    preregister_ids          — reserve TypeId / FunctionId  │
 │    preregister_signatures   — fn signatures, no bodies     │
 │    preregister_field_layouts— flattened base-first field   │
@@ -255,7 +255,7 @@ over every `compile_pass` sample:
 │    → materialize_temps (hoist owned-str temps)             │
 ├────────────────────────────────────────────────────────────┤
 │ 3. Blocking checks + interleaved transforms                │
-│    (hir_builder/pipeline/checks_schedule.rs — 42 table     │
+│    (driver/checks_schedule.rs — 42 table     │
 │     rows: 30 read-only checks, 11 mutating transforms and  │
 │     one closing stamp, run in declared order by the kernel │
 │     Pipeline)                                              │
@@ -562,7 +562,7 @@ hover wants source-shaped HIR, and the LSP never emits code.
 ## The blocking-check schedule
 
 The blocking sequence is declared as data in
-`hir_builder/pipeline/checks_schedule.rs`: forty-two table rows, executed in
+`driver/checks_schedule.rs`: forty-two table rows, executed in
 **declared row order** by `axle_sema_kernel::pass::Pipeline`.
 
 | Kind | Count | Rows |

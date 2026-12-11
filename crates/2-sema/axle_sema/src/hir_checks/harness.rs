@@ -4,7 +4,7 @@
 //! functions, thread the `Vec<SemanticError>` sink — and re-declares it.
 //! [`for_each_user_function`] owns that loop so a check declares only its
 //! per-function work; the ordering / scheduling stays in
-//! [`super::super::hir_builder::pipeline::checks_schedule`].
+//! [`super::super::driver::checks_schedule`].
 
 use axle_hir::{HirFunction, HirProgram};
 

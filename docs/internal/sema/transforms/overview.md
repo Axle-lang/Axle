@@ -26,7 +26,7 @@ schedule table run by `axle_sema_kernel::pass::Pipeline`:
 - each row's gate is a field of `TransformsToggle`, and presets are built by
   [`PipelineConfig`](../pipeline/config.md).
 
-A test-only `run` (`hir_passes/pipeline.rs`, `#[cfg(test)]`) runs both halves in
+A test-only `run` (`hir_passes/config.rs`, `#[cfg(test)]`) runs both halves in
 one call, for fixtures with no checks to interleave.
 
 Module paths in the tables below are relative to
@@ -44,7 +44,7 @@ by `Optimise` toggles, so the `-O0` floor skips them; what lets them sit
 upstream of a verifier is that skipping them moves no diagnostic, which
 `axle_sema/tests/transform_independence.rs` holds. `param_passing`, `for_of_range_end`, `retention`, `result_alias`,
 `factory_inline`, `ctor_inline`, `escape_analyse` and `escape_promote` are `Lower` in both senses
-and stay on at the floor. The LSP preset (`for_lsp` in `hir_passes/pipeline.rs`), which keeps user expressions
+and stay on at the floor. The LSP preset (`for_lsp` in `hir_passes/config.rs`), which keeps user expressions
 intact for the span index, also switches off `inline_trivial`, `ctor_inline`,
 `factory_inline`, `dce`, `peephole` and `strength_reduce`, among others (the
 list is in [`../pipeline/config.md`](../pipeline/config.md)).
@@ -111,7 +111,7 @@ See [`escape-promote.md`](escape-promote.md).
 ## Interleaved with safety walkers
 
 These are rows of the blocking-check schedule
-(`hir_builder/pipeline/checks_schedule.rs`), not of the transform tables. They
+(`driver/checks_schedule.rs`), not of the transform tables. They
 are not `TransformsToggle` fields, so they run at every level and no caller
 can disable one. Two are gated on the build: `shared_trait_call` and
 `shared_trait_destroy` are skipped for the stdlib module.
@@ -325,7 +325,7 @@ annotation runs after the post-inline rows.
 ## Transforms that are not in either schedule
 
 Some steps still run as statements of `SemaPipeline`
-(`hir_builder/pipeline/clean_program.rs`), outside every table. The allowlist of
+(`driver/clean_program.rs`), outside every table. The allowlist of
 `tools/watchdogs/check_pass_is_scheduled.sh` is the list, one reason per line.
 
 One of them, `string_array_release::run`, runs after the checks and
@@ -361,4 +361,4 @@ each declare the row they follow in `requires`; the first two depend on no row:
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| `string_array_release::run` | Runs outside both schedules, where no observer sits, so the decision journal does not report it | `run_owned_string_elems` in `hir_builder/pipeline/clean_program.rs` |
+| `string_array_release::run` | Runs outside both schedules, where no observer sits, so the decision journal does not report it | `run_owned_string_elems` in `driver/clean_program.rs` |

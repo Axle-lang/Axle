@@ -104,7 +104,7 @@ impl HirVisit for NonNegSeeds {
 
 #[cfg(test)]
 mod tests {
-    use axle_ast::Mutability;
+    use axle_common::Mutability;
     use axle_diagnostics::Span;
     use axle_hir::{
         AccessBytes, ArithOp, BoundsCheckPolicy, HirAssignExpr, HirExpr, HirIncDecExpr, HirLValue,

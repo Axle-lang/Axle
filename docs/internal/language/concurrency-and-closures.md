@@ -140,6 +140,6 @@ every lambda it builds, so it is unreachable. See [Limits](#limits--uncabled).
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| `async (params) => body` lambda | Not produced by the parser. `expressions/lambda.rs` sets `is_async: false` on every lambda, so the form is unreachable and the E0700 row for it has no producer. | `crates/1-frontend/axle_parser/src/expressions/lambda.rs`, and the `lambda_not_implemented` diagnostic (E0700) in `crates/2-sema/axle_sema/src/error/msg/unsupported.rs`. |
+| `async (params) => body` lambda | Not produced by the parser. `expressions/lambda.rs` sets `is_async: false` on every lambda, so the form is unreachable and the E0700 row for it has no producer. | `crates/1-frontend/axle_parser/src/expressions/lambda.rs`, and the `lambda_not_implemented` diagnostic (E0700) in `crates/2-sema/axle_sema_base/src/error/msg/unsupported.rs`. |
 | Captures by reference or by move | Not built. Only by-value scalars and `Shared<T>` are captured. | Would need an escape analysis for the environment; see the captures note in `crates/2-sema/axle_sema/src/hir_builder/expr/ctrl/lambda.rs`. |
 | `Thread.join()` on a valid handle | Not finished: the verb is seeded as may-throw for `IllegalStateException`, so a caller that neither catches nor declares it is refused with E0005, even on the happy path. Catching it is the only way to call `join()` today. | `crates/2-sema/axle_sema/src/hir_analyses/effects/may_throw.rs` (module docs); `crates/5-stdlib/axle_stdlib/native/concurrent/thread.rs` (`__axle_stdlib_concurrent_Thread_join`) |

@@ -4,7 +4,7 @@
 //! [`axle_sema_kernel::pass::Pipeline`]; the *policy* (which transforms, in which
 //! order, which [`TransformsToggle`] field gates each) is these two tables. A
 //! transform lights up by adding its field to `TransformsToggle` (in
-//! [`super::pipeline`]) and one row here. A row no toggle reaches runs on every
+//! [`super::config`]) and one row here. A row no toggle reaches runs on every
 //! path, and may be a stamp: the pre-check half opens on five such rows and
 //! closes on five more.
 //!
@@ -33,8 +33,8 @@ use axle_sema_kernel::pass::{
     ScheduledPass, StampPass,
 };
 
+use super::config::{PipelineConfig, TransformsToggle};
 use super::const_fold::{self, AllocationOperands, LetPropagation};
-use super::pipeline::{PipelineConfig, TransformsToggle};
 use super::{
     abs_idiom, array_idioms, auto_vectorize, bound_dispatch, branch_outline, cse, ctor_inline, dce,
     escape, factory_inline, for_of_range_end, gather_prefetch, inline_trivial, licm,
@@ -194,7 +194,7 @@ pub(crate) fn run_post_check(
 }
 
 /// The order-relevant face of the pre-check rows, for the whole-pipeline order
-/// check in `hir_builder::pipeline::whole_order`.
+/// check in `driver::whole_order`.
 ///
 /// # Errors
 /// Whatever [`pre_check_schedule`] refuses.

@@ -1,6 +1,6 @@
 # Assignability — coercion + numeric promotion
 
-`crates/2-sema/axle_sema/src/assignability/` — rules for deciding whether `T` is assignable to `U`, and what coercion to apply.
+`crates/2-sema/axle_sema_base/src/assignability/` — rules for deciding whether `T` is assignable to `U`, and what coercion to apply.
 
 **What this page answers:** given a lowered value of type `from` reaching a slot
 of type `to` in a given `AssignContext`, is the flow legal, and what coercion must

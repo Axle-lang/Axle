@@ -17,7 +17,7 @@ use crate::hir_builder::type_def::{
 };
 
 /// Install the method table of every user type in `ast` that declares methods.
-pub(in crate::hir_builder) fn preregister_method_tables(ctx: &mut LowerCtx, ast: &Program) {
+pub(crate) fn preregister_method_tables(ctx: &mut LowerCtx, ast: &Program) {
     for decl in &ast.declarations {
         // Each body that declares methods is asked through the builder its own
         // lowering uses, so the table a call resolves against and the one pass 3

@@ -45,7 +45,7 @@ struct ClassEntry<'a> {
 
 /// Validate the inheritance graph of every user class: reject
 /// inheritance cycles (E0032). See the module docs.
-pub(in crate::hir_builder) fn check_inheritance(ctx: &mut LowerCtx, ast: &Program) {
+pub(crate) fn check_inheritance(ctx: &mut LowerCtx, ast: &Program) {
     let classes: HashMap<TypeId, ClassEntry> = ast
         .declarations
         .iter()

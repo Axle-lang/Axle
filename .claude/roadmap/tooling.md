@@ -358,7 +358,7 @@ noted while re-reading the pages against the code:
 catalogue), one for `synchronized` on a struct, and a test of the E0292 text built with a target
 other than the host.
 
-**Where**: `crates/2-sema/axle_sema/src/error/msg/{unsupported,async_rules,simd}.rs`,
+**Where**: `crates/2-sema/axle_sema_base/src/error/msg/{unsupported,async_rules,simd}.rs`,
 `docs/internal/errors/catalogue.md`, `docs/internal/errors/codes/`.
 **Size**: S.
 
@@ -421,7 +421,7 @@ carried by the structured load of the diagnostics (`SemanticErrorData`, already 
 migratable diagnostic declares its replacement (text, extent); `fix` applies them and reruns until a
 fixed point. The same corrections become the editor's quick actions.
 
-**Where**: `crates/6-tools/axle_cli/src/commands/`, `crates/2-sema/axle_sema/src/error/diag.rs`
+**Where**: `crates/6-tools/axle_cli/src/commands/`, `crates/2-sema/axle_sema_base/src/error/diag.rs`
 (`SemanticErrorData`), `crates/6-tools/axle_lsp` (quick actions).
 **Guard**: a before/after corpus per migratable break, `fix` idempotent (a second pass changes
 nothing).
@@ -664,7 +664,7 @@ dumps for critical samples (`try_catch_basic.axle` and friends).
 Tripwire for refactors that silently change user-visible output.
 
 **Where**: `crates/6-tools/axle_lsp/` (hover / completion responses),
-`crates/2-sema/axle_sema/src/error/` (ariadne output per code),
+`crates/2-sema/axle_sema_base/src/error/` (ariadne output per code),
 `tests/samples/compile_pass/try_catch_basic.axle` (IR).
 **Docs**: `docs/internal/lsp/README.md`, `docs/internal/errors/README.md`.
 **Guard**: one snapshot per E0xxx code that breaks when the text changes without
@@ -1921,12 +1921,12 @@ Latent: `axle_lsp` never switches off the optional passes. On the day an editor 
 allows it, hover and go-to-definition resolve to nodes that
 the user did not write.
 
-**Repro**: a test in `hir_passes/pipeline.rs` that builds the configuration for
+**Repro**: a test in `hir_passes/config.rs` that builds the configuration for
 (no code emitted, optional passes switched off) and checks that no transformation of
 `SPAN_REWRITING` is active.
 
-**Where**: `crates/2-sema/axle_sema/src/hir_builder/pipeline/orchestrate.rs` (`build`),
-`crates/2-sema/axle_sema/src/hir_passes/pipeline.rs` (`SPAN_REWRITING`, `floor`). Also
+**Where**: `crates/2-sema/axle_sema/src/driver/orchestrate.rs` (`build`),
+`crates/2-sema/axle_sema/src/hir_passes/config.rs` (`SPAN_REWRITING`, `floor`). Also
 to settle: is a `Lower` transformation that the editor disables really mandatory,
 or is its tier wrong?
 
@@ -3004,12 +3004,12 @@ code when they were moved here. Each entry names the guard that keeps it fixed.
 
 The sema factories (`SemanticError::*`, minted by `def_error!`) phrase their messages in several ways: "cannot X", "X is not allowed", "X rejected", with or without a subject, with different final punctuation. The style guide in `docs/internal/errors/README.md` states the pattern, but nothing reports the messages that deviate from it. The message-construction rules (CONV-008, CONV-009) are checked by `axle_internal_lint` (`diag-message-inline`), not the wording.
 
-Repro: `grep -rn '"cannot ' crates/2-sema/axle_sema/src/error/msg/` lists messages in a phrasing outside the pattern; a message starting with a capital letter breaks the style guide's first rule.
+Repro: `grep -rn '"cannot ' crates/2-sema/axle_sema_base/src/error/msg/` lists messages in a phrasing outside the pattern; a message starting with a capital letter breaks the style guide's first rule.
 
 MISSING FACT: a listing of the factories whose wording deviates from the style guide. It is informational: no CI gate, and no mass rewrite is asked for.
 
 **Guard**: a fixture pair for the report script (a deviating message is listed, a conforming one is not), and the report exits 0 in CI.
-**Where**: `crates/2-sema/axle_sema/src/error/msg/*.rs`, `crates/2-sema/axle_sema/src/error/diag.rs` (`def_error!`), `docs/internal/errors/README.md` (style guide), `crates/7-dev/axle_internal_lint/src/passes/diag_message_inline.rs`.
+**Where**: `crates/2-sema/axle_sema_base/src/error/msg/*.rs`, `crates/2-sema/axle_sema_base/src/error/diag.rs` (`def_error!`), `docs/internal/errors/README.md` (style guide), `crates/7-dev/axle_internal_lint/src/passes/diag_message_inline.rs`.
 **Size**: S
 **Source**: `.claude/audit/diagnostics/AXLE_DIAGNOSTICS_QUALITY_ERRORCODE_COVERAGE_2026-06-19.md`, section 1.
 
