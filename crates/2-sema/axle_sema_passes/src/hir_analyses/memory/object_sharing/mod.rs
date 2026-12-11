@@ -38,7 +38,7 @@ mod stamp;
 mod walk;
 
 use axle_hir::HirProgram;
-use axle_hir_facts::ownership::retention::OwnershipFacts;
+use axle_sema_facts::ownership::retention::OwnershipFacts;
 
 use super::ProgramCallees;
 

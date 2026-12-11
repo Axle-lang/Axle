@@ -41,7 +41,7 @@ impl HirProgram {
     ///
     /// The one canonical positional call→`FunctionId` resolution. Sema's
     /// ownership / exception / closeable checks read it directly;
-    /// `axle_hir_facts::ownership::retention::OwnershipFacts` keeps a standalone
+    /// `axle_sema_facts::ownership::retention::OwnershipFacts` keeps a standalone
     /// snapshot of the same logic (it outlives a mutable borrow of the
     /// program). A `Constructor` callee is resolved by name at the consumer
     /// that needs it, since it carries no positional method slot.

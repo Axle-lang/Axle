@@ -80,7 +80,7 @@ at all. The tier `alloc_routing` stamps `StackAlloca` or `ArenaBump` is asked th
 `ByType` would emit is a `free` of a stack address.
 
 "Never re-bound, only indexed or measured" is
-`axle_hir_facts::ownership::index_only::IndexOnlyLocals`. It is the floor that the
+`axle_sema_facts::ownership::index_only::IndexOnlyLocals`. It is the floor that the
 escape stamp that placed the buffer there reads a looser door of: a buffer lent to a
 reading callee is confined, and still named here.
 

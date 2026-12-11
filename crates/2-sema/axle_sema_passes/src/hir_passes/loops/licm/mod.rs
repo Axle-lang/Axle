@@ -82,7 +82,7 @@ use axle_hir::{
 };
 use axle_hir_core::FunctionId;
 
-use axle_hir_facts::place::addr_taken::{self, AddressTaken};
+use axle_sema_facts::place::addr_taken::{self, AddressTaken};
 
 use crate::hir_analyses::{may_throw, purity};
 use crate::hir_passes::LocalMinter;
@@ -110,7 +110,7 @@ pub(in crate::hir_passes) fn run(program: &mut HirProgram) {
     for f in program.iter_user_functions_mut() {
         // Whole-function aliasing floor: a binding whose address escapes the
         // loop can be mutated in place by a `*p = …` store the body's write
-        // scan cannot attribute to it (`axle_hir_facts::place::addr_taken` module docs). Computed
+        // scan cannot attribute to it (`axle_sema_facts::place::addr_taken` module docs). Computed
         // over the whole body before the rewrite borrows it mutably.
         let addr_taken = addr_taken::collect(&f.body);
         let mut licm = Licm {
@@ -139,7 +139,7 @@ struct Licm<'a> {
     /// Bindings whose address is taken anywhere in the function. When the
     /// loop body writes memory, every one of these is folded into the
     /// variant set — a store through an escaped pointer may have changed it
-    /// even with no syntactic reassignment (see [`axle_hir_facts::place::addr_taken`]).
+    /// even with no syntactic reassignment (see [`axle_sema_facts::place::addr_taken`]).
     addr_taken: AddressTaken,
 }
 
@@ -331,7 +331,7 @@ impl Licm<'_> {
 /// Called once the loop is known to write memory: a store through a pointer
 /// that escaped an enclosing `&x` may then have changed `x` with no
 /// reassignment the dep scan can see, so a pure-arithmetic init reading it
-/// must not be hoisted stale (see [`axle_hir_facts::place::addr_taken`]).
+/// must not be hoisted stale (see [`axle_sema_facts::place::addr_taken`]).
 fn poison_address_taken(deps: &mut LoopDeps, taken: &AddressTaken) {
     deps.mutated_locals.extend(taken.locals.iter().copied());
     deps.mutated_params.extend(taken.params.iter().copied());

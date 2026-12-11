@@ -26,7 +26,7 @@
 #      no entry the manifest does not have.
 #
 # `[dev-dependencies]` are deliberately out of scope: a test edge is not a
-# layering edge (`check_layers.sh` takes the same view), and `axle_hir_facts`
+# layering edge (`check_layers.sh` takes the same view), and `axle_sema_facts`
 # depends on `axle_sema` for its test harness alone.
 
 set -euo pipefail

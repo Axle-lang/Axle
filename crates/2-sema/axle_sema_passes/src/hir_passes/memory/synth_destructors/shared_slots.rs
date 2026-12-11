@@ -37,7 +37,7 @@ use axle_hir::visitor::{walk_hir_expr, walk_hir_function, HirVisit};
 use axle_hir::{HirExpr, HirExprKind, HirLValue, HirProgram};
 use axle_hir_core::{ContainerMove, FieldSlot};
 
-use axle_hir_facts::ownership::reclaim::{is_safe_move_in, CleanMoveIns};
+use axle_sema_facts::ownership::reclaim::{is_safe_move_in, CleanMoveIns};
 
 use crate::hir_passes::drop_insertion::CalleeReturns;
 

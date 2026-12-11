@@ -161,8 +161,8 @@ mod tests {
     use std::collections::{HashMap, HashSet};
 
     use axle_hir_core::HirType;
-    use axle_hir_facts::int::ty_range;
     use axle_interval::{Interval, NEG_INF};
+    use axle_sema_facts::int::ty_range;
 
     use super::*;
     use crate::hir_analyses::range::RangeCtx;

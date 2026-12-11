@@ -19,7 +19,7 @@
 //! A body that exits early or skips the step takes fewer steps than the ceiling,
 //! so the bound stays true; it is only ever looser than the exact one. The
 //! step recogniser, the write count and the trip arithmetic are
-//! `axle_hir_facts::loops`'s and the kernel interval's, not restated here.
+//! `axle_sema_facts::loops`'s and the kernel interval's, not restated here.
 
 use std::num::NonZeroU32;
 
@@ -27,8 +27,8 @@ use axle_hir::{HirExprKind, HirForOfStmt, HirForPattern, HirStmtKind};
 use axle_hir_core::{HirTripCount, LocalId};
 use axle_interval::{Interval, RangeInclusion, NEG_INF, POS_INF};
 
-use axle_hir_facts::loops::counted::writes_in_block;
-use axle_hir_facts::loops::cursor::whole_statement_step;
+use axle_sema_facts::loops::counted::writes_in_block;
+use axle_sema_facts::loops::cursor::whole_statement_step;
 
 use super::env::{env_get, env_set, Env};
 use super::eval_pure::eval_pure;

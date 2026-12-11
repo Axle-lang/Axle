@@ -60,7 +60,7 @@ L3  BACK-END      axle_codegen_lower · axle_codegen · axle_link · axle_runtim
      │            HIR → LLVM IR → object → binary; the C-ABI runtime and the two archives
      │            it reaches by symbol; the stdlib; the formatter
      ▼
-L2  FRONT-END     axle_lexer · axle_parser · axle_hir_facts · axle_sema_base · axle_sema_lowering · axle_sema_passes · axle_sema
+L2  FRONT-END     axle_lexer · axle_parser · axle_sema_facts · axle_sema_base · axle_sema_lowering · axle_sema_passes · axle_sema
      │            tokenize → AST → HIR + analysis walkers (side-effect free)
      ▼
 L1  DATA / CORE   axle_common · axle_diagnostics · axle_ast · axle_hir_core · axle_hir
@@ -86,7 +86,7 @@ L0  KERNEL        axle_interval · axle_sema_kernel · axle_codegen_core
 | | [`axle_hir`](crates/0-base/axle_hir/) | Resolved, typed HIR — the sema↔codegen contract: the tree, the program and what walks or rebuilds them |
 | **L2** front-end | [`axle_lexer`](crates/1-frontend/axle_lexer/) | Source bytes → tokens (`logos`) |
 | | [`axle_parser`](crates/1-frontend/axle_parser/) | Tokens → AST |
-| | [`axle_hir_facts`](crates/2-sema/axle_hir_facts/) | The derivations several sema pass families read and none owns — call graph, HIR→CFG descent, place classifiers, ownership tables, integer transfers |
+| | [`axle_sema_facts`](crates/2-sema/axle_sema_facts/) | The derivations several sema pass families read and none owns — call graph, HIR→CFG descent, place classifiers, ownership tables, integer transfers |
 | | [`axle_sema_base`](crates/2-sema/axle_sema_base/) | What the lowering and the passes over the HIR both read — the diagnostic type and its codes, assignability, the literal-integer evaluator |
 | | [`axle_sema_lowering`](crates/2-sema/axle_sema_lowering/) | AST → typed, resolved HIR — names, types, overloads, generics, coercions. The only sema crate that reads the AST; no edge to the passes |
 | | [`axle_sema_passes`](crates/2-sema/axle_sema_passes/) | Everything done to a program once it is HIR — the checks, the rewriting passes, the analyses that stamp what codegen reads, and the tables that order them. No edge to the AST |

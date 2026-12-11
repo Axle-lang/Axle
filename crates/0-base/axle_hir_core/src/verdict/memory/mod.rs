@@ -1,23 +1,10 @@
 //! What an allocation, a buffer or a refcounted object is owed: whether it
 //! escapes, who may reach it, and what releases it.
 
-mod abandoned;
-mod alloc_strategy;
-mod allocation_shape;
-mod async_drop;
-mod body_keep;
-mod caller_elements;
-mod confinement;
-mod container_move;
-mod element_cleanup;
-mod element_ownership;
-mod escape;
-mod handed_release;
-mod last_drop;
-mod refcount_atomicity;
-mod sharing;
-mod store_shape;
-mod trait_release;
+mod allocation;
+mod handover;
+mod refcount;
+mod release;
 
 pub use abandoned::AbandonedBlockRelease;
 pub use alloc_strategy::{ArrayCountCheck, ArrayCountProof, CountCeiling, HirAllocStrategy};
@@ -36,3 +23,13 @@ pub use refcount_atomicity::RefcountAtomicity;
 pub use sharing::{ClassSharing, SharingSite, SharingWitness, SharingWitnessKind};
 pub use store_shape::StoreShape;
 pub use trait_release::TraitReleaseBody;
+
+use allocation::{abandoned, alloc_strategy, allocation_shape, confinement, escape};
+
+use release::{
+    async_drop, element_cleanup, element_ownership, handed_release, last_drop, trait_release,
+};
+
+use refcount::{refcount_atomicity, sharing};
+
+use handover::{body_keep, caller_elements, container_move, store_shape};

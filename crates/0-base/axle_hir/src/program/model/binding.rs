@@ -119,7 +119,7 @@ pub struct HirLocal {
     ///
     /// The count names the first buffer the local held, so it is not the
     /// local's length once the body re-binds it. It is read through
-    /// `axle_hir_facts::place::counts::BufferCounts`, which refuses it for a
+    /// `axle_sema_facts::place::counts::BufferCounts`, which refuses it for a
     /// re-bound local.
     pub static_buf_count: Option<u64>,
     /// `true` when a load of this local materialises a statically

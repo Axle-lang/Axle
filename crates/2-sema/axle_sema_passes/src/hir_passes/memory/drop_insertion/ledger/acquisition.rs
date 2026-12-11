@@ -29,8 +29,8 @@
 use axle_hir::{HirCallTarget, HirExpr, HirExprKind};
 use axle_hir_core::{HirType, LocalId};
 
-use axle_hir_facts::ownership::literal_block::block_tail_binding_init;
-use axle_hir_facts::ownership::reclaim::{is_fresh_owned_alloc, is_fresh_owned_alloc_with};
+use axle_sema_facts::ownership::literal_block::block_tail_binding_init;
+use axle_sema_facts::ownership::reclaim::{is_fresh_owned_alloc, is_fresh_owned_alloc_with};
 use axle_sema_kernel::ownership::Origin;
 
 use crate::hir_passes::memory::drop_insertion::bindings::sole_use_temps::LiteralSources;

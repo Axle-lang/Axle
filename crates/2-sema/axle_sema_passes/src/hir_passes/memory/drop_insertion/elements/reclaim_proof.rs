@@ -32,8 +32,8 @@ use axle_hir::{
 };
 use axle_hir_core::{LocalId, ParamId, TypeId};
 
-use axle_hir_facts::ownership::reclaim::is_fresh_owned_alloc;
-use axle_hir_facts::place::escape::FrameEscapes;
+use axle_sema_facts::ownership::reclaim::is_fresh_owned_alloc;
+use axle_sema_facts::place::escape::FrameEscapes;
 
 use crate::hir_passes::memory::drop_insertion::program::callee_returns::CalleeReturns;
 

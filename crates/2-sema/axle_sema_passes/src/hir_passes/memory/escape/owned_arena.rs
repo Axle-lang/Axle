@@ -64,7 +64,7 @@ mod tests {
         HirType, LocalId, ParamId, TypeId, Visibility,
     };
 
-    use axle_hir_facts::ownership::retention::OwnershipFacts;
+    use axle_sema_facts::ownership::retention::OwnershipFacts;
 
     use super::super::arena::promote_arena_allocations;
     use crate::hir_passes::synth_destructors;

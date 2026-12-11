@@ -259,7 +259,7 @@ Pre-check, after `ctor_inline`. In the schedule, `ctor_inline` itself runs after
 ## Algorithm
 
 Whether a callee keeps an argument is answered by the shared
-`axle_hir_facts::ownership::retention::OwnershipFacts`, built once per program.
+`axle_sema_facts::ownership::retention::OwnershipFacts`, built once per program.
 It has two entry points that matter here:
 
 - `holders_of` answers for a call argument, joined over the bodies of a trait
@@ -360,5 +360,5 @@ The limits are listed in the Limits / Uncabled section at the end of this page.
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| Inter-procedural promotion | Not implemented: the analysis is function-local. A value passed to a callee is judged by the callee's retention facts, not by what the callee does with it | `OwnershipFacts` in `axle_hir_facts/src/ownership/retention.rs` |
+| Inter-procedural promotion | Not implemented: the analysis is function-local. A value passed to a callee is judged by the callee's retention facts, not by what the callee does with it | `OwnershipFacts` in `axle_sema_facts/src/ownership/retention.rs` |
 | Dynamic arrays (`NewArray`) | Not promoted by this pass. Only `HeapAlloc` is rewritten; a frame-confined constant-count buffer of plain scalars is placed by `alloc_routing` from the `FrameConfinement` stamp, and any other dynamic array stays on the heap | `StackPromoter` and the arena pass in `hir_passes/memory/escape/` |

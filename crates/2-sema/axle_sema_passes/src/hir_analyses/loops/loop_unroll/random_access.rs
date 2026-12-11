@@ -6,7 +6,7 @@
 //! compute the index, then load, then store it back — and bumping the unroll
 //! factor puts several of those chains in flight at once.
 //!
-//! What counts as scattered is [`axle_hir_facts::place::index::classify`]'s answer, and
+//! What counts as scattered is [`axle_sema_facts::place::index::classify`]'s answer, and
 //! asking it of the whole index expression is what makes the detector see a
 //! *composed* index. `count1[seq[idx]]` scatters exactly as `count2[k]` does
 //! after `let k = seq[idx] * 4 + seq[idx + 1]`; only the second names its index.
@@ -41,7 +41,7 @@
 use axle_hir::{HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind};
 use axle_hir_core::LocalId;
 
-use axle_hir_facts::place::index::{classify, IndexClass};
+use axle_sema_facts::place::index::{classify, IndexClass};
 
 /// `true` when `body` contains an indexed read whose index is scattered with
 /// respect to the for-of `induction` local.

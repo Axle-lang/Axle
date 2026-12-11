@@ -19,8 +19,8 @@ use std::collections::HashMap;
 
 use axle_hir::{HirProgram, HirTypeDef};
 use axle_hir_core::{FunctionId, HirFunctionKind, HirType, TypeId};
-use axle_hir_facts::call::resolve::DtorIndex;
-use axle_hir_facts::call::trait_rows::TraitRows;
+use axle_sema_facts::call::resolve::DtorIndex;
+use axle_sema_facts::call::trait_rows::TraitRows;
 
 /// Per type, the functions and the further types it keeps alive.
 #[derive(Debug, Default)]

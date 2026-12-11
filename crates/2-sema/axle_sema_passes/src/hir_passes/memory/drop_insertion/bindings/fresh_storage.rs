@@ -153,7 +153,7 @@ mod tests {
         ArrayCountCheck, ArrayCountProof, FrameConfinement, FunctionId, HirAllocStrategy,
         HirNodeId, HirType, LocalId, TypeId,
     };
-    use axle_hir_facts::ownership::retention::OwnershipFacts;
+    use axle_sema_facts::ownership::retention::OwnershipFacts;
 
     use super::{AllocationKind, FreshStorage, NotFreshReason};
     use crate::hir_passes::memory::drop_insertion::program::callee_returns::{

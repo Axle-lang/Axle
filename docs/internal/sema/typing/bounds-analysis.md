@@ -236,19 +236,19 @@ identical at both sites.
 
 A loop's guards are replaced by one precheck per **access group**, evaluated before
 the loop. Each guarded index is read as a canonical recurrence over the nest
-(`axle_hir_facts::loops::canon`, the algebra in `axle_sema_kernel::induction`):
+(`axle_sema_facts::loops::canon`, the algebra in `axle_sema_kernel::induction`):
 `invariant + Σ stride_l · j_l`, where `j_l` counts the iterations of level `l`.
 
 #### What reads as a recurrence
 
 - the counted **level**: a `for (i of a..b)`, a `while (i < n) { …; i += s }`, a
   C-style `for (i = e; i < n; i += s)` — `first + s·j`
-  (`axle_hir_facts::loops::counted`);
+  (`axle_sema_facts::loops::counted`);
 - a **cursor**, a local the body steps by a literal once per iteration at its top
   level — `source = source + 3`, `out[pos++] = v` — its value on entry plus `k·j`,
   one step more when read after the increment;
 - a **derived local**, `let at = first + lane * 64`, read through its initialiser
-  where it was declared (`axle_hir_facts::loops::cursor`);
+  where it was declared (`axle_sema_facts::loops::cursor`);
 - an invariant place (`Local`, `Param`, a field chain, an array length), and `+`,
   `−`, unary `−`, a literal factor or shift, a widening cast over those — so
   `(y * 8 + x) * 16 + lane` distributes to strides `128` and `16`.
@@ -281,7 +281,7 @@ premises make the two agree:
 
 1. **The window is drawn from accesses that run on every iteration.**
    - The test is post-dominance of the loop body's entry, answered on the graph the
-     shared descent builds (`crates/2-sema/axle_hir_facts/src/cfg/descent.rs`) with
+     shared descent builds (`crates/2-sema/axle_sema_facts/src/cfg/descent.rs`) with
      the kernel's `PostDomTree` (`loop_bounds_hoist::unconditional`).
    - A body that can be left early (`return`, `throw`, a `break` or `continue` of
      its own) has no such access, and a level whose body can be left early carries

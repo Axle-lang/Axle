@@ -24,7 +24,7 @@ use axle_hir_core::{LocalId, ParamId, TypeId};
 /// The place vocabulary this module addresses field storage by, from the
 /// shared fact layer, so a field read parked in a local and the store that
 /// later displaces its value (`field_store`) name one place, never two.
-pub(crate) use axle_hir_facts::place::receiver::{
+pub(crate) use axle_sema_facts::place::receiver::{
     lvalue_field_key, projection_field_key, PlaceRoot,
 };
 
@@ -73,7 +73,7 @@ pub(in super::super) fn collect_locals(expr: &HirExpr) -> HashSet<LocalId> {
 ///
 /// `self` is a parameter too, which is why the receiver id is threaded in
 /// rather than the `SelfExpr` arm answering `None`;
-/// [`axle_hir_facts::ownership::param::capture::place_root`] resolves the same
+/// [`axle_sema_facts::ownership::param::capture::place_root`] resolves the same
 /// two spellings to the same two names.
 ///
 /// The wrapper set is [`HirExpr::peel_transparent`], shared with the two

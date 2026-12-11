@@ -28,8 +28,8 @@ use std::collections::{HashMap, HashSet};
 
 use axle_hir::{HirFunction, HirProgram};
 use axle_hir_core::{LocalId, ParamId};
-use axle_hir_facts::call::param_index::{ParamIndex, ParamRows};
-use axle_hir_facts::call::resolve::FunctionIndex;
+use axle_sema_facts::call::param_index::{ParamIndex, ParamRows};
+use axle_sema_facts::call::resolve::FunctionIndex;
 
 use axle_sema_kernel::dataflow::conjunctive::Requirements;
 

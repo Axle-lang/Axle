@@ -197,7 +197,7 @@ mod tests {
         Span::new(0, 1)
     }
 
-    /// Shaped like the map `axle_hir_facts::place::counts::BufferCounts::trusted`
+    /// Shaped like the map `axle_sema_facts::place::counts::BufferCounts::trusted`
     /// builds for a binding the body never re-binds.
     fn counts(pairs: &[(u32, u64)]) -> HashMap<LocalId, u64> {
         pairs

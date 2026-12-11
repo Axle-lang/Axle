@@ -142,7 +142,7 @@ A call to a parking callee is the same hand-off spelled as a call:
 `self.channel.receive()` is handed a field place, which no argument test flags,
 yet the parked frame lets another task rebind `self.data` and `self.len` through a
 `Shared` handle. The question is answered by the suspension fixpoint
-`axle_hir_facts` derives for E0767 (`call::suspending`), lifted once per program
+`axle_sema_facts` derives for E0767 (`call::suspending`), lifted once per program
 into `graph::parking_callees::ParkingCallees` and read through
 `WriteFacts::may_park`, ahead of the no-write proof. It errs toward parking: a
 function whose frame reaches a call the program cannot name is in the set, and so

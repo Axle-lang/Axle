@@ -26,7 +26,7 @@ use std::collections::{HashMap, HashSet};
 
 use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind};
 use axle_hir_core::{FieldSlot, FunctionId, TypeId, Wait};
-use axle_hir_facts::ownership::retention::OwnershipFacts;
+use axle_sema_facts::ownership::retention::OwnershipFacts;
 
 use axle_sema_kernel::dataflow::propagate_bounded;
 

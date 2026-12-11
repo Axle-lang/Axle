@@ -255,7 +255,7 @@ not carried — it is the user's own function, so the standard
 escape-promotion and drop passes run on it: the `own`-into-field argument
 is held heap-resident (the arena escape walker reads the constructor's
 parameter ownership off the shared
-`axle_hir_facts::ownership::retention::OwnershipFacts::allocation_ctor_args`) and the
+`axle_sema_facts::ownership::retention::OwnershipFacts::allocation_ctor_args`) and the
 synthesised destructor frees the concrete field exactly once. Only the
 per-element cleanup of a *stdlib collection* remains open.
 

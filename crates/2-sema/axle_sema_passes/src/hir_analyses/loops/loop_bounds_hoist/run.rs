@@ -8,8 +8,8 @@ use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirProgram, HirStmt, NodeIdA
 use axle_hir_core::decision::Blocker;
 use axle_hir_core::{FunctionId, HirType, LocalId, MethodId, TypeId};
 
-use axle_hir_facts::call::trait_rows::TraitRows;
-use axle_hir_facts::place::addr_taken::{self, AddressTaken};
+use axle_sema_facts::call::trait_rows::TraitRows;
+use axle_sema_facts::place::addr_taken::{self, AddressTaken};
 
 use super::bound_invariance::bound_is_invariant;
 use super::nest::{LoopRef, Nest, NestEnv};

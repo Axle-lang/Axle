@@ -29,7 +29,7 @@ use std::collections::HashMap;
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{HirBlock, HirExpr, HirExprKind, HirStmt, HirStmtKind};
 use axle_hir_core::{HirNodeId, LocalId};
-use axle_hir_facts::ownership::retention::OwnershipFacts;
+use axle_sema_facts::ownership::retention::OwnershipFacts;
 
 /// Which `HirExprKind::*Alloc` variants count as origin nodes for
 /// the consuming pass.

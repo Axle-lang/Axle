@@ -15,7 +15,7 @@
 //! Two independent gates must both hold:
 //!
 //! - **non-retention** — [`captured_params`]
-//!   (`axle_hir_facts::ownership::param::capture`) reports the parameter is not
+//!   (`axle_sema_facts::ownership::param::capture`) reports the parameter is not
 //!   captured by the body, i.e. it does not escape through a return, a field
 //!   store, a forwarded call or a spawn;
 //! - **caller dominance** — [`CallSiteDominance`] folds, over every
@@ -49,7 +49,7 @@ use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirProgram};
 use axle_hir_core::decision::{record, recording, Blocker, Decision, Outcome, Subject};
 use axle_hir_core::{FunctionId, ParamRcConvention, Reason};
 
-use axle_hir_facts::ownership::param::capture::{
+use axle_sema_facts::ownership::param::capture::{
     capture_channels, captured_params, CaptureChannel,
 };
 

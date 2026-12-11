@@ -7,7 +7,7 @@
 
 use axle_hir::{HirExpr, HirExprKind, HirLValue};
 
-use axle_hir_facts::ownership::retention::OwnershipFacts;
+use axle_sema_facts::ownership::retention::OwnershipFacts;
 
 use super::EscapeCollector;
 use crate::hir_passes::memory::escape::peel_escape_receiver;

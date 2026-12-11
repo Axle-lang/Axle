@@ -49,8 +49,8 @@ use std::mem;
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
 use axle_hir::{HirExpr, HirExprKind, HirProgram, HirSpawn};
 use axle_hir_core::{AsyncDropKind, SpawnResult, SpawnRuntime};
-use axle_hir_facts::ownership::retention::OwnershipFacts;
-use axle_hir_facts::ownership::strings::OwnedStringProducers;
+use axle_sema_facts::ownership::retention::OwnershipFacts;
+use axle_sema_facts::ownership::strings::OwnedStringProducers;
 
 use super::launch_result::{CalleeVerdicts, ResultProofs};
 

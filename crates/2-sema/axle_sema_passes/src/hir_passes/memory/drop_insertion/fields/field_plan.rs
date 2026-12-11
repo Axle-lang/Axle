@@ -59,9 +59,9 @@ use axle_hir_core::{
     LocalRole, SlotOwnership, TypeId,
 };
 
-use axle_hir_facts::ownership::reclaim::CleanMoveIns;
-use axle_hir_facts::ownership::retention::OwnershipFacts;
-use axle_hir_facts::ownership::strings::OwnedStringProducers;
+use axle_sema_facts::ownership::reclaim::CleanMoveIns;
+use axle_sema_facts::ownership::retention::OwnershipFacts;
+use axle_sema_facts::ownership::strings::OwnedStringProducers;
 use axle_sema_kernel::ownership::Arity;
 
 use crate::hir_passes::memory::drop_insertion::bindings::sole_use_temps::{

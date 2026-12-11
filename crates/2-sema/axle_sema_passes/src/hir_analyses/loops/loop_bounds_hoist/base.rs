@@ -19,7 +19,7 @@ use axle_hir_core::{
     ArithOp, ArithOverflow, CastKind, HirNodeId, HirType, IncDecOp, LocalId, OverflowSafety,
 };
 
-use axle_hir_facts::loops::cursor::CursorStep;
+use axle_sema_facts::loops::cursor::CursorStep;
 use axle_sema_kernel::induction::LevelId;
 
 use super::nest::{Nest, Positions};

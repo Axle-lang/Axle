@@ -19,7 +19,7 @@ use axle_hir::{HirExpr, HirExprKind, HirFieldExpr, HirLoopGuardRanges};
 use axle_hir_core::{HirNodeId, LocalId, ParamId};
 use axle_interval::Interval;
 
-use axle_hir_facts::int::ty_range::fit_or_top;
+use axle_sema_facts::int::ty_range::fit_or_top;
 
 use super::callees::CalleeSummaries;
 use super::jumps::PendingJumps;

@@ -20,7 +20,7 @@ use axle_hir::{
 use axle_hir_core::naming::{ASYNC_FRAME_PARAM_ID, ASYNC_STATE_FIELD_INDEX};
 use axle_hir_core::{AccessBytes, HirType};
 
-use axle_hir_facts::cfg::unwind;
+use axle_sema_facts::cfg::unwind;
 
 use crate::hir_passes::concurrency::async_lowering::frame::FrameLayout;
 use crate::hir_passes::concurrency::async_lowering::synth;

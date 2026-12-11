@@ -11,7 +11,7 @@ mod support;
 
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
 use axle_hir::{HirExpr, SlotFill, StorageOrigin};
-use axle_hir_facts::ownership::reclaim::is_fresh_owned_alloc;
+use axle_sema_facts::ownership::reclaim::is_fresh_owned_alloc;
 
 use axle_sema::{analyze_recovering, AnalyzeOptions};
 

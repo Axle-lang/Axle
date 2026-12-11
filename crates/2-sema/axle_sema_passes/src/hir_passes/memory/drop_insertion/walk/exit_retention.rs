@@ -15,9 +15,9 @@ use std::collections::HashSet;
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
 use axle_hir::{HirCallExpr, HirExpr, HirExprKind, HirLValue, HirMatch};
 use axle_hir_core::{HirType, LocalId};
-use axle_hir_facts::ownership::rc::branch_owns_its_count;
-use axle_hir_facts::ownership::retention::{ConstructorArgument, OwnershipFacts};
-use axle_hir_facts::ownership::strings::OwnedStringProducers;
+use axle_sema_facts::ownership::rc::branch_owns_its_count;
+use axle_sema_facts::ownership::retention::{ConstructorArgument, OwnershipFacts};
+use axle_sema_facts::ownership::strings::OwnedStringProducers;
 
 use super::walker::Walker;
 use crate::hir_passes::memory::drop_insertion::elements::fresh_arrays::FreshArrayProducers;
@@ -304,8 +304,8 @@ mod tests {
     use crate::hir_passes::memory::drop_insertion::test_support::local_operand;
 
     use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
-    use axle_hir_facts::ownership::retention::OwnershipFacts;
-    use axle_hir_facts::ownership::strings::OwnedStringProducers;
+    use axle_sema_facts::ownership::retention::OwnershipFacts;
+    use axle_sema_facts::ownership::strings::OwnedStringProducers;
 
     use super::ExitRetention;
     use crate::hir_passes::memory::drop_insertion::elements::fresh_arrays::FreshArrayProducers;

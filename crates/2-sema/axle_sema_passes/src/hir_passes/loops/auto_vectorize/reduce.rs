@@ -450,7 +450,7 @@ mod tests {
     };
 
     use axle_hir::{HirArithBinary, HirAssignExpr, HirIndexExpr, NodeIdAllocator};
-    use axle_hir_facts::int::bounded_slots::BoundedSlots;
+    use axle_sema_facts::int::bounded_slots::BoundedSlots;
     use axle_sema_kernel::pass::Changed;
 
     use super::*;

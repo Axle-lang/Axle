@@ -157,7 +157,7 @@ fact is read straight off the sema-stamped HIR:
   is the declaring initialiser's count and stays so after a re-binding; it
   reaches codegen only as the `Const(n)` of the length source below, which sema
   completes through the one door that refuses a re-bound count
-  (`axle_hir_facts::place::counts::BufferCounts`).
+  (`axle_sema_facts::place::counts::BufferCounts`).
 - bounds-guard length source → the per-node `len_source` on
   `HirIndexExpr` / `HirLValue::Index` / `HirArrayLen` / `HirBoundsPrecheck`
   (written at lowering, completed by `hir_analyses::length::len_source` from the

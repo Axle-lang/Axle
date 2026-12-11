@@ -336,7 +336,7 @@ Constructor arguments follow the constructor's own ownership. A
 `new Foo(new Bar())` whose `Foo` constructor takes its parameter by
 `borrow` / `mut` does not make the `Bar` escape: `place_ctor_arg`
 (`arena/frame_escape/walker.rs`) asks `OwnershipFacts::allocation_ctor_args`
-(`axle_hir_facts::ownership::retention`). A retained argument, an `own`
+(`axle_sema_facts::ownership::retention`). A retained argument, an `own`
 parameter the constructor stores in a field, is marked frame-escaping. Any
 other argument is tied to its container instead.
 
@@ -390,7 +390,7 @@ fn keep(bx : Box, xs : i64[]) { bx.data = xs; }   // `xs` outlives the call
 ```
 
 The HIR is unambiguous — `keep`'s entire body is `param#0.field#0 = param#1` —
-so `axle_hir_facts::ownership::param::store_away` derives it, and `retains_arg` reads that
+so `axle_sema_facts::ownership::param::store_away` derives it, and `retains_arg` reads that
 table **before** the convention.
 
 A constructor is the same body under another spelling, and the commonest one:
@@ -412,7 +412,7 @@ the two spellings of one program would get opposite verdicts.
 A `spawn` hands its arguments to a task that reads them for its whole run —
 longer than the frame that borrowed them. So a parameter this body passes to a
 launch is **retained** in the same table, whatever the launched body does with
-it. The rule lives in `crates/2-sema/axle_hir_facts/src/ownership/param/store_away/launch.rs`.
+it. The rule lives in `crates/2-sema/axle_sema_facts/src/ownership/param/store_away/launch.rs`.
 
 Left at "keeps nothing", the caller of this function would release, or
 stack-promote and pop, an object the task still reads, and `monitor_exclusion`
@@ -460,7 +460,7 @@ releases the same block.
 So the table is built in two stages. Each body settles what it can alone, and
 records the argument positions it forwards a parameter into; those forwardings
 are the edges of a graph over `(function, parameter)` pairs — flattened to bare
-node numbers by `axle_hir_facts::call::param_index::ParamIndex`, so the kernel driver never
+node numbers by `axle_sema_facts::call::param_index::ParamIndex`, so the kernel driver never
 learns what a node stands for (R-09) — and the fact is saturated along them by
 the kernel's `propagate`. A parameter inherits the retention of every position
 it reaches; the edge runs from the callee's parameter to the caller's, because
@@ -515,7 +515,7 @@ fn mid(s : Sink, xs : i64[]) { s.take(xs); }      // which `take`?
 
 Which `take` runs is a run-time choice, but the set it is chosen from is closed:
 the call lowers to a `switch` over the trait's dispatch rows, whose default arm
-aborts. `axle_hir_facts::call::trait_rows::TraitRows` holds those rows (the
+aborts. `axle_sema_facts::call::trait_rows::TraitRows` holds those rows (the
 implementing classes, plus the coercion boxes of header-less implementers), and
 the scan files one forwarding edge **per implementer**, for every argument, the
 receiver included. The parameter then inherits the join of what each body does:
@@ -591,7 +591,7 @@ Constructors need no special case: a constructor is a function, and an
 allocation node resolves to its `FunctionId` like a call resolves to its
 target — the only difference is the implicit `self` receiver, which shifts the
 argument index by one. Both the resolution and that shift come from
-`axle_hir_facts::call` (`resolve_target` / `resolve_alloc` /
+`axle_sema_facts::call` (`resolve_target` / `resolve_alloc` /
 `ALLOC_SELF_OFFSET`), the one copy the interprocedural passes share: reading the
 shift as zero attributes the store to `self`, and the parameter that was
 actually parked comes back unretained — the double-free direction.
@@ -653,7 +653,7 @@ It is not about a `HeapAlloc`'s release but about a buffer's *placement*: a
 constant-count buffer of plain scalars, bound by its `let` to a local that is
 never re-bound and only indexed or measured, can only be reached from its own
 frame, so `alloc_routing` may place it in an entry-block slot. The "only indexed
-or measured" test is `axle_hir_facts::ownership::index_only::IndexOnlyLocals`,
+or measured" test is `axle_sema_facts::ownership::index_only::IndexOnlyLocals`,
 read through the `lending` door (a bare local at a position `lends_arg` answers for
 does not name it), while `drop_insertion`'s release plan reads the stricter `of`
 door, which names every call argument: a buffer the stamp did not confine is a
@@ -967,11 +967,11 @@ Readers of the fact:
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| Independence of a fresh result from its receiver | Open. A fresh result built from a receiver's field keeps the receiver alive, so the receiver's teardown is withheld and the owner leaks. | A dependence fact over `axle_hir_facts::ownership`, reaching fresh results but not projections. |
+| Independence of a fresh result from its receiver | Open. A fresh result built from a receiver's field keeps the receiver alive, so the receiver's teardown is withheld and the owner leaks. | A dependence fact over `axle_sema_facts::ownership`, reaching fresh results but not projections. |
 | Releasing the object that held a returned field | Not performed. The object leaks, and the field stays owned by it. | A handover that moves the field out of the object before its teardown. |
-| Calls to an unnameable callee (vtable, function value, cross-module import, unresolved method) | Arguments are marked retained. This is conservative and costs a leak. | Resolution of the callee in `axle_hir_facts::call`. |
+| Calls to an unnameable callee (vtable, function value, cross-module import, unresolved method) | Arguments are marked retained. This is conservative and costs a leak. | Resolution of the callee in `axle_sema_facts::call`. |
 | Dynamic arrays (`NewArray`) | Stay heap unless frame-confined with a constant count of plain scalars. `StackPromoter` and the arena pass rewrite only `HeapAlloc`, and a dynamic array is its own node kind; a confined one takes the arena (`ArenaBump`). | The promoter's kind filter in `hir_passes/memory/escape/`, if a dynamic array ever needs an arena tier. |
 | A buffer passed to a borrowing callee | Not frame-confined: any appearance beyond an index or `.length` names the local. | A per-callee retention proof in `frame_confinement`, reading `OwnershipFacts` as `collect_escaped_block` does. |
 
 [`AllocEscape`]: ../../sema/transforms/escape-promote.md
-[`FrameConfinement`]: /crates/0-base/axle_hir_core/src/verdict/memory/confinement.rs
+[`FrameConfinement`]: /crates/0-base/axle_hir_core/src/verdict/memory/allocation/confinement.rs

@@ -41,9 +41,9 @@ use axle_hir_core::{
     ParamId, TypeId,
 };
 
-use axle_hir_facts::ownership::reclaim::{clean_move_in_locals, CleanMoveIns};
-use axle_hir_facts::ownership::retention::OwnershipFacts;
-use axle_hir_facts::place::escape::{
+use axle_sema_facts::ownership::reclaim::{clean_move_in_locals, CleanMoveIns};
+use axle_sema_facts::ownership::retention::OwnershipFacts;
+use axle_sema_facts::place::escape::{
     inert_value_types, trivial_struct_types, FrameEscapes, FrameFacts,
 };
 

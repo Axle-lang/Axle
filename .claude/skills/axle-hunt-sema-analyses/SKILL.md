@@ -1,6 +1,6 @@
 ---
 name: axle-hunt-sema-analyses
-description: "Bug-hunt map of the sema analyses (`hir_analyses`: abi, arithmetic, bounds with value-range / relational / dominance, dispatch, effects with purity / nofree / termination / may_throw, layout, length, loops, memory with alloc_routing and thread_locality, shared) and `axle_hir_facts`. Analyses stamp facts that codegen and LLVM then trust: the failure is an over-claim — a guard elided, an attribute asserted, a refcount made non-atomic — on something only usually true. Use when auditing or changing an analysis, or when a miscompile traces to a stamped fact."
+description: "Bug-hunt map of the sema analyses (`hir_analyses`: abi, arithmetic, bounds with value-range / relational / dominance, dispatch, effects with purity / nofree / termination / may_throw, layout, length, loops, memory with alloc_routing and thread_locality, shared) and `axle_sema_facts`. Analyses stamp facts that codegen and LLVM then trust: the failure is an over-claim — a guard elided, an attribute asserted, a refcount made non-atomic — on something only usually true. Use when auditing or changing an analysis, or when a miscompile traces to a stamped fact."
 ---
 
 # Hunting in the sema analyses
@@ -13,7 +13,7 @@ default runs** — what the conservative answer protects against and what it ope
 ## The region
 
 `hir_analyses/{abi, arithmetic, bounds, dispatch, effects, layout, length, loops, memory, shared}` and
-`axle_hir_facts/src/{ownership, call, cfg, int, loops, place}`. The heaviest is
+`axle_sema_facts/src/{ownership, call, cfg, int, loops, place}`. The heaviest is
 `bounds/` (`range` for value-range, `bounds_dom` for dominance, and `relational/` with `dataflow`, `interproc`,
 `invariant`, `container`, `graph`, `fault`).
 

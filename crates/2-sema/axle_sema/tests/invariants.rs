@@ -340,7 +340,7 @@ fn ctor_invoking_alloc_carries_unwind_cleanup_stamp() {
 
     use axle_hir::visitor::{walk_hir_expr, HirVisit};
     use axle_hir::{HirExpr, HirExprKind};
-    use axle_hir_facts::cfg::unwind;
+    use axle_sema_facts::cfg::unwind;
     struct AllocStamp {
         allocs: usize,
         stamped: usize,

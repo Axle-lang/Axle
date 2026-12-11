@@ -56,7 +56,7 @@ use axle_hir::{
     HirBlock, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirLValue, HirStmt, HirStmtKind,
 };
 use axle_hir_core::{AllocEscape, LocalId};
-use axle_hir_facts::ownership::retention::OwnershipFacts;
+use axle_sema_facts::ownership::retention::OwnershipFacts;
 
 use super::drop_flags::DropFlags;
 use super::fresh_storage::{AllocationKind, FreshStorage};

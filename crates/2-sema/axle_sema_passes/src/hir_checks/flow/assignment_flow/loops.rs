@@ -24,7 +24,7 @@
 //! [`LoopParts`] says it does.
 
 use axle_hir::visitor::HirVisit;
-use axle_hir_facts::cfg::loop_parts::{LoopExit, LoopParts, TestOrder};
+use axle_sema_facts::cfg::loop_parts::{LoopExit, LoopParts, TestOrder};
 use axle_sema_kernel::dataflow::loop_jumps::{Jump, Recorded};
 use axle_sema_kernel::dataflow::must_assigned::MustAssigned;
 

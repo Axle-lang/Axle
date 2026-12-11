@@ -20,7 +20,7 @@ use axle_hir::{HirBlock, HirExpr, HirExprKind, HirStmt, HirStmtKind, HirVariable
 use axle_hir_core::{ArraySize, HirType, LocalId};
 use axle_interval::Interval;
 
-use axle_hir_facts::int::ty_range::int_type_range;
+use axle_sema_facts::int::ty_range::int_type_range;
 
 use super::unbound::interval_unbound;
 use crate::hir_analyses::range::RangeCtx;

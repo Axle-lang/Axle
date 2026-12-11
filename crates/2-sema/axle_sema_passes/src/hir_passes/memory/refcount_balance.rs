@@ -21,7 +21,7 @@
 //!
 //! # Why the verdict is not made here
 //!
-//! The co-ownership classification lives in [`axle_hir_facts::ownership::rc`],
+//! The co-ownership classification lives in [`axle_sema_facts::ownership::rc`],
 //! so `drop_insertion` decides the scope-exit dec from the same verdict: an inc
 //! this pass cannot justify is not emitted and the matching dec is withheld by
 //! the shared classification — were the two made separately, a shape one
@@ -53,7 +53,7 @@ use axle_hir_core::{
     HirFunctionKind, HirType, LocalId, ParamId, ParamRcConvention, PointerNullability,
 };
 
-use axle_hir_facts::ownership::rc::{
+use axle_sema_facts::ownership::rc::{
     alias_pair_verdicts, classify_init, is_inc_balanced_shared, RcInitSource,
 };
 

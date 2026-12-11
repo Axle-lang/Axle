@@ -45,16 +45,16 @@
 //! The same aliases and the same "sole-owned type" verdict as the transfers
 //! above decide what counts as a field of `self` being moved.
 //!
-//! [`OwnershipFacts`]: axle_hir_facts::ownership::retention::OwnershipFacts
+//! [`OwnershipFacts`]: axle_sema_facts::ownership::retention::OwnershipFacts
 
 use axle_hir::visitor::HirVisit;
 use axle_hir::{
     HirExpr, HirExprKind, HirFunction, HirLValue, HirProgram, HirStmt, HirStmtKind, PlaceRef,
 };
 use axle_hir_core::{LocalId, ParamId};
-use axle_hir_facts::ownership::escape;
-use axle_hir_facts::ownership::param::store_away::outlives_the_binding;
-use axle_hir_facts::ownership::retention::OwnershipFacts;
+use axle_sema_facts::ownership::escape;
+use axle_sema_facts::ownership::param::store_away::outlives_the_binding;
+use axle_sema_facts::ownership::retention::OwnershipFacts;
 
 use super::place_aliases::{AliasWalk, PlaceAliases};
 use super::projection::field_path;

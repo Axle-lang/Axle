@@ -24,7 +24,7 @@
 //!
 //! Entry: every index node carries its lowering-time stamp. The declaring
 //! count is read through the one door onto it,
-//! [`axle_hir_facts::place::counts::BufferCounts`], which answers
+//! [`axle_sema_facts::place::counts::BufferCounts`], which answers
 //! [`BufferCount::Trusted`] for a local the body never re-binds and
 //! [`BufferCount::Rebound`] for one it does. Exit: a receiver that is a `Local`
 //! with a declaring count reads `Const(n)` when the count is trusted, and
@@ -84,7 +84,7 @@ use axle_hir::{
 use axle_hir_core::decision::{record, Blocker, Decision, Outcome, Subject};
 use axle_hir_core::{BulkBounds, HirLenSource, LocalId, Reason};
 
-use axle_hir_facts::place::counts::{BufferCount, BufferCounts};
+use axle_sema_facts::place::counts::{BufferCount, BufferCounts};
 
 /// Entry point — complete the length-source stamp across every user function.
 ///

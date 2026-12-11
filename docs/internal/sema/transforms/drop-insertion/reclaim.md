@@ -328,7 +328,7 @@ when all of these hold:
   allocator for it (`wrong_tier_def`).
 
 The move predicates are shared with `field_plan` through
-`axle_hir_facts::ownership::reclaim`.
+`axle_sema_facts::ownership::reclaim`.
 
 ### The flow-sensitive refinement
 

@@ -39,38 +39,26 @@
 //!   a heap class from an inline value or a stdlib handle, handed in by a
 //!   caller that holds the type table.
 
-mod alias;
-mod align;
-mod bounded;
 mod classify;
-mod conversion;
-mod dimension;
-mod element_class;
-mod element_peel;
-mod indexable;
-mod layout_repr;
-mod leaves;
-pub mod nullable;
-mod ownership;
-mod peel;
-mod reach;
+mod memory;
+mod numeric;
 mod render;
-mod signedness;
-mod tier;
+mod repr;
 mod tuple;
-mod user_id;
+mod wrappers;
 
-pub use alias::AliasClass;
-pub use align::ProvenAlign;
-pub use bounded::{BoundedWindow, SlotWindow};
 pub use classify::EnumPayloadDrop;
-pub use conversion::Conversion;
-pub use dimension::{MONO_DIM_F64, MONO_DIM_I32, MONO_DIM_I64, MONO_DIM_STRING};
-pub use element_class::{ClassAnswers, ElementClassFacts};
-pub use layout_repr::{LayoutRepr, RecordPacking};
+pub use memory::alias::AliasClass;
+pub use memory::element_class::{ClassAnswers, ElementClassFacts};
+pub use memory::tier::Tier;
+pub use numeric::bounded::{BoundedWindow, SlotWindow};
+pub use numeric::conversion::Conversion;
+pub use numeric::signedness::ScalarSignedness;
 pub use render::PrintRendering;
-pub use signedness::ScalarSignedness;
-pub use tier::Tier;
+pub use repr::align::ProvenAlign;
+pub use repr::dimension::{MONO_DIM_F64, MONO_DIM_I32, MONO_DIM_I64, MONO_DIM_STRING};
+pub use repr::layout_repr::{LayoutRepr, RecordPacking};
+pub use repr::nullable;
 pub use tuple::{TupleLabels, TupleShape};
 
 use crate::ids::{ArenaId, TypeId};

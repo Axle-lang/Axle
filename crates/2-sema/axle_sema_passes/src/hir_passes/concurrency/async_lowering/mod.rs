@@ -49,7 +49,7 @@ use axle_hir_core::{
     AsyncDropKind, AsyncFrameArrayDrop, AsyncFrameDrop, FunctionId, HirType, MethodId, Stamped,
     TypeId,
 };
-use axle_hir_facts::cfg::unwind;
+use axle_sema_facts::cfg::unwind;
 
 use crate::error::SemanticError;
 use crate::hir_analyses::memory::launch_result::result_may_borrow_arguments;

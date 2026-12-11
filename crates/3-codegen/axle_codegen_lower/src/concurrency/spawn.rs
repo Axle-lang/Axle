@@ -82,7 +82,7 @@ pub(super) struct ConstructorLaunch<'ctx> {
 /// platform refuses a stack, its fault handler or the thread, and a raise only
 /// arms the slot: unpolled, it would fire at the next call, outside the `try`
 /// holding the spawn. The poll replays the cleanups `drop_insertion` stamps on
-/// the node (`axle_hir_facts::cfg::unwind` counts a spawn as raising).
+/// the node (`axle_sema_facts::cfg::unwind` counts a spawn as raising).
 /// `Thread::create` raises nothing; its poll stays so the three lower alike.
 pub(crate) fn spawn_expr<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,

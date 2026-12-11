@@ -16,7 +16,7 @@ use axle_hir::{HirArraySegment, HirExpr, HirExprKind, HirIndexExpr, HirTypeDef};
 use axle_hir_core::{
     AccessBytes, ArraySize, HirAllocStrategy, HirType, IndexSignedness, TupleShape,
 };
-use axle_hir_facts::cfg::unwind;
+use axle_sema_facts::cfg::unwind;
 
 pub(crate) use super::array_repeat::{array_repeat, array_repeat_with_target, ArrayRepeatSlot};
 use super::{array_buf_binding, array_concat, shared_array, value_gestures};

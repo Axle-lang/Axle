@@ -10,7 +10,7 @@ use axle_hir::{HirBlock, HirExpr, HirExprKind, HirStmt, HirStmtKind};
 use axle_hir_core::decision::Blocker;
 use axle_hir_core::{HirLenSource, HirType, LocalId};
 
-use axle_hir_facts::place::index::{classify, IndexClass};
+use axle_sema_facts::place::index::{classify, IndexClass};
 
 /// One recognised gather, with everything the rewrite needs.
 ///

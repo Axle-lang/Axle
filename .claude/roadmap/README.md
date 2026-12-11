@@ -441,7 +441,7 @@ The table below says where each id lives today. It is the only place to update w
 | `§652` | The `Walker` of `drop_insertion` copies the program's tables and redoes reads per function | [`refactor.md`](refactor.md) |
 | `§653` | Repetitions and names noted in `drop_insertion`, `relational` and the codegen of runtime calls | [`refactor.md`](refactor.md) |
 | `§654` | Recognisers copied and gates to open in `axle_hir`, noted in the passes and the analyses | [`refactor.md`](refactor.md) |
-| `§655` | Findings from the reread of the sema kernel, of `axle_hir_facts` and of the checks | [`refactor.md`](refactor.md) |
+| `§655` | Findings from the reread of the sema kernel, of `axle_sema_facts` and of the checks | [`refactor.md`](refactor.md) |
 | `§656` | Findings from the reread of the comments in `drop_insertion`, the HIR constructor and `peephole` | [`refactor.md`](refactor.md) |
 | `§657` | Comments flagged as doubtful by the unification pass, unverified | [`docs.md`](docs.md) |
 | `§666` | An object lent to an `async fn` is never released | [`bugs.md`](bugs.md) |

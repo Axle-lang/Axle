@@ -63,7 +63,7 @@ use axle_hir::{
     HirProgram, HirStmt, HirStmtKind, HirVariableDecl, NodeIdAllocator, RootBinding,
 };
 use axle_hir_core::{naming, LocalId, LocalRole};
-use axle_hir_facts::place::addr_taken::{self, AddressTaken};
+use axle_sema_facts::place::addr_taken::{self, AddressTaken};
 
 use crate::hir_passes::LocalMinter;
 

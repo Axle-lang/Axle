@@ -25,7 +25,7 @@
 //! * **E0767** — an `async fn` body reaches an ordinary function whose own frame
 //!   suspends, through any number of direct calls (a `new T(args)` constructor
 //!   included): the callee's frame and the machine would share one stack. The fact
-//!   is the callee body's (`axle_hir_facts::call::suspending`); a `spawn` target
+//!   is the callee body's (`axle_sema_facts::call::suspending`); a `spawn` target
 //!   runs on the task's own frame and is exempt. A target the program cannot name
 //!   is refused, since whether it leaves the stack is undecidable. A destructor or
 //!   handle release `drop_insertion` runs at a scope exit counts as a call, which
@@ -45,10 +45,10 @@ mod lent_launch;
 
 use axle_hir::HirProgram;
 
-use axle_hir_facts::call::from_hir::TraitPolicy;
-use axle_hir_facts::call::suspending::{self, SuspendingFrames};
-use axle_hir_facts::call::trait_rows::TraitRows;
-use axle_hir_facts::ownership::retention::OwnershipFacts;
+use axle_sema_facts::call::from_hir::TraitPolicy;
+use axle_sema_facts::call::suspending::{self, SuspendingFrames};
+use axle_sema_facts::call::trait_rows::TraitRows;
+use axle_sema_facts::ownership::retention::OwnershipFacts;
 
 use axle_sema_kernel::graph::cfg::CfgError;
 

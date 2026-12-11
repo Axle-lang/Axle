@@ -109,7 +109,7 @@ loops only.
   `n >= i`, where `i` is a bare local that the body advances by a positive literal as
   its last statement, writes nowhere else and never has its address taken, and a body
   with no `break` or `continue` (a `continue` would skip the step). The recogniser
-  pieces are `axle_hir_facts::loops::counted`'s. Both the counter's entry interval and
+  pieces are `axle_sema_facts::loops::counted`'s. Both the counter's entry interval and
   the limit's must be finite and non-negative, and the counter's next value must fit
   its type. Iteration `k` starts at `i0 + k * step`, so the count is at most
   `floor((limit_hi − start_lo) / step) + 1` for `<=` and

@@ -224,14 +224,14 @@ repair them, so a refusal never hides behind one that is cheaper to fix.
 `ParameterRetainsReference` carries the **channel** in its `detail` — returned,
 stored, passed on to a call, moved into a spawned task, captured, address taken,
 copied into a local. The channel is `capture_channels`
-(`axle_hir_facts::ownership::param::capture`), recorded by the same walk that
+(`axle_sema_facts::ownership::param::capture`), recorded by the same walk that
 answers `captured_params`, beside the verdict and never consulted to reach it, so
 the keys of the one are exactly the set of the other. `ArgumentNotStable` names
 the shape of the first argument that was not a place the caller keeps (a fresh
 allocation, a call result, a computed value, read through a field or not) and the
 caller it sits in.
 
-The alias verdict is `axle_hir_facts::ownership::rc::alias_pair_verdicts`, which
+The alias verdict is `axle_sema_facts::ownership::rc::alias_pair_verdicts`, which
 returns the reason with the answer; `refcount_balance` stamps
 `HirLocal::refcount_pair_is_net_zero` from it and files the journal line from the
 same value, so the two cannot be two derivations. The facts crate returns data

@@ -28,7 +28,7 @@ use axle_hir::{
 };
 use axle_hir_core::{CmpOp, LocalId, RangeSignedness};
 
-use axle_hir_facts::loops::counted::{step_delta, writes_to};
+use axle_sema_facts::loops::counted::{step_delta, writes_to};
 
 use super::recognise::NormalisedLoop;
 use super::{fission, recognise, BodyFacts};
@@ -242,7 +242,7 @@ mod tests {
         AliasMap::build(&HirBlock::new(vec![], sp()))
     }
 
-    /// Shaped like the map `axle_hir_facts::place::counts::BufferCounts::trusted`
+    /// Shaped like the map `axle_sema_facts::place::counts::BufferCounts::trusted`
     /// builds for a binding the body never re-binds.
     fn counts(pairs: &[(u32, u64)]) -> HashMap<LocalId, u64> {
         pairs

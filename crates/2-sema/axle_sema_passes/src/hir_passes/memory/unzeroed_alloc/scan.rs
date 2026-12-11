@@ -7,7 +7,7 @@ use axle_hir::visitor::{
 };
 use axle_hir::{HirBlock, HirFunction, HirLambda, HirProgram, HirStmt};
 
-use axle_hir_facts::place::addr_taken::{self, AddressTaken};
+use axle_sema_facts::place::addr_taken::{self, AddressTaken};
 
 use super::local_uses::{stmt_can_divert, stmt_references_local, stmts_mutate_binding};
 use super::quiet_callees::QuietCallees;

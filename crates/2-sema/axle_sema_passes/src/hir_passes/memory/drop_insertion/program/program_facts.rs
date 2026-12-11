@@ -12,8 +12,8 @@ use std::collections::{HashMap, HashSet};
 
 use axle_hir::{HirFunction, HirProgram, HirTypeDef, TypeIndices};
 use axle_hir_core::{naming, FunctionId, HirType, PassId, Reason, Stamped, TypeId};
-use axle_hir_facts::ownership::reclaim::CleanMoveIns;
-use axle_hir_facts::ownership::strings::OwnedStringProducers;
+use axle_sema_facts::ownership::reclaim::CleanMoveIns;
+use axle_sema_facts::ownership::strings::OwnedStringProducers;
 
 use super::callee_returns::TraitDispatch;
 use super::closure_env::{compute_returns_owned_closure, ClosureEnvDrop};

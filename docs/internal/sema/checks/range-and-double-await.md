@@ -39,7 +39,7 @@ with the iterable's span instead of a spanless `CodegenError::Unsupported`.
 
 **The end of a written range is read once.** The pre-check transform `hir_passes::loops::for_of_range_end` decides it, on the row after `param_passing` and ahead of every check. When `end_is_fixed_during` cannot prove the body leaves the end unchanged, it moves `hi` into an immutable `$for_range_end` local declared ahead of the loop, in a `Block` with the loop, and the range reads that local. A shape that stays in place is the shape the bounds proofs and trip-count analyses read.
 
-The rule is a pass over finished bodies, not a step of the HIR builder, because one of its facts belongs to the whole function: which bindings it hands the address of (`axle_hir_facts::place::addr_taken`, the aliasing floor LICM and CSE read). An `&n` taken before the loop, or further on inside an enclosing loop, lets a store through a pointer or a call rewrite `n` with no write to its name. `param_passing` runs first because the `&place` arguments it lends are part of that set.
+The rule is a pass over finished bodies, not a step of the HIR builder, because one of its facts belongs to the whole function: which bindings it hands the address of (`axle_sema_facts::place::addr_taken`, the aliasing floor LICM and CSE read). An `&n` taken before the loop, or further on inside an enclosing loop, lets a store through a pointer or a call rewrite `n` with no write to its name. `param_passing` runs first because the `&place` arguments it lends are part of that set.
 
 The contract of `end_is_fixed_during`: every end first requires that the body writes none of the names it reads (`HirExpr::binding_reads` against `HirBlock::binding_writes`). Past that:
 

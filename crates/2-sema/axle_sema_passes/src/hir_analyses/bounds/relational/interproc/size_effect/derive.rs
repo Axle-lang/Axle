@@ -13,7 +13,7 @@ use axle_hir::{
 };
 use axle_hir_core::{FieldSlot, FunctionId, TypeId};
 
-use axle_hir_facts::call::writes;
+use axle_sema_facts::call::writes;
 
 use super::tracked::TrackedBinding;
 use super::SizeEffect;

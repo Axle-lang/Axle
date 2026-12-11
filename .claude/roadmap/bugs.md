@@ -427,7 +427,7 @@ fn ask(sock : Socket, path : string) : Wire ! IOException {
 ```
 
 **Where** : `crates/0-base/axle_hir_core/src/naming/handles.rs` (`HANDLE_RAW_INDEX_METHOD`) ;
-`crates/2-sema/axle_hir_facts/src/ownership/released_elsewhere.rs` (`ReleasedElsewhere::index_escaped`, l. 64 and 195)
+`crates/2-sema/axle_sema_facts/src/ownership/locals/released_elsewhere.rs` (`ReleasedElsewhere::index_escaped`, l. 64 and 195)
 (`ReleasedElsewhere::index_escaped`) ;
 `crates/2-sema/axle_sema_passes/src/hir_passes/memory/drop_insertion/ledger/release.rs`
 (`Withheld::HandleIndexEscaped`).
@@ -472,7 +472,7 @@ an array. A `SpawnResult::Discarded` `T[]` is released by the thunk (`result_rel
 the forms this path does not cover remain open: the task's `unclaimed_release`, a
 discarded `Future<T[]>` and an element of `join`.
 
-**Where** : `crates/0-base/axle_hir_core/src/verdict/memory/async_drop.rs` (`AsyncDropKind`,
+**Where** : `crates/0-base/axle_hir_core/src/verdict/memory/release/async_drop.rs` (`AsyncDropKind`,
 `of_value`, `abi_discriminant`) ; `crates/4-runtime/axle_runtime/src/concurrency/coro/types.rs`
 (`ResultDrop`, which carries neither `Array` nor the per-element walk) ;
 `crates/4-runtime/axle_runtime/src/concurrency/task/tcb.rs` (`ResultRelease`).
@@ -1079,7 +1079,7 @@ impossible.
 
 **Repro** : a stdlib generic method one of whose inner calls is a raising site with an owned
 local at the point of the call (a temporary string living across a call that raises, or a
-bounds fault treated as a raising site by `axle_hir_facts::cfg::unwind`), instantiated and
+bounds fault treated as a raising site by `axle_sema_facts::cfg::unwind`), instantiated and
 called inside a `try` — under `--alloc-stats` in a loop, the raising path leaks.
 
 **Verified state** : latent. In `ArrayList`, `HashMap` and `HashSet`, the only raises are four
@@ -1142,7 +1142,7 @@ has been updated against the tree.*
 | id | Verdict | Evidence |
 |---|---|---|
 | `§280` | open, declared copy fixed | `let g = spawn work(); let h = g;` now emits a `cancel_future_handle` on the owner (`Flow::rebind`, `Flow::revive_release`, `walk/alias.rs` ; guards `test_abandoned_handle_copy_*` in `handles/abandoned.rs`). Remain open: the assignment `h = g;` (lifetimes not ordered) and `let fs : Future<i32>[] = [ spawn work(), spawn work() ]; await fs[0];`, which emits no cancel for `fs[1]` — the release is indexed by `LocalId`, so there is no element. |
-| `§108` | open | `HANDLE_RAW_INDEX_METHOD = "rawHandle"` (`naming/handles.rs:50`) ; `ReleasedElsewhere::index_escaped` (`axle_hir_facts/src/ownership/released_elsewhere.rs`) ; guard `handle_release_hir.rs::test_a_handle_whose_index_is_read_out_is_released_by_nobody` present. |
+| `§108` | open | `HANDLE_RAW_INDEX_METHOD = "rawHandle"` (`naming/handles.rs:50`) ; `ReleasedElsewhere::index_escaped` (`axle_sema_facts/src/ownership/locals/released_elsewhere.rs`) ; guard `handle_release_hir.rs::test_a_handle_whose_index_is_read_out_is_released_by_nobody` present. |
 | `§0.0` | open | `ResultDrop` carries only `None`, `String`, `Shared`, `Owned` (`coro/types.rs:30-58`), and its doc says that an array releases nothing; `SlotDrop::from_abi` decodes `ASYNC_DROP_ARRAY` for a frame field only. |
 | `§174` | open | `launch_result/proofs.rs`, `handover/fate.rs::thread_result_walk` (l. 93) present; the three tests cited exist (`handover/tests.rs`, `launch_result_ir.rs` ×2); the two `string` result samples exist under `tests/samples/compile_pass/memory/`. |
 | `§340` | open | `axle check` on the repro: `E0001 class ListIterator is not generic`. Guard `compile_fail/generics/mutual_generic_cycle.axle` added. |
@@ -1557,7 +1557,7 @@ REPRO (not re-probed at `HEAD`; the record reports it, and the ledger entry that
 REPRO: an element of an `own` array of objects (`Node[]`) passed to an `async fn`; the caller overwrites that element before the `await` runs. Today the program is correct and alloc-balanced, so no fault is shown; the open point is which rule protects the element. The element reclaim reads the sync `retains_arg` (`elem_disqualifier`, `reclaim_lends`) where an `async` callee keeps the argument until its `await` (`retains_arg_async`). Check with `axle build <file> -O 0 --alloc-stats` after reverting the overwrite to after the `await`.
 
 **Guard**: a `compile_pass` sample with an `await` between the call and the overwrite, alloc-balanced; a unit test that forces the async answer in the element disqualifier and sees it red.
-**Where**: `crates/2-sema/axle_sema_passes/src/hir_passes/memory/drop_insertion/elements/elem_disqualifier.rs`, `crates/2-sema/axle_sema_passes/src/hir_passes/memory/drop_insertion/elements/reclaim_lends.rs`, the `retains_arg_async` reader in `axle_hir_facts/src/ownership/retention/kept.rs`.
+**Where**: `crates/2-sema/axle_sema_passes/src/hir_passes/memory/drop_insertion/elements/elem_disqualifier.rs`, `crates/2-sema/axle_sema_passes/src/hir_passes/memory/drop_insertion/elements/reclaim_lends.rs`, the `retains_arg_async` reader in `axle_sema_facts/src/ownership/retention/kept.rs`.
 **Size**: S
 **Source**: `.claude/audit/decisions/2026-11-17-ownership-decision-centre.md` §0.B "Open doubt", §4 row 5, §2 q1 table.
 

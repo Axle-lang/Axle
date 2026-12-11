@@ -2,7 +2,7 @@
 //! lookup the code actions and the receiver resolution ask.
 //!
 //! The scope rules themselves (a `let` of a closed block, a loop or catch
-//! binder, a match-arm pattern) are `axle_hir_facts`'s
+//! binder, a match-arm pattern) are `axle_sema_facts`'s
 //! [`ScopePoint::visible_locals`]; this module only keeps the answer as a
 //! set that a `HirLocal` is tested against.
 //!
@@ -14,7 +14,7 @@ use std::collections::HashSet;
 use axle_diagnostics::SourceId;
 use axle_hir::{HirFunction, HirLocal};
 use axle_hir_core::LocalId;
-use axle_hir_facts::scope::ScopePoint;
+use axle_sema_facts::scope::ScopePoint;
 
 /// The locals of one function that a name written at `offset` can resolve to.
 pub(crate) struct LocalScope {

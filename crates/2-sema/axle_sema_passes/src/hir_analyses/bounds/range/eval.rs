@@ -25,8 +25,8 @@ use axle_hir::{HirArraySegment, HirExpr, HirExprKind, HirLValue};
 use axle_hir_core::{ArithOp, CompoundOp, IncDecOp, UnaryOp};
 use axle_interval::Interval;
 
-use axle_hir_facts::int::transfers;
-use axle_hir_facts::int::ty_range::{fit_or_top, int_type_range};
+use axle_sema_facts::int::transfers;
+use axle_sema_facts::int::ty_range::{fit_or_top, int_type_range};
 
 use crate::hir_analyses::nonneg_facts::{interval_proves_nonneg, SRC_RANGE};
 use crate::hir_analyses::range::env::{env_get, env_set, join_env, param_get, Env};

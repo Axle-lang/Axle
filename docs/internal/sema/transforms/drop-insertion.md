@@ -146,7 +146,7 @@ and the `//!` that states the mutation window; `driver.rs` is the entry.
   | Table | Derived once, read by |
   |---|---|
   | `OwnedStringFacts`, which holds the callee `OwnershipFacts` | every table of the pass |
-  | `CleanMoveIns` (`axle_hir_facts::ownership::reclaim`), the clean move-in temps of every body | `FieldPlan::build`, both `FieldElementOwners` proofs |
+  | `CleanMoveIns` (`axle_sema_facts::ownership::reclaim`), the clean move-in temps of every body | `FieldPlan::build`, both `FieldElementOwners` proofs |
   | `value_destructors`, the structs that carry a teardown | every body's reclaim and its `own` parameters |
 
   What a field owns of its payload (an owned `string`, slots no other owner holds) is

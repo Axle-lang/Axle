@@ -27,8 +27,8 @@ use std::collections::HashSet;
 
 use axle_hir::{HirCallTarget, HirExprKind, HirFunction, HirProgram};
 use axle_hir_core::{FunctionId, LocalId};
-use axle_hir_facts::ownership::index_only::IndexOnlyLocals;
-use axle_hir_facts::ownership::retention::OwnershipFacts;
+use axle_sema_facts::ownership::index_only::IndexOnlyLocals;
+use axle_sema_facts::ownership::retention::OwnershipFacts;
 
 /// The locals of a body that a returned buffer may be named by.
 struct FilledLocals {
@@ -98,7 +98,7 @@ impl FreshArrayProducers {
 mod tests {
     use axle_hir::HirProgram;
     use axle_hir_core::FunctionId;
-    use axle_hir_facts::ownership::retention::OwnershipFacts;
+    use axle_sema_facts::ownership::retention::OwnershipFacts;
 
     use super::FreshArrayProducers;
     use crate::tests;

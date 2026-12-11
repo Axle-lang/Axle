@@ -234,7 +234,7 @@ declared before its `try` keeps the call in place. The block tail needs no such
 stamp: it pops its frame before it stamps, so the stack already says what is left.
 
 A constructor that declares no `!` still counts as raising: every allocation that
-calls a constructor is a raising site (`axle_hir_facts::cfg::unwind`), the direction
+calls a constructor is a raising site (`axle_sema_facts::cfg::unwind`), the direction
 that pays a temporary under a `try` and never a double release. A `throw E(..)` with
 something to release under a receiving `try` therefore binds its allocation first.
 A lambda is a leaf of that reading: its body raises into its own frame.

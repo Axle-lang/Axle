@@ -10,7 +10,7 @@
 //! Entry: a function body. Exit: the node ids of the step expressions proven this
 //! way. The shape and its wrap question
 //! ([`CountedShape::reaches_limit_before_wrapping`]) are
-//! [`axle_hir_facts::loops::counted`]'s answers; this module only records the
+//! [`axle_sema_facts::loops::counted`]'s answers; this module only records the
 //! steps that answer yes.
 
 use std::collections::HashSet;
@@ -19,8 +19,8 @@ use axle_hir::visitor::{walk_hir_stmt, HirVisit};
 use axle_hir::{HirBlock, HirExpr, HirStmt, HirStmtKind};
 use axle_hir_core::HirNodeId;
 
-use axle_hir_facts::loops::counted::{self, CountedShape};
-use axle_hir_facts::place::addr_taken::{self, AddressTaken};
+use axle_sema_facts::loops::counted::{self, CountedShape};
+use axle_sema_facts::place::addr_taken::{self, AddressTaken};
 
 /// The step expressions of a function that cannot wrap their counter.
 pub(super) struct GuardedSteps {

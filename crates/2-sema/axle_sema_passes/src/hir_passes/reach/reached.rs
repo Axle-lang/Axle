@@ -23,9 +23,9 @@
 
 use axle_hir::{HirFunction, HirProgram};
 use axle_hir_core::{CrateId, FunctionId, TypeId};
-use axle_hir_facts::call::edge::CallEdge;
-use axle_hir_facts::call::from_hir::{self, EdgeSemantics, TraitPolicy};
-use axle_hir_facts::call::trait_rows::TraitRows;
+use axle_sema_facts::call::edge::CallEdge;
+use axle_sema_facts::call::from_hir::{self, EdgeSemantics, TraitPolicy};
+use axle_sema_facts::call::trait_rows::TraitRows;
 
 use axle_sema_kernel::dataflow::worklist::propagate_bounded;
 

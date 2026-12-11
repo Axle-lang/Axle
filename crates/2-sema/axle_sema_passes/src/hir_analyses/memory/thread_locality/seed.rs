@@ -22,7 +22,7 @@ use axle_hir::visitor::{walk_hir_expr, HirVisit};
 use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirProgram, HirTypeDef};
 use axle_hir_core::{FunctionId, HirType, SpawnRuntime, TypeId};
 
-use axle_hir_facts::ownership::retention::OwnershipFacts;
+use axle_sema_facts::ownership::retention::OwnershipFacts;
 
 use axle_sema_kernel::dataflow;
 use axle_sema_kernel::ownership::Reach;

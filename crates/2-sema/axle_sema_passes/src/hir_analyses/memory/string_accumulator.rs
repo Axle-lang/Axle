@@ -34,7 +34,7 @@ use axle_hir::{
 };
 use axle_hir_core::LocalId;
 
-use axle_hir_facts::ownership::retention::OwnershipFacts;
+use axle_sema_facts::ownership::retention::OwnershipFacts;
 
 /// What the scan asks of a callee.
 pub(crate) trait StringCallees {

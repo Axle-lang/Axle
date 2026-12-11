@@ -9,7 +9,7 @@
 //! Both classifications are **exhaustive over their kind**, so a new form
 //! breaks this file until it is classified rather than silently reading as
 //! non-parking — which would lose the frame-suspension fact
-//! `axle_hir_facts::call::suspending` derives from these two, and the E0767
+//! `axle_sema_facts::call::suspending` derives from these two, and the E0767
 //! raised on it.
 
 use axle_hir_core::SuspensionKind;

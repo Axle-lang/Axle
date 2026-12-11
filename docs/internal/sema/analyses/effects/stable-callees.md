@@ -126,7 +126,7 @@ reverse. Callees that loop (`will_return` is false for any loop) stay refused;
 a counted-loop proof for callees is a separate piece of work.
 
 Guards: the unit tests of `stable_callees` (the gate over a stamped summary)
-and of `axle_hir_facts::call::writes` (one refusal per unsound shape above),
+and of `axle_sema_facts::call::writes` (one refusal per unsound shape above),
 `crates/2-sema/axle_sema/tests/pipeline/loop_hoist_purity.rs` (front-end programs,
 each refusal beside a twin that hoists), the sample pair
 `tests/samples/compile_pass/optimize/loop_hoist_callee_stores.axle` /

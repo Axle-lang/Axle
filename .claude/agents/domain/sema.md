@@ -1,6 +1,6 @@
 ---
 name: sema
-description: "The HIR and everything that produces it — the six stages, the pass order, the stamps codegen later reads, and the diagnostics a bad program earns. Knows `hir_builder`, `hir_checks`, `hir_passes`, `hir_analyses`, `axle_hir_facts`, `axle_sema_base` (the diagnostics) and `axle_sema_kernel`. Use for a new HIR variant or field, a new analysis, a pass that fires when it should not (or does not fire when it should), an E0xxx diagnostic, or any question about what sema decided for a given program."
+description: "The HIR and everything that produces it — the six stages, the pass order, the stamps codegen later reads, and the diagnostics a bad program earns. Knows `hir_builder`, `hir_checks`, `hir_passes`, `hir_analyses`, `axle_sema_facts`, `axle_sema_base` (the diagnostics) and `axle_sema_kernel`. Use for a new HIR variant or field, a new analysis, a pass that fires when it should not (or does not fire when it should), an E0xxx diagnostic, or any question about what sema decided for a given program."
 model: sonnet
 tools: Read, Grep, Glob, Edit, Write
 ---
@@ -43,7 +43,7 @@ a mechanism gets rebuilt beside the one that already exists.
 | `crates/2-sema/axle_sema_passes/src/hir_checks/` | the blocking checks and their E0xxx codes |
 | `crates/2-sema/axle_sema_passes/src/hir_passes/` | the transforms, by construct |
 | `crates/2-sema/axle_sema_passes/src/hir_analyses/` | the stamping passes + `schedule.rs` (their order) |
-| `crates/2-sema/axle_hir_facts/` | the shared facts (int fold, CFG/unwind) sema and codegen both read |
+| `crates/2-sema/axle_sema_facts/` | the shared facts (int fold, CFG/unwind) sema and codegen both read |
 | `crates/0-base/axle_hir_core/src/verdict/` | the total-enum carriers, in folders: `abi`, `access`, `arithmetic`, `class`, `control`, `effects`, `function`, `memory` |
 
 ## The facts you alone write
@@ -58,7 +58,7 @@ turns into a miscompile rather than a lost optimisation.
 | `scalar_signedness` | `hir_analyses::arithmetic::scalar_signedness` | codegen `ops::{arith,compare,bit}` | `Signed` — conservative |
 | `len_source` | `hir_analyses::length::len_source` | codegen `mem::index::gep`, `array_len` | `Unknown` — no guard elided |
 | `field_len` | `hir_analyses::length::field_len` | sema `bounds_dom`; codegen `mem::index::gep` | `Header` — a load, not a fold |
-| `static_buf_count` (on `HirLocal`) | `axle_sema_lowering` `hir_builder::stmt::var_decl` | `axle_hir_facts::place::counts`; sema `range`, `bounds_dom`; codegen `mem::index::gep` | **stale — a miscompile if written** |
+| `static_buf_count` (on `HirLocal`) | `axle_sema_lowering` `hir_builder::stmt::var_decl` | `axle_sema_facts::place::counts`; sema `range`, `bounds_dom`; codegen `mem::index::gep` | **stale — a miscompile if written** |
 | `may_throw` | `hir_analyses::may_throw` | sema exception flow; codegen cleanup | not-throwing |
 | `termination` | `hir_analyses::termination` | codegen `termination.rs` | does not terminate |
 

@@ -15,8 +15,8 @@ use axle_hir::{
 };
 use axle_hir_core::{BuiltinId, FunctionId, HirType, LocalId, ParamId};
 
-use axle_hir_facts::ownership::retention::OwnershipFacts;
-use axle_hir_facts::ownership::strings::OwnedStringProducers;
+use axle_sema_facts::ownership::retention::OwnershipFacts;
+use axle_sema_facts::ownership::strings::OwnedStringProducers;
 
 use crate::hir_passes::memory::exception_message::ExceptionMessages;
 

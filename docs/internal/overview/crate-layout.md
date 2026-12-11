@@ -24,7 +24,7 @@ question in the table, then check the layer rule before adding a dependency.
 | `axle_codegen_llvm_kernel` | L0 | Language-agnostic IR-construction kernel: `FnBuilder` (guarded block / branch / φ / memory assembly), the `downcast::expect_*` family, the `regions` that open and close a control-flow shape (`CondBranch`, `CondGuard`, `GuardChain`, `NullGuard`, `CountedLoop`, `TagSwitch`, `FastPath`, `SynthFn`), `bounds` and the `IndexProof` an `inbounds` GEP takes, `types::Repr`, `AbiLayout`, `globals`, `machine` (target machine, pass pipeline, object emit) and the `lld` door that links an image in-process. Depends only on `inkwell`, LLVM's own archives and the mechanism half of `axle_common`; references no HIR / Axle type. `axle_codegen` reaches it via `cg.ir()`; `IrError` maps back through one `From`. See [`kernels.md`](kernels.md). | `crates/3-codegen/axle_codegen_llvm_kernel/README.md` |
 | `axle_lexer` | L2 | Tokenisation via logos | `crates/1-frontend/axle_lexer/README.md` |
 | `axle_parser` | L2 | Recursive descent + Pratt → AST | `crates/1-frontend/axle_parser/README.md` |
-| `axle_hir_facts` | L2 | The derivations several `axle_sema` pass families read and none owns: the call graph and its resolution, the one HIR→CFG descent and the unwind-site list, the place classifiers, the ownership tables, the integer window/transfer pair. Sits **below** every pass family; `check_layers.sh` pins the edges that would invert that | `crates/2-sema/axle_hir_facts/README.md` |
+| `axle_sema_facts` | L2 | The derivations several `axle_sema` pass families read and none owns: the call graph and its resolution, the one HIR→CFG descent and the unwind-site list, the place classifiers, the ownership tables, the integer window/transfer pair. Sits **below** every pass family; `check_layers.sh` pins the edges that would invert that | `crates/2-sema/axle_sema_facts/README.md` |
 | `axle_sema_base` | L2 | What the lowering and the passes over the HIR both read and neither owns: `SemanticError` with its codes and message factories, the assignability rules, the literal-integer evaluator. Walks no program and holds no state | `crates/2-sema/axle_sema_base/README.md` |
 | `axle_sema_lowering` | L2 | The elaboration: `hir_builder` resolves names and types, types every expression, instantiates generics and stdlib classes and places the coercions; `lowering` is the one ordered run over the crates of a build. The only crate of sema that reads the AST, and it has no edge to the passes | `crates/2-sema/axle_sema_lowering/README.md` |
 | `axle_sema_passes` | L2 | Everything done to a program once it is HIR: `hir_checks` (verify), `hir_passes` (rewrite), `hir_analyses` (stamp) and `pipeline`, the one ordered run of the four pass tables. Depends on no AST crate and not on the lowering: a pass cannot ask how the HIR was produced | `crates/2-sema/axle_sema_passes/README.md` |
@@ -74,7 +74,7 @@ question in the table, then check the layer rule before adding a dependency.
                          axle_reactor · axle_stdlib ·
                          axle_stdlib_macros · axle_tls
                                        │
-  L2  analysis           axle_lexer · axle_parser · axle_hir_facts · axle_sema_base · axle_sema_lowering · axle_sema_passes · axle_sema
+  L2  analysis           axle_lexer · axle_parser · axle_sema_facts · axle_sema_base · axle_sema_lowering · axle_sema_passes · axle_sema
                                        │
   L1  domain              axle_common · axle_diagnostics · axle_ast · axle_hir_core · axle_hir
                                        │
@@ -143,7 +143,7 @@ cross-checks the `Depends on:` list against the manifest's `[dependencies]`:
 adding an `axle_*` dependency fails the gate until the header names it. Without
 the cross-check the header is an ordinary comment about a list that changes, and
 rots on the first edit (CONV-031). `[dev-dependencies]` are out of scope — a
-test edge is not a layering edge, which is why `axle_hir_facts` can depend on
+test edge is not a layering edge, which is why `axle_sema_facts` can depend on
 `axle_sema` for its test harness alone.
 
 ### R-08 — `axle_runtime` is linked into user binaries

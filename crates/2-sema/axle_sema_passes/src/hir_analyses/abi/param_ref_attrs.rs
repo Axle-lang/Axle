@@ -49,7 +49,7 @@ use axle_hir::visitor::HirVisit;
 use axle_hir::HirProgram;
 use axle_hir_core::{ParamAbiAttrs, ParamPassing};
 
-use axle_hir_facts::ownership::param::capture::captured_params;
+use axle_sema_facts::ownership::param::capture::captured_params;
 
 use super::param_abi_attrs::{param_lowers_to_pointer, AbiTypeIds};
 use super::param_ref_walk::ParamAccessWalk;

@@ -1,9 +1,9 @@
 //! The loop nest one precheck spans: the loop the hoist starts from, and the
 //! counted `for-of` loops its body runs on every iteration, recursively.
 //!
-//! Each level is a [`CountedShape`] read by [`axle_hir_facts::loops::counted`],
+//! Each level is a [`CountedShape`] read by [`axle_sema_facts::loops::counted`],
 //! with the cursors and derived locals its body moves
-//! ([`axle_hir_facts::loops::cursor`]) and the accesses that run on every one
+//! ([`axle_sema_facts::loops::cursor`]) and the accesses that run on every one
 //! of its iterations ([`super::unconditional`]). What this module adds is the
 //! policy the facts crate leaves to its consumer.
 //!
@@ -40,11 +40,11 @@ use axle_hir::{
 use axle_hir_core::{CastKind, HirType, LocalId};
 use axle_interval::Interval;
 
-use axle_hir_facts::int::const_eval::const_int;
-use axle_hir_facts::loops::canon::{AtomKey, Canonicalizer, Level};
-use axle_hir_facts::loops::counted::{self, CountedShape, LoopForm};
-use axle_hir_facts::loops::cursor::{self, BodyLocals};
-use axle_hir_facts::place::addr_taken::AddressTaken;
+use axle_sema_facts::int::const_eval::const_int;
+use axle_sema_facts::loops::canon::{AtomKey, Canonicalizer, Level};
+use axle_sema_facts::loops::counted::{self, CountedShape, LoopForm};
+use axle_sema_facts::loops::cursor::{self, BodyLocals};
+use axle_sema_facts::place::addr_taken::AddressTaken;
 use axle_sema_kernel::induction::span::MAX_DEPTH;
 use axle_sema_kernel::induction::{LevelId, Poly};
 

@@ -14,7 +14,7 @@ use axle_hir_core::{
     ScalarSignedness, Stamped,
 };
 
-use axle_hir_facts::place::addr_taken;
+use axle_sema_facts::place::addr_taken;
 
 use super::quiet_callees::QuietCallees;
 use super::scan::scan_block;

@@ -8,7 +8,7 @@
 
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{HirExpr, HirStmt};
-use axle_hir_facts::cfg::loop_parts::LoopParts;
+use axle_sema_facts::cfg::loop_parts::LoopParts;
 
 /// The nodes met so far while walking one loop.
 #[derive(Default)]

@@ -25,7 +25,7 @@ use axle_hir::{
 };
 use axle_hir_core::{FieldSlot, FunctionId, HirType, LocalId, TypeId};
 
-use axle_hir_facts::ownership::reclaim::{
+use axle_sema_facts::ownership::reclaim::{
     ctor_alloc_args, is_fresh_owned_alloc_with, is_safe_move_in, FreshTemps, LiteralTakeover,
 };
 

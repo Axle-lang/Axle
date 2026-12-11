@@ -62,7 +62,7 @@ inside its scope. The path, read from the code:
    `Future<T>` local that is `CancelFutureHandle`, with no filter on the handle
    kind.
 3. `stamp_throwing_calls` (`walk/walker_ops.rs`) stamps each raising site that
-   `axle_hir_facts::cfg::unwind` names, with `active_unwind_decs`. Its statements
+   `axle_sema_facts::cfg::unwind` names, with `active_unwind_decs`. Its statements
    come from `release_batch(raise.released)`, the same batch the normal exit
    emits. So the cancel is in the replayed list of every such site whose frame
    holds the handle.

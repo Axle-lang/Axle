@@ -1,7 +1,7 @@
 //! Expression-level walker for the ownership lattice.
 
 use axle_hir::{HirArraySegment, HirExpr, HirExprKind, HirLValue};
-use axle_hir_facts::cfg::unwind;
+use axle_sema_facts::cfg::unwind;
 
 use super::{meet_all, walk_block, walk_branch_body};
 use crate::hir_checks::ownership::flow::dependents;

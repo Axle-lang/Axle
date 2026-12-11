@@ -21,7 +21,7 @@ use std::collections::HashSet;
 use axle_hir::HirProgram;
 use axle_hir_core::FunctionId;
 
-use axle_hir_facts::call::from_hir;
+use axle_sema_facts::call::from_hir;
 use axle_sema_kernel::dataflow;
 
 /// The functions that lie on a direct-call cycle. A function in this set

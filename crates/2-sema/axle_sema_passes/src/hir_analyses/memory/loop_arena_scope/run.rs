@@ -6,7 +6,7 @@ use std::collections::HashSet;
 use axle_hir::{HirBlock, HirLoopMeta, HirProgram};
 use axle_hir_core::LocalId;
 
-use axle_hir_facts::ownership::retention::OwnershipFacts;
+use axle_sema_facts::ownership::retention::OwnershipFacts;
 
 use super::origin::ArenaStorage;
 use super::scopes::{walk_iteration_scopes, IterationScopes};

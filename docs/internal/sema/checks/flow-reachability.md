@@ -68,7 +68,7 @@ emits **E0008**; a `continue` at `loop_depth == 0` emits **E0013**.
 Both `break` and `continue` resolve only against the innermost loop.
 
 Which part of a loop its own jumps are written in is
-`axle_hir_facts::cfg::loop_parts::LoopParts`'s answer: the body alone. The
+`axle_sema_facts::cfg::loop_parts::LoopParts`'s answer: the body alone. The
 test, the update and a `for`'s init are walked at the enclosing depth, so a
 jump written in one (a `match` arm in a `for` update, say) leaves the enclosing
 loop, and is E0008 / E0013 when there is none — the same target codegen gives

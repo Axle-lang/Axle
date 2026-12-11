@@ -53,7 +53,7 @@ The plan is withheld in four cases, each of which keeps the dispatcher:
 - the elements **need a per-slot walk** — that release is a `FreeArray`.
 
 "Never bound again, and only indexed or measured" is one answer for the whole
-compiler, `axle_hir_facts::ownership::index_only::IndexOnlyLocals`: the escape
+compiler, `axle_sema_facts::ownership::index_only::IndexOnlyLocals`: the escape
 stamp below and the release plan above read it, so the two cannot disagree about
 a local.
 
@@ -67,7 +67,7 @@ leaves its frame, so it is not allocated at all:
   and a region of `ARRAY_HEADER_SIZE + count * sizeof(T)` bytes within
   `limits::STACK_ALLOC_BYTES_MAX`. `HirNewArray::frame_region_bytes` answers it.
 - **Verdict.** `hir_passes::escape` stamps `HirNewArray::confinement`
-  ([`FrameConfinement`](/crates/0-base/axle_hir_core/src/verdict/memory/confinement.rs))
+  ([`FrameConfinement`](/crates/0-base/axle_hir_core/src/verdict/memory/allocation/confinement.rs))
   `Confined` for such a declaration, in the same mandatory row as the `HeapAlloc`
   escape stamp. Anything it cannot prove stays `Escapes`: the buffer is then the
   heap buffer the rest of this page describes. A body that is not the author's

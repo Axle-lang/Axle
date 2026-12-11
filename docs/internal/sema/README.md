@@ -167,7 +167,7 @@ Blocking diagnostics, sequenced by the `checks_schedule.rs` table (run by the ke
 
 Detail on the less obvious rows:
 
-- **E0767** — an `async fn` body reaching a suspension through the functions it calls, or through a constructor it runs with `new T(…)`, resolved transitively by `axle_hir_facts::call::suspending`.
+- **E0767** — an `async fn` body reaching a suspension through the functions it calls, or through a constructor it runs with `new T(…)`, resolved transitively by `axle_sema_facts::call::suspending`.
 - **E0769** — a task's handle leaving the function while the task borrows a local that function keeps, read off the launch's `ArgHandover::Lent` stamp and traced by `concurrency/handle_origins`.
 - **E0761** — `==` on a value compared as a whole (a `struct`, a tuple, a `T[N]`, a vector). Late for the same reason `extern_layout` is: "is this operand a struct" reads another type's definition.
 - **E0775** — a `print` argument with no rendering; late so a `for … of` over an integer reports the loop head, not the print.
@@ -271,14 +271,14 @@ Other cases:
 
 #### `pass/`
 
-The Axle half of the kernel's pass driver, read by all four schedule tables and owned by none. None of the three files derives anything from a program, which is what keeps them out of `axle_hir_facts`.
+The Axle half of the kernel's pass driver, read by all four schedule tables and owned by none. None of the three files derives anything from a program, which is what keeps them out of `axle_sema_facts`.
 
 - `facts.rs` — `FactSet` / `SemaFact`: *which* facts exist, so a row declares what its rewrite destroys and the driver clears it. Applying an invalidation **clears** rather than recomputes, so the direction of conservativity inverts here and a row declares a fact only when it genuinely breaks it.
 - `report.rs` — the one sink turning a kernel `OrderError`, or a refused request to drop a mandatory transform, into `SemanticError::pass_schedule_invalid`.
 - `watch.rs` — the observer at the single loop driving every pass: did it run, did the program come out different.
 
 The facts more than one of those families reads live one layer down, in
-[`axle_hir_facts`](/crates/2-sema/axle_hir_facts/README.md): the
+[`axle_sema_facts`](/crates/2-sema/axle_sema_facts/README.md): the
 call-site → body resolution and the graph built from it, the one HIR→CFG
 descent, the unwind-site list, the place classifiers (transparent-wrapper peel,
 root binding, loop-relative index, written locals), the ownership tables

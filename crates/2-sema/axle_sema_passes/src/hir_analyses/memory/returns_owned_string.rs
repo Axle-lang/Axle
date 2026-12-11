@@ -43,8 +43,8 @@ use axle_hir::{
 };
 use axle_hir_core::{HirType, LocalId};
 
-use axle_hir_facts::ownership::retention::OwnershipFacts;
-use axle_hir_facts::ownership::strings;
+use axle_sema_facts::ownership::retention::OwnershipFacts;
+use axle_sema_facts::ownership::strings;
 use axle_sema_kernel::dataflow;
 
 use super::string_accumulator::{accumulator_locals, call_only_reads, StringCallees};

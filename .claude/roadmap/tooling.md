@@ -752,7 +752,7 @@ E0xxx and its samples.
 
 **Where**: `crates/0-base/axle_hir/src/program/mod.rs` (`nonneg_values`,
 `set_discharged_faults`), `crates/0-base/axle_hir/src/pattern.rs`
-(`HirPattern::Unsupported`), `crates/2-sema/axle_hir_facts/src/cfg/unwind.rs`
+(`HirPattern::Unsupported`), `crates/2-sema/axle_sema_facts/src/cfg/unwind.rs`
 (`node_unwind_cleanups`).
 **Docs**: `docs/internal/sema/README.md`, `docs/internal/memory/README.md`.
 **Guard**: a test of `inline_trivial` or generic instantiation on a copied `await`,
@@ -2961,7 +2961,7 @@ prefix on Linux), or serialise the network tests of the binary.
 
 ### §825 — One hundred and seventy-eight internal rustdoc links do not resolve, and no gate sees it 🟡
 
-`cargo doc -p axle_hir -p axle_sema -p axle_hir_facts -p axle_sema_kernel --no-deps
+`cargo doc -p axle_hir -p axle_sema -p axle_sema_facts -p axle_sema_kernel --no-deps
 --document-private-items` prints 178 `warning: unresolved link` (2026-11-22). `axle_doccheck`
 resolves the paths cited in a comment, not its rustdoc links in brackets: a link to a
 deleted method (`CtorFieldInit::report_missing`, fixed) or to a moved field
@@ -3243,7 +3243,7 @@ Lines: `action.yml:26-28` and `:65`; `Dockerfile:12` and `:90`.
 
 ### §1105 — The fact layer's tests lower sources through a second harness with a narrower prelude 🟢
 
-`crates/2-sema/axle_hir_facts/src/test_support.rs` keeps its own `stdlib_metadata()` and
+`crates/2-sema/axle_sema_facts/src/test_support.rs` keeps its own `stdlib_metadata()` and
 `analyze_code`. It decodes `axle_stdlib::STDLIB_METADATA` alone.
 
 The harness every other sema crate shares, `axle_sema_testkit`, also merges
@@ -3251,13 +3251,13 @@ The harness every other sema crate shares, `axle_sema_testkit`, also merges
 can therefore see two preludes: a fixture here that declares `class E extends Exception`
 does not resolve the base the way a real compilation does.
 
-**Repro**: lower `class E extends Exception {}` through `axle_hir_facts`'s `analyze_code`
+**Repro**: lower `class E extends Exception {}` through `axle_sema_facts`'s `analyze_code`
 and through `axle_sema_testkit::analyze_code`, and compare the diagnostics.
 
-**Fix**: `axle_hir_facts` takes `axle_sema_testkit` as a dev-dependency and drops
+**Fix**: `axle_sema_facts` takes `axle_sema_testkit` as a dev-dependency and drops
 `test_support.rs`. Any test whose result moves is a test that was reading the narrower
 prelude.
 **Guard**: the crate's own tests, green under the shared harness; no second
 `fn stdlib_metadata` under `crates/2-sema/`.
-**Where**: `crates/2-sema/axle_hir_facts/src/test_support.rs`
+**Where**: `crates/2-sema/axle_sema_facts/src/test_support.rs`
 **Size**: S

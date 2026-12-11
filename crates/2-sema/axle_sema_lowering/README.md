@@ -3,7 +3,7 @@
 **Layer L2** — the elaboration: an AST becomes a typed, resolved `HirProgram`.
 
 Depends on `axle_ast`, `axle_common`, `axle_diagnostics`, `axle_hir_core`,
-`axle_hir`, `axle_hir_facts`, `axle_sema_base`, `axle_interval`, `axle_sema_kernel`. Not on the passes: what
+`axle_hir`, `axle_sema_facts`, `axle_sema_base`, `axle_interval`, `axle_sema_kernel`. Not on the passes: what
 runs on the HIR afterwards is not something lowering can ask.
 
 It is the one crate of semantic analysis that reads the AST.

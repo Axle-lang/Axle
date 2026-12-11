@@ -95,7 +95,7 @@ is refuted.
 A call site that passes no argument for a slot refutes it, and a slot the proof
 is not asked about is refuted before anything is posted.
 
-The slots are numbered by `axle_hir_facts::call::param_index::ParamIndex`, the
+The slots are numbered by `axle_sema_facts::call::param_index::ParamIndex`, the
 same `(function, parameter) ↔ node` table the other parameter fixpoints use.
 
 ## Which parameter slots are asked

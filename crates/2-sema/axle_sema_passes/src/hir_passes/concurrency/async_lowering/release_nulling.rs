@@ -40,7 +40,7 @@ use axle_hir::{
 use axle_hir_core::naming::async_throw_temp_name;
 use axle_hir_core::{AsyncFrameArrayDrop, AsyncFrameDrop, HirType, LocalId};
 
-use axle_hir_facts::cfg::unwind;
+use axle_sema_facts::cfg::unwind;
 
 use super::departure_hoist::PlacedDepartures;
 use super::flag_classes::{CopyComponents, FieldCopy, FlagClasses};

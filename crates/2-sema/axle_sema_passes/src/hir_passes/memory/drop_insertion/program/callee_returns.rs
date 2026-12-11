@@ -32,8 +32,8 @@
 use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirProgram};
 use axle_hir_core::{FunctionId, HirType, LocalId};
 
-use axle_hir_facts::call::trait_rows::TraitRows;
-use axle_hir_facts::ownership::retention::OwnershipFacts;
+use axle_sema_facts::call::trait_rows::TraitRows;
+use axle_sema_facts::ownership::retention::OwnershipFacts;
 
 use axle_sema_kernel::ownership::decide::ResultAlias;
 

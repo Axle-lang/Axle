@@ -14,8 +14,8 @@ use axle_hir::{
 };
 use axle_hir_core::{HirType, LocalId, SpawnRuntime};
 
-use axle_hir_facts::ownership::retention::OwnershipFacts;
-use axle_hir_facts::ownership::strings::OwnedStringProducers;
+use axle_sema_facts::ownership::retention::OwnershipFacts;
+use axle_sema_facts::ownership::strings::OwnedStringProducers;
 
 use super::future_fields::FutureFieldLaunches;
 

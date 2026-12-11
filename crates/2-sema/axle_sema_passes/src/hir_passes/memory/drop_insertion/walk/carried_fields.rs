@@ -39,7 +39,7 @@ use axle_hir::{
 };
 use axle_hir_core::{AccessBytes, HirType, LocalId, TypeId};
 
-use axle_hir_facts::ownership::reclaim::{self, LiteralTakeover};
+use axle_sema_facts::ownership::reclaim::{self, LiteralTakeover};
 
 use super::walker::Walker;
 use crate::error::SemanticError;

@@ -17,7 +17,7 @@ use axle_hir::{HirArithBinary, HirExpr, HirExprKind};
 use axle_hir_core::ArithOp;
 use axle_interval::Interval;
 
-use axle_hir_facts::int::transfers;
+use axle_sema_facts::int::transfers;
 
 use super::env::Env;
 use super::eval_pure::eval_pure;

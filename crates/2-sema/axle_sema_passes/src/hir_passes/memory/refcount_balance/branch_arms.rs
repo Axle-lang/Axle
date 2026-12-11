@@ -25,7 +25,7 @@ use std::mem;
 
 use axle_hir::{HirBlock, HirExpr, HirExprKind, HirStmt, HirStmtKind, NodeBuilder};
 
-use axle_hir_facts::ownership::rc::{classify_init, is_inc_balanced_shared, RcInitSource};
+use axle_sema_facts::ownership::rc::{classify_init, is_inc_balanced_shared, RcInitSource};
 
 use super::Walker;
 

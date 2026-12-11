@@ -15,8 +15,8 @@ use std::collections::HashMap;
 use axle_hir::HirProgram;
 use axle_hir_core::{FunctionId, TypeId};
 
-use axle_hir_facts::ownership::retention::OwnershipFacts;
-use axle_hir_facts::ownership::strings::OwnedStringProducers;
+use axle_sema_facts::ownership::retention::OwnershipFacts;
+use axle_sema_facts::ownership::strings::OwnedStringProducers;
 
 use crate::hir_analyses::memory::launch_result::{CalleeVerdicts, ResultProofs};
 use crate::hir_passes::memory::drop_insertion::program::callee_returns::TraitDispatch;

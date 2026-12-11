@@ -18,7 +18,7 @@ use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
 use axle_hir::{HirExpr, HirExprKind, HirGlobal};
 use axle_hir_core::ParamId;
 
-use axle_hir_facts::int::const_eval::const_int;
+use axle_sema_facts::int::const_eval::const_int;
 
 use super::constructors::CtorSites;
 

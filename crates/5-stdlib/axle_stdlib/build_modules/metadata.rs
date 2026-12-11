@@ -19,7 +19,7 @@ use axle_hir::stdlib_metadata::{
 };
 use axle_hir::{visitor, HirLValue, HirTypeDef, HirVisit};
 use axle_hir_core::{naming, ArraySize, HirFunctionKind};
-use axle_hir_facts::ownership::retention::OwnershipFacts;
+use axle_sema_facts::ownership::retention::OwnershipFacts;
 
 use super::abstract_instances::abstract_instances_of;
 use super::generic_body_refs::collect_generic_body_refs;

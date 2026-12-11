@@ -9,11 +9,11 @@
 //! and the guard narrowing sound.
 //!
 //! Its arithmetic (through [`super::remainder::arith_binary`]), bit and cast
-//! transfers are [`axle_hir_facts::int::transfers`]'s table and the same cast
+//! transfers are [`axle_sema_facts::int::transfers`]'s table and the same cast
 //! kinds, and a cell of a sealed table reads [`super::RangeCtx::cell_read`], all
 //! the ones [`super::eval`] reads. Restating them
 //! here is what would let the two diverge on `Div`, on a variable `Mod` divisor,
-//! or on the cast through [`axle_hir_facts::int::transfers::int_cast`] a
+//! or on the cast through [`axle_sema_facts::int::transfers::int_cast`] a
 //! truncation needs: a value read by one
 //! evaluator and evaluated by the other would then carry two intervals. The
 //! confinement of `+ − ×` (and `<<`) to the result type lives there with its
@@ -23,8 +23,8 @@
 use axle_hir::{HirExpr, HirExprKind};
 use axle_interval::Interval;
 
-use axle_hir_facts::int::transfers;
-use axle_hir_facts::int::ty_range::int_type_range;
+use axle_sema_facts::int::transfers;
+use axle_sema_facts::int::ty_range::int_type_range;
 
 use crate::hir_analyses::range::env::{env_get, param_get, Env};
 use crate::hir_analyses::range::{remainder, RangeCtx};

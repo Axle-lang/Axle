@@ -20,7 +20,7 @@ use axle_hir::{
 };
 use axle_hir_core::{LocalId, LocalRole, UnaryOp};
 
-use axle_hir_facts::cfg::unwind;
+use axle_sema_facts::cfg::unwind;
 
 use super::frame_release::FrameSlots;
 

@@ -16,7 +16,7 @@
 //! this module returns, and a conditional access may only ride inside it.
 //!
 //! The premise is post-dominance of the body's entry, on the graph
-//! [`axle_hir_facts::cfg::descent`] builds, with the kernel's [`PostDomTree`].
+//! [`axle_sema_facts::cfg::descent`] builds, with the kernel's [`PostDomTree`].
 //! Each graph node carries the accesses its own statement evaluates, so nothing
 //! is keyed back afterwards: an access is named by the address of its index
 //! node, which is stable for as long as the pass does not rewrite the body.
@@ -33,7 +33,7 @@ use axle_hir::{
 };
 use axle_hir_core::{builtins, BoundsCheckPolicy, HirLenSource};
 
-use axle_hir_facts::cfg::descent::{descend, Descend, Part};
+use axle_sema_facts::cfg::descent::{descend, Descend, Part};
 use axle_sema_kernel::graph::dominance::{BlockId, PostDomTree};
 
 /// An access, named by the address of its index expression.

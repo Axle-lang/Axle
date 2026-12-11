@@ -39,14 +39,14 @@ parameter's storage is the parameter: `let d = c; d.n = 0;`, an object read out
 of a field (`let inner = h.cell; inner.bump();`), a cursor walked along the
 parameter's links, a `for` variable over its array and a `match` binder reading
 it each write through it, and each is refused. Which locals those are is
-`axle_hir_facts::place::storage_names::StorageNames`, recorded over the whole
+`axle_sema_facts::place::storage_names::StorageNames`, recorded over the whole
 body, so a rebinding in a loop is seen before the write that precedes it.
 The relation never forgets a rebinding, so `d = c.cell; d = new Cell(1);
 d.n = 0;` is refused too: bind the fresh object to a new local. A struct copy
 and a scalar read are not aliases. A call result is followed: `let d = c.cell();`
 is `c`'s object when `cell` returns `self`, a field of it or an element, through
 any chain of getters and free functions
-(`axle_hir_facts::place::result_sources::ResultSources`), and a callee the
+(`axle_sema_facts::place::result_sources::ResultSources`), and a callee the
 program cannot name is read as returning any argument that can hold storage. A
 getter that builds a new object or returns a scalar names nothing, so its result
 is writable. Held by
@@ -404,7 +404,7 @@ and compute the floating-point values from the induction variable.
 
 For the **buffer**, `hir_passes/memory/drop_insertion/` deduplicates aliases through the kernel release record and emits a single cleanup per underlying backing.
 
-For the **elements**, no claim can be filed at all, because a slot's pointer is a runtime value. `drop_insertion` proves the buffer is the objects' only route before the per-slot release walk is emitted, and withholds the walk otherwise. `dst[0] = src[0]` therefore leaks both objects instead of freeing each twice. The gate is `ArrayElementCleanup::classify` (`axle_hir_core/src/verdict/memory/element_cleanup.rs`), which cannot name a `DtorThenFree` or a `FreeString` without the evidence, so the unsafe emission is unreachable rather than merely unlikely.
+For the **elements**, no claim can be filed at all, because a slot's pointer is a runtime value. `drop_insertion` proves the buffer is the objects' only route before the per-slot release walk is emitted, and withholds the walk otherwise. `dst[0] = src[0]` therefore leaks both objects instead of freeing each twice. The gate is `ArrayElementCleanup::classify` (`axle_hir_core/src/verdict/memory/release/element_cleanup.rs`), which cannot name a `DtorThenFree` or a `FreeString` without the evidence, so the unsafe emission is unreachable rather than merely unlikely.
 
 The slot stays reserved for a dedicated diagnostic if an unresolvable alias origin ever needs to be surfaced as an error rather than absorbed.
 

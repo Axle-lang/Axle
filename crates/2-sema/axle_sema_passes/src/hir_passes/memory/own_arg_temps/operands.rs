@@ -25,7 +25,7 @@
 use axle_hir::{HirExpr, HirExprKind, HirLValue, HirStmt};
 use axle_hir_core::{naming, HirType};
 
-use axle_hir_facts::place::addr_taken::AddressTaken;
+use axle_sema_facts::place::addr_taken::AddressTaken;
 
 use super::{is_inert, ArgsOwner, Binder};
 

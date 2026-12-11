@@ -25,7 +25,7 @@
 //! exactly once.
 //!
 //! *A raising element.* An element that may leave the frame before it yields
-//! its value (`axle_hir_facts::cfg::unwind::subtree_unwinds`) takes an exit that
+//! its value (`axle_sema_facts::cfg::unwind::subtree_unwinds`) takes an exit that
 //! bypasses the enclosing statement list, where the inline `HeapArrayInit` shape
 //! is still an anonymous allocation nothing has bound yet — so no cleanup can
 //! name it and the buffer leaks. Bound first, the buffer is an ordinary owned

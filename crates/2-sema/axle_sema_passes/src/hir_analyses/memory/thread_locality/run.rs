@@ -7,7 +7,7 @@ use axle_hir::HirProgram;
 use axle_hir_core::decision::recording;
 use axle_hir_core::TypeId;
 
-use axle_hir_facts::ownership::retention::OwnershipFacts;
+use axle_sema_facts::ownership::retention::OwnershipFacts;
 
 use super::seed::{self, EscapeSeeds};
 use super::stamp;

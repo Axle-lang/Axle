@@ -550,7 +550,7 @@ cap's refusal, `Unconverged`, is never returned, and
 `test_retention_table_converges_under_a_walk_that_changes_its_answer` holds that
 against a walk that changes its answer every time. The receiver of a constructor
 is solved this way
-(`axle_hir_facts`' `ReceiverWalk`, stamped by `hir_passes::memory::retention`, which
+(`axle_sema_facts`' `ReceiverWalk`, stamped by `hir_passes::memory::retention`, which
 reports an `Unconverged` refusal as an internal error and stamps nothing);
 a position the walk does not classify is `KeptAt::Unmodelled`, still a keep.
 

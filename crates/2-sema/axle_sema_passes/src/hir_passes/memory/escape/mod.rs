@@ -71,7 +71,7 @@ mod struct_literal_tests;
 mod tests;
 
 use axle_hir::{HirExprKind, HirProgram, HirVisitMut};
-use axle_hir_facts::ownership::retention::OwnershipFacts;
+use axle_sema_facts::ownership::retention::OwnershipFacts;
 
 use arena::promote_arena_allocations;
 use collector::{collect_escaped_block, EscapeBody};

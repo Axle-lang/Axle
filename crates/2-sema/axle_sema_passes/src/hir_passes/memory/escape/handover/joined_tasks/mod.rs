@@ -21,7 +21,7 @@ use axle_hir::visitor::walk_hir_expr_mut;
 use axle_hir::{HirBlock, HirExpr, HirExprKind, HirFunction, HirVisitMut};
 use axle_hir_core::{AllocEscape, HirNodeId, LaunchJoins, LocalId};
 
-use axle_hir_facts::cfg::descent::descend;
+use axle_sema_facts::cfg::descent::descend;
 use axle_sema_kernel::dataflow::pending::{
     solve_pending, ObligationId, OpenObligations, PendingFlow, PendingVerdict,
 };

@@ -88,7 +88,7 @@ pub const INVENTORIES: &[Inventory] = &[
                 ext: "rs",
             },
             Tree {
-                dir: "crates/2-sema/axle_hir_facts/src",
+                dir: "crates/2-sema/axle_sema_facts/src",
                 ext: "rs",
             },
         ],
@@ -428,7 +428,7 @@ mod tests {
             "crates/2-sema/axle_sema_lowering/src",
             "crates/2-sema/axle_sema_passes/src",
             "crates/2-sema/axle_sema_base/src",
-            "crates/2-sema/axle_hir_facts/src",
+            "crates/2-sema/axle_sema_facts/src",
         ] {
             fs::create_dir_all(root.join(parent)).expect("the fixture tree is creatable");
         }

@@ -47,7 +47,7 @@ use axle_hir_core::{
     builtins, BoundsCheckPolicy, HirLenSource, HirPrecheckWindow, LocalId, PassId, Reason, Stamped,
 };
 
-use axle_hir_facts::loops::canon::AtomKey;
+use axle_sema_facts::loops::canon::AtomKey;
 use axle_sema_kernel::induction::{admit, span_width, LevelId, Poly};
 
 use super::base::at_first_iteration;

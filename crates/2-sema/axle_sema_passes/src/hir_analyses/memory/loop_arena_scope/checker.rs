@@ -19,7 +19,7 @@ use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{HirArraySegment, HirCallExpr, HirExpr, HirExprKind, HirLValue, HirSpawn, HirStmt};
 use axle_hir_core::{HirType, LocalId};
 
-use axle_hir_facts::ownership::retention::OwnershipFacts;
+use axle_sema_facts::ownership::retention::OwnershipFacts;
 
 use super::origin::ArenaOrigins;
 

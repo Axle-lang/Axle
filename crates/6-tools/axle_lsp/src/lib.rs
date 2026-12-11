@@ -1,5 +1,5 @@
 //! Layer: L4 — Handlers — user entry points.
-//! Depends on: axle_common (L1), axle_diagnostics (L1), axle_ast (L1), axle_hir (L1), axle_hir_core (L1), axle_hir_facts (L2), axle_lexer (L2), axle_parser (L2), axle_project (L3), axle_fmt (L3), axle_sema (L2), axle_stdlib (L3), axle_runtime (L3), axle_stdlib_drift (L4).
+//! Depends on: axle_common (L1), axle_diagnostics (L1), axle_ast (L1), axle_hir (L1), axle_hir_core (L1), axle_sema_facts (L2), axle_lexer (L2), axle_parser (L2), axle_project (L3), axle_fmt (L3), axle_sema (L2), axle_stdlib (L3), axle_runtime (L3), axle_stdlib_drift (L4).
 //!
 //! Axle Language Server.
 //!

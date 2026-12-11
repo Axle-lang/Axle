@@ -44,7 +44,7 @@ the rows above its own.
 | 1 | `ops` (private, re-exported at the root) | `operators`: `ArithOp`, `CmpOp`, `LogicOp`, `BitOp`, `UnaryOp`, `CastKind`; `update`: `CompoundOp`, `IncDecOp` |
 | 1 | `naming` | member keys, visibility, synthetic-local and language names shared across the sema / codegen boundary |
 | 2 | `stamp` (private, re-exported at the root) | `Stamped<T>`: a fact, the pass that proved it, the rule it rests on |
-| 3 | `ty` | `HirType`, `ArraySize`, `FunctionSig`; peeling, classification, layout representation, storage tier |
+| 3 | `ty` | `HirType`, `ArraySize`, `FunctionSig`, and what is asked of a type alone, in folders: `repr/` (dimension, declared layout, alignment, nullable form), `wrappers/` (peeling, elements, indexing, leaves), `memory/` (tier, ownership, reach, aliasing), `numeric/` (conversion, signedness, bounded integers), `classify/` |
 | 3 | `cast_between` (private) | the cast a pair of types converts through |
 | 4 | `verdict` | the total enums a node carries, in folders by what the verdict is about: `abi/`, `access/`, `arithmetic/`, `class/`, `control/`, `effects/`, `function/`, `memory/` |
 | 4 | `vector` | the lane kinds and shapes of a `Vec<elem, lanes>`, and the builtin operations over them |

@@ -25,7 +25,7 @@ use axle_common::Mutability;
 use axle_hir::{HirExprKind, HirLValue, HirStmt, HirStmtKind, NodeBuilder};
 use axle_hir_core::{ArrayElementCleanup, HirType, LocalId, PointerNullability};
 
-use axle_hir_facts::ownership::rc::scope_exit_dec_due;
+use axle_sema_facts::ownership::rc::scope_exit_dec_due;
 
 use super::walker::Walker;
 use crate::error::SemanticError;

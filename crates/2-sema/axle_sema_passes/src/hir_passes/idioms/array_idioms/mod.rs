@@ -85,7 +85,7 @@ use axle_hir::{
     HirStmtKind, NodeIdAllocator,
 };
 use axle_hir_core::LocalId;
-use axle_hir_facts::place::counts::BufferCounts;
+use axle_sema_facts::place::counts::BufferCounts;
 
 use alias::AliasMap;
 use recognise::NormalisedLoop;
@@ -316,7 +316,7 @@ mod tests {
 
     /// A `LocalId → element-count` proof map covering every buffer local
     /// these tests use (0 and 3) over the `0..8` ranges they build, shaped
-    /// like the one `axle_hir_facts::place::counts::BufferCounts::trusted`
+    /// like the one `axle_sema_facts::place::counts::BufferCounts::trusted`
     /// builds.
     fn counts() -> HashMap<LocalId, u64> {
         [(0u32, 8u64), (3, 8)]

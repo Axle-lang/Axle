@@ -12,7 +12,7 @@
 //!
 //! The name is the distinction. A **verdict** rides on the node it is about: a
 //! consumer holding the node holds the answer, and the two cannot come apart.
-//! A fact `axle_hir_facts` supplies is **derived** — computed by walking the
+//! A fact `axle_sema_facts` supplies is **derived** — computed by walking the
 //! program, keyed by nothing, valid for the program it was built from. The two
 //! fail differently, so they are not the same word: a stale verdict is
 //! impossible, while a derived fact re-read after a rewrite is exactly the

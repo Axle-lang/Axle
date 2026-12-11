@@ -352,7 +352,7 @@ testable against T1/T5, and provably unable to touch F4/F5/F9.
 - `docs/internal/memory/ownership/escape-analysis.md` — the three-stage pipeline (§2b is the `owned_stack` step)
 - `crates/2-sema/axle_sema/src/hir_passes/memory/escape/owned_stack.rs` — the sound intersection today
 - `crates/2-sema/axle_sema/src/hir_passes/memory/escape/arena/frame_escape/collect.rs` — the container-edge fixpoint (`held_by_alloc`/`held_by_local`/`propagate`)
-- `crates/2-sema/axle_hir_facts/src/ownership/retention/kept.rs` — `retains_arg_async` / `moves_into_container` / `ctor_retains_arg`
+- `crates/2-sema/axle_sema_facts/src/ownership/retention/kept.rs` — `retains_arg_async` / `moves_into_container` / `ctor_retains_arg`
 - `.claude/roadmap/optimisations.md` §7 "Blocked on a missing prerequisite", row *"Escape: merge the two walkers"* — the refusal this design answers
 - `.claude/roadmap/perf.md` §6.1 "Arena tier: widen the owned-graph promotion (Phase 3)" — the live ledger entry for the broadening
 - `.claude/audit/perf/sema-hir/PERF_HIR_ALLOC_ROUTING_2026-07-10.md` — the dated snapshot that cites this NO-GO

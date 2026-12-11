@@ -6,7 +6,7 @@ use axle_hir::{
     HirWhileStmt,
 };
 use axle_hir_core::{ArenaId, FunctionId, HirAllocStrategy, HirNodeId, HirType, LocalId, TypeId};
-use axle_hir_facts::call::suspending::FrameSuspension;
+use axle_sema_facts::call::suspending::FrameSuspension;
 
 use super::*;
 use crate::error::ErrorCode;

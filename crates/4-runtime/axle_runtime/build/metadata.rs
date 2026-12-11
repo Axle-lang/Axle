@@ -14,7 +14,7 @@ use axle_hir::stdlib_metadata::{
 use axle_hir::{HirProgram, HirTypeDef};
 use axle_hir_core::{naming, ArraySize, FunctionId, HirFunctionKind, HirType, TypeId, Visibility};
 
-use axle_hir_facts::ownership::retention::OwnershipFacts;
+use axle_sema_facts::ownership::retention::OwnershipFacts;
 
 use super::pipeline::RuntimeModule;
 

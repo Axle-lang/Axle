@@ -8,7 +8,7 @@
 //! the dispatch has a single answer and the call can be static.
 //!
 //! The answer is read off the dispatch rows
-//! ([`axle_hir_facts::call::trait_rows::build_table`]), the table
+//! ([`axle_sema_facts::call::trait_rows::build_table`]), the table
 //! codegen's `switch` is built from, so this table and the dispatch cannot
 //! disagree about which body a class runs.
 //!
@@ -22,7 +22,7 @@ use std::collections::HashMap;
 use axle_hir::{HirProgram, HirTypeDef};
 use axle_hir_core::{FunctionId, TypeId};
 
-use axle_hir_facts::call::trait_rows;
+use axle_sema_facts::call::trait_rows;
 
 /// `(trait, method index, class)` → the body every instance of `class` and of its
 /// descendants runs for that trait method.

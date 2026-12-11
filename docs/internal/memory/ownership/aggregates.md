@@ -102,7 +102,7 @@ What makes a local the owner is where its value was built. A struct literal owns
 carry storage is a fresh allocation (an array literal of strings or objects included, which lowers to a block
 filling a buffer it allocates), the unnamed result of a call proven to hand its value over, a choice between `null`
 and one of those, or a value that owns nothing (an enum without a payload, a struct of numbers):
-`axle_hir_facts::ownership::reclaim`. A literal handed a buffer from elsewhere states no origin as a whole, and its
+`axle_sema_facts::ownership::reclaim`. A literal handed a buffer from elsewhere states no origin as a whole, and its
 release is refused rather than made twice, unless it took other fields over (below).
 
 A field the literal does not take over is a value it only carries, and one answer

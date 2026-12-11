@@ -19,7 +19,7 @@ use axle_hir::{
 };
 use axle_hir_core::{HirType, LocalId};
 
-use axle_hir_facts::place::addr_taken;
+use axle_sema_facts::place::addr_taken;
 
 use super::proofs::{ResultProofs, Sources};
 

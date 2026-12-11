@@ -18,8 +18,8 @@ use axle_hir::{
 };
 use axle_hir_core::{HirNodeId, LocalId};
 
-use axle_hir_facts::place::addr_taken;
-use axle_hir_facts::place::escape::{FrameEscapes, FrameFacts};
+use axle_sema_facts::place::addr_taken;
+use axle_sema_facts::place::escape::{FrameEscapes, FrameFacts};
 
 use super::facts::OwnedStringFacts;
 

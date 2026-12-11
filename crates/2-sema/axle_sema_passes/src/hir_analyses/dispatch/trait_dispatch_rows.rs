@@ -29,7 +29,7 @@
 
 use axle_hir::HirProgram;
 
-use axle_hir_facts::call::trait_rows;
+use axle_sema_facts::call::trait_rows;
 
 /// Fill `program.trait_dispatch_rows` with one row per
 /// `(trait, concrete class)` pair where the class implements the

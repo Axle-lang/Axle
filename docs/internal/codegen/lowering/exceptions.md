@@ -257,7 +257,7 @@ poll for it. A fat (Axle) value may hold a closure that throws, and keeps it.
   call mark a whole caller chain as throwing.
 - The lowerer gates its merge-block poll on the same set.
 - The table is filled after `may_throw`'s position in the schedule, so
-  `may_throw` derives its own copy through `axle_hir_facts::call::trait_rows::TraitRows` — the
+  `may_throw` derives its own copy through `axle_sema_facts::call::trait_rows::TraitRows` — the
   same pure builder, coercion-box rows included, so the two cannot disagree
   about which bodies are reachable. Every reader of a trait's targets (the
   throw, suspension and reachability walks) takes that one value.

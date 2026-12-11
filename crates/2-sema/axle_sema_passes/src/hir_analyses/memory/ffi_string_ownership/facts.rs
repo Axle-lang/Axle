@@ -9,9 +9,9 @@ use std::collections::HashSet;
 use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirProgram};
 use axle_hir_core::{builtins, HirType, TypeId};
 
-use axle_hir_facts::ownership::retention::OwnershipFacts;
-use axle_hir_facts::ownership::strings::OwnedStringProducers;
-use axle_hir_facts::place::escape::trivial_struct_types;
+use axle_sema_facts::ownership::retention::OwnershipFacts;
+use axle_sema_facts::ownership::strings::OwnedStringProducers;
+use axle_sema_facts::place::escape::trivial_struct_types;
 
 use crate::hir_analyses::memory::launch_result::{CalleeVerdicts, ResultProofs};
 
@@ -25,7 +25,7 @@ pub(crate) struct OwnedStringFacts {
     /// result. Held as the shared pair rather than rebuilt here: the two are
     /// only meaningful together and a local rebuild drops the exclusion that
     /// keeps a receiver-field return out (see
-    /// [`axle_hir_facts::ownership::strings`]).
+    /// [`axle_sema_facts::ownership::strings`]).
     pub(super) producers: OwnedStringProducers,
     /// Every `is_native` function id — a callee with **no Axle body**, whose
     /// argument contract is therefore exactly its declared signature: there
@@ -209,7 +209,7 @@ impl OwnedStringFacts {
 /// to escape its callee's frame?
 ///
 /// The walk is
-/// [`axle_hir_facts::ownership::param::capture::captured_params_with`], the
+/// [`axle_sema_facts::ownership::param::capture::captured_params_with`], the
 /// single shared capture enumeration already read by `param_rc_convention` (to
 /// downgrade a `Shared<T>` parameter to `Borrows`) and by
 /// `hir_analyses::param_ref_attrs` (as the LLVM `nocapture` fact, where a wrong

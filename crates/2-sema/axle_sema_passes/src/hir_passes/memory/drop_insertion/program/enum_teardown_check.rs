@@ -16,7 +16,7 @@ use axle_diagnostics::Span;
 use axle_hir::HirProgram;
 use axle_hir_core::{FieldSlot, TypeId};
 
-use axle_hir_facts::ownership::retention::OwnershipFacts;
+use axle_sema_facts::ownership::retention::OwnershipFacts;
 use axle_sema_kernel::ownership::decide::{
     FieldClaim, FieldClaimCheck, FieldOwner, FieldScope, Filed, LeakReason,
 };

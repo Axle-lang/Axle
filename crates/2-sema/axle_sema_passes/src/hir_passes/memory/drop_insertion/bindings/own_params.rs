@@ -39,10 +39,10 @@ use axle_hir::{
 };
 use axle_hir_core::{naming, HirType, LocalId, ParamId, TypeId};
 
-use axle_hir_facts::ownership::param::capture::{
+use axle_sema_facts::ownership::param::capture::{
     self, CapturePolicy, InteriorAddress, MatchOverParam,
 };
-use axle_hir_facts::ownership::retention::OwnershipFacts;
+use axle_sema_facts::ownership::retention::OwnershipFacts;
 use axle_sema_kernel::ownership::Origin;
 
 use crate::hir_passes::memory::drop_insertion::bindings::reclaimable_ty::ReclaimableTypes;
@@ -60,7 +60,7 @@ use crate::hir_passes::memory::drop_insertion::walk::walker::Walker;
 /// is, is one question, and the answer is filed against the backing.
 ///
 /// The question is
-/// [`captured_params`](axle_hir_facts::ownership::param::capture::captured_params), the
+/// [`captured_params`](axle_sema_facts::ownership::param::capture::captured_params), the
 /// shared over-approximation of a pointer reaching a position that is not a
 /// pure load-through. Every hand-off is one of its positions — `drop xs`,
 /// `return xs`, `sink(own xs)`, `new Holder(xs)`, `spawn`, a closure capture,

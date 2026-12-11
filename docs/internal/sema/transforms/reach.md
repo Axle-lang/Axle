@@ -72,7 +72,7 @@ a node.
 
 | Edge | Source | Covers |
 |---|---|---|
-| A call | the call graph of `axle_hir_facts::call`, every site, trait slots expanded to their rows | calls, the constructor an allocation runs, `super(...)`, the destructor a release statement runs, every arm of a trait call |
+| A call | the call graph of `axle_sema_facts::call`, every site, trait slots expanded to their rows | calls, the constructor an allocation runs, `super(...)`, the destructor a release statement runs, every arm of a trait call |
 | A function named without being called | `references.rs` | a function value, a closure, a coroutine's resume function, an arena finaliser |
 | A type that is named | `references.rs` collects the types, `type_edges.rs` says what each brings | destructors and dispatch bodies codegen calls with no call written in the HIR |
 

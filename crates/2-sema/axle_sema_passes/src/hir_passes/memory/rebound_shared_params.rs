@@ -40,7 +40,7 @@ use axle_hir::{
 };
 use axle_hir_core::{HirType, LocalId, ParamId};
 
-use axle_hir_facts::ownership::rc;
+use axle_sema_facts::ownership::rc;
 
 use crate::hir_passes::LocalMinter;
 

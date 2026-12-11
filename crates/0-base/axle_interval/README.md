@@ -9,7 +9,7 @@ names an Axle type, a node or a pass (rule **R-09**).
 |---|---|
 | **Layer** | L0 — kernel |
 | **Depends on** | `axle_common`, for `IntKind` alone: a width and a signedness, no language |
-| **Depended on by** | [`axle_sema_kernel`](../../2-sema/axle_sema_kernel/) (the range and relational engines solve over it), [`axle_hir_core`](../axle_hir_core/) (the proven range a node stores), [`axle_hir`](../axle_hir/), [`axle_hir_facts`](../../2-sema/axle_hir_facts/), [`axle_sema_lowering`](../../2-sema/axle_sema_lowering/), [`axle_sema_passes`](../../2-sema/axle_sema_passes/), [`axle_codegen_lower`](../../3-codegen/axle_codegen_lower/) (reads the stored range), and the out-of-workspace [`axle_fuzz_kernel`](../../7-dev/axle_fuzz_kernel/README.md) |
+| **Depended on by** | [`axle_sema_kernel`](../../2-sema/axle_sema_kernel/) (the range and relational engines solve over it), [`axle_hir_core`](../axle_hir_core/) (the proven range a node stores), [`axle_hir`](../axle_hir/), [`axle_sema_facts`](../../2-sema/axle_sema_facts/), [`axle_sema_lowering`](../../2-sema/axle_sema_lowering/), [`axle_sema_passes`](../../2-sema/axle_sema_passes/), [`axle_codegen_lower`](../../3-codegen/axle_codegen_lower/) (reads the stored range), and the out-of-workspace [`axle_fuzz_kernel`](../../7-dev/axle_fuzz_kernel/README.md) |
 | **`unsafe`** | `#![forbid(unsafe_code)]` — none |
 | **Gates** | `tools/watchdogs/check_l0_purity.sh` (R-09), `tools/watchdogs/check_layers.sh` (it names no engine) |
 | **Design pages** | [`kernels/domains.md`](/docs/internal/overview/kernels/domains.md), [`value-range/interval-domain.md`](/docs/internal/sema/analyses/value-range/interval-domain.md), [`value-range/arith-fit.md`](/docs/internal/sema/analyses/value-range/arith-fit.md) |

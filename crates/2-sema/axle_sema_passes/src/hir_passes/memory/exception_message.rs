@@ -31,7 +31,7 @@ use axle_hir::{
 };
 use axle_hir_core::{FunctionId, HirFunctionKind, ParamId, TypeId};
 
-use axle_hir_facts::call::resolve::ALLOC_SELF_OFFSET;
+use axle_sema_facts::call::resolve::ALLOC_SELF_OFFSET;
 
 /// A parameter position of a constructor, receiver included — the number a
 /// `new` site's value argument lands on once shifted past `self`.

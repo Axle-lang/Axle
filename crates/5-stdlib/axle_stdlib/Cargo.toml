@@ -55,7 +55,7 @@ axle_hir.workspace = true
 axle_hir_core.workspace = true
 # Which exported functions park their caller: the frame-suspension fact is
 # computed over each module's lowered HIR and written into its metadata.
-axle_hir_facts.workspace = true
+axle_sema_facts.workspace = true
 axle_codegen.workspace = true
 axle_ast.workspace = true
 # The reactor's archive, linked and never named as a Rust item.

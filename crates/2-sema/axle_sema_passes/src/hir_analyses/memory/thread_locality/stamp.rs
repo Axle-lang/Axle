@@ -14,7 +14,7 @@ use axle_hir_core::{
     ArrayElementCleanup, FunctionId, HirNodeId, Reason, RefcountAtomicity, TypeId,
 };
 
-use axle_hir_facts::cfg::unwind;
+use axle_sema_facts::cfg::unwind;
 
 use crate::hir_analyses::thread_locality::{collect_shared_weak_class_ids, type_field_types};
 

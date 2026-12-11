@@ -64,8 +64,8 @@ use axle_hir::{HirBlock, HirExpr, HirExprKind};
 use axle_hir_core::{ArithOp, LocalId};
 use axle_interval::{Interval, POS_INF};
 
-use axle_hir_facts::int::transfers;
-use axle_hir_facts::int::ty_range::int_type_range;
+use axle_sema_facts::int::transfers;
+use axle_sema_facts::int::ty_range::int_type_range;
 use axle_sema_kernel::dataflow::grow_fixpoint;
 
 use super::guarded_steps::GuardedSteps;

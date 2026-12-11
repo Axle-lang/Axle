@@ -39,7 +39,7 @@ use axle_diagnostics::Span;
 use axle_hir::{HirAssignExpr, HirExpr, HirExprKind, HirLValue, HirStmt, NodeBuilder};
 use axle_hir_core::{HirNodeId, LocalId};
 
-use axle_hir_facts::ownership::reclaim::is_fresh_owned_alloc;
+use axle_sema_facts::ownership::reclaim::is_fresh_owned_alloc;
 use axle_sema_kernel::ownership::decide::LeakReason;
 
 use super::alias_handoff::AliasHandoff;

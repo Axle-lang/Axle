@@ -32,7 +32,7 @@ use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
 use axle_hir::{HirExpr, HirExprKind, HirProgram};
 use axle_hir_core::HirType;
 
-use axle_hir_facts::int::const_eval::const_int;
+use axle_sema_facts::int::const_eval::const_int;
 
 use axle_hir::pretty;
 

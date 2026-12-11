@@ -115,7 +115,7 @@ store_away (body rung)      payload_binder_move            drop_insertion (enter
 
 | Step | Who | What it guarantees |
 |---|---|---|
-| The callers give the enum up | `axle_hir_facts` `store_away`, read by each caller through `OwnershipFacts::keep_of` | Nobody outside the callee releases the enum or its payloads |
+| The callers give the enum up | `axle_sema_facts` `store_away`, read by each caller through `OwnershipFacts::keep_of` | Nobody outside the callee releases the enum or its payloads |
 | The binder is stamped | `payload_binder_move`, from `OwnershipFacts::body_keep_of_param` (the same rung) and the one-reading test | The stamp exists only where every caller surrendered and no second reading can meet the cleared slot |
 | The callee takes the enum over | `drop_insertion::bindings::own_params`, which reads **the stamp** and nothing else | The entry binding is the scrutinee; its tag-keyed release frees the payload of the arm that yielded nothing and finds the yielded arm's slot cleared |
 

@@ -12,7 +12,7 @@ use axle_hir::{
 };
 use axle_hir_core::{HirType, LocalId, ParamId, TypeId};
 
-use axle_hir_facts::ownership::retention::OwnershipFacts;
+use axle_sema_facts::ownership::retention::OwnershipFacts;
 
 use super::appearances;
 use super::binding::BlockScope;
@@ -96,7 +96,7 @@ fn type_ids(program: &HirProgram, kind: impl Fn(&HirTypeDef) -> bool) -> HashSet
 /// hold storage this frame obtained and never rebinds.
 ///
 /// The types are copied into a map because the refcount classifier
-/// (`axle_hir_facts::ownership::rc::classify_init`) is asked against one, the
+/// (`axle_sema_facts::ownership::rc::classify_init`) is asked against one, the
 /// same shape `drop_insertion` hands it.
 fn function_facts<'a>(f: &HirFunction, tables: &'a FateTables<'a>) -> FunctionFacts<'a> {
     let rebound = f.body.binding_writes().locals;

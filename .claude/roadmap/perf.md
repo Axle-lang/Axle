@@ -867,7 +867,7 @@ aliasable with a simple scalar). The same raw IR re-run through `opt -passes='de
 distinct type `axle_elem_i64` for elements loses the load and gains `nuw nsw`; a second
 `default<O3>` on the current module changes nothing there, so this is not §310.
 
-**Where.** `crates/0-base/axle_hir_core/src/ty/alias.rs` (`AliasClass`, `alias_class`);
+**Where.** `crates/0-base/axle_hir_core/src/ty/memory/alias.rs` (`AliasClass`, `alias_class`);
 `crates/3-codegen/axle_codegen_lower/src/optimization/metadata/tbaa/{class,tree}.rs`
 (`leaf_label`, `attach_load`, `attach_store`, `attach_lane_access`, `attach_byte_buffer_word`);
 `crates/0-base/axle_common/src/abi/llvm_md.rs` (the leaf names); `axle_codegen_lower/src/ctx/llvm_helpers.rs`
@@ -1032,7 +1032,7 @@ chunk**, that is one million libm calls for 131,072 chunks. With `--target-featu
 **What LLVM does with it, and why it is not enough.** At `-O3` the sized class cache is folded into the loop, but the allocation remains: the shared allocator is an opaque `declare`, chosen so that it can be called from several threads. The remaining cost is the allocation elision (the owned path of a `new T()` pays none of it) plus two atomic stores per instance.
 
 **Where.** `crates/2-sema/axle_sema_passes/src/hir_analyses/memory/thread_locality/stamp.rs`
-(`atomicity_for`); `crates/0-base/axle_hir_core/src/verdict/memory/refcount_atomicity.rs`
+(`atomicity_for`); `crates/0-base/axle_hir_core/src/verdict/memory/refcount/refcount_atomicity.rs`
 (`RefcountAtomicity`); the lowerer of `share new` on the codegen side.
 
 **Docs.** `docs/internal/sema/analyses/lowering-stamps/layout-and-dispatch.md`
@@ -1372,9 +1372,9 @@ Some thirty opportunities and missing LLVM attributes have no follow-up pass: th
 
 `TraitRows::of` rebuilds the table keyed by trait (`build_by_trait`) at each call, and a dozen sema sites call it.
 
-**The fact.** `crates/2-sema/axle_hir_facts/src/call/trait_rows.rs` holds `build_table` and `build_by_trait`; `TraitRows::of(program)` runs `build_by_trait` and appends the box rows each time. Its module doc requires that two derivations over one program agree, which is what makes recomputing safe, and also what a shared value would have to preserve. The call sites counted by search number about fourteen outside tests; the earlier count of three (`async_check`, `may_throw`, `trait_dispatch_rows`) no longer matches the code.
+**The fact.** `crates/2-sema/axle_sema_facts/src/call/resolution/trait_rows.rs` holds `build_table` and `build_by_trait`; `TraitRows::of(program)` runs `build_by_trait` and appends the box rows each time. Its module doc requires that two derivations over one program agree, which is what makes recomputing safe, and also what a shared value would have to preserve. The call sites counted by search number about fourteen outside tests; the earlier count of three (`async_check`, `may_throw`, `trait_dispatch_rows`) no longer matches the code.
 
-**Where.** `crates/2-sema/axle_hir_facts/src/call/trait_rows.rs` (`TraitRows::of`, `build_by_trait`); the callers are found with `TraitRows::of(`.
+**Where.** `crates/2-sema/axle_sema_facts/src/call/resolution/trait_rows.rs` (`TraitRows::of`, `build_by_trait`); the callers are found with `TraitRows::of(`.
 
 **Docs.** `docs/internal/sema/analyses/effects.md` (derivation of the `throws`),
 `docs/internal/sema/analyses/lowering-stamps/layout-and-dispatch.md` (dispatch table).
@@ -1459,8 +1459,8 @@ In `drop_insertion`, the rest of the time is elsewhere: the per-function prepara
 
 **Repro.** `axle build --verbose` on a large program, then an `Instant` around each `OwnershipFacts::build`.
 
-**Where.** `crates/2-sema/axle_hir_facts/src/ownership/retention.rs`
-(`OwnershipFacts::build`), `crates/2-sema/axle_hir_facts/src/ownership/param/store_away.rs`.
+**Where.** `crates/2-sema/axle_sema_facts/src/ownership/retention.rs`
+(`OwnershipFacts::build`), `crates/2-sema/axle_sema_facts/src/ownership/param/store_away.rs`.
 
 **Docs.** `docs/internal/sema/transforms/drop-insertion.md`.
 
@@ -1505,7 +1505,7 @@ What is needed is dependency-based invalidation: each pass declares what it chan
 | Reading | Copies | Gate to keep |
 |---|---|---|
 | functions named as values | `enumerated_calls::functions_used_as_values`, `memory::address_taken`, `reach::references` | a single reading, which the three filter |
-| direct calls grouped by callee | `nonneg_params::CallSites`, `interproc_fault::collect_call_sites`, `nullability::body_reading` | a call table in `axle_hir_facts::call` |
+| direct calls grouped by callee | `nonneg_params::CallSites`, `interproc_fault::collect_call_sites`, `nullability::body_reading` | a call table in `axle_sema_facts::call` |
 | rewritten parameters, plus borrow captures | `bounds::range::collect::collect_rewritten_params` | `HirBlock::binding_writes`, once `HirExprKind::write` can classify a borrow capture |
 
 The last case comes from a gap: `CaptureMode::Borrow` exists, no pass produces it, and `HirExprKind::write` does not count it as a write. The day a lowering produces it, all the readers of `binding_writes` will miss it.
@@ -2766,7 +2766,7 @@ A second gap in the same loop: the call carries `contract`, not `fast` (`tail ca
 
 **Cost** 🟡 (code size and compile time; no wrong result).
 
-**The fact.** `axle_hir_facts::place::index::classify` answers `Scattered` for any local that is not the counter. A local declared before the loop and never written inside it does not move, however: `level[row + lx]` with `row` computed above is a sequential traversal. The loop receives `Boost(RANDOM_ACCESS_UNROLL_FACTOR)` although nothing is scattered.
+**The fact.** `axle_sema_facts::place::index::classify` answers `Scattered` for any local that is not the counter. A local declared before the loop and never written inside it does not move, however: `level[row + lx]` with `row` computed above is a sequential traversal. The loop receives `Boost(RANDOM_ACCESS_UNROLL_FACTOR)` although nothing is scattered.
 
 ```axle
 let row : i32 = base * 16;
@@ -2779,7 +2779,7 @@ for (lx of 0..16) {
 
 **Missing fact.** The set of locals that the body writes or declares. A local outside this set is `Invariant`. `hir_passes/loops/licm/invariance.rs` (`LoopDeps`) and `hir_analyses/arithmetic/loop_invariant_divisor.rs` (`assigned_locals`) already compute this set, each on its own.
 
-**Where.** `crates/2-sema/axle_hir_facts/src/place/index.rs`, read by
+**Where.** `crates/2-sema/axle_sema_facts/src/place/index.rs`, read by
 `hir_analyses/loops/loop_unroll/random_access.rs` and
 `hir_passes/loops/gather_prefetch/recognise.rs`.
 
@@ -3122,7 +3122,7 @@ Repro: `let r : Range<i32>? = …; for (i of r) { … }` is refused with E0517 a
 
 **Guard**: a sema test beside `for_of_range_iterable_is_silent` (`hir_checks/types/range_check.rs`) with a `Nullable(Range(I32))` iterable asserting the chosen behaviour, and a `compile_fail` sample that keeps the reject when no narrowing proof exists.
 
-**Where**: `crates/2-sema/axle_sema_passes/src/hir_checks/types/range_check.rs` (`check_for_of_iterable`); `crates/0-base/axle_hir_core/src/ty/peel.rs` (`peel_nullable`).
+**Where**: `crates/2-sema/axle_sema_passes/src/hir_checks/types/range_check.rs` (`check_for_of_iterable`); `crates/0-base/axle_hir_core/src/ty/wrappers/peel.rs` (`peel_nullable`).
 
 **Size**: S
 

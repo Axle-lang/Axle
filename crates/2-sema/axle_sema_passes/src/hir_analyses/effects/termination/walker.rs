@@ -20,10 +20,10 @@ use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind, HirTypeDef};
 use axle_hir_core::{ArrayElementCleanup, FunctionId, TypeId};
 
-use axle_hir_facts::call::edge::CallEdge;
-use axle_hir_facts::call::resolve::{resolve_target, CtorIndex};
-use axle_hir_facts::call::trait_rows::TraitRows;
-use axle_hir_facts::place::addr_taken::AddressTaken;
+use axle_sema_facts::call::edge::CallEdge;
+use axle_sema_facts::call::resolve::{resolve_target, CtorIndex};
+use axle_sema_facts::call::trait_rows::TraitRows;
+use axle_sema_facts::place::addr_taken::AddressTaken;
 
 use super::call_edges::owning_object_class;
 use super::compute::LocalTermination;
@@ -134,7 +134,7 @@ impl TerminationWalker<'_> {
     /// edge router, not a re-rolled statement walk that the watchdog forbids.
     ///
     /// The base-ctor edge is read here **and** by the shared call graph
-    /// (`axle_hir_facts::call::from_hir`), which this pass does not consume:
+    /// (`axle_sema_facts::call::from_hir`), which this pass does not consume:
     /// it walks the body itself because it needs the dtor edges beside the
     /// call edges. Both read `base_ctor`, and both widen on a `None` — this
     /// pass through `record_edge`'s opaque-call flag, the graph through

@@ -12,7 +12,7 @@ use axle_hir::{HirExpr, HirExprKind};
 use axle_hir_core::VectorElem;
 use axle_interval::{trip_ceiling, RangeInclusion};
 
-use axle_hir_facts::int::bounded_slots::BoundedSlots;
+use axle_sema_facts::int::bounded_slots::BoundedSlots;
 
 use super::bounds::LaneSpan;
 

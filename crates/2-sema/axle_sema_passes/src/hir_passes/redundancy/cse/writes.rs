@@ -15,7 +15,7 @@ use axle_hir::visitor::{walk_hir_expr, HirVisit};
 use axle_hir::{record_binding_write, HirBlock, HirExpr, HirStmt};
 use axle_hir_core::{LocalId, ParamId};
 
-use axle_hir_facts::place::addr_taken::AddressTaken;
+use axle_sema_facts::place::addr_taken::AddressTaken;
 
 use crate::hir_passes::write_effects::{AddressOf, MemoryWriteFinder};
 
@@ -44,7 +44,7 @@ impl WriteWindow {
     /// may reach a binding whose `&x` escaped an outer scope this block never
     /// shows, so every address-taken binding is marked written at that
     /// statement's index — a candidate reading one is then not merged across
-    /// the store (see [`axle_hir_facts::place::addr_taken`]).
+    /// the store (see [`axle_sema_facts::place::addr_taken`]).
     pub(super) fn build(block: &HirBlock, addr_taken: &AddressTaken) -> Self {
         let mut first_local: HashMap<LocalId, usize> = HashMap::new();
         let mut first_param: HashMap<ParamId, usize> = HashMap::new();

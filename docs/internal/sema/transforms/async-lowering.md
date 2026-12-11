@@ -169,7 +169,7 @@ call** to such a function from an `async fn`'s machine: the callee's frame and
 the machine would share one stack with no suspend point between them.
 
 The fact is **transitive** and is derived once per compilation by
-`axle_hir_facts::call::suspending::derive`, a fixpoint over the calls a body
+`axle_sema_facts::call::suspending::derive`, a fixpoint over the calls a body
 makes in its own right. The distance between the machine and the suspension is
 therefore irrelevant: the fixpoint has already answered at the site, and the
 gate reads only the call sites the `async fn`'s own body writes.

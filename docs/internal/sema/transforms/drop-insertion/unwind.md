@@ -8,7 +8,7 @@ is on [`exits.md`](exits.md).
 ## Unwind edges
 
 `stamp_throwing_calls` (in `walk/walker_ops.rs`) stamps each raising site with the owned
-locals that are live there. The raising nodes are the shapes `axle_hir_facts::cfg::unwind`
+locals that are live there. The raising nodes are the shapes `axle_sema_facts::cfg::unwind`
 names:
 
 - every throwing `Call`;

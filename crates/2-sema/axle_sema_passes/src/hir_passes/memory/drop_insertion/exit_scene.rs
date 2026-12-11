@@ -18,8 +18,8 @@ use axle_hir_core::{
     ArraySize, FunctionId, HirAllocStrategy, HirNodeId, HirType, MethodId, ParamId,
     RefcountAtomicity, TypeId,
 };
-use axle_hir_facts::ownership::retention::OwnershipFacts;
-use axle_hir_facts::ownership::strings::OwnedStringProducers;
+use axle_sema_facts::ownership::retention::OwnershipFacts;
+use axle_sema_facts::ownership::strings::OwnedStringProducers;
 
 use super::elements::fresh_arrays::FreshArrayProducers;
 use super::elements::owned_array_producers::OwnedArrayProducers;

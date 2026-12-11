@@ -17,7 +17,7 @@ use axle_hir::HirFunction;
 use axle_hir_core::{LocalId, ParamId};
 use axle_interval::Interval;
 
-use axle_hir_facts::int::bounded_slots::BoundedSlots;
+use axle_sema_facts::int::bounded_slots::BoundedSlots;
 
 use crate::hir_analyses::nonneg_facts::{term_key, NonNegFacts, SRC_DECLARED_WINDOW};
 

@@ -4,7 +4,7 @@
 //! While a frame is parked another task holding the object through a `Shared`
 //! may rebind any of its fields, so a relation over a field cannot outlive a call
 //! that parks, whatever the call was handed. The fact is the suspension fixpoint
-//! `axle_hir_facts` already derives for E0767 — a native's `@wait(parks)`, an
+//! `axle_sema_facts` already derives for E0767 — a native's `@wait(parks)`, an
 //! `await` on the frame, or a call to either, transitively — read once per
 //! program rather than re-derived here.
 //!
@@ -21,9 +21,9 @@ use std::collections::HashSet;
 
 use axle_hir::HirProgram;
 use axle_hir_core::FunctionId;
-use axle_hir_facts::call::from_hir::TraitPolicy;
-use axle_hir_facts::call::suspending;
-use axle_hir_facts::call::trait_rows::TraitRows;
+use axle_sema_facts::call::from_hir::TraitPolicy;
+use axle_sema_facts::call::suspending;
+use axle_sema_facts::call::trait_rows::TraitRows;
 
 /// Every function a call to which may let another task run before it returns.
 #[derive(Debug, Default)]

@@ -115,7 +115,7 @@ impl OwedPrecheck {
 /// The prechecks vectorising `buffers` across `span` owes, or `None` when the
 /// loop must stay scalar — a guard is owed and `lo` could be negative.
 ///
-/// `counts` is the map [`BufferCounts::trusted`](axle_hir_facts::place::counts::BufferCounts::trusted)
+/// `counts` is the map [`BufferCounts::trusted`](axle_sema_facts::place::counts::BufferCounts::trusted)
 /// builds for this function: the constant counts of the bindings the body never
 /// re-binds. The raw field cannot stand in for it — `HirLocal::static_buf_count`
 /// names the **declaring** buffer, so a local now holding a smaller buffer still
@@ -199,7 +199,7 @@ mod tests {
     use axle_hir::{HirAssignExpr, HirBlock, HirLValue, HirLocal, HirStmt, HirStmtKind};
     use axle_hir_core::{ArraySize, HirNodeId, HirType, LocalId, ParamId};
 
-    use axle_hir_facts::place::counts::BufferCounts;
+    use axle_sema_facts::place::counts::BufferCounts;
 
     use super::*;
 

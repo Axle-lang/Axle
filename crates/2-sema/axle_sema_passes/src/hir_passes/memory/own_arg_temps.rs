@@ -20,8 +20,8 @@ use axle_hir::{
 };
 use axle_hir_core::{naming, HirType, LocalId};
 
-use axle_hir_facts::ownership::retention::OwnershipFacts;
-use axle_hir_facts::place::addr_taken::{self, AddressTaken};
+use axle_sema_facts::ownership::retention::OwnershipFacts;
+use axle_sema_facts::place::addr_taken::{self, AddressTaken};
 
 use super::arg_owner::{is_payload_cast, ArgsOwner, CtorArgument};
 use crate::hir_passes::LocalMinter;

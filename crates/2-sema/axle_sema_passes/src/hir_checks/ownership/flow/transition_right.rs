@@ -36,7 +36,7 @@ use axle_diagnostics::Span;
 use axle_hir::{HirExpr, HirFieldExpr, PlaceRef};
 use axle_hir_core::naming;
 
-use axle_hir_facts::ownership::escape::for_each_value_out;
+use axle_sema_facts::ownership::escape::for_each_value_out;
 
 use super::diagnostics::field_path_of;
 use super::state::{BindingKey, State};

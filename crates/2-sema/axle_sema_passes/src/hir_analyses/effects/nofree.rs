@@ -44,7 +44,7 @@ use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{HirExpr, HirExprKind, HirProgram, HirStmt, StmtSideEffect};
 use axle_hir_core::FunctionId;
 
-use axle_hir_facts::call::from_hir::{self, EdgeSemantics, TraitPolicy};
+use axle_sema_facts::call::from_hir::{self, EdgeSemantics, TraitPolicy};
 use axle_sema_kernel::dataflow;
 
 use crate::hir_analyses::purity;

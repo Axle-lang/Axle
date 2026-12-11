@@ -18,7 +18,7 @@ use axle_hir::{
 };
 use axle_hir_core::{naming, CleanupSetId, HirNodeId, HirType, LocalId};
 
-use axle_hir_facts::cfg::unwind;
+use axle_sema_facts::cfg::unwind;
 
 use axle_sema_kernel::ownership::Raise;
 
@@ -380,7 +380,7 @@ impl CallIdCollector {
 
 impl HirVisit for CallIdCollector {
     fn visit_expr(&mut self, expr: &HirExpr) {
-        // Every raising shape `axle_hir_facts::cfg::unwind` names carries the
+        // Every raising shape `axle_sema_facts::cfg::unwind` names carries the
         // cleanup stamp a throwing call does, or its live locals leak.
         if unwind::carries_unwind_edge(expr) {
             let target = match &expr.kind {

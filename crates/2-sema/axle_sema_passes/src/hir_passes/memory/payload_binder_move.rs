@@ -55,9 +55,9 @@ use axle_hir::{
     HirProgram, HirStmt, HirStmtKind, PlaceRef,
 };
 use axle_hir_core::{HirFunctionKind, LocalId, ParamId};
-use axle_hir_facts::ownership::param::keep::Keep;
-use axle_hir_facts::ownership::param::store_away::outlives_the_binding;
-use axle_hir_facts::ownership::retention::OwnershipFacts;
+use axle_sema_facts::ownership::param::keep::Keep;
+use axle_sema_facts::ownership::param::store_away::outlives_the_binding;
+use axle_sema_facts::ownership::retention::OwnershipFacts;
 
 /// Stamp every covered payload binder that leaves its arm.
 pub(crate) fn run(program: &mut HirProgram) {

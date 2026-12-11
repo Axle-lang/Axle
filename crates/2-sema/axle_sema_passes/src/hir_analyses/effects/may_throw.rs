@@ -53,9 +53,9 @@ use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
 use axle_hir::{HirExpr, HirExprKind, HirFunction, HirProgram};
 use axle_hir_core::{ErrorMask, FunctionId, HirType, TypeId};
 
-use axle_hir_facts::call::edge::CallEdge;
-use axle_hir_facts::call::from_hir::{self, EdgeSemantics, TraitPolicy};
-use axle_hir_facts::call::trait_rows::TraitRows;
+use axle_sema_facts::call::edge::CallEdge;
+use axle_sema_facts::call::from_hir::{self, EdgeSemantics, TraitPolicy};
+use axle_sema_facts::call::trait_rows::TraitRows;
 use axle_sema_kernel::dataflow;
 
 /// Stamp on every function the classes that can leave its body. Idempotent:

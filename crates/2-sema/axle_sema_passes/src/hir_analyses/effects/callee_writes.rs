@@ -1,5 +1,5 @@
 //! Per-function write summary — stamps `HirFunction::writes_when_called` from
-//! the one derivation, `axle_hir_facts::call::writes::summarise`.
+//! the one derivation, `axle_sema_facts::call::writes::summarise`.
 //!
 //! Two rows, one writer module, the shape `may_throw` / `may_throw_post_fault`
 //! take:
@@ -20,9 +20,9 @@ use axle_hir::HirProgram;
 use axle_hir_core::decision::{Blocker, Decision, Outcome, Subject};
 use axle_hir_core::{decision, CalleeWrites};
 
-use axle_hir_facts::call::from_hir::TraitPolicy;
-use axle_hir_facts::call::trait_rows::TraitRows;
-use axle_hir_facts::call::writes;
+use axle_sema_facts::call::from_hir::TraitPolicy;
+use axle_sema_facts::call::trait_rows::TraitRows;
+use axle_sema_facts::call::writes;
 
 use axle_sema_kernel::graph::cfg::CfgError;
 

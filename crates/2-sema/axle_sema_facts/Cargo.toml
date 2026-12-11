@@ -1,0 +1,34 @@
+[package]
+name = "axle_sema_facts"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+
+[features]
+# Constructors that assemble a fact table from raw rows instead of deriving it
+# from a program. Off in a normal build, deliberately: a table built by hand is
+# a model of what sema produces, and the whole point of this crate is that the
+# model and the program cannot be two different answers. A consumer's unit test
+# may still want one, so it asks for it by name.
+testing = []
+
+[dependencies]
+axle_common.workspace = true
+axle_diagnostics.workspace = true
+axle_hir.workspace = true
+axle_hir_core.workspace = true
+axle_interval.workspace = true
+axle_sema_kernel.workspace = true
+
+# A derived fact is only worth what a real front-end produces: the guards below
+# lower `.axle` source through the whole pipeline rather than hand-building the
+# HIR they claim to walk. That means depending on the consumer, which cargo
+# allows for dev-dependencies and `check_layers.sh` ignores by design — a test
+# edge is not a layering edge. The lowering half of each module is still tested
+# against hand-built HIR, in the same file.
+[dev-dependencies]
+axle_sema.workspace = true
+axle_lexer.workspace = true
+axle_parser.workspace = true
+axle_stdlib.workspace = true

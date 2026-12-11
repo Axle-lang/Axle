@@ -48,7 +48,7 @@ use axle_hir::{
     HirVariableDecl, NodeIdAllocator, ParamRename,
 };
 use axle_hir_core::{naming, HirNodeId, HirType, LocalId, LocalRole, ParamId};
-use axle_hir_facts::ownership::param::capture::MatchOverParam;
+use axle_sema_facts::ownership::param::capture::MatchOverParam;
 
 use super::departure_doors::DepartureDoors;
 use super::flag_candidates::{flag_candidates, Departures};

@@ -13,7 +13,7 @@ use axle_hir::{
 };
 use axle_hir_core::{LocalId, ParamId};
 
-use axle_hir_facts::ownership::retention::OwnershipFacts;
+use axle_sema_facts::ownership::retention::OwnershipFacts;
 
 use super::binding::{Binding, BlockScope};
 

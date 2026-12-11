@@ -13,7 +13,7 @@ key, lattice and payload types (rule **R-09**).
 |---|---|
 | **Layer** | L0 — kernel |
 | **Depends on** | [`axle_interval`](/crates/0-base/axle_interval/) (the interval domain the range engines solve over) and `axle_common`, its **mechanism modules** only — the modules that name no language, listed authoritatively as `MECHANISM_MODULES` in [`check_l0_purity.sh`](/tools/watchdogs/check_l0_purity.sh) (R-09) |
-| **Depended on by** | [`axle_hir`](/crates/0-base/axle_hir/) (the difference-bound store and the ownership verdicts its tables carry), [`axle_hir_facts`](/crates/2-sema/axle_hir_facts/), [`axle_sema_base`](/crates/2-sema/axle_sema_base/), [`axle_sema_lowering`](/crates/2-sema/axle_sema_lowering/), [`axle_sema_passes`](/crates/2-sema/axle_sema_passes/), [`axle_sema`](/crates/2-sema/axle_sema/) (as a dev-dependency only), and the out-of-workspace [`axle_fuzz_kernel`](/crates/7-dev/axle_fuzz_kernel/README.md) |
+| **Depended on by** | [`axle_hir`](/crates/0-base/axle_hir/) (the difference-bound store and the ownership verdicts its tables carry), [`axle_sema_facts`](/crates/2-sema/axle_sema_facts/), [`axle_sema_base`](/crates/2-sema/axle_sema_base/), [`axle_sema_lowering`](/crates/2-sema/axle_sema_lowering/), [`axle_sema_passes`](/crates/2-sema/axle_sema_passes/), [`axle_sema`](/crates/2-sema/axle_sema/) (as a dev-dependency only), and the out-of-workspace [`axle_fuzz_kernel`](/crates/7-dev/axle_fuzz_kernel/README.md) |
 | **`unsafe`** | `#![forbid(unsafe_code)]` — none, anywhere |
 | **Gates** | `tools/watchdogs/check_l0_purity.sh` (R-09), `tools/watchdogs/check_layers.sh` (the forbidden edges) |
 | **Design pages** | [`docs/internal/overview/kernels.md`](/docs/internal/overview/kernels.md) and its sub-pages |
@@ -40,7 +40,7 @@ nothing about a program either — it computes a target's arithmetic, so it live
 with the other target arithmetic in `axle_common::layout`, beside
 `strength_reduce` and `target`.
 
-The other half of the pairing is [`axle_hir_facts`](/crates/2-sema/axle_hir_facts/): this
+The other half of the pairing is [`axle_sema_facts`](/crates/2-sema/axle_sema_facts/): this
 crate holds mechanism that names no program, that one holds facts derived
 *from* a program. Neither holds a pass.
 
@@ -48,7 +48,7 @@ crate holds mechanism that names no program, that one holds facts derived
 
 ```
 L2  axle_sema_passes ──┐   policy: the pass tables, the HIR → key mapping,
-    axle_hir_facts ────┤           the widening thresholds, the verdicts
+    axle_sema_facts ────┤           the widening thresholds, the verdicts
 L1  axle_hir ──────────┤   data:   stores `Dbc` rows and the ownership verdicts
                        ▼
 L0  axle_sema_kernel       mechanism: this crate
@@ -360,7 +360,7 @@ the direction its conservativity runs written beside it.
 | the ownership flow, alias and closeable loop walks | `dataflow::loop_cycle::settle_loop_cycle` (a `TurnBound` argued from the lattice height and the loop size; a `#[must_use] CycleVerdict` that refuses as a value) |
 | `hir_analyses::range` | `axle_interval`'s `Interval` over the `dataflow` solvers |
 | `hir_analyses::relational` | `graph` + `relational` + `bounds`; its per-function CFG solve and whole-program greatest fixpoint are policy over exactly these parts |
-| `loop_bounds_hoist`, with `axle_hir_facts::loops::canon` building the recurrences | `induction`, and `dominance::PostDomTree` |
+| `loop_bounds_hoist`, with `axle_sema_facts::loops::canon` building the recurrences | `induction`, and `dominance::PostDomTree` |
 | `drop_insertion` | `ownership::ReleaseLedger` |
 | the null-ness and bounds scopes of `axle_sema_lowering`'s `hir_builder` | `scope::ScopeStack` |
 | the duplicate-target and duplicate-method refusals of `TraitImplLowering` | `claim::ClaimTable` |

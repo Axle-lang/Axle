@@ -25,5 +25,5 @@ passes over the HIR, the driver — and it answers from the types or the
 expression alone. It walks no program
 and keeps no state.
 
-A fact derived from a whole program belongs to `axle_hir_facts`; a mechanism
+A fact derived from a whole program belongs to `axle_sema_facts`; a mechanism
 with no Axle type in it belongs to `axle_sema_kernel`.

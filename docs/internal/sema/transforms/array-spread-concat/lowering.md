@@ -130,7 +130,7 @@ the scope-exit release reads a local that holds nothing. The literal therefore
 lowers to a named buffer whenever either holds:
 
 - the element is not heapable (`is_heapable_elem`, `collections.rs`), or
-- an element's **subtree** can unwind, by `axle_hir_facts::cfg::unwind::subtree_unwinds`.
+- an element's **subtree** can unwind, by `axle_sema_facts::cfg::unwind::subtree_unwinds`.
   The subtree reading matters because `[1, xs[0] + boom(), 3]` raises under the
   element's root, which a reading of the element alone calls quiet.
 

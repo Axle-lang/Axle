@@ -245,7 +245,7 @@ The last is an over-approximation, since which release is the last is decided at
 run time.
 
 Under `EdgeSemantics::CallerFrameOnly` each is an edge to that body
-(`resolve_cleanup_stmt` / `resolve_cleanup_expr` in `axle_hir_facts/src/call/resolve.rs`,
+(`resolve_cleanup_stmt` / `resolve_cleanup_expr` in `axle_sema_facts/src/call/resolution/resolve.rs`,
 over the class-to-destructor index `DtorIndex`). So a plain function whose scope
 exit runs a parking destructor is itself a parking frame, and its `async fn`
 callers are refused like any caller of one. `EdgeSemantics::EverySite` is shared
@@ -310,7 +310,7 @@ the field bumps it.
 
 #### How the reaching set is derived
 
-`axle_hir_facts/src/call/suspending/` computes the set as a fixpoint over the
+`axle_sema_facts/src/call/suspending/` computes the set as a fixpoint over the
 caller edges, with `spawn` targets and `async { }` blocks excluded (each is another
 body with a frame of its own).
 

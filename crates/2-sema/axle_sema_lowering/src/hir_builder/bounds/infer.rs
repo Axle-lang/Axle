@@ -10,7 +10,7 @@
 //! It decides **which node maps to which operand** — a literal, a local's scope
 //! entry, the negation a negative literal parses as, the two operands of a binary.
 //! It decides nothing numeric: every bound comes from
-//! [`axle_hir_facts::int::transfers`], the same table the two post-lowering
+//! [`axle_sema_facts::int::transfers`], the same table the two post-lowering
 //! evaluators read, over the kernel's saturating `i128` interval domain. Deriving
 //! a second arithmetic here would put that second table behind the decision that
 //! elides a bounds check, so two properties are structural instead:
@@ -35,8 +35,8 @@ use axle_hir::{HirExpr, HirExprKind};
 use axle_hir_core::UnaryOp;
 use axle_interval::Interval;
 
-use axle_hir_facts::int::transfers;
-use axle_hir_facts::int::ty_range::{self, int_type_range};
+use axle_sema_facts::int::transfers;
+use axle_sema_facts::int::ty_range::{self, int_type_range};
 
 use super::{place_key_of, BoundsScope, IntRange};
 

@@ -15,9 +15,9 @@ use std::collections::{HashMap, HashSet};
 use axle_hir::{ArgHandover, HirExpr, HirExprKind};
 use axle_hir_core::{CountSource, FunctionId, HandedRelease, HirType, LocalId, TypeId};
 
-use axle_hir_facts::ownership::rc::{classify_init, RcInitSource};
-use axle_hir_facts::ownership::reclaim::is_fresh_owned_alloc;
-use axle_hir_facts::ownership::retention::OwnershipFacts;
+use axle_sema_facts::ownership::rc::{classify_init, RcInitSource};
+use axle_sema_facts::ownership::reclaim::is_fresh_owned_alloc;
+use axle_sema_facts::ownership::retention::OwnershipFacts;
 
 use crate::hir_analyses::memory::launch_result::{
     self, AwaitedValues, ReleaseShapes, ResultProofs,

@@ -31,7 +31,7 @@ carry no error set, so they are not gated.
 A `new Foo(args)` is an allocation expression, not a
 `HirCallTarget::Constructor`, so the walk also resolves the constructor
 of every `HeapAlloc` / `StackAlloc` / `SharedAlloc` / `ArenaAlloc` site
-(via `resolve_alloc` in `crates/2-sema/axle_hir_facts/src/call/resolve.rs`)
+(via `resolve_alloc` in `crates/2-sema/axle_sema_facts/src/call/resolution/resolve.rs`)
 and runs the same coverage check
 against the ctor's `!` set. Without this a constructor's checked
 exception would be silently bypassed at every `new` site.

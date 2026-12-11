@@ -18,7 +18,7 @@ has added its copies) as a
 `axle_sema_kernel::dataflow::grow_fixpoint` over the candidate set: a
 function joins once every return path hands back an owned buffer — a
 native `String` shim, an already-classified function, or a `__string_clone` —
-resolved through the shared `axle_hir_facts::ownership::strings` /
+resolved through the shared `axle_sema_facts::ownership::strings` /
 `ownership::retention::OwnershipFacts` (so a free function and a static
 method are treated identically) — or a never-written `own : string`
 parameter, whose buffer the caller transferred in and gets back.

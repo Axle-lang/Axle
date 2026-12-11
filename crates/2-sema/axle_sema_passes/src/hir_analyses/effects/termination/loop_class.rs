@@ -8,7 +8,7 @@
 
 use axle_hir::HirStmtKind;
 
-use axle_hir_facts::place::addr_taken::AddressTaken;
+use axle_sema_facts::place::addr_taken::AddressTaken;
 
 use super::counted_for::is_bounded_counted_for;
 

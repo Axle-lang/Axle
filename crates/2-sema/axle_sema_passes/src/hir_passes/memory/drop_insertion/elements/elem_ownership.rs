@@ -45,8 +45,8 @@ use axle_hir::{
 };
 use axle_hir_core::{HirType, LocalId, TypeId};
 
-use axle_hir_facts::ownership::reclaim::{is_fresh_owned_alloc_with, FreshTemps};
-use axle_hir_facts::ownership::retention::OwnershipFacts;
+use axle_sema_facts::ownership::reclaim::{is_fresh_owned_alloc_with, FreshTemps};
+use axle_sema_facts::ownership::retention::OwnershipFacts;
 
 use crate::hir_analyses::memory::launch_result::AwaitedValues;
 use crate::hir_passes::memory::drop_insertion::program::callee_returns::{

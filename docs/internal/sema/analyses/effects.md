@@ -12,7 +12,7 @@ Effects are the facts sema proves about a function body before codegen emits an 
 |---|---|---|
 | [`effects/may-throw.md`](effects/may-throw.md) | `HirFunction::escapes` (an `ErrorMask`), asked through `HirFunction::may_throw()` and `HirProgram::may_throw_for`; `HirTryCatchStmt::rethrow` | codegen post-call poll and dispatch chain; `ctor_init`, `branch_outline`, `licm`; `stable-callees` |
 | [`effects/purity.md`](effects/purity.md) | `HirProgram::purity` (`PurityInfo`: `MemoryEffect`, `no_free`, `no_sync`) | codegen `memory(...)` attribute; `inline_decision` |
-| [`effects/callee-writes.md`](effects/callee-writes.md) | `HirFunction::writes_when_called` (a `CalleeWrites`), from `axle_hir_facts::call::writes::summarise` | the readers of what a call writes in its caller's memory |
+| [`effects/callee-writes.md`](effects/callee-writes.md) | `HirFunction::writes_when_called` (a `CalleeWrites`), from `axle_sema_facts::call::writes::summarise` | the readers of what a call writes in its caller's memory |
 | [`effects/stable-callees.md`](effects/stable-callees.md) | none: read inside `loop_bounds_hoist` off `HirFunction::writes_when_called` | the `loop_bounds_hoist` call gate only |
 | [`effects/termination.md`](effects/termination.md) | `HirProgram::termination` (`TerminationInfo`: `will_return`, `must_progress`) | codegen `mustprogress`; the `stable-callees` gate |
 | [`effects/cold-fn.md`](effects/cold-fn.md) | `HirProgram::cold_functions`, `HirProgram::cold_if_arms` | codegen `cold` attribute and `if` branch weights |

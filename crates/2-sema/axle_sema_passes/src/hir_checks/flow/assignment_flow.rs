@@ -45,7 +45,7 @@ use axle_hir_core::LocalId;
 
 use axle_hir::visitor::HirVisit;
 use axle_hir::{visitor, HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind};
-use axle_hir_facts::cfg::loop_parts::LoopParts;
+use axle_sema_facts::cfg::loop_parts::LoopParts;
 use axle_sema_kernel::dataflow::handler_entry::ProtectedBlock;
 use axle_sema_kernel::dataflow::loop_jumps::{Jump, LoopJumps};
 use axle_sema_kernel::dataflow::must_assigned::MustAssigned;

@@ -17,7 +17,7 @@ use axle_hir_core::{FunctionId, HirType, TypeId};
 /// Class `TypeId` → the destructor a compiler-inserted teardown runs.
 ///
 /// Constructors are **not** here: they are
-/// [`axle_hir_facts::call::resolve::CtorIndex`], the one copy every
+/// [`axle_sema_facts::call::resolve::CtorIndex`], the one copy every
 /// interprocedural pass resolves against. This is the dtor half only, and it
 /// stays local because no other pass asks which destructor a teardown runs —
 /// a lookup with one consumer is not a shared fact.

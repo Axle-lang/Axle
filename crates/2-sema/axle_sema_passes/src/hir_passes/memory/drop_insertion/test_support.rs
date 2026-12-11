@@ -16,8 +16,8 @@ use axle_hir::{
     HirExpr, HirExprKind, HirFunction, HirProgram, HirTypeDef, NodeIdAllocator, UnwindCleanups,
 };
 use axle_hir_core::{naming, FunctionId, HirNodeId, HirType, LocalId, TypeId};
-use axle_hir_facts::ownership::retention::OwnershipFacts;
-use axle_hir_facts::ownership::strings::OwnedStringProducers;
+use axle_sema_facts::ownership::retention::OwnershipFacts;
+use axle_sema_facts::ownership::strings::OwnedStringProducers;
 
 use super::elements::element_reclaim::FieldElementOwners;
 use super::elements::fresh_arrays::FreshArrayProducers;

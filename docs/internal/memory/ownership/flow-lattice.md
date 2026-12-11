@@ -116,7 +116,7 @@ the body, where the language puts it. The exit state is the header state with
 the test applied — control leaves a loop on the test's false arm.
 
 Which end of the cycle the test sits on is the language's, decided once by
-`axle_hir_facts::cfg::loop_parts::LoopParts` and read by this walker and by the
+`axle_sema_facts::cfg::loop_parts::LoopParts` and read by this walker and by the
 Closeable check alike. A `do … while` runs its body before its first test: the
 test is walked at the latch on the state the body left, the loop's exit state is
 that tested state, and a `continue` reaches the test. A binding consumed before
@@ -166,7 +166,7 @@ through the kernel's `ProtectedBlock::join_of_raising_sites` door, which a
 lattice of another policy cannot call
 ([`dataflow.md`](../../overview/kernels/dataflow.md#handler_entry--where-a-handler-starts)).
 The raising sites are a `throw` statement, and every
-expression `axle_hir_facts::cfg::unwind` names as a raising site (a call, an
+expression `axle_sema_facts::cfg::unwind` names as a raising site (a call, an
 allocation whose constructor runs, an `await`, a `spawn`), plus the base
 constructor a `super(...)` runs. A binding the block consumed before the raise
 is therefore spent in the handler, and its read there is reported.

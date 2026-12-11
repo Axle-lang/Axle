@@ -40,16 +40,16 @@ that vocabulary (`axle_lexer`, `axle_parser`), and the reusable mechanism each
 phase is built out of (`axle_interval`, `axle_sema_kernel`, `axle_codegen_core`,
 `axle_codegen_llvm_kernel`). Every crate outside the eleven either *decides* something about one program — `axle_sema`
 (the pass tables and walkers), `axle_codegen` (the lowerers),
-`axle_hir_facts` (the derivations several pass families read) — *ships* a runtime
+`axle_sema_facts` (the derivations several pass families read) — *ships* a runtime
 artefact (the four archives and the stdlib), *serves* the drivers
 (`axle_project`, `axle_fmt`), or *is* a driver (the CLI, the LSP, the bench, the
 doc and lint tools).
 
 The one crate whose side of that line is arguable is
-[`axle_hir_facts`](/crates/2-sema/axle_hir_facts/README.md), and saying
+[`axle_sema_facts`](/crates/2-sema/axle_sema_facts/README.md), and saying
 so is more useful than pretending the line is clean. It is L2, it holds no pass,
 and the sema kernel's own README states the pairing it belongs to: the kernel
-holds *mechanism that names no program*, `axle_hir_facts` holds *facts derived
+holds *mechanism that names no program*, `axle_sema_facts` holds *facts derived
 from a program* (the call graph, the HIR→CFG descent, the place classifiers, the
 ownership tables). By that rule it belongs with policy, which is why its tree is
 counted on [`../sema/tree.md`](../sema/tree.md) and not here. A reader looking
@@ -429,27 +429,10 @@ src/
       mod.rs                                  16
       query.rs                               128
       table.rs                               367
-  ty/                                       4125  (27 files)
-    alias.rs                                 199
-    align.rs                                  62
-    bounded.rs                               132
-    conversion.rs                            102
-    dimension.rs                             277
-    element_class.rs                          60
-    element_peel.rs                          127
-    indexable.rs                             100
-    layout_repr.rs                            64
-    leaves.rs                                167
-    mod.rs                                   337
-    nullable.rs                               40
-    ownership.rs                              80
-    peel.rs                                  351
-    reach.rs                                  86
+  ty/                                       4145  (31 files)
+    mod.rs                                   325
     render.rs                                 83
-    signedness.rs                             41
-    tier.rs                                  106
     tuple.rs                                 189
-    user_id.rs                               132
     classify/                               1390  (7 files)
       contents.rs                             97
       mod.rs                                  22
@@ -458,11 +441,36 @@ src/
       scalar.rs                              374
       storage.rs                             282
       tests.rs                               377  [test]
+    memory/                                  540  (6 files)
+      alias.rs                               199
+      element_class.rs                        60
+      mod.rs                                   9
+      ownership.rs                            80
+      reach.rs                                86
+      tier.rs                                106
+    numeric/                                 281  (4 files)
+      bounded.rs                             132
+      conversion.rs                          102
+      mod.rs                                   6
+      signedness.rs                           41
+    repr/                                    451  (5 files)
+      align.rs                                62
+      dimension.rs                           277
+      layout_repr.rs                          64
+      mod.rs                                   8
+      nullable.rs                             40
+    wrappers/                                886  (6 files)
+      element_peel.rs                        127
+      indexable.rs                           100
+      leaves.rs                              167
+      mod.rs                                   9
+      peel.rs                                351
+      user_id.rs                             132
   vector/                                    741  (3 files)
     mod.rs                                    11
     op.rs                                    411
     shape.rs                                 319
-  verdict/                                  4499  (65 files)
+  verdict/                                  4528  (69 files)
     mod.rs                                   107
     abi/                                     365  (7 files)
       mod.rs                                  15
@@ -517,25 +525,33 @@ src/
       local_role.rs                           35
       mod.rs                                  15
       reach.rs                                20
-    memory/                                 1538  (18 files)
-      abandoned.rs                            55
-      alloc_strategy.rs                      191
-      allocation_shape.rs                     18
-      async_drop.rs                          208
-      body_keep.rs                            31
-      caller_elements.rs                      25
-      confinement.rs                          44
-      container_move.rs                       34
-      element_cleanup.rs                     412
-      element_ownership.rs                    83
-      escape.rs                              115
-      handed_release.rs                       45
-      last_drop.rs                            31
-      mod.rs                                  38
-      refcount_atomicity.rs                   48
-      sharing.rs                             101
-      store_shape.rs                          25
-      trait_release.rs                        34
+    memory/                                 1567  (22 files)
+      mod.rs                                  35
+      allocation/                            432  (6 files)
+        abandoned.rs                          55
+        alloc_strategy.rs                    191
+        allocation_shape.rs                   18
+        confinement.rs                        44
+        escape.rs                            115
+        mod.rs                                 9
+      handover/                              123  (5 files)
+        body_keep.rs                          31
+        caller_elements.rs                    25
+        container_move.rs                     34
+        mod.rs                                 8
+        store_shape.rs                        25
+      refcount/                              154  (3 files)
+        mod.rs                                 5
+        refcount_atomicity.rs                 48
+        sharing.rs                           101
+      release/                               823  (7 files)
+        async_drop.rs                        208
+        element_cleanup.rs                   412
+        element_ownership.rs                  83
+        handed_release.rs                     45
+        last_drop.rs                          31
+        mod.rs                                10
+        trait_release.rs                      34
 ```
 
 `axle_hir`:

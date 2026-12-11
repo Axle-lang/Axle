@@ -10,7 +10,7 @@ use std::iter;
 use axle_hir::{AggregateFlow, HirExpr, HirExprKind};
 use axle_hir_core::{HirNodeId, HirType, LocalId};
 
-use axle_hir_facts::ownership::retention::{ConstructorArgument, OwnershipFacts};
+use axle_sema_facts::ownership::retention::{ConstructorArgument, OwnershipFacts};
 
 use super::route::EscapeRoute;
 use crate::hir_passes::memory::escape::seal::ReassignSource;

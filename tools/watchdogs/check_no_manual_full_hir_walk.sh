@@ -106,7 +106,7 @@ ALLOWLIST=(
     # every statement kind to decide whether a field release is visible,
     # and descends nothing.
     'crates/2-sema/axle_sema_passes/src/hir_passes/concurrency/async_lowering/release_nulling.rs'
-    # Flow-sensitive local reclaim: the descent is `axle_hir_facts::cfg::descent`;
+    # Flow-sensitive local reclaim: the descent is `axle_sema_facts::cfg::descent`;
     # the two matches name which statement forms the pass admits and what a
     # leaf does to the slot lattice, and descend nothing.
     'crates/2-sema/axle_sema_passes/src/hir_passes/memory/drop_insertion/reclaim/local_cfg.rs'

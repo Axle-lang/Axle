@@ -59,7 +59,7 @@ pub(in crate::hir_passes::memory::drop_insertion) enum Withheld {
     /// A stdlib handle whose registry index the body read out as a bare `i64`
     /// (`inp.rawHandle()`). Past that call the index has a holder this pass
     /// cannot name, so the scope hands nothing back — see
-    /// [`axle_hir_facts::ownership::released_elsewhere`].
+    /// [`axle_sema_facts::ownership::released_elsewhere`].
     HandleIndexEscaped,
     /// Consumed by an `own ↔ Shared<T>` transition (`share x` /
     /// `unshare s`), whose lowering reclaims the operand.

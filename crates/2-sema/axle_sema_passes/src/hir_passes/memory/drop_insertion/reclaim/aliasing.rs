@@ -10,8 +10,8 @@
 
 use axle_hir::{HirArraySegment, HirExpr, HirExprKind};
 
-use axle_hir_facts::ownership::reclaim::ctor_alloc_args;
-use axle_hir_facts::ownership::retention::OwnershipFacts;
+use axle_sema_facts::ownership::reclaim::ctor_alloc_args;
+use axle_sema_facts::ownership::retention::OwnershipFacts;
 
 /// The operands of `expr` itself (not of its sub-expressions) that a local's
 /// value flows into as a second owner: the value of a store, an argument any

@@ -20,7 +20,7 @@ use axle_hir::visitor::{walk_hir_expr_mut, walk_hir_stmt_mut, HirVisitMut};
 use axle_hir::{HirBlock, HirExpr, HirExprKind, HirLValue, HirProgram, HirStmt, HirStmtKind};
 use axle_hir_core::TypeId;
 
-use axle_hir_facts::cfg::unwind;
+use axle_sema_facts::cfg::unwind;
 
 /// Clear the finalizer of every arena allocation stored into an inlined field,
 /// and drop every release statement over one.

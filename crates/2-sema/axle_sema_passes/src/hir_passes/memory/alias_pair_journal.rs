@@ -1,7 +1,7 @@
 //! The journal lines `refcount_balance` files about the alias bindings it kept or
 //! unpaired.
 //!
-//! The verdict is `axle_hir_facts::ownership::rc::alias_pair_verdicts`, which
+//! The verdict is `axle_sema_facts::ownership::rc::alias_pair_verdicts`, which
 //! returns the reason beside the answer; the stamp
 //! (`HirLocal::refcount_pair_is_net_zero`) and these lines are written from the
 //! same value, so they are one derivation. Only alias candidates — a binding
@@ -17,7 +17,7 @@ use axle_hir::HirFunction;
 use axle_hir_core::decision::{record, Blocker, Decision, Outcome, Subject};
 use axle_hir_core::{LocalId, Reason};
 
-use axle_hir_facts::ownership::rc::{AliasPair, AliasPairKept};
+use axle_sema_facts::ownership::rc::{AliasPair, AliasPairKept};
 
 /// The function whose alias bindings are being filed.
 pub(super) struct AliasPairJournal<'a> {

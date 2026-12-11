@@ -20,7 +20,7 @@ use axle_hir::{
     HirCallExpr, HirExpr, HirExprKind, HirLValue, HirMatch, HirPattern, PlaceRef, RootBinding,
 };
 
-use axle_hir_facts::ownership::param::store_away::outlives_the_binding;
+use axle_sema_facts::ownership::param::store_away::outlives_the_binding;
 
 use super::diagnostics::{field_path_of, key_of, FieldPath};
 use super::state::{BindingKey, BindingState, State};
@@ -34,7 +34,7 @@ use crate::error::SemanticError;
 /// The verdict is [`OwnershipFacts::consumes_arg`], which merges what the callee
 /// declares with what its body does; a second reading would drift.
 ///
-/// [`OwnershipFacts::consumes_arg`]: axle_hir_facts::ownership::retention::OwnershipFacts::consumes_arg
+/// [`OwnershipFacts::consumes_arg`]: axle_sema_facts::ownership::retention::OwnershipFacts::consumes_arg
 pub(super) fn apply_call_consume(
     t: &mut Tracker<'_>,
     c: &HirCallExpr,
@@ -110,7 +110,7 @@ pub(super) fn apply_alloc_consume(
 /// No borrow-transfer counterpart: a *borrowed* value stored into a field is
 /// `borrow_escape`'s refusal (E0513), so this shape adds only the later read.
 ///
-/// [`OwnershipFacts::store_consumes`]: axle_hir_facts::ownership::retention::OwnershipFacts::store_consumes
+/// [`OwnershipFacts::store_consumes`]: axle_sema_facts::ownership::retention::OwnershipFacts::store_consumes
 pub(super) fn apply_store_consume(
     t: &mut Tracker<'_>,
     target: &HirLValue,

@@ -41,9 +41,9 @@ use axle_hir::query::BindingWrites;
 use axle_hir::{visitor, HirExpr, HirFunction, HirProgram};
 use axle_hir_core::{ArraySize, HirType, LocalId};
 
-use axle_hir_facts::ownership::index_only::IndexOnlyLocals;
-use axle_hir_facts::ownership::retention::OwnershipFacts;
-use axle_hir_facts::ownership::strings::OwnedStringProducers;
+use axle_sema_facts::ownership::index_only::IndexOnlyLocals;
+use axle_sema_facts::ownership::retention::OwnershipFacts;
+use axle_sema_facts::ownership::strings::OwnedStringProducers;
 
 use axle_sema_kernel::dataflow::iterate_to_fixpoint;
 

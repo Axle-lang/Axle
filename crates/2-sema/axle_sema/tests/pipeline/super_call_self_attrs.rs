@@ -2,7 +2,7 @@
 //! attributes on that receiver must know it.
 //!
 //! Its companion is the hand-built unit test in
-//! [`axle_hir_facts::ownership::param::capture`] and the
+//! [`axle_sema_facts::ownership::param::capture`] and the
 //! end-to-end sample `compile_pass/optimize/super_call_writes_through_self`.
 //! The unit test proves the walk agrees with a model of sema; this one compiles
 //! source, so the two together say the attribute is both right and reached; and

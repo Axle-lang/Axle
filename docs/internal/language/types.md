@@ -183,7 +183,7 @@ genuinely does not exist there rather than being shadowed.
 
 ### Numeric conversions (`as`)
 **Which conversions are implicit.** One table answers for every context
-(`HirType::conversion`, `crates/0-base/axle_hir_core/src/ty/conversion.rs`): a
+(`HirType::conversion`, `crates/0-base/axle_hir_core/src/ty/numeric/conversion.rs`): a
 conversion is *lossless* when every value of the source is a value of the target,
 and a lossless one needs no spelling — in a `let`, an argument, a `return`, a
 ternary or a `match` arm.

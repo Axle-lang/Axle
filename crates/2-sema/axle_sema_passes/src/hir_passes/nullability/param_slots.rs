@@ -23,7 +23,7 @@ use std::collections::HashSet;
 
 use axle_hir::HirProgram;
 use axle_hir_core::FunctionId;
-use axle_hir_facts::call::param_index::ParamRows;
+use axle_sema_facts::call::param_index::ParamRows;
 
 use super::body_reading::BodyReading;
 use crate::hir_analyses::enumerated_calls::EnumeratedCalls;

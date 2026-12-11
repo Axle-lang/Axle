@@ -213,7 +213,7 @@ mod tests {
     /// these tests use (0 and 4), sized generously (16) so both the
     /// `0..8` fills and the `a[i] = a[i + 1]` shift — whose source reaches
     /// index 8 — are provably in range. Mirrors what
-    /// `axle_hir_facts::place::counts::BufferCounts::trusted` builds.
+    /// `axle_sema_facts::place::counts::BufferCounts::trusted` builds.
     fn counts() -> HashMap<LocalId, u64> {
         [(0u32, 16u64), (4, 16)]
             .into_iter()

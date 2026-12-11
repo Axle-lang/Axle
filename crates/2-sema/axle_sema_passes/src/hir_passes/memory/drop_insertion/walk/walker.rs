@@ -25,7 +25,7 @@ use axle_diagnostics::Span;
 use axle_hir_core::{CleanupSetId, HirNodeId, HirType, LocalId, ParamId, PointerNullability};
 
 use axle_hir::{HirFunction, HirStmt, NodeBuilder, NodeIdAllocator, UnwindCleanups};
-use axle_hir_facts::ownership::index_only::IndexOnlyLocals;
+use axle_sema_facts::ownership::index_only::IndexOnlyLocals;
 use axle_sema_kernel::ownership::{ExitFrames, Reach, ReleaseLedger};
 
 use super::carried_fields::NamedFieldStores;

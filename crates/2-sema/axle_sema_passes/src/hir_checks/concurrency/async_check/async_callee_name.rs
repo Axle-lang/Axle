@@ -1,7 +1,7 @@
 //! The name a rejected async call points at, resolved from the site.
 //!
 //! Only the diagnostic's **subject**: the verdict is
-//! [`SuspendingFrames`](axle_hir_facts::call::suspending::SuspendingFrames)'s,
+//! [`SuspendingFrames`](axle_sema_facts::call::suspending::SuspendingFrames)'s,
 //! and it may name a different body than the one that suspends when one site
 //! reaches several — a trait slot naming one implementor that awaits.
 //!

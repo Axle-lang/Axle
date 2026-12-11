@@ -7,9 +7,9 @@ use axle_hir::visitor::HirVisit;
 use axle_hir::{HirFunction, HirProgram};
 use axle_hir_core::{FunctionId, TerminationInfo, TypeId};
 
-use axle_hir_facts::call::resolve::CtorIndex;
-use axle_hir_facts::call::trait_rows::TraitRows;
-use axle_hir_facts::place::addr_taken;
+use axle_sema_facts::call::resolve::CtorIndex;
+use axle_sema_facts::call::trait_rows::TraitRows;
+use axle_sema_facts::place::addr_taken;
 use axle_sema_kernel::dataflow;
 
 use super::call_edges::build_dtor_lookup;

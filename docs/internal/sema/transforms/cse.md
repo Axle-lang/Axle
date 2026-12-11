@@ -50,7 +50,7 @@ earliest writing statement index. Occurrences that all precede that index share
 one write-free window, and an occurrence after it forms no key. The collector
 descends through nested blocks, so a nested `if` or loop that writes `r`
 attributes the write to the enclosing index. It also poisons every
-address-taken binding (`axle_hir_facts::place::addr_taken`) at any statement
+address-taken binding (`axle_sema_facts::place::addr_taken`) at any statement
 that can write memory (a store through a place, a bulk array statement, a
 release, a call, an allocation; classified by `crates/2-sema/axle_sema_passes/src/hir_passes/write_effects.rs`, the
 same classifier `licm` uses). That

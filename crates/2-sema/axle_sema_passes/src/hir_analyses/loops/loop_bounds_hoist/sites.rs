@@ -3,7 +3,7 @@
 //! The walk follows the nest's own structure: each level's body statement by
 //! statement, so every access knows the top-level position it sits at in each
 //! enclosing level — which is what a cursor's phase and a derived local's
-//! visibility are read against ([`axle_hir_facts::loops::canon`]). A level's
+//! visibility are read against ([`axle_sema_facts::loops::canon`]). A level's
 //! loop statement is entered as that level; any other nested loop, branch or
 //! block is walked as part of the statement that holds it.
 //!
@@ -26,7 +26,7 @@ use axle_hir::visitor::{walk_hir_expr, walk_hir_lvalue, walk_hir_stmt, HirVisit}
 use axle_hir::{HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind};
 use axle_hir_core::{BoundsCheckPolicy, HirLenSource, HirNodeId, LocalId};
 
-use axle_hir_facts::loops::canon::Canon;
+use axle_sema_facts::loops::canon::Canon;
 use axle_sema_kernel::induction::LevelId;
 
 use super::keys::{array_key, declared_in_body, is_mutated, ArrayKey};

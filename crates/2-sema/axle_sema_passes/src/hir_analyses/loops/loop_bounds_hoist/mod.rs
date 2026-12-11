@@ -6,7 +6,7 @@
 //! [`super::bounds_dom`]: it targets loops whose bound is a runtime value. Each
 //! guarded access's index is read as a canonical recurrence over the nest's
 //! counters, cursors and derived locals
-//! ([`axle_hir_facts::loops::canon`]); accesses to one array that differ by a
+//! ([`axle_sema_facts::loops::canon`]); accesses to one array that differ by a
 //! literal form a group; a group's span over the nest is checked once in the
 //! preheader ([`axle_hir::HirBoundsPrecheck`], transcribed by codegen) and its
 //! guards are flipped to `Elided`.

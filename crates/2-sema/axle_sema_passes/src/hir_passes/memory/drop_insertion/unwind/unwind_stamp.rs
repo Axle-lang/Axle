@@ -3,7 +3,7 @@
 //!
 //! Entry: the working set, keyed by every raising *site* — a call, a
 //! constructor allocation, an `Await` / `AwaitTimeout`, a `spawn` — each of
-//! those node shapes carrying the list itself ([`axle_hir_facts::cfg::unwind`]).
+//! those node shapes carrying the list itself ([`axle_sema_facts::cfg::unwind`]).
 //! Exit: every named node carries its snapshot. A node the walk never reaches
 //! keeps the unstamped state, which replays nothing: a leak on the throwing
 //! path, never a second release of a binding the normal path already dropped.
@@ -13,7 +13,7 @@ use std::collections::HashMap;
 use axle_hir::visitor::HirVisitMut;
 use axle_hir::{visitor, HirExpr, HirExprKind, HirProgram, UnwindCleanups};
 use axle_hir_core::HirNodeId;
-use axle_hir_facts::cfg::unwind;
+use axle_sema_facts::cfg::unwind;
 
 /// Copy each unwind-cleanup snapshot onto the raising node it was keyed by.
 pub(in super::super) fn stamp_node_unwind_cleanups(

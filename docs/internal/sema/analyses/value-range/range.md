@@ -188,7 +188,7 @@ appears in a comparison, an index or a divisor position, directly or forwarded t
 position that does.
 
 The forwarding half is a least fixpoint over `(function, parameter)` nodes —
-`axle_hir_facts::call::param_index::ParamIndex`, the flattening `ownership::param::store_away`
+`axle_sema_facts::call::param_index::ParamIndex`, the flattening `ownership::param::store_away`
 saturates over, driven by the kernel's `dataflow::propagate` — so each node settles once rather
 than the program being re-walked per round.
 
@@ -285,7 +285,7 @@ Split across the `range/` submodules:
 | `ctx.rs` | `RangeCtx` (the per-function read-only context and its interior-mutable recording channels) and `RangeMode::{Measure, Stamp, Window}`: only a `Stamp` round records verdicts or elides, and only a `Window` round (the mandatory window proof, [`../value-range.md`](../value-range.md#declared-windows--a-premise-and-its-proof)) withdraws a store check of a bounded slot |
 | `callees.rs` | `CalleeSummaries`: the published summaries plus the `(class, method)` → `FunctionId` table; `summary_of` / `return_range` resolve a `Call` target through `HirCallTarget::named_function` and refuse any target that does not name one body; `restricted_to` cuts the table to a body's named callees, so a derivation under it can read nothing else |
 | `env.rs` | the abstract state `Env = HashMap<LocalId, Interval>` + `env_get` / `env_set` / `join_env` / `widen_env`; a parameter a guard narrows lives in the same map under `param_slot(id)`, read back through `param_get` as its seed met with the narrowed interval |
-| `axle_hir_facts::int::ty_range` | the declared-integer-type value window (`int_type_range`) and the wrap clamp `env_set` confines every stored interval to (`fit_or_top`) |
+| `axle_sema_facts::int::ty_range` | the declared-integer-type value window (`int_type_range`) and the wrap clamp `env_set` confines every stored interval to (`fit_or_top`) |
 | `interp.rs` | the structured statement interpreter (`exec_block` / `exec_stmt`) + the loop fixpoint (`run_loop`) |
 | `narrow.rs` | refines the env by a branch condition: `narrow_true` / `narrow_false` over `Local <cmp> expr` or `Param <cmp> expr` (a parameter the body does not write), `&&` (true edge) and `||` (false edge); a condition that writes is not read (`condition_is_write_free`) |
 | `remainder.rs` | `x - (x / d) * d` over one integer type with `x`, `d` pure leaves reads as `x % d`; `arith_binary` is the arithmetic transfer both evaluators call |
@@ -397,7 +397,7 @@ through every embedded write.** Axle assignments, `++` and compound ops are expr
 | `+ − × << unary‑` | the interval transfer, then **`fit_or_top`**: the math interval is a value bound only when it wholly fits the result type (no wrap possible), otherwise ⊤ |
 | `x % C` (literal `C`) | `rem_const` |
 | `x & maskLit` | `and_mask` |
-| `Cast` | `int_cast` of `axle_hir_facts::int::transfers`, shared with `eval_pure` (rule below); `eval` also stamps the `narrowing_fit` witness on `IntTruncation`, the verdict being the kernel's `value_verdict` over the target's window (`carry::narrowing_fit`); `T.from` / `T.clamp` carry the same witness, stamped at lowering from the same verdict (`CastKind::is_range_tested` names the kinds a fit can drop the test of) |
+| `Cast` | `int_cast` of `axle_sema_facts::int::transfers`, shared with `eval_pure` (rule below); `eval` also stamps the `narrowing_fit` witness on `IntTruncation`, the verdict being the kernel's `value_verdict` over the target's window (`carry::narrowing_fit`); `T.from` / `T.clamp` carry the same witness, stamped at lowering from the same verdict (`CastKind::is_range_tested` names the kinds a fit can drop the test of) |
 | `Index` | descends into receiver and index, then (in `RangeMode::Stamp`) `maybe_elide`: if the access's `HirLenSource` is `Const(N)` and the index interval `fits_index(N)`, it writes `Elided`. The read's value is ⊤, except for a cell of a [sealed table](#element-intervals-of-sealed-tables), whose join over its writers is kept when it fits the type the read is typed at |
 | `Call` | descends into the arguments, then reads the callee's [conditional return summary](#conditional-return-summaries). A call stamped as a signed `min` / `max` (`CallEffect::int_extremum`, written where the primitive method is resolved) returns one of its arguments: its value is `Interval::min_with` / `max_with` over theirs and no summary is read, so `x.min(7)` on an unbounded `x` is `(-∞, 7]` |
 | containers (`*Alloc`, `StructInit`, …) | descend to reach nested index sites; ⊤ as their own value |

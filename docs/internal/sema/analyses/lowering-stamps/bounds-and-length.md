@@ -302,7 +302,7 @@ Real capacities are products (`new i32[BLOCK_VALUES * BATCH_LANES]`,
 leave most tables stamped `Header`.
 
 - `count.rs` folds `+`, `-`, `*`, `/`, `%` and the bit operators through
-  [`axle_hir_facts::int::transfers`](/crates/2-sema/axle_hir_facts/src/int/transfers.rs),
+  [`axle_sema_facts::int::transfers`](/crates/2-sema/axle_sema_facts/src/int/transfers.rs),
   the same operator-to-interval table every other range consumer reads. It accepts
   the result only when the interval is a single point.
 - Evaluating the arithmetic here would re-open the question of what `*` does at the
@@ -375,7 +375,7 @@ a = new i32[4];                // still Some(64): the count is now too large
 
 A count that is too large un-guards whatever trusts it past the end. So the field
 is never read raw. Every reader goes through
-`axle_hir_facts::place::counts::BufferCounts`, which reads the declared counts
+`axle_sema_facts::place::counts::BufferCounts`, which reads the declared counts
 against the body's writes and answers per local:
 
 | `BufferCount` | When | What a reader does with it |

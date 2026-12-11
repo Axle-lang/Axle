@@ -19,7 +19,7 @@
 //! untouched. Consuming on either rejects a valid program, which is what a
 //! boolean retention fact did.
 //!
-//! [`OwnershipFacts::store_consumes`]: axle_hir_facts::ownership::retention::OwnershipFacts::store_consumes
+//! [`OwnershipFacts::store_consumes`]: axle_sema_facts::ownership::retention::OwnershipFacts::store_consumes
 
 use crate::error::ErrorCode;
 

@@ -5,7 +5,7 @@
 //! enclosing body. Exit: `true` only when the loop is a **proven-bounded
 //! counted `for`**.
 //!
-//! The shape is [`axle_hir_facts::loops::counted`]'s, the one recogniser every
+//! The shape is [`axle_sema_facts::loops::counted`]'s, the one recogniser every
 //! counted-loop consumer reads: an induction stepped toward its limit under a
 //! strict `<` or `>`, written by nothing but its own step, its address never
 //! taken ([`counted::of_for_either_way`], either direction). This proof adds
@@ -30,8 +30,8 @@ use axle_hir::{
 };
 use axle_hir_core::LocalId;
 
-use axle_hir_facts::loops::counted::{self, CountedFor};
-use axle_hir_facts::place::addr_taken::AddressTaken;
+use axle_sema_facts::loops::counted::{self, CountedFor};
+use axle_sema_facts::place::addr_taken::AddressTaken;
 
 /// `true` when `fl` is a counted `for` proven to terminate: the shared counted
 /// shape, plus the rigour the module `//!` lists.

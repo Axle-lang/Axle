@@ -37,7 +37,7 @@ Router: `axle-docs-errors` (10 pages).
 | `crates/0-base/axle_hir/src/query/exception_coverage.rs` | the exception hierarchy, and what a `catch` covers |
 | `crates/2-sema/axle_sema_passes/src/hir_checks/flow/` | the flow analysis behind "is this throw handled" |
 | `crates/2-sema/axle_sema_passes/src/hir_analyses/effects/may_throw.rs` | the stamp every cleanup path reads |
-| `crates/2-sema/axle_hir_facts/src/cfg/unwind.rs` | the unwind facts shared between sema and codegen |
+| `crates/2-sema/axle_sema_facts/src/cfg/unwind.rs` | the unwind facts shared between sema and codegen |
 | `crates/3-codegen/axle_codegen_lower/src/exceptions/` | the lowerers: landing pads, catch dispatch, `finally` |
 | `crates/4-runtime/axle_runtime/src/exception/` | what actually throws and catches at run time |
 

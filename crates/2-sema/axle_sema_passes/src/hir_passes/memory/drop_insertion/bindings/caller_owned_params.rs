@@ -39,7 +39,7 @@ use axle_hir::{
     HirExpr, HirExprKind, HirFunction, HirLValue, HirParameter, HirStmt, HirStmtKind,
     HirVariableDecl, NodeBuilder,
 };
-use axle_hir_facts::ownership::param::capture::MatchOverParam;
+use axle_sema_facts::ownership::param::capture::MatchOverParam;
 use axle_sema_kernel::ownership::decide::LeakReason;
 
 use crate::hir_passes::memory::drop_insertion::bindings::own_params::{

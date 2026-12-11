@@ -4,7 +4,7 @@ use axle_diagnostics::Span;
 use axle_hir::query::control_flow::TailExpression;
 use axle_hir::{HirExpr, HirExprKind, HirStmt, HirStmtKind};
 
-use axle_hir_facts::cfg::loop_parts::LoopParts;
+use axle_sema_facts::cfg::loop_parts::LoopParts;
 
 use axle_sema_kernel::dataflow::handler_entry::ProtectedBlock;
 use axle_sema_kernel::dataflow::loop_jumps::Jump;

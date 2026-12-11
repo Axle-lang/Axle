@@ -50,9 +50,9 @@ use axle_hir_core::decision::{record, Blocker, Decision, Outcome, Subject};
 use axle_hir_core::{CmpOp, HirNodeId, HirTripCount, LocalId};
 use axle_interval::{Interval, POS_INF};
 
-use axle_hir_facts::int::ty_range::int_type_range;
-use axle_hir_facts::loops::counted::{step_delta, trailing_step, writes_in_expr, writes_to};
-use axle_hir_facts::place::addr_taken::{self, AddressTaken};
+use axle_sema_facts::int::ty_range::int_type_range;
+use axle_sema_facts::loops::counted::{step_delta, trailing_step, writes_in_expr, writes_to};
+use axle_sema_facts::place::addr_taken::{self, AddressTaken};
 
 /// Walk every function body and refine each counting `while` the guard
 /// intervals bound below the vector floor.

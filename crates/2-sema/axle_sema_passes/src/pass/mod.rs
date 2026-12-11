@@ -21,7 +21,7 @@
 //!
 //! # Why this is not part of the shared fact layer
 //!
-//! [`axle_hir_facts`] holds derivations over the HIR: a question *about a
+//! [`axle_sema_facts`] holds derivations over the HIR: a question *about a
 //! program*, with exactly one answer, because two passes answering it apart is a
 //! double free or an unguarded access. Nothing here derives anything from a
 //! program. [`facts::FactSet`] names what a rewrite **spoils**, [`report`]

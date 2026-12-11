@@ -464,7 +464,7 @@ unbounded. So only overflow-safe forms may pass, and which forms those are is no
 decided here.
 
 `nonneg` evaluates a definition through
-[`axle_hir_facts::int::transfers`](/crates/2-sema/axle_hir_facts/src/int/transfers.rs),
+[`axle_sema_facts::int::transfers`](/crates/2-sema/axle_sema_facts/src/int/transfers.rs),
 which is the one Axle-operator → kernel-transfer table. It reads the verdict from
 [`nonneg_facts`](/crates/2-sema/axle_sema_passes/src/hir_analyses/shared/nonneg_facts.rs),
 the one non-negativity reader. A proven local is deposited as `[0, +∞)`, which is
@@ -489,7 +489,7 @@ and both rest on how the program runs, not on the value's range:
 | Step | Admitted when | Why it cannot wrap |
 |---|---|---|
 | `i += c`, `i = i + c`, `i++` | the counter is a 64-bit type, its **starts** (the definitions that do not read it) are bounded above, and `c` is small enough that its repetitions from the highest start to the window's top exceed any run | no run makes that many steps |
-| the step of a counted `while` / `for` (`axle_hir_facts::loops::counted`), `c == 1`, header compared in the counter's own type | the loop header found `i < limit` just before, and nothing else in the loop writes `i` | `i` was at most the maximum minus one |
+| the step of a counted `while` / `for` (`axle_sema_facts::loops::counted`), `c == 1`, header compared in the counter's own type | the loop header found `i < limit` just before, and nothing else in the loop writes `i` | `i` was at most the maximum minus one |
 
 A narrow counter (`i8`, `i16`, `i32`) stepping outside such a loop wraps within a
 run and answers ⊤, as does a step of two or more, a second write in the loop, or a

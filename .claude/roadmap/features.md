@@ -362,7 +362,7 @@ rule « mutable global not invariant ».
 Two gaps, one type, and they hold together.
 
 - **No auto-dereference.** `HirType::peel_class_id`
-  (`crates/0-base/axle_hir_core/src/ty/peel.rs`) stops at `HirType::Ptr` — its test
+  (`crates/0-base/axle_hir_core/src/ty/wrappers/peel.rs`) stops at `HirType::Ptr` — its test
   `test_peel_class_id_stops_at_a_pointer` says so — and `resolve_field_or_error`
   (`crates/2-sema/axle_sema_lowering/src/hir_builder/expr/access_grp/access.rs`) calls it,
   so `p.champ` is an **E0016**. `(*p).champ` is mandatory. On the write side,
@@ -391,7 +391,7 @@ passes (`relational`, `bounds`). Every byte addressed by pointer arithmetic leav
 domain, so widening the pointer surface narrows
 what the compiler knows. To answer before the syntax is set, not after.
 
-**Where**: `crates/0-base/axle_hir_core/src/ty/peel.rs` (`peel_class_id`),
+**Where**: `crates/0-base/axle_hir_core/src/ty/wrappers/peel.rs` (`peel_class_id`),
 `crates/2-sema/axle_sema_lowering/src/hir_builder/expr/access_grp/access.rs`
 (`resolve_field_or_error`), `crates/2-sema/axle_sema_lowering/src/hir_builder/expr/access_grp/lvalue.rs`
 (`field_access_lvalue`, E0707 gate), `crates/2-sema/axle_sema_lowering/src/hir_builder/expr/binary/arith.rs`
@@ -2872,7 +2872,7 @@ or of `string` is not affected.
 
 **Guard**: a `compile_fail` that fixes the message of the form without `own` (with the hint `own x`), for a struct, an array and an object; a `compile_pass` per form where `own` is written, optional or forbidden; a test that adds a field to a struct and checks that the verdict of a `let b = a` does not change.
 
-**Where**: `crates/2-sema/axle_hir_facts/src/ownership/param/keep.rs` (`Keep::of_stored_type`, to be read on the kind), `crates/2-sema/axle_sema_passes/src/hir_checks/ownership/` (`apply_store_consume`), `crates/1-frontend/axle_parser/src/expressions/` (the `own` prefix), `docs/internal/memory/ownership/transitions.md`, `docs/public/language/tour.md` (“Structs — value semantics”).
+**Where**: `crates/2-sema/axle_sema_facts/src/ownership/param/keep.rs` (`Keep::of_stored_type`, to be read on the kind), `crates/2-sema/axle_sema_passes/src/hir_checks/ownership/` (`apply_store_consume`), `crates/1-frontend/axle_parser/src/expressions/` (the `own` prefix), `docs/internal/memory/ownership/transitions.md`, `docs/public/language/tour.md` (“Structs — value semantics”).
 **Size**: L. **Severity**: 🟠. **Depends on**: §484, §474, §515.
 
 ---
@@ -3900,7 +3900,7 @@ MINIMAL REPRO: `class C { pub n : i32; constructor() { self.n = 0; } }`, `fn f(m
 MISSING FACT: the decision (document the non-exclusive `mut`, or add a `unique` qualifier and its proof).
 
 **Guard**: a `compile_pass` pinning the observed result; the docs page of parameters states the contract in the same commit.
-**Where**: parameter prefixes in `crates/1-frontend/axle_parser/` and the ownership facts in `crates/2-sema/axle_hir_facts/`.
+**Where**: parameter prefixes in `crates/1-frontend/axle_parser/` and the ownership facts in `crates/2-sema/axle_sema_facts/`.
 **Size**: S
 **Source**: `.claude/audit/reviews/axle-api-incoherences-2026-11.md` (API-09)
 

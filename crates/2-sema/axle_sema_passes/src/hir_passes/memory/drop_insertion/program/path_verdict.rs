@@ -9,7 +9,7 @@ use axle_hir::{
 };
 use axle_hir_core::{HirType, LocalId};
 
-use axle_hir_facts::ownership::reclaim::{is_fresh_owned_alloc_with, FreshTemps};
+use axle_sema_facts::ownership::reclaim::{is_fresh_owned_alloc_with, FreshTemps};
 
 use crate::hir_passes::memory::drop_insertion::bindings::parked_locals::ParkedLocals;
 use crate::hir_passes::memory::drop_insertion::bindings::sole_use_temps::{

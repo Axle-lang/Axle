@@ -5,7 +5,7 @@ description: "Home page of the sema analyses region (`hir_analyses`: bounds and 
 
 # Region: the sema analyses
 
-**Owns** `crates/2-sema/axle_sema_passes/src/hir_analyses/` and the facts they read in `axle_hir_facts`.
+**Owns** `crates/2-sema/axle_sema_passes/src/hir_analyses/` and the facts they read in `axle_sema_facts`.
 
 **Contract.** An analysis changes nothing: it **promises** something a later reader acts on. The bug is always the promise. State which way the default runs: what the conservative answer protects against and what it opens.
 

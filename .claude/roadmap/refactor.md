@@ -359,7 +359,7 @@ refusal or check; (4) no neighbour can be swapped today.
 
 ### 22.4. Two HIR→CFG descents are not run on `cfg::descent` 🟢
 
-`axle_hir_facts::cfg::descent` holds the shared structured descent, and two passes
+`axle_sema_facts::cfg::descent` holds the shared structured descent, and two passes
 drive it: `drop_insertion::local_cfg` and
 `loop_bounds_hoist::unconditional` (fn `unconditional_accesses`; `every_iteration`
 is only a test name). Two others still drive the kernel's `StructuredBuilder` themselves —
@@ -425,7 +425,7 @@ the pairing by `access_ix` would designate the wrong access — a silent miscomp
 in the analysis. No defect observed and no repro to date; to be read on the day
 this pass touches the structure of the `Index` nodes.
 
-**Where**: `crates/2-sema/axle_hir_facts/src/cfg/descent.rs` (`plan()` l.251-260,
+**Where**: `crates/2-sema/axle_sema_facts/src/cfg/descent.rs` (`plan()` l.251-260,
 `Part::Synthetic` for `guard_true` / `guard_false` / `exit_join`) ;
 drivers `crates/2-sema/axle_sema_passes/src/hir_passes/memory/drop_insertion/reclaim/local_cfg.rs`
 and `crates/2-sema/axle_sema_passes/src/hir_analyses/loops/loop_bounds_hoist/unconditional.rs` ;
@@ -454,7 +454,7 @@ this pass touches the structure of the `Index` nodes.
 "the same overflow / division-by-zero rules that drive the overflow check of a `let` also decide what is folded" — a single-answer requirement, stated
 in prose and held only by the one `use`.
 
-It does not descend into `axle_hir_facts` as is: the overflow policy
+It does not descend into `axle_sema_facts` as is: the overflow policy
 *is* a decision, and criterion (2) of that crate refuses it. What would descend
 is the part that is not one — the folding itself — the policy remaining
 a parameter of the calling site. To settle before moving anything.
@@ -465,7 +465,7 @@ two other foldings: `hir_builder/type_def/enum_.rs` (`eval_const_int`, width i64
 differently) and `hir_builder/expr/binary/arith.rs` (`eval_const_arith`) > **To reconfirm:** these two paths.
 **Docs**: `docs/internal/sema/lowering/` (type resolution, constants) > **To reconfirm:** exact page.
 **Proposal**: extract the folding alone into an L0 crate; the overflow policy remains
-a parameter of the calling site (criterion 2 of `axle_hir_facts` refuses it as a decision).
+a parameter of the calling site (criterion 2 of `axle_sema_facts` refuses it as a decision).
 **Proof**: `crates/2-sema/axle_sema/tests/invariants.rs` and the `int_eval` tests; the
 folded literals remain identical over the `tests/samples/compile_pass` corpus.
 **What blocks**: the overflow policy is a decision, so it does not descend with the folding.
@@ -507,10 +507,10 @@ twice (`nonneg_values`, `assume_suppressed`, `discharged_faults`, `call_site_unw
 
 ## §35. A program-wide derivation is redone up to nine times 🟢
 
-`axle_hir_facts::ownership::retention::OwnershipFacts::build` walks the whole
+`axle_sema_facts::ownership::retention::OwnershipFacts::build` walks the whole
 program (call resolution, ownership table per parameter, plus the interprocedural
 saturation of `param::store_away`). Its per-stage reconstruction by reader is
-**intentional**: the header of `crates/2-sema/axle_hir_facts/src/ownership/retention.rs`
+**intentional**: the header of `crates/2-sema/axle_sema_facts/src/ownership/retention.rs`
 says "one build per reader … rewrites leave a stale table". What remains to be redone
 is `TypeIndices::compute` (see the sites below), and `escape/mod.rs`
 (`stamp_escapes`, `promote_stack_allocations`) which builds twice between stages.
@@ -766,7 +766,7 @@ a single `drop()` remains what the measurement must show.
 **Where**: `crates/2-sema/axle_sema_lowering/src/hir_builder/stdlib_class/instantiate/element_ownership.rs`
 (`insert_element_incs`, `insert_return_incs`, `internal_helper_fids`),
 `crates/2-sema/axle_sema_lowering/src/hir_builder/stdlib_class/instantiate/element_reclaim.rs`,
-`crates/0-base/axle_hir_core/src/verdict/memory/element_cleanup.rs` (`ArrayElementCleanup::classify`),
+`crates/0-base/axle_hir_core/src/verdict/memory/release/element_cleanup.rs` (`ArrayElementCleanup::classify`),
 `crates/2-sema/axle_sema_passes/src/hir_passes/memory/drop_insertion/fields/field_plan.rs`
 (`string_elem_ownership`), `crates/5-stdlib/axle_stdlib/axle/collections/arraylist.axle`.
 
@@ -887,7 +887,7 @@ exists (`derive_with_known_parks`); it is not exposed at the build output.
 
 **Docs** : `crates/0-base/axle_hir/src/stdlib_metadata/METADATA_VERSIONS.md` (entry 63, field `wait`).
 
-**Proposal** : a gate `exported_waits(&[HirProgram], …)` in `axle_hir_facts`,
+**Proposal** : a gate `exported_waits(&[HirProgram], …)` in `axle_sema_facts`,
 which relies on the sema trait rows and is called by both build scripts.
 
 **Proof** : a unit test of this gate, which makes `Parks` exported by a library
@@ -1233,7 +1233,7 @@ Verified state: the question "is this class covered?" already exists as one func
 l. 73), but the three walks keep their own stack and do not call it.
 
 **Where** : `crates/2-sema/axle_sema_passes/src/hir_checks/exceptions/exception_check.rs`
-(`visit_try_catch`, frame stack), `crates/2-sema/axle_hir_facts/src/call/from_hir.rs`
+(`visit_try_catch`, frame stack), `crates/2-sema/axle_sema_facts/src/call/graph/from_hir.rs`
 (`EdgeScan`), `crates/2-sema/axle_sema_passes/src/hir_analyses/effects/call_effects.rs`
 (`CallEffectPass`), `crates/0-base/axle_hir/src/query/exception_coverage.rs`.
 
@@ -1361,7 +1361,7 @@ does, or restrict the doc of E0778 to the real scope.
 
 ## §397 — Two independent derivations of "who can throw"
 
-`hir_analyses::may_throw` and `axle_hir_facts::call::from_hir` + `cfg::unwind::carrier`
+`hir_analyses::may_throw` and `axle_sema_facts::call::from_hir` + `cfg::unwind::carrier`
 independently derive the same question ("does this node carry an unwind edge").
 `call_graph.rs` acknowledges it ("mirrors the call-edge resolution
 in `may_throw`"): an untyped mirror is a drift waiting to happen — porting an edge
@@ -1419,12 +1419,12 @@ links one site to another except recursion. The project already has `local_cfg` 
 unifying the lattice on this bridge would replace the local fixpoints with a single
 model.
 
-**Where** : `crates/2-sema/axle_sema_passes/src/hir_checks/ownership/flow/`, versus `crates/2-sema/axle_hir_facts/src/cfg/`.
+**Where** : `crates/2-sema/axle_sema_passes/src/hir_checks/ownership/flow/`, versus `crates/2-sema/axle_sema_facts/src/cfg/`.
 
 **Docs** : `docs/internal/memory/ownership/flow-lattice.md`.
 
 **What blocks** : the lattice carries facts per binding (not per place) and the
-CFG of `axle_hir_facts` does not know the bindings — the port requires
+CFG of `axle_sema_facts` does not know the bindings — the port requires
 bringing the bindings down into the CFG, which `local_cfg` does for its
 own subset.
 
@@ -1685,7 +1685,7 @@ reads both (`zeroes_on_allocation()` bridges them). Two facts for one
 decision can diverge, and the names say the libc call (`calloc`, `malloc`) where
 the reader of the language expects what the buffer contains (CONV-039).
 
-**Where** : `crates/0-base/axle_hir_core/src/verdict/memory/alloc_strategy.rs`,
+**Where** : `crates/0-base/axle_hir_core/src/verdict/memory/allocation/alloc_strategy.rs`,
 `crates/2-sema/axle_sema_passes/src/hir_analyses/memory/alloc_routing/`,
 `crates/3-codegen/axle_codegen_lower/src/mem/new_array.rs`.
 
@@ -2499,7 +2499,7 @@ Found on re-reading the branch, without changing anything.
 
 | Finding | Where | Lead |
 |---|---|---|
-| "this expression is the local `id`" still written by hand, outside `HirExpr::is_local` | `axle_hir_facts/ownership/index_only.rs` (`NamedLocals::is_local`: any local, without identifier, a different contract); `bounds_redundancy/access.rs` (`as_local`, which returns the identifier) | two contracts to name, or to leave as they are |
+| "this expression is the local `id`" still written by hand, outside `HirExpr::is_local` | `axle_sema_facts/ownership/index_only.rs` (`NamedLocals::is_local`: any local, without identifier, a different contract); `bounds_redundancy/access.rs` (`as_local`, which returns the identifier) | two contracts to name, or to leave as they are |
 | the span inherited from a synthesised node, still written by hand in `async_lowering/mod.rs` (`synth`) and `monotonic_break/rewrite.rs` (`build_break_check`) | `Span::inherited_from`, already used by the other passes |
 | "this expression mentions the local" in six visitors, which do not all count captures and write targets | `array_idioms/mod.rs` (`references_local`), `upsert_idiom/recognise.rs` (`mentions_local`), `fault_lower/recognise.rs` (`mentions_local`), `drop_insertion/walk/first_store.rs` (`mentions_local`), `auto_vectorize/reduce.rs` (`expr_reads_local`), `unzeroed_alloc/local_uses.rs` | choose one contract, then a single door; `HirExpr::local_reads` and `HirExpr::binding_writes` already exist |
 | `unzeroed_alloc/local_uses.rs` asks two questions without naming them: `LocalUseFinder` (`expr_references_local`, `stmt_references_local`) counts a write target as a mention, `BindingMutationFinder` (`stmts_mutate_binding`, `expr_mutates_binding`, `block_mutates_binding`) reads the writes rooted in the binding (field, element) | `crates/2-sema/axle_sema_passes/src/hir_passes/memory/unzeroed_alloc/local_uses.rs` | two named doors in `axle_hir` (a mention that includes the targets, a rooted write), then migrate |
@@ -2512,7 +2512,7 @@ Found on re-reading the branch, without changing anything.
 
 **Size** : S each.
 
-### §655 — Findings from re-reading the sema kernel, `axle_hir_facts` and the checks 🟡
+### §655 — Findings from re-reading the sema kernel, `axle_sema_facts` and the checks 🟡
 
 Found on re-reading the branch, without changing anything.
 
@@ -2522,7 +2522,7 @@ Found on re-reading the branch, without changing anything.
 |---|---|---|
 | two union-finds, one of which indexes directly where the other goes through `.get()` | `ownership/backing.rs` (`Backings`), `ownership/sharing.rs` (`SharingLedger`) | a `UnionFind` whose caller chooses the survivor |
 | `KernelError::Schedule*` copies `OrderError` variant by variant | `error.rs` | `KernelError::Schedule(OrderError)` |
-| `ParamIndex::of` adds `start + param` without saturation, whereas `nodes_of` saturates | `axle_hir_facts/src/call/param_index.rs` | compare `param < end - start` |
+| `ParamIndex::of` adds `start + param` without saturation, whereas `nodes_of` saturates | `axle_sema_facts/src/call/graph/param_index.rs` | compare `param < end - start` |
 | the test helper `edge(dbc, hi, lo, c)` copied eight times, `GRID_EDGES` and `grid_store` twice | `relational/`, `bounds/` | a shared test module |
 | the fields `by`, `plan`, `origin` of `ResourceState` without docs | `ownership/resource.rs` | document them |
 
@@ -2530,7 +2530,7 @@ Found on re-reading the branch, without changing anything.
 `[Lower "y" requires ["x"]]` is refused by `RequiresOptionalPass { optional: "x" }`
 although `x` is mandatory.
 
-**`axle_hir_facts` and `axle_hir`**
+**`axle_sema_facts` and `axle_hir`**
 
 | Finding | Where | Lead |
 |---|---|---|
@@ -2652,11 +2652,11 @@ Findings checked present, not corrected in the same batch:
 |---|---|---|
 | `hir_checks/flow/assignment_flow.rs`, `ownership/closeable_check/flow/expressions.rs`, `ownership/place_aliases.rs` | an `async { }` block is read in three ways: assignments counted as certain (E0010), lenient release (closeable), `Straight` (place aliases) | a single reading carried by `AssignmentFacts`; the reading "runs on another task" is the strictest for E0010 and changes what is accepted, to be measured on the corpus |
 | `closeable_check/release.rs` (`ReleaseRules::handed_over_by`) and `ownership/flow/walk/expr.rs` (`hand_off`) | the rule "which operands this expression hands over" is written twice | a method of `axle_hir` next to `expr/hand_off.rs`, read by both |
-| `HirLocal::static_buf_count` (`axle_hir_facts/src/place/counts.rs`) | the rule "never read raw" has no mechanical door: the field remains `pub` | an `axle_internal_lint` pass that refuses reading the field outside `counts.rs`, with a fixture rejected and one accepted |
+| `HirLocal::static_buf_count` (`axle_sema_facts/src/place/counts.rs`) | the rule "never read raw" has no mechanical door: the field remains `pub` | an `axle_internal_lint` pass that refuses reading the field outside `counts.rs`, with a fixture rejected and one accepted |
 | `hir_checks/flow/definite_assignment` | `x += 1` on an unassigned local defines it without a read: `let x : i32; x += 1; return x;` is accepted | refuse the implicit read of a `Compound` / `IncDec`, or document the acceptance; `compile_fail` sample |
 | `axle_codegen_lower/src/loops/range/latch.rs` (`StepFlags::within`, `LatchOverflow::of`) | codegen composes nsw/nuw from three stamps and a local enum | sema stamps the step's flags on the loop metadata, next to `inclusive_step`; the table of `codegen/lowering/loops.md` moves to the stamps page |
 | `crates/6-tools/axle_cli/tests/*.rs` | six test binaries include `integration/scratch.rs` in full, with `#[allow(dead_code)]`, for `unique_nonce` alone | a minimal support file that all include |
-| `axle_mcp/src/introspect/own.rs` (`owns_storage`) | re-derives the case "buffer promoted inline" from the `let` initialiser; `HirLocal::owns_heap_storage` no longer exists and the raw field is closed by `BufferCounts` | a method in `axle_hir_facts::place::counts` (`names_heap_storage`, with no trusted count), called by `own.rs`; `axle_own` test with a promoted buffer that is not the direct initialiser of a `let` |
+| `axle_mcp/src/introspect/own.rs` (`owns_storage`) | re-derives the case "buffer promoted inline" from the `let` initialiser; `HirLocal::owns_heap_storage` no longer exists and the raw field is closed by `BufferCounts` | a method in `axle_sema_facts::place::counts` (`names_heap_storage`, with no trusted count), called by `own.rs`; `axle_own` test with a promoted buffer that is not the direct initialiser of a `let` |
 
 **Guard** : `axle_internal_lint` for the field's door; one sample per behaviour changed.
 
@@ -2732,7 +2732,7 @@ without the fix.
 The HIR constructor inserts the mask `n & (width - 1)` on a shift's count
 (`hir_builder/expr/binary/shift_count.rs`), and the interval layer re-derives it
 (`Interval::shift_count_in`, `axle_interval/src/bitwise.rs`, called by
-`axle_hir_facts/src/int/transfers.rs`). After the `&` transfer, the masked count is already within
+`axle_sema_facts/src/int/transfers.rs`). After the `&` transfer, the masked count is already within
 `[0, width - 1]`. The `bit_binary` transfer also computes `shift_count` for `&`, `|` and `^`, where
 it serves no purpose. To check first: does every shift that reaches the interval layer carry the mask
 (rebuilt bodies, precompiled stdlib, synthesised nodes)? If so, one source is enough; otherwise the
@@ -2742,7 +2742,7 @@ second is a defence to name as such.
 
 **Where** : `crates/2-sema/axle_sema_lowering/src/hir_builder/expr/binary/shift_count.rs`,
 `crates/0-base/axle_interval/src/bitwise.rs` (`shift_count_in`),
-`crates/2-sema/axle_hir_facts/src/int/transfers.rs` (`bit_binary`).
+`crates/2-sema/axle_sema_facts/src/int/transfers.rs` (`bit_binary`).
 
 **Guard** : the interval tests for shifts and a `range` test on `x << n` whose `n` exceeds
 the width.
@@ -2978,14 +2978,14 @@ MISSING FACT: none in the analysis; the missing parts are the samples that lock 
 
 ### §899 — The tier of a stack-promoted value is pinned only by a comment; no single `tier_of(alloc_expr)` door guards it against `type_tier()` 🟢
 
-After escape promotion the allocation expression becomes `StackAlloc` while the local keeps the type `HeapOwned` (`crates/2-sema/axle_sema_passes/src/hir_passes/memory/escape/promoter.rs`, "Type annotation is intentionally kept as HeapOwned"). The tier of such a value is therefore the allocation variant, and `HirType::type_tier()` (`crates/0-base/axle_hir_core/src/ty/tier.rs`) answers `Heap`. Every current reader uses the variant, and `tier.rs` says in its own doc that a caller deciding what to emit must read the node; nothing enforces it. A future pass that derives the tier from the type would emit a `free()` on a frame alloca (undefined behaviour). Separately, codegen forces `Alloca` on owned string locals by combining `slot_class` with `owns_ffi_string` (`crates/3-codegen/axle_codegen_lower/src/stmt/var_decl.rs`); that override belongs to one sema decision.
+After escape promotion the allocation expression becomes `StackAlloc` while the local keeps the type `HeapOwned` (`crates/2-sema/axle_sema_passes/src/hir_passes/memory/escape/promoter.rs`, "Type annotation is intentionally kept as HeapOwned"). The tier of such a value is therefore the allocation variant, and `HirType::type_tier()` (`crates/0-base/axle_hir_core/src/ty/memory/tier.rs`) answers `Heap`. Every current reader uses the variant, and `tier.rs` says in its own doc that a caller deciding what to emit must read the node; nothing enforces it. A future pass that derives the tier from the type would emit a `free()` on a frame alloca (undefined behaviour). Separately, codegen forces `Alloca` on owned string locals by combining `slot_class` with `owns_ffi_string` (`crates/3-codegen/axle_codegen_lower/src/stmt/var_decl.rs`); that override belongs to one sema decision.
 
 Repro: a stack-promoted `HeapOwned` local whose only reader is a new pass that calls `type_tier()`; the audit's expected failure is a release on the frame (to be run under a sanitizer when the door exists).
 
 MISSING FACT: a single sema-side helper `tier_of(alloc_expr)` that is the only door to a tier after promotion, with `type_tier()` unreachable from the codegen and drop paths; and one sema stamp that makes `owns_ffi_string` imply `Alloca`, removing the codegen override.
 
 **Guard**: a unit test that `tier_of` of a promoted allocation is `Stack` while `type_tier` is `Heap`, and a `compile_pass` sample that frees a stack-promoted string correctly; a watchdog or lint that rejects a call to `type_tier` on the emission path.
-**Where**: `crates/2-sema/axle_sema_passes/src/hir_passes/memory/escape/promoter.rs`, `crates/0-base/axle_hir_core/src/ty/tier.rs`, `crates/3-codegen/axle_codegen_lower/src/stmt/var_decl.rs`, `crates/3-codegen/axle_codegen_lower/src/alloc/tier_resolver.rs`.
+**Where**: `crates/2-sema/axle_sema_passes/src/hir_passes/memory/escape/promoter.rs`, `crates/0-base/axle_hir_core/src/ty/memory/tier.rs`, `crates/3-codegen/axle_codegen_lower/src/stmt/var_decl.rs`, `crates/3-codegen/axle_codegen_lower/src/alloc/tier_resolver.rs`.
 **Size**: S
 **Source**: `.claude/audit/contract/CONTRACT_SLOT_CLASS_TIER_2026-07-13.md` (S2 F1/D1, S4 F4/D3).
 
@@ -3464,7 +3464,7 @@ Each of these is correct today only because the one caller does the right thing 
 
 ### §1106 — Findings of the `main..dev` review that are not yet closed 🟡
 
-- The `axle_internal_lint` scopes (`passes/scope.rs`) do not list `axle_hir_facts` among the sema crates, so a rule scoped to sema never reads it. Guard: a fixture placed under that crate that a sema-scoped rule must reject.
+- The `axle_internal_lint` scopes (`passes/scope.rs`) do not list `axle_sema_facts` among the sema crates, so a rule scoped to sema never reads it. Guard: a fixture placed under that crate that a sema-scoped rule must reject.
 - `error/msg/{builtin,cast,exception}.rs` of `axle_codegen_lower` render a type with `{:?}` (CONV-009). Guard: the `diag-message-inline` rule, once the three files are inside its subject.
 - CONV-001 leads read from the diff, not yet triaged into "a fact to stamp in sema" or "planning that belongs to the driver": `ops/arith.rs` `is_determined_by_operands`, `units.rs` `is_replicated`, `types/array_storage.rs`, `types/nullable.rs`, `mem/index/gep.rs`, `tbaa/tree.rs`, `loops/range/latch.rs` (the no-overflow proof). Guard: `hir-fact-call-in-codegen` over each, or the stamp.
 - `read/class/hierarchy.rs` `has_subclass` walks `hir.types` for an exception because `ClassFacts` (`axle_hir/src/program/facts/class_facts.rs`) exists only on `Class`: a derived fact decided in codegen. Fix: stamp the descendants of an exception in sema, `has_subclass` reads the stamp. Guard: a compile_pass sample whose exception hierarchy changes the emitted catch, seen red without the stamp.

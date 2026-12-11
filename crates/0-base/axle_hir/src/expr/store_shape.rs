@@ -2,7 +2,7 @@
 //!
 //! # Pipeline role
 //!
-//! A callee's write summary (`axle_hir_facts::call::writes`) files every store
+//! A callee's write summary (`axle_sema_facts::call::writes`) files every store
 //! of a body by the reach it has outside the frame. A store's reach is a
 //! property of its place and of the value written, never of which pass asks,
 //! so the classification lives here, on the place.

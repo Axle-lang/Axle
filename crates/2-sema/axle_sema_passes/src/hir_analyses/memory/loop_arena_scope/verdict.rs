@@ -15,7 +15,7 @@ use axle_hir::visitor::walk_hir_block;
 use axle_hir::HirBlock;
 use axle_hir_core::LocalId;
 
-use axle_hir_facts::ownership::retention::OwnershipFacts;
+use axle_sema_facts::ownership::retention::OwnershipFacts;
 
 use super::checker::Checker;
 use super::origin::{collect_body_locals, ArenaOrigins, ArenaStorage};

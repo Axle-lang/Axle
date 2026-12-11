@@ -45,7 +45,7 @@ use axle_hir_core::decision::{record, Blocker, Decision, Outcome, Subject};
 use axle_hir_core::{HirNodeId, HirTripCount, HirType, LocalId, Reason};
 use axle_interval::{trip_ceiling, RangeInclusion};
 
-use axle_hir_facts::int::bounded_slots::BoundedSlots;
+use axle_sema_facts::int::bounded_slots::BoundedSlots;
 
 use crate::hir_analyses::mul_induction;
 

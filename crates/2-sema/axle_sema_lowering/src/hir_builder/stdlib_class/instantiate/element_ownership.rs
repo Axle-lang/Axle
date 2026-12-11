@@ -56,7 +56,7 @@ use axle_hir::{
 };
 use axle_hir_core::{ArraySize, FunctionId, HirType, LocalId, MethodId, TypeId};
 
-use axle_hir_facts::ownership::rc;
+use axle_sema_facts::ownership::rc;
 
 use crate::hir_builder::ctx::LowerCtx;
 

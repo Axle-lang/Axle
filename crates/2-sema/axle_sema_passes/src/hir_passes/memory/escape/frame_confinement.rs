@@ -68,8 +68,8 @@ use axle_hir::{
     HirVisitMut,
 };
 use axle_hir_core::{FrameConfinement, LocalId};
-use axle_hir_facts::ownership::index_only::IndexOnlyLocals;
-use axle_hir_facts::ownership::retention::OwnershipFacts;
+use axle_sema_facts::ownership::index_only::IndexOnlyLocals;
+use axle_sema_facts::ownership::retention::OwnershipFacts;
 
 use crate::hir_analyses::loop_arena_scope::{
     walk_iteration_scopes, ArenaStorage, IterationArena, IterationScopes,

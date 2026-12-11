@@ -47,7 +47,7 @@ use axle_hir::{
 };
 use axle_hir_core::{HirType, LocalId};
 
-use axle_hir_facts::place::addr_taken::{self, AddressTaken};
+use axle_sema_facts::place::addr_taken::{self, AddressTaken};
 
 use key::{Key, KeyCache, KeyScope};
 use writes::WriteWindow;
@@ -58,7 +58,7 @@ pub(in crate::hir_passes) fn run(program: &mut HirProgram) {
     for f in program.iter_user_functions_mut() {
         // Whole-function aliasing floor: a binding whose address escapes a
         // block can be mutated in place by a `*p = …` store the block's write
-        // window cannot attribute to it (`axle_hir_facts::place::addr_taken` module docs). Computed
+        // window cannot attribute to it (`axle_sema_facts::place::addr_taken` module docs). Computed
         // before the walk borrows the body mutably.
         let addr_taken = addr_taken::collect(&f.body);
         let mut cse = Cse {
@@ -89,7 +89,7 @@ struct Cse<'a> {
     /// Bindings whose address is taken anywhere in the function. A statement
     /// that writes memory poisons every one of them at its position, so a
     /// candidate reading one is never merged across a store that an escaped
-    /// pointer could route to it (see [`axle_hir_facts::place::addr_taken`]).
+    /// pointer could route to it (see [`axle_sema_facts::place::addr_taken`]).
     addr_taken: AddressTaken,
 }
 

@@ -9,8 +9,8 @@ loops, arrays or traps: keys are the caller's own opaque values.
 
 | Module | Carries | Kernel guarantees | Caller must guarantee | Consumers |
 |---|---|---|---|---|
-| `poly` (`Poly`, `Monomial`) | sparse integer polynomial over opaque keys; `add` / `sub` / `scale` / `mul` / `shl` | equal polynomials compute equal machine values at every width; every operation is checked and answers `None` past `COEFF_BOUND`, `MAX_TERMS` or `MAX_DEGREE` | a key denotes a value the loop does not write | `axle_hir_facts::loops::canon`, `axle_sema_passes::hir_analyses::loops::loop_bounds_hoist::groups` |
-| `recurrence` (`Recurrence`, `LevelId`) | `invariant + Σ stride_l · j_l` with literal strides | a product of two moving values is refused (`None`); opposite strides cancel | the counter `j_l` is the iteration number of the level it names | `axle_hir_facts::loops::canon` (builds the recurrences from HIR) |
+| `poly` (`Poly`, `Monomial`) | sparse integer polynomial over opaque keys; `add` / `sub` / `scale` / `mul` / `shl` | equal polynomials compute equal machine values at every width; every operation is checked and answers `None` past `COEFF_BOUND`, `MAX_TERMS` or `MAX_DEGREE` | a key denotes a value the loop does not write | `axle_sema_facts::loops::canon`, `axle_sema_passes::hir_analyses::loops::loop_bounds_hoist::groups` |
+| `recurrence` (`Recurrence`, `LevelId`) | `invariant + Σ stride_l · j_l` with literal strides | a product of two moving values is refused (`None`); opposite strides cancel | the counter `j_l` is the iteration number of the level it names | `axle_sema_facts::loops::canon` (builds the recurrences from HIR) |
 | `span` (`wrap_exact_limit`, `admit`, `span_width`) | when one precheck over the reached span is exact in wrapping arithmetic, and the ceiling it must also hold | `admit` refuses a depth past `MAX_DEPTH`, a stride or window past `STRIDE_BOUND` / `WINDOW_BOUND`, or a width outside `2..=64`; `span_width` names the narrowest exact width | one signed width for the whole index; the precheck is taken before the nest and the accesses are the group's members | `axle_sema_passes::hir_analyses::loops::loop_bounds_hoist::groups` (`precheck`, `width_of`), `axle_sema_passes::hir_passes::loops::auto_vectorize::bounds` |
 
 ```
@@ -58,7 +58,7 @@ that is an exact integer (an induction, a place) has no width and no ceiling at 
 
 ## Consumers
 
-- `axle_hir_facts::loops::canon` builds the recurrences from HIR (the
+- `axle_sema_facts::loops::canon` builds the recurrences from HIR (the
   canonicaliser), keyed by places and loop-entry values, and reports the integer
   kinds the moving nodes compute in.
 - `axle_sema_passes::hir_analyses::loops::loop_bounds_hoist` groups them, admits each group

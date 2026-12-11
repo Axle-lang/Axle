@@ -25,9 +25,9 @@ use std::collections::HashSet;
 
 use axle_hir::{HirExpr, HirExprKind, HirFunction, HirProgram, PlaceRef};
 use axle_hir_core::{HirType, LocalId};
-use axle_hir_facts::ownership::escape::for_each_value_out;
-use axle_hir_facts::place::result_sources::Containment;
-use axle_hir_facts::place::storage_names::{may_name_storage, StorageName};
+use axle_sema_facts::ownership::escape::for_each_value_out;
+use axle_sema_facts::place::result_sources::Containment;
+use axle_sema_facts::place::storage_names::{may_name_storage, StorageName};
 
 use axle_sema_kernel::ownership::Reach;
 

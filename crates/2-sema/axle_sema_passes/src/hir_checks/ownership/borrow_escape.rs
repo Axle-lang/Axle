@@ -47,7 +47,7 @@ use axle_hir::{
 };
 use axle_hir_core::HirType;
 
-use axle_hir_facts::ownership::escape;
+use axle_sema_facts::ownership::escape;
 
 use super::place_aliases::{each_candidate, AliasWalk, PlaceAliases};
 use super::projection::field_path;

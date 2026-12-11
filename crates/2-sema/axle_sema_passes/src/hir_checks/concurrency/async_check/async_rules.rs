@@ -31,9 +31,9 @@ use axle_hir::{
 use axle_hir_core::naming::{AWAIT_KEYWORD, TIMEOUT_METHOD};
 use axle_hir_core::{HirType, SpawnResult, SuspensionKind, TypeId};
 
-use axle_hir_facts::call::from_hir::TraitPolicy;
-use axle_hir_facts::call::suspending::{FrameReach, SuspendingFrames};
-use axle_hir_facts::call::trait_rows::TraitRows;
+use axle_sema_facts::call::from_hir::TraitPolicy;
+use axle_sema_facts::call::suspending::{FrameReach, SuspendingFrames};
+use axle_sema_facts::call::trait_rows::TraitRows;
 
 use axle_hir::pretty;
 

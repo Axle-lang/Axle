@@ -9,7 +9,7 @@
 
 use axle_hir::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir_core::LocalId;
-use axle_hir_facts::cfg::loop_parts::{LoopParts, TestOrder};
+use axle_sema_facts::cfg::loop_parts::{LoopParts, TestOrder};
 
 use axle_sema_kernel::dataflow;
 use axle_sema_kernel::dataflow::loop_cycle::{CycleVerdict, TurnBound};

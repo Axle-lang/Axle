@@ -48,7 +48,7 @@ context can accept a lossy conversion.
 ### Numeric conversion
 
 One matrix decides, in every context: `HirType::conversion(&self, to)`
-(`crates/0-base/axle_hir_core/src/ty/conversion.rs`) answers `Lossless`, `Narrowing`
+(`crates/0-base/axle_hir_core/src/ty/numeric/conversion.rs`) answers `Lossless`, `Narrowing`
 or `Refused`, and `numeric_assignable` accepts exactly `Lossless`. The `as`
 classifier and the checked conversions read the same matrix, so assignability and
 the cast kinds cannot disagree about whether `u32` fits `i64`.

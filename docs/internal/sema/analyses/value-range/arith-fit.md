@@ -107,7 +107,7 @@ shapes give a loop-carried value one:
 Which way it errs: a counter whose range is unbounded (`0..n` for an unknown `n`),
 whose step sits under a branch or in a nested statement, that a second statement
 writes, or whose bound leaves the width, gets no pin and keeps its check. The
-recogniser of the step and the count of writes are `axle_hir_facts::loops`'s; a
+recogniser of the step and the count of writes are `axle_sema_facts::loops`'s; a
 wrapping step is not read as a step (`step_delta`), since it goes back to the
 bottom of the type.
 

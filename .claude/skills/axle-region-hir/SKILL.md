@@ -1,11 +1,11 @@
 ---
 name: axle-region-hir
-description: "Home page of the HIR region (`axle_hir_core`, `axle_hir`, `axle_common`, `axle_diagnostics`, `axle_hir_facts`): what it owns, where its knowledge lives, and its standing missions for correctness (one writer per fact, ids from allocators, the metadata schema version), performance (a missing optimisation is a missing field), consolidation (behaviour as methods on the owning type, facts in `axle_hir_facts` instead of re-derived) and proof. Load first when a change adds or reads a HIR field, a variant, an id, a shared constant or an ABI symbol."
+description: "Home page of the HIR region (`axle_hir_core`, `axle_hir`, `axle_common`, `axle_diagnostics`, `axle_sema_facts`): what it owns, where its knowledge lives, and its standing missions for correctness (one writer per fact, ids from allocators, the metadata schema version), performance (a missing optimisation is a missing field), consolidation (behaviour as methods on the owning type, facts in `axle_sema_facts` instead of re-derived) and proof. Load first when a change adds or reads a HIR field, a variant, an id, a shared constant or an ABI symbol."
 ---
 
 # Region: the HIR and its vocabulary
 
-**Owns** `crates/0-base/` (`axle_hir_core`, `axle_hir`, `axle_common`, `axle_diagnostics`) and `crates/2-sema/axle_hir_facts/`.
+**Owns** `crates/0-base/` (`axle_hir_core`, `axle_hir`, `axle_common`, `axle_diagnostics`) and `crates/2-sema/axle_sema_facts/`.
 
 **Contract.** The HIR **carries decisions**. A fact a pass concludes is a field, written through its one `set_<fact>` door and read bare; tables grow through `push_*`; ids come from their allocator.
 
@@ -39,7 +39,7 @@ by its exact path.
 |---|---|
 | **Correctness** | No fact has two writers. No id is minted from a table length that has holes. No map keyed by `HirNodeId` outlives a pass that re-materialises nodes. |
 | **Performance** | When codegen lacks a premise, the answer is a field stamped by sema, not a derivation in codegen. Keep visitors exhaustive and allocation-free on the hot walks. |
-| **Consolidation** | A question about a value is a method on its type (`matched.scrutinised_local()`, `pattern.bound_locals()`). A fact several passes need lives in `axle_hir_facts`, computed once. |
+| **Consolidation** | A question about a value is a method on its type (`matched.scrutinised_local()`, `pattern.bound_locals()`). A fact several passes need lives in `axle_sema_facts`, computed once. |
 | **Proof** | `node_id_uniqueness`, the fingerprint tests, the metadata round-trip, a unit test per new method. |
 
 ## Open work
@@ -63,7 +63,7 @@ and the guard that would keep it fixed.
 
 ## Verify
 
-- `cargo test -p axle_hir -p axle_hir_facts -p axle_common` (through `guard`)
+- `cargo test -p axle_hir -p axle_sema_facts -p axle_common` (through `guard`)
 - `axle build file.axle --emit=hir`
 - `cargo run -p axle_internal_lint` for the setter and id rules
 

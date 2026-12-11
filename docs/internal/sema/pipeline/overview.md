@@ -733,7 +733,7 @@ synthesised.
 `async_check` settles E0767 off the shared call edges rather than off a body's
 text:
 
-- **Seeds and closure.** `axle_hir_facts::call::suspending` seeds the plain
+- **Seeds and closure.** `axle_sema_facts::call::suspending` seeds the plain
   bodies whose own frame leaves it — an `await` anywhere in the body, a
   `spawn` argument's included — and closes the set over the caller edges, so
   the gate reads the same `from_hir` graph `may_throw` and `nofree` build.

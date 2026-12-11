@@ -31,7 +31,7 @@
 
 use axle_hir::{HirExpr, HirExprKind, HirFieldExpr, HirLValue, HirStmt, NodeBuilder};
 use axle_hir_core::{CastKind, HirType, LocalId};
-use axle_hir_facts::ownership::rc::{
+use axle_sema_facts::ownership::rc::{
     branch_owns_its_count, classify_init, is_inc_balanced_shared, RcInitSource,
 };
 

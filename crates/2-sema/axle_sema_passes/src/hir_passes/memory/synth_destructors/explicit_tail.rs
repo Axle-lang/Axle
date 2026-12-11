@@ -29,7 +29,7 @@ use axle_hir::{
 };
 use axle_hir_core::{HirFunctionKind, HirType, ParamId, TypeId};
 
-use axle_hir_facts::ownership::retention::OwnershipFacts;
+use axle_sema_facts::ownership::retention::OwnershipFacts;
 
 use super::field_cleanup::{field_cleanup_stmts_with_receiver, OwnedField};
 use super::plan::{base_dtor_chain_stmt, DtorFacts};

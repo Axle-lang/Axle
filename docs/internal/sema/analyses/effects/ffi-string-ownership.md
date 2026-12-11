@@ -34,7 +34,7 @@ The analysis is the symmetric counterpart of the [`../../../memory/runtime/destr
 The flag survives a call only when the callee is known not to keep the pointer.
 `facts.rs` answers that per kind of callee: a builtin by the `BUILTINS` effect
 table, a callee with **no body** by its declared signature, and a callee **with**
-a body by walking it (`axle_hir_facts::ownership::param::capture::captured_params_with`). A carried stdlib
+a body by walking it (`axle_sema_facts::ownership::param::capture::captured_params_with`). A carried stdlib
 body is walked like any other — the distinction that keeps this sound is between
 *walking* a body and *inferring from a stamp*: inferring "non-retaining" from the
 absence of `ContainerMove::Consumes` would be a false proof, because only element

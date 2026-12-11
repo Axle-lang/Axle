@@ -83,7 +83,7 @@ its map, failure modes, landmines and the tests to grow:
 | Skill | Covers |
 |---|---|
 | `axle-hunt-frontend` | `axle_lexer`, `axle_parser` |
-| `axle-hunt-hir` | `axle_hir_core`, `axle_hir`, `axle_ast`, `axle_common`, `axle_diagnostics`, `axle_hir_facts` |
+| `axle-hunt-hir` | `axle_hir_core`, `axle_hir`, `axle_ast`, `axle_common`, `axle_diagnostics`, `axle_sema_facts` |
 | `axle-hunt-kernels` | `axle_interval`, `axle_sema_kernel`, `axle_codegen_core`, `axle_codegen_llvm_kernel` |
 | `axle-hunt-sema-lowering` | `hir_builder`, `hir_checks`, `error/`, `assignability/` |
 | `axle-hunt-sema-analyses` | `hir_analyses/` |

@@ -436,7 +436,7 @@ mod tests {
             }
             ProgramFacts {
                 stable,
-                trait_rows: axle_hir_facts::call::trait_rows::TraitRows::of(&hir),
+                trait_rows: axle_sema_facts::call::trait_rows::TraitRows::of(&hir),
                 ..Default::default()
             }
         };

@@ -308,7 +308,7 @@ callee that may keep it would otherwise leave a reference to freed memory. The v
 `drop_insertion` stamps it (`hir_passes/memory/drop_insertion/program/unwind_owners.rs`), not this pass.
 
 The walk is the capture walk `nocapture` already reads
-(`axle_hir_facts::ownership::param::capture`), relaxed at two positions:
+(`axle_sema_facts::ownership::param::capture`), relaxed at two positions:
 
 | Position | Cleared when |
 |---|---|
@@ -341,7 +341,7 @@ A wrong `Absent` frees, or parks in a frame slot, an object the callee's result
 still points into; a wrong `Possible` is a leak. Every type the walk cannot see
 through answers `Possible`.
 
-`ReceiverWalk` (`axle_hir_facts::ownership::param::receiver`) is the walk;
+`ReceiverWalk` (`axle_sema_facts::ownership::param::receiver`) is the walk;
 the ownership kernel's `RetentionTable` solves the greatest fixpoint over the base
 chain. The verdict is `Contained`, `Kept { at }` (where the first copy left, from
 the walk's capture channel) or `Unread` (native, body-less, `async`: outside the
@@ -419,7 +419,7 @@ function. A constructor, a builtin and an extern (`Import`) are `NoInput`: they
 allocate, compute or return a raw address, and run no body that hands back a view.
 Naming too many arguments costs a tier or a leak, and naming too few frees one value
 twice, so every unknown answers on the leak side. Guarded by the door's tests
-(`axle_hir_facts` `ownership/retention/aliases/tests.rs`), by
+(`axle_sema_facts` `ownership/retention/aliases/tests.rs`), by
 `test_result_alias_native_declared_borrowed_any_input` and
 `test_result_alias_native_exported_returning_its_receiver_names_input_zero`, and end to
 end by `tests/samples/compile_pass/stdlib/process_builder_chain_bound_to_a_name_closes_once.axle`

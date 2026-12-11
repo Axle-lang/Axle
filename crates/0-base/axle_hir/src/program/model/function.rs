@@ -407,7 +407,7 @@ pub struct HirFunction {
     /// Declared by a native (`@wait(parks)`), since nothing in the compilation
     /// sees what its Rust body waits on; carried across the stdlib metadata for
     /// every function the stdlib build found parking, since a user compilation
-    /// receives those bodiless. `axle_hir_facts`' frame-suspension fact seeds from
+    /// receives those bodiless. `axle_sema_facts`' frame-suspension fact seeds from
     /// it, which is what makes an `async fn` reaching one E0767.
     #[serde(default)]
     pub wait: Wait,

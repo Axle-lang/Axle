@@ -1,7 +1,7 @@
 # Sema — module inventory and the pipeline as executed
 
 A factual inventory of the sema crates — `axle_sema`, `axle_sema_lowering`,
-`axle_sema_passes`, `axle_sema_base` — and of `axle_hir_facts`: every module, its size, and the stage of the
+`axle_sema_passes`, `axle_sema_base` — and of `axle_sema_facts`: every module, its size, and the stage of the
 pipeline it belongs to. It exists so a question about *where* a decision is
 taken, or *how many* decisions there are, is answered by lookup rather than by a
 tree walk. [`pipeline/overview.md`](pipeline/overview.md) explains why the order
@@ -21,7 +21,7 @@ any single file:
 ## What the pass families do not hold
 
 The foundation the pass families stand on is a **separate crate**,
-[`axle_hir_facts`](/crates/2-sema/axle_hir_facts/README.md): what
+[`axle_sema_facts`](/crates/2-sema/axle_sema_facts/README.md): what
 several families read and no family owns — the call graph, the HIR→CFG descent,
 the place classifiers, the ownership tables, the integer transfers. The boundary
 is a crate rather than a module because Rust enforces no order between modules
@@ -1720,26 +1720,30 @@ src/
     mod.rs                                   177
 ```
 
-### `axle_hir_facts` — the shared fact layer
+### `axle_sema_facts` — the shared fact layer
 
 The derivations several pass families read. Its membership rule is on its
-[README](/crates/2-sema/axle_hir_facts/README.md).
+[README](/crates/2-sema/axle_sema_facts/README.md).
 
 ```
 src/
   lib.rs                                      63
   scope.rs                                   139
   test_support.rs                             40  [test]
-  call/                                     2535  (12 files)
-    edge.rs                                  107
-    from_hir.rs                              423
+  call/                                     2548  (14 files)
     mod.rs                                    27
-    param_index.rs                           170
-    resolve.rs                               316
-    sites.rs                                 120
-    trait_rows.rs                            133
     writes.rs                                285
     writes_tests.rs                          515
+    graph/                                   828  (5 files)
+      edge.rs                                107
+      from_hir.rs                            423
+      mod.rs                                   8
+      param_index.rs                         170
+      sites.rs                               120
+    resolution/                              454  (3 files)
+      mod.rs                                   5
+      resolve.rs                             316
+      trait_rows.rs                          133
     suspending/                              439  (3 files)
       derive.rs                              104
       mod.rs                                 272
@@ -1761,18 +1765,16 @@ src/
     cursor.rs                                261
     mod.rs                                    31
     tests.rs                                 344  [test]
-  ownership/                                4962  (26 files)
-    clean_move_ins.rs                        328
-    clean_move_ins_tests.rs                  123
-    escape.rs                                104
-    index_only.rs                            274
-    literal_block.rs                         101
-    mod.rs                                    57
-    rc.rs                                    407
+  ownership/                                4976  (28 files)
+    mod.rs                                    56
     reclaim.rs                               400
-    released_elsewhere.rs                    253
     retention.rs                             395
-    strings.rs                               118
+    locals/                                  985  (5 files)
+      clean_move_ins.rs                      328
+      clean_move_ins_tests.rs                123
+      index_only.rs                          274
+      mod.rs                                   7
+      released_elsewhere.rs                  253
     param/                                  1846  (10 files)
       keep.rs                                208
       mod.rs                                  26
@@ -1793,6 +1795,12 @@ src/
       testing.rs                              64
       aliases/                                 0  (1 files)
         tests.rs                             187  [test]
+    values/                                  738  (5 files)
+      escape.rs                              104
+      literal_block.rs                       101
+      mod.rs                                   8
+      rc.rs                                  407
+      strings.rs                             118
   place/                                    1350  (9 files)
     addr_taken.rs                            127
     counts.rs                                118

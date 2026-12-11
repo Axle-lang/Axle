@@ -18,7 +18,7 @@ use std::ptr;
 use axle_hir::{AggregateFlow, HirCallExpr, HirExpr, HirExprKind};
 use axle_hir_core::{HirNodeId, HirType, LocalId, TypeId};
 
-use axle_hir_facts::ownership::retention::OwnershipFacts;
+use axle_sema_facts::ownership::retention::OwnershipFacts;
 
 use super::seal::ReassignSource;
 use super::OriginMap;

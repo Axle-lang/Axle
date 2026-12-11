@@ -18,7 +18,7 @@ axle_sema_passes.workspace = true
 [dev-dependencies]
 # The hand-built-table constructors, for the tests that read a fact table
 # built by hand beside the one a whole program yields.
-axle_hir_facts = { workspace = true, features = ["testing"] }
+axle_sema_facts = { workspace = true, features = ["testing"] }
 axle_lexer.workspace = true
 axle_parser.workspace = true
 axle_interval.workspace = true

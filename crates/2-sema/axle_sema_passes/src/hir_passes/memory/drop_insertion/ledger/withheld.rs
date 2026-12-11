@@ -24,8 +24,8 @@ use std::collections::HashSet;
 use axle_hir::HirFunction;
 use axle_hir_core::LocalId;
 
-use axle_hir_facts::ownership::released_elsewhere::ReleasedElsewhere;
-use axle_hir_facts::ownership::retention::OwnershipFacts;
+use axle_sema_facts::ownership::released_elsewhere::ReleasedElsewhere;
+use axle_sema_facts::ownership::retention::OwnershipFacts;
 
 use axle_sema_kernel::ownership::ReleaseLedger;
 

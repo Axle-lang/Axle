@@ -44,7 +44,7 @@ mod promote;
 use axle_hir::visitor::HirVisitMut;
 use axle_hir::HirProgram;
 
-use axle_hir_facts::ownership::retention::OwnershipFacts;
+use axle_sema_facts::ownership::retention::OwnershipFacts;
 
 use super::overwritten_fields::OverwrittenFields;
 use super::owned_arena::ArenaChildHosts;
@@ -110,7 +110,7 @@ mod tests {
     use axle_hir_core::{
         FunctionId, HirAllocStrategy, HirFunctionKind, HirNodeId, HirType, LocalId, Reason, TypeId,
     };
-    use axle_hir_facts::ownership::retention::OwnershipFacts;
+    use axle_sema_facts::ownership::retention::OwnershipFacts;
 
     use super::frame_escape::EscapeRoute;
     use super::*;

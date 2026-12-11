@@ -46,7 +46,7 @@ picking another equivalent body: it indexes another row
   through `trait_fallback::try_trait_default_method` → `HirCallTarget::Function`.
   **Dynamic dispatch** (trait-typed receiver) works because the graft fid fills
   the omitted contract slot in `program.trait_dispatch_rows`
-  (`axle_hir_facts::call::trait_rows::build_table`), so a `TraitMethod` call
+  (`axle_sema_facts::call::trait_rows::build_table`), so a `TraitMethod` call
   finds a non-empty row. Codegen is unchanged (CONV-001).
   A stdlib trait's default body is carried in the metadata
   (`HirTraitMethodExport::default_body`) and grafted cross-crate by the same

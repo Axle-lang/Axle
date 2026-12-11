@@ -88,7 +88,7 @@ Each crate carries its own README :
 | `axle_parser` | `crates/1-frontend/axle_parser/README.md` |
 | `axle_ast` | `crates/0-base/axle_ast/README.md` |
 | `axle_hir` | `crates/0-base/axle_hir/README.md` |
-| `axle_hir_facts` | `crates/2-sema/axle_hir_facts/README.md` |
+| `axle_sema_facts` | `crates/2-sema/axle_sema_facts/README.md` |
 | `axle_sema_kernel` | `crates/2-sema/axle_sema_kernel/README.md` |
 | `axle_sema_base` | `crates/2-sema/axle_sema_base/README.md` |
 | `axle_sema_lowering` | `crates/2-sema/axle_sema_lowering/README.md` |

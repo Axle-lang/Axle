@@ -17,7 +17,7 @@
 //! short-circuit — where a shallow leaf scan could not be exact) returns
 //! `None`, and the caller falls back to the flow-insensitive floor.
 //!
-//! The wiring is [`axle_hir_facts::cfg::descent`]; this module supplies the
+//! The wiring is [`axle_sema_facts::cfg::descent`]; this module supplies the
 //! per-node effect and the refusal set. What it refuses is narrower than what
 //! the descent can wire, deliberately — see [`build_cfg`].
 
@@ -27,9 +27,9 @@ use axle_hir::visitor::HirVisit;
 use axle_hir::{HirExpr, HirExprKind, HirFunction, HirLValue, HirStmt, HirStmtKind};
 use axle_hir_core::{HirNodeId, LocalId};
 
-use axle_hir_facts::cfg::descent::{descend, Descend, Part};
-use axle_hir_facts::ownership::reclaim::is_fresh_owned_alloc;
-use axle_hir_facts::ownership::retention::OwnershipFacts;
+use axle_sema_facts::cfg::descent::{descend, Descend, Part};
+use axle_sema_facts::ownership::reclaim::is_fresh_owned_alloc;
+use axle_sema_facts::ownership::retention::OwnershipFacts;
 use axle_sema_kernel::graph::build::BuiltCfg;
 
 use super::flow_escapes::{candidate_in_complex_expr, EscapeWalk};
@@ -86,7 +86,7 @@ pub(super) struct NodeEffect {
 /// Build the CFG of `f`'s body over the given candidate locals (dense index
 /// per `LocalId`), or `None` when the control flow is not modellable.
 ///
-/// The descent is [`axle_hir_facts::cfg::descent`]: this module supplies the
+/// The descent is [`axle_sema_facts::cfg::descent`]: this module supplies the
 /// per-node lattice effect and says which statements it can reason about, and
 /// the shared driver does the wiring.
 ///

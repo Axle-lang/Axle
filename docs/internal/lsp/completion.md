@@ -105,7 +105,7 @@ The fallback is the exception of an analysis that cannot be believed; on an exac
 
 `Exact` also requires that the report analysed the text the rope holds now: the lengths match **and** the content is equal (`rope_spells`, chunk by chunk, no copy), because an edit can keep the byte length and still move every extent.
 
-Within the enclosing function, a name resolves to the innermost declaration still in scope at the cursor (`axle_hir_facts::scope::ScopePoint::visible_locals`, held by `code_actions/local_scope.rs` as a set to test a local against): a `let` / `var` of a closed block is not admitted, and a for-of binding, a C-style `for` initialiser, a catch variable or a match-arm pattern is admitted only while the cursor sits inside the body, loop or arm that binds it. The receiver lookup by name (`ReceiverSite::declared_type_of`) and the typo fix of an undefined name read the same scope.
+Within the enclosing function, a name resolves to the innermost declaration still in scope at the cursor (`axle_sema_facts::scope::ScopePoint::visible_locals`, held by `code_actions/local_scope.rs` as a set to test a local against): a `let` / `var` of a closed block is not admitted, and a for-of binding, a C-style `for` initialiser, a catch variable or a match-arm pattern is admitted only while the cursor sits inside the body, loop or arm that binds it. The receiver lookup by name (`ReceiverSite::declared_type_of`) and the typo fix of an undefined name read the same scope.
 
 ## Import completion (InImport)
 

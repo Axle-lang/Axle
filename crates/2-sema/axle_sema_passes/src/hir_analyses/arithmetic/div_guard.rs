@@ -57,7 +57,7 @@ use axle_hir_core::decision::{record, Blocker, Decision, Outcome, Subject};
 use axle_hir_core::{ArithOp, HirNodeId, Reason};
 use axle_interval::Interval;
 
-use axle_hir_facts::int::bounded_slots::BoundedSlots;
+use axle_sema_facts::int::bounded_slots::BoundedSlots;
 
 use crate::hir_analyses::div_facts;
 use crate::hir_analyses::nonneg_facts::{interval_proves_positive, SRC_DECLARED_WINDOW};

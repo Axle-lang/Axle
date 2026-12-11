@@ -39,8 +39,8 @@ use axle_hir::{
 };
 use axle_hir_core::{naming, HirType, LocalId, SpawnRuntime, TypeId};
 
-use axle_hir_facts::ownership::retention::OwnershipFacts;
-use axle_hir_facts::ownership::strings::OwnedStringProducers;
+use axle_sema_facts::ownership::retention::OwnershipFacts;
+use axle_sema_facts::ownership::strings::OwnedStringProducers;
 
 use crate::error::SemanticError;
 use crate::hir_analyses::memory::launch_result::{

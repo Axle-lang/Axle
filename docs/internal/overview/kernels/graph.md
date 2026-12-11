@@ -42,7 +42,7 @@ caller describes a shape                 graph::build::StructuredBuilder
 
 | Engine | Kernel guarantees | Caller must guarantee | Consumers |
 |---|---|---|---|
-| `BuiltCfg` | every predecessor id in range; a node exists only if control reaches it; every cycle passes a header (`widen_at`); `seeds` records where control enters | nothing: the builder is the only writer | `solve_forward`, `forward_dataflow_widened`, `axle_hir_facts::cfg::descent`, `bounds_redundancy`, `loop_bounds_hoist` |
+| `BuiltCfg` | every predecessor id in range; a node exists only if control reaches it; every cycle passes a header (`widen_at`); `seeds` records where control enters | nothing: the builder is the only writer | `solve_forward`, `forward_dataflow_widened`, `axle_sema_facts::cfg::descent`, `bounds_redundancy`, `loop_bounds_hoist` |
 | `DomTree` | Cooper–Harvey–Kennedy idoms; the entry has no idom; an unreachable block is dominated only by itself | predecessor lists built from one graph (`BuiltCfg::dominators`) | `bounds_redundancy::run` |
 | `PostDomTree` | dominance on the reversed graph, one virtual exit behind all real ones | the exit list is the function's real exits | `loop_bounds_hoist::unconditional` |
 | `DomFrontier` | Cytron-style frontiers, `O(edges + |DF|)` | the tree and the predecessor lists come from the same graph | none in sema or codegen |
