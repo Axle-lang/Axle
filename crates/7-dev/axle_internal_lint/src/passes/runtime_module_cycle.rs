@@ -16,10 +16,16 @@
 
 use std::path::PathBuf;
 
-use super::runtime_module_graph::{crate_root, ModuleGraph};
+use super::module_graph::{CrateDir, ModuleGraph};
 use super::Pass;
+use crate::axle_corpus::RUNTIME_CRATE;
 use crate::corpus::Corpus;
 use crate::report::{Finding, Report, Rule};
+
+/// The crate this rule reads.
+const RUNTIME: CrateDir = CrateDir {
+    path: RUNTIME_CRATE,
+};
 
 /// A mutual pair the crate holds, with why the two need one another. The lesser
 /// name is `first`.
@@ -110,7 +116,7 @@ impl Pass for RuntimeModuleCycle {
     }
 
     fn run(&self, corpus: &Corpus, report: &mut Report) {
-        let Some(graph) = ModuleGraph::of(corpus) else {
+        let Some(graph) = ModuleGraph::of(corpus, RUNTIME) else {
             report.push(unread(
                 "the crate root was not read",
                 "this rule reads the module tree from `lib.rs`; without it nothing was checked",
@@ -128,6 +134,13 @@ impl Pass for RuntimeModuleCycle {
                          of the crate certifies the rest"
                     .to_string(),
             });
+        }
+        for module in &graph.globbed {
+            report.push(unread(
+                &format!("the crate root imports `{module}::*`"),
+                "name what the root brings up: a `crate::Name` reaching a module \
+                 through a glob is an edge this rule cannot see",
+            ));
         }
         if graph.modules.len() < 2 || graph.scanned == 0 {
             report.push(unread(
@@ -158,7 +171,7 @@ impl Pass for RuntimeModuleCycle {
             }
             report.push(Finding {
                 rule: Rule::RuntimeModuleCycle,
-                file: PathBuf::from(crate_root()),
+                file: PathBuf::from(RUNTIME.root_file()),
                 line: 0,
                 found: format!(
                     "`{}<->{}` is listed but no code names the pair ({})",
@@ -176,7 +189,7 @@ impl Pass for RuntimeModuleCycle {
 fn unread(found: &str, remedy: &str) -> Finding {
     Finding {
         rule: Rule::RuntimeModuleCycle,
-        file: PathBuf::from(crate_root()),
+        file: PathBuf::from(RUNTIME.root_file()),
         line: 0,
         found: found.to_string(),
         remedy: remedy.to_string(),

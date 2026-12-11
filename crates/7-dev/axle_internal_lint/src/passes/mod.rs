@@ -28,6 +28,7 @@ pub mod file_length;
 pub mod handle_slot_arity;
 pub mod hir_fact_call_in_codegen;
 pub mod hir_fields;
+pub mod hir_module_direction;
 pub mod hir_visit_in_codegen;
 pub mod hir_walker_in_codegen;
 pub mod inkwell_does_not_grow;
@@ -35,6 +36,7 @@ pub mod inline_symbol_literal;
 pub mod inline_threshold;
 pub mod int_to_ptr_sites;
 pub mod kind_match_outside_dispatcher;
+mod module_graph;
 pub mod no_dummy_span;
 pub mod no_panic_family;
 pub mod no_process_pointer;
@@ -48,8 +50,6 @@ pub mod raw_llvm_handle_in_codegen;
 mod runtime_attr_bodies;
 pub mod runtime_attr_claim;
 pub mod runtime_module_cycle;
-mod runtime_module_graph;
-mod runtime_module_mentions;
 pub mod scope;
 pub mod single_libc_binding;
 pub mod static_fn_self_arg;
@@ -126,6 +126,7 @@ pub fn all() -> Vec<Box<dyn Pass>> {
         Box::new(dead_ssot_entry::DeadSsotEntry),
         Box::new(runtime_attr_claim::RuntimeAttrClaim),
         Box::new(runtime_module_cycle::RuntimeModuleCycle::new()),
+        Box::new(hir_module_direction::HirModuleDirection::new()),
         Box::new(handle_slot_arity::HandleSlotArity),
     ];
     passes.extend(

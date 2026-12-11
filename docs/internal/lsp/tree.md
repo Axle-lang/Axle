@@ -224,13 +224,13 @@ src/
   use_paths.rs                               280
   use_sig.rs                                  53
   version_req.rs                             138
-  ports/                                    1180  (7 files)
+  ports/                                    1190  (7 files)
     audit.rs                                 179
     mod.rs                                    67
     resolve.rs                               167
     select.rs                                209
     surface.rs                               260
-    table.rs                                 298
+    table.rs                                 308
     testing.rs                                38  [test]
   workspace/                                 512  (3 files)
     builder.rs                               355

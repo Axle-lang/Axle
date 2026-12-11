@@ -125,7 +125,7 @@ answered **before** the partition, from one of two sources:
 | Source | When | Cost |
 |---|---|---|
 | Sema's stamp (`HirFunction::reach`, see [`reach`](../../sema/transforms/reach.md)) | a function of the program is stamped unreached (`units::reach_is_stamped`) | none: `EmittedSet::whole_program` already is the reached set, and the units are planned from the HIR (`Compiler::units_from_stamped_reach`) |
-| The probe | nothing is stamped: sema was not asked to prune, or had nothing to drop | one whole-program module, built serially, whose surviving names are read (`emit::defined_symbols`, into `units::EmittedSet`) |
+| The probe | nothing is stamped: sema was not asked to prune, or had nothing to drop | one whole-program module, built serially, whose surviving names are read (`unit_planning::defined_symbols`, into `units::EmittedSet`) |
 
 The stamp is the coarser of the two: it follows calls, while the probe reads
 what `globaldce` left after inlining. A body every caller inlined is reached for

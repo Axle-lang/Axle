@@ -94,6 +94,46 @@ from the stamp that decides it:
 | a word-access builtin that still checks its buffer | `HirCallTarget::is_checked_word_access` |
 | the access groups a loop checks once before it runs | `HirLoop::bounds_prechecks` |
 
+## The modules read downward
+
+Every top-level module has a layer, and a module reads its own layer and the
+ones under it. The compiler does not hold this inside one crate, so
+`axle_internal_lint`'s `hir-module-direction` does.
+
+```
+┌────────────────────────────────────────────────────────────────┐
+│ build · query · pretty · suspension · stdlib_metadata          │  reads or rebuilds a finished program
+├────────────────────────────────────────────────────────────────┤
+│ visitor                                                        │  the walk over the tree and the program
+├────────────────────────────────────────────────────────────────┤
+│ program                                                        │  the program model
+├────────────────────────────────────────────────────────────────┤
+│ expr · stmt · pattern                                          │  the tree
+├────────────────────────────────────────────────────────────────┤
+│ verdict · tables · analysis · decision                         │  what a node carries
+├────────────────────────────────────────────────────────────────┤
+│ ty · cast_between                                              │  the type language
+├────────────────────────────────────────────────────────────────┤
+│ stamp                                                          │  the pass and rule behind a fact
+├────────────────────────────────────────────────────────────────┤
+│ ids · ops · naming                                             │  identities, operators, shared names
+└────────────────────────────────────────────────────────────────┘
+```
+
+Two consequences decide where a new item goes:
+
+- **A stored enum that needs only ids and types is vocabulary.** It lives in
+  `verdict/`, whichever node carries it, so the tree and the program model can
+  both hold it.
+- **A question is a method of the type that owns the answer, written in that
+  type's layer.** What an expression says about its own storage is asked of
+  `HirExpr` from `expr/`, not from `ty/`; what the type table says is asked of
+  the program from `program/`.
+
+A climb the crate holds is a row of the pass's `LISTED` table with what has to
+move for it to go. The table only shrinks: a new climb fails, and so does a row
+no code climbs.
+
 ## Invariants
 
 - Every `HirExpr` has a resolved `HirType`; every `HirNodeId` is unique within

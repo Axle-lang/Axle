@@ -1,7 +1,7 @@
-//! Which of `axle_runtime`'s top-level modules one file names — the edge half
-//! of [`super::runtime_module_graph`], which decides who owns the file.
+//! Which names one file reaches at its crate's root — the edge half of
+//! [`super::graph`], which decides who owns the file.
 //!
-//! A mention is every production `crate::<module>`: a `use` tree and a path in
+//! A mention is every production `crate::<name>`: a `use` tree and a path in
 //! an expression, a type or a macro body alike, since a call-site path is the
 //! same dependency spelled where it is used. A `super::` chain is the same
 //! mention when it climbs to the crate root: the file of a top-level module —
@@ -16,8 +16,8 @@
 use proc_macro2::{TokenStream, TokenTree};
 use syn::visit::{self, Visit};
 
-use super::{impl_item_is_test_gated, item_is_test_gated, line_of};
 use crate::corpus::SourceFile;
+use crate::passes::{impl_item_is_test_gated, item_is_test_gated, line_of};
 
 /// The path keyword naming the crate root.
 const CRATE_KEYWORD: &str = "crate";

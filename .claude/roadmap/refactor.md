@@ -1008,14 +1008,14 @@ The `runtime-module-cycle` rule of `axle_internal_lint`
 (`crates/7-dev/axle_internal_lint/src/passes/runtime_module_cycle.rs`, table `LISTED`
 l. 33) refuses a cycle of **two** runtime modules outside its list, which only
 shrinks. It does not see a cycle of three modules or more. The graph is already
-extracted (`runtime_module_graph.rs`: `ModuleGraph::of`, `mutual_pairs`, `unreached`),
+extracted (`module_graph/graph.rs`: `ModuleGraph::of`, `mutual_pairs`, `unreached`),
 so the only thing missing is the measurement of the strongly connected components:
 `carrier`, `wait`, `thread_finish`, `thread` and `coro` share one (the carrier drain
 reads the task table, the end of a thread waits through `wait_until`, and driving
 a wait takes a carrier step).
 
 **Where** : `crates/7-dev/axle_internal_lint/src/passes/runtime_module_cycle.rs`,
-`crates/7-dev/axle_internal_lint/src/passes/runtime_module_graph.rs`,
+`crates/7-dev/axle_internal_lint/src/passes/module_graph/graph.rs`,
 `crates/4-runtime/axle_runtime/src/concurrency/carrier/registry.rs`,
 `crates/4-runtime/axle_runtime/src/concurrency/wait/drive.rs`.
 

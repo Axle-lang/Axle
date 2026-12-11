@@ -215,6 +215,10 @@ pub const TABLE: &[Confinement] = &[
             // answer *which node*, `read/` answers *what it says*. A
             // bounds-checked lookup is not a decision.
             "axle_codegen_lower/src/ctx/resolve.rs",
+            // The three passes of the lowering walk the program's tables to
+            // declare and emit: they iterate what a stamp describes, and
+            // decide nothing from it.
+            "axle_codegen_lower/src/ctx/compile_passes.rs",
         ],
         remedy: "every fact codegen consumes was stamped by an `axle_sema` pass \
                  (CONV-001). Add a reader to `axle_codegen_lower/src/read/` named after the fact \

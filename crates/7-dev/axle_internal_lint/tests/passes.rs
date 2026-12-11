@@ -18,6 +18,7 @@ use std::path::{Path, PathBuf};
 use tempfile::TempDir;
 
 use axle_internal_lint::corpus::Corpus;
+use axle_internal_lint::passes::hir_module_direction::{HirModuleDirection, Layer, ListedClimb};
 use axle_internal_lint::passes::runtime_module_cycle::{ListedPair, RuntimeModuleCycle};
 use axle_internal_lint::passes::Pass;
 use axle_internal_lint::report::{Report, Rule};
@@ -4486,6 +4487,242 @@ fn test_runtime_module_cycle_an_unreached_file_is_rejected() {
 fn test_runtime_module_cycle_a_missing_crate_root_is_reported() {
     let t = tree_at(&[(&runtime_file("a.rs"), "pub fn lost() {}\n")]);
     let f = cycle_findings(&t, &[]);
+    assert_eq!(f.len(), 1, "the unread crate must be reported: {f:?}");
+    assert!(f[0].2.contains("not read"), "{f:?}");
+}
+
+/// A name the crate root re-exports is the module it comes from: `crate::Thing`
+/// reads `b` as surely as `crate::b::Thing` does, so the pair is still mutual.
+#[test]
+fn test_runtime_module_cycle_a_root_reexport_is_an_edge() {
+    let t = tree_at(&[
+        (
+            &runtime_file("lib.rs"),
+            "mod a;\nmod b;\npub use b::Thing;\n",
+        ),
+        (
+            &runtime_file("a.rs"),
+            "use crate::Thing;\npub fn from_a() -> Thing {\n    Thing\n}\n",
+        ),
+        (&runtime_file("b.rs"), B_NAMES_A_BACK),
+    ]);
+    let f = cycle_findings(&t, &[]);
+    assert_eq!(f.len(), 1, "the pair through the re-export: {f:?}");
+    assert!(f[0].2.contains("`a` and `b`"), "{f:?}");
+}
+
+/// A root glob brings up names the graph cannot attribute to a module, so the
+/// rule says it read less than the crate instead of answering clean.
+#[test]
+fn test_runtime_module_cycle_a_root_glob_is_reported() {
+    let t = tree_at(&[
+        (&runtime_file("lib.rs"), "mod a;\nmod b;\npub use b::*;\n"),
+        (&runtime_file("a.rs"), "pub fn from_a() {}\n"),
+        (&runtime_file("b.rs"), "pub struct Thing;\n"),
+    ]);
+    let f = cycle_findings(&t, &[]);
+    assert_eq!(f.len(), 1, "the glob must be reported: {f:?}");
+    assert!(f[0].2.contains("`b::*`"), "{f:?}");
+}
+
+// ── the HIR's modules read downward ────────────────────────────────────────
+
+const HIR_SRC: &str = "crates/0-base/axle_hir/src";
+
+/// The fixture path of an `axle_hir` source file.
+fn hir_file(name: &str) -> String {
+    format!("{HIR_SRC}/{name}")
+}
+
+/// Two layers: `low` under `high`.
+const TWO_LAYERS: &[Layer] = &[
+    Layer {
+        holds: "the vocabulary",
+        modules: &["low"],
+    },
+    Layer {
+        holds: "the tree",
+        modules: &["high"],
+    },
+];
+
+/// One layer holding both modules.
+const ONE_LAYER: &[Layer] = &[Layer {
+    holds: "the tree",
+    modules: &["low", "high"],
+}];
+
+const LOW_TO_HIGH: &[ListedClimb] = &[ListedClimb {
+    from: "low",
+    to: "high",
+    reason: "fixture",
+}];
+
+/// What the direction rule says about an `axle_hir` tree, judged against the
+/// fixture's own tables: `(file, line, found)` per finding.
+fn direction_findings(
+    t: &TempDir,
+    layers: &'static [Layer],
+    listed: &'static [ListedClimb],
+) -> Vec<(String, usize, String)> {
+    let corpus = Corpus::collect(t.path());
+    assert!(
+        corpus.unparsed.is_empty(),
+        "the fixture must parse: {:?}",
+        corpus.unparsed
+    );
+    let mut report = Report::default();
+    HirModuleDirection::judging(layers, listed).run(&corpus, &mut report);
+    report
+        .of(Rule::HirModuleDirection)
+        .into_iter()
+        .map(|f| {
+            (
+                f.file.to_string_lossy().replace('\\', "/"),
+                f.line,
+                f.found.clone(),
+            )
+        })
+        .collect()
+}
+
+/// An `axle_hir` of two modules, `low` and `high`, with the given bodies.
+fn low_and_high(low: &str, high: &str) -> TempDir {
+    tree_at(&[
+        (&hir_file("lib.rs"), "mod high;\nmod low;\n"),
+        (&hir_file("low.rs"), low),
+        (&hir_file("high.rs"), high),
+    ])
+}
+
+const LOW_ALONE: &str = "pub struct Word;\n";
+const LOW_READS_HIGH: &str =
+    "use crate::high::Node;\npub struct Word;\npub fn of(node: &Node) -> Word {\n    Word\n}\n";
+const HIGH_ALONE: &str = "pub struct Node;\n";
+const HIGH_READS_LOW: &str = "use crate::low::Word;\npub struct Node {\n    pub word: Word,\n}\n";
+
+/// The read the rule exists to refuse: the lower module names the upper one,
+/// reported at the `use` that does it.
+#[test]
+fn test_hir_module_direction_a_climb_is_rejected() {
+    let t = low_and_high(LOW_READS_HIGH, HIGH_ALONE);
+    let f = direction_findings(&t, TWO_LAYERS, &[]);
+    assert_eq!(f.len(), 1, "the climb must be reported once: {f:?}");
+    assert_eq!(f[0].0, hir_file("low.rs"));
+    assert_eq!(f[0].1, 1, "at the `use` that names `high`: {f:?}");
+    assert!(f[0].2.contains("`low` reads `high`"), "{f:?}");
+}
+
+/// Reading down is the layering itself.
+#[test]
+fn test_hir_module_direction_a_downward_read_is_accepted() {
+    let t = low_and_high(LOW_ALONE, HIGH_READS_LOW);
+    assert!(direction_findings(&t, TWO_LAYERS, &[]).is_empty());
+}
+
+/// Modules of one layer are one subject and may name each other.
+#[test]
+fn test_hir_module_direction_two_modules_of_one_layer_may_name_each_other() {
+    let t = low_and_high(LOW_READS_HIGH, HIGH_READS_LOW);
+    assert!(direction_findings(&t, ONE_LAYER, &[]).is_empty());
+}
+
+/// A listed climb is debt that exists: the same tree answers clean once the row
+/// is there.
+#[test]
+fn test_hir_module_direction_a_listed_climb_is_accepted() {
+    let t = low_and_high(LOW_READS_HIGH, HIGH_ALONE);
+    assert!(direction_findings(&t, TWO_LAYERS, LOW_TO_HIGH).is_empty());
+}
+
+/// The list only shrinks: a row nothing climbs any more is reported.
+#[test]
+fn test_hir_module_direction_a_stale_row_is_rejected() {
+    let t = low_and_high(LOW_ALONE, HIGH_READS_LOW);
+    let f = direction_findings(&t, TWO_LAYERS, LOW_TO_HIGH);
+    assert_eq!(f.len(), 1, "the stale row must be reported: {f:?}");
+    assert!(f[0].2.contains("listed but no code climbs"), "{f:?}");
+}
+
+/// The crate root's re-exports are the spelling most of the crate uses:
+/// `crate::Node` climbs to `high` exactly as `crate::high::Node` does.
+#[test]
+fn test_hir_module_direction_a_climb_through_a_root_reexport_is_rejected() {
+    let t = tree_at(&[
+        (
+            &hir_file("lib.rs"),
+            "mod high;\nmod low;\npub use high::{Node as Tree, Other};\n",
+        ),
+        (
+            &hir_file("low.rs"),
+            "pub struct Word;\npub fn of(node: &crate::Tree) -> Word {\n    Word\n}\n",
+        ),
+        (
+            &hir_file("high.rs"),
+            "pub struct Node;\npub struct Other;\n",
+        ),
+    ]);
+    let f = direction_findings(&t, TWO_LAYERS, &[]);
+    assert_eq!(f.len(), 1, "the climb through the rename: {f:?}");
+    assert_eq!(f[0].1, 2, "at the path that names it: {f:?}");
+    assert!(f[0].2.contains("`low` reads `high`"), "{f:?}");
+}
+
+/// A test may build the tree to exercise the vocabulary: the climb written
+/// under `#[cfg(test)]` is the test's.
+#[test]
+fn test_hir_module_direction_a_climb_in_test_code_is_not_a_climb() {
+    let t = low_and_high(
+        "pub struct Word;\n#[cfg(test)]\nmod tests {\n    use crate::high::Node;\n}\n",
+        HIGH_ALONE,
+    );
+    assert!(direction_findings(&t, TWO_LAYERS, &[]).is_empty());
+}
+
+/// A module the table does not name could read anything; its missing row is
+/// the finding.
+#[test]
+fn test_hir_module_direction_a_module_without_a_layer_is_reported() {
+    let t = tree_at(&[
+        (&hir_file("lib.rs"), "mod high;\nmod low;\nmod stray;\n"),
+        (&hir_file("low.rs"), LOW_ALONE),
+        (&hir_file("high.rs"), HIGH_READS_LOW),
+        (&hir_file("stray.rs"), "pub fn lost() {}\n"),
+    ]);
+    let f = direction_findings(&t, TWO_LAYERS, &[]);
+    assert_eq!(f.len(), 1, "the unranked module must be reported: {f:?}");
+    assert!(f[0].2.contains("`stray` has no layer"), "{f:?}");
+}
+
+/// A layer row for a module that left the crate judges nothing.
+#[test]
+fn test_hir_module_direction_a_layer_naming_no_module_is_reported() {
+    let t = tree_at(&[
+        (&hir_file("lib.rs"), "mod low;\nmod other;\n"),
+        (&hir_file("low.rs"), LOW_ALONE),
+        (&hir_file("other.rs"), "pub fn here() {}\n"),
+    ]);
+    const LAYERS: &[Layer] = &[
+        Layer {
+            holds: "the vocabulary",
+            modules: &["low", "other"],
+        },
+        Layer {
+            holds: "the tree",
+            modules: &["high"],
+        },
+    ];
+    let f = direction_findings(&t, LAYERS, &[]);
+    assert_eq!(f.len(), 1, "the row without a module: {f:?}");
+    assert!(f[0].2.contains("declares no such module"), "{f:?}");
+}
+
+/// Without the crate root there is no module tree to rank: the rule says so
+/// rather than answering clean.
+#[test]
+fn test_hir_module_direction_a_missing_crate_root_is_reported() {
+    let t = tree_at(&[(&hir_file("low.rs"), LOW_ALONE)]);
+    let f = direction_findings(&t, TWO_LAYERS, &[]);
     assert_eq!(f.len(), 1, "the unread crate must be reported: {f:?}");
     assert!(f[0].2.contains("not read"), "{f:?}");
 }

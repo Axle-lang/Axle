@@ -17,5 +17,6 @@ pub mod queries;
 pub mod spelled_names;
 pub mod trait_call_arms;
 pub mod trait_conformance;
+pub mod trait_edges;
 pub mod trait_queries;
 pub mod trait_slot;

@@ -137,8 +137,7 @@ fn hash_side_tables<H: Hasher>(program: &HirProgram, h: &mut H) {
         // Published by the sema entry point after the schedule this hash
         // brackets, so no pass can have changed it.
         link_libs: _,
-        // Stamped before the first pass and never rewritten, so no pass can
-        // have changed it between two fingerprints.
+        // Stamped before the first pass and never rewritten by one.
         planned_simd: _,
         impl_methods,
         trait_default_impls,

@@ -1,41 +1,52 @@
-//! The import graph of `axle_runtime`'s top-level modules, read from the syntax
+//! The import graph of one crate's top-level modules, read from the syntax
 //! tree.
 //!
 //! Two questions, asked in order. *Which module owns each file?* — `lib.rs`
-//! declares the modules, most of them flat names wired to a file in a folder
+//! declares the modules, some of them flat names wired to a file in a folder
 //! through `#[path]`, so a file counts for the module that owns it and not for
-//! the folder it sits in: `thread/os_thread.rs` is `os_thread` and `thread/finish.rs`
-//! is `thread_finish`, though both live under `thread/`. *Which modules does a
-//! file name?* — [`super::runtime_module_mentions`] answers, given how deep
-//! below the crate root the file's module sits, since that depth is what makes
-//! a `super::` chain a mention of another module or a step inside its own.
+//! the folder it sits in: the runtime's `thread/os_thread.rs` is `os_thread`
+//! and its `thread/finish.rs` is `thread_finish`, though both live under
+//! `thread/`. *Which modules does a file name?* — [`super::mentions`] answers,
+//! given how deep below the crate root the file's module sits, since that depth
+//! is what makes a `super::` chain a mention of another module or a step inside
+//! its own. A name the crate root re-exports is a mention of the module it
+//! comes from ([`super::root_names`]): `crate::Thing` reads `b` as surely as
+//! `crate::b::Thing` does.
 //!
 //! Comments are not an edge, and neither is anything under `#[cfg(test)]` or in
 //! a test file.
 //!
-//! Entry: the corpus. Exit: a [`ModuleGraph`], or `None` when the crate root was
-//! not read. A file under `src/` that the module tree does not reach is
-//! reported rather than skipped: a graph that silently reads part of the crate
-//! certifies the rest.
+//! Entry: the corpus and the crate to read. Exit: a [`ModuleGraph`], or `None`
+//! when the crate root was not read. A file under `src/` that the module tree
+//! does not reach is reported rather than skipped: a graph that silently reads
+//! part of the crate certifies the rest.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::path::PathBuf;
 
 use syn::visit::{self, Visit};
 
-use super::is_test_gated;
-use super::runtime_module_mentions::{mentions, Mention};
-use crate::axle_corpus::RUNTIME_CRATE;
+use super::mentions::{mentions, Mention};
+use super::root_names::RootNames;
 use crate::corpus::{Corpus, SourceFile};
+use crate::passes::is_test_gated;
 
-/// The crate's source directory, repository-relative.
-fn src_dir() -> String {
-    format!("{RUNTIME_CRATE}/src")
+/// The crate a graph is read from, by its repository-relative directory.
+#[derive(Debug, Clone, Copy)]
+pub(in crate::passes) struct CrateDir {
+    pub path: &'static str,
 }
 
-/// The file declaring the crate's top-level modules, repository-relative.
-pub(super) fn crate_root() -> String {
-    format!("{RUNTIME_CRATE}/src/lib.rs")
+impl CrateDir {
+    /// The crate's source directory, repository-relative.
+    fn src(self) -> String {
+        format!("{}/src", self.path)
+    }
+
+    /// The file declaring the crate's top-level modules, repository-relative.
+    pub(in crate::passes) fn root_file(self) -> String {
+        format!("{}/src/lib.rs", self.path)
+    }
 }
 
 /// Where a file keeps the children it declares.
@@ -73,16 +84,26 @@ impl Declared {
 
 /// Where a module's mention of another sits, for the report.
 #[derive(Debug, Clone)]
-pub(super) struct Site {
+pub(in crate::passes) struct Site {
     pub file: PathBuf,
     pub line: usize,
 }
 
+/// One module naming another, and the first place it does.
+pub(in crate::passes) struct Edge<'a> {
+    pub from: &'a str,
+    pub to: &'a str,
+    pub site: &'a Site,
+}
+
 /// The graph: modules, the files no module owns, and the edge sites.
-pub(super) struct ModuleGraph {
+pub(in crate::passes) struct ModuleGraph {
     pub modules: BTreeSet<String>,
     /// Repository-relative paths under `src/` that no declaration reaches.
     pub unreached: Vec<PathBuf>,
+    /// The modules the crate root imports from with a `*`: names the graph
+    /// cannot attribute, so an edge through one of them is not in it.
+    pub globbed: BTreeSet<String>,
     /// How many production files were read for edges.
     pub scanned: usize,
     /// `(from, to)` → the first place `from` names `to`.
@@ -90,11 +111,11 @@ pub(super) struct ModuleGraph {
 }
 
 impl ModuleGraph {
-    /// Read the graph out of the corpus, or `None` when the crate root is not in
-    /// it.
-    pub(super) fn of(corpus: &Corpus) -> Option<Self> {
-        let src_dir = src_dir();
-        let crate_root = crate_root();
+    /// Read `crate_dir`'s graph out of the corpus, or `None` when the crate root
+    /// is not in it.
+    pub(in crate::passes) fn of(corpus: &Corpus, crate_dir: CrateDir) -> Option<Self> {
+        let src_dir = crate_dir.src();
+        let crate_root = crate_dir.root_file();
         let files: HashMap<String, &SourceFile> = corpus
             .files
             .iter()
@@ -103,6 +124,7 @@ impl ModuleGraph {
             .collect();
         let root = files.get(&crate_root)?;
         let (modules, owner) = module_tree(root, &files, &src_dir);
+        let root_names = RootNames::of(root, &modules);
 
         let mut ordered: Vec<(&String, &&SourceFile)> = files.iter().collect();
         ordered.sort_by_key(|(path, _)| path.as_str());
@@ -119,8 +141,11 @@ impl ModuleGraph {
             };
             scanned += 1;
             for Mention { line, head } in mentions(file, from.depth) {
-                if head != from.module && modules.contains(&head) {
-                    let edge = (from.module.clone(), head);
+                let Some(named) = root_names.module_named_by(&head, &modules) else {
+                    continue;
+                };
+                if named != from.module {
+                    let edge = (from.module.clone(), named.to_string());
                     edges.entry(edge).or_insert_with(|| Site {
                         file: file.path.clone(),
                         line,
@@ -131,14 +156,22 @@ impl ModuleGraph {
         Some(Self {
             modules,
             unreached,
+            globbed: root_names.globbed,
             scanned,
             edges,
         })
     }
 
+    /// Every edge, ordered by the module that names and then the one named.
+    pub(in crate::passes) fn edges(&self) -> impl Iterator<Item = Edge<'_>> {
+        self.edges
+            .iter()
+            .map(|((from, to), site)| Edge { from, to, site })
+    }
+
     /// Every pair of modules that name each other, as `(a, b)` with `a < b`, and
     /// the place `a` first names `b`.
-    pub(super) fn mutual_pairs(&self) -> BTreeMap<(String, String), Site> {
+    pub(in crate::passes) fn mutual_pairs(&self) -> BTreeMap<(String, String), Site> {
         self.edges
             .iter()
             .filter(|((a, b), _)| a < b && self.edges.contains_key(&(b.clone(), a.clone())))

@@ -347,11 +347,11 @@ then subdirectories.
 
 ```
 src/
-  api.rs                                     436
+  api.rs                                     441
   lib.rs                                      72
-  driver/                                    126  (2 files)
+  driver/                                    133  (2 files)
     mod.rs                                     7
-    orchestrate.rs                           119
+    orchestrate.rs                           126
 ```
 
 ### `axle_sema_lowering` — the elaboration
@@ -364,7 +364,7 @@ resolved HIR, and has no edge to the passes that run on it. Its door is on its
 src/
   lib.rs                                      30
   tests.rs                                     4  [test]
-  hir_builder/                             50109  (298 files)
+  hir_builder/                             50156  (298 files)
     declaration_visitor.rs                   119
     mod.rs                                    44
     module_key.rs                             46
@@ -398,7 +398,7 @@ src/
       snapshot.rs                            166
       synthesis_guards.rs                    119
       type_declarations.rs                   142
-    expr/                                  21602  (135 files)
+    expr/                                  21614  (135 files)
       layout_query.rs                        158
       mod.rs                                 401
       tests.rs                               324  [test]
@@ -455,10 +455,10 @@ src/
           pattern_lower.rs                   443
           pattern_variant.rs                 149
           tests.rs                           842  [test]
-      dispatch/                             6962  (56 files)
+      dispatch/                             6974  (56 files)
         concurrency.rs                       156
         mod.rs                                 6
-        calls/                              6800  (54 files)
+        calls/                              6812  (54 files)
           called_method.rs                    19
           method.rs                          438
           mod.rs                              47
@@ -513,14 +513,14 @@ src/
             handle_verbs.rs                  135
             method_dispatch.rs               527
             mod.rs                            24
-          traits/                           1113  (6 files)
+          traits/                           1125  (6 files)
             mod.rs                            14
             trait_dispatch.rs                184
             trait_fallback.rs                202
             trait_qualified.rs               102
-            trait_box/                       611  (2 files)
+            trait_box/                       623  (2 files)
               mod.rs                         292
-              synth.rs                       319
+              synth.rs                       331
       leaves/                                745  (5 files)
         identifier.rs                        204
         literals.rs                          169
@@ -571,7 +571,7 @@ src/
       null_scope.rs                          118
       type_propagate.rs                       88
       type_scope.rs                           95
-    pre_passes/                             4942  (27 files)
+    pre_passes/                             4943  (27 files)
       annotation_check.rs                     77
       annotation_check_tests.rs              320
       class_statics.rs                        65
@@ -588,7 +588,7 @@ src/
       inheritance_check.rs                   164
       inheritance_clause.rs                   85
       link_libs.rs                            27
-      lower_decls.rs                         438
+      lower_decls.rs                         439
       method_tables.rs                        49
       mod.rs                                 243
       native_symbol_collision.rs              77
@@ -642,14 +642,14 @@ src/
           mod.rs                             255
           rewrite.rs                         395
           verify.rs                          171
-    stmt/                                   3046  (19 files)
+    stmt/                                   3041  (19 files)
       block.rs                               156
       defer.rs                                16
       destructure.rs                         167
       drop_statement.rs                       31
       exceptions.rs                          283
       if_stmt.rs                              68
-      loops.rs                               376
+      loops.rs                               371
       mod.rs                                 183
       nested.rs                               70
       release_slot.rs                        136
@@ -671,7 +671,7 @@ src/
       mod.rs                                  30
       names.rs                               366
       signatures.rs                          285
-    type_def/                               3646  (19 files)
+    type_def/                               3685  (19 files)
       alias.rs                                21
       class.rs                               272
       class_inherit.rs                       231
@@ -683,12 +683,12 @@ src/
       mod.rs                                 141
       struct_.rs                             134
       supertypes.rs                           77
-      trait_def.rs                           145
+      trait_def.rs                           166
       trait_default.rs                       228
       trait_default_carry.rs                 315
       trait_default_metadata.rs              227
       trait_default_value.rs                 264
-      trait_impl.rs                          343
+      trait_impl.rs                          361
       trait_source.rs                        159
       when_methods.rs                        154
     types/                                   901  (6 files)
@@ -717,7 +717,7 @@ has no edge to the AST and none to the lowering.
 src/
   lib.rs                                      30
   tests.rs                                     4  [test]
-  hir_analyses/                            42462  (338 files)
+  hir_analyses/                            42442  (338 files)
     mod.rs                                   148
     schedule.rs                              411
     schedule_bounds.rs                       132
@@ -811,7 +811,7 @@ src/
         constructor_solves_tests.rs          160  [test]
         interproc_tests.rs                   197  [test]
         invariant_tests.rs                   570  [test]
-        methods.rs                            69  [test]
+        methods.rs                            61  [test]
         mod.rs                               117
         run.rs                               268
         test_support.rs                      310  [test]
@@ -934,7 +934,7 @@ src/
       trait_box_synth.rs                      38
       trait_dispatch_rows.rs                  41
       trait_impl_closure.rs                   51
-    effects/                                2984  (23 files)
+    effects/                                2973  (23 files)
       arena_usage.rs                          47
       call_effects.rs                        376
       call_effects_tables.rs                  69
@@ -949,8 +949,8 @@ src/
       purity.rs                              362
       tail_call.rs                           145
       tail_expr.rs                            72
-      call_effects/                           82  (1 files)
-        caches.rs                             82
+      call_effects/                           71  (1 files)
+        caches.rs                             71
       failure_record/                          0  (1 files)
         tests.rs                             166  [test]
       termination/                           713  (7 files)
@@ -961,18 +961,18 @@ src/
         mod.rs                                53
         tests.rs                             852  [test]
         walker.rs                            276
-    layout/                                 1985  (14 files)
+    layout/                                 1976  (14 files)
       access_align.rs                        282
       access_bytes.rs                        225
       field_receiver.rs                       66
       mod.rs                                  14
       rtti_layout.rs                         243
-      field_inline/                          839  (6 files)
+      field_inline/                          830  (6 files)
         fold.rs                              108
         gate.rs                              210
         mod.rs                                85
         run.rs                                55
-        scan.rs                              381
+        scan.rs                              372
         source_tests.rs                      355  [test]
       field_layout/                          316  (3 files)
         mod.rs                                44
@@ -1111,7 +1111,7 @@ src/
         walk/                                284  (2 files)
           alias.rs                           126
           control.rs                         158
-  hir_checks/                              13754  (94 files)
+  hir_checks/                              13756  (94 files)
     allocation_count.rs                       94
     harness.rs                                28
     impl_target_shape.rs                      48
@@ -1203,10 +1203,10 @@ src/
           expr.rs                            367
           mod.rs                             127
           stmt.rs                            355
-    traits/                                  940  (8 files)
+    traits/                                  942  (8 files)
       edge_arity.rs                          132
       mod.rs                                  21
-      trait_conformance.rs                   256
+      trait_conformance.rs                   258
       trait_field_gate.rs                     93
       trait_handle_dispatch.rs               126
       trait_qualified_members.rs             136
@@ -1223,8 +1223,8 @@ src/
       return_type.rs                          96
       shared_value_type.rs                    58
       window_contract.rs                      42
-  hir_passes/                              63045  (373 files)
-    config.rs                                275
+  hir_passes/                              63035  (373 files)
+    config.rs                                272
     mod.rs                                    62
     temp_local.rs                            137
     write_effects.rs                         241
@@ -1234,15 +1234,15 @@ src/
       pass.rs                                 58
       region.rs                              397
       tests.rs                               556  [test]
-    concurrency/                            3015  (12 files)
+    concurrency/                            3008  (12 files)
       mod.rs                                   4
-      async_lowering/                       3011  (11 files)
+      async_lowering/                       3004  (11 files)
         departure_hoist.rs                   269
         extract.rs                           100
         flag_classes.rs                      349
         frame.rs                             194
-        frame_release.rs                     307
-        mod.rs                               377
+        frame_release.rs                     306
+        mod.rs                               371
         normalize.rs                         271
         release_nulling.rs                   428
         rewrite.rs                           233
@@ -1661,10 +1661,10 @@ src/
     mod.rs                                    39
     report.rs                                 34
     watch.rs                                  90
-  pipeline/                                  788  (4 files)
-    checks_schedule.rs                       383
+  pipeline/                                  812  (4 files)
+    checks_schedule.rs                       389
     mod.rs                                    16
-    program_run.rs                           300
+    program_run.rs                           318
     whole_order.rs                            89
 ```
 
