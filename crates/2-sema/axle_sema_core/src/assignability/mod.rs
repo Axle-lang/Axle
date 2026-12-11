@@ -248,9 +248,9 @@ pub fn numeric_rank(ty: &HirType) -> Option<u8> {
 /// caller must report differently. A `string * 2` is a type error about what
 /// the operands *are*; a `u32 + i32` is two perfectly good integers whose join
 /// would have to invent a reading of the bits. Collapsing them onto `None`
-/// forces the caller to guess which happened, and the guess it made before
-/// there was anything to guess about was "fall back to `lhs.ty`" — which
-/// answers a signedness mix by silently taking the left operand's.
+/// forces the caller to guess which happened, and a guess of `lhs.ty` answers
+/// a signedness mix by silently taking the left operand's.
+#[derive(Debug, Clone, PartialEq)]
 pub enum NumericJoin {
     /// The promoted type both operands coerce to.
     Ok(HirType),

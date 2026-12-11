@@ -24,8 +24,7 @@ use axle_codegen_lowering::ProgramLowering;
 use super::machine_level::MachineLevel;
 use super::{alloc_stats, Compiler};
 use crate::error::msg;
-use crate::post_link;
-use crate::post_link::{internalize_post_link, link_visible_symbols, prune_dead_externals};
+use crate::post_link::{self, internalize_post_link, link_visible_symbols, prune_dead_externals};
 
 impl Compiler {
     /// Lower HIR to a fresh module whose per-fn `target-cpu` /

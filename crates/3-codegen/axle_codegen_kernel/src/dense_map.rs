@@ -6,7 +6,7 @@
 //! is that store with a `HashMap`-shaped surface (`get` / `insert` /
 //! `remove`) so call sites read the same, backed by a `Vec<Option<T>>`
 //! indexed directly by the key. It names no source-language type — the value
-//! is the caller's own `T: Copy` — so it stays L0 (R-09).
+//! is the caller's own `T: Copy` — so it stays a kernel (R-09).
 //!
 //! A key past [`DENSE_KEY_CEILING`] is kept in a side `HashMap` instead of
 //! growing the vector, so a hostile id costs one entry. A key at or below the

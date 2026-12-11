@@ -210,7 +210,7 @@ impl Finalization {
 
     /// The weaker of two verdicts — the one that promises less.
     ///
-    /// Used to fold a base chain: a class is only as inert as the least inert
+    /// Folds a base chain: a class is only as inert as the least inert
     /// destructor it reaches, so `join` is what makes the chain walk a fold
     /// rather than a special case at each level.
     pub fn join(self, other: Finalization) -> Finalization {

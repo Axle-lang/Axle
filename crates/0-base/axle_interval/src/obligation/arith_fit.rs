@@ -6,7 +6,7 @@
 //! refuses a value outside the window rather than wrapping it into another one,
 //! so every `+ − × neg` and every narrowing conversion poses one question: **is
 //! the result inside the window?** This module states it once and answers it,
-//! for every caller (the operation's check, a conversion's check, and later an
+//! for every caller (the operation's check, a conversion's check, and an
 //! assignment to a type that declares a narrower window).
 //!
 //! Language-agnostic (L0, R-09): a window is two `i128` bounds, built from an

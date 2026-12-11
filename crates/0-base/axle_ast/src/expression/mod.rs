@@ -402,7 +402,7 @@ pub enum ExpressionKind {
 
     // === Match expression ===
     /// match value { arm1, arm2, ... }
-    /// In Axle, match is an expression (returns a value) like Rust.
+    /// In Axle, match is an expression (returns a value).
     /// StatementKind::Match exists for parser compatibility but semantically
     /// wraps this ExpressionKind::Match inside StatementKind::Expression.
     Match {

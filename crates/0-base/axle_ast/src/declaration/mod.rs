@@ -202,6 +202,6 @@ pub enum DeclarationKind {
 
     /// use std::io::{X, Y as Z};
     ///
-    /// Rust-style path-based import.
+    /// Path-based import: a module path, then one name or a braced list.
     Use(UseDecl),
 }

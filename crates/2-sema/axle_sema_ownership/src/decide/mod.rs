@@ -32,7 +32,7 @@
 //! as the spelling of a node. Exit: every input answers; a refusal is a value
 //! and changes nothing.
 //!
-//! Language-agnostic (L0, R-09): site, function, class, flag and join keys are
+//! Language-agnostic (R-09): site, function, class, flag and join keys are
 //! caller generics. Nothing here names an Axle type.
 
 pub mod claims;

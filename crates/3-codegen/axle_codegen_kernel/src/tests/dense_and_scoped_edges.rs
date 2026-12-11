@@ -32,7 +32,7 @@ fn test_dense_map_removing_its_only_entry_reads_empty_by_len_and_by_is_empty() {
     map.insert(4, 40);
 
     assert_eq!(map.remove(&4), Some(40));
-    assert_eq!(map.len(), 0, "the removed slot is no longer counted");
+    assert_eq!(map.len(), 0, "a removed slot is not counted");
     assert!(map.is_empty(), "an emptied map answers empty");
 }
 

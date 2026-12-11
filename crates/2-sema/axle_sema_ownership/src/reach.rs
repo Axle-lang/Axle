@@ -23,7 +23,7 @@
 //! no entry, and [`Reach::close`] terminates on every relation, cyclic ones
 //! included, adding exactly the names reachable from the seed.
 //!
-//! Language-agnostic (L0, R-09): the name is a caller generic. Nothing here
+//! Language-agnostic (R-09): the name is a caller generic. Nothing here
 //! names an Axle type.
 
 use std::collections::{HashMap, HashSet};
@@ -211,7 +211,7 @@ mod tests {
     /// Over every relation on a few names: closing is idempotent, it only adds,
     /// and what it adds is exactly what a step-by-step walk reaches.
     #[test]
-    fn prop_close_is_the_least_set_holding_the_seed_and_its_sources() {
+    fn test_close_is_the_least_set_holding_the_seed_and_its_sources() {
         const NAMES: u32 = 4;
         const EDGES: u32 = NAMES * NAMES;
         let mut grew = 0;

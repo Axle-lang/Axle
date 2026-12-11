@@ -35,7 +35,7 @@
 //!   [`Source::Place`], and the cost of being wrong is a count, never a double
 //!   release.
 //!
-//! Language-agnostic (L0, R-09): the family, the place and the witness are the
+//! Language-agnostic (R-09): the family, the place and the witness are the
 //! caller's own types.
 
 use std::collections::HashMap;

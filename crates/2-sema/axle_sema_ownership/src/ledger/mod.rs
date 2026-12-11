@@ -54,7 +54,7 @@
 //! *when*: a structure that owned both would have to model scopes, and scoping
 //! is the caller's language.
 //!
-//! Language-agnostic (L0, R-09): `K` (the name) and `P` (the plan) are caller
+//! Language-agnostic (R-09): `K` (the name) and `P` (the plan) are caller
 //! generics. Nothing here names an Axle type.
 
 use std::collections::{BTreeMap, HashMap};

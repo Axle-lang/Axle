@@ -25,7 +25,7 @@
 //! and the two lists of a [`Raise`] never share a frame. A question the stack
 //! cannot answer is an [`ExitFault`], and the stack is left as it was.
 //!
-//! Language-agnostic (L0, R-09): the entry and what a handler receives are
+//! Language-agnostic (R-09): the entry and what a handler receives are
 //! caller generics. Nothing here names an Axle type.
 
 mod fault;

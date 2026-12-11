@@ -18,7 +18,7 @@
 //! valid — a merge changes which id is *current* for a name, never invalidates
 //! one already handed out (`resolve` maps any id to the live root).
 //!
-//! Language-agnostic (L0, R-09): `K` is a caller generic bounded only by
+//! Language-agnostic (R-09): `K` is a caller generic bounded only by
 //! `Eq + Hash + Clone`. Nothing here names an Axle type.
 
 use std::collections::HashMap;
@@ -61,7 +61,7 @@ pub struct Merge {
 /// joined, and whether leaving emptied the first.
 ///
 /// `left_empty` is reported because it is the moment a backing stops being
-/// reachable by any name: whatever was filed against it can no longer be
+/// reachable by any name: whatever was filed against it cannot be
 /// emitted through a name, and a caller keeping an emission order needs to be
 /// told rather than find out at the end.
 #[must_use]

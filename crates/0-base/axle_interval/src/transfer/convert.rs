@@ -1,8 +1,7 @@
 //! Integer-to-integer conversion transfer for [`Interval`].
 //!
 //! A conversion reads its operand as a value of the source kind and answers the
-//! value the target kind holds. The machine does it the one way Rust's `as`
-//! does: a widening sign-extends from a signed source and zero-extends from an
+//! value the target kind holds. The machine does it one way: a widening sign-extends from a signed source and zero-extends from an
 //! unsigned one, a truncation keeps the low bits, and a same-width conversion
 //! reinterprets the bits. All three are "the value modulo `2^bits`, read in the
 //! target's window", so a single rule covers them and no case is split on width
