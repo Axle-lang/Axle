@@ -8,12 +8,11 @@
 //! included. [`lower`] orchestrates; each sibling's `//!` says what it owns.
 
 mod blocks;
-mod body;
 mod compare;
 mod latch;
 mod lower;
 mod plan;
 
 // The surface `loops::lower_for_of` builds against.
-pub(crate) use lower::for_of_range;
-pub(crate) use plan::RangeLoopPlan;
+pub(super) use lower::for_of_range;
+pub(super) use plan::RangeLoopPlan;

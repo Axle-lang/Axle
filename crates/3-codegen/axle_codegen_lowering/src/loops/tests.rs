@@ -15,7 +15,7 @@ use axle_hir_core::{HirNodeId, HirType, LocalId, LoopUnrollDirective, ParamId, R
 use axle_codegen_llvm_kernel::ir::Context;
 
 use super::lowerers::vectorize_hint_from_directive;
-use super::LoopShape;
+use super::shape::LoopShape;
 use crate::compile_hir_to_module;
 use crate::error::CodegenError;
 use crate::labels;

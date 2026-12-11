@@ -8,9 +8,9 @@ use axle_hir::HirRangeBinary;
 use axle_hir_core::LocalId;
 
 use axle_codegen_llvm_kernel::ir::{Block, PhiSeal, Value};
+use axle_codegen_llvm_kernel::regions::LoopSkeleton;
 
-use super::blocks::RangeBlocks;
-use super::body::emit_range_body;
+use super::blocks::{continue_target, open_range_blocks};
 use super::compare::{emit_range_compare, unpack_range_pattern, RangeCompare};
 use super::latch::{
     emit_range_increment_in_body_tail, emit_range_update, InductionStep, LatchOverflow,
@@ -19,7 +19,7 @@ use super::plan::RangeLoopPlan;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::expr::range_value::UpperBound;
 use crate::labels;
-use crate::loops::emit::IterationSites;
+use crate::loops::emit::{lower_iteration, IterationSites};
 use crate::loops::precheck;
 use crate::slot::LocalSlot;
 use crate::{numeric, ProgramCodegen};
@@ -38,7 +38,7 @@ use crate::{numeric, ProgramCodegen};
 /// # Errors
 /// An `internal_err` when sema routed a non-integer range or an unbound
 /// induction local here.
-pub(crate) fn for_of_range<'ctx, 'hir>(
+pub(in crate::loops) fn for_of_range<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     plan: &RangeLoopPlan<'_>,
 ) -> Result<(), CodegenError> {
@@ -51,7 +51,7 @@ pub(crate) fn for_of_range<'ctx, 'hir>(
     let ll_elem = cg.mcg.type_mapper.map(plan.elem_ty)?;
 
     let (lo_val, preheader_bb) = seed_preheader(cg, range, plan)?;
-    let blocks = RangeBlocks::open(cg, plan)?;
+    let blocks = open_range_blocks(cg, plan)?;
     cg.ir().br(blocks.header)?;
 
     // The φ is built empty so the body reads `i` as a direct SSA value before
@@ -79,17 +79,14 @@ pub(crate) fn for_of_range<'ctx, 'hir>(
         },
     )?;
 
-    emit_range_body(
-        cg,
-        IterationSites {
-            body_bb: blocks.body,
-            // The dedicated update block when the body needs one, else the body's
-            // own tail, which folds the increment in place.
-            continue_target: blocks.continue_target(),
-            exit_bb: blocks.exit,
-        },
-        plan,
-    )?;
+    let sites = IterationSites {
+        body_bb: blocks.body,
+        // The dedicated update block when the body needs one, else the body's
+        // own tail, which folds the increment in place.
+        continue_target: continue_target(&blocks),
+        exit_bb: blocks.exit,
+    };
+    lower_iteration(cg, sites, plan.body, plan.scope)?;
 
     let step = InductionStep {
         induction: i_value,
@@ -144,7 +141,7 @@ fn seed_preheader<'ctx, 'hir>(
 /// one and the body's tail when the increment folded into it.
 fn emit_increment<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    blocks: &RangeBlocks<'ctx>,
+    blocks: &LoopSkeleton<'ctx>,
     step: InductionStep<'ctx>,
 ) -> Result<(Value<'ctx>, Block<'ctx>), CodegenError> {
     match blocks.update {

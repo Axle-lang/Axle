@@ -3,8 +3,8 @@
 //! compare that decides whether the loop body runs this iteration. Called
 //! by [`super::for_of_range`]; emits IR only through the guarded builder.
 
-use axle_hir::HirExpr;
-use axle_hir_core::RangeSignedness;
+use axle_hir::{HirExpr, HirExprKind, HirForPattern, HirRangeBinary};
+use axle_hir_core::{HirTripCount, HirType, LocalId, RangeSignedness};
 
 use axle_codegen_llvm_kernel::compare::{IntCmp, OrderRel, Signedness};
 use axle_codegen_llvm_kernel::downcast;
@@ -20,22 +20,17 @@ use crate::{numeric, ProgramCodegen};
 /// induction local and the range. Sema routes only a `RangeBinary` here, so
 /// anything else is an internal error.
 pub(super) fn unpack_range_pattern<'a>(
-    pattern: &axle_hir::HirForPattern,
+    pattern: &HirForPattern,
     iterable: &'a HirExpr,
-) -> Result<(axle_hir_core::LocalId, &'a axle_hir::HirRangeBinary), CodegenError> {
-    use axle_hir::{HirExprKind, HirForPattern};
-
+) -> Result<(LocalId, &'a HirRangeBinary), CodegenError> {
     let local_id = match pattern {
         HirForPattern::Identifier(id) => *id,
         HirForPattern::Destructure(_) => {
             return Err(internal_err(msg::FOR_OF_RANGE_DESTRUCTURE_UNSUPPORTED));
         }
     };
-    let range = match &iterable.kind {
-        HirExprKind::RangeBinary(r) => r,
-        _ => {
-            return Err(internal_err(msg::FOR_OF_RANGE_NOT_RANGEBINARY));
-        }
+    let HirExprKind::RangeBinary(range) = &iterable.kind else {
+        return Err(internal_err(msg::FOR_OF_RANGE_NOT_RANGEBINARY));
     };
     Ok((local_id, range))
 }
@@ -45,7 +40,7 @@ pub(super) fn unpack_range_pattern<'a>(
 /// the LLVM predicate.
 pub(super) struct RangeCompare<'ctx, 'a> {
     pub(super) i_value: Value<'ctx>,
-    pub(super) elem_ty: &'a axle_hir_core::HirType,
+    pub(super) elem_ty: &'a HirType,
     pub(super) hi_expr: &'a HirExpr,
     pub(super) upper: UpperBound,
     pub(super) body_bb: Block<'ctx>,
@@ -55,7 +50,7 @@ pub(super) struct RangeCompare<'ctx, 'a> {
     pub(super) signedness: Signedness,
     /// The sema-stamped bound on the iteration count, read by the back-edge
     /// `!prof` weight instead of deriving a count from `hi_expr`.
-    pub(super) trip_count: axle_hir_core::HirTripCount,
+    pub(super) trip_count: HirTripCount,
 }
 
 impl RangeCompare<'_, '_> {

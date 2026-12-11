@@ -1,7 +1,6 @@
 //! The phases a `while` / `do-while` / `for` is emitted in.
 //!
-//! Split from [`super`], which holds the builder's surface and the shape
-//! enum: this is what that surface runs. Each phase answers one question —
+//! What [`super::builder::HirLoopBuilder`] runs. Each phase answers one question —
 //! which blocks exist, what the header tests, what an iteration owes at its
 //! end, and which branch LLVM should hang `!llvm.loop` off.
 //!
@@ -11,31 +10,18 @@
 
 use alloc::{arena_finalizer, arena_inline};
 
-use axle_hir::{HirBlock, HirExpr};
+use axle_hir::{HirBlock, HirExpr, HirLoopMeta};
 use axle_hir_core::HirTripCount;
 
 use axle_codegen_llvm_kernel::ir::{Block, Instruction};
 use axle_codegen_llvm_kernel::regions::{LoopSkeleton, LoopSkeletonLabels};
 
-use super::LoopShape;
+use super::shape::LoopShape;
 use crate::dispatch_stmt::lower_block;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
 use crate::optimization::metadata::branch_weights::{self, BranchProfile};
 use crate::{alloc, ProgramCodegen};
-
-/// The blocks a loop runs through.
-pub(super) struct LoopBlocks<'ctx> {
-    /// Holds the condition, which for a `do-while` is the *post*-body test so
-    /// the body can `continue` to it.
-    pub(super) header: Block<'ctx>,
-    /// One iteration's statements and the latch that ends it.
-    pub(super) body: Block<'ctx>,
-    /// A `for`'s dedicated update block, when it has an update expression.
-    pub(super) update: Option<Block<'ctx>>,
-    /// Where `break` branches and the builder lands once the loop is closed.
-    pub(super) exit: Block<'ctx>,
-}
 
 /// Whether a `for` header carries an update expression.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -44,61 +30,74 @@ pub(super) enum UpdateStep {
     Absent,
 }
 
-impl<'ctx> LoopBlocks<'ctx> {
-    /// Appends every block the shape needs before any is filled, through
-    /// [`LoopSkeleton`]: the branches cross, so the order they exist in is the
-    /// source's.
-    ///
-    /// `update` exists only for a `for` with an update expression.
-    ///
-    /// # Errors
-    /// [`CodegenError::Internal`] when the builder sits on a terminated block or
-    /// on no function, neither a shape a program can produce.
-    pub(super) fn open(
-        cg: &ProgramCodegen<'ctx, '_>,
-        shape: LoopShape,
-        update_step: UpdateStep,
-    ) -> Result<Self, CodegenError> {
-        let (header, body, exit) = shape.block_labels();
-        let has_update = matches!(shape, LoopShape::For) && update_step == UpdateStep::Present;
-        let skeleton = LoopSkeleton::open(
-            &cg.ir(),
-            LoopSkeletonLabels {
-                header,
-                body,
-                update: has_update.then_some(labels::LL_FOR_UPDATE),
-                exit,
-            },
-        )?;
-        Ok(Self {
-            header: skeleton.header,
-            body: skeleton.body,
-            update: skeleton.update,
-            exit: skeleton.exit,
-        })
-    }
+/// Appends every block the shape needs before any is filled, through
+/// [`LoopSkeleton`]: the branches cross, so the order they exist in is the
+/// source's.
+///
+/// The header holds the condition, which for a `do-while` is the *post*-body
+/// test so the body can `continue` to it. `update` exists only for a `for`
+/// with an update expression.
+///
+/// # Errors
+/// [`CodegenError::Internal`] when the builder sits on a terminated block or
+/// on no function, neither a shape a program can produce.
+pub(super) fn open_blocks<'ctx>(
+    cg: &ProgramCodegen<'ctx, '_>,
+    shape: LoopShape,
+    update_step: UpdateStep,
+) -> Result<LoopSkeleton<'ctx>, CodegenError> {
+    let (header, body, exit) = shape.block_labels();
+    let has_update = matches!(shape, LoopShape::For) && update_step == UpdateStep::Present;
+    let blocks = LoopSkeleton::open(
+        &cg.ir(),
+        LoopSkeletonLabels {
+            header,
+            body,
+            update: has_update.then_some(labels::LL_FOR_UPDATE),
+            exit,
+        },
+    )?;
+    Ok(blocks)
+}
 
-    /// Where a `continue` lands: a `for`'s update block when it has one, else
-    /// the header (a `do-while`'s post-body test).
-    fn continue_target(&self, shape: LoopShape) -> Block<'ctx> {
-        match shape {
-            LoopShape::While | LoopShape::DoWhile => self.header,
-            LoopShape::For => self.update.unwrap_or(self.header),
-        }
+/// Where a `continue` lands: a `for`'s update block when it has one, else the
+/// header (a `do-while`'s post-body test).
+fn continue_target<'ctx>(blocks: &LoopSkeleton<'ctx>, shape: LoopShape) -> Block<'ctx> {
+    match shape {
+        LoopShape::While | LoopShape::DoWhile => blocks.header,
+        LoopShape::For => blocks.update.unwrap_or(blocks.header),
     }
 }
 
 /// Whether each iteration brackets its own arena scope.
+///
+/// Both halves are read together from the stamped meta because the second is
+/// meaningless without the first: a body that is not per-iteration scoped
+/// rewinds with its function, which runs its own registered teardowns. Taking
+/// the meta, not two flags, stops a caller setting the rewind and forgetting
+/// the teardowns it owes, or swapping them.
+#[derive(Clone, Copy, Default)]
 pub(super) struct IterationScope {
-    pub(super) arena_per_iteration: bool,
-    pub(super) arena_finalizers_per_iteration: bool,
+    arena_per_iteration: bool,
+    arena_finalizers_per_iteration: bool,
+}
+
+impl IterationScope {
+    /// The scope sema stamped on a loop: `loop_arena_scope` stamps the flags
+    /// only once it has proved no arena value outlives the iteration.
+    pub(super) fn of(meta: &HirLoopMeta) -> Self {
+        Self {
+            arena_per_iteration: meta.arena_per_iteration,
+            arena_finalizers_per_iteration: meta.arena_finalizers_per_iteration,
+        }
+    }
 }
 
 /// What a loop header tests and where the test leads.
 pub(super) struct HeaderTest<'a, 'ctx> {
     pub(super) shape: LoopShape,
     pub(super) condition: Option<&'a HirExpr>,
-    pub(super) blocks: &'a LoopBlocks<'ctx>,
+    pub(super) blocks: &'a LoopSkeleton<'ctx>,
     pub(super) trip_count: HirTripCount,
 }
 
@@ -183,7 +182,7 @@ pub(super) fn lower_iteration<'ctx, 'hir>(
 /// One iteration of a loop: its shape, blocks, body and arena scope.
 pub(super) struct LoopIteration<'a, 'ctx> {
     pub(super) shape: LoopShape,
-    pub(super) blocks: &'a LoopBlocks<'ctx>,
+    pub(super) blocks: &'a LoopSkeleton<'ctx>,
     pub(super) body: &'a HirBlock,
     pub(super) scope: IterationScope,
 }
@@ -203,7 +202,7 @@ pub(super) fn emit_body_and_latch<'ctx, 'hir>(
         body,
         scope,
     } = iteration;
-    let continue_target = blocks.continue_target(shape);
+    let continue_target = continue_target(blocks, shape);
     let sites = IterationSites {
         body_bb: blocks.body,
         continue_target,
@@ -223,7 +222,7 @@ pub(super) fn emit_body_and_latch<'ctx, 'hir>(
 /// whenever the block exists.
 pub(super) fn emit_update_block<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    blocks: &LoopBlocks<'ctx>,
+    blocks: &LoopSkeleton<'ctx>,
     update: Option<&HirExpr>,
 ) -> Result<Option<Instruction<'ctx>>, CodegenError> {
     let Some(update_bb) = blocks.update else {

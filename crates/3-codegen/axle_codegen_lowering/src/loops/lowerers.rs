@@ -5,10 +5,13 @@
 //! Entry: the statement dispatcher's loop arms. Exit: the loop is emitted and
 //! the builder sits on the exit block.
 
-use axle_hir_core::LoopUnrollDirective;
+use axle_common::VectorizeHint;
+use axle_hir::{HirDoWhileStmt, HirForLoopStmt, HirForOfStmt, HirWhileStmt};
+use axle_hir_core::{HirType, LoopUnrollDirective};
 
 use super::builder::HirLoopBuilder;
-use super::range;
+use super::emit::IterationScope;
+use super::range::{self, RangeLoopPlan};
 use super::shape::LoopShape;
 use crate::error::{self, msg, CodegenError};
 use crate::ProgramCodegen;
@@ -16,7 +19,7 @@ use crate::ProgramCodegen;
 /// Lowers `while (cond) { body }`.
 pub(crate) fn lower_while<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    w: &axle_hir::HirWhileStmt,
+    w: &HirWhileStmt,
 ) -> Result<(), CodegenError> {
     let hint = vectorize_hint_from_directive(w.meta.unroll_directive);
     HirLoopBuilder::new(cg, LoopShape::While)
@@ -31,7 +34,7 @@ pub(crate) fn lower_while<'ctx, 'hir>(
 /// Lowers `do { body } while (cond)`.
 pub(crate) fn lower_do_while<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    dw: &axle_hir::HirDoWhileStmt,
+    dw: &HirDoWhileStmt,
 ) -> Result<(), CodegenError> {
     let hint = vectorize_hint_from_directive(dw.meta.unroll_directive);
     HirLoopBuilder::new(cg, LoopShape::DoWhile)
@@ -46,10 +49,8 @@ pub(crate) fn lower_do_while<'ctx, 'hir>(
 /// [`HirLoopBuilder::with_vectorize_hint`] takes. `NoVectorize` maps to
 /// `Disable`, so a shape proven counter-productive is not auto-vectorised.
 pub(crate) fn vectorize_hint_from_directive(
-    directive: axle_hir_core::LoopUnrollDirective,
-) -> Option<axle_common::VectorizeHint> {
-    use axle_common::VectorizeHint;
-
+    directive: LoopUnrollDirective,
+) -> Option<VectorizeHint> {
     match directive {
         LoopUnrollDirective::Inherit => None,
         LoopUnrollDirective::Source(h) => Some(h),
@@ -62,7 +63,7 @@ pub(crate) fn vectorize_hint_from_directive(
 /// Lowers `for (init; cond; update) { body }`; each part is optional.
 pub(crate) fn lower_for_loop<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    fl: &axle_hir::HirForLoopStmt,
+    fl: &HirForLoopStmt,
 ) -> Result<(), CodegenError> {
     let hint = vectorize_hint_from_directive(fl.meta.unroll_directive);
     let mut b = HirLoopBuilder::new(cg, LoopShape::For)
@@ -93,10 +94,8 @@ pub(crate) fn lower_for_loop<'ctx, 'hir>(
 /// answer with a typed internal error.
 pub(crate) fn lower_for_of<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    fo: &axle_hir::HirForOfStmt,
+    fo: &HirForOfStmt,
 ) -> Result<(), CodegenError> {
-    use axle_hir_core::HirType;
-
     match &fo.iterable.ty {
         HirType::Range(elem_ty) => {
             // Sema already combined the source `@vectorize` hint with its
@@ -104,15 +103,14 @@ pub(crate) fn lower_for_of<'ctx, 'hir>(
             let effective_hint = vectorize_hint_from_directive(fo.meta.unroll_directive);
             range::for_of_range(
                 cg,
-                &range::RangeLoopPlan {
+                &RangeLoopPlan {
                     pattern: &fo.pattern,
                     iterable: &fo.iterable,
                     elem_ty,
                     body: &fo.body,
                     vectorize_hint: effective_hint,
                     body_has_outer_continue: fo.has_outer_continue,
-                    arena_per_iteration: fo.meta.arena_per_iteration,
-                    arena_finalizers_per_iteration: fo.meta.arena_finalizers_per_iteration,
+                    scope: IterationScope::of(&fo.meta),
                     bounds_prechecks: &fo.bounds_prechecks,
                     trip_count: fo.meta.trip_count,
                     inclusive_step: fo.meta.inclusive_step,
