@@ -102,6 +102,53 @@
 | `§8` | SIMD — follow-ups | — | SIMD |
 | `§847` | A string keeps an unknown escape as is, and `${` cannot be written literally | 🟢 | Language surface — types, syntax, ergonomics |
 | `§852` | Assigning a non-null value does not make the variable non-null (`n = 7;`, `n ??= 7;`) | 🟢 | Language surface — types, syntax, ergonomics |
+| `§472` | The findings of review RFC-AXLE-2026-11 (the language surface) | — | Language surface — types, syntax, ergonomics |
+| `§548` | No floating ↔ integer scalar reinterpretation (`f32` ↔ `u32`) | — | SIMD |
+| `§549` | Manual SIMD: floating lanes have neither square root nor indexed read | — | SIMD |
+| `§873` | LICM: `contains_refused_trap` keeps a `_ => {}` on `HirExprKind` | — | SIMD |
+| `§874` | Two doors build a `CheckedIntNarrowing` | — | SIMD |
+| `§875` | Methods on the value read in `hir_analyses/bounds/range` | — | SIMD |
+| `§876` | `HirType::Bounded { .. }` arms added by hand | — | SIMD |
+| `§907` | Primary constructor in the class header (`class Point(pub x : i32)`) | 🟡 | Open items consolidated from the audits |
+| `§909` | Read-only handle: `Shared<readonly T>` (write through a shared handle is unchecked) | 🟡 | Open items consolidated from the audits |
+| `§911` | One copy verb `copy x` for every copyable type (class, array, `Shared`, `string`) | 🟢 | Open items consolidated from the audits |
+| `§912` | Rounding family: one name per op (`round`, `floor`, `ceil`, `trunc`) instead of `floorToInt` / `ceilToInt` / `truncToInt` | 🟢 | Open items consolidated from the audits |
+| `§913` | `const` as a local binding (`const x : T = v;` inside a body is refused) | 🟢 | Open items consolidated from the audits |
+| `§914` | Parser scoria: nested type declarations (E0705), or-pattern bindings (E0001), `>>>=` lexed | 🟢 | Open items consolidated from the audits |
+| `§948` | Field and class annotations are parsed and dropped: no ORM, no reflection by annotation | 🟡 | Open items consolidated from the audits |
+| `§970` | The concurrency join and channel surface is not built: `TaskGroup`, `Task` combinators, generic `Chan<T>` with sender counting | 🟠 | Open items consolidated from the audits |
+| `§971` | No supervisor for a blocking FFI call, no FFI stack switch, no user-level cancellation | 🟠 | Open items consolidated from the audits |
+| `§972` | `synchronized (a, b)` is refused; the shipped `Thread` lacks the spec's surface (priority, pin, name) | 🟡 | Open items consolidated from the audits |
+| `§980` | Inline LLVM IR block `llvm<T>(…) { … }` inside `unsafe` | 🟠 | Open items consolidated from the audits |
+| `§984` | `T[]` aliases on assignment while `T[N]` copies: one rule, or a documented split | 🟡 | Open items consolidated from the audits |
+| `§991` | `use` gives a module and a symbol the same syntax; the reader needs the module list to tell them apart | 🟡 | Open items consolidated from the audits |
+| `§992` | `Console::println` duplicates the prelude `println` | 🟢 | Open items consolidated from the audits |
+| `§993` | Annotation pages do not say what happens when the annotation is left out | 🟢 | Open items consolidated from the audits |
+| `§994` | `s.length` counts code points and `s.byteLength` counts bytes: the short word is the surprising one | 🟢 | Open items consolidated from the audits |
+| `§995` | File-level `const` is a synonym of `let` at the same level: remove `const` | 🟢 | Open items consolidated from the audits |
+| `§996` | `Random`, `Async`, `Float`, `Char`, `Console` are namespaces dressed as classes | 🟡 | Open items consolidated from the audits |
+| `§997` | `i64` has no octal rendering, while `i32` has `toHex`, `toBin` and `toOct` | 🟢 | Open items consolidated from the audits |
+| `§998` | Collections name the same act differently: `length` property against `size()` method, and `dispose()` meaning a logical clear | 🟡 | Open items consolidated from the audits |
+| `§999` | `ArrayList`, `HashMap`, `HashSet` and `Path` need an import in every file, while `Future` is in the prelude | 🟢 | Open items consolidated from the audits |
+| `§1000` | Declarative refinement contracts (`@requires`, `@ensures`, `@non_null_when`) checked by the flow engine | 🟠 | Open items consolidated from the audits |
+| `§1002` | Type aliases are not transparent: `type UserId = i64;` builds a one-field struct | 🟡 | Open items consolidated from the audits |
+| `§1003` | `@derive` is refused on a `struct`, so value types such as `Vec3`, `Mat4` and `Rect` get no derived `equals` | 🟡 | Open items consolidated from the audits |
+| `§1004` | Failure channels and mutation return conventions are not one rule: an index fails four ways, and containers return four kinds of result | 🟡 | Open items consolidated from the audits |
+| `§1005` | Several grammars say the same thing differently | 🟢 | Open items consolidated from the audits |
+| `§1006` | A `use` is valid only while the last segment of its path is unique in the whole library | 🟡 | Open items consolidated from the audits |
+| `§1007` | `mut` on several parameters does not promise exclusive writes, while the name reads as Rust's `&mut` | 🟡 | Open items consolidated from the audits |
+| `§1008` | `join()` on a valid thread handle raises a checked exception on the happy path | 🟡 | Open items consolidated from the audits |
+| `§1009` | `E0001` is used for eight unrelated diagnostics, so no editor or team can cite one | 🟡 | Open items consolidated from the audits |
+| `§1010` | Writing to the console has four entry points for one verb, with no rule for choosing | 🟢 | Open items consolidated from the audits |
+| `§1014` | `synchronized` on a `Shared<T>` locks the object's identity, not the type | 🟢 | Open items consolidated from the audits |
+| `§1039` | No widening multiply (`mulhi`, a 128-bit product) in the language | 🟡 | Open items consolidated from the audits |
+| `§1040` | No primitive that builds a string in place | 🟡 | Open items consolidated from the audits |
+| `§1041` | `extern "C"` cannot import a C-variadic function | 🟡 | Open items consolidated from the audits |
+| `§1042` | No `u16` buffer view for UTF-16 paths | 🟡 | Open items consolidated from the audits |
+| `§1043` | A function cannot be compiled for a chosen CPU feature set | 🟡 | Open items consolidated from the audits |
+| `§1066` | No `i32` bit-reverse or rotate builtin, no float to integer bit cast, no string to pointer decay | 🟡 | Open items consolidated from the audits |
+| `§1067` | A generic `T` cannot require `Hashable`, so `hash_key` cannot be written for `i32` and `i64` in Axle | 🟢 | Open items consolidated from the audits |
+| `§1068` | The runtime cannot call Axle code, so its pure logic stays Rust | 🟡 | Open items consolidated from the audits |
 
 ---
 

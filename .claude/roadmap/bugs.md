@@ -69,6 +69,43 @@ An entry stays open as long as the blocker described below is not lifted
 | `§1082` | The HTTP client has no default timeout, and a timeout bounds each read, not the exchange | 🟢 | stdlib · security review |
 | `§1085` | A completed IO future that is cancelled never releases its result | 🟡 | concurrency · security review |
 | `§1087` | The offload pool queue is unbounded and cancelling a future leaves its job queued | 🟢 | concurrency · security review |
+| `§466` | A pool of reused cells leaks its moved cells: re-laying a grid grows without end | 🟡 | Leaks and memory releases |
+| `§515` | A value type cannot be shared: `share a` on a struct is the intended door, and it is refused | — | Evidence and context |
+| `§772` | An accessor that returns a field of its receiver leaks the receiver at `-O 0` | 🟢 | Evidence and context |
+| `§775` | Four silent or unproven refusals in `drop_insertion`: leak or unproven read | 🟢 | Evidence and context |
+| `§824` | Leaks probed by the re-read of `main..fix/ledger-sweep` | 🟡 | Evidence and context |
+| `§829` | Suspicions from the second re-read of the branch, to probe | 🟡 | Evidence and context |
+| `§915` | A `share` under a condition, or a `drop` nested in a `defer` of a reassigned name, leaks on the path that skips it | 🟡 | Open items consolidated from the audits |
+| `§916` | An element passed to an `async fn` is judged by the sync argument rule, which ends at the call and not at the `await` | 🟡 | Open items consolidated from the audits |
+| `§917` | A whole-field copy held in a local stays disqualified only if the holder's release is counted as a store of the field | 🟠 | Open items consolidated from the audits |
+| `§918` | A copy inside a carried generic body may not be counted as a holder by the field plan | 🟢 | Open items consolidated from the audits |
+| `§944` | A parameter array aliased by a non-`own` local: no evidence yet whether it is rejected | 🟡 | Open items consolidated from the audits |
+| `§964` | `fuzz_sema` reproducer for a duplicate `HirNodeId` (I-SEMA-5) is not minted | 🟠 | Open items consolidated from the audits |
+| `§981` | A `class` override is silently bypassed when the receiver is statically typed as the base | 🟡 | Open items consolidated from the audits |
+| `§982` | A class store into a nullable field leaves the source readable, a store into a non-null field moves it | 🟡 | Open items consolidated from the audits |
+| `§986` | A mutable global imported from a dependency is not refused as a constant | 🟡 | Open items consolidated from the audits |
+| `§987` | A user function that wraps `panicMsg` is not known never to return | 🟡 | Open items consolidated from the audits |
+| `§1011` | `preserves_caller_locals` keeps the codegen caches across a scalar-argument call without proving that no global reaches a caller local | 🟠 | Open items consolidated from the audits |
+| `§1013` | The out-of-memory policy differs by tier | 🟡 | Open items consolidated from the audits |
+| `§1029` | A `Matcher` keeps only the id of its `Pattern`, so a released pattern leaves it a dangling handle | 🟠 | Found while writing the calx library (2026-12-05, Axle 0.24.0) |
+| `§1030` | `handles::with` and `with_mut` are safe functions that dereference an arbitrary `i64` | 🟡 | Found while writing the calx library (2026-12-05, Axle 0.24.0) |
+| `§1031` | The `HashMap` key is drawn from the same generator user code can read and reseed | 🟠 | Found while writing the calx library (2026-12-05, Axle 0.24.0) |
+| `§1032` | `Pattern.matches` recompiles the pattern on every call and reads a compile error as `false`; `split` joins by newline | 🟡 | Found while writing the calx library (2026-12-05, Axle 0.24.0) |
+| `§1046` | `padStart` / `padEnd` accept a pad target no ceiling refuses | 🟢 | Found while writing the calx library (2026-12-05, Axle 0.24.0) |
+| `§1047` | A string above the payload bound is reported as out of memory | 🟢 | Found while writing the calx library (2026-12-05, Axle 0.24.0) |
+| `§1048` | `Socket.readAsync(0)` is read as one byte where the stream read refuses it | 🟢 | Found while writing the calx library (2026-12-05, Axle 0.24.0) |
+| `§1049` | `System.getProperty` cannot tell an unset key from an empty value | 🟢 | Found while writing the calx library (2026-12-05, Axle 0.24.0) |
+| `§1050` | Every `Random` instance is the one process-wide stream, and `seed` reseeds them all | 🟡 | Found while writing the calx library (2026-12-05, Axle 0.24.0) |
+| `§1051` | `stringFromBytesRaw` hands an interior NUL to `AxleString::build`, whose contract says NUL-free | 🟢 | Found while writing the calx library (2026-12-05, Axle 0.24.0) |
+| `§1055` | The runtime's panic containment does not run in the shipped archives | 🟠 | Found while writing the calx library (2026-12-05, Axle 0.24.0) |
+| `§1056` | Runtime doors that hide a refusal or trust a pointer | 🟡 | Found while writing the calx library (2026-12-05, Axle 0.24.0) |
+| `§1057` | The stats shims count before the allocation succeeds, and the profile hooks are unproven under the tracker | 🟡 | Found while writing the calx library (2026-12-05, Axle 0.24.0) |
+| `§1058` | `axle_tls` and the reactor: deadlines and re-arms that do not do what the surface says | 🟡 | Found while writing the calx library (2026-12-05, Axle 0.24.0) |
+| `§1059` | `std::io`: a NUL cuts a written line, a read error reads as end of input, a pipe has no size | 🟡 | Found while writing the calx library (2026-12-05, Axle 0.24.0) |
+| `§1060` | `std::text`: quoting, JSON numbers, version, offsets and base64 strictness answer against their docs | 🟡 | Found while writing the calx library (2026-12-05, Axle 0.24.0) |
+| `§1061` | `std::sys`: a long argument reads as empty, a long path reads as empty, `Process` loses its child | 🟡 | Found while writing the calx library (2026-12-05, Axle 0.24.0) |
+| `§1062` | `std::time` and `std::net`: a recursion on `i64::MIN`, probes that multiply a deadline, closes that declare what they never raise | 🟡 | Found while writing the calx library (2026-12-05, Axle 0.24.0) |
+| `§1063` | The stdlib build script checks less than it claims, and folds an enum discriminant with a wrapping shift | 🟡 | Found while writing the calx library (2026-12-05, Axle 0.24.0) |
 
 ## Leaks and memory releases
 

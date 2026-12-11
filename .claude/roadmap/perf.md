@@ -98,6 +98,42 @@ size and build time. Each entry carries a **Cost** (🔴 hot path, 🟡 occasion
 | 208 | The injector looks for the oldest task of a carrier by scanning | 🟡 | concurrency |
 | 95 | No measure of heap drift over time | 🟢 | measurement |
 | 6.9 | Floor of a binary: what remains after weaning off `std` | 🟡 | runtime + link |
+| 470 | An access `get(i) ?? d` on a collection keeps its bound since `size()` is `i64` | 🟡 | Values and bounds |
+| 646 | About ten checks each walk the whole program on their own | 🟢 | Compile time on the sema side |
+| 647 | Three walks written by hand next to a shared gate | 🟢 | Compile time on the sema side |
+| 368 | A trait applied or generic keeps its `switch` per site | 🟡 | Memory, measurement and binary |
+| 561 | An AST `Statement` weighs 384 bytes and an `ExpressionKind` 112: every node pays for its largest variant | 🟡 | Memory footprint of the compiler |
+| 562 | Each codegen unit adds about thirty MB to the peak of a build | 🟡 | Memory footprint of the compiler |
+| 884 | The ICF section partitioning is gated on Linux, while the `--icf` flag is passed on every non-macOS ELF | 🟢 | Open items consolidated from the audits |
+| 885 | Read-only constants are not partitioned, so dead stdlib constants survive `--gc-sections` | 🟡 | Open items consolidated from the audits |
+| 886 | `main` keeps default visibility, so it is exported in `.dynsym` | 🟢 | Open items consolidated from the audits |
+| 887 | The Rust staticlibs rely on rustc's default function and data sections | 🟢 | Open items consolidated from the audits |
+| 888 | No observability for what `--gc-sections` removes | 🟢 | Open items consolidated from the audits |
+| 891 | A `match` arm carries no branch weight, so its cold arms are laid out as likely | 🟡 | Open items consolidated from the audits |
+| 892 | The refcount null-skip branch is not weighted | 🟢 | Open items consolidated from the audits |
+| 893 | The `switch` of the enum drop and of the trait dispatch carries no weight (deferred) | 🟢 | Open items consolidated from the audits |
+| 894 | A `tail` call is not a guarantee: mutual tail recursion grows the stack on every backend level | 🟠 | Open items consolidated from the audits |
+| 895 | Indirect calls in tail position are never marked `tail` | 🟢 | Open items consolidated from the audits |
+| 930 | Inline: a purity gate on the arguments of a substituted call | 🟡 | Open items consolidated from the audits |
+| 931 | Auto-vectorisation: strided and gather accesses need a gather vector op | 🟠 | Open items consolidated from the audits |
+| 932 | Auto-vectorisation: widening lane-wise conversions need a conversion vector op | 🟠 | Open items consolidated from the audits |
+| 933 | Array fill: the `ArrayFill` statement has no `lower_mode`, so every fill lowers the same way | 🟢 | Open items consolidated from the audits |
+| 934 | Array copy: a parameter-to-parameter copy is never `memcpy`, because the alias map does not read the `noalias` fact | 🟡 | Open items consolidated from the audits |
+| 935 | Allocation tiers: an arena allocation whose container is stack-promotable never reaches the stack | 🟠 | Open items consolidated from the audits |
+| 936 | Allocation tiers: `ArrayRepeat` with a non-byte-replicable fill cannot take the stack path | 🟡 | Open items consolidated from the audits |
+| 937 | Allocation tiers: the arena pass skips lambda bodies because their capture set is opaque | 🟡 | Open items consolidated from the audits |
+| 938 | Trait dispatch: a `switch` over the receiver's type tag where a per-trait vtable array would do | 🟢 | Open items consolidated from the audits |
+| 939 | For-of over a nullable range is rejected by a shape test that peels nothing | 🟢 | Open items consolidated from the audits |
+| 940 | Array element storage: a debug-only guard that the storage type agrees with the HIR mapping | 🟢 | Open items consolidated from the audits |
+| 953 | Arena chunks have a fixed 64 KiB size: a scope above it makes a cascade of chunk allocations | 🟡 | Open items consolidated from the audits |
+| 954 | The arena freelist keeps at most 8 chunks: a loop over a larger scope re-allocates the excess every iteration | 🟢 | Open items consolidated from the audits |
+| 956 | `synchronized` re-entrance pays the registry round trip; the lock word should live in the object | 🟡 | Open items consolidated from the audits |
+| 957 | `StringBuilder`: a float and a boolean go through throw-away strings, and there is no capacity constructor | 🟡 | Open items consolidated from the audits |
+| 958 | The map's growth check runs before the key probe, so an overwrite at the load threshold grows the table for nothing | 🟡 | Open items consolidated from the audits |
+| 959 | A new `HashMap` allocates three arrays at construction, even when it stays empty | 🟢 | Open items consolidated from the audits |
+| 960 | The SIMD probe loop is copied in seven methods of the map; a shared helper is blocked by a memory-ownership rule | 🟢 | Open items consolidated from the audits |
+| 973 | Design targets without a measurement: per-task memory ceiling, carrier local queues | 🟢 | Open items consolidated from the audits |
+| 985 | A read-only struct parameter is passed by value, with no inferred address-passing | 🟡 | Open items consolidated from the audits |
 
 ---
 
