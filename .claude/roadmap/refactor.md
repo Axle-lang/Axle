@@ -58,7 +58,7 @@ each split changes the `use` paths of the users of `std/io` and `std/concurrent`
 #### 10.2 Folder re-clustering proposed
 
 Open remainder: `axle_codegen_lowering/src/ctx/` holds `cleanup/` (the `Cleanup`
-dispatcher and the shared order of the clean-exit and unwinding chains) and `cleanup_chain.rs` (332 lines, the
+dispatcher and the shared order of the clean-exit and unwinding chains) and `cleanup_chain.rs` (273 lines, the
 flush methods on `ProgramCodegen`). These are a **mechanism**, not a carrier: their
 natural family is `exit/`, where the body-exit chain already lives. What holds them
 back is scope: their readers are `stmt/synchronized.rs` and
@@ -78,7 +78,7 @@ readers `crates/3-codegen/axle_codegen_lowering/src/stmt/synchronized.rs`,
 
 #### 10.4 Visibility refactor
 
-**Where**: `crates/3-codegen/axle_codegen_lowering/src/ctx/program_codegen.rs:200`
+**Where**: `crates/3-codegen/axle_codegen_lowering/src/ctx/program_codegen.rs:50`
 (`ProgramCodegen::state`, `pub(crate)`) ; `crates/3-codegen/axle_codegen_lowering/src/ctx/emit_state.rs`
 (`EmitState` fields `pub(crate)`, around line 427).
 **Docs**: `docs/internal/codegen/` (carriers `ProgramCodegen` / `EmitState`).
@@ -112,7 +112,7 @@ Mechanical opportunities; each is a single-PR refactor that
 removes duplication across passes.
 
 - **Walk + try-rewrite glue of sema's rewriters.** The macro
-  `bottom_up_rewriter!` does not exist; the duplication, for its part, remains: 55 files of
+  `bottom_up_rewriter!` does not exist; the duplication, for its part, remains: 66 files of
   `crates/2-sema` call `walk_hir_expr_mut` (repro:
   `git grep -l walk_hir_expr_mut -- crates/2-sema | wc -l`). `BlockReacher` already exists
   in `crates/0-base/axle_hir/src/visitor/rewrite.rs`. A single helper
@@ -321,7 +321,7 @@ stamp sema does not yet emit — both cross-crate, not codegen-local:
   `tests/passes.rs` cases already carry, and whitelisting this one
   legitimate variant-unpacker, is the tooling-side companion.
 - **A residual `TypeParam` reaches codegen as a mute `i8`.**
-  `axle_codegen_lowering/src/types/table.rs:234` maps `HirType::TypeParam(_)` to
+  `axle_codegen_lowering/src/types/table.rs:215` maps `HirType::TypeParam(_)` to
   `IntBits::B8`, where the sibling `Error` arm one line below returns
   `internal_err`. The comment justifies it ("a generic *template* body…
   emitted into the bitcode and never called"), but nothing gates the
@@ -332,14 +332,14 @@ stamp sema does not yet emit — both cross-crate, not codegen-local:
   derived `Debug` happens to be) is the adjacent half, already recorded in
   `§0.05` as disproportionate to make structural.
 - **`HirCallTarget::TraitMethod` carries a bare `u32`.**
-  `crates/0-base/axle_hir/src/expr/calls/call_target.rs:36` — `method_index: u32` indexes
+  `crates/0-base/axle_hir/src/expr/calls/call_target.rs:45` — `method_index: u32` indexes
   `HirTypeDef::Trait.methods`. CONV-016 wants a newtype; no neighbour can
   be swapped for it today, so this is low value, but a second bare index of
   the same shape would be silently interchangeable. Fold into whoever
   touches the dispatch target next.
 
 **Where**: `crates/3-codegen/axle_codegen_lowering/src/alloc/refcount/inc.rs` and `dec.rs`
-(`if let HirExprKind::Param(pid) = &inner.kind`) ; `crates/3-codegen/axle_codegen_lowering/src/types/table.rs:234` ;
+(`if let HirExprKind::Param(pid) = &inner.kind`) ; `crates/3-codegen/axle_codegen_lowering/src/types/table.rs:215` ;
 `crates/0-base/axle_hir/src/expr/calls/call_target.rs:36` ; lint `crates/7-dev/axle_internal_lint/src/passes/kind_match_outside_dispatcher.rs`
 (visits only the `match` arms and `matches!`).
 **Docs**: `docs/internal/codegen/` (refcount, type mapping) ; `docs/internal/codegen/` `type-mapping.md` > **To reconfirm:** exact path.
@@ -490,7 +490,7 @@ fact not a field on the node? The answer is sometimes good (codegen needs a
 lookup at the scale of the program, `call_site_unwind_cleanups`),
 sometimes not. The ten are not handled together.
 
-**Where**: `crates/0-base/axle_hir/src/program/mod.rs` (struct `HirProgram`, l.64) ;
+**Where**: `crates/0-base/axle_hir/src/program/hir_program.rs` (struct `HirProgram`, l.44) ;
 `crates/0-base/axle_hir/src/program/table_fingerprint.rs` (`hash_side_tables` enumerates the fields) ;
 `crates/0-base/axle_hir/src/build/id_refresh.rs` (`NodeIdRemap`, bridge).
 **Docs**: `docs/internal/overview/` > **To reconfirm:** exact page (`axle_hir` verdict).
@@ -878,12 +878,12 @@ modules (`crates/5-stdlib/axle_stdlib/build_modules/wait_export.rs`,
 `build.rs`. Both give the same answer as long as no body of `runtime/lang` reaches
 a native that parks, but the rule lives in two places. The per-trait dispatch rows are
 re-keyed: `build_by_trait` in sema
-(`crates/2-sema/axle_sema_passes/src/hir_analyses/dispatch/trait_dispatch_rows.rs`, consumed
-by `async_check` and `may_throw`) and `rows_by_trait` in `wait_export.rs`. The engine
+(`crates/2-sema/axle_sema_facts/src/call/resolution/trait_rows.rs`, reached through
+`TraitRows::of`) and `rows_by_trait` in `wait_export.rs`. The engine
 exists (`derive_with_known_parks`); it is not exposed at the build output.
 
 **Where** : `crates/5-stdlib/axle_stdlib/build_modules/wait_export.rs`,
-`crates/2-sema/axle_sema_passes/src/hir_analyses/dispatch/trait_dispatch_rows.rs`.
+`crates/2-sema/axle_sema_facts/src/call/resolution/trait_rows.rs`.
 
 **Docs** : `crates/0-base/axle_hir_exports/METADATA_VERSIONS.md` (entry 63, field `wait`).
 
@@ -937,16 +937,15 @@ table names `cpu_count` as a priming site.
 ## §191 — Runtime symbol names written out in invariant messages 🟢
 
 Four codegen sites still write the symbol name in the message of their `expect_*`:
-`crates/3-codegen/axle_codegen_lowering/src/alloc/arena_finalizer.rs:76`
-("axle_arena_finalizers_len answers an i64 count"), `alloc/transitions.rs:72` and
-`mem/new_array.rs:342` ("axle_shared_alloc returns a pointer"),
-`ops/magic_div.rs:162` (`axle_sdiv_magic`, a struct return). The symbol comes from
+`crates/3-codegen/axle_codegen_lowering/src/alloc/arena_finalizer.rs:65`
+("axle_arena_finalizers_len answers an i64 count"), `alloc/transitions.rs:59` and
+`mem/new_array.rs:331` ("axle_shared_alloc returns a pointer"),
+`ops/magic_div.rs:184` (`axle_sdiv_magic`, a struct return). The symbol comes from
 `axle_common::abi`, the message copies it: a rename leaves a message that lies.
 
-Done: the module `axle_codegen_lowering/src/runtime/returned.rs` exists (`of_call` / `narrow`,
-which take the `symbol::*` constant and refuse through `msg::runtime_return_wrong_kind`),
-and the prefetch message no longer names the symbol (`PREFETCH_HOST_QUERY_NO_VALUE`).
-The four `expect` calls close by going through `returned`; `magic_div` additionally
+The door exists: `axle_codegen_lowering/src/runtime/returned.rs` (`of_call` / `narrow`,
+which take the `symbol::*` constant and refuse through `msg::runtime_return_wrong_kind`).
+The four sites do not go through it. Routing them closes the entry; `magic_div` additionally
 requires a `Struct` kind in `RuntimeReturn`.
 
 **Where** : the four sites above, `crates/3-codegen/axle_codegen_lowering/src/runtime/returned.rs`,
@@ -1230,7 +1229,8 @@ walks to render the same verdict.
 
 Verified state: the question "is this class covered?" already exists as one function in
 `axle_hir` (`caught_here`, `crates/0-base/axle_hir/src/query/classes/exception_coverage.rs`,
-l. 73), but the three walks keep their own stack and do not call it.
+l. 77). `EdgeScan` calls it (`axle_sema_facts/src/call/graph/from_hir.rs`); the two other
+walks keep their own stack and do not.
 
 **Where** : `crates/2-sema/axle_sema_passes/src/hir_checks/exceptions/exception_check.rs`
 (`visit_try_catch`, frame stack), `crates/2-sema/axle_sema_facts/src/call/graph/from_hir.rs`
@@ -1256,7 +1256,7 @@ prevention.
 
 Sema no longer builds `HirCallTarget::Constructor` (construction goes through an allocation
 with the resolved `FunctionId` stamped), but the variant and its paths
-(`ctor_fid_by_class`, `resolve_ctor_fid`, `CtorIndex::edge`) remain, and they resolve
+(`ctor_fid_by_class`, `CtorIndex::edge`) remain, and they resolve
 **by name** — hence only the first constructor, which is wrong for a class that declares
 several. `address_taken` and `thread_locality` now read the node's constructor;
 `inherited_ctors` of `call_effects` searches by walking up the
@@ -1266,14 +1266,13 @@ overloaded.
 **Guard** : removing the variant breaks the compilation of every consumer.
 
 **Where** : `crates/0-base/axle_hir/src/expr/calls/call_target.rs` (the variant),
-`crates/0-base/axle_hir/src/program/query/calls/call_resolve.rs` (`resolve_ctor_fid` l. 42,
-`ctor_fid_by_class` l. 64), `crates/2-sema/axle_sema_passes/src/hir_analyses/effects/call_effects.rs`
+`crates/0-base/axle_hir/src/program/query/calls/call_resolve.rs` (`ctor_fid_by_class` l. 160), `crates/2-sema/axle_sema_passes/src/hir_analyses/effects/call_effects.rs`
 (`inherited_ctors` l. 120).
 
 **Docs** : `docs/internal/sema/` (the shape of calls, `lowering/` pages).
 
 **Proposal** : remove the variant `HirCallTarget::Constructor` and its paths
-(`ctor_fid_by_class`, `resolve_ctor_fid`, `CtorIndex::edge`), or make a class
+(`ctor_fid_by_class`, `CtorIndex::edge`), or make a class
 that declares several constructors be refused for as long as resolution by name remains.
 
 **Proof** : the removal breaks the compilation of every consumer; the sample of a
@@ -2503,7 +2502,7 @@ Found on re-reading the branch, without changing anything.
 | the span inherited from a synthesised node, still written by hand in `async_lowering/mod.rs` (`synth`) and `monotonic_break/rewrite.rs` (`build_break_check`) | `Span::inherited_from`, already used by the other passes |
 | "this expression mentions the local" in six visitors, which do not all count captures and write targets | `array_idioms/mod.rs` (`references_local`), `upsert_idiom/recognise.rs` (`mentions_local`), `fault_lower/recognise.rs` (`mentions_local`), `drop_insertion/walk/first_store.rs` (`mentions_local`), `auto_vectorize/reduce.rs` (`expr_reads_local`), `unzeroed_alloc/local_uses.rs` | choose one contract, then a single door; `HirExpr::local_reads` and `HirExpr::binding_writes` already exist |
 | `unzeroed_alloc/local_uses.rs` asks two questions without naming them: `LocalUseFinder` (`expr_references_local`, `stmt_references_local`) counts a write target as a mention, `BindingMutationFinder` (`stmts_mutate_binding`, `expr_mutates_binding`, `block_mutates_binding`) reads the writes rooted in the binding (field, element) | `crates/2-sema/axle_sema_passes/src/hir_passes/memory/unzeroed_alloc/local_uses.rs` | two named doors in `axle_hir` (a mention that includes the targets, a rooted write), then migrate |
-| four queries that are not call resolution | `axle_hir/src/program/query/call_resolve.rs`: `value_type_trait_closure`, `ctor_fid_by_class`, `fn_id_by_name`, `resolve_value_method_fid` | file them with `implemented_trait_closure` and the class queries |
+| four queries that are not call resolution | `axle_hir/src/program/query/calls/call_resolve.rs`: `value_type_trait_closure`, `ctor_fid_by_class`, `fn_id_by_name`, `resolve_value_method_fid` | file them with `implemented_trait_closure` and the class queries |
 | names | `is_inert_value_ty` and `is_inert_value_type` (one letter apart), `VectorElem::is_signed` (true for a float), `VectorShape::new` (positional constructor) | to rename; a literal for `VectorShape` |
 | the literal `HirExpr::new(HirNodeId::new(0), Span::dummy(), ty, kind)` repeated in the tests | `axle_hir/src/expr/predicates.rs` | the `expr_of` helper that the tests of `call_target.rs` already have |
 
@@ -2751,7 +2750,7 @@ the width.
 
 ### §820 — `ExitFrames` keeps three parallel stacks that nothing ties together 🟡
 
-`axle_sema_kernel/src/ownership/exits/frames.rs` keeps `loops: Vec<usize>`,
+`axle_sema_ownership/src/exits/frames.rs` keeps `loops: Vec<usize>`,
 `handlers: Vec<Handler<H>>` and `regions: Vec<Region>`, pushed and popped together by
 `enter_loop`, `enter_handler`, `leave_loop`, `leave_handler` (`exits/leave.rs`). A call that forgets
 one of them puts them out of step without anything saying so. A single stack of `(Region, floor)`,
@@ -2759,7 +2758,7 @@ from which the other two are derived, makes the disagreement impossible.
 
 **Repro** : no symptom; one nesting structure written three times.
 
-**Where** : `crates/2-sema/axle_sema_kernel/src/ownership/exits/frames.rs`, `exits/leave.rs`.
+**Where** : `crates/2-sema/axle_sema_ownership/src/exits/frames.rs`, `exits/leave.rs`.
 
 **Guard** : the `exits` tests (crossed exits refused, `LoopFrameMismatch`) unchanged, and a test
 where an entry without a matching exit is refused as a value.
@@ -3218,7 +3217,7 @@ Minimal repro to write: none needed for a refactor; the guard is a compile-time 
 ### §978 — Inputs of the query system are not fingerprintable: options, handle classes, no `StableHash` 🟢
 
 Missing fact: the cache needs `AnalyzeOptions` as a hashed input, the set of stdlib handle classes derivable per class, and a `StableHash` derive that skips spans and node ids. None exists today.
-Static reading (not run): `crates/2-sema/axle_sema_lowering/src/hir_builder/api.rs:44-86` (plain `Clone` struct); `crates/0-base/axle_hir/src/program/fact_doors.rs:64` and `hir_builder/function/mod.rs:446` (the set is a `pub` field of `HirProgram`); no `StableHash` in `crates/`.
+Static reading (not run): `crates/2-sema/axle_sema/src/api.rs:52` (plain `Clone` struct); `crates/0-base/axle_hir/src/program/fact_doors.rs:64` and `hir_builder/function/mod.rs:446` (the set is a `pub` field of `HirProgram`); no `StableHash` in `crates/`.
 Minimal repro to write: none (a missing fact); the guard is a fingerprint test that changes one option and expects a different key.
 
 **Guard**: a test that flips one field of `AnalyzeOptions` and asserts the fingerprint changes; a test that re-parses the same source with shifted spans and asserts the fingerprint is equal.
@@ -3309,10 +3308,8 @@ What the sibling fixers convert is deleted from this table. Stays Rust, with the
 
 - `mem/arena/mod.rs`: the `debug_assert!` bounds read `u16::MAX` where `ARENA_MARK_COUNT_MASK` is the source of truth.
 - `exception/slot.rs`: `axle_has_exception` and `axle_current_exception_class_id` are `unsafe extern "C" fn` yet documented as reading a thread-local only; the `unsafe` claims an obligation that does not exist, and a caller in `native/handles.rs` wraps the call in `unsafe`.
-- `ffi/marshal/mod.rs` and `native/text/regex.rs` carry a module-wide `#![allow(clippy::not_unsafe_ptr_arg_deref)]` that silences the lint that names exactly the helpers taking raw pointers; each wants `unsafe fn` with a `# Safety` section.
 - `ffi/ffi.rs` re-exports two arena entry points "for documentation coherence".
 - `ffi/printf.rs` mixes the printf engine, interpolation and stream writers; split along the existing seam.
-- `profile/registry.rs` leaks one tree per thread for the life of the process (TO CONFIRM it runs only in a profile build).
 - `mem/recycle/shared_cache.rs` `teardown` and `free` say "as on the allocation side" for their SAFETY.
 - `axle_tls/src/handles.rs` keys a `HashMap` of sequential ids with `RandomState` (an entropy read and SipHash per map); the runtime's seedless hasher or a `BTreeMap` is enough for keys the program does not choose.
 - `native/concurrent/channels.rs` narrows an `i64` with `value as i32` on a stated invariant (every value entered as `i32`); `i32::try_from` with a typed refusal checks it at the door.
@@ -3370,8 +3367,8 @@ Its module doc says codegen inlines the fast path and rewinds a frame to its own
 - `frame_pool` `bucket` and `bucket_or_default` scan twice: one position lookup.
 - `axle_mutex_destroy` (`synchronized/entries.rs`) has an unreachable body: delete it with its ABI row.
 - `reserve_aligned_span` (`mapping_move.rs`) and `mmap_aligned` (`memory.rs`) are one over-map and trim sequence written twice with different overflow checks (`checked_add` against `saturating_add`); `mmap_registry` `record` checks its boundary with `debug_assert` only and recovers from poison.
-- The exception registry, the alloc tracker maps and the profile tree are the last `std` collections in the runtime (`alloc` `BTreeMap` or a crate table removes `std`); `axle_register_exception_class` has only test callers.
-- Safe `pub extern "C" fn`s that dereference raw pointers (`fs_shims/abi.rs`, `process_args/abi.rs`, `marshal/*.rs`, `mem/arena/finalizers.rs`) become `unsafe extern "C"` and the `not_unsafe_ptr_arg_deref` allows go (ABI unchanged); `platform::modify` and `delete` in the reactor are safe fns over `borrow_raw` where only `add` is unsafe.
+- The exception registry, the alloc tracker maps and the profile tree are the last `std` collections in the runtime (`alloc` `BTreeMap` or a crate table removes `std`; the spelling half is §1036); `axle_register_exception_class` has only test callers.
+- Safe `pub extern "C" fn`s that dereference raw pointers (`fs_shims/abi.rs`, `process_args/abi.rs`, `marshal/*.rs`, `mem/arena/finalizers.rs`, `native/text/regex.rs`) become `unsafe extern "C"` and the `not_unsafe_ptr_arg_deref` allows go (ABI unchanged); `platform::modify` and `delete` in the reactor are safe fns over `borrow_raw` where only `add` is unsafe.
 - `pub mod test_support` ships in the production staticlib: gate it. `printf` has twelve one-line wrappers from one macro and a dead `pub use` in `ffi/ffi.rs`.
 - The `std-in-runtime-leaf` lint pass could cover the core-equivalent `std` paths (the ratchet of §1036).
 
@@ -3464,7 +3461,7 @@ Each of these is correct today only because the one caller does the right thing 
 
 ### §1106 — Findings of the `main..dev` review that are not yet closed 🟡
 
-- The `axle_internal_lint` scopes (`passes/scope.rs`) do not list `axle_sema_facts` among the sema crates, so a rule scoped to sema never reads it. Guard: a fixture placed under that crate that a sema-scoped rule must reject.
+- The `axle_internal_lint` scopes `SEMA`, `SEMA_AND_CODEGEN` and `ABI_WRITERS` (`passes/scope.rs`) do not list `axle_sema_facts`, so a rule under one of them never reads it; `NAME_TABLE_READERS` and `SEMA_AND_HIR` do. Guard: a fixture placed under that crate that a sema-scoped rule must reject.
 - `error/msg/{builtin,cast,exception}.rs` of `axle_codegen_lowering` render a type with `{:?}` (CONV-009). Guard: the `diag-message-inline` rule, once the three files are inside its subject.
 - CONV-001 leads read from the diff, not yet triaged into "a fact to stamp in sema" or "planning that belongs to the driver": `ops/arith.rs` `is_determined_by_operands`, `units.rs` `is_replicated`, `types/array_storage.rs`, `types/nullable.rs`, `mem/index/gep.rs`, `tbaa/tree.rs`, `loops/range/latch.rs` (the no-overflow proof). Guard: `hir-fact-call-in-codegen` over each, or the stamp.
 - `read/class/hierarchy.rs` `has_subclass` walks `hir.types` for an exception because `ClassFacts` (`axle_hir/src/program/facts/class_facts.rs`) exists only on `Class`: a derived fact decided in codegen. Fix: stamp the descendants of an exception in sema, `has_subclass` reads the stamp. Guard: a compile_pass sample whose exception hierarchy changes the emitted catch, seen red without the stamp.

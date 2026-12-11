@@ -1107,7 +1107,7 @@ entries, each reproduced:
 
 Each proposition is independent.
 
-- **PROP-049 (`?.` on an index)** — **Where**: `crates/1-frontend/axle_parser/src/expressions/postfix.rs` (construction of `SafeMethodCall` / `SafeFieldAccess`), `crates/1-frontend/axle_ast/src/expression/` (no `SafeIndexAccess` found). `Token::SafeNav` exists (`axle_lexer/tests/operators.rs`). **Docs**: `docs/internal/language/` (operators, `?.`). **What blocks**: a form decision (`a?[i]`), then an AST / HIR node. **Guard**: a `compile_pass` `arr?[0]` and a `compile_fail` outside a nullable. **Size**: M. **Depends on**: `T | null` (§21.8 for value nullability).
+- **PROP-049 (`?.` on an index)** — **Where**: `crates/1-frontend/axle_parser/src/expressions/postfix.rs` (construction of `SafeMethodCall` / `SafeFieldAccess`), `crates/0-base/axle_ast/src/expression/` (no `SafeIndexAccess` found). `Token::SafeNav` exists (`axle_lexer/tests/operators.rs`). **Docs**: `docs/internal/language/` (operators, `?.`). **What blocks**: a form decision (`a?[i]`), then an AST / HIR node. **Guard**: a `compile_pass` `arr?[0]` and a `compile_fail` outside a nullable. **Size**: M. **Depends on**: `T | null` (§21.8 for value nullability).
 - **PROP-047 (literal sub-pattern in a variant)** — **Where**: `crates/1-frontend/axle_parser/` (pattern `Some(…)`), `crates/2-sema/axle_sema_lowering/src/hir_builder/expr/ctrl/match_expr/pattern_lower.rs`. **Docs**: `docs/internal/language/` (match). **What blocks**: the variant pattern accepts only a binder; `Some(0)` is a parse error. **Guard**: `compile_pass` `match o { Some(0) => … }`. **Size**: M. **Depends on**: §112 (pattern coverage).
 - **PROP-029 (field separator)** — **Where**: `crates/1-frontend/axle_parser/` (`parse_field_separator`). **What blocks**: the grammar accepts `,`, `;` or nothing; the corpus is normalised, not the grammar. **Guard**: `compile_fail` for a rejected separator (to be chosen). **Size**: S. **Depends on**: `axle_fmt` (canonical output).
 
@@ -1465,7 +1465,7 @@ tuple, but `match pair { (x, y) => … }` is a parse error (the tuple pattern is
 (the struct pattern reads the fields through a pointer),
 `crates/1-frontend/axle_parser` (no form is produced into `Pattern`).
 
-**Docs**: `docs/internal/language/patterns.md`, `docs/internal/sema/` (match).
+**Docs**: `docs/internal/language/enums-and-matching.md`, `docs/internal/sema/` (match).
 
 **Repro**:
 ```axle
@@ -1767,7 +1767,7 @@ ship, or when codegen is willing to call `LLVMBuildCatchPad` /
 `LLVMBuildCatchSwitch` directly via `llvm-sys`.
 
 - **Where**: `crates/3-codegen/axle_codegen_llvm_kernel/src/builder/values/symbol.rs` (`has_eh_pad`), `crates/3-codegen/axle_codegen_llvm_kernel/src/builder/values/instruction.rs` (`is_eh_pad`), `crates/3-codegen/axle_codegen_lowering/src/exceptions/` (the polling MVP).
-- **Docs**: `docs/internal/codegen/` (exceptions polling MVP), `docs/internal/exceptions/`.
+- **Docs**: `docs/internal/codegen/` (exceptions polling MVP), `docs/internal/language/exceptions.md`.
 - **What blocks**: inkwell does not expose `build_catch_pad` / `build_catch_switch` / `build_cleanup_pad`; the kernel already knows how to recognise funclets, which is not an emission.
 - **Guard**: an MSVC test that fails without the funclet (exception propagated through a `finally`).
 - **Size**: L.
@@ -1842,7 +1842,7 @@ loop is always a trailing `!`.
    supertype or a synthesised sum, which is where PROP-045 enums-with-data
    is needed). The capture **consumes** the error set: the enclosing
    function no longer needs those families in its own `!` clause, so the
-   E0005 non-silence check (`hir_checks/exception_check.rs`) must treat a
+   E0005 non-silence check (`hir_checks/exceptions/exception_check.rs`) must treat a
    `Capture` as a catch-scope boundary for its inner families (push the
    captured set, pop after). This is the one shared file with the
    exception-ownership world — coordinate.
@@ -1865,14 +1865,14 @@ loop is always a trailing `!`.
 
 Overlap: step 4 (E0005 catch-scope) and step 5 (landing-pad) touch the
 exception machinery owned by the exception-ownership agent — the shared
-files are `hir_checks/exception_check.rs` and `axle_codegen_lowering/src/exceptions/**`.
+files are `hir_checks/exceptions/exception_check.rs` and `axle_codegen_lowering/src/exceptions/**`.
 
 - **Where (state verified)**: the reservation exists — `crates/1-frontend/axle_parser/src/messages.rs` (`ERR_POSTFIX_BANG_CAPTURE_UNSUPPORTED`) and `crates/1-frontend/axle_parser/src/expressions/tests.rs` (`postfix_bang_on_identifier_is_rejected_as_capture`). No `Capture` variant is found in `axle_ast` or `axle_hir` (`HirExprKind`, `HirType::Result` / `Option`).
 - **Docs**: `docs/internal/language.md` (Philosophy: `Option` = `T | null`, `Result` = `T ! E`), `docs/internal/exceptions/`.
 - **What blocks**: a design decision, not code. As long as "spellings only" holds, the workstream is closed as `won't-do` and `expr!` remains rejected.
 - **Guard**: the test `postfix_bang_on_identifier_is_rejected_as_capture` holds the refusal; if the decision is taken, the capture `compile_pass` samples listed in step 7.
 - **Size**: L (steps 2 to 7).
-- **Depends on**: PROP-045 (enums with data), PROP-047 (sub-patterns), `hir_checks/exception_check.rs` shared with exception ownership.
+- **Depends on**: PROP-045 (enums with data), PROP-047 (sub-patterns), `hir_checks/exceptions/exception_check.rs` shared with exception ownership.
 - > **To reconfirm:** the phrase "`docs/internal/language.md`" is cited by the entry; `language.md` was not re-read for this citation.
 
 ### 257. An exception wrap loses the cause, and nothing converts on propagation
@@ -2384,7 +2384,7 @@ collections drifting native is the regression to undo.
     > **To reconfirm:** the doc of `finalize_block_tail` now describes flushing the fall-through exit; the `arr[i] = p` case in value position has not been replayed.
   - **`stack`-promoted class with a destructor** (`stack Holder()`) gets no
     `StackDtor`, so its array field + buffer leak (pre-existing).
-    > **To reconfirm:** `drop_insertion/classify.rs` (`stack_alloc_class_with_dtor`) already pairs a class `StackAlloc` with a destructor with a `StackDtor`; the array field of `Holder` is not verified (does `synth_destructors` release it?). If the case is closed, delete the bullet.
+    > **To reconfirm:** `drop_insertion/bindings/classify.rs` (`stack_alloc_class_with_dtor`) already pairs a class `StackAlloc` with a destructor with a `StackDtor`; the array field of `Holder` is not verified (does `synth_destructors` release it?). If the case is closed, delete the bullet.
   - **`removeAt` / `set` / overwrite** of a `Shared` slot needs a paired dec on
     the displaced element (Phase 2); the append path is sound.
     - **Where**: `crates/3-codegen/axle_codegen_lowering/src/mem/reclaim_slot.rs` (`lower`, release of a single slot with `ArrayElementCleanup`), `crates/2-sema/axle_sema_lowering/src/hir_builder/stdlib_class/instantiate/element_ownership.rs`.
@@ -3569,7 +3569,7 @@ REPRO: `class Point(pub x : i32, pub y : i32) { … }` is not parsed: the class 
 
 **Guard**: a `compile_fail` sample on the current refusal, then a `compile_pass` sample for `class Point(pub x : i32)` with `Point(1, 2)` once approved; the sample pair must go red before the parser change.
 
-**Where**: `crates/1-frontend/axle_parser/src/declarations/structs/class.rs` (class header), a synthesised constructor in sema (`hir_builder` class lowering), the formatter arm in `crates/1-frontend/axle_fmt`, docs `docs/public/recipes/oop.md` and `docs/internal/language/` after approval.
+**Where**: `crates/1-frontend/axle_parser/src/declarations/structs/class.rs` (class header), a synthesised constructor in sema (`hir_builder` class lowering), the formatter arm in `crates/6-tools/axle_fmt`, docs `docs/public/recipes/oop.md` and `docs/internal/language/` after approval.
 
 **Size**: M
 
@@ -3839,7 +3839,7 @@ Staged in three stages (2 to 4, each shippable on its own, each only narrowing):
 MISSING FACT: the surface decision (alias transparent, or the word `newtype` for the wrapper); then the lowering of `type` accordingly.
 
 **Guard**: a `compile_pass` where an alias is passed to a function taking the target type, with the exit value pinned; a `compile_fail` for a newtype passed where its target is expected.
-**Where**: `crates/2-sema/axle_sema_lowering/src/hir_builder/` (type alias lowering), `crates/3-codegen/axle_codegen_lowering/src/types.rs` (the one-field struct).
+**Where**: `crates/2-sema/axle_sema_lowering/src/hir_builder/` (type alias lowering), `crates/3-codegen/axle_codegen_lowering/src/types/decl_types.rs` (the one-field struct).
 **Size**: M
 **Source**: `.claude/audit/reviews/LANGUAGE_REVIEW_01_SYNTAXE_2026-10-14.md` (section "Types")
 

@@ -389,7 +389,6 @@ The table below says where each id lives today. It is the only place to update w
 | `§414` | TLS: all failures indistinguishable, negative timeout unspecified | [`bugs.md`](bugs.md) |
 | `§417` | `#[axle_native]`: no panic safety net → exception ahead of the C ABI | [`bugs.md`](bugs.md) |
 | `§418` | The native scan of `build.rs` checks only the name and the arity: neither the parameter types, nor the order, nor the return type | [`tooling.md`](tooling.md) |
-| `§420` | The five io classes hold a `FILE*` with no destructor: fd leak when the object lives in a field | [`bugs.md`](bugs.md) |
 | `§426` | `program.lambdas` is a dead table in production, and seventeen consumers plus four doc pages attach facts to it | [`refactor.md`](refactor.md) |
 | `§433` | Generic instantiation loses the unwind snapshots: the owned locals of the frame leak on the throwing path of stdlib generics | [`bugs.md`](bugs.md) |
 | `§435` | A thread prepared by `Thread::create` and never launched leaks its argument block | [`bugs.md`](bugs.md) |
@@ -570,7 +569,6 @@ The table below says where each id lives today. It is the only place to update w
 | `§985` | A read-only struct parameter is passed by value, with no inferred address-passing | [`perf.md`](perf.md) |
 | `§986` | A mutable global imported from a dependency is not refused as a constant | [`bugs.md`](bugs.md) |
 | `§987` | A user function that wraps `panicMsg` is not known never to return | [`bugs.md`](bugs.md) |
-| `§988` | `AXLE_SAMPLE_FILTER` filters nothing in the integration suite | [`tooling.md`](tooling.md) |
 | `§989` | Six `control_flow/` samples have no `EXPECTED_EXIT`, so their exit code is not held | [`tooling.md`](tooling.md) |
 | `§991` | `use` gives a module and a symbol the same syntax; the reader needs the module list to tell them apart | [`features.md`](features.md) |
 | `§992` | `Console::println` duplicates the prelude `println` | [`features.md`](features.md) |

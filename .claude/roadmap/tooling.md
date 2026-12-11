@@ -88,9 +88,7 @@
 | `§9` | CLI / tooling | — | CLI, project and build chain |
 | `§15.2` | Incremental build / function-level cache | — | CLI, project and build chain |
 | `§25` | A Windows host cannot link for Linux | — | CLI, project and build chain |
-| `§129` | A path cited outside the gate's roots escapes `axle_doccheck` | 🟡 | Documentation and lint gates |
 | `§75` | The warnings family is not declared, and nothing emits it | 🟢 | Documentation and lint gates |
-| `§195` | A stdlib class method carrying `@link` would escape the expectations export | 🟢 | Documentation and lint gates |
 | `§203` | `fact-write-outside-setter` only knows the setters of `HirLocal` / `HirParameter` / `HirFunction` | 🟢 | Documentation and lint gates |
 | `§X14` | `llms.txt` and condensed docs, kept true by `axle_doccheck` | 🟢 | Documentation and lint gates |
 | `§26` | R9 does not see what a `use` binds across a seam | — | Documentation and lint gates |
@@ -498,7 +496,7 @@ sample exercises Mach-O instead of only compiling it.
 > **To reconfirm:** the content of the `test` job beyond `cargo test` (lines 54 to 60 of
 > `ci.yml`) has not been read in full.
 
-**Where**: `.github/workflows/ci.yml` (`test` job), `.gitlab/ci/` (the GitLab CI).
+**Where**: `.github/workflows/ci.yml` (`test` job), `.github/workflows/`.
 **Docs**: `docs/internal/codegen/binary/linker.md`.
 **Guard**: a `compile_pass` sample whose execution on macOS and Windows is
 compared to the Linux result; red if any of the three diverges.
@@ -666,7 +664,7 @@ Tripwire for refactors that silently change user-visible output.
 
 **Where**: `crates/6-tools/axle_lsp/` (hover / completion responses),
 `crates/2-sema/axle_sema_core/src/error/` (ariadne output per code),
-`tests/samples/compile_pass/try_catch_basic.axle` (IR).
+`tests/samples/compile_pass/control_flow/try_catch_basic.axle` (IR).
 **Docs**: `docs/internal/lsp/README.md`, `docs/internal/errors/README.md`.
 **Guard**: one snapshot per E0xxx code that breaks when the text changes without
 an update; today `insta` appears in no `Cargo.toml`.
@@ -779,7 +777,7 @@ a GitLab CI `fuzz` stage. The known-panic tickets the audit found (T1–T5)
 are all fixed.
 
 **Where**: `crates/7-dev/axle_fuzz/fuzz_targets/` (harnesses), `crates/7-dev/axle_fuzz/seed_corpus.sh`,
-`crates/7-dev/axle_fuzz/regression/`, `.gitlab/ci/fuzz.yml` (the `fuzz` job).
+`crates/7-dev/axle_fuzz/regression/`, `.github/workflows/fuzz.yml` (the `fuzz` job).
 **Docs**: `crates/7-dev/axle_fuzz/README.md` (§ "CI"), `crates/7-dev/axle_fuzz_kernel/README.md`.
 **Guard**: each facet below must be red without it — a target that
 finds an injected crash, or a CI job that fails on a sanitizer that sees the fault.
@@ -788,8 +786,7 @@ finds an injected crash, or a CI job that fails on a sanitizer that sees the fau
 
 **What blocks**: the typed generators require a design decision
 (which AST trees are legal); the sanitizer lane requires an LLVM target and a
-sanitizer runtime on the CI side, which `.gitlab/ci/fuzz.yml` does not have (under `.gitlab/`,
-the only mention of a sanitizer is in `docker/Dockerfile`).
+sanitizer runtime on the CI side, which `.github/workflows/fuzz.yml` does not have.
 
 Remaining, genuinely unbuilt:
 
@@ -802,7 +799,7 @@ Remaining, genuinely unbuilt:
   code and stdout compared byte-for-byte across levels, in CI). What is missing
   is feeding it *fuzz-generated* sources instead of the curated corpus — a
   harness wrapper, not an oracle.
-- **No sanitizer lane.** `.gitlab/ci/fuzz.yml` has no ASan/UBSan job, which
+- **No sanitizer lane.** `.github/workflows/fuzz.yml` has no ASan/UBSan job, which
   blocks every runtime row of the audit's invariant catalogue — those name a
   sanitizer as their check. The heading of this entry promises a "sanitizers
   matrix" that its body never listed.
@@ -1302,8 +1299,8 @@ table that drifts).
 ### §X20 — Docs and project memory: what can be computed is not written 🟠
 
 A project memory written by hand in `.md` ends up lying, and this file gives
-repeated proof of it: §209 (a table that drifts without going red), §129 (citations
-of a file that never existed), §255 (a snapshot that does not say
+repeated proof of it: §209 (a table that drifts without going red), citations
+of a file that never existed, §255 (a snapshot that does not say
 its age). An AI trusts what it reads.
 
 Rule: separate two kinds of knowledge.
@@ -1320,8 +1317,8 @@ Proposed mechanisms:
    `axle_doccheck -- --write`. The rest is written by hand.
 2. **Notes anchored to symbols.** A note carries the symbol's identifier, the fingerprint
    of its content at writing time and its provenance (`human` or `model:<name>, <date>`).
-   A `notes_stale` tool lists the notes whose symbol has changed since. This is §129
-   extended from paths to symbols.
+   A `notes_stale` tool lists the notes whose symbol has changed since. This is the path check
+   of `axle_doccheck` extended from paths to symbols.
 3. **AI-generated docs: draft, then promotion.** `docs_draft(symbol)` writes in the
    notes zone, with the provenance, and without inventing a « why » (generated docs
    describe the *what*). `docs_promote(symbol)` inserts the doc-comment into the
@@ -1353,7 +1350,7 @@ and a doc-comment that says *why* does not trigger it.
 ### §X21 — Effects in public signatures, during the exceptions workstream 🟠
 
 An AI that reads a call must know what it can do **without opening the body**. The
-exceptions it may raise and the fact « may park » (already computed and propagated, cf. §195
+exceptions it may raise and the fact « may park » (already computed and propagated, cf.
 `@wait(parks)`) are the two effects that matter.
 
 Proposal (illustrative syntax):
@@ -1684,7 +1681,7 @@ it must flag and a **neighbouring** case it must keep silent (e.g. passing `cust
 separately to respect Demeter does not trigger « derivable argument » when `Order`
 comes from another layer). And the refusal rate in review is measured per detector: beyond
 a threshold, recalibrate or disable. A detector that cries wolf is a detector
-that gets silenced (§129).
+that gets silenced.
 
 ### §X27 — The improvement loop: convergence conditions 🟡
 
@@ -3085,14 +3082,14 @@ Repro: `axle check file.axle --format json` is refused by the argument parser.
 ### §965 — The three `fuzz_runtime_*` targets are not wired into a CI job 🟢
 
 `fuzz_runtime_arena`, `fuzz_runtime_refcount` and `fuzz_runtime_exception` build
-and run locally, but `.gitlab/ci/fuzz.yml` defines jobs only for the front-end
+and run locally, but `.github/workflows/fuzz.yml` defines jobs only for the front-end
 targets (`fuzz:lexer`, `fuzz:parse`, `fuzz:sema`, `fuzz:codegen`,
 `fuzz:hir_meta_roundtrip`). The missing fact is a job per runtime target, gated
 like the others (`$CI_PIPELINE_SOURCE == "schedule"` or `$RUN_FUZZ == "true"`),
 so an arena or refcount regression is seen by the scheduled run.
 
 **Guard**: a scheduled `fuzz:runtime_*` job that goes red on an injected arena or refcount fault.
-**Where**: `.gitlab/ci/fuzz.yml`.
+**Where**: `.github/workflows/fuzz.yml`.
 **Size**: S.
 **Source**: `crates/7-dev/axle_fuzz/README.md:L100-L104` ("The three `fuzz_runtime_*` targets are buildable locally but not wired into a CI job yet").
 
@@ -3121,17 +3118,6 @@ Minimal repro to write: a build with `--codegen-units 2` whose unit boundary mov
 **Where**: `crates/3-codegen/axle_codegen_lowering/src/ctx/{module_cg,program_codegen}.rs`, `axle_codegen_lowering/src/functions/{declare,emit_body}.rs`, `crates/3-codegen/axle_codegen_lowering/src/units.rs`.
 **Size**: L (the most invasive of the blockers; depends on §975 for stable keys).
 **Source**: `.claude/audit/proposals/build-and-testing/INCREMENTAL_BUILD_18_05_2026.md` §4 B-05, B-09; see also `.claude/roadmap/tooling.md` §15.2.
-
-### §988 — `AXLE_SAMPLE_FILTER` filters nothing in the integration suite 🟡
-
-`AXLE_SAMPLE_FILTER=globals cargo test -p axle_cli --test integration` ran 544 tests: no filter applied. The non-vacuity guard described in the session memory did not show.
-
-MINIMAL REPRO: the command above, counting the tests run.
-
-**Guard**: the integration harness asserts that a non-empty filter selects at least one sample and fewer than all.
-**Where**: `crates/6-tools/axle_cli/tests/integration/` (the sample filter).
-**Size**: S
-**Source**: `.claude/audit/reviews/language-review-findings-2026-11.md` (§6, §7 item 7)
 
 ### §989 — Six `control_flow/` samples have no `EXPECTED_EXIT`, so their exit code is not held 🟡
 

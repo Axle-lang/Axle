@@ -570,7 +570,7 @@ body), stores only scalars into a field of a class object or an array element, a
 callees (smallest fixed point: a cycle never enters). The fields it writes, transitively, join the
 writes of the loop: a bound or index that reads them loses its invariance. The argument is in
 `docs/internal/sema/analyses/effects/stable-callees.md`. Guards: the unit tests
-of `stable_callees` and `callee_stores`, `src/tests/loop_hoist_purity.rs`, the pair
+of `stable_callees` and `callee_stores`, `crates/2-sema/axle_sema/tests/pipeline/loop_hoist_purity.rs`, the pair
 `loop_hoist_callee_stores.axle` / `loop_hoist_method_call_writes_keeps_guard.axle` read by
 `loop_hoist_method_call_ir.rs`.
 
@@ -2237,8 +2237,8 @@ replayed here, unless the "Replayed" table says otherwise.*
 
 | id | Command | Result |
 |---|---|---|
-| `§323`, `§304` | `OptLevel::pass_pipeline_spec` (`config.rs:218`) | `-O1` = `always-inline,inline,mem2reg,sroa,early-cse,simplifycfg` ; test `pass_pipeline_spec_canonicalises_at_o1` present |
-| `§310` | `OptLevel::pass_pipeline_tail` (`config.rs:237`) | `-O3` alone carries `REVECTORISE_TAIL` |
+| `§323`, `§304` | `OptLevel::pass_pipeline_spec` (`crates/3-codegen/axle_codegen/src/compiler/machine_level.rs:124`) | `-O1` = `always-inline,inline,mem2reg,sroa,early-cse,simplifycfg` ; test `pass_pipeline_spec_canonicalises_at_o1` present |
+| `§310` | `OptLevel::pass_pipeline_tail` (`machine_level.rs:138`) | `-O3` alone carries `REVECTORISE_TAIL` |
 | `§324` | `axle build tests/bench/simd/simd_sort/simd_sort.axle -O 3 --emit=llvm` | `llvm.fma.v8f64` present (2 occurrences): the wide form remains a generic `fma` |
 | `§325` | `axle build tests/bench/strings/append/append.axle -O 3 --emit=llvm` | 0 occurrences of `buffer_realloc` |
 | `§328` | `axle build tests/bench/algorithms/exception_chain/exception_chain.axle -O 3 --emit=llvm` | `tail call … @calloc(i64 1, i64 16)` in `leaf` |
@@ -2283,7 +2283,7 @@ the place cited, the identifiers exist, and the named guard exists.
 | `§15.9` | open | Unguarded index, as stated. |
 | `§6.5` | open | `construct_into` (`alloc/heap.rs:153`), `stamp_type_id` (l. 265), `bind_enum_payload` (`expr/match_enum.rs:71`), `entry_slot` (`alloc/stack.rs:27`). |
 | `§6.10` | open | `slots_for` (`field_layout/slots.rs:123`); test `test_run_leaves_both_ends_of_an_inheritance_edge_as_declared`; sample `inherited_field_write_survives_the_return.axle`. |
-| `§186` | open | `build_by_trait`: two callers (`async_check.rs:67`, `may_throw.rs:69`); `trait_dispatch_rows::run` (l. 36) rebuilds `build_table` (l. 53). No cache. |
+| `§186` | open | `build_by_trait` (`axle_sema_facts/src/call/resolution/trait_rows.rs:53`) runs at every `TraitRows::of`. No cache. |
 | `§269` | open | `inline_decision.rs:103,181`: the only frequency channel is `Heat::Cold`. |
 | `§125` | open | `write_stream` does `fwrite` then `fflush` for stdout (`ffi/printf.rs:251-272`); `console.axle` binds `puts`, `fputs`, `fflush`. |
 | `§145` | open | `Injector { queues: Mutex<Queues>, queued: AtomicUsize }` (`injector/mod.rs:190-198`). |
@@ -2301,8 +2301,8 @@ the place cited, the identifiers exist, and the named guard exists.
 | `§95` | open | `#[global_allocator]` (`lib.rs:86`); `tests/allocator_stability.rs` does not exist, as stated. |
 | `§6.9` | open | `tools/scripts/build-libs.sh`, `tools/perf/std_edges.sh`, `no_std_in_runtime_leaf.rs` present. |
 | `§356` | open | `__axle_runtime_huge_calloc` → `mmap_aligned(total, true)` → `apply_huge_hints` (`huge_pages.rs:34`), which chains `MADV_HUGEPAGE`, `MADV_POPULATE_WRITE`, manual prefault. |
-| `§358` | open | `HirNewArray::frame_region_bytes` (`axle_hir/src/expr/new_array.rs:24`); `stamp_frame_confinement`. |
-| `§359` | open | `__growTo` (`arraylist.axle:138`); budget `graph_bfs_hashset`: 6 traps at `-O1`, 7 at `-O2` (`ir_floor_table.rs:54`). |
+| `§358` | open | `HirNewArray::frame_region_bytes` (`axle_hir/src/expr/memory/new_array.rs:35`); `stamp_frame_confinement`. |
+| `§359` | open | `__growTo` (`arraylist.axle:138`); budget `graph_bfs_hashset`: 5 traps at `-O1`, 5 at `-O2` (`ir_floor_table.rs:110`). |
 | `§360` | open | `dijkstra_heap` in `ir_floor_table.rs`; measurement not replayed. |
 | `§361` | open | `trait_dispatch::lower` (`expr/trait_dispatch.rs:43`) builds a `TagSwitch` per site; measurement not replayed. |
 
