@@ -33,32 +33,24 @@
 //! stated once here rather than re-derived by each caller.
 //!
 //! Modules:
-//! - `lattice` — [`Interval`], its constructors and predicates, join / meet /
-//!   widening.
-//! - `endpoint` — arithmetic on one endpoint, saturating with ∓∞ absorbing
-//!   ([`sat_add`], [`sat_sub`]).
-//! - `transfers`, `bitwise`, `convert`, `cell`, `trip` — the transfer
-//!   functions, one family per file, each a further `impl Interval`.
-//! - [`arith_fit`] — the window obligation: does a value, or the result of
-//!   `+ − × neg`, stay inside the window its type gives it.
+//! - `lattice` — [`Interval`], its order (join / meet / widening), the
+//!   saturating arithmetic on one endpoint ([`sat_add`], [`sat_sub`]) and the
+//!   join of a storage cell's writers.
+//! - `transfer` — what an integer operation does to an interval: arithmetic,
+//!   bitwise and shift, conversion, narrowing and branch refinement.
+//! - `obligation` — questions asked of proven intervals: [`arith_fit`] (does a
+//!   result stay inside the window its type gives it) and [`trip_ceiling`]
+//!   (how many iterations a counted range can yield).
 
 #![forbid(unsafe_code)]
 
-pub mod arith_fit;
-mod bitwise;
-mod cell;
-mod convert;
-mod endpoint;
 mod lattice;
-mod transfers;
-mod trip;
+mod obligation;
+mod transfer;
 
-#[cfg(test)]
-mod soundness_tests;
 #[cfg(test)]
 mod tests;
 
-pub use convert::{IntConversion, OutOfRange};
-pub use endpoint::{sat_add, sat_sub};
-pub use lattice::{Interval, NEG_INF, POS_INF};
-pub use trip::{trip_ceiling, RangeInclusion};
+pub use lattice::{sat_add, sat_sub, Interval, NEG_INF, POS_INF};
+pub use obligation::{arith_fit, trip_ceiling, RangeInclusion};
+pub use transfer::{IntConversion, OutOfRange};

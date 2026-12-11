@@ -1,7 +1,7 @@
 # The abstract domain — kernel interval lattice
 
 The domain is `axle_interval::Interval`
-(`crates/0-base/axle_interval/src/lattice.rs`) — pure, language-agnostic L0
+(`crates/0-base/axle_interval/src/lattice/interval.rs`) — pure, language-agnostic L0
 mechanism (R-09; `axle_interval` owns the algebra, `axle_sema_kernel` the
 convergence, and neither names an Axle type). See [`../../../overview/crate-layout.md`](../../../overview/crate-layout.md)
 for the L0 kernel's place in the layering.

@@ -48,18 +48,23 @@ the operand's spelling.
 
 ## Modules
 
+Three folders, one per subject, and the tests beside them.
+
 | Module | Holds |
 |---|---|
-| [`lattice`](src/lattice.rs) | `Interval`, `NEG_INF` / `POS_INF`, the constructors, the predicates, `le` / `join` / `meet` / widening |
-| [`endpoint`](src/endpoint.rs) | arithmetic on one endpoint: saturating, with ∓∞ absorbing (`sat_add`, `sat_sub`) |
-| [`transfers`](src/transfers.rs) | narrowing, branch refinement and the arithmetic transfers |
-| [`bitwise`](src/bitwise.rs) | the mask and shift transfers |
-| [`convert`](src/convert.rs) | integer-to-integer conversion (`IntConversion`, `OutOfRange`) |
-| [`cell`](src/cell.rs) | what a storage cell written from several places holds (`join_all`, `stored_in`) |
-| [`trip`](src/trip.rs) | the iteration ceiling of a counted range (`trip_ceiling`, `RangeInclusion`) |
-| [`arith_fit`](src/arith_fit.rs) | the window obligation: `Window`, `ArithObligation`, `ValueObligation`, `arith_verdict`, `value_verdict` → `FitVerdict` |
+| [`lattice/interval`](src/lattice/interval.rs) | `Interval`, `NEG_INF` / `POS_INF`, the constructors, the predicates, `le` / `join` / `meet` / widening |
+| [`lattice/endpoint`](src/lattice/endpoint.rs) | arithmetic on one endpoint: saturating, with ∓∞ absorbing (`sat_add`, `sat_sub`) |
+| [`lattice/cell`](src/lattice/cell.rs) | what a storage cell written from several places holds (`join_all`, `stored_in`) |
+| [`transfer/arithmetic`](src/transfer/arithmetic.rs) | `+ − × ÷ %`, negation, `min_with` / `max_with` |
+| [`transfer/refinement`](src/transfer/refinement.rs) | narrowing and the branch refinements `narrow_lt` … `narrow_ne` |
+| [`transfer/bitwise`](src/transfer/bitwise.rs) | the mask and shift transfers |
+| [`transfer/convert`](src/transfer/convert.rs) | integer-to-integer conversion (`IntConversion`, `OutOfRange`) |
+| [`obligation/arith_fit`](src/obligation/arith_fit.rs) | the window obligation: `Window`, `ArithObligation`, `ValueObligation`, `arith_verdict`, `value_verdict` → `FitVerdict` |
+| [`obligation/trip`](src/obligation/trip.rs) | the iteration ceiling of a counted range (`trip_ceiling`, `RangeInclusion`) |
 
-Everything but `arith_fit` is published at the crate root.
+The crate root re-exports every public item, so the folders organise the source
+and are not part of a path: `axle_interval::arith_fit`, not
+`axle_interval::obligation::arith_fit`.
 
 ## `arith_fit` — does the result stay in its window?
 
@@ -74,8 +79,8 @@ intervals, `value_verdict` for a value entering a window.
 
 Unit tests sit beside each module. Two suites cover the whole domain:
 
-- [`src/tests.rs`](src/tests.rs) — worked examples of every transfer.
-- [`src/soundness_tests.rs`](src/soundness_tests.rs) — brute force: every
+- [`src/tests/examples.rs`](src/tests/examples.rs) — worked examples of every transfer.
+- [`src/tests/soundness.rs`](src/tests/soundness.rs) — brute force: every
   transfer's result contains every concrete result over an endpoint ladder that
   includes both sentinels, plus the lattice laws, monotonicity and the
   termination of the widening and narrowing chains.

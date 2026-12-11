@@ -2731,7 +2731,7 @@ without the fix.
 
 The HIR constructor inserts the mask `n & (width - 1)` on a shift's count
 (`hir_builder/expr/binary/shift_count.rs`), and the interval layer re-derives it
-(`Interval::shift_count_in`, `axle_interval/src/bitwise.rs`, called by
+(`Interval::shift_count_in`, `axle_interval/src/transfer/bitwise.rs`, called by
 `axle_sema_facts/src/int/transfers.rs`). After the `&` transfer, the masked count is already within
 `[0, width - 1]`. The `bit_binary` transfer also computes `shift_count` for `&`, `|` and `^`, where
 it serves no purpose. To check first: does every shift that reaches the interval layer carry the mask
@@ -2741,7 +2741,7 @@ second is a defence to name as such.
 **Repro** : no symptom; two statements of one fact.
 
 **Where** : `crates/2-sema/axle_sema_lowering/src/hir_builder/expr/binary/shift_count.rs`,
-`crates/0-base/axle_interval/src/bitwise.rs` (`shift_count_in`),
+`crates/0-base/axle_interval/src/transfer/bitwise.rs` (`shift_count_in`),
 `crates/2-sema/axle_sema_facts/src/int/transfers.rs` (`bit_binary`).
 
 **Guard** : the interval tests for shifts and a `range` test on `x << n` whose `n` exceeds

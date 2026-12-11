@@ -300,7 +300,7 @@ paths stay the hot ones and pay nothing for the extra answer.
 - [`induction.md`](induction.md) — the index algebra that proves a whole loop's accesses in one precheck
 - [`../../sema/analyses/value-range/interval-domain.md`](../../sema/analyses/value-range/interval-domain.md) — the interval lattice as sema reads it
 - [`../../sema/analyses/relational/domain.md`](../../sema/analyses/relational/domain.md) — the difference-bound domain as sema reads it
-- `crates/0-base/axle_interval/src/lattice.rs` — interval implementation
+- `crates/0-base/axle_interval/src/lattice/interval.rs` — interval implementation
 - `crates/2-sema/axle_sema_kernel/src/relational/mod.rs` — relational implementation
 - `crates/2-sema/axle_sema_kernel/src/bounds.rs` — access obligation
 - `crates/2-sema/axle_sema_kernel/src/provenance.rs` — proof justification

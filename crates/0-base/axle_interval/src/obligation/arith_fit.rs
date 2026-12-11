@@ -24,7 +24,7 @@
 
 use axle_common::IntKind;
 
-use crate::Interval;
+use crate::lattice::Interval;
 
 /// The values a slot may hold: `[lo, hi]`, both inclusive.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

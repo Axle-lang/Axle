@@ -6,7 +6,7 @@
 //! total; a consumer that maps a `lo..hi` expression onto it keeps the
 //! expression walk, this crate keeps the arithmetic.
 
-use super::{Interval, NEG_INF, POS_INF};
+use crate::lattice::{Interval, NEG_INF, POS_INF};
 
 /// Whether the upper end of a range belongs to it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

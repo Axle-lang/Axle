@@ -817,17 +817,26 @@ src/
 
 ```
 src/
-  arith_fit.rs                               147
-  bitwise.rs                                 232
-  cell.rs                                     68
-  convert.rs                                 117
-  endpoint.rs                                111
-  lattice.rs                                 252
-  lib.rs                                      64
-  soundness_tests.rs                        1060  [test]
-  tests.rs                                  1111  [test]
-  transfers.rs                               338
-  trip.rs                                     45
+  lib.rs                                      56
+  lattice/                                   444  (4 files)
+    cell.rs                                   68
+    endpoint.rs                              111
+    interval.rs                              252
+    mod.rs                                    13
+  obligation/                                202  (3 files)
+    arith_fit.rs                             147
+    mod.rs                                    10
+    trip.rs                                   45
+  tests/                                    2175  (3 files)  [test]
+    examples.rs                             1111
+    mod.rs                                     4
+    soundness.rs                            1060
+  transfer/                                  707  (5 files)
+    arithmetic.rs                            244
+    bitwise.rs                               230
+    convert.rs                               117
+    mod.rs                                    12
+    refinement.rs                            104
 ```
 
 `axle_sema_kernel`:

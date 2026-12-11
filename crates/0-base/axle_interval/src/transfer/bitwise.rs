@@ -1,9 +1,7 @@
 //! Bitwise and shift transfer functions for [`Interval`].
 //!
-//! A third `impl Interval` block, sitting beside the arithmetic in
-//! `transfers.rs` under the rule that splits both from the lattice core: one
-//! family per file. The family is cohesive — every member reasons about *which bits a result
-//! can carry* rather than about magnitudes.
+//! One family per file, beside `arithmetic.rs`: every member here reasons
+//! about *which bits a result can carry* rather than about magnitudes.
 //!
 //! Each operation takes **intervals**, including the two a caller might expect to
 //! need a constant for: the mask ([`Interval::bitand`]) and the shift count
@@ -14,7 +12,7 @@
 
 use axle_common::IntKind;
 
-use crate::endpoint::{all_ones_cover, is_shift_count, sat_shr, I128_VALUE_BITS};
+use crate::lattice::endpoint::{all_ones_cover, is_shift_count, sat_shr, I128_VALUE_BITS};
 use crate::lattice::{Interval, NEG_INF, POS_INF};
 
 /// The top of `[0, cover]` an OR or XOR of two non-negative operands bounded by

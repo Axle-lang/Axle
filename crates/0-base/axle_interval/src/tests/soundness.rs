@@ -13,13 +13,13 @@
 //! and the termination of the widening / narrowing chains are checked the same
 //! way, over the same enumeration.
 //!
-//! Split from `tests.rs`'s suite rather than appended to it: this file carries the
-//! *properties*, that one the worked examples, and a property that fails names
-//! the pair that broke it without a reader having to find it among examples.
+//! Kept apart from `examples.rs`: this file carries the *properties*, that one
+//! the worked examples, and a property that fails names the pair that broke it
+//! without a reader having to find it among examples.
 
 use axle_common::IntKind;
 
-use super::*;
+use crate::*;
 
 // ─────────────────────────────────────────────────────────────────────
 // Harness

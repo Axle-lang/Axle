@@ -8,7 +8,7 @@
 //! Entry: any `i128`, sentinels included. Exit: an `i128`, saturated to a
 //! sentinel when the exact result leaves the type.
 
-use crate::lattice::{NEG_INF, POS_INF};
+use super::{NEG_INF, POS_INF};
 
 /// Saturating add that keeps ∓∞ absorbing.
 pub fn sat_add(x: i128, y: i128) -> i128 {

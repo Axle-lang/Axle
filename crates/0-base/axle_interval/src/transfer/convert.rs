@@ -17,7 +17,7 @@
 
 use axle_common::IntKind;
 
-use super::{Interval, NEG_INF, POS_INF};
+use crate::lattice::{Interval, NEG_INF, POS_INF};
 
 /// What a conversion does with a value its target kind cannot hold.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
