@@ -22,7 +22,7 @@
 use axle_common::{abi, IntBits};
 use axle_hir::HirType;
 
-use axle_codegen_kernel::ir::Int;
+use axle_codegen_llvm_kernel::ir::Int;
 
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::aggregates::array::elem_size_bytes;

@@ -14,9 +14,9 @@ use axle_common::abi::{symbol, ASYNC_DROP_NONE, ASYNC_STATE_START};
 use axle_common::IntBits;
 use axle_hir::{AsyncDropKind, HirJoinCreate};
 
-use axle_codegen_kernel::calls::CallArgs;
-use axle_codegen_kernel::ir::{Pointer, Value};
-use axle_codegen_kernel::types::{Packing, StructRepr};
+use axle_codegen_llvm_kernel::calls::CallArgs;
+use axle_codegen_llvm_kernel::ir::{Pointer, Value};
+use axle_codegen_llvm_kernel::types::{Packing, StructRepr};
 
 use super::drop_table::{self, DropEntry, SlotRelease};
 use super::join_resume::build_join_resume;

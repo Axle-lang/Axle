@@ -13,10 +13,10 @@ use axle_common::abi::printf_spec::{
 use axle_common::IntBits;
 use axle_hir::{HirType, PrintRendering};
 
-use axle_codegen_kernel::compare::{IntCmp, Signedness};
-use axle_codegen_kernel::downcast;
-use axle_codegen_kernel::ir::{Cond, Value};
-use axle_codegen_kernel::types::FloatBits;
+use axle_codegen_llvm_kernel::compare::{IntCmp, Signedness};
+use axle_codegen_llvm_kernel::downcast;
+use axle_codegen_llvm_kernel::ir::{Cond, Value};
+use axle_codegen_llvm_kernel::types::FloatBits;
 
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::builtins::widen::Widening;

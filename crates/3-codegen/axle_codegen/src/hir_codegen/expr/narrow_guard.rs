@@ -10,12 +10,12 @@ use axle_common::abi::{narrow_trap, symbol};
 use axle_common::IntBits;
 use axle_hir::{HirType, ScalarSignedness};
 
-use axle_codegen_kernel::bounds::{GuardAbort, SplitLabels, WindowGuardLabels};
-use axle_codegen_kernel::calls::CallArgs;
-use axle_codegen_kernel::compare::Signedness;
-use axle_codegen_kernel::downcast;
-use axle_codegen_kernel::ir::{Function, Int, Value};
-use axle_codegen_kernel::widths::IntWindow;
+use axle_codegen_llvm_kernel::bounds::{GuardAbort, SplitLabels, WindowGuardLabels};
+use axle_codegen_llvm_kernel::calls::CallArgs;
+use axle_codegen_llvm_kernel::compare::Signedness;
+use axle_codegen_llvm_kernel::downcast;
+use axle_codegen_llvm_kernel::ir::{Function, Int, Value};
+use axle_codegen_llvm_kernel::widths::IntWindow;
 
 use super::casts::Conversion;
 use super::ProgramCodegen;

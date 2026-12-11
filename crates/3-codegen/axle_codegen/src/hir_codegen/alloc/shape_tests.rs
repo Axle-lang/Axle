@@ -13,7 +13,7 @@ use axle_hir::{
     TypeId, Visibility,
 };
 
-use axle_codegen_kernel::ir::Context;
+use axle_codegen_llvm_kernel::ir::Context;
 
 use crate::hir_codegen::alloc::site::AllocSite;
 use crate::hir_codegen::alloc::tier_resolver::{resolve_tier, TierKind};

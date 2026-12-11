@@ -13,11 +13,11 @@ use std::sync::OnceLock;
 use axle_common::SimdCapabilities;
 use axle_hir::stdlib_metadata::StdlibMetadata;
 
-use axle_codegen_kernel::ir::Context;
-use axle_codegen_kernel::machine::{
+use axle_codegen_llvm_kernel::ir::Context;
+use axle_codegen_llvm_kernel::machine::{
     self, Machine, MachineCache, MachineKey, PassPipeline, TargetMachineError,
 };
-use axle_codegen_kernel::module::{Module, ModuleLinkError};
+use axle_codegen_llvm_kernel::module::{Module, ModuleLinkError};
 
 use super::{alloc_stats, Compiler};
 use crate::error::{llvm_err_vec as codegen_err_vec, msg, CodegenError};
@@ -340,7 +340,7 @@ pub(super) fn verify_module(module: &Module<'_>) -> Result<(), Vec<CodegenError>
 thread_local! {
     /// Per-thread memo of [`Compiler::generic_target_machine`]'s machines; the
     /// reuse mechanism is the kernel's
-    /// [`MachineCache`](axle_codegen_kernel::machine::MachineCache). Per thread
+    /// [`MachineCache`](axle_codegen_llvm_kernel::machine::MachineCache). Per thread
     /// because `Machine` is `!Send + !Sync`.
     static GENERIC_MACHINE_CACHE: RefCell<MachineCache> =
         const { RefCell::new(MachineCache::new()) };
@@ -382,10 +382,10 @@ fn baseline_cpu_attrs(arch: Arch) -> (Option<String>, Option<String>) {
 mod tests {
     use std::rc::Rc;
 
-    use axle_codegen_kernel::calls::FnParams;
-    use axle_codegen_kernel::ir::Context;
-    use axle_codegen_kernel::machine::TargetMachineError;
-    use axle_codegen_kernel::module::{Module, ModuleLinkError};
+    use axle_codegen_llvm_kernel::calls::FnParams;
+    use axle_codegen_llvm_kernel::ir::Context;
+    use axle_codegen_llvm_kernel::machine::TargetMachineError;
+    use axle_codegen_llvm_kernel::module::{Module, ModuleLinkError};
 
     use super::{
         baseline_cpu_attrs, module_link_error, pass_manager_machine_error, verify_module, Compiler,

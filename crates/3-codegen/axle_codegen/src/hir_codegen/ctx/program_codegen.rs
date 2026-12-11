@@ -13,9 +13,9 @@
 use axle_hir::stdlib_metadata::StdlibMetadata;
 use axle_hir::{FunctionId, HirProgram, RefcountAtomicity, TypeId, TypeIndices};
 
-use axle_codegen_kernel::ir::{Context, Value};
-use axle_codegen_kernel::module::{GlobalScope, Module};
-use axle_codegen_kernel::types::Types;
+use axle_codegen_llvm_kernel::ir::{Context, Value};
+use axle_codegen_llvm_kernel::module::{GlobalScope, Module};
+use axle_codegen_llvm_kernel::types::Types;
 
 use super::emit_state::EmitState;
 use super::module_cg::ModuleCg;

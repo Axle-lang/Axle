@@ -9,9 +9,9 @@ use axle_hir::{
     HirStmtKind, HirType, ParamId,
 };
 
-use axle_codegen_kernel::calls::FnParams;
-use axle_codegen_kernel::downcast;
-use axle_codegen_kernel::ir::{Context, Int, Value};
+use axle_codegen_llvm_kernel::calls::FnParams;
+use axle_codegen_llvm_kernel::downcast;
+use axle_codegen_llvm_kernel::ir::{Context, Int, Value};
 
 use super::emit_count_guard;
 use crate::hir_codegen::test_support::defining_line;

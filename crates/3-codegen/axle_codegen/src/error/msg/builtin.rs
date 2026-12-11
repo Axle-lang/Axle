@@ -2,8 +2,8 @@
 
 use std::fmt::{Debug, Display};
 
-use axle_codegen_kernel::dispatch::Arity;
-use axle_codegen_kernel::types::FloatBits;
+use axle_codegen_core::dispatch::Arity;
+use axle_codegen_llvm_kernel::types::FloatBits;
 
 /// BuiltinId indexed past the `axle_hir::builtins::BUILTINS` table.
 pub fn builtin_id_out_of_range(id: impl Display) -> String {

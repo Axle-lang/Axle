@@ -42,11 +42,11 @@ use axle_common::limits::{
 };
 use axle_common::IntBits;
 
-use axle_codegen_kernel::compare::{IntCmp, Signedness};
-use axle_codegen_kernel::ir::{Addr, Int};
-use axle_codegen_kernel::module;
-use axle_codegen_kernel::regions::{CondBranch, CondBranchLabels};
-use axle_codegen_kernel::widths::SignFill;
+use axle_codegen_llvm_kernel::compare::{IntCmp, Signedness};
+use axle_codegen_llvm_kernel::ir::{Addr, Int};
+use axle_codegen_llvm_kernel::module;
+use axle_codegen_llvm_kernel::regions::{CondBranch, CondBranchLabels};
+use axle_codegen_llvm_kernel::widths::SignFill;
 
 use crate::error::CodegenError;
 use crate::hir_codegen::optimization::metadata::branch_weights::{self, BranchProfile};
@@ -88,7 +88,7 @@ pub(crate) struct ChunkSlots<'ctx> {
 /// no diagnostic.
 ///
 /// So the linkage follows the unit's
-/// [`GlobalScope`](axle_codegen_kernel::module::GlobalScope): private when one
+/// [`GlobalScope`](axle_codegen_llvm_kernel::module::GlobalScope): private when one
 /// module is the whole binary, and one owner plus N importers when it is not.
 pub(super) fn arena_globals<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
@@ -442,8 +442,8 @@ mod tests {
         HirProgram, HirStmt, HirStmtKind, HirType, HirTypeDef, Visibility,
     };
 
-    use axle_codegen_kernel::calls::FnParams;
-    use axle_codegen_kernel::ir::Context;
+    use axle_codegen_llvm_kernel::calls::FnParams;
+    use axle_codegen_llvm_kernel::ir::Context;
 
     use super::emit_arena_mark;
     use crate::hir_codegen::test_support::{fn_from_stmts, function_body};

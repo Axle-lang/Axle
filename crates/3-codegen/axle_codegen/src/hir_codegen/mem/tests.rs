@@ -14,7 +14,7 @@ use axle_hir::{
     ParamId, PassId, Reason, ScalarSignedness, SlotClass, Stamped, Visibility,
 };
 
-use axle_codegen_kernel::ir::Context;
+use axle_codegen_llvm_kernel::ir::Context;
 
 use crate::hir_codegen::compile_hir_to_module;
 

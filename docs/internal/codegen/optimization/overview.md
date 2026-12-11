@@ -39,7 +39,7 @@ optimization/
 │   ├── pointee.rs           # the dereferenceable(n) / align(n) both positions read
 │   ├── runtime_attrs/       # per-symbol attr bundles: catalogue.rs (the table) + plan.rs (projection + doors) + mod.rs (entry) + hoist_tests.rs
 │   ├── memory_effect.rs     # sema's MemoryEffect projected onto LLVM's typed memory(...) attribute
-│   ├── names.rs             # the free-form string attribute key alloc-family (allockind is the kernel's AllocFnKind)
+│   ├── names.rs             # the free-form string attribute key alloc-family (allockind is the LLVM kernel's AllocFnKind)
 │   └── param_attrs/
 │       ├── annotated.rs     # noalias
 │       ├── nullness.rs      # nonnull / noundef
@@ -81,10 +81,10 @@ never spell the `@llvm.*` name inline — each forwards to a
 `LL_INTR_LIFETIME_{START,END}`, `LL_INTR_MEMCPY_INLINE_I64`), so
 `labels/` is the one module answering "what LLVM intrinsics does codegen
 declare". `memcpy_inline` stamps the pointee alignment on its two
-pointer call-args through the kernel helper
-`axle_codegen_kernel::annotate::apply_call_param_align` rather than a local literal.
+pointer call-args through the LLVM kernel helper
+`axle_codegen_llvm_kernel::annotate::apply_call_param_align` rather than a local literal.
 The integer-valued attributes (`allocsize`, `memory`, `dereferenceable`,
-`align`) are the kernel's to spell; `optimization::attrs::names` holds only the
+`align`) are the LLVM kernel's to spell; `optimization::attrs::names` holds only the
 free-form *string* key/value attribute `alloc-family`.
 
 ## Sema → codegen contract
@@ -154,7 +154,7 @@ baseline (`x86-64-v2` / `generic`) by default; the host CPU only under an
 explicit `--target-cpu native` (`Compiler::with_native_tuning`). An explicit
 `--target-cpu` / `--target-features` names its own axis and wins over the
 default. Every machine is built through the one kernel constructor
-`axle_codegen_kernel::target::build_machine` (reloc / code-model SSOT).
+`axle_codegen_llvm_kernel::machine::build_machine` (reloc / code-model SSOT).
 
 When stdlib bitcode was merged, `prepare_user_module` runs a
 **standalone `globaldce`** (`strip_dead_globals`, generic machine) after
@@ -202,7 +202,7 @@ program comes in ahead of the equivalent Rust `.clone()`.
 For each such leaf, `axle_runtime`'s `build.rs` compiles a **self-contained**
 module (`src/mem/shared/shared_obj.rs`,
 `src/ffi/marshal/{string_free,string_len,byte_at}.rs`)
-to **textual** LLVM IR (textual because the kernel's `parse_ir` rejects rustc's
+to **textual** LLVM IR (textual because the LLVM kernel's `parse_ir` rejects rustc's
 *bitcode* encoding even at a matching LLVM version), and generates the
 `RUNTIME_NATIVE_IR: &[(&str, &[u8])]` array (`src/lib.rs` `include!`s it)
 pairing each leaf's name with its blob — declaring a leaf is a one-line edit
@@ -213,9 +213,9 @@ allocation inside an inlined leaf is invisible to the allocator redirect, and
 so does `NativeLeaves::OutOfLine`, for a module that must not depend on the
 build host),
 `Compiler::with_native_ir_leaves(axle_runtime::RUNTIME_NATIVE_IR)` registers
-the whole batch on `axle_codegen_kernel::module::NativeIrRegistry`, and
+the whole batch on `axle_codegen_llvm_kernel::module::NativeIrRegistry`, and
 `Compiler::import_native_ir` folds it into the user module in one
-`NativeIrRegistry::fold_into` call through the kernel's
+`NativeIrRegistry::fold_into` call through the LLVM kernel's
 `import_ir_as_available_externally`, which re-links every definition as
 **`available_externally`** with its `target-cpu` / `target-features`
 attributes stripped — so the `default<O…>` inliner pulls the body into the

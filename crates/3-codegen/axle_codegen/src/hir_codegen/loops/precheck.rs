@@ -21,12 +21,12 @@
 
 use axle_hir::{HirBoundsPrecheck, HirExpr, HirPrecheckLevel};
 
-use axle_codegen_kernel::compare::{IntCmp, OrderRel};
-use axle_codegen_kernel::downcast;
-use axle_codegen_kernel::ir::Int;
-use axle_codegen_kernel::regions::{CondGuard, CondGuardLabels, GuardedEdge};
-use axle_codegen_kernel::types::IntRepr;
-use axle_codegen_kernel::widths::SignFill;
+use axle_codegen_llvm_kernel::compare::{IntCmp, OrderRel};
+use axle_codegen_llvm_kernel::downcast;
+use axle_codegen_llvm_kernel::ir::Int;
+use axle_codegen_llvm_kernel::regions::{CondGuard, CondGuardLabels, GuardedEdge};
+use axle_codegen_llvm_kernel::types::IntRepr;
+use axle_codegen_llvm_kernel::widths::SignFill;
 
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};

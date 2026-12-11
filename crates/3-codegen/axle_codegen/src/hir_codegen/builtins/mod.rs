@@ -39,8 +39,8 @@ use print::{LineEnding, PrintStream};
 use axle_common::abi::fn_name;
 use axle_hir::{builtins, BuiltinId, HirExpr};
 
-use axle_codegen_kernel::dispatch::{Arity, BuiltinDispatcher};
-use axle_codegen_kernel::ir::Value;
+use axle_codegen_core::dispatch::{Arity, BuiltinDispatcher};
+use axle_codegen_llvm_kernel::ir::Value;
 
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};

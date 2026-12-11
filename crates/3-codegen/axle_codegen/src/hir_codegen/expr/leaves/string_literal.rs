@@ -24,11 +24,11 @@ use std::ffi::CString;
 use axle_common::{limits, IntBits};
 use axle_hir::StringId;
 
-use axle_codegen_kernel::annotate::ProvenAlignment;
-use axle_codegen_kernel::ir::{Global, Pointer, Value};
-use axle_codegen_kernel::module;
-use axle_codegen_kernel::types::Packing;
-use axle_codegen_kernel::widths::SignFill;
+use axle_codegen_llvm_kernel::annotate::ProvenAlignment;
+use axle_codegen_llvm_kernel::ir::{Global, Pointer, Value};
+use axle_codegen_llvm_kernel::module;
+use axle_codegen_llvm_kernel::types::Packing;
+use axle_codegen_llvm_kernel::widths::SignFill;
 
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};

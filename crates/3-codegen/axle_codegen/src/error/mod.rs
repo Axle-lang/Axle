@@ -9,7 +9,7 @@
 //! Diagnostic message templates live in the [`msg`] sub-module
 //! and are split by topic — see `msg/mod.rs` for the index.
 
-use axle_codegen_kernel::ir::IrError;
+use axle_codegen_llvm_kernel::ir::IrError;
 use axle_link::LinkError;
 
 pub mod msg;

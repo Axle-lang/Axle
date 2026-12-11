@@ -11,7 +11,7 @@
 
 use axle_hir::{ArrayCountProof, DataInit, HirAllocStrategy, HirExpr};
 
-use axle_codegen_kernel::ir::Value;
+use axle_codegen_llvm_kernel::ir::Value;
 
 use super::alloc::{new_array_buffer, try_calloc_buffer, try_stack_alloc_buffer};
 use super::fill::fill_heap_buffer_with;

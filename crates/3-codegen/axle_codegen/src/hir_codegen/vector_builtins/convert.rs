@@ -10,9 +10,9 @@ use std::cmp::Ordering;
 
 use axle_hir::{HirExpr, VectorElem, VectorShape};
 
-use axle_codegen_kernel::calls::CallArgs;
-use axle_codegen_kernel::downcast;
-use axle_codegen_kernel::ir::{Value, Vector};
+use axle_codegen_llvm_kernel::calls::CallArgs;
+use axle_codegen_llvm_kernel::downcast;
+use axle_codegen_llvm_kernel::ir::{Value, Vector};
 
 use super::lanewise::call_lane_intrinsic;
 use super::{vec_llvm_ty, ProgramCodegen};

@@ -4,8 +4,8 @@
 use axle_common::abi::EXCEPTION_CLASS_ID_KIND;
 use axle_hir::{HirBlock, HirCatchClause, TypeId};
 
-use axle_codegen_kernel::compare::IntCmp;
-use axle_codegen_kernel::ir::{Block, Cond, Function, Int};
+use axle_codegen_llvm_kernel::compare::IntCmp;
+use axle_codegen_llvm_kernel::ir::{Block, Cond, Function, Int};
 
 use super::caught_object::{bind_caught_exception, emit_caught_exception_free};
 use super::finally::{BlockAfterFinally, RunnableFinally};

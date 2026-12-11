@@ -125,8 +125,8 @@ pub const TABLE: &[Confinement] = &[
         rule: Rule::ObjectEmitOutsideDoor,
         scope: CODEGEN_AND_KERNEL,
         shape: Shape::MethodCall(&["write_to_file"]),
-        doors: &["axle_codegen_kernel/src/emit.rs"],
-        remedy: "emit through `axle_codegen_kernel::machine::verify_and_write`, or — \
+        doors: &["axle_codegen_llvm_kernel/src/machine/emit.rs"],
+        remedy: "emit through `axle_codegen_llvm_kernel::machine::verify_and_write`, or — \
                  from axle_codegen — through `binary::write_module`. A module written \
                  without that verification produces an object the linker accepts and \
                  the program does not survive, with no diagnostic naming either",
@@ -155,8 +155,8 @@ pub const TABLE: &[Confinement] = &[
         rule: Rule::LldReachedOutsideDoor,
         scope: LINKING,
         shape: Shape::IdentPrefix("axle_lld_link_"),
-        doors: &["axle_codegen_kernel/src/lld.rs"],
-        remedy: "link through `axle_codegen_kernel::machine::lld_link`. Reaching the \
+        doors: &["axle_codegen_llvm_kernel/src/machine/lld.rs"],
+        remedy: "link through `axle_codegen_llvm_kernel::machine::lld_link`. Reaching the \
                  shim directly skips the poison flag that stops a second link running \
                  on state LLD has already declared spent — an image nothing reports as \
                  suspect",
@@ -171,9 +171,9 @@ pub const TABLE: &[Confinement] = &[
             // sysroot search paths, none of which this compiler synthesises.
             any_of: &["lld-link", "ld.lld"],
         },
-        doors: &["axle_codegen_kernel/src/lld.rs"],
+        doors: &["axle_codegen_llvm_kernel/src/machine/lld.rs"],
         remedy: "LLD is linked into this compiler; call it through \
-                 `axle_codegen_kernel::machine::lld_link`. Spawning it puts `lld-link` \
+                 `axle_codegen_llvm_kernel::machine::lld_link`. Spawning it puts `lld-link` \
                  back on the user's PATH as a requirement, which is the whole thing the \
                  in-process link removes",
     },

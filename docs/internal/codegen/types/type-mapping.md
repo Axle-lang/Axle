@@ -1,12 +1,12 @@
 # Type mapping — `HirType` → `Repr`
 
-**What.** The table that turns each Axle type (`HirType`) into the LLVM representation the kernel emits (`Repr`).
+**What.** The table that turns each Axle type (`HirType`) into the LLVM representation the LLVM kernel emits (`Repr`).
 
 **Why.** Every lowerer needs the same answer for a type. Sizes, layouts and ABI shapes are decided in one mapper, so two lowerers cannot disagree about a width.
 
 **How.** `HirTypeMapper::map` matches each variant once. The sections below cover the representations that need more than one line: strings and enums in full, and the RTTI slot and struct layout on their own pages.
 
-`types/table.rs::HirTypeMapper` — the only place that turns `HirType` into the kernel's `types::Repr<'ctx>`. The mapper is built over `ctx.types()`, the type family of the context the program is emitted into, so a width it names is the width every lowerer names.
+`types/table.rs::HirTypeMapper` — the only place that turns `HirType` into the LLVM kernel's `types::Repr<'ctx>`. The mapper is built over `ctx.types()`, the type family of the context the program is emitted into, so a width it names is the width every lowerer names.
 
 ## Mapping
 
@@ -27,7 +27,7 @@
 | `User(TypeId)` | registered `StructRepr` (Pass 1) — class / struct / enum (see [Enum representation](#enum-representation)); a bare stdlib **handle** class maps to `i64`; a trait maps to an opaque pointer everywhere, and a class or exception to one in parameter position |
 | `Range<T>` | anonymous `{ T start, T end, i1 inclusive }` `StructRepr` |
 | `Future<T>` | `IntRepr(i64)` — the shared handle ID; `axle_await` consumes it whichever backing the entry holds |
-| `Function(sig)` | a bare `ptr` when the signature's ABI is thin (`sig.abi.is_thin()`); otherwise a **fat pointer** `{ ptr code, ptr env }` (`axle_codegen_kernel::types::fat_pointer_type` via `closure_fat_type`) — a closure carrier |
+| `Function(sig)` | a bare `ptr` when the signature's ABI is thin (`sig.abi.is_thin()`); otherwise a **fat pointer** `{ ptr code, ptr env }` (`axle_codegen_llvm_kernel::types::fat_pointer_type` via `closure_fat_type`) — a closure carrier |
 | `Error` | raises `CodegenError::Internal` — sema must replace `Error` placeholders before codegen runs |
 | `Vec { elem, lanes }` | `<lanes x elem>` (SIMD) |
 | `TypeParam(_)` | placeholder `i8` (template body) |
@@ -137,9 +137,9 @@ An `enum` is a **value type** — never heap-allocated (`decl_types::enum_body`)
   goes through) and `field_types` (the load type per field), both built from the
   declared field types so the two sides agree.
 
-Both shapes are the kernel's **tag-first aggregate**: field 0 is the
+Both shapes are the LLVM kernel's **tag-first aggregate**: field 0 is the
 discriminant, and whatever follows is the payload the discriminant chooses
-between. `axle_codegen_kernel::builder::tagged::tag_first_constant` owns that layout for the
+between. `axle_codegen_llvm_kernel::types::tag_first_constant` owns that layout for the
 constant case. It refuses a struct with no field 0, a field 0 that is not an
 integer, and a tag whose width differs from field 0's, so a producer cannot
 assemble a shape the readers do not expect.

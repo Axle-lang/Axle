@@ -2,8 +2,8 @@
 
 use axle_hir::ArraySize;
 
-use axle_codegen_kernel::ir::Context;
-use axle_codegen_kernel::types::FloatBits;
+use axle_codegen_llvm_kernel::ir::Context;
+use axle_codegen_llvm_kernel::types::FloatBits;
 
 use super::*;
 

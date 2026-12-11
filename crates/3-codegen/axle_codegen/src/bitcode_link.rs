@@ -3,7 +3,7 @@
 //!
 //! Bitcode-level merging is distinct from `crates/3-codegen/axle_link/src/linker.rs`, which
 //! drives `lld` to link object files into an executable. This module
-//! operates entirely on in-memory [`Module`](axle_codegen_kernel::module::Module)
+//! operates entirely on in-memory [`Module`](axle_codegen_llvm_kernel::module::Module)
 //! blobs.
 //!
 //! Two flows:
@@ -30,8 +30,8 @@
 //! [`compile_hir_to_bitcode`](Compiler::compile_hir_to_bitcode) before folding,
 //! so the output starts from valid IR.
 
-use axle_codegen_kernel::ir::Context;
-use axle_codegen_kernel::module;
+use axle_codegen_llvm_kernel::ir::Context;
+use axle_codegen_llvm_kernel::module;
 
 use crate::compiler::{module_link_error, Compiler};
 use crate::error::{llvm_err_vec as codegen_err_vec, CodegenError};
@@ -104,7 +104,7 @@ impl Compiler {
 /// **file read by a strict external tool** (`llvm-dis`, `clang -flto`, the
 /// LTO plugin).
 ///
-/// [`Module::bitcode`](axle_codegen_kernel::module::Module::bitcode) answers
+/// [`Module::bitcode`](axle_codegen_llvm_kernel::module::Module::bitcode) answers
 /// the bitcode stream **plus one** trailing nul byte — the byte layout the
 /// kernel's own bitcode reader expects back, and strips again.
 ///

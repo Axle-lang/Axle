@@ -28,10 +28,10 @@
 
 use axle_hir::TypeId;
 
-use axle_codegen_kernel::calls::CallArgs;
-use axle_codegen_kernel::downcast;
-use axle_codegen_kernel::ir::Pointer;
-use axle_codegen_kernel::regions::{NullGuard, NullGuardLabels, TagSwitch, TagSwitchLabels};
+use axle_codegen_llvm_kernel::calls::CallArgs;
+use axle_codegen_llvm_kernel::downcast;
+use axle_codegen_llvm_kernel::ir::Pointer;
+use axle_codegen_llvm_kernel::regions::{NullGuard, NullGuardLabels, TagSwitch, TagSwitchLabels};
 
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::alloc::array_free::{emit_dtor_then_free, FreeDoor};

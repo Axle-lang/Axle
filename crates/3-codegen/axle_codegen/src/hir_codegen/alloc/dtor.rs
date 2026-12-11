@@ -24,9 +24,9 @@
 
 use axle_hir::{FunctionId, TypeId};
 
-use axle_codegen_kernel::calls::CallArgs;
-use axle_codegen_kernel::ir::Pointer;
-use axle_codegen_kernel::types::PointerRepr;
+use axle_codegen_llvm_kernel::calls::CallArgs;
+use axle_codegen_llvm_kernel::ir::Pointer;
+use axle_codegen_llvm_kernel::types::PointerRepr;
 
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::{read, ProgramCodegen};

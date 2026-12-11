@@ -24,11 +24,11 @@
 use axle_common::IntBits;
 use axle_hir::{AtomicCell, AtomicLowering, AtomicOperation, AtomicOrdering, HirExpr};
 
-use axle_codegen_kernel::atomics::{Ordering, RmwOp};
-use axle_codegen_kernel::downcast;
-use axle_codegen_kernel::ir::{Int, Pointer, Value};
-use axle_codegen_kernel::regions::{NullGuard, NullGuardLabels};
-use axle_codegen_kernel::types::IntRepr;
+use axle_codegen_llvm_kernel::atomics::{Ordering, RmwOp};
+use axle_codegen_llvm_kernel::downcast;
+use axle_codegen_llvm_kernel::ir::{Int, Pointer, Value};
+use axle_codegen_llvm_kernel::regions::{NullGuard, NullGuardLabels};
+use axle_codegen_llvm_kernel::types::IntRepr;
 
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
@@ -302,7 +302,7 @@ mod tests {
         HirProgram, HirStmt, HirStmtKind, HirType, ParamId,
     };
 
-    use axle_codegen_kernel::ir::Context;
+    use axle_codegen_llvm_kernel::ir::Context;
 
     use super::*;
     use crate::hir_codegen::compile_hir_to_module;

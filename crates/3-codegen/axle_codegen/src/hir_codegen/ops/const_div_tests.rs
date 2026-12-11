@@ -1,6 +1,6 @@
 //! Unit tests of the `const_div` module.
 
-use axle_codegen_kernel::ir::Context;
+use axle_codegen_llvm_kernel::ir::Context;
 
 use super::*;
 

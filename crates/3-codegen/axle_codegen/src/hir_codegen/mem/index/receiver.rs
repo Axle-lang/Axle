@@ -13,7 +13,7 @@
 
 use axle_hir::{HirExpr, HirType};
 
-use axle_codegen_kernel::ir::{Pointer, Value};
+use axle_codegen_llvm_kernel::ir::{Pointer, Value};
 
 use super::{cached_struct_field_gep, compute_index_gep, GepPlan};
 use crate::error::{internal_err, msg, CodegenError};

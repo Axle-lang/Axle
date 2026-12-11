@@ -8,7 +8,7 @@ use axle_common::abi::symbol;
 use axle_common::IntBits;
 use axle_hir::{AsyncDropKind, SpawnRuntime};
 
-use axle_codegen_kernel::ir::{Int, Pointer};
+use axle_codegen_llvm_kernel::ir::{Int, Pointer};
 
 use crate::error::CodegenError;
 use crate::hir_codegen::alloc::dtor;

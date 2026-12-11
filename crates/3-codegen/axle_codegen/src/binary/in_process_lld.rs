@@ -6,7 +6,7 @@
 
 use std::ffi::OsString;
 
-use axle_codegen_kernel::machine::{self, LldError, LldFlavor};
+use axle_codegen_llvm_kernel::machine::{self, LldError, LldFlavor};
 use axle_link::{CoffLinker, LldRefusal};
 
 /// LLD's COFF driver, run in this process.

@@ -14,10 +14,10 @@
 use axle_common::abi::{fn_name, REFCOUNT_DEC_UNDERFLOW_MSG};
 use axle_hir::{HirExpr, LastDrop, PointerNullability, RefcountAtomicity, TypeId};
 
-use axle_codegen_kernel::atomics::{Ordering, SyncScope};
-use axle_codegen_kernel::compare::{IntCmp, OrderRel};
-use axle_codegen_kernel::ir::{Cond, Int, Pointer, Value};
-use axle_codegen_kernel::regions::{
+use axle_codegen_llvm_kernel::atomics::{Ordering, SyncScope};
+use axle_codegen_llvm_kernel::compare::{IntCmp, OrderRel};
+use axle_codegen_llvm_kernel::ir::{Cond, Int, Pointer, Value};
+use axle_codegen_llvm_kernel::regions::{
     CondGuard, CondGuardLabels, GuardedEdge, NullGuard, NullGuardLabels,
 };
 
@@ -326,7 +326,7 @@ mod tests {
         ParamRcConvention, PointerNullability, RefcountAtomicity, TypeId, Visibility,
     };
 
-    use axle_codegen_kernel::ir::Context;
+    use axle_codegen_llvm_kernel::ir::Context;
 
     use crate::hir_codegen::compile_hir_to_module;
     use crate::hir_codegen::test_support::function_body;

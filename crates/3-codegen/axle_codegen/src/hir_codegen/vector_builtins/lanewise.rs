@@ -16,12 +16,12 @@
 use axle_common::IntBits;
 use axle_hir::{HirExpr, VectorOp, VectorShape};
 
-use axle_codegen_kernel::calls::CallArgs;
-use axle_codegen_kernel::compare::Signedness;
-use axle_codegen_kernel::ir::{Value, Vector};
-use axle_codegen_kernel::types::{IntRepr, VectorRepr};
-use axle_codegen_kernel::widths::SignFill;
-use axle_codegen_kernel::{downcast, module};
+use axle_codegen_llvm_kernel::calls::CallArgs;
+use axle_codegen_llvm_kernel::compare::Signedness;
+use axle_codegen_llvm_kernel::ir::{Value, Vector};
+use axle_codegen_llvm_kernel::types::{IntRepr, VectorRepr};
+use axle_codegen_llvm_kernel::widths::SignFill;
+use axle_codegen_llvm_kernel::{downcast, module};
 
 use super::{call_intrinsic, vec_llvm_ty, ProgramCodegen};
 use crate::error::{internal_err, msg, CodegenError};

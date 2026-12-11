@@ -11,8 +11,8 @@
 use axle_common::IntBits;
 use axle_hir::{GlobalId, HirConstValue};
 
-use axle_codegen_kernel::ir::Value;
-use axle_codegen_kernel::widths::SignFill;
+use axle_codegen_llvm_kernel::ir::Value;
+use axle_codegen_llvm_kernel::widths::SignFill;
 
 use super::{literals, string_literal, ProgramCodegen};
 use crate::error::{internal_err, msg, CodegenError};

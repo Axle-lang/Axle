@@ -10,8 +10,7 @@
 //! Accessors go through `cached_in` / `record_in`, so rotation precedes every
 //! lookup. The ones with a body of their own say why.
 
-use axle_codegen_kernel::caches::SsaIdentity;
-use axle_codegen_kernel::ir::{Pointer, Value};
+use axle_codegen_llvm_kernel::ir::{Pointer, SsaIdentity, Value};
 
 use super::cache_keys;
 use crate::hir_codegen::ctx::emit_state::HeapPtrSlot;

@@ -13,10 +13,10 @@
 use axle_common::abi::symbol;
 use axle_hir::{HirExpr, VectorShape};
 
-use axle_codegen_kernel::calls::CallArgs;
-use axle_codegen_kernel::downcast;
-use axle_codegen_kernel::ir::{Value, Vector};
-use axle_codegen_kernel::types::VectorRepr;
+use axle_codegen_llvm_kernel::calls::CallArgs;
+use axle_codegen_llvm_kernel::downcast;
+use axle_codegen_llvm_kernel::ir::{Value, Vector};
+use axle_codegen_llvm_kernel::types::VectorRepr;
 
 use super::runtime_kernel::RuntimeKernel;
 use super::{call_intrinsic, vec_llvm_ty, ProgramCodegen};
@@ -153,7 +153,7 @@ mod tests {
         HirProgram, HirStmt, HirStmtKind, VectorElem, VectorOp, VectorShape,
     };
 
-    use axle_codegen_kernel::ir::Context;
+    use axle_codegen_llvm_kernel::ir::Context;
 
     use crate::error::CodegenError;
     use crate::hir_codegen::{

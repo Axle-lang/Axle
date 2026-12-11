@@ -14,8 +14,8 @@
 use axle_common::IntBits;
 use axle_hir::{HirLValue, HirType};
 
-use axle_codegen_kernel::downcast;
-use axle_codegen_kernel::ir::{Int, Value};
+use axle_codegen_llvm_kernel::downcast;
+use axle_codegen_llvm_kernel::ir::{Int, Value};
 
 use crate::error::CodegenError;
 use crate::hir_codegen::ProgramCodegen;

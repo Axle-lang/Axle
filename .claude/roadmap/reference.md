@@ -316,7 +316,7 @@ extracted from are pruned, which is what it was written for. Each line is
   this pass — refcount inc/dec as inline `atomicrmw`, the arena bump-alloc
   fast path, and the `Shared`/`Weak` free/downgrade/upgrade + string
   free/length leaves folding in as `available_externally` via
-  `axle_codegen_kernel::module::NativeIrRegistry`) is landed.
+  `axle_codegen_llvm_kernel::module::NativeIrRegistry`) is landed.
 - 🟠 S2 · `codegen/hir_codegen/expr/control.rs` (`null_coalesce`) + `.../expr/match_expr.rs` — mixed-width `match`-arm / branch phi coercion; blocked on the sema policy for arm/branch width unification (question for @arch/sema).
 - 🟠 S2 (architectural) · `codegen/alloc` S2-001 residual — letting `FreeArray` carry a *huge* `free_size` so element cleanup **and** huge-tier release compose on one path (today sema keeps huge owning-arrays on `DropArray`, so the matrix hole is closed by routing, not a composing emitter); needs sema-routing + `FreeArray`-variant + runtime coordination. No active bug. (The S1 array-teardown blockers this residual sits on top of are fixed: buffer-free is the single tier-aware `codegen/hir_codegen/alloc/tier_resolver.rs::emit_buffer_free(base, free_size)`, the `FreeArray` loop counter is an entry-block alloca, and the huge base/size are reconciled in `codegen/hir_codegen/alloc/{array_free,free}.rs`.)
 - 🟡 S3 (CONV-001, field-surface) · `codegen/alloc/heap.rs` `resolve_ctor` S3-002 — codegen walks the base-class chain to resolve a subclass's inherited ctor; stamping `effective_ctor: Option<FunctionId>` needs a new field on `HirTypeDef::Class` (many construction sites) + a sema pass ordered after the ctor registry. Borderline (reads type-table fields, not `match &kind`), low risk today; deferred.

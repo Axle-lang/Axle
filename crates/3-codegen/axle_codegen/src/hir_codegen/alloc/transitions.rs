@@ -22,10 +22,10 @@
 use axle_common::abi::symbol;
 use axle_hir::{HirExpr, HirType, RefcountAtomicity};
 
-use axle_codegen_kernel::atomics::{Ordering, SyncScope};
-use axle_codegen_kernel::downcast;
-use axle_codegen_kernel::ir::{Pointer, Value};
-use axle_codegen_kernel::regions::{CondBranch, CondBranchLabels};
+use axle_codegen_llvm_kernel::atomics::{Ordering, SyncScope};
+use axle_codegen_llvm_kernel::downcast;
+use axle_codegen_llvm_kernel::ir::{Pointer, Value};
+use axle_codegen_llvm_kernel::regions::{CondBranch, CondBranchLabels};
 
 use super::refcount;
 use crate::error::{internal_err, msg, CodegenError};

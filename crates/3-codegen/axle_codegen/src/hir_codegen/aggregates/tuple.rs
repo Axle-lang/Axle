@@ -3,8 +3,8 @@
 
 use axle_hir::{HirExpr, HirType};
 
-use axle_codegen_kernel::downcast;
-use axle_codegen_kernel::ir::Value;
+use axle_codegen_llvm_kernel::downcast;
+use axle_codegen_llvm_kernel::ir::Value;
 
 use crate::error::CodegenError;
 use crate::hir_codegen::ProgramCodegen;

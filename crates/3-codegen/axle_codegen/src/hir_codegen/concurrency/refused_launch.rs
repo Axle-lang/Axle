@@ -26,11 +26,11 @@
 
 use axle_common::abi::symbol;
 
-use axle_codegen_kernel::annotate::{self, AttrKind, FnAttrPlan};
-use axle_codegen_kernel::calls::{self, FnParams};
-use axle_codegen_kernel::downcast;
-use axle_codegen_kernel::ir::{Function, Int, Pointer};
-use axle_codegen_kernel::regions::{SynthFn, SynthFnPlan};
+use axle_codegen_llvm_kernel::annotate::{self, AttrKind, FnAttrPlan};
+use axle_codegen_llvm_kernel::calls::{self, FnParams};
+use axle_codegen_llvm_kernel::downcast;
+use axle_codegen_llvm_kernel::ir::{Function, Int, Pointer};
+use axle_codegen_llvm_kernel::regions::{SynthFn, SynthFnPlan};
 
 use super::args_block::ArgsBlock;
 use super::args_plan::SpawnArgsPlan;

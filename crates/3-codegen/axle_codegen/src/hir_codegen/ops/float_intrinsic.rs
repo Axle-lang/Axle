@@ -15,10 +15,10 @@
 
 use axle_hir::{HirExpr, IntrinsicLowering};
 
-use axle_codegen_kernel::calls::CallArgs;
-use axle_codegen_kernel::downcast;
-use axle_codegen_kernel::ir::Value;
-use axle_codegen_kernel::types::FloatBits;
+use axle_codegen_llvm_kernel::calls::CallArgs;
+use axle_codegen_llvm_kernel::downcast;
+use axle_codegen_llvm_kernel::ir::Value;
+use axle_codegen_llvm_kernel::types::FloatBits;
 
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};

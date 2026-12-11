@@ -14,7 +14,7 @@ use std::collections::{HashMap, HashSet};
 use axle_common::{abi, IntKind};
 use axle_hir::{HirField, HirProgram, HirType, HirTypeDef, TypeId};
 
-use axle_codegen_kernel::types::{Packing, Repr};
+use axle_codegen_llvm_kernel::types::{Packing, Repr};
 
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::{read, ProgramCodegen};

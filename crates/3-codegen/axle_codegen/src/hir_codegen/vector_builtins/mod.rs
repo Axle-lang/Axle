@@ -53,10 +53,10 @@ mod splat;
 
 use axle_hir::{AccessBytes, HirExpr, HirLenSource, VectorOp, VectorShape};
 
-use axle_codegen_kernel::calls::CallArgs;
-use axle_codegen_kernel::ir::{CallSite, Value};
-use axle_codegen_kernel::types::{Repr, VectorRepr};
-use axle_codegen_kernel::{downcast, module};
+use axle_codegen_llvm_kernel::calls::CallArgs;
+use axle_codegen_llvm_kernel::ir::{CallSite, Value};
+use axle_codegen_llvm_kernel::types::{Repr, VectorRepr};
+use axle_codegen_llvm_kernel::{downcast, module};
 
 use self::lanewise::LaneIntrinsic;
 use super::ProgramCodegen;

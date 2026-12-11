@@ -20,10 +20,10 @@
 use axle_common::{IntBits, IntKind};
 use axle_hir::{HirCastExpr, HirType, NarrowingFit, ScalarSignedness};
 
-use axle_codegen_kernel::compare::{FloatCmp, IntCmp, OrderRel, Signedness};
-use axle_codegen_kernel::downcast;
-use axle_codegen_kernel::ir::{Cond, Int, Value};
-use axle_codegen_kernel::types::{FloatBits, Repr};
+use axle_codegen_llvm_kernel::compare::{FloatCmp, IntCmp, OrderRel, Signedness};
+use axle_codegen_llvm_kernel::downcast;
+use axle_codegen_llvm_kernel::ir::{Cond, Int, Value};
+use axle_codegen_llvm_kernel::types::{FloatBits, Repr};
 
 use super::casts::{float_to_int, Conversion};
 use super::ProgramCodegen;

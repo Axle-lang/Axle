@@ -13,10 +13,10 @@
 
 use axle_common::IntBits;
 
-use axle_codegen_kernel::annotate::{self, ProvenAlignment};
-use axle_codegen_kernel::calls::{CallArgs, FnParams};
-use axle_codegen_kernel::ir::{Context, Function, Int, Pointer};
-use axle_codegen_kernel::module::{self, Module};
+use axle_codegen_llvm_kernel::annotate::{self, ProvenAlignment};
+use axle_codegen_llvm_kernel::calls::{CallArgs, FnParams};
+use axle_codegen_llvm_kernel::ir::{Context, Function, Int, Pointer};
+use axle_codegen_llvm_kernel::module::{self, Module};
 
 use crate::error::CodegenError;
 use crate::hir_codegen::ProgramCodegen;
@@ -94,11 +94,11 @@ mod tests {
     use axle_hir::stdlib_metadata::StdlibMetadata;
     use axle_hir::HirProgram;
 
-    use axle_codegen_kernel::ir::Context;
+    use axle_codegen_llvm_kernel::ir::Context;
 
     use super::*;
     use crate::hir_codegen::{CodegenOptions, ProgramCodegen};
-    use axle_codegen_kernel::widths::SignFill;
+    use axle_codegen_llvm_kernel::widths::SignFill;
 
     /// The element proof the emitter carries in production, minted here from a
     /// literal for the fixture below.

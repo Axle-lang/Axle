@@ -13,7 +13,7 @@ use axle_hir::{
     ParamAbiAttrs, ParamId, PassId, Reason, SlotClass, Stamped, Visibility,
 };
 
-use axle_codegen_kernel::ir::Context;
+use axle_codegen_llvm_kernel::ir::Context;
 
 use crate::hir_codegen::compile_hir_to_module;
 use crate::hir_codegen::ops::overflow::assert_unproven_plain;

@@ -42,7 +42,7 @@ use std::process;
 
 use axle_common::Profiler;
 
-use axle_codegen_kernel::calls::FnParams;
+use axle_codegen_llvm_kernel::calls::FnParams;
 
 /// An LLVM IR text that is not IR.
 const NOT_IR: &str = "this is not llvm ir";

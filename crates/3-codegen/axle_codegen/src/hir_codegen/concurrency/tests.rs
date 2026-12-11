@@ -17,9 +17,9 @@ use axle_hir::{
     HirProgram, HirSpawn, HirStmt, HirStmtKind, HirType, HirTypeDef, ParamId, UnwindEdge,
 };
 
-use axle_codegen_kernel::calls::FnParams;
-use axle_codegen_kernel::ir::Context;
-use axle_codegen_kernel::widths::Abi64Encoding;
+use axle_codegen_llvm_kernel::calls::FnParams;
+use axle_codegen_llvm_kernel::ir::Context;
+use axle_codegen_llvm_kernel::widths::Abi64Encoding;
 
 use super::abi64_map::abi64_encoding_of;
 use super::await_op::narrow_i64_to_hir_type;

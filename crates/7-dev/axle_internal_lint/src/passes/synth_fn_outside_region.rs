@@ -18,7 +18,7 @@
 //! The rule is `add_function` itself, because that is the step none of the
 //! four can be written without.
 //!
-//! [`SynthFn`]: axle_codegen_kernel::regions::SynthFn
+//! [`SynthFn`]: axle_codegen_llvm_kernel::regions::SynthFn
 
 use syn::visit::{self, Visit};
 

@@ -29,9 +29,9 @@ use axle_hir::{
     ArrayElementCleanup, ElementOwnership, EnumPayloadDrop, HirType, HirTypeDef, LocalId, TypeId,
 };
 
-use axle_codegen_kernel::ir::Pointer;
-use axle_codegen_kernel::regions::{NullGuard, NullGuardLabels, TagSwitch, TagSwitchLabels};
-use axle_codegen_kernel::types::{Packing, Repr};
+use axle_codegen_llvm_kernel::ir::Pointer;
+use axle_codegen_llvm_kernel::regions::{NullGuard, NullGuardLabels, TagSwitch, TagSwitchLabels};
+use axle_codegen_llvm_kernel::types::{Packing, Repr};
 
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};

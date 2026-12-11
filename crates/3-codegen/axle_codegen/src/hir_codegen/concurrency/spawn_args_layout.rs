@@ -7,7 +7,7 @@
 //! same struct value rather than each rebuilding it from a shared
 //! `arg_llvm_tys` slice that no type captured.
 
-use axle_codegen_kernel::types::{Packing, Repr, StructRepr, Types};
+use axle_codegen_llvm_kernel::types::{Packing, Repr, StructRepr, Types};
 
 /// Layout of the heap struct used to ferry args from a spawn site to
 /// its thunk. Produced once per spawn site and threaded through both
@@ -47,8 +47,8 @@ impl<'ctx> SpawnArgsLayout<'ctx> {
 mod tests {
     use axle_common::IntBits;
 
-    use axle_codegen_kernel::ir::Context;
-    use axle_codegen_kernel::types::FloatBits;
+    use axle_codegen_llvm_kernel::ir::Context;
+    use axle_codegen_llvm_kernel::types::FloatBits;
 
     use super::*;
 

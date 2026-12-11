@@ -40,9 +40,9 @@ pub(in crate::hir_codegen) use vector_math::{
 
 use axle_hir::{BitOp, HirBitBinary, HirType, HirUnaryExpr, OverflowSafety, UnaryOp};
 
-use axle_codegen_kernel::compare::{IntCmp, Signedness};
-use axle_codegen_kernel::downcast;
-use axle_codegen_kernel::ir::{FnBuilder, Int, Value};
+use axle_codegen_llvm_kernel::compare::{IntCmp, Signedness};
+use axle_codegen_llvm_kernel::downcast;
+use axle_codegen_llvm_kernel::ir::{FnBuilder, Int, Value};
 
 use super::{optimization, ProgramCodegen};
 use crate::error::CodegenError;

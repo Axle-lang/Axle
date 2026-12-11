@@ -3,8 +3,8 @@
 
 use axle_hir::{HirExpr, TypeId};
 
-use axle_codegen_kernel::ir::Pointer;
-use axle_codegen_kernel::regions::{NullGuard, NullGuardLabels};
+use axle_codegen_llvm_kernel::ir::Pointer;
+use axle_codegen_llvm_kernel::regions::{NullGuard, NullGuardLabels};
 
 use super::array_free::{self, FreeDoor};
 use super::refcount::PointerNullability;

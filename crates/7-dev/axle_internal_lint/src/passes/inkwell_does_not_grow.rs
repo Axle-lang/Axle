@@ -1,6 +1,6 @@
 //! `axle_codegen` names LLVM nowhere.
 //!
-//! The back end reaches LLVM through `axle_codegen_kernel` and through nothing
+//! The back end reaches LLVM through `axle_codegen_llvm_kernel` and through nothing
 //! else: `inkwell` is absent from its manifest, so a file naming it does not
 //! compile. What this rule holds is the step before that — the import somebody
 //! adds back, together with the manifest line that would make it build.

@@ -46,8 +46,8 @@ mod tests {
     use axle_hir::stdlib_metadata::StdlibMetadata;
     use axle_hir::{HirProgram, HirType, ParamAbiAttrs, TypeId};
 
-    use axle_codegen_kernel::ir::Context;
-    use axle_codegen_kernel::types::Packing;
+    use axle_codegen_llvm_kernel::ir::Context;
+    use axle_codegen_llvm_kernel::types::Packing;
 
     use super::*;
     use crate::hir_codegen::{CodegenOptions, ProgramCodegen};

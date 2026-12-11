@@ -2,7 +2,7 @@
 
 use axle_common::abi::llvm_md;
 
-use axle_codegen_kernel::types::FloatBits;
+use axle_codegen_llvm_kernel::types::FloatBits;
 
 use super::*;
 
@@ -213,7 +213,7 @@ fn test_int_intrinsic_stems_carry_no_width() {
 /// The composed symbol, through the door the lowerings take.
 #[test]
 fn test_int_intrinsic_stems_compose_to_the_llvm_symbol() {
-    use axle_codegen_kernel::module::int_intrinsic_symbol;
+    use axle_codegen_llvm_kernel::module::int_intrinsic_symbol;
 
     assert_eq!(
         int_intrinsic_symbol(LL_INTR_CTTZ, 32),

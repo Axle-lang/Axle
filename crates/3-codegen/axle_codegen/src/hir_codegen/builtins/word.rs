@@ -5,7 +5,7 @@
 //! `ArrayLen` sema built and stamped, so the guard reads the length every
 //! other guard on that buffer reads — and, for a store, the value, already the
 //! word's width. The access itself is the kernel's door
-//! (`axle_codegen_kernel::word`): a span guard for a checked row, an unaligned
+//! (`axle_codegen_llvm_kernel::word`): a span guard for a checked row, an unaligned
 //! load or store, and a byte swap when the row's order is not the target's.
 //! The access carries the alias tag of the buffer's element — the bytes it
 //! touches — which every other access to those bytes carries too, and which
@@ -21,9 +21,9 @@ use axle_common::word_access::{WordAccess, WordGuard, WordOp};
 use axle_common::IntBits;
 use axle_hir::HirExpr;
 
-use axle_codegen_kernel::ir::{Int, Value};
-use axle_codegen_kernel::module;
-use axle_codegen_kernel::word::{ByteSwap, WordShape, WordSpan};
+use axle_codegen_llvm_kernel::ir::{Int, Value};
+use axle_codegen_llvm_kernel::module;
+use axle_codegen_llvm_kernel::word::{ByteSwap, WordShape, WordSpan};
 
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};

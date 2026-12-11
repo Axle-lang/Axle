@@ -26,8 +26,8 @@ use axle_common::limits::{ARRAY_HEADER_SIZE, STACK_ALLOC_BYTES_MAX};
 use axle_common::IntBits;
 use axle_hir::{DataInit, HirType};
 
-use axle_codegen_kernel::ir::{Int, Value};
-use axle_codegen_kernel::types;
+use axle_codegen_llvm_kernel::ir::{Int, Value};
+use axle_codegen_llvm_kernel::types;
 
 use super::array_size::{array_total_bytes, ArraySize, CountBound};
 use super::new_array::write_array_header;

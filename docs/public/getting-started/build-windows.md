@@ -54,7 +54,7 @@ $env:LLVM_SYS_211_PREFIX = "C:\clang+llvm-21.1.8-x86_64-pc-windows-msvc"
 Nothing else comes with it. That release was built with libxml2 and does not
 ship it, and the build handles both halves: the one LLVM component that needs
 libxml2 — the manifest merger LLD links — is replaced by
-`axle_codegen_kernel`'s LLD shim with LLVM's own no-libxml2 version (the
+`axle_codegen_llvm_kernel`'s LLD shim with LLVM's own no-libxml2 version (the
 compiler never merges manifests), and the empty `libxml2s.lib` that
 `llvm-config --system-libs` names is written by that crate's build script. No
 libxml2 to install, and no stub to create by hand.

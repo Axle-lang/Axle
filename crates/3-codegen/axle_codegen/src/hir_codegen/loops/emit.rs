@@ -13,8 +13,8 @@ use alloc::{arena_finalizer, arena_inline};
 
 use axle_hir::{HirBlock, HirExpr, HirTripCount};
 
-use axle_codegen_kernel::ir::{Block, Instruction};
-use axle_codegen_kernel::regions::{LoopSkeleton, LoopSkeletonLabels};
+use axle_codegen_llvm_kernel::ir::{Block, Instruction};
+use axle_codegen_llvm_kernel::regions::{LoopSkeleton, LoopSkeletonLabels};
 
 use super::{labels_for, LoopShape};
 use crate::error::{internal_err, msg, CodegenError};

@@ -11,7 +11,7 @@ use axle_hir::{
     HirTypeDef, HirVariableDecl, LocalId, SlotClass, VectorElem, VectorOp, VectorShape, Visibility,
 };
 
-use axle_codegen_kernel::ir::Context;
+use axle_codegen_llvm_kernel::ir::Context;
 
 use crate::hir_codegen::compile_hir_to_module;
 

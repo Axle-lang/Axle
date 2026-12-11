@@ -5,8 +5,8 @@
 //! all of it through a single `Default::default()` swap: a field left behind by
 //! a scattered reset is the previous function's value read as this one's.
 
-use axle_codegen_kernel::caches::DenseMap;
-use axle_codegen_kernel::ir::{Addr, Block, Int, Pointer};
+use axle_codegen_core::caches::DenseMap;
+use axle_codegen_llvm_kernel::ir::{Addr, Block, Int, Pointer};
 
 use super::block_cache_state::BlockCaches;
 use super::scope_stacks::ScopeStacks;

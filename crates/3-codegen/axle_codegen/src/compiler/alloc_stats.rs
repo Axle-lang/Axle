@@ -8,9 +8,9 @@
 
 use axle_common::abi::symbol;
 
-use axle_codegen_kernel::ir::IrResult;
-use axle_codegen_kernel::module;
-use axle_codegen_kernel::module::Module;
+use axle_codegen_llvm_kernel::ir::IrResult;
+use axle_codegen_llvm_kernel::module;
+use axle_codegen_llvm_kernel::module::Module;
 
 /// The symbols `--alloc-stats` swaps, paired with what they become.
 ///
@@ -65,8 +65,8 @@ pub(crate) fn redirect_allocators(module: &Module<'_>) -> IrResult<usize> {
 mod tests {
     use axle_common::IntBits;
 
-    use axle_codegen_kernel::calls::FnParams;
-    use axle_codegen_kernel::ir::Context;
+    use axle_codegen_llvm_kernel::calls::FnParams;
+    use axle_codegen_llvm_kernel::ir::Context;
 
     use super::*;
 

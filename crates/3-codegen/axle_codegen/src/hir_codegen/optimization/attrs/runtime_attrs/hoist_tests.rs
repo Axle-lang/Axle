@@ -12,10 +12,10 @@
 use axle_common::abi::symbol as sym;
 use axle_common::IntBits;
 
-use axle_codegen_kernel::calls::{CallArgs, FnParams};
-use axle_codegen_kernel::downcast;
-use axle_codegen_kernel::ir::{Cond, Context};
-use axle_codegen_kernel::machine;
+use axle_codegen_llvm_kernel::calls::{CallArgs, FnParams};
+use axle_codegen_llvm_kernel::downcast;
+use axle_codegen_llvm_kernel::ir::{Cond, Context};
+use axle_codegen_llvm_kernel::machine;
 
 use super::plan::apply;
 

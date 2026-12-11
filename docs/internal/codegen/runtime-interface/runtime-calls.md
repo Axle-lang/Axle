@@ -84,14 +84,14 @@ the arena or swap its chunk. It then drops the local load cache, because the
 callee may write through a pointer it was handed. The exception poll is the row
 that writes nothing, so it takes neither step.
 
-`ShapedReturn` is `axle_codegen_kernel`'s, and names shapes rather than LLVM
+`ShapedReturn` is `axle_codegen_llvm_kernel`'s, and names shapes rather than LLVM
 types: `Handle` for a pointer the callee produced, `WordPair` for the register
 pair `axle_sdiv_magic` answers in. It has no `Void`, because a `void` return is
 one `ReturnTy` can spell and a symbol with one wants a row.
 
 `arg` takes the value and nothing else. The parameter type the declaration
 needs is the value's own — every LLVM value carries it — so the builder holds
-one list, the kernel's `CallArgs`, and no restatement of the types beside it
+one list, the LLVM kernel's `CallArgs`, and no restatement of the types beside it
 for the two to disagree about. A pointer, an integer and a struct go through
 the same door.
 
@@ -135,7 +135,7 @@ readings are built from `axle_common::abi::narrow_trap`, which the runtime
 takes apart with the same constants.
 
 The two guard helpers above share the `emit_guard_with` skeleton, and that
-skeleton is itself the kernel's: `FnBuilder::guard_split` owns the two blocks,
+skeleton is itself the LLVM kernel's: `FnBuilder::guard_split` owns the two blocks,
 the branch, and the fold of a compare that cannot be true. `emit_guard_with`
 is `guard_split` plus a caller-filled abort body; `FnBuilder::guard_condition`
 is `guard_split` plus a call-and-`unreachable`, which is what the checked
@@ -228,7 +228,7 @@ runtime symbol is declared through `declare_runtime` (catalogued) or
 `declare_shaped_fn` (shaped at the site) — usually by way of `RuntimeCall`, and
 directly where a site builds its own call (`alloc/arena_alloc.rs`'s slow path,
 the SIMD trampolines). An LLVM intrinsic (`llvm.*`) is neither: it is declared
-through the kernel's `module::get_or_declare_fn`, since no runtime row can
+through the LLVM kernel's `module::get_or_declare_fn`, since no runtime row can
 describe it and no runtime attribute set applies. `axle_internal_lint`'s
 `inline-symbol-literal` rejects any `"axle_*"` / `"__axle_*"` string literal
 outside `axle_common::abi::symbol`, which forces every site to import the typed

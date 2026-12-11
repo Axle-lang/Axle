@@ -8,8 +8,8 @@ use std::collections::HashSet;
 
 use axle_common::abi::fn_name;
 
-use axle_codegen_kernel::annotate::{self, AttrKind};
-use axle_codegen_kernel::module::{
+use axle_codegen_llvm_kernel::annotate::{self, AttrKind};
+use axle_codegen_llvm_kernel::module::{
     Linkage, Module, LL_ATTR_PROBE_STACK, LL_PROBE_STACK_INLINE_ASM,
 };
 
@@ -206,15 +206,15 @@ mod tests {
 
     use axle_common::IntBits;
 
-    use axle_codegen_kernel::calls::{CallArgs, FnParams};
-    use axle_codegen_kernel::ir::Context;
-    use axle_codegen_kernel::module::{Linkage, Module};
+    use axle_codegen_llvm_kernel::calls::{CallArgs, FnParams};
+    use axle_codegen_llvm_kernel::ir::Context;
+    use axle_codegen_llvm_kernel::module::{Linkage, Module};
 
     use super::{
         apply_section_partitioning, internalize_post_link, link_visible_symbols,
         normalize_module_attrs, prune_dead_externals, stamp_stack_probes, stamp_unwind_tables,
     };
-    use axle_codegen_kernel::widths::SignFill;
+    use axle_codegen_llvm_kernel::widths::SignFill;
     use axle_common::target::{Arch, Platform, Target};
 
     /// `prune_dead_externals` deletes exactly the bodyless declares with

@@ -10,7 +10,7 @@
 //! induction variable is bound `Direct` outright). Asking for the alloca of a
 //! `Direct` slot is a sema bug and surfaces as [`CodegenError::Internal`].
 
-use axle_codegen_kernel::ir::{Addr, FnBuilder, Value};
+use axle_codegen_llvm_kernel::ir::{Addr, FnBuilder, Value};
 
 use crate::error::{internal_err, msg, CodegenError};
 
@@ -86,13 +86,13 @@ mod tests {
 
     use axle_common::IntBits;
 
-    use axle_codegen_kernel::calls::FnParams;
-    use axle_codegen_kernel::ir::Context;
+    use axle_codegen_llvm_kernel::calls::FnParams;
+    use axle_codegen_llvm_kernel::ir::Context;
 
     use super::*;
     use crate::error::CodegenError;
     use crate::labels;
-    use axle_codegen_kernel::widths::SignFill;
+    use axle_codegen_llvm_kernel::widths::SignFill;
 
     /// Asking a `LocalSlot::Direct` for its alloca fails with
     /// `CodegenError::Internal` naming the mistake.

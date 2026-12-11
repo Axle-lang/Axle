@@ -11,7 +11,7 @@ use axle_hir::{
     TypeId,
 };
 
-use axle_codegen_kernel::ir::Context;
+use axle_codegen_llvm_kernel::ir::Context;
 
 use super::{function, layout, local, parameter};
 use crate::hir_codegen::types::FailShape;

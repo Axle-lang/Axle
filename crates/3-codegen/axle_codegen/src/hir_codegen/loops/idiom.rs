@@ -22,9 +22,8 @@ use axle_hir::{
     HirExpr, HirRangeBinary, HirType,
 };
 
-use axle_codegen_kernel::caches::SsaIdentity;
-use axle_codegen_kernel::compare::{IntCmp, OrderRel, Signedness};
-use axle_codegen_kernel::ir::{Int, Pointer};
+use axle_codegen_llvm_kernel::compare::{IntCmp, OrderRel, Signedness};
+use axle_codegen_llvm_kernel::ir::{Int, Pointer, SsaIdentity};
 
 use super::bulk_bounds::{self, BulkRange, BulkSide};
 use crate::error::{internal_err, msg, CodegenError};
@@ -398,7 +397,7 @@ mod tests {
         RangeSignedness,
     };
 
-    use axle_codegen_kernel::ir::Context;
+    use axle_codegen_llvm_kernel::ir::Context;
 
     use crate::error::{msg, CodegenError};
     use crate::hir_codegen::compile_hir_to_module;

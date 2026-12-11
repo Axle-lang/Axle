@@ -20,7 +20,7 @@
 //! and never a finding.
 //!
 //! `axle_hir` is the whole perimeter: it is the one back-end crate that can name
-//! `HirExpr`, neither `axle_codegen_kernel` nor any other using the type or
+//! `HirExpr`, neither `axle_codegen_llvm_kernel` nor any other using the type or
 //! depending on the crate that declares it. A helper has nowhere else to live.
 //!
 //! # What has no name to follow is refused, not passed

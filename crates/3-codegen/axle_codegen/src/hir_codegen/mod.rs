@@ -71,8 +71,8 @@ use axle_common::target::Target;
 use axle_hir::stdlib_metadata::StdlibMetadata;
 use axle_hir::HirProgram;
 
-use axle_codegen_kernel::ir::Context;
-use axle_codegen_kernel::module::Module;
+use axle_codegen_llvm_kernel::ir::Context;
+use axle_codegen_llvm_kernel::module::Module;
 
 use crate::config::OptLevel;
 use crate::error::CodegenError;
@@ -216,7 +216,7 @@ pub(crate) mod test_support {
     use axle_diagnostics::Span;
     use axle_hir::{HirBlock, HirFunction, HirProgram, HirStmt, HirType};
 
-    use axle_codegen_kernel::ir::Context;
+    use axle_codegen_llvm_kernel::ir::Context;
 
     use super::compile_hir_to_module;
     use crate::error::CodegenError;

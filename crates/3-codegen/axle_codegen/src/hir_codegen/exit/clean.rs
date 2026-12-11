@@ -26,8 +26,8 @@ use std::mem;
 use axle_common::abi::symbol;
 use axle_hir::HirType;
 
-use axle_codegen_kernel::calls::CallArgs;
-use axle_codegen_kernel::ir::Value;
+use axle_codegen_llvm_kernel::calls::CallArgs;
+use axle_codegen_llvm_kernel::ir::Value;
 
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::concurrency::widen_value_to_i64;

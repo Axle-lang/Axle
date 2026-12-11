@@ -19,9 +19,9 @@
 
 use axle_common::abi::runtime_fn::{def_for_symbol, ParamTy, ReturnTy};
 
-use axle_codegen_kernel::calls;
-use axle_codegen_kernel::ir::Function;
-use axle_codegen_kernel::types::FnRepr;
+use axle_codegen_llvm_kernel::calls;
+use axle_codegen_llvm_kernel::ir::Function;
+use axle_codegen_llvm_kernel::types::FnRepr;
 
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};

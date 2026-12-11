@@ -13,8 +13,8 @@
 
 use axle_hir::{FieldReceiverStorage, HirExpr, HirFieldExpr, HirType, LoadAbiAttrs};
 
-use axle_codegen_kernel::ir::{Pointer, Value};
-use axle_codegen_kernel::regions::{NullGuard, NullGuardLabels};
+use axle_codegen_llvm_kernel::ir::{Pointer, Value};
+use axle_codegen_llvm_kernel::regions::{NullGuard, NullGuardLabels};
 
 use super::{cached_struct_field_gep, place_base_ptr};
 use crate::error::{internal_err, msg, CodegenError};

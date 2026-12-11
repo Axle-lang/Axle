@@ -9,7 +9,7 @@
 
 use axle_hir::HirType;
 
-use axle_codegen_kernel::types::{Packing, StructRepr};
+use axle_codegen_llvm_kernel::types::{Packing, StructRepr};
 
 use crate::error::CodegenError;
 use crate::hir_codegen::ProgramCodegen;

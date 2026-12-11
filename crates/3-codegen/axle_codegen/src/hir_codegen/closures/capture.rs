@@ -4,8 +4,8 @@
 //! stamped. Exit: the capture's value, loaded at the type the environment's own
 //! layout gives the field.
 
-use axle_codegen_kernel::ir::Value;
-use axle_codegen_kernel::{calls, downcast};
+use axle_codegen_llvm_kernel::ir::Value;
+use axle_codegen_llvm_kernel::{calls, downcast};
 
 use super::env_layout::env_struct_type;
 use crate::error::{internal_err, msg, CodegenError};

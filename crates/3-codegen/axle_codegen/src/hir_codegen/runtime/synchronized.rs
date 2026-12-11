@@ -17,7 +17,7 @@
 use axle_common::abi::symbol;
 use axle_hir::{HirExpr, MonitorExclusion};
 
-use axle_codegen_kernel::ir::Pointer;
+use axle_codegen_llvm_kernel::ir::Pointer;
 
 use super::call_builder::RuntimeCall;
 use crate::error::CodegenError;
@@ -78,7 +78,7 @@ fn mutex_call<'ctx, 'hir>(
 
 #[cfg(test)]
 mod tests {
-    use axle_codegen_kernel::ir::Context;
+    use axle_codegen_llvm_kernel::ir::Context;
     use axle_common::abi::symbol;
     use axle_diagnostics::Span;
     use axle_hir::{

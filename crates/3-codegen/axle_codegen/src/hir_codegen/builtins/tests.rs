@@ -7,7 +7,7 @@ use axle_hir::{
     HirProgram, HirStmt, HirStmtKind, HirType, StringId, TupleShape,
 };
 
-use axle_codegen_kernel::ir::Context;
+use axle_codegen_llvm_kernel::ir::Context;
 
 use crate::error::CodegenError;
 use crate::hir_codegen::compile_hir_to_module;
@@ -633,7 +633,7 @@ fn kernel_arity_bridges_every_variant_in_phase() {
 
     use super::ToKernelArity;
 
-    use axle_codegen_kernel::dispatch::Arity as K;
+    use axle_codegen_core::dispatch::Arity as K;
 
     assert_eq!(H::Exact(3).to_kernel(), K::Exact(3));
     assert_eq!(H::AtLeast(2).to_kernel(), K::AtLeast(2));

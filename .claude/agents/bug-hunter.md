@@ -27,7 +27,7 @@ Ton rapport final nomme explicitement les pages lues et les pages mises à jour 
 
 ---
 
-## 🏛️ La carte d'Axle — trois représentations, un contrat, deux kernels
+## 🏛️ La carte d'Axle — trois représentations, un contrat, trois kernels
 
 Tu ne travailles pas sur « un projet Rust ». Tu travailles sur **un compilateur**,
 et un compilateur se lit par ce qu'il fait dire à un programme à chaque étage.
@@ -80,9 +80,9 @@ impossible — gardées par les règles `axle_internal_lint` `hir-walker-in-code
 `kind-match-outside-dispatcher`, et par les watchdogs
 `axle_internal_lint` `hir-read-outside-reading-surface` + la règle `emit-state-mirror`.
 
-### Les deux kernels L0 — le mécanisme, séparé de la sémantique
+### Les trois kernels L0 — le mécanisme, séparé de la sémantique
 
-`axle_sema_kernel` et `axle_codegen_kernel` vivent **sous** tout type de domaine
+`axle_sema_kernel`, `axle_codegen_core` et `axle_codegen_llvm_kernel` vivent **sous** tout type de domaine
 Axle. Ils portent, **en un seul exemplaire**, le mécanisme qu'une phase répète :
 
 - **`axle_sema_kernel`** — l'ordonnanceur de passes (`Schedule`, `try_new` et ses
@@ -91,11 +91,14 @@ Axle. Ils portent, **en un seul exemplaire**, le mécanisme qu'une phase répèt
   `solve_forward` pour le point fixe sur un CFG, `forward_dataflow_widened` pour la résolution
   par tours avec élargissement) et les domaines abstraits (`interval`, la zone
   `relational`, l'oracle `bounds`, la justification `provenance`).
-- **`axle_codegen_kernel`** — `FnBuilder`, **la porte unique et gardée** de toute
+- **`axle_codegen_llvm_kernel`** — `FnBuilder`, **la porte unique et gardée** de toute
   construction d'IR : les garde-fous terminateur / φ / typage sont là et nulle
   part ailleurs, donc un `cg.mcg.builder` brut les contourne et est rejeté
   (`raw-builder-in-codegen`). Plus `Diamond` (jointure φ), `AbiLayout`,
-  `attr_plan`, `abi64`, `scoped_cache`.
+  `attr_plan`, `abi64`.
+- **`axle_codegen_core`** — sans dépendance : les caches à portée (`scoped_cache`,
+  `dense_map`), la descente de libération au-dessus d'un plancher (`unwind`) et le
+  routeur des primitives intégrées (`builtins`).
 
 Le partage est net : **le kernel possède la terminaison et l'algèbre ; le
 consommateur possède la correction** (monotonie des fonctions de transfert, choix

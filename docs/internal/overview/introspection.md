@@ -234,7 +234,7 @@ Three properties are deliberate:
 - **It redirects the declaration, not the call sites.** A `call` references the
   callee value, so renaming the declaration moves every reference at once —
   there is no per-site walk that could miss one
-  (`axle_codegen_kernel::module::redirect_symbols`). The declaration keeps its `allockind` /
+  (`axle_codegen_llvm_kernel::module::redirect_symbols`). The declaration keeps its `allockind` /
   `alloc-family` attributes, so LLVM still reasons about it as an allocator.
 - **It runs after the stdlib and runtime bitcodes are folded in**, so a
   collection's allocations are counted, not just the user's. That is where the

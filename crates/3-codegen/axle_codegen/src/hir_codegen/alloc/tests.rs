@@ -16,7 +16,7 @@ use axle_hir::{
     HirNodeId, HirProgram, HirStmt, HirStmtKind, HirType, HirTypeDef, ParamId, Visibility,
 };
 
-use axle_codegen_kernel::ir::Context;
+use axle_codegen_llvm_kernel::ir::Context;
 
 use crate::hir_codegen::compile_hir_to_module;
 

@@ -11,8 +11,8 @@
 use axle_hir::stmt::BranchPredictability;
 use axle_hir::{ColdArm, HirBlock, HirElseRef, HirIfStmt};
 
-use axle_codegen_kernel::ir::{Cond, Instruction};
-use axle_codegen_kernel::regions::{
+use axle_codegen_llvm_kernel::ir::{Cond, Instruction};
+use axle_codegen_llvm_kernel::regions::{
     CondBranch, CondBranchLabels, CondGuard, CondGuardLabels, GuardedEdge,
 };
 

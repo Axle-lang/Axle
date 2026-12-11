@@ -1,6 +1,6 @@
-//! Fuzz target for the L0 codegen kernel — `axle_codegen_kernel`'s pure
-//! mechanism: the strength-reduction number theory and the `DenseMap` the
-//! per-function caches are keyed on.
+//! Fuzz target for the back end's pure L0 mechanism: the strength-reduction
+//! number theory (`axle_common`) and the `DenseMap` the per-function caches are
+//! keyed on (`axle_codegen_core`).
 //!
 //! # Why the oracle is a differential and not "it did not crash"
 //!
@@ -31,7 +31,7 @@ use libfuzzer_sys::fuzz_target;
 
 use axle_common::strength_reduce;
 
-use axle_codegen_kernel::caches::DenseMap;
+use axle_codegen_core::caches::DenseMap;
 
 fuzz_target!(|data: &[u8]| {
     let mut f = Feed::new(data);

@@ -9,8 +9,8 @@ mod target;
 use axle_diagnostics::Span;
 use axle_hir::{HirBlock, HirFunction, HirProgram, HirType, ParamAbiAttrs, SlotClass, Stamped};
 
-use axle_codegen_kernel::machine;
-use axle_codegen_kernel::machine::Reloc;
+use axle_codegen_llvm_kernel::machine;
+use axle_codegen_llvm_kernel::machine::Reloc;
 
 use super::*;
 

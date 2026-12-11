@@ -28,13 +28,13 @@ pub const CODEGEN: Scope = Scope {
 
 /// Codegen and its L0 kernel: the emission surface, wherever it is written.
 pub const CODEGEN_AND_KERNEL: Scope = Scope {
-    crates: &["axle_codegen", "axle_codegen_kernel"],
+    crates: &["axle_codegen", "axle_codegen_llvm_kernel"],
 };
 
 /// Everywhere a linker could be reached: the back end, its kernel, and the
 /// crate that builds the link line and spawns the Unix driver.
 pub const LINKING: Scope = Scope {
-    crates: &["axle_codegen", "axle_codegen_kernel", "axle_link"],
+    crates: &["axle_codegen", "axle_codegen_llvm_kernel", "axle_link"],
 };
 
 /// The two phases that produce user-facing diagnostics and HIR.
@@ -52,7 +52,7 @@ pub const SEMA_AND_CODEGEN: Scope = Scope {
 pub const ABI_WRITERS: Scope = Scope {
     crates: &[
         "axle_codegen",
-        "axle_codegen_kernel",
+        "axle_codegen_llvm_kernel",
         "axle_sema",
         "axle_sema_base",
         "axle_sema_lowering",

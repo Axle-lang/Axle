@@ -40,7 +40,7 @@ LLVM's `Context` owns every type and value derived from it and is not `Send`, so
 a `Module` built on one thread cannot be used on another. Each worker therefore
 creates its own context and lowers **its own module from the shared HIR**.
 Splitting an already-built module instead would need `llvm::SplitModule`, which
-the kernel opens no door onto.
+the LLVM kernel opens no door onto.
 
 The consequence is the useful one: lowering per unit parallelises the HIR→IR
 build and the LLVM pass pipeline, not only the backend.
@@ -159,7 +159,7 @@ pool hand out overlapping memory; two hash keys mean a key inserted in one
 module is unfindable from the other. Both are valid IR with no diagnostic.
 
 So the linkage follows the unit's
-[`GlobalScope`](../../../../crates/3-codegen/axle_codegen_kernel/src/globals.rs):
+[`GlobalScope`](../../../../crates/3-codegen/axle_codegen_llvm_kernel/src/module/globals.rs):
 `Module` (`internal`) when one module is the whole binary, and one
 `BinaryOwner` (`external`, with the initializer) plus N `BinaryImport`
 (`external`, declaration only) when it is not. Unit 0 is the owner, and it

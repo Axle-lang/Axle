@@ -14,8 +14,8 @@
 
 use axle_hir::{ArithOp, HirIncDecExpr, HirType, IncDecOp};
 
-use axle_codegen_kernel::ir::Value;
-use axle_codegen_kernel::widths::SignFill;
+use axle_codegen_llvm_kernel::ir::Value;
+use axle_codegen_llvm_kernel::widths::SignFill;
 
 use super::after_store::{after_store, attach_field_tbaa_load, Written};
 use super::assign::{apply_arith_op, CompoundOperands};

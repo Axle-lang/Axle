@@ -163,7 +163,7 @@ After the arm, a call stamped `never_returns` seals the block with `unreachable`
 
 `calls::lower_call` routes `HirCallTarget::Builtin(id)` to
 `builtins::lower_builtin_call`, which builds a generic
-`axle_codegen_kernel::dispatch::BuiltinDispatcher` (the L0 kernel router) and registers
+`axle_codegen_core::dispatch::BuiltinDispatcher` (the L0 router) and registers
 one entry per builtin from the `axle_hir::builtins::BUILTINS` SSOT table —
 each entry pairing the table's `Arity` with a per-area lowering fn, resolved
 by name so a `BUILTINS` reorder never silently misroutes.
@@ -232,7 +232,7 @@ that pair into the LLVM symbol, the integer type the signature is built at, and
 the operand shape (only widths 32 and 64 resolve; `bitreverse`, `rotl` and `rotr` are registered at 64 only, `bswap` at both) — *one* decision, so the symbol cannot name one width while
 the signature is built at another.
 
-The symbol itself is a **stem plus a width**, joined by the kernel's
+The symbol itself is a **stem plus a width**, joined by the LLVM kernel's
 `module::int_intrinsic_symbol`: `labels` names `llvm.cttz` once (CONV-006) and
 LLVM's overload-mangling rule appends `.i32`. `BitIntrinsicRow::family_of` is
 then the single place a family constant is named at all — the row lookup reads

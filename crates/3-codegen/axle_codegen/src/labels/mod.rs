@@ -9,7 +9,7 @@
 //! * **`llvm.*` intrinsic symbols** — resolved by LLVM itself, so a
 //!   misspelling is an undefined symbol rather than an ugly dump. The
 //!   width-parametric ones are *stems*, joined with the call site's width by
-//!   `axle_codegen_kernel::module::int_intrinsic_symbol`.
+//!   `axle_codegen_llvm_kernel::module::int_intrinsic_symbol`.
 //! * **ELF section names** — read by the linker's `--gc-sections`.
 //!
 //! Runtime ABI symbols (`__axle_*`, `axle_*`) are not here: they belong to

@@ -15,10 +15,9 @@ pub(super) use super::plan::{Addressing, GepPlan};
 use axle_common::IntBits;
 use axle_hir::{BoundsCheckPolicy, HirExpr, HirLenSource, IndexSignedness};
 
-use axle_codegen_kernel::bounds::{InBounds, IndexProof};
-use axle_codegen_kernel::caches::{LlvmTypeIdentity, SsaIdentity};
-use axle_codegen_kernel::ir::{Addr, ElemGep, Int, Pointer};
-use axle_codegen_kernel::{downcast, types};
+use axle_codegen_llvm_kernel::bounds::{InBounds, IndexProof};
+use axle_codegen_llvm_kernel::ir::{Addr, ElemGep, Int, LlvmTypeIdentity, Pointer, SsaIdentity};
+use axle_codegen_llvm_kernel::{downcast, types};
 
 use super::length::{emit_bounds_trap, load_dynamic_array_len, IndexGuard};
 use super::receiver;
@@ -376,7 +375,7 @@ mod tests {
         ScalarSignedness, Stamped,
     };
 
-    use axle_codegen_kernel::ir::Context;
+    use axle_codegen_llvm_kernel::ir::Context;
 
     use crate::hir_codegen::compile_hir_to_module;
     use crate::labels;

@@ -9,7 +9,7 @@ use axle_hir::{
     HirType, HirTypeDef, ParamId, TraitReleaseBody, TypeId, Visibility,
 };
 
-use axle_codegen_kernel::ir::Context;
+use axle_codegen_llvm_kernel::ir::Context;
 
 use crate::error::msg;
 use crate::hir_codegen::test_support::{block_text, compile_errors, function_body, position_of};

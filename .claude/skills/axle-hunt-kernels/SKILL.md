@@ -1,6 +1,6 @@
 ---
 name: axle-hunt-kernels
-description: "Bug-hunt map of the two L0 kernels — `axle_sema_kernel` (pass scheduler, fixpoint engines, CFG and dominance, exactly-once release ledger, induction algebra, interval/relational/bounds domains, annotation engine) and `axle_codegen_kernel` (guarded IR builder, regions, bounds proofs, ABI layout, attribute plan, scoped caches). The kernel must never contain a bug: how to prove termination, soundness of the algebra, overflow-free arithmetic and the purity boundary. Use when auditing or changing an engine, or when a sema or codegen bug might really be a kernel gap."
+description: "Bug-hunt map of the L0 kernels — `axle_sema_kernel` (pass scheduler, fixpoint engines, CFG and dominance, exactly-once release ledger, induction algebra, interval/relational/bounds domains, annotation engine) and `axle_codegen_llvm_kernel` (guarded IR builder, regions, bounds proofs, ABI layout, attribute plan) and `axle_codegen_core` (scoped caches, release walk, builtin router). The kernel must never contain a bug: how to prove termination, soundness of the algebra, overflow-free arithmetic and the purity boundary. Use when auditing or changing an engine, or when a sema or codegen bug might really be a kernel gap."
 ---
 
 # Hunting in the kernels
@@ -14,7 +14,8 @@ with unit tests over toy lattices and toy graphs.
 ## The region
 
 `axle_sema_kernel/src/{pass, dataflow, graph, ownership, induction, interval, relational, bounds, annotation}` and
-`axle_codegen_kernel/src/{builder, attributes, metadata, cond_branch}` (plus its large `tests/`).
+`axle_codegen_llvm_kernel/src/{ir, builder, regions, heap, annotate, module, machine}` (plus its large `tests/`, same tree),
+and `axle_codegen_core/src/{scoped_cache, dense_map, unwind, builtins}`.
 
 ## Read first
 

@@ -25,7 +25,7 @@ use axle_common::limits::{
 };
 use axle_common::IntKind;
 
-use axle_codegen_kernel::ir::{Addr, FnBuilder, IrResult, Pointer};
+use axle_codegen_llvm_kernel::ir::{Addr, FnBuilder, IrResult, Pointer};
 
 use crate::error::CodegenError;
 use crate::hir_codegen::ProgramCodegen;
@@ -188,8 +188,8 @@ mod tests {
         STRING_LEN_OFFSET,
     };
 
-    use axle_codegen_kernel::calls::FnParams;
-    use axle_codegen_kernel::ir::{Context, Pointer, Value};
+    use axle_codegen_llvm_kernel::calls::FnParams;
+    use axle_codegen_llvm_kernel::ir::{Context, Pointer, Value};
 
     use super::*;
 

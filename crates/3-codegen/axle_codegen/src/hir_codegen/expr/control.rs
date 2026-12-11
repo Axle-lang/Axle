@@ -6,8 +6,8 @@
 
 use axle_hir::{HirBlock, HirConditional, HirExpr, HirNullCoalesce, HirType};
 
-use axle_codegen_kernel::ir::Value;
-use axle_codegen_kernel::regions::{
+use axle_codegen_llvm_kernel::ir::Value;
+use axle_codegen_llvm_kernel::regions::{
     CondBranch, CondBranchLabels, CondGuard, CondGuardLabels, GuardedEdge,
 };
 
@@ -208,7 +208,7 @@ mod tests {
         HirStmtKind, HirType, ParamId, StringId,
     };
 
-    use axle_codegen_kernel::ir::Context;
+    use axle_codegen_llvm_kernel::ir::Context;
 
     use crate::hir_codegen::expr::compile_hir_to_module;
 

@@ -30,7 +30,7 @@
 
 use axle_hir::{HirFunction, HirType};
 
-use axle_codegen_kernel::annotate::{AttrKind, ProvenAlignment, ReturnAttrPlan};
+use axle_codegen_llvm_kernel::annotate::{AttrKind, ProvenAlignment, ReturnAttrPlan};
 
 use crate::hir_codegen::optimization::attrs::pointee;
 use crate::hir_codegen::optimization::attrs::value_window::{self, WindowClaim};
@@ -82,8 +82,8 @@ mod tests {
     use axle_hir::stdlib_metadata::StdlibMetadata;
     use axle_hir::{HirProgram, ReturnPointerClaim, Stamped, TypeId};
 
-    use axle_codegen_kernel::ir::Context;
-    use axle_codegen_kernel::types::Packing;
+    use axle_codegen_llvm_kernel::ir::Context;
+    use axle_codegen_llvm_kernel::types::Packing;
 
     use super::*;
     use crate::hir_codegen::{CodegenOptions, ProgramCodegen};

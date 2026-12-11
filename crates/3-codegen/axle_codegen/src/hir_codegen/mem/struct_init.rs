@@ -2,7 +2,7 @@
 
 use axle_hir::{HirFieldInit, TypeId};
 
-use axle_codegen_kernel::ir::Value;
+use axle_codegen_llvm_kernel::ir::Value;
 
 use crate::error::CodegenError;
 use crate::hir_codegen::ProgramCodegen;

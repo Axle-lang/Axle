@@ -10,9 +10,9 @@ use axle_hir::{
     ArithOp, BitOp, CompoundOp, HirAssignExpr, HirCompoundExpr, HirLValue, HirType, OverflowSafety,
 };
 
-use axle_codegen_kernel::compare::Signedness;
-use axle_codegen_kernel::downcast;
-use axle_codegen_kernel::ir::{Int, Value};
+use axle_codegen_llvm_kernel::compare::Signedness;
+use axle_codegen_llvm_kernel::downcast;
+use axle_codegen_llvm_kernel::ir::{Int, Value};
 
 use super::after_store::{after_store, attach_field_tbaa_load, Written};
 use super::lvalue::lvalue_ptr;

@@ -59,7 +59,7 @@ inline literals at the attach site. The constants:
   formatted per **type name** by `labels::ll_tbaa_struct_node`).
 
 Every module under `optimization/metadata/` names a kind from this table and
-hands it to the kernel's `MdBuilder`, which builds the node and attaches it in
+hands it to the LLVM kernel's `MdBuilder`, which builds the node and attaches it in
 one call. The carrier is the LLVM context, taken as a receiver instead of a
 `&Context` parameter threaded through every stamper. The stamp is written in one
 order: build the operands, build the node, resolve the kind, and attach, with
@@ -76,11 +76,11 @@ kind of width it is:
 
 LLVM reports none of these mismatches: it attaches the node, the module
 verifies, and a consumer reads another number or skips the property.
-`crates/3-codegen/axle_codegen_kernel/src/tests/md_builder.rs` asserts each
+`crates/3-codegen/axle_codegen_llvm_kernel/src/tests/annotate/md_builder.rs` asserts each
 width in the printed IR, which is the only place it becomes visible.
 
 The attachers that take a `Value` rather than an instruction reach the load
-through the kernel's `Value::defining_load() -> Option<Instruction>`, which
+through the LLVM kernel's `Value::defining_load() -> Option<Instruction>`, which
 answers `None` for anything a `load` did not define — a constant, a GEP, an
 already-narrowed value. A `!tbaa` / `!range` / `!invariant.load` node is valid
 only on the load it describes, so that `None` is a skipped stamp, never a
@@ -180,14 +180,14 @@ an access never keeps one claim while losing another.
 ### The door refuses the contradiction
 
 The sites are many and the rule is one, so the contradiction is refused at the
-door rather than asked of each site. `MdBuilder::stamp_bytes_type` is the kernel
+door rather than asked of each site. `MdBuilder::stamp_bytes_type` is the LLVM kernel
 door a node stating what the bytes hold goes through. It rejects any load or
 store that states byte alignment while moving a scalar wider than a byte
 (`Instruction::reinterprets_bytes`). That is the shape the unaligned emitters
 produce and nothing else does. A back end that narrows the alignment and then
 states a type has contradicted itself, and the contradiction is a store the
 optimiser may delete. Which LLVM kind carries the claim stays the back end's to
-name; what the claim *is* is what the kernel door knows (R-09).
+name; what the claim *is* is what the LLVM kernel door knows (R-09).
 
 ### Word access into a byte buffer
 
@@ -200,7 +200,7 @@ claimed of bytes is exactly the refused contradiction. The tag it carries (the
 buffer element's `axle_i8`) keeps a word store from reaching an `i32` or `i64`
 field in the optimiser's eyes. A bit writer's accumulator therefore stays in a
 register across the store instead of being written back before each one
-(`builtins::word`). The door is held by the kernel test
+(`builtins::word`). The door is held by the LLVM kernel test
 `test_byte_type_on_word_admits_a_byte_element_and_refuses_a_wider_one`.
 
 ### Lane loads and stores
@@ -238,7 +238,7 @@ therefore the element alignment.
 
 The number comes from `elem_alignment`, the same one the allocation promised, so
 the access never claims more than the buffer was aligned to. It is written
-through the kernel's *narrowing* door `Instruction::set_alignment`, not the
+through the LLVM kernel's *narrowing* door `Instruction::set_alignment`, not the
 claiming one (`attributes::align::claimable_align` caps a claim at
 `MAX_CLAIMABLE_ALIGN`). A lane type asking for more than the address has is the
 opposite direction.
@@ -347,9 +347,9 @@ variant. The `i8[]` element reads beside them keep their tag, so a fix that
 disables the metadata everywhere reddens the contrast rather than passing. The
 field-store sample is alone in its file on purpose. Beside another raw write
 into the same buffer, the optimiser has an aliasing store in the way and forwards
-nothing, so the defect hides and the guard stops being one. The kernel's own
+nothing, so the defect hides and the guard stops being one. The LLVM kernel's own
 refusal is held by
-`tests::md_builder::test_stamp_refuses_an_alias_tag_on_an_access_that_states_byte_alignment`,
+`tests::annotate::md_builder::test_stamp_refuses_an_alias_tag_on_an_access_that_states_byte_alignment`,
 paired with the admission that keeps it from being "no tags at all".
 
 ## `!range` (known bounds)
@@ -413,8 +413,8 @@ argument (`CallEffect::arg_range`) and at a `Div` / `Mod` operand
 **The vehicle that would carry a flow-sensitive bound soundly** is LLVM 19+'s
 `range(iN lo, iN hi)` **call-site parameter attribute**, scoped to the one call
 rather than to the value's definition. A call-site range is not wired. The
-constant-range constructor itself is: `axle_codegen_kernel::annotate::ValueRange`
-builds the attribute through `LLVMCreateConstantRangeAttribute`, and the kernel
+constant-range constructor itself is: `axle_codegen_llvm_kernel::annotate::ValueRange`
+builds the attribute through `LLVMCreateConstantRangeAttribute`, and the LLVM kernel
 states it on a *declaration* only, for a bounded integer parameter or result (see
 [`attrs-param.md`](attrs-param.md#range-on-a-bounded-integer-sema-owned-stamp-one-linkage-gate-here)).
 That promise is about every caller of a function this program owns, which is why
@@ -509,7 +509,7 @@ that sema stamped as a data-dependent choice
 `read::program::branch_predictability` as a `BranchPredictability`; the stamp is
 [`hir_analyses::loops::unpredictable_branch`](../../sema/analyses/lowering-stamps/loops-and-calls.md#unpredictable_branch)).
 The node is `!{}`: its presence is the claim. It is stamped through
-`MdBuilder::stamp` with no operands, which is the whole of the kernel door.
+`MdBuilder::stamp` with no operands, which is the whole of the LLVM kernel door.
 
 LLVM reads it in two places, and both matter. `SimplifyCFG` folds a diamond of
 cheap arms into a `select` and spends a larger speculation budget on a branch
@@ -550,9 +550,9 @@ never miscompiles.
 ## `distinct !{}` — identity-pinned MDNodes
 
 `MdNode::distinct_self_referential` — `!llvm.loop` consumers identify nodes by
-*identity*, not by structural equality. LLVM's C API has no `distinct` node builder, so the kernel mints a
+*identity*, not by structural equality. LLVM's C API has no `distinct` node builder, so the LLVM kernel mints a
 node whose slot 0 is a placeholder string, then patches that slot to the node
-itself. The `unsafe` that does it lives in `axle_codegen_kernel::metadata::distinct`,
+itself. The `unsafe` that does it lives in `axle_codegen_llvm_kernel::annotate::MdNode::distinct_self_referential`,
 not in `axle_codegen`. It is used by `loops/metadata.rs::attach_loop_metadata`,
 The same door would serve any other identity-pinned node (a TBAA-struct
 hierarchy, an access group); none is emitted today, and the TBAA root and
@@ -586,7 +586,7 @@ sees two modes.
 value, and does nothing when the value is not an instruction (a constant).
 `Strict` yields an empty bundle, and `Instruction::stamp_fast_math` returns before
 touching the instruction when the bundle is empty
-(`axle_codegen_kernel/src/builder/fp_flags.rs`).
+(`axle_codegen_llvm_kernel/src/builder/operators/fp_flags.rs`).
 
 `@float(fast)` is a user-reachable relaxation, which is what makes `nnan` and
 `ninf` a correctness concern for anything that classifies floats. Under those
@@ -612,4 +612,4 @@ the encoding instead, so there is no float instruction for a flag to relax
 | Immutable user fields as `!invariant.load` | not emitted; needs a field non-reassignment and no-aliased-write proof, because a field slot is writable through a `Deref` lvalue or an aliased pointer | a sema escape/alias analysis that stamps the load site, read by `optimization/metadata/invariant_md.rs` |
 | Scoped `!noalias` | not built | a sema aliasing analysis that stamps the facts it rests on; the tree in `metadata/tbaa/` would carry the scope |
 | `!range` on enum tag loads, `!{iN 0, iN n_variants}`, which would make a tag-dispatch jump table bounded | not emitted; `attach_for_hir_load` covers only `bool` and `char` | an arm in `optimization/metadata/range_md.rs::attach_for_hir_load` for the enum tag shape, with the variant count read from the layout the tag belongs to |
-| `range(iN lo, iN hi)` call-site parameter attribute, the vehicle for a flow-sensitive bound | not reachable: a ConstantRange attribute the kernel's `AttrKind` does not expose | `axle_codegen_kernel::annotate::AttrKind`, then a call-argument stamp from `CallEffect::arg_range` |
+| `range(iN lo, iN hi)` call-site parameter attribute, the vehicle for a flow-sensitive bound | not reachable: a ConstantRange attribute the LLVM kernel's `AttrKind` does not expose | `axle_codegen_llvm_kernel::annotate::AttrKind`, then a call-argument stamp from `CallEffect::arg_range` |

@@ -13,7 +13,7 @@ cargo-fuzz = true
 # crate alone.
 [workspace]
 
-# **L0 only.** These targets fuzz the two kernels, which are language-agnostic
+# **L0 only.** These targets fuzz the kernels' pure algebra, which is language-agnostic
 # mechanism (R-09) — so the harness that exercises them must be too. Depending
 # on `axle_sema` / `axle_runtime` here would pull the whole compiler into a
 # sanitizer build for no reason, and on Windows the `axle_runtime` build script
@@ -24,7 +24,7 @@ cargo-fuzz = true
 libfuzzer-sys = "0.4"
 axle_common = { path = "../../0-base/axle_common" }
 axle_sema_kernel = { path = "../../2-sema/axle_sema_kernel" }
-axle_codegen_kernel = { path = "../../3-codegen/axle_codegen_kernel" }
+axle_codegen_core = { path = "../../3-codegen/axle_codegen_core" }
 
 [profile.release]
 debug = 1

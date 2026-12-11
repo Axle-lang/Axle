@@ -22,8 +22,8 @@
 use axle_common::abi::LLVM_CALLCONV_FAST;
 use axle_hir::{CallConvention, FunctionId, HirFunction};
 
-use axle_codegen_kernel::annotate;
-use axle_codegen_kernel::ir::CallSite;
+use axle_codegen_llvm_kernel::annotate;
+use axle_codegen_llvm_kernel::ir::CallSite;
 
 use crate::hir_codegen::{read, ProgramCodegen};
 use crate::units::BodyRole;

@@ -28,7 +28,7 @@ use crate::report::{Finding, Report, Rule};
 
 /// The crate this rule is about.
 ///
-/// `axle_codegen_kernel` is excluded by construction: the regions are written
+/// `axle_codegen_llvm_kernel` is excluded by construction: the regions are written
 /// there, and each one ends in the `cond_br` this rule keeps out of its
 /// callers.
 const CRATE: &str = "axle_codegen";

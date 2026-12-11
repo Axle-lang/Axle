@@ -9,8 +9,8 @@ use axle_hir::{
     HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram, HirStmt, HirStmtKind, HirType,
 };
 
-use axle_codegen_kernel::calls::FnParams;
-use axle_codegen_kernel::ir::Context;
+use axle_codegen_llvm_kernel::calls::FnParams;
+use axle_codegen_llvm_kernel::ir::Context;
 
 use crate::error::CodegenError;
 use crate::hir_codegen::test_support::{fn_from_stmts, function_body};

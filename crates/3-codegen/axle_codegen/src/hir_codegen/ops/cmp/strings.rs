@@ -7,10 +7,10 @@
 use axle_common::abi::{mod_path, stdlib_symbol, stdlib_text};
 use axle_hir::{CmpOp, HirType};
 
-use axle_codegen_kernel::calls::CallArgs;
-use axle_codegen_kernel::downcast;
-use axle_codegen_kernel::ir::{Cond, Value};
-use axle_codegen_kernel::regions::{CondGuard, CondGuardLabels, GuardedEdge};
+use axle_codegen_llvm_kernel::calls::CallArgs;
+use axle_codegen_llvm_kernel::downcast;
+use axle_codegen_llvm_kernel::ir::{Cond, Value};
+use axle_codegen_llvm_kernel::regions::{CondGuard, CondGuardLabels, GuardedEdge};
 
 use super::Operands;
 use crate::error::{internal_err, msg, CodegenError};

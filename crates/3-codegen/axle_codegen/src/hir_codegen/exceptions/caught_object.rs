@@ -8,9 +8,9 @@
 use axle_common::abi::symbol;
 use axle_hir::HirCatchClause;
 
-use axle_codegen_kernel::downcast;
-use axle_codegen_kernel::ir::Value;
-use axle_codegen_kernel::unwinding::{Floor, Pending, Termination};
+use axle_codegen_core::unwinding::{Floor, Pending, Termination};
+use axle_codegen_llvm_kernel::downcast;
+use axle_codegen_llvm_kernel::ir::Value;
 
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ctx::CaughtExceptionOwner;

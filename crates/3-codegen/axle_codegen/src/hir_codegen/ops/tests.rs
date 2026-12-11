@@ -17,7 +17,7 @@ use axle_hir::{
     PassId, ProvenRange, Reason, ScalarSignedness, SlotClass, Stamped, UnaryOp,
 };
 
-use axle_codegen_kernel::ir::Context;
+use axle_codegen_llvm_kernel::ir::Context;
 
 use crate::config::OptLevel;
 use crate::error::{msg, CodegenError};

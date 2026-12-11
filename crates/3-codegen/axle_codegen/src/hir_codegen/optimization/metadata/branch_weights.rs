@@ -15,8 +15,8 @@
 use axle_common::abi::llvm_md;
 use axle_hir::HirTripCount;
 
-use axle_codegen_kernel::annotate::MdBuilder;
-use axle_codegen_kernel::ir::Instruction;
+use axle_codegen_llvm_kernel::annotate::MdBuilder;
+use axle_codegen_llvm_kernel::ir::Instruction;
 
 use crate::error::CodegenError;
 

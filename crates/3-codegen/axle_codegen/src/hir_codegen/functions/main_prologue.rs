@@ -27,8 +27,8 @@
 use axle_common::abi::{symbol, EXCEPTION_CLASS_ID_KIND};
 use axle_common::IntBits;
 
-use axle_codegen_kernel::module;
-use axle_codegen_kernel::types::Packing;
+use axle_codegen_llvm_kernel::module;
+use axle_codegen_llvm_kernel::types::Packing;
 
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::expr::leaves::string_literal::intern_cstring;

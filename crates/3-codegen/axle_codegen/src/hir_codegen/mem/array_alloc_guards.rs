@@ -28,12 +28,12 @@
 
 use axle_common::abi;
 
-use axle_codegen_kernel::annotate::ProvenAlignment;
-use axle_codegen_kernel::bounds::{GuardAbort, SplitLabels};
-use axle_codegen_kernel::calls::CallArgs;
-use axle_codegen_kernel::compare::{IntCmp, OrderRel};
-use axle_codegen_kernel::heap::{self, AllocLabels, AllocRequest};
-use axle_codegen_kernel::ir::{Function, Int, Pointer};
+use axle_codegen_llvm_kernel::annotate::ProvenAlignment;
+use axle_codegen_llvm_kernel::bounds::{GuardAbort, SplitLabels};
+use axle_codegen_llvm_kernel::calls::CallArgs;
+use axle_codegen_llvm_kernel::compare::{IntCmp, OrderRel};
+use axle_codegen_llvm_kernel::heap::{self, AllocLabels, AllocRequest};
+use axle_codegen_llvm_kernel::ir::{Function, Int, Pointer};
 
 use crate::error::CodegenError;
 use crate::hir_codegen::runtime_call::{emit_runtime_guard, GuardLabels};

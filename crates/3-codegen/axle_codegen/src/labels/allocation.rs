@@ -6,7 +6,7 @@
 //! `.panic` / `.ok` / `.abort` suffixes name the blocks of one guard so the
 //! guards of a function never collide.
 
-use axle_codegen_kernel::bounds::{GuardLabels, SplitLabels};
+use axle_codegen_llvm_kernel::bounds::{GuardLabels, SplitLabels};
 
 // ── Allocation ──────────────────────────────────────────────────────────────
 pub const LL_STACK_ALLOC: &str = "stack.alloc";

@@ -6,8 +6,8 @@
 //! zeroes a fresh struct slot and `zero_of` is the typed zero for
 //! default-initialisation; all are methods on `ProgramCodegen`.
 
-use axle_codegen_kernel::ir::{Addr, Pointer, Value};
-use axle_codegen_kernel::types::{Repr, StructRepr};
+use axle_codegen_llvm_kernel::ir::{Addr, Pointer, Value};
+use axle_codegen_llvm_kernel::types::{Repr, StructRepr};
 
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::optimization::lifetime::{self, LifetimeSlot};

@@ -170,7 +170,7 @@ each remaining guard into its callers. `-O2` duplicates fewer, but `-O3` pays mo
 **Where.** `crates/3-codegen/axle_codegen/src/hir_codegen/expr/args.rs`
 (`announce_arg_range`, emission of the `assume`s); `hir_codegen/optimization/intrinsics/assume.rs`
 (the `@llvm.assume` helper); the `-O1` spec is `OptLevel::pass_pipeline_spec` in
-`crates/3-codegen/axle_codegen/src/config.rs`, executed by `axle_codegen_kernel/src/passes.rs`.
+`crates/3-codegen/axle_codegen/src/config.rs`, executed by `axle_codegen_llvm_kernel/src/machine/passes.rs`.
 
 **Docs.** `docs/internal/codegen/optimization/attrs-fn.md`,
 `docs/internal/codegen/optimization/const-div.md`.
@@ -338,7 +338,7 @@ blocker does not drop; IR tests `field_len_ir.rs` and `relational_*_ir.rs`.
   hoisting as a `!range` on a load would. The fact exists (`CallEffect::arg_range`); today it is
   announced by `assume`s (`expr::args::announce_arg_range`). **Partly open**: the ConstantRange
   attribute is already built through `llvm-sys` in
-  `crates/3-codegen/axle_codegen_kernel/src/attributes/value_range.rs` and applied to parameters
+  `crates/3-codegen/axle_codegen_llvm_kernel/src/annotate/attributes/value_range.rs` and applied to parameters
   and returns; what is missing is the call-site form.
 - **`!range` on an enum tag.** An enum loads like the full struct and the tag comes out by
   `extractvalue`; LLVM accepts `!range` only on a `load` / `call` / `invoke`. The tag would have
@@ -351,7 +351,7 @@ of callees).
 
 **Where.** `crates/0-base/axle_hir/src/expr/call_effect.rs` (`CallEffect::arg_range`);
 `crates/3-codegen/axle_codegen/src/hir_codegen/expr/args.rs`;
-`crates/3-codegen/axle_codegen_kernel/` (ConstantRange primitive).
+`crates/3-codegen/axle_codegen_llvm_kernel/` (ConstantRange primitive).
 
 **Docs.** `docs/internal/codegen/optimization/attrs-fn.md`,
 `docs/internal/codegen/optimization/metadata.md` (`!range`, section « Limits / Uncabled »).
@@ -633,7 +633,7 @@ the guards without the full pass.
 
 **Where.** `OptLevel::pass_pipeline_spec` / `pass_pipeline_tail`
 (`crates/3-codegen/axle_codegen/src/config.rs`), executed by
-`axle_codegen_kernel/src/passes.rs` (`PassPipeline::tail`).
+`axle_codegen_llvm_kernel/src/machine/passes.rs` (`PassPipeline::tail`).
 
 **Missing fact.** The execution time (`axle bench`) of the delivered tail on the corpus, and of
 the second full pass where it folds guards: without it, the second pass is just one more knob. To
@@ -1182,7 +1182,7 @@ This is not a defect: the guards are correct, weighted cold, and cheap next to t
 
 **What blocks.** The `Raw` model itself (stdlib surface); the `align 1` fix must not be undone without a proof of non-overlap.
 
-**What is established.** A provenance deduced by sema only covers the case where the allocation and the access are in the same function, without an intermediate `i64` stored or passed; the voxel loops receive their base through an `i64` field or parameter (see §308), out of reach of such a proof. The workstream is therefore a change of model (a typed pointer that carries its original buffer through fields and calls, with `!alias.scope` emission through the gates of `axle_codegen_kernel`), not a pass.
+**What is established.** A provenance deduced by sema only covers the case where the allocation and the access are in the same function, without an intermediate `i64` stored or passed; the voxel loops receive their base through an `i64` field or parameter (see §308), out of reach of such a proof. The workstream is therefore a change of model (a typed pointer that carries its original buffer through fields and calls, with `!alias.scope` emission through the gates of `axle_codegen_llvm_kernel`), not a pass.
 
 **Guard.** A sample of two `Raw` buffers where one loop reads one and writes the other, and an IR test for the absence of `alias` or reload between the two.
 
@@ -1204,11 +1204,11 @@ The pattern: the most frequent remaining calls are cold traps (`axle_panic_oob`,
 and the instrumented profile puts its hooks on Axle functions: a blind swap, not to be done without a measurement that quantifies it.
 
 What is in place: `import_ir_as_available_externally`
-(`crates/3-codegen/axle_codegen_kernel/src/link.rs`) folds a whole bitcode blob into `available_externally`, globals included. This choice is deliberate: internalizing would give the user module its own copy of the runtime state (and of the cache thread-local), and two caches on one thread silently migrate blocks. The bitcode is delimited by its length, aligned to four bytes: do not add a terminator.
+(`crates/3-codegen/axle_codegen_llvm_kernel/src/module/fold/link.rs`) folds a whole bitcode blob into `available_externally`, globals included. This choice is deliberate: internalizing would give the user module its own copy of the runtime state (and of the cache thread-local), and two caches on one thread silently migrate blocks. The bitcode is delimited by its length, aligned to four bytes: do not add a terminator.
 
 **Where.** `crates/4-runtime/axle_runtime/build.rs` (`NATIVE_IR_LEAVES`);
 `crates/4-runtime/axle_runtime/src/mem/recycle/shared_cache.rs` (header);
-`crates/3-codegen/axle_codegen_kernel/src/link.rs`.
+`crates/3-codegen/axle_codegen_llvm_kernel/src/module/fold/link.rs`.
 
 **Docs.** `docs/internal/runtime/modules/native-ir-leaves.md`.
 
@@ -2277,7 +2277,7 @@ the place cited, the identifiers exist, and the named guard exists.
 | `§271` | open | Proof by class (`thread_locality/`). |
 | `§217` | open | `shared_alloc_fold_keeps_noalias_ir.rs` exists; `axle_shared_alloc` stays outside the fold. |
 | `§272` | open | `hir_passes/memory/ptr_offset.rs` and `axle_codegen/tests/ptr_offset_ir.rs` present. |
-| `§6.11` | open, gate corrected | The native fold is guarded by `-O ≥ 2` (`runs_optimiser`), host target and allocation counting off (`compiler/fold.rs:71-75`); `import_ir_as_available_externally` (`axle_codegen_kernel/src/link.rs:114`). |
+| `§6.11` | open, gate corrected | The native fold is guarded by `-O ≥ 2` (`runs_optimiser`), host target and allocation counting off (`compiler/fold.rs:71-75`); `import_ir_as_available_externally` (`axle_codegen_llvm_kernel/src/module/fold/link.rs:114`). |
 | `§6.4` | open | `limits.rs:205,210`: `STACK_ARRAY_MAX_COUNT = 64`, `STACK_ARRAY_BYTES_THRESHOLD = 512`; `reduce.rs` recognises only `Add`; `structural.md:35`: no DSE pass. |
 | `§5.8` | open | `self_tail_call/`, `licm/`, `redundancy/cse/`, `numeric/peephole.rs` present. |
 | `§15.9` | open | Unguarded index, as stated. |
@@ -2313,7 +2313,7 @@ the place cited, the identifiers exist, and the named guard exists.
 | `hir_codegen/builtins/print.rs` | `hir_codegen/builtins/print/` (`lower.rs`, `stream.rs`, `coerce.rs`) |
 | `axle_codegen/src/labels.rs` | `axle_codegen/src/labels/` (one family per file; `LL_HASH_SEED_LO` in `labels/aggregates.rs`) |
 | `has_runtime_kernel`, `fma_needs_runtime_kernel` | `RuntimeKernel::of`, `RuntimeKernel::for_fma` (`vector_builtins/runtime_kernel.rs`) |
-| `import_bitcode_as_available_externally` | `import_ir_as_available_externally` (`axle_codegen_kernel/src/link.rs`) |
+| `import_bitcode_as_available_externally` | `import_ir_as_available_externally` (`axle_codegen_llvm_kernel/src/module/fold/link.rs`) |
 | `apply_huge_hints` in `memory.rs` | `mem/heap/huge_pages.rs` |
 | `field_layout/mod.rs::slots_for` | `field_layout/slots.rs::slots_for` |
 | `HirCastExpr::set_narrowing_fit` (public) | doors `settle_value_fit` (`range`) and `refine_width_fit` (`width_stamp`) |

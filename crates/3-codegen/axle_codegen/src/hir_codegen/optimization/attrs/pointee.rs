@@ -12,7 +12,7 @@
 use axle_common::limits;
 use axle_hir::HirType;
 
-use axle_codegen_kernel::annotate;
+use axle_codegen_llvm_kernel::annotate;
 
 use crate::hir_codegen::ctx::ProgramCodegen;
 

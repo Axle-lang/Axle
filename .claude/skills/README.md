@@ -97,7 +97,7 @@ names the zones whose rows in the ledger's index tables belong to the region.
 |---|---|---|---|
 | `axle-region-frontend` | lexer, parser, AST | `axle-hunt-frontend` | compile time only |
 | `axle-region-hir` | the HIR, shared vocabulary, shared facts | `axle-hunt-hir` | `axle-perf-sema` |
-| `axle-region-kernels` | the two kernels and their engines | `axle-hunt-kernels` | compile time only |
+| `axle-region-kernels` | the kernels and their engines | `axle-hunt-kernels` | compile time only |
 | `axle-region-sema-lowering` | AST to HIR, checks, diagnostics | `axle-hunt-sema-lowering` | `axle-perf-sema` |
 | `axle-region-sema-analyses` | the facts stamped for codegen | `axle-hunt-sema-analyses` | `axle-perf-sema` |
 | `axle-region-sema-passes` | the rewrites, memory management included | `axle-hunt-sema-passes` | `axle-perf-sema` |
@@ -117,7 +117,7 @@ audit-report names.
 |---|---|
 | `axle-hunt-frontend` | `axle_lexer`, `axle_parser` |
 | `axle-hunt-hir` | `axle_hir`, `axle_ast`, `axle_common`, `axle_diagnostics`, `axle_hir_facts` |
-| `axle-hunt-kernels` | `axle_sema_kernel`, `axle_codegen_kernel` |
+| `axle-hunt-kernels` | `axle_sema_kernel`, `axle_codegen_core`, `axle_codegen_llvm_kernel` |
 | `axle-hunt-sema-lowering` | `hir_builder`, `hir_checks`, `error/`, `assignability/` |
 | `axle-hunt-sema-analyses` | `hir_analyses/` |
 | `axle-hunt-sema-passes` | `hir_passes/` |

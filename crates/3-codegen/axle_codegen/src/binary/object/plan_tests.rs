@@ -1,6 +1,6 @@
 //! Unit tests of the `plan` module.
 
-use axle_codegen_kernel::machine;
+use axle_codegen_llvm_kernel::machine;
 
 use super::*;
 

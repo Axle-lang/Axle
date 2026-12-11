@@ -15,7 +15,7 @@
 
 use std::mem::{self, Discriminant};
 
-use axle_codegen_kernel::caches::{LlvmTypeId, SsaId};
+use axle_codegen_llvm_kernel::ir::{LlvmTypeId, SsaId};
 
 /// Which widening a cast emitted.
 ///

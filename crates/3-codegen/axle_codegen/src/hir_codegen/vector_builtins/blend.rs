@@ -7,9 +7,9 @@
 
 use axle_hir::{HirExpr, VectorShape};
 
-use axle_codegen_kernel::compare::IntCmp;
-use axle_codegen_kernel::downcast;
-use axle_codegen_kernel::ir::Value;
+use axle_codegen_llvm_kernel::compare::IntCmp;
+use axle_codegen_llvm_kernel::downcast;
+use axle_codegen_llvm_kernel::ir::Value;
 
 use super::{vec_llvm_ty, ProgramCodegen};
 use crate::error::{internal_err, msg, CodegenError};
@@ -136,7 +136,7 @@ mod tests {
         VectorShape,
     };
 
-    use axle_codegen_kernel::ir::Context;
+    use axle_codegen_llvm_kernel::ir::Context;
 
     use crate::error::CodegenError;
     use crate::hir_codegen::compile_hir_to_module;

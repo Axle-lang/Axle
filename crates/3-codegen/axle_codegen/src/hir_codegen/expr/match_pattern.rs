@@ -9,12 +9,12 @@
 
 use axle_hir::{HirExpr, HirPattern, HirType, StringId, TypeId};
 
-use axle_codegen_kernel::compare::{IntCmp, OrderRel, Signedness};
-use axle_codegen_kernel::downcast;
-use axle_codegen_kernel::ir::{Cond, Int, Value};
-use axle_codegen_kernel::regions::{GuardChain, GuardChainLabels};
-use axle_codegen_kernel::types::IntRepr;
-use axle_codegen_kernel::widths::SignFill;
+use axle_codegen_llvm_kernel::compare::{IntCmp, OrderRel, Signedness};
+use axle_codegen_llvm_kernel::downcast;
+use axle_codegen_llvm_kernel::ir::{Cond, Int, Value};
+use axle_codegen_llvm_kernel::regions::{GuardChain, GuardChainLabels};
+use axle_codegen_llvm_kernel::types::IntRepr;
+use axle_codegen_llvm_kernel::widths::SignFill;
 
 use super::leaves::string_literal;
 use super::match_enum::{match_enum_variant, EnumVariantArm};
@@ -431,9 +431,9 @@ mod tests {
         HirExpr, HirExprKind, HirNodeId, HirPattern, HirProgram, HirType, LocalId, TypeId,
     };
 
-    use axle_codegen_kernel::calls::{self, FnParams};
-    use axle_codegen_kernel::ir::Context;
-    use axle_codegen_kernel::types::Repr;
+    use axle_codegen_llvm_kernel::calls::{self, FnParams};
+    use axle_codegen_llvm_kernel::ir::Context;
+    use axle_codegen_llvm_kernel::types::Repr;
 
     use super::*;
     use crate::hir_codegen::CodegenOptions;

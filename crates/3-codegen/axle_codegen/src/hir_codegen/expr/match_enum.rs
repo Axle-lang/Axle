@@ -8,10 +8,10 @@
 
 use axle_hir::{HirExpr, HirPattern, LocalId, TypeId};
 
-use axle_codegen_kernel::compare::IntCmp;
-use axle_codegen_kernel::downcast;
-use axle_codegen_kernel::ir::{Cond, Value};
-use axle_codegen_kernel::widths::SignFill;
+use axle_codegen_llvm_kernel::compare::IntCmp;
+use axle_codegen_llvm_kernel::downcast;
+use axle_codegen_llvm_kernel::ir::{Cond, Value};
+use axle_codegen_llvm_kernel::widths::SignFill;
 
 use super::match_pattern::bind_binder_local;
 use super::slot;

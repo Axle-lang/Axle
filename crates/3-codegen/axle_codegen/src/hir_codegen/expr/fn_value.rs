@@ -23,10 +23,10 @@
 use axle_common::abi::symbol;
 use axle_hir::{FunctionId, HirType};
 
-use axle_codegen_kernel::calls::{CallArgs, FnParams};
-use axle_codegen_kernel::ir::{Function, Pointer, Value};
-use axle_codegen_kernel::regions::{SynthFn, SynthFnPlan};
-use axle_codegen_kernel::{calls, downcast};
+use axle_codegen_llvm_kernel::calls::{CallArgs, FnParams};
+use axle_codegen_llvm_kernel::ir::{Function, Pointer, Value};
+use axle_codegen_llvm_kernel::regions::{SynthFn, SynthFnPlan};
+use axle_codegen_llvm_kernel::{calls, downcast};
 
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};

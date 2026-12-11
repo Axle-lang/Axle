@@ -11,8 +11,8 @@
 
 use axle_hir::{ArgHandover, HirExpr, HirSpawn, HirType, LocalId};
 
-use axle_codegen_kernel::ir::Value;
-use axle_codegen_kernel::types::Repr;
+use axle_codegen_llvm_kernel::ir::Value;
+use axle_codegen_llvm_kernel::types::Repr;
 
 use super::handover::HandedArg;
 use crate::error::{internal_err, msg, CodegenError};

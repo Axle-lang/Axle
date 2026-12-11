@@ -11,9 +11,9 @@ use std::collections::HashMap;
 
 use axle_hir::FunctionId;
 
-use axle_codegen_kernel::annotate::MdBuilder;
-use axle_codegen_kernel::ir::{Addr, Builder, Context, Function, Global};
-use axle_codegen_kernel::module::Module;
+use axle_codegen_llvm_kernel::annotate::MdBuilder;
+use axle_codegen_llvm_kernel::ir::{Addr, Builder, Context, Function, Global};
+use axle_codegen_llvm_kernel::module::Module;
 
 use crate::hir_codegen::concurrency::{
     ArrayDropThunks, HandedReleases, LaunchReclaims, SpawnThunks,

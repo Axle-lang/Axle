@@ -30,8 +30,8 @@
 use axle_common::abi::loop_hints;
 use axle_common::{IntKind, VectorizeHint};
 
-use axle_codegen_kernel::annotate::{MdBuilder, MdNode, MdOperand};
-use axle_codegen_kernel::ir::Instruction;
+use axle_codegen_llvm_kernel::annotate::{MdBuilder, MdNode, MdOperand};
+use axle_codegen_llvm_kernel::ir::Instruction;
 
 use crate::error::CodegenError;
 use crate::hir_codegen::ProgramCodegen;

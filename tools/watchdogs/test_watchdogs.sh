@@ -256,6 +256,7 @@ expect_gate fail check_layers.sh     "${FIXTURES}/layers/bad_dotted_workspace_ke
 expect_gate fail check_layers.sh     "${FIXTURES}/layers/bad_unlisted_crate_climbs"     "a crate the rule table does not name is still checked, and its upward edge rejected"
 expect_gate fail check_layers.sh     "${FIXTURES}/layers/bad_passes_reach_lowering"     "a pass crate naming the lowering is rejected, though both sit in one layer"
 expect_gate fail check_layers.sh     "${FIXTURES}/layers/bad_shared_vocabulary_reads_ast"     "the shared sema vocabulary naming the AST is rejected, though the edge descends"
+expect_gate fail check_layers.sh     "${FIXTURES}/layers/bad_core_reaches_llvm"     "the neutral core naming the LLVM kernel is rejected, though both sit in one layer"
 expect_gate fail check_layers.sh     "${FIXTURES}/layers/bad_link_reaches_back_end"     "the link naming the LLVM kernel is rejected, though the edge descends"
 expect_gate pass check_layers.sh     "${FIXTURES}/layers/good"     "dev- and build-dependencies on a higher layer are accepted"
 
@@ -332,6 +333,7 @@ expect_gate fail check_l0_purity.sh                        "${FIXTURES}/l0_purit
 expect_gate fail check_l0_purity.sh                        "${FIXTURES}/l0_purity/bad_policy_word"            "a kernel reading the word intrinsic table is rejected — only axle_common::word is mechanism"
 expect_gate fail check_l0_purity.sh                        "${FIXTURES}/l0_purity/bad_policy_transitive"      "a mechanism module of axle_common importing limits is rejected — the kernel inherits the edge"
 expect_gate fail check_l0_purity.sh                        "${FIXTURES}/l0_purity/bad_kernel_missing"         "a listed kernel the gate cannot find is a failure, not a skip"
+expect_gate fail check_l0_purity.sh                        "${FIXTURES}/l0_purity/bad_core_names_hir"         "the neutral core naming a HIR type is rejected (R-09)"
 expect_gate pass check_l0_purity.sh                        "${FIXTURES}/l0_purity/good"                      "a comment naming the consumer crate is prose, not a dependency"
 expect_gate fail check_no_local_id_in_metadata_label.sh    "${FIXTURES}/no_local_id_in_metadata_label/bad_numeric"       "a TBAA node label factory taking a numeric id is rejected"
 expect_gate fail check_no_local_id_in_metadata_label.sh    "${FIXTURES}/no_local_id_in_metadata_label/bad_numeric_split" "the same factory is rejected with its signature split across lines"

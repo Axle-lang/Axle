@@ -6,7 +6,7 @@
 
 use axle_hir::{HirRangeBinary, LocalId};
 
-use axle_codegen_kernel::ir::{Block, PhiSeal, Value};
+use axle_codegen_llvm_kernel::ir::{Block, PhiSeal, Value};
 
 use super::blocks::RangeBlocks;
 use super::body::emit_range_body;

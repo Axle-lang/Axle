@@ -5,8 +5,8 @@
 
 use axle_common::abi::symbol;
 
-use axle_codegen_kernel::calls::CallArgs;
-use axle_codegen_kernel::ir::{Int, Pointer};
+use axle_codegen_llvm_kernel::calls::CallArgs;
+use axle_codegen_llvm_kernel::ir::{Int, Pointer};
 
 use crate::error::CodegenError;
 use crate::hir_codegen::runtime::returned;

@@ -14,7 +14,7 @@
 
 use axle_hir::HirLValue;
 
-use axle_codegen_kernel::ir::{Addr, Instruction, Value};
+use axle_codegen_llvm_kernel::ir::{Addr, Instruction, Value};
 
 use crate::error::CodegenError;
 use crate::hir_codegen::optimization::tbaa::{self, AliasTag};

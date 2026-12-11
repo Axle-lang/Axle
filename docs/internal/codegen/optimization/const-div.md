@@ -64,7 +64,7 @@ to the canonical one by a test, because its native-IR-leaf compile may
 reference no other crate.
 
 The one shared *IR* primitive — `mulhiₛ(l, M)`, the high 64 bits of the
-signed 128-bit product — is `FnBuilder::mulhi_signed` in the kernel. Both
+signed 128-bit product — is `FnBuilder::mulhi_signed` in the LLVM kernel. Both
 the constant path (`const_div.rs`) and the runtime path (`magic_div.rs`)
 drive it, so the shape LLVM recognises as a single `imul`-and-take-high
 lives in exactly one place.
@@ -284,7 +284,7 @@ the answer, never a default.
 - [`overview.md`](overview.md) — the optimization catalogue + pass pipeline
 - [`../lowering/memory/addressing.md`](../lowering/memory/addressing.md) — the parallel array-bounds guard + `BoundsCheckPolicy` elision
 - [`../pipeline/dispatch.md`](../pipeline/dispatch.md) — the `ArithBinary` routing into `ops::arith`
-- `crates/3-codegen/axle_codegen_kernel/README.md` — `signed_magic_64` (the number theory, R-09)
+- `crates/3-codegen/axle_codegen_llvm_kernel/README.md` — `signed_magic_64` (the number theory, R-09)
 
 ## Limits / Uncabled
 

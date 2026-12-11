@@ -5,4 +5,4 @@ name = "axle_link"
 version = "0.0.0"
 
 [dependencies]
-axle_codegen_kernel.workspace = true
+axle_codegen_llvm_kernel.workspace = true

@@ -24,11 +24,11 @@ use axle_common::abi::symbol;
 use axle_common::IntBits;
 use axle_hir::{ArgHandover, AsyncDropKind, TypeId};
 
-use axle_codegen_kernel::calls::CallArgs;
-use axle_codegen_kernel::compare::IntCmp;
-use axle_codegen_kernel::downcast;
-use axle_codegen_kernel::ir::{Int, Pointer};
-use axle_codegen_kernel::regions::{
+use axle_codegen_llvm_kernel::calls::CallArgs;
+use axle_codegen_llvm_kernel::compare::IntCmp;
+use axle_codegen_llvm_kernel::downcast;
+use axle_codegen_llvm_kernel::ir::{Int, Pointer};
+use axle_codegen_llvm_kernel::regions::{
     CondGuard, CondGuardLabels, GuardedEdge, NullGuard, NullGuardLabels,
 };
 

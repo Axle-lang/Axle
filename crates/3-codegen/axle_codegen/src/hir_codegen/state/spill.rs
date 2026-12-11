@@ -2,7 +2,7 @@
 //! value, but a `field` load or a memcpy needs a pointer. The spill goes through
 //! `entry_slot` so no consumer emits a mid-block alloca.
 
-use axle_codegen_kernel::ir::{Pointer, Value};
+use axle_codegen_llvm_kernel::ir::{Pointer, Value};
 
 use crate::error::CodegenError;
 use crate::hir_codegen::ProgramCodegen;
@@ -24,9 +24,9 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
 
 #[cfg(test)]
 mod tests {
-    use axle_codegen_kernel::calls::FnParams;
-    use axle_codegen_kernel::ir::Context;
-    use axle_codegen_kernel::widths::SignFill;
+    use axle_codegen_llvm_kernel::calls::FnParams;
+    use axle_codegen_llvm_kernel::ir::Context;
+    use axle_codegen_llvm_kernel::widths::SignFill;
     use axle_common::IntBits;
     use axle_hir::stdlib_metadata::StdlibMetadata;
     use axle_hir::HirProgram;

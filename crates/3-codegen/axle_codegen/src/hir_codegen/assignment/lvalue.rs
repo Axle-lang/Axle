@@ -12,7 +12,7 @@
 
 use axle_hir::{HirExpr, HirLValue, TypeId};
 
-use axle_codegen_kernel::ir::Addr;
+use axle_codegen_llvm_kernel::ir::Addr;
 
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ctx::resolve::ctx_hint;

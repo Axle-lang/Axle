@@ -8,7 +8,7 @@
 
 use axle_hir::TypeId;
 
-use axle_codegen_kernel::types::{Packing, Repr, StructRepr};
+use axle_codegen_llvm_kernel::types::{Packing, Repr, StructRepr};
 
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::{read, ProgramCodegen};

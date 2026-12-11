@@ -30,9 +30,9 @@ pub(crate) use pipeline::module_link_error;
 
 use axle_hir::stdlib_metadata::StdlibMetadata;
 
-use axle_codegen_kernel::machine;
-use axle_codegen_kernel::machine::Reloc;
-use axle_codegen_kernel::module::{NativeIrLeaf, NativeIrRegistry};
+use axle_codegen_llvm_kernel::machine;
+use axle_codegen_llvm_kernel::machine::Reloc;
+use axle_codegen_llvm_kernel::module::{NativeIrLeaf, NativeIrRegistry};
 
 use crate::config::OptLevel;
 use axle_common::target::Target;
@@ -65,7 +65,7 @@ pub struct Compiler {
     ///
     /// Folded only at `-O ≥ 2` on a host target (the IR carries the
     /// host datalayout); an empty leaf keeps its call out-of-line. The fold
-    /// mechanism is [`axle_codegen_kernel::module::NativeIrRegistry`].
+    /// mechanism is [`axle_codegen_llvm_kernel::module::NativeIrRegistry`].
     native_ir: NativeIrRegistry,
     /// Native leaves folded **out-of-line** as `linkonce_odr`
     /// (`axle_runtime::RUNTIME_LINKONCE_IR`'s `axle_sdiv_magic`). Their value
@@ -106,7 +106,7 @@ pub struct Compiler {
     /// `--target-features`: the feature axis paired with `target_cpu`.
     target_features: Option<String>,
     /// `--target-cpu native`. Portable by default, so an ordinary build gets
-    /// the target's baseline ([`axle_codegen_kernel::machine::baseline_cpu`])
+    /// the target's baseline ([`axle_codegen_llvm_kernel::machine::baseline_cpu`])
     /// rather than the host CPU. Read through
     /// [`host_tuning`](Compiler::host_tuning), which refuses it for a
     /// cross-compile target: the host's features are not the target's.
@@ -349,7 +349,7 @@ impl Compiler {
     /// native`, resolved by the CLI).
     ///
     /// Without it a build gets the target's portable baseline
-    /// ([`axle_codegen_kernel::machine::baseline_cpu`]) at every optimisation
+    /// ([`axle_codegen_llvm_kernel::machine::baseline_cpu`]) at every optimisation
     /// level, so a binary built at `-O2` on one machine runs on another. With
     /// it, `effective_cpu_attrs` answers the host CPU and features on a host
     /// target and still the baseline on a cross-compile target.
@@ -366,7 +366,7 @@ impl Compiler {
     /// Relocation model every machine this compiler builds reads. An explicit
     /// [`Compiler::with_reloc_mode`] wins; otherwise a final ELF/Linux
     /// executable ([`Compiler::with_final_exe`]) is `Static` (non-PIE), and
-    /// everything else keeps [`axle_codegen_kernel::machine::DEFAULT_RELOC`]
+    /// everything else keeps [`axle_codegen_llvm_kernel::machine::DEFAULT_RELOC`]
     /// (`PIC`).
     pub(crate) fn reloc_mode(&self) -> Reloc {
         if let Some(reloc) = self.reloc_override {

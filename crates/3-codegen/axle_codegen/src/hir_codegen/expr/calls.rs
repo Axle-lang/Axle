@@ -25,10 +25,10 @@ use axle_hir::{
     CallEffect, CallerBuffers, FunctionId, HirCallTarget, HirExpr, HirType, TailPosition,
 };
 
-use axle_codegen_kernel::calls::Callee;
-use axle_codegen_kernel::compare::IntCmp;
-use axle_codegen_kernel::downcast;
-use axle_codegen_kernel::ir::{Function, Int, Value};
+use axle_codegen_llvm_kernel::calls::Callee;
+use axle_codegen_llvm_kernel::compare::IntCmp;
+use axle_codegen_llvm_kernel::downcast;
+use axle_codegen_llvm_kernel::ir::{Function, Int, Value};
 
 use super::{allocation, args, builtins, exceptions, trait_dispatch, ProgramCodegen};
 use crate::error::{internal_err, msg, unsupported, CodegenError};
@@ -345,7 +345,7 @@ mod tests {
         LocalId, MethodId, ParamId, TailPosition, Visibility,
     };
 
-    use axle_codegen_kernel::ir::Context;
+    use axle_codegen_llvm_kernel::ir::Context;
 
     use crate::error::{msg, CodegenError};
     use crate::hir_codegen::expr::compile_hir_to_module;

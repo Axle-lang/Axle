@@ -7,9 +7,9 @@
 use axle_common::IntBits;
 use axle_hir::HirType;
 
-use axle_codegen_kernel::ir::Value;
-use axle_codegen_kernel::types::FloatBits;
-use axle_codegen_kernel::widths::SignFill;
+use axle_codegen_llvm_kernel::ir::Value;
+use axle_codegen_llvm_kernel::types::FloatBits;
+use axle_codegen_llvm_kernel::widths::SignFill;
 
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};

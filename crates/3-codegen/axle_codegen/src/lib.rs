@@ -1,5 +1,5 @@
 //! Layer: L3 — Infrastructure — concrete implementations and driver-shared tools.
-//! Depends on: axle_codegen_kernel (L0), axle_common (L1), axle_diagnostics (L1), axle_hir (L1),
+//! Depends on: axle_codegen_core (L0), axle_codegen_llvm_kernel (L0), axle_common (L1), axle_diagnostics (L1), axle_hir (L1),
 //! axle_link (L3).
 //!
 //! LLVM IR code generation for Axle language.
@@ -48,8 +48,8 @@ pub(crate) mod units;
 // CLI's `--pie` forces `Reloc::Pic`), and `ensure_backends_for` registers a
 // triple's backends early, so an unknown triple is reported against the triple
 // rather than several frames inside an emit path.
-pub use axle_codegen_kernel::annotate::{AttrKind, FnAttrPlan};
-pub use axle_codegen_kernel::machine::{ensure_backends_for, Reloc};
+pub use axle_codegen_llvm_kernel::annotate::{AttrKind, FnAttrPlan};
+pub use axle_codegen_llvm_kernel::machine::{ensure_backends_for, Reloc};
 pub use binary::{ir_to_binary, module_to_binary};
 pub use bitcode_link::bitcode_bytes_for_file;
 pub use compiler::{
@@ -65,7 +65,7 @@ use std::sync::OnceLock;
 
 use axle_common::SimdCapabilities;
 
-use axle_codegen_kernel::machine;
+use axle_codegen_llvm_kernel::machine;
 
 /// The SIMD capabilities of the machine the compiler runs on. A build's sema
 /// takes [`Compiler::simd_capabilities`] instead, which follows the emitted

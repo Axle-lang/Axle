@@ -24,10 +24,10 @@
 
 use axle_common::abi::symbol;
 
-use axle_codegen_kernel::bounds::SplitLabels;
-use axle_codegen_kernel::calls::{ArgMismatch, CallArgs, ShapedReturn};
-use axle_codegen_kernel::downcast;
-use axle_codegen_kernel::ir::{Cond, Function, Value};
+use axle_codegen_llvm_kernel::bounds::SplitLabels;
+use axle_codegen_llvm_kernel::calls::{ArgMismatch, CallArgs, ShapedReturn};
+use axle_codegen_llvm_kernel::downcast;
+use axle_codegen_llvm_kernel::ir::{Cond, Function, Value};
 
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::alloc::arena_inline;
@@ -284,10 +284,10 @@ mod tests {
     use axle_hir::stdlib_metadata::StdlibMetadata;
     use axle_hir::HirProgram;
 
-    use axle_codegen_kernel::calls::FnParams;
-    use axle_codegen_kernel::compare::{IntCmp, OrderRel};
-    use axle_codegen_kernel::ir::{Addr, Context};
-    use axle_codegen_kernel::widths::SignFill;
+    use axle_codegen_llvm_kernel::calls::FnParams;
+    use axle_codegen_llvm_kernel::compare::{IntCmp, OrderRel};
+    use axle_codegen_llvm_kernel::ir::{Addr, Context};
+    use axle_codegen_llvm_kernel::widths::SignFill;
 
     use super::*;
 

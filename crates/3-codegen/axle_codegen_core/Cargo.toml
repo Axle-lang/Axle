@@ -1,0 +1,10 @@
+[package]
+name = "axle_codegen_core"
+version.workspace = true
+edition = "2021"
+license.workspace = true
+authors.workspace = true
+
+# No dependency, on purpose: what lives here names neither a language nor a
+# code generator, and the empty table is what holds that.
+[dependencies]

@@ -5,7 +5,7 @@ Guidance for Claude Code when working in this repository. This file is the
 
 | Question | Canonical source |
 |---|---|
-| How is the compiler structured? (pipeline, 32 crates, L0–L4, R-01…R-09) | [ARCHITECTURE.md](ARCHITECTURE.md) |
+| How is the compiler structured? (pipeline, 33 crates, L0–L4, R-01…R-09) | [ARCHITECTURE.md](ARCHITECTURE.md) |
 | How do I write the code? (CONV-001…044, Rust hygiene G-1…G-7) | [.claude/rules/CONVENTIONS.md](.claude/rules/CONVENTIONS.md) |
 | How do I get to a green PR? (prerequisites, definition of done) | [CONTRIBUTING.md](CONTRIBUTING.md) |
 
@@ -123,13 +123,14 @@ calls is a rule you are about to break.
 
 12. **A mechanism is written once, in a kernel.** A walk, a pairing, a scope
     stack, a fixpoint, a "which entries does this exit run" — anything a second
-    site would have to get right again — is an engine in `axle_sema_kernel` or
-    `axle_codegen_kernel`, and sema and codegen only wire it. An engine is
+    site would have to get right again — is an engine in `axle_sema_kernel`, in
+    `axle_codegen_core` when it names no LLVM value, or in
+    `axle_codegen_llvm_kernel`, and sema and codegen only wire it. An engine is
     **total**: every input gets an answer or a refusal that is a value, a
     refusal changes nothing, and a verdict the caller could drop is
     `#[must_use]`. A door that only renames a call and answers the same thing
     is not an engine: a door must refuse something. Raw LLVM plumbing lives
-    behind `axle_codegen_kernel`, never inline in a lowerer.
+    behind `axle_codegen_llvm_kernel`, never inline in a lowerer.
     ([`docs/internal/overview/kernels.md`](docs/internal/overview/kernels.md))
 
 13. **Search before reading, and search widely.** `findery` first (many varied
@@ -167,7 +168,7 @@ Workspace, pipeline and L0–L4 layering: **[ARCHITECTURE.md](ARCHITECTURE.md)**
 Around it:
 
 ```
-crates/            32 workspace crates. Each has a README.
+crates/            33 workspace crates. Each has a README.
                    6-tools/ = shipped or linked by a shipped binary.
                    7-dev/   = contributor-only (doccheck, internal lint, doc
                    generator, MCP server, and the two nightly-only fuzz crates
@@ -400,7 +401,7 @@ renames, test counts. The git tag annotation may carry that detail.
   `super::super::` chain. A type used only in `#[cfg(test)]` is imported *there*.
   Groups, blank-line separated: `std`, third-party crates (`inkwell`, …), the
   vocabulary crates a file reasons in (`axle_common`, `axle_hir`, …), the kernel
-  it assembles through (`axle_codegen_kernel` / `axle_sema_kernel`) where there
+  it assembles through (`axle_codegen_llvm_kernel` / `axle_sema_kernel`) where there
   is one, then local — one `use` per module, one module per `use` (G-6).
   A path stops where the name starts speaking: a type bare, a variant with its
   owner, a free function with its module (`mem::take`) — G-7.

@@ -13,7 +13,7 @@
 //!
 //! Neither entry point enumerates anything. A cache declares its own scope by
 //! the wrapper it is stored in — `BlockScoped` or `FnScoped`, from
-//! `axle_codegen_kernel::caches` — `BlockCaches::scoped` registers the lot once
+//! `axle_codegen_core::caches` — `BlockCaches::scoped` registers the lot once
 //! beside those declarations, and both methods here ask that set, so no
 //! invalidation point keeps its own list of caches from memory. The
 //! registration is countable: `ScopedCacheSet::live_entries` is what the tests
@@ -56,11 +56,12 @@ mod tests {
     use axle_common::IntBits;
     use axle_hir::ArithOp;
 
-    use axle_codegen_kernel::caches::{LlvmTypeId, LlvmTypeIdentity, SsaIdentity};
-    use axle_codegen_kernel::calls::FnParams;
-    use axle_codegen_kernel::ir::{Context, Instruction, Int, Pointer, Value};
-    use axle_codegen_kernel::module::Module;
-    use axle_codegen_kernel::widths::SignFill;
+    use axle_codegen_llvm_kernel::calls::FnParams;
+    use axle_codegen_llvm_kernel::ir::{
+        Context, Instruction, Int, LlvmTypeId, LlvmTypeIdentity, Pointer, SsaIdentity, Value,
+    };
+    use axle_codegen_llvm_kernel::module::Module;
+    use axle_codegen_llvm_kernel::widths::SignFill;
 
     use crate::hir_codegen::ctx::{
         ArithCacheKey, CastCacheKey, CastOp, GepBounds, GepCacheKey, GepIndex, GepShape,

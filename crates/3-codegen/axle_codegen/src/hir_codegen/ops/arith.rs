@@ -7,9 +7,10 @@
 
 use axle_hir::{ArithOp, ArithOverflow, HirArithBinary, HirType, PlainOverflow, ScalarSignedness};
 
-use axle_codegen_kernel::caches::SsaIdentity;
-use axle_codegen_kernel::downcast;
-use axle_codegen_kernel::ir::{Float, FloatOperand, FnBuilder, Int, IntOperand, Value, Vector};
+use axle_codegen_llvm_kernel::downcast;
+use axle_codegen_llvm_kernel::ir::{
+    Float, FloatOperand, FnBuilder, Int, IntOperand, SsaIdentity, Value, Vector,
+};
 
 use super::const_div;
 use super::div_guard::{self, DivPlan};
@@ -360,7 +361,7 @@ mod tests {
         HirStmt, HirStmtKind, OverflowSafety, ParamId, PassId, PlainOverflow, Reason, Stamped,
     };
 
-    use axle_codegen_kernel::ir::Context;
+    use axle_codegen_llvm_kernel::ir::Context;
 
     use super::*;
     use crate::hir_codegen::compile_hir_to_module;

@@ -11,10 +11,10 @@
 
 use std::path::Path;
 
-use axle_codegen_kernel::machine::{
+use axle_codegen_llvm_kernel::machine::{
     self, BackendError, Machine, OptLevel, Reloc, TargetMachineError,
 };
-use axle_codegen_kernel::module::Module;
+use axle_codegen_llvm_kernel::module::Module;
 
 use super::plan::{MachineSource, ObjectEmit, TargetCpu};
 use crate::error::{emit_err, msg, CodegenError};

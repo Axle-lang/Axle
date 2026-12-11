@@ -25,12 +25,12 @@ use axle_common::abi::symbol;
 use axle_common::IntBits;
 use axle_hir::{AbandonedBlockRelease, AsyncDropKind, HirType};
 
-use axle_codegen_kernel::calls::{CallArgs, FnParams};
-use axle_codegen_kernel::ir::{Function, Int, Pointer, Value};
-use axle_codegen_kernel::regions::{
+use axle_codegen_llvm_kernel::calls::{CallArgs, FnParams};
+use axle_codegen_llvm_kernel::ir::{Function, Int, Pointer, Value};
+use axle_codegen_llvm_kernel::regions::{
     CondBranch, CondBranchLabels, CondGuard, CondGuardLabels, GuardedEdge, SynthFn, SynthFnPlan,
 };
-use axle_codegen_kernel::{calls, downcast};
+use axle_codegen_llvm_kernel::{calls, downcast};
 
 use super::abi64_map::abi64_encoding_of;
 use super::args_block::ArgsBlock;
@@ -233,7 +233,7 @@ fn emit_thunk<'ctx, 'hir>(
 }
 
 /// Coerce a plain-call / ctor result into the `i64` handle value. A result
-/// whose [`Abi64Encoding`](axle_codegen_kernel::widths::Abi64Encoding) is
+/// whose [`Abi64Encoding`](axle_codegen_llvm_kernel::widths::Abi64Encoding) is
 /// `Boxed` (a `Tuple`, an `Array`, a non-handle `User`) is boxed via
 /// `axle_spawn_args_alloc`, behind an exception poll: with a throw pending the
 /// runtime discards the return value before the consumer can unbox it
@@ -387,7 +387,7 @@ fn free_if_raised<'ctx, 'hir>(
 /// `void` target.
 ///
 /// `abi64_map` decides the encoding and
-/// [`FnBuilder::widen_to_abi64`](axle_codegen_kernel::ir::FnBuilder::widen_to_abi64)
+/// [`FnBuilder::widen_to_abi64`](axle_codegen_llvm_kernel::ir::FnBuilder::widen_to_abi64)
 /// performs it, so this side and `await_op::narrow_i64_to_hir_type` read the
 /// same value. What stays here is the half the kernel does not own: a composite
 /// too large for the slot is boxed through `axle_spawn_args_alloc`, and the
@@ -435,9 +435,9 @@ fn box_composite_result<'ctx, 'hir>(
 
 #[cfg(test)]
 mod tests {
-    use axle_codegen_kernel::calls::FnParams;
-    use axle_codegen_kernel::ir::Context;
-    use axle_codegen_kernel::types::Packing;
+    use axle_codegen_llvm_kernel::calls::FnParams;
+    use axle_codegen_llvm_kernel::ir::Context;
+    use axle_codegen_llvm_kernel::types::Packing;
     use axle_diagnostics::Span;
     use axle_hir::stdlib_metadata::StdlibMetadata;
     use axle_hir::{

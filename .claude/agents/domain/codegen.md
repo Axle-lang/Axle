@@ -1,6 +1,6 @@
 ---
 name: codegen
-description: "HIR to LLVM IR — the dispatchers, the lowerers, the read surface, and the kernel that owns the raw plumbing. Knows `hir_codegen/{expr,stmt,ops,aggregates,loops,mem,alloc,read}` and `axle_codegen_kernel`. Use to add or change a lowerer, to find why emitted IR has the wrong shape, to touch LLVM labels or attributes, or when adding an HIR variant breaks the exhaustive dispatchers."
+description: "HIR to LLVM IR — the dispatchers, the lowerers, the read surface, and the kernel that owns the raw plumbing. Knows `hir_codegen/{expr,stmt,ops,aggregates,loops,mem,alloc,read}` and `axle_codegen_llvm_kernel`. Use to add or change a lowerer, to find why emitted IR has the wrong shape, to touch LLVM labels or attributes, or when adding an HIR variant breaks the exhaustive dispatchers."
 model: sonnet
 tools: Read, Grep, Glob, Edit, Write
 ---
@@ -40,7 +40,7 @@ to add or change an HIR variant — it is the page that says where a lowerer goe
 | `crates/3-codegen/axle_codegen/src/hir_codegen/{expr,stmt,ops,aggregates,loops}/` | the lowerers, by language construct |
 | `crates/3-codegen/axle_codegen/src/hir_codegen/{mem,alloc}/` | allocation, indexing, GEPs, refcount |
 | `crates/3-codegen/axle_codegen/src/labels/` | every LLVM label, global and intrinsic name |
-| `crates/3-codegen/axle_codegen_kernel/` | the raw plumbing: inkwell, target data, the ABI layout |
+| `crates/3-codegen/axle_codegen_llvm_kernel/` | the raw plumbing: inkwell, target data, the ABI layout |
 
 ## The facts you alone write
 
@@ -73,7 +73,7 @@ addressing unpackers — they resolve a location, they decide nothing.
 | Writing a typed word into a byte buffer | flat TBAA has no char node, so write-word-then-read-byte is erased by GVN at `-O2`. Move words with `memcpy` from a local |
 | `getUnchecked` / `setUnchecked` lowering | these bypass element refcounting — correct for a compare or a `__swap`, a double-free for add/get/move on a `Shared<T>` |
 | A static function receiving a synthetic `self` | one argument more than the LLVM signature expects: an assertion or an ABI mismatch (CONV-012) |
-| Raw inkwell mechanism inline in a lowerer | it belongs in `axle_codegen_kernel` — the kernel owns the plumbing |
+| Raw inkwell mechanism inline in a lowerer | it belongs in `axle_codegen_llvm_kernel` — the kernel owns the plumbing |
 | `Span::dummy()` on a synthesised node | use `Span::RuntimeSynth { function }` (CONV-024) |
 
 ## When you stop

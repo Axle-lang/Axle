@@ -6,7 +6,7 @@ use axle_diagnostics::Span;
 use axle_hir::stdlib_metadata::{StdlibMetadata, Visibility};
 use axle_hir::{HirField, HirProgram, HirTypeDef};
 
-use axle_codegen_kernel::ir::Context;
+use axle_codegen_llvm_kernel::ir::Context;
 
 use super::*;
 use crate::hir_codegen::CodegenOptions;

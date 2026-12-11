@@ -43,14 +43,14 @@
 use axle_common::abi::{self, symbol};
 use axle_common::{limits, IntBits};
 
-use axle_codegen_kernel::annotate::ProvenAlignment;
-use axle_codegen_kernel::calls::CallArgs;
-use axle_codegen_kernel::compare::{IntCmp, OrderRel};
-use axle_codegen_kernel::downcast;
-use axle_codegen_kernel::heap::AllocRequest;
-use axle_codegen_kernel::ir::{Addr, Function, Int, Pointer};
-use axle_codegen_kernel::regions::{CondBranch, CondBranchElse, CondBranchLabels};
-use axle_codegen_kernel::widths::{FlaggedOp, IntWrapFlags, SignFill};
+use axle_codegen_llvm_kernel::annotate::ProvenAlignment;
+use axle_codegen_llvm_kernel::calls::CallArgs;
+use axle_codegen_llvm_kernel::compare::{IntCmp, OrderRel};
+use axle_codegen_llvm_kernel::downcast;
+use axle_codegen_llvm_kernel::heap::AllocRequest;
+use axle_codegen_llvm_kernel::ir::{Addr, Function, Int, Pointer};
+use axle_codegen_llvm_kernel::regions::{CondBranch, CondBranchElse, CondBranchLabels};
+use axle_codegen_llvm_kernel::widths::{FlaggedOp, IntWrapFlags, SignFill};
 
 use crate::error::CodegenError;
 use crate::hir_codegen::alloc::arena_inline::{

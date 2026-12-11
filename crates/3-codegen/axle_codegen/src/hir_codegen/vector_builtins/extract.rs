@@ -7,8 +7,8 @@
 
 use axle_hir::{HirExpr, VectorShape};
 
-use axle_codegen_kernel::downcast;
-use axle_codegen_kernel::ir::Value;
+use axle_codegen_llvm_kernel::downcast;
+use axle_codegen_llvm_kernel::ir::Value;
 
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};

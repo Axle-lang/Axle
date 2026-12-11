@@ -1,7 +1,7 @@
 # The L0 kernels — language-agnostic mechanism
 
-Two crates sit **below** every Axle domain type: `axle_sema_kernel` and
-`axle_codegen_kernel`. They hold the reusable *mechanism* a compiler
+Three crates sit **below** every Axle domain type: `axle_sema_kernel`,
+`axle_codegen_core` and `axle_codegen_llvm_kernel`. They hold the reusable *mechanism* a compiler
 phase repeats — mechanism that is language-agnostic, testable apart from Axle's
 semantics, and reused across analyses. The kernel owns *termination* and the
 *algebra*; the **consumer** owns *soundness* (monotonicity of transfer functions,
@@ -16,7 +16,8 @@ choosing widening thresholds, mapping HIR onto the domain). This is rule **R-09*
 | [`kernels/induction.md`](kernels/induction.md) | Induction algebra: `Poly`, `Recurrence` (`invariant + Σ stride · j`), the span a group of indices covers, and the wrap argument that makes one precheck exact |
 | [`kernels/domains.md`](kernels/domains.md) | The `interval` lattice (range analysis), the `relational` zone domain, the `bounds` obligation oracle, proof justification via `provenance` |
 | [`kernels/annotations.md`](kernels/annotations.md) | The annotation engine: `Registry` of `Spec`s (name, sites, value shape), `resolve` — one walk yielding the values a site states and the typed `Refusal`s |
-| [`kernels/ir-builder.md`](kernels/ir-builder.md) | The codegen kernel: `FnBuilder` with guarded IR construction, the `regions` that open and close a control-flow shape, `bounds` / `IndexProof`, `AbiLayout`, `attr_plan`, `abi64`, `scoped_cache` |
+| [`kernels/ir-builder.md`](kernels/ir-builder.md) | The LLVM kernel: `FnBuilder` with guarded IR construction, the `regions` that open and close a control-flow shape, `bounds` / `IndexProof`, `AbiLayout`, `attr_plan`, `abi64` |
+| [`kernels/codegen-core.md`](kernels/codegen-core.md) | The back end's neutral core: the scoped caches, the dense id map, the release walk above a floor, the builtin router. No dependency, so nothing in it can name LLVM |
 
 The split of responsibility, as a picture:
 
@@ -27,7 +28,7 @@ The split of responsibility, as a picture:
   └─ calls into the kernel
         │
         ▼
-  L0 kernel (axle_sema_kernel, axle_codegen_kernel)  termination + algebra
+  L0 kernel (axle_sema_kernel, axle_codegen_llvm_kernel)  termination + algebra
   ├─ fixpoint loop, dominance, interval and zone algebra
   └─ guarded IR construction, no Axle type in sight
 ```
@@ -66,12 +67,12 @@ forbidden edges.
 - [`pipeline.md`](pipeline.md) — where the kernels sit in the flow
 - [`../sema/analyses/value-range.md`](../sema/analyses/value-range.md) — the range analysis riding the `interval` domain
 - [`../memory/ownership/flow-lattice.md`](../memory/ownership/flow-lattice.md) — the ownership flow analysis, its loop walks settling through `loop_cycle::settle_loop_cycle`
-- `crates/2-sema/axle_sema_kernel/README.md`, `crates/3-codegen/axle_codegen_kernel/README.md` — per-crate READMEs
+- `crates/2-sema/axle_sema_kernel/README.md`, `crates/3-codegen/axle_codegen_llvm_kernel/README.md` — per-crate READMEs
 
 ## Limits / Uncabled
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| `axle_sema_kernel` publishes its modules directly | Its surface is only as narrow as its own `pub` items; no gate measures that. `axle_codegen_kernel` has the single-door form. | Apply the `lib.rs` namespace door of `axle_codegen_kernel` to `axle_sema_kernel`. |
+| `axle_sema_kernel` publishes its modules directly | Its surface is only as narrow as its own `pub` items; no gate measures that. `axle_codegen_llvm_kernel` has the single-door form. | Apply the `lib.rs` namespace door of `axle_codegen_llvm_kernel` to `axle_sema_kernel`. |
 | Purity of the kernels | A text scan (`check_l0_purity.sh`), so a kernel importing a policy module by an unusual spelling would slip past it. | An `axle_internal_lint` rule over the parsed imports. |
 | Round-based forward solve `forward_dataflow_widened` | Kept for its one consumer; a new consumer is told to use `solve_forward`. | Migrate that caller, then retire the solver. |

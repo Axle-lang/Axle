@@ -114,14 +114,14 @@ that of a vanished mechanism, and the sentence around it is then wrong beyond th
 | the link step is « a subprocess » | doc of `emit_and_link`, `binary/object/compose.rs` | it runs in the process under Windows |
 | the guard is « the region that the increment opens » | doc of `emit_dec_is_last`, `alloc/refcount/dec.rs` | the function decrements |
 | `Withheld`: « three facts, not one » | `drop_insertion/ledger/release/vocab.rs` | the enumeration has six variants |
-| `r == 0` | doc of `int_signed_div`, `axle_codegen_kernel/src/builder/arith.rs` | the parameter is `rhs` |
+| `r == 0` | doc of `int_signed_div`, `axle_codegen_llvm_kernel/src/builder/operators/arith.rs` | the parameter is `rhs` |
 
 **Against the comment conventions**
 
 | Finding | Where |
 |---|---|
 | a figure that looks measured: a `Debug` dump « ten times longer » | `pretty/hir_dump/mod.rs` |
-| a history narration: « how one call site got it and the other did not » | doc of `global_string_ptr`, `axle_codegen_kernel/src/builder/memory.rs` |
+| a history narration: « how one call site got it and the other did not » | doc of `global_string_ptr`, `axle_codegen_llvm_kernel/src/builder/mem/memory.rs` |
 
 **Links that rustdoc never checks**: the build scripts
 (`axle_runtime/build/*.rs`, `axle_stdlib/build.rs`) link `collect_trait_throws`,

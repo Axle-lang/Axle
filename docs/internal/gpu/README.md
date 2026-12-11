@@ -20,7 +20,7 @@ What does exist, and is only the ground the design would stand on:
 | Generic annotation parser | `axle_parser::declarations::annotations` (`crates/1-frontend/axle_parser/src/declarations/annotations.rs`) | `@gpu` parses as an ordinary `@Name(args)` annotation |
 | Closed annotation vocabulary | `hir_builder::annotation` (`crates/2-sema/axle_sema_lowering/src/hir_builder/annotation/mod.rs`) | `gpu` is not in it, so sema refuses `@gpu` with E0011 |
 | `Future<T>` handle and `await` | one `i64` handle space; `await` lowers to `axle_await` | the model `gpu_enqueue` would reuse |
-| Target-machine door | `build_machine` in `crates/3-codegen/axle_codegen_kernel/src/target.rs` | the in-process way to build a back-end machine; see the NVPTX gap in [`fat-binary.md`](fat-binary.md) |
+| Target-machine door | `build_machine` in `crates/3-codegen/axle_codegen_llvm_kernel/src/machine/target.rs` | the in-process way to build a back-end machine; see the NVPTX gap in [`fat-binary.md`](fat-binary.md) |
 
 The `gpu` strings in `crates/` are not GPU compute. They are a port feature
 name in a test of `crates/0-base/axle_common/src/target.rs`, and doc examples

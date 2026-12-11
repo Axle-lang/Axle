@@ -135,7 +135,7 @@ fn target_attrs_default_to_the_baseline_cpu_at_every_level() {
     );
     assert_eq!(
         baseline_features,
-        axle_codegen_kernel::machine::X86_64_BASELINE_FEATURES,
+        axle_codegen_llvm_kernel::machine::X86_64_BASELINE_FEATURES,
         "the baseline's one tuning correction must reach the machine constructor"
     );
 
@@ -250,8 +250,8 @@ fn test_probe_stack_is_stamped_on_unix_targets_only() {
 /// no declaration-time stamp, this is the one place its bodies get it.
 #[test]
 fn test_probe_stack_is_stamped_on_emitted_bitcode_for_unix_targets_only() {
-    use axle_codegen_kernel::ir::Context;
-    use axle_codegen_kernel::module;
+    use axle_codegen_llvm_kernel::ir::Context;
+    use axle_codegen_llvm_kernel::module;
 
     fn ir_of(target: Target) -> String {
         let mut hir = HirProgram::new();

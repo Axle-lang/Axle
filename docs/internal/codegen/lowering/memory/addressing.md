@@ -57,7 +57,7 @@ safe.merge:
 ```
 
 The null test is the kernel's `NullGuard`
-(`crates/3-codegen/axle_codegen_kernel/src/cond_branch/guard.rs`), so the null path
+(`crates/3-codegen/axle_codegen_llvm_kernel/src/regions/cond_branch/guard.rs`), so the null path
 is the branch itself: it reaches the join with the slot untouched, and no block
 holds it. The `is_null` branch carries a flipped `NullCheck` weight, since null is
 the cold side. The load sits **after** the branch. That order is what the
@@ -223,7 +223,7 @@ is the one in the table above.
 |---|---|
 | Field GEP and its cache | `mem/field.rs`, `mem/index/field_gep.rs` |
 | Index GEP steps | `mem/index/gep.rs`: `widen_index`, `discharge_bounds`, `gep_shape`, `emit_or_reuse_gep` |
-| The proof type | `crates/3-codegen/axle_codegen_kernel/src/builder/bounds.rs`, `IndexProof` |
+| The proof type | `crates/3-codegen/axle_codegen_llvm_kernel/src/builder/guards/bounds.rs`, `IndexProof` |
 | Receiver base | `mem/index/receiver.rs`, `receiver_base_ptr` / `place_base_ptr`; the form in `read/place.rs`, `receiver_form` |
 | Header accessors | `mem/object_header.rs` |
 | Guard and trap | `mem/index/length.rs`, `emit_bounds_trap` |

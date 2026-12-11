@@ -16,13 +16,13 @@ use axle_common::abi::{symbol, ASYNC_STATE_DONE, JOIN_STEP_PENDING, JOIN_STEP_TH
 use axle_common::IntBits;
 use axle_hir::{ArraySize, DataInit, HirAllocStrategy, HirType};
 
-use axle_codegen_kernel::bounds::SplitLabels;
-use axle_codegen_kernel::calls::{CallArgs, FnParams};
-use axle_codegen_kernel::compare::IntCmp;
-use axle_codegen_kernel::ir::{Addr, Block, Function, Int, Pointer};
-use axle_codegen_kernel::regions::{SynthFn, SynthFnPlan};
-use axle_codegen_kernel::types::StructRepr;
-use axle_codegen_kernel::{calls, downcast};
+use axle_codegen_llvm_kernel::bounds::SplitLabels;
+use axle_codegen_llvm_kernel::calls::{CallArgs, FnParams};
+use axle_codegen_llvm_kernel::compare::IntCmp;
+use axle_codegen_llvm_kernel::ir::{Addr, Block, Function, Int, Pointer};
+use axle_codegen_llvm_kernel::regions::{SynthFn, SynthFnPlan};
+use axle_codegen_llvm_kernel::types::StructRepr;
+use axle_codegen_llvm_kernel::{calls, downcast};
 
 use super::join_create::{join_frame_type, JoinFrameField};
 use super::join_narrow::{narrow_children_into, NarrowWalk};
@@ -327,8 +327,8 @@ mod tests {
     use axle_hir::stdlib_metadata::StdlibMetadata;
     use axle_hir::{HirExpr, HirExprKind, HirJoinCreate, HirNodeId, HirProgram, HirType};
 
-    use axle_codegen_kernel::calls::FnParams;
-    use axle_codegen_kernel::ir::Context;
+    use axle_codegen_llvm_kernel::calls::FnParams;
+    use axle_codegen_llvm_kernel::ir::Context;
 
     use super::*;
     use crate::hir_codegen::concurrency::join_create::join_create;

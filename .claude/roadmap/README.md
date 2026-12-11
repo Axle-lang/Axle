@@ -19,7 +19,7 @@ Alongside, two catalogues that are not task lists:
 
 Each thematic file opens with an index table (id, title, severity or cost, area) and groups its entries by category; each entry carries the lines **Where** (verified paths), **Docs** (the `docs/internal` page to read first), **What blocks**, **Guard** and, depending on the file, **Repro**, **Size**, **Severity** or **Cost**, and **Depends on**. A line `> **To reconfirm:**` marks what no reading of the code has yet confirmed.
 
-A workstream in progress has its own file: [`cleanup.md`](cleanup.md) — the simplification of the five core crates (`axle_hir`, `axle_sema`, `axle_sema_kernel`, `axle_codegen`, `axle_codegen_kernel`), with the findings, their batch and their proof.
+A workstream in progress has its own file: [`cleanup.md`](cleanup.md) — the simplification of the five core crates (`axle_hir`, `axle_sema`, `axle_sema_kernel`, `axle_codegen`, `axle_codegen_llvm_kernel`), with the findings, their batch and their proof.
 
 The WebAssembly workstream has its own: [`wasm.md`](wasm.md) — what is needed for a wasm target to exist (pointers, back-end, runtime, limited mode), with what is verified and what is not. Its umbrella entry is `§334`.
 
@@ -406,7 +406,7 @@ The table below says where each id lives today. It is the only place to update w
 | `§623` | Codegen again decides the allocation strategy, the constructor, the release and the layout of an environment | [`refactor.md`](refactor.md) |
 | `§624` | Codegen derives the shape of a GEP, a `catch` clause, an enum tag and a length from the shape of a type or a value | [`refactor.md`](refactor.md) |
 | `§625` | The split into codegen units derives from the shape of the program what sema knows | [`refactor.md`](refactor.md) |
-| `§626` | The codegen kernel decides policies that its caller should decide, and names the language | [`refactor.md`](refactor.md) |
+| `§626` | The LLVM kernel decides policies that its caller should decide, and names the language | [`refactor.md`](refactor.md) |
 | `§627` | `validate_references` looks at no call target and no expression `LocalId` | [`refactor.md`](refactor.md) |
 | `§628` | The fingerprint of the program does not read the content of strings and allocates a `String` per table entry | [`refactor.md`](refactor.md) |
 | `§629` | The `inbounds` proof is tied to the index, not to the allocation | [`refactor.md`](refactor.md) |
@@ -640,7 +640,7 @@ The table below says where each id lives today. It is the only place to update w
 | `§1067` | A generic `T` cannot require `Hashable`, so `hash_key` cannot be written for `i32` and `i64` in Axle | [`features.md`](features.md) |
 | `§1068` | The runtime cannot call Axle code, so its pure logic stays Rust | [`features.md`](features.md) |
 | `§1069` | The sema kernel's doors lean on a precondition the caller keeps, or truncate an id | [`refactor.md`](refactor.md) |
-| `§1070` | Doors of the codegen kernel accept what they cannot prove | [`refactor.md`](refactor.md) |
+| `§1070` | Doors of the LLVM kernel accept what they cannot prove | [`refactor.md`](refactor.md) |
 | `§1071` | Codegen lowerers answer a quiet default where a refusal is due | [`refactor.md`](refactor.md) |
 | `§1072` | A `void` call is accepted as a call argument and as the arm of a value `match` | [`bugs.md`](bugs.md) |
 | `§1073` | A `catch` of a pointer-like non-class type is accepted silently | [`bugs.md`](bugs.md) |

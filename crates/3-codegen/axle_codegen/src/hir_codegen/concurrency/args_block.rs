@@ -14,9 +14,9 @@
 use axle_common::abi::symbol;
 use axle_common::IntBits;
 
-use axle_codegen_kernel::calls::CallArgs;
-use axle_codegen_kernel::ir::{Int, Pointer, Value};
-use axle_codegen_kernel::types::Repr;
+use axle_codegen_llvm_kernel::calls::CallArgs;
+use axle_codegen_llvm_kernel::ir::{Int, Pointer, Value};
+use axle_codegen_llvm_kernel::types::Repr;
 
 use super::raw_alloc::alloc_raw_struct;
 use super::spawn_args_layout::SpawnArgsLayout;

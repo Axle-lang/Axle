@@ -11,10 +11,10 @@
 use axle_common::{limits, IntBits};
 use axle_hir::HirType;
 
-use axle_codegen_kernel::bounds::{InBounds, IndexProof};
-use axle_codegen_kernel::compare::Signedness;
-use axle_codegen_kernel::ir::{ElemGep, Int, Pointer, Value};
-use axle_codegen_kernel::regions::{CountedLoop, CountedLoopLabels};
+use axle_codegen_llvm_kernel::bounds::{InBounds, IndexProof};
+use axle_codegen_llvm_kernel::compare::Signedness;
+use axle_codegen_llvm_kernel::ir::{ElemGep, Int, Pointer, Value};
+use axle_codegen_llvm_kernel::regions::{CountedLoop, CountedLoopLabels};
 
 use super::layout;
 use crate::error::{internal_err, msg, CodegenError};
@@ -148,8 +148,8 @@ mod size_inclusion_tests {
     use axle_common::IntBits;
     use axle_hir::HirType;
 
-    use axle_codegen_kernel::ir::Context;
-    use axle_codegen_kernel::types::{FloatBits, Repr};
+    use axle_codegen_llvm_kernel::ir::Context;
+    use axle_codegen_llvm_kernel::types::{FloatBits, Repr};
 
     use crate::hir_codegen::types::HirTypeMapper;
 

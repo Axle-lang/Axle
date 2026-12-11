@@ -12,8 +12,8 @@
 
 use axle_hir::{ArgHandover, AsyncDropKind, FunctionId, HandedRelease, HirType, TypeId};
 
-use axle_codegen_kernel::ir::Function;
-use axle_codegen_kernel::types::Repr;
+use axle_codegen_llvm_kernel::ir::Function;
+use axle_codegen_llvm_kernel::types::Repr;
 
 /// What a thunk enters.
 #[derive(Debug, Clone, PartialEq)]

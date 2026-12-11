@@ -12,7 +12,7 @@
 
 use axle_hir::analysis::MemoryEffect;
 
-use axle_codegen_kernel::annotate::{Access, MemoryEffectSpec};
+use axle_codegen_llvm_kernel::annotate::{Access, MemoryEffectSpec};
 
 /// Map an Axle [`MemoryEffect`] onto the kernel [`MemoryEffectSpec`], or
 /// `None` for the variants that map to LLVM's implicit default (full

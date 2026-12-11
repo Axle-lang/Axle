@@ -426,7 +426,7 @@ jobs:
 
   build-tests-windows:
     # Built natively: GitLab only cross-compiles Windows. This also compiles
-    # `axle_codegen_kernel/lld_shim.cpp` with the Windows C++ front end. The
+    # `axle_codegen_llvm_kernel/lld_shim.cpp` with the Windows C++ front end. The
     # tests then run from the archive in four partitions, as on Linux. The slow
     # corpus sweeps run in nightly.yml.
     name: build the tests (windows)

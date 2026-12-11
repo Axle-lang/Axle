@@ -20,11 +20,11 @@ use axle_common::limits::ALLOCATION_ALIGN;
 use axle_common::IntBits;
 use axle_hir::{HirAllocStrategy, HirType};
 
-use axle_codegen_kernel::annotate::ProvenAlignment;
-use axle_codegen_kernel::calls::CallArgs;
-use axle_codegen_kernel::ir::{Int, Pointer};
-use axle_codegen_kernel::types;
-use axle_codegen_kernel::types::StructRepr;
+use axle_codegen_llvm_kernel::annotate::ProvenAlignment;
+use axle_codegen_llvm_kernel::calls::CallArgs;
+use axle_codegen_llvm_kernel::ir::{Int, Pointer};
+use axle_codegen_llvm_kernel::types;
+use axle_codegen_llvm_kernel::types::StructRepr;
 
 use super::layout::{elem_alignment, elem_size_bytes};
 use crate::error::{internal_err, msg, CodegenError};

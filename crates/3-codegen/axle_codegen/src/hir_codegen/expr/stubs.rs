@@ -7,7 +7,7 @@
 //! `internal_err` rather than `Unsupported` because in a sema-clean
 //! compilation they're unreachable.
 
-use axle_codegen_kernel::ir::Value;
+use axle_codegen_llvm_kernel::ir::Value;
 
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};

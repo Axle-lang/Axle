@@ -66,7 +66,7 @@ const EXEMPT: &[&str] = &[
     "axle_runtime/src/mem/heap/memory.rs",
     "axle_bench/",
     "axle_sema_kernel/",
-    "axle_codegen_kernel/",
+    "axle_codegen_llvm_kernel/",
 ];
 
 impl Pass for InlineThreshold {

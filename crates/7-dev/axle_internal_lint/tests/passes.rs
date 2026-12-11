@@ -1259,7 +1259,7 @@ fn load(name: &str) -> String {
 #[test]
 fn test_label_named_by_a_const_is_accepted() {
     let t = tree_at(&[(
-        "crates/3-codegen/axle_codegen_kernel/src/builder/arith.rs",
+        "crates/3-codegen/axle_codegen_llvm_kernel/src/builder/operators/arith.rs",
         r#"
 const MULHI_LO: &str = "mulhi.l128";
 
@@ -1280,7 +1280,7 @@ fn load(name: &str) -> String {
 #[test]
 fn test_a_message_about_an_intrinsic_is_accepted() {
     let t = tree_at(&[(
-        "crates/3-codegen/axle_codegen_kernel/src/builder/prefetch.rs",
+        "crates/3-codegen/axle_codegen_llvm_kernel/src/builder/mem/prefetch.rs",
         r#"
 pub fn check(rw: u32) -> Result<(), String> {
     if rw > 1 {
@@ -1638,10 +1638,10 @@ fn test_a_lowerer_that_opens_a_region_is_accepted() {
     let t = tree_at(&[(
         &cg("aggregates/array/fill.rs"),
         r#"
-use axle_codegen_kernel::regions::{CondBranch, CondBranchLabels, SynthFn, SynthFnPlan};
-use axle_codegen_kernel::caches::{LlvmTypeIdentity, SsaIdentity};
-use axle_codegen_kernel::types;
-use axle_codegen_kernel::widths::IntWrapFlags;
+use axle_codegen_llvm_kernel::regions::{CondBranch, CondBranchLabels, SynthFn, SynthFnPlan};
+use axle_codegen_llvm_kernel::ir::{LlvmTypeIdentity, SsaIdentity};
+use axle_codegen_llvm_kernel::types;
+use axle_codegen_llvm_kernel::widths::IntWrapFlags;
 
 pub fn fill(cg: &mut Cg) -> Result<(), E> {
     let region = CondBranch::open(
@@ -1682,7 +1682,7 @@ pub fn chain(cg: &mut Cg) -> Result<(), E> {
 #[test]
 fn test_the_kernel_may_emit_its_own_cond_br() {
     let t = tree_at(&[(
-        "crates/3-codegen/axle_codegen_kernel/src/cond_branch/two_way.rs",
+        "crates/3-codegen/axle_codegen_llvm_kernel/src/regions/cond_branch/two_way.rs",
         r#"
 pub fn open(fb: &FnBuilder) -> Result<(), E> {
     fb.cond_br(cond, then_bb, els_bb)?;
@@ -2629,7 +2629,7 @@ fn test_object_emit_outside_the_door_is_rejected() {
 #[test]
 fn test_object_emit_at_the_door_is_accepted() {
     let t = tree_at(&[(
-        "crates/3-codegen/axle_codegen_kernel/src/emit.rs",
+        "crates/3-codegen/axle_codegen_llvm_kernel/src/machine/emit.rs",
         "pub fn verify_and_write(machine: &Machine, module: &Module, path: &Path) {\n    module.verify().unwrap();\n    let _ = machine.write_to_file(module, FileType::Object, path);\n}\n",
     )]);
     assert!(findings(&t, Rule::ObjectEmitOutsideDoor).is_empty());
@@ -2742,7 +2742,7 @@ fn test_lld_reached_outside_the_door_is_rejected() {
 #[test]
 fn test_lld_at_the_door_is_accepted() {
     let t = tree_at(&[(
-        "crates/3-codegen/axle_codegen_kernel/src/lld.rs",
+        "crates/3-codegen/axle_codegen_llvm_kernel/src/machine/lld.rs",
         "extern \"C\" {\n    fn axle_lld_link_elf(argc: i32) -> i32;\n    fn axle_lld_link_coff(argc: i32) -> i32;\n}\n",
     )]);
     assert!(findings(&t, Rule::LldReachedOutsideDoor).is_empty());
@@ -4637,7 +4637,7 @@ pub fn cell(cg: &mut Cg, raw: u64) -> Result<u32, E> {
 #[test]
 fn test_int_to_ptr_sites_a_new_kernel_build_call_is_rejected() {
     let t = tree_at(&[(
-        "crates/3-codegen/axle_codegen_kernel/src/builder/brand_new.rs",
+        "crates/3-codegen/axle_codegen_llvm_kernel/src/builder/brand_new.rs",
         r#"
 impl FnBuilder<'_> {
     pub fn rebuild(&self, raw: Int) -> Result<Pointer, IrError> {
@@ -4655,7 +4655,7 @@ impl FnBuilder<'_> {
 fn test_int_to_ptr_sites_the_doors_are_accepted() {
     let t = tree_at(&[
         (
-            "crates/3-codegen/axle_codegen_kernel/src/builder/abi64.rs",
+            "crates/3-codegen/axle_codegen_llvm_kernel/src/builder/operators/abi64.rs",
             r#"
 impl FnBuilder<'_> {
     fn decode(&self, raw: Int) -> Result<Pointer, IrError> {

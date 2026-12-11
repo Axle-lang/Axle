@@ -4,8 +4,8 @@
 
 use axle_hir::{CmpOp, HirType};
 
-use axle_codegen_kernel::downcast;
-use axle_codegen_kernel::ir::Value;
+use axle_codegen_llvm_kernel::downcast;
+use axle_codegen_llvm_kernel::ir::Value;
 
 use super::{value_cmp, CmpSpec, Operands};
 use crate::error::{internal_err, msg, CodegenError};

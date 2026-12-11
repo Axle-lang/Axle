@@ -32,12 +32,12 @@
 use axle_common::IntKind;
 use axle_hir::{ArithFit, ArithOp, ArithOverflow, OverflowSafety, PlainOverflow, ScalarSignedness};
 
-use axle_codegen_kernel::calls::CallArgs;
-use axle_codegen_kernel::compare::{IntCmp, OrderRel};
-use axle_codegen_kernel::downcast;
-use axle_codegen_kernel::ir::{Cond, Int};
-use axle_codegen_kernel::module;
-use axle_codegen_kernel::widths::{FlaggedOp, IntWrapFlags};
+use axle_codegen_llvm_kernel::calls::CallArgs;
+use axle_codegen_llvm_kernel::compare::{IntCmp, OrderRel};
+use axle_codegen_llvm_kernel::downcast;
+use axle_codegen_llvm_kernel::ir::{Cond, Int};
+use axle_codegen_llvm_kernel::module;
+use axle_codegen_llvm_kernel::widths::{FlaggedOp, IntWrapFlags};
 
 use super::guard_msg::{self, OverflowingOperation};
 use crate::error::{internal_err, msg, CodegenError};

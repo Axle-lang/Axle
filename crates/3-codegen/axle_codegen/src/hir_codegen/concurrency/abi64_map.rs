@@ -11,7 +11,7 @@
 //! together only by the discipline of whoever edits them (a value corrupted
 //! across a thread boundary, far from its encoder, with no diagnostic). So the
 //! type decides the encoding once and
-//! [`FnBuilder::widen_to_abi64`](axle_codegen_kernel::ir::FnBuilder::widen_to_abi64)
+//! [`FnBuilder::widen_to_abi64`](axle_codegen_llvm_kernel::ir::FnBuilder::widen_to_abi64)
 //! and its `narrow_from_abi64` twin are projections of that one value. A
 //! variant added to `Abi64Encoding` breaks both in the kernel; one added to
 //! `HirType` breaks the match below, which is exhaustive so a new type must be
@@ -26,7 +26,7 @@
 
 use axle_hir::HirType;
 
-use axle_codegen_kernel::widths::Abi64Encoding;
+use axle_codegen_llvm_kernel::widths::Abi64Encoding;
 
 use crate::hir_codegen::ProgramCodegen;
 

@@ -7,7 +7,7 @@
 use axle_common::abi::symbol;
 use axle_hir::{HirStmt, UnwindReplay};
 
-use axle_codegen_kernel::ir::{Int, Pointer};
+use axle_codegen_llvm_kernel::ir::{Int, Pointer};
 
 use super::unwind::emit_unwind_propagation;
 use crate::error::CodegenError;

@@ -6,8 +6,8 @@
 
 use axle_hir::{LoadAbiAttrs, LocalId, ParamId};
 
-use axle_codegen_kernel::downcast;
-use axle_codegen_kernel::ir::Value;
+use axle_codegen_llvm_kernel::downcast;
+use axle_codegen_llvm_kernel::ir::Value;
 
 use super::ProgramCodegen;
 use crate::error::{msg, CodegenError};

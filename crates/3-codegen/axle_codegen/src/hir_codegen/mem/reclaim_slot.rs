@@ -32,7 +32,7 @@
 
 use axle_hir::{ArrayElementCleanup, HirExpr};
 
-use axle_codegen_kernel::regions::{NullGuard, NullGuardLabels};
+use axle_codegen_llvm_kernel::regions::{NullGuard, NullGuardLabels};
 
 use crate::error::CodegenError;
 use crate::hir_codegen::alloc::array_free::{

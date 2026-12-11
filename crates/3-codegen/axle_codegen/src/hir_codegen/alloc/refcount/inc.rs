@@ -10,9 +10,9 @@
 use axle_common::abi::REFCOUNT_INC_OVERFLOW_MSG;
 use axle_hir::{HirExpr, PointerNullability, RefcountAtomicity};
 
-use axle_codegen_kernel::compare::IntCmp;
-use axle_codegen_kernel::ir::{Pointer, Value};
-use axle_codegen_kernel::regions::{NullGuard, NullGuardLabels};
+use axle_codegen_llvm_kernel::compare::IntCmp;
+use axle_codegen_llvm_kernel::ir::{Pointer, Value};
+use axle_codegen_llvm_kernel::regions::{NullGuard, NullGuardLabels};
 
 use super::count::StrongCount;
 use crate::error::CodegenError;

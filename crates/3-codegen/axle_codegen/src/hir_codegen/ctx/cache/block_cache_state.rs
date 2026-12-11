@@ -20,8 +20,9 @@ use std::collections::HashMap;
 
 use axle_hir::CleanupSetId;
 
-use axle_codegen_kernel::caches::{BlockScoped, FnScoped, ScopedCacheSet, SsaId};
-use axle_codegen_kernel::ir::{Block, Instruction, Int, Pointer, Value};
+use axle_codegen_core::caches::{BlockScoped, FnScoped, ScopedCacheSet};
+
+use axle_codegen_llvm_kernel::ir::{Block, Instruction, Int, Pointer, SsaId, Value};
 
 use super::cache_keys::{ArithCacheKey, CastCacheKey, GepCacheKey};
 use crate::hir_codegen::ctx::emit_state::HeapPtrSlot;

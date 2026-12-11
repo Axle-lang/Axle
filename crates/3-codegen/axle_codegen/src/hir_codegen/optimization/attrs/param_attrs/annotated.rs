@@ -15,7 +15,7 @@
 
 use axle_hir::HirParameter;
 
-use axle_codegen_kernel::annotate::AttrKind;
+use axle_codegen_llvm_kernel::annotate::AttrKind;
 
 use super::SlotShape;
 use crate::hir_codegen::read;

@@ -12,7 +12,7 @@ use axle_hir::{
     HirType, HirWhileStmt, LocalId, LoopUnrollDirective, ParamId, RangeSignedness,
 };
 
-use axle_codegen_kernel::ir::Context;
+use axle_codegen_llvm_kernel::ir::Context;
 
 use super::{labels_for, LoopShape};
 use crate::error::CodegenError;

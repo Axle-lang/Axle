@@ -12,10 +12,10 @@
 use axle_common::VectorizeHint;
 use axle_hir::{HirRangeBinary, InclusiveStep, RangeSignedness, ScalarSignedness};
 
-use axle_codegen_kernel::compare::{IntCmp, OrderRel, Signedness};
-use axle_codegen_kernel::downcast;
-use axle_codegen_kernel::ir::{Block, Value};
-use axle_codegen_kernel::widths::{FlaggedOp, IntWrapFlags};
+use axle_codegen_llvm_kernel::compare::{IntCmp, OrderRel, Signedness};
+use axle_codegen_llvm_kernel::downcast;
+use axle_codegen_llvm_kernel::ir::{Block, Value};
+use axle_codegen_llvm_kernel::widths::{FlaggedOp, IntWrapFlags};
 
 use super::compare::RangeCompare;
 use crate::error::CodegenError;
@@ -279,9 +279,9 @@ mod tests {
         LocalId, LoopUnrollDirective, ParamId, RangeSignedness, ScalarSignedness,
     };
 
-    use axle_codegen_kernel::compare::Signedness;
-    use axle_codegen_kernel::ir::Context;
-    use axle_codegen_kernel::widths::IntWrapFlags;
+    use axle_codegen_llvm_kernel::compare::Signedness;
+    use axle_codegen_llvm_kernel::ir::Context;
+    use axle_codegen_llvm_kernel::widths::IntWrapFlags;
 
     use super::{InductionNsw, InductionNuw, LatchOverflow, StepFlags};
     use crate::hir_codegen::compile_hir_to_module;

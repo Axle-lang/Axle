@@ -26,8 +26,8 @@
 use axle_common::IntKind;
 use axle_hir::{HirStmt, WithheldLevel};
 
-use axle_codegen_kernel::ir::Int;
-use axle_codegen_kernel::regions::{TagSwitch, TagSwitchLabels};
+use axle_codegen_llvm_kernel::ir::Int;
+use axle_codegen_llvm_kernel::regions::{TagSwitch, TagSwitchLabels};
 
 use crate::error::CodegenError;
 use crate::hir_codegen::ctx::{ExitRelease, ExitReleaseId};

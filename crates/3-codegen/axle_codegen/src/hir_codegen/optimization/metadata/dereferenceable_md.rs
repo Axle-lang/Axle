@@ -19,8 +19,8 @@
 use axle_common::abi::llvm_md;
 use axle_common::IntKind;
 
-use axle_codegen_kernel::annotate::MdBuilder;
-use axle_codegen_kernel::ir::Value;
+use axle_codegen_llvm_kernel::annotate::MdBuilder;
+use axle_codegen_llvm_kernel::ir::Value;
 
 use crate::error::CodegenError;
 
@@ -55,8 +55,8 @@ pub(in crate::hir_codegen) fn attach<'ctx>(
 mod tests {
     use axle_common::IntBits;
 
-    use axle_codegen_kernel::calls::FnParams;
-    use axle_codegen_kernel::ir::Context;
+    use axle_codegen_llvm_kernel::calls::FnParams;
+    use axle_codegen_llvm_kernel::ir::Context;
 
     use super::*;
 

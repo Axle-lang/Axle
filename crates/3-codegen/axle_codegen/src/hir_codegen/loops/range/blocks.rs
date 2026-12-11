@@ -5,8 +5,8 @@
 //! none of them terminated — every edge between them is wired by the phases
 //! in [`super::lower`].
 
-use axle_codegen_kernel::ir::Block;
-use axle_codegen_kernel::regions::{LoopSkeleton, LoopSkeletonLabels};
+use axle_codegen_llvm_kernel::ir::Block;
+use axle_codegen_llvm_kernel::regions::{LoopSkeleton, LoopSkeletonLabels};
 
 use super::plan::RangeLoopPlan;
 use crate::error::CodegenError;

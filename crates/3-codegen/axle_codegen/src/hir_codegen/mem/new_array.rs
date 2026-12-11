@@ -37,10 +37,10 @@ use axle_hir::{
     HirExpr, HirReallocSource, HirType,
 };
 
-use axle_codegen_kernel::annotate::ProvenAlignment;
-use axle_codegen_kernel::calls::CallArgs;
-use axle_codegen_kernel::downcast;
-use axle_codegen_kernel::ir::{Int, Pointer, Value};
+use axle_codegen_llvm_kernel::annotate::ProvenAlignment;
+use axle_codegen_llvm_kernel::calls::CallArgs;
+use axle_codegen_llvm_kernel::downcast;
+use axle_codegen_llvm_kernel::ir::{Int, Pointer, Value};
 
 use self::arena::{arena_array, ArenaArray};
 use self::grow::{emit_buffer_realloc, zero_grown_tail};
@@ -372,7 +372,7 @@ mod tests {
         HirReallocSource, HirStmt, HirStmtKind, HirType, ParamId,
     };
 
-    use axle_codegen_kernel::ir::Context;
+    use axle_codegen_llvm_kernel::ir::Context;
 
     use crate::error::msg;
     use crate::hir_codegen::compile_hir_to_module;

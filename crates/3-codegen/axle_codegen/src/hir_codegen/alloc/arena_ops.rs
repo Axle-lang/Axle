@@ -30,11 +30,11 @@
 
 use axle_common::abi::{program_symbol, symbol};
 
-use axle_codegen_kernel::calls::{CallArgs, FnParams};
-use axle_codegen_kernel::ir::{Addr, Function, Pointer};
-use axle_codegen_kernel::regions::{SynthFn, SynthFnPlan};
-use axle_codegen_kernel::types::{Packing, StructRepr};
-use axle_codegen_kernel::{calls, downcast};
+use axle_codegen_llvm_kernel::calls::{CallArgs, FnParams};
+use axle_codegen_llvm_kernel::ir::{Addr, Function, Pointer};
+use axle_codegen_llvm_kernel::regions::{SynthFn, SynthFnPlan};
+use axle_codegen_llvm_kernel::types::{Packing, StructRepr};
+use axle_codegen_llvm_kernel::{calls, downcast};
 
 use crate::error::{msg, CodegenError};
 use crate::hir_codegen::alloc::arena_inline;
@@ -308,7 +308,7 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{HirExpr, HirExprKind, HirNodeId, HirProgram, HirStmt, HirStmtKind, HirType};
 
-    use axle_codegen_kernel::ir::Context;
+    use axle_codegen_llvm_kernel::ir::Context;
 
     use crate::hir_codegen::compile_hir_to_module;
     use crate::hir_codegen::test_support::{fn_from_stmts, function_body};

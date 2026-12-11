@@ -35,11 +35,11 @@
 
 use axle_hir::{AccessBytes, HirExpr, VectorShape};
 
-use axle_codegen_kernel::annotate::ProvenAlignment;
-use axle_codegen_kernel::calls::CallArgs;
-use axle_codegen_kernel::compare::IntCmp;
-use axle_codegen_kernel::ir::{Instruction, Value};
-use axle_codegen_kernel::{downcast, module};
+use axle_codegen_llvm_kernel::annotate::ProvenAlignment;
+use axle_codegen_llvm_kernel::calls::CallArgs;
+use axle_codegen_llvm_kernel::compare::IntCmp;
+use axle_codegen_llvm_kernel::ir::{Instruction, Value};
+use axle_codegen_llvm_kernel::{downcast, module};
 
 use super::{vec_llvm_ty, LaneBuffer, ProgramCodegen};
 use crate::error::{internal_err, msg, CodegenError};

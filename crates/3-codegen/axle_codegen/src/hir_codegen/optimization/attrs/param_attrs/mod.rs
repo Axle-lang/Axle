@@ -25,9 +25,9 @@ pub mod ref_attrs;
 
 use axle_hir::HirParameter;
 
-use axle_codegen_kernel::annotate::{AttrKind, FnAttrPlan, ProvenAlignment, ValueRange};
-use axle_codegen_kernel::calls;
-use axle_codegen_kernel::ir::Function;
+use axle_codegen_llvm_kernel::annotate::{AttrKind, FnAttrPlan, ProvenAlignment, ValueRange};
+use axle_codegen_llvm_kernel::calls;
+use axle_codegen_llvm_kernel::ir::Function;
 
 use crate::error::CodegenError;
 use crate::hir_codegen::ctx::ProgramCodegen;

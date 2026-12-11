@@ -5,7 +5,7 @@
 use axle_common::abi::EXCEPTION_CLASS_ID_KIND;
 use axle_hir::{HirTryCatchStmt, Rethrow};
 
-use axle_codegen_kernel::ir::{Addr, Block, Function};
+use axle_codegen_llvm_kernel::ir::{Addr, Block, Function};
 
 use super::exit_release::EXIT_RELEASE_SELECTOR_KIND;
 use crate::error::{internal_err, msg, CodegenError};

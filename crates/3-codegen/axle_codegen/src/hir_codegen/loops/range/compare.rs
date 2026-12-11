@@ -5,9 +5,9 @@
 
 use axle_hir::{HirExpr, RangeSignedness};
 
-use axle_codegen_kernel::compare::{IntCmp, OrderRel, Signedness};
-use axle_codegen_kernel::downcast;
-use axle_codegen_kernel::ir::{Block, Value};
+use axle_codegen_llvm_kernel::compare::{IntCmp, OrderRel, Signedness};
+use axle_codegen_llvm_kernel::downcast;
+use axle_codegen_llvm_kernel::ir::{Block, Value};
 
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::expr::range_value::UpperBound;

@@ -7,7 +7,7 @@
 
 use axle_hir::{HirExpr, HirType, LocalId, SlotClass};
 
-use axle_codegen_kernel::ir::{Addr, Value};
+use axle_codegen_llvm_kernel::ir::{Addr, Value};
 
 use super::{slot, HeapPtrSlot, ProgramCodegen};
 use crate::error::{internal_err, msg, CodegenError};

@@ -585,7 +585,7 @@ The active `finally` bodies live on `ScopeStacks`' `finally_stack`
 (cloned from the HIR — the scope stacks are `'ctx`-only). `TryScope` and
 `LoopContext` each snapshot the stack depth so an abrupt exit runs
 only the `finally` of the constructs it actually leaves. The walk is the
-kernel's `unwinding::Pending`, shared with the cleanup, owned-FFI-string and
+core's `unwinding::Pending`, shared with the cleanup, owned-FFI-string and
 caught-object sweeps: those three copy the entries above their floor and
 release them newest first whatever the block looks like, while the `finally`
 walk is the one with `Termination::StopWhen(current_block_is_terminated)`, so

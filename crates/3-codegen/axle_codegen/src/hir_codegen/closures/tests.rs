@@ -10,7 +10,7 @@ use axle_hir::{
     HirStmtKind, HirType, LocalId, ParamId,
 };
 
-use axle_codegen_kernel::ir::Context;
+use axle_codegen_llvm_kernel::ir::Context;
 
 use crate::hir_codegen::compile_hir_to_module;
 use crate::hir_codegen::test_support::function_body;

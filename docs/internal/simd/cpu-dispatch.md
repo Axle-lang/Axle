@@ -293,7 +293,7 @@ x.sin()  on an f32                     sema resolves the method to __f32Sin
    │                                   CallSiteFacts::vector_math = SinF32
    ▼  codegen, function in @float(fast), kernels folded into this module
 call fast @sinf  + "vector-function-abi-variant"="_ZGV_LLVM_N4v_sinf(__axle_simd_sin_f32x4)"
-   │                                   axle_codegen_kernel::annotate::name_vector_variants
+   │                                   axle_codegen_llvm_kernel::annotate::name_vector_variants
    ▼  Compiler::fold_vector_kernels
 kernel body in the module, external + alwaysinline through the pipeline
    │

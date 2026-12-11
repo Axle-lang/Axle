@@ -20,7 +20,7 @@
 
 use axle_hir::AbandonedBlockRelease;
 
-use axle_codegen_kernel::ir::Pointer;
+use axle_codegen_llvm_kernel::ir::Pointer;
 
 use super::refcount;
 use super::tier_resolver::emit_buffer_free;

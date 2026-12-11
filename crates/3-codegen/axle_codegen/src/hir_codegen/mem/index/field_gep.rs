@@ -3,9 +3,8 @@
 //! matched read+write field accesses collapse to a single
 //! `getelementptr`.
 
-use axle_codegen_kernel::caches::{LlvmTypeIdentity, SsaIdentity};
-use axle_codegen_kernel::ir::{Addr, Pointer};
-use axle_codegen_kernel::types::StructRepr;
+use axle_codegen_llvm_kernel::ir::{Addr, LlvmTypeIdentity, Pointer, SsaIdentity};
+use axle_codegen_llvm_kernel::types::StructRepr;
 
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ctx::{GepBounds, GepCacheKey, GepIndex, GepShape};

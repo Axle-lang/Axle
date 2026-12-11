@@ -11,7 +11,7 @@
 use axle_common::limits::{ALLOCATION_ALIGN, UNNAMED_ELEMENT_ALIGN};
 use axle_hir::HirType;
 
-use axle_codegen_kernel::annotate::ProvenAlignment;
+use axle_codegen_llvm_kernel::annotate::ProvenAlignment;
 
 use crate::error::CodegenError;
 use crate::hir_codegen::ProgramCodegen;

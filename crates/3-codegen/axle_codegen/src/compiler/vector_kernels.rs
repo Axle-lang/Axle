@@ -21,10 +21,10 @@ use std::borrow::Cow;
 
 use axle_hir::VectorMath;
 
-use axle_codegen_kernel::annotate::{self, AttrKind, FnAttrPlan};
-use axle_codegen_kernel::ir::{Context, Function};
-use axle_codegen_kernel::machine::{self, Machine, PassPipeline};
-use axle_codegen_kernel::module::{Linkage, Module};
+use axle_codegen_llvm_kernel::annotate::{self, AttrKind, FnAttrPlan};
+use axle_codegen_llvm_kernel::ir::{Context, Function};
+use axle_codegen_llvm_kernel::machine::{self, Machine, PassPipeline};
+use axle_codegen_llvm_kernel::module::{Linkage, Module};
 
 use super::pipeline::module_link_error;
 use super::Compiler;

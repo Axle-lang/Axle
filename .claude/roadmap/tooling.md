@@ -247,7 +247,7 @@ binary's version; a build whose embedded doc differs from `docs/public/` fails.
 
 ### §336 — A Windows host must install the system linker by hand (CRT, SDK) 🟡
 
-LLD is linked in-process (`axle_codegen_kernel::lld::link`): the user does not install
+LLD is linked in-process (`axle_codegen_llvm_kernel::machine::lld::link`): the user does not install
 `lld-link.exe`. What remains is what an MSVC link additionally requires, the C runtime and
 Windows SDK libraries, which `docs/public/getting-started/build-windows.md` has the user install by hand through the Visual
 Studio Build Tools. Intended: that `axle` fetches them itself (for example by driving `msvc-kit`, a
@@ -772,7 +772,7 @@ from `--workspace`), with eight harnesses
 (`fuzz_{lexer,parse,sema,codegen}`, `fuzz_runtime_{arena,refcount,
 exception}`, `fuzz_hir_meta_roundtrip`) — ten in all, since
 `crates/7-dev/axle_fuzz_kernel` added `fuzz_sema_kernel` / `fuzz_codegen_kernel`,
-property oracles for the two L0 kernels — the HIR structural oracle
+property oracles for the L0 mechanism that is pure algebra — the HIR structural oracle
 (`fuzz_targets/invariants.rs`, `assert_hir_well_formed` riding
 `HirVisit`), corpus seeding from `tests/samples` (`seed_corpus.sh`), and
 a GitLab CI `fuzz` stage. The known-panic tickets the audit found (T1–T5)
@@ -2935,7 +2935,7 @@ rebuilt per module.
 **Repro** : for each `.rs` of the two crates, the number of lines against the number of `#[test]`.
 
 **Where** : `crates/3-codegen/axle_codegen/src/hir_codegen/`,
-`crates/3-codegen/axle_codegen_kernel/src/`.
+`crates/3-codegen/axle_codegen_llvm_kernel/src/`.
 
 **Leads** : one wave per family, in a neighbouring `<nom>_tests.rs`; the local copies of the
 IR readers replaced by those of `test_support`; a shared program fixture.

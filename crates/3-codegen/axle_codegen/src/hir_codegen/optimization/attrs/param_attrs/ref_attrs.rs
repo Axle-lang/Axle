@@ -23,7 +23,7 @@
 
 use axle_hir::HirParameter;
 
-use axle_codegen_kernel::annotate::AttrKind;
+use axle_codegen_llvm_kernel::annotate::AttrKind;
 
 use super::SlotShape;
 use crate::hir_codegen::optimization::attrs;
@@ -51,7 +51,7 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir::ParamAbiAttrs;
 
-    use axle_codegen_kernel::ir::Context;
+    use axle_codegen_llvm_kernel::ir::Context;
 
     use super::*;
 

@@ -15,9 +15,9 @@
 use axle_common::{strength_reduce, IntBits};
 use axle_hir::{ArithOp, ScalarSignedness};
 
-use axle_codegen_kernel::compare::Signedness;
-use axle_codegen_kernel::ir::Int;
-use axle_codegen_kernel::widths::SignFill;
+use axle_codegen_llvm_kernel::compare::Signedness;
+use axle_codegen_llvm_kernel::ir::Int;
+use axle_codegen_llvm_kernel::widths::SignFill;
 
 use super::arith::ArithOperands;
 use crate::error::CodegenError;

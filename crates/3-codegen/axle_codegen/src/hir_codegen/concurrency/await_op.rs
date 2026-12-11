@@ -20,10 +20,10 @@ use axle_common::abi::symbol;
 use axle_common::IntBits;
 use axle_hir::{HirExpr, HirType, UnwindReplay};
 
-use axle_codegen_kernel::calls::CallArgs;
-use axle_codegen_kernel::ir::{Cond, Int, Value};
-use axle_codegen_kernel::regions::{CondBranch, CondBranchLabels};
-use axle_codegen_kernel::widths::Abi64Encoding;
+use axle_codegen_llvm_kernel::calls::CallArgs;
+use axle_codegen_llvm_kernel::ir::{Cond, Int, Value};
+use axle_codegen_llvm_kernel::regions::{CondBranch, CondBranchLabels};
+use axle_codegen_llvm_kernel::widths::Abi64Encoding;
 
 use super::abi64_map::abi64_encoding_of;
 use crate::error::{internal_err, msg, CodegenError};
@@ -245,8 +245,8 @@ mod tests {
     use axle_hir::stdlib_metadata::StdlibMetadata;
     use axle_hir::{HirExprKind, HirNodeId, HirProgram};
 
-    use axle_codegen_kernel::calls::FnParams;
-    use axle_codegen_kernel::ir::Context;
+    use axle_codegen_llvm_kernel::calls::FnParams;
+    use axle_codegen_llvm_kernel::ir::Context;
 
     use super::*;
     use crate::hir_codegen::CodegenOptions;

@@ -26,8 +26,8 @@
 
 use axle_common::abi::llvm_md;
 
-use axle_codegen_kernel::annotate::MdBuilder;
-use axle_codegen_kernel::ir::{Instruction, Value};
+use axle_codegen_llvm_kernel::annotate::MdBuilder;
+use axle_codegen_llvm_kernel::ir::{Instruction, Value};
 
 use crate::error::CodegenError;
 use crate::hir_codegen::ProgramCodegen;
@@ -112,12 +112,12 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
 mod tests {
     use axle_common::IntBits;
 
-    use axle_codegen_kernel::bounds::IndexProof;
-    use axle_codegen_kernel::calls::FnParams;
-    use axle_codegen_kernel::ir::{Context, ElemGep};
+    use axle_codegen_llvm_kernel::bounds::IndexProof;
+    use axle_codegen_llvm_kernel::calls::FnParams;
+    use axle_codegen_llvm_kernel::ir::{Context, ElemGep};
 
     use super::*;
-    use axle_codegen_kernel::widths::SignFill;
+    use axle_codegen_llvm_kernel::widths::SignFill;
 
     /// `!invariant.load` on a real load must keep the module valid;
     /// a non-load value (here a GEP) is a no-op.

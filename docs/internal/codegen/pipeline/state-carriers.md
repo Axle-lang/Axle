@@ -23,7 +23,7 @@ The outermost carrier. Lives for the whole `compile`. Holds:
 
 | Field | Role |
 |---|---|
-| `context: &'ctx Context` | the kernel's LLVM context; `cg.types()` is the type family read off it |
+| `context: &'ctx Context` | the LLVM kernel's context; `cg.types()` is the type family read off it |
 | `mcg: ModuleCg<'ctx>` | LLVM-resource bundle (see below) |
 | `hir: &'hir HirProgram` | borrowed input HIR |
 | `indices: axle_hir::TypeIndices<'hir>` | pre-computed type/ctor/base-chain indices, populated by `compile` after both declaration passes and before the freeze |
@@ -44,7 +44,7 @@ LLVM resources mutated during emission, in `hir_codegen/ctx/module_cg.rs`. Reach
 | Field | Role |
 |---|---|
 | `module` | the LLVM `Module<'ctx>` |
-| `builder` | the LLVM IR builder. Lowerers never drive it raw: block / branch / φ / slot plumbing goes through `cg.ir()`, a guarded `axle_codegen_kernel::ir::FnBuilder` over this builder (every instruction written at the end of a block is open-block-checked, the guard riding the three emission doors `emit` / `emit_named` / `emit_at` — the terminators and the `gep`s name themselves in the refusal, the rest answer for a family; `PhiSeal` type-state for φ incomings; `slot_in_entry` as the entry-block alloca door). An excursion elsewhere in the function (`slot_in_entry`, `with_position_before` / `with_position_after`) leaves this builder's insertion point untouched. Gated by `axle_internal_lint`'s `raw-builder-in-codegen`. |
+| `builder` | the LLVM IR builder. Lowerers never drive it raw: block / branch / φ / slot plumbing goes through `cg.ir()`, a guarded `axle_codegen_llvm_kernel::ir::FnBuilder` over this builder (every instruction written at the end of a block is open-block-checked, the guard riding the three emission doors `emit` / `emit_named` / `emit_at` — the terminators and the `gep`s name themselves in the refusal, the rest answer for a family; `PhiSeal` type-state for φ incomings; `slot_in_entry` as the entry-block alloca door). An excursion elsewhere in the function (`slot_in_entry`, `with_position_before` / `with_position_after`) leaves this builder's insertion point untouched. Gated by `axle_internal_lint`'s `raw-builder-in-codegen`. |
 | `type_mapper: HirTypeMapper<'ctx>` | HirType → LLVM type cache |
 | `functions: Vec<Function<'ctx>>` (private) | LLVM user-function table indexed by `FunctionId.0`. Write-once by mechanism, not convention: the field is private to `module_cg`, `declare_function` is its only writer, `function(id)` its only reader, and `freeze()` locks it at the pass 2/3 boundary. Runtime externs and spawn thunks deliberately bypass this Vec — they're addressed by symbol name, not by `FunctionId`. |
 | `frozen: bool` (private) | mirrors `IdTable::frozen` on the sema side; flipped by `freeze()`, asserted by `declare_function` |
@@ -230,7 +230,7 @@ as a fault.
   on `return` / `throw` (e.g. mutex unlock).
 - Four of these stacks (`cleanup_stack`, `finally_stack`,
   `caught_exception_owners`, `owned_ffi_strings`) are each swept above a depth
-  floor by the kernel's `unwinding::Pending`; the codegen side supplies only
+  floor by the core's `unwinding::Pending`; the codegen side supplies only
   the stack and the per-entry emission.
 - `finally_stack: Vec<HirBlock>` — active `finally` blocks, re-lowered
   on every exit path that leaves their construct (return, unwind,

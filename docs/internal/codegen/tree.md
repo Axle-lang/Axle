@@ -22,7 +22,7 @@ any single file:
   pass, and no pass maps onto one folder.
 - **The bulk is one directory.** `hir_codegen/` counts far more production
   lines than every other module of the crate together; the mechanism it stands
-  on (`axle_codegen_kernel`) is a separate crate, not a folder here.
+  on (`axle_codegen_llvm_kernel`) is a separate crate, not a folder here.
 
 ## What this crate does not hold
 
@@ -30,7 +30,7 @@ Five things a back end looks like it should own live elsewhere, and the
 boundary is what keeps the crate readable.
 
 - **The IR-assembly mechanism** is
-  [`axle_codegen_kernel`](../../../crates/3-codegen/axle_codegen_kernel/README.md)
+  [`axle_codegen_llvm_kernel`](../../../crates/3-codegen/axle_codegen_llvm_kernel/README.md)
   (L0). `axle_codegen` does not depend on `inkwell` at all — it is absent from
   the manifest, so a file here that names LLVM's own type does not compile.
   Every IR op goes through the kernel's guarded `FnBuilder` (`cg.ir()`), its
@@ -299,7 +299,7 @@ src/
         memory.rs                            254
         mod.rs                                41
         types.rs                             103
-  hir_codegen/                             49548  (331 files)
+  hir_codegen/                             49550  (331 files)
     mod.rs                                   214
     aggregates/                             1593  (16 files)
       enum_ctor.rs                           100
@@ -319,14 +319,14 @@ src/
         layout.rs                             65
         mod.rs                                27
         repeat.rs                            201
-    alloc/                                  5763  (26 files)
+    alloc/                                  5765  (26 files)
       abandoned.rs                            78
       arena_alloc.rs                         371
       arena_alloc_tests.rs                   461
       arena_finalizer.rs                      90
       arena_inline.rs                        431
       arena_ops.rs                           304
-      array_free.rs                          392
+      array_free.rs                          394
       dtor.rs                                 98
       free.rs                                161
       free_tests.rs                          571
@@ -405,11 +405,11 @@ src/
       tests.rs                               558  [test]
       thunk.rs                               435
       thunk_cache.rs                          86
-    ctx/                                    3230  (23 files)
+    ctx/                                    3232  (23 files)
       cleanup_chain.rs                       178
       emit_fn_ctx.rs                          63
       emit_state.rs                          146
-      llvm_helpers.rs                        318
+      llvm_helpers.rs                        320
       local_index.rs                          92
       mod.rs                                  53
       module_cg.rs                           158
@@ -421,10 +421,10 @@ src/
       scope_stacks.rs                        358
       synth_state.rs                          31
       cache/                                 665  (6 files)
-        block_cache_state.rs                 154
+        block_cache_state.rs                 155
         block_caches.rs                       53
         cache_api.rs                         177
-        cache_api_addresses.rs               146
+        cache_api_addresses.rs               145
         cache_keys.rs                        110
         mod.rs                                25
       cleanup/                               206  (3 files)
@@ -492,11 +492,11 @@ src/
       prof_hooks.rs                          110
       return_policy.rs                        70
       tests.rs                               959  [test]
-    loops/                                  2952  (16 files)
+    loops/                                  2951  (16 files)
       bulk_bounds.rs                         141
       bulk_bounds_tests.rs                   310
       emit.rs                                236
-      idiom.rs                               389
+      idiom.rs                               388
       metadata.rs                            110
       mod.rs                                 355
       precheck.rs                            271
@@ -510,7 +510,7 @@ src/
         lower.rs                             171
         mod.rs                                19
         plan.rs                               51
-    mem/                                    4551  (25 files)
+    mem/                                    4549  (25 files)
       array_alloc_guards.rs                  179
       array_alloc_guards_tests.rs            367
       array_size.rs                          238
@@ -525,9 +525,9 @@ src/
       reclaim_slot.rs                        123
       struct_init.rs                          36
       tests.rs                              2013  [test]
-      index/                                1752  (9 files)
-        field_gep.rs                          59
-        gep.rs                               366
+      index/                                1750  (9 files)
+        field_gep.rs                          58
+        gep.rs                               365
         length.rs                            177
         length_tests.rs                      358
         mod.rs                                27
@@ -538,8 +538,8 @@ src/
       new_array/                             183  (2 files)
         arena.rs                              71
         grow.rs                              112
-    ops/                                    3249  (18 files)
-      arith.rs                               354
+    ops/                                    3250  (18 files)
+      arith.rs                               355
       atomic.rs                              296
       bit_vector.rs                           85
       cmp.rs                                 292

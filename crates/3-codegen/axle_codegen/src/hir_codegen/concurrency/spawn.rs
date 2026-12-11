@@ -15,8 +15,8 @@ use axle_hir::{
     HirType, SpawnResult, TypeId,
 };
 
-use axle_codegen_kernel::ir::{Function, Value};
-use axle_codegen_kernel::types::StructRepr;
+use axle_codegen_llvm_kernel::ir::{Function, Value};
+use axle_codegen_llvm_kernel::types::StructRepr;
 
 use super::args_block::ArgsBlock;
 use super::args_plan::SpawnArgsPlan;
@@ -341,9 +341,9 @@ mod tests {
         ArgHandover, HirExpr, HirExprKind, HirNodeId, HirProgram, HirSpawn, HirType, SpawnRuntime,
     };
 
-    use axle_codegen_kernel::calls::FnParams;
-    use axle_codegen_kernel::ir::Context;
-    use axle_codegen_kernel::types::Repr;
+    use axle_codegen_llvm_kernel::calls::FnParams;
+    use axle_codegen_llvm_kernel::ir::Context;
+    use axle_codegen_llvm_kernel::types::Repr;
 
     use super::*;
     use crate::hir_codegen::CodegenOptions;

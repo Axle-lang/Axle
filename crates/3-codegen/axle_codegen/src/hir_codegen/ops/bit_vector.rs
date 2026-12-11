@@ -10,9 +10,9 @@
 
 use axle_hir::BitOp;
 
-use axle_codegen_kernel::compare::Signedness;
-use axle_codegen_kernel::downcast;
-use axle_codegen_kernel::ir::{Value, Vector};
+use axle_codegen_llvm_kernel::compare::Signedness;
+use axle_codegen_llvm_kernel::downcast;
+use axle_codegen_llvm_kernel::ir::{Value, Vector};
 
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ProgramCodegen;

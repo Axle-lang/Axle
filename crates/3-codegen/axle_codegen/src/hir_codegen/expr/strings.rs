@@ -18,10 +18,10 @@ use axle_common::IntBits;
 use axle_hir::stdlib_metadata::InternalRole;
 use axle_hir::HirExpr;
 
-use axle_codegen_kernel::bounds::{InBounds, IndexProof};
-use axle_codegen_kernel::calls::ShapedReturn;
-use axle_codegen_kernel::ir::{ElemGep, Value};
-use axle_codegen_kernel::types;
+use axle_codegen_llvm_kernel::bounds::{InBounds, IndexProof};
+use axle_codegen_llvm_kernel::calls::ShapedReturn;
+use axle_codegen_llvm_kernel::ir::{ElemGep, Value};
+use axle_codegen_llvm_kernel::types;
 
 use super::runtime_call::RuntimeCall;
 use super::ProgramCodegen;
@@ -115,7 +115,7 @@ mod tests {
         HirType, StringId,
     };
 
-    use axle_codegen_kernel::ir::Context;
+    use axle_codegen_llvm_kernel::ir::Context;
 
     use crate::hir_codegen::expr::compile_hir_to_module;
 

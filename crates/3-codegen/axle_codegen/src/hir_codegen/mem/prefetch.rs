@@ -50,12 +50,12 @@ use axle_common::abi::host_symbol;
 use axle_common::IntBits;
 use axle_hir::{HirExpr, HirIndexExpr, HirLenSource};
 
-use axle_codegen_kernel::calls::{CallArgs, FnParams};
-use axle_codegen_kernel::compare::{IntCmp, OrderRel};
-use axle_codegen_kernel::ir::{Cond, Int, Value};
-use axle_codegen_kernel::prefetch::{PrefetchLocality, PrefetchSpec};
-use axle_codegen_kernel::regions::{CondGuard, CondGuardLabels, GuardedEdge};
-use axle_codegen_kernel::{downcast, module};
+use axle_codegen_llvm_kernel::calls::{CallArgs, FnParams};
+use axle_codegen_llvm_kernel::compare::{IntCmp, OrderRel};
+use axle_codegen_llvm_kernel::ir::{Cond, Int, Value};
+use axle_codegen_llvm_kernel::prefetch::{PrefetchLocality, PrefetchSpec};
+use axle_codegen_llvm_kernel::regions::{CondGuard, CondGuardLabels, GuardedEdge};
+use axle_codegen_llvm_kernel::{downcast, module};
 
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::aggregates::array::elem_size_bytes;

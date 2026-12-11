@@ -2,7 +2,7 @@
 //! `aggregates::enum_ctor`) builds the tag-first layout, so only a read side
 //! exists, for the places that want the discriminant rather than the value.
 
-use axle_codegen_kernel::ir::Value;
+use axle_codegen_llvm_kernel::ir::Value;
 
 use crate::error::CodegenError;
 use crate::hir_codegen::ProgramCodegen;

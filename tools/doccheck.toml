@@ -137,7 +137,7 @@ why = "LLVM's C++ API (`llvm::SplitModule`), named to say the kernel opens no do
 [[allow]]
 rule = "unknown-module-path"
 value = "lld::lldMain"
-why = "LLD's C++ entry point, reached through `link_shim.cpp`; `lld` is also a module of the codegen kernel."
+why = "LLD's C++ entry point, reached through `link_shim.cpp`; `lld` is also a module of the LLVM kernel."
 
 [[allow]]
 rule = "unknown-module-path"

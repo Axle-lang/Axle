@@ -19,7 +19,7 @@ handler · what `finally` runs on · every runtime symbol the model uses.
 
 Strict LLVM-EH requires `invoke` / `landingpad` / `resume` plus the
 MSVC SEH funclet primitives (`catchpad` / `catchswitch` /
-`cleanuppad`) on Windows. The codegen kernel opens no door onto the
+`cleanuppad`) on Windows. The LLVM kernel opens no door onto the
 funclet primitives, and an Itanium-style personality function isn't available
 on an MSVC linker — so LLVM-native EH cannot be emitted. A
 `setjmp` / `longjmp` scheme is also ruled out (setjmp needs SEH

@@ -5,12 +5,12 @@
 use axle_common::abi::runtime_fn::def_for_symbol;
 use axle_hir::{HirFunction, HirParameter};
 
-use axle_codegen_kernel::annotate::{AttrKind, FnAttrPlan};
-use axle_codegen_kernel::calls::CallShape;
-use axle_codegen_kernel::ir::Function;
-use axle_codegen_kernel::module::Linkage;
-use axle_codegen_kernel::types::FnRepr;
-use axle_codegen_kernel::{annotate, module};
+use axle_codegen_llvm_kernel::annotate::{AttrKind, FnAttrPlan};
+use axle_codegen_llvm_kernel::calls::CallShape;
+use axle_codegen_llvm_kernel::ir::Function;
+use axle_codegen_llvm_kernel::module::Linkage;
+use axle_codegen_llvm_kernel::types::FnRepr;
+use axle_codegen_llvm_kernel::{annotate, module};
 
 use super::return_policy::signature_return_type;
 use crate::error::{internal_err, msg, CodegenError};
@@ -369,7 +369,7 @@ mod tests {
     use axle_hir::stdlib_metadata::StdlibMetadata;
     use axle_hir::{CallConvention, HirBlock, HirProgram, HirType};
 
-    use axle_codegen_kernel::ir::Context;
+    use axle_codegen_llvm_kernel::ir::Context;
 
     use super::*;
     use crate::hir_codegen::{compile_hir_to_module_with_meta_and_opts, CodegenOptions};

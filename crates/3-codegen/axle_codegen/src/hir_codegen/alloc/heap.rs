@@ -22,11 +22,11 @@
 use axle_common::abi::symbol;
 use axle_hir::{FunctionId, HirExpr, HirTypeDef, TypeId, UnwindReplay};
 
-use axle_codegen_kernel::annotate::ProvenAlignment;
-use axle_codegen_kernel::calls::CallArgs;
-use axle_codegen_kernel::downcast;
-use axle_codegen_kernel::ir::{Pointer, Value};
-use axle_codegen_kernel::types::StructRepr;
+use axle_codegen_llvm_kernel::annotate::ProvenAlignment;
+use axle_codegen_llvm_kernel::calls::CallArgs;
+use axle_codegen_llvm_kernel::downcast;
+use axle_codegen_llvm_kernel::ir::{Pointer, Value};
+use axle_codegen_llvm_kernel::types::StructRepr;
 
 use super::abandoned::AbandonedBlock;
 pub(in crate::hir_codegen) use super::site::AllocSite;
@@ -358,7 +358,7 @@ mod tests {
         Visibility,
     };
 
-    use axle_codegen_kernel::ir::Context;
+    use axle_codegen_llvm_kernel::ir::Context;
 
     use crate::hir_codegen::compile_hir_to_module;
     use crate::hir_codegen::test_support::function_body;

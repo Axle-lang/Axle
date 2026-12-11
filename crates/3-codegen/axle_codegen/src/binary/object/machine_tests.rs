@@ -3,9 +3,9 @@
 use std::path::PathBuf;
 use std::{env, fs, process};
 
-use axle_codegen_kernel::calls::FnParams;
-use axle_codegen_kernel::ir::Context;
-use axle_codegen_kernel::machine::{host_triple, EmitFormat, OptLevel};
+use axle_codegen_llvm_kernel::calls::FnParams;
+use axle_codegen_llvm_kernel::ir::Context;
+use axle_codegen_llvm_kernel::machine::{host_triple, EmitFormat, OptLevel};
 
 use super::*;
 

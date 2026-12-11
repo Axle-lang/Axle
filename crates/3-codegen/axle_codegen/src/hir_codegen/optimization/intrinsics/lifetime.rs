@@ -17,11 +17,11 @@
 
 use axle_common::IntBits;
 
-use axle_codegen_kernel::calls::{CallArgs, FnParams};
-use axle_codegen_kernel::ir::{Context, FnBuilder, Function, IrResult, Pointer};
-use axle_codegen_kernel::module;
-use axle_codegen_kernel::module::Module;
-use axle_codegen_kernel::widths::SignFill;
+use axle_codegen_llvm_kernel::calls::{CallArgs, FnParams};
+use axle_codegen_llvm_kernel::ir::{Context, FnBuilder, Function, IrResult, Pointer};
+use axle_codegen_llvm_kernel::module;
+use axle_codegen_llvm_kernel::module::Module;
+use axle_codegen_llvm_kernel::widths::SignFill;
 
 use crate::labels;
 
@@ -106,7 +106,7 @@ pub(in crate::hir_codegen) fn emit_end<'ctx>(
 
 #[cfg(test)]
 mod tests {
-    use axle_codegen_kernel::calls::FnParams;
+    use axle_codegen_llvm_kernel::calls::FnParams;
 
     use super::*;
 

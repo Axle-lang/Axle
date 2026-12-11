@@ -16,9 +16,9 @@
 
 use axle_hir::{ArgHandover, CountSource, HandedRelease, HirType, RefcountAtomicity};
 
-use axle_codegen_kernel::calls::CallArgs;
-use axle_codegen_kernel::ir::Value;
-use axle_codegen_kernel::types::Repr;
+use axle_codegen_llvm_kernel::calls::CallArgs;
+use axle_codegen_llvm_kernel::ir::Value;
+use axle_codegen_llvm_kernel::types::Repr;
 
 use super::discard;
 use crate::error::{msg, CodegenError};

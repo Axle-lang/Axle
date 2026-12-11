@@ -1,0 +1,6 @@
+# Fixture: the neutral core, clean, so this tree is judged on its subject alone.
+[package]
+name = "axle_codegen_core"
+version = "0.0.0"
+
+[dependencies]

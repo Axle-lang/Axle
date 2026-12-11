@@ -7,9 +7,9 @@
 use axle_common::IntBits;
 use axle_hir::{HirExpr, HirType};
 
-use axle_codegen_kernel::bounds::{InBounds, IndexProof};
-use axle_codegen_kernel::downcast;
-use axle_codegen_kernel::ir::{ElemGep, Value};
+use axle_codegen_llvm_kernel::bounds::{InBounds, IndexProof};
+use axle_codegen_llvm_kernel::downcast;
+use axle_codegen_llvm_kernel::ir::{ElemGep, Value};
 
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::{array_storage, ProgramCodegen};

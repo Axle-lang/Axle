@@ -21,11 +21,11 @@
 use axle_common::abi::symbol;
 use axle_hir::{ArgHandover, HirType};
 
-use axle_codegen_kernel::annotate::{self, AttrKind, FnAttrPlan};
-use axle_codegen_kernel::calls::{self, CallArgs, FnParams};
-use axle_codegen_kernel::ir::{Function, Value};
-use axle_codegen_kernel::regions::{SynthFn, SynthFnPlan};
-use axle_codegen_kernel::types::Repr;
+use axle_codegen_llvm_kernel::annotate::{self, AttrKind, FnAttrPlan};
+use axle_codegen_llvm_kernel::calls::{self, CallArgs, FnParams};
+use axle_codegen_llvm_kernel::ir::{Function, Value};
+use axle_codegen_llvm_kernel::regions::{SynthFn, SynthFnPlan};
+use axle_codegen_llvm_kernel::types::Repr;
 
 use super::args_plan::SpawnArgsPlan;
 use super::handover;

@@ -7,7 +7,7 @@
 
 use axle_hir::{HirArenaAllocation, HirIndexExpr, HirNewArray, HirType};
 
-use axle_codegen_kernel::ir::Value;
+use axle_codegen_llvm_kernel::ir::Value;
 
 use super::{allocation, mem, ProgramCodegen};
 use crate::error::CodegenError;

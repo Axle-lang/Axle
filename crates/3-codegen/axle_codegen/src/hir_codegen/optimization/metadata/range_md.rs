@@ -32,8 +32,8 @@ use std::num::NonZeroU32;
 use axle_common::abi::llvm_md;
 use axle_hir::HirType;
 
-use axle_codegen_kernel::annotate::MdBuilder;
-use axle_codegen_kernel::ir::{Instruction, Value};
+use axle_codegen_llvm_kernel::annotate::MdBuilder;
+use axle_codegen_llvm_kernel::ir::{Instruction, Value};
 
 use crate::error::CodegenError;
 
@@ -186,8 +186,8 @@ fn attach_fixed_range<'ctx>(
 mod int_range_tests {
     use axle_common::IntBits;
 
-    use axle_codegen_kernel::calls::FnParams;
-    use axle_codegen_kernel::ir::Context;
+    use axle_codegen_llvm_kernel::calls::FnParams;
+    use axle_codegen_llvm_kernel::ir::Context;
 
     use super::*;
 

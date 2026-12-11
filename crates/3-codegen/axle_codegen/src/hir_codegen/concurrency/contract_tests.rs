@@ -26,10 +26,10 @@ use axle_hir::{
     HirProgram, HirType, HirTypeDef, SpawnRuntime, TypeId,
 };
 
-use axle_codegen_kernel::calls::FnParams;
-use axle_codegen_kernel::ir::{Context, Value};
-use axle_codegen_kernel::types::{FloatBits, IntRepr, Packing, Repr};
-use axle_codegen_kernel::widths::{Abi64Encoding, SignFill};
+use axle_codegen_llvm_kernel::calls::FnParams;
+use axle_codegen_llvm_kernel::ir::{Context, Value};
+use axle_codegen_llvm_kernel::types::{FloatBits, IntRepr, Packing, Repr};
+use axle_codegen_llvm_kernel::widths::{Abi64Encoding, SignFill};
 
 use super::abi64_map::abi64_encoding_of;
 use super::args_plan::lower_arg_types;

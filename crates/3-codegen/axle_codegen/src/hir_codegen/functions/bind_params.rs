@@ -17,8 +17,8 @@
 
 use axle_hir::{HirFunction, ParamPassing, SlotClass};
 
-use axle_codegen_kernel::ir::{Addr, Function};
-use axle_codegen_kernel::{calls, downcast};
+use axle_codegen_llvm_kernel::ir::{Addr, Function};
+use axle_codegen_llvm_kernel::{calls, downcast};
 
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::types::{AbiParam, FailShape};

@@ -7,7 +7,7 @@
 //! order, every body defined exactly once across them.
 //!
 //! No LLVM mechanism lives here. The threads and the per-worker [`Context`] are
-//! [`axle_codegen_kernel::machine::emit_units`]; the module → object write is
+//! [`axle_codegen_llvm_kernel::machine::emit_units`]; the module → object write is
 //! [`binary::write_module`](write_module), the same door every other emit path
 //! takes.
 //!
@@ -20,8 +20,8 @@ use std::time::{Duration, Instant};
 use axle_common::Profiler;
 use axle_hir::HirProgram;
 
-use axle_codegen_kernel::ir::Context;
-use axle_codegen_kernel::machine::{self, UnitEmitError};
+use axle_codegen_llvm_kernel::ir::Context;
+use axle_codegen_llvm_kernel::machine::{self, UnitEmitError};
 
 use super::Compiler;
 use crate::binary::{write_module, MachineSource, ObjectEmit, TargetCpu};

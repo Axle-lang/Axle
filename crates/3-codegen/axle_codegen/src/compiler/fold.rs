@@ -11,8 +11,8 @@
 
 use std::collections::HashSet;
 
-use axle_codegen_kernel::ir::Context;
-use axle_codegen_kernel::module::{self, Module};
+use axle_codegen_llvm_kernel::ir::Context;
+use axle_codegen_llvm_kernel::module::{self, Module};
 
 use super::pipeline::module_link_error;
 use super::{Compiler, NativeLeaves};

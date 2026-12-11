@@ -75,7 +75,7 @@ None of the variants carries a span or a hint: `CodegenError::span()` and `hint(
 ### How a kernel refusal reaches the user
 
 ```text
-axle_codegen_kernel  IrError::Builder(msg)       ──▶ CodegenError::LlvmError
+axle_codegen_llvm_kernel  IrError::Builder(msg)       ──▶ CodegenError::LlvmError
                      IrError::Shape{.., None}    ──▶ CodegenError::Internal  (ir_shape_violation)
                      IrError::Shape{.., Some(d)} ──▶ CodegenError::Internal  (ir_shape_violation_detailed)
                      IrError::IllegalArgument    ──▶ CodegenError::Internal  (ir_shape_violation_detailed)
@@ -92,7 +92,7 @@ Message templates live in `axle_codegen::error::msg::*`, one submodule per topic
   `error/msg/gate_violations.rs`. If a sema-clean compilation triggers one, sema
   regressed.
 - `ir_shape_violation` lives in `error/msg/invariants/hir_contract.rs`. It is the
-  wrapper for an `axle_codegen_kernel` IR-assembly refusal, surfaced as `Internal`.
+  wrapper for an `axle_codegen_llvm_kernel` IR-assembly refusal, surfaced as `Internal`.
 - `IrError::IllegalArgument`, and a `Shape` refusal that carries a detail, reach
   the detailed form, so the message carries the argument. The report then names
   the call site's mistake rather than the IR it would have produced.

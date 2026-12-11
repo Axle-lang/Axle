@@ -9,10 +9,10 @@ use axle_hir::{
     HirParameter, HirProgram, HirStmt, HirStmtKind, HirType, ParamId,
 };
 
-use axle_codegen_kernel::calls::FnParams;
-use axle_codegen_kernel::compare::{IntCmp, OrderRel};
-use axle_codegen_kernel::downcast;
-use axle_codegen_kernel::ir::{Context, Int, Value};
+use axle_codegen_llvm_kernel::calls::FnParams;
+use axle_codegen_llvm_kernel::compare::{IntCmp, OrderRel};
+use axle_codegen_llvm_kernel::downcast;
+use axle_codegen_llvm_kernel::ir::{Context, Int, Value};
 
 use super::{emit_bounds_trap, load_dynamic_array_len, stamped_array_len, IndexGuard};
 use crate::error::{msg, CodegenError};

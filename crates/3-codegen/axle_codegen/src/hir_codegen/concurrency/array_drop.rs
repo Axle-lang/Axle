@@ -25,10 +25,10 @@
 use axle_common::abi::symbol;
 use axle_hir::ArrayRelease;
 
-use axle_codegen_kernel::calls::{self, FnParams};
-use axle_codegen_kernel::downcast;
-use axle_codegen_kernel::ir::Function;
-use axle_codegen_kernel::regions::{SynthFn, SynthFnPlan};
+use axle_codegen_llvm_kernel::calls::{self, FnParams};
+use axle_codegen_llvm_kernel::downcast;
+use axle_codegen_llvm_kernel::ir::Function;
+use axle_codegen_llvm_kernel::regions::{SynthFn, SynthFnPlan};
 
 use crate::error::{msg, CodegenError};
 use crate::hir_codegen::alloc::array_free::lower_free_array_ptr;

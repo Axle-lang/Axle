@@ -20,10 +20,10 @@
 
 use axle_hir::{HirType, TypeId};
 
-use axle_codegen_kernel::calls::CallArgs;
-use axle_codegen_kernel::downcast;
-use axle_codegen_kernel::ir::{Pointer, Value};
-use axle_codegen_kernel::regions::{TagSwitch, TagSwitchLabels};
+use axle_codegen_llvm_kernel::calls::CallArgs;
+use axle_codegen_llvm_kernel::downcast;
+use axle_codegen_llvm_kernel::ir::{Pointer, Value};
+use axle_codegen_llvm_kernel::regions::{TagSwitch, TagSwitchLabels};
 
 use super::calls::CallOperands;
 use super::ProgramCodegen;

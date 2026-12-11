@@ -5,7 +5,7 @@
 //! types. Exit: an [`FnRepr`] / a [`StructRepr`].
 //!
 //! Where the environment sits — and whether there is one at all — belongs
-//! to [`axle_codegen_kernel::calls::code_fn_type`], which knows nothing about
+//! to [`axle_codegen_llvm_kernel::calls::code_fn_type`], which knows nothing about
 //! Axle. This module maps the types and delegates: a second site appending
 //! the env itself would be a second definition of the convention, and the
 //! two would agree until one of them was edited.
@@ -13,9 +13,9 @@
 use axle_common::IntBits;
 use axle_hir::{HirParameter, HirType, ParamPassing};
 
-use axle_codegen_kernel::calls::{CallShape, FnParams};
-use axle_codegen_kernel::types::{FnRepr, Packing, Repr, StructRepr};
-use axle_codegen_kernel::{calls, types};
+use axle_codegen_llvm_kernel::calls::{CallShape, FnParams};
+use axle_codegen_llvm_kernel::types::{FnRepr, Packing, Repr, StructRepr};
+use axle_codegen_llvm_kernel::{calls, types};
 
 use super::table::HirTypeMapper;
 use crate::error::CodegenError;
@@ -75,7 +75,7 @@ impl<'ctx> HirTypeMapper<'ctx> {
     /// value: `{ ptr code, ptr env }`. `code` is the code pointer (env is
     /// its trailing parameter); `env` points at the captured environment
     /// (null for a bare / non-capturing value). The two-pointer layout
-    /// itself is the kernel's [`axle_codegen_kernel::types::fat_pointer_type`] —
+    /// itself is the kernel's [`axle_codegen_llvm_kernel::types::fat_pointer_type`] —
     /// this is the `HirType::Function` projection onto it, so every
     /// function slot, the `FnValue` builder, and the indirect-call
     /// tear-down agree on the shape.

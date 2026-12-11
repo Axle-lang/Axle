@@ -20,7 +20,7 @@
 
 use axle_hir::{HirFunction, SlotWindow};
 
-use axle_codegen_kernel::annotate::ValueRange;
+use axle_codegen_llvm_kernel::annotate::ValueRange;
 
 use super::call_conv;
 use crate::hir_codegen::{read, ProgramCodegen};

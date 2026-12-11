@@ -1064,7 +1064,7 @@ A file's `use` block reads as groups separated by a blank line:
 3. the **vocabulary** crates — what the file is *about*: `axle_common`,
    `axle_hir`, `axle_ast`, `axle_diagnostics`;
 4. the **machinery** crate the file assembles through, where there is one —
-   `axle_codegen_kernel` in the back end, `axle_sema_kernel` in sema;
+   `axle_codegen_llvm_kernel` in the back end, `axle_sema_kernel` in sema;
 5. `self` / `super` / `crate`.
 
 Groups 3 and 4 are one group in a file with no kernel edge. Two lines earn their

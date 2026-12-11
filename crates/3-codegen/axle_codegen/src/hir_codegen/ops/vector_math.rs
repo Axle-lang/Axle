@@ -17,14 +17,14 @@
 
 use axle_hir::{CallEffect, FpMode, VectorLane, VectorMath};
 
-use axle_codegen_kernel::annotate::{
+use axle_codegen_llvm_kernel::annotate::{
     self, Access, AttrKind, FnAttrPlan, MemoryEffectSpec, VectorVariant,
 };
-use axle_codegen_kernel::calls::FnParams;
-use axle_codegen_kernel::downcast;
-use axle_codegen_kernel::ir::{Function, Value};
-use axle_codegen_kernel::module;
-use axle_codegen_kernel::types::FloatBits;
+use axle_codegen_llvm_kernel::calls::FnParams;
+use axle_codegen_llvm_kernel::downcast;
+use axle_codegen_llvm_kernel::ir::{Function, Value};
+use axle_codegen_llvm_kernel::module;
+use axle_codegen_llvm_kernel::types::FloatBits;
 
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::expr::args;

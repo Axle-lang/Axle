@@ -37,12 +37,12 @@ use axle_common::strength_reduce::{
 use axle_common::IntBits;
 use axle_hir::{ArithOp, HirArithBinary, HirType, ScalarSignedness};
 
-use axle_codegen_kernel::calls::ShapedReturn;
-use axle_codegen_kernel::compare::{IntCmp, OrderRel, Signedness};
-use axle_codegen_kernel::downcast;
-use axle_codegen_kernel::ir::Int;
-use axle_codegen_kernel::regions::{CondBranch, CondBranchLabels};
-use axle_codegen_kernel::widths::SignFill;
+use axle_codegen_llvm_kernel::calls::ShapedReturn;
+use axle_codegen_llvm_kernel::compare::{IntCmp, OrderRel, Signedness};
+use axle_codegen_llvm_kernel::downcast;
+use axle_codegen_llvm_kernel::ir::Int;
+use axle_codegen_llvm_kernel::regions::{CondBranch, CondBranchLabels};
+use axle_codegen_llvm_kernel::widths::SignFill;
 
 use super::arith::{arith_int, ArithOperands};
 use super::const_div::{magic_remainder, shift_and_signbit};

@@ -5,10 +5,10 @@ use axle_diagnostics::Span;
 use axle_hir::stdlib_metadata::StdlibMetadata;
 use axle_hir::{ArraySize, HirNodeId, HirProgram, HirType, Interval, LocalId, ParamId, POS_INF};
 
-use axle_codegen_kernel::calls::FnParams;
-use axle_codegen_kernel::ir::{Addr, Context};
-use axle_codegen_kernel::types::array_type_of;
-use axle_codegen_kernel::widths::SignFill;
+use axle_codegen_llvm_kernel::calls::FnParams;
+use axle_codegen_llvm_kernel::ir::{Addr, Context};
+use axle_codegen_llvm_kernel::types::array_type_of;
+use axle_codegen_llvm_kernel::widths::SignFill;
 
 use super::*;
 use crate::hir_codegen::{CodegenOptions, ProgramCodegen};

@@ -11,7 +11,7 @@ use std::num::NonZeroU32;
 
 use axle_hir::{HirStmt, WithheldLevel};
 
-use axle_codegen_kernel::ir::{Addr, Block, Int, Pointer};
+use axle_codegen_llvm_kernel::ir::{Addr, Block, Int, Pointer};
 
 use super::emit_state::{CaughtExceptionOwner, Cleanup, LoopContext};
 use super::ProgramCodegen;

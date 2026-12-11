@@ -16,10 +16,10 @@
 //! The helper declares the intrinsic lazily (one decl per module); the
 //! kernel's range-assume door and the inline arena path emit the call.
 
-use axle_codegen_kernel::calls::FnParams;
-use axle_codegen_kernel::ir::{Context, Function};
-use axle_codegen_kernel::module;
-use axle_codegen_kernel::module::Module;
+use axle_codegen_llvm_kernel::calls::FnParams;
+use axle_codegen_llvm_kernel::ir::{Context, Function};
+use axle_codegen_llvm_kernel::module;
+use axle_codegen_llvm_kernel::module::Module;
 
 use crate::error::CodegenError;
 use crate::labels;

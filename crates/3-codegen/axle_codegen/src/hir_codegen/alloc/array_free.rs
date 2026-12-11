@@ -22,12 +22,14 @@ use axle_common::limits::{ARRAY_HEADER_KIND, ARRAY_HEADER_SIZE};
 use axle_common::IntBits;
 use axle_hir::{ArrayElementCleanup, HirExpr, HirType};
 
-use axle_codegen_kernel::bounds::{InBounds, IndexProof};
-use axle_codegen_kernel::calls::CallArgs;
-use axle_codegen_kernel::compare::Signedness;
-use axle_codegen_kernel::ir::{Addr, ElemGep, Int, Pointer};
-use axle_codegen_kernel::regions::{CountedLoop, CountedLoopLabels, NullGuard, NullGuardLabels};
-use axle_codegen_kernel::types::Repr;
+use axle_codegen_llvm_kernel::bounds::{InBounds, IndexProof};
+use axle_codegen_llvm_kernel::calls::CallArgs;
+use axle_codegen_llvm_kernel::compare::Signedness;
+use axle_codegen_llvm_kernel::ir::{Addr, ElemGep, Int, Pointer};
+use axle_codegen_llvm_kernel::regions::{
+    CountedLoop, CountedLoopLabels, NullGuard, NullGuardLabels,
+};
+use axle_codegen_llvm_kernel::types::Repr;
 
 use super::refcount::{self, PointerNullability};
 use super::tier_resolver::emit_buffer_free;
@@ -401,7 +403,7 @@ mod tests {
         HirTypeDef, ParamId, RefcountAtomicity, TypeId, Visibility,
     };
 
-    use axle_codegen_kernel::ir::Context;
+    use axle_codegen_llvm_kernel::ir::Context;
 
     use crate::hir_codegen::test_support::function_body;
     use crate::hir_codegen::{

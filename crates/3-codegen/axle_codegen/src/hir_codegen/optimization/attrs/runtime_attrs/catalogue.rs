@@ -35,7 +35,7 @@
 use axle_common::abi::{host_symbol as host_sym, stdlib_text, symbol as sym};
 use axle_hir::analysis::MemoryEffect;
 
-use axle_codegen_kernel::annotate::{AllocFnKind, AllocSizePlan};
+use axle_codegen_llvm_kernel::annotate::{AllocFnKind, AllocSizePlan};
 
 use crate::hir_codegen::optimization::attrs::names;
 

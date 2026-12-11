@@ -13,8 +13,8 @@
 //! Entry: a call site or its value, and the symbol it called. Exit: the value
 //! at the requested kind, or a `CodegenError::Internal` naming the symbol.
 
-use axle_codegen_kernel::downcast;
-use axle_codegen_kernel::ir::{CallSite, FromValue, Int, Pointer, Value};
+use axle_codegen_llvm_kernel::downcast;
+use axle_codegen_llvm_kernel::ir::{CallSite, FromValue, Int, Pointer, Value};
 
 use crate::error::{internal_err, msg, CodegenError};
 
@@ -70,8 +70,8 @@ mod tests {
     use axle_common::abi::symbol;
     use axle_common::IntBits;
 
-    use axle_codegen_kernel::calls::{CallArgs, FnParams};
-    use axle_codegen_kernel::ir::Context;
+    use axle_codegen_llvm_kernel::calls::{CallArgs, FnParams};
+    use axle_codegen_llvm_kernel::ir::Context;
 
     use super::*;
     use crate::labels;

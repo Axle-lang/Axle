@@ -14,9 +14,9 @@ use axle_common::{timed, Profiler};
 use axle_link::system_libs::{HostPaths, SystemLibs};
 use axle_link::RuntimeArchives;
 
-use axle_codegen_kernel::ir::{Context, Function};
-use axle_codegen_kernel::machine::{EmitFormat, Reloc};
-use axle_codegen_kernel::module::Module;
+use axle_codegen_llvm_kernel::ir::{Context, Function};
+use axle_codegen_llvm_kernel::machine::{EmitFormat, Reloc};
+use axle_codegen_llvm_kernel::module::Module;
 
 use super::pipeline;
 use super::{parallel, Compiler, DefaultLinkage};
@@ -394,9 +394,9 @@ mod tests {
     use std::path::{Path, PathBuf};
     use std::{env, fs, process, thread};
 
-    use axle_codegen_kernel::calls::FnParams;
-    use axle_codegen_kernel::ir::Context;
-    use axle_codegen_kernel::machine::Reloc;
+    use axle_codegen_llvm_kernel::calls::FnParams;
+    use axle_codegen_llvm_kernel::ir::Context;
+    use axle_codegen_llvm_kernel::machine::Reloc;
 
     use axle_common::target::{Arch, Platform, Target};
     use axle_diagnostics::Span;

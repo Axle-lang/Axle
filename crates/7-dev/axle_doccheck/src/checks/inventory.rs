@@ -138,7 +138,11 @@ pub const INVENTORIES: &[Inventory] = &[
                 ext: "rs",
             },
             Tree {
-                dir: "crates/3-codegen/axle_codegen_kernel/src",
+                dir: "crates/3-codegen/axle_codegen_core/src",
+                ext: "rs",
+            },
+            Tree {
+                dir: "crates/3-codegen/axle_codegen_llvm_kernel/src",
                 ext: "rs",
             },
         ],

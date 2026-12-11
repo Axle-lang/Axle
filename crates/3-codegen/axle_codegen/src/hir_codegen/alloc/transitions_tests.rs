@@ -8,7 +8,7 @@ use axle_hir::{
     PointerNullability, TypeId, Visibility,
 };
 
-use axle_codegen_kernel::ir::Context;
+use axle_codegen_llvm_kernel::ir::Context;
 
 use crate::error::{msg, CodegenError};
 use crate::hir_codegen::compile_hir_to_module;

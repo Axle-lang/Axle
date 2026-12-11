@@ -41,7 +41,7 @@ not.
 | any element not constant | the slot loop: one element GEP off the user pointer and one store per slot |
 
 The constant run is emitted through `define_content_addressed` in
-`crates/3-codegen/axle_codegen_kernel/src/globals.rs`. It is `private`, `constant`
+`crates/3-codegen/axle_codegen_llvm_kernel/src/module/globals.rs`. It is `private`, `constant`
 and `unnamed_addr`, and `unnamed_addr` is what lets the linker fold two equal
 runs. Runs are numbered (`.arr.const.<n>`) rather than named from their contents,
 so two unequal runs never share a symbol.

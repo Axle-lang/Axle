@@ -3,7 +3,7 @@
 //! Kept separate from `compiler/` so the module stays focused
 //! on the `Compiler` builder + its `compile_*` entry points.
 
-use axle_codegen_kernel::machine::{self, MergeFunctions, PassPipeline};
+use axle_codegen_llvm_kernel::machine::{self, MergeFunctions, PassPipeline};
 
 /// Loop vectorisation again, then the cleanup its output needs, after the
 /// `-O3` spec has run.

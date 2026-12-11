@@ -4,7 +4,7 @@
 
 use axle_hir::{AliasClass, HirTypeDef, TypeId};
 
-use axle_codegen_kernel::types::StructRepr;
+use axle_codegen_llvm_kernel::types::StructRepr;
 
 use super::class::FieldDesc;
 use super::tree::FieldTbaaPlan;
@@ -15,7 +15,7 @@ use crate::hir_codegen::{read, ProgramCodegen};
 /// fields (an inline aggregate, or a slot count differing from
 /// `header + fields (+ trailing tag)`: a layout surprise not to guess at).
 ///
-/// Offsets come from the [`AbiLayout`](axle_codegen_kernel::machine::AbiLayout)
+/// Offsets come from the [`AbiLayout`](axle_codegen_llvm_kernel::machine::AbiLayout)
 /// oracle the field GEPs use, and each leaf is written at the slot the layout
 /// *placed* its field in, through `phys_field_index`, the one logical→physical
 /// door; a descriptor can claim neither a wrong offset nor a wrong type. The

@@ -15,7 +15,7 @@
 use std::collections::HashMap;
 use std::hash::Hash;
 
-use axle_codegen_kernel::ir::{Instruction, Value};
+use axle_codegen_llvm_kernel::ir::{Instruction, Value};
 
 use super::block_cache_state::BlockCaches;
 use super::{block_caches, cache_keys};

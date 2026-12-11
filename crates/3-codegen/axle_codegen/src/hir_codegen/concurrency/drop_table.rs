@@ -24,9 +24,9 @@ use axle_common::abi::{
 use axle_common::IntBits;
 use axle_hir::{ArrayRelease, AsyncDropKind, AsyncFrameArrayDrop, AsyncFrameDrop, TypeId};
 
-use axle_codegen_kernel::ir::{Int, Pointer, Value};
-use axle_codegen_kernel::module;
-use axle_codegen_kernel::types::{Packing, StructRepr};
+use axle_codegen_llvm_kernel::ir::{Int, Pointer, Value};
+use axle_codegen_llvm_kernel::module;
+use axle_codegen_llvm_kernel::types::{Packing, StructRepr};
 
 use super::array_drop::ArrayDropThunks;
 use crate::error::{internal_err, msg, CodegenError};
@@ -220,7 +220,7 @@ pub(super) fn define<'ctx>(
 mod tests {
     use axle_hir::HirProgram;
 
-    use axle_codegen_kernel::ir::Context;
+    use axle_codegen_llvm_kernel::ir::Context;
 
     use super::*;
     use crate::hir_codegen::CodegenOptions;

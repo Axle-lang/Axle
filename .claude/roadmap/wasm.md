@@ -92,8 +92,8 @@ module**. The route is not chosen.
 | | Route A — through LLVM | Route B — a native module writer |
 |---|---|---|
 | What writes the module | LLVM's WebAssembly back end, from the IR `axle_codegen` already builds | a second back end reading the HIR, with no LLVM |
-| Back end to wire | `Target::initialize_webassembly` beside `initialize_x86` / `initialize_aarch64` (`crates/3-codegen/axle_codegen_kernel/src/target.rs`); a wasm triple fails with `UnknownTriple` until then | a new crate beside `axle_codegen` |
-| Linker | a second LLD flavour: `lldWasm` in `LLD_LIBS` (`axle_codegen_kernel/build.rs`), one `LLD_HAS_DRIVER` in `lld_shim.cpp`, one `Flavor` variant in `src/lld.rs`. The LLVM 21 install holds `liblldWasm.a`; **the driver is not verified as wired in** | none if the writer emits one final module; the runtime's Rust objects still need one otherwise |
+| Back end to wire | `Target::initialize_webassembly` beside `initialize_x86` / `initialize_aarch64` (`crates/3-codegen/axle_codegen_llvm_kernel/src/machine/target.rs`); a wasm triple fails with `UnknownTriple` until then | a new crate beside `axle_codegen` |
+| Linker | a second LLD flavour: `lldWasm` in `LLD_LIBS` (`axle_codegen_llvm_kernel/build.rs`), one `LLD_HAS_DRIVER` in `lld_shim.cpp`, one `Flavor` variant in `src/lld.rs`. The LLVM 21 install holds `liblldWasm.a`; **the driver is not verified as wired in** | none if the writer emits one final module; the runtime's Rust objects still need one otherwise |
 | Reuses | every lowerer, every stamp, the embedded stdlib bitcode (rebuilt per target, §590) | sema and the HIR only |
 | Costs | the compiler carries LLVM wherever it runs, so a compiler running *in* a browser stays out of reach | every decision `axle_codegen` still takes from a type's shape is written a second time |
 | Precondition | none beyond this entry | the sema → codegen boundary is closed first: §552, §553, §559, §563, §617, §619–§626, §632, §633, §648, §649 |
@@ -173,7 +173,7 @@ To be read before estimating.
 ## §590 — The embedded stdlib and the inlined native leaves are built for the host only 🟡
 
 - The compiler embeds the stdlib bitcode, with its triple and data layout frozen
-  (`crates/3-codegen/axle_codegen_kernel/src/link.rs`). It has to be rebuilt **per target**.
+  (`crates/3-codegen/axle_codegen_llvm_kernel/src/module/fold/link.rs`). It has to be rebuilt **per target**.
   This is the same finding as §204 for cross builds.
 - The hot native leaves are compiled to textual IR by the runtime's `build.rs`
   (`RUNTIME_NATIVE_IR`) and inlined as `available_externally`, for **host builds only**.

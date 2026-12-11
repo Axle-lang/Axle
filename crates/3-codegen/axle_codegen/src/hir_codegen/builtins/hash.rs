@@ -51,10 +51,10 @@ use axle_common::hashing::{
 use axle_common::IntBits;
 use axle_hir::{HirExpr, HirType};
 
-use axle_codegen_kernel::calls::CallArgs;
-use axle_codegen_kernel::compare::Signedness;
-use axle_codegen_kernel::ir::{Addr, Int, Value};
-use axle_codegen_kernel::{downcast, module};
+use axle_codegen_llvm_kernel::calls::CallArgs;
+use axle_codegen_llvm_kernel::compare::Signedness;
+use axle_codegen_llvm_kernel::ir::{Addr, Int, Value};
+use axle_codegen_llvm_kernel::{downcast, module};
 
 use super::widen::Widening;
 use super::ProgramCodegen;
@@ -177,7 +177,7 @@ fn hash_address<'ctx, 'hir>(
 /// `hash_key` reads it; two modules each holding an `internal` copy would leave
 /// one of them hashing against zero — the HashDoS guard gone, and worse, a key
 /// inserted in one module unfindable from the other. The linkage therefore
-/// follows the unit's [`GlobalScope`](axle_codegen_kernel::module::GlobalScope): a
+/// follows the unit's [`GlobalScope`](axle_codegen_llvm_kernel::module::GlobalScope): a
 /// single-module binary keeps `internal`, a split one gets one definition and N
 /// declarations.
 fn hash_seed_global<'ctx>(
@@ -356,7 +356,7 @@ mod tests {
         HirNodeId, HirParameter, HirProgram, HirStmt, HirStmtKind, HirType, HirTypeDef, ParamId,
     };
 
-    use axle_codegen_kernel::ir::Context;
+    use axle_codegen_llvm_kernel::ir::Context;
 
     use crate::error::{msg, CodegenError};
     use crate::hir_codegen::compile_hir_to_module;

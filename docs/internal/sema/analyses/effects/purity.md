@@ -134,12 +134,12 @@ enum.
 `MemoryEffect` to `memory_effect_spec` (`hir_codegen/optimization/attrs/memory_effect.rs`), which maps it onto the
 L0 kernel's position-independent `MemoryEffectSpec` (or `None` for the
 variants equal to LLVM's implicit default) and files it as a field of the
-declaration's `FnAttrPlan`. `MemoryEffectSpec::pack` (`axle_codegen_kernel/src/attributes/effects.rs`) then encodes the
+declaration's `FnAttrPlan`. `MemoryEffectSpec::pack` (`axle_codegen_llvm_kernel/src/annotate/attributes/effects.rs`) then encodes the
 per-location access bits exactly like LLVM's `MemoryEffects::toIntValue`: each of
 the four locations takes a two-bit access kind at bit `2 * loc`, as
 `argmem | (inaccessible << 2) | (errno << 4) | (other << 6)`. Read in all four
 slots is `memory(read)`. `apply_fn_plan` then
-attaches a single typed `memory(...)` attribute (`axle_codegen_kernel/src/attr_plan.rs`):
+attaches a single typed `memory(...)` attribute (`axle_codegen_llvm_kernel/src/annotate/attr_plan.rs`):
 
 | Variant | LLVM attribute |
 |---|---|

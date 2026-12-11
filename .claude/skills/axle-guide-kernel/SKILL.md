@@ -1,6 +1,6 @@
 ---
 name: axle-guide-kernel
-description: "How to consolidate the compiler around its kernels — the 'game engine' model where `axle_sema_kernel` and `axle_codegen_kernel` own every long, strategic or algorithmic mechanism (fixpoints, dominance, exactly-once release, guarded IR construction, annotation resolution, pass scheduling) and sema/codegen only drive them; a rich HIR whose fields carry decisions instead of recomputing them; and clean boundaries between axle_hir, sema, codegen, stdlib and runtime. Covers the doctrine, how to spot salad (duplicated, divergent or forgotten paths), the rule for what moves into a kernel, the proof contract, and the dated reports with ASCII call trees. Use for a consolidation or refactor pass, not for a feature."
+description: "How to consolidate the compiler around its kernels — the 'game engine' model where `axle_sema_kernel`, `axle_codegen_core` and `axle_codegen_llvm_kernel` own every long, strategic or algorithmic mechanism (fixpoints, dominance, exactly-once release, guarded IR construction, annotation resolution, pass scheduling) and sema/codegen only drive them; a rich HIR whose fields carry decisions instead of recomputing them; and clean boundaries between axle_hir, sema, codegen, stdlib and runtime. Covers the doctrine, how to spot salad (duplicated, divergent or forgotten paths), the rule for what moves into a kernel, the proof contract, and the dated reports with ASCII call trees. Use for a consolidation or refactor pass, not for a feature."
 ---
 
 # Axle — consolidating around the kernels
@@ -61,8 +61,10 @@ When it moves: the kernel API makes the wrong use **unrepresentable** (private f
   (algorithms, facts)                          (transcription only)
       │  drives                                    │  drives
       ▼                                            ▼
-  axle_sema_kernel                          axle_codegen_kernel
+  axle_sema_kernel                          axle_codegen_llvm_kernel
   (engines, algebra)                        (guarded builder, ABI layout, attr plan)
+                                            axle_codegen_core
+                                            (caches, release walk, builtin router)
 
   axle_stdlib (.axle + native)  ◀── consumes the HIR/metadata contract; ──▶ axle_runtime (symbols via axle_common::abi)
 ```

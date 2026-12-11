@@ -7,7 +7,7 @@
 
 use axle_hir::{CleanupSetId, HirStmt, UnwindReplay};
 
-use axle_codegen_kernel::ir::Block;
+use axle_codegen_llvm_kernel::ir::Block;
 
 use crate::hir_codegen::ctx::cache::block_cache_state::FailureSource;
 use crate::hir_codegen::ctx::cleanup::steps;

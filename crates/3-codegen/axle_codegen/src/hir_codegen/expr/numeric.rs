@@ -10,10 +10,10 @@
 
 use axle_hir::{HirType, ScalarSignedness};
 
-use axle_codegen_kernel::compare::Signedness;
-use axle_codegen_kernel::downcast;
-use axle_codegen_kernel::ir::Value;
-use axle_codegen_kernel::types::{FloatRepr, IntRepr};
+use axle_codegen_llvm_kernel::compare::Signedness;
+use axle_codegen_llvm_kernel::downcast;
+use axle_codegen_llvm_kernel::ir::Value;
+use axle_codegen_llvm_kernel::types::{FloatRepr, IntRepr};
 
 use super::ProgramCodegen;
 use crate::error::CodegenError;

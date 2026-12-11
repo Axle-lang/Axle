@@ -13,7 +13,7 @@ use axle_hir::{
     HirTypeDef, ParamId, SpawnRuntime, TypeId,
 };
 
-use axle_codegen_kernel::ir::Context;
+use axle_codegen_llvm_kernel::ir::Context;
 
 use crate::hir_codegen::compile_hir_to_module;
 use crate::hir_codegen::test_support::fn_from_stmts;

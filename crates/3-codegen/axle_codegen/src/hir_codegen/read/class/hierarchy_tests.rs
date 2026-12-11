@@ -4,7 +4,7 @@ use axle_diagnostics::Span;
 use axle_hir::stdlib_metadata::StdlibMetadata;
 use axle_hir::{ClassFacts, HirProgram, TraitEdgeArgs};
 
-use axle_codegen_kernel::ir::Context;
+use axle_codegen_llvm_kernel::ir::Context;
 
 use super::*;
 use crate::hir_codegen::CodegenOptions;

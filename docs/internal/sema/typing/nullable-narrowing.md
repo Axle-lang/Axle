@@ -220,7 +220,7 @@ assembly rather than a wrong answer at run time — which is what a guarded
 builder is for, since an LLVM pointer carries no pointee type and the raw
 store is well-formed IR.
 
-[`IrError::IllegalArgument`]: ../../../../crates/3-codegen/axle_codegen_kernel/src/builder/mod.rs
+[`IrError::IllegalArgument`]: ../../../../crates/3-codegen/axle_codegen_llvm_kernel/src/builder/mod.rs
 
 ## `?.` over every receiver kind
 

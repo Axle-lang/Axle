@@ -8,10 +8,12 @@
 //! is the carrier's — `CodegenError` maps it once, for the whole family. A door
 //! that can refuse for a reason of its own says so on its own doc.
 
-use axle_codegen_kernel::annotate::{MdBuilder, ProvenAlignment};
-use axle_codegen_kernel::downcast;
-use axle_codegen_kernel::ir::{Addr, CallSite, Cond, FnBuilder, Instruction, Int, Pointer, Value};
-use axle_codegen_kernel::types::{PointerRepr, Repr};
+use axle_codegen_llvm_kernel::annotate::{MdBuilder, ProvenAlignment};
+use axle_codegen_llvm_kernel::downcast;
+use axle_codegen_llvm_kernel::ir::{
+    Addr, CallSite, Cond, FnBuilder, Instruction, Int, Pointer, Value,
+};
+use axle_codegen_llvm_kernel::types::{PointerRepr, Repr};
 
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
@@ -323,7 +325,7 @@ mod tests {
     use axle_hir::stdlib_metadata::StdlibMetadata;
     use axle_hir::{HirExpr, HirExprKind, HirNodeId, HirProgram, HirType};
 
-    use axle_codegen_kernel::ir::Context;
+    use axle_codegen_llvm_kernel::ir::Context;
 
     use crate::error::{msg, CodegenError};
     use crate::hir_codegen::CodegenOptions;

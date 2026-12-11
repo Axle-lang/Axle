@@ -10,7 +10,7 @@
 
 use axle_hir::{HirExpr, HirMatch, HirType};
 
-use axle_codegen_kernel::ir::{Addr, Block, Value};
+use axle_codegen_llvm_kernel::ir::{Addr, Block, Value};
 
 use super::match_enum::clear_moved_payload_slots;
 use super::match_pattern::{pattern_matches, PatternSubject};
@@ -210,7 +210,7 @@ mod tests {
         HirProgram, HirStmt, HirStmtKind, HirType,
     };
 
-    use axle_codegen_kernel::ir::Context;
+    use axle_codegen_llvm_kernel::ir::Context;
 
     use crate::hir_codegen::expr::compile_hir_to_module;
 

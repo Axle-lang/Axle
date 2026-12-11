@@ -6,7 +6,7 @@
 
 use axle_hir::{HirExpr, HirExprKind};
 
-use axle_codegen_kernel::ir::Value;
+use axle_codegen_llvm_kernel::ir::Value;
 
 use super::{
     aggregates, allocation, assignment, calls, casts, concurrency, control, fn_value, layout_query,
@@ -226,7 +226,7 @@ mod tests {
         HirType, LambdaId, LocalId, ParamId,
     };
 
-    use axle_codegen_kernel::ir::Context;
+    use axle_codegen_llvm_kernel::ir::Context;
 
     use crate::error::CodegenError;
     use crate::hir_codegen::compile_hir_to_module;

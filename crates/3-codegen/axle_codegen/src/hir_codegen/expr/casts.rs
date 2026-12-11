@@ -6,12 +6,12 @@
 use axle_common::limits::ARRAY_HEADER_SIZE;
 use axle_hir::{CastKind, HirCastExpr, NarrowingFit, ScalarSignedness};
 
-use axle_codegen_kernel::calls::CallArgs;
-use axle_codegen_kernel::compare::Signedness;
-use axle_codegen_kernel::ir::Value;
-use axle_codegen_kernel::types::Repr;
-use axle_codegen_kernel::widths::IntWrapFlags;
-use axle_codegen_kernel::{downcast, module};
+use axle_codegen_llvm_kernel::calls::CallArgs;
+use axle_codegen_llvm_kernel::compare::Signedness;
+use axle_codegen_llvm_kernel::ir::Value;
+use axle_codegen_llvm_kernel::types::Repr;
+use axle_codegen_llvm_kernel::widths::IntWrapFlags;
+use axle_codegen_llvm_kernel::{downcast, module};
 
 use super::narrow_convert;
 use super::narrow_guard::{checked_narrow, NarrowTypes};
@@ -329,7 +329,7 @@ mod tests {
         Stamped,
     };
 
-    use axle_codegen_kernel::ir::Context;
+    use axle_codegen_llvm_kernel::ir::Context;
 
     use crate::error::CodegenError;
     use crate::hir_codegen::expr::compile_hir_to_module;

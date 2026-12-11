@@ -11,11 +11,11 @@ use axle_common::limits::ARRAY_HEADER_SIZE;
 use axle_common::IntBits;
 use axle_hir::HirType;
 
-use axle_codegen_kernel::annotate::ProvenAlignment;
-use axle_codegen_kernel::bounds::{InBounds, IndexProof};
-use axle_codegen_kernel::calls::CallArgs;
-use axle_codegen_kernel::compare::{IntCmp, Signedness};
-use axle_codegen_kernel::ir::{ElemGep, Int, Pointer};
+use axle_codegen_llvm_kernel::annotate::ProvenAlignment;
+use axle_codegen_llvm_kernel::bounds::{InBounds, IndexProof};
+use axle_codegen_llvm_kernel::calls::CallArgs;
+use axle_codegen_llvm_kernel::compare::{IntCmp, Signedness};
+use axle_codegen_llvm_kernel::ir::{ElemGep, Int, Pointer};
 
 use crate::error::CodegenError;
 use crate::hir_codegen::mem::array_size::{array_total_bytes, ArraySize, CountBound};

@@ -120,7 +120,7 @@ folded blob bodies never met the declaration plan.
 
 `.with_purity` projects the sema `MemoryEffect` onto LLVM's **typed**
 `memory(...)` attribute via `memory_effect::memory_effect_spec`, which maps the
-sema effect onto the kernel's `MemoryEffectSpec` and files it as a field of the
+sema effect onto the LLVM kernel's `MemoryEffectSpec` and files it as a field of the
 plan — so it lands through `apply_fn_plan` like everything else rather than
 through a stamping call of its own. The single-bit `readnone` /
 `readonly` / `writeonly` fn-level enums are rejected by the LLVM
@@ -211,7 +211,7 @@ Two sources do stamp `willreturn`: the runtime catalogue
 (`optimization/attrs/runtime_attrs/catalogue.rs`) on rows whose callee provably
 returns, and `allocator_plan` on an allocator declaration.
 
-`allocator_plan` (`axle_codegen_kernel/src/attr_plan.rs`) files `allocsize(0)`,
+`allocator_plan` (`axle_codegen_llvm_kernel/src/annotate/attr_plan.rs`) files `allocsize(0)`,
 `noalias` on the return, `nounwind`, `nofree` and `willreturn`.
 `apply_allocator_attrs` refuses a callee that does not return a pointer or whose
 parameter 0 is not an integer, and `builtins/string_clone.rs` applies it to the

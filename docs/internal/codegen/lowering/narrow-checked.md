@@ -73,7 +73,7 @@ runtime takes them apart with those same constants, so the encoding lives in
 | Question | Where |
 |---|---|
 | Which bounds does this source miss? | `expr/narrow_guard.rs`, `checked_narrow` |
-| Which compare and which abort block? | `axle_codegen_kernel/src/builder/window.rs`, `guard_int_window` |
+| Which compare and which abort block? | `axle_codegen_llvm_kernel/src/builder/guards/window.rs`, `guard_int_window` |
 | What does the trap receive? | `narrow_trap_args` and `axle_common::abi::narrow_trap` |
 | What does a window that holds everything do? | `IntWindow::holds_all_of`, refused as an internal error |
 

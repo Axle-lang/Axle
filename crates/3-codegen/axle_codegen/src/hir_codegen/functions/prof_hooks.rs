@@ -31,8 +31,8 @@ use axle_common::abi::symbol;
 use axle_common::IntBits;
 use axle_hir::HirFunction;
 
-use axle_codegen_kernel::downcast;
-use axle_codegen_kernel::ir::Addr;
+use axle_codegen_llvm_kernel::downcast;
+use axle_codegen_llvm_kernel::ir::Addr;
 
 use crate::error::CodegenError;
 use crate::hir_codegen::runtime::call_builder::RuntimeCall;

@@ -7,10 +7,10 @@
 
 use axle_hir::{CallEffect, HirExpr, HirExprKind, ProvenRange};
 
-use axle_codegen_kernel::bounds::{IntBounds, RangeAssumeLabels};
-use axle_codegen_kernel::calls::CallArgs;
-use axle_codegen_kernel::compare::Signedness;
-use axle_codegen_kernel::ir::Value;
+use axle_codegen_llvm_kernel::bounds::{IntBounds, RangeAssumeLabels};
+use axle_codegen_llvm_kernel::calls::CallArgs;
+use axle_codegen_llvm_kernel::compare::Signedness;
+use axle_codegen_llvm_kernel::ir::Value;
 
 use super::ProgramCodegen;
 use crate::error::CodegenError;

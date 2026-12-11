@@ -19,10 +19,10 @@
 use axle_common::abi::runtime_fn::never_returns;
 use axle_hir::analysis::MemoryEffect;
 
-use axle_codegen_kernel::annotate::{self, AttrKind, FnAttrPlan, ReturnAttrPlan};
-use axle_codegen_kernel::ir::Function;
-use axle_codegen_kernel::module::{Linkage, Module};
-use axle_codegen_kernel::types::Types;
+use axle_codegen_llvm_kernel::annotate::{self, AttrKind, FnAttrPlan, ReturnAttrPlan};
+use axle_codegen_llvm_kernel::ir::Function;
+use axle_codegen_llvm_kernel::module::{Linkage, Module};
+use axle_codegen_llvm_kernel::types::Types;
 
 use super::catalogue::{RuntimeAttrSet, CATALOG};
 use crate::error::CodegenError;
@@ -220,10 +220,10 @@ mod tests {
     use axle_common::abi::{host_symbol as host_sym, stdlib_text, symbol as sym};
     use axle_common::IntBits;
 
-    use axle_codegen_kernel::annotate::{AllocFnKind, AllocSizePlan};
-    use axle_codegen_kernel::calls::{CallArgs, FnParams};
-    use axle_codegen_kernel::ir::Context;
-    use axle_codegen_kernel::machine;
+    use axle_codegen_llvm_kernel::annotate::{AllocFnKind, AllocSizePlan};
+    use axle_codegen_llvm_kernel::calls::{CallArgs, FnParams};
+    use axle_codegen_llvm_kernel::ir::Context;
+    use axle_codegen_llvm_kernel::machine;
 
     use super::*;
     use crate::hir_codegen::optimization::attrs::runtime_attrs::catalogue::STUB;

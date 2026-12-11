@@ -65,12 +65,12 @@ use axle_common::limits::{
 use axle_common::IntBits;
 use axle_hir::HirExpr;
 
-use axle_codegen_kernel::calls::CallArgs;
-use axle_codegen_kernel::compare::{IntCmp, OrderRel};
-use axle_codegen_kernel::ir::{Cond, Int, Pointer, Value};
-use axle_codegen_kernel::regions::{FastPath, FastPathLabels};
-use axle_codegen_kernel::widths::SignFill;
-use axle_codegen_kernel::{annotate, downcast};
+use axle_codegen_llvm_kernel::calls::CallArgs;
+use axle_codegen_llvm_kernel::compare::{IntCmp, OrderRel};
+use axle_codegen_llvm_kernel::ir::{Cond, Int, Pointer, Value};
+use axle_codegen_llvm_kernel::regions::{FastPath, FastPathLabels};
+use axle_codegen_llvm_kernel::widths::SignFill;
+use axle_codegen_llvm_kernel::{annotate, downcast};
 
 use super::ProgramCodegen;
 use crate::error::{msg, CodegenError};
@@ -281,7 +281,7 @@ mod tests {
         HirProgram, HirStmt, HirStmtKind, HirType, ParamId, StringId,
     };
 
-    use axle_codegen_kernel::ir::Context;
+    use axle_codegen_llvm_kernel::ir::Context;
 
     use crate::hir_codegen::compile_hir_to_module;
     use crate::labels;

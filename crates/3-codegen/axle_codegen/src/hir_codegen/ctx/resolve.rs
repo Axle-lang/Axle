@@ -7,11 +7,11 @@
 use axle_common::IntBits;
 use axle_hir::{HirTypeDef, LocalId, ParamId};
 
-use axle_codegen_kernel::downcast;
-use axle_codegen_kernel::ir::{Function, Int, Pointer};
-use axle_codegen_kernel::machine::AbiLayout;
-use axle_codegen_kernel::types::{Repr, StructRepr};
-use axle_codegen_kernel::widths::SignFill;
+use axle_codegen_llvm_kernel::downcast;
+use axle_codegen_llvm_kernel::ir::{Function, Int, Pointer};
+use axle_codegen_llvm_kernel::machine::AbiLayout;
+use axle_codegen_llvm_kernel::types::{Repr, StructRepr};
+use axle_codegen_llvm_kernel::widths::SignFill;
 
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
@@ -83,7 +83,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     }
 
     /// Build the ABI-layout oracle from this module's pinned datalayout
-    /// (`module_target::pin`). The LLVM mechanism lives in the codegen kernel
+    /// (`module_target::pin`). The LLVM mechanism lives in the LLVM kernel
     /// ([`AbiLayout`]), so lowerers query concrete `align N` /
     /// `dereferenceable(N)` / allocation sizes without reaching for the target
     /// data at each site.

@@ -5,7 +5,7 @@ use axle_common::IntBits;
 use axle_diagnostics::Span;
 use axle_hir::{HirBlock, HirFunction, HirStmt, HirStmtKind, HirType};
 
-use axle_codegen_kernel::calls::FnParams;
+use axle_codegen_llvm_kernel::calls::FnParams;
 
 use super::*;
 use crate::hir_codegen;

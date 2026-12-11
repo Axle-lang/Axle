@@ -7,7 +7,7 @@
 //! exit would reclaim objects the *caller* still holds. Each arena-using frame
 //! rewinds to the position it inherited, which is what makes nesting compose.
 
-use axle_codegen_kernel::ir::Int;
+use axle_codegen_llvm_kernel::ir::Int;
 
 use crate::error::CodegenError;
 use crate::hir_codegen::alloc::arena_finalizer;

@@ -1,7 +1,7 @@
 //! `llvm.*` intrinsic symbols, fixed-name and width- or lane-parametric.
 
-use axle_codegen_kernel::module::vector_intrinsic_symbol;
-use axle_codegen_kernel::types::FloatBits;
+use axle_codegen_llvm_kernel::module::vector_intrinsic_symbol;
+use axle_codegen_llvm_kernel::types::FloatBits;
 
 // ── Fixed-name LLVM intrinsics ───────────────────────────────────────────────
 // The non-parametric counterparts of the `ll_*_intrinsic(width)` factories
@@ -31,7 +31,7 @@ pub fn ll_fma_intrinsic(lanes: u32, scalar: &str) -> String {
 // ── Integer-overloaded `llvm.*` intrinsic stems ──────────────────────────
 //
 // A stem, not a symbol: the width belongs to the call site, and LLVM's own
-// mangling joins the two — `axle_codegen_kernel::module::int_intrinsic_symbol`.
+// mangling joins the two — `axle_codegen_llvm_kernel::module::int_intrinsic_symbol`.
 // Naming the stem here and the rule there is what keeps a symbol from being
 // built at one width while its signature is built at another.
 
@@ -84,7 +84,7 @@ pub const LL_INTR_UMUL_OVERFLOW: &str = "llvm.umul.with.overflow";
 // ── Lane-wise `llvm.*` intrinsic stems ───────────────────────────────────
 //
 // Overloaded on one vector type and mangled by
-// `axle_codegen_kernel::module::vector_intrinsic_symbol`. `llvm.abs`,
+// `axle_codegen_llvm_kernel::module::vector_intrinsic_symbol`. `llvm.abs`,
 // `llvm.ctlz` and `llvm.ctpop` above serve lanes too.
 
 /// Signed lane minimum — `llvm.smin.v16i32`.

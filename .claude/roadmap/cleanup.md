@@ -6,7 +6,7 @@ thematic file of the ledger, it is not a `§N.M` entry, and nothing here is cite
 code, a test or a comment.
 
 **Scope.** Five crates: `axle_hir`, `axle_sema`, `axle_sema_kernel`,
-`axle_codegen`, `axle_codegen_kernel`. We look for three things — **architecture**,
+`axle_codegen`, `axle_codegen_llvm_kernel`. We look for three things — **architecture**,
 **code/syntax**, **responsibility** — and nothing else.
 
 **The doctrine that binds every finding** (set by the owner; it judges
@@ -46,7 +46,7 @@ explicitly undertakes to touch them. A removal is proven by the compiler: `cargo
 
 I am going to give you a series of prompts, and you will have to rework them and pass them on to
 sub-agents. Basically I want you to analyse concretely axle_sema,
-axle_sema_kernel, axle_codegen and axle_codegen_kernel and axle_hir; the aim is to
+axle_sema_kernel, axle_codegen and axle_codegen_llvm_kernel and axle_hir; the aim is to
 find all the over-complexity in terms of architecture, code/syntax, and responsibility. I want strictly that sema decides (not
 codegen, which just transcribes to LLVM), I also want that every complicated notion
 (whether allocation, or doing operations with guards etc.)
@@ -255,14 +255,14 @@ Plus the same architecture instructions as block 1.
 | dev · FIND-04/05 | `axle_internal_lint/` + fixtures | yes | **returned** |
 | dev · READ-8 | `hir_codegen/{read/**, exit.rs, stmt/var_decl.rs, expr/leaves/locals.rs, mem/index/gep.rs}` | yes | **returned** |
 | dev · FIND-13 | `axle_sema_passes/src/hir_analyses/abi/param_abi_attrs.rs` | yes | **returned** |
-| dev · V1/V3/V5 | `axle_codegen_kernel/{builder/callable,attr_plan,builder/abi64}`, `hir_codegen/expr/calls.rs` | yes | **returned** |
+| dev · V1/V3/V5 | `axle_codegen_llvm_kernel/{builder/callable,attr_plan,builder/abi64}`, `hir_codegen/expr/calls.rs` | yes | **returned** |
 | dev · V2 | `axle_codegen/src/labels/`, `hir_codegen/builtins/bits.rs` | yes | **returned** |
 | dev · FLAT-4+TBL-1 | `axle_hir/src/program/` → `{model,query,facts,mint}/`, `tables/intrinsics.rs` | yes | to reconfirm (tree) |
 | dev · F4 | `axle_sema_base/src/int_eval/`, `axle_hir_facts/src/int/` | yes | **returned — finding refuted** |
 | dev · FLAT-5 | `axle_codegen/src/hir_codegen/ctx/` → `ctx/cache/` | yes | **returned** |
 | dev · F1/F2/F5/F7 | `axle_sema_kernel/src/{bounds,interval/dataflow}`, `hir_builder/bounds/mod.rs`, `hir_checks/ownership/flow/walk/branches.rs` | yes | to reconfirm (tree) |
 | coherence #2 | `axle_sema_kernel` + `axle_hir_facts` | no | **returned** |
-| coherence #3 | `axle_codegen_kernel` | no | **returned** |
+| coherence #3 | `axle_codegen_llvm_kernel` | no | **returned** |
 | arch | file architecture, 5 crates | no | **returned** |
 
 **`@guard` is reserved for the end**, on the consolidated whole: that is where the
@@ -316,7 +316,7 @@ cost a line of `crates/`.
 ### Set aside, accepted
 
 By `@arch`, explicitly: `axle_sema/tests/pipeline/` (27 flat) and
-`axle_codegen_kernel/src/tests/` (30) — tests; a grouping costs paths for a small gain in reading · `axle_sema_base/src/error/msg/` (22) — a homogeneous surface of **message tables**, not a mix · `axle_hir/src/{expr,ty}`, `verdict/`, `tables/` — coherent or already subdivided · `axle_codegen/src/labels/` — a **pure table**, cited model, not a flat-folder defect · `hir_builder/` — already largely subdivided, marginal gain · `TBL-2` (`HirProgram` carries its table of facts in `program/mod.rs`) — **explicitly allowlisted**, "one documented field per analysis result, no cohesion split"; splitting it would go against the constitution.
+`axle_codegen_llvm_kernel/src/tests/` (30) — tests; a grouping costs paths for a small gain in reading · `axle_sema_base/src/error/msg/` (22) — a homogeneous surface of **message tables**, not a mix · `axle_hir/src/{expr,ty}`, `verdict/`, `tables/` — coherent or already subdivided · `axle_codegen/src/labels/` — a **pure table**, cited model, not a flat-folder defect · `hir_builder/` — already largely subdivided, marginal gain · `TBL-2` (`HirProgram` carries its table of facts in `program/mod.rs`) — **explicitly allowlisted**, "one documented field per analysis result, no cohesion split"; splitting it would go against the constitution.
 
 **Two false audit findings, set aside after reading — recorded so they are not rediscovered:**
 
@@ -343,7 +343,7 @@ partition no file** — the `//!` states "throwable / native handle / regular he
 
 **A third one, on the vocabulary of the `//!` headers** — same shape: a measured gap, a verdict of *not unifying*.
 
-- **The two "role" headings** — `//! # Role` (17 files) against `//! # Pipeline role` (46). This is **not** redundancy: the 17 are in `axle_sema_kernel`, and thirteen of them in a single folder. A kernel is not a pipeline stage — `ARCHITECTURE.md` (R-01…R-09) places the kernel *under* the pipeline — and `axle_codegen_kernel` goes further by using neither of the two titles, only argumentative titles. Unifying would erase the only textual mark that says "this file is not a pass". The real outlier is the single `//! # Role in the pipeline` of the kernel: it names its own difference, so it stays too. **Do not retouch.**
+- **The two "role" headings** — `//! # Role` (17 files) against `//! # Pipeline role` (46). This is **not** redundancy: the 17 are in `axle_sema_kernel`, and thirteen of them in a single folder. A kernel is not a pipeline stage — `ARCHITECTURE.md` (R-01…R-09) places the kernel *under* the pipeline — and `axle_codegen_llvm_kernel` goes further by using neither of the two titles, only argumentative titles. Unifying would erase the only textual mark that says "this file is not a pass". The real outlier is the single `//! # Role in the pipeline` of the kernel: it names its own difference, so it stays too. **Do not retouch.**
 
 **Kernel doors found but not adoptable as they stand** — the finding is measured, the verdict is to leave the local loop. Recorded so it is not re-measured:
 
@@ -382,7 +382,7 @@ the root `Exception`, whose `message` field is not owned and so never had a plan
 exists for this fact**, and inventing one would be a second subject outside the requested remedy. This is flagged, not corrected.
 - **2026-10-01** — **The file-architecture axis is exhausted,
 and that is a result, not an abandonment.** `@arch` examined the last two flat stacks of the scope
-— `axle_codegen_kernel/src/builder/` (43 files, the **FLAT-7** batch of the ledger) and `hir_passes/memory/drop_insertion/` (37 files, new finding) — and **set aside
+— `axle_codegen_llvm_kernel/src/builder/` (43 files, the **FLAT-7** batch of the ledger) and `hir_passes/memory/drop_insertion/` (37 files, new finding) — and **set aside
 both**, with the proof in hand.
   `builder` is refuted by the code *and* by the published design: `mod builder;` is **private**, and the root `//!` says "The root publishes **namespaces,
 not names**… a namespace groups by **job**, not by source file". The batch's target is therefore **already realised one layer up** (`types` *is* a namespace, `memory.rs` already has the int/mem seam, `ops.rs`+`block_ops.rs` the ctrl seam), and the surviving criterion decides the same way: the kernel names no Axle type (R-09). The detail that completes the refutation is the cost: ~16 `pub(super)` to widen and **zero `use` to edit**, the flat re-export being already in place — and a re-export with no caller to edit **proves** that no caller expects this folder.

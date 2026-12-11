@@ -26,7 +26,7 @@ axle_runtime = { path = "../../4-runtime/axle_runtime" }
 # The LLVM `Context` the codegen entry point takes is the kernel's, not
 # inkwell's: `axle_codegen` no longer names that dependency, and a harness
 # that reached past it would be building a context the compiler cannot use.
-axle_codegen_kernel = { path = "../../3-codegen/axle_codegen_kernel" }
+axle_codegen_llvm_kernel = { path = "../../3-codegen/axle_codegen_llvm_kernel" }
 
 [[bin]]
 name = "fuzz_lexer"

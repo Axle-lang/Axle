@@ -53,10 +53,10 @@
 use axle_common::{abi, IntBits};
 use axle_hir::{HirExpr, HirType, ScalarSignedness};
 
-use axle_codegen_kernel::compare::{FloatCmp, Signedness};
-use axle_codegen_kernel::downcast;
-use axle_codegen_kernel::ir::{Int, Value};
-use axle_codegen_kernel::widths::SignFill;
+use axle_codegen_llvm_kernel::compare::{FloatCmp, Signedness};
+use axle_codegen_llvm_kernel::downcast;
+use axle_codegen_llvm_kernel::ir::{Int, Value};
+use axle_codegen_llvm_kernel::widths::SignFill;
 
 use super::ProgramCodegen;
 use crate::error::{msg, CodegenError};

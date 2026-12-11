@@ -34,9 +34,9 @@
 
 use axle_hir::{HirExpr, HirTypeDef, TypeId};
 
-use axle_codegen_kernel::compare::IntCmp;
-use axle_codegen_kernel::downcast;
-use axle_codegen_kernel::ir::{Addr, Cond, Pointer, Value};
+use axle_codegen_llvm_kernel::compare::IntCmp;
+use axle_codegen_llvm_kernel::downcast;
+use axle_codegen_llvm_kernel::ir::{Addr, Cond, Pointer, Value};
 
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};

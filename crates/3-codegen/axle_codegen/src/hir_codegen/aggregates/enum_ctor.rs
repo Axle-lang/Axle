@@ -17,8 +17,8 @@
 
 use axle_hir::{HirExpr, TypeId};
 
-use axle_codegen_kernel::ir::Value;
-use axle_codegen_kernel::types::Repr;
+use axle_codegen_llvm_kernel::ir::Value;
+use axle_codegen_llvm_kernel::types::Repr;
 
 use super::VariantSelector;
 use crate::error::{internal_err, msg, CodegenError};
@@ -106,7 +106,7 @@ mod tests {
         HirNodeId, HirPattern, HirProgram, HirStmt, HirStmtKind, HirType, HirTypeDef, LocalId,
     };
 
-    use axle_codegen_kernel::ir::Context;
+    use axle_codegen_llvm_kernel::ir::Context;
 
     use crate::hir_codegen::compile_hir_to_module;
 

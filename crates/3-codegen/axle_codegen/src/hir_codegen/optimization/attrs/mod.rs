@@ -7,7 +7,7 @@
 //! Two of them are not derivers but the vocabulary the derivers consume, and
 //! they live here rather than beside the carrier that threads them: the
 //! mechanism of stamping an attribute is the L0 kernel's
-//! ([`axle_codegen_kernel::annotate`]), behind one door — a derivation files
+//! ([`axle_codegen_llvm_kernel::annotate`]), behind one door — a derivation files
 //! into an [`annotate::FnAttrPlan`] and [`annotate::apply_fn_plan`] attaches it.
 //! What the kernel may not spell, because it names no Axle type, is the thin
 //! glue on this side:

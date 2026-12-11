@@ -13,8 +13,8 @@
 
 use axle_common::abi::symbol;
 
-use axle_codegen_kernel::ir::{Addr, Block, Int};
-use axle_codegen_kernel::unwinding::{Floor, Pending, Termination};
+use axle_codegen_core::unwinding::{Floor, Pending, Termination};
+use axle_codegen_llvm_kernel::ir::{Addr, Block, Int};
 
 use super::{cleanup, ProgramCodegen};
 use crate::error::CodegenError;
@@ -185,7 +185,7 @@ mod tests {
         HirVariableDecl, LocalId,
     };
 
-    use axle_codegen_kernel::ir::Context;
+    use axle_codegen_llvm_kernel::ir::Context;
 
     use crate::hir_codegen::compile_hir_to_module;
 

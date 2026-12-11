@@ -8,8 +8,8 @@
 
 use axle_hir::{CaptureSource, EnvTier, HirClosure};
 
-use axle_codegen_kernel::downcast;
-use axle_codegen_kernel::ir::Value;
+use axle_codegen_llvm_kernel::downcast;
+use axle_codegen_llvm_kernel::ir::Value;
 
 use super::env_layout::env_struct_type;
 use crate::error::{internal_err, msg, CodegenError};

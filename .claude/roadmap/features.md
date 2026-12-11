@@ -1766,7 +1766,7 @@ SEH funclets) is blocked on inkwell exposing `build_catch_pad` /
 ship, or when codegen is willing to call `LLVMBuildCatchPad` /
 `LLVMBuildCatchSwitch` directly via `llvm-sys`.
 
-- **Where**: `crates/3-codegen/axle_codegen_kernel/src/builder/symbol.rs` (`has_eh_pad`), `crates/3-codegen/axle_codegen_kernel/src/builder/instruction.rs` (`is_eh_pad`), `crates/3-codegen/axle_codegen/src/hir_codegen/exceptions/` (the polling MVP).
+- **Where**: `crates/3-codegen/axle_codegen_llvm_kernel/src/builder/values/symbol.rs` (`has_eh_pad`), `crates/3-codegen/axle_codegen_llvm_kernel/src/builder/values/instruction.rs` (`is_eh_pad`), `crates/3-codegen/axle_codegen/src/hir_codegen/exceptions/` (the polling MVP).
 - **Docs**: `docs/internal/codegen/` (exceptions polling MVP), `docs/internal/exceptions/`.
 - **What blocks**: inkwell does not expose `build_catch_pad` / `build_catch_switch` / `build_cleanup_pad`; the kernel already knows how to recognise funclets, which is not an emission.
 - **Guard**: an MSVC test that fails without the funclet (exception propagated through a `finally`).
@@ -2624,7 +2624,7 @@ generics). What is missing is stdlib, performance and proof:
   > (`__u32ToHex`, `__u32ToBin`, section “u8 / u16 / u32 / u64 — radix rendering”);
   > only the *parsing* by unsigned base is confirmed absent (`parseI32Base` / `parseI64Base`).
 - **`nuw`** — `IntWrapFlags::NUW`
-  (`axle_codegen_kernel/src/builder/flags.rs`) has no consumer beyond its own tests; the only production site passes `NSW`
+  (`axle_codegen_llvm_kernel/src/builder/operators/flags.rs`) has no consumer beyond its own tests; the only production site passes `NSW`
   (`hir_codegen/expr/casts.rs`). The `nuw` of the loop induction goes through a parallel mechanism
   (`InductionNuw` + `LLVMSetNUW`, `loops/range/latch.rs`). Wiring the first one requires a
   `NarrowingFit::UnsignedValue` variant and the proof that goes with it.
@@ -2639,7 +2639,7 @@ generics). What is missing is stdlib, performance and proof:
   `total_bits ∈ {64,128,256,512}`, so `i8x2` passes one and not the other, and
   `i64x64` the reverse. The two also split the name differently
   (`split_once('x')` against `rsplit_once('x')`).
-- **Where (section 20)**: `crates/2-sema/axle_sema_lowering/src/hir_builder/pre_passes/global_const_literals.rs` (`fold_int_literal`, the fallback for an integer literal), `crates/3-codegen/axle_codegen_kernel/src/builder/flags.rs` (`IntWrapFlags`, `nuw`), `crates/5-stdlib/axle_stdlib/axle/numeric/math.axle` (`i32Max` etc.), `crates/5-stdlib/axle_stdlib/axle/text/boxing.axle` (signed formatting), `crates/1-frontend/axle_parser/src/types.rs` (`parse_simd_sugar`), `crates/2-sema/axle_sema_lowering/src/hir_builder/types/names.rs` (`parse_simd_vec_name`).
+- **Where (section 20)**: `crates/2-sema/axle_sema_lowering/src/hir_builder/pre_passes/global_const_literals.rs` (`fold_int_literal`, the fallback for an integer literal), `crates/3-codegen/axle_codegen_llvm_kernel/src/builder/operators/flags.rs` (`IntWrapFlags`, `nuw`), `crates/5-stdlib/axle_stdlib/axle/numeric/math.axle` (`i32Max` etc.), `crates/5-stdlib/axle_stdlib/axle/text/boxing.axle` (signed formatting), `crates/1-frontend/axle_parser/src/types.rs` (`parse_simd_sugar`), `crates/2-sema/axle_sema_lowering/src/hir_builder/types/names.rs` (`parse_simd_vec_name`).
 - **Docs**: `docs/internal/stdlib/numeric.md`, `docs/internal/stdlib/text.md`, `docs/internal/simd/`.
 - **What blocks**: the `.axle` surface for unsigned values (parse, format, constants); unsigned file-level `const` (`fold_int_literal`, the fallback for an integer literal in `global_const_literals.rs`, to be reread for unsigned widths); `nuw` with no production consumer (the only site passes `NSW`); divergence of the two SIMD validators.
 - **Guard**: the `compile_pass` of unsigned constants at the bounds proposed above; a `compile_fail` for `const X : u8 = 256;`; a coherence test of the two SIMD validators on `i8x2` and `i64x64`.
@@ -3064,7 +3064,7 @@ struct / data-carrying enum / class through its `equals` (E0761 without `equals`
 - **Exact mixed numbers**: `i32 == u32` (refused today, E0001), exact `i64 == f64`
   (`9007199254740993 == 9007199254740992.0` is true: the integer is rounded to `f64`), a negative signed value never equal to an unsigned one, `NaN` equal to nothing. Requires a mark of the equality form
   on `HirCmpBinary` (serialised field: bump of `CURRENT_SCHEMA_VERSION`) and a gate in
-  `axle_codegen_kernel` (range test + conversion round trip).
+  `axle_codegen_llvm_kernel` (range test + conversion round trip).
 - **Tuples and `T[N]` of Eq elements**: refused (E0761); they have no `equals` method to call,
   element-by-element equality remains to be written.
 - **`T | null`**: `==` between two `T | null` compares the address as long as `T` is a class, and
@@ -3694,14 +3694,14 @@ Three runtime pieces of the spec are absent: the supervisor that replaces a carr
 
 The stdlib routes some functions through libm or FFI where an LLVM intrinsic would be faster, and a developer has no escape hatch for hand-tuned IR. The construct is absent from the tree: no `llvm` token, no `ExpressionKind::LlvmInlineIr`, no `HirExprKind::InlineLlvm`, no codegen lowerer.
 
-The decided design splits it. Sema types the boundary (named inputs, one blittable result type, an `unsafe` gate that reuses `ctx.in_unsafe()`), stamps `result_ty`, and never reads the body. Codegen wraps the verbatim body in a synthetic `alwaysinline nounwind` function, parses and verifies it through `axle_codegen_kernel`, links it and calls it. A malformed body must end as a typed `CodegenError`, never a panic. The v1 charset limit (no `#`, `$`, `\` in the body) is part of the design.
+The decided design splits it. Sema types the boundary (named inputs, one blittable result type, an `unsafe` gate that reuses `ctx.in_unsafe()`), stamps `result_ty`, and never reads the body. Codegen wraps the verbatim body in a synthetic `alwaysinline nounwind` function, parses and verifies it through `axle_codegen_llvm_kernel`, links it and calls it. A malformed body must end as a typed `CodegenError`, never a panic. The v1 charset limit (no `#`, `$`, `\` in the body) is part of the design.
 
 MINIMAL REPRO: `unsafe { llvm<f64>(x: f64, y: f64) { %s = fadd double %x, %y  ret double %s } }` is not accepted, because `llvm` lexes as an identifier and no form matches it. The same block outside `unsafe` gets no dedicated diagnostic.
 
 MISSING FACT: the unsafe-gate `E0xxx` code is not allocated; the body-verifier diagnostic has no `error::msg` factory yet; the new HIR variant is a positional-bincode schema change (`CURRENT_SCHEMA_VERSION` bump and its `METADATA_VERSIONS.md` entry).
 
 **Guard**: a `compile_pass` sample whose `fadd` block result is checked end to end in the run corpus; `compile_fail` samples for a block outside `unsafe`, an input type mismatch, a non-blittable result and a malformed body.
-**Where**: `crates/1-frontend/axle_lexer/src/token.rs`, `keywords.rs`; `crates/1-frontend/axle_parser/src/expressions/prefix.rs`; `crates/0-base/axle_ast/src/expression/mod.rs`; `crates/0-base/axle_hir/src/expr/mod.rs`; `crates/2-sema/axle_sema_lowering/src/hir_builder/expr/inline_llvm.rs`; `crates/3-codegen/axle_codegen/src/hir_codegen/inline_llvm/mod.rs`; `crates/3-codegen/axle_codegen_kernel` (link entry).
+**Where**: `crates/1-frontend/axle_lexer/src/token.rs`, `keywords.rs`; `crates/1-frontend/axle_parser/src/expressions/prefix.rs`; `crates/0-base/axle_ast/src/expression/mod.rs`; `crates/0-base/axle_hir/src/expr/mod.rs`; `crates/2-sema/axle_sema_lowering/src/hir_builder/expr/inline_llvm.rs`; `crates/3-codegen/axle_codegen/src/hir_codegen/inline_llvm/mod.rs`; `crates/3-codegen/axle_codegen_llvm_kernel` (link entry).
 **Size**: L
 **Source**: `.claude/audit/proposals/language/inline-llvm-block.md`
 

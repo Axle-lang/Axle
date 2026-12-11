@@ -12,9 +12,9 @@ use axle_common::limits::STRING_STATIC_LEN_TAG;
 use axle_common::IntBits;
 use axle_hir::HirExpr;
 
-use axle_codegen_kernel::downcast;
-use axle_codegen_kernel::ir::Value;
-use axle_codegen_kernel::widths::SignFill;
+use axle_codegen_llvm_kernel::downcast;
+use axle_codegen_llvm_kernel::ir::Value;
+use axle_codegen_llvm_kernel::widths::SignFill;
 
 use super::ProgramCodegen;
 use crate::error::{msg, CodegenError};
@@ -152,7 +152,7 @@ mod tests {
         HirProgram, HirStmt, HirStmtKind, HirType, StringId,
     };
 
-    use axle_codegen_kernel::ir::Context;
+    use axle_codegen_llvm_kernel::ir::Context;
 
     use crate::error::CodegenError;
     use crate::hir_codegen::compile_hir_to_module;

@@ -71,7 +71,7 @@ only recommends a default (`error::defaults`). The full statement is R-09 in
 [`crate-layout.md`](../../../docs/internal/overview/crate-layout.md).
 
 The sibling kernel on the back-end side is
-[`axle_codegen_kernel`](../../3-codegen/axle_codegen_kernel/README.md). The two
+[`axle_codegen_llvm_kernel`](../../3-codegen/axle_codegen_llvm_kernel/README.md). The two
 do not depend on each other.
 
 ## Module map
@@ -420,7 +420,7 @@ cargo test -p axle_sema_kernel
 
 | Page | Covers |
 |---|---|
-| [`overview/kernels.md`](../../../docs/internal/overview/kernels.md) | the two L0 kernels, why they exist, the purity boundary |
+| [`overview/kernels.md`](../../../docs/internal/overview/kernels.md) | the L0 kernels, why they exist, the purity boundary |
 | [`kernels/pass-scheduler.md`](../../../docs/internal/overview/kernels/pass-scheduler.md) | `Pipeline`, the tiers, the four adapters, the refusals, the observer |
 | [`kernels/dataflow.md`](../../../docs/internal/overview/kernels/dataflow.md) | every fixpoint engine, its termination argument and its consumers |
 | [`kernels/graph.md`](../../../docs/internal/overview/kernels/graph.md) | `BuiltCfg`'s invariants, irreducibility, which oracles have a reader |

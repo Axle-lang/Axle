@@ -12,8 +12,8 @@
 use axle_common::abi::symbol;
 use axle_hir::UnwindReplay;
 
-use axle_codegen_kernel::bounds::{GuardSplit, SplitLabels};
-use axle_codegen_kernel::ir::{Cond, Int};
+use axle_codegen_llvm_kernel::bounds::{GuardSplit, SplitLabels};
+use axle_codegen_llvm_kernel::ir::{Cond, Int};
 
 use super::unwind::emit_unwind_terminator;
 use crate::error::{internal_err, msg, CodegenError};

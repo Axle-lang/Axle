@@ -12,8 +12,8 @@
 
 use axle_hir::{HirRangeBinary, HirType};
 
-use axle_codegen_kernel::ir::{Float, Int, Value};
-use axle_codegen_kernel::types::{Packing, StructRepr};
+use axle_codegen_llvm_kernel::ir::{Float, Int, Value};
+use axle_codegen_llvm_kernel::types::{Packing, StructRepr};
 
 use super::{numeric, ProgramCodegen};
 use crate::error::{internal_err, msg, CodegenError};
@@ -138,7 +138,7 @@ mod tests {
         HirRangeBinary, HirStmt, HirStmtKind, HirType, ParamId,
     };
 
-    use axle_codegen_kernel::ir::Context;
+    use axle_codegen_llvm_kernel::ir::Context;
 
     use crate::hir_codegen::compile_hir_to_module;
 

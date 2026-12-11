@@ -8,7 +8,7 @@ use axle_hir::{
     RefcountAtomicity, TypeId, Visibility,
 };
 
-use axle_codegen_kernel::ir::Context;
+use axle_codegen_llvm_kernel::ir::Context;
 
 use super::REFCOUNT_LAST_DROP;
 use crate::hir_codegen::compile_hir_to_module;

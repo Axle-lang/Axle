@@ -187,7 +187,7 @@ runtime's `mem/` unit tests, red without the fix if a discipline diverges.
 
 #### 6.6 Other open codegen items
 
-**Where**: `crates/3-codegen/axle_codegen_kernel/src/builder/{call_args,consts,downcast,instruction,type_family}.rs`
+**Where**: `crates/3-codegen/axle_codegen_llvm_kernel/src/builder/{call_args,consts,downcast,instruction,type_family}.rs`
 (`ScalableVector`) ; `crates/3-codegen/axle_codegen/src/hir_codegen/{alloc/arena_alloc.rs,builtins/strings.rs,builtins/string_clone.rs,loops/idiom.rs}`
 (`byte_gep` without proof) ; `crates/3-codegen/axle_codegen/src/hir_codegen/{mod.rs,expr/mod.rs,expr/leaves/mod.rs,stmt/mod.rs,alloc/mod.rs,runtime/mod.rs}`
 (`allow(unused_imports)`) ; `crates/3-codegen/axle_codegen/src/hir_codegen/mem/new_array.rs` (`// SAFETY:`).
@@ -202,7 +202,7 @@ runtime's `mem/` unit tests, red without the fix if a discipline diverges.
 - `BasicTypeEnum::ScalableVectorType` / `BasicValueEnum::ScalableVectorValue`:
   `match` arms that silently depend on the LLVM SVE types. They live
   in the kernel, the only crate that still names inkwell's enums. Repro:
-  `grep -rn ScalableVector crates/3-codegen/axle_codegen_kernel/src`. Blocked as long as
+  `grep -rn ScalableVector crates/3-codegen/axle_codegen_llvm_kernel/src`. Blocked as long as
   inkwell does not gate these variants behind a feature; alternative, an
   `unimplemented_unreachable_branch!`.
 - **`byte_gep` remains the raw `unsafe` gate** while each element GEP carries a
@@ -598,7 +598,7 @@ and the SIMD symbols by form, which have no row and do not want one.
 (`i64` slot, `i32` refcount counter, `i1` predicate, opaque `ptr`, and the `*_KIND` values that `int_type_of` takes as argument) comes from no `HirType` and has no business in the mapper, whereas a site that provides the representation of a `HirType` should go through it. Separating the two is the work; placing a door before doing so would merely move the problem.
 
 **And the question not to be confused with that one**: having the kernel speak
-in `HirType` is refused by R-09, and not for its form. `axle_codegen_kernel` is worth
+in `HirType` is refused by R-09, and not for its form. `axle_codegen_llvm_kernel` is worth
 what it is worth because its tests mount a toy LLVM module in ten lines;
 if it named `HirType`, testing a region of blocks would require fabricating HIR, and a φ bug would hide behind a sema policy bug.
 
@@ -2111,7 +2111,7 @@ per stamp.
 
 **Size** : M.
 
-### §626 — The codegen kernel decides policies that its caller should decide, and names the language 🟡
+### §626 — The LLVM kernel decides policies that its caller should decide, and names the language 🟡
 
 The kernel is meant to be language-agnostic (R-09) and to decide nothing that is a policy. Yet
 it fixes: `MAX_CLAIMABLE_ALIGN = 16` and a `cap_alignment` silently applied to every access,
@@ -2126,10 +2126,10 @@ also there. Four language literals (`"axle.probe"`, `"axle.md.identity"`, `"Axle
 in `metadata/`. The catalogue of effects of runtime symbols (`runtime_attrs/plan.rs`)
 duplicates `axle_common::abi::runtime_fn` (CONV-005).
 
-**Where** : `crates/3-codegen/axle_codegen_kernel/src/attributes/align.rs:22`, `memory.rs:55-84`,
+**Where** : `crates/3-codegen/axle_codegen_llvm_kernel/src/annotate/attributes/align.rs:22`, `memory.rs:55-84`,
 `attr_plan.rs:205-247`, `globals.rs:67-74`, `target.rs:94-101,304-342,361-370`,
 `ir_module.rs:124-134,264`, `units.rs:59-70`, `alloc.rs:87-92`, `link.rs:261-287`,
-`synth_fn.rs:81`, `builder/abi64.rs`, `builder/fat_ptr.rs`, `builder/tagged.rs`,
+`synth_fn.rs:81`, `builder/operators/abi64.rs`, `builder/types/fat_ptr.rs`, `builder/types/tagged.rs`,
 `builtins.rs:118`, `metadata/{mod,distinct,rewrite}.rs`,
 `crates/3-codegen/axle_codegen/src/hir_codegen/optimization/attrs/runtime_attrs/plan.rs:123,135`.
 
@@ -2138,7 +2138,7 @@ kind name); a runtime symbol's effects go on the `runtime_fn` line; `#[must_use]
 on the verdict.
 
 **Guard** : the kernel's tests (`src/tests/`), and an `axle_internal_lint` rule that refuses
-a language literal in `axle_codegen_kernel`.
+a language literal in `axle_codegen_llvm_kernel`.
 
 **Size** : L.
 
@@ -2198,13 +2198,13 @@ and the kernel compares.
 **Repro** : two buffers of different sizes, a guard against the length of the larger one, and
 `element_addr` on the smaller with the same index: the `inbounds` GEP is emitted.
 
-**Where** : `crates/3-codegen/axle_codegen_kernel/src/builder/bounds.rs` (`InBounds`, `guard_condition`),
-`builder/gep.rs` (`element_addr`), `builder/word.rs` (`WordSpan`).
+**Where** : `crates/3-codegen/axle_codegen_llvm_kernel/src/builder/guards/bounds.rs` (`InBounds`, `guard_condition`),
+`builder/mem/gep.rs` (`element_addr`), `builder/mem/word.rs` (`WordSpan`).
 
 **Leads** : an allocation identity (`HirLenSource` on the sema side, an opaque token on the kernel
 side) carried by the guard and by `element_addr`, which refuses a mismatch; `Asserted` refused where
 a guard is possible; the sites that assert today (`concat`, `fill`, `array_free`, `join_narrow`,
-`gep.rs` Elided/Waived, the preserved prefix of `new_array/grow.rs`, the word span of `builder/word.rs`) first move to a named identity.
+`gep.rs` Elided/Waived, the preserved prefix of `new_array/grow.rs`, the word span of `builder/mem/word.rs`) first move to a named identity.
 
 **Guard** : a kernel test that builds the repro and must go red without the comparison; an `axle_internal_lint`
 rule that refuses `assume_static` outside the listed sites.
@@ -2222,7 +2222,7 @@ value; these ones build a malformed constant, or make an LLVM assertion fail.
 
 **Repro** : `vector(i64, 4).splat(<i32 constant>)` ; `struct_of([i64]).const_fields(&[])`.
 
-**Where** : `crates/3-codegen/axle_codegen_kernel/src/builder/repr_kinds.rs` (`splat`, `const_lanes`,
+**Where** : `crates/3-codegen/axle_codegen_llvm_kernel/src/builder/types/repr_kinds.rs` (`splat`, `const_lanes`,
 `const_fields`).
 
 **Leads** : the same check as `const_array_of` (a constant of the element's exact type), written
@@ -2247,7 +2247,7 @@ between the proof and the width.
 **Repro** : `word_out_of_range(idx, len, W16, …)`, then `store_word(base, span, <i64 value>, …)`: the
 `store i64` is emitted.
 
-**Where** : `crates/3-codegen/axle_codegen_kernel/src/builder/word.rs` (`WordSpan`, `store_word`,
+**Where** : `crates/3-codegen/axle_codegen_llvm_kernel/src/builder/mem/word.rs` (`WordSpan`, `store_word`,
 `ByteSwap`, `swapped`).
 
 **Leads** : `WordSpan` and `ByteSwap` carry their `WordWidth`; `load_word` and `store_word`
@@ -2434,7 +2434,7 @@ labels.
 
 **Where** : `crates/3-codegen/axle_codegen/src/hir_codegen/alloc/`.
 
-**Leads** : a codegen kernel door, `NullGuard::open_if(nullability, …)`, which returns
+**Leads** : an LLVM kernel door, `NullGuard::open_if(nullability, …)`, which returns
 `None` when the value is proven non-null. `free.rs` takes today a `nullable: bool`:
 sema would stamp a `PointerNullability` on `DropOwnedObject` and
 `DropTraitObject`.
@@ -3422,19 +3422,19 @@ Each of these is correct today only because the one caller does the right thing 
 **Docs**: `docs/internal/overview/kernels/induction.md` (the wrap argument), `docs/internal/overview/kernels/ownership.md`.
 **Size**: M
 
-### §1070 — Doors of the codegen kernel accept what they cannot prove 🟡
+### §1070 — Doors of the LLVM kernel accept what they cannot prove 🟡
 
-- `builder/consts.rs` `const_of_kind` wraps an out-of-window literal where `const_exact` refuses (`const_of_kind(I8, 300)` answers `44`); the callers in `axle_codegen` would take a `Result`.
+- `builder/values/consts.rs` `const_of_kind` wraps an out-of-window literal where `const_exact` refuses (`const_of_kind(I8, 300)` answers `44`); the callers in `axle_codegen` would take a `Result`.
 - `redirect.rs` `decide_redirect` sees a function or a global named like its target, not an alias: LLVM renames the new declaration and the redirect reports success under a name nobody asked for. The pinned inkwell exposes no alias lookup, so the probe is a raw FFI call inside the kernel.
 - `target.rs` `ensure_backends_for` hard-codes the x86 and AArch64 backends; a third `Arch` needs its inkwell feature as well, and an exhaustive `match` over `Arch::ALL` is the guard to write when it lands.
 - `link_needed.rs` closes its shim status `match` with a wildcard that reports an unknown status as a link error carrying the shim's message.
 - `passes.rs` `names_verifying_instcombine` guesses at LLVM's pipeline grammar by substring: a typed pass spec built by the caller would make it a value.
-- `builder/consts.rs` `const_array` / `const_array_of` and `type_family.rs` `Types::const_array` are two `Option` doors to one fold with no `#[must_use]`.
+- `builder/values/consts.rs` `const_array` / `const_array_of` and `type_family.rs` `Types::const_array` are two `Option` doors to one fold with no `#[must_use]`.
 - `passes.rs` `cleanup_function_passes` is `#[macro_export]`, a second door at the crate root.
 - Tests: the `emit.rs` assertion `timings.write > Duration::ZERO` depends on the clock's resolution and the `units.rs` ordering test depends on sleeps; both flake under load. `labels/testing.rs` exports `LL_TEST_*` from production labels, and `first_line_where` / `internal_messages` / `bool_lit` / `thunk_body` / `emit_message` / `block_text` are copied across `*_tests.rs`.
 
 **Guard**: `const_of_kind(I8, 300)` is `Err`; `@counted_alloc = alias …` then `redirect_symbol(m, "alloc", "counted_alloc")` is `TargetExists`; every `Arch::ALL` triple builds a machine.
-**Where**: `crates/3-codegen/axle_codegen_kernel/src/` (the files named above).
+**Where**: `crates/3-codegen/axle_codegen_llvm_kernel/src/` (the files named above).
 **Size**: M
 
 ### §1071 — Codegen lowerers answer a quiet default where a refusal is due 🟡

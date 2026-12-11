@@ -15,10 +15,10 @@ use axle_common::abi::symbol;
 use axle_common::IntBits;
 use axle_hir::{HirExpr, HirLenSource};
 
-use axle_codegen_kernel::bounds::{GuardAbort, InBounds};
-use axle_codegen_kernel::calls::CallArgs;
-use axle_codegen_kernel::downcast;
-use axle_codegen_kernel::ir::{Cond, Int, Pointer, Value};
+use axle_codegen_llvm_kernel::bounds::{GuardAbort, InBounds};
+use axle_codegen_llvm_kernel::calls::CallArgs;
+use axle_codegen_llvm_kernel::downcast;
+use axle_codegen_llvm_kernel::ir::{Cond, Int, Pointer, Value};
 
 use super::receiver;
 use crate::error::{internal_err, msg, CodegenError};

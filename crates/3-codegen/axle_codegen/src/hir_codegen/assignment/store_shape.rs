@@ -9,7 +9,7 @@
 //! type comparison refuses it. That is what keeps a new mismatch from being
 //! waved through in silence.
 
-use axle_codegen_kernel::ir::{Addr, Value};
+use axle_codegen_llvm_kernel::ir::{Addr, Value};
 
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ProgramCodegen;

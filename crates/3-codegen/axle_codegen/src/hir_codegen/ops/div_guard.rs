@@ -14,9 +14,9 @@ use axle_hir::{
     ArithOp, DivGuard, HirArithBinary, HirType, Interval, ProvenRange, ScalarSignedness,
 };
 
-use axle_codegen_kernel::compare::IntCmp;
-use axle_codegen_kernel::ir::{Cond, Int};
-use axle_codegen_kernel::widths::SignFill;
+use axle_codegen_llvm_kernel::compare::IntCmp;
+use axle_codegen_llvm_kernel::ir::{Cond, Int};
+use axle_codegen_llvm_kernel::widths::SignFill;
 
 use super::arith::ArithOperands;
 use super::const_div;

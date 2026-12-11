@@ -9,10 +9,10 @@ use axle_hir::{
     HirProgram, HirStmt, HirStmtKind, HirType, HirTypeDef, Visibility,
 };
 
-use axle_codegen_kernel::annotate::ProvenAlignment;
-use axle_codegen_kernel::calls::FnParams;
-use axle_codegen_kernel::ir::Context;
-use axle_codegen_kernel::widths::SignFill;
+use axle_codegen_llvm_kernel::annotate::ProvenAlignment;
+use axle_codegen_llvm_kernel::calls::FnParams;
+use axle_codegen_llvm_kernel::ir::Context;
+use axle_codegen_llvm_kernel::widths::SignFill;
 
 use super::emit_arena_alloc;
 use crate::hir_codegen::test_support::{

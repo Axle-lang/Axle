@@ -10,7 +10,7 @@ use axle_common::abi::{
 };
 use axle_hir::{HirThrowStmt, TypeId, WithheldLevel};
 
-use axle_codegen_kernel::ir::{Int, Pointer};
+use axle_codegen_llvm_kernel::ir::{Int, Pointer};
 
 use super::unwind::{emit_failure_exit, emit_unwind_terminator};
 use crate::error::{internal_err, msg, CodegenError};

@@ -7,7 +7,7 @@
 //! that the kernel already wrote.
 //!
 //! It had happened three ways at once. `LLVMSetNUW` was patched onto a loop
-//! induction beside `builder/flags.rs`, whose module doc says in as many words
+//! induction beside `builder/operators/flags.rs`, whose module doc says in as many words
 //! that the rest of the back end never writes it again — and the kernel's copy
 //! also handles the constant-folded case the hand-rolled one did not.
 //! `LLVMReplaceMDNodeOperandWith` was re-derived beside

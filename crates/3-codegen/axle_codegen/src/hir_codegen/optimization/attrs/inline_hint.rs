@@ -28,7 +28,7 @@
 
 use axle_hir::{HirFunction, InlineHint, InlineRequest};
 
-use axle_codegen_kernel::annotate::AttrKind;
+use axle_codegen_llvm_kernel::annotate::AttrKind;
 
 use crate::config::OptLevel;
 use crate::hir_codegen::{read, ProgramCodegen};

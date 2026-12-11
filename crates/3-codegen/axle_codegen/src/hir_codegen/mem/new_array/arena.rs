@@ -17,7 +17,7 @@ use axle_common::limits::ARRAY_HEADER_SIZE;
 use axle_common::IntBits;
 use axle_hir::{DataInit, HirType};
 
-use axle_codegen_kernel::ir::{Int, Value};
+use axle_codegen_llvm_kernel::ir::{Int, Value};
 
 use super::write_array_header;
 use crate::error::CodegenError;

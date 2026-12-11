@@ -9,9 +9,9 @@
 use axle_common::IntBits;
 use axle_hir::{HirExpr, VectorShape};
 
-use axle_codegen_kernel::downcast;
-use axle_codegen_kernel::ir::Value;
-use axle_codegen_kernel::widths::SignFill;
+use axle_codegen_llvm_kernel::downcast;
+use axle_codegen_llvm_kernel::ir::Value;
+use axle_codegen_llvm_kernel::widths::SignFill;
 
 use super::{vec_llvm_ty, ProgramCodegen};
 use crate::error::{internal_err, msg, CodegenError};

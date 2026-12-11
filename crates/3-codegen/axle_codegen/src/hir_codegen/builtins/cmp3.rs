@@ -42,10 +42,10 @@ use axle_common::abi::{mod_path, stdlib_symbol, stdlib_text};
 use axle_common::IntBits;
 use axle_hir::{HirExpr, HirType, ScalarSignedness};
 
-use axle_codegen_kernel::calls::CallArgs;
-use axle_codegen_kernel::compare::{FloatCmp, IntCmp, OrderRel, Signedness};
-use axle_codegen_kernel::downcast;
-use axle_codegen_kernel::ir::{Cond, Value};
+use axle_codegen_llvm_kernel::calls::CallArgs;
+use axle_codegen_llvm_kernel::compare::{FloatCmp, IntCmp, OrderRel, Signedness};
+use axle_codegen_llvm_kernel::downcast;
+use axle_codegen_llvm_kernel::ir::{Cond, Value};
 
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};

@@ -3,7 +3,7 @@
 **Layer L3** — HIR → LLVM IR → object files, linked by `axle_link`.
 
 Translates [`axle_hir::HirProgram`] into LLVM IR through
-[`axle_codegen_kernel`] (LLVM 21), runs the New Pass Manager, then emits an
+[`axle_codegen_llvm_kernel`] (LLVM 21), runs the New Pass Manager, then emits an
 object file and links it into a native executable through `lld`.
 
 It names no LLVM type of its own: `inkwell` is absent from this crate's
@@ -32,7 +32,7 @@ crate-internal.
 HirProgram
    │
    ▼  hir_codegen::compile_hir_to_module_with_meta
-LLVM Module (axle_codegen_kernel::module::Module)
+LLVM Module (axle_codegen_llvm_kernel::module::Module)
    │
    ▼  Compiler::run_passes — New Pass Manager, `default<O…>`
 Optimised Module
@@ -41,7 +41,7 @@ Optimised Module
    ├──► Bitcode   (Compiler::compile_hir_to_bitcode)
    └──► binary::module_to_binary_with_cpu
            │
-           ▼  axle_codegen_kernel::machine::Machine — emit object
+           ▼  axle_codegen_llvm_kernel::machine::Machine — emit object
         .o file
            │
            ▼  axle_link::linker::link_to_executable (`lld` subprocess)
@@ -106,7 +106,7 @@ floating-point modes.
 ## This crate chooses shapes; the kernel builds IR
 
 Every IR operation goes through the guarded builder, `cg.ir()` — the
-`FnBuilder` in [`axle_codegen_kernel`], which owns the terminator / φ / type
+`FnBuilder` in [`axle_codegen_llvm_kernel`], which owns the terminator / φ / type
 guards and the fallible `expect_*` downcasts. Reaching `cg.mcg.builder`
 directly bypasses them. The one exception is the general pointer GEP, and it
 now lives on `cg.ir()` too (`gep_in_bounds` / `byte_gep`, `unsafe fn` because

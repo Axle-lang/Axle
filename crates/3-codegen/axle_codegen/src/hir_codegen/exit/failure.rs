@@ -22,9 +22,9 @@
 
 use axle_common::abi::EXCEPTION_CLASS_ID_KIND;
 
-use axle_codegen_kernel::ir::{Addr, Int, Pointer, Value};
-use axle_codegen_kernel::types::{Packing, StructRepr};
-use axle_codegen_kernel::{calls, downcast};
+use axle_codegen_llvm_kernel::ir::{Addr, Int, Pointer, Value};
+use axle_codegen_llvm_kernel::types::{Packing, StructRepr};
+use axle_codegen_llvm_kernel::{calls, downcast};
 
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::{read, ProgramCodegen};

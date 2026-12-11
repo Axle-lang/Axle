@@ -8,7 +8,7 @@
 //! point of truth for every "we may have just terminated"
 //! decision.
 
-use axle_codegen_kernel::ir::Function;
+use axle_codegen_llvm_kernel::ir::Function;
 
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ProgramCodegen;

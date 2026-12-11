@@ -7,7 +7,7 @@
 
 use axle_common::IntBits;
 
-use axle_codegen_kernel::types::{array_type_of, ArrayRepr, Repr};
+use axle_codegen_llvm_kernel::types::{array_type_of, ArrayRepr, Repr};
 
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ProgramCodegen;

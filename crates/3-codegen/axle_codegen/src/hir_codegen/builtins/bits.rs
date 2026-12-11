@@ -18,11 +18,11 @@
 use axle_common::IntBits;
 use axle_hir::HirExpr;
 
-use axle_codegen_kernel::calls::CallArgs;
-use axle_codegen_kernel::downcast;
-use axle_codegen_kernel::ir::{Context, Int, Value};
-use axle_codegen_kernel::module;
-use axle_codegen_kernel::types::IntRepr;
+use axle_codegen_llvm_kernel::calls::CallArgs;
+use axle_codegen_llvm_kernel::downcast;
+use axle_codegen_llvm_kernel::ir::{Context, Int, Value};
+use axle_codegen_llvm_kernel::module;
+use axle_codegen_llvm_kernel::types::IntRepr;
 
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
@@ -119,7 +119,7 @@ impl<'ctx> BitIntrinsicRow<'ctx> {
     /// 64-bit signature, reported only at `module.verify()` far from the row.
     ///
     /// The stem and width meet once, in the kernel's
-    /// [`int_intrinsic_symbol`](axle_codegen_kernel::module::int_intrinsic_symbol),
+    /// [`int_intrinsic_symbol`](axle_codegen_llvm_kernel::module::int_intrinsic_symbol),
     /// and the same `bits` builds the signature, so they cannot name different
     /// widths.
     fn of(context: &'ctx Context, family: u8, bits: u32) -> Option<Self> {
@@ -253,8 +253,8 @@ mod tests {
         HirFunction, HirNodeId, HirProgram, HirStmt, HirStmtKind, HirType,
     };
 
-    use axle_codegen_kernel::ir::Context;
-    use axle_codegen_kernel::module::int_intrinsic_symbol;
+    use axle_codegen_llvm_kernel::ir::Context;
+    use axle_codegen_llvm_kernel::module::int_intrinsic_symbol;
 
     use super::family::{BITREVERSE, BSWAP, CTLZ, CTPOP, CTTZ, FSHL, FSHR};
     use super::{lower_bit_intrinsic, BitIntrinsicRow, OperandShape};

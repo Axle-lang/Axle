@@ -23,12 +23,12 @@ use axle_hir::{
     DataInit, HirAllocStrategy, HirArraySegment, HirExpr, HirType, RefcountAtomicity, TypeId,
 };
 
-use axle_codegen_kernel::bounds::{InBounds, IndexProof};
-use axle_codegen_kernel::compare::Signedness;
-use axle_codegen_kernel::downcast;
-use axle_codegen_kernel::ir::{Addr, ElemGep, Int, Pointer, Value};
-use axle_codegen_kernel::regions::{CountedLoop, CountedLoopLabels};
-use axle_codegen_kernel::types::Repr;
+use axle_codegen_llvm_kernel::bounds::{InBounds, IndexProof};
+use axle_codegen_llvm_kernel::compare::Signedness;
+use axle_codegen_llvm_kernel::downcast;
+use axle_codegen_llvm_kernel::ir::{Addr, ElemGep, Int, Pointer, Value};
+use axle_codegen_llvm_kernel::regions::{CountedLoop, CountedLoopLabels};
+use axle_codegen_llvm_kernel::types::Repr;
 
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::alloc::refcount::{self, PointerNullability};
@@ -352,7 +352,7 @@ mod tests {
         HirStmtKind, HirTypeDef, ParamId, Visibility,
     };
 
-    use axle_codegen_kernel::ir::Context;
+    use axle_codegen_llvm_kernel::ir::Context;
 
     use super::*;
     use crate::hir_codegen::compile_hir_to_module;

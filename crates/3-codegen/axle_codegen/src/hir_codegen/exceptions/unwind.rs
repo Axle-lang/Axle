@@ -14,7 +14,7 @@
 
 use axle_common::abi::symbol;
 
-use axle_codegen_kernel::ir::{Int, Pointer};
+use axle_codegen_llvm_kernel::ir::{Int, Pointer};
 
 use super::exit_release::OwedAtTry;
 use crate::error::CodegenError;

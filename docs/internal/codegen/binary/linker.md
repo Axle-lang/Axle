@@ -12,7 +12,7 @@
       ▼
  linker::link_to_executable ── argv.rs: Vec<OsString>, the same order on both platforms
       │
-      ├── Windows ─► CoffLinker, lent by axle_codegen ─► axle_codegen_kernel::lld::link
+      ├── Windows ─► CoffLinker, lent by axle_codegen ─► axle_codegen_llvm_kernel::machine::lld_link
       │                 (in-process lld-link, no subprocess)
       │                 └─ refused re-entry / fatal error ─► LldRefusal ─► LinkError
       │
@@ -32,7 +32,7 @@ cross-compiling to Windows links a PE image even from a Linux runner.
 The two platforms reach LLD differently, and the asymmetry is the point.
 
 A **Windows** image is linked **in this process**, through
-`axle_codegen_kernel::lld::link` (`axle_codegen_kernel/src/lld.rs`): LLD is a library as well as an executable, and the
+`axle_codegen_llvm_kernel::machine::lld_link` (`axle_codegen_llvm_kernel/src/machine/lld.rs`): LLD is a library as well as an executable, and the
 argv this stage builds is already the complete `lld-link` command line, so a
 subprocess would add nothing. Linking it in is what lets a user compile with no
 `lld-link.exe` on their `PATH` — the linker ships inside the compiler and cannot
@@ -50,7 +50,7 @@ invariants be asserted by a test that reads a vector rather than a process.
 
 | | Windows | Unix |
 |---|---|---|
-| Linker reached | `axle_codegen_kernel::lld::link` (`lld-link` argv), in-process | `cc`/`gcc`/`clang` driver, `-fuse-ld=lld` (`ld.lld`), subprocess |
+| Linker reached | `axle_codegen_llvm_kernel::machine::lld_link` (`lld-link` argv), in-process | `cc`/`gcc`/`clang` driver, `-fuse-ld=lld` (`ld.lld`), subprocess |
 | Entry point | CRT's `mainCRTStartup` (no `/ENTRY`) | `_start` from `crt1.o` (`-e main` would skip CRT init) |
 | Dead-code drop | `/OPT:REF,ICF` | `-Wl,--gc-sections` (+ `-Wl,--icf=safe -Wl,-O2` on ELF; `-Wl,-dead_strip` on macOS) |
 | Debug info | `/DEBUG` (sidecar `.pdb`), gated on `AXLE_DEBUG_INFO` | `-Wl,--strip-debug` instead of `-Wl,--strip-all`, same gate |
@@ -121,7 +121,7 @@ Command anatomy, in order:
    a project ships beside itself is found first.
 
 The Windows image needs no `lld-link.exe` on any host: the link runs
-in-process through `axle_codegen_kernel::lld`, so no separate linker binary
+in-process through `axle_codegen_llvm_kernel::machine::lld_link`, so no separate linker binary
 is looked up on `PATH`. It still needs the ten libraries of item 6, which no
 installer of Axle carries: a link LLD refuses for want of one is reported as a
 missing toolchain, not as a linker failure ([`system-libs.md`](system-libs.md)).
@@ -172,7 +172,7 @@ selection ships, so musl users need a wrapper.
 
 ### Relocation / PIE policy
 
-`Reloc` is the kernel's two-variant type, not LLVM's four-variant `RelocMode`,
+`Reloc` is the LLVM kernel's two-variant type, not LLVM's four-variant `RelocMode`,
 and the narrowing is what this page rests on: the ELF branch asks only whether
 the build is static and treats every other answer as position-independent, so a
 third value would mean PIC flags over non-PIC code with nothing between LLVM and
@@ -198,7 +198,7 @@ the ELF branch when it is `Reloc::Static`. The decision chain:
   which wins over the final-exe intent, so a hardened-distro user gets a
   PIE binary back (ASLR re-enabled) and no `-no-pie`.
 
-`axle_codegen_kernel::machine::pin_reloc_flags` (called from
+`axle_codegen_llvm_kernel::machine::pin_reloc_flags` (called from
 `prepare_user_module`) stamps the `PIC Level` / `PIE Level` module flags
 **only** under `Reloc::Pic`, so a static build carries neither —
 coherent with the absolute relocations and the `-no-pie` link.
@@ -235,7 +235,7 @@ interrupted from the thread that made it.
 
 `lld::lldMain` reports whether it can be called again, and one compiler process
 links more than once — a workspace with several binaries, and the MCP server,
-which compiles in a loop. When LLD says its state is spent, the kernel's door
+which compiles in a loop. When LLD says its state is spent, the LLVM kernel's door
 raises a process-wide flag and every later link is refused with a diagnostic
 naming the remedy (run the command again) rather than run on state LLD has
 disowned. The direction is deliberate: a refused build is recoverable, an image
@@ -257,7 +257,7 @@ Without it the compiler ends with LLD's exit code and prints nothing: the report
 was written to the stream the shim owns, and the process is gone before the
 caller reads it. With it the fatal error is `LldError::Unusable`, carrying
 LLD's text, and the process-wide flag is raised as for any spent state. The
-guard is `axle_codegen_kernel/tests/lld_fatal_error.rs`, a test binary of its
+guard is `axle_codegen_llvm_kernel/tests/lld_fatal_error.rs`, a test binary of its
 own because the link it runs spends the linker for its process.
 
 ## See also

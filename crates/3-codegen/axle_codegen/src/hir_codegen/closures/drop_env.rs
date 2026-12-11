@@ -7,8 +7,8 @@
 
 use axle_hir::{EnvTier, HirType, LocalId, OwnedEnvField};
 
-use axle_codegen_kernel::downcast;
-use axle_codegen_kernel::ir::Pointer;
+use axle_codegen_llvm_kernel::downcast;
+use axle_codegen_llvm_kernel::ir::Pointer;
 
 use super::env_layout::env_struct_type;
 use crate::error::{internal_err, msg, CodegenError};

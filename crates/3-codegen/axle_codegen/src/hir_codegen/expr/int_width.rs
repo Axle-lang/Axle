@@ -7,8 +7,8 @@
 
 use axle_hir::ScalarSignedness;
 
-use axle_codegen_kernel::ir::Int;
-use axle_codegen_kernel::types::IntRepr;
+use axle_codegen_llvm_kernel::ir::Int;
+use axle_codegen_llvm_kernel::types::IntRepr;
 
 use super::ProgramCodegen;
 use crate::error::CodegenError;

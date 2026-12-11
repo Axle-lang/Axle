@@ -12,9 +12,9 @@
 use axle_common::IntBits;
 use axle_hir::{DataInit, HirAllocStrategy, HirExpr, HirType};
 
-use axle_codegen_kernel::bounds::{InBounds, IndexProof};
-use axle_codegen_kernel::ir::{Array, ElemGep, Pointer, Value};
-use axle_codegen_kernel::module;
+use axle_codegen_llvm_kernel::bounds::{InBounds, IndexProof};
+use axle_codegen_llvm_kernel::ir::{Array, ElemGep, Pointer, Value};
+use axle_codegen_llvm_kernel::module;
 
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::aggregates::array::{elem_alignment, elem_size_bytes};

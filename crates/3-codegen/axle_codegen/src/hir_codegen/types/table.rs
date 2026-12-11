@@ -13,7 +13,7 @@ use std::vec::Vec;
 use axle_common::IntBits;
 use axle_hir::{nullable, ArraySize, HirType, HirTypeDef, ParamPassing, TypeId};
 
-use axle_codegen_kernel::types::{
+use axle_codegen_llvm_kernel::types::{
     array_type_of, FloatBits, Packing, PointerRepr, Repr, StructRepr, Types,
 };
 
@@ -357,8 +357,8 @@ impl<'ctx> HirTypeMapper<'ctx> {
 
 #[cfg(test)]
 mod tests {
-    use axle_codegen_kernel::calls::CallShape;
-    use axle_codegen_kernel::ir::Context;
+    use axle_codegen_llvm_kernel::calls::CallShape;
+    use axle_codegen_llvm_kernel::ir::Context;
     use axle_hir::TupleShape;
 
     use super::*;

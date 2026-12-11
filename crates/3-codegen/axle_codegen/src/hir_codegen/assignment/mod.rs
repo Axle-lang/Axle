@@ -29,7 +29,7 @@ pub(super) use lvalue::FieldRef;
 
 use axle_hir::{HirExpr, HirExprKind, HirType};
 
-use axle_codegen_kernel::ir::Value;
+use axle_codegen_llvm_kernel::ir::Value;
 
 use super::mem::IndexAccess;
 use super::{allocation, ProgramCodegen};

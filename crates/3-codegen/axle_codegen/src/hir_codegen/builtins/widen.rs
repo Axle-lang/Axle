@@ -7,8 +7,8 @@
 
 use axle_common::IntBits;
 
-use axle_codegen_kernel::compare::Signedness;
-use axle_codegen_kernel::ir::{Int, Value};
+use axle_codegen_llvm_kernel::compare::Signedness;
+use axle_codegen_llvm_kernel::ir::{Int, Value};
 
 use super::ProgramCodegen;
 use crate::error::CodegenError;

@@ -157,8 +157,8 @@ scope's releases.
 
 ## The L0 IR kernel — `cg.ir()`
 
-Every lowerer emits through `axle_codegen_kernel::ir::FnBuilder`, acquired with
-`cg.ir()`. The kernel refuses the invalid-IR shapes that only `module.verify()`
+Every lowerer emits through `axle_codegen_llvm_kernel::ir::FnBuilder`, acquired with
+`cg.ir()`. The LLVM kernel refuses the invalid-IR shapes that only `module.verify()`
 would otherwise catch, as typed `IrError::Shape` errors in every build profile.
 Its doors, the φ type-state, the element-address proof and the regions are in
 [`ir-kernel.md`](ir-kernel.md).
@@ -187,7 +187,7 @@ path is explicit, never silent.
 - [`dispatch.md`](dispatch.md) — how dispatchers are organised
 - [`bitcode-fold.md`](bitcode-fold.md) — the fold in step 2
 - [`../types/type-mapping.md`](../types/type-mapping.md) — the `Repr` each type maps to in pass 1
-- `crates/3-codegen/axle_codegen_kernel/README.md` — the L0 kernel's own contract (R-09, `tools/watchdogs/check_l0_purity.sh`)
+- `crates/3-codegen/axle_codegen_llvm_kernel/README.md` — the L0 kernel's own contract (R-09, `tools/watchdogs/check_l0_purity.sh`)
 
 ## Limits / Uncabled
 

@@ -1,0 +1,215 @@
+//! Width-dependent arithmetic and casts — truncate/extend sweeps, pointer casts, the lane-wise path and `const_of_kind` reduction.
+
+use axle_common::{IntBits, IntKind};
+
+use crate::builder::IntCmp;
+use crate::ir::{Context, Vector};
+use crate::tests::i64_fn_fixture;
+
+use super::arith_ops::{int_of_width, occurrences};
+
+/// Truncate then re-widen at the boundary widths. The two extensions must be
+/// distinguishable in the IR — `zext` on a truncated negative value is a
+/// different number from `sext`, and the wrappers are one call apart.
+#[test]
+fn test_int_truncate_and_extend_round_trip_at_boundary_widths() {
+    for bits in [1u32, 7, 8, 63] {
+        let ctx = Context::new();
+        let (module, builder, f) = i64_fn_fixture(&ctx);
+        let i64t = ctx.types().int(IntBits::B64);
+        let fb = builder.ir();
+
+        let p = f
+            .param(0)
+            .expect("the fixture takes one i64")
+            .as_int()
+            .unwrap();
+        let narrow = int_of_width(&ctx, bits);
+        let t = fb.int_truncate(p, narrow, "a").expect("trunc builds");
+        assert_eq!(
+            t.bits(),
+            bits,
+            "the truncation must land on the width the caller named"
+        );
+        let s = fb.int_s_extend(t, i64t, "b").expect("sext builds");
+        let z = fb.int_z_extend(t, i64t, "c").expect("zext builds");
+        let out = fb.int_add(s, z, "out").expect("add builds");
+        fb.ret(Some(out.into())).expect("ret builds");
+
+        let ir = module.ir_text();
+        assert_eq!(occurrences(&ir, "trunc "), 1, "one trunc at i{bits}:\n{ir}");
+        assert_eq!(occurrences(&ir, "sext "), 1, "one sext at i{bits}:\n{ir}");
+        assert_eq!(occurrences(&ir, "zext "), 1, "one zext at i{bits}:\n{ir}");
+        assert_valid!(module);
+    }
+}
+
+/// A width equal to the source is **not** refused: LLVM's cast builder
+/// answers a same-width truncation with the operand itself, so no `trunc`
+/// instruction exists and the value is returned unchanged.
+///
+/// Pinned rather than assumed, because it is a trap in the caller's
+/// direction: a lowerer that computes a target width and calls this
+/// believing a narrowing always happens gets its original value back, with
+/// its original range, and nothing anywhere says the narrowing was skipped.
+/// The `narrower` precondition in the doc is the caller's obligation, and
+/// this is what its violation looks like.
+#[test]
+fn test_int_truncate_to_the_same_width_returns_the_operand_unchanged() {
+    let ctx = Context::new();
+    let (module, builder, f) = i64_fn_fixture(&ctx);
+    let i64t = ctx.types().int(IntBits::B64);
+    let fb = builder.ir();
+
+    let p = f
+        .param(0)
+        .expect("the fixture takes one i64")
+        .as_int()
+        .unwrap();
+    let same = fb
+        .int_truncate(p, i64t, "same")
+        .expect("a same-width truncation is accepted, as a no-op");
+    assert_eq!(
+        same, p,
+        "the operand comes back as itself — no narrowing took place"
+    );
+    fb.ret(Some(same.into())).expect("ret builds");
+
+    let ir = module.ir_text();
+    assert_eq!(
+        occurrences(&ir, "trunc "),
+        0,
+        "no instruction is emitted for a same-width truncation:
+{ir}"
+    );
+    assert_valid!(module);
+}
+
+/// `ptrtoint` / `inttoptr` are inverses, and both are in the kernel because
+/// the ABI paths ride them. The pair is asserted on the emitted opcodes: a
+/// wrapper forwarding to the wrong direction still type-checks in Rust,
+/// because both take and return values the other side accepts.
+#[test]
+fn test_ptr_to_int_and_int_to_ptr_emit_both_directions() {
+    let ctx = Context::new();
+    let (module, builder, _f) = i64_fn_fixture(&ctx);
+    let i64t = ctx.types().int(IntBits::B64);
+    let fb = builder.ir();
+
+    let slot = fb.alloca_in_entry(i64t, "s").expect("alloca builds");
+    let addr = fb.ptr_to_int(slot, i64t, "a").expect("ptrtoint builds");
+    let back = fb
+        .int_to_ptr(addr, fb.pointer_type(), "b")
+        .expect("inttoptr builds");
+    let same = fb
+        .ptr_compare(IntCmp::Eq, slot, back, "c")
+        .expect("icmp builds");
+    let out = fb
+        .int_z_extend(same.as_int(), i64t, "out")
+        .expect("zext builds");
+    fb.ret(Some(out.into())).expect("ret builds");
+
+    let ir = module.ir_text();
+    assert_eq!(
+        occurrences(&ir, "ptrtoint"),
+        1,
+        "ptr_to_int must emit `ptrtoint`:\n{ir}"
+    );
+    assert_eq!(
+        occurrences(&ir, "inttoptr"),
+        1,
+        "int_to_ptr must emit `inttoptr`:\n{ir}"
+    );
+    assert_valid!(module);
+}
+
+/// The generic `IntMathValue` / `FloatMathValue` bounds claim the same
+/// wrappers serve the SIMD path. That claim is only worth a test that
+/// actually passes vectors: a lane-wise `select` needs a `<N x i1>` condition
+/// LLVM rejects if the wrapper narrowed the bound to a scalar `i1`.
+#[test]
+fn test_the_arith_wrappers_serve_the_lane_wise_path() {
+    let ctx = Context::new();
+    let (module, builder, _f) = i64_fn_fixture(&ctx);
+    let i32t = ctx.types().int(IntBits::B32);
+    let i64t = ctx.types().int(IntBits::B64);
+    let v4i32 = ctx.types().vector(i32t, 4).unwrap();
+    let fb = builder.ir();
+
+    let slot = fb.alloca_in_entry(v4i32, "v").expect("alloca builds");
+    fb.store(slot, v4i32.const_zero()).expect("store builds");
+    let lanes = fb.load(v4i32, slot, "l").expect("load builds");
+
+    let doubled = fb.int_add(lanes, lanes, "a").expect("lane-wise add builds");
+    let wide = fb
+        .int_s_extend(doubled, ctx.types().vector(i64t, 4).unwrap(), "b")
+        .expect("lane-wise sext builds");
+    let mask = ctx
+        .types()
+        .vector(ctx.types().bool(), 4)
+        .expect("i1 is a lane type")
+        .const_zero();
+    // The annotation is the assertion: a lane-wise select answers at its
+    // operands' kind, so a scalar answer would not compile.
+    let _picked: Vector<'_> = fb
+        .blend(mask, wide, wide, "c")
+        .expect("lane-wise select builds");
+    fb.ret(Some(i64t.const_zero().into())).expect("ret builds");
+    assert_valid!(module);
+}
+
+/// `const_of_kind` is where a source literal stops being a mathematical
+/// integer. It is swept over every kind at min, max, and one step past each
+/// end — the values where a "fits, so pass it through" implementation and the
+/// two's-complement reduction the hardware performs disagree.
+#[test]
+fn test_const_of_kind_reduces_out_of_window_values_the_way_the_hardware_does() {
+    let ctx = Context::new();
+    let (_module, builder, _f) = i64_fn_fixture(&ctx);
+    let fb = builder.ir();
+
+    for kind in IntKind::ALL {
+        for value in [kind.min(), kind.min() - 1, 0, kind.max(), kind.max() + 1] {
+            let c = fb.const_of_kind(kind, value);
+            assert_eq!(
+                c.bits(),
+                kind.bits(),
+                "{kind:?} must lower to its own width"
+            );
+            let got: Option<i128> = if kind.is_signed() {
+                c.sign_extended().map(i128::from)
+            } else {
+                c.zero_extended().map(i128::from)
+            };
+            assert_eq!(
+                got,
+                Some(kind.wrap(value)),
+                "{kind:?} handed {value} must carry the two's-complement \
+                 reduction the emitted code would compute"
+            );
+        }
+    }
+}
+
+/// LLVM integers carry no signedness — it lives on the instructions. A
+/// mapping that returned a different type for `i32` and `u32` would make
+/// every signed/unsigned pair mutually un-assignable at the LLVM level.
+#[test]
+fn test_int_type_of_maps_width_only_and_ignores_signedness() {
+    let ctx = Context::new();
+    let (_module, builder, _f) = i64_fn_fixture(&ctx);
+    let fb = builder.ir();
+
+    for kind in IntKind::ALL {
+        assert_eq!(
+            fb.int_type_of(kind).bits(),
+            kind.bits(),
+            "{kind:?} must map to its own bit width"
+        );
+        assert_eq!(
+            fb.int_type_of(kind),
+            fb.int_type_of(kind.flip_sign()),
+            "{kind:?} and its opposite signedness are the same LLVM type"
+        );
+    }
+}

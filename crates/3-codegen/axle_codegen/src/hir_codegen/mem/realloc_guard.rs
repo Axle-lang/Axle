@@ -19,9 +19,9 @@
 use axle_common::IntBits;
 use axle_hir::{HirExpr, ScalarSignedness};
 
-use axle_codegen_kernel::compare::{IntCmp, OrderRel, Signedness};
-use axle_codegen_kernel::downcast;
-use axle_codegen_kernel::ir::{Addr, Int, Pointer};
+use axle_codegen_llvm_kernel::compare::{IntCmp, OrderRel, Signedness};
+use axle_codegen_llvm_kernel::downcast;
+use axle_codegen_llvm_kernel::ir::{Addr, Int, Pointer};
 
 use crate::error::CodegenError;
 use crate::hir_codegen::mem::IndexGuard;

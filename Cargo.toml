@@ -15,7 +15,8 @@ members = [
     "crates/2-sema/axle_sema",
     "crates/6-tools/axle_project",
     "crates/6-tools/axle_fmt",
-    "crates/3-codegen/axle_codegen_kernel",
+    "crates/3-codegen/axle_codegen_core",
+    "crates/3-codegen/axle_codegen_llvm_kernel",
     "crates/3-codegen/axle_codegen",
     "crates/3-codegen/axle_link",
     "crates/4-runtime/axle_reactor",
@@ -67,7 +68,8 @@ axle_sema_passes   = { path = "crates/2-sema/axle_sema_passes",   version = "0.2
 axle_sema          = { path = "crates/2-sema/axle_sema",          version = "0.24.0" }
 axle_project       = { path = "crates/6-tools/axle_project",       version = "0.24.0" }
 axle_fmt           = { path = "crates/6-tools/axle_fmt",           version = "0.24.0" }
-axle_codegen_kernel = { path = "crates/3-codegen/axle_codegen_kernel", version = "0.24.0" }
+axle_codegen_core  = { path = "crates/3-codegen/axle_codegen_core",  version = "0.24.0" }
+axle_codegen_llvm_kernel = { path = "crates/3-codegen/axle_codegen_llvm_kernel", version = "0.24.0" }
 axle_codegen       = { path = "crates/3-codegen/axle_codegen",       version = "0.24.0" }
 axle_link          = { path = "crates/3-codegen/axle_link",          version = "0.24.0" }
 axle_reactor       = { path = "crates/4-runtime/axle_reactor",       version = "0.24.0" }
@@ -136,7 +138,7 @@ toml = "1"
 getrandom = "0.4"
 # ── native build dependencies ───────────────────────────────────────
 # Compiles the C++ shim over LLD's library entry point
-# (`axle_codegen_kernel/lld_shim.cpp`). Build-time only: nothing links `cc`
+# (`axle_codegen_llvm_kernel/lld_shim.cpp`). Build-time only: nothing links `cc`
 # itself, and it is already in the lockfile through `ring`.
 cc = "1"
 

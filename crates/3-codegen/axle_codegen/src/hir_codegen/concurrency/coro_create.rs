@@ -12,9 +12,9 @@ use axle_common::abi::{symbol, ASYNC_STATE_START};
 use axle_common::IntBits;
 use axle_hir::{AsyncDropKind, HirCoroCreate};
 
-use axle_codegen_kernel::calls::CallArgs;
-use axle_codegen_kernel::ir::{Pointer, Value};
-use axle_codegen_kernel::types::StructRepr;
+use axle_codegen_llvm_kernel::calls::CallArgs;
+use axle_codegen_llvm_kernel::ir::{Pointer, Value};
+use axle_codegen_llvm_kernel::types::StructRepr;
 
 use super::drop_table::{self, DropEntry};
 use crate::error::{internal_err, msg, CodegenError};

@@ -23,7 +23,7 @@ equality. `contribute` is the one place that asks LLVM what shape a slot is
 (`SlotShape::Pointer` gates every pointer-only attribute) and files each
 answer into the plan, so a parameter's whole attribute set is a single entry
 rather than the residue of four independent passes. `functions::declare`
-then attaches the plan once, through the kernel's `apply_fn_plan`, which
+then attaches the plan once, through the LLVM kernel's `apply_fn_plan`, which
 screens it whole before the first attribute lands.
 
 ```text
@@ -71,7 +71,7 @@ with one exception: `dereferenceable.rs` reads the pointee's class layout to
 | `range(iN lo, hi)` | integer slot whose width matches the stamped window, in a private definition | sema `hir_analyses::abi::window_claims` (via `ParamAbiAttrs.window`) |
 
 `dereferenceable_or_null` is not emitted on a parameter. Its only emitter is
-the allocator call site (`axle_codegen_kernel` call-site attributes), where a
+the allocator call site (`axle_codegen_llvm_kernel` call-site attributes), where a
 refusing `malloc` may return null. A nullable parameter earns no
 `dereferenceable` at all, because `promised_layout` is gated on `nonnull`.
 
@@ -217,7 +217,7 @@ properties of the build and of the emitted slot. `WindowClaim::of` withholds the
 claim unless the definition has internal linkage (a relocatable blob, or an owned
 body of a split build, is called through a declaration this unit does not
 control) and is neither the entry, an export nor a native; `entry_range` states
-it only on an LLVM integer slot of the window's width. The kernel door
+it only on an LLVM integer slot of the window's width. The LLVM kernel door
 (`ValueRange::of`) refuses what LLVM rejects: a reversed window, one reaching
 outside its integer, and the whole type (the full set). A window ending at the
 top of its type wraps, so `i64<..=MAX>` prints `range(i64 0, -9223372036854775808)`
@@ -239,7 +239,7 @@ inspects HIR shape:
 | `nonnull` | `HirFunction::return_pointer_claim == NonNull`: sema concluded `return_nullability.admits_nonnull_attr(effective_return_type)` **and** `!may_throw()` — a non-null pointer wrapper (a `shared<T>` only when every returned value is proven) | `hir_analyses::abi::return_pointer_claim` over `PointerNullability::admits_nonnull_attr` + `hir_passes::nullability::local_nullability` + `hir_analyses::effects::may_throw` |
 | `noundef` | same claim | as above |
 | `noalias` | `HirFunction.returns_fresh_alloc` — every return path (and the body tail) provably yields a freshly-minted `new T()` owned object. Exempt from the `may_throw` gate | `returns_fresh_alloc` read by `return_attrs::plan` (its sema writer is the freshness proof shared with `drop_insertion`) |
-| `dereferenceable(N)` | the `nonnull` predicate holds **and** `pointee::layout_of` resolves the pointee to a user class — the same derivation the parameter slots use | `pointee::layout_of` over the kernel layout oracle |
+| `dereferenceable(N)` | the `nonnull` predicate holds **and** `pointee::layout_of` resolves the pointee to a user class — the same derivation the parameter slots use | `pointee::layout_of` over the LLVM kernel layout oracle |
 | `align(A)` | the same `nonnull` + layout proof: the pointee's ABI alignment, capped by the parameter door's claim ceiling | `pointee::layout_of` → `ProvenAlignment::from_abi_alignment` |
 | `range(iN lo, hi)` | `HirFunction::result_window`: a bounded integer result whose every return was held to the window, in a private definition that cannot raise (see the section above) | `hir_analyses::abi::window_claims` → `value_window::result_range` |
 
@@ -269,7 +269,7 @@ Native (`@link(symbol = …)`) declarations are excluded by the call site
 return-nullness / freshness is the FFI author's contract.
 
 `align` is stamped on the return slot from the same pointee layout as
-`dereferenceable`, through the kernel's `apply_return_align`.
+`dereferenceable`, through the LLVM kernel's `apply_return_align`.
 
 ### Why the pointer wrappers never return null
 

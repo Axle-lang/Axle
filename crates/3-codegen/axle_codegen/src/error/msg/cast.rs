@@ -2,7 +2,7 @@
 
 use std::fmt::Debug;
 
-use axle_codegen_kernel::types::Repr;
+use axle_codegen_llvm_kernel::types::Repr;
 
 /// `Reinterpret` only makes sense between same-LLVM-category
 /// values (int↔int, float↔float, ptr↔ptr). Any other shape is a

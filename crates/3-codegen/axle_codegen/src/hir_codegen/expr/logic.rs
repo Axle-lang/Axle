@@ -5,8 +5,8 @@
 
 use axle_hir::{HirLogicBinary, LogicOp};
 
-use axle_codegen_kernel::ir::Value;
-use axle_codegen_kernel::regions::{CondGuard, CondGuardLabels, GuardedEdge};
+use axle_codegen_llvm_kernel::ir::Value;
+use axle_codegen_llvm_kernel::regions::{CondGuard, CondGuardLabels, GuardedEdge};
 
 use super::ProgramCodegen;
 use crate::error::CodegenError;
@@ -51,7 +51,7 @@ mod tests {
         HirStmtKind, HirType, LogicOp, ParamId,
     };
 
-    use axle_codegen_kernel::ir::Context;
+    use axle_codegen_llvm_kernel::ir::Context;
 
     use crate::hir_codegen::expr::compile_hir_to_module;
 

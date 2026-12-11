@@ -10,10 +10,10 @@
 use axle_common::limits;
 use axle_hir::RefcountAtomicity;
 
-use axle_codegen_kernel::atomics::{Ordering, RmwOp};
-use axle_codegen_kernel::downcast;
-use axle_codegen_kernel::ir::{Addr, Int, Pointer};
-use axle_codegen_kernel::types::IntRepr;
+use axle_codegen_llvm_kernel::atomics::{Ordering, RmwOp};
+use axle_codegen_llvm_kernel::downcast;
+use axle_codegen_llvm_kernel::ir::{Addr, Int, Pointer};
+use axle_codegen_llvm_kernel::types::IntRepr;
 
 use crate::error::CodegenError;
 use crate::hir_codegen::mem::ObjectHeaders;

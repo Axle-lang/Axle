@@ -4,7 +4,7 @@
 
 use axle_hir::{AccessBytes, HirType};
 
-use axle_codegen_kernel::ir::Value;
+use axle_codegen_llvm_kernel::ir::Value;
 
 use super::gep;
 use super::plan::GepPlan;

@@ -13,8 +13,8 @@ use axle_common::abi::llvm_md;
 use axle_common::IntKind;
 use axle_hir::{AccessBytes, AliasClass, HirLValue, HirType, ProvenAlign};
 
-use axle_codegen_kernel::annotate::{MdBuilder, MdNode, MdOperand};
-use axle_codegen_kernel::ir::{Instruction, Value};
+use axle_codegen_llvm_kernel::annotate::{MdBuilder, MdNode, MdOperand};
+use axle_codegen_llvm_kernel::ir::{Instruction, Value};
 
 use super::class::{leaf_label, FieldDesc};
 use crate::error::CodegenError;
@@ -425,9 +425,9 @@ mod tests {
     use axle_common::IntBits;
     use axle_hir::HirType;
 
-    use axle_codegen_kernel::calls::FnParams;
-    use axle_codegen_kernel::ir::Context;
-    use axle_codegen_kernel::types::Packing;
+    use axle_codegen_llvm_kernel::calls::FnParams;
+    use axle_codegen_llvm_kernel::ir::Context;
+    use axle_codegen_llvm_kernel::types::Packing;
 
     use super::*;
 

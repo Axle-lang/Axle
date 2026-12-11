@@ -28,7 +28,7 @@ use std::{env, fs, process, str};
 
 use axle_codegen::hir_codegen;
 use axle_common::target::Target;
-use axle_codegen_kernel::ir::Context;
+use axle_codegen_llvm_kernel::ir::Context;
 use axle_parser::Parser;
 use axle_sema::AnalyzeOptions;
 

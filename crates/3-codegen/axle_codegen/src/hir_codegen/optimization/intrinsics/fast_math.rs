@@ -1,7 +1,7 @@
 //! Which fast-math bundle a function's [`FpMode`] asks for.
 //!
 //! The policy only. LLVM's bit layout, the opcode guard and the stamping live
-//! in the kernel ([`axle_codegen_kernel::fp::FastMath`]); what this module holds is
+//! in the kernel ([`axle_codegen_llvm_kernel::fp::FastMath`]); what this module holds is
 //! the one thing that names an Axle concept — the mapping from the mode sema
 //! stamped on the function to the flags that mode has earned.
 //!
@@ -9,8 +9,8 @@
 
 use axle_hir::FpMode;
 
-use axle_codegen_kernel::fp::FastMath;
-use axle_codegen_kernel::ir::{Float, Instruction, Value};
+use axle_codegen_llvm_kernel::fp::FastMath;
+use axle_codegen_llvm_kernel::ir::{Float, Instruction, Value};
 
 /// The bundle `mode` earns.
 ///
@@ -49,9 +49,9 @@ pub(in crate::hir_codegen) fn apply_to_value(value: Value<'_>, mode: FpMode) {
 
 #[cfg(test)]
 mod tests {
-    use axle_codegen_kernel::calls::FnParams;
-    use axle_codegen_kernel::ir::Context;
-    use axle_codegen_kernel::types::FloatBits;
+    use axle_codegen_llvm_kernel::calls::FnParams;
+    use axle_codegen_llvm_kernel::ir::Context;
+    use axle_codegen_llvm_kernel::types::FloatBits;
 
     use super::*;
 

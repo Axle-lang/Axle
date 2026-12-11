@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # R-09 — L0 kernel purity.
 #
-# The L0 kernel crates (`axle_sema_kernel`, `axle_codegen_kernel`) are
+# The L0 kernel crates (`axle_sema_kernel`, `axle_codegen_llvm_kernel`) are
 # language-agnostic mechanism: a pass scheduler, a fixpoint engine, an
 # LLVM IR builder. They must never reference the HIR, the AST, or any
 # Axle policy type — the whole point of extracting them is that the
@@ -20,7 +20,8 @@ CRATES_DIR="${ROOT}/crates"
 # The L0 kernel crates whose sources must stay Axle-agnostic.
 L0_CRATES=(
     axle_sema_kernel
-    axle_codegen_kernel
+    axle_codegen_core
+    axle_codegen_llvm_kernel
 )
 
 # Forbidden identifiers: the Axle domain crates and their signature types.
@@ -64,7 +65,7 @@ for crate in "${L0_CRATES[@]}"; do
     MATCHED_CRATES=$((MATCHED_CRATES + 1))
 
     # Cargo.toml dependency check: only axle_common (+ inkwell for the
-    # codegen kernel) may appear.
+    # LLVM kernel) may appear.
     #
     # EVERY dependency table, and the table-header spelling too. Cargo writes
     # the same edge four ways — `[dependencies]`, `[dev-dependencies]`,

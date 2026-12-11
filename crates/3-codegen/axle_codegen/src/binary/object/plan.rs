@@ -7,7 +7,7 @@ use std::path::Path;
 
 use axle_common::Profiler;
 
-use axle_codegen_kernel::machine::{EmitFormat, Machine, OptLevel, Reloc};
+use axle_codegen_llvm_kernel::machine::{EmitFormat, Machine, OptLevel, Reloc};
 
 use axle_common::target::Target;
 use axle_link::LinkConfig;
