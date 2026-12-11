@@ -17,7 +17,7 @@ own:
 | Piece | Answers | Returns |
 |---|---|---|
 | `try_eval(expr)` (`mod.rs`) | the value of the expression tree | `Option<i128>`: `None` for anything that depends on a binding, calls a function, or overflows / divides by zero during the fold. `None` means "we can't say", not "the program is fine". |
-| `limits::signed_range_of(ty)` (`limits.rs`) | the inclusive `(min, max)` of an integer type | `None` for a non-integer: no constraint to check |
+| `limits::int_range_of(ty)` (`limits.rs`) | the inclusive `(min, max)` of an integer type | `None` for a non-integer: no constraint to check |
 | `limits::fits(value, ty)` (`limits.rs`) | whether the value is in that range | `true` for a non-integer (no constraint) |
 
 Both `limits` functions are one line over `axle_common::IntKind`, the single
@@ -30,7 +30,7 @@ the window every other phase reasons against cannot come apart.
 |---|---|---|
 | 1 | `var_decl::check_const_overflow` | a **bitwise** constant initialiser (`let x : i8 = 5 << 5;`) is folded with `try_eval` and refused with `E0001` (`const_int_overflow`) when it does not `fit` the slot. A bare literal and an arithmetic fold are skipped: they are range-checked upstream (`leaves::literals::int_literal_with_target`, `binary::arith::check`), so reporting them again would repeat the same value, type and span |
 | 2 | `const_fold` HIR pass | replaces a foldable integer-typed `HirExpr` with a single `IntLiteral`, gated on `try_eval` succeeding and the result `fit`ting the node's type; also records a `const` / never-written local initialiser through `try_eval` so later reads substitute the literal |
-| 3 | `binary::arith`, `leaves::literals` | `limits::signed_range_of` bounds-checks literal operands and literals (`E0001`, `int_literal_out_of_range`) |
+| 3 | `binary::arith`, `leaves::literals` | `limits::int_range_of` bounds-checks literal operands and literals (`E0001`, `int_literal_out_of_range`) |
 | 4 | Vector lane and shape indices | the vector builtins fold a lane index or a shuffle shape element with `try_eval` (`expr/dispatch/calls/intrinsics/vector_builtins/lane.rs` and `shape.rs`); a value that does not fold is refused there rather than guessed at |
 
 ## Evaluable (what `try_eval` folds)

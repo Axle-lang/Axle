@@ -59,7 +59,7 @@ they ride on a node:
 | `decision/` | the journal of what a pass **refused**. An unapplied optimisation otherwise leaves a default behind, and a default is indistinguishable from a pass that never looked |
 | `verdict/effects/` | with the write summary, the result shapes the analyses park on the program: `PurityInfo`, `TerminationInfo`, `MemoryEffect` |
 
-**The machinery**, re-exported at the crate root: `visitor/` (`HirVisit` /
+**The machinery**: `visitor/` (`HirVisit` /
 `HirVisitMut` and their exhaustive walks — both traits name their node kind, not
 their mutability, since the `&mut` is already in the signature), `build/` for
 construction and id refresh, `query/` for read-only derivations. The static

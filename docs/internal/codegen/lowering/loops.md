@@ -31,7 +31,6 @@ loops/
 ├── range/            — for-of-range specialised
 │   ├── mod.rs        — for_of_range: phi-driven induction (header φ)
 │   ├── blocks.rs     — the range loop's blocks
-│   ├── body.rs       — the range loop's body
 │   ├── latch.rs      — induction step (nsw/nuw), back-edge, !llvm.loop at latch
 │   ├── lower.rs      — the range lowering entry
 │   ├── plan.rs       — the range loop's plan

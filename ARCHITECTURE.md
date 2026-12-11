@@ -82,7 +82,7 @@ L0  VOCABULARY    axle_common · axle_diagnostics · axle_interval · axle_hir_c
 | **L1** trees | [`axle_ast`](crates/0-base/axle_ast/) | AST nodes + visitor traits (pure, zero external deps) |
 | | [`axle_hir`](crates/0-base/axle_hir/) | Resolved, typed HIR — the sema↔codegen contract: the tree, the program and what walks or rebuilds them |
 | | [`axle_hir_exports`](crates/0-base/axle_hir_exports/) | What a precompiled library exports to the compilations that import it: the schema, its codec and its lookups |
-| **L2** front-end | [`axle_lexer`](crates/1-frontend/axle_lexer/) | Source bytes → tokens (`logos`) |
+| **L2** front end and analysis | [`axle_lexer`](crates/1-frontend/axle_lexer/) | Source bytes → tokens (`logos`) |
 | | [`axle_parser`](crates/1-frontend/axle_parser/) | Tokens → AST |
 | | [`axle_sema_facts`](crates/2-sema/axle_sema_facts/) | The derivations several sema pass families read and none owns — call graph, HIR→CFG descent, place classifiers, ownership tables, integer transfers |
 | | [`axle_sema_ownership`](crates/2-sema/axle_sema_ownership/) | The exactly-once release engine: the ledger, the exit frames, the reach relation, the decision rule table — generic over names and plans, verdicts from `axle_hir_core` |

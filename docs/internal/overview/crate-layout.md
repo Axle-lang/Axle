@@ -122,7 +122,7 @@ whose rows refuse `axle_link` an edge to the LLVM kernel, to `inkwell` and to th
 HIR though each of them descends.
 
 ### R-06 — the back end reads the HIR and nothing above it
-`axle_codegen_lowering` and `axle_codegen` depend only on `axle_common` + `axle_diagnostics` + `axle_hir_core` + `axle_hir` among the domain crates, plus the kernels (`axle_codegen_kernel`, `axle_codegen_llvm_kernel`) and `axle_link`.
+`axle_codegen_lowering` and `axle_codegen` depend only on `axle_common` + `axle_diagnostics` + `axle_interval` + `axle_hir_core` + `axle_hir` + `axle_hir_exports` among the domain crates, plus the kernels (`axle_codegen_kernel`, `axle_codegen_llvm_kernel`) and `axle_link`.
 Never `axle_ast` / `axle_sema` / `axle_parser` / `axle_lexer` in either `Cargo.toml` `[dependencies]`.
 
 Between the two the edge runs one way: the driver names the lowering, and the lowering names no driver.
