@@ -13,6 +13,7 @@
 //! pages it guards and regenerates their blocks, which is how a page is
 //! created and how a drifted one is repaired.
 
+pub mod brace_list;
 pub mod inventory;
 pub mod links;
 pub mod module_paths;

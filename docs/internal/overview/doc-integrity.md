@@ -39,13 +39,14 @@ checks, on every `cargo test --workspace`, the markdown of these sources:
 
 - the two documentation trees `docs/internal` and `docs`;
 - the rules file `.claude/rules`;
+- the routers `.claude/skills` and `.claude/agents`;
 - the per-crate markdown under `crates/`;
 - the four top-level pages `README.md`, `CLAUDE.md`, `ARCHITECTURE.md` and `CONTRIBUTING.md`.
 
 Rust comments join the same corpus.
 
 ```text
-roots: docs/internal, docs, .claude/rules, crates, four top-level pages
+roots: docs/internal, docs, .claude/{rules, skills, agents}, crates, four top-level pages
   |  corpus::load_root          rust_comments (every .rs comment)
   v
 Scan::load --- drop pages git does not track (untracked.rs)
@@ -61,12 +62,14 @@ A run also fails when it proved nothing (no page scanned, no reference checked,
 or an unpopulated universe or module tree): a clean report over nothing read is not a clean
 tree (`Report::is_clean`).
 
-The last three roots (the rules file, the crate markdown, the top-level pages)
-are there for a reason the documentation trees do not need:
+The roots outside the two documentation trees (the rules file, the routers,
+the crate markdown, the top-level pages) are there for a reason those trees do
+not need:
 **nothing has to agree with them.** A page inside `docs/internal` is
 cross-referenced by its siblings, so a claim that drifts tends to contradict
 one of them. [`CONVENTIONS.md`](../../../.claude/rules/CONVENTIONS.md) is contradicted by
-nobody; a crate README is the only page about its crate; and the top-level
+nobody; a skill or an agent file names the folders a region owns and is read
+instead of the tree; a crate README is the only page about its crate; and the top-level
 pages are what a reader consults *before* anything else, so a wrong path there
 is followed rather than checked. Each is a place where a name that names
 nothing survives indefinitely, and a reader who trusts it goes looking for a

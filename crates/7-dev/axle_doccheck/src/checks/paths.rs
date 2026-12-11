@@ -7,9 +7,13 @@
 //! that starts with one of them is unambiguously claiming a file exists,
 //! while `foo/bar` in prose is claiming nothing.
 //!
-//! A span carrying a placeholder (`<area>`, `*`, `…`, `{a,b}`) is a *shape*,
+//! A span carrying a placeholder (`<area>`, `*`, `…`, `{name}`) is a *shape*,
 //! not a path, and is skipped — reporting one would teach authors to stop
 //! writing the shapes, which are how a page describes a family of files.
+//!
+//! A brace list is not a placeholder: `src/{a, b}` names two siblings, and
+//! each is a claim of its own ([`brace_list`]). An alternative that is itself
+//! a placeholder (`{a, …}`) is skipped and the others are still held.
 //!
 //! A `path:120` suffix is checked against the file's real length. This is the
 //! reference that rots fastest and most invisibly: the file still exists, the
@@ -25,6 +29,7 @@ use std::sync::OnceLock;
 
 use regex::Regex;
 
+use super::brace_list;
 use crate::corpus::Page;
 use crate::report::{Finding, Rule};
 use crate::{slash_separated, Scan};
@@ -148,7 +153,8 @@ fn crate_dir_of(rel: &str) -> Option<String> {
 /// Extensions that make a rootless span a source path rather than prose.
 const SOURCE_EXTENSIONS: [&str; 2] = [".rs", ".axle"];
 
-/// Characters that mark a span as a shape rather than a path.
+/// Characters that mark a span as a shape rather than a path. A brace is one
+/// only when [`brace_list::expand`] left it standing.
 const PLACEHOLDERS: [char; 8] = ['*', '<', '>', '{', '}', '…', '?', '$'];
 
 /// Heads that name *a* module rather than *this* one — the names Rust's own
@@ -161,12 +167,17 @@ pub fn check(scan: &Scan) -> (Vec<Finding>, usize) {
     let mut examined = 0usize;
     let tree = SourceTree::new();
     for page in &scan.pages {
-        for (offset, span) in &page.code_spans {
-            let Some(candidate) = as_path_claim(span) else {
+        let claims = page.code_spans.iter().flat_map(|(offset, span)| {
+            brace_list::expand(span.trim())
+                .into_iter()
+                .map(move |named| (*offset, span, named))
+        });
+        for (offset, span, named) in claims {
+            let Some(candidate) = as_path_claim(&named) else {
                 continue;
             };
             examined += 1;
-            let line = page.line_of(*offset);
+            let line = page.line_of(offset);
             let (path, wanted_line) = split_line_ref(candidate);
             let full = resolve(scan, &tree, page, path);
             if !scan.exists(&full) {
@@ -178,7 +189,7 @@ pub fn check(scan: &Scan) -> (Vec<Finding>, usize) {
                     &page.rel,
                     line,
                     span,
-                    "no such path in the repository".to_string(),
+                    dead_path_fix(span, path),
                 ));
                 continue;
             }
@@ -203,6 +214,15 @@ pub fn check(scan: &Scan) -> (Vec<Finding>, usize) {
         }
     }
     (findings, examined)
+}
+
+/// What a dead path is told: the one alternative that is dead when the span
+/// is a list, since the span alone does not say which.
+fn dead_path_fix(span: &str, path: &str) -> String {
+    match span.contains('{') {
+        true => format!("no such path in the repository: `{path}`"),
+        false => "no such path in the repository".to_string(),
+    }
 }
 
 /// The path a span claims, if it claims one.

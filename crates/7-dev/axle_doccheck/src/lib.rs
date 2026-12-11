@@ -81,6 +81,11 @@ impl Config {
                 // has nobody to contradict it: no other page agrees with it,
                 // and its list is what a reader consults instead of `ls`.
                 ".claude/rules".to_string(),
+                // The routers: a skill or an agent file names the folders a
+                // region owns and the modules that stamp a fact, and it is
+                // read in place of the tree. No page cross-references one.
+                ".claude/skills".to_string(),
+                ".claude/agents".to_string(),
                 // The crate READMEs. `crates` is named in `rust_roots` too, and
                 // the two readings are disjoint: there the `.rs` comments, here
                 // the `.md` beside them.

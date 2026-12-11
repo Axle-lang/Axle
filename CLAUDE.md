@@ -275,8 +275,9 @@ with confidence. An absent page at least sends them to the source.
 backticked repo path, `file.rs:120` citation and closed-namespace name
 (`E0xxx`, `CONV-XXX`, a script name, a module path like `hir_builder::annotation::read`)
 must resolve — in `docs/internal/`, `docs/public/`,
-`CONVENTIONS.md`, the four top-level pages, the per-crate READMEs **and every
-Rust comment**. `--full` adds mesh + coverage. Runs with workspace tests and CI.
+`CONVENTIONS.md`, the skills and the agents, the four top-level pages, the
+per-crate READMEs **and every Rust comment**. A brace list is expanded:
+`src/{a, b}` is two paths, each held. `--full` adds mesh + coverage. Runs with workspace tests and CI.
 Design: [`docs/internal/overview/doc-integrity.md`](docs/internal/overview/doc-integrity.md).
 
 Open work goes in `.claude/roadmap/README.md`, never in ad-hoc scratch docs.

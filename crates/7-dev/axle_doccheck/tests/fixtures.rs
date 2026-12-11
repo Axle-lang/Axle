@@ -394,6 +394,42 @@ fn test_dead_path_accepts_a_path_shape_carrying_a_placeholder() {
 }
 
 #[test]
+fn test_dead_path_rejects_a_brace_list_naming_a_folder_that_does_not_exist() {
+    let f = Fixture::with_page("It owns `crates/2-sema/axle_sema_base/src/{error, nowhere}`.\n");
+    assert!(
+        f.rejects(Rule::DeadPath),
+        "each alternative of a brace list claims a path, and one of these is dead"
+    );
+}
+
+#[test]
+fn test_dead_path_accepts_a_brace_list_whose_every_alternative_exists() {
+    let f = Fixture::with_page("It owns `crates/0-base/axle_hir/src/{expr, stmt}`.\n");
+    assert!(
+        !f.rejects(Rule::DeadPath),
+        "a list of real siblings must not be reported"
+    );
+}
+
+#[test]
+fn test_dead_path_accepts_a_brace_list_left_open() {
+    let f = Fixture::with_page("It owns `crates/2-sema/axle_sema_base/src/{error, …}`.\n");
+    assert!(
+        !f.rejects(Rule::DeadPath),
+        "the ellipsis names the siblings the page did not write out, which is no claim"
+    );
+}
+
+#[test]
+fn test_dead_path_accepts_a_braced_variable() {
+    let f = Fixture::with_page("A sample lives at `tests/samples/{family}/main.axle`.\n");
+    assert!(
+        !f.rejects(Rule::DeadPath),
+        "one name in braces is a variable, and the span is a shape"
+    );
+}
+
+#[test]
 fn test_dead_path_accepts_a_path_with_a_symbol_suffix() {
     let f =
         Fixture::with_page("See `crates/2-sema/axle_sema_base/src/error/code.rs::ErrorCode`.\n");
