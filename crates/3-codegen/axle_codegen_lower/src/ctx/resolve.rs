@@ -1,26 +1,20 @@
-//! Function / method resolution helpers on `ProgramCodegen`.
+//! Function, method, type and binding resolution on `ProgramCodegen`.
 //!
 //! One bounds-checked door onto `mcg.function(id)`; method resolution goes
 //! through it too, so the `may_throw` skip works the same on
 //! `HirCallTarget::Function` and `HirCallTarget::Method`.
 
-use axle_common::IntBits;
+use axle_hir::naming::ASYNC_FRAME_PARAM_ID;
 use axle_hir::{HirTypeDef, LocalId, ParamId};
 
 use axle_codegen_llvm_kernel::downcast;
-use axle_codegen_llvm_kernel::ir::{Function, Int, Pointer};
-use axle_codegen_llvm_kernel::machine::AbiLayout;
-use axle_codegen_llvm_kernel::types::{Repr, StructRepr};
-use axle_codegen_llvm_kernel::widths::SignFill;
+use axle_codegen_llvm_kernel::ir::{Function, Pointer};
+use axle_codegen_llvm_kernel::types::StructRepr;
 
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
 use crate::slot::{LocalSlot, ParamSlot};
-
-/// The coroutine frame is `async_lowering`'s sole parameter, minted as
-/// `ParamId(0)` (`FRAME_PARAM`); the resume signature is `i64 resume(frame*)`.
-const ASYNC_FRAME_PARAM: ParamId = ParamId::new(0);
 
 /// Hints for [`ProgramCodegen::resolve_local`] / [`ProgramCodegen::resolve_param`],
 /// flowing into `msg::local_not_bound` / `msg::param_not_bound` so an unbound
@@ -76,57 +70,6 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         }
     }
 
-    /// Build the ABI-layout oracle from this module's pinned datalayout
-    /// (`module_target::pin`). The LLVM mechanism lives in the LLVM kernel
-    /// ([`AbiLayout`]), so lowerers query concrete `align N` /
-    /// `dereferenceable(N)` / allocation sizes without reaching for the target
-    /// data at each site.
-    pub(crate) fn abi_layout(&self) -> AbiLayout {
-        AbiLayout::from_data_layout(&self.mcg.module.data_layout())
-    }
-
-    /// `sizeof(st)` as an `i64` **literal**, for the allocators that take a
-    /// byte count.
-    ///
-    /// `StructRepr::size_of()` is a constant *expression* (`ptrtoint (ptr
-    /// getelementptr (%T, ptr null, i32 1) to i64)`): correct, but it survives
-    /// where no folding pass runs (`-O0`) and answers `None` to
-    /// `Int::zero_extended`, so every consumer gating on a known count declines
-    /// (`emit_libc_malloc`'s `dereferenceable_or_null(N)` attached for an array,
-    /// dropped for a struct, by spelling alone). [`AbiLayout::abi_size`] is the
-    /// value that expression evaluates to, in a better spelling.
-    ///
-    /// `size_of()` still runs as the *sizedness* check, since `TargetData` may
-    /// not be asked the size of an opaque type.
-    pub(crate) fn struct_alloc_size_i64(
-        &self,
-        st: StructRepr<'ctx>,
-    ) -> Result<Int<'ctx>, CodegenError> {
-        self.type_alloc_size_i64(st.into())
-            .ok_or_else(|| internal_err(msg::runtime_alloc_size_unknown(st)))
-    }
-
-    /// `getTypeAllocSize(ty)` as an `i64` literal, `None` when `ty` is unsized;
-    /// the primitive under [`Self::struct_alloc_size_i64`].
-    ///
-    /// Also the answer where the size is a *factor* of a byte count, an array's
-    /// element storage type: with a constant-expression factor the product
-    /// answers `None` to `Int::zero_extended`, so the overflow check and the
-    /// `dereferenceable_or_null` decline for a composite element and attach for
-    /// a scalar one, a difference of spelling and not of what is known.
-    pub(crate) fn type_alloc_size_i64(&self, ty: Repr<'ctx>) -> Option<Int<'ctx>> {
-        // Sizedness is the type's own question; the oracle answers the value.
-        if !ty.is_sized() {
-            return None;
-        }
-        let bytes = self.abi_layout().abi_size(ty);
-        Some(
-            self.types()
-                .int(IntBits::B64)
-                .const_bits(bytes, SignFill::Zeroed),
-        )
-    }
-
     /// Resolve the LLVM struct layout registered for `id` during
     /// `decl_types` Phase 1, or fail with `struct_layout_missing`.
     /// Every user `TypeId` is registered before any lowering reads its
@@ -142,7 +85,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     }
 
     /// Resolve the current async resume machine's frame — its LLVM struct
-    /// layout and the live frame pointer (`ParamId(0)`) — for a lowerer
+    /// layout and the live frame pointer (`ASYNC_FRAME_PARAM_ID`) — for a lowerer
     /// that must address a frame field synthesised outside the HIR body
     /// (the catch-binding store). Fails when the enclosing function carries
     /// no `async_frame`, which is a sema/codegen drift, not a user error.
@@ -155,7 +98,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
             .ok_or_else(|| internal_err(msg::CATCH_FRAME_FIELD_OUTSIDE_ASYNC))?;
         let frame_ty = self.resolve_struct_type(frame_tid)?;
         let raw = self
-            .resolve_param(ASYNC_FRAME_PARAM, ctx_hint::LOAD)?
+            .resolve_param(ASYNC_FRAME_PARAM_ID, ctx_hint::LOAD)?
             .read(self.ir(), labels::LL_CORO_FRAME_PTR)?;
         let frame_ptr = downcast::expect_ptr(raw, msg::ASYNC_FRAME_PARAMETER_IS_A_POINTER)?;
         Ok((frame_ty, frame_ptr))

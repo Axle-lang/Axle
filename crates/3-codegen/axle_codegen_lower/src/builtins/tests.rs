@@ -631,7 +631,7 @@ fn unknown_builtin_id_errors() {
 fn kernel_arity_bridges_every_variant_in_phase() {
     use axle_hir::builtins::Arity as H;
 
-    use super::ToKernelArity;
+    use super::table::ToKernelArity;
 
     use axle_codegen_core::dispatch::Arity as K;
 

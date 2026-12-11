@@ -1,12 +1,11 @@
-//! Dense vec-backed map keyed by a monotone `u32` — the back-end's
-//! id → slot store.
+//! Dense vec-backed map keyed by a monotone `u32` — an id → slot store.
 //!
-//! A back-end that keys state by ids minted in registration order
-//! (`LocalId` / `ParamId` produced by sema's write-once id table) pays a
+//! A caller that keys state by ids minted in registration order (a write-once
+//! table hands out `0, 1, 2, …`) pays a
 //! `HashMap`'s probe-and-hash for what amounts to direct indexing. This
 //! is that store with a `HashMap`-shaped surface (`get` / `insert` /
 //! `remove`) so call sites read the same, backed by a `Vec<Option<T>>`
-//! indexed directly by the key. It names no HIR / Axle type — the value
+//! indexed directly by the key. It names no source-language type — the value
 //! is the caller's own `T: Copy` — so it stays L0 (R-09).
 //!
 //! A key past [`DENSE_KEY_CEILING`] is kept in a side `HashMap` instead of
@@ -15,8 +14,8 @@
 //! ceiling and not by the key's magnitude alone.
 //!
 //! The `T: Copy` bound lets `Vec::resize` clone the `None` filler in O(N)
-//! without invoking a user `Drop` impl; the caller's slot payloads
-//! (`LocalSlot` / `ParamSlot`) are `#[derive(Copy)]`.
+//! without invoking a user `Drop` impl; the caller's slot payloads are
+//! `#[derive(Copy)]`.
 
 use std::collections::HashMap;
 

@@ -32,7 +32,7 @@ Its fixtures are in
 
 ## `unsafe`
 
-`#![deny(unsafe_code)]`, with nine audited `#[allow]`s in production —
+`#![deny(unsafe_code)]`, with audited `#[allow(unsafe_code)]` in nine production files —
 `builder/mem/gep.rs`, `builder/operators/flags.rs`, `builder/values/symbol.rs`,
 `annotate/attributes/value_range.rs`, `annotate/metadata/distinct.rs`,
 `annotate/metadata/rewrite.rs`, `module/ir_module.rs`, `machine/lld.rs`,

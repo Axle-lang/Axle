@@ -2940,7 +2940,7 @@ Repro: a `match tok { Number => …, Identifier => …, Error => throw … }` in
 MISSING FACT: a sema bit "this arm is cold" (an arm that throws, or calls a `cold` function on every path), keyed by the arm rather than by the `if` statement id, which codegen reads to call `attach(UserColdArm)`. As a stop-gap, a non-exhaustive guard arm is cold by construction.
 
 **Guard**: an IR test that a `match` arm which throws carries `!prof` with the cold weight, and that a non-cold arm carries none.
-**Where**: `crates/3-codegen/axle_codegen_lower/src/expr/match_expr.rs`, `crates/3-codegen/axle_codegen/src/optimization/metadata/branch_weights.rs` (`BranchProfile::UserColdArm`), `crates/3-codegen/axle_codegen_lower/src/stmt/if_stmt.rs` (the pattern to copy), `crates/2-sema/axle_sema` (the stamp, beside `cold_if_arms`).
+**Where**: `crates/3-codegen/axle_codegen_lower/src/expr/match_expr.rs`, `crates/3-codegen/axle_codegen_lower/src/optimization/metadata/branch_weights.rs` (`BranchProfile::UserColdArm`), `crates/3-codegen/axle_codegen_lower/src/stmt/if_stmt.rs` (the pattern to copy), `crates/2-sema/axle_sema` (the stamp, beside `cold_if_arms`).
 **Size**: M
 **Source**: `.claude/audit/perf/codegen/PERF_CODEGEN_BRANCH_WEIGHTS_2026-07-13.md` (S2).
 
@@ -2951,7 +2951,7 @@ MISSING FACT: a sema bit "this arm is cold" (an arm that throws, or calls a `col
 MISSING FACT: none: the predicate and the helper exist. The change is one `attach_flipped(cg.context, br, NullCheck)` on each of the two branches.
 
 **Guard**: an IR test that the refcount null-skip carries the `NullCheck` profile, and that a `NonNull` pointer still emits no branch.
-**Where**: `crates/3-codegen/axle_codegen_lower/src/alloc/refcount/mod.rs` (`emit_refcount_inc_ptr`, the decrement), `crates/3-codegen/axle_codegen/src/optimization/metadata/branch_weights.rs`.
+**Where**: `crates/3-codegen/axle_codegen_lower/src/alloc/refcount/mod.rs` (`emit_refcount_inc_ptr`, the decrement), `crates/3-codegen/axle_codegen_lower/src/optimization/metadata/branch_weights.rs`.
 **Size**: S
 **Source**: `.claude/audit/perf/codegen/PERF_CODEGEN_BRANCH_WEIGHTS_2026-07-13.md` (S3 refcount).
 
@@ -2960,7 +2960,7 @@ MISSING FACT: none: the predicate and the helper exist. The change is one `attac
 The two `switch` instructions that LLVM receives (`stmt/drop_enum.rs` and `expr/trait_dispatch.rs`) carry no profile, and `branch_weights` has no helper for a `switch`. A default block that is almost always unreachable, or an enum whose first variant dominates, lays out the rare cases as likely. Weighting them needs a per-variant frequency that sema does not compute yet.
 
 **Guard**: an IR test of the weighted `switch` once a frequency fact exists.
-**Where**: `crates/3-codegen/axle_codegen_lower/src/stmt/drop_enum.rs`, `crates/3-codegen/axle_codegen_lower/src/expr/trait_dispatch.rs`, `crates/3-codegen/axle_codegen/src/optimization/metadata/branch_weights.rs`.
+**Where**: `crates/3-codegen/axle_codegen_lower/src/stmt/drop_enum.rs`, `crates/3-codegen/axle_codegen_lower/src/expr/trait_dispatch.rs`, `crates/3-codegen/axle_codegen_lower/src/optimization/metadata/branch_weights.rs`.
 **Size**: M
 **Source**: `.claude/audit/perf/codegen/PERF_CODEGEN_BRANCH_WEIGHTS_2026-07-13.md` (S3 switch, deferred).
 

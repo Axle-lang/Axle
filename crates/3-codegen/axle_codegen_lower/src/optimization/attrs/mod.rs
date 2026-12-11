@@ -4,7 +4,7 @@
 //! `inlinehint` / runtime-helper attribute set does this function /
 //! parameter deserve?" — never modify IR control flow.
 //!
-//! Two of them are not derivers but the vocabulary the derivers consume, and
+//! Three of them are not derivers but the vocabulary the derivers consume, and
 //! they live here rather than beside the carrier that threads them: the
 //! mechanism of stamping an attribute is the L0 kernel's
 //! ([`axle_codegen_llvm_kernel::annotate`]), behind one door — a derivation files

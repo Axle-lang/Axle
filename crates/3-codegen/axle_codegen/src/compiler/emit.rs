@@ -207,12 +207,17 @@ impl Compiler {
     /// which lets the whole-program module be timed under its real row from
     /// the start.
     fn may_split(&self, hir: &axle_hir::HirProgram) -> bool {
+        let all = EmittedSet::whole_program(hir);
+        self.requested_unit_count(hir, &all) > 1
+    }
+
+    /// How many units the build asks for: the explicit `--codegen-units` when
+    /// there is one, otherwise the count the emitted set's stamped weight and
+    /// the machine's parallelism call for.
+    fn requested_unit_count(&self, hir: &axle_hir::HirProgram, emitted: &EmittedSet) -> usize {
         match self.codegen_units {
-            Some(n) => n > 1,
-            None => {
-                let all = EmittedSet::whole_program(hir);
-                units::unit_count_for(units::total_weight(hir, &all), host_parallelism()) > 1
-            }
+            Some(n) => n,
+            None => units::unit_count_for(units::total_weight(hir, emitted), host_parallelism()),
         }
     }
 
@@ -230,10 +235,7 @@ impl Compiler {
             return None;
         }
         let emitted = EmittedSet::whole_program(hir);
-        let requested = match self.codegen_units {
-            Some(n) => n,
-            None => units::unit_count_for(units::total_weight(hir, &emitted), host_parallelism()),
-        };
+        let requested = self.requested_unit_count(hir, &emitted);
         let units = units::plan(hir, requested, &emitted);
         (units.len() > 1).then_some(units)
     }
@@ -250,10 +252,7 @@ impl Compiler {
         }
         let emitted = EmittedSet::from_defined_symbols(hir, &defined_symbols(probe));
         // `units::plan` holds the ceiling for both paths.
-        let requested = match self.codegen_units {
-            Some(n) => n,
-            None => units::unit_count_for(units::total_weight(hir, &emitted), host_parallelism()),
-        };
+        let requested = self.requested_unit_count(hir, &emitted);
         units::plan(hir, requested, &emitted)
     }
 

@@ -22,13 +22,15 @@ through, and the `types::Types` family the type mapper reads.
 | `labels` | the one place an LLVM label is spelled (CONV-006) |
 | `attribution` | which lowered node produced which SSA value |
 
-## Two passes
+## Three passes
 
-1. **Declare** — register every `HirFunction` with its LLVM signature
-   and stamp function-level attributes (`fn_attrs`, `inline_hint`,
+1. **Declare the types** — one LLVM struct per user type, so every signature
+   and body can name them.
+2. **Declare the functions** — register every `HirFunction` with its LLVM
+   signature and stamp function-level attributes (`fn_attrs`, `inline_hint`,
    `runtime_attrs`, the three `param_attrs/*` derivers,
    `nounwind`/`nofree`/`nosync` from sema's purity analysis).
-2. **Lower bodies** — for each function, walk its `HirBlock` through
+3. **Lower bodies** — for each function, walk its `HirBlock` through
    the `expr::*` / `stmt::*` / `mem::*` / `exceptions::*` / `loops::*`
    shape modules. Statements that introduce control flow create their
    own basic blocks; the [`ctx::cleanup`] tower drives defer/unwind

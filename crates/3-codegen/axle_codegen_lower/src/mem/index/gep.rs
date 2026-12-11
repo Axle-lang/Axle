@@ -19,7 +19,8 @@ use axle_codegen_llvm_kernel::bounds::{InBounds, IndexProof};
 use axle_codegen_llvm_kernel::ir::{Addr, ElemGep, Int, LlvmTypeIdentity, Pointer, SsaIdentity};
 use axle_codegen_llvm_kernel::{downcast, types};
 
-use super::length::{emit_bounds_trap, load_dynamic_array_len, IndexGuard};
+use super::bounds_trap::{emit_bounds_trap, IndexGuard};
+use super::length::load_dynamic_array_len;
 use super::receiver;
 use crate::ctx::{CastCacheKey, CastOp, GepBounds, GepCacheKey, GepIndex, GepShape};
 use crate::error::{internal_err, msg, CodegenError};

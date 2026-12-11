@@ -80,7 +80,7 @@ pub(crate) fn lower<'ctx, 'hir>(
     // The whole test is emitted before the split, so both its operands are
     // computed once on the path every iteration takes and LICM sees one
     // loop-invariant chain rather than one buried in a conditional block.
-    let too_big = table_exceeds_llc(cg, ix, &place.ty)?;
+    let too_big = table_exceeds_last_level_cache(cg, ix, &place.ty)?;
 
     // No branch weights: which way this goes is a property of the host, not a
     // static profile, and a hot/cold hint here would be an invention.
@@ -107,7 +107,7 @@ pub(crate) fn lower<'ctx, 'hir>(
 /// program, and an extent large enough to have overflowed is nonsense whose
 /// hint should not fire — a signed compare answers `false` there, where an
 /// unsigned one would read the wrap as an enormous table and hint on it.
-fn table_exceeds_llc<'ctx, 'hir>(
+fn table_exceeds_last_level_cache<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     ix: &HirIndexExpr,
     elem: &axle_hir::HirType,
@@ -125,12 +125,12 @@ fn table_exceeds_llc<'ctx, 'hir>(
         .const_exact(cg.types().int(IntBits::B64), i128::from(width))?;
     let bytes = cg.ir().int_mul(count, width, labels::LL_PREFETCH_BYTES)?;
 
-    let llc = host_cache_size(cg)?;
+    let last_level_cache = host_cache_size(cg)?;
 
     Ok(cg.ir().int_compare(
         IntCmp::signed(OrderRel::Ge),
         bytes,
-        llc,
+        last_level_cache,
         labels::LL_PREFETCH_BIG,
     )?)
 }
@@ -144,7 +144,7 @@ fn table_exceeds_llc<'ctx, 'hir>(
 fn host_cache_size<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
 ) -> Result<Int<'ctx>, CodegenError> {
-    if let Some(cached) = *cg.state.caches.llc_bytes {
+    if let Some(cached) = *cg.state.caches.last_level_cache_bytes {
         return Ok(cached);
     }
     let i64_ty = cg.types().int(IntBits::B64);
@@ -157,7 +157,7 @@ fn host_cache_size<'ctx, 'hir>(
         .call_at_top_of(entry, func, &CallArgs::new(), labels::LL_PREFETCH_LLC)?;
     let value = cg.call_basic_value(site, msg::PREFETCH_HOST_QUERY_NO_VALUE)?;
     let value = downcast::expect_int(value, "__axle_llc_bytes answers an i64 byte count")?;
-    *cg.state.caches.llc_bytes = Some(value);
+    *cg.state.caches.last_level_cache_bytes = Some(value);
     Ok(value)
 }
 

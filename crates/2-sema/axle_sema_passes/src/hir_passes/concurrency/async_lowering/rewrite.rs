@@ -9,7 +9,7 @@
 
 use axle_common::abi::ASYNC_STATE_DONE;
 use axle_diagnostics::Span;
-use axle_hir::naming::ASYNC_STATE_FIELD_INDEX;
+use axle_hir::naming::{ASYNC_FRAME_PARAM_ID, ASYNC_STATE_FIELD_INDEX};
 use axle_hir::visitor::{
     walk_hir_catch_clause_mut, walk_hir_expr_mut, walk_hir_lvalue_mut, walk_hir_stmt_mut,
     HirVisitMut,
@@ -22,7 +22,7 @@ use axle_hir::{
 use axle_hir_facts::cfg::unwind;
 
 use crate::hir_passes::concurrency::async_lowering::frame::FrameLayout;
-use crate::hir_passes::concurrency::async_lowering::{synth, FRAME_PARAM};
+use crate::hir_passes::concurrency::async_lowering::synth;
 
 /// Rewrite `block` in place against `layout`. `ids` mints node ids
 /// for the synthesised frame accesses.
@@ -118,7 +118,7 @@ impl RefRewriter<'_> {
     }
 
     /// `frame.<index> = <value>;` — the generic frame-field store, mirror
-    /// of [`Self::field_read`]. Centralises the `Param(FRAME_PARAM)`
+    /// of [`Self::field_read`]. Centralises the `Param(ASYNC_FRAME_PARAM_ID)`
     /// receiver + `origin = layout.type_id` construction so every frame
     /// write (state word, pend slot) goes through one place.
     pub(super) fn field_store(&mut self, index: u32, value: HirExpr, span: Span) -> HirStmt {
@@ -143,7 +143,7 @@ impl RefRewriter<'_> {
     /// The frame pointer — the rewritten function's sole parameter.
     pub(super) fn frame_receiver(&mut self, span: Span) -> HirExpr {
         let ty = HirType::HeapOwned(Box::new(HirType::User(self.layout.type_id)));
-        self.build_expr(span, ty, HirExprKind::Param(FRAME_PARAM))
+        self.build_expr(span, ty, HirExprKind::Param(ASYNC_FRAME_PARAM_ID))
     }
 
     pub(super) fn field_read(&mut self, index: u32, ty: HirType, span: Span) -> HirExpr {
@@ -181,7 +181,7 @@ impl HirVisitMut for RefRewriter<'_> {
         };
         if let Some(index) = index {
             *expr = self.field_read(index, expr.ty.clone(), synth(expr.span));
-            // The replacement reads through `Param(FRAME_PARAM)` —
+            // The replacement reads through `Param(ASYNC_FRAME_PARAM_ID)` —
             // deliberately NOT revisited.
             return;
         }
@@ -287,7 +287,7 @@ mod tests {
         );
         assert_eq!(fe.origin, layout.type_id, "origin is the frame struct");
         assert!(
-            matches!(fe.receiver.kind, HirExprKind::Param(p) if p == FRAME_PARAM),
+            matches!(fe.receiver.kind, HirExprKind::Param(p) if p == ASYNC_FRAME_PARAM_ID),
             "the receiver is the sole frame parameter"
         );
     }

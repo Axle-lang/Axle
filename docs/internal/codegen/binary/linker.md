@@ -4,7 +4,7 @@
 
 **Why.** The two platforms have different entry points, system libraries and startup code, and the linker must match the runtime's expectations on each. A Windows user should not need a separate `lld-link.exe` installed.
 
-**How.** `linker/argv.rs` builds the complete argument list for both platforms, and each platform's path runs that list.
+**How.** `linker/argv.rs` builds the complete argument list for both platforms, and each platform's path runs that list. `linker/driver.rs` finds what the Unix path drives: the C driver, `ld.lld` and the alias a versioned-only distro needs.
 
 ```
  objects (one per unit) + four archives (lib-lookup.md)

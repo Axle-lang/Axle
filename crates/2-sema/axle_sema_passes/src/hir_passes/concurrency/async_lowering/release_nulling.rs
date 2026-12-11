@@ -437,7 +437,7 @@ mod tests {
     };
 
     use super::*;
-    use crate::hir_passes::concurrency::async_lowering::FRAME_PARAM;
+    use axle_hir::naming::ASYNC_FRAME_PARAM_ID;
 
     const SCRATCH_FRAME: u32 = 9;
     const STRING_FIELD: u32 = 2;
@@ -469,7 +469,7 @@ mod tests {
                     HirNodeId::new(3),
                     sp(),
                     HirType::HeapOwned(Box::new(HirType::User(frame_ty))),
-                    HirExprKind::Param(FRAME_PARAM),
+                    HirExprKind::Param(ASYNC_FRAME_PARAM_ID),
                 )),
                 index,
                 origin: frame_ty,

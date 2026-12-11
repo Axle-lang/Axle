@@ -25,8 +25,8 @@
 //! Scoped `!noalias` is an extension layered on top of this once an aliasing
 //! analysis stamps the required facts.
 //!
-//! Split: [`class`] holds the alias classification + single-slot field
-//! predicate, [`tree`] the memoised metadata node cache + attachers,
+//! Split: [`class`] holds the leaf label and the field descriptor,
+//! [`tree`] the memoised metadata node cache + attachers,
 //! [`plan`] the layout glue that reads codegen's struct layout to build
 //! a field access plan.
 

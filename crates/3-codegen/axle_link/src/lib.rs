@@ -10,7 +10,6 @@
 //!
 //! One concern per module:
 //!
-//! - `target` — the platform and architecture an image is built for.
 //! - `linker` — objects → executable. `lld-link` in the compiler's process for
 //!   Windows targets; lld through `cc -fuse-ld=lld` for Unix targets, with an
 //!   `ld.lld` alias for distros that ship only versioned binaries.

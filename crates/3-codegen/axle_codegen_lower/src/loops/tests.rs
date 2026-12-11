@@ -14,11 +14,11 @@ use axle_hir::{
 
 use axle_codegen_llvm_kernel::ir::Context;
 
-use super::{labels_for, LoopShape};
+use super::lowerers::vectorize_hint_from_directive;
+use super::LoopShape;
 use crate::compile_hir_to_module;
 use crate::error::CodegenError;
 use crate::labels;
-use crate::loops::vectorize_hint_from_directive;
 
 fn sp() -> Span {
     Span::dummy()
@@ -452,7 +452,7 @@ fn test_for_loop_continue_branches_to_the_update_block() {
 #[test]
 fn test_labels_for_each_shape_names_its_own_blocks() {
     assert_eq!(
-        labels_for(LoopShape::While),
+        LoopShape::While.block_labels(),
         (
             labels::LL_WHILE_HEADER,
             labels::LL_WHILE_BODY,
@@ -460,11 +460,11 @@ fn test_labels_for_each_shape_names_its_own_blocks() {
         )
     );
     assert_eq!(
-        labels_for(LoopShape::DoWhile),
+        LoopShape::DoWhile.block_labels(),
         (labels::LL_DO_COND, labels::LL_DO_BODY, labels::LL_DO_EXIT)
     );
     assert_eq!(
-        labels_for(LoopShape::For),
+        LoopShape::For.block_labels(),
         (
             labels::LL_FOR_HEADER,
             labels::LL_FOR_BODY,

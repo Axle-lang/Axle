@@ -3,8 +3,8 @@
 //!
 //! [`Repr`] rather than `Type` because a lowering signature routinely holds
 //! both a source type and its machine shape, and two things called `Type` in
-//! one line answer nothing. Here the pair reads `fn map(&self, ty: &HirType) ->
-//! IrResult<Repr<'ctx>>`, which says which side is which.
+//! one line answer nothing. Here the pair reads `fn map(&self, ty: &SourceType)
+//! -> IrResult<Repr<'ctx>>`, which says which side is which.
 //!
 //! # One name per kind LLVM narrows to
 //!

@@ -24,9 +24,9 @@ const BUILD_DIR_PREFIX: &str = "build_";
 
 /// Where the `index`-th object of a build lands inside its scratch dir.
 ///
-/// Index 0 keeps the name a one-object build has always used, so a build that
-/// emits a single object produces the same linker command line it did before
-/// codegen units existed.
+/// Index 0 takes the plain name a one-object build uses, so a build that emits
+/// a single object has the same linker command line as a build that never
+/// splits.
 pub(crate) fn object_path(scratch: &Path, target: &Target, index: usize) -> PathBuf {
     let ext = if target.is_windows() {
         OBJ_EXT_WINDOWS

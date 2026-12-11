@@ -3,7 +3,7 @@
 //!
 //! Synthesises `induction = lo; while induction < hi { body; induction += 1; }`
 //! with the induction carried as a header φ rather than an alloca, which is why
-//! it builds its own blocks instead of riding [`super::HirLoopBuilder`]. It
+//! it builds its own blocks instead of riding [`super::builder::HirLoopBuilder`]. It
 //! honours the same sema-stamped loop payload, `HirLoopMeta::arena_per_iteration`
 //! included. [`lower`] orchestrates; each sibling's `//!` says what it owns.
 

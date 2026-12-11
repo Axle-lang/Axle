@@ -41,7 +41,8 @@ const WHITELIST: &[&str] = &[
     "crates/3-codegen/axle_codegen_lower/src/expr/dispatcher.rs",
     "crates/3-codegen/axle_codegen_lower/src/stmt/dispatcher.rs",
     // Emission-routing helpers that unpack one variant for an addressing path.
-    "crates/3-codegen/axle_codegen_lower/src/assignment/mod.rs",
+    "crates/3-codegen/axle_codegen_lower/src/assignment/addr_of.rs",
+    "crates/3-codegen/axle_codegen_lower/src/assignment/inlined_field.rs",
     "crates/3-codegen/axle_codegen_lower/src/concurrency/spawn.rs",
     "crates/3-codegen/axle_codegen_lower/src/loops/range/compare.rs",
     "crates/3-codegen/axle_codegen_lower/src/expr/args.rs",

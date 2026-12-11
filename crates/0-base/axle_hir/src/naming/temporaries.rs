@@ -6,7 +6,7 @@
 //! that recognises it cannot drift. A `$` in a produced name cannot appear in a
 //! source identifier.
 
-use crate::LocalId;
+use crate::{LocalId, ParamId};
 
 use super::member_keys::is_internal;
 
@@ -97,6 +97,12 @@ pub const ASYNC_STATE_FIELD_INDEX: u32 = 0;
 /// The rewritten resume function's sole parameter (the frame
 /// pointer).
 pub const ASYNC_FRAME_PARAM_NAME: &str = "__frame";
+
+/// The id of [`ASYNC_FRAME_PARAM_NAME`]. The rewrite replaces every original
+/// parameter reference with a frame field before any `Param` node of this id
+/// is minted, so it can never collide with a source parameter; the lowering
+/// that reads the frame back names it through this constant.
+pub const ASYNC_FRAME_PARAM_ID: ParamId = ParamId::new(0);
 
 /// Pending-handle slot appended to a frame per await site.
 pub fn async_pend_field_name(index: u32) -> String {

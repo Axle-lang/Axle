@@ -8,10 +8,11 @@
 //!
 //! Two flows:
 //!
-//! * [`Compiler::link_with_stdlib`] — a test-only helper compiling a user
-//!   `HirProgram` to a fresh module and folding the embedded stdlib bitcode
-//!   into it. The production path is [`Compiler::with_extra_bitcode`] inside
-//!   [`prepare_user_module`](Compiler::prepare_user_module), not this.
+//! * [`Compiler::link_with_stdlib`] — compile a user `HirProgram` to a fresh
+//!   module and fold a stdlib bitcode blob into it, returning the merged
+//!   bitcode. It is the entry the stdlib crate and the tests drive; the compile
+//!   path folds through [`Compiler::with_extra_bitcode`] inside
+//!   [`prepare_user_module`](Compiler::prepare_user_module) instead.
 //! * [`Compiler::merge_bitcodes`] — N built blobs linked into one
 //!   accumulator, used by the stdlib build to merge per-module `.bc`
 //!   artefacts into `stdlib.bc`.

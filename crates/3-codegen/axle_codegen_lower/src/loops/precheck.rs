@@ -28,11 +28,11 @@ use axle_codegen_llvm_kernel::regions::{CondGuard, CondGuardLabels, GuardedEdge}
 use axle_codegen_llvm_kernel::types::IntRepr;
 use axle_codegen_llvm_kernel::widths::SignFill;
 
-use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
 use crate::mem;
 use crate::mem::IndexGuard;
+use crate::ProgramCodegen;
 
 /// Emits each stamped precheck in the preheader. Each guard leaves the builder on
 /// its continuation block, so the last one is where the caller branches into the

@@ -10,6 +10,7 @@
 //! * [`field_gep`] — the per-block-CSE struct-field GEP shared by field reads
 //!   and lvalue writes.
 
+mod bounds_trap;
 mod field_gep;
 mod gep;
 mod length;
@@ -17,9 +18,10 @@ mod plan;
 mod read;
 mod receiver;
 
+pub(crate) use bounds_trap::{emit_bounds_trap, IndexGuard};
 pub(crate) use field_gep::cached_struct_field_gep;
 pub(crate) use gep::{compute_index_gep, IndexAccess};
-pub(crate) use length::{array_len, emit_bounds_trap, stamped_array_len, IndexGuard};
+pub(crate) use length::{array_len, stamped_array_len};
 pub(crate) use plan::GepPlan;
 pub(crate) use read::index;
 pub(crate) use receiver::{place_base_ptr, receiver_base_ptr};

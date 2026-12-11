@@ -194,4 +194,4 @@ v >>= 1;                           // compound, same rule and same lshr
 
 | item | state | where it would plug in |
 |---|---|---|
-| Unary `-v` on a `Vec` | not wired: sema's negation check takes only a numeric operand (`is_numeric`, which a `Vec` fails), and `ops::lower_neg` has no vector branch | a `Vec` arm in the unary check under `hir_builder/expr/coerce/unary.rs`, and a vector branch in `lower_neg` (`axle_codegen_lower/src/ops/mod.rs`), carrying the float fast-math stamp `arith_vector` uses |
+| Unary `-v` on a `Vec` | not wired: sema's negation check takes only a numeric operand (`is_numeric`, which a `Vec` fails), and `ops::unary::lower_neg` has no vector branch | a `Vec` arm in the unary check under `hir_builder/expr/coerce/unary.rs`, and a vector branch in `lower_neg` (`axle_codegen_lower/src/ops/unary.rs`), carrying the float fast-math stamp `arith_vector` uses |

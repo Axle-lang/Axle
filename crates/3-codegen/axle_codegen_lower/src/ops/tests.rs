@@ -2953,7 +2953,7 @@ fn test_magic_div_remainder_adds_one_multiply_over_the_quotient() {
 }
 
 // ---------------------------------------------------------------------------
-// Bitwise and unary lowering (`ops/mod.rs`).
+// Bitwise and unary lowering (`ops/bit.rs`, `ops/unary.rs`).
 // ---------------------------------------------------------------------------
 
 /// A bitwise op over two parameters of differing widths.

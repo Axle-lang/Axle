@@ -15,7 +15,7 @@ answer there is invalid IR. Codegen reads each fact and never re-derives it
 
 ```text
 loop_unroll          ──▶ HirLoopMeta.unroll_directive ──▶ loops::vectorize_hint_from_directive ──▶ !llvm.loop metadata
-loop_arena_scope     ──▶ HirLoopMeta.arena_per_iteration ──▶ loops::HirLoopBuilder::with_arena_scope ──▶ mark / reset at each exit
+loop_arena_scope     ──▶ HirLoopMeta.arena_per_iteration ──▶ loops::builder::HirLoopBuilder::with_arena_scope ──▶ mark / reset at each exit
 unpredictable_branch ──▶ HirProgram.unpredictable_branches ──▶ stmt::if_stmt::attach_hints ──▶ !unpredictable on the cond_br
 tail_expr            ──▶ HirFunction.tail_expr_returns ──▶ functions::emit_body::lower_body ──▶ tail ret or fall-through
 ```
@@ -25,7 +25,7 @@ tail_expr            ──▶ HirFunction.tail_expr_returns ──▶ functions
 | Stamp | Field | Writer pass | Reader (codegen) | Meaning |
 |---|---|---|---|---|
 | `loop_unroll` | `HirLoopMeta.unroll_directive: LoopUnrollDirective` | `hir_analyses::loops::loop_unroll`, refined by `hir_analyses::loops::short_trip` | `loops::vectorize_hint_from_directive` | how the loop is unrolled or vectorised |
-| `loop_arena_scope` | `HirLoopMeta.arena_per_iteration`, `HirLoopMeta.arena_finalizers_per_iteration` | `hir_analyses::memory::loop_arena_scope` | `loops::HirLoopBuilder::with_arena_scope` (`while`, `do-while`, C-style `for`); `IterationScope` in `loops/range/body.rs` (`for-of` over a range); both park the mark on `ctx::emit_state::LoopContext` | each iteration rewinds the arena at its exits |
+| `loop_arena_scope` | `HirLoopMeta.arena_per_iteration`, `HirLoopMeta.arena_finalizers_per_iteration` | `hir_analyses::memory::loop_arena_scope` | `loops::builder::HirLoopBuilder::with_arena_scope` (`while`, `do-while`, C-style `for`); `IterationScope` in `loops/range/body.rs` (`for-of` over a range); both park the mark on `ctx::emit_state::LoopContext` | each iteration rewinds the arena at its exits |
 | `unpredictable_branch` | `HirProgram.unpredictable_branches: HashSet<HirNodeId>`, keyed by the `if`'s condition node, read as `BranchPredictability` | `hir_analyses::loops::unpredictable_branch` | `stmt::if_stmt::attach_hints` | the branch's outcome follows loaded data; keep it a conditional move |
 | `tail_expr` | `HirFunction.tail_expr_returns: bool` | `hir_analyses::effects::tail_expr` | `functions::emit_body::lower_body` | the implicit tail value is routed into a real `ret` |
 

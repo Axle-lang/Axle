@@ -4,7 +4,7 @@
 
 **Why.** A loop is where a missed fact costs most: an unsigned counter read as signed, or a bounds check left inside the loop, is paid on every iteration. Each loop shape reads its facts from sema and states them once. The bulk rewrites of a loop and the metadata a loop carries are separate questions, covered in [`bulk-idioms.md`](bulk-idioms.md) and [`loop-metadata.md`](loop-metadata.md).
 
-**How.** `HirLoopBuilder` (`loops/mod.rs`) builds the blocks for `while`, `do`-`while` and C-style `for`. `loops/range/` builds the range form with a header φ. Both push their body through `loops/emit.rs::lower_iteration`, which owns the loop context and the per-iteration teardown.
+**How.** `HirLoopBuilder` (`loops/builder.rs`) builds the blocks for `while`, `do`-`while` and C-style `for`. `loops/range/` builds the range form with a header φ. Both push their body through `loops/emit.rs::lower_iteration`, which owns the loop context and the per-iteration teardown.
 
 ## Which shape, which door
 
@@ -20,7 +20,11 @@
 
 ```
 loops/
-├── mod.rs            — HirLoopBuilder's surface + the LoopShape enum
+├── mod.rs            — wiring and the re-exports the statement dispatcher reads
+├── shape.rs          — the LoopShape enum and its block labels
+├── builder.rs        — HirLoopBuilder: the shared plumbing every shape runs once
+├── lowerers.rs       — lower_while / lower_do_while / lower_for_loop / lower_for_of,
+│                       and the stamped directive → vectorise hint
 ├── emit.rs           — the phases that surface runs: which blocks exist, what the
 │                       header tests, what an iteration owes at its end, which
 │                       branch carries !llvm.loop
@@ -38,7 +42,7 @@ loops/
 └── metadata.rs       — attach !llvm.loop at latch
 ```
 
-There is no `lowering.rs` file. `HirLoopBuilder` lives in `mod.rs`.
+There is no `lowering.rs` file. `HirLoopBuilder` lives in `builder.rs`.
 
 ## The common sequence
 
@@ -191,7 +195,7 @@ is not its own.
 
 | Question | Where |
 |---|---|
-| Which blocks and which branch does a shape get? | `loops/mod.rs`, `HirLoopBuilder::build` |
+| Which blocks and which branch does a shape get? | `loops/builder.rs`, `HirLoopBuilder::build` |
 | What does an iteration owe at its end? | `loops/emit.rs`, `lower_iteration` |
 | What is the induction step's flags? | `loops/range/latch.rs` |
 | What is the header predicate? | `loops/range/compare.rs`, `RangeCompare::reading_of` |

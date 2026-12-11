@@ -30,9 +30,9 @@ use axle_codegen_llvm_kernel::ir::{Int, Pointer, Value};
 use axle_codegen_llvm_kernel::regions::{NullGuard, NullGuardLabels};
 use axle_codegen_llvm_kernel::types::IntRepr;
 
-use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
+use crate::ProgramCodegen;
 
 /// The two integer shapes of one cell: how it is stored, and how the program
 /// sees it. They differ for a flag only.

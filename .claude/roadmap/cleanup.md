@@ -5,8 +5,10 @@ it lives here for as long as it is being coded and **leaves with it**. It is not
 thematic file of the ledger, it is not a `§N.M` entry, and nothing here is cited in
 code, a test or a comment.
 
-**Scope.** Five crates: `axle_hir`, `axle_sema`, `axle_sema_kernel`,
-`axle_codegen`, `axle_codegen_llvm_kernel`. We look for three things — **architecture**,
+**Scope.** The core crates: `axle_hir`; the sema crates `axle_sema`,
+`axle_sema_lowering`, `axle_sema_passes`, `axle_sema_base` and `axle_sema_kernel`;
+the back-end crates `axle_codegen`, `axle_codegen_lower`, `axle_codegen_core` and
+`axle_codegen_llvm_kernel`. We look for three things — **architecture**,
 **code/syntax**, **responsibility** — and nothing else.
 
 **The doctrine that binds every finding** (set by the owner; it judges

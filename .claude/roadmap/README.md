@@ -19,11 +19,13 @@ Alongside, two catalogues that are not task lists:
 
 Each thematic file opens with an index table (id, title, severity or cost, area) and groups its entries by category; each entry carries the lines **Where** (verified paths), **Docs** (the `docs/internal` page to read first), **What blocks**, **Guard** and, depending on the file, **Repro**, **Size**, **Severity** or **Cost**, and **Depends on**. A line `> **To reconfirm:**` marks what no reading of the code has yet confirmed.
 
-A workstream in progress has its own file: [`cleanup.md`](cleanup.md) — the simplification of the five core crates (`axle_hir`, `axle_sema`, `axle_sema_kernel`, `axle_codegen`, `axle_codegen_llvm_kernel`), with the findings, their batch and their proof.
+A workstream in progress has its own file: [`cleanup.md`](cleanup.md) — the simplification of the core crates (`axle_hir`, the sema crates `axle_sema`, `axle_sema_lowering`, `axle_sema_passes`, `axle_sema_base` and `axle_sema_kernel`, and the back-end crates `axle_codegen`, `axle_codegen_lower`, `axle_codegen_core` and `axle_codegen_llvm_kernel`), with the findings, their batch and their proof.
 
 The WebAssembly workstream has its own: [`wasm.md`](wasm.md) — what is needed for a wasm target to exist (pointers, back-end, runtime, limited mode), with what is verified and what is not. Its umbrella entry is `§334`.
 
 The runtime conversion to Axle has its own: [`runtime-conversion.md`](runtime-conversion.md) — a file-by-file inventory of what could be written in Axle, what each batch requires of the language, and what must stay in Rust.
+
+Object sharing has its own: [`object-sharing.md`](object-sharing.md) — a design for counting a class held by more than one owning place, so `self.b[0] = self.a[0]` copies the reference and is safe by construction. It closes `§370`.
 
 A workstream spec lives here for as long as it is being coded, and **leaves with it**. What survives of it is what remains open, folded into the thematic file that concerns it — a resolved fact does not stay in the ledger, otherwise the only way to know what remains is to reread everything.
 
@@ -658,6 +660,7 @@ The table below says where each id lives today. It is the only place to update w
 | `§1093` | Release artifacts carry unsigned checksums, no provenance, and a missing GPG key only warns | [`tooling.md`](tooling.md) |
 | `§1095` | Build tools and base images are downloaded without an integrity check | [`tooling.md`](tooling.md) |
 | `§1105` | The fact layer's tests lower sources through a second harness with a narrower prelude | [`tooling.md`](tooling.md) |
+| `§1106` | Findings of the `main..dev` review that are not yet closed | [`refactor.md`](refactor.md) |
 
 ## How to add an entry
 

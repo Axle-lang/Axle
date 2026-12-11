@@ -3,9 +3,9 @@
 
 use std::fmt::Display;
 
-/// `Failed to run LLVM linker: <err>` — `Command::spawn` IO error.
+/// `Failed to run the linker: <err>` — `Command::spawn` IO error.
 pub fn linker_spawn_failed(err: impl Display) -> String {
-    format!("Failed to run LLVM linker: {}", err)
+    format!("Failed to run the linker: {}", err)
 }
 
 /// `Linker failed (exit <code>): <stderr>` — non-zero exit from the
@@ -105,7 +105,7 @@ mod tests {
     fn test_linker_spawn_failed_embeds_err() {
         assert_eq!(
             linker_spawn_failed("ENOENT"),
-            "Failed to run LLVM linker: ENOENT"
+            "Failed to run the linker: ENOENT"
         );
     }
 

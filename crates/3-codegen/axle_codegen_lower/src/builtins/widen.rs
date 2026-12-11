@@ -10,8 +10,8 @@ use axle_common::IntBits;
 use axle_codegen_llvm_kernel::compare::Signedness;
 use axle_codegen_llvm_kernel::ir::{Int, Value};
 
-use super::ProgramCodegen;
 use crate::error::CodegenError;
+use crate::ProgramCodegen;
 
 /// An extension to `target` bits: `sext` for a signed source and `zext` for an
 /// unsigned one, since a `sext` would invent a sign bit an unsigned value lacks.

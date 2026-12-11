@@ -226,7 +226,7 @@ is the one in the table above.
 | The proof type | `crates/3-codegen/axle_codegen_llvm_kernel/src/builder/guards/bounds.rs`, `IndexProof` |
 | Receiver base | `mem/index/receiver.rs`, `receiver_base_ptr` / `place_base_ptr`; the form in `read/place.rs`, `receiver_form` |
 | Header accessors | `mem/object_header.rs` |
-| Guard and trap | `mem/index/length.rs`, `emit_bounds_trap` |
+| Guard and trap | `mem/index/bounds_trap.rs`, `emit_bounds_trap` |
 
 ## See also
 

@@ -24,9 +24,9 @@ use axle_codegen_llvm_kernel::ir::{Context, Int, Value};
 use axle_codegen_llvm_kernel::module;
 use axle_codegen_llvm_kernel::types::IntRepr;
 
-use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
+use crate::ProgramCodegen;
 
 /// `abs(x)` → `@llvm.abs.iN` with `is_int_min_poison = false`: the peephole
 /// that synthesises this builtin fires only for `srem` by a positive literal,

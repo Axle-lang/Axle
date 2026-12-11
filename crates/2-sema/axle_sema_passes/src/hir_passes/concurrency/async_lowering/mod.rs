@@ -39,12 +39,12 @@ use std::collections::{HashMap, HashSet};
 use std::mem;
 
 use axle_diagnostics::{Span, SyntheticReason};
-use axle_hir::naming::ASYNC_FRAME_PARAM_NAME;
+use axle_hir::naming::{ASYNC_FRAME_PARAM_ID, ASYNC_FRAME_PARAM_NAME};
 use axle_hir::visitor::{walk_hir_block_mut, walk_hir_expr_mut, HirVisitMut};
 use axle_hir::{
     AsyncDropKind, AsyncFrameArrayDrop, AsyncFrameDrop, FunctionId, HirBlock, HirCallTarget,
     HirCoroCreate, HirExpr, HirExprKind, HirFunction, HirParameter, HirProgram, HirStmt, HirType,
-    HirTypeDef, MethodId, NodeIdAllocator, ParamId, Stamped, TypeId,
+    HirTypeDef, MethodId, NodeIdAllocator, Stamped, TypeId,
 };
 use axle_hir_facts::cfg::unwind;
 
@@ -55,12 +55,6 @@ use departure_hoist::Departures;
 use flag_classes::{CopyComponents, FlagClasses};
 use frame_release::{FieldRelease, FrameSlots};
 use release_nulling::ThrownFields;
-
-/// The rewritten resume function's sole parameter — the frame pointer.
-///
-/// Original parameter references are all rewritten to frame fields before any
-/// `Param(FRAME_PARAM)` node is minted, so the id can never collide.
-const FRAME_PARAM: ParamId = ParamId::new(0);
 
 /// Run the transform over the whole program.
 ///
@@ -196,7 +190,7 @@ fn lower_one(
     let f = &mut program.functions[idx];
     f.body = machine;
     f.params = vec![HirParameter {
-        id: FRAME_PARAM,
+        id: ASYNC_FRAME_PARAM_ID,
         name: ASYNC_FRAME_PARAM_NAME.to_string(),
         ty: HirType::HeapOwned(Box::new(HirType::User(layout.type_id))),
         span: synth(span),
@@ -381,7 +375,7 @@ mod tests {
     use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
     use axle_hir::{
         visitor, ArithOp, HirAwait, HirBlock, HirCallExpr, HirElse, HirFunction, HirNodeId,
-        HirStmt, HirStmtKind, HirVariableDecl, LocalId, ScalarSignedness,
+        HirStmt, HirStmtKind, HirVariableDecl, LocalId, ParamId, ScalarSignedness,
     };
 
     use super::*;
@@ -510,7 +504,7 @@ mod tests {
         fn visit_expr(&mut self, e: &HirExpr) {
             match &e.kind {
                 HirExprKind::Local(_) => self.locals += 1,
-                HirExprKind::Param(id) if *id != FRAME_PARAM => self.foreign_params += 1,
+                HirExprKind::Param(id) if *id != ASYNC_FRAME_PARAM_ID => self.foreign_params += 1,
                 HirExprKind::Await(_) => self.awaits += 1,
                 HirExprKind::CoroCreate(_) => self.coro_creates += 1,
                 _ => {}

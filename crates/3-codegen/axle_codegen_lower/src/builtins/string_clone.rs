@@ -72,11 +72,11 @@ use axle_codegen_llvm_kernel::regions::{FastPath, FastPathLabels};
 use axle_codegen_llvm_kernel::widths::SignFill;
 use axle_codegen_llvm_kernel::{annotate, downcast};
 
-use super::ProgramCodegen;
 use crate::error::{msg, CodegenError};
 use crate::labels;
 use crate::mem::ObjectHeaders;
 use crate::optimization::metadata::branch_weights::{self, BranchProfile};
+use crate::ProgramCodegen;
 
 /// `__string_clone(s) : string` — copy `s`'s payload into a fresh owned buffer.
 ///

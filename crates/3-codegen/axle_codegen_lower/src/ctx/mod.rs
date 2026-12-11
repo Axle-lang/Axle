@@ -30,6 +30,7 @@ pub(crate) mod cleanup;
 mod cleanup_chain;
 mod emit_fn_ctx;
 mod emit_state;
+mod layout_oracle;
 pub(crate) mod llvm_helpers;
 mod local_index;
 mod module_cg;

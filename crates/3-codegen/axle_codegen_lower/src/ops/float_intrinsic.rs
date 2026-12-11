@@ -20,10 +20,10 @@ use axle_codegen_llvm_kernel::downcast;
 use axle_codegen_llvm_kernel::ir::Value;
 use axle_codegen_llvm_kernel::types::FloatBits;
 
-use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
 use crate::optimization::fast_math;
+use crate::ProgramCodegen;
 
 /// The `llvm.<stem>.f<width>` intrinsic a stamped [`IntrinsicLowering`] stands
 /// for: its stem and the float width it computes in.

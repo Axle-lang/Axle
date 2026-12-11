@@ -127,7 +127,7 @@ pub fn abi_fn_type<'ctx>(types: Types<'ctx>, params: &[AbiParam], ret: AbiReturn
 /// what keeps the back end from building an LLVM type to say the same thing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ShapedReturn {
-    /// A pointer the callee produced — a fresh `AxleString`, a buffer.
+    /// A pointer the callee produced — a fresh string object, a buffer.
     Handle,
     /// Two machine words in a register pair.
     WordPair,

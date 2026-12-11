@@ -1992,7 +1992,7 @@ characters. Probable cause: by default, LSP positions are in
 
 **Finding (verified)**: the UTF-16 column ↔ byte conversion exists (`crates/0-base/axle_diagnostics/src/source.rs`, `column_utf16_to_bytes` / `span_to_lsp_range`); the shift of semantic tokens has not been reproduced, **to reconfirm**.
 
-**Where**: `crates/6-tools/axle_lsp/src/conversions.rs`, `crates/0-base/axle_diagnostics/src/source.rs`.
+**Where**: `crates/6-tools/axle_lsp/src/session/conversions.rs`, `crates/0-base/axle_diagnostics/src/source.rs`.
 **Docs**: `docs/internal/lsp/`; `.claude/roadmap/lsp-roadmap.md`.
 **Size**: S.
 **First step**: reproduce the shift on a line with `é` before any change.
@@ -2010,8 +2010,8 @@ lookups and sub-300-ms re-analysis on files > 1 kLOC. The
 remaining ancillary items are listed in
 [`lsp-roadmap.md`](lsp-roadmap.md).
 
-**Where**: `crates/6-tools/axle_lsp/src/analysis.rs` (`analyze_once`, which reruns
-the pipeline from start to finish), `crates/6-tools/axle_lsp/src/dispatch.rs` (the
+**Where**: `crates/6-tools/axle_lsp/src/session/analysis.rs` (`analyze_once`, which reruns
+the pipeline from start to finish), `crates/6-tools/axle_lsp/src/server/dispatch.rs` (the
 document store that receives each `didChange`).
 **Docs**: `docs/internal/lsp/README.md` (§ "Limits / Uncabled").
 **Guard**: to write — a re-analysis test that counts the passes rerun after
@@ -2621,7 +2621,7 @@ from a Windows runner, and an
 
 ### §75. The warnings family is not declared, and nothing emits it 🟢
 
-**Where**: `crates/6-tools/axle_lsp/src/lints.rs` (only emission of an unused warning,
+**Where**: `crates/6-tools/axle_lsp/src/diagnostics/lints.rs` (only emission of an unused warning,
 `axle.unused` / `axle.unused-mut`, editor side);
 `crates/2-sema/axle_sema_lowering/src/hir_builder/stmt/block.rs` (E0021 `unreachable_code`).
 **Docs**: `docs/internal/lsp/lints.md`.

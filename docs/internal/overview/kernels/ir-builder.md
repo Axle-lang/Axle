@@ -608,7 +608,7 @@ policy and stays in `axle_codegen`. Every refusal here resolves to fewer flags:
 a missing flag costs a fold, while a flag the program has not earned lets LLVM
 assume away a NaN and change what the program computes.
 
-## `builder::blocks::ops` — `SyncScope`
+## `builder::mem::atomics` — `SyncScope`
 
 A fence's scope is a two-variant type, not the `bool` LLVM's C API takes: the
 two differ by whether other threads observe the ordering at all, which is the

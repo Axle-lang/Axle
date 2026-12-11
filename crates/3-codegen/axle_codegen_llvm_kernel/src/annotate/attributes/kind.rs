@@ -4,13 +4,11 @@
 //! **Why a closed enum, not a `&str` name + kind-id lookup.** Inkwell resolves
 //! an enum attribute through `Attribute::get_named_enum_kind_id`, which returns
 //! id `0` for a spelling the linked LLVM build does not know — a typo, or an
-//! attribute renamed across LLVM versions. Driving that lookup off a free
-//! `&str` meant an unknown spelling produced a `create_enum_attribute(0, …)`
-//! that silently attached nothing in release (the guarding `debug_assert!`
-//! fired only in debug), stripping the optimisation hint with no diagnostic.
-//! [`AttrKind`] closes the set to spellings LLVM 21 is guaranteed to expose, so
-//! every kind id resolves non-zero and there is no silent-no-op branch to hide
-//! behind.
+//! attribute renamed across LLVM versions. A free `&str` would then produce a
+//! `create_enum_attribute(0, …)` that attaches nothing in release, stripping
+//! the optimisation hint with no diagnostic. [`AttrKind`] closes the set to
+//! spellings LLVM 21 is guaranteed to expose, so every kind id resolves
+//! non-zero and there is no silent-no-op branch to hide behind.
 
 use inkwell::attributes::Attribute;
 use inkwell::context::Context;
@@ -67,8 +65,8 @@ pub enum AttrKind {
     /// `writeonly` (param) — the function never reads this pointer's pointee.
     WriteonlyParam,
     /// `captures(none)` (param) — no copy of the pointer outlives the call.
-    /// LLVM 21 spelling of the retired standalone `nocapture` attribute;
-    /// the empty capture set is its integer payload `0`.
+    /// LLVM 21 spells it this way (there is no standalone `nocapture`); the
+    /// empty capture set is its integer payload `0`.
     CapturesNone,
     /// `uwtable` — the function carries an unwind table, so a stack walk can
     /// step through its frame: what a crash dump needs to name the calls that

@@ -16,10 +16,10 @@ use axle_codegen_llvm_kernel::downcast;
 use axle_codegen_llvm_kernel::ir::Value;
 use axle_codegen_llvm_kernel::widths::SignFill;
 
-use super::ProgramCodegen;
 use crate::error::{msg, CodegenError};
 use crate::labels;
 use crate::mem::ObjectHeaders;
+use crate::ProgramCodegen;
 
 /// `string_byte_at(s, i) : i32` — the unsigned byte at `s.ptr + i`. The caller
 /// owns the bounds: the builtin is the unchecked form.

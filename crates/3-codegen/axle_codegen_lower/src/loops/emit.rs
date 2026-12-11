@@ -16,7 +16,7 @@ use axle_hir::{HirBlock, HirExpr, HirTripCount};
 use axle_codegen_llvm_kernel::ir::{Block, Instruction};
 use axle_codegen_llvm_kernel::regions::{LoopSkeleton, LoopSkeletonLabels};
 
-use super::{labels_for, LoopShape};
+use super::LoopShape;
 use crate::dispatch_stmt::lower_block;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
@@ -58,7 +58,7 @@ impl<'ctx> LoopBlocks<'ctx> {
         shape: LoopShape,
         update_step: UpdateStep,
     ) -> Result<Self, CodegenError> {
-        let (header, body, exit) = labels_for(shape);
+        let (header, body, exit) = shape.block_labels();
         let has_update = matches!(shape, LoopShape::For) && update_step == UpdateStep::Present;
         let skeleton = LoopSkeleton::open(
             &cg.ir(),

@@ -24,13 +24,11 @@ pub fn reinterpret_type_mismatch(got: Repr<'_>, expected: Repr<'_>) -> String {
 
 /// `parent as Child` needs a runtime type check — reading child
 /// fields through a parent pointer would land at offsets that
-/// don't exist in the parent layout. Refused until RTTI
-/// lowering (tag slot + typeinfo globals + throw
-/// ClassCastException) lands as a separate feature.
+/// don't exist in the parent layout. A checked downcast (tag slot, typeinfo
+/// globals, a thrown `ClassCastException`) is not lowered, so it is refused.
 pub const DOWNCAST_NEEDS_RTTI: &str = "downcast (parent -> child) requires a runtime type check; \
-     RTTI lowering (TypeId tag slot + typeinfo globals + ClassCastException throw) \
-     is not yet implemented. Use a sema-side `is`-check fallback or a tagged enum \
-     until the RTTI feature lands.";
+     a checked downcast (TypeId tag slot + typeinfo globals + ClassCastException throw) \
+     is not supported. Use an `is` check or a tagged enum instead.";
 
 /// Callee returned `void` while the HIR result type was non-Unit.
 pub fn callee_void_but_non_unit(result_ty: impl Debug) -> String {

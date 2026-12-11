@@ -802,7 +802,7 @@ alignment of the element).
 **Where**: the writing would be an `AllocGuarantee` stamp on the `hir_analyses` side, read by `lane_align`.
 **What blocks**: no stamp carries what the allocator promises per tier.
 **Bench / repro**: a `load <16 x i32>` on an `i32[]`, which comes out at `align 4`.
-**Guard**: to write — `tests/integration/vector_access_align_ir.rs` extended to the tier case, red without the stamp.
+**Guard**: to write — `crates/6-tools/axle_cli/tests/integration/vector_access_align_ir.rs` extended to the tier case, red without the stamp.
 **Cost**: 🟡.
 **Depends on**: §6.0 of `perf.md` (the `align(n)` in return, on the kernel side).
 

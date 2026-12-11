@@ -87,7 +87,7 @@ mod tests {
         ptr: Pointer<'ctx>,
         value: Value<'ctx>,
         store: Instruction<'ctx>,
-        /// Seeds `llc_bytes`, which holds a bare value rather than a map.
+        /// Seeds `last_level_cache_bytes`, which holds a bare value rather than a map.
         size: Int<'ctx>,
         /// The GEP key's element type — a real interned type, because the
         /// field's type says it is one.
@@ -156,7 +156,7 @@ mod tests {
         state.caches.pending_local_stores.insert(0, seed.store);
         // The host cache size is function-scoped; an `Option` rather than a
         // map, and counted like every other cache.
-        *state.caches.llc_bytes = Some(seed.size);
+        *state.caches.last_level_cache_bytes = Some(seed.size);
     }
 
     /// Every cache holds an entry before the rotation, and only the
@@ -188,7 +188,7 @@ mod tests {
              the function-scoped ones — their entries are the entry block's"
         );
         assert!(
-            state.caches.llc_bytes.is_some(),
+            state.caches.last_level_cache_bytes.is_some(),
             "the function-scoped host cache size is the one that must survive"
         );
     }

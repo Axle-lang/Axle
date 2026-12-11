@@ -10,12 +10,11 @@
 //! body did not choose.
 
 use axle_diagnostics::Span;
+use axle_hir::naming::ASYNC_FRAME_PARAM_ID;
 use axle_hir::{
     AccessBytes, ArrayRelease, AsyncDropKind, AsyncFrameArrayDrop, AsyncFrameDrop, HirAssignExpr,
     HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind, HirType, NodeBuilder, ParamId, TypeId,
 };
-
-use super::FRAME_PARAM;
 
 /// The coroutine frame a rewritten body reads and writes: the type its fields
 /// belong to, and the sole parameter every field access is rooted at.
@@ -132,7 +131,7 @@ impl FrameSlots {
     /// The frame of type `ty`, as the rewritten body names it.
     pub(super) fn of(ty: TypeId) -> Self {
         Self {
-            param: FRAME_PARAM,
+            param: ASYNC_FRAME_PARAM_ID,
             ty,
         }
     }

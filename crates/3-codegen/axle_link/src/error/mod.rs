@@ -10,7 +10,7 @@ pub(crate) mod msg;
 #[derive(Debug, Clone, thiserror::Error)]
 pub enum LinkError {
     /// The linker could not be run, or refused the link line.
-    #[error("Emit error: {message}")]
+    #[error("Link error: {message}")]
     Failed { message: String },
 
     /// One of the Axle staticlibs a binary links (`lib_lookup`'s `ARCHIVES`)

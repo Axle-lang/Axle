@@ -23,8 +23,9 @@ pub enum Signedness {
 
 impl Signedness {
     /// The reading a boolean signed-flag names — the one door where a `bool`
-    /// becomes one, because `IntKind::is_signed` and sema's `ScalarSignedness`
-    /// are spelled that way and the kernel cannot name the second (R-09).
+    /// becomes one, because `IntKind::is_signed` and the front end's own
+    /// signedness enum are spelled that way and the kernel cannot name the
+    /// second (R-09).
     pub fn from_signed(signed: bool) -> Self {
         if signed {
             Signedness::Signed

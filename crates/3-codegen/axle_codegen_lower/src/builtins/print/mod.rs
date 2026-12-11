@@ -10,9 +10,11 @@
 //!
 //! - [`lower`] — the per-call loop and the per-argument emission.
 //! - [`stream`] — which stream a call writes to and the line ending.
+//! - [`entries`] — the four dispatcher entries that fix those two.
 //! - [`coerce`] — the per-rendering format spec and ABI coercion.
 
 mod coerce;
+pub(super) mod entries;
 mod lower;
 mod stream;
 

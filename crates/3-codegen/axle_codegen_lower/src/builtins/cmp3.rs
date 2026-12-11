@@ -47,10 +47,10 @@ use axle_codegen_llvm_kernel::compare::{FloatCmp, IntCmp, OrderRel, Signedness};
 use axle_codegen_llvm_kernel::downcast;
 use axle_codegen_llvm_kernel::ir::{Cond, Value};
 
-use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
 use crate::types::nullable;
+use crate::ProgramCodegen;
 use crate::{aggregates, read};
 
 /// Lower `compare(a, b) : i32` to a three-way ordering in `{-1, 0, +1}`.

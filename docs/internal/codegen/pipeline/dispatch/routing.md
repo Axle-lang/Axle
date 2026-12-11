@@ -174,7 +174,7 @@ goes through the registry: `lower_builtin_call` checks the argument count
 against the registered arity (`check_arity`), and an unregistered id surfaces
 as a typed `internal_err`.
 
-`codegen_builtins` carries **24 rows**, one per wired builtin, and its `; N`
+`codegen_builtins` (`builtins/table.rs`) carries **24 rows**, one per wired builtin, and its `; N`
 length is compiler-checked — a new row that forgets to bump it reddens here.
 A row whose reserved name, or whose id's arity, is absent from the `BUILTINS`
 table is name/spec drift: dispatcher construction refuses it with a typed
@@ -188,7 +188,7 @@ sema reads for name / arity / return type.
 Four rows are the bare prelude vocabulary — `print`, `println`, `eprint`,
 `eprintln`. All four funnel into one variadic lowering, `print::lower_print`
 in `builtins/print/lower.rs`, which takes a `LineEnding` and a `PrintStream`. The four
-dispatcher entries in `builtins/mod.rs` are thin free fns that fix those two
+dispatcher entries in `builtins/print/entries.rs` are thin free fns that fix those two
 values, so the dispatcher's `fn(&mut C, &[A])` shape is satisfied without a
 runtime branch on the stream.
 

@@ -57,11 +57,11 @@ use axle_codegen_llvm_kernel::ir::{Addr, Int, Value};
 use axle_codegen_llvm_kernel::{downcast, module};
 
 use super::widen::Widening;
-use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::labels::{self, LL_HASH_SEED_HI, LL_HASH_SEED_LO};
 use crate::optimization::invariant_md;
 use crate::types::nullable;
+use crate::ProgramCodegen;
 use crate::{aggregates, read};
 
 pub(super) fn lower_hash_key<'ctx, 'hir>(

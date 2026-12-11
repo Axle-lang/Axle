@@ -61,8 +61,8 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
 
     /// Stack-allocate a `ty` slot named `name` **at the current insertion
     /// point** — the raw primitive. Crate-private on purpose: an alloca in a
-    /// loop body re-allocates a fresh slot per iteration (stack overflow after
-    /// ~60k iterations), so the only reachable path for consumers is
+    /// loop body re-allocates a fresh slot per iteration and exhausts the stack,
+    /// so the only reachable path for consumers is
     /// [`Self::alloca_in_entry`], which forces entry-block placement. This
     /// exists solely as its building block.
     ///

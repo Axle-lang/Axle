@@ -1,5 +1,8 @@
 //! Unit tests of the `linker` module.
 
+use super::driver::{
+    create_lld_alias, find_on_path, LD_LLD_CANDIDATES, LD_LLD_UNVERSIONED, UNIX_DRIVERS,
+};
 use super::*;
 
 #[test]
@@ -30,6 +33,7 @@ fn find_on_path_returns_none_for_absent_candidate() {
 }
 
 use std::collections::HashSet;
+use std::env;
 use std::process;
 
 use crate::system_libs::SystemLibSource;

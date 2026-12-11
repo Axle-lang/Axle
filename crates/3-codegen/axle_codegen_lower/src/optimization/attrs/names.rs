@@ -3,8 +3,8 @@
 //! The zero-payload enum attributes (`nounwind`, `nonnull`, `readonly`,
 //! …) are spelled by the kernel's [`annotate::AttrKind`], and
 //! the integer-valued ones (`allocsize`, `memory`, `dereferenceable`,
-//! `align`) by its dedicated apply functions — none of those spellings
-//! live here anymore.
+//! `align`) by its dedicated apply functions, so none of those spellings
+//! live here.
 //!
 //! What remains is the one *string* key/value attribute LLVM exposes as a
 //! free-form slot: the allocator `alloc-family` tag. Its key is an

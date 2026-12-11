@@ -5,9 +5,8 @@
 //! on the wrapped `cg.state` (locals, params, cleanup_stack,
 //! loop_stack, current_self) is reset implicitly by
 //! [`EmitFnCtx::drop`] when the guard goes out of scope at
-//! function-body exit — no more explicit
-//! `cg.reset_per_function_state()` book-keeping at every emit_body
-//! site, no more risk of forgetting it on an early return.
+//! function-body exit, so no emit_body site resets it by hand and an early
+//! return cannot skip the reset.
 //!
 //! `Deref` / `DerefMut` to `ProgramCodegen` keep every existing
 //! helper signature (`fn foo(cg: &mut ProgramCodegen)` etc.)

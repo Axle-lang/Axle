@@ -50,7 +50,7 @@ pub(crate) fn assign<'ctx, 'hir>(
                 index: *index,
                 origin: *origin,
             };
-            return super::assign_into_inlined_field(cg, receiver, field, value);
+            return super::inlined_field::assign_into_inlined_field(cg, receiver, field, value);
         }
     }
     let addr = lvalue_ptr(cg, target)?;

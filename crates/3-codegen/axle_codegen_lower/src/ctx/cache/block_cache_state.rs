@@ -66,7 +66,7 @@ pub(crate) struct BlockCaches<'ctx> {
     /// another block invalidates them.
     pub(crate) load_cache_block: Option<Block<'ctx>>,
     /// Host cache size, emitted once in the entry block — `mem::prefetch`.
-    pub(crate) llc_bytes: FnScoped<Option<Int<'ctx>>>,
+    pub(crate) last_level_cache_bytes: FnScoped<Option<Int<'ctx>>>,
     /// Per-basic-block GEP CSE cache.
     pub(crate) gep_cache: BlockScoped<HashMap<GepCacheKey, Pointer<'ctx>>>,
     /// Per-basic-block GEP store-forwarding cache, keyed by the GEP pointer's
@@ -109,7 +109,7 @@ impl<'ctx> Default for BlockCaches<'ctx> {
             local_load_cache: BlockScoped(HashMap::with_capacity(CACHE_PRESIZE_BUCKETS)),
             heap_ptr_cache: BlockScoped(HashMap::with_capacity(CACHE_PRESIZE_BUCKETS)),
             load_cache_block: None,
-            llc_bytes: FnScoped(None),
+            last_level_cache_bytes: FnScoped(None),
             gep_cache: BlockScoped(HashMap::with_capacity(CACHE_PRESIZE_BUCKETS)),
             gep_value_cache: BlockScoped(HashMap::with_capacity(CACHE_PRESIZE_BUCKETS)),
             field_load_cache: BlockScoped(HashMap::with_capacity(CACHE_PRESIZE_BUCKETS)),
@@ -149,7 +149,7 @@ impl<'ctx> BlockCaches<'ctx> {
             .add(&mut self.arith_cache)
             .add(&mut self.cast_cache)
             .add(&mut self.pending_local_stores)
-            .add(&mut self.llc_bytes);
+            .add(&mut self.last_level_cache_bytes);
         set
     }
 }

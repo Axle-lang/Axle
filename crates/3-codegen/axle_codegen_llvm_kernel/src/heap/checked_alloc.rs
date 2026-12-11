@@ -4,8 +4,8 @@
 //! An allocator answers null when the machine refuses, and every caller writes
 //! through the pointer straight away — a header at `ptr - 8`, a fill loop, a
 //! constructor. A check the caller has to remember is a check the next caller
-//! forgets: the previous shape guarded one of the two heap-array emitters while
-//! the other stored through the pointer with nothing between.
+//! forgets: with two heap-array emitters, one guarded and the other storing
+//! through the pointer with nothing between, the unguarded one is the bug.
 //!
 //! So there is no unchecked pointer to obtain. [`emit_checked_alloc`] is the
 //! only way to allocate, and it returns the pointer *after* branching on null.

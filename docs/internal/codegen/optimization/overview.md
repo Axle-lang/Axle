@@ -37,7 +37,7 @@ optimization/
 │   ├── call_conv.rs         # fastcc where sema's call_convention is Fast, on internal bodies (decl + call site)
 │   ├── return_attrs.rs      # return-slot nonnull / noundef / noalias
 │   ├── pointee.rs           # the dereferenceable(n) / align(n) both positions read
-│   ├── runtime_attrs/       # per-symbol attr bundles: catalogue.rs (the table) + plan.rs (projection + doors) + mod.rs (entry) + hoist_tests.rs
+│   ├── runtime_attrs/       # per-symbol attr bundles: catalogue.rs (the table) + plan.rs (projection + doors) + mod.rs (entry) + plan_tests.rs + hoist_tests.rs
 │   ├── memory_effect.rs     # sema's MemoryEffect projected onto LLVM's typed memory(...) attribute
 │   ├── names.rs             # the free-form string attribute key alloc-family (allockind is the LLVM kernel's AllocFnKind)
 │   └── param_attrs/

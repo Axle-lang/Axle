@@ -135,18 +135,8 @@ of the `axle_cli --test integration` corpus remain green, because the rewrite mu
 
 #### 10.7 Naming + visibility opportunistic cleanups
 
-Two low-priority remainders, to pick up opportunistically:
+One low-priority remainder, to pick up opportunistically:
 
-- **Three free `pub fn`s of `hir_builder`** — `build_hir_with_opts`,
-  `build_hir_recovering_with_opts`, `build_workspace_with_opts`, defined in
-  `crates/2-sema/axle_sema_lowering/src/hir_builder/api.rs` (l.296, 351, 375) and
-  re-exported by `hir_builder/mod.rs:51` (`pub use api::{...}`). They receive
-  only the wrappers of `crates/2-sema/axle_sema/src/lib.rs` (l.54, 67, 78).
-  `hir_builder` is already `pub(crate)` (`lib.rs:20`): moving to `pub(crate)` is
-  cosmetic. The `AnalyzeOptions` builder remains `pub` (consumed by the CLI, the LSP,
-  `axle_stdlib/build.rs`).
-  **Proof**: `cargo test --workspace`; an audit of the callers before lowering the visibility.
-  **Size**: S. **Depends on**: none.
 - **Documentation of the cross-crate `pub const`** — `crates/0-base/axle_common/src/abi/fn_name.rs`
   carries most of its `pub const` without `///` (a trailing `//` instead).
   A line-by-line sweep is needed to measure the gap. Priority S3, separate workstream.
@@ -2962,14 +2952,14 @@ MISSING FACT: none in the analysis; the missing part is the guard, which is a sa
 
 ### §897 — The enum discriminant is not cross-checked against the payload variant in codegen, and the union alignment coupling is implicit 🟢
 
-Codegen reads two fields of one pattern: `discriminant` (compared with the tag, `crates/3-codegen/axle_codegen_lower/src/expr/match_enum.rs`) and `variant_index` (selector of the payload struct, `variant_payload_struct`). Nothing ties them to the same variant. The pattern lowering sets both together (`crates/2-sema/axle_sema_lowering/src/hir_builder/pattern_lower.rs`), so the risk is low, but a divergent stamp would compare the tag against one variant and destructure the payload of another. Separately, the re-interpreted payload load (`bind_enum_payload`) is safe only because the union storage is aligned to the maximum of the variant alignments (`crates/3-codegen/axle_codegen_lower/src/decl_types.rs`, `union_storage`); that coupling is written nowhere.
+Codegen reads two fields of one pattern: `discriminant` (compared with the tag, `crates/3-codegen/axle_codegen_lower/src/expr/match_enum.rs`) and `variant_index` (selector of the payload struct, `variant_payload_struct`). Nothing ties them to the same variant. The pattern lowering sets both together (`crates/2-sema/axle_sema_lowering/src/hir_builder/expr/ctrl/match_expr/pattern_lower.rs`), so the risk is low, but a divergent stamp would compare the tag against one variant and destructure the payload of another. Separately, the re-interpreted payload load (`bind_enum_payload`) is safe only because the union storage is aligned to the maximum of the variant alignments (`crates/3-codegen/axle_codegen_lower/src/types/decl_types.rs`, `union_storage`); that coupling is written nowhere.
 
 Repro: none at run time (the stamps agree today); a unit test that builds a pattern whose `discriminant` and `variant_index` designate two variants must fail, once the check exists.
 
 MISSING FACT: either the codegen derives `discriminant` from `variants[variant_index]` (one source), or a debug assertion ties the two; and a comment at `bind_enum_payload` states the alignment invariant of the union storage.
 
 **Guard**: a unit test in `match_enum` that a mismatched `discriminant`/`variant_index` pair is rejected by the assertion; an IR test that the union alignment equals the maximum of the variant alignments.
-**Where**: `crates/3-codegen/axle_codegen_lower/src/expr/match_enum.rs` (`bind_enum_payload`, the discriminant compare), `crates/3-codegen/axle_codegen_lower/src/decl_types.rs` (`union_storage`).
+**Where**: `crates/3-codegen/axle_codegen_lower/src/expr/match_enum.rs` (`bind_enum_payload`, the discriminant compare), `crates/3-codegen/axle_codegen_lower/src/types/decl_types.rs` (`union_storage`).
 **Size**: S
 **Source**: `.claude/audit/contract/CONTRACT_ENUM_DISCRIMINANT_LAYOUT_2026-07-13.md` (S3 F1, S4 F3; the F2 bit-pattern comment is optional and not staged).
 
@@ -3232,7 +3222,7 @@ Static reading (not run): `crates/2-sema/axle_sema_lowering/src/hir_builder/api.
 Minimal repro to write: none (a missing fact); the guard is a fingerprint test that changes one option and expects a different key.
 
 **Guard**: a test that flips one field of `AnalyzeOptions` and asserts the fingerprint changes; a test that re-parses the same source with shifted spans and asserts the fingerprint is equal.
-**Where**: `crates/2-sema/axle_sema_lowering/src/hir_builder/api.rs`, `crates/0-base/axle_hir/src/program/fact_doors.rs`, `crates/0-base/axle_hir/src/program/hir_program.rs`, `crates/0-base/axle_ast/` (derives).
+**Where**: `crates/2-sema/axle_sema/src/api.rs`, `crates/0-base/axle_hir/src/program/fact_doors.rs`, `crates/0-base/axle_hir/src/program/hir_program.rs`, `crates/0-base/axle_ast/` (derives).
 **Size**: S for `AnalyzeOptions` and the handle set; M for the `StableHash` derive (about 50 structs).
 **Source**: `.claude/audit/proposals/build-and-testing/INCREMENTAL_BUILD_18_05_2026.md` §4 B-06, B-07, B-12.
 
@@ -3470,4 +3460,23 @@ Each of these is correct today only because the one caller does the right thing 
 
 **Guard**: the one named on each line.
 **Where**: `crates/2-sema/axle_sema/src/` (the files named above).
+**Size**: M
+
+### §1106 — Findings of the `main..dev` review that are not yet closed 🟡
+
+- The `axle_internal_lint` scopes (`passes/scope.rs`) do not list `axle_hir_facts` among the sema crates, so a rule scoped to sema never reads it. Guard: a fixture placed under that crate that a sema-scoped rule must reject.
+- `error/msg/{builtin,cast,exception}.rs` of `axle_codegen_lower` render a type with `{:?}` (CONV-009). Guard: the `diag-message-inline` rule, once the three files are inside its subject.
+- CONV-001 leads read from the diff, not yet triaged into "a fact to stamp in sema" or "planning that belongs to the driver": `ops/arith.rs` `is_determined_by_operands`, `units.rs` `is_replicated`, `types/array_storage.rs`, `types/nullable.rs`, `mem/index/gep.rs`, `tbaa/tree.rs`, `loops/range/latch.rs` (the no-overflow proof). Guard: `hir-fact-call-in-codegen` over each, or the stamp.
+- `mod.rs` files holding logic rather than wiring (CONV-019): the kernel's `builder/mod.rs` (`FnBuilder` and its private fields, read by every sibling door) and `annotate/metadata/mod.rs`. Splitting moves a struct whose fields the siblings reach, so each field's visibility has to be settled first; needs a build.
+- `read/class/hierarchy.rs` `has_subclass` walks `hir.types` for an exception because `ClassFacts` (`axle_hir/src/program/facts/class_facts.rs`) exists only on `Class`: a derived fact decided in codegen. Fix: stamp the descendants of an exception in sema, `has_subclass` reads the stamp. Guard: a compile_pass sample whose exception hierarchy changes the emitted catch, seen red without the stamp.
+- `axle_codegen_core/src/scoped_cache.rs` `BlockScoped<C>(pub C)` and `FnScoped<C>(pub C)` are tuple structs read through `.0` (CONV-043) and built positionally at some twenty sites of `axle_codegen_lower/src/ctx/cache/`. Name the field and build with the literal; needs a build to catch a missed site.
+- The kernel's `machine/target.rs` holds six subjects (machine cache, host CPU, backends, relocation model, data layout); `Global`, `Function` and `Repr` have their methods spread over `symbol.rs`, `ir_module.rs`, `gep.rs`, `memory.rs`. One file per subject / per type.
+- Folders that mix sub-subjects, to split along the language taxonomy once a build can follow the path changes: `concurrency/` (launch, join, coroutine, await), `expr/` (match, cast, call), `optimization/intrinsics/` (fast-math, `@llvm.*` intrinsics, inline memcpy), `state/` against `ctx/`, `runtime/synchronized.rs` into `concurrency/`, `read/layout.rs` renamed `enum_layout.rs`, `ops/cmp.rs` + `ops/cmp/` and `axle_codegen/src/tests.rs` + `tests/` into the `mod.rs` form.
+- `stmt/cleanup.rs` `lower_close_stdlib_handle` forges a `HirCallExpr` with `CallEffect::default()` for the teardown call. Fix: carry the teardown's effect on `HirStmtKind::CloseStdlibHandle` (a stamped field, so a `CURRENT_SCHEMA_VERSION` bump with its `METADATA_VERSIONS.md` entry). Guard: an IR-lock of a scope exit closing a handle whose teardown throws.
+- `axle_codegen_lower::error::msg` is `pub` though no crate outside the lowering reads it; narrowing it needs a build to see which items become dead under `-D warnings`.
+- A class that lists a generic trait bare (`class C : Sub` over `trait Sub<T> : Source<T>`) binds no argument, so the slot naming `T` is accepted unexamined (`TraitBinding::admits` returns `true` on an unbound parameter). Guard: a compile_fail sample of the class with a wrong `pull`, once the bare clause is refused or bound.
+- A supertrait clause with the wrong number of arguments (`trait Sub<T> : Source<T, T>`) is recorded as an edge but `edge_arity` reports only class-owned edges, so it is never diagnosed and `closure_args_of` binds the wrong slots. Guard: a compile_fail sample of that trait, expecting the arity error.
+- `HirProgram::serves_trait_application` compares a trait reference with its own arguments only and does not follow the supertrait edges that `closure_args_of` follows. Guard: a compile_pass sample passing a `Relay<i32>` where a `Source<i32>` is expected.
+
+**Where**: the files named on each line.
 **Size**: M

@@ -121,7 +121,7 @@ of `axle_has_exception`, under the one label `LL_HAS_EXCEPTION_CALL`.
 The array-bounds trap is not in this table either: every guard that aborts
 through `axle_panic_oob(index, len)` — an element access, a word's span, a
 bulk copy's range, a hoisted precheck, a checked `realloc` copy — goes through
-`mem::emit_bounds_trap` (defined in `mem/index/length.rs`), which takes an
+`mem::emit_bounds_trap` (defined in `mem/index/bounds_trap.rs`), which takes an
 `IndexGuard` (an index against a length, or a fault condition the caller
 computed) and names its compare, blocks and call with
 `labels::IDX_BOUNDS_GUARD`.

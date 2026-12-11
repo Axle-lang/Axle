@@ -11,11 +11,8 @@
 //! * [`intrinsics`] — module-level / FP / lifetime intrinsics
 //!   (`fast_math`, `lifetime`, `assume`, `memcpy_inline`).
 //!
-//! `pub use` re-exposes each submodule at the short
-//! `optimization::<name>::*` path.
-//!
-//! Tail-call emission (set_tail_call) lives directly on the call
-//! site (see `expr::calls`).
+//! `pub use` re-exposes the submodules several callers reach at the short
+//! `optimization::<name>::*` path; the others are reached by their full path.
 
 pub mod attrs;
 pub mod intrinsics;
@@ -25,7 +22,6 @@ pub mod metadata;
 // `optimization::attrs::inline_hint`.
 pub use attrs::{inline_hint, param_attrs, return_attrs, runtime_attrs};
 pub use intrinsics::{fast_math, lifetime};
-// `align_md`, `distinct_md`, `noundef_md` and `range_md` are reached only via
-// the full `metadata::*` path by their single call sites, so they are not
-// re-exported at the short `optimization::*` path.
+// The other `metadata` submodules (`align_md`, `noundef_md`, `range_md`, …) have
+// one call site each and are reached by their full `metadata::*` path.
 pub use metadata::{branch_weights, dereferenceable_md, invariant_md, nonnull_md, tbaa};

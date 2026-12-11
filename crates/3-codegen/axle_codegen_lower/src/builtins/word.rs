@@ -25,11 +25,11 @@ use axle_codegen_llvm_kernel::ir::{Int, Value};
 use axle_codegen_llvm_kernel::module;
 use axle_codegen_llvm_kernel::word::{ByteSwap, WordShape, WordSpan};
 
-use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
 use crate::mem;
 use crate::mem::IndexGuard;
+use crate::ProgramCodegen;
 
 /// Why an unchecked row's span is in range.
 const UNCHECKED_SPAN: &str =

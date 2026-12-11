@@ -62,7 +62,7 @@ test that holds the fix), **Taille** (S / M / L) and **Dépendances**.
       (`hir_builder/expr/ctrl/lambda_capture.rs`, `rewrite_body_captures`),
       and the LSP has no arm for it (`EnvCapture` appears only in
       `hover/kinds.rs`).
-      - **Où** `crates/6-tools/axle_lsp/src/goto.rs`,
+      - **Où** `crates/6-tools/axle_lsp/src/navigation/goto.rs`,
         `crates/2-sema/axle_sema_lowering/src/hir_builder/expr/ctrl/lambda_capture.rs`
       - **Docs** `docs/internal/lsp/identifier-spans.md`
       - **Ce qui bloque** the `EnvCapture` index names an env field, not the
@@ -75,7 +75,7 @@ test that holds the fix), **Taille** (S / M / L) and **Dépendances**.
       A local or parameter binding is `WRITE` at its declaration, but `x = …`
       on a bare local reads as `READ`, because `HirLValue` carries no source
       span (`hir_builder/expr/access_grp/lvalue.rs`, `identifier_lvalue`).
-      - **Où** `crates/6-tools/axle_lsp/src/highlight.rs`
+      - **Où** `crates/6-tools/axle_lsp/src/navigation/highlight.rs`
       - **Docs** `docs/internal/lsp/capabilities.md` (Navigation)
       - **Ce qui bloque** the lvalue span stamp in sema.
       - **Garde** a highlight test where an assignment target is `WRITE`.
@@ -99,7 +99,7 @@ test that holds the fix), **Taille** (S / M / L) and **Dépendances**.
 - [ ] **Persistent `workspace/symbol` index.** `workspace_symbols.rs`
       substring-matches only the open project units (200-result cap). A file
       that belongs to no open project is invisible.
-      - **Où** `crates/6-tools/axle_lsp/src/workspace_symbols.rs`, project model in `crates/6-tools/axle_project`
+      - **Où** `crates/6-tools/axle_lsp/src/outline/workspace_symbols.rs`, project model in `crates/6-tools/axle_project`
       - **Docs** `docs/internal/lsp/project-model.md`, `docs/internal/lsp/capabilities.md` (Symbols)
       - **Ce qui bloque** no on-disk or in-memory index exists; it needs a
         cache-invalidation rule on file change (`didChangeWatchedFiles` already
@@ -149,14 +149,14 @@ test that holds the fix), **Taille** (S / M / L) and **Dépendances**.
       - **Taille** S.
 
 - [ ] **Allocation tier surfaced in hover and inlay hints.** The hover memory
-      block (`crates/6-tools/axle_lsp/src/memory.rs`) takes its storage label
+      block (`crates/6-tools/axle_lsp/src/session/memory.rs`) takes its storage label
       from the declared type, not from the verdict sema stamped on the
       allocation node (`HirAllocStrategy`, set by
       `hir_analyses::alloc_routing`). No `alloc_tier` module exists in the
       crate yet. The phase-1 spec (an Allocation block on `new` / `malloc` /
       array literals, and `: tier` inlay hints) is in
       [`../audit/proposals/editor-lsp/LSP_MEMORY_HOVER_prepared.md`](../audit/proposals/editor-lsp/LSP_MEMORY_HOVER_prepared.md).
-      - **Où** `crates/6-tools/axle_lsp/src/memory.rs`, `hover.rs`, `inlay_hints.rs`
+      - **Où** `crates/6-tools/axle_lsp/src/session/memory.rs`, `hover.rs`, `inlay_hints.rs`
       - **Docs** `docs/internal/lsp/hover.md`, `docs/internal/memory/tiers/overview.md`
       - **Ce qui bloque** nothing on the sema side; the transcoding module must be written.
       - **Garde** `tests/alloc_tier.rs`: a stack `new` reports the stack tier.
@@ -164,7 +164,7 @@ test that holds the fix), **Taille** (S / M / L) and **Dépendances**.
 
 - [ ] **CodeLens « allocation footprint » on a function.** `code_lens.rs`
       emits only the references and implementors lenses.
-      - **Où** `crates/6-tools/axle_lsp/src/code_lens.rs`
+      - **Où** `crates/6-tools/axle_lsp/src/outline/code_lens.rs`
       - **Docs** `docs/internal/lsp/capabilities.md` (Misc)
       - **Ce qui bloque** a per-function aggregate of the allocation verdicts;
         the aggregate must be read off stamped sites, not re-derived in the LSP.
@@ -213,7 +213,7 @@ renders `TypeParam(idx)` as `T{idx}`, and nothing offers members for it.
 - [ ] **Context-aware `type` keyword hover.** Inside `match type T { … }` the
       `type` keyword shows the generic type-alias doc entry. The keyword
       fallback (`hover_keyword.rs`) has no HIR context to tell the two apart.
-      - **Où** `crates/6-tools/axle_lsp/src/hover_keyword.rs`, `crates/6-tools/axle_lsp/src/hover.rs`
+      - **Où** `crates/6-tools/axle_lsp/src/hover/hover_keyword.rs`, `crates/6-tools/axle_lsp/src/hover.rs`
       - **Docs** `docs/internal/lsp/hover.md`
       - **Ce qui bloque** the hover path must carry the enclosing expression kind per token.
       - **Garde** a hover test on `type` inside `match type`.
@@ -223,7 +223,7 @@ renders `TypeParam(idx)` as `T{idx}`, and nothing offers members for it.
       not exist in the lexer, so they cannot join `hover_keyword.rs` (the
       `keyword_docs_keys_lex` test would fail) nor a keyword TextMate pattern
       without mis-colouring user identifiers.
-      - **Où** `crates/1-frontend/axle_lexer/`, `crates/6-tools/axle_lsp/src/hover_keyword.rs`
+      - **Où** `crates/1-frontend/axle_lexer/`, `crates/6-tools/axle_lsp/src/hover/hover_keyword.rs`
       - **Docs** `docs/internal/language.md`
       - **Ce qui bloque** the language has not settled their reserved status.
       - **Garde** `keyword_docs_keys_lex`.
@@ -234,7 +234,7 @@ renders `TypeParam(idx)` as `T{idx}`, and nothing offers members for it.
 - [ ] **Salsa incremental layer.** A file over ~1 kLOC re-runs the whole
       pipeline on every change (`analysis::analyze_once` is start-to-finish,
       no memoisation), and `didSave` re-analyses every open document in the
-      unit. Work in `crates/6-tools/axle_lsp/src/analysis.rs`, `dispatch.rs`
+      unit. Work in `crates/6-tools/axle_lsp/src/session/analysis.rs`, `dispatch.rs`
       and `document.rs`; the project model is `crates/6-tools/axle_project`.
       - **Docs** `docs/internal/lsp/project-model.md`, `docs/internal/lsp/README.md`
       - **Ce qui bloque** no salsa database and no query groups exist; the
@@ -264,7 +264,7 @@ renders `TypeParam(idx)` as `T{idx}`, and nothing offers members for it.
       `TextDocumentSyncKind::FULL`), and the rope is rebuilt from the whole text
       on each change (`document.rs`, `replace_all`). Ranged edits applied to the
       rope cut the per-keystroke copy; the payoff in analysis waits on the salsa layer.
-      - **Où** `crates/6-tools/axle_lsp/src/capabilities.rs`, `document.rs`, `server.rs`
+      - **Où** `crates/6-tools/axle_lsp/src/server/capabilities.rs`, `document.rs`, `server.rs`
       - **Docs** `docs/internal/lsp/capabilities.md` (Text synchronisation, Limits)
       - **Ce qui bloque** nothing for the rope itself; `last_good_analysis` keeps
         names across the edit, so offsets must be re-mapped for the stale HIR.
@@ -273,7 +273,7 @@ renders `TypeParam(idx)` as `T{idx}`, and nothing offers members for it.
       - **Taille** M · **Dépendances** salsa layer for the payoff.
 
 - [ ] **`$/progress` reporting** for long cold-start analyses of large projects.
-      - **Où** `crates/6-tools/axle_lsp/src/server.rs`, `dispatch.rs` (`reanalyze`)
+      - **Où** `crates/6-tools/axle_lsp/src/server/server.rs`, `dispatch.rs` (`reanalyze`)
       - **Docs** `docs/internal/lsp/README.md`
       - **Ce qui bloque** nothing; it is a server-to-client notification around
         the existing analysis call. Useful until salsa makes cold starts cheap.

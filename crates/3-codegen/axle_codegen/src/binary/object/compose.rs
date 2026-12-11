@@ -146,8 +146,8 @@ fn emit_and_link(
 ///
 /// The object files are handed to the linker **in the order returned**, ahead
 /// of the Axle archives — `LinkInputs` documents why that tail order is
-/// load-bearing, and this adds nothing to it: user objects have always come
-/// first, and several of them still do.
+/// load-bearing, and this adds nothing to it: every user object precedes the
+/// archives, however many there are.
 ///
 /// The `TempBuildDir` `Drop` still cleans the scratch dir up on any `?`
 /// short-circuit out of `write_objs` or the link step — so a worker that

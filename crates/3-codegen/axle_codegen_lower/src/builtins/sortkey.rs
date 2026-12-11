@@ -58,10 +58,10 @@ use axle_codegen_llvm_kernel::downcast;
 use axle_codegen_llvm_kernel::ir::{Int, Value};
 use axle_codegen_llvm_kernel::widths::SignFill;
 
-use super::ProgramCodegen;
 use crate::error::{msg, CodegenError};
 use crate::labels;
 use crate::runtime_call::RuntimeCall;
+use crate::ProgramCodegen;
 
 /// Position of the sign bit in an `i64` key.
 const I64_SIGN_POSITION: u64 = 63;
