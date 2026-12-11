@@ -13,7 +13,7 @@
 //! operand is the one exception, taking the receiver's type when it fits it.
 
 use axle_diagnostics::Span;
-use axle_hir::{HirExpr, HirExprKind};
+use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir_core::ops::ArithOp;
 use axle_hir_core::tables::integer_intents::{IntegerIntent, IntentOperation};
 use axle_hir_core::ty::HirType;

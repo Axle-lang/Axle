@@ -33,8 +33,10 @@
 
 use std::collections::HashSet;
 
+use axle_hir::expr::HirExpr;
+use axle_hir::program::{HirProgram, NodeIdAllocator};
+use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_block_mut, walk_hir_stmt_mut, HirVisitMut};
-use axle_hir::{HirBlock, HirExpr, HirProgram, HirStmt, HirStmtKind, NodeIdAllocator};
 use axle_hir_core::ty::{nullable, HirType};
 
 /// Insert implicit-widening casts on every return path whose value type
@@ -134,7 +136,9 @@ impl HirVisitMut for ReturnWidener<'_> {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{HirExpr, HirExprKind, HirFunction, HirIfStmt};
+    use axle_hir::expr::{HirExpr, HirExprKind};
+    use axle_hir::program::HirFunction;
+    use axle_hir::stmt::HirIfStmt;
     use axle_hir_core::ids::{HirNodeId, LambdaId};
     use axle_hir_core::ops::CastKind;
 
@@ -211,7 +215,7 @@ mod tests {
     #[test]
     fn test_run_lambda_i32_return_in_i64_lambda_widened() {
         let mut p = HirProgram::new();
-        p.lambdas.push(axle_hir::HirLambda {
+        p.lambdas.push(axle_hir::program::HirLambda {
             id: LambdaId::new(0),
             params: Vec::new(),
             return_type: HirType::I64,

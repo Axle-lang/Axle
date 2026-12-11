@@ -11,7 +11,7 @@
 //! the id they end up carrying is the one the builder mints for that payload, so
 //! nothing here chooses a node number.
 
-use axle_hir::{HirExpr, HirExprKind, HirLValue};
+use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
 use axle_hir_core::stamp::{PassId, Reason, Stamped};
 use axle_hir_core::verdict::BoundsCheckPolicy;
 

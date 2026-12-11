@@ -59,8 +59,9 @@ mod def_scan;
 
 use std::collections::{HashMap, HashSet};
 
+use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::stmt::HirBlock;
 use axle_hir::visitor::HirVisit;
-use axle_hir::{HirBlock, HirExpr, HirExprKind};
 use axle_hir_core::ids::LocalId;
 use axle_hir_core::ops::ArithOp;
 use axle_interval::{Interval, POS_INF};
@@ -116,7 +117,7 @@ pub(crate) enum NonnegPremise {
 /// unioned on top, both over `body` as it stands now.
 ///
 /// The one place the two engines meet. Both are recomputed rather than read off
-/// [`axle_hir::HirFunction::nonneg_locals`] because a consumer may run before
+/// [`axle_hir::program::HirFunction::nonneg_locals`] because a consumer may run before
 /// `index_signedness` stamps it (`strength_reduce`, a lambda body) or after a
 /// rewrite of the body, and both engines are pure functions of the body handed in.
 pub(crate) fn proven_nonneg_locals(body: &HirBlock, premise: NonnegPremise) -> HashSet<LocalId> {
@@ -380,10 +381,10 @@ impl NonnegPremise {
 mod tests {
     use axle_common::Mutability;
     use axle_diagnostics::Span;
-    use axle_hir::{
-        HirArithBinary, HirAssignExpr, HirCompoundExpr, HirIncDecExpr, HirLValue, HirStmt,
-        HirStmtKind, HirVariableDecl,
+    use axle_hir::expr::{
+        HirArithBinary, HirAssignExpr, HirCompoundExpr, HirIncDecExpr, HirLValue,
     };
+    use axle_hir::stmt::{HirStmt, HirStmtKind, HirVariableDecl};
     use axle_hir_core::ids::{HirNodeId, ParamId};
     use axle_hir_core::ops::{BitOp, CompoundOp, IncDecOp};
     use axle_hir_core::ty::{HirType, ScalarSignedness};
@@ -419,7 +420,7 @@ mod tests {
     }
 
     fn bitop(op: BitOp, lhs: HirExpr, rhs: HirExpr) -> HirExpr {
-        node(HirExprKind::BitBinary(axle_hir::HirBitBinary {
+        node(HirExprKind::BitBinary(axle_hir::expr::HirBitBinary {
             op,
             lhs: Box::new(lhs),
             rhs: Box::new(rhs),
@@ -446,7 +447,7 @@ mod tests {
         let by_len = arith(
             ArithOp::Mod,
             local(0),
-            node(HirExprKind::ArrayLen(axle_hir::HirArrayLen {
+            node(HirExprKind::ArrayLen(axle_hir::expr::HirArrayLen {
                 receiver: Box::new(local(3)),
                 len_source: HirLenSource::Header,
             })),
@@ -717,7 +718,8 @@ mod tests {
     /// false `≥ 0` that elides the lower-bound check over `i - 100 = -95`.
     #[test]
     fn test_nonneg_locals_excludes_a_local_demoted_in_the_block_tail() {
-        use axle_hir::{HirAssignExpr, HirBlock, HirStmt, HirStmtKind, HirVariableDecl};
+        use axle_hir::expr::HirAssignExpr;
+        use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirVariableDecl};
         use axle_hir_core::ids::HirNodeId;
         use axle_hir_core::ty::HirType;
 
@@ -753,7 +755,7 @@ mod tests {
     /// kernel engine.
     #[test]
     fn test_nonneg_locals_admits_a_local_that_needs_a_second_round() {
-        use axle_hir::{HirBlock, HirStmt, HirStmtKind, HirVariableDecl};
+        use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirVariableDecl};
         use axle_hir_core::ty::HirType;
         let decl = |id: u32, init: HirExpr| {
             HirStmt::new(
@@ -1140,7 +1142,7 @@ mod tests {
 
     #[test]
     fn test_nonneg_locals_admits_a_local_initialised_from_an_array_length() {
-        let length = node(HirExprKind::ArrayLen(axle_hir::HirArrayLen {
+        let length = node(HirExprKind::ArrayLen(axle_hir::expr::HirArrayLen {
             receiver: Box::new(local(3)),
             len_source: HirLenSource::Header,
         }));

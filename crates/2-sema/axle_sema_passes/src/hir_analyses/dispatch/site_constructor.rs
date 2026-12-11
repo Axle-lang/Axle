@@ -1,6 +1,6 @@
 //! The constructor an allocation site runs, settled for every site.
 //!
-//! Lowering stamps [`axle_hir::HirAllocation::ctor_fid`] on a `new C(args)` the
+//! Lowering stamps [`axle_hir::expr::HirAllocation::ctor_fid`] on a `new C(args)` the
 //! source wrote: it resolved the overload there, from the arguments. A site the
 //! compiler synthesised — the box of a value flowing into a trait, the instance
 //! a method called on a class name is given — has no argument list to resolve
@@ -14,8 +14,9 @@
 
 use std::collections::HashMap;
 
+use axle_hir::expr::HirExpr;
+use axle_hir::program::HirProgram;
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
-use axle_hir::{HirExpr, HirProgram};
 use axle_hir_core::ids::{FunctionId, TypeId};
 use axle_hir_core::verdict::HirFunctionKind;
 

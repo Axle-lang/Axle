@@ -32,7 +32,7 @@
 
 use std::collections::HashMap;
 
-use axle_hir::HirProgram;
+use axle_hir::program::HirProgram;
 use axle_hir_core::ids::TypeId;
 
 /// Fill `program.trait_impl_closure` with one entry per trait that has
@@ -52,7 +52,7 @@ pub(crate) fn run(program: &mut HirProgram) {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::HirProgram;
+    use axle_hir::program::HirProgram;
     use axle_hir_core::ids::{FunctionId, TypeId};
 
     use super::*;

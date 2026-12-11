@@ -96,7 +96,7 @@ pub enum HirMatchTypePattern {
 /// One arm of a `match` expression. The `pattern` field uses
 /// [`crate::pattern::HirPattern`] — the AST pattern is already
 /// lowered to HIR by `axle_sema_lowering::hir_builder::expr::match_expr`
-/// so codegen never touches `axle_ast::Pattern`.
+/// so codegen never touches `axle_ast::pattern::Pattern`.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct HirMatchArm {
     pub pattern: HirPattern,

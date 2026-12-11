@@ -8,7 +8,8 @@
 
 use std::collections::HashMap;
 
-use axle_hir::{HirExpr, HirExprKind, HirFunction};
+use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::program::HirFunction;
 use axle_hir_core::ty::HirType;
 
 use super::flow::{Binding, Target};

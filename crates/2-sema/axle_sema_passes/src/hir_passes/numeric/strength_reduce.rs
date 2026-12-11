@@ -38,12 +38,11 @@ use std::collections::HashSet;
 use std::mem;
 
 use axle_diagnostics::{Span, SyntheticReason};
+use axle_hir::build::NodeBuilder;
+use axle_hir::expr::{HirBitBinary, HirExpr, HirExprKind};
+use axle_hir::program::{HirFunction, HirLambda, HirProgram, NodeIdAllocator};
 use axle_hir::visitor::{
     walk_hir_expr_mut, walk_hir_function_mut, walk_hir_lambda_mut, HirVisitMut,
-};
-use axle_hir::{
-    HirBitBinary, HirExpr, HirExprKind, HirFunction, HirLambda, HirProgram, NodeBuilder,
-    NodeIdAllocator,
 };
 use axle_hir_core::ids::LocalId;
 use axle_hir_core::ops::{ArithOp, BitOp, CastKind};
@@ -358,7 +357,7 @@ impl StrengthReducer<'_> {
         let var_kind = var.kind.clone();
         let lit_node = self.build_expr(span, lit_ty.clone(), HirExprKind::IntLiteral(new_c));
         let var_node = self.build_expr(span, var_ty, var_kind);
-        expr.kind = HirExprKind::ArithBinary(axle_hir::HirArithBinary {
+        expr.kind = HirExprKind::ArithBinary(axle_hir::expr::HirArithBinary {
             div: Default::default(),
             signedness: ScalarSignedness::default(),
             op: ArithOp::Mul,
@@ -399,7 +398,9 @@ fn match_self_times_lit<'a>(left: &'a HirExpr, right: &'a HirExpr) -> Option<(&'
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::{HirArithBinary, HirBlock, HirStmt, HirStmtKind, NodeIdAllocator};
+    use axle_hir::expr::HirArithBinary;
+    use axle_hir::program::NodeIdAllocator;
+    use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
     use axle_hir_core::ids::{HirNodeId, LocalId};
     use axle_hir_core::ty::HirType;
     use axle_hir_core::verdict::{ArithOverflow, OverflowSafety};
@@ -722,7 +723,7 @@ mod tests {
             HirNodeId::new(0),
             Span::dummy(),
             result_ty,
-            HirExprKind::Cast(axle_hir::HirCastExpr {
+            HirExprKind::Cast(axle_hir::expr::HirCastExpr {
                 expr: Box::new(inner),
                 to,
                 kind: CastKind::Reinterpret,
@@ -759,7 +760,7 @@ mod tests {
             HirNodeId::new(0),
             Span::dummy(),
             HirType::I32,
-            HirExprKind::Cast(axle_hir::HirCastExpr {
+            HirExprKind::Cast(axle_hir::expr::HirCastExpr {
                 expr: Box::new(var()),
                 to: HirType::I32,
                 kind: CastKind::IntWidening,
@@ -992,7 +993,8 @@ mod tests {
     #[test]
     fn test_strength_reduce_stepped_counter_dividend_keeps_signed_division() {
         use axle_common::Mutability;
-        use axle_hir::{HirAssignExpr, HirLValue, HirVariableDecl};
+        use axle_hir::expr::{HirAssignExpr, HirLValue};
+        use axle_hir::stmt::HirVariableDecl;
 
         let counter = HirStmt::new(
             HirStmtKind::VariableDecl(HirVariableDecl {

@@ -10,7 +10,7 @@
 //! element's *value* into a temporary, would hand out a pointer the write path
 //! never agrees with.
 
-use axle_hir::{HirExpr, HirLValue};
+use axle_hir::expr::{HirExpr, HirLValue};
 use axle_hir_core::ids::TypeId;
 
 use axle_codegen_llvm_kernel::ir::Addr;

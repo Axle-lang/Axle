@@ -16,7 +16,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use axle_hir::{HirFunction, HirTypeDef};
+use axle_hir::program::{HirFunction, HirTypeDef};
 use axle_hir_core::ids::{FunctionId, LocalId, TypeId};
 
 use super::callee_returns::{CalleeReturns, TraitDispatch};
@@ -84,11 +84,11 @@ pub(in super::super) struct ProgramTables<'a> {
     pub(in super::super) types: &'a [(TypeId, HirTypeDef)],
     /// `FunctionId.0` of every stdlib function whose result the call did not
     /// mint: a receiver field it hands back
-    /// ([`axle_hir::HirProgram::stdlib_opaque_returns`]), or an argument whole
-    /// ([`axle_hir::HirProgram::stdlib_returned_arguments`]).
+    /// ([`axle_hir::program::HirProgram::stdlib_opaque_returns`]), or an argument whole
+    /// ([`axle_hir::program::HirProgram::stdlib_returned_arguments`]).
     pub(in super::super) unminted_returns: &'a HashSet<u32>,
     /// Per handle-class `TypeId` → its native `close` teardown `FunctionId`
-    /// ([`axle_hir::HirProgram::stdlib_handle_teardowns`]). Gates the scope-exit
+    /// ([`axle_hir::program::HirProgram::stdlib_handle_teardowns`]). Gates the scope-exit
     /// `CloseStdlibHandle` a handle local receives.
     pub(in super::super) handle_teardowns: &'a HashMap<TypeId, FunctionId>,
     /// What decides whether an awaited value is the awaiter's — see

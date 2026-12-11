@@ -4,7 +4,9 @@
 use tower_lsp::lsp_types::{CompletionItem, CompletionItemKind};
 
 use axle_common::limits;
-use axle_hir::{HirExpr, HirProgram, HirTypeDef, HirVisit};
+use axle_hir::expr::HirExpr;
+use axle_hir::program::{HirProgram, HirTypeDef};
+use axle_hir::visitor::HirVisit;
 use axle_hir_core::ids::TypeId;
 use axle_hir_core::naming;
 use axle_hir_core::tables::primitive_methods;
@@ -31,7 +33,7 @@ pub(super) fn member_items(
             source,
             found: None,
         };
-        axle_hir::walk_hir_program(&mut finder, &analysis.hir);
+        axle_hir::visitor::walk_hir_program(&mut finder, &analysis.hir);
         if let Some(recv) = finder.found {
             return items_for_type(&recv.ty, &analysis.hir, snippets);
         }
@@ -316,6 +318,6 @@ impl HirVisit for ExprByEndFinder {
                 }
             }
         }
-        axle_hir::walk_hir_expr(self, expr);
+        axle_hir::visitor::walk_hir_expr(self, expr);
     }
 }

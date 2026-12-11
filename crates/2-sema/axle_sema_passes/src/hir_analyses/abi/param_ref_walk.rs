@@ -10,8 +10,9 @@
 
 use std::collections::HashSet;
 
+use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
+use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
-use axle_hir::{HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind};
 
 use axle_sema_facts::ownership::param::capture::place_root;
 

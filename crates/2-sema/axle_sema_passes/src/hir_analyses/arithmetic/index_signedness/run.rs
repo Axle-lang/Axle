@@ -1,7 +1,8 @@
 //! The pass body: per function, the non-negative locals, then the stamped
 //! index and range signedness.
 
-use axle_hir::{HirExpr, HirProgram};
+use axle_hir::expr::HirExpr;
+use axle_hir::program::HirProgram;
 
 use super::window_seed::WindowNonneg;
 use super::{nonneg, stamp};
@@ -10,7 +11,7 @@ use crate::hir_analyses::nonneg_facts::literal_proves_nonneg;
 /// Entry point — run the per-function two-pass analysis.
 ///
 /// The non-negative-local set is also stamped on the function
-/// ([`axle_hir::HirFunction::nonneg_locals`]) for the introspection tools; the
+/// ([`axle_hir::program::HirFunction::nonneg_locals`]) for the introspection tools; the
 /// analyses read the fuller witness, `relational::proven_nonneg_locals`. The
 /// bounded slots proven by their window feed the index stamp only, not that set.
 pub(crate) fn run(program: &mut HirProgram) {

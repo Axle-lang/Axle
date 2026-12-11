@@ -8,7 +8,9 @@
 //! through a `spawn`, whose arguments are evaluated on this frame, and stops at
 //! an `async { }` block, a body with a frame of its own.
 
-use axle_hir::{HirBlock, HirFunction, Probe};
+use axle_hir::program::HirFunction;
+use axle_hir::query::Probe;
+use axle_hir::stmt::HirBlock;
 use axle_hir_core::verdict::{SuspensionKind, Wait};
 
 /// Whether `f`'s own frame parks without calling anything that does: it says
@@ -42,10 +44,10 @@ pub(crate) fn body_leaves_frame(body: &HirBlock) -> bool {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{
-        HirAwait, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirSpawn, HirStmt, HirStmtKind,
-        UnwindEdge,
+    use axle_hir::expr::{
+        HirAwait, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirSpawn, UnwindEdge,
     };
+    use axle_hir::stmt::{HirStmt, HirStmtKind};
     use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId};
     use axle_hir_core::ty::HirType;
 

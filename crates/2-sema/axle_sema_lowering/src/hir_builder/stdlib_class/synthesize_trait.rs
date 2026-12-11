@@ -11,7 +11,7 @@
 //! to type-check.
 
 use axle_diagnostics::Span;
-use axle_hir::{HirEnumVariant, HirParameter, HirTraitMethod, HirTypeDef};
+use axle_hir::program::{HirEnumVariant, HirParameter, HirTraitMethod, HirTypeDef};
 use axle_hir_core::ids::TypeId;
 use axle_hir_core::naming;
 use axle_hir_exports::HirTypeExportKind;

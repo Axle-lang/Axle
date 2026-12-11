@@ -10,8 +10,11 @@
 
 use std::collections::HashSet;
 
+use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::pattern::HirPattern;
+use axle_hir::program::HirFunction;
+use axle_hir::visitor;
 use axle_hir::visitor::HirVisit;
-use axle_hir::{visitor, HirExpr, HirExprKind, HirFunction, HirPattern};
 use axle_hir_core::ids::{LocalId, ParamId};
 
 /// The parameters a `match` of this body takes over from its callers.

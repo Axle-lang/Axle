@@ -33,10 +33,8 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_common::IntKind;
-use axle_hir::{
-    HirBlock, HirExpr, HirExprKind, HirForLoopStmt, HirForOfStmt, HirLoop, HirStmtKind,
-    HirWhileStmt,
-};
+use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::stmt::{HirBlock, HirForLoopStmt, HirForOfStmt, HirLoop, HirStmtKind, HirWhileStmt};
 use axle_hir_core::ids::LocalId;
 use axle_hir_core::ops::CastKind;
 use axle_hir_core::ty::HirType;
@@ -421,7 +419,7 @@ fn literal_fits(e: &HirExpr, kind: IntKind) -> bool {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::HirCastExpr;
+    use axle_hir::expr::HirCastExpr;
     use axle_hir_core::ids::HirNodeId;
 
     use super::*;

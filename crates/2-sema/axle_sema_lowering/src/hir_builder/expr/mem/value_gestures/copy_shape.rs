@@ -6,7 +6,7 @@
 //! module cannot prove independent after the copy: a wrong `Bitwise` would give
 //! two values one buffer, which is the sharing `copy` exists to end.
 
-use axle_hir::{HirProgram, HirTypeDef};
+use axle_hir::program::{HirProgram, HirTypeDef};
 use axle_hir_core::ids::TypeId;
 use axle_hir_core::ty::{ArraySize, HirType};
 
@@ -207,7 +207,7 @@ impl CopyShape {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::HirField;
+    use axle_hir::program::HirField;
     use axle_hir_core::naming::Visibility;
 
     use super::*;

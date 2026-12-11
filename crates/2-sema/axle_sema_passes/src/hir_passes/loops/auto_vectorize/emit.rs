@@ -16,10 +16,13 @@
 
 use axle_common::Mutability;
 use axle_diagnostics::Span;
-use axle_hir::{
-    HirArithBinary, HirBlock, HirCmpBinary, HirExpr, HirExprKind, HirForLoopStmt, HirForOfStmt,
-    HirForPattern, HirIndexExpr, HirLocal, HirRangeBinary, HirStmt, HirStmtKind, HirVariableDecl,
-    NodeBuilder,
+use axle_hir::build::NodeBuilder;
+use axle_hir::expr::{
+    HirArithBinary, HirCmpBinary, HirExpr, HirExprKind, HirIndexExpr, HirRangeBinary,
+};
+use axle_hir::program::HirLocal;
+use axle_hir::stmt::{
+    HirBlock, HirForLoopStmt, HirForOfStmt, HirForPattern, HirStmt, HirStmtKind, HirVariableDecl,
 };
 use axle_hir_core::ids::LocalId;
 use axle_hir_core::ops::{ArithOp, CmpOp};
@@ -422,7 +425,8 @@ mod tests {
     use axle_hir_core::vector::{VectorElem, VectorShape};
     use axle_hir_core::verdict::{AccessBytes, BoundsCheckPolicy, HirLenSource, IndexSignedness};
 
-    use axle_hir::{HirCallTarget, NodeIdAllocator};
+    use axle_hir::expr::HirCallTarget;
+    use axle_hir::program::NodeIdAllocator;
 
     use axle_sema_facts::int::bounded_slots::BoundedSlots;
     use axle_sema_kernel::pass::Changed;
@@ -860,7 +864,7 @@ mod tests {
             HirNodeId::new(0),
             span(),
             ty,
-            HirExprKind::Unary(axle_hir::HirUnaryExpr {
+            HirExprKind::Unary(axle_hir::expr::HirUnaryExpr {
                 exactness: Default::default(),
                 op: axle_hir_core::ops::UnaryOp::Neg,
                 operand: Box::new(operand),

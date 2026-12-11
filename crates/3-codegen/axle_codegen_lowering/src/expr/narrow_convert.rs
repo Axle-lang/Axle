@@ -18,7 +18,7 @@
 //! integer kinds, answered here from the two types.
 
 use axle_common::{IntBits, IntKind};
-use axle_hir::HirCastExpr;
+use axle_hir::expr::HirCastExpr;
 use axle_hir_core::ty::{HirType, ScalarSignedness};
 use axle_hir_core::verdict::NarrowingFit;
 

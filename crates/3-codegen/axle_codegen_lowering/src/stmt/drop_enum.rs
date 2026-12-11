@@ -24,7 +24,7 @@
 //! one, and the payload already belongs to the binder.
 
 use axle_common::abi::symbol;
-use axle_hir::HirTypeDef;
+use axle_hir::program::HirTypeDef;
 use axle_hir_core::ids::{LocalId, TypeId};
 use axle_hir_core::ty::ElementClassFacts;
 use axle_hir_core::ty::{EnumPayloadDrop, HirType};

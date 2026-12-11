@@ -4,10 +4,9 @@
 
 use axle_common::DataInit;
 use axle_diagnostics::Span;
-use axle_hir::{
-    HirBlock, HirEnumVariant, HirExpr, HirExprKind, HirFunction, HirParameter, HirProgram, HirStmt,
-    HirStmtKind, HirTypeDef,
-};
+use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::program::{HirEnumVariant, HirFunction, HirParameter, HirProgram, HirTypeDef};
+use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir_core::ids::{HirNodeId, ParamId};
 use axle_hir_core::ty::{ArraySize, HirType};
 use axle_hir_core::verdict::{ArrayCountCheck, ArrayCountProof, CountCeiling, HirAllocStrategy};
@@ -586,7 +585,7 @@ fn test_array_init_with_a_runtime_element_stores_each_slot() {
     // A parameter read is the one leaf no constant folding can reach.
     // (An `ArithBinary` of two literals would not do: LLVM folds
     // `add i32 10, 20` at construction and the array stays constant.)
-    use axle_hir::HirParameter;
+    use axle_hir::program::HirParameter;
     use axle_hir_core::ids::ParamId;
     let runtime = HirExpr::new(
         HirNodeId::new(0),

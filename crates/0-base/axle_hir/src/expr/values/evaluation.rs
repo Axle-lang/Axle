@@ -275,7 +275,7 @@ mod tests {
     };
 
     use super::*;
-    use crate::{HirCallExpr, HirCallTarget, HirCastExpr, HirFieldExpr};
+    use crate::expr::{HirCallExpr, HirCallTarget, HirCastExpr, HirFieldExpr};
 
     fn expr(kind: HirExprKind) -> HirExpr {
         HirExpr::new(HirNodeId::new(0), Span::dummy(), HirType::I32, kind)
@@ -388,7 +388,7 @@ mod tests {
     }
 
     fn negation_with(safety: OverflowSafety) -> HirExpr {
-        expr(HirExprKind::Unary(crate::HirUnaryExpr {
+        expr(HirExprKind::Unary(crate::expr::HirUnaryExpr {
             op: UnaryOp::Neg,
             operand: Box::new(local()),
             exactness: safety,
@@ -517,7 +517,7 @@ mod tests {
     fn test_is_function_of_bindings_accepts_arithmetic_a_division_and_an_array_length() {
         let division = arith(ArithOp::Div, DivGuard::Checked, local(), local());
         assert!(division.is_function_of_bindings());
-        let length = expr(HirExprKind::ArrayLen(crate::HirArrayLen {
+        let length = expr(HirExprKind::ArrayLen(crate::expr::HirArrayLen {
             receiver: Box::new(local()),
             len_source: Default::default(),
         }));
@@ -531,7 +531,7 @@ mod tests {
     /// length mentions, and the end would then be read again.
     #[test]
     fn test_is_function_of_bindings_refuses_the_length_of_an_array_held_in_a_field() {
-        let length = expr(HirExprKind::ArrayLen(crate::HirArrayLen {
+        let length = expr(HirExprKind::ArrayLen(crate::expr::HirArrayLen {
             receiver: Box::new(field_of(local())),
             len_source: Default::default(),
         }));

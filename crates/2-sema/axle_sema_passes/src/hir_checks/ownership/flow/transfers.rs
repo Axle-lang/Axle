@@ -16,9 +16,10 @@
 //! scrutinee so every later read of it is refused.
 
 use axle_diagnostics::Span;
-use axle_hir::{
-    HirCallExpr, HirExpr, HirExprKind, HirLValue, HirMatch, HirPattern, PlaceRef, RootBinding,
+use axle_hir::expr::{
+    HirCallExpr, HirExpr, HirExprKind, HirLValue, HirMatch, PlaceRef, RootBinding,
 };
+use axle_hir::pattern::HirPattern;
 
 use axle_sema_facts::ownership::param::store_away::outlives_the_binding;
 

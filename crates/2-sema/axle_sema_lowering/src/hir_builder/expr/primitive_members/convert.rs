@@ -14,9 +14,9 @@
 //!
 //! Sema picks the [`CastKind`]; codegen reads it and the fit stamp.
 
-use axle_ast::{Expression as AstExpression, PrimitiveTypeName};
+use axle_ast::expression::{Expression as AstExpression, PrimitiveTypeName};
 use axle_diagnostics::Span;
-use axle_hir::{HirExpr, HirExprKind};
+use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir_core::ops::CastKind;
 use axle_hir_core::ty::{Conversion, HirType};
 use axle_interval::arith_fit::Window;

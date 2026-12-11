@@ -20,7 +20,8 @@ pub mod render;
 use tower_lsp::lsp_types::{Hover, HoverContents, MarkupContent, MarkupKind, Position};
 
 use axle_diagnostics::Span;
-use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirTypeDef};
+use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
+use axle_hir::program::HirTypeDef;
 use axle_hir_core::naming;
 use axle_hir_core::ty::HirType;
 

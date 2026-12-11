@@ -13,8 +13,9 @@
 
 use std::collections::{HashMap, HashSet};
 
+use axle_ast::declaration::DeclarationKind;
 use axle_ast::declaration::TraitImpl;
-use axle_ast::{DeclarationKind, Program};
+use axle_ast::program::Program;
 
 /// Every impl block of a unit, by the trait it names, and every type name the
 /// unit declares.

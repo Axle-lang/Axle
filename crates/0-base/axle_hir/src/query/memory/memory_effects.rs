@@ -8,14 +8,13 @@
 //!
 //! Which nodes run code the block does not show is read off the two shared
 //! classifications, [`HirExprKind::effect`] and
-//! [`HirStmtKind::side_effect`](crate::HirStmtKind::side_effect),
+//! [`HirStmtKind::side_effect`](crate::stmt::HirStmtKind::side_effect),
 //! never listed here: a third list is the one that forgets a constructor or a
 //! release.
 
+use crate::expr::{ExprWrite, HirExpr, HirExprKind, HirLValue, NodeEffect};
+use crate::stmt::{HirBlock, HirStmt, StmtSideEffect};
 use crate::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
-use crate::{
-    ExprWrite, HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, NodeEffect, StmtSideEffect,
-};
 
 /// The channels through which a block may change what a memory read answers.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -135,7 +134,8 @@ mod tests {
     use axle_hir_core::ty::HirType;
 
     use super::*;
-    use crate::{HirAssignExpr, HirCallExpr, HirCallTarget, HirStmt, HirStmtKind};
+    use crate::expr::{HirAssignExpr, HirCallExpr, HirCallTarget};
+    use crate::stmt::{HirStmt, HirStmtKind};
 
     const OBJECT: u32 = 3;
     const OWNER: u32 = 1;
@@ -266,7 +266,7 @@ mod tests {
 
     #[test]
     fn test_memory_effects_a_task_registration_is_opaque() {
-        let registration = expr(HirExprKind::CoroCreate(crate::HirCoroCreate {
+        let registration = expr(HirExprKind::CoroCreate(crate::expr::HirCoroCreate {
             resume: FunctionId::new(0),
             frame_type: TypeId::new(OWNER),
             args: Vec::new(),
@@ -290,7 +290,7 @@ mod tests {
     #[test]
     fn test_reads_an_element_finds_a_nested_load_and_refuses_a_name() {
         let load = expr(HirExprKind::Deref(object()));
-        let nested = expr(HirExprKind::Unary(crate::HirUnaryExpr {
+        let nested = expr(HirExprKind::Unary(crate::expr::HirUnaryExpr {
             op: axle_hir_core::ops::UnaryOp::Neg,
             operand: Box::new(load),
             exactness: Default::default(),

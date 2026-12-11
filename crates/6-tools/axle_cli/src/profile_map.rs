@@ -24,7 +24,7 @@ use std::fs::{self, File};
 use std::io::Write;
 use std::path::Path;
 
-use axle_hir::HirProgram;
+use axle_hir::program::HirProgram;
 
 use crate::errors::SourceIndex;
 

@@ -28,8 +28,9 @@ mod adversarial_tests {
     //! probe that the analyses should refuse is paired with a twin they must elide:
     //! a probe that never sees a stamp would otherwise pass as a proof.
 
+    use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
+    use axle_hir::program::{HirFunction, HirProgram};
     use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_lvalue, HirVisit};
-    use axle_hir::{HirExpr, HirExprKind, HirFunction, HirLValue, HirProgram};
     use axle_hir_core::stamp::{PassId, Stamped};
     use axle_hir_core::verdict::BoundsCheckPolicy;
 

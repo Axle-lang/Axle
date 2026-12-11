@@ -11,7 +11,7 @@
 
 use axle_common::abi::fn_name;
 use axle_diagnostics::Span;
-use axle_hir::{
+use axle_hir::expr::{
     HirArraySegment, HirCallTarget, HirCmpBinary, HirConditional, HirExpr, HirExprKind,
     HirFieldInit, HirStructInit,
 };

@@ -11,7 +11,7 @@
 //! The other synthesisers mint a `HirTypeDef` and register a `TypeId`. A
 //! constant has no definition to mint: what crosses is a value, and what the
 //! consuming side needs is the thing every locally-declared `const` already
-//! becomes — a [`axle_hir::HirGlobal`] whose `init` a `HirExprKind::Global`
+//! becomes — a [`axle_hir::program::HirGlobal`] whose `init` a `HirExprKind::Global`
 //! read materialises inline. So this registers a global and nothing else, and
 //! the identifier path that resolves a local `const` resolves this one without
 //! knowing the difference.
@@ -24,7 +24,7 @@
 //! half-formed.
 
 use axle_diagnostics::Span;
-use axle_hir::{HirConstValue, HirGlobal};
+use axle_hir::program::{HirConstValue, HirGlobal};
 use axle_hir_core::ids::GlobalId;
 use axle_hir_exports::ConstDefault;
 

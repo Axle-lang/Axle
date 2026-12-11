@@ -14,8 +14,9 @@
 //! tables sema stamped (`impl_methods` / `trait_default_impls`).
 
 use axle_diagnostics::Span;
+use axle_hir::expr::{HirCallTarget, HirExpr};
 use axle_hir::program::collect_trait_closure;
-use axle_hir::{HirCallTarget, HirExpr, HirTypeDef};
+use axle_hir::program::HirTypeDef;
 use axle_hir_core::ids::TypeId;
 use axle_hir_core::ty::HirType;
 

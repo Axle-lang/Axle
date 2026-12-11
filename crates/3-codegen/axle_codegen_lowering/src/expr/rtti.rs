@@ -32,7 +32,8 @@
 //! The receiver reaches the slot through `rtti_tag`: `tag_slot_ptr` for a
 //! class-typed receiver, `header_tag_ptr` for a trait-typed one.
 
-use axle_hir::{HirExpr, HirTypeDef};
+use axle_hir::expr::HirExpr;
+use axle_hir::program::HirTypeDef;
 use axle_hir_core::ids::TypeId;
 
 use axle_codegen_llvm_kernel::compare::IntCmp;

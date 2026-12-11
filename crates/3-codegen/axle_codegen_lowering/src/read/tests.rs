@@ -4,9 +4,8 @@
 //! hand-built fixture.
 
 use axle_diagnostics::Span;
-use axle_hir::{
-    ClosureEnvLayout, HirEnumVariant, HirFunction, HirParameter, HirProgram, HirTypeDef,
-};
+use axle_hir::expr::ClosureEnvLayout;
+use axle_hir::program::{HirEnumVariant, HirFunction, HirParameter, HirProgram, HirTypeDef};
 use axle_hir_core::ids::{FunctionId, LocalId, ParamId, TypeId};
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::{FailureRecord, ParamPassing, SelfAbiKind, SlotClass};

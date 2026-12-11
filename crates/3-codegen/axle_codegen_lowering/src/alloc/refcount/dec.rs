@@ -12,7 +12,7 @@
 //! are documented once, in the parent module.
 
 use axle_common::abi::{fn_name, REFCOUNT_DEC_UNDERFLOW_MSG};
-use axle_hir::HirExpr;
+use axle_hir::expr::HirExpr;
 use axle_hir_core::ids::TypeId;
 use axle_hir_core::verdict::{LastDrop, PointerNullability, RefcountAtomicity};
 
@@ -322,10 +322,9 @@ fn free_role(cg: &ProgramCodegen<'_, '_>) -> &'static str {
 mod tests {
     use axle_common::abi::symbol;
     use axle_diagnostics::Span;
-    use axle_hir::{
-        HirBlock, HirExpr, HirExprKind, HirField, HirFunction, HirParameter, HirProgram, HirStmt,
-        HirStmtKind, HirTypeDef,
-    };
+    use axle_hir::expr::{HirExpr, HirExprKind};
+    use axle_hir::program::{HirField, HirFunction, HirParameter, HirProgram, HirTypeDef};
+    use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
     use axle_hir_core::ids::{HirNodeId, ParamId, TypeId};
     use axle_hir_core::naming::Visibility;
     use axle_hir_core::ty::HirType;

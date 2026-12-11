@@ -9,7 +9,7 @@
 
 use std::mem;
 
-use axle_hir::HirExpr;
+use axle_hir::expr::HirExpr;
 
 use axle_sema_facts::cfg::loop_parts::{LoopExit, LoopParts, TestOrder};
 use axle_sema_kernel::dataflow;

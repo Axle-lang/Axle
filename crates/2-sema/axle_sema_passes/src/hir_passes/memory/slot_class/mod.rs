@@ -29,8 +29,8 @@ mod mutation_visitor;
 
 use std::collections::HashSet;
 
+use axle_hir::program::{HirFunction, HirLambda, HirProgram};
 use axle_hir::visitor::HirVisit;
-use axle_hir::{HirFunction, HirLambda, HirProgram};
 use axle_hir_core::ids::{LocalId, ParamId};
 use axle_hir_core::verdict::{ParamPassing, SlotClass};
 
@@ -69,7 +69,7 @@ fn annotate_lambda(l: &mut HirLambda) {
     // annotation (the function path also calls `apply_locals`).
 }
 
-fn apply_params(params: &mut [axle_hir::HirParameter], mutated: &HashSet<ParamId>) {
+fn apply_params(params: &mut [axle_hir::program::HirParameter], mutated: &HashSet<ParamId>) {
     for p in params {
         // A by-address parameter's storage is the caller's, read and written
         // through the incoming pointer; there is no register value to keep.
@@ -82,7 +82,7 @@ fn apply_params(params: &mut [axle_hir::HirParameter], mutated: &HashSet<ParamId
     }
 }
 
-fn apply_locals(locals: &mut [axle_hir::HirLocal], mutated: &HashSet<LocalId>) {
+fn apply_locals(locals: &mut [axle_hir::program::HirLocal], mutated: &HashSet<LocalId>) {
     for l in locals {
         // Scalars and pointer-like wrappers get `Direct` — codegen reads them
         // as one SSA value with no addressable storage. Aggregates
@@ -100,10 +100,9 @@ fn apply_locals(locals: &mut [axle_hir::HirLocal], mutated: &HashSet<LocalId>) {
 mod tests {
     use axle_common::{Mutability, OwnershipKind};
     use axle_diagnostics::Span;
-    use axle_hir::{
-        HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirLValue, HirParameter, HirStmt,
-        HirStmtKind,
-    };
+    use axle_hir::expr::{HirAssignExpr, HirExpr, HirExprKind, HirLValue};
+    use axle_hir::program::HirParameter;
+    use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
     use axle_hir_core::ids::{FunctionId, HirNodeId, ParamId};
     use axle_hir_core::ty::{ArraySize, HirType};
     use axle_hir_core::verdict::{
@@ -203,7 +202,8 @@ mod tests {
     /// downgrade to `Direct`. Mirrors the read-only-param case.
     #[test]
     fn read_only_local_is_downgraded_to_direct() {
-        use axle_hir::{HirLocal, HirVariableDecl};
+        use axle_hir::program::HirLocal;
+        use axle_hir::stmt::HirVariableDecl;
         use axle_hir_core::ids::LocalId;
         let int_lit = HirExpr::new(
             HirNodeId::new(0),
@@ -239,7 +239,7 @@ mod tests {
     /// underlying `p` as addressed — the param must stay `Alloca`.
     #[test]
     fn addr_of_indexed_param_marks_root_alloca() {
-        use axle_hir::HirIndexExpr;
+        use axle_hir::expr::HirIndexExpr;
         use axle_hir_core::ids::TypeId;
         use axle_hir_core::stamp::Stamped;
         let recv = HirExpr::new(
@@ -289,7 +289,8 @@ mod tests {
 
     #[test]
     fn assigned_local_stays_alloca() {
-        use axle_hir::{HirLocal, HirVariableDecl};
+        use axle_hir::program::HirLocal;
+        use axle_hir::stmt::HirVariableDecl;
         use axle_hir_core::ids::LocalId;
         let int_lit = HirExpr::new(
             HirNodeId::new(0),
@@ -366,7 +367,7 @@ mod tests {
     /// it. Its scalar twin is `read_only_local_is_downgraded_to_direct`.
     #[test]
     fn test_annotate_array_local_read_only_stays_alloca() {
-        use axle_hir::HirLocal;
+        use axle_hir::program::HirLocal;
         use axle_hir_core::ids::LocalId;
         let mut f = dummy_fn(HirBlock::new(Vec::new(), Span::dummy()));
         f.locals.push(HirLocal {
@@ -386,7 +387,8 @@ mod tests {
     /// `x++` writes the local's own slot, so the local is not a write-once value.
     #[test]
     fn test_annotate_incremented_local_stays_alloca() {
-        use axle_hir::{HirIncDecExpr, HirLocal};
+        use axle_hir::expr::HirIncDecExpr;
+        use axle_hir::program::HirLocal;
         use axle_hir_core::ids::LocalId;
         use axle_hir_core::ops::IncDecOp;
         let bump = HirExpr::new(
@@ -419,7 +421,7 @@ mod tests {
     /// addressable even though the local is never assigned.
     #[test]
     fn test_annotate_address_taken_local_stays_alloca() {
-        use axle_hir::HirLocal;
+        use axle_hir::program::HirLocal;
         use axle_hir_core::ids::LocalId;
         let addr = HirExpr::new(
             HirNodeId::new(0),
@@ -500,7 +502,7 @@ mod tests {
     /// the local's slot holds only the pointer, so it stays a direct value.
     #[test]
     fn test_annotate_field_write_through_a_heap_owned_local_stays_direct() {
-        use axle_hir::HirLocal;
+        use axle_hir::program::HirLocal;
         use axle_hir_core::ids::{LocalId, TypeId};
         let node = TypeId::new(0);
         let receiver = HirExpr::new(
@@ -528,7 +530,7 @@ mod tests {
     /// write needs.
     #[test]
     fn test_annotate_incremented_param_stays_alloca() {
-        use axle_hir::HirIncDecExpr;
+        use axle_hir::expr::HirIncDecExpr;
         use axle_hir_core::ops::IncDecOp;
         let bump = HirExpr::new(
             HirNodeId::new(0),
@@ -552,7 +554,7 @@ mod tests {
     /// descends into nested blocks, so a conditional write is not missed.
     #[test]
     fn test_annotate_param_assigned_in_a_nested_block_stays_alloca() {
-        use axle_hir::HirIfStmt;
+        use axle_hir::stmt::HirIfStmt;
         let assign = HirExpr::new(
             HirNodeId::new(0),
             Span::dummy(),
@@ -592,7 +594,8 @@ mod tests {
     /// block is not write-once, so it keeps its slot.
     #[test]
     fn test_annotate_local_assigned_in_a_nested_block_stays_alloca() {
-        use axle_hir::{HirIfStmt, HirLocal};
+        use axle_hir::program::HirLocal;
+        use axle_hir::stmt::HirIfStmt;
         use axle_hir_core::ids::LocalId;
         let assign = HirExpr::new(
             HirNodeId::new(0),

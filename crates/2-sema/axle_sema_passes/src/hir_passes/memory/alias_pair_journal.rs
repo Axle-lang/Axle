@@ -13,7 +13,7 @@
 
 use std::collections::HashMap;
 
-use axle_hir::HirFunction;
+use axle_hir::program::HirFunction;
 use axle_hir_core::ids::LocalId;
 use axle_hir_core::stamp::Reason;
 

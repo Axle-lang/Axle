@@ -18,10 +18,10 @@
 use tower_lsp::lsp_types::{CodeAction, Diagnostic, Range, TextEdit, Url};
 
 use axle_diagnostics::{SourceId, Span};
-use axle_hir::{
-    walk_hir_program, walk_hir_stmt, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind,
-    HirVisit,
-};
+use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::program::HirProgram;
+use axle_hir::stmt::{HirStmt, HirStmtKind};
+use axle_hir::visitor::{walk_hir_program, walk_hir_stmt, HirVisit};
 
 use super::binding_site::BindingSite;
 use super::edit::{CodeActionBuilder, Preference};

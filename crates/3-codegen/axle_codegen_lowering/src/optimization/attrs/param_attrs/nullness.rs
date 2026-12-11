@@ -25,7 +25,7 @@
 //! (`param_abi_attrs::derive`) must stop setting `noundef` for it —
 //! this emission site trusts that decision and does not re-check it.
 
-use axle_hir::HirParameter;
+use axle_hir::program::HirParameter;
 
 use axle_codegen_llvm_kernel::annotate::AttrKind;
 

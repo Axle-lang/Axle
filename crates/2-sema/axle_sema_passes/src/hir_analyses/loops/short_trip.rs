@@ -42,10 +42,10 @@
 use std::collections::HashMap;
 
 use axle_common::limits::AUTOVEC_MIN_TRIP_COUNT;
+use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::program::{HirLoopGuardRanges, HirProgram};
+use axle_hir::stmt::{HirStmt, HirStmtKind, HirWhileStmt};
 use axle_hir::visitor::{walk_hir_stmt_mut, HirVisitMut};
-use axle_hir::{
-    HirExpr, HirExprKind, HirLoopGuardRanges, HirProgram, HirStmt, HirStmtKind, HirWhileStmt,
-};
 use axle_hir_core::ids::{HirNodeId, LocalId};
 use axle_hir_core::ops::CmpOp;
 use axle_hir_core::verdict::HirTripCount;

@@ -16,10 +16,10 @@
 //! sign bit; only a count outside `0..width` is refused. A float of type `f32`
 //! is rounded to single precision after every operation.
 
-use axle_ast::BinaryOp;
+use axle_ast::expression::BinaryOp;
 use axle_common::IntKind;
 use axle_diagnostics::Span;
-use axle_hir::HirConstValue;
+use axle_hir::program::HirConstValue;
 use axle_hir_core::ty::HirType;
 
 use super::folded_const::FoldedConst;

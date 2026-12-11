@@ -22,7 +22,7 @@
 //! An un-run pass leaves every function [`CallConvention::C`]: the convention
 //! every caller agrees on.
 
-use axle_hir::{HirFunction, HirProgram};
+use axle_hir::program::{HirFunction, HirProgram};
 use axle_hir_core::verdict::{CallConvention, FunctionAddress, HirFunctionKind};
 
 /// Stamp every function's [`CallConvention`].

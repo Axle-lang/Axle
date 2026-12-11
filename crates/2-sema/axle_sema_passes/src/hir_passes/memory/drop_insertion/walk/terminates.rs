@@ -20,8 +20,8 @@
 //! (their loop-scoped decs are emitted by `emit_loop_exit_decs`), so they count
 //! as a last statement that exits even though they do not leave the function.
 
-use axle_hir::control_flow::TailExpression;
-use axle_hir::{HirStmt, HirStmtKind};
+use axle_hir::query::control_flow::TailExpression;
+use axle_hir::stmt::{HirStmt, HirStmtKind};
 
 /// `true` when control cannot fall through past `stmt` to the point where
 /// `rewrite_block` would append scope-exit decs.
@@ -33,7 +33,8 @@ pub(in super::super) fn stmt_exits(stmt: &HirStmt) -> bool {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{HirBlock, HirElse, HirExpr, HirExprKind, HirIfStmt};
+    use axle_hir::expr::{HirExpr, HirExprKind};
+    use axle_hir::stmt::{HirBlock, HirElse, HirIfStmt};
     use axle_hir_core::ids::HirNodeId;
     use axle_hir_core::ty::HirType;
 

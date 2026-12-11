@@ -3,7 +3,7 @@
 //! Evaluates `lhs` in the current block, branches into a `rhs` block only on the
 //! edge that needs the right operand, then φs the two bools in `merge`.
 
-use axle_hir::HirLogicBinary;
+use axle_hir::expr::HirLogicBinary;
 use axle_hir_core::ops::LogicOp;
 
 use axle_codegen_llvm_kernel::ir::Value;
@@ -47,9 +47,9 @@ pub(crate) fn logic<'ctx, 'hir>(
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{
-        HirBlock, HirExpr, HirExprKind, HirFunction, HirParameter, HirProgram, HirStmt, HirStmtKind,
-    };
+    use axle_hir::expr::{HirExpr, HirExprKind};
+    use axle_hir::program::{HirFunction, HirParameter, HirProgram};
+    use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
     use axle_hir_core::ids::{HirNodeId, ParamId};
     use axle_hir_core::ops::LogicOp;
     use axle_hir_core::ty::HirType;
@@ -74,7 +74,7 @@ mod tests {
             HirNodeId::new(0),
             Span::dummy(),
             HirType::Bool,
-            HirExprKind::LogicBinary(axle_hir::HirLogicBinary {
+            HirExprKind::LogicBinary(axle_hir::expr::HirLogicBinary {
                 op: LogicOp::And,
                 lhs: Box::new(bool_lit(true)),
                 rhs: Box::new(bool_lit(false)),
@@ -117,7 +117,7 @@ mod tests {
             HirNodeId::new(0),
             Span::dummy(),
             HirType::Bool,
-            HirExprKind::LogicBinary(axle_hir::HirLogicBinary {
+            HirExprKind::LogicBinary(axle_hir::expr::HirLogicBinary {
                 op: LogicOp::And,
                 lhs: Box::new(bool_lit(true)),
                 rhs: Box::new(diverging),
@@ -143,7 +143,7 @@ mod tests {
             HirNodeId::new(0),
             Span::dummy(),
             HirType::Bool,
-            HirExprKind::LogicBinary(axle_hir::HirLogicBinary {
+            HirExprKind::LogicBinary(axle_hir::expr::HirLogicBinary {
                 op: LogicOp::Or,
                 lhs: Box::new(bool_lit(false)),
                 rhs: Box::new(bool_lit(true)),
@@ -177,7 +177,7 @@ mod tests {
             HirNodeId::new(0),
             Span::dummy(),
             HirType::Bool,
-            HirExprKind::LogicBinary(axle_hir::HirLogicBinary {
+            HirExprKind::LogicBinary(axle_hir::expr::HirLogicBinary {
                 op,
                 lhs: Box::new(param(0)),
                 rhs: Box::new(param(1)),

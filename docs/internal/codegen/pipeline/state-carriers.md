@@ -26,7 +26,7 @@ The outermost carrier. Lives for the whole `compile`. Holds:
 | `context: &'ctx Context` | the LLVM kernel's context; `cg.types()` is the type family read off it |
 | `mcg: ModuleCg<'ctx>` | LLVM-resource bundle (see below) |
 | `hir: &'hir HirProgram` | borrowed input HIR |
-| `indices: axle_hir::TypeIndices<'hir>` | pre-computed type/ctor/base-chain indices, populated by `compile` after both declaration passes and before the freeze |
+| `indices: axle_hir::query::indices::TypeIndices<'hir>` | pre-computed type/ctor/base-chain indices, populated by `compile` after both declaration passes and before the freeze |
 | `stdlib_meta: StdlibMetadata` | metadata used by `AbiResolver` to resolve internal roles to LLVM symbol names |
 | `opts: CodegenOptions` | the per-compile codegen options the carrier was built with |
 | `state: EmitState<'ctx>` | per-function ephemeral state (see below); reset by `reset_per_function_state` when each body's `EmitFnCtx` is dropped |

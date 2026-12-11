@@ -60,10 +60,10 @@
 
 mod sig;
 
+use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
+use axle_hir::program::HirProgram;
+use axle_hir::stmt::{HirBlock, HirElse, HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_expr_mut, walk_hir_stmt_mut, HirVisitMut};
-use axle_hir::{
-    HirBlock, HirElse, HirExpr, HirExprKind, HirLValue, HirProgram, HirStmt, HirStmtKind,
-};
 
 use crate::hir_analyses::bounds_dom::sig::{
     clear_all, drop_proofs_reading, note_index, target_invalidates, Domset,
@@ -408,11 +408,11 @@ impl DomElision {
 mod tests {
     use axle_common::Mutability;
     use axle_diagnostics::Span;
-    use axle_hir::{
+    use axle_hir::expr::{
         HirArithBinary, HirAssignExpr, HirCallExpr, HirCallTarget, HirCmpBinary, HirCompoundExpr,
-        HirFieldExpr, HirIfStmt, HirIncDecExpr, HirIndexExpr, HirLoopMeta, HirVariableDecl,
-        HirWhileStmt,
+        HirFieldExpr, HirIncDecExpr, HirIndexExpr,
     };
+    use axle_hir::stmt::{HirIfStmt, HirLoopMeta, HirVariableDecl, HirWhileStmt};
     use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, TypeId};
     use axle_hir_core::ops::{ArithOp, CmpOp, CompoundOp, IncDecOp};
     use axle_hir_core::stamp::Stamped;
@@ -871,7 +871,7 @@ mod tests {
         // inside the ternary is conditional and must not dominate a later
         // unconditional read. Modelled as `Ternary` then `arr[i]` under an
         // `add`; the ternary is a barrier that clears the set.
-        use axle_hir::HirConditional;
+        use axle_hir::expr::HirConditional;
         let a = || local(0, static_arr_ty());
         let i = || local(1, HirType::I32);
         let ternary = node(

@@ -20,7 +20,7 @@
 use axle_common::abi::symbol;
 use axle_common::limits::{ARRAY_HEADER_KIND, ARRAY_HEADER_SIZE};
 use axle_common::IntBits;
-use axle_hir::HirExpr;
+use axle_hir::expr::HirExpr;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::ArrayElementCleanup;
 
@@ -398,10 +398,9 @@ where
 mod tests {
     use axle_common::abi::symbol;
     use axle_diagnostics::Span;
-    use axle_hir::{
-        HirBlock, HirExpr, HirExprKind, HirField, HirFunction, HirParameter, HirProgram, HirStmt,
-        HirStmtKind, HirTypeDef,
-    };
+    use axle_hir::expr::{HirExpr, HirExprKind};
+    use axle_hir::program::{HirField, HirFunction, HirParameter, HirProgram, HirTypeDef};
+    use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
     use axle_hir_core::ids::{HirNodeId, ParamId, TypeId};
     use axle_hir_core::naming::Visibility;
     use axle_hir_core::ty::{ArraySize, HirType};

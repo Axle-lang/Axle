@@ -20,7 +20,7 @@ use axle_ast::declaration::{
 };
 use axle_ast::statement::Block;
 use axle_diagnostics::Span;
-use axle_hir::DeclaredKind;
+use axle_hir::program::DeclaredKind;
 use axle_hir_core::ids::{FunctionId, TypeId};
 use axle_hir_core::naming;
 
@@ -44,7 +44,7 @@ impl declaration_visitor::DeclarationVisitor for LowerDeclarationsVisitor<'_> {
     fn on_function(
         &mut self,
         ctx: &mut LowerCtx,
-        decl: &axle_ast::Declaration,
+        decl: &axle_ast::declaration::Declaration,
         f: &FunctionDecl,
         span: Span,
     ) {
@@ -65,7 +65,7 @@ impl declaration_visitor::DeclarationVisitor for LowerDeclarationsVisitor<'_> {
     fn on_struct(
         &mut self,
         ctx: &mut LowerCtx,
-        _decl: &axle_ast::Declaration,
+        _decl: &axle_ast::declaration::Declaration,
         s: &StructDecl,
         span: Span,
     ) {
@@ -92,7 +92,7 @@ impl declaration_visitor::DeclarationVisitor for LowerDeclarationsVisitor<'_> {
     fn on_class(
         &mut self,
         ctx: &mut LowerCtx,
-        _decl: &axle_ast::Declaration,
+        _decl: &axle_ast::declaration::Declaration,
         c: &ClassDecl,
         span: Span,
     ) {
@@ -127,7 +127,7 @@ impl declaration_visitor::DeclarationVisitor for LowerDeclarationsVisitor<'_> {
     fn on_exception(
         &mut self,
         ctx: &mut LowerCtx,
-        _decl: &axle_ast::Declaration,
+        _decl: &axle_ast::declaration::Declaration,
         e: &ExceptionDecl,
         span: Span,
     ) {
@@ -145,7 +145,7 @@ impl declaration_visitor::DeclarationVisitor for LowerDeclarationsVisitor<'_> {
     fn on_trait(
         &mut self,
         ctx: &mut LowerCtx,
-        _decl: &axle_ast::Declaration,
+        _decl: &axle_ast::declaration::Declaration,
         t: &TraitDecl,
         span: Span,
     ) {
@@ -180,7 +180,7 @@ impl declaration_visitor::DeclarationVisitor for LowerDeclarationsVisitor<'_> {
     fn on_impl(
         &mut self,
         ctx: &mut LowerCtx,
-        _decl: &axle_ast::Declaration,
+        _decl: &axle_ast::declaration::Declaration,
         block: &TraitImpl,
         span: Span,
     ) {
@@ -196,7 +196,7 @@ impl declaration_visitor::DeclarationVisitor for LowerDeclarationsVisitor<'_> {
     fn on_enum(
         &mut self,
         ctx: &mut LowerCtx,
-        _decl: &axle_ast::Declaration,
+        _decl: &axle_ast::declaration::Declaration,
         e: &EnumDecl,
         span: Span,
     ) {
@@ -216,7 +216,7 @@ impl declaration_visitor::DeclarationVisitor for LowerDeclarationsVisitor<'_> {
     fn on_type_alias(
         &mut self,
         ctx: &mut LowerCtx,
-        _decl: &axle_ast::Declaration,
+        _decl: &axle_ast::declaration::Declaration,
         a: &TypeAliasDecl,
         span: Span,
     ) {
@@ -441,7 +441,8 @@ fn lower_destructor(ctx: &mut LowerCtx, class_name: &str, body: &Block, span: Sp
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::{HirExprKind, HirStmtKind};
+    use axle_hir::expr::HirExprKind;
+    use axle_hir::stmt::HirStmtKind;
     use axle_hir_core::naming;
     use axle_hir_core::verdict::HirFunctionKind;
 
@@ -468,7 +469,7 @@ fn call_i64(b : Box) : i64 { return b.take(41); }\n\
 fn call_str(b : Box) : i64 { return b.take(\"hi\"); }\n\
 ";
         let hir = analyze_code(src).expect("overloaded-method program compiles");
-        let takes: Vec<&axle_hir::HirFunction> = hir
+        let takes: Vec<&axle_hir::program::HirFunction> = hir
             .functions
             .iter()
             .filter(|f| f.name.ends_with("take"))
@@ -483,7 +484,9 @@ fn call_str(b : Box) : i64 { return b.take(\"hi\"); }\n\
         // returns `x + 1` (an ArithBinary), the `string` overload the literal `99`. An
         // explicit `return …;` lands as a trailing `HirStmtKind::Return` statement (not
         // `body.result` — that slot is for an *implicit* tail expression), so pull the kind from there.
-        fn returned_kind(f: &axle_hir::HirFunction) -> Option<&axle_hir::HirExprKind> {
+        fn returned_kind(
+            f: &axle_hir::program::HirFunction,
+        ) -> Option<&axle_hir::expr::HirExprKind> {
             f.body.stmts.iter().find_map(|s| match &s.kind {
                 HirStmtKind::Return(Some(e)) => Some(&e.kind),
                 _ => None,
@@ -522,7 +525,7 @@ struct Box {\n\
 }\n\
 ";
         let hir = analyze_code(src).expect("overloaded struct method program compiles");
-        let takes: Vec<&axle_hir::HirFunction> = hir
+        let takes: Vec<&axle_hir::program::HirFunction> = hir
             .functions
             .iter()
             .filter(|f| f.name.ends_with("take"))
@@ -564,7 +567,7 @@ class Res {\n\
         // pass-1 empty placeholder) was lowered into this slot. A single
         // statement in the block lands in `body.result` (the implicit
         // tail slot), not `body.stmts` — check both.
-        let is_assign_99 = |e: &axle_hir::HirExpr| {
+        let is_assign_99 = |e: &axle_hir::expr::HirExpr| {
             matches!(
                 &e.kind,
                 HirExprKind::Assign(a)
@@ -598,7 +601,7 @@ enum Status {\n\
 }\n\
 ";
         let hir = analyze_code(src).expect("overloaded enum method program compiles");
-        let describes: Vec<&axle_hir::HirFunction> = hir
+        let describes: Vec<&axle_hir::program::HirFunction> = hir
             .functions
             .iter()
             .filter(|f| f.name.ends_with("describe"))

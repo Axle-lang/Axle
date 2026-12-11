@@ -2,7 +2,7 @@
 //! `HirExprKind::EnvCapture`, and `HirStmtKind::DropClosureEnv`.
 //!
 //! A capturing lambda value is the fat pointer `{ ptr code, ptr env }` of a
-//! bare [`HirExprKind::FnValue`](axle_hir::HirExprKind::FnValue), whose `env`
+//! bare [`HirExprKind::FnValue`](axle_hir::expr::HirExprKind::FnValue), whose `env`
 //! points at a heap or stack environment struct holding the captures. Sema
 //! stamps the capture set, each field type and the tier; this module only
 //! transcribes them.

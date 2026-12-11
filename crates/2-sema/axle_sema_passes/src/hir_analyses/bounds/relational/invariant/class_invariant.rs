@@ -9,7 +9,7 @@
 
 use std::collections::HashMap;
 
-use axle_hir::{HirClassInvariant, HirFieldTerm, HirProgram};
+use axle_hir::program::{HirClassInvariant, HirFieldTerm, HirProgram};
 use axle_hir_core::ids::TypeId;
 
 use super::{class_invariants, HelperPreconditions, InvEdge};
@@ -18,7 +18,7 @@ use crate::hir_analyses::relational::domain::terms::Term;
 use crate::hir_analyses::relational::methods::MethodTable;
 
 /// Derive every class's verified invariant, **publish it on the program**
-/// ([`axle_hir::HirProgram::class_invariants`]), and return it in the analysis's
+/// ([`axle_hir::program::HirProgram::class_invariants`]), and return it in the analysis's
 /// own term vocabulary for [`super::consume`] to seed
 /// a method's bounds-elision dataflow with.
 ///

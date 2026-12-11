@@ -4,7 +4,7 @@
 //! (`hir_analyses::range::window`) has withdrawn every store check the interval
 //! interpreter shows to hold. Entry: the lowered HIR, where each store of a value
 //! into a bounded slot that lowering could not prove is a checked narrowing into
-//! the bounded type ([`axle_hir::HirCastExpr::window_check`]). Exit: one E0820 per
+//! the bounded type ([`axle_hir::expr::HirCastExpr::window_check`]). Exit: one E0820 per
 //! store left, spanning the stored value; the program is otherwise untouched.
 //!
 //! Two sibling refusals keep the contract closed: **E0821** refuses an `as` cast
@@ -20,7 +20,7 @@
 //! optimisation level accepted at every other.
 
 use axle_hir::pretty::pretty_type;
-use axle_hir::HirProgram;
+use axle_hir::program::HirProgram;
 
 use crate::error::SemanticError;
 

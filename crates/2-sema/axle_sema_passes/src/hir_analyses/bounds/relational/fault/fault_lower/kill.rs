@@ -18,8 +18,9 @@
 
 use std::collections::HashSet;
 
+use axle_hir::expr::{ExprWrite, HirCallExpr, HirExpr, HirExprKind, HirLValue};
+use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
-use axle_hir::{ExprWrite, HirCallExpr, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind};
 use axle_hir_core::ids::FunctionId;
 
 use super::lower::{LenGuard, Lower};
@@ -217,10 +218,12 @@ mod tests {
         AccessBytes, BoundsCheckPolicy, HirLenSource, IndexSignedness, SpawnRuntime,
     };
 
-    use axle_hir::{
-        HirAssignExpr, HirAwait, HirAwaitTimeout, HirBlock, HirCallTarget, HirCoroCreate,
-        HirIncDecExpr, HirJoinCreate, HirSpawn, HirSuperCall, NodeIdAllocator, RootBinding,
+    use axle_hir::expr::{
+        HirAssignExpr, HirAwait, HirAwaitTimeout, HirCallTarget, HirCoroCreate, HirIncDecExpr,
+        HirJoinCreate, HirSpawn, RootBinding,
     };
+    use axle_hir::program::NodeIdAllocator;
+    use axle_hir::stmt::{HirBlock, HirSuperCall};
 
     use axle_sema_kernel::relational::Dbc;
 

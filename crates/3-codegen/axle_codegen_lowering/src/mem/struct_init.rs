@@ -1,6 +1,6 @@
 //! `StructName { field: value, ... }` lowering — alloca-and-populate.
 
-use axle_hir::HirFieldInit;
+use axle_hir::expr::HirFieldInit;
 use axle_hir_core::ids::TypeId;
 
 use axle_codegen_llvm_kernel::ir::Value;

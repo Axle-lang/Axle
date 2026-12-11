@@ -19,7 +19,8 @@ pub(crate) mod types;
 pub use error::ParseError;
 pub use parser::Parser;
 
-use axle_ast::{Program, Span};
+use axle_ast::program::Program;
+use axle_ast::Span;
 
 use axle_lexer::SpannedToken;
 

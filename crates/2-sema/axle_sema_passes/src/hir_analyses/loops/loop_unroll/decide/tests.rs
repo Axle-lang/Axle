@@ -10,7 +10,8 @@ use axle_common::limits::{
 };
 use axle_common::VectorizeHint;
 use axle_diagnostics::Span;
-use axle_hir::{HirExprKind, HirIndexExpr, HirRangeBinary, HirStmt, HirStmtKind};
+use axle_hir::expr::{HirExprKind, HirIndexExpr, HirRangeBinary};
+use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir_core::ids::HirNodeId;
 use axle_hir_core::stamp::Stamped;
 use axle_hir_core::ty::HirType;
@@ -78,7 +79,7 @@ fn large_random_access_body() -> HirBlock {
 
 /// A call to a non-vector target.
 fn a_call() -> HirExpr {
-    use axle_hir::{CallEffect, HirCallExpr, HirCallTarget};
+    use axle_hir::expr::{CallEffect, HirCallExpr, HirCallTarget};
     use axle_hir_core::ids::FunctionId;
     expr(HirExprKind::Call(HirCallExpr {
         target: HirCallTarget::Function(FunctionId::new(0)),
@@ -100,11 +101,11 @@ fn random_access_body_with_call() -> HirBlock {
 /// A body holding one `while` whose stamped trip count is `trip_count`.
 fn body_with_inner_while(trip_count: HirTripCount) -> HirBlock {
     let inner = HirStmt::new(
-        HirStmtKind::While(axle_hir::HirWhileStmt {
+        HirStmtKind::While(axle_hir::stmt::HirWhileStmt {
             condition: expr(HirExprKind::BoolLiteral(true)),
             body: empty_body(),
             bounds_prechecks: Vec::new(),
-            meta: axle_hir::HirLoopMeta {
+            meta: axle_hir::stmt::HirLoopMeta {
                 trip_count,
                 ..Default::default()
             },
@@ -116,7 +117,7 @@ fn body_with_inner_while(trip_count: HirTripCount) -> HirBlock {
 
 /// The body `auto_vectorize` emits for its main loop: one vector store.
 fn vector_main_body() -> HirBlock {
-    use axle_hir::{CallEffect, HirCallExpr, HirCallTarget};
+    use axle_hir::expr::{CallEffect, HirCallExpr, HirCallTarget};
     use axle_hir_core::vector::{VectorElem, VectorOp, VectorShape};
     let store = expr(HirExprKind::Call(HirCallExpr {
         target: HirCallTarget::VectorBuiltin {

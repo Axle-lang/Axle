@@ -19,8 +19,8 @@
 //! literal argument that already flows would hand the later passes a
 //! different HIR for the same value.
 
-use axle_ast::{Expression as AstExpression, ExpressionKind};
-use axle_hir::{HirCallTarget, HirExpr};
+use axle_ast::expression::{Expression as AstExpression, ExpressionKind};
+use axle_hir::expr::{HirCallTarget, HirExpr};
 use axle_hir_core::ids::TypeId;
 use axle_hir_core::ty::HirType;
 
@@ -164,7 +164,7 @@ mod tests {
     /// A hoisted (non-capturing) lambda's `HirFunction` — every lowered
     /// lambda argument lands on `HirProgram.functions` with a name
     /// starting `__lambda_` (`ctrl::lambda::LambdaFunction::hoist`).
-    fn hoisted_lambda(hir: &axle_hir::HirProgram) -> &axle_hir::HirFunction {
+    fn hoisted_lambda(hir: &axle_hir::program::HirProgram) -> &axle_hir::program::HirFunction {
         hir.functions
             .iter()
             .find(|f| f.name.starts_with("__lambda_"))

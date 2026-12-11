@@ -3,7 +3,7 @@
 //!
 //! Pipeline role: called by the class and struct lowerers with what the
 //! source wrote (the `extern "<abi>"` marker, the annotations above it)
-//! and recorded on [`axle_hir::HirProgram::layout_repr`].
+//! and recorded on [`axle_hir::program::HirProgram::layout_repr`].
 //!
 //! Entry: an AST declaration. Exit: either an entry in that table, or none —
 //! and *none* is the answer for every ordinary type, which is why the table
@@ -14,7 +14,7 @@
 //! (`field_layout`, `field_inline`) from re-deriving the answer from a
 //! shape that no longer carries the marker.
 
-use axle_ast::{Annotation, ExternAbi};
+use axle_ast::declaration::{Annotation, ExternAbi};
 use axle_diagnostics::Span;
 use axle_hir_core::ids::TypeId;
 use axle_hir_core::ty::{LayoutRepr, RecordPacking};
@@ -72,7 +72,7 @@ pub(in crate::hir_builder) fn record_declared_layout(
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::{HirProgram, HirTypeDef};
+    use axle_hir::program::{HirProgram, HirTypeDef};
     use axle_hir_core::ty::LayoutRepr;
 
     use crate::error::ErrorCode;

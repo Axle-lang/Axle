@@ -10,7 +10,7 @@
 //! The worker-side entry lives in [`super::thunk`]; [`resolve_target`] builds
 //! the [`SpawnKind`] and [`SpawnArgsPlan`] it consumes.
 
-use axle_hir::{HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirSpawn};
+use axle_hir::expr::{HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirSpawn};
 use axle_hir_core::ids::{FunctionId, TypeId};
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::{AbandonedBlockRelease, SpawnResult};
@@ -336,7 +336,8 @@ fn resolve_callee<'ctx, 'hir>(
 mod tests {
     use axle_common::IntBits;
     use axle_diagnostics::Span;
-    use axle_hir::{ArgHandover, HirExpr, HirExprKind, HirProgram, HirSpawn};
+    use axle_hir::expr::{ArgHandover, HirExpr, HirExprKind, HirSpawn};
+    use axle_hir::program::HirProgram;
     use axle_hir_core::ids::HirNodeId;
     use axle_hir_core::ty::HirType;
     use axle_hir_core::verdict::SpawnRuntime;

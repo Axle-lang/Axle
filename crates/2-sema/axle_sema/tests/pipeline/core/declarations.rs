@@ -1,6 +1,6 @@
 //! Top-level + nested declarations + nested functions.
 
-use axle_hir::{HirExpr, HirExprKind};
+use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir_core::naming;
 use axle_hir_core::ty::HirType;
 

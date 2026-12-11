@@ -2,9 +2,9 @@
 //! rather than left to codegen, so a mismatch is a user-facing E0001 at the
 //! operand's span instead of an internal codegen trace.
 
-use axle_ast::Expression as AstExpression;
+use axle_ast::expression::Expression as AstExpression;
 use axle_diagnostics::Span;
-use axle_hir::{HirStmt, HirStmtKind};
+use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir_core::ty::HirType;
 
 use crate::error::SemanticError;

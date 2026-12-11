@@ -256,7 +256,7 @@ mod tests {
     use axle_hir_core::ty::HirType;
 
     use super::*;
-    use crate::HirAssignExpr;
+    use crate::expr::HirAssignExpr;
 
     fn expr(kind: HirExprKind) -> HirExpr {
         HirExpr::new(HirNodeId::new(0), Span::dummy(), HirType::I32, kind)
@@ -373,7 +373,7 @@ mod tests {
 
     #[test]
     fn test_binding_address_of_a_field_of_a_pointer_receiver_reaches_no_slot() {
-        let field = expr(HirExprKind::Field(crate::HirFieldExpr {
+        let field = expr(HirExprKind::Field(crate::expr::HirFieldExpr {
             receiver: Box::new(local_of_type(POINTER_RECEIVER, pointer_type())),
             index: 0,
             origin: axle_hir_core::ids::TypeId::new(1),
@@ -395,7 +395,7 @@ mod tests {
             INLINE_RECORD,
             HirType::User(axle_hir_core::ids::TypeId::new(3)),
         );
-        let field = expr(HirExprKind::Field(crate::HirFieldExpr {
+        let field = expr(HirExprKind::Field(crate::expr::HirFieldExpr {
             receiver: Box::new(record),
             index: 0,
             origin: axle_hir_core::ids::TypeId::new(1),

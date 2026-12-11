@@ -8,9 +8,9 @@
 //! The `Weak` half is [`weak_call`](super::weak_call); the verbs themselves are
 //! chosen in `hir_builder::expr::mem::ownership_verbs`.
 
-use axle_ast::Expression as AstExpression;
+use axle_ast::expression::Expression as AstExpression;
 use axle_diagnostics::Span;
-use axle_hir::{HirExpr, HirExprKind};
+use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir_core::ty::HirType;
 
 use crate::error::SemanticError;
@@ -86,7 +86,7 @@ pub(crate) fn unshare(ctx: &mut LowerCtx, operand: &AstExpression, span: Span) -
     ctx.make_expr(
         span,
         result_ty,
-        HirExprKind::TryUnwrapShared(Box::new(axle_hir::HirTryUnwrap {
+        HirExprKind::TryUnwrapShared(Box::new(axle_hir::expr::HirTryUnwrap {
             // Lowered before `local_nullability` has proved any binding, so a
             // bare local reads as `MaybeNull`.
             nullability: inner.operand_nullability_with(|_| None),

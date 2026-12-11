@@ -11,7 +11,7 @@
 
 use std::collections::HashSet;
 
-use axle_hir::{HirExpr, HirExprKind};
+use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir_core::ids::{HirNodeId, LocalId, ParamId};
 use axle_hir_core::ops::ArithOp;
 
@@ -117,7 +117,7 @@ fn as_local(e: &HirExpr) -> Option<LocalId> {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::HirArithBinary;
+    use axle_hir::expr::HirArithBinary;
     use axle_hir_core::ids::HirNodeId;
     use axle_hir_core::ty::HirType;
 

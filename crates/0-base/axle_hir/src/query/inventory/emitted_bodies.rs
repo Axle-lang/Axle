@@ -81,7 +81,9 @@ mod tests {
     use axle_hir_core::ty::HirType;
 
     use super::*;
-    use crate::{HirBlock, HirExprKind, HirFunction, HirLoopMeta, HirStmtKind, HirWhileStmt};
+    use crate::expr::HirExprKind;
+    use crate::program::HirFunction;
+    use crate::stmt::{HirBlock, HirLoopMeta, HirStmtKind, HirWhileStmt};
 
     const TEMPLATE_NODE: u32 = 1;
     const INNER_NODE: u32 = 2;

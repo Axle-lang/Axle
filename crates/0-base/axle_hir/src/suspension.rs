@@ -239,7 +239,7 @@ mod tests {
             HirNodeId::new(10),
             Span::dummy(),
             axle_hir_core::ty::HirType::Unit,
-            HirExprKind::AsyncBlock(Box::new(crate::HirBlock::empty(Span::dummy()))),
+            HirExprKind::AsyncBlock(Box::new(crate::stmt::HirBlock::empty(Span::dummy()))),
         );
         assert_eq!(
             block.suspension_point(),
@@ -279,7 +279,7 @@ mod tests {
         let stmt = HirStmt::new(
             HirStmtKind::Synchronized(HirSynchronizedStmt {
                 lock: await_expr(),
-                body: crate::HirBlock::empty(Span::dummy()),
+                body: crate::stmt::HirBlock::empty(Span::dummy()),
                 exclusion: MonitorExclusion::default(),
             }),
             Span::dummy(),

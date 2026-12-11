@@ -7,7 +7,7 @@
 //! spliced at its own point. The rows are verbatim: a reorder is a miscompile, and
 //! [`super::schedule`]'s order test is the guard that catches it.
 
-use axle_hir::HirProgram;
+use axle_hir::program::HirProgram;
 
 use axle_sema_kernel::pass::{always, no_hook, PassTier, PipelineEntry, RewritePass, StampPass};
 

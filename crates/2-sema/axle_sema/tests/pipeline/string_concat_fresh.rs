@@ -5,8 +5,9 @@
 //! name; codegen refuses such a join. The end-to-end sample sees the crash; this
 //! reads the HIR the real front end produced.
 
+use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::program::HirFunction;
 use axle_hir::visitor::{walk_hir_expr, walk_hir_function, HirVisit};
-use axle_hir::{HirExpr, HirExprKind, HirFunction};
 
 use super::analyze_code;
 

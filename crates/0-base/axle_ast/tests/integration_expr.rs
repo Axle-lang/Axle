@@ -1,5 +1,6 @@
 #![allow(clippy::approx_constant)]
-use axle_ast::*;
+use axle_ast::expression::*;
+use axle_ast::{NodeId, Span};
 
 // ============ EXPRESSION VARIANTS ============
 

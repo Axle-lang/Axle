@@ -7,10 +7,12 @@
 //! (E0001), a class with no base (E0040), a base chain with no constructor
 //! anywhere on it (E0041). Nothing is left for codegen to report.
 
-use axle_ast::Expression as AstExpression;
+use axle_ast::expression::Expression as AstExpression;
 use axle_diagnostics::Span;
 use axle_hir::build::NodeBuilder;
-use axle_hir::{HirExpr, HirStmt, HirStmtKind, HirSuperCall, HirTypeDef};
+use axle_hir::expr::HirExpr;
+use axle_hir::program::HirTypeDef;
+use axle_hir::stmt::{HirStmt, HirStmtKind, HirSuperCall};
 use axle_hir_core::ids::{FunctionId, TypeId};
 use axle_hir_core::ty::HirType;
 

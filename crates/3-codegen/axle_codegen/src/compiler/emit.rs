@@ -9,7 +9,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use axle_common::{timed, Profiler};
-use axle_hir::HirProgram;
+use axle_hir::program::HirProgram;
 
 use axle_codegen_llvm_kernel::ir::Context;
 use axle_codegen_llvm_kernel::machine::{EmitFormat, Reloc};
@@ -315,7 +315,9 @@ mod tests {
     use axle_codegen_llvm_kernel::ir::Context;
     use axle_codegen_llvm_kernel::machine::Reloc;
 
-    use axle_hir::{HirBlock, HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt, HirStmtKind};
+    use axle_hir::expr::{HirExpr, HirExprKind};
+    use axle_hir::program::{HirFunction, HirProgram};
+    use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 
     use axle_codegen_lowering::error::CodegenError;
 

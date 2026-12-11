@@ -3,7 +3,7 @@
 
 use std::borrow::Cow;
 
-use axle_ast::Program;
+use axle_ast::program::Program;
 
 use super::LoweringOptions;
 use crate::hir_builder::pre_passes::{annotation_check, target_filter};

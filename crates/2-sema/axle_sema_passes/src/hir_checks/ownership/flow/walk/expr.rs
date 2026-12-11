@@ -1,6 +1,6 @@
 //! Expression-level walker for the ownership lattice.
 
-use axle_hir::{HirArraySegment, HirExpr, HirExprKind, HirLValue};
+use axle_hir::expr::{HirArraySegment, HirExpr, HirExprKind, HirLValue};
 
 use axle_sema_facts::cfg::unwind;
 
@@ -369,10 +369,9 @@ pub(super) fn walk_expr(t: &mut Tracker<'_>, expr: &HirExpr, state: &mut State) 
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{
-        HirCompoundExpr, HirExpr, HirExprKind, HirIncDecExpr, HirLValue, HirLocal, HirProgram,
-        HirStmt, HirStmtKind,
-    };
+    use axle_hir::expr::{HirCompoundExpr, HirExpr, HirExprKind, HirIncDecExpr, HirLValue};
+    use axle_hir::program::{HirLocal, HirProgram};
+    use axle_hir::stmt::{HirStmt, HirStmtKind};
     use axle_hir_core::ids::{HirNodeId, LocalId};
     use axle_hir_core::ops::{ArithOp, CompoundOp, IncDecOp};
     use axle_hir_core::ty::HirType;

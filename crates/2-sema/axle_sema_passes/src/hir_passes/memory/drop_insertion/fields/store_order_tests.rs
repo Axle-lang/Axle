@@ -5,8 +5,10 @@
 //! frees a snapshot taken before it: the stored value is computed against a
 //! field that still holds a live buffer, and a value that raises leaves it so.
 
+use axle_hir::expr::{HirExprKind, HirLValue};
+use axle_hir::program::{HirFunction, HirProgram};
+use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_stmt, HirVisit};
-use axle_hir::{HirExprKind, HirFunction, HirLValue, HirProgram, HirStmt, HirStmtKind};
 use axle_hir_core::ids::LocalId;
 
 use crate::tests;

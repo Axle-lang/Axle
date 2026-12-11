@@ -40,12 +40,12 @@ use crate::stmt::HirStmt;
 /// in the frame. Carried on the node, each travels with the call it describes.
 ///
 /// The discharged fault is not carried here: it is a program-level bridge on
-/// [`HirProgram`](crate::HirProgram) — the `discharged_faults` set — rebuilt
+/// [`HirProgram`](crate::program::HirProgram) — the `discharged_faults` set — rebuilt
 /// every compile alongside `call_interface_facts`, and read before any body is
 /// renumbered.
 ///
 /// Neither `Copy` nor `Eq`: [`Self::unwind_cleanups`] is a statement list, which
-/// has no size known in advance and no equality (an [`crate::HirStmt`] is a tree
+/// has no size known in advance and no equality (an [`crate::stmt::HirStmt`] is a tree
 /// of spans and ids, not a value two of which are meaningfully "the same"). The
 /// summary is read through a shared borrow at its one consumer, which is what a
 /// call-site fact wants anyway.
@@ -126,7 +126,7 @@ pub struct CallEffect {
 #[derive(Debug, Clone, Default)]
 pub struct CallSiteFacts {
     /// The owned-local scope-exit cleanups live at this call, and the set they
-    /// belong to — the same [`crate::UnwindCleanups`] an allocation or an
+    /// belong to — the same [`crate::expr::UnwindCleanups`] an allocation or an
     /// `await` carries, so the two carriers of one fact have one shape.
     ///
     /// The normal-exit edge runs these as ordinary statements; the unwind edge

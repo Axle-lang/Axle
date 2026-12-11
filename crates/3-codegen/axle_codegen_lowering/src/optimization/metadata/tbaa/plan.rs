@@ -2,7 +2,7 @@
 //! `TargetData` offsets, never an HIR expression shape) to build a path-aware
 //! [`FieldTbaaPlan`] whose offsets are the ones the field GEPs use.
 
-use axle_hir::HirTypeDef;
+use axle_hir::program::HirTypeDef;
 use axle_hir_core::ids::TypeId;
 use axle_hir_core::ty::AliasClass;
 

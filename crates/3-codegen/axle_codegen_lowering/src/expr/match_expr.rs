@@ -8,7 +8,7 @@
 //! Deciding *whether* an arm is taken is [`super::match_pattern`]'s; this
 //! module owns only the blocks that decision routes between.
 
-use axle_hir::{HirExpr, HirMatch};
+use axle_hir::expr::{HirExpr, HirMatch};
 use axle_hir_core::ty::HirType;
 
 use axle_codegen_llvm_kernel::ir::{Addr, Block, Value};
@@ -37,7 +37,7 @@ struct MatchLayout<'ctx, 'a> {
 
 /// One arm and the context it is lowered in.
 struct MatchArmSite<'a, 'ctx> {
-    arm: &'a axle_hir::HirMatchArm,
+    arm: &'a axle_hir::expr::HirMatchArm,
     /// The scrutinee expression, read again when an arm takes a payload out of
     /// its storage.
     scrutinee: &'a HirExpr,
@@ -206,10 +206,10 @@ fn emit_nonexhaustive_abort<'ctx, 'hir>(
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{
-        HirBlock, HirExpr, HirExprKind, HirFunction, HirMatch, HirMatchArm, HirPattern, HirProgram,
-        HirStmt, HirStmtKind,
-    };
+    use axle_hir::expr::{HirExpr, HirExprKind, HirMatch, HirMatchArm};
+    use axle_hir::pattern::HirPattern;
+    use axle_hir::program::{HirFunction, HirProgram};
+    use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
     use axle_hir_core::ids::HirNodeId;
     use axle_hir_core::ty::HirType;
 

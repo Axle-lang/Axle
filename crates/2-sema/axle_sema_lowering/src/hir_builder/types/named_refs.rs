@@ -4,7 +4,7 @@
 //! referenced name is synthesised from stdlib metadata before the
 //! read-only resolver runs.
 
-use axle_ast::AxleType;
+use axle_ast::types::AxleType;
 
 /// Walk an `AxleType` tree and collect every `Named { name }` it
 /// contains (including nested in `Pointer` / `Array` / `Nullable` /

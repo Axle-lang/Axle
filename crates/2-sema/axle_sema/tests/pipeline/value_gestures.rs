@@ -5,9 +5,11 @@
 //! `tests/samples/compile_pass/structs/copy_then_replace_field_keeps_the_source_readable.axle`
 //! and `own_hands_a_struct_to_a_new_name.axle`.
 
-use axle_ast::OwnershipKind;
+use axle_ast::declaration::OwnershipKind;
+use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
+use axle_hir::program::{HirFunction, HirProgram};
+use axle_hir::stmt::HirStmtKind;
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
-use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirFunction, HirProgram, HirStmtKind};
 
 use super::{analyze_code, analyze_code_uninlined, user_fn};
 use crate::error::ErrorCode;

@@ -26,8 +26,9 @@ use axle_diagnostics::Span;
 use axle_hir_core::ids::HirNodeId;
 use axle_hir_core::verdict::{AllocEscape, HirAllocStrategy, LeakReason};
 
+use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
-use axle_hir::{HirBlock, HirExpr, HirExprKind, HirStmt, HirStmtKind};
 
 use axle_sema_ownership::decide::ReclaimingTier;
 

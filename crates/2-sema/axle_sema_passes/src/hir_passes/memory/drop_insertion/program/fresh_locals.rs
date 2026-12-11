@@ -9,10 +9,10 @@
 
 use std::collections::{HashMap, HashSet};
 
+use axle_hir::expr::{HirExpr, HirExprKind, HirLValue, MutationRef};
+use axle_hir::query::record_binding_write;
+use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
-use axle_hir::{
-    record_binding_write, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind, MutationRef,
-};
 use axle_hir_core::ids::LocalId;
 
 use super::path_verdict::{path_storage, PathCtx};

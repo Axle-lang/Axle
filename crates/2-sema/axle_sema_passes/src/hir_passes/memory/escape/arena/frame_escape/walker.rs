@@ -7,7 +7,7 @@
 use std::collections::{HashMap, HashSet};
 use std::iter;
 
-use axle_hir::{AggregateFlow, HirExpr, HirExprKind};
+use axle_hir::expr::{AggregateFlow, HirExpr, HirExprKind};
 use axle_hir_core::ids::{HirNodeId, LocalId};
 use axle_hir_core::ty::HirType;
 

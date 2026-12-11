@@ -21,7 +21,7 @@
 
 use std::mem;
 
-use axle_hir::{CallEffect, HirCallTarget, HirExpr};
+use axle_hir::expr::{CallEffect, HirCallTarget, HirExpr};
 use axle_hir_core::ids::FunctionId;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::{CallerBuffers, TailPosition};
@@ -339,11 +339,13 @@ fn call_result<'ctx, 'hir>(
 mod tests {
     use axle_common::Mutability;
     use axle_diagnostics::Span;
-    use axle_hir::{
-        CallEffect, HirAllocation, HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind,
-        HirField, HirFieldExpr, HirFunction, HirLocal, HirParameter, HirProgram, HirStmt,
-        HirStmtKind, HirTypeDef,
+    use axle_hir::expr::{
+        CallEffect, HirAllocation, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirFieldExpr,
     };
+    use axle_hir::program::{
+        HirField, HirFunction, HirLocal, HirParameter, HirProgram, HirTypeDef,
+    };
+    use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
     use axle_hir_core::ids::{FunctionId, HirNodeId, ImportId, LocalId, MethodId, ParamId};
     use axle_hir_core::naming::Visibility;
     use axle_hir_core::ty::HirType;
@@ -380,7 +382,7 @@ mod tests {
             HirNodeId::new(0),
             Span::dummy(),
             HirType::I32,
-            HirExprKind::Call(axle_hir::HirCallExpr {
+            HirExprKind::Call(axle_hir::expr::HirCallExpr {
                 target: HirCallTarget::Function(FunctionId::new(0)),
                 args: vec![],
                 callee_span: Span::dummy(),
@@ -523,7 +525,7 @@ mod tests {
             body: HirBlock::new(
                 vec![
                     HirStmt::new(
-                        HirStmtKind::VariableDecl(axle_hir::HirVariableDecl {
+                        HirStmtKind::VariableDecl(axle_hir::stmt::HirVariableDecl {
                             local: o,
                             name: "o".into(),
                             ty: handle_ty.clone(),

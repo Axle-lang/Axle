@@ -17,10 +17,10 @@
 //! validated (`check_inheritance`). Exit: every reachable class and exception
 //! slot carries its supertypes.
 
+use axle_ast::declaration::Declaration;
 use axle_ast::declaration::{ClassDecl, ExceptionDecl, HasGenericParams};
-use axle_ast::Declaration;
 use axle_diagnostics::Span;
-use axle_hir::ClauseInstalled;
+use axle_hir::program::ClauseInstalled;
 use axle_hir_core::ids::TypeId;
 
 use crate::hir_builder::ctx::LowerCtx;

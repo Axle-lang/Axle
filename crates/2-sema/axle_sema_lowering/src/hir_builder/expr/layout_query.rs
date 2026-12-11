@@ -34,9 +34,10 @@
 //! would cost a file format written against a number the next release
 //! moves.
 
-use axle_ast::AxleType;
+use axle_ast::types::AxleType;
 use axle_diagnostics::Span;
-use axle_hir::{pretty, HirExpr, HirExprKind, HirLayoutQuery};
+use axle_hir::expr::{HirExpr, HirExprKind, HirLayoutQuery};
+use axle_hir::pretty;
 use axle_hir_core::ids::TypeId;
 use axle_hir_core::ty::{ArraySize, HirType};
 

@@ -14,7 +14,10 @@ use axle_diagnostics::Span;
 use axle_hir_core::ids::{FunctionId, TypeId};
 use axle_hir_core::naming;
 
-use axle_hir::{visitor, HirExpr, HirFunction, HirVisitMut, NodeIdAllocator, TraitDefaultImpl};
+use axle_hir::expr::HirExpr;
+use axle_hir::program::{HirFunction, NodeIdAllocator, TraitDefaultImpl};
+use axle_hir::visitor;
+use axle_hir::visitor::HirVisitMut;
 use axle_hir_exports::HirTraitExport;
 
 use axle_hir_core::ty::hierarchy::{walk_ordered, Order};

@@ -1,7 +1,7 @@
 //! Field and payload type enumeration shared by the seeding closure and the
 //! stamping universe.
 
-use axle_hir::{HirField, HirTypeDef};
+use axle_hir::program::{HirField, HirTypeDef};
 use axle_hir_core::ids::TypeId;
 use axle_hir_core::ty::HirType;
 

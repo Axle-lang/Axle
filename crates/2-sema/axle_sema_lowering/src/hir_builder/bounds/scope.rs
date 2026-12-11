@@ -16,7 +16,7 @@
 //! ([`BoundsScope::invalidate_place`]); [`super::check_index_access`] reads
 //! them to pick the policy.
 
-use axle_hir::{HirExpr, HirExprKind};
+use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir_core::ids::LocalId;
 use axle_interval::{Interval, NEG_INF, POS_INF};
 

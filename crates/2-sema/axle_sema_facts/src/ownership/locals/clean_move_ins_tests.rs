@@ -4,10 +4,9 @@
 
 use axle_common::DataInit;
 use axle_diagnostics::Span;
-use axle_hir::{
-    HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirFunction, HirLValue, HirNewArray, HirProgram,
-    HirStmt, HirStmtKind, HirVariableDecl,
-};
+use axle_hir::expr::{HirAssignExpr, HirExpr, HirExprKind, HirLValue, HirNewArray};
+use axle_hir::program::{HirFunction, HirProgram};
+use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirVariableDecl};
 use axle_hir_core::ids::{HirNodeId, LocalId, TypeId};
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::{ArrayCountCheck, ArrayCountProof, HirAllocStrategy};

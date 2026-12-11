@@ -6,7 +6,7 @@
 //! check and its dispatch are the ones `receiver.method()` would get.
 
 use axle_diagnostics::Span;
-use axle_hir::HirExpr;
+use axle_hir::expr::HirExpr;
 use axle_hir_core::ids::TypeId;
 
 use super::finish::{finish_method_call, MethodCallSite, ReceiverSource};

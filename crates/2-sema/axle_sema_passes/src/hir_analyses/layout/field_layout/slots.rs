@@ -5,7 +5,7 @@ use std::collections::HashSet;
 
 use axle_common::layout;
 use axle_common::layout::{FieldShape, LayoutPolicy};
-use axle_hir::{HirField, HirProgram, HirTypeDef};
+use axle_hir::program::{HirField, HirProgram, HirTypeDef};
 use axle_hir_core::ids::TypeId;
 
 /// Fill [`HirProgram::field_slots`] for every type worth packing.

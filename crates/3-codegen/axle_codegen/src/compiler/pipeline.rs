@@ -9,7 +9,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use axle_hir::HirProgram;
+use axle_hir::program::HirProgram;
 
 use axle_codegen_llvm_kernel::ir::Context;
 use axle_codegen_llvm_kernel::machine::{
@@ -297,7 +297,7 @@ mod tests {
     use axle_codegen_llvm_kernel::module::{Module, ModuleLinkError};
 
     use axle_common::target::{Arch, Platform, Target};
-    use axle_hir::HirProgram;
+    use axle_hir::program::HirProgram;
 
     use axle_codegen_lowering::OptLevel;
 

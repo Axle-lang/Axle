@@ -18,7 +18,8 @@
 
 use std::collections::HashSet;
 
-use axle_hir::{HirBlock, HirFunction};
+use axle_hir::program::HirFunction;
+use axle_hir::stmt::HirBlock;
 use axle_hir_core::ids::ParamId;
 
 use crate::hir_analyses::relational::container::field_write::{
@@ -72,10 +73,12 @@ mod tests {
 
     use axle_common::Mutability;
     use axle_diagnostics::Span;
-    use axle_hir::{
-        HirAssignExpr, HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirFieldExpr,
-        HirFunction, HirIncDecExpr, HirLValue, HirProgram, HirStmt, HirStmtKind, HirVariableDecl,
+    use axle_hir::expr::{
+        HirAssignExpr, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirFieldExpr,
+        HirIncDecExpr, HirLValue,
     };
+    use axle_hir::program::{HirFunction, HirProgram};
+    use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirVariableDecl};
     use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, ParamId, TypeId};
     use axle_hir_core::ops::IncDecOp;
     use axle_hir_core::stamp::Stamped;

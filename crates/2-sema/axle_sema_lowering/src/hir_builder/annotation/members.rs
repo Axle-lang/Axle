@@ -8,7 +8,7 @@
 //! annotation another judged and nobody honoured — which is why a `when`
 //! block's methods are enumerated here with the class's own.
 
-use axle_ast::{Annotation, ClassMember, Declaration, DeclarationKind, FunctionDecl};
+use axle_ast::declaration::{Annotation, ClassMember, Declaration, DeclarationKind, FunctionDecl};
 
 /// A method, with the type it is declared on.
 #[derive(Debug, Clone, Copy)]

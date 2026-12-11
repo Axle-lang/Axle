@@ -7,8 +7,10 @@
 //! share the source and differ in one number or one call site, so each refusal
 //! is read against the acceptance that proves the pass was running.
 
+use axle_hir::expr::HirExprKind;
+use axle_hir::program::HirProgram;
+use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_stmt, HirVisit};
-use axle_hir::{HirExprKind, HirProgram, HirStmt, HirStmtKind};
 use axle_hir_core::ops::CmpOp;
 use axle_hir_core::verdict::LoopUnrollDirective;
 

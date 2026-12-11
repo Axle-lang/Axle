@@ -10,8 +10,10 @@
 
 use std::collections::HashMap;
 
+use axle_hir::expr::{HirExpr, HirExprKind, UnwindCleanups};
+use axle_hir::program::HirProgram;
+use axle_hir::visitor;
 use axle_hir::visitor::HirVisitMut;
-use axle_hir::{visitor, HirExpr, HirExprKind, HirProgram, UnwindCleanups};
 use axle_hir_core::ids::HirNodeId;
 
 use axle_sema_facts::cfg::unwind;
@@ -49,10 +51,9 @@ impl HirVisitMut for UnwindStamper<'_> {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{
-        CallEffect, HirBlock, HirCallExpr, HirCallTarget, HirFunction, HirStmt, HirStmtKind,
-        WithheldLevel,
-    };
+    use axle_hir::expr::{CallEffect, HirCallExpr, HirCallTarget, WithheldLevel};
+    use axle_hir::program::HirFunction;
+    use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
     use axle_hir_core::ids::FunctionId;
     use axle_hir_core::ty::HirType;
 

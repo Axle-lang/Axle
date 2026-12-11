@@ -120,7 +120,9 @@ mod tests {
     use axle_hir_core::ty::HirType;
 
     use super::*;
-    use crate::{CallEffect, HirBlock, HirCallExpr, HirCallTarget, HirFunction};
+    use crate::expr::{CallEffect, HirCallExpr, HirCallTarget};
+    use crate::program::HirFunction;
+    use crate::stmt::HirBlock;
 
     const CHECKED_WORD: &str = "word_get_u16_le";
     const UNCHECKED_WORD: &str = "word_get_u16_le_unchecked";

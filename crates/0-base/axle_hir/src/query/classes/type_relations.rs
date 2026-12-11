@@ -9,7 +9,7 @@ use axle_hir_core::ids::{FunctionId, TypeId};
 use axle_hir_core::naming;
 use axle_hir_core::ty::HirType;
 
-use crate::{HirFunction, HirProgram, HirTraitMethod, HirTypeDef};
+use crate::program::{HirFunction, HirProgram, HirTraitMethod, HirTypeDef};
 
 impl HirProgram {
     /// The name `owner` declares for the field at `index` — a field expression

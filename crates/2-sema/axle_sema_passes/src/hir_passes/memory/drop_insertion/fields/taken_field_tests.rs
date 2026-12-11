@@ -4,8 +4,11 @@
 //! could leave a second owner or a reader of the emptied field keeps the holder
 //! instead.
 
+use axle_hir::expr::{HirExprKind, HirLValue};
+use axle_hir::program::HirProgram;
+use axle_hir::stmt::{HirStmt, HirStmtKind};
+use axle_hir::visitor;
 use axle_hir::visitor::HirVisit;
-use axle_hir::{visitor, HirExprKind, HirLValue, HirProgram, HirStmt, HirStmtKind};
 
 use crate::tests;
 

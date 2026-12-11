@@ -8,7 +8,7 @@ pub mod break_continue;
 pub mod definite_assignment;
 pub mod reachable_return;
 
-use axle_hir::HirProgram;
+use axle_hir::program::HirProgram;
 use axle_hir_core::ty::HirType;
 
 use super::harness;
@@ -45,7 +45,8 @@ fn is_non_unit(ty: &axle_hir_core::ty::HirType) -> bool {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{HirBlock, HirFunction, HirProgram};
+    use axle_hir::program::{HirFunction, HirProgram};
+    use axle_hir::stmt::HirBlock;
     use axle_hir_core::ty::HirType;
 
     use super::*;

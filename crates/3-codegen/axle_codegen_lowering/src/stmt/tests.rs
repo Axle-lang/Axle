@@ -2,9 +2,9 @@
 
 use axle_common::Mutability;
 use axle_diagnostics::Span;
-use axle_hir::{
-    HirBlock, HirElse, HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt, HirStmtKind,
-};
+use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::program::{HirFunction, HirProgram};
+use axle_hir::stmt::{HirBlock, HirElse, HirStmt, HirStmtKind};
 use axle_hir_core::ids::HirNodeId;
 use axle_hir_core::ops::ArithOp;
 use axle_hir_core::ty::{HirType, ScalarSignedness};
@@ -45,7 +45,7 @@ fn run(f: HirFunction) {
 fn if_then_else_returns_each_branch() {
     // fn f() : i32 { if true { return 1; } else { return 2; } }
     let stmts = vec![HirStmt::new(
-        HirStmtKind::If(axle_hir::HirIfStmt {
+        HirStmtKind::If(axle_hir::stmt::HirIfStmt {
             condition: bool_lit(true),
             then_block: HirBlock::new(
                 vec![HirStmt::new(
@@ -71,7 +71,7 @@ fn if_then_else_returns_each_branch() {
 fn while_with_break_compiles() {
     let stmts = vec![
         HirStmt::new(
-            HirStmtKind::While(axle_hir::HirWhileStmt {
+            HirStmtKind::While(axle_hir::stmt::HirWhileStmt {
                 condition: bool_lit(true),
                 body: HirBlock::new(
                     vec![HirStmt::new(HirStmtKind::Break, Span::dummy())],
@@ -93,7 +93,7 @@ fn while_with_break_compiles() {
 /// user-facing refusal.
 #[test]
 fn test_for_of_non_range_reports_internal_err() {
-    use axle_hir::{HirForOfStmt, HirForPattern};
+    use axle_hir::stmt::{HirForOfStmt, HirForPattern};
     use axle_hir_core::ids::LocalId;
 
     use crate::error::CodegenError;
@@ -142,7 +142,8 @@ fn test_for_of_non_range_reports_internal_err() {
 /// malformed IR (or fail `verify`).
 #[test]
 fn sparse_local_ids_resolve_to_correct_binding() {
-    use axle_hir::{HirLocal, HirVariableDecl};
+    use axle_hir::program::HirLocal;
+    use axle_hir::stmt::HirVariableDecl;
     use axle_hir_core::ids::LocalId;
 
     let decl = |id: u32, init: i128| {
@@ -171,7 +172,7 @@ fn sparse_local_ids_resolve_to_correct_binding() {
         HirNodeId::new(0),
         Span::dummy(),
         HirType::I32,
-        HirExprKind::ArithBinary(axle_hir::HirArithBinary {
+        HirExprKind::ArithBinary(axle_hir::expr::HirArithBinary {
             div: Default::default(),
             signedness: ScalarSignedness::default(),
             op: ArithOp::Add,
@@ -235,7 +236,7 @@ fn test_dispatch_defer_returns_internal_err() {
 /// surface a typed `internal_err`.
 #[test]
 fn test_dispatch_nested_type_returns_internal_err() {
-    use axle_hir::NestedItemRef;
+    use axle_hir::stmt::NestedItemRef;
     use axle_hir_core::ids::TypeId;
 
     let stmts = vec![HirStmt::new(
@@ -259,7 +260,7 @@ fn test_dispatch_nested_type_returns_internal_err() {
 fn do_while_with_continue_compiles() {
     let stmts = vec![
         HirStmt::new(
-            HirStmtKind::DoWhile(axle_hir::HirDoWhileStmt {
+            HirStmtKind::DoWhile(axle_hir::stmt::HirDoWhileStmt {
                 body: HirBlock::new(
                     vec![HirStmt::new(HirStmtKind::Continue, Span::dummy())],
                     Span::dummy(),
@@ -295,7 +296,7 @@ fn errors_of(f: HirFunction) -> Vec<CodegenError> {
 /// `let dead : i32 = 2;`, the store a dead statement would leave behind.
 fn dead_let_two() -> HirStmt {
     HirStmt::new(
-        HirStmtKind::VariableDecl(axle_hir::HirVariableDecl {
+        HirStmtKind::VariableDecl(axle_hir::stmt::HirVariableDecl {
             local: axle_hir_core::ids::LocalId::new(0),
             name: "dead".into(),
             ty: HirType::I32,
@@ -309,7 +310,7 @@ fn dead_let_two() -> HirStmt {
 /// `while (true) { body }`.
 fn while_true(body: HirBlock) -> HirStmt {
     HirStmt::new(
-        HirStmtKind::While(axle_hir::HirWhileStmt {
+        HirStmtKind::While(axle_hir::stmt::HirWhileStmt {
             condition: bool_lit(true),
             body,
             bounds_prechecks: Vec::new(),
@@ -423,7 +424,7 @@ fn test_continue_in_do_while_branches_to_the_condition() {
         Span::dummy(),
     );
     let stmts = vec![HirStmt::new(
-        HirStmtKind::DoWhile(axle_hir::HirDoWhileStmt {
+        HirStmtKind::DoWhile(axle_hir::stmt::HirDoWhileStmt {
             body,
             condition: bool_lit(true),
             meta: Default::default(),

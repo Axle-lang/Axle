@@ -23,7 +23,7 @@
 
 use std::collections::HashMap;
 
-use axle_hir::{HirExpr, HirExprKind};
+use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir_core::ids::{FunctionId, LocalId, TypeId};
 use axle_hir_core::ty::HirType;
 
@@ -40,7 +40,7 @@ pub(in crate::hir_passes::memory) struct CallMoves<'a> {
     /// argument the frame takes over from one it leaves with the caller.
     pub(in crate::hir_passes::memory) results: ResultProofs<'a>,
     /// The classes whose instances are a registry index rather than storage
-    /// ([`axle_hir::HirProgram::stdlib_handle_teardowns`]). Passing one is a
+    /// ([`axle_hir::program::HirProgram::stdlib_handle_teardowns`]). Passing one is a
     /// copy of that index, so no argument position moves it.
     pub(in crate::hir_passes::memory) handle_classes: &'a HashMap<TypeId, FunctionId>,
 }

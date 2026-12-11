@@ -25,7 +25,8 @@
 //! a cross-crate base belongs to.
 
 use axle_common::abi::EXCEPTION_MESSAGE_FIELD_INDEX;
-use axle_hir::{pretty, HirProgram, HirTypeDef};
+use axle_hir::pretty;
+use axle_hir::program::{HirProgram, HirTypeDef};
 
 use crate::error::SemanticError;
 
@@ -87,7 +88,7 @@ fn check_message_slot(program: &HirProgram, def: &HirTypeDef, errors: &mut Vec<S
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::HirField;
+    use axle_hir::program::HirField;
     use axle_hir_core::ids::TypeId;
     use axle_hir_core::naming::Visibility;
     use axle_hir_core::ty::HirType;

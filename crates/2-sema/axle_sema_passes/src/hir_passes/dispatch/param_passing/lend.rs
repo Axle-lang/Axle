@@ -3,8 +3,9 @@
 
 use std::collections::HashMap;
 
+use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
+use axle_hir::program::{HirProgram, HirTypeDef, NodeIdAllocator};
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
-use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirProgram, HirTypeDef, NodeIdAllocator};
 use axle_hir_core::ids::{FunctionId, MethodId, TypeId};
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::ParamPassing;

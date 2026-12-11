@@ -2,9 +2,10 @@
 //! scoped call. Kept apart from `free_function` so the free-call router and
 //! the variant-arity/assignability check each own one file.
 
-use axle_ast::{Expression as AstExpression, ExpressionKind};
+use axle_ast::expression::{Expression as AstExpression, ExpressionKind};
 use axle_diagnostics::Span;
-use axle_hir::{HirExpr, HirExprKind, HirTypeDef};
+use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::program::HirTypeDef;
 use axle_hir_core::ty::HirType;
 
 use crate::assignability::AssignContext;

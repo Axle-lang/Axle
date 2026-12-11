@@ -2,7 +2,8 @@
 //! program. Entry: a checked `HirProgram`; exit: errors appended, nothing
 //! mutated.
 
-use axle_hir::{HirProgram, TypeIndices};
+use axle_hir::program::HirProgram;
+use axle_hir::query::indices::TypeIndices;
 use axle_hir_core::ids::TypeId;
 use axle_hir_core::verdict::HirFunctionKind;
 

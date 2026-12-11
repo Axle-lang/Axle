@@ -35,8 +35,9 @@
 
 use std::collections::HashMap;
 
+use axle_hir::expr::HirExpr;
+use axle_hir::program::HirProgram;
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
-use axle_hir::{HirExpr, HirProgram};
 use axle_hir_core::ids::HirNodeId;
 use axle_hir_core::verdict::{ArrayCountCheck, ArrayCountProof, CountCeiling};
 use axle_interval::Interval;

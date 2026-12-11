@@ -5,7 +5,7 @@
 //! bounded read, a bounded write, a length accessor? Answered at each of them
 //! that is three whole-program walks, two of which recompute the same fault
 //! summaries to do it. This pass asks once and stamps the answer on
-//! [`axle_hir::HirFunction`], so a reader consumes a fact about *what the
+//! [`axle_hir::program::HirFunction`], so a reader consumes a fact about *what the
 //! function is* instead of re-deriving it from what its statements look like.
 //!
 //! **Nothing here decides anything about a call site.** The stamp says only that
@@ -23,7 +23,7 @@
 
 use std::collections::HashMap;
 
-use axle_hir::{HirAccessor, HirFunction, HirProgram};
+use axle_hir::program::{HirAccessor, HirFunction, HirProgram};
 use axle_hir_core::ids::FunctionId;
 
 use crate::hir_analyses::relational::fault::fault_lower::{

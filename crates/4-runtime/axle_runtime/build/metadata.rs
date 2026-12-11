@@ -6,8 +6,8 @@
 
 use std::collections::HashMap;
 
+use axle_hir::program::{HirProgram, HirTypeDef};
 use axle_hir::query::borrowed_return::returns_receiver_field;
-use axle_hir::{HirProgram, HirTypeDef};
 use axle_hir_core::ids::{FunctionId, TypeId};
 use axle_hir_core::naming;
 use axle_hir_core::naming::Visibility;

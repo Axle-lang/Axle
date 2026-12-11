@@ -28,10 +28,10 @@
 
 use std::collections::{HashMap, HashSet};
 
+use axle_hir::expr::{CaptureSource, HirExpr, HirExprKind, HirLValue};
+use axle_hir::program::HirFunction;
+use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
-use axle_hir::{
-    CaptureSource, HirBlock, HirExpr, HirExprKind, HirFunction, HirLValue, HirStmt, HirStmtKind,
-};
 use axle_hir_core::ids::LocalId;
 
 use crate::hir_analyses::shared::handle_flow::{self, Unread};
@@ -347,11 +347,13 @@ impl HirVisit for HandleStoreScan {
 mod tests {
     use axle_common::{abi, Mutability};
     use axle_diagnostics::Span;
-    use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
-    use axle_hir::{
-        HirAssignExpr, HirBlock, HirCoroCreate, HirExpr, HirExprKind, HirFunction, HirLValue,
-        HirMatch, HirMatchArm, HirPattern, HirProgram, HirStmt, HirStmtKind, HirVariableDecl,
+    use axle_hir::expr::{
+        HirAssignExpr, HirCoroCreate, HirExpr, HirExprKind, HirLValue, HirMatch, HirMatchArm,
     };
+    use axle_hir::pattern::HirPattern;
+    use axle_hir::program::{HirFunction, HirProgram};
+    use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirVariableDecl};
+    use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
     use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, TypeId};
     use axle_hir_core::ty::HirType;
     use axle_hir_core::verdict::AccessBytes;

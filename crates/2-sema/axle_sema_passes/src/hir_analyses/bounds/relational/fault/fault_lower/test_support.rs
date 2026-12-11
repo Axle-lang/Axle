@@ -1,6 +1,6 @@
 //! Probes the sample-level tests read the recognisers through.
 
-use axle_hir::HirProgram;
+use axle_hir::program::HirProgram;
 
 use super::write::bounded_writes;
 

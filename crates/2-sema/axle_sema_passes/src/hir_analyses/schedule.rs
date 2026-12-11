@@ -19,7 +19,7 @@
 //! "destroys nothing, and here is why" is a different statement from "nobody
 //! looked".
 
-use axle_hir::HirProgram;
+use axle_hir::program::HirProgram;
 
 use axle_sema_kernel::error::KernelError;
 use axle_sema_kernel::pass::{

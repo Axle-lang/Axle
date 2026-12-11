@@ -10,7 +10,7 @@ use std::collections::HashSet;
 use axle_diagnostics::Span;
 use axle_hir_core::ids::TypeId;
 
-use axle_hir::{HirExprKind, HirLValue};
+use axle_hir::expr::{HirExprKind, HirLValue};
 
 use axle_sema_kernel::dataflow::must_assigned::MustAssigned;
 

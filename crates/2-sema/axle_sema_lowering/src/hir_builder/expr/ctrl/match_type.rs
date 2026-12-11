@@ -11,9 +11,10 @@
 //!   carried to instantiation, where `BodySubstituter` substitutes the
 //!   scrutinee and folds it to the chosen arm.
 
-use axle_ast::{MatchTypeArm, MatchTypeBody, TypePattern};
+use axle_ast::declaration::TypePattern;
+use axle_ast::expression::{MatchTypeArm, MatchTypeBody};
 use axle_diagnostics::Span;
-use axle_hir::{HirExpr, HirExprKind, HirMatchType, HirMatchTypeArm, HirMatchTypePattern};
+use axle_hir::expr::{HirExpr, HirExprKind, HirMatchType, HirMatchTypeArm, HirMatchTypePattern};
 use axle_hir_core::ty::HirType;
 
 use super::convert_expression;
@@ -24,7 +25,7 @@ use crate::hir_builder::types::resolve_type;
 
 pub(crate) fn check(
     ctx: &mut LowerCtx,
-    scrutinee: &axle_ast::AxleType,
+    scrutinee: &axle_ast::types::AxleType,
     arms: &[MatchTypeArm],
     span: Span,
 ) -> HirExpr {
@@ -135,7 +136,9 @@ fn lower_body(ctx: &mut LowerCtx, body: &MatchTypeBody, span: Span) -> HirExpr {
 
 #[cfg(test)]
 mod tests {
-    use axle_ast::{AxleType, Expression, ExpressionKind, NodeId};
+    use axle_ast::expression::{Expression, ExpressionKind};
+    use axle_ast::types::AxleType;
+    use axle_ast::NodeId;
 
     use super::*;
 
@@ -251,7 +254,8 @@ mod tests {
 /// through the whole front end, so the value a test reads is the arm sema chose.
 #[cfg(test)]
 mod source_match_type_tests {
-    use axle_hir::{HirExprKind, HirStmtKind};
+    use axle_hir::expr::HirExprKind;
+    use axle_hir::stmt::HirStmtKind;
 
     use crate::error::ErrorCode;
     use crate::tests::{analyze_code, user_fn};

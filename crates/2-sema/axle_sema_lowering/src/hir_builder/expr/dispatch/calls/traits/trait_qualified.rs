@@ -14,8 +14,10 @@
 //! names and the call as written. Exit: the lowered call, or an error node with
 //! its diagnostic filed.
 
+use axle_hir::expr::HirExpr;
+use axle_hir::program;
 use axle_hir::program::collect_trait_closure;
-use axle_hir::{program, HirExpr, HirTypeDef};
+use axle_hir::program::HirTypeDef;
 use axle_hir_core::ids::TypeId;
 use axle_hir_core::ty::HirType;
 

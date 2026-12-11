@@ -12,7 +12,7 @@ use axle_hir_core::verdict::{
 
 use crate::expr::{HirExpr, HirReallocSource, ObjectAllocRef, UnwindEdge};
 
-/// One segment of an [`crate::HirExprKind::ArrayConcat`]: either a single
+/// One segment of an [`crate::expr::HirExprKind::ArrayConcat`]: either a single
 /// plain element, or a spread whose source array's elements are all copied
 /// in. The element type of every segment matches the concat result's
 /// element type (checked by sema before this node is built).
@@ -252,7 +252,7 @@ pub struct HirNewArray {
     /// emits (the sign test and the size-overflow trap). The sign guard is
     /// seeded through [`Self::set_count_check`] by `hir_analyses::alloc_routing`,
     /// then both halves are concluded through
-    /// [`HirExprKind::set_array_count_proof`](crate::HirExprKind::set_array_count_proof)
+    /// [`HirExprKind::set_array_count_proof`](crate::expr::HirExprKind::set_array_count_proof)
     /// by `hir_analyses::array_count_check_downgrade`.
     ///
     /// Never serialised, so a body carried in the stdlib metadata arrives with
@@ -266,7 +266,7 @@ pub struct HirNewArray {
     /// fully written before any read or teardown. The builder states the written
     /// request in the literal; after it, [`Self::set_data_init`] has two callers,
     /// both run before `alloc_routing` derives the tier from it:
-    /// [`crate::HirStmt::set_declared_array_uninit_ok`], the door of the proofs
+    /// [`crate::stmt::HirStmt::set_declared_array_uninit_ok`], the door of the proofs
     /// (`unzeroed_alloc` and the calloc elision of `array_idioms`, which only move
     /// toward `Unzeroed`), and [`Self::settle_unzeroed_request`], which moves a
     /// request back to `Zeroed` for an element that owns something.
@@ -283,7 +283,7 @@ pub struct HirNewArray {
     pub data_init: DataInit,
     /// The buffer this allocation **supersedes**, when the surrounding
     /// allocate / copy / free is one `realloc` written out — see
-    /// [`crate::HirReallocSource`]. Stamped by
+    /// [`crate::expr::HirReallocSource`]. Stamped by
     /// `axle_sema_passes::hir_passes::idioms::realloc_idiom`, which also deletes the copy and
     /// the free it subsumes, so a consumer that ignores this field would emit an
     /// allocation whose contents are never carried over.
@@ -296,7 +296,7 @@ pub struct HirNewArray {
     /// in, and a generic stdlib method is monomorphised per user compile — a
     /// carried stamp would name a numbering the instance does not share.
     ///
-    /// Unlike [`crate::HirFunction::accessor`], which is also skipped, this stamp
+    /// Unlike [`crate::program::HirFunction::accessor`], which is also skipped, this stamp
     /// cannot simply be re-derived: recognising it **deletes** the copy and the
     /// free, so a serialised body that had been rewritten would arrive with the
     /// shape consumed and the stamp gone — an allocation nothing fills. The two

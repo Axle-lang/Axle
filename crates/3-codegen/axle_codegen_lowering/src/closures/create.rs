@@ -6,7 +6,7 @@
 //! with the environment fully initialised and every co-owned `Shared<T>`
 //! capture's strong count bumped.
 
-use axle_hir::{CaptureSource, EnvTier, HirClosure};
+use axle_hir::expr::{CaptureSource, EnvTier, HirClosure};
 
 use axle_codegen_llvm_kernel::downcast;
 use axle_codegen_llvm_kernel::ir::Value;

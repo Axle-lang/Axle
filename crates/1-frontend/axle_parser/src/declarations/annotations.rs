@@ -1,6 +1,6 @@
 //! Annotation parsing, and the refusal for a construct with nowhere to put one.
 
-use axle_ast::{Annotation, AnnotationArg};
+use axle_ast::declaration::{Annotation, AnnotationArg};
 
 use axle_lexer::Token;
 

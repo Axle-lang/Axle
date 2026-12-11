@@ -17,7 +17,8 @@
 use std::iter;
 
 use axle_diagnostics::Span;
-use axle_hir::{HirCallTarget, HirExpr, HirTraitMethod, HirTypeDef};
+use axle_hir::expr::{HirCallTarget, HirExpr};
+use axle_hir::program::{HirTraitMethod, HirTypeDef};
 use axle_hir_core::ids::TypeId;
 use axle_hir_core::ty::HirType;
 
@@ -188,9 +189,9 @@ fn check_contract_args(
 mod tests {
     use std::collections::HashSet;
 
-    use axle_hir::{
-        HirBlock, HirCallExpr, HirCallTarget, HirExprKind, HirProgram, HirStmtKind, HirTypeDef,
-    };
+    use axle_hir::expr::{HirCallExpr, HirCallTarget, HirExprKind};
+    use axle_hir::program::{HirProgram, HirTypeDef};
+    use axle_hir::stmt::{HirBlock, HirStmtKind};
     use axle_hir_core::ids::{FunctionId, TypeId};
     use axle_hir_core::ty::HirType;
 

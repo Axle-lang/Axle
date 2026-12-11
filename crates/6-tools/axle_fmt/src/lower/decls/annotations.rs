@@ -8,7 +8,7 @@
 //! Entry: the lowering context and the annotations a site has to print. Exit:
 //! one `Doc` per annotation, each followed by its line break.
 
-use axle_ast::{Annotation, AnnotationArg};
+use axle_ast::declaration::{Annotation, AnnotationArg};
 
 use crate::doc::Doc;
 use crate::lower::exprs::lower_expr;

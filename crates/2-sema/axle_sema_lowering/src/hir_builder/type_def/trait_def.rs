@@ -9,9 +9,9 @@
 //! passes; the contract (the method signatures) lowers here.
 
 use axle_ast::declaration::{HasGenericParams, TraitDecl, TraitMethod};
-use axle_ast::AxleType;
+use axle_ast::types::AxleType;
 use axle_diagnostics::Span;
-use axle_hir::{HirParameter, HirTraitMethod, HirTypeDef, TraitEdgeArgs};
+use axle_hir::program::{HirParameter, HirTraitMethod, HirTypeDef, TraitEdgeArgs};
 use axle_hir_core::ids::TypeId;
 use axle_hir_core::naming;
 use axle_hir_core::ty::HirType;
@@ -133,7 +133,7 @@ struct Supertrait {
 /// parent legitimately fails to resolve during single-module sema).
 fn resolve_trait_supertype(
     ctx: &mut LowerCtx,
-    ty: &axle_ast::AxleType,
+    ty: &axle_ast::types::AxleType,
     span: Span,
 ) -> Option<Supertrait> {
     match resolve_type(ctx, ty, span) {
@@ -180,7 +180,7 @@ mod tests {
         Span::new(0, 1)
     }
 
-    fn named(name: &str) -> axle_ast::AxleType {
+    fn named(name: &str) -> axle_ast::types::AxleType {
         AxleType::Named {
             name: name.to_string(),
             generic_args: Vec::new(),

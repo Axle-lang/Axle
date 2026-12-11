@@ -21,7 +21,8 @@
 //! links.
 
 use axle_common::abi::runtime_fn::{def_for_symbol, ParamTy, ReturnTy, RuntimeFnDef};
-use axle_hir::{pretty, HirFunction, HirProgram};
+use axle_hir::pretty;
+use axle_hir::program::{HirFunction, HirProgram};
 use axle_hir_core::ty::HirType;
 
 use crate::error::SemanticError;

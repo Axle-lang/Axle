@@ -3,7 +3,7 @@
 //!
 //! Pipeline role: a pure classifier over a function body, read by the value
 //! movers to close an enclosing-scope aliasing hole.
-//! `axle_hir::record_binding_write` already treats an `&x` *inside* the
+//! `axle_hir::query::record_binding_write` already treats an `&x` *inside* the
 //! scanned window as a write to `x`; but a value optimiser scans only a loop
 //! body ([`super::licm`]) or a single block ([`super::cse`]). An `&x` taken in
 //! an **enclosing** scope, paired with a `*p = …` store *inside* the scanned
@@ -21,8 +21,10 @@
 
 use std::collections::HashSet;
 
+use axle_hir::expr::{ExprWrite, HirExpr, HirExprKind, RootBinding};
+use axle_hir::query::Probe;
+use axle_hir::stmt::HirBlock;
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
-use axle_hir::{ExprWrite, HirBlock, HirExpr, HirExprKind, Probe, RootBinding};
 use axle_hir_core::ids::{LocalId, ParamId};
 
 /// The bindings whose address is taken somewhere in a function. A store
@@ -113,7 +115,7 @@ impl HirVisit for Collector {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{HirStmt, HirStmtKind};
+    use axle_hir::stmt::{HirStmt, HirStmtKind};
     use axle_hir_core::ids::HirNodeId;
     use axle_hir_core::ty::HirType;
 

@@ -14,7 +14,7 @@
 //! Only the shapes the canonicaliser accepts reach here; anything else answers
 //! `None` and the group is not prechecked.
 
-use axle_hir::{HirArithBinary, HirCastExpr, HirExpr, HirExprKind, HirLValue};
+use axle_hir::expr::{HirArithBinary, HirCastExpr, HirExpr, HirExprKind, HirLValue};
 use axle_hir_core::ids::{HirNodeId, LocalId};
 use axle_hir_core::ops::{ArithOp, CastKind, IncDecOp};
 use axle_hir_core::ty::HirType;

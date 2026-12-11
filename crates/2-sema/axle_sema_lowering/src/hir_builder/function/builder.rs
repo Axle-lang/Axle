@@ -19,11 +19,11 @@
 
 use std::mem;
 
+use axle_ast::declaration::ExternLink;
 use axle_ast::declaration::Parameter;
 use axle_ast::statement::Block as AstBlock;
-use axle_ast::ExternLink;
 use axle_diagnostics::Span;
-use axle_hir::{HirFunction, HirParameter};
+use axle_hir::program::{HirFunction, HirParameter};
 use axle_hir_core::ids::{FunctionId, TypeId};
 use axle_hir_core::naming::Visibility;
 use axle_hir_core::ty::HirType;

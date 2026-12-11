@@ -1,7 +1,7 @@
 //! Global constant-initialiser evaluation for the id-preregistration pass.
 //!
 //! Pipeline role: a top-level `const` / `let`, or a class `static`, must fold
-//! to a [`axle_hir::HirConstValue`] here (pass 1 reserves ids before any body
+//! to a [`axle_hir::program::HirConstValue`] here (pass 1 reserves ids before any body
 //! lowers), so a global that overflows its type (`const G : i8 = 1000;`) fails
 //! at compile time with the E0001 the local `let x : i8 = 1000;` raises, instead
 //! of truncating in codegen.
@@ -30,7 +30,8 @@
 //! mistake is reported once.
 
 use axle_ast::declaration::VariableDecl;
-use axle_ast::{AxleType, BinaryOp, Expression, ExpressionKind, UnaryOp};
+use axle_ast::expression::{BinaryOp, Expression, ExpressionKind, UnaryOp};
+use axle_ast::types::AxleType;
 use axle_diagnostics::Span;
 use axle_hir_core::ty::HirType;
 

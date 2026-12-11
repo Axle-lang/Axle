@@ -7,9 +7,10 @@
 //! pushes a diagnostic and returns `HirLValue::Error` — no sentinel
 //! `TypeId(0)` or `LocalId(0)` flows into codegen.
 
-use axle_ast::{Expression as AstExpression, ExpressionKind, Mutability};
+use axle_ast::declaration::Mutability;
+use axle_ast::expression::{Expression as AstExpression, ExpressionKind};
 use axle_diagnostics::Span;
-use axle_hir::{HirExpr, HirExprKind, HirLValue};
+use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
 use axle_hir_core::ids::TypeId;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::{AccessBytes, IndexSignedness};

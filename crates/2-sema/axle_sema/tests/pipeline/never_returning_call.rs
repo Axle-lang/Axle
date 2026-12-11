@@ -6,8 +6,9 @@
 //! hand-built node cannot show: the callee's identity comes from the catalogue
 //! row of the function the name resolved to, not from how the call reads.
 
+use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::program::HirProgram;
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
-use axle_hir::{HirExpr, HirExprKind, HirProgram};
 
 use super::{analyze_code, user_fn};
 use crate::error::ErrorCode;

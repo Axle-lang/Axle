@@ -8,9 +8,9 @@
 //! `VectorBuiltin` call has exactly one spelling in the pass.
 
 use axle_diagnostics::Span;
-use axle_hir::{
+use axle_hir::build::NodeBuilder;
+use axle_hir::expr::{
     HirArithBinary, HirAssignExpr, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirLValue,
-    NodeBuilder,
 };
 use axle_hir_core::ids::LocalId;
 use axle_hir_core::ops::ArithOp;

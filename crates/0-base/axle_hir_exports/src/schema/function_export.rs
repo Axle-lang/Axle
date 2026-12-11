@@ -71,7 +71,7 @@ pub struct HirFunctionExport {
     /// `decode_checked` reject an older blob outright rather than default this
     /// field.
     #[serde(default)]
-    pub generic_body: Option<axle_hir::HirFunction>,
+    pub generic_body: Option<axle_hir::program::HirFunction>,
     /// Names of the ids that `generic_body` references, relative to the
     /// stdlib build program. A serialised `HirType::User(TypeId)` /
     /// `HirCallTarget::{Constructor,Method,Function}(id)` carries only an
@@ -107,7 +107,7 @@ pub struct HirFunctionExport {
     #[serde(default)]
     pub returns_borrowed_field: bool,
     /// `true` when the build that compiled the body stamped
-    /// [`axle_hir::HirFunction::returns_fresh_alloc`]: every return path hands back
+    /// [`axle_hir::program::HirFunction::returns_fresh_alloc`]: every return path hands back
     /// an object allocated on that path, so the caller that binds it owns it.
     ///
     /// The consumer receives the method bodiless, so without this bit it cannot
@@ -163,7 +163,7 @@ pub struct HirFunctionExport {
 
 impl HirFunctionExport {
     /// What this export records about the function's result, for the program
-    /// door that keeps it ([`axle_hir::HirProgram::declare_stdlib_result`]).
+    /// door that keeps it ([`axle_hir::program::HirProgram::declare_stdlib_result`]).
     pub fn native_result_claims(&self) -> NativeResultClaims {
         NativeResultClaims {
             returns_receiver_field: self.returns_borrowed_field,

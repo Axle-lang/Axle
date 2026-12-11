@@ -12,9 +12,9 @@
 
 use std::borrow::Cow;
 
-use axle_ast::{AxleType, TypeBound};
+use axle_ast::types::{AxleType, TypeBound};
 use axle_common::IntKind;
-use axle_hir::HirConstValue;
+use axle_hir::program::HirConstValue;
 use axle_hir_core::ty::{BoundedWindow, HirType};
 
 use super::resolve_ctx::ResolveCtx;

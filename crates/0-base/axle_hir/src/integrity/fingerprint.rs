@@ -4,10 +4,12 @@ use std::hash::{Hash, Hasher};
 use std::mem;
 
 use super::decision_fields::for_each;
+use crate::expr::HirExpr;
 use crate::program::table_fingerprint::{debug_hash, ordered, unordered};
 use crate::program::{HirFunction, HirLambda, HirProgram};
+use crate::stmt::HirStmt;
+use crate::visitor;
 use crate::visitor::{walk_hir_expr, walk_hir_function, walk_hir_lambda, HirVisit};
-use crate::{visitor, HirExpr, HirStmt};
 
 /// Hash everything a later stage reads off `program`.
 ///
@@ -226,10 +228,9 @@ mod tests {
     use axle_interval::Interval;
 
     use super::*;
-    use crate::{
-        HirBlock, HirExpr, HirExprKind, HirFunction, HirIndexExpr, HirLocal, HirStmt, HirStmtKind,
-        HirTypeDef,
-    };
+    use crate::expr::{HirExpr, HirExprKind, HirIndexExpr};
+    use crate::program::{HirFunction, HirLocal, HirTypeDef};
+    use crate::stmt::{HirBlock, HirStmt, HirStmtKind};
 
     fn sp() -> Span {
         Span::dummy()
@@ -438,13 +439,13 @@ mod tests {
     #[test]
     fn test_fingerprint_moves_when_a_loop_guard_is_bounded() {
         moves("the loop-guard table", |p| {
-            let operands = crate::GuardOperands {
+            let operands = crate::program::GuardOperands {
                 lhs: Interval::constant(2),
                 rhs: Interval::range(0, 9),
             };
             p.loop_guard_ranges.insert(
                 HirNodeId::new(0),
-                crate::HirLoopGuardRanges {
+                crate::program::HirLoopGuardRanges {
                     first_test: operands,
                     every_test: operands,
                 },
@@ -478,7 +479,7 @@ mod tests {
     #[test]
     fn test_fingerprint_moves_when_a_declared_layout_changes_kind() {
         let with = |repr| {
-            let mut p = crate::HirProgram::default();
+            let mut p = crate::program::HirProgram::default();
             p.layout_repr.insert(TypeId::new(1), repr);
             fingerprint(&p)
         };

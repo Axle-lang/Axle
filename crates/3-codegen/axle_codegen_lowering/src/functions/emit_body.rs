@@ -4,7 +4,7 @@
 //! statement lowering to [`crate::dispatch_stmt`], and installs a
 //! fallback terminator when the body leaves its block unterminated.
 
-use axle_hir::HirFunction;
+use axle_hir::program::HirFunction;
 
 use super::bind_params::bind_parameters;
 use super::return_policy::{emit_default_return, signature_return_type};

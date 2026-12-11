@@ -15,7 +15,7 @@
 //! (`SelfAbiKind::SynthesizedNotPassed`) is therefore absent from both sides,
 //! and never shifts a user argument onto the wrong slot.
 
-use axle_hir::HirFunction;
+use axle_hir::program::HirFunction;
 use axle_hir_core::verdict::{ParamPassing, SlotClass};
 
 use axle_codegen_llvm_kernel::ir::{Addr, Function};

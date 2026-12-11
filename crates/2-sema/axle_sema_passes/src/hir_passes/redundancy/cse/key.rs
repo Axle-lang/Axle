@@ -20,7 +20,7 @@
 use std::collections::HashMap;
 use std::ptr;
 
-use axle_hir::{HirArithBinary, HirExpr, HirExprKind};
+use axle_hir::expr::{HirArithBinary, HirExpr, HirExprKind};
 use axle_hir_core::ids::{LocalId, ParamId};
 use axle_hir_core::ops::{ArithOp, BitOp, CmpOp, UnaryOp};
 use axle_hir_core::ty::HirType;
@@ -60,7 +60,7 @@ pub(super) enum Key {
     Bit(BitOp, Box<Key>, Box<Key>),
     /// The `bool` is the signedness witness (`true` = signed). An ordered
     /// comparison lowers to `S*` vs `U*` predicates from
-    /// [`axle_hir::HirCmpBinary::signedness`], a fact codegen reads; two
+    /// [`axle_hir::expr::HirCmpBinary::signedness`], a fact codegen reads; two
     /// structurally-identical comparisons of different signedness compute
     /// different results, so — like [`width_tag`] for a literal's width —
     /// the witness is part of the fingerprint and they never wrongly merge.
@@ -295,7 +295,7 @@ fn key_reads_written(key: &Key, writes: &BlockWrites) -> bool {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::HirCmpBinary;
+    use axle_hir::expr::HirCmpBinary;
     use axle_hir_core::ids::HirNodeId;
     use axle_hir_core::stamp::{PassId, Reason, Stamped};
     use axle_hir_core::ty::ScalarSignedness;

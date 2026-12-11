@@ -6,9 +6,8 @@
 
 use std::collections::HashMap;
 
-use axle_hir::{
-    HirArrayMoveStmt, HirExpr, HirExprKind, HirRangeBinary, HirStmt, HirStmtKind, PlaceRef,
-};
+use axle_hir::expr::{HirExpr, HirExprKind, HirRangeBinary, PlaceRef};
+use axle_hir::stmt::{HirArrayMoveStmt, HirStmt, HirStmtKind};
 use axle_hir_core::ids::LocalId;
 use axle_hir_core::ops::ArithOp;
 
@@ -186,7 +185,7 @@ fn const_int_leaf(expr: &HirExpr) -> Option<i128> {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{HirArithBinary, HirIndexExpr};
+    use axle_hir::expr::{HirArithBinary, HirIndexExpr};
     use axle_hir_core::ids::HirNodeId;
     use axle_hir_core::stamp::Stamped;
     use axle_hir_core::ty::HirType;

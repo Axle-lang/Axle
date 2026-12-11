@@ -51,7 +51,7 @@ impl LowerCtx {
     /// own diagnostic and wants the argument expressions type-checked
     /// so their own errors surface in the same compile pass, even
     /// though the containing expression is being discarded.
-    pub(crate) fn walk_args_for_errors(&mut self, args: &[axle_ast::Expression]) {
+    pub(crate) fn walk_args_for_errors(&mut self, args: &[axle_ast::expression::Expression]) {
         for a in args {
             let _ = expr::convert_expression(self, a);
         }
@@ -153,7 +153,8 @@ mod tests {
     /// land an error in the sink.
     #[test]
     fn test_walk_args_for_errors_accumulates_diagnostics() {
-        use axle_ast::{Expression, ExpressionKind, NodeId};
+        use axle_ast::expression::{Expression, ExpressionKind};
+        use axle_ast::NodeId;
 
         let mut ctx = LowerCtx::new();
         let bad = Expression::new(

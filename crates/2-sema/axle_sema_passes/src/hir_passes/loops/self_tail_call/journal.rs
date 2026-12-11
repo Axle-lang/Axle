@@ -5,8 +5,8 @@
 //! recursion not a loop" would arrive buried under every function that never
 //! asked the question.
 
-use axle_hir::control_flow::TailExpression;
-use axle_hir::HirFunction;
+use axle_hir::program::HirFunction;
+use axle_hir::query::control_flow::TailExpression;
 use axle_hir_core::verdict::HirFunctionKind;
 
 use axle_sema_decisions::{record, Blocker, Decision, Outcome, Subject};

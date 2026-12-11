@@ -82,7 +82,7 @@ reads a binding.
 
 ### `eval_const_int` versus `try_eval`
 
-- It folds the **AST** (`axle_ast::BinaryOp` / `UnaryOp`) on the `i128` carrier
+- It folds the **AST** (`axle_ast::expression::BinaryOp` / `UnaryOp`) on the `i128` carrier
   its signature returns. `try_eval` folds **HIR** (`ArithOp` / `BitOp` /
   `UnaryOp`) after lowering. The two op-enum shapes differ, so a single shared
   folder is not possible.

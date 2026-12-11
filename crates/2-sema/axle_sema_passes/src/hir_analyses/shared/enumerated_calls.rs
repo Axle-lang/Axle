@@ -45,8 +45,9 @@
 
 use std::collections::HashSet;
 
+use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::program::{HirFunction, HirProgram, HirTypeDef};
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
-use axle_hir::{HirExpr, HirExprKind, HirFunction, HirProgram, HirTypeDef};
 use axle_hir_core::ids::{FunctionId, TypeId};
 
 /// The functions whose complete set of incoming edges a program walk can list.
@@ -115,10 +116,10 @@ fn functions_used_as_values(program: &HirProgram) -> HashSet<FunctionId> {
         out: HashSet::new(),
     };
     for f in &program.functions {
-        axle_hir::walk_hir_function(&mut w, f);
+        axle_hir::visitor::walk_hir_function(&mut w, f);
     }
     for l in &program.lambdas {
-        axle_hir::walk_hir_lambda(&mut w, l);
+        axle_hir::visitor::walk_hir_lambda(&mut w, l);
     }
     w.out
 }

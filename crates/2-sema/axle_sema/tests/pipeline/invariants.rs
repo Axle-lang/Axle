@@ -5,7 +5,9 @@
 //! span-collision bugs: two HIR expressions sharing `span.start` must
 //! carry distinct resolved types.
 
-use axle_hir::{HirBlock, HirExpr, HirExprKind, HirProgram, HirStmtKind};
+use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::program::HirProgram;
+use axle_hir::stmt::{HirBlock, HirStmtKind};
 use axle_hir_core::ty::HirType;
 
 use super::analyze_code;
@@ -42,7 +44,7 @@ where
     None
 }
 
-fn find_in_hir_stmt<'a, F>(stmt: &'a axle_hir::HirStmt, pred: &F) -> Option<&'a HirExpr>
+fn find_in_hir_stmt<'a, F>(stmt: &'a axle_hir::stmt::HirStmt, pred: &F) -> Option<&'a HirExpr>
 where
     F: Fn(&HirExpr) -> bool,
 {
@@ -422,7 +424,7 @@ fn test_resolved_type_populated_on_identifier() {
 /// `block`, recursing through every nested control-flow body.
 fn count_stmts_matching<F>(block: &HirBlock, pred: &F) -> usize
 where
-    F: Fn(&axle_hir::HirStmt) -> bool,
+    F: Fn(&axle_hir::stmt::HirStmt) -> bool,
 {
     let mut n = 0;
     for s in &block.stmts {
@@ -462,14 +464,14 @@ where
     n
 }
 
-fn is_refcount_dec_stmt(stmt: &axle_hir::HirStmt) -> bool {
+fn is_refcount_dec_stmt(stmt: &axle_hir::stmt::HirStmt) -> bool {
     if let HirStmtKind::Expression(e) = &stmt.kind {
         return matches!(e.kind, HirExprKind::RefcountDec { .. });
     }
     false
 }
 
-fn is_refcount_inc_stmt(stmt: &axle_hir::HirStmt) -> bool {
+fn is_refcount_inc_stmt(stmt: &axle_hir::stmt::HirStmt) -> bool {
     if let HirStmtKind::Expression(e) = &stmt.kind {
         return matches!(e.kind, HirExprKind::RefcountInc { .. });
     }
@@ -680,7 +682,7 @@ trait UnwrapErrOrDefault {
     fn unwrap_err_or_default(self) -> Vec<axle_sema::SemanticError>;
 }
 
-impl UnwrapErrOrDefault for axle_sema::SemanticResult<axle_hir::HirProgram> {
+impl UnwrapErrOrDefault for axle_sema::SemanticResult<axle_hir::program::HirProgram> {
     fn unwrap_err_or_default(self) -> Vec<axle_sema::SemanticError> {
         match self {
             Ok(_) => Vec::new(),

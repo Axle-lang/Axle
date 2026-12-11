@@ -9,7 +9,9 @@ use axle_common::strength_reduce::{
 };
 use axle_common::{strength_reduce, OwnershipKind};
 use axle_diagnostics::Span;
-use axle_hir::{HirExpr, HirExprKind, HirFunction, HirParameter, HirProgram, HirStmt, HirStmtKind};
+use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::program::{HirFunction, HirParameter, HirProgram};
+use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir_core::ids::{HirNodeId, ParamId};
 use axle_hir_core::ops::{ArithOp, BitOp, CmpOp, UnaryOp};
 use axle_hir_core::stamp::{PassId, Reason, Stamped};
@@ -46,7 +48,7 @@ fn arith_add_compiles() {
         HirNodeId::new(0),
         Span::dummy(),
         HirType::I32,
-        HirExprKind::ArithBinary(axle_hir::HirArithBinary {
+        HirExprKind::ArithBinary(axle_hir::expr::HirArithBinary {
             div: Default::default(),
             signedness: ScalarSignedness::default(),
             op: ArithOp::Add,
@@ -70,7 +72,7 @@ fn cmp_less_than_compiles() {
         HirNodeId::new(0),
         Span::dummy(),
         HirType::Bool,
-        HirExprKind::CmpBinary(axle_hir::HirCmpBinary {
+        HirExprKind::CmpBinary(axle_hir::expr::HirCmpBinary {
             signedness: ScalarSignedness::default(),
             op: CmpOp::Less,
             lhs: Box::new(int_lit(1)),
@@ -92,7 +94,7 @@ fn bit_xor_compiles() {
         HirNodeId::new(0),
         Span::dummy(),
         HirType::I32,
-        HirExprKind::BitBinary(axle_hir::HirBitBinary {
+        HirExprKind::BitBinary(axle_hir::expr::HirBitBinary {
             signedness: Default::default(),
             op: BitOp::Xor,
             lhs: Box::new(int_lit(0xff)),
@@ -112,7 +114,7 @@ fn bit_xor_compiles() {
 /// can't collapse the `sext` away.
 #[test]
 fn arith_i32_plus_i64_sign_extends_lhs() {
-    use axle_hir::HirParameter;
+    use axle_hir::program::HirParameter;
     use axle_hir_core::ids::ParamId;
     let ctx = Context::new();
     let lhs = HirExpr::new(
@@ -131,7 +133,7 @@ fn arith_i32_plus_i64_sign_extends_lhs() {
         HirNodeId::new(0),
         Span::dummy(),
         HirType::I64,
-        HirExprKind::ArithBinary(axle_hir::HirArithBinary {
+        HirExprKind::ArithBinary(axle_hir::expr::HirArithBinary {
             div: Default::default(),
             signedness: ScalarSignedness::default(),
             op: ArithOp::Add,
@@ -193,7 +195,7 @@ fn arith_int_plus_float_converts_int_to_float() {
         HirNodeId::new(0),
         Span::dummy(),
         HirType::F64,
-        HirExprKind::ArithBinary(axle_hir::HirArithBinary {
+        HirExprKind::ArithBinary(axle_hir::expr::HirArithBinary {
             div: Default::default(),
             signedness: ScalarSignedness::default(),
             op: ArithOp::Add,
@@ -247,7 +249,7 @@ fn unary_logical_not_bool_compiles() {
         HirNodeId::new(0),
         Span::dummy(),
         HirType::Bool,
-        HirExprKind::Unary(axle_hir::HirUnaryExpr {
+        HirExprKind::Unary(axle_hir::expr::HirUnaryExpr {
             exactness: Default::default(),
             op: UnaryOp::LogicalNot,
             operand: Box::new(HirExpr::new(
@@ -272,7 +274,7 @@ fn unary_logical_not_bool_compiles() {
 /// erase fires and the module stays well-formed.
 #[test]
 fn unary_logical_not_over_bool_index_verifies() {
-    use axle_hir::HirParameter;
+    use axle_hir::program::HirParameter;
     use axle_hir_core::ids::ParamId;
     use axle_hir_core::ty::ArraySize;
     let ctx = Context::new();
@@ -285,7 +287,7 @@ fn unary_logical_not_over_bool_index_verifies() {
         HirNodeId::new(0),
         Span::dummy(),
         HirType::Bool,
-        HirExprKind::Index(axle_hir::HirIndexExpr {
+        HirExprKind::Index(axle_hir::expr::HirIndexExpr {
             receiver: Box::new(HirExpr::new(
                 HirNodeId::new(0),
                 Span::dummy(),
@@ -303,7 +305,7 @@ fn unary_logical_not_over_bool_index_verifies() {
         HirNodeId::new(0),
         Span::dummy(),
         HirType::Bool,
-        HirExprKind::Unary(axle_hir::HirUnaryExpr {
+        HirExprKind::Unary(axle_hir::expr::HirUnaryExpr {
             exactness: Default::default(),
             op: UnaryOp::LogicalNot,
             operand: Box::new(index),
@@ -350,7 +352,7 @@ fn shift_over_two_params_ir(op: axle_hir_core::ops::BitOp) -> String {
         HirNodeId::new(0),
         Span::dummy(),
         HirType::I64,
-        HirExprKind::BitBinary(axle_hir::HirBitBinary {
+        HirExprKind::BitBinary(axle_hir::expr::HirBitBinary {
             signedness: Default::default(),
             op,
             lhs: Box::new(mk_param(0)),
@@ -416,7 +418,7 @@ fn unary_neg_compiles() {
         HirNodeId::new(0),
         Span::dummy(),
         HirType::I32,
-        HirExprKind::Unary(axle_hir::HirUnaryExpr {
+        HirExprKind::Unary(axle_hir::expr::HirUnaryExpr {
             exactness: Default::default(),
             op: UnaryOp::Neg,
             operand: Box::new(int_lit(5)),
@@ -477,7 +479,7 @@ fn binop_with_claim_ir(op: ArithOp, exactness: ArithExactness) -> String {
         HirNodeId::new(0),
         Span::dummy(),
         HirType::I32,
-        HirExprKind::ArithBinary(axle_hir::HirArithBinary {
+        HirExprKind::ArithBinary(axle_hir::expr::HirArithBinary {
             div: Default::default(),
             signedness: ScalarSignedness::default(),
             op,
@@ -537,7 +539,7 @@ fn arith_div_const_divisor_elides_guard() {
         HirNodeId::new(0),
         Span::dummy(),
         HirType::I32,
-        HirExprKind::ArithBinary(axle_hir::HirArithBinary {
+        HirExprKind::ArithBinary(axle_hir::expr::HirArithBinary {
             div: Default::default(),
             signedness: ScalarSignedness::default(),
             op: ArithOp::Div,
@@ -597,7 +599,7 @@ fn arith_vector_unsigned_div_guards_zero_only() {
         HirNodeId::new(0),
         Span::dummy(),
         vec_ty.clone(),
-        HirExprKind::ArithBinary(axle_hir::HirArithBinary {
+        HirExprKind::ArithBinary(axle_hir::expr::HirArithBinary {
             div: Default::default(),
             signedness: ScalarSignedness::default(),
             op: ArithOp::Div,
@@ -661,7 +663,7 @@ fn cmp_pointer_eq_uses_icmp() {
         HirNodeId::new(0),
         Span::dummy(),
         HirType::Bool,
-        HirExprKind::CmpBinary(axle_hir::HirCmpBinary {
+        HirExprKind::CmpBinary(axle_hir::expr::HirCmpBinary {
             signedness: ScalarSignedness::default(),
             op: CmpOp::Eq,
             lhs: Box::new(lhs),
@@ -706,7 +708,7 @@ fn cmp_string_eq_calls_string_equals() {
         HirNodeId::new(0),
         Span::dummy(),
         HirType::Bool,
-        HirExprKind::CmpBinary(axle_hir::HirCmpBinary {
+        HirExprKind::CmpBinary(axle_hir::expr::HirCmpBinary {
             signedness: ScalarSignedness::default(),
             op: CmpOp::Eq,
             lhs: Box::new(mk_param(0)),
@@ -766,7 +768,7 @@ fn arith_char_add_compiles_as_i32() {
         HirNodeId::new(0),
         Span::dummy(),
         HirType::Char,
-        HirExprKind::ArithBinary(axle_hir::HirArithBinary {
+        HirExprKind::ArithBinary(axle_hir::expr::HirArithBinary {
             div: Default::default(),
             signedness: ScalarSignedness::default(),
             op: ArithOp::Add,
@@ -813,7 +815,7 @@ fn shift_right_ir(ty: HirType, signedness: axle_hir_core::ty::ScalarSignedness) 
         HirNodeId::new(0),
         Span::dummy(),
         ty.clone(),
-        HirExprKind::BitBinary(axle_hir::HirBitBinary {
+        HirExprKind::BitBinary(axle_hir::expr::HirBitBinary {
             signedness,
             op: BitOp::Shr,
             lhs: Box::new(lhs),
@@ -899,7 +901,7 @@ fn test_unsigned_shift_operator_is_logical_on_a_signed_type() {
         HirNodeId::new(0),
         Span::dummy(),
         HirType::I32,
-        HirExprKind::BitBinary(axle_hir::HirBitBinary {
+        HirExprKind::BitBinary(axle_hir::expr::HirBitBinary {
             signedness: ScalarSignedness::Signed,
             op: BitOp::Ushr,
             lhs: Box::new(lhs),
@@ -955,7 +957,7 @@ fn vector_bit_ir(elem: HirType, lanes: u32, op: BitOp, signedness: ScalarSignedn
         HirNodeId::new(0),
         Span::dummy(),
         vec_ty.clone(),
-        HirExprKind::BitBinary(axle_hir::HirBitBinary {
+        HirExprKind::BitBinary(axle_hir::expr::HirBitBinary {
             signedness,
             op,
             lhs: Box::new(mk_param(0)),
@@ -1045,7 +1047,7 @@ fn test_vector_complement_xors_every_lane_with_all_ones() {
         HirNodeId::new(0),
         Span::dummy(),
         vec_ty.clone(),
-        HirExprKind::Unary(axle_hir::HirUnaryExpr {
+        HirExprKind::Unary(axle_hir::expr::HirUnaryExpr {
             exactness: Default::default(),
             op: UnaryOp::BitNot,
             operand: Box::new(HirExpr::new(
@@ -1099,7 +1101,7 @@ fn test_bitand_widening_zero_extends_an_unsigned_operand() {
         HirNodeId::new(0),
         Span::dummy(),
         HirType::U64,
-        HirExprKind::BitBinary(axle_hir::HirBitBinary {
+        HirExprKind::BitBinary(axle_hir::expr::HirBitBinary {
             signedness: ScalarSignedness::Unsigned,
             op: BitOp::And,
             lhs: Box::new(narrow),
@@ -1249,7 +1251,7 @@ fn div_ir_with(
         HirNodeId::new(0),
         Span::dummy(),
         ty.clone(),
-        HirExprKind::ArithBinary(axle_hir::HirArithBinary {
+        HirExprKind::ArithBinary(axle_hir::expr::HirArithBinary {
             div: div.map(Box::new),
             signedness,
             op,
@@ -1280,7 +1282,7 @@ fn cmp_ir(ty: HirType, op: CmpOp, signedness: ScalarSignedness) -> String {
         HirNodeId::new(0),
         Span::dummy(),
         HirType::Bool,
-        HirExprKind::CmpBinary(axle_hir::HirCmpBinary {
+        HirExprKind::CmpBinary(axle_hir::expr::HirCmpBinary {
             signedness,
             op,
             lhs: Box::new(operand(0)),
@@ -1313,7 +1315,7 @@ fn shift_with_counts_ir(lhs: HirType, rhs: HirType, op: BitOp) -> String {
         HirNodeId::new(0),
         Span::dummy(),
         lhs.clone(),
-        HirExprKind::BitBinary(axle_hir::HirBitBinary {
+        HirExprKind::BitBinary(axle_hir::expr::HirBitBinary {
             signedness: Default::default(),
             op,
             lhs: Box::new(lhs_expr),
@@ -1339,7 +1341,7 @@ fn unary_over_param_ir(op: UnaryOp, operand: HirType, result: HirType) -> String
         HirNodeId::new(0),
         Span::dummy(),
         result.clone(),
-        HirExprKind::Unary(axle_hir::HirUnaryExpr {
+        HirExprKind::Unary(axle_hir::expr::HirUnaryExpr {
             exactness: Default::default(),
             op,
             operand: Box::new(param),
@@ -1363,7 +1365,7 @@ fn neg_with_claim_ir(exactness: ArithExactness) -> String {
         HirNodeId::new(0),
         Span::dummy(),
         HirType::I32,
-        HirExprKind::Unary(axle_hir::HirUnaryExpr {
+        HirExprKind::Unary(axle_hir::expr::HirUnaryExpr {
             exactness: exactness.safety(),
             op: UnaryOp::Neg,
             operand: Box::new(param),
@@ -1715,7 +1717,7 @@ fn test_logical_not_over_bool_element_compares_the_stored_byte() {
         HirNodeId::new(0),
         Span::dummy(),
         HirType::Bool,
-        HirExprKind::Index(axle_hir::HirIndexExpr {
+        HirExprKind::Index(axle_hir::expr::HirIndexExpr {
             receiver: Box::new(HirExpr::new(
                 HirNodeId::new(0),
                 Span::dummy(),
@@ -1738,7 +1740,7 @@ fn test_logical_not_over_bool_element_compares_the_stored_byte() {
         HirNodeId::new(0),
         Span::dummy(),
         HirType::Bool,
-        HirExprKind::Unary(axle_hir::HirUnaryExpr {
+        HirExprKind::Unary(axle_hir::expr::HirUnaryExpr {
             exactness: Default::default(),
             op: UnaryOp::LogicalNot,
             operand: Box::new(element),
@@ -1841,7 +1843,7 @@ impl CmpFixture {
     fn function(self) -> HirFunction {
         let compare = typed(
             &HirType::Bool,
-            HirExprKind::CmpBinary(axle_hir::HirCmpBinary {
+            HirExprKind::CmpBinary(axle_hir::expr::HirCmpBinary {
                 signedness: self.signedness,
                 op: self.op,
                 lhs: Box::new(self.lhs),
@@ -2977,7 +2979,7 @@ impl BitFixture {
     fn ir(self) -> String {
         let bit = typed(
             &self.result,
-            HirExprKind::BitBinary(axle_hir::HirBitBinary {
+            HirExprKind::BitBinary(axle_hir::expr::HirBitBinary {
                 signedness: self.signedness,
                 op: self.op,
                 lhs: Box::new(param_of(&self.lhs, 0)),
@@ -3078,7 +3080,7 @@ fn test_unary_negate_float_carries_the_function_fast_math_mode() {
         let ty = HirType::F64;
         let neg = typed(
             &ty,
-            HirExprKind::Unary(axle_hir::HirUnaryExpr {
+            HirExprKind::Unary(axle_hir::expr::HirUnaryExpr {
                 exactness: Default::default(),
                 op: UnaryOp::Neg,
                 operand: Box::new(param_of(&ty, 0)),

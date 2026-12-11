@@ -11,7 +11,7 @@
 //! same environment, each named local narrowed by the edge taken. The caller
 //! owns the question of whether the condition dominates the edge.
 
-use axle_hir::{HirCmpBinary, HirExpr, HirExprKind};
+use axle_hir::expr::{HirCmpBinary, HirExpr, HirExprKind};
 use axle_hir_core::ids::LocalId;
 use axle_hir_core::ops::{CmpOp, LogicOp};
 use axle_interval::{Interval, NEG_INF, POS_INF};
@@ -185,8 +185,8 @@ fn inc(x: i128) -> i128 {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
+    use axle_hir::expr::HirLogicBinary;
     use axle_hir::visitor::{walk_hir_expr, HirVisit};
-    use axle_hir::HirLogicBinary;
     use axle_hir_core::ids::HirNodeId;
     use axle_hir_core::ty::{HirType, ScalarSignedness};
     use axle_hir_core::verdict::BoundsCheckPolicy;
@@ -326,7 +326,7 @@ mod tests {
 
     #[test]
     fn test_condition_is_write_free_rejects_a_condition_that_stores() {
-        use axle_hir::{HirAssignExpr, HirLValue};
+        use axle_hir::expr::{HirAssignExpr, HirLValue};
         let pure = compare(CmpOp::Less, HirType::I32, local(0), lit(0));
         assert!(condition_is_write_free(&pure));
         let store = node(
@@ -536,7 +536,7 @@ mod tests {
     /// A disjunction holding a store is not write-free, whichever side stores.
     #[test]
     fn test_condition_is_write_free_disjunction_with_a_store_is_not_write_free() {
-        use axle_hir::{HirAssignExpr, HirLValue};
+        use axle_hir::expr::{HirAssignExpr, HirLValue};
         let store = node(
             HirType::I32,
             HirExprKind::Assign(HirAssignExpr {

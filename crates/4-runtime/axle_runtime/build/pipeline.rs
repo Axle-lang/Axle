@@ -10,10 +10,12 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::{env, fs};
 
-use axle_ast::{AxleType, DeclarationKind, Program};
+use axle_ast::declaration::DeclarationKind;
+use axle_ast::program::Program;
+use axle_ast::types::AxleType;
 use axle_common::abi::runtime_symbol;
 use axle_common::target::{Target, TargetFacts};
-use axle_hir::HirProgram;
+use axle_hir::program::HirProgram;
 
 use axle_codegen::{Compiler, OptLevel};
 use axle_sema::AnalyzeOptions;

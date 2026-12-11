@@ -9,7 +9,8 @@
 
 use axle_common::abi::symbol_dispatch::mangle_method;
 use axle_diagnostics::Span;
-use axle_hir::{HirBlock, HirFunction, HirParameter};
+use axle_hir::program::{HirFunction, HirParameter};
+use axle_hir::stmt::HirBlock;
 use axle_hir_core::ids::{FunctionId, ParamId, TypeId};
 use axle_hir_core::naming::{dtor_of, DTOR_NAME};
 use axle_hir_core::ty::HirType;

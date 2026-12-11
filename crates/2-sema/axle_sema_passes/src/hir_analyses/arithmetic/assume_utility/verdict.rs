@@ -18,11 +18,11 @@
 
 use std::collections::{HashMap, HashSet};
 
+use axle_hir::expr::{ExprWrite, HirExpr, HirExprKind, HirLValue};
+use axle_hir::program::HirFunction;
+use axle_hir::stmt::{HirStmt, HirStmtKind};
+use axle_hir::visitor::walk_hir_function;
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
-use axle_hir::{
-    walk_hir_function, ExprWrite, HirExpr, HirExprKind, HirFunction, HirLValue, HirStmt,
-    HirStmtKind,
-};
 use axle_hir_core::ids::{FunctionId, LocalId, ParamId};
 use axle_hir_core::ops::{ArithOp, UnaryOp};
 

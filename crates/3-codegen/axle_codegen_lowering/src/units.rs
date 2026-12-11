@@ -13,7 +13,7 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 use axle_common::limits;
-use axle_hir::{HirFunction, HirProgram};
+use axle_hir::program::{HirFunction, HirProgram};
 use axle_hir_core::verdict::{InlineHint, Reach};
 
 use axle_codegen_llvm_kernel::module::GlobalScope;

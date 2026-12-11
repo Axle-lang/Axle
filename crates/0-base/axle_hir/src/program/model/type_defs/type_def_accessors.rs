@@ -61,7 +61,7 @@ impl HirTypeDef {
     /// (`variants.iter().all(…)` over no variants is `true`), and for
     /// `is_inert_value_type` the permissive answer is a double free.
     ///
-    /// [`HirProgram::resolved_def`]: crate::HirProgram::resolved_def
+    /// [`HirProgram::resolved_def`]: crate::program::HirProgram::resolved_def
     pub fn reserved(kind: DeclaredKind, name: &str, span: Span) -> Self {
         let name = name.to_string();
         match kind {

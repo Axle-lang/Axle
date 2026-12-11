@@ -77,12 +77,12 @@ mod recognise;
 
 use std::collections::{HashMap, HashSet};
 
+use axle_hir::build::refresh_stmt_ids;
+use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::program::{HirProgram, NodeIdAllocator};
+use axle_hir::stmt::{HirBlock, HirForPattern, HirStmt, HirStmtKind};
 use axle_hir::visitor::{
     walk_block_rewrite, walk_hir_expr, walk_stmt_rewrite, HirStmtRewrite, HirVisit,
-};
-use axle_hir::{
-    refresh_stmt_ids, HirBlock, HirExpr, HirExprKind, HirForPattern, HirProgram, HirStmt,
-    HirStmtKind, NodeIdAllocator,
 };
 use axle_hir_core::ids::LocalId;
 
@@ -300,10 +300,8 @@ pub(in crate::hir_passes) fn references_local(expr: &HirExpr, target: LocalId) -
 mod tests {
     use axle_common::Mutability;
     use axle_diagnostics::Span;
-    use axle_hir::{
-        FillByte, HirArrayFillStmt, HirAssignExpr, HirForOfStmt, HirLValue, HirRangeBinary,
-        HirVariableDecl,
-    };
+    use axle_hir::expr::{HirAssignExpr, HirLValue, HirRangeBinary};
+    use axle_hir::stmt::{FillByte, HirArrayFillStmt, HirForOfStmt, HirVariableDecl};
     use axle_hir_core::ids::HirNodeId;
     use axle_hir_core::ops::ArithOp;
     use axle_hir_core::stamp::Stamped;
@@ -534,7 +532,7 @@ mod tests {
             HirNodeId::new(0),
             sp(),
             HirType::I32,
-            HirExprKind::Index(axle_hir::HirIndexExpr {
+            HirExprKind::Index(axle_hir::expr::HirIndexExpr {
                 receiver: Box::new(local(0, HirType::HeapOwned(Box::new(HirType::I32)))),
                 idx: Box::new(local(1, HirType::I64)),
                 idx_signedness: IndexSignedness::default(),
@@ -711,7 +709,7 @@ mod tests {
                         HirNodeId::new(0),
                         sp(),
                         HirType::I32,
-                        HirExprKind::ArithBinary(axle_hir::HirArithBinary {
+                        HirExprKind::ArithBinary(axle_hir::expr::HirArithBinary {
                             div: Default::default(),
                             signedness: ScalarSignedness::default(),
                             op: ArithOp::Add,

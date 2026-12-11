@@ -17,11 +17,12 @@ use std::mem;
 
 use axle_common::Mutability;
 use axle_diagnostics::Span;
+use axle_hir::build::NodeBuilder;
+use axle_hir::expr::{HirArraySegment, HirExpr, HirExprKind};
+use axle_hir::program::{HirFunction, NodeIdAllocator};
+use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirVariableDecl};
+use axle_hir::visitor;
 use axle_hir::visitor::{walk_stmt_rewrite, HirStmtRewrite};
-use axle_hir::{
-    visitor, HirArraySegment, HirBlock, HirExpr, HirExprKind, HirFunction, HirStmt, HirStmtKind,
-    HirVariableDecl, NodeBuilder, NodeIdAllocator,
-};
 use axle_hir_core::ids::LocalId;
 use axle_hir_core::naming::async_await_temp_name;
 use axle_hir_core::ty::HirType;
@@ -275,10 +276,11 @@ fn child_exprs_mut(e: &mut HirExpr) -> Vec<&mut HirExpr> {
 mod tests {
     use axle_common::Mutability;
     use axle_diagnostics::Span;
-    use axle_hir::{
-        HirArithBinary, HirAssignExpr, HirAwait, HirBlock, HirCallExpr, HirCallTarget,
-        HirConditional, HirIfStmt, HirLValue, HirLogicBinary, HirThrowStmt,
+    use axle_hir::expr::{
+        HirArithBinary, HirAssignExpr, HirAwait, HirCallExpr, HirCallTarget, HirConditional,
+        HirLValue, HirLogicBinary,
     };
+    use axle_hir::stmt::{HirBlock, HirIfStmt, HirThrowStmt};
     use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, TypeId};
     use axle_hir_core::ops::{ArithOp, LogicOp};
     use axle_hir_core::ty::{HirType, ScalarSignedness};

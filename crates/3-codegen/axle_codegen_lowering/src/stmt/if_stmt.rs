@@ -8,7 +8,7 @@
 //! `!unpredictable`) and the merge's terminator, facts about the *program* the
 //! kernel has no view on.
 
-use axle_hir::{HirBlock, HirElseRef, HirIfStmt};
+use axle_hir::stmt::{HirBlock, HirElseRef, HirIfStmt};
 use axle_hir_core::verdict::{BranchPredictability, ColdArm};
 
 use axle_codegen_llvm_kernel::ir::{Cond, Instruction};
@@ -171,10 +171,9 @@ mod tests {
 
     use axle_common::OwnershipKind;
     use axle_diagnostics::Span;
-    use axle_hir::{
-        HirBlock, HirElse, HirExpr, HirExprKind, HirFunction, HirIfStmt, HirParameter, HirProgram,
-        HirStmt, HirStmtKind,
-    };
+    use axle_hir::expr::{HirExpr, HirExprKind};
+    use axle_hir::program::{HirFunction, HirParameter, HirProgram};
+    use axle_hir::stmt::{HirBlock, HirElse, HirIfStmt, HirStmt, HirStmtKind};
     use axle_hir_core::ids::{HirNodeId, ParamId};
     use axle_hir_core::ty::HirType;
     use axle_hir_core::verdict::{ColdArm, ParamAbiAttrs, SlotClass};

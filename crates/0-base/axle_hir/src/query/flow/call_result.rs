@@ -11,7 +11,7 @@
 
 use axle_hir_core::ty::HirType;
 
-use crate::{HirCallExpr, HirExpr, HirExprKind};
+use crate::expr::{HirCallExpr, HirExpr, HirExprKind};
 
 /// A call's result as a value holds it.
 #[derive(Debug, Clone, Copy)]
@@ -64,7 +64,7 @@ mod tests {
     use axle_hir_core::ids::{FunctionId, HirNodeId};
     use axle_hir_core::ty::HirType;
 
-    use crate::{HirAwait, HirCallExpr, HirCallTarget, HirExpr, HirExprKind};
+    use crate::expr::{HirAwait, HirCallExpr, HirCallTarget, HirExpr, HirExprKind};
 
     fn node(ty: HirType, kind: HirExprKind) -> HirExpr {
         HirExpr::new(HirNodeId::new(0), Span::dummy(), ty, kind)

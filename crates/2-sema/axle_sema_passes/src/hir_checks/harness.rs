@@ -6,7 +6,7 @@
 //! per-function work; the ordering / scheduling stays in
 //! [`super::super::pipeline::checks_schedule`].
 
-use axle_hir::{HirFunction, HirProgram};
+use axle_hir::program::{HirFunction, HirProgram};
 
 use crate::error::SemanticError;
 

@@ -245,8 +245,8 @@ mod tests {
 
     use super::*;
     use crate::program::HirFunction;
+    use crate::program::HirLambda;
     use crate::stmt::HirBlock;
-    use crate::HirLambda;
 
     fn span() -> Span {
         Span::new(0, 1)

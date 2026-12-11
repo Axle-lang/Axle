@@ -5,7 +5,7 @@
 //! [`crate::hir_passes::memory::escape::seal`] closes over, and the values the
 //! store keeps off the stack.
 
-use axle_hir::{HirExpr, HirExprKind, HirLValue};
+use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
 
 use axle_sema_facts::ownership::retention::OwnershipFacts;
 

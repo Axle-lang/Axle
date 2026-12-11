@@ -26,7 +26,7 @@
 //! `±Inf`, never traps).
 
 use axle_diagnostics::Span;
-use axle_hir::{HirArithBinary, HirExpr, HirExprKind};
+use axle_hir::expr::{HirArithBinary, HirExpr, HirExprKind};
 use axle_hir_core::ops::ArithOp;
 use axle_hir_core::ty::{HirType, ScalarSignedness};
 use axle_hir_core::verdict::{ArithOverflow, OverflowSafety};

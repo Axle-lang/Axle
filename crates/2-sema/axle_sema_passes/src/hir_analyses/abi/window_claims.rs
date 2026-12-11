@@ -16,7 +16,7 @@
 //! function a [`HirFunction::result_window`], both `None` unless claimed. An
 //! un-run pass leaves every slot unclaimed, which costs LLVM a fact and no more.
 
-use axle_hir::{HirFunction, HirParameter, HirProgram};
+use axle_hir::program::{HirFunction, HirParameter, HirProgram};
 use axle_hir_core::ty::SlotWindow;
 use axle_hir_core::verdict::{FunctionAddress, ParamPassing};
 

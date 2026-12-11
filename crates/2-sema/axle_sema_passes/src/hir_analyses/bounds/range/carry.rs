@@ -16,11 +16,11 @@
 //! ([`crate::hir_analyses::nonneg_facts`]), so an interval it refuses — ⊥, the
 //! contradiction a guard narrowing leaves behind — is recorded as *nothing
 //! proven* rather than as a bound. That is what lets every downstream consumer
-//! of [`axle_hir::HirProgram::nonneg_values`] read an entry as a proof without
+//! of [`axle_hir::program::HirProgram::nonneg_values`] read an entry as a proof without
 //! re-deciding whether it is one.
 
 use axle_common::IntKind;
-use axle_hir::{
+use axle_hir::expr::{
     HirArithBinary, HirCallExpr, HirCastExpr, HirCompoundExpr, HirIncDecExpr, HirUnaryExpr,
 };
 use axle_hir_core::ops::{ArithOp, CompoundOp, IncDecOp, UnaryOp};
@@ -213,7 +213,7 @@ fn operand_claim(proven: Option<Interval>) -> Stamped<ProvenRange> {
 ///
 /// The returned list is every **integer** argument's interval, in order — what a
 /// conditional return summary's premise is checked against
-/// ([`axle_hir::HirReturnBound`]). A non-integer argument contributes nothing
+/// ([`axle_hir::program::HirReturnBound`]). A non-integer argument contributes nothing
 /// rather than an unprovable ⊤: a `HashMap` receiver has no interval, and counting
 /// one would refuse every call that takes an object. Collected on the fixpoint pass
 /// as well as the stamping one, deliberately — a premise that held only while
@@ -308,7 +308,7 @@ pub(super) fn narrowing_fit(c: &mut HirCastExpr, operand: Interval, target: Opti
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{HirExpr, HirExprKind};
+    use axle_hir::expr::{HirExpr, HirExprKind};
     use axle_hir_core::ids::HirNodeId;
     use axle_hir_core::ops::{ArithOp, CastKind};
     use axle_hir_core::ty::{HirType, ScalarSignedness};

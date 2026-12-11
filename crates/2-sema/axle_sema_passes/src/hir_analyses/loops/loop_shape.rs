@@ -1,6 +1,6 @@
 //! Per-loop "body reaches an outer continue" analysis.
 //!
-//! Sets [`axle_hir::HirForOfStmt::has_outer_continue`] (and the
+//! Sets [`axle_hir::stmt::HirForOfStmt::has_outer_continue`] (and the
 //! `HirForInStmt` equivalent) so codegen's range-loop builder can
 //! pick the right emission shape:
 //!
@@ -14,8 +14,9 @@
 //! codegen a transcriber: every loop kind reads a single `bool`
 //! instead of recursing through the body.
 
+use axle_hir::program::HirProgram;
+use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_stmt_mut, HirVisitMut};
-use axle_hir::{HirBlock, HirProgram, HirStmt, HirStmtKind};
 
 /// Run the loop-shape analysis over every function body in
 /// `program`, mutating each `HirForOfStmt` / `HirForInStmt` in place
@@ -107,9 +108,10 @@ fn stmt_has_outer_continue(stmt: &HirStmt) -> bool {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{
-        HirDoWhileStmt, HirElse, HirExpr, HirExprKind, HirForLoopStmt, HirForOfStmt, HirForPattern,
-        HirIfStmt, HirWhileStmt,
+    use axle_hir::expr::{HirExpr, HirExprKind};
+    use axle_hir::stmt::{
+        HirDoWhileStmt, HirElse, HirForLoopStmt, HirForOfStmt, HirForPattern, HirIfStmt,
+        HirWhileStmt,
     };
     use axle_hir_core::ids::{HirNodeId, LocalId};
     use axle_hir_core::ty::HirType;

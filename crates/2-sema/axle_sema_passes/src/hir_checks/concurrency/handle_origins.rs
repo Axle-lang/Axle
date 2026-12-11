@@ -30,11 +30,11 @@
 use std::collections::{HashMap, HashSet};
 use std::hash::Hash;
 
+use axle_hir::expr::{HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirSpawn};
+use axle_hir::program::{HirFunction, HirProgram};
+use axle_hir::query::indices::TypeIndices;
+use axle_hir::stmt::{HirForPattern, HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
-use axle_hir::{
-    HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirForPattern, HirFunction, HirProgram,
-    HirSpawn, HirStmt, HirStmtKind, TypeIndices,
-};
 use axle_hir_core::ids::{FunctionId, LocalId, TypeId};
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::SpawnRuntime;

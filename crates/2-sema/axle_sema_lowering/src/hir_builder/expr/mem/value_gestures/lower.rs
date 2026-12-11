@@ -6,9 +6,10 @@
 //! it earns no second diagnostic. `own` of a value that is not a struct and
 //! `mut` of any value are grants, not calls: see [`super::grants`].
 
-use axle_ast::Expression as AstExpression;
+use axle_ast::expression::Expression as AstExpression;
 use axle_diagnostics::Span;
-use axle_hir::{pretty, HirCallTarget, HirExpr};
+use axle_hir::expr::{HirCallTarget, HirExpr};
+use axle_hir::pretty;
 use axle_hir_core::ids::TypeId;
 use axle_hir_core::ty::HirType;
 

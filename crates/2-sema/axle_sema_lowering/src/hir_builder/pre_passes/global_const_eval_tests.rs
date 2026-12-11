@@ -1,7 +1,8 @@
 //! Unit tests of the `global_const_eval` module.
 
-use axle_ast::{Mutability, NodeId};
-use axle_hir::HirConstValue;
+use axle_ast::declaration::Mutability;
+use axle_ast::NodeId;
+use axle_hir::program::HirConstValue;
 
 use super::*;
 use crate::error::ErrorCode;
@@ -486,7 +487,7 @@ fn test_eval_const_expr_int_vs_declared_bool_mismatch() {
 
 fn var_decl(
     name: &str,
-    var_type: Option<axle_ast::AxleType>,
+    var_type: Option<axle_ast::types::AxleType>,
     initializer: Option<Expression>,
 ) -> VariableDecl {
     VariableDecl {

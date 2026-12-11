@@ -23,8 +23,9 @@
 
 use std::collections::HashMap;
 
+use axle_hir::expr::{HirExpr, HirExprKind, NodeEffect};
+use axle_hir::program::HirFunction;
 use axle_hir::visitor::{walk_hir_expr, walk_hir_function, HirVisit};
-use axle_hir::{HirExpr, HirExprKind, HirFunction, NodeEffect};
 use axle_hir_core::ids::LocalId;
 
 use super::reclaim_proof::Place;
@@ -174,7 +175,7 @@ fn runs_code(effect: &NodeEffect<'_>) -> bool {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{HirCallExpr, HirCallTarget};
+    use axle_hir::expr::{HirCallExpr, HirCallTarget};
     use axle_hir_core::ids::{FunctionId, HirNodeId};
     use axle_hir_core::ty::HirType;
 

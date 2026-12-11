@@ -3,7 +3,7 @@
 //! - [`remap_stdlib_body`] translates every stdlib-build id the carried body
 //!   holds (`TypeId` / `FunctionId` / `StringId`) into the user program
 //!   through the prepared name maps, and mints a fresh `HirNodeId` per node.
-//!   It drives the shared [`axle_hir::HirTypeIdRewrite`] with hash-map
+//!   It drives the shared [`axle_hir::build::HirTypeIdRewrite`] with hash-map
 //!   closures (`rewrite_match_arms = true`, since this is the final remap —
 //!   no later per-arm resolution). Unlike generic-body substitution
 //!   (`super::instantiate::body_subst`) it does NOT substitute `TypeParam`
@@ -14,7 +14,7 @@
 //!   method tables are final (the ctor shifts them).
 //!
 //! The exhaustive id-bearing skeleton both walkers share lives in
-//! `axle_hir::HirTypeIdRewrite`. The read-only build-side collector
+//! `axle_hir::build::HirTypeIdRewrite`. The read-only build-side collector
 //! (`axle_stdlib::build_modules::generic_body_refs::BodyRefCollector`) must enumerate
 //! the **same** id set or a stdlib id leaks into the user program (silent IR
 //! corruption, CONV-001).
@@ -22,8 +22,11 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 
+use axle_hir::build::HirTypeIdRewrite;
+use axle_hir::expr::HirCallTarget;
+use axle_hir::program::NodeIdAllocator;
+use axle_hir::stmt::HirBlock;
 use axle_hir::visitor::HirVisitMut;
-use axle_hir::{HirBlock, HirCallTarget, HirTypeIdRewrite, NodeIdAllocator};
 use axle_hir_core::ids::{FunctionId, MethodId, StringId, TypeId};
 use axle_hir_core::ty::HirType;
 
@@ -161,7 +164,7 @@ impl<'a> HirVisitMut for MethodSlotRemapper<'a> {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{HirExpr, HirExprKind};
+    use axle_hir::expr::{HirExpr, HirExprKind};
     use axle_hir_core::ids::HirNodeId;
 
     use super::*;

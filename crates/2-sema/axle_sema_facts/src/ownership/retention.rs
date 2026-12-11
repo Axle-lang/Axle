@@ -27,7 +27,8 @@
 //! happens to its arguments.
 
 use axle_common::OwnershipKind;
-use axle_hir::{HirCallTarget, HirExpr, HirFunction, HirProgram};
+use axle_hir::expr::{HirCallTarget, HirExpr};
+use axle_hir::program::{HirFunction, HirProgram};
 use axle_hir_core::ids::{FunctionId, LocalId};
 use axle_hir_core::verdict::{BodyKeep, ContainerMove, ResultAlias, Retention};
 
@@ -54,7 +55,7 @@ pub struct OwnershipFacts {
     /// `FunctionId.0` → param index ([`Keep::declared`]).
     param_declared: Vec<Vec<Keep>>,
     /// Method dispatch: `TypeId.0` → `MethodId.0` → `FunctionId.0`, the slots
-    /// [`axle_hir::HirTypeDef::method_slots`] names, so a struct or enum method resolves
+    /// [`axle_hir::program::HirTypeDef::method_slots`] names, so a struct or enum method resolves
     /// here exactly as `HirProgram::resolve_call_fid` resolves it.
     method_fids: Vec<Vec<u32>>,
     /// `is_async` by `FunctionId.0` — an async callee heap-frames every
@@ -394,7 +395,8 @@ impl OwnershipFacts {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::{HirCallTarget, HirProgram, HirTypeDef};
+    use axle_hir::expr::HirCallTarget;
+    use axle_hir::program::{HirProgram, HirTypeDef};
     use axle_hir_core::ids::{FunctionId, TypeId};
     use axle_hir_core::ty::{ArraySize, HirType};
     use axle_hir_core::verdict::HirFunctionKind;

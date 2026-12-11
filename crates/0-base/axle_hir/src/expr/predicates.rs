@@ -132,7 +132,7 @@ impl HirExpr {
     /// the target.
     ///
     /// Narrower than "does this expression write", and deliberately: handing out
-    /// an address ([`crate::ExprWrite::AddrOf`]) writes through an
+    /// an address ([`crate::expr::ExprWrite::AddrOf`]) writes through an
     /// operand without naming a destination, so it answers `None` here. A caller
     /// tracking every write — rather than every store target — asks
     /// [`HirExprKind::write`] and handles both arms.
@@ -384,7 +384,7 @@ mod tests {
         CallEffect, HirArithBinary, HirCallExpr, HirCallTarget, HirCoroCreate, HirFieldExpr,
         HirUnaryExpr,
     };
-    use crate::{HirAssignExpr, HirCastExpr};
+    use crate::expr::{HirAssignExpr, HirCastExpr};
 
     const LITERAL: i128 = 42;
     const FIRST_FIELD: u32 = 0;

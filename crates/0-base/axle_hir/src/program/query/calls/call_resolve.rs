@@ -9,8 +9,9 @@ use axle_hir_core::ids::{FunctionId, TypeId};
 use axle_hir_core::naming;
 
 use crate::expr::{HirCallExpr, HirCallTarget, HirExpr};
+use crate::program;
 use crate::program::HirProgram;
-use crate::{program, HirTypeDef};
+use crate::program::HirTypeDef;
 
 /// The receiver a call's callee declares.
 #[derive(Debug, Clone, Copy)]

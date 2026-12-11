@@ -23,8 +23,9 @@
 //! `type_params` (`free_fn::instantiate` reads that off the result), so the
 //! failure direction is a body codegen skips, never one it emits with a hole.
 
+use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
+use axle_hir::stmt::HirBlock;
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
-use axle_hir::{HirBlock, HirCallTarget, HirExpr, HirExprKind};
 use axle_hir_core::ty::HirType;
 
 use super::free_fn;

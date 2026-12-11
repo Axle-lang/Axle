@@ -4,11 +4,11 @@
 //! `for-of` carries the verdict of its ladder in [`super::decide`], and the
 //! decision journal holds one line per loop.
 
-use axle_hir::visitor::{walk_hir_stmt_mut, HirVisitMut};
-use axle_hir::{
-    HirDoWhileStmt, HirForLoopStmt, HirForOfStmt, HirForPattern, HirLoopMut, HirProgram, HirStmt,
-    HirWhileStmt,
+use axle_hir::program::HirProgram;
+use axle_hir::stmt::{
+    HirDoWhileStmt, HirForLoopStmt, HirForOfStmt, HirForPattern, HirLoopMut, HirStmt, HirWhileStmt,
 };
+use axle_hir::visitor::{walk_hir_stmt_mut, HirVisitMut};
 
 use super::decide::{decide_for_with_induction, decide_no_induction};
 

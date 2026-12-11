@@ -4,7 +4,7 @@
 //! written on; this is the one place a declaration is classified into a site,
 //! so the checker and every reader classify it alike.
 
-use axle_ast::{Declaration, DeclarationKind, ExternLink, FunctionDecl};
+use axle_ast::declaration::{Declaration, DeclarationKind, ExternLink, FunctionDecl};
 
 /// A place an `@<name>(…)` is written.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

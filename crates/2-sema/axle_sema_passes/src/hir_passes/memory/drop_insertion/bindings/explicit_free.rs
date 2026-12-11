@@ -19,10 +19,9 @@
 use std::mem;
 
 use axle_diagnostics::Span;
-use axle_hir::{
-    HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind,
-    HirTryCatchStmt, NodeBuilder,
-};
+use axle_hir::build::NodeBuilder;
+use axle_hir::expr::{HirAssignExpr, HirExpr, HirExprKind, HirLValue};
+use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirTryCatchStmt};
 use axle_hir_core::ids::LocalId;
 use axle_hir_core::verdict::AccessBytes;
 

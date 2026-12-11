@@ -22,10 +22,11 @@
 //! the author wrote, leaves it out (`EnumDecl::written_methods`).
 
 use axle_ast::declaration::{EnumDecl, RawConversion, RAW_CONVERSION};
-use axle_ast::{
-    AxleType, BinaryOp, Block, Expression, ExpressionKind, FunctionDecl, OwnershipKind, Parameter,
-    Span, Statement, StatementKind, Visibility,
-};
+use axle_ast::declaration::{FunctionDecl, OwnershipKind, Parameter, Visibility};
+use axle_ast::expression::{BinaryOp, Expression, ExpressionKind};
+use axle_ast::statement::{Block, Statement, StatementKind};
+use axle_ast::types::AxleType;
+use axle_ast::Span;
 
 use crate::error::ParseError;
 use crate::messages;
@@ -154,8 +155,8 @@ fn named(name: &str) -> AxleType {
 
 #[cfg(test)]
 mod tests {
+    use axle_ast::declaration::DeclarationKind;
     use axle_ast::declaration::RawConversion;
-    use axle_ast::DeclarationKind;
 
     use axle_lexer::tokenize;
 

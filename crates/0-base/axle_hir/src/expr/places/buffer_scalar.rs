@@ -9,7 +9,7 @@
 
 use axle_hir_core::ty::HirType;
 
-use crate::{HirExpr, HirExprKind, HirLValue};
+use crate::expr::{HirExpr, HirExprKind, HirLValue};
 
 /// The buffer a scalar is read or written through, and the index into it.
 #[derive(Debug, Clone, Copy)]
@@ -73,7 +73,7 @@ mod tests {
     use axle_hir_core::verdict::{AccessBytes, HirLenSource};
 
     use super::*;
-    use crate::{HirArrayLen, HirIndexExpr};
+    use crate::expr::{HirArrayLen, HirIndexExpr};
 
     fn expr(ty: HirType, kind: HirExprKind) -> HirExpr {
         HirExpr::new(HirNodeId::new(0), Span::dummy(), ty, kind)

@@ -37,7 +37,7 @@ impl HirExpr {
     }
 
     /// [`Self::operand_nullability`], but a local answers with its own
-    /// [`crate::HirLocal::nullability`] (via `local`), since a local bound from
+    /// [`crate::program::HirLocal::nullability`] (via `local`), since a local bound from
     /// a zeroed slot holds a null its type denies. `Cast` is peeled first, or an
     /// upcast would be proven non-null from the cast's type alone. An unknown
     /// local and a bare `Param` (its argument may be such a slot read) answer
@@ -50,7 +50,7 @@ impl HirExpr {
     }
 
     /// [`Self::operand_nullability_with`], where a parameter also answers with its own
-    /// [`crate::HirParameter::nullability`] (via `param`) — `NonNull` when every
+    /// [`crate::program::HirParameter::nullability`] (via `param`) — `NonNull` when every
     /// call site proved its argument.
     pub fn binding_operand_nullability(
         &self,

@@ -27,7 +27,8 @@
 //! snapshot pushed ahead of the store, its release handed back for the caller
 //! to splice after the store, and the place rebound to what the store places.
 
-use axle_hir::{HirExpr, HirExprKind, HirLValue, HirStmt};
+use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
+use axle_hir::stmt::HirStmt;
 use axle_hir_core::verdict::LeakReason;
 
 use axle_sema_ownership::Claim;
@@ -304,7 +305,8 @@ mod tests {
     use axle_hir_core::ty::HirType;
     use axle_hir_core::verdict::AccessBytes;
 
-    use axle_hir::{HirAssignExpr, HirCallExpr, HirCallTarget, HirFieldExpr, HirStmtKind};
+    use axle_hir::expr::{HirAssignExpr, HirCallExpr, HirCallTarget, HirFieldExpr};
+    use axle_hir::stmt::HirStmtKind;
 
     use axle_sema_ownership::decide::ReleaseOwner;
     use axle_sema_ownership::Origin;

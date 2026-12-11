@@ -40,11 +40,11 @@ use std::collections::{HashMap, HashSet};
 use std::mem;
 
 use axle_common::Mutability;
+use axle_hir::build::{refresh_stmt_ids, NodeBuilder};
+use axle_hir::expr::{HirExpr, HirExprKind, MutationRef};
+use axle_hir::program::{HirProgram, NodeIdAllocator};
+use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirVariableDecl};
 use axle_hir::visitor::{walk_hir_block_mut, HirVisitMut};
-use axle_hir::{
-    refresh_stmt_ids, HirBlock, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind,
-    HirVariableDecl, MutationRef, NodeBuilder, NodeIdAllocator,
-};
 use axle_hir_core::ids::LocalId;
 use axle_hir_core::ty::HirType;
 
@@ -94,7 +94,7 @@ struct Cse<'a> {
     addr_taken: AddressTaken,
 }
 
-impl axle_hir::NodeBuilder for Cse<'_> {
+impl axle_hir::build::NodeBuilder for Cse<'_> {
     fn node_ids(&mut self) -> &mut NodeIdAllocator {
         self.ids
     }
@@ -367,10 +367,12 @@ fn count_keys(e: &HirExpr, scope: &mut KeyScope<'_>, counts: &mut HashMap<Key, u
 mod tests {
     use axle_common::abi::fn_name;
     use axle_diagnostics::Span;
-    use axle_hir::{
-        CallEffect, HirArithBinary, HirCallExpr, HirCallTarget, HirCmpBinary, HirIfStmt,
-        HirIndexExpr, HirLValue, HirLocal,
+    use axle_hir::expr::{
+        CallEffect, HirArithBinary, HirCallExpr, HirCallTarget, HirCmpBinary, HirIndexExpr,
+        HirLValue,
     };
+    use axle_hir::program::HirLocal;
+    use axle_hir::stmt::HirIfStmt;
     use axle_hir_core::ids::HirNodeId;
     use axle_hir_core::ops::{ArithOp, CmpOp};
     use axle_hir_core::stamp::{PassId, Reason, Stamped};
@@ -477,7 +479,7 @@ mod tests {
             HirNodeId::new(0),
             Span::new(0, 1),
             HirType::Unit,
-            HirExprKind::Assign(axle_hir::HirAssignExpr {
+            HirExprKind::Assign(axle_hir::expr::HirAssignExpr {
                 target: HirLValue::Local(LocalId::new(target)),
                 value: Box::new(value),
             }),
@@ -774,7 +776,7 @@ mod tests {
             HirNodeId::new(0),
             Span::new(0, 1),
             HirType::Unit,
-            HirExprKind::Assign(axle_hir::HirAssignExpr {
+            HirExprKind::Assign(axle_hir::expr::HirAssignExpr {
                 target: HirLValue::Deref(Box::new(local(ptr_local))),
                 value: Box::new(value),
             }),
@@ -832,11 +834,11 @@ mod tests {
     /// `Assign` for the expression walk to find.
     fn array_copy_stmt(dst: u32, src: u32) -> HirStmt {
         HirStmt::new(
-            HirStmtKind::ArrayCopy(axle_hir::HirArrayCopyStmt {
+            HirStmtKind::ArrayCopy(axle_hir::stmt::HirArrayCopyStmt {
                 dst: local(dst),
                 src: local(src),
                 elem_ty: HirType::I32,
-                range: axle_hir::HirRangeBinary {
+                range: axle_hir::expr::HirRangeBinary {
                     inclusive: false,
                     lo: Box::new(int(0)),
                     hi: Box::new(int(4)),

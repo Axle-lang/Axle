@@ -6,7 +6,7 @@
 //! caller, or a call that hands it to an `own` parameter. Everything else stays
 //! an appearance.
 
-use axle_hir::HirCallTarget;
+use axle_hir::expr::HirCallTarget;
 
 /// What a `return <local>` means to this walk.
 #[derive(Clone, Copy, PartialEq, Eq)]

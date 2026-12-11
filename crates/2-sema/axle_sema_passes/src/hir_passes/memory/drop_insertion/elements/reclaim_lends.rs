@@ -6,8 +6,8 @@
 //! operands still owed a visit. Both uses end inside the expression that makes
 //! them, so no view of a slot outlives it for a later store to dangle.
 
+use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind, HirLValue};
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
-use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirLValue};
 
 use super::reclaim_proof::{OwnershipScan, Place};
 

@@ -10,7 +10,9 @@
 //! body did not choose.
 
 use axle_diagnostics::Span;
-use axle_hir::{HirAssignExpr, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind, NodeBuilder};
+use axle_hir::build::NodeBuilder;
+use axle_hir::expr::{HirAssignExpr, HirExpr, HirExprKind, HirLValue};
+use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir_core::ids::{ParamId, TypeId};
 use axle_hir_core::naming::ASYNC_FRAME_PARAM_ID;
 use axle_hir_core::ty::HirType;

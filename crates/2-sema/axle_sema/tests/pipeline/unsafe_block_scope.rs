@@ -6,7 +6,8 @@
 //! looks conditional. A block that owns a binding keeps its shape, because the
 //! binding's release is tied to the block's end.
 
-use axle_hir::{HirFunction, HirProgram, HirStmtKind};
+use axle_hir::program::{HirFunction, HirProgram};
+use axle_hir::stmt::HirStmtKind;
 
 use super::analyze_code;
 

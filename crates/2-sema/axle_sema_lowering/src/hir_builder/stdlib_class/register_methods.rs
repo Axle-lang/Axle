@@ -1,5 +1,5 @@
 //! Per-method registration for a synthesised stdlib class — one
-//! `extern "C"` [`axle_hir::HirFunction`] per declared method, wired into
+//! `extern "C"` [`axle_hir::program::HirFunction`] per declared method, wired into
 //! the class's `naming.sigs.method_tables` so codegen resolves every
 //! `instance.method(args)` call. Constructor synthesis lives in the
 //! sibling [`super::register`].

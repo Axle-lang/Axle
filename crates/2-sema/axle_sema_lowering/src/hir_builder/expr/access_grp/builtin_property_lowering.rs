@@ -15,7 +15,7 @@
 //! (the bootstrap harness), never a node of the wrong type.
 
 use axle_diagnostics::Span;
-use axle_hir::{HirCallTarget, HirExpr, HirExprKind};
+use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
 use axle_hir_core::tables::builtin_properties::PropertyLowering;
 use axle_hir_core::tables::builtins::id_for as builtin_id;
 use axle_hir_core::ty::HirType;
@@ -38,7 +38,7 @@ pub(crate) fn array_len_of(ctx: &mut LowerCtx, receiver: HirExpr, span: Span) ->
     ctx.make_expr(
         span,
         HirType::I64,
-        HirExprKind::ArrayLen(axle_hir::HirArrayLen {
+        HirExprKind::ArrayLen(axle_hir::expr::HirArrayLen {
             receiver: Box::new(receiver),
             len_source,
         }),

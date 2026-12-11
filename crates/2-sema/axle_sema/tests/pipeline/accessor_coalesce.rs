@@ -7,8 +7,9 @@
 //! is a statement about that operand and not about the pipeline failing to reach
 //! `get` at all.
 
+use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
+use axle_hir::program::HirProgram;
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
-use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirProgram};
 use axle_hir_core::ops::CmpOp;
 
 use super::{analyze_code, user_fn};

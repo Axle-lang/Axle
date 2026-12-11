@@ -8,7 +8,7 @@
 //!
 //! Entry invariant: the HIR is built. Exit invariant: none (pure classifier).
 
-use crate::{HirExpr, HirExprKind, PlaceStep};
+use crate::expr::{HirExpr, HirExprKind, PlaceStep};
 
 /// A chain of plain field reads that ends at a local.
 #[derive(Debug, Clone)]
@@ -54,7 +54,7 @@ mod tests {
     use axle_hir_core::ty::HirType;
     use axle_hir_core::verdict::AccessBytes;
 
-    use crate::{HirExpr, HirExprKind, HirFieldExpr};
+    use crate::expr::{HirExpr, HirExprKind, HirFieldExpr};
 
     const ROOT: u32 = 3;
 

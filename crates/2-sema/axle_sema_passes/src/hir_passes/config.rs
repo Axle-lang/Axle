@@ -9,7 +9,7 @@ use std::rc::Rc;
 
 use axle_common::SimdCapabilities;
 #[cfg(test)]
-use axle_hir::HirProgram;
+use axle_hir::program::HirProgram;
 
 use axle_sema_kernel::pass::PassTier;
 

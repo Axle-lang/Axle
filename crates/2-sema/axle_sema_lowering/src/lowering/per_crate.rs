@@ -8,7 +8,7 @@
 use std::collections::HashSet;
 use std::mem;
 
-use axle_ast::Program;
+use axle_ast::program::Program;
 
 use super::crate_front::{type_decl_name, CrateFront};
 use super::Lowering;

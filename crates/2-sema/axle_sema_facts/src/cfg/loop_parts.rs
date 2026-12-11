@@ -18,9 +18,8 @@
 //! other parts outside them. A walker that counted such a jump as this loop's
 //! would send its state to an exit the program never takes.
 
-use axle_hir::{
-    HirBlock, HirDoWhileStmt, HirExpr, HirExprKind, HirForLoopStmt, HirForOfStmt, HirWhileStmt,
-};
+use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::stmt::{HirBlock, HirDoWhileStmt, HirForLoopStmt, HirForOfStmt, HirWhileStmt};
 
 /// Which end of a loop's cycle runs its test.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -110,7 +109,7 @@ impl<'a> LoopParts<'a> {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::HirStmtKind;
+    use axle_hir::stmt::HirStmtKind;
 
     use super::*;
     use crate::test_support::analyze_code;

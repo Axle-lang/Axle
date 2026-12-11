@@ -6,8 +6,10 @@
 //! frame with a mark and a rewind. Hand-built HIR proves agreement with a model
 //! of sema; these fixtures prove it on the bodies sema actually lowers.
 
+use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::program::{HirFunction, HirProgram};
+use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
-use axle_hir::{HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt, HirStmtKind};
 use axle_hir_core::verdict::HirAllocStrategy;
 
 use crate::tests::analyze_code;

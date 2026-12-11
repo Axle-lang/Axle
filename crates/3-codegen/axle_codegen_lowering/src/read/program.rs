@@ -5,7 +5,7 @@
 //! Read by `emit_body`'s entry-point prologue, by the literal lowerers and by the
 //! unwind edge.
 
-use axle_hir::HirGlobal;
+use axle_hir::program::HirGlobal;
 use axle_hir_core::ids::HirNodeId;
 use axle_hir_core::verdict::{BranchPredictability, ColdArm};
 
@@ -45,7 +45,7 @@ pub(crate) fn needs_hash_seed(cg: &ProgramCodegen<'_, '_>) -> bool {
 /// Whether a function of the final HIR allocates in the arena, so `main` must
 /// hand the runtime the four operations that move this program's arena globals in
 /// and out of the context that owns them. Sema's
-/// [`axle_hir::HirProgram::uses_arena`] says which way a wrong answer fails.
+/// [`axle_hir::program::HirProgram::uses_arena`] says which way a wrong answer fails.
 pub(crate) fn needs_arena_ops(cg: &ProgramCodegen<'_, '_>) -> bool {
     cg.hir.uses_arena
 }

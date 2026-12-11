@@ -13,8 +13,10 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_common::Mutability;
+use axle_hir::expr::HirExprKind;
+use axle_hir::program::HirFunction;
+use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_function, walk_hir_stmt, HirVisit};
-use axle_hir::{HirExprKind, HirFunction, HirStmt, HirStmtKind};
 use axle_hir_core::ids::LocalId;
 
 /// The second names of one body's candidates.

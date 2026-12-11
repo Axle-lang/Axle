@@ -3,18 +3,20 @@
 //! Sibling of [`super`]: given a classified [`super::Boxable`], materialise
 //! the one-field box class, its field-storing constructor, and one unbox shim
 //! per trait contract method, then record the dispatch row in
-//! [`axle_hir::HirProgram::trait_box_rows`]. The shim resolves the concrete
+//! [`axle_hir::program::HirProgram::trait_box_rows`]. The shim resolves the concrete
 //! body (an impl-block arm, or the struct/enum's inherent method / grafted
 //! default) and passes the receiver in the shape that body's own `self` slot
 //! declares.
 
-use axle_ast::OwnershipKind;
+use axle_ast::declaration::OwnershipKind;
 use axle_common::id_alloc::IdAllocator;
-use axle_hir::{
-    HirAssignExpr, HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirField,
-    HirFieldExpr, HirFunction, HirLValue, HirParameter, HirStmt, HirStmtKind, HirTraitMethod,
-    HirTypeDef, TraitBoxRow,
+use axle_hir::expr::{
+    HirAssignExpr, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirFieldExpr, HirLValue,
 };
+use axle_hir::program::{
+    HirField, HirFunction, HirParameter, HirTraitMethod, HirTypeDef, TraitBoxRow,
+};
+use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir_core::ids::{FunctionId, TypeId};
 use axle_hir_core::naming;
 use axle_hir_core::naming::Visibility;
@@ -52,7 +54,7 @@ pub(super) fn synth_box(ctx: &mut LowerCtx, trait_id: TypeId, boxable: &Boxable)
         // Not a class the front-end lowered from source: a coercion box this
         // pass mints so a primitive can satisfy `trait_id`. Stated here, where
         // the trait it stands for and the value it wraps are both in hand.
-        facts: axle_hir::ClassFacts {
+        facts: axle_hir::program::ClassFacts {
             origin: ClassOrigin::TraitBox {
                 trait_id,
                 value_ty: boxable.field_ty.clone(),
@@ -314,7 +316,7 @@ fn synth_one_shim(
 /// Ownership for the box ctor's `value` param: `own` for a struct / enum
 /// value that is moved into the field (a borrow would dangle once stored),
 /// the default borrow for a primitive (copied, so ownership is immaterial).
-fn field_ownership(field_ty: &HirType) -> axle_ast::OwnershipKind {
+fn field_ownership(field_ty: &HirType) -> axle_ast::declaration::OwnershipKind {
     match field_ty {
         HirType::User(_) => OwnershipKind::Owned,
         _ => OwnershipKind::default(),

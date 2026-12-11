@@ -7,9 +7,10 @@
 
 use axle_common::abi::symbol;
 use axle_diagnostics::Span;
-use axle_hir::{
-    HirBlock, HirCallExpr, HirCallTarget, HirCatchClause, HirExpr, HirExprKind, HirProgram,
-    HirSpawn, HirStmt, HirStmtKind, HirThrowStmt, HirTryCatchStmt, HirTypeDef, WithheldLevel,
+use axle_hir::expr::{HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirSpawn, WithheldLevel};
+use axle_hir::program::{HirProgram, HirTypeDef};
+use axle_hir::stmt::{
+    HirBlock, HirCatchClause, HirStmt, HirStmtKind, HirThrowStmt, HirTryCatchStmt,
 };
 use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, TypeId};
 use axle_hir_core::ty::HirType;
@@ -62,7 +63,7 @@ fn unit_call(fid: u32) -> HirExpr {
 
 /// `fn <name>() { return; }` — an explicit terminator so the body
 /// shape is independent of the implicit-return synthesis.
-fn unit_fn(name: &str) -> axle_hir::HirFunction {
+fn unit_fn(name: &str) -> axle_hir::program::HirFunction {
     fn_from_stmts(
         name,
         HirType::Unit,
@@ -599,7 +600,7 @@ fn test_post_call_unwind_into_same_frame_try_replays_stamped_releases() {
     hir.functions[thrower.0 as usize].set_escapes(ErrorMask::unnamed());
     let mut call = unit_call(0);
     if let HirExprKind::Call(c) = &mut call.kind {
-        c.effect.site_mut().unwind_cleanups = axle_hir::UnwindCleanups {
+        c.effect.site_mut().unwind_cleanups = axle_hir::expr::UnwindCleanups {
             stmts: vec![expr_stmt(unit_call(1))],
             id: axle_hir_core::ids::CleanupSetId::UNSHAREABLE,
             ..Default::default()

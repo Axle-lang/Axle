@@ -19,10 +19,10 @@
 use std::collections::HashSet;
 
 use axle_ast::declaration::TraitMethod;
+use axle_ast::expression::{Expression, ExpressionKind};
 use axle_ast::statement::{Block, Statement, StatementKind};
-use axle_ast::{Expression, ExpressionKind};
 use axle_diagnostics::Span;
-use axle_hir::{HirFunction, HirTraitMethod, HirTypeDef};
+use axle_hir::program::{HirFunction, HirTraitMethod, HirTypeDef};
 use axle_hir_core::ids::TypeId;
 use axle_hir_core::naming;
 
@@ -330,7 +330,7 @@ mod tests {
             .declarations
             .iter()
             .find_map(|d| match &d.kind {
-                axle_ast::DeclarationKind::Trait(t) => {
+                axle_ast::declaration::DeclarationKind::Trait(t) => {
                     t.methods.iter().find_map(|m| m.default_body.as_ref())
                 }
                 _ => None,

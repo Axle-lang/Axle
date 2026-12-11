@@ -12,7 +12,7 @@
 //! inside the length is [`super::bounds_trap`]'s.
 
 use axle_common::IntBits;
-use axle_hir::HirExpr;
+use axle_hir::expr::HirExpr;
 use axle_hir_core::verdict::HirLenSource;
 
 use axle_codegen_llvm_kernel::downcast;
@@ -63,7 +63,7 @@ pub(crate) fn load_dynamic_array_len<'ctx, 'hir>(
     )?)
 }
 
-/// Lower `arr.length` ([`axle_hir::HirExprKind::ArrayLen`]) to an `i64` element
+/// Lower `arr.length` ([`axle_hir::expr::HirExprKind::ArrayLen`]) to an `i64` element
 /// count, from the source sema stamped on the node.
 ///
 /// Every source but `Const` is loaded from the `[capacity | length]` header,
@@ -77,7 +77,7 @@ pub(crate) fn load_dynamic_array_len<'ctx, 'hir>(
 /// wrong length silently admits an out-of-bounds access.
 pub(crate) fn array_len<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    len: &axle_hir::HirArrayLen,
+    len: &axle_hir::expr::HirArrayLen,
 ) -> Result<Value<'ctx>, CodegenError> {
     if let HirLenSource::Const(n) = len.len_source {
         return Ok(cg

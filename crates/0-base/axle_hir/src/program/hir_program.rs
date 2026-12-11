@@ -82,7 +82,7 @@ pub struct HirProgram {
     pub stdlib_classes: HashSet<TypeId>,
     /// Per handle class (a member of [`Self::stdlib_handle_classes`]), the
     /// [`FunctionId`] of its native `close` teardown, if declared. `drop_insertion`
-    /// stamps a scope-exit [`crate::HirStmtKind::CloseStdlibHandle`] from it on
+    /// stamps a scope-exit [`crate::stmt::HirStmtKind::CloseStdlibHandle`] from it on
     /// the sole owner of a handle local. Absent means torn down by no one: a
     /// leak, never a double free (`handles::release` double-frees an aliased `i64`).
     pub stdlib_handle_teardowns: HashMap<TypeId, FunctionId>,

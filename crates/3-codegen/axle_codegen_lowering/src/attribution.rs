@@ -37,7 +37,7 @@
 use std::cell::RefCell;
 
 use axle_common::journal::{Guard, Journal, JournalSlot};
-use axle_hir::HirExpr;
+use axle_hir::expr::HirExpr;
 
 use axle_codegen_llvm_kernel::ir::{Block, Instruction};
 

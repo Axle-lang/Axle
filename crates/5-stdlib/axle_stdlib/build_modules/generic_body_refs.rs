@@ -9,7 +9,7 @@
 //! **name** so user-side synthesis can re-map them by name — names are the only
 //! stable key across the two independent programs.
 //!
-//! This is the read-only mirror of the shared `axle_hir::HirTypeIdRewrite`
+//! This is the read-only mirror of the shared `axle_hir::build::HirTypeIdRewrite`
 //! walker (driven by `axle_sema`'s `stdlib_class::body_remap`): the set of
 //! id-bearing sites noted here MUST equal the set it rewrites, or a stdlib id
 //! leaks into the user program. Both walkers are exhaustive (no
@@ -18,9 +18,10 @@
 
 use std::collections::BTreeMap;
 
+use axle_hir::expr::{HirLValue, HirMatchTypePattern};
 use axle_hir::stmt::HirCatchClause;
+use axle_hir::visitor;
 use axle_hir::visitor::HirVisit;
-use axle_hir::{visitor, HirLValue, HirMatchTypePattern};
 use axle_hir_core::verdict::ArrayElementCleanup;
 use axle_hir_exports::GenericBodyRefs;
 
@@ -37,8 +38,8 @@ use super::metadata::type_name_of;
 /// absent from [`GenericBodyRefs`]). The guard turns what would be a silent
 /// mis-remap into an actionable build error.
 pub(crate) fn collect_generic_body_refs(
-    hir: &axle_hir::HirProgram,
-    f: &axle_hir::HirFunction,
+    hir: &axle_hir::program::HirProgram,
+    f: &axle_hir::program::HirFunction,
 ) -> GenericBodyRefs {
     use std::collections::BTreeMap;
     let mut c = BodyRefCollector {
@@ -83,7 +84,7 @@ pub(crate) fn collect_generic_body_refs(
 /// Accumulator for [`collect_generic_body_refs`]. [`BTreeMap`] dedups by id
 /// and keeps a deterministic order so the blob is reproducible.
 struct BodyRefCollector<'a> {
-    hir: &'a axle_hir::HirProgram,
+    hir: &'a axle_hir::program::HirProgram,
     types: BTreeMap<u32, String>,
     fns: BTreeMap<u32, String>,
     strings: BTreeMap<u32, String>,
@@ -137,8 +138,8 @@ impl<'a> BodyRefCollector<'a> {
         }
     }
 
-    fn note_pattern(&mut self, pattern: &axle_hir::HirPattern) {
-        use axle_hir::HirPattern as P;
+    fn note_pattern(&mut self, pattern: &axle_hir::pattern::HirPattern) {
+        use axle_hir::pattern::HirPattern as P;
         match pattern {
             P::Struct { class_id, fields } => {
                 self.note_tid(*class_id);
@@ -165,8 +166,8 @@ impl<'a> BodyRefCollector<'a> {
 }
 
 impl<'a> HirVisit for BodyRefCollector<'a> {
-    fn visit_expr(&mut self, expr: &axle_hir::HirExpr) {
-        use axle_hir::HirExprKind as K;
+    fn visit_expr(&mut self, expr: &axle_hir::expr::HirExpr) {
+        use axle_hir::expr::HirExprKind as K;
         self.note_type(&expr.ty);
         match &expr.kind {
             // No embedded name of its own; the address expression is walked
@@ -294,8 +295,8 @@ impl<'a> HirVisit for BodyRefCollector<'a> {
         visitor::walk_hir_expr(self, expr);
     }
 
-    fn visit_call_target(&mut self, target: &axle_hir::HirCallTarget) {
-        use axle_hir::HirCallTarget as T;
+    fn visit_call_target(&mut self, target: &axle_hir::expr::HirCallTarget) {
+        use axle_hir::expr::HirCallTarget as T;
         match target {
             T::Method { class, .. } => self.note_tid(*class),
             T::Constructor(class) => self.note_tid(*class),
@@ -308,14 +309,14 @@ impl<'a> HirVisit for BodyRefCollector<'a> {
         }
     }
 
-    fn visit_lvalue(&mut self, lvalue: &axle_hir::HirLValue) {
+    fn visit_lvalue(&mut self, lvalue: &axle_hir::expr::HirLValue) {
         if let HirLValue::Field { origin, .. } = lvalue {
             self.note_tid(*origin);
         }
         visitor::walk_hir_lvalue(self, lvalue);
     }
 
-    fn visit_stmt(&mut self, stmt: &axle_hir::HirStmt) {
+    fn visit_stmt(&mut self, stmt: &axle_hir::stmt::HirStmt) {
         use axle_hir::stmt::HirStmtKind as S;
         match &stmt.kind {
             S::VariableDecl(d) => self.note_type(&d.ty),
@@ -368,7 +369,7 @@ impl<'a> HirVisit for BodyRefCollector<'a> {
         visitor::walk_hir_stmt(self, stmt);
     }
 
-    fn visit_match_arm(&mut self, arm: &axle_hir::HirMatchArm) {
+    fn visit_match_arm(&mut self, arm: &axle_hir::expr::HirMatchArm) {
         self.note_pattern(&arm.pattern);
         visitor::walk_hir_match_arm(self, arm);
     }

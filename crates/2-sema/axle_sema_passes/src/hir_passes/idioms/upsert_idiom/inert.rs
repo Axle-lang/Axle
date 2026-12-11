@@ -17,8 +17,9 @@
 //! its `getOrDefault` and its `put`, and the two statements in that arm touch
 //! neither the map nor the key.
 
+use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
+use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
-use axle_hir::{HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind};
 use axle_hir_core::ids::LocalId;
 
 /// Whether `stmt` may sit between the pair without changing what the fused form
@@ -158,7 +159,8 @@ fn target_is_watched(target: &HirLValue, is_watched: impl Fn(LocalId) -> bool) -
 mod tests {
     use axle_common::Mutability;
     use axle_diagnostics::Span;
-    use axle_hir::{HirBlock, HirCallTarget};
+    use axle_hir::expr::HirCallTarget;
+    use axle_hir::stmt::HirBlock;
     use axle_hir_core::ids::{FunctionId, HirNodeId, StringId, TypeId};
     use axle_hir_core::ops::{ArithOp, CompoundOp, UnaryOp};
     use axle_hir_core::ty::HirType;
@@ -199,14 +201,14 @@ mod tests {
     }
 
     fn assign_to(target: HirLValue, value: HirExpr) -> HirExpr {
-        ex(HirExprKind::Assign(axle_hir::HirAssignExpr {
+        ex(HirExprKind::Assign(axle_hir::expr::HirAssignExpr {
             target,
             value: Box::new(value),
         }))
     }
 
     fn call() -> HirExpr {
-        ex(HirExprKind::Call(axle_hir::HirCallExpr {
+        ex(HirExprKind::Call(axle_hir::expr::HirCallExpr {
             target: HirCallTarget::Function(FunctionId::new(3)),
             args: vec![],
             callee_span: sp(),
@@ -227,7 +229,7 @@ mod tests {
     #[test]
     fn test_inert_admits_declarations_expressions_and_ifs() {
         let decl = HirStmt::new(
-            HirStmtKind::VariableDecl(axle_hir::HirVariableDecl {
+            HirStmtKind::VariableDecl(axle_hir::stmt::HirVariableDecl {
                 local: LocalId::new(9),
                 name: "t".into(),
                 ty: HirType::I64,
@@ -239,7 +241,7 @@ mod tests {
         assert!(inert(decl));
         assert!(inert(stmt(local(9))));
         assert!(inert(HirStmt::new(
-            HirStmtKind::If(axle_hir::HirIfStmt {
+            HirStmtKind::If(axle_hir::stmt::HirIfStmt {
                 condition: ex(HirExprKind::BoolLiteral(true)),
                 then_block: HirBlock::new(vec![stmt(local(9))], sp()),
                 else_arm: None,
@@ -266,7 +268,7 @@ mod tests {
     /// Buried inside an expression, not only at the top.
     #[test]
     fn test_inert_refuses_the_receiver_nested_in_an_expression() {
-        let nested = ex(HirExprKind::Unary(axle_hir::HirUnaryExpr {
+        let nested = ex(HirExprKind::Unary(axle_hir::expr::HirUnaryExpr {
             exactness: Default::default(),
             op: UnaryOp::Neg,
             operand: Box::new(local(RECV)),
@@ -278,7 +280,7 @@ mod tests {
     #[test]
     fn test_inert_refuses_the_receiver_inside_an_if_arm() {
         let branch = HirStmt::new(
-            HirStmtKind::If(axle_hir::HirIfStmt {
+            HirStmtKind::If(axle_hir::stmt::HirIfStmt {
                 condition: ex(HirExprKind::BoolLiteral(true)),
                 then_block: HirBlock::new(vec![stmt(local(RECV))], sp()),
                 else_arm: None,
@@ -310,7 +312,7 @@ mod tests {
     /// A compound assignment holds its target the same way.
     #[test]
     fn test_inert_refuses_a_compound_assignment_to_the_receiver() {
-        let c = ex(HirExprKind::Compound(axle_hir::HirCompoundExpr {
+        let c = ex(HirExprKind::Compound(axle_hir::expr::HirCompoundExpr {
             exactness: Default::default(),
             op: CompoundOp::Arith(ArithOp::Add),
             target: HirLValue::Local(LocalId::new(RECV)),
@@ -368,7 +370,7 @@ mod tests {
     #[test]
     fn test_inert_refuses_a_loop() {
         let w = HirStmt::new(
-            HirStmtKind::While(axle_hir::HirWhileStmt {
+            HirStmtKind::While(axle_hir::stmt::HirWhileStmt {
                 condition: ex(HirExprKind::BoolLiteral(true)),
                 body: HirBlock::new(Vec::new(), sp()),
                 bounds_prechecks: Vec::new(),
@@ -402,7 +404,7 @@ mod tests {
     /// only whether it can transfer control — not whether it names the pair.
     #[test]
     fn test_computes_in_place_admits_arithmetic() {
-        let sum = ex(HirExprKind::ArithBinary(axle_hir::HirArithBinary {
+        let sum = ex(HirExprKind::ArithBinary(axle_hir::expr::HirArithBinary {
             op: ArithOp::Add,
             lhs: Box::new(local(2)),
             rhs: Box::new(ex(HirExprKind::IntLiteral(1))),
@@ -426,7 +428,7 @@ mod tests {
     /// Nested one level down, not only at the top.
     #[test]
     fn test_computes_in_place_refuses_a_nested_call() {
-        let sum = ex(HirExprKind::ArithBinary(axle_hir::HirArithBinary {
+        let sum = ex(HirExprKind::ArithBinary(axle_hir::expr::HirArithBinary {
             op: ArithOp::Add,
             lhs: Box::new(local(2)),
             rhs: Box::new(call()),

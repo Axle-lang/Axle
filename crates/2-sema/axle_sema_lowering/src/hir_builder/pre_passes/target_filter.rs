@@ -41,10 +41,9 @@
 
 use std::borrow::Cow;
 
-use axle_ast::{
-    Annotation, AnnotationArg, ClassMember, Declaration, DeclarationKind, Expression,
-    ExpressionKind, Program,
-};
+use axle_ast::declaration::{Annotation, AnnotationArg, ClassMember, Declaration, DeclarationKind};
+use axle_ast::expression::{Expression, ExpressionKind};
+use axle_ast::program::Program;
 use axle_common::target::{axis, Arch, Platform, TargetFacts, TargetPredicate};
 
 use crate::hir_builder::annotation::{dedup_repeated, methods, TARGET};
@@ -144,7 +143,7 @@ fn retain_selected_methods(members: &mut Vec<ClassMember>, selection: &mut Selec
 /// Drop the methods this target does not select.
 ///
 /// A free function's annotations sit on its [`Declaration`] *and* on its
-/// [`FunctionDecl`](axle_ast::FunctionDecl); a method has only the
+/// [`FunctionDecl`](axle_ast::declaration::FunctionDecl); a method has only the
 /// latter, which is why members are filtered here and top-level
 /// declarations above. Reading both for a free function would report one
 /// malformed predicate twice.

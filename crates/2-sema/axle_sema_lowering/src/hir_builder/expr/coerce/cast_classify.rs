@@ -10,7 +10,7 @@
 //! diagnostic. Nothing here lowers, reads the expression, or touches the error
 //! list, which is what lets the lowering ask before deciding what to build.
 
-use axle_hir::HirTypeDef;
+use axle_hir::program::HirTypeDef;
 use axle_hir_core::ops::CastKind;
 use axle_hir_core::ty::HirType;
 

@@ -8,7 +8,7 @@
 
 use axle_common::limits::{AUTOVEC_MIN_TRIP_COUNT, SIMD_BASELINE_LANE_BITS};
 use axle_common::SimdCapabilities;
-use axle_hir::{HirExpr, HirExprKind};
+use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir_core::vector::VectorElem;
 use axle_interval::{trip_ceiling, RangeInclusion};
 
@@ -72,11 +72,13 @@ impl LaneSpan<'_> {
     /// literals, else the ceiling the windows of the bounds that are premise slots
     /// give. `None` when a bound has no window.
     ///
-    /// The exact count is `axle_hir::const_trip_count`'s: the inclusive `+ 1` at
+    /// The exact count is `axle_hir::query::trip_count::const_trip_count`'s: the inclusive `+ 1` at
     /// `i64::MAX`, a reversed range, and a span too wide for `i64` each have one
     /// right answer, and this pass is not the only consumer that needs it.
     fn trip_bound(self, slots: &BoundedSlots) -> Option<u64> {
-        if let Some(count) = axle_hir::const_trip_count(self.lo, self.hi, self.inclusive) {
+        if let Some(count) =
+            axle_hir::query::trip_count::const_trip_count(self.lo, self.hi, self.inclusive)
+        {
             return Some(count);
         }
         let (lo, hi) = (slots.value_of(self.lo)?, slots.value_of(self.hi)?);
@@ -99,7 +101,9 @@ impl LaneSpan<'_> {
     /// its own runtime guard and its own `axle_panic_oob` block, and no later
     /// pass revisits it.
     pub(super) fn tail_is_statically_empty(self, lanes: u32) -> bool {
-        let Some(count) = axle_hir::const_trip_count(self.lo, self.hi, self.inclusive) else {
+        let Some(count) =
+            axle_hir::query::trip_count::const_trip_count(self.lo, self.hi, self.inclusive)
+        else {
             return false;
         };
         count > 0 && count % u64::from(lanes) == 0
@@ -128,9 +132,9 @@ pub(super) fn is_pure_bound(expr: &HirExpr) -> bool {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{
-        HirAssignExpr, HirBlock, HirFunction, HirLValue, HirLocal, HirStmt, HirStmtKind,
-    };
+    use axle_hir::expr::{HirAssignExpr, HirLValue};
+    use axle_hir::program::{HirFunction, HirLocal};
+    use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
     use axle_hir_core::ids::{HirNodeId, LocalId, ParamId};
     use axle_hir_core::ty::{BoundedWindow, HirType};
 
@@ -283,7 +287,7 @@ mod tests {
     #[test]
     fn test_lane_span_is_profitable_inclusive_max_is_profitable_not_refused() {
         // `0..=i64::MAX` is 2^63 iterations. The count is computed in `i128`
-        // (`axle_hir::const_trip_count`), so the inclusive `+ 1` cannot
+        // (`axle_hir::query::trip_count::const_trip_count`), so the inclusive `+ 1` cannot
         // overflow where an `i64` count would and report *not* profitable.
         assert!(profitable(
             span(&lit(0), &lit(i128::from(i64::MAX)), true),

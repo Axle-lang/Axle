@@ -19,7 +19,7 @@
 //! only the link symbol and the declared signature, source facts settled at
 //! HIR-build time).
 
-use axle_hir::{HirFunction, HirProgram};
+use axle_hir::program::{HirFunction, HirProgram};
 use axle_hir_core::tables::intrinsics::IntrinsicLowering;
 use axle_hir_core::ty::HirType;
 
@@ -54,7 +54,7 @@ fn declares_width_of(f: &HirFunction, kind: IntrinsicLowering) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::HirParameter;
+    use axle_hir::program::HirParameter;
 
     use super::*;
 

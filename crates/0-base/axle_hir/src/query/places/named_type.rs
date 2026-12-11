@@ -10,7 +10,7 @@
 
 use axle_hir_core::ids::TypeId;
 
-use crate::{HirCallTarget, HirExpr, HirExprKind};
+use crate::expr::{HirCallTarget, HirExpr, HirExprKind};
 
 impl HirExpr {
     /// The user type this expression names: the type of a struct literal, of an
@@ -47,7 +47,7 @@ mod tests {
     use axle_hir_core::ty::HirType;
 
     use super::*;
-    use crate::{CallEffect, HirCallExpr, HirStructInit, HirTypeCheck};
+    use crate::expr::{CallEffect, HirCallExpr, HirStructInit, HirTypeCheck};
 
     const CLASS: u32 = 7;
 

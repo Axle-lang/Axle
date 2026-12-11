@@ -12,7 +12,7 @@
 use std::iter;
 
 use axle_diagnostics::Span;
-use axle_hir::{HirCallTarget, HirExpr, HirExprKind};
+use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
 use axle_hir_core::ids::TypeId;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::HirAllocStrategy;
@@ -125,7 +125,7 @@ pub(in crate::hir_builder::expr::dispatch::calls) fn finish_method_call(
             ReceiverSource::SynthAlloc(cid) => ctx.make_expr(
                 span,
                 HirType::User(cid),
-                HirExprKind::HeapAlloc(axle_hir::HirAllocation {
+                HirExprKind::HeapAlloc(axle_hir::expr::HirAllocation {
                     ctor: Default::default(),
                     ctor_fid: None,
                     ty: cid,

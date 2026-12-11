@@ -9,8 +9,9 @@
 
 use std::collections::HashSet;
 
+use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
+use axle_hir::program::{HirProgram, HirTypeDef};
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
-use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirProgram, HirTypeDef};
 use axle_hir_core::ids::TypeId;
 use axle_hir_core::ty::HirType;
 

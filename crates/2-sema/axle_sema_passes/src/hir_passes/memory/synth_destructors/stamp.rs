@@ -22,7 +22,7 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_common::limits;
-use axle_hir::{HirProgram, HirTypeDef};
+use axle_hir::program::{HirProgram, HirTypeDef};
 use axle_hir_core::ids::TypeId;
 use axle_hir_core::verdict::{DtorOrigin, Finalization};
 
@@ -33,7 +33,7 @@ use axle_hir_core::verdict::{DtorOrigin, Finalization};
 /// arbitrary body the owned-graph promotion must never elide, which is the
 /// whole point of telling the two apart.
 ///
-/// A no-op for a type that carries no [`axle_hir::ClassFacts`]: an `exception`
+/// A no-op for a type that carries no [`axle_hir::program::ClassFacts`]: an `exception`
 /// is a distinct circuit whose definition has no facts slot, so its destructor
 /// stays known through the registry alone.
 pub(super) fn stamp_dtor_origins(program: &mut HirProgram, synthesised: &HashSet<TypeId>) {

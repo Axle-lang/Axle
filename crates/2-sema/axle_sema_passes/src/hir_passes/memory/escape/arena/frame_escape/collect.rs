@@ -5,8 +5,8 @@
 
 use std::collections::{HashMap, HashSet};
 
+use axle_hir::stmt::HirBlock;
 use axle_hir::visitor::HirVisit;
-use axle_hir::HirBlock;
 use axle_hir_core::ids::{HirNodeId, LocalId};
 
 use axle_sema_facts::ownership::retention::OwnershipFacts;

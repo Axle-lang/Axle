@@ -29,7 +29,7 @@
 //! `Sole` would reject a program on an unsupported claim.
 
 use axle_common::OwnershipKind;
-use axle_hir::{HirParameter, HirProgram};
+use axle_hir::program::{HirParameter, HirProgram};
 use axle_hir_core::ids::{BuiltinId, TypeId};
 use axle_hir_core::tables::builtins::builtin_retains_arg;
 use axle_hir_core::ty::HirType;
@@ -210,7 +210,7 @@ fn is_string(ty: &HirType) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::HirProgram;
+    use axle_hir::program::HirProgram;
     use axle_hir_core::ids::TypeId;
     use axle_hir_core::ty::ArraySize;
 

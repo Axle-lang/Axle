@@ -2,7 +2,7 @@
 //! argument, with the line ending folded into the last one.
 
 use axle_common::abi::fn_name;
-use axle_hir::HirExpr;
+use axle_hir::expr::HirExpr;
 
 use axle_codegen_llvm_kernel::calls::CallArgs;
 use axle_codegen_llvm_kernel::ir::Value;

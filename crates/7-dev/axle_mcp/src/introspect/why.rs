@@ -364,14 +364,14 @@ fn compile_recording_attribution(unit: &Unit) -> Option<Vec<Lowering>> {
 }
 
 /// Every `HirNodeId` inside a function body — the scope of a `fn:` answer.
-fn body_nodes(f: &axle_hir::HirFunction) -> HashSet<axle_hir_core::ids::HirNodeId> {
+fn body_nodes(f: &axle_hir::program::HirFunction) -> HashSet<axle_hir_core::ids::HirNodeId> {
     use axle_hir::visitor::{walk_hir_expr, HirVisit};
 
     struct Ids {
         ids: HashSet<axle_hir_core::ids::HirNodeId>,
     }
     impl HirVisit for Ids {
-        fn visit_expr(&mut self, e: &axle_hir::HirExpr) {
+        fn visit_expr(&mut self, e: &axle_hir::expr::HirExpr) {
             self.ids.insert(e.id);
             walk_hir_expr(self, e);
         }

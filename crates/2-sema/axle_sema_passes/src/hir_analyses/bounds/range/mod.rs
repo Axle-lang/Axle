@@ -54,12 +54,16 @@ mod tests {
 
     use axle_common::Mutability;
     use axle_diagnostics::Span;
-    use axle_hir::visitor::{walk_hir_expr, HirVisit};
-    use axle_hir::{
-        HirArithBinary, HirAssignExpr, HirBlock, HirCallTarget, HirCmpBinary, HirExpr, HirExprKind,
-        HirForOfStmt, HirForPattern, HirFunction, HirIndexExpr, HirLValue, HirLoopMeta,
-        HirRangeBinary, HirStmt, HirStmtKind, HirVariableDecl, HirWhileStmt,
+    use axle_hir::expr::{
+        HirArithBinary, HirAssignExpr, HirCallTarget, HirCmpBinary, HirExpr, HirExprKind,
+        HirIndexExpr, HirLValue, HirRangeBinary,
     };
+    use axle_hir::program::HirFunction;
+    use axle_hir::stmt::{
+        HirBlock, HirForOfStmt, HirForPattern, HirLoopMeta, HirStmt, HirStmtKind, HirVariableDecl,
+        HirWhileStmt,
+    };
+    use axle_hir::visitor::{walk_hir_expr, HirVisit};
     use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, ParamId};
     use axle_hir_core::ops::{ArithOp, CmpOp};
     use axle_hir_core::stamp::Stamped;
@@ -69,7 +73,7 @@ mod tests {
     };
     use axle_interval::Interval;
 
-    use axle_hir::HirProgram;
+    use axle_hir::program::HirProgram;
 
     use super::*;
 
@@ -182,7 +186,7 @@ mod tests {
     fn func_with_locals(body: HirBlock, locals: &[(u32, HirType)]) -> HirFunction {
         let locals = locals
             .iter()
-            .map(|(id, ty)| axle_hir::HirLocal {
+            .map(|(id, ty)| axle_hir::program::HirLocal {
                 id: LocalId::new(*id),
                 ty: ty.clone(),
                 ..Default::default()
@@ -328,7 +332,7 @@ mod tests {
         const DIVISOR_NODE: u32 = 12;
         let masked = node(
             HirType::I64,
-            HirExprKind::BitBinary(axle_hir::HirBitBinary {
+            HirExprKind::BitBinary(axle_hir::expr::HirBitBinary {
                 signedness: Default::default(),
                 op: axle_hir_core::ops::BitOp::And,
                 lhs: Box::new(node(HirType::I64, HirExprKind::Param(ParamId::new(1)))),
@@ -377,7 +381,7 @@ mod tests {
             HirNodeId::new(10),
             Span::dummy(),
             HirType::I64,
-            HirExprKind::Call(axle_hir::HirCallExpr {
+            HirExprKind::Call(axle_hir::expr::HirCallExpr {
                 target: HirCallTarget::Function(FunctionId::new(0)),
                 args: vec![
                     node_at(11, HirExprKind::Param(ParamId::new(0))),
@@ -678,7 +682,7 @@ mod tests {
             }),
         );
         let looping = HirStmt::new(
-            HirStmtKind::DoWhile(axle_hir::HirDoWhileStmt {
+            HirStmtKind::DoWhile(axle_hir::stmt::HirDoWhileStmt {
                 body: HirBlock::new(vec![], Span::dummy()),
                 condition: guard,
                 meta: HirLoopMeta::default(),

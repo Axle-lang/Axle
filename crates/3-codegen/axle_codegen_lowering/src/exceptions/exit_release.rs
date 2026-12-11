@@ -24,7 +24,8 @@
 //! (`PendingException` carries it).
 
 use axle_common::IntKind;
-use axle_hir::{HirStmt, WithheldLevel};
+use axle_hir::expr::WithheldLevel;
+use axle_hir::stmt::HirStmt;
 
 use axle_codegen_llvm_kernel::ir::Int;
 use axle_codegen_llvm_kernel::regions::{TagSwitch, TagSwitchLabels};

@@ -13,7 +13,7 @@
 //! **family** (a class with its bases and descendants, and the implementers of
 //! a `dyn` slot it is held through) counted.
 //!
-//! The verdict is stamped on [`axle_hir::ClassFacts::sharing`], the sites that
+//! The verdict is stamped on [`axle_hir::program::ClassFacts::sharing`], the sites that
 //! decided it on [`axle_hir::program::OwnershipProofs::sharing_witnesses`], and each site is
 //! filed on the decision journal. The pass reads, stamps and rewrites no
 //! expression.
@@ -37,7 +37,7 @@ mod source;
 mod stamp;
 mod walk;
 
-use axle_hir::HirProgram;
+use axle_hir::program::HirProgram;
 
 use axle_sema_facts::ownership::retention::OwnershipFacts;
 

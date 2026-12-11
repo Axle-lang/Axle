@@ -1,15 +1,15 @@
 //! Substitution for the trivial inliner — the map, and nothing else.
 //!
 //! The walk, the refusal to descend into a grafted argument and the fresh-id
-//! discipline are [`axle_hir::splice_expr`], and the map is the shared
-//! [`axle_hir::PositionalArgs`] — a positional parameter reads its argument,
+//! discipline are [`axle_hir::build::splice_expr`], and the map is the shared
+//! [`axle_hir::build::PositionalArgs`] — a positional parameter reads its argument,
 //! which is what this inliner and the factory inliner both mean — with `self`
 //! mapped to the receiver argument for a method. What is left here is the
 //! arity contract the gate upstream must honour.
 
-use axle_hir::{
-    splice_expr, HirExpr, HirExprKind, LeafAction, NodeIdAllocator, PositionalArgs, SpliceMap,
-};
+use axle_hir::build::{splice_expr, LeafAction, PositionalArgs, SpliceMap};
+use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::program::NodeIdAllocator;
 
 /// Clone `body` with every `Param(idx)` replaced by a clone of `args[idx]` —
 /// and, for a method, `self` by the receiver `args[receiver]` — then re-stamp
@@ -54,7 +54,8 @@ impl SpliceMap for CallArgs<'_> {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{HirArithBinary, HirExprKind, HirProgram};
+    use axle_hir::expr::{HirArithBinary, HirExprKind};
+    use axle_hir::program::HirProgram;
     use axle_hir_core::ids::{HirNodeId, ParamId};
     use axle_hir_core::ops::ArithOp;
     use axle_hir_core::ty::{HirType, ScalarSignedness};

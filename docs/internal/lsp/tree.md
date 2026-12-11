@@ -106,27 +106,27 @@ subdirectories. One block per crate, in the order the registry declares them.
 src/
   code_actions.rs                             45
   diagnostics.rs                             212
-  hover.rs                                   350
+  hover.rs                                   351
   inlay_hints.rs                             361
   lib.rs                                      79
   bin/                                        22  (1 files)
     axle-lsp.rs                               22
-  code_actions/                             1213  (8 files)
+  code_actions/                             1214  (8 files)
     binding_site.rs                          174
     diagnostic_code.rs                        49
     edit.rs                                  109
-    generate.rs                              370
+    generate.rs                              371
     local_scope.rs                            41
     undefined_name.rs                        246
     unused.rs                                179
     var_let.rs                                45
-  completion/                               2304  (12 files)
+  completion/                               2306  (12 files)
     context.rs                               274
     doc_tags.rs                               58
     enclosing.rs                             115
     import.rs                                243
     lexical_state.rs                          45
-    members.rs                               321
+    members.rs                               323
     mod.rs                                   271
     receiver.rs                              110
     scope.rs                                 431
@@ -142,44 +142,44 @@ src/
     mod.rs                                    26
     request.rs                               177
     run.rs                                    48
-  hover/                                    1389  (8 files)
+  hover/                                    1391  (8 files)
     arguments.rs                              85
     doc_comments.rs                          210
     doc_tags.rs                              125
-    hover_docs.rs                            230
+    hover_docs.rs                            231
     hover_import.rs                          275
     hover_keyword.rs                         150
     kinds.rs                                 143
-    render.rs                                171
+    render.rs                                172
   inlay_hints/                               162  (1 files)
     anchors.rs                               162
-  navigation/                               2347  (15 files)
-    call_hierarchy.rs                        176
-    goto.rs                                  172
+  navigation/                               2348  (15 files)
+    call_hierarchy.rs                        178
+    goto.rs                                  171
     highlight.rs                              73
     identifier_at.rs                          71
     mod.rs                                    17
     name_window.rs                            73
     ref_target_name.rs                       168
-    reference_collector.rs                   305
-    references.rs                            330
+    reference_collector.rs                   304
+    references.rs                            329
     rename.rs                                243
     rename_plan.rs                           205
     type_hierarchy.rs                        177
     type_nav.rs                               86
-    type_refs.rs                             200
+    type_refs.rs                             202
     unit_view.rs                              51
-  outline/                                   872  (7 files)
+  outline/                                   874  (7 files)
     code_lens.rs                             230
     document_link.rs                         112
     document_symbols.rs                      206
-    folding.rs                                72
+    folding.rs                                73
     mod.rs                                     8
-    selection.rs                              89
+    selection.rs                              90
     workspace_symbols.rs                     155
-  semantic_tokens/                          1338  (8 files)
-    bindings.rs                               76
-    collector.rs                             224
+  semantic_tokens/                          1341  (8 files)
+    bindings.rs                               78
+    collector.rs                             225
     decls.rs                                 321
     encode.rs                                 80
     exprs.rs                                  55
@@ -202,11 +202,11 @@ src/
     memory.rs                                144
     mod.rs                                     9
     stdlib.rs                                 93
-  signature_help/                           1319  (5 files)
+  signature_help/                           1318  (5 files)
     call_site.rs                             225
     export.rs                                261
     lexical.rs                               344
-    mod.rs                                   398
+    mod.rs                                   397
     trait_method.rs                           91
 ```
 
@@ -224,12 +224,12 @@ src/
   use_paths.rs                               280
   use_sig.rs                                  53
   version_req.rs                             138
-  ports/                                    1190  (7 files)
+  ports/                                    1191  (7 files)
     audit.rs                                 179
     mod.rs                                    67
     resolve.rs                               167
     select.rs                                209
-    surface.rs                               260
+    surface.rs                               261
     table.rs                                 308
     testing.rs                                38  [test]
   workspace/                                 512  (3 files)

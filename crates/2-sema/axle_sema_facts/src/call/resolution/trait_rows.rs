@@ -19,7 +19,7 @@
 
 use std::collections::HashMap;
 
-use axle_hir::{HirProgram, HirTypeDef};
+use axle_hir::program::{HirProgram, HirTypeDef};
 use axle_hir_core::ids::{FunctionId, TypeId};
 
 /// The dispatch table as a value, keyed by `(trait, implementing class)`.

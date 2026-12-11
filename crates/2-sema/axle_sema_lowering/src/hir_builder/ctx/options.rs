@@ -29,7 +29,7 @@ pub struct LoweringOptions {
     /// `None` when the compilation carries no module identity.
     ///
     /// Stamped onto every type declared here
-    /// ([`HirProgram::type_modules`](axle_hir::HirProgram::type_modules)), so a
+    /// ([`HirProgram::type_modules`](axle_hir::program::HirProgram::type_modules)), so a
     /// name minted into LLVM metadata still names one type after the stdlib's
     /// per-module blobs are merged.
     ///

@@ -10,9 +10,9 @@
 use axle_ast::declaration::{
     ClassDecl, ClassMember, ExceptionDecl, FunctionDecl, HasGenericParams, Parameter, StructDecl,
 };
-use axle_ast::AxleType;
+use axle_ast::types::AxleType;
 use axle_diagnostics::Span;
-use axle_hir::HirParameter;
+use axle_hir::program::HirParameter;
 use axle_hir_core::ids::ParamId;
 use axle_hir_core::naming;
 use axle_hir_core::ty::HirType;
@@ -75,7 +75,7 @@ impl SignatureVisitor {
 
         // Lower the AST params to HIR so the placeholder carries the
         // right arity for `check_call_signature`.
-        let mut hir_params: Vec<axle_hir::HirParameter> =
+        let mut hir_params: Vec<axle_hir::program::HirParameter> =
             Vec::with_capacity(desc.ast_params.len() + usize::from(desc.self_class.is_some()));
         if let Some(class_id) = desc.self_class {
             hir_params.push(HirParameter::self_param(class_id, desc.span));
@@ -266,7 +266,7 @@ impl declaration_visitor::DeclarationVisitor for SignatureVisitor {
     fn on_function(
         &mut self,
         ctx: &mut LowerCtx,
-        _decl: &axle_ast::Declaration,
+        _decl: &axle_ast::declaration::Declaration,
         f: &FunctionDecl,
         span: Span,
     ) {
@@ -284,7 +284,7 @@ impl declaration_visitor::DeclarationVisitor for SignatureVisitor {
     fn on_class(
         &mut self,
         ctx: &mut LowerCtx,
-        _decl: &axle_ast::Declaration,
+        _decl: &axle_ast::declaration::Declaration,
         c: &ClassDecl,
         span: Span,
     ) {
@@ -315,7 +315,7 @@ impl declaration_visitor::DeclarationVisitor for SignatureVisitor {
     fn on_struct(
         &mut self,
         ctx: &mut LowerCtx,
-        _decl: &axle_ast::Declaration,
+        _decl: &axle_ast::declaration::Declaration,
         s: &StructDecl,
         span: Span,
     ) {
@@ -333,7 +333,7 @@ impl declaration_visitor::DeclarationVisitor for SignatureVisitor {
     fn on_exception(
         &mut self,
         ctx: &mut LowerCtx,
-        _decl: &axle_ast::Declaration,
+        _decl: &axle_ast::declaration::Declaration,
         e: &ExceptionDecl,
         span: Span,
     ) {

@@ -13,7 +13,9 @@ use axle_diagnostics::Span;
 use axle_hir_core::ids::{HirNodeId, LocalId};
 use axle_hir_core::verdict::AllocEscape;
 
-use axle_hir::{HirExpr, HirExprKind, HirFunction, HirVariableDecl};
+use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::program::HirFunction;
+use axle_hir::stmt::HirVariableDecl;
 
 use axle_sema_ownership::decide::{decide, Filed};
 

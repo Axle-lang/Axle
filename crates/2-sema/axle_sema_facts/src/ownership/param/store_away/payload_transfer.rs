@@ -3,7 +3,8 @@
 
 use std::collections::BTreeSet;
 
-use axle_hir::{HirExprKind, HirMatch, HirPattern};
+use axle_hir::expr::{HirExprKind, HirMatch};
+use axle_hir::pattern::HirPattern;
 
 use super::{Keep, Scan};
 

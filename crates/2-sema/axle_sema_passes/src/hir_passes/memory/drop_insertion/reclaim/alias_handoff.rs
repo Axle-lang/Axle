@@ -15,7 +15,7 @@
 //! holds the old backing's release in its own block and `a` reaches fresh
 //! storage filed under the plan the old value had.
 
-use axle_hir::HirExpr;
+use axle_hir::expr::HirExpr;
 use axle_hir_core::ids::LocalId;
 use axle_hir_core::ty::HirType;
 
@@ -97,7 +97,7 @@ impl Walker<'_> {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{HirAssignExpr, HirExpr, HirExprKind, HirLValue};
+    use axle_hir::expr::{HirAssignExpr, HirExpr, HirExprKind, HirLValue};
     use axle_hir_core::ids::{HirNodeId, LocalId};
     use axle_hir_core::ty::HirType;
 

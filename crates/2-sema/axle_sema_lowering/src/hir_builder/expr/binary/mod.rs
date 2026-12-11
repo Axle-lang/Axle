@@ -3,7 +3,7 @@
 //! count's own window (`shift_count`).
 
 use axle_diagnostics::Span;
-use axle_hir::HirExpr;
+use axle_hir::expr::HirExpr;
 use axle_hir_core::ty::HirType;
 
 use crate::error::SemanticError;

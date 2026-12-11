@@ -4,7 +4,9 @@
 
 use axle_common::abi::symbol;
 use axle_diagnostics::Span;
-use axle_hir::{HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt, HirStmtKind};
+use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::program::{HirFunction, HirProgram};
+use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir_core::ids::HirNodeId;
 use axle_hir_core::ty::HirType;
 use axle_hir_exports::StdlibMetadata;

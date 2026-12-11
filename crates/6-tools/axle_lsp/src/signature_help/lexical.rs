@@ -9,7 +9,7 @@
 //! the result stays accurate even when the HIR's own offsets are stale.
 
 use axle_diagnostics::SourceId;
-use axle_hir::{HirFunction, HirProgram, HirTypeDef};
+use axle_hir::program::{HirFunction, HirProgram, HirTypeDef};
 use axle_hir_core::ids::TypeId;
 use axle_lexer::{innermost_open_before, tokenize_recovering, BracketFamily};
 
@@ -250,7 +250,7 @@ fn resolve_method_callee<'a>(
 }
 
 /// Resolve a `Namespace::name(` scoped / static call to its `HirFunction`.
-/// The user [`axle_hir::HirTypeDef::Class`] whose declared name equals
+/// The user [`axle_hir::program::HirTypeDef::Class`] whose declared name equals
 /// `namespace` is found, and among its methods the `static fn` whose bare
 /// name is `name` (skipping a synthetic function) is returned. `None` when
 /// the namespace isn't a user class or it exposes no such static — a

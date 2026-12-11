@@ -6,7 +6,7 @@
 //! offsets into the HIR's own table, never a copy of a stamped field,
 //! and `current_local` borrows straight off `hir.functions[..].locals`.
 
-use axle_hir::HirLocal;
+use axle_hir::program::HirLocal;
 
 use super::emit_state::LOCAL_INDEX_NONE;
 use super::ProgramCodegen;
@@ -20,7 +20,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     pub(crate) fn current_local(
         &self,
         id: axle_hir_core::ids::LocalId,
-    ) -> Option<&'hir axle_hir::HirLocal> {
+    ) -> Option<&'hir axle_hir::program::HirLocal> {
         let f = self.current_fn()?;
         let pos = *self.state.bindings.local_index.get(id.0 as usize)?;
         if pos == LOCAL_INDEX_NONE {
@@ -35,7 +35,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     pub(crate) fn current_param(
         &self,
         id: axle_hir_core::ids::ParamId,
-    ) -> Option<&'hir axle_hir::HirParameter> {
+    ) -> Option<&'hir axle_hir::program::HirParameter> {
         self.current_fn()?.params.iter().find(|p| p.id == id)
     }
 
@@ -48,7 +48,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// neighbouring local.
     pub(crate) fn build_local_index(
         &mut self,
-        f: &axle_hir::HirFunction,
+        f: &axle_hir::program::HirFunction,
     ) -> Result<(), CodegenError> {
         fill_positions(&mut self.state.bindings.local_index, &f.name, &f.locals)
     }
@@ -92,7 +92,7 @@ fn fill_positions(
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::HirLocal;
+    use axle_hir::program::HirLocal;
     use axle_hir_core::ids::LocalId;
 
     use super::{fill_positions, LOCAL_INDEX_NONE};

@@ -8,7 +8,8 @@
 //! depends on what has been registered so far beyond the two tables it is
 //! handed.
 
-use axle_ast::{AxleType, ExternAbi};
+use axle_ast::declaration::ExternAbi;
+use axle_ast::types::AxleType;
 use axle_diagnostics::Span;
 use axle_hir_core::naming;
 use axle_hir_core::naming::{FUTURE_TYPE_NAME, RANGE_TYPE_NAME, SHARED_TYPE_NAME, WEAK_TYPE_NAME};
@@ -153,7 +154,7 @@ impl<'a> ResolveCtx<'a> {
         return_type: &AxleType,
         is_async: bool,
         is_variadic: bool,
-        abi: Option<axle_ast::ExternAbi>,
+        abi: Option<axle_ast::declaration::ExternAbi>,
     ) -> HirType {
         HirType::Function(FunctionSig {
             params: params.iter().map(|t| self.resolve_nested(t)).collect(),

@@ -2,13 +2,13 @@
 //! is below both operands, `a.max(b)` above both.
 //!
 //! The shape is read off the identity sema stamped on the call
-//! ([`axle_hir::CallEffect::int_extremum`]), never off the callee's name. An
+//! ([`axle_hir::expr::CallEffect::int_extremum`]), never off the callee's name. An
 //! operand that could write a binding is refused: the facts recorded about the
 //! result name the operands' terms at the moment the statement ends, so an
 //! operand evaluated before a sibling's write would be described by the wrong
 //! value.
 
-use axle_hir::{HirExpr, HirExprKind};
+use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir_core::verdict::IntExtremum;
 
 use axle_sema_kernel::relational::Extremum;
@@ -56,7 +56,7 @@ fn reads_only(operand: &HirExpr) -> bool {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{CallEffect, HirCallExpr, HirCallTarget};
+    use axle_hir::expr::{CallEffect, HirCallExpr, HirCallTarget};
     use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId};
     use axle_hir_core::ty::HirType;
 

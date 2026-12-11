@@ -13,7 +13,7 @@
 
 use std::collections::HashSet;
 
-use axle_hir::HirTryCatchStmt;
+use axle_hir::stmt::HirTryCatchStmt;
 use axle_hir_core::ids::LocalId;
 use axle_interval::Interval;
 
@@ -76,8 +76,8 @@ fn forget(env: &Env, written: &HashSet<LocalId>) -> Env {
 
 #[cfg(test)]
 mod tests {
+    use axle_hir::expr::{HirExpr, HirExprKind};
     use axle_hir::visitor::{walk_hir_expr, HirVisit};
-    use axle_hir::{HirExpr, HirExprKind};
     use axle_hir_core::verdict::BoundsCheckPolicy;
 
     use crate::tests::analyze_code_without_transforms;

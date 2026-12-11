@@ -5,7 +5,7 @@ use std::mem;
 
 use axle_diagnostics::Span;
 use axle_hir::build::NodeBuilder;
-use axle_hir::HirExpr;
+use axle_hir::expr::HirExpr;
 use axle_hir_core::ids::{FunctionId, ParamId};
 use axle_hir_core::tables::builtins;
 use axle_hir_core::ty::HirType;
@@ -244,7 +244,7 @@ pub(crate) fn check_indirect_signature(
 #[cfg(test)]
 mod tests {
     use axle_common::abi::fn_name;
-    use axle_hir::HirExprKind;
+    use axle_hir::expr::HirExprKind;
     use axle_hir_core::ids::{BuiltinId, HirNodeId};
     use axle_hir_core::tables::builtins::{id_for, Arity};
 

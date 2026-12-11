@@ -137,7 +137,7 @@ pub struct HirFunction {
     /// Whether this function's signature may carry the failure transport — see
     /// [`FailureRecord`]. Stamped by `hir_analyses::failure_record` through
     /// [`Self::set_failure_record`], from [`Self::escapes`],
-    /// [`crate::HirProgram::address_taken`] and the function's own shape.
+    /// [`crate::program::HirProgram::address_taken`] and the function's own shape.
     ///
     /// Not serialised: it rests on those two per-compilation facts, and the pass
     /// runs over every body of each compilation, a carried body included.
@@ -145,7 +145,7 @@ pub struct HirFunction {
     pub failure_record: FailureRecord,
     /// The calling convention the definition and every direct call carry — see
     /// [`CallConvention`]. Stamped by `hir_analyses::abi::call_convention` through
-    /// [`Self::set_call_convention`], from [`crate::HirProgram::address_taken`]
+    /// [`Self::set_call_convention`], from [`crate::program::HirProgram::address_taken`]
     /// and the function's own shape.
     ///
     /// Not serialised, for the reason [`Self::failure_record`] is not.
@@ -185,13 +185,13 @@ pub struct HirFunction {
     pub fp_mode: FpMode,
 
     /// The classes that can leave this body, ranked
-    /// ([`HirProgram::errors`](crate::HirProgram::errors)).
+    /// ([`HirProgram::errors`](crate::program::HirProgram::errors)).
     ///
     /// Not serialised: the ranks belong to one compilation, the contract
     /// [`Self::nonneg_locals`] follows.
     ///
     /// The one carrier of the raise verdict: [`HirFunction::may_throw`] and
-    /// [`crate::HirProgram::may_throw_for`] project it.
+    /// [`crate::program::HirProgram::may_throw_for`] project it.
     #[serde(skip)]
     pub escapes: axle_hir_core::verdict::ErrorMask,
     /// `true` when this `String`-returning function hands its caller a
@@ -229,7 +229,7 @@ pub struct HirFunction {
 
     /// Whether this body arena-allocates an object whose teardown the rewind
     /// must run — an `ArenaAlloc` carrying a stamped
-    /// [`finalizer`](crate::HirArenaAllocation::finalizer).
+    /// [`finalizer`](crate::expr::HirArenaAllocation::finalizer).
     ///
     /// Narrower than [`Self::uses_arena`] on purpose: codegen brackets a scope
     /// that answers `true` with a watermark capture and a finalizer run, and

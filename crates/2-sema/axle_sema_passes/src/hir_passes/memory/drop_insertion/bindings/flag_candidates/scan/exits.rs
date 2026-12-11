@@ -6,7 +6,8 @@
 //! statement's own spine is noted before the statement itself can mark an exit
 //! as walked, so a `return f(x)` does not count `x` as moved *after* that exit.
 
-use axle_hir::{HirExpr, HirStmt, HirStmtKind, HirVariableDecl};
+use axle_hir::expr::HirExpr;
+use axle_hir::stmt::{HirStmt, HirStmtKind, HirVariableDecl};
 
 use super::Scan;
 

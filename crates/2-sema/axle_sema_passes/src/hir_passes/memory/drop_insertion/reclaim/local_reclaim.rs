@@ -32,8 +32,8 @@
 
 use std::collections::{HashMap, HashSet};
 
+use axle_hir::program::HirFunction;
 use axle_hir::visitor::walk_hir_block;
-use axle_hir::HirFunction;
 use axle_hir_core::ids::{HirNodeId, LocalId};
 use axle_hir_core::verdict::LaunchJoins;
 
@@ -233,10 +233,13 @@ enum LaunchUse {
 mod tests {
     use axle_common::{DataInit, OwnershipKind};
     use axle_diagnostics::Span;
-    use axle_hir::{
-        HirAllocation, HirArraySegment, HirAssignExpr, HirBlock, HirCallTarget, HirExpr,
-        HirExprKind, HirForOfStmt, HirForPattern, HirFunction, HirLValue, HirLocal, HirNewArray,
-        HirProgram, HirSpawn, HirStmt, HirStmtKind, HirVariableDecl,
+    use axle_hir::expr::{
+        HirAllocation, HirArraySegment, HirAssignExpr, HirCallTarget, HirExpr, HirExprKind,
+        HirLValue, HirNewArray, HirSpawn,
+    };
+    use axle_hir::program::{HirFunction, HirLocal, HirProgram};
+    use axle_hir::stmt::{
+        HirBlock, HirForOfStmt, HirForPattern, HirStmt, HirStmtKind, HirVariableDecl,
     };
     use axle_hir_core::ids::{FunctionId, HirNodeId, ParamId, TypeId};
     use axle_hir_core::ty::{ArraySize, HirType};
@@ -390,7 +393,7 @@ mod tests {
     /// spawn tests would pass without the fix.
     fn borrowing_callee() -> HirFunction {
         HirFunction {
-            params: vec![axle_hir::HirParameter {
+            params: vec![axle_hir::program::HirParameter {
                 id: ParamId::new(0),
                 name: "b".to_string(),
                 ty: arr_ty(),
@@ -418,7 +421,7 @@ mod tests {
     /// `owning_callee()()` — typed as the array it hands back.
     fn owning_call() -> HirExpr {
         expr(
-            HirExprKind::Call(axle_hir::HirCallExpr {
+            HirExprKind::Call(axle_hir::expr::HirCallExpr {
                 target: HirCallTarget::Function(FunctionId::new(1)),
                 args: vec![],
                 callee_span: sp(),
@@ -431,7 +434,7 @@ mod tests {
     /// `borrowing_callee()(local(0))` — resolvable, non-retaining.
     fn borrow_call() -> HirExpr {
         expr(
-            HirExprKind::Call(axle_hir::HirCallExpr {
+            HirExprKind::Call(axle_hir::expr::HirCallExpr {
                 target: HirCallTarget::Function(FunctionId::new(1)),
                 args: vec![local(0)],
                 callee_span: sp(),
@@ -453,7 +456,7 @@ mod tests {
     /// `throw <value>;`
     fn throw_stmt(value: HirExpr) -> HirStmt {
         HirStmt::new(
-            HirStmtKind::Throw(axle_hir::HirThrowStmt {
+            HirStmtKind::Throw(axle_hir::stmt::HirThrowStmt {
                 value,
                 thrown_class: None,
                 value_owned: false,
@@ -798,7 +801,7 @@ mod tests {
     /// callee borrows its argument, so the argument is read and not moved.
     fn borrowed_call_of(local_id: u32) -> HirExpr {
         expr(
-            HirExprKind::Call(axle_hir::HirCallExpr {
+            HirExprKind::Call(axle_hir::expr::HirCallExpr {
                 target: HirCallTarget::Function(FunctionId::new(1)),
                 args: vec![local(local_id)],
                 callee_span: sp(),
@@ -888,7 +891,7 @@ mod tests {
     /// it is a coroutine.
     fn keeping_callee(kind: OwnershipKind, is_async: bool) -> HirFunction {
         HirFunction {
-            params: vec![axle_hir::HirParameter {
+            params: vec![axle_hir::program::HirParameter {
                 id: ParamId::new(0),
                 name: "b".to_string(),
                 ty: arr_ty(),
@@ -904,7 +907,7 @@ mod tests {
     /// `callee(local(0));` as a statement, the callee being function 1.
     fn hand_to_callee() -> HirStmt {
         let call = expr(
-            HirExprKind::Call(axle_hir::HirCallExpr {
+            HirExprKind::Call(axle_hir::expr::HirCallExpr {
                 target: HirCallTarget::Function(FunctionId::new(1)),
                 args: vec![local(0)],
                 callee_span: sp(),

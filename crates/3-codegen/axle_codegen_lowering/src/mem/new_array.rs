@@ -32,7 +32,7 @@
 
 use axle_common::limits::{ALLOCATION_ALIGN, ARRAY_HEADER_SIZE};
 use axle_common::{DataInit, IntBits};
-use axle_hir::{HirExpr, HirReallocSource};
+use axle_hir::expr::{HirExpr, HirReallocSource};
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::{
     ArrayCountCheck, ArrayCountProof, CopyBounds, CountCeiling, HirAllocStrategy,
@@ -193,7 +193,7 @@ pub(crate) fn new_array_core<'ctx, 'hir>(
 }
 
 /// [`new_array_core`], growing the buffer this allocation **supersedes** when
-/// sema stamped one ([`axle_hir::HirReallocSource`]) through `realloc`, which
+/// sema stamped one ([`axle_hir::expr::HirReallocSource`]) through `realloc`, which
 /// carries the old contents itself. The recogniser deleted the explicit copy and
 /// free, so ignoring the field leaves the new buffer holding whatever the
 /// allocator last left.
@@ -366,10 +366,9 @@ mod tests {
     use axle_common::abi::symbol;
     use axle_common::DataInit;
     use axle_diagnostics::Span;
-    use axle_hir::{
-        HirBlock, HirExpr, HirExprKind, HirFunction, HirNewArray, HirParameter, HirProgram,
-        HirReallocSource, HirStmt, HirStmtKind,
-    };
+    use axle_hir::expr::{HirExpr, HirExprKind, HirNewArray, HirReallocSource};
+    use axle_hir::program::{HirFunction, HirParameter, HirProgram};
+    use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
     use axle_hir_core::ids::{HirNodeId, ParamId};
     use axle_hir_core::ty::HirType;
     use axle_hir_core::verdict::{ArrayCountCheck, ArrayCountProof, CopyBounds, HirAllocStrategy};

@@ -1,9 +1,10 @@
 //! Unit tests for new/arena/new-array/struct_init lowering.
 
+use axle_ast::expression::{Expression, ExpressionKind};
 use axle_ast::types::AxleType;
-use axle_ast::{Expression, ExpressionKind, NodeId};
+use axle_ast::NodeId;
 use axle_diagnostics::Span;
-use axle_hir::HirExprKind;
+use axle_hir::expr::HirExprKind;
 use axle_hir_core::ids::TypeId;
 use axle_hir_core::ty::HirType;
 
@@ -90,7 +91,7 @@ fn boxed_class_count(source: &str) -> usize {
         .types
         .iter()
         .filter(|(_, def)| {
-            matches!(def, axle_hir::HirTypeDef::Class { name, .. } if name.starts_with("Box"))
+            matches!(def, axle_hir::program::HirTypeDef::Class { name, .. } if name.starts_with("Box"))
         })
         .count()
 }

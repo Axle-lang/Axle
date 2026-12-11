@@ -16,8 +16,10 @@
 
 use std::collections::{HashMap, HashSet};
 
+use axle_hir::expr::{ArgHandover, HirExpr, HirExprKind, HirSpawn};
+use axle_hir::stmt::HirBlock;
+use axle_hir::visitor::HirVisitMut;
 use axle_hir::visitor::{walk_hir_expr_mut, walk_hir_stmt_mut};
-use axle_hir::{ArgHandover, HirBlock, HirExpr, HirExprKind, HirSpawn, HirVisitMut};
 use axle_hir_core::verdict::SpawnRuntime;
 
 use super::binding::BlockScope;

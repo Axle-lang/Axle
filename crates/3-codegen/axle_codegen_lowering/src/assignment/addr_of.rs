@@ -5,7 +5,7 @@
 //! by-value operand. A declared variant unpacker: the operand's place is what
 //! answers, never a shape decision.
 
-use axle_hir::{HirExpr, HirExprKind};
+use axle_hir::expr::{HirExpr, HirExprKind};
 
 use axle_codegen_llvm_kernel::ir::Value;
 

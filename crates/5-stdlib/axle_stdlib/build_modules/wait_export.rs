@@ -23,7 +23,7 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 
 use axle_common::abi::symbol_dispatch;
-use axle_hir::{HirFunction, HirProgram};
+use axle_hir::program::{HirFunction, HirProgram};
 use axle_hir_core::ids::FunctionId;
 use axle_hir_core::verdict::Wait;
 

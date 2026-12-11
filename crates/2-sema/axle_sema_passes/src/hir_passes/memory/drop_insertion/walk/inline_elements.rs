@@ -10,7 +10,9 @@
 //! as many as the literal that filled it wrote elements.
 
 use axle_diagnostics::Span;
-use axle_hir::{HirBlock, HirExpr, HirExprKind, HirIndexExpr, HirStmt, HirStmtKind, NodeBuilder};
+use axle_hir::build::NodeBuilder;
+use axle_hir::expr::{HirExpr, HirExprKind, HirIndexExpr};
+use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir_core::ids::LocalId;
 use axle_hir_core::stamp::Stamped;
 use axle_hir_core::ty::HirType;

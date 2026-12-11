@@ -1,7 +1,7 @@
 //! Unit tests of the `hierarchy` module.
 
 use axle_diagnostics::Span;
-use axle_hir::{ClassFacts, HirProgram, TraitEdgeArgs};
+use axle_hir::program::{ClassFacts, HirProgram, TraitEdgeArgs};
 use axle_hir_exports::StdlibMetadata;
 
 use axle_codegen_llvm_kernel::ir::Context;

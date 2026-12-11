@@ -2,7 +2,7 @@
 //! over [`super::function::abi_params`]'s slice so a slot and its fact come from
 //! the same answer.
 
-use axle_hir::HirParameter;
+use axle_hir::program::HirParameter;
 use axle_hir_core::ty::{HirType, SlotWindow};
 use axle_hir_core::verdict::{ParamAbiAttrs, ParamPassing};
 

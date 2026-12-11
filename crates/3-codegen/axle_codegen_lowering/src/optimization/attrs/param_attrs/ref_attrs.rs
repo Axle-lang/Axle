@@ -21,7 +21,7 @@
 //! miscompiles — so the soundness lives wholly in the sema proof this
 //! module transcribes.
 
-use axle_hir::HirParameter;
+use axle_hir::program::HirParameter;
 
 use axle_codegen_llvm_kernel::annotate::AttrKind;
 
@@ -104,7 +104,8 @@ mod tests {
     /// proven-clean slot earns the attribute.
     #[test]
     fn stamped_param_carries_readonly_in_emitted_ir() {
-        use axle_hir::{HirBlock, HirFunction, HirParameter, HirProgram};
+        use axle_hir::program::{HirFunction, HirParameter, HirProgram};
+        use axle_hir::stmt::HirBlock;
         use axle_hir_core::ids::ParamId;
         use axle_hir_core::ty::HirType;
         use axle_hir_core::verdict::ParamAbiAttrs;

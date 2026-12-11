@@ -78,7 +78,7 @@ fn builtin_class_method_call_uses_real_return_type() {
 /// `B` where an `A` was expected — a silent miscompile.
 #[test]
 fn method_call_picks_overload_by_unrelated_class_arg() {
-    use axle_hir::{HirFunction, HirParameter, HirTypeDef};
+    use axle_hir::program::{HirFunction, HirParameter, HirTypeDef};
     use axle_hir_core::ids::{LocalId, ParamId};
     use axle_hir_core::ty::HirType;
     use axle_hir_core::verdict::HirFunctionKind;
@@ -90,7 +90,7 @@ fn method_call_picks_overload_by_unrelated_class_arg() {
     let cls_a = TypeId::new(1);
     let cls_b = TypeId::new(2);
 
-    fn empty_class(id: TypeId) -> (TypeId, axle_hir::HirTypeDef) {
+    fn empty_class(id: TypeId) -> (TypeId, axle_hir::program::HirTypeDef) {
         (
             id,
             HirTypeDef::Class {
@@ -241,7 +241,7 @@ fn method_call_picks_overload_by_unrelated_class_arg() {
 /// leaves the return type as `TypeParam(0)`.
 #[test]
 fn method_call_inherited_generic_method_substitutes_receiver_type_args() {
-    use axle_hir::{HirFunction, HirParameter, HirTypeDef};
+    use axle_hir::program::{HirFunction, HirParameter, HirTypeDef};
     use axle_hir_core::ids::{LocalId, ParamId};
     use axle_hir_core::ty::HirType;
     use axle_hir_core::verdict::HirFunctionKind;
@@ -379,7 +379,7 @@ fn method_call_inherited_generic_method_substitutes_receiver_type_args() {
 /// ABI / signature mismatch downstream.
 #[test]
 fn method_call_static_method_injects_no_receiver() {
-    use axle_hir::{HirFunction, HirParameter, HirTypeDef};
+    use axle_hir::program::{HirFunction, HirParameter, HirTypeDef};
     use axle_hir_core::ids::{LocalId, ParamId};
     use axle_hir_core::ty::HirType;
     use axle_hir_core::verdict::HirFunctionKind;

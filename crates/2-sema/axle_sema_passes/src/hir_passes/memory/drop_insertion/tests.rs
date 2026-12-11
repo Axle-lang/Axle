@@ -16,12 +16,14 @@ use std::collections::HashMap;
 
 use axle_common::Mutability;
 use axle_diagnostics::Span;
-use axle_hir::visitor::{walk_hir_stmt, HirVisit};
-use axle_hir::{
-    HirAllocation, HirAssignExpr, HirBlock, HirCallTarget, HirEnumVariant, HirExpr, HirExprKind,
-    HirFunction, HirIfStmt, HirLValue, HirLocal, HirMatch, HirMatchArm, HirPattern, HirProgram,
-    HirStmt, HirStmtKind, HirTypeDef, HirVariableDecl, UnwindCleanups,
+use axle_hir::expr::{
+    HirAllocation, HirAssignExpr, HirCallTarget, HirExpr, HirExprKind, HirLValue, HirMatch,
+    HirMatchArm, UnwindCleanups,
 };
+use axle_hir::pattern::HirPattern;
+use axle_hir::program::{HirEnumVariant, HirFunction, HirLocal, HirProgram, HirTypeDef};
+use axle_hir::stmt::{HirBlock, HirIfStmt, HirStmt, HirStmtKind, HirVariableDecl};
+use axle_hir::visitor::{walk_hir_stmt, HirVisit};
 use axle_hir_core::ids::{CleanupSetId, FunctionId, HirNodeId, LocalId, ParamId, TypeId};
 use axle_hir_core::ops::UnaryOp;
 use axle_hir_core::stamp::{PassId, Reason, Stamped};
@@ -231,7 +233,7 @@ fn count_decs_deep(block: &HirBlock) -> usize {
 /// (a silent leak).
 #[test]
 fn test_value_block_owning_binding_gets_one_dec() {
-    use axle_hir::HirFieldExpr;
+    use axle_hir::expr::HirFieldExpr;
     let s = LocalId::new(0);
     let n = LocalId::new(1);
     let alloc = HirExpr::new(
@@ -451,7 +453,7 @@ fn test_free_array_declaration_alias_freed_once() {
 
 /// The same aliasing declaration written `let b = *&a`. The two extra
 /// wrappers name the identical place, which
-/// [`axle_hir::HirExpr::peel_transparent`] looks through. Read without it,
+/// [`axle_hir::expr::HirExpr::peel_transparent`] looks through. Read without it,
 /// `b` is a fresh owner and the one buffer gets a second `FreeArray` — a
 /// double free.
 #[test]
@@ -654,7 +656,7 @@ fn test_weak_distinct_slots_each_decremented() {
 /// value-position block is unavailable at the statement level, which is why
 /// the wrapper is a unary.
 fn nested_weak_reassign(target: u32, src: u32) -> HirStmt {
-    use axle_hir::{HirAssignExpr, HirLValue};
+    use axle_hir::expr::{HirAssignExpr, HirLValue};
     let assign = HirExpr::new(
         HirNodeId::new(0),
         sp(),
@@ -669,7 +671,7 @@ fn nested_weak_reassign(target: u32, src: u32) -> HirStmt {
             HirNodeId::new(0),
             sp(),
             HirType::Unit,
-            HirExprKind::Unary(axle_hir::HirUnaryExpr {
+            HirExprKind::Unary(axle_hir::expr::HirUnaryExpr {
                 exactness: Default::default(),
                 op: UnaryOp::Neg,
                 operand: Box::new(assign),
@@ -811,7 +813,7 @@ fn seed_handle(id: u32) -> HirStmt {
             HirNodeId::new(id),
             sp(),
             handle_ty(),
-            HirExprKind::HeapAlloc(axle_hir::HirAllocation {
+            HirExprKind::HeapAlloc(axle_hir::expr::HirAllocation {
                 escape: Default::default(),
                 ctor: Default::default(),
                 ctor_fid: None,
@@ -1069,7 +1071,7 @@ fn program_with_two_throwing_sites() -> HirProgram {
         HirNodeId::new(10),
         sp(),
         HirType::I32,
-        HirExprKind::Call(axle_hir::HirCallExpr {
+        HirExprKind::Call(axle_hir::expr::HirCallExpr {
             target: HirCallTarget::Function(FunctionId::new(0)),
             args: vec![],
             callee_span: sp(),
@@ -1445,7 +1447,7 @@ fn shared_projection_of(local: u32) -> HirExpr {
         HirNodeId::new(0),
         sp(),
         shared_ty(),
-        HirExprKind::Field(axle_hir::HirFieldExpr {
+        HirExprKind::Field(axle_hir::expr::HirFieldExpr {
             receiver: Box::new(shared_local_expr(local)),
             index: 0,
             origin: TypeId::new(1),

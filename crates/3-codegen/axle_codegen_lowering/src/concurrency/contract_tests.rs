@@ -20,7 +20,8 @@ use std::collections::HashSet;
 
 use axle_common::{abi::symbol, IntBits};
 use axle_diagnostics::Span;
-use axle_hir::{HirExpr, HirExprKind, HirProgram, HirTypeDef};
+use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::program::{HirProgram, HirTypeDef};
 use axle_hir_core::ids::{ArenaId, HirNodeId, TypeId};
 use axle_hir_core::ty::{ArraySize, BoundedWindow, FnAbi, FunctionSig, HirType};
 use axle_hir_core::verdict::SpawnRuntime;

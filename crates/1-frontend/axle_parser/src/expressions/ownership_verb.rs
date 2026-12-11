@@ -7,7 +7,7 @@
 //! `own` and `mut` are the verbs that are not words: both are reserved for the
 //! parameter prefix, so they reach the expression parser as their own tokens.
 
-use axle_ast::{Expression, ExpressionKind};
+use axle_ast::expression::{Expression, ExpressionKind};
 
 /// The words that move a value between ownership tiers, duplicate it, or hand
 /// it to a new owner.

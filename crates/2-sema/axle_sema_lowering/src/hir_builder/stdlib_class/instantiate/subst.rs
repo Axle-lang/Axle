@@ -13,7 +13,7 @@
 //!   to detect intra-template generic forwarding (`class
 //!   ArrayList<T> implements List<T>`).
 
-use axle_hir::HirFunction;
+use axle_hir::program::HirFunction;
 use axle_hir_core::ids::TypeId;
 use axle_hir_core::ty::HirType;
 

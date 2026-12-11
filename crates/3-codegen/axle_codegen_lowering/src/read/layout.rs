@@ -1,7 +1,7 @@
 //! Facts about how a user type is laid out — the shapes the LLVM struct and
 //! the tag comparisons are built from.
 
-use axle_hir::{HirEnumVariant, HirTypeDef};
+use axle_hir::program::{HirEnumVariant, HirTypeDef};
 use axle_hir_core::ids::TypeId;
 use axle_hir_core::ty::HirType;
 

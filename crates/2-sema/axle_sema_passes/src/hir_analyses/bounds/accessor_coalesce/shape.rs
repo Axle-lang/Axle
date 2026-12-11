@@ -9,10 +9,9 @@
 use std::collections::HashMap;
 
 use axle_diagnostics::Span;
-use axle_hir::{
-    refresh_subtree_ids, HirExpr, HirExprKind, HirFunction, HirProgram, HirUnaryExpr,
-    NodeIdAllocator,
-};
+use axle_hir::build::refresh_subtree_ids;
+use axle_hir::expr::{HirExpr, HirExprKind, HirUnaryExpr};
+use axle_hir::program::{HirFunction, HirProgram, NodeIdAllocator};
 use axle_hir_core::ids::FunctionId;
 use axle_hir_core::ops::{CmpOp, UnaryOp};
 use axle_hir_core::ty::HirType;

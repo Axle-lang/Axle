@@ -1,6 +1,6 @@
 //! Parse `throw` and `try-catch` / `try-with-resources` statements.
 
-use axle_ast::{Block, CatchClause, ResourceDecl, Statement, StatementKind};
+use axle_ast::statement::{Block, CatchClause, ResourceDecl, Statement, StatementKind};
 
 use axle_lexer::Token;
 

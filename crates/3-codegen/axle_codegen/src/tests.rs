@@ -7,7 +7,8 @@ mod linking;
 mod target;
 
 use axle_diagnostics::Span;
-use axle_hir::{HirBlock, HirFunction, HirProgram};
+use axle_hir::program::{HirFunction, HirProgram};
+use axle_hir::stmt::HirBlock;
 use axle_hir_core::stamp::Stamped;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::{ParamAbiAttrs, SlotClass};
@@ -19,9 +20,11 @@ use super::*;
 
 /// A minimal `fn(name) -> i32 { return 0 }` HIR function, for the tests that
 /// care about the declaration shape (linkage, target attrs) and not the body.
-fn trivial_int_return_fn(name: &str, id: u32, is_native: bool) -> axle_hir::HirFunction {
+fn trivial_int_return_fn(name: &str, id: u32, is_native: bool) -> axle_hir::program::HirFunction {
     use axle_diagnostics::Span;
-    use axle_hir::{HirBlock, HirExpr, HirExprKind, HirFunction, HirStmt, HirStmtKind};
+    use axle_hir::expr::{HirExpr, HirExprKind};
+    use axle_hir::program::HirFunction;
+    use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
     use axle_hir_core::ids::{FunctionId, HirNodeId};
     use axle_hir_core::ty::HirType;
 

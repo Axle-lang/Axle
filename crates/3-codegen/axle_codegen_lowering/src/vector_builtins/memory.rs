@@ -33,7 +33,7 @@
 //! carried (`hir_passes::loops::auto_vectorize::bounds`), so `Elided`
 //! transcribes the caller's verified precondition.
 
-use axle_hir::HirExpr;
+use axle_hir::expr::HirExpr;
 use axle_hir_core::vector::VectorShape;
 use axle_hir_core::verdict::AccessBytes;
 

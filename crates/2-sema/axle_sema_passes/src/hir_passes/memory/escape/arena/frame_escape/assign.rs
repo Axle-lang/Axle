@@ -1,6 +1,6 @@
 //! Where a store ties its value: to the container it lands in, or to the frame.
 
-use axle_hir::{HirExpr, HirExprKind, HirLValue};
+use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
 
 use super::route::EscapeRoute;
 use super::walker::FrameWalker;

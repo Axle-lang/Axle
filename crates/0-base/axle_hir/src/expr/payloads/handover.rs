@@ -27,7 +27,7 @@ pub enum ArgHandover {
     Transferred(HandedRelease),
     /// The argument is a chain of field reads out of an owned object the
     /// launching frame obtained and names nowhere after the launch
-    /// ([`crate::HirExpr::field_chain`]). The argument itself stays a borrow,
+    /// ([`crate::expr::HirExpr::field_chain`]). The argument itself stays a borrow,
     /// but the object it points into is handed over whole: the launch packs
     /// the chain's root beside the arguments, and the worker releases it once
     /// the target returns — the object's destructor, which takes the field with

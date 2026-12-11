@@ -5,7 +5,7 @@
 //! lowered into a caller-owned `Context`. Exit: a module populated with a
 //! frozen function table, or every refusal the lowering raised.
 
-use axle_hir::HirProgram;
+use axle_hir::program::HirProgram;
 use axle_hir_exports::StdlibMetadata;
 
 use axle_codegen_llvm_kernel::ir::Context;
@@ -85,7 +85,7 @@ pub(crate) fn compile_hir_to_module_with_meta_and_opts<'ctx>(
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::HirProgram;
+    use axle_hir::program::HirProgram;
 
     use super::*;
 

@@ -8,7 +8,7 @@
 
 use std::cmp::Ordering;
 
-use axle_hir::HirExpr;
+use axle_hir::expr::HirExpr;
 use axle_hir_core::vector::{VectorElem, VectorShape};
 
 use axle_codegen_llvm_kernel::calls::CallArgs;

@@ -2,10 +2,10 @@
 //! entry points, and the name binding lambdas share too.
 
 use axle_ast::declaration::Parameter;
-use axle_ast::{Mutability, OwnershipKind};
+use axle_ast::declaration::{Mutability, OwnershipKind};
 use axle_common::abi::fn_name;
 use axle_diagnostics::Span;
-use axle_hir::HirParameter;
+use axle_hir::program::HirParameter;
 use axle_hir_core::ids::ParamId;
 use axle_hir_core::ty::HirType;
 
@@ -81,9 +81,9 @@ pub(in crate::hir_builder) fn bind_param(
 
 #[cfg(test)]
 mod tests {
+    use axle_ast::declaration::OwnershipKind;
     use axle_ast::declaration::Parameter;
     use axle_ast::types::AxleType;
-    use axle_ast::OwnershipKind;
     use axle_diagnostics::Span;
 
     use super::*;

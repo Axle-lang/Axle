@@ -6,8 +6,10 @@
 
 use std::collections::HashSet;
 
+use axle_hir::program::HirFunction;
+use axle_hir::stmt::{HirStmt, HirStmtKind};
+use axle_hir::visitor;
 use axle_hir::visitor::HirVisit;
-use axle_hir::{visitor, HirFunction, HirStmt, HirStmtKind};
 use axle_hir_core::ids::{LocalId, ParamId};
 
 use crate::hir_passes::memory::drop_insertion::ledger::release::Backed;
@@ -34,7 +36,7 @@ pub(in super::super) struct Transferred {
 
 impl Transferred {
     /// The transferred names of `f`, given the locals and parameters its body
-    /// writes (`axle_hir::HirBlock::binding_writes`).
+    /// writes (`axle_hir::stmt::HirBlock::binding_writes`).
     pub(in super::super) fn of(
         f: &HirFunction,
         written_locals: &HashSet<LocalId>,

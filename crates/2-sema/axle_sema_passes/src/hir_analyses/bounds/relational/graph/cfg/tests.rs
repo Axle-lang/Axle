@@ -9,10 +9,12 @@
 use std::collections::HashSet;
 
 use axle_diagnostics::Span;
-use axle_hir::{
-    HirArithBinary, HirAssignExpr, HirDoWhileStmt, HirExpr, HirExprKind, HirForLoopStmt,
-    HirForOfStmt, HirForPattern, HirIfStmt, HirIncDecExpr, HirLValue, HirLoopMeta, HirRangeBinary,
-    HirStmt, HirStmtKind, HirWhileStmt,
+use axle_hir::expr::{
+    HirArithBinary, HirAssignExpr, HirExpr, HirExprKind, HirIncDecExpr, HirLValue, HirRangeBinary,
+};
+use axle_hir::stmt::{
+    HirDoWhileStmt, HirForLoopStmt, HirForOfStmt, HirForPattern, HirIfStmt, HirLoopMeta, HirStmt,
+    HirStmtKind, HirWhileStmt,
 };
 use axle_hir_core::ids::{HirNodeId, LocalId};
 use axle_hir_core::ops::{ArithOp, IncDecOp};

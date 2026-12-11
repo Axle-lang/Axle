@@ -23,8 +23,8 @@
 use std::collections::HashMap;
 use std::mem;
 
+use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
-use axle_hir::{HirCallTarget, HirExpr, HirExprKind};
 use axle_hir_core::ids::{FunctionId, LocalId};
 use axle_hir_core::verdict::PurityInfo;
 

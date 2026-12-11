@@ -21,7 +21,7 @@ impl HirExpr {
     ///
     /// The stamp is the answer only once `alloc_routing` has run. A reader that
     /// runs ahead of it asks the buffer's verdict instead
-    /// ([`crate::HirNewArray::lives_in_arena`]).
+    /// ([`crate::expr::HirNewArray::lives_in_arena`]).
     pub fn allocates_in_arena(&self) -> bool {
         let routed_array = matches!(
             &self.kind,

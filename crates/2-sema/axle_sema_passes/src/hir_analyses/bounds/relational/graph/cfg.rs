@@ -54,7 +54,8 @@ mod wire;
 use std::collections::{HashMap, HashSet};
 use std::mem;
 
-use axle_hir::{HirBlock, HirExpr};
+use axle_hir::expr::HirExpr;
+use axle_hir::stmt::HirBlock;
 use axle_hir_core::ids::{HirNodeId, ParamId};
 
 use axle_sema_kernel::graph::build::{BuiltCfg, Frontier, Shape, StructuredBuilder};
@@ -122,7 +123,7 @@ pub(crate) struct Cfg<'a> {
     /// field barrier just as if it received `self`. Computed once per function.
     self_aliases: HashSet<u32>,
     /// The enclosing function's receiver (`self`), read off
-    /// [`axle_hir::HirFunction::receiver_param`]. A `Param` is `self` only for
+    /// [`axle_hir::program::HirFunction::receiver_param`]. A `Param` is `self` only for
     /// this id — a `static fn`'s first parameter is an ordinary argument.
     receiver: Option<ParamId>,
     /// The stamped no-write proofs the field-barrier scan consults, so a call to a

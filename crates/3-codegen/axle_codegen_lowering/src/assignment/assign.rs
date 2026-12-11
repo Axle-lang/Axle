@@ -6,7 +6,7 @@
 //! here and is shared with [`super::inc_dec`], the single-step special case of
 //! the compound path.
 
-use axle_hir::{HirAssignExpr, HirCompoundExpr, HirLValue};
+use axle_hir::expr::{HirAssignExpr, HirCompoundExpr, HirLValue};
 use axle_hir_core::ops::{ArithOp, BitOp, CompoundOp};
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::OverflowSafety;

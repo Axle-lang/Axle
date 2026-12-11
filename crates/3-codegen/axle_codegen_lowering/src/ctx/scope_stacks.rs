@@ -9,7 +9,8 @@
 use std::collections::VecDeque;
 use std::num::NonZeroU32;
 
-use axle_hir::{HirStmt, WithheldLevel};
+use axle_hir::expr::WithheldLevel;
+use axle_hir::stmt::HirStmt;
 
 use axle_codegen_llvm_kernel::ir::{Addr, Block, Int, Pointer};
 
@@ -155,7 +156,7 @@ pub(crate) struct ScopeStacks<'ctx> {
     /// through `emit_finallies_above_depth`. `exceptions::finally::ActiveFinally`
     /// pushes and pops it, popping before the normal-completion and rethrow
     /// paths lower the body: those two own a continuation and never read it.
-    pub(crate) finally_stack: Vec<axle_hir::HirBlock>,
+    pub(crate) finally_stack: Vec<axle_hir::stmt::HirBlock>,
     /// Cleanups run on `return` / `throw`.
     pub(crate) cleanup_stack: Vec<Vec<Cleanup<'ctx>>>,
     /// Caught-exception objects owned by the open `catch` handlers, innermost
@@ -315,7 +316,7 @@ impl<'ctx> ScopeStacks<'ctx> {
 
     /// Pop the innermost `finally` frame, the other half of
     /// `ActiveFinally::push`.
-    pub(crate) fn pop_finally(&mut self) -> Result<axle_hir::HirBlock, CodegenError> {
+    pub(crate) fn pop_finally(&mut self) -> Result<axle_hir::stmt::HirBlock, CodegenError> {
         pop_or_underflow(&mut self.finally_stack, "finally_stack", "finally block")
     }
 
@@ -357,7 +358,8 @@ mod tests {
     use std::num::NonZeroU32;
 
     use axle_diagnostics::Span;
-    use axle_hir::{HirBlock, HirStmt, HirStmtKind, WithheldLevel};
+    use axle_hir::expr::WithheldLevel;
+    use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 
     use super::{internal_err, msg, ExitReleaseId, ScopeStacks};
 

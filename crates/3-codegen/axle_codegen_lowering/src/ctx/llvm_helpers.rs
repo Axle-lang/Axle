@@ -69,7 +69,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// is not an integer at all.
     pub(crate) fn lower_cond(
         &mut self,
-        expr: &axle_hir::HirExpr,
+        expr: &axle_hir::expr::HirExpr,
     ) -> Result<Cond<'ctx>, CodegenError> {
         Ok(Cond::assume(self.lower_int(expr)?))
     }
@@ -82,7 +82,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// integer at all.
     pub(crate) fn lower_int(
         &mut self,
-        expr: &axle_hir::HirExpr,
+        expr: &axle_hir::expr::HirExpr,
     ) -> Result<Int<'ctx>, CodegenError> {
         Ok(downcast::expect_int(
             self.lower_expr(expr)?,
@@ -95,7 +95,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// pointer.
     pub(crate) fn lower_ptr(
         &mut self,
-        expr: &axle_hir::HirExpr,
+        expr: &axle_hir::expr::HirExpr,
     ) -> Result<Pointer<'ctx>, CodegenError> {
         Ok(downcast::expect_ptr(
             self.lower_expr(expr)?,
@@ -319,7 +319,8 @@ fn is_scalar_load(loaded: Value<'_>) -> bool {
 mod tests {
     use axle_common::IntBits;
     use axle_diagnostics::Span;
-    use axle_hir::{HirExpr, HirExprKind, HirProgram};
+    use axle_hir::expr::{HirExpr, HirExprKind};
+    use axle_hir::program::HirProgram;
     use axle_hir_core::ids::HirNodeId;
     use axle_hir_core::ty::HirType;
     use axle_hir_exports::StdlibMetadata;

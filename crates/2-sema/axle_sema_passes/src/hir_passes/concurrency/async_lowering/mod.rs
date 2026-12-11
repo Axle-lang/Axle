@@ -39,11 +39,10 @@ use std::collections::{HashMap, HashSet};
 use std::mem;
 
 use axle_diagnostics::{Span, SyntheticReason};
+use axle_hir::expr::{HirCallTarget, HirCoroCreate, HirExpr, HirExprKind};
+use axle_hir::program::{HirFunction, HirParameter, HirProgram, HirTypeDef, NodeIdAllocator};
+use axle_hir::stmt::{HirBlock, HirStmt};
 use axle_hir::visitor::{walk_hir_block_mut, walk_hir_expr_mut, HirVisitMut};
-use axle_hir::{
-    HirBlock, HirCallTarget, HirCoroCreate, HirExpr, HirExprKind, HirFunction, HirParameter,
-    HirProgram, HirStmt, HirTypeDef, NodeIdAllocator,
-};
 use axle_hir_core::ids::{FunctionId, MethodId, TypeId};
 use axle_hir_core::naming::{ASYNC_FRAME_PARAM_ID, ASYNC_FRAME_PARAM_NAME};
 use axle_hir_core::stamp::Stamped;
@@ -376,11 +375,11 @@ fn synth(from: Span) -> Span {
 #[cfg(test)]
 mod tests {
     use axle_common::Mutability;
+    use axle_hir::expr::{HirAwait, HirCallExpr};
+    use axle_hir::program::HirFunction;
+    use axle_hir::stmt::{HirBlock, HirElse, HirStmt, HirStmtKind, HirVariableDecl};
     use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
-    use axle_hir::{
-        pretty, visitor, HirAwait, HirBlock, HirCallExpr, HirElse, HirFunction, HirStmt,
-        HirStmtKind, HirVariableDecl,
-    };
+    use axle_hir::{pretty, visitor};
     use axle_hir_core::ids::{HirNodeId, LocalId, ParamId};
     use axle_hir_core::ops::ArithOp;
     use axle_hir_core::ty::ScalarSignedness;
@@ -434,7 +433,7 @@ mod tests {
             node(),
             sp(),
             HirType::I32,
-            HirExprKind::ArithBinary(axle_hir::HirArithBinary {
+            HirExprKind::ArithBinary(axle_hir::expr::HirArithBinary {
                 div: Default::default(),
                 signedness: ScalarSignedness::default(),
                 op: ArithOp::Add,
@@ -466,12 +465,12 @@ mod tests {
                 ..HirParameter::default()
             }],
             return_type: HirType::I32,
-            locals: vec![axle_hir::HirLocal {
+            locals: vec![axle_hir::program::HirLocal {
                 id: LocalId::new(0),
                 name: "r".to_string(),
                 ty: HirType::I32,
                 span: sp(),
-                ..axle_hir::HirLocal::default()
+                ..axle_hir::program::HirLocal::default()
             }],
             body: HirBlock::new(vec![decl, ret], sp()),
             span: sp(),
@@ -578,7 +577,8 @@ mod tests {
 
     #[test]
     fn test_async_lowering_if_await_branches_survive() {
-        use axle_hir::{HirAssignExpr, HirIfStmt, HirLValue};
+        use axle_hir::expr::{HirAssignExpr, HirLValue};
+        use axle_hir::stmt::HirIfStmt;
         let mut p = two_fn_program();
         // Rebuild f's body: let r=0; if (x>0) { r = await g(); } else { r = 99; } return r;
         let cond = HirExpr::new(node(), sp(), HirType::Bool, HirExprKind::BoolLiteral(true));
@@ -769,7 +769,8 @@ fn main() : i32 {
     /// increments strictly after each successful push.
     #[test]
     fn test_async_lowering_add_pend_slot_contiguous_indices() {
-        use axle_hir::{HirCallExpr, HirCallTarget, HirStmtKind, HirVariableDecl};
+        use axle_hir::expr::{HirCallExpr, HirCallTarget};
+        use axle_hir::stmt::{HirStmtKind, HirVariableDecl};
         // Build a program with TWO awaits in sequence.
         let mut p = two_fn_program();
         // Replace f's body with: let r0 = await g(); let r1 = await g(); return r0 + r1;
@@ -789,7 +790,7 @@ fn main() : i32 {
                 HirNodeId::new(id_offset + 1),
                 sp(),
                 HirType::I32,
-                HirExprKind::Await(axle_hir::HirAwait {
+                HirExprKind::Await(axle_hir::expr::HirAwait {
                     future: Box::new(g_call),
                     unwind: Default::default(),
                 }),
@@ -825,12 +826,12 @@ fn main() : i32 {
             sp(),
         );
         // Add a second local to the function.
-        p.functions[0].locals.push(axle_hir::HirLocal {
+        p.functions[0].locals.push(axle_hir::program::HirLocal {
             id: LocalId::new(1),
             name: "r1".to_string(),
             ty: HirType::I32,
             span: sp(),
-            ..axle_hir::HirLocal::default()
+            ..axle_hir::program::HirLocal::default()
         });
         p.functions[0].body = HirBlock::new(vec![decl0, decl1, ret], sp());
         run(&mut p, &mut Vec::new());
@@ -929,7 +930,9 @@ fn main() : i32 {
         // `f`'s body is `return await wrap(await g());` — a nested await in
         // the future expression of an outer await:
         //   Return( Await( Call(wrap, [ Await(Call(g)) ]) ) )
-        use axle_hir::{HirAwait, HirCallExpr, HirFunction, HirStmt, HirStmtKind};
+        use axle_hir::expr::{HirAwait, HirCallExpr};
+        use axle_hir::program::HirFunction;
+        use axle_hir::stmt::{HirStmt, HirStmtKind};
 
         let inner_g = HirExpr::new(
             node(),
@@ -1133,7 +1136,9 @@ fn main() : i32 {
     /// drives `async_lowering::run` and checks the frame records the field.
     #[test]
     fn test_async_lowering_owned_string_field_recorded() {
-        use axle_hir::{HirAwait, HirCallExpr, HirFunction, HirStmt, HirStmtKind};
+        use axle_hir::expr::{HirAwait, HirCallExpr};
+        use axle_hir::program::HirFunction;
+        use axle_hir::stmt::{HirStmt, HirStmtKind};
         use axle_hir_core::ids::LocalId;
 
         let mut p = HirProgram::new();
@@ -1157,7 +1162,7 @@ fn main() : i32 {
             }),
         );
         let decl_s = HirStmt::new(
-            HirStmtKind::VariableDecl(axle_hir::HirVariableDecl {
+            HirStmtKind::VariableDecl(axle_hir::stmt::HirVariableDecl {
                 local: LocalId::new(0),
                 name: "s".to_string(),
                 ty: HirType::String,
@@ -1187,7 +1192,7 @@ fn main() : i32 {
             }),
         );
         let decl_r = HirStmt::new(
-            HirStmtKind::VariableDecl(axle_hir::HirVariableDecl {
+            HirStmtKind::VariableDecl(axle_hir::stmt::HirVariableDecl {
                 local: LocalId::new(1),
                 name: "r".to_string(),
                 ty: HirType::I32,
@@ -1211,7 +1216,7 @@ fn main() : i32 {
             is_async: true,
             return_type: HirType::I32,
             locals: vec![
-                axle_hir::HirLocal {
+                axle_hir::program::HirLocal {
                     id: LocalId::new(0),
                     name: "s".to_string(),
                     ty: HirType::String,
@@ -1219,14 +1224,14 @@ fn main() : i32 {
                     // The fact the `ffi_string_ownership` row stamps before
                     // `lower_async` reads it.
                     owns_ffi_string: true,
-                    ..axle_hir::HirLocal::default()
+                    ..axle_hir::program::HirLocal::default()
                 },
-                axle_hir::HirLocal {
+                axle_hir::program::HirLocal {
                     id: LocalId::new(1),
                     name: "r".to_string(),
                     ty: HirType::I32,
                     span: sp(),
-                    ..axle_hir::HirLocal::default()
+                    ..axle_hir::program::HirLocal::default()
                 },
             ],
             body: HirBlock::new(vec![decl_s, decl_r, ret], sp()),

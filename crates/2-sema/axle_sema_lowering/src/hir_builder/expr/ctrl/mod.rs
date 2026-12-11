@@ -15,11 +15,11 @@ mod lambda_capture;
 pub mod match_expr;
 pub mod match_type;
 
+use axle_ast::expression::Expression as AstExpression;
 use axle_ast::statement::Block as AstBlock;
-use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
 use axle_hir::build::NodeBuilder;
-use axle_hir::{HirConditional, HirExpr, HirExprKind};
+use axle_hir::expr::{HirConditional, HirExpr, HirExprKind};
 use axle_hir_core::ty::HirType;
 
 use super::{binary, convert_expression};
@@ -114,7 +114,8 @@ pub(crate) fn ternary(
 
 #[cfg(test)]
 mod tests {
-    use axle_ast::{Expression, ExpressionKind, NodeId};
+    use axle_ast::expression::{Expression, ExpressionKind};
+    use axle_ast::NodeId;
 
     use super::*;
 

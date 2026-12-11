@@ -45,8 +45,9 @@
 //! Tier `Optimise`: `-O0` drops it, and its purchase is the one canonical shape it
 //! hands to `licm`, `cse` and `scalar_signedness` behind it.
 
+use axle_hir::expr::{HirExpr, HirExprKind, HirUnaryExpr};
+use axle_hir::program::HirProgram;
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
-use axle_hir::{HirExpr, HirExprKind, HirProgram, HirUnaryExpr};
 use axle_hir_core::ops::{ArithOp, BitOp, CmpOp, UnaryOp};
 use axle_hir_core::ty::{HirType, ScalarSignedness};
 use axle_hir_core::verdict::{ArithOverflow, PlainOverflow};
@@ -300,7 +301,7 @@ fn try_rewrite_bool_pattern(expr: &mut HirExpr) {
                     let lhs = inner.lhs.clone();
                     let rhs = inner.rhs.clone();
                     let unified_ty = inner.unified_ty.clone();
-                    expr.kind = HirExprKind::CmpBinary(axle_hir::HirCmpBinary {
+                    expr.kind = HirExprKind::CmpBinary(axle_hir::expr::HirCmpBinary {
                         signedness: ScalarSignedness::default(),
                         op: inverted,
                         lhs,
@@ -416,7 +417,7 @@ fn is_droppable_arith_under(expr: &HirExpr, policy: PlainOverflow) -> bool {
 mod tests {
     use axle_common::abi::fn_name;
     use axle_diagnostics::Span;
-    use axle_hir::{CallEffect, HirArithBinary, HirBitBinary, HirCallTarget};
+    use axle_hir::expr::{CallEffect, HirArithBinary, HirBitBinary, HirCallTarget};
     use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId};
     use axle_hir_core::ops::LogicOp;
     use axle_hir_core::tables::builtins;
@@ -473,7 +474,7 @@ mod tests {
             HirNodeId::new(0),
             Span::dummy(),
             HirType::Bool,
-            HirExprKind::CmpBinary(axle_hir::HirCmpBinary {
+            HirExprKind::CmpBinary(axle_hir::expr::HirCmpBinary {
                 signedness: ScalarSignedness::default(),
                 op,
                 lhs: Box::new(local_of(unified_ty.clone())),
@@ -669,7 +670,7 @@ mod tests {
             HirNodeId::new(0),
             Span::dummy(),
             HirType::Bool,
-            HirExprKind::CmpBinary(axle_hir::HirCmpBinary {
+            HirExprKind::CmpBinary(axle_hir::expr::HirCmpBinary {
                 signedness: ScalarSignedness::default(),
                 op,
                 lhs: Box::new(lhs),
@@ -711,7 +712,7 @@ mod tests {
             HirNodeId::new(0),
             Span::dummy(),
             HirType::Bool,
-            HirExprKind::LogicBinary(axle_hir::HirLogicBinary {
+            HirExprKind::LogicBinary(axle_hir::expr::HirLogicBinary {
                 op,
                 lhs: Box::new(lhs),
                 rhs: Box::new(rhs),
@@ -748,8 +749,8 @@ mod tests {
             HirNodeId::new(0),
             Span::dummy(),
             HirType::Bool,
-            HirExprKind::Call(axle_hir::HirCallExpr {
-                target: axle_hir::HirCallTarget::Function(FunctionId::new(0)),
+            HirExprKind::Call(axle_hir::expr::HirCallExpr {
+                target: axle_hir::expr::HirCallTarget::Function(FunctionId::new(0)),
                 args: Vec::new(),
                 callee_span: Span::dummy(),
                 effect: CallEffect::default(),
@@ -910,7 +911,7 @@ mod tests {
             HirNodeId::new(0),
             Span::dummy(),
             HirType::I32,
-            HirExprKind::Ternary(axle_hir::HirConditional {
+            HirExprKind::Ternary(axle_hir::expr::HirConditional {
                 cond: Box::new(cond),
                 then_expr: Box::new(var()),
                 else_expr: Box::new(var()),
@@ -925,7 +926,7 @@ mod tests {
             HirNodeId::new(0),
             Span::dummy(),
             HirType::I32,
-            HirExprKind::NullCoalesce(axle_hir::HirNullCoalesce {
+            HirExprKind::NullCoalesce(axle_hir::expr::HirNullCoalesce {
                 lhs: Box::new(lhs),
                 rhs: Box::new(rhs),
                 branchless: false,
@@ -1007,7 +1008,7 @@ mod tests {
             HirNodeId::new(0),
             Span::dummy(),
             HirType::I32,
-            HirExprKind::Call(axle_hir::HirCallExpr {
+            HirExprKind::Call(axle_hir::expr::HirCallExpr {
                 target: HirCallTarget::Builtin(id),
                 args: vec![local_of(ty.clone()), local_of(ty)],
                 callee_span: Span::dummy(),
@@ -1021,7 +1022,7 @@ mod tests {
             HirNodeId::new(0),
             Span::dummy(),
             HirType::Bool,
-            HirExprKind::CmpBinary(axle_hir::HirCmpBinary {
+            HirExprKind::CmpBinary(axle_hir::expr::HirCmpBinary {
                 signedness: ScalarSignedness::default(),
                 op,
                 lhs: Box::new(lhs),
@@ -1091,7 +1092,7 @@ mod tests {
             HirNodeId::new(0),
             Span::dummy(),
             HirType::I32,
-            HirExprKind::Call(axle_hir::HirCallExpr {
+            HirExprKind::Call(axle_hir::expr::HirCallExpr {
                 target: HirCallTarget::Builtin(id),
                 args: vec![local_of(HirType::I32), local_of(HirType::I32)],
                 callee_span: Span::dummy(),
@@ -1118,7 +1119,7 @@ mod tests {
             HirNodeId::new(0),
             Span::dummy(),
             HirType::I32,
-            HirExprKind::Call(axle_hir::HirCallExpr {
+            HirExprKind::Call(axle_hir::expr::HirCallExpr {
                 target: HirCallTarget::Builtin(id),
                 args,
                 callee_span: Span::dummy(),

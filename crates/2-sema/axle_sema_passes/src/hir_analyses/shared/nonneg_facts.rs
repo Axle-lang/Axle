@@ -182,7 +182,7 @@ pub(crate) fn interval_fits_index(interval: Interval, len: i128, source: SourceT
 /// No cast is peeled here: `129 as i8` is `-127`, and a caller that has proven
 /// its cast value-preserving peels it itself before asking (the direction that
 /// keeps a guard rather than dropping one).
-pub(crate) fn literal_proves_nonneg(expr: &axle_hir::HirExpr) -> Option<i128> {
+pub(crate) fn literal_proves_nonneg(expr: &axle_hir::expr::HirExpr) -> Option<i128> {
     let n = expr.as_int_literal()?;
     interval_proves_nonneg(Interval::constant(n), SRC_LITERAL).then_some(n)
 }
@@ -197,7 +197,7 @@ fn lone(interval: Interval, source: SourceTag) -> NonNegFacts {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::HirExpr;
+    use axle_hir::expr::HirExpr;
     use axle_hir_core::ids::HirNodeId;
     use axle_hir_core::ty::HirType;
     use axle_interval::{NEG_INF, POS_INF};
@@ -341,7 +341,7 @@ mod tests {
     /// wider source. Reddens if the arm ever starts folding.
     #[test]
     fn test_literal_proves_nonneg_non_literal_proves_nothing() {
-        use axle_hir::HirExprKind;
+        use axle_hir::expr::HirExprKind;
         use axle_hir_core::ids::LocalId;
         let local = HirExpr::new(
             HirNodeId::new(0),
@@ -353,12 +353,12 @@ mod tests {
     }
 
     /// An `i128` literal helper for the reader's tests.
-    fn int_lit(n: i128) -> axle_hir::HirExpr {
+    fn int_lit(n: i128) -> axle_hir::expr::HirExpr {
         HirExpr::new(
             HirNodeId::new(0),
             Span::dummy(),
             HirType::I64,
-            axle_hir::HirExprKind::IntLiteral(n),
+            axle_hir::expr::HirExprKind::IntLiteral(n),
         )
     }
 

@@ -1,7 +1,7 @@
 //! The one body a trait call on a class-typed receiver can run.
 //!
 //! A bounded generic body calls through its type parameter as a
-//! [`axle_hir::HirCallTarget::TraitMethod`]; after instantiation the receiver is
+//! [`axle_hir::expr::HirCallTarget::TraitMethod`]; after instantiation the receiver is
 //! a known class `C` and the call still dispatches on the receiver's runtime
 //! `__type_id`. The dynamic type is `C` or one of its descendants, so when every
 //! one of those that implements the trait runs the same body for the method,
@@ -19,7 +19,7 @@
 
 use std::collections::HashMap;
 
-use axle_hir::{HirProgram, HirTypeDef};
+use axle_hir::program::{HirProgram, HirTypeDef};
 use axle_hir_core::ids::{FunctionId, TypeId};
 
 use axle_sema_facts::call::trait_rows;
@@ -103,7 +103,8 @@ impl Descendants {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{HirBlock, HirFunction, HirTraitMethod};
+    use axle_hir::program::{HirFunction, HirTraitMethod};
+    use axle_hir::stmt::HirBlock;
     use axle_hir_core::naming;
     use axle_hir_core::ty::HirType;
 

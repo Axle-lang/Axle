@@ -1,7 +1,7 @@
 # Front end — source text to AST
 
 **What.** `axle_lexer` turns bytes into tokens and `axle_parser` turns tokens into an
-[`axle_ast::Program`](/crates/0-base/axle_ast/README.md). **Why.** A phase that decides nothing about
+[`axle_ast::program::Program`](/crates/0-base/axle_ast/README.md). **Why.** A phase that decides nothing about
 meaning can be total: it returns a tree and every error it found, never a panic, never a hang, and it
 leaves every semantic question to sema. **How.** A `logos` lexer that recovers, a recursive-descent
 parser with a Pratt table for expressions, a recovering driver, and a speculation primitive for the places
@@ -20,7 +20,7 @@ tokens, ending in Token::Eof
   │   block:     parse_statement / parse_block; the error's Recovery decides (Resync, DiscardStatement or AlreadyConsumed)
   │   expression: Pratt loop (parse_expression_bp); infix and postfix precedence in operator.rs
   ▼
-axle_ast::Program  +  Vec<ParseError>        no semantic checks: sema starts here
+axle_ast::program::Program  +  Vec<ParseError>        no semantic checks: sema starts here
 ```
 
 ## Entry and exit

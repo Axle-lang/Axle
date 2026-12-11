@@ -31,7 +31,8 @@
 
 use axle_ast::declaration::{DestructureDecl as AstDestructureDecl, Mutability};
 use axle_diagnostics::Span;
-use axle_hir::{HirExpr, HirExprKind, HirStmt, HirStmtKind, HirVariableDecl};
+use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::stmt::{HirStmt, HirStmtKind, HirVariableDecl};
 use axle_hir_core::ids::LocalId;
 use axle_hir_core::ty::{HirType, TupleShape};
 
@@ -142,7 +143,7 @@ impl ParkedInitialiser {
 /// outer frame is fine, a second name in this one is not.
 fn declare(
     ctx: &mut LowerCtx,
-    binding: &axle_ast::DestructureBinding,
+    binding: &axle_ast::declaration::DestructureBinding,
     ty: HirType,
     mutability: &Mutability,
 ) -> LocalId {

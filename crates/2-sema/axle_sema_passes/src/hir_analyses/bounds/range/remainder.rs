@@ -13,7 +13,7 @@
 //! every operand and every operation has the one integer type, so no widening or
 //! narrowing separates the three uses.
 
-use axle_hir::{HirArithBinary, HirExpr, HirExprKind};
+use axle_hir::expr::{HirArithBinary, HirExpr, HirExprKind};
 use axle_hir_core::ops::ArithOp;
 use axle_interval::Interval;
 

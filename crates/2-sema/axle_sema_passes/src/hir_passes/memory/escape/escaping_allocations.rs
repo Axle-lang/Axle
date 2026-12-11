@@ -16,7 +16,7 @@
 
 use std::collections::HashSet;
 
-use axle_hir::HirProgram;
+use axle_hir::program::HirProgram;
 use axle_hir_core::ids::HirNodeId;
 
 use axle_sema_facts::ownership::retention::OwnershipFacts;

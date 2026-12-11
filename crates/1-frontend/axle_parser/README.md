@@ -1,6 +1,6 @@
 # axle_parser
 
-`Vec<SpannedToken>` → [`axle_ast::Program`](../../0-base/axle_ast/). Recursive
+`Vec<SpannedToken>` → [`axle_ast::program::Program`](../../0-base/axle_ast/). Recursive
 descent, with a Pratt table for expression precedence.
 
 ## What is here

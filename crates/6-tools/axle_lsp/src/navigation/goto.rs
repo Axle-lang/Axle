@@ -8,10 +8,9 @@
 use tower_lsp::lsp_types::{Location, Position, Url};
 
 use axle_diagnostics::Span;
-use axle_hir::{
-    walk_hir_expr, walk_hir_program, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirProgram,
-    HirTypeDef, HirVisit,
-};
+use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
+use axle_hir::program::{HirFunction, HirProgram, HirTypeDef};
+use axle_hir::visitor::{walk_hir_expr, walk_hir_program, HirVisit};
 use axle_hir_core::ids::{HirNodeId, LocalId, ParamId, TypeId};
 use axle_hir_core::ty::HirType;
 
@@ -154,7 +153,7 @@ struct Finder {
 impl HirVisit for Finder {
     fn visit_function(&mut self, f: &HirFunction) {
         let prev = self.current_fn.replace(f.id);
-        axle_hir::walk_hir_function(self, f);
+        axle_hir::visitor::walk_hir_function(self, f);
         self.current_fn = prev;
     }
 

@@ -16,10 +16,11 @@ mod patterns;
 
 use calls::{lower_args, method_call, struct_init};
 
-use axle_ast::{
-    BinaryOp, DataInit, Expression, ExpressionKind, LambdaBody, LambdaParam, StringPart,
+use axle_ast::expression::{
+    BinaryOp, Expression, ExpressionKind, LambdaBody, LambdaParam, StringPart,
     MEMBER_BINDING_POWER, PREFIX_BINDING_POWER,
 };
+use axle_ast::DataInit;
 
 use crate::doc::Doc;
 use crate::lower::decls::types::{element_str, generics, type_str};
@@ -363,7 +364,11 @@ fn lambda(cx: &mut LowerCtx, params: &[LambdaParam], body: &LambdaBody, is_async
 }
 
 /// A `match value { pat => body, … }` expression.
-fn match_expr(cx: &mut LowerCtx, value: &Expression, arms: &[axle_ast::MatchArm]) -> Doc {
+fn match_expr(
+    cx: &mut LowerCtx,
+    value: &Expression,
+    arms: &[axle_ast::statement::MatchArm],
+) -> Doc {
     let head = lower_expr(cx, value);
     let mut arm_docs: Vec<Doc> = Vec::new();
     for arm in arms {

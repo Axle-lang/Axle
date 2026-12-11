@@ -137,30 +137,30 @@ src/
     checked.rs                               131
     identity.rs                              374
     mod.rs                                     5
-  lower/                                    4227  (28 files)
-    mod.rs                                   200
+  lower/                                    4244  (28 files)
+    mod.rs                                   201
     stmts.rs                                 426
-    decls/                                  1737  (14 files)
-      aggregates.rs                          234
+    decls/                                  1746  (14 files)
+      aggregates.rs                          236
       annotations.rs                          51
       binding.rs                              87
       dispatch.rs                            109
       enclosure.rs                            33
-      extern_block.rs                        250
-      function.rs                            113
-      head.rs                                 86
+      extern_block.rs                        252
+      function.rs                            116
+      head.rs                                 87
       member_span.rs                          38
       members.rs                             242
       mod.rs                                  24
-      types.rs                               168
+      types.rs                               169
       use_decl.rs                             67
       uses.rs                                235
-    exprs/                                  1116  (6 files)
+    exprs/                                  1123  (6 files)
       atoms.rs                               122
       calls.rs                               346
       from_source.rs                         117
-      matching.rs                             55
-      mod.rs                                 419
+      matching.rs                             57
+      mod.rs                                 424
       patterns.rs                             57
     layout/                                  748  (6 files)
       align.rs                                33

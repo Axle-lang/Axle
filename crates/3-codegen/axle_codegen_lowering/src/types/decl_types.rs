@@ -12,7 +12,7 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_common::{abi, IntKind};
-use axle_hir::{HirField, HirProgram, HirTypeDef};
+use axle_hir::program::{HirField, HirProgram, HirTypeDef};
 use axle_hir_core::ids::TypeId;
 use axle_hir_core::ty::HirType;
 
@@ -265,7 +265,7 @@ fn body_field_types<'ctx>(
 fn enum_body<'ctx>(
     cg: &ProgramCodegen<'ctx, '_>,
     backing: &axle_hir_core::ty::HirType,
-    variants: &[axle_hir::HirEnumVariant],
+    variants: &[axle_hir::program::HirEnumVariant],
 ) -> Result<Vec<Repr<'ctx>>, CodegenError> {
     let tag = cg.mcg.type_mapper.map(backing)?;
     if variants.iter().all(|v| v.fields.is_empty()) {

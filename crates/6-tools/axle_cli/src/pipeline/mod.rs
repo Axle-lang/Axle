@@ -36,7 +36,7 @@ pub(crate) use profiling::{make_profiler, render};
 use axle_common::target::{Target, TargetFacts};
 use axle_common::{Profiler, SimdCapabilities};
 use axle_diagnostics::SourceMap;
-use axle_hir::HirProgram;
+use axle_hir::program::HirProgram;
 use axle_hir_exports::StdlibMetadata;
 
 use axle_codegen::{

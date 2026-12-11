@@ -52,7 +52,7 @@
 //! ## Frame-resident buffers
 //!
 //! A `new T[k]` the frame holds
-//! ([`axle_hir::HirNewArray::lives_in_frame`]) is never re-bound — the
+//! ([`axle_hir::expr::HirNewArray::lives_in_frame`]) is never re-bound — the
 //! premise `IndexOnlyLocals` carries — so its length is always `k`: its count
 //! joins the table whether or not lowering stamped one, and `.length` on it is
 //! completed the same way ([`FixedLengths`]). Together they leave no header
@@ -75,11 +75,11 @@
 
 use std::collections::HashMap;
 
+use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind, HirLValue};
+use axle_hir::program::HirProgram;
+use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir::visitor::{
     walk_hir_expr_mut, walk_hir_lvalue_mut, walk_hir_stmt, walk_hir_stmt_mut, HirVisit, HirVisitMut,
-};
-use axle_hir::{
-    HirBlock, HirCallTarget, HirExpr, HirExprKind, HirLValue, HirProgram, HirStmt, HirStmtKind,
 };
 use axle_hir_core::ids::LocalId;
 use axle_hir_core::stamp::Reason;

@@ -36,7 +36,7 @@ pub struct HirField {
 /// It carries nothing else, because nothing else is known yet — which is the
 /// other half of the contract, held by [`HirProgram::resolved_def`].
 ///
-/// [`HirProgram::resolved_def`]: crate::HirProgram::resolved_def
+/// [`HirProgram::resolved_def`]: crate::program::HirProgram::resolved_def
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DeclaredKind {
     /// `struct S { … }`
@@ -151,7 +151,7 @@ pub enum HirTypeDef {
     /// `Object`), catch matching rides its own `subclass_closure`, and its
     /// layout keeps the trailing `__type_id` so `message` stays at offset 0
     /// (the runtime `ExceptionPayload` ABI). Sema stamps this variant from
-    /// `axle_ast::ExceptionDecl`, the declaration the keyword produces;
+    /// `axle_ast::declaration::ExceptionDecl`, the declaration the keyword produces;
     /// `HirProgram::class_is_throwable` is the single, authoritative test for
     /// it. Non-generic: the declaration carries a `<…>` clause only so sema
     /// can refuse it.
@@ -174,7 +174,7 @@ pub enum HirTypeDef {
         /// `TypeParam(i)` at that parameter's position, and a class that lists
         /// the trait binds them through [`HirProgram::edge_args_of`].
         ///
-        /// [`HirProgram::edge_args_of`]: crate::HirProgram::edge_args_of
+        /// [`HirProgram::edge_args_of`]: crate::program::HirProgram::edge_args_of
         type_params: Vec<String>,
         /// Method signatures the trait requires.
         methods: Vec<HirTraitMethod>,
@@ -286,12 +286,12 @@ pub enum HirConstValue {
 /// A top-level `let` / `const` global constant.
 ///
 /// Addressed by [`GlobalId`], whose numeric value is the index into
-/// [`crate::HirProgram::globals`]. Stored separately from locals (which live
-/// on each [`crate::HirFunction`]). `init` is the constant value sema
+/// [`crate::program::HirProgram::globals`]. Stored separately from locals (which live
+/// on each [`crate::program::HirFunction`]). `init` is the constant value sema
 /// evaluated from the initializer; a [`HirExprKind::Global`] read
 /// materialises it inline at the use site.
 ///
-/// [`HirExprKind::Global`]: crate::HirExprKind::Global
+/// [`HirExprKind::Global`]: crate::expr::HirExprKind::Global
 #[derive(Debug, Clone)]
 pub struct HirGlobal {
     pub id: GlobalId,

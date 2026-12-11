@@ -12,7 +12,7 @@
 //! span does not line up on what was expected — never a panic, and never a
 //! guess dressed as the author's spelling.
 
-use axle_ast::Expression;
+use axle_ast::expression::Expression;
 
 use crate::doc::Doc;
 use crate::lower::layout::verbatim::{slice_doc, verbatim_expr};

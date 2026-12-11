@@ -7,7 +7,7 @@
 
 use axle_ast::declaration::ClassMember;
 use axle_diagnostics::Span;
-use axle_hir::{DeclaredKind, HirFunction};
+use axle_hir::program::{DeclaredKind, HirFunction};
 use axle_hir_core::ids::{FunctionId, TypeId};
 use axle_hir_core::naming;
 

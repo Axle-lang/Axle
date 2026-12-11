@@ -1,6 +1,6 @@
 //! Integration tests for Axle parser.
 
-use axle_ast::ExternLink;
+use axle_ast::declaration::ExternLink;
 
 use axle_parser::parse;
 
@@ -23,7 +23,7 @@ fn test_parse_empty_program() {
 /// stdlib uses.
 #[test]
 fn test_parse_extern_qualifies_fn_struct_and_class() {
-    use axle_ast::{DeclarationKind, ExternAbi};
+    use axle_ast::declaration::{DeclarationKind, ExternAbi};
 
     let src = "extern \"C\" fn sleepMillis(ms : i64) : void;\n\
                extern \"C\" struct Rect { pub x : i32; pub y : i32; }\n\
@@ -85,7 +85,7 @@ fn test_parse_extern_qualifies_fn_struct_and_class() {
 /// of the C runtime resolves on all three platforms.
 #[test]
 fn test_parse_extern_block_records_its_library() {
-    use axle_ast::{DeclarationKind, ExternAbi, ExternLink};
+    use axle_ast::declaration::{DeclarationKind, ExternAbi, ExternLink};
 
     let src = "extern \"C\" from \"user32\" {\n\
                fn RegisterClassExW(wc : ptr) : i32;\n\
@@ -119,7 +119,7 @@ fn test_parse_extern_block_records_its_library() {
 /// needs to put them back on the block head.
 #[test]
 fn test_parse_extern_block_counts_the_annotations_it_wrote() {
-    use axle_ast::DeclarationKind;
+    use axle_ast::declaration::DeclarationKind;
 
     let src = "@target(os = windows) extern \"C\" from \"k\" {\n\
                @target(arch = x86_64) fn a() : i32;\n\
@@ -154,7 +154,7 @@ fn test_parse_extern_block_counts_the_annotations_it_wrote() {
 /// annotation and closes at the `}`.
 #[test]
 fn test_parse_extern_block_members_share_one_block_span() {
-    use axle_ast::DeclarationKind;
+    use axle_ast::declaration::DeclarationKind;
 
     let src = "@target(os = windows) extern \"C\" from \"k\" { fn a() : i32; fn b() : i32; }\n\
                extern \"C\" from \"k\" { fn c() : i32; }\n";
@@ -239,7 +239,7 @@ fn test_parse_extern_unknown_abi_is_rejected() {
 /// its block look nested: the declaration after the block is still read.
 #[test]
 fn test_recovery_after_an_unclosed_paren_keeps_the_next_declaration() {
-    use axle_ast::DeclarationKind;
+    use axle_ast::declaration::DeclarationKind;
 
     let src = "fn f() : void { let a = (1; let b = 2; }\nfn g() : void { }\n";
     let tokens = axle_lexer::tokenize(src).expect("the source lexes");

@@ -5,7 +5,7 @@
 //! so its single-write owned-heap **leaf** children are too: they belong on the
 //! stack, where SROA dissolves them (an arena child would stay opaque and block
 //! that). Each such child is rewritten `HeapAlloc`→`StackAlloc` and the container
-//! is stamped [`axle_hir::HirLocal::frame_reclaims_owned_graph`], which
+//! is stamped [`axle_hir::program::HirLocal::frame_reclaims_owned_graph`], which
 //! `drop_insertion` reads to elide the container's synthesised destructor. The
 //! rewrite and the stamp are all-or-nothing, so a stack pointer never reaches
 //! `libc::free`.
@@ -31,8 +31,9 @@
 use std::collections::HashSet;
 use std::mem;
 
+use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
+use axle_hir::program::HirProgram;
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
-use axle_hir::{HirExpr, HirExprKind, HirLValue, HirProgram};
 use axle_hir_core::ids::LocalId;
 
 use super::overwritten_fields::OverwrittenFields;
@@ -127,10 +128,9 @@ impl HirVisitMut for ChildPromoter {
 mod tests {
     use axle_common::Mutability;
     use axle_diagnostics::Span;
-    use axle_hir::{
-        HirAllocation, HirAssignExpr, HirBlock, HirCompoundExpr, HirField, HirFunction, HirLocal,
-        HirParameter, HirStmt, HirStmtKind, HirTypeDef, HirVariableDecl,
-    };
+    use axle_hir::expr::{HirAllocation, HirAssignExpr, HirCompoundExpr};
+    use axle_hir::program::{HirField, HirFunction, HirLocal, HirParameter, HirTypeDef};
+    use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirVariableDecl};
     use axle_hir_core::ids::{FunctionId, HirNodeId, ParamId, TypeId};
     use axle_hir_core::naming::Visibility;
     use axle_hir_core::ops::{ArithOp, CompoundOp};

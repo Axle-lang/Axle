@@ -5,7 +5,8 @@
 //! payload after the holder is gone: the view is read in place, the holder is a
 //! name that outlives the view, and nothing the function runs can release it.
 
-use axle_hir::{HirProgram, HirStmtKind};
+use axle_hir::program::HirProgram;
+use axle_hir::stmt::HirStmtKind;
 
 use crate::tests;
 

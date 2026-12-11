@@ -6,7 +6,8 @@
 //! counting the statements the pass emitted is the observation that separates
 //! the answers.
 
-use axle_hir::{HirProgram, HirStmtKind};
+use axle_hir::program::HirProgram;
+use axle_hir::stmt::HirStmtKind;
 
 use super::{analyze_code, count_stmts};
 

@@ -13,9 +13,9 @@
 
 use std::collections::HashSet;
 
-use axle_hir::{
-    HirBlock, HirExpr, HirExprKind, HirField, HirStmt, HirStmtKind, HirTypeDef, NodeIdAllocator,
-};
+use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::program::{HirField, HirTypeDef, NodeIdAllocator};
+use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir_core::ids::{CrateId, ParamId, TypeId};
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::{ElementOwnership, FieldSlot, SlotOwnership};

@@ -10,7 +10,7 @@
 //! `string | null` as much as a `string` — is judged by that question rather
 //! than by its declared type.
 
-use axle_hir::HirCallExpr;
+use axle_hir::expr::HirCallExpr;
 
 use super::rewriter::Rewriter;
 

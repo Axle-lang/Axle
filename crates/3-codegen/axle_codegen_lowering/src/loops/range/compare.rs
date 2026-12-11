@@ -3,7 +3,8 @@
 //! compare that decides whether the loop body runs this iteration. Called
 //! by [`super::for_of_range`]; emits IR only through the guarded builder.
 
-use axle_hir::{HirExpr, HirExprKind, HirForPattern, HirRangeBinary};
+use axle_hir::expr::{HirExpr, HirExprKind, HirRangeBinary};
+use axle_hir::stmt::HirForPattern;
 use axle_hir_core::ids::LocalId;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::{HirTripCount, RangeSignedness};

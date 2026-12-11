@@ -29,8 +29,9 @@
 
 use std::collections::HashMap;
 
+use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::program::{HirProgram, HirTypeDef};
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
-use axle_hir::{HirExpr, HirExprKind, HirProgram, HirTypeDef};
 use axle_hir_core::ids::TypeId;
 use axle_hir_core::ops::CastKind;
 use axle_hir_core::ty::{HirType, ScalarSignedness};
@@ -116,10 +117,9 @@ impl HirVisitMut for ScalarSignednessStamper {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{
-        HirArithBinary, HirBitBinary, HirBlock, HirCastExpr, HirCmpBinary, HirFunction, HirStmt,
-        HirStmtKind, HirTypeDef,
-    };
+    use axle_hir::expr::{HirArithBinary, HirBitBinary, HirCastExpr, HirCmpBinary};
+    use axle_hir::program::{HirFunction, HirTypeDef};
+    use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
     use axle_hir_core::ids::{HirNodeId, TypeId};
     use axle_hir_core::ops::{ArithOp, BitOp, CastKind, CmpOp};
     use axle_hir_core::ty::{HirType, ScalarSignedness};

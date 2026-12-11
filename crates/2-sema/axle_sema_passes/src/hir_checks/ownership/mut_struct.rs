@@ -20,8 +20,9 @@
 //! struct parameter left in the program is the storage of a caller.
 
 use axle_common::OwnershipKind;
+use axle_hir::expr::{HirCallExpr, HirExpr, HirExprKind};
+use axle_hir::program::{HirFunction, HirParameter, HirProgram};
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
-use axle_hir::{HirCallExpr, HirExpr, HirExprKind, HirFunction, HirParameter, HirProgram};
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::HirFunctionKind;
 

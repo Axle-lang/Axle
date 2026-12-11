@@ -73,8 +73,10 @@ mod tests {
     use axle_hir_core::ty::{HirType, ScalarSignedness};
 
     use super::*;
+    use crate::expr::{
+        HirCastExpr, HirConditional, HirExprKind, HirMatch, HirMatchArm, HirNullCoalesce,
+    };
     use crate::pattern::HirPattern;
-    use crate::{HirCastExpr, HirConditional, HirExprKind, HirMatch, HirMatchArm, HirNullCoalesce};
 
     const OWNER: u32 = 1;
     const FIRST: u32 = 0;

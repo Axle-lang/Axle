@@ -17,13 +17,13 @@ use axle_ast::declaration::{DeclarationKind, Parameter};
 /// [`TypeRef`]s for `synthesize_user_class_bases` to resolve. Recording
 /// the outermost `<...>` lets the caller materialise generic
 /// instantiations eagerly, before `preregister_ids` reserves user slots.
-use axle_ast::Program;
+use axle_ast::program::Program;
 
 use super::TypeRef;
 use crate::hir_builder::declaration_visitor;
 
 pub(super) fn collect_referenced_types(ast: &Program) -> Vec<TypeRef> {
-    use axle_ast::AxleType;
+    use axle_ast::types::AxleType;
 
     // Every `Named` reference inside `ty`, paired with the AST generic
     // argument list of the outermost one (so a generic reference routes
@@ -221,8 +221,8 @@ pub(super) fn collect_referenced_types(ast: &Program) -> Vec<TypeRef> {
 /// The type-bearing parts of a function-like declaration.
 struct FnSignature<'a> {
     params: &'a [Parameter],
-    return_type: &'a axle_ast::AxleType,
-    throws: &'a [axle_ast::AxleType],
+    return_type: &'a axle_ast::types::AxleType,
+    throws: &'a [axle_ast::types::AxleType],
 }
 
 /// Push every named type a function-like signature references (params,
@@ -231,7 +231,7 @@ struct FnSignature<'a> {
 fn collect_fn_signature_types(
     signature: FnSignature<'_>,
     span: axle_diagnostics::Span,
-    push_type: &impl Fn(&axle_ast::AxleType, axle_diagnostics::Span, &mut Vec<TypeRef>),
+    push_type: &impl Fn(&axle_ast::types::AxleType, axle_diagnostics::Span, &mut Vec<TypeRef>),
     sink: &mut Vec<TypeRef>,
 ) {
     for p in signature.params {
@@ -247,12 +247,12 @@ fn collect_fn_signature_types(
 /// method param / return / throws, constructor params) into `sink`.
 /// Destructors reference no types.
 fn collect_member_types(
-    memb: &axle_ast::ClassMember,
+    memb: &axle_ast::declaration::ClassMember,
     span: axle_diagnostics::Span,
-    push_type: &impl Fn(&axle_ast::AxleType, axle_diagnostics::Span, &mut Vec<TypeRef>),
+    push_type: &impl Fn(&axle_ast::types::AxleType, axle_diagnostics::Span, &mut Vec<TypeRef>),
     sink: &mut Vec<TypeRef>,
 ) {
-    use axle_ast::ClassMember;
+    use axle_ast::declaration::ClassMember;
     match memb {
         ClassMember::Field(f) => push_type(&f.field_type, span, sink),
         ClassMember::Method(m) => {

@@ -32,10 +32,10 @@ pub use dispatch::{calls, concurrency};
 pub use leaves::{identifier, literals, scoped_path, self_expr};
 pub use mem::{allocation, collections};
 
-use axle_ast::{Expression as AstExpression, ExpressionKind};
+use axle_ast::expression::{Expression as AstExpression, ExpressionKind};
 use axle_diagnostics::Span;
 use axle_hir::build::NodeBuilder;
-use axle_hir::{HirExpr, HirExprKind};
+use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir_core::ops::IncDecOp;
 use axle_hir_core::ty::HirType;
 
@@ -377,7 +377,7 @@ pub(super) fn check_null_coalesce(
     ctx.make_expr(
         span,
         result_ty,
-        HirExprKind::NullCoalesce(axle_hir::HirNullCoalesce {
+        HirExprKind::NullCoalesce(axle_hir::expr::HirNullCoalesce {
             lhs: Box::new(lhs),
             rhs: Box::new(rhs),
             branchless: false,

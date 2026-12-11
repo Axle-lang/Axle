@@ -13,7 +13,8 @@
 //! Not checked: that the record is non-empty or useful. The marker promises an
 //! arrangement, not a purpose.
 
-use axle_hir::{pretty, HirProgram, HirTypeDef};
+use axle_hir::pretty;
+use axle_hir::program::{HirProgram, HirTypeDef};
 use axle_hir_core::ids::TypeId;
 use axle_hir_core::ty::{ArraySize, HirType};
 
@@ -44,7 +45,7 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
 /// foreign code.
 fn check_export_signature(
     program: &HirProgram,
-    f: &axle_hir::HirFunction,
+    f: &axle_hir::program::HirFunction,
     errors: &mut Vec<SemanticError>,
 ) {
     // A record by value is representable but not passable: Axle passes a pointer

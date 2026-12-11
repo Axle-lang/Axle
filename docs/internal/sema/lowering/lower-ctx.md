@@ -68,7 +68,7 @@ Survives the whole sema run.
 | `errors: Vec<SemanticError>` | accumulated diagnostics |
 | `naming: NamingCache` | grouped ids + signatures; `naming.ids.freeze()` runs after the body-lowering pass (which may still register nested-function names) and before the blocking checks / analyses |
 | `stdlib_meta: Arc<StdlibMetadata>` | empty by `new()`; populated via `with_stdlib_metadata(meta)` (production) or injected by tests |
-| `node_ids: NodeIdAllocator` | the `HirNodeId` minter, exposed through the `axle_hir::NodeBuilder` impl — the same allocator type the post-lowering passes use, so both halves of sema share one fresh-id mechanism |
+| `node_ids: NodeIdAllocator` | the `HirNodeId` minter, exposed through the `axle_hir::build::NodeBuilder` impl — the same allocator type the post-lowering passes use, so both halves of sema share one fresh-id mechanism |
 | `type_param_scope: Vec<String>` | the generic type params in scope at this point in the walk; push/pop balanced via `with_type_param_scope` |
 | `current_module: ModuleKey` | the module whose declarations are being lowered — set once per top-level declaration by the walk. The per-declaration half of the workspace state; its per-crate companion lives on `crate_ctx` (see below) |
 

@@ -9,7 +9,7 @@
 //! body pass is skipped when either failed: emitting against partial
 //! declarations only spawns follow-on errors.
 
-use axle_hir::TypeIndices;
+use axle_hir::query::indices::TypeIndices;
 
 use axle_codegen_llvm_kernel::module::GlobalScope;
 

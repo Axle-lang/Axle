@@ -17,7 +17,7 @@ use super::{
 use crate::expr::{EnvTier, HirExpr, OwnedEnvField};
 
 /// Every statement shape the AST can produce. Mirror of
-/// `axle_ast::StatementKind` with fields re-typed for HIR.
+/// `axle_ast::statement::StatementKind` with fields re-typed for HIR.
 ///
 /// NOTE: Nested `Declaration` statements (functions/classes/… inside
 /// a block) are represented via the `NestedItem` carrier; the full
@@ -90,7 +90,7 @@ pub enum HirStmtKind {
 
     /// Compiler-inserted reclaim of a single owned array slot **before**
     /// a mutator overwrites it. `place` is the `receiver[idx]` read of the
-    /// slot about to be stored into (a [`crate::HirExprKind::Index`]);
+    /// slot about to be stored into (a [`crate::expr::HirExprKind::Index`]);
     /// codegen loads the current value, skips a null slot, and applies
     /// `cleanup` to release the displaced element. Reuses the same
     /// [`ArrayElementCleanup`] dispositions the `FreeArray` per-slot walk
@@ -128,7 +128,7 @@ pub enum HirStmtKind {
     /// resource and which the `Closeable` contract lets a program call twice —
     /// resolved once by
     /// `axle_sema_passes::hir_passes::drop_insertion` off
-    /// [`crate::HirProgram::stdlib_handle_teardowns`] and copied here so
+    /// [`crate::program::HirProgram::stdlib_handle_teardowns`] and copied here so
     /// codegen needs no second lookup. Codegen lowers it to a single
     /// `__release(handle)` call: the throwing FFI's exception slot and its
     /// (never-taken) post-call poll ride the ordinary call path, yet the
@@ -317,7 +317,7 @@ pub enum HirStmtKind {
     /// HirProgram index so the statement list stays shallow.
     ///
     /// **Closure-capture is unsupported**: a nested `fn` lowered to
-    /// a top-level [`crate::HirFunction`] cannot reach the enclosing
+    /// a top-level [`crate::program::HirFunction`] cannot reach the enclosing
     /// function's locals. Sema emits E0002 (`undefined_variable`)
     /// when the body refers to an outer binding. A nested type is refused
     /// at lowering with E0705, and the [`NestedItemRef::Type`] variant is a

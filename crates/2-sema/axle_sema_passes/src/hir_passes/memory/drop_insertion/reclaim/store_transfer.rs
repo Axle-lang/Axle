@@ -17,7 +17,8 @@
 
 use std::collections::HashMap;
 
-use axle_hir::{HirBlock, HirElse, HirExpr, HirExprKind, HirIfStmt, HirLValue, HirStmtKind};
+use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
+use axle_hir::stmt::{HirBlock, HirElse, HirIfStmt, HirStmtKind};
 use axle_hir_core::ids::{HirNodeId, LocalId};
 
 /// An `x = c` store that is the last word on `c` on its path, where `c` was
@@ -169,10 +170,8 @@ mod tests {
     use std::collections::HashMap;
 
     use axle_diagnostics::Span;
-    use axle_hir::{
-        HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirIfStmt, HirLValue, HirStmt, HirStmtKind,
-        HirVariableDecl,
-    };
+    use axle_hir::expr::{HirAssignExpr, HirExpr, HirExprKind, HirLValue};
+    use axle_hir::stmt::{HirBlock, HirIfStmt, HirStmt, HirStmtKind, HirVariableDecl};
     use axle_hir_core::ids::{HirNodeId, LocalId};
     use axle_hir_core::ty::{ArraySize, HirType};
 

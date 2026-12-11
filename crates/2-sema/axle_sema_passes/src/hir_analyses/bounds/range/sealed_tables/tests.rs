@@ -10,13 +10,14 @@ use std::collections::HashMap;
 
 use axle_common::Mutability;
 use axle_diagnostics::Span;
-use axle_hir::visitor::{walk_hir_expr, HirVisit};
-use axle_hir::{
+use axle_hir::expr::{
     Capture, CaptureMode, CaptureSource, EnvTier, HirArithBinary, HirArrayLen, HirAssignExpr,
-    HirBitBinary, HirBlock, HirCallExpr, HirCallTarget, HirCastExpr, HirClosure, HirCompoundExpr,
-    HirExpr, HirExprKind, HirFunction, HirIncDecExpr, HirIndexExpr, HirLValue, HirProgram, HirStmt,
-    HirStmtKind, HirVariableDecl,
+    HirBitBinary, HirCallExpr, HirCallTarget, HirCastExpr, HirClosure, HirCompoundExpr, HirExpr,
+    HirExprKind, HirIncDecExpr, HirIndexExpr, HirLValue,
 };
+use axle_hir::program::{HirFunction, HirProgram};
+use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirVariableDecl};
+use axle_hir::visitor::{walk_hir_expr, HirVisit};
 use axle_hir_core::ids::{FunctionId, HirNodeId, LambdaId, LocalId, ParamId};
 use axle_hir_core::ops::{ArithOp, BitOp, CastKind, CompoundOp, IncDecOp};
 use axle_hir_core::stamp::Stamped;

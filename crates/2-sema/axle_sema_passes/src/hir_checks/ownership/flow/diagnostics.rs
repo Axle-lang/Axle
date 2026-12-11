@@ -11,7 +11,7 @@
 //! fields read out of it, so `a.b.buf` and `a.c.buf` are different places.
 
 use axle_diagnostics::Span;
-use axle_hir::{
+use axle_hir::expr::{
     HirExpr, HirExprKind, HirFieldExpr, HirIndexExpr, HirLValue, PlaceRef, RootBinding,
 };
 use axle_hir_core::ids::TypeId;

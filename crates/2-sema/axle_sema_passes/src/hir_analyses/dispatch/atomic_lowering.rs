@@ -12,7 +12,7 @@
 //! function carries `None`. The pass is idempotent and order-independent: it
 //! reads only `link_symbol`, a fact settled when the stub was synthesised.
 
-use axle_hir::HirProgram;
+use axle_hir::program::HirProgram;
 use axle_hir_core::tables::atomics::AtomicLowering;
 
 /// Stamp `atomic_lowering` on every stdlib atomic-method stub in `program`.
@@ -34,7 +34,7 @@ pub(crate) fn run(program: &mut HirProgram) {
 #[cfg(test)]
 mod tests {
     use axle_common::abi::atomic_symbol;
-    use axle_hir::HirFunction;
+    use axle_hir::program::HirFunction;
     use axle_hir_core::tables::atomics::{AtomicCell, AtomicOperation, AtomicOrdering};
 
     use super::*;

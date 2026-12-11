@@ -75,10 +75,10 @@ analyses files nobody imported yet.
 
 ```rust
 let tokens   = axle_lexer::tokenize_with_source(source, source_id)?;
-let program  = axle_parser::parse(tokens)?;                            // → axle_ast::Program
+let program  = axle_parser::parse(tokens)?;                            // → axle_ast::program::Program
 var opts = AnalyzeOptions::with_stdlib(stdlib_metadata());
 opts.simd_capabilities = compiler.simd_capabilities();
-let hir      = axle_sema::analyze_with_opts(&program, opts)?;          // → axle_hir::HirProgram
+let hir      = axle_sema::analyze_with_opts(&program, opts)?;          // → axle_hir::program::HirProgram
 let bytes    = axle_codegen::Compiler::new(...).compile_hir_to_binary(&hir, &out)?;
 ```
 

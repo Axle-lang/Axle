@@ -8,8 +8,8 @@
 //! the arena and no fast-path global.
 //!
 //! Entry: sema stamped which allocations register
-//! ([`axle_hir::HirArenaAllocation::finalizer`]) and which functions contain one
-//! ([`axle_hir::HirFunction::uses_arena_finalizers`]). Exit: a registering scope
+//! ([`axle_hir::expr::HirArenaAllocation::finalizer`]) and which functions contain one
+//! ([`axle_hir::program::HirFunction::uses_arena_finalizers`]). Exit: a registering scope
 //! is bracketed by a watermark capture at its mark and a run before its rewind;
 //! any other emits none of the three, so plain data pays no call or comparison.
 

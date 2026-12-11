@@ -12,10 +12,10 @@
 use std::collections::{HashMap, HashSet};
 use std::mem;
 
+use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind, HirLValue};
+use axle_hir::program::{HirFunction, HirProgram, HirTypeDef};
+use axle_hir::visitor;
 use axle_hir::visitor::{walk_hir_expr, walk_hir_lvalue, HirVisit};
-use axle_hir::{
-    visitor, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirLValue, HirProgram, HirTypeDef,
-};
 use axle_hir_core::ids::{FunctionId, TypeId};
 use axle_hir_core::verdict::{FieldSlot, HirFunctionKind};
 
@@ -29,7 +29,7 @@ pub(super) struct Observed {
 
 /// Walk every function body once, judging each candidate field.
 pub(super) fn observe(
-    program: &axle_hir::HirProgram,
+    program: &axle_hir::program::HirProgram,
     candidates: &HashMap<FieldSlot, TypeId>,
 ) -> Observed {
     let mut scan = UseScan {
@@ -330,7 +330,7 @@ impl HirVisit for UseScan<'_> {
         }
     }
 
-    fn visit_stmt(&mut self, stmt: &axle_hir::HirStmt) {
+    fn visit_stmt(&mut self, stmt: &axle_hir::stmt::HirStmt) {
         // The synthesised destructor frees each owned field, reading it as a value.
         // Refusing on that read would refuse every field the feature targets; the
         // release is not an observation but the operation inlining deletes.

@@ -33,7 +33,7 @@ pub(crate) fn keeps_rtti_header(cg: &ProgramCodegen<'_, '_>, id: TypeId) -> bool
 /// zeroing there leaves a field read, or torn down, as a garbage pointer.
 ///
 /// Keyed over every allocatable aggregate, wider than the definitions carrying
-/// [`axle_hir::ClassFacts`] (an exception and a struct carry none), so reading
+/// [`axle_hir::program::ClassFacts`] (an exception and a struct carry none), so reading
 /// the facts would re-add a `memset` the analysis proved dead.
 pub(crate) fn needs_zero_init(cg: &ProgramCodegen<'_, '_>, id: TypeId) -> bool {
     cg.hir.requires_zero_init.get(&id).copied().unwrap_or(true)

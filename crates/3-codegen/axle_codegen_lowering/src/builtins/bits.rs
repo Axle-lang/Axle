@@ -16,7 +16,7 @@
 //! width, as the stdlib wrapper contract documents.
 
 use axle_common::IntBits;
-use axle_hir::HirExpr;
+use axle_hir::expr::HirExpr;
 
 use axle_codegen_llvm_kernel::calls::CallArgs;
 use axle_codegen_llvm_kernel::downcast;
@@ -247,10 +247,9 @@ mod tests {
     use axle_common::abi::fn_name;
     use axle_common::IntBits;
     use axle_diagnostics::Span;
-    use axle_hir::{
-        HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirProgram,
-        HirStmt, HirStmtKind,
-    };
+    use axle_hir::expr::{HirCallExpr, HirCallTarget, HirExpr, HirExprKind};
+    use axle_hir::program::{HirFunction, HirProgram};
+    use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
     use axle_hir_core::ids::{BuiltinId, HirNodeId};
     use axle_hir_core::tables::builtins;
     use axle_hir_core::ty::HirType;

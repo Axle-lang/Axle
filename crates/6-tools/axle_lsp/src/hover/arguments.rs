@@ -11,7 +11,7 @@
 //! Exit invariant: the parameter block as Markdown, or `None` when the
 //! cursor isn't inside a resolvable argument.
 
-use axle_hir::HirExprKind;
+use axle_hir::expr::HirExprKind;
 
 use crate::hover::hover_docs::DocCtx;
 use crate::hover::render;
@@ -68,7 +68,7 @@ impl DocCtx<'_> {
     /// documented description.
     fn param_description(
         &self,
-        callee: &axle_hir::HirFunction,
+        callee: &axle_hir::program::HirFunction,
         index: UserArgIndex,
     ) -> Option<String> {
         let name = render::param_names(self.hir, callee)

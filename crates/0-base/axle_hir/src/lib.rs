@@ -67,70 +67,16 @@ pub mod stmt;
 pub mod suspension;
 pub mod visitor;
 
-// The query helpers are published at the crate root, so a reader writes
-// `axle_hir::array_fill` without naming the `query/` folder.
-pub use query::{array_fill, control_flow, span_index};
-
-// === Re-exports: new HIR ===
-pub use build::{
-    refresh_block_ids, refresh_stmt_ids, refresh_stmt_ids_mapped, refresh_subtree_ids,
-    refresh_subtree_ids_mapped, splice_expr, splice_stmts, HirTypeIdRewrite, LeafAction,
-    LocalRename, NodeBuilder, NodeIdRemap, ParamRename, PositionalArgs, SpliceMap,
-};
-pub use expr::{
-    AggregateFlow, ArgHandover, CallEffect, Capture, CaptureMode, CaptureSource, ClosureEnvLayout,
-    ControlFlowRef, EnvTier, ExprWrite, FieldWrite, FoldedRoundTrip, HirAllocation,
-    HirArenaAllocation, HirArithBinary, HirArrayLen, HirArraySegment, HirAssignExpr, HirAwait,
-    HirAwaitTimeout, HirBitBinary, HirCallExpr, HirCallTarget, HirCastExpr, HirClosure,
-    HirCmpBinary, HirCompoundExpr, HirConditional, HirCoroCreate, HirExpr, HirExprKind,
-    HirFieldExpr, HirFieldInit, HirIncDecExpr, HirIndexExpr, HirJoinCreate, HirLValue,
-    HirLayoutQuery, HirLogicBinary, HirMatch, HirMatchArm, HirMatchType, HirMatchTypeArm,
-    HirMatchTypePattern, HirNewArray, HirNullCoalesce, HirRangeBinary, HirReallocSource, HirSpawn,
-    HirStructInit, HirTryUnwrap, HirTypeCheck, HirUnaryExpr, LiteralRef, MutationRef, NodeEffect,
-    ObjectAllocRef, OperatorRef, OwnedEnvField, PlaceRef, PlaceStep, PlaceSteps, RootBinding,
-    SlotFill, StorageOrigin, UnwindCleanups, UnwindEdge, UnwindReplay, WithheldLevel, WriteReach,
-};
-pub use integrity::duplicate_node_ids;
-pub use pattern::HirPattern;
-pub use program::{
-    AnnotationValue, ArrayFormWrite, CalleeReceiver, ClassFacts, ClauseInstalled, DeclaredKind,
-    DeclaredNativeResult, FieldPayloadOwnership, GuardOperands, HirAccessor, HirClassInvariant,
-    HirConstValue, HirEnumVariant, HirField, HirFieldTerm, HirFunction, HirGlobal, HirLambda,
-    HirLocal, HirLoopGuardRanges, HirParameter, HirProgram, HirReturnBound, HirTraitMethod,
-    HirTypeDef, ImplMethod, NodeIdAllocator, ObjectAddress, OwnedChild, TraitBoxRow, TraitCallArm,
-    TraitCallSlot, TraitDefaultImpl, TraitEdgeArgs, TraitRowTooShort, WhenMethod,
-};
-pub use query::indices::TypeIndices;
-pub use query::probes::{block_contains_arena_alloc, block_registers_arena_finalizer};
-pub use query::trip_count::const_trip_count;
-pub use query::{
-    record_binding_write, value_escapes_block, BindingReads, BindingWrites, FieldSlotWrites,
-    MemoryEffects, ParamCopy, Probe,
-};
-pub use stmt::{
-    FillByte, HirArrayCopyStmt, HirArrayFillStmt, HirArrayMoveStmt, HirBlock, HirBoundsPrecheck,
-    HirCatchClause, HirDoWhileStmt, HirElse, HirElseRef, HirForLoopStmt, HirForOfStmt,
-    HirForPattern, HirIfStmt, HirLoop, HirLoopMeta, HirLoopMut, HirPrecheckLevel, HirStmt,
-    HirStmtKind, HirSuperCall, HirSynchronizedStmt, HirThrowStmt, HirTryCatchStmt, HirVariableDecl,
-    HirWhileStmt, InclusiveStep, NestedItemRef, StmtSideEffect,
-};
-
-pub use visitor::{
-    walk_block_rewrite, walk_hir_block, walk_hir_block_mut, walk_hir_catch_clause,
-    walk_hir_catch_clause_mut, walk_hir_expr, walk_hir_expr_mut, walk_hir_field_init,
-    walk_hir_field_init_mut, walk_hir_function, walk_hir_function_mut, walk_hir_lambda,
-    walk_hir_lambda_mut, walk_hir_lvalue, walk_hir_lvalue_mut, walk_hir_match_arm,
-    walk_hir_match_arm_mut, walk_hir_program, walk_hir_program_mut, walk_hir_stmt,
-    walk_hir_stmt_mut, walk_stmt_rewrite, HirStmtRewrite, HirVisit, HirVisitMut,
-};
-
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir_core::ids::{FunctionId, HirNodeId};
     use axle_hir_core::ty::HirType;
 
-    use super::*;
+    use crate::expr::{HirExpr, HirExprKind};
+    use crate::program::{HirFunction, HirProgram};
+    use crate::stmt::{HirBlock, HirStmt, HirStmtKind};
+    use crate::visitor::{walk_hir_stmt, HirVisit};
 
     /// End-to-end construction of a minimal `HirProgram`:
     /// `fn main() { 42 }` as pure HIR.

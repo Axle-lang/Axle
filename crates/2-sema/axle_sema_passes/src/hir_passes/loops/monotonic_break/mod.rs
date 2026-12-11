@@ -49,10 +49,10 @@
 mod pattern;
 mod rewrite;
 
+use axle_hir::expr::{HirExprKind, HirLValue};
+use axle_hir::program::{HirFunction, HirProgram, NodeIdAllocator};
+use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_stmt_mut, HirVisitMut};
-use axle_hir::{
-    HirExprKind, HirFunction, HirLValue, HirProgram, HirStmt, HirStmtKind, NodeIdAllocator,
-};
 
 use pattern::{detect_monotonic_flag_pattern, ForbiddenLocals};
 use rewrite::rewrite_body_with_break;
@@ -131,7 +131,7 @@ impl<'a> HirVisitMut for Rewriter<'a> {
 /// the rewrite — a behaviour change — so a non-read-only condition is
 /// refused. A read-only condition (or none) is safe: evaluating it fewer
 /// times is unobservable.
-fn header_owns_its_induction(fl: &axle_hir::HirForLoopStmt) -> bool {
+fn header_owns_its_induction(fl: &axle_hir::stmt::HirForLoopStmt) -> bool {
     let Some(init) = &fl.init else {
         return false;
     };
@@ -155,7 +155,10 @@ fn header_owns_its_induction(fl: &axle_hir::HirForLoopStmt) -> bool {
 /// exactly `induction` and whose value only reads. Anything else — a
 /// foreign target, a call, an update whose right-hand side has an effect —
 /// would run fewer times under the early break.
-fn update_writes_only(update: &axle_hir::HirExpr, induction: axle_hir_core::ids::LocalId) -> bool {
+fn update_writes_only(
+    update: &axle_hir::expr::HirExpr,
+    induction: axle_hir_core::ids::LocalId,
+) -> bool {
     let (target, value) = match &update.kind {
         HirExprKind::Assign(a) => (&a.target, Some(&*a.value)),
         HirExprKind::Compound(c) => (&c.target, Some(&*c.value)),
@@ -172,11 +175,14 @@ fn update_writes_only(update: &axle_hir::HirExpr, induction: axle_hir_core::ids:
 mod tests {
     use axle_common::Mutability;
     use axle_diagnostics::Span;
-    use axle_hir::visitor::HirVisitMut;
-    use axle_hir::{
-        HirAssignExpr, HirBlock, HirCallTarget, HirElse, HirExpr, HirExprKind, HirForLoopStmt,
-        HirIfStmt, HirLValue, HirStmt, HirStmtKind, HirUnaryExpr, HirVariableDecl, NodeIdAllocator,
+    use axle_hir::expr::{
+        HirAssignExpr, HirCallTarget, HirExpr, HirExprKind, HirLValue, HirUnaryExpr,
     };
+    use axle_hir::program::NodeIdAllocator;
+    use axle_hir::stmt::{
+        HirBlock, HirElse, HirForLoopStmt, HirIfStmt, HirStmt, HirStmtKind, HirVariableDecl,
+    };
+    use axle_hir::visitor::HirVisitMut;
     use axle_hir_core::ids::{HirNodeId, LambdaId, LocalId};
     use axle_hir_core::ops::UnaryOp;
     use axle_hir_core::ty::HirType;
@@ -458,7 +464,7 @@ mod tests {
             HirNodeId::new(0),
             sp(),
             HirType::I32,
-            HirExprKind::Call(axle_hir::HirCallExpr {
+            HirExprKind::Call(axle_hir::expr::HirCallExpr {
                 target: HirCallTarget::Function(axle_hir_core::ids::FunctionId::new(0)),
                 args: Vec::new(),
                 callee_span: sp(),
@@ -478,7 +484,7 @@ mod tests {
             HirNodeId::new(0),
             sp(),
             HirType::Bool,
-            HirExprKind::Call(axle_hir::HirCallExpr {
+            HirExprKind::Call(axle_hir::expr::HirCallExpr {
                 target: HirCallTarget::Function(axle_hir_core::ids::FunctionId::new(0)),
                 args: Vec::new(),
                 callee_span: sp(),
@@ -572,7 +578,7 @@ mod tests {
     /// hoisted then-statements. Exercises the mutation (not just detection).
     #[test]
     fn rewrite_monotonic_produces_break_then_hoisted_stmts() {
-        use axle_hir::NodeIdAllocator;
+        use axle_hir::program::NodeIdAllocator;
 
         use super::rewrite::rewrite_body_with_break;
         use super::Rewriter;
@@ -621,7 +627,7 @@ mod tests {
 
     /// Build a value-position `Closure` capturing each of `locals` by value.
     fn closure_capturing(locals: &[u32]) -> HirExpr {
-        use axle_hir::{Capture, CaptureMode, CaptureSource, EnvTier, HirClosure};
+        use axle_hir::expr::{Capture, CaptureMode, CaptureSource, EnvTier, HirClosure};
         use axle_hir_core::ids::FunctionId;
         let captures = locals
             .iter()
@@ -744,7 +750,7 @@ mod tests {
             HirNodeId::new(0),
             sp(),
             HirType::Bool,
-            HirExprKind::Compound(axle_hir::HirCompoundExpr {
+            HirExprKind::Compound(axle_hir::expr::HirCompoundExpr {
                 exactness: Default::default(),
                 op: axle_hir_core::ops::CompoundOp::Arith(axle_hir_core::ops::ArithOp::Add),
                 target: HirLValue::Local(LocalId::new(0)),
@@ -875,7 +881,7 @@ mod tests {
             HirNodeId::new(0),
             sp(),
             HirType::I32,
-            HirExprKind::IncDec(axle_hir::HirIncDecExpr {
+            HirExprKind::IncDec(axle_hir::expr::HirIncDecExpr {
                 exactness: Default::default(),
                 target: HirLValue::Local(LocalId::new(id)),
                 op: axle_hir_core::ops::IncDecOp::PostInc,

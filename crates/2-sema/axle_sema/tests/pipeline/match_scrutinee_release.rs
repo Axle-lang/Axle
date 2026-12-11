@@ -8,7 +8,8 @@
 //! scrutinised leaves the payloads of the variants that did not match with
 //! nobody.
 
-use axle_hir::{HirProgram, HirStmtKind};
+use axle_hir::program::HirProgram;
+use axle_hir::stmt::HirStmtKind;
 
 use super::{analyze_code, count_stmts};
 

@@ -27,8 +27,9 @@
 //! are taking its address and capturing it; both are refused structurally rather
 //! than by reasoning about what `CaptureMode` supports.
 
+use axle_hir::expr::{CaptureSource, HirExpr, HirExprKind, HirLValue};
+use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
-use axle_hir::{CaptureSource, HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind};
 
 /// `true` when `body` stores at least one value into `Local(id)`, every such
 /// value satisfies `ok`, and no write escapes enumeration.
@@ -196,10 +197,10 @@ impl<F: FnMut(&HirExpr) -> bool> HirVisit for Walk<F> {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{
+    use axle_hir::expr::{
         Capture, CaptureMode, EnvTier, HirAssignExpr, HirCompoundExpr, HirExpr, HirIncDecExpr,
-        HirVariableDecl,
     };
+    use axle_hir::stmt::HirVariableDecl;
     use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId};
     use axle_hir_core::ops::{ArithOp, CompoundOp, IncDecOp};
     use axle_hir_core::ty::HirType;
@@ -333,7 +334,7 @@ mod tests {
     fn test_every_written_value_captured_into_a_closure_is_not_proven() {
         let b = body(vec![
             decl(Some(lit(2))),
-            stmt(expr(HirExprKind::Closure(axle_hir::HirClosure {
+            stmt(expr(HirExprKind::Closure(axle_hir::expr::HirClosure {
                 escape: Default::default(),
                 fid: FunctionId::new(1),
                 captures: vec![Capture {
@@ -354,7 +355,7 @@ mod tests {
     fn test_every_written_value_closure_capturing_another_local_stays_proven() {
         let b = body(vec![
             decl(Some(lit(2))),
-            stmt(expr(HirExprKind::Closure(axle_hir::HirClosure {
+            stmt(expr(HirExprKind::Closure(axle_hir::expr::HirClosure {
                 escape: Default::default(),
                 fid: FunctionId::new(1),
                 captures: vec![Capture {
@@ -377,7 +378,7 @@ mod tests {
         let b = body(vec![
             decl(Some(lit(2))),
             HirStmt::new(
-                HirStmtKind::If(axle_hir::HirIfStmt {
+                HirStmtKind::If(axle_hir::stmt::HirIfStmt {
                     condition: lit(1),
                     then_block: inner,
                     else_arm: None,

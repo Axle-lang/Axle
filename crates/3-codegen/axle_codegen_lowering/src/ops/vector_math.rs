@@ -15,7 +15,7 @@
 //! kernels into the module ([`VectorKernels::Folded`]). Anywhere else the call
 //! is the ordinary one to the stdlib function.
 
-use axle_hir::CallEffect;
+use axle_hir::expr::CallEffect;
 use axle_hir_core::tables::vector_math::{VectorLane, VectorMath};
 use axle_hir_core::verdict::FpMode;
 

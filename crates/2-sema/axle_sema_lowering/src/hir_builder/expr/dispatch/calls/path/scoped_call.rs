@@ -14,9 +14,9 @@
 //! variant — and which one it is is decided by walking the segments. That
 //! walk, and the four refusals it can end in, are this file.
 
-use axle_ast::{Expression as AstExpression, ExpressionKind};
+use axle_ast::expression::{Expression as AstExpression, ExpressionKind};
 use axle_diagnostics::Span;
-use axle_hir::HirExpr;
+use axle_hir::expr::HirExpr;
 use axle_hir_core::ty::HirType;
 
 use super::enum_ctor;
@@ -32,7 +32,7 @@ use crate::hir_builder::stdlib_class;
 pub(crate) struct ScopedCall<'a> {
     pub(crate) namespace: &'a AstExpression,
     pub(crate) name: &'a str,
-    pub(crate) generic_args: &'a [axle_ast::AxleType],
+    pub(crate) generic_args: &'a [axle_ast::types::AxleType],
     pub(crate) callee: &'a AstExpression,
     pub(crate) args: &'a [AstExpression],
     pub(crate) span: Span,

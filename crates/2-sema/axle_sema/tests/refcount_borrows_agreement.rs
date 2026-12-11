@@ -12,8 +12,9 @@
 
 mod support;
 
+use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::program::HirFunction;
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
-use axle_hir::{HirExpr, HirExprKind, HirFunction};
 use axle_hir_core::ids::ParamId;
 use axle_hir_core::verdict::ParamRcConvention;
 

@@ -44,10 +44,11 @@
 
 use axle_hir_core::ids::HirNodeId;
 
+use crate::expr::HirExpr;
 use crate::program::HirFunction;
+use crate::stmt::HirStmt;
 use crate::stmt::HirStmtKind;
 use crate::visitor::{walk_hir_block, walk_hir_stmt, HirVisit};
-use crate::{HirExpr, HirStmt};
 
 /// `true` when `f`'s trailing expression carries the function's result.
 ///
@@ -159,7 +160,8 @@ mod tests {
     use axle_hir_core::verdict::HirAllocStrategy;
 
     use super::*;
-    use crate::{HirBlock, HirExprKind, HirIfStmt};
+    use crate::expr::HirExprKind;
+    use crate::stmt::{HirBlock, HirIfStmt};
 
     fn expr(id: u32, kind: HirExprKind) -> HirExpr {
         HirExpr::new(HirNodeId::new(id), Span::dummy(), HirType::I64, kind)

@@ -14,7 +14,7 @@
 //! `f` would skip them, and `begin_function` is what clears the per-function
 //! state for the next function regardless.
 
-use axle_hir::HirExpr;
+use axle_hir::expr::HirExpr;
 
 use super::lower_ctx::LowerCtx;
 use crate::hir_builder::null_scope::NullKey;
@@ -129,7 +129,7 @@ impl LowerCtx {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::HirExprKind;
+    use axle_hir::expr::HirExprKind;
     use axle_hir_core::ids::LocalId;
     use axle_hir_core::ops::CmpOp;
     use axle_hir_core::ty::{HirType, ScalarSignedness};
@@ -168,7 +168,7 @@ mod tests {
         ctx.make_expr(
             Span::dummy(),
             HirType::Bool,
-            HirExprKind::CmpBinary(axle_hir::HirCmpBinary {
+            HirExprKind::CmpBinary(axle_hir::expr::HirCmpBinary {
                 signedness: ScalarSignedness::default(),
                 op,
                 lhs: Box::new(lhs),

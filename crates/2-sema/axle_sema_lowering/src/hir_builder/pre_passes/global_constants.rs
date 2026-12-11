@@ -33,7 +33,8 @@
 use std::collections::HashMap;
 
 use axle_ast::declaration::VariableDecl;
-use axle_ast::{DeclarationKind, Mutability, Program};
+use axle_ast::declaration::{DeclarationKind, Mutability};
+use axle_ast::program::Program;
 use axle_diagnostics::Span;
 
 use super::folded_const::FoldedConst;

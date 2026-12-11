@@ -1,7 +1,8 @@
 //! Postfix expression handlers: `.`, `?.`, `[]`, call, `++` / `--`,
 //! plus the shared call-argument list parsers.
 
-use axle_ast::{Expression, ExpressionKind, Span};
+use axle_ast::expression::{Expression, ExpressionKind};
+use axle_ast::Span;
 
 use axle_lexer::Token;
 

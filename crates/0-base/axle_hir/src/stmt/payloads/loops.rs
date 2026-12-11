@@ -20,7 +20,7 @@ pub struct HirLoopMeta {
     pub arena_per_iteration: bool,
 
     /// `true` when that per-iteration scope also registers an arena finalizer
-    /// ([`crate::HirArenaAllocation::finalizer`]) — the loop's twin of
+    /// ([`crate::expr::HirArenaAllocation::finalizer`]) — the loop's twin of
     /// [`HirFunction::uses_arena_finalizers`], kept separate from
     /// [`Self::arena_per_iteration`] on the same argument.
     ///
@@ -61,7 +61,7 @@ pub struct HirLoopMeta {
     /// is unconditional when it does and wrap-guarded otherwise; the default
     /// is the guarded one, correct for every bound.
     #[serde(default)]
-    pub inclusive_step: crate::InclusiveStep,
+    pub inclusive_step: crate::stmt::InclusiveStep,
 }
 
 impl HirLoopMeta {

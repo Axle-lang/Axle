@@ -60,7 +60,7 @@ mod journal;
 mod rewrite;
 mod transform;
 
-use axle_hir::HirProgram;
+use axle_hir::program::HirProgram;
 
 /// Rewrite every eligible self-tail-recursive function into a loop.
 pub(in crate::hir_passes) fn run(program: &mut HirProgram) {
@@ -75,10 +75,11 @@ pub(in crate::hir_passes) fn run(program: &mut HirProgram) {
 mod tests {
     use axle_common::OwnershipKind;
     use axle_diagnostics::Span;
-    use axle_hir::{
-        HirArithBinary, HirBlock, HirCallExpr, HirCallTarget, HirCmpBinary, HirExpr, HirExprKind,
-        HirFunction, HirIfStmt, HirParameter, HirProgram, HirStmt, HirStmtKind, HirWhileStmt,
+    use axle_hir::expr::{
+        HirArithBinary, HirCallExpr, HirCallTarget, HirCmpBinary, HirExpr, HirExprKind,
     };
+    use axle_hir::program::{HirFunction, HirParameter, HirProgram};
+    use axle_hir::stmt::{HirBlock, HirIfStmt, HirStmt, HirStmtKind, HirWhileStmt};
     use axle_hir_core::ids::{ArenaId, FunctionId, HirNodeId, ParamId, TypeId};
     use axle_hir_core::ops::{ArithOp, CmpOp};
     use axle_hir_core::ty::{HirType, ScalarSignedness};

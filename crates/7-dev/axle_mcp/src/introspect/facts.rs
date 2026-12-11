@@ -13,7 +13,7 @@ use std::fmt::Debug;
 use serde_json::{json, Value};
 
 use axle_hir::pretty::pretty_type;
-use axle_hir::HirFunction;
+use axle_hir::program::HirFunction;
 use axle_hir_core::verdict::HirFunctionKind;
 
 use crate::compile::Unit;

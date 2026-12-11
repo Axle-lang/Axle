@@ -38,11 +38,10 @@ use std::collections::{HashMap, HashSet};
 use axle_hir_core::ids::{LocalId, TypeId};
 use axle_hir_core::ty::HirType;
 
+use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind, HirLValue};
+use axle_hir::program::{HirFunction, HirProgram, HirTypeDef};
+use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
-use axle_hir::{
-    HirCallTarget, HirExpr, HirExprKind, HirFunction, HirLValue, HirProgram, HirStmt, HirStmtKind,
-    HirTypeDef,
-};
 
 use axle_sema_ownership::Reach;
 
@@ -63,7 +62,7 @@ pub struct FrameFacts<'a> {
     /// A struct value type with no registered teardown.
     pub is_trivial_struct: &'a dyn Fn(&HirType) -> bool,
     /// A value type that owns no resource, transitively
-    /// ([`axle_hir::HirProgram::is_inert_value_ty`]): carrying it out of the
+    /// ([`axle_hir::program::HirProgram::is_inert_value_ty`]): carrying it out of the
     /// frame carries no pointer out with it.
     pub owns_nothing: &'a dyn Fn(&HirType) -> bool,
     /// The callee keeps argument `i` past the call (`true` when unknown).
@@ -110,7 +109,7 @@ pub fn trivial_struct_types(program: &HirProgram) -> HashSet<TypeId> {
 }
 
 /// The value types of `program` that own no resource, transitively
-/// ([`axle_hir::HirProgram::is_inert_value_type`]).
+/// ([`axle_hir::program::HirProgram::is_inert_value_type`]).
 ///
 /// Collected once because the recursion behind that query is per type, and the
 /// scan asks the question of every expression it meets.

@@ -5,10 +5,11 @@
 //! Lives in `axle_hir` (L1): pure HIR walks, usable by any consumer.
 
 use super::search::Probe;
-use crate::{HirBlock, HirExpr, HirExprKind};
+use crate::expr::{HirExpr, HirExprKind};
+use crate::stmt::HirBlock;
 
 /// `true` when `block` allocates into the arena: an `ArenaAlloc` object, or a
-/// `new T[n]` buffer that lives in the arena ([`crate::HirNewArray::lives_in_arena`]).
+/// `new T[n]` buffer that lives in the arena ([`crate::expr::HirNewArray::lives_in_arena`]).
 /// Short-circuits at the first hit (arena-heavy code bails immediately).
 ///
 /// The buffer is asked for its verdict, not its stamped tier, so the answer is
@@ -31,7 +32,7 @@ pub fn block_contains_arena_alloc(block: &HirBlock) -> bool {
 ///
 /// The gate for the watermark pair codegen brackets an arena scope with, and a
 /// strictly narrower question than [`block_contains_arena_alloc`] —
-/// [`crate::HirFunction::uses_arena_finalizers`] carries the argument for
+/// [`crate::program::HirFunction::uses_arena_finalizers`] carries the argument for
 /// keeping the two apart.
 pub fn block_registers_arena_finalizer(block: &HirBlock) -> bool {
     block.any_expr(|expr| {
@@ -57,7 +58,8 @@ mod tests {
     use axle_hir_core::verdict::HirAllocStrategy;
 
     use super::*;
-    use crate::{HirArenaAllocation, HirStmt, HirStmtKind};
+    use crate::expr::HirArenaAllocation;
+    use crate::stmt::{HirStmt, HirStmtKind};
 
     fn arena_expr() -> HirExpr {
         HirExpr::new(
@@ -104,7 +106,7 @@ mod tests {
             HirNodeId::new(0),
             Span::dummy(),
             HirType::Unit,
-            HirExprKind::NewArray(crate::HirNewArray {
+            HirExprKind::NewArray(crate::expr::HirNewArray {
                 elem: HirType::I64,
                 count: Box::new(count),
                 strategy: HirAllocStrategy::default(),

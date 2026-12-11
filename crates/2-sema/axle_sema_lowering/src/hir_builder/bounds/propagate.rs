@@ -17,7 +17,7 @@
 //! skipped because tracking disjunctive ranges would require the
 //! frame to model unions.
 
-use axle_hir::{HirExpr, HirExprKind};
+use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir_core::ops::{CmpOp, LogicOp, UnaryOp};
 use axle_interval::Interval;
 
@@ -171,7 +171,7 @@ fn negate_cmp(op: CmpOp) -> CmpOp {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{HirCmpBinary, HirLogicBinary};
+    use axle_hir::expr::{HirCmpBinary, HirLogicBinary};
     use axle_hir_core::ids::{HirNodeId, LocalId, ParamId};
     use axle_hir_core::ty::{HirType, ScalarSignedness};
     use axle_hir_core::verdict::HirLenSource;
@@ -211,7 +211,7 @@ mod tests {
             HirNodeId::new(0),
             Span::dummy(),
             HirType::Bool,
-            HirExprKind::Unary(axle_hir::HirUnaryExpr {
+            HirExprKind::Unary(axle_hir::expr::HirUnaryExpr {
                 op: UnaryOp::LogicalNot,
                 operand: Box::new(inner),
                 exactness: Default::default(),
@@ -440,7 +440,7 @@ mod tests {
             HirNodeId::new(0),
             Span::dummy(),
             HirType::I64,
-            HirExprKind::ArrayLen(axle_hir::HirArrayLen {
+            HirExprKind::ArrayLen(axle_hir::expr::HirArrayLen {
                 receiver: Box::new(arr),
                 len_source: HirLenSource::default(),
             }),

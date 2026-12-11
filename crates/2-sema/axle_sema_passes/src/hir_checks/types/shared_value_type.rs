@@ -23,8 +23,10 @@
 //!
 //! Exit: unchanged program; one E0789 per offending `share`.
 
+use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::pretty;
+use axle_hir::program::HirProgram;
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
-use axle_hir::{pretty, HirExpr, HirExprKind, HirProgram};
 
 use crate::error::SemanticError;
 use crate::hir_checks::harness;

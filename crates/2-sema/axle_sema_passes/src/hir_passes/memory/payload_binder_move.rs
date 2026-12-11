@@ -49,11 +49,11 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_common::OwnershipKind;
+use axle_hir::expr::{ControlFlowRef, HirExpr, HirExprKind, HirMatch, PlaceRef};
+use axle_hir::pattern::HirPattern;
+use axle_hir::program::{HirFunction, HirLocal, HirProgram};
+use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
-use axle_hir::{
-    ControlFlowRef, HirBlock, HirExpr, HirExprKind, HirFunction, HirLocal, HirMatch, HirPattern,
-    HirProgram, HirStmt, HirStmtKind, PlaceRef,
-};
 use axle_hir_core::ids::{LocalId, ParamId};
 use axle_hir_core::verdict::HirFunctionKind;
 
@@ -438,11 +438,12 @@ mod tests {
     // these fixtures pin the position list the stamp treats as leaving.
     use axle_common::{Mutability, OwnershipKind};
     use axle_diagnostics::Span;
-    use axle_hir::{
-        HirAssignExpr, HirBlock, HirCallExpr, HirCallTarget, HirEnumVariant, HirExpr, HirExprKind,
-        HirFunction, HirLValue, HirMatch, HirMatchArm, HirParameter, HirProgram, HirStmt,
-        HirStmtKind, HirThrowStmt, HirTypeDef, HirVariableDecl,
+    use axle_hir::expr::{
+        HirAssignExpr, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirLValue, HirMatch,
+        HirMatchArm,
     };
+    use axle_hir::program::{HirEnumVariant, HirFunction, HirParameter, HirProgram, HirTypeDef};
+    use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirThrowStmt, HirVariableDecl};
     use axle_hir_core::ids::{FunctionId, HirNodeId, ParamId, StringId, TypeId};
     use axle_hir_core::ty::HirType;
     use axle_hir_core::verdict::HirFunctionKind;

@@ -11,7 +11,7 @@
 //! The write path resolves the real backing pointer through [`place_base_ptr`]
 //! so the store lands in the owning storage, not a copy.
 
-use axle_hir::{HirExpr, HirFieldExpr};
+use axle_hir::expr::{HirExpr, HirFieldExpr};
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::{FieldReceiverStorage, LoadAbiAttrs};
 

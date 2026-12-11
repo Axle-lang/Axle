@@ -7,8 +7,11 @@
 
 use std::collections::HashSet;
 
+use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::program::HirFunction;
+use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
+use axle_hir::visitor;
 use axle_hir::visitor::HirVisit;
-use axle_hir::{visitor, HirBlock, HirExpr, HirExprKind, HirFunction, HirStmt, HirStmtKind};
 use axle_hir_core::ids::{LocalId, TypeId};
 use axle_hir_core::verdict::{CtorDisposition, FieldSlot, HirFunctionKind};
 

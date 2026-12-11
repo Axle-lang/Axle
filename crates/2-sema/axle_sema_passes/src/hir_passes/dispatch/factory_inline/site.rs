@@ -13,11 +13,11 @@ use std::collections::HashMap;
 use std::mem;
 
 use axle_common::Mutability;
+use axle_hir::build::{splice_expr, splice_stmts, LocalRename, PositionalArgs};
+use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
+use axle_hir::program::NodeIdAllocator;
+use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirVariableDecl};
 use axle_hir::visitor::{walk_hir_block_mut, HirVisitMut};
-use axle_hir::{
-    splice_expr, splice_stmts, HirBlock, HirCallTarget, HirExpr, HirExprKind, HirStmt, HirStmtKind,
-    HirVariableDecl, LocalRename, NodeIdAllocator, PositionalArgs,
-};
 use axle_hir_core::ids::{FunctionId, LocalId, MethodId, TypeId};
 use axle_hir_core::stamp::Reason;
 

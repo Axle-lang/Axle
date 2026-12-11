@@ -11,7 +11,8 @@
 //! rather than inferred here: nothing in the signature distinguishes a probe
 //! that mutates from one that does not.
 
-use axle_ast::{Annotation, AnnotationArg, ExpressionKind};
+use axle_ast::declaration::{Annotation, AnnotationArg};
+use axle_ast::expression::ExpressionKind;
 use axle_hir_core::verdict::UpsertRole;
 
 use crate::error::SemanticError;

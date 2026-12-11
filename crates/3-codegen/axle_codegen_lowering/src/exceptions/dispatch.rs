@@ -2,7 +2,7 @@
 //! rethrow tail when no catch matches.
 
 use axle_common::abi::EXCEPTION_CLASS_ID_KIND;
-use axle_hir::{HirBlock, HirCatchClause};
+use axle_hir::stmt::{HirBlock, HirCatchClause};
 use axle_hir_core::ids::TypeId;
 
 use axle_codegen_llvm_kernel::compare::IntCmp;

@@ -12,7 +12,8 @@
 //! Exit invariant: `None` unless the guard is a pure integer comparison; nothing
 //! is recorded and the environment is untouched either way.
 
-use axle_hir::{GuardOperands, HirExpr, HirExprKind, HirLoopGuardRanges};
+use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::program::{GuardOperands, HirLoopGuardRanges};
 
 use super::env::Env;
 use super::eval::eval;
@@ -95,7 +96,7 @@ fn operands(ctx: &RangeCtx, env: &Env, guard: &mut HirExpr) -> Option<GuardOpera
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::HirCmpBinary;
+    use axle_hir::expr::HirCmpBinary;
     use axle_hir_core::ids::{HirNodeId, LocalId, ParamId};
     use axle_hir_core::ops::CmpOp;
     use axle_hir_core::ty::{HirType, ScalarSignedness};

@@ -290,7 +290,7 @@ impl SemanticError {
 /// sites without re-inlining `format!`. The returned string is the
 /// `what` argument of [`SemanticError::pre_pass_missing`].
 pub mod pre_pass_label {
-    use axle_hir::DeclaredKind;
+    use axle_hir::program::DeclaredKind;
 
     pub fn function(name: &str) -> String {
         format!("top-level fn `{}`", name)

@@ -5,7 +5,7 @@
 //! already-typed index expression directly — codegen reads, it does
 //! not re-derive the lane. Result is the lane scalar.
 
-use axle_hir::HirExpr;
+use axle_hir::expr::HirExpr;
 use axle_hir_core::vector::VectorShape;
 
 use axle_codegen_llvm_kernel::downcast;

@@ -4,7 +4,7 @@
 //! builder positioned on the loop's exit block, the induction binding removed
 //! from scope, and every block the loop opened terminated.
 
-use axle_hir::HirRangeBinary;
+use axle_hir::expr::HirRangeBinary;
 use axle_hir_core::ids::LocalId;
 
 use axle_codegen_llvm_kernel::ir::{Block, PhiSeal, Value};

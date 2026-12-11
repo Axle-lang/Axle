@@ -70,7 +70,9 @@ mod struct_literal_tests;
 #[cfg(test)]
 mod tests;
 
-use axle_hir::{HirExprKind, HirProgram, HirVisitMut};
+use axle_hir::expr::HirExprKind;
+use axle_hir::program::HirProgram;
+use axle_hir::visitor::HirVisitMut;
 
 use axle_sema_facts::ownership::retention::OwnershipFacts;
 
@@ -113,7 +115,7 @@ pub(in crate::hir_passes) use origin::{OriginMap, OriginVariants};
 /// The peel describes a receiver's stake in what escapes *through* it. Each
 /// classifier first asks the escaping value itself whether it needs its
 /// container at all: a strong `Shared<T>` read through a pure projection
-/// ([`axle_hir::HirExpr::is_counted_projection`]) does not. Every place that
+/// ([`axle_hir::expr::HirExpr::is_counted_projection`]) does not. Every place that
 /// keeps one pays its own count — `refcount_balance` writes the `RefcountInc`
 /// at a `return`, a field or slot store and a `let` alias, a callee keeping a
 /// `Consumes` parameter at its own store, a launch raises it for the task, a
@@ -125,8 +127,8 @@ pub(in crate::hir_passes) use origin::{OriginMap, OriginVariants};
 /// object owns, which takes no count, so `o`'s count keeps the object alive and
 /// `o` escapes.
 pub(in crate::hir_passes) fn peel_escape_receiver(
-    expr: &axle_hir::HirExpr,
-) -> Option<&axle_hir::HirExpr> {
+    expr: &axle_hir::expr::HirExpr,
+) -> Option<&axle_hir::expr::HirExpr> {
     if expr.ty.is_by_value_scalar() {
         return None;
     }

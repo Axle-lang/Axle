@@ -2,7 +2,7 @@
 //! unroll a heavy inner loop should suppress).
 
 use axle_common::limits::SMALL_TRIP_MAX;
-use axle_hir::{HirExpr, HirExprKind, HirRangeBinary};
+use axle_hir::expr::{HirExpr, HirExprKind, HirRangeBinary};
 
 /// `true` when `iter` is `0..K` for a small literal `K`
 /// (`1..=SMALL_TRIP_MAX`). The concrete `K` is irrelevant downstream —

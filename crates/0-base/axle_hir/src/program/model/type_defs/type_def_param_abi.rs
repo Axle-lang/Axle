@@ -40,7 +40,7 @@ impl HirTypeDef {
 mod tests {
     use axle_diagnostics::Span;
 
-    use crate::{DeclaredKind, HirTypeDef};
+    use crate::program::{DeclaredKind, HirTypeDef};
 
     #[test]
     fn test_param_abi_is_pointer_reference_types_are_pointer() {

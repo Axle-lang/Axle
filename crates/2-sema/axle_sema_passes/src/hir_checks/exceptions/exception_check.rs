@@ -35,10 +35,11 @@
 use std::collections::HashSet;
 
 use axle_diagnostics::Span;
+use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
+use axle_hir::program::{HirProgram, HirTypeDef};
+use axle_hir::query::indices::TypeIndices;
+use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
-use axle_hir::{
-    HirCallTarget, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind, HirTypeDef, TypeIndices,
-};
 use axle_hir_core::ids::{FunctionId, TypeId};
 use axle_hir_core::naming;
 use axle_hir_core::ty::HirType;
@@ -207,7 +208,7 @@ impl<'a> ExceptionVisitor<'a> {
     /// **after** popping it, since their own clauses do not protect them: a
     /// re-throw inside `catch e : IOException` goes to an outer catch or the
     /// function's `!` set.
-    fn visit_try_catch(&mut self, tc: &axle_hir::HirTryCatchStmt) {
+    fn visit_try_catch(&mut self, tc: &axle_hir::stmt::HirTryCatchStmt) {
         self.check_catch_targets(tc);
 
         let caught: HashSet<TypeId> = tc

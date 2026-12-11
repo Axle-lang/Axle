@@ -1,16 +1,16 @@
 //! Per-function "effective return type" analysis.
 //!
 //! Iterates the program, applying
-//! [`axle_hir::HirFunction::promote_main_signature`] to every
+//! [`axle_hir::program::HirFunction::promote_main_signature`] to every
 //! function. The promotion rule itself lives on the HIR type so
 //! codegen-side test fixtures can reach it without depending on
 //! sema — "codegen reads, sema decides".
 
-use axle_hir::HirProgram;
+use axle_hir::program::HirProgram;
 
 /// Run the main-signature promotion over every function in
 /// `program`, writing the result to each
-/// [`axle_hir::HirFunction::effective_return_type`].
+/// [`axle_hir::program::HirFunction::effective_return_type`].
 pub(crate) fn run(program: &mut HirProgram) {
     for f in program.functions.iter_mut() {
         f.promote_main_signature();
@@ -21,7 +21,8 @@ pub(crate) fn run(program: &mut HirProgram) {
 mod tests {
     use axle_common::abi::fn_name;
     use axle_diagnostics::Span;
-    use axle_hir::{HirBlock, HirFunction};
+    use axle_hir::program::HirFunction;
+    use axle_hir::stmt::HirBlock;
     use axle_hir_core::ids::FunctionId;
     use axle_hir_core::ty::HirType;
     use axle_hir_core::verdict::HirFunctionKind;

@@ -3,7 +3,7 @@
 #[cfg(test)]
 #[allow(clippy::module_inception)]
 mod tests {
-    use axle_ast::{Expression, ExpressionKind, StringPart};
+    use axle_ast::expression::{Expression, ExpressionKind, StringPart};
 
     use axle_lexer::tokenize;
 
@@ -129,14 +129,17 @@ mod tests {
         let ExpressionKind::NewArray { element_type, .. } = &generic.kind else {
             panic!("expected NewArray, got {:?}", generic.kind);
         };
-        assert!(matches!(element_type, axle_ast::AxleType::Named { .. }));
+        assert!(matches!(
+            element_type,
+            axle_ast::types::AxleType::Named { .. }
+        ));
         let nested = parse_expr_ok("new i32[][n]");
         let ExpressionKind::NewArray { element_type, .. } = &nested.kind else {
             panic!("expected NewArray, got {:?}", nested.kind);
         };
         assert!(matches!(
             element_type,
-            axle_ast::AxleType::Array { size: None, .. }
+            axle_ast::types::AxleType::Array { size: None, .. }
         ));
     }
 
@@ -205,7 +208,7 @@ mod tests {
 
     #[test]
     fn string_interpolation_splits_literal_and_expression_parts() {
-        use axle_ast::StringPart;
+        use axle_ast::expression::StringPart;
         let expr = parse_expr_ok("\"Hello ${name}!\"");
         let ExpressionKind::StringInterpolation(parts) = expr.kind else {
             panic!("expected StringInterpolation, got {:?}", expr.kind);
@@ -218,7 +221,7 @@ mod tests {
 
     #[test]
     fn string_interpolation_with_no_surrounding_literal() {
-        use axle_ast::StringPart;
+        use axle_ast::expression::StringPart;
         let expr = parse_expr_ok("\"${x}\"");
         let ExpressionKind::StringInterpolation(parts) = expr.kind else {
             panic!("expected StringInterpolation");
@@ -229,7 +232,7 @@ mod tests {
 
     #[test]
     fn string_interpolation_handles_multiple_holes() {
-        use axle_ast::StringPart;
+        use axle_ast::expression::StringPart;
         let expr = parse_expr_ok("\"a${x}b${y}c\"");
         let ExpressionKind::StringInterpolation(parts) = expr.kind else {
             panic!("expected StringInterpolation");
@@ -253,7 +256,7 @@ mod tests {
         // The `${…}` hole is re-entrantly lexed and parsed with a fresh
         // `Parser`; it must accept more than a bare identifier — a full
         // sub-expression tree.
-        use axle_ast::{BinaryOp, StringPart};
+        use axle_ast::expression::{BinaryOp, StringPart};
         let expr = parse_expr_ok("\"sum: ${a + b}\"");
         let ExpressionKind::StringInterpolation(parts) = expr.kind else {
             panic!("expected StringInterpolation, got {:?}", expr.kind);
@@ -380,7 +383,7 @@ mod tests {
 
     #[test]
     fn test_string_interpolation_hole_closes_after_a_brace_inside_a_nested_string() {
-        use axle_ast::StringPart;
+        use axle_ast::expression::StringPart;
         let expr = parse_expr_ok(r#""a${ \"}\" }b""#);
         let ExpressionKind::StringInterpolation(parts) = expr.kind else {
             panic!("expected StringInterpolation, got {:?}", expr.kind);
@@ -559,7 +562,7 @@ mod tests {
 
     /// The head of `if` / `while` / `match` / `for … of` in `source`.
     fn parse_head_ok(source: &str) -> Expression {
-        use axle_ast::StatementKind;
+        use axle_ast::statement::StatementKind;
         let tokens = tokenize(source).expect("Lexer failed");
         let mut parser = Parser::new(tokens);
         let stmt = parser.parse_statement().expect("Parse failed");

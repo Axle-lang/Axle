@@ -17,11 +17,11 @@ use std::collections::{HashMap, HashSet};
 use std::mem;
 
 use axle_common::Mutability;
+use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::program::NodeIdAllocator;
+use axle_hir::query::record_binding_write;
+use axle_hir::stmt::{HirBlock, HirForPattern, HirStmt, HirStmtKind, HirVariableDecl};
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
-use axle_hir::{
-    record_binding_write, HirBlock, HirExpr, HirExprKind, HirForPattern, HirStmt, HirStmtKind,
-    HirVariableDecl, NodeIdAllocator,
-};
 use axle_hir_core::ids::{FunctionId, LocalId, ParamId};
 use axle_hir_core::ops::{ArithOp, UnaryOp};
 use axle_hir_core::verdict::{ArithOverflow, MemoryEffect, PlainOverflow, PurityInfo};
@@ -414,7 +414,7 @@ impl SubexprExtractor<'_> {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{HirArithBinary, HirLValue};
+    use axle_hir::expr::{HirArithBinary, HirLValue};
     use axle_hir_core::ids::{HirNodeId, TypeId};
     use axle_hir_core::stamp::{PassId, Reason, Stamped};
     use axle_hir_core::ty::{HirType, ScalarSignedness};
@@ -647,7 +647,7 @@ mod tests {
             HirNodeId::new(0),
             Span::new(0, 1),
             HirType::I32,
-            HirExprKind::Field(axle_hir::HirFieldExpr {
+            HirExprKind::Field(axle_hir::expr::HirFieldExpr {
                 receiver: Box::new(recv),
                 index: 0,
                 origin: TypeId::new(1),
@@ -663,7 +663,7 @@ mod tests {
             HirNodeId::new(0),
             Span::new(0, 1),
             HirType::I32,
-            HirExprKind::Index(axle_hir::HirIndexExpr {
+            HirExprKind::Index(axle_hir::expr::HirIndexExpr {
                 receiver: Box::new(recv),
                 idx: Box::new(idx),
                 idx_signedness: IndexSignedness::default(),
@@ -750,7 +750,7 @@ mod tests {
             HirNodeId::new(0),
             Span::new(0, 1),
             HirType::Unit,
-            HirExprKind::Assign(axle_hir::HirAssignExpr {
+            HirExprKind::Assign(axle_hir::expr::HirAssignExpr {
                 target: HirLValue::Local(LocalId::new(id)),
                 value: Box::new(value),
             }),
@@ -795,7 +795,7 @@ mod tests {
             HirNodeId::new(0),
             Span::new(0, 1),
             HirType::Unit,
-            HirExprKind::Assign(axle_hir::HirAssignExpr {
+            HirExprKind::Assign(axle_hir::expr::HirAssignExpr {
                 target: HirLValue::Deref(Box::new(local(3))),
                 value: Box::new(local(2)),
             }),

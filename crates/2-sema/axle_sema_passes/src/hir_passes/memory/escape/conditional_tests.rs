@@ -3,9 +3,8 @@
 //! binding that holds it.
 
 use axle_common::Mutability;
-use axle_hir::{
-    HirBlock, HirConditional, HirExpr, HirExprKind, HirStmt, HirStmtKind, HirVariableDecl,
-};
+use axle_hir::expr::{HirConditional, HirExpr, HirExprKind};
+use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirVariableDecl};
 use axle_hir_core::ids::{HirNodeId, LocalId, TypeId};
 use axle_hir_core::ty::HirType;
 

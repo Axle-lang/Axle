@@ -16,8 +16,10 @@
 
 use std::collections::HashMap;
 
+use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
+use axle_hir::program::{HirProgram, HirTypeDef};
+use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
-use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind, HirTypeDef};
 use axle_hir_core::ids::{FunctionId, TypeId};
 use axle_hir_core::verdict::ArrayElementCleanup;
 

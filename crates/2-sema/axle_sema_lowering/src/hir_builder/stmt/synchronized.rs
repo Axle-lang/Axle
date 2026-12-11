@@ -2,10 +2,11 @@
 //! independently. The lock is a required expression, so the HIR node always
 //! carries one and codegen needs no missing-lock branch.
 
+use axle_ast::expression::Expression as AstExpression;
 use axle_ast::statement::Block as AstBlock;
-use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
-use axle_hir::{HirExpr, HirStmt, HirStmtKind, HirSynchronizedStmt};
+use axle_hir::expr::HirExpr;
+use axle_hir::stmt::{HirStmt, HirStmtKind, HirSynchronizedStmt};
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::MonitorExclusion;
 
@@ -119,6 +120,9 @@ mod tests {
         let HirStmtKind::Synchronized(HirSynchronizedStmt { lock, .. }) = s.kind else {
             panic!("a `synchronized` lowering produces HirStmtKind::Synchronized");
         };
-        assert!(matches!(lock.kind, axle_hir::HirExprKind::IntLiteral(1)));
+        assert!(matches!(
+            lock.kind,
+            axle_hir::expr::HirExprKind::IntLiteral(1)
+        ));
     }
 }

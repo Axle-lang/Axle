@@ -1,5 +1,5 @@
 //! How each launch keeps its arguments alive — the per-argument
-//! [`axle_hir::ArgHandover`] every `Spawn` node carries.
+//! [`axle_hir::expr::ArgHandover`] every `Spawn` node carries.
 //!
 //! A task outlives the statement that launched it, and may outlive the frame.
 //! The rule stated here for each argument: the task owns or co-owns it for its

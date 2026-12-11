@@ -45,8 +45,8 @@
 
 use std::collections::HashSet;
 
+use axle_hir::program::HirProgram;
 use axle_hir::visitor::HirVisit;
-use axle_hir::HirProgram;
 use axle_hir_core::verdict::{ParamAbiAttrs, ParamPassing};
 
 use axle_sema_facts::ownership::param::capture::captured_params;
@@ -110,10 +110,11 @@ pub(crate) fn run(program: &mut HirProgram) {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{
-        HirAssignExpr, HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirFieldExpr,
-        HirIncDecExpr, HirLValue, HirStmt, HirStmtKind,
+    use axle_hir::expr::{
+        HirAssignExpr, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirFieldExpr,
+        HirIncDecExpr, HirLValue,
     };
+    use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
     use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, ParamId, TypeId};
     use axle_hir_core::ops::{ArithOp, IncDecOp};
     use axle_hir_core::ty::HirType;
@@ -207,7 +208,7 @@ mod tests {
     /// parameter, standing in for an (untypeable) pointer
     /// arithmetic write base.
     fn arith(lhs: HirExpr, rhs: HirExpr) -> HirExpr {
-        ex(HirExprKind::ArithBinary(axle_hir::HirArithBinary {
+        ex(HirExprKind::ArithBinary(axle_hir::expr::HirArithBinary {
             div: Default::default(),
             op: ArithOp::Add,
             lhs: Box::new(lhs),
@@ -472,7 +473,7 @@ mod tests {
 
     // ── end-to-end stamping through the real analyses pipeline ───────────
 
-    fn func_named<'a>(p: &'a HirProgram, name: &str) -> &'a axle_hir::HirFunction {
+    fn func_named<'a>(p: &'a HirProgram, name: &str) -> &'a axle_hir::program::HirFunction {
         p.functions
             .iter()
             .find(|f| f.name == name || f.name.ends_with(name))

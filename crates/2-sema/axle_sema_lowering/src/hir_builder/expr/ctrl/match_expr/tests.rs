@@ -1,8 +1,9 @@
 //! Unit tests of the `match_expr` module.
 
+use axle_ast::expression::{Expression, ExpressionKind};
 use axle_ast::pattern::Pattern as AstPattern;
-use axle_ast::{Expression, ExpressionKind, NodeId};
-use axle_hir::{HirConstValue, HirGlobal, HirTypeDef};
+use axle_ast::NodeId;
+use axle_hir::program::{HirConstValue, HirGlobal, HirTypeDef};
 use axle_hir_core::ids::{GlobalId, HirNodeId, LocalId, TypeId};
 
 use super::exhaustive::pattern_is_irrefutable;
@@ -348,8 +349,8 @@ fn test_match_arm_type_mismatch_errors() {
 /// not fall back to the generic "not exhaustive" wording.
 #[test]
 fn test_match_enum_missing_variant_named() {
-    use axle_ast::Mutability;
-    use axle_hir::HirEnumVariant;
+    use axle_ast::declaration::Mutability;
+    use axle_hir::program::HirEnumVariant;
 
     use crate::hir_builder::scope::{Symbol, SymbolKind};
 
@@ -411,8 +412,8 @@ fn test_match_enum_missing_variant_named() {
 /// typed `Color | null`, returning the arm-building context. The
 /// scrutinee is a local `c : Color?` referenced by name.
 fn nullable_enum_scrutinee(ctx: &mut LowerCtx) -> Expression {
-    use axle_ast::Mutability;
-    use axle_hir::HirEnumVariant;
+    use axle_ast::declaration::Mutability;
+    use axle_hir::program::HirEnumVariant;
 
     use crate::hir_builder::scope::{Symbol, SymbolKind};
 

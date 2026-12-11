@@ -27,8 +27,9 @@
 //! default. Missing a weak use here would free a block out from under a live
 //! `Weak` (use-after-free), so every rule errs toward `false`.
 
+use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::program::{HirProgram, HirTypeDef};
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
-use axle_hir::{HirExpr, HirExprKind, HirProgram, HirTypeDef};
 
 /// Set [`HirProgram::program_weak_free`] — `true` iff no `Weak<T>` can exist.
 pub(crate) fn run(program: &mut HirProgram) {
@@ -93,7 +94,9 @@ impl HirVisit for WeakScanner {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{HirBlock, HirExpr, HirField, HirFunction, HirStmt, HirStmtKind};
+    use axle_hir::expr::HirExpr;
+    use axle_hir::program::{HirField, HirFunction};
+    use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
     use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, TypeId};
     use axle_hir_core::naming::Visibility;
     use axle_hir_core::ty::HirType;

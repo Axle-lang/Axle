@@ -6,7 +6,8 @@
 //! has to travel in the metadata. Counting the release the pass emitted is the
 //! observation: the leak is silent at run time.
 
-use axle_hir::{HirProgram, HirStmtKind};
+use axle_hir::program::HirProgram;
+use axle_hir::stmt::HirStmtKind;
 
 use super::{analyze_code, count_stmts};
 

@@ -25,7 +25,8 @@ mod foreign_tests;
 #[cfg(test)]
 mod tests;
 
-use axle_ast::{Block, Statement, StatementKind, VectorizeHint};
+use axle_ast::statement::{Block, Statement, StatementKind};
+use axle_ast::VectorizeHint;
 
 use axle_lexer::Token;
 

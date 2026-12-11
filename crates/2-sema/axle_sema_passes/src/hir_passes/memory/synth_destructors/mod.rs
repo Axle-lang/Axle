@@ -4,7 +4,7 @@
 //! Without it a class like the pure-Axle `HashMap` (three `new T[n]` field
 //! buffers) leaks them on destruction: `hir_passes::memory::drop_insertion` releases only
 //! *local* bindings, never a class's own fields, and the destructor registry
-//! ([`axle_hir::TypeIndices`]) is otherwise populated solely from explicit
+//! ([`axle_hir::query::indices::TypeIndices`]) is otherwise populated solely from explicit
 //! `destructor` blocks.
 //!
 //! Pipeline role: AST→HIR is complete and the naming table is frozen. Appending a
@@ -35,7 +35,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use axle_hir::{HirFunction, HirParameter, HirProgram, HirTypeDef};
+use axle_hir::program::{HirFunction, HirParameter, HirProgram, HirTypeDef};
 use axle_hir_core::ids::{CrateId, ParamId, TypeId};
 use axle_hir_core::naming;
 use axle_hir_core::ty::HirType;

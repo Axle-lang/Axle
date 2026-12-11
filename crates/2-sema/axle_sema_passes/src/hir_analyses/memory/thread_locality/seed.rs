@@ -18,8 +18,9 @@
 
 use std::collections::{HashMap, HashSet};
 
+use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
+use axle_hir::program::{HirProgram, HirTypeDef};
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
-use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirProgram, HirTypeDef};
 use axle_hir_core::ids::{FunctionId, TypeId};
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::SpawnRuntime;
@@ -366,7 +367,7 @@ mod tests {
     use std::collections::HashSet;
 
     use axle_diagnostics::Span;
-    use axle_hir::{HirField, HirProgram, HirTypeDef};
+    use axle_hir::program::{HirField, HirProgram, HirTypeDef};
     use axle_hir_core::naming::Visibility;
     use axle_hir_core::ty::HirType;
 

@@ -66,11 +66,10 @@
 //! generic function, a trait method and a free function, some because they
 //! travel and the rest because a refusal costs one copy.
 
+use axle_hir::expr::{HirExprKind, HirNewArray, HirReallocSource};
+use axle_hir::program::{HirFunction, HirProgram, HirTypeDef};
+use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_block_mut, HirVisitMut};
-use axle_hir::{
-    HirBlock, HirExprKind, HirFunction, HirNewArray, HirProgram, HirReallocSource, HirStmt,
-    HirStmtKind, HirTypeDef,
-};
 
 use crate::hir_passes::idioms::realloc_idiom::recognise::{find, Plan};
 

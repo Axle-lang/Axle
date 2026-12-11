@@ -25,7 +25,7 @@ impl Compiler {
     /// built module's reachability can only remove some. A `false` is final,
     /// which lets the whole-program module be timed under its real row from
     /// the start.
-    pub(super) fn may_split(&self, hir: &axle_hir::HirProgram) -> bool {
+    pub(super) fn may_split(&self, hir: &axle_hir::program::HirProgram) -> bool {
         let all = EmittedSet::whole_program(hir);
         self.requested_unit_count(hir, &all) > 1
     }
@@ -35,7 +35,7 @@ impl Compiler {
     /// the machine's parallelism call for.
     pub(super) fn requested_unit_count(
         &self,
-        hir: &axle_hir::HirProgram,
+        hir: &axle_hir::program::HirProgram,
         emitted: &EmittedSet,
     ) -> usize {
         match self.codegen_units {
@@ -52,7 +52,7 @@ impl Compiler {
     /// probe below, which is always right and costs one whole-program module.
     pub(super) fn units_from_stamped_reach(
         &self,
-        hir: &axle_hir::HirProgram,
+        hir: &axle_hir::program::HirProgram,
     ) -> Option<Vec<UnitPlan>> {
         if self.codegen_units == Some(1) {
             return None;
@@ -73,7 +73,7 @@ impl Compiler {
     /// ([`axle_codegen_lowering::units::unit_count_for`]), cross-compile included.
     pub(super) fn unit_plans(
         &self,
-        hir: &axle_hir::HirProgram,
+        hir: &axle_hir::program::HirProgram,
         probe: &Module<'_>,
     ) -> Vec<UnitPlan> {
         // The pin is answered without reading the probe.

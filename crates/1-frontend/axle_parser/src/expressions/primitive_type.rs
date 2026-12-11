@@ -2,7 +2,8 @@
 //! constructor `T[count]` / `T[count](value)`, and the head of a member path
 //! (`i8.from(x)`, `u8.MAX`), whose call or access the postfix loop builds.
 
-use axle_ast::{Expression, ExpressionKind, PrimitiveTypeName, Span};
+use axle_ast::expression::{Expression, ExpressionKind, PrimitiveTypeName};
+use axle_ast::Span;
 use axle_lexer::Token;
 
 use crate::error::ParseError;

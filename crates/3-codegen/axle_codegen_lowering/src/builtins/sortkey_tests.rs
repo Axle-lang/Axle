@@ -2,7 +2,9 @@
 
 use axle_common::abi::fn_name;
 use axle_diagnostics::Span;
-use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind};
+use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
+use axle_hir::program::HirProgram;
+use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir_core::ids::{BuiltinId, HirNodeId, StringId};
 use axle_hir_core::tables::builtins;
 use axle_hir_core::ty::HirType;
@@ -29,7 +31,7 @@ fn builtin_call(name: &str, ret: HirType, args: Vec<HirExpr>) -> HirExpr {
         HirNodeId::new(0),
         sp(),
         ret,
-        HirExprKind::Call(axle_hir::HirCallExpr {
+        HirExprKind::Call(axle_hir::expr::HirCallExpr {
             target: HirCallTarget::Builtin(BuiltinId::new(builtin_id(name))),
             args,
             callee_span: sp(),
@@ -250,7 +252,7 @@ fn test_sort_key_wrong_arity_errors() {
         HirNodeId::new(0),
         sp(),
         HirType::I64,
-        HirExprKind::Call(axle_hir::HirCallExpr {
+        HirExprKind::Call(axle_hir::expr::HirCallExpr {
             target: HirCallTarget::Builtin(BuiltinId::new(builtin_id(fn_name::SORT_KEY))),
             args: vec![],
             callee_span: sp(),

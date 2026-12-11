@@ -6,7 +6,8 @@
 
 use std::collections::HashSet;
 
-use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirProgram};
+use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
+use axle_hir::program::HirProgram;
 use axle_hir_core::ids::TypeId;
 use axle_hir_core::tables::builtins;
 use axle_hir_core::ty::HirType;

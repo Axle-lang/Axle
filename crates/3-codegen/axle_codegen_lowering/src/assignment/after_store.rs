@@ -12,7 +12,7 @@
 //! half ([`attach_field_tbaa_load`]) is separate because it belongs to the load
 //! of a read-modify-write, not to its store.
 
-use axle_hir::HirLValue;
+use axle_hir::expr::HirLValue;
 
 use axle_codegen_llvm_kernel::ir::{Addr, Instruction, Value};
 

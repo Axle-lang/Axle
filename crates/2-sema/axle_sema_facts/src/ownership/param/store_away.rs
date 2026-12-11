@@ -38,8 +38,10 @@
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 
+use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
+use axle_hir::program::{HirFunction, HirProgram};
+use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
-use axle_hir::{HirExpr, HirExprKind, HirFunction, HirLValue, HirProgram, HirStmt, HirStmtKind};
 use axle_hir_core::ids::{FunctionId, LocalId, ParamId, TypeId};
 use axle_hir_core::ty::HirType;
 
@@ -250,7 +252,7 @@ impl<'a> Scan<'a> {
     }
 
     /// Start each parameter at what the build that compiled the body derived
-    /// ([`HirParameter::body_keep`](axle_hir::HirParameter::body_keep)). A
+    /// ([`HirParameter::body_keep`](axle_hir::program::HirParameter::body_keep)). A
     /// declaration with no body here has nothing else to be read from, and a
     /// row left at `Nothing` is the claim "the callee does not keep this".
     fn with_imported_keeps(mut self, f: &HirFunction) -> Self {
@@ -451,7 +453,7 @@ mod tests {
         HirProgram::default()
     }
     use axle_diagnostics::Span;
-    use axle_hir::HirParameter;
+    use axle_hir::program::HirParameter;
     use axle_hir_core::ids::{HirNodeId, LocalId, ParamId, TypeId};
     use axle_hir_core::ty::{ArraySize, HirType};
     use axle_hir_core::verdict::{AccessBytes, BodyKeep};

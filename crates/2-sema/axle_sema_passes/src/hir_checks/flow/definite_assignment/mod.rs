@@ -30,7 +30,8 @@ use std::collections::{HashMap, HashSet};
 use axle_diagnostics::Span;
 use axle_hir_core::ids::LocalId;
 
-use axle_hir::{HirFunction, HirLValue};
+use axle_hir::expr::HirLValue;
+use axle_hir::program::HirFunction;
 
 use axle_sema_kernel::dataflow::must_assigned::MustAssigned;
 
@@ -106,10 +107,9 @@ impl AssignmentFacts for UninitializedReads<'_> {
 mod tests {
     use axle_common::Mutability;
     use axle_diagnostics::Span;
-    use axle_hir::{
-        HirAssignExpr, HirBlock, HirElse, HirExpr, HirExprKind, HirFunction, HirIfStmt, HirLValue,
-        HirLocal, HirStmt, HirStmtKind, HirVariableDecl,
-    };
+    use axle_hir::expr::{HirAssignExpr, HirExpr, HirExprKind, HirLValue};
+    use axle_hir::program::{HirFunction, HirLocal};
+    use axle_hir::stmt::{HirBlock, HirElse, HirIfStmt, HirStmt, HirStmtKind, HirVariableDecl};
     use axle_hir_core::ids::{FunctionId, HirNodeId};
     use axle_hir_core::ty::HirType;
     use axle_hir_core::verdict::HirFunctionKind;

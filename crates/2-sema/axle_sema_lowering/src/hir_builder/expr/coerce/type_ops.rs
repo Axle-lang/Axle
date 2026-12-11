@@ -13,10 +13,10 @@
 //! distinct node shape, and the lowered `HirTypeCheck` carries no
 //! negation flag.
 
+use axle_ast::expression::Expression as AstExpression;
 use axle_ast::types::AxleType;
-use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
-use axle_hir::{HirCastExpr, HirExpr, HirExprKind, HirTypeCheck};
+use axle_hir::expr::{HirCastExpr, HirExpr, HirExprKind, HirTypeCheck};
 use axle_hir_core::ops::CastKind;
 use axle_hir_core::ty::{HirType, ScalarSignedness};
 use axle_interval::Interval;
@@ -225,7 +225,7 @@ fn report_provable_truncation(ctx: &mut LowerCtx, source: &HirExpr, to: &HirType
 /// `floorToInt(...)`, the method name in `x.m(...)` — for a pointed
 /// void-operand cast diagnostic. `None` for any non-call operand.
 fn callee_name(inner: &AstExpression) -> Option<&str> {
-    use axle_ast::ExpressionKind;
+    use axle_ast::expression::ExpressionKind;
     match &inner.kind {
         ExpressionKind::FunctionCall { callee, .. } => match &callee.kind {
             ExpressionKind::Identifier(name) => Some(name),

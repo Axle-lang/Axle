@@ -24,11 +24,12 @@ use std::mem;
 
 use axle_common::abi::ASYNC_STATE_DONE;
 use axle_diagnostics::Span;
-use axle_hir::{
-    HirAssignExpr, HirAwait, HirBlock, HirElse, HirExpr, HirExprKind, HirIfStmt, HirLValue,
-    HirProgram, HirStmt, HirStmtKind, HirUnaryExpr, HirWhileStmt, NodeBuilder, NodeIdAllocator,
-    UnwindEdge,
+use axle_hir::build::NodeBuilder;
+use axle_hir::expr::{
+    HirAssignExpr, HirAwait, HirExpr, HirExprKind, HirLValue, HirUnaryExpr, UnwindEdge,
 };
+use axle_hir::program::{HirProgram, NodeIdAllocator};
+use axle_hir::stmt::{HirBlock, HirElse, HirIfStmt, HirStmt, HirStmtKind, HirWhileStmt};
 use axle_hir_core::ops::UnaryOp;
 use axle_hir_core::ty::HirType;
 
@@ -391,9 +392,9 @@ impl<'a> Segmenter<'a> {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::{
-        HirAssignExpr, HirAwait, HirCallExpr, HirCallTarget, HirElse, HirFunction, HirTypeDef,
-    };
+    use axle_hir::expr::{HirAssignExpr, HirAwait, HirCallExpr, HirCallTarget};
+    use axle_hir::program::{HirFunction, HirTypeDef};
+    use axle_hir::stmt::HirElse;
     use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId};
     use axle_hir_core::naming::ASYNC_STATE_FIELD_INDEX;
 

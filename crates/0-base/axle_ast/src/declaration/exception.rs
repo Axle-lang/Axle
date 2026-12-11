@@ -34,7 +34,7 @@ pub struct ExceptionDecl {
     /// `TypeParam`.
     pub generic_params: Vec<GenericParam>,
     /// Annotations written above the declaration. Also present on the
-    /// enclosing [`crate::Declaration`]; kept here so a consumer holding only
+    /// enclosing [`crate::declaration::Declaration`]; kept here so a consumer holding only
     /// this node reads them the same way, as a class and a struct do.
     pub annotations: Vec<Annotation>,
 }

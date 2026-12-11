@@ -30,11 +30,12 @@
 
 use axle_common::abi::fn_name;
 use axle_common::IntKind;
-use axle_hir::visitor::{walk_hir_block_mut, HirVisitMut};
-use axle_hir::{
-    HirAssignExpr, HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirIfStmt,
-    HirLValue, HirProgram, HirStmt, HirStmtKind, HirVariableDecl, NodeIdAllocator, OperatorRef,
+use axle_hir::expr::{
+    HirAssignExpr, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirLValue, OperatorRef,
 };
+use axle_hir::program::{HirProgram, NodeIdAllocator};
+use axle_hir::stmt::{HirBlock, HirIfStmt, HirStmt, HirStmtKind, HirVariableDecl};
+use axle_hir::visitor::{walk_hir_block_mut, HirVisitMut};
 use axle_hir_core::ids::{BuiltinId, LocalId};
 use axle_hir_core::ops::{ArithOp, CmpOp, UnaryOp};
 use axle_hir_core::tables::builtins;
@@ -302,8 +303,8 @@ fn rewrite(
 
 #[cfg(test)]
 mod tests {
+    use axle_hir::program::HirFunction;
     use axle_hir::visitor::{walk_hir_expr, HirVisit};
-    use axle_hir::HirFunction;
 
     use super::*;
     use crate::tests::{analyze_code, analyze_code_without_transforms, count_stmts, user_fn};

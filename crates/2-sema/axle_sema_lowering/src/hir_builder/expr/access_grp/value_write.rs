@@ -16,9 +16,9 @@
 //!
 //! Entry: the written place, as lowered. Exit: at most one refusal, as data.
 
-use axle_ast::Mutability;
+use axle_ast::declaration::Mutability;
 use axle_diagnostics::Span;
-use axle_hir::HirExpr;
+use axle_hir::expr::HirExpr;
 
 use crate::error::msg::ownership::copy_label;
 use crate::error::SemanticError;

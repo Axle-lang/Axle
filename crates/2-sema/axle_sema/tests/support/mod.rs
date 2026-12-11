@@ -12,8 +12,8 @@
 use std::path::{Path, PathBuf};
 use std::{fs, mem};
 
-use axle_ast::Program;
-use axle_hir::HirProgram;
+use axle_ast::program::Program;
+use axle_hir::program::HirProgram;
 use axle_hir_exports::StdlibMetadata;
 
 use axle_sema::{analyze_with_opts, AnalyzeOptions};

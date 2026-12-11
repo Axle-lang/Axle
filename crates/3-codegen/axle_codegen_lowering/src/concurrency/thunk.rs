@@ -440,7 +440,8 @@ mod tests {
     use axle_hir_core::ids::{FunctionId, HirNodeId, TypeId};
     use axle_hir_core::ty::{ArraySize, HirType};
 
-    use axle_hir::{HirExpr, HirExprKind, HirProgram};
+    use axle_hir::expr::{HirExpr, HirExprKind};
+    use axle_hir::program::HirProgram;
     use axle_hir_exports::StdlibMetadata;
 
     use axle_codegen_llvm_kernel::calls::FnParams;

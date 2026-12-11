@@ -4,8 +4,9 @@
 
 use axle_common::IntKind;
 use axle_diagnostics::Span;
+use axle_hir::expr::{HirArithBinary, HirExpr, HirExprKind};
+use axle_hir::program::NodeIdAllocator;
 use axle_hir::visitor::HirVisitMut;
-use axle_hir::{HirArithBinary, HirExpr, HirExprKind, NodeIdAllocator};
 use axle_hir_core::ids::{HirNodeId, LocalId};
 use axle_hir_core::ops::{ArithOp, BitOp, CmpOp};
 use axle_hir_core::stamp::{PassId, Reason, Stamped};

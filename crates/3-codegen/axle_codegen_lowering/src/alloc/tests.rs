@@ -11,10 +11,9 @@
 
 use axle_common::abi::symbol;
 use axle_diagnostics::Span;
-use axle_hir::{
-    HirAllocation, HirBlock, HirExpr, HirExprKind, HirField, HirFunction, HirProgram, HirStmt,
-    HirStmtKind, HirTypeDef,
-};
+use axle_hir::expr::{HirAllocation, HirExpr, HirExprKind};
+use axle_hir::program::{HirField, HirFunction, HirProgram, HirTypeDef};
+use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir_core::ids::{HirNodeId, ParamId};
 use axle_hir_core::naming::Visibility;
 use axle_hir_core::ty::HirType;
@@ -65,7 +64,7 @@ fn compile_refcount_roundtrip_ir() -> String {
     );
     let f = HirFunction {
         name: "touch".into(),
-        params: vec![axle_hir::HirParameter {
+        params: vec![axle_hir::program::HirParameter {
             id: ParamId::new(0),
             name: "c".into(),
             ty: shared_ty.clone(),

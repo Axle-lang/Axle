@@ -4,7 +4,7 @@
 //! is a fresh `new Child(…)`. Exit: the child is constructed in the
 //! sub-object's storage and the sub-object's address is the expression's value.
 
-use axle_hir::{HirExpr, HirExprKind};
+use axle_hir::expr::{HirExpr, HirExprKind};
 
 use axle_codegen_llvm_kernel::ir::Value;
 

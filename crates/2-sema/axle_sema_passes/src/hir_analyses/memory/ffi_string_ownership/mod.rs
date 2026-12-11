@@ -1,5 +1,5 @@
 //! Per-function "owned FFI string" analysis — stamps
-//! [`axle_hir::HirLocal::owns_ffi_string`] on locals that receive a
+//! [`axle_hir::program::HirLocal::owns_ffi_string`] on locals that receive a
 //! malloc-backed `AxleString` from a `#[axle_native]` shim, so codegen emits the
 //! `axle_string_free` of the libc buffer at function exit instead of leaking
 //! every native `String`-returning result.
@@ -58,11 +58,12 @@ pub(crate) use run::compute;
 mod tests {
     use axle_common::{Mutability, OwnershipKind};
     use axle_diagnostics::Span;
-    use axle_hir::{
-        HirAssignExpr, HirAwait, HirBlock, HirCallExpr, HirCallTarget, HirConditional, HirExpr,
-        HirExprKind, HirFunction, HirLValue, HirLocal, HirNullCoalesce, HirParameter, HirProgram,
-        HirStmt, HirStmtKind, HirTypeDef, HirVariableDecl,
+    use axle_hir::expr::{
+        HirAssignExpr, HirAwait, HirCallExpr, HirCallTarget, HirConditional, HirExpr, HirExprKind,
+        HirLValue, HirNullCoalesce,
     };
+    use axle_hir::program::{HirFunction, HirLocal, HirParameter, HirProgram, HirTypeDef};
+    use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirVariableDecl};
     use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, MethodId, ParamId, StringId, TypeId};
     use axle_hir_core::ty::HirType;
     use axle_hir_core::verdict::AccessBytes;

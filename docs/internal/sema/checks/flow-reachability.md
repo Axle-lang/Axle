@@ -37,7 +37,7 @@ of the blocking-check table; their codes are documented on their own pages. See
 
 ## `flow/reachable_return.rs` — E0009 (missing return)
 
-Walks the CFG. For each non-void function, checks all paths reach a `return`, a `throw`, a call that never returns (`exit`, `panicMsg`: the `CallReturn` stamp on the call), or a divergent `while (true)` with no `break` (the terminator set in `HirBlock::terminates` in `axle_hir::control_flow`). A nested loop keeps the `break` of its body, but not one written in its test or update: that one leaves the `while (true)`, which then does not diverge. A statement that leaves the block by itself (`return`, `throw`, or an expression statement that diverges) ends the block wherever it sits, so `{ exit(1); log(); }` terminates exactly as `{ return; log(); }` does. An expression statement terminates when `HirExpr::diverges` says so: a call stamped never-returning, or a statement-position `match` or block whose every arm exits; a block's tail expression that diverges counts the same way. If a path falls off the end without one, E0009.
+Walks the CFG. For each non-void function, checks all paths reach a `return`, a `throw`, a call that never returns (`exit`, `panicMsg`: the `CallReturn` stamp on the call), or a divergent `while (true)` with no `break` (the terminator set in `HirBlock::terminates` in `axle_hir::query::control_flow`). A nested loop keeps the `break` of its body, but not one written in its test or update: that one leaves the `while (true)`, which then does not diverge. A statement that leaves the block by itself (`return`, `throw`, or an expression statement that diverges) ends the block wherever it sits, so `{ exit(1); log(); }` terminates exactly as `{ return; log(); }` does. An expression statement terminates when `HirExpr::diverges` says so: a call stamped never-returning, or a statement-position `match` or block whose every arm exits; a block's tail expression that diverges counts the same way. If a path falls off the end without one, E0009.
 
 ```axle
 fn classify(x : i32) : string {
@@ -97,7 +97,7 @@ it fires only on a read uninitialised on every path, never on one *some*
 path initialised. At a branch join it keeps the **intersection** of the
 surviving arms (`join` over the `run_branch` post-states, each forked from
 the pre-branch `assigned` set); an arm that leaves the join drops out of it.
-"Leaves" is the `HirBlock::leaves_join` (`axle_hir::control_flow`) predicate — an arm
+"Leaves" is the `HirBlock::leaves_join` (`axle_hir::query::control_flow`) predicate — an arm
 that exits via `return` / `throw` / a call that never returns **or** a terminal
 `break` / `continue` to an enclosing loop — so a `break`/`continue` arm never spuriously drops a local the
 surviving arm did assign.

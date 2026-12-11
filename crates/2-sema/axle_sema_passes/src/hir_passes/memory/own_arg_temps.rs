@@ -13,11 +13,10 @@ mod operands;
 use std::mem;
 
 use axle_common::lang::Mutability;
+use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
+use axle_hir::program::{HirProgram, NodeIdAllocator};
+use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirVariableDecl};
 use axle_hir::visitor::{walk_block_rewrite, walk_stmt_rewrite, HirStmtRewrite};
-use axle_hir::{
-    HirBlock, HirCallTarget, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind,
-    HirVariableDecl, NodeIdAllocator,
-};
 use axle_hir_core::ids::LocalId;
 use axle_hir_core::naming;
 use axle_hir_core::ty::HirType;
@@ -322,7 +321,7 @@ fn is_inert(e: &HirExpr) -> bool {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{HirCallExpr, HirCallTarget, HirFieldExpr, HirLValue};
+    use axle_hir::expr::{HirCallExpr, HirCallTarget, HirFieldExpr, HirLValue};
     use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, ParamId, TypeId};
     use axle_hir_core::ops::CastKind;
     use axle_hir_core::ty::ArraySize;
@@ -438,7 +437,7 @@ mod tests {
     fn test_is_inert_refuses_a_call_and_an_index() {
         assert!(!is_inert(&a_call(Vec::new(), HirType::I64)));
         let indexed = node(
-            HirExprKind::Index(axle_hir::HirIndexExpr {
+            HirExprKind::Index(axle_hir::expr::HirIndexExpr {
                 receiver: Box::new(node(HirExprKind::Local(LocalId::new(0)), owned_ty())),
                 idx: Box::new(node(HirExprKind::IntLiteral(0), HirType::I64)),
                 idx_signedness: Default::default(),
@@ -459,7 +458,7 @@ mod tests {
         let nullable = HirType::Nullable(Box::new(object.clone()));
         let named = node(HirExprKind::Local(LocalId::new(0)), nullable);
         let unwrapped = node(
-            HirExprKind::Cast(axle_hir::HirCastExpr {
+            HirExprKind::Cast(axle_hir::expr::HirCastExpr {
                 expr: Box::new(named),
                 to: object.clone(),
                 kind: CastKind::NullableUnwrap,
@@ -478,7 +477,7 @@ mod tests {
         let object = HirType::HeapOwned(Box::new(HirType::User(TypeId::new(1))));
         let nullable = HirType::Nullable(Box::new(object.clone()));
         let widened = node(
-            HirExprKind::Cast(axle_hir::HirCastExpr {
+            HirExprKind::Cast(axle_hir::expr::HirCastExpr {
                 expr: Box::new(a_call(Vec::new(), object)),
                 to: nullable.clone(),
                 kind: CastKind::NullableWrap,
@@ -514,7 +513,7 @@ mod tests {
     /// `handle as Store`: the payload view a method on a `Shared<Store>` takes.
     fn payload_of(handle: HirExpr) -> HirExpr {
         node(
-            HirExprKind::Cast(axle_hir::HirCastExpr {
+            HirExprKind::Cast(axle_hir::expr::HirCastExpr {
                 expr: Box::new(handle),
                 to: HirType::User(TypeId::new(1)),
                 kind: CastKind::SharedPayload,
@@ -635,7 +634,7 @@ mod tests {
 
     fn assign_to(target: HirLValue, value: HirExpr) -> HirExpr {
         node(
-            HirExprKind::Assign(axle_hir::HirAssignExpr {
+            HirExprKind::Assign(axle_hir::expr::HirAssignExpr {
                 target,
                 value: Box::new(value),
             }),
@@ -688,7 +687,7 @@ mod tests {
 
     fn compound_into(target: HirLValue, value: HirExpr) -> HirExpr {
         node(
-            HirExprKind::Compound(axle_hir::HirCompoundExpr {
+            HirExprKind::Compound(axle_hir::expr::HirCompoundExpr {
                 exactness: Default::default(),
                 op: axle_hir_core::ops::CompoundOp::Arith(axle_hir_core::ops::ArithOp::Add),
                 target,
@@ -807,7 +806,7 @@ fn main() : i32 { return chain() - 3; }
 
     fn indexed_handle() -> HirExpr {
         node(
-            HirExprKind::Index(axle_hir::HirIndexExpr {
+            HirExprKind::Index(axle_hir::expr::HirIndexExpr {
                 receiver: Box::new(node(HirExprKind::Local(LocalId::new(0)), owned_ty())),
                 idx: Box::new(node(HirExprKind::Local(LocalId::new(1)), HirType::I64)),
                 idx_signedness: Default::default(),
@@ -836,7 +835,7 @@ fn main() : i32 { return chain() - 3; }
 
     fn cast_to_i64(kind: CastKind, operand: HirExpr) -> HirExpr {
         node(
-            HirExprKind::Cast(axle_hir::HirCastExpr {
+            HirExprKind::Cast(axle_hir::expr::HirCastExpr {
                 expr: Box::new(operand),
                 to: HirType::I64,
                 kind,

@@ -37,7 +37,8 @@
 //! on the way out and may read below the floor).
 
 use axle_hir::program::base_chain_walk;
-use axle_hir::{HirBlock, HirCatchClause, HirTypeDef};
+use axle_hir::program::HirTypeDef;
+use axle_hir::stmt::{HirBlock, HirCatchClause};
 use axle_hir_core::ids::TypeId;
 use axle_hir_core::ty::HirType;
 
@@ -254,7 +255,7 @@ mod tests {
     /// An exception class whose only field this module reads is its `base`.
     fn exception(base: Option<TypeId>) -> HirTypeDef {
         let mut def = HirTypeDef::reserved(
-            axle_hir::DeclaredKind::Exception,
+            axle_hir::program::DeclaredKind::Exception,
             "E",
             axle_diagnostics::Span::dummy(),
         );
@@ -470,7 +471,7 @@ mod tests {
             exception_types: types.to_vec(),
             variable: axle_hir_core::ids::LocalId::new(0),
             variable_name: "e".to_string(),
-            body: axle_hir::HirBlock::new(Vec::new(), axle_diagnostics::Span::dummy()),
+            body: axle_hir::stmt::HirBlock::new(Vec::new(), axle_diagnostics::Span::dummy()),
             span: axle_diagnostics::Span::dummy(),
             frame_field: None,
             binding_owned: false,

@@ -25,10 +25,12 @@
 
 use std::collections::HashSet;
 
+use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::program::HirFunction;
 use axle_hir::query::return_sites::tail_is_a_return;
-use axle_hir::{
-    HirBlock, HirDoWhileStmt, HirElse, HirExpr, HirExprKind, HirForLoopStmt, HirForOfStmt,
-    HirForPattern, HirFunction, HirStmt, HirStmtKind, HirWhileStmt,
+use axle_hir::stmt::{
+    HirBlock, HirDoWhileStmt, HirElse, HirForLoopStmt, HirForOfStmt, HirForPattern, HirStmt,
+    HirStmtKind, HirWhileStmt,
 };
 use axle_hir_core::ids::LocalId;
 use axle_interval::Interval;
@@ -442,7 +444,8 @@ fn induction_seed(
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{HirCmpBinary, HirCompoundExpr, HirIfStmt, HirLValue, HirRangeBinary};
+    use axle_hir::expr::{HirCmpBinary, HirCompoundExpr, HirLValue, HirRangeBinary};
+    use axle_hir::stmt::HirIfStmt;
     use axle_hir_core::ids::HirNodeId;
     use axle_hir_core::ops::{ArithOp, CmpOp, CompoundOp};
     use axle_hir_core::ty::{HirType, ScalarSignedness};
@@ -677,7 +680,7 @@ mod tests {
             HirNodeId::new(0),
             Span::dummy(),
             HirType::I32,
-            HirExprKind::ArithBinary(axle_hir::HirArithBinary {
+            HirExprKind::ArithBinary(axle_hir::expr::HirArithBinary {
                 div: Default::default(),
                 op: ArithOp::Mul,
                 lhs: Box::new(remainder_local()),

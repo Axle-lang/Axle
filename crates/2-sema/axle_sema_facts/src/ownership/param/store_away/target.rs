@@ -5,7 +5,7 @@
 //! callee drops; anything else is the caller's storage. The tables it reads
 //! (`local_tys`, `param_tys`, `trivial_structs`) belong to [`Scan`].
 
-use axle_hir::{HirExpr, HirExprKind, HirLValue};
+use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
 use axle_hir_core::ty::HirType;
 
 use super::Scan;

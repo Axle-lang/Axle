@@ -15,7 +15,7 @@
 //! # Which slots count
 //!
 //! Only a slot the body neither writes nor takes the address of
-//! ([`axle_hir::HirBlock::binding_writes`]). The window survives a plain store,
+//! ([`axle_hir::stmt::HirBlock::binding_writes`]). The window survives a plain store,
 //! but an address is the one channel that skips the store check, and the write set
 //! cannot tell the two apart, so a reassigned slot is left out. A declaration with
 //! an inverted window (`lo > hi`) is a window the lowering refuses and states no
@@ -30,7 +30,8 @@
 use std::collections::HashMap;
 use std::hash::Hash;
 
-use axle_hir::{HirExpr, HirExprKind, HirFunction};
+use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::program::HirFunction;
 use axle_hir_core::ids::{LocalId, ParamId};
 use axle_hir_core::ty::HirType;
 use axle_interval::Interval;
@@ -136,9 +137,9 @@ fn premises<'ty, Id: Copy + Eq + Hash>(
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{
-        HirAssignExpr, HirBlock, HirLValue, HirLocal, HirParameter, HirStmt, HirStmtKind,
-    };
+    use axle_hir::expr::{HirAssignExpr, HirLValue};
+    use axle_hir::program::{HirLocal, HirParameter};
+    use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
     use axle_hir_core::ids::HirNodeId;
     use axle_hir_core::ty::BoundedWindow;
 

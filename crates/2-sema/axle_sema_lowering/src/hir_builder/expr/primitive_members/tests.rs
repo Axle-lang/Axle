@@ -1,6 +1,6 @@
 //! `T.from`, `T.clamp`, `T.exact`, `T.MIN`, `T.MAX` and `c.code`, lowered.
 
-use axle_hir::{HirCastExpr, HirExprKind};
+use axle_hir::expr::{HirCastExpr, HirExprKind};
 use axle_hir_core::ops::CastKind;
 use axle_hir_core::ty::HirType;
 
@@ -13,7 +13,7 @@ struct Casts {
 }
 
 impl axle_hir::visitor::HirVisit for Casts {
-    fn visit_expr(&mut self, e: &axle_hir::HirExpr) {
+    fn visit_expr(&mut self, e: &axle_hir::expr::HirExpr) {
         if let HirExprKind::Cast(c) = &e.kind {
             self.casts.push(c.clone());
         }
@@ -39,7 +39,7 @@ struct IntLiterals {
 }
 
 impl axle_hir::visitor::HirVisit for IntLiterals {
-    fn visit_expr(&mut self, e: &axle_hir::HirExpr) {
+    fn visit_expr(&mut self, e: &axle_hir::expr::HirExpr) {
         if let HirExprKind::IntLiteral(value) = &e.kind {
             self.values.push(*value);
         }

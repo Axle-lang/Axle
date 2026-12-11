@@ -25,7 +25,7 @@
 //! Entry invariant: the HIR is built. Exit invariant: none (pure classifier,
 //! no mutation, no diagnostics).
 
-use axle_hir::{ControlFlowRef, HirExpr, HirLValue};
+use axle_hir::expr::{ControlFlowRef, HirExpr, HirLValue};
 
 /// The kind of escape a **store** position represents — exactly the range of
 /// [`classify_escape`], which is the only thing that produces one. The store
@@ -105,7 +105,8 @@ pub fn for_each_value_out(expr: &HirExpr, mut f: impl FnMut(&HirExpr)) -> bool {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{HirBlock, HirConditional, HirExprKind};
+    use axle_hir::expr::{HirConditional, HirExprKind};
+    use axle_hir::stmt::HirBlock;
     use axle_hir_core::ids::{HirNodeId, LocalId};
     use axle_hir_core::ty::HirType;
 

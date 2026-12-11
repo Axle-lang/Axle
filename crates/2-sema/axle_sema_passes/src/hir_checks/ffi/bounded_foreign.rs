@@ -12,7 +12,7 @@
 //! other direction: the foreign body stores into nothing the compiler checks.
 
 use axle_hir::pretty::pretty_type;
-use axle_hir::HirProgram;
+use axle_hir::program::HirProgram;
 
 use crate::error::SemanticError;
 

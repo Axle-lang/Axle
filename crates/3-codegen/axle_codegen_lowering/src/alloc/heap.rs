@@ -20,7 +20,8 @@
 //! address — see [`stdlib_handle_new`].
 
 use axle_common::abi::symbol;
-use axle_hir::{HirExpr, HirTypeDef, UnwindReplay};
+use axle_hir::expr::{HirExpr, UnwindReplay};
+use axle_hir::program::HirTypeDef;
 use axle_hir_core::ids::{FunctionId, TypeId};
 
 use axle_codegen_llvm_kernel::annotate::ProvenAlignment;
@@ -352,10 +353,9 @@ fn is_class(cg: &ProgramCodegen, ty: TypeId) -> bool {
 mod tests {
     use axle_common::{abi::symbol, OwnershipKind};
     use axle_diagnostics::Span;
-    use axle_hir::{
-        HirAllocation, HirArenaAllocation, HirBlock, HirExpr, HirExprKind, HirField, HirFunction,
-        HirParameter, HirProgram, HirStmt, HirStmtKind, HirTypeDef,
-    };
+    use axle_hir::expr::{HirAllocation, HirArenaAllocation, HirExpr, HirExprKind};
+    use axle_hir::program::{HirField, HirFunction, HirParameter, HirProgram, HirTypeDef};
+    use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
     use axle_hir_core::ids::{ArenaId, HirNodeId, ParamId};
     use axle_hir_core::naming;
     use axle_hir_core::naming::Visibility;

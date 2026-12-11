@@ -6,7 +6,8 @@
 //! works (`"Class()"` for a field-less class).
 
 use axle_ast::declaration::ClassDecl;
-use axle_ast::{AxleType, Expression, StringPart};
+use axle_ast::expression::{Expression, StringPart};
+use axle_ast::types::AxleType;
 
 use super::build::{field_names, has_method, implement_trait};
 use crate::error::ParseError;
@@ -55,7 +56,7 @@ impl Parser {
 
 #[cfg(test)]
 mod tests {
-    use axle_ast::{ClassMember, DeclarationKind};
+    use axle_ast::declaration::{ClassMember, DeclarationKind};
 
     use axle_lexer::tokenize;
 

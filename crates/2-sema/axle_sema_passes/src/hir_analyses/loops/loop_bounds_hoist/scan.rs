@@ -13,11 +13,9 @@
 
 use std::collections::HashSet;
 
+use axle_hir::expr::{HirCallExpr, HirCallTarget, HirExpr, HirLValue, NodeEffect};
+use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, StmtSideEffect};
 use axle_hir::visitor::{walk_hir_expr, walk_hir_lvalue, walk_hir_stmt, HirVisit};
-use axle_hir::{
-    HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirLValue, HirStmt, HirStmtKind, NodeEffect,
-    StmtSideEffect,
-};
 use axle_hir_core::ids::LocalId;
 use axle_hir_core::tables::builtins::builtin_writes_caller_memory;
 use axle_hir_core::verdict::FieldSlot;
@@ -249,9 +247,8 @@ mod tests {
 
     use axle_common::Mutability;
     use axle_diagnostics::Span;
-    use axle_hir::{
-        CallEffect, HirAssignExpr, HirExprKind, HirIndexExpr, HirSynchronizedStmt, HirVariableDecl,
-    };
+    use axle_hir::expr::{CallEffect, HirAssignExpr, HirExprKind, HirIndexExpr};
+    use axle_hir::stmt::{HirSynchronizedStmt, HirVariableDecl};
     use axle_hir_core::ids::{BuiltinId, FunctionId, HirNodeId, MethodId, ParamId, TypeId};
     use axle_hir_core::stamp::Stamped;
     use axle_hir_core::ty::{ArraySize, HirType};
@@ -428,9 +425,9 @@ mod tests {
             index: 1,
         };
         let program_with = |stable: StableCallees, rows: Vec<Vec<u32>>| {
-            let mut hir = axle_hir::HirProgram::default();
+            let mut hir = axle_hir::program::HirProgram::default();
             for (class, shims) in rows.into_iter().enumerate() {
-                hir.trait_box_rows.push(axle_hir::TraitBoxRow {
+                hir.trait_box_rows.push(axle_hir::program::TraitBoxRow {
                     trait_id: TRAIT,
                     value_ty: HirType::I32,
                     box_class: TypeId::new(FIRST_BOX_CLASS + class as u32),

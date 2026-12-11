@@ -4,20 +4,20 @@
 //! the class's type-parameter scope. Each gated method is lowered exactly
 //! like an ordinary class method (`function::convert_method`), but the
 //! resulting template `FunctionId` is recorded on
-//! [`axle_hir::HirProgram::class_when_methods`] instead of the class's own
+//! [`axle_hir::program::HirProgram::class_when_methods`] instead of the class's own
 //! method table — so the call resolver cannot reach it until an
 //! instantiation materialises a substituted clone (see
 //! `stdlib_class::instantiate::when_materialise`).
 //!
 //! Entry invariant: `id` is the template class's `TypeId` and the class's
 //! type-param names are already in scope. Exit invariant: one
-//! [`axle_hir::WhenMethod`] per gated method, with its gating predicate
+//! [`axle_hir::program::WhenMethod`] per gated method, with its gating predicate
 //! (`param_idx` + resolved `bound_trait_ids`) resolved; the class's own
 //! method table and `GenericsCtx::param_bounds` entry are left as they were.
 
 use axle_ast::declaration::{ClassDecl, WhenBlock};
 use axle_diagnostics::Span;
-use axle_hir::WhenMethod;
+use axle_hir::program::WhenMethod;
 use axle_hir_core::ids::TypeId;
 
 use crate::error::SemanticError;

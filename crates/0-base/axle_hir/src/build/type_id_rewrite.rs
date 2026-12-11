@@ -6,12 +6,12 @@ use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::ArrayElementCleanup;
 
 use crate::expr::HirLValue;
+use crate::expr::{HirCallTarget, HirExpr, HirExprKind, HirMatchArm, HirMatchTypePattern};
+use crate::pattern::HirPattern;
+use crate::program::NodeIdAllocator;
+use crate::stmt::HirStmt;
 use crate::stmt::{HirCatchClause, HirStmtKind};
 use crate::visitor::{self, HirVisitMut};
-use crate::{
-    HirCallTarget, HirExpr, HirExprKind, HirMatchArm, HirMatchTypePattern, HirPattern, HirStmt,
-    NodeIdAllocator,
-};
 
 /// Configurable rewriter over a body's embedded type/id annotations.
 ///

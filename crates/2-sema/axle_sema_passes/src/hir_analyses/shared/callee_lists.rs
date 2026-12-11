@@ -18,8 +18,10 @@
 //! call) is absent, and so is a call inside a lambda, which belongs to no
 //! function's body.
 
+use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::program::HirProgram;
+use axle_hir::stmt::HirBlock;
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
-use axle_hir::{HirBlock, HirExpr, HirExprKind, HirProgram};
 use axle_hir_core::ids::FunctionId;
 
 /// Per function, the named callees of its body.
@@ -82,7 +84,9 @@ impl HirVisit for CalleeCollector<'_> {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{HirBlock, HirCallExpr, HirCallTarget, HirFunction, HirStmt, HirStmtKind};
+    use axle_hir::expr::{HirCallExpr, HirCallTarget};
+    use axle_hir::program::HirFunction;
+    use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
     use axle_hir_core::ids::{HirNodeId, TypeId};
     use axle_hir_core::ty::HirType;
 

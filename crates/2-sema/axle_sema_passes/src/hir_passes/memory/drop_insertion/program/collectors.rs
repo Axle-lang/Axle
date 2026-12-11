@@ -17,8 +17,9 @@
 
 use std::collections::HashSet;
 
+use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::program::{HirProgram, HirTypeDef};
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
-use axle_hir::{HirExpr, HirExprKind, HirProgram, HirTypeDef};
 use axle_hir_core::ids::{LocalId, ParamId, TypeId};
 
 /// The place vocabulary this module addresses field storage by, from the
@@ -213,7 +214,7 @@ mod peel_tests {
     #[test]
     fn test_peel_to_backed_peels_a_cast_over_a_parameter() {
         let inner = ex(HirExprKind::Param(ParamId::new(1)));
-        let cast = ex(HirExprKind::Cast(axle_hir::HirCastExpr {
+        let cast = ex(HirExprKind::Cast(axle_hir::expr::HirCastExpr {
             expr: Box::new(inner),
             to: HirType::I64,
             kind: CastKind::Reinterpret,

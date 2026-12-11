@@ -39,15 +39,15 @@
 //! Only a `let x = f(args);` site qualifies, whose callee `f` (a function, a class
 //! method resolved on its static type, or a static method) has one of the two
 //! bodies [`shape`] describes, and whose arguments are all duplicable values
-//! ([`axle_hir::HirExpr::is_duplicable_operand`]). A call in any other position — an
+//! ([`axle_hir::expr::HirExpr::is_duplicable_operand`]). A call in any other position — an
 //! argument of another call, a receiver, a discarded statement — needs a temporary
 //! to land in and stays a call.
 //!
 //! A body is never recursive through this pass: a binding's call is not
 //! revisited, so the walk terminates whatever the call graph.
 //!
-//! The splice itself is [`axle_hir::splice_expr`] and [`axle_hir::splice_stmts`]
-//! over the shared [`axle_hir::PositionalArgs`], in `axle_hir` rather than the
+//! The splice itself is [`axle_hir::build::splice_expr`] and [`axle_hir::build::splice_stmts`]
+//! over the shared [`axle_hir::build::PositionalArgs`], in `axle_hir` rather than the
 //! kernel because it names `HirExpr`.
 //!
 //! Placement: pre-check, before `ctor_inline` and therefore before
@@ -62,8 +62,8 @@ mod tests;
 
 use std::collections::HashMap;
 
+use axle_hir::program::HirProgram;
 use axle_hir::visitor::HirVisitMut;
-use axle_hir::HirProgram;
 use axle_hir_core::ids::{FunctionId, MethodId, TypeId};
 
 use crate::hir_passes::LocalMinter;

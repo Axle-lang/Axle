@@ -27,7 +27,7 @@
 
 use axle_hir_core::ids::LocalId;
 
-use crate::{HirExpr, HirExprKind};
+use crate::expr::{HirExpr, HirExprKind};
 
 impl HirExpr {
     /// Strip every wrapper that names the same place as its operand, and return
@@ -151,7 +151,8 @@ mod tests {
     use axle_hir_core::ty::HirType;
     use axle_hir_core::verdict::AccessBytes;
 
-    use crate::{HirBlock, HirExpr, HirExprKind, HirFieldExpr};
+    use crate::expr::{HirExpr, HirExprKind, HirFieldExpr};
+    use crate::stmt::HirBlock;
 
     fn sp() -> Span {
         Span::new(0, 1)

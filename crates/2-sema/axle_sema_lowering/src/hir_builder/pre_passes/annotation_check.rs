@@ -18,7 +18,8 @@
 //! narrowing — `target_filter` requires both — and not one annotation written
 //! twice.
 
-use axle_ast::{Declaration, DeclarationKind, Program};
+use axle_ast::declaration::{Declaration, DeclarationKind};
+use axle_ast::program::Program;
 
 use crate::hir_builder::annotation::{self, field_annotations, methods, Site, Vocabulary};
 use crate::SemanticError;

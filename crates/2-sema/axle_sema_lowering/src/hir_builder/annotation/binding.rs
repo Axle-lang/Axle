@@ -8,7 +8,7 @@
 //! [`DeclaredBinding::from_resolved`], so the export and the stamp cannot read
 //! one declaration two ways.
 
-use axle_ast::LINK_SYMBOL;
+use axle_ast::declaration::LINK_SYMBOL;
 use axle_hir_core::verdict::Wait;
 
 use axle_sema_kernel::annotation::Resolved;

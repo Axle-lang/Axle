@@ -215,7 +215,7 @@ impl HirExpr {
     /// failing to route it is at least a build that stops.
     ///
     /// A call diverges when sema stamped it as never returning
-    /// ([`crate::CallEffect::never_returns`]): the runtime's `exit` and panic entry
+    /// ([`crate::expr::CallEffect::never_returns`]): the runtime's `exit` and panic entry
     /// points. A user function that merely wraps one is not inferred — its body
     /// is unknown while its callers are lowered.
     ///

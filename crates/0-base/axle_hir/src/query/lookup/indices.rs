@@ -166,7 +166,7 @@ mod tests {
 
     use super::*;
     use crate::program::{HirFunction, HirProgram, HirTypeDef};
-    use crate::HirBlock;
+    use crate::stmt::HirBlock;
 
     fn empty_fn(name: &str) -> HirFunction {
         HirFunction {

@@ -10,7 +10,8 @@
 //! type — see [`LatchOverflow`].
 
 use axle_common::VectorizeHint;
-use axle_hir::{HirRangeBinary, InclusiveStep};
+use axle_hir::expr::HirRangeBinary;
+use axle_hir::stmt::InclusiveStep;
 use axle_hir_core::ty::ScalarSignedness;
 use axle_hir_core::verdict::RangeSignedness;
 
@@ -275,9 +276,10 @@ mod tests {
     use std::num::NonZeroU32;
 
     use axle_diagnostics::Span;
-    use axle_hir::{
-        HirBlock, HirExpr, HirExprKind, HirForOfStmt, HirForPattern, HirFunction, HirParameter,
-        HirProgram, HirRangeBinary, HirStmt, HirStmtKind, InclusiveStep,
+    use axle_hir::expr::{HirExpr, HirExprKind, HirRangeBinary};
+    use axle_hir::program::{HirFunction, HirParameter, HirProgram};
+    use axle_hir::stmt::{
+        HirBlock, HirForOfStmt, HirForPattern, HirStmt, HirStmtKind, InclusiveStep,
     };
     use axle_hir_core::ids::{HirNodeId, LocalId, ParamId};
     use axle_hir_core::ty::{HirType, ScalarSignedness};

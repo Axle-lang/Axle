@@ -3,9 +3,9 @@
 //! Every launch surface speaks one handle — `Future<T>` — so `await` peels it
 //! without choosing a backing: the runtime door reads the entry kind.
 
-use axle_ast::{Expression as AstExpression, ExpressionKind as AstKind};
+use axle_ast::expression::{Expression as AstExpression, ExpressionKind as AstKind};
 use axle_diagnostics::Span;
-use axle_hir::{HirAwait, HirExpr, HirExprKind, HirSpawn};
+use axle_hir::expr::{HirAwait, HirExpr, HirExprKind, HirSpawn};
 use axle_hir_core::ids::TypeId;
 use axle_hir_core::naming;
 use axle_hir_core::ty::HirType;
@@ -159,8 +159,9 @@ fn flag_borrowed_caller_locals(ctx: &mut LowerCtx, arg: &HirExpr) {
 
 #[cfg(test)]
 mod tests {
-    use axle_ast::{Expression, ExpressionKind, NodeId};
-    use axle_hir::HirTypeDef;
+    use axle_ast::expression::{Expression, ExpressionKind};
+    use axle_ast::NodeId;
+    use axle_hir::program::HirTypeDef;
     use axle_hir_core::ids::FunctionId;
 
     use super::*;
@@ -251,7 +252,7 @@ mod tests {
     /// invariant we want to assert.
     #[test]
     fn spawn_with_addrof_local_emits_e0509() {
-        use axle_hir::{HirCallExpr, HirCallTarget};
+        use axle_hir::expr::{HirCallExpr, HirCallTarget};
         use axle_hir_core::ids::{HirNodeId, LocalId};
         let mut ctx = LowerCtx::new();
         let local = HirExpr::new(
@@ -290,7 +291,7 @@ mod tests {
     /// pass-by-value is the canonical safe shape.
     #[test]
     fn spawn_with_value_arg_is_clean() {
-        use axle_hir::{HirCallExpr, HirCallTarget};
+        use axle_hir::expr::{HirCallExpr, HirCallTarget};
         use axle_hir_core::ids::{HirNodeId, LocalId};
         let mut ctx = LowerCtx::new();
         let local = HirExpr::new(

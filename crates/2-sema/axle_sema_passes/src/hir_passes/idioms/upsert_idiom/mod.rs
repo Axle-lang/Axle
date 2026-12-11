@@ -47,11 +47,11 @@ mod tests;
 
 use axle_common::Mutability;
 use axle_diagnostics::Span;
+use axle_hir::build::{refresh_subtree_ids, NodeBuilder};
+use axle_hir::expr::{HirCallTarget, HirCmpBinary, HirExpr, HirExprKind};
+use axle_hir::program::{HirProgram, NodeIdAllocator};
+use axle_hir::stmt::{HirBlock, HirElse, HirIfStmt, HirStmt, HirStmtKind, HirVariableDecl};
 use axle_hir::visitor::{walk_hir_block_mut, HirVisitMut};
-use axle_hir::{
-    refresh_subtree_ids, HirBlock, HirCallTarget, HirCmpBinary, HirElse, HirExpr, HirExprKind,
-    HirIfStmt, HirProgram, HirStmt, HirStmtKind, HirVariableDecl, NodeBuilder, NodeIdAllocator,
-};
 use axle_hir_core::ids::{LocalId, MethodId, TypeId};
 use axle_hir_core::ops::CmpOp;
 use axle_hir_core::ty::{HirType, ScalarSignedness};

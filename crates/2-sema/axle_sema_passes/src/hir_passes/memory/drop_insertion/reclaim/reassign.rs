@@ -20,8 +20,8 @@
 //! which block a release is owed at, and which of the two mechanisms that can
 //! free a superseded buffer stands down.
 
+use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir::visitor::HirVisit;
-use axle_hir::{HirExpr, HirExprKind};
 use axle_hir_core::ids::LocalId;
 
 use super::store_rebind::StoreSite;
@@ -165,7 +165,8 @@ impl Walker<'_> {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{HirExpr, HirExprKind, HirLValue, HirStmt};
+    use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
+    use axle_hir::stmt::HirStmt;
     use axle_hir_core::ids::{HirNodeId, LocalId};
     use axle_hir_core::ty::HirType;
 
@@ -186,7 +187,7 @@ mod tests {
             HirNodeId::new(200 + target),
             Span::new(0, 1),
             HirType::Unit,
-            HirExprKind::Assign(axle_hir::HirAssignExpr {
+            HirExprKind::Assign(axle_hir::expr::HirAssignExpr {
                 target: HirLValue::Local(LocalId::new(target)),
                 value: Box::new(local_operand(src)),
             }),

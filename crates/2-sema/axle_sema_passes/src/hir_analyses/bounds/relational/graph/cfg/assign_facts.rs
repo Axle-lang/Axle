@@ -6,7 +6,7 @@
 
 use axle_common::IntKind;
 
-use axle_hir::{HirExpr, HirExprKind};
+use axle_hir::expr::{HirExpr, HirExprKind};
 
 use axle_sema_kernel::relational::CoincidentKeys;
 

@@ -11,11 +11,13 @@
 //! Used by [`super::method_clone::clone_method_for_instance`] to produce a
 //! concrete-typed body per generic-class instantiation (`class Box<T> { fn
 //! get() : T { ... } }`). The exhaustive type/id-rewriting walk is the
-//! shared [`axle_hir::HirTypeIdRewrite`]; this configures it with the
+//! shared [`axle_hir::build::HirTypeIdRewrite`]; this configures it with the
 //! substitution maps and runs the `match type` fold prepass first.
 
+use axle_hir::build::HirTypeIdRewrite;
+use axle_hir::program::NodeIdAllocator;
+use axle_hir::stmt::HirBlock;
 use axle_hir::visitor::HirVisitMut;
-use axle_hir::{HirBlock, HirTypeIdRewrite, NodeIdAllocator};
 use axle_hir_core::ids::{FunctionId, StringId, TypeId};
 use axle_hir_core::ty::HirType;
 

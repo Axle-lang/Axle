@@ -7,10 +7,9 @@ use std::collections::HashSet;
 
 use axle_common::Mutability;
 use axle_diagnostics::Span;
-use axle_hir::{
-    HirAllocation, HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirLValue, HirNewArray,
-    HirProgram, HirStmt, HirStmtKind, HirVariableDecl,
-};
+use axle_hir::expr::{HirAllocation, HirAssignExpr, HirExpr, HirExprKind, HirLValue, HirNewArray};
+use axle_hir::program::HirProgram;
+use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirVariableDecl};
 use axle_hir_core::ids::{HirNodeId, LocalId, TypeId};
 use axle_hir_core::ty::{ArraySize, HirType};
 use axle_hir_core::verdict::{FrameConfinement, HirAllocStrategy};

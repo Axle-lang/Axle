@@ -6,8 +6,9 @@
 //! would have to walk the hierarchy itself. These tests hold the answer on the
 //! node, read off a program the real front end produced.
 
+use axle_hir::expr::HirExpr;
+use axle_hir::program::HirProgram;
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
-use axle_hir::{HirExpr, HirProgram};
 use axle_hir_core::ids::{FunctionId, TypeId};
 use axle_hir_core::verdict::HirFunctionKind;
 

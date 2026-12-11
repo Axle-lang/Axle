@@ -9,7 +9,7 @@
 //! against and the one pass 3 installs cannot differ.
 
 use axle_ast::declaration::DeclarationKind;
-use axle_ast::Program;
+use axle_ast::program::Program;
 
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::type_def::{

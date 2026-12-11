@@ -3,7 +3,7 @@
 use std::collections::HashSet;
 
 use axle_diagnostics::Span;
-use axle_hir::{HirField, HirProgram, HirTypeDef};
+use axle_hir::program::{HirField, HirProgram, HirTypeDef};
 use axle_hir_core::naming::Visibility;
 use axle_hir_exports::StdlibMetadata;
 

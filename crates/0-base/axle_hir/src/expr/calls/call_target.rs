@@ -70,7 +70,7 @@ impl HirCallTarget {
     /// kept here so a pass that holds the type table mutably resolves with its
     /// own method table instead of restating the match.
     ///
-    /// [`HirProgram::resolve_call_fid`]: crate::HirProgram::resolve_call_fid
+    /// [`HirProgram::resolve_call_fid`]: crate::program::HirProgram::resolve_call_fid
     pub fn named_function(
         &self,
         method: impl FnOnce(TypeId, MethodId) -> Option<FunctionId>,

@@ -9,7 +9,7 @@
 
 use axle_common::id_alloc::IdAllocator;
 use axle_diagnostics::Span;
-use axle_hir::{HirFunction, HirLocal};
+use axle_hir::program::{HirFunction, HirLocal};
 use axle_hir_core::ids::LocalId;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::LocalRole;

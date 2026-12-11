@@ -12,7 +12,7 @@ use axle_hir_core::ty::HirType;
 
 /// One lowered `method => body` arm — the body a trait's impl block gives
 /// `method` for a concrete `receiver`. `function` takes the receiver as its
-/// leading `self` parameter. See [`crate::HirProgram::impl_methods`].
+/// leading `self` parameter. See [`crate::program::HirProgram::impl_methods`].
 #[derive(Debug, Clone)]
 pub struct ImplMethod {
     pub trait_id: TypeId,
@@ -23,7 +23,7 @@ pub struct ImplMethod {
 }
 
 /// A trait default body grafted onto an implementer that omits the method.
-/// See [`crate::HirProgram::trait_default_impls`]. `class_id` is the
+/// See [`crate::program::HirProgram::trait_default_impls`]. `class_id` is the
 /// implementer (a class, struct or enum); `method_name` is the trait contract
 /// method; `function` is the lowered free function whose leading param is the
 /// receiver.
@@ -41,7 +41,7 @@ pub struct TraitDefaultImpl {
 
 /// The type arguments a class states for a trait it lists
 /// (`class Counter : Iterator<i32>` records `[i32]`). See
-/// [`crate::HirProgram::edge_args_of`].
+/// [`crate::program::HirProgram::edge_args_of`].
 ///
 /// One row per listed trait; a bare `class C : Iterator` records an empty
 /// `args`, which is what lets the arity check count it. `args[i]` binds the
@@ -52,7 +52,7 @@ pub struct TraitDefaultImpl {
 /// A trait's own supertrait clause is a row too, owned by the subtrait
 /// (`trait Relay<T> : Source<T>` records `[TypeParam(0)]` for `Source`), its
 /// arguments in the subtrait's scope.
-/// [`crate::HirProgram::closure_args_of`] binds them to what a class wrote.
+/// [`crate::program::HirProgram::closure_args_of`] binds them to what a class wrote.
 #[derive(Debug, Clone)]
 pub struct TraitEdgeArgs {
     /// The type that wrote the clause: a class, or a trait for a supertrait.
@@ -64,7 +64,7 @@ pub struct TraitEdgeArgs {
 }
 
 /// A `when T : Bound { fn … }` conditional-method template. See
-/// [`crate::HirProgram::class_when_methods`]. `class_id` is the generic
+/// [`crate::program::HirProgram::class_when_methods`]. `class_id` is the generic
 /// template class; `function` is the lowered template method (kind
 /// `Method`, body still carrying `TypeParam`), never placed in the
 /// template's own method table. At each `Class<Arg>` instantiation, the
@@ -87,7 +87,7 @@ pub struct WhenMethod {
 /// per-method unbox shims its dispatch row points at.
 ///
 /// Recorded by sema's value→trait coercion when such a value flows into a
-/// trait-typed slot, and consumed by [`crate::HirProgram::trait_box_rows`].
+/// trait-typed slot, and consumed by [`crate::program::HirProgram::trait_box_rows`].
 /// The `box_class` is a plain (non-throwable) class whose RTTI tag sits at
 /// offset 0 — exactly the shape codegen's trait dispatch loads off a receiver
 /// pointer. `shims[i]` is the `FunctionId` to run for the `i`-th trait

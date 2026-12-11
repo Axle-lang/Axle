@@ -7,10 +7,10 @@
 //! reached through the normal method path — so `.join()` on a future is the
 //! wrong-verb confusion **E0719**, not a not-found.
 
-use axle_ast::Expression as AstExpression;
+use axle_ast::expression::Expression as AstExpression;
 use axle_common::lang::exception_name;
 use axle_diagnostics::Span;
-use axle_hir::{HirAwaitTimeout, HirExpr, HirExprKind};
+use axle_hir::expr::{HirAwaitTimeout, HirExpr, HirExprKind};
 use axle_hir_core::naming::{IS_ALIVE_METHOD, THREAD_JOIN_METHOD, TIMEOUT_METHOD};
 use axle_hir_core::ty::HirType;
 

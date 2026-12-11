@@ -231,7 +231,7 @@ fn analyze(
     opts: &PipelineOptions,
     prof: &axle_common::Profiler,
     unreached: UnreachedBodies,
-) -> Result<axle_hir::HirProgram, ()> {
+) -> Result<axle_hir::program::HirProgram, ()> {
     let mut analyze_opts = AnalyzeOptions::with_stdlib(stdlib_metadata())
         .with_profiler(prof)
         .with_optional_passes(OptionalPasses::from_transforms_enabled(

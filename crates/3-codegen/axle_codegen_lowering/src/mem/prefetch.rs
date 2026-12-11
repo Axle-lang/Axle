@@ -48,7 +48,7 @@
 
 use axle_common::abi::host_symbol;
 use axle_common::IntBits;
-use axle_hir::{HirExpr, HirIndexExpr};
+use axle_hir::expr::{HirExpr, HirIndexExpr};
 use axle_hir_core::verdict::HirLenSource;
 
 use axle_codegen_llvm_kernel::calls::{CallArgs, FnParams};

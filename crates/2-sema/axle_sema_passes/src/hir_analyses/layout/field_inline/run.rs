@@ -1,7 +1,7 @@
 //! The pass body: candidate fields, the scan that qualifies them, and the
 //! cycle filter, written to `HirProgram::inline_fields`.
 
-use axle_hir::HirProgram;
+use axle_hir::program::HirProgram;
 use axle_hir_core::ids::TypeId;
 use axle_hir_core::verdict::FieldSlot;
 

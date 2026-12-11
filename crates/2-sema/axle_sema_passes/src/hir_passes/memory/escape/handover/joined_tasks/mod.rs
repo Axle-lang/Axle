@@ -17,8 +17,11 @@
 
 use std::collections::{HashMap, HashSet};
 
+use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::program::HirFunction;
+use axle_hir::stmt::HirBlock;
 use axle_hir::visitor::walk_hir_expr_mut;
-use axle_hir::{HirBlock, HirExpr, HirExprKind, HirFunction, HirVisitMut};
+use axle_hir::visitor::HirVisitMut;
 use axle_hir_core::ids::{HirNodeId, LocalId};
 use axle_hir_core::verdict::{AllocEscape, LaunchJoins};
 

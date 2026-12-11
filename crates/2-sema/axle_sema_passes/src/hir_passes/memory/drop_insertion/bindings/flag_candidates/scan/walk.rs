@@ -5,8 +5,9 @@
 //! noted before the exit the statement is, and a block's result before the
 //! block closes, so a move is never counted after the exit that skips it.
 
+use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
+use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirVariableDecl};
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
-use axle_hir::{HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind, HirVariableDecl};
 
 use super::Scan;
 use crate::hir_passes::memory::drop_insertion::bindings::flag_candidates::joins::CopyStore;

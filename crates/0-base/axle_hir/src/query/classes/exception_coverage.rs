@@ -19,7 +19,7 @@ use axle_hir_core::ids::TypeId;
 use axle_hir_core::tables::primitive_methods;
 use axle_hir_core::ty::HirType;
 
-use crate::{HirProgram, HirTypeDef};
+use crate::program::{HirProgram, HirTypeDef};
 
 /// The ancestry of a thrown exception type, most-derived first.
 ///

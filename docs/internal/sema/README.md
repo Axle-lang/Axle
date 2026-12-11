@@ -20,7 +20,7 @@ The pipeline only runs past lowering on a clean program (`ProgramRun::run`, whic
 
 ```rust
 pub fn analyze_with_opts(
-    program: &axle_ast::Program,
+    program: &axle_ast::program::Program,
     opts:    AnalyzeOptions<'_>,
 ) -> Result<HirProgram, Vec<SemanticError>>;
 

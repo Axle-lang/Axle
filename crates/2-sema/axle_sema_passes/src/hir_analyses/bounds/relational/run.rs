@@ -16,7 +16,7 @@
 use std::collections::{HashMap, HashSet};
 use std::mem;
 
-use axle_hir::HirProgram;
+use axle_hir::program::HirProgram;
 use axle_hir_core::ids::{FunctionId, TypeId};
 
 use super::container::grow::{grow_helpers, GrowHelper};

@@ -48,11 +48,10 @@
 //! `unsafe` gate the author already passed is what carries it.
 
 use axle_diagnostics::Span;
+use axle_hir::build::{refresh_subtree_ids, NodeBuilder};
+use axle_hir::expr::{HirCastExpr, HirExpr, HirExprKind, HirIndexExpr};
+use axle_hir::program::{HirProgram, NodeIdAllocator};
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
-use axle_hir::{
-    refresh_subtree_ids, HirCastExpr, HirExpr, HirExprKind, HirIndexExpr, HirProgram, NodeBuilder,
-    NodeIdAllocator,
-};
 use axle_hir_core::ops::{ArithOp, CastKind};
 use axle_hir_core::stamp::{PassId, Reason, Stamped};
 use axle_hir_core::ty::{HirType, ScalarSignedness};
@@ -262,10 +261,9 @@ fn offset_signedness(offset: &HirExpr) -> IndexSignedness {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{
-        HirArithBinary, HirBlock, HirCastExpr, HirExpr, HirExprKind, HirFunction, HirProgram,
-        HirStmt, HirStmtKind,
-    };
+    use axle_hir::expr::{HirArithBinary, HirCastExpr, HirExpr, HirExprKind};
+    use axle_hir::program::{HirFunction, HirProgram};
+    use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
     use axle_hir_core::ids::{HirNodeId, LocalId};
     use axle_hir_core::ops::{ArithOp, CastKind};
     use axle_hir_core::ty::{HirType, ScalarSignedness};
@@ -538,7 +536,7 @@ mod tests {
             ..Default::default()
         });
         run(&mut program);
-        let dupes = axle_hir::duplicate_node_ids(&program);
+        let dupes = axle_hir::integrity::duplicate_node_ids(&program);
         assert!(
             dupes.is_empty(),
             "the fold must not alias node ids: {dupes:?}"

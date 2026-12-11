@@ -6,7 +6,7 @@
 //! the checks. Each test holds one side of that line with a function that is
 //! wrong: whether its error is reported says whether it was judged.
 
-use axle_hir::HirProgram;
+use axle_hir::program::HirProgram;
 use axle_hir_core::ids::CrateId;
 use axle_hir_core::verdict::Reach;
 use axle_lexer::tokenize;

@@ -3,8 +3,10 @@
 
 use std::collections::{HashMap, HashSet};
 
+use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
+use axle_hir::program::{HirProgram, NodeIdAllocator};
+use axle_hir::stmt::HirStmt;
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt_mut, HirVisit, HirVisitMut};
-use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirProgram, HirStmt, NodeIdAllocator};
 use axle_hir_core::ids::{FunctionId, LocalId, MethodId, TypeId};
 use axle_hir_core::ty::HirType;
 
@@ -21,7 +23,7 @@ use super::verdict::loop_declined;
 use crate::hir_analyses::relational::{proven_nonneg_locals, NonnegPremise};
 
 /// Stamp loop bounds prechecks across every source body
-/// ([`axle_hir::HirFunction::is_source_body`]).
+/// ([`axle_hir::program::HirFunction::is_source_body`]).
 ///
 /// The template skip is load-bearing for soundness AND for the stdlib
 /// optimisation: a generic template compiled at stdlib-build time is stored as a

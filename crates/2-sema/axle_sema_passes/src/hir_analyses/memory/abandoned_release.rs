@@ -20,8 +20,9 @@
 
 use std::collections::HashSet;
 
+use axle_hir::expr::HirExpr;
+use axle_hir::program::HirProgram;
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
-use axle_hir::{HirExpr, HirProgram};
 use axle_hir_core::ids::FunctionId;
 use axle_hir_core::verdict::{AbandonedBlockRelease, CtorDisposition, UnwindOwner};
 
@@ -90,8 +91,8 @@ impl HirVisitMut for ReleaseStamper<'_> {
 
 #[cfg(test)]
 mod tests {
+    use axle_hir::expr::HirExprKind;
     use axle_hir::visitor::{walk_hir_expr, HirVisit};
-    use axle_hir::HirExprKind;
     use axle_hir_core::verdict::LeakReason;
 
     use crate::tests::analyze_code;

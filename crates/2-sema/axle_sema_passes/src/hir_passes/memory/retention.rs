@@ -22,7 +22,7 @@
 //! (`Unread` for one the walk cannot read); every other function keeps the
 //! default, `Unread`.
 
-use axle_hir::HirProgram;
+use axle_hir::program::HirProgram;
 
 use axle_sema_facts::ownership::param::receiver::ReceiverWalk;
 use axle_sema_kernel::pass::Changed;
@@ -58,7 +58,7 @@ pub(crate) fn run(program: &mut HirProgram, errors: &mut Vec<SemanticError>) -> 
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::HirFunction;
+    use axle_hir::program::HirFunction;
     use axle_hir_core::naming::ctor_of;
     use axle_hir_core::verdict::{KeptAt, LeakReason, Retention, UnwindOwner};
 

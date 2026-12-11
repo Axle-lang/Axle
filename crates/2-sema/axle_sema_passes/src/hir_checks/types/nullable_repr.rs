@@ -24,7 +24,8 @@
 use std::iter;
 
 use axle_diagnostics::Span;
-use axle_hir::{pretty, HirProgram, HirTypeDef};
+use axle_hir::pretty;
+use axle_hir::program::{HirProgram, HirTypeDef};
 use axle_hir_core::ty::{ArraySize, HirType};
 
 use crate::error::SemanticError;
@@ -53,7 +54,7 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
 /// A `Trait` declares no storage, an `Alias` names another type, and an `Enum`'s
 /// payloads are `super::enum_payload`'s, which already refused a nullable reached
 /// through a variant.
-fn fields_of(def: &HirTypeDef) -> &[axle_hir::HirField] {
+fn fields_of(def: &HirTypeDef) -> &[axle_hir::program::HirField] {
     match def {
         HirTypeDef::Struct { fields, .. }
         | HirTypeDef::Class { fields, .. }

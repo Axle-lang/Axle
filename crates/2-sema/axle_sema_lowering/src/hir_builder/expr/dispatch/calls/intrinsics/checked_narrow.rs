@@ -29,9 +29,10 @@
 //! `narrowChecked` is always this, so a user function under that name could never
 //! be reached.
 
-use axle_ast::{AxleType, Expression as AstExpression};
+use axle_ast::expression::Expression as AstExpression;
+use axle_ast::types::AxleType;
 use axle_diagnostics::Span;
-use axle_hir::{HirCastExpr, HirExpr, HirExprKind};
+use axle_hir::expr::{HirCastExpr, HirExpr, HirExprKind};
 use axle_hir_core::ops::CastKind;
 use axle_hir_core::ty::{HirType, ScalarSignedness};
 use axle_interval::Interval;
@@ -154,7 +155,8 @@ pub(crate) fn checked_narrowing(
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::{visitor, HirExprKind};
+    use axle_hir::expr::HirExprKind;
+    use axle_hir::visitor;
     use axle_hir_core::ops::CastKind;
 
     use crate::error::ErrorCode;
@@ -166,7 +168,7 @@ mod tests {
     }
 
     impl axle_hir::visitor::HirVisit for CastKinds {
-        fn visit_expr(&mut self, e: &axle_hir::HirExpr) {
+        fn visit_expr(&mut self, e: &axle_hir::expr::HirExpr) {
             if let HirExprKind::Cast(c) = &e.kind {
                 self.kinds.push(c.kind);
             }

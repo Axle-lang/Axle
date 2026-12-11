@@ -46,11 +46,9 @@
 
 use std::collections::HashSet;
 
+use axle_hir::expr::{CaptureSource, HirCallTarget, HirExpr, HirExprKind, HirLValue, RootBinding};
+use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_expr, walk_hir_lvalue, walk_hir_stmt, HirVisit};
-use axle_hir::{
-    CaptureSource, HirBlock, HirCallTarget, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind,
-    RootBinding,
-};
 use axle_hir_core::ids::LocalId;
 use axle_hir_core::ty::HirType;
 
@@ -276,7 +274,8 @@ impl HirVisit for NamedLocals<'_> {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{HirArrayLen, HirAssignExpr, HirIndexExpr, HirStmt, HirStmtKind};
+    use axle_hir::expr::{HirArrayLen, HirAssignExpr, HirIndexExpr};
+    use axle_hir::stmt::{HirStmt, HirStmtKind};
     use axle_hir_core::ids::HirNodeId;
     use axle_hir_core::verdict::HirLenSource;
 
@@ -383,7 +382,7 @@ fn main() : i32 { return 0; }
 
     /// The body of `function` and the id of its local `name`.
     fn body_and_local<'p>(
-        program: &'p axle_hir::HirProgram,
+        program: &'p axle_hir::program::HirProgram,
         function: &str,
         name: &str,
     ) -> (&'p HirBlock, LocalId) {

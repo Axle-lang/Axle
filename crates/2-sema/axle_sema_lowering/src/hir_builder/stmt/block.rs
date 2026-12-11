@@ -10,7 +10,7 @@
 //! `I32`-typed block body instead of a silent `Unit` fall-through.
 
 use axle_ast::statement::{Block as AstBlock, Statement as AstStatement, StatementKind};
-use axle_hir::{HirBlock, HirStmt};
+use axle_hir::stmt::{HirBlock, HirStmt};
 use axle_hir_core::ty::HirType;
 
 use super::{convert_statement_seq, release_slot};
@@ -136,7 +136,10 @@ fn is_ast_terminator(stmt: &AstStatement) -> bool {
 /// leading list.
 fn split_trailing_expr(
     block: &AstBlock,
-) -> (&[axle_ast::Statement], Option<&axle_ast::Expression>) {
+) -> (
+    &[axle_ast::statement::Statement],
+    Option<&axle_ast::expression::Expression>,
+) {
     let stmts = block.statements.as_slice();
     let Some(last) = stmts.last() else {
         return (stmts, None);
@@ -223,7 +226,7 @@ mod tests {
         assert!(matches!(
             hb.stmts.as_slice(),
             [HirStmt {
-                kind: axle_hir::HirStmtKind::Expression(_),
+                kind: axle_hir::stmt::HirStmtKind::Expression(_),
                 ..
             }]
         ));
@@ -283,7 +286,8 @@ mod tests {
 /// its last expression is a statement and its `result` is empty.
 #[cfg(test)]
 mod statement_position_tests {
-    use axle_hir::{HirBlock, HirElse, HirProgram, HirStmtKind};
+    use axle_hir::program::HirProgram;
+    use axle_hir::stmt::{HirBlock, HirElse, HirStmtKind};
 
     use crate::tests::{analyze_code_recovering, user_fn};
 

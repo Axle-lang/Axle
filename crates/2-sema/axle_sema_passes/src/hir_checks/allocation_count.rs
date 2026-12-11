@@ -28,8 +28,9 @@
 //! count is its own element list).
 
 use axle_common::limits::ARRAY_HEADER_SIZE;
+use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::program::HirProgram;
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
-use axle_hir::{HirExpr, HirExprKind, HirProgram};
 use axle_hir_core::ty::HirType;
 
 use axle_sema_facts::int::const_eval::const_int;

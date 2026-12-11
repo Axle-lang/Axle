@@ -49,7 +49,7 @@ use axle_common::hashing::{
     SPLITMIX64_MUL1, SPLITMIX64_MUL2, SPLITMIX64_SHIFT1, SPLITMIX64_SHIFT2, SPLITMIX64_SHIFT3,
 };
 use axle_common::IntBits;
-use axle_hir::HirExpr;
+use axle_hir::expr::HirExpr;
 use axle_hir_core::ty::HirType;
 
 use axle_codegen_llvm_kernel::calls::CallArgs;
@@ -347,10 +347,9 @@ mod tests {
     use axle_common::abi::{fn_name, mod_path, stdlib_symbol};
     use axle_common::OwnershipKind;
     use axle_diagnostics::Span;
-    use axle_hir::{
-        HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirParameter,
-        HirProgram, HirStmt, HirStmtKind, HirTypeDef,
-    };
+    use axle_hir::expr::{HirCallExpr, HirCallTarget, HirExpr, HirExprKind};
+    use axle_hir::program::{HirFunction, HirParameter, HirProgram, HirTypeDef};
+    use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
     use axle_hir_core::ids::{HirNodeId, ParamId};
     use axle_hir_core::tables::builtins;
     use axle_hir_core::ty::HirType;

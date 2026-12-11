@@ -1,6 +1,6 @@
 //! Per-`if` "this choice follows the data" verdict.
 //!
-//! Stamps [`axle_hir::HirProgram::unpredictable_branches`] with the condition
+//! Stamps [`axle_hir::program::HirProgram::unpredictable_branches`] with the condition
 //! of every loop-resident `if` that [`HirIfStmt::is_unpredictable_select`]
 //! accepts: a diamond whose arms only assign cheap scalars and whose condition
 //! compares two loaded values. Codegen reads the verdict and tags the branch
@@ -22,10 +22,9 @@
 
 use std::collections::HashSet;
 
-use axle_hir::{
-    walk_hir_lambda, walk_hir_stmt, HirIfStmt, HirLambda, HirProgram, HirStmt, HirStmtKind,
-    HirVisit,
-};
+use axle_hir::program::{HirLambda, HirProgram};
+use axle_hir::stmt::{HirIfStmt, HirStmt, HirStmtKind};
+use axle_hir::visitor::{walk_hir_lambda, walk_hir_stmt, HirVisit};
 use axle_hir_core::ids::HirNodeId;
 
 /// Stamp every user function and lambda body of `program`.
@@ -74,10 +73,11 @@ impl UnpredictableIfs {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{
-        HirAssignExpr, HirBlock, HirCmpBinary, HirDoWhileStmt, HirExpr, HirExprKind, HirForOfStmt,
-        HirForPattern, HirFunction, HirIndexExpr, HirLValue, HirWhileStmt,
+    use axle_hir::expr::{
+        HirAssignExpr, HirCmpBinary, HirExpr, HirExprKind, HirIndexExpr, HirLValue,
     };
+    use axle_hir::program::HirFunction;
+    use axle_hir::stmt::{HirBlock, HirDoWhileStmt, HirForOfStmt, HirForPattern, HirWhileStmt};
     use axle_hir_core::ids::LocalId;
     use axle_hir_core::ops::CmpOp;
     use axle_hir_core::ty::HirType;

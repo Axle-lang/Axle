@@ -5,7 +5,7 @@
 //! registers a cleanup. Each answers `false` or `None` for a callee it cannot
 //! prove, which registers nothing: a leak at worst, never a double free.
 
-use axle_hir::{HirExpr, HirExprKind};
+use axle_hir::expr::{HirExpr, HirExprKind};
 
 use super::walker::Walker;
 use crate::hir_passes::memory::drop_insertion::program::callee_returns::CalleeReturns;

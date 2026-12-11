@@ -5,7 +5,7 @@
 //! nothing; the deriver modules answer per slot, this walk asks LLVM what shape
 //! each slot is and files the answers.
 
-use axle_hir::HirParameter;
+use axle_hir::program::HirParameter;
 
 use axle_codegen_llvm_kernel::annotate::{AttrKind, FnAttrPlan, ProvenAlignment, ValueRange};
 use axle_codegen_llvm_kernel::calls;

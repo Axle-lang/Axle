@@ -45,9 +45,10 @@
 //! second needs to know *which* guard arm a synthetic node is, and [`Part`] has
 //! only one opaque `Synthetic`.
 
-use axle_hir::{
-    HirBlock, HirElse, HirExpr, HirForLoopStmt, HirIfStmt, HirStmt, HirStmtKind,
-    HirSynchronizedStmt, HirTryCatchStmt,
+use axle_hir::expr::HirExpr;
+use axle_hir::stmt::{
+    HirBlock, HirElse, HirForLoopStmt, HirIfStmt, HirStmt, HirStmtKind, HirSynchronizedStmt,
+    HirTryCatchStmt,
 };
 
 use axle_sema_kernel::graph::build::{

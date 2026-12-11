@@ -12,7 +12,7 @@
 //! `size_param <= recv.size()`).
 
 use axle_common::limits;
-use axle_hir::{HirExpr, HirExprKind, RootBinding};
+use axle_hir::expr::{HirExpr, HirExprKind, RootBinding};
 use axle_hir_core::ids::{HirNodeId, ParamId};
 use axle_hir_core::ops::CmpOp;
 
@@ -154,7 +154,8 @@ mod tests {
     use axle_hir_core::ops::CastKind;
     use axle_hir_core::ty::HirType;
 
-    use axle_hir::{HirCastExpr, NodeIdAllocator};
+    use axle_hir::expr::HirCastExpr;
+    use axle_hir::program::NodeIdAllocator;
 
     use axle_sema_kernel::relational::Dbc;
 

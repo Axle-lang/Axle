@@ -8,7 +8,7 @@
 //! arm, a destructor, a function taken as a value — and the first by its
 //! simplest case.
 
-use axle_hir::{HirFunction, HirProgram};
+use axle_hir::program::{HirFunction, HirProgram};
 use axle_hir_core::verdict::Reach;
 use axle_lexer::tokenize;
 use axle_parser::parse;

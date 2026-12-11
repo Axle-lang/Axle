@@ -19,8 +19,10 @@ use std::collections::HashMap;
 
 use axle_hir_core::ids::HirNodeId;
 
+use crate::expr::HirExpr;
+use crate::program::NodeIdAllocator;
+use crate::stmt::{HirBlock, HirStmt};
 use crate::visitor::{walk_hir_expr_mut, HirVisitMut};
-use crate::{HirBlock, HirExpr, HirStmt, NodeIdAllocator};
 
 /// `original id → fresh id` for every node a refresh re-stamped — the bridge
 /// back to the `HirNodeId`-keyed tables (`nonneg_values`, `discharged_faults`,

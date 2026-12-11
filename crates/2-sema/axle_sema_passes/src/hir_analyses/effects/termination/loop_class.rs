@@ -6,7 +6,7 @@
 //! kind breaks this build rather than defaulting to a silent
 //! [`LoopClass::NotALoop`].
 
-use axle_hir::HirStmtKind;
+use axle_hir::stmt::HirStmtKind;
 
 use axle_sema_facts::place::addr_taken::AddressTaken;
 

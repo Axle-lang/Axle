@@ -15,7 +15,7 @@ use crate::error::CodegenError;
 
 pub(crate) fn lower_return<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    value: Option<&axle_hir::HirExpr>,
+    value: Option<&axle_hir::expr::HirExpr>,
 ) -> Result<(), CodegenError> {
     // Evaluate the return value BEFORE the exit chain, so locals it reads are
     // still live when defers run. A `None` against a non-Unit return is

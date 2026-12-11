@@ -15,10 +15,9 @@
 use std::collections::HashMap;
 
 use axle_diagnostics::Span;
-use axle_hir::{
-    walk_hir_expr, walk_hir_function, walk_hir_program, CaptureSource, HirCallTarget, HirExpr,
-    HirExprKind, HirFieldInit, HirFunction, HirProgram, HirVisit,
-};
+use axle_hir::expr::{CaptureSource, HirCallTarget, HirExpr, HirExprKind, HirFieldInit};
+use axle_hir::program::{HirFunction, HirProgram};
+use axle_hir::visitor::{walk_hir_expr, walk_hir_function, walk_hir_program, HirVisit};
 use axle_hir_core::ids::{FunctionId, TypeId};
 use axle_lexer::Token;
 

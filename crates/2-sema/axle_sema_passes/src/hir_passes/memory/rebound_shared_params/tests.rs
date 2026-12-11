@@ -3,11 +3,13 @@
 //! itself on a body built by hand.
 
 use axle_common::OwnershipKind;
-use axle_hir::visitor::{walk_hir_expr, walk_hir_lvalue, HirVisit};
-use axle_hir::{
-    Capture, CaptureMode, CaptureSource, EnvTier, HirAllocation, HirAssignExpr, HirBlock,
-    HirClosure, HirLValue, HirParameter, HirStmtKind,
+use axle_hir::expr::{
+    Capture, CaptureMode, CaptureSource, EnvTier, HirAllocation, HirAssignExpr, HirClosure,
+    HirLValue,
 };
+use axle_hir::program::HirParameter;
+use axle_hir::stmt::{HirBlock, HirStmtKind};
+use axle_hir::visitor::{walk_hir_expr, walk_hir_lvalue, HirVisit};
 use axle_hir_core::ids::{FunctionId, HirNodeId, TypeId};
 use axle_hir_core::verdict::ParamRcConvention;
 

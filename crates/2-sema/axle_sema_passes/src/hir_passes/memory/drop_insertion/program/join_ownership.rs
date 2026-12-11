@@ -11,8 +11,9 @@
 //! join in the body carries `Owned` when every child is a proven launch,
 //! `Borrowed` otherwise — a leak on cancel, never a release of an alias.
 
+use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::stmt::HirBlock;
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
-use axle_hir::{HirBlock, HirExpr, HirExprKind};
 use axle_hir_core::verdict::SlotOwnership;
 
 use crate::hir_analyses::memory::launch_result::AwaitedValues;

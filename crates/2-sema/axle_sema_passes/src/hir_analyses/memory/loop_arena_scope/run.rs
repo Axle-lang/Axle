@@ -3,7 +3,8 @@
 
 use std::collections::HashSet;
 
-use axle_hir::{HirBlock, HirLoopMeta, HirProgram};
+use axle_hir::program::HirProgram;
+use axle_hir::stmt::{HirBlock, HirLoopMeta};
 use axle_hir_core::ids::LocalId;
 
 use axle_sema_facts::ownership::retention::OwnershipFacts;
@@ -47,7 +48,8 @@ impl IterationScopes for ScopeStamper<'_> {
         let iteration = IterationArena::of(body, outer, self.facts, ArenaStorage::Placed);
         meta.set_arena_per_iteration(iteration.rewinds());
         meta.set_arena_finalizers_per_iteration(
-            meta.arena_per_iteration && axle_hir::block_registers_arena_finalizer(body),
+            meta.arena_per_iteration
+                && axle_hir::query::probes::block_registers_arena_finalizer(body),
         );
     }
 }

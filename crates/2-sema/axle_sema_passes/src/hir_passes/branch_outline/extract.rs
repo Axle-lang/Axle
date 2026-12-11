@@ -14,11 +14,10 @@ use std::collections::HashMap;
 
 use axle_common::OwnershipKind;
 use axle_diagnostics::Span;
+use axle_hir::expr::{HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirLValue};
+use axle_hir::program::{HirFunction, HirParameter, HirProgram, NodeIdAllocator};
+use axle_hir::stmt::{HirBlock, HirElse, HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_expr_mut, walk_hir_lvalue_mut, HirVisitMut};
-use axle_hir::{
-    HirBlock, HirCallExpr, HirCallTarget, HirElse, HirExpr, HirExprKind, HirFunction, HirLValue,
-    HirParameter, HirProgram, HirStmt, HirStmtKind, NodeIdAllocator,
-};
 use axle_hir_core::ids::{FunctionId, ParamId};
 use axle_hir_core::naming;
 use axle_hir_core::ty::HirType;

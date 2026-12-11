@@ -135,7 +135,7 @@ pub enum HirExprKind {
     },
     /// `T[count]` / `T[count](value)` typed-array constructor (the
     /// surface form is normalised in the parser — see
-    /// `axle_ast::ExpressionKind::ArrayRepeat`). The HIR type is
+    /// `axle_ast::expression::ExpressionKind::ArrayRepeat`). The HIR type is
     /// `HeapOwned<elem>` because sema heap-allocates these arrays
     /// rather than letting them inflate the caller's stack frame.
     ///

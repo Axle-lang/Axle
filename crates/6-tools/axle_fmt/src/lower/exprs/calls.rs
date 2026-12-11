@@ -8,7 +8,7 @@
 //! Entry/exit: each function takes the lowering context and returns a
 //! `Doc`; none of them decides a break by width.
 
-use axle_ast::{Expression, ExpressionKind, FieldInit, MEMBER_BINDING_POWER};
+use axle_ast::expression::{Expression, ExpressionKind, FieldInit, MEMBER_BINDING_POWER};
 
 use super::{lower_expr, sub};
 use crate::doc::Doc;

@@ -20,8 +20,11 @@
 //! mixed-return method would free a field on the path that returns one. A
 //! wrongly-`true` method leaks its result instead.
 
+use crate::expr::{HirExpr, HirExprKind};
+use crate::program::HirFunction;
+use crate::stmt::{HirStmt, HirStmtKind};
+use crate::visitor;
 use crate::visitor::{walk_hir_function, HirVisit};
-use crate::{visitor, HirExpr, HirExprKind, HirFunction, HirStmt, HirStmtKind};
 
 /// `true` when some `return` in `f`'s body hands back a field read off the
 /// receiver — `return self.x`, or `return self.x.y`.

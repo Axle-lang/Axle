@@ -1,6 +1,6 @@
 //! Unit tests of the `collections` module.
 
-use axle_ast::Mutability;
+use axle_ast::declaration::Mutability;
 use axle_hir_core::ids::LocalId;
 use axle_hir_core::stamp::Stamped;
 use axle_hir_core::verdict::{BoundsCheckPolicy, HirLenSource};
@@ -13,7 +13,8 @@ fn sp() -> Span {
 }
 
 fn int_ast(v: i128) -> AstExpression {
-    use axle_ast::{Expression, ExpressionKind, NodeId};
+    use axle_ast::expression::{Expression, ExpressionKind};
+    use axle_ast::NodeId;
     Expression::new(ExpressionKind::IntLiteral(v), sp(), NodeId::new(0))
 }
 
@@ -41,7 +42,8 @@ fn empty_array_is_unit_element() {
 
 #[test]
 fn tuple_init_types_each_element() {
-    use axle_ast::{Expression, ExpressionKind, NodeId};
+    use axle_ast::expression::{Expression, ExpressionKind};
+    use axle_ast::NodeId;
 
     let mut ctx = LowerCtx::new();
     let b = Expression::new(ExpressionKind::BoolLiteral(true), sp(), NodeId::new(0));
@@ -89,7 +91,8 @@ fn index_access_of_array_peels_element_type() {
 /// the last slot whatever the object was zeroed with.
 #[test]
 fn test_array_repeat_into_inline_place_builds_the_place_elements() {
-    use axle_ast::{Expression, ExpressionKind, NodeId};
+    use axle_ast::expression::{Expression, ExpressionKind};
+    use axle_ast::NodeId;
 
     for count in [1u64, 64, 65, 4096] {
         let mut ctx = LowerCtx::new();
@@ -132,7 +135,8 @@ fn test_array_repeat_into_inline_place_builds_the_place_elements() {
 /// silencing the mismatch that says so.
 #[test]
 fn test_array_repeat_into_inline_place_with_a_mismatched_count_keeps_its_own() {
-    use axle_ast::{Expression, ExpressionKind, NodeId};
+    use axle_ast::expression::{Expression, ExpressionKind};
+    use axle_ast::NodeId;
 
     let mut ctx = LowerCtx::new();
     let value = int_ast(0);
@@ -159,7 +163,8 @@ fn test_array_repeat_into_inline_place_with_a_mismatched_count_keeps_its_own() {
 /// place only element storage fits.
 #[test]
 fn test_array_repeat_into_inline_place_with_a_runtime_fill_reports_e0773() {
-    use axle_ast::{Expression, ExpressionKind, NodeId};
+    use axle_ast::expression::{Expression, ExpressionKind};
+    use axle_ast::NodeId;
 
     let mut ctx = LowerCtx::new();
     let value = int_ast(0);
@@ -206,7 +211,8 @@ fn test_array_repeat_into_inline_place_with_a_runtime_fill_reports_e0773() {
 /// `Free` is what keeps a local `let a : T[] = T[N](v)` on the heap.
 #[test]
 fn test_array_repeat_without_a_declared_place_keeps_the_heap_above_the_cap() {
-    use axle_ast::{Expression, ExpressionKind, NodeId};
+    use axle_ast::expression::{Expression, ExpressionKind};
+    use axle_ast::NodeId;
 
     let mut ctx = LowerCtx::new();
     let value = int_ast(0);
@@ -231,7 +237,8 @@ fn test_array_repeat_without_a_declared_place_keeps_the_heap_above_the_cap() {
 /// don't pay a malloc per iteration.
 #[test]
 fn array_repeat_with_small_count_promotes_to_stack_array_init() {
-    use axle_ast::{Expression, ExpressionKind, NodeId};
+    use axle_ast::expression::{Expression, ExpressionKind};
+    use axle_ast::NodeId;
 
     let mut ctx = LowerCtx::new();
     let value = int_ast(0);
@@ -254,7 +261,8 @@ fn array_repeat_with_small_count_promotes_to_stack_array_init() {
 /// Windows 1 MiB stack on entry. Must stay heap-backed.
 #[test]
 fn array_repeat_with_huge_count_stays_heap_owned() {
-    use axle_ast::{Expression, ExpressionKind, NodeId};
+    use axle_ast::expression::{Expression, ExpressionKind};
+    use axle_ast::NodeId;
 
     let mut ctx = LowerCtx::new();
     let value = Expression::new(ExpressionKind::BoolLiteral(false), sp(), NodeId::new(0));
@@ -279,7 +287,8 @@ fn array_repeat_with_huge_count_stays_heap_owned() {
 fn array_repeat_with_non_primitive_element_stays_heap_owned() {
     // `String[2]` — String is not in the primitive_byte_size
     // table, so it must stay heap-backed.
-    use axle_ast::{Expression, ExpressionKind, NodeId};
+    use axle_ast::expression::{Expression, ExpressionKind};
+    use axle_ast::NodeId;
 
     let mut ctx = LowerCtx::new();
     let value = Expression::new(
@@ -300,7 +309,8 @@ fn array_repeat_with_non_primitive_element_stays_heap_owned() {
 fn array_repeat_returns_heap_owned_of_value_type() {
     // `T[count](value)` should lower to `HeapOwned<elem>` where
     // `elem` is the value's HIR type.
-    use axle_ast::{Expression, ExpressionKind, NodeId};
+    use axle_ast::expression::{Expression, ExpressionKind};
+    use axle_ast::NodeId;
 
     let mut ctx = LowerCtx::new();
     let value = Expression::new(ExpressionKind::BoolLiteral(false), sp(), NodeId::new(0));
@@ -318,7 +328,8 @@ fn array_repeat_with_f32_target_retypes_fill_literal() {
     // With the declared `f32` element threaded in as the target,
     // the constructor must produce `HeapOwned<f32>`, not f64 — the
     // `f32[100]` initializer regression.
-    use axle_ast::{Expression, ExpressionKind, NodeId};
+    use axle_ast::expression::{Expression, ExpressionKind};
+    use axle_ast::NodeId;
 
     let mut ctx = LowerCtx::new();
     let value = Expression::new(ExpressionKind::FloatLiteral(0.0), sp(), NodeId::new(0));
@@ -341,7 +352,8 @@ fn array_repeat_with_f32_target_retypes_fill_literal() {
 fn array_repeat_with_i8_target_retypes_fill_literal() {
     // Same shape for narrow ints: `i8[100]`'s `0` fill defaults to
     // i32; the i8 target must re-type it so the element matches.
-    use axle_ast::{Expression, ExpressionKind, NodeId};
+    use axle_ast::expression::{Expression, ExpressionKind};
+    use axle_ast::NodeId;
 
     let mut ctx = LowerCtx::new();
     let value = Expression::new(ExpressionKind::IntLiteral(0), sp(), NodeId::new(0));
@@ -362,7 +374,8 @@ fn array_repeat_with_i8_target_retypes_fill_literal() {
 
 fn negated(operand: AstExpression) -> AstExpression {
     use axle_ast::expression::UnaryOp;
-    use axle_ast::{Expression, ExpressionKind, NodeId};
+    use axle_ast::expression::{Expression, ExpressionKind};
+    use axle_ast::NodeId;
     Expression::new(
         ExpressionKind::Unary {
             op: UnaryOp::Negate,
@@ -418,7 +431,8 @@ fn test_array_repeat_small_negative_fill_becomes_constant_elements() {
 
 #[test]
 fn test_array_repeat_negative_float_fill_takes_declared_f32() {
-    use axle_ast::{Expression, ExpressionKind, NodeId};
+    use axle_ast::expression::{Expression, ExpressionKind};
+    use axle_ast::NodeId;
 
     let mut ctx = LowerCtx::new();
     let fill = Expression::new(ExpressionKind::FloatLiteral(1.5), sp(), NodeId::new(0));
@@ -443,7 +457,8 @@ fn test_array_repeat_negative_float_fill_takes_declared_f32() {
 /// the heap.
 #[test]
 fn test_array_repeat_at_count_and_bytes_threshold_stays_stack() {
-    use axle_ast::{Expression, ExpressionKind, NodeId};
+    use axle_ast::expression::{Expression, ExpressionKind};
+    use axle_ast::NodeId;
 
     let mut ctx = LowerCtx::new();
     // An i64 literal fill (8 bytes) × 64 = 512 bytes = threshold.
@@ -472,7 +487,8 @@ fn test_array_repeat_at_count_and_bytes_threshold_stays_stack() {
 /// the two together say the flag is what decides.
 #[test]
 fn test_array_repeat_headered_skips_stack_promotion() {
-    use axle_ast::{Expression, ExpressionKind, NodeId};
+    use axle_ast::expression::{Expression, ExpressionKind};
+    use axle_ast::NodeId;
 
     let mut ctx = LowerCtx::new();
     let value = int_ast(0);
@@ -497,7 +513,8 @@ fn test_array_repeat_headered_skips_stack_promotion() {
 /// regardless of the per-element byte total.
 #[test]
 fn test_array_repeat_above_count_threshold_is_heap() {
-    use axle_ast::{Expression, ExpressionKind, NodeId};
+    use axle_ast::expression::{Expression, ExpressionKind};
+    use axle_ast::NodeId;
 
     let mut ctx = LowerCtx::new();
     let value = int_ast(0);
@@ -523,7 +540,8 @@ fn test_array_repeat_above_count_threshold_is_heap() {
 /// the number of observed evaluations.
 #[test]
 fn test_array_repeat_with_impure_fill_stays_heap() {
-    use axle_ast::{Expression, ExpressionKind, NodeId};
+    use axle_ast::expression::{Expression, ExpressionKind};
+    use axle_ast::NodeId;
 
     let mut ctx = LowerCtx::new();
     // Bind `seed : i32` so the identifier fill resolves to a Local
@@ -556,7 +574,8 @@ fn test_array_repeat_with_impure_fill_stays_heap() {
 fn array_repeat_rejects_non_literal_count() {
     // `T[N]` requires a literal count; identifier expressions are
     // rejected at sema time.
-    use axle_ast::{Expression, ExpressionKind, NodeId};
+    use axle_ast::expression::{Expression, ExpressionKind};
+    use axle_ast::NodeId;
 
     let mut ctx = LowerCtx::new();
     let value = int_ast(0);

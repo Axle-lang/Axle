@@ -37,10 +37,10 @@ use axle_hir_core::ids::LocalId;
 use axle_hir_core::naming;
 use axle_hir_core::verdict::LeakReason;
 
-use axle_hir::{
-    HirExpr, HirExprKind, HirFunction, HirLValue, HirParameter, HirStmt, HirStmtKind,
-    HirVariableDecl, NodeBuilder,
-};
+use axle_hir::build::NodeBuilder;
+use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
+use axle_hir::program::{HirFunction, HirParameter};
+use axle_hir::stmt::{HirStmt, HirStmtKind, HirVariableDecl};
 
 use axle_sema_facts::ownership::param::capture::MatchOverParam;
 

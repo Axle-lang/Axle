@@ -96,7 +96,7 @@ pub(crate) fn emit_memcpy_inline<'ctx, 'hir>(
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::HirProgram;
+    use axle_hir::program::HirProgram;
     use axle_hir_exports::StdlibMetadata;
 
     use axle_codegen_llvm_kernel::ir::Context;

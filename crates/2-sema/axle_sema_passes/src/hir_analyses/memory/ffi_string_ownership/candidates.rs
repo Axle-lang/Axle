@@ -3,8 +3,10 @@
 
 use std::collections::HashSet;
 
+use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::program::HirFunction;
+use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_block, walk_hir_stmt, HirVisit};
-use axle_hir::{HirExpr, HirExprKind, HirFunction, HirStmt, HirStmtKind};
 use axle_hir_core::ty::HirType;
 
 use super::super::launch_result::AwaitedValues;

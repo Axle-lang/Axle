@@ -20,7 +20,7 @@
 
 use axle_diagnostics::Span;
 use axle_hir::program::TraitBinding;
-use axle_hir::{HirFunction, HirProgram, HirTraitMethod, HirTypeDef};
+use axle_hir::program::{HirFunction, HirProgram, HirTraitMethod, HirTypeDef};
 use axle_hir_core::ids::TypeId;
 
 use super::edge_arity::MismatchedEdges;
@@ -261,7 +261,8 @@ mod tests {
 
     use axle_common::limits;
     use axle_diagnostics::Span;
-    use axle_hir::{HirBlock, HirParameter, HirTraitMethod};
+    use axle_hir::program::{HirParameter, HirTraitMethod};
+    use axle_hir::stmt::HirBlock;
     use axle_hir_core::ids::{FunctionId, ParamId, TypeId};
     use axle_hir_core::naming;
     use axle_hir_core::ty::HirType;
@@ -355,8 +356,12 @@ mod tests {
         }
     }
 
-    fn edge(class: TypeId, trait_id: TypeId, args: Vec<HirType>) -> axle_hir::TraitEdgeArgs {
-        axle_hir::TraitEdgeArgs {
+    fn edge(
+        class: TypeId,
+        trait_id: TypeId,
+        args: Vec<HirType>,
+    ) -> axle_hir::program::TraitEdgeArgs {
+        axle_hir::program::TraitEdgeArgs {
             class,
             trait_id,
             args,
@@ -762,12 +767,13 @@ mod tests {
         let area = p.push_type(iface("Area", vec![describe]));
         let shape = p.push_type(class("Shape", vec![area], vec![]));
         let graft = p.push_function(method_fn("Shape", "describe", vec![], HirType::I32));
-        p.trait_default_impls.push(axle_hir::TraitDefaultImpl {
-            class_id: shape,
-            method_name: "describe".into(),
-            trait_id: Some(area),
-            function: graft,
-        });
+        p.trait_default_impls
+            .push(axle_hir::program::TraitDefaultImpl {
+                class_id: shape,
+                method_name: "describe".into(),
+                trait_id: Some(area),
+                function: graft,
+            });
         let mut errors = Vec::new();
         check(&p, &mut errors);
         assert!(

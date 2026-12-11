@@ -22,8 +22,10 @@
 
 use std::mem;
 
+use axle_hir::expr::{CaptureSource, HirExpr, HirExprKind, HirLValue};
+use axle_hir::stmt::{HirBlock, HirStmtKind};
+use axle_hir::visitor;
 use axle_hir::visitor::{walk_hir_block_mut, HirVisit, HirVisitMut};
-use axle_hir::{visitor, CaptureSource, HirBlock, HirExpr, HirExprKind, HirLValue, HirStmtKind};
 use axle_hir_core::ids::LocalId;
 
 /// Fold each value-less declaration in `body`, at every nesting depth, into the
@@ -149,7 +151,8 @@ impl HirVisit for Mentions {
 mod tests {
     use axle_common::Mutability;
     use axle_diagnostics::Span;
-    use axle_hir::{HirAssignExpr, HirStmt, HirVariableDecl};
+    use axle_hir::expr::HirAssignExpr;
+    use axle_hir::stmt::{HirStmt, HirVariableDecl};
     use axle_hir_core::ids::HirNodeId;
     use axle_hir_core::ty::HirType;
 

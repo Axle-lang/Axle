@@ -13,7 +13,7 @@
 
 use std::collections::HashSet;
 
-use axle_hir::HirFunction;
+use axle_hir::program::HirFunction;
 use axle_hir_core::ids::{LocalId, ParamId};
 use axle_interval::Interval;
 
@@ -72,11 +72,10 @@ fn window_proves_nonneg(window: Interval, slot: u32) -> bool {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
+    use axle_hir::expr::{HirAssignExpr, HirExpr, HirExprKind, HirLValue};
+    use axle_hir::program::HirParameter;
+    use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
     use axle_hir::visitor::{walk_hir_expr, HirVisit};
-    use axle_hir::{
-        HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirLValue, HirParameter, HirStmt,
-        HirStmtKind,
-    };
     use axle_hir_core::ids::HirNodeId;
     use axle_hir_core::ty::{BoundedWindow, HirType};
     use axle_hir_core::verdict::IndexSignedness;

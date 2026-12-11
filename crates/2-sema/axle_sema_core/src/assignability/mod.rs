@@ -12,7 +12,8 @@
 mod rules;
 
 use axle_common::IntBits;
-use axle_hir::{HirExpr, HirExprKind, HirProgram, HirTypeDef};
+use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::program::{HirProgram, HirTypeDef};
 use axle_hir_core::ids::TypeId;
 use axle_hir_core::ty::{Conversion, HirType};
 
@@ -890,7 +891,7 @@ mod tests {
             HirNodeId::new(0),
             Span::dummy(),
             HeapOwned(Box::new(User(class))),
-            HirExprKind::HeapAlloc(axle_hir::HirAllocation {
+            HirExprKind::HeapAlloc(axle_hir::expr::HirAllocation {
                 escape: Default::default(),
                 ctor: Default::default(),
                 ctor_fid: None,
@@ -926,7 +927,7 @@ mod tests {
             HirNodeId::new(0),
             Span::dummy(),
             HeapShared(Box::new(User(class))),
-            HirExprKind::SharedAlloc(axle_hir::HirAllocation {
+            HirExprKind::SharedAlloc(axle_hir::expr::HirAllocation {
                 escape: Default::default(),
                 ctor: Default::default(),
                 ctor_fid: None,

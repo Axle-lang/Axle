@@ -10,7 +10,7 @@
 //! `DropArray` releases it with `libc::free` reading the length header.
 
 use axle_common::{DataInit, IntBits};
-use axle_hir::HirExpr;
+use axle_hir::expr::HirExpr;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::HirAllocStrategy;
 

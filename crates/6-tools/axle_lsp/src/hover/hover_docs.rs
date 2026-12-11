@@ -8,7 +8,8 @@
 
 use axle_common::abi::stdlib_naming;
 use axle_diagnostics::{SourceId, SourceMap, Span};
-use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirProgram, HirTypeDef};
+use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
+use axle_hir::program::{HirProgram, HirTypeDef};
 use axle_hir_core::ids::{BuiltinId, TypeId};
 use axle_hir_core::tables::builtins;
 use axle_hir_core::ty::HirType;

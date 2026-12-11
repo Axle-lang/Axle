@@ -22,8 +22,10 @@
 
 use std::collections::{HashMap, HashSet};
 
+use axle_hir::expr::{HirCallExpr, HirExpr, HirExprKind};
+use axle_hir::program::HirProgram;
+use axle_hir::visitor::walk_hir_function;
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
-use axle_hir::{walk_hir_function, HirCallExpr, HirExpr, HirExprKind, HirProgram};
 
 use axle_sema_facts::call::param_index::{param_flow_graph, ParamIndex};
 use axle_sema_facts::call::resolve::FunctionIndex;

@@ -10,7 +10,7 @@
 
 use axle_common::limits::STRING_STATIC_LEN_TAG;
 use axle_common::IntBits;
-use axle_hir::HirExpr;
+use axle_hir::expr::HirExpr;
 
 use axle_codegen_llvm_kernel::downcast;
 use axle_codegen_llvm_kernel::ir::Value;
@@ -147,10 +147,9 @@ pub(super) fn lower_string_byte_len<'ctx, 'hir>(
 mod tests {
     use axle_common::abi::fn_name;
     use axle_diagnostics::Span;
-    use axle_hir::{
-        HirBlock, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt,
-        HirStmtKind,
-    };
+    use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
+    use axle_hir::program::{HirFunction, HirProgram};
+    use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
     use axle_hir_core::ids::{BuiltinId, HirNodeId, StringId};
     use axle_hir_core::tables::builtins;
     use axle_hir_core::ty::HirType;
@@ -172,7 +171,7 @@ mod tests {
             HirNodeId::new(0),
             sp(),
             ret,
-            HirExprKind::Call(axle_hir::HirCallExpr {
+            HirExprKind::Call(axle_hir::expr::HirCallExpr {
                 target: HirCallTarget::Builtin(BuiltinId::new(id)),
                 args,
                 callee_span: sp(),

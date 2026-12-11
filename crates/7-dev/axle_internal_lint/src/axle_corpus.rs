@@ -23,7 +23,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use axle_ast::Program;
+use axle_ast::program::Program;
 use axle_lexer::tokenize;
 
 /// The stdlib crate's directory, repository-relative.

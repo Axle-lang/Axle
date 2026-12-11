@@ -68,7 +68,7 @@ pub(super) use register_refusals::reject_reserved_fn_name;
 pub(super) use use_tree::{classify_use_bindings, SymbolImport};
 pub(crate) use xcrate::collect_use_leaves;
 
-use axle_ast::Program;
+use axle_ast::program::Program;
 use axle_diagnostics::Span;
 use axle_hir_core::ids::{FunctionId, TypeId};
 use axle_hir_exports::StdlibMetadata;
@@ -146,7 +146,7 @@ pub(crate) fn preregister_inheritance(ctx: &mut LowerCtx, ast: &Program) {
 
 /// Pass 3 — walk each declaration and lower its body, overwriting
 /// the placeholder pushed in pass 1 via
-/// [`axle_hir::HirProgram::set_function`].
+/// [`axle_hir::program::HirProgram::set_function`].
 pub(crate) fn lower_declarations(ctx: &mut LowerCtx, ast: &Program) {
     // Index trait declarations by name so a class's omitted-but-defaulted
     // trait method can reach the (AST-only) default body when it is grafted.

@@ -17,7 +17,7 @@
 //!   [`HirProgram::catch_closure`] by codegen's catch dispatch, spelled
 //!   **inclusive** (`E` first, then its descendants): a `catch E` must catch
 //!   every subclass.
-//! - **Classes** → [`axle_hir::ClassFacts::descendants`], the set an
+//! - **Classes** → [`axle_hir::program::ClassFacts::descendants`], the set an
 //!   `x is Class` test accepts on top of the target itself, spelled **strict**
 //!   (descendants only): the target is already exact.
 //!
@@ -30,7 +30,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use axle_hir::{HirProgram, HirTypeDef};
+use axle_hir::program::{HirProgram, HirTypeDef};
 use axle_hir_core::ids::TypeId;
 
 use axle_sema_kernel::dataflow;
@@ -153,7 +153,7 @@ fn ids_of(program: &HirProgram, keep: impl Fn(&HirTypeDef) -> bool) -> HashSet<u
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{HirProgram, HirTypeDef};
+    use axle_hir::program::{HirProgram, HirTypeDef};
     use axle_hir_core::ids::TypeId;
 
     use super::*;

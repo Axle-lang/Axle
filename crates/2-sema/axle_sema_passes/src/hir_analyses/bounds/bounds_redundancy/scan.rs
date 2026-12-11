@@ -33,7 +33,7 @@
 use std::collections::HashSet;
 use std::mem;
 
-use axle_hir::{HirBlock, HirElse, HirStmtKind};
+use axle_hir::stmt::{HirBlock, HirElse, HirStmtKind};
 use axle_hir_core::ids::{HirNodeId, LocalId, ParamId};
 
 use axle_sema_kernel::graph::build::{

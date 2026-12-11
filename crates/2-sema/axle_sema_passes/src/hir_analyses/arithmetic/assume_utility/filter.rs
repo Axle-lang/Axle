@@ -14,8 +14,10 @@
 
 use std::collections::HashSet;
 
+use axle_hir::expr::{HirCallExpr, HirExpr, HirExprKind};
+use axle_hir::program::HirProgram;
+use axle_hir::visitor;
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit, HirVisitMut};
-use axle_hir::{visitor, HirCallExpr, HirExpr, HirExprKind, HirProgram};
 use axle_hir_core::ids::{FunctionId, HirNodeId, ParamId};
 use axle_hir_core::verdict::ProvenRange;
 

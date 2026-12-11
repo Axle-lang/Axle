@@ -4,9 +4,9 @@ use std::fmt::Write;
 
 use axle_hir_core::verdict::ArrayElementCleanup;
 
-use crate::{
-    HirBlock, HirIfStmt, HirProgram, HirStmt, HirStmtKind, HirSuperCall, HirTryCatchStmt,
-    HirVariableDecl,
+use crate::program::HirProgram;
+use crate::stmt::{
+    HirBlock, HirIfStmt, HirStmt, HirStmtKind, HirSuperCall, HirTryCatchStmt, HirVariableDecl,
 };
 
 use super::expr::expr_to_str;
@@ -418,7 +418,8 @@ mod tests {
     use axle_hir_core::ids::HirNodeId;
     use axle_hir_core::ty::HirType;
 
-    use crate::{HirElse, HirExpr, HirExprKind};
+    use crate::expr::{HirExpr, HirExprKind};
+    use crate::stmt::HirElse;
 
     use super::*;
 

@@ -17,8 +17,8 @@
 //! (`Lower::retain_surviving`); the header condition then re-establishes the
 //! guard it re-checks.
 
+use axle_hir::stmt::{HirElse, HirStmt, HirStmtKind};
 use axle_hir::visitor::walk_hir_stmt_mut;
-use axle_hir::{HirElse, HirStmt, HirStmtKind};
 
 use super::lower::{ExprWalk, LenGuard, Lower};
 

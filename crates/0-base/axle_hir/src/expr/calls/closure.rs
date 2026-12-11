@@ -7,7 +7,7 @@
 //! environment struct whose fields are the captured bindings. A
 //! [`HirClosure`] describes that capture set and how the environment is
 //! stored; [`ClosureEnvLayout`] describes the LLVM field types codegen
-//! sizes and lays the struct out from. A [`HirFunction`](crate::HirFunction)
+//! sizes and lays the struct out from. A [`HirFunction`](crate::program::HirFunction)
 //! whose `closure_env` is `Some(_)` takes the closure calling convention:
 //! the opaque `ptr env` is the **trailing** LLVM parameter (ignored when
 //! the function captures nothing), so the real user parameters keep their
@@ -42,7 +42,7 @@ pub enum EnvTier {
     /// frame, no teardown.
     Stack,
     /// A single `malloc`'d environment owned by the closure value —
-    /// freed once at scope exit via [`crate::HirStmtKind::DropClosureEnv`].
+    /// freed once at scope exit via [`crate::stmt::HirStmtKind::DropClosureEnv`].
     Heap,
     /// A refcounted environment (reserved; not emitted in Stage 1).
     Shared,
@@ -97,7 +97,7 @@ pub struct Capture {
     /// Whether the captured value can be null despite its `HeapShared` type (its
     /// source bound from an unwritten `new Shared<T>[n]` slot), so the
     /// capture-time increment and the env teardown's decrement share one guard.
-    /// Copied from [`crate::HirLocal::nullability`] by `hir_passes::local_nullability`
+    /// Copied from [`crate::program::HirLocal::nullability`] by `hir_passes::local_nullability`
     /// for a [`CaptureSource::Local`]; a [`CaptureSource::Param`] keeps `MaybeNull`.
     #[serde(default)]
     pub nullability: PointerNullability,
@@ -125,7 +125,7 @@ pub struct OwnedEnvField {
 /// capture set, and where the captured environment is stored. Codegen
 /// builds the environment from `captures` (each read in the creating
 /// frame), then assembles the fat `{ code, env }` value. A non-capturing
-/// lambda keeps [`crate::HirExprKind::FnValue`] instead.
+/// lambda keeps [`crate::expr::HirExprKind::FnValue`] instead.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct HirClosure {
     /// The hoisted top-level function carrying the closure ABI (the env

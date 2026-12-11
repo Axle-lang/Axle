@@ -1,7 +1,7 @@
 //! `HirBlock::bound_locals` read off programs the real front end produced:
 //! every binder form a body can hold, each one named.
 
-use axle_hir::HirProgram;
+use axle_hir::program::HirProgram;
 
 use super::analyze_code;
 

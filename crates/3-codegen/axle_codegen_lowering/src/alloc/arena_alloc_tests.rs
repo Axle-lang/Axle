@@ -3,10 +3,9 @@
 use axle_common::abi::symbol;
 use axle_common::{abi, limits, IntBits};
 use axle_diagnostics::Span;
-use axle_hir::{
-    HirArenaAllocation, HirExpr, HirExprKind, HirField, HirProgram, HirStmt, HirStmtKind,
-    HirTypeDef,
-};
+use axle_hir::expr::{HirArenaAllocation, HirExpr, HirExprKind};
+use axle_hir::program::{HirField, HirProgram, HirTypeDef};
+use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir_core::ids::{ArenaId, HirNodeId};
 use axle_hir_core::naming::Visibility;
 use axle_hir_core::ty::HirType;

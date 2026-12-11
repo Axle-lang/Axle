@@ -19,7 +19,8 @@
 use std::collections::HashMap;
 
 use axle_ast::declaration::{ClassBody, ClassMember};
-use axle_ast::{AxleType, FunctionDecl, Visibility};
+use axle_ast::declaration::{FunctionDecl, Visibility};
+use axle_ast::types::AxleType;
 use axle_diagnostics::Span;
 use axle_hir_core::ids::{FunctionId, MethodId};
 use axle_hir_core::naming;
@@ -265,7 +266,7 @@ fn diagnose_unreachable_statics(ctx: &mut LowerCtx, decl: ClassBody<'_>, span: S
 /// `__` names the reserved internal namespace, which carries three jobs
 /// besides privacy — collision refusal, builtin dispatch key, ABI symbol
 /// name. A widening marker on such a name would leave the method reachable
-/// while every reader of [`axle_hir::HirFunction::is_private`] still derived
+/// while every reader of [`axle_hir::program::HirFunction::is_private`] still derived
 /// "private" from the prefix, and the relational discharges read that field
 /// to claim a class's own methods are the complete set of a helper's call
 /// sites. Refusing the pair keeps the two answers one answer.

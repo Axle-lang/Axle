@@ -10,11 +10,11 @@
 //! shape they share lives in [`super::ctor_shape`]; per-method registration
 //! in the sibling [`super::register_methods`].
 
-use axle_ast::{OwnershipKind, Visibility};
+use axle_ast::declaration::{OwnershipKind, Visibility};
 use axle_common::abi::stdlib_naming::{factory_name_for, CTOR_METHOD_KEY};
 use axle_common::abi::symbol_dispatch::mangle_method;
 use axle_diagnostics::Span;
-use axle_hir::HirParameter;
+use axle_hir::program::HirParameter;
 use axle_hir_core::ids::{FunctionId, MethodId, TypeId};
 use axle_hir_core::naming::{ctor_of, CTOR_NAME};
 use axle_hir_core::ty::HirType;
@@ -137,9 +137,9 @@ pub(super) fn register_exception_ctor(
         method_idx,
         span,
     } = *site;
-    use axle_hir::{
-        HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirFunction, HirLValue, HirStmt, HirStmtKind,
-    };
+    use axle_hir::expr::{HirAssignExpr, HirExpr, HirExprKind, HirLValue};
+    use axle_hir::program::HirFunction;
+    use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
     use axle_hir_core::verdict::HirFunctionKind;
     let fid = with_saved_fn_counters(ctx, |ctx| {
         let self_id = ctx.alloc_param_id();
@@ -273,7 +273,8 @@ pub(super) fn register_external_ctor(
         method_idx,
         span,
     } = *site;
-    use axle_hir::{HirBlock, HirFunction};
+    use axle_hir::program::HirFunction;
+    use axle_hir::stmt::HirBlock;
     use axle_hir_core::verdict::HirFunctionKind;
     let ffi_symbol = mangle_method(module_path, class_name, CTOR_NAME);
 
@@ -354,7 +355,8 @@ pub(super) fn register_empty_ctor(
         method_idx,
         span,
     } = *site;
-    use axle_hir::{HirBlock, HirFunction};
+    use axle_hir::program::HirFunction;
+    use axle_hir::stmt::HirBlock;
     use axle_hir_core::verdict::HirFunctionKind;
     let fid = with_saved_fn_counters(ctx, |ctx| {
         let self_id = ctx.alloc_param_id();

@@ -26,7 +26,7 @@
 //! Entry: the initialiser as the author wrote it, transparent wrappers included.
 //! Exit: an [`Acquisition`], or `None`.
 
-use axle_hir::{HirCallTarget, HirExpr, HirExprKind};
+use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
 use axle_hir_core::ids::LocalId;
 use axle_hir_core::ty::HirType;
 
@@ -94,7 +94,7 @@ impl Walker<'_> {
     }
 
     /// `true` when this frame is the sole owner of what `value` names — the
-    /// stamp [`axle_hir::HirThrowStmt::value_owned`] carries.
+    /// stamp [`axle_hir::stmt::HirThrowStmt::value_owned`] carries.
     ///
     /// A name answers through the ledger, and needs **both** halves: the frame
     /// must hold the release, and must have [`Origin::Acquired`] it. Holding
@@ -225,7 +225,9 @@ impl Walker<'_> {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{CallEffect, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirFieldExpr};
+    use axle_hir::expr::{
+        CallEffect, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirFieldExpr,
+    };
     use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, TypeId};
     use axle_hir_core::ty::HirType;
     use axle_hir_core::verdict::AccessBytes;

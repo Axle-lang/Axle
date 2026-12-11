@@ -36,7 +36,7 @@ impl HirProgram {
     /// Record what each field owns of its payload — the one write door of
     /// [`crate::OwnershipProofs::field_payloads`]. Written once, by `synth_destructors`,
     /// before the destructors that read it exist.
-    pub fn set_field_payloads(&mut self, payloads: crate::FieldPayloadOwnership) {
+    pub fn set_field_payloads(&mut self, payloads: crate::program::FieldPayloadOwnership) {
         self.ownership_proofs.field_payloads = Some(payloads);
     }
 
@@ -79,7 +79,7 @@ impl HirProgram {
 
     /// The native `close` teardown of handle class `id`, or `None` when the
     /// class declares none. Read by the
-    /// [`crate::HirStmtKind::CloseStdlibHandle`] lowering.
+    /// [`crate::stmt::HirStmtKind::CloseStdlibHandle`] lowering.
     pub fn stdlib_handle_teardown(&self, id: TypeId) -> Option<FunctionId> {
         self.stdlib_handle_teardowns.get(&id).copied()
     }

@@ -3,7 +3,7 @@
 
 use std::collections::HashSet;
 
-use axle_hir::{HirFunction, HirProgram};
+use axle_hir::program::{HirFunction, HirProgram};
 
 use super::candidates::collect_candidates;
 use super::disqualify::disqualified_locals;

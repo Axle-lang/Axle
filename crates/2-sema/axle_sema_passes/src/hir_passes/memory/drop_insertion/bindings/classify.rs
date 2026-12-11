@@ -15,7 +15,7 @@
 //! answer is a shape the emitters can lower, and a `None` means *no* cleanup is
 //! owed here — never "one is owed but unclassified".
 
-use axle_hir::HirExprKind;
+use axle_hir::expr::HirExprKind;
 use axle_hir_core::ids::{LocalId, TypeId};
 use axle_hir_core::ty::ElementClassFacts;
 use axle_hir_core::ty::HirType;
@@ -43,7 +43,7 @@ impl Walker<'_> {
     /// without this hook the dtor would never fire for stack-promoted objects.
     pub(in super::super) fn stack_alloc_class_with_dtor(
         &self,
-        decl: &axle_hir::HirVariableDecl,
+        decl: &axle_hir::stmt::HirVariableDecl,
     ) -> Option<TypeId> {
         let init = decl.init.as_ref()?;
         // The widening to `T | null` a nullable local's initialiser carries is
@@ -96,7 +96,7 @@ impl Walker<'_> {
     /// rather than at scope exit, and it is not this function's.
     pub(in super::super) fn struct_value_with_dtor(
         &self,
-        decl: &axle_hir::HirVariableDecl,
+        decl: &axle_hir::stmt::HirVariableDecl,
     ) -> Option<TypeId> {
         let HirType::User(tid) = &decl.ty else {
             return None;

@@ -3,7 +3,7 @@
 //! The call graph is read straight off the project-unit `HirProgram`:
 //! a `Call` resolves to a referenceable `FunctionId`
 //! ([`HirCallTarget::referenceable_function_id`]) and carries the
-//! identifier span ([`axle_hir::HirCallExpr::callee_span`]) sema already
+//! identifier span ([`axle_hir::expr::HirCallExpr::callee_span`]) sema already
 //! stamped — the LSP only reads them.
 //!
 //! - *prepare* resolves the cursor to a function (the call under it, or
@@ -23,7 +23,9 @@ use tower_lsp::lsp_types::{
 };
 
 use axle_diagnostics::{SourceId, Span};
-use axle_hir::{walk_hir_expr, walk_hir_function, HirExpr, HirExprKind, HirFunction, HirVisit};
+use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::program::HirFunction;
+use axle_hir::visitor::{walk_hir_expr, walk_hir_function, HirVisit};
 use axle_hir_core::ids::FunctionId;
 use axle_hir_core::naming;
 

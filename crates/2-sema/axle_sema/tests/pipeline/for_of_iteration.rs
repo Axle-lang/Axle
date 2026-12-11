@@ -7,8 +7,9 @@
 //! and arrays, so every `Ok` below is the assertion that fails without the
 //! desugar.
 
+use axle_hir::program::HirProgram;
+use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_stmt, HirVisit};
-use axle_hir::{HirProgram, HirStmt, HirStmtKind};
 use axle_hir_core::naming;
 use axle_hir_core::ty::HirType;
 

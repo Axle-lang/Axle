@@ -10,7 +10,9 @@
 use std::collections::HashSet;
 
 use axle_diagnostics::Span;
-use axle_hir::{HirExpr, HirExprKind, HirStmt, HirStmtKind, NodeBuilder};
+use axle_hir::build::NodeBuilder;
+use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::stmt::{HirStmt, HirStmtKind};
 
 use super::carried_fields::StructPlace;
 use super::exit_value::ValueOrder;
@@ -148,7 +150,8 @@ impl Walker<'_> {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::{CallEffect, HirCallExpr, HirCallTarget, HirExprKind, HirVariableDecl};
+    use axle_hir::expr::{CallEffect, HirCallExpr, HirCallTarget, HirExprKind};
+    use axle_hir::stmt::HirVariableDecl;
     use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId};
     use axle_hir_core::ty::HirType;
 

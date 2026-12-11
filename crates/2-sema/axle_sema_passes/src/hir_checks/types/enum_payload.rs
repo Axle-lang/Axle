@@ -18,7 +18,8 @@
 //! below it. A type-level rule that depends on where the author put the
 //! declaration is not a rule. Here the program is whole.
 
-use axle_hir::{pretty, HirProgram, HirTypeDef};
+use axle_hir::pretty;
+use axle_hir::program::{HirProgram, HirTypeDef};
 
 use crate::error::SemanticError;
 

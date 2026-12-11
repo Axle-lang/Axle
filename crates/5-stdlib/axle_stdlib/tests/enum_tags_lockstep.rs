@@ -14,7 +14,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use axle_hir::HirTypeDef;
+use axle_hir::program::HirTypeDef;
 use axle_hir_exports::{HirTypeExportKind, StdlibMetadata};
 
 use axle_sema::AnalyzeOptions;

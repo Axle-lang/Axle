@@ -13,7 +13,7 @@
 //! shape sema resolved. Float lanes use the ordered `fcmp` (`oeq`, `olt`,
 //! `ogt`): a NaN on either side answers false, so its mask lane is `0`.
 
-use axle_hir::HirExpr;
+use axle_hir::expr::HirExpr;
 use axle_hir_core::vector::VectorShape;
 
 use axle_codegen_llvm_kernel::compare::{FloatCmp, IntCmp, OrderRel, Signedness};
@@ -107,10 +107,9 @@ pub(super) fn lower_compare<'ctx, 'hir>(
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{
-        HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirParameter,
-        HirProgram, HirStmt, HirStmtKind,
-    };
+    use axle_hir::expr::{HirCallExpr, HirCallTarget, HirExpr, HirExprKind};
+    use axle_hir::program::{HirFunction, HirParameter, HirProgram};
+    use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
     use axle_hir_core::ids::{HirNodeId, ParamId};
     use axle_hir_core::ty::HirType;
     use axle_hir_core::vector::{VectorElem, VectorOp, VectorShape};

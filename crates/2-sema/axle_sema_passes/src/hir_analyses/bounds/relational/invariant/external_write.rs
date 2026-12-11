@@ -11,7 +11,8 @@
 
 use std::collections::{HashMap, HashSet};
 
-use axle_hir::{HirBlock, HirProgram};
+use axle_hir::program::HirProgram;
+use axle_hir::stmt::HirBlock;
 use axle_hir_core::ids::TypeId;
 use axle_hir_core::verdict::FieldSlot;
 
@@ -60,7 +61,7 @@ impl FieldWrites {
     /// verification **never checks** — every function *not* belonging to
     /// `class`, **plus** a same-class method
     /// [`crate::hir_analyses::relational::invariant::class_invariants`] skips,
-    /// which is every body [`axle_hir::HirFunction::is_source_body`] refuses.
+    /// which is every body [`axle_hir::program::HirFunction::is_source_body`] refuses.
     /// Those are dropped from the verified method set, so their field rebinds
     /// are as unverified as a sibling class's store and must drop any invariant
     /// edge naming the field. Without it, an `async fn clear() { self.cap = 0;

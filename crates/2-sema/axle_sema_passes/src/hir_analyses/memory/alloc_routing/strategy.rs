@@ -24,7 +24,7 @@
 
 use axle_common::limits::{HUGE_PAGE_MIN_BYTES, STACK_ALLOC_BYTES_MAX};
 use axle_common::DataInit;
-use axle_hir::{HirExpr, HirExprKind, HirNewArray};
+use axle_hir::expr::{HirExpr, HirExprKind, HirNewArray};
 use axle_hir_core::stamp::Reason;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::{ArrayCountCheck, HirAllocStrategy};
@@ -557,7 +557,7 @@ mod tests {
     #[test]
     fn test_decide_new_array_confined_but_grown_stays_libc() {
         let mut m = confined_new_array(dynamic_count());
-        m.supersedes = Some(Box::new(axle_hir::HirReallocSource {
+        m.supersedes = Some(Box::new(axle_hir::expr::HirReallocSource {
             old: Box::new(dynamic_count()),
             preserved: Box::new(dynamic_count()),
             copy_bounds: axle_hir_core::verdict::CopyBounds::Proven,
@@ -639,7 +639,7 @@ mod tests {
     #[test]
     fn test_decide_new_array_buffer_grown_by_realloc_stays_malloc() {
         let mut m = new_array(dynamic_count());
-        m.supersedes = Some(Box::new(axle_hir::HirReallocSource {
+        m.supersedes = Some(Box::new(axle_hir::expr::HirReallocSource {
             old: Box::new(dynamic_count()),
             preserved: Box::new(dynamic_count()),
             copy_bounds: axle_hir_core::verdict::CopyBounds::Proven,

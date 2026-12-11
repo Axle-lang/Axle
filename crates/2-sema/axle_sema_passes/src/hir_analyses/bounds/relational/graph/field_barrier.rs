@@ -16,8 +16,9 @@
 
 use std::collections::HashSet;
 
+use axle_hir::expr::{HirCallExpr, HirCallTarget, HirExpr, HirExprKind, RootBinding};
+use axle_hir::stmt::HirBlock;
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
-use axle_hir::{HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, RootBinding};
 use axle_hir_core::ids::{FunctionId, ParamId};
 
 use super::extract::{is_self_or_alias, self_alias_locals};
@@ -271,11 +272,12 @@ mod tests {
 
     use axle_common::Mutability;
     use axle_diagnostics::Span;
-    use axle_hir::{
-        CallEffect, HirAssignExpr, HirAwait, HirAwaitTimeout, HirBlock, HirCallExpr, HirCallTarget,
-        HirCoroCreate, HirExpr, HirExprKind, HirFunction, HirJoinCreate, HirLValue, HirProgram,
-        HirSpawn, HirStmt, HirStmtKind, HirVariableDecl, UnwindEdge,
+    use axle_hir::expr::{
+        CallEffect, HirAssignExpr, HirAwait, HirAwaitTimeout, HirCallExpr, HirCallTarget,
+        HirCoroCreate, HirExpr, HirExprKind, HirJoinCreate, HirLValue, HirSpawn, UnwindEdge,
     };
+    use axle_hir::program::{HirFunction, HirProgram};
+    use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirVariableDecl};
     use axle_hir_core::ids::{FunctionId, HirNodeId, ImportId, LocalId, ParamId, TypeId};
     use axle_hir_core::ty::HirType;
     use axle_hir_core::verdict::SpawnRuntime;

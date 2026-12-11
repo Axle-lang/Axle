@@ -1,5 +1,5 @@
 //! Per-loop trip-count classification — stamps
-//! [`axle_hir::HirLoopMeta::trip_count`].
+//! [`axle_hir::stmt::HirLoopMeta::trip_count`].
 //!
 //! Entry: every loop statement in every function body. Exit: each one
 //! carries an [`HirTripCount`], which codegen turns into the back-edge
@@ -32,15 +32,17 @@
 //! The pass is therefore one-sided in the safe direction: a prover that
 //! gives up forfeits a refinement and never mis-states one.
 //!
-//! The same walk stamps [`axle_hir::HirLoopMeta::inclusive_step`], the proof
+//! The same walk stamps [`axle_hir::stmt::HirLoopMeta::inclusive_step`], the proof
 //! that an inclusive range with a literal bound below its counter type's last
 //! value never steps out of the type.
 
 use std::collections::HashMap;
 use std::num::NonZeroU32;
 
+use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::program::HirProgram;
+use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, InclusiveStep};
 use axle_hir::visitor::{walk_hir_block_mut, walk_hir_stmt_mut, HirVisitMut};
-use axle_hir::{HirBlock, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind, InclusiveStep};
 use axle_hir_core::ids::{HirNodeId, LocalId};
 use axle_hir_core::stamp::Reason;
 use axle_hir_core::ty::HirType;
@@ -189,7 +191,8 @@ fn literal_range_trip_count(iterable: &HirExpr) -> HirTripCount {
     let HirExprKind::RangeBinary(r) = &iterable.kind else {
         return HirTripCount::Unknown;
     };
-    let Some(count) = axle_hir::const_trip_count(&r.lo, &r.hi, r.inclusive) else {
+    let Some(count) = axle_hir::query::trip_count::const_trip_count(&r.lo, &r.hi, r.inclusive)
+    else {
         return HirTripCount::Unknown;
     };
     // Past `u32::MAX` the loop is far beyond any count that could tighten
@@ -206,10 +209,9 @@ fn literal_range_trip_count(iterable: &HirExpr) -> HirTripCount {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{
-        HirAssignExpr, HirBlock, HirForOfStmt, HirForPattern, HirFunction, HirLValue, HirLocal,
-        HirRangeBinary, HirWhileStmt,
-    };
+    use axle_hir::expr::{HirAssignExpr, HirLValue, HirRangeBinary};
+    use axle_hir::program::{HirFunction, HirLocal};
+    use axle_hir::stmt::{HirBlock, HirForOfStmt, HirForPattern, HirWhileStmt};
     use axle_hir_core::ids::{HirNodeId, LocalId};
     use axle_hir_core::ty::{BoundedWindow, HirType};
 

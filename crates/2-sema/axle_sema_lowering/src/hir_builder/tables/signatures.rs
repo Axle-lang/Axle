@@ -27,7 +27,7 @@ use crate::hir_builder::module_key::ModuleKey;
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Sight {
     /// The rung, already resolved for the declaration form.
-    pub visibility: axle_ast::Visibility,
+    pub visibility: axle_ast::declaration::Visibility,
     /// The module that declared the field.
     pub declared_in: ModuleKey,
     /// The class that declared it, or `None` for a synthesised field.
@@ -41,7 +41,7 @@ pub(crate) struct FieldLayoutEntry {
     pub ty: HirType,
     /// Captured from the AST `StructField.visibility` at registration
     /// time so the field-access and field-write paths can enforce it.
-    pub visibility: axle_ast::Visibility,
+    pub visibility: axle_ast::declaration::Visibility,
     /// The module that **declared** this field — not the module of the
     /// class the layout is keyed on. A flattened layout carries a base's
     /// fields, and a private field belongs to whoever wrote it rather
@@ -64,7 +64,7 @@ pub(crate) struct FieldLayoutEntry {
     /// construction, in that scope, with that scope's diagnostics. Lowering it
     /// once at the declaration would share one node across every site, and a
     /// shared `HirNodeId` collides in any pass that memoises on one.
-    pub default: Option<axle_ast::Expression>,
+    pub default: Option<axle_ast::expression::Expression>,
 }
 
 impl FieldLayoutEntry {
@@ -87,7 +87,7 @@ pub(crate) struct MethodEntry {
     pub function: FunctionId,
     /// The rung, already resolved for the declaration form it was written on
     /// (`hir_builder::visibility::resolve_rung`).
-    pub visibility: axle_ast::Visibility,
+    pub visibility: axle_ast::declaration::Visibility,
     /// The module that declared the method.
     pub declared_in: ModuleKey,
 }
@@ -212,7 +212,7 @@ impl SignatureTable {
 
     /// The overload list registered for `method` on `class`, or
     /// `None` when the class declares no method of that name. Callers
-    /// walk the inheritance chain via [`axle_hir::HirProgram::base_chain`]
+    /// walk the inheritance chain via [`axle_hir::program::HirProgram::base_chain`]
     /// and query each class in turn instead of indexing the nested
     /// maps inline.
     pub(crate) fn method_overloads(&self, class: TypeId, method: &str) -> Option<&[MethodEntry]> {

@@ -17,7 +17,7 @@
 
 mod support;
 
-use axle_hir::HirProgram;
+use axle_hir::program::HirProgram;
 
 /// The user functions of `program` whose body holds an arena allocation the
 /// stamp does not admit.
@@ -25,7 +25,7 @@ fn unstamped_arena_users(program: &HirProgram) -> Vec<String> {
     program
         .iter_user_functions()
         .filter(|f| !f.is_native)
-        .filter(|f| axle_hir::block_contains_arena_alloc(&f.body) && !f.uses_arena)
+        .filter(|f| axle_hir::query::probes::block_contains_arena_alloc(&f.body) && !f.uses_arena)
         .map(|f| f.name.clone())
         .collect()
 }

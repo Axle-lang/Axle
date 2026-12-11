@@ -6,9 +6,10 @@
 //! `Error` placeholder, so the enclosing block can still be walked and report
 //! its own faults.
 
-use axle_ast::{Declaration, DeclarationKind, FunctionDecl};
+use axle_ast::declaration::{Declaration, DeclarationKind, FunctionDecl};
 use axle_diagnostics::Span;
-use axle_hir::{HirExpr, HirStmt, HirStmtKind, NestedItemRef};
+use axle_hir::expr::HirExpr;
+use axle_hir::stmt::{HirStmt, HirStmtKind, NestedItemRef};
 use axle_hir_core::ty::HirType;
 
 use crate::error::SemanticError;

@@ -10,11 +10,12 @@
 use std::mem;
 use std::slice;
 
-use axle_hir::visitor::HirVisit;
-use axle_hir::{
-    HirBlock, HirDoWhileStmt, HirExpr, HirForLoopStmt, HirForOfStmt, HirForPattern,
-    HirTryCatchStmt, HirWhileStmt,
+use axle_hir::expr::HirExpr;
+use axle_hir::stmt::{
+    HirBlock, HirDoWhileStmt, HirForLoopStmt, HirForOfStmt, HirForPattern, HirTryCatchStmt,
+    HirWhileStmt,
 };
+use axle_hir::visitor::HirVisit;
 use axle_hir_core::ids::LocalId;
 
 use super::{DoubleConsume, LoopExits};

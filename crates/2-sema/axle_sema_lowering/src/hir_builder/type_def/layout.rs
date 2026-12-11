@@ -18,7 +18,7 @@
 use std::collections::HashSet;
 
 use axle_diagnostics::Span;
-use axle_hir::HirField;
+use axle_hir::program::HirField;
 
 use crate::hir_builder::ctx::FieldLayoutEntry;
 use crate::hir_builder::type_def::ast_visibility_to_hir;
@@ -78,7 +78,7 @@ pub(in crate::hir_builder) fn flatten_inherited_layout(
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::HirField;
+    use axle_hir::program::HirField;
     use axle_hir_core::ids::TypeId;
     use axle_hir_core::naming::Visibility;
     use axle_hir_core::ty::HirType;
@@ -93,7 +93,7 @@ mod tests {
         FieldLayoutEntry {
             name: name.to_string(),
             ty: HirType::I32,
-            visibility: axle_ast::Visibility::Private,
+            visibility: axle_ast::declaration::Visibility::Private,
             declared_in: ModuleKey::default(),
             declared_by: Some(TypeId::new(declared_by)),
             is_readonly: false,

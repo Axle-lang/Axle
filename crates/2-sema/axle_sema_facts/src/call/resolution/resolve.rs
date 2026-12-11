@@ -12,7 +12,10 @@
 
 use std::collections::{HashMap, HashSet};
 
-use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirProgram, HirStmtKind, TypeIndices};
+use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
+use axle_hir::program::HirProgram;
+use axle_hir::query::indices::TypeIndices;
+use axle_hir::stmt::HirStmtKind;
 use axle_hir_core::ids::{FunctionId, TypeId};
 use axle_hir_core::ty::{FnAbi, HirType};
 use axle_hir_core::verdict::ArrayElementCleanup;
@@ -67,7 +70,7 @@ pub struct CtorIndex {
     /// The handle classes whose synthesised `_new` declares `throws`.
     ///
     /// Read off the ctor the synthesising pass nominated in
-    /// [`axle_hir::ClassFacts::handle_ctor`], the only entry that says which
+    /// [`axle_hir::program::ClassFacts::handle_ctor`], the only entry that says which
     /// of a handle class's methods is its constructor. The miss on
     /// `by_class` is structural for these classes (the ctor is registered
     /// under its mangled symbol, not `ctor_of`), so the error set has to be
@@ -319,7 +322,8 @@ pub const ALLOC_SELF_OFFSET: usize = 1;
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{HirExpr, HirExprKind, HirProgram};
+    use axle_hir::expr::{HirExpr, HirExprKind};
+    use axle_hir::program::HirProgram;
     use axle_hir_core::ids::HirNodeId;
     use axle_hir_core::ty::{FnAbi, FunctionSig, HirType};
 
@@ -359,7 +363,7 @@ mod tests {
     /// body, and not none. A class with no destructor contributes nothing.
     #[test]
     fn test_trait_teardown_edges_are_the_closures_destructors() {
-        use axle_hir::{HirFunction, HirTypeDef};
+        use axle_hir::program::{HirFunction, HirTypeDef};
         use axle_hir_core::ids::ParamId;
         use axle_hir_core::verdict::HirFunctionKind;
 

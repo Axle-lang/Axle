@@ -10,7 +10,7 @@
 //! thing read off the LLVM values is compile-time constness, which sema cannot
 //! see.
 
-use axle_hir::HirArithBinary;
+use axle_hir::expr::HirArithBinary;
 use axle_hir_core::ops::ArithOp;
 use axle_hir_core::ty::{HirType, ScalarSignedness};
 use axle_hir_core::verdict::{DivGuard, ProvenRange};
@@ -268,7 +268,7 @@ fn signed_division_overflows<'ctx, 'hir>(
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{HirExpr, HirExprKind};
+    use axle_hir::expr::{HirExpr, HirExprKind};
     use axle_hir_core::ids::HirNodeId;
     use axle_hir_core::stamp::Stamped;
     use axle_hir_core::verdict::DivFacts;

@@ -14,8 +14,9 @@
 
 use std::collections::HashMap;
 
+use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::program::HirProgram;
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
-use axle_hir::{HirExpr, HirExprKind, HirProgram};
 use axle_hir_core::ids::{FunctionId, HirNodeId};
 use axle_interval::Interval;
 

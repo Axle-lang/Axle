@@ -12,7 +12,7 @@ use axle_ast::declaration::{EnumDecl, EnumVariant};
 use axle_ast::expression::{BinaryOp, Expression, ExpressionKind, UnaryOp};
 use axle_common::lang::next_enum_discriminant;
 use axle_diagnostics::Span;
-use axle_hir::{HirEnumVariant, HirTypeDef};
+use axle_hir::program::{HirEnumVariant, HirTypeDef};
 use axle_hir_core::ids::{FunctionId, MethodId, TypeId};
 use axle_hir_core::ty::HirType;
 
@@ -260,14 +260,14 @@ fn apply_bin(op: &BinaryOp, l: i128, r: i128) -> Option<i128> {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::HirTypeDef;
+    use axle_hir::program::HirTypeDef;
     use axle_hir_core::ty::HirType;
 
     use crate::error::{ErrorCode, SemanticError};
     use crate::tests::analyze_code;
 
     /// Find the lowered `HirTypeDef::Enum` named `name`.
-    fn enum_def<'a>(hir: &'a axle_hir::HirProgram, name: &str) -> &'a HirTypeDef {
+    fn enum_def<'a>(hir: &'a axle_hir::program::HirProgram, name: &str) -> &'a HirTypeDef {
         hir.types
             .iter()
             .find_map(|(_, def)| match def {
@@ -277,7 +277,7 @@ mod tests {
             .unwrap_or_else(|| panic!("enum `{name}` not found in lowered program"))
     }
 
-    fn variants(def: &HirTypeDef) -> &[axle_hir::HirEnumVariant] {
+    fn variants(def: &HirTypeDef) -> &[axle_hir::program::HirEnumVariant] {
         match def {
             HirTypeDef::Enum { variants, .. } => variants,
             _ => panic!("expected an Enum HirTypeDef"),

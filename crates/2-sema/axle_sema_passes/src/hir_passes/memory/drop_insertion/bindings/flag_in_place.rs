@@ -30,8 +30,11 @@
 
 use std::collections::HashSet;
 
+use axle_hir::build::NodeBuilder;
+use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir::visitor::walk_hir_expr_mut;
-use axle_hir::{HirBlock, HirExpr, HirExprKind, HirStmt, HirStmtKind, HirVisitMut, NodeBuilder};
+use axle_hir::visitor::HirVisitMut;
 use axle_hir_core::ids::HirNodeId;
 
 use super::departure_doors::Door;
@@ -174,7 +177,7 @@ impl HirVisitMut for InPlaceMarker<'_, '_> {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{HirCallExpr, HirCallTarget};
+    use axle_hir::expr::{HirCallExpr, HirCallTarget};
     use axle_hir_core::ty::HirType;
 
     use super::*;

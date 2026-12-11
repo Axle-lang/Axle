@@ -110,7 +110,7 @@ synthesised base carries the variant that decides it.
 
 ## A `class` and an `exception` are two declarations, one body grammar
 
-`exception E extends Base { … }` is [`axle_ast::ExceptionDecl`](/crates/0-base/axle_ast/src/declaration/exception.rs),
+`exception E extends Base { … }` is [`axle_ast::declaration::ExceptionDecl`](/crates/0-base/axle_ast/src/declaration/exception.rs),
 its own `DeclarationKind`, not a `ClassDecl` carrying a flag. It declares a
 name, a base, the traits it may not have, its members and its annotations —
 and nothing else: no type parameters it would only be refused for, no `when`

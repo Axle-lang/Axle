@@ -18,7 +18,8 @@ mod branches;
 mod expr;
 mod stmt;
 
-use axle_hir::{HirBlock, HirExpr, HirExprKind};
+use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::stmt::HirBlock;
 use axle_hir_core::ids::LocalId;
 
 use axle_sema_kernel::dataflow::handler_entry::HandlerLattice;
@@ -118,7 +119,11 @@ pub(crate) fn meet_all(branches: impl IntoIterator<Item = State>) -> Option<Stat
 /// The recursion matches `defer`'s nesting depth ; loop / branch
 /// blocks inside a deferred body have their own `walk_block` calls
 /// that handle their frames independently.
-fn drain_deferred_frame(t: &mut Tracker<'_>, frame: Vec<axle_hir::HirStmt>, state: &mut State) {
+fn drain_deferred_frame(
+    t: &mut Tracker<'_>,
+    frame: Vec<axle_hir::stmt::HirStmt>,
+    state: &mut State,
+) {
     for deferred in frame.into_iter().rev() {
         t.deferred_frames.push(Vec::new());
         stmt::walk_stmt(t, &deferred, state);

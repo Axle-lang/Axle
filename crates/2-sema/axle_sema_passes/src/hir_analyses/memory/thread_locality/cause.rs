@@ -9,7 +9,7 @@
 //! Entry: a cause is filed the first time a class enters the escaping set.
 //! Exit: every class of the set has exactly one cause, the earliest.
 
-use axle_hir::HirProgram;
+use axle_hir::program::HirProgram;
 use axle_hir_core::ids::{FunctionId, TypeId};
 use axle_hir_core::verdict::SpawnRuntime;
 

@@ -18,11 +18,9 @@
 use std::collections::HashSet;
 use std::ptr;
 
+use axle_hir::expr::{ExprWrite, HirExpr, HirExprKind, HirLValue, HirMatch, HirStructInit};
+use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
-use axle_hir::{
-    ExprWrite, HirBlock, HirExpr, HirExprKind, HirLValue, HirMatch, HirStmt, HirStmtKind,
-    HirStructInit,
-};
 use axle_hir_core::ids::{FunctionId, LocalId, TypeId};
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::FieldSlot;

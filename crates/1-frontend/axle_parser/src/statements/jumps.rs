@@ -1,7 +1,7 @@
 //! Single-line jump/side-effect statements: `return`, `defer`, `unset`,
 //! `drop`, `synchronized`.
 
-use axle_ast::{Statement, StatementKind};
+use axle_ast::statement::{Statement, StatementKind};
 
 use axle_lexer::Token;
 

@@ -7,7 +7,9 @@
 //! destructor), so the clear store is counted on the HIR the real front end
 //! produced.
 
-use axle_hir::{HirExprKind, HirLValue, HirProgram, HirStmtKind};
+use axle_hir::expr::{HirExprKind, HirLValue};
+use axle_hir::program::HirProgram;
+use axle_hir::stmt::HirStmtKind;
 
 use super::{analyze_code, count_stmts};
 

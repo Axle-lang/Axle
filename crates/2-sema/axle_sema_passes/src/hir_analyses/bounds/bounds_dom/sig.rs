@@ -39,7 +39,7 @@
 //! because a buffer's header length is written only by the allocation that
 //! produced it, which rebinds the place.
 
-use axle_hir::{HirExpr, HirExprKind, HirLValue};
+use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
 use axle_hir_core::ids::{HirNodeId, LocalId};
 use axle_hir_core::ops::{ArithOp, UnaryOp};
 use axle_hir_core::stamp::{PassId, Reason, Stamped};

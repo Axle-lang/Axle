@@ -2,7 +2,7 @@
 
 **Layer L3** — from LLVM modules to a native artefact, linked by `axle_link`.
 
-Takes an [`axle_hir::HirProgram`], has [`axle_codegen_lowering`] write it as LLVM
+Takes an [`axle_hir::program::HirProgram`], has [`axle_codegen_lowering`] write it as LLVM
 modules, folds the foreign bitcode into them, runs the New Pass Manager, emits
 the objects and links them into a native executable through `lld`.
 
@@ -128,5 +128,5 @@ export LLVM_SYS_211_PREFIX=$(brew --prefix llvm@21)
 
 [`axle_codegen_llvm_kernel`]: /crates/3-codegen/axle_codegen_llvm_kernel/README.md
 
-[`axle_hir::HirProgram`]: /crates/0-base/axle_hir/src/lib.rs
+[`axle_hir::program::HirProgram`]: /crates/0-base/axle_hir/src/lib.rs
 

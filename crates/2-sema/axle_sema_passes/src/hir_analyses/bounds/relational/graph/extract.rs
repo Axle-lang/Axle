@@ -11,10 +11,9 @@
 
 use std::collections::{HashMap, HashSet};
 
+use axle_hir::expr::{ExprWrite, HirExpr, HirExprKind, HirLValue, RootBinding};
+use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
-use axle_hir::{
-    ExprWrite, HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind, RootBinding,
-};
 use axle_hir_core::ids::ParamId;
 use axle_hir_core::ops::ArithOp;
 use axle_hir_core::verdict::FieldSlot;
@@ -280,7 +279,7 @@ pub(crate) fn len_of_target(t: Term) -> Option<Term> {
 /// `++`/`--`, `&x`), descending through the exhaustive [`HirVisit`] walk so a nested
 /// write (a call argument, a value block) is still caught.
 ///
-/// *Which* expressions write is [`axle_hir::HirExprKind::write`]'s answer. A
+/// *Which* expressions write is [`axle_hir::expr::HirExprKind::write`]'s answer. A
 /// kill set that misses a write keeps a stale relation alive, which is how a
 /// proven bound outlives the fact it rested on, so the enumeration is
 /// deliberately somewhere a new expression kind cannot slip past it.
@@ -338,7 +337,7 @@ fn escaped_overwrite(inner: &HirExpr, recv: Option<ParamId>) -> Option<Overwrite
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{HirArithBinary, HirFieldExpr};
+    use axle_hir::expr::{HirArithBinary, HirFieldExpr};
     use axle_hir_core::ids::{HirNodeId, LocalId, TypeId};
     use axle_hir_core::ty::{HirType, ScalarSignedness};
 

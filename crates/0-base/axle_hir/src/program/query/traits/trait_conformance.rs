@@ -10,7 +10,7 @@ use axle_hir_core::ids::TypeId;
 use axle_hir_core::ty::HirType;
 
 use crate::program::query::trait_queries::collect_trait_closure;
-use crate::{HirFunction, HirParameter, HirProgram, HirTraitMethod, HirTypeDef};
+use crate::program::{HirFunction, HirParameter, HirProgram, HirTraitMethod, HirTypeDef};
 
 /// Number of leading `self`-receiver slots an instance method carries
 /// before its user-visible parameters (a static method carries none).

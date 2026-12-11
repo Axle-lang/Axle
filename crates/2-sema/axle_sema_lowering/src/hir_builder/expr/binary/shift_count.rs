@@ -15,7 +15,7 @@
 //! the `and`; the narrower widths pay one instruction.
 
 use axle_diagnostics::Span;
-use axle_hir::{HirExpr, HirExprKind};
+use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir_core::ops::BitOp;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::vector::VectorShape;

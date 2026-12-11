@@ -15,7 +15,7 @@ use crate::error::{internal_err, msg, CodegenError};
 /// `async { block }` — sema rejects with E0701 before codegen runs.
 pub(crate) fn async_block<'ctx, 'hir>(
     _cg: &mut ProgramCodegen<'ctx, 'hir>,
-    _block: &axle_hir::HirBlock,
+    _block: &axle_hir::stmt::HirBlock,
 ) -> Result<Value<'ctx>, CodegenError> {
     Err(internal_err(msg::ASYNC_BLOCK_LEAKED_PAST_SEMA))
 }

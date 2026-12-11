@@ -3,7 +3,7 @@
 //! Entry: a stamped [`HirUnaryExpr`] and its result type. Exit: one LLVM value;
 //! a `Vec` complement is handed to the vector lowering.
 
-use axle_hir::HirUnaryExpr;
+use axle_hir::expr::HirUnaryExpr;
 use axle_hir_core::ops::UnaryOp;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::OverflowSafety;

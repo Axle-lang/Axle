@@ -12,7 +12,7 @@
 #[cfg(test)]
 mod tests;
 
-use axle_hir::HirProgram;
+use axle_hir::program::HirProgram;
 
 use crate::error::SemanticError;
 use crate::hir_analyses::shared::handle_flow;

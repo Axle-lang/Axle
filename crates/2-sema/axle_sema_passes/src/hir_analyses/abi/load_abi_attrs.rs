@@ -38,8 +38,11 @@
 
 use std::collections::HashSet;
 
+use axle_hir::expr::{HirExpr, HirExprKind, HirFieldExpr};
+use axle_hir::program::HirProgram;
+use axle_hir::stmt::HirStmtKind;
+use axle_hir::visitor;
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
-use axle_hir::{visitor, HirExpr, HirExprKind, HirFieldExpr, HirProgram, HirStmtKind};
 use axle_hir_core::ids::TypeId;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::PointerNullability;
@@ -170,7 +173,7 @@ impl HirVisitMut for LoadAbiAttrsPass {
     /// be freed. Every other statement descends normally, so the guarantee is
     /// kept everywhere it holds — this removes the metadata from the loads the
     /// compiler synthesises for reclaim, not from the ones the program wrote.
-    fn visit_stmt(&mut self, stmt: &mut axle_hir::HirStmt) {
+    fn visit_stmt(&mut self, stmt: &mut axle_hir::stmt::HirStmt) {
         let raw = matches!(
             stmt.kind,
             HirStmtKind::Free(_)
@@ -218,7 +221,7 @@ impl HirVisitMut for LoadAbiAttrsPass {
 /// Split out because these are the reclaim-shaped reads the statement-kind match
 /// above cannot see: they carry no statement kind of their own, and the field
 /// load inside one reads a slot `zero_init` may have left at zero.
-fn refcount_statement(stmt: &axle_hir::HirStmt) -> bool {
+fn refcount_statement(stmt: &axle_hir::stmt::HirStmt) -> bool {
     let HirStmtKind::Expression(e) = &stmt.kind else {
         return false;
     };
@@ -231,9 +234,8 @@ fn refcount_statement(stmt: &axle_hir::HirStmt) -> bool {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{
-        HirExpr, HirExprKind, HirField, HirFieldExpr, HirFunction, HirProgram, HirTypeDef,
-    };
+    use axle_hir::expr::{HirExpr, HirExprKind, HirFieldExpr};
+    use axle_hir::program::{HirField, HirFunction, HirProgram, HirTypeDef};
     use axle_hir_core::ids::{HirNodeId, TypeId};
     use axle_hir_core::ty::HirType;
     use axle_hir_core::verdict::AccessBytes;
@@ -433,7 +435,7 @@ mod tests {
     /// binding; a primitive local is not. Mirrors the field-load rule.
     #[test]
     fn local_load_nonnull_stamped_from_binding_type() {
-        use axle_hir::HirLocal;
+        use axle_hir::program::HirLocal;
         use axle_hir_core::ids::LocalId;
         let mut p = HirProgram::new();
         let mut f = HirFunction::default();
@@ -462,7 +464,7 @@ mod tests {
 
     #[test]
     fn test_local_load_nonnull_unproven_pointer_local_is_not_stamped() {
-        use axle_hir::HirLocal;
+        use axle_hir::program::HirLocal;
         use axle_hir_core::ids::LocalId;
         let mut p = HirProgram::new();
         let mut f = HirFunction::default();

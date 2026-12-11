@@ -36,7 +36,8 @@
 
 use std::collections::BTreeMap;
 
-use axle_hir::{DeclaredNativeResult, HirExpr, HirExprKind, HirFunction, HirProgram};
+use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::program::{DeclaredNativeResult, HirFunction, HirProgram};
 use axle_hir_core::ids::FunctionId;
 
 use axle_sema_facts::ownership::retention::OwnershipFacts;

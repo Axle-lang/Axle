@@ -23,10 +23,10 @@
 
 use std::collections::HashSet;
 
+use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
+use axle_hir::program::HirProgram;
+use axle_hir::stmt::{HirBlock, HirElse, HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
-use axle_hir::{
-    HirBlock, HirCallTarget, HirElse, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind,
-};
 use axle_hir_core::ids::{FunctionId, MethodId, ParamId, TypeId};
 use axle_hir_core::ops::CmpOp;
 
@@ -256,7 +256,8 @@ fn resolve_method_fid(program: &HirProgram, class: TypeId, method: MethodId) -> 
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{HirBlock, HirFunction, HirProgram, HirTypeDef};
+    use axle_hir::program::{HirFunction, HirProgram, HirTypeDef};
+    use axle_hir::stmt::HirBlock;
     use axle_hir_core::ids::MethodId;
 
     use super::resolve_method_fid;

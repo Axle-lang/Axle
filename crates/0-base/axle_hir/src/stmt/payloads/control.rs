@@ -251,8 +251,8 @@ mod tests {
     use axle_hir_core::verdict::{ColdArm, Rethrow};
 
     use super::*;
+    use crate::expr::HirExprKind;
     use crate::stmt::HirStmtKind;
-    use crate::HirExprKind;
 
     /// Statements in a block built only to be counted; `Break` is inert here.
     const THEN_STATEMENTS: usize = 1;

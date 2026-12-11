@@ -5,7 +5,7 @@
 //! so the sites stay a single `args::lower_args(...)?` call and the
 //! per-argument bounds sema proved are announced from one place.
 
-use axle_hir::{CallEffect, HirExpr, HirExprKind};
+use axle_hir::expr::{CallEffect, HirExpr, HirExprKind};
 use axle_hir_core::verdict::ProvenRange;
 
 use axle_codegen_llvm_kernel::bounds::{IntBounds, RangeAssumeLabels};

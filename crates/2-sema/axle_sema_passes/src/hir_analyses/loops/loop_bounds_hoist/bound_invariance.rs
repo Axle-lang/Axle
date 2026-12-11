@@ -8,8 +8,8 @@
 //! disqualify a bound and admits everything else, so every shape must be
 //! classified explicitly.
 
+use axle_hir::expr::{HirExpr, NodeEffect};
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
-use axle_hir::{HirExpr, NodeEffect};
 
 use super::keys::{is_mutated, place_key};
 use super::writes::Mutated;
@@ -87,7 +87,7 @@ impl HirVisit for BoundInvariance<'_> {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{HirAllocation, HirArithBinary, HirExprKind, HirLValue};
+    use axle_hir::expr::{HirAllocation, HirArithBinary, HirExprKind, HirLValue};
     use axle_hir_core::ids::{HirNodeId, LocalId, ParamId, TypeId};
     use axle_hir_core::ops::{ArithOp, IncDecOp};
     use axle_hir_core::ty::{HirType, ScalarSignedness};
@@ -167,7 +167,7 @@ mod tests {
             HirNodeId::new(0),
             Span::dummy(),
             HirType::I32,
-            HirExprKind::Index(axle_hir::HirIndexExpr {
+            HirExprKind::Index(axle_hir::expr::HirIndexExpr {
                 receiver: Box::new(local(2)),
                 idx: Box::new(int(0)),
                 idx_signedness: Default::default(),
@@ -210,7 +210,7 @@ mod tests {
             HirNodeId::new(0),
             Span::dummy(),
             HirType::I32,
-            HirExprKind::IncDec(axle_hir::HirIncDecExpr {
+            HirExprKind::IncDec(axle_hir::expr::HirIncDecExpr {
                 exactness: Default::default(),
                 target: HirLValue::Local(LocalId::new(2)),
                 op: IncDecOp::PostInc,
@@ -229,7 +229,7 @@ mod tests {
             HirNodeId::new(0),
             Span::dummy(),
             HirType::I32,
-            HirExprKind::Assign(axle_hir::HirAssignExpr {
+            HirExprKind::Assign(axle_hir::expr::HirAssignExpr {
                 target: HirLValue::Local(LocalId::new(2)),
                 value: Box::new(int(1)),
             }),
@@ -285,7 +285,7 @@ mod tests {
             HirNodeId::new(0),
             Span::dummy(),
             HirType::I32,
-            HirExprKind::Assign(axle_hir::HirAssignExpr {
+            HirExprKind::Assign(axle_hir::expr::HirAssignExpr {
                 target: HirLValue::Local(LocalId::new(2)),
                 value: Box::new(int(1)),
             }),

@@ -11,7 +11,8 @@ mod referenced_types;
 
 use std::collections::HashSet;
 
-use axle_ast::{declaration::DeclarationKind, Program};
+use axle_ast::declaration::DeclarationKind;
+use axle_ast::program::Program;
 use axle_diagnostics::{SourceId, SourceSpan, Span};
 use axle_hir_exports::StdlibKind;
 
@@ -170,7 +171,7 @@ pub(crate) fn synthesize_user_class_bases(ctx: &mut LowerCtx, ast: &Program) {
 /// `string` inside `ArrayList<string>`) record `None`.
 type TypeRef = (
     String,
-    Option<Vec<axle_ast::AxleType>>,
+    Option<Vec<axle_ast::types::AxleType>>,
     axle_diagnostics::Span,
 );
 

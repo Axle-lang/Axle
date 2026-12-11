@@ -113,7 +113,7 @@ mod tests {
     use axle_hir_core::ty::HirType;
 
     use super::*;
-    use crate::{HirFieldInit, HirStructInit};
+    use crate::expr::{HirFieldInit, HirStructInit};
 
     fn expr(kind: HirExprKind) -> HirExpr {
         HirExpr::new(HirNodeId::new(0), Span::dummy(), HirType::I32, kind)

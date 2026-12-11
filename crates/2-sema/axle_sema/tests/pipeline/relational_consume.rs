@@ -17,8 +17,9 @@
 //! the floor never discharges and the identical masked access keeps its check
 //! (`x & mask` is only bounded when `mask >= 0`).
 
+use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::program::HirProgram;
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
-use axle_hir::{HirExpr, HirExprKind, HirProgram};
 use axle_hir_core::stamp::{PassId, Stamped};
 use axle_hir_core::verdict::BoundsCheckPolicy;
 

@@ -15,7 +15,7 @@
 //! receiver in the shape that body's own `self` slot declares (a pointer
 //! `&self.value` for a struct/default body, the value itself for a primitive or
 //! by-value enum receiver). The box is recorded in
-//! [`axle_hir::HirProgram::trait_box_rows`] so `hir_analyses::trait_box_synth` can
+//! [`axle_hir::program::HirProgram::trait_box_rows`] so `hir_analyses::trait_box_synth` can
 //! materialise the `trait_dispatch_rows[(trait, box_class)]` dispatch row.
 //!
 //! The wrap is a `HeapAlloc` typed `HeapOwned<box>`; escape analysis demotes it to a
@@ -40,7 +40,8 @@ mod synth;
 
 use std::mem;
 
-use axle_hir::{HirAllocation, HirExpr, HirExprKind, HirTypeDef};
+use axle_hir::expr::{HirAllocation, HirExpr, HirExprKind};
+use axle_hir::program::HirTypeDef;
 use axle_hir_core::ids::TypeId;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::HirAllocStrategy;

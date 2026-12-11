@@ -28,13 +28,14 @@
 //! consumer falls back to the runtime header it would have used anyway, or
 //! leaves the loop scalar. Admitting a stale one un-guards a real overrun.
 //! Every write form therefore counts, through [`HirBlock::binding_writes`], whose
-//! "which expressions write" answer is [`axle_hir::HirExprKind::write`]'s
+//! "which expressions write" answer is [`axle_hir::expr::HirExprKind::write`]'s
 //! exhaustive match, so a new place kind breaks that build rather than reading
 //! here as "not a write".
 
 use std::collections::{HashMap, HashSet};
 
-use axle_hir::{HirBlock, HirLocal};
+use axle_hir::program::HirLocal;
+use axle_hir::stmt::HirBlock;
 use axle_hir_core::ids::LocalId;
 
 /// What a body may conclude about one local's element count.

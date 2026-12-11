@@ -1,6 +1,6 @@
 //! Per-type "needs a pre-ctor `memset(self, 0)`" analysis.
 //!
-//! Stamps the program-level [`axle_hir::HirProgram::requires_zero_init`]
+//! Stamps the program-level [`axle_hir::program::HirProgram::requires_zero_init`]
 //! map: for every aggregate `TypeId`, `true` when a fresh allocation must be
 //! zero-filled before the ctor runs — no registered ctor, or a ctor that
 //! does not provably initialise every field (`!ctor_inits_all`). Codegen's
@@ -9,7 +9,7 @@
 //! reads" (CONV-001).
 //!
 //! The domain is every definition the index holds, not the classes that carry
-//! [`axle_hir::ClassFacts`]: a struct and an exception are allocated through
+//! [`axle_hir::program::ClassFacts`]: a struct and an exception are allocated through
 //! the same pipeline and are zeroed or not by the same rule, so the fact has
 //! no per-class home it could live in.
 //!
@@ -24,7 +24,9 @@
 
 use std::collections::HashMap;
 
-use axle_hir::{pretty, HirProgram, TypeIndices};
+use axle_hir::pretty;
+use axle_hir::program::HirProgram;
+use axle_hir::query::indices::TypeIndices;
 use axle_hir_core::ids::TypeId;
 use axle_hir_core::stamp::Reason;
 
@@ -102,7 +104,7 @@ fn needs_zero_init(program: &HirProgram, indices: &TypeIndices<'_>, ty: TypeId) 
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{HirFunction, HirProgram, HirTypeDef};
+    use axle_hir::program::{HirFunction, HirProgram, HirTypeDef};
     use axle_hir_core::ids::ParamId;
     use axle_hir_core::verdict::HirFunctionKind;
 

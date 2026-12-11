@@ -25,7 +25,7 @@ mod stamp;
 
 pub(crate) use lend::AddressLender;
 
-use axle_hir::HirProgram;
+use axle_hir::program::HirProgram;
 
 /// Stamp every parameter's passing, then lend each by-address argument's place
 /// to its callee.

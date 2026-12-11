@@ -6,10 +6,11 @@
 //! everything else is an `ArrayRepeat` node that `alloc_routing` places on the
 //! heap.
 
-use axle_ast::{Expression as AstExpression, ExpressionKind};
+use axle_ast::expression::{Expression as AstExpression, ExpressionKind};
 use axle_common::limits::{STACK_ARRAY_BYTES_THRESHOLD, STACK_ARRAY_MAX_COUNT};
 use axle_diagnostics::Span;
-use axle_hir::{refresh_subtree_ids, HirExpr, HirExprKind, NodeBuilder};
+use axle_hir::build::{refresh_subtree_ids, NodeBuilder};
+use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir_core::ty::{ArraySize, HirType};
 use axle_hir_core::verdict::HirAllocStrategy;
 

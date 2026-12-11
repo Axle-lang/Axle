@@ -12,8 +12,9 @@
 //! asserts where it landed, so a change in the promotion rules cannot turn a
 //! test vacuously green.
 
+use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::program::HirProgram;
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
-use axle_hir::{HirExpr, HirExprKind, HirProgram};
 
 use super::analyze_code_uninlined;
 use super::tier_probe::{program_with_classes, Placements, Releases, CLASSES};

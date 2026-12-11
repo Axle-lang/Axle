@@ -56,7 +56,7 @@ impl Compiler {
     /// sees consistent optimisation across every entry point.
     pub fn link_with_stdlib(
         &self,
-        user_hir: &axle_hir::HirProgram,
+        user_hir: &axle_hir::program::HirProgram,
         stdlib_bitcode: &[u8],
     ) -> Result<Vec<u8>, Vec<CodegenError>> {
         let context = Context::new();

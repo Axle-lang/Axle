@@ -15,7 +15,7 @@
 //! released exactly once on every way out.
 
 use axle_common::abi::symbol;
-use axle_hir::HirExpr;
+use axle_hir::expr::HirExpr;
 use axle_hir_core::verdict::MonitorExclusion;
 
 use axle_codegen_llvm_kernel::ir::Pointer;
@@ -35,7 +35,7 @@ use crate::{dispatch_stmt, Cleanup, ProgramCodegen};
 pub(crate) fn lower_synchronized<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     lock: &HirExpr,
-    body: &axle_hir::HirBlock,
+    body: &axle_hir::stmt::HirBlock,
     exclusion: MonitorExclusion,
 ) -> Result<(), CodegenError> {
     // Must return before the push: the pop below reports an unbalanced stack.
@@ -85,10 +85,9 @@ mod tests {
     use axle_hir_core::ty::HirType;
     use axle_hir_core::verdict::MonitorExclusion;
 
-    use axle_hir::{
-        HirBlock, HirExpr, HirExprKind, HirParameter, HirProgram, HirStmt, HirStmtKind,
-        HirSynchronizedStmt,
-    };
+    use axle_hir::expr::{HirExpr, HirExprKind};
+    use axle_hir::program::{HirParameter, HirProgram};
+    use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirSynchronizedStmt};
 
     use axle_codegen_llvm_kernel::ir::Context;
 

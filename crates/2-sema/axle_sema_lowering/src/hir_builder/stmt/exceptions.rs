@@ -8,14 +8,17 @@
 //! it in the catch body's scope. `try(resources)` is a desugar into
 //! plain `let` + `defer`, so nothing downstream needs a node for it.
 
-use axle_ast::{
-    AxleType, Block as AstBlock, CatchClause, Expression as AstExpression, ExpressionKind,
-    Mutability, ResourceDecl, Statement as AstStatement, StatementKind, VariableDecl,
+use axle_ast::declaration::{Mutability, VariableDecl};
+use axle_ast::expression::{Expression as AstExpression, ExpressionKind};
+use axle_ast::statement::{
+    Block as AstBlock, CatchClause, ResourceDecl, Statement as AstStatement, StatementKind,
 };
+use axle_ast::types::AxleType;
 use axle_common::lang::exception_name;
 use axle_common::NodeId;
 use axle_diagnostics::Span;
-use axle_hir::{HirCatchClause, HirExpr, HirStmt, HirStmtKind};
+use axle_hir::expr::HirExpr;
+use axle_hir::stmt::{HirCatchClause, HirStmt, HirStmtKind};
 use axle_hir_core::naming::CLOSEABLE_RELEASE_METHOD;
 use axle_hir_core::ty::HirType;
 
@@ -50,7 +53,7 @@ pub(crate) fn throw(ctx: &mut LowerCtx, value: &AstExpression, span: Span) -> Hi
     }
     let thrown_class = v.ty.peel_class_id();
     HirStmt::new(
-        HirStmtKind::Throw(axle_hir::HirThrowStmt {
+        HirStmtKind::Throw(axle_hir::stmt::HirThrowStmt {
             value: v,
             thrown_class,
             value_owned: false,
@@ -122,7 +125,7 @@ pub(crate) fn try_catch(
     let hir_catches = catches.iter().map(|c| lower_catch(ctx, c)).collect();
     let finally_block = finally.map(|fb| block::convert_as_statement(ctx, fb));
     HirStmt::new(
-        HirStmtKind::TryCatch(axle_hir::HirTryCatchStmt {
+        HirStmtKind::TryCatch(axle_hir::stmt::HirTryCatchStmt {
             try_block: try_hir,
             catches: hir_catches,
             finally_block,
@@ -270,7 +273,7 @@ fn lower_catch(ctx: &mut LowerCtx, c: &CatchClause) -> HirCatchClause {
         );
         block::convert_as_statement(ctx, &c.body)
     });
-    let binding_owned = !axle_hir::value_escapes_block(&body, local);
+    let binding_owned = !axle_hir::query::value_escapes_block(&body, local);
     HirCatchClause {
         exception_types,
         variable: local,
@@ -284,7 +287,7 @@ fn lower_catch(ctx: &mut LowerCtx, c: &CatchClause) -> HirCatchClause {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::HirProgram;
+    use axle_hir::program::HirProgram;
 
     use super::*;
     use crate::error::ErrorCode;
@@ -526,7 +529,7 @@ mod tests {
         let mut ctx = LowerCtx::new();
         let catch = catch_of_error();
         let s = try_catch(&mut ctx, &AstBlock::empty(sp()), &[catch], None, sp());
-        let HirStmtKind::TryCatch(axle_hir::HirTryCatchStmt { catches, .. }) = s.kind else {
+        let HirStmtKind::TryCatch(axle_hir::stmt::HirTryCatchStmt { catches, .. }) = s.kind else {
             panic!();
         };
         assert_eq!(catches.len(), 1);
@@ -549,7 +552,8 @@ mod tests {
             Some(&finally),
             sp(),
         );
-        let HirStmtKind::TryCatch(axle_hir::HirTryCatchStmt { finally_block, .. }) = s.kind else {
+        let HirStmtKind::TryCatch(axle_hir::stmt::HirTryCatchStmt { finally_block, .. }) = s.kind
+        else {
             panic!("expected a try-catch statement");
         };
         assert!(
@@ -562,7 +566,8 @@ mod tests {
     fn test_try_catch_without_a_finally_leaves_the_field_empty() {
         let mut ctx = LowerCtx::new();
         let s = try_catch(&mut ctx, &AstBlock::empty(sp()), &[], None, sp());
-        let HirStmtKind::TryCatch(axle_hir::HirTryCatchStmt { finally_block, .. }) = s.kind else {
+        let HirStmtKind::TryCatch(axle_hir::stmt::HirTryCatchStmt { finally_block, .. }) = s.kind
+        else {
             panic!("expected a try-catch statement");
         };
         assert!(finally_block.is_none(), "absent `finally` stays `None`");

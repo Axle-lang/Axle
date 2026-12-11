@@ -10,7 +10,7 @@
 //! That single divergence lives here so the shared path reads as shared.
 
 use axle_diagnostics::Span;
-use axle_hir::{HirField, HirTypeDef, TraitEdgeArgs};
+use axle_hir::program::{HirField, HirTypeDef, TraitEdgeArgs};
 use axle_hir_core::ids::TypeId;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::ClassOrigin;
@@ -146,7 +146,7 @@ pub(super) fn instance(ctx: &mut LowerCtx, plan: MintPlan<'_>) -> TypeId {
                 type_args: resolved_args.to_vec(),
                 template_id: Some(template_id),
                 span,
-                facts: axle_hir::ClassFacts {
+                facts: axle_hir::program::ClassFacts {
                     origin,
                     ..Default::default()
                 },

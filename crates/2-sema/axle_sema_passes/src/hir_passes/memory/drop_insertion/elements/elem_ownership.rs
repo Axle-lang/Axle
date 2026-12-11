@@ -39,10 +39,10 @@
 
 use std::collections::HashSet;
 
+use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind, SlotFill};
+use axle_hir::program::{HirFunction, HirTypeDef};
+use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_function, walk_hir_stmt, HirVisit};
-use axle_hir::{
-    HirCallTarget, HirExpr, HirExprKind, HirFunction, HirStmt, HirStmtKind, HirTypeDef, SlotFill,
-};
 use axle_hir_core::ids::{LocalId, TypeId};
 use axle_hir_core::ty::HirType;
 
@@ -103,7 +103,7 @@ pub(in super::super) struct ElementFacts<'a, 'b> {
     /// The program's type table, to tell a heap class from a value type.
     pub(in super::super) types: &'a [(TypeId, HirTypeDef)],
     /// Every stdlib class whose value is a registry index rather than an
-    /// address ([`axle_hir::HirProgram::stdlib_handle_classes`]). A slot of one
+    /// address ([`axle_hir::program::HirProgram::stdlib_handle_classes`]). A slot of one
     /// is not a heap object and must not be freed.
     pub(in super::super) handle_classes: &'a HashSet<TypeId>,
     /// The locals of the body holding an allocation nothing else reads and that

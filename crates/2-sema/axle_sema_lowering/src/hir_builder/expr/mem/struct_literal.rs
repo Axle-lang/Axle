@@ -21,12 +21,13 @@
 
 use std::mem;
 
+use axle_ast::declaration::Mutability;
+use axle_ast::expression::Expression as AstExpression;
 use axle_ast::expression::FieldInit;
-use axle_ast::{Expression as AstExpression, Mutability};
 use axle_diagnostics::Span;
-use axle_hir::{
-    HirBlock, HirExpr, HirExprKind, HirFieldInit, HirStmt, HirStmtKind, HirStructInit, HirTypeDef,
-};
+use axle_hir::expr::{HirExpr, HirExprKind, HirFieldInit, HirStructInit};
+use axle_hir::program::HirTypeDef;
+use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir_core::ids::TypeId;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::AccessBytes;
@@ -338,7 +339,7 @@ fn fill_from_spread(
         let ty = base_hir.ty.clone();
         ctx.push_local(local, SPREAD_BASE_NAME, ty.clone(), span);
         let decl = HirStmt::new(
-            HirStmtKind::VariableDecl(axle_hir::HirVariableDecl {
+            HirStmtKind::VariableDecl(axle_hir::stmt::HirVariableDecl {
                 local,
                 name: SPREAD_BASE_NAME.to_string(),
                 ty: ty.clone(),
@@ -357,7 +358,7 @@ fn fill_from_spread(
         let value = ctx.make_expr(
             span,
             ty,
-            HirExprKind::Field(axle_hir::HirFieldExpr {
+            HirExprKind::Field(axle_hir::expr::HirFieldExpr {
                 receiver: Box::new(receiver),
                 index,
                 origin: ty_id,
@@ -407,7 +408,9 @@ fn check_field_assignable(
 
 #[cfg(test)]
 mod tests {
-    use axle_ast::{ExpressionKind, NodeId, Visibility};
+    use axle_ast::declaration::Visibility;
+    use axle_ast::expression::ExpressionKind;
+    use axle_ast::NodeId;
     use axle_hir_core::ids::TypeId;
 
     use super::*;

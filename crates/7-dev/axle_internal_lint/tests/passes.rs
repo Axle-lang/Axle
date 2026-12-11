@@ -505,7 +505,7 @@ fn test_kind_match_outside_a_dispatcher_is_rejected() {
     let t = tree_at(&[(
         &cg("optimization/attrs.rs"),
         r#"
-use axle_hir::{HirExpr, HirExprKind};
+use axle_hir::expr::{HirExpr, HirExprKind};
 
 pub fn width(expr: &HirExpr) -> u32 {
     match &expr.kind {
@@ -527,7 +527,7 @@ fn test_kind_match_split_across_lines_is_still_rejected() {
     let t = tree_at(&[(
         &cg("optimization/attrs.rs"),
         r#"
-use axle_hir::{HirExpr, HirExprKind};
+use axle_hir::expr::{HirExpr, HirExprKind};
 
 pub fn width(expr: &HirExpr) -> u32 {
     match
@@ -547,7 +547,7 @@ fn test_kind_matches_macro_is_rejected() {
     let t = tree_at(&[(
         &cg("optimization/attrs.rs"),
         r#"
-use axle_hir::{HirExpr, HirExprKind};
+use axle_hir::expr::{HirExpr, HirExprKind};
 
 pub fn is_unit(expr: &HirExpr) -> bool {
     matches!(&expr.kind, HirExprKind::Unit)
@@ -562,7 +562,7 @@ fn test_kind_match_in_the_declared_dispatcher_is_accepted() {
     let t = tree_at(&[(
         "crates/3-codegen/axle_codegen_lowering/src/expr/dispatcher.rs",
         r#"
-use axle_hir::{HirExpr, HirExprKind};
+use axle_hir::expr::{HirExpr, HirExprKind};
 
 pub fn lower(expr: &HirExpr) -> u32 {
     match &expr.kind {
@@ -583,7 +583,8 @@ fn test_kind_match_on_a_stamped_classification_is_accepted() {
     let t = tree_at(&[(
         &cg("optimization/attrs.rs"),
         r#"
-use axle_hir::{HirFunction, HirFunctionKind};
+use axle_hir::program::HirFunction;
+use axle_hir::HirFunctionKind;
 
 pub fn is_free(f: &HirFunction) -> bool {
     matches!(f.kind, HirFunctionKind::Free)
@@ -603,7 +604,7 @@ fn test_kind_match_in_sema_is_accepted() {
     let t = tree(&[(
         "lower.rs",
         r#"
-use axle_hir::{HirExpr, HirExprKind};
+use axle_hir::expr::{HirExpr, HirExprKind};
 
 pub fn stamp(expr: &HirExpr) -> u32 {
     match &expr.kind {
@@ -676,7 +677,7 @@ fn test_hir_walker_fact_signature_is_rejected() {
     let t = tree_at(&[(
         &cg("optimization/attrs.rs"),
         r#"
-use axle_hir::HirExpr;
+use axle_hir::expr::HirExpr;
 
 pub fn is_constant(
     expr: &HirExpr,
@@ -690,14 +691,14 @@ pub fn is_constant(
 }
 
 /// The qualified spelling is the same signature. The text pattern had to name
-/// it as an alternative, and until it did, writing `&axle_hir::HirExpr` was
+/// it as an alternative, and until it did, writing `&axle_hir::expr::HirExpr` was
 /// enough to leave the gate looking for nothing.
 #[test]
 fn test_hir_walker_qualified_and_lifetimed_signature_is_rejected() {
     let t = tree_at(&[(
         &cg("optimization/attrs.rs"),
         r#"
-pub fn depth<'h>(f: &'h axle_hir::HirFunction) -> usize {
+pub fn depth<'h>(f: &'h axle_hir::program::HirFunction) -> usize {
     let _ = f;
     0
 }
@@ -711,7 +712,8 @@ fn test_hir_walker_lowering_and_allowlisted_predicate_are_accepted() {
     let t = tree_at(&[(
         &cg("optimization/attrs.rs"),
         r#"
-use axle_hir::{HirExpr, HirFunction};
+use axle_hir::expr::HirExpr;
+use axle_hir::program::HirFunction;
 
 /// A lowering emits IR; it does not answer a question.
 pub fn lower(expr: &HirExpr) -> Result<u32, String> {
@@ -736,7 +738,8 @@ fn test_hir_walker_fact_signature_in_reading_surface_is_accepted() {
     let t = tree_at(&[(
         &cg("read/function.rs"),
         r#"
-use axle_hir::{HirFunction, TypeId};
+use axle_hir::program::HirFunction;
+use axle_hir::TypeId;
 
 pub fn async_frame(f: &HirFunction) -> Option<TypeId> {
     f.async_frame
@@ -756,7 +759,8 @@ fn test_hir_walker_fact_signature_outside_reading_surface_is_rejected() {
     let t = tree_at(&[(
         &cg("optimization/attrs.rs"),
         r#"
-use axle_hir::{HirFunction, TypeId};
+use axle_hir::program::HirFunction;
+use axle_hir::TypeId;
 
 pub fn async_frame(f: &HirFunction) -> Option<TypeId> {
     f.async_frame
@@ -786,7 +790,8 @@ pub fn of_operand(expr: &HirExpr) -> bool {
         (
             &cg("alloc/transitions.rs"),
             r#"
-use axle_hir::{facts::of_operand, HirExpr};
+use axle_hir::facts::of_operand;
+use axle_hir::expr::HirExpr;
 
 pub fn keeps_null_guard(inner: &HirExpr) -> Result<bool, String> {
     Ok(of_operand(inner))
@@ -819,7 +824,7 @@ impl HirExpr {
         (
             &cg("mem/field.rs"),
             r#"
-use axle_hir::HirExpr;
+use axle_hir::expr::HirExpr;
 
 pub fn tag(receiver: &HirExpr) -> Result<bool, String> {
     Ok(receiver.reinterprets_bytes())
@@ -865,7 +870,7 @@ impl HirLValue {
         (
             &cg("optimization/metadata/tbaa/tree.rs"),
             r#"
-use axle_hir::HirLValue;
+use axle_hir::expr::HirLValue;
 
 pub fn tag(target: &HirLValue) -> Result<bool, String> {
     Ok(target.alias())
@@ -904,7 +909,8 @@ impl HirLValue {
         (
             &cg("optimization/metadata/tbaa/tree.rs"),
             r#"
-use axle_hir::{AccessBytes, HirLValue};
+use axle_hir::AccessBytes;
+use axle_hir::expr::HirLValue;
 
 pub fn tag(target: &HirLValue) -> AccessBytes {
     target.access_bytes()
@@ -1122,7 +1128,8 @@ pub fn terminates(block: &HirBlock) -> bool {
         (
             &cg("stmt/terminates.rs"),
             r#"
-use axle_hir::{facts::terminates, HirBlock};
+use axle_hir::facts::terminates;
+use axle_hir::stmt::HirBlock;
 
 pub fn arm_done(block: &HirBlock) -> Result<bool, String> {
     Ok(terminates(block))
@@ -1387,7 +1394,8 @@ fn test_handwritten_default_is_rejected_and_a_real_value_is_not() {
     let t = tree(&[(
         "build.rs",
         r#"
-use axle_hir::{FpMode, HirFunction, HirType};
+use axle_hir::{FpMode, HirType};
+use axle_hir::program::HirFunction;
 
 pub fn restates_a_default() -> HirFunction {
     HirFunction {

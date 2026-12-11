@@ -8,7 +8,7 @@
 //! `Tile t = …;` both parse as *something*, and the diagnostic would then
 //! point at the wrong thing.
 
-use axle_ast::{DestructureBinding, DestructureDecl, Mutability, VariableDecl};
+use axle_ast::declaration::{DestructureBinding, DestructureDecl, Mutability, VariableDecl};
 
 use axle_lexer::Token;
 

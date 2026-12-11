@@ -41,11 +41,10 @@ mod substitute;
 use std::collections::{HashMap, HashSet};
 use std::mem;
 
+use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
+use axle_hir::program::{HirFunction, HirProgram, HirTypeDef, NodeIdAllocator};
+use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_block_mut, HirVisitMut};
-use axle_hir::{
-    HirBlock, HirExpr, HirExprKind, HirFunction, HirLValue, HirProgram, HirStmt, HirStmtKind,
-    HirTypeDef, NodeIdAllocator,
-};
 use axle_hir_core::ids::{FunctionId, HirNodeId, ParamId, TypeId};
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::{CtorDisposition, DtorOrigin, HirFunctionKind};
@@ -177,7 +176,7 @@ fn compute_eligible(program: &HirProgram) -> HashMap<FunctionId, EligibleCtor> {
 /// The field list of a base-less, non-generic class or exception, or
 /// `None` for anything else (a base chain / template / struct / enum is
 /// out of scope for the first cut).
-fn base_less_class_fields(def: &HirTypeDef) -> Option<&[axle_hir::HirField]> {
+fn base_less_class_fields(def: &HirTypeDef) -> Option<&[axle_hir::program::HirField]> {
     match def {
         HirTypeDef::Class {
             fields,
@@ -207,7 +206,7 @@ fn base_less_class_fields(def: &HirTypeDef) -> Option<&[axle_hir::HirField]> {
 fn ctor_is_inlinable(
     ctor: &HirFunction,
     class: TypeId,
-    fields: &[axle_hir::HirField],
+    fields: &[axle_hir::program::HirField],
     self_param: ParamId,
     has_dtor: &HashSet<TypeId>,
 ) -> bool {
@@ -423,10 +422,9 @@ impl Splicer<'_> {
 mod tests {
     use axle_common::{Mutability, OwnershipKind};
     use axle_diagnostics::Span;
-    use axle_hir::{
-        HirAllocation, HirAssignExpr, HirBlock, HirExpr, HirField, HirLValue, HirParameter,
-        HirStmt, HirVariableDecl,
-    };
+    use axle_hir::expr::{HirAllocation, HirAssignExpr, HirExpr, HirLValue};
+    use axle_hir::program::{HirField, HirParameter};
+    use axle_hir::stmt::{HirBlock, HirStmt, HirVariableDecl};
     use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, ParamId};
     use axle_hir_core::naming::Visibility;
     use axle_hir_core::verdict::{AccessBytes, InlineRequest};

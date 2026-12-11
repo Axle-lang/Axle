@@ -2,7 +2,7 @@
 
 use axle_common::IntBits;
 use axle_diagnostics::Span;
-use axle_hir::HirProgram;
+use axle_hir::program::HirProgram;
 use axle_hir_core::ids::{HirNodeId, LocalId, ParamId};
 use axle_hir_core::ty::{ArraySize, HirType};
 use axle_hir_exports::StdlibMetadata;

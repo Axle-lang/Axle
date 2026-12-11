@@ -22,7 +22,8 @@ mod stmt;
 
 use std::fmt::Write;
 
-use crate::{HirExpr, HirFunction, HirProgram, HirTypeDef};
+use crate::expr::HirExpr;
+use crate::program::{HirFunction, HirProgram, HirTypeDef};
 
 use super::pretty_type;
 use stmt::StatementWriter;
@@ -284,7 +285,7 @@ fn write_lambda(
     out: &mut String,
     program: &HirProgram,
     detail: DumpDetail,
-    lam: &crate::HirLambda,
+    lam: &crate::program::HirLambda,
 ) {
     let _ = write!(out, "    LambdaId({}): ", lam.id.0);
     if lam.is_async {
@@ -330,10 +331,9 @@ mod tests {
     use axle_hir_core::ty::{HirType, ScalarSignedness};
     use axle_hir_core::verdict::HirFunctionKind;
 
-    use crate::{
-        HirArithBinary, HirBlock, HirExpr, HirExprKind, HirFunction, HirParameter, HirProgram,
-        HirStmt, HirStmtKind, HirVariableDecl,
-    };
+    use crate::expr::{HirArithBinary, HirExpr, HirExprKind};
+    use crate::program::{HirFunction, HirParameter, HirProgram};
+    use crate::stmt::{HirBlock, HirStmt, HirStmtKind, HirVariableDecl};
 
     use super::expr::expr_to_str;
     use super::*;

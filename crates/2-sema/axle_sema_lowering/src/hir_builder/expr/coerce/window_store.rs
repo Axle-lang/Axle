@@ -18,7 +18,8 @@
 //! keep a bounded local's declared range.
 
 use axle_diagnostics::Span;
-use axle_hir::{HirBlock, HirCastExpr, HirExpr, HirExprKind};
+use axle_hir::expr::{HirCastExpr, HirExpr, HirExprKind};
+use axle_hir::stmt::HirBlock;
 use axle_hir_core::ops::CastKind;
 use axle_hir_core::ty::{HirType, ScalarSignedness};
 use axle_interval::arith_fit::{value_verdict, FitVerdict, ValueObligation, Window};

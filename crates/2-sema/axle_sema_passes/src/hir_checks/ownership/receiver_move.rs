@@ -47,10 +47,10 @@
 //!
 //! [`OwnershipFacts`]: axle_sema_facts::ownership::retention::OwnershipFacts
 
+use axle_hir::expr::{HirExpr, HirExprKind, HirLValue, PlaceRef};
+use axle_hir::program::{HirFunction, HirProgram};
+use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir::visitor::HirVisit;
-use axle_hir::{
-    HirExpr, HirExprKind, HirFunction, HirLValue, HirProgram, HirStmt, HirStmtKind, PlaceRef,
-};
 use axle_hir_core::ids::{LocalId, ParamId};
 
 use axle_sema_facts::ownership::escape;

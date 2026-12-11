@@ -11,9 +11,9 @@
 //! lane, `reinterpret` keeps every bit. `convert` and `saturate` are defined on
 //! integer lanes only.
 
-use axle_ast::Expression as AstExpression;
+use axle_ast::expression::Expression as AstExpression;
 use axle_diagnostics::Span;
-use axle_hir::HirExpr;
+use axle_hir::expr::HirExpr;
 use axle_hir_core::vector::{VectorElem, VectorOp, VectorShape};
 
 use super::{make_vec_call, vec_shape, LowerCtx, SemanticError};

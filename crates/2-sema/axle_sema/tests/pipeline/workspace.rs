@@ -99,7 +99,7 @@ fn run() : void ! ConfigError { }
     assert!(
         hir.types
             .iter()
-            .any(|(_, d)| matches!(d, axle_hir::HirTypeDef::Exception { name, .. } if name == "ConfigError")),
+            .any(|(_, d)| matches!(d, axle_hir::program::HirTypeDef::Exception { name, .. } if name == "ConfigError")),
         "the dependency's exception must reach the merged program"
     );
 }

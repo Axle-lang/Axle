@@ -26,7 +26,10 @@ use std::collections::HashSet;
 use axle_hir_core::ids::{FunctionId, TypeId};
 use axle_hir_core::verdict::{LeakReason, UnwindOwner};
 
-use axle_hir::{refresh_subtree_ids, HirExpr, HirExprKind, HirFunction, HirLValue, HirStmtKind};
+use axle_hir::build::refresh_subtree_ids;
+use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
+use axle_hir::program::HirFunction;
+use axle_hir::stmt::HirStmtKind;
 
 use axle_sema_ownership::decide::{FieldClaims, FieldOwner, FieldScope, Filed};
 

@@ -15,7 +15,7 @@ use std::collections::{HashMap, HashSet};
 use std::mem;
 use std::ptr;
 
-use axle_hir::{AggregateFlow, HirCallExpr, HirExpr, HirExprKind};
+use axle_hir::expr::{AggregateFlow, HirCallExpr, HirExpr, HirExprKind};
 use axle_hir_core::ids::{HirNodeId, LocalId, TypeId};
 use axle_hir_core::ty::HirType;
 

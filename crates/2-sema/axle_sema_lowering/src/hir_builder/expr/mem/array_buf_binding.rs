@@ -35,10 +35,8 @@
 
 use axle_common::{DataInit, Mutability};
 use axle_diagnostics::Span;
-use axle_hir::{
-    HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirLValue, HirNewArray, HirStmt, HirStmtKind,
-    HirVariableDecl,
-};
+use axle_hir::expr::{HirAssignExpr, HirExpr, HirExprKind, HirLValue, HirNewArray};
+use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirVariableDecl};
 use axle_hir_core::stamp::Stamped;
 use axle_hir_core::ty::{ArraySize, HirType};
 use axle_hir_core::verdict::{AccessBytes, HirAllocStrategy, HirLenSource, IndexSignedness};

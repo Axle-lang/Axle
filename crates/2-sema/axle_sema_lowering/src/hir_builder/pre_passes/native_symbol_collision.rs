@@ -22,7 +22,8 @@
 use std::collections::hash_map::Entry;
 use std::collections::HashMap;
 
-use axle_ast::{link_symbol, DeclarationKind, Program};
+use axle_ast::declaration::{link_symbol, DeclarationKind};
+use axle_ast::program::Program;
 use axle_common::abi::runtime_fn::def_for_symbol;
 use axle_diagnostics::Span;
 

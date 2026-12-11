@@ -3,8 +3,8 @@
 
 use std::collections::{HashMap, HashSet};
 
+use axle_hir::program::{HirFunction, HirProgram};
 use axle_hir::visitor::HirVisit;
-use axle_hir::{HirFunction, HirProgram};
 use axle_hir_core::ids::{FunctionId, TypeId};
 use axle_hir_core::verdict::TerminationInfo;
 

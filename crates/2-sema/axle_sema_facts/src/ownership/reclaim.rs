@@ -14,7 +14,9 @@
 use std::collections::HashSet;
 
 use axle_common::limits::HUGE_PAGE_MIN_BYTES;
-use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirFieldInit, HirStructInit, StorageOrigin};
+use axle_hir::expr::{
+    HirCallTarget, HirExpr, HirExprKind, HirFieldInit, HirStructInit, StorageOrigin,
+};
 use axle_hir_core::ids::LocalId;
 use axle_hir_core::ty::{EnumPayloadDrop, HirType};
 
@@ -403,10 +405,9 @@ pub fn ctor_alloc_args(expr: &HirExpr) -> Option<&[HirExpr]> {
 mod tests {
     use axle_common::DataInit;
     use axle_diagnostics::Span;
-    use axle_hir::{
-        CallEffect, HirBlock, HirCallExpr, HirFunction, HirLValue, HirNewArray, HirProgram,
-        HirStmt, HirStmtKind,
-    };
+    use axle_hir::expr::{CallEffect, HirCallExpr, HirLValue, HirNewArray};
+    use axle_hir::program::{HirFunction, HirProgram};
+    use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
     use axle_hir_core::ids::{FunctionId, HirNodeId, TypeId};
     use axle_hir_core::ty::{ArraySize, HirType};
     use axle_hir_core::verdict::{ArrayCountCheck, ArrayCountProof, HirAllocStrategy};
@@ -488,13 +489,13 @@ mod tests {
     /// A struct literal over the given field values, in order.
     fn struct_lit(values: Vec<HirExpr>) -> HirExpr {
         typed(
-            HirExprKind::StructInit(axle_hir::HirStructInit {
+            HirExprKind::StructInit(axle_hir::expr::HirStructInit {
                 ty: TypeId::new(1),
                 name_span: Span::dummy(),
                 fields: values
                     .into_iter()
                     .enumerate()
-                    .map(|(i, value)| axle_hir::HirFieldInit {
+                    .map(|(i, value)| axle_hir::expr::HirFieldInit {
                         index: i as u32,
                         value,
                         span: Span::dummy(),
@@ -642,7 +643,7 @@ mod tests {
     }
 
     /// The literal of `struct_lit`, which every test builds as a `StructInit`.
-    fn literal_of(lit: &HirExpr) -> &axle_hir::HirStructInit {
+    fn literal_of(lit: &HirExpr) -> &axle_hir::expr::HirStructInit {
         match &lit.kind {
             HirExprKind::StructInit(literal) => literal,
             _ => panic!("struct_lit builds a struct literal"),
@@ -779,7 +780,7 @@ mod tests {
         let temp = LocalId::new(9);
         let ty = dyn_array_ty();
         let declare = HirStmt::new(
-            HirStmtKind::VariableDecl(axle_hir::HirVariableDecl {
+            HirStmtKind::VariableDecl(axle_hir::stmt::HirVariableDecl {
                 local: temp,
                 name: "t".into(),
                 ty: ty.clone(),
@@ -826,7 +827,7 @@ mod tests {
     fn test_a_field_chosen_between_null_and_a_fresh_buffer_does_not_disqualify() {
         let choice = |otherwise: HirExpr| {
             typed(
-                HirExprKind::Ternary(axle_hir::HirConditional {
+                HirExprKind::Ternary(axle_hir::expr::HirConditional {
                     cond: Box::new(typed(HirExprKind::BoolLiteral(true), HirType::Bool)),
                     then_expr: Box::new(typed(HirExprKind::NullLiteral, dyn_array_ty())),
                     else_expr: Box::new(otherwise),
@@ -991,7 +992,7 @@ mod tests {
 
     fn declare(local: LocalId, init: HirExpr) -> HirStmt {
         HirStmt::new(
-            HirStmtKind::VariableDecl(axle_hir::HirVariableDecl {
+            HirStmtKind::VariableDecl(axle_hir::stmt::HirVariableDecl {
                 local,
                 name: format!("l{}", local.0),
                 ty: HirType::I8,
@@ -1121,7 +1122,7 @@ mod tests {
 
     /// `*0 = local;` — the value of `local` parked in a slot.
     fn park(local: LocalId) -> HirStmt {
-        let store = HirExprKind::Assign(axle_hir::HirAssignExpr {
+        let store = HirExprKind::Assign(axle_hir::expr::HirAssignExpr {
             target: HirLValue::Deref(Box::new(expr(HirExprKind::IntLiteral(0)))),
             value: Box::new(expr(HirExprKind::Local(local))),
         });
@@ -1138,7 +1139,7 @@ mod tests {
 
     fn while_running(body: Vec<HirStmt>) -> HirStmt {
         HirStmt::new(
-            HirStmtKind::While(axle_hir::HirWhileStmt {
+            HirStmtKind::While(axle_hir::stmt::HirWhileStmt {
                 condition: expr(HirExprKind::BoolLiteral(true)),
                 body: HirBlock::new(body, Span::dummy()),
                 bounds_prechecks: Vec::new(),
@@ -1230,7 +1231,7 @@ mod tests {
     /// `new T()` on the heap, typed as the owned object it yields.
     fn heap_object() -> HirExpr {
         typed(
-            HirExprKind::HeapAlloc(axle_hir::HirAllocation {
+            HirExprKind::HeapAlloc(axle_hir::expr::HirAllocation {
                 ty: TypeId::new(1),
                 args: vec![],
                 strategy: Default::default(),
@@ -1254,7 +1255,7 @@ mod tests {
 
     fn ternary_of(then_expr: HirExpr, else_expr: HirExpr) -> HirExpr {
         typed(
-            HirExprKind::Ternary(axle_hir::HirConditional {
+            HirExprKind::Ternary(axle_hir::expr::HirConditional {
                 cond: Box::new(typed(HirExprKind::BoolLiteral(true), HirType::Bool)),
                 then_expr: Box::new(then_expr),
                 else_expr: Box::new(else_expr),
@@ -1265,7 +1266,7 @@ mod tests {
 
     fn coalesce_of(lhs: HirExpr, rhs: HirExpr) -> HirExpr {
         typed(
-            HirExprKind::NullCoalesce(axle_hir::HirNullCoalesce {
+            HirExprKind::NullCoalesce(axle_hir::expr::HirNullCoalesce {
                 lhs: Box::new(lhs),
                 rhs: Box::new(rhs),
                 branchless: false,
@@ -1277,15 +1278,15 @@ mod tests {
     fn match_of(bodies: Vec<HirExpr>) -> HirExpr {
         let arms = bodies
             .into_iter()
-            .map(|body| axle_hir::HirMatchArm {
-                pattern: axle_hir::HirPattern::Wildcard,
+            .map(|body| axle_hir::expr::HirMatchArm {
+                pattern: axle_hir::pattern::HirPattern::Wildcard,
                 guard: None,
                 body,
                 span: Span::dummy(),
             })
             .collect();
         typed(
-            HirExprKind::Match(axle_hir::HirMatch {
+            HirExprKind::Match(axle_hir::expr::HirMatch {
                 scrutinee: Box::new(typed(HirExprKind::IntLiteral(1), HirType::I32)),
                 arms,
             }),

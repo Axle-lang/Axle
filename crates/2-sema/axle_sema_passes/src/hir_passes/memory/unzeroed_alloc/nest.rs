@@ -14,7 +14,8 @@
 //! zero-fill.
 
 use axle_common::Mutability;
-use axle_hir::{HirBlock, HirExpr, HirExprKind, HirForPattern, HirStmt, HirStmtKind};
+use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::stmt::{HirBlock, HirForPattern, HirStmt, HirStmtKind};
 use axle_hir_core::ids::LocalId;
 use axle_hir_core::ops::ArithOp;
 

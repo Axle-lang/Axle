@@ -6,7 +6,7 @@
 //! (or worse, the reverse) in every guard codegen emits.
 
 use axle_diagnostics::Span;
-use axle_hir::{CallEffect, HirAssignExpr, HirCallExpr, HirIndexExpr};
+use axle_hir::expr::{CallEffect, HirAssignExpr, HirCallExpr, HirIndexExpr};
 use axle_hir_core::ids::HirNodeId;
 use axle_hir_core::stamp::Stamped;
 use axle_hir_core::ty::HirType;
@@ -211,7 +211,7 @@ fn test_len_source_frame_buffer_length_is_its_constant_count() {
             HirNodeId::new(3),
             Span::dummy(),
             HirType::I64,
-            HirExprKind::ArrayLen(axle_hir::HirArrayLen {
+            HirExprKind::ArrayLen(axle_hir::expr::HirArrayLen {
                 receiver: Box::new(local_expr(id, HirType::HeapOwned(Box::new(HirType::I32)))),
                 len_source: HirLenSource::Header,
             }),
@@ -241,7 +241,7 @@ fn test_len_source_rebound_frame_buffer_length_keeps_the_header() {
         HirNodeId::new(3),
         Span::dummy(),
         HirType::I64,
-        HirExprKind::ArrayLen(axle_hir::HirArrayLen {
+        HirExprKind::ArrayLen(axle_hir::expr::HirArrayLen {
             receiver: Box::new(local_expr(3, HirType::HeapOwned(Box::new(HirType::I32)))),
             len_source: HirLenSource::Header,
         }),
@@ -266,7 +266,7 @@ fn test_len_source_rebound_frame_buffer_length_keeps_the_header() {
 #[test]
 fn test_len_source_frame_buffer_counts_need_the_verdict_and_the_shape() {
     use axle_common::DataInit;
-    use axle_hir::HirNewArray;
+    use axle_hir::expr::HirNewArray;
     use axle_hir_core::verdict::{FrameConfinement, HirAllocStrategy};
 
     let declare = |local: u32, confinement: FrameConfinement, count: i128| {
@@ -290,7 +290,7 @@ fn test_len_source_frame_buffer_counts_need_the_verdict_and_the_shape() {
             }),
         );
         HirStmt::new(
-            HirStmtKind::VariableDecl(axle_hir::HirVariableDecl {
+            HirStmtKind::VariableDecl(axle_hir::stmt::HirVariableDecl {
                 local: LocalId::new(local),
                 name: "buf".into(),
                 ty: HirType::HeapOwned(Box::new(HirType::I64)),
@@ -338,7 +338,7 @@ fn declare_literal(elements: i64) -> HirStmt {
         })
         .collect();
     HirStmt::new(
-        HirStmtKind::VariableDecl(axle_hir::HirVariableDecl {
+        HirStmtKind::VariableDecl(axle_hir::stmt::HirVariableDecl {
             local: LocalId::new(LITERAL_LOCAL),
             name: "a".into(),
             ty: array.clone(),

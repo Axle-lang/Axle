@@ -26,7 +26,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use axle_hir::{HirFunction, HirProgram};
+use axle_hir::program::{HirFunction, HirProgram};
 use axle_hir_core::ids::{LocalId, ParamId};
 
 use axle_sema_facts::call::param_index::{ParamIndex, ParamRows};

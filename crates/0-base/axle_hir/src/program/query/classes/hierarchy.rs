@@ -11,7 +11,7 @@ use axle_hir_core::ids::TypeId;
 use axle_hir_core::ty::hierarchy::{walk_chain, Chain};
 
 use crate::program::HirProgram;
-use crate::HirTypeDef;
+use crate::program::HirTypeDef;
 
 /// One step up the `base` chain, over the type table alone.
 ///

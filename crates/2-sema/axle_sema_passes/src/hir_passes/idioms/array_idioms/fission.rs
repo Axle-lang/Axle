@@ -28,7 +28,8 @@
 
 use std::collections::HashSet;
 
-use axle_hir::{HirBlock, HirExpr, HirExprKind, HirLValue, HirRangeBinary, HirStmt, HirStmtKind};
+use axle_hir::expr::{HirExpr, HirExprKind, HirLValue, HirRangeBinary};
+use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir_core::ids::LocalId;
 
 use super::alias::peel_local;
@@ -179,7 +180,8 @@ fn is_fission_safe_expr(expr: &HirExpr, touched: &HashSet<LocalId>) -> bool {
 mod tests {
     use axle_common::Mutability;
     use axle_diagnostics::Span;
-    use axle_hir::{HirArithBinary, HirAssignExpr, HirIndexExpr, HirRangeBinary, HirVariableDecl};
+    use axle_hir::expr::{HirArithBinary, HirAssignExpr, HirIndexExpr, HirRangeBinary};
+    use axle_hir::stmt::HirVariableDecl;
     use axle_hir_core::ids::HirNodeId;
     use axle_hir_core::ops::ArithOp;
     use axle_hir_core::stamp::Stamped;
@@ -594,7 +596,7 @@ mod tests {
     #[test]
     fn test_try_peel_other_stmt_if_is_rejected() {
         let if_stmt = HirStmt::new(
-            HirStmtKind::If(axle_hir::HirIfStmt {
+            HirStmtKind::If(axle_hir::stmt::HirIfStmt {
                 condition: HirExpr::new(
                     HirNodeId::new(0),
                     sp(),

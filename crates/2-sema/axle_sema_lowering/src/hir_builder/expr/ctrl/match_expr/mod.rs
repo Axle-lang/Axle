@@ -19,11 +19,12 @@ mod pattern_variant;
 
 use std::collections::HashSet;
 
+use axle_ast::expression::Expression as AstExpression;
 use axle_ast::statement::MatchArm;
-use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
 use axle_hir::build::NodeBuilder;
-use axle_hir::{HirExpr, HirExprKind, HirMatch, HirMatchArm, HirPattern};
+use axle_hir::expr::{HirExpr, HirExprKind, HirMatch, HirMatchArm};
+use axle_hir::pattern::HirPattern;
 use axle_hir_core::ty::HirType;
 
 use crate::assignability::{join_branch_types, AssignContext};

@@ -12,9 +12,8 @@ use std::mem;
 
 use axle_common::Mutability;
 use axle_diagnostics::Span;
-use axle_hir::{
-    HirArraySegment, HirBlock, HirExpr, HirExprKind, HirStmt, HirStmtKind, HirVariableDecl,
-};
+use axle_hir::expr::{HirArraySegment, HirExpr, HirExprKind};
+use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirVariableDecl};
 use axle_hir_core::ids::TypeId;
 use axle_hir_core::ty::{ArraySize, HirType};
 use axle_hir_core::verdict::{HirAllocStrategy, RefcountAtomicity};

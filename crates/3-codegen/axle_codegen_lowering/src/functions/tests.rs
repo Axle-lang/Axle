@@ -2,7 +2,8 @@
 
 use axle_common::{Mutability, OwnershipKind};
 use axle_diagnostics::Span;
-use axle_hir::{HirBlock, HirFunction, HirProgram, HirTypeDef};
+use axle_hir::program::{HirFunction, HirProgram, HirTypeDef};
+use axle_hir::stmt::HirBlock;
 use axle_hir_core::ids::{ArenaId, LocalId, ParamId};
 use axle_hir_core::naming::Visibility;
 use axle_hir_core::ty::HirType;
@@ -52,13 +53,13 @@ fn i32_returning_function_emits_ret_zero() {
 /// its caller's live objects.
 #[test]
 fn test_emit_body_arena_using_function_marks_then_rewinds() {
-    use axle_hir::HirArenaAllocation;
+    use axle_hir::expr::HirArenaAllocation;
     let ctx = Context::new();
     // Use a Struct so codegen has fields to work with for the alloc.
     let mut hir = HirProgram::new();
     let ty = hir.push_type(HirTypeDef::Struct {
         name: "Point".into(),
-        fields: vec![axle_hir::HirField {
+        fields: vec![axle_hir::program::HirField {
             name: "x".into(),
             ty: HirType::I32,
             span: Span::dummy(),
@@ -165,7 +166,8 @@ fn void_function_returns_void() {
 
 // Expression + statement lowering coverage.
 
-use axle_hir::{HirExpr, HirExprKind, HirStmt, HirStmtKind};
+use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir_core::ids::HirNodeId;
 
 fn fn_with_body(name: &str, ret: HirType, body: HirBlock) -> HirFunction {
@@ -210,7 +212,7 @@ fn let_and_load_roundtrip_compiles() {
     let local = LocalId::new(0);
     let stmts = vec![
         HirStmt::new(
-            HirStmtKind::VariableDecl(axle_hir::HirVariableDecl {
+            HirStmtKind::VariableDecl(axle_hir::stmt::HirVariableDecl {
                 local,
                 name: "x".into(),
                 ty: HirType::I32,
@@ -275,8 +277,8 @@ fn test_tail_returns_without_result_is_internal_err() {
     );
 }
 
-fn param(idx: u32, name: &str, ty: HirType) -> axle_hir::HirParameter {
-    axle_hir::HirParameter {
+fn param(idx: u32, name: &str, ty: HirType) -> axle_hir::program::HirParameter {
+    axle_hir::program::HirParameter {
         id: ParamId::new(idx),
         name: name.into(),
         ty,
@@ -297,7 +299,7 @@ fn param(idx: u32, name: &str, ty: HirType) -> axle_hir::HirParameter {
 fn handle_class(hir: &mut HirProgram) -> axle_hir_core::ids::TypeId {
     let ty = hir.push_type(HirTypeDef::Struct {
         name: "File".into(),
-        fields: vec![axle_hir::HirField {
+        fields: vec![axle_hir::program::HirField {
             name: "handle".into(),
             ty: HirType::I64,
             span: Span::dummy(),
@@ -406,7 +408,7 @@ fn param_passthrough_compiles() {
     // fn id(x: i32) : i32 { return x; }
     let ctx = Context::new();
     let param_id = ParamId::new(0);
-    let param = axle_hir::HirParameter {
+    let param = axle_hir::program::HirParameter {
         id: param_id,
         name: "x".into(),
         ty: HirType::I32,
@@ -484,7 +486,10 @@ fn exception_def(name: &str) -> HirTypeDef {
 }
 
 /// `fn f(x) : i32 { return x; }` with the parameter `p` in place of `x`.
-fn returns_param_fn(name: &str, p: axle_hir::HirParameter) -> axle_hir::HirFunction {
+fn returns_param_fn(
+    name: &str,
+    p: axle_hir::program::HirParameter,
+) -> axle_hir::program::HirFunction {
     let read_param = HirExpr::new(
         HirNodeId::new(0),
         Span::dummy(),

@@ -10,7 +10,7 @@
 //!
 //! # Why one grouped field and not six on the variant
 //!
-//! [`crate::HirTypeDef::Class`] is an enum variant, so every one of its fields
+//! [`crate::program::HirTypeDef::Class`] is an enum variant, so every one of its fields
 //! is written at every construction site. Six independent fields would be six
 //! `Default`s spelled out at each of them, and — worse — six places for a
 //! future fact to be added to five of. One named group is one line per site,
@@ -22,7 +22,7 @@
 //! invisible: a dump shows nothing, and a reader cannot tell "the analysis
 //! decided this" from "the analysis never ran". Worse, several can run in
 //! opposite directions — `thread_local_shared_classes` is a positive set where
-//! absence means *no*, [`crate::HirProgram::requires_zero_init`] a map whose
+//! absence means *no*, [`crate::program::HirProgram::requires_zero_init`] a map whose
 //! *absent key* means `true` — so reading them requires remembering which. The
 //! enums below say the answer out loud, and their `Default` is that same
 //! silence made explicit.

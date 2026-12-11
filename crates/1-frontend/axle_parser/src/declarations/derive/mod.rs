@@ -27,7 +27,9 @@ mod tostring;
 mod value;
 
 use axle_ast::declaration::ClassDecl;
-use axle_ast::{Annotation, AnnotationArg, DeclarationKind, ExpressionKind, Span, DERIVE};
+use axle_ast::declaration::{Annotation, AnnotationArg, DeclarationKind, DERIVE};
+use axle_ast::expression::ExpressionKind;
+use axle_ast::Span;
 
 use crate::error::ParseError;
 use crate::messages;
@@ -157,7 +159,8 @@ impl Parser {
 
 #[cfg(test)]
 mod tests {
-    use axle_ast::{AxleType, ClassMember, DeclarationKind};
+    use axle_ast::declaration::{ClassMember, DeclarationKind};
+    use axle_ast::types::AxleType;
 
     use axle_lexer::tokenize;
 

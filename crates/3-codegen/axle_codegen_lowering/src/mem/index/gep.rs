@@ -13,7 +13,7 @@
 pub(super) use super::plan::{Addressing, GepPlan};
 
 use axle_common::IntBits;
-use axle_hir::HirExpr;
+use axle_hir::expr::HirExpr;
 use axle_hir_core::verdict::{BoundsCheckPolicy, HirLenSource, IndexSignedness};
 
 use axle_codegen_llvm_kernel::bounds::{InBounds, IndexProof};
@@ -56,7 +56,7 @@ impl<'a> IndexAccess<'a> {
     /// same stamp.
     ///
     /// A vector builtin addresses its buffer through a call argument, not an
-    /// [`axle_hir::HirIndexExpr`]: its `len_source` is the
+    /// [`axle_hir::expr::HirIndexExpr`]: its `len_source` is the
     /// `CallEffect::buffer_len` `hir_analyses::len_source` stamped on the call.
     /// `check` is `Elided`, so no guard can disagree with it.
     pub fn unguarded(receiver: &'a HirExpr, idx: &'a HirExpr, len_source: HirLenSource) -> Self {
@@ -269,7 +269,7 @@ fn discharge_bounds<'ctx, 'hir>(
 /// One field, one decision.
 fn gep_shape<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    receiver: &axle_hir::HirExpr,
+    receiver: &axle_hir::expr::HirExpr,
     len_source: HirLenSource,
 ) -> Result<ElemGep<'ctx>, CodegenError> {
     // `peel_array` matches static `T[N]` and dynamic `T[]` alike; only a static
@@ -368,10 +368,9 @@ fn emit_or_reuse_gep<'ctx, 'hir>(
 mod tests {
     use axle_common::{DataInit, Mutability};
     use axle_diagnostics::Span;
-    use axle_hir::{
-        HirArithBinary, HirBlock, HirExpr, HirExprKind, HirFunction, HirIndexExpr, HirNewArray,
-        HirParameter, HirProgram, HirStmt, HirStmtKind, HirVariableDecl,
-    };
+    use axle_hir::expr::{HirArithBinary, HirExpr, HirExprKind, HirIndexExpr, HirNewArray};
+    use axle_hir::program::{HirFunction, HirParameter, HirProgram};
+    use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirVariableDecl};
     use axle_hir_core::ids::{HirNodeId, LocalId, ParamId};
     use axle_hir_core::ops::ArithOp;
     use axle_hir_core::stamp::{PassId, Reason, Stamped};

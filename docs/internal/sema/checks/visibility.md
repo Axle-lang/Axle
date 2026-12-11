@@ -21,7 +21,7 @@ member and the type that declared it form a `Sight` triple, and
 Five rungs. Four name a **place**, nested, so each admits everything the
 one before it did; the fifth names a **set of types**.
 
-| `axle_ast::Visibility` | marker | admits |
+| `axle_ast::declaration::Visibility` | marker | admits |
 |---|---|---|
 | `Private` | *(none)* | the declaring class — for a `struct` or `enum`, **open**: as visible as the struct itself (`Public`), narrowed only by a written rung |
 | `Derived` | `pub(derived)` | the declaring class and every type deriving from it |
@@ -191,4 +191,4 @@ prefix to publish the method, or drop the marker to keep it internal.
 | Struct literal `S { … }` initialising a field that is not visible at the literal | not refused; only writes through an existing value are | `hir_builder/expr/access_grp/access.rs` (`lookup_field`), extended to the literal path |
 | Member confidentiality inside the stdlib | not enforced: `is_visible_here` returns `true` for every rung while `is_stdlib_module` is set | `hir_builder/visibility/mod.rs`, once the stdlib's own modules carry markers |
 | Constructor visibility | no rung; a constructor reaches no name the ladder governs | would need a `Sight` on constructors in `finish_method_call` |
-| `pub(super)` and `pub(in path)` | absent from the grammar | `axle_ast::Visibility` plus the parser, once a nested module hierarchy exists |
+| `pub(super)` and `pub(in path)` | absent from the grammar | `axle_ast::declaration::Visibility` plus the parser, once a nested module hierarchy exists |

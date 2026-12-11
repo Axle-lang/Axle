@@ -6,7 +6,8 @@
 //! caller's to name: `borrow_escape` names a tracked borrow, `receiver_move`
 //! names the receiver, and a projection off any other root is not theirs.
 
-use axle_hir::{HirExpr, HirProgram, PlaceRef};
+use axle_hir::expr::{HirExpr, PlaceRef};
+use axle_hir::program::HirProgram;
 
 /// The path of `expr` when it is a field projection whose root `root_name`
 /// names: every field of the chain, dotted after the root. `None` when `expr`

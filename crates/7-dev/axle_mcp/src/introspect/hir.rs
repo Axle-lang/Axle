@@ -10,7 +10,7 @@
 use serde_json::{json, Value};
 
 use axle_hir::pretty::{pretty_hir_with, pretty_type, DumpDetail};
-use axle_hir::{HirConstValue, HirGlobal, HirProgram, HirTypeDef};
+use axle_hir::program::{HirConstValue, HirGlobal, HirProgram, HirTypeDef};
 use axle_hir_core::verdict::SlotClass;
 
 use crate::compile::Unit;
@@ -130,7 +130,7 @@ fn global_json(hir: &HirProgram, g: &HirGlobal) -> Value {
 /// sema-proven immutable (never reassigned, address never taken), `Alloca`
 /// is mutated or `&`-taken — the effective-immutability count codegen acts
 /// on, not the source `const`/`let` keyword (dropped after lowering).
-fn function_json(hir: &HirProgram, f: &axle_hir::HirFunction) -> Value {
+fn function_json(hir: &HirProgram, f: &axle_hir::program::HirFunction) -> Value {
     let immutable = f
         .locals
         .iter()

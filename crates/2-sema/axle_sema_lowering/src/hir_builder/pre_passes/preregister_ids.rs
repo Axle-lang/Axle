@@ -14,7 +14,7 @@ use axle_ast::declaration::{
 };
 use axle_common::abi::stdlib_naming;
 use axle_diagnostics::Span;
-use axle_hir::DeclaredKind;
+use axle_hir::program::DeclaredKind;
 use axle_hir_core::ids::GlobalId;
 use axle_hir_core::naming;
 
@@ -53,7 +53,7 @@ impl declaration_visitor::DeclarationVisitor for RegisterVisitor<'_> {
     fn on_function(
         &mut self,
         ctx: &mut LowerCtx,
-        decl: &axle_ast::Declaration,
+        decl: &axle_ast::declaration::Declaration,
         f: &FunctionDecl,
         span: Span,
     ) {
@@ -72,7 +72,7 @@ impl declaration_visitor::DeclarationVisitor for RegisterVisitor<'_> {
     fn on_struct(
         &mut self,
         ctx: &mut LowerCtx,
-        _decl: &axle_ast::Declaration,
+        _decl: &axle_ast::declaration::Declaration,
         s: &StructDecl,
         span: Span,
     ) {
@@ -102,7 +102,7 @@ impl declaration_visitor::DeclarationVisitor for RegisterVisitor<'_> {
     fn on_class(
         &mut self,
         ctx: &mut LowerCtx,
-        _decl: &axle_ast::Declaration,
+        _decl: &axle_ast::declaration::Declaration,
         c: &ClassDecl,
         span: Span,
     ) {
@@ -125,7 +125,7 @@ impl declaration_visitor::DeclarationVisitor for RegisterVisitor<'_> {
     fn on_exception(
         &mut self,
         ctx: &mut LowerCtx,
-        _decl: &axle_ast::Declaration,
+        _decl: &axle_ast::declaration::Declaration,
         e: &ExceptionDecl,
         span: Span,
     ) {
@@ -150,7 +150,7 @@ impl declaration_visitor::DeclarationVisitor for RegisterVisitor<'_> {
     fn on_trait(
         &mut self,
         ctx: &mut LowerCtx,
-        _decl: &axle_ast::Declaration,
+        _decl: &axle_ast::declaration::Declaration,
         t: &TraitDecl,
         span: Span,
     ) {
@@ -185,7 +185,7 @@ impl declaration_visitor::DeclarationVisitor for RegisterVisitor<'_> {
     fn on_enum(
         &mut self,
         ctx: &mut LowerCtx,
-        _decl: &axle_ast::Declaration,
+        _decl: &axle_ast::declaration::Declaration,
         e: &EnumDecl,
         span: Span,
     ) {
@@ -215,7 +215,7 @@ impl declaration_visitor::DeclarationVisitor for RegisterVisitor<'_> {
     fn on_type_alias(
         &mut self,
         ctx: &mut LowerCtx,
-        _decl: &axle_ast::Declaration,
+        _decl: &axle_ast::declaration::Declaration,
         a: &TypeAliasDecl,
         span: Span,
     ) {
@@ -225,7 +225,7 @@ impl declaration_visitor::DeclarationVisitor for RegisterVisitor<'_> {
     fn on_use(
         &mut self,
         ctx: &mut LowerCtx,
-        _decl: &axle_ast::Declaration,
+        _decl: &axle_ast::declaration::Declaration,
         u: &UseDecl,
         span: Span,
     ) {
@@ -277,7 +277,7 @@ impl declaration_visitor::DeclarationVisitor for RegisterVisitor<'_> {
     fn on_variable(
         &mut self,
         ctx: &mut LowerCtx,
-        _decl: &axle_ast::Declaration,
+        _decl: &axle_ast::declaration::Declaration,
         v: &VariableDecl,
         span: Span,
     ) {
@@ -292,7 +292,7 @@ impl declaration_visitor::DeclarationVisitor for RegisterVisitor<'_> {
         let FoldedConst { ty, value: init } = self.constants.value_for_registration(ctx, v);
         // `push_global` mints the id from `globals.len()` in its home,
         // so the id↔slot mapping stays a single source of truth.
-        let id = ctx.program.push_global(axle_hir::HirGlobal {
+        let id = ctx.program.push_global(axle_hir::program::HirGlobal {
             id: GlobalId::default(),
             name: v.name.clone(),
             ty: ty.clone(),

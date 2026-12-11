@@ -27,7 +27,7 @@
 //! ## A call whose receiver is not written down
 //!
 //! `super(args)` is a call, and the receiver it passes is `self`. But
-//! [`HirSuperCall`](axle_hir::HirSuperCall) carries the *arguments only* —
+//! [`HirSuperCall`](axle_hir::stmt::HirSuperCall) carries the *arguments only* —
 //! codegen synthesises the `self` pointer at the call site — so there is no
 //! occurrence of the parameter for an occurrence-classifying walk to see. A
 //! constructor whose whole body is `super(x);` therefore read as one that never
@@ -45,9 +45,9 @@
 //!
 //! `&p`, `&p.f` and `&p[i]` all mint a pointer carrying `p`'s provenance and
 //! hand it out; nothing at that node bounds what the receiver does with it.
-//! [`AddrOf`](axle_hir::HirExprKind::AddrOf) therefore roots through the whole
+//! [`AddrOf`](axle_hir::expr::HirExprKind::AddrOf) therefore roots through the whole
 //! projection chain ([`place_root`]) and captures the parameter it lands on —
-//! the same verdict [`ExprWrite::AddrOf`](axle_hir::ExprWrite::AddrOf) already
+//! the same verdict [`ExprWrite::AddrOf`](axle_hir::expr::ExprWrite::AddrOf) already
 //! states for the write-tracking analyses. Absorbing the receiver as a
 //! load-through instead is the shape that let `core::bytes::putStr` —
 //! `copyFromString((&buffer[offset]) as ptr, …)`, whose write happens in the
@@ -68,8 +68,9 @@ mod walk;
 
 use std::collections::{HashMap, HashSet};
 
+use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
+use axle_hir::stmt::{HirBlock, HirSuperCall};
 use axle_hir::visitor::HirVisit;
-use axle_hir::{HirBlock, HirCallTarget, HirExpr, HirExprKind, HirSuperCall};
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::KeptAt;
 
@@ -399,10 +400,10 @@ fn walk_body<'a>(
 mod tests {
     use axle_common::Mutability;
     use axle_diagnostics::Span;
-    use axle_hir::{
-        HirAssignExpr, HirCallExpr, HirCallTarget, HirFieldExpr, HirIndexExpr, HirLValue, HirStmt,
-        HirStmtKind, HirSuperCall,
+    use axle_hir::expr::{
+        HirAssignExpr, HirCallExpr, HirCallTarget, HirFieldExpr, HirIndexExpr, HirLValue,
     };
+    use axle_hir::stmt::{HirStmt, HirStmtKind, HirSuperCall};
     use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, ParamId, TypeId};
     use axle_hir_core::ops::CastKind;
     use axle_hir_core::ty::HirType;
@@ -476,7 +477,7 @@ mod tests {
     }
 
     fn cast(inner: HirExpr) -> HirExpr {
-        ex(HirExprKind::Cast(axle_hir::HirCastExpr {
+        ex(HirExprKind::Cast(axle_hir::expr::HirCastExpr {
             expr: Box::new(inner),
             to: ptr_ty(),
             kind: CastKind::Reinterpret,
@@ -488,7 +489,7 @@ mod tests {
     /// `let l{id} = init;`
     fn decl(id: u32, init: HirExpr) -> HirStmt {
         HirStmt::new(
-            HirStmtKind::VariableDecl(axle_hir::HirVariableDecl {
+            HirStmtKind::VariableDecl(axle_hir::stmt::HirVariableDecl {
                 local: LocalId::new(id),
                 name: format!("l{id}"),
                 ty: ptr_ty(),
@@ -739,7 +740,7 @@ mod tests {
     /// proves the callee non-retaining must not clear them.
     #[test]
     fn test_captured_params_launch_argument_is_captured_under_a_read_through_policy() {
-        let launch = ex(HirExprKind::Spawn(axle_hir::HirSpawn::launch(
+        let launch = ex(HirExprKind::Spawn(axle_hir::expr::HirSpawn::launch(
             Box::new(call_with(vec![param(0)])),
             axle_hir_core::verdict::SpawnRuntime::OsThread,
         )));

@@ -27,7 +27,7 @@ pub struct HirArrayFillStmt {
     pub value: HirExpr,
     /// The memset byte source, settled by the synthesiser. Codegen
     /// reads this field directly instead of re-running
-    /// `axle_hir::array_fill::extract_fill_byte` at lowering time.
+    /// `axle_hir::query::array_fill::extract_fill_byte` at lowering time.
     pub fill_byte: FillByte,
 }
 

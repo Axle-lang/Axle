@@ -44,10 +44,8 @@
 use std::collections::HashMap;
 use std::num::NonZeroU32;
 
-use axle_hir::{
-    HirArithBinary, HirBitBinary, HirBlock, HirExpr, HirExprKind, HirIfStmt, HirLValue, HirStmt,
-    HirStmtKind, HirWhileStmt,
-};
+use axle_hir::expr::{HirArithBinary, HirBitBinary, HirExpr, HirExprKind, HirLValue};
+use axle_hir::stmt::{HirBlock, HirIfStmt, HirStmt, HirStmtKind, HirWhileStmt};
 use axle_hir_core::ids::LocalId;
 use axle_hir_core::ops::{ArithOp, BitOp, CmpOp};
 use axle_hir_core::ty::HirType;
@@ -275,9 +273,8 @@ fn int_type_max(ty: Option<&HirType>) -> Option<i128> {
 mod tests {
     use axle_common::Mutability;
     use axle_diagnostics::Span;
-    use axle_hir::{
-        HirArithBinary, HirAssignExpr, HirBitBinary, HirCmpBinary, HirElse, HirVariableDecl,
-    };
+    use axle_hir::expr::{HirArithBinary, HirAssignExpr, HirBitBinary, HirCmpBinary};
+    use axle_hir::stmt::{HirElse, HirVariableDecl};
     use axle_hir_core::ids::HirNodeId;
     use axle_hir_core::ops::{ArithOp, BitOp};
 

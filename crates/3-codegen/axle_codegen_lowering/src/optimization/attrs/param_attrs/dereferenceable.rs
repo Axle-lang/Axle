@@ -17,7 +17,7 @@
 //! fact: a pointer whose extent is known but whose alignment is not would still
 //! need a second door, and the layout oracle answers both in one query.
 
-use axle_hir::HirParameter;
+use axle_hir::program::HirParameter;
 
 use super::SlotShape;
 use crate::optimization::attrs::pointee::{self, PointeeLayout};
@@ -43,7 +43,7 @@ pub(crate) fn promised_layout(
 #[cfg(test)]
 mod tests {
     use axle_common::IntBits;
-    use axle_hir::HirProgram;
+    use axle_hir::program::HirProgram;
     use axle_hir_core::ids::TypeId;
     use axle_hir_core::ty::HirType;
     use axle_hir_core::verdict::ParamAbiAttrs;

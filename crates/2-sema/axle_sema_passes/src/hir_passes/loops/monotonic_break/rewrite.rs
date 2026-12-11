@@ -6,9 +6,10 @@
 //! are minted via the parent `Rewriter`'s id counter.
 
 use axle_diagnostics::{Span, SyntheticReason};
-use axle_hir::{
-    HirBlock, HirExprKind, HirIfStmt, HirStmt, HirStmtKind, NodeBuilder, NodeIdAllocator,
-};
+use axle_hir::build::NodeBuilder;
+use axle_hir::expr::HirExprKind;
+use axle_hir::program::NodeIdAllocator;
+use axle_hir::stmt::{HirBlock, HirIfStmt, HirStmt, HirStmtKind};
 use axle_hir_core::ids::LocalId;
 use axle_hir_core::ty::HirType;
 

@@ -19,7 +19,7 @@
 //!    is `RefcountInc`-ed as it is copied.
 
 use axle_common::{DataInit, IntBits};
-use axle_hir::{HirArraySegment, HirExpr};
+use axle_hir::expr::{HirArraySegment, HirExpr};
 use axle_hir_core::ids::TypeId;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::{HirAllocStrategy, RefcountAtomicity};
@@ -348,9 +348,9 @@ fn copy_spread<'ctx, 'hir>(
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{
-        HirExprKind, HirField, HirParameter, HirProgram, HirStmt, HirStmtKind, HirTypeDef,
-    };
+    use axle_hir::expr::HirExprKind;
+    use axle_hir::program::{HirField, HirParameter, HirProgram, HirTypeDef};
+    use axle_hir::stmt::{HirStmt, HirStmtKind};
     use axle_hir_core::ids::{HirNodeId, ParamId};
     use axle_hir_core::naming::Visibility;
     use axle_hir_core::ty::ArraySize;

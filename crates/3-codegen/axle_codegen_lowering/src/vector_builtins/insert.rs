@@ -4,7 +4,7 @@
 //! `x`. Sema (E0716) guarantees `k` const in `[0, lanes)` and `x` of
 //! the lane scalar type. The original `v` is unchanged (SSA value).
 
-use axle_hir::HirExpr;
+use axle_hir::expr::HirExpr;
 use axle_hir_core::vector::VectorShape;
 
 use axle_codegen_llvm_kernel::downcast;

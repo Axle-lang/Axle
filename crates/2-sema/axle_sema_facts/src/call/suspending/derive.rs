@@ -9,7 +9,7 @@ use std::collections::HashSet;
 
 use axle_hir_core::ids::FunctionId;
 
-use axle_hir::HirProgram;
+use axle_hir::program::HirProgram;
 
 use axle_sema_kernel::dataflow;
 use axle_sema_kernel::graph::cfg::CfgError;
@@ -106,10 +106,11 @@ fn positions(nodes: impl IntoIterator<Item = usize>) -> Vec<u32> {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{
-        HirAllocation, HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirFunction,
-        HirProgram, HirSpawn, HirStmt, HirStmtKind, HirTypeDef,
+    use axle_hir::expr::{
+        HirAllocation, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirSpawn,
     };
+    use axle_hir::program::{HirFunction, HirProgram, HirTypeDef};
+    use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
     use axle_hir_core::ids::{BuiltinId, HirNodeId, ImportId, TypeId};
     use axle_hir_core::ty::HirType;
     use axle_hir_core::verdict::Wait;
@@ -135,9 +136,9 @@ mod tests {
             HirNodeId::new(node),
             sp(),
             HirType::I32,
-            HirExprKind::Await(axle_hir::HirAwait {
+            HirExprKind::Await(axle_hir::expr::HirAwait {
                 future: Box::new(future),
-                unwind: axle_hir::UnwindEdge::default(),
+                unwind: axle_hir::expr::UnwindEdge::default(),
             }),
         )
     }

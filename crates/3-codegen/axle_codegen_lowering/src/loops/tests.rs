@@ -6,9 +6,11 @@ use std::num::NonZeroU32;
 
 use axle_common::VectorizeHint;
 use axle_diagnostics::Span;
-use axle_hir::{
-    HirBlock, HirDoWhileStmt, HirExpr, HirExprKind, HirForLoopStmt, HirForOfStmt, HirForPattern,
-    HirFunction, HirParameter, HirProgram, HirRangeBinary, HirStmt, HirStmtKind, HirWhileStmt,
+use axle_hir::expr::{HirExpr, HirExprKind, HirRangeBinary};
+use axle_hir::program::{HirFunction, HirParameter, HirProgram};
+use axle_hir::stmt::{
+    HirBlock, HirDoWhileStmt, HirForLoopStmt, HirForOfStmt, HirForPattern, HirStmt, HirStmtKind,
+    HirWhileStmt,
 };
 use axle_hir_core::ids::{HirNodeId, LocalId, ParamId};
 use axle_hir_core::ty::HirType;

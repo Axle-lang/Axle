@@ -21,7 +21,7 @@
 
 use std::mem;
 
-use axle_hir::{HirArraySegment, HirExpr, HirExprKind, HirLValue};
+use axle_hir::expr::{HirArraySegment, HirExpr, HirExprKind, HirLValue};
 use axle_hir_core::ops::{ArithOp, CompoundOp, IncDecOp, UnaryOp};
 use axle_interval::Interval;
 
@@ -447,7 +447,8 @@ pub(crate) fn eval(ctx: &RangeCtx, env: &mut Env, expr: &mut HirExpr, mode: Rang
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{HirArithBinary, HirCallTarget, HirReturnBound};
+    use axle_hir::expr::{HirArithBinary, HirCallTarget};
+    use axle_hir::program::HirReturnBound;
     use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, MethodId, TypeId};
     use axle_hir_core::ops::BitOp;
     use axle_hir_core::stamp::Stamped;
@@ -554,7 +555,7 @@ mod tests {
             HirNodeId::new(20),
             Span::dummy(),
             HirType::I32,
-            HirExprKind::Index(axle_hir::HirIndexExpr {
+            HirExprKind::Index(axle_hir::expr::HirIndexExpr {
                 receiver: Box::new(HirExpr::new(
                     HirNodeId::new(21),
                     Span::dummy(),
@@ -621,7 +622,7 @@ mod tests {
     #[test]
     fn test_eval_field_read_answers_its_declared_window() {
         let field = |origin: TypeId, index: u32| {
-            node(HirExprKind::Field(axle_hir::HirFieldExpr::new(
+            node(HirExprKind::Field(axle_hir::expr::HirFieldExpr::new(
                 Box::new(node(HirExprKind::Local(LocalId::new(0)))),
                 index,
                 origin,
@@ -668,7 +669,7 @@ mod tests {
             HirNodeId::FIRST,
             Span::dummy(),
             HirType::I32,
-            HirExprKind::Field(axle_hir::HirFieldExpr::new(
+            HirExprKind::Field(axle_hir::expr::HirFieldExpr::new(
                 Box::new(node(HirExprKind::Local(LocalId::new(0)))),
                 0,
                 CLASS,
@@ -741,7 +742,7 @@ mod tests {
     /// Build a one-argument `Call` expression wrapping `arg`, so `eval`'s
     /// `Call` arm exercises the `nonneg_values` recording path under test.
     fn call_with_arg(arg: HirExpr) -> HirExpr {
-        node(HirExprKind::Call(axle_hir::HirCallExpr {
+        node(HirExprKind::Call(axle_hir::expr::HirCallExpr {
             target: HirCallTarget::Function(FunctionId::new(0)),
             args: vec![arg],
             callee_span: Span::dummy(),
@@ -759,7 +760,7 @@ mod tests {
         env.set(LocalId::new(0), Interval::range(0, i128::from(u32::MAX)));
         let arg = node_at(
             42,
-            HirExprKind::BitBinary(axle_hir::HirBitBinary {
+            HirExprKind::BitBinary(axle_hir::expr::HirBitBinary {
                 signedness: Default::default(),
                 op: BitOp::And,
                 lhs: Box::new(node(HirExprKind::Local(LocalId::new(0)))),
@@ -814,9 +815,9 @@ mod tests {
     /// `extremum(local 0, local 1)` as a call stamped the way primitive-method
     /// lowering stamps `a.min(b)`, or unstamped when `extremum` is `None`.
     fn extremum_call(extremum: Option<IntExtremum>) -> HirExpr {
-        let mut effect = axle_hir::CallEffect::default();
+        let mut effect = axle_hir::expr::CallEffect::default();
         effect.set_int_extremum(extremum);
-        node(HirExprKind::Call(axle_hir::HirCallExpr {
+        node(HirExprKind::Call(axle_hir::expr::HirCallExpr {
             target: HirCallTarget::Function(FunctionId::new(0)),
             args: vec![
                 node_at(30, HirExprKind::Local(LocalId::new(0))),
@@ -897,7 +898,7 @@ mod tests {
             HirNodeId::new(20),
             Span::dummy(),
             ty,
-            HirExprKind::Call(axle_hir::HirCallExpr {
+            HirExprKind::Call(axle_hir::expr::HirCallExpr {
                 target,
                 args: vec![
                     HirExpr::new(

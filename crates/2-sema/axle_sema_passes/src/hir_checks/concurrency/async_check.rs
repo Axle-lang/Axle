@@ -43,7 +43,7 @@ mod async_cleanup;
 mod async_rules;
 mod lent_launch;
 
-use axle_hir::HirProgram;
+use axle_hir::program::HirProgram;
 
 use axle_sema_facts::call::from_hir::TraitPolicy;
 use axle_sema_facts::call::suspending::{self, SuspendingFrames};

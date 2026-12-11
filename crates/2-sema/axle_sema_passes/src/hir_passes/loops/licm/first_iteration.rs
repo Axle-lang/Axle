@@ -10,7 +10,9 @@
 //! trap stays in the loop, which costs a missed hoist and never a trap that
 //! fires too early, too often or not at all.
 
-use axle_hir::{const_trip_count, HirExprKind, HirForOfStmt, HirStmt, HirStmtKind};
+use axle_hir::expr::HirExprKind;
+use axle_hir::query::trip_count::const_trip_count;
+use axle_hir::stmt::{HirForOfStmt, HirStmt, HirStmtKind};
 
 use super::invariance::OverflowTraps;
 

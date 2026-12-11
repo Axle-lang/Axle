@@ -1,10 +1,10 @@
 //! Per-function arena-usage analyses — two answers about one body.
 //!
-//! Stamps each non-native function with [`axle_hir::HirFunction::uses_arena`]
+//! Stamps each non-native function with [`axle_hir::program::HirFunction::uses_arena`]
 //! (the body holds a `HirExprKind::ArenaAlloc`, or a `new T[n]` that
-//! [`axle_hir::HirNewArray::lives_in_arena`]) and `uses_arena_finalizers`
+//! [`axle_hir::expr::HirNewArray::lives_in_arena`]) and `uses_arena_finalizers`
 //! (it registers an arena finalizer), and folds the answers into
-//! [`axle_hir::HirProgram::uses_arena`] for the program-wide question codegen
+//! [`axle_hir::program::HirProgram::uses_arena`] for the program-wide question codegen
 //! asks at the entry point.
 //!
 //! The walk has no reachability model, so an allocation in dead code (after an
@@ -21,10 +21,10 @@
 //! codegen-side exit path is a one-line `if f.uses_arena` check instead of a
 //! re-entrant HIR walker.
 
-use axle_hir::HirProgram;
+use axle_hir::program::HirProgram;
 
 /// Run the arena-usage analysis over every function in `program`,
-/// writing the result to each [`axle_hir::HirFunction::uses_arena`].
+/// writing the result to each [`axle_hir::program::HirFunction::uses_arena`].
 ///
 /// Idempotent — a second invocation overwrites the previous result
 /// with the same value provided the HIR didn't change in between.
@@ -36,10 +36,12 @@ pub(crate) fn compute(program: &mut HirProgram) {
             f.set_uses_arena_finalizers(false);
             continue;
         }
-        f.set_uses_arena(axle_hir::block_contains_arena_alloc(&f.body));
+        f.set_uses_arena(axle_hir::query::probes::block_contains_arena_alloc(&f.body));
         // The narrower sibling, written here so the two answers come from one
         // walk of one body and cannot disagree about which arena a scope is.
-        f.set_uses_arena_finalizers(axle_hir::block_registers_arena_finalizer(&f.body));
+        f.set_uses_arena_finalizers(axle_hir::query::probes::block_registers_arena_finalizer(
+            &f.body,
+        ));
         any |= f.uses_arena || f.uses_arena_finalizers;
     }
     program.set_uses_arena(any);
@@ -48,10 +50,9 @@ pub(crate) fn compute(program: &mut HirProgram) {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{
-        HirBlock, HirElse, HirExpr, HirExprKind, HirFunction, HirIfStmt, HirStmt, HirStmtKind,
-        HirWhileStmt,
-    };
+    use axle_hir::expr::{HirExpr, HirExprKind};
+    use axle_hir::program::HirFunction;
+    use axle_hir::stmt::{HirBlock, HirElse, HirIfStmt, HirStmt, HirStmtKind, HirWhileStmt};
     use axle_hir_core::ids::{ArenaId, FunctionId, HirNodeId, TypeId};
     use axle_hir_core::ty::HirType;
     use axle_hir_core::verdict::HirAllocStrategy;
@@ -85,7 +86,7 @@ mod tests {
             HirNodeId::new(0),
             sp(),
             HirType::Unit,
-            HirExprKind::ArenaAlloc(axle_hir::HirArenaAllocation {
+            HirExprKind::ArenaAlloc(axle_hir::expr::HirArenaAllocation {
                 ty: TypeId::new(0),
                 args: vec![],
                 arena: ArenaId::new(0),
@@ -111,7 +112,7 @@ mod tests {
     /// of the same shape takes the heap and leaves the frame arena-free.
     #[test]
     fn test_arena_usage_counts_a_buffer_living_in_the_arena_before_routing() {
-        use axle_hir::HirNewArray;
+        use axle_hir::expr::HirNewArray;
         use axle_hir_core::ids::LocalId;
         use axle_hir_core::verdict::FrameConfinement;
         let buffer = |confinement| {
@@ -169,7 +170,7 @@ mod tests {
             HirNodeId::new(0),
             sp(),
             HirType::Unit,
-            HirExprKind::ArenaAlloc(axle_hir::HirArenaAllocation {
+            HirExprKind::ArenaAlloc(axle_hir::expr::HirArenaAllocation {
                 ty: TypeId::new(0),
                 args: vec![],
                 arena: ArenaId::new(0),

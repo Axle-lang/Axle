@@ -9,13 +9,13 @@
 
 use axle_common::abi::ASYNC_STATE_DONE;
 use axle_diagnostics::Span;
+use axle_hir::build::NodeBuilder;
+use axle_hir::expr::{HirAssignExpr, HirExpr, HirExprKind, HirFieldExpr, HirLValue};
+use axle_hir::program::NodeIdAllocator;
+use axle_hir::stmt::{HirBlock, HirCatchClause, HirStmt, HirStmtKind};
 use axle_hir::visitor::{
     walk_hir_catch_clause_mut, walk_hir_expr_mut, walk_hir_lvalue_mut, walk_hir_stmt_mut,
     HirVisitMut,
-};
-use axle_hir::{
-    HirAssignExpr, HirBlock, HirCatchClause, HirExpr, HirExprKind, HirFieldExpr, HirLValue,
-    HirStmt, HirStmtKind, NodeBuilder, NodeIdAllocator,
 };
 use axle_hir_core::naming::{ASYNC_FRAME_PARAM_ID, ASYNC_STATE_FIELD_INDEX};
 use axle_hir_core::ty::HirType;
@@ -38,7 +38,7 @@ pub(super) struct RefRewriter<'a> {
 }
 
 impl NodeBuilder for RefRewriter<'_> {
-    fn node_ids(&mut self) -> &mut axle_hir::NodeIdAllocator {
+    fn node_ids(&mut self) -> &mut axle_hir::program::NodeIdAllocator {
         self.ids
     }
 }
@@ -236,7 +236,7 @@ impl HirVisitMut for RefRewriter<'_> {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{HirFunction, HirProgram};
+    use axle_hir::program::{HirFunction, HirProgram};
     use axle_hir_core::ids::{HirNodeId, LocalId};
 
     use super::*;
@@ -358,7 +358,7 @@ mod tests {
         p.push_function(HirFunction {
             name: "f".to_string(),
             is_async: true,
-            locals: vec![axle_hir::HirLocal {
+            locals: vec![axle_hir::program::HirLocal {
                 id: LocalId::new(0),
                 name: "r".to_string(),
                 ty: HirType::I32,
@@ -380,7 +380,7 @@ mod tests {
             HirNodeId::new(100),
             sp(),
             HirType::I32,
-            HirExprKind::Await(axle_hir::HirAwait {
+            HirExprKind::Await(axle_hir::expr::HirAwait {
                 future: Box::new(HirExpr::new(
                     HirNodeId::new(101),
                     sp(),

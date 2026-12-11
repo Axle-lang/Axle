@@ -13,7 +13,7 @@
 //! `size.0`. The rule itself lives on `axle_hir_core::ty::TupleShape`, which is what
 //! every assignability check reads.
 
-use axle_ast::AxleType;
+use axle_ast::types::AxleType;
 
 use axle_lexer::Token;
 

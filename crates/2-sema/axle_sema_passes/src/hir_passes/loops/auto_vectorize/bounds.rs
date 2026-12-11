@@ -26,7 +26,8 @@
 use std::collections::HashMap;
 
 use axle_common::span_width::SpanWidth;
-use axle_hir::{HirBoundsPrecheck, HirExpr, HirExprKind, HirPrecheckLevel, HirRangeBinary};
+use axle_hir::expr::{HirExpr, HirExprKind, HirRangeBinary};
+use axle_hir::stmt::{HirBoundsPrecheck, HirPrecheckLevel};
 use axle_hir_core::ids::LocalId;
 use axle_hir_core::verdict::{BoundsCheckPolicy, HirLenSource, HirPrecheckWindow};
 
@@ -197,7 +198,9 @@ fn constant_count_covers(
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{HirAssignExpr, HirBlock, HirLValue, HirLocal, HirStmt, HirStmtKind};
+    use axle_hir::expr::{HirAssignExpr, HirLValue};
+    use axle_hir::program::HirLocal;
+    use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
     use axle_hir_core::ids::{HirNodeId, LocalId, ParamId};
     use axle_hir_core::ty::{ArraySize, HirType};
 
@@ -277,7 +280,7 @@ mod tests {
             HirNodeId::new(0),
             Span::dummy(),
             HirType::I64,
-            HirExprKind::Cast(axle_hir::HirCastExpr {
+            HirExprKind::Cast(axle_hir::expr::HirCastExpr {
                 expr: Box::new(lit(0)),
                 to: HirType::I64,
                 kind: axle_hir_core::ops::CastKind::IntWidening,

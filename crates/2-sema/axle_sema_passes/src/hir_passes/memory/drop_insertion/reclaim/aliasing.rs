@@ -8,7 +8,7 @@
 //! variant forces a decision here rather than passing through a wildcard in one
 //! of two walkers.
 
-use axle_hir::{HirArraySegment, HirExpr, HirExprKind};
+use axle_hir::expr::{HirArraySegment, HirExpr, HirExprKind};
 
 use axle_sema_facts::ownership::reclaim::ctor_alloc_args;
 use axle_sema_facts::ownership::retention::OwnershipFacts;

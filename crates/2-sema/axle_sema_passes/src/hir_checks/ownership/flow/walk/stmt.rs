@@ -1,8 +1,9 @@
 //! Statement-level walker for the ownership lattice.
 
 use axle_diagnostics::Span;
+use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir::query::control_flow::TailExpression;
-use axle_hir::{HirExpr, HirExprKind, HirStmt, HirStmtKind};
+use axle_hir::stmt::{HirStmt, HirStmtKind};
 
 use axle_sema_facts::cfg::loop_parts::LoopParts;
 

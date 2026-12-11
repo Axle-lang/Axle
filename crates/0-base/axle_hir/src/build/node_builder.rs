@@ -18,7 +18,8 @@
 use axle_diagnostics::Span;
 use axle_hir_core::ty::HirType;
 
-use crate::{HirCallExpr, HirCallTarget, HirExpr, HirExprKind, NodeIdAllocator};
+use crate::expr::{HirCallExpr, HirCallTarget, HirExpr, HirExprKind};
+use crate::program::NodeIdAllocator;
 
 /// Mint fresh HIR expression nodes from a carrier that owns the id
 /// allocator. Implementors supply only [`Self::node_ids`]; the maker

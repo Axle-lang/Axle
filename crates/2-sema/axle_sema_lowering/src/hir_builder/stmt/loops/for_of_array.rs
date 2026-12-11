@@ -34,7 +34,8 @@
 use axle_ast::statement::Block as AstBlock;
 use axle_common::VectorizeHint;
 use axle_diagnostics::Span;
-use axle_hir::{HirBlock, HirExpr, HirExprKind, HirForPattern, HirLoopMeta, HirStmt, HirStmtKind};
+use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::stmt::{HirBlock, HirForPattern, HirLoopMeta, HirStmt, HirStmtKind};
 use axle_hir_core::ids::LocalId;
 use axle_hir_core::naming;
 use axle_hir_core::ty::HirType;
@@ -101,7 +102,7 @@ pub(super) fn desugar(
         body_hir.stmts.insert(0, elem_decl);
 
         let loop_stmt = HirStmt::new(
-            HirStmtKind::ForOf(axle_hir::HirForOfStmt {
+            HirStmtKind::ForOf(axle_hir::stmt::HirForOfStmt {
                 pattern,
                 iterable: range,
                 body: body_hir,
@@ -183,7 +184,7 @@ fn index_range(ctx: &mut LowerCtx, iter: &IterSource, span: Span) -> HirExpr {
     ctx.make_expr(
         span,
         HirType::Range(Box::new(HirType::I64)),
-        HirExprKind::RangeBinary(axle_hir::HirRangeBinary {
+        HirExprKind::RangeBinary(axle_hir::expr::HirRangeBinary {
             inclusive: false,
             lo: Box::new(lo),
             hi: Box::new(len),

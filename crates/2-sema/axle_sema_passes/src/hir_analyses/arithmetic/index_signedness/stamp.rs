@@ -3,8 +3,9 @@
 
 use std::collections::HashSet;
 
+use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
+use axle_hir::stmt::HirBlock;
 use axle_hir::visitor::{walk_hir_expr_mut, walk_hir_lvalue_mut, HirVisitMut};
-use axle_hir::{HirBlock, HirExpr, HirExprKind, HirLValue};
 use axle_hir_core::ids::LocalId;
 use axle_hir_core::verdict::{IndexSignedness, RangeSignedness};
 
@@ -96,7 +97,7 @@ impl IndexStamper<'_> {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::HirRangeBinary;
+    use axle_hir::expr::HirRangeBinary;
     use axle_hir_core::ids::{HirNodeId, ParamId};
     use axle_hir_core::ty::HirType;
 

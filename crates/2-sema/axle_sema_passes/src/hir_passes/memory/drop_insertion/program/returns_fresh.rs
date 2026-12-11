@@ -37,8 +37,10 @@
 
 use std::collections::{HashMap, HashSet};
 
+use axle_hir::expr::HirExpr;
+use axle_hir::program::{HirFunction, HirProgram};
 use axle_hir::query::BindingWrites;
-use axle_hir::{visitor, HirExpr, HirFunction, HirProgram};
+use axle_hir::visitor;
 use axle_hir_core::ids::LocalId;
 use axle_hir_core::ty::{ArraySize, HirType};
 
@@ -328,10 +330,13 @@ fn returned_storage_under(
 mod tests {
     use axle_common::{Mutability, OwnershipKind};
     use axle_diagnostics::Span;
-    use axle_hir::{
-        HirAllocation, HirAssignExpr, HirBlock, HirCallTarget, HirExpr, HirExprKind, HirLValue,
-        HirLocal, HirMatch, HirMatchArm, HirPattern, HirStmt, HirStmtKind, HirVariableDecl,
+    use axle_hir::expr::{
+        HirAllocation, HirAssignExpr, HirCallTarget, HirExpr, HirExprKind, HirLValue, HirMatch,
+        HirMatchArm,
     };
+    use axle_hir::pattern::HirPattern;
+    use axle_hir::program::HirLocal;
+    use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirVariableDecl};
     use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, ParamId, TypeId};
     use axle_hir_core::stamp::{PassId, Reason, Stamped};
     use axle_hir_core::verdict::{AccessBytes, HirFunctionKind};
@@ -477,8 +482,11 @@ mod tests {
         )
     }
 
-    fn parameter(id: u32, ownership: axle_common::OwnershipKind) -> axle_hir::HirParameter {
-        axle_hir::HirParameter {
+    fn parameter(
+        id: u32,
+        ownership: axle_common::OwnershipKind,
+    ) -> axle_hir::program::HirParameter {
+        axle_hir::program::HirParameter {
             id: ParamId::new(id),
             name: format!("p{id}"),
             ty: box_ty(),
@@ -489,7 +497,10 @@ mod tests {
     }
 
     /// [`owned_fn`] with a parameter list.
-    fn owned_fn_with(params: Vec<axle_hir::HirParameter>, stmts: Vec<HirStmt>) -> HirFunction {
+    fn owned_fn_with(
+        params: Vec<axle_hir::program::HirParameter>,
+        stmts: Vec<HirStmt>,
+    ) -> HirFunction {
         HirFunction {
             params,
             ..owned_fn(stmts)
@@ -956,7 +967,7 @@ mod tests {
                 HirNodeId::new(0),
                 sp(),
                 array_ty(),
-                HirExprKind::Field(axle_hir::HirFieldExpr {
+                HirExprKind::Field(axle_hir::expr::HirFieldExpr {
                     receiver: Box::new(receiver),
                     index: 0,
                     origin: TypeId::new(1),
@@ -975,7 +986,7 @@ mod tests {
             HirNodeId::new(0),
             sp(),
             ty,
-            HirExprKind::Call(axle_hir::HirCallExpr {
+            HirExprKind::Call(axle_hir::expr::HirCallExpr {
                 target: HirCallTarget::Function(FunctionId::new(id)),
                 args: Vec::new(),
                 callee_span: sp(),
@@ -1128,9 +1139,9 @@ mod tests {
             HirNodeId::new(0),
             sp(),
             HirType::User(rec),
-            HirExprKind::StructInit(axle_hir::HirStructInit {
+            HirExprKind::StructInit(axle_hir::expr::HirStructInit {
                 ty: rec,
-                fields: vec![axle_hir::HirFieldInit {
+                fields: vec![axle_hir::expr::HirFieldInit {
                     index: 0,
                     value: HirExpr::new(
                         HirNodeId::new(0),

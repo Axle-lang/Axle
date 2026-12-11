@@ -37,9 +37,10 @@
 
 use std::fmt::Write;
 
+use crate::expr::HirExpr;
 use crate::integrity::decision_fields::for_each;
+use crate::stmt::{HirBlock, HirStmt};
 use crate::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
-use crate::{HirBlock, HirExpr, HirStmt};
 
 /// One rendered decision: the field's short name and its value, with the
 /// provenance appended when the field carries one.

@@ -16,7 +16,7 @@
 //! through the access's door: a missed proof leaves the conservative `Checked`
 //! in place, so an un-run pass costs guards and never safety.
 
-use axle_hir::{HirExpr, HirLValue};
+use axle_hir::expr::{HirExpr, HirLValue};
 use axle_hir_core::ids::HirNodeId;
 use axle_hir_core::stamp::{PassId, Reason, Stamped};
 use axle_hir_core::verdict::{BoundsCheckPolicy, HirLenSource};

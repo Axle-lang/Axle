@@ -20,7 +20,8 @@
 
 use std::collections::HashMap;
 
-use axle_hir::{HirExpr, HirExprKind, HirFunction, HirIndexExpr};
+use axle_hir::expr::{HirExpr, HirExprKind, HirIndexExpr};
+use axle_hir::program::HirFunction;
 use axle_hir_core::ids::{FunctionId, LocalId, ParamId};
 use axle_hir_core::ty::HirType;
 

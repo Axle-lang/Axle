@@ -5,9 +5,10 @@ use std::collections::HashSet;
 
 use axle_common::Mutability;
 use axle_diagnostics::Span;
-use axle_hir::{
-    HirArenaAllocation, HirBlock, HirExpr, HirExprKind, HirForPattern, HirFunction, HirProgram,
-    HirStmt, HirStmtKind, HirVariableDecl, HirWhileStmt,
+use axle_hir::expr::{HirArenaAllocation, HirExpr, HirExprKind};
+use axle_hir::program::{HirFunction, HirProgram};
+use axle_hir::stmt::{
+    HirBlock, HirForPattern, HirStmt, HirStmtKind, HirVariableDecl, HirWhileStmt,
 };
 use axle_hir_core::ids::{ArenaId, FunctionId, HirNodeId, LocalId, TypeId};
 use axle_hir_core::ty::HirType;
@@ -145,7 +146,7 @@ fn arena_alloc_bound_to_body_local_qualifies() {
 /// to this pass — only the body and the pattern are read.
 fn mk_for_of(stmts: Vec<HirStmt>) -> HirStmt {
     HirStmt::new(
-        HirStmtKind::ForOf(axle_hir::HirForOfStmt {
+        HirStmtKind::ForOf(axle_hir::stmt::HirForOfStmt {
             pattern: HirForPattern::Identifier(LocalId::new(9)),
             iterable: mk_expr(
                 HirExprKind::IntLiteral(0),
@@ -203,8 +204,8 @@ fn test_for_of_arena_alloc_assigned_to_outer_local_disqualifies() {
     );
     let smuggle = HirStmt::new(
         HirStmtKind::Expression(mk_expr(
-            HirExprKind::Assign(axle_hir::HirAssignExpr {
-                target: axle_hir::HirLValue::Local(LocalId::new(0)),
+            HirExprKind::Assign(axle_hir::expr::HirAssignExpr {
+                target: axle_hir::expr::HirLValue::Local(LocalId::new(0)),
                 value: Box::new(mk_arena_alloc()),
             }),
             HirType::Unit,
@@ -293,7 +294,7 @@ fn arena_ref_embedded_in_struct_assigned_to_outer_disqualifies() {
     // is smuggled into `outer` (declared outside the loop) inside a struct literal whose
     // own type is `User`, not `ArenaRef`. Mis-firing the per-iteration reset here would
     // leave `outer.f` dangling after the loop; the container guard must reject it.
-    use axle_hir::{HirAssignExpr, HirFieldInit, HirLValue, HirStructInit};
+    use axle_hir::expr::{HirAssignExpr, HirFieldInit, HirLValue, HirStructInit};
     let struct_init = mk_expr(
         HirExprKind::StructInit(HirStructInit {
             ty: TypeId::new(1),
@@ -357,7 +358,7 @@ fn arena_ref_embedded_in_enum_payload_assigned_to_outer_disqualifies() {
     // into `outer` inside an enum payload whose own type is the enum, not `ArenaRef`.
     // Without the `EnumCtor` container guard the loop is arena-promoted and `outer`'s
     // payload dangles after `axle_arena_reset_to_mark`; the guard must reject it.
-    use axle_hir::{HirAssignExpr, HirLValue};
+    use axle_hir::expr::{HirAssignExpr, HirLValue};
     let enum_ctor = mk_expr(
         HirExprKind::EnumCtor {
             enum_ty: TypeId::new(1),
@@ -451,7 +452,7 @@ fn auto_promoted_arena_smuggled_to_outer_local_disqualifies() {
     // — the alloc is AUTO-promoted, so its `kind` is `ArenaAlloc` but its `.ty` stays
     // `HeapOwned<T>`, never `ArenaRef`. A type-only gate would miss the smuggle past the
     // per-iteration reset and mis-qualify the loop → a UAF next iteration; the origin gate rejects.
-    use axle_hir::{HirAssignExpr, HirLValue};
+    use axle_hir::expr::{HirAssignExpr, HirLValue};
     let heap_ty = HirType::HeapOwned(Box::new(HirType::Unit));
     let auto_alloc = mk_expr(
         HirExprKind::ArenaAlloc(HirArenaAllocation {
@@ -529,7 +530,7 @@ fn auto_promoted_arena_smuggled_to_outer_local_disqualifies() {
 /// Exercises `Checker::visit_expr`'s `HirExprKind::Call` arm.
 #[test]
 fn test_arena_alloc_passed_as_call_arg_disqualifies() {
-    use axle_hir::{HirCallExpr, HirCallTarget};
+    use axle_hir::expr::{HirCallExpr, HirCallTarget};
     let decl = HirStmt::new(
         HirStmtKind::VariableDecl(HirVariableDecl {
             local: LocalId::new(0),
@@ -594,7 +595,7 @@ fn test_throw_of_a_non_arena_value_qualifies() {
         sp(),
     );
     let throw = HirStmt::new(
-        HirStmtKind::Throw(axle_hir::HirThrowStmt {
+        HirStmtKind::Throw(axle_hir::stmt::HirThrowStmt {
             value: mk_expr(HirExprKind::NullLiteral, HirType::Unit),
             thrown_class: None,
             value_owned: false,
@@ -633,7 +634,7 @@ fn test_throw_of_a_non_arena_value_qualifies() {
 /// Exercises the `_ => false` arm of `Checker`'s `safe_target` match.
 #[test]
 fn test_arena_alloc_assigned_through_field_lvalue_disqualifies() {
-    use axle_hir::{HirAssignExpr, HirLValue};
+    use axle_hir::expr::{HirAssignExpr, HirLValue};
     let outer_ty = HirType::User(TypeId::new(1));
     let outer_decl = HirStmt::new(
         HirStmtKind::VariableDecl(HirVariableDecl {

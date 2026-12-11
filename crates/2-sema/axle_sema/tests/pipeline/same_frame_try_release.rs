@@ -11,7 +11,8 @@
 //! whole value (`let pinned : i64[] = buf;`): a buffer only indexed lives in the
 //! frame's arena and has no release to count.
 
-use axle_hir::{HirProgram, HirStmtKind};
+use axle_hir::program::HirProgram;
+use axle_hir::stmt::HirStmtKind;
 
 use super::{analyze_code, count_stmts};
 

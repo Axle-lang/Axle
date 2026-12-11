@@ -11,7 +11,8 @@ use axle_ast::declaration::{
     ClassDecl, EnumDecl, ExceptionDecl, FunctionDecl, StructDecl, TraitDecl, TraitImpl,
     TypeAliasDecl, UseDecl, VariableDecl,
 };
-use axle_ast::{Declaration, DeclarationKind, Program};
+use axle_ast::declaration::{Declaration, DeclarationKind};
+use axle_ast::program::Program;
 use axle_diagnostics::Span;
 
 use super::ctx::LowerCtx;

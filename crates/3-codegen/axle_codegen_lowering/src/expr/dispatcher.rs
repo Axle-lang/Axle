@@ -4,7 +4,7 @@
 //! [`mem`], [`aggregates`], [`casts`], …) or, for leaves, to `expr::leaves`. It
 //! emits no IR.
 
-use axle_hir::{HirExpr, HirExprKind};
+use axle_hir::expr::{HirExpr, HirExprKind};
 
 use axle_codegen_llvm_kernel::ir::Value;
 
@@ -221,7 +221,9 @@ fn lower_kind<'ctx, 'hir>(
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{HirBlock, HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt, HirStmtKind};
+    use axle_hir::expr::{HirExpr, HirExprKind};
+    use axle_hir::program::{HirFunction, HirProgram};
+    use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
     use axle_hir_core::ids::{HirNodeId, LambdaId, LocalId, ParamId};
     use axle_hir_core::ty::HirType;
 
@@ -348,7 +350,7 @@ mod tests {
             HirNodeId::new(0),
             Span::dummy(),
             HirType::I32,
-            HirExprKind::ArithBinary(axle_hir::HirArithBinary {
+            HirExprKind::ArithBinary(axle_hir::expr::HirArithBinary {
                 div: Default::default(),
                 signedness: axle_hir_core::ty::ScalarSignedness::default(),
                 op: axle_hir_core::ops::ArithOp::Add,

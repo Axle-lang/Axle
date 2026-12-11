@@ -13,7 +13,7 @@ use std::collections::HashSet;
 use tower_lsp::lsp_types::{DocumentSymbol, SymbolKind};
 
 use axle_diagnostics::Span;
-use axle_hir::{HirFunction, HirTypeDef};
+use axle_hir::program::{HirFunction, HirTypeDef};
 use axle_hir_core::ids::TypeId;
 
 use crate::hover::render;

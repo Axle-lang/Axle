@@ -10,7 +10,7 @@
 //! Exit: a single `Doc`; no break decision is taken here — the renderer
 //! breaks what the [`Doc`] algebra lets it break.
 
-use axle_ast::Block;
+use axle_ast::statement::Block;
 
 use crate::doc::Doc;
 use crate::lower::{lower_block, LowerCtx};

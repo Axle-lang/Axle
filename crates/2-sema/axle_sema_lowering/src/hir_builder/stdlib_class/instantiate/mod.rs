@@ -74,7 +74,7 @@ pub(crate) use subst::{
     contains_type_param, map_user_ids, rebind_kind_class, remap_signature_ids, substitute,
 };
 
-use axle_ast::AxleType;
+use axle_ast::types::AxleType;
 use axle_common::limits::MAX_INSTANTIATE_DEPTH;
 use axle_diagnostics::Span;
 use axle_hir_core::ids::TypeId;

@@ -7,7 +7,8 @@
 //! the builder is positioned on the exit block.
 
 use axle_common::VectorizeHint;
-use axle_hir::{HirBlock, HirBoundsPrecheck, HirExpr, HirLoopMeta, HirStmt};
+use axle_hir::expr::HirExpr;
+use axle_hir::stmt::{HirBlock, HirBoundsPrecheck, HirLoopMeta, HirStmt};
 use axle_hir_core::verdict::HirTripCount;
 
 use super::emit::{

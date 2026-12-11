@@ -1,5 +1,5 @@
 //! What executing one statement does beyond the expressions it holds — the
-//! statement-level twin of [`crate::NodeEffect`].
+//! statement-level twin of [`crate::expr::NodeEffect`].
 //!
 //! # Pipeline role
 //!

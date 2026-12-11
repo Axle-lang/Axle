@@ -28,7 +28,7 @@
 //! is attached. The pointee size / alignment `dereferenceable` needs comes from
 //! the kernel's layout oracle, never a re-derived `size_of`.
 
-use axle_hir::HirFunction;
+use axle_hir::program::HirFunction;
 use axle_hir_core::ty::HirType;
 
 use axle_codegen_llvm_kernel::annotate::{AttrKind, ProvenAlignment, ReturnAttrPlan};
@@ -80,7 +80,7 @@ pub(crate) fn plan(
 #[cfg(test)]
 mod tests {
     use axle_common::IntBits;
-    use axle_hir::HirProgram;
+    use axle_hir::program::HirProgram;
     use axle_hir_core::ids::TypeId;
     use axle_hir_core::stamp::Stamped;
     use axle_hir_core::verdict::ReturnPointerClaim;

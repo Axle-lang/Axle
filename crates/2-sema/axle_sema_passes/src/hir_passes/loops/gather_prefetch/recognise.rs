@@ -5,8 +5,9 @@
 
 use std::collections::HashSet;
 
+use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
-use axle_hir::{HirBlock, HirExpr, HirExprKind, HirStmt, HirStmtKind};
 use axle_hir_core::ids::LocalId;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::HirLenSource;
@@ -189,7 +190,7 @@ fn gather_at(
 /// The premises a candidate read must supply, in the order a reader would ask
 /// them. The first one missing is the answer.
 fn qualify(
-    outer: &axle_hir::HirIndexExpr,
+    outer: &axle_hir::expr::HirIndexExpr,
     induction: LocalId,
     body_locals: &HashSet<LocalId>,
 ) -> Result<Gather, Blocker> {

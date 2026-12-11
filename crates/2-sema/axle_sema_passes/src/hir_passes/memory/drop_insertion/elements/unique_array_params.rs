@@ -5,7 +5,7 @@
 //! # Pipeline role
 //!
 //! Computed once by the program prelude, before any body is rewritten, and
-//! stamped on [`HirParameter::caller_elements`](axle_hir::HirParameter) through
+//! stamped on [`HirParameter::caller_elements`](axle_hir::program::HirParameter) through
 //! its setter. The walk reads the stamp: a stamped parameter enters the
 //! callee's element proof ([`super::param_elements`]) as a candidate, and when
 //! the body keeps its objects alone too, its teardown walks the slots.
@@ -33,8 +33,9 @@
 
 use std::collections::{HashMap, HashSet};
 
+use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
+use axle_hir::program::{HirFunction, HirParameter, HirProgram};
 use axle_hir::visitor::{walk_hir_expr, walk_hir_function, HirVisit};
-use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirFunction, HirParameter, HirProgram};
 use axle_hir_core::ids::{FunctionId, LocalId, ParamId};
 use axle_hir_core::verdict::CallerElements;
 

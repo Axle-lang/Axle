@@ -29,8 +29,9 @@
 //! parameter 1 in an index position and no other, and must use it at least once.
 //! `self.values[slot] = value` says which one `slot` is without being asked.
 
+use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
+use axle_hir::program::{HirFunction, HirProgram};
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
-use axle_hir::{HirExpr, HirExprKind, HirFunction, HirLValue, HirProgram};
 use axle_hir_core::ids::{FunctionId, MethodId, ParamId};
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::MapUpsertOps;
@@ -171,7 +172,9 @@ impl HirVisit for Params {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{HirBlock, HirFunction, HirIndexExpr, HirParameter, HirStmt, HirStmtKind};
+    use axle_hir::expr::HirIndexExpr;
+    use axle_hir::program::{HirFunction, HirParameter};
+    use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
     use axle_hir_core::ids::{HirNodeId, LocalId, ParamId, TypeId};
     use axle_hir_core::ops::ArithOp;
     use axle_hir_core::verdict::AccessBytes;
@@ -212,7 +215,7 @@ mod tests {
     fn reads_element_at(idx: HirExpr) -> HirStmt {
         let arr = ex(
             HirType::I64,
-            HirExprKind::Field(axle_hir::HirFieldExpr {
+            HirExprKind::Field(axle_hir::expr::HirFieldExpr {
                 receiver: Box::new(ex(HirType::Unit, HirExprKind::SelfExpr)),
                 index: 0,
                 origin: TypeId::new(1),
@@ -468,7 +471,7 @@ mod tests {
     fn test_shape_an_index_computed_from_the_slot_is_accepted() {
         let sum = ex(
             HirType::I64,
-            HirExprKind::ArithBinary(axle_hir::HirArithBinary {
+            HirExprKind::ArithBinary(axle_hir::expr::HirArithBinary {
                 op: ArithOp::Add,
                 lhs: Box::new(param_read(1)),
                 rhs: Box::new(ex(HirType::I64, HirExprKind::IntLiteral(1))),
@@ -487,7 +490,7 @@ mod tests {
     fn test_shape_an_index_mixing_two_parameters_is_refused() {
         let sum = ex(
             HirType::I64,
-            HirExprKind::ArithBinary(axle_hir::HirArithBinary {
+            HirExprKind::ArithBinary(axle_hir::expr::HirArithBinary {
                 op: ArithOp::Add,
                 lhs: Box::new(param_read(1)),
                 rhs: Box::new(param_read(2)),
@@ -506,7 +509,7 @@ mod tests {
         assert!(with(4, |f| {
             let inner = HirBlock::new(vec![reads_element_at(param_read(1))], sp());
             f.body.stmts = vec![HirStmt::new(
-                HirStmtKind::While(axle_hir::HirWhileStmt {
+                HirStmtKind::While(axle_hir::stmt::HirWhileStmt {
                     condition: ex(HirType::Bool, HirExprKind::BoolLiteral(true)),
                     body: inner,
                     bounds_prechecks: Vec::new(),
@@ -524,7 +527,7 @@ mod tests {
         assert!(with(4, |f| {
             let arr = ex(
                 HirType::I64,
-                HirExprKind::Field(axle_hir::HirFieldExpr {
+                HirExprKind::Field(axle_hir::expr::HirFieldExpr {
                     receiver: Box::new(ex(HirType::Unit, HirExprKind::SelfExpr)),
                     index: 0,
                     origin: TypeId::new(1),
@@ -535,7 +538,7 @@ mod tests {
             );
             let store = ex(
                 HirType::Unit,
-                HirExprKind::Assign(axle_hir::HirAssignExpr {
+                HirExprKind::Assign(axle_hir::expr::HirAssignExpr {
                     target: HirLValue::Index {
                         receiver: Box::new(arr),
                         idx: Box::new(param_read(1)),

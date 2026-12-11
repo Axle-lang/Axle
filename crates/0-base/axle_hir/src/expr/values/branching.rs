@@ -5,7 +5,7 @@
 //! [`HirExpr::value_leaves`] then names the values the paths end in.
 
 use crate::expr::{HirExpr, HirExprKind};
-use crate::HirStmtKind;
+use crate::stmt::HirStmtKind;
 
 impl HirExpr {
     /// Whether `self` yields exactly one of several sub-values, chosen when it
@@ -45,7 +45,8 @@ mod tests {
     use axle_hir_core::ty::HirType;
 
     use super::*;
-    use crate::{HirBlock, HirNullCoalesce};
+    use crate::expr::HirNullCoalesce;
+    use crate::stmt::HirBlock;
 
     fn expr(kind: HirExprKind) -> HirExpr {
         HirExpr::new(HirNodeId::new(0), Span::new(0, 1), HirType::I32, kind)

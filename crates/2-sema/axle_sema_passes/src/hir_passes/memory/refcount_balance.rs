@@ -41,13 +41,13 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_diagnostics::Span;
+use axle_hir::build::NodeBuilder;
+use axle_hir::expr::{AggregateFlow, HirAssignExpr, HirExpr, HirExprKind, HirLValue};
+use axle_hir::program::{HirFunction, HirProgram, NodeIdAllocator};
+use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir::visitor::{
     rewrite_value_blocks, rewrite_value_blocks_in_stmt, walk_block_rewrite, walk_stmt_rewrite,
     HirStmtRewrite,
-};
-use axle_hir::{
-    AggregateFlow, HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirFunction, HirLValue,
-    HirProgram, HirStmt, HirStmtKind, NodeBuilder, NodeIdAllocator,
 };
 use axle_hir_core::ids::{LocalId, ParamId};
 use axle_hir_core::ty::HirType;
@@ -152,7 +152,7 @@ struct Walker<'a> {
     covered: &'a HashSet<LocalId>,
 }
 
-impl axle_hir::NodeBuilder for Walker<'_> {
+impl axle_hir::build::NodeBuilder for Walker<'_> {
     fn node_ids(&mut self) -> &mut NodeIdAllocator {
         self.ids
     }
@@ -178,7 +178,7 @@ impl<'a> Walker<'a> {
     fn mk_inc_stmt(&mut self, source: &HirExpr, span: Span) -> HirStmt {
         let class_id = source.ty.peel_class_id();
         let mut inner = source.clone();
-        axle_hir::refresh_subtree_ids(&mut inner, self.ids);
+        axle_hir::build::refresh_subtree_ids(&mut inner, self.ids);
         let inc = self.build_expr(
             span,
             HirType::Unit,
@@ -318,7 +318,7 @@ impl<'a> Walker<'a> {
     /// Descends through `Cast`, an `Assign` value, and the value-out
     /// conditional branches (`match` / `?:` / `??` arms — the positions a
     /// bound aggregate can be constructed at through a runtime branch) via
-    /// the shared [`axle_hir::HirExpr::as_control_flow`] projection. It does
+    /// the shared [`axle_hir::expr::HirExpr::as_control_flow`] projection. It does
     /// **not** descend into a nested block's statements (re-emitted by the
     /// statement walk) nor a hoisted-scope body, so no site is counted
     /// twice.
@@ -447,10 +447,12 @@ impl HirStmtRewrite for Walker<'_> {
 #[cfg(test)]
 mod tests {
     use axle_common::{Mutability, OwnershipKind};
-    use axle_hir::{
-        HirAllocation, HirAssignExpr, HirBlock, HirCallExpr, HirCallTarget, HirFieldExpr,
-        HirFieldInit, HirIndexExpr, HirLocal, HirParameter, HirStructInit, HirVariableDecl,
+    use axle_hir::expr::{
+        HirAllocation, HirAssignExpr, HirCallExpr, HirCallTarget, HirFieldExpr, HirFieldInit,
+        HirIndexExpr, HirStructInit,
     };
+    use axle_hir::program::{HirLocal, HirParameter};
+    use axle_hir::stmt::{HirBlock, HirVariableDecl};
     use axle_hir_core::ids::{FunctionId, HirNodeId, TypeId};
     use axle_hir_core::stamp::{Reason, Stamped};
     use axle_hir_core::verdict::{
@@ -861,7 +863,7 @@ mod tests {
         ));
     }
 
-    fn shared_param(id: u32, conv: ParamRcConvention) -> axle_hir::HirParameter {
+    fn shared_param(id: u32, conv: ParamRcConvention) -> axle_hir::program::HirParameter {
         let mut p = HirParameter::new(
             ParamId::new(id),
             format!("p{id}"),

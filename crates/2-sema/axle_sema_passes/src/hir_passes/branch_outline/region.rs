@@ -22,11 +22,10 @@
 use std::collections::{BTreeSet, HashSet};
 
 use axle_common::OwnershipKind;
+use axle_hir::expr::{ExprWrite, HirCallTarget, HirExpr, HirExprKind, HirLValue, RootBinding};
+use axle_hir::program::{HirFunction, HirProgram};
+use axle_hir::stmt::{HirBlock, HirElse, HirForPattern, HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_expr, walk_hir_lvalue, walk_hir_stmt, HirVisit};
-use axle_hir::{
-    ExprWrite, HirBlock, HirCallTarget, HirElse, HirExpr, HirExprKind, HirForPattern, HirFunction,
-    HirLValue, HirProgram, HirStmt, HirStmtKind, RootBinding,
-};
 use axle_hir_core::ids::{LocalId, ParamId};
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::SelfAbiKind;

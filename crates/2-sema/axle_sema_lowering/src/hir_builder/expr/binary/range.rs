@@ -5,7 +5,7 @@
 //! two.
 
 use axle_diagnostics::Span;
-use axle_hir::{HirExpr, HirExprKind, HirRangeBinary};
+use axle_hir::expr::{HirExpr, HirExprKind, HirRangeBinary};
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::RangeSignedness;
 

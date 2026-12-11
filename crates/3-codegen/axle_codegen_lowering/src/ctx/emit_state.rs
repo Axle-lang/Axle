@@ -101,7 +101,7 @@ pub(crate) struct BindingState<'ctx> {
     /// table never registered).
     pub(crate) local_index: Vec<u32>,
     /// The `axle_arena_mark` snapshot taken in the entry block when
-    /// [`axle_hir::HirFunction::uses_arena`] is set. Every exit rewinds to it
+    /// [`axle_hir::program::HirFunction::uses_arena`] is set. Every exit rewinds to it
     /// instead of freeing the chunk pool, so a callee cannot reclaim objects its
     /// caller still holds. The entry block dominates every exit, so no slot is
     /// needed.

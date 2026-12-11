@@ -7,10 +7,14 @@
 use axle_common::lang::Mutability;
 use axle_common::DataInit;
 use axle_diagnostics::Span;
-use axle_hir::{
-    HirArithBinary, HirArrayCopyStmt, HirAssignExpr, HirBoundsPrecheck, HirCallExpr, HirCallTarget,
-    HirCmpBinary, HirExpr, HirFieldExpr, HirForOfStmt, HirForPattern, HirIndexExpr, HirLValue,
-    HirLoopMeta, HirNewArray, HirRangeBinary, HirTypeDef, HirVariableDecl, HirWhileStmt,
+use axle_hir::expr::{
+    HirArithBinary, HirAssignExpr, HirCallExpr, HirCallTarget, HirCmpBinary, HirExpr, HirFieldExpr,
+    HirIndexExpr, HirLValue, HirNewArray, HirRangeBinary,
+};
+use axle_hir::program::HirTypeDef;
+use axle_hir::stmt::{
+    HirArrayCopyStmt, HirBoundsPrecheck, HirForOfStmt, HirForPattern, HirLoopMeta, HirVariableDecl,
+    HirWhileStmt,
 };
 use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, ParamId, TypeId};
 use axle_hir_core::ops::{ArithOp, CmpOp};
@@ -493,7 +497,7 @@ fn published_after_idiom(copy: HirStmt) -> HirBlock {
 }
 
 /// The stamp on the block's allocation, wherever the allocation sits.
-fn stamp_of(block: &HirBlock) -> Option<&axle_hir::HirReallocSource> {
+fn stamp_of(block: &HirBlock) -> Option<&axle_hir::expr::HirReallocSource> {
     block.stmts.iter().find_map(|st| match &st.kind {
         HirStmtKind::Expression(e) => match &e.kind {
             HirExprKind::Assign(a) => realloc_stamp(&a.value),
@@ -504,7 +508,7 @@ fn stamp_of(block: &HirBlock) -> Option<&axle_hir::HirReallocSource> {
     })
 }
 
-fn realloc_stamp(e: &HirExpr) -> Option<&axle_hir::HirReallocSource> {
+fn realloc_stamp(e: &HirExpr) -> Option<&axle_hir::expr::HirReallocSource> {
     match &e.kind {
         HirExprKind::NewArray(m) => m.supersedes.as_deref(),
         _ => None,
@@ -587,8 +591,8 @@ fn concrete_class(program: &mut HirProgram, name: &str, type_params: Vec<String>
     })
 }
 
-fn method_of(class: TypeId, name: &str, body: HirBlock) -> axle_hir::HirFunction {
-    axle_hir::HirFunction {
+fn method_of(class: TypeId, name: &str, body: HirBlock) -> axle_hir::program::HirFunction {
+    axle_hir::program::HirFunction {
         name: name.into(),
         kind: HirFunctionKind::Method {
             class,
@@ -1325,7 +1329,7 @@ fn test_realloc_idiom_generic_template_body_is_left_whole() {
     // substituted clone this pass refuses. And it is never emitted, so
     // folding it can only consume the shape its clones are recognised by.
     let mut program = HirProgram::new();
-    program.push_function(axle_hir::HirFunction {
+    program.push_function(axle_hir::program::HirFunction {
         name: "ArrayList.__growTo".into(),
         body: idiom(bulk_copy()),
         is_template_body: true,
@@ -1356,7 +1360,7 @@ fn test_realloc_idiom_stdlib_build_free_function_is_left_whole() {
     // the gate demands the proof rather than the absence of a counter-example.
     let mut program = HirProgram::new();
     program.is_stdlib_build = true;
-    program.push_function(axle_hir::HirFunction {
+    program.push_function(axle_hir::program::HirFunction {
         name: "grow".into(),
         body: idiom(bulk_copy()),
         span: sp(),
@@ -1391,7 +1395,7 @@ fn test_realloc_idiom_user_build_stamps_the_carried_body() {
     // The mirror of the generic case above: the same body in a user compile
     // is exactly where the idiom must be recognised.
     let mut program = HirProgram::new();
-    program.push_function(axle_hir::HirFunction {
+    program.push_function(axle_hir::program::HirFunction {
         name: "ArrayList<i64>.__growTo".into(),
         body: idiom(bulk_copy()),
         span: sp(),

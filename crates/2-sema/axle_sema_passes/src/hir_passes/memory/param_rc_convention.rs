@@ -44,8 +44,9 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_common::OwnershipKind;
+use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
+use axle_hir::program::HirProgram;
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
-use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirProgram};
 use axle_hir_core::ids::FunctionId;
 use axle_hir_core::stamp::Reason;
 use axle_hir_core::verdict::ParamRcConvention;
@@ -376,10 +377,11 @@ impl UnstableArgument {
 mod tests {
     use axle_common::Mutability;
     use axle_diagnostics::Span;
-    use axle_hir::{
-        HirAssignExpr, HirBlock, HirCallExpr, HirCastExpr, HirFieldExpr, HirFunction, HirIndexExpr,
-        HirLValue, HirParameter, HirSpawn, HirStmt, HirStmtKind, HirVariableDecl,
+    use axle_hir::expr::{
+        HirAssignExpr, HirCallExpr, HirCastExpr, HirFieldExpr, HirIndexExpr, HirLValue, HirSpawn,
     };
+    use axle_hir::program::{HirFunction, HirParameter};
+    use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirVariableDecl};
     use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, ParamId, TypeId};
     use axle_hir_core::ops::CastKind;
     use axle_hir_core::ty::HirType;
@@ -609,7 +611,7 @@ mod tests {
             HirNodeId::new(0),
             sp(),
             shared_ty(),
-            HirExprKind::SharedAlloc(axle_hir::HirAllocation {
+            HirExprKind::SharedAlloc(axle_hir::expr::HirAllocation {
                 escape: Default::default(),
                 ctor: Default::default(),
                 ctor_fid: None,
@@ -700,7 +702,7 @@ mod tests {
             HirNodeId::new(0),
             sp(),
             shared_ty(),
-            HirExprKind::SharedAlloc(axle_hir::HirAllocation {
+            HirExprKind::SharedAlloc(axle_hir::expr::HirAllocation {
                 escape: Default::default(),
                 ctor: Default::default(),
                 ctor_fid: None,
@@ -826,7 +828,7 @@ mod tests {
             HirNodeId::new(0),
             sp(),
             shared_ty(),
-            HirExprKind::SharedAlloc(axle_hir::HirAllocation {
+            HirExprKind::SharedAlloc(axle_hir::expr::HirAllocation {
                 escape: Default::default(),
                 ctor: Default::default(),
                 ctor_fid: None,

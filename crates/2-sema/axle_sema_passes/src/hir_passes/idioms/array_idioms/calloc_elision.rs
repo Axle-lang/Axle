@@ -14,7 +14,8 @@
 //! forward scan settles both. Anything short of an exhaustive cover keeps
 //! the calloc: a partial fill would leave raw heap bytes readable.
 
-use axle_hir::{FillByte, HirBlock, HirExpr, HirExprKind, HirRangeBinary, HirStmt, HirStmtKind};
+use axle_hir::expr::{HirExpr, HirExprKind, HirRangeBinary};
+use axle_hir::stmt::{FillByte, HirBlock, HirStmt, HirStmtKind};
 
 use crate::hir_analyses::alloc_routing::array_repeat_freed_when_uninit;
 

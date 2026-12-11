@@ -11,7 +11,7 @@
 //! mints the same box for every `(trait, value)` pair the declarations state, so
 //! a trait call in a body no coercion reaches still finds a row. Both record
 //! each box in
-//! [`axle_hir::HirProgram::trait_box_rows`] (the box class, the value it wraps,
+//! [`axle_hir::program::HirProgram::trait_box_rows`] (the box class, the value it wraps,
 //! and the per-method unbox shims). The table cannot be filled at box-synthesis
 //! time: [`super::trait_dispatch_rows`] **clears and rebuilds**
 //! `trait_dispatch_rows` from the concrete class set, which would drop any row
@@ -23,7 +23,7 @@
 //! rows append onto a stable table. Idempotent — re-inserting the same key
 //! overwrites with the identical row.
 
-use axle_hir::HirProgram;
+use axle_hir::program::HirProgram;
 
 /// Append one `(trait, box_class) → [shim per method]` dispatch row per
 /// recorded coercion box. Codegen reads these exactly like a class row:
@@ -38,7 +38,7 @@ pub(crate) fn run(program: &mut HirProgram) {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::TraitBoxRow;
+    use axle_hir::program::TraitBoxRow;
     use axle_hir_core::ids::{FunctionId, TypeId};
     use axle_hir_core::ty::HirType;
 

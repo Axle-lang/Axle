@@ -19,11 +19,13 @@ use axle_hir_core::verdict::{
     LoopUnrollDirective, ResultAlias, Retention, UnwindOwner,
 };
 
-use crate::program::AnalysesRun;
-use crate::{
-    HirAllocation, HirArenaAllocation, HirArrayLen, HirExprKind, HirForOfStmt, HirFunction,
-    HirIndexExpr, HirLValue, HirLocal, HirLoopMeta, HirNewArray, HirProgram, InclusiveStep,
+use crate::expr::{
+    HirAllocation, HirArenaAllocation, HirArrayLen, HirExprKind, HirIndexExpr, HirLValue,
+    HirNewArray,
 };
+use crate::program::AnalysesRun;
+use crate::program::{HirFunction, HirLocal, HirProgram};
+use crate::stmt::{HirForOfStmt, HirLoopMeta, InclusiveStep};
 
 /// Whether an array-form write door found the form it writes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

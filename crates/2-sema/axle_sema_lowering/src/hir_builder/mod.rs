@@ -1,6 +1,6 @@
 //! AST → HIR construction.
 //!
-//! Consumes a pure AST and produces an owned [`axle_hir::HirProgram`] + the
+//! Consumes a pure AST and produces an owned [`axle_hir::program::HirProgram`] + the
 //! accumulated [`crate::SemanticError`] list. Private to this crate: a caller
 //! enters through [`crate::lowering`].
 //!

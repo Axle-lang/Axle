@@ -32,8 +32,9 @@
 
 use std::mem;
 
+use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::program::HirProgram;
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
-use axle_hir::{HirExpr, HirExprKind, HirProgram};
 
 /// Rewrite every proven-safe `SafeField` into a `Field` across the
 /// program's function and lambda bodies.
@@ -72,9 +73,9 @@ impl HirVisitMut for SafeFieldNarrow {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{
-        HirBlock, HirExpr, HirExprKind, HirFieldExpr, HirFunction, HirLambda, HirProgram,
-    };
+    use axle_hir::expr::{HirExpr, HirExprKind, HirFieldExpr};
+    use axle_hir::program::{HirFunction, HirLambda, HirProgram};
+    use axle_hir::stmt::HirBlock;
     use axle_hir_core::ids::{HirNodeId, LambdaId, TypeId};
     use axle_hir_core::ty::HirType;
     use axle_hir_core::verdict::AccessBytes;

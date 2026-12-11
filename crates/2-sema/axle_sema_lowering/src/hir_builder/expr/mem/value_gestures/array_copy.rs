@@ -23,14 +23,15 @@
 //! built, so a struct that holds an array of itself names the function being
 //! written rather than asking for it again.
 
-use axle_ast::OwnershipKind;
+use axle_ast::declaration::OwnershipKind;
 use axle_common::{DataInit, Mutability};
 use axle_diagnostics::Span;
-use axle_hir::{
-    HirArithBinary, HirArrayLen, HirAssignExpr, HirBlock, HirCmpBinary, HirExpr, HirExprKind,
-    HirLValue, HirLocal, HirLoopMeta, HirNewArray, HirStmt, HirStmtKind, HirVariableDecl,
-    HirWhileStmt,
+use axle_hir::expr::{
+    HirArithBinary, HirArrayLen, HirAssignExpr, HirCmpBinary, HirExpr, HirExprKind, HirLValue,
+    HirNewArray,
 };
+use axle_hir::program::HirLocal;
+use axle_hir::stmt::{HirBlock, HirLoopMeta, HirStmt, HirStmtKind, HirVariableDecl, HirWhileStmt};
 use axle_hir_core::ids::{FunctionId, LocalId, ParamId};
 use axle_hir_core::naming;
 use axle_hir_core::ops::{ArithOp, CmpOp};

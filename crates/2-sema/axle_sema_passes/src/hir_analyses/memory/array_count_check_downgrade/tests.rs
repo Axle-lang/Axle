@@ -4,9 +4,9 @@ use std::collections::HashMap;
 
 use axle_common::DataInit;
 use axle_diagnostics::Span;
-use axle_hir::{
-    HirBlock, HirExpr, HirExprKind, HirFunction, HirNewArray, HirProgram, HirStmt, HirStmtKind,
-};
+use axle_hir::expr::{HirExpr, HirExprKind, HirNewArray};
+use axle_hir::program::{HirFunction, HirProgram};
+use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir_core::ids::HirNodeId;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::{ArrayCountCheck, ArrayCountProof, CountCeiling, HirAllocStrategy};

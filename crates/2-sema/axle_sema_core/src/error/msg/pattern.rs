@@ -1,4 +1,4 @@
-//! Tag strings carried by [`axle_hir::HirPattern::Unsupported`].
+//! Tag strings carried by [`axle_hir::pattern::HirPattern::Unsupported`].
 //!
 //! These are not user-facing `SemanticError` diagnostics — they
 //! are `&'static str` payloads attached to the HIR variant when

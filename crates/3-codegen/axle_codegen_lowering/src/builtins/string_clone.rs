@@ -63,7 +63,7 @@ use axle_common::limits::{
     STRING_STATIC_LEN_TAG,
 };
 use axle_common::IntBits;
-use axle_hir::HirExpr;
+use axle_hir::expr::HirExpr;
 
 use axle_codegen_llvm_kernel::calls::CallArgs;
 use axle_codegen_llvm_kernel::compare::{IntCmp, OrderRel};
@@ -276,10 +276,9 @@ mod tests {
     use axle_common::abi::fn_name;
     use axle_common::limits;
     use axle_diagnostics::Span;
-    use axle_hir::{
-        HirBlock, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt,
-        HirStmtKind,
-    };
+    use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
+    use axle_hir::program::{HirFunction, HirProgram};
+    use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
     use axle_hir_core::ids::{BuiltinId, HirNodeId, ParamId, StringId};
     use axle_hir_core::tables::builtins;
     use axle_hir_core::ty::HirType;
@@ -310,7 +309,7 @@ mod tests {
             HirNodeId::new(0),
             sp(),
             HirType::String,
-            HirExprKind::Call(axle_hir::HirCallExpr {
+            HirExprKind::Call(axle_hir::expr::HirCallExpr {
                 target: HirCallTarget::Builtin(BuiltinId::new(id)),
                 args: vec![arg],
                 callee_span: sp(),
@@ -322,7 +321,7 @@ mod tests {
         hir.strings.push("AB".into());
         hir.push_function(HirFunction {
             name: "f".into(),
-            params: vec![axle_hir::HirParameter {
+            params: vec![axle_hir::program::HirParameter {
                 id: ParamId::new(0),
                 name: "s".into(),
                 ty: HirType::String,

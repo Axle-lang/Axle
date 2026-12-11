@@ -11,7 +11,7 @@
 //! variant unpacker of the reading surface; this file only emits the address
 //! each form calls for.
 
-use axle_hir::HirExpr;
+use axle_hir::expr::HirExpr;
 use axle_hir_core::ty::HirType;
 
 use axle_codegen_llvm_kernel::ir::{Pointer, Value};

@@ -3,14 +3,14 @@
 //!
 //! Compiler-intrinsic dispatch, not a real native call: unlike
 //! `Async::sleep(ms)` (a genuine `extern "C" fn` dispatched with a synthesised
-//! `self`), `all` mints a stamped [`axle_hir::HirExprKind::JoinCreate`]
+//! `self`), `all` mints a stamped [`axle_hir::expr::HirExprKind::JoinCreate`]
 //! directly. `await all futures` (the language sugar) funnels through the same
 //! [`build_join_create`] helper, so both surfaces share one recognition
 //! site and one set of checks.
 
-use axle_ast::Expression as AstExpression;
+use axle_ast::expression::Expression as AstExpression;
 use axle_diagnostics::Span;
-use axle_hir::{HirArraySegment, HirExpr, HirExprKind, HirJoinCreate};
+use axle_hir::expr::{HirArraySegment, HirExpr, HirExprKind, HirJoinCreate};
 use axle_hir_core::naming;
 use axle_hir_core::ty::{ArraySize, HirType};
 

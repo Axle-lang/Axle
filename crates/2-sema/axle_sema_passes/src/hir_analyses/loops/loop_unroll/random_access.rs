@@ -38,7 +38,8 @@
 //! bearing, missing one is benign — the trade-off is intentional, not
 //! an oversight.
 
-use axle_hir::{HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind};
+use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
+use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir_core::ids::LocalId;
 
 use axle_sema_facts::place::index::{classify, IndexClass};
@@ -189,7 +190,7 @@ impl Scan {
     }
 
     fn expr(&mut self, e: &HirExpr) {
-        use axle_hir::HirIndexExpr;
+        use axle_hir::expr::HirIndexExpr;
         match &e.kind {
             HirExprKind::Index(HirIndexExpr { receiver, idx, .. }) => {
                 self.index(idx);
@@ -396,7 +397,8 @@ fn walk_expr_children<'a>(e: &'a HirExpr, f: &mut dyn FnMut(&'a HirExpr)) {
 mod tests {
     use axle_common::Mutability;
     use axle_diagnostics::Span;
-    use axle_hir::{HirIndexExpr, HirStmt};
+    use axle_hir::expr::HirIndexExpr;
+    use axle_hir::stmt::HirStmt;
     use axle_hir_core::ids::{HirNodeId, TypeId};
     use axle_hir_core::ops::{ArithOp, CompoundOp, IncDecOp};
     use axle_hir_core::stamp::Stamped;
@@ -487,7 +489,7 @@ mod tests {
             Span::dummy(),
         );
         let while_stmt = HirStmt::new(
-            HirStmtKind::While(axle_hir::HirWhileStmt {
+            HirStmtKind::While(axle_hir::stmt::HirWhileStmt {
                 condition: bool_lit(),
                 body: HirBlock::new(vec![inner], Span::dummy()),
                 bounds_prechecks: Vec::new(),
@@ -504,7 +506,7 @@ mod tests {
     /// arm, not a top-level expression.
     #[test]
     fn test_has_non_affine_indexed_read_inside_arith_binary_operand() {
-        let plus_one = expr(HirExprKind::ArithBinary(axle_hir::HirArithBinary {
+        let plus_one = expr(HirExprKind::ArithBinary(axle_hir::expr::HirArithBinary {
             div: Default::default(),
             signedness: ScalarSignedness::default(),
             op: ArithOp::Add,
@@ -529,7 +531,7 @@ mod tests {
     /// rather than silently widening it.
     #[test]
     fn test_has_non_affine_indexed_read_write_target_alone_is_undetected() {
-        let assign = expr(HirExprKind::Assign(axle_hir::HirAssignExpr {
+        let assign = expr(HirExprKind::Assign(axle_hir::expr::HirAssignExpr {
             target: HirLValue::Index {
                 receiver: Box::new(local(2)),
                 idx: Box::new(local(1)),
@@ -552,7 +554,7 @@ mod tests {
     #[test]
     fn test_has_non_affine_indexed_read_in_variable_decl_init() {
         let decl = HirStmt::new(
-            HirStmtKind::VariableDecl(axle_hir::HirVariableDecl {
+            HirStmtKind::VariableDecl(axle_hir::stmt::HirVariableDecl {
                 local: LocalId::new(5),
                 name: "y".into(),
                 ty: HirType::I64,
@@ -584,9 +586,9 @@ mod tests {
     /// flip this test, which is the point.
     #[test]
     fn test_has_non_affine_indexed_read_struct_init_field_is_undetected() {
-        let struct_init = expr(HirExprKind::StructInit(axle_hir::HirStructInit {
+        let struct_init = expr(HirExprKind::StructInit(axle_hir::expr::HirStructInit {
             ty: TypeId::new(0),
-            fields: vec![axle_hir::HirFieldInit {
+            fields: vec![axle_hir::expr::HirFieldInit {
                 index: 0,
                 value: index_read(2, local(1)),
                 span: Span::dummy(),
@@ -610,7 +612,7 @@ mod tests {
             Span::dummy(),
         );
         let do_while = HirStmt::new(
-            HirStmtKind::DoWhile(axle_hir::HirDoWhileStmt {
+            HirStmtKind::DoWhile(axle_hir::stmt::HirDoWhileStmt {
                 body: HirBlock::new(vec![inner], Span::dummy()),
                 condition: bool_lit(),
                 meta: Default::default(),
@@ -630,7 +632,7 @@ mod tests {
             Span::dummy(),
         );
         let for_loop = HirStmt::new(
-            HirStmtKind::ForLoop(axle_hir::HirForLoopStmt {
+            HirStmtKind::ForLoop(axle_hir::stmt::HirForLoopStmt {
                 init: None,
                 condition: None,
                 update: None,
@@ -665,7 +667,7 @@ mod tests {
     #[test]
     fn test_has_non_affine_indexed_read_in_throw_value() {
         let throw = HirStmt::new(
-            HirStmtKind::Throw(axle_hir::HirThrowStmt {
+            HirStmtKind::Throw(axle_hir::stmt::HirThrowStmt {
                 value: index_read(2, local(1)),
                 thrown_class: None,
                 value_owned: false,
@@ -685,7 +687,7 @@ mod tests {
     /// without it the long-hand spelling silently loses its unroll boost.
     #[test]
     fn test_has_non_affine_indexed_read_compound_target_is_detected() {
-        let compound = expr(HirExprKind::Compound(axle_hir::HirCompoundExpr {
+        let compound = expr(HirExprKind::Compound(axle_hir::expr::HirCompoundExpr {
             exactness: Default::default(),
             op: CompoundOp::Arith(ArithOp::Add),
             target: HirLValue::Index {
@@ -706,7 +708,7 @@ mod tests {
     /// read, but a *sequential* one, so it earns no boost.
     #[test]
     fn test_has_non_affine_indexed_read_incdec_target_on_induction_is_false() {
-        let inc = expr(HirExprKind::IncDec(axle_hir::HirIncDecExpr {
+        let inc = expr(HirExprKind::IncDec(axle_hir::expr::HirIncDecExpr {
             exactness: Default::default(),
             target: HirLValue::Index {
                 receiver: Box::new(local(2)),
@@ -727,7 +729,7 @@ mod tests {
     /// see [`test_has_non_affine_indexed_read_write_target_alone_is_undetected`]).
     #[test]
     fn test_has_non_affine_indexed_read_in_compound_value() {
-        let compound = expr(HirExprKind::Compound(axle_hir::HirCompoundExpr {
+        let compound = expr(HirExprKind::Compound(axle_hir::expr::HirCompoundExpr {
             exactness: Default::default(),
             op: CompoundOp::Arith(ArithOp::Add),
             target: HirLValue::Local(LocalId::new(3)),

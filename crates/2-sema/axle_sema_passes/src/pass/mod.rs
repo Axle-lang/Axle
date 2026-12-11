@@ -30,7 +30,7 @@
 //! the program it compiles.
 //!
 //! The distinction is not academic: [`facts`] would compile inside that crate
-//! without a single edit — its only import is `axle_hir::HirProgram` — and would
+//! without a single edit — its only import is `axle_hir::program::HirProgram` — and would
 //! sit there under a membership rule that does not describe it. Mechanical
 //! feasibility is not membership.
 

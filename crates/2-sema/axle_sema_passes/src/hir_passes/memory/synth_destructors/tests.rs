@@ -1,7 +1,9 @@
 //! Unit tests of the `synth_destructors` module.
 
 use axle_diagnostics::Span;
-use axle_hir::{HirBlock, HirExpr, HirExprKind, HirField, HirFieldExpr, HirStmt, HirStmtKind};
+use axle_hir::expr::{HirExpr, HirExprKind, HirFieldExpr};
+use axle_hir::program::HirField;
+use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir_core::ids::HirNodeId;
 use axle_hir_core::naming::Visibility;
 use axle_hir_core::ty::ArraySize;
@@ -840,7 +842,7 @@ fn test_plan_for_class_writes_every_owning_enum_field_as_a_candidate() {
             HirTypeDef::Enum {
                 name: "Slot".into(),
                 backing: HirType::I32,
-                variants: vec![axle_hir::HirEnumVariant {
+                variants: vec![axle_hir::program::HirEnumVariant {
                     name: "Full".into(),
                     fields: vec![HirType::String],
                     discriminant: 0,

@@ -24,7 +24,9 @@
 
 use std::collections::{HashMap, HashSet};
 
-use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind};
+use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
+use axle_hir::program::HirProgram;
+use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir_core::ids::{FunctionId, TypeId};
 use axle_hir_core::verdict::{FieldSlot, Wait};
 
@@ -332,7 +334,7 @@ struct Seeds {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::HirFunction;
+    use axle_hir::program::HirFunction;
 
     use super::*;
 

@@ -19,9 +19,9 @@
 //! both questions for a whole subtree, so `(1 << 4) - 1` and `15` are typed by
 //! the same rule.
 
-use axle_ast::{Expression, ExpressionKind, UnaryOp};
+use axle_ast::expression::{Expression, ExpressionKind, UnaryOp};
 use axle_diagnostics::Span;
-use axle_hir::HirConstValue;
+use axle_hir::program::HirConstValue;
 use axle_hir_core::ty::HirType;
 
 use super::folded_const::FoldedConst;

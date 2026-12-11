@@ -13,8 +13,9 @@
 
 use std::collections::HashSet;
 
+use axle_hir::expr::{CaptureMode, CaptureSource, HirExpr, HirExprKind, HirLValue};
+use axle_hir::stmt::HirBlock;
 use axle_hir::visitor::{walk_hir_expr, walk_hir_lvalue, HirVisit};
-use axle_hir::{CaptureMode, CaptureSource, HirBlock, HirExpr, HirExprKind, HirLValue};
 use axle_hir_core::ids::{LocalId, ParamId};
 use axle_hir_core::ops::{ArithOp, BitOp};
 use axle_interval::{Interval, NEG_INF, POS_INF};
@@ -194,7 +195,8 @@ impl HirVisit for ThresholdCollector<'_> {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{Capture, EnvTier, HirAssignExpr, HirClosure, HirStmt, HirStmtKind};
+    use axle_hir::expr::{Capture, EnvTier, HirAssignExpr, HirClosure};
+    use axle_hir::stmt::{HirStmt, HirStmtKind};
     use axle_hir_core::ids::{FunctionId, HirNodeId};
     use axle_hir_core::ty::HirType;
 

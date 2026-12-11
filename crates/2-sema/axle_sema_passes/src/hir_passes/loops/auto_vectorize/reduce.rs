@@ -31,9 +31,10 @@
 //! loop stays scalar ([`Blocker::BoundNotLoopInvariant`]).
 
 use axle_common::Mutability;
-use axle_hir::{
-    HirBlock, HirCmpBinary, HirExpr, HirExprKind, HirForLoopStmt, HirForOfStmt, HirForPattern,
-    HirLValue, HirRangeBinary, HirStmt, HirStmtKind, HirVariableDecl, NodeBuilder,
+use axle_hir::build::NodeBuilder;
+use axle_hir::expr::{HirCmpBinary, HirExpr, HirExprKind, HirLValue, HirRangeBinary};
+use axle_hir::stmt::{
+    HirBlock, HirForLoopStmt, HirForOfStmt, HirForPattern, HirStmt, HirStmtKind, HirVariableDecl,
 };
 use axle_hir_core::ids::LocalId;
 use axle_hir_core::ops::{ArithOp, CmpOp};
@@ -452,7 +453,8 @@ mod tests {
 
     use axle_sema_decisions::Outcome;
 
-    use axle_hir::{HirArithBinary, HirAssignExpr, HirIndexExpr, NodeIdAllocator};
+    use axle_hir::expr::{HirArithBinary, HirAssignExpr, HirIndexExpr};
+    use axle_hir::program::NodeIdAllocator;
 
     use axle_sema_facts::int::bounded_slots::BoundedSlots;
     use axle_sema_kernel::pass::Changed;
@@ -465,14 +467,14 @@ mod tests {
 
     fn seeded<'a>(
         ids: &'a mut NodeIdAllocator,
-        locals: &'a mut Vec<axle_hir::HirLocal>,
+        locals: &'a mut Vec<axle_hir::program::HirLocal>,
     ) -> Vectorizer<'a> {
         seeded_with_fp_mode(ids, locals, FpMode::default())
     }
 
     fn seeded_with_fp_mode<'a>(
         ids: &'a mut NodeIdAllocator,
-        locals: &'a mut Vec<axle_hir::HirLocal>,
+        locals: &'a mut Vec<axle_hir::program::HirLocal>,
         fp_mode: FpMode,
     ) -> Vectorizer<'a> {
         Vectorizer {
@@ -769,8 +771,8 @@ mod tests {
     /// second lowering for an optimisation level to disagree with.
     #[test]
     fn test_run_leaves_a_reduction_over_its_own_bound_scalar() {
-        let mut program = axle_hir::HirProgram::new();
-        program.push_function(axle_hir::HirFunction {
+        let mut program = axle_hir::program::HirProgram::new();
+        program.push_function(axle_hir::program::HirFunction {
             id: axle_hir_core::ids::FunctionId::new(0),
             name: "main".into(),
             body: HirBlock::new(vec![reduction_over_its_bound()], span()),
@@ -902,8 +904,8 @@ mod tests {
 
     /// Run the pass over a one-function program and hand back its records.
     fn vectorisation_records(statements: Vec<HirStmt>) -> Vec<axle_sema_decisions::Decision> {
-        let mut program = axle_hir::HirProgram::new();
-        program.push_function(axle_hir::HirFunction {
+        let mut program = axle_hir::program::HirProgram::new();
+        program.push_function(axle_hir::program::HirFunction {
             id: axle_hir_core::ids::FunctionId::new(0),
             name: "main".into(),
             body: HirBlock::new(statements, span()),

@@ -9,7 +9,7 @@
 //! program that is not well typed. The HIR it produces is already typed: no
 //! later crate has an untyped form to fill in.
 //!
-//! Entry: one `axle_ast::Program` per crate of the build. Exit: the program's
+//! Entry: one `axle_ast::program::Program` per crate of the build. Exit: the program's
 //! HIR and the diagnostics lowering earned. This crate has no edge to the
 //! passes that run on the result.
 

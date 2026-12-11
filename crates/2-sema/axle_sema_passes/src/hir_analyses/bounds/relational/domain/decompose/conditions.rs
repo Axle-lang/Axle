@@ -2,7 +2,7 @@
 //! tables (`&&` / `||` / `!`) and fold a comparison into the keyed
 //! `(DiffKey, MaxBound)` edges it proves under a given truth value.
 
-use axle_hir::{HirExpr, HirExprKind};
+use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir_core::ids::ParamId;
 use axle_hir_core::ops::{CmpOp, LogicOp, UnaryOp};
 
@@ -133,7 +133,7 @@ pub(crate) fn to_edge(keys: &mut KeyMap, r: Rel) -> Option<(DiffKey, MaxBound)> 
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::HirCmpBinary;
+    use axle_hir::expr::HirCmpBinary;
     use axle_hir_core::ids::{HirNodeId, LocalId};
     use axle_hir_core::ops::ArithOp;
     use axle_hir_core::ty::{HirType, ScalarSignedness};
@@ -153,7 +153,7 @@ mod tests {
     }
 
     fn sub(lhs: HirExpr, rhs: HirExpr) -> HirExpr {
-        node(HirExprKind::ArithBinary(axle_hir::HirArithBinary {
+        node(HirExprKind::ArithBinary(axle_hir::expr::HirArithBinary {
             div: Default::default(),
             op: ArithOp::Sub,
             lhs: Box::new(lhs),
@@ -252,7 +252,7 @@ mod tests {
         // `i >= 0 && i < n` true ⟹ both edges.
         let left = cmp(CmpOp::GreaterEq, local(1), node(HirExprKind::IntLiteral(0)));
         let right = cmp(CmpOp::Less, local(1), local(2));
-        let and = node(HirExprKind::LogicBinary(axle_hir::HirLogicBinary {
+        let and = node(HirExprKind::LogicBinary(axle_hir::expr::HirLogicBinary {
             op: LogicOp::And,
             lhs: Box::new(left),
             rhs: Box::new(right),

@@ -180,7 +180,7 @@ fn test_generic_param_bounds_pair_each_name_with_its_arguments() {
 /// and how each rung spells itself. The rest of the ordering is stated by
 /// the check that reads it, where it has a caller to be right for.
 mod visibility_ladder {
-    use crate::Visibility::{Crate, Derived, File, Private, Public};
+    use crate::declaration::Visibility::{Crate, Derived, File, Private, Public};
 
     #[test]
     fn test_only_pub_crosses_the_crate_boundary() {

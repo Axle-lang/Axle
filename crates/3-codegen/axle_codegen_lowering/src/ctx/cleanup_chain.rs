@@ -175,9 +175,8 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
 mod tests {
     use axle_common::Mutability;
     use axle_diagnostics::Span;
-    use axle_hir::{
-        HirBlock, HirFunction, HirLocal, HirProgram, HirStmt, HirStmtKind, HirVariableDecl,
-    };
+    use axle_hir::program::{HirFunction, HirLocal, HirProgram};
+    use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirVariableDecl};
     use axle_hir_core::ids::LocalId;
     use axle_hir_core::ty::HirType;
 

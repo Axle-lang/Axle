@@ -13,7 +13,7 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_diagnostics::Span;
-use axle_hir::{HirField, HirParameter, HirProgram, HirTypeDef};
+use axle_hir::program::{HirField, HirParameter, HirProgram, HirTypeDef};
 use axle_hir_core::ids::{LocalId, ParamId, TypeId};
 use axle_hir_core::naming::Visibility;
 use axle_hir_core::naming::{
@@ -196,7 +196,8 @@ pub(super) fn build_for(program: &mut HirProgram, idx: usize, span: Span) -> Fra
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{HirBlock, HirFunction, HirLocal, HirParameter};
+    use axle_hir::program::{HirFunction, HirLocal, HirParameter};
+    use axle_hir::stmt::HirBlock;
 
     use super::*;
 

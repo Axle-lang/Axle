@@ -15,7 +15,7 @@
 use axle_hir_core::ids::TypeId;
 use axle_hir_core::ty::{ArraySize, HirType};
 
-use crate::HirTypeDef;
+use crate::program::HirTypeDef;
 
 mod hir_dump;
 pub use hir_dump::{pretty_expr, pretty_hir, pretty_hir_with, DumpDetail};

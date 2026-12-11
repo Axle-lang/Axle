@@ -4,7 +4,8 @@
 //! Exit: nothing derived — every field here is copied off the HIR.
 
 use axle_common::VectorizeHint;
-use axle_hir::{HirBlock, HirBoundsPrecheck, HirExpr, HirForPattern, InclusiveStep};
+use axle_hir::expr::HirExpr;
+use axle_hir::stmt::{HirBlock, HirBoundsPrecheck, HirForPattern, InclusiveStep};
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::HirTripCount;
 

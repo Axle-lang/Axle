@@ -13,11 +13,11 @@
 
 use std::collections::HashMap;
 
+use axle_hir::build::refresh_subtree_ids;
+use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
+use axle_hir::program::{HirAccessor, HirProgram};
+use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
-use axle_hir::{
-    refresh_subtree_ids, HirAccessor, HirBlock, HirExpr, HirExprKind, HirLValue, HirProgram,
-    HirStmt, HirStmtKind,
-};
 use axle_hir_core::ids::{FunctionId, LocalId, ParamId};
 use axle_hir_core::stamp::{PassId, Reason, Stamped};
 use axle_hir_core::verdict::BoundsCheckPolicy;
@@ -402,11 +402,12 @@ impl Lower<'_> {
 mod tests {
     use axle_common::Mutability;
     use axle_diagnostics::Span;
-    use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_lvalue, HirVisit};
-    use axle_hir::{
+    use axle_hir::expr::{
         HirArithBinary, HirAssignExpr, HirBitBinary, HirCallExpr, HirCallTarget, HirCastExpr,
-        HirCmpBinary, HirFieldExpr, HirIndexExpr, HirVariableDecl,
+        HirCmpBinary, HirFieldExpr, HirIndexExpr,
     };
+    use axle_hir::stmt::HirVariableDecl;
+    use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_lvalue, HirVisit};
     use axle_hir_core::ids::{HirNodeId, ParamId, TypeId};
     use axle_hir_core::ops::{ArithOp, BitOp, CastKind, CmpOp};
     use axle_hir_core::stamp::{PassId, Reason, Stamped};

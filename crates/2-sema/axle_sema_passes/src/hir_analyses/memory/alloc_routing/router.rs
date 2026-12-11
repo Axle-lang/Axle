@@ -2,8 +2,9 @@
 //! with the strategy `strategy` decides, plus the zeroing every `new T[n]` promises.
 
 use axle_common::DataInit;
+use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::program::HirProgram;
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
-use axle_hir::{HirExpr, HirExprKind, HirProgram};
 use axle_hir_core::verdict::HirAllocStrategy;
 
 use super::strategy;

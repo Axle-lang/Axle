@@ -56,12 +56,15 @@ mod recognise;
 mod tests;
 
 use axle_common::limits::PREFETCH_DISTANCE;
-use axle_hir::visitor::HirVisitMut;
-use axle_hir::{
-    refresh_subtree_ids, visitor, HirArithBinary, HirArrayLen, HirBlock, HirCastExpr, HirCmpBinary,
-    HirConditional, HirExpr, HirExprKind, HirForPattern, HirIndexExpr, HirProgram, HirStmt,
-    HirStmtKind, NodeBuilder, NodeIdAllocator,
+use axle_hir::build::{refresh_subtree_ids, NodeBuilder};
+use axle_hir::expr::{
+    HirArithBinary, HirArrayLen, HirCastExpr, HirCmpBinary, HirConditional, HirExpr, HirExprKind,
+    HirIndexExpr,
 };
+use axle_hir::program::{HirProgram, NodeIdAllocator};
+use axle_hir::stmt::{HirBlock, HirForPattern, HirStmt, HirStmtKind};
+use axle_hir::visitor;
+use axle_hir::visitor::HirVisitMut;
 use axle_hir_core::ids::LocalId;
 use axle_hir_core::ops::{ArithOp, CastKind, CmpOp};
 use axle_hir_core::stamp::{Reason, Stamped};

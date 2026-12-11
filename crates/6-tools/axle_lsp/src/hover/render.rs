@@ -8,7 +8,8 @@
 //! onto it, so the two can never drift (`Point*`, `Array<T>`, `null` are
 //! spelled once).
 
-use axle_hir::{pretty, HirFunction, HirProgram};
+use axle_hir::pretty;
+use axle_hir::program::{HirFunction, HirProgram};
 use axle_hir_core::ids::TypeId;
 use axle_hir_core::naming;
 use axle_hir_core::ty::HirType;

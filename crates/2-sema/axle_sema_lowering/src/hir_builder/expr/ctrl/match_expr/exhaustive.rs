@@ -10,7 +10,9 @@
 
 use std::collections::HashSet;
 
-use axle_hir::{HirConstValue, HirExprKind, HirGlobal, HirMatchArm, HirPattern};
+use axle_hir::expr::{HirExprKind, HirMatchArm};
+use axle_hir::pattern::HirPattern;
+use axle_hir::program::{HirConstValue, HirGlobal};
 use axle_hir_core::ty::HirType;
 
 use super::pattern_variant::enum_def;

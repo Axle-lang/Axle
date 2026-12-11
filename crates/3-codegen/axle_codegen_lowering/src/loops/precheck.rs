@@ -19,7 +19,8 @@
 //! as the loops are: when any level runs no iteration, neither the precheck nor
 //! any bound of a level inside it is evaluated.
 
-use axle_hir::{HirBoundsPrecheck, HirExpr, HirPrecheckLevel};
+use axle_hir::expr::HirExpr;
+use axle_hir::stmt::{HirBoundsPrecheck, HirPrecheckLevel};
 
 use axle_codegen_llvm_kernel::compare::{IntCmp, OrderRel};
 use axle_codegen_llvm_kernel::downcast;

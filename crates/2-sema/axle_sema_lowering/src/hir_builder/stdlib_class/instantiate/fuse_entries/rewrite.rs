@@ -17,10 +17,11 @@
 use std::collections::HashMap;
 use std::mem;
 
+use axle_hir::build::NodeBuilder;
+use axle_hir::expr::{HirExpr, HirExprKind, HirFieldExpr, HirLValue};
+use axle_hir::stmt::{HirStmt, HirStmtKind};
+use axle_hir::visitor;
 use axle_hir::visitor::{walk_hir_expr_mut, walk_hir_stmt_mut, HirVisitMut};
-use axle_hir::{
-    visitor, HirExpr, HirExprKind, HirFieldExpr, HirLValue, HirStmt, HirStmtKind, NodeBuilder,
-};
 use axle_hir_core::ids::{FunctionId, LocalId};
 use axle_hir_core::ty::{ArraySize, HirType};
 use axle_hir_core::verdict::AccessBytes;
@@ -90,7 +91,7 @@ struct Rewrite<'a, 'c> {
 }
 
 impl NodeBuilder for Rewrite<'_, '_> {
-    fn node_ids(&mut self) -> &mut axle_hir::NodeIdAllocator {
+    fn node_ids(&mut self) -> &mut axle_hir::program::NodeIdAllocator {
         self.ctx.node_ids()
     }
 }
@@ -176,7 +177,7 @@ impl Rewrite<'_, '_> {
     }
 
     /// Record the locals bound to one of the pair, without rewriting.
-    fn collect_aliases(&mut self, block: &axle_hir::HirBlock) {
+    fn collect_aliases(&mut self, block: &axle_hir::stmt::HirBlock) {
         for stmt in &block.stmts {
             if let HirStmtKind::VariableDecl(d) = &stmt.kind {
                 if let Some(half) = d.init.as_ref().and_then(|i| self.half_of_self_field(i)) {
@@ -237,7 +238,7 @@ impl Rewrite<'_, '_> {
 impl HirVisitMut for Rewrite<'_, '_> {
     /// Statement level: drop the second allocation of the pair, and re-point the
     /// first — plus every whole-array bind — at the fused field.
-    fn visit_block(&mut self, block: &mut axle_hir::HirBlock) {
+    fn visit_block(&mut self, block: &mut axle_hir::stmt::HirBlock) {
         let mut out: Vec<HirStmt> = Vec::with_capacity(block.stmts.len());
         for mut stmt in mem::take(&mut block.stmts) {
             match self.fuse_allocation(&mut stmt) {
@@ -321,7 +322,7 @@ impl HirVisitMut for Rewrite<'_, '_> {
                     let indexed = self.build_expr(
                         span,
                         HirType::User(self.plan.entry_ty),
-                        HirExprKind::Index(axle_hir::HirIndexExpr {
+                        HirExprKind::Index(axle_hir::expr::HirIndexExpr {
                             receiver: recv,
                             idx,
                             idx_signedness,

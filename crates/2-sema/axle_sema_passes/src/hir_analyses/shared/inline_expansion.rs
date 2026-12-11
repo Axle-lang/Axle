@@ -23,8 +23,9 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_common::limits::{INLINE_ALWAYS_UNCONDITIONAL_STMT_THRESHOLD, INLINE_GROWTH_BUDGET};
+use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
+use axle_hir::program::{HirFunction, HirProgram};
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
-use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirFunction, HirProgram};
 use axle_hir_core::ids::FunctionId;
 use axle_hir_core::verdict::InlineRequest;
 

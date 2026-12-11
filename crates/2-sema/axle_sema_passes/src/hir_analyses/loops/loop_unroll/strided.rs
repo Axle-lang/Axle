@@ -4,10 +4,8 @@
 //! `s` is a non-constant local. LLVM's LoopVectorize mis-judges the
 //! cost on x86-64, so this stamps the unroll directive accordingly.
 
-use axle_hir::{
-    HirArithBinary, HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind,
-    PlaceRef,
-};
+use axle_hir::expr::{HirArithBinary, HirAssignExpr, HirExpr, HirExprKind, HirLValue, PlaceRef};
+use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir_core::ids::LocalId;
 use axle_hir_core::ops::ArithOp;
 

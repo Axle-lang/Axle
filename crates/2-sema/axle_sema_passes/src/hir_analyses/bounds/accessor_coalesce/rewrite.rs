@@ -18,8 +18,9 @@
 use std::collections::{HashMap, HashSet};
 use std::mem;
 
+use axle_hir::expr::{HirConditional, HirExpr, HirExprKind};
+use axle_hir::program::{HirProgram, NodeIdAllocator};
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
-use axle_hir::{HirConditional, HirExpr, HirExprKind, HirProgram, NodeIdAllocator};
 use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId};
 use axle_hir_core::stamp::Reason;
 

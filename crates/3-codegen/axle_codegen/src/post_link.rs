@@ -178,7 +178,10 @@ pub(crate) fn normalize_module_attrs(module: &Module<'_>) {
 /// The binary's [shared module state](shared_state) is in the set for the same
 /// reason: the owning unit defines those globals `external`, and demoting them
 /// lets `globaldce` delete what the other units resolve against.
-pub(crate) fn link_visible_symbols(hir: &axle_hir::HirProgram, unit: &UnitPlan) -> HashSet<String> {
+pub(crate) fn link_visible_symbols(
+    hir: &axle_hir::program::HirProgram,
+    unit: &UnitPlan,
+) -> HashSet<String> {
     let mut names: HashSet<String> = hir
         .functions
         .iter()
@@ -645,14 +648,14 @@ lpad:
     /// `globaldce` to drop.
     #[test]
     fn test_link_visible_symbols_whole_program_keeps_only_c_exports() {
-        let mut hir = axle_hir::HirProgram::default();
-        let mut exported = axle_hir::HirFunction::placeholder(
+        let mut hir = axle_hir::program::HirProgram::default();
+        let mut exported = axle_hir::program::HirFunction::placeholder(
             "axle_api".to_string(),
             axle_diagnostics::Span::dummy(),
         );
         exported.c_export = true;
         hir.push_function(exported);
-        hir.push_function(axle_hir::HirFunction::placeholder(
+        hir.push_function(axle_hir::program::HirFunction::placeholder(
             "helper".to_string(),
             axle_diagnostics::Span::dummy(),
         ));
@@ -673,12 +676,12 @@ lpad:
     fn test_link_visible_symbols_split_unit_keeps_owned_bodies_and_shared_state() {
         use axle_codegen_lowering::units::{BodyRole, BodySelection, UnitPlan};
 
-        let mut hir = axle_hir::HirProgram::default();
-        hir.push_function(axle_hir::HirFunction::placeholder(
+        let mut hir = axle_hir::program::HirProgram::default();
+        hir.push_function(axle_hir::program::HirFunction::placeholder(
             "owned_fn".to_string(),
             axle_diagnostics::Span::dummy(),
         ));
-        hir.push_function(axle_hir::HirFunction::placeholder(
+        hir.push_function(axle_hir::program::HirFunction::placeholder(
             "other_fn".to_string(),
             axle_diagnostics::Span::dummy(),
         ));
@@ -818,8 +821,8 @@ lpad:
     fn test_link_visible_symbols_split_unit_keeps_a_c_export_it_does_not_own() {
         use axle_codegen_lowering::units::{BodyRole, BodySelection, UnitPlan};
 
-        let mut hir = axle_hir::HirProgram::default();
-        let mut exported = axle_hir::HirFunction::placeholder(
+        let mut hir = axle_hir::program::HirProgram::default();
+        let mut exported = axle_hir::program::HirFunction::placeholder(
             "axle_api".to_string(),
             axle_diagnostics::Span::dummy(),
         );
@@ -843,8 +846,8 @@ lpad:
     fn test_link_visible_symbols_split_unit_drops_a_replicated_body() {
         use axle_codegen_lowering::units::{BodyRole, BodySelection, UnitPlan};
 
-        let mut hir = axle_hir::HirProgram::default();
-        hir.push_function(axle_hir::HirFunction::placeholder(
+        let mut hir = axle_hir::program::HirProgram::default();
+        hir.push_function(axle_hir::program::HirFunction::placeholder(
             "inlined_helper".to_string(),
             axle_diagnostics::Span::dummy(),
         ));
@@ -866,8 +869,8 @@ lpad:
     fn test_link_visible_symbols_names_the_native_link_symbol_of_an_owned_body() {
         use axle_codegen_lowering::units::{BodyRole, BodySelection, UnitPlan};
 
-        let mut hir = axle_hir::HirProgram::default();
-        let mut owned = axle_hir::HirFunction::placeholder(
+        let mut hir = axle_hir::program::HirProgram::default();
+        let mut owned = axle_hir::program::HirFunction::placeholder(
             "axle_owned".to_string(),
             axle_diagnostics::Span::dummy(),
         );

@@ -7,7 +7,7 @@
 //! verbatim and contiguous: a reorder is a miscompile, and the order test of
 //! [`super::schedule`] is the guard that catches it.
 
-use axle_hir::HirProgram;
+use axle_hir::program::HirProgram;
 
 use axle_sema_kernel::pass::{always, no_hook, PassTier, PipelineEntry, StampPass};
 

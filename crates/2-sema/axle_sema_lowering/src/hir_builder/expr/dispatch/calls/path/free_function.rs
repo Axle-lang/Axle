@@ -1,9 +1,10 @@
 //! `f(args)` — free-function call lowering.
 
-use axle_ast::{AxleType, Expression as AstExpression, ExpressionKind};
+use axle_ast::expression::{Expression as AstExpression, ExpressionKind};
+use axle_ast::types::AxleType;
 use axle_common::abi::stdlib_naming;
 use axle_diagnostics::Span;
-use axle_hir::{HirCallTarget, HirExpr};
+use axle_hir::expr::{HirCallTarget, HirExpr};
 use axle_hir_core::ids::FunctionId;
 use axle_hir_core::ty::HirType;
 

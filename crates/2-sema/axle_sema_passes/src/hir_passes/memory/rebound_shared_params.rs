@@ -34,10 +34,10 @@ use std::collections::HashMap;
 
 use axle_common::Mutability;
 use axle_diagnostics::Span;
-use axle_hir::{
-    HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt, HirStmtKind, HirVariableDecl,
-    NodeIdAllocator, ParamRename,
-};
+use axle_hir::build::ParamRename;
+use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::program::{HirFunction, HirProgram, NodeIdAllocator};
+use axle_hir::stmt::{HirStmt, HirStmtKind, HirVariableDecl};
 use axle_hir_core::ids::{LocalId, ParamId};
 use axle_hir_core::ty::HirType;
 

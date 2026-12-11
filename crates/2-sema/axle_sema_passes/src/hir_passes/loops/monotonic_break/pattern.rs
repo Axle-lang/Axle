@@ -7,11 +7,9 @@
 
 use std::collections::HashSet;
 
+use axle_hir::expr::{CaptureSource, HirAssignExpr, HirExpr, HirExprKind, HirLValue, HirUnaryExpr};
+use axle_hir::stmt::{HirBlock, HirIfStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
-use axle_hir::{
-    CaptureSource, HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirIfStmt, HirLValue,
-    HirStmtKind, HirUnaryExpr,
-};
 use axle_hir_core::ids::LocalId;
 use axle_hir_core::ops::UnaryOp;
 use axle_hir_core::ty::HirType;

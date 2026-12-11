@@ -20,7 +20,7 @@
 use axle_hir_core::ops::UnaryOp;
 use axle_hir_core::ty::HirType;
 
-use crate::{HirExpr, HirExprKind};
+use crate::expr::{HirExpr, HirExprKind};
 
 impl HirExpr {
     /// Retype this float constant to `target`'s float width, when it is one
@@ -85,7 +85,7 @@ mod tests {
     use axle_hir_core::ids::{HirNodeId, ParamId};
     use axle_hir_core::ops::ArithOp;
 
-    use crate::{HirArithBinary, HirUnaryExpr};
+    use crate::expr::{HirArithBinary, HirUnaryExpr};
 
     use super::*;
 

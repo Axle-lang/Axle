@@ -4,11 +4,11 @@
 
 use axle_common::{DataInit, Mutability};
 use axle_diagnostics::Span;
-use axle_hir::{
-    CallEffect, HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirField, HirFieldExpr,
-    HirFunction, HirLocal, HirNewArray, HirProgram, HirStmt, HirStmtKind, HirTypeDef,
-    HirVariableDecl,
+use axle_hir::expr::{
+    CallEffect, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirFieldExpr, HirNewArray,
 };
+use axle_hir::program::{HirField, HirFunction, HirLocal, HirProgram, HirTypeDef};
+use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirVariableDecl};
 use axle_hir_core::ids::{HirNodeId, LocalId};
 use axle_hir_core::naming::Visibility;
 use axle_hir_core::ty::{ArraySize, HirType};

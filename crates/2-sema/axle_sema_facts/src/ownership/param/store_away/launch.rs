@@ -12,7 +12,7 @@
 
 use std::collections::BTreeSet;
 
-use axle_hir::HirExpr;
+use axle_hir::expr::HirExpr;
 use axle_hir_core::ty::HirType;
 
 use super::{Keep, Scan};

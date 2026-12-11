@@ -1,9 +1,10 @@
 //! `class Name { … }` declarations and their constructor/field members.
 
-use axle_ast::{
-    Annotation, ClassDecl, ClassMember, ConstructorDecl, DeclarationKind, DestructorDecl, Span,
+use axle_ast::declaration::{
+    Annotation, ClassDecl, ClassMember, ConstructorDecl, DeclarationKind, DestructorDecl,
     StructField, Visibility, WhenBlock,
 };
+use axle_ast::Span;
 
 use axle_lexer::Token;
 
@@ -290,7 +291,7 @@ impl Parser {
 
 #[cfg(test)]
 mod destructor_tests {
-    use axle_ast::{ClassMember, DeclarationKind};
+    use axle_ast::declaration::{ClassMember, DeclarationKind};
 
     use axle_lexer::tokenize;
 
@@ -404,7 +405,7 @@ mod destructor_tests {
         );
         assert_eq!(
             block.bound_args,
-            vec![vec![axle_ast::AxleType::I32], vec![]]
+            vec![vec![axle_ast::types::AxleType::I32], vec![]]
         );
     }
 
@@ -423,7 +424,7 @@ mod destructor_tests {
 
 #[cfg(test)]
 mod visibility_tests {
-    use axle_ast::{ClassDecl, ClassMember, DeclarationKind, Visibility};
+    use axle_ast::declaration::{ClassDecl, ClassMember, DeclarationKind, Visibility};
 
     use axle_lexer::tokenize;
 

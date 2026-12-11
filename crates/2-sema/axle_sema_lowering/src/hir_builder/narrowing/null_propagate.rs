@@ -21,7 +21,7 @@
 //! that branch is intentionally skipped (matches the choice made by
 //! [`crate::hir_builder::bounds::propagate`]).
 
-use axle_hir::{HirExpr, HirExprKind};
+use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir_core::ops::{CmpOp, LogicOp, UnaryOp};
 
 use super::null_scope::{NullKey, NullScope};
@@ -110,7 +110,7 @@ fn negate_cmp(op: CmpOp) -> CmpOp {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{HirCmpBinary, HirLogicBinary};
+    use axle_hir::expr::{HirCmpBinary, HirLogicBinary};
     use axle_hir_core::ids::{HirNodeId, LocalId, ParamId};
     use axle_hir_core::ty::{HirType, ScalarSignedness};
     use axle_hir_core::verdict::AccessBytes;
@@ -149,7 +149,7 @@ mod tests {
             HirNodeId::new(0),
             Span::dummy(),
             HirType::Bool,
-            HirExprKind::Unary(axle_hir::HirUnaryExpr {
+            HirExprKind::Unary(axle_hir::expr::HirUnaryExpr {
                 op: UnaryOp::LogicalNot,
                 operand: Box::new(inner),
                 exactness: Default::default(),
@@ -279,7 +279,7 @@ mod tests {
         // second read of `obj.f` could observe a different value if
         // `f` is a mutable field, so the proof would be unsound
         // without a purity analysis.
-        use axle_hir::HirFieldExpr;
+        use axle_hir::expr::HirFieldExpr;
         use axle_hir_core::ids::TypeId;
         let field = HirExpr::new(
             HirNodeId::new(0),

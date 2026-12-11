@@ -49,7 +49,7 @@ use axle_hir_core::ids::{FunctionId, TypeId};
 use axle_hir_core::naming::Visibility;
 use axle_hir_core::ty::{ArraySize, HirType};
 
-use axle_hir::{HirField, HirTypeDef};
+use axle_hir::program::{HirField, HirTypeDef};
 pub(super) use rewrite::rewrite;
 
 use crate::hir_builder::ctx::{FieldLayoutEntry, LowerCtx};
@@ -244,7 +244,7 @@ pub(super) fn install_field_layout(ctx: &mut LowerCtx, instance_id: TypeId, plan
         .map(|f| FieldLayoutEntry {
             name: f.name.clone(),
             ty: f.ty.clone(),
-            visibility: axle_ast::Visibility::Private,
+            visibility: axle_ast::declaration::Visibility::Private,
             // A stdlib template's instance is stdlib code, wherever the
             // `use` that materialised it was written.
             declared_in: ModuleKey::Stdlib,

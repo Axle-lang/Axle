@@ -7,10 +7,13 @@ use std::collections::HashSet;
 
 use axle_common::{DataInit, Mutability, OwnershipKind};
 use axle_diagnostics::Span;
-use axle_hir::{
-    HirArenaAllocation, HirAssignExpr, HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind,
-    HirForPattern, HirFunction, HirLValue, HirNewArray, HirParameter, HirProgram, HirStmt,
-    HirStmtKind, HirThrowStmt, HirVariableDecl, HirWhileStmt,
+use axle_hir::expr::{
+    HirArenaAllocation, HirAssignExpr, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirLValue,
+    HirNewArray,
+};
+use axle_hir::program::{HirFunction, HirParameter, HirProgram};
+use axle_hir::stmt::{
+    HirBlock, HirForPattern, HirStmt, HirStmtKind, HirThrowStmt, HirVariableDecl, HirWhileStmt,
 };
 use axle_hir_core::ids::{ArenaId, FunctionId, HirNodeId, LocalId, ParamId, TypeId};
 use axle_hir_core::ty::{ArraySize, HirType};
@@ -325,7 +328,7 @@ fn test_object_stored_into_an_outer_local_beside_a_lending_call_disqualifies() {
     let body = vec![
         decl(OUTER_LOCAL, object_ty(), None),
         HirStmt::new(
-            HirStmtKind::ForOf(axle_hir::HirForOfStmt {
+            HirStmtKind::ForOf(axle_hir::stmt::HirForOfStmt {
                 pattern: HirForPattern::Identifier(LocalId::new(9)),
                 iterable: expr(
                     HirExprKind::IntLiteral(0),

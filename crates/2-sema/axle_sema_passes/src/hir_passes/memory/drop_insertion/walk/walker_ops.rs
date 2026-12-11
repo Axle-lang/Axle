@@ -11,11 +11,10 @@ use std::collections::HashSet;
 
 use axle_common::Mutability;
 use axle_diagnostics::Span;
+use axle_hir::build;
+use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind, UnwindCleanups};
+use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirVariableDecl};
 use axle_hir::visitor::{walk_hir_expr, HirStmtRewrite, HirVisit};
-use axle_hir::{
-    build, HirBlock, HirCallTarget, HirExpr, HirExprKind, HirStmt, HirStmtKind, HirVariableDecl,
-    UnwindCleanups,
-};
 use axle_hir_core::ids::{CleanupSetId, HirNodeId, LocalId};
 use axle_hir_core::naming;
 use axle_hir_core::ty::HirType;
@@ -399,10 +398,10 @@ impl HirVisit for CallIdCollector {
 mod tests {
     use std::collections::HashSet;
 
-    use axle_hir::{
-        CallEffect, HirAllocation, HirAwait, HirCallExpr, HirCallTarget, HirCatchClause,
-        WithheldLevel,
+    use axle_hir::expr::{
+        CallEffect, HirAllocation, HirAwait, HirCallExpr, HirCallTarget, WithheldLevel,
     };
+    use axle_hir::stmt::HirCatchClause;
     use axle_hir_core::ids::{FunctionId, TypeId};
     use axle_hir_core::ty::ArraySize;
     use axle_hir_core::verdict::{HirAllocStrategy, LastDrop};

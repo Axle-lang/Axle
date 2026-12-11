@@ -29,11 +29,10 @@ use std::ptr;
 use axle_hir_core::ids::{HirNodeId, LocalId};
 use axle_hir_core::verdict::DepartureKind;
 
+use axle_hir::expr::{HirArraySegment, HirExpr, HirExprKind, HirLValue, HirStructInit};
+use axle_hir::program::HirFunction;
+use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
-use axle_hir::{
-    HirArraySegment, HirExpr, HirExprKind, HirFunction, HirLValue, HirStmt, HirStmtKind,
-    HirStructInit,
-};
 
 use axle_sema_facts::ownership::reclaim::field_value_is_fresh;
 
@@ -448,8 +447,8 @@ impl HirVisit for PositionScan<'_> {
 
 #[cfg(test)]
 mod tests {
+    use axle_hir::expr::{HirExpr, HirExprKind};
     use axle_hir::visitor::{walk_hir_expr, HirVisit};
-    use axle_hir::{HirExpr, HirExprKind};
     use axle_hir_core::ids::HirNodeId;
 
     use super::*;

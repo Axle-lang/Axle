@@ -46,11 +46,10 @@
 
 use std::collections::{HashMap, HashSet};
 
+use axle_hir::expr::{HirExpr, HirExprKind, HirFieldExpr, HirLValue};
+use axle_hir::program::{HirFunction, HirTypeDef};
+use axle_hir::stmt::{HirStmt, HirStmtKind, HirVariableDecl};
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
-use axle_hir::{
-    HirExpr, HirExprKind, HirFieldExpr, HirFunction, HirLValue, HirStmt, HirStmtKind, HirTypeDef,
-    HirVariableDecl,
-};
 use axle_hir_core::ids::{LocalId, TypeId};
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::Finalization;

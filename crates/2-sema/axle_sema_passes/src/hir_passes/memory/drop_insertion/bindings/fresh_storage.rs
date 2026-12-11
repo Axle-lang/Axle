@@ -17,7 +17,7 @@
 //! verdicts. Exit: a [`FreshStorage`]; no wrapper is looked through, because the
 //! readers file their release for the shape the declaration has.
 
-use axle_hir::{HirAllocation, HirExpr, StorageOrigin};
+use axle_hir::expr::{HirAllocation, HirExpr, StorageOrigin};
 
 use crate::hir_analyses::alloc_routing::reclaimed_with_frame;
 use crate::hir_passes::memory::drop_insertion::program::callee_returns::CalleeReturns;
@@ -146,7 +146,7 @@ impl<'e> FreshStorage<'e> {
 mod tests {
     use axle_common::DataInit;
     use axle_diagnostics::Span;
-    use axle_hir::{
+    use axle_hir::expr::{
         CallEffect, HirAllocation, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirNewArray,
     };
     use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, TypeId};

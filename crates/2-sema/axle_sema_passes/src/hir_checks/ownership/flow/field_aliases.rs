@@ -25,8 +25,9 @@
 
 use std::collections::{HashMap, HashSet};
 
+use axle_hir::expr::{HirExpr, HirLValue, PlaceRef};
+use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_lvalue, HirVisit};
-use axle_hir::{HirBlock, HirExpr, HirLValue, HirStmt, HirStmtKind, PlaceRef};
 use axle_hir_core::ids::LocalId;
 
 use super::diagnostics::field_path_of;

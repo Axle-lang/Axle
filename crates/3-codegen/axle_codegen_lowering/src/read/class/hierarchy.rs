@@ -5,7 +5,7 @@
 //! would be a second opinion about inheritance, diverging at the first class
 //! minted after the analysis.
 
-use axle_hir::HirTypeDef;
+use axle_hir::program::HirTypeDef;
 use axle_hir_core::ids::{FunctionId, TypeId};
 use axle_hir_core::ty::HirType;
 
@@ -17,7 +17,7 @@ use crate::ProgramCodegen;
 /// chain is identical between builds. Stamped by
 /// `hir_analyses::subclass_closure`.
 ///
-/// Empty for a definition with no [`axle_hir::ClassFacts`] and for one nothing
+/// Empty for a definition with no [`axle_hir::program::ClassFacts`] and for one nothing
 /// derives from. That errs towards rejection: a membership test then accepts
 /// `id` alone, missing a subclass that should have matched rather than admitting
 /// an unrelated instance to be read at `id`'s layout.

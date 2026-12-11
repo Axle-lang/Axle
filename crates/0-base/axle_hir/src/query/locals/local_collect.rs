@@ -10,8 +10,9 @@ use std::collections::HashSet;
 
 use axle_hir_core::ids::{LocalId, ParamId};
 
+use crate::expr::{CaptureSource, HirExpr, HirExprKind, RootBinding, WriteReach};
+use crate::stmt::{HirBlock, HirStmt};
 use crate::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
-use crate::{CaptureSource, HirBlock, HirExpr, HirExprKind, HirStmt, RootBinding, WriteReach};
 
 /// Tracks whether a specific local binding escapes the block being walked.
 struct Escape {
@@ -272,7 +273,7 @@ impl HirBlock {
 /// parameter IS a write, since the pointer may store through it.
 ///
 /// *Which* expressions write is [`HirExprKind::write`]'s answer and *which
-/// binding* one reaches is [`crate::ExprWrite::binding`] at [`WriteReach::Rebinding`];
+/// binding* one reaches is [`crate::expr::ExprWrite::binding`] at [`WriteReach::Rebinding`];
 /// both matches are exhaustive, so an expression kind that starts carrying a
 /// place breaks their build until it is classified.
 ///
@@ -377,7 +378,8 @@ mod tests {
 
     use super::*;
     use crate::expr::HirFieldExpr;
-    use crate::{HirAssignExpr, HirLValue, HirStmtKind};
+    use crate::expr::{HirAssignExpr, HirLValue};
+    use crate::stmt::HirStmtKind;
 
     fn expr(id: u32, kind: HirExprKind) -> HirExpr {
         HirExpr::new(HirNodeId::new(id), Span::dummy(), HirType::I32, kind)

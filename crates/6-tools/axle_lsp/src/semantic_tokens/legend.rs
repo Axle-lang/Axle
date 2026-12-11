@@ -12,7 +12,7 @@
 
 use tower_lsp::lsp_types::{SemanticTokenModifier, SemanticTokenType, SemanticTokensLegend};
 
-use axle_hir::HirTypeDef;
+use axle_hir::program::HirTypeDef;
 
 /// Legend name of [`Tok::BuiltinType`], a type id no standard list carries.
 const BUILTIN_TYPE_ID: &str = "builtinType";

@@ -22,7 +22,7 @@
 //! `string_concat` uses.
 
 use axle_diagnostics::Span;
-use axle_hir::{HirCallTarget, HirExpr, HirExprKind};
+use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
 use axle_hir_core::tables::integer_intents::integer_intent;
 use axle_hir_core::tables::primitive_methods;
 use axle_hir_core::tables::vector_math::VectorMath;

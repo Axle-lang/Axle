@@ -22,7 +22,7 @@
 use std::collections::HashSet;
 use std::fmt::Write as _;
 
-use axle_hir::{HirProgram, HirTypeDef};
+use axle_hir::program::{HirProgram, HirTypeDef};
 use axle_hir_core::ids::TypeId;
 use axle_hir_core::ty::{ArraySize, HirType};
 
@@ -125,7 +125,7 @@ fn visit(hir: &HirProgram, ty: &HirType, seen: &mut HashSet<TypeId>, order: &mut
     }
 }
 
-fn record_fields(hir: &HirProgram, id: TypeId) -> Option<&[axle_hir::HirField]> {
+fn record_fields(hir: &HirProgram, id: TypeId) -> Option<&[axle_hir::program::HirField]> {
     match hir.types.iter().find(|(t, _)| *t == id).map(|(_, d)| d)? {
         HirTypeDef::Struct { fields, .. } | HirTypeDef::Class { fields, .. } => Some(fields),
         _ => None,
@@ -164,7 +164,7 @@ fn emit_record(hir: &HirProgram, id: TypeId, out: &mut String) {
     let _ = writeln!(out);
 }
 
-fn emit_function(hir: &HirProgram, f: &axle_hir::HirFunction, out: &mut String) {
+fn emit_function(hir: &HirProgram, f: &axle_hir::program::HirFunction, out: &mut String) {
     let symbol = f.linked_symbol();
     let params: Vec<String> = f
         .params
@@ -301,7 +301,7 @@ mod tests {
     #[test]
     fn test_render_empty_parameter_list_is_void() {
         let mut hir = HirProgram::default();
-        let mut f = axle_hir::HirFunction {
+        let mut f = axle_hir::program::HirFunction {
             name: "axle_tick".into(),
             return_type: HirType::I32,
             ..Default::default()
@@ -336,7 +336,7 @@ mod tests {
     fn test_render_discarded_parameters_are_left_unnamed() {
         let mut hir = HirProgram::default();
         let discard = |id| {
-            axle_hir::HirParameter::new(
+            axle_hir::program::HirParameter::new(
                 axle_hir_core::ids::ParamId::new(id),
                 "_".into(),
                 HirType::I32,
@@ -344,7 +344,7 @@ mod tests {
                 axle_diagnostics::Span::dummy(),
             )
         };
-        let mut f = axle_hir::HirFunction {
+        let mut f = axle_hir::program::HirFunction {
             name: "cb".into(),
             return_type: HirType::I32,
             params: vec![discard(0), discard(1)],
@@ -359,7 +359,7 @@ mod tests {
     #[test]
     fn test_render_omits_a_function_nobody_exported() {
         let mut hir = HirProgram::default();
-        hir.functions.push(axle_hir::HirFunction {
+        hir.functions.push(axle_hir::program::HirFunction {
             name: "helper".into(),
             return_type: HirType::I32,
             ..Default::default()

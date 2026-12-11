@@ -159,7 +159,7 @@ pub const STRING_WORD32_AT: &str = "__string_word32_at";
 /// reserved keyword, so it can never be an ordinary parameter name.
 /// The single anchor for that string across the pipeline: the parser
 /// emits it for a `self` / `mut self` / `own self` receiver
-/// (`axle_ast::SELF_RECEIVER_NAME`), sema names the synthesised HIR
+/// (`axle_ast::declaration::SELF_RECEIVER_NAME`), sema names the synthesised HIR
 /// param with it, and codegen matches it verbatim to locate the
 /// receiver slot (`axle_hir_core::naming::SELF_PARAM_NAME`).
 pub const SELF_RECEIVER: &str = "self";

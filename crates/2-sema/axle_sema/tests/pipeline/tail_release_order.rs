@@ -6,8 +6,9 @@
 //! buffer is invisible to any per-binding test: only the order shows it. A
 //! `return` that hoists its value ahead of the releases is read the same way.
 
+use axle_hir::program::{HirFunction, HirProgram};
+use axle_hir::stmt::{HirBlock, HirStmtKind};
 use axle_hir::visitor::{walk_hir_block, HirVisit};
-use axle_hir::{HirBlock, HirFunction, HirProgram, HirStmtKind};
 
 use super::analyze_code;
 

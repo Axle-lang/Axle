@@ -5,11 +5,12 @@
 //! `self`; the stdlib's `HirFunctionExport.params` is used verbatim
 //! as the function's parameter list.
 
-use axle_ast::OwnershipKind;
+use axle_ast::declaration::OwnershipKind;
 use axle_common::abi::symbol_dispatch;
 use axle_common::id_alloc::IdAllocator;
 use axle_diagnostics::Span;
-use axle_hir::{HirBlock, HirFunction, HirParameter};
+use axle_hir::program::{HirFunction, HirParameter};
+use axle_hir::stmt::HirBlock;
 use axle_hir_core::ids::FunctionId;
 use axle_hir_core::naming;
 use axle_hir_core::ty::HirType;

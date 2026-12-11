@@ -5,7 +5,7 @@
 //! A `static` field is one slot for the class, not one per instance: it takes
 //! no space in an object and no GEP offset. What it *is* is a named constant
 //! whose key happens to be qualified by the class — which is exactly a
-//! [`HirGlobal`](axle_hir::HirGlobal). Registering it as one means the read is
+//! [`HirGlobal`](axle_hir::program::HirGlobal). Registering it as one means the read is
 //! the same `HirExprKind::Global` node a top-level `const` produces, resolved
 //! through the same table, and codegen needs nothing new.
 //!
@@ -55,7 +55,7 @@ pub(super) fn register(
         field.default.as_deref(),
         field.span,
     );
-    let id = ctx.program.push_global(axle_hir::HirGlobal {
+    let id = ctx.program.push_global(axle_hir::program::HirGlobal {
         id: GlobalId::default(),
         name: key.clone(),
         ty: ty.clone(),

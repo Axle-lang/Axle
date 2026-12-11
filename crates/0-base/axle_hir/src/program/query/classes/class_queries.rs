@@ -4,7 +4,7 @@
 //! Entry: the frozen type and function tables. Exit: sets and iterators over
 //! the class-like definitions. Nothing here mutates, and nothing here decides
 //! anything about a *field* — the shape questions live on
-//! [`HirTypeDef`](crate::HirTypeDef) itself.
+//! [`HirTypeDef`](crate::program::HirTypeDef) itself.
 
 use std::collections::HashSet;
 

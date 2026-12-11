@@ -13,7 +13,7 @@
 //! value. An end that cannot be stated stays ⊤, and a key the numbering has no room
 //! for is no key: the read answers nothing and the caller falls back to ⊤.
 
-use axle_hir::{HirExpr, HirExprKind};
+use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir_core::ids::LocalId;
 use axle_interval::Interval;
 
@@ -124,8 +124,8 @@ impl RangeCtx {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
+    use axle_hir::expr::HirRangeBinary;
     use axle_hir::visitor::{walk_hir_expr, HirVisit};
-    use axle_hir::HirRangeBinary;
     use axle_hir_core::ids::HirNodeId;
     use axle_hir_core::naming::RANGE_INCLUSIVE_FIELD;
     use axle_hir_core::stamp::PassId;

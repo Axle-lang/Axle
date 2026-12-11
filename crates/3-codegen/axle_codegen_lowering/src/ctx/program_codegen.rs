@@ -10,7 +10,8 @@
 //! * [`EmitState`] — per-function ephemeral state, in
 //!   [`super::emit_state`].
 
-use axle_hir::{HirProgram, TypeIndices};
+use axle_hir::program::HirProgram;
+use axle_hir::query::indices::TypeIndices;
 use axle_hir_core::ids::{FunctionId, TypeId};
 use axle_hir_core::verdict::RefcountAtomicity;
 use axle_hir_exports::StdlibMetadata;
@@ -38,7 +39,7 @@ pub(crate) struct ProgramCodegen<'ctx, 'hir> {
     pub(crate) hir: &'hir HirProgram,
     /// Indices over `hir` (ctor map, base-class chain, name ↔ `TypeId`, the
     /// `TypeId → &HirTypeDef` map), populated in `compile` and immutable after.
-    pub(crate) indices: axle_hir::TypeIndices<'hir>,
+    pub(crate) indices: axle_hir::query::indices::TypeIndices<'hir>,
     /// Read by [`crate::abi_resolver::AbiResolver`] to resolve internal roles to
     /// symbol names.
     pub(crate) stdlib_meta: StdlibMetadata,
@@ -145,7 +146,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// `expr::dispatcher::lower(cg, e)`.
     pub(crate) fn lower_expr(
         &mut self,
-        expr: &axle_hir::HirExpr,
+        expr: &axle_hir::expr::HirExpr,
     ) -> Result<Value<'ctx>, CodegenError> {
         dispatch_expr::lower(self, expr)
     }

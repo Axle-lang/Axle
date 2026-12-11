@@ -4,7 +4,7 @@ use std::collections::HashMap;
 
 use axle_ast::declaration::{HasGenericParams, StructDecl};
 use axle_diagnostics::Span;
-use axle_hir::{HirField, HirTypeDef};
+use axle_hir::program::{HirField, HirTypeDef};
 use axle_hir_core::ids::{FunctionId, MethodId, TypeId};
 
 use super::layout_decl::{self, RecordDecl};

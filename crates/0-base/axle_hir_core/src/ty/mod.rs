@@ -1,7 +1,7 @@
 //! [`HirType`] — the fully-resolved type representation used by the
 //! HIR.
 //!
-//! Unlike `axle_ast::AxleType`, [`HirType`]:
+//! Unlike `axle_ast::types::AxleType`, [`HirType`]:
 //!
 //! - Has **no `Inferred` variant** — by the time sema produces HIR,
 //!   every expression carries a concrete type.

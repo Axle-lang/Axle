@@ -5,8 +5,9 @@
 //! exhaustive on purpose (CONV-003/028) — a new `HirExprKind` breaks the build
 //! here and forces a read-vs-leak decision rather than being silently skipped.
 
+use axle_hir::expr::{HirArraySegment, HirExpr, HirExprKind, HirLValue};
+use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
-use axle_hir::{HirArraySegment, HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind};
 use axle_hir_core::ty::HirType;
 
 use axle_sema_facts::ownership::reclaim::{field_value_is_fresh, NoTemps};

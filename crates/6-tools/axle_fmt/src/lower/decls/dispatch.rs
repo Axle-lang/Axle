@@ -5,7 +5,7 @@
 //! function, binding and `use` lowerers, and owns the leading annotations and
 //! the `pub` visibility marker shared by every declaration kind.
 
-use axle_ast::{Declaration, DeclarationKind, TypeAliasDecl, DERIVE};
+use axle_ast::declaration::{Declaration, DeclarationKind, TypeAliasDecl, DERIVE};
 
 use crate::doc::Doc;
 use crate::lower::layout::verbatim;

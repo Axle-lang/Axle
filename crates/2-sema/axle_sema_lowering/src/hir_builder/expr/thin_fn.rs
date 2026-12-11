@@ -42,7 +42,7 @@
 //! and the fix for each is a different edit.
 
 use axle_diagnostics::Span;
-use axle_hir::{HirExpr, HirExprKind};
+use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir_core::ty::HirType;
 
 use crate::error::SemanticError;

@@ -9,7 +9,9 @@
 
 use std::collections::HashMap;
 
-use axle_hir::{visitor, HirExprKind, HirProgram};
+use axle_hir::expr::HirExprKind;
+use axle_hir::program::HirProgram;
+use axle_hir::visitor;
 
 use super::nonneg::{self, NonnegPremise};
 use crate::hir_analyses::relational::domain::decompose;
@@ -38,7 +40,7 @@ pub(crate) enum Tier {
 }
 
 impl Tier {
-    pub(crate) fn of(f: &axle_hir::HirFunction) -> Self {
+    pub(crate) fn of(f: &axle_hir::program::HirFunction) -> Self {
         if f.carried_body {
             Tier::Local
         } else {
@@ -92,7 +94,7 @@ impl<'a> UnitSources<'a> {
     fn unit_of(
         self,
         program: &HirProgram,
-        f: &axle_hir::HirFunction,
+        f: &axle_hir::program::HirFunction,
     ) -> Option<whole_program::Unit<'a>> {
         let reaches_place_fields = indexes_a_place_field(&f.body, f.receiver_param());
         let mut scan = Cfg::new_build(Some(self.size_ctx), f.receiver_param());
@@ -130,7 +132,7 @@ impl<'a> UnitSources<'a> {
 /// establish. Both are already verified; this is where they meet the solve that
 /// consumes them.
 fn entry_facts_of(
-    f: &axle_hir::HirFunction,
+    f: &axle_hir::program::HirFunction,
     invariants: &HashMap<axle_hir_core::ids::TypeId, Vec<invariant::InvEdge>>,
     helper_preconditions: &invariant::HelperPreconditions,
     reaches_param_fields: bool,
@@ -150,7 +152,7 @@ fn entry_facts_of(
 /// through the class's constructor + methods), so its class invariant holds at
 /// entry.
 fn instantiated_invariants(
-    f: &axle_hir::HirFunction,
+    f: &axle_hir::program::HirFunction,
     invariants: &HashMap<axle_hir_core::ids::TypeId, Vec<invariant::InvEdge>>,
     reaches_param_fields: bool,
 ) -> Vec<invariant::InvEdge> {
@@ -205,7 +207,7 @@ fn instantiated_invariants(
 /// calls methods on its container (`v.get(i)`) never names `v.data`, so they
 /// bound nothing. `dijkstra_heap`'s `main` is the shape.
 fn indexes_a_place_field(
-    body: &axle_hir::HirBlock,
+    body: &axle_hir::stmt::HirBlock,
     recv: Option<axle_hir_core::ids::ParamId>,
 ) -> bool {
     use axle_hir::visitor::{walk_hir_expr, HirVisit};
@@ -214,7 +216,7 @@ fn indexes_a_place_field(
         found: bool,
     }
     impl HirVisit for PlaceFieldIndexing {
-        fn visit_expr(&mut self, e: &axle_hir::HirExpr) {
+        fn visit_expr(&mut self, e: &axle_hir::expr::HirExpr) {
             if let HirExprKind::Index(i) = &e.kind {
                 if matches!(&i.receiver.kind, HirExprKind::Field(f)
                     if !decompose::is_self(&f.receiver, self.recv))

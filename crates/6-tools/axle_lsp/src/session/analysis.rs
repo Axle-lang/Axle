@@ -12,10 +12,10 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::{fs, io};
 
-use axle_ast::Program;
+use axle_ast::program::Program;
 use axle_diagnostics::{SourceId, SourceMap, Span};
-use axle_hir::span_index::SpanIndex;
-use axle_hir::HirProgram;
+use axle_hir::program::HirProgram;
+use axle_hir::query::span_index::SpanIndex;
 
 use axle_lexer::{tokenize_recovering, LexError};
 use axle_parser::ParseError;

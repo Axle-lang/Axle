@@ -17,9 +17,8 @@
 //! intrinsic and never inspects loop bodies for idioms.
 
 use axle_common::IntBits;
-use axle_hir::{
-    FillByte, HirArrayCopyStmt, HirArrayFillStmt, HirArrayMoveStmt, HirExpr, HirRangeBinary,
-};
+use axle_hir::expr::{HirExpr, HirRangeBinary};
+use axle_hir::stmt::{FillByte, HirArrayCopyStmt, HirArrayFillStmt, HirArrayMoveStmt};
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::{ArrayBulkMode, BulkBounds};
 
@@ -391,9 +390,11 @@ fn clamp_count_nonneg<'ctx, 'hir>(
 mod tests {
     use axle_common::OwnershipKind;
     use axle_diagnostics::Span;
-    use axle_hir::{
-        array_fill, FillByte, HirArrayCopyStmt, HirArrayFillStmt, HirArrayMoveStmt, HirBlock,
-        HirExpr, HirExprKind, HirFunction, HirParameter, HirProgram, HirRangeBinary, HirStmt,
+    use axle_hir::expr::{HirExpr, HirExprKind, HirRangeBinary};
+    use axle_hir::program::{HirFunction, HirParameter, HirProgram};
+    use axle_hir::query::array_fill;
+    use axle_hir::stmt::{
+        FillByte, HirArrayCopyStmt, HirArrayFillStmt, HirArrayMoveStmt, HirBlock, HirStmt,
         HirStmtKind,
     };
     use axle_hir_core::ids::{HirNodeId, LocalId, ParamId};

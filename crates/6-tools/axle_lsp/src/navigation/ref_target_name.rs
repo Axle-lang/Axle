@@ -11,7 +11,7 @@
 //!
 //! Entry: a target and the program. Exit: a spelling, or a yes / no.
 
-use axle_hir::HirProgram;
+use axle_hir::program::HirProgram;
 use axle_hir_core::ids::{FunctionId, TypeId};
 use axle_hir_core::naming;
 use axle_hir_core::verdict::HirFunctionKind;

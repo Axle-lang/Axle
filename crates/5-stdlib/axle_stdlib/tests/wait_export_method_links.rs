@@ -5,7 +5,7 @@
 //! build runs. A build script's own `#[cfg(test)]` items never execute, which
 //! is why the check depends on `axle_hir` alone and is tested from here.
 
-use axle_hir::HirFunction;
+use axle_hir::program::HirFunction;
 use axle_hir_core::ids::{ParamId, TypeId};
 use axle_hir_core::verdict::HirFunctionKind;
 

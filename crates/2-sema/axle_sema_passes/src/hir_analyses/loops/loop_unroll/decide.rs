@@ -9,7 +9,8 @@
 use axle_common::limits::{
     AUTOVEC_INTERLEAVE_FACTOR_NONZERO, AUTOVEC_MIN_TRIP_COUNT, RANDOM_ACCESS_UNROLL_FACTOR_NONZERO,
 };
-use axle_hir::{HirBlock, HirExpr, HirLoopMeta};
+use axle_hir::expr::HirExpr;
+use axle_hir::stmt::{HirBlock, HirLoopMeta};
 use axle_hir_core::ids::LocalId;
 use axle_hir_core::verdict::{HirTripCount, LoopUnrollDirective};
 

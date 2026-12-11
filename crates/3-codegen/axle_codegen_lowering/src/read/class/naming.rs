@@ -1,7 +1,7 @@
 //! What a class *is* and what it is called — the provenance a lowerer branches
 //! on and the names the runtime registries are keyed by.
 
-use axle_hir::HirTypeDef;
+use axle_hir::program::HirTypeDef;
 use axle_hir_core::ids::{FunctionId, TypeId};
 
 use crate::ProgramCodegen;
@@ -70,7 +70,7 @@ fn exception_name<'hir>(cg: &ProgramCodegen<'_, 'hir>, id: TypeId) -> Option<&'h
 /// coincidence: [`TbaaTree::struct_node`] catches a clash within one
 /// compilation, nothing catches it across the merge, where LLVM unifies type
 /// nodes by name. The declaring module, stamped by sema
-/// ([`HirProgram::type_modules`](axle_hir::HirProgram::type_modules)), is the
+/// ([`HirProgram::type_modules`](axle_hir::program::HirProgram::type_modules)), is the
 /// discriminator, so every compilation mints the same label for one type.
 pub(crate) fn qualified_name(cg: &ProgramCodegen<'_, '_>, id: TypeId) -> Option<String> {
     let name = cg.type_def(id)?.name();

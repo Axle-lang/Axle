@@ -7,10 +7,9 @@
 
 use axle_common::abi::{self, symbol};
 use axle_diagnostics::Span;
-use axle_hir::{
-    ArgHandover, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirParameter, HirProgram,
-    HirSpawn, HirStmt, HirStmtKind, HirTypeDef,
-};
+use axle_hir::expr::{ArgHandover, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirSpawn};
+use axle_hir::program::{HirParameter, HirProgram, HirTypeDef};
+use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir_core::ids::{HirNodeId, ParamId, TypeId};
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::{AsyncDropKind, CountSource, HandedRelease, SpawnRuntime};
@@ -523,7 +522,8 @@ fn test_launches_of_one_argument_shape_share_one_reclaim() {
 /// A program declaring the trait `Shape` and its one implementer `Cell`, which
 /// has a registered destructor: the shape a `Shape` release dispatches over.
 fn program_with_trait_over_cell() -> (HirProgram, TypeId) {
-    use axle_hir::{HirBlock, HirFunction};
+    use axle_hir::program::HirFunction;
+    use axle_hir::stmt::HirBlock;
     use axle_hir_core::verdict::HirFunctionKind;
 
     let mut hir = HirProgram::new();

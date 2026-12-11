@@ -1,9 +1,8 @@
 use axle_common::Mutability;
 use axle_diagnostics::Span;
-use axle_hir::{
-    HirAwait, HirAwaitTimeout, HirElse, HirExpr, HirExprKind, HirFunction, HirLocal, HirStmt,
-    HirStmtKind, HirVariableDecl,
-};
+use axle_hir::expr::{HirAwait, HirAwaitTimeout, HirExpr, HirExprKind};
+use axle_hir::program::{HirFunction, HirLocal};
+use axle_hir::stmt::{HirElse, HirStmt, HirStmtKind, HirVariableDecl};
 use axle_hir_core::ids::{HirNodeId, LocalId};
 use axle_hir_core::ty::HirType;
 
@@ -304,7 +303,7 @@ fn await_after_both_branches_consume_emits_e0510() {
 
 fn while_loop(body: Vec<HirStmt>) -> HirStmt {
     HirStmt::new(
-        HirStmtKind::While(axle_hir::HirWhileStmt {
+        HirStmtKind::While(axle_hir::stmt::HirWhileStmt {
             condition: bool_lit(),
             body: axle_hir::stmt::HirBlock::new(body, sp()),
             bounds_prechecks: Vec::new(),
@@ -446,7 +445,7 @@ fn await_after_the_only_continuing_branch_consumed_emits_e0510() {
 
 fn do_while_loop(body: Vec<HirStmt>) -> HirStmt {
     HirStmt::new(
-        HirStmtKind::DoWhile(axle_hir::HirDoWhileStmt {
+        HirStmtKind::DoWhile(axle_hir::stmt::HirDoWhileStmt {
             body: axle_hir::stmt::HirBlock::new(body, sp()),
             condition: bool_lit(),
             meta: Default::default(),
@@ -473,7 +472,7 @@ fn await_in_do_while_loop_emits_e0510() {
 fn for_loop(update_awaits: bool, body: Vec<HirStmt>) -> HirStmt {
     let update = update_awaits.then(|| await_local(0));
     HirStmt::new(
-        HirStmtKind::ForLoop(axle_hir::HirForLoopStmt {
+        HirStmtKind::ForLoop(axle_hir::stmt::HirForLoopStmt {
             init: None,
             condition: None,
             update,
@@ -515,7 +514,7 @@ fn await_in_for_loop_update_emits_e0510() {
 fn for_of_loop(body: Vec<HirStmt>) -> HirStmt {
     use axle_hir::stmt::HirForPattern;
     HirStmt::new(
-        HirStmtKind::ForOf(axle_hir::HirForOfStmt {
+        HirStmtKind::ForOf(axle_hir::stmt::HirForOfStmt {
             pattern: HirForPattern::Identifier(LocalId::new(99)),
             iterable: bool_lit(),
             body: axle_hir::stmt::HirBlock::new(body, sp()),
@@ -547,7 +546,7 @@ fn ternary_awaiting_both(id: u32) -> HirExpr {
         HirNodeId::new(0),
         sp(),
         HirType::I32,
-        HirExprKind::Ternary(axle_hir::HirConditional {
+        HirExprKind::Ternary(axle_hir::expr::HirConditional {
             cond: Box::new(bool_lit()),
             // Distinct spans: two hand-built await sites must not collide in
             // the `(binding, span)` dedup set the way two real source awaits
@@ -588,7 +587,7 @@ fn ternary_branches_after_unconditional_await_emit_e0510() {
 #[test]
 fn await_in_while_condition_emits_e0510() {
     let while_stmt = HirStmt::new(
-        HirStmtKind::While(axle_hir::HirWhileStmt {
+        HirStmtKind::While(axle_hir::stmt::HirWhileStmt {
             condition: await_local(0),
             body: axle_hir::stmt::HirBlock::new(vec![], sp()),
             bounds_prechecks: Vec::new(),
@@ -609,7 +608,7 @@ fn await_in_while_condition_emits_e0510() {
 #[test]
 fn await_in_for_condition_emits_e0510() {
     let for_stmt = HirStmt::new(
-        HirStmtKind::ForLoop(axle_hir::HirForLoopStmt {
+        HirStmtKind::ForLoop(axle_hir::stmt::HirForLoopStmt {
             init: None,
             condition: Some(await_local(0)),
             update: None,

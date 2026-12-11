@@ -36,7 +36,7 @@ use std::sync::atomic::{AtomicU8, Ordering};
 use axle_diagnostics::Span;
 use axle_hir_core::ids::{HirNodeId, TypeId};
 
-use axle_hir::{HirFunction, HirTypeDef};
+use axle_hir::program::{HirFunction, HirTypeDef};
 
 use axle_sema_ownership::Closed;
 

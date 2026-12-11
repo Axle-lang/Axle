@@ -35,7 +35,7 @@
 
 use std::collections::HashSet;
 
-use axle_hir::{HirExpr, HirExprKind};
+use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir_core::ids::LocalId;
 use axle_hir_core::ops::ArithOp;
 use axle_hir_core::stamp::{PassId, Reason, Stamped};

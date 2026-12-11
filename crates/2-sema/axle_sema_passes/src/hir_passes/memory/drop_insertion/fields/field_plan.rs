@@ -52,8 +52,8 @@
 
 use std::collections::{HashMap, HashSet};
 
+use axle_hir::program::{HirProgram, HirTypeDef};
 use axle_hir::visitor::walk_hir_function;
-use axle_hir::{HirProgram, HirTypeDef};
 use axle_hir_core::ids::{FunctionId, TypeId};
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::{
@@ -413,12 +413,16 @@ fn string_elem_ownership(program: &HirProgram, origin: TypeId, index: u32) -> Sl
 mod tests {
     use axle_common::{Mutability, OwnershipKind};
     use axle_diagnostics::Span;
-    use axle_hir::{
-        FieldPayloadOwnership, HirAllocation, HirAssignExpr, HirAwait, HirBlock, HirCallExpr,
-        HirCallTarget, HirCastExpr, HirConditional, HirExpr, HirExprKind, HirField, HirFieldExpr,
-        HirFunction, HirIndexExpr, HirLValue, HirLocal, HirMatch, HirMatchArm, HirNullCoalesce,
-        HirParameter, HirPattern, HirStmt, HirStmtKind, HirTypeDef, HirVariableDecl, UnwindEdge,
+    use axle_hir::expr::{
+        HirAllocation, HirAssignExpr, HirAwait, HirCallExpr, HirCallTarget, HirCastExpr,
+        HirConditional, HirExpr, HirExprKind, HirFieldExpr, HirIndexExpr, HirLValue, HirMatch,
+        HirMatchArm, HirNullCoalesce, UnwindEdge,
     };
+    use axle_hir::pattern::HirPattern;
+    use axle_hir::program::{
+        FieldPayloadOwnership, HirField, HirFunction, HirLocal, HirParameter, HirTypeDef,
+    };
+    use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirVariableDecl};
     use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, MethodId, ParamId};
     use axle_hir_core::naming::Visibility;
     use axle_hir_core::ops::CastKind;

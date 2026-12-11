@@ -33,8 +33,8 @@
 use std::collections::HashSet;
 
 use axle_common::OwnershipKind;
+use axle_hir::program::{HirFunction, HirProgram, HirTypeDef};
 use axle_hir::visitor::walk_hir_function;
-use axle_hir::{HirFunction, HirProgram, HirTypeDef};
 use axle_hir_core::ids::{LocalId, ParamId, TypeId};
 use axle_hir_core::ty::ElementClassFacts;
 use axle_hir_core::ty::{ArraySize, HirType};
@@ -352,11 +352,12 @@ mod tests {
 
     use axle_common::DataInit;
     use axle_diagnostics::Span;
-    use axle_hir::{
-        HirAllocation, HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirField, HirFieldExpr,
-        HirFunction, HirIndexExpr, HirLValue, HirLocal, HirNewArray, HirProgram, HirStmt,
-        HirStmtKind, HirTypeDef,
+    use axle_hir::expr::{
+        HirAllocation, HirAssignExpr, HirExpr, HirExprKind, HirFieldExpr, HirIndexExpr, HirLValue,
+        HirNewArray,
     };
+    use axle_hir::program::{HirField, HirFunction, HirLocal, HirProgram, HirTypeDef};
+    use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
     use axle_hir_core::ids::{HirNodeId, LocalId, TypeId};
     use axle_hir_core::naming::Visibility;
     use axle_hir_core::ty::{ArraySize, HirType};

@@ -1,7 +1,7 @@
 //! Unit tests of the `infer` module.
 
 use axle_diagnostics::Span;
-use axle_hir::HirArithBinary;
+use axle_hir::expr::HirArithBinary;
 use axle_hir_core::ids::{HirNodeId, LocalId};
 use axle_hir_core::ops::ArithOp;
 use axle_hir_core::ty::{HirType, ScalarSignedness};
@@ -62,7 +62,7 @@ fn add_propagates_bounds() {
 
 #[test]
 fn and_with_constant_mask_bounds_unknown_operand() {
-    use axle_hir::HirBitBinary;
+    use axle_hir::expr::HirBitBinary;
     use axle_hir_core::ops::BitOp;
 
     let s = BoundsScope::new();
@@ -101,7 +101,7 @@ fn and_with_constant_mask_bounds_unknown_operand() {
 /// reason on the analysis side, and the kernel refuses it here.
 #[test]
 fn shift_by_an_empty_count_range_is_unknown() {
-    use axle_hir::HirBitBinary;
+    use axle_hir::expr::HirBitBinary;
     use axle_hir_core::ops::BitOp;
 
     let mut s = BoundsScope::new();
@@ -128,7 +128,7 @@ fn shift_by_an_empty_count_range_is_unknown() {
 
 #[test]
 fn test_neg_of_i64_min_literal_yields_unknown() {
-    use axle_hir::HirUnaryExpr;
+    use axle_hir::expr::HirUnaryExpr;
     // `-(i64::MIN)` is not representable; the Neg fold must degrade
     // to `unknown` rather than overflow on the `checked_neg` step.
     let s = BoundsScope::new();
@@ -205,7 +205,7 @@ fn bit(op: axle_hir_core::ops::BitOp, lhs: HirExpr, rhs: HirExpr) -> HirExpr {
         HirNodeId::new(0),
         Span::dummy(),
         HirType::I64,
-        HirExprKind::BitBinary(axle_hir::HirBitBinary {
+        HirExprKind::BitBinary(axle_hir::expr::HirBitBinary {
             signedness: Default::default(),
             op,
             lhs: Box::new(lhs),

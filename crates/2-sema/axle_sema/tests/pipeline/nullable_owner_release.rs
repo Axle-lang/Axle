@@ -7,7 +7,7 @@
 //! small constant-count buffer that is only indexed lives in the frame and has
 //! no release to count.
 
-use axle_hir::HirStmtKind;
+use axle_hir::stmt::HirStmtKind;
 
 use super::{analyze_code, count_stmts};
 

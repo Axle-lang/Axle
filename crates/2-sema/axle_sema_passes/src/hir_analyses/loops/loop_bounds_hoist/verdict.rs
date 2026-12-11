@@ -18,7 +18,7 @@
 //! [`loop_declined`] is the missing half: one verdict for the region, naming the
 //! premise the whole body failed.
 
-use axle_hir::HirExpr;
+use axle_hir::expr::HirExpr;
 use axle_hir_core::ids::HirNodeId;
 use axle_hir_core::stamp::Reason;
 
@@ -91,7 +91,7 @@ pub(super) fn loop_declined(bound: &HirExpr, blocker: Blocker, detail: &'static 
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::HirExprKind;
+    use axle_hir::expr::HirExprKind;
     use axle_hir_core::ids::HirNodeId;
     use axle_hir_core::ty::HirType;
 

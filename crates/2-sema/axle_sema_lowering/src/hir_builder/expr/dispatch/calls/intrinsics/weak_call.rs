@@ -1,9 +1,9 @@
 //! The `Weak` half of the ownership verbs: `upgrade w`. The `Shared` half is
 //! [`shared_call`](super::shared_call).
 
-use axle_ast::Expression as AstExpression;
+use axle_ast::expression::Expression as AstExpression;
 use axle_diagnostics::Span;
-use axle_hir::{HirExpr, HirExprKind};
+use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir_core::ty::HirType;
 
 use crate::hir_builder::ctx::LowerCtx;

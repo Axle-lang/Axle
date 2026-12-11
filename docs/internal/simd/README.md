@@ -90,7 +90,7 @@ FMA takes the runtime path only when the compiled target has no FMA unit; with o
 | Concern | Authoritative location |
 |---|---|
 | Lane elem + shape types | `axle_hir_core::{VectorElem, VectorShape}`, `axle_hir_core::vector::VectorOp` |
-| HIR call-target variant | `axle_hir::HirCallTarget::VectorBuiltin { shape, op }` |
+| HIR call-target variant | `axle_hir::expr::HirCallTarget::VectorBuiltin { shape, op }` |
 | Type-name parser (`f32x8` → `HirType::Vec`) | `axle_sema_lowering::hir_builder::types::parse_simd_vec_name` |
 | Sema method dispatch | `axle_sema_lowering::hir_builder::expr::dispatch::calls::vector_builtins::*` |
 | Vector arith check | `axle_sema_lowering::hir_builder::expr::binary::arith::check` |
@@ -101,7 +101,7 @@ FMA takes the runtime path only when the compiled target has no FMA unit; with o
 | LLVM SSA label constants | `axle_codegen_lowering::labels::LL_VEC_*` |
 | Runtime trampoline symbols | `axle_common::abi::symbol::{SIMD_INIT, simd_fma_symbol, simd_reduce_symbol}` |
 | Runtime kernels + dispatch table | `axle_runtime::simd_dispatch::{mod, cpu_features, fma, reduce}` |
-| `uses_simd` init gate | `axle_hir::HirProgram::uses_simd` (sema flips it in `make_vec_call`); codegen reads it in `functions::emit_body` |
+| `uses_simd` init gate | `axle_hir::program::HirProgram::uses_simd` (sema flips it in `make_vec_call`); codegen reads it in `functions::emit_body` |
 | Codegen prologue emission | `axle_codegen_lowering::functions::main_prologue::emit_simd_init` |
 
 ## Targeted gain

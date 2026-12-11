@@ -7,7 +7,7 @@
 //! probe, an `Arc` recycle — are pure cost around work that needed neither.
 //!
 //! The verdict is a per-site [`MonitorExclusion`] on
-//! [`axle_hir::HirSynchronizedStmt`], read by codegen's `synchronized`
+//! [`axle_hir::stmt::HirSynchronizedStmt`], read by codegen's `synchronized`
 //! lowering.
 //!
 //! Entry: a program whose transforms have run — this pass reads the mandatory
@@ -31,8 +31,10 @@
 
 use std::collections::HashSet;
 
+use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::program::HirProgram;
+use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirVariableDecl};
 use axle_hir::visitor::{walk_hir_stmt, walk_hir_stmt_mut, HirVisit, HirVisitMut};
-use axle_hir::{HirBlock, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind, HirVariableDecl};
 use axle_hir_core::verdict::{MonitorExclusion, SlotClass};
 
 /// Stamp `Vacuous` on every `synchronized` block whose exclusion nothing can
@@ -128,7 +130,7 @@ impl HirVisitMut for Stamper<'_> {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::HirStmtKind;
+    use axle_hir::stmt::HirStmtKind;
 
     use super::*;
     use crate::tests::{analyze_code_uninlined, count_stmts};

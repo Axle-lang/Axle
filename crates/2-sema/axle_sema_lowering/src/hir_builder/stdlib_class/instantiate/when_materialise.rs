@@ -3,7 +3,7 @@
 //! Invoked from `try_instantiate_inner` once a concrete `Class<Arg…>`
 //! instance exists and its base method table is rebuilt. For each gated
 //! method template recorded on
-//! [`axle_hir::HirProgram::class_when_methods`] for this template class,
+//! [`axle_hir::program::HirProgram::class_when_methods`] for this template class,
 //! the concrete argument at the gated parameter is tested against the
 //! block's bounds (the same predicate the class-level `<T : Bound>` check
 //! uses — [`super::bounds::satisfies`]). When every bound holds, the
@@ -16,8 +16,8 @@
 //! Codegen is unchanged: the materialised method is an instance method of a
 //! fully-substituted class, indistinguishable from a declared one (CONV-001).
 
-use axle_ast::Visibility;
-use axle_hir::HirTypeDef;
+use axle_ast::declaration::Visibility;
+use axle_hir::program::HirTypeDef;
 use axle_hir_core::ids::{MethodId, TypeId};
 
 use super::bounds;

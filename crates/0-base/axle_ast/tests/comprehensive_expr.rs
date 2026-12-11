@@ -1,5 +1,8 @@
 #![allow(clippy::approx_constant)]
-use axle_ast::*;
+use axle_ast::expression::*;
+use axle_ast::statement::*;
+use axle_ast::types::*;
+use axle_ast::{DataInit, NodeId, Span};
 
 // ============================================================================
 // Expression Tests

@@ -27,14 +27,16 @@
 //! Any change that drops the separate `let` (e.g. a direct init) must preserve
 //! that guarantee.
 
+use axle_ast::declaration::Mutability;
+use axle_ast::expression::Expression as AstExpression;
 use axle_ast::statement::Block as AstBlock;
-use axle_ast::{AxleType, Expression as AstExpression, Mutability};
+use axle_ast::types::AxleType;
 use axle_common::lang::exception_name;
 use axle_diagnostics::Span;
-use axle_hir::control_flow::TailExpression;
-use axle_hir::{
-    HirAssignExpr, HirBlock, HirCatchClause, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind,
-    HirTryCatchStmt, HirVariableDecl,
+use axle_hir::expr::{HirAssignExpr, HirExpr, HirExprKind, HirLValue};
+use axle_hir::query::control_flow::TailExpression;
+use axle_hir::stmt::{
+    HirBlock, HirCatchClause, HirStmt, HirStmtKind, HirTryCatchStmt, HirVariableDecl,
 };
 use axle_hir_core::ids::LocalId;
 use axle_hir_core::ty::HirType;
@@ -120,7 +122,7 @@ pub(crate) fn catch_expr(
 
     // Free the caught object at scope exit only if the binding does not escape
     // the handler (see `hir_builder::stmt::exceptions::lower_catch`).
-    let binding_owned = !axle_hir::value_escapes_block(&handler_block, exc_local);
+    let binding_owned = !axle_hir::query::value_escapes_block(&handler_block, exc_local);
     let catch = HirCatchClause {
         exception_types: vec![exc_ty],
         variable: exc_local,
@@ -219,8 +221,9 @@ fn finalize_handler(
 
 #[cfg(test)]
 mod tests {
+    use axle_ast::expression::{Expression, ExpressionKind};
     use axle_ast::statement::{Statement, StatementKind};
-    use axle_ast::{Expression, ExpressionKind, NodeId};
+    use axle_ast::NodeId;
     use axle_hir_core::ids::TypeId;
 
     use super::*;

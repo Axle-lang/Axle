@@ -26,9 +26,9 @@
 //! call sites instead is how `obj?.field` once reached a field it could not
 //! see: there was one more site than anyone had counted.
 
-use axle_ast::Visibility;
+use axle_ast::declaration::Visibility;
 use axle_diagnostics::Span;
-use axle_hir::HirTypeDef;
+use axle_hir::program::HirTypeDef;
 use axle_hir_core::ids::TypeId;
 use axle_hir_core::ty::HirType;
 

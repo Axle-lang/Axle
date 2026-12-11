@@ -51,7 +51,7 @@ closest known name by `edit_distance`.
 `ConflictingWords` (the same word twice is accepted); a field written again (in
 the same or another annotation of the name) is `RepeatedField`; a second free
 annotation written `Repeat::Once` is `Repeated`. Either way the first value is
-the one `Resolved` holds; a shape-only reader such as `axle_ast::link_symbol`
+the one `Resolved` holds; a shape-only reader such as `axle_ast::declaration::link_symbol`
 agrees with it on every program the refusals let through.
 
 A free annotation's reader cannot tell two values apart, so a repeat is refused

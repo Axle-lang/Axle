@@ -3,7 +3,8 @@
 //! field it carries is neither released by its destructor nor by a store that
 //! displaces it, until a store of a fresh object takes it over.
 
-use axle_hir::{HirExprKind, HirLValue, HirStmtKind};
+use axle_hir::expr::{HirExprKind, HirLValue};
+use axle_hir::stmt::HirStmtKind;
 
 use crate::tests;
 

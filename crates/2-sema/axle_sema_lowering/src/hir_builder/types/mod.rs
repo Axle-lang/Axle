@@ -42,7 +42,7 @@ pub(crate) use names::parse_simd_vec_name;
 use resolve_ctx::ResolveCtx;
 pub(crate) use resolve_ctx::UnknownExceptionPolicy;
 
-use axle_ast::AxleType;
+use axle_ast::types::AxleType;
 use axle_diagnostics::Span;
 use axle_hir_core::ty::HirType;
 

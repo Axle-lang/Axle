@@ -1,8 +1,10 @@
 //! The handover stamp read back off real front-end output, and the release the
 //! frame gives up because of it.
 
+use axle_hir::expr::{ArgHandover, HirExpr, HirExprKind};
+use axle_hir::program::HirProgram;
+use axle_hir::stmt::HirStmtKind;
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
-use axle_hir::{ArgHandover, HirExpr, HirExprKind, HirProgram, HirStmtKind};
 use axle_hir_core::verdict::{CountSource, HandedRelease};
 
 use crate::tests;

@@ -1,6 +1,8 @@
 //! Parser infrastructure tests.
 
-use axle_ast::{BinaryOp, ClassMember, DeclarationKind, ExpressionKind, LambdaBody, Span};
+use axle_ast::declaration::{ClassMember, DeclarationKind};
+use axle_ast::expression::{BinaryOp, ExpressionKind, LambdaBody};
+use axle_ast::Span;
 
 use axle_lexer::token::kw;
 use axle_lexer::{SpannedToken, Token};
@@ -270,7 +272,7 @@ fn test_atomic_type_parsing_string() {
     }
 }
 
-fn type_of(source: &str) -> axle_ast::AxleType {
+fn type_of(source: &str) -> axle_ast::types::AxleType {
     let tokens = axle_lexer::tokenize(source).expect("Tokenize failed");
     Parser::new(tokens).parse_type().expect("the type parses")
 }
@@ -279,10 +281,13 @@ fn type_of(source: &str) -> axle_ast::AxleType {
 /// may be empty, not an array of one-element tuples.
 #[test]
 fn test_parenthesised_nullable_groups_into_an_array_of_nullable_elements() {
-    let axle_ast::AxleType::Array { element_type, .. } = type_of("(i32 | null)[]") else {
+    let axle_ast::types::AxleType::Array { element_type, .. } = type_of("(i32 | null)[]") else {
         panic!("an array type");
     };
-    assert!(matches!(*element_type, axle_ast::AxleType::Nullable(_)));
+    assert!(matches!(
+        *element_type,
+        axle_ast::types::AxleType::Nullable(_)
+    ));
 }
 
 /// A one-element tuple keeps its comma, so grouping takes nothing from it.
@@ -290,7 +295,7 @@ fn test_parenthesised_nullable_groups_into_an_array_of_nullable_elements() {
 fn test_one_element_tuple_keeps_its_trailing_comma() {
     assert!(matches!(
         type_of("(i32,)"),
-        axle_ast::AxleType::Tuple(types, _) if types.len() == 1
+        axle_ast::types::AxleType::Tuple(types, _) if types.len() == 1
     ));
 }
 
@@ -299,7 +304,7 @@ fn test_one_element_tuple_keeps_its_trailing_comma() {
 fn test_named_single_element_stays_a_tuple() {
     assert!(matches!(
         type_of("(w: i32)"),
-        axle_ast::AxleType::Tuple(types, _) if types.len() == 1
+        axle_ast::types::AxleType::Tuple(types, _) if types.len() == 1
     ));
 }
 
@@ -429,7 +434,7 @@ fn test_parse_readonly_field_sets_flag() {
     let DeclarationKind::Class(c) = &prog.declarations[0].kind else {
         panic!("expected a class declaration");
     };
-    let fields: Vec<&axle_ast::StructField> = c
+    let fields: Vec<&axle_ast::declaration::StructField> = c
         .members
         .iter()
         .filter_map(|m| match m {
@@ -553,7 +558,7 @@ fn test_expect_identifier_rejects_non_identifier_token() {
     assert!(err.message.contains("expected an identifier"));
 }
 
-fn recover(src: &str) -> (axle_ast::Program, Vec<crate::error::ParseError>) {
+fn recover(src: &str) -> (axle_ast::program::Program, Vec<crate::error::ParseError>) {
     let tokens = axle_lexer::tokenize(src).expect("source lexes");
     crate::parse_recovering(tokens)
 }

@@ -9,10 +9,9 @@ use std::mem;
 
 use axle_common::Mutability;
 use axle_diagnostics::{Span, SyntheticReason};
-use axle_hir::{
-    HirBlock, HirExpr, HirExprKind, HirFunction, HirStmt, HirStmtKind, HirVariableDecl,
-    HirWhileStmt, NodeIdAllocator,
-};
+use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::program::{HirFunction, NodeIdAllocator};
+use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirVariableDecl, HirWhileStmt};
 use axle_hir_core::ids::{FunctionId, LocalId, ParamId};
 use axle_hir_core::stamp::Reason;
 use axle_hir_core::ty::HirType;

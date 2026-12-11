@@ -1,4 +1,4 @@
-//! Lowering for [`axle_hir::HirCallTarget::VectorBuiltin`].
+//! Lowering for [`axle_hir::expr::HirCallTarget::VectorBuiltin`].
 //!
 //! Sema's `vector_builtins` dispatch resolves the surface forms
 //! (`f32x8.splat(0.0)`, `v.fma(a, b, c)`, `v.sum()`, `f64x4.load(buf, i)`, …)
@@ -51,7 +51,7 @@ mod reduce;
 mod runtime_kernel;
 mod splat;
 
-use axle_hir::HirExpr;
+use axle_hir::expr::HirExpr;
 use axle_hir_core::vector::{VectorOp, VectorShape};
 use axle_hir_core::verdict::{AccessBytes, HirLenSource};
 

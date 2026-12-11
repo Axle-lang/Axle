@@ -20,7 +20,7 @@
 //! variants in `hir_builder::expr::dispatch::calls::intrinsics::shared_call`.
 
 use axle_common::abi::symbol;
-use axle_hir::HirExpr;
+use axle_hir::expr::HirExpr;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::RefcountAtomicity;
 
@@ -80,7 +80,7 @@ pub(crate) fn emit_share_owned<'ctx, 'hir>(
 /// freshly-owned payload, `None` is `null`.
 pub(crate) fn emit_try_unwrap<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    recovery: &axle_hir::HirTryUnwrap,
+    recovery: &axle_hir::expr::HirTryUnwrap,
     result_ty: &HirType,
 ) -> Result<Value<'ctx>, CodegenError> {
     let inner = recovery.inner.as_ref();

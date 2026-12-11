@@ -20,7 +20,8 @@
 //! whose implementer set is not known whole all answer "the callee keeps it",
 //! which costs a heap tier or a leak and never a freed-while-held value.
 
-use axle_hir::{HirCallTarget, HirProgram, ObjectAddress};
+use axle_hir::expr::HirCallTarget;
+use axle_hir::program::{HirProgram, ObjectAddress};
 use axle_hir_core::tables::builtins::builtin_retains_arg;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::{ContainerMove, ResultAlias};
@@ -249,7 +250,7 @@ impl OwnershipFacts {
 
     /// Whether argument `i` of a call to `target` is lent as an **address**:
     /// nobody keeps it once the call returns, and `result`, what
-    /// [`HirProgram::object_address_in`](axle_hir::HirProgram::object_address_in)
+    /// [`HirProgram::object_address_in`](axle_hir::program::HirProgram::object_address_in)
     /// answers for the call's type, cannot carry it back. The question a
     /// constructor asks of a call it hands its receiver to: can the object's
     /// address leave through it.
@@ -286,7 +287,7 @@ impl OwnershipFacts {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::HirProgram;
+    use axle_hir::program::HirProgram;
     use axle_hir_core::ids::{FunctionId, TypeId};
     use axle_hir_core::vector::{VectorElem, VectorOp, VectorShape};
 

@@ -6,7 +6,8 @@
 //! folds each import's `FunctionDecl::extern_from` into the list published on
 //! `HirProgram::link_libs`.
 
-use axle_ast::{DeclarationKind, Program};
+use axle_ast::declaration::DeclarationKind;
+use axle_ast::program::Program;
 
 /// Every library the imports of `programs` name, first occurrence first, each
 /// once — the order the manifests and sources wrote them in.

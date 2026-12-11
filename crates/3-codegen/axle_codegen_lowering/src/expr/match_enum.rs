@@ -6,7 +6,8 @@
 //! discriminant and, when the variant binds payload fields, reads each out of
 //! the union storage into its local, the mirror of `aggregates::enum_ctor`.
 
-use axle_hir::{HirExpr, HirPattern};
+use axle_hir::expr::HirExpr;
+use axle_hir::pattern::HirPattern;
 use axle_hir_core::ids::{LocalId, TypeId};
 
 use axle_codegen_llvm_kernel::compare::IntCmp;
@@ -114,7 +115,7 @@ fn bind_enum_payload<'ctx, 'hir>(
 }
 
 /// Clears the scrutinee's union field for every payload binder stamped
-/// [`HirLocal::binder_owns_payload`](axle_hir::HirLocal::binder_owns_payload) —
+/// [`HirLocal::binder_owns_payload`](axle_hir::program::HirLocal::binder_owns_payload) —
 /// the move half of the partial move `hir_passes::payload_binder_move`
 /// decided.
 ///

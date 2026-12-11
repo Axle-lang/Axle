@@ -1,6 +1,6 @@
 //! `try { … } catch e : T { … }` orchestrator.
 
-use axle_hir::HirTryCatchStmt;
+use axle_hir::stmt::HirTryCatchStmt;
 
 use super::dispatch::{
     emit_catch_handlers, emit_dispatch_chain, emit_rethrow_tail, emit_try_body_with_scope,

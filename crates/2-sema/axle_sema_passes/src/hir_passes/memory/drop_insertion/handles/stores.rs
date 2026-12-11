@@ -15,9 +15,10 @@ use std::collections::BTreeMap;
 
 use axle_common::abi;
 use axle_diagnostics::Span;
-use axle_hir::{
-    HirAssignExpr, HirExpr, HirExprKind, HirFunction, HirLValue, HirStmt, HirStmtKind, NodeBuilder,
-};
+use axle_hir::build::NodeBuilder;
+use axle_hir::expr::{HirAssignExpr, HirExpr, HirExprKind, HirLValue};
+use axle_hir::program::HirFunction;
+use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir_core::ids::LocalId;
 use axle_hir_core::ty::HirType;
 
@@ -207,8 +208,10 @@ impl Walker<'_> {
 
 #[cfg(test)]
 mod tests {
+    use axle_hir::expr::HirCoroCreate;
+    use axle_hir::program::HirLocal;
+    use axle_hir::stmt::HirBlock;
     use axle_hir::visitor::HirStmtRewrite;
-    use axle_hir::{HirBlock, HirCoroCreate, HirLocal};
     use axle_hir_core::ids::{FunctionId, HirNodeId, TypeId};
 
     use super::*;

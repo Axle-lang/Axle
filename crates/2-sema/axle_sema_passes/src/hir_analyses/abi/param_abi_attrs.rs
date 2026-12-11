@@ -47,7 +47,7 @@ use std::collections::{HashMap, HashSet};
 
 use axle_common::abi::runtime_fn::def_for_symbol;
 use axle_common::OwnershipKind;
-use axle_hir::HirProgram;
+use axle_hir::program::HirProgram;
 use axle_hir_core::ids::{FunctionId, TypeId};
 use axle_hir_core::stamp::Reason;
 use axle_hir_core::ty::{nullable, HirType};
@@ -112,7 +112,7 @@ fn bindings_speaking_for_their_symbol(program: &HirProgram) -> HashSet<FunctionI
 fn noalias_verdict(
     fname: &str,
     fid: axle_hir_core::ids::FunctionId,
-    p: &axle_hir::HirParameter,
+    p: &axle_hir::program::HirParameter,
     annotated: bool,
     structural: bool,
     pointer_params: usize,
@@ -172,7 +172,7 @@ fn noalias_verdict(
 /// wrong order.
 pub(crate) struct AbiTypeIds {
     /// `User` ids whose definition is a reference type at a parameter
-    /// boundary ([`axle_hir::HirTypeDef::param_abi_is_pointer`]) — a class, an
+    /// boundary ([`axle_hir::program::HirTypeDef::param_abi_is_pointer`]) — a class, an
     /// exception or a trait — minus the handle classes, whose runtime value is
     /// an `i64`.
     pub(crate) class_ptr: HashSet<TypeId>,
@@ -196,7 +196,7 @@ impl AbiTypeIds {
 }
 
 /// The `User` ids that cross the parameter boundary by address: every
-/// definition [`axle_hir::HirTypeDef::param_abi_is_pointer`] answers `true`
+/// definition [`axle_hir::program::HirTypeDef::param_abi_is_pointer`] answers `true`
 /// for — a class, an exception or a trait — minus the stdlib handle classes,
 /// whose runtime value is an `i64` rather than an address.
 ///
@@ -553,7 +553,7 @@ mod tests {
     /// or drop a load against the aliasing access: a miscompile.
     #[test]
     fn lone_shared_owned_pointer_param_gets_no_structural_noalias() {
-        let p = axle_hir::HirParameter {
+        let p = axle_hir::program::HirParameter {
             id: ParamId::new(0),
             ownership: OwnershipKind::Owned,
             ty: HirType::HeapShared(Box::new(HirType::I32)),
@@ -577,7 +577,7 @@ mod tests {
             HirType::Ptr(Some(Box::new(HirType::I32))),
             HirType::Nullable(Box::new(HirType::HeapShared(Box::new(HirType::I32)))),
         ] {
-            let p = axle_hir::HirParameter {
+            let p = axle_hir::program::HirParameter {
                 id: ParamId::new(0),
                 ownership: OwnershipKind::Owned,
                 ty: ty.clone(),
@@ -681,7 +681,7 @@ mod tests {
     }
 
     /// A trait parameter is a pointer at the ABI boundary — the classification
-    /// is the one door, [`axle_hir::HirTypeDef::param_abi_is_pointer`], read by
+    /// is the one door, [`axle_hir::program::HirTypeDef::param_abi_is_pointer`], read by
     /// [`pointer_class_ids`], not a local `Class | Exception` list. A lone `own`
     /// pointer beside a trait pointer therefore has a sibling it can alias, and
     /// the structural `noalias` is withheld. Under-counting the trait is what
@@ -690,14 +690,14 @@ mod tests {
     #[test]
     fn test_stamp_trait_pointer_sibling_withholds_noalias() {
         let mut program = HirProgram::default();
-        let trait_id = program.push_type(axle_hir::HirTypeDef::reserved(
-            axle_hir::DeclaredKind::Trait,
+        let trait_id = program.push_type(axle_hir::program::HirTypeDef::reserved(
+            axle_hir::program::DeclaredKind::Trait,
             "Reader",
             axle_diagnostics::Span::dummy(),
         ));
         let mut trait_param = own_ptr_param(1);
         trait_param.ty = HirType::User(trait_id);
-        program.functions.push(axle_hir::HirFunction {
+        program.functions.push(axle_hir::program::HirFunction {
             params: vec![own_ptr_param(0), trait_param],
             ..Default::default()
         });
@@ -718,8 +718,8 @@ mod tests {
         );
     }
 
-    fn own_ptr_param(id: u32) -> axle_hir::HirParameter {
-        axle_hir::HirParameter {
+    fn own_ptr_param(id: u32) -> axle_hir::program::HirParameter {
+        axle_hir::program::HirParameter {
             id: ParamId::new(id),
             ownership: OwnershipKind::Owned,
             ty: HirType::HeapOwned(Box::new(HirType::I32)),
@@ -727,9 +727,9 @@ mod tests {
         }
     }
 
-    fn stamp_one_function(params: Vec<axle_hir::HirParameter>) -> Vec<ParamAbiAttrs> {
+    fn stamp_one_function(params: Vec<axle_hir::program::HirParameter>) -> Vec<ParamAbiAttrs> {
         let mut program = HirProgram::default();
-        let f = axle_hir::HirFunction {
+        let f = axle_hir::program::HirFunction {
             params,
             ..Default::default()
         };
@@ -752,9 +752,9 @@ mod tests {
 
     /// Stamp one function under a recorder, and hand back the parameter-ABI
     /// verdicts it filed.
-    fn journal(params: Vec<axle_hir::HirParameter>) -> Vec<Decision> {
+    fn journal(params: Vec<axle_hir::program::HirParameter>) -> Vec<Decision> {
         let mut program = HirProgram::default();
-        program.functions.push(axle_hir::HirFunction {
+        program.functions.push(axle_hir::program::HirFunction {
             name: "f".into(),
             params,
             ..Default::default()
@@ -767,8 +767,8 @@ mod tests {
             .collect()
     }
 
-    fn value_param(id: u32) -> axle_hir::HirParameter {
-        axle_hir::HirParameter {
+    fn value_param(id: u32) -> axle_hir::program::HirParameter {
+        axle_hir::program::HirParameter {
             id: ParamId::new(id),
             ty: HirType::I32,
             ..Default::default()
@@ -803,7 +803,7 @@ mod tests {
     /// there are, and the two are fixed by different changes.
     #[test]
     fn test_journal_distinguishes_an_aliasable_pointee() {
-        let shared = axle_hir::HirParameter {
+        let shared = axle_hir::program::HirParameter {
             id: ParamId::new(0),
             ty: HirType::HeapShared(Box::new(HirType::I32)),
             ..Default::default()
@@ -857,7 +857,7 @@ mod tests {
     /// the report.
     #[test]
     fn test_journal_asks_about_ownership_before_the_sibling() {
-        let borrowed = axle_hir::HirParameter {
+        let borrowed = axle_hir::program::HirParameter {
             id: ParamId::new(0),
             ty: HirType::HeapOwned(Box::new(HirType::I32)),
             ownership: OwnershipKind::Borrowed,
@@ -899,8 +899,8 @@ mod tests {
 
     /// A native binding `@link(symbol = …)` taking one owned pointer, the
     /// shape that would earn `nonnull`.
-    fn native_binding(symbol: &str) -> axle_hir::HirFunction {
-        axle_hir::HirFunction {
+    fn native_binding(symbol: &str) -> axle_hir::program::HirFunction {
+        axle_hir::program::HirFunction {
             is_native: true,
             link_symbol: Some(symbol.to_string()),
             params: vec![own_ptr_param(0)],
@@ -949,7 +949,7 @@ mod tests {
     /// pointer shapes.
     #[test]
     fn test_stamp_lone_owned_borrow_pointer_gets_no_structural_noalias() {
-        let p = axle_hir::HirParameter {
+        let p = axle_hir::program::HirParameter {
             id: ParamId::new(0),
             ownership: OwnershipKind::Owned,
             ty: HirType::Borrow(Box::new(HirType::I32)),
@@ -962,7 +962,7 @@ mod tests {
     /// `string` parameter is not a unique owner.
     #[test]
     fn test_stamp_lone_owned_string_gets_no_structural_noalias() {
-        let p = axle_hir::HirParameter {
+        let p = axle_hir::program::HirParameter {
             id: ParamId::new(0),
             ownership: OwnershipKind::Owned,
             ty: HirType::String,
@@ -974,7 +974,7 @@ mod tests {
     /// A dynamic array may co-own its buffer, so it is not a unique owner either.
     #[test]
     fn test_stamp_lone_owned_array_gets_no_structural_noalias() {
-        let p = axle_hir::HirParameter {
+        let p = axle_hir::program::HirParameter {
             id: ParamId::new(0),
             ownership: OwnershipKind::Owned,
             ty: HirType::Array {

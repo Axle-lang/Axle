@@ -1,6 +1,6 @@
 //! Per-function "returns an owned string" analysis.
 //!
-//! Stamps [`axle_hir::HirFunction::returns_owned_string`] on every
+//! Stamps [`axle_hir::program::HirFunction::returns_owned_string`] on every
 //! `String`-returning user function whose result is a freshly-allocated
 //! buffer the caller may safely free.
 //!
@@ -37,10 +37,10 @@
 use std::collections::HashSet;
 
 use axle_common::OwnershipKind;
+use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
+use axle_hir::program::{HirFunction, HirProgram};
+use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_block, walk_hir_stmt, HirVisit};
-use axle_hir::{
-    HirCallTarget, HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt, HirStmtKind,
-};
 use axle_hir_core::ids::LocalId;
 use axle_hir_core::ty::HirType;
 
@@ -269,7 +269,9 @@ fn is_owning_producer(
 mod tests {
     use axle_common::Mutability;
     use axle_diagnostics::Span;
-    use axle_hir::{HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirProgram, HirVariableDecl};
+    use axle_hir::expr::{HirCallExpr, HirCallTarget, HirExpr};
+    use axle_hir::program::HirProgram;
+    use axle_hir::stmt::{HirBlock, HirVariableDecl};
     use axle_hir_core::ids::{FunctionId, HirNodeId, StringId};
 
     use super::*;

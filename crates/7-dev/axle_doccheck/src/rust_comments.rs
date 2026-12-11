@@ -35,7 +35,7 @@
 //! ``[`raw`](Self::raw)``, and the second is `[text](target)` exactly like a
 //! markdown link. A reference to this repository is a *path* — it carries a
 //! separator or an extension — and `Self::raw`, `crate::ports` and
-//! `axle_hir::HirProgram` carry neither. Interval notation like `[0, n)` and a
+//! `axle_hir::program::HirProgram` carry neither. Interval notation like `[0, n)` and a
 //! bracketed aside go the same way, for the same reason: nothing follows
 //! them.
 
@@ -128,7 +128,7 @@ fn blank_intra_doc_links(content: &mut String) {
 /// `true` when a link target addresses the repository rather than a Rust item.
 ///
 /// A path carries a separator or an extension. `Self::raw`, `crate::ports` and
-/// `axle_hir::HirProgram` carry neither, and an anchor-only `#section` refers
+/// `axle_hir::program::HirProgram` carry neither, and an anchor-only `#section` refers
 /// within the page it is written on.
 fn looks_like_a_path(target: &str) -> bool {
     let t = target.trim();

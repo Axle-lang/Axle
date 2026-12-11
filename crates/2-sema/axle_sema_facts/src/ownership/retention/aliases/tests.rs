@@ -1,7 +1,8 @@
 //! Each answer of the result-alias door, over callees stamped by hand.
 
 use axle_diagnostics::Span;
-use axle_hir::{HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirProgram};
+use axle_hir::expr::{HirCallExpr, HirCallTarget, HirExpr, HirExprKind};
+use axle_hir::program::{HirFunction, HirProgram};
 use axle_hir_core::ids::{BuiltinId, FunctionId, HirNodeId, ImportId, LocalId, TypeId};
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::ResultAlias;

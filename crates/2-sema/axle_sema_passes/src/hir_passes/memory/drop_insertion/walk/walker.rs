@@ -26,7 +26,10 @@ use axle_hir_core::ids::{CleanupSetId, HirNodeId, LocalId, ParamId};
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::PointerNullability;
 
-use axle_hir::{HirFunction, HirStmt, NodeBuilder, NodeIdAllocator, UnwindCleanups};
+use axle_hir::build::NodeBuilder;
+use axle_hir::expr::UnwindCleanups;
+use axle_hir::program::{HirFunction, NodeIdAllocator};
+use axle_hir::stmt::HirStmt;
 
 use axle_sema_facts::ownership::index_only::IndexOnlyLocals;
 use axle_sema_ownership::{ExitFrames, Reach, ReleaseLedger};
@@ -325,7 +328,7 @@ pub(in super::super) struct Walker<'a> {
     /// displaced value's release for the exits, behind the awaits.
     pub(in super::super) reclaim_after_tasks: HashSet<LocalId>,
     /// The `match` payload binders a stamped partial move gave the payload to
-    /// ([`HirLocal::binder_owns_payload`](axle_hir::HirLocal::binder_owns_payload)):
+    /// ([`HirLocal::binder_owns_payload`](axle_hir::program::HirLocal::binder_owns_payload)):
     /// their union slot was cleared when the arm body started, so the binder is
     /// that arm's releaser.
     pub(in super::super) binder_owns_payload: HashSet<LocalId>,

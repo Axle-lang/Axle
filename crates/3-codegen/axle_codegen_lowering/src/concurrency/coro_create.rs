@@ -10,7 +10,7 @@
 
 use axle_common::abi::{symbol, ASYNC_STATE_START};
 use axle_common::IntBits;
-use axle_hir::HirCoroCreate;
+use axle_hir::expr::HirCoroCreate;
 use axle_hir_core::verdict::AsyncDropKind;
 
 use axle_codegen_llvm_kernel::calls::CallArgs;

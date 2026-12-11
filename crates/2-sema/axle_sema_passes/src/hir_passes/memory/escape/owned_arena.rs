@@ -21,7 +21,7 @@
 
 use std::collections::HashSet;
 
-use axle_hir::HirBlock;
+use axle_hir::stmt::HirBlock;
 use axle_hir_core::ids::LocalId;
 
 use super::owned_graph::{ContainerTier, OwnedGraphInputs, OwnedGraphScan};
@@ -55,10 +55,9 @@ impl ArenaChildHosts {
 mod tests {
     use axle_common::{Mutability, OwnershipKind};
     use axle_diagnostics::Span;
-    use axle_hir::{
-        HirAllocation, HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirField, HirFunction,
-        HirLValue, HirParameter, HirProgram, HirStmt, HirStmtKind, HirTypeDef, HirVariableDecl,
-    };
+    use axle_hir::expr::{HirAllocation, HirAssignExpr, HirExpr, HirExprKind, HirLValue};
+    use axle_hir::program::{HirField, HirFunction, HirParameter, HirProgram, HirTypeDef};
+    use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirVariableDecl};
     use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, ParamId, TypeId};
     use axle_hir_core::naming::Visibility;
     use axle_hir_core::ty::HirType;

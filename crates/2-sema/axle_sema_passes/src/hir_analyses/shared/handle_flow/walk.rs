@@ -18,11 +18,11 @@ mod control;
 use std::collections::HashSet;
 use std::mem;
 
-use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
-use axle_hir::{
-    CaptureSource, HirArraySegment, HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind,
-    HirStmt, HirStmtKind,
+use axle_hir::expr::{
+    CaptureSource, HirArraySegment, HirCallExpr, HirCallTarget, HirExpr, HirExprKind,
 };
+use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
+use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 
 use super::flow::{meet, Binding, Flow, Target};
 use super::handles::Handles;

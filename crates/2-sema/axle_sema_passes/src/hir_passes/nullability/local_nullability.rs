@@ -1,4 +1,4 @@
-//! Stamp [`HirLocal::nullability`](axle_hir::HirLocal::nullability) and
+//! Stamp [`HirLocal::nullability`](axle_hir::program::HirLocal::nullability) and
 //! `Capture::nullability`: whether a binding can hold a null its type denies
 //! (`let x = cells[i]` over an unwritten `new Shared<T>[n]` slot).
 //!
@@ -26,8 +26,9 @@
 
 use std::collections::HashSet;
 
+use axle_hir::expr::{CaptureSource, HirExpr, HirExprKind};
+use axle_hir::program::{HirFunction, HirProgram};
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
-use axle_hir::{CaptureSource, HirExpr, HirExprKind, HirFunction, HirProgram};
 use axle_hir_core::ids::{LocalId, ParamId};
 use axle_hir_core::verdict::PointerNullability;
 
@@ -111,7 +112,8 @@ impl HirVisitMut for CaptureStamp<'_> {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::{HirCompoundExpr, HirLValue, HirStmt, HirStmtKind};
+    use axle_hir::expr::{HirCompoundExpr, HirLValue};
+    use axle_hir::stmt::{HirStmt, HirStmtKind};
     use axle_hir_core::ops::{ArithOp, CompoundOp};
 
     use super::super::test_support::{

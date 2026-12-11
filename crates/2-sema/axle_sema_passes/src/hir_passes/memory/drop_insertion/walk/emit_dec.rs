@@ -6,7 +6,9 @@
 //! `Shared<T>` bindings, `StringFree` for a `string` accumulator.
 
 use axle_diagnostics::Span;
-use axle_hir::{EnvTier, HirExprKind, HirStmt, HirStmtKind, NodeBuilder};
+use axle_hir::build::NodeBuilder;
+use axle_hir::expr::{EnvTier, HirExprKind};
+use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir_core::ids::LocalId;
 use axle_hir_core::ty::ElementClassFacts;
 use axle_hir_core::ty::{ArraySize, HirType};
@@ -316,9 +318,9 @@ impl Walker<'_> {
 #[cfg(test)]
 mod tests {
     use axle_common::Mutability;
-    use axle_hir::{
-        HirAllocation, HirBlock, HirExpr, HirFunction, HirLocal, HirProgram, HirVariableDecl,
-    };
+    use axle_hir::expr::{HirAllocation, HirExpr};
+    use axle_hir::program::{HirFunction, HirLocal, HirProgram};
+    use axle_hir::stmt::{HirBlock, HirVariableDecl};
     use axle_hir_core::ids::{HirNodeId, TypeId};
     use axle_hir_core::verdict::HirAllocStrategy;
 
@@ -508,7 +510,7 @@ mod tests {
             HirNodeId::new(0),
             sp(),
             HirType::Nullable(Box::new(HirType::HeapOwned(Box::new(HirType::I32)))),
-            HirExprKind::TryUnwrapShared(Box::new(axle_hir::HirTryUnwrap {
+            HirExprKind::TryUnwrapShared(Box::new(axle_hir::expr::HirTryUnwrap {
                 inner: Box::new(HirExpr::new(
                     HirNodeId::new(0),
                     sp(),

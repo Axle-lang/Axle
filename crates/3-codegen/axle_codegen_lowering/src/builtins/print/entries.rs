@@ -4,7 +4,7 @@
 //! [`lower_print`](super::lower_print), so the dispatcher's `fn(&mut C, &[A])`
 //! shape is met without a runtime branch on the stream.
 
-use axle_hir::HirExpr;
+use axle_hir::expr::HirExpr;
 
 use axle_codegen_llvm_kernel::ir::Value;
 

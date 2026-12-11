@@ -41,8 +41,8 @@
 mod frame_escape;
 mod promote;
 
+use axle_hir::program::HirProgram;
 use axle_hir::visitor::HirVisitMut;
-use axle_hir::HirProgram;
 
 use axle_sema_facts::ownership::retention::OwnershipFacts;
 
@@ -102,10 +102,9 @@ mod tests {
 
     use axle_common::{Mutability, OwnershipKind};
     use axle_diagnostics::Span;
-    use axle_hir::{
-        HirAllocation, HirBlock, HirExpr, HirExprKind, HirFunction, HirProgram, HirSpawn, HirStmt,
-        HirStmtKind, HirTypeDef,
-    };
+    use axle_hir::expr::{HirAllocation, HirExpr, HirExprKind, HirSpawn};
+    use axle_hir::program::{HirFunction, HirProgram, HirTypeDef};
+    use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
     use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, TypeId};
     use axle_hir_core::stamp::Reason;
     use axle_hir_core::ty::HirType;
@@ -252,7 +251,7 @@ mod tests {
     /// that only checked the tier.
     #[test]
     fn class_with_destructor_is_arena_promoted_carrying_its_finalizer() {
-        use axle_hir::HirParameter;
+        use axle_hir::program::HirParameter;
         use axle_hir_core::ids::ParamId;
         let ty = TypeId::new(0);
         let body = HirBlock::new(
@@ -351,7 +350,7 @@ mod tests {
     #[test]
     fn arg_to_async_borrowed_param_stays_heap() {
         use axle_hir::expr::{HirCallExpr, HirCallTarget};
-        use axle_hir::HirParameter;
+        use axle_hir::program::HirParameter;
         use axle_hir_core::ids::ParamId;
 
         // OwnershipKind is already imported at the test-module top.
@@ -442,7 +441,7 @@ mod tests {
     /// Push a constructor for `class` with a single value parameter of the
     /// given ownership (plus the implicit `self` receiver at index 0).
     fn push_ctor(prog: &mut HirProgram, fid: u32, class: TypeId, value_own: OwnershipKind) {
-        use axle_hir::HirParameter;
+        use axle_hir::program::HirParameter;
         use axle_hir_core::ids::ParamId;
         prog.push_function(HirFunction {
             kind: HirFunctionKind::Constructor {
@@ -611,7 +610,7 @@ mod tests {
         let obj_ty = HirType::HeapOwned(Box::new(HirType::User(ty)));
         let init = block_value(heap_node(1, ty), obj_ty.clone());
         let decl = HirStmt::new(
-            HirStmtKind::VariableDecl(axle_hir::HirVariableDecl {
+            HirStmtKind::VariableDecl(axle_hir::stmt::HirVariableDecl {
                 local: LocalId::new(0),
                 name: "x".into(),
                 ty: obj_ty,
@@ -686,7 +685,7 @@ mod tests {
             HirNodeId::new(3),
             sp(),
             HirType::HeapOwned(Box::new(HirType::User(ty))),
-            HirExprKind::Ternary(axle_hir::HirConditional {
+            HirExprKind::Ternary(axle_hir::expr::HirConditional {
                 cond: Box::new(cond),
                 then_expr: Box::new(heap_node(1, ty)),
                 else_expr: Box::new(heap_node(2, ty)),
@@ -753,7 +752,8 @@ mod tests {
     /// pointer the container reads after the frame reset.
     #[test]
     fn arg_moved_into_a_container_stays_heap() {
-        use axle_hir::{HirCallExpr, HirCallTarget, HirParameter};
+        use axle_hir::expr::{HirCallExpr, HirCallTarget};
+        use axle_hir::program::HirParameter;
         use axle_hir_core::ids::ParamId;
         use axle_hir_core::verdict::ContainerMove;
         let ty = TypeId::new(0);

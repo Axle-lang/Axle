@@ -6,10 +6,10 @@
 //! no module-level storage or load. Scalars become LLVM constants;
 //! strings reuse the string-literal path (the interned bytes).
 //!
-//! [`HirGlobal`]: axle_hir::HirGlobal
+//! [`HirGlobal`]: axle_hir::program::HirGlobal
 
 use axle_common::IntBits;
-use axle_hir::HirConstValue;
+use axle_hir::program::HirConstValue;
 use axle_hir_core::ids::GlobalId;
 
 use axle_codegen_llvm_kernel::ir::Value;

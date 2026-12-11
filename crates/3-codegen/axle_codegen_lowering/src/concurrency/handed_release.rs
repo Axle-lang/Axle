@@ -19,7 +19,7 @@
 //! once.
 
 use axle_common::abi::symbol;
-use axle_hir::ArgHandover;
+use axle_hir::expr::ArgHandover;
 use axle_hir_core::ty::HirType;
 
 use axle_codegen_llvm_kernel::annotate::{self, AttrKind, FnAttrPlan};

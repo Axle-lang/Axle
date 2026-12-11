@@ -12,7 +12,7 @@
 //!
 //! # What a stable callee is
 //!
-//! A function whose write summary ([`axle_hir::HirFunction::writes_when_called`],
+//! A function whose write summary ([`axle_hir::program::HirFunction::writes_when_called`],
 //! stamped by `callee_writes_final`) is not `Anything` — it stores nothing, or
 //! only scalars into field slots and array elements, and frees, reallocates and
 //! re-points nothing, transitively over everything it calls — and which either
@@ -38,7 +38,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use axle_hir::{HirFunction, HirProgram};
+use axle_hir::program::{HirFunction, HirProgram};
 use axle_hir_core::ids::FunctionId;
 use axle_hir_core::verdict::FieldSlot;
 

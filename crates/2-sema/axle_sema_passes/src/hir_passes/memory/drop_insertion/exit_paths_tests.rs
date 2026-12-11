@@ -19,11 +19,10 @@
 //! keeps it on the heap with its release and leaves the release order and the
 //! calls of the body untouched.
 
+use axle_hir::expr::{HirAssignExpr, HirExpr, HirExprKind, HirLValue};
+use axle_hir::program::HirFunction;
+use axle_hir::stmt::{HirBlock, HirIfStmt, HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
-use axle_hir::{
-    HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirFunction, HirIfStmt, HirLValue, HirStmt,
-    HirStmtKind,
-};
 use axle_hir_core::ids::LocalId;
 use axle_hir_core::naming;
 

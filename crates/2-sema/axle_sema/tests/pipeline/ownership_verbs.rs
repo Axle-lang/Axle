@@ -6,8 +6,9 @@
 //! lands on exactly the existing node whose lowering already carries the checks
 //! and the codegen.
 
+use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::program::HirFunction;
 use axle_hir::visitor::{walk_hir_expr, walk_hir_function, HirVisit};
-use axle_hir::{HirExpr, HirExprKind, HirFunction};
 use axle_hir_core::ty::HirType;
 
 use super::analyze_code;

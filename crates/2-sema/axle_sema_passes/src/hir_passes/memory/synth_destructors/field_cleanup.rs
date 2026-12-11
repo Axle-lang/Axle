@@ -12,10 +12,9 @@
 use std::collections::HashSet;
 
 use axle_common::Mutability;
-use axle_hir::{
-    HirExpr, HirExprKind, HirFieldExpr, HirStmt, HirStmtKind, HirTypeDef, HirVariableDecl,
-    NodeIdAllocator,
-};
+use axle_hir::expr::{HirExpr, HirExprKind, HirFieldExpr};
+use axle_hir::program::{HirTypeDef, NodeIdAllocator};
+use axle_hir::stmt::{HirStmt, HirStmtKind, HirVariableDecl};
 use axle_hir_core::ids::{ParamId, TypeId};
 use axle_hir_core::naming;
 use axle_hir_core::ty::ElementClassFacts;
@@ -187,7 +186,7 @@ pub(crate) fn owned_field_cleanup(
 /// value of a type that does — and hands the closed set back as `has_dtor`.
 /// An enum field is the same kind of exception: whether its payload owns
 /// anything is the type table's answer, so [`super::teardown_set::TeardownSet`]
-/// counts it by [`axle_hir::HirProgram::holds_owning_enum`] and the field plan decides later which
+/// counts it by [`axle_hir::program::HirProgram::holds_owning_enum`] and the field plan decides later which
 /// teardowns stay.
 /// For every other shape the Some/None decision still depends only on the
 /// type variant, never on `has_dtor` / `string_elems`, which shape the
@@ -440,7 +439,7 @@ pub(crate) fn field_cleanup_stmt_over(
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::HirEnumVariant;
+    use axle_hir::program::HirEnumVariant;
     use axle_hir_core::ids::{ArenaId, TypeId};
     use axle_hir_core::ty::{ArraySize, FnAbi, FunctionSig, HirType};
     use axle_hir_core::verdict::SlotOwnership;

@@ -28,11 +28,11 @@
 use std::collections::HashSet;
 
 use axle_common::limits;
+use axle_hir::expr::{CaptureSource, HirExpr, HirExprKind, HirLValue};
+use axle_hir::program::HirProgram;
+use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir::visitor::{
     walk_hir_block_mut, walk_hir_expr, walk_hir_lvalue, walk_hir_stmt, HirVisit, HirVisitMut,
-};
-use axle_hir::{
-    CaptureSource, HirBlock, HirExpr, HirExprKind, HirLValue, HirProgram, HirStmt, HirStmtKind,
 };
 use axle_hir_core::ids::LocalId;
 use axle_hir_core::verdict::{ArithOverflow, PlainOverflow};
@@ -167,10 +167,11 @@ mod tests {
     use axle_common::abi::fn_name;
     use axle_common::Mutability;
     use axle_diagnostics::Span;
-    use axle_hir::{
+    use axle_hir::expr::{
         CallEffect, HirArithBinary, HirAssignExpr, HirCallExpr, HirCallTarget, HirCmpBinary,
-        HirFunction, HirIfStmt, HirVariableDecl,
     };
+    use axle_hir::program::HirFunction;
+    use axle_hir::stmt::{HirIfStmt, HirVariableDecl};
     use axle_hir_core::ids::{HirNodeId, LocalId, TypeId};
     use axle_hir_core::ops::{ArithOp, CmpOp};
     use axle_hir_core::stamp::{PassId, Reason, Stamped};

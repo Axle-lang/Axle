@@ -10,8 +10,8 @@
 //! Entry: one expression or write target the walk is visiting. Exit: the
 //! indices still owed a visit, or `None` when the row does not apply.
 
+use axle_hir::expr::{HirExpr, HirLValue};
 use axle_hir::visitor::HirVisit;
-use axle_hir::{HirExpr, HirLValue};
 
 use super::Disqualifier;
 

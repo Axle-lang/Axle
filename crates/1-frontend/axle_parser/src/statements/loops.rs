@@ -1,6 +1,8 @@
 //! Parse `for`, `while`, `do-while`, and `for-of` loops.
 
-use axle_ast::{ForPattern, Span, Statement, StatementKind, VectorizeHint};
+use axle_ast::pattern::ForPattern;
+use axle_ast::statement::{Statement, StatementKind};
+use axle_ast::{Span, VectorizeHint};
 
 use axle_lexer::Token;
 

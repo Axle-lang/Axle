@@ -17,7 +17,7 @@
 //!
 //! This covers the decisions stamped on an **expression**. The three other
 //! levels a decision can be stamped at — a local, a function, and a
-//! program-level side table such as [`crate::HirProgram::discharged_faults`] —
+//! program-level side table such as [`crate::program::HirProgram::discharged_faults`] —
 //! are enumerated by [`super::hash_program`], for the same reason and
 //! against the same failure.
 //!
@@ -35,7 +35,7 @@
 //! the walker never visits. `lvalue_fields` reaches it through the payload, so
 //! a pass that changes only the write side of an `arr[i] = v` is visible.
 
-use crate::{HirExpr, HirExprKind, HirLValue};
+use crate::expr::{HirExpr, HirExprKind, HirLValue};
 
 /// One stamped decision on one node.
 pub struct Field {
@@ -338,11 +338,11 @@ mod tests {
     };
 
     use super::{for_each, Field};
-    use crate::{
+    use crate::expr::{
         CallEffect, HirArithBinary, HirAssignExpr, HirCallExpr, HirCallTarget, HirCastExpr,
-        HirExpr, HirExprKind, HirFieldExpr, HirLValue, HirNullCoalesce, HirSpawn, HirStmt,
-        HirStmtKind,
+        HirExpr, HirExprKind, HirFieldExpr, HirLValue, HirNullCoalesce, HirSpawn,
     };
+    use crate::stmt::{HirStmt, HirStmtKind};
 
     fn node(kind: HirExprKind) -> HirExpr {
         HirExpr::new(HirNodeId::new(1), Span::dummy(), HirType::Unit, kind)

@@ -71,7 +71,8 @@ fn base_has_zero_argument_constructor(ctx: &LowerCtx, class: TypeId) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::{HirProgram, HirStmtKind};
+    use axle_hir::program::HirProgram;
+    use axle_hir::stmt::HirStmtKind;
 
     use crate::error::ErrorCode;
     use crate::tests::{analyze_code, analyze_code_recovering};

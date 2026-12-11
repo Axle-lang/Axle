@@ -5,11 +5,11 @@
 
 use axle_common::Mutability;
 use axle_diagnostics::Span;
-use axle_hir::{
-    HirBlock, HirCompoundExpr, HirExpr, HirExprKind, HirField, HirFieldExpr, HirFieldInit,
-    HirFunction, HirIncDecExpr, HirLValue, HirLocal, HirParameter, HirProgram, HirStmt,
-    HirStmtKind, HirTypeDef,
+use axle_hir::expr::{
+    HirCompoundExpr, HirExpr, HirExprKind, HirFieldExpr, HirFieldInit, HirIncDecExpr, HirLValue,
 };
+use axle_hir::program::{HirField, HirFunction, HirLocal, HirParameter, HirProgram, HirTypeDef};
+use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir_core::ids::{HirNodeId, LocalId, ParamId};
 use axle_hir_core::naming::Visibility;
 use axle_hir_core::ops::{ArithOp, BitOp, CompoundOp, IncDecOp};
@@ -40,7 +40,7 @@ fn assign_to_local_compiles() {
     let local = LocalId::new(0);
     let stmts = vec![
         HirStmt::new(
-            HirStmtKind::VariableDecl(axle_hir::HirVariableDecl {
+            HirStmtKind::VariableDecl(axle_hir::stmt::HirVariableDecl {
                 local,
                 name: "x".into(),
                 ty: HirType::I32,
@@ -54,7 +54,7 @@ fn assign_to_local_compiles() {
                 HirNodeId::new(0),
                 Span::dummy(),
                 HirType::I32,
-                HirExprKind::Assign(axle_hir::HirAssignExpr {
+                HirExprKind::Assign(axle_hir::expr::HirAssignExpr {
                     target: HirLValue::Local(local),
                     value: Box::new(int(7)),
                 }),
@@ -91,7 +91,7 @@ fn compound_add_assign_compiles() {
     let local = LocalId::new(0);
     let stmts = vec![
         HirStmt::new(
-            HirStmtKind::VariableDecl(axle_hir::HirVariableDecl {
+            HirStmtKind::VariableDecl(axle_hir::stmt::HirVariableDecl {
                 local,
                 name: "x".into(),
                 ty: HirType::I32,
@@ -105,7 +105,7 @@ fn compound_add_assign_compiles() {
                 HirNodeId::new(0),
                 Span::dummy(),
                 HirType::I32,
-                HirExprKind::Compound(axle_hir::HirCompoundExpr {
+                HirExprKind::Compound(axle_hir::expr::HirCompoundExpr {
                     exactness: Default::default(),
                     op: CompoundOp::Arith(ArithOp::Add),
                     target: HirLValue::Local(local),
@@ -160,7 +160,7 @@ fn compound_bit_or_assign_compiles() {
     let local = LocalId::new(0);
     let stmts = vec![
         HirStmt::new(
-            HirStmtKind::VariableDecl(axle_hir::HirVariableDecl {
+            HirStmtKind::VariableDecl(axle_hir::stmt::HirVariableDecl {
                 local,
                 name: "x".into(),
                 ty: HirType::I32,
@@ -174,7 +174,7 @@ fn compound_bit_or_assign_compiles() {
                 HirNodeId::new(0),
                 Span::dummy(),
                 HirType::I32,
-                HirExprKind::Compound(axle_hir::HirCompoundExpr {
+                HirExprKind::Compound(axle_hir::expr::HirCompoundExpr {
                     exactness: Default::default(),
                     op: CompoundOp::Bit(BitOp::Or),
                     target: HirLValue::Local(local),
@@ -234,7 +234,7 @@ fn test_compound_shift_right_on_unsigned_lane_vector_emits_lshr() {
     let local = LocalId::new(0);
     let stmts = vec![
         HirStmt::new(
-            HirStmtKind::VariableDecl(axle_hir::HirVariableDecl {
+            HirStmtKind::VariableDecl(axle_hir::stmt::HirVariableDecl {
                 local,
                 name: "v".into(),
                 ty: vec_ty.clone(),
@@ -248,7 +248,7 @@ fn test_compound_shift_right_on_unsigned_lane_vector_emits_lshr() {
                 HirNodeId::new(0),
                 Span::dummy(),
                 vec_ty.clone(),
-                HirExprKind::Compound(axle_hir::HirCompoundExpr {
+                HirExprKind::Compound(axle_hir::expr::HirCompoundExpr {
                     exactness: Default::default(),
                     op: CompoundOp::Bit(BitOp::Shr),
                     target: HirLValue::Local(local),
@@ -302,7 +302,7 @@ fn assign_to_field_of_heap_pointer_compiles() {
     //   p.x = 42;
     // }
     use axle_common::OwnershipKind;
-    use axle_hir::{HirField, HirParameter, HirTypeDef};
+    use axle_hir::program::{HirField, HirParameter, HirTypeDef};
     use axle_hir_core::ids::{ParamId, TypeId};
 
     let point_id = TypeId::new(0);
@@ -312,7 +312,7 @@ fn assign_to_field_of_heap_pointer_compiles() {
             HirNodeId::new(0),
             Span::dummy(),
             HirType::I32,
-            HirExprKind::Assign(axle_hir::HirAssignExpr {
+            HirExprKind::Assign(axle_hir::expr::HirAssignExpr {
                 target: HirLValue::Field {
                     receiver: Box::new(HirExpr::new(
                         HirNodeId::new(0),
@@ -383,7 +383,8 @@ fn assign_to_field_of_heap_pointer_compiles() {
 /// end-to-end by `tests/samples/compile_pass/structs/struct_field_write.axle`.
 #[test]
 fn field_write_through_value_struct_local_persists() {
-    use axle_hir::{HirField, HirFieldInit, HirTypeDef};
+    use axle_hir::expr::HirFieldInit;
+    use axle_hir::program::{HirField, HirTypeDef};
     let mut hir = HirProgram::new();
     let point_id = hir.add_type(HirTypeDef::Struct {
         name: "Point".into(),
@@ -419,7 +420,7 @@ fn field_write_through_value_struct_local_persists() {
     };
     let stmts = vec![
         HirStmt::new(
-            HirStmtKind::VariableDecl(axle_hir::HirVariableDecl {
+            HirStmtKind::VariableDecl(axle_hir::stmt::HirVariableDecl {
                 local: p,
                 name: "p".into(),
                 ty: HirType::User(point_id),
@@ -427,7 +428,7 @@ fn field_write_through_value_struct_local_persists() {
                     HirNodeId::new(0),
                     Span::dummy(),
                     HirType::User(point_id),
-                    HirExprKind::StructInit(axle_hir::HirStructInit {
+                    HirExprKind::StructInit(axle_hir::expr::HirStructInit {
                         ty: point_id,
                         fields: vec![
                             HirFieldInit {
@@ -453,7 +454,7 @@ fn field_write_through_value_struct_local_persists() {
                 HirNodeId::new(0),
                 Span::dummy(),
                 HirType::I32,
-                HirExprKind::Assign(axle_hir::HirAssignExpr {
+                HirExprKind::Assign(axle_hir::expr::HirAssignExpr {
                     target: HirLValue::Field {
                         receiver: Box::new(local_p()),
                         index: 0,
@@ -470,7 +471,7 @@ fn field_write_through_value_struct_local_persists() {
                 HirNodeId::new(0),
                 Span::dummy(),
                 HirType::I32,
-                HirExprKind::Field(axle_hir::HirFieldExpr {
+                HirExprKind::Field(axle_hir::expr::HirFieldExpr {
                     receiver: Box::new(local_p()),
                     index: 0,
                     origin: point_id,
@@ -508,7 +509,7 @@ fn post_inc_compiles() {
     let local = LocalId::new(0);
     let stmts = vec![
         HirStmt::new(
-            HirStmtKind::VariableDecl(axle_hir::HirVariableDecl {
+            HirStmtKind::VariableDecl(axle_hir::stmt::HirVariableDecl {
                 local,
                 name: "x".into(),
                 ty: HirType::I32,
@@ -522,7 +523,7 @@ fn post_inc_compiles() {
                 HirNodeId::new(0),
                 Span::dummy(),
                 HirType::I32,
-                HirExprKind::IncDec(axle_hir::HirIncDecExpr {
+                HirExprKind::IncDec(axle_hir::expr::HirIncDecExpr {
                     exactness: Default::default(),
                     target: HirLValue::Local(local),
                     op: IncDecOp::PostInc,
@@ -575,7 +576,7 @@ fn store_forward_skips_reload_in_same_block() {
     let local = LocalId::new(0);
     let stmts = vec![
         HirStmt::new(
-            HirStmtKind::VariableDecl(axle_hir::HirVariableDecl {
+            HirStmtKind::VariableDecl(axle_hir::stmt::HirVariableDecl {
                 local,
                 name: "x".into(),
                 ty: HirType::I32,
@@ -589,7 +590,7 @@ fn store_forward_skips_reload_in_same_block() {
                 HirNodeId::new(0),
                 Span::dummy(),
                 HirType::I32,
-                HirExprKind::Assign(axle_hir::HirAssignExpr {
+                HirExprKind::Assign(axle_hir::expr::HirAssignExpr {
                     target: HirLValue::Local(local),
                     value: Box::new(int(7)),
                 }),
@@ -643,7 +644,7 @@ fn store_forward_primes_cache_after_variable_decl() {
     let local = LocalId::new(0);
     let stmts = vec![
         HirStmt::new(
-            HirStmtKind::VariableDecl(axle_hir::HirVariableDecl {
+            HirStmtKind::VariableDecl(axle_hir::stmt::HirVariableDecl {
                 local,
                 name: "x".into(),
                 ty: HirType::I32,
@@ -704,7 +705,7 @@ fn consecutive_stores_to_same_local_collapse_to_one() {
                 HirNodeId::new(0),
                 Span::dummy(),
                 HirType::I32,
-                HirExprKind::Assign(axle_hir::HirAssignExpr {
+                HirExprKind::Assign(axle_hir::expr::HirAssignExpr {
                     target: HirLValue::Local(local),
                     value: Box::new(int(v)),
                 }),
@@ -714,7 +715,7 @@ fn consecutive_stores_to_same_local_collapse_to_one() {
     };
     let stmts = vec![
         HirStmt::new(
-            HirStmtKind::VariableDecl(axle_hir::HirVariableDecl {
+            HirStmtKind::VariableDecl(axle_hir::stmt::HirVariableDecl {
                 local,
                 name: "x".into(),
                 ty: HirType::I32,
@@ -765,8 +766,8 @@ fn consecutive_stores_to_same_local_collapse_to_one() {
 
 /// Helper: a `bool[N]` parameter and a `LocalId` for indexing it.
 #[cfg(test)]
-fn bool_array_param() -> (axle_hir::HirParameter, HirType) {
-    use axle_hir::HirParameter;
+fn bool_array_param() -> (axle_hir::program::HirParameter, HirType) {
+    use axle_hir::program::HirParameter;
     use axle_hir_core::ids::ParamId;
     use axle_hir_core::ty::ArraySize;
     let arr_ty = HirType::Array {
@@ -811,7 +812,7 @@ fn assign_bool_to_array_element_widens_to_i8() {
             HirNodeId::new(0),
             Span::dummy(),
             HirType::Bool,
-            HirExprKind::Assign(axle_hir::HirAssignExpr {
+            HirExprKind::Assign(axle_hir::expr::HirAssignExpr {
                 target,
                 value: Box::new(HirExpr::new(
                     HirNodeId::new(0),
@@ -872,7 +873,7 @@ fn compound_add_assign_to_array_element_compiles() {
             HirNodeId::new(0),
             Span::dummy(),
             HirType::I32,
-            HirExprKind::Compound(axle_hir::HirCompoundExpr {
+            HirExprKind::Compound(axle_hir::expr::HirCompoundExpr {
                 exactness: Default::default(),
                 op: CompoundOp::Arith(ArithOp::Add),
                 target,
@@ -931,7 +932,7 @@ fn post_inc_array_element_compiles() {
             HirNodeId::new(0),
             Span::dummy(),
             HirType::I32,
-            HirExprKind::IncDec(axle_hir::HirIncDecExpr {
+            HirExprKind::IncDec(axle_hir::expr::HirIncDecExpr {
                 exactness: Default::default(),
                 target,
                 op: IncDecOp::PostInc,
@@ -968,7 +969,7 @@ fn addr_of_local_returns_alloca() {
     let local = LocalId::new(0);
     let stmts = vec![
         HirStmt::new(
-            HirStmtKind::VariableDecl(axle_hir::HirVariableDecl {
+            HirStmtKind::VariableDecl(axle_hir::stmt::HirVariableDecl {
                 local,
                 name: "x".into(),
                 ty: HirType::I32,
@@ -1046,7 +1047,7 @@ fn addr_of_literal_uses_fallback_temp() {
 /// `deref` lowering.
 #[test]
 fn deref_pointer_param_loads() {
-    use axle_hir::HirParameter;
+    use axle_hir::program::HirParameter;
     use axle_hir_core::ids::ParamId;
     let ptr_ty = HirType::Ptr(Some(Box::new(HirType::I32)));
     let deref = HirExpr::new(
@@ -1102,7 +1103,7 @@ fn assign_to_lvalue_error_is_internal_error() {
             HirNodeId::new(0),
             Span::dummy(),
             HirType::I32,
-            HirExprKind::Assign(axle_hir::HirAssignExpr {
+            HirExprKind::Assign(axle_hir::expr::HirAssignExpr {
                 target: HirLValue::Error,
                 value: Box::new(int(1)),
             }),
@@ -1168,7 +1169,7 @@ fn test_index_store_into_inline_array_invalidates_the_whole_slot_load() {
     let c = LocalId::new(1);
     let stmts = vec![
         HirStmt::new(
-            HirStmtKind::VariableDecl(axle_hir::HirVariableDecl {
+            HirStmtKind::VariableDecl(axle_hir::stmt::HirVariableDecl {
                 local: a,
                 name: "a".into(),
                 ty: arr_ty.clone(),
@@ -1187,7 +1188,7 @@ fn test_index_store_into_inline_array_invalidates_the_whole_slot_load() {
                 HirNodeId::new(0),
                 Span::dummy(),
                 HirType::I32,
-                HirExprKind::Assign(axle_hir::HirAssignExpr {
+                HirExprKind::Assign(axle_hir::expr::HirAssignExpr {
                     target: index_lvalue(local_ref(a, &arr_ty), 0),
                     value: Box::new(int(9)),
                 }),
@@ -1195,7 +1196,7 @@ fn test_index_store_into_inline_array_invalidates_the_whole_slot_load() {
             Span::dummy(),
         ),
         HirStmt::new(
-            HirStmtKind::VariableDecl(axle_hir::HirVariableDecl {
+            HirStmtKind::VariableDecl(axle_hir::stmt::HirVariableDecl {
                 local: c,
                 name: "c".into(),
                 ty: arr_ty.clone(),
@@ -1209,7 +1210,7 @@ fn test_index_store_into_inline_array_invalidates_the_whole_slot_load() {
                 HirNodeId::new(0),
                 Span::dummy(),
                 HirType::I32,
-                HirExprKind::Index(axle_hir::HirIndexExpr {
+                HirExprKind::Index(axle_hir::expr::HirIndexExpr {
                     receiver: Box::new(local_ref(c, &arr_ty)),
                     idx: Box::new(int(0)),
                     idx_signedness: IndexSignedness::default(),
@@ -1300,7 +1301,7 @@ fn test_index_store_into_inline_array_field_invalidates_the_struct_slot_load() {
     };
     let stmts = vec![
         HirStmt::new(
-            HirStmtKind::VariableDecl(axle_hir::HirVariableDecl {
+            HirStmtKind::VariableDecl(axle_hir::stmt::HirVariableDecl {
                 local: o,
                 name: "o".into(),
                 ty: user_ty.clone(),
@@ -1308,7 +1309,7 @@ fn test_index_store_into_inline_array_field_invalidates_the_struct_slot_load() {
                     HirNodeId::new(0),
                     Span::dummy(),
                     user_ty.clone(),
-                    HirExprKind::StructInit(axle_hir::HirStructInit {
+                    HirExprKind::StructInit(axle_hir::expr::HirStructInit {
                         ty: s,
                         fields: vec![HirFieldInit {
                             index: 0,
@@ -1332,7 +1333,7 @@ fn test_index_store_into_inline_array_field_invalidates_the_struct_slot_load() {
                 HirNodeId::new(0),
                 Span::dummy(),
                 HirType::I32,
-                HirExprKind::Assign(axle_hir::HirAssignExpr {
+                HirExprKind::Assign(axle_hir::expr::HirAssignExpr {
                     target: index_lvalue(mem_expr(), 0),
                     value: Box::new(int(9)),
                 }),
@@ -1340,7 +1341,7 @@ fn test_index_store_into_inline_array_field_invalidates_the_struct_slot_load() {
             Span::dummy(),
         ),
         HirStmt::new(
-            HirStmtKind::VariableDecl(axle_hir::HirVariableDecl {
+            HirStmtKind::VariableDecl(axle_hir::stmt::HirVariableDecl {
                 local: b,
                 name: "b".into(),
                 ty: arr_ty.clone(),
@@ -1354,7 +1355,7 @@ fn test_index_store_into_inline_array_field_invalidates_the_struct_slot_load() {
                 HirNodeId::new(0),
                 Span::dummy(),
                 HirType::I32,
-                HirExprKind::Index(axle_hir::HirIndexExpr {
+                HirExprKind::Index(axle_hir::expr::HirIndexExpr {
                     receiver: Box::new(local_ref(b, &arr_ty)),
                     idx: Box::new(int(0)),
                     idx_signedness: IndexSignedness::default(),
@@ -1429,7 +1430,7 @@ fn test_index_store_into_a_heap_object_field_invalidates_the_field_load() {
     };
     let stmts = vec![
         HirStmt::new(
-            HirStmtKind::VariableDecl(axle_hir::HirVariableDecl {
+            HirStmtKind::VariableDecl(axle_hir::stmt::HirVariableDecl {
                 local: h,
                 name: "h".into(),
                 ty: handle_ty.clone(),
@@ -1444,7 +1445,7 @@ fn test_index_store_into_a_heap_object_field_invalidates_the_field_load() {
             Span::dummy(),
         ),
         HirStmt::new(
-            HirStmtKind::VariableDecl(axle_hir::HirVariableDecl {
+            HirStmtKind::VariableDecl(axle_hir::stmt::HirVariableDecl {
                 local: before,
                 name: "before".into(),
                 ty: arr_ty.clone(),
@@ -1458,7 +1459,7 @@ fn test_index_store_into_a_heap_object_field_invalidates_the_field_load() {
                 HirNodeId::new(0),
                 Span::dummy(),
                 HirType::I32,
-                HirExprKind::Assign(axle_hir::HirAssignExpr {
+                HirExprKind::Assign(axle_hir::expr::HirAssignExpr {
                     target: index_lvalue(mem_expr(), 0),
                     value: Box::new(int(9)),
                 }),
@@ -1466,7 +1467,7 @@ fn test_index_store_into_a_heap_object_field_invalidates_the_field_load() {
             Span::dummy(),
         ),
         HirStmt::new(
-            HirStmtKind::VariableDecl(axle_hir::HirVariableDecl {
+            HirStmtKind::VariableDecl(axle_hir::stmt::HirVariableDecl {
                 local: after,
                 name: "after".into(),
                 ty: arr_ty.clone(),
@@ -1480,7 +1481,7 @@ fn test_index_store_into_a_heap_object_field_invalidates_the_field_load() {
                 HirNodeId::new(0),
                 Span::dummy(),
                 HirType::I32,
-                HirExprKind::Index(axle_hir::HirIndexExpr {
+                HirExprKind::Index(axle_hir::expr::HirIndexExpr {
                     receiver: Box::new(local_ref(after, &arr_ty)),
                     idx: Box::new(int(0)),
                     idx_signedness: IndexSignedness::default(),
@@ -1589,11 +1590,11 @@ fn probe_index_call(callee: axle_hir_core::ids::FunctionId) -> HirExpr {
         HirNodeId::new(0),
         Span::dummy(),
         HirType::I32,
-        HirExprKind::Call(axle_hir::HirCallExpr {
-            target: axle_hir::HirCallTarget::Function(callee),
+        HirExprKind::Call(axle_hir::expr::HirCallExpr {
+            target: axle_hir::expr::HirCallTarget::Function(callee),
             args: Vec::new(),
             callee_span: Span::dummy(),
-            effect: axle_hir::CallEffect::default(),
+            effect: axle_hir::expr::CallEffect::default(),
         }),
     )
 }
@@ -1611,7 +1612,7 @@ fn verified_ir(hir: &HirProgram) -> String {
 fn compound_on_i32_param_ir(op: CompoundOp) -> String {
     let body = vec![expr_stmt(
         HirType::I32,
-        HirExprKind::Compound(axle_hir::HirCompoundExpr {
+        HirExprKind::Compound(axle_hir::expr::HirCompoundExpr {
             exactness: Default::default(),
             op,
             target: HirLValue::Param(ParamId::new(0)),
@@ -1738,7 +1739,7 @@ fn test_compound_index_target_evaluates_its_index_call_once() {
     };
     let body = vec![expr_stmt(
         HirType::I32,
-        HirExprKind::Compound(axle_hir::HirCompoundExpr {
+        HirExprKind::Compound(axle_hir::expr::HirCompoundExpr {
             exactness: Default::default(),
             op: CompoundOp::Arith(ArithOp::Add),
             target,
@@ -1770,7 +1771,7 @@ fn test_post_inc_index_target_evaluates_its_index_call_once() {
     };
     let body = vec![expr_stmt(
         HirType::I32,
-        HirExprKind::IncDec(axle_hir::HirIncDecExpr {
+        HirExprKind::IncDec(axle_hir::expr::HirIncDecExpr {
             exactness: Default::default(),
             target,
             op: IncDecOp::PostInc,
@@ -1791,7 +1792,7 @@ fn test_post_inc_index_target_evaluates_its_index_call_once() {
 fn test_pre_dec_param_emits_sub_and_no_add() {
     let body = vec![expr_stmt(
         HirType::I32,
-        HirExprKind::IncDec(axle_hir::HirIncDecExpr {
+        HirExprKind::IncDec(axle_hir::expr::HirIncDecExpr {
             exactness: Default::default(),
             target: HirLValue::Param(ParamId::new(0)),
             op: IncDecOp::PreDec,
@@ -1837,7 +1838,7 @@ fn test_compound_div_on_unsigned_slot_emits_udiv_not_sdiv() {
     );
     let body = vec![expr_stmt(
         HirType::U32,
-        HirExprKind::Compound(axle_hir::HirCompoundExpr {
+        HirExprKind::Compound(axle_hir::expr::HirCompoundExpr {
             exactness: Default::default(),
             op: CompoundOp::Arith(ArithOp::Div),
             target: HirLValue::Param(ParamId::new(0)),
@@ -1864,7 +1865,7 @@ fn test_deref_store_writes_the_pointee_width() {
     );
     let body = vec![expr_stmt(
         HirType::I64,
-        HirExprKind::Assign(axle_hir::HirAssignExpr {
+        HirExprKind::Assign(axle_hir::expr::HirAssignExpr {
             target: HirLValue::Deref(Box::new(param_ref(&ptr_ty))),
             value: Box::new(value),
         }),
@@ -1916,7 +1917,7 @@ fn test_assign_to_by_value_param_stores_into_its_alloca() {
     let body = vec![
         expr_stmt(
             HirType::I32,
-            HirExprKind::Assign(axle_hir::HirAssignExpr {
+            HirExprKind::Assign(axle_hir::expr::HirAssignExpr {
                 target: HirLValue::Param(ParamId::new(0)),
                 value: Box::new(int(9)),
             }),

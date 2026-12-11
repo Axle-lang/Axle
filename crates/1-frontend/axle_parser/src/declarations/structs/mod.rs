@@ -19,7 +19,9 @@ mod trait_decl;
 mod trait_impl;
 mod type_alias;
 
-use axle_ast::{AxleType, DeclarationKind, Mutability, Span, Visibility};
+use axle_ast::declaration::{DeclarationKind, Mutability, Visibility};
+use axle_ast::types::AxleType;
+use axle_ast::Span;
 
 use axle_lexer::Token;
 

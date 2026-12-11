@@ -11,10 +11,12 @@ use axle_hir_core::ops::{ArithOp, CastKind, CmpOp, CompoundOp, IncDecOp};
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::{ArithOverflow, OverflowSafety};
 
-use axle_hir::{
-    HirArithBinary, HirAssignExpr, HirBlock, HirCastExpr, HirCmpBinary, HirCompoundExpr, HirExpr,
-    HirExprKind, HirForLoopStmt, HirIfStmt, HirIncDecExpr, HirLValue, HirStmt, HirStmtKind,
-    HirVariableDecl, HirWhileStmt,
+use axle_hir::expr::{
+    HirArithBinary, HirAssignExpr, HirCastExpr, HirCmpBinary, HirCompoundExpr, HirExpr,
+    HirExprKind, HirIncDecExpr, HirLValue,
+};
+use axle_hir::stmt::{
+    HirBlock, HirForLoopStmt, HirIfStmt, HirStmt, HirStmtKind, HirVariableDecl, HirWhileStmt,
 };
 
 use axle_sema_kernel::induction::{LevelId, Poly};

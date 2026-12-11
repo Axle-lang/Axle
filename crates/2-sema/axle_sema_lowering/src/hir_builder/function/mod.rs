@@ -31,10 +31,10 @@ pub(crate) use trait_methods::{
 use axle_ast::declaration::{
     Annotation, ConstructorDecl, FunctionDecl as AstFunctionDecl, HasGenericParams, Parameter,
 };
+use axle_ast::declaration::{ExternLink, OwnershipKind};
 use axle_ast::statement::Block as AstBlock;
-use axle_ast::{ExternLink, OwnershipKind};
 use axle_diagnostics::Span;
-use axle_hir::HirFunction;
+use axle_hir::program::HirFunction;
 use axle_hir_core::ids::TypeId;
 use axle_hir_core::naming;
 use axle_hir_core::ty::HirType;
@@ -307,11 +307,11 @@ pub(crate) fn convert_destructor(
 
 #[cfg(test)]
 mod tests {
+    use axle_ast::declaration::OwnershipKind;
     use axle_ast::declaration::{Mutability, Parameter, VariableDecl};
     use axle_ast::expression::{Expression, ExpressionKind};
     use axle_ast::statement::{Block, Statement, StatementKind};
     use axle_ast::types::AxleType;
-    use axle_ast::OwnershipKind;
     use axle_common::NodeId;
     use axle_hir_core::ty::HirType;
 
@@ -442,7 +442,7 @@ mod tests {
     }
 
     use axle_ast::declaration::{Annotation, AnnotationArg, ConstructorDecl};
-    use axle_ast::{LINK, LINK_SYMBOL};
+    use axle_ast::declaration::{LINK, LINK_SYMBOL};
     use axle_hir_core::ids::TypeId;
     use axle_hir_core::verdict::HirFunctionKind;
 

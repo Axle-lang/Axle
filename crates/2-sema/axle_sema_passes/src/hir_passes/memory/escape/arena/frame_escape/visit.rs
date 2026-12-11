@@ -6,10 +6,9 @@
 
 use std::mem;
 
+use axle_hir::expr::{HirArraySegment, HirCallExpr, HirExpr, HirExprKind, HirSpawn};
+use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
-use axle_hir::{
-    HirArraySegment, HirBlock, HirCallExpr, HirExpr, HirExprKind, HirSpawn, HirStmt, HirStmtKind,
-};
 use axle_hir_core::ty::HirType;
 
 use super::route::EscapeRoute;

@@ -15,7 +15,7 @@
 use std::collections::HashMap;
 
 use axle_common::abi::crate_symbol;
-use axle_hir::HirProgram;
+use axle_hir::program::HirProgram;
 use axle_hir_core::ids::CrateId;
 
 /// The crates of a workspace build, as symbol mangling needs to know them.
@@ -46,7 +46,7 @@ impl CrateSymbols {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::HirFunction;
+    use axle_hir::program::HirFunction;
 
     use super::*;
 

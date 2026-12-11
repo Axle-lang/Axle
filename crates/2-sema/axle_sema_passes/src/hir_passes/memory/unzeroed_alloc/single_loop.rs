@@ -6,7 +6,8 @@
 
 use std::collections::HashSet;
 
-use axle_hir::{HirExpr, HirExprKind, HirForPattern, HirStmt, HirStmtKind};
+use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::stmt::{HirForPattern, HirStmt, HirStmtKind};
 use axle_hir_core::ids::LocalId;
 
 use axle_sema_facts::loops::counted;

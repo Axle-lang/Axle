@@ -14,7 +14,7 @@ use std::collections::HashSet;
 use std::mem;
 
 use axle_common::abi::stdlib_symbol;
-use axle_hir::{HirFunction, HirTypeDef};
+use axle_hir::program::{HirFunction, HirTypeDef};
 use axle_hir_core::ids::TypeId;
 use axle_hir_core::ty::HirType;
 
@@ -129,10 +129,10 @@ pub(super) fn clone_method_for_instance(
             instance_id,
         ))
     };
-    let new_params: Vec<axle_hir::HirParameter> = template_fn
+    let new_params: Vec<axle_hir::program::HirParameter> = template_fn
         .params
         .iter()
-        .map(|p| axle_hir::HirParameter {
+        .map(|p| axle_hir::program::HirParameter {
             ty: map_ty(&p.ty),
             ..p.clone()
         })
@@ -227,7 +227,7 @@ fn substitute_body_types(
         .program
         .types
         .iter()
-        .filter(|(_, def)| matches!(def, axle_hir::HirTypeDef::Trait { .. }))
+        .filter(|(_, def)| matches!(def, axle_hir::program::HirTypeDef::Trait { .. }))
         .map(|(id, _)| *id)
         .collect();
     // The element-ownership rewrites answer for a concrete element; an
@@ -235,7 +235,7 @@ fn substitute_body_types(
     let rewrites_elements = new_fn.carried_body && !abstract_args;
     let failures = ctx.with_node_ids(|ids| {
         // Fresh node-id range first; the doc above says why uniqueness matters.
-        axle_hir::refresh_block_ids(&mut new_fn.body, ids);
+        axle_hir::build::refresh_block_ids(&mut new_fn.body, ids);
         let mut subst = BodySubstituter {
             args: resolved_args,
             template_id,

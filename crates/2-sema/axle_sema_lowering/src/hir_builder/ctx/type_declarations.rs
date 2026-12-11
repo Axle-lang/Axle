@@ -17,7 +17,7 @@
 use std::collections::HashSet;
 
 use axle_diagnostics::Span;
-use axle_hir::DeclaredKind;
+use axle_hir::program::DeclaredKind;
 use axle_hir_core::ids::TypeId;
 
 use super::LowerCtx;

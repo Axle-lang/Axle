@@ -14,12 +14,12 @@
 //! the program's with those registered on top, so a stdlib module is refused
 //! everything a program is.
 //!
-//! [`Annotation`]: axle_ast::Annotation
+//! [`Annotation`]: axle_ast::declaration::Annotation
 
 use std::sync::OnceLock;
 
-use axle_ast::{DERIVE, LINK_FIELDS};
-use axle_hir::AnnotationValue;
+use axle_ast::declaration::{DERIVE, LINK_FIELDS};
+use axle_hir::program::AnnotationValue;
 use axle_hir_core::ty::RecordPacking;
 use axle_hir_core::verdict::{FpMode, Heat, InlineRequest, Wait};
 
@@ -27,7 +27,7 @@ use axle_sema_kernel::annotation::{Registry, Repeat, Spec, ValueShape};
 
 use super::site::Site;
 
-pub(crate) use axle_ast::{FLOAT, HEAT, INLINE, LAYOUT, LINK, TARGET, UPSERT, WAIT};
+pub(crate) use axle_ast::declaration::{FLOAT, HEAT, INLINE, LAYOUT, LINK, TARGET, UPSERT, WAIT};
 
 /// `@float`, `@heat` and `@inline`: a function with a body, and any method, a native one
 /// included.

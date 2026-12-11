@@ -44,7 +44,7 @@
 //! and the general expression lowering refuses it (E0745) — a label is never
 //! silently ignored.
 
-use axle_ast::{Expression as AstExpression, ExpressionKind};
+use axle_ast::expression::{Expression as AstExpression, ExpressionKind};
 use axle_diagnostics::Span;
 
 use crate::error::SemanticError;

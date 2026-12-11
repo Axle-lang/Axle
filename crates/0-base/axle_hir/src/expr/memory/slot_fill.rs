@@ -122,7 +122,7 @@ mod tests {
 
     #[test]
     fn test_slot_fill_reads_through_a_value_block() {
-        use crate::HirBlock;
+        use crate::stmt::HirBlock;
         let block = HirBlock {
             result: Some(Box::new(expr(HirExprKind::NullLiteral))),
             ..Default::default()

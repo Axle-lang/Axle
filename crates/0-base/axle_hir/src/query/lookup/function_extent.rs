@@ -11,7 +11,7 @@
 use axle_diagnostics::SourceId;
 use axle_hir_core::naming;
 
-use crate::{HirFunction, HirProgram};
+use crate::program::{HirFunction, HirProgram};
 
 /// A function's declaration-plus-body byte range, `start..=end`: the end is
 /// inclusive so a cursor right after the closing brace is still in the function.
@@ -90,7 +90,7 @@ mod tests {
     use axle_diagnostics::Span;
 
     use super::*;
-    use crate::HirBlock;
+    use crate::stmt::HirBlock;
 
     const SOURCE: SourceId = SourceId(1);
     const OTHER_SOURCE: SourceId = SourceId(2);

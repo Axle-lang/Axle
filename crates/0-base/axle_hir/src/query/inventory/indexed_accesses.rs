@@ -188,7 +188,9 @@ mod tests {
     use axle_hir_core::ty::HirType;
 
     use super::*;
-    use crate::{HirAssignExpr, HirBlock, HirFunction, HirLoopMeta, HirStmtKind, HirWhileStmt};
+    use crate::expr::HirAssignExpr;
+    use crate::program::HirFunction;
+    use crate::stmt::{HirBlock, HirLoopMeta, HirStmtKind, HirWhileStmt};
 
     const ARRAY: u32 = 0;
     const AT: u32 = 1;

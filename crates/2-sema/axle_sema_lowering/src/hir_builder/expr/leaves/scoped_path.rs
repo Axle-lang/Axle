@@ -5,10 +5,11 @@
 //! Only bare-identifier namespaces are resolvable — richer paths
 //! emit a diagnostic.
 
-use axle_ast::{Expression as AstExpression, ExpressionKind};
+use axle_ast::expression::{Expression as AstExpression, ExpressionKind};
 use axle_common::target::{axis, Arch, Platform};
 use axle_diagnostics::Span;
-use axle_hir::{HirExpr, HirExprKind, HirTypeDef};
+use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::program::HirTypeDef;
 use axle_hir_core::ids::TypeId;
 use axle_hir_core::naming;
 use axle_hir_core::ty::HirType;
@@ -266,7 +267,7 @@ fn render_scoped_path(expr: &AstExpression) -> Option<String> {
 /// namespace) or `name` is a real variant.
 ///
 /// The variant list is a *contents* question, so it is asked of
-/// [`axle_hir::HirProgram::resolved_def`]: a declaration lowered before the
+/// [`axle_hir::program::HirProgram::resolved_def`]: a declaration lowered before the
 /// enum it names — `Button::Right` in a method body above `enum Button` —
 /// still holds pass 1's reservation, whose variant list is empty. Reading it
 /// directly would report every variant of a forward-declared enum missing.
@@ -310,7 +311,8 @@ fn payload_enum_variant(
 
 #[cfg(test)]
 mod tests {
-    use axle_ast::{Expression, ExpressionKind, NodeId};
+    use axle_ast::expression::{Expression, ExpressionKind};
+    use axle_ast::NodeId;
 
     use super::*;
 
@@ -359,7 +361,7 @@ mod tests {
     /// Register a payload-free `enum Color { Red, Green }` in the type
     /// table and the naming map; return its `TypeId`.
     fn declare_color_enum(ctx: &mut LowerCtx) -> axle_hir_core::ids::TypeId {
-        use axle_hir::{HirEnumVariant, HirTypeDef};
+        use axle_hir::program::{HirEnumVariant, HirTypeDef};
         let variant = |name: &str, disc: i64| HirEnumVariant {
             name: name.into(),
             fields: vec![],
@@ -420,7 +422,7 @@ mod tests {
     /// presence of a payload variant forces even the nullary `Dot` to
     /// lower via `EnumCtor` (its value is the `{ tag, storage }` union).
     fn declare_shape_enum(ctx: &mut LowerCtx) -> axle_hir_core::ids::TypeId {
-        use axle_hir::{HirEnumVariant, HirTypeDef};
+        use axle_hir::program::{HirEnumVariant, HirTypeDef};
         let id = ctx.program.push_type(HirTypeDef::Enum {
             name: "Shape".into(),
             backing: HirType::I32,

@@ -10,7 +10,7 @@
 //! `pre_passes::declared_bindings` hands the stdlib build — so the export and the
 //! stamp cannot read one declaration two ways.
 
-use axle_ast::Annotation;
+use axle_ast::declaration::Annotation;
 use axle_hir_core::verdict::{FpMode, Heat, InlineRequest, UpsertRole};
 
 use super::upsert_role;

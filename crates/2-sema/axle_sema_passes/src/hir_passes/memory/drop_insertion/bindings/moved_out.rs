@@ -19,8 +19,9 @@
 
 use std::collections::{HashMap, HashSet};
 
+use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::stmt::HirBlock;
 use axle_hir::visitor::HirVisit;
-use axle_hir::{HirBlock, HirExpr, HirExprKind};
 use axle_hir_core::ids::{LocalId, TypeId};
 
 use super::call_moves::CallMoves;
@@ -267,7 +268,7 @@ impl MovedOutCollector<'_> {
 
 #[cfg(test)]
 mod support {
-    use axle_hir::{HirFunction, HirProgram};
+    use axle_hir::program::{HirFunction, HirProgram};
 
     use super::*;
     use crate::hir_passes::memory::drop_insertion::test_support::with_program_tables;
@@ -287,8 +288,8 @@ mod support {
 
 #[cfg(test)]
 mod ctor_arg_tests {
+    use axle_hir::stmt::{HirStmt, HirStmtKind};
     use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt};
-    use axle_hir::{HirStmt, HirStmtKind};
 
     use super::support::moved_out_of;
     use super::*;

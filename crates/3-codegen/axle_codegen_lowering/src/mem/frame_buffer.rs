@@ -2,7 +2,7 @@
 //!
 //! Sema stamps [`axle_hir_core::verdict::HirAllocStrategy::StackAlloca`] on a constant-count
 //! buffer of plain scalars that only its own frame can reach (see
-//! `axle_hir::HirNewArray::lives_in_frame`), and this module transcribes it:
+//! `axle_hir::expr::HirNewArray::lives_in_frame`), and this module transcribes it:
 //! one entry-block slot holding the `[ capacity | length ]` header and the data,
 //! laid out exactly as the heap path lays out a `malloc` block, so any reader of
 //! the user pointer sees the same coordinates whichever tier produced it. Sema

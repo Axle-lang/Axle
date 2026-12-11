@@ -3,10 +3,9 @@
 
 use axle_common::OwnershipKind;
 use axle_diagnostics::Span;
-use axle_hir::{
-    HirBlock, HirCallExpr, HirCallTarget, HirCmpBinary, HirExpr, HirExprKind, HirFunction,
-    HirParameter, HirProgram, HirStmt, HirStmtKind,
-};
+use axle_hir::expr::{HirCallExpr, HirCallTarget, HirCmpBinary, HirExpr, HirExprKind};
+use axle_hir::program::{HirFunction, HirParameter, HirProgram};
+use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, ParamId};
 use axle_hir_core::ops::CmpOp;
 use axle_hir_core::ty::HirType;
@@ -232,7 +231,7 @@ fn test_assume_utility_native_callee_keeps_the_argument() {
 fn test_assume_utility_range_bound_param_keeps_the_argument() {
     let range = expr(
         40,
-        HirExprKind::RangeBinary(axle_hir::HirRangeBinary {
+        HirExprKind::RangeBinary(axle_hir::expr::HirRangeBinary {
             inclusive: false,
             lo: Box::new(expr(41, HirExprKind::IntLiteral(0))),
             hi: Box::new(param_read(42, 0)),

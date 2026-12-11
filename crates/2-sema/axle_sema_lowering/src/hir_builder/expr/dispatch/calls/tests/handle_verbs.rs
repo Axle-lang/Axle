@@ -92,7 +92,7 @@ fn weak_upgrade_returns_nullable_shared() {
 /// reached for the wrong verb is redirected rather than left guessing.
 #[test]
 fn concurrency_join_on_future_is_the_wrong_verb() {
-    use axle_hir::HirExpr;
+    use axle_hir::expr::HirExpr;
     use axle_hir_core::ids::HirNodeId;
     use axle_hir_core::ty::HirType;
 
@@ -118,7 +118,7 @@ fn concurrency_join_on_future_is_the_wrong_verb() {
 /// raises nothing.
 #[test]
 fn concurrency_is_alive_on_future_is_a_peek() {
-    use axle_hir::HirExpr;
+    use axle_hir::expr::HirExpr;
     use axle_hir_core::ids::HirNodeId;
     use axle_hir_core::ty::HirType;
 

@@ -170,7 +170,7 @@ impl HirFunction {
     /// ([`Reach::Unreached`]) lost its body when it was stamped.
     ///
     /// A pass whose own question *is* about one of the three — the frame
-    /// layout, the carried template — reads [`crate::HirProgram::functions`]
+    /// layout, the carried template — reads [`crate::program::HirProgram::functions`]
     /// directly.
     pub fn is_rewritable_body(&self) -> bool {
         !self.is_native && !self.is_async && !self.carried_body && self.reach == Reach::Reached
@@ -257,7 +257,7 @@ impl HirFunction {
     /// A projection of the mask, not a second carrier, so it cannot disagree
     /// with what `call_effects` and `failure_record` read. An unanalysed
     /// function answers `false`, the direction that drops a poll; see
-    /// [`crate::HirProgram::may_throw_for`] for why that window stays closed.
+    /// [`crate::program::HirProgram::may_throw_for`] for why that window stays closed.
     pub fn may_throw(&self) -> bool {
         !self.escapes.is_empty()
     }

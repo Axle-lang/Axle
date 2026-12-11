@@ -61,7 +61,7 @@
 //! the main range, the tail range, the aligned trip count and both loops, so
 //! every such reuse would carry one `HirNodeId` on several nodes: the finished
 //! statement is re-stamped once, at its single installation point
-//! (`axle_hir::refresh_stmt_ids`).
+//! (`axle_hir::build::refresh_stmt_ids`).
 //!
 //! `counts` is `BufferCounts::trusted` over the *pre-rewrite* body — the raw field
 //! keeps a re-bound local's first count, so it cannot stand in for it here.
@@ -90,11 +90,10 @@ use axle_hir_core::vector::{VectorElem, VectorShape};
 
 use axle_sema_decisions::Blocker;
 
+use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
+use axle_hir::program::{HirLocal, HirProgram, NodeIdAllocator};
+use axle_hir::stmt::{HirBlock, HirForOfStmt, HirForPattern, HirStmt, HirStmtKind};
 use axle_hir::visitor::HirVisitMut;
-use axle_hir::{
-    HirBlock, HirExpr, HirExprKind, HirForOfStmt, HirForPattern, HirLValue, HirLocal, HirProgram,
-    HirStmt, HirStmtKind, NodeIdAllocator,
-};
 
 use axle_sema_facts::int::bounded_slots::BoundedSlots;
 use axle_sema_facts::place::counts::BufferCounts;

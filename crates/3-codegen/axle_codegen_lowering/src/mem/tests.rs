@@ -6,10 +6,9 @@
 use axle_common::abi::symbol;
 use axle_common::{DataInit, Mutability, OwnershipKind};
 use axle_diagnostics::Span;
-use axle_hir::{
-    HirBlock, HirExpr, HirExprKind, HirField, HirFieldInit, HirFunction, HirIndexExpr,
-    HirParameter, HirProgram, HirStmt, HirStmtKind, HirTypeDef,
-};
+use axle_hir::expr::{HirExpr, HirExprKind, HirFieldInit, HirIndexExpr};
+use axle_hir::program::{HirField, HirFunction, HirParameter, HirProgram, HirTypeDef};
+use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir_core::ids::{HirNodeId, ParamId};
 use axle_hir_core::naming::Visibility;
 use axle_hir_core::ops::ArithOp;
@@ -66,7 +65,7 @@ fn struct_init_and_field_access_compile() {
         HirNodeId::new(0),
         Span::dummy(),
         HirType::User(point_id),
-        HirExprKind::StructInit(axle_hir::HirStructInit {
+        HirExprKind::StructInit(axle_hir::expr::HirStructInit {
             ty: point_id,
             fields: vec![
                 HirFieldInit {
@@ -87,7 +86,7 @@ fn struct_init_and_field_access_compile() {
         HirNodeId::new(0),
         Span::dummy(),
         HirType::I32,
-        HirExprKind::Field(axle_hir::HirFieldExpr {
+        HirExprKind::Field(axle_hir::expr::HirFieldExpr {
             receiver: Box::new(init),
             index: 0,
             origin: point_id,
@@ -121,7 +120,7 @@ fn struct_init_and_field_access_compile() {
 /// after zero-init.
 #[test]
 fn heap_alloc_invokes_registered_constructor() {
-    use axle_hir::HirParameter;
+    use axle_hir::program::HirParameter;
     use axle_hir_core::naming;
 
     let mut hir = HirProgram::new();
@@ -192,7 +191,7 @@ fn heap_alloc_invokes_registered_constructor() {
         HirNodeId::new(0),
         Span::dummy(),
         HirType::HeapOwned(Box::new(HirType::User(box_id))),
-        HirExprKind::HeapAlloc(axle_hir::HirAllocation {
+        HirExprKind::HeapAlloc(axle_hir::expr::HirAllocation {
             ctor: Default::default(),
             ctor_fid: None,
             ty: box_id,
@@ -233,7 +232,7 @@ fn new_array_lowers_to_heap_not_stack() {
         HirNodeId::new(0),
         Span::dummy(),
         HirType::HeapOwned(Box::new(HirType::I32)),
-        HirExprKind::NewArray(axle_hir::HirNewArray {
+        HirExprKind::NewArray(axle_hir::expr::HirNewArray {
             elem: HirType::I32,
             count: Box::new(int(16)),
             strategy: HirAllocStrategy::LibcMalloc,
@@ -287,7 +286,7 @@ fn frame_buffer_program(strategy: HirAllocStrategy, data_init: DataInit) -> HirP
         HirNodeId::new(0),
         Span::dummy(),
         HirType::HeapOwned(Box::new(HirType::I32)),
-        HirExprKind::NewArray(axle_hir::HirNewArray {
+        HirExprKind::NewArray(axle_hir::expr::HirNewArray {
             elem: HirType::I32,
             count: Box::new(int(16)),
             strategy,
@@ -378,7 +377,7 @@ fn new_array_writes_capacity_length_header() {
         HirNodeId::new(0),
         Span::dummy(),
         HirType::HeapOwned(Box::new(HirType::I32)),
-        HirExprKind::NewArray(axle_hir::HirNewArray {
+        HirExprKind::NewArray(axle_hir::expr::HirNewArray {
             elem: HirType::I32,
             count: Box::new(int(16)),
             strategy: HirAllocStrategy::LibcMalloc,
@@ -435,7 +434,7 @@ fn new_array_writes_capacity_length_header() {
 /// allocation while the header records the full count.
 #[test]
 fn new_array_dynamic_count_emits_overflow_guard() {
-    use axle_hir::HirParameter;
+    use axle_hir::program::HirParameter;
     use axle_hir_core::ids::ParamId;
     let count = HirExpr::new(
         HirNodeId::new(0),
@@ -447,7 +446,7 @@ fn new_array_dynamic_count_emits_overflow_guard() {
         HirNodeId::new(0),
         Span::dummy(),
         HirType::HeapOwned(Box::new(HirType::I32)),
-        HirExprKind::NewArray(axle_hir::HirNewArray {
+        HirExprKind::NewArray(axle_hir::expr::HirNewArray {
             elem: HirType::I32,
             count: Box::new(count),
             strategy: HirAllocStrategy::LibcMalloc,
@@ -510,7 +509,7 @@ fn new_array_huge_strategy_uses_huge_allocator() {
         HirNodeId::new(0),
         Span::dummy(),
         HirType::HeapOwned(Box::new(HirType::I64)),
-        HirExprKind::NewArray(axle_hir::HirNewArray {
+        HirExprKind::NewArray(axle_hir::expr::HirNewArray {
             elem: HirType::I64,
             count: Box::new(int(300_000)),
             strategy: HirAllocStrategy::HugeAlloc,
@@ -562,7 +561,7 @@ fn new_array_libc_strategy_uses_libc_malloc() {
         HirNodeId::new(0),
         Span::dummy(),
         HirType::HeapOwned(Box::new(HirType::I32)),
-        HirExprKind::NewArray(axle_hir::HirNewArray {
+        HirExprKind::NewArray(axle_hir::expr::HirNewArray {
             elem: HirType::I32,
             count: Box::new(int(8)),
             strategy: HirAllocStrategy::LibcMalloc,
@@ -610,7 +609,7 @@ fn new_array_libc_strategy_uses_libc_malloc() {
 /// as source, not on a scalar.
 #[test]
 fn index_array_uses_two_index_gep() {
-    use axle_hir::HirIndexExpr;
+    use axle_hir::expr::HirIndexExpr;
     use axle_hir_core::stamp::Stamped;
     use axle_hir_core::ty::ArraySize;
     let arr_ty = HirType::Array {
@@ -668,7 +667,8 @@ fn index_array_uses_two_index_gep() {
 /// isolates it from sema's elision.
 #[cfg(test)]
 fn static_index_ir(check: axle_hir_core::verdict::BoundsCheckPolicy) -> String {
-    use axle_hir::{HirIndexExpr, HirParameter};
+    use axle_hir::expr::HirIndexExpr;
+    use axle_hir::program::HirParameter;
     use axle_hir_core::ids::ParamId;
     use axle_hir_core::ty::ArraySize;
     let arr_ty = HirType::Array {
@@ -761,7 +761,7 @@ fn elided_static_index_has_no_bounds_guard() {
 /// `heap.ptr.load`: the per-block cache collapses the second reload.
 #[test]
 fn heap_ptr_load_is_cached_within_block() {
-    use axle_hir::HirIndexExpr;
+    use axle_hir::expr::HirIndexExpr;
     use axle_hir_core::ids::LocalId;
     use axle_hir_core::stamp::Stamped;
 
@@ -774,7 +774,7 @@ fn heap_ptr_load_is_cached_within_block() {
         HirNodeId::new(0),
         Span::dummy(),
         arr_ty.clone(),
-        HirExprKind::NewArray(axle_hir::HirNewArray {
+        HirExprKind::NewArray(axle_hir::expr::HirNewArray {
             elem: HirType::I32,
             count: Box::new(int(2)),
             strategy: HirAllocStrategy::LibcMalloc,
@@ -813,7 +813,7 @@ fn heap_ptr_load_is_cached_within_block() {
         HirNodeId::new(0),
         Span::dummy(),
         HirType::I32,
-        HirExprKind::ArithBinary(axle_hir::HirArithBinary {
+        HirExprKind::ArithBinary(axle_hir::expr::HirArithBinary {
             div: Default::default(),
             signedness: ScalarSignedness::default(),
             op: ArithOp::Add,
@@ -825,7 +825,7 @@ fn heap_ptr_load_is_cached_within_block() {
     );
     let stmts = vec![
         HirStmt::new(
-            HirStmtKind::VariableDecl(axle_hir::HirVariableDecl {
+            HirStmtKind::VariableDecl(axle_hir::stmt::HirVariableDecl {
                 local: arr_local,
                 name: "arr".into(),
                 ty: arr_ty.clone(),
@@ -983,7 +983,8 @@ fn test_gep_header_len_source_uses_flat_gep_despite_static_buf_count() {
 /// source under test and `static_buf_count: Some(8)` throughout, so the two cases
 /// differ in the stamped field alone.
 fn const_count_buffer_ir(len_source: axle_hir_core::verdict::HirLenSource) -> String {
-    use axle_hir::{HirIndexExpr, HirLocal};
+    use axle_hir::expr::HirIndexExpr;
+    use axle_hir::program::HirLocal;
     use axle_hir_core::ids::LocalId;
     use axle_hir_core::stamp::Stamped;
     let arr_ty = HirType::HeapOwned(Box::new(HirType::I32));
@@ -992,7 +993,7 @@ fn const_count_buffer_ir(len_source: axle_hir_core::verdict::HirLenSource) -> St
         HirNodeId::new(0),
         Span::dummy(),
         arr_ty.clone(),
-        HirExprKind::NewArray(axle_hir::HirNewArray {
+        HirExprKind::NewArray(axle_hir::expr::HirNewArray {
             elem: HirType::I32,
             count: Box::new(int(8)),
             strategy: HirAllocStrategy::LibcMalloc,
@@ -1025,7 +1026,7 @@ fn const_count_buffer_ir(len_source: axle_hir_core::verdict::HirLenSource) -> St
     );
     let stmts = vec![
         HirStmt::new(
-            HirStmtKind::VariableDecl(axle_hir::HirVariableDecl {
+            HirStmtKind::VariableDecl(axle_hir::stmt::HirVariableDecl {
                 local: arr_local,
                 name: "arr".into(),
                 ty: arr_ty.clone(),
@@ -1134,7 +1135,8 @@ fn known_nonneg_index_widens_with_zext() {
 /// `mem/reclaim_slot` lowering directly with the disposition sema would stamp.
 #[cfg(test)]
 fn reclaim_slot_ir(cleanup: axle_hir_core::verdict::ArrayElementCleanup) -> String {
-    use axle_hir::{HirIndexExpr, HirVariableDecl};
+    use axle_hir::expr::HirIndexExpr;
+    use axle_hir::stmt::HirVariableDecl;
     use axle_hir_core::ids::LocalId;
     use axle_hir_core::stamp::Stamped;
     let arr_ty = HirType::HeapOwned(Box::new(HirType::String));
@@ -1143,7 +1145,7 @@ fn reclaim_slot_ir(cleanup: axle_hir_core::verdict::ArrayElementCleanup) -> Stri
         HirNodeId::new(0),
         Span::dummy(),
         arr_ty.clone(),
-        HirExprKind::NewArray(axle_hir::HirNewArray {
+        HirExprKind::NewArray(axle_hir::expr::HirNewArray {
             elem: HirType::String,
             count: Box::new(int(2)),
             strategy: HirAllocStrategy::LibcMalloc,
@@ -1307,7 +1309,7 @@ fn compile_field_access_ir(field_count: usize, index: u32) -> String {
         HirNodeId::new(0),
         Span::dummy(),
         HirType::User(point_id),
-        HirExprKind::StructInit(axle_hir::HirStructInit {
+        HirExprKind::StructInit(axle_hir::expr::HirStructInit {
             ty: point_id,
             fields: inits,
             name_span: Span::dummy(),
@@ -1317,7 +1319,7 @@ fn compile_field_access_ir(field_count: usize, index: u32) -> String {
         HirNodeId::new(0),
         Span::dummy(),
         HirType::I32,
-        HirExprKind::Field(axle_hir::HirFieldExpr {
+        HirExprKind::Field(axle_hir::expr::HirFieldExpr {
             receiver: Box::new(init),
             index,
             origin: point_id,
@@ -1355,7 +1357,7 @@ fn compile_field_access_ir(field_count: usize, index: u32) -> String {
 /// the branch, so dereferencing a null receiver is unreachable.
 #[test]
 fn safe_field_reads_the_field_only_under_the_null_guard() {
-    use axle_hir::HirParameter;
+    use axle_hir::program::HirParameter;
     use axle_hir_core::ids::ParamId;
     use axle_hir_core::verdict::LoadAbiAttrs;
 
@@ -1388,7 +1390,7 @@ fn safe_field_reads_the_field_only_under_the_null_guard() {
         HirNodeId::new(0),
         Span::dummy(),
         HirType::Nullable(Box::new(ptr_i32.clone())),
-        HirExprKind::SafeField(axle_hir::HirFieldExpr {
+        HirExprKind::SafeField(axle_hir::expr::HirFieldExpr {
             receiver: Box::new(recv),
             index: 0,
             origin: node_id,
@@ -1485,7 +1487,7 @@ fn safe_field_on_a_value_field_builds_the_tagged_pair() {
         HirNodeId::new(0),
         Span::dummy(),
         HirType::Nullable(Box::new(HirType::I32)),
-        HirExprKind::SafeField(axle_hir::HirFieldExpr {
+        HirExprKind::SafeField(axle_hir::expr::HirFieldExpr {
             receiver: Box::new(recv),
             index: 0,
             origin: node_id,
@@ -1598,7 +1600,7 @@ fn test_index_checked_static_guard_precedes_the_inbounds_gep() {
 /// Compiles `fn f(n : i32[]) : i64 { return n.length; }` with the stamped length
 /// source of the `ArrayLen` node under test.
 fn array_len_ir(len_source: HirLenSource) -> String {
-    use axle_hir::HirArrayLen;
+    use axle_hir::expr::HirArrayLen;
     let arr_ty = HirType::Array {
         elem: Box::new(HirType::I32),
         size: ArraySize::Dynamic,
@@ -1691,7 +1693,7 @@ fn test_array_len_header_load_carries_nonnegative_range() {
 /// arm of `receiver_base_ptr`.
 #[test]
 fn index_non_indexable_receiver_is_internal_error() {
-    use axle_hir::HirIndexExpr;
+    use axle_hir::expr::HirIndexExpr;
     use axle_hir_core::stamp::Stamped;
     let ix = HirExpr::new(
         HirNodeId::new(0),
@@ -1754,8 +1756,8 @@ mod struct_init_field_slot {
     /// An `i32` parameter, the initialiser shape the front end produces for the
     /// narrower side; sema gives a literal the slot's type outright
     /// (`coerce::into_slot`), so a literal would never reach the coercion.
-    fn i32_param() -> axle_hir::HirParameter {
-        axle_hir::HirParameter {
+    fn i32_param() -> axle_hir::program::HirParameter {
+        axle_hir::program::HirParameter {
             id: ParamId::new(0),
             name: "n".into(),
             ty: HirType::I32,
@@ -1788,7 +1790,7 @@ mod struct_init_field_slot {
             HirNodeId::new(0),
             Span::dummy(),
             HirType::I64,
-            HirExprKind::Cast(axle_hir::HirCastExpr {
+            HirExprKind::Cast(axle_hir::expr::HirCastExpr {
                 signedness: Default::default(),
                 expr: Box::new(init),
                 to: HirType::I64,
@@ -1809,7 +1811,7 @@ mod struct_init_field_slot {
             HirNodeId::new(0),
             Span::dummy(),
             HirType::User(ty),
-            HirExprKind::StructInit(axle_hir::HirStructInit {
+            HirExprKind::StructInit(axle_hir::expr::HirStructInit {
                 ty,
                 fields: vec![HirFieldInit {
                     index: 0,
@@ -1901,13 +1903,13 @@ mod struct_init_field_slot {
             name: "Kind".into(),
             backing: HirType::I32,
             variants: vec![
-                axle_hir::HirEnumVariant {
+                axle_hir::program::HirEnumVariant {
                     name: "None".into(),
                     fields: vec![],
                     discriminant: 0,
                     span: Span::dummy(),
                 },
-                axle_hir::HirEnumVariant {
+                axle_hir::program::HirEnumVariant {
                     name: "Quit".into(),
                     fields: vec![],
                     discriminant: 1,
@@ -1950,7 +1952,9 @@ mod struct_init_field_slot {
 /// garbage.
 #[test]
 fn test_store_of_a_buffer_into_an_inline_array_slot_is_refused() {
-    use axle_hir::{HirAssignExpr, HirLValue, HirLocal, HirNewArray, HirVariableDecl};
+    use axle_hir::expr::{HirAssignExpr, HirLValue, HirNewArray};
+    use axle_hir::program::HirLocal;
+    use axle_hir::stmt::HirVariableDecl;
     use axle_hir_core::ids::LocalId;
 
     use crate::error::{msg, CodegenError};

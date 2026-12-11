@@ -5,9 +5,11 @@
 //! under `flow/` because the same walk already visits every control-flow
 //! construct that owns a condition.
 
+use axle_hir::expr::HirExpr;
 use axle_hir::pretty::pretty_type;
+use axle_hir::program::{HirFunction, HirTypeDef};
+use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_stmt, HirVisit};
-use axle_hir::{HirExpr, HirFunction, HirStmt, HirStmtKind, HirTypeDef};
 use axle_hir_core::ids::TypeId;
 use axle_hir_core::ty::HirType;
 
@@ -127,9 +129,9 @@ fn require_bool(
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{
-        HirBlock, HirDoWhileStmt, HirElse, HirExprKind, HirForLoopStmt, HirIfStmt, HirStmt,
-        HirWhileStmt,
+    use axle_hir::expr::HirExprKind;
+    use axle_hir::stmt::{
+        HirBlock, HirDoWhileStmt, HirElse, HirForLoopStmt, HirIfStmt, HirStmt, HirWhileStmt,
     };
     use axle_hir_core::ids::{FunctionId, HirNodeId};
     use axle_hir_core::verdict::HirFunctionKind;

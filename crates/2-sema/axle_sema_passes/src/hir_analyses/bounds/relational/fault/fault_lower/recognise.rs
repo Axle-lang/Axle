@@ -25,10 +25,10 @@
 
 use std::collections::HashMap;
 
+use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::program::{HirAccessor, HirFunction, HirProgram};
+use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
-use axle_hir::{
-    HirAccessor, HirBlock, HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt, HirStmtKind,
-};
 use axle_hir_core::ids::{FunctionId, ParamId, TypeId};
 use axle_hir_core::ops::{CmpOp, LogicOp};
 
@@ -272,7 +272,8 @@ fn param_pos(e: &HirExpr) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{HirBlock, HirFieldExpr, HirIfStmt, HirStmt};
+    use axle_hir::expr::HirFieldExpr;
+    use axle_hir::stmt::{HirBlock, HirIfStmt, HirStmt};
     use axle_hir_core::ids::{HirNodeId, LocalId, ParamId};
     use axle_hir_core::ty::HirType;
 

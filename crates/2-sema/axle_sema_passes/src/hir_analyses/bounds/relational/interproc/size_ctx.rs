@@ -14,7 +14,7 @@
 //!     `ContainerSize` forget at every call keeps that fail-closed.
 
 use axle_common::limits;
-use axle_hir::{HirCallExpr, HirCallTarget, HirExpr, HirExprKind};
+use axle_hir::expr::{HirCallExpr, HirCallTarget, HirExpr, HirExprKind};
 use axle_hir_core::ids::ParamId;
 use axle_hir_core::ops::{CmpOp, LogicOp, UnaryOp};
 
@@ -71,7 +71,7 @@ impl FieldSpelling {
 
 impl<'a> SizeCtx<'a> {
     pub(crate) fn build(
-        program: &axle_hir::HirProgram,
+        program: &axle_hir::program::HirProgram,
         effects: &'a SizeEffects,
         table: &'a MethodTable,
     ) -> Self {

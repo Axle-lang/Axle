@@ -51,9 +51,9 @@ pub(crate) use trait_source::record_trait_source;
 pub(in crate::hir_builder) use when_methods::lower_when_methods;
 
 use axle_ast::declaration::StructField;
-use axle_ast::AxleType;
+use axle_ast::types::AxleType;
 use axle_diagnostics::Span;
-use axle_hir::HirField;
+use axle_hir::program::HirField;
 use axle_hir_core::ids::TypeId;
 
 use super::ctx::{FieldLayoutEntry, LowerCtx};
@@ -76,7 +76,7 @@ pub(super) fn lower_field(ctx: &mut LowerCtx, f: &StructField, _span: Span) -> H
 /// the stdlib metadata export records the true value and the field-
 /// access / field-write visibility checks can enforce it. Defined here
 /// (sema depends on both `axle_ast` and `axle_hir`) — the HIR type carries
-/// its own `axle_hir_core::naming::Visibility` rather than `axle_ast::Visibility`,
+/// its own `axle_hir_core::naming::Visibility` rather than `axle_ast::declaration::Visibility`,
 /// keeping the dependency direction one-way (`axle_hir` never depends on
 /// `axle_ast`, though both are base crates).
 /// The HIR's three crans are coarser than the source ladder on purpose:
@@ -84,21 +84,23 @@ pub(super) fn lower_field(ctx: &mut LowerCtx, f: &StructField, _span: Span) -> H
 /// `Private` answers a different question — whether a member is a
 /// `__`-prefixed helper. A field that reaches its file or its
 /// crate is not that, so both flatten to `Public` here; the finer answer
-/// is read from `axle_ast::Visibility`, which sema keeps.
-pub(crate) fn ast_visibility_to_hir(v: axle_ast::Visibility) -> axle_hir_core::naming::Visibility {
+/// is read from `axle_ast::declaration::Visibility`, which sema keeps.
+pub(crate) fn ast_visibility_to_hir(
+    v: axle_ast::declaration::Visibility,
+) -> axle_hir_core::naming::Visibility {
     match v {
-        axle_ast::Visibility::Public | axle_ast::Visibility::File | axle_ast::Visibility::Crate => {
-            axle_hir_core::naming::Visibility::Public
-        }
-        axle_ast::Visibility::Derived => axle_hir_core::naming::Visibility::Derived,
-        axle_ast::Visibility::Private => axle_hir_core::naming::Visibility::Private,
+        axle_ast::declaration::Visibility::Public
+        | axle_ast::declaration::Visibility::File
+        | axle_ast::declaration::Visibility::Crate => axle_hir_core::naming::Visibility::Public,
+        axle_ast::declaration::Visibility::Derived => axle_hir_core::naming::Visibility::Derived,
+        axle_ast::declaration::Visibility::Private => axle_hir_core::naming::Visibility::Private,
     }
 }
 
 /// Peel a `Named { name, .. }` AST type to its name. Returns `None`
 /// for any other shape (tuple, function, etc.) — callers use that to
 /// reject non-named base classes / trait references.
-pub(super) fn as_named(t: &axle_ast::AxleType) -> Option<&str> {
+pub(super) fn as_named(t: &axle_ast::types::AxleType) -> Option<&str> {
     match t {
         AxleType::Named { name, .. } => Some(name),
         _ => None,
@@ -146,8 +148,8 @@ mod tests {
         EnumDecl, EnumVariant, Mutability, RawConversion, StructDecl, StructField, TypeAliasDecl,
         Visibility,
     };
-    use axle_ast::AxleType;
-    use axle_hir::HirTypeDef;
+    use axle_ast::types::AxleType;
+    use axle_hir::program::HirTypeDef;
     use axle_hir_core::ty::HirType;
 
     use super::*;

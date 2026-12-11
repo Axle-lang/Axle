@@ -2,7 +2,7 @@
 //! kernel's annotation engine (`axle_sema_kernel::annotation`).
 //!
 //! Pipeline role: the parser accepts any `@<name>(…)` and hangs it on the
-//! declaration as an [`Annotation`](axle_ast::Annotation). Deciding what it
+//! declaration as an [`Annotation`](axle_ast::declaration::Annotation). Deciding what it
 //! *means* is sema's, and it is decided in one place: the engine holds every
 //! annotation to its spec in [`vocabulary`] — known name, a site it concerns
 //! ([`Site`]), a value of the right shape, no contradiction — and
@@ -27,12 +27,12 @@
 //! | [`WAIT`] | axis | [`DeclaredBinding`], for `function::declared` and `pre_passes::declared_bindings` | `HirFunction::wait`, `HirFunctionExport::wait` — the stdlib's alone, on a native alone |
 //! | [`UPSERT`] | free | `function::upsert_role` | `HirFunction::upsert_role` |
 //! | [`LAYOUT`] | axis | `type_def::layout_decl` | the record's layout refuses padding |
-//! | [`DERIVE`](axle_ast::DERIVE) | free | *(the parser, before sema starts)* | synthesised methods + trait conformance |
+//! | [`DERIVE`](axle_ast::declaration::DERIVE) | free | *(the parser, before sema starts)* | synthesised methods + trait conformance |
 //!
 //! # The shapes
 //!
 //! An **axis** answers one question with one bare word from a closed set, the words
-//! being its HIR value's own ([`AnnotationValue`](axle_hir::AnnotationValue)); a
+//! being its HIR value's own ([`AnnotationValue`](axle_hir::program::AnnotationValue)); a
 //! value written as a name of its own (`@fast`, `@cold`) is refused like any unknown
 //! name, the suggestion being the axis form. **Fields** are optional, named facts
 //! about one relation (`@link(symbol = "write")`). A **free** annotation keeps its

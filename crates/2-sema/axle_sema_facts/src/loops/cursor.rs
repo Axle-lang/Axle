@@ -22,8 +22,9 @@
 //! under a branch leaves it unreported, which keeps the guards it would have
 //! let go.
 
+use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
+use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
-use axle_hir::{HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind};
 use axle_hir_core::ids::LocalId;
 use axle_hir_core::ops::IncDecOp;
 use axle_hir_core::ty::HirType;

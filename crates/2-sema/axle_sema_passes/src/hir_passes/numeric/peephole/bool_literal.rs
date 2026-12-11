@@ -4,7 +4,7 @@
 //! Exit: the node is the surviving operand, its negation, or the absorbing
 //! literal when the pattern matched; otherwise untouched.
 
-use axle_hir::{HirExpr, HirExprKind, HirUnaryExpr};
+use axle_hir::expr::{HirExpr, HirExprKind, HirUnaryExpr};
 use axle_hir_core::ops::{CmpOp, LogicOp, UnaryOp};
 use axle_hir_core::ty::HirType;
 

@@ -3,8 +3,8 @@
 //! actual to the binding it names. Kept apart from the guard-threading walk in
 //! `lower` — these carry no state and are shared with the invalidation module.
 
+use axle_hir::expr::{HirExpr, HirExprKind, RootBinding};
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
-use axle_hir::{HirExpr, HirExprKind, RootBinding};
 
 /// Substitute `self ↦ recv`, `Param(p) ↦ args[p]` throughout `e`. `args` is the
 /// call's full argument list, receiver first, so `Param(0)` lands on `recv`.

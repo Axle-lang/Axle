@@ -5,7 +5,7 @@
 //! Pipeline role: user-compilation synthesis of a generic stdlib class
 //! (`HashMap` / `ArrayList` / `HashSet`). The class's pure-Axle method
 //! bodies are lowered once at stdlib build time and travel in the
-//! metadata as a full [`axle_hir::HirFunction`] on
+//! metadata as a full [`axle_hir::program::HirFunction`] on
 //! [`HirFunctionExport::generic_body`]. Those bodies carry `TypeId` /
 //! `FunctionId` ids **relative to the stdlib build program** — opaque
 //! here. This module rebuilds each method as a real (non-native)
@@ -24,8 +24,8 @@
 use std::collections::HashMap;
 
 use axle_diagnostics::Span;
+use axle_hir::program::HirTypeDef;
 use axle_hir::visitor::HirVisitMut;
-use axle_hir::HirTypeDef;
 use axle_hir_core::ids::{FunctionId, MethodId, StringId, TypeId};
 use axle_hir_core::naming;
 use axle_hir_exports::{GenericBodyRefs, HirFunctionExport};

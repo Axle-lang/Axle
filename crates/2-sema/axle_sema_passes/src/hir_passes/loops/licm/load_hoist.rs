@@ -5,8 +5,8 @@
 //! ahead of a possibly-zero-trip loop?" — reads as one focused unit,
 //! distinct from the invariance walk that consumes it.
 
+use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
-use axle_hir::{HirExpr, HirExprKind};
 
 /// `true` when `e`'s subtree holds a load that can trap on an invalid
 /// address — an `Index` (out-of-bounds bounds-check abort) or a `Deref`

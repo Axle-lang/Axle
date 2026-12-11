@@ -112,7 +112,7 @@ fn pick(k : i32) : i32 {
 /// front end: the editor preset switches that splice off, and the container's
 /// children would then be allocated inside its constructor, out of the body the
 /// probes read.
-fn analysed(parts: &[&str]) -> axle_hir::HirProgram {
+fn analysed(parts: &[&str]) -> axle_hir::program::HirProgram {
     analyze_code(&parts.concat()).expect("the fixture analyses")
 }
 

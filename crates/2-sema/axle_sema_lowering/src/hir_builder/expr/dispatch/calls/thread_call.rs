@@ -17,9 +17,10 @@
 //! Exit: a `Spawn` node typed as that class, or `None` for a method that is no
 //! launch.
 
-use axle_ast::{Expression as AstExpression, ExpressionKind as AstKind, NodeId};
+use axle_ast::expression::{Expression as AstExpression, ExpressionKind as AstKind};
+use axle_ast::NodeId;
 use axle_diagnostics::Span;
-use axle_hir::{HirExpr, HirExprKind, HirSpawn};
+use axle_hir::expr::{HirExpr, HirExprKind, HirSpawn};
 use axle_hir_core::ids::TypeId;
 use axle_hir_core::naming;
 use axle_hir_core::ty::HirType;

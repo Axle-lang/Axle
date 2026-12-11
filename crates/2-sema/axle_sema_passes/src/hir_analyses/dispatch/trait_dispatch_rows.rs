@@ -9,7 +9,7 @@
 //! closed set of ordinary call edges rather than an unresolvable indirect one.
 //!
 //! Axle has no fat pointers: a call through a trait-typed receiver
-//! ([`axle_hir::HirCallTarget::TraitMethod`]) keeps the receiver a
+//! ([`axle_hir::expr::HirCallTarget::TraitMethod`]) keeps the receiver a
 //! plain object pointer and selects the concrete body at codegen via the
 //! receiver's runtime `__type_id`.
 //!
@@ -27,7 +27,7 @@
 //! it and skips any contract method it cannot resolve rather than
 //! re-diagnosing.
 
-use axle_hir::HirProgram;
+use axle_hir::program::HirProgram;
 
 use axle_sema_facts::call::trait_rows;
 
@@ -42,7 +42,8 @@ pub(crate) fn run(program: &mut HirProgram) {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{HirBlock, HirFunction, HirTraitMethod, HirTypeDef};
+    use axle_hir::program::{HirFunction, HirTraitMethod, HirTypeDef};
+    use axle_hir::stmt::HirBlock;
     use axle_hir_core::ids::{FunctionId, TypeId};
     use axle_hir_core::naming;
     use axle_hir_core::ty::HirType;
@@ -175,12 +176,13 @@ mod tests {
         let label = p.push_type(class("Label", vec![printable], vec![show]));
         // The graft: a free fn carrying the default body, recorded for `print`.
         let print_default = p.push_function(method_fn("Label", "print", HirType::Unit));
-        p.trait_default_impls.push(axle_hir::TraitDefaultImpl {
-            class_id: label,
-            method_name: "print".into(),
-            trait_id: Some(printable),
-            function: print_default,
-        });
+        p.trait_default_impls
+            .push(axle_hir::program::TraitDefaultImpl {
+                class_id: label,
+                method_name: "print".into(),
+                trait_id: Some(printable),
+                function: print_default,
+            });
         run(&mut p);
         assert_eq!(
             p.trait_dispatch_rows[&(printable, label)],

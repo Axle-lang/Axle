@@ -43,7 +43,7 @@ source            parser                  sema                           codegen
 ### AST
 
 ```rust
-// axle_ast::ExpressionKind — a variant next to ArrayInit.
+// axle_ast::expression::ExpressionKind — a variant next to ArrayInit.
 /// `...expr` — a spread element. Legal only as a direct child of an
 /// array literal's element list; anywhere else sema rejects it (E0735).
 Spread(Box<Expression>),

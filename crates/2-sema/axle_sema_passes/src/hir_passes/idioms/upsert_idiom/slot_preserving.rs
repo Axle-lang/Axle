@@ -39,8 +39,10 @@
 
 use std::collections::{HashMap, HashSet};
 
+use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind, HirLValue};
+use axle_hir::program::HirProgram;
+use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
-use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirLValue, HirProgram, HirStmt, HirStmtKind};
 use axle_hir_core::ids::FunctionId;
 
 use axle_sema_kernel::dataflow;
@@ -325,7 +327,9 @@ fn reaches_root_through_an_index(expr: &HirExpr) -> bool {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{HirAssignExpr, HirBlock, HirCallExpr, HirFunction};
+    use axle_hir::expr::{HirAssignExpr, HirCallExpr};
+    use axle_hir::program::HirFunction;
+    use axle_hir::stmt::HirBlock;
     use axle_hir_core::ids::{BuiltinId, HirNodeId, LocalId, ParamId, StringId, TypeId};
     use axle_hir_core::ops::{ArithOp, CastKind, CompoundOp, IncDecOp};
     use axle_hir_core::ty::HirType;
@@ -366,7 +370,7 @@ mod tests {
     /// `self.field#0[0] = 1` — the shape `__setValueAt` is.
     fn element_store() -> HirStmt {
         assign(HirLValue::Index {
-            receiver: Box::new(ex(HirExprKind::Field(axle_hir::HirFieldExpr {
+            receiver: Box::new(ex(HirExprKind::Field(axle_hir::expr::HirFieldExpr {
                 receiver: Box::new(self_expr()),
                 index: 0,
                 origin: TypeId::new(1),
@@ -412,7 +416,7 @@ mod tests {
 
     /// `<recv>.field#<i>` as an expression — one step of an access path.
     fn field_of(recv: HirExpr, i: u32) -> HirExpr {
-        ex(HirExprKind::Field(axle_hir::HirFieldExpr {
+        ex(HirExprKind::Field(axle_hir::expr::HirFieldExpr {
             receiver: Box::new(recv),
             index: i,
             origin: TypeId::new(1),
@@ -424,7 +428,7 @@ mod tests {
 
     /// `<recv>[<idx>]` as an expression.
     fn index_of(recv: HirExpr, idx: HirExpr) -> HirExpr {
-        ex(HirExprKind::Index(axle_hir::HirIndexExpr {
+        ex(HirExprKind::Index(axle_hir::expr::HirIndexExpr {
             receiver: Box::new(recv),
             idx: Box::new(idx),
             idx_signedness: Default::default(),
@@ -687,7 +691,7 @@ mod tests {
     /// `self.len += 1` is a write to a field, compound or not.
     #[test]
     fn test_slot_preserving_a_compound_write_to_a_field_disturbs() {
-        let e = ex(HirExprKind::Compound(axle_hir::HirCompoundExpr {
+        let e = ex(HirExprKind::Compound(axle_hir::expr::HirCompoundExpr {
             exactness: Default::default(),
             op: CompoundOp::Arith(ArithOp::Add),
             target: field_lv(self_expr(), 0),
@@ -702,7 +706,7 @@ mod tests {
     /// `self.f[i].v += 1` is a write inside an element, compound or not.
     #[test]
     fn test_slot_preserving_a_compound_write_under_an_index_preserves() {
-        let e = ex(HirExprKind::Compound(axle_hir::HirCompoundExpr {
+        let e = ex(HirExprKind::Compound(axle_hir::expr::HirCompoundExpr {
             exactness: Default::default(),
             op: CompoundOp::Arith(ArithOp::Add),
             target: field_lv(index_of(arr(), int(0)), 1),
@@ -717,7 +721,7 @@ mod tests {
     /// `self.len++` — the third write form, same answer.
     #[test]
     fn test_slot_preserving_an_incdec_on_a_field_disturbs() {
-        let e = ex(HirExprKind::IncDec(axle_hir::HirIncDecExpr {
+        let e = ex(HirExprKind::IncDec(axle_hir::expr::HirIncDecExpr {
             exactness: Default::default(),
             target: field_lv(self_expr(), 0),
             op: IncDecOp::PostInc,
@@ -731,7 +735,7 @@ mod tests {
     /// `self.f[i].v++`.
     #[test]
     fn test_slot_preserving_an_incdec_under_an_index_preserves() {
-        let e = ex(HirExprKind::IncDec(axle_hir::HirIncDecExpr {
+        let e = ex(HirExprKind::IncDec(axle_hir::expr::HirIncDecExpr {
             exactness: Default::default(),
             target: field_lv(index_of(arr(), int(0)), 1),
             op: IncDecOp::PreDec,
@@ -752,7 +756,7 @@ mod tests {
     fn test_slot_preserving_a_field_store_inside_a_loop_disturbs() {
         let body = HirBlock::new(vec![assign(field_lv(self_expr(), 0))], sp());
         let w = HirStmt::new(
-            HirStmtKind::While(axle_hir::HirWhileStmt {
+            HirStmtKind::While(axle_hir::stmt::HirWhileStmt {
                 condition: ex(HirExprKind::BoolLiteral(true)),
                 body,
                 bounds_prechecks: Vec::new(),
@@ -769,7 +773,7 @@ mod tests {
     fn test_slot_preserving_a_loop_over_element_writes_preserves() {
         let body = HirBlock::new(vec![assign(index_lv(arr(), int(0)))], sp());
         let w = HirStmt::new(
-            HirStmtKind::While(axle_hir::HirWhileStmt {
+            HirStmtKind::While(axle_hir::stmt::HirWhileStmt {
                 condition: ex(HirExprKind::BoolLiteral(true)),
                 body,
                 bounds_prechecks: Vec::new(),
@@ -816,7 +820,7 @@ mod tests {
     #[test]
     fn test_slot_preserving_a_throw_disturbs() {
         let t = HirStmt::new(
-            HirStmtKind::Throw(axle_hir::HirThrowStmt {
+            HirStmtKind::Throw(axle_hir::stmt::HirThrowStmt {
                 value: int(0),
                 thrown_class: None,
                 value_owned: false,
@@ -874,7 +878,7 @@ mod tests {
         assert!(expr_preserves(field_of(self_expr(), 0).kind));
         assert!(expr_preserves(index_of(arr(), int(0)).kind));
         assert!(expr_preserves(HirExprKind::ArrayLen(
-            axle_hir::HirArrayLen {
+            axle_hir::expr::HirArrayLen {
                 receiver: Box::new(arr()),
                 len_source: Default::default(),
             }
@@ -884,7 +888,7 @@ mod tests {
     /// Arithmetic over reads is the body of every probe.
     #[test]
     fn test_slot_preserving_arithmetic_preserves() {
-        let a = ex(HirExprKind::ArithBinary(axle_hir::HirArithBinary {
+        let a = ex(HirExprKind::ArithBinary(axle_hir::expr::HirArithBinary {
             op: ArithOp::Add,
             lhs: Box::new(int(1)),
             rhs: Box::new(int(2)),
@@ -899,7 +903,7 @@ mod tests {
     /// A cast computes from its operand.
     #[test]
     fn test_slot_preserving_a_cast_preserves() {
-        let c = ex(HirExprKind::Cast(axle_hir::HirCastExpr {
+        let c = ex(HirExprKind::Cast(axle_hir::expr::HirCastExpr {
             expr: Box::new(int(1)),
             to: HirType::I32,
             kind: CastKind::IntTruncation,
@@ -948,7 +952,7 @@ mod tests {
     /// reached — the walk descends, it does not only look at the top.
     #[test]
     fn test_slot_preserving_an_allocation_nested_in_a_read_is_reached() {
-        let nested = ex(HirExprKind::ArithBinary(axle_hir::HirArithBinary {
+        let nested = ex(HirExprKind::ArithBinary(axle_hir::expr::HirArithBinary {
             op: ArithOp::Add,
             lhs: Box::new(int(1)),
             rhs: Box::new(ex(HirExprKind::StringConcat {

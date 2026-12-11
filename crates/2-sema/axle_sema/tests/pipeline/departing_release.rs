@@ -6,7 +6,8 @@
 //! releases a body carries, so the direction a sample cannot see is held too: a
 //! release where the value left would be a free under its new holder.
 
-use axle_hir::{HirProgram, HirStmtKind};
+use axle_hir::program::HirProgram;
+use axle_hir::stmt::HirStmtKind;
 
 use super::{analyze_code, count_stmts};
 

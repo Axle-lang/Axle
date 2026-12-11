@@ -86,7 +86,7 @@ mod walk;
 
 use std::collections::{HashMap, HashSet};
 
-use axle_hir::{HirFunction, HirProgram};
+use axle_hir::program::{HirFunction, HirProgram};
 use axle_hir_core::ids::{LocalId, ParamId};
 
 use axle_sema_facts::ownership::retention::OwnershipFacts;
@@ -169,10 +169,12 @@ pub(super) fn run(program: &HirProgram, f: &HirFunction) -> Vec<SemanticError> {
 mod tests {
     use axle_common::{Mutability, OwnershipKind};
     use axle_diagnostics::Span;
-    use axle_hir::{
-        HirBlock, HirCallExpr, HirCallTarget, HirCatchClause, HirElse, HirExpr, HirExprKind,
-        HirLocal, HirMatch, HirMatchArm, HirParameter, HirPattern, HirProgram, HirStmt,
-        HirStmtKind, HirThrowStmt, HirTryCatchStmt, HirVariableDecl,
+    use axle_hir::expr::{HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirMatch, HirMatchArm};
+    use axle_hir::pattern::HirPattern;
+    use axle_hir::program::{HirLocal, HirParameter, HirProgram};
+    use axle_hir::stmt::{
+        HirBlock, HirCatchClause, HirElse, HirStmt, HirStmtKind, HirThrowStmt, HirTryCatchStmt,
+        HirVariableDecl,
     };
     use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, ParamId, TypeId};
     use axle_hir_core::ty::HirType;
@@ -228,7 +230,7 @@ mod tests {
     /// caller.
     #[test]
     fn loop_fixpoint_emits_each_diagnostic_once() {
-        use axle_hir::HirWhileStmt;
+        use axle_hir::stmt::HirWhileStmt;
         // while (cond) { drop x; read(x); }
         // The lattice converges in 2 iterations: iter 1 sets x=Dropped,
         // iter 2 reads x → E0506. Without dedup, iter 3..8 keep firing.
@@ -293,7 +295,8 @@ mod tests {
     /// converge without leaking `Dropped` across iterations.
     #[test]
     fn loop_rebind_does_not_flag_use_after_free() {
-        use axle_hir::{HirAssignExpr, HirLValue, HirWhileStmt};
+        use axle_hir::expr::{HirAssignExpr, HirLValue};
+        use axle_hir::stmt::HirWhileStmt;
         let cond = HirExpr::new(
             HirNodeId::new(0),
             sp(),
@@ -471,7 +474,7 @@ mod tests {
     /// may already be gone.
     #[test]
     fn test_walk_catch_entry_joins_two_raising_sites() {
-        use axle_hir::HirIfStmt;
+        use axle_hir::stmt::HirIfStmt;
         let consume_and_throw = HirBlock::new(vec![consume_stmt(), throw_stmt()], sp());
         let throw_only = HirBlock::new(vec![throw_stmt()], sp());
         let if_stmt = HirIfStmt {
@@ -496,7 +499,7 @@ mod tests {
     /// first turn's state and cannot see it.
     #[test]
     fn test_walk_while_condition_consuming_across_turns_is_refused() {
-        use axle_hir::HirWhileStmt;
+        use axle_hir::stmt::HirWhileStmt;
         let stmts = vec![
             declare_x(),
             HirStmt::new(
@@ -523,7 +526,7 @@ mod tests {
     /// performs is read again by the next turn's test.
     #[test]
     fn test_walk_for_update_consuming_is_read_by_the_next_test() {
-        use axle_hir::HirForLoopStmt;
+        use axle_hir::stmt::HirForLoopStmt;
         let stmts = vec![
             declare_x(),
             HirStmt::new(

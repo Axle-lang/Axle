@@ -10,7 +10,7 @@
 use std::rc::Rc;
 
 use axle_common::{timed, Profiler, SimdCapabilities};
-use axle_hir::HirProgram;
+use axle_hir::program::HirProgram;
 
 use axle_sema_core::options::{EntryPoint, OptionalPasses, TrivialInlining, UnreachedBodies};
 

@@ -4,7 +4,7 @@
 //! through it too, so the `may_throw` skip works the same on
 //! `HirCallTarget::Function` and `HirCallTarget::Method`.
 
-use axle_hir::HirTypeDef;
+use axle_hir::program::HirTypeDef;
 use axle_hir_core::ids::{LocalId, ParamId};
 use axle_hir_core::naming::ASYNC_FRAME_PARAM_ID;
 
@@ -35,7 +35,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// ship). Every consumer of a stamp on the enclosing function reads it
     /// through here, so "which function am I in" has one answer; the `&'hir`
     /// borrow is never a copy of a stamped field.
-    pub(crate) fn current_fn(&self) -> Option<&'hir axle_hir::HirFunction> {
+    pub(crate) fn current_fn(&self) -> Option<&'hir axle_hir::program::HirFunction> {
         let fid = self.state.bindings.current_fn_id?;
         self.hir.functions.get(fid.0 as usize)
     }
@@ -53,7 +53,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     pub(crate) fn type_def(
         &self,
         id: axle_hir_core::ids::TypeId,
-    ) -> Option<&'hir axle_hir::HirTypeDef> {
+    ) -> Option<&'hir axle_hir::program::HirTypeDef> {
         self.hir.types.get(id.0 as usize).map(|(_, d)| d)
     }
 
@@ -66,7 +66,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     pub(crate) fn class_def(
         &self,
         id: axle_hir_core::ids::TypeId,
-    ) -> Option<&'hir axle_hir::HirTypeDef> {
+    ) -> Option<&'hir axle_hir::program::HirTypeDef> {
         let def = self.type_def(id)?;
         match def {
             HirTypeDef::Class { .. } | HirTypeDef::Exception { .. } => Some(def),

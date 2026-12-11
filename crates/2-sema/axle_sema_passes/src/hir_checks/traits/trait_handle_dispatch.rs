@@ -51,9 +51,10 @@
 use std::collections::HashMap;
 
 use axle_diagnostics::Span;
+use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
 use axle_hir::pretty::type_name;
+use axle_hir::program::HirProgram;
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
-use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirProgram};
 use axle_hir_core::ids::TypeId;
 use axle_hir_core::ty::HirType;
 
@@ -128,7 +129,9 @@ impl HirVisit for DispatchCollector<'_> {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::{HirBlock, HirCallExpr, HirFunction, HirStmt, HirStmtKind, HirTypeDef};
+    use axle_hir::expr::HirCallExpr;
+    use axle_hir::program::{HirFunction, HirTypeDef};
+    use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
     use axle_hir_core::ids::HirNodeId;
 
     use super::*;

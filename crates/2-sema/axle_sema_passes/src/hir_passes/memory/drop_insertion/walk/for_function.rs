@@ -17,7 +17,8 @@
 
 use std::collections::{HashMap, HashSet};
 
-use axle_hir::{HirFunction, NodeIdAllocator, UnwindCleanups};
+use axle_hir::expr::UnwindCleanups;
+use axle_hir::program::{HirFunction, NodeIdAllocator};
 use axle_hir_core::ids::{HirNodeId, LocalId, ParamId};
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::{CallerElements, PointerNullability};

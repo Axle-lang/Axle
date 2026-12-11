@@ -1,5 +1,5 @@
 //! Whether an inclusive range loop's last step stays inside the counter type —
-//! stamped on [`crate::HirLoopMeta`], read by codegen's range latch.
+//! stamped on [`crate::stmt::HirLoopMeta`], read by codegen's range latch.
 //!
 //! `lo..=hi` steps from `hi` to `hi + 1` once, and that step leaves the
 //! counter type exactly when `hi` is the type's last value. A literal `hi`

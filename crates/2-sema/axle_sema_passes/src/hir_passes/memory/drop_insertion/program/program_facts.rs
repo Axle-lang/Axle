@@ -10,7 +10,8 @@
 
 use std::collections::{HashMap, HashSet};
 
-use axle_hir::{HirFunction, HirProgram, HirTypeDef, TypeIndices};
+use axle_hir::program::{HirFunction, HirProgram, HirTypeDef};
+use axle_hir::query::indices::TypeIndices;
 use axle_hir_core::ids::{FunctionId, TypeId};
 use axle_hir_core::naming;
 use axle_hir_core::stamp::{PassId, Reason, Stamped};

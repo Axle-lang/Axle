@@ -34,9 +34,10 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_common::Mutability;
-use axle_hir::{
-    HirExprKind, HirFunction, HirStmt, HirStmtKind, HirVariableDecl, NodeBuilder, ParamRename,
-};
+use axle_hir::build::{NodeBuilder, ParamRename};
+use axle_hir::expr::HirExprKind;
+use axle_hir::program::HirFunction;
+use axle_hir::stmt::{HirStmt, HirStmtKind, HirVariableDecl};
 use axle_hir_core::ids::{LocalId, ParamId, TypeId};
 use axle_hir_core::naming;
 use axle_hir_core::ty::HirType;
@@ -429,7 +430,7 @@ impl Walker<'_> {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::HirProgram;
+    use axle_hir::program::HirProgram;
 
     use super::*;
     use crate::tests;

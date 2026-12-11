@@ -4,7 +4,7 @@
 //! [`axle_diagnostics::SourceMap::span_to_lsp_range`]. Here we handle the
 //! reverse: an LSP `Position` back to a byte offset inside the
 //! rope-backed document, which is what
-//! [`axle_hir::span_index::SpanIndex::smallest_enclosing`] expects.
+//! [`axle_hir::query::span_index::SpanIndex::smallest_enclosing`] expects.
 //!
 //! `Position::character` is a UTF-16 code-unit column (the LSP 3.17
 //! default encoding); it is converted to a UTF-8 byte column through

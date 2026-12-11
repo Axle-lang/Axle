@@ -71,7 +71,9 @@
 use std::collections::HashMap;
 
 use axle_diagnostics::Span;
-use axle_hir::{HirExpr, HirExprKind, HirStmt, NodeBuilder};
+use axle_hir::build::NodeBuilder;
+use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::stmt::HirStmt;
 use axle_hir_core::ids::LocalId;
 use axle_hir_core::verdict::LeakReason;
 
@@ -372,8 +374,10 @@ impl Walker<'_> {
 
 #[cfg(test)]
 mod tests {
+    use axle_hir::expr::HirLValue;
+    use axle_hir::program::HirFunction;
+    use axle_hir::stmt::HirStmtKind;
     use axle_hir::visitor::{walk_hir_stmt, HirVisit};
-    use axle_hir::{HirFunction, HirLValue, HirStmtKind};
 
     use super::*;
     use crate::tests;

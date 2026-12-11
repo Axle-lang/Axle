@@ -12,7 +12,9 @@
 use std::collections::HashMap;
 
 use axle_common::Mutability;
-use axle_hir::{visitor, HirCallExpr, HirFunction, HirLValue};
+use axle_hir::expr::{HirCallExpr, HirLValue};
+use axle_hir::program::HirFunction;
+use axle_hir::visitor;
 use axle_hir_core::ids::{FunctionId, HirNodeId};
 use axle_hir_core::ops::{ArithOp, CastKind};
 use axle_hir_core::verdict::{AccessBytes, HirFunctionKind, MapUpsertOps};
@@ -123,7 +125,7 @@ fn update_stmt(map: u32, key: u32, value: HirExpr) -> HirStmt {
 fn incremented(bound: u32) -> HirExpr {
     expr(
         HirType::I64,
-        HirExprKind::ArithBinary(axle_hir::HirArithBinary {
+        HirExprKind::ArithBinary(axle_hir::expr::HirArithBinary {
             op: ArithOp::Add,
             lhs: Box::new(local_expr(bound, HirType::I64)),
             rhs: Box::new(int(1)),
@@ -290,7 +292,7 @@ fn test_upsert_a_statement_touching_the_map_between_the_two_is_refused() {
     let mut stmts = counting_pair();
     let rebind = expr(
         HirType::Unit,
-        HirExprKind::Assign(axle_hir::HirAssignExpr {
+        HirExprKind::Assign(axle_hir::expr::HirAssignExpr {
             target: HirLValue::Local(LocalId::new(0)),
             value: Box::new(local_expr(9, HirType::Unit)),
         }),
@@ -305,7 +307,7 @@ fn test_upsert_a_loop_between_the_two_is_refused() {
     // the pass has no reason to reason about it — the idiom never puts one here.
     let mut stmts = counting_pair();
     let spin = HirStmt::new(
-        HirStmtKind::While(axle_hir::HirWhileStmt {
+        HirStmtKind::While(axle_hir::stmt::HirWhileStmt {
             condition: expr(HirType::Bool, HirExprKind::BoolLiteral(false)),
             body: HirBlock::new(Vec::new(), sp()),
             bounds_prechecks: Vec::new(),
@@ -354,7 +356,7 @@ fn test_upsert_update_reading_the_map_is_refused() {
 fn test_upsert_update_rebinding_the_key_is_refused() {
     let rebind = expr(
         HirType::String,
-        HirExprKind::Assign(axle_hir::HirAssignExpr {
+        HirExprKind::Assign(axle_hir::expr::HirAssignExpr {
             target: HirLValue::Local(LocalId::new(1)),
             value: Box::new(local_expr(9, HirType::String)),
         }),
@@ -369,7 +371,7 @@ fn test_upsert_update_rebinding_the_key_is_refused() {
 fn test_upsert_update_rebinding_the_map_is_refused() {
     let rebind = expr(
         HirType::Unit,
-        HirExprKind::Assign(axle_hir::HirAssignExpr {
+        HirExprKind::Assign(axle_hir::expr::HirAssignExpr {
             target: HirLValue::Local(LocalId::new(0)),
             value: Box::new(local_expr(9, HirType::Unit)),
         }),
@@ -384,7 +386,7 @@ fn test_upsert_update_rebinding_the_map_is_refused() {
 fn test_upsert_update_rebinding_an_unrelated_local_still_fuses() {
     let rebind = expr(
         HirType::I64,
-        HirExprKind::Assign(axle_hir::HirAssignExpr {
+        HirExprKind::Assign(axle_hir::expr::HirAssignExpr {
             target: HirLValue::Local(LocalId::new(9)),
             value: Box::new(local_expr(8, HirType::I64)),
         }),
@@ -476,7 +478,7 @@ fn test_upsert_inside_a_loop_body_is_fused() {
     // on every test above and do nothing at all.
     let body = HirBlock::new(counting_pair(), sp());
     let loop_stmt = HirStmt::new(
-        HirStmtKind::While(axle_hir::HirWhileStmt {
+        HirStmtKind::While(axle_hir::stmt::HirWhileStmt {
             condition: expr(HirType::Bool, HirExprKind::BoolLiteral(true)),
             body,
             bounds_prechecks: Vec::new(),
@@ -711,7 +713,7 @@ fn test_upsert_a_local_default_is_admitted() {
 fn test_upsert_a_cast_default_is_admitted() {
     let cast = expr(
         HirType::I64,
-        HirExprKind::Cast(axle_hir::HirCastExpr {
+        HirExprKind::Cast(axle_hir::expr::HirCastExpr {
             expr: Box::new(int(0)),
             to: HirType::I64,
             kind: CastKind::IntWidening,
@@ -730,7 +732,7 @@ fn test_upsert_a_cast_default_is_admitted() {
 fn test_upsert_a_field_read_default_is_refused() {
     let fld = expr(
         HirType::I64,
-        HirExprKind::Field(axle_hir::HirFieldExpr {
+        HirExprKind::Field(axle_hir::expr::HirFieldExpr {
             receiver: Box::new(local_expr(0, HirType::Unit)),
             index: 0,
             origin: TypeId::new(MAP),
@@ -799,7 +801,7 @@ fn test_upsert_a_lookup_with_no_update_is_left_alone() {
 fn test_upsert_an_update_reading_a_field_of_the_map_is_refused() {
     let fld = expr(
         HirType::I64,
-        HirExprKind::Field(axle_hir::HirFieldExpr {
+        HirExprKind::Field(axle_hir::expr::HirFieldExpr {
             receiver: Box::new(local_expr(0, HirType::Unit)),
             index: 0,
             origin: TypeId::new(MAP),
@@ -889,7 +891,7 @@ fn test_upsert_an_inert_declaration_between_the_two_still_fuses() {
 fn test_upsert_a_statement_rebinding_the_key_is_refused() {
     let rebind = expr(
         HirType::Unit,
-        HirExprKind::Assign(axle_hir::HirAssignExpr {
+        HirExprKind::Assign(axle_hir::expr::HirAssignExpr {
             target: HirLValue::Local(LocalId::new(1)),
             value: Box::new(local_expr(9, HirType::String)),
         }),
@@ -1118,7 +1120,7 @@ fn test_upsert_a_cast_around_a_call_default_is_refused() {
     let cast_over = |inner: HirExpr| {
         expr(
             HirType::I64,
-            HirExprKind::Cast(axle_hir::HirCastExpr {
+            HirExprKind::Cast(axle_hir::expr::HirCastExpr {
                 expr: Box::new(inner),
                 to: HirType::I64,
                 kind: CastKind::IntWidening,
@@ -1150,7 +1152,7 @@ fn test_upsert_a_field_write_through_the_map_between_the_two_is_refused() {
     };
     let write = expr(
         HirType::Unit,
-        HirExprKind::Assign(axle_hir::HirAssignExpr {
+        HirExprKind::Assign(axle_hir::expr::HirAssignExpr {
             target,
             value: Box::new(int(1)),
         }),
@@ -1167,7 +1169,7 @@ fn test_upsert_a_field_write_through_the_map_between_the_two_is_refused() {
 fn test_upsert_a_write_to_the_looked_up_value_between_the_two_is_read_by_the_update() {
     let rebind_bound = expr(
         HirType::I64,
-        HirExprKind::Assign(axle_hir::HirAssignExpr {
+        HirExprKind::Assign(axle_hir::expr::HirAssignExpr {
             target: HirLValue::Local(LocalId::new(2)),
             value: Box::new(int(100)),
         }),

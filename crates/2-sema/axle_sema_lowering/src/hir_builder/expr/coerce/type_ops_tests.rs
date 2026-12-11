@@ -1,7 +1,9 @@
 //! Unit tests of the `type_ops` module.
 
-use axle_ast::{Expression, ExpressionKind, Mutability, NodeId};
-use axle_hir::HirTypeDef;
+use axle_ast::declaration::Mutability;
+use axle_ast::expression::{Expression, ExpressionKind};
+use axle_ast::NodeId;
+use axle_hir::program::HirTypeDef;
 use axle_hir_core::ids::TypeId;
 
 use super::*;

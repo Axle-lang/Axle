@@ -4,7 +4,7 @@
 //! branching pattern, not a bitwise op.
 
 use axle_diagnostics::Span;
-use axle_hir::{HirExpr, HirExprKind, HirLogicBinary};
+use axle_hir::expr::{HirExpr, HirExprKind, HirLogicBinary};
 use axle_hir_core::ops::LogicOp;
 use axle_hir_core::ty::HirType;
 

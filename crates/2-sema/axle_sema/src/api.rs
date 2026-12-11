@@ -10,9 +10,9 @@
 
 use std::rc::Rc;
 
-use axle_ast::Program;
+use axle_ast::program::Program;
 use axle_common::target::TargetFacts;
-use axle_hir::HirProgram;
+use axle_hir::program::HirProgram;
 use axle_hir_core::ids::CrateId;
 use axle_hir_exports::StdlibMetadata;
 
@@ -64,7 +64,7 @@ pub struct AnalyzeOptions<'a> {
     /// Carried onto every type declared here so a name written into LLVM
     /// metadata still identifies one type after the stdlib's per-module
     /// bitcode blobs are merged — see
-    /// [`HirProgram::type_modules`](axle_hir::HirProgram::type_modules). The
+    /// [`HirProgram::type_modules`](axle_hir::program::HirProgram::type_modules). The
     /// stdlib build is the only caller that has an answer; `None` leaves types
     /// on their bare names, which is what a single-module compilation wants.
     pub module_path: Option<&'a str>,
@@ -478,7 +478,7 @@ mod tests {
         let proposes_wait = |options: AnalyzeOptions<'_>| {
             options
                 .declaration_annotations()
-                .any(|(name, _)| name == axle_ast::WAIT)
+                .any(|(name, _)| name == axle_ast::declaration::WAIT)
         };
         assert!(!proposes_wait(AnalyzeOptions::for_user()));
         assert!(proposes_wait(AnalyzeOptions::for_stdlib()));

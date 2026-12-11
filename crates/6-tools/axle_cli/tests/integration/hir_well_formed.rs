@@ -30,9 +30,10 @@ use std::collections::HashSet;
 use std::sync::OnceLock;
 use std::{fs, mem};
 
-use axle_hir::{
-    walk_hir_expr, walk_hir_expr_mut, walk_hir_function, walk_hir_lambda, HirExpr, HirProgram,
-    HirVisit, HirVisitMut,
+use axle_hir::expr::HirExpr;
+use axle_hir::program::HirProgram;
+use axle_hir::visitor::{
+    walk_hir_expr, walk_hir_expr_mut, walk_hir_function, walk_hir_lambda, HirVisit, HirVisitMut,
 };
 use axle_hir_core::ids::HirNodeId;
 use axle_hir_core::naming;
@@ -110,7 +111,7 @@ fn contains_error_type(ty: &HirType) -> bool {
 /// declares neither fact, the parameter is still going to be called `self`, and
 /// this is where that shows up rather than as a `nocapture` on a receiver that
 /// is written through.
-fn check_receiver_is_declared(f: &axle_hir::HirFunction) -> Option<String> {
+fn check_receiver_is_declared(f: &axle_hir::program::HirFunction) -> Option<String> {
     // An async-lowered method has no receiver left to spell: async lowering
     // replaces the whole parameter list with the heap frame, which promoted
     // the receiver to a field like any other parameter. `kind` still names

@@ -219,7 +219,7 @@ pub(super) fn define<'ctx>(
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::HirProgram;
+    use axle_hir::program::HirProgram;
 
     use axle_codegen_llvm_kernel::ir::Context;
 

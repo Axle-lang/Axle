@@ -7,7 +7,8 @@
 //! not the AST's `Display`, so a formatted type re-parses identically.
 
 use axle_ast::declaration::TraitBound;
-use axle_ast::{AxleType, ExternAbi, GenericParam};
+use axle_ast::declaration::{ExternAbi, GenericParam};
+use axle_ast::types::AxleType;
 
 /// Render a type as surface source text.
 pub fn type_str(ty: &AxleType) -> String {
@@ -39,7 +40,7 @@ pub fn type_str(ty: &AxleType) -> String {
         AxleType::Nullable(inner) => format!("{} | null", nullable_operand_str(inner)),
         // The names are re-rendered: they are what the author wrote, and
         // dropping them would turn a formatting pass into an edit.
-        AxleType::Tuple(types, labels) => axle_ast::tuple_syntax(types, labels, type_str),
+        AxleType::Tuple(types, labels) => axle_ast::types::tuple_syntax(types, labels, type_str),
         AxleType::Future(inner) => format!("Future<{}>", type_str(inner)),
         AxleType::Range(inner) => format!("Range<{}>", type_str(inner)),
         AxleType::Function {

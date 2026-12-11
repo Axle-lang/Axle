@@ -36,7 +36,8 @@ use axle_diagnostics::Span;
 use axle_hir_core::ids::LocalId;
 use axle_hir_core::verdict::LeakReason;
 
-use axle_hir::{HirExpr, HirExprKind, HirLValue, HirStmt};
+use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
+use axle_hir::stmt::HirStmt;
 
 use super::drop_flags::FlagState;
 use crate::error::SemanticError;
@@ -163,8 +164,9 @@ impl Walker<'_> {
 
 #[cfg(test)]
 mod tests {
+    use axle_hir::expr::HirAssignExpr;
+    use axle_hir::stmt::HirStmtKind;
     use axle_hir::visitor::{walk_hir_stmt, HirVisit};
-    use axle_hir::{HirAssignExpr, HirStmtKind};
     use axle_hir_core::ids::HirNodeId;
     use axle_hir_core::naming;
     use axle_hir_core::ty::HirType;

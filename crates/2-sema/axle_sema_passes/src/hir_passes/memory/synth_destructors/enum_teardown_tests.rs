@@ -8,10 +8,11 @@ use axle_hir_core::naming::Visibility;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::{HirFunctionKind, LocalRole};
 
-use axle_hir::{
-    HirBlock, HirEnumVariant, HirExpr, HirExprKind, HirField, HirFieldExpr, HirFunction, HirLocal,
-    HirParameter, HirProgram, HirStmt, HirStmtKind, HirTypeDef, HirVariableDecl,
+use axle_hir::expr::{HirExpr, HirExprKind, HirFieldExpr};
+use axle_hir::program::{
+    HirEnumVariant, HirField, HirFunction, HirLocal, HirParameter, HirProgram, HirTypeDef,
 };
+use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirVariableDecl};
 
 use axle_sema_ownership::decide::{FieldClaimCheck, FieldClaims};
 

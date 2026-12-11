@@ -2,7 +2,7 @@
 //!
 //! The decision is sema's: `hir_analyses::window_claims` stamps a window on a
 //! parameter ([`axle_hir_core::verdict::ParamAbiAttrs::window`]) and on a result
-//! ([`axle_hir::HirFunction::result_window`]) only where every caller and every
+//! ([`axle_hir::program::HirFunction::result_window`]) only where every caller and every
 //! return was held to it. This module reads the stamp and answers the kernel's
 //! [`ValueRange`], or nothing. A wrong range is `poison`, so each gate below only
 //! ever answers `None` for the doubtful case.
@@ -18,7 +18,7 @@
 //! gate and to the entry, export and native exclusions, so the attribute never
 //! lands on a symbol something outside the module reaches.
 
-use axle_hir::HirFunction;
+use axle_hir::program::HirFunction;
 use axle_hir_core::ty::SlotWindow;
 
 use axle_codegen_llvm_kernel::annotate::ValueRange;

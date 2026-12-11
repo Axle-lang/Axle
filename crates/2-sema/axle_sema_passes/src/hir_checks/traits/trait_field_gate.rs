@@ -39,7 +39,7 @@
 
 use std::collections::HashSet;
 
-use axle_hir::{HirProgram, HirTypeDef};
+use axle_hir::program::{HirProgram, HirTypeDef};
 use axle_hir_core::ids::TypeId;
 
 use crate::error::SemanticError;

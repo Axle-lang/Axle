@@ -16,7 +16,8 @@
 
 use std::mem;
 
-use axle_hir::{duplicate_node_ids, HirFunction, HirProgram};
+use axle_hir::integrity::duplicate_node_ids;
+use axle_hir::program::{HirFunction, HirProgram};
 use axle_hir_exports::StdlibMetadata;
 
 use axle_lexer::tokenize;

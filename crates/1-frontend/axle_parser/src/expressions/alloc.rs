@@ -1,6 +1,8 @@
 //! Allocation expressions: `new ClassName(args)` and `new T[count]`.
 
-use axle_ast::{AxleType, DataInit, Expression, ExpressionKind, Span};
+use axle_ast::expression::{Expression, ExpressionKind};
+use axle_ast::types::AxleType;
+use axle_ast::{DataInit, Span};
 
 use axle_lexer::Token;
 

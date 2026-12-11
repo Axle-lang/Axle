@@ -14,7 +14,7 @@
 
 use axle_hir_core::ty::HirType;
 
-use crate::{HirExpr, HirExprKind};
+use crate::expr::{HirExpr, HirExprKind};
 
 /// Storage byte size of a primitive element type that fits the
 /// array-fill fast path. Returns `None` for composites, pointer-

@@ -10,9 +10,9 @@
 
 use axle_hir_core::ids::{LocalId, ParamId};
 
+use crate::expr::HirAllocation;
 use crate::expr::{HirCallExpr, HirExpr, HirExprKind, HirStructInit};
 use crate::stmt::HirBlock;
-use crate::HirAllocation;
 
 /// Where the storage an expression evaluates to comes from, read off the node
 /// alone: no wrapper is peeled and no callee or tier is consulted.
@@ -154,8 +154,8 @@ mod tests {
     use axle_hir_core::verdict::{AllocationShape, HirAllocStrategy};
 
     use super::StorageOrigin;
+    use crate::expr::HirAllocation;
     use crate::expr::{HirExpr, HirExprKind};
-    use crate::HirAllocation;
 
     fn expr(kind: HirExprKind) -> HirExpr {
         HirExpr::new(HirNodeId::new(0), Span::dummy(), HirType::I64, kind)

@@ -3,10 +3,13 @@
 
 use axle_common::{DataInit, Mutability};
 use axle_diagnostics::Span;
-use axle_hir::{
-    CallEffect, HirArithBinary, HirAssignExpr, HirBlock, HirCallTarget, HirCastExpr, HirCmpBinary,
-    HirExpr, HirExprKind, HirForOfStmt, HirForPattern, HirIfStmt, HirIncDecExpr, HirIndexExpr,
-    HirLValue, HirNewArray, HirRangeBinary, HirStmt, HirStmtKind, HirVariableDecl, HirWhileStmt,
+use axle_hir::expr::{
+    CallEffect, HirArithBinary, HirAssignExpr, HirCallTarget, HirCastExpr, HirCmpBinary, HirExpr,
+    HirExprKind, HirIncDecExpr, HirIndexExpr, HirLValue, HirNewArray, HirRangeBinary,
+};
+use axle_hir::stmt::{
+    HirBlock, HirForOfStmt, HirForPattern, HirIfStmt, HirStmt, HirStmtKind, HirVariableDecl,
+    HirWhileStmt,
 };
 use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, ParamId};
 use axle_hir_core::ops::{ArithOp, CastKind, CmpOp, IncDecOp};
@@ -523,7 +526,7 @@ fn call_of(target: HirCallTarget, args: Vec<HirExpr>) -> HirExpr {
         HirNodeId::new(0),
         sp(),
         HirType::I32,
-        HirExprKind::Call(axle_hir::HirCallExpr {
+        HirExprKind::Call(axle_hir::expr::HirCallExpr {
             target,
             args,
             callee_span: sp(),

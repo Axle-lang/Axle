@@ -15,7 +15,8 @@
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 
-use axle_hir::{HirExpr, HirExprKind, HirFieldExpr, HirLoopGuardRanges};
+use axle_hir::expr::{HirExpr, HirExprKind, HirFieldExpr};
+use axle_hir::program::HirLoopGuardRanges;
 use axle_hir_core::ids::{HirNodeId, LocalId, ParamId};
 use axle_interval::Interval;
 
@@ -88,7 +89,7 @@ pub(crate) struct RangeCtx {
     pub(super) element_ranges: RefCell<HashMap<LocalId, Interval>>,
     /// Node-ids proven `>= 0` on the converged stamping pass, each keyed to
     /// its full proven [`Interval`] — drained into
-    /// [`HirProgram::nonneg_values`](axle_hir::HirProgram::nonneg_values).
+    /// [`HirProgram::nonneg_values`](axle_hir::program::HirProgram::nonneg_values).
     /// Interior-mutable because `eval` records through a shared `&RangeCtx`.
     pub(super) nonneg: RefCell<HashMap<HirNodeId, Interval>>,
     /// Every `return <expr>` value's interval, recorded **unconditionally** — the
@@ -100,7 +101,7 @@ pub(crate) struct RangeCtx {
     pub(super) ret_ranges: RefCell<HashMap<HirNodeId, Interval>>,
     /// The operand intervals of every `while` guard the converged stamping pass
     /// reached, keyed by the guard's node — drained into
-    /// [`HirProgram::loop_guard_ranges`](axle_hir::HirProgram::loop_guard_ranges).
+    /// [`HirProgram::loop_guard_ranges`](axle_hir::program::HirProgram::loop_guard_ranges).
     pub(super) loop_guards: RefCell<HashMap<HirNodeId, HirLoopGuardRanges>>,
     /// The conditional return summaries published so far
     /// (`HirProgram::fn_return_bounds`) and the method table that resolves a

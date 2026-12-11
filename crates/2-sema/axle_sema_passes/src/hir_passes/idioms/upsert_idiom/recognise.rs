@@ -5,7 +5,8 @@
 //! program computes — so a shape this file does not positively recognise is left
 //! exactly as it was, which costs a probe and nothing else.
 
-use axle_hir::{HirExpr, HirExprKind, HirStmt, HirStmtKind};
+use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir_core::ids::{LocalId, TypeId};
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::MapUpsertOps;
@@ -152,7 +153,7 @@ fn update_of<'a>(
 }
 
 /// The `HirCallExpr` an expression is, if it is a call at all.
-fn as_call(expr: &HirExpr) -> Option<&axle_hir::HirCallExpr> {
+fn as_call(expr: &HirExpr) -> Option<&axle_hir::expr::HirCallExpr> {
     match &expr.kind {
         HirExprKind::Call(c) => Some(c),
         _ => None,
@@ -212,11 +213,11 @@ fn mentions_local(expr: &HirExpr, local: LocalId) -> bool {
 /// Whether `expr` **writes** `local` — the half a read walk cannot see.
 ///
 /// An `Assign` / `Compound` / `IncDec` holds its destination in an
-/// [`HirLValue`](axle_hir::HirLValue), not a child expression, and the fused
+/// [`HirLValue`](axle_hir::expr::HirLValue), not a child expression, and the fused
 /// form re-reads the key for the miss arm.
 fn assigns_local(expr: &HirExpr, local: LocalId) -> bool {
+    use axle_hir::expr::HirLValue;
     use axle_hir::visitor::{walk_hir_lvalue, HirVisit};
-    use axle_hir::HirLValue;
 
     struct Scan {
         want: LocalId,

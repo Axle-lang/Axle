@@ -6,7 +6,7 @@
 //! argument. Exit: a yes or no per argument — the pass decides nothing about
 //! ownership itself, only whether a value without a name needs one.
 
-use axle_hir::{HirExpr, HirExprKind};
+use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir_core::ops::CastKind;
 use axle_hir_core::ty::{ArraySize, HirType};
 

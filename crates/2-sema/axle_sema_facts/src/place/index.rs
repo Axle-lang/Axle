@@ -34,7 +34,7 @@
 //! detector does not run, and the assumption is the one the bare-`Local` test
 //! already made.
 
-use axle_hir::{HirExpr, HirExprKind};
+use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir_core::ids::LocalId;
 
 /// What an index expression does across the iterations of one loop.
@@ -129,7 +129,7 @@ fn loaded(addr: IndexClass) -> IndexClass {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{HirArithBinary, HirBitBinary, HirIndexExpr};
+    use axle_hir::expr::{HirArithBinary, HirBitBinary, HirIndexExpr};
     use axle_hir_core::ids::HirNodeId;
     use axle_hir_core::ops::{ArithOp, BitOp, CastKind};
     use axle_hir_core::stamp::Stamped;
@@ -241,7 +241,7 @@ mod tests {
     /// carries.
     #[test]
     fn test_classify_cast_keeps_the_operand_class() {
-        let widened = expr(HirExprKind::Cast(axle_hir::HirCastExpr {
+        let widened = expr(HirExprKind::Cast(axle_hir::expr::HirCastExpr {
             expr: Box::new(local(7)),
             to: HirType::I64,
             kind: CastKind::IntWidening,

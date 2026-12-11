@@ -507,7 +507,7 @@ fn test_reserved_iteration_contract_is_declared_as_written() {
 ///
 /// `axle_hir_core::naming::{THREAD_TYPE_NAME, THREAD_JOIN_METHOD}` are the pair
 /// `hir_builder::stdlib_class::native_fn` matches to register a call in
-/// [`HirProgram::reraises_captured_exception`](axle_hir::HirProgram::reraises_captured_exception),
+/// [`HirProgram::reraises_captured_exception`](axle_hir::program::HirProgram::reraises_captured_exception),
 /// which is what puts the post-call poll after a `join`. The declaration names
 /// only `IllegalStateException` — the thread body chooses the class it throws —
 /// so the seed is what states that the body's exception crosses the join.
@@ -652,21 +652,21 @@ fn stdlib_metadata_shape_is_pinned_to_schema_version() {
         // way. It catches growth, not every schema break, and a new
         // serialisable field still needs its own `#[serde(default)]` on its
         // own account: `stdlib_metadata()` panics on a blob missing one.
-        ("HirFunction", size_of::<axle_hir::HirFunction>()),
+        ("HirFunction", size_of::<axle_hir::program::HirFunction>()),
         // Reached through a `Vec` on three statement payloads, so a field added
         // to it moves the blob without moving `HirStmt`.
         (
             "HirBoundsPrecheck",
-            size_of::<axle_hir::HirBoundsPrecheck>(),
+            size_of::<axle_hir::stmt::HirBoundsPrecheck>(),
         ),
         // Reached through `HirFunction::locals`, so a field added to it moves
         // every following local of every carried body without moving any pinned
         // struct — the shape a size canary is least able to see on its own.
-        ("HirLocal", size_of::<axle_hir::HirLocal>()),
+        ("HirLocal", size_of::<axle_hir::program::HirLocal>()),
         ("HirType", size_of::<axle_hir_core::ty::HirType>()),
-        ("HirBlock", size_of::<axle_hir::HirBlock>()),
-        ("HirStmt", size_of::<axle_hir::HirStmt>()),
-        ("HirExpr", size_of::<axle_hir::HirExpr>()),
+        ("HirBlock", size_of::<axle_hir::stmt::HirBlock>()),
+        ("HirStmt", size_of::<axle_hir::stmt::HirStmt>()),
+        ("HirExpr", size_of::<axle_hir::expr::HirExpr>()),
     ];
     const EXPECTED: &[(&str, usize)] = &[
         ("StdlibMetadata", 280),
@@ -714,14 +714,14 @@ fn stdlib_metadata_shape_is_pinned_to_schema_version() {
         (
             "HirFunction",
             encoded_len(bincode::serde::encode_to_vec(
-                axle_hir::HirFunction::default(),
+                axle_hir::program::HirFunction::default(),
                 config,
             )),
         ),
         (
             "CallEffect",
             encoded_len(bincode::serde::encode_to_vec(
-                axle_hir::CallEffect::default(),
+                axle_hir::expr::CallEffect::default(),
                 config,
             )),
         ),

@@ -14,7 +14,7 @@
 
 use std::mem;
 
-use axle_hir::HirExpr;
+use axle_hir::expr::HirExpr;
 
 use axle_sema_kernel::graph::build::{Frontier, LoopOpening, LoopPlan, Shape};
 

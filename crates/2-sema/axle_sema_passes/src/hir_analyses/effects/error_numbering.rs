@@ -8,7 +8,7 @@
 //! an implementation detail: a `try` tests its clauses in the order the source
 //! wrote them, so the rank a class gets decides where a `switch` puts it.
 
-use axle_hir::{HirProgram, HirTypeDef};
+use axle_hir::program::{HirProgram, HirTypeDef};
 use axle_hir_core::ids::TypeId;
 use axle_hir_core::verdict::ErrorRanks;
 
@@ -35,7 +35,7 @@ pub(crate) fn run(program: &mut HirProgram) {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::{HirProgram, HirTypeDef};
+    use axle_hir::program::{HirProgram, HirTypeDef};
 
     use crate::tests::analyze_code;
 

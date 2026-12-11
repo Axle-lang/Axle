@@ -43,8 +43,10 @@ use std::mem;
 use axle_diagnostics::Span;
 use axle_hir_core::ids::LocalId;
 
+use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
+use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
+use axle_hir::visitor;
 use axle_hir::visitor::HirVisit;
-use axle_hir::{visitor, HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind};
 
 use axle_sema_facts::cfg::loop_parts::LoopParts;
 use axle_sema_kernel::dataflow::handler_entry::ProtectedBlock;
@@ -159,7 +161,7 @@ impl<F: AssignmentFacts> AssignmentFlow<F> {
         }
     }
 
-    fn visit_if(&mut self, branch: &axle_hir::HirIfStmt) {
+    fn visit_if(&mut self, branch: &axle_hir::stmt::HirIfStmt) {
         self.visit_expr(&branch.condition);
         let then_state = self.run_branch(|s| s.visit_scope(&branch.then_block));
         let then_leaves = branch.then_block.leaves_join();
@@ -188,7 +190,7 @@ impl<F: AssignmentFacts> AssignmentFlow<F> {
 
     /// Each handler starts where [`MustAssigned`]'s handler policy says, the
     /// state before the `try`.
-    fn visit_try(&mut self, attempt: &axle_hir::HirTryCatchStmt) {
+    fn visit_try(&mut self, attempt: &axle_hir::stmt::HirTryCatchStmt) {
         let handler_entry = ProtectedBlock::start_of_the_block(self.assigned.clone());
         let try_state = self.run_branch(|s| s.visit_scope(&attempt.try_block));
         let mut survivors = Vec::new();

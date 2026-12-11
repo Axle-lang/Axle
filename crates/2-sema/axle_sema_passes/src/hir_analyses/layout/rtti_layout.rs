@@ -1,5 +1,5 @@
 //! RTTI layout analysis — which classes may **drop** their `__type_id` header
-//! slot, stamped as [`axle_hir::ClassFacts::rtti`] (`Tagged` / `Tagless`).
+//! slot, stamped as [`axle_hir::program::ClassFacts::rtti`] (`Tagged` / `Tagless`).
 //!
 //! ## Why the header can go
 //!
@@ -26,12 +26,13 @@
 
 use std::collections::HashSet;
 
+use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::program::{HirProgram, HirTypeDef};
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
-use axle_hir::{HirExpr, HirExprKind, HirProgram, HirTypeDef};
 use axle_hir_core::ids::TypeId;
 use axle_hir_core::verdict::RttiLayout;
 
-/// Stamp [`axle_hir::ClassFacts::rtti`] on every class, `Tagless` where the
+/// Stamp [`axle_hir::program::ClassFacts::rtti`] on every class, `Tagless` where the
 /// RTTI header is provably dead. Idempotent: a rerun over unchanged HIR
 /// reaches the same verdict, including back from `Tagless` to `Tagged`.
 pub(crate) fn run(program: &mut HirProgram) {
@@ -246,7 +247,9 @@ impl HirVisit for TypeCheckScanner<'_> {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{HirBlock, HirExpr, HirFunction, HirStmt, HirStmtKind, HirTypeCheck};
+    use axle_hir::expr::{HirExpr, HirTypeCheck};
+    use axle_hir::program::HirFunction;
+    use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
     use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId};
     use axle_hir_core::ty::HirType;
     use axle_hir_core::verdict::HirFunctionKind;

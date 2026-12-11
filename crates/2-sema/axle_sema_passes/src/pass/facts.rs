@@ -25,7 +25,7 @@
 //! breaks it; `axle_cli`'s `opt_floor_equivalence`, which runs the programs,
 //! guards under-declaring.
 
-use axle_hir::HirProgram;
+use axle_hir::program::HirProgram;
 
 /// A fact derived by one pass and read by another, which a rewrite can spoil.
 ///

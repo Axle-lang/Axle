@@ -11,7 +11,8 @@
 //! front end's output that has to carry the cast, and a hand-built payload
 //! would only prove the test agrees with the author's model of it.
 
-use axle_hir::{HirExpr, HirExprKind, HirStmtKind};
+use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::stmt::HirStmtKind;
 use axle_hir_core::ops::CastKind;
 use axle_hir_core::ty::HirType;
 

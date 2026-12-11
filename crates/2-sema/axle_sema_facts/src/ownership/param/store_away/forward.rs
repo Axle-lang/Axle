@@ -8,7 +8,7 @@
 
 use std::collections::BTreeSet;
 
-use axle_hir::HirExpr;
+use axle_hir::expr::HirExpr;
 
 use crate::call::edge::CallEdge;
 

@@ -5,10 +5,12 @@
 
 use std::collections::{HashMap, HashSet};
 
+use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::program::HirProgram;
+use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir::visitor::{
     walk_hir_expr, walk_hir_expr_mut, walk_hir_stmt, walk_hir_stmt_mut, HirVisit, HirVisitMut,
 };
-use axle_hir::{HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind};
 use axle_hir_core::ids::{FunctionId, HirNodeId, TypeId};
 use axle_hir_core::stamp::Reason;
 use axle_hir_core::verdict::{ArrayElementCleanup, RefcountAtomicity};
@@ -273,7 +275,9 @@ impl HirVisitMut for AtomicityStamper<'_> {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{HirArraySegment, HirAwait, HirBlock, HirTypeDef};
+    use axle_hir::expr::{HirArraySegment, HirAwait};
+    use axle_hir::program::HirTypeDef;
+    use axle_hir::stmt::HirBlock;
     use axle_hir_core::ids::{FunctionId, HirNodeId};
     use axle_hir_core::naming::Visibility;
     use axle_hir_core::ty::{ArraySize, HirType};
@@ -327,7 +331,7 @@ mod tests {
             span: sp(),
             facts: Default::default(),
         });
-        p.push_function(axle_hir::HirFunction {
+        p.push_function(axle_hir::program::HirFunction {
             id: FunctionId::new(0),
             name: "main".into(),
             body: HirBlock::new(
@@ -417,7 +421,7 @@ mod tests {
             )],
             axle_hir_core::ids::CleanupSetId::UNSHAREABLE,
         );
-        p.push_function(axle_hir::HirFunction {
+        p.push_function(axle_hir::program::HirFunction {
             id: FunctionId::new(0),
             name: "main".into(),
             body: HirBlock::new(
@@ -477,7 +481,7 @@ mod tests {
             span: sp(),
             facts: Default::default(),
         });
-        let fid = p.push_function(axle_hir::HirFunction {
+        let fid = p.push_function(axle_hir::program::HirFunction {
             id: FunctionId::new(0),
             name: "main".into(),
             body: HirBlock::new(
@@ -590,7 +594,7 @@ mod tests {
         };
         *class_id = None;
         *atomicity = RefcountAtomicity::Plain;
-        p.push_function(axle_hir::HirFunction {
+        p.push_function(axle_hir::program::HirFunction {
             id: FunctionId::new(0),
             name: "main".into(),
             body: HirBlock::new(vec![HirStmt::new(HirStmtKind::Expression(dec), sp())], sp()),
@@ -632,7 +636,7 @@ mod tests {
             panic!("expected a RefcountDec expression");
         };
         *atomicity = RefcountAtomicity::Atomic;
-        p.push_function(axle_hir::HirFunction {
+        p.push_function(axle_hir::program::HirFunction {
             id: FunctionId::new(0),
             name: "main".into(),
             body: HirBlock::new(vec![HirStmt::new(HirStmtKind::Expression(dec), sp())], sp()),
@@ -673,7 +677,7 @@ mod tests {
             HirNodeId::new(0),
             sp(),
             HirType::HeapShared(Box::new(HirType::User(node))),
-            HirExprKind::SharedAlloc(axle_hir::HirAllocation {
+            HirExprKind::SharedAlloc(axle_hir::expr::HirAllocation {
                 escape: Default::default(),
                 ctor: Default::default(),
                 ctor_fid: None,
@@ -683,7 +687,7 @@ mod tests {
                 unwind: Default::default(),
             }),
         );
-        p.push_function(axle_hir::HirFunction {
+        p.push_function(axle_hir::program::HirFunction {
             id: FunctionId::new(0),
             name: "main".into(),
             body: HirBlock::new(
@@ -720,7 +724,7 @@ mod tests {
             name: "Holder".into(),
             base: None,
             traits: Vec::new(),
-            fields: vec![axle_hir::HirField {
+            fields: vec![axle_hir::program::HirField {
                 name: "child".into(),
                 ty: HirType::HeapShared(Box::new(HirType::User(node))),
                 span: sp(),
@@ -760,7 +764,7 @@ mod tests {
             name: "Holder".into(),
             base: None,
             traits: Vec::new(),
-            fields: vec![axle_hir::HirField {
+            fields: vec![axle_hir::program::HirField {
                 name: "child".into(),
                 // Owned, not Shared — no refcount traffic.
                 ty: HirType::HeapOwned(Box::new(HirType::User(node))),
@@ -800,7 +804,7 @@ mod tests {
             name: "Holder".into(),
             base: None,
             traits: Vec::new(),
-            fields: vec![axle_hir::HirField {
+            fields: vec![axle_hir::program::HirField {
                 name: "parent".into(),
                 ty: HirType::HeapWeak(Box::new(HirType::User(node))),
                 span: sp(),

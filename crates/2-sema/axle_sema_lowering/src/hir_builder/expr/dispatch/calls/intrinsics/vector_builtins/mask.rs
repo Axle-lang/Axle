@@ -13,7 +13,7 @@
 //! to the mask word — see `axle_codegen_lowering::vector_builtins::mask`.
 
 use axle_diagnostics::Span;
-use axle_hir::HirExpr;
+use axle_hir::expr::HirExpr;
 use axle_hir_core::vector::{VectorOp, VectorShape};
 
 use super::helpers::{expect_arity, rec_err};

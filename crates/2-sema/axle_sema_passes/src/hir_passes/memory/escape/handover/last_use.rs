@@ -42,7 +42,8 @@
 
 use std::collections::{HashMap, HashSet};
 
-use axle_hir::{ArgHandover, HirBlock, HirExpr, HirExprKind, HirSpawn, HirStmt, HirStmtKind};
+use axle_hir::expr::{ArgHandover, HirExpr, HirExprKind, HirSpawn};
+use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir_core::ids::{LocalId, ParamId};
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::HandedRelease;

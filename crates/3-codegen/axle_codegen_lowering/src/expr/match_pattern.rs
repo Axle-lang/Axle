@@ -7,7 +7,8 @@
 //! value plus the bindings the pattern brought into scope, which the arm's exit
 //! unwinds.
 
-use axle_hir::{HirExpr, HirPattern};
+use axle_hir::expr::HirExpr;
+use axle_hir::pattern::HirPattern;
 use axle_hir_core::ids::{StringId, TypeId};
 use axle_hir_core::ty::HirType;
 
@@ -428,7 +429,9 @@ fn coerce_to_int_type<'ctx, 'hir>(
 mod tests {
     use axle_common::IntBits;
     use axle_diagnostics::Span;
-    use axle_hir::{HirExpr, HirExprKind, HirPattern, HirProgram};
+    use axle_hir::expr::{HirExpr, HirExprKind};
+    use axle_hir::pattern::HirPattern;
+    use axle_hir::program::HirProgram;
     use axle_hir_core::ids::{HirNodeId, LocalId, TypeId};
     use axle_hir_core::ty::HirType;
     use axle_hir_exports::StdlibMetadata;

@@ -12,7 +12,9 @@
 
 use std::collections::HashMap;
 
-use axle_hir::{HirBlock, HirExpr, HirExprKind, HirFunction, HirProgram, HirStmtKind};
+use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::program::{HirFunction, HirProgram};
+use axle_hir::stmt::{HirBlock, HirStmtKind};
 use axle_hir_core::ids::FunctionId;
 use axle_hir_core::ty::HirType;
 

@@ -18,9 +18,10 @@
 //! the same enum the same way, and one resolution is what keeps the
 //! covered-variant set and the stamped discriminants in agreement.
 
-use axle_ast::Mutability;
+use axle_ast::declaration::Mutability;
 use axle_diagnostics::Span;
-use axle_hir::{HirEnumVariant, HirPattern, HirTypeDef};
+use axle_hir::pattern::HirPattern;
+use axle_hir::program::{HirEnumVariant, HirTypeDef};
 use axle_hir_core::ids::{LocalId, TypeId};
 use axle_hir_core::ty::HirType;
 

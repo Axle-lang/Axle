@@ -19,7 +19,7 @@
 
 use std::collections::HashSet;
 
-use axle_hir::HirProgram;
+use axle_hir::program::HirProgram;
 use axle_hir_core::ids::FunctionId;
 
 use axle_sema_facts::call::from_hir::TraitPolicy;

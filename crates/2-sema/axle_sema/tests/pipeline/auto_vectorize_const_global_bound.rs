@@ -2,8 +2,8 @@
 //! literal-bound range does. Compiled from source, since the `Global` bound is
 //! the shape the front end produces.
 
+use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_stmt, HirVisit};
-use axle_hir::{HirStmt, HirStmtKind};
 
 use super::analyze_code;
 

@@ -5,7 +5,7 @@
 //! ranges, or-patterns, struct shapes) that only borrows [`lower_expr`] for
 //! the expressions embedded in literal and range patterns.
 
-use axle_ast::Pattern;
+use axle_ast::pattern::Pattern;
 
 use super::lower_expr;
 use crate::doc::Doc;

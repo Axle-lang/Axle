@@ -1,6 +1,6 @@
 //! Per-function "implicit tail expression returns a value" analysis.
 //!
-//! Stamps [`axle_hir::HirFunction::tail_expr_returns`]: `true` when the
+//! Stamps [`axle_hir::program::HirFunction::tail_expr_returns`]: `true` when the
 //! body ends in an implicit tail expression (`body.result`) whose value
 //! must be routed into a real `ret` because both the declared
 //! `return_type` and the promoted `effective_return_type` are non-Unit —
@@ -40,7 +40,8 @@
 //!
 //! Exit invariant: every function carries its final `tail_expr_returns`.
 
-use axle_hir::{HirExpr, HirProgram};
+use axle_hir::expr::HirExpr;
+use axle_hir::program::HirProgram;
 use axle_hir_core::ty::HirType;
 
 /// `true` when this tail hands nothing back — its type is `Unit` **and** every
@@ -74,8 +75,10 @@ pub(crate) fn run(program: &mut HirProgram) {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
+    use axle_hir::expr::{HirExpr, HirExprKind};
     use axle_hir::pattern::HirPattern;
-    use axle_hir::{HirBlock, HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt, HirStmtKind};
+    use axle_hir::program::{HirFunction, HirProgram};
+    use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
     use axle_hir_core::ids::HirNodeId;
     use axle_hir_core::ty::HirType;
 
@@ -98,20 +101,20 @@ mod tests {
         match_tail(ty, vec![returning_arm(), yielding_arm()])
     }
 
-    fn match_tail(ty: HirType, arms: Vec<axle_hir::HirMatchArm>) -> HirExpr {
+    fn match_tail(ty: HirType, arms: Vec<axle_hir::expr::HirMatchArm>) -> HirExpr {
         HirExpr::new(
             HirNodeId::new(0),
             Span::dummy(),
             ty,
-            HirExprKind::Match(axle_hir::HirMatch {
+            HirExprKind::Match(axle_hir::expr::HirMatch {
                 scrutinee: Box::new(tail_expr(HirType::I32)),
                 arms,
             }),
         )
     }
 
-    fn arm(body: HirExpr) -> axle_hir::HirMatchArm {
-        axle_hir::HirMatchArm {
+    fn arm(body: HirExpr) -> axle_hir::expr::HirMatchArm {
+        axle_hir::expr::HirMatchArm {
             pattern: HirPattern::Wildcard,
             guard: None,
             body,
@@ -119,8 +122,8 @@ mod tests {
         }
     }
 
-    fn returning_arm() -> axle_hir::HirMatchArm {
-        let body = axle_hir::HirBlock::new(
+    fn returning_arm() -> axle_hir::expr::HirMatchArm {
+        let body = axle_hir::stmt::HirBlock::new(
             vec![HirStmt::new(
                 HirStmtKind::Return(Some(tail_expr(HirType::I32))),
                 Span::dummy(),
@@ -135,7 +138,7 @@ mod tests {
         ))
     }
 
-    fn yielding_arm() -> axle_hir::HirMatchArm {
+    fn yielding_arm() -> axle_hir::expr::HirMatchArm {
         arm(tail_expr(HirType::I32))
     }
 

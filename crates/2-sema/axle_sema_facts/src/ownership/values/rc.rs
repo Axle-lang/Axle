@@ -18,8 +18,9 @@
 
 use std::collections::{HashMap, HashSet};
 
+use axle_hir::expr::{CaptureSource, HirExpr, HirExprKind, HirLValue};
+use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_expr, walk_hir_lvalue, walk_hir_stmt, HirVisit};
-use axle_hir::{CaptureSource, HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind};
 use axle_hir_core::ids::LocalId;
 use axle_hir_core::ty::HirType;
 
@@ -171,7 +172,7 @@ pub enum AliasPairKept {
 /// `let alias = cur;`.
 ///
 /// Dropping is a **pair**, so the answer is stamped once on the binding
-/// ([`axle_hir::HirLocal::refcount_pair_is_net_zero`]) and read by both consumers:
+/// ([`axle_hir::program::HirLocal::refcount_pair_is_net_zero`]) and read by both consumers:
 /// `drop_insertion` folds a first store into a declaration before it walks, so a
 /// set recomputed on each side would see different bodies and take the dec
 /// without the inc.
@@ -409,7 +410,7 @@ fn resolve_pure_shared_source(expr: &HirExpr) -> Option<&HirExpr> {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{HirCallExpr, HirCallTarget, HirFieldExpr};
+    use axle_hir::expr::{HirCallExpr, HirCallTarget, HirFieldExpr};
     use axle_hir_core::ids::{FunctionId, HirNodeId, TypeId};
 
     use super::*;
@@ -517,7 +518,7 @@ mod tests {
     fn ternary(then_expr: HirExpr, else_expr: HirExpr) -> HirExpr {
         let cond = expr(HirExprKind::BoolLiteral(true), HirType::Bool);
         expr(
-            HirExprKind::Ternary(axle_hir::HirConditional {
+            HirExprKind::Ternary(axle_hir::expr::HirConditional {
                 cond: Box::new(cond),
                 then_expr: Box::new(then_expr),
                 else_expr: Box::new(else_expr),
@@ -528,7 +529,7 @@ mod tests {
 
     /// A block arm yielding `tail`, with `stmts` ahead of it.
     fn block_arm(stmts: Vec<HirStmt>, tail: HirExpr) -> HirExpr {
-        let mut block = axle_hir::HirBlock::new(stmts, Span::dummy());
+        let mut block = axle_hir::stmt::HirBlock::new(stmts, Span::dummy());
         block.result = Some(Box::new(tail));
         expr(HirExprKind::Block(Box::new(block)), shared_ty())
     }

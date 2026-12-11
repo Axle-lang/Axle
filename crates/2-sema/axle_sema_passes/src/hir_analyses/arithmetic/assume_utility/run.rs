@@ -1,7 +1,7 @@
 //! The pass body: files each bound the callee provably never uses and narrows
 //! the announcement on its argument.
 
-use axle_hir::HirProgram;
+use axle_hir::program::HirProgram;
 
 use axle_sema_decisions::{record, Blocker, Decision, Outcome, Subject};
 

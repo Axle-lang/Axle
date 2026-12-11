@@ -3,7 +3,7 @@
 //! user struct types ([`crate::decl_types`]).
 
 use axle_common::abi::runtime_fn::def_for_symbol;
-use axle_hir::{HirFunction, HirParameter};
+use axle_hir::program::{HirFunction, HirParameter};
 
 use axle_codegen_llvm_kernel::annotate::{AttrKind, FnAttrPlan};
 use axle_codegen_llvm_kernel::calls::CallShape;
@@ -366,7 +366,8 @@ fn apply_native_readonly_query<'ctx, 'hir>(
 mod tests {
     use axle_common::abi::symbol;
     use axle_diagnostics::Span;
-    use axle_hir::{HirBlock, HirProgram};
+    use axle_hir::program::HirProgram;
+    use axle_hir::stmt::HirBlock;
     use axle_hir_core::ty::HirType;
     use axle_hir_core::verdict::CallConvention;
     use axle_hir_exports::StdlibMetadata;

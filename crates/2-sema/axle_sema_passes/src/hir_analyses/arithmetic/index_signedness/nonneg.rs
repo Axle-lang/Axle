@@ -10,8 +10,9 @@
 
 use std::collections::HashSet;
 
+use axle_hir::expr::HirExprKind;
+use axle_hir::stmt::{HirBlock, HirForPattern, HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_block, walk_hir_stmt, HirVisit};
-use axle_hir::{HirBlock, HirExprKind, HirForPattern, HirStmt, HirStmtKind};
 use axle_hir_core::ids::LocalId;
 use axle_interval::{Interval, POS_INF};
 
@@ -24,7 +25,7 @@ use crate::hir_analyses::nonneg_facts::{term_key, NonNegFacts, SRC_INDEX_SIGNEDN
 /// `let x = <lit≥0>` or a `for x of <lit≥0>..hi` induction) AND is never
 /// written afterwards — any `Assign` / `Compound` / `IncDec` / `&x` poisons
 /// the proof (this pass does not track value flow). The write set is the
-/// shared binding-write set ([`axle_hir::HirBlock::binding_writes`], which
+/// shared binding-write set ([`axle_hir::stmt::HirBlock::binding_writes`], which
 /// records bare-local targets — including one nested in an lvalue index
 /// such as `arr[i = -1]` — plus address-of); this pass only adds the seed
 /// scan and the demotion.
@@ -106,7 +107,8 @@ impl HirVisit for NonNegSeeds {
 mod tests {
     use axle_common::Mutability;
     use axle_diagnostics::Span;
-    use axle_hir::{HirAssignExpr, HirExpr, HirIncDecExpr, HirLValue, HirVariableDecl};
+    use axle_hir::expr::{HirAssignExpr, HirExpr, HirIncDecExpr, HirLValue};
+    use axle_hir::stmt::HirVariableDecl;
     use axle_hir_core::ids::HirNodeId;
     use axle_hir_core::ops::{ArithOp, IncDecOp};
     use axle_hir_core::stamp::Stamped;
@@ -199,7 +201,8 @@ mod tests {
     #[test]
     fn test_compute_nonneg_forof_literal_lo_seeds_induction() {
         // `for i of 0..n { }` → induction seeded nonneg from `lo = 0`.
-        use axle_hir::{HirForOfStmt, HirForPattern, HirRangeBinary};
+        use axle_hir::expr::HirRangeBinary;
+        use axle_hir::stmt::{HirForOfStmt, HirForPattern};
         use axle_hir_core::verdict::RangeSignedness;
         let range = expr(HirExprKind::RangeBinary(HirRangeBinary {
             inclusive: false,
@@ -273,7 +276,7 @@ mod tests {
     /// constant to a human, an `ArithBinary` to `as_int_literal`.
     #[test]
     fn test_compute_nonneg_arith_init_does_not_seed() {
-        use axle_hir::HirArithBinary;
+        use axle_hir::expr::HirArithBinary;
         use axle_hir_core::ty::ScalarSignedness;
         let sum = expr(HirExprKind::ArithBinary(HirArithBinary {
             div: Default::default(),
@@ -337,7 +340,8 @@ mod tests {
     /// counter's first value, and it is negative.
     #[test]
     fn test_compute_nonneg_forof_negative_lo_does_not_seed_induction() {
-        use axle_hir::{HirForOfStmt, HirForPattern, HirRangeBinary};
+        use axle_hir::expr::HirRangeBinary;
+        use axle_hir::stmt::{HirForOfStmt, HirForPattern};
         use axle_hir_core::verdict::RangeSignedness;
         let range = expr(HirExprKind::RangeBinary(HirRangeBinary {
             inclusive: false,
@@ -364,7 +368,8 @@ mod tests {
     /// direction.
     #[test]
     fn test_compute_nonneg_forof_non_literal_lo_does_not_seed_induction() {
-        use axle_hir::{HirForOfStmt, HirForPattern, HirRangeBinary};
+        use axle_hir::expr::HirRangeBinary;
+        use axle_hir::stmt::{HirForOfStmt, HirForPattern};
         use axle_hir_core::verdict::RangeSignedness;
         let range = expr(HirExprKind::RangeBinary(HirRangeBinary {
             inclusive: false,
@@ -390,7 +395,7 @@ mod tests {
     /// so the binding is not seeded — the `RangeBinary` shape guard.
     #[test]
     fn test_compute_nonneg_forof_over_array_does_not_seed_binding() {
-        use axle_hir::{HirForOfStmt, HirForPattern};
+        use axle_hir::stmt::{HirForOfStmt, HirForPattern};
         let for_of = HirStmt::new(
             HirStmtKind::ForOf(HirForOfStmt {
                 pattern: HirForPattern::Identifier(LocalId::new(0)),
@@ -409,7 +414,8 @@ mod tests {
     /// loop-control value, and a body write replaces it with anything.
     #[test]
     fn test_compute_nonneg_forof_body_writing_induction_demotes_it() {
-        use axle_hir::{HirForOfStmt, HirForPattern, HirRangeBinary};
+        use axle_hir::expr::HirRangeBinary;
+        use axle_hir::stmt::{HirForOfStmt, HirForPattern};
         use axle_hir_core::verdict::RangeSignedness;
         let assign = expr(HirExprKind::Assign(HirAssignExpr {
             target: HirLValue::Local(LocalId::new(0)),

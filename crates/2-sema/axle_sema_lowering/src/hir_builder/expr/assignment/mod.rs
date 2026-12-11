@@ -13,9 +13,11 @@
 //! invisible — and the shapes it must decline, starting with a
 //! side-effecting index — are stated in that module.
 
-use axle_ast::Expression as AstExpression;
+use axle_ast::expression::Expression as AstExpression;
 use axle_diagnostics::Span;
-use axle_hir::{HirAssignExpr, HirCompoundExpr, HirExpr, HirExprKind, HirIncDecExpr, HirLValue};
+use axle_hir::expr::{
+    HirAssignExpr, HirCompoundExpr, HirExpr, HirExprKind, HirIncDecExpr, HirLValue,
+};
 use axle_hir_core::ops::IncDecOp;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::{ArithOverflow, OverflowSafety};
@@ -236,8 +238,10 @@ pub(crate) fn lvalue_type(ctx: &LowerCtx, lv: &HirLValue) -> HirType {
 
 #[cfg(test)]
 mod tests {
+    use axle_ast::declaration::Mutability;
     use axle_ast::expression::BinaryOp as AstBinaryOp;
-    use axle_ast::{Expression, ExpressionKind, Mutability, NodeId};
+    use axle_ast::expression::{Expression, ExpressionKind};
+    use axle_ast::NodeId;
     use axle_hir_core::ids::LocalId;
     use axle_hir_core::ops::{ArithOp, BitOp, CompoundOp};
     use axle_hir_core::ty::{ArraySize, HirType};

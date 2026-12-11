@@ -19,7 +19,7 @@
 
 use axle_ast::expression::StringPart;
 use axle_diagnostics::Span;
-use axle_hir::{HirCallTarget, HirExpr, HirExprKind};
+use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
 use axle_hir_core::ops::CastKind;
 use axle_hir_core::tables::primitive_methods;
 use axle_hir_core::ty::{HirType, ScalarSignedness};
@@ -188,7 +188,7 @@ fn ensure_string(ctx: &mut LowerCtx, expr: HirExpr) -> HirExpr {
         arg = ctx.make_expr(
             arg.span,
             HirType::I32,
-            HirExprKind::Cast(axle_hir::HirCastExpr {
+            HirExprKind::Cast(axle_hir::expr::HirCastExpr {
                 signedness: ScalarSignedness::default(),
                 expr: Box::new(arg),
                 to: HirType::I32,
@@ -350,7 +350,8 @@ mod tests {
 
     #[test]
     fn test_from_interpolation_folds_a_literal_and_a_constant_expression() {
-        use axle_ast::{Expression, ExpressionKind, NodeId};
+        use axle_ast::expression::{Expression, ExpressionKind};
+        use axle_ast::NodeId;
         let mut ctx = LowerCtx::new();
         let parts = vec![
             StringPart::Literal("hello ".to_string()),
@@ -401,7 +402,7 @@ mod tests {
     /// `ctx.naming.ids.lookup_function`; the body/kind is irrelevant to
     /// this unit test.
     fn register_stringify_stub(ctx: &mut LowerCtx, fn_name: &str) {
-        let fid = ctx.program.push_function(axle_hir::HirFunction {
+        let fid = ctx.program.push_function(axle_hir::program::HirFunction {
             name: fn_name.to_string(),
             ..Default::default()
         });

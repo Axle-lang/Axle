@@ -6,7 +6,7 @@
 //! reads and statement-context writes replaced by their raw accesses; the
 //! published bridge is left untouched for any later reader.
 
-use axle_hir::HirProgram;
+use axle_hir::program::HirProgram;
 
 use axle_sema_kernel::relational::Dbc;
 

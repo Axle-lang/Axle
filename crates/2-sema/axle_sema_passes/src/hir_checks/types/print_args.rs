@@ -15,8 +15,10 @@
 //! `HirType::print_rendering` carries the set: this check refuses its `None`,
 //! and codegen transcribes the `PrintRendering` it returns.
 
+use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
+use axle_hir::pretty;
+use axle_hir::program::HirProgram;
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
-use axle_hir::{pretty, HirCallTarget, HirExpr, HirExprKind, HirProgram};
 use axle_hir_core::tables::builtins;
 
 use crate::error::SemanticError;

@@ -29,7 +29,9 @@
 //! Entry: the author's body, with `refcount_balance` already run. Exit: every
 //! qualifying store is followed by the release of the reference it displaced.
 
-use axle_hir::{HirExpr, HirExprKind, HirFieldExpr, HirLValue, HirStmt, NodeBuilder};
+use axle_hir::build::NodeBuilder;
+use axle_hir::expr::{HirExpr, HirExprKind, HirFieldExpr, HirLValue};
+use axle_hir::stmt::HirStmt;
 use axle_hir_core::ids::LocalId;
 use axle_hir_core::ops::CastKind;
 use axle_hir_core::ty::HirType;
@@ -160,8 +162,9 @@ fn peel_payload_view(expr: &HirExpr) -> &HirExpr {
 
 #[cfg(test)]
 mod tests {
+    use axle_hir::expr::{HirExpr, HirExprKind};
+    use axle_hir::program::HirFunction;
     use axle_hir::visitor::{walk_hir_expr, HirVisit};
-    use axle_hir::{HirExpr, HirExprKind, HirFunction};
 
     use crate::tests;
 

@@ -1,6 +1,6 @@
 //! Per-function "is a generic-template body" analysis.
 //!
-//! Stamps [`axle_hir::HirFunction::is_template_body`] `true` on every
+//! Stamps [`axle_hir::program::HirFunction::is_template_body`] `true` on every
 //! method (instance / static / ctor / dtor) whose owning class is an
 //! **un-instantiated generic template** — a `HirTypeDef::Class` that
 //! still carries `type_params` and no `type_args`. Those bodies hold
@@ -29,10 +29,10 @@
 
 use std::collections::HashSet;
 
-use axle_hir::{HirProgram, HirTypeDef};
+use axle_hir::program::{HirProgram, HirTypeDef};
 
 /// Run the template-body analysis over every function in `program`,
-/// writing the result to each [`axle_hir::HirFunction::is_template_body`].
+/// writing the result to each [`axle_hir::program::HirFunction::is_template_body`].
 ///
 /// Idempotent — a second invocation overwrites the previous result with
 /// the same value provided the type table didn't change in between.
@@ -81,7 +81,8 @@ pub(crate) fn run(program: &mut HirProgram) {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{HirBlock, HirFunction, HirProgram, HirTypeDef};
+    use axle_hir::program::{HirFunction, HirProgram, HirTypeDef};
+    use axle_hir::stmt::HirBlock;
     use axle_hir_core::ids::{ParamId, TypeId};
     use axle_hir_core::ty::HirType;
     use axle_hir_core::verdict::HirFunctionKind;

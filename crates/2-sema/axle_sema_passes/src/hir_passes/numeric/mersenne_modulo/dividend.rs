@@ -7,7 +7,7 @@
 //!
 //! Entry: the left operand of an admitted `%`. Exit: a yes/no.
 
-use axle_hir::{HirExpr, HirExprKind};
+use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir_core::ops::{ArithOp, BitOp};
 
 /// The most nodes a dividend may have. The fold reads it four times, so this

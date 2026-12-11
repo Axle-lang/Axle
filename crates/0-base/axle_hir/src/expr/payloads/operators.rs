@@ -99,7 +99,7 @@ impl HirArithBinary {
 
     /// `true` when this division or remainder cannot trap, whatever the
     /// dividend. The one answer to "can this division abort", shared with
-    /// [`Self::can_trap`](crate::HirArithBinary::can_trap).
+    /// [`Self::can_trap`](crate::expr::HirArithBinary::can_trap).
     ///
     /// A float one never does: IEEE-754 answers a zero divisor with `±Inf` or
     /// `NaN`. An integer one traps on `0` and on `-1` (paired with `INT_MIN` the

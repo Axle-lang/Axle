@@ -9,7 +9,7 @@
 //! guard in front of a real out-of-bounds read. Only `relational`'s elisions are
 //! counted: a loop's precheck also marks its accesses elided, and traps first.
 
-use axle_hir::HirProgram;
+use axle_hir::program::HirProgram;
 
 use axle_sema::Transform;
 

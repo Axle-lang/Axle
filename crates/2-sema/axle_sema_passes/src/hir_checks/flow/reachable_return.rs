@@ -7,9 +7,9 @@
 //! `TailExpression::FallsThrough`). Here `TailExpression::Exits`: a block's tail expression is the
 //! function's implicit return value, so it counts as termination.
 
-use axle_hir::control_flow::TailExpression;
 use axle_hir::pretty::pretty_type;
-use axle_hir::{HirFunction, HirTypeDef};
+use axle_hir::program::{HirFunction, HirTypeDef};
+use axle_hir::query::control_flow::TailExpression;
 use axle_hir_core::ids::TypeId;
 
 use crate::error::SemanticError;
@@ -22,7 +22,7 @@ pub(super) fn check_function(
     errors: &mut Vec<SemanticError>,
 ) {
     // The structural termination walk is shared with
-    // `hir_passes::memory::drop_insertion` via `axle_hir::control_flow`; here a
+    // `hir_passes::memory::drop_insertion` via `axle_hir::query::control_flow`; here a
     // tail expression IS the function's implicit return, so
     // `tail_is_exit = true`.
     if !f.body.terminates(TailExpression::Exits) {
@@ -37,7 +37,9 @@ pub(super) fn check_function(
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{HirBlock, HirExpr, HirExprKind, HirFunction, HirIfStmt, HirStmt, HirStmtKind};
+    use axle_hir::expr::{HirExpr, HirExprKind};
+    use axle_hir::program::HirFunction;
+    use axle_hir::stmt::{HirBlock, HirIfStmt, HirStmt, HirStmtKind};
     use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId};
     use axle_hir_core::ty::HirType;
     use axle_hir_core::verdict::HirFunctionKind;
@@ -164,7 +166,7 @@ mod tests {
         );
         let body = HirBlock::new(vec![], sp());
         let while_stmt = HirStmt::new(
-            HirStmtKind::While(axle_hir::HirWhileStmt {
+            HirStmtKind::While(axle_hir::stmt::HirWhileStmt {
                 condition: cond,
                 body,
                 bounds_prechecks: Vec::new(),
@@ -199,7 +201,7 @@ mod tests {
             sp(),
         );
         let while_stmt = HirStmt::new(
-            HirStmtKind::While(axle_hir::HirWhileStmt {
+            HirStmtKind::While(axle_hir::stmt::HirWhileStmt {
                 condition: cond,
                 body,
                 bounds_prechecks: Vec::new(),
@@ -229,7 +231,7 @@ mod tests {
         );
         let inner = HirBlock::new(vec![HirStmt::new(HirStmtKind::Break, sp())], sp());
         let while_stmt = HirStmt::new(
-            HirStmtKind::While(axle_hir::HirWhileStmt {
+            HirStmtKind::While(axle_hir::stmt::HirWhileStmt {
                 condition: cond,
                 body: inner,
                 bounds_prechecks: Vec::new(),
@@ -259,7 +261,7 @@ mod tests {
         );
         let body = HirBlock::new(vec![], sp());
         let while_stmt = HirStmt::new(
-            HirStmtKind::While(axle_hir::HirWhileStmt {
+            HirStmtKind::While(axle_hir::stmt::HirWhileStmt {
                 condition: cond_var,
                 body,
                 bounds_prechecks: Vec::new(),
@@ -292,7 +294,7 @@ mod tests {
         );
         let body = HirBlock::new(vec![], sp());
         let dw = HirStmt::new(
-            HirStmtKind::DoWhile(axle_hir::HirDoWhileStmt {
+            HirStmtKind::DoWhile(axle_hir::stmt::HirDoWhileStmt {
                 body,
                 condition: cond,
                 meta: Default::default(),
@@ -309,7 +311,7 @@ mod tests {
     fn for_no_condition_without_break_terminates() {
         let body = HirBlock::new(vec![], sp());
         let fl = HirStmt::new(
-            HirStmtKind::ForLoop(axle_hir::HirForLoopStmt {
+            HirStmtKind::ForLoop(axle_hir::stmt::HirForLoopStmt {
                 init: None,
                 condition: None,
                 update: None,
@@ -361,7 +363,7 @@ mod tests {
     fn synchronized_returning_body_terminates() {
         let body = HirBlock::new(
             vec![HirStmt::new(
-                HirStmtKind::Synchronized(axle_hir::HirSynchronizedStmt {
+                HirStmtKind::Synchronized(axle_hir::stmt::HirSynchronizedStmt {
                     lock: HirExpr::new(
                         HirNodeId::new(3),
                         sp(),

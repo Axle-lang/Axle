@@ -1,7 +1,7 @@
 //! The stamped buffer grow reaches emission.
 //!
 //! `hir_passes::idioms::realloc_idiom` folds an allocation / copy / free into one
-//! stamped [`axle_hir::HirNewArray::supersedes`], **deleting** the copy and
+//! stamped [`axle_hir::expr::HirNewArray::supersedes`], **deleting** the copy and
 //! the free on the strength of the allocator carrying the contents across. The
 //! two halves fail invisibly through each other: a stamp codegen never reads
 //! looks exactly like a shape sema never recognised, and both leave a program

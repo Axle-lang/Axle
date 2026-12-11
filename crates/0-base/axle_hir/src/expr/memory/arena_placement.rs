@@ -12,7 +12,7 @@ impl HirExpr {
     /// `true` when `self` is arena storage or may become it: an arena object, a
     /// `new T[n]` already routed there, a `new T()` object (`escape_promote`
     /// rewrites one that stays in its frame to an arena object), or a `new T[n]`
-    /// of the shape the arena holds ([`crate::HirNewArray::fits_the_arena`]),
+    /// of the shape the arena holds ([`crate::expr::HirNewArray::fits_the_arena`]),
     /// whatever its confinement verdict says yet.
     ///
     /// Errs towards `true`: a reader keying a refusal on it refuses more, never

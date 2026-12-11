@@ -32,7 +32,8 @@
 
 use std::collections::HashSet;
 
-use axle_hir::{HirCallTarget, HirExprKind, HirFunction, HirProgram, HirTypeDef};
+use axle_hir::expr::{HirCallTarget, HirExprKind};
+use axle_hir::program::{HirFunction, HirProgram, HirTypeDef};
 use axle_hir_core::ids::TypeId;
 
 use axle_sema_facts::ownership::reclaim::clean_move_in_locals;
@@ -54,7 +55,7 @@ pub(in super::super) struct OwnedArrayInputs<'a> {
     pub(in super::super) traits: &'a HashSet<TypeId>,
     pub(in super::super) types: &'a [(TypeId, HirTypeDef)],
     /// Every stdlib class whose value is a registry index — see
-    /// [`axle_hir::HirProgram::stdlib_handle_classes`].
+    /// [`axle_hir::program::HirProgram::stdlib_handle_classes`].
     pub(in super::super) handle_classes: &'a HashSet<TypeId>,
     pub(in super::super) results: ResultProofs<'a>,
 }

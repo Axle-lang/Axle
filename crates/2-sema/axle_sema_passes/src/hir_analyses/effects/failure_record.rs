@@ -25,7 +25,7 @@
 //! An un-run pass leaves every function [`FailureRecord::Barred`]: the plain
 //! signature, on both sides of every call.
 
-use axle_hir::{HirFunction, HirProgram};
+use axle_hir::program::{HirFunction, HirProgram};
 use axle_hir_core::verdict::{FailureRecord, FunctionAddress, HirFunctionKind};
 
 /// Stamp every function's [`FailureRecord`].

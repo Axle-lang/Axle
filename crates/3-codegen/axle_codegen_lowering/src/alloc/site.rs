@@ -3,7 +3,7 @@
 //! readable without reading the lowering. Its fields travel together through
 //! every stage.
 
-use axle_hir::{HirAllocation, HirArenaAllocation, HirExpr, UnwindReplay};
+use axle_hir::expr::{HirAllocation, HirArenaAllocation, HirExpr, UnwindReplay};
 use axle_hir_core::ids::{FunctionId, TypeId};
 use axle_hir_core::verdict::CtorDisposition;
 
@@ -19,10 +19,10 @@ pub(crate) struct AllocSite<'a> {
     /// statements after the allocation.
     pub ctor: CtorDisposition,
     /// The owned-local cleanups the post-ctor unwind edge replays, from the
-    /// allocation's own [`axle_hir::UnwindEdge`].
+    /// allocation's own [`axle_hir::expr::UnwindEdge`].
     pub unwind: UnwindReplay<'a>,
     /// The destructor an arena-resident object registers with the arena, from
-    /// [`axle_hir::HirArenaAllocation::finalizer`]. `None` on every other tier,
+    /// [`axle_hir::expr::HirArenaAllocation::finalizer`]. `None` on every other tier,
     /// whose teardown `drop_insertion` places as statements.
     pub finalizer: Option<FunctionId>,
     /// The constructor this site runs, from `HirAllocation::ctor_fid` /

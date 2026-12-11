@@ -22,7 +22,7 @@
 //! `grep unsafe` find every such site.
 
 use axle_diagnostics::Span;
-use axle_hir::{HirCastExpr, HirExpr, HirExprKind};
+use axle_hir::expr::{HirCastExpr, HirExpr, HirExprKind};
 use axle_hir_core::ops::CastKind;
 use axle_hir_core::ty::{HirType, ScalarSignedness};
 

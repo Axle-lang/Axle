@@ -2,7 +2,7 @@
 
 **Layer L3** — the lowering of a typed HIR program into in-memory LLVM modules.
 
-Translates [`axle_hir::HirProgram`] into LLVM IR through
+Translates [`axle_hir::program::HirProgram`] into LLVM IR through
 [`axle_codegen_llvm_kernel`] and returns the module. It runs no pass pipeline,
 emits no object and links nothing: [`axle_codegen`] does those to what this
 crate returns.
@@ -115,7 +115,7 @@ What each holds and why is
 - [`docs/internal/overview/pipeline.md`](/docs/internal/overview/pipeline.md)
   — where codegen fits in the AST → HIR → IR → binary pipeline.
 
-[`axle_hir::HirProgram`]: /crates/0-base/axle_hir/src/lib.rs
+[`axle_hir::program::HirProgram`]: /crates/0-base/axle_hir/src/lib.rs
 
 [`axle_codegen_llvm_kernel`]: /crates/3-codegen/axle_codegen_llvm_kernel/README.md
 

@@ -191,7 +191,7 @@ mod tests {
     use axle_hir_core::ty::HirType;
     use axle_hir_core::verdict::{AccessBytes, HirLenSource, IndexSignedness, LoadAbiAttrs};
 
-    use crate::{HirFieldExpr, HirIndexExpr};
+    use crate::expr::{HirFieldExpr, HirIndexExpr};
 
     use super::*;
 

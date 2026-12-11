@@ -25,7 +25,7 @@ codegen — sema decides, codegen transcribes (CONV-001).
 ## The `HirPattern` surface
 
 `axle_hir/src/pattern.rs` defines the lowered pattern codegen matches on
-directly (no dependency on `axle_ast::Pattern`):
+directly (no dependency on `axle_ast::pattern::Pattern`):
 
 | Variant | Source form | Lowered to (codegen) |
 |---|---|---|

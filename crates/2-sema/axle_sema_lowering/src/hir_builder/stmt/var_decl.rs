@@ -3,11 +3,13 @@
 //! initializer, and registers the binding in the current scope frame so later
 //! identifier lookups see it.
 
+use axle_ast::declaration::Mutability;
 use axle_ast::declaration::VariableDecl as AstVarDecl;
 use axle_ast::types::AxleType;
-use axle_ast::Mutability;
 use axle_diagnostics::Span;
-use axle_hir::{HirExpr, HirExprKind, HirLocal, HirStmt, HirStmtKind, HirVariableDecl};
+use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::program::HirLocal;
+use axle_hir::stmt::{HirStmt, HirStmtKind, HirVariableDecl};
 use axle_hir_core::ty::HirType;
 
 use crate::assignability::AssignContext;
@@ -165,8 +167,8 @@ fn silent_copy_source(
 /// Decided here, at the binding, so it is stamped once; the proofs read it
 /// through `axle_sema_facts::place::counts::BufferCounts`, and codegen does not
 /// read the field.
-fn static_array_count(init: &axle_hir::HirExpr) -> Option<u64> {
-    use axle_hir::HirExprKind;
+fn static_array_count(init: &axle_hir::expr::HirExpr) -> Option<u64> {
+    use axle_hir::expr::HirExprKind;
 
     let count_expr = match &init.kind {
         HirExprKind::ArrayRepeat { count, .. } => count,
@@ -190,7 +192,7 @@ fn static_array_count(init: &axle_hir::HirExpr) -> Option<u64> {
 /// declared-type side as well as the offending expression.
 fn check_assignability(
     ctx: &mut LowerCtx,
-    init: &axle_hir::HirExpr,
+    init: &axle_hir::expr::HirExpr,
     slot_ty: &HirType,
     decl_span: Span,
 ) {
@@ -219,10 +221,10 @@ fn check_assignability(
 /// time with the same value, type and span. What is left is the **bitwise**
 /// constant expression: `let x : i8 = 5 << 5;` is 160 and no bitwise lowering
 /// folds.
-fn check_const_overflow(ctx: &mut LowerCtx, init: &axle_hir::HirExpr, slot_ty: &HirType) {
+fn check_const_overflow(ctx: &mut LowerCtx, init: &axle_hir::expr::HirExpr, slot_ty: &HirType) {
     if matches!(
         init.kind,
-        axle_hir::HirExprKind::IntLiteral(_) | axle_hir::HirExprKind::ArithBinary(_)
+        axle_hir::expr::HirExprKind::IntLiteral(_) | axle_hir::expr::HirExprKind::ArithBinary(_)
     ) {
         return;
     }
@@ -315,7 +317,7 @@ mod tests {
     use axle_ast::expression::{Expression, ExpressionKind};
     use axle_ast::types::AxleType;
     use axle_common::NodeId;
-    use axle_hir::HirExprKind;
+    use axle_hir::expr::HirExprKind;
 
     use super::*;
     use crate::hir_builder::scope::SymbolKind;

@@ -52,7 +52,7 @@ fn fact(n : i32, acc : i32) : i32 {
    `return Call(Function(self_id), args)` with `args.len() == arity`.
 2. **Shadow** (`prepare_shadows`): one mutable shadow local per
    parameter, seeded `let tre.param_i = param_i;`.
-3. **Swap** (`swap_params`): `axle_hir::ParamRename` rewrites every read,
+3. **Swap** (`swap_params`): `axle_hir::build::ParamRename` rewrites every read,
    store and closure capture of `Param(i)` in the body to `Local(shadow[i])`.
    A capture left on the parameter would read its slot, which keeps the first
    call's argument: a closure built on a later turn would see a stale value.

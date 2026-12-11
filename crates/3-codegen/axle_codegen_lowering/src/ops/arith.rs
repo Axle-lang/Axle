@@ -5,7 +5,7 @@
 //! The integer div/mod UB guards and the reading of sema's per-node division
 //! facts live in [`super::div_guard`]; float division has no guard.
 
-use axle_hir::HirArithBinary;
+use axle_hir::expr::HirArithBinary;
 use axle_hir_core::ops::ArithOp;
 use axle_hir_core::ty::{HirType, ScalarSignedness};
 use axle_hir_core::verdict::{ArithOverflow, PlainOverflow};
@@ -357,7 +357,9 @@ pub(crate) fn arith_float<'ctx, 'hir>(
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{HirExpr, HirExprKind, HirParameter, HirProgram, HirStmt, HirStmtKind};
+    use axle_hir::expr::{HirExpr, HirExprKind};
+    use axle_hir::program::{HirParameter, HirProgram};
+    use axle_hir::stmt::{HirStmt, HirStmtKind};
     use axle_hir_core::ids::{HirNodeId, ParamId};
     use axle_hir_core::stamp::{PassId, Reason, Stamped};
     use axle_hir_core::verdict::{ArithFit, ArithOverflow, FpMode, OverflowSafety, PlainOverflow};

@@ -10,7 +10,7 @@
 //! site: [`shared_arm_for`] says when one site may branch to another's arm.
 
 use axle_common::abi::symbol;
-use axle_hir::UnwindReplay;
+use axle_hir::expr::UnwindReplay;
 
 use axle_codegen_llvm_kernel::bounds::{GuardSplit, SplitLabels};
 use axle_codegen_llvm_kernel::ir::{Cond, Int};

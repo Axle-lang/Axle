@@ -18,7 +18,7 @@
 
 use std::collections::HashSet;
 
-use axle_hir::HirProgram;
+use axle_hir::program::HirProgram;
 use axle_hir_core::ids::FunctionId;
 
 use axle_sema_facts::call::from_hir;
@@ -72,10 +72,9 @@ pub(in crate::hir_analyses) fn recursive_functions(program: &HirProgram) -> Hash
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{
-        HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirProgram,
-        HirStmt, HirStmtKind,
-    };
+    use axle_hir::expr::{HirCallExpr, HirCallTarget, HirExpr, HirExprKind};
+    use axle_hir::program::{HirFunction, HirProgram};
+    use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
     use axle_hir_core::ids::HirNodeId;
     use axle_hir_core::ty::HirType;
 

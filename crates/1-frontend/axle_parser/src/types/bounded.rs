@@ -11,7 +11,7 @@
 //! a negative literal or a name — and whether the window is non-empty and fits
 //! the base is sema's refusal, which can name both ends.
 
-use axle_ast::{AxleType, TypeBound};
+use axle_ast::types::{AxleType, TypeBound};
 use axle_lexer::Token;
 
 use crate::error::ParseError;

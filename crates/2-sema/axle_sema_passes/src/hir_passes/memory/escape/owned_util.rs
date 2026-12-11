@@ -7,7 +7,7 @@
 
 use std::collections::HashMap;
 
-use axle_hir::HirProgram;
+use axle_hir::program::HirProgram;
 use axle_hir_core::ids::{FunctionId, TypeId};
 use axle_hir_core::verdict::Finalization;
 
@@ -25,7 +25,7 @@ use axle_hir_core::verdict::Finalization;
 /// # What an absent entry means
 ///
 /// [`Finalization::UserEffecting`], the same direction
-/// [`ClassFacts`](axle_hir::ClassFacts) takes for every fact it carries. A type
+/// [`ClassFacts`](axle_hir::program::ClassFacts) takes for every fact it carries. A type
 /// with no facts slot — an `exception` is a distinct circuit and has none —
 /// therefore forfeits the cheap tier rather than having an effect skipped when
 /// its chunk is recycled. Built once per pass, so the per-allocation lookup stays
@@ -35,7 +35,7 @@ use axle_hir_core::verdict::Finalization;
 ///
 /// A caller that promotes a non-trivial class needs the function to register,
 /// and that is [`axle_hir_core::verdict::DtorOrigin::function`] — carried on the very
-/// [`ClassFacts`](axle_hir::ClassFacts) this walk opens.
+/// [`ClassFacts`](axle_hir::program::ClassFacts) this walk opens.
 pub(super) struct ClassTeardowns {
     by_class: HashMap<TypeId, ClassTeardown>,
 }

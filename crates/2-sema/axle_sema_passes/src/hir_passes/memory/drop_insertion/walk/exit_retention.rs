@@ -12,8 +12,8 @@
 
 use std::collections::HashSet;
 
+use axle_hir::expr::{HirCallExpr, HirExpr, HirExprKind, HirLValue, HirMatch};
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
-use axle_hir::{HirCallExpr, HirExpr, HirExprKind, HirLValue, HirMatch};
 use axle_hir_core::ids::LocalId;
 use axle_hir_core::ty::HirType;
 
@@ -297,7 +297,7 @@ impl ExitEscapeCollector<'_> {
 mod tests {
     use axle_common::OwnershipKind::{Borrowed, Owned};
     use axle_diagnostics::Span;
-    use axle_hir::{HirAssignExpr, HirExpr, HirExprKind, HirLValue};
+    use axle_hir::expr::{HirAssignExpr, HirExpr, HirExprKind, HirLValue};
     use axle_hir_core::ids::{HirNodeId, LocalId};
     use axle_hir_core::ty::HirType;
 

@@ -8,8 +8,8 @@
 //! the walk keeps the state they are asked against: the catch stack and the
 //! declared set.
 
+use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir::pretty::pretty_type;
-use axle_hir::{HirExpr, HirExprKind};
 use axle_hir_core::ty::HirType;
 
 use super::ExceptionVisitor;
@@ -21,7 +21,7 @@ impl ExceptionVisitor<'_> {
     /// shadow a stdlib exception (`catch e : EOFException` for a user
     /// `class EOFException {}` without `extends`). Codegen's dispatch
     /// table would silently never match such a target otherwise.
-    pub(super) fn check_catch_targets(&mut self, tc: &axle_hir::HirTryCatchStmt) {
+    pub(super) fn check_catch_targets(&mut self, tc: &axle_hir::stmt::HirTryCatchStmt) {
         for c in &tc.catches {
             for ty in &c.exception_types {
                 if !self.type_is_throwable(ty) {

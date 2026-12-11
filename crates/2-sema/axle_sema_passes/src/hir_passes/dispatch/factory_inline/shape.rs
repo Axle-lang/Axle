@@ -23,10 +23,9 @@
 
 use std::cell::OnceCell;
 
-use axle_hir::{
-    HirCallTarget, HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt, HirStmtKind, HirTypeDef,
-    HirVariableDecl,
-};
+use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
+use axle_hir::program::{HirFunction, HirProgram, HirTypeDef};
+use axle_hir::stmt::{HirStmt, HirStmtKind, HirVariableDecl};
 use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId};
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::HirFunctionKind;

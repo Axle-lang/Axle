@@ -7,7 +7,7 @@
 //! fixture would only prove the oracle agrees with the author's model of what
 //! sema emits, and it is sema's actual output the oracle has to classify.
 
-use axle_hir::HirProgram;
+use axle_hir::program::HirProgram;
 
 use crate::hir_analyses::enumerated_calls::EnumeratedCalls;
 use crate::tests::analyze_code;

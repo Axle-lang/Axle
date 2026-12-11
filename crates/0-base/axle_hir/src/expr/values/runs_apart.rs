@@ -12,7 +12,7 @@
 //! operand as apart refuses a flag or a hoist, which costs a leak or an
 //! optimisation, never a release run twice.
 
-use crate::HirExprKind;
+use crate::expr::HirExprKind;
 
 impl HirExprKind {
     /// `true` when the node's code runs at another time than its statement.

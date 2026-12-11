@@ -105,7 +105,7 @@ pub struct FunctionDecl {
     /// written in, for the imports it expanded to.
     ///
     /// The block is sugar — each member becomes an ordinary
-    /// [`ExternLink::Import`](crate::ExternLink) declaration, which is what
+    /// [`ExternLink::Import`](crate::declaration::ExternLink) declaration, which is what
     /// keeps sema and codegen from needing a second path — and the library
     /// is the one thing the long form cannot say. Carried here so the
     /// desugaring is *reversible*: a formatter that could not tell which
@@ -115,7 +115,7 @@ pub struct FunctionDecl {
 
     /// Annotations written above this function.
     ///
-    /// A free function's also sit on its enclosing [`crate::Declaration`]; a
+    /// A free function's also sit on its enclosing [`crate::declaration::Declaration`]; a
     /// **class method** has no such wrapper, so this is the only place its
     /// annotations can live — and reading them here means one code path serves
     /// both.
@@ -124,7 +124,7 @@ pub struct FunctionDecl {
     /// The rung this function sits at, from its optional leading marker.
     ///
     /// Lives here for the reason `annotations` does: a **class method** has no
-    /// enclosing [`crate::Declaration`] to carry it, and a member's rung is
+    /// enclosing [`crate::declaration::Declaration`] to carry it, and a member's rung is
     /// read on the same path whether it was written on a method or a field.
     ///
     /// [`Visibility::Private`] is the absence of a marker, and what that

@@ -9,11 +9,14 @@ use std::collections::HashSet;
 
 use axle_common::Mutability;
 use axle_diagnostics::Span;
-use axle_hir::{
-    HirAllocation, HirArithBinary, HirAssignExpr, HirBlock, HirCallExpr, HirCallTarget,
-    HirCmpBinary, HirDoWhileStmt, HirExpr, HirExprKind, HirFieldExpr, HirForLoopStmt, HirForOfStmt,
-    HirForPattern, HirFunction, HirIncDecExpr, HirLValue, HirLoopMeta, HirProgram, HirStmt,
-    HirStmtKind, HirTypeDef, HirVariableDecl, HirWhileStmt, TraitBoxRow,
+use axle_hir::expr::{
+    HirAllocation, HirArithBinary, HirAssignExpr, HirCallExpr, HirCallTarget, HirCmpBinary,
+    HirExpr, HirExprKind, HirFieldExpr, HirIncDecExpr, HirLValue,
+};
+use axle_hir::program::{HirFunction, HirProgram, HirTypeDef, TraitBoxRow};
+use axle_hir::stmt::{
+    HirBlock, HirDoWhileStmt, HirForLoopStmt, HirForOfStmt, HirForPattern, HirLoopMeta, HirStmt,
+    HirStmtKind, HirVariableDecl, HirWhileStmt,
 };
 use axle_hir_core::ids::{BuiltinId, FunctionId, HirNodeId, LocalId, ParamId, TypeId};
 use axle_hir_core::naming::{ctor_of, dtor_of};

@@ -9,10 +9,11 @@
 
 use std::collections::HashSet;
 
+use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
+use axle_hir::program::HirFunction;
+use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
+use axle_hir::visitor;
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
-use axle_hir::{
-    visitor, HirBlock, HirExpr, HirExprKind, HirFunction, HirLValue, HirStmt, HirStmtKind,
-};
 use axle_hir_core::ids::LocalId;
 use axle_hir_core::ty::HirType;
 
@@ -147,7 +148,9 @@ impl HirVisit for AssignedAnywhereScan {
 mod tests {
     use axle_common::Mutability;
     use axle_diagnostics::Span;
-    use axle_hir::{HirAssignExpr, HirBlock, HirFunction, HirVariableDecl};
+    use axle_hir::expr::HirAssignExpr;
+    use axle_hir::program::HirFunction;
+    use axle_hir::stmt::{HirBlock, HirVariableDecl};
     use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId};
     use axle_hir_core::ty::{ArraySize, HirType};
 

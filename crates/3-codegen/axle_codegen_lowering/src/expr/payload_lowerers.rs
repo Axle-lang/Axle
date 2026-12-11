@@ -5,7 +5,7 @@
 //! Entry: the payload of one node. Exit: the value the memory lowerer yields;
 //! every field is copied off the node and nothing is derived.
 
-use axle_hir::{HirArenaAllocation, HirIndexExpr, HirNewArray};
+use axle_hir::expr::{HirArenaAllocation, HirIndexExpr, HirNewArray};
 use axle_hir_core::ty::HirType;
 
 use axle_codegen_llvm_kernel::ir::Value;

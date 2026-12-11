@@ -42,11 +42,11 @@ use std::collections::{HashMap, HashSet};
 
 use axle_common::Mutability;
 use axle_diagnostics::Span;
+use axle_hir::build::ParamRename;
+use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::program::{HirFunction, HirLocal, HirParameter, NodeIdAllocator};
+use axle_hir::stmt::{HirStmt, HirStmtKind, HirVariableDecl};
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
-use axle_hir::{
-    HirExpr, HirExprKind, HirFunction, HirLocal, HirParameter, HirStmt, HirStmtKind,
-    HirVariableDecl, NodeIdAllocator, ParamRename,
-};
 use axle_hir_core::ids::{HirNodeId, LocalId, ParamId};
 use axle_hir_core::naming;
 use axle_hir_core::ty::HirType;

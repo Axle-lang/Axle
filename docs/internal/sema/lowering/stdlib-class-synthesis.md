@@ -519,7 +519,7 @@ directive (`synthesis/mod.rs`), and the generic template's id remap
 
 A struct carries one thing an enum does not: **the default a field falls back
 to** when a literal omits it. That is source, evaluated at the literal's site,
-so the layout entry holds an `axle_ast::Expression` and `synthesize_struct`
+so the layout entry holds an `axle_ast::expression::Expression` and `synthesize_struct`
 re-materialises one from the constant the blob carried. Without it a stdlib
 option record would have to be written out in full at every call site — E0743
 on exactly the fields the author meant to leave alone — which is the whole

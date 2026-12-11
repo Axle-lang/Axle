@@ -32,8 +32,10 @@
 //! proven alignment is not that shape: it is a misaligned access the optimiser
 //! is entitled to assume away.
 
+use axle_hir::expr::{HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirLValue};
+use axle_hir::program::HirProgram;
+use axle_hir::stmt::HirBlock;
 use axle_hir::visitor::{walk_hir_expr_mut, walk_hir_lvalue_mut, HirVisitMut};
-use axle_hir::{HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirLValue, HirProgram};
 use axle_hir_core::verdict::AccessBytes;
 
 use super::access_align::AlignedBases;
@@ -226,11 +228,12 @@ fn reaches_raw_bytes(place: &HirExpr) -> bool {
 mod tests {
     use axle_common::DataInit;
     use axle_diagnostics::Span;
-    use axle_hir::visitor::HirVisit;
-    use axle_hir::{
+    use axle_hir::expr::{
         CallEffect, HirAssignExpr, HirCallExpr, HirCallTarget, HirCastExpr, HirFieldExpr,
-        HirIndexExpr, HirStmt, HirStmtKind, HirVariableDecl,
+        HirIndexExpr,
     };
+    use axle_hir::stmt::{HirStmt, HirStmtKind, HirVariableDecl};
+    use axle_hir::visitor::HirVisit;
     use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, TypeId};
     use axle_hir_core::ops::CastKind;
     use axle_hir_core::stamp::Stamped;
@@ -569,7 +572,7 @@ mod tests {
             HirNodeId::new(0),
             Span::dummy(),
             buf_ty.clone(),
-            HirExprKind::NewArray(axle_hir::HirNewArray {
+            HirExprKind::NewArray(axle_hir::expr::HirNewArray {
                 elem: HirType::I8,
                 count: Box::new(leaf(HirType::I32)),
                 strategy: axle_hir_core::verdict::HirAllocStrategy::LibcMalloc,

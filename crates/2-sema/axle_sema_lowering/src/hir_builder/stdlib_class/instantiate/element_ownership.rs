@@ -49,11 +49,11 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_diagnostics::Span;
+use axle_hir::build::NodeBuilder;
+use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind, HirLValue};
+use axle_hir::program::{HirField, HirFunction, NodeIdAllocator};
+use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_stmt_rewrite, HirStmtRewrite, HirVisit};
-use axle_hir::{
-    HirBlock, HirCallTarget, HirExpr, HirExprKind, HirField, HirFunction, HirLValue, HirStmt,
-    HirStmtKind, NodeBuilder, NodeIdAllocator,
-};
 use axle_hir_core::ids::{FunctionId, LocalId, MethodId, TypeId};
 use axle_hir_core::ty::{ArraySize, HirType};
 
@@ -63,7 +63,7 @@ use crate::hir_builder::ctx::LowerCtx;
 
 /// Field indices of a collection instance whose backing array holds
 /// **owned** `string` elements — what the caller stamps into
-/// [`axle_hir::HirProgram::owned_string_array_fields`], where the shape, the reader and
+/// [`axle_hir::program::HirProgram::owned_string_array_fields`], where the shape, the reader and
 /// the bound on which fields qualify are all stated.
 ///
 /// Keyed on the *template* field being `TypeParam(i)[]` (a monomorphised
@@ -330,7 +330,7 @@ impl ReturnIncWalker<'_> {
         }
         let class_id = src.ty.peel_class_id();
         let mut inner = src.clone();
-        axle_hir::refresh_subtree_ids(&mut inner, self.ids);
+        axle_hir::build::refresh_subtree_ids(&mut inner, self.ids);
         let inc = self.build_expr(
             span,
             HirType::Unit,
@@ -381,7 +381,7 @@ impl HirStmtRewrite for ReturnIncWalker<'_> {
 /// release, so each assertion names the field index it reads.
 #[cfg(test)]
 mod source_ownership_tests {
-    use axle_hir::HirProgram;
+    use axle_hir::program::HirProgram;
     use axle_hir_core::ids::TypeId;
     use axle_hir_core::verdict::FieldSlot;
 

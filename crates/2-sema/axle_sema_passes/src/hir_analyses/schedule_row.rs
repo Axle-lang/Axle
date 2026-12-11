@@ -6,7 +6,7 @@
 //! here so the table and its split-off slice ([`super::schedule_bounds`]) build
 //! rows the same way.
 
-use axle_hir::HirProgram;
+use axle_hir::program::HirProgram;
 
 use axle_sema_kernel::pass::{PassTier, PipelineEntry};
 

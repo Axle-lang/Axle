@@ -5,7 +5,8 @@ use std::fmt::Write;
 use axle_hir_core::naming::{AWAIT_KEYWORD, IS_ALIVE_METHOD, TIMEOUT_METHOD};
 use axle_hir_core::verdict::SpawnResult;
 
-use crate::{HirArraySegment, HirExpr, HirExprKind, HirProgram};
+use crate::expr::{HirArraySegment, HirExpr, HirExprKind};
+use crate::program::HirProgram;
 
 use super::forms::{
     write_alloc, write_arena_alloc, write_arith, write_assign, write_bit, write_call, write_cmp,
@@ -354,7 +355,8 @@ mod tests {
     use axle_hir_core::ty::{HirType, ScalarSignedness};
     use axle_hir_core::verdict::{AccessBytes, BoundsCheckPolicy, HirLenSource, IndexSignedness};
 
-    use crate::{HirArithBinary, HirBlock, HirLValue};
+    use crate::expr::{HirArithBinary, HirLValue};
+    use crate::stmt::HirBlock;
 
     use super::super::forms::write_lvalue;
     use super::*;
@@ -410,7 +412,7 @@ mod tests {
     fn test_expr_to_str_spawn_renders_its_door_and_discarded_release() {
         use axle_hir_core::verdict::{AsyncDropKind, SpawnRuntime};
 
-        use crate::HirSpawn;
+        use crate::expr::HirSpawn;
         let call = || Box::new(expr(HirExprKind::IntLiteral(7)));
         let mut thread = HirSpawn::launch(call(), SpawnRuntime::OsThread);
         thread.set_result(SpawnResult::Discarded(Some(AsyncDropKind::String)));

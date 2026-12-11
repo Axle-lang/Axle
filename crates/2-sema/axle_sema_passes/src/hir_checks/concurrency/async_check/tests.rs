@@ -1,10 +1,9 @@
 //! Tests for the async-body checks.
 
 use axle_diagnostics::Span;
-use axle_hir::{
-    HirAwait, HirBlock, HirExpr, HirExprKind, HirFunction, HirSpawn, HirStmt, HirStmtKind,
-    HirWhileStmt,
-};
+use axle_hir::expr::{HirAwait, HirExpr, HirExprKind, HirSpawn};
+use axle_hir::program::HirFunction;
+use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirWhileStmt};
 use axle_hir_core::ids::{ArenaId, FunctionId, HirNodeId, LocalId, TypeId};
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::HirAllocStrategy;
@@ -145,7 +144,7 @@ fn test_async_check_top_level_await_is_clean() {
 /// throw routes to the catch within one invocation.
 #[test]
 fn test_async_check_await_in_bare_try_is_clean() {
-    use axle_hir::{HirCatchClause, HirTryCatchStmt};
+    use axle_hir::stmt::{HirCatchClause, HirTryCatchStmt};
     let try_body = HirBlock {
         stmts: vec![HirStmt::new(HirStmtKind::Expression(await_expr()), sp())],
         result: None,
@@ -187,7 +186,7 @@ fn test_async_check_await_in_bare_try_is_clean() {
 /// have to replay on the suspend/resume edges.
 #[test]
 fn test_async_check_await_in_try_finally_emits_e0722() {
-    use axle_hir::HirTryCatchStmt;
+    use axle_hir::stmt::HirTryCatchStmt;
     let try_body = HirBlock {
         stmts: vec![HirStmt::new(HirStmtKind::Expression(await_expr()), sp())],
         result: None,
@@ -233,7 +232,7 @@ fn test_async_check_async_main_emits_e0723() {
 /// below is portable, so the program is clean.
 #[test]
 fn test_async_check_spawn_async_fn_is_allowed() {
-    use axle_hir::{HirCallExpr, HirCallTarget};
+    use axle_hir::expr::{HirCallExpr, HirCallTarget};
     let mut p = HirProgram::new();
     // The async target, at function index 0.
     let async_fid = p.push_function(HirFunction {
@@ -298,7 +297,7 @@ fn test_async_check_arena_alloc_in_async_emits_e0725() {
         HirNodeId::new(0),
         sp(),
         HirType::ArenaRef(Box::new(HirType::User(TypeId::new(1))), ArenaId::new(0)),
-        HirExprKind::ArenaAlloc(axle_hir::HirArenaAllocation {
+        HirExprKind::ArenaAlloc(axle_hir::expr::HirArenaAllocation {
             ty: TypeId::new(1),
             args: vec![],
             arena: ArenaId::new(0),
@@ -354,7 +353,7 @@ fn suspending_helper(p: &mut HirProgram) -> FunctionId {
 }
 
 fn call_to(callee: FunctionId) -> HirExpr {
-    use axle_hir::{HirCallExpr, HirCallTarget};
+    use axle_hir::expr::{HirCallExpr, HirCallTarget};
     HirExpr::new(
         HirNodeId::new(0),
         sp(),
@@ -373,7 +372,7 @@ fn call_to(callee: FunctionId) -> HirExpr {
 /// The callee's own type is not read by the verdict, so `Unit` is the
 /// placeholder the sibling scans in this crate already use.
 fn call_through_a_function_value() -> HirExpr {
-    use axle_hir::{HirCallExpr, HirCallTarget};
+    use axle_hir::expr::{HirCallExpr, HirCallTarget};
     let callee = HirExpr::new(
         HirNodeId::new(0),
         sp(),
@@ -588,7 +587,7 @@ fn test_async_check_sync_caller_of_suspending_plain_fn_is_clean() {
 /// argument is a call this body makes, and stays gated.
 #[test]
 fn test_async_check_suspending_call_in_spawn_argument_emits_e0767() {
-    use axle_hir::{HirCallExpr, HirCallTarget};
+    use axle_hir::expr::{HirCallExpr, HirCallTarget};
     let mut p = HirProgram::new();
     let helper = suspending_helper(&mut p);
     let outer_helper = suspending_helper(&mut p);
@@ -616,7 +615,7 @@ fn test_async_check_suspending_call_in_spawn_argument_emits_e0767() {
 
 /// Build a `caller` fn whose body spawns a call returning `ret_ty`.
 fn spawn_returning(ret_ty: HirType) -> HirProgram {
-    use axle_hir::{HirCallExpr, HirCallTarget};
+    use axle_hir::expr::{HirCallExpr, HirCallTarget};
     let mut p = HirProgram::new();
     let call = HirExpr::new(
         HirNodeId::new(0),
@@ -728,7 +727,7 @@ fn test_async_check_future_handed_to_a_launch_emits_e0729() {
 /// Build a `caller` fn whose body launches, through `Thread::run`, a call
 /// typed `call_ty` — a launch whose fate construction seeds as discarded.
 fn thread_launching(call_ty: HirType) -> HirProgram {
-    use axle_hir::{HirCallExpr, HirCallTarget};
+    use axle_hir::expr::{HirCallExpr, HirCallTarget};
     use axle_hir_core::verdict::SpawnRuntime;
     let call = HirExpr::new(
         HirNodeId::new(0),

@@ -1,7 +1,8 @@
 //! One crate as [`Lowering`](super::Lowering) takes it, and the name a
 //! type-introducing declaration declares. Neither holds lowering state.
 
-use axle_ast::{DeclarationKind, Program};
+use axle_ast::declaration::DeclarationKind;
+use axle_ast::program::Program;
 use axle_hir_core::ids::CrateId;
 
 /// One crate's front-half input: its id, dependency aliases, and parsed

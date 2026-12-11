@@ -21,7 +21,7 @@
 
 use std::collections::HashSet;
 
-use axle_hir::HirFunction;
+use axle_hir::program::HirFunction;
 use axle_hir_core::ids::LocalId;
 
 use axle_sema_facts::ownership::released_elsewhere::ReleasedElsewhere;

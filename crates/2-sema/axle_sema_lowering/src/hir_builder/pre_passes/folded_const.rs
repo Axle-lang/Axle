@@ -10,7 +10,7 @@
 //! was reported.
 
 use axle_diagnostics::Span;
-use axle_hir::HirConstValue;
+use axle_hir::program::HirConstValue;
 use axle_hir_core::ty::HirType;
 
 use crate::assignability::AssignContext;

@@ -7,8 +7,8 @@
 //! [`OwnershipFacts::lends_arg`] answers for — the callee keeps nothing of it
 //! and the call's value cannot name it — so the buffer outlives the call and
 //! not the frame. Such a buffer dies with its frame, so sema may place it there
-//! — in a slot ([`axle_hir::HirNewArray::lives_in_frame`]) or in the frame's
-//! arena ([`axle_hir::HirNewArray::lives_in_arena`]) — and owes no release for it.
+//! — in a slot ([`axle_hir::expr::HirNewArray::lives_in_frame`]) or in the frame's
+//! arena ([`axle_hir::expr::HirNewArray::lives_in_arena`]) — and owes no release for it.
 //!
 //! Entry: the body after `factory_inline` and `ctor_inline`, so a buffer an
 //! inlined factory or constructor made is judged in the frame it now lives in.
@@ -45,7 +45,7 @@
 //! # Which bodies it declines
 //!
 //! A body that is not the author's synchronous one
-//! ([`HirFunction::is_rewritable_body`](axle_hir::HirFunction::is_rewritable_body)):
+//! ([`HirFunction::is_rewritable_body`](axle_hir::program::HirFunction::is_rewritable_body)):
 //! a carried generic body arrives with its releases already decided against the
 //! verdict it was serialised with, and an `async` body keeps its locals in a
 //! frame that outlives every suspension, which no stack slot does.
@@ -62,11 +62,11 @@
 
 use std::collections::HashSet;
 
+use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::program::HirProgram;
+use axle_hir::stmt::{HirBlock, HirLoopMeta, HirStmt, HirStmtKind, HirVariableDecl};
+use axle_hir::visitor::HirVisitMut;
 use axle_hir::visitor::{walk_hir_expr_mut, walk_hir_stmt_mut};
-use axle_hir::{
-    HirBlock, HirExpr, HirExprKind, HirLoopMeta, HirProgram, HirStmt, HirStmtKind, HirVariableDecl,
-    HirVisitMut,
-};
 use axle_hir_core::ids::LocalId;
 use axle_hir_core::verdict::FrameConfinement;
 
@@ -238,7 +238,8 @@ impl IterationScopes for IterationConfiner<'_> {
 mod tests {
     use axle_common::{DataInit, Mutability};
     use axle_diagnostics::Span;
-    use axle_hir::{HirFunction, HirIndexExpr, HirNewArray};
+    use axle_hir::expr::{HirIndexExpr, HirNewArray};
+    use axle_hir::program::HirFunction;
     use axle_hir_core::ids::{FunctionId, HirNodeId, TypeId};
     use axle_hir_core::ty::{ArraySize, HirType};
     use axle_hir_core::verdict::{HirAllocStrategy, HirFunctionKind, HirLenSource};
@@ -397,7 +398,7 @@ mod tests {
     }
 
     fn in_a_loop(stmts: Vec<HirStmt>) -> HirStmt {
-        use axle_hir::HirWhileStmt;
+        use axle_hir::stmt::HirWhileStmt;
         HirStmt::new(
             HirStmtKind::While(HirWhileStmt {
                 condition: expr(HirType::Bool, HirExprKind::BoolLiteral(true)),
@@ -436,7 +437,7 @@ mod tests {
     /// `let obj = new T(); outer = obj;` — an object that may still become an
     /// arena object, stored where the next iteration can read it.
     fn object_stored_outside() -> Vec<HirStmt> {
-        use axle_hir::{HirAllocation, HirAssignExpr, HirLValue};
+        use axle_hir::expr::{HirAllocation, HirAssignExpr, HirLValue};
         let object = expr(
             object_ty(),
             HirExprKind::HeapAlloc(HirAllocation {
@@ -610,7 +611,7 @@ mod tests {
     /// tests, which read a callee's real retention.
     #[test]
     fn test_stamp_leaves_a_buffer_passed_to_a_call_on_the_heap() {
-        use axle_hir::{HirCallExpr, HirCallTarget};
+        use axle_hir::expr::{HirCallExpr, HirCallTarget};
         let call = expr(
             HirType::Unit,
             HirExprKind::Call(HirCallExpr {
@@ -644,7 +645,7 @@ mod tests {
     /// A field of some object taking the buffer keeps it beyond the frame.
     #[test]
     fn test_stamp_leaves_a_buffer_stored_into_a_field_on_the_heap() {
-        use axle_hir::{HirAssignExpr, HirLValue};
+        use axle_hir::expr::{HirAssignExpr, HirLValue};
         use axle_hir_core::verdict::AccessBytes;
         let store = expr(
             HirType::Unit,
@@ -666,7 +667,7 @@ mod tests {
     /// only thing the name reaches, so the buffer is not confined.
     #[test]
     fn test_stamp_leaves_a_rebound_buffer_on_the_heap() {
-        use axle_hir::{HirAssignExpr, HirLValue};
+        use axle_hir::expr::{HirAssignExpr, HirLValue};
         let rebind = expr(
             HirType::Unit,
             HirExprKind::Assign(HirAssignExpr {
@@ -684,7 +685,7 @@ mod tests {
     /// An element store is a write through the buffer, not a re-binding of it.
     #[test]
     fn test_stamp_confines_a_buffer_that_is_only_written_through_an_index() {
-        use axle_hir::{HirAssignExpr, HirLValue};
+        use axle_hir::expr::{HirAssignExpr, HirLValue};
         use axle_hir_core::verdict::AccessBytes;
         let store = expr(
             HirType::Unit,
@@ -708,7 +709,7 @@ mod tests {
     /// escapes the frame.
     #[test]
     fn test_stamp_leaves_a_buffer_captured_by_a_launch_on_the_heap() {
-        use axle_hir::{HirCallExpr, HirCallTarget, HirSpawn};
+        use axle_hir::expr::{HirCallExpr, HirCallTarget, HirSpawn};
         let call = expr(
             HirType::Unit,
             HirExprKind::Call(HirCallExpr {

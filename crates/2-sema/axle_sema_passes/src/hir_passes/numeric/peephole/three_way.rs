@@ -12,7 +12,7 @@
 //! node is stamped like a source-written `a <OP> b` before codegen reads it.
 
 use axle_common::abi::fn_name;
-use axle_hir::{HirCallExpr, HirCallTarget, HirExpr, HirExprKind};
+use axle_hir::expr::{HirCallExpr, HirCallTarget, HirExpr, HirExprKind};
 use axle_hir_core::ops::CmpOp;
 use axle_hir_core::tables::builtins;
 use axle_hir_core::ty::HirType;
@@ -75,7 +75,7 @@ pub(super) fn fold(expr: &mut HirExpr) -> bool {
     // `CmpBinary` after the post-check transforms, this node included, and a
     // value computed in a transform would be a second answer to the same
     // question (CONV-001).
-    expr.kind = HirExprKind::CmpBinary(axle_hir::HirCmpBinary {
+    expr.kind = HirExprKind::CmpBinary(axle_hir::expr::HirCmpBinary {
         signedness: Default::default(),
         op,
         lhs,

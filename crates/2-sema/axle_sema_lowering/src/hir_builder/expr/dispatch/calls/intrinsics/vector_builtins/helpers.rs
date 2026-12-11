@@ -9,7 +9,7 @@
 //! decision is taken here, and no IR-shaping fact is derived.
 
 use axle_diagnostics::Span;
-use axle_hir::HirExpr;
+use axle_hir::expr::HirExpr;
 use axle_hir_core::vector::{VectorOp, VectorShape};
 
 use crate::error::SemanticError;

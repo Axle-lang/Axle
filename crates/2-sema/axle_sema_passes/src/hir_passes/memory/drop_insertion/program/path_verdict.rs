@@ -4,7 +4,8 @@
 
 use std::collections::{HashMap, HashSet};
 
-use axle_hir::{HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirMatch, HirPattern};
+use axle_hir::expr::{HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirMatch};
+use axle_hir::pattern::HirPattern;
 use axle_hir_core::ids::LocalId;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::ResultAlias;
@@ -34,7 +35,7 @@ pub(super) struct PathCtx<'a> {
     /// is not the caller's alone however it was declared or transferred in.
     pub(super) parked: &'a ParkedLocals,
     /// The payload binders `payload_binder_move` stamped
-    /// ([`axle_hir::HirLocal::binder_owns_payload`]): their union slot is
+    /// ([`axle_hir::program::HirLocal::binder_owns_payload`]): their union slot is
     /// cleared for the arm, so a returned binder hands the payload out instead
     /// of aliasing what the local enum still releases.
     pub(super) payload_binders: &'a HashSet<LocalId>,
@@ -174,7 +175,7 @@ fn call_storage(call: &HirCallExpr, ctx: &PathCtx<'_>) -> ReturnedStorage {
 /// fresh and an unproven value keeps the whole match unproven.
 ///
 /// A **local** scrutinee is proven only when the yielding binder is stamped
-/// ([`axle_hir::HirLocal::binder_owns_payload`]): the stamp cleared the union
+/// ([`axle_hir::program::HirLocal::binder_owns_payload`]): the stamp cleared the union
 /// slot, so the local's scope-exit teardown does not release the payload and
 /// the value handed back has one owner — the caller. `SoleOwner` rather than
 /// `FreshAlloc`, because the enum may itself have arrived from a callee, which

@@ -12,7 +12,7 @@
 //! verification and survive every gate that withdraws an edge naming a written
 //! field, because a store into the field cannot change a length the type fixes.
 
-use axle_hir::{HirProgram, HirTypeDef};
+use axle_hir::program::{HirProgram, HirTypeDef};
 use axle_hir_core::ids::TypeId;
 use axle_hir_core::ty::{ArraySize, HirType};
 

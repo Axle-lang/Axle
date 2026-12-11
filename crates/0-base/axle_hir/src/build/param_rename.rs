@@ -20,8 +20,9 @@ use std::collections::HashMap;
 
 use axle_hir_core::ids::{LocalId, ParamId};
 
+use crate::expr::{CaptureSource, HirExpr, HirExprKind, HirLValue};
+use crate::stmt::HirBlock;
 use crate::visitor::{walk_hir_expr_mut, walk_hir_lvalue_mut, HirVisitMut};
-use crate::{CaptureSource, HirBlock, HirExpr, HirExprKind, HirLValue};
 
 /// The parameters a body's names move onto locals.
 #[derive(Debug, Clone, Copy)]
@@ -108,8 +109,9 @@ mod tests {
     use axle_hir_core::ty::HirType;
 
     use super::*;
+    use crate::expr::{Capture, CaptureMode, EnvTier, HirAssignExpr, HirClosure};
+    use crate::stmt::{HirStmt, HirStmtKind};
     use crate::visitor::{walk_hir_expr, walk_hir_lvalue, HirVisit};
-    use crate::{Capture, CaptureMode, EnvTier, HirAssignExpr, HirClosure, HirStmt, HirStmtKind};
 
     const PARAM: ParamId = ParamId::new(0);
     const RECEIVER: ParamId = ParamId::new(1);

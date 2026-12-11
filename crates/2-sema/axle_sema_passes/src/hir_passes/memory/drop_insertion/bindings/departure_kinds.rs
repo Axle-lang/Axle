@@ -15,7 +15,7 @@ use std::collections::HashMap;
 use axle_hir_core::ids::{HirNodeId, LocalId};
 use axle_hir_core::verdict::DepartureKind;
 
-use axle_hir::HirFunction;
+use axle_hir::program::HirFunction;
 
 use super::sole_use_temps::SoleUseTemps;
 use super::value_positions::{PositionFacts, ValuePosition, ValuePositions};
@@ -168,10 +168,9 @@ impl InPlace {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{
-        HirBlock, HirConditional, HirExpr, HirExprKind, HirFunction, HirStmt, HirStmtKind,
-        HirVariableDecl,
-    };
+    use axle_hir::expr::{HirConditional, HirExpr, HirExprKind};
+    use axle_hir::program::HirFunction;
+    use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirVariableDecl};
     use axle_hir_core::ty::HirType;
 
     use super::*;

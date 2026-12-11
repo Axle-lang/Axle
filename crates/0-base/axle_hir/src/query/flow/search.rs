@@ -10,8 +10,9 @@
 //! it never fails, and a closure that always answers [`Probe::Descend`] gets
 //! `false` after one full walk.
 
+use crate::expr::HirExpr;
+use crate::stmt::{HirBlock, HirStmt};
 use crate::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
-use crate::{HirBlock, HirExpr, HirStmt};
 
 /// What a search decides at one node.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -115,7 +116,8 @@ mod tests {
     use axle_hir_core::ty::HirType;
 
     use super::*;
-    use crate::{HirExprKind, HirStmtKind};
+    use crate::expr::HirExprKind;
+    use crate::stmt::HirStmtKind;
 
     const TARGET: i128 = 7;
 

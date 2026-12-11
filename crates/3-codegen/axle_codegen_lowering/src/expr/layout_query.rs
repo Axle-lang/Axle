@@ -15,7 +15,7 @@
 //! the program?) and the measurement is read off the target.
 
 use axle_common::IntBits;
-use axle_hir::HirLayoutQuery;
+use axle_hir::expr::HirLayoutQuery;
 use axle_hir_core::ty::HirType;
 
 use axle_codegen_llvm_kernel::ir::Value;

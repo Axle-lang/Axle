@@ -28,11 +28,11 @@ use std::collections::{HashMap, HashSet};
 use axle_common::Mutability;
 use axle_hir_core::ids::{GlobalId, LocalId};
 
+use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::program::{HirConstValue, HirFunction, HirProgram};
+use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
+use axle_hir::visitor;
 use axle_hir::visitor::{walk_hir_expr_mut, walk_hir_function_mut, HirVisitMut};
-use axle_hir::{
-    visitor, HirBlock, HirConstValue, HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt,
-    HirStmtKind,
-};
 
 use axle_sema_kernel::pass::Changed;
 
@@ -230,7 +230,7 @@ impl HirVisitMut for ConstFolder {
         walk_hir_function_mut(self, function);
     }
 
-    fn visit_lambda(&mut self, lambda: &mut axle_hir::HirLambda) {
+    fn visit_lambda(&mut self, lambda: &mut axle_hir::program::HirLambda) {
         self.enter_body(&lambda.body);
         visitor::walk_hir_lambda_mut(self, lambda);
     }
@@ -399,7 +399,8 @@ fn try_fold_in_place(expr: &mut HirExpr) {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{HirArithBinary, HirBitBinary, HirGlobal, HirLValue, HirUnaryExpr};
+    use axle_hir::expr::{HirArithBinary, HirBitBinary, HirLValue, HirUnaryExpr};
+    use axle_hir::program::HirGlobal;
     use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId};
     use axle_hir_core::ops::{ArithOp, BitOp, CompoundOp, IncDecOp, UnaryOp};
     use axle_hir_core::ty::{HirType, ScalarSignedness};
@@ -533,7 +534,7 @@ mod tests {
     /// references can fold to `16`.
     #[test]
     fn record_const_binding_accepts_foldable_arith_init() {
-        use axle_hir::HirVariableDecl;
+        use axle_hir::stmt::HirVariableDecl;
         use axle_hir_core::ids::LocalId;
         let stmt = HirStmt::new(
             HirStmtKind::VariableDecl(HirVariableDecl {
@@ -560,7 +561,7 @@ mod tests {
     /// `Local(K)` substitution, so the fits-gate refuses it.
     #[test]
     fn record_const_binding_rejects_out_of_range_init() {
-        use axle_hir::HirVariableDecl;
+        use axle_hir::stmt::HirVariableDecl;
         use axle_hir_core::ids::LocalId;
         let i8_lit = |v: i128| {
             HirExpr::new(
@@ -607,7 +608,8 @@ mod tests {
         // const N = 21; let x = N + 14;
         // After fold, the body's `Local(N) + 14` should collapse to
         // `IntLiteral(35)`.
-        use axle_hir::{HirLocal, HirVariableDecl};
+        use axle_hir::program::HirLocal;
+        use axle_hir::stmt::HirVariableDecl;
         use axle_hir_core::ids::LocalId;
         let n_id = LocalId::new(0);
         let stmts = vec![
@@ -634,8 +636,8 @@ mod tests {
                 Span::dummy(),
             ),
         ];
-        let body = axle_hir::HirBlock::new(stmts, Span::dummy());
-        let mut f = axle_hir::HirFunction {
+        let body = axle_hir::stmt::HirBlock::new(stmts, Span::dummy());
+        let mut f = axle_hir::program::HirFunction {
             kind: HirFunctionKind::Free,
             id: FunctionId::new(0),
             name: "f".into(),
@@ -668,9 +670,9 @@ mod tests {
     }
 
     /// `let x = 16;` in a block, plus whatever extra statements `more` adds.
-    fn block(more: Vec<HirStmt>) -> axle_hir::HirBlock {
+    fn block(more: Vec<HirStmt>) -> axle_hir::stmt::HirBlock {
         let mut stmts = vec![HirStmt::new(
-            HirStmtKind::VariableDecl(axle_hir::HirVariableDecl {
+            HirStmtKind::VariableDecl(axle_hir::stmt::HirVariableDecl {
                 local: axle_hir_core::ids::LocalId::new(0),
                 name: "w".into(),
                 ty: HirType::I64,
@@ -680,7 +682,7 @@ mod tests {
             Span::dummy(),
         )];
         stmts.extend(more);
-        axle_hir::HirBlock::new(stmts, Span::dummy())
+        axle_hir::stmt::HirBlock::new(stmts, Span::dummy())
     }
 
     fn local_expr(id: u32) -> HirExpr {
@@ -701,7 +703,7 @@ mod tests {
             HirNodeId::new(0),
             Span::dummy(),
             HirType::I64,
-            HirExprKind::Assign(axle_hir::HirAssignExpr {
+            HirExprKind::Assign(axle_hir::expr::HirAssignExpr {
                 target: HirLValue::Local(axle_hir_core::ids::LocalId::new(id)),
                 value: Box::new(lit(8)),
             }),
@@ -735,7 +737,7 @@ mod tests {
             HirNodeId::new(0),
             Span::dummy(),
             HirType::I64,
-            HirExprKind::Block(Box::new(axle_hir::HirBlock::new(
+            HirExprKind::Block(Box::new(axle_hir::stmt::HirBlock::new(
                 vec![assign_to(0)],
                 Span::dummy(),
             ))),
@@ -752,7 +754,7 @@ mod tests {
             HirNodeId::new(0),
             Span::dummy(),
             HirType::I64,
-            HirExprKind::IncDec(axle_hir::HirIncDecExpr {
+            HirExprKind::IncDec(axle_hir::expr::HirIncDecExpr {
                 exactness: Default::default(),
                 target: HirLValue::Local(axle_hir_core::ids::LocalId::new(0)),
                 op: IncDecOp::PostInc,
@@ -767,7 +769,7 @@ mod tests {
             HirNodeId::new(0),
             Span::dummy(),
             HirType::I64,
-            HirExprKind::Compound(axle_hir::HirCompoundExpr {
+            HirExprKind::Compound(axle_hir::expr::HirCompoundExpr {
                 exactness: Default::default(),
                 target: HirLValue::Local(axle_hir_core::ids::LocalId::new(0)),
                 op: CompoundOp::Arith(ArithOp::Add),
@@ -821,7 +823,8 @@ mod tests {
     /// An `ArrayRepeat` whose count is a foldable tree, wrapped in a function so
     /// `fold_program` reaches it the way it reaches real code.
     fn program_with_array_repeat(count: HirExpr) -> HirProgram {
-        use axle_hir::{HirBlock, HirFunction};
+        use axle_hir::program::HirFunction;
+        use axle_hir::stmt::HirBlock;
         let repeat = HirExpr::new(
             HirNodeId::new(0),
             Span::dummy(),
@@ -913,7 +916,8 @@ mod tests {
     /// "I did something".
     #[test]
     fn test_folding_ordinary_arithmetic_reports_unchanged() {
-        use axle_hir::{HirBlock, HirFunction};
+        use axle_hir::program::HirFunction;
+        use axle_hir::stmt::HirBlock;
         let mut program = HirProgram::new();
         program.push_function(HirFunction {
             name: "f".into(),
@@ -1039,7 +1043,7 @@ mod tests {
 
     /// A body whose one statement reads global `0`, typed `ty`, declared with
     /// `init`.
-    fn program_reading_a_global(ty: HirType, init: axle_hir::HirConstValue) -> HirProgram {
+    fn program_reading_a_global(ty: HirType, init: axle_hir::program::HirConstValue) -> HirProgram {
         let mut program = HirProgram::new();
         program.globals.push(HirGlobal {
             id: axle_hir_core::ids::GlobalId::new(0),
@@ -1058,7 +1062,7 @@ mod tests {
             id: FunctionId::new(0),
             name: "f".into(),
             kind: HirFunctionKind::Free,
-            body: axle_hir::HirBlock::new(vec![stmt_of(read)], Span::dummy()),
+            body: axle_hir::stmt::HirBlock::new(vec![stmt_of(read)], Span::dummy()),
             span: Span::dummy(),
             ..Default::default()
         });
@@ -1074,7 +1078,8 @@ mod tests {
 
     #[test]
     fn test_substitute_integer_global_becomes_its_literal() {
-        let mut program = program_reading_a_global(HirType::I32, axle_hir::HirConstValue::Int(64));
+        let mut program =
+            program_reading_a_global(HirType::I32, axle_hir::program::HirConstValue::Int(64));
         let _ = fold_program(
             &mut program,
             LetPropagation::Substitute,
@@ -1086,7 +1091,8 @@ mod tests {
     /// The editor keeps the name, as it does for a `let`.
     #[test]
     fn test_const_only_leaves_a_global_read_standing() {
-        let mut program = program_reading_a_global(HirType::I32, axle_hir::HirConstValue::Int(64));
+        let mut program =
+            program_reading_a_global(HirType::I32, axle_hir::program::HirConstValue::Int(64));
         let _ = fold_program(
             &mut program,
             LetPropagation::ConstOnly,
@@ -1098,7 +1104,7 @@ mod tests {
     #[test]
     fn test_substitute_non_integer_global_is_left_standing() {
         let mut program =
-            program_reading_a_global(HirType::F64, axle_hir::HirConstValue::Float(1.5));
+            program_reading_a_global(HirType::F64, axle_hir::program::HirConstValue::Float(1.5));
         let _ = fold_program(
             &mut program,
             LetPropagation::Substitute,
@@ -1434,16 +1440,20 @@ mod tests {
     /// an in-range global of the same type is.
     #[test]
     fn test_substitute_out_of_range_global_is_left_standing() {
-        let mut out_of_range =
-            program_reading_a_global(HirType::I8, axle_hir::HirConstValue::Int(TWO_HUNDRED));
+        let mut out_of_range = program_reading_a_global(
+            HirType::I8,
+            axle_hir::program::HirConstValue::Int(TWO_HUNDRED),
+        );
         let _ = fold_program(
             &mut out_of_range,
             LetPropagation::Substitute,
             AllocationOperands::Fold,
         );
         assert!(matches!(only_expr(&out_of_range), HirExprKind::Global(_)));
-        let mut in_range =
-            program_reading_a_global(HirType::I8, axle_hir::HirConstValue::Int(ONE_HUNDRED));
+        let mut in_range = program_reading_a_global(
+            HirType::I8,
+            axle_hir::program::HirConstValue::Int(ONE_HUNDRED),
+        );
         let _ = fold_program(
             &mut in_range,
             LetPropagation::Substitute,

@@ -33,7 +33,7 @@
 //! refused.
 
 use axle_diagnostics::Span;
-use axle_hir::{HirExpr, HirFieldExpr, PlaceRef};
+use axle_hir::expr::{HirExpr, HirFieldExpr, PlaceRef};
 use axle_hir_core::naming;
 
 use axle_sema_facts::ownership::escape::for_each_value_out;

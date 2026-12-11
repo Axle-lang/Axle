@@ -6,10 +6,12 @@ use std::collections::HashMap;
 
 use axle_common::DataInit;
 use axle_diagnostics::Span;
-use axle_hir::{
-    HirAssignExpr, HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirFunction,
-    HirLValue, HirNewArray, HirParameter, HirProgram, HirReallocSource, HirStmt, HirStmtKind,
+use axle_hir::expr::{
+    HirAssignExpr, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirLValue, HirNewArray,
+    HirReallocSource,
 };
+use axle_hir::program::{HirFunction, HirParameter, HirProgram};
+use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, ParamId, TypeId};
 use axle_hir_core::ty::{ArraySize, HirType};
 use axle_hir_core::verdict::{

@@ -189,11 +189,11 @@ pub(super) fn resolve_throws_names(
 /// callers don't have to depend on both crates' enum paths.
 pub(super) fn stdlib_visibility_to_ast(
     v: axle_hir_core::naming::Visibility,
-) -> axle_ast::Visibility {
+) -> axle_ast::declaration::Visibility {
     match v {
-        axle_hir_core::naming::Visibility::Public => axle_ast::Visibility::Public,
-        axle_hir_core::naming::Visibility::Derived => axle_ast::Visibility::Derived,
-        axle_hir_core::naming::Visibility::Private => axle_ast::Visibility::Private,
+        axle_hir_core::naming::Visibility::Public => axle_ast::declaration::Visibility::Public,
+        axle_hir_core::naming::Visibility::Derived => axle_ast::declaration::Visibility::Derived,
+        axle_hir_core::naming::Visibility::Private => axle_ast::declaration::Visibility::Private,
     }
 }
 
@@ -480,15 +480,15 @@ mod tests {
         use axle_hir_core::naming::Visibility as SV;
         assert_eq!(
             stdlib_visibility_to_ast(SV::Public),
-            axle_ast::Visibility::Public
+            axle_ast::declaration::Visibility::Public
         );
         assert_eq!(
             stdlib_visibility_to_ast(SV::Derived),
-            axle_ast::Visibility::Derived
+            axle_ast::declaration::Visibility::Derived
         );
         assert_eq!(
             stdlib_visibility_to_ast(SV::Private),
-            axle_ast::Visibility::Private
+            axle_ast::declaration::Visibility::Private
         );
     }
 }

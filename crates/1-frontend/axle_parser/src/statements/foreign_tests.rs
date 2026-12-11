@@ -63,7 +63,7 @@ fn function_names(source: &str) -> Vec<String> {
         .declarations
         .iter()
         .filter_map(|d| match &d.kind {
-            axle_ast::DeclarationKind::Function(f) => Some(f.name.clone()),
+            axle_ast::declaration::DeclarationKind::Function(f) => Some(f.name.clone()),
             _ => None,
         })
         .collect()

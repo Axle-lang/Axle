@@ -32,11 +32,10 @@
 
 use std::collections::{HashMap, HashSet};
 
+use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
+use axle_hir::program::HirProgram;
+use axle_hir::stmt::{HirCatchClause, HirStmt, HirStmtKind, HirTryCatchStmt};
 use axle_hir::visitor::{walk_hir_expr_mut, walk_hir_stmt_mut, HirVisitMut};
-use axle_hir::{
-    HirCallTarget, HirCatchClause, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind,
-    HirTryCatchStmt,
-};
 use axle_hir_core::ids::{FunctionId, MethodId, TypeId};
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::{CallerBuffers, ErrorMask, ErrorRanks, Rethrow};

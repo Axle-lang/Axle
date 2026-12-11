@@ -10,7 +10,7 @@
 //! `axle_hir_core::vector::VectorOp` so codegen + sema agree on the shape.
 
 use axle_diagnostics::Span;
-use axle_hir::{HirExpr, HirExprKind};
+use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir_core::ty::{ArraySize, HirType};
 use axle_hir_core::vector::{VectorElem, VectorOp, VectorShape};
 

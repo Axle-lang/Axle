@@ -45,7 +45,7 @@ its full lowered `HirFunction` — body included — plus a name table:
 
 The collector (`BodyRefCollector`, a read-only `HirVisit`) is the
 **mirror** of the user-side remap (`body_remap::remap_stdlib_body`, which
-drives the exhaustive `axle_hir::HirTypeIdRewrite` walker): the set of
+drives the exhaustive `axle_hir::build::HirTypeIdRewrite` walker): the set of
 id-bearing sites it enumerates must equal the set the rewrite touches
 (CONV-001), and both walks are exhaustive so a new id-bearing HIR variant
 breaks the build on both sides at once. A body reaching an id with **no
@@ -83,7 +83,7 @@ template class from the carried bodies, then monomorphises per concrete arg:
    `instantiate::rebind_kind_class` helper, and registers them.
 2. **Remap build-relative ids → user program** —
    `stdlib_class::body_remap::remap_stdlib_body` drives the shared
-   `axle_hir::HirTypeIdRewrite` with hash-map closures built from the
+   `axle_hir::build::HirTypeIdRewrite` with hash-map closures built from the
    `generic_body_refs` name tables, rewriting every id site: `TypeId` (in
    `HirType`, alloc strategies, field/struct-init origins, type-checks, cast
    targets, match-type arms, …), `FunctionId` call targets, `StringId`
@@ -271,7 +271,7 @@ per-element cleanup of a *stdlib collection* remains open.
   `{generic_template, body_remap}.rs`, `instantiate/{body_subst, method_clone,
   subst, element_ownership, element_reclaim, respecialise, match_type_fold,
   bounds}.rs`.
-- Flag: `axle_hir::HirFunction::carried_body`.
+- Flag: `axle_hir::program::HirFunction::carried_body`.
 
 ## See also
 

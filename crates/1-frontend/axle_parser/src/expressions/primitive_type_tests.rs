@@ -3,7 +3,7 @@
 //! The head is its own node, built only where a numeric type token or `char` is
 //! followed by `.`; the member after it comes from the ordinary postfix loop.
 
-use axle_ast::{Expression, ExpressionKind, PrimitiveTypeName};
+use axle_ast::expression::{Expression, ExpressionKind, PrimitiveTypeName};
 use axle_lexer::tokenize;
 
 use crate::parser::Parser;

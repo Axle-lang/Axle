@@ -26,8 +26,9 @@
 
 use std::collections::HashMap;
 
+use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
-use axle_hir::{HirBlock, HirExpr, HirExprKind, HirStmt, HirStmtKind};
 use axle_hir_core::ids::{HirNodeId, LocalId};
 
 use axle_sema_facts::ownership::retention::OwnershipFacts;
@@ -254,10 +255,11 @@ impl HirVisit for OriginMap<'_> {
 mod tests {
     use axle_common::Mutability;
     use axle_diagnostics::Span;
-    use axle_hir::{
+    use axle_hir::expr::{
         HirAllocation, HirAssignExpr, HirConditional, HirFieldExpr, HirIndexExpr, HirLValue,
-        HirProgram, HirVariableDecl,
     };
+    use axle_hir::program::HirProgram;
+    use axle_hir::stmt::HirVariableDecl;
     use axle_hir_core::ids::TypeId;
     use axle_hir_core::ty::HirType;
     use axle_hir_core::verdict::HirAllocStrategy;

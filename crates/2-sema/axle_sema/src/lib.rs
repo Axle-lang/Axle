@@ -3,7 +3,7 @@
 //!
 //! Semantic analysis: the public API and the driver.
 //!
-//! Entry: one `axle_ast::Program` per crate of the build. Exit: the stamped
+//! Entry: one `axle_ast::program::Program` per crate of the build. Exit: the stamped
 //! `HirProgram` codegen reads, or the diagnostics the program earned. The
 //! lowering is `axle_sema_lowering`, everything done to the HIR afterwards is
 //! `axle_sema_passes`; this crate orders the two and gates the second on a
@@ -25,9 +25,9 @@ pub use axle_sema_core::{ErrorCode, NameKind, SemanticError, SemanticErrorData};
 pub use axle_sema_lowering::lowering::{DeclaredBinding, DeclaredBindings};
 
 pub use axle_common::NodeId;
-pub use axle_hir::HirProgram;
+pub use axle_hir::program::HirProgram;
 
-use axle_ast::Program;
+use axle_ast::program::Program;
 
 /// Result type for semantic analysis.
 ///

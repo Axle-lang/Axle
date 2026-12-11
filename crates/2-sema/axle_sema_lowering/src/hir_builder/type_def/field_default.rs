@@ -245,7 +245,9 @@ fn is_constant_path(namespace: &Expression, spelled: &mut Vec<String>) -> bool {
 #[cfg(test)]
 mod tests {
     use axle_ast::expression::{BinaryOp, FieldInit, UnaryOp};
-    use axle_ast::{AxleType, Expression, ExpressionKind, NodeId};
+    use axle_ast::expression::{Expression, ExpressionKind};
+    use axle_ast::types::AxleType;
+    use axle_ast::NodeId;
     use axle_diagnostics::Span;
 
     use super::is_constant;

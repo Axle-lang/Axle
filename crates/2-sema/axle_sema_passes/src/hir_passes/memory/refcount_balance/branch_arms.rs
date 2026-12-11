@@ -23,7 +23,9 @@
 
 use std::mem;
 
-use axle_hir::{HirBlock, HirExpr, HirExprKind, HirStmt, HirStmtKind, NodeBuilder};
+use axle_hir::build::NodeBuilder;
+use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 
 use axle_sema_facts::ownership::rc::{classify_init, is_inc_balanced_shared, RcInitSource};
 
@@ -83,11 +85,13 @@ impl Walker<'_> {
 mod tests {
     use axle_common::Mutability;
     use axle_diagnostics::Span;
-    use axle_hir::{
-        HirConditional, HirFunction, HirLocal, HirMatch, HirMatchArm, HirMatchType,
-        HirMatchTypeArm, HirMatchTypePattern, HirNullCoalesce, HirPattern, HirProgram,
-        HirVariableDecl,
+    use axle_hir::expr::{
+        HirConditional, HirMatch, HirMatchArm, HirMatchType, HirMatchTypeArm, HirMatchTypePattern,
+        HirNullCoalesce,
     };
+    use axle_hir::pattern::HirPattern;
+    use axle_hir::program::{HirFunction, HirLocal, HirProgram};
+    use axle_hir::stmt::HirVariableDecl;
     use axle_hir_core::ids::{HirNodeId, LocalId};
     use axle_hir_core::ty::HirType;
 
@@ -120,8 +124,10 @@ mod tests {
     fn fresh_handle() -> HirExpr {
         expr(
             shared_ty(),
-            HirExprKind::Call(axle_hir::HirCallExpr {
-                target: axle_hir::HirCallTarget::Function(axle_hir_core::ids::FunctionId::new(0)),
+            HirExprKind::Call(axle_hir::expr::HirCallExpr {
+                target: axle_hir::expr::HirCallTarget::Function(
+                    axle_hir_core::ids::FunctionId::new(0),
+                ),
                 args: Vec::new(),
                 callee_span: sp(),
                 effect: Default::default(),

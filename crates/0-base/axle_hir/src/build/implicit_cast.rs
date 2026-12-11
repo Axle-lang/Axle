@@ -14,7 +14,8 @@ use std::mem;
 use axle_hir_core::ops::CastKind;
 use axle_hir_core::ty::{HirType, ScalarSignedness};
 
-use crate::{HirCastExpr, HirExpr, HirExprKind, NodeIdAllocator};
+use crate::expr::{HirCastExpr, HirExpr, HirExprKind};
+use crate::program::NodeIdAllocator;
 
 impl HirExpr {
     /// Wrap a numeric value in the cast that converts it to the numeric

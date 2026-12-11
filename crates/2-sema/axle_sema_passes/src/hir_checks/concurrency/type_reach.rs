@@ -15,7 +15,7 @@
 
 use std::collections::HashSet;
 
-use axle_hir::{HirProgram, HirTypeDef};
+use axle_hir::program::{HirProgram, HirTypeDef};
 use axle_hir_core::ids::TypeId;
 use axle_hir_core::ty::HirType;
 
@@ -139,7 +139,7 @@ fn reaches_user(
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::HirField;
+    use axle_hir::program::HirField;
     use axle_hir_core::ty::{FnAbi, FunctionSig};
 
     use super::*;

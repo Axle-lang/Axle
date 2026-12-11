@@ -26,9 +26,11 @@ use std::iter;
 pub(super) use finish::{finish_method_call, MethodCallSite, ReceiverSource};
 pub(crate) use safe_method::safe_method_call;
 
-use axle_ast::{Expression as AstExpression, ExpressionKind, TRAIT_PATH_SEP};
+use axle_ast::declaration::TRAIT_PATH_SEP;
+use axle_ast::expression::{Expression as AstExpression, ExpressionKind};
 use axle_diagnostics::Span;
-use axle_hir::{HirArraySegment, HirCallTarget, HirExpr, HirExprKind, HirFieldExpr, HirTypeDef};
+use axle_hir::expr::{HirArraySegment, HirCallTarget, HirExpr, HirExprKind, HirFieldExpr};
+use axle_hir::program::HirTypeDef;
 use axle_hir_core::ids::TypeId;
 use axle_hir_core::tables::primitive_methods;
 use axle_hir_core::ty::HirType;

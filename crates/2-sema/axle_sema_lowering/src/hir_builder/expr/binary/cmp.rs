@@ -6,7 +6,7 @@
 //! variant.
 
 use axle_diagnostics::Span;
-use axle_hir::{HirCmpBinary, HirExpr, HirExprKind};
+use axle_hir::expr::{HirCmpBinary, HirExpr, HirExprKind};
 use axle_hir_core::ops::CmpOp;
 use axle_hir_core::ty::{HirType, ScalarSignedness};
 

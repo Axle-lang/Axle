@@ -5,7 +5,7 @@
 //! runtime trampoline — neither benefits from CPU-specific kernels at
 //! the granularity we dispatch.
 
-use axle_hir::HirExpr;
+use axle_hir::expr::HirExpr;
 use axle_hir_core::vector::VectorShape;
 
 use axle_codegen_llvm_kernel::compare::IntCmp;
@@ -131,10 +131,9 @@ pub(super) fn lower_permute<'ctx, 'hir>(
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{
-        HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirParameter,
-        HirProgram, HirStmt, HirStmtKind,
-    };
+    use axle_hir::expr::{HirCallExpr, HirCallTarget, HirExpr, HirExprKind};
+    use axle_hir::program::{HirFunction, HirParameter, HirProgram};
+    use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
     use axle_hir_core::ids::{HirNodeId, ParamId};
     use axle_hir_core::ty::HirType;
     use axle_hir_core::vector::{VectorElem, VectorOp, VectorShape};
@@ -281,7 +280,7 @@ mod tests {
         );
         let f = HirFunction {
             name: "f".into(),
-            params: vec![axle_hir::HirParameter {
+            params: vec![axle_hir::program::HirParameter {
                 id: ParamId::new(0),
                 name: "v".into(),
                 ty: f32x4.vec(),

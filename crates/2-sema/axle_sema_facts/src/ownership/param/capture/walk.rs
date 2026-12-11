@@ -7,10 +7,9 @@
 
 use std::collections::{HashMap, HashSet};
 
+use axle_hir::expr::{CaptureSource, HirCallTarget, HirExpr, HirExprKind, HirLValue, HirSpawn};
+use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
-use axle_hir::{
-    CaptureSource, HirCallTarget, HirExpr, HirExprKind, HirLValue, HirSpawn, HirStmt, HirStmtKind,
-};
 
 use super::{
     place_root, CaptureChannel, CapturePolicy, InteriorAddress, LentPlaceAddress, MatchOverParam,
@@ -318,7 +317,7 @@ impl HirVisit for ParamCaptureWalk<'_> {
             }
         }
         // `super(args)` is a call whose receiver is not written down:
-        // [`HirSuperCall`](axle_hir::HirSuperCall) carries the arguments only,
+        // [`HirSuperCall`](axle_hir::stmt::HirSuperCall) carries the arguments only,
         // and codegen synthesises the `self` pointer at the call site. A walk
         // that classifies *occurrences of the spelling* therefore reads a
         // constructor whose `self` is never used and answers "clean" — which

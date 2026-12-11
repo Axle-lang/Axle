@@ -40,11 +40,11 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_common::OwnershipKind;
+use axle_hir::expr::{HirExpr, HirExprKind, HirLValue, PlaceRef};
+use axle_hir::program::{HirFunction, HirProgram};
+use axle_hir::stmt::{HirStmt, HirStmtKind};
+use axle_hir::visitor;
 use axle_hir::visitor::HirVisit;
-use axle_hir::{
-    visitor, HirExpr, HirExprKind, HirFunction, HirLValue, HirProgram, HirStmt, HirStmtKind,
-    PlaceRef,
-};
 use axle_hir_core::ty::HirType;
 
 use axle_sema_facts::ownership::escape;
@@ -333,7 +333,9 @@ impl HirVisit for BorrowEscapeVisitor<'_> {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{HirBlock, HirConditional, HirParameter, HirProgram, HirTypeDef};
+    use axle_hir::expr::HirConditional;
+    use axle_hir::program::{HirParameter, HirProgram, HirTypeDef};
+    use axle_hir::stmt::HirBlock;
     use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, ParamId, TypeId};
     use axle_hir_core::verdict::{AccessBytes, HirFunctionKind, HirLenSource};
 
@@ -387,7 +389,7 @@ mod tests {
     /// A program in which `BOX_TY` is a **class** — a reference type, so
     /// the gate applies to it. The value-type exemption is keyed on the
     /// definition, so these hand-built functions need one to read.
-    fn program_with_box_class() -> axle_hir::HirProgram {
+    fn program_with_box_class() -> axle_hir::program::HirProgram {
         let mut program = HirProgram::default();
         while program.types.len() <= BOX_TY.0 as usize {
             program.push_type(HirTypeDef::Class {
@@ -586,7 +588,7 @@ mod tests {
             HirNodeId::new(3),
             sp(),
             HirType::User(BOX_TY),
-            HirExprKind::Assign(axle_hir::HirAssignExpr {
+            HirExprKind::Assign(axle_hir::expr::HirAssignExpr {
                 target,
                 value: Box::new(value),
             }),

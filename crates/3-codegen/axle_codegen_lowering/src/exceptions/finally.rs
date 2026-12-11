@@ -26,7 +26,7 @@
 //! `return` or `throw` and recurse without bound, and a `throw` inside it must
 //! reach the OUTER construct, not this one.
 
-use axle_hir::HirBlock;
+use axle_hir::stmt::HirBlock;
 
 use super::try_layout::TryCatchLayout;
 use crate::error::CodegenError;

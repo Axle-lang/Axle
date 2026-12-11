@@ -37,10 +37,10 @@ use ropey::Rope;
 use tower_lsp::lsp_types::{InlayHint, InlayHintKind, InlayHintLabel, Position, Range};
 
 use axle_diagnostics::{SourceId, Span};
-use axle_hir::{
-    walk_hir_program, HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirFunction,
-    HirLambda, HirParameter, HirStmt, HirStmtKind, HirTypeDef, HirVisit,
-};
+use axle_hir::expr::{HirCallExpr, HirCallTarget, HirExpr, HirExprKind};
+use axle_hir::program::{HirFunction, HirLambda, HirParameter, HirTypeDef};
+use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
+use axle_hir::visitor::{walk_hir_program, HirVisit};
 use axle_hir_core::ids::{FunctionId, TypeId};
 use axle_hir_core::naming;
 
@@ -97,7 +97,7 @@ struct Collector<'a> {
     visible_start: u32,
     visible_end: u32,
     source_map: &'a axle_diagnostics::SourceMap,
-    hir: &'a axle_hir::HirProgram,
+    hir: &'a axle_hir::program::HirProgram,
     /// The document the hints are requested for. The program HIR also holds
     /// sibling project modules and synthesised stdlib/generic bodies; their
     /// declarations carry a different `SourceId`, and their byte offsets —
@@ -108,11 +108,11 @@ struct Collector<'a> {
 
 impl<'a> HirVisit for Collector<'a> {
     fn visit_function(&mut self, f: &HirFunction) {
-        axle_hir::walk_hir_function(self, f);
+        axle_hir::visitor::walk_hir_function(self, f);
     }
 
     fn visit_block(&mut self, b: &HirBlock) {
-        axle_hir::walk_hir_block(self, b);
+        axle_hir::visitor::walk_hir_block(self, b);
     }
 
     fn visit_lambda(&mut self, l: &HirLambda) {
@@ -120,7 +120,7 @@ impl<'a> HirVisit for Collector<'a> {
         // Still descend into the body so parameter-name hints on calls the
         // lambda makes are collected (the body is not reached by any other
         // walk — lambdas live on `HirProgram.lambdas`, not inline).
-        axle_hir::walk_hir_lambda(self, l);
+        axle_hir::visitor::walk_hir_lambda(self, l);
     }
 
     fn visit_stmt(&mut self, s: &HirStmt) {
@@ -139,7 +139,7 @@ impl<'a> HirVisit for Collector<'a> {
                 self.hints.push(hint);
             }
         }
-        axle_hir::walk_hir_stmt(self, s);
+        axle_hir::visitor::walk_hir_stmt(self, s);
     }
 
     fn visit_expr(&mut self, e: &HirExpr) {
@@ -162,7 +162,7 @@ impl<'a> HirVisit for Collector<'a> {
                 _ => {}
             }
         }
-        axle_hir::walk_hir_expr(self, e);
+        axle_hir::visitor::walk_hir_expr(self, e);
     }
 }
 

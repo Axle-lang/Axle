@@ -1,9 +1,9 @@
 //! The **shallow** root of a receiver, and the `(root, field)` key a place is
 //! addressed by.
 //!
-//! # Not [`axle_hir::HirExpr::root_binding`]
+//! # Not [`axle_hir::expr::HirExpr::root_binding`]
 //!
-//! [`RootBinding`](axle_hir::RootBinding) answers *which slot does this
+//! [`RootBinding`](axle_hir::expr::RootBinding) answers *which slot does this
 //! chain ultimately write through*, and descends `Deref` / `AddrOf` to find it.
 //!
 //! This module answers a different question — *which receiver is this field
@@ -23,7 +23,7 @@
 //! One key, one answer: the day the two differed, one would see two places
 //! where the other saw one, and the storage would get two releases or none.
 
-use axle_hir::{HirExpr, HirExprKind, HirLValue};
+use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
 
 /// Root of a simple place expression — enough to match a field READ
 /// (`let b = self.f`) against a later field STORE (`self.f = …`) of the same
@@ -75,7 +75,7 @@ pub fn lvalue_field_key(lv: &HirLValue) -> Option<(PlaceRoot, u32)> {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::HirFieldExpr;
+    use axle_hir::expr::HirFieldExpr;
     use axle_hir_core::ids::{HirNodeId, LocalId, TypeId};
     use axle_hir_core::ty::HirType;
     use axle_hir_core::verdict::AccessBytes;

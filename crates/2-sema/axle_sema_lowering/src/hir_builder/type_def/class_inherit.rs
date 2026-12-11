@@ -13,9 +13,9 @@
 //! [`InheritanceClause`], and a field list in base-first offset order.
 
 use axle_ast::declaration::ClassBody;
-use axle_ast::AxleType;
+use axle_ast::types::AxleType;
 use axle_diagnostics::Span;
-use axle_hir::{HirField, TraitEdgeArgs};
+use axle_hir::program::{HirField, TraitEdgeArgs};
 use axle_hir_core::ids::TypeId;
 
 use super::{as_named, layout};

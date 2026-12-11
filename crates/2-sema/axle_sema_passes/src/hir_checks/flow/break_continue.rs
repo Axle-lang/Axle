@@ -10,8 +10,9 @@
 //! and is stray when there is none, as in the lowered program. Skipping them
 //! would let a stray `break` there pass unflagged.
 
+use axle_hir::program::HirFunction;
+use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_block, walk_hir_stmt, HirVisit};
-use axle_hir::{HirFunction, HirStmt, HirStmtKind};
 
 use axle_sema_facts::cfg::loop_parts::LoopParts;
 
@@ -114,9 +115,8 @@ impl<'a> HirVisit for BreakContinueChecker<'a> {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{
-        HirBlock, HirExpr, HirExprKind, HirForLoopStmt, HirForPattern, HirStmt, HirWhileStmt,
-    };
+    use axle_hir::expr::{HirExpr, HirExprKind};
+    use axle_hir::stmt::{HirBlock, HirForLoopStmt, HirForPattern, HirStmt, HirWhileStmt};
     use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId};
     use axle_hir_core::ty::HirType;
     use axle_hir_core::verdict::HirFunctionKind;
@@ -283,7 +283,7 @@ mod tests {
             HirExprKind::Block(Box::new(HirBlock::new(vec![break_stmt()], sp()))),
         );
         let for_of = HirStmt::new(
-            HirStmtKind::ForOf(axle_hir::HirForOfStmt {
+            HirStmtKind::ForOf(axle_hir::stmt::HirForOfStmt {
                 pattern: HirForPattern::Identifier(LocalId::new(0)),
                 iterable: break_block,
                 body: HirBlock::new(vec![], sp()),

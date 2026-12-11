@@ -13,8 +13,8 @@
 use std::collections::HashMap;
 
 use axle_diagnostics::Span;
+use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_stmt, HirVisit};
-use axle_hir::{HirBlock, HirStmt, HirStmtKind};
 
 use super::diagnostics::key_of;
 use super::state::BindingKey;

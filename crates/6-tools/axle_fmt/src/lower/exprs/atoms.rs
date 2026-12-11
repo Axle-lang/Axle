@@ -11,7 +11,7 @@
 //! unescaped) back into a source-legal token; the encoding itself is the
 //! lexer's, the inverse of its decoder.
 
-use axle_ast::{ExpressionKind, MEMBER_BINDING_POWER, PREFIX_BINDING_POWER};
+use axle_ast::expression::{ExpressionKind, MEMBER_BINDING_POWER, PREFIX_BINDING_POWER};
 use axle_lexer::{escape_body, escape_string_body};
 
 /// Precedence of an atom or a tightly-binding postfix chain — above every
@@ -150,6 +150,6 @@ mod tests {
     fn test_expr_prec_places_a_prefix_verb_above_every_binary_operator() {
         let verb = ExpressionKind::NullLiteral;
         assert_eq!(expr_prec(&verb), ATOM_PREC);
-        assert!(PREFIX_BINDING_POWER > axle_ast::BinaryOp::Mul.binding_power());
+        assert!(PREFIX_BINDING_POWER > axle_ast::expression::BinaryOp::Mul.binding_power());
     }
 }

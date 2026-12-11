@@ -5,8 +5,9 @@
 //! type is non-Unit. The visitor walks every `return` statement and
 //! flags the ones with no expression.
 
+use axle_hir::program::HirFunction;
+use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_stmt, HirVisit};
-use axle_hir::{HirFunction, HirStmt, HirStmtKind};
 
 use crate::error::SemanticError;
 
@@ -33,7 +34,8 @@ impl<'a> HirVisit for BareReturnChecker<'a> {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{HirBlock, HirExpr, HirExprKind, HirStmt};
+    use axle_hir::expr::{HirExpr, HirExprKind};
+    use axle_hir::stmt::{HirBlock, HirStmt};
     use axle_hir_core::ids::{FunctionId, HirNodeId};
     use axle_hir_core::ty::HirType;
     use axle_hir_core::verdict::HirFunctionKind;

@@ -32,7 +32,7 @@ use std::collections::{HashMap, HashSet};
 
 use axle_ast::declaration::{EnumDecl, FunctionDecl, StructDecl, TraitDecl};
 use axle_diagnostics::Span;
-use axle_hir::{HirFunction, TraitDefaultImpl};
+use axle_hir::program::{HirFunction, TraitDefaultImpl};
 use axle_hir_core::ids::{FunctionId, TypeId};
 use axle_hir_core::naming;
 

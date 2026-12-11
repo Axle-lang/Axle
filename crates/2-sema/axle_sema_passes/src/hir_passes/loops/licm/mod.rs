@@ -76,10 +76,9 @@ use std::collections::HashSet;
 use std::mem;
 
 use axle_diagnostics::Span;
+use axle_hir::program::{HirProgram, NodeIdAllocator};
+use axle_hir::stmt::{HirBlock, HirForLoopStmt, HirForPattern, HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_stmt_rewrite, HirStmtRewrite};
-use axle_hir::{
-    HirBlock, HirForLoopStmt, HirForPattern, HirProgram, HirStmt, HirStmtKind, NodeIdAllocator,
-};
 use axle_hir_core::ids::FunctionId;
 
 use axle_sema_facts::place::addr_taken::{self, AddressTaken};
@@ -431,10 +430,10 @@ mod tests {
 
     use axle_common::Mutability;
     use axle_diagnostics::Span;
-    use axle_hir::{
+    use axle_hir::expr::{
         HirArithBinary, HirAssignExpr, HirCallTarget, HirExpr, HirExprKind, HirLValue,
-        HirVariableDecl, HirWhileStmt,
     };
+    use axle_hir::stmt::{HirVariableDecl, HirWhileStmt};
     use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, TypeId};
     use axle_hir_core::ops::ArithOp;
     use axle_hir_core::stamp::Stamped;
@@ -532,7 +531,8 @@ mod tests {
         pattern: HirForPattern,
         body: Vec<HirStmt>,
     ) -> HirStmt {
-        use axle_hir::{HirForOfStmt, HirRangeBinary};
+        use axle_hir::expr::HirRangeBinary;
+        use axle_hir::stmt::HirForOfStmt;
         use axle_hir_core::verdict::RangeSignedness;
         let range = HirExpr::new(
             HirNodeId::new(0),
@@ -613,7 +613,7 @@ mod tests {
 
     fn do_while_loop(body: Vec<HirStmt>) -> HirStmt {
         HirStmt::new(
-            HirStmtKind::DoWhile(axle_hir::HirDoWhileStmt {
+            HirStmtKind::DoWhile(axle_hir::stmt::HirDoWhileStmt {
                 body: HirBlock::new(body, Span::new(0, 1)),
                 condition: local(99),
                 meta: Default::default(),
@@ -802,7 +802,7 @@ mod tests {
             HirNodeId::new(0),
             Span::new(0, 1),
             HirType::I32,
-            HirExprKind::Field(axle_hir::HirFieldExpr {
+            HirExprKind::Field(axle_hir::expr::HirFieldExpr {
                 receiver: Box::new(receiver),
                 index: 0,
                 origin: TypeId::new(1),
@@ -869,7 +869,7 @@ mod tests {
                 HirNodeId::new(0),
                 Span::new(0, 1),
                 HirType::Unit,
-                HirExprKind::Call(axle_hir::HirCallExpr {
+                HirExprKind::Call(axle_hir::expr::HirCallExpr {
                     target: HirCallTarget::Function(axle_hir_core::ids::FunctionId::new(0)),
                     args: Vec::new(),
                     callee_span: Span::new(0, 1),
@@ -1048,7 +1048,7 @@ mod tests {
         // computing it unconditionally is unobservable. The break and the use of
         // x stay in the body.
         let break_in_if = HirStmt::new(
-            HirStmtKind::If(axle_hir::HirIfStmt {
+            HirStmtKind::If(axle_hir::stmt::HirIfStmt {
                 condition: local(98),
                 then_block: HirBlock::new(
                     vec![HirStmt::new(HirStmtKind::Break, Span::new(0, 1))],
@@ -1206,7 +1206,7 @@ mod tests {
             HirNodeId::new(0),
             Span::new(0, 1),
             HirType::I32,
-            HirExprKind::Call(axle_hir::HirCallExpr {
+            HirExprKind::Call(axle_hir::expr::HirCallExpr {
                 target: HirCallTarget::Function(FunctionId::new(id)),
                 args,
                 callee_span: Span::new(0, 1),
@@ -1441,7 +1441,7 @@ mod tests {
             HirNodeId::new(0),
             Span::new(0, 1),
             HirType::I32,
-            HirExprKind::Index(axle_hir::HirIndexExpr {
+            HirExprKind::Index(axle_hir::expr::HirIndexExpr {
                 receiver: Box::new(local(recv_id)),
                 idx: Box::new(local(idx_id)),
                 idx_signedness: IndexSignedness::default(),
@@ -1605,11 +1605,11 @@ mod tests {
     /// expression walk to find.
     fn array_copy_stmt(dst: u32, src: u32) -> HirStmt {
         HirStmt::new(
-            HirStmtKind::ArrayCopy(axle_hir::HirArrayCopyStmt {
+            HirStmtKind::ArrayCopy(axle_hir::stmt::HirArrayCopyStmt {
                 dst: local(dst),
                 src: local(src),
                 elem_ty: HirType::I32,
-                range: axle_hir::HirRangeBinary {
+                range: axle_hir::expr::HirRangeBinary {
                     inclusive: false,
                     lo: Box::new(local(7)),
                     hi: Box::new(local(8)),

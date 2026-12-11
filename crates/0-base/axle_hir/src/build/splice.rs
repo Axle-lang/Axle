@@ -40,8 +40,10 @@
 use axle_hir_core::ids::LocalId;
 
 use super::id_refresh::{refresh_stmt_ids, refresh_subtree_ids};
+use crate::expr::{HirExpr, HirExprKind};
+use crate::program::NodeIdAllocator;
+use crate::stmt::HirStmt;
 use crate::visitor::{walk_hir_expr_mut, HirVisitMut};
-use crate::{HirExpr, HirExprKind, HirStmt, NodeIdAllocator};
 
 /// What a [`SpliceMap`] did to a leaf, and therefore whether the walk
 /// continues into it.

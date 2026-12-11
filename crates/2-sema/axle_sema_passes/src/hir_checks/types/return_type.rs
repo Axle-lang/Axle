@@ -7,8 +7,9 @@
 //! honours the class `base` chain.
 
 use axle_hir::pretty::pretty_type;
+use axle_hir::program::HirProgram;
+use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_stmt, HirVisit};
-use axle_hir::{HirProgram, HirStmt, HirStmtKind};
 use axle_hir_core::ty::HirType;
 
 use crate::assignability::{is_assignable_in_program, AssignContext};
@@ -98,7 +99,9 @@ impl<'a> HirVisit for ReturnTypeChecker<'a> {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{HirBlock, HirExpr, HirExprKind, HirStmt, HirTypeDef};
+    use axle_hir::expr::{HirExpr, HirExprKind};
+    use axle_hir::program::HirTypeDef;
+    use axle_hir::stmt::{HirBlock, HirStmt};
     use axle_hir_core::ids::{HirNodeId, StringId, TypeId};
     use axle_hir_core::verdict::HirAllocStrategy;
 
@@ -182,7 +185,7 @@ mod tests {
     fn test_return_shared_alloc_into_shared_is_clean() {
         let report_id = TypeId::new(3);
         let shared_ty = HirType::HeapShared(Box::new(HirType::User(report_id)));
-        let alloc = axle_hir::HirAllocation {
+        let alloc = axle_hir::expr::HirAllocation {
             escape: Default::default(),
             ctor: Default::default(),
             ctor_fid: None,

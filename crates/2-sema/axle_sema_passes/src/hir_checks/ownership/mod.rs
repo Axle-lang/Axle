@@ -15,7 +15,7 @@ mod projection;
 pub mod receiver_move;
 pub mod receiver_mut;
 
-use axle_hir::HirProgram;
+use axle_hir::program::HirProgram;
 
 use axle_sema_facts::ownership::retention::OwnershipFacts;
 use axle_sema_facts::place::result_sources::ResultSources;
@@ -51,9 +51,9 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{
-        HirBlock, HirExpr, HirExprKind, HirFunction, HirLocal, HirProgram, HirStmt, HirStmtKind,
-    };
+    use axle_hir::expr::{HirExpr, HirExprKind};
+    use axle_hir::program::{HirFunction, HirLocal, HirProgram};
+    use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
     use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId};
     use axle_hir_core::ty::HirType;
     use axle_hir_core::verdict::{HirFunctionKind, SlotClass};

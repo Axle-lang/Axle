@@ -7,7 +7,7 @@
 //! `Call(Builtin(abs), …)`, so this dispatcher stays a strict
 //! one-statement-in / one-shape-out transcriber.
 
-use axle_hir::{HirBlock, HirStmt, HirStmtKind, NestedItemRef};
+use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, NestedItemRef};
 
 use super::if_stmt;
 use super::{
@@ -120,7 +120,7 @@ pub(crate) fn lower<'ctx, 'hir>(
         } => closures::lower_drop_closure_env(cg, *env_local, *tier, field_tys, owned_fields),
 
         HirStmtKind::TryCatch(try_catch) => exceptions::lower_try_catch(cg, try_catch),
-        HirStmtKind::Synchronized(axle_hir::HirSynchronizedStmt {
+        HirStmtKind::Synchronized(axle_hir::stmt::HirSynchronizedStmt {
             lock,
             body,
             exclusion,

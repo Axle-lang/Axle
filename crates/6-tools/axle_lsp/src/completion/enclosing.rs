@@ -11,7 +11,7 @@
 use ropey::Rope;
 
 use axle_diagnostics::SourceId;
-use axle_hir::{HirFunction, HirProgram};
+use axle_hir::program::{HirFunction, HirProgram};
 use axle_hir_core::naming;
 
 use crate::session::{

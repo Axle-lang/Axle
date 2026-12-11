@@ -51,8 +51,9 @@
 
 use std::collections::HashSet;
 
+use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::program::HirProgram;
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
-use axle_hir::{HirExpr, HirExprKind, HirProgram};
 use axle_hir_core::ids::HirNodeId;
 use axle_hir_core::ops::ArithOp;
 use axle_hir_core::stamp::Reason;
@@ -175,10 +176,11 @@ impl HirVisit for DivGuardStamper<'_> {
 mod tests {
     use axle_common::Mutability;
     use axle_diagnostics::Span;
-    use axle_hir::{
-        HirArithBinary, HirAssignExpr, HirBlock, HirCallTarget, HirCompoundExpr, HirExpr,
-        HirFunction, HirLValue, HirLocal, HirParameter, HirStmt, HirStmtKind, HirVariableDecl,
+    use axle_hir::expr::{
+        HirArithBinary, HirAssignExpr, HirCallTarget, HirCompoundExpr, HirExpr, HirLValue,
     };
+    use axle_hir::program::{HirFunction, HirLocal, HirParameter};
+    use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirVariableDecl};
     use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, ParamId};
     use axle_hir_core::ops::CompoundOp;
     use axle_hir_core::ty::{BoundedWindow, HirType, ScalarSignedness};
@@ -227,7 +229,7 @@ mod tests {
         node(
             id,
             HirType::I64,
-            HirExprKind::Call(axle_hir::HirCallExpr {
+            HirExprKind::Call(axle_hir::expr::HirCallExpr {
                 target: HirCallTarget::Function(FunctionId::new(0)),
                 args: vec![arg],
                 callee_span: Span::dummy(),

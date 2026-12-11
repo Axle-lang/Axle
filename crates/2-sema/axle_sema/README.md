@@ -1,6 +1,6 @@
 # axle_sema
 
-`&axle_ast::Program` → [`axle_hir::HirProgram`](/crates/0-base/axle_hir/) plus a
+`&axle_ast::program::Program` → [`axle_hir::program::HirProgram`](/crates/0-base/axle_hir/) plus a
 diagnostic list. This is the door every caller of semantic analysis takes — the
 CLI, the editor server, the stdlib build — and the driver behind it. Sema
 **decides**; everything downstream transcribes.

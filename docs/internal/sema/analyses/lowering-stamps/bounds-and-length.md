@@ -418,7 +418,7 @@ Two shapes are proven, one for each kind of induction.
 `for x of lo..hi` or `lo..=hi`, with two integer-literal bounds. The iteration
 count is the span itself, so the weight derived from it is exact too.
 
-- The span arithmetic is not this pass's own. It reads `axle_hir::const_trip_count`
+- The span arithmetic is not this pass's own. It reads `axle_hir::query::trip_count::const_trip_count`
   (`crates/0-base/axle_hir/src/query/flow/trip_count.rs`), the single spelling shared
   with the auto-vectoriser's profitability and empty-tail tests. The two cannot
   disagree about which loops are short.

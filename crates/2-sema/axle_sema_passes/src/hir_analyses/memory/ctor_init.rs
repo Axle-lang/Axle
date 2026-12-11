@@ -1,12 +1,12 @@
 //! Per-constructor "all fields initialised" analysis.
 //!
-//! Sets [`axle_hir::HirFunction::ctor_inits_all`] when every field of the owning
+//! Sets [`axle_hir::program::HirFunction::ctor_inits_all`] when every field of the owning
 //! class/struct is written by a top-level `self.<field> = value` in the ctor body.
 //! Codegen reads it at alloc sites to decide whether to skip the pre-ctor
 //! `memset(self, 0)`; the analysis lives here so every consumer reads one `bool`.
 //!
 //! Conservative: only top-level positions count — the body's statements plus its
-//! trailing expression ([`axle_hir::HirBlock::result`], where lowering parks a
+//! trailing expression ([`axle_hir::stmt::HirBlock::result`], where lowering parks a
 //! ctor's final `self.x = v`). An `if cond { self.x = 1; }` does not make the ctor
 //! total, and a `return` / `throw` anywhere ends the tally: a write after an early
 //! exit does not dominate the exit, so counting it would skip a needed memset.
@@ -34,11 +34,10 @@
 //! reads garbage as a live value — a double-free on a `Shared<T>`. Keeping the
 //! memset unless the ctor is proven throw-free is the safe direction.
 
+use axle_hir::expr::{HirAssignExpr, HirExpr, HirExprKind, HirLValue};
+use axle_hir::program::{HirProgram, HirTypeDef};
+use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_stmt, HirVisit};
-use axle_hir::{
-    HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirLValue, HirProgram, HirStmt, HirStmtKind,
-    HirTypeDef,
-};
 use axle_hir_core::verdict::HirFunctionKind;
 
 /// Run the ctor-init analysis over every constructor in `program`.
@@ -207,10 +206,9 @@ fn mark_self_field_write(expr: &HirExpr, class: axle_hir_core::ids::TypeId, writ
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{
-        HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirField, HirFunction, HirIfStmt, HirLValue,
-        HirParameter, HirStmt, HirStmtKind,
-    };
+    use axle_hir::expr::{HirAssignExpr, HirExpr, HirExprKind, HirLValue};
+    use axle_hir::program::{HirField, HirFunction, HirParameter};
+    use axle_hir::stmt::{HirBlock, HirIfStmt, HirStmt, HirStmtKind};
     use axle_hir_core::ids::{HirNodeId, LocalId, ParamId, TypeId};
     use axle_hir_core::naming::Visibility;
     use axle_hir_core::ops::{ArithOp, CompoundOp};
@@ -614,7 +612,7 @@ mod tests {
             HirNodeId::new(0),
             sp(),
             HirType::Unit,
-            HirExprKind::Compound(axle_hir::HirCompoundExpr {
+            HirExprKind::Compound(axle_hir::expr::HirCompoundExpr {
                 exactness: Default::default(),
                 op: CompoundOp::Arith(ArithOp::Add),
                 target,
@@ -693,7 +691,7 @@ mod tests {
         let mut prog = HirProgram::new();
         let class = make_class(&mut prog, 2);
         let throw = HirStmt::new(
-            HirStmtKind::Throw(axle_hir::HirThrowStmt {
+            HirStmtKind::Throw(axle_hir::stmt::HirThrowStmt {
                 value: lit(0),
                 thrown_class: None,
                 value_owned: false,
@@ -721,7 +719,7 @@ mod tests {
         let mut prog = HirProgram::new();
         let class = make_class(&mut prog, 2);
         let throw = HirStmt::new(
-            HirStmtKind::Throw(axle_hir::HirThrowStmt {
+            HirStmtKind::Throw(axle_hir::stmt::HirThrowStmt {
                 value: lit(0),
                 thrown_class: None,
                 value_owned: false,
@@ -848,7 +846,7 @@ mod tests {
         let mut prog = HirProgram::new();
         let class = make_class(&mut prog, 2);
         let if_stmt = HirStmt::new(
-            HirStmtKind::If(axle_hir::HirIfStmt {
+            HirStmtKind::If(axle_hir::stmt::HirIfStmt {
                 condition: HirExpr::new(
                     HirNodeId::new(0),
                     sp(),

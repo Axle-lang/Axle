@@ -34,7 +34,8 @@
 
 use std::collections::{HashMap, HashSet};
 
-use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirProgram};
+use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
+use axle_hir::program::HirProgram;
 use axle_hir_core::ids::{FunctionId, LocalId};
 use axle_hir_core::verdict::FieldSlot;
 

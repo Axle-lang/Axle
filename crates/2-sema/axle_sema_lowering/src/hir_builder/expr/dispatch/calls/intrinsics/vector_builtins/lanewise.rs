@@ -9,7 +9,7 @@
 //! ([`axle_hir_core::vector::VectorShape::pair_sums`]).
 
 use axle_diagnostics::Span;
-use axle_hir::HirExpr;
+use axle_hir::expr::HirExpr;
 use axle_hir_core::vector::{VectorOp, VectorShape};
 
 use super::helpers::{

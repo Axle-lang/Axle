@@ -6,7 +6,7 @@ use std::collections::HashSet;
 use axle_hir_core::verdict::FieldSlot;
 
 /// The ownership claims sema concludes once and several passes and lowerers
-/// consult, kept together on [`crate::HirProgram::ownership_proofs`].
+/// consult, kept together on [`crate::program::HirProgram::ownership_proofs`].
 #[derive(Debug, Clone, Default)]
 pub struct OwnershipProofs {
     /// The sites that decided each class's [`axle_hir_core::verdict::ClassSharing`], sorted: one
@@ -15,7 +15,7 @@ pub struct OwnershipProofs {
     /// which reads as "no class was found to need a count". Written through
     /// [`HirProgram::set_sharing_witnesses`]; read by the introspection tools.
     ///
-    /// [`HirProgram::set_sharing_witnesses`]: crate::HirProgram::set_sharing_witnesses
+    /// [`HirProgram::set_sharing_witnesses`]: crate::program::HirProgram::set_sharing_witnesses
     pub sharing_witnesses: Vec<axle_hir_core::verdict::SharingWitness>,
     /// What each field owns of the payload it holds, decided once by
     /// `synth_destructors` before it writes any destructor. `None` until it ran. Read
@@ -23,7 +23,7 @@ pub struct OwnershipProofs {
     /// the destructor and the overwrite reclaim of the same field cannot answer
     /// differently. Written through [`HirProgram::set_field_payloads`].
     ///
-    /// [`HirProgram::set_field_payloads`]: crate::HirProgram::set_field_payloads
+    /// [`HirProgram::set_field_payloads`]: crate::program::HirProgram::set_field_payloads
     pub field_payloads: Option<FieldPayloadOwnership>,
 }
 

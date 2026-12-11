@@ -17,8 +17,10 @@ use std::collections::HashMap;
 use axle_common::Mutability;
 use axle_hir_core::ids::{LocalId, ParamId};
 
+use crate::expr::{CaptureSource, HirExpr, HirExprKind};
+use crate::program::HirFunction;
+use crate::stmt::{HirBlock, HirStmt, HirStmtKind};
 use crate::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
-use crate::{CaptureSource, HirBlock, HirExpr, HirExprKind, HirFunction, HirStmt, HirStmtKind};
 
 /// One `var <local> = <param>;` declaration.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -128,7 +130,8 @@ mod tests {
     use axle_hir_core::ty::HirType;
 
     use super::*;
-    use crate::{HirExpr, HirVariableDecl};
+    use crate::expr::HirExpr;
+    use crate::stmt::HirVariableDecl;
 
     const COPY: u32 = 3;
     const PARAM: u32 = 1;

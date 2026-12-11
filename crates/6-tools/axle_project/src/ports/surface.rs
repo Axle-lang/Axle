@@ -49,7 +49,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-use axle_ast::{ClassMember, DeclarationKind, Program, ReceiverKind};
+use axle_ast::declaration::{ClassMember, DeclarationKind, ReceiverKind};
+use axle_ast::program::Program;
 use axle_diagnostics::SourceId;
 
 use super::audit;

@@ -4,7 +4,7 @@
 //! already classified the (source, target) pair.
 
 use axle_common::limits::ARRAY_HEADER_SIZE;
-use axle_hir::HirCastExpr;
+use axle_hir::expr::HirCastExpr;
 use axle_hir_core::ops::CastKind;
 use axle_hir_core::ty::ScalarSignedness;
 use axle_hir_core::verdict::NarrowingFit;
@@ -326,10 +326,9 @@ fn reinterpret<'ctx, 'hir>(
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{
-        HirBlock, HirExpr, HirExprKind, HirFunction, HirParameter, HirProgram, HirStmt,
-        HirStmtKind, HirTypeDef,
-    };
+    use axle_hir::expr::{HirExpr, HirExprKind};
+    use axle_hir::program::{HirFunction, HirParameter, HirProgram, HirTypeDef};
+    use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
     use axle_hir_core::ids::{HirNodeId, ParamId};
     use axle_hir_core::ops::CastKind;
     use axle_hir_core::stamp::Stamped;
@@ -357,7 +356,7 @@ mod tests {
             HirNodeId::new(0),
             Span::dummy(),
             HirType::I32,
-            HirExprKind::Cast(axle_hir::HirCastExpr {
+            HirExprKind::Cast(axle_hir::expr::HirCastExpr {
                 signedness: ScalarSignedness::default(),
                 expr: Box::new(src),
                 to: HirType::I32,
@@ -406,7 +405,7 @@ mod tests {
             HirNodeId::new(0),
             Span::dummy(),
             to.clone(),
-            HirExprKind::Cast(axle_hir::HirCastExpr {
+            HirExprKind::Cast(axle_hir::expr::HirCastExpr {
                 signedness: ScalarSignedness::default(),
                 expr: Box::new(src),
                 to: to.clone(),
@@ -467,7 +466,7 @@ mod tests {
             HirNodeId::new(0),
             Span::dummy(),
             HirType::I64,
-            HirExprKind::Cast(axle_hir::HirCastExpr {
+            HirExprKind::Cast(axle_hir::expr::HirCastExpr {
                 signedness: ScalarSignedness::Unsigned,
                 expr: Box::new(src),
                 to: HirType::I64,
@@ -526,7 +525,7 @@ mod tests {
                 HirNodeId::new(0),
                 Span::dummy(),
                 HirType::F64,
-                HirExprKind::Cast(axle_hir::HirCastExpr {
+                HirExprKind::Cast(axle_hir::expr::HirCastExpr {
                     signedness,
                     expr: Box::new(src),
                     to: HirType::F64,
@@ -588,7 +587,7 @@ mod tests {
             HirNodeId::new(0),
             Span::dummy(),
             nullable_i32.clone(),
-            HirExprKind::Cast(axle_hir::HirCastExpr {
+            HirExprKind::Cast(axle_hir::expr::HirCastExpr {
                 signedness: ScalarSignedness::default(),
                 expr: Box::new(src),
                 to: nullable_i32.clone(),
@@ -719,7 +718,7 @@ mod tests {
             HirNodeId::new(0),
             Span::dummy(),
             HirType::F64,
-            HirExprKind::Cast(axle_hir::HirCastExpr {
+            HirExprKind::Cast(axle_hir::expr::HirCastExpr {
                 signedness: ScalarSignedness::default(),
                 expr: Box::new(src),
                 to: HirType::F64,
@@ -768,7 +767,7 @@ mod tests {
             backing: HirType::I32,
             implements: Vec::new(),
             methods: Vec::new(),
-            variants: vec![axle_hir::HirEnumVariant {
+            variants: vec![axle_hir::program::HirEnumVariant {
                 name: "A".into(),
                 fields: vec![],
                 discriminant: 5,
@@ -791,7 +790,7 @@ mod tests {
             HirNodeId::new(0),
             Span::dummy(),
             HirType::I32,
-            HirExprKind::Cast(axle_hir::HirCastExpr {
+            HirExprKind::Cast(axle_hir::expr::HirCastExpr {
                 signedness: ScalarSignedness::default(),
                 expr: Box::new(ctor),
                 to: HirType::I32,
@@ -842,7 +841,7 @@ mod tests {
             HirNodeId::new(0),
             Span::dummy(),
             to.clone(),
-            HirExprKind::Cast(axle_hir::HirCastExpr {
+            HirExprKind::Cast(axle_hir::expr::HirCastExpr {
                 signedness,
                 expr: Box::new(src),
                 to: to.clone(),
@@ -967,7 +966,7 @@ mod tests {
             backing: HirType::U8,
             implements: Vec::new(),
             methods: Vec::new(),
-            variants: vec![axle_hir::HirEnumVariant {
+            variants: vec![axle_hir::program::HirEnumVariant {
                 name: "A".into(),
                 fields: vec![],
                 discriminant: HIGH_BIT_DISCRIMINANT,
@@ -990,7 +989,7 @@ mod tests {
             HirNodeId::new(0),
             Span::dummy(),
             HirType::I32,
-            HirExprKind::Cast(axle_hir::HirCastExpr {
+            HirExprKind::Cast(axle_hir::expr::HirCastExpr {
                 signedness: ScalarSignedness::Unsigned,
                 expr: Box::new(ctor),
                 to: HirType::I32,

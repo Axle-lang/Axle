@@ -6,8 +6,9 @@
 //! many places and how many sites of one consumption the ascent can involve.
 //! Entry: a loop statement or the parts of one. Exit: the count, saturating.
 
+use axle_hir::expr::HirExpr;
+use axle_hir::stmt::HirStmt;
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
-use axle_hir::{HirExpr, HirStmt};
 
 use axle_sema_facts::cfg::loop_parts::LoopParts;
 

@@ -54,8 +54,9 @@
 
 use std::collections::HashSet;
 
+use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::program::HirProgram;
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
-use axle_hir::{HirExpr, HirExprKind, HirProgram};
 use axle_hir_core::ids::HirNodeId;
 use axle_hir_core::ops::CastKind;
 use axle_hir_core::stamp::Reason;
@@ -131,9 +132,9 @@ mod tests {
     use std::iter;
 
     use axle_diagnostics::Span;
-    use axle_hir::{
-        HirBlock, HirCallExpr, HirCallTarget, HirCastExpr, HirFunction, HirStmt, HirStmtKind,
-    };
+    use axle_hir::expr::{HirCallExpr, HirCallTarget, HirCastExpr};
+    use axle_hir::program::HirFunction;
+    use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
     use axle_hir_core::ids::FunctionId;
     use axle_hir_core::stamp::{PassId, Stamped};
     use axle_hir_core::ty::HirType;

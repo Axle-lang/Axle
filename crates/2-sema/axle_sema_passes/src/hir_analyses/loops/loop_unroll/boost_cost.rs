@@ -15,8 +15,9 @@
 //! later pass inlines the loop into a caller.
 
 use axle_common::limits::RANDOM_ACCESS_BOOST_BODY_COST_MAX;
+use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
+use axle_hir::stmt::{HirBlock, HirStmt};
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
-use axle_hir::{HirBlock, HirCallTarget, HirExpr, HirExprKind, HirStmt};
 
 /// `true` when copying `body` puts more index-then-load chains in flight than
 /// it costs in code.

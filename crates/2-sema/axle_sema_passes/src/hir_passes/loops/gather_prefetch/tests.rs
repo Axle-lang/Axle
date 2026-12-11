@@ -7,7 +7,10 @@
 
 use axle_common::DataInit;
 use axle_diagnostics::Span;
-use axle_hir::{visitor, HirCallTarget, HirForOfStmt, HirForPattern, HirFunction, HirRangeBinary};
+use axle_hir::expr::{HirCallTarget, HirRangeBinary};
+use axle_hir::program::HirFunction;
+use axle_hir::stmt::{HirForOfStmt, HirForPattern};
+use axle_hir::visitor;
 use axle_hir_core::ids::{FunctionId, HirNodeId};
 use axle_hir_core::ops::CastKind;
 use axle_hir_core::ty::{ArraySize, ScalarSignedness};
@@ -537,13 +540,13 @@ fn test_gather_prefetch_refuses_an_index_array_with_no_readable_length() {
 fn new_array_decl(local: u32, name: &str, count: HirExpr) -> HirStmt {
     let elem = HirType::I64;
     HirStmt::new(
-        HirStmtKind::VariableDecl(axle_hir::HirVariableDecl {
+        HirStmtKind::VariableDecl(axle_hir::stmt::HirVariableDecl {
             local: LocalId::new(local),
             name: name.to_string(),
             ty: HirType::HeapOwned(Box::new(elem.clone())),
             init: Some(ex(
                 HirType::HeapOwned(Box::new(elem.clone())),
-                HirExprKind::NewArray(axle_hir::HirNewArray {
+                HirExprKind::NewArray(axle_hir::expr::HirNewArray {
                     elem,
                     count: Box::new(count),
                     strategy: Default::default(),
@@ -814,7 +817,7 @@ fn test_journal_names_the_premise_each_refusal_is_missing() {
 fn call_index(args: Vec<HirExpr>) -> HirExpr {
     ex(
         HirType::I64,
-        HirExprKind::Call(axle_hir::HirCallExpr {
+        HirExprKind::Call(axle_hir::expr::HirCallExpr {
             target: HirCallTarget::Function(FunctionId::new(3)),
             args,
             callee_span: sp(),
@@ -907,7 +910,7 @@ fn test_journal_names_an_index_that_cannot_be_re_emitted() {
 /// `if (cond) { <stmt> }` as the sole statement of a loop body.
 fn guarded(stmt: HirStmt) -> HirStmt {
     HirStmt::new(
-        HirStmtKind::If(axle_hir::HirIfStmt {
+        HirStmtKind::If(axle_hir::stmt::HirIfStmt {
             condition: ex(HirType::Bool, HirExprKind::Local(LocalId::new(9))),
             then_block: HirBlock::new(vec![stmt], sp()),
             else_arm: None,

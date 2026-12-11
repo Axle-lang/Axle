@@ -22,7 +22,9 @@
 //! registers directly.
 
 use axle_common::Mutability;
-use axle_hir::{HirExprKind, HirLValue, HirStmt, HirStmtKind, NodeBuilder};
+use axle_hir::build::NodeBuilder;
+use axle_hir::expr::{HirExprKind, HirLValue};
+use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir_core::ids::LocalId;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::{ArrayElementCleanup, PointerNullability};
@@ -45,7 +47,7 @@ impl Walker<'_> {
     /// cleanup; a non-owning binding is emitted verbatim.
     pub(super) fn handle_variable_decl(
         &mut self,
-        mut decl: axle_hir::HirVariableDecl,
+        mut decl: axle_hir::stmt::HirVariableDecl,
         span: axle_diagnostics::Span,
         flag: FlagIntent,
         out: &mut Vec<HirStmt>,
@@ -251,7 +253,10 @@ impl Walker<'_> {
     /// `free` that pairs with the `malloc`. Any other `T[]` may hold a buffer of
     /// either tier and is released through the dispatcher that reads the header,
     /// and an owning element type is released by the `FreeArray` walk.
-    fn constant_libc_buffer(&self, decl: &axle_hir::HirVariableDecl) -> Option<ArrayBufferDrop> {
+    fn constant_libc_buffer(
+        &self,
+        decl: &axle_hir::stmt::HirVariableDecl,
+    ) -> Option<ArrayBufferDrop> {
         let element = decl.ty.array_element()?;
         let plain_elements = matches!(
             self.classify_array_element(element, decl.local),
@@ -274,7 +279,7 @@ impl Walker<'_> {
     /// (`ExitPaths::NormalExitsOnly`).
     fn register_owned_object_cleanup(
         &mut self,
-        decl: axle_hir::HirVariableDecl,
+        decl: axle_hir::stmt::HirVariableDecl,
         span: axle_diagnostics::Span,
         out: &mut Vec<HirStmt>,
     ) {
@@ -348,7 +353,7 @@ impl Walker<'_> {
     /// **acquires** its value: file the release the declaration could not, in
     /// the block that owns the binding. Every path that exits before the store
     /// releases the null the declaration wrote, so one cleanup serves them all.
-    pub(super) fn claim_store_release(&mut self, e: &axle_hir::HirExpr) {
+    pub(super) fn claim_store_release(&mut self, e: &axle_hir::expr::HirExpr) {
         let HirExprKind::Assign(a) = &e.kind else {
             return;
         };
@@ -379,7 +384,7 @@ impl Walker<'_> {
     /// to hand the caller sole ownership is excluded because its result aliases
     /// nothing that existed before it, and recording against it would keep a
     /// receiver alive for a buffer it never owned.
-    fn record_borrow_alias(&mut self, local: LocalId, init: &axle_hir::HirExpr) {
+    fn record_borrow_alias(&mut self, local: LocalId, init: &axle_hir::expr::HirExpr) {
         if init.ty.is_value_primitive() || self.call_returns_fresh_owned(Some(init)) {
             return;
         }
@@ -417,8 +422,8 @@ impl Walker<'_> {
 /// verdict this scope reads. A value reached through a call, a field or a cast
 /// was allocated elsewhere and its release is decided elsewhere.
 fn heap_alloc_of(
-    init: Option<&axle_hir::HirExpr>,
-) -> Option<(&axle_hir::HirExpr, &axle_hir::HirAllocation)> {
+    init: Option<&axle_hir::expr::HirExpr>,
+) -> Option<(&axle_hir::expr::HirExpr, &axle_hir::expr::HirAllocation)> {
     let init = init?;
     match &init.kind {
         HirExprKind::HeapAlloc(alloc) => Some((init, alloc)),

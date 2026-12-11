@@ -11,8 +11,8 @@
 //! payload the builder mints nothing for (unreachable code) takes its records
 //! with it.
 
+use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
 use axle_hir::visitor::HirVisit;
-use axle_hir::{HirExpr, HirExprKind, HirLValue};
 use axle_hir_core::stamp::{PassId, Reason, Stamped};
 use axle_hir_core::verdict::{BoundsCheckPolicy, HirLenSource};
 use axle_interval::{Interval, NEG_INF};

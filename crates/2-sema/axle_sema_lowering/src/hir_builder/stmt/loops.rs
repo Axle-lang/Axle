@@ -29,14 +29,17 @@ use for_of_iteration::IterationSite;
 use for_of_protocol::IterationProtocol;
 use for_of_range_value::RangeValueSite;
 
+use axle_ast::declaration::Mutability;
+use axle_ast::expression::Expression as AstExpression;
 use axle_ast::pattern::ForPattern;
 use axle_ast::statement::Block as AstBlock;
-use axle_ast::{Expression as AstExpression, Mutability, Statement as AstStatement};
+use axle_ast::statement::Statement as AstStatement;
 use axle_common::VectorizeHint;
 use axle_diagnostics::Span;
-use axle_hir::{
-    HirBlock, HirDoWhileStmt, HirExprKind, HirForLoopStmt, HirForPattern, HirLoopMeta, HirStmt,
-    HirStmtKind, HirWhileStmt,
+use axle_hir::expr::HirExprKind;
+use axle_hir::stmt::{
+    HirBlock, HirDoWhileStmt, HirForLoopStmt, HirForPattern, HirLoopMeta, HirStmt, HirStmtKind,
+    HirWhileStmt,
 };
 use axle_hir_core::ty::HirType;
 
@@ -231,7 +234,7 @@ pub(crate) fn for_of(
         (hir_pattern, body_hir)
     });
     HirStmt::new(
-        HirStmtKind::ForOf(axle_hir::HirForOfStmt {
+        HirStmtKind::ForOf(axle_hir::stmt::HirForOfStmt {
             pattern: hir_pattern,
             iterable: iter_hir,
             body: body_hir,
@@ -259,8 +262,8 @@ pub(crate) fn for_of(
 /// verdict.
 fn bind_induction_range(
     ctx: &mut LowerCtx,
-    pat: &axle_hir::HirForPattern,
-    iter: &axle_hir::HirExpr,
+    pat: &axle_hir::stmt::HirForPattern,
+    iter: &axle_hir::expr::HirExpr,
 ) {
     let HirForPattern::Identifier(id) = pat else {
         return;
@@ -459,7 +462,7 @@ mod tests {
         let pat = ForPattern::Identifier("item".into());
         let it = int(0);
         let stmt = for_of(&mut ctx, &pat, &it, &AstBlock::empty(sp()), None, sp());
-        let HirStmtKind::ForOf(axle_hir::HirForOfStmt { pattern, .. }) = stmt.kind else {
+        let HirStmtKind::ForOf(axle_hir::stmt::HirForOfStmt { pattern, .. }) = stmt.kind else {
             panic!();
         };
         assert!(matches!(pattern, HirForPattern::Identifier(_)));

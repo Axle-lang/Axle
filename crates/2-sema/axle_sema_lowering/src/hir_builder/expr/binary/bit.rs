@@ -7,7 +7,7 @@
 //! subtrees (`Unit` / `Error`) pass through without a duplicate diagnostic.
 
 use axle_diagnostics::Span;
-use axle_hir::{HirBitBinary, HirExpr, HirExprKind};
+use axle_hir::expr::{HirBitBinary, HirExpr, HirExprKind};
 use axle_hir_core::ops::BitOp;
 use axle_hir_core::ty::{HirType, ScalarSignedness};
 

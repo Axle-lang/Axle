@@ -44,13 +44,14 @@
 //! A declared `throws` cannot answer for a **dynamic** raise — `Thread.join`
 //! re-stashes whatever the body threw, a class its `!` set cannot name — so that
 //! verb is seeded from
-//! [`HirProgram::reraises_captured_exception`](axle_hir::HirProgram::reraises_captured_exception)
+//! [`HirProgram::reraises_captured_exception`](axle_hir::program::HirProgram::reraises_captured_exception)
 //! instead.
 
 use std::collections::HashMap;
 
+use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::program::{HirFunction, HirProgram};
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
-use axle_hir::{HirExpr, HirExprKind, HirFunction, HirProgram};
 use axle_hir_core::ids::{FunctionId, TypeId};
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::ErrorMask;
@@ -340,10 +341,9 @@ mod tests {
     use std::collections::HashSet;
 
     use axle_diagnostics::Span;
-    use axle_hir::{
-        HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirProgram,
-        HirSpawn, HirStmt, HirStmtKind, HirTypeDef,
-    };
+    use axle_hir::expr::{HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirSpawn};
+    use axle_hir::program::{HirFunction, HirProgram, HirTypeDef};
+    use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
     use axle_hir_core::ids::{HirNodeId, ImportId, LocalId, TypeId};
     use axle_hir_core::naming::ctor_of;
     use axle_hir_core::ty::{FnAbi, FunctionSig, HirType};
@@ -371,7 +371,7 @@ mod tests {
     /// A body whose one statement is a `throw`.
     fn raising_block() -> HirBlock {
         let throw = HirStmt::new(
-            HirStmtKind::Throw(axle_hir::HirThrowStmt {
+            HirStmtKind::Throw(axle_hir::stmt::HirThrowStmt {
                 value: HirExpr::new(
                     HirNodeId::new(0),
                     Span::dummy(),
@@ -464,7 +464,7 @@ mod tests {
         );
         let body = HirBlock::new(
             vec![HirStmt::new(
-                HirStmtKind::Throw(axle_hir::HirThrowStmt {
+                HirStmtKind::Throw(axle_hir::stmt::HirThrowStmt {
                     value: throw_expr,
                     thrown_class: None,
                     value_owned: false,
@@ -818,7 +818,7 @@ fn mismatched() : i32 ! Boom {
             HirNodeId::new(0),
             Span::dummy(),
             HirType::User(class),
-            HirExprKind::HeapAlloc(axle_hir::HirAllocation {
+            HirExprKind::HeapAlloc(axle_hir::expr::HirAllocation {
                 escape: Default::default(),
                 ctor: Default::default(),
                 ctor_fid: None,
@@ -902,7 +902,7 @@ fn mismatched() : i32 ! Boom {
     fn super_call_fn(name: &str, base_ctor: FunctionId) -> HirFunction {
         let body = HirBlock::new(
             vec![HirStmt::new(
-                HirStmtKind::SuperCall(axle_hir::HirSuperCall {
+                HirStmtKind::SuperCall(axle_hir::stmt::HirSuperCall {
                     args: vec![],
                     base_ctor: Some(base_ctor),
                 }),

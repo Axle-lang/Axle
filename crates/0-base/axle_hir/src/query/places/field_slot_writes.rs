@@ -10,8 +10,9 @@ use std::collections::HashSet;
 
 use axle_hir_core::verdict::FieldSlot;
 
+use crate::expr::{ExprWrite, HirExpr};
+use crate::stmt::HirBlock;
 use crate::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
-use crate::{ExprWrite, HirBlock, HirExpr};
 
 /// The field slots a block writes.
 #[derive(Debug, Default)]
@@ -59,7 +60,8 @@ mod tests {
     use axle_hir_core::ty::HirType;
 
     use super::*;
-    use crate::{HirAssignExpr, HirExprKind, HirFieldExpr, HirLValue, HirStmt, HirStmtKind};
+    use crate::expr::{HirAssignExpr, HirExprKind, HirFieldExpr, HirLValue};
+    use crate::stmt::{HirStmt, HirStmtKind};
 
     const CLASS: TypeId = TypeId::new(2);
     const STORED_FIELD: u32 = 1;

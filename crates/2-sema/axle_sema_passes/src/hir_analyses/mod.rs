@@ -104,7 +104,7 @@ mod schedule_row;
 
 use axle_common::Profiler;
 
-use axle_hir::HirProgram;
+use axle_hir::program::HirProgram;
 
 use axle_sema_kernel::pass::Drive;
 

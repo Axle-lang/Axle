@@ -4,7 +4,8 @@
 //! `select` when sema stamped it branchless); `Block` lowers its statements in
 //! place.
 
-use axle_hir::{HirBlock, HirConditional, HirExpr, HirNullCoalesce};
+use axle_hir::expr::{HirConditional, HirExpr, HirNullCoalesce};
+use axle_hir::stmt::HirBlock;
 use axle_hir_core::ty::HirType;
 
 use axle_codegen_llvm_kernel::ir::Value;
@@ -204,9 +205,9 @@ pub(crate) fn block_expr<'ctx, 'hir>(
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{
-        HirBlock, HirExpr, HirExprKind, HirFunction, HirParameter, HirProgram, HirStmt, HirStmtKind,
-    };
+    use axle_hir::expr::{HirExpr, HirExprKind};
+    use axle_hir::program::{HirFunction, HirParameter, HirProgram};
+    use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
     use axle_hir_core::ids::{HirNodeId, ParamId, StringId};
     use axle_hir_core::ty::HirType;
 
@@ -252,7 +253,7 @@ mod tests {
             HirNodeId::new(0),
             Span::dummy(),
             HirType::I32,
-            HirExprKind::Ternary(axle_hir::HirConditional {
+            HirExprKind::Ternary(axle_hir::expr::HirConditional {
                 cond: Box::new(bool_lit(true)),
                 then_expr: Box::new(int(1)),
                 else_expr: Box::new(int(2)),
@@ -294,7 +295,7 @@ mod tests {
             HirNodeId::new(0),
             Span::dummy(),
             HirType::String,
-            HirExprKind::NullCoalesce(axle_hir::HirNullCoalesce {
+            HirExprKind::NullCoalesce(axle_hir::expr::HirNullCoalesce {
                 lhs: Box::new(lhs),
                 rhs: Box::new(rhs),
                 branchless: false,
@@ -355,7 +356,7 @@ mod tests {
             HirNodeId::new(0),
             Span::dummy(),
             HirType::I32,
-            HirExprKind::Ternary(axle_hir::HirConditional {
+            HirExprKind::Ternary(axle_hir::expr::HirConditional {
                 cond: Box::new(cond),
                 then_expr: Box::new(int(1)),
                 else_expr: Box::new(int(2)),
@@ -412,7 +413,7 @@ mod tests {
             HirNodeId::new(0),
             Span::dummy(),
             ty,
-            HirExprKind::Ternary(axle_hir::HirConditional {
+            HirExprKind::Ternary(axle_hir::expr::HirConditional {
                 cond: Box::new(cond),
                 then_expr: Box::new(then_expr),
                 else_expr: Box::new(else_expr),
@@ -446,7 +447,7 @@ mod tests {
             HirNodeId::new(0),
             Span::dummy(),
             HirType::String,
-            HirExprKind::NullCoalesce(axle_hir::HirNullCoalesce {
+            HirExprKind::NullCoalesce(axle_hir::expr::HirNullCoalesce {
                 lhs: Box::new(lhs),
                 rhs: Box::new(string_lit()),
                 branchless,

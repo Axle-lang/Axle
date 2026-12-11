@@ -6,7 +6,7 @@
 //! what the build runs. A build script's own `#[cfg(test)]` items never execute.
 
 use axle_diagnostics::Span;
-use axle_hir::{HirFunction, HirProgram, HirTypeDef};
+use axle_hir::program::{HirFunction, HirProgram, HirTypeDef};
 use axle_hir_core::ids::{ParamId, TypeId};
 use axle_hir_core::verdict::{HirFunctionKind, KeptAt, Retention};
 

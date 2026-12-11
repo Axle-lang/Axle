@@ -5,7 +5,7 @@
 //! target and the value are lowered, typed and gated, so it can neither add
 //! nor drop a diagnostic — it only rebuilds an already-accepted
 //! `Assign(place, place OP v)` into the equivalent
-//! [`axle_hir::HirCompoundExpr`], the single-evaluation read-modify-write
+//! [`axle_hir::expr::HirCompoundExpr`], the single-evaluation read-modify-write
 //! variant `op=` already produces. Codegen then resolves the place once
 //! (one index expression, one bounds guard, one address) instead of twice.
 //!
@@ -42,7 +42,7 @@
 
 use core::mem;
 
-use axle_hir::{HirExpr, HirExprKind, HirLValue};
+use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
 use axle_hir_core::ops::{ArithOp, CompoundOp};
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::ArithOverflow;
@@ -207,7 +207,7 @@ fn same_expr(a: &HirExpr, b: &HirExpr) -> bool {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{
+    use axle_hir::expr::{
         CallEffect, HirArithBinary, HirBitBinary, HirCallExpr, HirCallTarget, HirIndexExpr,
     };
     use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId};
@@ -420,8 +420,9 @@ mod tests {
 /// hand-built HIR the unit tests above assemble.
 #[cfg(test)]
 mod source_fixtures {
+    use axle_hir::expr::{HirExpr, HirExprKind};
+    use axle_hir::program::{HirFunction, HirProgram};
     use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
-    use axle_hir::{HirExpr, HirExprKind, HirFunction, HirProgram};
     use axle_hir_core::ops::{BitOp, CompoundOp};
 
     use crate::tests::{analyze_code_uninlined, raised_codes};

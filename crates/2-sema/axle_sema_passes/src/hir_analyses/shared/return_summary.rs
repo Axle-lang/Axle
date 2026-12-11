@@ -69,8 +69,8 @@
 
 use std::collections::HashMap;
 
+use axle_hir::program::{HirFunction, HirProgram, HirReturnBound};
 use axle_hir::query::return_sites;
-use axle_hir::{HirFunction, HirProgram, HirReturnBound};
 use axle_hir_core::ids::{FunctionId, HirNodeId, ParamId};
 use axle_interval::Interval;
 
@@ -313,9 +313,8 @@ fn is_summarisable(f: &HirFunction) -> bool {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{
-        HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirStmt, HirStmtKind,
-    };
+    use axle_hir::expr::{HirCallExpr, HirCallTarget, HirExpr, HirExprKind};
+    use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
     use axle_hir_core::ids::HirNodeId;
     use axle_hir_core::ty::HirType;
 

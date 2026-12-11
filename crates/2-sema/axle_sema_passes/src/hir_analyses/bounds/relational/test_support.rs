@@ -5,8 +5,11 @@
 //! elision did not happen.
 
 use axle_common::limits;
+use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::program::HirProgram;
+use axle_hir::query::indices::TypeIndices;
+use axle_hir::stmt::HirBlock;
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
-use axle_hir::{HirBlock, HirExpr, HirExprKind, HirProgram, TypeIndices};
 use axle_hir_core::ids::HirNodeId;
 use axle_hir_core::verdict::HirFunctionKind;
 
@@ -110,7 +113,10 @@ impl HirVisit for CallNodes {
     }
 }
 
-fn find_function<'a>(program: &'a HirProgram, fn_name: &str) -> Option<&'a axle_hir::HirFunction> {
+fn find_function<'a>(
+    program: &'a HirProgram,
+    fn_name: &str,
+) -> Option<&'a axle_hir::program::HirFunction> {
     program
         .iter_user_functions()
         .find(|f| f.name.rsplit(['.', ':']).next() == Some(fn_name))
@@ -119,7 +125,7 @@ fn find_function<'a>(program: &'a HirProgram, fn_name: &str) -> Option<&'a axle_
 fn constructor_of<'a>(
     program: &'a HirProgram,
     class_name: &str,
-) -> Option<&'a axle_hir::HirFunction> {
+) -> Option<&'a axle_hir::program::HirFunction> {
     let class = *TypeIndices::compute(program)
         .class_by_name
         .get(class_name)?;

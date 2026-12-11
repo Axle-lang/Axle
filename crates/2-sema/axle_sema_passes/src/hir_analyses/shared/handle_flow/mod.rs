@@ -37,7 +37,8 @@ mod walk;
 
 use std::collections::HashSet;
 
-use axle_hir::{HirExpr, HirFunction, HirProgram};
+use axle_hir::expr::HirExpr;
+use axle_hir::program::{HirFunction, HirProgram};
 use axle_hir_core::ids::LocalId;
 
 use crate::error::SemanticError;

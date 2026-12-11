@@ -4,7 +4,7 @@
 //! bound type parameter) so each takes the receiver and one value instead of
 //! four loose positionals.
 
-use axle_ast::Expression as AstExpression;
+use axle_ast::expression::Expression as AstExpression;
 use axle_diagnostics::Span;
 
 /// The method name, the argument expressions and the two spans of one call.

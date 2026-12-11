@@ -12,7 +12,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use axle_hir::{ArgHandover, HirExpr, HirExprKind};
+use axle_hir::expr::{ArgHandover, HirExpr, HirExprKind};
 use axle_hir_core::ids::{FunctionId, LocalId, TypeId};
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::{CountSource, HandedRelease};
@@ -43,7 +43,7 @@ pub(super) struct FateTables<'a> {
     /// The stdlib handle classes — a registry index, not storage.
     pub(super) handles: &'a HashSet<TypeId>,
     /// Per handle class, its native `__release` teardown
-    /// ([`axle_hir::HirProgram::stdlib_handle_teardowns`]).
+    /// ([`axle_hir::program::HirProgram::stdlib_handle_teardowns`]).
     pub(super) handle_teardowns: &'a HashMap<TypeId, FunctionId>,
     /// Whether a launch's value is its consumer's — see
     /// [`ResultProofs::result_may_borrow_arguments`].

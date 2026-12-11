@@ -127,8 +127,8 @@ mod tests {
     use axle_hir_core::ty::HirType;
 
     use super::*;
+    use crate::expr::HirLValue;
     use crate::expr::{HirAssignExpr, HirExprKind};
-    use crate::HirLValue;
 
     #[test]
     fn empty_block_construction() {

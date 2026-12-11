@@ -7,7 +7,8 @@
 //! the function, or that a store into the field may outlive, makes the field
 //! shared, and the displaced buffer is left alone.
 
-use axle_hir::{HirProgram, HirStmtKind};
+use axle_hir::program::HirProgram;
+use axle_hir::stmt::HirStmtKind;
 
 use crate::tests;
 

@@ -3,7 +3,8 @@
 //! shape by speculation; the individual `try_parse_lambda_*` helpers
 //! each attempt a specific layout.
 
-use axle_ast::{Expression, ExpressionKind, LambdaBody, LambdaParam, Span};
+use axle_ast::expression::{Expression, ExpressionKind, LambdaBody, LambdaParam};
+use axle_ast::Span;
 
 use axle_lexer::Token;
 

@@ -12,7 +12,7 @@
 //!
 //! The fact reaches codegen two ways, both derived from the same `thread_local`
 //! set so they cannot disagree — the `atomicity` field stamped in place on
-//! every [`axle_hir::HirExprKind::RefcountInc`] / `RefcountDec` node and
+//! every [`axle_hir::expr::HirExprKind::RefcountInc`] / `RefcountDec` node and
 //! [`axle_hir_core::verdict::ArrayElementCleanup::RefcountDec`] slot cleanup
 //! ([`stamp::stamp_atomicity`]), and `HirProgram::thread_local_shared_classes`
 //! for the handful of sites with no HIR refcount node to stamp.
@@ -62,10 +62,9 @@ pub(crate) use run::run;
 mod tests {
     use axle_common::OwnershipKind;
     use axle_diagnostics::Span;
-    use axle_hir::{
-        HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirField, HirFunction,
-        HirParameter, HirProgram, HirSpawn, HirStmt, HirStmtKind, HirTypeDef,
-    };
+    use axle_hir::expr::{HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirSpawn};
+    use axle_hir::program::{HirField, HirFunction, HirParameter, HirProgram, HirTypeDef};
+    use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
     use axle_hir_core::ids::{FunctionId, HirNodeId, ParamId, TypeId};
     use axle_hir_core::naming::Visibility;
     use axle_hir_core::ty::{ArraySize, FnAbi, HirType};
@@ -532,13 +531,13 @@ mod tests {
             name: "E".into(),
             backing: HirType::I32,
             variants: vec![
-                axle_hir::HirEnumVariant {
+                axle_hir::program::HirEnumVariant {
                     name: "A".into(),
                     fields: vec![HirType::HeapShared(Box::new(user(0)))],
                     discriminant: 0,
                     span: sp(),
                 },
-                axle_hir::HirEnumVariant {
+                axle_hir::program::HirEnumVariant {
                     name: "B".into(),
                     fields: vec![HirType::I32],
                     discriminant: 1,
@@ -1111,7 +1110,7 @@ mod tests {
         let slot = p.push_type(HirTypeDef::Enum {
             name: "Slot".into(),
             backing: HirType::I32,
-            variants: vec![axle_hir::HirEnumVariant {
+            variants: vec![axle_hir::program::HirEnumVariant {
                 name: "Held".into(),
                 fields: vec![HirType::HeapShared(Box::new(HirType::User(table)))],
                 discriminant: 0,
@@ -1578,7 +1577,7 @@ mod tests {
             HirNodeId::new(50),
             sp(),
             HirType::User(work),
-            HirExprKind::HeapAlloc(axle_hir::HirAllocation {
+            HirExprKind::HeapAlloc(axle_hir::expr::HirAllocation {
                 escape: Default::default(),
                 ctor: Default::default(),
                 ctor_fid: Some(ctor_id),

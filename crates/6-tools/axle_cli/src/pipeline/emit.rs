@@ -277,11 +277,11 @@ pub fn compile_emit_unit(
 /// workspace path build the same bundle; only how `hir` is produced differs.
 pub(super) struct EmitRequest<'a> {
     /// The analysed HIR every arm lowers or dumps.
-    pub hir: &'a axle_hir::HirProgram,
+    pub hir: &'a axle_hir::program::HirProgram,
     /// Frames a codegen diagnostic (rare; internal errors) against its file.
     pub sources: &'a errors::SourceIndex<'a>,
     /// The parsed tree `--emit=ast` prints.
-    pub program: &'a axle_ast::Program,
+    pub program: &'a axle_ast::program::Program,
     /// Names the LLVM module and the compiler's diagnostic frame.
     pub path: &'a str,
     /// Where the chosen artefact is written.

@@ -9,10 +9,10 @@
 //! lowering; the null guard is materialised by a later desugar
 //! pass rather than at this lowering site.
 
-use axle_ast::{Expression as AstExpression, ExpressionKind};
+use axle_ast::expression::{Expression as AstExpression, ExpressionKind};
 use axle_common::NodeId;
 use axle_diagnostics::Span;
-use axle_hir::{HirExpr, HirExprKind, HirFieldExpr};
+use axle_hir::expr::{HirExpr, HirExprKind, HirFieldExpr};
 use axle_hir_core::ids::TypeId;
 use axle_hir_core::tables::builtin_properties::builtin_property;
 use axle_hir_core::ty::HirType;
@@ -421,7 +421,9 @@ pub(in crate::hir_builder::expr) fn require_non_null_indexable(
 
 #[cfg(test)]
 mod tests {
-    use axle_ast::{Expression, ExpressionKind, Mutability, NodeId, Visibility};
+    use axle_ast::declaration::{Mutability, Visibility};
+    use axle_ast::expression::{Expression, ExpressionKind};
+    use axle_ast::NodeId;
     use axle_hir_core::ids::LocalId;
 
     use super::*;

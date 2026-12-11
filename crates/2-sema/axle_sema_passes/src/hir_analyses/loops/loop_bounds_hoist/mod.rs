@@ -8,7 +8,7 @@
 //! counters, cursors and derived locals
 //! ([`axle_sema_facts::loops::canon`]); accesses to one array that differ by a
 //! literal form a group; a group's span over the nest is checked once in the
-//! preheader ([`axle_hir::HirBoundsPrecheck`], transcribed by codegen) and its
+//! preheader ([`axle_hir::stmt::HirBoundsPrecheck`], transcribed by codegen) and its
 //! guards are flipped to `Elided`.
 //!
 //! # Soundness

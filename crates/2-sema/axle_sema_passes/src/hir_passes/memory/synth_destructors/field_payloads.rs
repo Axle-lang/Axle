@@ -12,7 +12,7 @@
 //! Entry: AST→HIR complete, before any destructor is pushed. Exit: the answer,
 //! which `synth_destructors::run` stamps through `HirProgram::set_field_payloads`.
 
-use axle_hir::{FieldPayloadOwnership, HirProgram};
+use axle_hir::program::{FieldPayloadOwnership, HirProgram};
 
 use axle_sema_facts::ownership::reclaim::CleanMoveIns;
 

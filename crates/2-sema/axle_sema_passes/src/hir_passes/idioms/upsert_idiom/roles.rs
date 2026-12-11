@@ -17,7 +17,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use axle_hir::{HirProgram, HirTypeDef};
+use axle_hir::program::{HirProgram, HirTypeDef};
 use axle_hir_core::ids::{FunctionId, MethodId, TypeId};
 use axle_hir_core::stamp::Reason;
 use axle_hir_core::verdict::{MapUpsertOps, UpsertRole};
@@ -204,9 +204,9 @@ fn ops_of(
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{
-        HirBlock, HirExpr, HirExprKind, HirFunction, HirParameter, HirStmt, HirStmtKind,
-    };
+    use axle_hir::expr::{HirExpr, HirExprKind};
+    use axle_hir::program::{HirFunction, HirParameter};
+    use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
     use axle_hir_core::ids::{HirNodeId, ParamId};
     use axle_hir_core::ty::HirType;
     use axle_hir_core::verdict::AccessBytes;
@@ -237,11 +237,11 @@ mod tests {
 
     /// `return self.field#0[param#1];` — a body that indexes with the slot
     /// parameter, which is what `shape` reads to learn where the slot goes.
-    fn indexes_the_slot() -> Vec<axle_hir::HirStmt> {
+    fn indexes_the_slot() -> Vec<axle_hir::stmt::HirStmt> {
         let ex = |ty: HirType, kind: HirExprKind| HirExpr::new(HirNodeId::new(0), sp(), ty, kind);
         let arr = ex(
             HirType::I64,
-            HirExprKind::Field(axle_hir::HirFieldExpr {
+            HirExprKind::Field(axle_hir::expr::HirFieldExpr {
                 receiver: Box::new(ex(HirType::Unit, HirExprKind::SelfExpr)),
                 index: 0,
                 origin: TypeId::new(0),
@@ -252,7 +252,7 @@ mod tests {
         );
         let read = ex(
             HirType::I64,
-            HirExprKind::Index(axle_hir::HirIndexExpr {
+            HirExprKind::Index(axle_hir::expr::HirIndexExpr {
                 receiver: Box::new(arr),
                 idx: Box::new(ex(HirType::I64, HirExprKind::Param(ParamId::new(1)))),
                 idx_signedness: Default::default(),

@@ -11,7 +11,7 @@
 use std::mem;
 
 use axle_common::Profiler;
-use axle_hir::HirProgram;
+use axle_hir::program::HirProgram;
 
 use axle_sema_lowering::lowering::{Lowered, Lowering};
 use axle_sema_passes::pipeline::{self, PipelineConfig, ProgramRun, RunRequest};

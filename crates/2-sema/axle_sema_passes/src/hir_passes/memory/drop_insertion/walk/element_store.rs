@@ -49,10 +49,9 @@ use axle_hir_core::verdict::{
     AccessBytes, ArrayElementCleanup, ElementOwnership, LeakReason, SlotOwnership,
 };
 
-use axle_hir::{
-    refresh_subtree_ids, HirExpr, HirExprKind, HirIndexExpr, HirLValue, HirStmt, HirStmtKind,
-    HirVariableDecl, NodeBuilder,
-};
+use axle_hir::build::{refresh_subtree_ids, NodeBuilder};
+use axle_hir::expr::{HirExpr, HirExprKind, HirIndexExpr, HirLValue};
+use axle_hir::stmt::{HirStmt, HirStmtKind, HirVariableDecl};
 
 use super::site_decision::DisplacedStore;
 use super::walker::Walker;

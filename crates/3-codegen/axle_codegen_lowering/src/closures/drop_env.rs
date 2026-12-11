@@ -5,7 +5,7 @@
 //! strong reference released and the heap buffer freed — or nothing at all for
 //! a stack environment, which the frame reclaims.
 
-use axle_hir::{EnvTier, OwnedEnvField};
+use axle_hir::expr::{EnvTier, OwnedEnvField};
 use axle_hir_core::ids::LocalId;
 use axle_hir_core::ty::HirType;
 

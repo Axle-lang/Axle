@@ -2,11 +2,10 @@
 
 use axle_common::OwnershipKind;
 use axle_diagnostics::Span;
+use axle_hir::expr::{HirCallExpr, HirCallTarget, HirExpr, HirExprKind};
+use axle_hir::program::{HirFunction, HirParameter, HirProgram};
+use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
-use axle_hir::{
-    HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirParameter,
-    HirProgram, HirStmt, HirStmtKind,
-};
 use axle_hir_core::ids::{FunctionId, HirNodeId, ParamId};
 use axle_hir_core::ops::ArithOp;
 use axle_hir_core::ty::HirType;
@@ -240,7 +239,7 @@ Console::println(concoct(50));
 
 /// The `HirNodeId` of the first `Mod` dividend in `body`, or `None`.
 #[cfg(test)]
-fn find_mod(body: &axle_hir::HirBlock) -> Option<HirNodeId> {
+fn find_mod(body: &axle_hir::stmt::HirBlock) -> Option<HirNodeId> {
     struct ModDividendFinder(Option<HirNodeId>);
     impl HirVisit for ModDividendFinder {
         fn visit_expr(&mut self, e: &HirExpr) {

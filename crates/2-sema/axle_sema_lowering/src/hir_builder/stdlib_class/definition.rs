@@ -7,7 +7,7 @@
 //! decides a circuit or wires a table, which is [`super::synthesize`]'s work.
 
 use axle_diagnostics::Span;
-use axle_hir::{HirField, HirTypeDef};
+use axle_hir::program::{HirField, HirTypeDef};
 use axle_hir_core::ids::TypeId;
 use axle_hir_core::verdict::ClassOrigin;
 use axle_hir_exports::HirClassExport;
@@ -59,7 +59,7 @@ pub(super) fn abandon_dispatch(ctx: &mut LowerCtx, type_id: TypeId) {
 }
 
 /// Record `origin` on the class definition. A no-op for a type that carries no
-/// [`axle_hir::ClassFacts`] — `HirTypeDef::Exception` is a distinct circuit with
+/// [`axle_hir::program::ClassFacts`] — `HirTypeDef::Exception` is a distinct circuit with
 /// no facts slot.
 pub(super) fn stamp_origin(ctx: &mut LowerCtx, type_id: TypeId, origin: ClassOrigin) {
     if let Some(facts) = ctx

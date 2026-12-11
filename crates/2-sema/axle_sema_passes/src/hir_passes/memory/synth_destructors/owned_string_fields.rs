@@ -56,8 +56,10 @@ use std::collections::{HashMap, HashSet};
 
 use axle_common::abi::EXCEPTION_MESSAGE_FIELD_INDEX;
 use axle_common::OwnershipKind;
+use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
+use axle_hir::program::{HirProgram, HirTypeDef};
+use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_expr, walk_hir_function, walk_hir_stmt, HirVisit};
-use axle_hir::{HirExpr, HirExprKind, HirLValue, HirProgram, HirStmt, HirStmtKind, HirTypeDef};
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::FieldSlot;
 
@@ -349,10 +351,9 @@ impl HirVisit for Scan<'_> {
 mod tests {
     use axle_common::OwnershipKind;
     use axle_diagnostics::Span;
-    use axle_hir::{
-        HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirField, HirFunction, HirLValue,
-        HirParameter, HirProgram, HirStmt, HirStmtKind, HirTypeDef,
-    };
+    use axle_hir::expr::{HirAssignExpr, HirExpr, HirExprKind, HirLValue};
+    use axle_hir::program::{HirField, HirFunction, HirParameter, HirProgram, HirTypeDef};
+    use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
     use axle_hir_core::ids::{HirNodeId, ParamId, StringId, TypeId};
     use axle_hir_core::naming::Visibility;
     use axle_hir_core::ty::HirType;

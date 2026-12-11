@@ -10,7 +10,7 @@
 
 use std::collections::HashMap;
 
-use axle_hir::{HirLoopGuardRanges, HirProgram};
+use axle_hir::program::{HirLoopGuardRanges, HirProgram};
 use axle_hir_core::ids::HirNodeId;
 use axle_interval::Interval;
 

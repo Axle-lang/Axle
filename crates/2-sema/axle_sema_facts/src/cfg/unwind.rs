@@ -3,7 +3,7 @@
 //! A raising site has two exits. The normal one leaves through the statement
 //! list, whose scope-exit cleanups sema already emitted. The unwind one bypasses
 //! that list entirely, so the site carries its own replay list — on
-//! [`axle_hir::CallEffect`] for a call, on [`axle_hir::UnwindEdge`] for an
+//! [`axle_hir::expr::CallEffect`] for a call, on [`axle_hir::expr::UnwindEdge`] for an
 //! allocation or an `await`.
 //!
 //! Four passes touch that list: `hir_passes::drop_insertion` writes it,
@@ -18,9 +18,10 @@
 //! where each node kind keeps its list, and the predicate and the accessors
 //! all read them.
 
-use axle_hir::{
-    CallEffect, HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt, Probe, UnwindEdge,
-};
+use axle_hir::expr::{CallEffect, HirExpr, HirExprKind, UnwindEdge};
+use axle_hir::program::{HirFunction, HirProgram};
+use axle_hir::query::Probe;
+use axle_hir::stmt::HirStmt;
 use axle_hir_core::ids::CleanupSetId;
 
 use crate::ownership::retention::OwnershipFacts;
@@ -396,10 +397,11 @@ fn stamped_cleanups(edge: &UnwindEdge) -> Option<&[HirStmt]> {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{
+    use axle_hir::expr::{
         CallEffect, HirAllocation, HirArenaAllocation, HirArithBinary, HirAwait, HirAwaitTimeout,
-        HirBlock, HirCallExpr, HirCallTarget, HirSpawn, HirStmtKind,
+        HirCallExpr, HirCallTarget, HirSpawn,
     };
+    use axle_hir::stmt::{HirBlock, HirStmtKind};
     use axle_hir_core::ids::{ArenaId, FunctionId, HirNodeId, TypeId};
     use axle_hir_core::ops::ArithOp;
     use axle_hir_core::ty::HirType;

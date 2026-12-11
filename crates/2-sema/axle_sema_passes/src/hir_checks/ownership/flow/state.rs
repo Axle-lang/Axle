@@ -9,7 +9,8 @@ use std::collections::{HashMap, HashSet};
 
 use axle_common::OwnershipKind;
 use axle_diagnostics::Span;
-use axle_hir::{HirParameter, RootBinding};
+use axle_hir::expr::RootBinding;
+use axle_hir::program::HirParameter;
 use axle_hir_core::ids::LocalId;
 
 use axle_sema_kernel::dataflow::handler_entry::{HandlerEntry, HandlerLattice};
@@ -284,7 +285,8 @@ pub(super) fn dedupe_errors_from(errors: &mut Vec<SemanticError>, from: usize) {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::{SourceId, SourceSpan, SyntheticReason};
-    use axle_hir::{HirExpr, HirExprKind, HirFieldExpr, HirParameter};
+    use axle_hir::expr::{HirExpr, HirExprKind, HirFieldExpr};
+    use axle_hir::program::HirParameter;
     use axle_hir_core::ids::{HirNodeId, LocalId, ParamId, TypeId};
     use axle_hir_core::ty::HirType;
     use axle_hir_core::verdict::{AccessBytes, LoadAbiAttrs};

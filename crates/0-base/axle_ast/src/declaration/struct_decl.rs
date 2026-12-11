@@ -24,7 +24,7 @@ pub struct StructDecl {
     pub extern_abi: Option<ExternAbi>,
     /// Annotations written above this declaration.
     ///
-    /// Also present on the enclosing [`crate::Declaration`]; kept here so a
+    /// Also present on the enclosing [`crate::declaration::Declaration`]; kept here so a
     /// consumer holding only the `StructDecl` — sema's type lowering — reads
     /// them the same way it reads a class's.
     pub annotations: Vec<Annotation>,
@@ -64,6 +64,6 @@ pub struct StructField {
     /// `Expression` on every field widens `StructField` — and through it
     /// `ClassMember` — for all the fields that declare none, which is nearly
     /// all of them.
-    pub default: Option<Box<crate::Expression>>,
+    pub default: Option<Box<crate::expression::Expression>>,
     pub span: Span,
 }

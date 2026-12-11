@@ -23,9 +23,8 @@
 //! through [`super::fission::try_peel`], exactly as the `for-of` path does —
 //! see the module-level fission section in `super`.
 
-use axle_hir::{
-    HirBlock, HirExpr, HirExprKind, HirRangeBinary, HirStmt, HirStmtKind, HirVariableDecl,
-};
+use axle_hir::expr::{HirExpr, HirExprKind, HirRangeBinary};
+use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirVariableDecl};
 use axle_hir_core::ids::LocalId;
 use axle_hir_core::ops::CmpOp;
 use axle_hir_core::verdict::RangeSignedness;
@@ -128,10 +127,10 @@ mod tests {
 
     use axle_common::Mutability;
     use axle_diagnostics::Span;
-    use axle_hir::{
-        FillByte, HirArithBinary, HirAssignExpr, HirCmpBinary, HirForLoopStmt, HirIncDecExpr,
-        HirIndexExpr, HirLValue,
+    use axle_hir::expr::{
+        HirArithBinary, HirAssignExpr, HirCmpBinary, HirIncDecExpr, HirIndexExpr, HirLValue,
     };
+    use axle_hir::stmt::{FillByte, HirForLoopStmt};
     use axle_hir_core::ids::HirNodeId;
     use axle_hir_core::ops::{ArithOp, IncDecOp};
     use axle_hir_core::stamp::Stamped;
@@ -393,7 +392,7 @@ mod tests {
     /// reached through the same normalised range.
     #[test]
     fn test_c_style_copy_between_distinct_buffers_rewrites() {
-        use axle_hir::HirVariableDecl as VDecl;
+        use axle_hir::stmt::HirVariableDecl as VDecl;
         use axle_hir_core::stamp::Stamped;
         use axle_hir_core::verdict::HirAllocStrategy;
         // Two fresh `i8[8]` buffers (locals 0 and 3) so the alias map
@@ -933,8 +932,10 @@ mod tests {
     #[test]
     fn test_c_style_fill_value_that_calls_is_not_rewritten() {
         let call_value = e(
-            HirExprKind::Call(axle_hir::HirCallExpr {
-                target: axle_hir::HirCallTarget::Function(axle_hir_core::ids::FunctionId::new(0)),
+            HirExprKind::Call(axle_hir::expr::HirCallExpr {
+                target: axle_hir::expr::HirCallTarget::Function(
+                    axle_hir_core::ids::FunctionId::new(0),
+                ),
                 args: Vec::new(),
                 callee_span: sp(),
                 effect: Default::default(),

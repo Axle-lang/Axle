@@ -9,7 +9,7 @@
 //! the sample runs the binary, which is the only half that shows what a wrong
 //! `readonly` costs.
 
-use axle_hir::{HirFunction, HirProgram};
+use axle_hir::program::{HirFunction, HirProgram};
 
 use super::analyze_code;
 

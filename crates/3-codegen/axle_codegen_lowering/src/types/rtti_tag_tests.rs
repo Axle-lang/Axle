@@ -2,7 +2,7 @@
 
 use axle_common::IntBits;
 use axle_diagnostics::Span;
-use axle_hir::{ClassFacts, HirField, HirProgram, HirTypeDef};
+use axle_hir::program::{ClassFacts, HirField, HirProgram, HirTypeDef};
 use axle_hir_core::naming::Visibility;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::RttiLayout;

@@ -23,8 +23,8 @@
 use std::collections::{BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
 
+use axle_ast::declaration::DeclarationKind;
 use axle_ast::declaration::UseTree;
-use axle_ast::DeclarationKind;
 
 use crate::graph::{canon, UseKind, UseSite};
 use crate::ports::resolve::{self, PortResolveError};
@@ -237,7 +237,7 @@ fn classify_use_tree(
 /// everything the walk needs to continue — which is why the resolution
 /// context below never leaves this module.
 pub(crate) fn scan_uses(
-    program: &axle_ast::Program,
+    program: &axle_ast::program::Program,
     dir: &Path,
     root: &Path,
     dep_names: &HashSet<String>,

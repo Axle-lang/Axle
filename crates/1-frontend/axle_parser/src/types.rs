@@ -1,4 +1,5 @@
-use axle_ast::{AxleType, GenericParam, TypePattern};
+use axle_ast::declaration::{GenericParam, TypePattern};
+use axle_ast::types::AxleType;
 use axle_common::limits;
 use axle_lexer::token::primitive_ty as prim;
 use axle_lexer::Token;
@@ -338,7 +339,7 @@ impl Parser {
     /// Parse C-style array suffix: type[] or type[size]
     /// Consumes [size] and returns updated type with Array wrapper
     pub fn parse_array_suffix(&mut self, mut base_type: AxleType) -> Result<AxleType, ParseError> {
-        use axle_ast::ExpressionKind;
+        use axle_ast::expression::ExpressionKind;
 
         let mut links = 0;
         while self.check(&Token::LBracket) {

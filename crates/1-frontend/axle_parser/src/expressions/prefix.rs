@@ -2,7 +2,8 @@
 //! atoms it delegates to (literal, identifier, unary, await, async
 //! block, struct init, array literal).
 
-use axle_ast::{Expression, ExpressionKind, Span, UnaryOp, PREFIX_BINDING_POWER};
+use axle_ast::expression::{Expression, ExpressionKind, UnaryOp, PREFIX_BINDING_POWER};
+use axle_ast::Span;
 use axle_lexer::token::kw;
 use axle_lexer::Token;
 

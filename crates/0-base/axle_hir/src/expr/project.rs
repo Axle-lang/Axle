@@ -250,7 +250,7 @@ impl ControlFlowRef<'_> {
     /// projected once via [`HirExpr::as_control_flow`].
     ///
     /// A second consumer of this same classifier — `expr_can_break` in
-    /// [`crate::control_flow`] — also matches `ControlFlowRef`
+    /// [`crate::query::control_flow`] — also matches `ControlFlowRef`
     /// exhaustively (the break-reachability walk). Both routing through the
     /// closed `ControlFlowRef` enum is what keeps them synchronised: a new
     /// control-flow variant breaks both matches at compile time. That walk

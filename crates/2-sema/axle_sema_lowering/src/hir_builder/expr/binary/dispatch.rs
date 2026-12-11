@@ -11,9 +11,9 @@
 //! that choice is about the operators, not about expression kinds.
 
 use axle_ast::expression::BinaryOp as AstBinaryOp;
-use axle_ast::Expression as AstExpression;
+use axle_ast::expression::Expression as AstExpression;
 use axle_diagnostics::Span;
-use axle_hir::{HirArraySegment, HirExpr};
+use axle_hir::expr::{HirArraySegment, HirExpr};
 use axle_hir_core::ops::{ArithOp, BitOp, CmpOp, LogicOp};
 use axle_hir_core::ty::HirType;
 

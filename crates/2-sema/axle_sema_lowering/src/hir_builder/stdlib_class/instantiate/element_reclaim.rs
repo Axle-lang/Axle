@@ -32,11 +32,11 @@
 
 use std::collections::HashSet;
 
+use axle_hir::build::NodeBuilder;
+use axle_hir::expr::{HirAssignExpr, HirExpr, HirExprKind, HirIndexExpr, HirLValue};
+use axle_hir::program::{HirFunction, NodeIdAllocator};
+use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_block_rewrite, walk_stmt_rewrite, HirStmtRewrite};
-use axle_hir::{
-    HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirFunction, HirIndexExpr, HirLValue, HirStmt,
-    HirStmtKind, NodeBuilder, NodeIdAllocator,
-};
 use axle_hir_core::ids::{ParamId, TypeId};
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::{AccessBytes, ArrayElementCleanup, ContainerMove};
@@ -186,8 +186,8 @@ impl ResolveWalker<'_> {
     ) -> HirStmt {
         let mut receiver = (*slot.receiver).clone();
         let mut idx = (*slot.idx).clone();
-        axle_hir::refresh_subtree_ids(&mut receiver, self.ids);
-        axle_hir::refresh_subtree_ids(&mut idx, self.ids);
+        axle_hir::build::refresh_subtree_ids(&mut receiver, self.ids);
+        axle_hir::build::refresh_subtree_ids(&mut idx, self.ids);
         // Built rather than lowered: the null is typed as the element's own
         // nullable, which the strict nullable policy would not let the source
         // spell against a type parameter.
@@ -344,8 +344,8 @@ impl ReclaimWalker<'_> {
         };
         let mut recv_clone = (**receiver).clone();
         let mut idx_clone = (**idx).clone();
-        axle_hir::refresh_subtree_ids(&mut recv_clone, self.ids);
-        axle_hir::refresh_subtree_ids(&mut idx_clone, self.ids);
+        axle_hir::build::refresh_subtree_ids(&mut recv_clone, self.ids);
+        axle_hir::build::refresh_subtree_ids(&mut idx_clone, self.ids);
         let place = self.build_expr(
             span,
             value_ty.clone(),

@@ -138,7 +138,7 @@ pub struct HirClassExport {
     pub abstract_instances: Vec<AbstractInstanceExport>,
     /// Which type circuit the declaration belongs to: `true` for an
     /// `exception`, `false` for a `class`. Written from the keyword — a
-    /// [`axle_hir::HirTypeDef::Exception`] on the lowered side, the AST's own
+    /// [`axle_hir::program::HirTypeDef::Exception`] on the lowered side, the AST's own
     /// exception declaration kind on the other — and read back by synthesis to
     /// rebuild the same variant on the user-compilation side.
     ///
@@ -243,7 +243,7 @@ pub struct HirTraitMethodExport {
     /// bincode, so a field change is gated by the `CURRENT_SCHEMA_VERSION`
     /// bump, not by this default.
     #[serde(default)]
-    pub default_body: Option<axle_hir::HirFunction>,
+    pub default_body: Option<axle_hir::program::HirFunction>,
     /// Name table for the stdlib-relative ids `default_body` references —
     /// the analogue of `HirFunctionExport::generic_body_refs`. `None` (and
     /// empty) whenever `default_body` is `None`. `#[serde(default)]` for the

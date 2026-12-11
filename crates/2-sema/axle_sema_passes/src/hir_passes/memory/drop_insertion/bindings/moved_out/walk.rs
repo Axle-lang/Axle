@@ -6,8 +6,9 @@
 //! counted. The enumeration is exhaustive on purpose, so a new
 //! `HirExprKind` breaks the build here and forces a move-or-not decision.
 
+use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
+use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
-use axle_hir::{HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind};
 
 use super::MovedOutCollector;
 

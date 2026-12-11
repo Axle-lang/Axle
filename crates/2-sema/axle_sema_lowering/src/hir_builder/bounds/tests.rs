@@ -1,6 +1,6 @@
 //! Unit tests of the `bounds` module.
 
-use axle_hir::HirExprKind;
+use axle_hir::expr::HirExprKind;
 use axle_hir_core::ids::{HirNodeId, LocalId, ParamId};
 use axle_hir_core::ty::ArraySize;
 use axle_hir_core::verdict::BoundsCheckPolicy;

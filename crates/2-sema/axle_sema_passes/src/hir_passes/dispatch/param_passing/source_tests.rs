@@ -6,8 +6,9 @@
 //! that run them, and fail without the pass, are
 //! `tests/samples/compile_pass/structs/mut_param_*.axle`.
 
+use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
+use axle_hir::program::HirProgram;
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
-use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirProgram};
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::ParamPassing;
 
@@ -152,7 +153,9 @@ fn main() : i32 { return 0; }
         .types
         .iter()
         .find_map(|(_, def)| match def {
-            axle_hir::HirTypeDef::Trait { name, methods, .. } if name == "Shifter" => Some(methods),
+            axle_hir::program::HirTypeDef::Trait { name, methods, .. } if name == "Shifter" => {
+                Some(methods)
+            }
             _ => None,
         })
         .expect("the trait is registered");

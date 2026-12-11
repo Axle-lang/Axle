@@ -6,11 +6,12 @@
 //! `self` for a class default or a struct, a by-value `self` for a primitive,
 //! enum or string.
 
+use axle_ast::declaration::OwnershipKind;
 use axle_ast::declaration::{Parameter, TraitMethod};
 use axle_ast::statement::Block as AstBlock;
-use axle_ast::{AxleType, OwnershipKind};
+use axle_ast::types::AxleType;
 use axle_diagnostics::Span;
-use axle_hir::{HirFunction, HirTraitMethod};
+use axle_hir::program::{HirFunction, HirTraitMethod};
 use axle_hir_core::ids::TypeId;
 use axle_hir_core::naming;
 use axle_hir_core::ty::HirType;
@@ -40,7 +41,7 @@ pub(super) fn trait_method_user_params(method: &TraitMethod) -> &[Parameter] {
 /// `mut self` → `Mutable`, `own self` → `Owned`); `Borrowed` when the contract
 /// declares no receiver. A grafted default inherits it so the receiver
 /// const-correctness check treats the graft exactly as the contract intends.
-fn trait_method_self_ownership(method: &TraitMethod) -> axle_ast::OwnershipKind {
+fn trait_method_self_ownership(method: &TraitMethod) -> axle_ast::declaration::OwnershipKind {
     method
         .params
         .first()
