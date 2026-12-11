@@ -36,7 +36,6 @@ test that holds the fix), **Taille** (S / M / L) and **Dépendances**.
 | Code actions E0014 / E0015 / E0016 | Non construit | M |
 | Member completion on a `TypeParam` receiver | Bloqué (sema bounds) | M |
 | `semanticTokens/full/delta` | Non construit | M |
-| `NAMESPACE` token emission | Non construit (legend only) | S |
 | Lambda return-type inlay hints | Non construit | S |
 | Allocation-tier surfacing (hover block, `: tier` hints) | Non construit (sema stamp exists) | M |
 | CodeLens « allocation footprint » | Non construit | M |
@@ -135,18 +134,6 @@ test that holds the fix), **Taille** (S / M / L) and **Dépendances**.
       - **Garde** a test decoding a delta and applying it to the previous vector
         must equal the full vector.
       - **Taille** M.
-
-- [ ] **`NAMESPACE` token emission.** Index 13 is in the advertised legend
-      (`semantic_tokens/legend.rs`, `Tok::Namespace`) and is never produced.
-      The `Type::Name` split in `collector.rs` (`push_scoped_path`) paints the
-      namespace as a type, not a namespace. The `use std::…` path segments are
-      the target; `documentLink` already locates those module paths.
-      - **Où** `crates/6-tools/axle_lsp/src/semantic_tokens/legend.rs`, `collector.rs`
-      - **Docs** `docs/internal/lsp/semantic-tokens.md`
-      - **Ce qui bloque** the `use` path spans are not in the HIR; they must be
-        read from the rope or stamped.
-      - **Garde** a decode test asserting a `NAMESPACE` token on `use std::…`.
-      - **Taille** S.
 
 - [ ] **Allocation tier surfaced in hover and inlay hints.** The hover memory
       block (`crates/6-tools/axle_lsp/src/session/memory.rs`) takes its storage label

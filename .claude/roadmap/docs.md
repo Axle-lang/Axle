@@ -17,24 +17,9 @@ The links, anchors, cited paths and `file.rs:120` references are guarded by
 is content, not integrity. `.claude/roadmap/` is **outside** the roots of the
 gate: nothing verifies the citations of this ledger.
 
-**Closed since the last audit** (do not reopen without a new fact):
-
-- **Ternary operator**: taught in `docs/public/language/tour.md:441`.
-- **Two `ErrorCode`**: there is now only one `pub enum ErrorCode`
-  (`crates/2-sema/axle_sema_core/src/error/code.rs`); `W0101` appears neither in
-  `crates/`, nor in `docs/`, nor in `docs/internal/`.
-
 **Shipped with no page of its own.** Each one exists and is tested; no page of
 `docs/` teaches it.
 
-- **`p[i]` through a `ptr<T>`** has its own lowering, guarded `unsafe` by E0707,
-  and appears in the CHANGELOG. The FFI page only teaches the form `index × sizeof(T)`
-  bytes (`docs/public/interop/ffi.md:436`).
-  - **Where** `crates/2-sema/axle_sema_lowering/src/hir_builder/expr/mem/array_repeat.rs`
-    (`index_access`, read); the write is given to `access_grp/lvalue.rs`,
-    **a path absent from the tree** (`> **To reconfirm:** ` its new location).
-  - **What blocks**: a page section on the `p[i]` sugar at `ptr<T>`.
-  - **Guard**: none; a `compile_pass` that uses it would hold the form.
 - **Static class vs free function**: `docs/public/language/conventions.md` answers
   the `Shared<T>` case (state behind the fields, operations as free functions).
   - **Where** `docs/public/language/conventions.md`.

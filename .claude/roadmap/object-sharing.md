@@ -1,7 +1,7 @@
 # Object sharing — a class held by more than one owning place is counted
 
 > **Status**: P0 and P1 are in the tree (the `sharing` engine in `axle_sema_ownership`, the
-> `object_sharing` analysis that stamps `ClassFacts.sharing`); nothing reads the verdict, and
+> `object_sharing` analysis that stamps `ClassFacts.sharing`); only the MCP `axle_facts` dump reads the verdict, and
 > P2a onward is not started. Closes §370, and the whole family of
 > "two owners of one object" shapes the ledger has met under other names.
 > **Goal**: `self.b[0] = self.a[0]` copies the **reference**, never the object,
@@ -130,7 +130,7 @@ The kernel only holds the lattice and the families.
 
 ## 5. Layer 1 — the HIR carries the facts
 
-* `ClassFacts.sharing: Sharing` — `Sole` (default) | `Counted`. A fact about
+* `ClassFacts.sharing: ClassSharing` — `Sole` (default) | `Counted`. A fact about
   *this* class, so it belongs on the definition (class_facts.rs, "Why fields").
 * `HirProgram.sharing_witnesses: Vec<SharingWitness>` — `{ class, function, node,
   kind }` (`kind`: `ProjectionStore`, `ElementStore`, `UnprovenCallResult`,
