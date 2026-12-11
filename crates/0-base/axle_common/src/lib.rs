@@ -21,7 +21,7 @@
 //!   asked by project resolution (which port of a module tree compiles), by
 //!   sema (which `@target(…)` declarations stay), by a back end (which triple)
 //!   and by the link (which linker). One copy, because they must not disagree.
-//! - [`relocation::Reloc`] — the relocation model, which a back end emits
+//! - [`target::Reloc`] — the relocation model, which a back end emits
 //!   under and the link line must agree with.
 //!
 //! [`Span`]: axle_diagnostics::Span
@@ -40,13 +40,9 @@ pub mod limits;
 pub mod node_id;
 pub mod profiling;
 pub mod redact;
-pub mod relocation;
 pub mod span_width;
 pub mod strength_reduce;
 pub mod target;
-pub mod target_axis;
-pub mod target_features;
-pub mod target_predicate;
 pub mod vectorize;
 pub mod word;
 pub mod word_access;
@@ -64,5 +60,5 @@ pub use lang::{DataInit, Mutability, OwnershipKind, Visibility};
 pub use node_id::NodeId;
 pub use profiling::{timed, PassSample, Profiler};
 pub use target::Platform;
-pub use target_features::SimdCapabilities;
+pub use target::SimdCapabilities;
 pub use vectorize::VectorizeHint;

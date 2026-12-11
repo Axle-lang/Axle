@@ -13,7 +13,7 @@ only when no target is named. The message still says "this machine".
 
 | Code | Meaning | Factory | Emitted by | Sample |
 |---|---|---|---|---|
-| E0292 | `N` exceeds the emitted CPU's maximum f32 lane count, whatever the element type. The hint suggests dropping the width or lowering it. | `vectorize_width_unsupported(width, max)` | `error/msg/simd.rs`, raised by the loop-hint check; the cap comes from `SimdCapabilities` (`axle_common::target_features`) | none located |
+| E0292 | `N` exceeds the emitted CPU's maximum f32 lane count, whatever the element type. The hint suggests dropping the width or lowering it. | `vectorize_width_unsupported(width, max)` | `error/msg/simd.rs`, raised by the loop-hint check; the cap comes from `SimdCapabilities` (`axle_common::target::features`) | none located |
 | E0292 | A `@vectorize` on a `for … of` over an iteration protocol: the loop is a `while` over method calls, which no vector directive applies to. | `vectorize_on_iteration_protocol()` | `error/msg/simd.rs`, raised by `hir_builder/stmt/loops.rs` | `compile_fail/loops/for_of_vectorize_protocol.axle` |
 
 ```text

@@ -19,7 +19,7 @@
 use inkwell::targets::{CodeModel, RelocMode, Target, TargetMachine as LlvmMachine, TargetTriple};
 use inkwell::OptimizationLevel;
 
-pub use axle_common::relocation::Reloc;
+pub use axle_common::target::Reloc;
 
 use super::host::ensure_backends_for;
 

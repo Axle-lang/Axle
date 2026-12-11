@@ -67,7 +67,7 @@ Three things follow from that shape, each paid for:
   `probes/linux/` without being ambushed. A crate with no `[port]` table
   has no port directories at all, and resolution is what it always was.
 
-`when` is a [`TargetPredicate`](/crates/0-base/axle_common/src/target.rs):
+`when` is a [`TargetPredicate`](/crates/0-base/axle_common/src/target/predicate.rs):
 a value set per axis (`os`, `arch`) plus a set of required `feature`s.
 **No negation, no `any` / `all`, no nesting** — every predicate is a
 rectangle in the axis product space, so "does A cover B" and "is A
@@ -320,7 +320,7 @@ On any other target the method **does not exist**; calling it is an
 ordinary undefined-name error. The axes, the spellings (`os = linux`,
 `os = "linux"`, `os = [windows, macos]`) and the intersection rule are
 `when`'s, because they are the same type —
-[`TargetPredicate`](/crates/0-base/axle_common/src/target.rs).
+[`TargetPredicate`](/crates/0-base/axle_common/src/target/predicate.rs).
 
 Three properties come from *where* the filter runs
 ([`pre_passes::target_filter`](/crates/2-sema/axle_sema_lowering/src/hir_builder/pre_passes/target_filter.rs)),

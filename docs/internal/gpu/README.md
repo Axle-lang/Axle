@@ -23,7 +23,7 @@ What does exist, and is only the ground the design would stand on:
 | Target-machine door | `build_machine` in `crates/3-codegen/axle_codegen_llvm_kernel/src/machine/target.rs` | the in-process way to build a back-end machine; see the NVPTX gap in [`fat-binary.md`](fat-binary.md) |
 
 The `gpu` strings in `crates/` are not GPU compute. They are a port feature
-name in a test of `crates/0-base/axle_common/src/target.rs`, and doc examples
+name in a test of `crates/0-base/axle_common/src/target/identity.rs`, and doc examples
 and walker fixtures that spell `@GPU` in `crates/0-base/axle_ast/`.
 
 ## Intent

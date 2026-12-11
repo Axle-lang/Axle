@@ -16,7 +16,7 @@
 use std::ffi::OsString;
 use std::path::Path;
 
-use axle_common::relocation::Reloc;
+use axle_common::target::Reloc;
 
 use super::flags::{
     SymbolRetention, LINKER_AS_NEEDED, LINKER_BUILD_ID_NONE, LINKER_DEAD_STRIP_MACOS,

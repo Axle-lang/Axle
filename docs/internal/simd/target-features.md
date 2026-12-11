@@ -163,6 +163,6 @@ without recompilation.
 
 | item | state | where it would plug in |
 |---|---|---|
-| A CPU name in neither table degrades to the baseline, so a wider CPU is planned narrow | not built; the tables list the names by hand | a new entry in `X86_AVX2_FMA_CPUS` or `X86_AVX512_CPUS` in `axle_common::target_features` |
+| A CPU name in neither table degrades to the baseline, so a wider CPU is planned narrow | not built; the tables list the names by hand | a new entry in `X86_AVX2_FMA_CPUS` or `X86_AVX512_CPUS` in `axle_common::target::features` |
 | AArch64 tiers beyond `has_sse2_or_neon` (SVE, wider NEON shapes) | not built; the struct has no AArch64 field past the 128-bit baseline | a new field on `SimdCapabilities`, set by `from_target` for the AArch64 arm |
 | Granular ISA queries (individual extensions beyond the four flags) | not built, by design: the struct is coarse | a direct `inkwell` `TargetMachine` query at the caller that needs it |

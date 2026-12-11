@@ -380,9 +380,6 @@ impl Display for CargoTargetError {
 
 impl Error for CargoTargetError {}
 
-pub use crate::target_axis as axis;
-pub use crate::target_predicate::TargetPredicate;
-
 #[cfg(test)]
 mod tests {
     use super::*;

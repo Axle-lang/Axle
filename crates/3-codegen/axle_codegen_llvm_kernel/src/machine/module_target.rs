@@ -12,7 +12,7 @@ use std::sync::{Mutex, OnceLock};
 
 use inkwell::targets::{TargetData, TargetTriple};
 
-use axle_common::relocation::Reloc;
+use axle_common::target::Reloc;
 use axle_common::IntBits;
 
 use super::target::{build_machine, OptLevel, DEFAULT_RELOC, GENERIC_CPU};

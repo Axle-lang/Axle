@@ -76,7 +76,7 @@ module**. The route is not chosen.
 **Missing on either route.**
 
 - **Target axes.** `Platform` only knows Windows, macOS and Linux, and `Arch` only x86_64 and
-  aarch64 (`crates/0-base/axle_common/src/target.rs`). The ports predicate (`os`, `arch`) will need to
+  aarch64 (`crates/0-base/axle_common/src/target/identity.rs`). The ports predicate (`os`, `arch`) will need to
   gain a value, and `triple_for` / `axes_of_triple` a line.
 - **One resolved target.** `Target` is one value, but `Compiler` and `AnalyzeOptions` still
   take it as optional and each falls back on the host, and the CPU, the feature string and the

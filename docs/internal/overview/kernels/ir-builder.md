@@ -567,7 +567,7 @@ named rather than positional, because three of them are `String` and the
 inversion the tuple invited is exactly what would serve one caller's machine to
 another.
 
-[`Reloc`] (defined in `axle_common::relocation`, re-exported by the kernel's
+[`Reloc`] (defined in `axle_common::target::relocation`, re-exported by the kernel's
 `machine`) names the two relocation models that mean something to a link, out of
 LLVM's four. The omitted pair is the reason the type exists: a link line asks
 only *is this static* and treats every other answer as position-independent, so

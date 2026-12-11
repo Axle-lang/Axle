@@ -202,18 +202,13 @@ src/
   journal.rs                                 139
   lang.rs                                    265
   layout.rs                                  205
-  lib.rs                                      68
+  lib.rs                                      64
   limits.rs                                  731
   node_id.rs                                  47
   profiling.rs                               149
   redact.rs                                   60
-  relocation.rs                               24
   span_width.rs                               34
   strength_reduce.rs                          68
-  target.rs                                  385
-  target_axis.rs                              19
-  target_features.rs                         290
-  target_predicate.rs                        123
   vectorize.rs                                51
   word.rs                                     54
   word_access.rs                             210
@@ -248,6 +243,13 @@ src/
     runtime_fn/                              770  (2 files)
       catalogue.rs                           634
       mod.rs                                 136
+  target/                                    867  (6 files)
+    axis.rs                                   19
+    features.rs                              290
+    identity.rs                              382
+    mod.rs                                    29
+    predicate.rs                             123
+    relocation.rs                             24
 ```
 
 `axle_diagnostics`:

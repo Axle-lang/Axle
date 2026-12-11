@@ -132,6 +132,8 @@ coverage.xml
 # gate reporting OK over an empty tree, which is exactly how three of this
 # gate's four cases sat green.
 !tools/watchdogs/fixtures/**/target/
+# `axle_common`'s target vocabulary is a module named for what it holds.
+!crates/0-base/axle_common/src/target/
 !tools/watchdogs/fixtures/**/*.a
 
 ################################################################################

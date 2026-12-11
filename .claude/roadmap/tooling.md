@@ -204,7 +204,7 @@ settle:
   limited `--target wasm32` target (without stacked `spawn`, without libc FFI) **and** a compiler that
   runs in the browser, which statically linked LLVM 21 makes heavy.
 
-**Where**: `crates/0-base/axle_common/src/target.rs` (`Target`),
+**Where**: `crates/0-base/axle_common/src/target/identity.rs` (`Target`),
 `crates/4-runtime/axle_runtime/src/concurrency/stack/switch/`, `web/apps/`.
 **Docs**: `docs/internal/overview/ports.md` (the target mechanism).
 **Size**: L. **Depends on**: §204 (the same target boundary for the blobs), §88.

@@ -33,10 +33,10 @@ same value.
 
 | Item | Location |
 |---|---|
-| `Target`, `Platform`, `Arch` | `crates/0-base/axle_common/src/target.rs` |
-| Triple constants (`TARGET_TRIPLE_*`), `triple_for`, `axes_of_triple` | `crates/0-base/axle_common/src/target.rs` |
-| `TargetFacts`: a `Target` and one crate's features | `crates/0-base/axle_common/src/target.rs` |
-| `TargetPredicate`: what a port or a `@target(…)` asks of those facts | `crates/0-base/axle_common/src/target_predicate.rs` |
+| `Target`, `Platform`, `Arch` | `crates/0-base/axle_common/src/target/identity.rs` |
+| Triple constants (`TARGET_TRIPLE_*`), `triple_for`, `axes_of_triple` | `crates/0-base/axle_common/src/target/identity.rs` |
+| `TargetFacts`: a `Target` and one crate's features | `crates/0-base/axle_common/src/target/identity.rs` |
+| `TargetPredicate`: what a port or a `@target(…)` asks of those facts | `crates/0-base/axle_common/src/target/predicate.rs` |
 
 The value sits in the base layer because the layers that read it may not
 depend on one another: the project resolver names no back end, and the link

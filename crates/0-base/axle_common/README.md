@@ -26,11 +26,12 @@ live here so the stdlib's `extern` block and the runtime's definitions answer to
 one spelling.
 
 **Shared vocabulary** — `lang`, `int_kind`, `target`, `node_id`, `vectorize`,
-`target_features`, `word`, `word_access`, `span_width`. A word two phases use is
+`word`, `word_access`, `span_width`. A word two phases use is
 defined once: `OwnershipKind` and its `retains_argument()`, an integer's width
-and signedness with the arithmetic that follows, what a compilation target *is*,
-the `@vectorize` annotation carried from source to loop metadata, the host's
-SIMD feature set, a machine word's size and byte order, the table of the
+and signedness with the arithmetic that follows, what a compilation target *is*
+(`target/`: its identity, the `@target` predicate, the host's SIMD feature set,
+the relocation model), the `@vectorize` annotation carried from source to loop
+metadata, a machine word's size and byte order, the table of the
 word-access intrinsics (surface name, builtin, guard), and the width a hoisted
 bounds precheck forms its span in.
 
