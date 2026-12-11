@@ -174,8 +174,6 @@ The table below says where each id lives today. It is the only place to update w
 | `§86` | `axle_mutex_destroy` has no producer | [`features.md`](features.md) |
 | `§88` | Cross-platform codegen: the tests are thin | [`tooling.md`](tooling.md) |
 | `§89` | Asynchronous file streams (`readAsync` / `writeAsync`) | [`features.md`](features.md) |
-| `§92` | The MCP wrapper has no deterministic fingerprint | [`tooling.md`](tooling.md) |
-| `§93` | No machine output on the CLI | [`tooling.md`](tooling.md) |
 | `§94` | A foreign symbol linked twice, on both sides of a boundary | [`tooling.md`](tooling.md) |
 | `§95` | No measurement of heap drift over time | [`perf.md`](perf.md) |
 | `§108` | A handle whose index comes out as `i64` keeps its register slot | [`bugs.md`](bugs.md) |
@@ -351,7 +349,7 @@ The table below says where each id lives today. It is the only place to update w
 | `§586` | No wasm back-end: neither a target axis, nor LLVM, nor a linker | [`wasm.md`](wasm.md) |
 | `§587` | The runtime assumes an OS: allocator, console, clock, output | [`wasm.md`](wasm.md) |
 | `§588` | Nothing refuses `spawn`, networking or TLS in limited mode, with a named diagnostic | [`wasm.md`](wasm.md) |
-| `§589` | The `async fn` have no single-threaded event loop | [`wasm.md`](wasm.md) |
+| `§589` | `async fn` has no single-threaded event loop | [`wasm.md`](wasm.md) |
 | `§590` | The embedded stdlib and the inlined native leaves are built for the host only | [`wasm.md`](wasm.md) |
 | `§591` | The pure logic of the runtime could be written in Axle, to reduce the OS seam | [`wasm.md`](wasm.md) |
 | `§592` | Axle has no mutable global state | [`runtime-conversion.md`](runtime-conversion.md) |
@@ -376,6 +374,9 @@ The table below says where each id lives today. It is the only place to update w
 | `§757` | The archives shipped without `std`: `no_std` on the stable toolchain, Windows parity | [`runtime-conversion.md`](runtime-conversion.md) |
 | `§611` | `copy` duplicates neither a function value, nor a `Weak<T>`, nor a nullable struct | [`features.md`](features.md) |
 | `§470` | A `get(i) ?? d` access on a collection keeps its bound since `size()` became `i64` | [`perf.md`](perf.md) |
+| `§392` | A spawn with a boxed result pays an exception poll even when the target is proven non-throwing (catalogue 3.5) | [`optimisations.md`](optimisations.md) |
+| `§393` | The catch chain builds an `icmp eq`/`or` cascade in O(subclasses) per clause (catalogue 3.6) | [`optimisations.md`](optimisations.md) |
+| `§394` | An array-value receiver spreads into an entry alloca per access site (catalogue 5.9) | [`optimisations.md`](optimisations.md) |
 | `§395` | `ArrayList.removeAt` reallocates the whole buffer on every removal | [`perf.md`](perf.md) |
 | `§396` | `indexOf` / `lastIndexOf` are naive O(n·m) scans, and `charAt(i)` is O(n) | [`perf.md`](perf.md) |
 | `§397` | Two independent derivations of "who can throw" | [`refactor.md`](refactor.md) |
@@ -446,6 +447,7 @@ The table below says where each id lives today. It is the only place to update w
 | `§672` | The owned child of an arena container built by a (non-inlined) call is forced onto the heap | [`perf.md`](perf.md) |
 | `§674` | A small object returned then released by the caller goes through the heap | [`perf.md`](perf.md) |
 | `§457` | The sema→codegen fact table (pass 4 GLM, 2026-11-01) | [`reference.md`](reference.md) |
+| `§471` | The formatter rebuilds comments, blank lines and extents from the bytes: the AST does not carry them | [`tooling.md`](tooling.md) |
 | `§472` | The findings of the review RFC-AXLE-2026-11 (language surface) | [`features.md`](features.md) |
 | `§847` | A string keeps an unknown escape as is, and `${` cannot be written literally | [`features.md`](features.md) |
 | `§848` | A `catch` clause already covered by an earlier clause is accepted and never runs | [`bugs.md`](bugs.md) |
@@ -589,6 +591,12 @@ The table below says where each id lives today. It is the only place to update w
 | `§1012` | Four cleanup mechanisms with four scopes: `defer` per block, `finally` per construction, scope destructor, arena rewind | [`refactor.md`](refactor.md) |
 | `§1013` | The out-of-memory policy differs by tier | [`bugs.md`](bugs.md) |
 | `§1014` | `synchronized` on a `Shared<T>` locks the object's identity, not the type | [`features.md`](features.md) |
+| `§1015` | A swap whose temporary is declared inside a loop body corrupts the heap | [`bugs.md`](bugs.md) |
+| `§1016` | A field assigned from a local array that then leaves scope is left dangling | [`bugs.md`](bugs.md) |
+| `§1017` | `x86-64-v4`: a pivot search loop yields a garbage index | [`bugs.md`](bugs.md) |
+| `§1018` | Two files of one package that import each other cannot see each other's struct fields | [`bugs.md`](bugs.md) |
+| `§1019` | A module or directory named `f32` cannot appear in a `use` path | [`bugs.md`](bugs.md) |
+| `§1020` | Two owned fields of a class cannot be swapped | [`bugs.md`](bugs.md) |
 | `§1023` | A misspelt top-level manifest table is ignored without a diagnostic | [`tooling.md`](tooling.md) |
 | `§1024` | `axle_mcp`: a stdin write failure is invisible in `exec`, the protocol version is echoed, and the sandbox root is shared by every user | [`tooling.md`](tooling.md) |
 | `§1025` | `axle_lsp` re-analysis re-discovers the project on every settle, spawns one analysis per open document without coalescing, and allocates a line per position conversion | [`tooling.md`](tooling.md) |
@@ -655,6 +663,35 @@ The table below says where each id lives today. It is the only place to update w
 | `§1095` | Build tools and base images are downloaded without an integrity check | [`tooling.md`](tooling.md) |
 | `§1105` | The fact layer's tests lower sources through a second harness with a narrower prelude | [`tooling.md`](tooling.md) |
 | `§1106` | Findings of the `main..dev` review that are not yet closed | [`refactor.md`](refactor.md) |
+| `§X8` | `axle test`: settle §74, and first decide where the tests run | [`tooling.md`](tooling.md) |
+| `§X9` | Test profiles: environment, network redirection, servers to start | [`tooling.md`](tooling.md) |
+| `§X13` | Agent evaluation suite, with ratchet | [`tooling.md`](tooling.md) |
+| `§X12` | Cost and complexity exposed to agents: static facts, measurements, and §42 first | [`tooling.md`](tooling.md) |
+| `§X1` | One tool declaration, two facades: settle §234 without duplicating the code | [`tooling.md`](tooling.md) |
+| `§X2` | Tool outputs do not state their age: generalise §961 and §210 | [`tooling.md`](tooling.md) |
+| `§X11` | MCP: anchoring families before analysis families | [`tooling.md`](tooling.md) |
+| `§X20` | Docs and project memory: what can be computed is not written | [`tooling.md`](tooling.md) |
+| `§X21` | Effects in public signatures, during the exceptions workstream | [`tooling.md`](tooling.md) |
+| `§X22` | `view_expanded` and `context_pack`: verbosity on demand | [`tooling.md`](tooling.md) |
+| `§X25` | Value-flow summaries: the building block of the design and performance reviews | [`tooling.md`](tooling.md) |
+| `§X28` | Performance detectors: cache, vectorisation, without a trade-off in quality | [`tooling.md`](tooling.md) |
+| `§X4` | Taxonomy of exit codes (completes §963) | [`tooling.md`](tooling.md) |
+| `§X23` | findery × compiler: splitting by the parser, expansion by the graph | [`tooling.md`](tooling.md) |
+| `§X24` | Designing architecture in Axle: sketches, layers, scenarios, conformance | [`tooling.md`](tooling.md) |
+| `§X26` | Catalogue of design detectors | [`tooling.md`](tooling.md) |
+| `§X27` | The improvement loop: convergence conditions | [`tooling.md`](tooling.md) |
+| `§X29` | Aggregated findings prioritise the compiler's work | [`tooling.md`](tooling.md) |
+| `§X30` | Splitting multi-agent work by graph partition | [`tooling.md`](tooling.md) |
+| `§X3` | Two Salsa layers planned, one too many? (§7 and §15.2) | [`tooling.md`](tooling.md) |
+| `§X17` | LSP: positions in UTF-16 code units | [`tooling.md`](tooling.md) |
+| `§X5` | Package manager: git sources, lockfile, resolved graph | [`tooling.md`](tooling.md) |
+| `§X7` | Check a library's semver with R9's machinery | [`tooling.md`](tooling.md) |
+| `§X10` | `build` from an AST (template generation, SaaS) | [`tooling.md`](tooling.md) |
+| `§X15` | Reproducible builds | [`tooling.md`](tooling.md) |
+| `§X16` | MD5 in the stdlib | [`tooling.md`](tooling.md) |
+| `§X18` | Toolchain pinned per project | [`tooling.md`](tooling.md) |
+| `§X19` | Project templates from a git source | [`tooling.md`](tooling.md) |
+| `§X14` | `llms.txt` and a condensed doc, held by `axle_doccheck` | [`tooling.md`](tooling.md) |
 
 ## How to add an entry
 

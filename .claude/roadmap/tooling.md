@@ -50,22 +50,20 @@
 | `§494` | `axle profile --sample`: Windows ignores `--frequency` and `--timeout`, the other platforms have nothing | 🟢 | Benchmarks and measurement |
 | `§496` | Auditing a program's memory and CPU: plan written, nothing built | 🟠 | Benchmarks and measurement |
 | `§X1` | One tool declaration, two facades: settle §234 without doubling the code | 🟠 | MCP server, introspection and tools for agents |
-| `§X2` | Tool outputs do not state their age: generalise §92, §210, §255 | 🟠 | MCP server, introspection and tools for agents |
+| `§X2` | Tool outputs do not state their age: generalise §961 and §210 | 🟠 | MCP server, introspection and tools for agents |
 | `§X11` | MCP: anchor families before analysis families | 🟠 | MCP server, introspection and tools for agents |
 | `§X20` | Docs and project memory: what can be computed is not written down | 🟠 | MCP server, introspection and tools for agents |
 | `§X21` | Effects in public signatures, during the exceptions workstream | 🟠 | MCP server, introspection and tools for agents |
 | `§X22` | `view_expanded` and `context_pack`: verbosity on demand | 🟠 | MCP server, introspection and tools for agents |
 | `§X25` | Value-flow summaries: the building block of design and performance reviews | 🟠 | MCP server, introspection and tools for agents |
 | `§X28` | Performance detectors: cache, vectorization, without compromising quality | 🟠 | MCP server, introspection and tools for agents |
-| `§X4` | Taxonomy of exit codes (completes §93) | 🟡 | MCP server, introspection and tools for agents |
+| `§X4` | Taxonomy of exit codes (completes §963) | 🟡 | MCP server, introspection and tools for agents |
 | `§X23` | findery × compiler: splitting by the parser, expansion through the graph | 🟡 | MCP server, introspection and tools for agents |
 | `§X24` | Designing architecture in Axle: sketches, layers, scenarios, conformance | 🟡 | MCP server, introspection and tools for agents |
 | `§X26` | Catalogue of design detectors | 🟡 | MCP server, introspection and tools for agents |
 | `§X27` | The improvement loop: convergence conditions | 🟡 | MCP server, introspection and tools for agents |
 | `§X29` | Aggregated findings prioritise the compiler's work | 🟢 | MCP server, introspection and tools for agents |
 | `§X30` | Split multi-agent work by graph partition | 🟢 | MCP server, introspection and tools for agents |
-| `§92` | The MCP envelope has no deterministic fingerprint | — | MCP server, introspection and tools for agents |
-| `§93` | No machine output on the CLI | — | MCP server, introspection and tools for agents |
 | `§210` | The MCP server can answer from a binary older than the tree, without refusing | — | MCP server, introspection and tools for agents |
 | `§234` | A family of analyses exposed to agents: `axle` subcommand or MCP tool? | — | MCP server, introspection and tools for agents |
 | `§X3` | Two Salsa layers planned, one too many? (§7 and §15.2) | 🟡 | Language server and editor |
@@ -124,9 +122,9 @@ Four phases, in this order, each closed before the next:
    acquired.
 3. **Code cleanup** — [`cleanup.md`](cleanup.md) then [`refactor.md`](refactor.md), at
    constant behaviour. Exit: the workstream of `cleanup.md` closed, its entries deleted.
-4. **CLI functions** — the surface of this file: §X4, §93, §X8/§74, §X5, §333 to §337.
+4. **CLI functions** — the surface of this file: §X4, §963, §X8/§74, §X5, §333 to §337.
    Order proposed by dependency, to be confirmed: §X4 (exit codes, S, unblocks §X5 and §X8) →
-   §93 → §X8 → §X5 → §336 → §333 → §334 → §335 → §337.
+   §963 → §X8 → §X5 → §336 → §333 → §334 → §335 → §337.
 
 Why this order: a CLI surface frozen before optimisation freezes formats (`--emit`,
 reports, lockfile) that phases 1 to 3 still move; the reverse costs nothing. Cleanup comes
@@ -228,7 +226,7 @@ without access to the site has only the repository. Three requests, one same gap
 - **available as `.md`**: the sources as they are, without going through rendering.
 
 The embedded form resolves the other two for an agent, and §X11 (`docs.concept`) is its MCP
-facade. The trap is the one of §210 and §255: an embedded doc that does not state its version is
+facade. The trap is the one of §210: an embedded doc that does not state its version is
 an artifact that does not state its age.
 
 **Where**: `crates/6-tools/axle_cli/src/cli_args.rs` (subcommand), `docs/public/`,
@@ -342,7 +340,7 @@ noted while re-reading the pages against the code:
 - **E0709** (a field typed by a trait one of whose implementers is a class) has no sample
   either, and `compile_fail/oop/trait_typed_field.axle`, which writes exactly this form,
   expects **E0513**. Either E0513 fires first and E0709 is unreachable for this form, or
-  both pages (`errors/codes/unimplemented.md`, `language/traits-and-generics.md`) describe a rule
+  both pages (`docs/internal/errors/codes/unimplemented.md`, `docs/internal/language/traits-and-generics.md`) describe a rule
   that the compiler does not apply. To settle by reducing the case.
 - **E0770** also refuses a value type (struct, enum) as an operand of `synchronized`,
   but its hint (`error/msg/async_rules.rs`) does not name them.
@@ -462,7 +460,7 @@ control; a test that modifies the env does not influence the next one.
 ### §74. No `axle test`: a user test is an example with an exit code 🟡
 
 The CLI subcommands are `New, Build, Run, Check, Ports, Fmt, Bench,
-Profile` (`crates/6-tools/axle_cli/src/cli_args.rs`) — there is no `Test`.
+Toolchain, Profile` (`crates/6-tools/axle_cli/src/cli_args.rs`) — there is no `Test`.
 A user who wants to test their library writes a program that renders an
 exit code and compares it by hand.
 
@@ -1111,10 +1109,10 @@ measures execution. `axle_trace` is the **compiler**'s profiler
 `axle profile` and reads a coloured output made for a human.
 
 The report type is already `Serialize` (`ProfileReport`), but:
-- the CLI has no machine output (§93), so no `--json` on `profile`;
+- the CLI has no machine output (§963), so no `--json` on `profile`;
 - the supervisor is in `axle_bench` and the tree folding in `axle_cli`
   (`profile_dump.rs`, `profile_map.rs`); `axle_mcp` depends on neither of them;
-- `self_ns` is not deterministic (§92), whereas `calls` is.
+- `self_ns` is not deterministic (§961), whereas `calls` is.
 
 **Proposed shape**: an `axle_profile` tool (verdict first, then the `top` per
 function with `calls` first, then `self_ns` and `peak_live`, bounded by
@@ -1125,7 +1123,7 @@ differential mode (§X12, §42).
 **Where**: `crates/7-dev/axle_mcp/src/tools/mod.rs`, `crates/6-tools/axle_cli/src/profile_dump.rs`,
 `crates/6-tools/axle_bench/src/profile/mod.rs`.
 **Docs**: `docs/internal/overview/introspection.md` ; `docs/internal/overview/profiler.md` (« Agents »).
-**Size**: M. **Depends on**: §X1, §93.
+**Size**: M. **Depends on**: §X1, §963.
 
 **What blocks**: where the folding lives. Moving it out of `axle_cli` into
 `axle_bench` (which by design has no internal Axle dependency) breaks its
@@ -1225,10 +1223,10 @@ generic subcommand (`axle query <tool> --json '…'`), not through ten
 hand-written subcommands. The text rendering for a human is a function
 of the `Report`, never a second computation.
 
-A useful side effect: §93 (no machine output on the CLI) closes in the same
+A useful side effect: §963 (no machine output on the CLI) closes in the same
 move for all analyses, since the `Report` is already JSON.
 
-**Finding (verified)**: the registry exists only on the MCP side — `crates/7-dev/axle_mcp/src/tools/mod.rs` holds the `tools/list` catalogue (schemas written by hand in `json!`) and the `tools/call` dispatch. The CLI has no machine facade (§93) nor generic subcommand: a tool is written twice as soon as a CLI facade is added.
+**Finding (verified)**: the registry exists only on the MCP side — `crates/7-dev/axle_mcp/src/tools/mod.rs` holds the `tools/list` catalogue (schemas written by hand in `json!`) and the `tools/call` dispatch. The CLI has no machine facade (§963) nor generic subcommand: a tool is written twice as soon as a CLI facade is added.
 
 **Where**: `crates/7-dev/axle_mcp/src/tools/mod.rs`, `crates/7-dev/axle_mcp/src/tools/handlers/mod.rs`, `crates/6-tools/axle_cli/src/commands/`.
 **Docs**: `docs/internal/overview/introspection.md` ; `crates/7-dev/axle_mcp/README.md`.
@@ -1237,15 +1235,15 @@ move for all analyses, since the `Report` is already JSON.
 
 **What blocks**: the decision of §234, reworded as « a single surface **or** a
 single registry with two facades ». `axle_mcp` already links the compiler in-process
-(§93), so the logic exists and is moved rather than rewritten.
+(§963), so the logic exists and is moved rather than rewritten.
 
 **Guard**: for each tool of the registry, a test calls both facades on the
 same fixture and compares the `data` field byte for byte. A facade that recomputes
 instead of projecting is red.
 
-### §X2 — Tool outputs do not state their age: generalise §92, §210, §255 🟠
+### §X2 — Tool outputs do not state their age: generalise §961 and §210 🟠
 
-Three entries, one same failure mode, named by §255: « an artefact that does not say
+Two entries, one same failure mode: « an artefact that does not say
 its age ». §210 gives its real cost — a lagging MCP server typed `spawn` as
 `Task<i32>` and made all of `compile_pass/concurrency/` « fail » with verdicts that looked normal.
 
@@ -1253,17 +1251,17 @@ Proposal: **every** machine output — JSON diagnostics, MCP reports,
 `bench --format json`, a future resolved graph, a future lockfile — carries a header
 `{format_version, compiler: {version, commit, fingerprint}, stdlib_fingerprint}`.
 The building block exists (`axle_stdlib_drift::fingerprint`). A consumer (agent, CI,
-cache) that expects another state refuses: it is `expect_fingerprint` of §92, extended
+cache) that expects another state refuses: it is `expect_fingerprint` of §961, extended
 from the MCP envelope to every format the toolchain emits.
 
-**Finding (verified)**: the source fingerprint exists (`axle_stdlib_drift::fingerprint`, consumed by `crates/6-tools/axle_cli/src/stdlib_guard.rs`), but the MCP envelope (§92) publishes none; `bench` and the JSON diagnostics have no version header.
+**Finding (verified)**: the source fingerprint exists (`axle_stdlib_drift::fingerprint`, consumed by `crates/6-tools/axle_cli/src/stdlib_guard.rs`), but the MCP envelope (§961) publishes none; `bench` and the JSON diagnostics have no version header.
 
 **Where**: `crates/7-dev/axle_mcp/src/tools/mod.rs` (envelope), `crates/6-tools/axle_stdlib_drift/` (fingerprint).
 **Docs**: `docs/internal/overview/watchdogs.md` ; `crates/7-dev/axle_mcp/README.md`.
 **Size**: S for the MCP envelope, M for all facades.
 **First step**: add `stdlib_fingerprint` to the MCP envelope, read from `axle_stdlib_drift::fingerprint`.
 
-**What blocks**: §92 (wiring the fingerprint into the MCP envelope) first,
+**What blocks**: §961 (wiring the fingerprint into the MCP envelope) first,
 since it is the only consumer that already exists.
 
 **Guard**: the stale dummy binary of the guard of §210, extended to each facade:
@@ -1300,8 +1298,8 @@ table that drifts).
 
 A project memory written by hand in `.md` ends up lying, and this file gives
 repeated proof of it: §209 (a table that drifts without going red), citations
-of a file that never existed, §255 (a snapshot that does not say
-its age). An AI trusts what it reads.
+of a file that never existed, a snapshot that does not say
+its age. An AI trusts what it reads.
 
 Rule: separate two kinds of knowledge.
 
@@ -1532,7 +1530,7 @@ whose measured gain is not significant is refused and recorded as such ; a
 performance proposal that degrades a metric of §X26 is refused by the Pareto
 criterion, whatever its gain.
 
-### §X4 — Taxonomy of exit codes (completes §93) 🟡
+### §X4 — Taxonomy of exit codes (completes §963) 🟡
 
 Today: `0` success, `1` for any user error. An agent or a CI cannot
 tell « your code does not compile » from « your toolchain is
@@ -1771,31 +1769,6 @@ on a lagging binary are eight false verdicts confirming each other.
 
 ---
 
-### 92. The MCP envelope has no deterministic fingerprint
-
-`crates/7-dev/axle_mcp` returns `verdict` / `summary` / `data` / `truncated` and nothing
-else. The fingerprint that the spec calls A2 gates three announced behaviours:
-`flow.guard` (anti-loop), a content-addressed cache invalidated by the compiler
-version, and `expect_fingerprint` (an agent that says which state it believes it
-works on). The building block exists and is not wired up — `axle_stdlib_drift::fingerprint`,
-which `crates/7-dev/axle_mcp/src/tools/health.rs` already uses for the freshness of the stdlib.
-
-Source: [`../audit/proposals/agent-tooling/AXLE_MCP_SERVER_FEATURE_SPEC_2026-06-19.md`](../audit/proposals/agent-tooling/AXLE_MCP_SERVER_FEATURE_SPEC_2026-06-19.md) §1.
-
-**Where**: `crates/7-dev/axle_mcp/src/tools/health.rs` (consumer),
-`crates/6-tools/axle_stdlib_drift/src/lib.rs` (the building block, `fingerprint` included via `#[path]`).
-**Docs**: `docs/internal/overview/introspection.md`.
-**Size**: M. **Depends on**: §X11, §X2.
-
-### 93. No machine output on the CLI
-
-`--format json` lives only on `axle bench`; `axle check` takes only `input` /
-`--target` / `--features`, and no `--emit` outputs JSON. The typed diagnostics exist, but **in the MCP server**, which links the compiler in-process
-(`axle_mcp::compile::diag`) — so the beneficiary of an `axle --format=json`
-is not MCP, which does not need it, but scripting, CI and an editor integration that does not want to link the compiler.
-
----
-
 ### 210. The MCP server can answer from a binary older than the tree, without refusing
 
 `~/.claude.json` launches the `axle` server through `./target/release/axle-mcp`. The rebuild recipe shown by `axle_restart` is now the release one: `REBUILD_COMMAND`
@@ -1824,7 +1797,7 @@ that lies in silence.
 **Guard**: a test that fabricates an `axle-mcp` binary lagging behind HEAD and
 requires that the analysis tools refuse, not only `axle_doctor` which goes to
 `Degraded`; red today, since `health.rs` compares only the stdlib source.
-**Size**: M. **Depends on**: §92 (the fingerprint that would say which binary answers).
+**Size**: M. **Depends on**: §961 (the fingerprint that would say which binary answers).
 
 **What blocks**: the binary / HEAD comparison has no reliable source — the
 current drift only reads the stdlib source. The CLI already refuses (exit 1, « built from
@@ -1870,8 +1843,8 @@ whose header itself says "overlap to be settled before resuming".
 
 | Addition | Blocked by | Unblocks |
 |---|---|---|
-| §X1 single registry | decision §234 | §93, §X11, §X12 |
-| §X2 fingerprints | §92 | §X5 (lockfile), §X13 |
+| §X1 single registry | decision §234 | §963, §X11, §X12 |
+| §X2 fingerprints | §961 | §X5 (lockfile), §X13 |
 | §X3 single Salsa | @arch decision before §15.2 Phase 1 | LSP (§7), §X1 |
 | §X4 exit codes | — | §X5, §X8, §X18 |
 | §X5 packages | §X4, virtual root of `axle new --workspace` (decision to make) | §X6, §X7, §X19 |
@@ -2199,8 +2172,7 @@ same symbol are two signatures that the linker resolves to a single body: if
 they diverge on the width of a parameter or on who owns the returned
 buffer, the divergence is a miscompilation with no diagnostic on either side.
 
-Three pairs exist today (the fourth, `memcpy`, has disappeared: `libc_memcpy`
-is now declared only once, in `libc/mem.axle`). None was visible to
+Four pairs exist today. None was visible to
 `axle_internal_lint` `single-libc-binding`, which built its canonical table with
 `canonical[sym]=file` — a duplicate *inside* `std/ffi` therefore overwrote its own
 predecessor — and which read only the stdlib tree.
@@ -2210,9 +2182,7 @@ predecessor — and which read only the stdlib tree.
 | symbol | `libc/cstr.axle` | `libc/mem.axle` |
 |---|---|---|
 | `strlen` | `(s : string) : i64` | `libc_strlen(s : ptr) : i64` |
-
-> **Status:** the `memcpy` line no longer exists as a pair: only
-> `libc_memcpy(dst : ptr, src : ptr, n : i64) : ptr` is declared, in `libc/mem.axle`.
+| `memcpy` | `copyFromString(dst : ptr, src : string, n : i64) : ptr` | `libc_memcpy(dst : ptr, src : ptr, n : i64) : ptr` |
 
 This looks like a typed convenience: passing a `string` where libc wants a
 `char*`. Whether that is safe depends on what `string` becomes at the boundary — if
@@ -3043,7 +3013,7 @@ Repro: two identical `axle_check` calls in one session return two envelopes with
 
 **Guard**: a test that the same input gives the same fingerprint across two runs and changes when the compiler version changes; a test that `expect_fingerprint` refuses a stale write.
 
-**Where**: `crates/7-dev/axle_mcp/src/` (the envelope and the tools that mutate); `crates/6-tools/axle_cli/src/build_cache.rs` (the stamp to reuse).
+**Where**: `crates/7-dev/axle_mcp/src/` (the envelope and the tools that mutate); `crates/6-tools/axle_cli/src/build_cache.rs` (the stamp to reuse); `crates/6-tools/axle_stdlib_drift/src/lib.rs` (`fingerprint`, the building block `tools/health.rs` already uses for the freshness of the stdlib).
 
 **Size**: M
 

@@ -698,7 +698,7 @@ to be distinguished from `ExceptionUnwind`.
 
 ---
 
-### 3.5 — A spawn with a boxed result pays an exception poll even when the target is proved non-throwing
+### 3.5 (§392) — A spawn with a boxed result pays an exception poll even when the target is proved non-throwing
 
 `widen_call_result` emits `axle_has_exception()` before boxing any composite result (`Tuple`, `Array`, `User`
 that is not a handle), without consulting the `may_throw` fact of the callee — although the fid is available on
@@ -715,7 +715,7 @@ site. The cost is a runtime call that cannot be folded, per spawn with a non-thr
 
 **Guard**: an IR-text test: a spawn of a function proved non-throwing with a boxed result does not emit `axle_has_exception`.
 
-### 3.6 — The catch chain builds an `icmp eq`/`or` cascade of O(subclasses) per clause
+### 3.6 (§393) — The catch chain builds an `icmp eq`/`or` cascade of O(subclasses) per clause
 
 Each `catch` clause compares the exception's type id against each catchable subclass through a chain of
 `icmp`/`or` — O(classes) per clause, O(clauses × classes) per site. The same file knows another way: trait
@@ -908,7 +908,7 @@ has its own spill; to be replaced by the test of the stamp once it exists.
 
 ---
 
-### 5.9 — An array-value receiver is spilled into an entry alloca at each access site
+### 5.9 (§394) — An array-value receiver is spilled into an entry alloca at each access site
 
 For a non-`Local`/`Param` array-value receiver, each access `arr[i]` materialises the receiver in its own entry
 alloca (alloca + copy), with no CSE across sites: `arr[i]` and `arr[j]` on the same computed expression

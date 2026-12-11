@@ -60,8 +60,8 @@ test that holds the fix), **Taille** (S / M / L) and **Dépendances**.
       `is` checks and methods. A read of an enclosing binding inside a
       lambda is rewritten by sema to `EnvCapture(i)`
       (`hir_builder/expr/ctrl/lambda_capture.rs`, `rewrite_body_captures`),
-      and the LSP has no arm for it (`EnvCapture` appears only in
-      `hover/kinds.rs`).
+      and the LSP has no arm for it (`EnvCapture` has an arm in `hover/kinds.rs` and in the reference
+      collector, none in `navigation/goto.rs`).
       - **Où** `crates/6-tools/axle_lsp/src/navigation/goto.rs`,
         `crates/2-sema/axle_sema_lowering/src/hir_builder/expr/ctrl/lambda_capture.rs`
       - **Docs** `docs/internal/lsp/identifier-spans.md`
@@ -111,7 +111,7 @@ test that holds the fix), **Taille** (S / M / L) and **Dépendances**.
 
 - [ ] **Code actions for `E0014` / `E0015` / `E0016`.** `code_actions.rs`
       offers fixes for `E0002` (typo suggestion and stdlib auto-import), the
-      unused-`mut` and unused-binding lints, and the generative cursor actions. Undefined type (`E0014`), method not found (`E0015`)
+      never-reassigned `var` and unused-binding lints, and the generative cursor actions. Undefined type (`E0014`), method not found (`E0015`)
       and field not found (`E0016`) have none.
       - **Où** `crates/6-tools/axle_lsp/src/code_actions.rs`
       - **Docs** `docs/internal/lsp/capabilities.md` (Editing), `docs/internal/lsp/completion.md`
@@ -120,7 +120,7 @@ test that holds the fix), **Taille** (S / M / L) and **Dépendances**.
         member-lookup errors. > **À reconfirmer :** whether the payload already
         carries the name and the receiver type for E0014–E0016.
       - **Garde** a code-action test in the style of
-        `code_action_offers_stdlib_auto_import` (`tests/handlers.rs`).
+        `code_action_offers_stdlib_auto_import` (`crates/6-tools/axle_lsp/tests/handlers.rs`).
       - **Taille** M.
 
 ## 3. Highlighting, hints & memory surfaces
@@ -159,7 +159,7 @@ test that holds the fix), **Taille** (S / M / L) and **Dépendances**.
       - **Où** `crates/6-tools/axle_lsp/src/session/memory.rs`, `hover.rs`, `inlay_hints.rs`
       - **Docs** `docs/internal/lsp/hover.md`, `docs/internal/memory/tiers/overview.md`
       - **Ce qui bloque** nothing on the sema side; the transcoding module must be written.
-      - **Garde** `tests/alloc_tier.rs`: a stack `new` reports the stack tier.
+      - **Garde** `crates/6-tools/axle_lsp/tests/alloc_tier.rs` (to write): a stack `new` reports the stack tier.
       - **Taille** M.
 
 - [ ] **CodeLens « allocation footprint » on a function.** `code_lens.rs`

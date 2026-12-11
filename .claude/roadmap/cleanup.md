@@ -35,7 +35,7 @@ every proposed resolution):
 
 **The proof contract, non-negotiable.** No observable behaviour change:
 `tests/samples/{compile_pass,compile_fail,pending_features}` and
-`axle_sema/tests/invariants.rs` stay **character-for-character identical**, unless a lot
+`crates/2-sema/axle_sema/tests/invariants.rs` stay **character-for-character identical**, unless a lot
 explicitly undertakes to touch them. A removal is proven by the compiler: `cargo build --workspace` must fail if a reader survives.
 
 ---
@@ -317,8 +317,8 @@ cost a line of `crates/`.
 
 ### Set aside, accepted
 
-By `@arch`, explicitly: `axle_sema/tests/pipeline/` (27 flat) and
-`axle_codegen_llvm_kernel/src/tests/` (30) — tests; a grouping costs paths for a small gain in reading · `axle_sema_core/src/error/msg/` (22) — a homogeneous surface of **message tables**, not a mix · `axle_hir/src/{expr,ty}`, `verdict/`, `tables/` — coherent or already subdivided · `axle_codegen_lowering/src/labels/` — a **pure table**, cited model, not a flat-folder defect · `hir_builder/` — already largely subdivided, marginal gain · `TBL-2` (`HirProgram` carries its table of facts in `program/mod.rs`) — **explicitly allowlisted**, "one documented field per analysis result, no cohesion split"; splitting it would go against the constitution.
+By `@arch`, explicitly: `crates/2-sema/axle_sema/tests/pipeline/` (27 flat) and
+`crates/3-codegen/axle_codegen_llvm_kernel/src/tests/` (30) — tests; a grouping costs paths for a small gain in reading · `axle_sema_core/src/error/msg/` (22) — a homogeneous surface of **message tables**, not a mix · `axle_hir/src/{expr,ty}`, `verdict/`, `tables/` — coherent or already subdivided · `axle_codegen_lowering/src/labels/` — a **pure table**, cited model, not a flat-folder defect · `hir_builder/` — already largely subdivided, marginal gain · `TBL-2` (`HirProgram` carries its table of facts in `program/mod.rs`) — **explicitly allowlisted**, "one documented field per analysis result, no cohesion split"; splitting it would go against the constitution.
 
 **Two false audit findings, set aside after reading — recorded so they are not rediscovered:**
 
@@ -521,7 +521,7 @@ The `axle_internal_lint` pass `runtime-attr-claim` (with its half `runtime_attr_
 
 **What would close the gap**: extend `runtime-attr-claim` to the columns a syntax tree can decide (a false `nofree` / `nosync` / `speculatable` shows in the calls of the body), or decide which are out of reach of a source reading and say so in the `//!`. The catalogue already names the two forms the pass does not know how to read (a call through an impl of `Drop`, a symbol that no runtime function defines).
 
-**Guard**: one `tests/passes.rs` fixture per added column, the rejected one and the accepted one.
+**Guard**: one `crates/7-dev/axle_internal_lint/tests/passes.rs` fixture per added column, the rejected one and the accepted one.
 
 ### CONTRACT-INLINE-1 — `InlineHint::Always ⇒ non-recursive` is held only in sema 🟡
 

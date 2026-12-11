@@ -214,7 +214,7 @@ runtime's `mem/` unit tests, red without the fix if a discipline diverges.
 - **No gate holds "one `unsafe` = one `// SAFETY:`".** All the `unsafe` of
   `crates/3-codegen` carry one today, but nothing guarantees it. Remedy: an
   `axle_internal_lint` pass over the syntax tree (not a `check_*.sh`), with the
-  red/green fixtures of `tests/passes.rs`. And name the constant of `axle_common::limits`
+  red/green fixtures of `crates/7-dev/axle_internal_lint/tests/passes.rs`. And name the constant of `axle_common::limits`
   that makes the product `count × sizeof` non-overflowing, in the two `// SAFETY:` of
   `mem/new_array.rs`.
 - 32-bit not supported: the `u64` cache keys mitigate the immediate problem;
@@ -318,7 +318,7 @@ stamp sema does not yet emit — both cross-crate, not codegen-local:
   spelling of the same decision and is not visited. A future
   fact-deriving `if let … = &e.kind` would therefore evade the gate.
   Hardening the rule to that form, with the reject/accept pair its
-  `tests/passes.rs` cases already carry, and whitelisting this one
+  `crates/7-dev/axle_internal_lint/tests/passes.rs` cases already carry, and whitelisting this one
   legitimate variant-unpacker, is the tooling-side companion.
 - **A residual `TypeParam` reaches codegen as a mute `i8`.**
   `axle_codegen_lowering/src/types/table.rs:215` maps `HirType::TypeParam(_)` to
@@ -350,7 +350,7 @@ stamp sema does not yet emit — both cross-crate, not codegen-local:
 (2) extend the lint to the form `if let HirExprKind::… = &e.kind` with a red/green pair;
 (3) a typed refusal for a residual `TypeParam`, or a check that fixes the assertion
 "never called"; (4) a newtype for `method_index`.
-**Proof**: red/green fixtures of `tests/passes.rs` (lint); `cargo test -p axle_cli --test integration`
+**Proof**: red/green fixtures of `crates/7-dev/axle_internal_lint/tests/passes.rs` (lint); `cargo test -p axle_cli --test integration`
 remains green; a test red without the refusal of the `TypeParam` (template body emitted).
 **What blocks**: (1) a stamp that sema does not yet emit (inter-crate); (3) the decision
 refusal or check; (4) no neighbour can be swapped today.

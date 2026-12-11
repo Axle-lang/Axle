@@ -73,7 +73,7 @@ code.
   the exception in a thread-local slot of the runtime, and the caller
   emits an `axle_has_exception()` poll after each call it does not know
   to be non-throwing. The detail is in
-  [`../docs/codegen/lowering/exceptions.md`](../../docs/internal/codegen/lowering/exceptions.md).
+  [`docs/internal/codegen/lowering/exceptions.md`](/docs/internal/codegen/lowering/exceptions.md).
 - Naming: `handle`, `max` (not `maximum`), `removeAt(i)` on
   lists, `remove(arg)` on sets/maps, `from(s)` for the
   string factories (`of` reserved).

@@ -1,6 +1,8 @@
 # Object sharing — a class held by more than one owning place is counted
 
-> **Status**: design, not started. Closes §370, and the whole family of
+> **Status**: P0 and P1 are in the tree (the `sharing` engine in `axle_sema_ownership`, the
+> `object_sharing` analysis that stamps `ClassFacts.sharing`); nothing reads the verdict, and
+> P2a onward is not started. Closes §370, and the whole family of
 > "two owners of one object" shapes the ledger has met under other names.
 > **Goal**: `self.b[0] = self.a[0]` copies the **reference**, never the object,
 > and is safe by construction: no double free, no use after free, no leak the
@@ -248,7 +250,7 @@ Read from the tree, not assumed.
 6. **Serialised shapes.** `ClassFacts` is part of `HirTypeDef::Class`. If the
    stdlib blob embeds it, a new field bumps `CURRENT_SCHEMA_VERSION`, adds a
    `METADATA_VERSIONS.md` entry, and re-pins the version and the `size_of`
-   snapshot in `axle_stdlib/tests/ffi_symbols.rs`. To be confirmed in P1 before
+   snapshot in `crates/5-stdlib/axle_stdlib/tests/ffi_symbols.rs`. To be confirmed in P1 before
    the field is added; if it is embedded, the verdict lives in a side table on
    `HirProgram` instead (a stdlib class is never counted, so the blob has nothing
    to carry).

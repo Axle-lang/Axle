@@ -47,20 +47,6 @@ gate: nothing verifies the citations of this ledger.
   - **What blocks**: `expr!` is not implemented; the subsection would wait for its implementation.
     > **To reconfirm:** the reference «§15.1» resolves in no page of `docs/internal/` nor of `docs/`.
   - **Guard**: none.
-- **Documented forms that do not parse, and a contradiction on the `Shared` tier**:
-  `docs/internal/memory/ownership/transitions.md:17-26` writes `let buf : own Buffer`
-  and `Nullable<own T>`; no branch of `parse_type` consumes `Token::Own`
-  (it is accepted only as a parameter prefix and as a field qualifier, §476).
-  The real surface of an owned local is `Buffer` (a local is owned), and an absence is `T | null`, never `Nullable<T>`.
-  `docs/internal/memory/memory.md:118` asserts that a `Shared<T>` slot is enough to choose
-  the shared tier, whereas `docs/public/memory/shared.md:164-173` and **E0034** say that
-  it is `share new T(…)` that counts (`let p : Shared<Cell> = new Cell()` is
-  refused).
-  - **Where**: `docs/internal/memory/ownership/transitions.md`, `docs/internal/memory/memory.md`.
-  - **What blocks**: rewriting the two pages; `axle_doccheck` checks links and
-    paths, not the semantics of the examples.
-  - **Guard**: none; a `compile_pass` on the correct form and a `compile_fail`
-    on `let x : own T` would fix the surface.
 
 ### §514 — The `E0504` message does not state the executable sequence
 
