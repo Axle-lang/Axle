@@ -22,7 +22,7 @@
 use std::collections::HashSet;
 
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
-use axle_hir::{HirBlock, HirExpr, HirExprKind, RootBinding};
+use axle_hir::{ExprWrite, HirBlock, HirExpr, HirExprKind, Probe, RootBinding};
 use axle_hir_core::{LocalId, ParamId};
 
 /// The bindings whose address is taken somewhere in a function. A store
@@ -56,35 +56,20 @@ impl AddressTaken {
     /// The address of a binding (`&x`) reads no value, so it is skipped: it is
     /// the very expression that put `x` in the set.
     pub fn is_read_by(&self, expr: &HirExpr) -> bool {
-        let mut reads = ValueReads {
-            taken: self,
-            found: false,
-        };
-        reads.visit_expr(expr);
-        reads.found
-    }
-}
-
-/// Walks an expression looking for a read of an address-taken binding.
-struct ValueReads<'a> {
-    taken: &'a AddressTaken,
-    found: bool,
-}
-
-impl HirVisit for ValueReads<'_> {
-    fn visit_expr(&mut self, expr: &HirExpr) {
-        if let HirExprKind::AddrOf(place) = &expr.kind {
-            if place.is_binding_place() {
-                return;
+        expr.any_expr(|node| {
+            if let HirExprKind::AddrOf(place) = &node.kind {
+                if place.is_binding_place() {
+                    return Probe::Skip;
+                }
             }
-        }
-        if let Some(local) = expr.reads_local() {
-            self.found |= self.taken.locals.contains(&local);
-        }
-        if let Some(param) = expr.reads_param() {
-            self.found |= self.taken.params.contains(&param);
-        }
-        walk_hir_expr(self, expr);
+            let reads_taken_local = node
+                .reads_local()
+                .is_some_and(|local| self.locals.contains(&local));
+            let reads_taken_param = node
+                .reads_param()
+                .is_some_and(|param| self.params.contains(&param));
+            Probe::found_when(reads_taken_local || reads_taken_param)
+        })
     }
 }
 
@@ -101,24 +86,24 @@ pub fn collect(body: &HirBlock) -> AddressTaken {
     c.taken
 }
 
+/// Only a bare name lands in the set: `&x.field` / `&arr[i]` hand out a pointer
+/// into the pointee, and a store through it never reassigns the by-value scalar
+/// the optimisers protect.
 struct Collector {
     taken: AddressTaken,
 }
 
 impl HirVisit for Collector {
     fn visit_expr(&mut self, expr: &HirExpr) {
-        if let HirExprKind::AddrOf(inner) = &expr.kind {
-            match &inner.kind {
-                HirExprKind::Local(l) => {
-                    self.taken.locals.insert(*l);
+        if let Some(ExprWrite::AddrOf(operand)) = expr.kind.write() {
+            match RootBinding::named_by(operand) {
+                Some(RootBinding::Local(id)) => {
+                    self.taken.locals.insert(id);
                 }
-                HirExprKind::Param(p) => {
-                    self.taken.params.insert(*p);
+                Some(RootBinding::Param(id)) => {
+                    self.taken.params.insert(id);
                 }
-                // `&x.field` / `&arr[i]` hand out a pointer into the pointee,
-                // not to the bare binding's own value; a store through them
-                // never reassigns the by-value scalar the optimisers protect.
-                _ => {}
+                None => {}
             }
         }
         walk_hir_expr(self, expr);

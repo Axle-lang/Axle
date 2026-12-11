@@ -1730,7 +1730,7 @@ src/
   lib.rs                                      63
   scope.rs                                   139
   test_support.rs                             40  [test]
-  call/                                     2550  (14 files)
+  call/                                     2528  (14 files)
     mod.rs                                    27
     writes.rs                                285
     writes_tests.rs                          515
@@ -1744,27 +1744,27 @@ src/
       mod.rs                                   5
       resolve.rs                             316
       trait_rows.rs                          133
-    suspending/                              440  (3 files)
+    suspending/                              418  (3 files)
       derive.rs                              105
       mod.rs                                 272
-      seed.rs                                 63
-  cfg/                                       929  (4 files)
+      seed.rs                                 41
+  cfg/                                       913  (4 files)
     descent.rs                               389
     loop_parts.rs                            110
     mod.rs                                    18
-    unwind.rs                                412
+    unwind.rs                                396
   int/                                       542  (5 files)
     bounded_slots.rs                         134
     const_eval.rs                            134
     mod.rs                                    42
     transfers.rs                             190
     ty_range.rs                               42
-  loops/                                     952  (5 files)
+  loops/                                     949  (5 files)
     canon.rs                                 264
-    counted.rs                               396
+    counted.rs                               393
     cursor.rs                                261
     mod.rs                                    31
-    tests.rs                                 345  [test]
+    tests.rs                                 401  [test]
   ownership/                                4976  (28 files)
     mod.rs                                    56
     reclaim.rs                               400
@@ -1801,8 +1801,8 @@ src/
       mod.rs                                   8
       rc.rs                                  407
       strings.rs                             118
-  place/                                    1352  (9 files)
-    addr_taken.rs                            127
+  place/                                    1337  (9 files)
+    addr_taken.rs                            112
     counts.rs                                118
     escape.rs                                265
     index.rs                                 128

@@ -15,7 +15,9 @@ mod memory;
 mod places;
 
 pub use classes::{exception_coverage, type_relations};
-pub use flow::{call_result, control_flow, probes, return_sites, statement_count, trip_count};
+pub use flow::{
+    call_result, control_flow, probes, return_sites, search, statement_count, trip_count,
+};
 pub use inventory::{emitted_bodies, guard_sites, indexed_accesses};
 pub use locals::{binders, local_collect, local_mentions, param_copies};
 pub use lookup::{function_extent, indices, span_index};
@@ -27,3 +29,4 @@ pub use field_slot_writes::FieldSlotWrites;
 pub use local_collect::{record_binding_write, value_escapes_block, BindingReads, BindingWrites};
 pub use memory_effects::MemoryEffects;
 pub use param_copies::ParamCopy;
+pub use search::Probe;

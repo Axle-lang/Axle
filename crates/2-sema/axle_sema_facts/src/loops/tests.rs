@@ -343,3 +343,59 @@ fn test_canon_narrowing_cast_has_no_form() {
     );
     assert!(canon_of(&narrowed).is_none());
 }
+
+fn address_of(target: LocalId) -> HirExpr {
+    expr(HirType::I64, HirExprKind::AddrOf(Box::new(local(target))))
+}
+
+fn store_through(target: HirLValue) -> HirExpr {
+    expr(
+        HirType::I64,
+        HirExprKind::Assign(HirAssignExpr {
+            target,
+            value: Box::new(int(0)),
+        }),
+    )
+}
+
+/// The writes of the body below: a declaration, an assignment, a compound
+/// assignment, a post-increment, a pre-decrement and an address-of.
+const WRITES_IN_EVERY_FORM_BODY: u32 = 6;
+
+/// Every way the language writes a local, once each, in one body.
+#[test]
+fn test_writes_to_counts_each_form_that_rebinds_or_hands_out_the_local() {
+    let body = block(vec![
+        decl(I, int(0)),
+        stmt(assign(I, int(1))),
+        stmt(add_assign(I, 2)),
+        stmt(inc(I, IncDecOp::PostInc)),
+        stmt(inc(I, IncDecOp::PreDec)),
+        stmt(address_of(I)),
+    ]);
+    assert_eq!(
+        counted::writes_in_block(I, &body, &[]),
+        WRITES_IN_EVERY_FORM_BODY
+    );
+}
+
+#[test]
+fn test_writes_to_ignores_reads_other_locals_and_stores_through_the_local() {
+    let through_deref = store_through(HirLValue::Deref(Box::new(local(I))));
+    let body = block(vec![
+        decl(N, int(0)),
+        stmt(assign(N, local(I))),
+        stmt(add_assign(N, 1)),
+        stmt(address_of(N)),
+        stmt(through_deref),
+    ]);
+    assert_eq!(counted::writes_in_block(I, &body, &[]), 0);
+}
+
+#[test]
+fn test_writes_to_reaches_a_write_nested_in_a_value_and_in_the_header() {
+    let nested = assign(N, assign(I, int(3)));
+    let header = inc(I, IncDecOp::PostInc);
+    let body = block(vec![stmt(nested)]);
+    assert_eq!(counted::writes_in_block(I, &body, &[&header]), 2);
+}

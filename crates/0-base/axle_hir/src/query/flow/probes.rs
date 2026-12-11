@@ -4,7 +4,7 @@
 //!
 //! Lives in `axle_hir` (L1): pure HIR walks, usable by any consumer.
 
-use crate::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
+use super::search::Probe;
 use crate::{HirBlock, HirExpr, HirExprKind};
 
 /// `true` when `block` allocates into the arena: an `ArenaAlloc` object, or a
@@ -19,27 +19,11 @@ use crate::{HirBlock, HirExpr, HirExprKind};
 /// shared holder the router keeps on its own tier, one more — an unneeded
 /// rewind, which restores a cursor that never moved.
 pub fn block_contains_arena_alloc(block: &HirBlock) -> bool {
-    #[derive(Default)]
-    struct Detector {
-        found: bool,
-    }
-    impl HirVisit for Detector {
-        fn visit_expr(&mut self, expr: &HirExpr) {
-            if self.found {
-                return;
-            }
-            let bumps = matches!(expr.kind, HirExprKind::ArenaAlloc(_))
-                || matches!(&expr.kind, HirExprKind::NewArray(buffer) if buffer.lives_in_arena());
-            if bumps {
-                self.found = true;
-                return;
-            }
-            walk_hir_expr(self, expr);
-        }
-    }
-    let mut d = Detector::default();
-    walk_hir_block(&mut d, block);
-    d.found
+    block.any_expr(|expr| {
+        let bumps = matches!(expr.kind, HirExprKind::ArenaAlloc(_))
+            || matches!(&expr.kind, HirExprKind::NewArray(buffer) if buffer.lives_in_arena());
+        Probe::found_when(bumps)
+    })
 }
 
 /// Whether `block` allocates into the arena an object whose teardown the
@@ -50,45 +34,18 @@ pub fn block_contains_arena_alloc(block: &HirBlock) -> bool {
 /// [`crate::HirFunction::uses_arena_finalizers`] carries the argument for
 /// keeping the two apart.
 pub fn block_registers_arena_finalizer(block: &HirBlock) -> bool {
-    #[derive(Default)]
-    struct Detector {
-        found: bool,
-    }
-    impl HirVisit for Detector {
-        fn visit_expr(&mut self, expr: &HirExpr) {
-            if self.found {
-                return;
-            }
-            if matches!(&expr.kind, HirExprKind::ArenaAlloc(a) if a.finalizer.is_some()) {
-                self.found = true;
-                return;
-            }
-            walk_hir_expr(self, expr);
-        }
-    }
-    let mut d = Detector::default();
-    walk_hir_block(&mut d, block);
-    d.found
+    block.any_expr(|expr| {
+        let has_finalizer =
+            matches!(&expr.kind, HirExprKind::ArenaAlloc(a) if a.finalizer.is_some());
+        Probe::found_when(has_finalizer)
+    })
 }
 
 impl HirExpr {
     /// `true` when evaluating `self` runs a call anywhere inside it. A lambda
     /// body is not entered: creating a closure calls nothing.
     pub fn contains_call(&self) -> bool {
-        struct Scan {
-            found: bool,
-        }
-        impl HirVisit for Scan {
-            fn visit_expr(&mut self, expr: &HirExpr) {
-                if matches!(expr.kind, HirExprKind::Call(_)) {
-                    self.found = true;
-                }
-                walk_hir_expr(self, expr);
-            }
-        }
-        let mut scan = Scan { found: false };
-        scan.visit_expr(self);
-        scan.found
+        self.any_expr(|expr| Probe::found_when(matches!(expr.kind, HirExprKind::Call(_))))
     }
 }
 

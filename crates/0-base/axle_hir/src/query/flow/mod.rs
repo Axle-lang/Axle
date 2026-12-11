@@ -6,5 +6,6 @@ pub mod call_result;
 pub mod control_flow;
 pub mod probes;
 pub mod return_sites;
+pub mod search;
 pub mod statement_count;
 pub mod trip_count;

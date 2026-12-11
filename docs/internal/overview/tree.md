@@ -716,18 +716,19 @@ src/
         trait_edges.rs                       125
         trait_queries.rs                     113
         trait_slot.rs                        112
-  query/                                    3314  (36 files)
-    mod.rs                                    29
+  query/                                    3385  (37 files)
+    mod.rs                                    32
     classes/                                 264  (3 files)
       exception_coverage.rs                  116
       mod.rs                                   5
       type_relations.rs                      143
-    flow/                                    941  (9 files)
+    flow/                                   1009  (10 files)
       call_result.rs                          60
       control_flow.rs                        304
-      mod.rs                                  10
-      probes.rs                               94
+      mod.rs                                  11
+      probes.rs                               51
       return_sites.rs                        154
+      search.rs                              110
       statement_count.rs                      31
       trip_count.rs                           55
       control_flow/                          233  (2 files)

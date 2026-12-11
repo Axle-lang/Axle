@@ -21,10 +21,10 @@
 //! or the update, or its address taken anywhere in the function, and the loop is
 //! not counted.
 
-use axle_hir::visitor::{walk_hir_expr, walk_hir_lvalue, walk_hir_stmt, HirVisit};
+use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
-    HirBlock, HirExpr, HirExprKind, HirForLoopStmt, HirForOfStmt, HirForPattern, HirLValue,
-    HirStmt, HirStmtKind, HirWhileStmt,
+    HirBlock, HirExpr, HirExprKind, HirForLoopStmt, HirForOfStmt, HirForPattern, HirStmt,
+    HirStmtKind, HirWhileStmt, RootBinding, WriteReach,
 };
 use axle_hir_core::{ArithOp, CmpOp, CompoundOp, HirType, IncDecOp, LocalId};
 
@@ -361,6 +361,8 @@ pub fn writes_in_block(local: LocalId, block: &HirBlock, header: &[&HirExpr]) ->
             .map_or(0, |tail| writes_in_expr(local, tail))
 }
 
+/// Counts what rebinds `local`: its declaration, its `for … of` binding, and
+/// every write [`HirExprKind::write`] attributes to the bare name.
 struct WriteCount {
     local: LocalId,
     count: u32,
@@ -379,18 +381,13 @@ impl HirVisit for WriteCount {
     }
 
     fn visit_expr(&mut self, expr: &HirExpr) {
-        if let HirExprKind::AddrOf(inner) = &expr.kind {
-            if matches!(inner.kind, HirExprKind::Local(id) if id == self.local) {
-                self.count += 1;
-            }
-        }
-        walk_hir_expr(self, expr);
-    }
-
-    fn visit_lvalue(&mut self, lvalue: &HirLValue) {
-        if lvalue.as_local() == Some(self.local) {
+        let rebound = expr
+            .kind
+            .write()
+            .and_then(|write| write.binding(WriteReach::Rebinding));
+        if rebound == Some(RootBinding::Local(self.local)) {
             self.count += 1;
         }
-        walk_hir_lvalue(self, lvalue);
+        walk_hir_expr(self, expr);
     }
 }

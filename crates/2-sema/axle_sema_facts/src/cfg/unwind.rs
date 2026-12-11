@@ -18,8 +18,9 @@
 //! where each node kind keeps its list, and the predicate and the accessors
 //! all read them.
 
-use axle_hir::visitor::{walk_hir_expr, HirVisit};
-use axle_hir::{CallEffect, HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt, UnwindEdge};
+use axle_hir::{
+    CallEffect, HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt, Probe, UnwindEdge,
+};
 use axle_hir_core::CleanupSetId;
 
 use crate::ownership::retention::OwnershipFacts;
@@ -102,24 +103,7 @@ pub fn callee_may_raise(callee: &HirFunction) -> bool {
 /// condition that is false still reports `true` — the safe direction, where a
 /// caller that names its resource early pays a store and never a leak.
 pub fn subtree_unwinds(expr: &HirExpr) -> bool {
-    struct RaisingSite {
-        found: bool,
-    }
-    impl HirVisit for RaisingSite {
-        fn visit_expr(&mut self, expr: &HirExpr) {
-            if self.found {
-                return;
-            }
-            if carries_unwind_edge(expr) {
-                self.found = true;
-                return;
-            }
-            walk_hir_expr(self, expr);
-        }
-    }
-    let mut walk = RaisingSite { found: false };
-    walk.visit_expr(expr);
-    walk.found
+    expr.any_expr(|node| Probe::found_when(carries_unwind_edge(node)))
 }
 
 /// Stamp `stmts` as the cleanups `expr`'s unwind edge replays, for every node

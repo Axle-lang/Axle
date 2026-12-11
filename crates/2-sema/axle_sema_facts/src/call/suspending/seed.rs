@@ -8,8 +8,7 @@
 //! through a `spawn`, whose arguments are evaluated on this frame, and stops at
 //! an `async { }` block, a body with a frame of its own.
 
-use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
-use axle_hir::{HirBlock, HirExpr, HirFunction, HirStmt};
+use axle_hir::{HirBlock, HirFunction, Probe};
 use axle_hir_core::{SuspensionKind, Wait};
 
 /// Whether `f`'s own frame parks without calling anything that does: it says
@@ -24,48 +23,27 @@ pub(crate) fn frame_parks(f: &HirFunction) -> bool {
 /// Whether `body` leaves its own frame, on its own or in an argument it
 /// evaluates.
 pub(crate) fn body_leaves_frame(body: &HirBlock) -> bool {
-    let mut scan = FrameScan { found: false };
-    walk_hir_block(&mut scan, body);
-    scan.found
-}
-
-struct FrameScan {
-    found: bool,
-}
-
-impl HirVisit for FrameScan {
-    fn visit_stmt(&mut self, stmt: &HirStmt) {
-        if self.found {
-            return;
-        }
-        match stmt.suspension_point() {
-            SuspensionKind::LeavesFrame => self.found = true,
+    body.any_node(
+        |stmt| match stmt.suspension_point() {
+            SuspensionKind::LeavesFrame => Probe::Found,
             // Expression-only verdicts; named so a `_` swallows no new form.
-            SuspensionKind::OwnsItsOwnFrame | SuspensionKind::IsAnotherBody => {}
-            SuspensionKind::DoesNotSuspend => walk_hir_stmt(self, stmt),
-        }
-    }
-
-    fn visit_expr(&mut self, expr: &HirExpr) {
-        if self.found {
-            return;
-        }
-        match expr.suspension_point() {
-            SuspensionKind::LeavesFrame => self.found = true,
+            SuspensionKind::OwnsItsOwnFrame | SuspensionKind::IsAnotherBody => Probe::Skip,
+            SuspensionKind::DoesNotSuspend => Probe::Descend,
+        },
+        |expr| match expr.suspension_point() {
+            SuspensionKind::LeavesFrame => Probe::Found,
             // Its `await` suspends its own frame, not this one.
-            SuspensionKind::IsAnotherBody => {}
-            SuspensionKind::OwnsItsOwnFrame | SuspensionKind::DoesNotSuspend => {
-                walk_hir_expr(self, expr)
-            }
-        }
-    }
+            SuspensionKind::IsAnotherBody => Probe::Skip,
+            SuspensionKind::OwnsItsOwnFrame | SuspensionKind::DoesNotSuspend => Probe::Descend,
+        },
+    )
 }
 
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
-        HirAwait, HirCallExpr, HirCallTarget, HirExprKind, HirSpawn, HirStmt, HirStmtKind,
+        HirAwait, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirSpawn, HirStmt, HirStmtKind,
         UnwindEdge,
     };
     use axle_hir_core::{FunctionId, HirNodeId, HirType, LocalId};

@@ -104,7 +104,7 @@ pub use query::probes::{block_contains_arena_alloc, block_registers_arena_finali
 pub use query::trip_count::const_trip_count;
 pub use query::{
     record_binding_write, value_escapes_block, BindingReads, BindingWrites, FieldSlotWrites,
-    MemoryEffects, ParamCopy,
+    MemoryEffects, ParamCopy, Probe,
 };
 pub use stmt::{
     FillByte, HirArrayCopyStmt, HirArrayFillStmt, HirArrayMoveStmt, HirBlock, HirBoundsPrecheck,
