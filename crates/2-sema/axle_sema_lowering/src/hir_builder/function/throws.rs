@@ -6,7 +6,7 @@
 
 use axle_ast::types::AxleType;
 use axle_diagnostics::Span;
-use axle_hir_core::HirType;
+use axle_hir_core::ty::HirType;
 
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::types::resolve_type;

@@ -25,7 +25,7 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_hir::HirProgram;
-use axle_hir_core::{FunctionId, TypeId};
+use axle_hir_core::ids::{FunctionId, TypeId};
 
 use crate::hir_analyses::relational::domain::ty_facts::{class_of, int_bits};
 use crate::hir_analyses::relational::fault::fault_lower::length_return;

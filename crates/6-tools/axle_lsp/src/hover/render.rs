@@ -9,7 +9,10 @@
 //! spelled once).
 
 use axle_hir::{pretty, HirFunction, HirProgram};
-use axle_hir_core::{naming, HirFunctionKind, HirType, TypeId};
+use axle_hir_core::ids::TypeId;
+use axle_hir_core::naming;
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::HirFunctionKind;
 
 /// Render a resolved [`HirType`] to its Axle surface spelling.
 pub fn render_type(hir: &HirProgram, ty: &HirType) -> String {

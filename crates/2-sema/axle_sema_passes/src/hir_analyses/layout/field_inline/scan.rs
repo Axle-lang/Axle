@@ -16,7 +16,8 @@ use axle_hir::visitor::{walk_hir_expr, walk_hir_lvalue, HirVisit};
 use axle_hir::{
     visitor, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirLValue, HirProgram, HirTypeDef,
 };
-use axle_hir_core::{FieldSlot, FunctionId, HirFunctionKind, TypeId};
+use axle_hir_core::ids::{FunctionId, TypeId};
+use axle_hir_core::verdict::{FieldSlot, HirFunctionKind};
 
 /// What the walk concluded: the fields given a fresh child, and the fields
 /// handed to somebody. Returned together because the decision needs both and

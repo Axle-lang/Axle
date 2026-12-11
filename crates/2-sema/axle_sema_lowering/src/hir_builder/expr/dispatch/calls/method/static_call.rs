@@ -8,8 +8,10 @@
 //! the static-receiver detection and desugar.
 
 use axle_hir::{HirCallTarget, HirExpr, HirTypeDef};
+use axle_hir_core::ids::TypeId;
 use axle_hir_core::naming::{ASYNC_RECEIVER_NAME, SHARED_TYPE_NAME, WEAK_TYPE_NAME};
-use axle_hir_core::{builtins, HirType, TypeId};
+use axle_hir_core::tables::builtins;
+use axle_hir_core::ty::HirType;
 
 use super::named_args;
 use crate::error::SemanticError;

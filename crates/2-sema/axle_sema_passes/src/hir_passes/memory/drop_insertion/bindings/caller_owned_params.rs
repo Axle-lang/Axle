@@ -33,7 +33,9 @@
 //! declaring block; every other store is untouched.
 
 use axle_common::{Mutability, OwnershipKind};
-use axle_hir_core::{naming, LeakReason, LocalId};
+use axle_hir_core::ids::LocalId;
+use axle_hir_core::naming;
+use axle_hir_core::verdict::LeakReason;
 
 use axle_hir::{
     HirExpr, HirExprKind, HirFunction, HirLValue, HirParameter, HirStmt, HirStmtKind,

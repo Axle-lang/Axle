@@ -10,10 +10,10 @@
 
 use axle_ast::{AxleType, ExternAbi};
 use axle_diagnostics::Span;
+use axle_hir_core::naming;
 use axle_hir_core::naming::{FUTURE_TYPE_NAME, RANGE_TYPE_NAME, SHARED_TYPE_NAME, WEAK_TYPE_NAME};
-use axle_hir_core::{
-    naming, ArraySize, FnAbi, FunctionSig, HirType, TupleShape, VectorElem, VectorShape,
-};
+use axle_hir_core::ty::{ArraySize, FnAbi, FunctionSig, HirType, TupleShape};
+use axle_hir_core::vector::{VectorElem, VectorShape};
 
 use super::bounded_window::WrittenWindow;
 use super::{names::builtin_generic_wrapper, names::parse_simd_vec_name, tables, type_param_index};

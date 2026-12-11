@@ -3,9 +3,10 @@
 
 use axle_common::Mutability;
 use axle_diagnostics::Span;
-use axle_hir_core::{
-    HirFunctionKind, HirNodeId, HirType, LocalId, LocalRole, ParamId, TypeId, Visibility,
-};
+use axle_hir_core::ids::{HirNodeId, LocalId, ParamId, TypeId};
+use axle_hir_core::naming::Visibility;
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::{HirFunctionKind, LocalRole};
 
 use axle_hir::{
     HirBlock, HirEnumVariant, HirExpr, HirExprKind, HirField, HirFieldExpr, HirFunction, HirLocal,

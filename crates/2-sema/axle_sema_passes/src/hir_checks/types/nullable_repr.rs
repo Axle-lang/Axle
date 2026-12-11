@@ -1,7 +1,7 @@
 //! `T | null` over a value type or an inline aggregate — `E0001` when `T` owns a resource.
 //!
 //! A `T | null` is the null pointer when `T` is pointer-shaped
-//! (`axle_hir_core::nullable::is_tagged`: a class, exception, `string` or heap
+//! (`axle_hir_core::ty::nullable::is_tagged`: a class, exception, `string` or heap
 //! wrapper).
 //!
 //! Anything else, the value primitives and the value types, has no bit
@@ -25,7 +25,7 @@ use std::iter;
 
 use axle_diagnostics::Span;
 use axle_hir::{pretty, HirProgram, HirTypeDef};
-use axle_hir_core::{ArraySize, HirType};
+use axle_hir_core::ty::{ArraySize, HirType};
 
 use crate::error::SemanticError;
 use crate::hir_checks::harness;

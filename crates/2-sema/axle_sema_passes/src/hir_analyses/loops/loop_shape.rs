@@ -111,7 +111,8 @@ mod tests {
         HirDoWhileStmt, HirElse, HirExpr, HirExprKind, HirForLoopStmt, HirForOfStmt, HirForPattern,
         HirIfStmt, HirWhileStmt,
     };
-    use axle_hir_core::{HirNodeId, HirType, LocalId};
+    use axle_hir_core::ids::{HirNodeId, LocalId};
+    use axle_hir_core::ty::HirType;
 
     use super::*;
 

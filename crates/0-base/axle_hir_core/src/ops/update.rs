@@ -1,7 +1,7 @@
 //! The operators that update a place: the compound assignments and the
 //! increments.
 
-use crate::{ArithOp, BitOp};
+use crate::ops::{ArithOp, BitOp};
 
 /// Operator family carried by [`HirCompoundExpr`] — either an
 /// arithmetic op (`+=`, `-=`, `*=`, `/=`, `%=`) or a bitwise op

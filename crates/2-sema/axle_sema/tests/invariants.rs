@@ -10,7 +10,9 @@ use std::mem;
 
 use axle_common::abi::fn_name;
 use axle_hir::{visitor, HirStmtKind, HirTypeDef};
-use axle_hir_core::{builtins, ArraySize, Finalization, HirType};
+use axle_hir_core::tables::builtins;
+use axle_hir_core::ty::{ArraySize, HirType};
+use axle_hir_core::verdict::Finalization;
 use axle_hir_exports::StdlibMetadata;
 
 use axle_lexer::tokenize;
@@ -421,7 +423,7 @@ fn spawn_launch_carries_unwind_cleanup_stamp() {
         .expect("must analyze cleanly");
 
     use axle_hir::{HirExpr, HirExprKind, HirVisit};
-    use axle_hir_core::HirNodeId;
+    use axle_hir_core::ids::HirNodeId;
     struct SpawnSites {
         sites: Vec<(HirNodeId, usize)>,
     }
@@ -554,7 +556,8 @@ fn nullable_shared_alias_emits_balancing_inc() {
 /// program built only from those cannot show the clone at all.
 #[test]
 fn container_acquires_a_string_element_by_clone_and_moves_only_an_owned_class() {
-    use axle_hir_core::{ContainerMove, HirType};
+    use axle_hir_core::ty::HirType;
+    use axle_hir_core::verdict::ContainerMove;
     let src = r#"
         use std::collections::{ArrayList, HashMap};
 
@@ -751,13 +754,19 @@ fn analyze_hir(src: &str) -> axle_hir::HirProgram {
 /// program — the two facts the spread/concat invariants lock.
 fn collect_array_concats(
     hir: &axle_hir::HirProgram,
-) -> Vec<(axle_hir_core::HirType, Option<axle_hir_core::TypeId>)> {
+) -> Vec<(
+    axle_hir_core::ty::HirType,
+    Option<axle_hir_core::ids::TypeId>,
+)> {
     use axle_hir::visitor::{walk_hir_expr, HirVisit};
     use axle_hir::{HirExpr, HirExprKind};
 
     #[derive(Default)]
     struct Collect {
-        found: Vec<(axle_hir_core::HirType, Option<axle_hir_core::TypeId>)>,
+        found: Vec<(
+            axle_hir_core::ty::HirType,
+            Option<axle_hir_core::ids::TypeId>,
+        )>,
     }
     impl HirVisit for Collect {
         fn visit_expr(&mut self, expr: &HirExpr) {
@@ -1376,7 +1385,7 @@ fn a_refused_declaration_leaves_the_library_class_intact() {
 fn a_conditionally_stored_handle_is_cleared_by_the_store() {
     use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
     use axle_hir::{HirExpr, HirExprKind, HirStmt, HirStmtKind};
-    use axle_hir_core::LocalId;
+    use axle_hir_core::ids::LocalId;
 
     /// The locals a `CancelFutureHandle` statement names in `f`'s body.
     fn cancelled(f: &axle_hir::HirFunction) -> Vec<LocalId> {
@@ -1598,7 +1607,7 @@ fn a_call_site_never_releases_a_local_on_its_own_list_and_its_withheld_list() {
 
     use axle_hir::visitor::{walk_hir_expr, HirVisit};
     use axle_hir::{HirExpr, HirExprKind, HirStmt};
-    use axle_hir_core::LocalId;
+    use axle_hir_core::ids::LocalId;
 
     #[derive(Default)]
     struct LocalReads {

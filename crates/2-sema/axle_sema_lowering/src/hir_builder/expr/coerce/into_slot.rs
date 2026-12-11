@@ -30,7 +30,7 @@ use axle_ast::expression::ExpressionKind as AstExprKind;
 use axle_ast::Expression as AstExpression;
 use axle_hir::build::NodeBuilder;
 use axle_hir::HirExpr;
-use axle_hir_core::{ArraySize, HirType};
+use axle_hir_core::ty::{ArraySize, HirType};
 
 use crate::assignability::AssignContext;
 use crate::error::SemanticError;

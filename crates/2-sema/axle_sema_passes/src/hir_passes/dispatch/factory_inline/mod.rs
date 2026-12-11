@@ -64,7 +64,7 @@ use std::collections::HashMap;
 
 use axle_hir::visitor::HirVisitMut;
 use axle_hir::HirProgram;
-use axle_hir_core::{FunctionId, MethodId, TypeId};
+use axle_hir_core::ids::{FunctionId, MethodId, TypeId};
 
 use crate::hir_passes::LocalMinter;
 

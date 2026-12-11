@@ -19,7 +19,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// [`Self::build_local_index`] builds.
     pub(crate) fn current_local(
         &self,
-        id: axle_hir_core::LocalId,
+        id: axle_hir_core::ids::LocalId,
     ) -> Option<&'hir axle_hir::HirLocal> {
         let f = self.current_fn()?;
         let pos = *self.state.bindings.local_index.get(id.0 as usize)?;
@@ -34,7 +34,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// short.
     pub(crate) fn current_param(
         &self,
-        id: axle_hir_core::ParamId,
+        id: axle_hir_core::ids::ParamId,
     ) -> Option<&'hir axle_hir::HirParameter> {
         self.current_fn()?.params.iter().find(|p| p.id == id)
     }
@@ -93,7 +93,7 @@ fn fill_positions(
 #[cfg(test)]
 mod tests {
     use axle_hir::HirLocal;
-    use axle_hir_core::LocalId;
+    use axle_hir_core::ids::LocalId;
 
     use super::{fill_positions, LOCAL_INDEX_NONE};
 

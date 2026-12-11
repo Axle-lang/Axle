@@ -13,7 +13,7 @@ use std::collections::HashSet;
 
 use axle_diagnostics::SourceId;
 use axle_hir::{HirFunction, HirLocal};
-use axle_hir_core::LocalId;
+use axle_hir_core::ids::LocalId;
 
 use axle_sema_facts::scope::ScopePoint;
 

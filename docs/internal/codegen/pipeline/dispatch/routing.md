@@ -164,7 +164,7 @@ After the arm, a call stamped `never_returns` seals the block with `unreachable`
 `calls::lower_call` routes `HirCallTarget::Builtin(id)` to
 `builtins::lower_builtin_call`, which builds a generic
 `axle_codegen_kernel::dispatch::BuiltinDispatcher` (the L0 router) and registers
-one entry per builtin from the `axle_hir_core::builtins::BUILTINS` SSOT table —
+one entry per builtin from the `axle_hir_core::tables::builtins::BUILTINS` SSOT table —
 each entry pairing the table's `Arity` with a per-area lowering fn, resolved
 by name so a `BUILTINS` reorder never silently misroutes.
 
@@ -299,7 +299,7 @@ an operation on shared memory must not join.
 
 `x.sqrt()`, `n.abs()`, `s.toI32()` and the rest of the primitive-receiver
 surface resolve **entirely in sema**. The
-`axle_hir_core::primitive_methods` tables name a top-level stdlib free function and
+`axle_hir_core::tables::primitive_methods` tables name a top-level stdlib free function and
 a return type; sema mints a plain `HirCallTarget::Function(fid)` with the
 receiver as argument 0.
 

@@ -12,7 +12,7 @@
 //! class is an exception that reaches no handler — and it stays rare, because a
 //! program with more than 64 exception classes in flight is not the common one.
 
-use crate::TypeId;
+use crate::ids::TypeId;
 
 /// The exception classes that can escape a body, indexed on
 /// `HirProgram::errors`.

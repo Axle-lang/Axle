@@ -3,7 +3,7 @@
 
 use axle_common::abi::EXCEPTION_CLASS_ID_KIND;
 use axle_hir::{HirBlock, HirCatchClause};
-use axle_hir_core::TypeId;
+use axle_hir_core::ids::TypeId;
 
 use axle_codegen_llvm_kernel::compare::IntCmp;
 use axle_codegen_llvm_kernel::ir::{Block, Cond, Function, Int};

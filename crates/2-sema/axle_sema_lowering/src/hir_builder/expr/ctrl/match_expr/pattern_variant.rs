@@ -21,7 +21,8 @@
 use axle_ast::Mutability;
 use axle_diagnostics::Span;
 use axle_hir::{HirEnumVariant, HirPattern, HirTypeDef};
-use axle_hir_core::{HirType, LocalId, TypeId};
+use axle_hir_core::ids::{LocalId, TypeId};
+use axle_hir_core::ty::HirType;
 
 use super::pattern_lower::declare_pattern_local;
 use crate::error::msg::pattern as pat_msg;

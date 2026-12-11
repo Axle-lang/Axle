@@ -13,7 +13,8 @@
 
 use axle_hir::visitor::HirVisit;
 use axle_hir::{HirExpr, HirExprKind, HirLValue};
-use axle_hir_core::{BoundsCheckPolicy, HirLenSource, PassId, Reason, Stamped};
+use axle_hir_core::stamp::{PassId, Reason, Stamped};
+use axle_hir_core::verdict::{BoundsCheckPolicy, HirLenSource};
 use axle_interval::{Interval, NEG_INF};
 
 use super::shape::{CallEffectScan, Mode};

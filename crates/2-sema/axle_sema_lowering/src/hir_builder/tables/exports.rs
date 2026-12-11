@@ -12,7 +12,8 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use axle_ast::declaration::TraitDecl;
-use axle_hir_core::{CrateId, FunctionId, GlobalId, HirType, TypeId};
+use axle_hir_core::ids::{CrateId, FunctionId, GlobalId, TypeId};
+use axle_hir_core::ty::HirType;
 
 /// A trait declaration kept whole, so a crate that depends on the declaring one
 /// can graft the trait's default method bodies onto its own implementers.

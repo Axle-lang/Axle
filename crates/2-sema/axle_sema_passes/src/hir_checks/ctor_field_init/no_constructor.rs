@@ -2,7 +2,7 @@
 //! no constructor at all, so nothing was ever walked.
 
 use axle_hir::{HirProgram, HirTypeDef, TypeIndices};
-use axle_hir_core::ClassOrigin;
+use axle_hir_core::verdict::ClassOrigin;
 
 use super::fields::required_fields;
 use crate::error::SemanticError;

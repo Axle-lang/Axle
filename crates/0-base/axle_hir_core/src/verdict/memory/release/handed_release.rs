@@ -2,7 +2,8 @@
 //! reference to a co-owned value is counted, and the release a transferred
 //! argument is owed once the target returns.
 
-use crate::{ArrayElementCleanup, FunctionId, TypeId};
+use crate::ids::{FunctionId, TypeId};
+use crate::verdict::ArrayElementCleanup;
 
 /// Where the task's reference to a co-owned `Shared<T>` argument comes from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]

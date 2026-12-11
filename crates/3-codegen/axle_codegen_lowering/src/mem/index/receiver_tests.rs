@@ -7,10 +7,13 @@ use axle_hir::{
     HirExprKind, HirField, HirFieldExpr, HirFunction, HirLValue, HirLocal, HirNewArray,
     HirParameter, HirProgram, HirRangeBinary, HirStmt, HirStmtKind, HirTypeDef, HirVariableDecl,
 };
-use axle_hir_core::{
-    AccessBytes, ArithOp, ArrayCountCheck, ArrayCountProof, ArraySize, HirAllocStrategy,
-    HirLenSource, HirNodeId, HirType, LocalId, ParamId, RangeSignedness, ScalarSignedness,
-    SlotClass, Visibility,
+use axle_hir_core::ids::{HirNodeId, LocalId, ParamId};
+use axle_hir_core::naming::Visibility;
+use axle_hir_core::ops::ArithOp;
+use axle_hir_core::ty::{ArraySize, HirType, ScalarSignedness};
+use axle_hir_core::verdict::{
+    AccessBytes, ArrayCountCheck, ArrayCountProof, HirAllocStrategy, HirLenSource, RangeSignedness,
+    SlotClass,
 };
 
 use axle_codegen_llvm_kernel::ir::Context;
@@ -171,7 +174,7 @@ fn returning_i64(params: Vec<HirParameter>, value: HirExpr) -> HirProgram {
 }
 
 /// `receiver.<STORED_FIELD> = STORED_VALUE;` as an expression.
-fn store_into_field(receiver: HirExpr, origin: axle_hir_core::TypeId) -> HirExpr {
+fn store_into_field(receiver: HirExpr, origin: axle_hir_core::ids::TypeId) -> HirExpr {
     expr(
         HirType::I32,
         HirExprKind::Assign(HirAssignExpr {

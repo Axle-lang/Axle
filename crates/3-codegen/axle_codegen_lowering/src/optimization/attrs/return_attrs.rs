@@ -29,7 +29,7 @@
 //! the kernel's layout oracle, never a re-derived `size_of`.
 
 use axle_hir::HirFunction;
-use axle_hir_core::HirType;
+use axle_hir_core::ty::HirType;
 
 use axle_codegen_llvm_kernel::annotate::{AttrKind, ProvenAlignment, ReturnAttrPlan};
 
@@ -81,7 +81,9 @@ pub(crate) fn plan(
 mod tests {
     use axle_common::IntBits;
     use axle_hir::HirProgram;
-    use axle_hir_core::{ReturnPointerClaim, Stamped, TypeId};
+    use axle_hir_core::ids::TypeId;
+    use axle_hir_core::stamp::Stamped;
+    use axle_hir_core::verdict::ReturnPointerClaim;
     use axle_hir_exports::StdlibMetadata;
 
     use axle_codegen_llvm_kernel::ir::Context;

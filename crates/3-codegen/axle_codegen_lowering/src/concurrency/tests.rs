@@ -14,10 +14,9 @@ use axle_hir::{
     HirAllocation, HirBlock, HirExpr, HirExprKind, HirFunction, HirJoinCreate, HirParameter,
     HirProgram, HirSpawn, HirStmt, HirStmtKind, HirTypeDef, UnwindEdge,
 };
-use axle_hir_core::{
-    AbandonedBlockRelease, ArenaId, ArraySize, ErrorMask, HirAllocStrategy, HirNodeId, HirType,
-    ParamId,
-};
+use axle_hir_core::ids::{ArenaId, HirNodeId, ParamId};
+use axle_hir_core::ty::{ArraySize, HirType};
+use axle_hir_core::verdict::{AbandonedBlockRelease, ErrorMask, HirAllocStrategy};
 use axle_hir_exports::StdlibMetadata;
 
 use axle_codegen_llvm_kernel::calls::FnParams;

@@ -413,11 +413,11 @@ mod tests {
         HirFieldExpr, HirIfStmt, HirIncDecExpr, HirIndexExpr, HirLoopMeta, HirVariableDecl,
         HirWhileStmt,
     };
-    use axle_hir_core::{
-        AccessBytes, ArithOp, ArraySize, BoundsCheckPolicy, CmpOp, CompoundOp, FunctionId,
-        HirLenSource, HirNodeId, HirType, IncDecOp, IndexSignedness, LocalId, ScalarSignedness,
-        Stamped, TypeId,
-    };
+    use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, TypeId};
+    use axle_hir_core::ops::{ArithOp, CmpOp, CompoundOp, IncDecOp};
+    use axle_hir_core::stamp::Stamped;
+    use axle_hir_core::ty::{ArraySize, HirType, ScalarSignedness};
+    use axle_hir_core::verdict::{AccessBytes, BoundsCheckPolicy, HirLenSource, IndexSignedness};
 
     use super::*;
 

@@ -23,7 +23,7 @@
 //! every caller agrees on.
 
 use axle_hir::{HirFunction, HirProgram};
-use axle_hir_core::{CallConvention, FunctionAddress, HirFunctionKind};
+use axle_hir_core::verdict::{CallConvention, FunctionAddress, HirFunctionKind};
 
 /// Stamp every function's [`CallConvention`].
 pub(crate) fn run(program: &mut HirProgram) {
@@ -71,7 +71,7 @@ impl ConventionCandidate<'_> {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir_core::{FunctionId, ParamId, TypeId};
+    use axle_hir_core::ids::{FunctionId, ParamId, TypeId};
 
     use super::*;
 

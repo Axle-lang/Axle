@@ -23,7 +23,9 @@ use axle_hir::{
     HirBlock, HirCmpBinary, HirConditional, HirExpr, HirExprKind, HirStmt, HirStmtKind,
     HirVariableDecl,
 };
-use axle_hir_core::{CmpOp, HirType, LocalId, ScalarSignedness};
+use axle_hir_core::ids::LocalId;
+use axle_hir_core::ops::CmpOp;
+use axle_hir_core::ty::{HirType, ScalarSignedness};
 
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::leaves::literals;

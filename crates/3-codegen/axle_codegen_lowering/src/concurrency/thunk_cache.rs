@@ -11,7 +11,9 @@
 //! comparable, and a module has few distinct launch shapes.
 
 use axle_hir::ArgHandover;
-use axle_hir_core::{AsyncDropKind, FunctionId, HandedRelease, HirType, TypeId};
+use axle_hir_core::ids::{FunctionId, TypeId};
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::{AsyncDropKind, HandedRelease};
 
 use axle_codegen_llvm_kernel::ir::Function;
 use axle_codegen_llvm_kernel::types::Repr;

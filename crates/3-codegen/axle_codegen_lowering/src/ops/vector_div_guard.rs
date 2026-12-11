@@ -7,7 +7,7 @@
 //! scalar counterpart would have trapped on. Float lanes follow IEEE-754 and
 //! take no guard.
 
-use axle_hir_core::{HirType, ScalarSignedness};
+use axle_hir_core::ty::{HirType, ScalarSignedness};
 
 use axle_codegen_llvm_kernel::calls::CallArgs;
 use axle_codegen_llvm_kernel::compare::IntCmp;

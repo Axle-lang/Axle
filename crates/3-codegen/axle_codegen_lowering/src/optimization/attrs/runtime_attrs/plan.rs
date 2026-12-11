@@ -17,7 +17,7 @@
 //! by the runtime-call door instead of by LLVM.
 
 use axle_common::abi::runtime_fn::never_returns;
-use axle_hir_core::MemoryEffect;
+use axle_hir_core::verdict::MemoryEffect;
 
 use axle_codegen_llvm_kernel::annotate::{self, AttrKind, FnAttrPlan, ReturnAttrPlan};
 use axle_codegen_llvm_kernel::ir::Function;

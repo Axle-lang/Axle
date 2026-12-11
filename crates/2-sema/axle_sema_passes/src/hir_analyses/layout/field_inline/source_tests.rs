@@ -12,7 +12,7 @@
 //! and is not, sitting next to the one that is.
 
 use axle_hir::{HirProgram, HirTypeDef};
-use axle_hir_core::TypeId;
+use axle_hir_core::ids::TypeId;
 
 use crate::hir_analyses::field_inline;
 use crate::tests::analyze_code;

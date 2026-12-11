@@ -29,7 +29,8 @@ use axle_hir::visitor::{walk_hir_expr, HirVisit};
 use axle_hir::{
     HirAccessor, HirBlock, HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt, HirStmtKind,
 };
-use axle_hir_core::{CmpOp, FunctionId, LogicOp, ParamId, TypeId};
+use axle_hir_core::ids::{FunctionId, ParamId, TypeId};
+use axle_hir_core::ops::{CmpOp, LogicOp};
 
 use crate::hir_analyses::relational::domain::decompose::self_field;
 use crate::hir_analyses::relational::domain::ty_facts::int_bits;
@@ -272,7 +273,8 @@ fn param_pos(e: &HirExpr) -> Option<usize> {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{HirBlock, HirFieldExpr, HirIfStmt, HirStmt};
-    use axle_hir_core::{HirNodeId, HirType, LocalId, ParamId};
+    use axle_hir_core::ids::{HirNodeId, LocalId, ParamId};
+    use axle_hir_core::ty::HirType;
 
     use super::*;
 

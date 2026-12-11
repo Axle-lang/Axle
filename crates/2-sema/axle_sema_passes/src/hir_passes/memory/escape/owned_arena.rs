@@ -22,7 +22,7 @@
 use std::collections::HashSet;
 
 use axle_hir::HirBlock;
-use axle_hir_core::LocalId;
+use axle_hir_core::ids::LocalId;
 
 use super::owned_graph::{ContainerTier, OwnedGraphInputs, OwnedGraphScan};
 
@@ -59,10 +59,10 @@ mod tests {
         HirAllocation, HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirField, HirFunction,
         HirLValue, HirParameter, HirProgram, HirStmt, HirStmtKind, HirTypeDef, HirVariableDecl,
     };
-    use axle_hir_core::{
-        AccessBytes, CtorDisposition, FunctionId, HirAllocStrategy, HirFunctionKind, HirNodeId,
-        HirType, LocalId, ParamId, TypeId, Visibility,
-    };
+    use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, ParamId, TypeId};
+    use axle_hir_core::naming::Visibility;
+    use axle_hir_core::ty::HirType;
+    use axle_hir_core::verdict::{AccessBytes, CtorDisposition, HirAllocStrategy, HirFunctionKind};
 
     use axle_sema_facts::ownership::retention::OwnershipFacts;
 

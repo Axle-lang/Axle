@@ -2,9 +2,11 @@
 
 use axle_diagnostics::Span;
 use axle_hir::{HirBlock, HirExpr, HirExprKind, HirField, HirFieldExpr, HirStmt, HirStmtKind};
-use axle_hir_core::{
-    ArrayElementCleanup, ArraySize, DtorOrigin, FieldSlot, Finalization, HirFunctionKind,
-    HirNodeId, Visibility,
+use axle_hir_core::ids::HirNodeId;
+use axle_hir_core::naming::Visibility;
+use axle_hir_core::ty::ArraySize;
+use axle_hir_core::verdict::{
+    ArrayElementCleanup, DtorOrigin, FieldSlot, Finalization, HirFunctionKind,
 };
 
 use super::*;

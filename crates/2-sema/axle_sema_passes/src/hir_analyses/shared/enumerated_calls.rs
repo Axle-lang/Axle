@@ -47,7 +47,7 @@ use std::collections::HashSet;
 
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
 use axle_hir::{HirExpr, HirExprKind, HirFunction, HirProgram, HirTypeDef};
-use axle_hir_core::{FunctionId, TypeId};
+use axle_hir_core::ids::{FunctionId, TypeId};
 
 /// The functions whose complete set of incoming edges a program walk can list.
 ///

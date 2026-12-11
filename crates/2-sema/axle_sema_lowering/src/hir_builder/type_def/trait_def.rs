@@ -12,7 +12,9 @@ use axle_ast::declaration::{HasGenericParams, TraitDecl, TraitMethod};
 use axle_ast::AxleType;
 use axle_diagnostics::Span;
 use axle_hir::{HirParameter, HirTraitMethod, HirTypeDef, TraitEdgeArgs};
-use axle_hir_core::{naming, HirType, TypeId};
+use axle_hir_core::ids::TypeId;
+use axle_hir_core::naming;
+use axle_hir_core::ty::HirType;
 
 use super::as_named;
 use crate::error::SemanticError;

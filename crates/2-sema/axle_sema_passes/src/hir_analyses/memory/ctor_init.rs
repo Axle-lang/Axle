@@ -39,7 +39,7 @@ use axle_hir::{
     HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirLValue, HirProgram, HirStmt, HirStmtKind,
     HirTypeDef,
 };
-use axle_hir_core::HirFunctionKind;
+use axle_hir_core::verdict::HirFunctionKind;
 
 /// Run the ctor-init analysis over every constructor in `program`.
 ///
@@ -103,7 +103,7 @@ fn field_count_and_has_base(def: &HirTypeDef) -> Option<(usize, bool)> {
 /// detail.
 fn body_writes_every_field(
     body: &HirBlock,
-    class: axle_hir_core::TypeId,
+    class: axle_hir_core::ids::TypeId,
     field_count: usize,
 ) -> bool {
     let mut written = vec![false; field_count];
@@ -180,7 +180,7 @@ impl HirVisit for EarlyExitProbe {
 /// initialising write. Anything else — a call, a nested block, an
 /// assignment through another receiver — leaves `written` untouched, so
 /// the caller's verdict stays `false` and the memset is kept.
-fn mark_self_field_write(expr: &HirExpr, class: axle_hir_core::TypeId, written: &mut [bool]) {
+fn mark_self_field_write(expr: &HirExpr, class: axle_hir_core::ids::TypeId, written: &mut [bool]) {
     let HirExprKind::Assign(HirAssignExpr { target, .. }) = &expr.kind else {
         return;
     };
@@ -211,10 +211,11 @@ mod tests {
         HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirField, HirFunction, HirIfStmt, HirLValue,
         HirParameter, HirStmt, HirStmtKind,
     };
-    use axle_hir_core::{
-        AccessBytes, ArithOp, CompoundOp, ErrorMask, HirFunctionKind, HirNodeId, HirType, LocalId,
-        ParamId, TypeId, Visibility,
-    };
+    use axle_hir_core::ids::{HirNodeId, LocalId, ParamId, TypeId};
+    use axle_hir_core::naming::Visibility;
+    use axle_hir_core::ops::{ArithOp, CompoundOp};
+    use axle_hir_core::ty::HirType;
+    use axle_hir_core::verdict::{AccessBytes, ErrorMask, HirFunctionKind};
 
     use super::*;
 

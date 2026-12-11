@@ -6,7 +6,8 @@
 
 use axle_diagnostics::Span;
 use axle_hir::{HirExpr, HirExprKind, HirRangeBinary};
-use axle_hir_core::{HirType, RangeSignedness};
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::RangeSignedness;
 
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
@@ -82,7 +83,7 @@ fn widen_literal_bound(lo: &mut HirExpr, hi: &mut HirExpr) {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir_core::{HirNodeId, LocalId};
+    use axle_hir_core::ids::{HirNodeId, LocalId};
 
     use super::*;
     use crate::hir_builder::expr::leaves::literals;

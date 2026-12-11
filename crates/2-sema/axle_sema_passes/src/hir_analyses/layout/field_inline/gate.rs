@@ -11,7 +11,9 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_hir::{HirProgram, HirTypeDef};
-use axle_hir_core::{FieldSlot, HirType, RttiLayout, TypeId};
+use axle_hir_core::ids::TypeId;
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::{FieldSlot, RttiLayout};
 
 use axle_sema_kernel::dataflow;
 
@@ -213,7 +215,7 @@ fn reaches(edges: &HashMap<u32, Vec<u32>>, from: TypeId, target: TypeId) -> bool
 mod tests {
     use std::collections::HashMap;
 
-    use axle_hir_core::TypeId;
+    use axle_hir_core::ids::TypeId;
 
     use super::{drop_cycles, FieldSlot};
 

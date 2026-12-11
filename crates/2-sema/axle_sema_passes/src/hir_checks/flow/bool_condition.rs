@@ -8,7 +8,8 @@
 use axle_hir::pretty::pretty_type;
 use axle_hir::visitor::{walk_hir_stmt, HirVisit};
 use axle_hir::{HirExpr, HirFunction, HirStmt, HirStmtKind, HirTypeDef};
-use axle_hir_core::{HirType, TypeId};
+use axle_hir_core::ids::TypeId;
+use axle_hir_core::ty::HirType;
 
 use crate::error::SemanticError;
 
@@ -130,7 +131,8 @@ mod tests {
         HirBlock, HirDoWhileStmt, HirElse, HirExprKind, HirForLoopStmt, HirIfStmt, HirStmt,
         HirWhileStmt,
     };
-    use axle_hir_core::{FunctionId, HirFunctionKind, HirNodeId};
+    use axle_hir_core::ids::{FunctionId, HirNodeId};
+    use axle_hir_core::verdict::HirFunctionKind;
 
     use super::*;
     use crate::error::ErrorCode;

@@ -12,7 +12,9 @@ use axle_hir::{
     CaptureSource, HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirIfStmt, HirLValue,
     HirStmtKind, HirUnaryExpr,
 };
-use axle_hir_core::{HirType, LocalId, UnaryOp};
+use axle_hir_core::ids::LocalId;
+use axle_hir_core::ops::UnaryOp;
+use axle_hir_core::ty::HirType;
 
 /// Walks the function body once and records every `LocalId` that:
 ///

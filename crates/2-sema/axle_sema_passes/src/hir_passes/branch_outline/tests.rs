@@ -1,6 +1,6 @@
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
 use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirFunction, HirProgram};
-use axle_hir_core::InlineHint;
+use axle_hir_core::verdict::InlineHint;
 
 use crate::Transform;
 
@@ -147,7 +147,7 @@ fn test_branch_outline_tail_declares_its_receiver() {
     let program = crate::tests::analyze_code(GROWABLE).expect("the fixture compiles");
     let tail = function(&program, "Sink.reserve$tail").expect("the tail was split out");
     assert_eq!(tail.receiver_param(), tail.params.first().map(|p| p.id));
-    assert_eq!(tail.self_abi, axle_hir_core::SelfAbiKind::Pointer);
+    assert_eq!(tail.self_abi, axle_hir_core::verdict::SelfAbiKind::Pointer);
 }
 
 const BRANCHES: &str = "class Buf {

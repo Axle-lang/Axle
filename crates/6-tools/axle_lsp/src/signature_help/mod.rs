@@ -127,7 +127,7 @@ impl SignatureRequest<'_> {
 /// The type name a `Constructor(type_id)` target builds, when `type_id` is a
 /// class or exception, so a stdlib constructor signature can be recovered from
 /// the metadata.
-fn constructor_class_name(type_id: axle_hir_core::TypeId, hir: &HirProgram) -> Option<&str> {
+fn constructor_class_name(type_id: axle_hir_core::ids::TypeId, hir: &HirProgram) -> Option<&str> {
     match hir.types.get(type_id.0 as usize)? {
         (_, HirTypeDef::Class { name, .. }) | (_, HirTypeDef::Exception { name, .. }) => Some(name),
         _ => None,

@@ -15,7 +15,10 @@ use axle_ast::expression::UnaryOp as AstUnaryOp;
 use axle_ast::{Expression as AstExpression, ExpressionKind as AstExprKind};
 use axle_diagnostics::Span;
 use axle_hir::{HirExpr, HirExprKind, HirUnaryExpr};
-use axle_hir_core::{ArithOverflow, HirType, OverflowSafety, UnaryOp, VectorShape};
+use axle_hir_core::ops::UnaryOp;
+use axle_hir_core::ty::HirType;
+use axle_hir_core::vector::VectorShape;
+use axle_hir_core::verdict::{ArithOverflow, OverflowSafety};
 
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
@@ -160,7 +163,7 @@ fn translate_op(op: &AstUnaryOp) -> UnaryOp {
 #[cfg(test)]
 mod tests {
     use axle_ast::{Expression, ExpressionKind, NodeId};
-    use axle_hir_core::HirType;
+    use axle_hir_core::ty::HirType;
 
     use super::*;
 

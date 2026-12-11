@@ -3,10 +3,10 @@
 use axle_common::{Mutability, OwnershipKind};
 use axle_diagnostics::Span;
 use axle_hir::{HirBlock, HirFunction, HirProgram, HirTypeDef};
-use axle_hir_core::{
-    ArenaId, HirAllocStrategy, HirType, LocalId, ParamAbiAttrs, ParamId, SelfAbiKind, SlotClass,
-    Visibility,
-};
+use axle_hir_core::ids::{ArenaId, LocalId, ParamId};
+use axle_hir_core::naming::Visibility;
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::{HirAllocStrategy, ParamAbiAttrs, SelfAbiKind, SlotClass};
 
 use axle_codegen_llvm_kernel::ir::Context;
 
@@ -166,7 +166,7 @@ fn void_function_returns_void() {
 // Expression + statement lowering coverage.
 
 use axle_hir::{HirExpr, HirExprKind, HirStmt, HirStmtKind};
-use axle_hir_core::HirNodeId;
+use axle_hir_core::ids::HirNodeId;
 
 fn fn_with_body(name: &str, ret: HirType, body: HirBlock) -> HirFunction {
     HirFunction {
@@ -294,7 +294,7 @@ fn param(idx: u32, name: &str, ty: HirType) -> axle_hir::HirParameter {
 }
 
 /// Build the handle class `File` and register it as a stdlib handle.
-fn handle_class(hir: &mut HirProgram) -> axle_hir_core::TypeId {
+fn handle_class(hir: &mut HirProgram) -> axle_hir_core::ids::TypeId {
     let ty = hir.push_type(HirTypeDef::Struct {
         name: "File".into(),
         fields: vec![axle_hir::HirField {
@@ -671,7 +671,7 @@ fn test_main_skips_the_class_registry_when_no_exceptions_are_used() {
 #[test]
 fn test_by_address_param_with_direct_slot_is_internal_err() {
     let mut p = param(0, "x", HirType::I32);
-    p.passing = axle_hir_core::ParamPassing::ByAddress;
+    p.passing = axle_hir_core::verdict::ParamPassing::ByAddress;
     p.slot_class = SlotClass::Direct;
     let mut f = fn_with_body(
         "probe_by_address",
@@ -719,7 +719,7 @@ fn test_alloca_by_value_param_is_stored_into_an_entry_alloca() {
 // the stamp sema writes, and every place it must print nothing.
 
 use axle_common::IntKind;
-use axle_hir_core::{BoundedWindow, SlotWindow};
+use axle_hir_core::ty::{BoundedWindow, SlotWindow};
 
 /// The `range` spelling of the window `0..28` on an `i32`, which every positive
 /// case below prints.

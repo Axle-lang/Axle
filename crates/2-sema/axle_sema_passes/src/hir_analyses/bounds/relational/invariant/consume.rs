@@ -24,7 +24,7 @@
 use std::collections::HashSet;
 
 use axle_common::limits;
-use axle_hir_core::LocalId;
+use axle_hir_core::ids::LocalId;
 
 use axle_sema_kernel::relational::{
     bound_clamp, bound_mask, bound_quotient, floor_extremum, scale_bound, Clamp, Dbc, DiffKey,

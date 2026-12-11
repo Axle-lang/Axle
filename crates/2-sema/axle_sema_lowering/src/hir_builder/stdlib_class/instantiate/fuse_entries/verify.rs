@@ -18,7 +18,7 @@
 
 use axle_hir::visitor::HirVisit;
 use axle_hir::{visitor, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind};
-use axle_hir_core::FunctionId;
+use axle_hir_core::ids::FunctionId;
 
 use crate::hir_builder::ctx::LowerCtx;
 

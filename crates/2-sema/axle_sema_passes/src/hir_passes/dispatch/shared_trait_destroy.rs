@@ -52,9 +52,10 @@ use axle_hir::{
     HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirParameter,
     HirProgram, HirStmt, HirStmtKind, HirTypeDef, NodeBuilder, NodeIdAllocator,
 };
-use axle_hir_core::{
-    naming, FunctionId, HirFunctionKind, HirType, InlineRequest, ParamId, TraitReleaseBody, TypeId,
-};
+use axle_hir_core::ids::{FunctionId, ParamId, TypeId};
+use axle_hir_core::naming;
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::{HirFunctionKind, InlineRequest, TraitReleaseBody};
 
 /// The parameter name the synthesized function binds.
 const OBJECT_PARAM: &str = "object";
@@ -245,7 +246,7 @@ impl HirStmtRewrite for ToShared<'_> {
 #[cfg(test)]
 mod tests {
     use axle_hir::{HirCallTarget, HirExprKind, HirStmtKind};
-    use axle_hir_core::{HirFunctionKind, TraitReleaseBody};
+    use axle_hir_core::verdict::{HirFunctionKind, TraitReleaseBody};
 
     use crate::tests::analyze_code_uninlined;
 

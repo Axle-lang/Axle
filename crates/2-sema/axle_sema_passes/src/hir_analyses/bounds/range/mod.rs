@@ -60,10 +60,12 @@ mod tests {
         HirForOfStmt, HirForPattern, HirFunction, HirIndexExpr, HirLValue, HirLoopMeta,
         HirRangeBinary, HirStmt, HirStmtKind, HirVariableDecl, HirWhileStmt,
     };
-    use axle_hir_core::{
-        AccessBytes, ArithOp, ArraySize, BoundsCheckPolicy, CmpOp, FunctionId, HirLenSource,
-        HirNodeId, HirType, IndexSignedness, LocalId, ParamId, ProvenRange, RangeSignedness,
-        ScalarSignedness, Stamped,
+    use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, ParamId};
+    use axle_hir_core::ops::{ArithOp, CmpOp};
+    use axle_hir_core::stamp::Stamped;
+    use axle_hir_core::ty::{ArraySize, HirType, ScalarSignedness};
+    use axle_hir_core::verdict::{
+        AccessBytes, BoundsCheckPolicy, HirLenSource, IndexSignedness, ProvenRange, RangeSignedness,
     };
     use axle_interval::Interval;
 
@@ -328,7 +330,7 @@ mod tests {
             HirType::I64,
             HirExprKind::BitBinary(axle_hir::HirBitBinary {
                 signedness: Default::default(),
-                op: axle_hir_core::BitOp::And,
+                op: axle_hir_core::ops::BitOp::And,
                 lhs: Box::new(node(HirType::I64, HirExprKind::Param(ParamId::new(1)))),
                 rhs: Box::new(int_lit(7)),
             }),
@@ -361,7 +363,7 @@ mod tests {
         };
         assert_eq!(
             *a.div_facts().guard,
-            axle_hir_core::DivGuard::ProvenPositiveDivisor
+            axle_hir_core::verdict::DivGuard::ProvenPositiveDivisor
         );
     }
 
@@ -439,12 +441,12 @@ mod tests {
     fn first_div_ranges(
         p: &HirProgram,
     ) -> (
-        axle_hir_core::Stamped<axle_hir_core::ProvenRange>,
-        axle_hir_core::Stamped<axle_hir_core::ProvenRange>,
+        axle_hir_core::stamp::Stamped<axle_hir_core::verdict::ProvenRange>,
+        axle_hir_core::stamp::Stamped<axle_hir_core::verdict::ProvenRange>,
         HirNodeId,
         HirNodeId,
     ) {
-        struct DivFactCollector(Option<(axle_hir_core::DivFacts, HirNodeId, HirNodeId)>);
+        struct DivFactCollector(Option<(axle_hir_core::verdict::DivFacts, HirNodeId, HirNodeId)>);
         impl HirVisit for DivFactCollector {
             fn visit_expr(&mut self, e: &HirExpr) {
                 if self.0.is_none() {

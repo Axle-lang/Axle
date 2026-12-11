@@ -9,7 +9,8 @@
 use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
 use axle_hir::HirExpr;
-use axle_hir_core::{HirType, VectorOp, VectorShape};
+use axle_hir_core::ty::HirType;
+use axle_hir_core::vector::{VectorOp, VectorShape};
 
 use super::helpers::internal_dispatch_invariant;
 use super::{blend, convert, memory, splat, LowerCtx, SemanticError};

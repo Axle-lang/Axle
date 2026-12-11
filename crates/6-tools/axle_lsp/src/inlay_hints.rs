@@ -41,7 +41,8 @@ use axle_hir::{
     walk_hir_program, HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirFunction,
     HirLambda, HirParameter, HirStmt, HirStmtKind, HirTypeDef, HirVisit,
 };
-use axle_hir_core::{naming, FunctionId, TypeId};
+use axle_hir_core::ids::{FunctionId, TypeId};
+use axle_hir_core::naming;
 
 use crate::hover::render;
 use crate::session::conversions;

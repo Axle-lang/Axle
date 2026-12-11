@@ -17,11 +17,11 @@ use axle_hir::{
     HirExpr, HirExprKind, HirFunction, HirIncDecExpr, HirIndexExpr, HirLValue, HirProgram, HirStmt,
     HirStmtKind, HirVariableDecl,
 };
-use axle_hir_core::{
-    AccessBytes, ArithOp, ArraySize, BitOp, BoundsCheckPolicy, CastKind, CompoundOp, FunctionId,
-    HirLenSource, HirNodeId, HirType, IncDecOp, IndexSignedness, LambdaId, LocalId, ParamId,
-    ScalarSignedness, Stamped,
-};
+use axle_hir_core::ids::{FunctionId, HirNodeId, LambdaId, LocalId, ParamId};
+use axle_hir_core::ops::{ArithOp, BitOp, CastKind, CompoundOp, IncDecOp};
+use axle_hir_core::stamp::Stamped;
+use axle_hir_core::ty::{ArraySize, HirType, ScalarSignedness};
+use axle_hir_core::verdict::{AccessBytes, BoundsCheckPolicy, HirLenSource, IndexSignedness};
 use axle_interval::Interval;
 
 use super::element_ranges;

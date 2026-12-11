@@ -11,7 +11,7 @@
 //! a bounded-read call under a `??` into the callee's own guard, so the check
 //! that stays is not wrapped in a nullable.
 //!
-//! [`Elided`]: axle_hir_core::BoundsCheckPolicy::Elided
+//! [`Elided`]: axle_hir_core::verdict::BoundsCheckPolicy::Elided
 
 pub(crate) mod accessor_coalesce;
 pub(crate) mod bounds_dom;
@@ -30,7 +30,8 @@ mod adversarial_tests {
 
     use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_lvalue, HirVisit};
     use axle_hir::{HirExpr, HirExprKind, HirFunction, HirLValue, HirProgram};
-    use axle_hir_core::{BoundsCheckPolicy, PassId, Stamped};
+    use axle_hir_core::stamp::{PassId, Stamped};
+    use axle_hir_core::verdict::BoundsCheckPolicy;
 
     use crate::tests::analyze_code_without_transforms;
     use crate::Transform;

@@ -3,7 +3,7 @@
 
 use axle_common::limits;
 use axle_hir::{HirFunction, HirProgram};
-use axle_hir_core::InlineRequest;
+use axle_hir_core::verdict::InlineRequest;
 
 use crate::hir_analyses::{arena_usage, may_throw, template_body};
 

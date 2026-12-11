@@ -27,7 +27,9 @@ use axle_hir::{
     HirBlock, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirLValue, HirProgram, HirStmtKind,
     HirTypeDef, NodeIdAllocator,
 };
-use axle_hir_core::{HirFunctionKind, HirType, ParamId, TypeId};
+use axle_hir_core::ids::{ParamId, TypeId};
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::HirFunctionKind;
 
 use axle_sema_facts::ownership::retention::OwnershipFacts;
 

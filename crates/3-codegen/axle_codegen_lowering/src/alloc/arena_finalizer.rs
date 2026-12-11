@@ -14,7 +14,7 @@
 //! any other emits none of the three, so plain data pays no call or comparison.
 
 use axle_common::abi::symbol;
-use axle_hir_core::FunctionId;
+use axle_hir_core::ids::FunctionId;
 
 use axle_codegen_llvm_kernel::calls::CallArgs;
 use axle_codegen_llvm_kernel::downcast;

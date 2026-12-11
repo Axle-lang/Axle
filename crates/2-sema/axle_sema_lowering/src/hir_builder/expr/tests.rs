@@ -8,7 +8,8 @@ use axle_ast::{Expression, Mutability, NodeId};
 use axle_hir::{
     HirArithBinary, HirBitBinary, HirCmpBinary, HirExprKind, HirLogicBinary, HirRangeBinary,
 };
-use axle_hir_core::{ArithOp, BitOp, CmpOp, LogicOp, TypeId};
+use axle_hir_core::ids::TypeId;
+use axle_hir_core::ops::{ArithOp, BitOp, CmpOp, LogicOp};
 
 use super::*;
 
@@ -202,7 +203,7 @@ fn add_two_ints_is_not_string_concat() {
 
 #[test]
 fn identifier_hits_scope_as_local() {
-    use axle_hir_core::LocalId;
+    use axle_hir_core::ids::LocalId;
 
     use crate::hir_builder::scope::{Symbol, SymbolKind};
 

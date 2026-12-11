@@ -5,9 +5,9 @@ use axle_hir::{
     HirArrayCopyStmt, HirBlock, HirExpr, HirExprKind, HirFunction, HirParameter, HirProgram,
     HirRangeBinary, HirStmt, HirStmtKind,
 };
-use axle_hir_core::{
-    ArrayBulkMode, BulkBounds, HirLenSource, HirNodeId, HirType, ParamId, RangeSignedness,
-};
+use axle_hir_core::ids::{HirNodeId, ParamId};
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::{ArrayBulkMode, BulkBounds, HirLenSource, RangeSignedness};
 
 use axle_codegen_llvm_kernel::ir::Context;
 

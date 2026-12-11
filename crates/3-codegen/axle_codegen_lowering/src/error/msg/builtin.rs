@@ -5,7 +5,7 @@ use std::fmt::{Debug, Display};
 use axle_codegen_kernel::dispatch::Arity;
 use axle_codegen_llvm_kernel::types::FloatBits;
 
-/// BuiltinId indexed past the `axle_hir_core::builtins::BUILTINS` table.
+/// BuiltinId indexed past the `axle_hir_core::tables::builtins::BUILTINS` table.
 pub fn builtin_id_out_of_range(id: impl Display) -> String {
     format!("BuiltinId({}) not in the BUILTINS table", id)
 }
@@ -280,7 +280,7 @@ pub const EXCEPTION_CLASS_TABLE_NOT_CONSTANT: &str =
 
 #[cfg(test)]
 mod tests {
-    use axle_hir_core::HirType;
+    use axle_hir_core::ty::HirType;
 
     use super::*;
 

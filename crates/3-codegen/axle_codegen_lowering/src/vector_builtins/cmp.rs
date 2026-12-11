@@ -14,7 +14,7 @@
 //! `ogt`): a NaN on either side answers false, so its mask lane is `0`.
 
 use axle_hir::HirExpr;
-use axle_hir_core::VectorShape;
+use axle_hir_core::vector::VectorShape;
 
 use axle_codegen_llvm_kernel::compare::{FloatCmp, IntCmp, OrderRel, Signedness};
 use axle_codegen_llvm_kernel::downcast;
@@ -111,7 +111,9 @@ mod tests {
         HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirParameter,
         HirProgram, HirStmt, HirStmtKind,
     };
-    use axle_hir_core::{HirNodeId, HirType, ParamId, VectorElem, VectorOp, VectorShape};
+    use axle_hir_core::ids::{HirNodeId, ParamId};
+    use axle_hir_core::ty::HirType;
+    use axle_hir_core::vector::{VectorElem, VectorOp, VectorShape};
 
     use axle_codegen_llvm_kernel::ir::Context;
 

@@ -18,7 +18,8 @@ use axle_hir::{
     NodeBuilder,
 };
 use axle_hir_core::naming::ASYNC_STATE_FIELD_INDEX;
-use axle_hir_core::{CmpOp, HirType, ScalarSignedness};
+use axle_hir_core::ops::CmpOp;
+use axle_hir_core::ty::{HirType, ScalarSignedness};
 
 use crate::error::SemanticError;
 use crate::hir_passes::concurrency::async_lowering::extract::return_none;

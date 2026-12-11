@@ -10,7 +10,9 @@
 //! keeping a second copy of the shape match. The two modules are split by the
 //! question asked, not by the syntax looked at.
 
-use axle_hir_core::{ArithOverflow, CastKind, FunctionId, LocalId, PlainOverflow};
+use axle_hir_core::ids::{FunctionId, LocalId};
+use axle_hir_core::ops::CastKind;
+use axle_hir_core::verdict::{ArithOverflow, PlainOverflow};
 
 use super::LiteralRef;
 use crate::expr::writes::ExprWrite;
@@ -369,10 +371,12 @@ impl HirExpr {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir_core::{
-        ArithFit, ArithOp, ArithOverflow, CastKind, DivFacts, DivGuard, FunctionId, HirNodeId,
-        HirType, LocalId, OverflowSafety, ParamId, PassId, PlainOverflow, Reason, ScalarSignedness,
-        Stamped, StringId, TypeId, UnaryOp,
+    use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, ParamId, StringId, TypeId};
+    use axle_hir_core::ops::{ArithOp, CastKind, UnaryOp};
+    use axle_hir_core::stamp::{PassId, Reason, Stamped};
+    use axle_hir_core::ty::{HirType, ScalarSignedness};
+    use axle_hir_core::verdict::{
+        ArithFit, ArithOverflow, DivFacts, DivGuard, OverflowSafety, PlainOverflow,
     };
 
     use super::*;
@@ -934,7 +938,7 @@ mod tests {
             HirNodeId::new(0),
             Span::dummy(),
             ty,
-            HirExprKind::Global(axle_hir_core::GlobalId::new(0)),
+            HirExprKind::Global(axle_hir_core::ids::GlobalId::new(0)),
         )
     }
 

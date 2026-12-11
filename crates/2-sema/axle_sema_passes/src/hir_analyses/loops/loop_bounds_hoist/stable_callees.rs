@@ -39,7 +39,8 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_hir::{HirFunction, HirProgram};
-use axle_hir_core::{FieldSlot, FunctionId};
+use axle_hir_core::ids::FunctionId;
+use axle_hir_core::verdict::FieldSlot;
 
 /// The functions a call may reach without invalidating a hoisted precheck, each
 /// with the field slots its execution stores.
@@ -114,8 +115,9 @@ fn purity_proven(program: &HirProgram) -> HashSet<FunctionId> {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir_core::{
-        CalleeWrites, ErrorMask, MemoryEffect, PurityInfo, TerminationInfo, TypeId,
+    use axle_hir_core::ids::TypeId;
+    use axle_hir_core::verdict::{
+        CalleeWrites, ErrorMask, MemoryEffect, PurityInfo, TerminationInfo,
     };
 
     use super::*;

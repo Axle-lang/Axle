@@ -25,7 +25,8 @@
 //! the same class and the same name.
 
 use axle_ast::declaration::StructField;
-use axle_hir_core::{naming, GlobalId};
+use axle_hir_core::ids::GlobalId;
+use axle_hir_core::naming;
 
 use super::folded_const::FoldedConst;
 use super::global_const_eval::eval_static_field_const;

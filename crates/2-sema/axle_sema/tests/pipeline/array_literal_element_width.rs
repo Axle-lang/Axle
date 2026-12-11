@@ -12,7 +12,7 @@
 //! would only prove the test agrees with the author's model of it.
 
 use axle_hir::{HirExpr, HirExprKind, HirProgram, HirStmtKind};
-use axle_hir_core::{ArraySize, HirType};
+use axle_hir_core::ty::{ArraySize, HirType};
 
 use crate::{analyze_code, analyze_code_recovering, analyze_code_uninlined};
 

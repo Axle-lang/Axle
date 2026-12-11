@@ -15,7 +15,8 @@
 
 use axle_common::limits;
 use axle_hir::{HirCastExpr, HirExpr, HirExprKind, HirProgram, HirTypeDef};
-use axle_hir_core::{ArraySize, CastKind, HirType, ScalarSignedness};
+use axle_hir_core::ops::CastKind;
+use axle_hir_core::ty::{ArraySize, HirType, ScalarSignedness};
 
 use crate::hir_builder::ctx::LowerCtx;
 

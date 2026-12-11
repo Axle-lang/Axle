@@ -12,7 +12,7 @@ use std::collections::HashSet;
 
 use axle_hir::visitor::{walk_hir_block, walk_hir_stmt, HirVisit};
 use axle_hir::{HirBlock, HirExprKind, HirForPattern, HirStmt, HirStmtKind};
-use axle_hir_core::LocalId;
+use axle_hir_core::ids::LocalId;
 use axle_interval::{Interval, POS_INF};
 
 use super::run::literal_nonneg;
@@ -107,10 +107,11 @@ mod tests {
     use axle_common::Mutability;
     use axle_diagnostics::Span;
     use axle_hir::{HirAssignExpr, HirExpr, HirIncDecExpr, HirLValue, HirVariableDecl};
-    use axle_hir_core::{
-        AccessBytes, ArithOp, BoundsCheckPolicy, HirLenSource, HirNodeId, HirType, IncDecOp,
-        IndexSignedness, Stamped,
-    };
+    use axle_hir_core::ids::HirNodeId;
+    use axle_hir_core::ops::{ArithOp, IncDecOp};
+    use axle_hir_core::stamp::Stamped;
+    use axle_hir_core::ty::HirType;
+    use axle_hir_core::verdict::{AccessBytes, BoundsCheckPolicy, HirLenSource, IndexSignedness};
 
     use super::*;
 
@@ -199,7 +200,7 @@ mod tests {
     fn test_compute_nonneg_forof_literal_lo_seeds_induction() {
         // `for i of 0..n { }` → induction seeded nonneg from `lo = 0`.
         use axle_hir::{HirForOfStmt, HirForPattern, HirRangeBinary};
-        use axle_hir_core::RangeSignedness;
+        use axle_hir_core::verdict::RangeSignedness;
         let range = expr(HirExprKind::RangeBinary(HirRangeBinary {
             inclusive: false,
             lo: Box::new(int_lit(0)),
@@ -273,7 +274,7 @@ mod tests {
     #[test]
     fn test_compute_nonneg_arith_init_does_not_seed() {
         use axle_hir::HirArithBinary;
-        use axle_hir_core::ScalarSignedness;
+        use axle_hir_core::ty::ScalarSignedness;
         let sum = expr(HirExprKind::ArithBinary(HirArithBinary {
             div: Default::default(),
             op: ArithOp::Add,
@@ -337,7 +338,7 @@ mod tests {
     #[test]
     fn test_compute_nonneg_forof_negative_lo_does_not_seed_induction() {
         use axle_hir::{HirForOfStmt, HirForPattern, HirRangeBinary};
-        use axle_hir_core::RangeSignedness;
+        use axle_hir_core::verdict::RangeSignedness;
         let range = expr(HirExprKind::RangeBinary(HirRangeBinary {
             inclusive: false,
             lo: Box::new(int_lit(-1)),
@@ -364,7 +365,7 @@ mod tests {
     #[test]
     fn test_compute_nonneg_forof_non_literal_lo_does_not_seed_induction() {
         use axle_hir::{HirForOfStmt, HirForPattern, HirRangeBinary};
-        use axle_hir_core::RangeSignedness;
+        use axle_hir_core::verdict::RangeSignedness;
         let range = expr(HirExprKind::RangeBinary(HirRangeBinary {
             inclusive: false,
             lo: Box::new(local_read(8)),
@@ -409,7 +410,7 @@ mod tests {
     #[test]
     fn test_compute_nonneg_forof_body_writing_induction_demotes_it() {
         use axle_hir::{HirForOfStmt, HirForPattern, HirRangeBinary};
-        use axle_hir_core::RangeSignedness;
+        use axle_hir_core::verdict::RangeSignedness;
         let assign = expr(HirExprKind::Assign(HirAssignExpr {
             target: HirLValue::Local(LocalId::new(0)),
             value: Box::new(int_lit(-1)),

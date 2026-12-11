@@ -9,14 +9,15 @@ use axle_common::abi::fn_name;
 use axle_common::abi::stdlib_naming;
 use axle_common::word_access;
 
-use crate::BuiltinId;
+use crate::ids::BuiltinId;
+use crate::ty::HirType;
 
 use super::table::{Arity, BuiltinEffect, BUILTINS};
 
 /// Best-effort lookup of the return type for a builtin call.
 ///
 /// Read straight off the [`BUILTINS`] table's `ret` field.
-pub fn return_type_for(id: BuiltinId) -> Option<crate::HirType> {
+pub fn return_type_for(id: BuiltinId) -> Option<HirType> {
     BUILTINS
         .get(id.0 as usize)
         .and_then(|spec| spec.ret.clone())

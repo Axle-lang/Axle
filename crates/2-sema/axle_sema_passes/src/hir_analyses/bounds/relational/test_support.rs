@@ -7,7 +7,8 @@
 use axle_common::limits;
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{HirBlock, HirExpr, HirExprKind, HirProgram, TypeIndices};
-use axle_hir_core::{HirFunctionKind, HirNodeId};
+use axle_hir_core::ids::HirNodeId;
+use axle_hir_core::verdict::HirFunctionKind;
 
 use axle_sema_kernel::dataflow::lattice::Lifted;
 use axle_sema_kernel::relational::{query_diff, tighten, Dbc, DiffKey};

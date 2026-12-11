@@ -10,11 +10,11 @@
 use std::sync::OnceLock;
 
 use axle_common::word_access::WordGuard;
+use axle_hir_core::ids::{BuiltinId, FunctionId, ImportId, LocalId, MethodId, ParamId, TypeId};
+use axle_hir_core::stamp::Stamped;
 use axle_hir_core::tables::builtins::word_intrinsic;
-use axle_hir_core::{
-    AccessBytes, BoundsCheckPolicy, BuiltinId, FunctionId, HirLenSource, ImportId, IndexSignedness,
-    LocalId, MethodId, ParamId, Stamped, TypeId, VectorOp, VectorShape,
-};
+use axle_hir_core::vector::{VectorOp, VectorShape};
+use axle_hir_core::verdict::{AccessBytes, BoundsCheckPolicy, HirLenSource, IndexSignedness};
 
 use crate::expr::{HirExpr, HirExprKind};
 
@@ -186,15 +186,17 @@ impl HirCallTarget {
 /// the copy check asks it for every call a program makes.
 fn string_clone_builtin() -> Option<BuiltinId> {
     static STRING_CLONE_ID: OnceLock<Option<BuiltinId>> = OnceLock::new();
-    *STRING_CLONE_ID
-        .get_or_init(|| axle_hir_core::builtins::id_for(axle_common::abi::fn_name::STRING_CLONE))
+    *STRING_CLONE_ID.get_or_init(|| {
+        axle_hir_core::tables::builtins::id_for(axle_common::abi::fn_name::STRING_CLONE)
+    })
 }
 
 /// The id of `__string_byte_len`, resolved once for the same reason.
 fn string_byte_len_builtin() -> Option<BuiltinId> {
     static STRING_BYTE_LEN_ID: OnceLock<Option<BuiltinId>> = OnceLock::new();
-    *STRING_BYTE_LEN_ID
-        .get_or_init(|| axle_hir_core::builtins::id_for(axle_common::abi::fn_name::STRING_BYTE_LEN))
+    *STRING_BYTE_LEN_ID.get_or_init(|| {
+        axle_hir_core::tables::builtins::id_for(axle_common::abi::fn_name::STRING_BYTE_LEN)
+    })
 }
 
 /// Left-hand side of an assignment / compound-assignment / inc-dec.
@@ -321,7 +323,9 @@ impl HirLValue {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir_core::{ArraySize, HirNodeId, HirType, VectorElem, VectorOp, VectorShape};
+    use axle_hir_core::ids::HirNodeId;
+    use axle_hir_core::ty::{ArraySize, HirType};
+    use axle_hir_core::vector::{VectorElem, VectorOp, VectorShape};
 
     use super::*;
     use crate::expr::{HirFieldExpr, HirIndexExpr};
@@ -518,10 +522,12 @@ mod tests {
 
     #[test]
     fn test_is_string_byte_length_only_the_length_builtin_answers_true() {
-        let length_id = axle_hir_core::builtins::id_for(axle_common::abi::fn_name::STRING_BYTE_LEN)
-            .expect("the byte-length builtin is registered");
-        let clone_id = axle_hir_core::builtins::id_for(axle_common::abi::fn_name::STRING_CLONE)
-            .expect("the clone builtin is registered");
+        let length_id =
+            axle_hir_core::tables::builtins::id_for(axle_common::abi::fn_name::STRING_BYTE_LEN)
+                .expect("the byte-length builtin is registered");
+        let clone_id =
+            axle_hir_core::tables::builtins::id_for(axle_common::abi::fn_name::STRING_CLONE)
+                .expect("the clone builtin is registered");
         assert!(HirCallTarget::Builtin(length_id).is_string_byte_length());
         assert!(!HirCallTarget::Builtin(clone_id).is_string_byte_length());
         assert!(!HirCallTarget::Function(FunctionId::new(0)).is_string_byte_length());
@@ -529,10 +535,12 @@ mod tests {
 
     #[test]
     fn test_is_string_clone_only_the_clone_builtin_answers_true() {
-        let clone_id = axle_hir_core::builtins::id_for(axle_common::abi::fn_name::STRING_CLONE)
-            .expect("the clone builtin is registered");
-        let other_id = axle_hir_core::builtins::id_for(axle_common::abi::fn_name::STRING_BYTE_AT)
-            .expect("the byte-at builtin is registered");
+        let clone_id =
+            axle_hir_core::tables::builtins::id_for(axle_common::abi::fn_name::STRING_CLONE)
+                .expect("the clone builtin is registered");
+        let other_id =
+            axle_hir_core::tables::builtins::id_for(axle_common::abi::fn_name::STRING_BYTE_AT)
+                .expect("the byte-at builtin is registered");
         assert!(HirCallTarget::Builtin(clone_id).is_string_clone());
         assert!(!HirCallTarget::Builtin(other_id).is_string_clone());
         assert!(!HirCallTarget::Function(FunctionId::new(0)).is_string_clone());

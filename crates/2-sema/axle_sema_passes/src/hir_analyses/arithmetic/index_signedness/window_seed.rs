@@ -14,7 +14,7 @@
 use std::collections::HashSet;
 
 use axle_hir::HirFunction;
-use axle_hir_core::{LocalId, ParamId};
+use axle_hir_core::ids::{LocalId, ParamId};
 use axle_interval::Interval;
 
 use axle_sema_facts::int::bounded_slots::BoundedSlots;
@@ -77,7 +77,9 @@ mod tests {
         HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirLValue, HirParameter, HirStmt,
         HirStmtKind,
     };
-    use axle_hir_core::{BoundedWindow, HirNodeId, HirType, IndexSignedness};
+    use axle_hir_core::ids::HirNodeId;
+    use axle_hir_core::ty::{BoundedWindow, HirType};
+    use axle_hir_core::verdict::IndexSignedness;
 
     use super::*;
     use crate::tests::analyze_code_without_transforms;

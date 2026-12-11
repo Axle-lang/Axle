@@ -21,7 +21,8 @@ use axle_common::abi::symbol;
 use axle_common::limits::{ARRAY_HEADER_KIND, ARRAY_HEADER_SIZE};
 use axle_common::IntBits;
 use axle_hir::HirExpr;
-use axle_hir_core::{ArrayElementCleanup, HirType};
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::ArrayElementCleanup;
 
 use axle_codegen_llvm_kernel::bounds::{InBounds, IndexProof};
 use axle_codegen_llvm_kernel::calls::CallArgs;
@@ -262,7 +263,7 @@ pub(crate) enum FreeDoor {
 /// whenever the slot owns a heap instance, destructor or not.
 pub(crate) fn emit_dtor_then_free<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    class: Option<axle_hir_core::TypeId>,
+    class: Option<axle_hir_core::ids::TypeId>,
     ptr: Pointer<'ctx>,
     door: FreeDoor,
 ) -> Result<(), CodegenError> {
@@ -401,10 +402,10 @@ mod tests {
         HirBlock, HirExpr, HirExprKind, HirField, HirFunction, HirParameter, HirProgram, HirStmt,
         HirStmtKind, HirTypeDef,
     };
-    use axle_hir_core::{
-        ArrayElementCleanup, ArraySize, HirFunctionKind, HirNodeId, HirType, ParamId,
-        RefcountAtomicity, TypeId, Visibility,
-    };
+    use axle_hir_core::ids::{HirNodeId, ParamId, TypeId};
+    use axle_hir_core::naming::Visibility;
+    use axle_hir_core::ty::{ArraySize, HirType};
+    use axle_hir_core::verdict::{ArrayElementCleanup, HirFunctionKind, RefcountAtomicity};
     use axle_hir_exports::StdlibMetadata;
 
     use axle_codegen_llvm_kernel::ir::Context;

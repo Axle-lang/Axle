@@ -12,7 +12,7 @@
 //! function `Unclaimed`, the declaration every caller can rely on.
 
 use axle_hir::{HirFunction, HirProgram};
-use axle_hir_core::ReturnPointerClaim;
+use axle_hir_core::verdict::ReturnPointerClaim;
 
 /// Stamp every function's [`ReturnPointerClaim`].
 pub(crate) fn run(program: &mut HirProgram) {
@@ -34,7 +34,9 @@ fn verdict(f: &HirFunction) -> ReturnPointerClaim {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir_core::{ErrorMask, HirType, PointerNullability, TypeId};
+    use axle_hir_core::ids::TypeId;
+    use axle_hir_core::ty::HirType;
+    use axle_hir_core::verdict::{ErrorMask, PointerNullability};
 
     use super::*;
 

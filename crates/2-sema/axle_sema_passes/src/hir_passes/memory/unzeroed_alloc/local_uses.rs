@@ -7,7 +7,7 @@ use axle_hir::{
     visitor, HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind, RootBinding,
     WriteReach,
 };
-use axle_hir_core::LocalId;
+use axle_hir_core::ids::LocalId;
 
 /// Visitor that flips `found = true` the first time it sees a
 /// reference to `target`.

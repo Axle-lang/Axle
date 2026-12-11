@@ -7,7 +7,7 @@
 //! made once in sema (`axle_sema_passes::hir_analyses::trip_count`) and codegen reads
 //! the verdict (CONV-001).
 
-use axle_hir_core::HirType;
+use axle_hir_core::ty::HirType;
 
 use crate::expr::HirRangeBinary;
 
@@ -50,7 +50,8 @@ impl InclusiveStep {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir_core::{HirNodeId, LocalId, RangeSignedness};
+    use axle_hir_core::ids::{HirNodeId, LocalId};
+    use axle_hir_core::verdict::RangeSignedness;
 
     use super::*;
     use crate::expr::{HirExpr, HirExprKind};

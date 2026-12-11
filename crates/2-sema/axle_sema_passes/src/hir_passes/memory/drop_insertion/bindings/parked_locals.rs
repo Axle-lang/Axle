@@ -30,7 +30,7 @@ use axle_hir::visitor::{walk_hir_expr, walk_hir_lvalue, walk_hir_stmt, HirVisit}
 use axle_hir::{
     CaptureSource, HirBlock, HirCallTarget, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind,
 };
-use axle_hir_core::{LocalId, ParamId};
+use axle_hir_core::ids::{LocalId, ParamId};
 
 use axle_sema_facts::ownership::retention::OwnershipFacts;
 
@@ -296,7 +296,9 @@ mod tests {
         CallEffect, HirArrayCopyStmt, HirAssignExpr, HirCallExpr, HirProgram, HirRangeBinary,
         HirVariableDecl,
     };
-    use axle_hir_core::{ArrayBulkMode, BulkBounds, FunctionId, HirNodeId, HirType, TypeId};
+    use axle_hir_core::ids::{FunctionId, HirNodeId, TypeId};
+    use axle_hir_core::ty::HirType;
+    use axle_hir_core::verdict::{ArrayBulkMode, BulkBounds};
 
     use super::*;
 

@@ -4,7 +4,7 @@
 
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
 use axle_hir::{HirExpr, HirExprKind};
-use axle_hir_core::{AllocEscape, LaunchJoins};
+use axle_hir_core::verdict::{AllocEscape, LaunchJoins};
 
 use crate::tests;
 

@@ -33,7 +33,8 @@
 //! whoever places the store.
 
 use axle_diagnostics::Span;
-use axle_hir_core::{LeakReason, LocalId};
+use axle_hir_core::ids::LocalId;
+use axle_hir_core::verdict::LeakReason;
 
 use axle_hir::{HirExpr, HirExprKind, HirLValue, HirStmt};
 
@@ -164,7 +165,9 @@ impl Walker<'_> {
 mod tests {
     use axle_hir::visitor::{walk_hir_stmt, HirVisit};
     use axle_hir::{HirAssignExpr, HirStmtKind};
-    use axle_hir_core::{naming, HirNodeId, HirType};
+    use axle_hir_core::ids::HirNodeId;
+    use axle_hir_core::naming;
+    use axle_hir_core::ty::HirType;
 
     use axle_sema_ownership::Origin;
 

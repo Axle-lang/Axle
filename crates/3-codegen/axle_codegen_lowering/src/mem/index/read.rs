@@ -2,7 +2,8 @@
 //! consults the per-block store-forwarding cache so a repeated read of the same
 //! SSA GEP skips the load.
 
-use axle_hir_core::{AccessBytes, HirType};
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::AccessBytes;
 
 use axle_codegen_llvm_kernel::ir::Value;
 

@@ -663,7 +663,7 @@ fn stdlib_metadata_shape_is_pinned_to_schema_version() {
         // every following local of every carried body without moving any pinned
         // struct — the shape a size canary is least able to see on its own.
         ("HirLocal", size_of::<axle_hir::HirLocal>()),
-        ("HirType", size_of::<axle_hir_core::HirType>()),
+        ("HirType", size_of::<axle_hir_core::ty::HirType>()),
         ("HirBlock", size_of::<axle_hir::HirBlock>()),
         ("HirStmt", size_of::<axle_hir::HirStmt>()),
         ("HirExpr", size_of::<axle_hir::HirExpr>()),

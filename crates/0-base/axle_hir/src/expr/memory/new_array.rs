@@ -19,7 +19,7 @@
 
 use axle_common::limits::{ARRAY_HEADER_SIZE, STACK_ALLOC_BYTES_MAX};
 use axle_common::DataInit;
-use axle_hir_core::FrameConfinement;
+use axle_hir_core::verdict::FrameConfinement;
 
 use crate::expr::HirNewArray;
 
@@ -135,7 +135,9 @@ impl HirNewArray {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir_core::{HirAllocStrategy, HirNodeId, HirType};
+    use axle_hir_core::ids::HirNodeId;
+    use axle_hir_core::ty::HirType;
+    use axle_hir_core::verdict::HirAllocStrategy;
 
     use super::*;
     use crate::expr::{HirExpr, HirExprKind};
@@ -297,7 +299,7 @@ mod tests {
         m.supersedes = Some(Box::new(crate::expr::HirReallocSource {
             old: local(),
             preserved: local(),
-            copy_bounds: axle_hir_core::CopyBounds::Proven,
+            copy_bounds: axle_hir_core::verdict::CopyBounds::Proven,
         }));
         assert!(!m.lives_in_arena());
     }

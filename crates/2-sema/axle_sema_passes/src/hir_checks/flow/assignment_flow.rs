@@ -41,7 +41,7 @@ use std::hash::Hash;
 use std::mem;
 
 use axle_diagnostics::Span;
-use axle_hir_core::LocalId;
+use axle_hir_core::ids::LocalId;
 
 use axle_hir::visitor::HirVisit;
 use axle_hir::{visitor, HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind};

@@ -3,7 +3,8 @@
 //! constructor. Both default to keeping the work, so an unanalysed class keeps
 //! its tag and its `memset`.
 
-use axle_hir_core::{RttiLayout, TypeId};
+use axle_hir_core::ids::TypeId;
+use axle_hir_core::verdict::RttiLayout;
 
 use crate::ProgramCodegen;
 

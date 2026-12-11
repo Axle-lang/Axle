@@ -9,10 +9,10 @@
 //!
 //! The split **reassociates** the additions. For two's-complement integers `+` is
 //! associative and commutative, so the result is bit-exact regardless of the
-//! enclosing [`axle_hir_core::FpMode`] — an integer accumulator always vectorises. For
+//! enclosing [`axle_hir_core::verdict::FpMode`] — an integer accumulator always vectorises. For
 //! floats the rounding differs, so it is legal only under
-//! [`axle_hir_core::FpMode::Fast`] (the opt-in that also permits reassociation on the
-//! scalar path); [`axle_hir_core::FpMode::Contract`] and [`axle_hir_core::FpMode::Strict`]
+//! [`axle_hir_core::verdict::FpMode::Fast`] (the opt-in that also permits reassociation on the
+//! scalar path); [`axle_hir_core::verdict::FpMode::Contract`] and [`axle_hir_core::verdict::FpMode::Strict`]
 //! leave a float accumulator reduction scalar. Any op other than `+` (`Product`,
 //! `Sub`, …) leaves the loop scalar regardless of element type or `FpMode`.
 //!
@@ -35,10 +35,11 @@ use axle_hir::{
     HirBlock, HirCmpBinary, HirExpr, HirExprKind, HirForLoopStmt, HirForOfStmt, HirForPattern,
     HirLValue, HirRangeBinary, HirStmt, HirStmtKind, HirVariableDecl, NodeBuilder,
 };
-use axle_hir_core::{
-    ArithOp, CmpOp, FpMode, HirType, LocalId, RangeSignedness, ScalarSignedness, VectorElem,
-    VectorOp, VectorShape,
-};
+use axle_hir_core::ids::LocalId;
+use axle_hir_core::ops::{ArithOp, CmpOp};
+use axle_hir_core::ty::{HirType, ScalarSignedness};
+use axle_hir_core::vector::{VectorElem, VectorOp, VectorShape};
+use axle_hir_core::verdict::{FpMode, RangeSignedness};
 
 use axle_sema_decisions::Blocker;
 
@@ -444,10 +445,10 @@ mod tests {
 
     use axle_common::SimdCapabilities;
     use axle_diagnostics::Span;
-    use axle_hir_core::{
-        AccessBytes, ArraySize, BoundsCheckPolicy, HirLenSource, HirNodeId, IndexSignedness,
-        Stamped,
-    };
+    use axle_hir_core::ids::HirNodeId;
+    use axle_hir_core::stamp::Stamped;
+    use axle_hir_core::ty::ArraySize;
+    use axle_hir_core::verdict::{AccessBytes, BoundsCheckPolicy, HirLenSource, IndexSignedness};
 
     use axle_sema_decisions::Outcome;
 
@@ -475,7 +476,7 @@ mod tests {
         fp_mode: FpMode,
     ) -> Vectorizer<'a> {
         Vectorizer {
-            function: axle_hir_core::FunctionId::new(0),
+            function: axle_hir_core::ids::FunctionId::new(0),
             ids,
             locals,
             // Hand-built receivers with no `HirLocal` table behind them, so no
@@ -538,8 +539,8 @@ mod tests {
                 lhs: Box::new(lhs),
                 rhs: Box::new(rhs),
                 unified_ty: ty,
-                exactness: axle_hir_core::OverflowSafety::of(
-                    axle_hir_core::ArithOverflow::Wrapping,
+                exactness: axle_hir_core::verdict::OverflowSafety::of(
+                    axle_hir_core::verdict::ArithOverflow::Wrapping,
                 ),
             }),
         )
@@ -770,7 +771,7 @@ mod tests {
     fn test_run_leaves_a_reduction_over_its_own_bound_scalar() {
         let mut program = axle_hir::HirProgram::new();
         program.push_function(axle_hir::HirFunction {
-            id: axle_hir_core::FunctionId::new(0),
+            id: axle_hir_core::ids::FunctionId::new(0),
             name: "main".into(),
             body: HirBlock::new(vec![reduction_over_its_bound()], span()),
             span: span(),
@@ -903,7 +904,7 @@ mod tests {
     fn vectorisation_records(statements: Vec<HirStmt>) -> Vec<axle_sema_decisions::Decision> {
         let mut program = axle_hir::HirProgram::new();
         program.push_function(axle_hir::HirFunction {
-            id: axle_hir_core::FunctionId::new(0),
+            id: axle_hir_core::ids::FunctionId::new(0),
             name: "main".into(),
             body: HirBlock::new(statements, span()),
             span: span(),
@@ -935,7 +936,10 @@ mod tests {
             777,
         )]);
         assert_eq!(log.len(), 1, "one verdict per loop: {log:?}");
-        assert_eq!(log[0].function, Some(axle_hir_core::FunctionId::new(0)));
+        assert_eq!(
+            log[0].function,
+            Some(axle_hir_core::ids::FunctionId::new(0))
+        );
         assert_eq!(
             log[0].node,
             Some(HirNodeId::new(777)),

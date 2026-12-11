@@ -46,7 +46,9 @@ use axle_hir::visitor::{walk_hir_stmt_mut, HirVisitMut};
 use axle_hir::{
     HirExpr, HirExprKind, HirLoopGuardRanges, HirProgram, HirStmt, HirStmtKind, HirWhileStmt,
 };
-use axle_hir_core::{CmpOp, HirNodeId, HirTripCount, LocalId};
+use axle_hir_core::ids::{HirNodeId, LocalId};
+use axle_hir_core::ops::CmpOp;
+use axle_hir_core::verdict::HirTripCount;
 use axle_interval::{Interval, POS_INF};
 
 use axle_sema_decisions::{record, Blocker, Decision, Outcome, Subject};

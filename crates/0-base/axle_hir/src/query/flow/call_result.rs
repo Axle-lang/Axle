@@ -9,7 +9,7 @@
 //! argument may this value name? — answers nothing, and the view the awaiter
 //! holds would read as a value of its own.
 
-use axle_hir_core::HirType;
+use axle_hir_core::ty::HirType;
 
 use crate::{HirCallExpr, HirExpr, HirExprKind};
 
@@ -61,7 +61,8 @@ impl HirExpr {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir_core::{FunctionId, HirNodeId, HirType};
+    use axle_hir_core::ids::{FunctionId, HirNodeId};
+    use axle_hir_core::ty::HirType;
 
     use crate::{HirAwait, HirCallExpr, HirCallTarget, HirExpr, HirExprKind};
 

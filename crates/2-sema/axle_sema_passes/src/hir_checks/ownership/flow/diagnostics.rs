@@ -14,7 +14,7 @@ use axle_diagnostics::Span;
 use axle_hir::{
     HirExpr, HirExprKind, HirFieldExpr, HirIndexExpr, HirLValue, PlaceRef, RootBinding,
 };
-use axle_hir_core::TypeId;
+use axle_hir_core::ids::TypeId;
 
 use super::field_chain::FieldChain;
 use super::state::{BindingKey, BindingState, State};

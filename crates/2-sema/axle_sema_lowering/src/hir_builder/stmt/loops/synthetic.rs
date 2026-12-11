@@ -16,7 +16,9 @@
 use axle_ast::Mutability;
 use axle_diagnostics::Span;
 use axle_hir::{HirExpr, HirLocal, HirStmt, HirStmtKind, HirVariableDecl};
-use axle_hir_core::{HirType, LocalId, LocalRole};
+use axle_hir_core::ids::LocalId;
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::LocalRole;
 
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::scope::{Symbol, SymbolKind};

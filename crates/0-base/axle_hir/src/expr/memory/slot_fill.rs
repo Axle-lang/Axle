@@ -9,7 +9,7 @@
 //! its own oracle for the first half and matches on [`SlotFill`], so no reader
 //! re-matches `HirExprKind` to decide what a stored value is.
 
-use axle_hir_core::{LocalId, ParamId};
+use axle_hir_core::ids::{LocalId, ParamId};
 
 use crate::expr::{HirCallExpr, HirExpr, StorageOrigin};
 
@@ -79,7 +79,8 @@ impl HirExpr {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir_core::{HirNodeId, HirType, LocalId, ParamId};
+    use axle_hir_core::ids::{HirNodeId, LocalId, ParamId};
+    use axle_hir_core::ty::HirType;
 
     use super::SlotFill;
     use crate::expr::{HirExpr, HirExprKind};

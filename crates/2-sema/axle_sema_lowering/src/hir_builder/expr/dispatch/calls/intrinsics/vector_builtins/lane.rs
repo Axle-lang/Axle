@@ -12,7 +12,7 @@
 
 use axle_diagnostics::Span;
 use axle_hir::HirExpr;
-use axle_hir_core::{VectorOp, VectorShape};
+use axle_hir_core::vector::{VectorOp, VectorShape};
 
 use super::{
     make_vec_call,

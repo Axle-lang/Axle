@@ -6,7 +6,7 @@
 //! sub-shapes live in [`crate::program::model::type_def`].
 
 use axle_diagnostics::Span;
-use axle_hir_core::{FunctionId, TypeId};
+use axle_hir_core::ids::{FunctionId, TypeId};
 
 use crate::program::ClassFacts;
 
@@ -108,7 +108,7 @@ impl HirTypeDef {
                 // lowering; a reservation has not seen it. Nothing may read it
                 // from here — `scalar_signedness` collects it from the
                 // completed table, which is the only place it is true.
-                backing: axle_hir_core::HirType::I32,
+                backing: axle_hir_core::ty::HirType::I32,
                 variants: Vec::new(),
                 implements: Vec::new(),
                 methods: Vec::new(),
@@ -116,7 +116,7 @@ impl HirTypeDef {
             },
             DeclaredKind::Alias => HirTypeDef::Alias {
                 name,
-                target: axle_hir_core::HirType::Error,
+                target: axle_hir_core::ty::HirType::Error,
                 span,
             },
         }

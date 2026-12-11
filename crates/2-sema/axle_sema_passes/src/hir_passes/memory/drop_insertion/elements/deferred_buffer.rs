@@ -18,7 +18,7 @@ use std::collections::{HashMap, HashSet};
 
 use axle_hir::visitor::{walk_hir_expr, walk_hir_function, walk_hir_stmt, HirVisit};
 use axle_hir::{HirExpr, HirExprKind, HirFunction, HirLValue, HirStmt, HirStmtKind};
-use axle_hir_core::LocalId;
+use axle_hir_core::ids::LocalId;
 
 /// The bindings of `f` declared `null` whose every store hands this scope a
 /// buffer it owns. `acquires` answers one store's value.

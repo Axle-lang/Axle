@@ -16,7 +16,8 @@
 use std::collections::HashSet;
 
 use axle_hir::{HirProgram, HirTypeDef};
-use axle_hir_core::{HirType, TypeId};
+use axle_hir_core::ids::TypeId;
+use axle_hir_core::ty::HirType;
 
 use crate::error::SemanticError;
 use crate::hir_checks::harness;

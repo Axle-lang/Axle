@@ -31,7 +31,7 @@ use axle_hir::{
     ExprWrite, HirBlock, HirExpr, HirExprKind, HirFunction, HirLValue, HirProgram, HirStmt,
     HirStmtKind,
 };
-use axle_hir_core::{FunctionId, ParamId, TypeId};
+use axle_hir_core::ids::{FunctionId, ParamId, TypeId};
 
 use axle_sema_ownership::SharingLedger;
 

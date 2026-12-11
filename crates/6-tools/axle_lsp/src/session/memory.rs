@@ -12,8 +12,10 @@ use axle_common::OwnershipKind;
 use axle_hir::{
     walk_hir_expr, walk_hir_function, HirExpr, HirExprKind, HirFunction, HirLValue, HirVisit,
 };
+use axle_hir_core::ids::{LocalId, ParamId};
+use axle_hir_core::ty::HirType;
 use axle_hir_core::ty::Tier;
-use axle_hir_core::{HirType, LocalId, ParamId, SlotClass};
+use axle_hir_core::verdict::SlotClass;
 
 /// Which binding a hover is about.
 #[derive(Clone, Copy, PartialEq, Eq)]

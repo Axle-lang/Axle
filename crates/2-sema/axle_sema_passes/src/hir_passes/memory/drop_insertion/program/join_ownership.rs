@@ -13,7 +13,7 @@
 
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
 use axle_hir::{HirBlock, HirExpr, HirExprKind};
-use axle_hir_core::SlotOwnership;
+use axle_hir_core::verdict::SlotOwnership;
 
 use crate::hir_analyses::memory::launch_result::AwaitedValues;
 

@@ -17,7 +17,7 @@
 
 use std::collections::HashMap;
 
-use axle_hir_core::HirNodeId;
+use axle_hir_core::ids::HirNodeId;
 
 use crate::expr::HirExpr;
 use crate::program::HirProgram;
@@ -68,7 +68,9 @@ impl HirVisit for IdCensus {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir_core::{ArithOp, HirType, LambdaId, ScalarSignedness};
+    use axle_hir_core::ids::LambdaId;
+    use axle_hir_core::ops::ArithOp;
+    use axle_hir_core::ty::{HirType, ScalarSignedness};
 
     use super::*;
     use crate::expr::{HirArithBinary, HirExprKind};

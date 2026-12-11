@@ -7,7 +7,7 @@
 //! check refuses each of them. Read-only, over one body.
 
 use axle_diagnostics::Span;
-use axle_hir_core::{BoundedWindow, HirType};
+use axle_hir_core::ty::{BoundedWindow, HirType};
 
 use crate::expr::{HirExpr, HirExprKind};
 use crate::program::HirFunction;
@@ -60,7 +60,9 @@ impl HirVisit for WindowChecks {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir_core::{CastKind, HirNodeId, ScalarSignedness};
+    use axle_hir_core::ids::HirNodeId;
+    use axle_hir_core::ops::CastKind;
+    use axle_hir_core::ty::ScalarSignedness;
 
     use super::*;
     use crate::expr::HirCastExpr;

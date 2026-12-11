@@ -48,7 +48,8 @@ pub fn recorder() -> Option<Recorder> {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir_core::{HirNodeId, Reason};
+    use axle_hir_core::ids::HirNodeId;
+    use axle_hir_core::stamp::Reason;
 
     use super::*;
     use crate::{Blocker, Outcome, Subject};

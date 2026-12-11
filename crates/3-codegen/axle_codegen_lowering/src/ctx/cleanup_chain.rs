@@ -178,7 +178,8 @@ mod tests {
     use axle_hir::{
         HirBlock, HirFunction, HirLocal, HirProgram, HirStmt, HirStmtKind, HirVariableDecl,
     };
-    use axle_hir_core::{HirType, LocalId};
+    use axle_hir_core::ids::LocalId;
+    use axle_hir_core::ty::HirType;
 
     use axle_codegen_llvm_kernel::ir::Context;
 

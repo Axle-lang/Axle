@@ -20,7 +20,8 @@ use std::collections::{HashMap, HashSet};
 
 use axle_hir::visitor::{walk_hir_expr, walk_hir_lvalue, walk_hir_stmt, HirVisit};
 use axle_hir::{CaptureSource, HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind};
-use axle_hir_core::{HirType, LocalId};
+use axle_hir_core::ids::LocalId;
+use axle_hir_core::ty::HirType;
 
 /// What a binding's initialiser is, for the inc/dec pair.
 pub enum RcInitSource<'e> {
@@ -409,7 +410,7 @@ fn resolve_pure_shared_source(expr: &HirExpr) -> Option<&HirExpr> {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{HirCallExpr, HirCallTarget, HirFieldExpr};
-    use axle_hir_core::{FunctionId, HirNodeId, TypeId};
+    use axle_hir_core::ids::{FunctionId, HirNodeId, TypeId};
 
     use super::*;
 

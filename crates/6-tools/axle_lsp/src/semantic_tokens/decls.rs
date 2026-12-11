@@ -13,7 +13,8 @@
 
 use axle_diagnostics::{SourceId, Span};
 use axle_hir::{HirField, HirFunction, HirProgram, HirTypeDef};
-use axle_hir_core::{naming, HirFunctionKind};
+use axle_hir_core::naming;
+use axle_hir_core::verdict::HirFunctionKind;
 
 use axle_lexer::Token;
 

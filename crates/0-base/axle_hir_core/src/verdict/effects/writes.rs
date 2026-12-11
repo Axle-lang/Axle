@@ -12,7 +12,7 @@
 
 use std::collections::BTreeSet;
 
-use crate::TypeId;
+use crate::ids::TypeId;
 
 /// A field's storage: the class that declares it and its position in that
 /// class's flattened layout. Two receivers may be one object, so a store is

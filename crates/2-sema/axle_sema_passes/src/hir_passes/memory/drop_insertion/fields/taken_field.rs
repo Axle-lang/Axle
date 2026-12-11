@@ -51,7 +51,9 @@ use axle_hir::{
     HirExpr, HirExprKind, HirFieldExpr, HirFunction, HirLValue, HirStmt, HirStmtKind, HirTypeDef,
     HirVariableDecl,
 };
-use axle_hir_core::{Finalization, HirType, LocalId, TypeId};
+use axle_hir_core::ids::{LocalId, TypeId};
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::Finalization;
 
 /// One field of an object a local holds: the place a `return` empties.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

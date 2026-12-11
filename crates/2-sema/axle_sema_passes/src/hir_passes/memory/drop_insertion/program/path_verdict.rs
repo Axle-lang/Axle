@@ -5,7 +5,9 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_hir::{HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirMatch, HirPattern};
-use axle_hir_core::{HirType, LocalId, ResultAlias};
+use axle_hir_core::ids::LocalId;
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::ResultAlias;
 
 use axle_sema_facts::ownership::reclaim::{is_fresh_owned_alloc_with, FreshTemps};
 

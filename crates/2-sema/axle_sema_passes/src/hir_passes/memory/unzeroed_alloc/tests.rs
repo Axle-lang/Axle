@@ -8,10 +8,13 @@ use axle_hir::{
     HirExpr, HirExprKind, HirForOfStmt, HirForPattern, HirIfStmt, HirIncDecExpr, HirIndexExpr,
     HirLValue, HirNewArray, HirRangeBinary, HirStmt, HirStmtKind, HirVariableDecl, HirWhileStmt,
 };
-use axle_hir_core::{
-    AccessBytes, ArithOp, BoundsCheckPolicy, CastKind, CmpOp, FunctionId, HirAllocStrategy,
-    HirLenSource, HirNodeId, HirType, IncDecOp, IndexSignedness, LocalId, ParamId, RangeSignedness,
-    ScalarSignedness, Stamped,
+use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, ParamId};
+use axle_hir_core::ops::{ArithOp, CastKind, CmpOp, IncDecOp};
+use axle_hir_core::stamp::Stamped;
+use axle_hir_core::ty::{HirType, ScalarSignedness};
+use axle_hir_core::verdict::{
+    AccessBytes, BoundsCheckPolicy, HirAllocStrategy, HirLenSource, IndexSignedness,
+    RangeSignedness,
 };
 
 use axle_sema_facts::place::addr_taken;
@@ -611,8 +614,8 @@ fn test_unzeroed_alloc_store_through_method_call_keeps_calloc() {
     let quiet = QuietCallees::of(&[FunctionId::new(CALLEE)]);
     let method = call_of(
         HirCallTarget::Method {
-            class: axle_hir_core::TypeId::new(1),
-            method: axle_hir_core::MethodId::new(0),
+            class: axle_hir_core::ids::TypeId::new(1),
+            method: axle_hir_core::ids::MethodId::new(0),
         },
         vec![local_expr(2)],
     );

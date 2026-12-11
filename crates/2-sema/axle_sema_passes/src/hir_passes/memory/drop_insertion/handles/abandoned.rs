@@ -32,7 +32,7 @@ use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
     CaptureSource, HirBlock, HirExpr, HirExprKind, HirFunction, HirLValue, HirStmt, HirStmtKind,
 };
-use axle_hir_core::LocalId;
+use axle_hir_core::ids::LocalId;
 
 use crate::hir_analyses::shared::handle_flow::{self, Unread};
 use crate::hir_passes::memory::drop_insertion::walk::block_tail::DiscardedShape;
@@ -352,7 +352,9 @@ mod tests {
         HirAssignExpr, HirBlock, HirCoroCreate, HirExpr, HirExprKind, HirFunction, HirLValue,
         HirMatch, HirMatchArm, HirPattern, HirProgram, HirStmt, HirStmtKind, HirVariableDecl,
     };
-    use axle_hir_core::{AccessBytes, FunctionId, HirNodeId, HirType, LocalId, TypeId};
+    use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, TypeId};
+    use axle_hir_core::ty::HirType;
+    use axle_hir_core::verdict::AccessBytes;
 
     use super::HandleStoreScan;
     use crate::tests;

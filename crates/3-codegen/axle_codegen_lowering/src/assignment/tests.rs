@@ -10,10 +10,14 @@ use axle_hir::{
     HirFunction, HirIncDecExpr, HirLValue, HirLocal, HirParameter, HirProgram, HirStmt,
     HirStmtKind, HirTypeDef,
 };
-use axle_hir_core::{
-    AccessBytes, ArithFit, ArithOp, ArithOverflow, ArraySize, BitOp, CompoundOp, HirLenSource,
-    HirNodeId, HirType, IncDecOp, IndexSignedness, LocalId, OverflowSafety, ParamAbiAttrs, ParamId,
-    PassId, Reason, SlotClass, Stamped, Visibility,
+use axle_hir_core::ids::{HirNodeId, LocalId, ParamId};
+use axle_hir_core::naming::Visibility;
+use axle_hir_core::ops::{ArithOp, BitOp, CompoundOp, IncDecOp};
+use axle_hir_core::stamp::{PassId, Reason, Stamped};
+use axle_hir_core::ty::{ArraySize, HirType};
+use axle_hir_core::verdict::{
+    AccessBytes, ArithFit, ArithOverflow, HirLenSource, IndexSignedness, OverflowSafety,
+    ParamAbiAttrs, SlotClass,
 };
 
 use axle_codegen_llvm_kernel::ir::Context;
@@ -299,7 +303,7 @@ fn assign_to_field_of_heap_pointer_compiles() {
     // }
     use axle_common::OwnershipKind;
     use axle_hir::{HirField, HirParameter, HirTypeDef};
-    use axle_hir_core::{ParamId, TypeId};
+    use axle_hir_core::ids::{ParamId, TypeId};
 
     let point_id = TypeId::new(0);
     let p_param = ParamId::new(0);
@@ -763,7 +767,8 @@ fn consecutive_stores_to_same_local_collapse_to_one() {
 #[cfg(test)]
 fn bool_array_param() -> (axle_hir::HirParameter, HirType) {
     use axle_hir::HirParameter;
-    use axle_hir_core::{ArraySize, ParamId};
+    use axle_hir_core::ids::ParamId;
+    use axle_hir_core::ty::ArraySize;
     let arr_ty = HirType::Array {
         elem: Box::new(HirType::Bool),
         size: ArraySize::Static(4),
@@ -1042,7 +1047,7 @@ fn addr_of_literal_uses_fallback_temp() {
 #[test]
 fn deref_pointer_param_loads() {
     use axle_hir::HirParameter;
-    use axle_hir_core::ParamId;
+    use axle_hir_core::ids::ParamId;
     let ptr_ty = HirType::Ptr(Some(Box::new(HirType::I32)));
     let deref = HirExpr::new(
         HirNodeId::new(0),
@@ -1579,7 +1584,7 @@ fn probe_index_fn() -> HirFunction {
 }
 
 /// `probe_index()` as an index expression.
-fn probe_index_call(callee: axle_hir_core::FunctionId) -> HirExpr {
+fn probe_index_call(callee: axle_hir_core::ids::FunctionId) -> HirExpr {
     HirExpr::new(
         HirNodeId::new(0),
         Span::dummy(),

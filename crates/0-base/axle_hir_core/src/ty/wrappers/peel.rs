@@ -4,8 +4,8 @@
 //! arm) so adding a new `HirType` variant forces a compile-time
 //! decision per peeler.
 
+use crate::ids::TypeId;
 use crate::ty::HirType;
-use crate::TypeId;
 
 impl HirType {
     /// Peel pointer / nullable / arena wrappers down to the underlying
@@ -352,7 +352,8 @@ impl HirType {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{ArenaId, ArraySize};
+    use crate::ids::ArenaId;
+    use crate::ty::ArraySize;
 
     /// The class the `Future` / `Range` peeling tests name.
     const NAMED_CLASS: u32 = 3;

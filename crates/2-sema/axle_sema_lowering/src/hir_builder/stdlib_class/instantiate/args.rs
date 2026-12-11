@@ -7,7 +7,9 @@
 
 use axle_ast::AxleType;
 use axle_diagnostics::Span;
-use axle_hir_core::{ty, HirType, TypeId};
+use axle_hir_core::ids::TypeId;
+use axle_hir_core::ty;
+use axle_hir_core::ty::HirType;
 
 use super::mint::TemplateShape;
 use super::{bounds, SemanticError};
@@ -157,7 +159,7 @@ pub(super) fn mono_dimension_in(ty: &HirType) -> Option<&'static str> {
 #[cfg(test)]
 mod tests {
     use axle_hir::{HirProgram, HirTypeDef};
-    use axle_hir_core::HirType;
+    use axle_hir_core::ty::HirType;
 
     use crate::error::ErrorCode;
     use crate::tests::analyze_code_recovering;

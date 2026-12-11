@@ -167,7 +167,7 @@ mod tests {
 
     #[test]
     fn moved_flag_temp_names_the_local_and_cannot_be_spelled_in_source() {
-        let name = moved_flag_temp(crate::LocalId::new(4));
+        let name = moved_flag_temp(crate::ids::LocalId::new(4));
         assert_eq!(name, "__moved$4");
         assert!(is_compiler_temporary(&name));
     }

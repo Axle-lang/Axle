@@ -7,7 +7,8 @@
 
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt, HirStmtKind};
-use axle_hir_core::{CastKind, HirType};
+use axle_hir_core::ops::CastKind;
+use axle_hir_core::ty::HirType;
 
 use super::analyze_code;
 

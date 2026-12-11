@@ -403,9 +403,9 @@ fn widen_states(prev: &NodeFacts, cand: &NodeFacts, assumed: &[(DiffKey, MaxBoun
 /// six-positional call would invite transposing the edge lists.
 pub(crate) struct SolveInputs<'a, 'b> {
     pub(crate) scan: &'a mut Cfg<'b>,
-    pub(crate) nonneg: &'a HashSet<axle_hir_core::LocalId>,
+    pub(crate) nonneg: &'a HashSet<axle_hir_core::ids::LocalId>,
     pub(crate) inv: &'a [invariant::InvEdge],
-    pub(crate) helpers: &'a HashMap<axle_hir_core::FunctionId, grow::GrowHelper>,
+    pub(crate) helpers: &'a HashMap<axle_hir_core::ids::FunctionId, grow::GrowHelper>,
     pub(crate) table: &'a MethodTable,
     pub(crate) assumed: &'a Assumed,
 }

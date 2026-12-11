@@ -21,7 +21,8 @@
 
 use axle_common::abi::symbol;
 use axle_hir::HirExpr;
-use axle_hir_core::{HirType, RefcountAtomicity};
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::RefcountAtomicity;
 
 use axle_codegen_llvm_kernel::atomics::{Ordering, SyncScope};
 use axle_codegen_llvm_kernel::downcast;
@@ -184,7 +185,7 @@ pub(crate) fn emit_weak_dec<'ctx, 'hir>(
 /// double-free.
 ///
 /// Shared by [`emit_weak_dec`] and the per-slot `Weak<U>[]` cleanup
-/// ([`axle_hir_core::ArrayElementCleanup::WeakDec`], consumed by `alloc::array_free`
+/// ([`axle_hir_core::verdict::ArrayElementCleanup::WeakDec`], consumed by `alloc::array_free`
 /// and `mem::reclaim_slot`).
 pub(crate) fn emit_weak_dec_slot<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,

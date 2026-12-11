@@ -2,7 +2,8 @@
 //! cycle filter, written to `HirProgram::inline_fields`.
 
 use axle_hir::HirProgram;
-use axle_hir_core::{FieldSlot, TypeId};
+use axle_hir_core::ids::TypeId;
+use axle_hir_core::verdict::FieldSlot;
 
 /// Fill [`HirProgram::inline_fields`] with every field whose child can live
 /// inside its parent. Idempotent over an unchanged program.

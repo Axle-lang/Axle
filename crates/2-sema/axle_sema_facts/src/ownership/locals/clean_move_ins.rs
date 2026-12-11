@@ -35,7 +35,7 @@ use axle_hir::{
     HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirFunction, HirLValue, HirProgram, HirStmt,
     HirStmtKind,
 };
-use axle_hir_core::{FunctionId, LocalId};
+use axle_hir_core::ids::{FunctionId, LocalId};
 
 use crate::ownership::reclaim::{ctor_alloc_args, is_fresh_owned_alloc};
 use crate::ownership::retention::OwnershipFacts;

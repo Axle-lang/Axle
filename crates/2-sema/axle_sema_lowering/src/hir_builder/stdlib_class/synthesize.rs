@@ -7,7 +7,10 @@
 use axle_common::abi;
 use axle_diagnostics::Span;
 use axle_hir::{HirField, HirTypeDef};
-use axle_hir_core::{naming, ClassOrigin, FunctionId, HirType, TypeId};
+use axle_hir_core::ids::{FunctionId, TypeId};
+use axle_hir_core::naming;
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::ClassOrigin;
 use axle_hir_exports::HirClassExport;
 
 use super::abstract_instances;

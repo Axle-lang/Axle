@@ -367,7 +367,8 @@ mod tests {
     use axle_common::abi::symbol;
     use axle_diagnostics::Span;
     use axle_hir::{HirBlock, HirProgram};
-    use axle_hir_core::{CallConvention, HirType};
+    use axle_hir_core::ty::HirType;
+    use axle_hir_core::verdict::CallConvention;
     use axle_hir_exports::StdlibMetadata;
 
     use axle_codegen_llvm_kernel::ir::Context;

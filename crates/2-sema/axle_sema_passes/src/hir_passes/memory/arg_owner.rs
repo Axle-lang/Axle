@@ -7,7 +7,8 @@
 //! ownership itself, only whether a value without a name needs one.
 
 use axle_hir::{HirExpr, HirExprKind};
-use axle_hir_core::{ArraySize, CastKind, HirType};
+use axle_hir_core::ops::CastKind;
+use axle_hir_core::ty::{ArraySize, HirType};
 
 /// What receives the arguments an expression carries, which decides whether an
 /// owning rvalue handed there still owes its caller a release.

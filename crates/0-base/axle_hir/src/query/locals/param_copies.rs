@@ -15,7 +15,7 @@
 use std::collections::HashMap;
 
 use axle_common::Mutability;
-use axle_hir_core::{LocalId, ParamId};
+use axle_hir_core::ids::{LocalId, ParamId};
 
 use crate::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 use crate::{CaptureSource, HirBlock, HirExpr, HirExprKind, HirFunction, HirStmt, HirStmtKind};
@@ -124,7 +124,8 @@ impl HirVisit for Collector {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir_core::{HirNodeId, HirType};
+    use axle_hir_core::ids::HirNodeId;
+    use axle_hir_core::ty::HirType;
 
     use super::*;
     use crate::{HirExpr, HirVariableDecl};

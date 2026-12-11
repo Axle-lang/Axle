@@ -1,7 +1,7 @@
 //! Direct-`@llvm` lowering for faithful libm `extern "C" fn` bindings.
 //!
 //! Sema's `hir_analyses::intrinsic_lowering` stamps
-//! [`axle_hir_core::IntrinsicLowering`] on an `extern "C" fn` whose
+//! [`axle_hir_core::tables::intrinsics::IntrinsicLowering`] on an `extern "C" fn` whose
 //! `@link(symbol = …)` is a 1:1 IEEE operation (`sqrt` / `fabs` / `floor` /
 //! `ceil` / `trunc`, plus the `f32` `floor` / `ceil`). When the call lowerer
 //! resolves such a callee it routes here instead of emitting `call @<sym>`
@@ -14,7 +14,7 @@
 //! the symbol name to pick the intrinsic.
 
 use axle_hir::HirExpr;
-use axle_hir_core::IntrinsicLowering;
+use axle_hir_core::tables::intrinsics::IntrinsicLowering;
 
 use axle_codegen_llvm_kernel::calls::CallArgs;
 use axle_codegen_llvm_kernel::downcast;

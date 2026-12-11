@@ -1,7 +1,8 @@
 //! Control-flow payloads: conditionals, `match`, `match type`, null coalescing and shared unwrap.
 
 use axle_diagnostics::Span;
-use axle_hir_core::{HirType, LocalId};
+use axle_hir_core::ids::LocalId;
+use axle_hir_core::ty::HirType;
 
 use crate::expr::{HirExpr, HirExprKind};
 use crate::pattern::HirPattern;
@@ -119,5 +120,5 @@ pub struct HirTryUnwrap {
     pub inner: Box<HirExpr>,
     /// Whether the decrement keeps its null guard.
     #[serde(default)]
-    pub nullability: axle_hir_core::PointerNullability,
+    pub nullability: axle_hir_core::verdict::PointerNullability,
 }

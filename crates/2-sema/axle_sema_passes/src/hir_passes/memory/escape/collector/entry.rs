@@ -13,7 +13,7 @@ use std::collections::{HashMap, HashSet};
 
 use axle_hir::visitor::HirVisit;
 use axle_hir::HirBlock;
-use axle_hir_core::{HirNodeId, TypeId};
+use axle_hir_core::ids::{HirNodeId, TypeId};
 
 use super::EscapeCollector;
 use crate::hir_passes::memory::drop_insertion::{CallMoves, TakenFields};

@@ -12,7 +12,8 @@
 //! owns the question of whether the condition dominates the edge.
 
 use axle_hir::{HirCmpBinary, HirExpr, HirExprKind};
-use axle_hir_core::{CmpOp, LocalId, LogicOp};
+use axle_hir_core::ids::LocalId;
+use axle_hir_core::ops::{CmpOp, LogicOp};
 use axle_interval::{Interval, NEG_INF, POS_INF};
 
 use axle_sema_facts::int::ty_range::int_type_range;
@@ -186,7 +187,9 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir::visitor::{walk_hir_expr, HirVisit};
     use axle_hir::HirLogicBinary;
-    use axle_hir_core::{BoundsCheckPolicy, HirNodeId, HirType, ScalarSignedness};
+    use axle_hir_core::ids::HirNodeId;
+    use axle_hir_core::ty::{HirType, ScalarSignedness};
+    use axle_hir_core::verdict::BoundsCheckPolicy;
 
     use crate::tests::analyze_code_without_transforms;
     use crate::Transform;

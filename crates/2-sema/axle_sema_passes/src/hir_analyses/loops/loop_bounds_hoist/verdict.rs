@@ -19,7 +19,8 @@
 //! premise the whole body failed.
 
 use axle_hir::HirExpr;
-use axle_hir_core::{HirNodeId, Reason};
+use axle_hir_core::ids::HirNodeId;
+use axle_hir_core::stamp::Reason;
 
 use axle_sema_decisions::{record, Blocker, Decision, Outcome, Subject};
 
@@ -91,7 +92,8 @@ pub(super) fn loop_declined(bound: &HirExpr, blocker: Blocker, detail: &'static 
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::HirExprKind;
-    use axle_hir_core::{HirNodeId, HirType};
+    use axle_hir_core::ids::HirNodeId;
+    use axle_hir_core::ty::HirType;
 
     use super::*;
 

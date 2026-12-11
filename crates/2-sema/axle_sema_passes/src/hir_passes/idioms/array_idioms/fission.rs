@@ -29,7 +29,7 @@
 use std::collections::HashSet;
 
 use axle_hir::{HirBlock, HirExpr, HirExprKind, HirLValue, HirRangeBinary, HirStmt, HirStmtKind};
-use axle_hir_core::LocalId;
+use axle_hir_core::ids::LocalId;
 
 use super::alias::peel_local;
 use super::recognise::NormalisedLoop;
@@ -180,9 +180,12 @@ mod tests {
     use axle_common::Mutability;
     use axle_diagnostics::Span;
     use axle_hir::{HirArithBinary, HirAssignExpr, HirIndexExpr, HirRangeBinary, HirVariableDecl};
-    use axle_hir_core::{
-        AccessBytes, ArithOp, BoundsCheckPolicy, HirAllocStrategy, HirLenSource, HirNodeId,
-        HirType, IndexSignedness, ScalarSignedness, Stamped,
+    use axle_hir_core::ids::HirNodeId;
+    use axle_hir_core::ops::ArithOp;
+    use axle_hir_core::stamp::Stamped;
+    use axle_hir_core::ty::{HirType, ScalarSignedness};
+    use axle_hir_core::verdict::{
+        AccessBytes, BoundsCheckPolicy, HirAllocStrategy, HirLenSource, IndexSignedness,
     };
 
     use std::collections::HashMap;

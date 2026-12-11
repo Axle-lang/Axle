@@ -76,7 +76,7 @@ Auto-imported via `prelude.toml`. Lazy-synthesized on first reference — user c
 ### `runtime/console` — typed stdio
 
 `print` / `println` / `eprint` / `eprintln` are bare prelude vocabulary: a
-call resolves straight to its `BuiltinId` (`axle_hir_core::builtins::BuiltinSpec::bare_prelude`)
+call resolves straight to its `BuiltinId` (`axle_hir_core::tables::builtins::bare_prelude_id_for`)
 with **no** `use` and **no** receiver — `println("hi")`, not `Console::println("hi")`.
 `print` / `println` route through `axle_printf_*`; `eprint` / `eprintln` route through the
 stderr-writing `axle_eprintf_*` twins (`axle_codegen_lowering::builtins::print::PrintStream`). Every

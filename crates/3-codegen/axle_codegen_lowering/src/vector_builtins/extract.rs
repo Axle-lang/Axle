@@ -6,7 +6,7 @@
 //! not re-derive the lane. Result is the lane scalar.
 
 use axle_hir::HirExpr;
-use axle_hir_core::VectorShape;
+use axle_hir_core::vector::VectorShape;
 
 use axle_codegen_llvm_kernel::downcast;
 use axle_codegen_llvm_kernel::ir::Value;

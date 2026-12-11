@@ -7,7 +7,8 @@
 //! two values one buffer, which is the sharing `copy` exists to end.
 
 use axle_hir::{HirProgram, HirTypeDef};
-use axle_hir_core::{ArraySize, HirType, TypeId};
+use axle_hir_core::ids::TypeId;
+use axle_hir_core::ty::{ArraySize, HirType};
 
 /// The method a class declares to say how one of its objects is duplicated.
 pub(super) const CLONE_METHOD: &str = "clone";
@@ -207,7 +208,7 @@ impl CopyShape {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::HirField;
-    use axle_hir_core::Visibility;
+    use axle_hir_core::naming::Visibility;
 
     use super::*;
 

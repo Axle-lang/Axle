@@ -1,7 +1,9 @@
 //! Unit tests of the `collections` module.
 
 use axle_ast::Mutability;
-use axle_hir_core::{BoundsCheckPolicy, HirLenSource, LocalId, Stamped};
+use axle_hir_core::ids::LocalId;
+use axle_hir_core::stamp::Stamped;
+use axle_hir_core::verdict::{BoundsCheckPolicy, HirLenSource};
 
 use super::*;
 use crate::hir_builder::expr::leaves::literals;

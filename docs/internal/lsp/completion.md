@@ -84,11 +84,11 @@ trigger_characters: Some(vec![".".into(), ":".into()])
 | Receiver type | Producer |
 |---|---|
 | `User(TypeId)` | Dispatch on `hir.types[id]`. `Class` and `Exception` return fields and instance methods, plus inherited members through `base` and each `trait`, walking at most `limits::MAX_INHERITANCE_DEPTH` (64) steps. Static methods are left out: they are reached through `::`. `Struct` returns its fields. `Trait` returns its methods and inherited trait methods. `Enum` returns nothing: variants are reached as `Enum::Variant`, not `e.Variant`. |
-| `String` | `axle_hir_core::primitive_methods::STRING_METHODS`, the same table sema dispatches against. |
+| `String` | `axle_hir_core::tables::primitive_methods::STRING_METHODS`, the same table sema dispatches against. |
 | `HeapOwned`, `HeapShared`, `Borrow`, `Nullable` | Unwrap and recurse on the inner type. |
 | Any receiver a `NUMERIC_METHODS` row names | The table's rows filtered by **exact** receiver equality, so `i32` never offers an `f64` row. |
 
-Built-in properties such as `arr.length` and `string.length` come from `axle_hir_core::builtin_properties`, the table sema resolves member access against.
+Built-in properties such as `arr.length` and `string.length` come from `axle_hir_core::tables::builtin_properties`, the table sema resolves member access against.
 
 When the current analysis does not resolve the receiver (typically while the file is mid-edit and does not parse), `member_items` falls back to `member_items_by_name`: it reads the identifier before the `.` from the rope and looks its declared type up by name in the last good analysis, scoped to the function enclosing the cursor first and refused when same-named declarations elsewhere disagree on the type. Comment suppression asks the lexer (`completion/lexical_state.rs`), so a line inside a multi-line `/* */` block is silent too. A receiver that is not a plain identifier (a call, an index) yields `[]` rather than a guess.
 

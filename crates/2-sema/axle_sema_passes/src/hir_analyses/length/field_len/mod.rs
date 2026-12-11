@@ -39,7 +39,7 @@ mod stamp;
 
 use axle_hir::visitor::HirVisitMut;
 use axle_hir::HirProgram;
-use axle_hir_core::TypeId;
+use axle_hir_core::ids::TypeId;
 
 /// A class field, keyed the way both a read (`HirFieldExpr`) and a write
 /// (`HirLValue::Field`) spell it.

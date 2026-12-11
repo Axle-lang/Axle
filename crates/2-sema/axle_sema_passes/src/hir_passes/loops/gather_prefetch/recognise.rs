@@ -7,7 +7,9 @@ use std::collections::HashSet;
 
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
 use axle_hir::{HirBlock, HirExpr, HirExprKind, HirStmt, HirStmtKind};
-use axle_hir_core::{HirLenSource, HirType, LocalId};
+use axle_hir_core::ids::LocalId;
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::HirLenSource;
 
 use axle_sema_decisions::Blocker;
 use axle_sema_facts::place::index::{classify, IndexClass};
@@ -292,7 +294,7 @@ fn qualify(
 /// original would, in the same iteration and before it, so the trap a program
 /// was going to take is the trap it takes.
 ///
-/// A **trapping cast** ([`axle_hir_core::CastKind::is_trapping`]) is not, and the
+/// A **trapping cast** ([`axle_hir_core::ops::CastKind::is_trapping`]) is not, and the
 /// division argument is exactly what excludes it: the hint runs against the
 /// *lookahead* index, not the operand the body reaches, so a
 /// `narrowChecked<T>` inside a rematerialised index aborts on a value the

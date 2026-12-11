@@ -71,7 +71,7 @@ use std::collections::HashMap;
 
 use axle_hir::query::return_sites;
 use axle_hir::{HirFunction, HirProgram, HirReturnBound};
-use axle_hir_core::{FunctionId, HirNodeId, ParamId};
+use axle_hir_core::ids::{FunctionId, HirNodeId, ParamId};
 use axle_interval::Interval;
 
 use axle_sema_facts::int::ty_range::int_type_range;
@@ -316,7 +316,8 @@ mod tests {
     use axle_hir::{
         HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirStmt, HirStmtKind,
     };
-    use axle_hir_core::{HirNodeId, HirType};
+    use axle_hir_core::ids::HirNodeId;
+    use axle_hir_core::ty::HirType;
 
     use super::*;
 

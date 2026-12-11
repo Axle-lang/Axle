@@ -6,10 +6,10 @@
 
 use axle_diagnostics::Span;
 use axle_hir::{pretty, HirCastExpr, HirExpr, HirExprKind, HirFieldExpr, HirIndexExpr, HirTypeDef};
-use axle_hir_core::{
-    AccessBytes, CastKind, HirLenSource, HirType, IndexSignedness, LocalId, ParamId,
-    ScalarSignedness, TypeId,
-};
+use axle_hir_core::ids::{LocalId, ParamId, TypeId};
+use axle_hir_core::ops::CastKind;
+use axle_hir_core::ty::{HirType, ScalarSignedness};
+use axle_hir_core::verdict::{AccessBytes, HirLenSource, IndexSignedness};
 
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;

@@ -6,7 +6,8 @@ use axle_common::Mutability;
 use axle_hir::{
     HirBlock, HirConditional, HirExpr, HirExprKind, HirStmt, HirStmtKind, HirVariableDecl,
 };
-use axle_hir_core::{HirNodeId, HirType, LocalId, TypeId};
+use axle_hir_core::ids::{HirNodeId, LocalId, TypeId};
+use axle_hir_core::ty::HirType;
 
 use super::tests::{
     analyse_then_promote, heap_node, make_program_with_body, sp, tiers, HEAP, STACK,

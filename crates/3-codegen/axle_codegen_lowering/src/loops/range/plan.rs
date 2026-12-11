@@ -5,7 +5,8 @@
 
 use axle_common::VectorizeHint;
 use axle_hir::{HirBlock, HirBoundsPrecheck, HirExpr, HirForPattern, InclusiveStep};
-use axle_hir_core::{HirTripCount, HirType};
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::HirTripCount;
 
 use crate::loops::emit::IterationScope;
 

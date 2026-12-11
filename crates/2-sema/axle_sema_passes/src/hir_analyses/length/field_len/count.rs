@@ -16,7 +16,7 @@ use std::collections::HashMap;
 
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
 use axle_hir::{HirExpr, HirExprKind, HirGlobal};
-use axle_hir_core::ParamId;
+use axle_hir_core::ids::ParamId;
 
 use axle_sema_facts::int::const_eval::const_int;
 

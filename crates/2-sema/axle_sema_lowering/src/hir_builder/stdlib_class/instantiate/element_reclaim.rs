@@ -37,7 +37,9 @@ use axle_hir::{
     HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirFunction, HirIndexExpr, HirLValue, HirStmt,
     HirStmtKind, NodeBuilder, NodeIdAllocator,
 };
-use axle_hir_core::{AccessBytes, ArrayElementCleanup, ContainerMove, HirType, ParamId, TypeId};
+use axle_hir_core::ids::{ParamId, TypeId};
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::{AccessBytes, ArrayElementCleanup, ContainerMove};
 
 use super::slot_ownership::{self, SlotOwnership};
 

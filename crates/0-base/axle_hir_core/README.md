@@ -50,8 +50,8 @@ the rows above its own.
 | 4 | `vector` | the lane kinds and shapes of a `Vec<elem, lanes>`, and the builtin operations over them |
 | 4 | `tables` | `builtins`, `primitive_methods`, `intrinsics`, `atomics`, `integer_intents`, `builtin_properties`, `vector_math` |
 
-Every name a reader needs is published at the crate root (`axle_hir_core::TypeId`,
-`axle_hir_core::HirType`, `axle_hir_core::Stamped`). `axle_hir` re-exports none
+Every name a reader needs is published at the crate root (`axle_hir_core::ids::TypeId`,
+`axle_hir_core::ty::HirType`, `axle_hir_core::stamp::Stamped`). `axle_hir` re-exports none
 of them: a reader names the crate that defines the thing.
 
 ## A verdict has a conservative default

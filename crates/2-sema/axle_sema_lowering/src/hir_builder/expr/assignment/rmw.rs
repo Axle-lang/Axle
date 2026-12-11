@@ -43,7 +43,9 @@
 use core::mem;
 
 use axle_hir::{HirExpr, HirExprKind, HirLValue};
-use axle_hir_core::{ArithOp, ArithOverflow, CompoundOp, HirType};
+use axle_hir_core::ops::{ArithOp, CompoundOp};
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::ArithOverflow;
 
 /// Rebuild `rhs` as the value half of a read-modify-write when the plain
 /// assignment `lv = rhs` is really `place = place OP value`.
@@ -208,10 +210,11 @@ mod tests {
     use axle_hir::{
         CallEffect, HirArithBinary, HirBitBinary, HirCallExpr, HirCallTarget, HirIndexExpr,
     };
-    use axle_hir_core::{
-        AccessBytes, ArraySize, BitOp, BoundsCheckPolicy, FunctionId, HirLenSource, HirNodeId,
-        IndexSignedness, LocalId, ScalarSignedness, Stamped,
-    };
+    use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId};
+    use axle_hir_core::ops::BitOp;
+    use axle_hir_core::stamp::Stamped;
+    use axle_hir_core::ty::{ArraySize, ScalarSignedness};
+    use axle_hir_core::verdict::{AccessBytes, BoundsCheckPolicy, HirLenSource, IndexSignedness};
 
     use super::*;
 
@@ -419,7 +422,7 @@ mod tests {
 mod source_fixtures {
     use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
     use axle_hir::{HirExpr, HirExprKind, HirFunction, HirProgram};
-    use axle_hir_core::{BitOp, CompoundOp};
+    use axle_hir_core::ops::{BitOp, CompoundOp};
 
     use crate::tests::{analyze_code_uninlined, raised_codes};
 

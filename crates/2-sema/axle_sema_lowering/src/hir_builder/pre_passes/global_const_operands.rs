@@ -13,7 +13,7 @@
 use axle_ast::BinaryOp;
 use axle_diagnostics::Span;
 use axle_hir::HirConstValue;
-use axle_hir_core::HirType;
+use axle_hir_core::ty::HirType;
 
 use super::folded_const::FoldedConst;
 use crate::assignability::{join_numeric, NumericJoin};

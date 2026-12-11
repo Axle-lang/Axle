@@ -8,7 +8,8 @@
 
 use axle_diagnostics::Span;
 use axle_hir::{HirBitBinary, HirExpr, HirExprKind};
-use axle_hir_core::{BitOp, HirType, ScalarSignedness};
+use axle_hir_core::ops::BitOp;
+use axle_hir_core::ty::{HirType, ScalarSignedness};
 
 use super::bit_vector::{self, VectorBitOperands};
 use super::shift_count;

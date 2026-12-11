@@ -20,7 +20,9 @@ use std::collections::{HashMap, HashSet};
 
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
 use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirProgram, HirTypeDef};
-use axle_hir_core::{FunctionId, HirType, SpawnRuntime, TypeId};
+use axle_hir_core::ids::{FunctionId, TypeId};
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::SpawnRuntime;
 
 use axle_sema_facts::ownership::retention::OwnershipFacts;
 
@@ -365,7 +367,8 @@ mod tests {
 
     use axle_diagnostics::Span;
     use axle_hir::{HirField, HirProgram, HirTypeDef};
-    use axle_hir_core::{HirType, Visibility};
+    use axle_hir_core::naming::Visibility;
+    use axle_hir_core::ty::HirType;
 
     use super::{close_over_field_graph, EscapeSeeds};
     use crate::hir_analyses::thread_locality::cause::EscapeCause;

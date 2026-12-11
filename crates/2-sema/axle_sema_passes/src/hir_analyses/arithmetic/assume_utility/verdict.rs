@@ -23,7 +23,8 @@ use axle_hir::{
     walk_hir_function, ExprWrite, HirExpr, HirExprKind, HirFunction, HirLValue, HirStmt,
     HirStmtKind,
 };
-use axle_hir_core::{ArithOp, FunctionId, LocalId, ParamId, UnaryOp};
+use axle_hir_core::ids::{FunctionId, LocalId, ParamId};
+use axle_hir_core::ops::{ArithOp, UnaryOp};
 
 /// The callee's use of one parameter's value.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

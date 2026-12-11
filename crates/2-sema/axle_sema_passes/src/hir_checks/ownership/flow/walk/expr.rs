@@ -373,7 +373,10 @@ mod tests {
         HirCompoundExpr, HirExpr, HirExprKind, HirIncDecExpr, HirLValue, HirLocal, HirProgram,
         HirStmt, HirStmtKind,
     };
-    use axle_hir_core::{ArithOp, CompoundOp, HirNodeId, HirType, IncDecOp, LocalId, SlotClass};
+    use axle_hir_core::ids::{HirNodeId, LocalId};
+    use axle_hir_core::ops::{ArithOp, CompoundOp, IncDecOp};
+    use axle_hir_core::ty::HirType;
+    use axle_hir_core::verdict::SlotClass;
 
     use crate::error::ErrorCode;
     use crate::hir_checks::ownership::flow::run;

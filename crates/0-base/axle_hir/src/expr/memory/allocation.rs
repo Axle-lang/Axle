@@ -1,7 +1,7 @@
 //! What an expression allocates where it is written, read off its shape by
 //! every pass that must tell a fresh buffer from one that already existed.
 
-use axle_hir_core::{AllocationShape, HirAllocStrategy};
+use axle_hir_core::verdict::{AllocationShape, HirAllocStrategy};
 
 use crate::expr::{HirExpr, HirExprKind, StorageOrigin};
 

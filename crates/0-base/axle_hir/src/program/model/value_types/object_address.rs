@@ -14,7 +14,8 @@
 
 use std::collections::HashSet;
 
-use axle_hir_core::{HirType, TypeId};
+use axle_hir_core::ids::TypeId;
+use axle_hir_core::ty::HirType;
 
 use crate::program::{HirProgram, HirTypeDef};
 
@@ -147,7 +148,8 @@ impl HirProgram {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir_core::{ArraySize, TupleShape, Visibility};
+    use axle_hir_core::naming::Visibility;
+    use axle_hir_core::ty::{ArraySize, TupleShape};
 
     use super::*;
     use crate::program::{DeclaredKind, HirEnumVariant, HirField};

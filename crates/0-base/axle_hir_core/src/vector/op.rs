@@ -11,7 +11,7 @@
 //! the call-target enum, and the sema `vector_builtins` dispatch
 //! module for the surface-syntax → variant rules.
 
-use crate::HirType;
+use crate::ty::HirType;
 
 use super::shape::{VectorElem, VectorShape};
 

@@ -22,7 +22,7 @@
 //! [`crate::hir_builder::bounds::propagate`]).
 
 use axle_hir::{HirExpr, HirExprKind};
-use axle_hir_core::{CmpOp, LogicOp, UnaryOp};
+use axle_hir_core::ops::{CmpOp, LogicOp, UnaryOp};
 
 use super::null_scope::{NullKey, NullScope};
 
@@ -111,7 +111,9 @@ fn negate_cmp(op: CmpOp) -> CmpOp {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{HirCmpBinary, HirLogicBinary};
-    use axle_hir_core::{AccessBytes, HirNodeId, HirType, LocalId, ParamId, ScalarSignedness};
+    use axle_hir_core::ids::{HirNodeId, LocalId, ParamId};
+    use axle_hir_core::ty::{HirType, ScalarSignedness};
+    use axle_hir_core::verdict::AccessBytes;
 
     use super::*;
 
@@ -278,7 +280,7 @@ mod tests {
         // `f` is a mutable field, so the proof would be unsound
         // without a purity analysis.
         use axle_hir::HirFieldExpr;
-        use axle_hir_core::TypeId;
+        use axle_hir_core::ids::TypeId;
         let field = HirExpr::new(
             HirNodeId::new(0),
             Span::dummy(),

@@ -35,7 +35,9 @@ use axle_hir::{
     HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirForPattern, HirFunction, HirProgram,
     HirSpawn, HirStmt, HirStmtKind, TypeIndices,
 };
-use axle_hir_core::{FunctionId, HirType, LocalId, SpawnRuntime, TypeId};
+use axle_hir_core::ids::{FunctionId, LocalId, TypeId};
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::SpawnRuntime;
 
 /// What the launches a handle is made of stand for — the one axis on which the
 /// readers of [`HandleOrigins`] differ. The tracing through locals, elements,

@@ -27,7 +27,9 @@
 
 use axle_diagnostics::Span;
 use axle_hir::{HirArithBinary, HirExpr, HirExprKind};
-use axle_hir_core::{ArithOp, ArithOverflow, HirType, OverflowSafety, ScalarSignedness};
+use axle_hir_core::ops::ArithOp;
+use axle_hir_core::ty::{HirType, ScalarSignedness};
+use axle_hir_core::verdict::{ArithOverflow, OverflowSafety};
 
 use crate::assignability::{join_numeric, promote_numeric, NumericJoin};
 use crate::error::SemanticError;
@@ -246,7 +248,8 @@ fn is_int_literal_zero(e: &HirExpr) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir_core::{HirNodeId, HirType};
+    use axle_hir_core::ids::HirNodeId;
+    use axle_hir_core::ty::HirType;
 
     use super::*;
     use crate::error::ErrorCode;

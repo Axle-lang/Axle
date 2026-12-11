@@ -20,7 +20,9 @@
 use axle_ast::expression::StringPart;
 use axle_diagnostics::Span;
 use axle_hir::{HirCallTarget, HirExpr, HirExprKind};
-use axle_hir_core::{primitive_methods, CastKind, HirType, ScalarSignedness};
+use axle_hir_core::ops::CastKind;
+use axle_hir_core::tables::primitive_methods;
+use axle_hir_core::ty::{HirType, ScalarSignedness};
 
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
@@ -239,7 +241,7 @@ mod tests {
         ctx.make_expr(
             sp(),
             HirType::String,
-            HirExprKind::Param(axle_hir_core::ParamId::new(0)),
+            HirExprKind::Param(axle_hir_core::ids::ParamId::new(0)),
         )
     }
 
@@ -456,7 +458,7 @@ mod tests {
             let operand = ctx.make_expr(
                 sp(),
                 ty.clone(),
-                HirExprKind::Param(axle_hir_core::ParamId::new(0)),
+                HirExprKind::Param(axle_hir_core::ids::ParamId::new(0)),
             );
             let got = ensure_string(&mut ctx, operand);
             let HirExprKind::Call(call) = &got.kind else {

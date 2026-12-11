@@ -1,6 +1,7 @@
 //! The blob round-trips, and a blob of another schema is refused.
 
-use axle_hir_core::{Visibility, Wait};
+use axle_hir_core::naming::Visibility;
+use axle_hir_core::verdict::Wait;
 
 use super::*;
 

@@ -34,7 +34,7 @@
 
 use axle_hir::visitor::{walk_hir_expr_mut, walk_hir_lvalue_mut, HirVisitMut};
 use axle_hir::{HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirLValue, HirProgram};
-use axle_hir_core::AccessBytes;
+use axle_hir_core::verdict::AccessBytes;
 
 use super::access_align::AlignedBases;
 
@@ -231,11 +231,12 @@ mod tests {
         CallEffect, HirAssignExpr, HirCallExpr, HirCallTarget, HirCastExpr, HirFieldExpr,
         HirIndexExpr, HirStmt, HirStmtKind, HirVariableDecl,
     };
-    use axle_hir_core::{
-        ArraySize, BoundsCheckPolicy, CastKind, FunctionId, HirLenSource, HirNodeId, HirType,
-        IndexSignedness, LocalId, ProvenAlign, ScalarSignedness, Stamped, TypeId, VectorElem,
-        VectorOp, VectorShape,
-    };
+    use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, TypeId};
+    use axle_hir_core::ops::CastKind;
+    use axle_hir_core::stamp::Stamped;
+    use axle_hir_core::ty::{ArraySize, HirType, ProvenAlign, ScalarSignedness};
+    use axle_hir_core::vector::{VectorElem, VectorOp, VectorShape};
+    use axle_hir_core::verdict::{BoundsCheckPolicy, HirLenSource, IndexSignedness};
 
     use super::*;
 
@@ -571,7 +572,7 @@ mod tests {
             HirExprKind::NewArray(axle_hir::HirNewArray {
                 elem: HirType::I8,
                 count: Box::new(leaf(HirType::I32)),
-                strategy: axle_hir_core::HirAllocStrategy::LibcMalloc,
+                strategy: axle_hir_core::verdict::HirAllocStrategy::LibcMalloc,
                 count_proof: Box::default(),
                 data_init: DataInit::default(),
                 supersedes: None,

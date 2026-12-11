@@ -6,10 +6,10 @@ use axle_hir::{
     HirBlock, HirExpr, HirExprKind, HirField, HirFunction, HirParameter, HirProgram, HirStmt,
     HirStmtKind, HirTypeDef,
 };
-use axle_hir_core::{
-    HirNodeId, HirType, LastDrop, ParamId, PointerNullability, RefcountAtomicity, TypeId,
-    Visibility,
-};
+use axle_hir_core::ids::{HirNodeId, ParamId, TypeId};
+use axle_hir_core::naming::Visibility;
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::{LastDrop, PointerNullability, RefcountAtomicity};
 
 use axle_codegen_llvm_kernel::ir::Context;
 

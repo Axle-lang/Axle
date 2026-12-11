@@ -21,7 +21,8 @@
 
 use axle_ast::{Expression as AstExpression, ExpressionKind};
 use axle_hir::{HirCallTarget, HirExpr};
-use axle_hir_core::{HirType, TypeId};
+use axle_hir_core::ids::TypeId;
+use axle_hir_core::ty::HirType;
 
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::coerce::into_slot;
@@ -155,7 +156,7 @@ fn method_param_types(
 
 #[cfg(test)]
 mod tests {
-    use axle_hir_core::HirType;
+    use axle_hir_core::ty::HirType;
 
     use crate::error::ErrorCode;
     use crate::tests::analyze_code;

@@ -9,7 +9,7 @@
 
 use axle_hir::visitor::{walk_hir_stmt, HirVisit};
 use axle_hir::{HirFunction, HirProgram, HirStmt, HirStmtKind};
-use axle_hir_core::{nullable, HirType};
+use axle_hir_core::ty::{nullable, HirType};
 
 use super::analyze_code;
 

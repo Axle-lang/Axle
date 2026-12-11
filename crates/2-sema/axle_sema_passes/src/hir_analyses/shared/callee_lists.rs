@@ -20,7 +20,7 @@
 
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
 use axle_hir::{HirBlock, HirExpr, HirExprKind, HirProgram};
-use axle_hir_core::FunctionId;
+use axle_hir_core::ids::FunctionId;
 
 /// Per function, the named callees of its body.
 pub(in crate::hir_analyses) struct CalleeLists {
@@ -83,7 +83,8 @@ impl HirVisit for CalleeCollector<'_> {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{HirBlock, HirCallExpr, HirCallTarget, HirFunction, HirStmt, HirStmtKind};
-    use axle_hir_core::{HirNodeId, HirType, TypeId};
+    use axle_hir_core::ids::{HirNodeId, TypeId};
+    use axle_hir_core::ty::HirType;
 
     use super::*;
 

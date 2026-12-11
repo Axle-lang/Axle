@@ -8,7 +8,8 @@ use std::collections::HashMap;
 
 use axle_ast::declaration::{FunctionDecl, UseDecl, VariableDecl};
 use axle_ast::{Declaration, DeclarationKind, Program};
-use axle_hir_core::{naming, CrateId};
+use axle_hir_core::ids::CrateId;
+use axle_hir_core::naming;
 
 use super::crate_front::type_decl_name;
 use super::Lowering;

@@ -13,7 +13,7 @@
 //! already handed out, shifts a slot every consumer has indexed.
 
 use axle_diagnostics::Span;
-use axle_hir_core::{FunctionId, GlobalId, LambdaId, StringId, TypeId};
+use axle_hir_core::ids::{FunctionId, GlobalId, LambdaId, StringId, TypeId};
 
 use super::model::function::HirFunction;
 use super::model::lambda::HirLambda;

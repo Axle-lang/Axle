@@ -21,7 +21,7 @@
 use axle_diagnostics::Span;
 use axle_hir::program::TraitBinding;
 use axle_hir::{HirFunction, HirProgram, HirTraitMethod, HirTypeDef};
-use axle_hir_core::TypeId;
+use axle_hir_core::ids::TypeId;
 
 use super::edge_arity::MismatchedEdges;
 use crate::error::SemanticError;
@@ -262,7 +262,10 @@ mod tests {
     use axle_common::limits;
     use axle_diagnostics::Span;
     use axle_hir::{HirBlock, HirParameter, HirTraitMethod};
-    use axle_hir_core::{naming, FunctionId, HirFunctionKind, HirType, ParamId, TypeId};
+    use axle_hir_core::ids::{FunctionId, ParamId, TypeId};
+    use axle_hir_core::naming;
+    use axle_hir_core::ty::HirType;
+    use axle_hir_core::verdict::HirFunctionKind;
 
     use super::super::edge_arity;
     use super::*;

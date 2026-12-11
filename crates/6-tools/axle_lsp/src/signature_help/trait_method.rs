@@ -11,7 +11,8 @@ use tower_lsp::lsp_types::{
 };
 
 use axle_hir::{HirProgram, HirTypeDef};
-use axle_hir_core::{naming, TypeId};
+use axle_hir_core::ids::TypeId;
+use axle_hir_core::naming;
 
 use crate::hover::render;
 

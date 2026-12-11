@@ -6,7 +6,8 @@ use super::*;
 #[test]
 fn link_with_stdlib_merges_two_modules() {
     use axle_hir::{HirBlock, HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt, HirStmtKind};
-    use axle_hir_core::{HirNodeId, HirType};
+    use axle_hir_core::ids::HirNodeId;
+    use axle_hir_core::ty::HirType;
 
     fn one_fn_hir(name: &str) -> HirProgram {
         let sp = Span::dummy();

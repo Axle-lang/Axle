@@ -34,7 +34,9 @@ use axle_hir::{
     walk_hir_expr, walk_hir_expr_mut, walk_hir_function, walk_hir_lambda, HirExpr, HirProgram,
     HirVisit, HirVisitMut,
 };
-use axle_hir_core::{naming, HirNodeId, HirType};
+use axle_hir_core::ids::HirNodeId;
+use axle_hir_core::naming;
+use axle_hir_core::ty::HirType;
 use axle_hir_exports::StdlibMetadata;
 
 use axle_parser::Parser;

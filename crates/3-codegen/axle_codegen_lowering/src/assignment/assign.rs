@@ -7,7 +7,9 @@
 //! the compound path.
 
 use axle_hir::{HirAssignExpr, HirCompoundExpr, HirLValue};
-use axle_hir_core::{ArithOp, BitOp, CompoundOp, HirType, OverflowSafety};
+use axle_hir_core::ops::{ArithOp, BitOp, CompoundOp};
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::OverflowSafety;
 
 use axle_codegen_llvm_kernel::compare::Signedness;
 use axle_codegen_llvm_kernel::downcast;

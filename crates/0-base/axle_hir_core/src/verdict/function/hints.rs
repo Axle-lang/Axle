@@ -6,7 +6,7 @@
 
 use std::collections::HashSet;
 
-use crate::FunctionId;
+use crate::ids::FunctionId;
 
 /// Floating-point precision contract for a function; maps to LLVM's fast-math
 /// flag bundle. `Contract` permits fused multiply-add and none of the

@@ -19,7 +19,7 @@ use serde_json::{json, Value};
 
 use axle_hir::pretty::pretty_type;
 use axle_hir::{walk_hir_expr, HirExpr, HirExprKind, HirFunction, HirLValue, HirProgram, HirVisit};
-use axle_hir_core::{GlobalId, LocalId, ParamId};
+use axle_hir_core::ids::{GlobalId, LocalId, ParamId};
 
 use crate::compile::diag::line_col;
 use crate::compile::Unit;

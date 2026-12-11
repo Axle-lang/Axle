@@ -1,7 +1,8 @@
 //! `HirLambda` — a lambda body, stored apart from the expression that names it.
 
 use axle_diagnostics::Span;
-use axle_hir_core::{HirType, LambdaId};
+use axle_hir_core::ids::LambdaId;
+use axle_hir_core::ty::HirType;
 
 use crate::program::model::binding::HirParameter;
 use crate::stmt::HirBlock;

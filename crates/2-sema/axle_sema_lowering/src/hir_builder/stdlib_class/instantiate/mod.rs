@@ -77,7 +77,8 @@ pub(crate) use subst::{
 use axle_ast::AxleType;
 use axle_common::limits::MAX_INSTANTIATE_DEPTH;
 use axle_diagnostics::Span;
-use axle_hir_core::{HirType, TypeId};
+use axle_hir_core::ids::TypeId;
+use axle_hir_core::ty::HirType;
 
 use super::synthesize;
 use crate::error::SemanticError;

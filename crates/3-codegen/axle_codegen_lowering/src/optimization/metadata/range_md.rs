@@ -30,7 +30,7 @@
 use std::num::NonZeroU32;
 
 use axle_common::abi::llvm_md;
-use axle_hir_core::HirType;
+use axle_hir_core::ty::HirType;
 
 use axle_codegen_llvm_kernel::annotate::MdBuilder;
 use axle_codegen_llvm_kernel::ir::{Instruction, Value};

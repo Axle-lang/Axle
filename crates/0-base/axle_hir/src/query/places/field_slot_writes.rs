@@ -8,7 +8,7 @@
 
 use std::collections::HashSet;
 
-use axle_hir_core::FieldSlot;
+use axle_hir_core::verdict::FieldSlot;
 
 use crate::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
 use crate::{ExprWrite, HirBlock, HirExpr};
@@ -55,7 +55,8 @@ impl HirVisit for FieldSlotWrites {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir_core::{HirNodeId, HirType, LocalId, TypeId};
+    use axle_hir_core::ids::{HirNodeId, LocalId, TypeId};
+    use axle_hir_core::ty::HirType;
 
     use super::*;
     use crate::{HirAssignExpr, HirExprKind, HirFieldExpr, HirLValue, HirStmt, HirStmtKind};

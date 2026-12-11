@@ -23,10 +23,9 @@ use axle_common::IntKind;
 use axle_hir::{
     HirArithBinary, HirCallExpr, HirCastExpr, HirCompoundExpr, HirIncDecExpr, HirUnaryExpr,
 };
-use axle_hir_core::{
-    ArithFit, ArithOp, CompoundOp, IncDecOp, OverflowSafety, PassId, ProvenRange, Reason, Stamped,
-    UnaryOp,
-};
+use axle_hir_core::ops::{ArithOp, CompoundOp, IncDecOp, UnaryOp};
+use axle_hir_core::stamp::{PassId, Reason, Stamped};
+use axle_hir_core::verdict::{ArithFit, OverflowSafety, ProvenRange};
 use axle_interval::arith_fit::{
     arith_verdict, value_verdict, ArithKind, ArithObligation, FitVerdict, ValueObligation, Window,
 };
@@ -74,7 +73,7 @@ pub(super) fn div_operands(
 /// field is also written by `loop_bounds_hoist` and by the passes that build
 /// arithmetic in range, and this round's silence — an interval domain sends every
 /// field read and call result to ⊤ — says nothing about theirs. A node's own
-/// `meaning` is untouched: only an [`axle_hir_core::ArithOverflow::Exact`] node reads
+/// `meaning` is untouched: only an [`axle_hir_core::verdict::ArithOverflow::Exact`] node reads
 /// the verdict.
 pub(super) fn arith_fit(b: &mut HirArithBinary, operands: (Interval, Interval)) {
     let Some(kind) = b.unified_ty.int_kind() else {
@@ -310,7 +309,10 @@ pub(super) fn narrowing_fit(c: &mut HirCastExpr, operand: Interval, target: Opti
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{HirExpr, HirExprKind};
-    use axle_hir_core::{ArithOp, CastKind, HirNodeId, HirType, NarrowingFit, ScalarSignedness};
+    use axle_hir_core::ids::HirNodeId;
+    use axle_hir_core::ops::{ArithOp, CastKind};
+    use axle_hir_core::ty::{HirType, ScalarSignedness};
+    use axle_hir_core::verdict::NarrowingFit;
 
     use super::*;
 

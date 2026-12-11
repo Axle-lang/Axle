@@ -18,7 +18,7 @@
 use axle_ast::declaration::{ClassDecl, WhenBlock};
 use axle_diagnostics::Span;
 use axle_hir::WhenMethod;
-use axle_hir_core::TypeId;
+use axle_hir_core::ids::TypeId;
 
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;

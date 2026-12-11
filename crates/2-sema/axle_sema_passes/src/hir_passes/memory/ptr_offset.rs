@@ -53,10 +53,10 @@ use axle_hir::{
     refresh_subtree_ids, HirCastExpr, HirExpr, HirExprKind, HirIndexExpr, HirProgram, NodeBuilder,
     NodeIdAllocator,
 };
-use axle_hir_core::{
-    AccessBytes, ArithOp, BoundsCheckPolicy, CastKind, HirLenSource, HirType, IndexSignedness,
-    PassId, Reason, ScalarSignedness, Stamped,
-};
+use axle_hir_core::ops::{ArithOp, CastKind};
+use axle_hir_core::stamp::{PassId, Reason, Stamped};
+use axle_hir_core::ty::{HirType, ScalarSignedness};
+use axle_hir_core::verdict::{AccessBytes, BoundsCheckPolicy, HirLenSource, IndexSignedness};
 
 /// Rewrite every foldable pointer-offset round trip across the program's
 /// function and lambda bodies.
@@ -266,7 +266,9 @@ mod tests {
         HirArithBinary, HirBlock, HirCastExpr, HirExpr, HirExprKind, HirFunction, HirProgram,
         HirStmt, HirStmtKind,
     };
-    use axle_hir_core::{ArithOp, CastKind, HirNodeId, HirType, LocalId, ScalarSignedness};
+    use axle_hir_core::ids::{HirNodeId, LocalId};
+    use axle_hir_core::ops::{ArithOp, CastKind};
+    use axle_hir_core::ty::{HirType, ScalarSignedness};
 
     use super::*;
 

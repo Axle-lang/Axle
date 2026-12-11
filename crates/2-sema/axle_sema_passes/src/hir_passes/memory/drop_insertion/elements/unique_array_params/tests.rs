@@ -1,5 +1,5 @@
 use axle_hir::HirProgram;
-use axle_hir_core::CallerElements;
+use axle_hir_core::verdict::CallerElements;
 
 use crate::tests::{self, FreeArrays};
 

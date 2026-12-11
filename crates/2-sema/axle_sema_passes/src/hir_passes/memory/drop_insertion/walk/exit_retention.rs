@@ -14,7 +14,8 @@ use std::collections::HashSet;
 
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
 use axle_hir::{HirCallExpr, HirExpr, HirExprKind, HirLValue, HirMatch};
-use axle_hir_core::{HirType, LocalId};
+use axle_hir_core::ids::LocalId;
+use axle_hir_core::ty::HirType;
 
 use axle_sema_facts::ownership::rc::branch_owns_its_count;
 use axle_sema_facts::ownership::retention::{ConstructorArgument, OwnershipFacts};
@@ -297,7 +298,8 @@ mod tests {
     use axle_common::OwnershipKind::{Borrowed, Owned};
     use axle_diagnostics::Span;
     use axle_hir::{HirAssignExpr, HirExpr, HirExprKind, HirLValue};
-    use axle_hir_core::{HirNodeId, HirType, LocalId};
+    use axle_hir_core::ids::{HirNodeId, LocalId};
+    use axle_hir_core::ty::HirType;
 
     use crate::hir_passes::memory::drop_insertion::exit_scene::{
         CallSketch, ExitScene, ARGUMENT, CALLEE, INNER_CALLEE, SECOND_SOURCE,

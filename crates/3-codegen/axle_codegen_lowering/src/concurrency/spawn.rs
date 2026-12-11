@@ -11,7 +11,9 @@
 //! the [`SpawnKind`] and [`SpawnArgsPlan`] it consumes.
 
 use axle_hir::{HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirSpawn};
-use axle_hir_core::{AbandonedBlockRelease, FunctionId, HirType, SpawnResult, TypeId};
+use axle_hir_core::ids::{FunctionId, TypeId};
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::{AbandonedBlockRelease, SpawnResult};
 
 use axle_codegen_llvm_kernel::ir::{Function, Value};
 use axle_codegen_llvm_kernel::types::StructRepr;
@@ -335,7 +337,9 @@ mod tests {
     use axle_common::IntBits;
     use axle_diagnostics::Span;
     use axle_hir::{ArgHandover, HirExpr, HirExprKind, HirProgram, HirSpawn};
-    use axle_hir_core::{HirNodeId, HirType, SpawnRuntime};
+    use axle_hir_core::ids::HirNodeId;
+    use axle_hir_core::ty::HirType;
+    use axle_hir_core::verdict::SpawnRuntime;
     use axle_hir_exports::StdlibMetadata;
 
     use axle_codegen_llvm_kernel::calls::FnParams;

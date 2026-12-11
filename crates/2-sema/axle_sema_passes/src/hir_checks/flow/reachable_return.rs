@@ -10,7 +10,7 @@
 use axle_hir::control_flow::TailExpression;
 use axle_hir::pretty::pretty_type;
 use axle_hir::{HirFunction, HirTypeDef};
-use axle_hir_core::TypeId;
+use axle_hir_core::ids::TypeId;
 
 use crate::error::SemanticError;
 
@@ -38,7 +38,9 @@ pub(super) fn check_function(
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{HirBlock, HirExpr, HirExprKind, HirFunction, HirIfStmt, HirStmt, HirStmtKind};
-    use axle_hir_core::{FunctionId, HirFunctionKind, HirNodeId, HirType, LocalId};
+    use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId};
+    use axle_hir_core::ty::HirType;
+    use axle_hir_core::verdict::HirFunctionKind;
 
     use super::*;
 
@@ -367,7 +369,7 @@ mod tests {
                         HirExprKind::IntLiteral(0),
                     ),
                     body: HirBlock::new(vec![return_one()], sp()),
-                    exclusion: axle_hir_core::MonitorExclusion::default(),
+                    exclusion: axle_hir_core::verdict::MonitorExclusion::default(),
                 }),
                 sp(),
             )],

@@ -5,7 +5,8 @@ use std::collections::{HashMap, HashSet};
 
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt_mut, HirVisit, HirVisitMut};
 use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirProgram, HirStmt, NodeIdAllocator};
-use axle_hir_core::{FunctionId, HirType, LocalId, MethodId, TypeId};
+use axle_hir_core::ids::{FunctionId, LocalId, MethodId, TypeId};
+use axle_hir_core::ty::HirType;
 
 use axle_sema_decisions::Blocker;
 use axle_sema_facts::call::trait_rows::TraitRows;

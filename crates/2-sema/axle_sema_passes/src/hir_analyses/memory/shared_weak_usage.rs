@@ -94,9 +94,10 @@ impl HirVisit for WeakScanner {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{HirBlock, HirExpr, HirField, HirFunction, HirStmt, HirStmtKind};
-    use axle_hir_core::{
-        FunctionId, HirFunctionKind, HirNodeId, HirType, LocalId, TypeId, Visibility,
-    };
+    use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, TypeId};
+    use axle_hir_core::naming::Visibility;
+    use axle_hir_core::ty::HirType;
+    use axle_hir_core::verdict::HirFunctionKind;
 
     use super::*;
 

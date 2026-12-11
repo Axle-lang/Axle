@@ -22,7 +22,9 @@ mod tests {
     use axle_common::abi::fn_name;
     use axle_diagnostics::Span;
     use axle_hir::{HirBlock, HirFunction};
-    use axle_hir_core::{FunctionId, HirFunctionKind, HirType};
+    use axle_hir_core::ids::FunctionId;
+    use axle_hir_core::ty::HirType;
+    use axle_hir_core::verdict::HirFunctionKind;
 
     use super::*;
 

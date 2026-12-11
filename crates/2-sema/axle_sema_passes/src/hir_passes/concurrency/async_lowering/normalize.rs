@@ -22,8 +22,9 @@ use axle_hir::{
     visitor, HirArraySegment, HirBlock, HirExpr, HirExprKind, HirFunction, HirStmt, HirStmtKind,
     HirVariableDecl, NodeBuilder, NodeIdAllocator,
 };
+use axle_hir_core::ids::LocalId;
 use axle_hir_core::naming::async_await_temp_name;
-use axle_hir_core::{HirType, LocalId};
+use axle_hir_core::ty::HirType;
 
 use crate::hir_passes::concurrency::async_lowering::synth;
 use crate::hir_passes::LocalMinter;
@@ -278,9 +279,9 @@ mod tests {
         HirArithBinary, HirAssignExpr, HirAwait, HirBlock, HirCallExpr, HirCallTarget,
         HirConditional, HirIfStmt, HirLValue, HirLogicBinary, HirThrowStmt,
     };
-    use axle_hir_core::{
-        ArithOp, FunctionId, HirNodeId, HirType, LocalId, LogicOp, ScalarSignedness, TypeId,
-    };
+    use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, TypeId};
+    use axle_hir_core::ops::{ArithOp, LogicOp};
+    use axle_hir_core::ty::{HirType, ScalarSignedness};
 
     use super::*;
 

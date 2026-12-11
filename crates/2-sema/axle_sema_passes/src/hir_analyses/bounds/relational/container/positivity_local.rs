@@ -200,7 +200,9 @@ mod tests {
         Capture, CaptureMode, EnvTier, HirAssignExpr, HirCompoundExpr, HirExpr, HirIncDecExpr,
         HirVariableDecl,
     };
-    use axle_hir_core::{ArithOp, CompoundOp, FunctionId, HirNodeId, HirType, IncDecOp, LocalId};
+    use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId};
+    use axle_hir_core::ops::{ArithOp, CompoundOp, IncDecOp};
+    use axle_hir_core::ty::HirType;
 
     use super::*;
 

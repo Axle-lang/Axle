@@ -24,7 +24,8 @@ use axle_hir::{
     HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirFunction, HirIfStmt, HirLValue, HirStmt,
     HirStmtKind,
 };
-use axle_hir_core::{naming, LocalId};
+use axle_hir_core::ids::LocalId;
+use axle_hir_core::naming;
 
 use super::test_support::flagged_names;
 use crate::tests::analyze_code_uninlined;

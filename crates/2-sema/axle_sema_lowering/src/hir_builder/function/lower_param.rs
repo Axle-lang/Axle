@@ -6,7 +6,8 @@ use axle_ast::{Mutability, OwnershipKind};
 use axle_common::abi::fn_name;
 use axle_diagnostics::Span;
 use axle_hir::HirParameter;
-use axle_hir_core::{HirType, ParamId};
+use axle_hir_core::ids::ParamId;
+use axle_hir_core::ty::HirType;
 
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;

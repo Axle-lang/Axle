@@ -4,7 +4,7 @@
 //! hierarchy's question (`HirProgram::base_chain`); `class_bases` is read here
 //! only for which classes exist.
 
-use axle_hir_core::{FunctionId, TypeId};
+use axle_hir_core::ids::{FunctionId, TypeId};
 
 use super::hierarchy;
 use crate::ProgramCodegen;

@@ -12,7 +12,9 @@ use axle_hir::{
     DeclaredNativeResult, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt,
     HirStmtKind,
 };
-use axle_hir_core::{HirType, LocalId, SpawnRuntime};
+use axle_hir_core::ids::LocalId;
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::SpawnRuntime;
 
 use axle_sema_facts::ownership::retention::OwnershipFacts;
 use axle_sema_facts::ownership::strings::OwnedStringProducers;

@@ -24,7 +24,8 @@
 use std::collections::HashSet;
 
 use axle_hir::{HirExpr, HirExprKind, HirFunction, HirProgram, PlaceRef};
-use axle_hir_core::{HirType, LocalId};
+use axle_hir_core::ids::LocalId;
+use axle_hir_core::ty::HirType;
 
 use axle_sema_facts::ownership::escape::for_each_value_out;
 use axle_sema_facts::place::result_sources::Containment;

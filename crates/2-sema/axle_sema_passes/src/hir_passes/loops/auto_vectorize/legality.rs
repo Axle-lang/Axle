@@ -9,7 +9,7 @@
 use axle_common::limits::{AUTOVEC_MIN_TRIP_COUNT, SIMD_BASELINE_LANE_BITS};
 use axle_common::SimdCapabilities;
 use axle_hir::{HirExpr, HirExprKind};
-use axle_hir_core::VectorElem;
+use axle_hir_core::vector::VectorElem;
 use axle_interval::{trip_ceiling, RangeInclusion};
 
 use axle_sema_facts::int::bounded_slots::BoundedSlots;
@@ -131,7 +131,8 @@ mod tests {
     use axle_hir::{
         HirAssignExpr, HirBlock, HirFunction, HirLValue, HirLocal, HirStmt, HirStmtKind,
     };
-    use axle_hir_core::{BoundedWindow, HirNodeId, HirType, LocalId, ParamId};
+    use axle_hir_core::ids::{HirNodeId, LocalId, ParamId};
+    use axle_hir_core::ty::{BoundedWindow, HirType};
 
     use super::*;
 

@@ -9,7 +9,7 @@ pub mod definite_assignment;
 pub mod reachable_return;
 
 use axle_hir::HirProgram;
-use axle_hir_core::HirType;
+use axle_hir_core::ty::HirType;
 
 use super::harness;
 use crate::error::SemanticError;
@@ -38,7 +38,7 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
 /// missing-return / bare- return rules from stacking a spurious E0001 on top of
 /// the original error (the same `Error` short-circuit the rest of `flow`
 /// already applies — [`bool_condition`], `match_expr` exhaustiveness).
-fn is_non_unit(ty: &axle_hir_core::HirType) -> bool {
+fn is_non_unit(ty: &axle_hir_core::ty::HirType) -> bool {
     !matches!(ty, HirType::Unit | HirType::Error)
 }
 
@@ -46,7 +46,7 @@ fn is_non_unit(ty: &axle_hir_core::HirType) -> bool {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{HirBlock, HirFunction, HirProgram};
-    use axle_hir_core::HirType;
+    use axle_hir_core::ty::HirType;
 
     use super::*;
     use crate::error::ErrorCode;

@@ -15,8 +15,10 @@ use axle_common::abi::stdlib_naming::{factory_name_for, CTOR_METHOD_KEY};
 use axle_common::abi::symbol_dispatch::mangle_method;
 use axle_diagnostics::Span;
 use axle_hir::HirParameter;
+use axle_hir_core::ids::{FunctionId, MethodId, TypeId};
 use axle_hir_core::naming::{ctor_of, CTOR_NAME};
-use axle_hir_core::{AccessBytes, FunctionId, HirType, MethodId, TypeId};
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::AccessBytes;
 use axle_hir_exports::{HirClassExport, HirTypeRef};
 
 use super::ctor_shape::{
@@ -138,7 +140,7 @@ pub(super) fn register_exception_ctor(
     use axle_hir::{
         HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirFunction, HirLValue, HirStmt, HirStmtKind,
     };
-    use axle_hir_core::HirFunctionKind;
+    use axle_hir_core::verdict::HirFunctionKind;
     let fid = with_saved_fn_counters(ctx, |ctx| {
         let self_id = ctx.alloc_param_id();
         let msg_id = ctx.alloc_param_id();
@@ -272,7 +274,7 @@ pub(super) fn register_external_ctor(
         span,
     } = *site;
     use axle_hir::{HirBlock, HirFunction};
-    use axle_hir_core::HirFunctionKind;
+    use axle_hir_core::verdict::HirFunctionKind;
     let ffi_symbol = mangle_method(module_path, class_name, CTOR_NAME);
 
     // The declaration's own error set, resolved from names: a stdlib module is
@@ -353,7 +355,7 @@ pub(super) fn register_empty_ctor(
         span,
     } = *site;
     use axle_hir::{HirBlock, HirFunction};
-    use axle_hir_core::HirFunctionKind;
+    use axle_hir_core::verdict::HirFunctionKind;
     let fid = with_saved_fn_counters(ctx, |ctx| {
         let self_id = ctx.alloc_param_id();
         let mut params = vec![ctor_self_param(ctx, class_id, self_id, span)];
@@ -383,7 +385,8 @@ pub(super) fn register_empty_ctor(
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir_core::{HirFunctionKind, ParamId, SelfAbiKind};
+    use axle_hir_core::ids::ParamId;
+    use axle_hir_core::verdict::{HirFunctionKind, SelfAbiKind};
 
     use super::*;
 

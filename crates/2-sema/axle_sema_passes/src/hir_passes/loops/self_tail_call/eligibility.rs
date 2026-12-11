@@ -12,7 +12,8 @@ use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
 use axle_hir::{
     HirBlock, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirParameter, HirStmtKind,
 };
-use axle_hir_core::{FunctionId, HirFunctionKind, ParamPassing};
+use axle_hir_core::ids::FunctionId;
+use axle_hir_core::verdict::{HirFunctionKind, ParamPassing};
 
 /// Structural gates (see the module doc). Cheap checks first.
 pub(super) fn is_eligible(f: &HirFunction) -> bool {

@@ -14,9 +14,9 @@ use axle_hir::{
     HirExpr, HirExprKind, HirForOfStmt, HirForPattern, HirLValue, HirRangeBinary, HirStmt,
     HirStmtKind,
 };
-use axle_hir_core::{
-    ArithOp, ArrayElementCleanup, BoundsCheckPolicy, BulkBounds, CmpOp, CopyBounds, LocalId,
-};
+use axle_hir_core::ids::LocalId;
+use axle_hir_core::ops::{ArithOp, CmpOp};
+use axle_hir_core::verdict::{ArrayElementCleanup, BoundsCheckPolicy, BulkBounds, CopyBounds};
 
 /// The prefix a copy carries across: how many elements, whether its accesses
 /// were proven, and where its first index comes from.

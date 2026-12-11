@@ -8,7 +8,8 @@
 use std::collections::HashMap;
 
 use axle_hir::HirProgram;
-use axle_hir_core::{ErrorMask, FunctionId, TypeId};
+use axle_hir_core::ids::{FunctionId, TypeId};
+use axle_hir_core::verdict::ErrorMask;
 
 /// For every exception class the program numbered, the ranks a
 /// `catch e : Class` clause covers: the class itself and every class whose base

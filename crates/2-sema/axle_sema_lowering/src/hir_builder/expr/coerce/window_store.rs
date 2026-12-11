@@ -19,7 +19,8 @@
 
 use axle_diagnostics::Span;
 use axle_hir::{HirBlock, HirCastExpr, HirExpr, HirExprKind};
-use axle_hir_core::{CastKind, HirType, ScalarSignedness};
+use axle_hir_core::ops::CastKind;
+use axle_hir_core::ty::{HirType, ScalarSignedness};
 use axle_interval::arith_fit::{value_verdict, FitVerdict, ValueObligation, Window};
 use axle_interval::Interval;
 
@@ -132,7 +133,7 @@ fn checked_narrowing(ctx: &mut LowerCtx, value: HirExpr, declared: &HirType) -> 
 
 #[cfg(test)]
 mod tests {
-    use axle_hir_core::BoundedWindow;
+    use axle_hir_core::ty::BoundedWindow;
 
     use super::*;
     use crate::error::ErrorCode;

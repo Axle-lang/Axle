@@ -1,7 +1,8 @@
 //! Top-level + nested declarations + nested functions.
 
 use axle_hir::{HirExpr, HirExprKind};
-use axle_hir_core::{naming, HirType};
+use axle_hir_core::naming;
+use axle_hir_core::ty::HirType;
 
 use crate::error::ErrorCode;
 use crate::{analyze_code, analyze_code_recovering};

@@ -3,7 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use axle_hir_core::Visibility;
+use axle_hir_core::naming::Visibility;
 
 use super::class_export::{HirClassExport, HirTraitExport};
 use super::function_export::HirFunctionExport;

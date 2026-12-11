@@ -45,7 +45,8 @@ use axle_hir::{
     refresh_stmt_ids, HirBlock, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind,
     HirVariableDecl, MutationRef, NodeBuilder, NodeIdAllocator,
 };
-use axle_hir_core::{HirType, LocalId};
+use axle_hir_core::ids::LocalId;
+use axle_hir_core::ty::HirType;
 
 use axle_sema_facts::place::addr_taken::{self, AddressTaken};
 
@@ -370,9 +371,13 @@ mod tests {
         CallEffect, HirArithBinary, HirCallExpr, HirCallTarget, HirCmpBinary, HirIfStmt,
         HirIndexExpr, HirLValue, HirLocal,
     };
-    use axle_hir_core::{
-        builtins, AccessBytes, ArithOp, ArraySize, BoundsCheckPolicy, CmpOp, DivGuard,
-        HirLenSource, HirNodeId, IndexSignedness, PassId, Reason, ScalarSignedness, Stamped,
+    use axle_hir_core::ids::HirNodeId;
+    use axle_hir_core::ops::{ArithOp, CmpOp};
+    use axle_hir_core::stamp::{PassId, Reason, Stamped};
+    use axle_hir_core::tables::builtins;
+    use axle_hir_core::ty::{ArraySize, ScalarSignedness};
+    use axle_hir_core::verdict::{
+        AccessBytes, BoundsCheckPolicy, DivGuard, HirLenSource, IndexSignedness,
     };
 
     use super::*;
@@ -837,8 +842,8 @@ mod tests {
                     hi: Box::new(int(4)),
                     signedness: Default::default(),
                 },
-                lower_mode: axle_hir_core::ArrayBulkMode::RuntimeIntrinsic,
-                bounds: axle_hir_core::BulkBounds::Proven,
+                lower_mode: axle_hir_core::verdict::ArrayBulkMode::RuntimeIntrinsic,
+                bounds: axle_hir_core::verdict::BulkBounds::Proven,
             }),
             Span::new(0, 1),
         )

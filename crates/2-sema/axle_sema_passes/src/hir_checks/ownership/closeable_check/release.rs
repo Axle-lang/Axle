@@ -16,8 +16,9 @@ use axle_hir::{
     HirAssignExpr, HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirLValue,
     HirProgram, HirStmt, HirStmtKind, MutationRef, ObjectAllocRef,
 };
+use axle_hir_core::ids::{FunctionId, TypeId};
+use axle_hir_core::naming;
 use axle_hir_core::naming::CLOSEABLE_RELEASE_METHOD;
-use axle_hir_core::{naming, FunctionId, TypeId};
 
 use super::resource::{Resolver, Resource};
 

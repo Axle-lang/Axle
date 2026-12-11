@@ -47,7 +47,7 @@ use std::time::SystemTime;
 use std::{env, fs, io, thread};
 
 use axle_common::target::Target;
-use axle_hir_core::CrateId;
+use axle_hir_core::ids::CrateId;
 
 use axle_link::system_libs::{HostPaths, SystemLibSource, SystemLibs};
 use axle_link::RuntimeArchives;

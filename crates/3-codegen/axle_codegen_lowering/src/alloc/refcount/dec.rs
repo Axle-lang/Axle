@@ -13,7 +13,8 @@
 
 use axle_common::abi::{fn_name, REFCOUNT_DEC_UNDERFLOW_MSG};
 use axle_hir::HirExpr;
-use axle_hir_core::{LastDrop, PointerNullability, RefcountAtomicity, TypeId};
+use axle_hir_core::ids::TypeId;
+use axle_hir_core::verdict::{LastDrop, PointerNullability, RefcountAtomicity};
 
 use axle_codegen_llvm_kernel::atomics::{Ordering, SyncScope};
 use axle_codegen_llvm_kernel::compare::{IntCmp, OrderRel};
@@ -325,9 +326,11 @@ mod tests {
         HirBlock, HirExpr, HirExprKind, HirField, HirFunction, HirParameter, HirProgram, HirStmt,
         HirStmtKind, HirTypeDef,
     };
-    use axle_hir_core::{
-        HirFunctionKind, HirNodeId, HirType, LastDrop, ParamId, ParamRcConvention,
-        PointerNullability, RefcountAtomicity, TypeId, Visibility,
+    use axle_hir_core::ids::{HirNodeId, ParamId, TypeId};
+    use axle_hir_core::naming::Visibility;
+    use axle_hir_core::ty::HirType;
+    use axle_hir_core::verdict::{
+        HirFunctionKind, LastDrop, ParamRcConvention, PointerNullability, RefcountAtomicity,
     };
 
     use axle_codegen_llvm_kernel::ir::Context;

@@ -3,7 +3,7 @@
 use super::*;
 
 fn declare_owned_x(ctx: &mut LowerCtx, payload: HirType) {
-    use axle_hir_core::LocalId;
+    use axle_hir_core::ids::LocalId;
 
     use crate::hir_builder::scope::{Symbol, SymbolKind};
 
@@ -63,7 +63,8 @@ fn shared_wrap_of_a_primitive_payload_is_refused() {
 /// `Nullable<Shared<T>>` — the payload may have been reclaimed.
 #[test]
 fn weak_upgrade_returns_nullable_shared() {
-    use axle_hir_core::{HirType, LocalId};
+    use axle_hir_core::ids::LocalId;
+    use axle_hir_core::ty::HirType;
 
     use crate::hir_builder::scope::{Symbol, SymbolKind};
 
@@ -92,7 +93,8 @@ fn weak_upgrade_returns_nullable_shared() {
 #[test]
 fn concurrency_join_on_future_is_the_wrong_verb() {
     use axle_hir::HirExpr;
-    use axle_hir_core::{HirNodeId, HirType};
+    use axle_hir_core::ids::HirNodeId;
+    use axle_hir_core::ty::HirType;
 
     let mut ctx = LowerCtx::new();
     let receiver = HirExpr::new(
@@ -117,7 +119,8 @@ fn concurrency_join_on_future_is_the_wrong_verb() {
 #[test]
 fn concurrency_is_alive_on_future_is_a_peek() {
     use axle_hir::HirExpr;
-    use axle_hir_core::{HirNodeId, HirType};
+    use axle_hir_core::ids::HirNodeId;
+    use axle_hir_core::ty::HirType;
 
     let mut ctx = LowerCtx::new();
     let receiver = HirExpr::new(

@@ -8,7 +8,7 @@
 
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt, HirStmtKind};
-use axle_hir_core::HirAllocStrategy;
+use axle_hir_core::verdict::HirAllocStrategy;
 
 use crate::tests::analyze_code;
 

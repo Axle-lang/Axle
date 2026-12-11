@@ -12,7 +12,9 @@
 
 use axle_diagnostics::Span;
 use axle_hir::{HirCallTarget, HirCmpBinary, HirExpr, HirExprKind};
-use axle_hir_core::{CmpOp, HirType, MethodId, ScalarSignedness, TypeId};
+use axle_hir_core::ids::{MethodId, TypeId};
+use axle_hir_core::ops::CmpOp;
+use axle_hir_core::ty::{HirType, ScalarSignedness};
 
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::dispatch::calls::struct_receiver::value_receiver_as_ptr;

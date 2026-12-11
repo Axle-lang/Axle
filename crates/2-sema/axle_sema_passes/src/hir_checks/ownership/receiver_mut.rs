@@ -37,7 +37,7 @@ use axle_hir::{
     CalleeReceiver, HirCallExpr, HirExpr, HirExprKind, HirFunction, HirLValue, HirParameter,
     HirProgram,
 };
-use axle_hir_core::HirFunctionKind;
+use axle_hir_core::verdict::HirFunctionKind;
 
 use axle_sema_facts::place::result_sources::ResultSources;
 use axle_sema_facts::place::storage_names::{StorageName, StorageNames};

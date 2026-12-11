@@ -10,7 +10,7 @@
 use tower_lsp::lsp_types::{Location, Position, Url};
 
 use axle_hir::{HirProgram, HirTypeDef};
-use axle_hir_core::TypeId;
+use axle_hir_core::ids::TypeId;
 
 use super::goto;
 use super::unit_view::UnitView;

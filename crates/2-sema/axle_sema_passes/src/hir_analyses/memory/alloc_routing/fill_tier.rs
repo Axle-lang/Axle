@@ -6,7 +6,7 @@
 
 use axle_common::DataInit;
 use axle_hir::HirNewArray;
-use axle_hir_core::HirAllocStrategy;
+use axle_hir_core::verdict::HirAllocStrategy;
 
 /// A zeroed buffer on the libc tier is one `calloc`, where `malloc` plus a
 /// `memset` is two calls: one allocation call to emit and to count, and a large

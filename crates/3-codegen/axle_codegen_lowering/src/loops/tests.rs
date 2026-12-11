@@ -10,7 +10,9 @@ use axle_hir::{
     HirBlock, HirDoWhileStmt, HirExpr, HirExprKind, HirForLoopStmt, HirForOfStmt, HirForPattern,
     HirFunction, HirParameter, HirProgram, HirRangeBinary, HirStmt, HirStmtKind, HirWhileStmt,
 };
-use axle_hir_core::{HirNodeId, HirType, LocalId, LoopUnrollDirective, ParamId, RangeSignedness};
+use axle_hir_core::ids::{HirNodeId, LocalId, ParamId};
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::{LoopUnrollDirective, RangeSignedness};
 
 use axle_codegen_llvm_kernel::ir::Context;
 

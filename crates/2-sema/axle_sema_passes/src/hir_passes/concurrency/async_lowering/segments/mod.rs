@@ -29,7 +29,8 @@ use axle_hir::{
     HirProgram, HirStmt, HirStmtKind, HirUnaryExpr, HirWhileStmt, NodeBuilder, NodeIdAllocator,
     UnwindEdge,
 };
-use axle_hir_core::{HirType, UnaryOp};
+use axle_hir_core::ops::UnaryOp;
+use axle_hir_core::ty::HirType;
 
 use axle_sema_kernel::graph::cfg::CfgGraph;
 
@@ -393,8 +394,8 @@ mod tests {
     use axle_hir::{
         HirAssignExpr, HirAwait, HirCallExpr, HirCallTarget, HirElse, HirFunction, HirTypeDef,
     };
+    use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId};
     use axle_hir_core::naming::ASYNC_STATE_FIELD_INDEX;
-    use axle_hir_core::{FunctionId, HirNodeId, LocalId};
 
     use super::*;
     use crate::error::ErrorCode;
@@ -668,7 +669,7 @@ mod tests {
         let mut unwind = UnwindEdge::default();
         unwind.set(
             vec![HirStmt::new(HirStmtKind::Break, sp())],
-            axle_hir_core::CleanupSetId::UNSHAREABLE,
+            axle_hir_core::ids::CleanupSetId::UNSHAREABLE,
         );
         let stmt = await_stmt_carrying(0, 1, unwind);
 

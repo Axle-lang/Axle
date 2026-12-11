@@ -61,7 +61,8 @@ pub(crate) use splat::splat_lane_scalar;
 use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
 use axle_hir::{HirCallTarget, HirExpr};
-use axle_hir_core::{HirType, VectorOp, VectorShape};
+use axle_hir_core::ty::HirType;
+use axle_hir_core::vector::{VectorOp, VectorShape};
 
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;

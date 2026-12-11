@@ -17,7 +17,7 @@
 
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
 use axle_hir::{HirAssignExpr, HirExpr, HirExprKind, HirLValue};
-use axle_hir_core::LocalId;
+use axle_hir_core::ids::LocalId;
 
 use super::DoubleConsume;
 use crate::hir_analyses::shared::handle_flow::flow::Binding;

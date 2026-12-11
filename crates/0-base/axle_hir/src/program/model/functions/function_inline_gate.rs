@@ -6,7 +6,7 @@
 //! stamped. Exit invariant: none (pure read).
 
 use axle_common::OwnershipKind;
-use axle_hir_core::{Heat, InlineRequest, Reach};
+use axle_hir_core::verdict::{Heat, InlineRequest, Reach};
 
 use crate::program::model::function::HirFunction;
 

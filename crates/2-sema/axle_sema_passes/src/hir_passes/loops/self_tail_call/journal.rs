@@ -7,7 +7,7 @@
 
 use axle_hir::control_flow::TailExpression;
 use axle_hir::HirFunction;
-use axle_hir_core::HirFunctionKind;
+use axle_hir_core::verdict::HirFunctionKind;
 
 use axle_sema_decisions::{record, Blocker, Decision, Outcome, Subject};
 

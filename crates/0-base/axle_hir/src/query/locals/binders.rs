@@ -14,7 +14,7 @@
 use std::collections::HashSet;
 use std::slice;
 
-use axle_hir_core::LocalId;
+use axle_hir_core::ids::LocalId;
 
 use crate::visitor::{
     walk_hir_block, walk_hir_catch_clause, walk_hir_match_arm, walk_hir_stmt, HirVisit,

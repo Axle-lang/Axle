@@ -11,7 +11,7 @@
 use axle_common::abi::{symbol, ASYNC_STATE_START};
 use axle_common::IntBits;
 use axle_hir::HirCoroCreate;
-use axle_hir_core::AsyncDropKind;
+use axle_hir_core::verdict::AsyncDropKind;
 
 use axle_codegen_llvm_kernel::calls::CallArgs;
 use axle_codegen_llvm_kernel::ir::{Pointer, Value};
@@ -51,8 +51,8 @@ pub(crate) fn coro_create<'ctx, 'hir>(
 /// [`coro_create`] gives.
 pub(crate) fn build_coro_frame_and_register<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    resume: axle_hir_core::FunctionId,
-    frame_type: axle_hir_core::TypeId,
+    resume: axle_hir_core::ids::FunctionId,
+    frame_type: axle_hir_core::ids::TypeId,
     arg_values: &[Value<'ctx>],
 ) -> Result<Value<'ctx>, CodegenError> {
     let frame_st = cg.resolve_struct_type(frame_type)?;

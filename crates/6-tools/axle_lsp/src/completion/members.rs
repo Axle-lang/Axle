@@ -5,7 +5,10 @@ use tower_lsp::lsp_types::{CompletionItem, CompletionItemKind};
 
 use axle_common::limits;
 use axle_hir::{HirExpr, HirProgram, HirTypeDef, HirVisit};
-use axle_hir_core::{naming, primitive_methods, HirType, TypeId};
+use axle_hir_core::ids::TypeId;
+use axle_hir_core::naming;
+use axle_hir_core::tables::primitive_methods;
+use axle_hir_core::ty::HirType;
 
 use super::context;
 use super::enclosing::ExtentTrust;
@@ -113,10 +116,10 @@ fn items_for_type(ty: &HirType, hir: &HirProgram, snippets: bool) -> Vec<Complet
 /// Push a FIELD-kind completion per built-in property applicable to `ty`
 /// (`arr.length`, `string.length`, `string.byteLength`) — a property read, so
 /// no call snippet.
-/// Enumerated from `axle_hir_core::builtin_properties`, the SSOT sema resolves
+/// Enumerated from `axle_hir_core::tables::builtin_properties`, the SSOT sema resolves
 /// member access against.
 fn collect_builtin_properties(ty: &HirType, hir: &HirProgram, out: &mut Vec<CompletionItem>) {
-    use axle_hir_core::builtin_properties::{
+    use axle_hir_core::tables::builtin_properties::{
         builtin_properties_for, builtin_property, PropertyLowering,
     };
     for name in builtin_properties_for(ty) {
@@ -268,7 +271,7 @@ fn collect_user_type_members(
 
 /// Push a completion item per primitive method, rendering each return type
 /// through the shared [`crate::hover::render`] surface. The method list comes from
-/// `axle_hir_core::primitive_methods` — the same SSOT sema dispatches against —
+/// `axle_hir_core::tables::primitive_methods` — the same SSOT sema dispatches against —
 /// so the proposal set can never drift from what actually resolves.
 /// Parameters are omitted here (they would be a hand-mirror); signature help
 /// fills them in when the user types `(`.

@@ -10,9 +10,11 @@ use axle_hir::{
     HirAllocation, HirArenaAllocation, HirBlock, HirExpr, HirExprKind, HirField, HirFunction,
     HirParameter, HirProgram, HirStmt, HirStmtKind, HirTypeDef,
 };
-use axle_hir_core::{
-    ArenaId, ArrayElementCleanup, CtorDisposition, FunctionId, HirAllocStrategy, HirFunctionKind,
-    HirNodeId, HirType, ParamId, TypeId, Visibility,
+use axle_hir_core::ids::{ArenaId, FunctionId, HirNodeId, ParamId, TypeId};
+use axle_hir_core::naming::Visibility;
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::{
+    ArrayElementCleanup, CtorDisposition, HirAllocStrategy, HirFunctionKind,
 };
 
 use axle_codegen_llvm_kernel::ir::Context;

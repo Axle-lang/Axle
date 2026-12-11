@@ -5,7 +5,8 @@
 //! dispatcher, and an arity sema's check did not see is refused.
 
 use axle_hir::HirExpr;
-use axle_hir_core::{builtins, BuiltinId};
+use axle_hir_core::ids::BuiltinId;
+use axle_hir_core::tables::builtins;
 
 use axle_codegen_kernel::dispatch::Arity;
 use axle_codegen_llvm_kernel::ir::Value;

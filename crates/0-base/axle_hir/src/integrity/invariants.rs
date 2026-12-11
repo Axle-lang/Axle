@@ -8,7 +8,7 @@
 //! survives in a body codegen emits. `validate_references` makes sure every
 //! cross-id (a class's method `FunctionId`) points at a live entry.
 
-use axle_hir_core::HirType;
+use axle_hir_core::ty::HirType;
 
 use crate::expr::{HirExpr, HirExprKind};
 use crate::program::{HirProgram, HirTypeDef};
@@ -241,7 +241,7 @@ fn assert_ty_no_error(ty: &HirType, label: impl FnOnce() -> String) {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir_core::{HirNodeId, LambdaId};
+    use axle_hir_core::ids::{HirNodeId, LambdaId};
 
     use super::*;
     use crate::program::HirFunction;

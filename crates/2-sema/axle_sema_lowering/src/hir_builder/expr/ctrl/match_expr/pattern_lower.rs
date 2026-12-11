@@ -10,7 +10,8 @@ use axle_ast::pattern::Pattern as AstPattern;
 use axle_ast::{Expression as AstExpression, Mutability};
 use axle_diagnostics::Span;
 use axle_hir::{HirExpr, HirExprKind, HirPattern};
-use axle_hir_core::{GlobalId, HirType, LocalId};
+use axle_hir_core::ids::{GlobalId, LocalId};
+use axle_hir_core::ty::HirType;
 
 use super::pattern_variant::{bare_name_is_enum_variant, convert_variant_pattern};
 use crate::error::msg::pattern as pat_msg;
@@ -446,7 +447,7 @@ fn is_int_comparable(ty: &HirType) -> bool {
 mod tests {
     use axle_ast::{Expression, ExpressionKind, NodeId};
     use axle_hir::{HirEnumVariant, HirTypeDef};
-    use axle_hir_core::TypeId;
+    use axle_hir_core::ids::TypeId;
 
     use super::*;
 

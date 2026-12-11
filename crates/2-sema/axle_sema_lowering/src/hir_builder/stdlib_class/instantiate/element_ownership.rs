@@ -54,7 +54,8 @@ use axle_hir::{
     HirBlock, HirCallTarget, HirExpr, HirExprKind, HirField, HirFunction, HirLValue, HirStmt,
     HirStmtKind, NodeBuilder, NodeIdAllocator,
 };
-use axle_hir_core::{ArraySize, FunctionId, HirType, LocalId, MethodId, TypeId};
+use axle_hir_core::ids::{FunctionId, LocalId, MethodId, TypeId};
+use axle_hir_core::ty::{ArraySize, HirType};
 
 use axle_sema_facts::ownership::rc;
 
@@ -381,7 +382,8 @@ impl HirStmtRewrite for ReturnIncWalker<'_> {
 #[cfg(test)]
 mod source_ownership_tests {
     use axle_hir::HirProgram;
-    use axle_hir_core::{FieldSlot, TypeId};
+    use axle_hir_core::ids::TypeId;
+    use axle_hir_core::verdict::FieldSlot;
 
     use crate::tests::analyze_code;
 

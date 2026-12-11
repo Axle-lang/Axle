@@ -41,7 +41,8 @@ use axle_hir::visitor::{walk_hir_block, walk_hir_stmt, HirVisit};
 use axle_hir::{
     HirCallTarget, HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt, HirStmtKind,
 };
-use axle_hir_core::{HirType, LocalId};
+use axle_hir_core::ids::LocalId;
+use axle_hir_core::ty::HirType;
 
 use axle_sema_facts::ownership::retention::OwnershipFacts;
 use axle_sema_facts::ownership::strings;
@@ -269,7 +270,7 @@ mod tests {
     use axle_common::Mutability;
     use axle_diagnostics::Span;
     use axle_hir::{HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirProgram, HirVariableDecl};
-    use axle_hir_core::{FunctionId, HirNodeId, StringId};
+    use axle_hir_core::ids::{FunctionId, HirNodeId, StringId};
 
     use super::*;
 

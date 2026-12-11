@@ -28,7 +28,8 @@
 
 use axle_common::OwnershipKind;
 use axle_hir::{HirCallTarget, HirExpr, HirFunction, HirProgram};
-use axle_hir_core::{BodyKeep, ContainerMove, FunctionId, LocalId, ResultAlias, Retention};
+use axle_hir_core::ids::{FunctionId, LocalId};
+use axle_hir_core::verdict::{BodyKeep, ContainerMove, ResultAlias, Retention};
 
 use crate::call::resolve::ALLOC_SELF_OFFSET;
 use crate::call::trait_rows::TraitRows;
@@ -394,7 +395,9 @@ impl OwnershipFacts {
 #[cfg(test)]
 mod tests {
     use axle_hir::{HirCallTarget, HirProgram, HirTypeDef};
-    use axle_hir_core::{ArraySize, FunctionId, HirFunctionKind, HirType, TypeId};
+    use axle_hir_core::ids::{FunctionId, TypeId};
+    use axle_hir_core::ty::{ArraySize, HirType};
+    use axle_hir_core::verdict::HirFunctionKind;
 
     use super::OwnershipFacts;
     use crate::ownership::param::keep::Keep;
@@ -475,7 +478,7 @@ fn main() : i32 { return 0; }
             .unwrap_or_else(|| panic!("`{type_name}` declares no `{method}`"));
         HirCallTarget::Method {
             class: *class,
-            method: axle_hir_core::MethodId::new(slot as u32),
+            method: axle_hir_core::ids::MethodId::new(slot as u32),
         }
     }
 

@@ -48,7 +48,7 @@
 use axle_common::abi::fn_name;
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
 use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirProgram};
-use axle_hir_core::builtins;
+use axle_hir_core::tables::builtins;
 
 /// Set [`HirProgram::uses_hash_key`] — `true` iff a `hash_key` builtin
 /// call survives anywhere in the program.
@@ -100,7 +100,9 @@ mod tests {
         CallEffect, HirAssignExpr, HirBlock, HirCallExpr, HirFunction, HirLValue, HirStmt,
         HirStmtKind,
     };
-    use axle_hir_core::{BuiltinId, FunctionId, HirFunctionKind, HirNodeId, HirType, LocalId};
+    use axle_hir_core::ids::{BuiltinId, FunctionId, HirNodeId, LocalId};
+    use axle_hir_core::ty::HirType;
+    use axle_hir_core::verdict::HirFunctionKind;
 
     use super::*;
 

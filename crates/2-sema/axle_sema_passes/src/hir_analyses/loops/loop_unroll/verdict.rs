@@ -6,7 +6,9 @@
 //! short trip count from a strided scatter (both end in `NoVectorize`) nor a
 //! gather body from the vector main loop (both end in `Boost`).
 
-use axle_hir_core::{HirNodeId, LoopUnrollDirective, Reason};
+use axle_hir_core::ids::HirNodeId;
+use axle_hir_core::stamp::Reason;
+use axle_hir_core::verdict::LoopUnrollDirective;
 
 use axle_sema_decisions::{record, Blocker, Decision, Outcome, Subject};
 

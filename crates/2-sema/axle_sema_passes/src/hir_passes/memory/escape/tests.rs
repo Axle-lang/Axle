@@ -7,9 +7,11 @@ use axle_hir::expr::HirCallTarget;
 use axle_hir::{
     HirBlock, HirExpr, HirExprKind, HirFunction, HirProgram, HirSpawn, HirStmt, HirStmtKind,
 };
-use axle_hir_core::{
-    AccessBytes, ArraySize, BoundsCheckPolicy, FunctionId, HirAllocStrategy, HirFunctionKind,
-    HirLenSource, HirNodeId, HirType, IndexSignedness, TypeId,
+use axle_hir_core::ids::{FunctionId, HirNodeId, TypeId};
+use axle_hir_core::ty::{ArraySize, HirType};
+use axle_hir_core::verdict::{
+    AccessBytes, BoundsCheckPolicy, HirAllocStrategy, HirFunctionKind, HirLenSource,
+    IndexSignedness,
 };
 
 use super::{promote_stack_allocations, stamp_escapes};
@@ -147,7 +149,7 @@ fn call_arg_to_borrowed_param_promotes_to_stack() {
     use axle_common::OwnershipKind;
     use axle_hir::expr::HirCallTarget;
     use axle_hir::HirParameter;
-    use axle_hir_core::ParamId;
+    use axle_hir_core::ids::ParamId;
 
     let ty = TypeId::new(0);
     let alloc = heap_node(7, ty);
@@ -209,7 +211,8 @@ fn call_arg_to_borrowed_param_promotes_to_stack() {
 fn pair_wrap_prog(arg_own: axle_common::OwnershipKind) -> HirProgram {
     use axle_common::OwnershipKind;
     use axle_hir::{HirParameter, HirTypeDef};
-    use axle_hir_core::{HirFunctionKind, ParamId};
+    use axle_hir_core::ids::ParamId;
+    use axle_hir_core::verdict::HirFunctionKind;
 
     let empty_class = |name: &str, methods: Vec<FunctionId>| HirTypeDef::Class {
         name: name.into(),
@@ -344,7 +347,7 @@ fn call_arg_to_async_borrowed_param_stays_heap_alloc() {
     use axle_common::OwnershipKind;
     use axle_hir::expr::HirCallTarget;
     use axle_hir::HirParameter;
-    use axle_hir_core::ParamId;
+    use axle_hir_core::ids::ParamId;
 
     let ty = TypeId::new(0);
     let alloc = heap_node(7, ty);
@@ -406,7 +409,7 @@ fn call_arg_to_owned_param_stays_heap_alloc() {
     use axle_common::OwnershipKind;
     use axle_hir::expr::HirCallTarget;
     use axle_hir::HirParameter;
-    use axle_hir_core::ParamId;
+    use axle_hir_core::ids::ParamId;
 
     let ty = TypeId::new(0);
     let alloc = heap_node(11, ty);
@@ -466,7 +469,8 @@ fn call_arg_to_owned_param_stays_heap_alloc() {
 #[test]
 fn assign_to_index_lvalue_keeps_alloc_on_heap() {
     use axle_hir::{HirAssignExpr, HirLValue};
-    use axle_hir_core::{LocalId, Stamped};
+    use axle_hir_core::ids::LocalId;
+    use axle_hir_core::stamp::Stamped;
     let ty = TypeId::new(0);
     let alloc = heap_node(7, ty);
     let arr_local = HirExpr::new(
@@ -522,7 +526,7 @@ fn assign_to_index_lvalue_keeps_alloc_on_heap() {
 #[test]
 fn assign_to_deref_lvalue_keeps_alloc_on_heap() {
     use axle_hir::{HirAssignExpr, HirLValue};
-    use axle_hir_core::LocalId;
+    use axle_hir_core::ids::LocalId;
     let ty = TypeId::new(0);
     let alloc = heap_node(13, ty);
     let ptr_local = HirExpr::new(
@@ -568,7 +572,7 @@ fn assign_to_deref_lvalue_keeps_alloc_on_heap() {
 fn assign_to_local_lvalue_does_not_force_heap() {
     use axle_common::Mutability;
     use axle_hir::{HirAssignExpr, HirLValue, HirVariableDecl};
-    use axle_hir_core::LocalId;
+    use axle_hir_core::ids::LocalId;
 
     let ty = TypeId::new(0);
     let alloc1 = heap_node(20, ty);
@@ -633,7 +637,7 @@ fn assign_to_local_lvalue_does_not_force_heap() {
 fn reassign_laundered_heap_alloc_escapes() {
     use axle_common::Mutability;
     use axle_hir::{HirAssignExpr, HirLValue, HirVariableDecl};
-    use axle_hir_core::LocalId;
+    use axle_hir_core::ids::LocalId;
 
     let ty = TypeId::new(0);
     let p = LocalId::new(0);
@@ -714,7 +718,7 @@ fn reassign_laundered_heap_alloc_escapes() {
 fn program_reassigning_a_projection(field_ty: HirType) -> HirProgram {
     use axle_common::Mutability;
     use axle_hir::{HirAssignExpr, HirFieldExpr, HirLValue, HirVariableDecl};
-    use axle_hir_core::LocalId;
+    use axle_hir_core::ids::LocalId;
 
     let ty = TypeId::new(0);
     let c = LocalId::new(0);
@@ -930,7 +934,7 @@ fn returned_heap_alloc_via_null_coalesce_stays_heap_alloc() {
 fn loop_body_alloc_kind_after_promotion(tail: Vec<HirStmt>) -> HirExprKind {
     use axle_common::Mutability;
     use axle_hir::{HirVariableDecl, HirWhileStmt};
-    use axle_hir_core::LocalId;
+    use axle_hir_core::ids::LocalId;
 
     let ty = TypeId::new(0);
     let owned_ty = HirType::HeapOwned(Box::new(HirType::User(ty)));
@@ -985,7 +989,7 @@ fn loop_body_alloc_kind_after_promotion(tail: Vec<HirStmt>) -> HirExprKind {
 #[test]
 fn loop_reassign_to_outer_local_is_not_stack_promoted() {
     use axle_hir::{HirAssignExpr, HirLValue};
-    use axle_hir_core::LocalId;
+    use axle_hir_core::ids::LocalId;
     let owned_ty = HirType::HeapOwned(Box::new(HirType::User(TypeId::new(0))));
     // prev = cur;
     let assign = HirStmt::new(
@@ -1022,7 +1026,7 @@ fn loop_reassign_to_outer_local_is_not_stack_promoted() {
 fn test_escape_loop_reassign_keeps_the_declaration_value_off_the_stack() {
     use axle_common::Mutability;
     use axle_hir::{HirAssignExpr, HirLValue, HirVariableDecl, HirWhileStmt};
-    use axle_hir_core::LocalId;
+    use axle_hir_core::ids::LocalId;
 
     let ty = TypeId::new(0);
     let owned_ty = HirType::HeapOwned(Box::new(HirType::User(ty)));
@@ -1269,7 +1273,7 @@ fn test_escape_heap_alloc_in_array_init_stays_heap_alloc() {
 #[test]
 fn test_escape_loop_reassign_to_param_is_not_stack_promoted() {
     use axle_hir::{HirAssignExpr, HirLValue};
-    use axle_hir_core::{LocalId, ParamId};
+    use axle_hir_core::ids::{LocalId, ParamId};
     let owned_ty = HirType::HeapOwned(Box::new(HirType::User(TypeId::new(0))));
     let assign = HirStmt::new(
         HirStmtKind::Expression(HirExpr::new(
@@ -1305,7 +1309,7 @@ fn test_escape_loop_reassign_to_param_is_not_stack_promoted() {
 fn test_escape_loop_reassign_to_loop_local_still_promotes() {
     use axle_common::Mutability;
     use axle_hir::{HirAssignExpr, HirLValue, HirVariableDecl};
-    use axle_hir_core::LocalId;
+    use axle_hir_core::ids::LocalId;
 
     let owned_ty = HirType::HeapOwned(Box::new(HirType::User(TypeId::new(0))));
     // `let tmp;` declared inside the loop body, after `cur`.
@@ -1418,7 +1422,7 @@ fn test_escape_carried_body_is_not_promoted() {
 fn test_escape_mutable_param_lend_promotes_to_stack() {
     use axle_common::OwnershipKind;
     use axle_hir::HirParameter;
-    use axle_hir_core::ParamId;
+    use axle_hir_core::ids::ParamId;
 
     let ty = TypeId::new(0);
     let call = HirExpr::new(
@@ -1472,7 +1476,7 @@ fn test_escape_mutable_param_lend_promotes_to_stack() {
 #[test]
 fn test_escape_compound_store_into_a_field_keeps_alloc_heap() {
     use axle_hir::{HirCompoundExpr, HirLValue};
-    use axle_hir_core::{ArithOp, CompoundOp};
+    use axle_hir_core::ops::{ArithOp, CompoundOp};
 
     let ty = TypeId::new(0);
     let target = HirLValue::Field {
@@ -1480,7 +1484,7 @@ fn test_escape_compound_store_into_a_field_keeps_alloc_heap() {
             HirNodeId::new(100),
             sp(),
             HirType::HeapOwned(Box::new(HirType::User(ty))),
-            HirExprKind::Local(axle_hir_core::LocalId::new(0)),
+            HirExprKind::Local(axle_hir_core::ids::LocalId::new(0)),
         )),
         index: 0,
         origin: ty,
@@ -1632,7 +1636,7 @@ fn test_escape_returned_block_tail_stays_heap_alloc() {
 fn program_returning(projection: HirExpr) -> HirProgram {
     use axle_common::Mutability;
     use axle_hir::HirVariableDecl;
-    use axle_hir_core::LocalId;
+    use axle_hir_core::ids::LocalId;
 
     let ty = TypeId::new(0);
     let decl_c = HirStmt::new(
@@ -1657,14 +1661,14 @@ fn container_read(id: u32) -> HirExpr {
         HirNodeId::new(id),
         sp(),
         HirType::HeapOwned(Box::new(HirType::User(TypeId::new(0)))),
-        HirExprKind::Local(axle_hir_core::LocalId::new(0)),
+        HirExprKind::Local(axle_hir_core::ids::LocalId::new(0)),
     )
 }
 
 /// `c[0]` over the container, typed `ty`.
 fn element_read(id: u32, ty: HirType) -> HirExpr {
     use axle_hir::HirIndexExpr;
-    use axle_hir_core::Stamped;
+    use axle_hir_core::stamp::Stamped;
     HirExpr::new(
         HirNodeId::new(id),
         sp(),
@@ -1743,7 +1747,7 @@ fn test_escape_returned_scalar_index_leaves_container_promotable() {
 fn test_escape_let_alias_chain_returned_keeps_the_origin_heap() {
     use axle_common::Mutability;
     use axle_hir::HirVariableDecl;
-    use axle_hir_core::LocalId;
+    use axle_hir_core::ids::LocalId;
 
     let ty = TypeId::new(0);
     let owned_ty = HirType::HeapOwned(Box::new(HirType::User(ty)));

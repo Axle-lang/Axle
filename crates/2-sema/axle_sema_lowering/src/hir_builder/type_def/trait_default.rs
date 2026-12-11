@@ -39,7 +39,8 @@ use std::collections::{HashMap, HashSet};
 use axle_ast::declaration::{ClassDecl, ClassMember, TraitDecl};
 use axle_diagnostics::Span;
 use axle_hir::{HirFunction, TraitDefaultImpl};
-use axle_hir_core::{naming, FunctionId, TypeId};
+use axle_hir_core::ids::{FunctionId, TypeId};
+use axle_hir_core::naming;
 
 use super::trait_default_carry::DependencyGraft;
 use super::trait_default_metadata::{fill_metadata_default, reserve_metadata_grafts};
@@ -230,12 +231,12 @@ pub(super) fn ast_class_provides_method(
 #[cfg(test)]
 mod tests {
     use axle_hir::{HirExprKind, HirStmtKind, HirTypeDef, TraitDefaultImpl};
-    use axle_hir_core::HirFunctionKind;
+    use axle_hir_core::verdict::HirFunctionKind;
 
     use crate::tests::analyze_code;
 
     /// Find the `TypeId` of the class named `name` in the lowered program.
-    fn class_id(hir: &axle_hir::HirProgram, name: &str) -> axle_hir_core::TypeId {
+    fn class_id(hir: &axle_hir::HirProgram, name: &str) -> axle_hir_core::ids::TypeId {
         hir.types
             .iter()
             .find_map(|(id, def)| match def {
@@ -248,7 +249,7 @@ mod tests {
     /// The `trait_default_impls` entries grafted onto `class_id`.
     fn grafts_for(
         hir: &axle_hir::HirProgram,
-        class_id: axle_hir_core::TypeId,
+        class_id: axle_hir_core::ids::TypeId,
     ) -> Vec<&TraitDefaultImpl> {
         hir.trait_default_impls
             .iter()

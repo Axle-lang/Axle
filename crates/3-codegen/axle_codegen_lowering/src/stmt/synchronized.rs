@@ -16,7 +16,7 @@
 
 use axle_common::abi::symbol;
 use axle_hir::HirExpr;
-use axle_hir_core::MonitorExclusion;
+use axle_hir_core::verdict::MonitorExclusion;
 
 use axle_codegen_llvm_kernel::ir::Pointer;
 
@@ -81,7 +81,9 @@ fn mutex_call<'ctx, 'hir>(
 mod tests {
     use axle_common::abi::symbol;
     use axle_diagnostics::Span;
-    use axle_hir_core::{HirNodeId, HirType, MonitorExclusion, ParamId};
+    use axle_hir_core::ids::{HirNodeId, ParamId};
+    use axle_hir_core::ty::HirType;
+    use axle_hir_core::verdict::MonitorExclusion;
 
     use axle_hir::{
         HirBlock, HirExpr, HirExprKind, HirParameter, HirProgram, HirStmt, HirStmtKind,

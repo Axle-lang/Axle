@@ -27,8 +27,9 @@
 
 use axle_ast::Visibility;
 use axle_hir::HirFunction;
+use axle_hir_core::ids::TypeId;
 use axle_hir_core::naming::{ELEMENT_AT_METHOD, HAS_NEXT_METHOD, NEXT_METHOD, NEXT_SLOT_METHOD};
-use axle_hir_core::{HirType, TypeId};
+use axle_hir_core::ty::HirType;
 
 use crate::hir_builder::ctx::LowerCtx;
 

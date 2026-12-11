@@ -58,7 +58,8 @@ use axle_common::abi::EXCEPTION_MESSAGE_FIELD_INDEX;
 use axle_common::OwnershipKind;
 use axle_hir::visitor::{walk_hir_expr, walk_hir_function, walk_hir_stmt, HirVisit};
 use axle_hir::{HirExpr, HirExprKind, HirLValue, HirProgram, HirStmt, HirStmtKind, HirTypeDef};
-use axle_hir_core::{FieldSlot, HirType};
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::FieldSlot;
 
 use crate::hir_analyses::ffi_string_ownership::{produces_owned_string, OwnedStringFacts};
 
@@ -352,9 +353,10 @@ mod tests {
         HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirField, HirFunction, HirLValue,
         HirParameter, HirProgram, HirStmt, HirStmtKind, HirTypeDef,
     };
-    use axle_hir_core::{
-        AccessBytes, HirFunctionKind, HirNodeId, HirType, ParamId, StringId, TypeId, Visibility,
-    };
+    use axle_hir_core::ids::{HirNodeId, ParamId, StringId, TypeId};
+    use axle_hir_core::naming::Visibility;
+    use axle_hir_core::ty::HirType;
+    use axle_hir_core::verdict::{AccessBytes, HirFunctionKind};
 
     use super::*;
 

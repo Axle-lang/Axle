@@ -11,7 +11,8 @@
 
 use std::collections::HashSet;
 
-use axle_hir_core::{HirFunctionKind, TypeId};
+use axle_hir_core::ids::TypeId;
+use axle_hir_core::verdict::HirFunctionKind;
 
 use crate::program::HirProgram;
 

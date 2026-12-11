@@ -13,7 +13,9 @@ use axle_hir::{
     HirBlock, HirExpr, HirExprKind, HirFunction, HirStmt, HirStmtKind, HirVariableDecl,
     HirWhileStmt, NodeIdAllocator,
 };
-use axle_hir_core::{FunctionId, HirType, LocalId, ParamId, Reason};
+use axle_hir_core::ids::{FunctionId, LocalId, ParamId};
+use axle_hir_core::stamp::Reason;
+use axle_hir_core::ty::HirType;
 
 use axle_sema_decisions::{recording, Outcome};
 

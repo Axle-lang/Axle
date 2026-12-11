@@ -1,8 +1,10 @@
 //! Type-directed payloads: casts, runtime type checks and layout queries.
 
-use axle_hir_core::{
-    CastKind, HirType, NarrowingFit, PassId, Reason, ScalarSignedness, Stamped, TypeId,
-};
+use axle_hir_core::ids::TypeId;
+use axle_hir_core::ops::CastKind;
+use axle_hir_core::stamp::{PassId, Reason, Stamped};
+use axle_hir_core::ty::{HirType, ScalarSignedness};
+use axle_hir_core::verdict::NarrowingFit;
 
 use crate::expr::HirExpr;
 
@@ -48,7 +50,7 @@ pub struct HirCastExpr {
     /// premise — a length, or a value the relational engine bounded by one —
     /// is invisible to an interval domain, which routes every memory read to ⊤;
     /// its silence is ignorance, not a counter-example. See
-    /// [`axle_hir_core::Stamped`] and `range::carry::narrowing_fit` for the
+    /// [`axle_hir_core::stamp::Stamped`] and `range::carry::narrowing_fit` for the
     /// resulting who-wins rule.
     #[serde(default)]
     pub narrowing_fit: Stamped<NarrowingFit>,

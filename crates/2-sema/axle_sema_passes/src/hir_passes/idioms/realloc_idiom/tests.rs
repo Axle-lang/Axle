@@ -12,11 +12,14 @@ use axle_hir::{
     HirCmpBinary, HirExpr, HirFieldExpr, HirForOfStmt, HirForPattern, HirIndexExpr, HirLValue,
     HirLoopMeta, HirNewArray, HirRangeBinary, HirTypeDef, HirVariableDecl, HirWhileStmt,
 };
-use axle_hir_core::{
-    AccessBytes, ArithOp, ArrayBulkMode, ArrayCountCheck, ArrayCountProof, ArrayElementCleanup,
-    ArraySize, BoundsCheckPolicy, BulkBounds, CmpOp, CopyBounds, FunctionId, HirAllocStrategy,
-    HirFunctionKind, HirLenSource, HirNodeId, HirType, IndexSignedness, LocalId, ParamId, PassId,
-    Reason, RefcountAtomicity, Stamped, TypeId,
+use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, ParamId, TypeId};
+use axle_hir_core::ops::{ArithOp, CmpOp};
+use axle_hir_core::stamp::{PassId, Reason, Stamped};
+use axle_hir_core::ty::{ArraySize, HirType};
+use axle_hir_core::verdict::{
+    AccessBytes, ArrayBulkMode, ArrayCountCheck, ArrayCountProof, ArrayElementCleanup,
+    BoundsCheckPolicy, BulkBounds, CopyBounds, HirAllocStrategy, HirFunctionKind, HirLenSource,
+    IndexSignedness, RefcountAtomicity,
 };
 
 use super::*;

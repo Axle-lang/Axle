@@ -6,7 +6,8 @@
 //! unwind edge.
 
 use axle_hir::HirGlobal;
-use axle_hir_core::{BranchPredictability, ColdArm, HirNodeId};
+use axle_hir_core::ids::HirNodeId;
+use axle_hir_core::verdict::{BranchPredictability, ColdArm};
 
 use crate::ProgramCodegen;
 

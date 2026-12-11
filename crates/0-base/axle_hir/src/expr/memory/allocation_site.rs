@@ -5,8 +5,8 @@
 //! through the one classifier here. It is enumerated with no wildcard, so the
 //! tier view and the constructor view cannot drift apart.
 
+use axle_hir_core::ids::{FunctionId, TypeId};
 use axle_hir_core::ty::Tier;
-use axle_hir_core::{FunctionId, TypeId};
 
 use crate::expr::{HirExpr, HirExprKind, UnwindEdge};
 
@@ -261,9 +261,9 @@ impl HirExpr {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir_core::{
-        AbandonedBlockRelease, ArenaId, FunctionId, HirAllocStrategy, HirNodeId, HirType, TypeId,
-    };
+    use axle_hir_core::ids::{ArenaId, FunctionId, HirNodeId, TypeId};
+    use axle_hir_core::ty::HirType;
+    use axle_hir_core::verdict::{AbandonedBlockRelease, HirAllocStrategy};
 
     use super::*;
     use crate::expr::{HirAllocation, HirArenaAllocation};

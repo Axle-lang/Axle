@@ -169,7 +169,8 @@ fn not_a_constant(ctx: &mut LowerCtx, reader: &str, name: &str, span: Span) -> F
 
 #[cfg(test)]
 mod tests {
-    use axle_hir_core::{GlobalId, HirType};
+    use axle_hir_core::ids::GlobalId;
+    use axle_hir_core::ty::HirType;
 
     use super::*;
     use crate::error::ErrorCode;

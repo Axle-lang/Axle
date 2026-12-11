@@ -7,7 +7,8 @@ use std::path::Path;
 
 use tower_lsp::lsp_types::{CompletionItem, CompletionItemKind};
 
-use axle_hir_core::{naming, Visibility};
+use axle_hir_core::naming;
+use axle_hir_core::naming::Visibility;
 use axle_hir_exports::{HirFunctionExport, StdlibModule};
 
 use axle_project::layout;

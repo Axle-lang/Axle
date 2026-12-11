@@ -23,8 +23,11 @@
 
 use axle_diagnostics::Span;
 use axle_hir::{HirCallTarget, HirExpr, HirExprKind};
-use axle_hir_core::integer_intents::integer_intent;
-use axle_hir_core::{primitive_methods, HirType, IntExtremum, VectorMath};
+use axle_hir_core::tables::integer_intents::integer_intent;
+use axle_hir_core::tables::primitive_methods;
+use axle_hir_core::tables::vector_math::VectorMath;
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::IntExtremum;
 
 use super::integer_intents;
 use crate::hir_builder::ctx::LowerCtx;

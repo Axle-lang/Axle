@@ -10,7 +10,8 @@ use std::collections::{HashMap, HashSet};
 
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind};
-use axle_hir_core::{ArithOp, CompoundOp, IncDecOp, LocalId};
+use axle_hir_core::ids::LocalId;
+use axle_hir_core::ops::{ArithOp, CompoundOp, IncDecOp};
 
 use super::{Induction, NonnegPremise};
 use crate::hir_analyses::bounds::relational::dataflow::guarded_steps::GuardedSteps;
@@ -29,7 +30,7 @@ pub(super) struct DefScan {
     /// The declared type of each local the scan met a declaration for: the width
     /// that decides whether an increment can wrap. A local without one (a
     /// parameter written in the body) has no width to judge by.
-    pub(super) types: HashMap<LocalId, axle_hir_core::HirType>,
+    pub(super) types: HashMap<LocalId, axle_hir_core::ty::HirType>,
     /// The increments a loop header keeps from wrapping: they define nothing and
     /// exclude nothing, whatever the counter's width.
     pub(super) guarded: GuardedSteps,

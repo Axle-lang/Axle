@@ -1,7 +1,7 @@
 //! What is settled about a parameter at the ABI: the storage class its binding
 //! takes, and the attributes its LLVM parameter may carry.
 
-use crate::SlotWindow;
+use crate::ty::SlotWindow;
 
 /// Storage class for a parameter — picked by sema's
 /// `slot_class` pass and consumed by codegen's

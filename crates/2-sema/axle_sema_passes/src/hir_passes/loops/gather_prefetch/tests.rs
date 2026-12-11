@@ -8,9 +8,10 @@
 use axle_common::DataInit;
 use axle_diagnostics::Span;
 use axle_hir::{visitor, HirCallTarget, HirForOfStmt, HirForPattern, HirFunction, HirRangeBinary};
-use axle_hir_core::{
-    ArraySize, BoundsCheckPolicy, CastKind, FunctionId, HirNodeId, ScalarSignedness,
-};
+use axle_hir_core::ids::{FunctionId, HirNodeId};
+use axle_hir_core::ops::CastKind;
+use axle_hir_core::ty::{ArraySize, ScalarSignedness};
+use axle_hir_core::verdict::BoundsCheckPolicy;
 
 use super::*;
 use crate::hir_analyses::scalar_signedness;

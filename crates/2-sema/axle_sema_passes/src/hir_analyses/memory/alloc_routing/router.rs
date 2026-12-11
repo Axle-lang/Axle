@@ -4,7 +4,7 @@
 use axle_common::DataInit;
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
 use axle_hir::{HirExpr, HirExprKind, HirProgram};
-use axle_hir_core::HirAllocStrategy;
+use axle_hir_core::verdict::HirAllocStrategy;
 
 use super::strategy;
 

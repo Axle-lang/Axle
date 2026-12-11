@@ -6,7 +6,8 @@
 //! Every pass that builds a refcount node asks here, so the guard on the
 //! increment and the one on the matching decrement cannot disagree.
 
-use axle_hir_core::{LocalId, ParamId, PointerNullability};
+use axle_hir_core::ids::{LocalId, ParamId};
+use axle_hir_core::verdict::PointerNullability;
 
 use crate::expr::{HirExpr, HirExprKind};
 
@@ -241,7 +242,9 @@ impl HirExpr {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir_core::{CastKind, HirNodeId, HirType, TypeId};
+    use axle_hir_core::ids::{HirNodeId, TypeId};
+    use axle_hir_core::ops::CastKind;
+    use axle_hir_core::ty::HirType;
 
     use super::*;
     use crate::expr::HirCastExpr;

@@ -6,11 +6,11 @@
 //! lane kind further — `abs` to signed lanes (an unsigned lane is its own
 //! absolute value, so accepting it would only hide a wrong type), and
 //! `dotPairs` to the signed lanes that have a lane twice as wide
-//! ([`axle_hir_core::VectorShape::pair_sums`]).
+//! ([`axle_hir_core::vector::VectorShape::pair_sums`]).
 
 use axle_diagnostics::Span;
 use axle_hir::HirExpr;
-use axle_hir_core::{VectorOp, VectorShape};
+use axle_hir_core::vector::{VectorOp, VectorShape};
 
 use super::helpers::{
     check_vec_operands, expect_arity, internal_dispatch_invariant, rec_err, VectorCall,

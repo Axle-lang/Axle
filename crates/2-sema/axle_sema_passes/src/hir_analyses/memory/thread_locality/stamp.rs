@@ -9,9 +9,9 @@ use axle_hir::visitor::{
     walk_hir_expr, walk_hir_expr_mut, walk_hir_stmt, walk_hir_stmt_mut, HirVisit, HirVisitMut,
 };
 use axle_hir::{HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind};
-use axle_hir_core::{
-    ArrayElementCleanup, FunctionId, HirNodeId, Reason, RefcountAtomicity, TypeId,
-};
+use axle_hir_core::ids::{FunctionId, HirNodeId, TypeId};
+use axle_hir_core::stamp::Reason;
+use axle_hir_core::verdict::{ArrayElementCleanup, RefcountAtomicity};
 
 use axle_sema_decisions::{record, Blocker, Decision, Outcome, Subject};
 use axle_sema_facts::cfg::unwind;
@@ -274,7 +274,10 @@ impl HirVisitMut for AtomicityStamper<'_> {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{HirArraySegment, HirAwait, HirBlock, HirTypeDef};
-    use axle_hir_core::{ArraySize, FunctionId, HirAllocStrategy, HirNodeId, HirType, Visibility};
+    use axle_hir_core::ids::{FunctionId, HirNodeId};
+    use axle_hir_core::naming::Visibility;
+    use axle_hir_core::ty::{ArraySize, HirType};
+    use axle_hir_core::verdict::HirAllocStrategy;
 
     use super::*;
 
@@ -412,7 +415,7 @@ mod tests {
                 HirStmtKind::Expression(dec_expr(0, node)),
                 sp(),
             )],
-            axle_hir_core::CleanupSetId::UNSHAREABLE,
+            axle_hir_core::ids::CleanupSetId::UNSHAREABLE,
         );
         p.push_function(axle_hir::HirFunction {
             id: FunctionId::new(0),

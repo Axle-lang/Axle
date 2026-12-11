@@ -5,7 +5,8 @@ use std::collections::HashSet;
 
 use axle_hir::visitor::{walk_hir_expr_mut, walk_hir_lvalue_mut, HirVisitMut};
 use axle_hir::{HirBlock, HirExpr, HirExprKind, HirLValue};
-use axle_hir_core::{IndexSignedness, LocalId, RangeSignedness};
+use axle_hir_core::ids::LocalId;
+use axle_hir_core::verdict::{IndexSignedness, RangeSignedness};
 
 use super::window_seed::WindowNonneg;
 use crate::hir_analyses::nonneg_facts::literal_proves_nonneg;
@@ -96,7 +97,8 @@ impl IndexStamper<'_> {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::HirRangeBinary;
-    use axle_hir_core::{HirNodeId, HirType, ParamId};
+    use axle_hir_core::ids::{HirNodeId, ParamId};
+    use axle_hir_core::ty::HirType;
 
     use super::*;
 

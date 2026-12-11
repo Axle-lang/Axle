@@ -8,7 +8,7 @@
 
 use axle_diagnostics::{SourceId, Span, SyntheticReason};
 use axle_hir::RootBinding;
-use axle_hir_core::{LocalId, ParamId};
+use axle_hir_core::ids::{LocalId, ParamId};
 
 use super::field_chain::FieldChain;
 

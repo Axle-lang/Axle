@@ -15,7 +15,9 @@
 
 use std::collections::HashSet;
 
-use axle_hir_core::{primitive_methods, HirType, TypeId};
+use axle_hir_core::ids::TypeId;
+use axle_hir_core::tables::primitive_methods;
+use axle_hir_core::ty::HirType;
 
 use crate::{HirProgram, HirTypeDef};
 

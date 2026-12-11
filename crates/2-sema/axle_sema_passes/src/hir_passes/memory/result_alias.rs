@@ -37,7 +37,7 @@
 use std::collections::BTreeMap;
 
 use axle_hir::{DeclaredNativeResult, HirExpr, HirExprKind, HirFunction, HirProgram};
-use axle_hir_core::FunctionId;
+use axle_hir_core::ids::FunctionId;
 
 use axle_sema_facts::ownership::retention::OwnershipFacts;
 use axle_sema_ownership::decide::{ResultAliasTable, ReturnShape, ReturnSource};
@@ -137,7 +137,7 @@ fn input_position(f: &HirFunction, expr: &HirExpr) -> Option<usize> {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir_core::ResultAlias;
+    use axle_hir_core::verdict::ResultAlias;
 
     use crate::tests::analyze_code;
 
@@ -202,7 +202,8 @@ fn main() : i32 {
     /// The verdict `run` leaves on a native returning an owned object, after
     /// `declare` states what the stdlib says of its result.
     fn native_verdict(declare: impl FnOnce(&mut HirProgram, FunctionId)) -> ResultAlias {
-        use axle_hir_core::{HirType, TypeId};
+        use axle_hir_core::ids::TypeId;
+        use axle_hir_core::ty::HirType;
 
         let mut program = HirProgram::new();
         let native = program.push_function(HirFunction {

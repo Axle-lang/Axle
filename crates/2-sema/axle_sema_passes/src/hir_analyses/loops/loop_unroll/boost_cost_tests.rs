@@ -6,7 +6,9 @@ use axle_hir::{
     CallEffect, HirArithBinary, HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind,
     HirStmt, HirStmtKind, HirWhileStmt,
 };
-use axle_hir_core::{ArithOp, FunctionId, HirNodeId, HirType};
+use axle_hir_core::ids::{FunctionId, HirNodeId};
+use axle_hir_core::ops::ArithOp;
+use axle_hir_core::ty::HirType;
 
 use super::body_earns_boost;
 
@@ -116,7 +118,7 @@ fn test_body_earns_boost_body_at_exactly_the_cost_bound_is_true() {
 
 #[test]
 fn test_body_earns_boost_vector_builtin_is_not_a_call() {
-    use axle_hir_core::{VectorElem, VectorOp, VectorShape};
+    use axle_hir_core::vector::{VectorElem, VectorOp, VectorShape};
     let target = HirCallTarget::VectorBuiltin {
         shape: VectorShape::new(VectorElem::F32, 4),
         op: VectorOp::Store,

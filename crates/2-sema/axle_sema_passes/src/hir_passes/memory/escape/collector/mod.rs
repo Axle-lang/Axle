@@ -16,7 +16,8 @@ use std::mem;
 use std::ptr;
 
 use axle_hir::{AggregateFlow, HirCallExpr, HirExpr, HirExprKind};
-use axle_hir_core::{HirNodeId, HirType, LocalId, TypeId};
+use axle_hir_core::ids::{HirNodeId, LocalId, TypeId};
+use axle_hir_core::ty::HirType;
 
 use axle_sema_facts::ownership::retention::OwnershipFacts;
 

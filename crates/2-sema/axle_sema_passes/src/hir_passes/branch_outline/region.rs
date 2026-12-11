@@ -27,7 +27,9 @@ use axle_hir::{
     ExprWrite, HirBlock, HirCallTarget, HirElse, HirExpr, HirExprKind, HirForPattern, HirFunction,
     HirLValue, HirProgram, HirStmt, HirStmtKind, RootBinding,
 };
-use axle_hir_core::{HirType, LocalId, ParamId, SelfAbiKind};
+use axle_hir_core::ids::{LocalId, ParamId};
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::SelfAbiKind;
 
 /// Where the region sits in the body.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

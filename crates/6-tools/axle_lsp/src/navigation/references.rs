@@ -14,9 +14,9 @@ use axle_hir::{
     walk_hir_expr, walk_hir_program, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirProgram,
     HirVisit,
 };
-use axle_hir_core::{
-    naming, FunctionId, HirFunctionKind, HirNodeId, LocalId, MethodId, ParamId, TypeId,
-};
+use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, MethodId, ParamId, TypeId};
+use axle_hir_core::naming;
+use axle_hir_core::verdict::HirFunctionKind;
 
 use axle_lexer::Token;
 

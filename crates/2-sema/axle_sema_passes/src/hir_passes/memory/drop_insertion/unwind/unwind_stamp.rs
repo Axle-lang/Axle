@@ -12,7 +12,7 @@ use std::collections::HashMap;
 
 use axle_hir::visitor::HirVisitMut;
 use axle_hir::{visitor, HirExpr, HirExprKind, HirProgram, UnwindCleanups};
-use axle_hir_core::HirNodeId;
+use axle_hir_core::ids::HirNodeId;
 
 use axle_sema_facts::cfg::unwind;
 
@@ -53,7 +53,8 @@ mod tests {
         CallEffect, HirBlock, HirCallExpr, HirCallTarget, HirFunction, HirStmt, HirStmtKind,
         WithheldLevel,
     };
-    use axle_hir_core::{FunctionId, HirType};
+    use axle_hir_core::ids::FunctionId;
+    use axle_hir_core::ty::HirType;
 
     use super::*;
 

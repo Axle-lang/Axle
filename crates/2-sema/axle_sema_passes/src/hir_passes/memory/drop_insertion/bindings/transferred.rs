@@ -8,7 +8,7 @@ use std::collections::HashSet;
 
 use axle_hir::visitor::HirVisit;
 use axle_hir::{visitor, HirFunction, HirStmt, HirStmtKind};
-use axle_hir_core::{LocalId, ParamId};
+use axle_hir_core::ids::{LocalId, ParamId};
 
 use crate::hir_passes::memory::drop_insertion::ledger::release::Backed;
 use crate::hir_passes::memory::drop_insertion::program::collectors::peel_to_backed;

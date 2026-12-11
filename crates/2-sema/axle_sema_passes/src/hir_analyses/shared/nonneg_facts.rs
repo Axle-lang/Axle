@@ -198,7 +198,8 @@ fn lone(interval: Interval, source: SourceTag) -> NonNegFacts {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::HirExpr;
-    use axle_hir_core::{HirNodeId, HirType};
+    use axle_hir_core::ids::HirNodeId;
+    use axle_hir_core::ty::HirType;
     use axle_interval::{NEG_INF, POS_INF};
 
     use super::*;
@@ -341,7 +342,7 @@ mod tests {
     #[test]
     fn test_literal_proves_nonneg_non_literal_proves_nothing() {
         use axle_hir::HirExprKind;
-        use axle_hir_core::LocalId;
+        use axle_hir_core::ids::LocalId;
         let local = HirExpr::new(
             HirNodeId::new(0),
             Span::dummy(),

@@ -42,9 +42,10 @@ use axle_hir::{
     refresh_subtree_ids, HirBlock, HirBoundsPrecheck, HirCallTarget, HirExpr, HirExprKind,
     HirLValue, HirPrecheckLevel, NodeIdAllocator,
 };
-use axle_hir_core::{
-    builtins, BoundsCheckPolicy, HirLenSource, HirPrecheckWindow, LocalId, PassId, Reason, Stamped,
-};
+use axle_hir_core::ids::LocalId;
+use axle_hir_core::stamp::{PassId, Reason, Stamped};
+use axle_hir_core::tables::builtins;
+use axle_hir_core::verdict::{BoundsCheckPolicy, HirLenSource, HirPrecheckWindow};
 
 use axle_sema_decisions::record;
 use axle_sema_facts::loops::canon::AtomKey;

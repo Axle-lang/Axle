@@ -1,6 +1,6 @@
 //! The primitive-method table, checked against the standard library it names.
 //!
-//! `axle_hir_core::primitive_methods` maps `receiver.method(args)` onto a stdlib
+//! `axle_hir_core::tables::primitive_methods` maps `receiver.method(args)` onto a stdlib
 //! free function and stamps the table's declared return type on the call.
 //! Neither half of that is verified anywhere else, and both fail quietly:
 //!
@@ -23,8 +23,9 @@
 use std::mem;
 use std::sync::OnceLock;
 
-use axle_hir_core::primitive_methods::{NUMERIC_METHODS, STRING_METHODS};
-use axle_hir_core::{naming, HirType};
+use axle_hir_core::naming;
+use axle_hir_core::tables::primitive_methods::{NUMERIC_METHODS, STRING_METHODS};
+use axle_hir_core::ty::HirType;
 use axle_hir_exports::{HirFunctionExport, HirTypeRef, StdlibMetadata};
 
 /// Merged stdlib + runtime metadata, decoded as the CLI pipeline does.

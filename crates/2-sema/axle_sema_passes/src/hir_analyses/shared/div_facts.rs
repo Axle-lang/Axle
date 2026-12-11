@@ -25,7 +25,10 @@ use std::collections::HashSet;
 
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
 use axle_hir::{HirExpr, HirExprKind, HirProgram};
-use axle_hir_core::{ArithOp, DivGuard, HirNodeId, PassId, Reason, Stamped};
+use axle_hir_core::ids::HirNodeId;
+use axle_hir_core::ops::ArithOp;
+use axle_hir_core::stamp::{PassId, Reason, Stamped};
+use axle_hir_core::verdict::DivGuard;
 
 /// Which of the two questions a caller has just answered.
 ///
@@ -174,7 +177,7 @@ impl HirVisitMut for Authority<'_> {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{HirArithBinary, HirBlock, HirFunction, HirStmt, HirStmtKind};
-    use axle_hir_core::{HirType, ScalarSignedness};
+    use axle_hir_core::ty::{HirType, ScalarSignedness};
 
     use super::*;
 
@@ -223,7 +226,7 @@ mod tests {
     /// same division. This test pins the surviving rule.
     #[test]
     fn test_unsigned_division_takes_its_guard_shape_from_the_signedness_stamp() {
-        use axle_hir_core::ScalarSignedness;
+        use axle_hir_core::ty::ScalarSignedness;
         // The plan is over the *guard proof*, which is signedness-blind: a
         // divisor proven `>= 1` discharges the zero clause either way.
         assert!(DivGuard::Checked.needs_zero_guard());

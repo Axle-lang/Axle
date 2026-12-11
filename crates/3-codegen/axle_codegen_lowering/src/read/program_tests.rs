@@ -4,7 +4,8 @@ use std::collections::HashSet;
 
 use axle_diagnostics::Span;
 use axle_hir::{HirConstValue, HirProgram};
-use axle_hir_core::{GlobalId, HirType};
+use axle_hir_core::ids::GlobalId;
+use axle_hir_core::ty::HirType;
 use axle_hir_exports::StdlibMetadata;
 
 use axle_codegen_llvm_kernel::ir::Context;

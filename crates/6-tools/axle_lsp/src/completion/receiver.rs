@@ -13,7 +13,8 @@
 
 use axle_diagnostics::SourceId;
 use axle_hir::{HirFunction, HirProgram};
-use axle_hir_core::{naming, HirType};
+use axle_hir_core::naming;
+use axle_hir_core::ty::HirType;
 
 use super::enclosing::ExtentTrust;
 use crate::code_actions::local_scope::LocalScope;

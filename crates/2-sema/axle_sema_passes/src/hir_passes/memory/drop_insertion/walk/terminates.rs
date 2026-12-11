@@ -34,7 +34,8 @@ pub(in super::super) fn stmt_exits(stmt: &HirStmt) -> bool {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{HirBlock, HirElse, HirExpr, HirExprKind, HirIfStmt};
-    use axle_hir_core::{HirNodeId, HirType};
+    use axle_hir_core::ids::HirNodeId;
+    use axle_hir_core::ty::HirType;
 
     use super::*;
 

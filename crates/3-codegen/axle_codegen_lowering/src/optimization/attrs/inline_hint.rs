@@ -27,7 +27,7 @@
 //! nobody wrote.
 
 use axle_hir::HirFunction;
-use axle_hir_core::{InlineHint, InlineRequest};
+use axle_hir_core::verdict::{InlineHint, InlineRequest};
 
 use axle_codegen_llvm_kernel::annotate::AttrKind;
 

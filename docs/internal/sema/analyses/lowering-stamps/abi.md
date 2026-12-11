@@ -332,4 +332,4 @@ reads the summary and requires the `callee_writes` row.
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| `LoadAbiAttrs` has no `noundef` field | not modelled: the struct carries `nonnull` and `dereferenceable` only | a `noundef` field on `axle_hir_core::LoadAbiAttrs`, stamped by `hir_analyses::abi::load_abi_attrs` |
+| `LoadAbiAttrs` has no `noundef` field | not modelled: the struct carries `nonnull` and `dereferenceable` only | a `noundef` field on `axle_hir_core::verdict::LoadAbiAttrs`, stamped by `hir_analyses::abi::load_abi_attrs` |

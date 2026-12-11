@@ -6,7 +6,8 @@
 //! is why the check depends on `axle_hir` alone and is tested from here.
 
 use axle_hir::HirFunction;
-use axle_hir_core::{HirFunctionKind, ParamId, TypeId};
+use axle_hir_core::ids::{ParamId, TypeId};
+use axle_hir_core::verdict::HirFunctionKind;
 
 #[path = "../build_modules/method_links.rs"]
 mod method_links;

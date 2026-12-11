@@ -13,7 +13,7 @@ use std::collections::{HashMap, HashSet};
 
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
 use axle_hir::{record_binding_write, HirBlock, HirExpr, HirStmt};
-use axle_hir_core::{LocalId, ParamId};
+use axle_hir_core::ids::{LocalId, ParamId};
 
 use axle_sema_facts::place::addr_taken::AddressTaken;
 

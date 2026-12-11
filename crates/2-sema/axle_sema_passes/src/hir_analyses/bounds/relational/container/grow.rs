@@ -32,7 +32,8 @@ use std::collections::HashMap;
 use axle_common::limits;
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
 use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirProgram};
-use axle_hir_core::{ArithOp, BitOp, FunctionId, MethodId, ParamId, TypeId};
+use axle_hir_core::ids::{FunctionId, MethodId, ParamId, TypeId};
+use axle_hir_core::ops::{ArithOp, BitOp};
 
 use axle_sema_kernel::relational::{grown_edges, Dbc, DiffKey, MaxBound};
 

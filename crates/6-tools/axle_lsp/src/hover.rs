@@ -21,7 +21,8 @@ use tower_lsp::lsp_types::{Hover, HoverContents, MarkupContent, MarkupKind, Posi
 
 use axle_diagnostics::Span;
 use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirTypeDef};
-use axle_hir_core::{naming, HirType};
+use axle_hir_core::naming;
+use axle_hir_core::ty::HirType;
 
 use crate::navigation::goto;
 use crate::session::conversions::position_to_offset;

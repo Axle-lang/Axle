@@ -24,7 +24,8 @@ use tower_lsp::lsp_types::{
 
 use axle_diagnostics::{SourceId, Span};
 use axle_hir::{walk_hir_expr, walk_hir_function, HirExpr, HirExprKind, HirFunction, HirVisit};
-use axle_hir_core::{naming, FunctionId};
+use axle_hir_core::ids::FunctionId;
+use axle_hir_core::naming;
 
 use super::references::{classify_cursor, RefTarget};
 use super::unit_view::UnitView;

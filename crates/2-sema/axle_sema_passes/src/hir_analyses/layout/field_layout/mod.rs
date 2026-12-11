@@ -46,7 +46,9 @@ pub(crate) use slots::run;
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{HirField, HirProgram, HirTypeDef};
-    use axle_hir_core::{HirType, LayoutRepr, TypeId, Visibility};
+    use axle_hir_core::ids::TypeId;
+    use axle_hir_core::naming::Visibility;
+    use axle_hir_core::ty::{HirType, LayoutRepr};
 
     use super::slots::*;
 

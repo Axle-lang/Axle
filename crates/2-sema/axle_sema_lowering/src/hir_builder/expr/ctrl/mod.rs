@@ -20,7 +20,7 @@ use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
 use axle_hir::build::NodeBuilder;
 use axle_hir::{HirConditional, HirExpr, HirExprKind};
-use axle_hir_core::HirType;
+use axle_hir_core::ty::HirType;
 
 use super::{binary, convert_expression};
 use crate::assignability::{join_branch_types, AssignContext};

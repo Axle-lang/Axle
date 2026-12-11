@@ -19,7 +19,9 @@
 //! node, taken while the walk holds it.
 
 use axle_diagnostics::Span;
-use axle_hir_core::{BoundsCheckPolicy, HirLenSource, HirNodeId, IndexSignedness, Stamped};
+use axle_hir_core::ids::HirNodeId;
+use axle_hir_core::stamp::Stamped;
+use axle_hir_core::verdict::{BoundsCheckPolicy, HirLenSource, IndexSignedness};
 
 use crate::expr::{ExprWrite, HirExpr, HirExprKind, HirIndexExpr, HirLValue};
 use crate::program::HirProgram;
@@ -181,7 +183,9 @@ impl<D: FnMut(&HirExpr) -> String> BodyInventory for AccessInventory<D> {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir_core::{HirType, LocalId, PassId, Reason};
+    use axle_hir_core::ids::LocalId;
+    use axle_hir_core::stamp::{PassId, Reason};
+    use axle_hir_core::ty::HirType;
 
     use super::*;
     use crate::{HirAssignExpr, HirBlock, HirFunction, HirLoopMeta, HirStmtKind, HirWhileStmt};

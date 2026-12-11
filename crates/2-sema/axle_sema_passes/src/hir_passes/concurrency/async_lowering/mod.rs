@@ -44,11 +44,11 @@ use axle_hir::{
     HirBlock, HirCallTarget, HirCoroCreate, HirExpr, HirExprKind, HirFunction, HirParameter,
     HirProgram, HirStmt, HirTypeDef, NodeIdAllocator,
 };
+use axle_hir_core::ids::{FunctionId, MethodId, TypeId};
 use axle_hir_core::naming::{ASYNC_FRAME_PARAM_ID, ASYNC_FRAME_PARAM_NAME};
-use axle_hir_core::{
-    AsyncDropKind, AsyncFrameArrayDrop, AsyncFrameDrop, FunctionId, HirType, MethodId, Stamped,
-    TypeId,
-};
+use axle_hir_core::stamp::Stamped;
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::{AsyncDropKind, AsyncFrameArrayDrop, AsyncFrameDrop};
 
 use axle_sema_facts::cfg::unwind;
 
@@ -381,7 +381,9 @@ mod tests {
         pretty, visitor, HirAwait, HirBlock, HirCallExpr, HirElse, HirFunction, HirStmt,
         HirStmtKind, HirVariableDecl,
     };
-    use axle_hir_core::{ArithOp, HirNodeId, LocalId, ParamId, ScalarSignedness};
+    use axle_hir_core::ids::{HirNodeId, LocalId, ParamId};
+    use axle_hir_core::ops::ArithOp;
+    use axle_hir_core::ty::ScalarSignedness;
 
     use super::*;
     use crate::tests::analyze_code;
@@ -390,7 +392,7 @@ mod tests {
         Span::new(0, 1)
     }
 
-    fn node() -> axle_hir_core::HirNodeId {
+    fn node() -> axle_hir_core::ids::HirNodeId {
         HirNodeId::new(0)
     }
 
@@ -1132,7 +1134,7 @@ fn main() : i32 {
     #[test]
     fn test_async_lowering_owned_string_field_recorded() {
         use axle_hir::{HirAwait, HirCallExpr, HirFunction, HirStmt, HirStmtKind};
-        use axle_hir_core::LocalId;
+        use axle_hir_core::ids::LocalId;
 
         let mut p = HirProgram::new();
 

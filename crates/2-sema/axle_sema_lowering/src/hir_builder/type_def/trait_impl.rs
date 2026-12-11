@@ -25,7 +25,9 @@ use axle_ast::declaration::{
 };
 use axle_ast::{AxleType, Block};
 use axle_diagnostics::Span;
-use axle_hir_core::{naming, HirType, TypeId};
+use axle_hir_core::ids::TypeId;
+use axle_hir_core::naming;
+use axle_hir_core::ty::HirType;
 
 use axle_hir::{HirFunction, HirTypeDef, ImplMethod};
 

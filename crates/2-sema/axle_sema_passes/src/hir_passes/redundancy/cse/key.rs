@@ -21,9 +21,10 @@ use std::collections::HashMap;
 use std::ptr;
 
 use axle_hir::{HirArithBinary, HirExpr, HirExprKind};
-use axle_hir_core::{
-    ArithOp, ArithOverflow, BitOp, CmpOp, HirType, LocalId, ParamId, PlainOverflow, UnaryOp,
-};
+use axle_hir_core::ids::{LocalId, ParamId};
+use axle_hir_core::ops::{ArithOp, BitOp, CmpOp, UnaryOp};
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::{ArithOverflow, PlainOverflow};
 
 use super::writes::BlockWrites;
 
@@ -295,9 +296,10 @@ fn key_reads_written(key: &Key, writes: &BlockWrites) -> bool {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::HirCmpBinary;
-    use axle_hir_core::{
-        ArithFit, HirNodeId, OverflowSafety, PassId, Reason, ScalarSignedness, Stamped,
-    };
+    use axle_hir_core::ids::HirNodeId;
+    use axle_hir_core::stamp::{PassId, Reason, Stamped};
+    use axle_hir_core::ty::ScalarSignedness;
+    use axle_hir_core::verdict::{ArithFit, OverflowSafety};
 
     use super::*;
 

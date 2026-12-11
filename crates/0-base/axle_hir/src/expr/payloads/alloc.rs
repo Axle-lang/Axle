@@ -4,9 +4,10 @@
 
 use axle_common::DataInit;
 use axle_diagnostics::Span;
-use axle_hir_core::{
-    AllocEscape, ArenaId, ArrayCountProof, CtorDisposition, FrameConfinement, FunctionId,
-    HirAllocStrategy, HirType, TypeId,
+use axle_hir_core::ids::{ArenaId, FunctionId, TypeId};
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::{
+    AllocEscape, ArrayCountProof, CtorDisposition, FrameConfinement, HirAllocStrategy,
 };
 
 use crate::expr::{HirExpr, HirReallocSource, ObjectAllocRef, UnwindEdge};
@@ -65,7 +66,7 @@ pub struct HirAllocation {
     /// every reachable allocation site.
     pub strategy: HirAllocStrategy,
     /// Whether this site still owes a constructor call, or had the
-    /// constructor's body spliced into it — see [`axle_hir_core::CtorDisposition`].
+    /// constructor's body spliced into it — see [`axle_hir_core::verdict::CtorDisposition`].
     ///
     /// A node field rather than a program-level set of allocation node ids,
     /// because the set does not survive a clone: inlining and generic
@@ -76,7 +77,7 @@ pub struct HirAllocation {
     ///
     /// Not persisted: the splice is performed per compilation, and a serialised
     /// body carries the shape without the rewrite. A fresh compilation starts at
-    /// [`axle_hir_core::CtorDisposition::Invoked`], which constructs every object
+    /// [`axle_hir_core::verdict::CtorDisposition::Invoked`], which constructs every object
     /// exactly once.
     #[serde(skip)]
     pub ctor: CtorDisposition,
@@ -197,7 +198,7 @@ pub struct HirArenaAllocation {
     /// Stamped by `hir_passes::escape::arena` at the moment it decides the
     /// tier, because that is where both halves of the question are in hand:
     /// whether this allocation may live in the arena, and whether its class's
-    /// [`Finalization`](axle_hir_core::Finalization) leaves anything to run. Codegen
+    /// [`Finalization`](axle_hir_core::verdict::Finalization) leaves anything to run. Codegen
     /// reads the field and resolves no registry of its own (CONV-001).
     #[serde(skip)]
     pub finalizer: Option<FunctionId>,

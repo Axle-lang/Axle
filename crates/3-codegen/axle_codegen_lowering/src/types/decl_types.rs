@@ -13,7 +13,8 @@ use std::collections::{HashMap, HashSet};
 
 use axle_common::{abi, IntKind};
 use axle_hir::{HirField, HirProgram, HirTypeDef};
-use axle_hir_core::{HirType, TypeId};
+use axle_hir_core::ids::TypeId;
+use axle_hir_core::ty::HirType;
 
 use axle_codegen_llvm_kernel::types::{Packing, Repr};
 
@@ -67,7 +68,7 @@ pub(crate) fn declare_all<'ctx, 'hir>(
 /// classes this program declares.
 ///
 /// Only classes that **carry** a tag are compared: a class stamped
-/// [`axle_hir_core::RttiLayout::Tagless`] has no slot and cannot collide.
+/// [`axle_hir_core::verdict::RttiLayout::Tagless`] has no slot and cannot collide.
 ///
 /// The two tagged families (normal classes keyed by name, throwable ones by
 /// `TypeId`) are pooled into one comparison. That errs towards *refusing*: no
@@ -263,7 +264,7 @@ fn body_field_types<'ctx>(
 /// off `storage`.
 fn enum_body<'ctx>(
     cg: &ProgramCodegen<'ctx, '_>,
-    backing: &axle_hir_core::HirType,
+    backing: &axle_hir_core::ty::HirType,
     variants: &[axle_hir::HirEnumVariant],
 ) -> Result<Vec<Repr<'ctx>>, CodegenError> {
     let tag = cg.mcg.type_mapper.map(backing)?;

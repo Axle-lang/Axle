@@ -17,7 +17,7 @@ use tower_lsp::lsp_types::{Position, SymbolKind, TypeHierarchyItem, Url};
 
 use axle_diagnostics::Span;
 use axle_hir::{HirProgram, HirTypeDef};
-use axle_hir_core::TypeId;
+use axle_hir_core::ids::TypeId;
 
 use axle_lexer::Token;
 

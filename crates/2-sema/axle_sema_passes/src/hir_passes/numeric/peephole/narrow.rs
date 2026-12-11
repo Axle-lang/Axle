@@ -7,7 +7,8 @@
 //! bool-literal folds may examine in the same visit.
 
 use axle_hir::{HirCastExpr, HirCmpBinary, HirExpr, HirExprKind};
-use axle_hir_core::{CastKind, CmpOp, HirType, ScalarSignedness};
+use axle_hir_core::ops::{CastKind, CmpOp};
+use axle_hir_core::ty::{HirType, ScalarSignedness};
 
 /// Collapse a redundant width hop.
 ///
@@ -297,7 +298,7 @@ fn is_ordered(op: CmpOp) -> bool {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir_core::{HirNodeId, LocalId};
+    use axle_hir_core::ids::{HirNodeId, LocalId};
 
     use super::*;
 

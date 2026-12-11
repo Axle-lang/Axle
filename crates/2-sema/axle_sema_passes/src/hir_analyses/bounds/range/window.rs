@@ -38,7 +38,9 @@ pub(super) fn discharge_proven_window(cast: &mut HirCastExpr, operand: Interval)
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{HirExpr, HirExprKind};
-    use axle_hir_core::{BoundedWindow, CastKind, HirNodeId, HirType, ScalarSignedness};
+    use axle_hir_core::ids::HirNodeId;
+    use axle_hir_core::ops::CastKind;
+    use axle_hir_core::ty::{BoundedWindow, HirType, ScalarSignedness};
 
     use super::*;
 

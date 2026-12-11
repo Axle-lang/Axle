@@ -1,6 +1,6 @@
 //! Pins the wording of the invariant factories and that their constants stay distinct.
 
-use axle_hir_core::TypeId;
+use axle_hir_core::ids::TypeId;
 
 use super::*;
 

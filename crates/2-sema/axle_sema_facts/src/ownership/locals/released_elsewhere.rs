@@ -49,7 +49,7 @@ use std::collections::{HashMap, HashSet};
 
 use axle_hir::visitor::{walk_hir_block, walk_hir_stmt, HirVisit};
 use axle_hir::{HirBlock, HirExpr, HirExprKind, HirStmt, HirStmtKind};
-use axle_hir_core::LocalId;
+use axle_hir_core::ids::LocalId;
 
 use crate::ownership::retention::OwnershipFacts;
 
@@ -258,7 +258,8 @@ mod tests {
         HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirLValue, HirProgram, HirStmt, HirStmtKind,
         HirVariableDecl,
     };
-    use axle_hir_core::{HirNodeId, HirType, LocalId};
+    use axle_hir_core::ids::{HirNodeId, LocalId};
+    use axle_hir_core::ty::HirType;
 
     use std::collections::HashSet;
 

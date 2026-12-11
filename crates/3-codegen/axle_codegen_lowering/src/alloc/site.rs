@@ -4,7 +4,8 @@
 //! every stage.
 
 use axle_hir::{HirAllocation, HirArenaAllocation, HirExpr, UnwindReplay};
-use axle_hir_core::{CtorDisposition, FunctionId, TypeId};
+use axle_hir_core::ids::{FunctionId, TypeId};
+use axle_hir_core::verdict::CtorDisposition;
 
 /// One `new T(args)` site.
 #[derive(Clone, Copy)]

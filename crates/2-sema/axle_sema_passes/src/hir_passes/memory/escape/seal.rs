@@ -20,7 +20,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use axle_hir_core::{HirNodeId, LocalId};
+use axle_hir_core::ids::{HirNodeId, LocalId};
 
 use axle_sema_kernel::dataflow::propagate_bounded;
 
@@ -171,7 +171,9 @@ mod tests {
         HirAllocation, HirBlock, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind,
         HirVariableDecl,
     };
-    use axle_hir_core::{HirAllocStrategy, HirType, LocalId, TypeId};
+    use axle_hir_core::ids::{LocalId, TypeId};
+    use axle_hir_core::ty::HirType;
+    use axle_hir_core::verdict::HirAllocStrategy;
 
     use axle_sema_facts::ownership::retention::OwnershipFacts;
 

@@ -12,10 +12,11 @@ use axle_hir::{
     HirArithBinary, HirAssignExpr, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirLValue,
     NodeBuilder,
 };
-use axle_hir_core::{
-    ArithOp, ArithOverflow, HirType, LocalId, OverflowSafety, ScalarSignedness, VectorOp,
-    VectorShape,
-};
+use axle_hir_core::ids::LocalId;
+use axle_hir_core::ops::ArithOp;
+use axle_hir_core::ty::{HirType, ScalarSignedness};
+use axle_hir_core::vector::{VectorOp, VectorShape};
+use axle_hir_core::verdict::{ArithOverflow, OverflowSafety};
 
 use crate::hir_passes::loops::auto_vectorize::Vectorizer;
 

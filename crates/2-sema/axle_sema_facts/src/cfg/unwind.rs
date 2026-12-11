@@ -21,7 +21,7 @@
 use axle_hir::{
     CallEffect, HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt, Probe, UnwindEdge,
 };
-use axle_hir_core::CleanupSetId;
+use axle_hir_core::ids::CleanupSetId;
 
 use crate::ownership::retention::OwnershipFacts;
 
@@ -400,9 +400,10 @@ mod tests {
         CallEffect, HirAllocation, HirArenaAllocation, HirArithBinary, HirAwait, HirAwaitTimeout,
         HirBlock, HirCallExpr, HirCallTarget, HirSpawn, HirStmtKind,
     };
-    use axle_hir_core::{
-        ArenaId, ArithOp, FunctionId, HirAllocStrategy, HirNodeId, HirType, TypeId,
-    };
+    use axle_hir_core::ids::{ArenaId, FunctionId, HirNodeId, TypeId};
+    use axle_hir_core::ops::ArithOp;
+    use axle_hir_core::ty::HirType;
+    use axle_hir_core::verdict::HirAllocStrategy;
 
     use super::*;
 

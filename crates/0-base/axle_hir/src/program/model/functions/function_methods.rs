@@ -6,9 +6,14 @@ use std::collections::HashSet;
 use axle_common::abi::{fn_name, runtime_fn};
 use axle_common::OwnershipKind;
 use axle_diagnostics::Span;
-use axle_hir_core::{
-    naming, AsyncDropKind, AsyncFrameArrayDrop, AsyncFrameDrop, AtomicLowering, FunctionAddress,
-    HirFunctionKind, HirType, LocalId, ParamId, ParamPassing, Reach, SelfAbiKind, Visibility, Wait,
+use axle_hir_core::ids::{LocalId, ParamId};
+use axle_hir_core::naming;
+use axle_hir_core::naming::Visibility;
+use axle_hir_core::tables::atomics::AtomicLowering;
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::{
+    AsyncDropKind, AsyncFrameArrayDrop, AsyncFrameDrop, FunctionAddress, HirFunctionKind,
+    ParamPassing, Reach, SelfAbiKind, Wait,
 };
 
 use crate::program::model::binding::{self, HirParameter};
@@ -242,7 +247,7 @@ impl HirFunction {
 
     /// Stamp [`Self::escapes`] — the fact's one write door (CONV-040).
     /// `hir_analyses::may_throw` is the single pass that concludes it.
-    pub fn set_escapes(&mut self, escapes: axle_hir_core::ErrorMask) {
+    pub fn set_escapes(&mut self, escapes: axle_hir_core::verdict::ErrorMask) {
         self.escapes = escapes;
     }
 
@@ -285,7 +290,10 @@ impl HirFunction {
     /// with a resume code, and the stdlib synthesis that re-states an extern's
     /// stamp. Several writers on one fact is the case CONV-040 names a door
     /// for, so `git grep set_returns_fresh_alloc` states who concluded it.
-    pub fn set_returns_fresh_alloc(&mut self, returns_fresh_alloc: axle_hir_core::Stamped<bool>) {
+    pub fn set_returns_fresh_alloc(
+        &mut self,
+        returns_fresh_alloc: axle_hir_core::stamp::Stamped<bool>,
+    ) {
         self.returns_fresh_alloc = returns_fresh_alloc;
     }
 
@@ -320,7 +328,7 @@ impl HirFunction {
     /// `hir_passes::local_nullability` is the single pass that concludes it.
     pub fn set_return_nullability(
         &mut self,
-        return_nullability: axle_hir_core::PointerNullability,
+        return_nullability: axle_hir_core::verdict::PointerNullability,
     ) {
         self.return_nullability = return_nullability;
     }
@@ -328,7 +336,7 @@ impl HirFunction {
     /// Stamp [`Self::async_frame`] — the fact's one write door.
     /// `hir_passes::async_lowering` concludes it when it replaces the body with
     /// the resume state machine over this frame type.
-    pub fn set_async_frame(&mut self, async_frame: Option<axle_hir_core::TypeId>) {
+    pub fn set_async_frame(&mut self, async_frame: Option<axle_hir_core::ids::TypeId>) {
         self.async_frame = async_frame;
     }
 
@@ -350,19 +358,22 @@ impl HirFunction {
     /// Stamp [`Self::writes_when_called`] — the fact's one write door
     /// (CONV-040). `hir_analyses::callee_writes` is the single pass that
     /// concludes it, once per window, overwriting every function.
-    pub fn set_writes_when_called(&mut self, writes: axle_hir_core::CalleeWrites) {
+    pub fn set_writes_when_called(&mut self, writes: axle_hir_core::verdict::CalleeWrites) {
         self.writes_when_called = writes;
     }
 
     /// Stamp [`Self::trait_release_body`] — the fact's one write door.
     /// `hir_passes::dispatch::shared_trait_destroy` is the single pass that concludes it.
-    pub fn set_trait_release_body(&mut self, trait_release_body: axle_hir_core::TraitReleaseBody) {
+    pub fn set_trait_release_body(
+        &mut self,
+        trait_release_body: axle_hir_core::verdict::TraitReleaseBody,
+    ) {
         self.trait_release_body = trait_release_body;
     }
 
     /// Stamp [`Self::return_pointer_claim`] — the fact's one write door.
     /// `hir_analyses::return_pointer_claim` is the single pass that concludes it.
-    pub fn set_return_pointer_claim(&mut self, claim: axle_hir_core::ReturnPointerClaim) {
+    pub fn set_return_pointer_claim(&mut self, claim: axle_hir_core::verdict::ReturnPointerClaim) {
         self.return_pointer_claim = claim;
     }
 
@@ -426,7 +437,7 @@ impl HirFunction {
 
 #[cfg(test)]
 mod promote_signature_tests {
-    use axle_hir_core::TypeId;
+    use axle_hir_core::ids::TypeId;
 
     use super::*;
 

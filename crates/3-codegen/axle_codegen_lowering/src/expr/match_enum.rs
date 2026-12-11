@@ -7,7 +7,7 @@
 //! the union storage into its local, the mirror of `aggregates::enum_ctor`.
 
 use axle_hir::{HirExpr, HirPattern};
-use axle_hir_core::{LocalId, TypeId};
+use axle_hir_core::ids::{LocalId, TypeId};
 
 use axle_codegen_llvm_kernel::compare::IntCmp;
 use axle_codegen_llvm_kernel::downcast;

@@ -7,7 +7,9 @@
 use std::collections::HashSet;
 
 use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirProgram};
-use axle_hir_core::{builtins, HirType, TypeId};
+use axle_hir_core::ids::TypeId;
+use axle_hir_core::tables::builtins;
+use axle_hir_core::ty::HirType;
 
 use axle_sema_facts::ownership::retention::OwnershipFacts;
 use axle_sema_facts::ownership::strings::OwnedStringProducers;

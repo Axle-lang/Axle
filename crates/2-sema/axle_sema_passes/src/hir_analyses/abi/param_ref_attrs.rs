@@ -47,7 +47,7 @@ use std::collections::HashSet;
 
 use axle_hir::visitor::HirVisit;
 use axle_hir::HirProgram;
-use axle_hir_core::{ParamAbiAttrs, ParamPassing};
+use axle_hir_core::verdict::{ParamAbiAttrs, ParamPassing};
 
 use axle_sema_facts::ownership::param::capture::captured_params;
 
@@ -114,10 +114,10 @@ mod tests {
         HirAssignExpr, HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirFieldExpr,
         HirIncDecExpr, HirLValue, HirStmt, HirStmtKind,
     };
-    use axle_hir_core::{
-        AccessBytes, ArithOp, FunctionId, HirLenSource, HirNodeId, HirType, IncDecOp, LocalId,
-        ParamId, TypeId,
-    };
+    use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, ParamId, TypeId};
+    use axle_hir_core::ops::{ArithOp, IncDecOp};
+    use axle_hir_core::ty::HirType;
+    use axle_hir_core::verdict::{AccessBytes, HirLenSource};
 
     use super::*;
     use crate::tests::analyze_code;
@@ -126,7 +126,7 @@ mod tests {
         Span::new(0, 1)
     }
 
-    fn ptr_ty() -> axle_hir_core::HirType {
+    fn ptr_ty() -> axle_hir_core::ty::HirType {
         HirType::HeapOwned(Box::new(HirType::User(TypeId::new(1))))
     }
 

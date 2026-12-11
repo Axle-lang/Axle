@@ -20,7 +20,7 @@
 //! implementation.
 
 use axle_diagnostics::SourceId;
-use axle_hir_core::CrateId;
+use axle_hir_core::ids::CrateId;
 
 /// The module a declaration belongs to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

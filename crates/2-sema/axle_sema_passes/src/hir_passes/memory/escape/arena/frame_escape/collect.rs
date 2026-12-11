@@ -7,7 +7,7 @@ use std::collections::{HashMap, HashSet};
 
 use axle_hir::visitor::HirVisit;
 use axle_hir::HirBlock;
-use axle_hir_core::{HirNodeId, LocalId};
+use axle_hir_core::ids::{HirNodeId, LocalId};
 
 use axle_sema_facts::ownership::retention::OwnershipFacts;
 use axle_sema_kernel::dataflow;

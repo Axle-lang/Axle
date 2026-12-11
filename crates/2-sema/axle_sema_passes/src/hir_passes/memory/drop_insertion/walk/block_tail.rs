@@ -27,7 +27,8 @@ use axle_hir::{
     visitor, HirBlock, HirExpr, HirExprKind, HirMatch, HirPattern, HirStmt, HirStmtKind,
     NodeBuilder,
 };
-use axle_hir_core::{HirType, LocalId};
+use axle_hir_core::ids::LocalId;
+use axle_hir_core::ty::HirType;
 
 use super::terminates;
 use super::walker::Walker;

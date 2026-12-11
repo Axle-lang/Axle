@@ -12,7 +12,7 @@
 
 use axle_common::abi::symbol;
 use axle_hir::HirExpr;
-use axle_hir_core::VectorShape;
+use axle_hir_core::vector::VectorShape;
 
 use axle_codegen_llvm_kernel::calls::CallArgs;
 use axle_codegen_llvm_kernel::downcast;
@@ -152,7 +152,8 @@ mod tests {
         HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirProgram,
         HirStmt, HirStmtKind,
     };
-    use axle_hir_core::{HirNodeId, VectorElem, VectorOp, VectorShape};
+    use axle_hir_core::ids::HirNodeId;
+    use axle_hir_core::vector::{VectorElem, VectorOp, VectorShape};
     use axle_hir_exports::StdlibMetadata;
 
     use axle_codegen_llvm_kernel::ir::Context;

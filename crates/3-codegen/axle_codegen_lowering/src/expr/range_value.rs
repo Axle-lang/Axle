@@ -11,7 +11,7 @@
 //! at `-O0`.
 
 use axle_hir::HirRangeBinary;
-use axle_hir_core::HirType;
+use axle_hir_core::ty::HirType;
 
 use axle_codegen_llvm_kernel::ir::{Float, Int, Value};
 use axle_codegen_llvm_kernel::types::{Packing, StructRepr};
@@ -138,7 +138,8 @@ mod tests {
         HirBlock, HirExpr, HirExprKind, HirFunction, HirParameter, HirProgram, HirRangeBinary,
         HirStmt, HirStmtKind,
     };
-    use axle_hir_core::{HirNodeId, HirType, ParamId};
+    use axle_hir_core::ids::{HirNodeId, ParamId};
+    use axle_hir_core::ty::HirType;
 
     use axle_codegen_llvm_kernel::ir::Context;
 

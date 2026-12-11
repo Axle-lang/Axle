@@ -5,8 +5,8 @@
 //! index to i64, emits the `Checked` bounds guard, and runs per-block
 //! GEP/cast CSE.
 //!
-//! [`HirType::peel_array`](axle_hir_core::HirType::peel_array) /
-//! [`HirType::peel_indexable`](axle_hir_core::HirType::peel_indexable) are the
+//! [`HirType::peel_array`](axle_hir_core::ty::HirType::peel_array) /
+//! [`HirType::peel_indexable`](axle_hir_core::ty::HirType::peel_indexable) are the
 //! canonical type peelers the dispatch uses to pick the right GEP
 //! shape.
 
@@ -14,7 +14,7 @@ pub(super) use super::plan::{Addressing, GepPlan};
 
 use axle_common::IntBits;
 use axle_hir::HirExpr;
-use axle_hir_core::{BoundsCheckPolicy, HirLenSource, IndexSignedness};
+use axle_hir_core::verdict::{BoundsCheckPolicy, HirLenSource, IndexSignedness};
 
 use axle_codegen_llvm_kernel::bounds::{InBounds, IndexProof};
 use axle_codegen_llvm_kernel::ir::{Addr, ElemGep, Int, LlvmTypeIdentity, Pointer, SsaIdentity};
@@ -39,9 +39,9 @@ pub(crate) struct IndexAccess<'a> {
     /// The index operand.
     pub idx: &'a HirExpr,
     /// `zext` vs `sext` for the i32 → i64 widening.
-    pub idx_signedness: axle_hir_core::IndexSignedness,
+    pub idx_signedness: axle_hir_core::verdict::IndexSignedness,
     /// Whether a bounds guard is emitted at all.
-    pub check: axle_hir_core::BoundsCheckPolicy,
+    pub check: axle_hir_core::verdict::BoundsCheckPolicy,
     /// Where this receiver's element count lives — the one field that decides
     /// both the length the guard compares against and the GEP source type the
     /// access is addressed through, so the two cannot name different buffers.
@@ -136,7 +136,7 @@ pub(crate) fn compute_index_gep<'ctx, 'hir>(
 fn widen_index<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     idx: &HirExpr,
-    idx_signedness: axle_hir_core::IndexSignedness,
+    idx_signedness: axle_hir_core::verdict::IndexSignedness,
 ) -> Result<Int<'ctx>, CodegenError> {
     let idx_raw = cg.lower_int(idx)?;
     let i64_ty = cg.types().int(IntBits::B64);
@@ -199,7 +199,7 @@ fn discharge_bounds<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     idx_val: Int<'ctx>,
     ptr: Pointer<'ctx>,
-    check: axle_hir_core::BoundsCheckPolicy,
+    check: axle_hir_core::verdict::BoundsCheckPolicy,
     len_source: HirLenSource,
 ) -> Result<IndexProof<'ctx>, CodegenError> {
     Ok(match (check, len_source) {
@@ -372,10 +372,13 @@ mod tests {
         HirArithBinary, HirBlock, HirExpr, HirExprKind, HirFunction, HirIndexExpr, HirNewArray,
         HirParameter, HirProgram, HirStmt, HirStmtKind, HirVariableDecl,
     };
-    use axle_hir_core::{
-        AccessBytes, ArithOp, ArrayCountCheck, ArrayCountProof, BoundsCheckPolicy,
-        HirAllocStrategy, HirLenSource, HirNodeId, HirType, IndexSignedness, LocalId, ParamId,
-        PassId, Reason, ScalarSignedness, Stamped,
+    use axle_hir_core::ids::{HirNodeId, LocalId, ParamId};
+    use axle_hir_core::ops::ArithOp;
+    use axle_hir_core::stamp::{PassId, Reason, Stamped};
+    use axle_hir_core::ty::{HirType, ScalarSignedness};
+    use axle_hir_core::verdict::{
+        AccessBytes, ArrayCountCheck, ArrayCountProof, BoundsCheckPolicy, HirAllocStrategy,
+        HirLenSource, IndexSignedness,
     };
 
     use axle_codegen_llvm_kernel::ir::Context;

@@ -3,7 +3,7 @@
 //! (`last_use`) and by the walks that answer them (`appearances`).
 
 use axle_hir::{CaptureSource, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind};
-use axle_hir_core::{LocalId, ParamId};
+use axle_hir_core::ids::{LocalId, ParamId};
 
 /// What a launch argument names: a local, or an `own` parameter.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

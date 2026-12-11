@@ -47,9 +47,9 @@
 
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
 use axle_hir::{HirExpr, HirExprKind, HirProgram, HirUnaryExpr};
-use axle_hir_core::{
-    ArithOp, ArithOverflow, BitOp, CmpOp, HirType, PlainOverflow, ScalarSignedness, UnaryOp,
-};
+use axle_hir_core::ops::{ArithOp, BitOp, CmpOp, UnaryOp};
+use axle_hir_core::ty::{HirType, ScalarSignedness};
+use axle_hir_core::verdict::{ArithOverflow, PlainOverflow};
 
 mod bool_literal;
 mod narrow;
@@ -417,7 +417,10 @@ mod tests {
     use axle_common::abi::fn_name;
     use axle_diagnostics::Span;
     use axle_hir::{CallEffect, HirArithBinary, HirBitBinary, HirCallTarget};
-    use axle_hir_core::{builtins, FunctionId, HirNodeId, LocalId, LogicOp, OverflowSafety};
+    use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId};
+    use axle_hir_core::ops::LogicOp;
+    use axle_hir_core::tables::builtins;
+    use axle_hir_core::verdict::OverflowSafety;
 
     use super::*;
 

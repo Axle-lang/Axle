@@ -18,8 +18,9 @@ use axle_hir::{
     HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirLValue, HirStmt, HirStmtKind, NodeEffect,
     StmtSideEffect,
 };
-use axle_hir_core::builtins::builtin_writes_caller_memory;
-use axle_hir_core::{FieldSlot, LocalId};
+use axle_hir_core::ids::LocalId;
+use axle_hir_core::tables::builtins::builtin_writes_caller_memory;
+use axle_hir_core::verdict::FieldSlot;
 
 use super::keys::{array_key, ArrayKey};
 use super::run::ProgramFacts;
@@ -251,9 +252,11 @@ mod tests {
     use axle_hir::{
         CallEffect, HirAssignExpr, HirExprKind, HirIndexExpr, HirSynchronizedStmt, HirVariableDecl,
     };
-    use axle_hir_core::{
-        AccessBytes, ArraySize, BoundsCheckPolicy, BuiltinId, FunctionId, HirLenSource, HirNodeId,
-        HirType, IndexSignedness, MethodId, MonitorExclusion, ParamId, Stamped, TypeId,
+    use axle_hir_core::ids::{BuiltinId, FunctionId, HirNodeId, MethodId, ParamId, TypeId};
+    use axle_hir_core::stamp::Stamped;
+    use axle_hir_core::ty::{ArraySize, HirType};
+    use axle_hir_core::verdict::{
+        AccessBytes, BoundsCheckPolicy, HirLenSource, IndexSignedness, MonitorExclusion,
     };
 
     use super::*;

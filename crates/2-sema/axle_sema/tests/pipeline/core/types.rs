@@ -115,7 +115,7 @@ fn test_new_array_count_must_be_numeric() {
 // reference (`HeapOwned<User>`), not a by-value `User`.
 #[test]
 fn test_forward_referenced_class_return_is_heap_owned() {
-    use axle_hir_core::HirType;
+    use axle_hir_core::ty::HirType;
     let prog = analyze_code(
         "class Fl { fn make() : Strm { return new Strm(); } } \
          class Strm { constructor() {} }",

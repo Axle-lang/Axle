@@ -13,7 +13,7 @@
 
 use axle_hir::visitor::HirVisit;
 use axle_hir::{visitor, HirFunction, HirStmt, HirStmtKind};
-use axle_hir_core::ArrayElementCleanup;
+use axle_hir_core::verdict::ArrayElementCleanup;
 use axle_hir_exports::StdlibMetadata;
 
 use axle_lexer::tokenize;

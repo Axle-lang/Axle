@@ -13,7 +13,8 @@
 //! its own declaration with the shape it has, rather than as a missing one.
 
 use axle_hir::{pretty, HirFunction, HirProgram};
-use axle_hir_core::{HirFunctionKind, HirType};
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::HirFunctionKind;
 
 use crate::error::{program_start_span, SemanticError};
 
@@ -65,7 +66,8 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{HirBlock, HirFunction, HirParameter};
-    use axle_hir_core::{FunctionId, HirType};
+    use axle_hir_core::ids::FunctionId;
+    use axle_hir_core::ty::HirType;
 
     use super::*;
     use crate::error::ErrorCode;

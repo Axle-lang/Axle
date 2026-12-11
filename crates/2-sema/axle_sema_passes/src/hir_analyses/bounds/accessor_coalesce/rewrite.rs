@@ -20,7 +20,8 @@ use std::mem;
 
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
 use axle_hir::{HirConditional, HirExpr, HirExprKind, HirProgram, NodeIdAllocator};
-use axle_hir_core::{FunctionId, HirNodeId, LocalId, Reason};
+use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId};
+use axle_hir_core::stamp::Reason;
 
 use axle_sema_decisions::{record, Blocker, Decision, Outcome, Subject};
 

@@ -28,7 +28,8 @@
 pub mod limits;
 
 use axle_hir::{HirArithBinary, HirExpr, HirExprKind};
-use axle_hir_core::{ArithOp, BitOp, HirType, UnaryOp};
+use axle_hir_core::ops::{ArithOp, BitOp, UnaryOp};
+use axle_hir_core::ty::HirType;
 
 /// Try to evaluate `expr` as a pure literal integer expression.
 ///
@@ -179,7 +180,8 @@ fn apply_bit(op: BitOp, lhs: i128, rhs: i128, ty: &HirType) -> Option<i128> {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{HirArithBinary, HirUnaryExpr};
-    use axle_hir_core::{HirNodeId, LocalId, ScalarSignedness};
+    use axle_hir_core::ids::{HirNodeId, LocalId};
+    use axle_hir_core::ty::ScalarSignedness;
 
     use super::*;
 

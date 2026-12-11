@@ -1,6 +1,7 @@
 //! Unit tests of the `instantiate` module.
 
-use axle_hir_core::{ArenaId, ArraySize};
+use axle_hir_core::ids::ArenaId;
+use axle_hir_core::ty::ArraySize;
 
 use super::*;
 use crate::hir_builder::ctx::InstantiationKey;

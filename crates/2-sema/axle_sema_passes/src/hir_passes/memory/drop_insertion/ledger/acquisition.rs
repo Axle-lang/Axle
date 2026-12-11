@@ -27,7 +27,8 @@
 //! Exit: an [`Acquisition`], or `None`.
 
 use axle_hir::{HirCallTarget, HirExpr, HirExprKind};
-use axle_hir_core::{HirType, LocalId};
+use axle_hir_core::ids::LocalId;
+use axle_hir_core::ty::HirType;
 
 use axle_sema_facts::ownership::literal_block::block_tail_binding_init;
 use axle_sema_facts::ownership::reclaim::{is_fresh_owned_alloc, is_fresh_owned_alloc_with};
@@ -225,7 +226,9 @@ impl Walker<'_> {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{CallEffect, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirFieldExpr};
-    use axle_hir_core::{AccessBytes, FunctionId, HirNodeId, HirType, LocalId, TypeId};
+    use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, TypeId};
+    use axle_hir_core::ty::HirType;
+    use axle_hir_core::verdict::AccessBytes;
 
     use super::*;
     use crate::hir_passes::memory::drop_insertion::test_support::{local_operand, Fixture};

@@ -16,9 +16,9 @@
 //! Stage 1 captures by value only scalar bindings (`is_by_value_scalar`);
 //! everything else is rejected in sema with a pointed diagnostic.
 
-use axle_hir_core::{
-    AllocEscape, FunctionId, HirType, LocalId, ParamId, PointerNullability, TypeId,
-};
+use axle_hir_core::ids::{FunctionId, LocalId, ParamId, TypeId};
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::{AllocEscape, PointerNullability};
 
 /// The field types of a closure's captured environment, in capture
 /// order. Empty for a non-capturing function value (the env pointer is

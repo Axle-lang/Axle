@@ -5,7 +5,7 @@ use std::collections::HashSet;
 
 use axle_hir::visitor::{walk_hir_block, walk_hir_stmt, HirVisit};
 use axle_hir::{HirExpr, HirExprKind, HirFunction, HirStmt, HirStmtKind};
-use axle_hir_core::HirType;
+use axle_hir_core::ty::HirType;
 
 use super::super::launch_result::AwaitedValues;
 use super::facts::OwnedStringFacts;

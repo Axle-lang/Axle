@@ -22,7 +22,8 @@ use std::collections::HashMap;
 
 use axle_ast::Mutability;
 use axle_diagnostics::Span;
-use axle_hir_core::{HirType, LocalId, ParamId};
+use axle_hir_core::ids::{LocalId, ParamId};
+use axle_hir_core::ty::HirType;
 
 use axle_sema_kernel::scope::ScopeStack;
 

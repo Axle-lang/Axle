@@ -22,7 +22,8 @@ use axle_common::abi::{
     ASYNC_FRAME_DROP_OFFSET, ASYNC_FRAME_DROP_STRIDE,
 };
 use axle_common::IntBits;
-use axle_hir_core::{ArrayRelease, AsyncDropKind, AsyncFrameArrayDrop, AsyncFrameDrop, TypeId};
+use axle_hir_core::ids::TypeId;
+use axle_hir_core::verdict::{ArrayRelease, AsyncDropKind, AsyncFrameArrayDrop, AsyncFrameDrop};
 
 use axle_codegen_llvm_kernel::ir::{Int, Pointer, Value};
 use axle_codegen_llvm_kernel::module;

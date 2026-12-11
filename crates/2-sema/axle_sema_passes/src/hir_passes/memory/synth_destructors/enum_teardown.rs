@@ -29,7 +29,8 @@ use std::collections::HashSet;
 use axle_hir::{
     HirExprKind, HirFunction, HirProgram, HirStmt, HirStmtKind, HirTypeDef, HirVariableDecl,
 };
-use axle_hir_core::{FieldSlot, HirFunctionKind, LocalId, LocalRole, ParamId, TypeId};
+use axle_hir_core::ids::{LocalId, ParamId, TypeId};
+use axle_hir_core::verdict::{FieldSlot, HirFunctionKind, LocalRole};
 
 use axle_sema_facts::ownership::retention::OwnershipFacts;
 use axle_sema_ownership::decide::{FieldClaimCheck, FieldClaims};

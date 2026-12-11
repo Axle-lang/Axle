@@ -6,7 +6,8 @@
 //! minted after the analysis.
 
 use axle_hir::HirTypeDef;
-use axle_hir_core::{FunctionId, HirType, TypeId};
+use axle_hir_core::ids::{FunctionId, TypeId};
+use axle_hir_core::ty::HirType;
 
 use crate::error::{internal_err, msg, CodegenError};
 use crate::ProgramCodegen;

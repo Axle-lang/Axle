@@ -16,9 +16,9 @@ use std::collections::HashSet;
 use axle_hir::{
     HirBlock, HirExpr, HirExprKind, HirField, HirStmt, HirStmtKind, HirTypeDef, NodeIdAllocator,
 };
-use axle_hir_core::{
-    CrateId, ElementOwnership, FieldSlot, HirType, ParamId, SlotOwnership, TypeId,
-};
+use axle_hir_core::ids::{CrateId, ParamId, TypeId};
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::{ElementOwnership, FieldSlot, SlotOwnership};
 
 use super::field_cleanup::{field_cleanup_stmts, owned_field_cleanup, OwnedField};
 use crate::hir_passes::LocalMinter;

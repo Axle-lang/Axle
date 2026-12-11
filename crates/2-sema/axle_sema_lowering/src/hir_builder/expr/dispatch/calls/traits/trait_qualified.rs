@@ -16,7 +16,8 @@
 
 use axle_hir::program::collect_trait_closure;
 use axle_hir::{program, HirExpr, HirTypeDef};
-use axle_hir_core::{HirType, TypeId};
+use axle_hir_core::ids::TypeId;
+use axle_hir_core::ty::HirType;
 
 use super::trait_fallback::{impl_receiver_type, impl_row_call};
 use super::{trait_dispatch, try_box_coercion};

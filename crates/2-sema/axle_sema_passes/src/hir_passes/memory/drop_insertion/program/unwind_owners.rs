@@ -10,7 +10,7 @@
 //! Entry: every function carrying its `receiver_retention`, and the field plan.
 //! Exit: every constructor carries its `unwind_owner`; no other function does.
 
-use axle_hir_core::HirFunctionKind;
+use axle_hir_core::verdict::HirFunctionKind;
 
 use axle_hir::HirFunction;
 

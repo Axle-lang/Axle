@@ -9,7 +9,7 @@
 use std::collections::HashSet;
 
 use axle_hir::HirProgram;
-use axle_hir_core::FunctionId;
+use axle_hir_core::ids::FunctionId;
 
 use crate::hir_analyses::relational::methods::MethodTable;
 use crate::hir_analyses::relational::sealed_callees::{RecordedCallers, SealedCallees};

@@ -216,7 +216,9 @@ mod tests {
     use axle_hir::{
         HirArithBinary, HirBlock, HirExpr, HirExprKind, HirFunction, HirStmt, HirStmtKind,
     };
-    use axle_hir_core::{ArithOp, HirNodeId, HirType, LocalId, ScalarSignedness};
+    use axle_hir_core::ids::{HirNodeId, LocalId};
+    use axle_hir_core::ops::ArithOp;
+    use axle_hir_core::ty::{HirType, ScalarSignedness};
 
     use super::*;
     use crate::hir_passes::transform::Transform;

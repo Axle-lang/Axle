@@ -14,7 +14,7 @@
 use axle_ast::{MatchTypeArm, MatchTypeBody, TypePattern};
 use axle_diagnostics::Span;
 use axle_hir::{HirExpr, HirExprKind, HirMatchType, HirMatchTypeArm, HirMatchTypePattern};
-use axle_hir_core::HirType;
+use axle_hir_core::ty::HirType;
 
 use super::convert_expression;
 use crate::error::SemanticError;

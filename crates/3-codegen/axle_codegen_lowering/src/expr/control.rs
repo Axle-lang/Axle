@@ -5,7 +5,7 @@
 //! place.
 
 use axle_hir::{HirBlock, HirConditional, HirExpr, HirNullCoalesce};
-use axle_hir_core::HirType;
+use axle_hir_core::ty::HirType;
 
 use axle_codegen_llvm_kernel::ir::Value;
 use axle_codegen_llvm_kernel::regions::{
@@ -177,7 +177,7 @@ fn refuse_arm_type_mismatch(
 pub(crate) fn block_expr<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     block: &HirBlock,
-    result_ty: &axle_hir_core::HirType,
+    result_ty: &axle_hir_core::ty::HirType,
 ) -> Result<Value<'ctx>, CodegenError> {
     for stmt in &block.stmts {
         dispatch_stmt::lower(cg, stmt)?;
@@ -207,7 +207,8 @@ mod tests {
     use axle_hir::{
         HirBlock, HirExpr, HirExprKind, HirFunction, HirParameter, HirProgram, HirStmt, HirStmtKind,
     };
-    use axle_hir_core::{HirNodeId, HirType, ParamId, StringId};
+    use axle_hir_core::ids::{HirNodeId, ParamId, StringId};
+    use axle_hir_core::ty::HirType;
 
     use axle_codegen_llvm_kernel::ir::Context;
 

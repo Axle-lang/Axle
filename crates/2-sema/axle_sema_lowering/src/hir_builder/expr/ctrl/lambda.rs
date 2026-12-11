@@ -35,7 +35,9 @@ use axle_hir::{
     Capture, CaptureMode, CaptureSource, ClosureEnvLayout, EnvTier, HirBlock, HirClosure, HirExpr,
     HirExprKind, HirParameter,
 };
-use axle_hir_core::{FnAbi, FunctionId, FunctionSig, HirFunctionKind, HirType};
+use axle_hir_core::ids::FunctionId;
+use axle_hir_core::ty::{FnAbi, FunctionSig, HirType};
+use axle_hir_core::verdict::HirFunctionKind;
 
 use super::lambda_capture::{
     reject_capture, rewrite_body_captures, scan_captures, LambdaNesting, OuterBindings,

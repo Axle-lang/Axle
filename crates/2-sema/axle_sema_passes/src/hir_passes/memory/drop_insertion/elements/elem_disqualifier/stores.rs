@@ -6,7 +6,7 @@
 
 use axle_hir::visitor::HirVisit;
 use axle_hir::{HirAssignExpr, HirCallTarget, HirExpr, HirExprKind, HirLValue, SlotFill};
-use axle_hir_core::LocalId;
+use axle_hir_core::ids::LocalId;
 
 use super::Disqualifier;
 

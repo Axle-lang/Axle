@@ -19,7 +19,8 @@
 
 use axle_common::{IntBits, IntKind};
 use axle_hir::HirCastExpr;
-use axle_hir_core::{HirType, NarrowingFit, ScalarSignedness};
+use axle_hir_core::ty::{HirType, ScalarSignedness};
+use axle_hir_core::verdict::NarrowingFit;
 
 use axle_codegen_llvm_kernel::compare::{FloatCmp, IntCmp, OrderRel, Signedness};
 use axle_codegen_llvm_kernel::downcast;

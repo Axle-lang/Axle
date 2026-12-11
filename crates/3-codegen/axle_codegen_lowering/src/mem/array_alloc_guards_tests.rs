@@ -6,9 +6,9 @@ use axle_hir::{
     HirBlock, HirExpr, HirExprKind, HirFunction, HirNewArray, HirParameter, HirProgram, HirStmt,
     HirStmtKind,
 };
-use axle_hir_core::{
-    ArrayCountCheck, ArrayCountProof, CountCeiling, HirAllocStrategy, HirNodeId, HirType, ParamId,
-};
+use axle_hir_core::ids::{HirNodeId, ParamId};
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::{ArrayCountCheck, ArrayCountProof, CountCeiling, HirAllocStrategy};
 use axle_hir_exports::StdlibMetadata;
 
 use axle_codegen_llvm_kernel::calls::FnParams;

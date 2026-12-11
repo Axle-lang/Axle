@@ -37,9 +37,9 @@ use axle_hir::{
     HirCallTarget, HirCatchClause, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind,
     HirTryCatchStmt,
 };
-use axle_hir_core::{
-    CallerBuffers, ErrorMask, ErrorRanks, FunctionId, HirType, MethodId, Rethrow, TypeId,
-};
+use axle_hir_core::ids::{FunctionId, MethodId, TypeId};
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::{CallerBuffers, ErrorMask, ErrorRanks, Rethrow};
 
 use super::call_effects_tables::{catch_ranks, handle_ctors, inherited_ctors};
 
@@ -380,9 +380,9 @@ impl HirVisitMut for CallEffectPass<'_> {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
-    use axle_hir_core::{
-        HirNodeId, HirType, LocalId, MethodId, TypeId, VectorElem, VectorOp, VectorShape,
-    };
+    use axle_hir_core::ids::{HirNodeId, LocalId, MethodId, TypeId};
+    use axle_hir_core::ty::HirType;
+    use axle_hir_core::vector::{VectorElem, VectorOp, VectorShape};
 
     use crate::tests::{analyze_code, user_fn};
 

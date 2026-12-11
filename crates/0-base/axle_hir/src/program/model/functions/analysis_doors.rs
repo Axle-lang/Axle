@@ -10,10 +10,13 @@
 use std::collections::HashSet;
 
 use axle_common::DataInit;
-use axle_hir_core::{
+use axle_hir_core::ids::LocalId;
+use axle_hir_core::stamp::Stamped;
+use axle_hir_core::tables::intrinsics::IntrinsicLowering;
+use axle_hir_core::verdict::{
     ArrayCountCheck, ArrayCountProof, BoundsCheckPolicy, CallConvention, CountCeiling,
     FailureRecord, HirAllocStrategy, HirLenSource, HirTripCount, IndexSignedness, InlineHint,
-    IntrinsicLowering, LocalId, LoopUnrollDirective, ResultAlias, Retention, Stamped, UnwindOwner,
+    LoopUnrollDirective, ResultAlias, Retention, UnwindOwner,
 };
 
 use crate::program::AnalysesRun;

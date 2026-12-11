@@ -12,7 +12,8 @@ use std::collections::HashMap;
 use axle_common::abi::llvm_md;
 use axle_common::IntKind;
 use axle_hir::HirLValue;
-use axle_hir_core::{AccessBytes, AliasClass, HirType, ProvenAlign};
+use axle_hir_core::ty::{AliasClass, HirType, ProvenAlign};
+use axle_hir_core::verdict::AccessBytes;
 
 use axle_codegen_llvm_kernel::annotate::{MdBuilder, MdNode, MdOperand};
 use axle_codegen_llvm_kernel::ir::{Instruction, Value};
@@ -424,7 +425,7 @@ mod tests {
     }
 
     use axle_common::IntBits;
-    use axle_hir_core::HirType;
+    use axle_hir_core::ty::HirType;
 
     use axle_codegen_llvm_kernel::calls::FnParams;
     use axle_codegen_llvm_kernel::ir::Context;

@@ -4,7 +4,7 @@
 use std::fmt::Write;
 
 use axle_common::DataInit;
-use axle_hir_core::{CompoundOp, IncDecOp, UnaryOp};
+use axle_hir_core::ops::{CompoundOp, IncDecOp, UnaryOp};
 
 use crate::{
     HirAllocation, HirArenaAllocation, HirArithBinary, HirAssignExpr, HirBitBinary, HirCallExpr,

@@ -11,8 +11,9 @@
 use std::collections::HashMap;
 
 use axle_hir::{HirProgram, HirTypeDef};
+use axle_hir_core::ids::{FunctionId, TypeId};
 use axle_hir_core::naming::dtor_of;
-use axle_hir_core::{FunctionId, HirType, TypeId};
+use axle_hir_core::ty::HirType;
 
 /// Class `TypeId` → the destructor a compiler-inserted teardown runs.
 ///

@@ -15,7 +15,7 @@
 //!
 //! Entry invariant: the HIR is built. Exit invariant: none (pure classifier).
 
-use axle_hir_core::{LocalId, ParamId};
+use axle_hir_core::ids::{LocalId, ParamId};
 
 use crate::expr::{HirExpr, HirExprKind, HirFieldExpr, HirIndexExpr, HirLValue, PlaceRef};
 
@@ -187,10 +187,9 @@ impl HirLValue {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir_core::{
-        AccessBytes, HirLenSource, HirNodeId, HirType, IndexSignedness, LoadAbiAttrs, LocalId,
-        ParamId, TypeId,
-    };
+    use axle_hir_core::ids::{HirNodeId, LocalId, ParamId, TypeId};
+    use axle_hir_core::ty::HirType;
+    use axle_hir_core::verdict::{AccessBytes, HirLenSource, IndexSignedness, LoadAbiAttrs};
 
     use crate::{HirFieldExpr, HirIndexExpr};
 

@@ -6,7 +6,9 @@
 //! exactly as it was, which costs a probe and nothing else.
 
 use axle_hir::{HirExpr, HirExprKind, HirStmt, HirStmtKind};
-use axle_hir_core::{HirType, LocalId, MapUpsertOps, TypeId};
+use axle_hir_core::ids::{LocalId, TypeId};
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::MapUpsertOps;
 
 use super::inert;
 use super::roles::UpsertOps;

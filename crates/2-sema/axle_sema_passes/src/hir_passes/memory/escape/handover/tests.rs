@@ -3,7 +3,7 @@
 
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
 use axle_hir::{ArgHandover, HirExpr, HirExprKind, HirProgram, HirStmtKind};
-use axle_hir_core::{CountSource, HandedRelease};
+use axle_hir_core::verdict::{CountSource, HandedRelease};
 
 use crate::tests;
 

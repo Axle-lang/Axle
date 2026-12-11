@@ -24,7 +24,7 @@ use std::mem;
 use axle_ast::OwnershipKind;
 use axle_diagnostics::Span;
 use axle_hir::{HirExpr, HirProgram};
-use axle_hir_core::HirType;
+use axle_hir_core::ty::HirType;
 
 use super::contract::{self, DeclaredParameter};
 use super::lower::ValueGesture;

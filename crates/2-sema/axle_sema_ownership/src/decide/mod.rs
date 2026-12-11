@@ -9,11 +9,11 @@
 //! is that decision, written once:
 //!
 //! * [`retention`] — what a function does with an input it is handed
-//!   ([`axle_hir_core::Retention`]), and the greatest fixpoint of that answer over a call
+//!   ([`axle_hir_core::verdict::Retention`]), and the greatest fixpoint of that answer over a call
 //!   graph ([`RetentionTable`]). The engine owns the fixpoint; the caller owns
 //!   the walk that reads one body ([`CaptureWalk`]).
 //! * [`result_alias`] — which input a function's result may name
-//!   ([`axle_hir_core::ResultAlias`]), solved over a call graph from the return sources the
+//!   ([`axle_hir_core::verdict::ResultAlias`]), solved over a call graph from the return sources the
 //!   caller states ([`ResultAliasTable`]).
 //! * [`release`] — who owes the release of one allocation ([`ReleaseOwner`]).
 //!   No variant means "nobody": a site no rule claims is

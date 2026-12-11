@@ -19,7 +19,8 @@
 
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{HirExpr, HirExprKind, HirProgram};
-use axle_hir_core::{BoundsCheckPolicy, PassId, Stamped};
+use axle_hir_core::stamp::{PassId, Stamped};
+use axle_hir_core::verdict::BoundsCheckPolicy;
 
 use axle_sema::Transform;
 

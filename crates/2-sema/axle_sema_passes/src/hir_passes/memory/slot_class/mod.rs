@@ -31,7 +31,8 @@ use std::collections::HashSet;
 
 use axle_hir::visitor::HirVisit;
 use axle_hir::{HirFunction, HirLambda, HirProgram};
-use axle_hir_core::{LocalId, ParamId, ParamPassing, SlotClass};
+use axle_hir_core::ids::{LocalId, ParamId};
+use axle_hir_core::verdict::{ParamPassing, SlotClass};
 
 use mutation_visitor::MutationVisitor;
 
@@ -103,9 +104,10 @@ mod tests {
         HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirLValue, HirParameter, HirStmt,
         HirStmtKind,
     };
-    use axle_hir_core::{
-        AccessBytes, ArraySize, BoundsCheckPolicy, FunctionId, HirFunctionKind, HirLenSource,
-        HirNodeId, HirType, IndexSignedness, ParamId,
+    use axle_hir_core::ids::{FunctionId, HirNodeId, ParamId};
+    use axle_hir_core::ty::{ArraySize, HirType};
+    use axle_hir_core::verdict::{
+        AccessBytes, BoundsCheckPolicy, HirFunctionKind, HirLenSource, IndexSignedness,
     };
 
     use super::*;
@@ -202,7 +204,7 @@ mod tests {
     #[test]
     fn read_only_local_is_downgraded_to_direct() {
         use axle_hir::{HirLocal, HirVariableDecl};
-        use axle_hir_core::LocalId;
+        use axle_hir_core::ids::LocalId;
         let int_lit = HirExpr::new(
             HirNodeId::new(0),
             Span::dummy(),
@@ -238,7 +240,8 @@ mod tests {
     #[test]
     fn addr_of_indexed_param_marks_root_alloca() {
         use axle_hir::HirIndexExpr;
-        use axle_hir_core::{Stamped, TypeId};
+        use axle_hir_core::ids::TypeId;
+        use axle_hir_core::stamp::Stamped;
         let recv = HirExpr::new(
             HirNodeId::new(0),
             Span::dummy(),
@@ -287,7 +290,7 @@ mod tests {
     #[test]
     fn assigned_local_stays_alloca() {
         use axle_hir::{HirLocal, HirVariableDecl};
-        use axle_hir_core::LocalId;
+        use axle_hir_core::ids::LocalId;
         let int_lit = HirExpr::new(
             HirNodeId::new(0),
             Span::dummy(),
@@ -364,7 +367,7 @@ mod tests {
     #[test]
     fn test_annotate_array_local_read_only_stays_alloca() {
         use axle_hir::HirLocal;
-        use axle_hir_core::LocalId;
+        use axle_hir_core::ids::LocalId;
         let mut f = dummy_fn(HirBlock::new(Vec::new(), Span::dummy()));
         f.locals.push(HirLocal {
             id: LocalId::new(0),
@@ -384,7 +387,8 @@ mod tests {
     #[test]
     fn test_annotate_incremented_local_stays_alloca() {
         use axle_hir::{HirIncDecExpr, HirLocal};
-        use axle_hir_core::{IncDecOp, LocalId};
+        use axle_hir_core::ids::LocalId;
+        use axle_hir_core::ops::IncDecOp;
         let bump = HirExpr::new(
             HirNodeId::new(0),
             Span::dummy(),
@@ -416,7 +420,7 @@ mod tests {
     #[test]
     fn test_annotate_address_taken_local_stays_alloca() {
         use axle_hir::HirLocal;
-        use axle_hir_core::LocalId;
+        use axle_hir_core::ids::LocalId;
         let addr = HirExpr::new(
             HirNodeId::new(0),
             Span::dummy(),
@@ -446,7 +450,7 @@ mod tests {
 
     /// `<receiver>.field#0 = 1;` as one statement, the write the two field cases
     /// differ on only by the receiver's type.
-    fn field_store(receiver: HirExpr, origin: axle_hir_core::TypeId) -> HirStmt {
+    fn field_store(receiver: HirExpr, origin: axle_hir_core::ids::TypeId) -> HirStmt {
         let target = HirLValue::Field {
             receiver: Box::new(receiver),
             index: 0,
@@ -475,7 +479,7 @@ mod tests {
     /// own bytes, so the parameter must keep its memory.
     #[test]
     fn test_annotate_field_write_through_a_struct_param_stays_alloca() {
-        use axle_hir_core::TypeId;
+        use axle_hir_core::ids::TypeId;
         let point = TypeId::new(0);
         let receiver = HirExpr::new(
             HirNodeId::new(0),
@@ -497,7 +501,7 @@ mod tests {
     #[test]
     fn test_annotate_field_write_through_a_heap_owned_local_stays_direct() {
         use axle_hir::HirLocal;
-        use axle_hir_core::{LocalId, TypeId};
+        use axle_hir_core::ids::{LocalId, TypeId};
         let node = TypeId::new(0);
         let receiver = HirExpr::new(
             HirNodeId::new(0),
@@ -525,7 +529,7 @@ mod tests {
     #[test]
     fn test_annotate_incremented_param_stays_alloca() {
         use axle_hir::HirIncDecExpr;
-        use axle_hir_core::IncDecOp;
+        use axle_hir_core::ops::IncDecOp;
         let bump = HirExpr::new(
             HirNodeId::new(0),
             Span::dummy(),
@@ -589,7 +593,7 @@ mod tests {
     #[test]
     fn test_annotate_local_assigned_in_a_nested_block_stays_alloca() {
         use axle_hir::{HirIfStmt, HirLocal};
-        use axle_hir_core::LocalId;
+        use axle_hir_core::ids::LocalId;
         let assign = HirExpr::new(
             HirNodeId::new(0),
             Span::dummy(),

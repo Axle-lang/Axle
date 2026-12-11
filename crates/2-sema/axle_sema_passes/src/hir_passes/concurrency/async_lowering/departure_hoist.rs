@@ -27,8 +27,8 @@ use axle_hir::{
     visitor, HirBlock, HirExpr, HirExprKind, HirFunction, HirLValue, HirStmt, HirStmtKind,
     HirVariableDecl, NodeBuilder, NodeIdAllocator,
 };
+use axle_hir_core::ids::LocalId;
 use axle_hir_core::naming::async_departure_temp_name;
-use axle_hir_core::LocalId;
 
 use super::flag_classes::{CopyComponents, FlagClasses};
 use super::frame_release::FrameSlots;

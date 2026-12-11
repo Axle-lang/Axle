@@ -18,7 +18,8 @@ use axle_diagnostics::Span;
 use axle_hir::{
     HirAssignExpr, HirExpr, HirExprKind, HirFunction, HirLValue, HirStmt, HirStmtKind, NodeBuilder,
 };
-use axle_hir_core::{HirType, LocalId};
+use axle_hir_core::ids::LocalId;
+use axle_hir_core::ty::HirType;
 
 use super::abandoned::{HandleMove, HandleStoreScan};
 use crate::error::SemanticError;
@@ -208,7 +209,7 @@ impl Walker<'_> {
 mod tests {
     use axle_hir::visitor::HirStmtRewrite;
     use axle_hir::{HirBlock, HirCoroCreate, HirLocal};
-    use axle_hir_core::{FunctionId, HirNodeId, TypeId};
+    use axle_hir_core::ids::{FunctionId, HirNodeId, TypeId};
 
     use super::*;
     use crate::hir_passes::memory::drop_insertion::test_support::{local_operand, with_walker};

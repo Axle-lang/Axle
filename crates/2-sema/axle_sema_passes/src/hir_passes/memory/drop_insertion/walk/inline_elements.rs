@@ -11,9 +11,10 @@
 
 use axle_diagnostics::Span;
 use axle_hir::{HirBlock, HirExpr, HirExprKind, HirIndexExpr, HirStmt, HirStmtKind, NodeBuilder};
-use axle_hir_core::{
-    AccessBytes, BoundsCheckPolicy, HirLenSource, HirType, IndexSignedness, LocalId, Stamped,
-};
+use axle_hir_core::ids::LocalId;
+use axle_hir_core::stamp::Stamped;
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::{AccessBytes, BoundsCheckPolicy, HirLenSource, IndexSignedness};
 
 use super::walker::Walker;
 use crate::hir_passes::memory::drop_insertion::elements::slot_shapes::InlineValueElements;

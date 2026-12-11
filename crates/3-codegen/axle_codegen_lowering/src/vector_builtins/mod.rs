@@ -2,8 +2,8 @@
 //!
 //! Sema's `vector_builtins` dispatch resolves the surface forms
 //! (`f32x8.splat(0.0)`, `v.fma(a, b, c)`, `v.sum()`, `f64x4.load(buf, i)`, …)
-//! into one HIR call carrying a [`axle_hir_core::VectorShape`] and a
-//! [`axle_hir_core::VectorOp`]; this module emits the matching LLVM vector IR
+//! into one HIR call carrying a [`axle_hir_core::vector::VectorShape`] and a
+//! [`axle_hir_core::vector::VectorOp`]; this module emits the matching LLVM vector IR
 //! through the kernel's SIMD doors, one file per op family so a new op lands in
 //! one small file.
 //!
@@ -36,7 +36,7 @@
 //!   [`crate::types::HirTypeMapper::map`] on the `HirType::Vec`
 //!   shape, with no hand-rolled `vec_type(lanes)`.
 //! - The lane scalar name (`"f32"`, `"i64"`, …) comes from
-//!   [`axle_hir_core::VectorElem::name`] / `VectorShape::name`, never re-derived.
+//!   [`axle_hir_core::vector::VectorElem::name`] / `VectorShape::name`, never re-derived.
 
 mod blend;
 mod cmp;
@@ -52,7 +52,8 @@ mod runtime_kernel;
 mod splat;
 
 use axle_hir::HirExpr;
-use axle_hir_core::{AccessBytes, HirLenSource, VectorOp, VectorShape};
+use axle_hir_core::vector::{VectorOp, VectorShape};
+use axle_hir_core::verdict::{AccessBytes, HirLenSource};
 
 use axle_codegen_llvm_kernel::calls::CallArgs;
 use axle_codegen_llvm_kernel::ir::{CallSite, Value};

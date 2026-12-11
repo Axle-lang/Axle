@@ -44,7 +44,8 @@ use axle_hir::{
     HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirProgram, HirTypeDef, ImplMethod,
     NodeIdAllocator,
 };
-use axle_hir_core::{FunctionId, HirType, TypeId};
+use axle_hir_core::ids::{FunctionId, TypeId};
+use axle_hir_core::ty::HirType;
 
 use super::sole_class_bodies::SoleClassBodies;
 use super::value_type_bodies::ValueTypeBodies;
@@ -256,7 +257,8 @@ mod tests {
     use axle_hir::{
         HirBlock, HirCallExpr, HirFunction, HirStmt, HirStmtKind, HirTraitMethod, HirTypeDef,
     };
-    use axle_hir_core::{FunctionId, HirNodeId, HirType, TypeId};
+    use axle_hir_core::ids::{FunctionId, HirNodeId, TypeId};
+    use axle_hir_core::ty::HirType;
 
     use super::*;
 

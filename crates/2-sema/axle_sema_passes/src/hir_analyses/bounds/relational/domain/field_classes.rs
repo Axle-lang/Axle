@@ -18,7 +18,7 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_hir::{HirFunction, HirProgram};
-use axle_hir_core::TypeId;
+use axle_hir_core::ids::TypeId;
 
 use super::terms::Place;
 use super::ty_facts::class_of;
@@ -138,7 +138,7 @@ mod tests {
         for t in mine.iter().copied().chain([theirs]) {
             keys.intern(t).expect("four terms fit");
         }
-        let into_entry = Overwrite::Field(axle_hir_core::FieldSlot {
+        let into_entry = Overwrite::Field(axle_hir_core::verdict::FieldSlot {
             origin: ENTRY,
             index: 0,
         });

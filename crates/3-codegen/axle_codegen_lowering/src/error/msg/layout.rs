@@ -7,7 +7,7 @@
 //! diagnostic always points at a stable HIR identifier the
 //! reader can `grep` for.
 
-use axle_hir_core::{FunctionId, LocalId, MethodId, ParamId, TypeId};
+use axle_hir_core::ids::{FunctionId, LocalId, MethodId, ParamId, TypeId};
 
 /// `struct layout for TypeId(N) missing` — emitted wherever the codegen needs a
 /// user type's struct layout but `type_mapper.user_type(id)` returned `None`
@@ -98,7 +98,7 @@ pub const UNION_STORAGE_TOO_LARGE: &str = "union storage size exceeds LLVM's u32
 
 #[cfg(test)]
 mod tests {
-    use axle_hir_core::{FunctionId, LocalId, ParamId, TypeId};
+    use axle_hir_core::ids::{FunctionId, LocalId, ParamId, TypeId};
 
     use super::*;
 

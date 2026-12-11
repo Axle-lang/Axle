@@ -25,7 +25,7 @@ use axle_hir::visitor::{
     HirVisit,
 };
 use axle_hir::{HirBlock, HirCatchClause, HirFunction, HirMatchArm, HirStmt, HirStmtKind};
-use axle_hir_core::LocalId;
+use axle_hir_core::ids::LocalId;
 
 /// A source position a name is written at.
 #[derive(Debug, Clone, Copy)]
@@ -144,7 +144,8 @@ mod tests {
     use axle_hir::{
         HirExpr, HirExprKind, HirForOfStmt, HirForPattern, HirLocal, HirLoopMeta, HirVariableDecl,
     };
-    use axle_hir_core::{HirNodeId, HirType};
+    use axle_hir_core::ids::HirNodeId;
+    use axle_hir_core::ty::HirType;
 
     use super::*;
 

@@ -11,7 +11,8 @@
 use std::collections::HashSet;
 
 use axle_hir::HirExpr;
-use axle_hir_core::{HirLenSource, HirNodeId, ParamId};
+use axle_hir_core::ids::{HirNodeId, ParamId};
+use axle_hir_core::verdict::HirLenSource;
 
 use axle_sema_kernel::relational::{checked_access_edges, DiffKey, MaxBound};
 

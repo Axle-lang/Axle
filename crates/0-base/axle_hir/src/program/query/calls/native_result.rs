@@ -10,7 +10,7 @@
 //! Entry: the tables `stdlib_class` filled from each export. Exit: one
 //! verdict per function.
 
-use axle_hir_core::FunctionId;
+use axle_hir_core::ids::FunctionId;
 
 use crate::program::HirProgram;
 

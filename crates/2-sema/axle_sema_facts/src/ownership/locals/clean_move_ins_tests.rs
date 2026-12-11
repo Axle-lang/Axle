@@ -8,9 +8,9 @@ use axle_hir::{
     HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirFunction, HirLValue, HirNewArray, HirProgram,
     HirStmt, HirStmtKind, HirVariableDecl,
 };
-use axle_hir_core::{
-    ArrayCountCheck, ArrayCountProof, HirAllocStrategy, HirNodeId, HirType, LocalId, TypeId,
-};
+use axle_hir_core::ids::{HirNodeId, LocalId, TypeId};
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::{ArrayCountCheck, ArrayCountProof, HirAllocStrategy};
 
 use super::clean_move_in_locals;
 use crate::ownership::retention::OwnershipFacts;

@@ -6,7 +6,9 @@
 //! facts live in [`super::div_guard`]; float division has no guard.
 
 use axle_hir::HirArithBinary;
-use axle_hir_core::{ArithOp, ArithOverflow, HirType, PlainOverflow, ScalarSignedness};
+use axle_hir_core::ops::ArithOp;
+use axle_hir_core::ty::{HirType, ScalarSignedness};
+use axle_hir_core::verdict::{ArithOverflow, PlainOverflow};
 
 use axle_codegen_llvm_kernel::downcast;
 use axle_codegen_llvm_kernel::ir::{
@@ -356,10 +358,9 @@ pub(crate) fn arith_float<'ctx, 'hir>(
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{HirExpr, HirExprKind, HirParameter, HirProgram, HirStmt, HirStmtKind};
-    use axle_hir_core::{
-        ArithFit, ArithOverflow, FpMode, HirNodeId, OverflowSafety, ParamId, PassId, PlainOverflow,
-        Reason, Stamped,
-    };
+    use axle_hir_core::ids::{HirNodeId, ParamId};
+    use axle_hir_core::stamp::{PassId, Reason, Stamped};
+    use axle_hir_core::verdict::{ArithFit, ArithOverflow, FpMode, OverflowSafety, PlainOverflow};
 
     use axle_codegen_llvm_kernel::ir::Context;
 

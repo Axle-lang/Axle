@@ -21,7 +21,8 @@
 use std::collections::HashMap;
 
 use axle_hir::{HirExpr, HirExprKind, HirFunction, HirIndexExpr};
-use axle_hir_core::{FunctionId, HirType, LocalId, ParamId};
+use axle_hir_core::ids::{FunctionId, LocalId, ParamId};
+use axle_hir_core::ty::HirType;
 
 use super::param_elements::SoleOwners;
 

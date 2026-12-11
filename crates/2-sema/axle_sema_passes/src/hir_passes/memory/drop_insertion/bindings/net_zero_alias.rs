@@ -20,7 +20,7 @@ use std::collections::HashSet;
 
 use axle_hir::visitor::HirVisit;
 use axle_hir::{visitor, HirExpr, HirFunction, HirStmt, HirStmtKind};
-use axle_hir_core::LocalId;
+use axle_hir_core::ids::LocalId;
 
 use axle_sema_ownership::Reach;
 

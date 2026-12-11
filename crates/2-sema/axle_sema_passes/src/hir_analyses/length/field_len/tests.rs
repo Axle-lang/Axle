@@ -13,10 +13,13 @@ use axle_hir::{
     HirIndexExpr, HirLValue, HirNewArray, HirParameter, HirProgram, HirStmt, HirStmtKind,
     HirTypeDef,
 };
-use axle_hir_core::{
-    AccessBytes, ArithOp, ArraySize, BitOp, BoundsCheckPolicy, FunctionId, HirAllocStrategy,
-    HirFunctionKind, HirLenSource, HirNodeId, HirType, LocalId, ParamId, Stamped, TypeId,
-    Visibility,
+use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, ParamId, TypeId};
+use axle_hir_core::naming::Visibility;
+use axle_hir_core::ops::{ArithOp, BitOp};
+use axle_hir_core::stamp::Stamped;
+use axle_hir_core::ty::{ArraySize, HirType};
+use axle_hir_core::verdict::{
+    AccessBytes, BoundsCheckPolicy, HirAllocStrategy, HirFunctionKind, HirLenSource,
 };
 
 use super::run;

@@ -9,7 +9,7 @@
 //! one declaration two ways.
 
 use axle_ast::LINK_SYMBOL;
-use axle_hir_core::Wait;
+use axle_hir_core::verdict::Wait;
 
 use axle_sema_kernel::annotation::Resolved;
 

@@ -149,9 +149,10 @@ mod tests {
     use axle_hir::{
         CallEffect, HirAllocation, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirNewArray,
     };
-    use axle_hir_core::{
-        ArrayCountCheck, ArrayCountProof, FrameConfinement, FunctionId, HirAllocStrategy,
-        HirNodeId, HirType, LocalId, TypeId,
+    use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, TypeId};
+    use axle_hir_core::ty::HirType;
+    use axle_hir_core::verdict::{
+        ArrayCountCheck, ArrayCountProof, FrameConfinement, HirAllocStrategy,
     };
 
     use axle_sema_facts::ownership::retention::OwnershipFacts;

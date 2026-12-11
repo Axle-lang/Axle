@@ -20,7 +20,8 @@
 //! HIR-build time).
 
 use axle_hir::{HirFunction, HirProgram};
-use axle_hir_core::{HirType, IntrinsicLowering};
+use axle_hir_core::tables::intrinsics::IntrinsicLowering;
+use axle_hir_core::ty::HirType;
 
 /// Stamp `intrinsic` on every faithful-libm binding in `program`.
 pub(crate) fn run(program: &mut HirProgram) {

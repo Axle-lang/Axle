@@ -1,4 +1,4 @@
-//! Why a pass **refused** — the mirror of [`Reason`](axle_hir_core::Reason).
+//! Why a pass **refused** — the mirror of [`Reason`](axle_hir_core::stamp::Reason).
 //!
 //! `Reason` answers "under which rule does this fact hold". Nothing answered
 //! "which rule did this site fail".
@@ -21,7 +21,7 @@
 /// refusal has no variant here adds one — that is a change to a type, so it
 /// surfaces at every site that enumerates blockers.
 ///
-/// [`Reason`]: axle_hir_core::Reason
+/// [`Reason`]: axle_hir_core::stamp::Reason
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Blocker {
     // ── the index / bound family ──────────────────────────────────────────

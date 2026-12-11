@@ -35,7 +35,9 @@ use axle_ast::statement::Block as AstBlock;
 use axle_ast::{ExternLink, OwnershipKind};
 use axle_diagnostics::Span;
 use axle_hir::HirFunction;
-use axle_hir_core::{naming, HirType, TypeId};
+use axle_hir_core::ids::TypeId;
+use axle_hir_core::naming;
+use axle_hir_core::ty::HirType;
 
 use super::ctx::LowerCtx;
 use super::types::resolve_type;
@@ -311,7 +313,7 @@ mod tests {
     use axle_ast::types::AxleType;
     use axle_ast::OwnershipKind;
     use axle_common::NodeId;
-    use axle_hir_core::HirType;
+    use axle_hir_core::ty::HirType;
 
     use super::*;
     use crate::error::ErrorCode;
@@ -441,7 +443,8 @@ mod tests {
 
     use axle_ast::declaration::{Annotation, AnnotationArg, ConstructorDecl};
     use axle_ast::{LINK, LINK_SYMBOL};
-    use axle_hir_core::{HirFunctionKind, TypeId};
+    use axle_hir_core::ids::TypeId;
+    use axle_hir_core::verdict::HirFunctionKind;
 
     /// Register a class name so `lookup_type_or_err` resolves it.
     fn register_class(ctx: &mut LowerCtx, name: &str, id: u32) -> TypeId {

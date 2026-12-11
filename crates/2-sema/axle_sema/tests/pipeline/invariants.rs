@@ -6,7 +6,7 @@
 //! carry distinct resolved types.
 
 use axle_hir::{HirBlock, HirExpr, HirExprKind, HirProgram, HirStmtKind};
-use axle_hir_core::HirType;
+use axle_hir_core::ty::HirType;
 
 use super::analyze_code;
 use crate::error::ErrorCode;

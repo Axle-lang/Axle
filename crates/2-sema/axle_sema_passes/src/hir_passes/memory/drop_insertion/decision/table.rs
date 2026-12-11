@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use axle_hir_core::{HirNodeId, LocalId};
+use axle_hir_core::ids::{HirNodeId, LocalId};
 
 use axle_sema_ownership::decide::{DecisionTable, Filed, Refusal, ReleaseOwner};
 
@@ -112,7 +112,7 @@ pub(in super::super) fn exits_owed_by(owner: &SiteOwner) -> Option<ExitPaths> {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir_core::{DepartureKind, LeakReason};
+    use axle_hir_core::verdict::{DepartureKind, LeakReason};
     use axle_sema_ownership::decide::{
         decide, ConstructorRaising, Departure, DepartureReach, Departures, Escape, ReclaimingTier,
     };

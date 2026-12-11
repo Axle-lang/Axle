@@ -19,7 +19,7 @@
 //! cheaper — a slower program, never a wrong one: the stamp is a hint LLVM may
 //! ignore, and it names only arms that cannot trap, write memory or call.
 
-use axle_hir_core::LocalId;
+use axle_hir_core::ids::LocalId;
 
 use crate::expr::{HirAssignExpr, HirExpr, HirExprKind};
 
@@ -153,7 +153,9 @@ impl HirExpr {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir_core::{CmpOp, HirNodeId, HirType, LogicOp};
+    use axle_hir_core::ids::HirNodeId;
+    use axle_hir_core::ops::{CmpOp, LogicOp};
+    use axle_hir_core::ty::HirType;
 
     use super::*;
     use crate::expr::{HirCmpBinary, HirConditional, HirIndexExpr, HirLogicBinary};

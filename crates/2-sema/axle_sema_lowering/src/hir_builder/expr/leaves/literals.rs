@@ -6,7 +6,7 @@
 
 use axle_diagnostics::Span;
 use axle_hir::{HirExpr, HirExprKind};
-use axle_hir_core::HirType;
+use axle_hir_core::ty::HirType;
 
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
@@ -171,7 +171,7 @@ pub(crate) fn null_literal(ctx: &mut LowerCtx, span: Span) -> HirExpr {
 #[cfg(test)]
 #[allow(clippy::approx_constant)]
 mod tests {
-    use axle_hir_core::StringId;
+    use axle_hir_core::ids::StringId;
 
     use super::*;
     use crate::error::ErrorCode;

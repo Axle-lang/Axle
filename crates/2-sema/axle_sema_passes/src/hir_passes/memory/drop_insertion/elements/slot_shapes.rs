@@ -10,7 +10,8 @@
 use std::collections::HashSet;
 
 use axle_hir::HirTypeDef;
-use axle_hir_core::{ArraySize, HirType, TypeId};
+use axle_hir_core::ids::TypeId;
+use axle_hir_core::ty::{ArraySize, HirType};
 
 /// The struct elements of a `T[N]` laid out in the frame, each owing a
 /// teardown of the storage its fields hold.

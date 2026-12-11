@@ -7,9 +7,9 @@ use axle_diagnostics::Span;
 use axle_hir::{
     HirBlock, HirExpr, HirExprKind, HirFunction, HirNewArray, HirProgram, HirStmt, HirStmtKind,
 };
-use axle_hir_core::{
-    ArrayCountCheck, ArrayCountProof, CountCeiling, HirAllocStrategy, HirNodeId, HirType,
-};
+use axle_hir_core::ids::HirNodeId;
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::{ArrayCountCheck, ArrayCountProof, CountCeiling, HirAllocStrategy};
 use axle_interval::{Interval, POS_INF};
 
 use super::run;

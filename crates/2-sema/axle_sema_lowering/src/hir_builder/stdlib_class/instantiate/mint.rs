@@ -11,7 +11,9 @@
 
 use axle_diagnostics::Span;
 use axle_hir::{HirField, HirTypeDef, TraitEdgeArgs};
-use axle_hir_core::{ClassOrigin, HirType, TypeId};
+use axle_hir_core::ids::TypeId;
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::ClassOrigin;
 
 use super::rebinding::Rebinding;
 use super::substitute;

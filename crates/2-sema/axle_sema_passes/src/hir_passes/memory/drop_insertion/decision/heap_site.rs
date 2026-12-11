@@ -13,7 +13,8 @@
 //! through — state it handed on, and so do several recorded doors, which no
 //! single kind names.
 
-use axle_hir_core::{AllocEscape, DepartureKind, HirNodeId, LeakReason, LocalId};
+use axle_hir_core::ids::{HirNodeId, LocalId};
+use axle_hir_core::verdict::{AllocEscape, DepartureKind, LeakReason};
 
 use axle_sema_ownership::decide::{
     decide, ConstructorRaising, Departure, DepartureReach, Departures, Escape,

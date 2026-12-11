@@ -4,7 +4,8 @@ use axle_ast::types::AxleType;
 use axle_ast::{Expression, ExpressionKind, NodeId};
 use axle_diagnostics::Span;
 use axle_hir::HirExprKind;
-use axle_hir_core::{HirType, TypeId};
+use axle_hir_core::ids::TypeId;
+use axle_hir_core::ty::HirType;
 
 use crate::error::ErrorCode;
 use crate::hir_builder::ctx::LowerCtx;

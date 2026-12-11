@@ -44,7 +44,7 @@
 //!   elide a guard the value needs.
 
 use axle_hir::{HirBitBinary, HirCastExpr};
-use axle_hir_core::{ArithOp, BitOp, CastKind};
+use axle_hir_core::ops::{ArithOp, BitOp, CastKind};
 use axle_interval::{IntConversion, Interval, OutOfRange};
 
 use crate::int::ty_range::fit_or_top;
@@ -191,7 +191,8 @@ pub fn cast_keeps_value(c: &HirCastExpr) -> bool {
 mod cast_tests {
     use axle_diagnostics::Span;
     use axle_hir::{HirExpr, HirExprKind};
-    use axle_hir_core::{BoundedWindow, HirNodeId, HirType, ScalarSignedness};
+    use axle_hir_core::ids::HirNodeId;
+    use axle_hir_core::ty::{BoundedWindow, HirType, ScalarSignedness};
 
     use super::*;
 
@@ -254,7 +255,7 @@ mod cast_tests {
 
 #[cfg(test)]
 mod unsigned_tests {
-    use axle_hir_core::HirType;
+    use axle_hir_core::ty::HirType;
 
     use super::*;
     use crate::int::ty_range::int_type_range;

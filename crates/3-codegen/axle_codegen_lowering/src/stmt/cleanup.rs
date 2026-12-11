@@ -12,7 +12,7 @@
 
 use axle_common::abi::symbol;
 use axle_hir::{CallEffect, HirCallExpr, HirCallTarget, HirExpr, HirExprKind};
-use axle_hir_core::HirType;
+use axle_hir_core::ty::HirType;
 
 use crate::alloc::dtor;
 use crate::ctx::llvm_helpers::ExpectPointer;
@@ -64,7 +64,7 @@ pub(crate) fn lower_mutex_destroy<'ctx, 'hir>(
 pub(crate) fn lower_close_stdlib_handle<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     handle: &axle_hir::HirExpr,
-    teardown: axle_hir_core::FunctionId,
+    teardown: axle_hir_core::ids::FunctionId,
 ) -> Result<(), CodegenError> {
     // Synthesize `close(handle)` and lower it through `cg.lower_expr`, so the
     // teardown matches a user-written `handle.close()` — same callee resolution,
@@ -113,7 +113,7 @@ pub(crate) fn lower_cancel_future_handle<'ctx, 'hir>(
 /// the alloca is reclaimed by the LLVM frame.
 pub(crate) fn lower_stack_dtor<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    class: axle_hir_core::TypeId,
+    class: axle_hir_core::ids::TypeId,
     ptr: &axle_hir::HirExpr,
 ) -> Result<(), CodegenError> {
     let v = cg.lower_expr(ptr)?;
@@ -129,7 +129,8 @@ mod tests {
         HirBlock, HirExpr, HirExprKind, HirFunction, HirParameter, HirProgram, HirStmt,
         HirStmtKind, HirTypeDef,
     };
-    use axle_hir_core::{HirNodeId, HirType, ParamId};
+    use axle_hir_core::ids::{HirNodeId, ParamId};
+    use axle_hir_core::ty::HirType;
 
     use axle_codegen_llvm_kernel::ir::Context;
 

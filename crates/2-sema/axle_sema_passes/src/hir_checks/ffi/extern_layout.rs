@@ -14,7 +14,8 @@
 //! arrangement, not a purpose.
 
 use axle_hir::{pretty, HirProgram, HirTypeDef};
-use axle_hir_core::{ArraySize, HirType, TypeId};
+use axle_hir_core::ids::TypeId;
+use axle_hir_core::ty::{ArraySize, HirType};
 
 use crate::error::SemanticError;
 

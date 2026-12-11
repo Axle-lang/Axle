@@ -11,8 +11,8 @@
 //! Entry: a type as sema built it. Exit: a verdict about ownership, never about
 //! layout.
 
+use crate::ids::TypeId;
 use crate::ty::HirType;
-use crate::TypeId;
 
 impl HirType {
     /// `true` for a reference to a heap object of a class: a value a second

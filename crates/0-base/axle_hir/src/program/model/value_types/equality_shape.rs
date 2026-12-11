@@ -5,7 +5,8 @@
 //! live in the type *definition*, so they sit on the program beside the other
 //! value-type queries.
 
-use axle_hir_core::{ArraySize, HirType, TypeId};
+use axle_hir_core::ids::TypeId;
+use axle_hir_core::ty::{ArraySize, HirType};
 
 use crate::program::{HirProgram, HirTypeDef};
 

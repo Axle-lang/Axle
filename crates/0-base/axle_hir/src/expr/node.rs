@@ -1,7 +1,8 @@
 //! `HirExpr` — one typed expression node: its id, span, type and kind.
 
 use axle_diagnostics::Span;
-use axle_hir_core::{HirNodeId, HirType};
+use axle_hir_core::ids::HirNodeId;
+use axle_hir_core::ty::HirType;
 
 use super::HirExprKind;
 
@@ -63,7 +64,7 @@ impl HirExpr {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir_core::{BuiltinId, FunctionId, ImportId, LocalId, MethodId, TypeId};
+    use axle_hir_core::ids::{BuiltinId, FunctionId, ImportId, LocalId, MethodId, TypeId};
 
     use super::*;
     use crate::expr::{HirCallTarget, HirLValue};

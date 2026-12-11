@@ -12,7 +12,7 @@
 //! is returned verbatim.
 
 use axle_hir::{HirExpr, HirExprKind, HirTypeDef};
-use axle_hir_core::HirType;
+use axle_hir_core::ty::HirType;
 
 use crate::hir_builder::ctx::LowerCtx;
 

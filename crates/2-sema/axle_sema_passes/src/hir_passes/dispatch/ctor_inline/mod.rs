@@ -46,9 +46,9 @@ use axle_hir::{
     HirBlock, HirExpr, HirExprKind, HirFunction, HirLValue, HirProgram, HirStmt, HirStmtKind,
     HirTypeDef, NodeIdAllocator,
 };
-use axle_hir_core::{
-    CtorDisposition, DtorOrigin, FunctionId, HirFunctionKind, HirNodeId, HirType, ParamId, TypeId,
-};
+use axle_hir_core::ids::{FunctionId, HirNodeId, ParamId, TypeId};
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::{CtorDisposition, DtorOrigin, HirFunctionKind};
 
 use substitute::CtorSubst;
 
@@ -427,9 +427,9 @@ mod tests {
         HirAllocation, HirAssignExpr, HirBlock, HirExpr, HirField, HirLValue, HirParameter,
         HirStmt, HirVariableDecl,
     };
-    use axle_hir_core::{
-        AccessBytes, FunctionId, HirNodeId, InlineRequest, LocalId, ParamId, Visibility,
-    };
+    use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, ParamId};
+    use axle_hir_core::naming::Visibility;
+    use axle_hir_core::verdict::{AccessBytes, InlineRequest};
 
     use super::*;
 

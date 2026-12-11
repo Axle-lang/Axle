@@ -5,9 +5,9 @@
 //! the one thing that names an Axle concept — the mapping from the mode sema
 //! stamped on the function to the flags that mode has earned.
 //!
-//! [`FpMode`]: axle_hir_core::FpMode
+//! [`FpMode`]: axle_hir_core::verdict::FpMode
 
-use axle_hir_core::FpMode;
+use axle_hir_core::verdict::FpMode;
 
 use axle_codegen_llvm_kernel::fp::FastMath;
 use axle_codegen_llvm_kernel::ir::{Float, Instruction, Value};

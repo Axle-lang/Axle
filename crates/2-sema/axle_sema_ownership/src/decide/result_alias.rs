@@ -20,7 +20,7 @@
 
 use std::collections::BTreeMap;
 
-use axle_hir_core::ResultAlias;
+use axle_hir_core::verdict::ResultAlias;
 
 /// What one return path of a function yields.
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -62,7 +62,9 @@ use axle_hir::{
     HirBlock, HirExpr, HirExprKind, HirForOfStmt, HirForPattern, HirFunction, HirLValue,
     HirProgram, HirStmt, HirStmtKind, HirVariableDecl, NodeIdAllocator, RootBinding,
 };
-use axle_hir_core::{naming, LocalId, LocalRole};
+use axle_hir_core::ids::LocalId;
+use axle_hir_core::naming;
+use axle_hir_core::verdict::LocalRole;
 
 use axle_sema_facts::place::addr_taken::{self, AddressTaken};
 

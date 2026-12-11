@@ -6,7 +6,7 @@
 
 use std::collections::HashMap;
 
-use axle_hir_core::TypeId;
+use axle_hir_core::ids::TypeId;
 
 use super::method_clone::Instantiation;
 use super::subst::substitute;
@@ -54,7 +54,7 @@ pub(super) fn rebuild_method_table(
     ctx: &mut LowerCtx,
     template_id: TypeId,
     instance_id: TypeId,
-    fid_map: &HashMap<axle_hir_core::FunctionId, axle_hir_core::FunctionId>,
+    fid_map: &HashMap<axle_hir_core::ids::FunctionId, axle_hir_core::ids::FunctionId>,
 ) {
     let template_table = ctx
         .naming

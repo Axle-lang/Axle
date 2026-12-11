@@ -22,7 +22,7 @@
 //! position has no owner that frees it when the receiving binding is not one.
 
 use axle_hir::{HirAssignExpr, HirExpr, HirExprKind, HirSuperCall};
-use axle_hir_core::{FunctionId, TypeId};
+use axle_hir_core::ids::{FunctionId, TypeId};
 
 use crate::hir_passes::memory::exception_message::CtorPosition;
 

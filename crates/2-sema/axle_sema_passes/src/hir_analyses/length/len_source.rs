@@ -81,7 +81,9 @@ use axle_hir::visitor::{
 use axle_hir::{
     HirBlock, HirCallTarget, HirExpr, HirExprKind, HirLValue, HirProgram, HirStmt, HirStmtKind,
 };
-use axle_hir_core::{BulkBounds, HirLenSource, LocalId, Reason};
+use axle_hir_core::ids::LocalId;
+use axle_hir_core::stamp::Reason;
+use axle_hir_core::verdict::{BulkBounds, HirLenSource};
 
 use axle_sema_decisions::{record, Blocker, Decision, Outcome, Subject};
 use axle_sema_facts::place::counts::{BufferCount, BufferCounts};

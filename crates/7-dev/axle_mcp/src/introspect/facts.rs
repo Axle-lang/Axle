@@ -14,7 +14,7 @@ use serde_json::{json, Value};
 
 use axle_hir::pretty::pretty_type;
 use axle_hir::HirFunction;
-use axle_hir_core::HirFunctionKind;
+use axle_hir_core::verdict::HirFunctionKind;
 
 use crate::compile::Unit;
 use crate::envelope::{Envelope, Verdict};
@@ -32,12 +32,12 @@ fn kind_tag(kind: &HirFunctionKind) -> &'static str {
 
 /// The classes a function can let out, by name, with `"<unnamed>"` standing for
 /// an escape no class names (an `await`'s re-raise, an opaque callee).
-fn escapes_of(unit: &Unit, escapes: &axle_hir_core::ErrorMask) -> Vec<String> {
+fn escapes_of(unit: &Unit, escapes: &axle_hir_core::verdict::ErrorMask) -> Vec<String> {
     let types = &unit.hir.types;
     let mut named: Vec<String> = escapes
         .ranks()
         .map(|rank| match unit.hir.errors.class_at(rank) {
-            Some(class) => pretty_type(types, &axle_hir_core::HirType::User(class)),
+            Some(class) => pretty_type(types, &axle_hir_core::ty::HirType::User(class)),
             None => format!("<rank {rank}>"),
         })
         .collect();

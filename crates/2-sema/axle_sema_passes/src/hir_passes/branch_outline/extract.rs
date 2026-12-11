@@ -19,7 +19,10 @@ use axle_hir::{
     HirBlock, HirCallExpr, HirCallTarget, HirElse, HirExpr, HirExprKind, HirFunction, HirLValue,
     HirParameter, HirProgram, HirStmt, HirStmtKind, NodeIdAllocator,
 };
-use axle_hir_core::{naming, FunctionId, HirType, ParamId, SelfAbiKind};
+use axle_hir_core::ids::{FunctionId, ParamId};
+use axle_hir_core::naming;
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::SelfAbiKind;
 
 use super::region::{Capture, Region, RegionAt};
 

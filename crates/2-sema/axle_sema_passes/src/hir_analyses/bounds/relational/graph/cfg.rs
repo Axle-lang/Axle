@@ -55,7 +55,7 @@ use std::collections::{HashMap, HashSet};
 use std::mem;
 
 use axle_hir::{HirBlock, HirExpr};
-use axle_hir_core::{HirNodeId, ParamId};
+use axle_hir_core::ids::{HirNodeId, ParamId};
 
 use axle_sema_kernel::graph::build::{BuiltCfg, Frontier, Shape, StructuredBuilder};
 use axle_sema_kernel::relational::{DiffKey, MaxBound, TypeWindows};
@@ -93,7 +93,7 @@ pub(crate) struct Cfg<'a> {
     /// construction `let v = new C()` seeds `C`'s invariant onto `v`'s
     /// place-rooted terms (the fresh instance satisfies it). `None` for the
     /// invariant-verification build (which is inferring them, not consuming).
-    invariants: Option<&'a HashMap<axle_hir_core::TypeId, Vec<InvEdge>>>,
+    invariants: Option<&'a HashMap<axle_hir_core::ids::TypeId, Vec<InvEdge>>>,
     /// The resolved call sites, lifted off the node payloads once the graph is
     /// finished — the interprocedural entry-fact query sites.
     call_sites: Vec<CallSiteRec>,
@@ -181,7 +181,7 @@ impl<'a> Cfg<'a> {
     /// constructed place (the elision path only).
     pub(crate) fn set_invariants(
         &mut self,
-        invariants: &'a HashMap<axle_hir_core::TypeId, Vec<InvEdge>>,
+        invariants: &'a HashMap<axle_hir_core::ids::TypeId, Vec<InvEdge>>,
     ) {
         self.invariants = Some(invariants);
     }

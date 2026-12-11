@@ -28,7 +28,7 @@ use axle_hir::visitor::{walk_hir_expr, HirVisit};
 use axle_hir::{
     ExprWrite, HirBlock, HirExpr, HirExprKind, HirForLoopStmt, HirStmtKind, RootBinding, WriteReach,
 };
-use axle_hir_core::LocalId;
+use axle_hir_core::ids::LocalId;
 
 use axle_sema_facts::loops::counted::{self, CountedFor};
 use axle_sema_facts::place::addr_taken::AddressTaken;

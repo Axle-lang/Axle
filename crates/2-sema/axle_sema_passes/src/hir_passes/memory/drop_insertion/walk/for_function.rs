@@ -18,7 +18,9 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_hir::{HirFunction, NodeIdAllocator, UnwindCleanups};
-use axle_hir_core::{CallerElements, HirNodeId, HirType, LocalId, ParamId, PointerNullability};
+use axle_hir_core::ids::{HirNodeId, LocalId, ParamId};
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::{CallerElements, PointerNullability};
 
 use axle_sema_facts::ownership::index_only::IndexOnlyLocals;
 use axle_sema_facts::ownership::reclaim::clean_move_in_locals;

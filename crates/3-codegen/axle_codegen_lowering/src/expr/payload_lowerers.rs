@@ -6,7 +6,7 @@
 //! every field is copied off the node and nothing is derived.
 
 use axle_hir::{HirArenaAllocation, HirIndexExpr, HirNewArray};
-use axle_hir_core::HirType;
+use axle_hir_core::ty::HirType;
 
 use axle_codegen_llvm_kernel::ir::Value;
 

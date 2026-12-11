@@ -23,7 +23,7 @@
 //! to it, not to this function.
 
 use axle_common::abi::symbol;
-use axle_hir_core::ArrayRelease;
+use axle_hir_core::verdict::ArrayRelease;
 
 use axle_codegen_llvm_kernel::calls::{self, FnParams};
 use axle_codegen_llvm_kernel::downcast;

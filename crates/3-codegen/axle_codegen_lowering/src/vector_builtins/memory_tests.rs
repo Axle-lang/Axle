@@ -9,9 +9,12 @@ use axle_hir::{
     HirFunction, HirLocal, HirNewArray, HirProgram, HirStmt, HirStmtKind, HirTypeDef,
     HirVariableDecl,
 };
-use axle_hir_core::{
-    ArrayCountCheck, ArrayCountProof, ArraySize, HirAllocStrategy, HirLenSource, HirNodeId,
-    HirType, LocalId, SlotClass, VectorElem, VectorOp, VectorShape, Visibility,
+use axle_hir_core::ids::{HirNodeId, LocalId};
+use axle_hir_core::naming::Visibility;
+use axle_hir_core::ty::{ArraySize, HirType};
+use axle_hir_core::vector::{VectorElem, VectorOp, VectorShape};
+use axle_hir_core::verdict::{
+    ArrayCountCheck, ArrayCountProof, HirAllocStrategy, HirLenSource, SlotClass,
 };
 
 use axle_codegen_llvm_kernel::ir::Context;

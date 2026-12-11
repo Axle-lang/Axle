@@ -1,7 +1,7 @@
 //! `range` on a bounded integer parameter or result — lowering only.
 //!
 //! The decision is sema's: `hir_analyses::window_claims` stamps a window on a
-//! parameter ([`axle_hir_core::ParamAbiAttrs::window`]) and on a result
+//! parameter ([`axle_hir_core::verdict::ParamAbiAttrs::window`]) and on a result
 //! ([`axle_hir::HirFunction::result_window`]) only where every caller and every
 //! return was held to it. This module reads the stamp and answers the kernel's
 //! [`ValueRange`], or nothing. A wrong range is `poison`, so each gate below only
@@ -19,7 +19,7 @@
 //! lands on a symbol something outside the module reaches.
 
 use axle_hir::HirFunction;
-use axle_hir_core::SlotWindow;
+use axle_hir_core::ty::SlotWindow;
 
 use axle_codegen_llvm_kernel::annotate::ValueRange;
 
@@ -84,7 +84,7 @@ pub(crate) fn result_range(window: Option<SlotWindow>, claim: WindowClaim) -> Op
 #[cfg(test)]
 mod tests {
     use axle_common::IntKind;
-    use axle_hir_core::BoundedWindow;
+    use axle_hir_core::ty::BoundedWindow;
 
     use super::*;
 

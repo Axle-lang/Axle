@@ -5,7 +5,9 @@ use std::collections::HashSet;
 use axle_common::OwnershipKind;
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
 use axle_hir::{HirExpr, HirExprKind, HirFunction, HirParameter, HirProgram, HirTypeDef};
-use axle_hir_core::{FunctionId, HirType, ParamPassing, TypeId};
+use axle_hir_core::ids::{FunctionId, TypeId};
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::ParamPassing;
 
 /// Whether the declaration a parameter belongs to may take it by address.
 #[derive(Clone, Copy, PartialEq, Eq)]

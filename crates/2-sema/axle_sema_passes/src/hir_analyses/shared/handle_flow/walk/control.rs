@@ -15,7 +15,7 @@ use axle_hir::{
     HirBlock, HirDoWhileStmt, HirExpr, HirForLoopStmt, HirForOfStmt, HirForPattern,
     HirTryCatchStmt, HirWhileStmt,
 };
-use axle_hir_core::LocalId;
+use axle_hir_core::ids::LocalId;
 
 use super::{DoubleConsume, LoopExits};
 use crate::hir_analyses::shared::handle_flow::flow::{meet, Binding, Flow};

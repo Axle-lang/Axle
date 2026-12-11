@@ -2,7 +2,7 @@
 
 use std::fmt::Write;
 
-use axle_hir_core::ArrayElementCleanup;
+use axle_hir_core::verdict::ArrayElementCleanup;
 
 use crate::{
     HirBlock, HirIfStmt, HirProgram, HirStmt, HirStmtKind, HirSuperCall, HirTryCatchStmt,
@@ -415,7 +415,8 @@ pub(super) fn write_indent(out: &mut String, indent: usize) {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir_core::{HirNodeId, HirType};
+    use axle_hir_core::ids::HirNodeId;
+    use axle_hir_core::ty::HirType;
 
     use crate::{HirElse, HirExpr, HirExprKind};
 

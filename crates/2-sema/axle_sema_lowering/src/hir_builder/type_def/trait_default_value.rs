@@ -33,7 +33,8 @@ use std::collections::{HashMap, HashSet};
 use axle_ast::declaration::{EnumDecl, FunctionDecl, StructDecl, TraitDecl};
 use axle_diagnostics::Span;
 use axle_hir::{HirFunction, TraitDefaultImpl};
-use axle_hir_core::{naming, FunctionId, TypeId};
+use axle_hir_core::ids::{FunctionId, TypeId};
+use axle_hir_core::naming;
 
 use super::supertypes::value_traits;
 use super::trait_default_carry::DependencyGraft;

@@ -18,7 +18,8 @@
 //! implementors; its default arm aborts through `axle_panic_msg` should the table
 //! drift from the live class set, rather than emit `unreachable` UB.
 
-use axle_hir_core::{HirType, TypeId};
+use axle_hir_core::ids::TypeId;
+use axle_hir_core::ty::HirType;
 
 use axle_codegen_llvm_kernel::calls::CallArgs;
 use axle_codegen_llvm_kernel::downcast;

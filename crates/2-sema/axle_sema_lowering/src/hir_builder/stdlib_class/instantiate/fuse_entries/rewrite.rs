@@ -21,7 +21,9 @@ use axle_hir::visitor::{walk_hir_expr_mut, walk_hir_stmt_mut, HirVisitMut};
 use axle_hir::{
     visitor, HirExpr, HirExprKind, HirFieldExpr, HirLValue, HirStmt, HirStmtKind, NodeBuilder,
 };
-use axle_hir_core::{AccessBytes, ArraySize, FunctionId, HirType, LocalId};
+use axle_hir_core::ids::{FunctionId, LocalId};
+use axle_hir_core::ty::{ArraySize, HirType};
+use axle_hir_core::verdict::AccessBytes;
 
 use super::{Half, Plan};
 use crate::hir_builder::ctx::LowerCtx;

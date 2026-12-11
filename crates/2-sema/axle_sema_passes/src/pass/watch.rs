@@ -25,7 +25,7 @@ use std::collections::hash_map::DefaultHasher;
 use std::hash::Hasher;
 
 use axle_hir::{integrity, HirProgram};
-use axle_hir_core::Reason;
+use axle_hir_core::stamp::Reason;
 
 use axle_sema_decisions::{record, recording, Blocker, Decision, Outcome, Subject};
 use axle_sema_kernel::pass::PassObserver;
@@ -93,7 +93,9 @@ impl PassObserver<HirProgram> for Watch {
 mod tests {
     use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
     use axle_hir::{HirExpr, HirExprKind, HirProgram};
-    use axle_hir_core::{BoundsCheckPolicy, HirNodeId, Stamped};
+    use axle_hir_core::ids::HirNodeId;
+    use axle_hir_core::stamp::Stamped;
+    use axle_hir_core::verdict::BoundsCheckPolicy;
 
     use super::fingerprint_program;
     use crate::tests::analyze_code;

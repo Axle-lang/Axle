@@ -34,7 +34,10 @@ use axle_hir::{
     ExprWrite, HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind, HirVariableDecl,
     RootBinding,
 };
-use axle_hir_core::{CastKind, HirAllocStrategy, HirType, LocalId, ProvenAlign};
+use axle_hir_core::ids::LocalId;
+use axle_hir_core::ops::CastKind;
+use axle_hir_core::ty::{HirType, ProvenAlign};
+use axle_hir_core::verdict::HirAllocStrategy;
 
 /// What one body's declarations prove about the alignment of its bindings.
 #[derive(Debug, Default)]
@@ -288,7 +291,8 @@ mod tests {
     use axle_hir::{
         HirAssignExpr, HirCallExpr, HirCallTarget, HirCastExpr, HirNewArray, HirStmt, HirStmtKind,
     };
-    use axle_hir_core::{ArraySize, FunctionId, HirNodeId};
+    use axle_hir_core::ids::{FunctionId, HirNodeId};
+    use axle_hir_core::ty::ArraySize;
 
     use super::*;
 

@@ -8,7 +8,8 @@
 
 use std::collections::HashSet;
 
-use axle_hir_core::{BoundedWindow, HirType, TypeId};
+use axle_hir_core::ids::TypeId;
+use axle_hir_core::ty::{BoundedWindow, HirType};
 
 use crate::program::{HirProgram, HirTypeDef};
 
@@ -144,7 +145,10 @@ impl HirProgram {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir_core::{ArraySize, HirFunctionKind, HirType, ParamId, Visibility};
+    use axle_hir_core::ids::ParamId;
+    use axle_hir_core::naming::Visibility;
+    use axle_hir_core::ty::{ArraySize, HirType};
+    use axle_hir_core::verdict::HirFunctionKind;
 
     use super::*;
     use crate::program::{ClassFacts, HirField, HirFunction};

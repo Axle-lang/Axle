@@ -5,7 +5,8 @@
 
 use axle_diagnostics::Span;
 use axle_hir::{HirExpr, HirExprKind, HirLogicBinary};
-use axle_hir_core::{HirType, LogicOp};
+use axle_hir_core::ops::LogicOp;
+use axle_hir_core::ty::HirType;
 
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
@@ -43,7 +44,7 @@ pub(crate) fn check(
 
 #[cfg(test)]
 mod tests {
-    use axle_hir_core::HirNodeId;
+    use axle_hir_core::ids::HirNodeId;
 
     use super::*;
     use crate::hir_builder::expr::leaves::literals;

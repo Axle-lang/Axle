@@ -5,7 +5,9 @@ use std::collections::HashMap;
 
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
 use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirProgram, HirTypeDef, NodeIdAllocator};
-use axle_hir_core::{FunctionId, HirType, MethodId, ParamPassing, TypeId};
+use axle_hir_core::ids::{FunctionId, MethodId, TypeId};
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::ParamPassing;
 
 /// The passing of every parameter a call can name, for the callees that take any
 /// by address. Sparse on purpose: a program with none is not walked.

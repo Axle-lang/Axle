@@ -8,7 +8,7 @@
 
 use axle_hir::visitor::{walk_hir_expr, walk_hir_function, HirVisit};
 use axle_hir::{HirExpr, HirExprKind, HirFunction};
-use axle_hir_core::HirType;
+use axle_hir_core::ty::HirType;
 
 use super::analyze_code;
 use crate::error::ErrorCode;

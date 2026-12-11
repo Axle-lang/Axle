@@ -63,9 +63,9 @@ mod tests {
         HirExprKind, HirFunction, HirLValue, HirLocal, HirNullCoalesce, HirParameter, HirProgram,
         HirStmt, HirStmtKind, HirTypeDef, HirVariableDecl,
     };
-    use axle_hir_core::{
-        AccessBytes, FunctionId, HirNodeId, HirType, LocalId, MethodId, ParamId, StringId, TypeId,
-    };
+    use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, MethodId, ParamId, StringId, TypeId};
+    use axle_hir_core::ty::HirType;
+    use axle_hir_core::verdict::AccessBytes;
 
     use super::*;
 
@@ -363,7 +363,7 @@ mod tests {
                     HirNodeId::new(2),
                     sp(),
                     HirType::String,
-                    HirExprKind::StringLiteral(axle_hir_core::StringId::new(0)),
+                    HirExprKind::StringLiteral(axle_hir_core::ids::StringId::new(0)),
                 )),
             }),
         );
@@ -420,7 +420,7 @@ mod tests {
             HirNodeId::new(0),
             sp(),
             HirType::String,
-            HirExprKind::StringLiteral(axle_hir_core::StringId::new(0)),
+            HirExprKind::StringLiteral(axle_hir_core::ids::StringId::new(0)),
         );
         let body = HirBlock::new(vec![local_decl_stmt(0, init, HirType::String)], sp());
         let mut user = dummy_fn("main", body, false, HirType::Unit);
@@ -619,7 +619,7 @@ mod tests {
             sp(),
             HirType::Unit,
             HirExprKind::Call(HirCallExpr {
-                target: HirCallTarget::Builtin(axle_hir_core::BuiltinId(0)),
+                target: HirCallTarget::Builtin(axle_hir_core::ids::BuiltinId(0)),
                 args: vec![HirExpr::new(
                     HirNodeId::new(16),
                     sp(),

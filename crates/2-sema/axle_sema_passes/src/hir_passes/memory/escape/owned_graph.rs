@@ -30,7 +30,8 @@ use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
     HirAllocation, HirBlock, HirExpr, HirExprKind, HirStmt, HirStmtKind, HirTypeDef, OwnedChild,
 };
-use axle_hir_core::{CtorDisposition, Finalization, LocalId, TypeId};
+use axle_hir_core::ids::{LocalId, TypeId};
+use axle_hir_core::verdict::{CtorDisposition, Finalization};
 
 use super::overwritten_fields::OverwrittenFields;
 use super::owned_util::ClassTeardowns;

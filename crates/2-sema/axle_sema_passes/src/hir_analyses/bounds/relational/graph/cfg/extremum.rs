@@ -173,9 +173,10 @@ mod tests {
         CallEffect, HirArithBinary, HirBlock, HirCallExpr, HirCallTarget, HirExprKind, HirStmt,
         HirStmtKind, HirVariableDecl,
     };
-    use axle_hir_core::{
-        ArithOp, FunctionId, HirNodeId, HirType, IntExtremum, LocalId, ScalarSignedness,
-    };
+    use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId};
+    use axle_hir_core::ops::ArithOp;
+    use axle_hir_core::ty::{HirType, ScalarSignedness};
+    use axle_hir_core::verdict::IntExtremum;
 
     use super::*;
 

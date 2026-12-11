@@ -8,7 +8,8 @@
 use std::collections::HashMap;
 
 use axle_hir::HirProgram;
-use axle_hir_core::{Finalization, FunctionId, TypeId};
+use axle_hir_core::ids::{FunctionId, TypeId};
+use axle_hir_core::verdict::Finalization;
 
 /// What tearing each class down *does*, for the tier decisions that ask.
 ///
@@ -33,7 +34,7 @@ use axle_hir_core::{Finalization, FunctionId, TypeId};
 /// # Why the destructor id rides along
 ///
 /// A caller that promotes a non-trivial class needs the function to register,
-/// and that is [`axle_hir_core::DtorOrigin::function`] — carried on the very
+/// and that is [`axle_hir_core::verdict::DtorOrigin::function`] — carried on the very
 /// [`ClassFacts`](axle_hir::ClassFacts) this walk opens.
 pub(super) struct ClassTeardowns {
     by_class: HashMap<TypeId, ClassTeardown>,
@@ -88,6 +89,6 @@ pub(super) struct ClassTeardown {
     pub finalization: Finalization,
     /// The destructor to invoke, or hand to an allocator that will. `None`
     /// exactly when [`Self::finalization`] is [`Finalization::Trivial`], since
-    /// both are derived from the same [`axle_hir_core::DtorOrigin`] by one pass.
+    /// both are derived from the same [`axle_hir_core::verdict::DtorOrigin`] by one pass.
     pub dtor: Option<FunctionId>,
 }

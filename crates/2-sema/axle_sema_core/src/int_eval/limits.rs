@@ -5,7 +5,7 @@
 //! because the call sites read as range questions, and they keep their `None`
 //! contract — a non-integer carries no constraint to check.
 
-use axle_hir_core::HirType;
+use axle_hir_core::ty::HirType;
 
 /// Inclusive `[min, max]` range of an integer type.
 ///
@@ -27,7 +27,7 @@ pub fn fits(value: i128, ty: &HirType) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir_core::TypeId;
+    use axle_hir_core::ids::TypeId;
 
     use super::*;
 

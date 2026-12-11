@@ -54,7 +54,8 @@ use axle_hir::{
     ControlFlowRef, HirBlock, HirExpr, HirExprKind, HirFunction, HirLocal, HirMatch, HirPattern,
     HirProgram, HirStmt, HirStmtKind, PlaceRef,
 };
-use axle_hir_core::{HirFunctionKind, LocalId, ParamId};
+use axle_hir_core::ids::{LocalId, ParamId};
+use axle_hir_core::verdict::HirFunctionKind;
 
 use axle_sema_facts::ownership::param::keep::Keep;
 use axle_sema_facts::ownership::param::store_away::outlives_the_binding;
@@ -442,9 +443,9 @@ mod tests {
         HirFunction, HirLValue, HirMatch, HirMatchArm, HirParameter, HirProgram, HirStmt,
         HirStmtKind, HirThrowStmt, HirTypeDef, HirVariableDecl,
     };
-    use axle_hir_core::{
-        FunctionId, HirFunctionKind, HirNodeId, HirType, ParamId, StringId, TypeId,
-    };
+    use axle_hir_core::ids::{FunctionId, HirNodeId, ParamId, StringId, TypeId};
+    use axle_hir_core::ty::HirType;
+    use axle_hir_core::verdict::HirFunctionKind;
 
     use super::*;
 

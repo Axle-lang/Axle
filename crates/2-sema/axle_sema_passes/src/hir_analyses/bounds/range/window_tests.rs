@@ -14,10 +14,10 @@ use axle_hir::{
     HirField, HirFieldExpr, HirFunction, HirIfStmt, HirLValue, HirLocal, HirLogicBinary,
     HirParameter, HirProgram, HirStmt, HirStmtKind, HirTypeDef, HirVariableDecl,
 };
-use axle_hir_core::{
-    ArithOp, BoundedWindow, CastKind, CmpOp, HirNodeId, HirType, LocalId, LogicOp, ParamId,
-    ScalarSignedness, Visibility,
-};
+use axle_hir_core::ids::{HirNodeId, LocalId, ParamId};
+use axle_hir_core::naming::Visibility;
+use axle_hir_core::ops::{ArithOp, CastKind, CmpOp, LogicOp};
+use axle_hir_core::ty::{BoundedWindow, HirType, ScalarSignedness};
 
 use super::prove_windows;
 

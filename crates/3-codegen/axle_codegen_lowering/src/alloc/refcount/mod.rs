@@ -5,7 +5,7 @@
 //! ([`SHARED_HEADER_SIZE`](axle_common::limits::SHARED_HEADER_SIZE)) that
 //! `axle_shared_alloc` places before the user pointer:
 //! `[ strong | weak | size ]`. Each node stamps a
-//! [`RefcountAtomicity`](axle_hir_core::RefcountAtomicity) from sema's
+//! [`RefcountAtomicity`](axle_hir_core::verdict::RefcountAtomicity) from sema's
 //! `hir_analyses::thread_locality`, which this family only transcribes:
 //!
 //! * `Atomic` — inline guarded `atomicrmw` with the runtime's orderings
@@ -37,7 +37,7 @@
 //! separately: the orderings against the runtime, the control flow against the
 //! diamond.
 
-pub(crate) use axle_hir_core::PointerNullability;
+pub(crate) use axle_hir_core::verdict::PointerNullability;
 
 mod count;
 mod dec;

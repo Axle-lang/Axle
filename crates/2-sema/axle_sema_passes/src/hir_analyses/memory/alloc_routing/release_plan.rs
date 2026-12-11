@@ -10,7 +10,7 @@
 
 use axle_common::limits::ARRAY_HEADER_SIZE;
 use axle_hir::{HirExpr, HirExprKind};
-use axle_hir_core::HirAllocStrategy;
+use axle_hir_core::verdict::HirAllocStrategy;
 
 use super::strategy::{const_count, decide_array_repeat, decide_new_array, ArrayHolder};
 

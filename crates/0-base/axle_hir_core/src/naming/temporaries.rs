@@ -6,7 +6,7 @@
 //! that recognises it cannot drift. A `$` in a produced name cannot appear in a
 //! source identifier.
 
-use crate::{LocalId, ParamId};
+use crate::ids::{LocalId, ParamId};
 
 use super::member_keys::is_internal;
 

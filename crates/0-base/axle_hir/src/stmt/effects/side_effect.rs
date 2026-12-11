@@ -18,7 +18,7 @@
 //! caller still descends into its expressions and nested blocks to reach what
 //! they do.
 
-use axle_hir_core::HirType;
+use axle_hir_core::ty::HirType;
 
 use crate::expr::HirExpr;
 use crate::stmt::HirStmtKind;

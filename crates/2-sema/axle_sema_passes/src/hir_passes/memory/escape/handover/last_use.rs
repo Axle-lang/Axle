@@ -43,7 +43,9 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_hir::{ArgHandover, HirBlock, HirExpr, HirExprKind, HirSpawn, HirStmt, HirStmtKind};
-use axle_hir_core::{HandedRelease, HirType, LocalId, ParamId};
+use axle_hir_core::ids::{LocalId, ParamId};
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::HandedRelease;
 
 use super::appearances::{last_use_at, sole_appearance_at};
 use super::binding::{Binding, BlockScope};

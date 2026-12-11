@@ -21,7 +21,7 @@
 //! the release is filed and registered in the declaring block.
 
 use axle_hir::HirExpr;
-use axle_hir_core::LocalId;
+use axle_hir_core::ids::LocalId;
 
 use super::release::{Backed, ReleasePlan};
 use super::scope::{ExitPaths, ScopeSerial};

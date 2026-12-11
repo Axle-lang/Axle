@@ -18,7 +18,8 @@
 use std::collections::HashMap;
 
 use axle_diagnostics::Span;
-use axle_hir_core::{FunctionId, HirType, TypeId};
+use axle_hir_core::ids::{FunctionId, TypeId};
+use axle_hir_core::ty::HirType;
 
 use super::LowerCtx;
 use crate::hir_builder::stdlib_class;

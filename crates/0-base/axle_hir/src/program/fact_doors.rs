@@ -9,7 +9,8 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_common::SimdCapabilities;
-use axle_hir_core::{BranchPredictability, ColdArm, FunctionId, HirNodeId, TypeId};
+use axle_hir_core::ids::{FunctionId, HirNodeId, TypeId};
+use axle_hir_core::verdict::{BranchPredictability, ColdArm};
 use axle_interval::Interval;
 
 use axle_sema_kernel::relational::Dbc;
@@ -23,7 +24,10 @@ impl HirProgram {
     /// Replace the sites behind every class's sharing verdict — the one write
     /// door of [`crate::OwnershipProofs::sharing_witnesses`]. The list is sorted here, so a report
     /// read from it is byte-stable whatever order the analysis found the sites.
-    pub fn set_sharing_witnesses(&mut self, mut witnesses: Vec<axle_hir_core::SharingWitness>) {
+    pub fn set_sharing_witnesses(
+        &mut self,
+        mut witnesses: Vec<axle_hir_core::verdict::SharingWitness>,
+    ) {
         witnesses.sort();
         witnesses.dedup();
         self.ownership_proofs.sharing_witnesses = witnesses;

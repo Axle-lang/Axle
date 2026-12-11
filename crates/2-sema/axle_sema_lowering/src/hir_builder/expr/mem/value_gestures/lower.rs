@@ -9,7 +9,8 @@
 use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
 use axle_hir::{pretty, HirCallTarget, HirExpr};
-use axle_hir_core::{HirType, TypeId};
+use axle_hir_core::ids::TypeId;
+use axle_hir_core::ty::HirType;
 
 use super::contract;
 use super::functions;

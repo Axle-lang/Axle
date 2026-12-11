@@ -12,7 +12,8 @@
 //! `axle_internal_lint`'s `diag-message-inline` enforces zero `{:?}` on
 //! types in user-facing strings.
 
-use axle_hir_core::{ArraySize, HirType, TypeId};
+use axle_hir_core::ids::TypeId;
+use axle_hir_core::ty::{ArraySize, HirType};
 
 use crate::HirTypeDef;
 
@@ -193,7 +194,7 @@ pub fn type_name(types: &[(TypeId, HirTypeDef)], id: TypeId) -> Option<&str> {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir_core::FnAbi;
+    use axle_hir_core::ty::FnAbi;
 
     use super::*;
 
@@ -288,7 +289,7 @@ mod tests {
 
     #[test]
     fn test_pretty_type_function_signature() {
-        let sig = axle_hir_core::FunctionSig {
+        let sig = axle_hir_core::ty::FunctionSig {
             params: vec![HirType::I32, HirType::Bool],
             return_type: Box::new(HirType::I64),
             is_async: false,
@@ -458,7 +459,7 @@ mod tests {
     #[test]
     fn test_pretty_type_function_parameter_and_return_are_not_interchangeable() {
         let sig = |param: HirType, ret: HirType| {
-            HirType::Function(axle_hir_core::FunctionSig {
+            HirType::Function(axle_hir_core::ty::FunctionSig {
                 params: vec![param],
                 return_type: Box::new(ret),
                 is_async: false,

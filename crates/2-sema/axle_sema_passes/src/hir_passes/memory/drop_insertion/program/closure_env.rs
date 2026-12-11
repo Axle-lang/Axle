@@ -23,7 +23,7 @@ use axle_hir::{
     visitor, EnvTier, HirBlock, HirClosure, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind,
     OwnedEnvField,
 };
-use axle_hir_core::HirType;
+use axle_hir_core::ty::HirType;
 
 /// The environment-teardown layout a caller's `DropClosureEnv` needs: the
 /// full env-struct field types (so codegen builds the struct type to GEP)

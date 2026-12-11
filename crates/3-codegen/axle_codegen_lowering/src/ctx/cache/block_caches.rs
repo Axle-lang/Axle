@@ -54,7 +54,7 @@ impl<'a, 'ctx> BlockCacheRegistry<'a, 'ctx> {
 #[cfg(test)]
 mod tests {
     use axle_common::IntBits;
-    use axle_hir_core::ArithOp;
+    use axle_hir_core::ops::ArithOp;
 
     use axle_codegen_llvm_kernel::calls::FnParams;
     use axle_codegen_llvm_kernel::ir::{

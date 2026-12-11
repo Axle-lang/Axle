@@ -28,7 +28,7 @@ mod collect;
 use std::collections::{HashMap, HashSet};
 
 use axle_diagnostics::Span;
-use axle_hir_core::LocalId;
+use axle_hir_core::ids::LocalId;
 
 use axle_hir::{HirFunction, HirLValue};
 
@@ -110,7 +110,9 @@ mod tests {
         HirAssignExpr, HirBlock, HirElse, HirExpr, HirExprKind, HirFunction, HirIfStmt, HirLValue,
         HirLocal, HirStmt, HirStmtKind, HirVariableDecl,
     };
-    use axle_hir_core::{FunctionId, HirFunctionKind, HirNodeId, HirType};
+    use axle_hir_core::ids::{FunctionId, HirNodeId};
+    use axle_hir_core::ty::HirType;
+    use axle_hir_core::verdict::HirFunctionKind;
 
     use super::*;
     use crate::error::ErrorCode;

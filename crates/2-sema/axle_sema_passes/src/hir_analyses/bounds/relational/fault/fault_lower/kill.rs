@@ -20,7 +20,7 @@ use std::collections::HashSet;
 
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{ExprWrite, HirCallExpr, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind};
-use axle_hir_core::FunctionId;
+use axle_hir_core::ids::FunctionId;
 
 use super::lower::{LenGuard, Lower};
 use crate::hir_analyses::relational::methods::MethodTable;
@@ -209,9 +209,12 @@ mod tests {
     use std::collections::HashMap;
 
     use axle_diagnostics::Span;
-    use axle_hir_core::{
-        AccessBytes, BoundsCheckPolicy, HirLenSource, HirNodeId, HirType, IncDecOp,
-        IndexSignedness, LocalId, ParamId, SpawnRuntime, Stamped, TypeId,
+    use axle_hir_core::ids::{HirNodeId, LocalId, ParamId, TypeId};
+    use axle_hir_core::ops::IncDecOp;
+    use axle_hir_core::stamp::Stamped;
+    use axle_hir_core::ty::HirType;
+    use axle_hir_core::verdict::{
+        AccessBytes, BoundsCheckPolicy, HirLenSource, IndexSignedness, SpawnRuntime,
     };
 
     use axle_hir::{

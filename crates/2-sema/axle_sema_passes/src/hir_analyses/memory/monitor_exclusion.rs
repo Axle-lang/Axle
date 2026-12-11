@@ -21,7 +21,7 @@
 //! Both halves of the predicate are proofs the compiler already holds, and
 //! neither is re-derived here:
 //!
-//! * the allocation must be [`axle_hir_core::AllocEscape::Confined`] — *"the value dies with
+//! * the allocation must be [`axle_hir_core::verdict::AllocEscape::Confined`] — *"the value dies with
 //!   the scope that allocated it; nothing outside can reach it"*, the verdict
 //!   stack promotion already rests on;
 //! * the binding must be [`SlotClass::Direct`] — read-only and never
@@ -33,7 +33,7 @@ use std::collections::HashSet;
 
 use axle_hir::visitor::{walk_hir_stmt, walk_hir_stmt_mut, HirVisit, HirVisitMut};
 use axle_hir::{HirBlock, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind, HirVariableDecl};
-use axle_hir_core::{MonitorExclusion, SlotClass};
+use axle_hir_core::verdict::{MonitorExclusion, SlotClass};
 
 /// Stamp `Vacuous` on every `synchronized` block whose exclusion nothing can
 /// observe, leaving every other site at [`MonitorExclusion::Observable`].
@@ -87,7 +87,7 @@ impl HirVisit for Collector<'_> {
 ///
 /// The heap and stack variants are accepted: promotion rewrites a `HeapAlloc`
 /// into a `StackAlloc` before the analyses run, and both carry the same
-/// [`axle_hir_core::AllocEscape`] the mandatory escape pass stamped.
+/// [`axle_hir_core::verdict::AllocEscape`] the mandatory escape pass stamped.
 ///
 /// An arena allocation is **not** accepted, though the arena also dies with the
 /// scope: `HirArenaAllocation` carries no `escape` field, so there is no verdict

@@ -11,7 +11,8 @@
 //! list, which is what lets the lowering ask before deciding what to build.
 
 use axle_hir::HirTypeDef;
-use axle_hir_core::{CastKind, HirType};
+use axle_hir_core::ops::CastKind;
+use axle_hir_core::ty::HirType;
 
 use crate::hir_builder::ctx::LowerCtx;
 
@@ -98,7 +99,7 @@ pub(super) fn classify_user_cast(
 /// the user-pair classifier, whose identity arm would otherwise accept two
 /// `User` ids under the tag and reinterpret the pair as the bare struct
 /// (`Entry | null as Entry`). The representation rule is
-/// [`axle_hir_core::nullable::is_tagged`], the same one codegen types the nullable
+/// [`axle_hir_core::ty::nullable::is_tagged`], the same one codegen types the nullable
 /// by; re-deciding it here would let the two disagree.
 ///
 /// The type-only [`CastKind::between`] cannot answer it: a `User(id)` is a
@@ -114,7 +115,7 @@ fn is_tagged_nullable(ctx: &LowerCtx, ty: &HirType) -> bool {
     let HirType::Nullable(inner) = ty else {
         return false;
     };
-    axle_hir_core::nullable::is_tagged(inner, &ctx.program.tagged_nullable_user_ids())
+    axle_hir_core::ty::nullable::is_tagged(inner, &ctx.program.tagged_nullable_user_ids())
 }
 
 /// `true` when `id` names an `enum` type def.
@@ -123,7 +124,7 @@ fn is_tagged_nullable(ctx: &LowerCtx, ty: &HirType) -> bool {
 /// `id == index` invariant), so this is an O(1) bounded lookup; a
 /// `.get` keeps it panic-safe — an out-of-range id degrades to
 /// `false`, exactly like a miss.
-pub(super) fn is_enum_type(ctx: &LowerCtx, id: axle_hir_core::TypeId) -> bool {
+pub(super) fn is_enum_type(ctx: &LowerCtx, id: axle_hir_core::ids::TypeId) -> bool {
     matches!(
         ctx.program.types.get(id.0 as usize).map(|(_, d)| d),
         Some(HirTypeDef::Enum { .. })

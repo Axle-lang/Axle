@@ -9,7 +9,7 @@
 use axle_hir::pretty::pretty_type;
 use axle_hir::visitor::{walk_hir_stmt, HirVisit};
 use axle_hir::{HirProgram, HirStmt, HirStmtKind};
-use axle_hir_core::HirType;
+use axle_hir_core::ty::HirType;
 
 use crate::assignability::{is_assignable_in_program, AssignContext};
 use crate::error::SemanticError;
@@ -99,7 +99,8 @@ impl<'a> HirVisit for ReturnTypeChecker<'a> {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{HirBlock, HirExpr, HirExprKind, HirStmt, HirTypeDef};
-    use axle_hir_core::{HirAllocStrategy, HirNodeId, StringId, TypeId};
+    use axle_hir_core::ids::{HirNodeId, StringId, TypeId};
+    use axle_hir_core::verdict::HirAllocStrategy;
 
     use super::*;
     use crate::error::ErrorCode;

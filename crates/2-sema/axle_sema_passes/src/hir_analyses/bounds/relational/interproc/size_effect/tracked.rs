@@ -3,7 +3,8 @@
 //! field, and the literal growth a store makes on it.
 
 use axle_hir::{ExprWrite, HirExpr, HirExprKind, HirLValue, HirProgram};
-use axle_hir_core::{ArithOp, CalleeWrites, CompoundOp, FieldSlot, IncDecOp};
+use axle_hir_core::ops::{ArithOp, CompoundOp, IncDecOp};
+use axle_hir_core::verdict::{CalleeWrites, FieldSlot};
 
 use super::SizeEffect;
 

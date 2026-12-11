@@ -2,7 +2,7 @@
 
 use axle_diagnostics::Span;
 use axle_hir::pretty;
-use axle_hir_core::HirType;
+use axle_hir_core::ty::HirType;
 
 use crate::error::diag::def_error;
 use crate::error::{ErrorCode, SemanticError};

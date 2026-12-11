@@ -15,7 +15,7 @@
 
 use axle_common::IntBits;
 use axle_hir::HirExpr;
-use axle_hir_core::{VectorOp, VectorShape};
+use axle_hir_core::vector::{VectorOp, VectorShape};
 
 use axle_codegen_llvm_kernel::calls::CallArgs;
 use axle_codegen_llvm_kernel::compare::Signedness;

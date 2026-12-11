@@ -6,7 +6,7 @@
 //! withholdings are written against, read by the walker, the field store and
 //! the audit alike.
 
-use axle_hir_core::{LocalId, ParamId};
+use axle_hir_core::ids::{LocalId, ParamId};
 
 use crate::hir_passes::memory::drop_insertion::fields::decline::Decline;
 use crate::hir_passes::memory::drop_insertion::ledger::scope::ScopeSerial;

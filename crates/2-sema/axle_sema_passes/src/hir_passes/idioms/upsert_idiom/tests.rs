@@ -13,9 +13,9 @@ use std::collections::HashMap;
 
 use axle_common::Mutability;
 use axle_hir::{visitor, HirCallExpr, HirFunction, HirLValue};
-use axle_hir_core::{
-    AccessBytes, ArithOp, CastKind, FunctionId, HirFunctionKind, HirNodeId, MapUpsertOps,
-};
+use axle_hir_core::ids::{FunctionId, HirNodeId};
+use axle_hir_core::ops::{ArithOp, CastKind};
+use axle_hir_core::verdict::{AccessBytes, HirFunctionKind, MapUpsertOps};
 
 use super::*;
 use crate::hir_passes::LocalMinter;
@@ -1019,7 +1019,7 @@ fn test_upsert_the_updated_value_is_bound_once() {
 #[test]
 fn test_upsert_every_emitted_node_has_a_distinct_id() {
     use axle_hir::visitor::{walk_hir_expr, HirVisit};
-    struct Ids(Vec<axle_hir_core::HirNodeId>);
+    struct Ids(Vec<axle_hir_core::ids::HirNodeId>);
     impl HirVisit for Ids {
         fn visit_expr(&mut self, e: &HirExpr) {
             self.0.push(e.id);

@@ -7,7 +7,7 @@
 use std::collections::HashSet;
 
 use axle_hir::{HirExpr, HirExprKind, HirForPattern, HirStmt, HirStmtKind};
-use axle_hir_core::LocalId;
+use axle_hir_core::ids::LocalId;
 
 use axle_sema_facts::loops::counted;
 use axle_sema_facts::place::addr_taken::AddressTaken;

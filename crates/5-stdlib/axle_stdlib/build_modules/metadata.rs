@@ -14,7 +14,9 @@ use axle_common::abi::stdlib_symbol;
 use axle_diagnostics::Span;
 use axle_hir::query::borrowed_return::returns_receiver_field;
 use axle_hir::{visitor, HirLValue, HirTypeDef, HirVisit};
-use axle_hir_core::{naming, ArraySize, HirFunctionKind};
+use axle_hir_core::naming;
+use axle_hir_core::ty::ArraySize;
+use axle_hir_core::verdict::HirFunctionKind;
 use axle_hir_exports::{
     AbstractInstanceExport, GenericBodyRefs, HirClassExport, HirFieldExport, HirTypeRef,
     InternalRole, StdlibMetadata,
@@ -442,7 +444,7 @@ fn export_fields(hir: &axle_hir::HirProgram, fields: &[axle_hir::HirField]) -> V
 /// destructor travels with them.
 fn declares_destructor(
     hir: &axle_hir::HirProgram,
-    methods: &[axle_hir_core::FunctionId],
+    methods: &[axle_hir_core::ids::FunctionId],
     type_params: &[String],
 ) -> bool {
     type_params.is_empty()
@@ -459,7 +461,7 @@ fn declares_destructor(
 /// (E0015).
 fn class_method_names(
     hir: &axle_hir::HirProgram,
-    methods: &[axle_hir_core::FunctionId],
+    methods: &[axle_hir_core::ids::FunctionId],
 ) -> Vec<String> {
     methods
         .iter()
@@ -490,7 +492,7 @@ struct CtorExport {
     /// Exception class names declared after the `!`.
     throws: Vec<String>,
     /// What the body does with each parameter, index-aligned with `params`.
-    kept_params: Vec<axle_hir_core::BodyKeep>,
+    kept_params: Vec<axle_hir_core::verdict::BodyKeep>,
     /// The convention each parameter is declared with, index-aligned with `params`.
     param_ownership: Vec<axle_common::OwnershipKind>,
 }
@@ -509,7 +511,7 @@ struct CtorExport {
 fn class_ctor(
     hir: &axle_hir::HirProgram,
     ownership: &OwnershipFacts,
-    methods: &[axle_hir_core::FunctionId],
+    methods: &[axle_hir_core::ids::FunctionId],
     throws_by_fn: &ModuleThrows,
 ) -> CtorExport {
     let Some(ctor) = methods
@@ -552,7 +554,7 @@ fn class_ctor(
 /// synthesis re-maps the carried body's `MethodId` slots against it.
 fn generic_method_slots(
     hir: &axle_hir::HirProgram,
-    methods: &[axle_hir_core::FunctionId],
+    methods: &[axle_hir_core::ids::FunctionId],
     type_params: &[String],
 ) -> Vec<String> {
     if type_params.is_empty() {
@@ -565,7 +567,7 @@ fn generic_method_slots(
 fn generic_abstract_instances(
     hir: &axle_hir::HirProgram,
     fields: &[axle_hir::HirField],
-    methods: &[axle_hir_core::FunctionId],
+    methods: &[axle_hir_core::ids::FunctionId],
     type_params: &[String],
 ) -> Vec<AbstractInstanceExport> {
     if type_params.is_empty() {
@@ -578,7 +580,7 @@ fn generic_abstract_instances(
 /// whose function is absent keeps an empty name, so positions never shift.
 pub(crate) fn method_slot_names(
     hir: &axle_hir::HirProgram,
-    methods: &[axle_hir_core::FunctionId],
+    methods: &[axle_hir_core::ids::FunctionId],
 ) -> Vec<String> {
     methods
         .iter()
@@ -768,7 +770,7 @@ impl axle_hir::HirVisitMut for GenericBodySpanSynth {
 /// "opaque" and downgrade to `Void` in the exported type ref.
 pub(crate) fn type_name_of(
     hir: &axle_hir::HirProgram,
-    id: axle_hir_core::TypeId,
+    id: axle_hir_core::ids::TypeId,
 ) -> Option<String> {
     hir.types.get(id.0 as usize).map(|(_, def)| match def {
         HirTypeDef::Class { name, .. }
@@ -789,7 +791,7 @@ pub(crate) fn type_name_of(
 /// cyclic `base` link.
 fn transitive_extends(
     hir: &axle_hir::HirProgram,
-    base: Option<axle_hir_core::TypeId>,
+    base: Option<axle_hir_core::ids::TypeId>,
 ) -> Vec<String> {
     const MAX_DEPTH: usize = 64;
     let mut out = Vec::new();
@@ -818,9 +820,9 @@ fn transitive_extends(
 /// cross-class references don't collapse to `Void`.
 pub(crate) fn hir_type_to_ref_with_hir(
     hir: &axle_hir::HirProgram,
-    ty: &axle_hir_core::HirType,
+    ty: &axle_hir_core::ty::HirType,
 ) -> HirTypeRef {
-    use axle_hir_core::HirType as T;
+    use axle_hir_core::ty::HirType as T;
     use axle_hir_exports::HirTypeRef as R;
 
     match ty {
@@ -901,8 +903,8 @@ pub(crate) fn hir_type_to_ref_with_hir(
 /// used by [`StdlibMetadata`]. `User(TypeId)` loses the numeric id (which is
 /// session-local) and falls back to an empty name — downstream consumers only
 /// care about primitive / pointer / array shapes.
-fn hir_type_to_ref(ty: &axle_hir_core::HirType) -> HirTypeRef {
-    use axle_hir_core::HirType as T;
+fn hir_type_to_ref(ty: &axle_hir_core::ty::HirType) -> HirTypeRef {
+    use axle_hir_core::ty::HirType as T;
     use axle_hir_exports::HirTypeRef as R;
 
     match ty {

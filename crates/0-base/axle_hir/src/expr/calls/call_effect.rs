@@ -14,9 +14,10 @@
 //! arguments (e.g. whether they could alias a caller local), so they
 //! genuinely belong on the node, not the callee.
 
-use axle_hir_core::{
+use axle_hir_core::tables::vector_math::VectorMath;
+use axle_hir_core::verdict::{
     AccessBytes, BufferElementCount, CallReturn, CallerBuffers, HirLenSource, IntExtremum,
-    ProvenRange, TailPosition, VectorMath,
+    ProvenRange, TailPosition,
 };
 
 use crate::expr::unwind_edge::{UnwindCleanups, UnwindReplay, WithheldLevel, NOTHING_TO_REPLAY};
@@ -166,7 +167,7 @@ pub struct CallSiteFacts {
 
 impl CallEffect {
     /// What was proved about argument `index`, or
-    /// [`axle_hir_core::ProvenRange::Unknown`] when nothing was — including every
+    /// [`axle_hir_core::verdict::ProvenRange::Unknown`] when nothing was — including every
     /// position of an empty `CallSiteFacts::arg_ranges`.
     ///
     /// Consumers read arguments through this rather than indexing directly, so
@@ -315,7 +316,7 @@ impl CallEffect {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir_core::ProvenRange;
+    use axle_hir_core::verdict::ProvenRange;
     use axle_interval::Interval;
 
     use super::*;

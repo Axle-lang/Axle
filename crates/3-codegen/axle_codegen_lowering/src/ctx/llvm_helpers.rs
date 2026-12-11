@@ -212,7 +212,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     pub(crate) fn typed_load(
         &mut self,
         addr: Addr<'ctx>,
-        hir_ty: &axle_hir_core::HirType,
+        hir_ty: &axle_hir_core::ty::HirType,
         label: &str,
     ) -> Result<Value<'ctx>, CodegenError> {
         self.load_with(addr, hir_ty, label, AliasTag::FromType)
@@ -232,7 +232,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     pub(crate) fn load_with(
         &mut self,
         addr: Addr<'ctx>,
-        hir_ty: &axle_hir_core::HirType,
+        hir_ty: &axle_hir_core::ty::HirType,
         label: &str,
         tag: AliasTag,
     ) -> Result<Value<'ctx>, CodegenError> {
@@ -275,7 +275,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         &mut self,
         addr: Addr<'ctx>,
         value: Value<'ctx>,
-        hir_ty: &axle_hir_core::HirType,
+        hir_ty: &axle_hir_core::ty::HirType,
     ) -> Result<Instruction<'ctx>, CodegenError> {
         self.store_with(addr, value, hir_ty, AliasTag::FromType)
     }
@@ -288,7 +288,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         &mut self,
         addr: Addr<'ctx>,
         value: Value<'ctx>,
-        hir_ty: &axle_hir_core::HirType,
+        hir_ty: &axle_hir_core::ty::HirType,
         tag: AliasTag,
     ) -> Result<Instruction<'ctx>, CodegenError> {
         match tag {
@@ -320,7 +320,8 @@ mod tests {
     use axle_common::IntBits;
     use axle_diagnostics::Span;
     use axle_hir::{HirExpr, HirExprKind, HirProgram};
-    use axle_hir_core::{HirNodeId, HirType};
+    use axle_hir_core::ids::HirNodeId;
+    use axle_hir_core::ty::HirType;
     use axle_hir_exports::StdlibMetadata;
 
     use axle_codegen_llvm_kernel::ir::Context;

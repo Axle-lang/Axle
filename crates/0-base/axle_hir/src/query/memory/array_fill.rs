@@ -12,7 +12,7 @@
 //! the always-typed predicates onto the HIR data shapes, which
 //! is the layering boundary `axle_hir` already owns.
 
-use axle_hir_core::HirType;
+use axle_hir_core::ty::HirType;
 
 use crate::{HirExpr, HirExprKind};
 

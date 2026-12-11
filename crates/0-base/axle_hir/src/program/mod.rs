@@ -55,7 +55,8 @@ pub use query::trait_queries::{class_implements, collect_trait_closure, trait_ch
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir_core::{FunctionId, GlobalId, HirType, TypeId};
+    use axle_hir_core::ids::{FunctionId, GlobalId, TypeId};
+    use axle_hir_core::ty::HirType;
 
     use super::*;
     use crate::stmt::HirBlock;

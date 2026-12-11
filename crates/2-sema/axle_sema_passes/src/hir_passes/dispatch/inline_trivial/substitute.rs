@@ -55,7 +55,9 @@ impl SpliceMap for CallArgs<'_> {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{HirArithBinary, HirExprKind, HirProgram};
-    use axle_hir_core::{ArithOp, HirNodeId, HirType, ParamId, ScalarSignedness};
+    use axle_hir_core::ids::{HirNodeId, ParamId};
+    use axle_hir_core::ops::ArithOp;
+    use axle_hir_core::ty::{HirType, ScalarSignedness};
 
     use super::*;
 

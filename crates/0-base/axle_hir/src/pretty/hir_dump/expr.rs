@@ -3,7 +3,7 @@
 use std::fmt::Write;
 
 use axle_hir_core::naming::{AWAIT_KEYWORD, IS_ALIVE_METHOD, TIMEOUT_METHOD};
-use axle_hir_core::SpawnResult;
+use axle_hir_core::verdict::SpawnResult;
 
 use crate::{HirArraySegment, HirExpr, HirExprKind, HirProgram};
 
@@ -349,10 +349,10 @@ pub(super) fn write_expr(out: &mut String, program: &HirProgram, e: &HirExpr) {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir_core::{
-        AccessBytes, ArithOp, BoundsCheckPolicy, HirLenSource, HirNodeId, HirType, IndexSignedness,
-        LambdaId, LocalId, ScalarSignedness,
-    };
+    use axle_hir_core::ids::{HirNodeId, LambdaId, LocalId};
+    use axle_hir_core::ops::ArithOp;
+    use axle_hir_core::ty::{HirType, ScalarSignedness};
+    use axle_hir_core::verdict::{AccessBytes, BoundsCheckPolicy, HirLenSource, IndexSignedness};
 
     use crate::{HirArithBinary, HirBlock, HirLValue};
 
@@ -408,7 +408,7 @@ mod tests {
     /// release the worker owes it; a handed value carries no fate marker.
     #[test]
     fn test_expr_to_str_spawn_renders_its_door_and_discarded_release() {
-        use axle_hir_core::{AsyncDropKind, SpawnRuntime};
+        use axle_hir_core::verdict::{AsyncDropKind, SpawnRuntime};
 
         use crate::HirSpawn;
         let call = || Box::new(expr(HirExprKind::IntLiteral(7)));
@@ -441,7 +441,7 @@ mod tests {
             receiver: Box::new(expr(HirExprKind::Local(LocalId::new(1)))),
             idx: Box::new(expr(HirExprKind::IntLiteral(2))),
             idx_signedness: IndexSignedness::Signed,
-            check: axle_hir_core::Stamped::conservative(BoundsCheckPolicy::Checked),
+            check: axle_hir_core::stamp::Stamped::conservative(BoundsCheckPolicy::Checked),
             len_source: HirLenSource::Unknown,
             bytes: AccessBytes::default(),
         };

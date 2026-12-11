@@ -37,7 +37,9 @@ use axle_hir::{
     HirBlock, HirExpr, HirExprKind, HirForLoopStmt, HirForOfStmt, HirLoop, HirStmtKind,
     HirWhileStmt,
 };
-use axle_hir_core::{CastKind, HirType, LocalId};
+use axle_hir_core::ids::LocalId;
+use axle_hir_core::ops::CastKind;
+use axle_hir_core::ty::HirType;
 use axle_interval::Interval;
 
 use axle_sema_facts::int::const_eval::const_int;
@@ -420,7 +422,7 @@ fn literal_fits(e: &HirExpr, kind: IntKind) -> bool {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::HirCastExpr;
-    use axle_hir_core::HirNodeId;
+    use axle_hir_core::ids::HirNodeId;
 
     use super::*;
 

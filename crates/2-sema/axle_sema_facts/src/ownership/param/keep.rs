@@ -30,8 +30,10 @@
 
 use axle_common::OwnershipKind;
 use axle_hir::{HirParameter, HirProgram};
-use axle_hir_core::builtins::builtin_retains_arg;
-use axle_hir_core::{BodyKeep, BuiltinId, HirType, TypeId};
+use axle_hir_core::ids::{BuiltinId, TypeId};
+use axle_hir_core::tables::builtins::builtin_retains_arg;
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::BodyKeep;
 
 /// The type-definition questions [`Keep::of_stored_type`] cannot answer from
 /// the `HirType` alone.
@@ -209,7 +211,8 @@ fn is_string(ty: &HirType) -> bool {
 #[cfg(test)]
 mod tests {
     use axle_hir::HirProgram;
-    use axle_hir_core::{ArraySize, TypeId};
+    use axle_hir_core::ids::TypeId;
+    use axle_hir_core::ty::ArraySize;
 
     use crate::test_support::analyze_code;
 

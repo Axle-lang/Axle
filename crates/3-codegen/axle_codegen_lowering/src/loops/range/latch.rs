@@ -11,7 +11,8 @@
 
 use axle_common::VectorizeHint;
 use axle_hir::{HirRangeBinary, InclusiveStep};
-use axle_hir_core::{RangeSignedness, ScalarSignedness};
+use axle_hir_core::ty::ScalarSignedness;
+use axle_hir_core::verdict::RangeSignedness;
 
 use axle_codegen_llvm_kernel::compare::{IntCmp, OrderRel, Signedness};
 use axle_codegen_llvm_kernel::downcast;
@@ -278,10 +279,9 @@ mod tests {
         HirBlock, HirExpr, HirExprKind, HirForOfStmt, HirForPattern, HirFunction, HirParameter,
         HirProgram, HirRangeBinary, HirStmt, HirStmtKind, InclusiveStep,
     };
-    use axle_hir_core::{
-        HirNodeId, HirType, LocalId, LoopUnrollDirective, ParamId, RangeSignedness,
-        ScalarSignedness,
-    };
+    use axle_hir_core::ids::{HirNodeId, LocalId, ParamId};
+    use axle_hir_core::ty::{HirType, ScalarSignedness};
+    use axle_hir_core::verdict::{LoopUnrollDirective, RangeSignedness};
 
     use axle_codegen_llvm_kernel::compare::Signedness;
     use axle_codegen_llvm_kernel::ir::Context;

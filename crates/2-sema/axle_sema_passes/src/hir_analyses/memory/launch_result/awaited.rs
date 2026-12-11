@@ -17,7 +17,8 @@ use axle_hir::visitor::{
 use axle_hir::{
     CaptureSource, HirBlock, HirExpr, HirExprKind, HirFunction, HirLValue, HirStmt, HirStmtKind,
 };
-use axle_hir_core::{HirType, LocalId};
+use axle_hir_core::ids::LocalId;
+use axle_hir_core::ty::HirType;
 
 use axle_sema_facts::place::addr_taken;
 

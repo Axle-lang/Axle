@@ -50,7 +50,8 @@ use axle_hir::{
     DeclaredNativeResult, HirCallExpr, HirCallTarget, HirExpr, HirFunction, HirProgram, HirStmt,
     HirStmtKind, PlaceRef,
 };
-use axle_hir_core::{FunctionId, HirType};
+use axle_hir_core::ids::FunctionId;
+use axle_hir_core::ty::HirType;
 
 use super::storage_names::{may_name_storage, StorageName, StorageNames};
 use crate::call::trait_rows::TraitRows;

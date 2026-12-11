@@ -33,7 +33,8 @@ use axle_hir::visitor::{walk_hir_expr_mut, walk_hir_stmt_mut, HirVisitMut};
 use axle_hir::{
     HirBlock, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind, NodeBuilder, NodeIdAllocator,
 };
-use axle_hir_core::{naming, HirType};
+use axle_hir_core::naming;
+use axle_hir_core::ty::HirType;
 
 use crate::hir_passes::LocalMinter;
 
@@ -339,7 +340,8 @@ mod tests {
         CallEffect, HirAssignExpr, HirCallExpr, HirCallTarget, HirConditional, HirFunction,
         HirIfStmt, HirLValue, HirLogicBinary, HirLoopMeta, HirVariableDecl, HirWhileStmt,
     };
-    use axle_hir_core::{FunctionId, HirNodeId, LocalId, LogicOp};
+    use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId};
+    use axle_hir_core::ops::LogicOp;
 
     use super::*;
 

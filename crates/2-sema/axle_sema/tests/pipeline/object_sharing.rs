@@ -6,7 +6,7 @@
 //! drawn.
 
 use axle_hir::HirProgram;
-use axle_hir_core::{ClassSharing, SharingWitnessKind};
+use axle_hir_core::verdict::{ClassSharing, SharingWitnessKind};
 
 use super::{analyze_code, analyze_code_recovering};
 

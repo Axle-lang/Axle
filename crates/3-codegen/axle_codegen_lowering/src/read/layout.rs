@@ -2,7 +2,8 @@
 //! the tag comparisons are built from.
 
 use axle_hir::{HirEnumVariant, HirTypeDef};
-use axle_hir_core::{HirType, TypeId};
+use axle_hir_core::ids::TypeId;
+use axle_hir_core::ty::HirType;
 
 use crate::ProgramCodegen;
 

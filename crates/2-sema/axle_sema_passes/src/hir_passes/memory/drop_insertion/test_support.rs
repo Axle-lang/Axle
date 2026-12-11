@@ -15,7 +15,9 @@ use axle_diagnostics::Span;
 use axle_hir::{
     HirExpr, HirExprKind, HirFunction, HirProgram, HirTypeDef, NodeIdAllocator, UnwindCleanups,
 };
-use axle_hir_core::{naming, FunctionId, HirNodeId, HirType, LocalId, TypeId};
+use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, TypeId};
+use axle_hir_core::naming;
+use axle_hir_core::ty::HirType;
 
 use axle_sema_facts::ownership::retention::OwnershipFacts;
 use axle_sema_facts::ownership::strings::OwnedStringProducers;

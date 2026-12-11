@@ -17,7 +17,8 @@
 //! retyped in place — every node's type and every operator's unified type — or
 //! untouched.
 
-use axle_hir_core::{HirType, UnaryOp};
+use axle_hir_core::ops::UnaryOp;
+use axle_hir_core::ty::HirType;
 
 use crate::{HirExpr, HirExprKind};
 
@@ -81,7 +82,8 @@ impl HirExpr {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir_core::{ArithOp, HirNodeId, ParamId};
+    use axle_hir_core::ids::{HirNodeId, ParamId};
+    use axle_hir_core::ops::ArithOp;
 
     use crate::{HirArithBinary, HirUnaryExpr};
 

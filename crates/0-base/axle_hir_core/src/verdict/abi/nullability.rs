@@ -6,6 +6,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::ty::HirType;
+
 /// What a refcount site knows about the nullity of the pointer it operates on.
 ///
 /// Stamped on the `RefcountInc` / `RefcountDec` node by sema and transcribed by
@@ -52,7 +54,7 @@ impl PointerNullability {
     /// zeroed `new Shared<T>[n]` slot hands out as a null: that one needs
     /// the proof. A wrong `nonnull` lets LLVM fold the refcount null guards the
     /// value's own operations keep, so the default runs towards withholding it.
-    pub fn admits_nonnull_attr(self, ty: &crate::HirType) -> bool {
+    pub fn admits_nonnull_attr(self, ty: &HirType) -> bool {
         ty.is_nonnull_pointer()
             && (self == PointerNullability::NonNull || !ty.is_strong_refcounted())
     }
@@ -64,7 +66,7 @@ impl PointerNullability {
     /// A caller holding the operand expression asks the expression instead
     /// (its `operand_nullability`): this one cannot see the field read that
     /// makes a non-nullable type hold a null.
-    pub fn of_direct_type(ty: &crate::HirType) -> Self {
+    pub fn of_direct_type(ty: &HirType) -> Self {
         Self::when_proven(ty.is_nonnull_pointer())
     }
 

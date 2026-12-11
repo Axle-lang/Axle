@@ -9,7 +9,7 @@
 //! module owns only the blocks that decision routes between.
 
 use axle_hir::{HirExpr, HirMatch};
-use axle_hir_core::HirType;
+use axle_hir_core::ty::HirType;
 
 use axle_codegen_llvm_kernel::ir::{Addr, Block, Value};
 
@@ -210,7 +210,8 @@ mod tests {
         HirBlock, HirExpr, HirExprKind, HirFunction, HirMatch, HirMatchArm, HirPattern, HirProgram,
         HirStmt, HirStmtKind,
     };
-    use axle_hir_core::{HirNodeId, HirType};
+    use axle_hir_core::ids::HirNodeId;
+    use axle_hir_core::ty::HirType;
 
     use axle_codegen_llvm_kernel::ir::Context;
 

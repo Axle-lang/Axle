@@ -9,7 +9,7 @@
 use axle_common::abi::symbol;
 use axle_common::limits::ARRAY_HEADER_SIZE;
 use axle_common::IntBits;
-use axle_hir_core::HirType;
+use axle_hir_core::ty::HirType;
 
 use axle_codegen_llvm_kernel::annotate::ProvenAlignment;
 use axle_codegen_llvm_kernel::bounds::{InBounds, IndexProof};

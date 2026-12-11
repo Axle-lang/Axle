@@ -4,7 +4,8 @@
 //! `Direct` slot returns its SSA value with no IR, ahead of the per-block load
 //! cache, which only caches alloca-backed loads.
 
-use axle_hir_core::{LoadAbiAttrs, LocalId, ParamId};
+use axle_hir_core::ids::{LocalId, ParamId};
+use axle_hir_core::verdict::LoadAbiAttrs;
 
 use axle_codegen_llvm_kernel::downcast;
 use axle_codegen_llvm_kernel::ir::Value;

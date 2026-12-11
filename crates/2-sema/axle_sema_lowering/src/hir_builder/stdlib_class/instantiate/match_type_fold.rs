@@ -19,7 +19,7 @@
 use axle_diagnostics::Span;
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
 use axle_hir::{HirExpr, HirExprKind, HirMatchTypePattern};
-use axle_hir_core::HirType;
+use axle_hir_core::ty::HirType;
 
 use super::contains_type_param;
 use crate::error::SemanticError;

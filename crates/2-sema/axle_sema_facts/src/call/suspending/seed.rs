@@ -9,7 +9,7 @@
 //! an `async { }` block, a body with a frame of its own.
 
 use axle_hir::{HirBlock, HirFunction, Probe};
-use axle_hir_core::{SuspensionKind, Wait};
+use axle_hir_core::verdict::{SuspensionKind, Wait};
 
 /// Whether `f`'s own frame parks without calling anything that does: it says
 /// so, or its body awaits.
@@ -46,7 +46,8 @@ mod tests {
         HirAwait, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirSpawn, HirStmt, HirStmtKind,
         UnwindEdge,
     };
-    use axle_hir_core::{FunctionId, HirNodeId, HirType, LocalId};
+    use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId};
+    use axle_hir_core::ty::HirType;
 
     use super::*;
 

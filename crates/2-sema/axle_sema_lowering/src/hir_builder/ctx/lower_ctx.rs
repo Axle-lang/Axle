@@ -18,7 +18,9 @@ use axle_hir::{
     HirCallTarget, HirExpr, HirExprKind, HirFunction, HirLocal, HirProgram, NodeBuilder,
     NodeIdAllocator,
 };
-use axle_hir_core::{CallReturn, HirNodeId, HirType, LocalId, StringId, TypeId};
+use axle_hir_core::ids::{HirNodeId, LocalId, StringId, TypeId};
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::CallReturn;
 use axle_hir_exports::StdlibMetadata;
 
 use super::crate_ctx::CrateCtx;
@@ -218,7 +220,7 @@ impl LowerCtx {
     /// where the declaring module and the compiling one are the same source.
     /// A no-op when the compilation carries no module identity, which is what
     /// leaves a user program's types on their bare names.
-    pub(crate) fn stamp_type_declared_here(&mut self, id: axle_hir_core::TypeId) {
+    pub(crate) fn stamp_type_declared_here(&mut self, id: axle_hir_core::ids::TypeId) {
         if let Some(m) = self.opts.module_path.clone() {
             self.program.set_type_module(id, m);
         }

@@ -251,7 +251,9 @@ mod tests {
         HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirProgram,
         HirStmt, HirStmtKind,
     };
-    use axle_hir_core::{builtins, BuiltinId, HirNodeId, HirType};
+    use axle_hir_core::ids::{BuiltinId, HirNodeId};
+    use axle_hir_core::tables::builtins;
+    use axle_hir_core::ty::HirType;
     use axle_hir_exports::StdlibMetadata;
 
     use axle_codegen_llvm_kernel::ir::Context;

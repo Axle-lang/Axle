@@ -10,7 +10,8 @@ use axle_ast::{Expression as AstExpression, ExpressionKind};
 use axle_common::limits::{STACK_ARRAY_BYTES_THRESHOLD, STACK_ARRAY_MAX_COUNT};
 use axle_diagnostics::Span;
 use axle_hir::{refresh_subtree_ids, HirExpr, HirExprKind, NodeBuilder};
-use axle_hir_core::{ArraySize, HirAllocStrategy, HirType};
+use axle_hir_core::ty::{ArraySize, HirType};
+use axle_hir_core::verdict::HirAllocStrategy;
 
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;

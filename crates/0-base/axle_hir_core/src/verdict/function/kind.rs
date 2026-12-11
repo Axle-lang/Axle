@@ -3,7 +3,7 @@
 //! Exit invariant: the class and receiver of a method live on the kind, so no
 //! reader recovers them from a function's name or parameter list.
 
-use crate::{ParamId, TypeId};
+use crate::ids::{ParamId, TypeId};
 
 /// What a `HirFunction` represents at the call and declaration site.
 ///

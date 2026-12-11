@@ -233,7 +233,7 @@ A nullable is pointer-shaped only when its payload is:
 - **Reference payload** (a class, an exception, a trait object, `string`, an array, a heap wrapper): `null` takes a sentinel, so `Nullable<T>` is `T`.
 - **Inline payload** (a scalar, a struct, an enum, a tuple, a static array, a function value): `Nullable<T>` is the tagged `{ i1 present, T }` pair, and any cast of that pair is an invalid cast (E0001).
 
-The rule is `axle_hir_core::nullable::is_tagged`, the same one codegen types the nullable by. `expr::coerce::type_ops::cast` asks it with the program's type table before the user-pair classifier, so `Nullable<Entry> as ptr<Entry>` and `Nullable<Entry> as Entry` are both refused before codegen.
+The rule is `axle_hir_core::ty::nullable::is_tagged`, the same one codegen types the nullable by. `expr::coerce::type_ops::cast` asks it with the program's type table before the user-pair classifier, so `Nullable<Entry> as ptr<Entry>` and `Nullable<Entry> as Entry` are both refused before codegen.
 
 ### Class hierarchy
 - `Subclass → Superclass`: allowed (upcast)

@@ -21,7 +21,7 @@ There is **no `Math` class**. The module is the archetype of the [surface conven
 
 ### The method surface
 
-Each operation with a natural receiver resolves through the primitive-method tables (`axle_hir_core::primitive_methods::NUMERIC_METHODS`) onto a top-level `__`-prefixed free function declared in this module. The receiver's type decides the width, so one idea carries one name: `n.abs()` answers for `i32` and `i64` alike, and `x.abs()` for `f64`.
+Each operation with a natural receiver resolves through the primitive-method tables (`axle_hir_core::tables::primitive_methods::NUMERIC_METHODS`) onto a top-level `__`-prefixed free function declared in this module. The receiver's type decides the width, so one idea carries one name: `n.abs()` answers for `i32` and `i64` alike, and `x.abs()` for `f64`.
 
 | Receiver | Methods | Result |
 |---|---|---|

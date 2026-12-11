@@ -35,7 +35,8 @@
 
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
 use axle_hir::{pretty, HirExpr, HirExprKind, HirProgram};
-use axle_hir_core::{ArraySize, CmpOp, HirType};
+use axle_hir_core::ops::CmpOp;
+use axle_hir_core::ty::{ArraySize, HirType};
 
 use crate::error::SemanticError;
 use crate::hir_checks::harness;

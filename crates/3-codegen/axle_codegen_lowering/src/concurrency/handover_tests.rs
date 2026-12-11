@@ -11,9 +11,9 @@ use axle_hir::{
     ArgHandover, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirParameter, HirProgram,
     HirSpawn, HirStmt, HirStmtKind, HirTypeDef,
 };
-use axle_hir_core::{
-    AsyncDropKind, CountSource, HandedRelease, HirNodeId, HirType, ParamId, SpawnRuntime, TypeId,
-};
+use axle_hir_core::ids::{HirNodeId, ParamId, TypeId};
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::{AsyncDropKind, CountSource, HandedRelease, SpawnRuntime};
 
 use axle_codegen_llvm_kernel::ir::Context;
 
@@ -524,7 +524,7 @@ fn test_launches_of_one_argument_shape_share_one_reclaim() {
 /// has a registered destructor: the shape a `Shape` release dispatches over.
 fn program_with_trait_over_cell() -> (HirProgram, TypeId) {
     use axle_hir::{HirBlock, HirFunction};
-    use axle_hir_core::HirFunctionKind;
+    use axle_hir_core::verdict::HirFunctionKind;
 
     let mut hir = HirProgram::new();
     hir.push_type(class_def("Dummy"));

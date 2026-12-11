@@ -9,11 +9,15 @@
 use std::collections::HashSet;
 
 use axle_diagnostics::Span;
-use axle_hir_core::{
-    AsyncDropKind, AsyncFrameArrayDrop, AsyncFrameDrop, AtomicLowering, CallConvention, CrateId,
-    FailureRecord, FpMode, FunctionId, Heat, HirFunctionKind, HirType, InlineHint, InlineRequest,
-    IntrinsicLowering, LocalId, PointerNullability, Reach, ResultAlias, Retention, SelfAbiKind,
-    SlotWindow, TypeId, UnwindOwner, UpsertRole, Visibility, Wait,
+use axle_hir_core::ids::{CrateId, FunctionId, LocalId, TypeId};
+use axle_hir_core::naming::Visibility;
+use axle_hir_core::tables::atomics::AtomicLowering;
+use axle_hir_core::tables::intrinsics::IntrinsicLowering;
+use axle_hir_core::ty::{HirType, SlotWindow};
+use axle_hir_core::verdict::{
+    AsyncDropKind, AsyncFrameArrayDrop, AsyncFrameDrop, CallConvention, FailureRecord, FpMode,
+    Heat, HirFunctionKind, InlineHint, InlineRequest, PointerNullability, Reach, ResultAlias,
+    Retention, SelfAbiKind, UnwindOwner, UpsertRole, Wait,
 };
 
 use crate::expr::ClosureEnvLayout;
@@ -50,11 +54,11 @@ pub struct HirFunction {
     /// The class context is read from here, never recovered by re-parsing the name.
     pub kind: HirFunctionKind,
     pub params: Vec<HirParameter>,
-    /// How the `self` receiver crosses the ABI — see [`axle_hir_core::SelfAbiKind`].
+    /// How the `self` receiver crosses the ABI — see [`axle_hir_core::verdict::SelfAbiKind`].
     ///
     /// A declared contract, not a derived fact: the pass that gives a function a
     /// receiver states the shape at that moment, so it is the bare enum rather
-    /// than a [`axle_hir_core::Stamped`]. Defaults to [`axle_hir_core::SelfAbiKind::None`], the
+    /// than a [`axle_hir_core::stamp::Stamped`]. Defaults to [`axle_hir_core::verdict::SelfAbiKind::None`], the
     /// shape of a free function. `#[serde(default)]` only keeps the derive total;
     /// the blob is positional bincode and a stale one is rejected by the
     /// `CURRENT_SCHEMA_VERSION` gate.
@@ -123,7 +127,7 @@ pub struct HirFunction {
     /// ownership kernel from [`Self::receiver_retention`] and the field plan,
     /// and folded with each site's tier into the release its unwind edge
     /// carries (`hir_analyses::abandoned_release`, read by the allocation
-    /// lowering as [`axle_hir_core::AbandonedBlockRelease`]).
+    /// lowering as [`axle_hir_core::verdict::AbandonedBlockRelease`]).
     ///
     /// Stamped by `drop_insertion`'s prologue on every constructor, through
     /// [`Self::set_unwind_owner`]. `None` on any other function, and before the
@@ -189,7 +193,7 @@ pub struct HirFunction {
     /// The one carrier of the raise verdict: [`HirFunction::may_throw`] and
     /// [`crate::HirProgram::may_throw_for`] project it.
     #[serde(skip)]
-    pub escapes: axle_hir_core::ErrorMask,
+    pub escapes: axle_hir_core::verdict::ErrorMask,
     /// `true` when this `String`-returning function hands its caller a
     /// freshly allocated buffer on every return and tail path (a concat, a
     /// native `String` shim, another owning function, a literal, or a
@@ -213,10 +217,10 @@ pub struct HirFunction {
     /// which miscompiles on an aliased return, so it rides the proven verdict
     /// alone. Defaults to `false`: no `noalias` is asserted.
     ///
-    /// A [`axle_hir_core::Stamped`] because a wrong `true` is a miscompile with no
+    /// A [`axle_hir_core::stamp::Stamped`] because a wrong `true` is a miscompile with no
     /// diagnostic; readers take the value alone.
     #[serde(default)]
-    pub returns_fresh_alloc: axle_hir_core::Stamped<bool>,
+    pub returns_fresh_alloc: axle_hir_core::stamp::Stamped<bool>,
     /// `true` when the body contains a reachable `HirExprKind::ArenaAlloc`, so
     /// codegen emits `axle_arena_reset_to_mark` at every return, throw and
     /// unwind instead of re-walking the body per exit. Computed by
@@ -410,32 +414,32 @@ pub struct HirFunction {
     #[serde(default)]
     pub wait: Wait,
     /// What a call to this function may write in memory its caller can see,
-    /// transitively — see [`axle_hir_core::CalleeWrites`]. Written through
+    /// transitively — see [`axle_hir_core::verdict::CalleeWrites`]. Written through
     /// [`Self::set_writes_when_called`] by `hir_analyses::callee_writes` alone.
     ///
     /// Not serialised: a summary is proved against one compilation's bodies,
     /// the contract [`Self::escapes`] follows. The `Anything` default is what
     /// every reader falls back to.
     #[serde(skip)]
-    pub writes_when_called: axle_hir_core::CalleeWrites,
+    pub writes_when_called: axle_hir_core::verdict::CalleeWrites,
     /// Whether this function is the shared release of a trait's objects — see
-    /// [`axle_hir_core::TraitReleaseBody`]. Written through
+    /// [`axle_hir_core::verdict::TraitReleaseBody`]. Written through
     /// [`Self::set_trait_release_body`] by `hir_passes::dispatch::shared_trait_destroy`
     /// alone, on the function it synthesises.
     ///
     /// Not serialised: the transform does not run when the stdlib is compiled,
     /// so no carried body is a dispatcher.
     #[serde(skip)]
-    pub trait_release_body: axle_hir_core::TraitReleaseBody,
+    pub trait_release_body: axle_hir_core::verdict::TraitReleaseBody,
     /// Whether the declaration may claim `nonnull` and `noundef` on the returned
-    /// pointer — see [`axle_hir_core::ReturnPointerClaim`]. Written through
+    /// pointer — see [`axle_hir_core::verdict::ReturnPointerClaim`]. Written through
     /// [`Self::set_return_pointer_claim`] by `hir_analyses::return_pointer_claim`
     /// alone, once the exception set and the effective return type have settled.
     ///
     /// Not serialised: it is concluded from facts that are themselves
     /// per-compilation.
     #[serde(skip)]
-    pub return_pointer_claim: axle_hir_core::ReturnPointerClaim,
+    pub return_pointer_claim: axle_hir_core::verdict::ReturnPointerClaim,
     /// The window every value this function returns lies in, when it declares a
     /// bounded integer result and nothing lets a value out unchecked: each
     /// `return` and the tail of the body store through the window check. Codegen

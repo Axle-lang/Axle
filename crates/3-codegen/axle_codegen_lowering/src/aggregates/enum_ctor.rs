@@ -16,7 +16,7 @@
 //! payload: only the tag is written.
 
 use axle_hir::HirExpr;
-use axle_hir_core::TypeId;
+use axle_hir_core::ids::TypeId;
 
 use axle_codegen_llvm_kernel::ir::Value;
 use axle_codegen_llvm_kernel::types::Repr;
@@ -106,7 +106,8 @@ mod tests {
         HirBlock, HirEnumVariant, HirExpr, HirExprKind, HirFunction, HirMatch, HirMatchArm,
         HirPattern, HirProgram, HirStmt, HirStmtKind, HirTypeDef,
     };
-    use axle_hir_core::{HirNodeId, HirType, LocalId};
+    use axle_hir_core::ids::{HirNodeId, LocalId};
+    use axle_hir_core::ty::HirType;
 
     use axle_codegen_llvm_kernel::ir::Context;
 
@@ -122,7 +123,7 @@ mod tests {
     }
 
     /// `enum E { Empty, Pair(i32) }`, a payload-bearing enum.
-    fn enum_e(hir: &mut HirProgram) -> axle_hir_core::TypeId {
+    fn enum_e(hir: &mut HirProgram) -> axle_hir_core::ids::TypeId {
         hir.add_type(HirTypeDef::Enum {
             name: "E".into(),
             backing: HirType::I32,
@@ -366,7 +367,7 @@ mod tests {
 
     /// `enum E { A, B(i32) }` with discriminants 7 and 99: the payload variant sits
     /// at position 1, so a tag written from the position would hold `1`.
-    fn enum_a_b(hir: &mut HirProgram) -> axle_hir_core::TypeId {
+    fn enum_a_b(hir: &mut HirProgram) -> axle_hir_core::ids::TypeId {
         hir.add_type(HirTypeDef::Enum {
             name: "E".into(),
             backing: HirType::I32,
@@ -391,7 +392,7 @@ mod tests {
     }
 
     /// Returns `ctor` from `fn mk() : E`, so its stores stay live in the module.
-    fn push_mk(hir: &mut HirProgram, e_id: axle_hir_core::TypeId, ctor: HirExpr) {
+    fn push_mk(hir: &mut HirProgram, e_id: axle_hir_core::ids::TypeId, ctor: HirExpr) {
         hir.push_function(HirFunction {
             name: "mk".into(),
             return_type: HirType::User(e_id),

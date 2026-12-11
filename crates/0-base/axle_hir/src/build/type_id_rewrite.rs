@@ -1,7 +1,9 @@
 //! [`HirTypeIdRewrite`] — the shared exhaustive walker that rewrites every
 //! type id, function id and interned string a body embeds.
 
-use axle_hir_core::{ArrayElementCleanup, FunctionId, HirType, StringId, TypeId};
+use axle_hir_core::ids::{FunctionId, StringId, TypeId};
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::ArrayElementCleanup;
 
 use crate::expr::HirLValue;
 use crate::stmt::{HirCatchClause, HirStmtKind};

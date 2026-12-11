@@ -15,11 +15,11 @@ use axle_hir::{
     HirForPattern, HirFunction, HirIncDecExpr, HirLValue, HirLoopMeta, HirProgram, HirStmt,
     HirStmtKind, HirTypeDef, HirVariableDecl, HirWhileStmt, TraitBoxRow,
 };
+use axle_hir_core::ids::{BuiltinId, FunctionId, HirNodeId, LocalId, ParamId, TypeId};
 use axle_hir_core::naming::{ctor_of, dtor_of};
-use axle_hir_core::{
-    ArithOp, BuiltinId, CmpOp, FunctionId, HirAllocStrategy, HirNodeId, HirType, IncDecOp, LocalId,
-    ParamId, ScalarSignedness, TerminationInfo, TypeId,
-};
+use axle_hir_core::ops::{ArithOp, CmpOp, IncDecOp};
+use axle_hir_core::ty::{HirType, ScalarSignedness};
+use axle_hir_core::verdict::{HirAllocStrategy, TerminationInfo};
 
 use super::compute::{will_return_fixpoint, LocalTermination};
 use super::*;

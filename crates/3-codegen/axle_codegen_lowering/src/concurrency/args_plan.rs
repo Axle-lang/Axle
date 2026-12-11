@@ -10,7 +10,8 @@
 //! the plan, or a typed codegen error from the type mapper.
 
 use axle_hir::{ArgHandover, HirExpr, HirSpawn};
-use axle_hir_core::{HirType, LocalId};
+use axle_hir_core::ids::LocalId;
+use axle_hir_core::ty::HirType;
 
 use axle_codegen_llvm_kernel::ir::Value;
 use axle_codegen_llvm_kernel::types::Repr;

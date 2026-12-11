@@ -9,7 +9,7 @@
 //! simplest case.
 
 use axle_hir::{HirFunction, HirProgram};
-use axle_hir_core::Reach;
+use axle_hir_core::verdict::Reach;
 use axle_lexer::tokenize;
 use axle_parser::parse;
 

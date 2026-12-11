@@ -12,7 +12,7 @@
 //! `axle_sema_facts::call::suspending` derives from these two, and the E0767
 //! raised on it.
 
-use axle_hir_core::SuspensionKind;
+use axle_hir_core::verdict::SuspensionKind;
 
 use crate::expr::{HirExpr, HirExprKind};
 use crate::stmt::{HirStmt, HirStmtKind};
@@ -153,7 +153,8 @@ impl HirStmt {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir_core::{HirNodeId, LocalId, MonitorExclusion};
+    use axle_hir_core::ids::{HirNodeId, LocalId};
+    use axle_hir_core::verdict::MonitorExclusion;
 
     use super::*;
     use crate::expr::{HirAwait, HirAwaitTimeout, HirSpawn, UnwindEdge};

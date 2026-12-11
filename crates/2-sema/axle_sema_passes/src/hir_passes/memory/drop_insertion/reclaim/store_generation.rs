@@ -37,7 +37,8 @@
 
 use axle_diagnostics::Span;
 use axle_hir::{HirAssignExpr, HirExpr, HirExprKind, HirLValue, HirStmt, NodeBuilder};
-use axle_hir_core::{HirNodeId, LeakReason, LocalId};
+use axle_hir_core::ids::{HirNodeId, LocalId};
+use axle_hir_core::verdict::LeakReason;
 
 use axle_sema_facts::ownership::reclaim::is_fresh_owned_alloc;
 
@@ -281,7 +282,8 @@ impl Walker<'_> {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind};
-    use axle_hir_core::{HirNodeId, HirType, LocalId};
+    use axle_hir_core::ids::{HirNodeId, LocalId};
+    use axle_hir_core::ty::HirType;
 
     use axle_sema_ownership::decide::ReleaseOwner;
     use axle_sema_ownership::Origin;
@@ -310,7 +312,7 @@ mod tests {
         HirExpr::new(
             HirNodeId::new(STORE),
             Span::new(0, 1),
-            axle_hir_core::HirType::Unit,
+            axle_hir_core::ty::HirType::Unit,
             HirExprKind::Assign(axle_hir::HirAssignExpr {
                 target: HirLValue::Local(LocalId::new(TARGET)),
                 value: Box::new(value),

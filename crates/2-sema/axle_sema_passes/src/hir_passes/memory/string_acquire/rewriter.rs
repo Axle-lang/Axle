@@ -13,7 +13,8 @@ use axle_hir::{
     visitor, CaptureSource, HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind,
     HirFunction, HirStmt, HirStmtKind, NodeBuilder, NodeIdAllocator,
 };
-use axle_hir_core::{BuiltinId, FunctionId, HirType, LocalId, ParamId};
+use axle_hir_core::ids::{BuiltinId, FunctionId, LocalId, ParamId};
+use axle_hir_core::ty::HirType;
 
 use axle_sema_facts::ownership::retention::OwnershipFacts;
 use axle_sema_facts::ownership::strings::OwnedStringProducers;

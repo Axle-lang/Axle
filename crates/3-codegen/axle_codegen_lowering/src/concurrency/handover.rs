@@ -15,7 +15,8 @@
 //! the builder sits after the last raise or release.
 
 use axle_hir::ArgHandover;
-use axle_hir_core::{CountSource, HandedRelease, HirType, RefcountAtomicity};
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::{CountSource, HandedRelease, RefcountAtomicity};
 
 use axle_codegen_llvm_kernel::calls::CallArgs;
 use axle_codegen_llvm_kernel::ir::Value;

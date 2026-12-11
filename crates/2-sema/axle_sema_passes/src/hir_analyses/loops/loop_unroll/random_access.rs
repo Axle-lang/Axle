@@ -39,7 +39,7 @@
 //! an oversight.
 
 use axle_hir::{HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind};
-use axle_hir_core::LocalId;
+use axle_hir_core::ids::LocalId;
 
 use axle_sema_facts::place::index::{classify, IndexClass};
 
@@ -397,10 +397,11 @@ mod tests {
     use axle_common::Mutability;
     use axle_diagnostics::Span;
     use axle_hir::{HirIndexExpr, HirStmt};
-    use axle_hir_core::{
-        AccessBytes, ArithOp, BoundsCheckPolicy, CompoundOp, HirLenSource, HirNodeId, HirType,
-        IncDecOp, IndexSignedness, ScalarSignedness, Stamped, TypeId,
-    };
+    use axle_hir_core::ids::{HirNodeId, TypeId};
+    use axle_hir_core::ops::{ArithOp, CompoundOp, IncDecOp};
+    use axle_hir_core::stamp::Stamped;
+    use axle_hir_core::ty::{HirType, ScalarSignedness};
+    use axle_hir_core::verdict::{AccessBytes, BoundsCheckPolicy, HirLenSource, IndexSignedness};
 
     use super::*;
 

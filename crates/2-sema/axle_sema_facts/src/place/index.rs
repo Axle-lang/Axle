@@ -35,7 +35,7 @@
 //! already made.
 
 use axle_hir::{HirExpr, HirExprKind};
-use axle_hir_core::LocalId;
+use axle_hir_core::ids::LocalId;
 
 /// What an index expression does across the iterations of one loop.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -130,10 +130,11 @@ fn loaded(addr: IndexClass) -> IndexClass {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{HirArithBinary, HirBitBinary, HirIndexExpr};
-    use axle_hir_core::{
-        AccessBytes, ArithOp, BitOp, BoundsCheckPolicy, CastKind, HirLenSource, HirNodeId, HirType,
-        IndexSignedness, ScalarSignedness, Stamped,
-    };
+    use axle_hir_core::ids::HirNodeId;
+    use axle_hir_core::ops::{ArithOp, BitOp, CastKind};
+    use axle_hir_core::stamp::Stamped;
+    use axle_hir_core::ty::{HirType, ScalarSignedness};
+    use axle_hir_core::verdict::{AccessBytes, BoundsCheckPolicy, HirLenSource, IndexSignedness};
 
     use super::*;
 

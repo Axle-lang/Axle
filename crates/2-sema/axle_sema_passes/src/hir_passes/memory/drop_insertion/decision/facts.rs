@@ -7,7 +7,7 @@
 //! decision table files, so a refusal cannot be declared one way by the field
 //! reclaim and another by the local one.
 
-use axle_hir_core::{DepartureKind, LeakReason};
+use axle_hir_core::verdict::{DepartureKind, LeakReason};
 
 use axle_sema_ownership::decide::{
     ConstructorRaising, Departure, DepartureReach, Departures, Escape, ReclaimingTier,

@@ -13,7 +13,8 @@
 //! Entry invariant: `impl_methods` holds one row per lowered arm. Exit: at most
 //! one error per `(trait, receiver)` pair, at the first of its arms.
 
-use axle_hir_core::{HirType, TypeId};
+use axle_hir_core::ids::TypeId;
+use axle_hir_core::ty::HirType;
 
 use axle_hir::{HirProgram, HirTypeDef};
 

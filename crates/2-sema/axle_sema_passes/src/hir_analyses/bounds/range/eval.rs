@@ -22,7 +22,7 @@
 use std::mem;
 
 use axle_hir::{HirArraySegment, HirExpr, HirExprKind, HirLValue};
-use axle_hir_core::{ArithOp, CompoundOp, IncDecOp, UnaryOp};
+use axle_hir_core::ops::{ArithOp, CompoundOp, IncDecOp, UnaryOp};
 use axle_interval::Interval;
 
 use axle_sema_facts::int::transfers;
@@ -448,10 +448,12 @@ pub(crate) fn eval(ctx: &RangeCtx, env: &mut Env, expr: &mut HirExpr, mode: Rang
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{HirArithBinary, HirCallTarget, HirReturnBound};
-    use axle_hir_core::{
-        AccessBytes, ArraySize, BitOp, BoundsCheckPolicy, FieldSlot, FunctionId, HirLenSource,
-        HirNodeId, HirType, IndexSignedness, IntExtremum, LocalId, MethodId, ScalarSignedness,
-        Stamped, TypeId,
+    use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, MethodId, TypeId};
+    use axle_hir_core::ops::BitOp;
+    use axle_hir_core::stamp::Stamped;
+    use axle_hir_core::ty::{ArraySize, HirType, ScalarSignedness};
+    use axle_hir_core::verdict::{
+        AccessBytes, BoundsCheckPolicy, FieldSlot, HirLenSource, IndexSignedness, IntExtremum,
     };
 
     use super::*;

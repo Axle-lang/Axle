@@ -24,7 +24,7 @@ use std::collections::{HashMap, HashSet};
 
 use serde_json::json;
 
-use axle_hir_core::{FunctionId, HirNodeId};
+use axle_hir_core::ids::{FunctionId, HirNodeId};
 
 use axle_codegen::OptLevel;
 
@@ -364,11 +364,11 @@ fn compile_recording_attribution(unit: &Unit) -> Option<Vec<Lowering>> {
 }
 
 /// Every `HirNodeId` inside a function body — the scope of a `fn:` answer.
-fn body_nodes(f: &axle_hir::HirFunction) -> HashSet<axle_hir_core::HirNodeId> {
+fn body_nodes(f: &axle_hir::HirFunction) -> HashSet<axle_hir_core::ids::HirNodeId> {
     use axle_hir::visitor::{walk_hir_expr, HirVisit};
 
     struct Ids {
-        ids: HashSet<axle_hir_core::HirNodeId>,
+        ids: HashSet<axle_hir_core::ids::HirNodeId>,
     }
     impl HirVisit for Ids {
         fn visit_expr(&mut self, e: &axle_hir::HirExpr) {

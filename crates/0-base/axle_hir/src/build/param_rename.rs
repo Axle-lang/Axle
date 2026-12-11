@@ -18,7 +18,7 @@
 
 use std::collections::HashMap;
 
-use axle_hir_core::{LocalId, ParamId};
+use axle_hir_core::ids::{LocalId, ParamId};
 
 use crate::visitor::{walk_hir_expr_mut, walk_hir_lvalue_mut, HirVisitMut};
 use crate::{CaptureSource, HirBlock, HirExpr, HirExprKind, HirLValue};
@@ -104,7 +104,8 @@ impl HirVisitMut for Renamer<'_> {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir_core::{FunctionId, HirNodeId, HirType};
+    use axle_hir_core::ids::{FunctionId, HirNodeId};
+    use axle_hir_core::ty::HirType;
 
     use super::*;
     use crate::visitor::{walk_hir_expr, walk_hir_lvalue, HirVisit};

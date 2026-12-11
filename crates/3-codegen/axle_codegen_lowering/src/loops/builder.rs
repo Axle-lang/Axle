@@ -8,7 +8,7 @@
 
 use axle_common::VectorizeHint;
 use axle_hir::{HirBlock, HirBoundsPrecheck, HirExpr, HirLoopMeta, HirStmt};
-use axle_hir_core::HirTripCount;
+use axle_hir_core::verdict::HirTripCount;
 
 use super::emit::{
     emit_body_and_latch, emit_condition, emit_update_block, open_blocks, HeaderTest,

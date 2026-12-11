@@ -17,7 +17,7 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_hir::{HirFunction, ParamRename};
-use axle_hir_core::{LocalId, ParamId};
+use axle_hir_core::ids::{LocalId, ParamId};
 
 use crate::hir_passes::LocalMinter;
 

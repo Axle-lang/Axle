@@ -6,7 +6,7 @@
 //! (E0797) and by the call site (E0798, E0795) alike, so it is answered once,
 //! here.
 
-use axle_hir_core::{ArraySize, HirType};
+use axle_hir_core::ty::{ArraySize, HirType};
 
 use crate::program::{HirProgram, HirTypeDef};
 

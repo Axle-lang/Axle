@@ -20,7 +20,8 @@ use axle_hir::{
     walk_hir_expr, walk_hir_function, walk_hir_stmt, HirExpr, HirExprKind, HirFunction, HirLValue,
     HirProgram, HirStmt, HirStmtKind, HirVisit,
 };
-use axle_hir_core::{naming, SlotClass};
+use axle_hir_core::naming;
+use axle_hir_core::verdict::SlotClass;
 
 /// Diagnostic `code` for an unused binding.
 pub const UNUSED: &str = "axle.unused";

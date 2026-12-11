@@ -50,7 +50,7 @@ use axle_common::hashing::{
 };
 use axle_common::IntBits;
 use axle_hir::HirExpr;
-use axle_hir_core::HirType;
+use axle_hir_core::ty::HirType;
 
 use axle_codegen_llvm_kernel::calls::CallArgs;
 use axle_codegen_llvm_kernel::compare::Signedness;
@@ -351,7 +351,9 @@ mod tests {
         HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirParameter,
         HirProgram, HirStmt, HirStmtKind, HirTypeDef,
     };
-    use axle_hir_core::{builtins, HirNodeId, HirType, ParamId};
+    use axle_hir_core::ids::{HirNodeId, ParamId};
+    use axle_hir_core::tables::builtins;
+    use axle_hir_core::ty::HirType;
 
     use axle_codegen_llvm_kernel::ir::Context;
 

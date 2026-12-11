@@ -37,7 +37,9 @@ use axle_hir::{
     HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirIfStmt, HirLValue, HirStmt, HirStmtKind,
     HirVariableDecl, NodeBuilder,
 };
-use axle_hir_core::{AccessBytes, HirType, LocalId, TypeId};
+use axle_hir_core::ids::{LocalId, TypeId};
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::AccessBytes;
 
 use axle_sema_facts::ownership::reclaim::{self, LiteralTakeover};
 

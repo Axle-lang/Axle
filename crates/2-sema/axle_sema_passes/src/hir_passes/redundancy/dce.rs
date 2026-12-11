@@ -34,7 +34,8 @@ use axle_hir::visitor::{
 use axle_hir::{
     CaptureSource, HirBlock, HirExpr, HirExprKind, HirLValue, HirProgram, HirStmt, HirStmtKind,
 };
-use axle_hir_core::{ArithOverflow, LocalId, PlainOverflow};
+use axle_hir_core::ids::LocalId;
+use axle_hir_core::verdict::{ArithOverflow, PlainOverflow};
 
 use axle_sema_kernel::dataflow::iterate_to_fixpoint;
 
@@ -170,10 +171,12 @@ mod tests {
         CallEffect, HirArithBinary, HirAssignExpr, HirCallExpr, HirCallTarget, HirCmpBinary,
         HirFunction, HirIfStmt, HirVariableDecl,
     };
-    use axle_hir_core::{
-        builtins, ArithFit, ArithOp, ArithOverflow, CmpOp, HirNodeId, HirType, LocalId,
-        OverflowSafety, PassId, Reason, ScalarSignedness, Stamped, TypeId,
-    };
+    use axle_hir_core::ids::{HirNodeId, LocalId, TypeId};
+    use axle_hir_core::ops::{ArithOp, CmpOp};
+    use axle_hir_core::stamp::{PassId, Reason, Stamped};
+    use axle_hir_core::tables::builtins;
+    use axle_hir_core::ty::{HirType, ScalarSignedness};
+    use axle_hir_core::verdict::{ArithFit, ArithOverflow, OverflowSafety};
 
     use super::*;
     use crate::tests::{analyze_code, analyze_code_without_transforms, user_fn};

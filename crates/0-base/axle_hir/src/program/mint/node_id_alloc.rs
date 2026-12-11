@@ -16,7 +16,7 @@
 //!   lowering cannot land on a lowered node's key.
 
 use axle_common::id_alloc::IdAllocator;
-use axle_hir_core::HirNodeId;
+use axle_hir_core::ids::HirNodeId;
 
 use crate::program::HirProgram;
 

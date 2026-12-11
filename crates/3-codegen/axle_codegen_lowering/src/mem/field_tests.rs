@@ -5,9 +5,12 @@ use axle_hir::{
     HirBlock, HirExpr, HirExprKind, HirField, HirFieldExpr, HirFunction, HirIndexExpr,
     HirParameter, HirProgram, HirStmt, HirStmtKind, HirTypeDef,
 };
-use axle_hir_core::{
-    AccessBytes, ArraySize, FieldReceiverStorage, HirLenSource, HirNodeId, HirType,
-    IndexSignedness, LoadAbiAttrs, ParamId, Stamped, TypeId, Visibility,
+use axle_hir_core::ids::{HirNodeId, ParamId, TypeId};
+use axle_hir_core::naming::Visibility;
+use axle_hir_core::stamp::Stamped;
+use axle_hir_core::ty::{ArraySize, HirType};
+use axle_hir_core::verdict::{
+    AccessBytes, FieldReceiverStorage, HirLenSource, IndexSignedness, LoadAbiAttrs,
 };
 
 use axle_codegen_llvm_kernel::ir::Context;

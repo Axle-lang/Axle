@@ -110,7 +110,7 @@ is accepted and outranks the builtin. See
 
 A user-defined class answers with an ordinary method. A **primitive** receiver
 has no method table to hold one, so the surface lives in the
-`axle_hir_core::primitive_methods` tables: one row per `(receiver type, method
+`axle_hir_core::tables::primitive_methods` tables: one row per `(receiver type, method
 name)`, naming a **top-level `__`-prefixed free function** and the return type
 sema stamps on the call.
 

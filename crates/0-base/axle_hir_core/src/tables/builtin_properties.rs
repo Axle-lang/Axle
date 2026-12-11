@@ -12,7 +12,7 @@
 
 use axle_common::abi::{fn_name as builtin_sym, stdlib_text as sym};
 
-use crate::HirType;
+use crate::ty::HirType;
 
 /// How a resolved built-in property lowers.
 pub enum PropertyLowering {
@@ -121,7 +121,8 @@ fn byte_length_property(ty: &HirType) -> Option<PropertyLowering> {
 #[cfg(test)]
 mod tests {
     use super::{builtin_properties_for, builtin_property, PropertyLowering};
-    use crate::{ArraySize, HirType, TypeId};
+    use crate::ids::TypeId;
+    use crate::ty::{ArraySize, HirType};
 
     fn array_of(elem: HirType, size: ArraySize) -> HirType {
         HirType::Array {

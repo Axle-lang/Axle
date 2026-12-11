@@ -1,6 +1,7 @@
 //! Bulk array statement payloads: fill, copy and move, each with the bounds verdict sema stamps.
 
-use axle_hir_core::{ArrayBulkMode, BulkBounds, HirType};
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::{ArrayBulkMode, BulkBounds};
 
 use crate::expr::{HirExpr, HirRangeBinary};
 

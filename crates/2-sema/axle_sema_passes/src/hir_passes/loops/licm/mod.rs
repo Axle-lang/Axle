@@ -80,7 +80,7 @@ use axle_hir::visitor::{walk_stmt_rewrite, HirStmtRewrite};
 use axle_hir::{
     HirBlock, HirForLoopStmt, HirForPattern, HirProgram, HirStmt, HirStmtKind, NodeIdAllocator,
 };
-use axle_hir_core::FunctionId;
+use axle_hir_core::ids::FunctionId;
 
 use axle_sema_facts::place::addr_taken::{self, AddressTaken};
 
@@ -435,10 +435,13 @@ mod tests {
         HirArithBinary, HirAssignExpr, HirCallTarget, HirExpr, HirExprKind, HirLValue,
         HirVariableDecl, HirWhileStmt,
     };
-    use axle_hir_core::{
-        AccessBytes, ArithOp, ArithOverflow, ArraySize, BoundsCheckPolicy, FunctionId,
-        HirLenSource, HirNodeId, HirType, IndexSignedness, LoadAbiAttrs, LocalId, MemoryEffect,
-        OverflowSafety, PurityInfo, ScalarSignedness, Stamped, TypeId,
+    use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, TypeId};
+    use axle_hir_core::ops::ArithOp;
+    use axle_hir_core::stamp::Stamped;
+    use axle_hir_core::ty::{ArraySize, HirType, ScalarSignedness};
+    use axle_hir_core::verdict::{
+        AccessBytes, ArithOverflow, BoundsCheckPolicy, HirLenSource, IndexSignedness, LoadAbiAttrs,
+        MemoryEffect, OverflowSafety, PurityInfo,
     };
 
     use super::*;
@@ -530,7 +533,7 @@ mod tests {
         body: Vec<HirStmt>,
     ) -> HirStmt {
         use axle_hir::{HirForOfStmt, HirRangeBinary};
-        use axle_hir_core::RangeSignedness;
+        use axle_hir_core::verdict::RangeSignedness;
         let range = HirExpr::new(
             HirNodeId::new(0),
             Span::new(0, 1),
@@ -867,7 +870,7 @@ mod tests {
                 Span::new(0, 1),
                 HirType::Unit,
                 HirExprKind::Call(axle_hir::HirCallExpr {
-                    target: HirCallTarget::Function(axle_hir_core::FunctionId::new(0)),
+                    target: HirCallTarget::Function(axle_hir_core::ids::FunctionId::new(0)),
                     args: Vec::new(),
                     callee_span: Span::new(0, 1),
                     effect: Default::default(),
@@ -1612,8 +1615,8 @@ mod tests {
                     hi: Box::new(local(8)),
                     signedness: Default::default(),
                 },
-                lower_mode: axle_hir_core::ArrayBulkMode::RuntimeIntrinsic,
-                bounds: axle_hir_core::BulkBounds::Proven,
+                lower_mode: axle_hir_core::verdict::ArrayBulkMode::RuntimeIntrinsic,
+                bounds: axle_hir_core::verdict::BulkBounds::Proven,
             }),
             Span::new(0, 1),
         )

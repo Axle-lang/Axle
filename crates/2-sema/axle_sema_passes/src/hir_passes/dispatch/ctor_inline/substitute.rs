@@ -8,7 +8,7 @@
 use axle_hir::{
     splice_stmts, HirExpr, HirExprKind, HirStmt, LeafAction, NodeIdAllocator, SpliceMap,
 };
-use axle_hir_core::{LocalId, ParamId};
+use axle_hir_core::ids::{LocalId, ParamId};
 
 impl CtorSubst<'_> {
     /// Rewrite `self` → `Local(container)` and each value parameter

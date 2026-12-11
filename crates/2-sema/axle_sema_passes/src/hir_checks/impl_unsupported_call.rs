@@ -21,7 +21,8 @@ use std::collections::HashMap;
 use axle_diagnostics::Span;
 use axle_hir::visitor::{walk_hir_expr, walk_hir_function, walk_hir_lambda, HirVisit};
 use axle_hir::{pretty, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirProgram, HirTypeDef};
-use axle_hir_core::{FunctionId, HirType, TypeId};
+use axle_hir_core::ids::{FunctionId, TypeId};
+use axle_hir_core::ty::HirType;
 
 use crate::error::SemanticError;
 use crate::hir_checks::harness;

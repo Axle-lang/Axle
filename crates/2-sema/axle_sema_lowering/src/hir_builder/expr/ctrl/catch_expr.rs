@@ -36,7 +36,8 @@ use axle_hir::{
     HirAssignExpr, HirBlock, HirCatchClause, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind,
     HirTryCatchStmt, HirVariableDecl,
 };
-use axle_hir_core::{HirType, LocalId};
+use axle_hir_core::ids::LocalId;
+use axle_hir_core::ty::HirType;
 
 use crate::assignability::AssignContext;
 use crate::error::SemanticError;
@@ -220,7 +221,7 @@ fn finalize_handler(
 mod tests {
     use axle_ast::statement::{Statement, StatementKind};
     use axle_ast::{Expression, ExpressionKind, NodeId};
-    use axle_hir_core::TypeId;
+    use axle_hir_core::ids::TypeId;
 
     use super::*;
 

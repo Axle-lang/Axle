@@ -1,7 +1,8 @@
 //! The owning places a class instance can be stored into or read out of.
 
 use axle_hir::{HirExpr, HirExprKind, HirLValue};
-use axle_hir_core::{SharingWitnessKind, TypeId};
+use axle_hir_core::ids::TypeId;
+use axle_hir_core::verdict::SharingWitnessKind;
 
 /// A place that holds a class instance for as long as its container lives.
 ///

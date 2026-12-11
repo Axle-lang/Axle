@@ -39,9 +39,9 @@ use axle_hir::{
     HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirLValue, HirNewArray, HirStmt, HirStmtKind,
     HirVariableDecl,
 };
-use axle_hir_core::{
-    AccessBytes, ArraySize, HirAllocStrategy, HirLenSource, HirType, IndexSignedness, Stamped,
-};
+use axle_hir_core::stamp::Stamped;
+use axle_hir_core::ty::{ArraySize, HirType};
+use axle_hir_core::verdict::{AccessBytes, HirAllocStrategy, HirLenSource, IndexSignedness};
 
 use crate::hir_builder::ctx::LowerCtx;
 
@@ -106,7 +106,7 @@ pub(super) fn desugar_into_dynamic_slot(
 /// the literal count).
 fn new_array_decl(
     ctx: &mut LowerCtx,
-    buf_id: axle_hir_core::LocalId,
+    buf_id: axle_hir_core::ids::LocalId,
     elem_ty: &HirType,
     buf_ty: &HirType,
     count: usize,
@@ -143,7 +143,7 @@ fn new_array_decl(
 /// The three are one description of one buffer and travel together to every
 /// slot, so they are grouped rather than threaded positionally (CONV-014).
 struct BufferSlots<'a> {
-    local: axle_hir_core::LocalId,
+    local: axle_hir_core::ids::LocalId,
     ty: &'a HirType,
     count: u64,
 }
@@ -154,12 +154,12 @@ struct BufferSlots<'a> {
 /// because this is the only point that knows them: the buffer is
 /// `new T[N]` and `i` is a literal in `[0, N)`, so the access is in bounds
 /// by construction — [`BoundsCheckPolicy::Elided`] — and its length is the
-/// compile-time `N` — [`axle_hir_core::HirLenSource::Const`]. `check_index_access`
+/// compile-time `N` — [`axle_hir_core::verdict::HirLenSource::Const`]. `check_index_access`
 /// runs at lowering over *source* index expressions and never sees this
 /// synthesised one, so a defaulted `Checked` here would be a guard codegen
 /// cannot emit (the count is on neither the receiver's type nor, for this
 /// hand-built decl, the local's `static_buf_count`) — the pairing
-/// [`axle_hir_core::HirLenSource`] exists to rule out. `idx_signedness` does ride
+/// [`axle_hir_core::verdict::HirLenSource`] exists to rule out. `idx_signedness` does ride
 /// its default: `index_signedness` is an analysis pass and stamps this literal
 /// index like any other.
 fn slot_store(

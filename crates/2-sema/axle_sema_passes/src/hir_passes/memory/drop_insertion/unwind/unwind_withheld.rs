@@ -19,7 +19,7 @@ use std::collections::HashSet;
 
 use axle_diagnostics::Span;
 use axle_hir::WithheldLevel;
-use axle_hir_core::LocalId;
+use axle_hir_core::ids::LocalId;
 
 use crate::hir_passes::memory::drop_insertion::ledger::scope::CleanupEntry;
 use crate::hir_passes::memory::drop_insertion::walk::walker::Walker;

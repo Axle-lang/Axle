@@ -49,7 +49,7 @@
 use axle_common::abi::host_symbol;
 use axle_common::IntBits;
 use axle_hir::{HirExpr, HirIndexExpr};
-use axle_hir_core::HirLenSource;
+use axle_hir_core::verdict::HirLenSource;
 
 use axle_codegen_llvm_kernel::calls::{CallArgs, FnParams};
 use axle_codegen_llvm_kernel::compare::{IntCmp, OrderRel};
@@ -110,7 +110,7 @@ pub(crate) fn lower<'ctx, 'hir>(
 fn table_exceeds_last_level_cache<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     ix: &HirIndexExpr,
-    elem: &axle_hir_core::HirType,
+    elem: &axle_hir_core::ty::HirType,
 ) -> Result<Cond<'ctx>, CodegenError> {
     if ix.len_source == HirLenSource::Unknown {
         return Err(internal_err(msg::PREFETCH_TABLE_LENGTH_UNSTAMPED));

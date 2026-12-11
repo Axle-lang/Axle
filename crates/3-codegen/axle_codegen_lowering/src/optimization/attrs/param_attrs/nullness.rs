@@ -49,7 +49,7 @@ pub(crate) fn attrs(p: &HirParameter, shape: SlotShape) -> Vec<AttrKind> {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir_core::ParamAbiAttrs;
+    use axle_hir_core::verdict::ParamAbiAttrs;
 
     use super::*;
 

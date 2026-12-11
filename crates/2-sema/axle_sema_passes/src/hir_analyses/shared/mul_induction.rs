@@ -48,7 +48,10 @@ use axle_hir::{
     HirArithBinary, HirBitBinary, HirBlock, HirExpr, HirExprKind, HirIfStmt, HirLValue, HirStmt,
     HirStmtKind, HirWhileStmt,
 };
-use axle_hir_core::{ArithOp, BitOp, CmpOp, HirTripCount, HirType, LocalId};
+use axle_hir_core::ids::LocalId;
+use axle_hir_core::ops::{ArithOp, BitOp, CmpOp};
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::HirTripCount;
 
 /// The trip bound of `w`, given the statement immediately preceding it
 /// (where the positivity proof lives) and the enclosing function's local
@@ -275,7 +278,8 @@ mod tests {
     use axle_hir::{
         HirArithBinary, HirAssignExpr, HirBitBinary, HirCmpBinary, HirElse, HirVariableDecl,
     };
-    use axle_hir_core::{ArithOp, BitOp, HirNodeId};
+    use axle_hir_core::ids::HirNodeId;
+    use axle_hir_core::ops::{ArithOp, BitOp};
 
     use super::*;
 

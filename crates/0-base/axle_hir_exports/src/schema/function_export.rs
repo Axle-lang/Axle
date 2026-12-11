@@ -4,7 +4,8 @@
 use serde::{Deserialize, Serialize};
 
 use axle_common::OwnershipKind;
-use axle_hir_core::{PassId, Reason, Stamped, Visibility};
+use axle_hir_core::naming::Visibility;
+use axle_hir_core::stamp::{PassId, Reason, Stamped};
 
 use super::type_ref::HirTypeRef;
 use axle_hir::program::NativeResultClaims;
@@ -116,7 +117,7 @@ pub struct HirFunctionExport {
     pub returns_fresh_alloc: bool,
     /// What the body does with each parameter past the call, index-aligned
     /// with `params`, as the build that compiled the body derived it
-    /// ([`axle_hir_core::BodyKeep`]). Empty for a function that build saw no body of.
+    /// ([`axle_hir_core::verdict::BodyKeep`]). Empty for a function that build saw no body of.
     ///
     /// The consumer receives the method bodiless and would read every
     /// parameter off its declared convention: a method that parks a borrowed
@@ -125,7 +126,7 @@ pub struct HirFunctionExport {
     /// missing entry is `Nothing`, the double-free direction, so a writer
     /// that has the body must fill the row.
     #[serde(default)]
-    pub kept_params: Vec<axle_hir_core::BodyKeep>,
+    pub kept_params: Vec<axle_hir_core::verdict::BodyKeep>,
     /// The convention each parameter is declared with (`mut`, `own`, or
     /// neither), index-aligned with `params`, the receiver slot included.
     ///
@@ -144,7 +145,7 @@ pub struct HirFunctionExport {
     /// the fact reaches its E0767 check. The `Returns` default accepts such a
     /// call: it can miss a bad program, never refuse a good one.
     #[serde(default)]
-    pub wait: axle_hir_core::Wait,
+    pub wait: axle_hir_core::verdict::Wait,
     /// The argument position (a method's receiver is `0`) the result is,
     /// whole, on every return path: the `ResultAlias::Input` the build that
     /// compiled the body solved for it. A native's Rust body states nothing
@@ -178,7 +179,7 @@ impl HirFunctionExport {
 
     /// What the body does with parameter `index`, `Nothing` where the row
     /// carries no entry.
-    pub fn kept_param(&self, index: usize) -> axle_hir_core::BodyKeep {
+    pub fn kept_param(&self, index: usize) -> axle_hir_core::verdict::BodyKeep {
         self.kept_params.get(index).copied().unwrap_or_default()
     }
 

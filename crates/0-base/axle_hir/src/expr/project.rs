@@ -13,7 +13,7 @@
 //! controlled wildcard is correct (it pairs with the exhaustive positive
 //! arms, which the build still checks).
 
-use axle_hir_core::{GlobalId, LocalId, ParamId, StringId, TypeId};
+use axle_hir_core::ids::{GlobalId, LocalId, ParamId, StringId, TypeId};
 
 use super::{
     HirAllocation, HirArenaAllocation, HirArithBinary, HirAssignExpr, HirBitBinary, HirCmpBinary,
@@ -391,7 +391,8 @@ pub enum MutationRef<'a> {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir_core::{HirNodeId, HirType};
+    use axle_hir_core::ids::HirNodeId;
+    use axle_hir_core::ty::HirType;
 
     use super::*;
     use crate::expr::{HirMatchArm, HirMatchTypeArm, HirMatchTypePattern};

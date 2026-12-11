@@ -13,7 +13,7 @@ use std::rc::Rc;
 use axle_ast::Program;
 use axle_common::target::TargetFacts;
 use axle_hir::HirProgram;
-use axle_hir_core::CrateId;
+use axle_hir_core::ids::CrateId;
 use axle_hir_exports::StdlibMetadata;
 
 use axle_sema_core::options::{EntryPoint, OptionalPasses, TrivialInlining, UnreachedBodies};

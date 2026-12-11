@@ -33,7 +33,7 @@
 //! class-typed receiver, `header_tag_ptr` for a trait-typed one.
 
 use axle_hir::{HirExpr, HirTypeDef};
-use axle_hir_core::TypeId;
+use axle_hir_core::ids::TypeId;
 
 use axle_codegen_llvm_kernel::compare::IntCmp;
 use axle_codegen_llvm_kernel::downcast;

@@ -31,7 +31,8 @@ use std::collections::HashMap;
 use std::hash::Hash;
 
 use axle_hir::{HirExpr, HirExprKind, HirFunction};
-use axle_hir_core::{HirType, LocalId, ParamId};
+use axle_hir_core::ids::{LocalId, ParamId};
+use axle_hir_core::ty::HirType;
 use axle_interval::Interval;
 
 /// The window of every never-written bounded local and parameter of one function.
@@ -138,7 +139,8 @@ mod tests {
     use axle_hir::{
         HirAssignExpr, HirBlock, HirLValue, HirLocal, HirParameter, HirStmt, HirStmtKind,
     };
-    use axle_hir_core::{BoundedWindow, HirNodeId};
+    use axle_hir_core::ids::HirNodeId;
+    use axle_hir_core::ty::BoundedWindow;
 
     use super::*;
 

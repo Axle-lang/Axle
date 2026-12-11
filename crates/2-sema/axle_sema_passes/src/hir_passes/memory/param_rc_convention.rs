@@ -46,7 +46,9 @@ use std::collections::{HashMap, HashSet};
 use axle_common::OwnershipKind;
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
 use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirProgram};
-use axle_hir_core::{FunctionId, ParamRcConvention, Reason};
+use axle_hir_core::ids::FunctionId;
+use axle_hir_core::stamp::Reason;
+use axle_hir_core::verdict::ParamRcConvention;
 
 use axle_sema_decisions::{record, recording, Blocker, Decision, Outcome, Subject};
 use axle_sema_facts::ownership::param::capture::{
@@ -378,9 +380,10 @@ mod tests {
         HirAssignExpr, HirBlock, HirCallExpr, HirCastExpr, HirFieldExpr, HirFunction, HirIndexExpr,
         HirLValue, HirParameter, HirSpawn, HirStmt, HirStmtKind, HirVariableDecl,
     };
-    use axle_hir_core::{
-        AccessBytes, CastKind, FunctionId, HirNodeId, HirType, LocalId, ParamId, TypeId,
-    };
+    use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, ParamId, TypeId};
+    use axle_hir_core::ops::CastKind;
+    use axle_hir_core::ty::HirType;
+    use axle_hir_core::verdict::AccessBytes;
 
     use axle_sema_decisions::{Blocker, Decision, Outcome, Subject};
 

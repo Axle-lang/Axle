@@ -8,7 +8,7 @@
 
 use std::mem;
 
-use axle_hir_core::{LocalId, TypeId};
+use axle_hir_core::ids::{LocalId, TypeId};
 
 use axle_sema_ownership::{Closed, ReleaseLedger};
 

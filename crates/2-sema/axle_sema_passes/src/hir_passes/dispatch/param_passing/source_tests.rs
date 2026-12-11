@@ -8,7 +8,8 @@
 
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
 use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirProgram};
-use axle_hir_core::{HirType, ParamPassing};
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::ParamPassing;
 
 use crate::error::ErrorCode;
 use crate::tests::{analyze_code, analyze_code_uninlined, user_fn};
@@ -17,7 +18,7 @@ use crate::tests::{analyze_code, analyze_code_uninlined, user_fn};
 /// `callee`, one list per call.
 fn arguments_of_calls(program: &HirProgram, function: &str, callee: &str) -> Vec<Vec<HirExpr>> {
     struct Calls {
-        wanted: axle_hir_core::FunctionId,
+        wanted: axle_hir_core::ids::FunctionId,
         found: Vec<Vec<HirExpr>>,
     }
     impl HirVisit for Calls {

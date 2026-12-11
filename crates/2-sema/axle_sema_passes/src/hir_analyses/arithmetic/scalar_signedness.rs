@@ -8,7 +8,7 @@
 //! CONV-001).
 //!
 //! The witness is a pure function of the operand type
-//! ([`axle_hir_core::HirType::scalar_signedness`], the single producer):
+//! ([`axle_hir_core::ty::HirType::scalar_signedness`], the single producer):
 //! arithmetic and comparison read their `unified_ty`, a cast reads its
 //! **source** operand type. The stamp is load-bearing: `u8`…`u64` are
 //! ordinary scalars, so a node this pass does not reach keeps the `Signed`
@@ -31,7 +31,9 @@ use std::collections::HashMap;
 
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
 use axle_hir::{HirExpr, HirExprKind, HirProgram, HirTypeDef};
-use axle_hir_core::{CastKind, HirType, ScalarSignedness, TypeId};
+use axle_hir_core::ids::TypeId;
+use axle_hir_core::ops::CastKind;
+use axle_hir_core::ty::{HirType, ScalarSignedness};
 
 /// Entry point — stamp every scalar op node in every function body.
 pub(crate) fn run(program: &mut HirProgram) {
@@ -65,7 +67,7 @@ struct ScalarSignednessStamper {
 impl ScalarSignednessStamper {
     /// The signedness a cast off `ty` widens by: an enum's declared backing
     /// type, else the operand type's own answer.
-    fn source_signedness(&self, ty: &axle_hir_core::HirType) -> ScalarSignedness {
+    fn source_signedness(&self, ty: &axle_hir_core::ty::HirType) -> ScalarSignedness {
         let backing = if let HirType::User(id) = ty {
             self.enum_backing.get(id).copied()
         } else {
@@ -118,9 +120,9 @@ mod tests {
         HirArithBinary, HirBitBinary, HirBlock, HirCastExpr, HirCmpBinary, HirFunction, HirStmt,
         HirStmtKind, HirTypeDef,
     };
-    use axle_hir_core::{
-        ArithOp, BitOp, CastKind, CmpOp, HirNodeId, HirType, ScalarSignedness, TypeId,
-    };
+    use axle_hir_core::ids::{HirNodeId, TypeId};
+    use axle_hir_core::ops::{ArithOp, BitOp, CastKind, CmpOp};
+    use axle_hir_core::ty::{HirType, ScalarSignedness};
 
     use super::*;
 
@@ -260,9 +262,12 @@ mod tests {
                 op: BitOp::Shr,
                 lhs: Box::new(expr(
                     ty.clone(),
-                    HirExprKind::Local(axle_hir_core::LocalId::new(0)),
+                    HirExprKind::Local(axle_hir_core::ids::LocalId::new(0)),
                 )),
-                rhs: Box::new(expr(ty, HirExprKind::Local(axle_hir_core::LocalId::new(1)))),
+                rhs: Box::new(expr(
+                    ty,
+                    HirExprKind::Local(axle_hir_core::ids::LocalId::new(1)),
+                )),
                 signedness: ScalarSignedness::Signed,
             }),
         );

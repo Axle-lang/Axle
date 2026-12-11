@@ -13,7 +13,7 @@
 //! (`env_set`) and the modulus / mask threshold widening (`widen_env`, the loop
 //! termination guarantee).
 
-use axle_hir_core::{LocalId, ParamId};
+use axle_hir_core::ids::{LocalId, ParamId};
 use axle_interval::{Interval, POS_INF};
 
 use axle_sema_kernel::MapLattice;
@@ -160,7 +160,7 @@ pub(crate) fn widen_interval(old: Interval, new: Interval, thresholds: &[i128]) 
 mod tests {
     use std::collections::{HashMap, HashSet};
 
-    use axle_hir_core::HirType;
+    use axle_hir_core::ty::HirType;
     use axle_interval::{Interval, NEG_INF};
 
     use axle_sema_facts::int::ty_range;

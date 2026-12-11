@@ -8,7 +8,7 @@
 use std::collections::HashMap;
 
 use axle_common::limits;
-use axle_hir_core::FunctionId;
+use axle_hir_core::ids::FunctionId;
 
 use axle_sema_kernel::dataflow;
 use axle_sema_kernel::relational::Dbc;

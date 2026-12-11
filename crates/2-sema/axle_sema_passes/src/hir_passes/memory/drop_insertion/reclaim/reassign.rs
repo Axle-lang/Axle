@@ -22,7 +22,7 @@
 
 use axle_hir::visitor::HirVisit;
 use axle_hir::{HirExpr, HirExprKind};
-use axle_hir_core::LocalId;
+use axle_hir_core::ids::LocalId;
 
 use super::store_rebind::StoreSite;
 use crate::hir_passes::memory::drop_insertion::ledger::release::{Backed, Withheld};
@@ -166,7 +166,8 @@ impl Walker<'_> {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{HirExpr, HirExprKind, HirLValue, HirStmt};
-    use axle_hir_core::{HirNodeId, HirType, LocalId};
+    use axle_hir_core::ids::{HirNodeId, LocalId};
+    use axle_hir_core::ty::HirType;
 
     use axle_sema_ownership::Origin;
 

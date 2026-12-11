@@ -9,7 +9,7 @@
 use std::collections::HashMap;
 
 use axle_hir::{HirExpr, HirExprKind, HirFunction};
-use axle_hir_core::HirType;
+use axle_hir_core::ty::HirType;
 
 use super::flow::{Binding, Target};
 

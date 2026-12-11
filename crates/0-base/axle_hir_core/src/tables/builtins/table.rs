@@ -7,7 +7,7 @@ use axle_common::abi::fn_name;
 use axle_common::word::WordWidth;
 use axle_common::word_access::{self, WordOp};
 
-use crate::HirType;
+use crate::ty::HirType;
 
 /// Argument-count contract for a builtin. Mirrored onto the codegen
 /// kernel's own `Arity` at the L3 registration point (the kernel keeps a
@@ -99,7 +99,7 @@ pub struct BuiltinSpec {
     /// How many arguments the codegen lowering accepts.
     pub arity: Arity,
     /// The return type sema stamps, if the builtin fixes one.
-    pub ret: Option<crate::HirType>,
+    pub ret: Option<HirType>,
     /// Memory / ownership effect — read by the sema analyses that must not
     /// derive purity from the `Builtin(_)` spelling alone.
     pub effect: BuiltinEffect,

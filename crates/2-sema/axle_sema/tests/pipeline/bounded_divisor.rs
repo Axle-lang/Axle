@@ -8,7 +8,7 @@
 
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{HirExpr, HirExprKind, HirStmt, HirStmtKind};
-use axle_hir_core::ArithOp;
+use axle_hir_core::ops::ArithOp;
 
 use super::{analyze_code, user_fn};
 

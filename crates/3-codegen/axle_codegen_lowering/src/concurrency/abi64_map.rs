@@ -24,7 +24,7 @@
 //! error. The set answering `Some` is the set E0729 admits (both read
 //! `HirType::is_handle_portable`; `contract_tests` asserts they coincide).
 
-use axle_hir_core::HirType;
+use axle_hir_core::ty::HirType;
 
 use axle_codegen_llvm_kernel::widths::Abi64Encoding;
 

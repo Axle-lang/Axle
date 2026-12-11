@@ -14,10 +14,9 @@ use axle_hir::{
     CallEffect, HirArraySegment, HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind,
     HirFunction, HirParameter, HirProgram, HirStmt, HirStmtKind,
 };
-use axle_hir_core::{
-    ArraySize, FunctionId, HirAllocStrategy, HirNodeId, HirType, MethodId, ParamId,
-    RefcountAtomicity, TypeId,
-};
+use axle_hir_core::ids::{FunctionId, HirNodeId, MethodId, ParamId, TypeId};
+use axle_hir_core::ty::{ArraySize, HirType};
+use axle_hir_core::verdict::{HirAllocStrategy, RefcountAtomicity};
 
 use axle_sema_facts::ownership::retention::OwnershipFacts;
 use axle_sema_facts::ownership::strings::OwnedStringProducers;

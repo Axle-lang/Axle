@@ -32,7 +32,8 @@
 use axle_ast::declaration::{DestructureDecl as AstDestructureDecl, Mutability};
 use axle_diagnostics::Span;
 use axle_hir::{HirExpr, HirExprKind, HirStmt, HirStmtKind, HirVariableDecl};
-use axle_hir_core::{HirType, LocalId, TupleShape};
+use axle_hir_core::ids::LocalId;
+use axle_hir_core::ty::{HirType, TupleShape};
 
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;

@@ -28,7 +28,8 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_hir::HirExpr;
-use axle_hir_core::{HirType, LocalId};
+use axle_hir_core::ids::LocalId;
+use axle_hir_core::ty::HirType;
 
 use super::scan::{Departures, Scan};
 use crate::hir_passes::memory::drop_insertion::bindings::owner_set::OwnerSet;

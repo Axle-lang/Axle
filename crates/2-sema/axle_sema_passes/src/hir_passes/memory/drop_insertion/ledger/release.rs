@@ -37,7 +37,8 @@ pub(in super::super) use plan::{CarriedField, ReleasePlan};
 pub(in super::super) use vocab::{Backed, FieldReader, Withheld};
 
 use axle_hir::{HirExpr, HirExprKind};
-use axle_hir_core::{HirType, LocalId, TypeId};
+use axle_hir_core::ids::{LocalId, TypeId};
+use axle_hir_core::ty::HirType;
 
 use axle_sema_ownership::{Claim, Displaced, Origin};
 
@@ -412,7 +413,7 @@ impl Walker<'_> {
 mod tests {
     use axle_hir::visitor::{walk_hir_stmt, HirVisit};
     use axle_hir::{HirFunction, HirProgram, HirStmt, HirStmtKind};
-    use axle_hir_core::{LocalId, TypeId};
+    use axle_hir_core::ids::{LocalId, TypeId};
 
     use super::*;
     use crate::hir_passes::memory::drop_insertion::program::closure_env::ClosureEnvDrop;

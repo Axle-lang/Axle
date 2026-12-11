@@ -106,7 +106,8 @@ pub fn for_each_value_out(expr: &HirExpr, mut f: impl FnMut(&HirExpr)) -> bool {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{HirBlock, HirConditional, HirExprKind};
-    use axle_hir_core::{HirNodeId, HirType, LocalId};
+    use axle_hir_core::ids::{HirNodeId, LocalId};
+    use axle_hir_core::ty::HirType;
 
     use super::*;
 

@@ -13,7 +13,9 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirProgram, HirStmtKind, TypeIndices};
-use axle_hir_core::{ArrayElementCleanup, FnAbi, FunctionId, HirType, TypeId};
+use axle_hir_core::ids::{FunctionId, TypeId};
+use axle_hir_core::ty::{FnAbi, HirType};
+use axle_hir_core::verdict::ArrayElementCleanup;
 
 use crate::call::edge::CallEdge;
 
@@ -318,7 +320,8 @@ pub const ALLOC_SELF_OFFSET: usize = 1;
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{HirExpr, HirExprKind, HirProgram};
-    use axle_hir_core::{FnAbi, FunctionSig, HirNodeId, HirType};
+    use axle_hir_core::ids::HirNodeId;
+    use axle_hir_core::ty::{FnAbi, FunctionSig, HirType};
 
     use super::*;
 
@@ -357,7 +360,8 @@ mod tests {
     #[test]
     fn test_trait_teardown_edges_are_the_closures_destructors() {
         use axle_hir::{HirFunction, HirTypeDef};
-        use axle_hir_core::{HirFunctionKind, ParamId};
+        use axle_hir_core::ids::ParamId;
+        use axle_hir_core::verdict::HirFunctionKind;
 
         fn class(program: &mut HirProgram, name: &str) -> TypeId {
             program.push_type(HirTypeDef::Class {

@@ -18,7 +18,9 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_hir::{HirProgram, HirTypeDef};
-use axle_hir_core::{FunctionId, MapUpsertOps, MethodId, Reason, TypeId, UpsertRole};
+use axle_hir_core::ids::{FunctionId, MethodId, TypeId};
+use axle_hir_core::stamp::Reason;
+use axle_hir_core::verdict::{MapUpsertOps, UpsertRole};
 
 use axle_sema_decisions::{record, recording, Blocker, Decision, Outcome, Subject};
 
@@ -81,7 +83,7 @@ fn verdict(name: &str, outcome: Outcome, detail: impl FnOnce() -> String) {
 }
 
 /// A type definition's method table, for the definitions that have one.
-fn methods_of(def: &HirTypeDef) -> Option<&[axle_hir_core::FunctionId]> {
+fn methods_of(def: &HirTypeDef) -> Option<&[axle_hir_core::ids::FunctionId]> {
     match def {
         HirTypeDef::Class { methods, .. } | HirTypeDef::Struct { methods, .. } => Some(methods),
         HirTypeDef::Exception { .. }
@@ -205,7 +207,9 @@ mod tests {
     use axle_hir::{
         HirBlock, HirExpr, HirExprKind, HirFunction, HirParameter, HirStmt, HirStmtKind,
     };
-    use axle_hir_core::{AccessBytes, HirNodeId, HirType, ParamId};
+    use axle_hir_core::ids::{HirNodeId, ParamId};
+    use axle_hir_core::ty::HirType;
+    use axle_hir_core::verdict::AccessBytes;
 
     use super::*;
 

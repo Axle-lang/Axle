@@ -10,7 +10,8 @@ use super::*;
 #[test]
 fn compile_hir_to_ir_roundtrips_for_minimal_program() {
     use axle_hir::{HirBlock, HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt, HirStmtKind};
-    use axle_hir_core::{HirNodeId, HirType};
+    use axle_hir_core::ids::HirNodeId;
+    use axle_hir_core::ty::HirType;
 
     let sp = Span::dummy();
     let main = HirFunction {
@@ -54,7 +55,8 @@ fn compile_hir_to_ir_roundtrips_for_minimal_program() {
 #[test]
 fn returns_fresh_alloc_stamps_return_noalias_end_to_end() {
     use axle_hir::{HirBlock, HirFunction, HirProgram};
-    use axle_hir_core::{HirType, ReturnPointerClaim};
+    use axle_hir_core::ty::HirType;
+    use axle_hir_core::verdict::ReturnPointerClaim;
 
     let sp = Span::dummy();
     let mut make = HirFunction {
@@ -92,7 +94,7 @@ fn returns_fresh_alloc_stamps_return_noalias_end_to_end() {
 /// alias the caller's storage, so a `noalias` there would miscompile.
 #[test]
 fn no_fresh_alloc_stamp_omits_return_noalias_end_to_end() {
-    use axle_hir_core::ReturnPointerClaim;
+    use axle_hir_core::verdict::ReturnPointerClaim;
 
     let sp = Span::dummy();
     let mut identity = HirFunction {
@@ -130,7 +132,8 @@ fn no_fresh_alloc_stamp_omits_return_noalias_end_to_end() {
 #[test]
 fn compile_hir_to_bitcode_emits_bitcode_magic() {
     use axle_hir::{HirBlock, HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt, HirStmtKind};
-    use axle_hir_core::{HirNodeId, HirType};
+    use axle_hir_core::ids::HirNodeId;
+    use axle_hir_core::ty::HirType;
 
     let sp = Span::dummy();
     let main = HirFunction {
@@ -169,7 +172,8 @@ fn compile_hir_to_bitcode_emits_bitcode_magic() {
 #[test]
 fn merge_bitcodes_folds_multiple_blobs() {
     use axle_hir::{HirBlock, HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt, HirStmtKind};
-    use axle_hir_core::{HirNodeId, HirType};
+    use axle_hir_core::ids::HirNodeId;
+    use axle_hir_core::ty::HirType;
 
     fn bc_for(fn_name: &str) -> Vec<u8> {
         let sp = Span::dummy();
@@ -222,7 +226,8 @@ fn with_opt_level_o2_strips_redundant_alloca() {
     use axle_hir::{
         HirBlock, HirExpr, HirExprKind, HirFunction, HirParameter, HirProgram, HirStmt, HirStmtKind,
     };
-    use axle_hir_core::{HirNodeId, HirType, ParamId};
+    use axle_hir_core::ids::{HirNodeId, ParamId};
+    use axle_hir_core::ty::HirType;
 
     let sp = Span::dummy();
     let echo = HirFunction {

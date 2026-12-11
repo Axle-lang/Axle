@@ -4,7 +4,8 @@ use axle_hir::{
     HirAwait, HirAwaitTimeout, HirElse, HirExpr, HirExprKind, HirFunction, HirLocal, HirStmt,
     HirStmtKind, HirVariableDecl,
 };
-use axle_hir_core::{HirNodeId, HirType, LocalId};
+use axle_hir_core::ids::{HirNodeId, LocalId};
+use axle_hir_core::ty::HirType;
 
 use crate::error::{ErrorCode, SemanticError};
 use crate::hir_analyses::shared::handle_flow::{self, ParamSummaries};

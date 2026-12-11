@@ -6,9 +6,10 @@ use axle_hir::{
     HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirParameter, HirProgram, HirSpawn, HirStmt,
     HirStmtKind, HirTypeDef,
 };
-use axle_hir_core::{
-    ArrayElementCleanup, ArraySize, AsyncDropKind, HandedRelease, HirNodeId, HirType, ParamId,
-    SpawnResult, SpawnRuntime, TypeId,
+use axle_hir_core::ids::{HirNodeId, ParamId, TypeId};
+use axle_hir_core::ty::{ArraySize, HirType};
+use axle_hir_core::verdict::{
+    ArrayElementCleanup, AsyncDropKind, HandedRelease, SpawnResult, SpawnRuntime,
 };
 
 use axle_codegen_llvm_kernel::ir::Context;

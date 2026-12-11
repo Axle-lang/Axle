@@ -70,7 +70,8 @@ pub(crate) use run::run;
 mod tests {
     use std::collections::HashSet;
 
-    use axle_hir_core::{HirNodeId, LocalId, Reason};
+    use axle_hir_core::ids::{HirNodeId, LocalId};
+    use axle_hir_core::stamp::Reason;
 
     use axle_sema_decisions::{Blocker, Outcome};
     use axle_sema_kernel::graph::dominators::{BlockId, DomTree};

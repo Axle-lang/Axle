@@ -9,7 +9,8 @@
 
 use axle_hir::visitor::{walk_hir_stmt, HirVisit};
 use axle_hir::{HirExprKind, HirProgram, HirStmt, HirStmtKind};
-use axle_hir_core::{CmpOp, LoopUnrollDirective};
+use axle_hir_core::ops::CmpOp;
+use axle_hir_core::verdict::LoopUnrollDirective;
 
 use super::analyze_code;
 

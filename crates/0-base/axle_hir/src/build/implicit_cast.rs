@@ -11,7 +11,8 @@
 
 use std::mem;
 
-use axle_hir_core::{CastKind, HirType, ScalarSignedness};
+use axle_hir_core::ops::CastKind;
+use axle_hir_core::ty::{HirType, ScalarSignedness};
 
 use crate::{HirCastExpr, HirExpr, HirExprKind, NodeIdAllocator};
 
@@ -72,7 +73,7 @@ impl HirExpr {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir_core::HirNodeId;
+    use axle_hir_core::ids::HirNodeId;
 
     use super::*;
 

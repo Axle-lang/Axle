@@ -3,7 +3,7 @@
 //! states what an overflow means, never to a call.
 //!
 //! Entry: a method call on an integer receiver whose name is a row of
-//! [`axle_hir_core::integer_intents`]. Exit: an `ArithBinary` node carrying that
+//! [`axle_hir_core::tables::integer_intents`]. Exit: an `ArithBinary` node carrying that
 //! row's [`ArithOverflow`] (`wrappingNeg` is `0 wrappingSub x`), typed `T`, or
 //! `T | null` for the `checked*` family. An operand that is not the receiver's own
 //! integer type, and a wrong argument count, are refused here (E0810, E0811).
@@ -14,8 +14,10 @@
 
 use axle_diagnostics::Span;
 use axle_hir::{HirExpr, HirExprKind};
-use axle_hir_core::integer_intents::{IntegerIntent, IntentOperation};
-use axle_hir_core::{ArithOp, ArithOverflow, HirType};
+use axle_hir_core::ops::ArithOp;
+use axle_hir_core::tables::integer_intents::{IntegerIntent, IntentOperation};
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::ArithOverflow;
 
 use super::primitives::PrimitiveMethodCall;
 use crate::error::SemanticError;

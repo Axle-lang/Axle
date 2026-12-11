@@ -20,7 +20,7 @@
 //! formed.
 
 use axle_hir::HirExpr;
-use axle_hir_core::HirLenSource;
+use axle_hir_core::verdict::HirLenSource;
 
 use axle_codegen_llvm_kernel::compare::{IntCmp, OrderRel, Signedness};
 use axle_codegen_llvm_kernel::ir::Int;

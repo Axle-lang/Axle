@@ -16,7 +16,8 @@
 
 use axle_hir::visitor::HirVisitMut;
 use axle_hir::{HirBlock, HirTypeIdRewrite, NodeIdAllocator};
-use axle_hir_core::{FunctionId, HirType, StringId, TypeId};
+use axle_hir_core::ids::{FunctionId, StringId, TypeId};
+use axle_hir_core::ty::HirType;
 
 use super::match_type_fold::{FoldMatchTypes, MatchTypeInstFailure};
 use super::rebinding::Rebinding;

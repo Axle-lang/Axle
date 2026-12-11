@@ -1,7 +1,7 @@
 //! What is settled about a bulk array statement: the shape its copy lowers to,
 //! and what stands for the per-element guards it replaced.
 
-use crate::HirLenSource;
+use crate::verdict::HirLenSource;
 
 /// What stands for the per-element guards a bulk copy replaced.
 ///

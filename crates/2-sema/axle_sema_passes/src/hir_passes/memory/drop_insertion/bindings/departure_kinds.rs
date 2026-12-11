@@ -12,7 +12,8 @@
 
 use std::collections::HashMap;
 
-use axle_hir_core::{DepartureKind, HirNodeId, LocalId};
+use axle_hir_core::ids::{HirNodeId, LocalId};
+use axle_hir_core::verdict::DepartureKind;
 
 use axle_hir::HirFunction;
 
@@ -171,7 +172,7 @@ mod tests {
         HirBlock, HirConditional, HirExpr, HirExprKind, HirFunction, HirStmt, HirStmtKind,
         HirVariableDecl,
     };
-    use axle_hir_core::HirType;
+    use axle_hir_core::ty::HirType;
 
     use super::*;
     use crate::hir_passes::memory::drop_insertion::test_support::{

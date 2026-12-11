@@ -26,7 +26,7 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_common::Mutability;
-use axle_hir_core::{GlobalId, LocalId};
+use axle_hir_core::ids::{GlobalId, LocalId};
 
 use axle_hir::visitor::{walk_hir_expr_mut, walk_hir_function_mut, HirVisitMut};
 use axle_hir::{
@@ -400,10 +400,10 @@ fn try_fold_in_place(expr: &mut HirExpr) {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{HirArithBinary, HirBitBinary, HirGlobal, HirLValue, HirUnaryExpr};
-    use axle_hir_core::{
-        ArithOp, BitOp, CompoundOp, FunctionId, HirFunctionKind, HirNodeId, HirType, IncDecOp,
-        LocalId, ScalarSignedness, SlotClass, UnaryOp,
-    };
+    use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId};
+    use axle_hir_core::ops::{ArithOp, BitOp, CompoundOp, IncDecOp, UnaryOp};
+    use axle_hir_core::ty::{HirType, ScalarSignedness};
+    use axle_hir_core::verdict::{HirFunctionKind, SlotClass};
 
     use super::*;
 
@@ -534,7 +534,7 @@ mod tests {
     #[test]
     fn record_const_binding_accepts_foldable_arith_init() {
         use axle_hir::HirVariableDecl;
-        use axle_hir_core::LocalId;
+        use axle_hir_core::ids::LocalId;
         let stmt = HirStmt::new(
             HirStmtKind::VariableDecl(HirVariableDecl {
                 local: LocalId::new(3),
@@ -561,7 +561,7 @@ mod tests {
     #[test]
     fn record_const_binding_rejects_out_of_range_init() {
         use axle_hir::HirVariableDecl;
-        use axle_hir_core::LocalId;
+        use axle_hir_core::ids::LocalId;
         let i8_lit = |v: i128| {
             HirExpr::new(
                 HirNodeId::new(0),
@@ -608,7 +608,7 @@ mod tests {
         // After fold, the body's `Local(N) + 14` should collapse to
         // `IntLiteral(35)`.
         use axle_hir::{HirLocal, HirVariableDecl};
-        use axle_hir_core::LocalId;
+        use axle_hir_core::ids::LocalId;
         let n_id = LocalId::new(0);
         let stmts = vec![
             HirStmt::new(
@@ -671,7 +671,7 @@ mod tests {
     fn block(more: Vec<HirStmt>) -> axle_hir::HirBlock {
         let mut stmts = vec![HirStmt::new(
             HirStmtKind::VariableDecl(axle_hir::HirVariableDecl {
-                local: axle_hir_core::LocalId::new(0),
+                local: axle_hir_core::ids::LocalId::new(0),
                 name: "w".into(),
                 ty: HirType::I64,
                 init: Some(lit(16)),
@@ -688,7 +688,7 @@ mod tests {
             HirNodeId::new(0),
             Span::dummy(),
             HirType::I64,
-            HirExprKind::Local(axle_hir_core::LocalId::new(id)),
+            HirExprKind::Local(axle_hir_core::ids::LocalId::new(id)),
         )
     }
 
@@ -702,7 +702,7 @@ mod tests {
             Span::dummy(),
             HirType::I64,
             HirExprKind::Assign(axle_hir::HirAssignExpr {
-                target: HirLValue::Local(axle_hir_core::LocalId::new(id)),
+                target: HirLValue::Local(axle_hir_core::ids::LocalId::new(id)),
                 value: Box::new(lit(8)),
             }),
         ))
@@ -754,7 +754,7 @@ mod tests {
             HirType::I64,
             HirExprKind::IncDec(axle_hir::HirIncDecExpr {
                 exactness: Default::default(),
-                target: HirLValue::Local(axle_hir_core::LocalId::new(0)),
+                target: HirLValue::Local(axle_hir_core::ids::LocalId::new(0)),
                 op: IncDecOp::PostInc,
             }),
         ));
@@ -769,7 +769,7 @@ mod tests {
             HirType::I64,
             HirExprKind::Compound(axle_hir::HirCompoundExpr {
                 exactness: Default::default(),
-                target: HirLValue::Local(axle_hir_core::LocalId::new(0)),
+                target: HirLValue::Local(axle_hir_core::ids::LocalId::new(0)),
                 op: CompoundOp::Arith(ArithOp::Add),
                 value: Box::new(lit(1)),
             }),
@@ -1042,7 +1042,7 @@ mod tests {
     fn program_reading_a_global(ty: HirType, init: axle_hir::HirConstValue) -> HirProgram {
         let mut program = HirProgram::new();
         program.globals.push(HirGlobal {
-            id: axle_hir_core::GlobalId::new(0),
+            id: axle_hir_core::ids::GlobalId::new(0),
             name: "N".into(),
             ty: ty.clone(),
             init,
@@ -1052,7 +1052,7 @@ mod tests {
             HirNodeId::new(0),
             Span::dummy(),
             ty,
-            HirExprKind::Global(axle_hir_core::GlobalId::new(0)),
+            HirExprKind::Global(axle_hir_core::ids::GlobalId::new(0)),
         );
         program.push_function(HirFunction {
             id: FunctionId::new(0),

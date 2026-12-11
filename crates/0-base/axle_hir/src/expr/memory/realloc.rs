@@ -24,7 +24,7 @@
 //! descends into them as it does any other child: skipping them would leave an
 //! id-remap or a reference validation blind to a live subtree.
 
-use axle_hir_core::CopyBounds;
+use axle_hir_core::verdict::CopyBounds;
 
 use crate::expr::{HirExpr, HirNewArray};
 

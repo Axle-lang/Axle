@@ -252,7 +252,8 @@ impl HirExprKind {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir_core::{HirNodeId, HirType, LocalId};
+    use axle_hir_core::ids::{HirNodeId, LocalId};
+    use axle_hir_core::ty::HirType;
 
     use super::*;
     use crate::HirAssignExpr;
@@ -316,20 +317,20 @@ mod tests {
         HirLValue::Field {
             receiver: Box::new(receiver),
             index: 0,
-            origin: axle_hir_core::TypeId::new(1),
-            bytes: axle_hir_core::AccessBytes::default(),
+            origin: axle_hir_core::ids::TypeId::new(1),
+            bytes: axle_hir_core::verdict::AccessBytes::default(),
         }
     }
 
     fn pointer_type() -> HirType {
-        HirType::HeapOwned(Box::new(HirType::User(axle_hir_core::TypeId::new(2))))
+        HirType::HeapOwned(Box::new(HirType::User(axle_hir_core::ids::TypeId::new(2))))
     }
 
     #[test]
     fn test_binding_rebinding_ignores_a_store_through_a_field() {
         let target = field_store(local_of_type(
             INLINE_RECORD,
-            HirType::User(axle_hir_core::TypeId::new(3)),
+            HirType::User(axle_hir_core::ids::TypeId::new(3)),
         ));
         let write = ExprWrite::Place(&target);
         assert_eq!(write.binding(WriteReach::Rebinding), None);
@@ -339,7 +340,7 @@ mod tests {
     fn test_binding_slot_bytes_follows_an_inline_receiver_only() {
         let inline = field_store(local_of_type(
             INLINE_RECORD,
-            HirType::User(axle_hir_core::TypeId::new(3)),
+            HirType::User(axle_hir_core::ids::TypeId::new(3)),
         ));
         let pointed = field_store(local_of_type(POINTER_RECEIVER, pointer_type()));
         assert_eq!(
@@ -375,9 +376,9 @@ mod tests {
         let field = expr(HirExprKind::Field(crate::HirFieldExpr {
             receiver: Box::new(local_of_type(POINTER_RECEIVER, pointer_type())),
             index: 0,
-            origin: axle_hir_core::TypeId::new(1),
-            load_attrs: axle_hir_core::LoadAbiAttrs::default(),
-            bytes: axle_hir_core::AccessBytes::default(),
+            origin: axle_hir_core::ids::TypeId::new(1),
+            load_attrs: axle_hir_core::verdict::LoadAbiAttrs::default(),
+            bytes: axle_hir_core::verdict::AccessBytes::default(),
             receiver_storage: Default::default(),
         }));
         let write = ExprWrite::AddrOf(&field);
@@ -390,13 +391,16 @@ mod tests {
 
     #[test]
     fn test_binding_address_of_a_field_is_bare_only_at_rebinding_reach() {
-        let record = local_of_type(INLINE_RECORD, HirType::User(axle_hir_core::TypeId::new(3)));
+        let record = local_of_type(
+            INLINE_RECORD,
+            HirType::User(axle_hir_core::ids::TypeId::new(3)),
+        );
         let field = expr(HirExprKind::Field(crate::HirFieldExpr {
             receiver: Box::new(record),
             index: 0,
-            origin: axle_hir_core::TypeId::new(1),
-            load_attrs: axle_hir_core::LoadAbiAttrs::default(),
-            bytes: axle_hir_core::AccessBytes::default(),
+            origin: axle_hir_core::ids::TypeId::new(1),
+            load_attrs: axle_hir_core::verdict::LoadAbiAttrs::default(),
+            bytes: axle_hir_core::verdict::AccessBytes::default(),
             receiver_storage: Default::default(),
         }));
         let write = ExprWrite::AddrOf(&field);

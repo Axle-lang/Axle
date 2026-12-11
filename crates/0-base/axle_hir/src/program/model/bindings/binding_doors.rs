@@ -5,9 +5,10 @@
 //! the door names its writer: `git grep set_<fact>` lists the pass that
 //! concludes it.
 
-use axle_hir_core::{
+use axle_hir_core::ty::SlotWindow;
+use axle_hir_core::verdict::{
     BodyKeep, CallerElements, ContainerMove, LaunchJoins, LocalRole, ParamAbiAttrs, ParamPassing,
-    ParamRcConvention, PointerNullability, SlotClass, SlotWindow,
+    ParamRcConvention, PointerNullability, SlotClass,
 };
 
 use crate::program::model::binding::{HirLocal, HirParameter};

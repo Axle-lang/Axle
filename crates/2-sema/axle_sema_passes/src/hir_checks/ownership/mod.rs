@@ -54,7 +54,9 @@ mod tests {
     use axle_hir::{
         HirBlock, HirExpr, HirExprKind, HirFunction, HirLocal, HirProgram, HirStmt, HirStmtKind,
     };
-    use axle_hir_core::{FunctionId, HirFunctionKind, HirNodeId, HirType, LocalId, SlotClass};
+    use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId};
+    use axle_hir_core::ty::HirType;
+    use axle_hir_core::verdict::{HirFunctionKind, SlotClass};
 
     use super::*;
     use crate::error::ErrorCode;

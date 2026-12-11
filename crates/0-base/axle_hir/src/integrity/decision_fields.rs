@@ -43,7 +43,7 @@ pub struct Field {
     pub name: &'static str,
     /// The verdict itself.
     pub value: String,
-    /// `[Pass: Reason]` when the field is [`Stamped`](axle_hir_core::Stamped), `None`
+    /// `[Pass: Reason]` when the field is [`Stamped`](axle_hir_core::stamp::Stamped), `None`
     /// for a bare field. The absence is information: it says the decision has
     /// no attributable proof, not that none was made.
     pub provenance: Option<String>,
@@ -59,11 +59,11 @@ impl Field {
     }
 }
 
-/// A [`Stamped`](axle_hir_core::Stamped) decision — the value, and who concluded it.
+/// A [`Stamped`](axle_hir_core::stamp::Stamped) decision — the value, and who concluded it.
 ///
 /// The provenance is part of the answer, not a footnote: two passes proving the
 /// same value from different premises are two different states of the program.
-fn stamped<T: std::fmt::Debug>(name: &'static str, s: &axle_hir_core::Stamped<T>) -> Field {
+fn stamped<T: std::fmt::Debug>(name: &'static str, s: &axle_hir_core::stamp::Stamped<T>) -> Field {
     Field {
         name,
         value: format!("{:?}", s.value),
@@ -328,10 +328,13 @@ pub fn for_each(expr: &HirExpr, mut f: impl FnMut(Field)) {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir_core::{
-        AccessBytes, ArithOp, AsyncDropKind, CallReturn, CastKind, FunctionId, HirLenSource,
-        HirNodeId, HirType, IndexSignedness, LocalId, NarrowingFit, PassId, ProvenRange, Reason,
-        SpawnResult, SpawnRuntime, Stamped, TypeId,
+    use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, TypeId};
+    use axle_hir_core::ops::{ArithOp, CastKind};
+    use axle_hir_core::stamp::{PassId, Reason, Stamped};
+    use axle_hir_core::ty::HirType;
+    use axle_hir_core::verdict::{
+        AccessBytes, AsyncDropKind, CallReturn, HirLenSource, IndexSignedness, NarrowingFit,
+        ProvenRange, SpawnResult, SpawnRuntime,
     };
 
     use super::{for_each, Field};

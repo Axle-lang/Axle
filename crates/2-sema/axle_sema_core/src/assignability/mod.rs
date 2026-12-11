@@ -13,7 +13,8 @@ mod rules;
 
 use axle_common::IntBits;
 use axle_hir::{HirExpr, HirExprKind, HirProgram, HirTypeDef};
-use axle_hir_core::{Conversion, HirType, TypeId};
+use axle_hir_core::ids::TypeId;
+use axle_hir_core::ty::{Conversion, HirType};
 
 /// The class a plain `new T(...)` (a `HeapAlloc`) allocates when it flows into
 /// a refcounted `HeapShared` slot, else `None`.
@@ -359,7 +360,8 @@ mod promote_tests {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir_core::{HirAllocStrategy, HirNodeId};
+    use axle_hir_core::ids::HirNodeId;
+    use axle_hir_core::verdict::HirAllocStrategy;
 
     use super::*;
     use HirType::*;
@@ -408,7 +410,7 @@ mod tests {
     /// case.
     #[test]
     fn test_is_assignable_byte_buffer_into_byte_array_is_identity() {
-        use axle_hir_core::ArraySize;
+        use axle_hir_core::ty::ArraySize;
         let buf = Array {
             elem: Box::new(I8),
             size: ArraySize::Dynamic,
@@ -428,7 +430,7 @@ mod tests {
     /// or measuring one through an array slot reads past the value.
     #[test]
     fn test_is_assignable_heap_owned_into_array_slot_is_refused() {
-        use axle_hir_core::ArraySize;
+        use axle_hir_core::ty::ArraySize;
         let i32buf = HeapOwned(Box::new(I32));
         let i32arr = Array {
             elem: Box::new(I32),
@@ -457,7 +459,7 @@ mod tests {
     /// to `i64` as a value.
     #[test]
     fn test_is_assignable_heap_owned_numeric_into_wider_array_init_is_refused() {
-        use axle_hir_core::ArraySize;
+        use axle_hir_core::ty::ArraySize;
         let i32buf = HeapOwned(Box::new(I32));
         let i64arr = Array {
             elem: Box::new(I64),
@@ -482,7 +484,7 @@ mod tests {
     /// GEP stride.
     #[test]
     fn array_to_array_same_elem_flows() {
-        use axle_hir_core::ArraySize;
+        use axle_hir_core::ty::ArraySize;
         let from = Array {
             elem: Box::new(I32),
             size: ArraySize::Static(4),
@@ -500,7 +502,7 @@ mod tests {
     /// backing store would read out of bounds.
     #[test]
     fn array_to_array_widening_elem_rejected() {
-        use axle_hir_core::ArraySize;
+        use axle_hir_core::ty::ArraySize;
         let from = Array {
             elem: Box::new(I8),
             size: ArraySize::Dynamic,
@@ -658,7 +660,7 @@ mod tests {
     fn user_subclass_walk_accepts_only_downcast() {
         let animal = User(TypeId::new(1));
         let cat = User(TypeId::new(2));
-        let sub_walk = |sub: axle_hir_core::TypeId, sup: axle_hir_core::TypeId| -> bool {
+        let sub_walk = |sub: axle_hir_core::ids::TypeId, sup: axle_hir_core::ids::TypeId| -> bool {
             if sub == sup {
                 return true;
             }
@@ -757,7 +759,7 @@ mod tests {
     fn user_unrelated_rejected_with_or_without_hierarchy() {
         let cat = User(TypeId::new(1));
         let plane = User(TypeId::new(2));
-        let no_base = |_: axle_hir_core::TypeId, _: axle_hir_core::TypeId| false;
+        let no_base = |_: axle_hir_core::ids::TypeId, _: axle_hir_core::ids::TypeId| false;
         assert!(!is_assignable_checked(
             &cat,
             &plane,
@@ -780,7 +782,7 @@ mod tests {
         let owned_cat = HirType::HeapOwned(Box::new(cat));
         let owned_animal = HirType::HeapOwned(Box::new(animal));
         let owned_plane = HirType::HeapOwned(Box::new(plane));
-        let sub_walk = |sub: axle_hir_core::TypeId, sup: axle_hir_core::TypeId| -> bool {
+        let sub_walk = |sub: axle_hir_core::ids::TypeId, sup: axle_hir_core::ids::TypeId| -> bool {
             sub == sup || (sub == TypeId::new(2) && sup == TypeId::new(1))
         };
         assert!(is_assignable_checked(

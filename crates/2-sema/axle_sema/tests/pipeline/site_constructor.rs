@@ -8,7 +8,8 @@
 
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
 use axle_hir::{HirExpr, HirProgram};
-use axle_hir_core::{FunctionId, HirFunctionKind, TypeId};
+use axle_hir_core::ids::{FunctionId, TypeId};
+use axle_hir_core::verdict::HirFunctionKind;
 
 use super::analyze_code;
 

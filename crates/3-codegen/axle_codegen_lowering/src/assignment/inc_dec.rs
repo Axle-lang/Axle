@@ -13,7 +13,8 @@
 //! to ±Inf).
 
 use axle_hir::HirIncDecExpr;
-use axle_hir_core::{ArithOp, HirType, IncDecOp};
+use axle_hir_core::ops::{ArithOp, IncDecOp};
+use axle_hir_core::ty::HirType;
 
 use axle_codegen_llvm_kernel::ir::Value;
 use axle_codegen_llvm_kernel::widths::SignFill;

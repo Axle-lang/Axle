@@ -16,7 +16,10 @@
 
 use std::mem;
 
-use axle_hir_core::{CastKind, NarrowingFit, Reason, ScalarSignedness};
+use axle_hir_core::ops::CastKind;
+use axle_hir_core::stamp::Reason;
+use axle_hir_core::ty::ScalarSignedness;
+use axle_hir_core::verdict::NarrowingFit;
 
 use crate::expr::{HirExpr, HirExprKind};
 
@@ -69,7 +72,9 @@ impl HirExpr {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir_core::{HirNodeId, HirType, LocalId, PassId, Stamped};
+    use axle_hir_core::ids::{HirNodeId, LocalId};
+    use axle_hir_core::stamp::{PassId, Stamped};
+    use axle_hir_core::ty::HirType;
 
     use super::*;
     use crate::expr::HirCastExpr;

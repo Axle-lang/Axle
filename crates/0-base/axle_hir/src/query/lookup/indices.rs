@@ -9,8 +9,8 @@
 
 use std::collections::{BTreeMap, HashMap};
 
+use axle_hir_core::ids::{FunctionId, TypeId};
 use axle_hir_core::naming::{ctor_of, dtor_of};
-use axle_hir_core::{FunctionId, TypeId};
 
 use crate::program::{HirProgram, HirTypeDef};
 
@@ -83,7 +83,7 @@ impl<'hir> TypeIndices<'hir> {
         // post-rewrite name (the stdlib build mangles a cloned ctor to the
         // canonical FFI symbol, dropping `::__ctor`) still resolves; the
         // name-based fallback below covers a plain `Free` registration.
-        use axle_hir_core::HirFunctionKind;
+        use axle_hir_core::verdict::HirFunctionKind;
         for f in &program.functions {
             match f.kind {
                 HirFunctionKind::Constructor { class, .. } => {
@@ -162,7 +162,7 @@ impl<'hir> TypeIndices<'hir> {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir_core::HirType;
+    use axle_hir_core::ty::HirType;
 
     use super::*;
     use crate::program::{HirFunction, HirProgram, HirTypeDef};

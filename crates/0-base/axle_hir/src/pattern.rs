@@ -9,7 +9,7 @@
 //! surfaces `CodegenError::Unsupported` instead of silently evaluating
 //! to `false`.
 
-use axle_hir_core::{LocalId, StringId, TypeId};
+use axle_hir_core::ids::{LocalId, StringId, TypeId};
 
 use crate::expr::HirExpr;
 

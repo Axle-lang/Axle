@@ -31,7 +31,8 @@ use axle_hir::visitor::{walk_hir_expr, walk_hir_lvalue, walk_hir_stmt, HirVisit}
 use axle_hir::{
     HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind,
 };
-use axle_hir_core::{builtins, BoundsCheckPolicy, HirLenSource};
+use axle_hir_core::tables::builtins;
+use axle_hir_core::verdict::{BoundsCheckPolicy, HirLenSource};
 
 use axle_sema_facts::cfg::descent::{descend, Descend, Part};
 use axle_sema_kernel::graph::dominance::{BlockId, PostDomTree};
@@ -224,9 +225,10 @@ impl HirVisit for OwnExprs {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{HirElse, HirIfStmt, HirIndexExpr};
-    use axle_hir_core::{
-        AccessBytes, ArraySize, HirNodeId, HirType, IndexSignedness, LocalId, Stamped,
-    };
+    use axle_hir_core::ids::{HirNodeId, LocalId};
+    use axle_hir_core::stamp::Stamped;
+    use axle_hir_core::ty::{ArraySize, HirType};
+    use axle_hir_core::verdict::{AccessBytes, IndexSignedness};
 
     use super::*;
 

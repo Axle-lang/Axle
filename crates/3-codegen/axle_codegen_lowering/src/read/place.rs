@@ -23,7 +23,8 @@
 //! the lowerer that emits it.
 
 use axle_hir::{HirExpr, HirExprKind, HirFieldExpr, HirIndexExpr};
-use axle_hir_core::{LocalId, ParamId, ParamRcConvention};
+use axle_hir_core::ids::{LocalId, ParamId};
+use axle_hir_core::verdict::ParamRcConvention;
 
 use super::class;
 use crate::error::{internal_err, msg, CodegenError};

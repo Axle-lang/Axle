@@ -11,7 +11,8 @@
 //! The trait is matched by its last path segment: `geo::Shape::v` and
 //! `Shape::v` both serve a trait named `Shape`.
 
-use axle_hir_core::{naming, FunctionId, TypeId};
+use axle_hir_core::ids::{FunctionId, TypeId};
+use axle_hir_core::naming;
 
 use crate::program::{HirProgram, HirTypeDef};
 

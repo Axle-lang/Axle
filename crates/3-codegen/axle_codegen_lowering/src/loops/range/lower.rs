@@ -5,7 +5,7 @@
 //! from scope, and every block the loop opened terminated.
 
 use axle_hir::HirRangeBinary;
-use axle_hir_core::LocalId;
+use axle_hir_core::ids::LocalId;
 
 use axle_codegen_llvm_kernel::ir::{Block, PhiSeal, Value};
 use axle_codegen_llvm_kernel::regions::LoopSkeleton;

@@ -19,7 +19,9 @@ use axle_hir::{
     array_fill, FillByte, HirArrayCopyStmt, HirArrayFillStmt, HirAssignExpr, HirBlock, HirExpr,
     HirExprKind, HirLValue, HirRangeBinary, HirStmt, HirStmtKind, LiteralRef,
 };
-use axle_hir_core::{ArrayBulkMode, BulkBounds, HirLenSource, HirType, LocalId};
+use axle_hir_core::ids::LocalId;
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::{ArrayBulkMode, BulkBounds, HirLenSource};
 
 use super::alias::peel_local;
 use super::{array_move, BodyFacts};

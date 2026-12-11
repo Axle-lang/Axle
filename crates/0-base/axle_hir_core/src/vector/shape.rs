@@ -6,7 +6,7 @@
 //! [`super::call_target::HirCallTarget::VectorBuiltin`] stays a collection
 //! key even though [`axle_hir_core::ty::HirType`] is `PartialEq`-only.
 
-use crate::HirType;
+use crate::ty::HirType;
 
 /// Numeric lane kind allowed for SIMD vectors. Mirrors the scalar
 /// arm of [`axle_hir_core::ty::HirType`] but restricted to the ten numeric types

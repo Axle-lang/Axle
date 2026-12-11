@@ -6,7 +6,7 @@
 //! split its guard. Exit: a verdict, nothing emitted.
 
 use axle_hir::{HirStmt, UnwindReplay};
-use axle_hir_core::CleanupSetId;
+use axle_hir_core::ids::CleanupSetId;
 
 use axle_codegen_llvm_kernel::ir::Block;
 

@@ -5,7 +5,8 @@
 
 use axle_ast::types::AxleType;
 use axle_hir_core::naming::{FUTURE_TYPE_NAME, SHARED_TYPE_NAME, WEAK_TYPE_NAME};
-use axle_hir_core::{HirType, VectorElem, VectorShape};
+use axle_hir_core::ty::HirType;
+use axle_hir_core::vector::{VectorElem, VectorShape};
 
 /// Parse a SIMD vector type name (`<scalar>x<lanes>`) into its
 /// `HirType::Vec` shape. Returns `None` for any other name.
@@ -58,7 +59,7 @@ pub(super) fn builtin_generic_wrapper<'a>(
 
 #[cfg(test)]
 mod tests {
-    use axle_hir_core::{VectorElem, VectorShape};
+    use axle_hir_core::vector::{VectorElem, VectorShape};
 
     use super::*;
 

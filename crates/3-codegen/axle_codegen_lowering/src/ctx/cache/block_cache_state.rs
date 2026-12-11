@@ -18,7 +18,7 @@
 
 use std::collections::HashMap;
 
-use axle_hir_core::CleanupSetId;
+use axle_hir_core::ids::CleanupSetId;
 
 use axle_codegen_kernel::caches::{BlockScoped, FnScoped, ScopedCacheSet};
 

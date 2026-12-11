@@ -17,7 +17,8 @@ use axle_ast::types::AxleType;
 use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
 use axle_hir::{HirCastExpr, HirExpr, HirExprKind, HirTypeCheck};
-use axle_hir_core::{CastKind, HirType, ScalarSignedness};
+use axle_hir_core::ops::CastKind;
+use axle_hir_core::ty::{HirType, ScalarSignedness};
 use axle_interval::Interval;
 
 use super::cast_classify::{

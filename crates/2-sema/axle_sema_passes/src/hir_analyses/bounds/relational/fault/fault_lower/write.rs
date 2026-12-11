@@ -18,7 +18,9 @@ use axle_hir::{
     refresh_subtree_ids, HirAccessor, HirBlock, HirExpr, HirExprKind, HirLValue, HirProgram,
     HirStmt, HirStmtKind,
 };
-use axle_hir_core::{BoundsCheckPolicy, FunctionId, LocalId, ParamId, PassId, Reason, Stamped};
+use axle_hir_core::ids::{FunctionId, LocalId, ParamId};
+use axle_hir_core::stamp::{PassId, Reason, Stamped};
+use axle_hir_core::verdict::BoundsCheckPolicy;
 
 use axle_sema_kernel::dataflow::iterate_to_fixpoint;
 
@@ -405,10 +407,13 @@ mod tests {
         HirArithBinary, HirAssignExpr, HirBitBinary, HirCallExpr, HirCallTarget, HirCastExpr,
         HirCmpBinary, HirFieldExpr, HirIndexExpr, HirVariableDecl,
     };
-    use axle_hir_core::{
-        AccessBytes, ArithOp, ArithOverflow, BitOp, CastKind, CmpOp, DivFacts, DivGuard,
-        HirLenSource, HirNodeId, HirType, IndexSignedness, OverflowSafety, ParamId, PassId, Reason,
-        ScalarSignedness, Stamped, TypeId,
+    use axle_hir_core::ids::{HirNodeId, ParamId, TypeId};
+    use axle_hir_core::ops::{ArithOp, BitOp, CastKind, CmpOp};
+    use axle_hir_core::stamp::{PassId, Reason, Stamped};
+    use axle_hir_core::ty::{HirType, ScalarSignedness};
+    use axle_hir_core::verdict::{
+        AccessBytes, ArithOverflow, DivFacts, DivGuard, HirLenSource, IndexSignedness,
+        OverflowSafety,
     };
 
     use crate::tests::{analyze_code_without_transforms, user_fn};

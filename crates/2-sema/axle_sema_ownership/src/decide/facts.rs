@@ -3,7 +3,7 @@
 //! Every field is a property of the storage — does it outlive its frame, where
 //! does it leave — never the spelling of the node that allocated it.
 
-use axle_hir_core::{DepartureKind, Retention};
+use axle_hir_core::verdict::{DepartureKind, Retention};
 
 use super::release::ReclaimingTier;
 

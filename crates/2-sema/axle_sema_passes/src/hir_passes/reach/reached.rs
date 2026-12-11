@@ -22,7 +22,7 @@
 //!   must not have.
 
 use axle_hir::{HirFunction, HirProgram};
-use axle_hir_core::{CrateId, FunctionId, TypeId};
+use axle_hir_core::ids::{CrateId, FunctionId, TypeId};
 
 use axle_sema_facts::call::edge::CallEdge;
 use axle_sema_facts::call::from_hir::{self, EdgeSemantics, TraitPolicy};

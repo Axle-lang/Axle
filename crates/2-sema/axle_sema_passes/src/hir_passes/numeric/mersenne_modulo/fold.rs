@@ -16,9 +16,9 @@ use axle_hir::{
     refresh_subtree_ids, HirArithBinary, HirBitBinary, HirCmpBinary, HirConditional, HirExpr,
     HirExprKind, NodeBuilder, NodeIdAllocator,
 };
-use axle_hir_core::{
-    ArithOp, ArithOverflow, BitOp, CmpOp, HirType, OverflowSafety, ScalarSignedness,
-};
+use axle_hir_core::ops::{ArithOp, BitOp, CmpOp};
+use axle_hir_core::ty::{HirType, ScalarSignedness};
+use axle_hir_core::verdict::{ArithOverflow, OverflowSafety};
 
 use super::divisor::MersenneDivisor;
 

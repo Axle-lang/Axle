@@ -18,7 +18,7 @@
 
 use axle_ast::Visibility;
 use axle_hir::HirTypeDef;
-use axle_hir_core::{MethodId, TypeId};
+use axle_hir_core::ids::{MethodId, TypeId};
 
 use super::bounds;
 use super::method_clone::{clone_method_for_instance, Instantiation};
@@ -27,7 +27,7 @@ use crate::hir_builder::ctx::{LowerCtx, MethodEntry};
 /// One gated method satisfied by this instantiation: its template
 /// `FunctionId` and the source name the materialised clone is keyed under.
 struct Satisfied {
-    template_fid: axle_hir_core::FunctionId,
+    template_fid: axle_hir_core::ids::FunctionId,
     short_name: String,
 }
 
@@ -71,7 +71,7 @@ pub(super) fn materialise(ctx: &mut LowerCtx, inst: &Instantiation<'_>) {
 /// shared borrow of `ctx.program.class_when_methods` is released before the
 /// per-method bound check (which borrows `ctx` too).
 fn collect_satisfied(ctx: &LowerCtx, inst: &Instantiation<'_>) -> Vec<Satisfied> {
-    let candidates: Vec<(axle_hir_core::FunctionId, usize, Vec<TypeId>, String)> = ctx
+    let candidates: Vec<(axle_hir_core::ids::FunctionId, usize, Vec<TypeId>, String)> = ctx
         .program
         .class_when_methods
         .iter()
@@ -108,7 +108,7 @@ fn collect_satisfied(ctx: &LowerCtx, inst: &Instantiation<'_>) -> Vec<Satisfied>
 fn append_instance_method(
     ctx: &mut LowerCtx,
     instance_id: TypeId,
-    fid: axle_hir_core::FunctionId,
+    fid: axle_hir_core::ids::FunctionId,
 ) -> Option<u32> {
     if let Some(HirTypeDef::Class { methods, .. }) = ctx.program.types_def_mut(instance_id) {
         let idx = methods.len() as u32;

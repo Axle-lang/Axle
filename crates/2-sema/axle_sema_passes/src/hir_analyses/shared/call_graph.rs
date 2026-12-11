@@ -19,13 +19,13 @@
 use std::collections::HashSet;
 
 use axle_hir::HirProgram;
-use axle_hir_core::FunctionId;
+use axle_hir_core::ids::FunctionId;
 
 use axle_sema_facts::call::from_hir;
 use axle_sema_kernel::dataflow;
 
 /// The functions that lie on a direct-call cycle. A function in this set
-/// must never be stamped [`axle_hir_core::InlineHint::Always`].
+/// must never be stamped [`axle_hir_core::verdict::InlineHint::Always`].
 ///
 /// This is the domain half: build the Axle call graph (walk each body,
 /// resolve every concrete `call` target to a `FunctionId`, index it as an
@@ -76,7 +76,8 @@ mod tests {
         HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirProgram,
         HirStmt, HirStmtKind,
     };
-    use axle_hir_core::{HirNodeId, HirType};
+    use axle_hir_core::ids::HirNodeId;
+    use axle_hir_core::ty::HirType;
 
     use super::*;
 

@@ -12,7 +12,8 @@
 
 use axle_common::IntBits;
 use axle_hir::HirParameter;
-use axle_hir_core::{HirType, ParamPassing};
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::ParamPassing;
 
 use axle_codegen_llvm_kernel::calls::{CallShape, FnParams};
 use axle_codegen_llvm_kernel::types::{FnRepr, Packing, Repr, StructRepr};

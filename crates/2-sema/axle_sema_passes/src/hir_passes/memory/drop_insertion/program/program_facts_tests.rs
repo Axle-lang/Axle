@@ -8,10 +8,9 @@ use axle_hir::{
     HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirFieldExpr, HirFunction, HirLValue,
     HirParameter, HirProgram, HirStmt, HirStmtKind, HirTypeDef, HirVariableDecl,
 };
-use axle_hir_core::{
-    AccessBytes, FunctionId, HirFunctionKind, HirNodeId, HirType, LocalId, LocalRole, ParamId,
-    TypeId,
-};
+use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, ParamId, TypeId};
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::{AccessBytes, HirFunctionKind, LocalRole};
 
 use super::ProgramFacts;
 use crate::error::SemanticError;

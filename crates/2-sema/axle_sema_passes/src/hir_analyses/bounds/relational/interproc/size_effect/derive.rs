@@ -11,7 +11,8 @@ use axle_hir::{
     HirBlock, HirCallExpr, HirElse, HirExpr, HirExprKind, HirLValue, HirProgram, HirStmt,
     HirStmtKind,
 };
-use axle_hir_core::{FieldSlot, FunctionId, TypeId};
+use axle_hir_core::ids::{FunctionId, TypeId};
+use axle_hir_core::verdict::FieldSlot;
 
 use axle_sema_facts::call::writes;
 

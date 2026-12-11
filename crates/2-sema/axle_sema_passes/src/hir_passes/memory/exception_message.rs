@@ -29,7 +29,8 @@ use axle_hir::visitor::{walk_hir_expr, walk_hir_function, walk_hir_stmt, HirVisi
 use axle_hir::{
     CaptureSource, HirExpr, HirExprKind, HirLValue, HirParameter, HirProgram, HirStmt, HirStmtKind,
 };
-use axle_hir_core::{FunctionId, HirFunctionKind, ParamId, TypeId};
+use axle_hir_core::ids::{FunctionId, ParamId, TypeId};
+use axle_hir_core::verdict::HirFunctionKind;
 
 use axle_sema_facts::call::resolve::ALLOC_SELF_OFFSET;
 

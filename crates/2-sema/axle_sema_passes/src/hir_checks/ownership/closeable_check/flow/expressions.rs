@@ -13,7 +13,8 @@ use axle_hir::{
     ControlFlowRef, HirBlock, HirExpr, HirExprKind, HirLValue, HirMatch, HirMatchType, HirStmt,
     MutationRef,
 };
-use axle_hir_core::{naming, LocalId};
+use axle_hir_core::ids::LocalId;
+use axle_hir_core::naming;
 
 use super::{Path, Resource, Walk};
 

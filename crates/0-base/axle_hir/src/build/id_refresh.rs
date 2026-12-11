@@ -17,7 +17,7 @@
 
 use std::collections::HashMap;
 
-use axle_hir_core::HirNodeId;
+use axle_hir_core::ids::HirNodeId;
 
 use crate::visitor::{walk_hir_expr_mut, HirVisitMut};
 use crate::{HirBlock, HirExpr, HirStmt, NodeIdAllocator};
@@ -118,7 +118,8 @@ pub fn refresh_block_ids(block: &mut HirBlock, ids: &mut NodeIdAllocator) {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir_core::{ArithOp, HirType, ScalarSignedness};
+    use axle_hir_core::ops::ArithOp;
+    use axle_hir_core::ty::{HirType, ScalarSignedness};
 
     use super::*;
     use crate::expr::{HirArithBinary, HirExprKind};

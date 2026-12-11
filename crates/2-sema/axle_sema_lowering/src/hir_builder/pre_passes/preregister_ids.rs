@@ -15,7 +15,8 @@ use axle_ast::declaration::{
 use axle_common::abi::stdlib_naming;
 use axle_diagnostics::Span;
 use axle_hir::DeclaredKind;
-use axle_hir_core::{naming, GlobalId};
+use axle_hir_core::ids::GlobalId;
+use axle_hir_core::naming;
 
 use super::folded_const::FoldedConst;
 use super::global_constants::GlobalConstants;

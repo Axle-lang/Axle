@@ -11,7 +11,7 @@
 //! is refused and the binding leaks, which is the direction that stays safe.
 
 use axle_hir::{HirExpr, HirExprKind, HirVariableDecl};
-use axle_hir_core::TypeId;
+use axle_hir_core::ids::TypeId;
 
 use super::walker::Walker;
 use crate::hir_passes::memory::drop_insertion::decision::heap_site::HeapSite;

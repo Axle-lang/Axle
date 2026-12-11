@@ -9,7 +9,7 @@
 
 use std::collections::HashMap;
 
-use axle_hir_core::FunctionId;
+use axle_hir_core::ids::FunctionId;
 
 use axle_codegen_llvm_kernel::annotate::MdBuilder;
 use axle_codegen_llvm_kernel::ir::{Addr, Builder, Context, Function, Global};

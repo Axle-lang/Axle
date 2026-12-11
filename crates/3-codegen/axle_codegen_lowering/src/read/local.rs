@@ -2,7 +2,9 @@
 //! carry (an out-of-range fixture id) answers with the field's safe default, so
 //! every reader is total.
 
-use axle_hir_core::{HirType, LocalId, SlotClass};
+use axle_hir_core::ids::LocalId;
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::SlotClass;
 
 use crate::ProgramCodegen;
 

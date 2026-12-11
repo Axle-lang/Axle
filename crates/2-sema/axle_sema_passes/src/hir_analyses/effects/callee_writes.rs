@@ -17,7 +17,7 @@
 //! journal so the conservative answer is not mistaken for a pass that never ran.
 
 use axle_hir::HirProgram;
-use axle_hir_core::CalleeWrites;
+use axle_hir_core::verdict::CalleeWrites;
 
 use axle_sema_decisions::{Blocker, Decision, Outcome, Subject};
 use axle_sema_facts::call::from_hir::TraitPolicy;

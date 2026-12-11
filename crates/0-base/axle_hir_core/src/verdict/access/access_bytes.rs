@@ -33,7 +33,7 @@
 //! a store the optimiser may drop, and an overstated [`ProvenAlign`] is a
 //! misaligned access the optimiser is entitled to assume away.
 
-use crate::ProvenAlign;
+use crate::ty::ProvenAlign;
 
 /// What an access may claim about the bytes it touches.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]

@@ -34,7 +34,7 @@ use std::fmt;
 use std::sync::atomic::{AtomicU8, Ordering};
 
 use axle_diagnostics::Span;
-use axle_hir_core::{HirNodeId, TypeId};
+use axle_hir_core::ids::{HirNodeId, TypeId};
 
 use axle_hir::{HirFunction, HirTypeDef};
 
@@ -184,7 +184,7 @@ const UNNAMED: &str = "<undeclared>";
 
 #[cfg(test)]
 mod tests {
-    use axle_hir_core::LocalId;
+    use axle_hir_core::ids::LocalId;
 
     use axle_sema_ownership::{Origin, ReleaseLedger};
 

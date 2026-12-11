@@ -6,9 +6,11 @@ use axle_hir::{
     HirBlock, HirExpr, HirExprKind, HirField, HirFunction, HirParameter, HirProgram, HirStmt,
     HirStmtKind, HirTypeDef,
 };
-use axle_hir_core::{
-    ArrayElementCleanup, ArraySize, CallConvention, HirFunctionKind, HirNodeId, HirType, ParamId,
-    TraitReleaseBody, TypeId, Visibility,
+use axle_hir_core::ids::{HirNodeId, ParamId, TypeId};
+use axle_hir_core::naming::Visibility;
+use axle_hir_core::ty::{ArraySize, HirType};
+use axle_hir_core::verdict::{
+    ArrayElementCleanup, CallConvention, HirFunctionKind, TraitReleaseBody,
 };
 use axle_hir_exports::StdlibMetadata;
 

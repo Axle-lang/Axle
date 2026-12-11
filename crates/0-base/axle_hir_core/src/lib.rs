@@ -28,48 +28,9 @@
 mod cast_between;
 pub mod ids;
 pub mod naming;
-mod ops;
-mod stamp;
+pub mod ops;
+pub mod stamp;
 pub mod tables;
 pub mod ty;
-mod vector;
+pub mod vector;
 pub mod verdict;
-
-pub use ids::{
-    ArenaId, BuiltinId, CleanupSetId, CrateId, FunctionId, GlobalId, HirNodeId, ImportId, LambdaId,
-    LocalId, MethodId, ParamId, StringId, TypeId,
-};
-pub use naming::Visibility;
-pub use ops::{ArithOp, BitOp, CastKind, CmpOp, CompoundOp, IncDecOp, LogicOp, UnaryOp};
-pub use stamp::{PassId, Reason, Stamped};
-pub use tables::atomics::{AtomicCell, AtomicLowering, AtomicOperation, AtomicOrdering};
-pub use tables::intrinsics::IntrinsicLowering;
-pub use tables::vector_math::{VectorLane, VectorMath};
-pub use tables::{
-    builtin_properties, builtins, integer_intents, intrinsics, primitive_methods, vector_math,
-};
-pub use ty::{
-    nullable, AliasClass, ArraySize, BoundedWindow, Conversion, EnumPayloadDrop, FnAbi,
-    FunctionSig, HirType, LayoutRepr, PrintRendering, ProvenAlign, RecordPacking, ScalarSignedness,
-    SlotWindow, TupleLabels, TupleShape,
-};
-pub use vector::{VectorElem, VectorOp, VectorShape};
-pub use verdict::{
-    AbandonedBlockRelease, AccessBytes, AllocEscape, AllocationShape, AnnouncedRange, ArithFit,
-    ArithOverflow, ArrayBulkMode, ArrayCountCheck, ArrayCountProof, ArrayElementCleanup,
-    ArrayRelease, AsyncDropKind, AsyncFrameArrayDrop, AsyncFrameDrop, BodyKeep, BoundsCheckPolicy,
-    BranchPredictability, BufferElementCount, BulkBounds, CallConvention, CallReturn, CalleeWrites,
-    CallerBuffers, CallerElements, ClassOrigin, ClassSharing, ColdArm, ContainerMove, CopyBounds,
-    CountCeiling, CountSource, CtorDisposition, DepartureKind, DivFacts, DivGuard, DtorOrigin,
-    ElementOwnership, ErrorMask, ErrorRanks, FailureRecord, FieldReceiverStorage, FieldSlot,
-    Finalization, FpMode, FrameConfinement, FunctionAddress, HandedRelease, Heat, HirAllocStrategy,
-    HirFunctionKind, HirLenSource, HirPrecheckWindow, HirTripCount, IndexSignedness, InlineHint,
-    InlineRequest, IntExtremum, KeptAt, LastDrop, LaunchJoins, LeakReason, LoadAbiAttrs, LocalRole,
-    LoopUnrollDirective, MapUpsertOps, MemoryEffect, MonitorExclusion, NarrowingFit,
-    OverflowSafety, ParamAbiAttrs, ParamPassing, ParamRcConvention, PlainOverflow,
-    PointerNullability, ProvenRange, PurityInfo, RangeSignedness, Reach, RefcountAtomicity,
-    ResultAlias, Retention, Rethrow, ReturnPointerClaim, RttiLayout, SelfAbiKind, SharingSite,
-    SharingWitness, SharingWitnessKind, SlotClass, SlotOwnership, SpawnResult, SpawnRuntime,
-    StoreShape, SuspensionKind, TailPosition, TerminationInfo, TraitReleaseBody, UnwindOwner,
-    UpsertRole, Wait,
-};

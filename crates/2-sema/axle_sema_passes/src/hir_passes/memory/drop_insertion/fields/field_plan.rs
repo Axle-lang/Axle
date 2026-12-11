@@ -54,9 +54,10 @@ use std::collections::{HashMap, HashSet};
 
 use axle_hir::visitor::walk_hir_function;
 use axle_hir::{HirProgram, HirTypeDef};
-use axle_hir_core::{
-    ArrayElementCleanup, ElementOwnership, FieldSlot, FunctionId, HirFunctionKind, HirType,
-    LocalRole, SlotOwnership, TypeId,
+use axle_hir_core::ids::{FunctionId, TypeId};
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::{
+    ArrayElementCleanup, ElementOwnership, FieldSlot, HirFunctionKind, LocalRole, SlotOwnership,
 };
 
 use axle_sema_facts::ownership::reclaim::CleanMoveIns;
@@ -418,10 +419,11 @@ mod tests {
         HirFunction, HirIndexExpr, HirLValue, HirLocal, HirMatch, HirMatchArm, HirNullCoalesce,
         HirParameter, HirPattern, HirStmt, HirStmtKind, HirTypeDef, HirVariableDecl, UnwindEdge,
     };
-    use axle_hir_core::{
-        AccessBytes, ArraySize, CastKind, FunctionId, HirAllocStrategy, HirNodeId, LocalId,
-        MethodId, ParamId, ScalarSignedness, Visibility,
-    };
+    use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, MethodId, ParamId};
+    use axle_hir_core::naming::Visibility;
+    use axle_hir_core::ops::CastKind;
+    use axle_hir_core::ty::{ArraySize, ScalarSignedness};
+    use axle_hir_core::verdict::{AccessBytes, HirAllocStrategy};
 
     use super::*;
     use crate::hir_analyses::ffi_string_ownership::OwnedStringFacts;

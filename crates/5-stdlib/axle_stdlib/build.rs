@@ -440,7 +440,7 @@ fn rewrite_stdlib_names(hir: &mut axle_hir::HirProgram, module_path: &str) {
     // An abstract instance (`Optional<T0>` named inside `OptionalCell<T>`) is never
     // emitted or linked, and its argument is a type parameter, not an FFI
     // dimension: its functions keep their names.
-    let abstract_classes: HashSet<axle_hir_core::TypeId> = hir
+    let abstract_classes: HashSet<axle_hir_core::ids::TypeId> = hir
         .types
         .iter()
         .map(|(id, _)| *id)
@@ -782,7 +782,7 @@ fn prediscover_stdlib_classes(
     target: &TargetFacts,
 ) -> (StdlibMetadata, HashMap<String, ModuleOwnNames>) {
     use axle_ast::{ClassMember, DeclarationKind};
-    use axle_hir_core::Visibility;
+    use axle_hir_core::naming::Visibility;
     use axle_hir_exports::{
         HirClassExport, HirFieldExport, HirFunctionExport, HirModuleExport, HirTraitExport,
         HirTypeExport, HirTypeExportKind, HirTypeRef, StdlibMetadata, StdlibModule,
@@ -1128,7 +1128,7 @@ fn prediscover_stdlib_classes(
 pub(crate) fn exported_rung(
     declared: Option<axle_ast::Visibility>,
 ) -> axle_hir_core::naming::Visibility {
-    use axle_hir_core::Visibility;
+    use axle_hir_core::naming::Visibility;
     match declared {
         None | Some(axle_ast::Visibility::Public) => Visibility::Public,
         Some(axle_ast::Visibility::Derived) => Visibility::Derived,

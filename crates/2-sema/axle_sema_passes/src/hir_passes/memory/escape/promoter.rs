@@ -1,6 +1,6 @@
 //! `StackPromoter` — `HirVisitMut` that rewrites every confined `HeapAlloc` to
 //! `StackAlloc`. Driven by [`super::promote_stack_allocations`]; reads the
-//! [`axle_hir_core::AllocEscape`] stamp [`super::stamp_escapes`] wrote, never an
+//! [`axle_hir_core::verdict::AllocEscape`] stamp [`super::stamp_escapes`] wrote, never an
 //! escape set of its own.
 //!
 //! **Optional.** Skipping it costs an allocation left on the heap and nothing
@@ -11,7 +11,9 @@ use std::mem;
 
 use axle_hir::visitor::walk_hir_expr_mut;
 use axle_hir::{EnvTier, HirClosure, HirExpr, HirExprKind, HirVisitMut};
-use axle_hir_core::{HirNodeId, HirType, Reason, TypeId};
+use axle_hir_core::ids::{HirNodeId, TypeId};
+use axle_hir_core::stamp::Reason;
+use axle_hir_core::ty::HirType;
 
 use axle_sema_decisions::{record, Blocker, Decision, Outcome, Subject};
 

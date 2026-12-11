@@ -9,7 +9,8 @@
 
 use axle_hir::visitor::{walk_hir_stmt, HirVisit};
 use axle_hir::{HirProgram, HirStmt, HirStmtKind};
-use axle_hir_core::{naming, HirType};
+use axle_hir_core::naming;
+use axle_hir_core::ty::HirType;
 
 use axle_sema::Transform;
 

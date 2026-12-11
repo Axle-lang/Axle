@@ -36,7 +36,7 @@
 use std::collections::HashMap;
 
 use axle_hir::{HirFunction, HirProgram};
-use axle_hir_core::{FunctionId, TypeId};
+use axle_hir_core::ids::{FunctionId, TypeId};
 
 use super::class_derivation::{ClassDerivation, ProgramScope};
 use super::external_write::FieldWrites;
@@ -104,7 +104,7 @@ impl Refusal {
 /// Per grow helper, the entry precondition its **own** bounds solve may assume —
 /// the edges the verification already assumes to let it re-establish the class
 /// invariant, recorded so the helper's own accesses can use them too.
-pub(crate) type HelperPreconditions = HashMap<axle_hir_core::FunctionId, Vec<InvEdge>>;
+pub(crate) type HelperPreconditions = HashMap<axle_hir_core::ids::FunctionId, Vec<InvEdge>>;
 
 /// The verified invariant edges per class, in the analysis's own vocabulary.
 ///

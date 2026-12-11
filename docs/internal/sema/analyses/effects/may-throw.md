@@ -11,7 +11,7 @@ Index: [`../effects.md`](../effects.md). Sibling pages: [purity](purity.md), [st
 ## `hir_analyses/effects/may_throw.rs`
 
 Computes, for each `HirFunction`, **which** exception classes can leave it —
-a set, not a flag: `HirFunction::escapes`, an [`axle_hir_core::ErrorMask`] over the
+a set, not a flag: `HirFunction::escapes`, an [`axle_hir_core::verdict::ErrorMask`] over the
 program's dense ranks (`HirProgram::errors`, numbered by `error_numbering`
 before this pass). The engine is `axle_sema_kernel::dataflow::propagate_joined`
 over the sites that let an exception **out** of a body (`CallSites::tainting`,

@@ -31,7 +31,7 @@
 //! `string` or a user class is released — the reclaim is that walk's body, once.
 
 use axle_hir::HirExpr;
-use axle_hir_core::ArrayElementCleanup;
+use axle_hir_core::verdict::ArrayElementCleanup;
 
 use axle_codegen_llvm_kernel::regions::{NullGuard, NullGuardLabels};
 

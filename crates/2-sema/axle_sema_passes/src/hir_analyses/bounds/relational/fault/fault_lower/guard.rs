@@ -13,7 +13,8 @@
 
 use axle_common::limits;
 use axle_hir::{HirExpr, HirExprKind, RootBinding};
-use axle_hir_core::{CmpOp, HirNodeId, ParamId};
+use axle_hir_core::ids::{HirNodeId, ParamId};
+use axle_hir_core::ops::CmpOp;
 
 use axle_sema_kernel::relational::query_diff;
 
@@ -149,7 +150,9 @@ mod tests {
     use std::collections::{HashMap, HashSet};
 
     use axle_diagnostics::Span;
-    use axle_hir_core::{CastKind, HirNodeId, HirType, LocalId, TypeId};
+    use axle_hir_core::ids::{HirNodeId, LocalId, TypeId};
+    use axle_hir_core::ops::CastKind;
+    use axle_hir_core::ty::HirType;
 
     use axle_hir::{HirCastExpr, NodeIdAllocator};
 

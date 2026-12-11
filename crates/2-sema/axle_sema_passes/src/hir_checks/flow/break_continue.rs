@@ -117,7 +117,9 @@ mod tests {
     use axle_hir::{
         HirBlock, HirExpr, HirExprKind, HirForLoopStmt, HirForPattern, HirStmt, HirWhileStmt,
     };
-    use axle_hir_core::{FunctionId, HirFunctionKind, HirNodeId, HirType, LocalId};
+    use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId};
+    use axle_hir_core::ty::HirType;
+    use axle_hir_core::verdict::HirFunctionKind;
 
     use super::*;
     use crate::error::ErrorCode;

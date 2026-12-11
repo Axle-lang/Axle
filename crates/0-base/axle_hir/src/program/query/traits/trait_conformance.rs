@@ -6,7 +6,8 @@
 //! under a generic bound by shape, and by the conformance check, which reports
 //! the slot that fails, so both read a signature one way.
 
-use axle_hir_core::{HirType, TypeId};
+use axle_hir_core::ids::TypeId;
+use axle_hir_core::ty::HirType;
 
 use crate::program::query::trait_queries::collect_trait_closure;
 use crate::{HirFunction, HirParameter, HirProgram, HirTraitMethod, HirTypeDef};

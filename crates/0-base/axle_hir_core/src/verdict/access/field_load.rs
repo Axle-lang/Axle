@@ -1,7 +1,7 @@
 //! How a field read reaches its receiver's storage, and what a load that
 //! materialises a pointer may state about it.
 
-use crate::TypeId;
+use crate::ids::TypeId;
 
 /// How a field read reaches its receiver's storage.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]

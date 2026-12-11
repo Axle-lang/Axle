@@ -13,7 +13,7 @@
 //! missed invalidation is unsound and a spurious one is merely slower.
 
 use axle_hir::{HirExpr, HirExprKind, HirLValue};
-use axle_hir_core::HirType;
+use axle_hir_core::ty::HirType;
 
 use crate::hir_builder::bounds::PlaceKey;
 use crate::hir_builder::ctx::LowerCtx;

@@ -1,4 +1,4 @@
-//! `@upsert("…")` → [`axle_hir_core::UpsertRole`].
+//! `@upsert("…")` → [`axle_hir_core::verdict::UpsertRole`].
 //!
 //! A keyed container declares which of its methods probes, which reads a slot,
 //! which writes one. `hir_passes::idioms::upsert_idiom` then fuses a lookup-then-update
@@ -6,13 +6,13 @@
 //! learns a method's name, so any container that makes the claims earns the
 //! optimisation and renaming a method costs nothing.
 //!
-//! The role is a **claim about behaviour** (see [`axle_hir_core::UpsertRole`] for
+//! The role is a **claim about behaviour** (see [`axle_hir_core::verdict::UpsertRole`] for
 //! what each one asserts), which is why it is written by the method's author
 //! rather than inferred here: nothing in the signature distinguishes a probe
 //! that mutates from one that does not.
 
 use axle_ast::{Annotation, AnnotationArg, ExpressionKind};
-use axle_hir_core::UpsertRole;
+use axle_hir_core::verdict::UpsertRole;
 
 use crate::error::SemanticError;
 use crate::hir_builder::annotation::UPSERT;

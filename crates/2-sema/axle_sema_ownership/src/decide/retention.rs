@@ -15,7 +15,7 @@
 
 use std::collections::BTreeMap;
 
-use axle_hir_core::Retention;
+use axle_hir_core::verdict::Retention;
 
 /// The caller's reading of one function body.
 ///

@@ -16,7 +16,7 @@
 //! nothing to centralise there.
 
 use axle_diagnostics::Span;
-use axle_hir_core::HirType;
+use axle_hir_core::ty::HirType;
 
 use crate::{HirCallExpr, HirCallTarget, HirExpr, HirExprKind, NodeIdAllocator};
 
@@ -68,7 +68,7 @@ pub trait NodeBuilder {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir_core::HirNodeId;
+    use axle_hir_core::ids::HirNodeId;
 
     use super::*;
 

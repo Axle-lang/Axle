@@ -25,7 +25,8 @@
 use std::collections::HashMap;
 
 use axle_hir::{pretty, HirProgram, TypeIndices};
-use axle_hir_core::{Reason, TypeId};
+use axle_hir_core::ids::TypeId;
+use axle_hir_core::stamp::Reason;
 
 use axle_sema_decisions::{record, Blocker, Decision, Outcome, Subject};
 
@@ -102,7 +103,8 @@ fn needs_zero_init(program: &HirProgram, indices: &TypeIndices<'_>, ty: TypeId) 
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{HirFunction, HirProgram, HirTypeDef};
-    use axle_hir_core::{HirFunctionKind, ParamId};
+    use axle_hir_core::ids::ParamId;
+    use axle_hir_core::verdict::HirFunctionKind;
 
     use axle_sema_decisions::{recorder, Blocker, Decision, Outcome};
 

@@ -5,7 +5,10 @@ use axle_diagnostics::Span;
 use axle_hir::{
     HirBlock, HirCmpBinary, HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt, HirStmtKind,
 };
-use axle_hir_core::{CmpOp, FunctionId, HirNodeId, HirType, Reach, TupleShape};
+use axle_hir_core::ids::{FunctionId, HirNodeId};
+use axle_hir_core::ops::CmpOp;
+use axle_hir_core::ty::{HirType, TupleShape};
+use axle_hir_core::verdict::Reach;
 
 use super::drop_unemittable;
 

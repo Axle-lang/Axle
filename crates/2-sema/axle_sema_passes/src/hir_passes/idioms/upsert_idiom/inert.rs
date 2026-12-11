@@ -19,7 +19,7 @@
 
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind};
-use axle_hir_core::LocalId;
+use axle_hir_core::ids::LocalId;
 
 /// Whether `stmt` may sit between the pair without changing what the fused form
 /// computes.
@@ -159,9 +159,10 @@ mod tests {
     use axle_common::Mutability;
     use axle_diagnostics::Span;
     use axle_hir::{HirBlock, HirCallTarget};
-    use axle_hir_core::{
-        AccessBytes, ArithOp, CompoundOp, FunctionId, HirNodeId, HirType, StringId, TypeId, UnaryOp,
-    };
+    use axle_hir_core::ids::{FunctionId, HirNodeId, StringId, TypeId};
+    use axle_hir_core::ops::{ArithOp, CompoundOp, UnaryOp};
+    use axle_hir_core::ty::HirType;
+    use axle_hir_core::verdict::AccessBytes;
 
     use super::*;
 

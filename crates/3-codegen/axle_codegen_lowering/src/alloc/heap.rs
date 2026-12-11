@@ -21,7 +21,7 @@
 
 use axle_common::abi::symbol;
 use axle_hir::{HirExpr, HirTypeDef, UnwindReplay};
-use axle_hir_core::{FunctionId, TypeId};
+use axle_hir_core::ids::{FunctionId, TypeId};
 
 use axle_codegen_llvm_kernel::annotate::ProvenAlignment;
 use axle_codegen_llvm_kernel::calls::CallArgs;
@@ -356,9 +356,12 @@ mod tests {
         HirAllocation, HirArenaAllocation, HirBlock, HirExpr, HirExprKind, HirField, HirFunction,
         HirParameter, HirProgram, HirStmt, HirStmtKind, HirTypeDef,
     };
-    use axle_hir_core::{
-        naming, AbandonedBlockRelease, ArenaId, CtorDisposition, ErrorMask, HirAllocStrategy,
-        HirNodeId, HirType, ParamId, Visibility,
+    use axle_hir_core::ids::{ArenaId, HirNodeId, ParamId};
+    use axle_hir_core::naming;
+    use axle_hir_core::naming::Visibility;
+    use axle_hir_core::ty::HirType;
+    use axle_hir_core::verdict::{
+        AbandonedBlockRelease, CtorDisposition, ErrorMask, HirAllocStrategy,
     };
 
     use axle_codegen_llvm_kernel::ir::Context;

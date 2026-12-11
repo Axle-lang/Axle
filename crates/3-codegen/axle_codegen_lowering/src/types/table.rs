@@ -12,7 +12,9 @@ use std::vec::Vec;
 
 use axle_common::IntBits;
 use axle_hir::HirTypeDef;
-use axle_hir_core::{nullable, ArraySize, HirType, ParamPassing, TypeId};
+use axle_hir_core::ids::TypeId;
+use axle_hir_core::ty::{nullable, ArraySize, HirType};
+use axle_hir_core::verdict::ParamPassing;
 
 use axle_codegen_llvm_kernel::types::{
     array_type_of, FloatBits, Packing, PointerRepr, Repr, StructRepr, Types,
@@ -40,7 +42,7 @@ pub(crate) struct HirTypeMapper<'ctx> {
     param_abi_pointer_ids: HashSet<TypeId>,
     /// `User` ids a `T | null` carries as the tagged `{ present, value }` pair.
     /// Raw `u32` because that is the set `HirProgram::tagged_nullable_user_ids`
-    /// builds for `axle_hir_core::nullable::is_tagged`.
+    /// builds for `axle_hir_core::ty::nullable::is_tagged`.
     tagged_nullable_user_ids: HashSet<u32>,
     /// Ids whose `HirTypeDef` is a `Trait`: a reference type with no layout of
     /// its own, whose value is a plain pointer to the concrete object
@@ -107,7 +109,7 @@ impl<'ctx> HirTypeMapper<'ctx> {
     }
 
     /// Whether `T | null` over `inner` takes the tagged `{ i1 present, T value }`
-    /// form, per [`axle_hir_core::nullable::is_tagged`].
+    /// form, per [`axle_hir_core::ty::nullable::is_tagged`].
     pub(crate) fn nullable_is_tagged(&self, inner: &HirType) -> bool {
         nullable::is_tagged(inner, &self.tagged_nullable_user_ids)
     }
@@ -352,7 +354,7 @@ impl<'ctx> HirTypeMapper<'ctx> {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir_core::TupleShape;
+    use axle_hir_core::ty::TupleShape;
 
     use axle_codegen_llvm_kernel::calls::CallShape;
     use axle_codegen_llvm_kernel::ir::Context;

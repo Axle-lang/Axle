@@ -9,7 +9,7 @@
 //! value.
 
 use axle_hir::{HirExpr, HirExprKind};
-use axle_hir_core::IntExtremum;
+use axle_hir_core::verdict::IntExtremum;
 
 use axle_sema_kernel::relational::Extremum;
 
@@ -57,7 +57,8 @@ fn reads_only(operand: &HirExpr) -> bool {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{CallEffect, HirCallExpr, HirCallTarget};
-    use axle_hir_core::{FunctionId, HirNodeId, HirType, LocalId};
+    use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId};
+    use axle_hir_core::ty::HirType;
 
     use super::*;
 

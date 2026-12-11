@@ -25,7 +25,7 @@
 //! of [`crate::hir_builder::null_propagate`].
 
 use axle_hir::{HirExpr, HirExprKind, HirTypeCheck};
-use axle_hir_core::{LogicOp, UnaryOp};
+use axle_hir_core::ops::{LogicOp, UnaryOp};
 
 use super::type_scope::{TypeKey, TypeScope};
 
@@ -91,7 +91,8 @@ fn binding_key(expr: &HirExpr) -> Option<TypeKey> {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{HirLogicBinary, HirUnaryExpr};
-    use axle_hir_core::{HirNodeId, HirType, LocalId, TypeId};
+    use axle_hir_core::ids::{HirNodeId, LocalId, TypeId};
+    use axle_hir_core::ty::HirType;
 
     use super::*;
 

@@ -1,6 +1,6 @@
 //! TBAA alias classification — the LLVM-facing half.
 //!
-//! The partition itself is [`axle_hir_core::AliasClass`], produced by
+//! The partition itself is [`axle_hir_core::ty::AliasClass`], produced by
 //! `HirType::alias_class` (a value) and `HirType::single_slot_alias_class` (one
 //! physical struct field). Codegen does not classify: a TBAA tag is a claim
 //! that two accesses never alias, LLVM reorders on it, and a wrong class is a
@@ -13,7 +13,7 @@
 //! class carries in the emitted metadata tree.
 
 use axle_common::abi::llvm_md;
-use axle_hir_core::AliasClass;
+use axle_hir_core::ty::AliasClass;
 
 /// The metadata-node identifier for an alias class — the string LLVM's TBAA
 /// tree is keyed by.

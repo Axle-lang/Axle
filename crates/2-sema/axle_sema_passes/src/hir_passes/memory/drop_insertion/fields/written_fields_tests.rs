@@ -11,7 +11,7 @@ use axle_hir_core::naming::ctor_of;
 
 use axle_hir::visitor::{walk_hir_stmt, HirVisit};
 use axle_hir::{HirExprKind, HirFunction, HirProgram, HirStmt, HirStmtKind};
-use axle_hir_core::{LeakReason, UnwindOwner};
+use axle_hir_core::verdict::{LeakReason, UnwindOwner};
 
 use axle_sema_ownership::decide::FieldOwner;
 

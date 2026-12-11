@@ -49,9 +49,9 @@ use axle_hir::{
     AggregateFlow, HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirFunction, HirLValue,
     HirProgram, HirStmt, HirStmtKind, NodeBuilder, NodeIdAllocator,
 };
-use axle_hir_core::{
-    HirFunctionKind, HirType, LocalId, ParamId, ParamRcConvention, PointerNullability,
-};
+use axle_hir_core::ids::{LocalId, ParamId};
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::{HirFunctionKind, ParamRcConvention, PointerNullability};
 
 use axle_sema_facts::ownership::rc::{
     alias_pair_verdicts, classify_init, is_inc_balanced_shared, RcInitSource,
@@ -451,9 +451,10 @@ mod tests {
         HirAllocation, HirAssignExpr, HirBlock, HirCallExpr, HirCallTarget, HirFieldExpr,
         HirFieldInit, HirIndexExpr, HirLocal, HirParameter, HirStructInit, HirVariableDecl,
     };
-    use axle_hir_core::{
-        AccessBytes, BoundsCheckPolicy, FunctionId, HirAllocStrategy, HirLenSource, HirNodeId,
-        IndexSignedness, Reason, Stamped, TypeId,
+    use axle_hir_core::ids::{FunctionId, HirNodeId, TypeId};
+    use axle_hir_core::stamp::{Reason, Stamped};
+    use axle_hir_core::verdict::{
+        AccessBytes, BoundsCheckPolicy, HirAllocStrategy, HirLenSource, IndexSignedness,
     };
 
     use axle_sema_decisions::{recorder, Blocker, Decision, Outcome, Subject};

@@ -8,7 +8,8 @@ use axle_hir::{
     HirArithBinary, HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind,
     PlaceRef,
 };
-use axle_hir_core::{ArithOp, LocalId};
+use axle_hir_core::ids::LocalId;
+use axle_hir_core::ops::ArithOp;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum IdxVar {
@@ -155,10 +156,10 @@ fn is_const_literal(e: &HirExpr) -> bool {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir_core::{
-        AccessBytes, BoundsCheckPolicy, HirLenSource, HirNodeId, HirType, IndexSignedness,
-        ScalarSignedness, Stamped,
-    };
+    use axle_hir_core::ids::HirNodeId;
+    use axle_hir_core::stamp::Stamped;
+    use axle_hir_core::ty::{HirType, ScalarSignedness};
+    use axle_hir_core::verdict::{AccessBytes, BoundsCheckPolicy, HirLenSource, IndexSignedness};
 
     use super::*;
 

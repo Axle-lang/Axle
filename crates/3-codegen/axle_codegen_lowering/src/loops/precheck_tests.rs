@@ -6,7 +6,9 @@ use axle_hir::{
     HirBlock, HirBoundsPrecheck, HirExpr, HirExprKind, HirFunction, HirParameter, HirPrecheckLevel,
     HirProgram, HirStmt, HirStmtKind, HirWhileStmt,
 };
-use axle_hir_core::{ArraySize, HirLenSource, HirNodeId, HirPrecheckWindow, HirType, ParamId};
+use axle_hir_core::ids::{HirNodeId, ParamId};
+use axle_hir_core::ty::{ArraySize, HirType};
+use axle_hir_core::verdict::{HirLenSource, HirPrecheckWindow};
 
 use axle_codegen_llvm_kernel::ir::Context;
 

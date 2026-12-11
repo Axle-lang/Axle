@@ -4,7 +4,9 @@
 //! already-built naming / type tables; none mutate instantiation state.
 
 use axle_hir::HirTypeDef;
-use axle_hir_core::{ClassOrigin, HirType, TypeId};
+use axle_hir_core::ids::TypeId;
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::ClassOrigin;
 
 use crate::hir_builder::ctx::LowerCtx;
 

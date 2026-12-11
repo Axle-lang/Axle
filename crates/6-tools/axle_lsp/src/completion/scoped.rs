@@ -9,7 +9,8 @@
 use tower_lsp::lsp_types::{CompletionItem, CompletionItemKind};
 
 use axle_hir::HirTypeDef;
-use axle_hir_core::{naming, Visibility};
+use axle_hir_core::naming;
+use axle_hir_core::naming::Visibility;
 use axle_hir_exports::{HirFunctionExport, HirModuleExport};
 
 use crate::completion::{apply_call_snippet, smethod_data};

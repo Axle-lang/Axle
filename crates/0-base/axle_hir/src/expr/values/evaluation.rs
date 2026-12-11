@@ -21,7 +21,9 @@
 //! reporting one, `<<`), so a new operation must itself be total before `false`
 //! is the right answer for it.
 
-use axle_hir_core::{ArithOp, ArithOverflow, CastKind, LocalId, PlainOverflow, UnaryOp};
+use axle_hir_core::ids::LocalId;
+use axle_hir_core::ops::{ArithOp, CastKind, UnaryOp};
+use axle_hir_core::verdict::{ArithOverflow, PlainOverflow};
 
 use crate::expr::{HirArithBinary, HirExpr, HirExprKind};
 
@@ -245,7 +247,7 @@ impl HirArithBinary {
     /// whose zero-divisor or overflow guard is still emitted, or an integer
     /// `+ - *` whose overflow check is, under a policy that traps.
     ///
-    /// Read off the stamped [`axle_hir_core::DivFacts`] and [`axle_hir_core::OverflowSafety`], so
+    /// Read off the stamped [`axle_hir_core::verdict::DivFacts`] and [`axle_hir_core::verdict::OverflowSafety`], so
     /// an operation a pass proved harmless is not refused. An unstamped one
     /// keeps its guards. A division answers through
     /// [`Self::division_cannot_trap`], the one door for "can this division abort".
@@ -265,9 +267,11 @@ impl HirArithBinary {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir_core::{
-        ArithFit, ArithOverflow, DivFacts, DivGuard, HirNodeId, HirType, LocalId, OverflowSafety,
-        PassId, PlainOverflow, Reason, Stamped, TypeId,
+    use axle_hir_core::ids::{HirNodeId, LocalId, TypeId};
+    use axle_hir_core::stamp::{PassId, Reason, Stamped};
+    use axle_hir_core::ty::HirType;
+    use axle_hir_core::verdict::{
+        ArithFit, ArithOverflow, DivFacts, DivGuard, OverflowSafety, PlainOverflow,
     };
 
     use super::*;
@@ -468,7 +472,7 @@ mod tests {
     }
 
     fn builtin_call(name: &str, operand: HirExpr) -> HirExpr {
-        let id = axle_hir_core::builtins::id_for(name).expect("the builtin is registered");
+        let id = axle_hir_core::tables::builtins::id_for(name).expect("the builtin is registered");
         expr(HirExprKind::Call(HirCallExpr {
             target: HirCallTarget::Builtin(id),
             args: vec![operand],

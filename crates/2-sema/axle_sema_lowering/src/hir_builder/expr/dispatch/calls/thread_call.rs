@@ -20,7 +20,10 @@
 use axle_ast::{Expression as AstExpression, ExpressionKind as AstKind, NodeId};
 use axle_diagnostics::Span;
 use axle_hir::{HirExpr, HirExprKind, HirSpawn};
-use axle_hir_core::{naming, HirType, SpawnRuntime, TypeId};
+use axle_hir_core::ids::TypeId;
+use axle_hir_core::naming;
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::SpawnRuntime;
 
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;

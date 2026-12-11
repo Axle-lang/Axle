@@ -4,7 +4,7 @@
 //! converted, so the three are type-name forms like `splat`. The HIR call is
 //! built on the *operand* shape with the destination carried by the op
 //! (`Convert { to }`, `Saturate { to }`, `Reinterpret { to }`), which keeps the
-//! result type a function of `(shape, op)` — see [`axle_hir_core::VectorOp`].
+//! result type a function of `(shape, op)` — see [`axle_hir_core::vector::VectorOp`].
 //!
 //! Each conversion states the one width relation it rests on, and refuses the
 //! others: `convert` keeps the lane count, `saturate` keeps it and narrows the
@@ -14,7 +14,7 @@
 use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
 use axle_hir::HirExpr;
-use axle_hir_core::{VectorElem, VectorOp, VectorShape};
+use axle_hir_core::vector::{VectorElem, VectorOp, VectorShape};
 
 use super::{make_vec_call, vec_shape, LowerCtx, SemanticError};
 use crate::hir_builder::expr;
@@ -155,7 +155,7 @@ fn admissible(
 
 #[cfg(test)]
 mod tests {
-    use axle_hir_core::VectorElem;
+    use axle_hir_core::vector::VectorElem;
 
     use super::*;
 

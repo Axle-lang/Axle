@@ -54,7 +54,7 @@ use axle_ast::declaration::StructField;
 use axle_ast::AxleType;
 use axle_diagnostics::Span;
 use axle_hir::HirField;
-use axle_hir_core::TypeId;
+use axle_hir_core::ids::TypeId;
 
 use super::ctx::{FieldLayoutEntry, LowerCtx};
 use super::types::resolve_type;
@@ -76,7 +76,7 @@ pub(super) fn lower_field(ctx: &mut LowerCtx, f: &StructField, _span: Span) -> H
 /// the stdlib metadata export records the true value and the field-
 /// access / field-write visibility checks can enforce it. Defined here
 /// (sema depends on both `axle_ast` and `axle_hir`) — the HIR type carries
-/// its own `axle_hir_core::Visibility` rather than `axle_ast::Visibility`,
+/// its own `axle_hir_core::naming::Visibility` rather than `axle_ast::Visibility`,
 /// keeping the dependency direction one-way (`axle_hir` never depends on
 /// `axle_ast`, though both are base crates).
 /// The HIR's three crans are coarser than the source ladder on purpose:
@@ -85,13 +85,13 @@ pub(super) fn lower_field(ctx: &mut LowerCtx, f: &StructField, _span: Span) -> H
 /// `__`-prefixed helper. A field that reaches its file or its
 /// crate is not that, so both flatten to `Public` here; the finer answer
 /// is read from `axle_ast::Visibility`, which sema keeps.
-pub(crate) fn ast_visibility_to_hir(v: axle_ast::Visibility) -> axle_hir_core::Visibility {
+pub(crate) fn ast_visibility_to_hir(v: axle_ast::Visibility) -> axle_hir_core::naming::Visibility {
     match v {
         axle_ast::Visibility::Public | axle_ast::Visibility::File | axle_ast::Visibility::Crate => {
-            axle_hir_core::Visibility::Public
+            axle_hir_core::naming::Visibility::Public
         }
-        axle_ast::Visibility::Derived => axle_hir_core::Visibility::Derived,
-        axle_ast::Visibility::Private => axle_hir_core::Visibility::Private,
+        axle_ast::Visibility::Derived => axle_hir_core::naming::Visibility::Derived,
+        axle_ast::Visibility::Private => axle_hir_core::naming::Visibility::Private,
     }
 }
 
@@ -148,7 +148,7 @@ mod tests {
     };
     use axle_ast::AxleType;
     use axle_hir::HirTypeDef;
-    use axle_hir_core::HirType;
+    use axle_hir_core::ty::HirType;
 
     use super::*;
     use crate::error::ErrorCode;

@@ -15,7 +15,9 @@ use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
     ExprWrite, HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind, RootBinding,
 };
-use axle_hir_core::{ArithOp, FieldSlot, ParamId};
+use axle_hir_core::ids::ParamId;
+use axle_hir_core::ops::ArithOp;
+use axle_hir_core::verdict::FieldSlot;
 
 use axle_sema_kernel::dataflow::propagate;
 
@@ -337,7 +339,8 @@ fn escaped_overwrite(inner: &HirExpr, recv: Option<ParamId>) -> Option<Overwrite
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{HirArithBinary, HirFieldExpr};
-    use axle_hir_core::{HirNodeId, HirType, LocalId, ScalarSignedness, TypeId};
+    use axle_hir_core::ids::{HirNodeId, LocalId, TypeId};
+    use axle_hir_core::ty::{HirType, ScalarSignedness};
 
     use super::*;
 

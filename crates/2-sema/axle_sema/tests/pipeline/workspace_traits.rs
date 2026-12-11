@@ -7,7 +7,7 @@
 //! default the dependent crate cannot carry is reported as.
 
 use axle_hir::{HirExprKind, HirFunction, HirStmtKind, HirTypeDef};
-use axle_hir_core::{CrateId, FunctionId, TypeId};
+use axle_hir_core::ids::{CrateId, FunctionId, TypeId};
 
 use axle_lexer::tokenize;
 use axle_parser::parse;

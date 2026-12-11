@@ -219,10 +219,10 @@ mod tests {
     use std::collections::hash_map::DefaultHasher;
 
     use axle_diagnostics::Span;
-    use axle_hir_core::{
-        AccessBytes, ArraySize, BoundsCheckPolicy, FunctionId, HirNodeId, HirType, IndexSignedness,
-        InlineHint, LayoutRepr, LocalId, PassId, Reason, Stamped, TypeId,
-    };
+    use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, TypeId};
+    use axle_hir_core::stamp::{PassId, Reason, Stamped};
+    use axle_hir_core::ty::{ArraySize, HirType, LayoutRepr};
+    use axle_hir_core::verdict::{AccessBytes, BoundsCheckPolicy, IndexSignedness, InlineHint};
     use axle_interval::Interval;
 
     use super::*;
@@ -380,7 +380,7 @@ mod tests {
     #[test]
     fn test_fingerprint_moves_when_may_throw_is_stamped() {
         moves("a function's may_throw", |p| {
-            p.functions[0].set_escapes(axle_hir_core::ErrorMask::unnamed());
+            p.functions[0].set_escapes(axle_hir_core::verdict::ErrorMask::unnamed());
         });
     }
 

@@ -79,9 +79,9 @@ mod tests {
         HirArithBinary, HirBlock, HirCallExpr, HirCallTarget, HirCmpBinary, HirExpr, HirExprKind,
         HirFunction, HirIfStmt, HirParameter, HirProgram, HirStmt, HirStmtKind, HirWhileStmt,
     };
-    use axle_hir_core::{
-        ArenaId, ArithOp, CmpOp, FunctionId, HirNodeId, HirType, ParamId, ScalarSignedness, TypeId,
-    };
+    use axle_hir_core::ids::{ArenaId, FunctionId, HirNodeId, ParamId, TypeId};
+    use axle_hir_core::ops::{ArithOp, CmpOp};
+    use axle_hir_core::ty::{HirType, ScalarSignedness};
 
     use super::run;
 

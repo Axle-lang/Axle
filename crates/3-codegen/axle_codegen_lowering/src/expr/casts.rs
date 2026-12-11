@@ -5,7 +5,9 @@
 
 use axle_common::limits::ARRAY_HEADER_SIZE;
 use axle_hir::HirCastExpr;
-use axle_hir_core::{CastKind, NarrowingFit, ScalarSignedness};
+use axle_hir_core::ops::CastKind;
+use axle_hir_core::ty::ScalarSignedness;
+use axle_hir_core::verdict::NarrowingFit;
 
 use axle_codegen_llvm_kernel::calls::CallArgs;
 use axle_codegen_llvm_kernel::compare::Signedness;
@@ -328,9 +330,11 @@ mod tests {
         HirBlock, HirExpr, HirExprKind, HirFunction, HirParameter, HirProgram, HirStmt,
         HirStmtKind, HirTypeDef,
     };
-    use axle_hir_core::{
-        CastKind, HirNodeId, HirType, NarrowingFit, ParamId, ScalarSignedness, Stamped,
-    };
+    use axle_hir_core::ids::{HirNodeId, ParamId};
+    use axle_hir_core::ops::CastKind;
+    use axle_hir_core::stamp::Stamped;
+    use axle_hir_core::ty::{HirType, ScalarSignedness};
+    use axle_hir_core::verdict::NarrowingFit;
 
     use axle_codegen_llvm_kernel::ir::Context;
 
@@ -448,7 +452,7 @@ mod tests {
         );
     }
 
-    /// `IntWidening` stamped [`axle_hir_core::ScalarSignedness::Unsigned`] must emit
+    /// `IntWidening` stamped [`axle_hir_core::ty::ScalarSignedness::Unsigned`] must emit
     /// `zext`, not `sext`: the codegen half of the split `int_widen` implements,
     /// honouring the stamp rather than assuming `Signed`.
     #[test]

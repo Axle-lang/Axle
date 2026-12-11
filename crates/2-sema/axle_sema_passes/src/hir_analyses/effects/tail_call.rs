@@ -29,7 +29,7 @@ use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
 use axle_hir::{
     HirBlock, HirCallExpr, HirElse, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind,
 };
-use axle_hir_core::TailPosition;
+use axle_hir_core::verdict::TailPosition;
 
 /// Stamp `effect.tail_position` on every call: `Tail` for a recognised site,
 /// `No` for every other. Stamped both ways, so a rerun after the
@@ -154,7 +154,8 @@ mod tests {
         HirExprKind, HirForLoopStmt, HirFunction, HirIfStmt, HirProgram, HirStmt, HirStmtKind,
         HirTryCatchStmt, HirWhileStmt,
     };
-    use axle_hir_core::{FunctionId, HirNodeId, HirType, LocalId, TypeId};
+    use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, TypeId};
+    use axle_hir_core::ty::HirType;
 
     use super::*;
 

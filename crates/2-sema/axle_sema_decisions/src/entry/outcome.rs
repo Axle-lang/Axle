@@ -2,7 +2,7 @@
 //! premise. The two halves are distinct enumerations, so a refusal can never
 //! read as a proof.
 
-use axle_hir_core::Reason;
+use axle_hir_core::stamp::Reason;
 
 use crate::Blocker;
 

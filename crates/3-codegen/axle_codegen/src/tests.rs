@@ -8,7 +8,9 @@ mod target;
 
 use axle_diagnostics::Span;
 use axle_hir::{HirBlock, HirFunction, HirProgram};
-use axle_hir_core::{HirType, ParamAbiAttrs, SlotClass, Stamped};
+use axle_hir_core::stamp::Stamped;
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::{ParamAbiAttrs, SlotClass};
 
 use axle_codegen_llvm_kernel::machine;
 use axle_codegen_llvm_kernel::machine::Reloc;
@@ -20,7 +22,8 @@ use super::*;
 fn trivial_int_return_fn(name: &str, id: u32, is_native: bool) -> axle_hir::HirFunction {
     use axle_diagnostics::Span;
     use axle_hir::{HirBlock, HirExpr, HirExprKind, HirFunction, HirStmt, HirStmtKind};
-    use axle_hir_core::{FunctionId, HirNodeId, HirType};
+    use axle_hir_core::ids::{FunctionId, HirNodeId};
+    use axle_hir_core::ty::HirType;
 
     let sp = Span::dummy();
     HirFunction {

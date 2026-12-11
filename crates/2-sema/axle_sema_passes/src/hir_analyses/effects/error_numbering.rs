@@ -2,14 +2,15 @@
 //!
 //! Entry: a [`HirProgram`] whose types are built. Exit: [`HirProgram::errors`]
 //! numbers every exception class the program declares, which is the domain an
-//! escaping set is indexed on ([`axle_hir_core::ErrorMask`]).
+//! escaping set is indexed on ([`axle_hir_core::verdict::ErrorMask`]).
 //!
 //! The order is **most-derived first**, and it is part of the fact rather than
 //! an implementation detail: a `try` tests its clauses in the order the source
 //! wrote them, so the rank a class gets decides where a `switch` puts it.
 
 use axle_hir::{HirProgram, HirTypeDef};
-use axle_hir_core::{ErrorRanks, TypeId};
+use axle_hir_core::ids::TypeId;
+use axle_hir_core::verdict::ErrorRanks;
 
 /// Number every exception class, deepest first, then by id.
 pub(crate) fn run(program: &mut HirProgram) {

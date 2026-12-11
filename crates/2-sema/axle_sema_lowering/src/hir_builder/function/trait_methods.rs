@@ -11,7 +11,9 @@ use axle_ast::statement::Block as AstBlock;
 use axle_ast::{AxleType, OwnershipKind};
 use axle_diagnostics::Span;
 use axle_hir::{HirFunction, HirTraitMethod};
-use axle_hir_core::{naming, HirType, TypeId};
+use axle_hir_core::ids::TypeId;
+use axle_hir_core::naming;
+use axle_hir_core::ty::HirType;
 
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::function::builder::{HirFunctionBuilder, KindTemplate};

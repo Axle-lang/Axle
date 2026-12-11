@@ -15,7 +15,8 @@
 //! ([`HirProgram::walk_emitted_bodies`]).
 
 use axle_diagnostics::Span;
-use axle_hir_core::{BulkBounds, HirNodeId};
+use axle_hir_core::ids::HirNodeId;
+use axle_hir_core::verdict::BulkBounds;
 
 use crate::expr::{HirExpr, HirExprKind};
 use crate::program::HirProgram;
@@ -116,7 +117,7 @@ impl<D: FnMut(&HirExpr) -> String> BodyInventory for GuardInventory<D> {
 #[cfg(test)]
 mod tests {
     use axle_hir_core::tables::builtins::id_for;
-    use axle_hir_core::HirType;
+    use axle_hir_core::ty::HirType;
 
     use super::*;
     use crate::{CallEffect, HirBlock, HirCallExpr, HirCallTarget, HirFunction};

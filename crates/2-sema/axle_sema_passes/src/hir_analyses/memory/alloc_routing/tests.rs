@@ -6,9 +6,9 @@ use axle_common::limits::STACK_ALLOC_BYTES_MAX;
 use axle_common::DataInit;
 use axle_diagnostics::Span;
 use axle_hir::{HirExpr, HirExprKind, HirNewArray};
-use axle_hir_core::{
-    ArrayCountCheck, FrameConfinement, HirAllocStrategy, HirNodeId, HirType, LocalId,
-};
+use axle_hir_core::ids::{HirNodeId, LocalId};
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::{ArrayCountCheck, FrameConfinement, HirAllocStrategy};
 
 use super::release_plan::array_repeat_freed_when_uninit;
 use super::strategy::{decide_array_repeat, decide_new_array, ArrayHolder};
@@ -316,7 +316,9 @@ mod router {
     use axle_diagnostics::Span;
     use axle_hir::visitor::HirVisitMut;
     use axle_hir::{HirAllocation, HirArenaAllocation, HirExpr, HirExprKind};
-    use axle_hir_core::{ArenaId, HirAllocStrategy, HirNodeId, HirType, TypeId};
+    use axle_hir_core::ids::{ArenaId, HirNodeId, TypeId};
+    use axle_hir_core::ty::HirType;
+    use axle_hir_core::verdict::HirAllocStrategy;
 
     use super::super::router::AllocRouter;
 
@@ -411,7 +413,10 @@ mod router {
             panic!("expected NewArray");
         };
         assert_eq!(m.strategy, HirAllocStrategy::StackAlloca);
-        assert_eq!(m.count_proof.check, axle_hir_core::ArrayCountCheck::None);
+        assert_eq!(
+            m.count_proof.check,
+            axle_hir_core::verdict::ArrayCountCheck::None
+        );
         assert_eq!(
             m.data_init,
             DataInit::Zeroed,
@@ -431,7 +436,7 @@ mod router {
         assert_eq!(m.strategy, HirAllocStrategy::ArenaBump);
         assert_eq!(
             m.count_proof.check,
-            axle_hir_core::ArrayCountCheck::RequireNonNegative
+            axle_hir_core::verdict::ArrayCountCheck::RequireNonNegative
         );
         assert_eq!(m.data_init, DataInit::Zeroed);
     }

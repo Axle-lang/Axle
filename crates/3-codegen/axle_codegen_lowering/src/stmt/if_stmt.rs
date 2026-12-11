@@ -9,7 +9,7 @@
 //! kernel has no view on.
 
 use axle_hir::{HirBlock, HirElseRef, HirIfStmt};
-use axle_hir_core::{BranchPredictability, ColdArm};
+use axle_hir_core::verdict::{BranchPredictability, ColdArm};
 
 use axle_codegen_llvm_kernel::ir::{Cond, Instruction};
 use axle_codegen_llvm_kernel::regions::{
@@ -175,7 +175,9 @@ mod tests {
         HirBlock, HirElse, HirExpr, HirExprKind, HirFunction, HirIfStmt, HirParameter, HirProgram,
         HirStmt, HirStmtKind,
     };
-    use axle_hir_core::{ColdArm, HirNodeId, HirType, ParamAbiAttrs, ParamId, SlotClass};
+    use axle_hir_core::ids::{HirNodeId, ParamId};
+    use axle_hir_core::ty::HirType;
+    use axle_hir_core::verdict::{ColdArm, ParamAbiAttrs, SlotClass};
 
     use crate::test_support::module_ir;
 

@@ -37,7 +37,8 @@
 
 use std::mem;
 
-use axle_hir_core::{AbandonedBlockRelease, CleanupSetId};
+use axle_hir_core::ids::CleanupSetId;
+use axle_hir_core::verdict::AbandonedBlockRelease;
 
 use crate::stmt::HirStmt;
 

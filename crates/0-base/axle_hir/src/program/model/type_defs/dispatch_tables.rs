@@ -7,7 +7,8 @@
 //! point at a free `HirFunction` whose leading parameter is the receiver,
 //! dispatched as `HirCallTarget::Function`.
 
-use axle_hir_core::{FunctionId, HirType, TypeId};
+use axle_hir_core::ids::{FunctionId, TypeId};
+use axle_hir_core::ty::HirType;
 
 /// One lowered `method => body` arm — the body a trait's impl block gives
 /// `method` for a concrete `receiver`. `function` takes the receiver as its

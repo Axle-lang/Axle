@@ -2,7 +2,7 @@
 //! calls, `pub` visibility enforcement, and collision-freedom between
 //! crates that declare the same bare name.
 
-use axle_hir_core::{CrateId, TypeId};
+use axle_hir_core::ids::{CrateId, TypeId};
 use axle_lexer::tokenize;
 use axle_parser::parse;
 

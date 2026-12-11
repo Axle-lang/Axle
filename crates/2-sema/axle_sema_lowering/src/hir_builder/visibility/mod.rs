@@ -29,7 +29,8 @@
 use axle_ast::Visibility;
 use axle_diagnostics::Span;
 use axle_hir::HirTypeDef;
-use axle_hir_core::{HirType, TypeId};
+use axle_hir_core::ids::TypeId;
+use axle_hir_core::ty::HirType;
 
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::{LowerCtx, Sight};
@@ -123,8 +124,8 @@ pub(crate) fn is_visible_here(ctx: &LowerCtx, sight: Sight) -> bool {
 /// is lost: `pub(file)` and `pub(crate)` name scopes inside the stdlib, and
 /// [`is_visible_here`] already refuses both to a user crate. Widening them
 /// back would invent a reach the source never granted.
-pub(crate) fn from_export(v: axle_hir_core::Visibility) -> Visibility {
-    use axle_hir_core::Visibility as Exported;
+pub(crate) fn from_export(v: axle_hir_core::naming::Visibility) -> Visibility {
+    use axle_hir_core::naming::Visibility as Exported;
     match v {
         Exported::Public => Visibility::Public,
         Exported::Derived => Visibility::Derived,
@@ -186,7 +187,7 @@ pub(crate) fn check_method_visible(
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::SourceId;
-    use axle_hir_core::{CrateId, TypeId};
+    use axle_hir_core::ids::{CrateId, TypeId};
 
     use super::*;
     use crate::error::ErrorCode;
@@ -390,7 +391,7 @@ mod tests {
 
     #[test]
     fn test_from_export_maps_each_recorded_rung() {
-        use axle_hir_core::Visibility as Exported;
+        use axle_hir_core::naming::Visibility as Exported;
         assert_eq!(from_export(Exported::Public), Visibility::Public);
         assert_eq!(from_export(Exported::Derived), Visibility::Derived);
         assert_eq!(from_export(Exported::Private), Visibility::Private);

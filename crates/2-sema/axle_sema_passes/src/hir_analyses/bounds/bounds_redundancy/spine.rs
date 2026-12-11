@@ -12,7 +12,8 @@
 //! nothing here chooses a node number.
 
 use axle_hir::{HirExpr, HirExprKind, HirLValue};
-use axle_hir_core::{BoundsCheckPolicy, PassId, Reason, Stamped};
+use axle_hir_core::stamp::{PassId, Reason, Stamped};
+use axle_hir_core::verdict::BoundsCheckPolicy;
 
 use crate::hir_analyses::bounds_redundancy::access::{affine_of, base_of};
 use crate::hir_analyses::bounds_redundancy::scan::{Mode, Pending, Scan};

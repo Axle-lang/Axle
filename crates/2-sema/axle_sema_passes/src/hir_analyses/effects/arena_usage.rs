@@ -52,7 +52,9 @@ mod tests {
         HirBlock, HirElse, HirExpr, HirExprKind, HirFunction, HirIfStmt, HirStmt, HirStmtKind,
         HirWhileStmt,
     };
-    use axle_hir_core::{ArenaId, FunctionId, HirAllocStrategy, HirNodeId, HirType, TypeId};
+    use axle_hir_core::ids::{ArenaId, FunctionId, HirNodeId, TypeId};
+    use axle_hir_core::ty::HirType;
+    use axle_hir_core::verdict::HirAllocStrategy;
 
     use super::*;
 
@@ -110,7 +112,8 @@ mod tests {
     #[test]
     fn test_arena_usage_counts_a_buffer_living_in_the_arena_before_routing() {
         use axle_hir::HirNewArray;
-        use axle_hir_core::{FrameConfinement, LocalId};
+        use axle_hir_core::ids::LocalId;
+        use axle_hir_core::verdict::FrameConfinement;
         let buffer = |confinement| {
             let count = HirExpr::new(
                 HirNodeId::new(0),

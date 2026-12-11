@@ -20,7 +20,10 @@ use tower_lsp::lsp_types::{
 };
 
 use axle_common::abi::stdlib_naming;
-use axle_hir_core::{builtins, naming, BuiltinId, Visibility};
+use axle_hir_core::ids::BuiltinId;
+use axle_hir_core::naming;
+use axle_hir_core::naming::Visibility;
+use axle_hir_core::tables::builtins;
 use axle_hir_exports::{HirClassExport, HirFunctionExport};
 
 use crate::completion::{format_type_ref, stdlib_static_export};

@@ -9,7 +9,7 @@ use axle_common::abi::{
     symbol, EXCEPTION_CLASS_ID_KIND, EXCEPTION_MESSAGE_FIELD_INDEX, NO_CLASS_ID,
 };
 use axle_hir::{HirThrowStmt, WithheldLevel};
-use axle_hir_core::TypeId;
+use axle_hir_core::ids::TypeId;
 
 use axle_codegen_llvm_kernel::ir::{Int, Pointer};
 

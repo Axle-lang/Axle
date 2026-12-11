@@ -155,7 +155,7 @@ fn header_owns_its_induction(fl: &axle_hir::HirForLoopStmt) -> bool {
 /// exactly `induction` and whose value only reads. Anything else — a
 /// foreign target, a call, an update whose right-hand side has an effect —
 /// would run fewer times under the early break.
-fn update_writes_only(update: &axle_hir::HirExpr, induction: axle_hir_core::LocalId) -> bool {
+fn update_writes_only(update: &axle_hir::HirExpr, induction: axle_hir_core::ids::LocalId) -> bool {
     let (target, value) = match &update.kind {
         HirExprKind::Assign(a) => (&a.target, Some(&*a.value)),
         HirExprKind::Compound(c) => (&c.target, Some(&*c.value)),
@@ -177,7 +177,9 @@ mod tests {
         HirAssignExpr, HirBlock, HirCallTarget, HirElse, HirExpr, HirExprKind, HirForLoopStmt,
         HirIfStmt, HirLValue, HirStmt, HirStmtKind, HirUnaryExpr, HirVariableDecl, NodeIdAllocator,
     };
-    use axle_hir_core::{HirNodeId, HirType, LambdaId, LocalId, UnaryOp};
+    use axle_hir_core::ids::{HirNodeId, LambdaId, LocalId};
+    use axle_hir_core::ops::UnaryOp;
+    use axle_hir_core::ty::HirType;
 
     use super::pattern::{detect_monotonic_flag_pattern, ForbiddenLocals};
     use super::{header_owns_its_induction, Rewriter};
@@ -457,7 +459,7 @@ mod tests {
             sp(),
             HirType::I32,
             HirExprKind::Call(axle_hir::HirCallExpr {
-                target: HirCallTarget::Function(axle_hir_core::FunctionId::new(0)),
+                target: HirCallTarget::Function(axle_hir_core::ids::FunctionId::new(0)),
                 args: Vec::new(),
                 callee_span: sp(),
                 effect: Default::default(),
@@ -477,7 +479,7 @@ mod tests {
             sp(),
             HirType::Bool,
             HirExprKind::Call(axle_hir::HirCallExpr {
-                target: HirCallTarget::Function(axle_hir_core::FunctionId::new(0)),
+                target: HirCallTarget::Function(axle_hir_core::ids::FunctionId::new(0)),
                 args: Vec::new(),
                 callee_span: sp(),
                 effect: Default::default(),
@@ -620,7 +622,7 @@ mod tests {
     /// Build a value-position `Closure` capturing each of `locals` by value.
     fn closure_capturing(locals: &[u32]) -> HirExpr {
         use axle_hir::{Capture, CaptureMode, CaptureSource, EnvTier, HirClosure};
-        use axle_hir_core::FunctionId;
+        use axle_hir_core::ids::FunctionId;
         let captures = locals
             .iter()
             .map(|&id| Capture {
@@ -744,7 +746,7 @@ mod tests {
             HirType::Bool,
             HirExprKind::Compound(axle_hir::HirCompoundExpr {
                 exactness: Default::default(),
-                op: axle_hir_core::CompoundOp::Arith(axle_hir_core::ArithOp::Add),
+                op: axle_hir_core::ops::CompoundOp::Arith(axle_hir_core::ops::ArithOp::Add),
                 target: HirLValue::Local(LocalId::new(0)),
                 value: Box::new(bool_lit(true)),
             }),
@@ -876,7 +878,7 @@ mod tests {
             HirExprKind::IncDec(axle_hir::HirIncDecExpr {
                 exactness: Default::default(),
                 target: HirLValue::Local(LocalId::new(id)),
-                op: axle_hir_core::IncDecOp::PostInc,
+                op: axle_hir_core::ops::IncDecOp::PostInc,
             }),
         )
     }

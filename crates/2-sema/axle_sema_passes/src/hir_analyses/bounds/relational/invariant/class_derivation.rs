@@ -27,7 +27,7 @@
 use std::collections::HashSet;
 
 use axle_hir::{HirFunction, HirProgram};
-use axle_hir_core::TypeId;
+use axle_hir_core::ids::TypeId;
 
 use super::edge_fields::{edge_names_field, positive_fields};
 use super::external_write::FieldWrites;

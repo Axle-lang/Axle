@@ -111,7 +111,7 @@ pub(super) fn forward_through_finally(
 mod tests {
     use std::collections::HashSet;
 
-    use axle_hir_core::LocalId;
+    use axle_hir_core::ids::LocalId;
     use axle_interval::Interval;
 
     use super::*;

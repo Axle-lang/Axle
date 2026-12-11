@@ -25,7 +25,7 @@
 
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
 use axle_hir::{HirBlock, HirCallTarget, HirExpr, HirExprKind};
-use axle_hir_core::HirType;
+use axle_hir_core::ty::HirType;
 
 use super::free_fn;
 use crate::hir_builder::ctx::LowerCtx;

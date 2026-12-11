@@ -8,7 +8,7 @@
 //! diagnostic.
 
 use axle_hir::{HirConstValue, HirGlobal, HirProgram};
-use axle_hir_core::HirType;
+use axle_hir_core::ty::HirType;
 
 use super::analyze_code;
 use crate::error::ErrorCode;

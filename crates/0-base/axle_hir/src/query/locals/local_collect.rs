@@ -8,7 +8,7 @@
 
 use std::collections::HashSet;
 
-use axle_hir_core::{LocalId, ParamId};
+use axle_hir_core::ids::{LocalId, ParamId};
 
 use crate::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
 use crate::{CaptureSource, HirBlock, HirExpr, HirExprKind, HirStmt, RootBinding, WriteReach};
@@ -372,7 +372,8 @@ impl BindingWrites {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir_core::{HirNodeId, HirType, TypeId};
+    use axle_hir_core::ids::{HirNodeId, TypeId};
+    use axle_hir_core::ty::HirType;
 
     use super::*;
     use crate::expr::HirFieldExpr;

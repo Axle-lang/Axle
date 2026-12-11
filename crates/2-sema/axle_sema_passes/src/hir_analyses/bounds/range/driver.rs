@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet};
 
 use axle_hir::query::return_sites::return_value_nodes;
 use axle_hir::{HirFunction, HirLoopGuardRanges, HirProgram};
-use axle_hir_core::{HirNodeId, LocalId, ParamId};
+use axle_hir_core::ids::{HirNodeId, LocalId, ParamId};
 use axle_interval::Interval;
 
 use axle_sema_facts::int::ty_range::int_type_range;

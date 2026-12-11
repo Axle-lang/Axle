@@ -10,7 +10,7 @@
 use std::collections::HashMap;
 
 use axle_hir::{HirClassInvariant, HirFieldTerm, HirProgram};
-use axle_hir_core::TypeId;
+use axle_hir_core::ids::TypeId;
 
 use super::{class_invariants, HelperPreconditions, InvEdge};
 use crate::hir_analyses::relational::container::grow::GrowHelper;
@@ -28,7 +28,7 @@ use crate::hir_analyses::relational::methods::MethodTable;
 /// more is what stops a later writer from parking something else there.
 pub(crate) fn publish_class_invariants(
     program: &mut HirProgram,
-    helpers: &HashMap<axle_hir_core::FunctionId, GrowHelper>,
+    helpers: &HashMap<axle_hir_core::ids::FunctionId, GrowHelper>,
     table: &MethodTable,
 ) -> (HashMap<TypeId, Vec<InvEdge>>, HelperPreconditions) {
     let (derived, preconditions) = class_invariants(program, helpers, table);

@@ -3,7 +3,8 @@
 //! Every question here is answered from the type definition and the layout side
 //! tables sema stamped on it, so each map has exactly one reader, in this file.
 
-use axle_hir_core::{HirType, LayoutRepr, TypeId};
+use axle_hir_core::ids::TypeId;
+use axle_hir_core::ty::{HirType, LayoutRepr};
 
 use crate::ProgramCodegen;
 

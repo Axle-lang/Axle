@@ -2,7 +2,7 @@
 //!
 //! The counting idiom (`c = m.getOrDefault(w, 0); m.put(w, c + 1)`) hashes, probes
 //! and compares the key twice. A container that declares the five `@upsert` roles
-//! ([`axle_hir_core::UpsertRole`]) lets the probe be spent once and its index carried
+//! ([`axle_hir_core::verdict::UpsertRole`]) lets the probe be spent once and its index carried
 //! across the read and the write. No method name appears here: the roles name the
 //! parts, so any container that declares them fuses, and one that does not is left
 //! alone.
@@ -52,7 +52,9 @@ use axle_hir::{
     refresh_subtree_ids, HirBlock, HirCallTarget, HirCmpBinary, HirElse, HirExpr, HirExprKind,
     HirIfStmt, HirProgram, HirStmt, HirStmtKind, HirVariableDecl, NodeBuilder, NodeIdAllocator,
 };
-use axle_hir_core::{CmpOp, HirType, LocalId, MethodId, ScalarSignedness, TypeId};
+use axle_hir_core::ids::{LocalId, MethodId, TypeId};
+use axle_hir_core::ops::CmpOp;
+use axle_hir_core::ty::{HirType, ScalarSignedness};
 
 use crate::hir_passes::LocalMinter;
 use recognise::Upsert;

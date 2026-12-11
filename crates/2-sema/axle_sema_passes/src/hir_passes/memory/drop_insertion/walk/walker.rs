@@ -22,7 +22,9 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_diagnostics::Span;
-use axle_hir_core::{CleanupSetId, HirNodeId, HirType, LocalId, ParamId, PointerNullability};
+use axle_hir_core::ids::{CleanupSetId, HirNodeId, LocalId, ParamId};
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::PointerNullability;
 
 use axle_hir::{HirFunction, HirStmt, NodeBuilder, NodeIdAllocator, UnwindCleanups};
 

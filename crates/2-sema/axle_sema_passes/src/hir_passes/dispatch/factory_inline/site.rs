@@ -18,7 +18,8 @@ use axle_hir::{
     splice_expr, splice_stmts, HirBlock, HirCallTarget, HirExpr, HirExprKind, HirStmt, HirStmtKind,
     HirVariableDecl, LocalRename, NodeIdAllocator, PositionalArgs,
 };
-use axle_hir_core::{FunctionId, LocalId, MethodId, Reason, TypeId};
+use axle_hir_core::ids::{FunctionId, LocalId, MethodId, TypeId};
+use axle_hir_core::stamp::Reason;
 
 use axle_sema_decisions::{record, Decision, Outcome, Subject};
 

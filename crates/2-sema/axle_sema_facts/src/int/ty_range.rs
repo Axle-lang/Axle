@@ -10,7 +10,7 @@
 //! `fit_or_top(v, self_ty_range)` at a dozen sites, and the window it passes is
 //! computed once per node rather than per operand.
 
-use axle_hir_core::HirType;
+use axle_hir_core::ty::HirType;
 use axle_interval::Interval;
 
 /// Keep `v` only when it wholly fits the result type's range `ty_range`; a
@@ -42,7 +42,7 @@ pub fn int_type_range(ty: &HirType) -> Option<Interval> {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir_core::HirType;
+    use axle_hir_core::ty::HirType;
 
     /// Every unsigned window starts at zero and ends one below its power of
     /// two. `u64`'s top is `2^64 - 1`, which the domain holds because the
@@ -211,8 +211,10 @@ mod tests {
     /// is the premise the store check makes true.
     #[test]
     fn test_int_type_range_bounded_slot_is_its_declared_window() {
-        let bounded =
-            HirType::bounded(HirType::I32, axle_hir_core::BoundedWindow { lo: 0, hi: 27 });
+        let bounded = HirType::bounded(
+            HirType::I32,
+            axle_hir_core::ty::BoundedWindow { lo: 0, hi: 27 },
+        );
         assert_eq!(int_type_range(&bounded), Some(Interval::range(0, 27)));
     }
 

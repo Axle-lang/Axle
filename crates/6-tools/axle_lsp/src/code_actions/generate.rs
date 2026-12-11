@@ -23,7 +23,8 @@ use tower_lsp::lsp_types::{CodeActionOrCommand, CodeActionParams, TextEdit, Url,
 
 use axle_diagnostics::{SourceId, SourceMap, Span};
 use axle_hir::{HirCallTarget, HirExprKind, HirField, HirProgram, HirTypeDef};
-use axle_hir_core::{naming, TypeId};
+use axle_hir_core::ids::TypeId;
+use axle_hir_core::naming;
 
 use axle_lexer::Token;
 

@@ -87,7 +87,7 @@ mod walk;
 use std::collections::{HashMap, HashSet};
 
 use axle_hir::{HirFunction, HirProgram};
-use axle_hir_core::{LocalId, ParamId};
+use axle_hir_core::ids::{LocalId, ParamId};
 
 use axle_sema_facts::ownership::retention::OwnershipFacts;
 use axle_sema_facts::place::result_sources::ResultSources;
@@ -174,7 +174,9 @@ mod tests {
         HirLocal, HirMatch, HirMatchArm, HirParameter, HirPattern, HirProgram, HirStmt,
         HirStmtKind, HirThrowStmt, HirTryCatchStmt, HirVariableDecl,
     };
-    use axle_hir_core::{FunctionId, HirNodeId, HirType, LocalId, ParamId, SlotClass, TypeId};
+    use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, ParamId, TypeId};
+    use axle_hir_core::ty::HirType;
+    use axle_hir_core::verdict::SlotClass;
 
     use super::*;
     use crate::error::ErrorCode;

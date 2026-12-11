@@ -7,7 +7,7 @@
 //! nothing unless the same type without the marker was.
 
 use axle_hir::{HirProgram, HirTypeDef};
-use axle_hir_core::TypeId;
+use axle_hir_core::ids::TypeId;
 
 use crate::error::ErrorCode;
 use crate::hir_analyses::field_inline;

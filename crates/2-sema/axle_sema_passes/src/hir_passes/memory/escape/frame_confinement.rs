@@ -67,7 +67,8 @@ use axle_hir::{
     HirBlock, HirExpr, HirExprKind, HirLoopMeta, HirProgram, HirStmt, HirStmtKind, HirVariableDecl,
     HirVisitMut,
 };
-use axle_hir_core::{FrameConfinement, LocalId};
+use axle_hir_core::ids::LocalId;
+use axle_hir_core::verdict::FrameConfinement;
 
 use axle_sema_facts::ownership::index_only::IndexOnlyLocals;
 use axle_sema_facts::ownership::retention::OwnershipFacts;
@@ -238,10 +239,9 @@ mod tests {
     use axle_common::{DataInit, Mutability};
     use axle_diagnostics::Span;
     use axle_hir::{HirFunction, HirIndexExpr, HirNewArray};
-    use axle_hir_core::{
-        ArraySize, FunctionId, HirAllocStrategy, HirFunctionKind, HirLenSource, HirNodeId, HirType,
-        TypeId,
-    };
+    use axle_hir_core::ids::{FunctionId, HirNodeId, TypeId};
+    use axle_hir_core::ty::{ArraySize, HirType};
+    use axle_hir_core::verdict::{HirAllocStrategy, HirFunctionKind, HirLenSource};
 
     use super::*;
 
@@ -645,7 +645,7 @@ mod tests {
     #[test]
     fn test_stamp_leaves_a_buffer_stored_into_a_field_on_the_heap() {
         use axle_hir::{HirAssignExpr, HirLValue};
-        use axle_hir_core::AccessBytes;
+        use axle_hir_core::verdict::AccessBytes;
         let store = expr(
             HirType::Unit,
             HirExprKind::Assign(HirAssignExpr {
@@ -685,7 +685,7 @@ mod tests {
     #[test]
     fn test_stamp_confines_a_buffer_that_is_only_written_through_an_index() {
         use axle_hir::{HirAssignExpr, HirLValue};
-        use axle_hir_core::AccessBytes;
+        use axle_hir_core::verdict::AccessBytes;
         let store = expr(
             HirType::Unit,
             HirExprKind::Assign(HirAssignExpr {

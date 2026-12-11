@@ -25,7 +25,7 @@
 //! Entry invariant: the HIR is built. Exit invariant: none (pure classifier, no
 //! mutation, no diagnostics).
 
-use axle_hir_core::LocalId;
+use axle_hir_core::ids::LocalId;
 
 use crate::{HirExpr, HirExprKind};
 
@@ -147,7 +147,9 @@ impl HirExpr {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir_core::{AccessBytes, HirNodeId, HirType, LocalId, TypeId};
+    use axle_hir_core::ids::{HirNodeId, LocalId, TypeId};
+    use axle_hir_core::ty::HirType;
+    use axle_hir_core::verdict::AccessBytes;
 
     use crate::{HirBlock, HirExpr, HirExprKind, HirFieldExpr};
 

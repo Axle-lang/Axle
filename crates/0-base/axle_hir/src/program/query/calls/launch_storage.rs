@@ -14,7 +14,7 @@
 //! Treating one as an object would refuse programs the runtime already keeps
 //! sound, so the verdict errs towards accepting them.
 
-use axle_hir_core::HirType;
+use axle_hir_core::ty::HirType;
 
 use crate::program::HirProgram;
 
@@ -32,7 +32,8 @@ impl HirProgram {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir_core::{ArraySize, TypeId};
+    use axle_hir_core::ids::TypeId;
+    use axle_hir_core::ty::ArraySize;
 
     use super::*;
     use crate::program::HirTypeDef;

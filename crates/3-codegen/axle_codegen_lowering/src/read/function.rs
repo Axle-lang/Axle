@@ -5,11 +5,14 @@
 //! the function-exit path for the shape of the body being emitted.
 
 use axle_hir::{ClosureEnvLayout, HirBlock, HirFunction, HirParameter};
-use axle_hir_core::{
-    AsyncDropKind, AsyncFrameArrayDrop, AsyncFrameDrop, AtomicLowering, CallConvention,
-    FailureRecord, FunctionId, HirFunctionKind, HirType, InlineHint, InlineRequest,
-    IntrinsicLowering, PurityInfo, ReturnPointerClaim, SelfAbiKind, SlotWindow, TerminationInfo,
-    TraitReleaseBody, TypeId,
+use axle_hir_core::ids::{FunctionId, TypeId};
+use axle_hir_core::tables::atomics::AtomicLowering;
+use axle_hir_core::tables::intrinsics::IntrinsicLowering;
+use axle_hir_core::ty::{HirType, SlotWindow};
+use axle_hir_core::verdict::{
+    AsyncDropKind, AsyncFrameArrayDrop, AsyncFrameDrop, CallConvention, FailureRecord,
+    HirFunctionKind, InlineHint, InlineRequest, PurityInfo, ReturnPointerClaim, SelfAbiKind,
+    TerminationInfo, TraitReleaseBody,
 };
 
 use crate::optimization::attrs::call_conv;
@@ -322,7 +325,9 @@ pub(crate) fn termination<'hir>(
 #[cfg(test)]
 mod tests {
     use axle_hir::{HirFunction, HirParameter};
-    use axle_hir_core::{HirType, ParamId, SelfAbiKind, TypeId};
+    use axle_hir_core::ids::{ParamId, TypeId};
+    use axle_hir_core::ty::HirType;
+    use axle_hir_core::verdict::SelfAbiKind;
 
     use super::{abi_params, async_frame, effective_return_type, return_type, tail_expr_returns};
 

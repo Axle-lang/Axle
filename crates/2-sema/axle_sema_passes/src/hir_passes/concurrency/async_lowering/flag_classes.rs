@@ -18,7 +18,9 @@ use axle_hir::visitor::HirVisit;
 use axle_hir::{
     visitor, HirBlock, HirExpr, HirExprKind, HirLValue, HirLocal, HirStmt, HirStmtKind,
 };
-use axle_hir_core::{LocalId, LocalRole, UnaryOp};
+use axle_hir_core::ids::LocalId;
+use axle_hir_core::ops::UnaryOp;
+use axle_hir_core::verdict::LocalRole;
 
 use axle_sema_facts::cfg::unwind;
 

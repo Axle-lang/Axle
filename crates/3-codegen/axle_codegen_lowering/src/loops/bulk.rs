@@ -20,7 +20,8 @@ use axle_common::IntBits;
 use axle_hir::{
     FillByte, HirArrayCopyStmt, HirArrayFillStmt, HirArrayMoveStmt, HirExpr, HirRangeBinary,
 };
-use axle_hir_core::{ArrayBulkMode, BulkBounds, HirType};
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::{ArrayBulkMode, BulkBounds};
 
 use axle_codegen_llvm_kernel::compare::{IntCmp, OrderRel, Signedness};
 use axle_codegen_llvm_kernel::ir::{Int, Pointer, SsaIdentity};
@@ -395,9 +396,9 @@ mod tests {
         HirExpr, HirExprKind, HirFunction, HirParameter, HirProgram, HirRangeBinary, HirStmt,
         HirStmtKind,
     };
-    use axle_hir_core::{
-        ArrayBulkMode, BulkBounds, HirNodeId, HirType, LocalId, ParamId, RangeSignedness,
-    };
+    use axle_hir_core::ids::{HirNodeId, LocalId, ParamId};
+    use axle_hir_core::ty::HirType;
+    use axle_hir_core::verdict::{ArrayBulkMode, BulkBounds, RangeSignedness};
 
     use axle_codegen_llvm_kernel::ir::Context;
 

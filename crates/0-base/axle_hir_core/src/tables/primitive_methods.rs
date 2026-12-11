@@ -13,7 +13,7 @@
 
 use axle_common::abi::{stdlib_math as math_sym, stdlib_text as sym};
 
-use crate::HirType;
+use crate::ty::HirType;
 
 /// One primitive method: its name, the stdlib free-function symbol it
 /// lowers to, and its return type.

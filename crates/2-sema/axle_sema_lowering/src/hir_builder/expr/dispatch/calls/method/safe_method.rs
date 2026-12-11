@@ -17,7 +17,7 @@
 
 use axle_ast::{Expression as AstExpression, ExpressionKind as AstKind, NodeId};
 use axle_hir::HirExpr;
-use axle_hir_core::HirType;
+use axle_hir_core::ty::HirType;
 
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::convert_expression;

@@ -44,7 +44,7 @@ pub(crate) use resolve_ctx::UnknownExceptionPolicy;
 
 use axle_ast::AxleType;
 use axle_diagnostics::Span;
-use axle_hir_core::HirType;
+use axle_hir_core::ty::HirType;
 
 use super::ctx::LowerCtx;
 use crate::SemanticError;

@@ -19,7 +19,8 @@ mod tests {
     use axle_common::abi::fn_name;
     use axle_common::word_access::{self, WordOp};
 
-    use crate::{BuiltinId, HirType};
+    use crate::ids::BuiltinId;
+    use crate::ty::HirType;
 
     use super::*;
 

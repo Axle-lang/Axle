@@ -2,9 +2,8 @@
 //! transport, and that each edge which bars it does.
 
 use axle_hir::{HirFunction, HirProgram};
-use axle_hir_core::{
-    ErrorMask, FailureRecord, FunctionAddress, FunctionId, HirFunctionKind, ParamId, TypeId,
-};
+use axle_hir_core::ids::{FunctionId, ParamId, TypeId};
+use axle_hir_core::verdict::{ErrorMask, FailureRecord, FunctionAddress, HirFunctionKind};
 
 use super::run;
 

@@ -10,7 +10,7 @@ use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
     HirArraySegment, HirBlock, HirCallExpr, HirExpr, HirExprKind, HirSpawn, HirStmt, HirStmtKind,
 };
-use axle_hir_core::HirType;
+use axle_hir_core::ty::HirType;
 
 use super::route::EscapeRoute;
 use super::walker::FrameWalker;

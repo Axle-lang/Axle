@@ -7,7 +7,7 @@
 
 use axle_hir::visitor::{walk_hir_stmt, HirVisit};
 use axle_hir::{HirExprKind, HirFunction, HirLValue, HirProgram, HirStmt, HirStmtKind};
-use axle_hir_core::LocalId;
+use axle_hir_core::ids::LocalId;
 
 use crate::tests;
 

@@ -1,7 +1,7 @@
 //! Real-call lowering for `HirCallTarget::Builtin(id)`.
 //!
 //! [`call::lower_builtin_call`] routes a call through the `codegen_builtins` table:
-//! it reads the row's arity from the L1 `axle_hir_core::builtins::BUILTINS` SSOT,
+//! it reads the row's arity from the L1 `axle_hir_core::tables::builtins::BUILTINS` SSOT,
 //! validates the argument count, and selects the lowering fn — one
 //! `(name, lowering)` row per wired builtin, keyed by name so a `BUILTINS`
 //! reorder resolves through `id_for` rather than misrouting a raw index.

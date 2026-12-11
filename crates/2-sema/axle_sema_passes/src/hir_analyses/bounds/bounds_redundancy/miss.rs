@@ -1,7 +1,8 @@
 //! Why a dominating access did not cover another, and the journal entries that
 //! carry the verdict.
 
-use axle_hir_core::{FunctionId, HirNodeId, Reason};
+use axle_hir_core::ids::{FunctionId, HirNodeId};
+use axle_hir_core::stamp::Reason;
 
 use axle_sema_decisions::{record, Blocker, Decision, Outcome, Subject};
 

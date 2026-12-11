@@ -11,9 +11,9 @@ use axle_hir::{
     HirAllocation, HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirLValue, HirNewArray,
     HirProgram, HirStmt, HirStmtKind, HirVariableDecl,
 };
-use axle_hir_core::{
-    ArraySize, FrameConfinement, HirAllocStrategy, HirNodeId, HirType, LocalId, TypeId,
-};
+use axle_hir_core::ids::{HirNodeId, LocalId, TypeId};
+use axle_hir_core::ty::{ArraySize, HirType};
+use axle_hir_core::verdict::{FrameConfinement, HirAllocStrategy};
 
 use axle_sema_facts::ownership::retention::OwnershipFacts;
 

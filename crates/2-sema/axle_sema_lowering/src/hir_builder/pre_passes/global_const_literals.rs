@@ -22,7 +22,7 @@
 use axle_ast::{Expression, ExpressionKind, UnaryOp};
 use axle_diagnostics::Span;
 use axle_hir::HirConstValue;
-use axle_hir_core::HirType;
+use axle_hir_core::ty::HirType;
 
 use super::folded_const::FoldedConst;
 use crate::hir_builder::ctx::LowerCtx;

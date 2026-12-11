@@ -51,7 +51,8 @@ use axle_hir::{
     CaptureSource, HirBlock, HirCallTarget, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind,
     RootBinding,
 };
-use axle_hir_core::{HirType, LocalId};
+use axle_hir_core::ids::LocalId;
+use axle_hir_core::ty::HirType;
 
 use crate::ownership::retention::OwnershipFacts;
 
@@ -276,7 +277,8 @@ impl HirVisit for NamedLocals<'_> {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{HirArrayLen, HirAssignExpr, HirIndexExpr, HirStmt, HirStmtKind};
-    use axle_hir_core::{HirLenSource, HirNodeId};
+    use axle_hir_core::ids::HirNodeId;
+    use axle_hir_core::verdict::HirLenSource;
 
     use super::*;
     use crate::test_support::analyze_code;

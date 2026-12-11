@@ -18,7 +18,7 @@
 use std::collections::HashMap;
 
 use axle_hir::{HirBlock, HirElse, HirExpr, HirExprKind, HirIfStmt, HirLValue, HirStmtKind};
-use axle_hir_core::{HirNodeId, LocalId};
+use axle_hir_core::ids::{HirNodeId, LocalId};
 
 /// An `x = c` store that is the last word on `c` on its path, where `c` was
 /// declared earlier in the same block from an owning value.
@@ -173,7 +173,8 @@ mod tests {
         HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirIfStmt, HirLValue, HirStmt, HirStmtKind,
         HirVariableDecl,
     };
-    use axle_hir_core::{ArraySize, HirNodeId, HirType, LocalId};
+    use axle_hir_core::ids::{HirNodeId, LocalId};
+    use axle_hir_core::ty::{ArraySize, HirType};
 
     use super::TransferCandidate;
 

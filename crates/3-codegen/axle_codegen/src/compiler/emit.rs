@@ -307,7 +307,9 @@ mod tests {
 
     use axle_common::target::{Arch, Platform, Target};
     use axle_diagnostics::Span;
-    use axle_hir_core::{HirNodeId, HirType, Reach};
+    use axle_hir_core::ids::HirNodeId;
+    use axle_hir_core::ty::HirType;
+    use axle_hir_core::verdict::Reach;
 
     use axle_codegen_llvm_kernel::calls::FnParams;
     use axle_codegen_llvm_kernel::ir::Context;

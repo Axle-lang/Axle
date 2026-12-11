@@ -37,7 +37,10 @@ use axle_hir::{
     ArgHandover, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirProgram,
     HirSpawn, HirStmt, HirStmtKind, RootBinding,
 };
-use axle_hir_core::{naming, HirType, LocalId, SpawnRuntime, TypeId};
+use axle_hir_core::ids::{LocalId, TypeId};
+use axle_hir_core::naming;
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::SpawnRuntime;
 
 use axle_sema_facts::ownership::retention::OwnershipFacts;
 use axle_sema_facts::ownership::strings::OwnedStringProducers;

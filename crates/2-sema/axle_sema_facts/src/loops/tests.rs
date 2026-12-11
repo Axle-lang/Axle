@@ -6,10 +6,10 @@ use std::collections::HashSet;
 
 use axle_common::lang::Mutability;
 use axle_diagnostics::Span;
-use axle_hir_core::{
-    ArithOp, ArithOverflow, CastKind, CmpOp, CompoundOp, HirNodeId, HirType, IncDecOp, LocalId,
-    OverflowSafety,
-};
+use axle_hir_core::ids::{HirNodeId, LocalId};
+use axle_hir_core::ops::{ArithOp, CastKind, CmpOp, CompoundOp, IncDecOp};
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::{ArithOverflow, OverflowSafety};
 
 use axle_hir::{
     HirArithBinary, HirAssignExpr, HirBlock, HirCastExpr, HirCmpBinary, HirCompoundExpr, HirExpr,

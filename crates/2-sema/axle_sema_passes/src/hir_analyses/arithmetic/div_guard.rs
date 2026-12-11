@@ -53,7 +53,9 @@ use std::collections::HashSet;
 
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
 use axle_hir::{HirExpr, HirExprKind, HirProgram};
-use axle_hir_core::{ArithOp, HirNodeId, Reason};
+use axle_hir_core::ids::HirNodeId;
+use axle_hir_core::ops::ArithOp;
+use axle_hir_core::stamp::Reason;
 use axle_interval::Interval;
 
 use axle_sema_decisions::{record, Blocker, Decision, Outcome, Subject};
@@ -177,10 +179,10 @@ mod tests {
         HirArithBinary, HirAssignExpr, HirBlock, HirCallTarget, HirCompoundExpr, HirExpr,
         HirFunction, HirLValue, HirLocal, HirParameter, HirStmt, HirStmtKind, HirVariableDecl,
     };
-    use axle_hir_core::{
-        BoundedWindow, CompoundOp, DivGuard, FunctionId, HirNodeId, HirType, LocalId, ParamId,
-        ScalarSignedness,
-    };
+    use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, ParamId};
+    use axle_hir_core::ops::CompoundOp;
+    use axle_hir_core::ty::{BoundedWindow, HirType, ScalarSignedness};
+    use axle_hir_core::verdict::DivGuard;
 
     use super::*;
 
@@ -266,7 +268,7 @@ mod tests {
     fn proven_positive_nodes(p: &HirProgram) -> HashSet<HirNodeId> {
         div_guards(p)
             .into_iter()
-            .filter(|(_, g)| *g == axle_hir_core::DivGuard::ProvenPositiveDivisor)
+            .filter(|(_, g)| *g == axle_hir_core::verdict::DivGuard::ProvenPositiveDivisor)
             .map(|(id, _)| id)
             .collect()
     }
@@ -280,8 +282,8 @@ mod tests {
 
     /// Every `Div` / `Mod` node in the program, paired with the guard plan it
     /// carries — the node-side answer the table must agree with.
-    fn div_guards(p: &HirProgram) -> Vec<(HirNodeId, axle_hir_core::DivGuard)> {
-        struct DivGuardCollector(Vec<(HirNodeId, axle_hir_core::DivGuard)>);
+    fn div_guards(p: &HirProgram) -> Vec<(HirNodeId, axle_hir_core::verdict::DivGuard)> {
+        struct DivGuardCollector(Vec<(HirNodeId, axle_hir_core::verdict::DivGuard)>);
         impl HirVisit for DivGuardCollector {
             fn visit_expr(&mut self, e: &HirExpr) {
                 if let HirExprKind::ArithBinary(a) = &e.kind {

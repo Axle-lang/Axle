@@ -18,7 +18,7 @@ use axle_hir::{
     walk_hir_expr, walk_hir_function, walk_hir_lambda, walk_hir_program, HirExpr, HirFunction,
     HirLambda, HirProgram, HirTypeDef, HirVisit,
 };
-use axle_hir_core::TypeId;
+use axle_hir_core::ids::TypeId;
 
 use super::bindings::Bindings;
 use super::legend::Tok;

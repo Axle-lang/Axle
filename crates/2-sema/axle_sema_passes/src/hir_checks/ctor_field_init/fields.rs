@@ -6,7 +6,7 @@
 
 use axle_diagnostics::Span;
 use axle_hir::{pretty, HirProgram, HirTypeDef};
-use axle_hir_core::TypeId;
+use axle_hir_core::ids::TypeId;
 
 use crate::hir_checks::zero_init_owner::zero_init_is_a_dangling_owner;
 

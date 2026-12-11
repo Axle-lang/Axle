@@ -62,10 +62,11 @@ use axle_hir::{
     HirConditional, HirExpr, HirExprKind, HirForPattern, HirIndexExpr, HirProgram, HirStmt,
     HirStmtKind, NodeBuilder, NodeIdAllocator,
 };
-use axle_hir_core::{
-    AccessBytes, ArithOp, CastKind, CmpOp, HirLenSource, HirType, IndexSignedness, LocalId, Reason,
-    ScalarSignedness, Stamped,
-};
+use axle_hir_core::ids::LocalId;
+use axle_hir_core::ops::{ArithOp, CastKind, CmpOp};
+use axle_hir_core::stamp::{Reason, Stamped};
+use axle_hir_core::ty::{HirType, ScalarSignedness};
+use axle_hir_core::verdict::{AccessBytes, HirLenSource, IndexSignedness};
 
 use axle_sema_decisions::{record, Blocker, Decision, Outcome, Subject};
 
@@ -122,7 +123,7 @@ impl HirVisitMut for Prefetcher<'_> {
 /// hint" would arrive buried under every node that never asked the question.
 /// The loop's iterable anchors it — the node a reader points at when they mean
 /// "this loop".
-fn verdict(anchor: axle_hir_core::HirNodeId, outcome: Outcome) {
+fn verdict(anchor: axle_hir_core::ids::HirNodeId, outcome: Outcome) {
     record(move || Decision {
         pass: "gather_prefetch",
         function: None,
@@ -143,7 +144,7 @@ impl Prefetcher<'_> {
         &mut self,
         body: &mut HirBlock,
         induction: LocalId,
-        anchor: axle_hir_core::HirNodeId,
+        anchor: axle_hir_core::ids::HirNodeId,
     ) {
         match self.first_gather_hint(body, induction) {
             Ok(hint) => {

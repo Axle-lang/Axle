@@ -7,7 +7,7 @@
 
 use std::collections::HashSet;
 
-use axle_hir_core::FunctionId;
+use axle_hir_core::ids::FunctionId;
 
 use axle_hir::HirProgram;
 
@@ -110,7 +110,9 @@ mod tests {
         HirAllocation, HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirFunction,
         HirProgram, HirSpawn, HirStmt, HirStmtKind, HirTypeDef,
     };
-    use axle_hir_core::{BuiltinId, HirNodeId, HirType, ImportId, TypeId, Wait};
+    use axle_hir_core::ids::{BuiltinId, HirNodeId, ImportId, TypeId};
+    use axle_hir_core::ty::HirType;
+    use axle_hir_core::verdict::Wait;
 
     use super::*;
     use crate::call::edge::CallEdge;
@@ -127,7 +129,7 @@ mod tests {
             HirNodeId::new(0),
             sp(),
             HirType::I32,
-            HirExprKind::Local(axle_hir_core::LocalId::new(0)),
+            HirExprKind::Local(axle_hir_core::ids::LocalId::new(0)),
         );
         HirExpr::new(
             HirNodeId::new(node),

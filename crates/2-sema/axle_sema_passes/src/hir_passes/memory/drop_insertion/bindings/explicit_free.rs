@@ -23,7 +23,8 @@ use axle_hir::{
     HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind,
     HirTryCatchStmt, NodeBuilder,
 };
-use axle_hir_core::{AccessBytes, LocalId};
+use axle_hir_core::ids::LocalId;
+use axle_hir_core::verdict::AccessBytes;
 
 use super::drop_flags::FlagState;
 use crate::hir_passes::memory::drop_insertion::ledger::release::{Backed, ContainerSlot, Withheld};

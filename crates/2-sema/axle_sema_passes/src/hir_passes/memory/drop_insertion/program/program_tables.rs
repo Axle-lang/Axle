@@ -17,7 +17,7 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_hir::{HirFunction, HirTypeDef};
-use axle_hir_core::{FunctionId, LocalId, TypeId};
+use axle_hir_core::ids::{FunctionId, LocalId, TypeId};
 
 use super::callee_returns::{CalleeReturns, TraitDispatch};
 use super::closure_env::ClosureEnvDrop;

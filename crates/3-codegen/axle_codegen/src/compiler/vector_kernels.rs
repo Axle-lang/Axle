@@ -20,7 +20,7 @@
 use std::borrow::Cow;
 
 use axle_common::target::Target;
-use axle_hir_core::VectorMath;
+use axle_hir_core::tables::vector_math::VectorMath;
 
 use axle_codegen_llvm_kernel::annotate::{self, AttrKind, FnAttrPlan};
 use axle_codegen_llvm_kernel::ir::{Context, Function};

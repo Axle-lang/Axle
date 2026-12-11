@@ -9,7 +9,8 @@
 use std::collections::HashSet;
 
 use crate::ids::TypeId;
-use crate::{ArrayElementCleanup, HirType};
+use crate::ty::HirType;
+use crate::verdict::ArrayElementCleanup;
 
 /// One owned field of a coroutine frame.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]

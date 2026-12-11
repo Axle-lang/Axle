@@ -8,7 +8,8 @@ use std::collections::{HashMap, HashSet};
 use std::iter;
 
 use axle_hir::{AggregateFlow, HirExpr, HirExprKind};
-use axle_hir_core::{HirNodeId, HirType, LocalId};
+use axle_hir_core::ids::{HirNodeId, LocalId};
+use axle_hir_core::ty::HirType;
 
 use axle_sema_facts::ownership::retention::{ConstructorArgument, OwnershipFacts};
 

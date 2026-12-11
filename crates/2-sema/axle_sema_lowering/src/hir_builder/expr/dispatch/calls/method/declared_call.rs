@@ -7,7 +7,7 @@
 
 use axle_diagnostics::Span;
 use axle_hir::HirExpr;
-use axle_hir_core::TypeId;
+use axle_hir_core::ids::TypeId;
 
 use super::finish::{finish_method_call, MethodCallSite, ReceiverSource};
 use crate::hir_builder::ctx::LowerCtx;

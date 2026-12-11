@@ -60,7 +60,7 @@ pub(crate) fn run(program: &mut HirProgram, errors: &mut Vec<SemanticError>) -> 
 mod tests {
     use axle_hir::HirFunction;
     use axle_hir_core::naming::ctor_of;
-    use axle_hir_core::{KeptAt, LeakReason, Retention, UnwindOwner};
+    use axle_hir_core::verdict::{KeptAt, LeakReason, Retention, UnwindOwner};
 
     use crate::tests::{analyze_code, analyze_code_recovering, SELF_CALLING_TABLE};
 

@@ -12,7 +12,9 @@
 //! Entry: a target and the program. Exit: a spelling, or a yes / no.
 
 use axle_hir::HirProgram;
-use axle_hir_core::{naming, FunctionId, HirFunctionKind, TypeId};
+use axle_hir_core::ids::{FunctionId, TypeId};
+use axle_hir_core::naming;
+use axle_hir_core::verdict::HirFunctionKind;
 
 use super::references::RefTarget;
 use super::type_refs;

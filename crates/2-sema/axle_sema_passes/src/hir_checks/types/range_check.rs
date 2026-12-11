@@ -17,7 +17,7 @@
 use axle_hir::pretty::pretty_type;
 use axle_hir::visitor::{walk_hir_block, walk_hir_stmt, HirVisit};
 use axle_hir::{HirBlock, HirExpr, HirProgram, HirStmt, HirStmtKind};
-use axle_hir_core::HirType;
+use axle_hir_core::ty::HirType;
 
 use crate::error::SemanticError;
 
@@ -31,7 +31,7 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
 
 struct RangeChecker<'a> {
     errors: &'a mut Vec<SemanticError>,
-    types: &'a [(axle_hir_core::TypeId, axle_hir::HirTypeDef)],
+    types: &'a [(axle_hir_core::ids::TypeId, axle_hir::HirTypeDef)],
 }
 
 impl<'a> HirVisit for RangeChecker<'a> {
@@ -91,7 +91,8 @@ mod tests {
         HirBlock, HirExpr, HirExprKind, HirForOfStmt, HirForPattern, HirFunction, HirIfStmt,
         HirStmt, HirStmtKind,
     };
-    use axle_hir_core::{FunctionId, HirFunctionKind, HirNodeId, LocalId};
+    use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId};
+    use axle_hir_core::verdict::HirFunctionKind;
 
     use super::*;
     use crate::error::ErrorCode;

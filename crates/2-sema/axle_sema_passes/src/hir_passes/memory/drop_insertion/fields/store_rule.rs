@@ -9,7 +9,8 @@ use std::collections::HashSet;
 
 use axle_hir::visitor::HirVisit;
 use axle_hir::{visitor, HirBlock, HirExpr, HirExprKind, HirFunction, HirStmt, HirStmtKind};
-use axle_hir_core::{CtorDisposition, FieldSlot, HirFunctionKind, LocalId, TypeId};
+use axle_hir_core::ids::{LocalId, TypeId};
+use axle_hir_core::verdict::{CtorDisposition, FieldSlot, HirFunctionKind};
 
 use super::decline::Decline;
 

@@ -6,7 +6,7 @@
 //! `std/ffi/libm` binds via `@link(symbol = "sqrt")`.
 //!
 //! They are the single source of truth for the libm-symbol → `@llvm.<op>.f64`
-//! whitelist consumed by [`axle_hir_core::IntrinsicLowering::for_symbol`]: sema
+//! whitelist consumed by [`axle_hir_core::tables::intrinsics::IntrinsicLowering::for_symbol`]: sema
 //! reads them to stamp the direct-intrinsic lowering, so the set of symbols
 //! that bypass the `call @<sym>` libm path is defined in one place rather than
 //! re-spelled as string literals at the stamp site.

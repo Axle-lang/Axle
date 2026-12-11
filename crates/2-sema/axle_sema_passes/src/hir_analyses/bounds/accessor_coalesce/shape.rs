@@ -13,7 +13,9 @@ use axle_hir::{
     refresh_subtree_ids, HirExpr, HirExprKind, HirFunction, HirProgram, HirUnaryExpr,
     NodeIdAllocator,
 };
-use axle_hir_core::{CmpOp, FunctionId, HirType, UnaryOp};
+use axle_hir_core::ids::FunctionId;
+use axle_hir_core::ops::{CmpOp, UnaryOp};
+use axle_hir_core::ty::HirType;
 
 use crate::hir_analyses::relational::fault_lower::{
     bounded_read_stamp, oob_guard_shape, substitute,

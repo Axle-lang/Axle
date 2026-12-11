@@ -5,7 +5,8 @@
 //! result is handed to the vector lowering instead.
 
 use axle_hir::HirBitBinary;
-use axle_hir_core::{BitOp, HirType};
+use axle_hir_core::ops::BitOp;
+use axle_hir_core::ty::HirType;
 
 use axle_codegen_llvm_kernel::compare::Signedness;
 use axle_codegen_llvm_kernel::ir::{FnBuilder, Int, Value};

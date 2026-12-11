@@ -127,7 +127,8 @@ pub use visitor::{
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir_core::{FunctionId, HirNodeId, HirType};
+    use axle_hir_core::ids::{FunctionId, HirNodeId};
+    use axle_hir_core::ty::HirType;
 
     use super::*;
 

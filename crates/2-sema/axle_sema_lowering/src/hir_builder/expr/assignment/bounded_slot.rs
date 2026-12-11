@@ -18,7 +18,7 @@ use axle_ast::{Expression as AstExpression, ExpressionKind};
 use axle_common::NodeId;
 use axle_diagnostics::Span;
 use axle_hir::{HirExpr, HirLValue};
-use axle_hir_core::HirType;
+use axle_hir_core::ty::HirType;
 
 use super::{assign, lvalue_type};
 use crate::error::SemanticError;

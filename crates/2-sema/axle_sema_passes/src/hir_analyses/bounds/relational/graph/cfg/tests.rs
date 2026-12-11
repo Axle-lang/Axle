@@ -14,10 +14,11 @@ use axle_hir::{
     HirForOfStmt, HirForPattern, HirIfStmt, HirIncDecExpr, HirLValue, HirLoopMeta, HirRangeBinary,
     HirStmt, HirStmtKind, HirWhileStmt,
 };
-use axle_hir_core::{
-    ArithOp, BoundsCheckPolicy, HirLenSource, HirNodeId, HirType, IncDecOp, LocalId,
-    RangeSignedness, ScalarSignedness, Stamped,
-};
+use axle_hir_core::ids::{HirNodeId, LocalId};
+use axle_hir_core::ops::{ArithOp, IncDecOp};
+use axle_hir_core::stamp::Stamped;
+use axle_hir_core::ty::{HirType, ScalarSignedness};
+use axle_hir_core::verdict::{BoundsCheckPolicy, HirLenSource, RangeSignedness};
 
 use super::*;
 

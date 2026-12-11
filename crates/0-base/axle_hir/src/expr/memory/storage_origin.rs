@@ -8,7 +8,7 @@
 //! projection on `HirExpr` or a `match` over the origin, never a second walk of
 //! the expression kinds.
 
-use axle_hir_core::{LocalId, ParamId};
+use axle_hir_core::ids::{LocalId, ParamId};
 
 use crate::expr::{HirCallExpr, HirExpr, HirExprKind, HirStructInit};
 use crate::stmt::HirBlock;
@@ -149,7 +149,9 @@ impl HirExpr {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir_core::{AllocationShape, HirAllocStrategy, HirNodeId, HirType, LocalId, TypeId};
+    use axle_hir_core::ids::{HirNodeId, LocalId, TypeId};
+    use axle_hir_core::ty::HirType;
+    use axle_hir_core::verdict::{AllocationShape, HirAllocStrategy};
 
     use super::StorageOrigin;
     use crate::expr::{HirExpr, HirExprKind};

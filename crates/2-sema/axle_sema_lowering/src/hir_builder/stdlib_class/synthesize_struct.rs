@@ -17,7 +17,7 @@ use axle_ast::expression::{Expression, ExpressionKind};
 use axle_ast::NodeId;
 use axle_diagnostics::Span;
 use axle_hir::{HirField, HirTypeDef};
-use axle_hir_core::TypeId;
+use axle_hir_core::ids::TypeId;
 use axle_hir_exports::{ConstDefault, HirTypeExportKind};
 
 use super::type_ref::{lower_type_ref, stdlib_visibility_to_ast};

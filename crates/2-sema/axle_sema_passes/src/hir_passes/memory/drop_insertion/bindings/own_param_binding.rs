@@ -47,7 +47,10 @@ use axle_hir::{
     HirExpr, HirExprKind, HirFunction, HirLocal, HirParameter, HirStmt, HirStmtKind,
     HirVariableDecl, NodeIdAllocator, ParamRename,
 };
-use axle_hir_core::{naming, HirNodeId, HirType, LocalId, LocalRole, ParamId};
+use axle_hir_core::ids::{HirNodeId, LocalId, ParamId};
+use axle_hir_core::naming;
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::LocalRole;
 
 use axle_sema_facts::ownership::param::capture::MatchOverParam;
 

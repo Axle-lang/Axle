@@ -21,6 +21,7 @@ use axle_ast::declaration::{
 use axle_ast::statement::Block;
 use axle_diagnostics::Span;
 use axle_hir::DeclaredKind;
+use axle_hir_core::ids::{FunctionId, TypeId};
 use axle_hir_core::naming;
 
 use super::impl_index::ImplIndex;
@@ -238,16 +239,11 @@ impl declaration_visitor::DeclarationVisitor for LowerDeclarationsVisitor<'_> {
 /// resolve through the IdTable directly. Each member lowers into a disjoint
 /// reserved slot, so methods and ctor/dtor can be walked in two passes without
 /// observable effect.
-fn lower_class_members(
-    ctx: &mut LowerCtx,
-    c: ClassBody<'_>,
-    id: axle_hir_core::TypeId,
-    span: Span,
-) {
+fn lower_class_members(ctx: &mut LowerCtx, c: ClassBody<'_>, id: TypeId, span: Span) {
     // Snapshot the `(method, fid)` pairing up front so the iterator's
     // shared borrow of `ctx.naming.sigs` is released before the mutable
     // `convert_method` / `set_function` calls below.
-    let pairs: Vec<(&FunctionDecl, Option<axle_hir_core::FunctionId>)> =
+    let pairs: Vec<(&FunctionDecl, Option<FunctionId>)> =
         ctx.naming.sigs.class_methods_with_fids(id, c).collect();
     for (fd, reserved) in pairs {
         lower_method(ctx, c, id, fd, reserved, span);
@@ -256,7 +252,7 @@ fn lower_class_members(
     // the same way methods are: a class may declare several, each reserved under
     // its own indexed key, and the IdTable's canonical `Class::__ctor` key holds
     // only the first.
-    let ctor_fids: Vec<axle_hir_core::FunctionId> = ctx
+    let ctor_fids: Vec<FunctionId> = ctx
         .naming
         .sigs
         .class_ctor_decl_fids
@@ -300,9 +296,9 @@ fn lower_class_members(
 fn lower_method(
     ctx: &mut LowerCtx,
     c: ClassBody<'_>,
-    id: axle_hir_core::TypeId,
+    id: TypeId,
     fd: &FunctionDecl,
-    reserved: Option<axle_hir_core::FunctionId>,
+    reserved: Option<FunctionId>,
     span: Span,
 ) {
     let Some(reserved) = reserved else {
@@ -332,8 +328,8 @@ fn lower_method(
 /// receiver becomes an instance method (pointer self, `self` bound);
 /// otherwise it is a receiver-less associated function dispatched via
 /// `StructName::assoc(...)`.
-fn lower_struct_methods(ctx: &mut LowerCtx, s: &StructDecl, id: axle_hir_core::TypeId, span: Span) {
-    let fids: Vec<axle_hir_core::FunctionId> = ctx
+fn lower_struct_methods(ctx: &mut LowerCtx, s: &StructDecl, id: TypeId, span: Span) {
+    let fids: Vec<FunctionId> = ctx
         .naming
         .sigs
         .class_method_decl_fids
@@ -366,8 +362,8 @@ fn lower_struct_methods(ctx: &mut LowerCtx, s: &StructDecl, id: axle_hir_core::T
 /// with `decl.methods`). Mirrors [`lower_struct_methods`] for the enum body.
 /// An instance method (`self` receiver) takes the enum value by value; an
 /// associated function (no `self`) is dispatched via `EnumName::assoc(...)`.
-fn lower_enum_methods(ctx: &mut LowerCtx, e: &EnumDecl, id: axle_hir_core::TypeId, span: Span) {
-    let fids: Vec<axle_hir_core::FunctionId> = ctx
+fn lower_enum_methods(ctx: &mut LowerCtx, e: &EnumDecl, id: TypeId, span: Span) {
+    let fids: Vec<FunctionId> = ctx
         .naming
         .sigs
         .class_method_decl_fids
@@ -421,7 +417,7 @@ fn lower_constructor_into(
     class_name: &str,
     fn_key: &str,
     ctor: &ConstructorDecl,
-    reserved: axle_hir_core::FunctionId,
+    reserved: FunctionId,
     span: Span,
 ) {
     let hf = function::convert_constructor(ctx, class_name, fn_key, ctor, span);
@@ -446,7 +442,8 @@ fn lower_destructor(ctx: &mut LowerCtx, class_name: &str, body: &Block, span: Sp
 #[cfg(test)]
 mod tests {
     use axle_hir::{HirExprKind, HirStmtKind};
-    use axle_hir_core::{naming, HirFunctionKind};
+    use axle_hir_core::naming;
+    use axle_hir_core::verdict::HirFunctionKind;
 
     use crate::tests::analyze_code;
 

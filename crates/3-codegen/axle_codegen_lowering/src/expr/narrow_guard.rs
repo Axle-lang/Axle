@@ -8,7 +8,7 @@
 
 use axle_common::abi::{narrow_trap, symbol};
 use axle_common::IntBits;
-use axle_hir_core::{HirType, ScalarSignedness};
+use axle_hir_core::ty::{HirType, ScalarSignedness};
 
 use axle_codegen_llvm_kernel::bounds::{GuardAbort, SplitLabels, WindowGuardLabels};
 use axle_codegen_llvm_kernel::calls::CallArgs;

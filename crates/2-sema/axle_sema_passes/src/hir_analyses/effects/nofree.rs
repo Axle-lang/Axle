@@ -42,7 +42,7 @@ use std::collections::HashSet;
 
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{HirExpr, HirExprKind, HirProgram, HirStmt, StmtSideEffect};
-use axle_hir_core::FunctionId;
+use axle_hir_core::ids::FunctionId;
 
 use axle_sema_facts::call::from_hir::{self, EdgeSemantics, TraitPolicy};
 use axle_sema_kernel::dataflow;
@@ -254,10 +254,9 @@ mod tests {
         HirBlock, HirCallExpr, HirCallTarget, HirElse, HirExpr, HirExprKind, HirFunction,
         HirIfStmt, HirStmt, HirStmtKind, HirWhileStmt,
     };
-    use axle_hir_core::{
-        ArrayElementCleanup, HirNodeId, HirType, ImportId, LocalId, MemoryEffect, PurityInfo,
-        TypeId,
-    };
+    use axle_hir_core::ids::{HirNodeId, ImportId, LocalId, TypeId};
+    use axle_hir_core::ty::HirType;
+    use axle_hir_core::verdict::{ArrayElementCleanup, MemoryEffect, PurityInfo};
 
     use super::*;
 

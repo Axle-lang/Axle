@@ -20,7 +20,7 @@
 use axle_diagnostics::Span;
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
 use axle_hir::{HirBlock, HirExpr, HirExprKind};
-use axle_hir_core::HirNodeId;
+use axle_hir_core::ids::HirNodeId;
 
 use crate::hir_passes::memory::drop_insertion::bindings::reclaimable_ty::ReclaimableTypes;
 

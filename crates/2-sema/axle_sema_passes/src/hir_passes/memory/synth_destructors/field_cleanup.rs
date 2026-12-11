@@ -16,10 +16,12 @@ use axle_hir::{
     HirExpr, HirExprKind, HirFieldExpr, HirStmt, HirStmtKind, HirTypeDef, HirVariableDecl,
     NodeIdAllocator,
 };
+use axle_hir_core::ids::{ParamId, TypeId};
+use axle_hir_core::naming;
 use axle_hir_core::ty::ElementClassFacts;
-use axle_hir_core::{
-    naming, ArrayElementCleanup, ArraySize, ElementOwnership, HirType, LocalRole, ParamId,
-    PointerNullability, TypeId,
+use axle_hir_core::ty::{ArraySize, HirType};
+use axle_hir_core::verdict::{
+    ArrayElementCleanup, ElementOwnership, LocalRole, PointerNullability,
 };
 
 use crate::hir_passes::LocalMinter;
@@ -439,7 +441,9 @@ pub(crate) fn field_cleanup_stmt_over(
 #[cfg(test)]
 mod tests {
     use axle_hir::HirEnumVariant;
-    use axle_hir_core::{ArenaId, ArraySize, FnAbi, FunctionSig, HirType, SlotOwnership, TypeId};
+    use axle_hir_core::ids::{ArenaId, TypeId};
+    use axle_hir_core::ty::{ArraySize, FnAbi, FunctionSig, HirType};
+    use axle_hir_core::verdict::SlotOwnership;
 
     use super::*;
 

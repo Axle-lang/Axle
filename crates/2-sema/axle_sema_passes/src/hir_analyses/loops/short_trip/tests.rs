@@ -6,7 +6,9 @@ use axle_hir::{
     GuardOperands, HirArithBinary, HirAssignExpr, HirBlock, HirCmpBinary, HirFunction, HirLValue,
     HirLoopMeta,
 };
-use axle_hir_core::{ArithOp, HirType, LoopUnrollDirective, ScalarSignedness};
+use axle_hir_core::ops::ArithOp;
+use axle_hir_core::ty::{HirType, ScalarSignedness};
+use axle_hir_core::verdict::LoopUnrollDirective;
 
 use super::*;
 

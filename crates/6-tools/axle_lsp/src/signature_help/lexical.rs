@@ -10,7 +10,7 @@
 
 use axle_diagnostics::SourceId;
 use axle_hir::{HirFunction, HirProgram, HirTypeDef};
-use axle_hir_core::TypeId;
+use axle_hir_core::ids::TypeId;
 use axle_lexer::{innermost_open_before, tokenize_recovering, BracketFamily};
 
 use crate::completion::ReceiverSite;
@@ -214,7 +214,7 @@ fn rope_prefix(rope: &ropey::Rope, end: u32) -> Option<String> {
 
 /// Resolve a callee by name for the lexical fallback. A constructor
 /// (`new Type(`) resolves to the type's `Type::__ctor`; a bare name
-/// resolves to a top-level [`axle_hir_core::HirFunctionKind::Free`] function —
+/// resolves to a top-level [`axle_hir_core::verdict::HirFunctionKind::Free`] function —
 /// never a method body that merely shares the name, so the rendered
 /// signature can't misattribute a `self`-taking method to a free call.
 fn resolve_callee_by_name<'a>(
@@ -226,9 +226,9 @@ fn resolve_callee_by_name<'a>(
         let ctor_name = format!("{}{}", name, axle_hir_core::naming::CTOR_SUFFIX);
         hir.functions.iter().find(|f| f.name == ctor_name)
     } else {
-        hir.functions
-            .iter()
-            .find(|f| f.name == name && matches!(f.kind, axle_hir_core::HirFunctionKind::Free))
+        hir.functions.iter().find(|f| {
+            f.name == name && matches!(f.kind, axle_hir_core::verdict::HirFunctionKind::Free)
+        })
     }
 }
 

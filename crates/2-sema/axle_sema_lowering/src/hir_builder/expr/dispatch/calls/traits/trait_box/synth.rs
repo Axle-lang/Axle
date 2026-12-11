@@ -15,10 +15,11 @@ use axle_hir::{
     HirFieldExpr, HirFunction, HirLValue, HirParameter, HirStmt, HirStmtKind, HirTraitMethod,
     HirTypeDef, TraitBoxRow,
 };
-use axle_hir_core::{
-    naming, AccessBytes, ClassOrigin, FunctionId, HirFunctionKind, HirType, SelfAbiKind, TypeId,
-    Visibility,
-};
+use axle_hir_core::ids::{FunctionId, TypeId};
+use axle_hir_core::naming;
+use axle_hir_core::naming::Visibility;
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::{AccessBytes, ClassOrigin, HirFunctionKind, SelfAbiKind};
 
 use super::{type_name_of, BoxKind, Boxable};
 use crate::hir_builder::ctx::LowerCtx;

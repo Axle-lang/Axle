@@ -49,7 +49,7 @@ pub(crate) fn attrs(p: &HirParameter, shape: SlotShape) -> Vec<AttrKind> {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir_core::ParamAbiAttrs;
+    use axle_hir_core::verdict::ParamAbiAttrs;
 
     use axle_codegen_llvm_kernel::ir::Context;
 
@@ -105,7 +105,9 @@ mod tests {
     #[test]
     fn stamped_param_carries_readonly_in_emitted_ir() {
         use axle_hir::{HirBlock, HirFunction, HirParameter, HirProgram};
-        use axle_hir_core::{HirType, ParamAbiAttrs, ParamId};
+        use axle_hir_core::ids::ParamId;
+        use axle_hir_core::ty::HirType;
+        use axle_hir_core::verdict::ParamAbiAttrs;
 
         use crate::compile_hir_to_module;
 

@@ -38,7 +38,7 @@ use axle_hir::{
     HirBlock, HirDoWhileStmt, HirExprKind, HirForLoopStmt, HirForPattern, HirLoopMeta, HirStmt,
     HirStmtKind, HirWhileStmt,
 };
-use axle_hir_core::HirType;
+use axle_hir_core::ty::HirType;
 
 use super::{block, convert_statement, convert_statement_seq};
 use crate::error::SemanticError;
@@ -356,7 +356,7 @@ fn declare_iter_binding(
     name: &str,
     elem_ty: &HirType,
     span: Span,
-) -> axle_hir_core::LocalId {
+) -> axle_hir_core::ids::LocalId {
     ctx.refuse_parameter_name(name, span);
     let id = ctx.alloc_local_id();
     ctx.fn_ctx.scope.declare(

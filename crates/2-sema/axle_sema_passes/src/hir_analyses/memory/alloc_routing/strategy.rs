@@ -25,7 +25,9 @@
 use axle_common::limits::{HUGE_PAGE_MIN_BYTES, STACK_ALLOC_BYTES_MAX};
 use axle_common::DataInit;
 use axle_hir::{HirExpr, HirExprKind, HirNewArray};
-use axle_hir_core::{ArrayCountCheck, HirAllocStrategy, HirType, Reason};
+use axle_hir_core::stamp::Reason;
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::{ArrayCountCheck, HirAllocStrategy};
 
 use axle_sema_decisions::{record, Blocker, Decision, Outcome, Subject};
 
@@ -297,7 +299,9 @@ mod tests {
     use axle_common::abi::symbol::HUGE_PAGE_MIN_BYTES;
     use axle_common::DataInit;
     use axle_diagnostics::Span;
-    use axle_hir_core::{ArrayCountProof, FrameConfinement, HirNodeId, HirType, LocalId};
+    use axle_hir_core::ids::{HirNodeId, LocalId};
+    use axle_hir_core::ty::HirType;
+    use axle_hir_core::verdict::{ArrayCountProof, FrameConfinement};
 
     use super::*;
     use crate::hir_analyses::alloc_routing::{
@@ -556,7 +560,7 @@ mod tests {
         m.supersedes = Some(Box::new(axle_hir::HirReallocSource {
             old: Box::new(dynamic_count()),
             preserved: Box::new(dynamic_count()),
-            copy_bounds: axle_hir_core::CopyBounds::Proven,
+            copy_bounds: axle_hir_core::verdict::CopyBounds::Proven,
         }));
         let (strat, _) = decide_new_array_owned(&m);
         assert_eq!(strat, HirAllocStrategy::LibcMalloc);
@@ -638,7 +642,7 @@ mod tests {
         m.supersedes = Some(Box::new(axle_hir::HirReallocSource {
             old: Box::new(dynamic_count()),
             preserved: Box::new(dynamic_count()),
-            copy_bounds: axle_hir_core::CopyBounds::Proven,
+            copy_bounds: axle_hir_core::verdict::CopyBounds::Proven,
         }));
         let (strat, _) = decide_new_array(&m, ArrayHolder::Owned);
         assert_eq!(strat, HirAllocStrategy::LibcMalloc);

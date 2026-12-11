@@ -10,7 +10,8 @@ use std::collections::HashMap;
 use std::mem;
 
 use axle_diagnostics::Span;
-use axle_hir_core::{AllocEscape, HirNodeId, LocalId};
+use axle_hir_core::ids::{HirNodeId, LocalId};
+use axle_hir_core::verdict::AllocEscape;
 
 use axle_hir::{HirExpr, HirExprKind, HirFunction, HirVariableDecl};
 

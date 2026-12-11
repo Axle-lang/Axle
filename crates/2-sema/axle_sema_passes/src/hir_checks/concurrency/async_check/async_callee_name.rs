@@ -12,7 +12,7 @@
 //! name.
 
 use axle_hir::{HirCallExpr, HirCallTarget, HirProgram, HirTypeDef};
-use axle_hir_core::FunctionId;
+use axle_hir_core::ids::FunctionId;
 
 /// The name of a function the caller resolved by id — the callee whose frame
 /// holds a call the program cannot name.

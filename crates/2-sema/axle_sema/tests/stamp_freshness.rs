@@ -23,7 +23,8 @@ use std::collections::HashSet;
 
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind, NodeEffect};
-use axle_hir_core::{HirNodeId, TailPosition};
+use axle_hir_core::ids::HirNodeId;
+use axle_hir_core::verdict::TailPosition;
 
 /// Every `compile_pass` sample that lowers, with its corpus-relative name.
 fn corpus() -> Vec<(String, HirProgram)> {

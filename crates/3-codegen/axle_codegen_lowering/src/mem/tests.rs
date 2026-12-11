@@ -10,11 +10,14 @@ use axle_hir::{
     HirBlock, HirExpr, HirExprKind, HirField, HirFieldInit, HirFunction, HirIndexExpr,
     HirParameter, HirProgram, HirStmt, HirStmtKind, HirTypeDef,
 };
-use axle_hir_core::{
-    AccessBytes, ArithOp, ArrayCountCheck, ArrayCountProof, ArrayElementCleanup, ArraySize,
-    BoundsCheckPolicy, HirAllocStrategy, HirLenSource, HirNodeId, HirType, IndexSignedness,
-    LoadAbiAttrs, ParamAbiAttrs, ParamId, PassId, Reason, ScalarSignedness, SlotClass, Stamped,
-    Visibility,
+use axle_hir_core::ids::{HirNodeId, ParamId};
+use axle_hir_core::naming::Visibility;
+use axle_hir_core::ops::ArithOp;
+use axle_hir_core::stamp::{PassId, Reason, Stamped};
+use axle_hir_core::ty::{ArraySize, HirType, ScalarSignedness};
+use axle_hir_core::verdict::{
+    AccessBytes, ArrayCountCheck, ArrayCountProof, ArrayElementCleanup, BoundsCheckPolicy,
+    HirAllocStrategy, HirLenSource, IndexSignedness, LoadAbiAttrs, ParamAbiAttrs, SlotClass,
 };
 
 use axle_codegen_llvm_kernel::ir::Context;
@@ -433,7 +436,7 @@ fn new_array_writes_capacity_length_header() {
 #[test]
 fn new_array_dynamic_count_emits_overflow_guard() {
     use axle_hir::HirParameter;
-    use axle_hir_core::ParamId;
+    use axle_hir_core::ids::ParamId;
     let count = HirExpr::new(
         HirNodeId::new(0),
         Span::dummy(),
@@ -608,7 +611,8 @@ fn new_array_libc_strategy_uses_libc_malloc() {
 #[test]
 fn index_array_uses_two_index_gep() {
     use axle_hir::HirIndexExpr;
-    use axle_hir_core::{ArraySize, Stamped};
+    use axle_hir_core::stamp::Stamped;
+    use axle_hir_core::ty::ArraySize;
     let arr_ty = HirType::Array {
         elem: Box::new(HirType::I32),
         size: ArraySize::Static(4),
@@ -663,9 +667,10 @@ fn index_array_uses_two_index_gep() {
 /// survives as an `icmp`; codegen emits the guard purely from `check`, which
 /// isolates it from sema's elision.
 #[cfg(test)]
-fn static_index_ir(check: axle_hir_core::BoundsCheckPolicy) -> String {
+fn static_index_ir(check: axle_hir_core::verdict::BoundsCheckPolicy) -> String {
     use axle_hir::{HirIndexExpr, HirParameter};
-    use axle_hir_core::{ArraySize, ParamId};
+    use axle_hir_core::ids::ParamId;
+    use axle_hir_core::ty::ArraySize;
     let arr_ty = HirType::Array {
         elem: Box::new(HirType::I32),
         size: ArraySize::Static(4),
@@ -757,7 +762,8 @@ fn elided_static_index_has_no_bounds_guard() {
 #[test]
 fn heap_ptr_load_is_cached_within_block() {
     use axle_hir::HirIndexExpr;
-    use axle_hir_core::{LocalId, Stamped};
+    use axle_hir_core::ids::LocalId;
+    use axle_hir_core::stamp::Stamped;
 
     // fn sum2() : i32 { let arr : owned<i32> = new i32[2]; return arr[0] + arr[1]; }
     // `new T[n]` returns `HeapOwned<T>`, a heap-pointer wrapper, so each access
@@ -937,7 +943,7 @@ fn checked_dynamic_index_reads_header_length() {
 
 /// A heap-pointer local whose count sema resolved to a constant (`var_decl::check`
 /// stamps `HirLocal::static_buf_count`, `hir_analyses::len_source` folds it into
-/// the access as [`axle_hir_core::HirLenSource::Const`]) GEPs through a typed
+/// the access as [`axle_hir_core::verdict::HirLenSource::Const`]) GEPs through a typed
 /// `[N x elem]` source (`[0, i]`), not the flat `[i]`, which preserves the static
 /// size for SCEV.
 #[test]
@@ -951,7 +957,7 @@ fn test_gep_const_len_source_uses_typed_two_index_gep() {
 }
 
 /// The other half: the **same** local carrying `static_buf_count: Some(8)`, with
-/// the access stamped [`axle_hir_core::HirLenSource::Header`], as
+/// the access stamped [`axle_hir_core::verdict::HirLenSource::Header`], as
 /// `hir_analyses::len_source` produces for a re-bound buffer whose first count
 /// does not describe the one indexed.
 ///
@@ -976,9 +982,10 @@ fn test_gep_header_len_source_uses_flat_gep_despite_static_buf_count() {
 /// Compiles `let arr = new i32[8]; return arr[3];` with the access's length
 /// source under test and `static_buf_count: Some(8)` throughout, so the two cases
 /// differ in the stamped field alone.
-fn const_count_buffer_ir(len_source: axle_hir_core::HirLenSource) -> String {
+fn const_count_buffer_ir(len_source: axle_hir_core::verdict::HirLenSource) -> String {
     use axle_hir::{HirIndexExpr, HirLocal};
-    use axle_hir_core::{LocalId, Stamped};
+    use axle_hir_core::ids::LocalId;
+    use axle_hir_core::stamp::Stamped;
     let arr_ty = HirType::HeapOwned(Box::new(HirType::I32));
     let arr_local = LocalId::new(0);
     let alloc = HirExpr::new(
@@ -1057,7 +1064,7 @@ fn const_count_buffer_ir(len_source: axle_hir_core::HirLenSource) -> String {
 /// index tests use the default `Signed`.
 #[test]
 fn known_nonneg_index_widens_with_zext() {
-    use axle_hir_core::Stamped;
+    use axle_hir_core::stamp::Stamped;
     let arr_ty = HirType::Array {
         elem: Box::new(HirType::I32),
         size: ArraySize::Static(4),
@@ -1126,9 +1133,10 @@ fn known_nonneg_index_widens_with_zext() {
 /// `ReclaimSlot { place: arr[0], cleanup }`, then returning. Drives the
 /// `mem/reclaim_slot` lowering directly with the disposition sema would stamp.
 #[cfg(test)]
-fn reclaim_slot_ir(cleanup: axle_hir_core::ArrayElementCleanup) -> String {
+fn reclaim_slot_ir(cleanup: axle_hir_core::verdict::ArrayElementCleanup) -> String {
     use axle_hir::{HirIndexExpr, HirVariableDecl};
-    use axle_hir_core::{LocalId, Stamped};
+    use axle_hir_core::ids::LocalId;
+    use axle_hir_core::stamp::Stamped;
     let arr_ty = HirType::HeapOwned(Box::new(HirType::String));
     let arr_local = LocalId::new(0);
     let alloc = HirExpr::new(
@@ -1348,7 +1356,8 @@ fn compile_field_access_ir(field_count: usize, index: u32) -> String {
 #[test]
 fn safe_field_reads_the_field_only_under_the_null_guard() {
     use axle_hir::HirParameter;
-    use axle_hir_core::{LoadAbiAttrs, ParamId};
+    use axle_hir_core::ids::ParamId;
+    use axle_hir_core::verdict::LoadAbiAttrs;
 
     use crate::labels;
 
@@ -1683,7 +1692,7 @@ fn test_array_len_header_load_carries_nonnegative_range() {
 #[test]
 fn index_non_indexable_receiver_is_internal_error() {
     use axle_hir::HirIndexExpr;
-    use axle_hir_core::Stamped;
+    use axle_hir_core::stamp::Stamped;
     let ix = HirExpr::new(
         HirNodeId::new(0),
         Span::dummy(),
@@ -1724,7 +1733,7 @@ mod struct_init_field_slot {
     use super::*;
 
     /// `struct Wide { big : <field_ty> }`: one field, so the IR has one store.
-    fn wide_with(hir: &mut HirProgram, field_ty: HirType) -> axle_hir_core::TypeId {
+    fn wide_with(hir: &mut HirProgram, field_ty: HirType) -> axle_hir_core::ids::TypeId {
         hir.add_type(HirTypeDef::Struct {
             name: "Wide".into(),
             fields: vec![HirField {
@@ -1783,7 +1792,7 @@ mod struct_init_field_slot {
                 signedness: Default::default(),
                 expr: Box::new(init),
                 to: HirType::I64,
-                kind: axle_hir_core::CastKind::IntWidening,
+                kind: axle_hir_core::ops::CastKind::IntWidening,
                 narrowing_fit: Default::default(),
             }),
         )
@@ -1792,7 +1801,7 @@ mod struct_init_field_slot {
     /// Push `fn f(n : i32) { Wide { big: <init> }; }` onto `hir`.
     fn push_literal_function(
         hir: &mut HirProgram,
-        ty: axle_hir_core::TypeId,
+        ty: axle_hir_core::ids::TypeId,
         init: HirExpr,
         takes_n: bool,
     ) {
@@ -1828,7 +1837,7 @@ mod struct_init_field_slot {
     /// shape is not the field's.
     fn module_ir(
         hir: &mut HirProgram,
-        ty: axle_hir_core::TypeId,
+        ty: axle_hir_core::ids::TypeId,
         init: HirExpr,
         takes_n: bool,
     ) -> String {
@@ -1942,7 +1951,7 @@ mod struct_init_field_slot {
 #[test]
 fn test_store_of_a_buffer_into_an_inline_array_slot_is_refused() {
     use axle_hir::{HirAssignExpr, HirLValue, HirLocal, HirNewArray, HirVariableDecl};
-    use axle_hir_core::LocalId;
+    use axle_hir_core::ids::LocalId;
 
     use crate::error::{msg, CodegenError};
 

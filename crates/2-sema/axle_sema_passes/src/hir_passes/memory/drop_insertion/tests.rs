@@ -22,11 +22,11 @@ use axle_hir::{
     HirFunction, HirIfStmt, HirLValue, HirLocal, HirMatch, HirMatchArm, HirPattern, HirProgram,
     HirStmt, HirStmtKind, HirTypeDef, HirVariableDecl, UnwindCleanups,
 };
-use axle_hir_core::{
-    AccessBytes, AllocEscape, ArrayElementCleanup, ArraySize, CleanupSetId, FunctionId,
-    HirAllocStrategy, HirNodeId, HirType, LocalId, ParamId, PassId, Reason, Stamped, TypeId,
-    UnaryOp,
-};
+use axle_hir_core::ids::{CleanupSetId, FunctionId, HirNodeId, LocalId, ParamId, TypeId};
+use axle_hir_core::ops::UnaryOp;
+use axle_hir_core::stamp::{PassId, Reason, Stamped};
+use axle_hir_core::ty::{ArraySize, HirType};
+use axle_hir_core::verdict::{AccessBytes, AllocEscape, ArrayElementCleanup, HirAllocStrategy};
 
 use axle_sema_ownership::decide::Refusal;
 
@@ -1353,7 +1353,7 @@ fn test_drop_insertion_is_refused_when_the_escape_analysis_did_not_run() {
 /// A sync function whose one local is a bare surviving `new T()` — the shape
 /// the tests above are about. Built once and parameterised on the verdict,
 /// so they differ in exactly that.
-fn bare_heap_alloc_program(escape: axle_hir_core::AllocEscape) -> HirProgram {
+fn bare_heap_alloc_program(escape: axle_hir_core::verdict::AllocEscape) -> HirProgram {
     let alloc = HirExpr::new(
         HirNodeId::new(0),
         sp(),
@@ -1889,7 +1889,7 @@ fn test_payload_binder_release_runs_at_the_arm() {
                 HirNodeId::new(2),
                 sp(),
                 HirType::String,
-                HirExprKind::StringLiteral(axle_hir_core::StringId::new(0)),
+                HirExprKind::StringLiteral(axle_hir_core::ids::StringId::new(0)),
             )],
         },
     );
@@ -1993,7 +1993,7 @@ fn test_payload_binder_release_runs_at_the_arm() {
         span: sp(),
     });
     prog.push_function(HirFunction {
-        kind: axle_hir_core::HirFunctionKind::Free,
+        kind: axle_hir_core::verdict::HirFunctionKind::Free,
         id: FunctionId::new(0),
         name: "f".into(),
         params: Vec::new(),

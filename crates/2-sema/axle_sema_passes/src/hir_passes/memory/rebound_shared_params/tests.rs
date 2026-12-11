@@ -8,7 +8,8 @@ use axle_hir::{
     Capture, CaptureMode, CaptureSource, EnvTier, HirAllocation, HirAssignExpr, HirBlock,
     HirClosure, HirLValue, HirParameter, HirStmtKind,
 };
-use axle_hir_core::{FunctionId, HirNodeId, ParamRcConvention, TypeId};
+use axle_hir_core::ids::{FunctionId, HirNodeId, TypeId};
+use axle_hir_core::verdict::ParamRcConvention;
 
 use super::*;
 use crate::tests::{analyze_code_uninlined, count_stmts, user_fn};

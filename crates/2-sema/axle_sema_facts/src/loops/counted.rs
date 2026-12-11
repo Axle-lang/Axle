@@ -26,7 +26,9 @@ use axle_hir::{
     HirBlock, HirExpr, HirExprKind, HirForLoopStmt, HirForOfStmt, HirForPattern, HirStmt,
     HirStmtKind, HirWhileStmt, RootBinding, WriteReach,
 };
-use axle_hir_core::{ArithOp, CmpOp, CompoundOp, HirType, IncDecOp, LocalId};
+use axle_hir_core::ids::LocalId;
+use axle_hir_core::ops::{ArithOp, CmpOp, CompoundOp, IncDecOp};
+use axle_hir_core::ty::HirType;
 
 use crate::int::const_eval::const_int;
 use crate::place::addr_taken::AddressTaken;

@@ -41,9 +41,10 @@ use axle_hir::HirThrowStmt;
 use axle_hir::{
     HirBlock, HirExpr, HirExprKind, HirFunction, HirIfStmt, HirProgram, HirStmt, HirStmtKind,
 };
+use axle_hir_core::ids::{FunctionId, HirNodeId};
 #[cfg(test)]
-use axle_hir_core::HirType;
-use axle_hir_core::{ColdArm, FunctionId, Heat, HirNodeId};
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::{ColdArm, Heat};
 
 use crate::hir_analyses::relational::leading_fault_guard;
 

@@ -13,7 +13,7 @@ use std::iter;
 
 use axle_common::limits;
 use axle_hir::{HirBlock, HirExpr, RootBinding};
-use axle_hir_core::FieldSlot;
+use axle_hir_core::verdict::FieldSlot;
 
 use axle_sema_kernel::relational::KeyIntern;
 
@@ -428,7 +428,7 @@ mod tests {
     /// Field `index` of the class every fixture place is typed against.
     pub(super) fn slot(index: u32) -> FieldSlot {
         FieldSlot {
-            origin: axle_hir_core::TypeId::new(1),
+            origin: axle_hir_core::ids::TypeId::new(1),
             index,
         }
     }

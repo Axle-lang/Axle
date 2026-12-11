@@ -21,7 +21,7 @@
 
 use std::collections::HashMap;
 
-use axle_hir_core::{CrateId, TypeId};
+use axle_hir_core::ids::{CrateId, TypeId};
 
 use super::lower_ctx::LowerCtx;
 use crate::hir_builder::exports::{CrateItem, ExportTable, ExportedStatic, TraitSource};

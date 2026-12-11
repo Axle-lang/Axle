@@ -159,9 +159,9 @@ impl HirExpr {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir_core::{
-        AccessBytes, GlobalId, HirLenSource, HirNodeId, HirType, LocalId, ParamId, TypeId,
-    };
+    use axle_hir_core::ids::{GlobalId, HirNodeId, LocalId, ParamId, TypeId};
+    use axle_hir_core::ty::HirType;
+    use axle_hir_core::verdict::{AccessBytes, HirLenSource};
 
     use super::*;
     use crate::expr::{HirFieldExpr, HirIndexExpr};

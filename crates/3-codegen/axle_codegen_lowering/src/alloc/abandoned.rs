@@ -18,7 +18,7 @@
 //! Entry: the block pointer and its owner. Exit: the storage released, with no
 //! destructor run and no count touched.
 
-use axle_hir_core::AbandonedBlockRelease;
+use axle_hir_core::verdict::AbandonedBlockRelease;
 
 use axle_codegen_llvm_kernel::ir::Pointer;
 

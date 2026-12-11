@@ -7,7 +7,8 @@ use axle_diagnostics::Span;
 use axle_hir::{
     HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind, HirVariableDecl,
 };
-use axle_hir_core::{GlobalId, HirNodeId, HirType, LocalId, ParamId};
+use axle_hir_core::ids::{GlobalId, HirNodeId, LocalId, ParamId};
+use axle_hir_core::ty::HirType;
 
 use super::value_needs::Needs;
 

@@ -19,7 +19,7 @@ use std::collections::HashSet;
 
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
 use axle_hir::{HirExpr, HirExprKind, HirProgram, HirTypeDef};
-use axle_hir_core::{LocalId, ParamId, TypeId};
+use axle_hir_core::ids::{LocalId, ParamId, TypeId};
 
 /// The place vocabulary this module addresses field storage by, from the
 /// shared fact layer, so a field read parked in a local and the store that
@@ -35,7 +35,7 @@ use crate::hir_passes::memory::drop_insertion::ledger::release::Backed;
 /// `DropEnumPayload`. A scalar-only / payload-free enum has nothing to drop,
 /// so it is excluded.
 ///
-/// Keyed off [`axle_hir_core::HirType::enum_payload_owns_resource`], the same
+/// Keyed off [`axle_hir_core::ty::HirType::enum_payload_owns_resource`], the same
 /// predicate the declaration gate and the codegen drop lowering read.
 pub(super) fn collect_owning_enums(program: &HirProgram) -> HashSet<TypeId> {
     program
@@ -132,7 +132,7 @@ pub(in super::super) struct AssignPairs {
 /// id cannot stand in for it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in super::super) struct AssignedName {
-    pub(in super::super) at: axle_hir_core::HirNodeId,
+    pub(in super::super) at: axle_hir_core::ids::HirNodeId,
     pub(in super::super) target: LocalId,
     pub(in super::super) src: LocalId,
 }
@@ -157,7 +157,9 @@ impl HirVisit for AssignPairs {
 #[cfg(test)]
 mod peel_tests {
     use axle_diagnostics::Span;
-    use axle_hir_core::{CastKind, HirNodeId, HirType};
+    use axle_hir_core::ids::HirNodeId;
+    use axle_hir_core::ops::CastKind;
+    use axle_hir_core::ty::HirType;
 
     use super::*;
 

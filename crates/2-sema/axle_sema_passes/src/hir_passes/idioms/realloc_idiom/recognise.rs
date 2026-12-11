@@ -14,7 +14,9 @@
 
 use axle_common::{DataInit, IntKind};
 use axle_hir::{HirBlock, HirExpr, HirExprKind, HirNewArray, HirStmt, HirStmtKind};
-use axle_hir_core::{CopyBounds, HirAllocStrategy, HirType, LocalId};
+use axle_hir_core::ids::LocalId;
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::{CopyBounds, HirAllocStrategy};
 
 use crate::hir_passes::idioms::realloc_idiom::places::{
     copy_between, expr_mentions_place, freed_local, freed_place, freed_ptr, lvalue_key,

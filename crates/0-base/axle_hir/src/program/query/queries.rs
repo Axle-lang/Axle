@@ -6,7 +6,8 @@ use std::collections::HashSet;
 
 use axle_common::abi::symbol_dispatch;
 use axle_diagnostics::Span;
-use axle_hir_core::{naming, FunctionId, LambdaId, MethodId, StringId, TypeId};
+use axle_hir_core::ids::{FunctionId, LambdaId, MethodId, StringId, TypeId};
+use axle_hir_core::naming;
 
 use crate::program::{HirFunction, HirLambda, HirProgram, HirTypeDef, TraitDefaultImpl};
 
@@ -349,7 +350,7 @@ fn simple_method_name(name: &str) -> &str {
 mod tests {
     use axle_common::limits;
     use axle_diagnostics::Span;
-    use axle_hir_core::HirType;
+    use axle_hir_core::ty::HirType;
 
     use super::*;
     use crate::program::HirFunction;

@@ -102,7 +102,8 @@ pub(super) fn stmt_contains_await(stmt: &HirStmt) -> bool {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{HirAwait, HirCallExpr, HirCallTarget};
-    use axle_hir_core::{FunctionId, HirNodeId, HirType, LocalId};
+    use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId};
+    use axle_hir_core::ty::HirType;
 
     use super::*;
 
@@ -147,7 +148,7 @@ mod tests {
         let mut unwind = UnwindEdge::default();
         unwind.set(
             vec![HirStmt::new(HirStmtKind::Break, sp())],
-            axle_hir_core::CleanupSetId::UNSHAREABLE,
+            axle_hir_core::ids::CleanupSetId::UNSHAREABLE,
         );
         HirExpr::new(
             node(),

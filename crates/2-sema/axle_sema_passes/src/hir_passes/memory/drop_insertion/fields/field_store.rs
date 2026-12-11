@@ -28,7 +28,7 @@
 //! to splice after the store, and the place rebound to what the store places.
 
 use axle_hir::{HirExpr, HirExprKind, HirLValue, HirStmt};
-use axle_hir_core::LeakReason;
+use axle_hir_core::verdict::LeakReason;
 
 use axle_sema_ownership::Claim;
 
@@ -300,7 +300,9 @@ fn is_pure_place(expr: &HirExpr) -> bool {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir_core::{AccessBytes, FunctionId, HirNodeId, HirType, LocalId, ParamId, TypeId};
+    use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, ParamId, TypeId};
+    use axle_hir_core::ty::HirType;
+    use axle_hir_core::verdict::AccessBytes;
 
     use axle_hir::{HirAssignExpr, HirCallExpr, HirCallTarget, HirFieldExpr, HirStmtKind};
 

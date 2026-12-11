@@ -5,7 +5,7 @@
 //! Pure tables: no [`super::LowerCtx`], no diagnostics.
 
 use axle_ast::expression::BinaryOp as AstBinaryOp;
-use axle_hir_core::{ArithOp, BitOp};
+use axle_hir_core::ops::{ArithOp, BitOp};
 
 /// The short-circuit compound family: `&&=`, `||=`, `??=`.
 pub(super) enum LogicalCompound {

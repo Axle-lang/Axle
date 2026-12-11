@@ -222,7 +222,8 @@ fn lower_kind<'ctx, 'hir>(
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{HirBlock, HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt, HirStmtKind};
-    use axle_hir_core::{HirNodeId, HirType, LambdaId, LocalId, ParamId};
+    use axle_hir_core::ids::{HirNodeId, LambdaId, LocalId, ParamId};
+    use axle_hir_core::ty::HirType;
 
     use axle_codegen_llvm_kernel::ir::Context;
 
@@ -349,8 +350,8 @@ mod tests {
             HirType::I32,
             HirExprKind::ArithBinary(axle_hir::HirArithBinary {
                 div: Default::default(),
-                signedness: axle_hir_core::ScalarSignedness::default(),
-                op: axle_hir_core::ArithOp::Add,
+                signedness: axle_hir_core::ty::ScalarSignedness::default(),
+                op: axle_hir_core::ops::ArithOp::Add,
                 lhs: Box::new(HirExpr::error(
                     HirNodeId::new(0),
                     Span::dummy(),

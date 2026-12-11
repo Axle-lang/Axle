@@ -145,7 +145,7 @@ pub(in crate::hir_passes) fn peel_escape_receiver(
 /// Splits `program` so `stdlib_handle_classes` can be borrowed
 /// while function / lambda bodies are iterated mutably.
 /// **Mandatory.** Stamp every allocation and closure with whether it outlives
-/// the scope that made it ([`axle_hir_core::AllocEscape`]).
+/// the scope that made it ([`axle_hir_core::verdict::AllocEscape`]).
 ///
 /// Runs over every body, including the ones [`promote_stack_allocations`]
 /// declines to rewrite: the fact is what `drop_insertion` reads to decide who

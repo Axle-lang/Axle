@@ -29,7 +29,7 @@
 
 use crate::ids::TypeId;
 use crate::ty::{ArraySize, ElementClassFacts, HirType};
-use crate::RefcountAtomicity;
+use crate::verdict::RefcountAtomicity;
 
 use crate::verdict::memory::element_ownership::{ElementOwnership, SlotOwnership};
 
@@ -54,9 +54,9 @@ pub enum ArrayElementCleanup {
     ///
     /// The second field is the atomic-vs-plain decrement shape — see
     /// `HirExprKind::RefcountInc`'s `atomicity` contract. Defaults
-    /// to [`crate::RefcountAtomicity::Atomic`]; `hir_analyses::thread_locality`
-    /// stamps [`crate::RefcountAtomicity::Plain`] in place.
-    RefcountDec(Option<TypeId>, crate::RefcountAtomicity),
+    /// to [`RefcountAtomicity::Atomic`]; `hir_analyses::thread_locality`
+    /// stamps [`RefcountAtomicity::Plain`] in place.
+    RefcountDec(Option<TypeId>, RefcountAtomicity),
     /// A heap class slot — the class destructor, when it owns one, then
     /// `libc::free(slot)`. A class with no destructor still owns its allocation.
     DtorThenFree(TypeId),

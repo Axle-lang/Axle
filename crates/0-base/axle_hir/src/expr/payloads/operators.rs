@@ -7,9 +7,10 @@
 //! [`HirArithBinary`] (`can_trap_on_overflow`, `division_cannot_trap`) read only
 //! those stamps, so a pass that moves an operation asks them and nothing else.
 
-use axle_hir_core::{
-    ArithOp, ArithOverflow, BitOp, CmpOp, CompoundOp, DivFacts, HirType, IncDecOp, LogicOp,
-    OverflowSafety, PlainOverflow, RangeSignedness, ScalarSignedness, UnaryOp,
+use axle_hir_core::ops::{ArithOp, BitOp, CmpOp, CompoundOp, IncDecOp, LogicOp, UnaryOp};
+use axle_hir_core::ty::{HirType, ScalarSignedness};
+use axle_hir_core::verdict::{
+    ArithOverflow, DivFacts, OverflowSafety, PlainOverflow, RangeSignedness,
 };
 
 use crate::expr::call_target::HirLValue;
@@ -37,7 +38,7 @@ pub struct HirArithBinary {
     #[serde(default)]
     pub signedness: ScalarSignedness,
     /// What must be emitted around an integer `Div` / `Mod`, and what the
-    /// interval analysis proved about each operand — see [`axle_hir_core::DivFacts`].
+    /// interval analysis proved about each operand — see [`axle_hir_core::verdict::DivFacts`].
     /// Inert for every other [`ArithOp`]. Absent means every guard kept; the
     /// storage and persistence reasons are on [`DivFacts`].
     #[serde(skip)]
@@ -103,7 +104,7 @@ impl HirArithBinary {
     /// A float one never does: IEEE-754 answers a zero divisor with `±Inf` or
     /// `NaN`. An integer one traps on `0` and on `-1` (paired with `INT_MIN` the
     /// quotient overflows), so it is total in two cases: a literal divisor
-    /// other than those two, or a stamped [`axle_hir_core::DivGuard`] that has dropped **both**
+    /// other than those two, or a stamped [`axle_hir_core::verdict::DivGuard`] that has dropped **both**
     /// guards — the divisor is proven `>= 1`, which excludes `0` and `-1` for
     /// every dividend. A guard that keeps either one (the default, or loop
     /// invariance alone) says nothing about the divisor's value, so it stays on
@@ -251,7 +252,9 @@ pub struct HirIncDecExpr {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir_core::{DivGuard, HirNodeId, PassId, Reason, Stamped};
+    use axle_hir_core::ids::HirNodeId;
+    use axle_hir_core::stamp::{PassId, Reason, Stamped};
+    use axle_hir_core::verdict::DivGuard;
 
     use super::*;
     use crate::expr::HirExprKind;

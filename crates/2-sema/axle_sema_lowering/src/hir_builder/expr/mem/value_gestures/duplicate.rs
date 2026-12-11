@@ -15,7 +15,10 @@ use axle_hir::{
     HirArraySegment, HirCallTarget, HirCmpBinary, HirConditional, HirExpr, HirExprKind,
     HirFieldInit, HirStructInit,
 };
-use axle_hir_core::{builtins, CmpOp, HirType, ScalarSignedness, TypeId};
+use axle_hir_core::ids::TypeId;
+use axle_hir_core::ops::CmpOp;
+use axle_hir_core::tables::builtins;
+use axle_hir_core::ty::{HirType, ScalarSignedness};
 
 use super::array_copy;
 use super::copy_shape::{CopyShape, CLONE_METHOD};

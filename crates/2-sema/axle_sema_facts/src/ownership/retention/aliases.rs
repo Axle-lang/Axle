@@ -7,7 +7,9 @@
 //! every argument it could.
 
 use axle_hir::{HirCallExpr, HirCallTarget, HirExpr, HirExprKind};
-use axle_hir_core::{FunctionId, HirType, ResultAlias};
+use axle_hir_core::ids::FunctionId;
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::ResultAlias;
 
 use super::OwnershipFacts;
 

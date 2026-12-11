@@ -434,7 +434,10 @@ mod tests {
         HirArenaAllocation, HirExpr, HirExprKind, HirField, HirProgram, HirStmt, HirStmtKind,
         HirTypeDef,
     };
-    use axle_hir_core::{ArenaId, HirAllocStrategy, HirNodeId, HirType, Visibility};
+    use axle_hir_core::ids::{ArenaId, HirNodeId};
+    use axle_hir_core::naming::Visibility;
+    use axle_hir_core::ty::HirType;
+    use axle_hir_core::verdict::HirAllocStrategy;
     use axle_hir_exports::StdlibMetadata;
 
     use axle_codegen_llvm_kernel::calls::FnParams;

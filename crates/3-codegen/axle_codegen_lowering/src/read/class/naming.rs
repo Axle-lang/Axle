@@ -2,7 +2,7 @@
 //! on and the names the runtime registries are keyed by.
 
 use axle_hir::HirTypeDef;
-use axle_hir_core::{FunctionId, TypeId};
+use axle_hir_core::ids::{FunctionId, TypeId};
 
 use crate::ProgramCodegen;
 

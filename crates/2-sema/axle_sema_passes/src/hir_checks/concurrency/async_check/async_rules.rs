@@ -28,8 +28,10 @@ use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
     HirCallExpr, HirExpr, HirExprKind, HirFunction, HirProgram, HirSpawn, HirStmt, HirStmtKind,
 };
+use axle_hir_core::ids::TypeId;
 use axle_hir_core::naming::{AWAIT_KEYWORD, TIMEOUT_METHOD};
-use axle_hir_core::{HirType, SpawnResult, SuspensionKind, TypeId};
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::{SpawnResult, SuspensionKind};
 
 use axle_sema_facts::call::from_hir::TraitPolicy;
 use axle_sema_facts::call::suspending::{FrameReach, SuspendingFrames};

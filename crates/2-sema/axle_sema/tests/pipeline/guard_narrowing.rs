@@ -7,7 +7,7 @@
 //! its type (the caller's arguments are bounded, the product is not), so the
 //! only bound the index can have is the guard's.
 
-use axle_hir_core::BoundsCheckPolicy;
+use axle_hir_core::verdict::BoundsCheckPolicy;
 
 use super::analyze_code;
 use super::method_return_summary::index_guards;

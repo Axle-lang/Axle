@@ -7,7 +7,8 @@
 //! wrong: whether its error is reported says whether it was judged.
 
 use axle_hir::HirProgram;
-use axle_hir_core::{CrateId, Reach};
+use axle_hir_core::ids::CrateId;
+use axle_hir_core::verdict::Reach;
 use axle_lexer::tokenize;
 use axle_parser::parse;
 

@@ -25,7 +25,8 @@ use std::collections::{HashMap, HashSet};
 
 use axle_common::OwnershipKind;
 use axle_diagnostics::Span;
-use axle_hir_core::{naming, LocalId, ParamId};
+use axle_hir_core::ids::{LocalId, ParamId};
+use axle_hir_core::naming;
 
 use axle_hir::{CalleeReceiver, HirCallExpr, HirParameter, HirProgram, HirStmt};
 

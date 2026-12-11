@@ -18,7 +18,7 @@
 //! releases what.
 
 use axle_hir::HirStmt;
-use axle_hir_core::LocalId;
+use axle_hir_core::ids::LocalId;
 
 /// Which block a cleanup frame is.
 ///

@@ -1,7 +1,9 @@
 //! Termination and jump queries over hand-built blocks.
 
 use axle_diagnostics::Span;
-use axle_hir_core::{CallReturn, FunctionId, HirNodeId, HirType, LocalId, TypeId};
+use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, TypeId};
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::CallReturn;
 
 use super::*;
 use crate::expr::{

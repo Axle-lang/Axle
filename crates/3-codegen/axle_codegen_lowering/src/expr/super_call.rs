@@ -3,7 +3,7 @@
 //! by sema onto the HIR node.
 
 use axle_hir::HirSuperCall;
-use axle_hir_core::ParamId;
+use axle_hir_core::ids::ParamId;
 
 use super::{args, ProgramCodegen};
 use crate::ctx::resolve::ctx_hint;

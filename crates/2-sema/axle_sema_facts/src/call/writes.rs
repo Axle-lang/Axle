@@ -40,8 +40,9 @@ use axle_hir::{
     HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt, NodeEffect,
     StmtSideEffect,
 };
-use axle_hir_core::builtins::builtin_writes_caller_memory;
-use axle_hir_core::{CalleeWrites, ParamId, ParamPassing, PurityInfo, StoreShape};
+use axle_hir_core::ids::ParamId;
+use axle_hir_core::tables::builtins::builtin_writes_caller_memory;
+use axle_hir_core::verdict::{CalleeWrites, ParamPassing, PurityInfo, StoreShape};
 
 use axle_sema_kernel::dataflow::{propagate_joined, ExpansionCap, Unsettled};
 use axle_sema_kernel::graph::cfg::CfgError;

@@ -16,7 +16,8 @@
 //! storage filed under the plan the old value had.
 
 use axle_hir::HirExpr;
-use axle_hir_core::{HirType, LocalId};
+use axle_hir_core::ids::LocalId;
+use axle_hir_core::ty::HirType;
 
 use crate::hir_passes::memory::drop_insertion::ledger::rearm::{RearmedName, StoreReach};
 use crate::hir_passes::memory::drop_insertion::ledger::release::Backed;
@@ -97,7 +98,8 @@ impl Walker<'_> {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{HirAssignExpr, HirExpr, HirExprKind, HirLValue};
-    use axle_hir_core::{HirNodeId, HirType, LocalId};
+    use axle_hir_core::ids::{HirNodeId, LocalId};
+    use axle_hir_core::ty::HirType;
 
     use axle_sema_ownership::Origin;
 

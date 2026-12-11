@@ -16,7 +16,9 @@ use axle_hir::{
     build, HirBlock, HirCallTarget, HirExpr, HirExprKind, HirStmt, HirStmtKind, HirVariableDecl,
     UnwindCleanups,
 };
-use axle_hir_core::{naming, CleanupSetId, HirNodeId, HirType, LocalId};
+use axle_hir_core::ids::{CleanupSetId, HirNodeId, LocalId};
+use axle_hir_core::naming;
+use axle_hir_core::ty::HirType;
 
 use axle_sema_facts::cfg::unwind;
 
@@ -401,7 +403,9 @@ mod tests {
         CallEffect, HirAllocation, HirAwait, HirCallExpr, HirCallTarget, HirCatchClause,
         WithheldLevel,
     };
-    use axle_hir_core::{ArraySize, FunctionId, HirAllocStrategy, LastDrop, TypeId};
+    use axle_hir_core::ids::{FunctionId, TypeId};
+    use axle_hir_core::ty::ArraySize;
+    use axle_hir_core::verdict::{HirAllocStrategy, LastDrop};
 
     use super::*;
     use crate::hir_passes::memory::drop_insertion::test_support::Fixture;

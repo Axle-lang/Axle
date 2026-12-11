@@ -2,7 +2,7 @@
 //! out of a refcounted block, and whether an element access names a slot that
 //! can be addressed twice.
 
-use axle_hir_core::HirType;
+use axle_hir_core::ty::HirType;
 
 use crate::expr::{HirExpr, HirExprKind, HirIndexExpr, PlaceStep};
 

@@ -15,7 +15,8 @@ use std::mem;
 
 use axle_common::abi::stdlib_symbol;
 use axle_hir::{HirFunction, HirTypeDef};
-use axle_hir_core::{HirType, TypeId};
+use axle_hir_core::ids::TypeId;
+use axle_hir_core::ty::HirType;
 
 use super::body_subst::BodySubstituter;
 use super::rebinding::Rebinding;
@@ -42,7 +43,7 @@ pub(super) struct Instantiation<'a> {
     /// a moved element, not a fresh co-owner. Computed once per site by
     /// [`super::element_ownership::internal_helper_fids`]; empty for a
     /// non-collection generic class.
-    pub(super) internal_helpers: &'a HashSet<axle_hir_core::FunctionId>,
+    pub(super) internal_helpers: &'a HashSet<axle_hir_core::ids::FunctionId>,
     /// Layout indices of this instantiation's backing `string[]` fields (a
     /// template `T[]` monomorphised to `string[]`). Drives the reclaim +
     /// consume of an owned `string` element store; empty when no argument is
@@ -64,9 +65,9 @@ pub(super) struct Instantiation<'a> {
 /// program.
 pub(super) fn clone_method_for_instance(
     ctx: &mut LowerCtx,
-    template_fid: axle_hir_core::FunctionId,
+    template_fid: axle_hir_core::ids::FunctionId,
     inst: &Instantiation<'_>,
-) -> Option<axle_hir_core::FunctionId> {
+) -> Option<axle_hir_core::ids::FunctionId> {
     let Instantiation {
         template_class_name,
         mono_dims,

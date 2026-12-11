@@ -89,7 +89,7 @@ FMA takes the runtime path only when the compiled target has no FMA unit; with o
 
 | Concern | Authoritative location |
 |---|---|
-| Lane elem + shape types | `axle_hir_core::{VectorElem, VectorShape}`, `axle_hir_core::VectorOp` |
+| Lane elem + shape types | `axle_hir_core::{VectorElem, VectorShape}`, `axle_hir_core::vector::VectorOp` |
 | HIR call-target variant | `axle_hir::HirCallTarget::VectorBuiltin { shape, op }` |
 | Type-name parser (`f32x8` → `HirType::Vec`) | `axle_sema_lowering::hir_builder::types::parse_simd_vec_name` |
 | Sema method dispatch | `axle_sema_lowering::hir_builder::expr::dispatch::calls::vector_builtins::*` |

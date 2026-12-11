@@ -5,7 +5,7 @@
 //! from its annotation word. Exit: `hir_passes::upsert_idiom` reads a complete
 //! [`MapUpsertOps`] or nothing.
 
-use crate::MethodId;
+use crate::ids::MethodId;
 
 /// The part a method plays in a keyed container's lookup-then-update, as the
 /// method's author declared it with `@upsert("…")`.

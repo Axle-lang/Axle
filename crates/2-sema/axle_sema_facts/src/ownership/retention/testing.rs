@@ -5,7 +5,7 @@
 //! only for tests and the `testing` feature other crates' tests enable.
 
 use axle_common::OwnershipKind;
-use axle_hir_core::HirType;
+use axle_hir_core::ty::HirType;
 
 use super::kept::ImplementerSet;
 use super::OwnershipFacts;

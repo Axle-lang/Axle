@@ -6,7 +6,7 @@
 //! answers that for one definition, once, so the stack and arena passes read one
 //! shape.
 
-use axle_hir_core::TypeId;
+use axle_hir_core::ids::TypeId;
 
 use crate::program::model::type_def::HirTypeDef;
 
@@ -46,7 +46,8 @@ impl HirTypeDef {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir_core::{HirType, Visibility};
+    use axle_hir_core::naming::Visibility;
+    use axle_hir_core::ty::HirType;
 
     use super::*;
     use crate::program::HirField;

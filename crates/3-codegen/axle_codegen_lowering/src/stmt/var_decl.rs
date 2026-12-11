@@ -6,7 +6,9 @@
 //! redundant `load ptr, ptr %arr`.
 
 use axle_hir::HirExpr;
-use axle_hir_core::{HirType, LocalId, SlotClass};
+use axle_hir_core::ids::LocalId;
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::SlotClass;
 
 use axle_codegen_llvm_kernel::ir::{Addr, Value};
 

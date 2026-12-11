@@ -29,7 +29,8 @@
 
 use axle_common::IntKind;
 use axle_hir::{HirConstValue, HirExpr, HirExprKind, HirGlobal};
-use axle_hir_core::{ArithOp, ArithOverflow, BitOp, UnaryOp};
+use axle_hir_core::ops::{ArithOp, BitOp, UnaryOp};
+use axle_hir_core::verdict::ArithOverflow;
 
 /// The compile-time value of an integer expression, or `None` when the
 /// expression does not name exactly one.
@@ -136,7 +137,9 @@ fn pattern(kind: IntKind, l: i128) -> i128 {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{HirArithBinary, HirBitBinary, HirCastExpr};
-    use axle_hir_core::{ArithOp, BitOp, CastKind, GlobalId, HirNodeId, HirType, LocalId};
+    use axle_hir_core::ids::{GlobalId, HirNodeId, LocalId};
+    use axle_hir_core::ops::{ArithOp, BitOp, CastKind};
+    use axle_hir_core::ty::HirType;
 
     use super::*;
 
@@ -384,7 +387,7 @@ mod tests {
                 lit(HirType::I32, 2),
             );
             if let HirExprKind::ArithBinary(b) = &mut node.kind {
-                b.exactness = axle_hir_core::OverflowSafety::of(meaning);
+                b.exactness = axle_hir_core::verdict::OverflowSafety::of(meaning);
             }
             const_int(&[], &node)
         };

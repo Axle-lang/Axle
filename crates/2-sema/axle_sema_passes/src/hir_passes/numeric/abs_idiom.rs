@@ -35,7 +35,10 @@ use axle_hir::{
     HirAssignExpr, HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirIfStmt,
     HirLValue, HirProgram, HirStmt, HirStmtKind, HirVariableDecl, NodeIdAllocator, OperatorRef,
 };
-use axle_hir_core::{builtins, ArithOp, BuiltinId, CmpOp, HirType, LocalId, UnaryOp};
+use axle_hir_core::ids::{BuiltinId, LocalId};
+use axle_hir_core::ops::{ArithOp, CmpOp, UnaryOp};
+use axle_hir_core::tables::builtins;
+use axle_hir_core::ty::HirType;
 
 pub(in crate::hir_passes) fn run(program: &mut HirProgram) {
     // Without an `abs` builtin there is nothing to rewrite; the builtin table is

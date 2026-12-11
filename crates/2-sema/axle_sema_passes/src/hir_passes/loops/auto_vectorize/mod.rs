@@ -21,7 +21,7 @@
 //!   storage itself and stays scalar;
 //! - **accumulator reduction**, `for i of lo..hi { acc = acc + <expr over
 //!   s_k[i]> }` ([`super::reduce`]) — an integer accumulator vectorises
-//!   unconditionally, a float one only under [`axle_hir_core::FpMode::Fast`], since
+//!   unconditionally, a float one only under [`axle_hir_core::verdict::FpMode::Fast`], since
 //!   splitting the sum into per-lane partials reassociates it. Any operator
 //!   other than `+` stays scalar.
 //!
@@ -84,7 +84,9 @@ use std::collections::HashMap;
 
 use axle_common::SimdCapabilities;
 use axle_diagnostics::Span;
-use axle_hir_core::{FunctionId, HirType, LocalId, VectorElem, VectorShape};
+use axle_hir_core::ids::{FunctionId, LocalId};
+use axle_hir_core::ty::HirType;
+use axle_hir_core::vector::{VectorElem, VectorShape};
 
 use axle_sema_decisions::Blocker;
 
@@ -200,7 +202,7 @@ struct Vectorizer<'a> {
     caps: SimdCapabilities,
     /// Floating-point contract of the function being rewritten. `Contract`
     /// (the default) permits fusing a multiply-add into one `fma`.
-    fp_mode: axle_hir_core::FpMode,
+    fp_mode: axle_hir_core::verdict::FpMode,
     /// [`Changed::Yes`] once a loop of this function has been replaced.
     rewrote: Changed,
 }
@@ -253,7 +255,7 @@ struct VectorPlan {
     lo: HirExpr,
     hi: HirExpr,
     inclusive: bool,
-    range_signedness: axle_hir_core::RangeSignedness,
+    range_signedness: axle_hir_core::verdict::RangeSignedness,
     dst: HirExpr,
     shape: VectorShape,
     /// The guards the vector main loop restates as prechecks.
@@ -422,7 +424,7 @@ impl Vectorizer<'_> {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir_core::HirNodeId;
+    use axle_hir_core::ids::HirNodeId;
 
     use super::*;
 

@@ -9,7 +9,8 @@ use axle_diagnostics::{Span, SyntheticReason};
 use axle_hir::{
     HirBlock, HirExprKind, HirIfStmt, HirStmt, HirStmtKind, NodeBuilder, NodeIdAllocator,
 };
-use axle_hir_core::{HirType, LocalId};
+use axle_hir_core::ids::LocalId;
+use axle_hir_core::ty::HirType;
 
 use super::Rewriter;
 

@@ -5,7 +5,8 @@
 use std::collections::HashMap;
 
 use axle_common::OwnershipKind;
-use axle_hir_core::{naming, FunctionId, TypeId};
+use axle_hir_core::ids::{FunctionId, TypeId};
+use axle_hir_core::naming;
 
 use crate::expr::{HirCallExpr, HirCallTarget, HirExpr};
 use crate::program::HirProgram;
@@ -231,7 +232,9 @@ impl HirProgram {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir_core::{HirFunctionKind, HirNodeId, HirType, MethodId, ParamId};
+    use axle_hir_core::ids::{HirNodeId, MethodId, ParamId};
+    use axle_hir_core::ty::HirType;
+    use axle_hir_core::verdict::HirFunctionKind;
 
     use super::*;
     use crate::program::{HirFunction, HirParameter, HirTraitMethod};

@@ -12,7 +12,8 @@
 
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind};
-use axle_hir_core::{HirAllocStrategy, LocalId, TypeId};
+use axle_hir_core::ids::{LocalId, TypeId};
+use axle_hir_core::verdict::HirAllocStrategy;
 
 use super::{analyze_code_uninlined, user_fn};
 

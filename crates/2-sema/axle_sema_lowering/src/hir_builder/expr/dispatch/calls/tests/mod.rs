@@ -7,7 +7,8 @@ mod method_dispatch;
 use axle_ast::{Expression, ExpressionKind, Mutability, NodeId, Visibility};
 use axle_diagnostics::Span;
 use axle_hir::{HirBlock, HirCallTarget, HirExprKind, HirTypeDef};
-use axle_hir_core::{FunctionId, HirType, MethodId, TypeId};
+use axle_hir_core::ids::{FunctionId, MethodId, TypeId};
+use axle_hir_core::ty::HirType;
 
 use super::{shared_call, task_methods, weak_call};
 use crate::error::ErrorCode;

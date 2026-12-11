@@ -8,7 +8,8 @@
 //! unwinds.
 
 use axle_hir::{HirExpr, HirPattern};
-use axle_hir_core::{HirType, StringId, TypeId};
+use axle_hir_core::ids::{StringId, TypeId};
+use axle_hir_core::ty::HirType;
 
 use axle_codegen_llvm_kernel::compare::{IntCmp, OrderRel, Signedness};
 use axle_codegen_llvm_kernel::downcast;
@@ -428,7 +429,8 @@ mod tests {
     use axle_common::IntBits;
     use axle_diagnostics::Span;
     use axle_hir::{HirExpr, HirExprKind, HirPattern, HirProgram};
-    use axle_hir_core::{HirNodeId, HirType, LocalId, TypeId};
+    use axle_hir_core::ids::{HirNodeId, LocalId, TypeId};
+    use axle_hir_core::ty::HirType;
     use axle_hir_exports::StdlibMetadata;
 
     use axle_codegen_llvm_kernel::calls::{self, FnParams};

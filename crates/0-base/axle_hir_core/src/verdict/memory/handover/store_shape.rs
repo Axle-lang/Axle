@@ -3,7 +3,8 @@
 //! The verdict alone: the classification of a store is written beside the tree,
 //! in `axle_hir`.
 
-use crate::{FieldSlot, ParamId};
+use crate::ids::ParamId;
+use crate::verdict::FieldSlot;
 
 /// The reach of one store outside the storing frame.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

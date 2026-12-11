@@ -7,7 +7,8 @@
 //! dispatches over all expression kinds, so none can hide a new one.
 
 use axle_hir::{HirExpr, HirExprKind, RootBinding};
-use axle_hir_core::{ArithOp, BitOp, CmpOp, ParamId};
+use axle_hir_core::ids::ParamId;
+use axle_hir_core::ops::{ArithOp, BitOp, CmpOp};
 
 use axle_sema_kernel::relational::Extremum;
 

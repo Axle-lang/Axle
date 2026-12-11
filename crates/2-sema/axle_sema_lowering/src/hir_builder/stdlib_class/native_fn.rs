@@ -9,7 +9,10 @@
 use axle_common::abi::symbol_dispatch;
 use axle_diagnostics::Span;
 use axle_hir::{HirBlock, HirFunction, HirParameter};
-use axle_hir_core::{naming, FunctionId, HirFunctionKind, HirType, SelfAbiKind, TypeId};
+use axle_hir_core::ids::{FunctionId, TypeId};
+use axle_hir_core::naming;
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::{HirFunctionKind, SelfAbiKind};
 use axle_hir_exports::HirFunctionExport;
 
 use super::type_ref::{lower_type_ref, resolve_throws_names};
@@ -26,7 +29,7 @@ fn method_self_abi(
     ctx: &LowerCtx,
     class_id: TypeId,
     is_static: bool,
-) -> axle_hir_core::SelfAbiKind {
+) -> axle_hir_core::verdict::SelfAbiKind {
     if is_static {
         SelfAbiKind::None
     } else if ctx.program.stdlib_handle_classes.contains(&class_id) {
@@ -194,7 +197,7 @@ pub(super) fn synthesise_native_fn(
 
 #[cfg(test)]
 mod tests {
-    use axle_hir_core::SelfAbiKind;
+    use axle_hir_core::verdict::SelfAbiKind;
 
     use super::*;
 

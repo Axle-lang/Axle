@@ -32,7 +32,7 @@ use axle_hir::{
     HirExpr, HirExprKind, HirFunction, HirLValue, HirProgram, HirSpawn, HirStmt, HirStmtKind,
     PlaceRef,
 };
-use axle_hir_core::{LocalId, ParamId};
+use axle_hir_core::ids::{LocalId, ParamId};
 
 use super::place_aliases::{each_candidate, AliasWalk, PlaceAliases};
 use super::projection::field_path;

@@ -14,7 +14,8 @@
 
 use axle_common::abi::{symbol, ASYNC_STATE_DONE, JOIN_STEP_PENDING, JOIN_STEP_THREW};
 use axle_common::{DataInit, IntBits};
-use axle_hir_core::{ArraySize, HirAllocStrategy, HirType};
+use axle_hir_core::ty::{ArraySize, HirType};
+use axle_hir_core::verdict::HirAllocStrategy;
 
 use axle_codegen_llvm_kernel::bounds::SplitLabels;
 use axle_codegen_llvm_kernel::calls::{CallArgs, FnParams};
@@ -325,7 +326,8 @@ mod tests {
     use axle_common::IntBits;
     use axle_diagnostics::Span;
     use axle_hir::{HirExpr, HirExprKind, HirJoinCreate, HirProgram};
-    use axle_hir_core::{HirNodeId, HirType};
+    use axle_hir_core::ids::HirNodeId;
+    use axle_hir_core::ty::HirType;
     use axle_hir_exports::StdlibMetadata;
 
     use axle_codegen_llvm_kernel::calls::FnParams;

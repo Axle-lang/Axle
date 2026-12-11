@@ -23,7 +23,8 @@
 
 use std::collections::HashSet;
 
-use axle_hir_core::{FunctionId, LeakReason, TypeId, UnwindOwner};
+use axle_hir_core::ids::{FunctionId, TypeId};
+use axle_hir_core::verdict::{LeakReason, UnwindOwner};
 
 use axle_hir::{refresh_subtree_ids, HirExpr, HirExprKind, HirFunction, HirLValue, HirStmtKind};
 

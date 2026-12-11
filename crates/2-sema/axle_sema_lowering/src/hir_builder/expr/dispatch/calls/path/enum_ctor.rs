@@ -5,7 +5,7 @@
 use axle_ast::{Expression as AstExpression, ExpressionKind};
 use axle_diagnostics::Span;
 use axle_hir::{HirExpr, HirExprKind, HirTypeDef};
-use axle_hir_core::HirType;
+use axle_hir_core::ty::HirType;
 
 use crate::assignability::AssignContext;
 use crate::error::SemanticError;
@@ -74,7 +74,7 @@ pub(crate) fn try_path(
 /// owning enum plus the specific variant's index, discriminant and
 /// field types. Grouped so the descriptor travels as one named unit.
 struct ResolvedVariant<'a> {
-    enum_id: axle_hir_core::TypeId,
+    enum_id: axle_hir_core::ids::TypeId,
     enum_name: &'a str,
     variant: &'a str,
     variant_index: u32,

@@ -6,7 +6,7 @@
 //! same set. Entry: a type table (or a program). Exit: a membership answer or
 //! the closure in visit order, each trait once.
 
-use axle_hir_core::TypeId;
+use axle_hir_core::ids::TypeId;
 
 use axle_hir_core::ty::hierarchy::{walk_ordered, Order};
 

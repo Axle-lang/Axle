@@ -25,10 +25,10 @@
 
 use axle_common::abi::symbol;
 use axle_hir::HirTypeDef;
+use axle_hir_core::ids::{LocalId, TypeId};
 use axle_hir_core::ty::ElementClassFacts;
-use axle_hir_core::{
-    ArrayElementCleanup, ElementOwnership, EnumPayloadDrop, HirType, LocalId, TypeId,
-};
+use axle_hir_core::ty::{EnumPayloadDrop, HirType};
+use axle_hir_core::verdict::{ArrayElementCleanup, ElementOwnership};
 
 use axle_codegen_llvm_kernel::ir::Pointer;
 use axle_codegen_llvm_kernel::regions::{NullGuard, NullGuardLabels, TagSwitch, TagSwitchLabels};

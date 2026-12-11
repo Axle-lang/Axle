@@ -8,7 +8,7 @@
 //! name **why** a site did not resolve and the consumer decides. Collapsing
 //! them to `Option<FunctionId>` would hand one pass's direction to all of them.
 
-use axle_hir_core::{FunctionId, TypeId};
+use axle_hir_core::ids::{FunctionId, TypeId};
 
 /// One call site's target, classified: two variants carrying the body that
 /// runs, four carrying why the resolution missed, and the intrinsic that has
@@ -73,7 +73,7 @@ pub enum CallEdge {
     /// unknown, the direction a lost fact fails in.
     Opaque {
         /// The callee's ABI, when its function type names one.
-        fn_abi: Option<axle_hir_core::FnAbi>,
+        fn_abi: Option<axle_hir_core::ty::FnAbi>,
     },
     /// A compiler intrinsic (`Builtin` / `VectorBuiltin`): lowered inline,
     /// no Axle body, no call instruction into user code.

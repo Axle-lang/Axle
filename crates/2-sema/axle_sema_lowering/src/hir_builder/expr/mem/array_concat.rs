@@ -15,7 +15,9 @@ use axle_diagnostics::Span;
 use axle_hir::{
     HirArraySegment, HirBlock, HirExpr, HirExprKind, HirStmt, HirStmtKind, HirVariableDecl,
 };
-use axle_hir_core::{ArraySize, HirAllocStrategy, HirType, RefcountAtomicity, TypeId};
+use axle_hir_core::ids::TypeId;
+use axle_hir_core::ty::{ArraySize, HirType};
+use axle_hir_core::verdict::{HirAllocStrategy, RefcountAtomicity};
 
 use super::collections::{is_scalar_elem, is_trait_object};
 use crate::assignability::AssignContext;

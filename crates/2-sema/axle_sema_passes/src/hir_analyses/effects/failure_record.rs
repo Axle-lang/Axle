@@ -26,7 +26,7 @@
 //! signature, on both sides of every call.
 
 use axle_hir::{HirFunction, HirProgram};
-use axle_hir_core::{FailureRecord, FunctionAddress, HirFunctionKind};
+use axle_hir_core::verdict::{FailureRecord, FunctionAddress, HirFunctionKind};
 
 /// Stamp every function's [`FailureRecord`].
 pub(crate) fn run(program: &mut HirProgram) {

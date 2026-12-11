@@ -25,7 +25,8 @@ use axle_hir::{
     pretty, HirExpr, HirExprKind, HirFunction, HirLValue, HirProgram, HirSpawn, HirStmt,
     HirStmtKind,
 };
-use axle_hir_core::{HirType, LocalId};
+use axle_hir_core::ids::LocalId;
+use axle_hir_core::ty::HirType;
 
 use super::type_reach::TypeReach;
 use crate::error::SemanticError;
@@ -209,7 +210,8 @@ mod tests {
         HirClosure, HirExpr, HirExprKind, HirFunction, HirLocal, HirSpawn, HirStmt, HirStmtKind,
         HirVariableDecl,
     };
-    use axle_hir_core::{FnAbi, FunctionId, HirNodeId, HirType, LocalId};
+    use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId};
+    use axle_hir_core::ty::{FnAbi, HirType};
 
     use super::*;
     use crate::error::ErrorCode;
@@ -220,7 +222,7 @@ mod tests {
     }
 
     fn fn_type() -> HirType {
-        HirType::Function(axle_hir_core::FunctionSig {
+        HirType::Function(axle_hir_core::ty::FunctionSig {
             params: vec![],
             return_type: Box::new(HirType::I32),
             is_async: false,

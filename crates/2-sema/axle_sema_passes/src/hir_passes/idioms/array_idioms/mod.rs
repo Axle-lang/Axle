@@ -84,7 +84,7 @@ use axle_hir::{
     refresh_stmt_ids, HirBlock, HirExpr, HirExprKind, HirForPattern, HirProgram, HirStmt,
     HirStmtKind, NodeIdAllocator,
 };
-use axle_hir_core::LocalId;
+use axle_hir_core::ids::LocalId;
 
 use axle_sema_facts::place::counts::BufferCounts;
 
@@ -304,9 +304,13 @@ mod tests {
         FillByte, HirArrayFillStmt, HirAssignExpr, HirForOfStmt, HirLValue, HirRangeBinary,
         HirVariableDecl,
     };
-    use axle_hir_core::{
-        AccessBytes, ArithOp, BoundsCheckPolicy, HirAllocStrategy, HirLenSource, HirNodeId,
-        HirType, IndexSignedness, RangeSignedness, ScalarSignedness, Stamped,
+    use axle_hir_core::ids::HirNodeId;
+    use axle_hir_core::ops::ArithOp;
+    use axle_hir_core::stamp::Stamped;
+    use axle_hir_core::ty::{HirType, ScalarSignedness};
+    use axle_hir_core::verdict::{
+        AccessBytes, BoundsCheckPolicy, HirAllocStrategy, HirLenSource, IndexSignedness,
+        RangeSignedness,
     };
 
     use super::*;
@@ -795,8 +799,8 @@ mod tests {
 
     /// The bounds of every bulk copy left in `function` after the full
     /// front end.
-    fn copies_in(src: &str, function: &str) -> Vec<axle_hir_core::BulkBounds> {
-        struct Copies(Vec<axle_hir_core::BulkBounds>);
+    fn copies_in(src: &str, function: &str) -> Vec<axle_hir_core::verdict::BulkBounds> {
+        struct Copies(Vec<axle_hir_core::verdict::BulkBounds>);
         impl HirVisit for Copies {
             fn visit_stmt(&mut self, stmt: &HirStmt) {
                 if let HirStmtKind::ArrayCopy(c) = &stmt.kind {
@@ -831,7 +835,7 @@ mod tests {
         assert!(
             matches!(
                 copies.as_slice(),
-                [axle_hir_core::BulkBounds::Checked { .. }]
+                [axle_hir_core::verdict::BulkBounds::Checked { .. }]
             ),
             "one checked copy expected: {copies:?}"
         );

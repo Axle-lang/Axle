@@ -18,7 +18,8 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_common::limits;
-use axle_hir_core::{HirNodeId, Reason};
+use axle_hir_core::ids::HirNodeId;
+use axle_hir_core::stamp::Reason;
 
 use axle_sema_decisions::{record, Blocker, Decision, Outcome, Subject};
 use axle_sema_kernel::bounds::{verdict, Bound, Index, Intervals, Obligation, Stores, Verdict};

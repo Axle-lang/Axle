@@ -24,7 +24,8 @@ use axle_hir::{
     HirExpr, HirExprKind, HirFunction, HirParameter, HirProgram, HirStmt, HirStmtKind,
     HirSuperCall, HirTraitMethod, RootBinding,
 };
-use axle_hir_core::{naming, ParamId};
+use axle_hir_core::ids::ParamId;
+use axle_hir_core::naming;
 
 use axle_sema_facts::place::result_sources::ResultSources;
 use axle_sema_facts::place::storage_names::{StorageName, StorageNames};
@@ -203,7 +204,9 @@ mod tests {
         HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirLValue, HirParameter, HirStmt,
         HirStmtKind,
     };
-    use axle_hir_core::{FunctionId, HirFunctionKind, HirNodeId, HirType, ParamId, TypeId};
+    use axle_hir_core::ids::{FunctionId, HirNodeId, ParamId, TypeId};
+    use axle_hir_core::ty::HirType;
+    use axle_hir_core::verdict::HirFunctionKind;
 
     use super::*;
     use crate::error::ErrorCode;

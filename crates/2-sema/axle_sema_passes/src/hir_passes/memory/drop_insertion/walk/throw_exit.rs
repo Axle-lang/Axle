@@ -13,7 +13,7 @@ use std::collections::HashSet;
 
 use axle_diagnostics::Span;
 use axle_hir::{HirStmt, HirStmtKind, HirThrowStmt};
-use axle_hir_core::LocalId;
+use axle_hir_core::ids::LocalId;
 
 use super::exit_value::ExitChain;
 use super::walker::Walker;
@@ -78,7 +78,9 @@ mod tests {
         CallEffect, HirAllocation, HirCallExpr, HirCallTarget, HirExpr, HirExprKind,
         HirVariableDecl,
     };
-    use axle_hir_core::{FunctionId, HirAllocStrategy, HirNodeId, HirType, TypeId};
+    use axle_hir_core::ids::{FunctionId, HirNodeId, TypeId};
+    use axle_hir_core::ty::HirType;
+    use axle_hir_core::verdict::HirAllocStrategy;
 
     use super::*;
     use crate::hir_passes::memory::drop_insertion::test_support::Fixture;

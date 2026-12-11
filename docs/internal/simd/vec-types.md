@@ -70,7 +70,7 @@ and by `VectorShape::from_vec_type` at the dispatch boundary, so the
 rest of the pipeline treats the `Vec` arm as `(numeric elem, lane
 count, signedness)` without re-checking.
 
-## Lane elem + shape — `axle_hir_core::VectorShape`
+## Lane elem + shape — `axle_hir_core::vector::VectorShape`
 
 A pair of tiny `Copy + Eq + Hash` types accompany every SIMD op so
 the enclosing `HirCallTarget::VectorBuiltin { shape, op }` stays

@@ -2,9 +2,11 @@
 //!
 //! Each carries the access-width and bounds verdicts sema stamps.
 
-use axle_hir_core::{
+use axle_hir_core::ids::TypeId;
+use axle_hir_core::stamp::Stamped;
+use axle_hir_core::verdict::{
     AccessBytes, BoundsCheckPolicy, FieldReceiverStorage, HirLenSource, IndexSignedness,
-    LoadAbiAttrs, Stamped, TypeId,
+    LoadAbiAttrs,
 };
 
 use crate::expr::HirExpr;
@@ -102,10 +104,10 @@ pub struct HirArrayLen {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir_core::{
-        BoundsCheckPolicy, HirLenSource, HirNodeId, HirType, IndexSignedness, LocalId, PassId,
-        Reason,
-    };
+    use axle_hir_core::ids::{HirNodeId, LocalId};
+    use axle_hir_core::stamp::{PassId, Reason};
+    use axle_hir_core::ty::HirType;
+    use axle_hir_core::verdict::{BoundsCheckPolicy, HirLenSource, IndexSignedness};
 
     use super::*;
     use crate::expr::HirExprKind;

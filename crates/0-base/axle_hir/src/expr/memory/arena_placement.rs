@@ -29,7 +29,9 @@ impl HirExpr {
 mod tests {
     use axle_common::DataInit;
     use axle_diagnostics::Span;
-    use axle_hir_core::{FrameConfinement, HirAllocStrategy, HirNodeId, HirType, LocalId};
+    use axle_hir_core::ids::{HirNodeId, LocalId};
+    use axle_hir_core::ty::HirType;
+    use axle_hir_core::verdict::{FrameConfinement, HirAllocStrategy};
 
     use crate::expr::{HirExpr, HirExprKind, HirNewArray};
 

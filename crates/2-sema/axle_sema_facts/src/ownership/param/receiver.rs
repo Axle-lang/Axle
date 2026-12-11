@@ -52,7 +52,8 @@
 //! kernel's [`Unconverged`] refusal.
 
 use axle_hir::{HirFunction, HirProgram, HirSuperCall};
-use axle_hir_core::{FunctionId, KeptAt, Retention};
+use axle_hir_core::ids::FunctionId;
+use axle_hir_core::verdict::{KeptAt, Retention};
 
 use axle_sema_ownership::decide::{CaptureWalk, RetentionTable, Unconverged};
 

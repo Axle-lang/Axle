@@ -10,7 +10,7 @@
 
 use std::collections::BTreeMap;
 
-use axle_hir_core::LeakReason;
+use axle_hir_core::verdict::LeakReason;
 
 use super::table::Filed;
 use crate::close::Closed;

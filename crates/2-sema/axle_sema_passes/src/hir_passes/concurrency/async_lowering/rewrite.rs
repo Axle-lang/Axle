@@ -18,7 +18,8 @@ use axle_hir::{
     HirStmt, HirStmtKind, NodeBuilder, NodeIdAllocator,
 };
 use axle_hir_core::naming::{ASYNC_FRAME_PARAM_ID, ASYNC_STATE_FIELD_INDEX};
-use axle_hir_core::{AccessBytes, HirType};
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::AccessBytes;
 
 use axle_sema_facts::cfg::unwind;
 
@@ -236,7 +237,7 @@ impl HirVisitMut for RefRewriter<'_> {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{HirFunction, HirProgram};
-    use axle_hir_core::{HirNodeId, LocalId};
+    use axle_hir_core::ids::{HirNodeId, LocalId};
 
     use super::*;
     use crate::hir_passes::concurrency::async_lowering::frame::build_for;
@@ -374,7 +375,7 @@ mod tests {
 
     /// An `await` whose unwind edge replays a read of `local` — the shape
     /// `drop_insertion` stamps, holding the original `Local` binding.
-    fn await_with_a_local_unwind_read(local: axle_hir_core::LocalId) -> HirExpr {
+    fn await_with_a_local_unwind_read(local: axle_hir_core::ids::LocalId) -> HirExpr {
         let mut awaited = HirExpr::new(
             HirNodeId::new(100),
             sp(),
@@ -400,7 +401,7 @@ mod tests {
                 )),
                 sp(),
             )],
-            axle_hir_core::CleanupSetId::UNSHAREABLE,
+            axle_hir_core::ids::CleanupSetId::UNSHAREABLE,
         );
         awaited
     }

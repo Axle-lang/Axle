@@ -6,10 +6,11 @@ use axle_common::IntKind;
 use axle_diagnostics::Span;
 use axle_hir::visitor::HirVisitMut;
 use axle_hir::{HirArithBinary, HirExpr, HirExprKind, NodeIdAllocator};
-use axle_hir_core::{
-    ArithOp, BitOp, CmpOp, HirNodeId, HirType, LocalId, PassId, ProvenRange, Reason,
-    ScalarSignedness, Stamped,
-};
+use axle_hir_core::ids::{HirNodeId, LocalId};
+use axle_hir_core::ops::{ArithOp, BitOp, CmpOp};
+use axle_hir_core::stamp::{PassId, Reason, Stamped};
+use axle_hir_core::ty::{HirType, ScalarSignedness};
+use axle_hir_core::verdict::ProvenRange;
 use axle_interval::Interval;
 
 use super::divisor::MersenneDivisor;

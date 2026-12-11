@@ -48,9 +48,10 @@ use axle_hir::{
     HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirParameter,
     HirProgram, HirStmt, HirStmtKind, HirTraitMethod, HirTypeDef, NodeIdAllocator, TraitCallSlot,
 };
-use axle_hir_core::{
-    naming, FunctionId, HirFunctionKind, HirType, InlineRequest, ParamId, ParamPassing, TypeId,
-};
+use axle_hir_core::ids::{FunctionId, ParamId, TypeId};
+use axle_hir_core::naming;
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::{HirFunctionKind, InlineRequest, ParamPassing};
 
 use super::param_passing::AddressLender;
 
@@ -305,7 +306,8 @@ fn dispatcher_function(
 mod tests {
     use axle_hir::visitor::{walk_hir_expr, HirVisit};
     use axle_hir::{HirCallTarget, HirExpr, HirExprKind, TraitCallSlot};
-    use axle_hir_core::{FunctionId, HirFunctionKind, TypeId};
+    use axle_hir_core::ids::{FunctionId, TypeId};
+    use axle_hir_core::verdict::HirFunctionKind;
 
     use crate::tests::analyze_code_uninlined;
 

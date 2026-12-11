@@ -15,7 +15,8 @@
 //! stored into a field or an element may replace the array, or the struct
 //! holding one, that the caller reads.
 
-use axle_hir_core::{FieldSlot, HirType, StoreShape};
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::{FieldSlot, StoreShape};
 
 use crate::expr::writes::ExprWrite;
 use crate::expr::{HirExprKind, HirLValue};
@@ -83,7 +84,9 @@ impl HirExprKind {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir_core::{AccessBytes, ArraySize, HirNodeId, ParamId, TypeId};
+    use axle_hir_core::ids::{HirNodeId, ParamId, TypeId};
+    use axle_hir_core::ty::ArraySize;
+    use axle_hir_core::verdict::AccessBytes;
 
     use super::*;
     use crate::expr::HirExpr;

@@ -23,8 +23,10 @@ use axle_hir::visitor::{walk_hir_block, walk_hir_stmt, HirVisit};
 use axle_hir::{
     HirBlock, HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt, HirStmtKind, HirTypeDef,
 };
+use axle_hir_core::ids::{FunctionId, LocalId, TypeId};
+use axle_hir_core::naming;
 use axle_hir_core::naming::CLOSEABLE_TRAIT_NAME;
-use axle_hir_core::{naming, FunctionId, HirType, LocalId, TypeId};
+use axle_hir_core::ty::HirType;
 
 use axle_sema_facts::place::result_sources::ResultSources;
 
@@ -237,10 +239,10 @@ mod tests {
         HirMatchTypeArm, HirMatchTypePattern, HirParameter, HirStmt, HirStmtKind, HirTraitMethod,
         HirTypeDef, HirVariableDecl,
     };
-    use axle_hir_core::{
-        FunctionId, HirFunctionKind, HirNodeId, HirType, MethodId, ParamId, SlotClass, TypeId,
-        Visibility,
-    };
+    use axle_hir_core::ids::{FunctionId, HirNodeId, MethodId, ParamId, TypeId};
+    use axle_hir_core::naming::Visibility;
+    use axle_hir_core::ty::HirType;
+    use axle_hir_core::verdict::{HirFunctionKind, SlotClass};
 
     use super::*;
     use crate::error::ErrorCode;

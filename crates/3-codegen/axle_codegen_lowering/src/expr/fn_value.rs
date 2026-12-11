@@ -21,7 +21,8 @@
 //!   function reuses it.
 
 use axle_common::abi::symbol;
-use axle_hir_core::{FunctionId, HirType};
+use axle_hir_core::ids::FunctionId;
+use axle_hir_core::ty::HirType;
 
 use axle_codegen_llvm_kernel::calls::{CallArgs, FnParams};
 use axle_codegen_llvm_kernel::ir::{Function, Pointer, Value};

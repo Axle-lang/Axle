@@ -26,7 +26,7 @@ use serde::{Deserialize, Serialize};
 
 use axle_common::span_width::SpanWidth;
 use axle_common::IntKind;
-use axle_hir_core::{HirLenSource, HirPrecheckWindow};
+use axle_hir_core::verdict::{HirLenSource, HirPrecheckWindow};
 
 use crate::expr::HirExpr;
 

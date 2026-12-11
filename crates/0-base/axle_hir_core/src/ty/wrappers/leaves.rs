@@ -8,8 +8,9 @@
 //! `axle_sema_lowering::hir_builder::stdlib_class::instantiate` are walks of their own
 //! over the same shapes.
 
+use crate::ids::TypeId;
+use crate::ty::FunctionSig;
 use crate::ty::HirType;
-use crate::{FunctionSig, TypeId};
 
 impl HirType {
     /// Rewrite the leaves `leaf` answers for, descending through every type
@@ -167,7 +168,7 @@ impl HirType {
 
 #[cfg(test)]
 mod tests {
-    use crate::{ArraySize, FnAbi};
+    use crate::ty::{ArraySize, FnAbi};
 
     use super::*;
 

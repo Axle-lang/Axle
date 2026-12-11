@@ -3,20 +3,20 @@
 
 use std::collections::HashSet;
 
-use axle_hir_core::FieldSlot;
+use axle_hir_core::verdict::FieldSlot;
 
 /// The ownership claims sema concludes once and several passes and lowerers
 /// consult, kept together on [`crate::HirProgram::ownership_proofs`].
 #[derive(Debug, Clone, Default)]
 pub struct OwnershipProofs {
-    /// The sites that decided each class's [`axle_hir_core::ClassSharing`], sorted: one
+    /// The sites that decided each class's [`axle_hir_core::verdict::ClassSharing`], sorted: one
     /// row per store that gave an instance a second holder, and one per
     /// obstacle to counting. Empty until `hir_analyses::memory::object_sharing` ran,
     /// which reads as "no class was found to need a count". Written through
     /// [`HirProgram::set_sharing_witnesses`]; read by the introspection tools.
     ///
     /// [`HirProgram::set_sharing_witnesses`]: crate::HirProgram::set_sharing_witnesses
-    pub sharing_witnesses: Vec<axle_hir_core::SharingWitness>,
+    pub sharing_witnesses: Vec<axle_hir_core::verdict::SharingWitness>,
     /// What each field owns of the payload it holds, decided once by
     /// `synth_destructors` before it writes any destructor. `None` until it ran. Read
     /// through [`Self::owns_string_field`] and [`Self::slots_may_be_shared`], so
@@ -59,7 +59,7 @@ impl OwnershipProofs {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir_core::TypeId;
+    use axle_hir_core::ids::TypeId;
 
     use super::*;
 

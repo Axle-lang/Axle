@@ -2,7 +2,8 @@
 //! `{ i1 present, T value }` struct. The `cmp` dispatcher peels it off ahead of
 //! the scalar / pointer paths, which assume plain operands.
 
-use axle_hir_core::{CmpOp, HirType};
+use axle_hir_core::ops::CmpOp;
+use axle_hir_core::ty::HirType;
 
 use axle_codegen_llvm_kernel::downcast;
 use axle_codegen_llvm_kernel::ir::Value;

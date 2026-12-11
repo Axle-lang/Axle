@@ -16,7 +16,9 @@
 use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
 use axle_hir::{HirAssignExpr, HirCompoundExpr, HirExpr, HirExprKind, HirIncDecExpr, HirLValue};
-use axle_hir_core::{ArithOverflow, HirType, IncDecOp, OverflowSafety};
+use axle_hir_core::ops::IncDecOp;
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::{ArithOverflow, OverflowSafety};
 
 use super::coerce::{into_slot, slot_fit};
 use super::{convert_expression, lvalue};
@@ -236,7 +238,9 @@ pub(crate) fn lvalue_type(ctx: &LowerCtx, lv: &HirLValue) -> HirType {
 mod tests {
     use axle_ast::expression::BinaryOp as AstBinaryOp;
     use axle_ast::{Expression, ExpressionKind, Mutability, NodeId};
-    use axle_hir_core::{ArithOp, ArraySize, BitOp, CompoundOp, HirType, LocalId};
+    use axle_hir_core::ids::LocalId;
+    use axle_hir_core::ops::{ArithOp, BitOp, CompoundOp};
+    use axle_hir_core::ty::{ArraySize, HirType};
 
     use super::*;
     use crate::error::ErrorCode;

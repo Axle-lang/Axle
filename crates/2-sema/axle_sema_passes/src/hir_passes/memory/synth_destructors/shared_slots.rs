@@ -35,7 +35,7 @@ use std::collections::{HashMap, HashSet};
 use axle_common::OwnershipKind;
 use axle_hir::visitor::{walk_hir_expr, walk_hir_function, HirVisit};
 use axle_hir::{HirExpr, HirExprKind, HirLValue, HirProgram};
-use axle_hir_core::{ContainerMove, FieldSlot};
+use axle_hir_core::verdict::{ContainerMove, FieldSlot};
 
 use axle_sema_facts::ownership::reclaim::{is_safe_move_in, CleanMoveIns};
 
@@ -145,7 +145,7 @@ impl HirVisit for Scan<'_> {
 #[cfg(test)]
 mod tests {
     use axle_hir::HirStmtKind;
-    use axle_hir_core::{ArrayElementCleanup, HirFunctionKind};
+    use axle_hir_core::verdict::{ArrayElementCleanup, HirFunctionKind};
 
     use crate::tests::{analyze_code, analyze_code_recovering};
 

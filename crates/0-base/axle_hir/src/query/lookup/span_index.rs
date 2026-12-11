@@ -16,7 +16,7 @@
 use std::collections::BTreeMap;
 
 use axle_diagnostics::{SourceId, Span};
-use axle_hir_core::HirNodeId;
+use axle_hir_core::ids::HirNodeId;
 
 use crate::{
     walk_hir_expr, walk_hir_program, walk_hir_stmt, HirExpr, HirProgram, HirStmt, HirVisit,
@@ -138,7 +138,9 @@ impl HirVisit for Collector {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir_core::{FunctionId, HirFunctionKind, HirNodeId, HirType};
+    use axle_hir_core::ids::{FunctionId, HirNodeId};
+    use axle_hir_core::ty::HirType;
+    use axle_hir_core::verdict::HirFunctionKind;
 
     use super::*;
     use crate::{HirBlock, HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt, HirStmtKind};

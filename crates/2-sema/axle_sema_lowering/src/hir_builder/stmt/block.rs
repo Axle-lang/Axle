@@ -11,7 +11,7 @@
 
 use axle_ast::statement::{Block as AstBlock, Statement as AstStatement, StatementKind};
 use axle_hir::{HirBlock, HirStmt};
-use axle_hir_core::HirType;
+use axle_hir_core::ty::HirType;
 
 use super::{convert_statement_seq, release_slot};
 use crate::error::SemanticError;

@@ -5,7 +5,9 @@ use axle_hir::{
     HirAwait, HirBlock, HirExpr, HirExprKind, HirFunction, HirSpawn, HirStmt, HirStmtKind,
     HirWhileStmt,
 };
-use axle_hir_core::{ArenaId, FunctionId, HirAllocStrategy, HirNodeId, HirType, LocalId, TypeId};
+use axle_hir_core::ids::{ArenaId, FunctionId, HirNodeId, LocalId, TypeId};
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::HirAllocStrategy;
 
 use axle_sema_facts::call::suspending::FrameSuspension;
 
@@ -727,7 +729,7 @@ fn test_async_check_future_handed_to_a_launch_emits_e0729() {
 /// typed `call_ty` — a launch whose fate construction seeds as discarded.
 fn thread_launching(call_ty: HirType) -> HirProgram {
     use axle_hir::{HirCallExpr, HirCallTarget};
-    use axle_hir_core::SpawnRuntime;
+    use axle_hir_core::verdict::SpawnRuntime;
     let call = HirExpr::new(
         HirNodeId::new(0),
         sp(),

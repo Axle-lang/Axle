@@ -31,7 +31,9 @@
 
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
 use axle_hir::{HirExpr, HirExprKind, HirFunction, HirLValue, HirProgram};
-use axle_hir_core::{FunctionId, HirType, MapUpsertOps, MethodId, ParamId};
+use axle_hir_core::ids::{FunctionId, MethodId, ParamId};
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::MapUpsertOps;
 
 /// The parameter the slot is passed in — position 0 is the receiver.
 const SLOT_PARAM: u32 = 1;
@@ -170,7 +172,9 @@ impl HirVisit for Params {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{HirBlock, HirFunction, HirIndexExpr, HirParameter, HirStmt, HirStmtKind};
-    use axle_hir_core::{AccessBytes, ArithOp, HirNodeId, LocalId, ParamId, TypeId};
+    use axle_hir_core::ids::{HirNodeId, LocalId, ParamId, TypeId};
+    use axle_hir_core::ops::ArithOp;
+    use axle_hir_core::verdict::AccessBytes;
 
     use super::*;
 

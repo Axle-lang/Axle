@@ -48,9 +48,10 @@ use std::collections::{HashMap, HashSet};
 use axle_common::abi::runtime_fn::def_for_symbol;
 use axle_common::OwnershipKind;
 use axle_hir::HirProgram;
-use axle_hir_core::{
-    nullable, FunctionId, HirType, ParamAbiAttrs, ParamPassing, PointerNullability, Reason, TypeId,
-};
+use axle_hir_core::ids::{FunctionId, TypeId};
+use axle_hir_core::stamp::Reason;
+use axle_hir_core::ty::{nullable, HirType};
+use axle_hir_core::verdict::{ParamAbiAttrs, ParamPassing, PointerNullability};
 
 use axle_sema_decisions::{record, recording, Blocker, Decision, Outcome, Subject};
 
@@ -110,7 +111,7 @@ fn bindings_speaking_for_their_symbol(program: &HirProgram) -> HashSet<FunctionI
 /// answer for the parameters that did ask.
 fn noalias_verdict(
     fname: &str,
-    fid: axle_hir_core::FunctionId,
+    fid: axle_hir_core::ids::FunctionId,
     p: &axle_hir::HirParameter,
     annotated: bool,
     structural: bool,
@@ -178,7 +179,7 @@ pub(crate) struct AbiTypeIds {
     /// `User` ids whose runtime value is an opaque `i64` handle.
     pub(crate) handle: HashSet<TypeId>,
     /// `User` ids a `T | null` carries as `{ present, value }` — see
-    /// [`axle_hir_core::nullable::is_tagged`].
+    /// [`axle_hir_core::ty::nullable::is_tagged`].
     pub(crate) tagged_nullable: HashSet<u32>,
 }
 
@@ -240,7 +241,7 @@ pub(crate) fn param_lowers_to_pointer(ty: &HirType, ids: &AbiTypeIds) -> bool {
         }
 
         // A `T | null` carried as the tagged `{ i1 present, T value }` struct
-        // is not a pointer. The rule is `axle_hir_core::nullable::is_tagged`, the
+        // is not a pointer. The rule is `axle_hir_core::ty::nullable::is_tagged`, the
         // same one codegen picks the LLVM type with — an attribute on a slot
         // the emitter did not emit is a wrong attribute, not a missing one.
         HirType::Nullable(inner) => {
@@ -392,7 +393,8 @@ pub(in crate::hir_analyses) fn derive(
 
 #[cfg(test)]
 mod tests {
-    use axle_hir_core::{ArenaId, FnAbi, HirType, ParamId, TypeId};
+    use axle_hir_core::ids::{ArenaId, ParamId, TypeId};
+    use axle_hir_core::ty::{FnAbi, HirType};
 
     use super::*;
 
@@ -571,7 +573,7 @@ mod tests {
     fn lone_aliasable_owned_pointer_params_get_no_structural_noalias() {
         for ty in [
             HirType::HeapWeak(Box::new(HirType::I32)),
-            HirType::ArenaRef(Box::new(HirType::I32), axle_hir_core::ArenaId::new(0)),
+            HirType::ArenaRef(Box::new(HirType::I32), axle_hir_core::ids::ArenaId::new(0)),
             HirType::Ptr(Some(Box::new(HirType::I32))),
             HirType::Nullable(Box::new(HirType::HeapShared(Box::new(HirType::I32)))),
         ] {
@@ -611,7 +613,7 @@ mod tests {
     #[test]
     fn test_param_function_value_carries_but_is_not_a_pointer() {
         let ids = abi_ids(&[], &[]);
-        let f = HirType::Function(axle_hir_core::FunctionSig {
+        let f = HirType::Function(axle_hir_core::ty::FunctionSig {
             params: vec![HirType::I32],
             return_type: Box::new(HirType::Unit),
             is_async: false,
@@ -977,7 +979,7 @@ mod tests {
             ownership: OwnershipKind::Owned,
             ty: HirType::Array {
                 elem: Box::new(HirType::I32),
-                size: axle_hir_core::ArraySize::Dynamic,
+                size: axle_hir_core::ty::ArraySize::Dynamic,
             },
             ..Default::default()
         };
@@ -989,7 +991,7 @@ mod tests {
     #[test]
     fn test_stamp_function_value_sibling_withholds_noalias() {
         let mut callback = own_ptr_param(1);
-        callback.ty = HirType::Function(axle_hir_core::FunctionSig {
+        callback.ty = HirType::Function(axle_hir_core::ty::FunctionSig {
             params: vec![HirType::I32],
             return_type: Box::new(HirType::Unit),
             is_async: false,
@@ -1024,7 +1026,7 @@ mod tests {
     #[test]
     fn test_stamp_by_address_scalar_sibling_withholds_noalias() {
         let mut by_address = value_param(1);
-        by_address.passing = axle_hir_core::ParamPassing::ByAddress;
+        by_address.passing = axle_hir_core::verdict::ParamPassing::ByAddress;
         let attrs = stamp_one_function(vec![own_ptr_param(0), by_address]);
         assert!(!attrs[0].noalias);
     }
@@ -1070,7 +1072,7 @@ mod tests {
         let ids = abi_ids(&[], &[]);
         let ty = HirType::Array {
             elem: Box::new(HirType::I32),
-            size: axle_hir_core::ArraySize::Dynamic,
+            size: axle_hir_core::ty::ArraySize::Dynamic,
         };
         assert!(param_lowers_to_pointer(&ty, &ids));
     }

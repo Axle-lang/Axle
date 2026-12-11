@@ -22,7 +22,9 @@
 use std::mem;
 
 use axle_hir::{CallEffect, HirCallTarget, HirExpr};
-use axle_hir_core::{CallerBuffers, FunctionId, HirType, TailPosition};
+use axle_hir_core::ids::FunctionId;
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::{CallerBuffers, TailPosition};
 
 use axle_codegen_llvm_kernel::calls::Callee;
 use axle_codegen_llvm_kernel::compare::IntCmp;
@@ -342,10 +344,10 @@ mod tests {
         HirField, HirFieldExpr, HirFunction, HirLocal, HirParameter, HirProgram, HirStmt,
         HirStmtKind, HirTypeDef,
     };
-    use axle_hir_core::{
-        CallReturn, FunctionId, HirAllocStrategy, HirNodeId, HirType, ImportId, LocalId, MethodId,
-        ParamId, TailPosition, Visibility,
-    };
+    use axle_hir_core::ids::{FunctionId, HirNodeId, ImportId, LocalId, MethodId, ParamId};
+    use axle_hir_core::naming::Visibility;
+    use axle_hir_core::ty::HirType;
+    use axle_hir_core::verdict::{CallReturn, HirAllocStrategy, TailPosition};
 
     use axle_codegen_llvm_kernel::ir::Context;
 

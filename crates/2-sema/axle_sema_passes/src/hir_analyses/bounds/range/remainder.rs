@@ -14,7 +14,7 @@
 //! narrowing separates the three uses.
 
 use axle_hir::{HirArithBinary, HirExpr, HirExprKind};
-use axle_hir_core::ArithOp;
+use axle_hir_core::ops::ArithOp;
 use axle_interval::Interval;
 
 use axle_sema_facts::int::transfers;
@@ -82,7 +82,8 @@ fn spelled_divisor(sub: &HirArithBinary) -> Option<&HirExpr> {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir_core::{HirNodeId, HirType, LocalId, ScalarSignedness};
+    use axle_hir_core::ids::{HirNodeId, LocalId};
+    use axle_hir_core::ty::{HirType, ScalarSignedness};
 
     use super::*;
     use crate::hir_analyses::range::env::env_set;

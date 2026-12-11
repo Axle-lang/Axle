@@ -7,8 +7,10 @@
 
 use axle_diagnostics::Span;
 use axle_hir::{EnvTier, HirExprKind, HirStmt, HirStmtKind, NodeBuilder};
+use axle_hir_core::ids::LocalId;
 use axle_hir_core::ty::ElementClassFacts;
-use axle_hir_core::{ArrayElementCleanup, ArraySize, ElementOwnership, HirType, LastDrop, LocalId};
+use axle_hir_core::ty::{ArraySize, HirType};
+use axle_hir_core::verdict::{ArrayElementCleanup, ElementOwnership, LastDrop};
 
 use super::carried_fields::StructPlace;
 use super::walker::Walker;
@@ -317,7 +319,8 @@ mod tests {
     use axle_hir::{
         HirAllocation, HirBlock, HirExpr, HirFunction, HirLocal, HirProgram, HirVariableDecl,
     };
-    use axle_hir_core::{HirAllocStrategy, HirNodeId, TypeId};
+    use axle_hir_core::ids::{HirNodeId, TypeId};
+    use axle_hir_core::verdict::HirAllocStrategy;
 
     use super::*;
     use crate::hir_passes::memory::drop_insertion;

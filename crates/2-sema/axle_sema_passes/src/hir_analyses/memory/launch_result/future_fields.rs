@@ -25,7 +25,8 @@ use std::collections::HashSet;
 
 use axle_hir::visitor::{walk_hir_expr, walk_hir_function, HirVisit};
 use axle_hir::{HirExpr, HirExprKind, HirFieldExpr, HirFunction, HirProgram, HirTypeDef};
-use axle_hir_core::{FieldSlot, TypeId};
+use axle_hir_core::ids::TypeId;
+use axle_hir_core::verdict::FieldSlot;
 
 use super::awaited::AwaitedValues;
 use super::proofs::ResultProofs;

@@ -2,7 +2,9 @@
 
 use axle_diagnostics::Span;
 use axle_hir::HirArithBinary;
-use axle_hir_core::{ArithOp, HirNodeId, HirType, LocalId, ScalarSignedness};
+use axle_hir_core::ids::{HirNodeId, LocalId};
+use axle_hir_core::ops::ArithOp;
+use axle_hir_core::ty::{HirType, ScalarSignedness};
 
 use super::*;
 use crate::hir_builder::bounds::PlaceKey;
@@ -61,7 +63,7 @@ fn add_propagates_bounds() {
 #[test]
 fn and_with_constant_mask_bounds_unknown_operand() {
     use axle_hir::HirBitBinary;
-    use axle_hir_core::BitOp;
+    use axle_hir_core::ops::BitOp;
 
     let s = BoundsScope::new();
     // `x & 7` where `x` is an unbound local — provably `[0, 8)`
@@ -100,7 +102,7 @@ fn and_with_constant_mask_bounds_unknown_operand() {
 #[test]
 fn shift_by_an_empty_count_range_is_unknown() {
     use axle_hir::HirBitBinary;
-    use axle_hir_core::BitOp;
+    use axle_hir_core::ops::BitOp;
 
     let mut s = BoundsScope::new();
     s.bind_place(PlaceKey::Local(7), IntRange::from_range(64, 64));
@@ -175,7 +177,7 @@ fn test_add_at_i64_max_yields_unknown() {
 /// window, so the confinement answers ⊤ and no arm has to detect anything.
 #[test]
 fn test_shl_beyond_the_result_type_yields_unknown() {
-    use axle_hir_core::BitOp;
+    use axle_hir_core::ops::BitOp;
 
     let mut s = BoundsScope::new();
     let big = 1i64 << 62;
@@ -188,7 +190,7 @@ fn test_shl_beyond_the_result_type_yields_unknown() {
 /// `[0, 8] << 2` is `[0, 32]`, i.e. `[0, 33)` half-open.
 #[test]
 fn test_shl_within_the_result_type_propagates() {
-    use axle_hir_core::BitOp;
+    use axle_hir_core::ops::BitOp;
 
     let mut s = BoundsScope::new();
     let l = ranged_local(&mut s, 1, IntRange::from_range(0, 9));
@@ -198,7 +200,7 @@ fn test_shl_within_the_result_type_propagates() {
 
 /// A `BitBinary` node of `i64` result type — wide enough that the wrap
 /// confinement is not what the bit tests are measuring.
-fn bit(op: axle_hir_core::BitOp, lhs: HirExpr, rhs: HirExpr) -> HirExpr {
+fn bit(op: axle_hir_core::ops::BitOp, lhs: HirExpr, rhs: HirExpr) -> HirExpr {
     HirExpr::new(
         HirNodeId::new(0),
         Span::dummy(),
@@ -311,7 +313,7 @@ fn test_mod_is_bounded_by_the_modulus_minus_one() {
 /// cover is tighter.
 #[test]
 fn test_or_is_bounded_by_the_all_ones_cover() {
-    use axle_hir_core::BitOp;
+    use axle_hir_core::ops::BitOp;
 
     let mut s = BoundsScope::new();
     let l = ranged_local(&mut s, 1, IntRange::from_range(0, 4));
@@ -322,7 +324,7 @@ fn test_or_is_bounded_by_the_all_ones_cover() {
 
 #[test]
 fn test_xor_is_bounded_by_the_all_ones_cover() {
-    use axle_hir_core::BitOp;
+    use axle_hir_core::ops::BitOp;
 
     let mut s = BoundsScope::new();
     let l = ranged_local(&mut s, 1, IntRange::from_range(0, 4));
@@ -339,7 +341,7 @@ fn test_xor_is_bounded_by_the_all_ones_cover() {
 /// that made `arr[i & mask]` depend on how `mask` was spelled.
 #[test]
 fn test_and_is_bounded_by_the_nonneg_operand_alone() {
-    use axle_hir_core::BitOp;
+    use axle_hir_core::ops::BitOp;
 
     let mut s = BoundsScope::new();
     let l = ranged_local(&mut s, 1, IntRange::from_range(-4, 4));

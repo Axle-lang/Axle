@@ -30,7 +30,7 @@ use axle_hir::{
     HirBlock, HirDoWhileStmt, HirElse, HirExpr, HirExprKind, HirForLoopStmt, HirForOfStmt,
     HirForPattern, HirFunction, HirStmt, HirStmtKind, HirWhileStmt,
 };
-use axle_hir_core::LocalId;
+use axle_hir_core::ids::LocalId;
 use axle_interval::Interval;
 
 use axle_sema_kernel::dataflow::iterate_to_fixpoint;
@@ -443,9 +443,10 @@ fn induction_seed(
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{HirCmpBinary, HirCompoundExpr, HirIfStmt, HirLValue, HirRangeBinary};
-    use axle_hir_core::{
-        ArithOp, CmpOp, CompoundOp, HirNodeId, HirType, RangeSignedness, ScalarSignedness,
-    };
+    use axle_hir_core::ids::HirNodeId;
+    use axle_hir_core::ops::{ArithOp, CmpOp, CompoundOp};
+    use axle_hir_core::ty::{HirType, ScalarSignedness};
+    use axle_hir_core::verdict::RangeSignedness;
     use axle_interval::{NEG_INF, POS_INF};
 
     use super::*;

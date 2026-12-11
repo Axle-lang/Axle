@@ -21,9 +21,9 @@ use std::collections::HashSet;
 use axle_common::{abi::symbol, IntBits};
 use axle_diagnostics::Span;
 use axle_hir::{HirExpr, HirExprKind, HirProgram, HirTypeDef};
-use axle_hir_core::{
-    ArenaId, ArraySize, BoundedWindow, FnAbi, FunctionSig, HirNodeId, HirType, SpawnRuntime, TypeId,
-};
+use axle_hir_core::ids::{ArenaId, HirNodeId, TypeId};
+use axle_hir_core::ty::{ArraySize, BoundedWindow, FnAbi, FunctionSig, HirType};
+use axle_hir_core::verdict::SpawnRuntime;
 use axle_hir_exports::StdlibMetadata;
 
 use axle_codegen_llvm_kernel::calls::FnParams;

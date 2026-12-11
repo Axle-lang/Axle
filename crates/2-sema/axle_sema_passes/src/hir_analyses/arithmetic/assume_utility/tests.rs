@@ -7,7 +7,10 @@ use axle_hir::{
     HirBlock, HirCallExpr, HirCallTarget, HirCmpBinary, HirExpr, HirExprKind, HirFunction,
     HirParameter, HirProgram, HirStmt, HirStmtKind,
 };
-use axle_hir_core::{CmpOp, FunctionId, HirNodeId, HirType, LocalId, ParamId, ProvenRange};
+use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, ParamId};
+use axle_hir_core::ops::CmpOp;
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::ProvenRange;
 use axle_interval::Interval;
 
 use super::run;

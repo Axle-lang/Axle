@@ -13,7 +13,9 @@
 
 use axle_common::abi::fn_name;
 use axle_hir::{HirCallExpr, HirCallTarget, HirExpr, HirExprKind};
-use axle_hir_core::{builtins, CmpOp, HirType};
+use axle_hir_core::ops::CmpOp;
+use axle_hir_core::tables::builtins;
+use axle_hir_core::ty::HirType;
 
 /// `compare(a, b) <OP> 0` → `a <OP> b`, and the mirror
 /// `0 <OP> compare(a, b)` → `a flip(OP) b`.

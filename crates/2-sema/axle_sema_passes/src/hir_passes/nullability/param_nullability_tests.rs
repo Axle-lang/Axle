@@ -2,7 +2,7 @@
 //! round-by-round proof it replaces a nest of fixpoints with.
 
 use axle_hir::HirProgram;
-use axle_hir_core::PointerNullability;
+use axle_hir_core::verdict::PointerNullability;
 
 use axle_sema_kernel::dataflow::refine_greatest_fixpoint_batch;
 

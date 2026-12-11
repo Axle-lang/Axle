@@ -17,7 +17,7 @@
 
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
 use axle_hir::{pretty, HirCallTarget, HirExpr, HirExprKind, HirProgram};
-use axle_hir_core::builtins;
+use axle_hir_core::tables::builtins;
 
 use crate::error::SemanticError;
 use crate::hir_checks::harness;

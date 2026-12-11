@@ -17,7 +17,7 @@ use axle_common::NodeId;
 use axle_diagnostics::Span;
 use axle_hir::{HirCatchClause, HirExpr, HirStmt, HirStmtKind};
 use axle_hir_core::naming::CLOSEABLE_RELEASE_METHOD;
-use axle_hir_core::HirType;
+use axle_hir_core::ty::HirType;
 
 use super::block;
 use crate::error::SemanticError;

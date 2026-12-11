@@ -23,7 +23,9 @@ use axle_hir::{
     ExprWrite, HirBlock, HirExpr, HirExprKind, HirLValue, HirMatch, HirStmt, HirStmtKind,
     HirStructInit,
 };
-use axle_hir_core::{FieldSlot, FunctionId, HirType, LocalId, TypeId};
+use axle_hir_core::ids::{FunctionId, LocalId, TypeId};
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::FieldSlot;
 
 use axle_sema_facts::ownership::reclaim::{
     ctor_alloc_args, is_fresh_owned_alloc_with, is_safe_move_in, FreshTemps, LiteralTakeover,

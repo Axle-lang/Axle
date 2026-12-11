@@ -56,7 +56,9 @@ use std::collections::HashSet;
 
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
 use axle_hir::{HirExpr, HirExprKind, HirProgram};
-use axle_hir_core::{CastKind, HirNodeId, Reason};
+use axle_hir_core::ids::HirNodeId;
+use axle_hir_core::ops::CastKind;
+use axle_hir_core::stamp::Reason;
 
 use axle_sema_decisions::{record, Decision, Outcome, Subject};
 
@@ -132,7 +134,10 @@ mod tests {
     use axle_hir::{
         HirBlock, HirCallExpr, HirCallTarget, HirCastExpr, HirFunction, HirStmt, HirStmtKind,
     };
-    use axle_hir_core::{FunctionId, HirType, NarrowingFit, PassId, Stamped};
+    use axle_hir_core::ids::FunctionId;
+    use axle_hir_core::stamp::{PassId, Stamped};
+    use axle_hir_core::ty::HirType;
+    use axle_hir_core::verdict::NarrowingFit;
 
     use super::*;
 

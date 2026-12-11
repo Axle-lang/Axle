@@ -5,7 +5,8 @@ use axle_hir::{
     HirAllocation, HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirFunction,
     HirParameter, HirProgram, HirStmt, HirStmtKind, HirTypeDef, HirVariableDecl,
 };
-use axle_hir_core::{FunctionId, HirNodeId, HirType, LocalId, ParamId, TypeId};
+use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, ParamId, TypeId};
+use axle_hir_core::ty::HirType;
 
 use super::run;
 use super::shape::{Factory, LazyFacts};

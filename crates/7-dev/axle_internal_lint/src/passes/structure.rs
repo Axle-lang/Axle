@@ -93,7 +93,7 @@ struct StructLitWalk {
 ///
 /// Compared as tokens with whitespace removed, so `HirType::Unit` and
 /// `HirType :: Unit` are one value, and a qualified spelling
-/// (`axle_hir_core::HirType::Unit`) ends in it.
+/// (`axle_hir_core::ty::HirType::Unit`) ends in it.
 fn writes_the_default(expr: &syn::Expr, default: &str) -> bool {
     use quote::ToTokens as _;
     let written: String = expr

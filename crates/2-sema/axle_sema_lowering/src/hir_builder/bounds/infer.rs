@@ -32,7 +32,7 @@
 //! or not.
 
 use axle_hir::{HirExpr, HirExprKind};
-use axle_hir_core::UnaryOp;
+use axle_hir_core::ops::UnaryOp;
 use axle_interval::Interval;
 
 use axle_sema_facts::int::transfers;

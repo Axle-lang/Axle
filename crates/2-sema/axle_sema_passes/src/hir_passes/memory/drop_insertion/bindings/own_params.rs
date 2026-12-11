@@ -37,7 +37,9 @@ use axle_common::Mutability;
 use axle_hir::{
     HirExprKind, HirFunction, HirStmt, HirStmtKind, HirVariableDecl, NodeBuilder, ParamRename,
 };
-use axle_hir_core::{naming, HirType, LocalId, ParamId, TypeId};
+use axle_hir_core::ids::{LocalId, ParamId, TypeId};
+use axle_hir_core::naming;
+use axle_hir_core::ty::HirType;
 
 use axle_sema_facts::ownership::param::capture::{
     self, CapturePolicy, InteriorAddress, MatchOverParam,

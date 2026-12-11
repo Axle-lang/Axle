@@ -6,7 +6,8 @@
 
 use std::collections::HashSet;
 
-use axle_hir_core::{SharingSite, SharingWitnessKind, TypeId};
+use axle_hir_core::ids::TypeId;
+use axle_hir_core::verdict::{SharingSite, SharingWitnessKind};
 
 use axle_hir::{HirProgram, HirTypeDef};
 

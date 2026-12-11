@@ -7,7 +7,7 @@
 //! rule that proves nothing turns the acceptance red and a rule that proves too
 //! much turns the refusal red.
 
-use axle_hir_core::BoundsCheckPolicy;
+use axle_hir_core::verdict::BoundsCheckPolicy;
 
 use super::analyze_code;
 use super::method_return_summary::index_guards;

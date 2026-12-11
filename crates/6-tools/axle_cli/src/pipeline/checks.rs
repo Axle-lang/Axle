@@ -31,7 +31,8 @@ use axle_hir::query::emitted_bodies::BodyPosition;
 use axle_hir::query::guard_sites::{GuardKind, GuardSite};
 use axle_hir::query::indexed_accesses::{AccessKind, IndexedAccess};
 use axle_hir::{pretty, HirExpr, HirProgram};
-use axle_hir_core::{BoundsCheckPolicy, HirLenSource, HirNodeId, IndexSignedness};
+use axle_hir_core::ids::HirNodeId;
+use axle_hir_core::verdict::{BoundsCheckPolicy, HirLenSource, IndexSignedness};
 
 use axle_sema_decisions::{Decision, Outcome, Subject};
 
@@ -330,7 +331,10 @@ mod tests {
     use axle_hir::{
         CallEffect, HirBlock, HirCallExpr, HirCallTarget, HirExprKind, HirFunction, HirIndexExpr,
     };
-    use axle_hir_core::{builtins, HirType, LocalId, PassId, Reason, Stamped};
+    use axle_hir_core::ids::LocalId;
+    use axle_hir_core::stamp::{PassId, Reason, Stamped};
+    use axle_hir_core::tables::builtins;
+    use axle_hir_core::ty::HirType;
 
     use axle_sema_decisions::Blocker;
 

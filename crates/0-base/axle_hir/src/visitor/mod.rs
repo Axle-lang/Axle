@@ -25,9 +25,10 @@ pub use walk_expr_mut::walk_hir_expr_mut;
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir_core::{
-        AccessBytes, ArithOp, HirAllocStrategy, HirLenSource, HirNodeId, HirType, ScalarSignedness,
-    };
+    use axle_hir_core::ids::HirNodeId;
+    use axle_hir_core::ops::ArithOp;
+    use axle_hir_core::ty::{HirType, ScalarSignedness};
+    use axle_hir_core::verdict::{AccessBytes, HirAllocStrategy, HirLenSource};
 
     use super::*;
     use crate::expr::{HirArithBinary, HirAwaitTimeout, HirExpr, HirExprKind, HirNullCoalesce};
@@ -304,7 +305,7 @@ mod tests {
 
     #[test]
     fn descends_into_both_index_lvalue_fields() {
-        use axle_hir_core::IndexSignedness;
+        use axle_hir_core::verdict::IndexSignedness;
 
         use crate::expr::HirIndexExpr;
         let e = wrap(

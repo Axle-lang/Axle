@@ -44,7 +44,9 @@ pub(crate) fn promised_layout(
 mod tests {
     use axle_common::IntBits;
     use axle_hir::HirProgram;
-    use axle_hir_core::{HirType, ParamAbiAttrs, TypeId};
+    use axle_hir_core::ids::TypeId;
+    use axle_hir_core::ty::HirType;
+    use axle_hir_core::verdict::ParamAbiAttrs;
     use axle_hir_exports::StdlibMetadata;
 
     use axle_codegen_llvm_kernel::ir::Context;

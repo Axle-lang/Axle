@@ -12,10 +12,9 @@ use axle_hir::{
     HirForPattern, HirFunction, HirLValue, HirNewArray, HirParameter, HirProgram, HirStmt,
     HirStmtKind, HirThrowStmt, HirVariableDecl, HirWhileStmt,
 };
-use axle_hir_core::{
-    AccessBytes, ArenaId, ArraySize, ContainerMove, FunctionId, HirAllocStrategy, HirNodeId,
-    HirType, LocalId, ParamId, TypeId,
-};
+use axle_hir_core::ids::{ArenaId, FunctionId, HirNodeId, LocalId, ParamId, TypeId};
+use axle_hir_core::ty::{ArraySize, HirType};
+use axle_hir_core::verdict::{AccessBytes, ContainerMove, HirAllocStrategy};
 
 use super::origin::ArenaOrigins;
 use super::*;

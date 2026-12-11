@@ -33,7 +33,9 @@ use std::collections::HashSet;
 
 use axle_common::limits::{INLINE_ALWAYS_STMT_THRESHOLD, INLINE_HINT_STMT_THRESHOLD};
 use axle_hir::{HirFunction, HirProgram};
-use axle_hir_core::{FunctionId, Heat, InlineHint, InlineRequest, Reason};
+use axle_hir_core::ids::FunctionId;
+use axle_hir_core::stamp::Reason;
+use axle_hir_core::verdict::{Heat, InlineHint, InlineRequest};
 
 use axle_sema_decisions::{record, Blocker, Decision, Outcome, Subject};
 
@@ -428,7 +430,8 @@ mod tests {
     #[test]
     fn test_decide_direct_self_recursive_wrapper_is_not_always() {
         use axle_hir::{HirCallExpr, HirExpr, HirExprKind};
-        use axle_hir_core::{HirNodeId, HirType};
+        use axle_hir_core::ids::HirNodeId;
+        use axle_hir_core::ty::HirType;
 
         let self_id = FunctionId::new(7);
         let arg = HirExpr::new(
@@ -476,7 +479,8 @@ mod tests {
     #[test]
     fn test_decide_thin_wrapper_to_other_fn_stays_always() {
         use axle_hir::{HirCallExpr, HirExpr, HirExprKind};
-        use axle_hir_core::{HirNodeId, HirType};
+        use axle_hir_core::ids::HirNodeId;
+        use axle_hir_core::ty::HirType;
 
         let self_id = FunctionId::new(7);
         let other = FunctionId::new(8);
@@ -567,7 +571,8 @@ mod tests {
     fn test_over_budget_counts_sites_past_the_first() {
         use axle_common::limits::INLINE_ALWAYS_UNCONDITIONAL_STMT_THRESHOLD;
         use axle_hir::{HirCallExpr, HirExpr, HirExprKind};
-        use axle_hir_core::{HirNodeId, HirType};
+        use axle_hir_core::ids::HirNodeId;
+        use axle_hir_core::ty::HirType;
 
         fn body(n: usize) -> HirBlock {
             HirBlock::new(

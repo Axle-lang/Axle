@@ -16,7 +16,8 @@
 //! is the ordinary one to the stdlib function.
 
 use axle_hir::CallEffect;
-use axle_hir_core::{FpMode, VectorLane, VectorMath};
+use axle_hir_core::tables::vector_math::{VectorLane, VectorMath};
+use axle_hir_core::verdict::FpMode;
 
 use axle_codegen_llvm_kernel::annotate::{
     self, Access, AttrKind, FnAttrPlan, MemoryEffectSpec, VectorVariant,

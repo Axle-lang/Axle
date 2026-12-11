@@ -3,7 +3,7 @@
 //! Built by the pass inside the closure it hands to `record`, so a run with no
 //! recorder never builds one.
 
-use axle_hir_core::{FunctionId, HirNodeId};
+use axle_hir_core::ids::{FunctionId, HirNodeId};
 
 use super::{Outcome, Subject};
 

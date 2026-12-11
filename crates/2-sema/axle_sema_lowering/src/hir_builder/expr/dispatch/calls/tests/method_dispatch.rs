@@ -28,7 +28,7 @@ fn method_call_emits_error_when_receiver_has_no_method() {
 /// typecheck and hand codegen a void where an `i64` is expected.
 #[test]
 fn builtin_class_method_call_uses_real_return_type() {
-    use axle_hir_core::HirType;
+    use axle_hir_core::ty::HirType;
     use axle_hir_exports::StdlibMetadata;
 
     let mut meta = StdlibMetadata::empty();
@@ -79,7 +79,9 @@ fn builtin_class_method_call_uses_real_return_type() {
 #[test]
 fn method_call_picks_overload_by_unrelated_class_arg() {
     use axle_hir::{HirFunction, HirParameter, HirTypeDef};
-    use axle_hir_core::{HirFunctionKind, HirType, LocalId, ParamId};
+    use axle_hir_core::ids::{LocalId, ParamId};
+    use axle_hir_core::ty::HirType;
+    use axle_hir_core::verdict::HirFunctionKind;
 
     use crate::hir_builder::ctx::MethodEntry;
     use crate::hir_builder::scope::{Symbol, SymbolKind};
@@ -240,7 +242,9 @@ fn method_call_picks_overload_by_unrelated_class_arg() {
 #[test]
 fn method_call_inherited_generic_method_substitutes_receiver_type_args() {
     use axle_hir::{HirFunction, HirParameter, HirTypeDef};
-    use axle_hir_core::{HirFunctionKind, HirType, LocalId, ParamId};
+    use axle_hir_core::ids::{LocalId, ParamId};
+    use axle_hir_core::ty::HirType;
+    use axle_hir_core::verdict::HirFunctionKind;
 
     use crate::hir_builder::ctx::MethodEntry;
     use crate::hir_builder::scope::{Symbol, SymbolKind};
@@ -376,7 +380,9 @@ fn method_call_inherited_generic_method_substitutes_receiver_type_args() {
 #[test]
 fn method_call_static_method_injects_no_receiver() {
     use axle_hir::{HirFunction, HirParameter, HirTypeDef};
-    use axle_hir_core::{HirFunctionKind, HirType, LocalId, ParamId};
+    use axle_hir_core::ids::{LocalId, ParamId};
+    use axle_hir_core::ty::HirType;
+    use axle_hir_core::verdict::HirFunctionKind;
 
     use crate::hir_builder::ctx::MethodEntry;
     use crate::hir_builder::scope::{Symbol, SymbolKind};
@@ -476,7 +482,8 @@ fn method_call_static_method_injects_no_receiver() {
 
 #[test]
 fn method_call_resolves_class_and_method_from_tables() {
-    use axle_hir_core::{HirType, LocalId};
+    use axle_hir_core::ids::LocalId;
+    use axle_hir_core::ty::HirType;
 
     use crate::hir_builder::ctx::MethodEntry;
     use crate::hir_builder::scope::{Symbol, SymbolKind};

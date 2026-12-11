@@ -16,7 +16,7 @@ use std::fmt::Debug;
 /// two fields claim the same slot, or a slot is out of range. Every field
 /// access is addressed through that table, so the layout it describes would be
 /// wrong everywhere and reported nowhere.
-pub fn field_slots_not_a_permutation(id: axle_hir_core::TypeId) -> String {
+pub fn field_slots_not_a_permutation(id: axle_hir_core::ids::TypeId) -> String {
     format!(
         "field_layout produced a non-permutation for TypeId({}): two fields share a slot",
         id.0
@@ -29,7 +29,7 @@ pub fn field_slots_not_a_permutation(id: axle_hir_core::TypeId) -> String {
 /// is a value somebody may still hold — so the sub-object has nowhere to be
 /// built from, and building it anyway would move an object out from under its
 /// owner.
-pub fn inlined_field_write_is_not_fresh(id: axle_hir_core::TypeId) -> String {
+pub fn inlined_field_write_is_not_fresh(id: axle_hir_core::ids::TypeId) -> String {
     format!(
         "an inlined field of TypeId({}) was assigned a value that is not a fresh allocation",
         id.0
@@ -40,7 +40,7 @@ pub fn inlined_field_write_is_not_fresh(id: axle_hir_core::TypeId) -> String {
 /// folded into its parent. The sub-object has no allocation of its own, so the
 /// fold deletes every such release; lowering one would hand the allocator an
 /// interior pointer.
-pub fn release_of_inlined_field(id: axle_hir_core::TypeId) -> String {
+pub fn release_of_inlined_field(id: axle_hir_core::ids::TypeId) -> String {
     format!(
         "a release statement names an inlined field of class TypeId({}); field_inline deletes those",
         id.0
@@ -50,7 +50,7 @@ pub fn release_of_inlined_field(id: axle_hir_core::TypeId) -> String {
 /// A `RefcountDec` reached codegen over a parameter stamped `Borrows`: the
 /// parameter received no co-ownership increment, so the decrement would take a
 /// count its caller still holds.
-pub fn refcount_dec_of_borrowed_parameter(id: axle_hir_core::ParamId) -> String {
+pub fn refcount_dec_of_borrowed_parameter(id: axle_hir_core::ids::ParamId) -> String {
     format!(
         "a refcount decrement names parameter ParamId({}) stamped Borrows; sema emits none",
         id.0
@@ -58,7 +58,7 @@ pub fn refcount_dec_of_borrowed_parameter(id: axle_hir_core::ParamId) -> String 
 }
 
 /// Stdlib-handle-class lookup returned a non-class `HirTypeDef`.
-pub fn stdlib_handle_not_class(id: axle_hir_core::TypeId) -> String {
+pub fn stdlib_handle_not_class(id: axle_hir_core::ids::TypeId) -> String {
     format!("stdlib handle TypeId({}) is not a class", id.0)
 }
 
@@ -87,7 +87,7 @@ pub fn is_check_receiver_not_class(ty: impl Debug) -> String {
 /// a nameless type observed through its tag is a drift between the layout that
 /// reserved the slot and the definition behind it — and a stamp that guessed a
 /// value would put an object in a class no reader names.
-pub fn rtti_tag_type_has_no_name(ty: axle_hir_core::TypeId) -> String {
+pub fn rtti_tag_type_has_no_name(ty: axle_hir_core::ids::TypeId) -> String {
     format!("RTTI tag requested for type id {} which has no name", ty.0)
 }
 

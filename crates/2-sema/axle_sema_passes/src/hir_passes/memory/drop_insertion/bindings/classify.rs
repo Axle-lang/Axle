@@ -16,10 +16,10 @@
 //! owed here — never "one is owed but unclassified".
 
 use axle_hir::HirExprKind;
+use axle_hir_core::ids::{LocalId, TypeId};
 use axle_hir_core::ty::ElementClassFacts;
-use axle_hir_core::{
-    ArrayElementCleanup, ElementOwnership, HirType, LocalId, SlotOwnership, TypeId,
-};
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::{ArrayElementCleanup, ElementOwnership, SlotOwnership};
 
 use crate::hir_passes::memory::drop_insertion::program::owned_object::{self, OwnedObjectDrop};
 use crate::hir_passes::memory::drop_insertion::walk::walker::Walker;
@@ -107,7 +107,7 @@ impl Walker<'_> {
 
     /// Per-slot cleanup for a local `T[]`'s element type, resolved
     /// against this walker's destructor registry via the shared
-    /// [`axle_hir_core::ArrayElementCleanup::classify`].
+    /// [`axle_hir_core::verdict::ArrayElementCleanup::classify`].
     ///
     /// Both faces of the evidence are answered here, and neither is answered
     /// by the element type.
@@ -133,7 +133,7 @@ impl Walker<'_> {
         &self,
         elem: &HirType,
         local: LocalId,
-    ) -> axle_hir_core::ArrayElementCleanup {
+    ) -> axle_hir_core::verdict::ArrayElementCleanup {
         let slots = if self.sole_object_owners.contains(&local) {
             SlotOwnership::Owned
         } else {

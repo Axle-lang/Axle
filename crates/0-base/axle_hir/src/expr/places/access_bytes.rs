@@ -1,7 +1,7 @@
 //! What an assignment target may claim about the bytes it writes: the
 //! `AccessBytes` its variant carries, or the answer its shape implies.
 
-use axle_hir_core::AccessBytes;
+use axle_hir_core::verdict::AccessBytes;
 
 use crate::expr::HirLValue;
 

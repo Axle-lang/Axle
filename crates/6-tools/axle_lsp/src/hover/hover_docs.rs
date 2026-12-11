@@ -9,7 +9,9 @@
 use axle_common::abi::stdlib_naming;
 use axle_diagnostics::{SourceId, SourceMap, Span};
 use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirProgram, HirTypeDef};
-use axle_hir_core::{builtins, BuiltinId, HirType, TypeId};
+use axle_hir_core::ids::{BuiltinId, TypeId};
+use axle_hir_core::tables::builtins;
+use axle_hir_core::ty::HirType;
 
 use crate::hover::doc_comments::{self, DocComments};
 use crate::hover::render;

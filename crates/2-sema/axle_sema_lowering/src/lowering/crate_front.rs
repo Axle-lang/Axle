@@ -2,7 +2,7 @@
 //! type-introducing declaration declares. Neither holds lowering state.
 
 use axle_ast::{DeclarationKind, Program};
-use axle_hir_core::CrateId;
+use axle_hir_core::ids::CrateId;
 
 /// One crate's front-half input: its id, dependency aliases, and parsed
 /// AST. A single-crate build wraps its one `Program` as a `CrateFront`

@@ -24,7 +24,8 @@ use std::collections::{HashMap, HashSet};
 
 use axle_hir::visitor::{walk_hir_expr, walk_hir_lvalue, HirVisit};
 use axle_hir::{HirExpr, HirExprKind, HirGlobal, HirLValue, HirProgram};
-use axle_hir_core::{HirFunctionKind, TypeId};
+use axle_hir_core::ids::TypeId;
+use axle_hir_core::verdict::HirFunctionKind;
 
 use super::candidates::candidates;
 use super::constructors::{self, CtorSites};

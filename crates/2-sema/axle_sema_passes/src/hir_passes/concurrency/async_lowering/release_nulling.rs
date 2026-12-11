@@ -37,8 +37,10 @@ use axle_hir::{
     visitor, HirBlock, HirExpr, HirExprKind, HirFunction, HirLValue, HirStmt, HirStmtKind,
     HirVariableDecl, NodeBuilder, NodeIdAllocator,
 };
+use axle_hir_core::ids::LocalId;
 use axle_hir_core::naming::async_throw_temp_name;
-use axle_hir_core::{AsyncFrameArrayDrop, AsyncFrameDrop, HirType, LocalId};
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::{AsyncFrameArrayDrop, AsyncFrameDrop};
 
 use axle_sema_facts::cfg::unwind;
 
@@ -435,10 +437,11 @@ mod tests {
         HirAssignExpr, HirAwait, HirCallExpr, HirCallTarget, HirFieldExpr, HirIfStmt, HirIndexExpr,
         HirLocal, HirThrowStmt, HirUnaryExpr,
     };
+    use axle_hir_core::ids::{FunctionId, HirNodeId, ParamId, TypeId};
     use axle_hir_core::naming::ASYNC_FRAME_PARAM_ID;
-    use axle_hir_core::{
-        AccessBytes, ArrayRelease, AsyncDropKind, FunctionId, HirNodeId, LocalRole, ParamId,
-        RefcountAtomicity, TypeId, UnaryOp,
+    use axle_hir_core::ops::UnaryOp;
+    use axle_hir_core::verdict::{
+        AccessBytes, ArrayRelease, AsyncDropKind, LocalRole, RefcountAtomicity,
     };
 
     use super::*;
@@ -525,7 +528,7 @@ mod tests {
         unwind::set_node_unwind_cleanups(
             &mut awaited,
             &[release_stmt(3, frame_ty)],
-            axle_hir_core::CleanupSetId::UNSHAREABLE,
+            axle_hir_core::ids::CleanupSetId::UNSHAREABLE,
         );
         HirBlock::new(
             vec![HirStmt::new(HirStmtKind::Expression(awaited), sp())],
@@ -582,7 +585,7 @@ mod tests {
         let mut read = frame_field_read(index, frame_ty);
         read.ty = HirType::Array {
             elem: Box::new(HirType::I64),
-            size: axle_hir_core::ArraySize::Dynamic,
+            size: axle_hir_core::ty::ArraySize::Dynamic,
         };
         read
     }
@@ -638,7 +641,7 @@ mod tests {
         let mut body = body_of(HirStmt::new(
             HirStmtKind::FreeArray {
                 ptr: read,
-                element_cleanup: axle_hir_core::ArrayElementCleanup::FreeString,
+                element_cleanup: axle_hir_core::verdict::ArrayElementCleanup::FreeString,
             },
             sp(),
         ));
@@ -652,7 +655,7 @@ mod tests {
                 field: WALKED_FIELD,
                 release: ArrayRelease::Walked {
                     array,
-                    element_cleanup: axle_hir_core::ArrayElementCleanup::FreeString,
+                    element_cleanup: axle_hir_core::verdict::ArrayElementCleanup::FreeString,
                 },
             }]
         );

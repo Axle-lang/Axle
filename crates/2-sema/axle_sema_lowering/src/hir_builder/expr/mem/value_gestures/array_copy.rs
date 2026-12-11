@@ -31,10 +31,14 @@ use axle_hir::{
     HirLValue, HirLocal, HirLoopMeta, HirNewArray, HirStmt, HirStmtKind, HirVariableDecl,
     HirWhileStmt,
 };
-use axle_hir_core::{
-    naming, AccessBytes, ArithFit, ArithOp, ArithOverflow, ArraySize, CmpOp, FunctionId,
-    HirAllocStrategy, HirLenSource, HirType, IndexSignedness, LocalId, OverflowSafety, ParamId,
-    PassId, Reason, ScalarSignedness, Stamped,
+use axle_hir_core::ids::{FunctionId, LocalId, ParamId};
+use axle_hir_core::naming;
+use axle_hir_core::ops::{ArithOp, CmpOp};
+use axle_hir_core::stamp::{PassId, Reason, Stamped};
+use axle_hir_core::ty::{ArraySize, HirType, ScalarSignedness};
+use axle_hir_core::verdict::{
+    AccessBytes, ArithFit, ArithOverflow, HirAllocStrategy, HirLenSource, IndexSignedness,
+    OverflowSafety,
 };
 
 use super::copy_source::CopySource;

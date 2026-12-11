@@ -68,10 +68,10 @@ mod tests {
 
     use axle_diagnostics::Span;
     use axle_hir::{HirArithBinary, HirBitBinary, HirCastExpr, HirExprKind, HirIndexExpr};
-    use axle_hir_core::{
-        ArithOp, ArraySize, BitOp, CastKind, HirLenSource, HirNodeId, HirType, LocalId, ParamId,
-        ScalarSignedness,
-    };
+    use axle_hir_core::ids::{HirNodeId, LocalId, ParamId};
+    use axle_hir_core::ops::{ArithOp, BitOp, CastKind};
+    use axle_hir_core::ty::{ArraySize, HirType, ScalarSignedness};
+    use axle_hir_core::verdict::HirLenSource;
 
     use super::*;
     use crate::hir_analyses::range::env::Env;

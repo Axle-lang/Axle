@@ -23,7 +23,7 @@
 use axle_ast::expression::UnaryOp as AstUnaryOp;
 use axle_ast::{Expression as AstExpression, ExpressionKind as AstExprKind};
 use axle_hir::HirExpr;
-use axle_hir_core::HirType;
+use axle_hir_core::ty::HirType;
 
 use super::unary;
 use crate::hir_builder::ctx::LowerCtx;

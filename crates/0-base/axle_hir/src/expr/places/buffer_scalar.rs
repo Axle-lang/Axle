@@ -7,7 +7,7 @@
 //! The shape is answered here; what holds the buffer is each proof's own
 //! question.
 
-use axle_hir_core::HirType;
+use axle_hir_core::ty::HirType;
 
 use crate::{HirExpr, HirExprKind, HirLValue};
 
@@ -68,7 +68,9 @@ impl HirLValue {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir_core::{AccessBytes, ArraySize, HirLenSource, HirNodeId, LocalId};
+    use axle_hir_core::ids::{HirNodeId, LocalId};
+    use axle_hir_core::ty::ArraySize;
+    use axle_hir_core::verdict::{AccessBytes, HirLenSource};
 
     use super::*;
     use crate::{HirArrayLen, HirIndexExpr};

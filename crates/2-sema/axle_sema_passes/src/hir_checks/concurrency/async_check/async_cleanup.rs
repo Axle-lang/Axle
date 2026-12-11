@@ -9,7 +9,7 @@
 
 use axle_diagnostics::Span;
 use axle_hir::{HirExpr, HirProgram, HirStmt, HirStmtKind};
-use axle_hir_core::TypeId;
+use axle_hir_core::ids::TypeId;
 
 use axle_sema_facts::call::suspending::{FrameReach, SuspendingFrames};
 

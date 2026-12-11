@@ -36,7 +36,7 @@ pub(super) mod sites;
 pub(super) mod store_sites;
 pub(super) mod table;
 
-use axle_hir_core::{FunctionId, HirNodeId, LocalId, TypeId};
+use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, TypeId};
 
 use axle_sema_ownership::decide::{Decision, ReleaseOwner};
 

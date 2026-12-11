@@ -61,7 +61,8 @@ use std::collections::{HashMap, HashSet};
 
 use axle_hir::visitor::HirVisit;
 use axle_hir::{HirBlock, HirExpr, HirExprKind};
-use axle_hir_core::{ArithOp, LocalId};
+use axle_hir_core::ids::LocalId;
+use axle_hir_core::ops::ArithOp;
 use axle_interval::{Interval, POS_INF};
 
 use axle_sema_facts::int::transfers;
@@ -87,7 +88,7 @@ use def_scan::DefScan;
 ///
 /// A type with no integer window is a value this pass has no business reasoning
 /// about; the floor alone is kept and the wrapping operators over it answer ⊤.
-fn nonneg_window(ty: &axle_hir_core::HirType) -> Interval {
+fn nonneg_window(ty: &axle_hir_core::ty::HirType) -> Interval {
     match int_type_range(ty) {
         Some(Interval::Range { hi, .. }) => Interval::range(0, hi),
         _ => Interval::range(0, POS_INF),
@@ -151,7 +152,7 @@ impl NonnegPremise {
     /// the program runs. An unbounded start leaves no margin to count steps in.
     fn step_cannot_wrap(
         self,
-        ty: &axle_hir_core::HirType,
+        ty: &axle_hir_core::ty::HirType,
         step: i128,
         start_ceiling: Option<i128>,
     ) -> bool {
@@ -383,9 +384,10 @@ mod tests {
         HirArithBinary, HirAssignExpr, HirCompoundExpr, HirIncDecExpr, HirLValue, HirStmt,
         HirStmtKind, HirVariableDecl,
     };
-    use axle_hir_core::{
-        BitOp, CompoundOp, HirLenSource, HirNodeId, HirType, IncDecOp, ParamId, ScalarSignedness,
-    };
+    use axle_hir_core::ids::{HirNodeId, ParamId};
+    use axle_hir_core::ops::{BitOp, CompoundOp, IncDecOp};
+    use axle_hir_core::ty::{HirType, ScalarSignedness};
+    use axle_hir_core::verdict::HirLenSource;
 
     use super::*;
 
@@ -716,7 +718,8 @@ mod tests {
     #[test]
     fn test_nonneg_locals_excludes_a_local_demoted_in_the_block_tail() {
         use axle_hir::{HirAssignExpr, HirBlock, HirStmt, HirStmtKind, HirVariableDecl};
-        use axle_hir_core::{HirNodeId, HirType};
+        use axle_hir_core::ids::HirNodeId;
+        use axle_hir_core::ty::HirType;
 
         let decl = HirStmt::new(
             HirStmtKind::VariableDecl(HirVariableDecl {
@@ -751,7 +754,7 @@ mod tests {
     #[test]
     fn test_nonneg_locals_admits_a_local_that_needs_a_second_round() {
         use axle_hir::{HirBlock, HirStmt, HirStmtKind, HirVariableDecl};
-        use axle_hir_core::HirType;
+        use axle_hir_core::ty::HirType;
         let decl = |id: u32, init: HirExpr| {
             HirStmt::new(
                 HirStmtKind::VariableDecl(HirVariableDecl {

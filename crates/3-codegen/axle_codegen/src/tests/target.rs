@@ -9,7 +9,8 @@ use super::*;
 #[test]
 fn with_target_sets_llvm_triple_on_emitted_ir() {
     use axle_hir::{HirBlock, HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt, HirStmtKind};
-    use axle_hir_core::{HirNodeId, HirType};
+    use axle_hir_core::ids::HirNodeId;
+    use axle_hir_core::ty::HirType;
 
     let sp = Span::dummy();
     let main = HirFunction {
@@ -66,7 +67,8 @@ fn with_target_sets_llvm_triple_on_emitted_ir() {
 #[test]
 fn with_target_sets_matching_data_layout_not_the_host_one() {
     use axle_hir::{HirBlock, HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt, HirStmtKind};
-    use axle_hir_core::{HirNodeId, HirType};
+    use axle_hir_core::ids::HirNodeId;
+    use axle_hir_core::ty::HirType;
 
     let sp = Span::dummy();
     let main = HirFunction {

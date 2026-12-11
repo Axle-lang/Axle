@@ -5,7 +5,8 @@ use std::collections::{HashMap, HashSet};
 
 use axle_hir::visitor::HirVisit;
 use axle_hir::{HirFunction, HirProgram};
-use axle_hir_core::{FunctionId, TerminationInfo, TypeId};
+use axle_hir_core::ids::{FunctionId, TypeId};
+use axle_hir_core::verdict::TerminationInfo;
 
 use axle_sema_facts::call::resolve::CtorIndex;
 use axle_sema_facts::call::trait_rows::TraitRows;

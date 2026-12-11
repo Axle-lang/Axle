@@ -5,7 +5,9 @@
 //! they carry live in [`super::payloads`]. Entry: a lowering or a drop pass
 //! builds a variant. Exit: every reader matches it without a wildcard.
 
-use axle_hir_core::{ArrayElementCleanup, FunctionId, HirType, LocalId, TypeId};
+use axle_hir_core::ids::{FunctionId, LocalId, TypeId};
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::ArrayElementCleanup;
 
 use super::{
     HirArrayCopyStmt, HirArrayFillStmt, HirArrayMoveStmt, HirBlock, HirDoWhileStmt, HirForLoopStmt,

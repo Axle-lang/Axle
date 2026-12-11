@@ -6,7 +6,7 @@
 
 use axle_common::abi::symbol;
 use axle_common::IntBits;
-use axle_hir_core::{AsyncDropKind, SpawnRuntime};
+use axle_hir_core::verdict::{AsyncDropKind, SpawnRuntime};
 
 use axle_codegen_llvm_kernel::ir::{Int, Pointer};
 

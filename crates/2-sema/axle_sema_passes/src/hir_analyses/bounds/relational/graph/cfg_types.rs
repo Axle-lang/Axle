@@ -6,7 +6,7 @@
 //! into the solver's transfer function — with no walk logic of its own.
 
 use axle_common::IntKind;
-use axle_hir_core::HirNodeId;
+use axle_hir_core::ids::HirNodeId;
 
 use axle_sema_kernel::relational::{Clamp, DiffKey, MaxBound};
 
@@ -56,7 +56,7 @@ pub(crate) struct PendingCall {
     /// The call expression's HIR id.
     pub(crate) hir_node: HirNodeId,
     /// The resolved callee.
-    pub(crate) callee: axle_hir_core::FunctionId,
+    pub(crate) callee: axle_hir_core::ids::FunctionId,
     /// Per argument position, its [`ArgKeys`].
     pub(crate) args: Vec<ArgKeys>,
     /// Per field index of the **receiver**, the caller-local keys naming that
@@ -93,7 +93,7 @@ pub(crate) struct CallSiteRec {
     /// See [`PendingCall`] — its `hir_node`.
     pub(crate) hir_node: HirNodeId,
     /// See [`PendingCall`] — its `callee`.
-    pub(crate) callee: axle_hir_core::FunctionId,
+    pub(crate) callee: axle_hir_core::ids::FunctionId,
     /// See [`PendingCall`] — its `args`.
     pub(crate) args: Vec<ArgKeys>,
     /// See [`PendingCall`] — its `recv_fields`.

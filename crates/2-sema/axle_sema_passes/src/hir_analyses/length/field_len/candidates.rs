@@ -20,7 +20,9 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_hir::{HirField, HirProgram, HirTypeDef};
-use axle_hir_core::{ClassOrigin, TypeId, Visibility};
+use axle_hir_core::ids::TypeId;
+use axle_hir_core::naming::Visibility;
+use axle_hir_core::verdict::ClassOrigin;
 
 use super::scan::Count;
 use super::FieldKey;

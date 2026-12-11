@@ -145,7 +145,7 @@ and narrows each inert argument's own range: its `CallSiteFacts::arg_ranges` ent
 `Proven` → `ProvenButInert`. Codegen's `announce_arg_range`
 (`crates/3-codegen/axle_codegen_lowering/src/expr/args.rs`) announces only `Proven`.
 
-The inert state is a variant of `axle_hir_core::ProvenRange`, not a second table filtering the first.
+The inert state is a variant of `axle_hir_core::verdict::ProvenRange`, not a second table filtering the first.
 A reader holding the node then tells "nothing was proved" from "proved and deliberately not
 announced", and the verdict keeps one representation, positional on the call, with no
 `HirNodeId` key to collide.

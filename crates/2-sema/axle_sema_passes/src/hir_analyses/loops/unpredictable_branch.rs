@@ -26,7 +26,7 @@ use axle_hir::{
     walk_hir_lambda, walk_hir_stmt, HirIfStmt, HirLambda, HirProgram, HirStmt, HirStmtKind,
     HirVisit,
 };
-use axle_hir_core::HirNodeId;
+use axle_hir_core::ids::HirNodeId;
 
 /// Stamp every user function and lambda body of `program`.
 pub(crate) fn run(program: &mut HirProgram) {
@@ -78,7 +78,10 @@ mod tests {
         HirAssignExpr, HirBlock, HirCmpBinary, HirDoWhileStmt, HirExpr, HirExprKind, HirForOfStmt,
         HirForPattern, HirFunction, HirIndexExpr, HirLValue, HirWhileStmt,
     };
-    use axle_hir_core::{BranchPredictability, CmpOp, HirType, LocalId};
+    use axle_hir_core::ids::LocalId;
+    use axle_hir_core::ops::CmpOp;
+    use axle_hir_core::ty::HirType;
+    use axle_hir_core::verdict::BranchPredictability;
 
     use super::*;
 

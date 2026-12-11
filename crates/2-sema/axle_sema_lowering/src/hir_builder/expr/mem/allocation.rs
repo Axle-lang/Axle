@@ -18,7 +18,9 @@ use axle_ast::Expression as AstExpression;
 use axle_common::DataInit;
 use axle_diagnostics::Span;
 use axle_hir::{HirAllocation, HirArenaAllocation, HirExpr, HirExprKind};
-use axle_hir_core::{ArenaId, ArraySize, HirAllocStrategy, HirType, TypeId};
+use axle_hir_core::ids::{ArenaId, TypeId};
+use axle_hir_core::ty::{ArraySize, HirType};
+use axle_hir_core::verdict::HirAllocStrategy;
 
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;

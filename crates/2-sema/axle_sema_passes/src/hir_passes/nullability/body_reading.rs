@@ -14,7 +14,7 @@ use axle_hir::{
     CaptureMode, CaptureSource, ExprWrite, HirBlock, HirCallTarget, HirExpr, HirExprKind,
     HirLValue, HirStmt, HirStmtKind,
 };
-use axle_hir_core::{FunctionId, LocalId, ParamId};
+use axle_hir_core::ids::{FunctionId, LocalId, ParamId};
 
 use axle_sema_kernel::dataflow::conjunctive::Requirements;
 

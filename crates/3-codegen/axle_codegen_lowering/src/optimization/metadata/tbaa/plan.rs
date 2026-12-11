@@ -3,7 +3,8 @@
 //! [`FieldTbaaPlan`] whose offsets are the ones the field GEPs use.
 
 use axle_hir::HirTypeDef;
-use axle_hir_core::{AliasClass, TypeId};
+use axle_hir_core::ids::TypeId;
+use axle_hir_core::ty::AliasClass;
 
 use axle_codegen_llvm_kernel::types::StructRepr;
 

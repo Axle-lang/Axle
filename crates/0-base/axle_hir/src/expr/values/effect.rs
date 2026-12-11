@@ -37,7 +37,7 @@ pub enum NodeEffect<'a> {
     /// registration, a peek at the task table. Either another task runs or
     /// runtime code touches shared task state, so the region does not hold
     /// still across it; whether the frame is given up is
-    /// [`SuspensionKind`](axle_hir_core::SuspensionKind)'s narrower question.
+    /// [`SuspensionKind`](axle_hir_core::verdict::SuspensionKind)'s narrower question.
     TaskRuntime,
     /// Reads memory through an index or a pointer: the store that changes it
     /// names no binding.

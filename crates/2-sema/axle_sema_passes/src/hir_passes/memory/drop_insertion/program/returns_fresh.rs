@@ -39,7 +39,8 @@ use std::collections::{HashMap, HashSet};
 
 use axle_hir::query::BindingWrites;
 use axle_hir::{visitor, HirExpr, HirFunction, HirProgram};
-use axle_hir_core::{ArraySize, HirType, LocalId};
+use axle_hir_core::ids::LocalId;
+use axle_hir_core::ty::{ArraySize, HirType};
 
 use axle_sema_facts::ownership::index_only::IndexOnlyLocals;
 use axle_sema_facts::ownership::retention::OwnershipFacts;
@@ -331,10 +332,9 @@ mod tests {
         HirAllocation, HirAssignExpr, HirBlock, HirCallTarget, HirExpr, HirExprKind, HirLValue,
         HirLocal, HirMatch, HirMatchArm, HirPattern, HirStmt, HirStmtKind, HirVariableDecl,
     };
-    use axle_hir_core::{
-        AccessBytes, FunctionId, HirFunctionKind, HirNodeId, LocalId, ParamId, PassId, Reason,
-        Stamped, TypeId,
-    };
+    use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, ParamId, TypeId};
+    use axle_hir_core::stamp::{PassId, Reason, Stamped};
+    use axle_hir_core::verdict::{AccessBytes, HirFunctionKind};
 
     use super::*;
 

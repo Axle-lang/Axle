@@ -6,7 +6,7 @@
 //! carries the other's bulk.
 
 use axle_common::limits;
-use axle_hir_core::TypeId;
+use axle_hir_core::ids::TypeId;
 
 use axle_hir_core::ty::hierarchy::{walk_chain, Chain};
 

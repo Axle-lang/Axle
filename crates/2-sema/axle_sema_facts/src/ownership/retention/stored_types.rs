@@ -6,7 +6,8 @@
 //! with. Exit: one verdict per question, each leaning the way its doc states
 //! when the table does not reach the id.
 
-use axle_hir_core::{HirType, TypeId};
+use axle_hir_core::ids::TypeId;
+use axle_hir_core::ty::HirType;
 
 use super::OwnershipFacts;
 use crate::ownership::param::keep::{Keep, StoredTypes};

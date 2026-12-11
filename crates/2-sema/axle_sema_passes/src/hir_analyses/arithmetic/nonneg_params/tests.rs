@@ -7,7 +7,9 @@ use axle_hir::{
     HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirParameter,
     HirProgram, HirStmt, HirStmtKind,
 };
-use axle_hir_core::{ArithOp, FunctionId, HirNodeId, HirType, ParamId};
+use axle_hir_core::ids::{FunctionId, HirNodeId, ParamId};
+use axle_hir_core::ops::ArithOp;
+use axle_hir_core::ty::HirType;
 use axle_interval::Interval;
 
 use super::plan::SeedingPlan;

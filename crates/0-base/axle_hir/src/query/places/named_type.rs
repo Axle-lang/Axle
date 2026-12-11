@@ -8,7 +8,7 @@
 //! Entry: any expression. Exit: the declared type's id, or `None` for every form
 //! that names no user type (a builtin or lambda call, a literal, an operator).
 
-use axle_hir_core::TypeId;
+use axle_hir_core::ids::TypeId;
 
 use crate::{HirCallTarget, HirExpr, HirExprKind};
 
@@ -43,7 +43,8 @@ impl HirExpr {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir_core::{HirNodeId, HirType};
+    use axle_hir_core::ids::HirNodeId;
+    use axle_hir_core::ty::HirType;
 
     use super::*;
     use crate::{CallEffect, HirCallExpr, HirStructInit, HirTypeCheck};

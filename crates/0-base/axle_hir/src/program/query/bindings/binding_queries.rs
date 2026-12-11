@@ -10,7 +10,10 @@
 use axle_common::abi::fn_name;
 use axle_common::OwnershipKind;
 use axle_diagnostics::Span;
-use axle_hir_core::{naming, HirType, LocalId, ParamAbiAttrs, ParamId, TypeId};
+use axle_hir_core::ids::{LocalId, ParamId, TypeId};
+use axle_hir_core::naming;
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::ParamAbiAttrs;
 
 use crate::program::{HirLocal, HirParameter};
 

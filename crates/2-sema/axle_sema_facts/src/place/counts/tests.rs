@@ -7,7 +7,8 @@ use axle_hir::{
     HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirLValue, HirLocal, HirStmt, HirStmtKind,
     HirWhileStmt,
 };
-use axle_hir_core::{HirNodeId, HirType, LocalId};
+use axle_hir_core::ids::{HirNodeId, LocalId};
+use axle_hir_core::ty::HirType;
 
 use super::{BufferCount, BufferCounts};
 use crate::test_support::analyze_code;

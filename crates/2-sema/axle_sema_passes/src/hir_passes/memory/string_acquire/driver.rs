@@ -4,7 +4,7 @@
 use axle_common::abi::fn_name;
 use axle_hir::visitor::HirVisitMut;
 use axle_hir::HirProgram;
-use axle_hir_core::builtins;
+use axle_hir_core::tables::builtins;
 
 use axle_sema_facts::ownership::retention::OwnershipFacts;
 use axle_sema_facts::ownership::strings::OwnedStringProducers;

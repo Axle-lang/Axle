@@ -4,7 +4,7 @@
 
 use axle_common::DataInit;
 use axle_hir::{HirExpr, HirExprKind, HirRangeBinary, HirStmt, HirStmtKind, RootBinding};
-use axle_hir_core::LocalId;
+use axle_hir_core::ids::LocalId;
 
 use crate::hir_analyses::alloc_routing::array_repeat_freed_when_uninit;
 

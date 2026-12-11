@@ -70,7 +70,8 @@ use std::collections::{HashMap, HashSet};
 
 use axle_hir::visitor::HirVisit;
 use axle_hir::{HirBlock, HirCallTarget, HirExpr, HirExprKind, HirSuperCall};
-use axle_hir_core::{HirType, KeptAt};
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::KeptAt;
 
 use self::walk::ParamCaptureWalk;
 
@@ -402,9 +403,10 @@ mod tests {
         HirAssignExpr, HirCallExpr, HirCallTarget, HirFieldExpr, HirIndexExpr, HirLValue, HirStmt,
         HirStmtKind, HirSuperCall,
     };
-    use axle_hir_core::{
-        AccessBytes, CastKind, FunctionId, HirNodeId, HirType, LocalId, ParamId, TypeId,
-    };
+    use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, ParamId, TypeId};
+    use axle_hir_core::ops::CastKind;
+    use axle_hir_core::ty::HirType;
+    use axle_hir_core::verdict::AccessBytes;
 
     use super::*;
 
@@ -739,7 +741,7 @@ mod tests {
     fn test_captured_params_launch_argument_is_captured_under_a_read_through_policy() {
         let launch = ex(HirExprKind::Spawn(axle_hir::HirSpawn::launch(
             Box::new(call_with(vec![param(0)])),
-            axle_hir_core::SpawnRuntime::OsThread,
+            axle_hir_core::verdict::SpawnRuntime::OsThread,
         )));
         let body = HirBlock::new(vec![expr_stmt(launch)], sp());
         let cap = captured_params_with(&body, None, &|_| true);

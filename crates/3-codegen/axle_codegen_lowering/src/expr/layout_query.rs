@@ -16,7 +16,7 @@
 
 use axle_common::IntBits;
 use axle_hir::HirLayoutQuery;
-use axle_hir_core::HirType;
+use axle_hir_core::ty::HirType;
 
 use axle_codegen_llvm_kernel::ir::Value;
 use axle_codegen_llvm_kernel::widths::SignFill;

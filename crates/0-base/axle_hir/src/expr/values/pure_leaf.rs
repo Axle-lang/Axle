@@ -4,7 +4,7 @@
 //! Split from [`crate::expr::predicates`] because the question here is *which leaf is
 //! this*, not *what shape does the tree have*.
 
-use axle_hir_core::{LocalId, ParamId};
+use axle_hir_core::ids::{LocalId, ParamId};
 
 use crate::expr::{HirExpr, HirExprKind};
 

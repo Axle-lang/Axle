@@ -4,7 +4,7 @@
 //! Both ride on the launch node, so a reader is an exhaustive `match`.
 
 use crate::naming;
-use crate::AsyncDropKind;
+use crate::verdict::AsyncDropKind;
 
 /// Which runtime a launch reaches. Total, so a codegen reader is an
 /// exhaustive `match` and a third runtime breaks compilation until it is

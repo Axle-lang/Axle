@@ -23,7 +23,8 @@
 //! `new` hoisted out of it would run on a path that must not run it.
 
 use axle_hir::{HirExpr, HirExprKind, HirLValue, HirStmt};
-use axle_hir_core::{naming, HirType};
+use axle_hir_core::naming;
+use axle_hir_core::ty::HirType;
 
 use axle_sema_facts::place::addr_taken::AddressTaken;
 

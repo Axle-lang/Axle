@@ -11,9 +11,11 @@ use axle_common::limits::{
 use axle_common::VectorizeHint;
 use axle_diagnostics::Span;
 use axle_hir::{HirExprKind, HirIndexExpr, HirRangeBinary, HirStmt, HirStmtKind};
-use axle_hir_core::{
-    AccessBytes, BoundsCheckPolicy, HirLenSource, HirNodeId, HirType, IndexSignedness,
-    RangeSignedness, Stamped,
+use axle_hir_core::ids::HirNodeId;
+use axle_hir_core::stamp::Stamped;
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::{
+    AccessBytes, BoundsCheckPolicy, HirLenSource, IndexSignedness, RangeSignedness,
 };
 
 use super::*;
@@ -77,7 +79,7 @@ fn large_random_access_body() -> HirBlock {
 /// A call to a non-vector target.
 fn a_call() -> HirExpr {
     use axle_hir::{CallEffect, HirCallExpr, HirCallTarget};
-    use axle_hir_core::FunctionId;
+    use axle_hir_core::ids::FunctionId;
     expr(HirExprKind::Call(HirCallExpr {
         target: HirCallTarget::Function(FunctionId::new(0)),
         args: Vec::new(),
@@ -115,7 +117,7 @@ fn body_with_inner_while(trip_count: HirTripCount) -> HirBlock {
 /// The body `auto_vectorize` emits for its main loop: one vector store.
 fn vector_main_body() -> HirBlock {
     use axle_hir::{CallEffect, HirCallExpr, HirCallTarget};
-    use axle_hir_core::{VectorElem, VectorOp, VectorShape};
+    use axle_hir_core::vector::{VectorElem, VectorOp, VectorShape};
     let store = expr(HirExprKind::Call(HirCallExpr {
         target: HirCallTarget::VectorBuiltin {
             shape: VectorShape::new(VectorElem::F32, 4),

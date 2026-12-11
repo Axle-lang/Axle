@@ -1,7 +1,8 @@
 //! Facts governing how memory is reclaimed: the refcount discipline and the
 //! release path a shared block takes.
 
-use axle_hir_core::{RefcountAtomicity, TypeId};
+use axle_hir_core::ids::TypeId;
+use axle_hir_core::verdict::RefcountAtomicity;
 
 use crate::ProgramCodegen;
 

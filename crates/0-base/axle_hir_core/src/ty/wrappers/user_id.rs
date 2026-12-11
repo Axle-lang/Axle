@@ -5,8 +5,8 @@
 //! value behind it. Every match is exhaustive, so a new `HirType` variant has
 //! to be placed in each.
 
+use crate::ids::TypeId;
 use crate::ty::HirType;
-use crate::TypeId;
 
 impl HirType {
     /// The user type under the ownership, nullable and arena wrappers: a class,

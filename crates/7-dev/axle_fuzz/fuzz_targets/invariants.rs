@@ -22,7 +22,7 @@
 
 use std::collections::HashSet;
 
-use axle_hir_core::HirType;
+use axle_hir_core::ty::HirType;
 use axle_hir::{HirExpr, HirProgram, HirVisit};
 
 /// Walk the whole program and panic on the first violated invariant.

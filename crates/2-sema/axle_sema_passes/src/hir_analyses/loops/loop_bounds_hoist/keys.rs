@@ -18,7 +18,10 @@ use std::collections::HashSet;
 use std::rc::Rc;
 
 use axle_hir::{HirExpr, HirExprKind};
-use axle_hir_core::{CastKind, FieldSlot, HirType, LocalId, ParamId};
+use axle_hir_core::ids::{LocalId, ParamId};
+use axle_hir_core::ops::CastKind;
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::FieldSlot;
 
 use super::writes::Mutated;
 use crate::hir_analyses::nonneg_facts::literal_proves_nonneg;
@@ -167,7 +170,8 @@ pub(super) fn declared_in_body(key: &ArrayKey, declared: &HashSet<LocalId>) -> b
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::HirCastExpr;
-    use axle_hir_core::{ArraySize, HirNodeId, TypeId};
+    use axle_hir_core::ids::{HirNodeId, TypeId};
+    use axle_hir_core::ty::ArraySize;
 
     use super::*;
     use crate::hir_analyses::loop_bounds_hoist::writes::ClassFamilies;

@@ -8,9 +8,11 @@
 
 use axle_common::OwnershipKind;
 use axle_diagnostics::{SourceId, SourceSpan, Span};
-use axle_hir_core::{
-    BodyKeep, CallerElements, ContainerMove, HirType, LaunchJoins, LocalId, LocalRole,
-    ParamAbiAttrs, ParamId, ParamPassing, ParamRcConvention, PointerNullability, SlotClass,
+use axle_hir_core::ids::{LocalId, ParamId};
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::{
+    BodyKeep, CallerElements, ContainerMove, LaunchJoins, LocalRole, ParamAbiAttrs, ParamPassing,
+    ParamRcConvention, PointerNullability, SlotClass,
 };
 
 /// One parameter of a function — resolved name, type, ownership, id.

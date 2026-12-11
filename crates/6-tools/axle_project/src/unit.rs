@@ -158,13 +158,13 @@ fn walk(
 /// the metadata sema needs to namespace and mangle it.
 pub struct CrateUnit {
     /// Topological crate id (dependencies carry smaller ids).
-    pub id: axle_hir_core::CrateId,
+    pub id: axle_hir_core::ids::CrateId,
     /// Package name — the stable identity for symbol mangling.
     pub name: String,
     /// Whether the crate builds to a binary or a library.
     pub kind: CrateKind,
     /// `(alias, target)` for each direct dependency.
-    pub deps: Vec<(String, axle_hir_core::CrateId)>,
+    pub deps: Vec<(String, axle_hir_core::ids::CrateId)>,
     /// The crate's files, dependency-first.
     pub files: Vec<UnitFile>,
     /// Native libraries this crate links.

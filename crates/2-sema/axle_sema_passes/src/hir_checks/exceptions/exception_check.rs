@@ -39,7 +39,10 @@ use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
     HirCallTarget, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind, HirTypeDef, TypeIndices,
 };
-use axle_hir_core::{naming, FunctionId, HirType, SpawnRuntime, TypeId};
+use axle_hir_core::ids::{FunctionId, TypeId};
+use axle_hir_core::naming;
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::SpawnRuntime;
 
 mod throwable_operands;
 
@@ -375,7 +378,7 @@ mod tests {
     use std::collections::HashSet;
 
     use axle_hir::query::exception_coverage::ThrownChain;
-    use axle_hir_core::TypeId;
+    use axle_hir_core::ids::TypeId;
 
     use crate::error::ErrorCode;
     use crate::tests::analyze_code_recovering;

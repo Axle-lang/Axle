@@ -7,7 +7,8 @@
 
 use axle_diagnostics::Span;
 use axle_hir::{HirFunction, HirProgram, HirTypeDef};
-use axle_hir_core::{HirFunctionKind, KeptAt, ParamId, Retention, TypeId};
+use axle_hir_core::ids::{ParamId, TypeId};
+use axle_hir_core::verdict::{HirFunctionKind, KeptAt, Retention};
 
 #[path = "../build_modules/constructor_retention.rs"]
 mod constructor_retention;

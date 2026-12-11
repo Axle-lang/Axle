@@ -36,7 +36,7 @@ use axle_hir::visitor::{walk_hir_expr, walk_hir_expr_mut, HirVisit, HirVisitMut}
 use axle_hir::{
     HirCallTarget, HirExpr, HirExprKind, HirFunction, HirProgram, HirStmtKind, NodeIdAllocator,
 };
-use axle_hir_core::{FunctionId, MethodId, TypeId};
+use axle_hir_core::ids::{FunctionId, MethodId, TypeId};
 
 use axle_sema_kernel::dataflow::iterate_to_fixpoint;
 
@@ -368,10 +368,10 @@ mod tests {
     use axle_common::OwnershipKind;
     use axle_diagnostics::Span;
     use axle_hir::{HirArithBinary, HirBlock, HirCallExpr, HirParameter, HirSpawn, HirStmt};
-    use axle_hir_core::{
-        ArithOp, FunctionId, HirFunctionKind, HirNodeId, HirType, ParamId, ScalarSignedness,
-        SelfAbiKind,
-    };
+    use axle_hir_core::ids::{FunctionId, HirNodeId, ParamId};
+    use axle_hir_core::ops::ArithOp;
+    use axle_hir_core::ty::{HirType, ScalarSignedness};
+    use axle_hir_core::verdict::{HirFunctionKind, SelfAbiKind};
 
     use super::*;
 

@@ -25,7 +25,7 @@ pub const EPRINTF_LU: &str = "axle_eprintf_lu";
 pub const EPRINTF_F: &str = "axle_eprintf_f";
 
 // `__`-prefixed dispatch ids for the `BuiltinId` table
-// (`axle_hir_core::builtins::BUILTINS`). A bare-prelude entry reaches its
+// (`axle_hir_core::tables::builtins::BUILTINS`). A bare-prelude entry reaches its
 // dispatch directly by its stripped name (`println`, `eprintln`, …) — the
 // `__` prefix only keeps the *raw* spelling reserved to internal callers
 // (`id_for("__println")`), never a spelling a user program can type.

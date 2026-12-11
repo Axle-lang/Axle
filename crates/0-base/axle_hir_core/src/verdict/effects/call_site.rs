@@ -6,7 +6,7 @@
 
 use std::num::NonZeroU32;
 
-use crate::HirLenSource;
+use crate::verdict::HirLenSource;
 
 /// Whether sema proved this call is the syntactic tail of its function.
 ///

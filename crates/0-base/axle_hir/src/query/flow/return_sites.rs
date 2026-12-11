@@ -42,7 +42,7 @@
 //! consumer joins over the list, so an extra node can only widen the answer,
 //! while a missing one narrows it to a claim the function does not honour.
 
-use axle_hir_core::HirNodeId;
+use axle_hir_core::ids::HirNodeId;
 
 use crate::program::HirFunction;
 use crate::stmt::HirStmtKind;
@@ -155,7 +155,8 @@ impl<Visit: FnMut(&HirExpr)> HirVisit for ReturnValues<Visit> {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir_core::{HirAllocStrategy, HirType};
+    use axle_hir_core::ty::HirType;
+    use axle_hir_core::verdict::HirAllocStrategy;
 
     use super::*;
     use crate::{HirBlock, HirExprKind, HirIfStmt};
@@ -187,7 +188,7 @@ mod tests {
     fn scalar_buffer() -> HirType {
         HirType::Array {
             elem: Box::new(HirType::I8),
-            size: axle_hir_core::ArraySize::Dynamic,
+            size: axle_hir_core::ty::ArraySize::Dynamic,
         }
     }
 
@@ -271,7 +272,7 @@ mod tests {
     /// field of an operand.
     #[test]
     fn test_returns_only_new_scalar_buffers_a_returned_local_does_not_qualify() {
-        let named = expr(3, HirExprKind::Local(axle_hir_core::LocalId::new(0)));
+        let named = expr(3, HirExprKind::Local(axle_hir_core::ids::LocalId::new(0)));
         assert!(!buffer_func(vec![ret(named)], None).returns_only_new_scalar_buffers());
     }
 
@@ -279,7 +280,7 @@ mod tests {
     /// when the other path is an allocation.
     #[test]
     fn test_returns_only_new_scalar_buffers_one_aliasing_path_does_not_qualify() {
-        let aliasing = expr(4, HirExprKind::Param(axle_hir_core::ParamId::new(0)));
+        let aliasing = expr(4, HirExprKind::Param(axle_hir_core::ids::ParamId::new(0)));
         let f = buffer_func(vec![ret(array_literal(1))], Some(aliasing));
         assert!(!f.returns_only_new_scalar_buffers());
     }
@@ -289,7 +290,7 @@ mod tests {
     fn test_returns_only_new_scalar_buffers_a_buffer_of_strings_does_not_qualify() {
         let strings = HirType::Array {
             elem: Box::new(HirType::String),
-            size: axle_hir_core::ArraySize::Dynamic,
+            size: axle_hir_core::ty::ArraySize::Dynamic,
         };
         let f = HirFunction {
             return_type: strings,

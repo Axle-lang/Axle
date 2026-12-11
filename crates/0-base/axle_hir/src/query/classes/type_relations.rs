@@ -5,7 +5,9 @@
 //! on it; each answers from stamped variants and rows, never from a name.
 
 use axle_common::limits::MAX_INHERITANCE_DEPTH;
-use axle_hir_core::{naming, FunctionId, HirType, TypeId};
+use axle_hir_core::ids::{FunctionId, TypeId};
+use axle_hir_core::naming;
+use axle_hir_core::ty::HirType;
 
 use crate::{HirFunction, HirProgram, HirTraitMethod, HirTypeDef};
 

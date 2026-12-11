@@ -11,7 +11,8 @@
 //!   [`super::emit_state`].
 
 use axle_hir::{HirProgram, TypeIndices};
-use axle_hir_core::{FunctionId, RefcountAtomicity, TypeId};
+use axle_hir_core::ids::{FunctionId, TypeId};
+use axle_hir_core::verdict::RefcountAtomicity;
 use axle_hir_exports::StdlibMetadata;
 
 use axle_codegen_llvm_kernel::ir::{Context, Value};

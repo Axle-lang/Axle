@@ -6,7 +6,7 @@
 //! the granularity we dispatch.
 
 use axle_hir::HirExpr;
-use axle_hir_core::VectorShape;
+use axle_hir_core::vector::VectorShape;
 
 use axle_codegen_llvm_kernel::compare::IntCmp;
 use axle_codegen_llvm_kernel::downcast;
@@ -93,7 +93,7 @@ pub(super) fn lower_shuffle<'ctx, 'hir>(
 }
 
 /// `a.shuffle(b, indices)` / `a.shuffle(indices)` into another lane count —
-/// [`axle_hir_core::VectorOp::Permute`]. Args `[a, mask]` or `[a, b, mask]`; the
+/// [`axle_hir_core::vector::VectorOp::Permute`]. Args `[a, mask]` or `[a, b, mask]`; the
 /// mask is the constant `<lanes x i32>` sema built from the indices, and its
 /// length is the result's lane count.
 ///
@@ -135,7 +135,9 @@ mod tests {
         HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirParameter,
         HirProgram, HirStmt, HirStmtKind,
     };
-    use axle_hir_core::{HirNodeId, HirType, ParamId, VectorElem, VectorOp, VectorShape};
+    use axle_hir_core::ids::{HirNodeId, ParamId};
+    use axle_hir_core::ty::HirType;
+    use axle_hir_core::vector::{VectorElem, VectorOp, VectorShape};
 
     use axle_codegen_llvm_kernel::ir::Context;
 

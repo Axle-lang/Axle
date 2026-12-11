@@ -2,9 +2,10 @@
 //!
 //! Each carries the handover and release facts sema stamps for the task thunk.
 
-use axle_hir_core::{
-    AsyncDropKind, FunctionId, HandedRelease, HirType, LocalId, SlotOwnership, SpawnResult,
-    SpawnRuntime, TypeId,
+use axle_hir_core::ids::{FunctionId, LocalId, TypeId};
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::{
+    AsyncDropKind, HandedRelease, SlotOwnership, SpawnResult, SpawnRuntime,
 };
 
 use crate::expr::{HirExpr, HirExprKind, UnwindEdge};

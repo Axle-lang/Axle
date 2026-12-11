@@ -7,7 +7,8 @@
 
 use axle_common::VectorizeHint;
 use axle_hir::{HirDoWhileStmt, HirForLoopStmt, HirForOfStmt, HirWhileStmt};
-use axle_hir_core::{HirType, LoopUnrollDirective};
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::LoopUnrollDirective;
 
 use super::builder::HirLoopBuilder;
 use super::emit::IterationScope;

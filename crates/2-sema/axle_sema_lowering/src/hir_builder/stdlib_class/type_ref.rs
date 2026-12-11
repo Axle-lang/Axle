@@ -4,7 +4,8 @@
 //! synthesis pipeline.
 
 use axle_ast::Span;
-use axle_hir_core::{ArenaId, ArraySize, FnAbi, HirType, TupleShape};
+use axle_hir_core::ids::ArenaId;
+use axle_hir_core::ty::{ArraySize, FnAbi, HirType, TupleShape};
 use axle_hir_exports::HirTypeRef;
 
 use super::{synthesize, synthesize_trait, synthesize_value_type, LowerCtx};
@@ -73,7 +74,7 @@ pub(super) fn lower_type_ref(ctx: &mut LowerCtx, r: &HirTypeRef, span: Span) -> 
             return_type,
             is_async,
             is_variadic,
-        } => HirType::Function(axle_hir_core::FunctionSig {
+        } => HirType::Function(axle_hir_core::ty::FunctionSig {
             params: params
                 .iter()
                 .map(|p| lower_type_ref(ctx, p, span))
@@ -198,7 +199,7 @@ pub(super) fn stdlib_visibility_to_ast(
 
 #[cfg(test)]
 mod tests {
-    use axle_hir_core::ArraySize;
+    use axle_hir_core::ty::ArraySize;
 
     use super::*;
     use crate::error::ErrorCode;
@@ -476,7 +477,7 @@ mod tests {
 
     #[test]
     fn test_stdlib_visibility_to_ast_maps_all_three_variants() {
-        use axle_hir_core::Visibility as SV;
+        use axle_hir_core::naming::Visibility as SV;
         assert_eq!(
             stdlib_visibility_to_ast(SV::Public),
             axle_ast::Visibility::Public

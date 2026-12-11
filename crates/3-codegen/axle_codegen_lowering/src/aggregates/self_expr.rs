@@ -1,6 +1,6 @@
 //! `self` lowering — read the implicit receiver param.
 
-use axle_hir_core::ParamId;
+use axle_hir_core::ids::ParamId;
 
 use axle_codegen_llvm_kernel::ir::Value;
 

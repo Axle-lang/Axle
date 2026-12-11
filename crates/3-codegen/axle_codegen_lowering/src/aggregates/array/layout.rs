@@ -9,7 +9,7 @@
 //! [`ProvenAlignment`] the element is entitled to claim.
 
 use axle_common::limits::{ALLOCATION_ALIGN, UNNAMED_ELEMENT_ALIGN};
-use axle_hir_core::HirType;
+use axle_hir_core::ty::HirType;
 
 use axle_codegen_llvm_kernel::annotate::ProvenAlignment;
 
@@ -62,7 +62,7 @@ pub(crate) fn elem_alignment(
 
 #[cfg(test)]
 mod tests {
-    use axle_hir_core::HirAllocStrategy;
+    use axle_hir_core::verdict::HirAllocStrategy;
 
     use super::*;
     use crate::alloc::tier_resolver::resolve_tier;

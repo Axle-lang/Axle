@@ -12,7 +12,7 @@
 //! `%T.Pair = { %T.Wrap, %T.Wrap }`.
 //!
 //! The analysis decides **eligibility** and nothing else: the set of `(class, field)`
-//! pairs — a [`FieldSlot`](axle_hir_core::FieldSlot) — whose child provably never outlives, and is never observed
+//! pairs — a [`FieldSlot`](axle_hir_core::verdict::FieldSlot) — whose child provably never outlives, and is never observed
 //! apart from, its parent. The layout change reads that set; keeping them apart makes
 //! the decision reviewable on its own — an eligibility bug is a use-after-free, and it
 //! should not have to be read through a layout diff to be seen.

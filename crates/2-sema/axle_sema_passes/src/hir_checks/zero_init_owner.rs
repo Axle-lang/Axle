@@ -20,7 +20,7 @@
 //! `axle_hir_core::ty::classify`; it lives here while the check is the only
 //! consumer, and moves there when a second one appears.
 
-use axle_hir_core::{ArraySize, HirType};
+use axle_hir_core::ty::{ArraySize, HirType};
 
 /// `true` when a zero-initialised field of this type is a pointer the
 /// rest of the compiler treats as live — the destructor releases it, an
@@ -91,7 +91,7 @@ pub(super) fn zero_init_is_a_dangling_owner(ty: &HirType) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir_core::TypeId;
+    use axle_hir_core::ids::TypeId;
 
     use super::*;
 

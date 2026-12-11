@@ -12,7 +12,8 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_ast::declaration::{ClassBody, ClassMember, FunctionDecl};
-use axle_hir_core::{FunctionId, HirType, MethodId, TypeId};
+use axle_hir_core::ids::{FunctionId, MethodId, TypeId};
+use axle_hir_core::ty::HirType;
 
 use super::names::IdTable;
 use crate::hir_builder::module_key::ModuleKey;
@@ -153,14 +154,14 @@ pub(crate) struct SignatureTable {
     /// `Hasher.hash(i32)` both bodied into the same slot and
     /// every dispatch routed to whichever overload won the
     /// IdTable race.
-    pub class_method_decl_fids: HashMap<TypeId, Vec<axle_hir_core::FunctionId>>,
+    pub class_method_decl_fids: HashMap<TypeId, Vec<axle_hir_core::ids::FunctionId>>,
     /// Per-class declaration-order map : the i-th entry is the `FunctionId`
     /// reserved by `preregister_ids` for the i-th `ClassMember::Constructor` in
     /// source order. A class may declare several constructors, each reserved
     /// under its own indexed key (`naming::ctor_of_indexed`); the IdTable's
     /// canonical `Class::__ctor` key holds only the first, so this side table is
     /// what pairs each constructor with its lowered body.
-    pub class_ctor_decl_fids: HashMap<TypeId, Vec<axle_hir_core::FunctionId>>,
+    pub class_ctor_decl_fids: HashMap<TypeId, Vec<axle_hir_core::ids::FunctionId>>,
     /// Every user class's and exception's resolved `: Base, Trait` clause,
     /// written by `pre_passes::preregister_inheritance` before any body lowers and
     /// taken by the declaration's own lowering. Resolved once: the resolution

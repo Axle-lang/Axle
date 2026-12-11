@@ -15,8 +15,8 @@
 
 use std::collections::HashSet;
 
+use crate::ids::TypeId;
 use crate::ty::HirType;
-use crate::TypeId;
 
 impl HirType {
     /// Every class id this type names, at any depth, collected into `out`.

@@ -10,7 +10,8 @@
 //! `switch` and the checks that refuse an arm it could not emit (E0610) read
 //! the same answer here.
 
-use axle_hir_core::{FunctionId, HirType, TypeId};
+use axle_hir_core::ids::{FunctionId, TypeId};
+use axle_hir_core::ty::HirType;
 
 use crate::program::HirProgram;
 

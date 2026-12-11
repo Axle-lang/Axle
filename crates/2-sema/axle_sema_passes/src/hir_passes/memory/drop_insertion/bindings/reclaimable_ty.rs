@@ -7,7 +7,8 @@
 
 use std::collections::HashSet;
 
-use axle_hir_core::{ArraySize, HirType, TypeId};
+use axle_hir_core::ids::TypeId;
+use axle_hir_core::ty::{ArraySize, HirType};
 
 /// The type tables the reclaim reads to say whether a local's type is one it
 /// releases outright.
@@ -21,7 +22,7 @@ pub(in super::super) struct ReclaimableTypes<'a> {
     /// The trait ids: a `Trait` local is one heap object released by tag
     /// dispatch, which the type alone cannot distinguish from a struct value.
     pub(in super::super) traits: &'a HashSet<TypeId>,
-    /// The enums with an owning payload ([`axle_hir_core::HirType::enum_payload_owns_resource`]).
+    /// The enums with an owning payload ([`axle_hir_core::ty::HirType::enum_payload_owns_resource`]).
     /// An enum local is an inline value, so a re-assignment overwrites the
     /// payload pointer in place and the displaced payload loses its last name
     /// at that store, exactly like a struct's fields.

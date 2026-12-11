@@ -14,7 +14,8 @@
 //!   ArrayList<T> implements List<T>`).
 
 use axle_hir::HirFunction;
-use axle_hir_core::{HirType, TypeId};
+use axle_hir_core::ids::TypeId;
+use axle_hir_core::ty::HirType;
 
 /// `true` if `ty` contains any `TypeParam` anywhere in its tree.
 ///
@@ -68,7 +69,7 @@ pub(crate) fn map_user_ids(ty: &HirType, f: &impl Fn(TypeId) -> TypeId) -> HirTy
             size: *size,
         },
         HirType::Tuple(parts) => HirType::Tuple(parts.map_elems(|p| map_user_ids(p, f))),
-        HirType::Function(sig) => HirType::Function(axle_hir_core::FunctionSig {
+        HirType::Function(sig) => HirType::Function(axle_hir_core::ty::FunctionSig {
             params: sig.params.iter().map(|p| map_user_ids(p, f)).collect(),
             return_type: Box::new(map_user_ids(&sig.return_type, f)),
             is_async: sig.is_async,
@@ -155,7 +156,7 @@ pub(crate) fn substitute(ty: &HirType, args: &[HirType]) -> HirType {
             size: *size,
         },
         HirType::Tuple(parts) => HirType::Tuple(parts.map_elems(|p| substitute(p, args))),
-        HirType::Function(sig) => HirType::Function(axle_hir_core::FunctionSig {
+        HirType::Function(sig) => HirType::Function(axle_hir_core::ty::FunctionSig {
             params: sig.params.iter().map(|p| substitute(p, args)).collect(),
             return_type: Box::new(substitute(&sig.return_type, args)),
             is_async: sig.is_async,
@@ -206,10 +207,10 @@ pub(crate) fn substitute(ty: &HirType, args: &[HirType]) -> HirType {
 /// (`method_clone`). Exhaustive (no `_` arm), so a new `HirFunctionKind`
 /// breaks both callers at compile time.
 pub(crate) fn rebind_kind_class(
-    kind: axle_hir_core::HirFunctionKind,
+    kind: axle_hir_core::verdict::HirFunctionKind,
     class_id: TypeId,
-) -> axle_hir_core::HirFunctionKind {
-    use axle_hir_core::HirFunctionKind;
+) -> axle_hir_core::verdict::HirFunctionKind {
+    use axle_hir_core::verdict::HirFunctionKind;
     match kind {
         HirFunctionKind::Method { self_param, .. } => HirFunctionKind::Method {
             class: class_id,
@@ -232,7 +233,8 @@ pub(crate) fn rebind_kind_class(
 mod tests {
     use std::panic;
 
-    use axle_hir_core::{ArraySize, ParamId};
+    use axle_hir_core::ids::ParamId;
+    use axle_hir_core::ty::ArraySize;
 
     use super::*;
 
@@ -257,27 +259,27 @@ mod tests {
                 },
             ),
             (
-                HirType::Tuple(axle_hir_core::TupleShape::unlabelled(vec![HirType::User(
-                    from,
-                )])),
-                HirType::Tuple(axle_hir_core::TupleShape::unlabelled(vec![HirType::User(
-                    to,
-                )])),
+                HirType::Tuple(axle_hir_core::ty::TupleShape::unlabelled(vec![
+                    HirType::User(from),
+                ])),
+                HirType::Tuple(axle_hir_core::ty::TupleShape::unlabelled(vec![
+                    HirType::User(to),
+                ])),
             ),
             (
-                HirType::Function(axle_hir_core::FunctionSig {
+                HirType::Function(axle_hir_core::ty::FunctionSig {
                     params: vec![HirType::User(from)],
                     return_type: Box::new(HirType::User(from)),
                     is_async: false,
                     is_variadic: false,
-                    abi: axle_hir_core::FnAbi::default(),
+                    abi: axle_hir_core::ty::FnAbi::default(),
                 }),
-                HirType::Function(axle_hir_core::FunctionSig {
+                HirType::Function(axle_hir_core::ty::FunctionSig {
                     params: vec![HirType::User(to)],
                     return_type: Box::new(HirType::User(to)),
                     is_async: false,
                     is_variadic: false,
-                    abi: axle_hir_core::FnAbi::default(),
+                    abi: axle_hir_core::ty::FnAbi::default(),
                 }),
             ),
         ];
@@ -424,7 +426,7 @@ mod tests {
     /// depend on.
     #[test]
     fn test_rebind_kind_class_method_keeps_self_param_retargets_class() {
-        use axle_hir_core::HirFunctionKind;
+        use axle_hir_core::verdict::HirFunctionKind;
         let self_param = ParamId::new(3);
         let kind = HirFunctionKind::Method {
             class: tid(1),
@@ -447,7 +449,7 @@ mod tests {
     /// rebind.
     #[test]
     fn test_rebind_kind_class_free_stays_free() {
-        use axle_hir_core::HirFunctionKind;
+        use axle_hir_core::verdict::HirFunctionKind;
         let rebound = rebind_kind_class(HirFunctionKind::Free, tid(9));
         assert!(matches!(rebound, HirFunctionKind::Free));
     }
@@ -455,7 +457,7 @@ mod tests {
     /// `StaticMethod` carries no `self_param` — only `class` retargets.
     #[test]
     fn test_rebind_kind_class_static_method_retargets_class() {
-        use axle_hir_core::HirFunctionKind;
+        use axle_hir_core::verdict::HirFunctionKind;
         let kind = HirFunctionKind::StaticMethod { class: tid(1) };
         let rebound = rebind_kind_class(kind, tid(9));
         match rebound {
@@ -469,7 +471,7 @@ mod tests {
     /// class's constructor depends on this.
     #[test]
     fn test_rebind_kind_class_constructor_keeps_self_param_retargets_class() {
-        use axle_hir_core::HirFunctionKind;
+        use axle_hir_core::verdict::HirFunctionKind;
         let self_param = ParamId::new(4);
         let kind = HirFunctionKind::Constructor {
             class: tid(1),
@@ -492,7 +494,7 @@ mod tests {
     /// symmetric with `Method` / `Constructor`.
     #[test]
     fn test_rebind_kind_class_destructor_keeps_self_param_retargets_class() {
-        use axle_hir_core::HirFunctionKind;
+        use axle_hir_core::verdict::HirFunctionKind;
         let self_param = ParamId::new(5);
         let kind = HirFunctionKind::Destructor {
             class: tid(1),

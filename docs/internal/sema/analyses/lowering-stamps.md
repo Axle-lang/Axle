@@ -62,7 +62,7 @@ classification is a compile error until every consumer has decided what to do
 with it — rather than a silent fall-through to whichever boolean happened to be
 `false`.
 
-A fact may also carry **who proved it**: `axle_hir_core::Stamped<T>` wraps a value
+A fact may also carry **who proved it**: `axle_hir_core::stamp::Stamped<T>` wraps a value
 with the `PassId` that concluded it and the `Reason` it concluded from. That is
 what makes a wrong stamp traceable to a pass instead of merely visible in the
 emitted IR. It is worn **only when something consumes the provenance**: a reader

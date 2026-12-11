@@ -7,7 +7,7 @@
 //! in.
 
 use axle_hir::{HirFunction, HirProgram};
-use axle_hir_core::LocalId;
+use axle_hir_core::ids::LocalId;
 
 use super::tier_probe::{Placements, Releases};
 use super::{analyze_code_uninlined, user_fn};

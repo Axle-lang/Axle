@@ -12,7 +12,7 @@ use axle_common::lang::exception_name;
 use axle_diagnostics::Span;
 use axle_hir::{HirAwaitTimeout, HirExpr, HirExprKind};
 use axle_hir_core::naming::{IS_ALIVE_METHOD, THREAD_JOIN_METHOD, TIMEOUT_METHOD};
-use axle_hir_core::HirType;
+use axle_hir_core::ty::HirType;
 
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;

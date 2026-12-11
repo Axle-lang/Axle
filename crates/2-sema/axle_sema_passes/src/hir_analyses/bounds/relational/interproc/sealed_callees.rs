@@ -48,7 +48,8 @@ use axle_hir::{
     walk_hir_function, walk_hir_lambda, HirCallTarget, HirExpr, HirExprKind, HirFunction,
     HirProgram,
 };
-use axle_hir_core::{FunctionId, Reason};
+use axle_hir_core::ids::FunctionId;
+use axle_hir_core::stamp::Reason;
 
 use axle_sema_decisions::{record, Blocker, Decision, Outcome, Subject};
 
@@ -285,7 +286,8 @@ mod tests {
         CallEffect, HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirFunction,
         HirLambda, HirProgram, HirStmt, HirStmtKind,
     };
-    use axle_hir_core::{HirNodeId, HirType, LambdaId, LocalId};
+    use axle_hir_core::ids::{HirNodeId, LambdaId, LocalId};
+    use axle_hir_core::ty::HirType;
 
     use super::{Blocker, Outcome, Reason, RecordedCallers, SealedCallees};
     use crate::hir_analyses::relational::methods::MethodTable;

@@ -3,7 +3,9 @@
 
 use axle_common::Mutability;
 use axle_diagnostics::Span;
-use axle_hir_core::{FunctionId, HirType, LocalId, MonitorExclusion, TypeId};
+use axle_hir_core::ids::{FunctionId, LocalId, TypeId};
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::MonitorExclusion;
 
 use crate::expr::{HirExpr, WithheldLevel};
 use crate::stmt::{HirBlock, HirStmt};
@@ -147,12 +149,12 @@ pub struct HirTryCatchStmt {
     /// through [`Self::set_rethrow`] by `hir_analyses::call_effects` alone.
     /// Not persisted: it is derived from the classes the program numbered.
     #[serde(skip)]
-    pub rethrow: axle_hir_core::Rethrow,
+    pub rethrow: axle_hir_core::verdict::Rethrow,
 }
 
 impl HirTryCatchStmt {
     /// Stamp [`Self::rethrow`] — the fact's one write door (CONV-040).
-    pub fn set_rethrow(&mut self, rethrow: axle_hir_core::Rethrow) {
+    pub fn set_rethrow(&mut self, rethrow: axle_hir_core::verdict::Rethrow) {
         self.rethrow = rethrow;
     }
 }
@@ -245,7 +247,8 @@ pub enum NestedItemRef {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir_core::{ColdArm, HirNodeId, Rethrow};
+    use axle_hir_core::ids::HirNodeId;
+    use axle_hir_core::verdict::{ColdArm, Rethrow};
 
     use super::*;
     use crate::stmt::HirStmtKind;

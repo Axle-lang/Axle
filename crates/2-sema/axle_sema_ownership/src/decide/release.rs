@@ -1,6 +1,6 @@
 //! Who owes the release of one allocation, and why a site is refused.
 
-use axle_hir_core::{LeakReason, UnwindOwner};
+use axle_hir_core::verdict::{LeakReason, UnwindOwner};
 
 /// Who owes the release of one allocation. No variant means "nobody".
 #[must_use]

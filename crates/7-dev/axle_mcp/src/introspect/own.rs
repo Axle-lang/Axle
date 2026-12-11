@@ -41,7 +41,8 @@ use serde_json::{json, Value};
 use axle_hir::pretty::pretty_type;
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{visitor, HirExpr, HirExprKind, HirFunction, HirLocal, HirStmt, HirStmtKind};
-use axle_hir_core::{HirAllocStrategy, LocalId};
+use axle_hir_core::ids::LocalId;
+use axle_hir_core::verdict::HirAllocStrategy;
 
 use crate::compile::Unit;
 use crate::envelope::{Envelope, Verdict};
@@ -243,7 +244,7 @@ fn releases_of(l: &HirLocal, life: &Life) -> Vec<&'static str> {
 ///
 /// `counted` says the class's instances may have several holders, so the
 /// binding is one of them rather than the sole owner.
-fn sharing_of(unit: &Unit, ty: &axle_hir_core::HirType) -> Value {
+fn sharing_of(unit: &Unit, ty: &axle_hir_core::ty::HirType) -> Value {
     ty.peel_class_id()
         .and_then(|id| unit.hir.type_def(id).class_facts())
         .map_or(Value::Null, |facts| json!(facts.sharing.label()))

@@ -32,7 +32,8 @@
 use axle_ast::{AxleType, Expression as AstExpression};
 use axle_diagnostics::Span;
 use axle_hir::{HirCastExpr, HirExpr, HirExprKind};
-use axle_hir_core::{CastKind, HirType, ScalarSignedness};
+use axle_hir_core::ops::CastKind;
+use axle_hir_core::ty::{HirType, ScalarSignedness};
 use axle_interval::Interval;
 
 use crate::error::msg::types;
@@ -154,7 +155,7 @@ pub(crate) fn checked_narrowing(
 #[cfg(test)]
 mod tests {
     use axle_hir::{visitor, HirExprKind};
-    use axle_hir_core::CastKind;
+    use axle_hir_core::ops::CastKind;
 
     use crate::error::ErrorCode;
     use crate::tests::analyze_code;
