@@ -305,7 +305,6 @@ The table below says where each id lives today. It is the only place to update w
 | `§359` | The growth of `ArrayList` clones the guard of its copy in every inlined call | [`perf.md`](perf.md) |
 | `§360` | The bounds of `main` in `dijkstra_heap` survive `-O3` | [`perf.md`](perf.md) |
 | `§368` | An applied or generic trait keeps its `switch` per site | [`perf.md`](perf.md) |
-| `§372` | Class methods are chosen on the actual class, `@override` required (Java/JS behaviour) | [`features.md`](features.md) |
 | `§466` | A pool of reused cells leaks its moved cells: the resetting of a grid grows without end | [`bugs.md`](bugs.md) |
 | `§524` | `mut` is accepted on a scalar or enum parameter, where it changes nothing | [`bugs.md`](bugs.md) |
 | `§526` | Reassigning a `mut` parameter does not have the same effect for a class and for a struct | [`bugs.md`](bugs.md) |
@@ -377,9 +376,6 @@ The table below says where each id lives today. It is the only place to update w
 | `§757` | The archives shipped without `std`: `no_std` on the stable toolchain, Windows parity | [`runtime-conversion.md`](runtime-conversion.md) |
 | `§611` | `copy` duplicates neither a function value, nor a `Weak<T>`, nor a nullable struct | [`features.md`](features.md) |
 | `§470` | A `get(i) ?? d` access on a collection keeps its bound since `size()` became `i64` | [`perf.md`](perf.md) |
-| `§392` | A spawn with a boxed result pays an exception poll even when the target is proven non-throwing | [`optimisations.md`](optimisations.md) |
-| `§393` | The catch chain builds an `icmp eq`/`or` cascade in O(subclasses) per clause | [`optimisations.md`](optimisations.md) |
-| `§394` | An array-value receiver spreads into an entry alloca per access site | [`optimisations.md`](optimisations.md) |
 | `§395` | `ArrayList.removeAt` reallocates the whole buffer on every removal | [`perf.md`](perf.md) |
 | `§396` | `indexOf` / `lastIndexOf` are naive O(n·m) scans, and `charAt(i)` is O(n) | [`perf.md`](perf.md) |
 | `§397` | Two independent derivations of "who can throw" | [`refactor.md`](refactor.md) |

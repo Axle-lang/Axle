@@ -1057,6 +1057,50 @@ chunk**, that is one million libm calls for 131,072 chunks. With `--target-featu
 
 ---
 
+### 330. Auto-vectorised loops have no multiversion: the base target leaves 2× to 5× to a modern CPU 🟡
+
+**Cost** 🟡 (shipped builds; the CI bench passes `--target-cpu native` and does not see it).
+
+**The fact.** The default target is `x86-64-v2`; only the explicit SIMD kernels (FMA,
+reductions) are chosen at run time. A loop the LLVM vectoriser transforms stays at the
+widest the base offers, `<2 x i64>`. With `--target-cpu native` on the measuring host:
+`euler1_multiples_sum` 81.3 → 15.9 ms, `licm_hoist` 23.3 → 6.3 ms, `simd_sort` 9.3 → 8.6 ms.
+
+**Where.** `crates/4-runtime/axle_runtime/src/simd_dispatch/`,
+`axle_codegen_llvm_kernel::machine::baseline_cpu`, `.github/workflows/bench.yml` (which
+already passes `--target-cpu native`).
+
+**Docs.** `docs/internal/simd/cpu-dispatch.md`, `docs/public/vectorisation/simd-cpu-dispatch.md`.
+
+**Measurement (gate D0 of a multiversion project, not passed).** `-O3`, 5 runs, default target
+against `x86-64-v3`: `euler1` 82.2 → 42.9 ms (1.91×), `licm_hoist` 23.5 → 12.5 ms (1.88×),
+`simd_sort` 1.13×, `mandelbrot` 1.06×, `bits_intensive` 1.04×, the other benches between 1.00× and
+1.03× (`gather_sweep`, `euler23`, `word_freq_topk`, `nucleotides`, `math_intensive`, `sort_int`,
+`euler31`, `arraylist_intensive`). The gain rises with the width: `euler1` is 82.2 (v2), 42.9 (v3),
+30.1 (v4), 16.9 ms (`native`, 22 `zmm` lines in the asm against 0 at v3). Level v3 alone captures
+half of the `native` gain on two numeric benches; the others see nothing. At `-O1`, the default
+level, there is no vectoriser to steer.
+
+**Missing fact.** A function multiversion for the hot loops sema stamps: one clone per level
+(v3, then v4) chosen at entry from a CPU level read once. It needs a body lowered twice
+(`emit_body` is re-entrant per body), one resolver per function, and a determinism rule: the
+clone is lowered **without** the `contract` flag of `FpMode::Contract`, otherwise LLVM fuses
+`a*b+c` on the clone alone and the result depends on the CPU.
+
+**What blocks.** The cost against the gain: two benches out of thirteen exceed 1.3× at level v3
+(the threshold set to start the project was three), and half of the gain needs level v4, with
+its reservations (reduced frequency on some CPUs). Binary size (each cloned loop) and the choice
+of loops add to it. To reopen when a real case measures more than `euler1` / `licm_hoist`, or
+when the default base level rises.
+
+**Guard.** `euler1`: the ratio between the default build and the `native` build stays under a
+threshold on an AVX2 host; bit parity between the clone and the base (the same output forced on
+each level) for every multiversioned function.
+
+**Depends on.** §324 (an inline `fma` in the clone), §323 (the default level).
+
+---
+
 ## Allocation and ownership
 
 ### 119. A `Shared<T>` that crosses no thread still pays the shared path 🟡
