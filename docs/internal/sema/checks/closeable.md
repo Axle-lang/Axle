@@ -51,9 +51,10 @@ only inside a `while` leaves the zero-iteration path open. A loop that only a
 
 The header is re-walked at most `owed resources + 2` times: the state only
 ascends a finite-height must-lattice, where each resource flips from `Released`
-to `Held` at most once, so it stabilises within that bound. A run cut short
-anyway keeps a state some execution reaches at the header, which can miss a
-refusal and never invents one.
+to `Held` at most once, so it stabilises within that bound. A run that does not
+is refused: every owed resource is reported unreleased and the path falls back
+to the loop entry. That can refuse a program that releases everything, and never
+accepts one that leaks.
 
 ```text
 let p = …;            p: Held
@@ -204,7 +205,7 @@ both resolution routes — a stdlib-synthesised `Closeable` and a user-declared 
 — because nothing else notices this check going quiet. Six siblings pin the
 path rule (a close on one branch only, inside a loop only, a return on one path
 only, a `defer` inside an `if`, an early return before the close, an `own`
-parameter closed on one path), and five `compile_pass/ownership/closeable_*`
+parameter closed on one path), and seven `compile_pass/ownership/closeable_*`
 samples pin the forms that must be accepted (both arms, a top-level `defer`
 before two returns, `try (…)` with an early return, an `own` callee, a returned
 resource). The unit tests beside `closeable_check.rs` pin the name matching

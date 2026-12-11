@@ -25,7 +25,7 @@ in its `HirFunction::throws` set (`HirCallTarget::Function`, `Method`, or
 - Inside a `try { } catch e : X { }` whose catch clause covers `X` (the class or an ancestor), or
 - Inside a function whose own `!` error set (lowered to `HirFunction::throws`) lists `X`.
 
-Otherwise it reports **E0005**. `Builtin`, `Lambda`, and `Import` targets
+Otherwise it reports **E0005**. `Builtin`, `Indirect`, and `Import` targets
 carry no error set, so they are not gated.
 
 A `new Foo(args)` is an allocation expression, not a
@@ -109,7 +109,7 @@ let the raise through its frame — its caller declared it. The residual hole
 is a received handle the callee stores on the heap and that a third
 function, after the caller returned, consumes: no binding traces it there.
 
-> **Unverified:** no sema-side excerpt of the `finally` walk was located; the runtime order is documented in `codegen/lowering/exceptions.md` (`axle_codegen_lowering/src/exceptions/finally.rs`).
+The `finally` block is walked with its own catch frame (`hir_checks/exceptions/exception_check.rs`); the runtime order is documented in `codegen/lowering/exceptions.md` (`axle_codegen_lowering/src/exceptions/finally.rs`).
 
 A `finally` block is walked **after** the enclosing try's catch frame
 is popped: the finally runs outside the protected region, so a
@@ -138,8 +138,8 @@ licence to let an undeclared exception escape is the code every user program
 calls, and a standard library exempted from the rule hides what it raises where
 nobody looks: not at its own build, which succeeds, but at run time in the
 caller, as an exception no `catch` was written for. So a stdlib function's `!`
-set is its complete contract, and `axle/net/http.axle`'s status and path parsers
-handle the `IndexOutOfBoundsException` their `substring` cuts can raise rather
+set is its complete contract, and the status-line parser of `axle/net/httpreq.axle`
+handles what its `substring` cuts can raise, with a `catch _`, rather
 than letting it out of a `: i32` signature.
 
 Nothing marks a family as more or less obliged. A marker that selects an
@@ -267,5 +267,5 @@ fn returnsString() : string {
 | Item | State | Where it would plug in |
 |---|---|---|
 | A received handle that the callee stores on the heap and a third function consumes after the caller returned | not traced: no binding follows the handle there | `hir_checks/concurrency/handle_origins.rs` |
-| `Builtin`, `Lambda` and `Import` call targets | carry no error set, so they are not gated | `exception_check.rs`, once those targets carry a `!` set |
+| `Builtin`, `Indirect` and `Import` call targets | carry no error set, so they are not gated | `exception_check.rs`, once those targets carry a `!` set |
 | Sema-side ordering of the `finally` walk | not confirmed by an excerpt | `hir_checks/exceptions/exception_check.rs`, `finally` arm |

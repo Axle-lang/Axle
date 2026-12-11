@@ -199,7 +199,7 @@ fn main() : void {
 }
 ```
 
-**Not a slot:** E0295. When the bound cannot be proven, the range check accepts
+**Reserved:** E0295. When the bound cannot be proven, the range check accepts
 silently, so no "unprovable index" diagnostic exists. The number is left free for
 an opt-in strict-mode bounds check.
 
@@ -414,7 +414,7 @@ The slot stays reserved for a dedicated diagnostic if an unresolvable alias orig
 |---|---|---|
 | E0280 | retired; the slot is not reused | the counter-based check gave false positives on branches; E0501 is the flow-sensitive replacement |
 | E0282 | retired; no variant, listed in the `error/code.rs` header | a refcount operation on a non-`Shared<T>` operand is not reached by any lowering; a factory in `error/msg/ownership.rs` would plug in if one were |
-| E0295 | not a slot | a bound that cannot be proven is accepted silently; a strict-mode bounds check would be the plug-in point |
+| E0295 | reserved | a bound that cannot be proven is accepted silently; a strict-mode bounds check would be the plug-in point |
 | E0503 | reserved, no rule | the code carries no rule; the live set is E0501, E0502, E0504, E0505, E0506 |
 | E0507 | reserved, no rule | an unreachable-`free` rule that needs a reachability analysis the flow walk does not perform |
 | E0512 | variant in `error/code.rs`, no factory | a `new T[n]` over a refcount- or destructor-bearing element compiles safely: the cleanup pass emits the per-element walk through `HirStmtKind::FreeArray`, so no diagnostic is needed |
@@ -435,6 +435,5 @@ The slot stays reserved for a dedicated diagnostic if an unresolvable alias orig
 
 | Page says | Code does | Kind | Evidence |
 |---|---|---|---|
-| E0295 is "Not a slot" (bounds section and Limits table) | The `error/code.rs` header and the catalogue list E0295 as reserved, and the wire list has no entry for it | contradiction (`docs/internal/errors/catalogue.md`) | `crates/2-sema/axle_sema_core/src/error/code.rs` (module header) |
 | E0502 row: only a field read out of an object | A `match` binder handed on while the scrutinee still releases its payload is also E0502 | missing | `crates/2-sema/axle_sema_passes/src/hir_checks/ownership/flow/transfers.rs` (`charge_scrutinee_owned_binder`) |
 | E0506 row lists `use_after_drop` only | `conditional_drop` also mints E0506, for a `drop` covering some paths only | missing | `crates/2-sema/axle_sema_passes/src/hir_checks/ownership/flow/tracker.rs` (`report_partial_drops`) |

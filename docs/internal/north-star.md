@@ -46,8 +46,8 @@ hoisted to a top-level function and becomes a first-class function value
 **`Shared<T>` handle** becomes a real closure (`HirExprKind::Closure`, a
 `{ code, env }` pair that codegen builds in `axle_codegen_lowering::closures`). The
 lowering lives in `crates/2-sema/axle_sema_lowering/src/hir_builder/expr/ctrl/lambda.rs`.
-An `async` lambda, a lambda that references `self`, or a nested capturing
-closure is rejected with **E0700**. A capture of an owning or non-scalar value
+A lambda that references `self`, or a nested capturing
+closure, is rejected with **E0700**; an `async` lambda is a parse error. A capture of an owning or non-scalar value
 is rejected with **E0731**. A capture that writes back is rejected with
 **E0733**. A capturing closure that crosses a `spawn` or lives across an
 `await` is rejected with **E0734**.
@@ -77,7 +77,7 @@ Each one, with the reason it is blocked, is listed in
 | `open trait` (externally extensible contract) | Design-only. | Parser and `axle_ast` trait declaration, then trait conformance in `hir_checks`. |
 | Fat-pointer trait dispatch | Design-only, and not on the current plan. A trait-typed receiver is a thin pointer, dispatched through a `__type_id` tag in the object header. A primitive, struct or enum reaching a trait is boxed into a synthesised class (`trait_box_synth`), which gives it that header. | Codegen trait dispatch (`axle_codegen_lowering/src/expr/trait_dispatch.rs`) would take a fat pointer if a design needs one. |
 | Postfix `!` capture into a `Result`-like value (`expr!`) | Reserved surface. The parser rejects a trailing `!` with a signposted message (`ERR_POSTFIX_BANG_CAPTURE_UNSUPPORTED`). No `Result<T, E>` or `Option<T>` value type is synthesised. | Parser postfix expressions, then a carrier type in sema. |
-| `async (params) => body` lambda | Design-only. Rejected with E0700. | Async lowering, which needs the same closure capture as an `async` block. |
+| `async (params) => body` lambda | Design-only. A parse error (`ERR_EXPECTED_LBRACE_AFTER_ASYNC`). | Async lowering, which needs the same closure capture as an `async` block. |
 | `where` clause, `where T: … { … }` conditional method group | Design-only. The `when` block is the shipped form. | Sema generics bounds, beside the `<T: A + B>` check (E0601). |
 | `ArrayList<Job>` and `own` elements: a by-value owned class element in a stdlib collection | Design-only. A class with a destructor or an owned heap field is refused by E0604; the per-element teardown and the move-only readers are open. `Shared<T>` elements are the shipped route. | `crates/2-sema/axle_sema_lowering/src/hir_builder/stdlib_class/instantiate/` element ownership and the stdlib collection bodies. |
 

@@ -173,11 +173,7 @@ catch-all: a `Consumed` on one side against a still-readable other widens to
 `MaybeConsumed` on either side sticks; and — the arm the catch-all would
 otherwise swallow — `Consumed × Consumed` stays `Consumed`, keeping the
 **earliest** span so the double-move diagnostic points at the first move
-(`if c { take(own w) } else { take(own w) }` is moved on every path). The final
-`(Some(a), Some(b))` catch-all is reserved for the one construction-reachable
-distinct pair, `(LiveOwned, LiveBorrow)`, which folds to the conservative
-`LiveBorrow`; a `debug_assert!` pins that no other pair can reach it, so a stray
-corruption surfaces as E0504 on the next consume rather than a panic.
+(`if c { take(own w) } else { take(own w) }` is moved on every path).
 
 `BindingState::join` (`flow/binding_state.rs`), the per-binding algebra `State::meet`
 folds over every key, is total and commutative — every pair of states has a
@@ -408,7 +404,7 @@ fields are refcounted and stay out.
 
 Which parameter types the check tracks is the exhaustive `HirType::is_escapable_ref`
 predicate, minus the value types that own nothing: `HeapOwned`, `HeapShared`,
-`HeapWeak`, `Borrow`, `ArenaRef` and `User` qualify (peeling `Nullable`), while
+`HeapWeak`, `Borrow`, `ArenaRef`, `TraitObject` and `User` qualify (peeling `Nullable`), while
 every scalar, `string`, `TypeParam`, raw `Ptr`, `Tuple`, `Range` and `Vec` is
 passed by value and is excluded. A `User` value type that owns no resource at
 any depth (`HirProgram::is_inert_value_ty`) is copied into its slot, so no

@@ -2,7 +2,7 @@
 
 **What it is.** The index of the `std/*` modules, one page per group. **Why it matters.** A module's group says where its name is documented and whether it needs a Rust native. **How to use it.** Find the group, then open its page.
 
-54 `.axle` modules under `crates/5-stdlib/axle_stdlib/axle/` (48 thematic + 6 FFI-binding modules under `ffi/`), backed by Rust shims under `crates/5-stdlib/axle_stdlib/native/` for the modules that need one — see [when a module needs a Rust native at all](#when-a-module-needs-a-rust-native-at-all), which is a narrower set than "the ones that touch the OS". A module with no native pair compiles to bitcode like user code.
+58 `.axle` modules under `crates/5-stdlib/axle_stdlib/axle/` (48 thematic + 10 FFI-binding modules under `ffi/`), backed by Rust shims under `crates/5-stdlib/axle_stdlib/native/` for the modules that need one — see [when a module needs a Rust native at all](#when-a-module-needs-a-rust-native-at-all), which is a narrower set than "the ones that touch the OS". A module with no native pair compiles to bitcode like user code.
 
 Module paths mirror the on-disk layout: `axle/text/regex.axle` → `std/text/regex`, reachable from user code via `use std::text::regex`. When a group's own `.axle` file shares the group name (`axle/io/io.axle`), the path collapses to the umbrella (`std/io`).
 

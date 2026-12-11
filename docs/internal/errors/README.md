@@ -99,4 +99,4 @@ a form tools (the LSP) can act on without parsing prose:
 | Item | State | Where it would plug in |
 |---|---|---|
 | Structured `data` on other codes | Set for E0002 only. Every other factory carries the message and the span. | `with_data` on the factory of a code whose quick fix needs a typed field. |
-| The `hint:` line is joined into the LSP message text | Done in `semantic_to_diagnostic`, so a client that reads only `message` sees the hint inline. | A separate `Diagnostic` field for the hint, if a client needs it apart from the message. |
+| The `hint:` line is joined into the LSP message text | Done in `semantic_diagnostic`, so a client that reads only `message` sees the hint inline. | A separate `Diagnostic` field for the hint, if a client needs it apart from the message. |

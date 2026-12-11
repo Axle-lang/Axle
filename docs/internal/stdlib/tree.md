@@ -18,7 +18,7 @@ foyer left out, and are counted where their crate is built.
 The generated blocks inventory the crate's three foyers, one block each:
 
 - **`axle/`** — the `.axle` modules, the user-facing surface: 48 thematic
-  modules plus 6 FFI-binding modules under `ffi/`. They are *inputs* that
+  modules plus 10 FFI-binding modules under `ffi/`. They are *inputs* that
   `build.rs` compiles into the embedded bitcode, not Rust modules. Their block
   counts raw lines: an Axle source carries no `#[cfg(test)]` region, so a whole
   file is production.

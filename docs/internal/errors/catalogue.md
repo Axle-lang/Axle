@@ -132,7 +132,7 @@ and keeps no variant.
 | `E0719` | Wrong consumption verb across the two concurrency worlds: `await` on a `Thread` (a thread is joined, not awaited) or `.join()` on a `Future<T>` (a future is awaited, not joined). | live | `error/msg/concurrency.rs` |
 | `E0720` | A top-level global (`const` / `let`) lacks a constant initializer, or its initializer is not a constant expression. Top-level constants fold from literals, operators over constants and other constants; a call, a non-constant name (the message names the constant that read it; a file-scope `var` is one) or a cycle is refused… | live | `error/msg/globals.rs` |
 | `E0721` | `await` inside a loop in an `async fn` body — the flat loop+dispatch machine cannot re-enter a structured loop. | live | `error/msg/async_rules.rs` |
-| `E0722` | `await` inside `defer` / `try` / `synchronized` in an `async fn` body — the protected scope would fire at every suspension. | live | `error/msg/async_rules.rs` |
+| `E0722` | `await` inside `defer`, `synchronized` or a `try` with a `finally` in an `async fn` body — the protected scope would fire at every suspension. | live | `error/msg/async_rules.rs` |
 | `E0723` | `async fn main` — the entry point cannot be a coroutine. | live | `error/msg/async_rules.rs` |
 | `E0724` | Retired wire slot, kept so the codes above it do not shift: `spawn` of an `async fn` is a supported composition, and no site emits it. | retired | — |
 | `E0725` | Arena allocation in an `async fn` body — the arena resets at every exit and a suspension is an exit. | live | `error/msg/async_rules.rs` |
@@ -253,7 +253,7 @@ protocol holds them.
 | `E0704` | no variant, no factory: the number is not a slot | not a slot | `codes/unimplemented.md` |
 | `E0706` | no variant, no factory: the number is not a slot | not a slot | `codes/closures-and-arrays.md` |
 | `E0703` | reserved beside `E0702`, not yet assigned | reserved | `error/code.rs` header |
-| `E0812`–`E0814` | skipped between the integer-intent codes (`E0810`, `E0811`) and the primitive-member family (`E0815`…), so those numbers do not shift | reserved | `error/code.rs` |
+| `E0812`–`E0814` | skipped between the integer-intent codes (`E0810`, `E0811`) and the primitive-member family (`E0815`…), so those numbers do not shift | not a slot | `error/code.rs` |
 | `E0768` | reserved beside `E0767`, so the codes after it do not shift | reserved | `error/code.rs` header |
 
 The distinction matters when allocating: a number in this list is not a slot, and a
