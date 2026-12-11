@@ -68,9 +68,61 @@ fn current_rss_bytes() -> u64 {
     0
 }
 
-/// Width of the (tree + label) column, in display chars, before the
-/// time/RAM columns begin.
-const LABEL_COL: usize = 34;
+/// The narrowest the (tree + label) column is drawn, in display chars, so a
+/// short profile keeps the same shape from one build to the next.
+const LABEL_COL_MIN: usize = 34;
+
+/// Blank columns kept between the longest label and the time column.
+const LABEL_GUTTER: usize = 2;
+
+/// Width of one right-aligned value column (time, Δram, rss).
+const VALUE_COL: usize = 10;
+
+/// The column layout of one rendered profile.
+///
+/// The label column is sized from the rows it holds: a pass name longer than
+/// a fixed width would push its own figures out of the columns every other
+/// row lines up in.
+struct Columns {
+    /// Width of the (tree + label) column, in display chars.
+    label: usize,
+    /// Whether the two RAM columns are drawn.
+    ram: RamColumns,
+}
+
+/// Whether a profile carries memory readings to draw.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum RamColumns {
+    Shown,
+    Absent,
+}
+
+impl Columns {
+    /// The layout that fits every label in `labels`.
+    fn fitting(labels: &[String], ram: RamColumns) -> Self {
+        let longest = labels.iter().map(|l| l.chars().count()).max().unwrap_or(0);
+        Self {
+            label: LABEL_COL_MIN.max(longest + LABEL_GUTTER),
+            ram,
+        }
+    }
+
+    /// One row: the label padded to its column, then the time. Padding counts
+    /// display chars, and a box-drawing glyph is one.
+    fn timed(&self, label: &str, time: &str) -> String {
+        let pad = self.label.saturating_sub(label.chars().count());
+        format!("{label}{:pad$}{time:>VALUE_COL$}", "")
+    }
+
+    /// [`timed`](Self::timed) with the RAM columns, when the profile has them.
+    fn row(&self, label: &str, time: &str, delta: &str, rss: &str) -> String {
+        let mut row = self.timed(label, time);
+        if self.ram == RamColumns::Shown {
+            row.push_str(&format!("  {delta:>VALUE_COL$}  {rss:>VALUE_COL$}"));
+        }
+        row
+    }
+}
 
 /// Print the recorded samples as a box-drawing time + RAM tree to
 /// stderr. No-op when the profiler is disabled or recorded nothing.
@@ -82,30 +134,37 @@ pub(crate) fn render(prof: &Profiler) {
     // Samples are recorded on completion (post-order); sort by entry
     // order so each group prints before the children nested under it.
     samples.sort_by_key(|s| s.start_seq);
-    let with_ram = samples.iter().any(|s| s.rss_after != 0);
+    let ram = match samples.iter().any(|s| s.rss_after != 0) {
+        true => RamColumns::Shown,
+        false => RamColumns::Absent,
+    };
     let last = last_in_level(&samples);
+    let labels: Vec<String> = (0..samples.len())
+        .map(|i| format!("{}{}", branch_prefix(&samples, &last, i), samples[i].name))
+        .collect();
+    let columns = Columns::fitting(&labels, ram);
 
-    // Header row, column-aligned with the body.
-    let mut header = format!("{:<LABEL_COL$}{:>10}", "pass", "time");
-    if with_ram {
-        header.push_str(&format!("  {:>10}  {:>10}", "Δram", "rss"));
-    }
-    let title = if with_ram {
-        "compile time + RAM per pass (Δ working set / RSS after)"
-    } else {
-        "compile time per pass"
+    let title = match ram {
+        RamColumns::Shown => "compile time + RAM per pass (Δ working set / RSS after)",
+        RamColumns::Absent => "compile time per pass",
     };
     eprintln!("[axle] {title}");
-    eprintln!("{header}");
+    eprintln!("{}", columns.row("pass", "time", "Δram", "rss"));
 
-    for (i, s) in samples.iter().enumerate() {
-        eprintln!("{}", format_row(&samples, &last, i, s, with_ram));
+    for (label, s) in labels.iter().zip(&samples) {
+        let row = columns.row(
+            label,
+            &fmt_dur(s.dur),
+            &fmt_delta(s.rss_delta),
+            &fmt_bytes(s.rss_after),
+        );
+        eprintln!("{row}");
     }
 
     // Wall-clock total of the top-level phases (depth 0) so the sum
     // isn't double-counted with the nested sub-passes.
     let total: Duration = samples.iter().filter(|s| s.depth == 0).map(|s| s.dur).sum();
-    eprintln!("{:<LABEL_COL$}{:>10}", "total", fmt_dur(total));
+    eprintln!("{}", columns.timed("total", &fmt_dur(total)));
 }
 
 /// `last[i]` = the sample at index `i` is the final child at its depth
@@ -121,28 +180,6 @@ fn last_in_level(samples: &[PassSample]) -> Vec<bool> {
                 .all(|s| s.depth > d)
         })
         .collect()
-}
-
-/// One tree row: `<branch prefix><label>  <time>  <Δram>  <rss>`.
-fn format_row(
-    samples: &[PassSample],
-    last: &[bool],
-    i: usize,
-    s: &PassSample,
-    with_ram: bool,
-) -> String {
-    let tree = format!("{}{}", branch_prefix(samples, last, i), s.name);
-    // Pad on display-char count; box-drawing glyphs are width 1 each.
-    let pad = LABEL_COL.saturating_sub(tree.chars().count());
-    let mut row = format!("{tree}{:pad$}{:>10}", "", fmt_dur(s.dur));
-    if with_ram {
-        row.push_str(&format!(
-            "  {:>10}  {:>10}",
-            fmt_delta(s.rss_delta),
-            fmt_bytes(s.rss_after)
-        ));
-    }
-    row
 }
 
 /// Build the `│  `/`   ` ancestor columns + the `├─ `/`└─ ` connector
@@ -200,5 +237,51 @@ fn fmt_delta(delta: i64) -> String {
         "—".to_string()
     } else {
         format!("{:+.1} MB", delta as f64 / (1024.0 * 1024.0))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SHORT_LABEL: &str = "├── lex";
+    const LONG_LABEL: &str = "│   │   ├── a_pass_whose_name_outgrows_the_narrowest_column";
+
+    fn layout(ram: RamColumns) -> Columns {
+        Columns::fitting(&[SHORT_LABEL.to_string(), LONG_LABEL.to_string()], ram)
+    }
+
+    #[test]
+    fn test_columns_long_label_keeps_every_row_the_same_width() {
+        let columns = layout(RamColumns::Shown);
+        let short = columns.row(SHORT_LABEL, "7.7µs", "+0.0 MB", "18.6 MB");
+        let long = columns.row(LONG_LABEL, "500ns", "—", "29.8 MB");
+        let header = columns.row("pass", "time", "Δram", "rss");
+
+        assert_eq!(short.chars().count(), long.chars().count());
+        assert_eq!(header.chars().count(), long.chars().count());
+    }
+
+    #[test]
+    fn test_columns_long_label_is_separated_from_its_time() {
+        let columns = layout(RamColumns::Absent);
+        let long = columns.timed(LONG_LABEL, "12.34ms");
+
+        assert!(long.contains(&format!("{LONG_LABEL}  ")));
+    }
+
+    #[test]
+    fn test_columns_short_profile_keeps_the_narrowest_width() {
+        let columns = Columns::fitting(&[SHORT_LABEL.to_string()], RamColumns::Absent);
+
+        assert_eq!(columns.label, LABEL_COL_MIN);
+    }
+
+    #[test]
+    fn test_columns_without_ram_draws_the_time_column_alone() {
+        let columns = layout(RamColumns::Absent);
+        let row = columns.row(SHORT_LABEL, "7.7µs", "+0.0 MB", "18.6 MB");
+
+        assert!(!row.contains("MB"));
     }
 }
