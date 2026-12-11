@@ -210,6 +210,7 @@ over every `compile_pass` sample:
 │                               stdlib-class-synthesis.md)   │
 │    synthesize_imports        (per crate, `use` graph)      │
 │    synthesize_user_class_bases                             │
+│    synth_declared_boxes, close_exception_hierarchy         │
 ├────────────────────────────────────────────────────────────┤
 │ 1. Pre-passes (hir_builder/pre_passes/), per crate             │
 │    preregister_ids          — reserve TypeId / FunctionId  │

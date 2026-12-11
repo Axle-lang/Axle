@@ -109,7 +109,7 @@ which refuses a little more than the program does and never less.
 
 Reassigning a parameter as a whole (`n = n + 1`) is not a write through it.
 Constructors and destructors carry an implicitly mutable receiver
-(`OwnershipKind::Mutable`, injected by `hir_builder::function::builder`) and are
+(`OwnershipKind::Mutable`, injected by the constructor lowering in `hir_builder::function`) and are
 never checked. Handing the parameter to a callee's `mut` parameter is a write
 too (`readonly_param_lent_to_mut`): the callee writes what it is handed.
 

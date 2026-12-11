@@ -421,7 +421,7 @@ Naming too many arguments costs a tier or a leak, and naming too few frees one v
 twice, so every unknown answers on the leak side. Guarded by the door's tests
 (`axle_hir_facts` `ownership/retention/aliases/tests.rs`), by
 `test_result_alias_native_declared_borrowed_any_input` and
-`test_result_alias_native_declared_returning_its_receiver_names_input_zero`, and end to
+`test_result_alias_native_exported_returning_its_receiver_names_input_zero`, and end to
 end by `tests/samples/compile_pass/stdlib/process_builder_chain_bound_to_a_name_closes_once.axle`
 and `tests/samples/compile_pass/stdlib/text/string_builder_returned_through_append_outlives_its_frame.axle`.
 

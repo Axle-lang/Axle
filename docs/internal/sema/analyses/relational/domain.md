@@ -232,5 +232,5 @@ See [dataflow.md](dataflow.md#what-invalidates-a-relation).
 | Item | State | Where it would plug in |
 |---|---|---|
 | Dense zone (DBM) over every pair of keys | Rejected: closing it is `O(V³)` per merge | Not planned; the sparse store and `close_over` cover the need |
-| A term whose key would exceed the capacity | Refused conservatively, so the access keeps its guard | `KeyIntern` in `crates/2-sema/axle_sema_kernel/src/relational/keys.rs` (`REL_MAX_KEYS`) |
+| A term whose key would exceed the capacity | Refused conservatively, so the access keeps its guard | `KeyIntern` in `crates/2-sema/axle_sema_kernel/src/relational/keys.rs`, capped at `axle_common::limits::REL_MAX_KEYS` |
 | Relations between machine-integer sums that can wrap | Only `shifted_wrapping_edges` (reads the no-wrap proof off the state) handles them; a wrapping sum without that proof is not stated | `crates/2-sema/axle_sema_kernel/src/relational/step.rs` |

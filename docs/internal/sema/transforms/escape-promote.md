@@ -62,8 +62,8 @@ It works in two steps, and the steps are separate rows of the schedule:
   `FrameWalker` state and its peel rules, `assign.rs` where a store ties its value,
   `visit.rs` the exhaustive descent, `collect.rs` `collect_frame_escape` with the
   container-edge fixpoint on the kernel worklist
-  `axle_sema_kernel::dataflow::propagate`, and `classify.rs` the one-shot
-  predicates.
+  `axle_sema_kernel::dataflow::propagate`, and `route.rs` the `EscapeRoute`
+  each refusal files.
 
 The arena sub-pass rewrites only the expression **kind**, `HeapAlloc` to
 `ArenaAlloc`. The node keeps its `.ty = HeapOwned<T>`, and it is never retyped to
@@ -362,9 +362,3 @@ The limits are listed in the Limits / Uncabled section at the end of this page.
 |---|---|---|
 | Inter-procedural promotion | Not implemented: the analysis is function-local. A value passed to a callee is judged by the callee's retention facts, not by what the callee does with it | `OwnershipFacts` in `axle_hir_facts/src/ownership/retention.rs` |
 | Dynamic arrays (`NewArray`) | Not promoted by this pass. Only `HeapAlloc` is rewritten; a frame-confined constant-count buffer of plain scalars is placed by `alloc_routing` from the `FrameConfinement` stamp, and any other dynamic array stays on the heap | `StackPromoter` and the arena pass in `hir_passes/memory/escape/` |
-
-## Uncabled / Unwired
-
-| Page says | Code does | Kind | Evidence |
-|---|---|---|---|
-| `arena/frame_escape/` holds `classify.rs`, the one-shot predicates | No `classify.rs` exists in that folder; it holds `walker.rs`, `assign.rs`, `visit.rs`, `collect.rs` and `mod.rs` | stale | `crates/2-sema/axle_sema_passes/src/hir_passes/memory/escape/arena/frame_escape/mod.rs`, `collect_frame_escape` |

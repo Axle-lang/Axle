@@ -1,6 +1,6 @@
 ---
 name: sema
-description: "The HIR and everything that produces it — the six stages, the pass order, the stamps codegen later reads, and the diagnostics a bad program earns. Knows `hir_builder`, `hir_checks`, `hir_passes`, `hir_analyses` and `axle_hir_facts`. Use for a new HIR variant or field, a new analysis, a pass that fires when it should not (or does not fire when it should), an E0xxx diagnostic, or any question about what sema decided for a given program."
+description: "The HIR and everything that produces it — the six stages, the pass order, the stamps codegen later reads, and the diagnostics a bad program earns. Knows `hir_builder`, `hir_checks`, `hir_passes`, `hir_analyses`, `axle_hir_facts`, `axle_sema_base` (the diagnostics) and `axle_sema_kernel`. Use for a new HIR variant or field, a new analysis, a pass that fires when it should not (or does not fire when it should), an E0xxx diagnostic, or any question about what sema decided for a given program."
 model: sonnet
 tools: Read, Grep, Glob, Edit, Write
 ---
@@ -38,6 +38,8 @@ a mechanism gets rebuilt beside the one that already exists.
 | `docs/internal/sema/pipeline/overview.md` | why the order is what it is |
 | `docs/internal/sema/analyses/lowering-stamps.md` | **the master table of the stamps** — the first page to open |
 | `crates/2-sema/axle_sema_lowering/src/hir_builder/` | AST → HIR, id preregistration |
+| `crates/2-sema/axle_sema_base/src/error/` | `SemanticError`, the E0xxx codes and their message factories — where a diagnostic is minted |
+| `crates/2-sema/axle_sema_kernel/` | the engines sema wires: pass scheduler, fixpoints, dominance, scope stack |
 | `crates/2-sema/axle_sema_passes/src/hir_checks/` | the blocking checks and their E0xxx codes |
 | `crates/2-sema/axle_sema_passes/src/hir_passes/` | the transforms, by construct |
 | `crates/2-sema/axle_sema_passes/src/hir_analyses/` | the stamping passes + `schedule.rs` (their order) |
@@ -52,11 +54,11 @@ turns into a miscompile rather than a lost optimisation.
 
 | Fact | Stamped by | Read by | Un-run default |
 |---|---|---|---|
-| `index_signedness` | `hir_analyses::index_signedness` | codegen `mem::index::gep` | `Signed` — conservative |
-| `scalar_signedness` | `hir_analyses::scalar_signedness` | codegen `ops::{arith,compare,bit}` | `Signed` — conservative |
-| `len_source` | `hir_analyses::len_source` | codegen `mem::index::gep`, `array_len` | `Unknown` — no guard elided |
-| `field_len` | `hir_analyses::field_len` | sema `bounds_dom`; codegen `mem::index::gep` | `Header` — a load, not a fold |
-| `buf_count` | `hir_analyses::buf_count` (repair) | sema `range`, `bounds_dom`; codegen `mem::index::gep` | **stale — a miscompile if written** |
+| `index_signedness` | `hir_analyses::arithmetic::index_signedness` | codegen `mem::index::gep` | `Signed` — conservative |
+| `scalar_signedness` | `hir_analyses::arithmetic::scalar_signedness` | codegen `ops::{arith,compare,bit}` | `Signed` — conservative |
+| `len_source` | `hir_analyses::length::len_source` | codegen `mem::index::gep`, `array_len` | `Unknown` — no guard elided |
+| `field_len` | `hir_analyses::length::field_len` | sema `bounds_dom`; codegen `mem::index::gep` | `Header` — a load, not a fold |
+| `static_buf_count` (on `HirLocal`) | `axle_sema_lowering` `hir_builder::stmt::var_decl` | `axle_hir_facts::place::counts`; sema `range`, `bounds_dom`; codegen `mem::index::gep` | **stale — a miscompile if written** |
 | `may_throw` | `hir_analyses::may_throw` | sema exception flow; codegen cleanup | not-throwing |
 | `termination` | `hir_analyses::termination` | codegen `termination.rs` | does not terminate |
 

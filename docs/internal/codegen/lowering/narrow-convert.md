@@ -21,7 +21,7 @@ The float test runs at double precision. The target's floor and the first value 
 
 ## The fit stamp
 
-An operand the interval analysis shows inside the target's window leaves nothing to test. The window question is the kernel's `value_verdict`, the same engine `narrowing_fit` and `narrowChecked` ask. When the stamp is `NarrowingFit::SignedValue`, `from` carries the constant `true` and `clamp` is the plain resize; the **type** of the node is unchanged either way, so `from` stays `T | null` and no program changes meaning when a proof appears.
+An operand the interval analysis shows inside the target's window leaves nothing to test. The window question is `axle_sema_kernel`'s `value_verdict` (`arith_fit.rs`), the same engine `narrowing_fit` and `narrowChecked` ask. When the stamp is `NarrowingFit::SignedValue`, `from` carries the constant `true` and `clamp` is the plain resize; the **type** of the node is unchanged either way, so `from` stays `T | null` and no program changes meaning when a proof appears.
 
 ## Reading the code
 

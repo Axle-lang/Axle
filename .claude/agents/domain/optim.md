@@ -36,7 +36,7 @@ anything vector-shaped.
 | `docs/internal/sema/analyses/lowering-stamps.md` | which pass stamps which fact — **the un-run default column is your first lead** |
 | `docs/internal/sema/analyses/value-range.md` | `div_guard` + `range`, the bounds-check elision pair |
 | `crates/2-sema/axle_sema_passes/src/hir_passes/` | the transforms, by construct |
-| `crates/2-sema/axle_sema_passes/src/hir_analyses/{loop_shape,trip_count,scalar_signedness,div_guard,range,bounds_dom}` | the analyses behind the loop and bounds decisions |
+| `crates/2-sema/axle_sema_passes/src/hir_analyses/{loops/{loop_shape, trip_count}.rs, arithmetic/{scalar_signedness, div_guard}.rs, bounds/{range, bounds_dom}}` | the analyses behind the loop and bounds decisions |
 | `crates/2-sema/axle_sema_passes/src/hir_analyses/schedule.rs` | the declared run order — a `requires` edge you did not expect is often the answer |
 | `crates/6-tools/axle_bench/` | the harness that makes a claim measurable |
 
@@ -47,7 +47,7 @@ anything vector-shaped.
 | `trip_count` | `hir_analyses::trip_count` | codegen `optimization::metadata::branch_weights` | `Unknown` — the default weight |
 | `loop_unroll` | `hir_analyses::loop_unroll` | codegen `optimization::metadata` | `Unspecified` — no directive |
 | `loop_arena_scope` | `hir_analyses::loop_arena_scope` | codegen `loops` | `false` — the arena resets at function scope only |
-| `tail_expr` | `hir_analyses::tail_expr` | codegen `functions::lower_body` | `false` — fall-through |
+| `tail_expr` | `hir_analyses::tail_expr` | codegen `read::function::tail_expr_returns`, asked by `functions/emit_body.rs` | `false` — fall-through |
 | `call_effects` | `hir_analyses::call_effects` | codegen `expr::calls` | not-tail, and every cache is cleared |
 | `address_taken` | `hir_analyses::address_taken` | codegen `functions::declare`, `expr::calls` | every function uses `ccc` |
 | `div_guard` + `range` | the value-range family | codegen `ops::div`, the bounds-check elision | the guard is **kept** |

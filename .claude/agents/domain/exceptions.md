@@ -27,7 +27,7 @@ they are not repeated here. Four points decide most calls:
 
 ## Your reading perimeter
 
-Router: `axle-docs-errors` (9 pages).
+Router: `axle-docs-errors` (10 pages).
 
 | Where | What it answers |
 |---|---|
@@ -46,7 +46,7 @@ Router: `axle-docs-errors` (9 pages).
 | Fact | Stamped by | Read by | Un-run default |
 |---|---|---|---|
 | `may_throw` | `hir_analyses::may_throw` | sema exception flow; codegen cleanup emission | not-throwing — no cleanup is emitted |
-| `subclass_closure` (exceptions half) | `hir_analyses::subclass_closure` | codegen `dispatch::catch_dispatch` | the fallback query `[expected]` — only the exact class matches |
+| `subclass_closure` (exceptions half) | `hir_analyses::subclass_closure` | codegen `read::class::catch_accepts`, asked by `exceptions/dispatch.rs` | the fallback query `[expected]` — only the exact class matches |
 | `termination` | `hir_analyses::termination` | codegen `termination.rs` | does not terminate |
 
 `may_throw` is the stamp with the widest blast radius in the compiler: a function

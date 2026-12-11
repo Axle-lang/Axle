@@ -14,7 +14,7 @@ default runs** — what the conservative answer protects against and what it ope
 
 `hir_analyses/{abi, arithmetic, bounds, dispatch, effects, layout, length, loops, memory, shared}` and
 `axle_hir_facts/src/{ownership, call, cfg, int, loops, place}`. The heaviest is
-`bounds/` (value-range, div-guard, dominance, and `relational/` with `dataflow`, `interproc`,
+`bounds/` (`range` for value-range, `bounds_dom` for dominance, and `relational/` with `dataflow`, `interproc`,
 `invariant`, `container`, `graph`, `fault`).
 
 ## Read first

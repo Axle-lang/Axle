@@ -140,7 +140,8 @@ alloca. Codegen reaches it through the one canonical wrapper
 entry block, where `mem2reg` can promote it. Each slot answers an `Addr` carrying
 the type it was allocated at, so a later read cannot pick its own width. The
 wrapper also registers `llvm.lifetime.start` beside the alloca and the slot for
-the matching `.end`. A caller that genuinely needs the bare pointer says `.ptr()`,
+the matching `.end`, at the levels that run the IR pipeline: only stack
+colouring reads the markers, and it does not run at the `-O0` floor. A caller that genuinely needs the bare pointer says `.ptr()`,
 which leaves the reach for one visible at the site that wanted it.
 
 ## Aggregates and ops

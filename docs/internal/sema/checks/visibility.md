@@ -80,8 +80,6 @@ the seam both the registration pass and the lowering pass cross. Not from
 the expression's span: a trait's default body and a `when` method are
 grafted onto classes declared in other files.
 
-> **Unverified:** the single write site of `ctx.current_module` in `declaration_visitor` was not located by search; only its reset in `hir_builder/ctx/crate_ctx.rs` was confirmed.
-
 ## Where the check lives
 
 One point per kind of access, and each is the point where that access is

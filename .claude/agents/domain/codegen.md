@@ -33,7 +33,7 @@ to add or change an HIR variant — it is the page that says where a lowerer goe
 
 | Where | What it answers |
 |---|---|
-| `docs/internal/codegen/` (34 pages) | `pipeline/`, `lowering/`, `optimization/`, `abi/` |
+| `docs/internal/codegen/` (50 pages) | `pipeline/`, `lowering/`, `optimization/`, `abi/` |
 | `docs/internal/codegen/pipeline/dispatch.md` | adding an HIR variant: which dispatcher, which lowerer |
 | `docs/internal/codegen/optimization/attrs-fn.md` | LLVM parameter and function attributes |
 | `crates/3-codegen/axle_codegen/src/hir_codegen/read/` | **the only door to the HIR** — `function.rs`, `layout.rs`, `memory.rs`, `place.rs`, `program.rs`, `class/` |

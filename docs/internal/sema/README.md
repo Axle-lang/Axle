@@ -2,7 +2,7 @@
 
 Sema transforms the AST into HIR and stamps every semantic decision (typing, ownership, exceptions, escape, effects) that codegen consumes.
 
-**What.** `axle_sema` turns a parsed program into a typed, checked, annotated HIR (`axle_hir`).
+**What.** `axle_sema` drives the pipeline that turns a parsed program into a typed, checked, annotated HIR (`axle_hir`): `axle_sema_lowering` builds it, `axle_sema_passes` checks and stamps it.
 **Why.** Codegen transcribes; it never re-derives a shape decision. Every such decision is a field
 written by a sema pass and read by codegen (see [`analyses/lowering-stamps.md`](analyses/lowering-stamps.md)).
 **How.** Four schedule tables run in a fixed order, each driven by the kernel `Pipeline`:
@@ -14,7 +14,7 @@ AST ──lower──▶ HIR ──pre-check──▶ HIR ──checks──▶ 
                             before checks  diagnostics   after checks      analyses_run bits
 ```
 
-The pipeline only runs past lowering on a clean program (`ProgramRun::run`, which `SemaPipeline::run_recovering` calls only when lowering reported nothing), and it re-checks for errors after the blocking checks before the rewrites start. The checks are blocking; the lowered HIR is still returned to tooling on error.
+The pipeline only runs past lowering on a clean program (`ProgramRun::run`, which `SemaPipeline::run_recovering` calls only when neither the request nor lowering has reported an error), and it re-checks for errors after the blocking checks before the post-check rewrites start. The checks are blocking; the lowered HIR is still returned to tooling on error.
 
 ## Public surface
 
@@ -143,7 +143,7 @@ The whole-run driver, in `axle_sema` beside `api.rs`.
 #### `hir_builder/`
 
 - `mod.rs` — module wiring and re-exports.
-- `pre_passes/` — AST vetting, and the lowering passes: `preregister_ids` (reservations in `preregister_reserve`), `preregister_signatures`, `field_layouts`, `lower_decls`.
+- `pre_passes/` — AST vetting, and the lowering passes: `preregister_ids` (reservations in `preregister_reserve`), `preregister_signatures`, `field_layouts`, `method_tables`, `inheritance_check`, `inheritance_clause`, `lower_decls`.
 - `tables/` — `names.rs` (phase-1 name → id maps), `signatures.rs` (phase-2 shape tables), `exports.rs`.
 - `narrowing/` — `null_propagate.rs`, `null_scope.rs`.
 - Lowering folders: `ctx/`, `expr/`, `stmt/`, `function/`, `type_def/`, `types/`, `stdlib_class/`, `bounds/`.
@@ -160,7 +160,7 @@ Blocking diagnostics, sequenced by the `checks_schedule.rs` table (run by the ke
 | `concurrency/` | `double_await`; `async_check` E0721-E0726 (async state-machine structural gates), E0767, E0769; `closure_capture` E0734; `handle_origins` (the launch tracer `async_check` and `exception_check` share) |
 | `traits/` | `trait_conformance` E0026/E0029/E0030; `trait_field_gate` E0709; `trait_handle_dispatch` E0610. `value_trait_use` E0605 runs later, after the analyses, since it needs `trait_dispatch_rows` |
 | `types/` | `aggregate_equality` E0761; `print_args` E0775; `enum_payload`; `nullable_repr`; `shared_value_type` E0789 (`share` of a `struct` / `enum` value); `return_type`; `range_check` E0517/E0518 |
-| `ffi/` | `extern_layout`, `catalogued_import` |
+| `ffi/` | `extern_layout`, `catalogued_import`, `bounded_foreign` (E0822) |
 | `flow/` | reachability, missing return, definite assignment, break/continue, non-bool condition |
 | `ctor_field_init/` | E0740 (a ctor that may leave a non-nullable heap field uninitialised, and the class that declares no constructor to fill one); E0777 (a derived constructor that may complete without reaching `super(...)`) |
 | root | `impl_target_shape` E0783 / E0784 (a block target read through its resolved definition), `impl_unsupported_call` (a bound call to a method an impl marks `unsupported`), `zero_init_owner` (the E0740 predicate: whether a field left at zero is a live pointer that is not there), `allocation_count` E0762, `unsupported_features`, `main_present` |
@@ -183,12 +183,12 @@ HIR rewrites. The pre-check and post-check ones are two tables in
 
 | Where the pass runs | Modules |
 |---|---|
-| Pre-check table | `synth_destructors/`, `bound_dispatch`, `param_passing/`, `for_of_range_end`, `const_fold`, `peephole`, `abs_idiom`, `array_idioms`, `retention`, `result_alias`, `factory_inline/`, `ctor_inline/`, `escape_analyse`, `escape/`, `upsert_idiom/`, `string_acquire/`, `materialize_temps` |
+| Pre-check table | `site_constructor`, `synth_destructors/`, `bound_dispatch`, `object_sharing`, `crate_symbols`, `param_passing/`, `for_of_range_end`, `const_fold`, `peephole`, `abs_idiom`, `array_idioms`, `retention`, `result_alias`, `factory_inline/`, `ctor_inline/`, `escape_analyse`, `escape/` (`escape_promote`), `returns_owned_string`, `upsert_idiom/`, `string_acquire/`, `returns_owned_string_after_acquire`, `materialize_temps` |
 | Post-check table | `inline_trivial/`, `self_tail_call/`, the `const_fold` / `peephole` cleanups, `safe_field_narrow`, `div_guard` (its body lives in `hir_analyses/arithmetic/div_guard.rs`), `licm/`, `cse`, `dce`, `branch_outline/`, `unzeroed_alloc/`, `monotonic_break/`, `auto_vectorize/`, `gather_prefetch/`, `strength_reduce`, `ptr_offset`, `slot_class/` |
 | Blocking table, among the checks | `payload_binder_move`, `own_arg_temps`, `rebound_shared_params`, `param_rc_convention`, `local_nullability`, `refcount_balance`, `shared_trait_call`, `drop_insertion/`, `shared_trait_destroy`, `return_widening` |
 | Analyses table | `numeric/mersenne_modulo/`, the body of the `mersenne_modulo` row: it reads `range`'s intervals, which no transform row can |
 
-`window_proof`, the eleventh transform of the blocking table, is run by
+`window_proof`, the first row of the blocking table, is run by
 `hir_analyses/bounds/range`; its verifier is `hir_checks::window_contract`.
 
 `hir_passes::LocalMinter` is the single pass-temporary local minter. It is
@@ -205,6 +205,7 @@ analyses table.
 |---|---|
 | `schedule.rs` | the ordered rows |
 | `schedule_row.rs` | the row type, the run context, the `optional` marker and the `analysis!` / `rewrite!` macros that write a row |
+| `schedule_calls.rs` | the call-contract rows (`address_taken`, `call_convention`, `failure_record`, `return_pointer_claim`, `window_claims`), spliced in after `abandoned_release` |
 | `schedule_bounds.rs` | the bounds-family rows (`range` / `bounds_dom` / `bounds_redundancy`, then the relational-fault group through the three `*_post_fault` rows), spliced back at their two points, `template_body` / `realloc_idiom` sitting between them |
 
 **Rows, in order:**
@@ -270,7 +271,7 @@ Other cases:
 
 #### `pass/`
 
-The Axle half of the kernel's pass driver, read by all three schedule tables and owned by none. None of the three files derives anything from a program, which is what keeps them out of `axle_hir_facts`.
+The Axle half of the kernel's pass driver, read by all four schedule tables and owned by none. None of the three files derives anything from a program, which is what keeps them out of `axle_hir_facts`.
 
 - `facts.rs` — `FactSet` / `SemaFact`: *which* facts exist, so a row declares what its rewrite destroys and the driver clears it. Applying an invalidation **clears** rather than recomputes, so the direction of conservativity inverts here and a row declares a fact only when it genuinely breaks it.
 - `report.rs` — the one sink turning a kernel `OrderError`, or a refused request to drop a mandatory transform, into `SemanticError::pass_schedule_invalid`.

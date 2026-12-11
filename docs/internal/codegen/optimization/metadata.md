@@ -1,6 +1,6 @@
 # LLVM metadata — `!tbaa` + `!range` + `!invariant.load` + `!nonnull` + `!dereferenceable` + `!noundef` + `!align` + `!prof` + `!unpredictable` + `distinct !{}` + fast-math
 
-`hir_codegen/optimization/metadata/{tbaa,range_md,invariant_md,nonnull_md,dereferenceable_md,noundef_md,branch_weights,unpredictable_md,align_md}.rs` — `!node` metadata attached to LLVM instructions. Fast-math is an *intrinsic flag* (lives in `optimization/intrinsics/fast_math.rs`) but listed here because it ships with the same kind of "stamp on the instruction" feel.
+`hir_codegen/optimization/metadata/{range_md,invariant_md,nonnull_md,dereferenceable_md,noundef_md,branch_weights,unpredictable_md,align_md}.rs` and the `tbaa/` folder beside them — `!node` metadata attached to LLVM instructions. Fast-math is an *intrinsic flag* (lives in `optimization/intrinsics/fast_math.rs`) but listed here because it ships with the same kind of "stamp on the instruction" feel.
 
 **What.** The `!node` metadata codegen attaches to loads, stores and branches: alias classes (`!tbaa`), value bounds (`!range`), immutability (`!invariant.load`), null and definedness claims, alignment, branch weights and fast-math flags.
 

@@ -117,8 +117,8 @@ Constants in `axle_common::lang::exception_name` so Rust and HIR never drift: `I
 
 `build.rs` emits into `OUT_DIR`:
 
-- `stdlib.bc` — merged LLVM bitcode of every non-native function body. `axle_cli::pipeline` `include_bytes!`s this and
-  links it into the user binary.
+- `stdlib.bc` — merged LLVM bitcode of every non-native function body. `axle_stdlib` `include_bytes!`s this into `STDLIB_BITCODE`, and
+  `axle_cli::pipeline` links it into the user binary.
 - `stdlib_meta.bin` — bincode-serialised `StdlibMetadata` (modules, prelude, exception classes, internal-role table).
   Sema reads it once per process.
 

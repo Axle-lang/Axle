@@ -14,7 +14,7 @@ sync, and a reorganisation of the docs tree is one edit per affected skill, not 
 ## The discovery constraint — why the grouping is a name prefix
 
 A skill is discovered **only** at `.claude/skills/<name>/SKILL.md`, one level deep. A
-nested directory (`.claude/skills/memory/tiers/SKILL.md`) is never loaded, and a skill
+nested directory (`.claude/skills/<group>/<name>/SKILL.md`) is never loaded, and a skill
 file at any other depth is invisible. Grouping therefore lives in the **name**, not in the
 folder tree. A skill added mid-session is picked up on the next turn — no restart.
 

@@ -35,7 +35,7 @@ Routers: `axle-docs-language` and `axle-docs-lsp`.
 |---|---|
 | `docs/internal/language.md` | the index over `language/` — the surface as a user writes it |
 | `docs/internal/language/` (12 pages) | one page per syntax area; `docs/internal/language/unimplemented.md` says what parses and does not work |
-| `docs/internal/lsp/` (10 pages) | the language-server surface and its per-feature pages |
+| `docs/internal/lsp/` (12 pages) | the language-server surface and its per-feature pages |
 | `docs/internal/fmt/` | formatting behaviour |
 | `crates/1-frontend/axle_lexer/` | tokens, trivia, spans |
 | `crates/1-frontend/axle_parser/` | the grammar and the parse errors |

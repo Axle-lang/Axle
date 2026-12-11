@@ -40,7 +40,7 @@ source .axle  →  AST  →  HIR  →  LLVM IR  →  binaire natif
                parser     (L2)        (L3)
 ```
 
-- **AST** (`axle_ast`, L0) — *ce qui a été écrit*. Fidèle à la syntaxe, naïf sur
+- **AST** (`axle_ast`, L1) — *ce qui a été écrit*. Fidèle à la syntaxe, naïf sur
   le sens : un nom y est un nom, pas encore une cible ; un `new T()` y est un
   appel, pas encore un tier d'allocation. Il porte les `Span`, et c'est à ce
   titre qu'il survit jusque dans les diagnostics.
