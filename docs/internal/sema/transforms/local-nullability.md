@@ -9,7 +9,7 @@ null its type denies.
 wrote it. A refcount operation on such a binding needs its null test; on a
 proven binding the test is dropped.
 
-Code: `crates/2-sema/axle_sema/src/hir_passes/nullability/`.
+Code: `crates/2-sema/axle_sema_passes/src/hir_passes/nullability/`.
 
 ## What is stamped, and who reads it
 
@@ -137,9 +137,9 @@ a second time.
 
 | What | Where |
 |---|---|
-| each rule on real front-end programs | `crates/2-sema/axle_sema/src/tests/local_nullability.rs` |
+| each rule on real front-end programs | `crates/2-sema/axle_sema/tests/pipeline/local_nullability.rs` |
 | the interprocedural proof on front-end programs, and against a round-by-round proof | `hir_passes/nullability/param_nullability_tests.rs` |
 | the reading and the per-frame proof on hand-built bodies | the test modules of `body_reading.rs`, `value_needs.rs`, `local_nullability.rs` |
 | the solver against the round engine, exhaustively | `axle_sema_kernel/src/dataflow/conjunctive.rs` |
 
-Guard: `cargo test -p axle_sema --lib nullability`.
+Guard: `cargo test -p axle_sema_passes --lib nullability` and `cargo test -p axle_sema --test pipeline nullability`.

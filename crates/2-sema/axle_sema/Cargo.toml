@@ -10,17 +10,18 @@ axle_ast.workspace = true
 axle_common.workspace = true
 axle_diagnostics.workspace = true
 axle_hir.workspace = true
-axle_hir_facts.workspace = true
 axle_sema_base.workspace = true
-axle_sema_kernel.workspace = true
-serde.workspace = true
+axle_sema_lowering.workspace = true
+axle_sema_passes.workspace = true
 
 [dev-dependencies]
-# The hand-built-table constructors, for the unit tests that exercise a lowerer
-# against a fact table rather than against a whole program.
+# The hand-built-table constructors, for the tests that read a fact table
+# built by hand beside the one a whole program yields.
 axle_hir_facts = { workspace = true, features = ["testing"] }
 axle_lexer.workspace = true
 axle_parser.workspace = true
 axle_runtime.workspace = true
+axle_sema_kernel.workspace = true
+axle_sema_testkit.workspace = true
 axle_stdlib.workspace = true
 bincode.workspace = true

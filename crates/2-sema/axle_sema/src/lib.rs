@@ -1,11 +1,13 @@
 //! Layer: L2 — Analysis — pure functions over the L1 structures.
-//! Depends on: axle_ast (L1), axle_common (L1), axle_diagnostics (L1), axle_hir (L1), axle_hir_facts (L2), axle_sema_base (L2), axle_sema_kernel (L0).
+//! Depends on: axle_ast (L1), axle_common (L1), axle_diagnostics (L1), axle_hir (L1), axle_sema_base (L2), axle_sema_lowering (L2), axle_sema_passes (L2).
 //!
-//! Semantic analysis (Phase 04).
+//! Semantic analysis: the public API and the driver.
 //!
-//! Single-pass HIR-first pipeline: every diagnostic is emitted
-//! either by a pre-registration walker (`preregister_ids`) or by
-//! one of the HIR-based checks under `hir_checks`.
+//! Entry: one `axle_ast::Program` per crate of the build. Exit: the stamped
+//! `HirProgram` codegen reads, or the diagnostics the program earned. The
+//! lowering is `axle_sema_lowering`, everything done to the HIR afterwards is
+//! `axle_sema_passes`; this crate orders the two and gates the second on a
+//! program the first left clean.
 
 // Module docs use a hanging-indent style for list items where
 // continuation lines align past the bullet column. Suppress
@@ -13,26 +15,14 @@
 // rather than reflowing the existing tables.
 #![allow(clippy::doc_overindented_list_items)]
 
+mod api;
 pub(crate) mod driver;
-pub(crate) mod hir_analyses;
-pub(crate) mod hir_builder;
-pub(crate) mod hir_checks;
-pub(crate) mod hir_passes;
-pub(crate) mod pass;
 
-#[cfg(test)]
-mod tests;
-
-pub(crate) use axle_sema_base::assignability;
-pub(crate) use axle_sema_base::error;
-pub(crate) use axle_sema_base::int_eval;
+pub use api::{declared_bindings, AnalyzeOptions, CrateInput};
+pub use axle_sema_base::options::{EntryPoint, OptionalPasses, TrivialInlining, UnreachedBodies};
+pub use axle_sema_base::transform::Transform;
 pub use axle_sema_base::{ErrorCode, NameKind, SemanticError, SemanticErrorData};
-pub use hir_builder::annotation::DeclaredBinding;
-pub use hir_builder::{
-    declared_bindings, AnalyzeOptions, CrateInput, DeclaredBindings, EntryPoint, OptionalPasses,
-    TrivialInlining, UnreachedBodies,
-};
-pub use hir_passes::transform::Transform;
+pub use axle_sema_lowering::lowering::{DeclaredBinding, DeclaredBindings};
 
 use axle_ast::Program;
 pub use axle_common::NodeId;
@@ -54,7 +44,7 @@ pub fn analyze_with_opts(
     program: &Program,
     opts: AnalyzeOptions<'_>,
 ) -> SemanticResult<HirProgram> {
-    hir_builder::build_hir_with_opts(program, opts)
+    api::build_hir_with_opts(program, opts)
 }
 
 /// Like [`analyze_with_opts`] but **always** returns the lowered HIR,
@@ -67,16 +57,16 @@ pub fn analyze_recovering(
     program: &Program,
     opts: AnalyzeOptions<'_>,
 ) -> (HirProgram, Vec<SemanticError>) {
-    hir_builder::build_hir_recovering_with_opts(program, opts)
+    api::build_hir_recovering_with_opts(program, opts)
 }
 
 /// Workspace entry point — analyse N dependency-ordered crates into one
 /// [`HirProgram`] with crate-aware name resolution, `pub` visibility,
 /// and crate-mangled symbols. See
-/// `hir_builder::build_workspace_with_opts`.
+/// [`api::build_workspace_with_opts`].
 pub fn analyze_workspace(
     crates: &[CrateInput],
     opts: AnalyzeOptions<'_>,
 ) -> SemanticResult<HirProgram> {
-    hir_builder::build_workspace_with_opts(crates, opts)
+    api::build_workspace_with_opts(crates, opts)
 }

@@ -1180,8 +1180,8 @@ pub fn resolved(index: u32) -> TypeId {
 
 #[test]
 fn test_static_call_with_a_prepended_self_is_rejected() {
-    let t = tree(&[(
-        "hir_builder/expr/calls.rs",
+    let t = tree_at(&[(
+        "crates/2-sema/axle_sema_lowering/src/hir_builder/expr/calls.rs",
         r#"
 pub fn dispatch(ctx: &mut Ctx, args: &mut Vec<Expr>, is_static: bool) {
     if is_static {
@@ -1207,8 +1207,8 @@ impl Ctx {
 
 #[test]
 fn test_an_ordinary_insert_at_zero_is_accepted() {
-    let t = tree(&[(
-        "hir_builder/expr/calls.rs",
+    let t = tree_at(&[(
+        "crates/2-sema/axle_sema_lowering/src/hir_builder/expr/calls.rs",
         r#"
 pub fn prepend(args: &mut Vec<u32>, first: u32) {
     args.insert(0, first);
@@ -2651,7 +2651,7 @@ fn test_object_emit_in_a_comment_is_not_a_call() {
 #[test]
 fn test_visibility_resolved_outside_the_resolver_is_rejected() {
     let t = tree_at(&[(
-        "crates/2-sema/axle_sema/src/hir_checks/member_access.rs",
+        "crates/2-sema/axle_sema_passes/src/hir_checks/member_access.rs",
         r#"
 pub fn reachable(v: Visibility) -> bool {
     match v {
@@ -2674,7 +2674,7 @@ pub fn reachable(v: Visibility) -> bool {
 #[test]
 fn test_visibility_projection_onto_a_coarser_ladder_is_accepted() {
     let t = tree_at(&[(
-        "crates/2-sema/axle_sema/src/hir_builder/type_def/mod.rs",
+        "crates/2-sema/axle_sema_lowering/src/hir_builder/type_def/mod.rs",
         r#"
 pub fn to_hir(v: Visibility) -> HirVisibility {
     match v {
@@ -2692,7 +2692,7 @@ pub fn to_hir(v: Visibility) -> HirVisibility {
 #[test]
 fn test_visibility_a_partial_reading_is_accepted() {
     let t = tree_at(&[(
-        "crates/2-sema/axle_sema/src/hir_checks/partial.rs",
+        "crates/2-sema/axle_sema_passes/src/hir_checks/partial.rs",
         r#"
 pub fn is_file_scoped(v: Visibility) -> bool {
     match v {
@@ -2710,7 +2710,7 @@ pub fn is_file_scoped(v: Visibility) -> bool {
 #[test]
 fn test_visibility_the_resolver_is_accepted() {
     let t = tree_at(&[(
-        "crates/2-sema/axle_sema/src/hir_builder/visibility/mod.rs",
+        "crates/2-sema/axle_sema_lowering/src/hir_builder/visibility/mod.rs",
         r#"
 pub fn is_visible_here(v: Visibility) -> bool {
     match v {
@@ -3009,7 +3009,7 @@ fn test_a_hir_node_s_own_id_read_off_a_parameter_is_accepted() {
 }
 
 const FUNC_MODEL: &str = "crates/0-base/axle_hir/src/program/model/function.rs";
-const A_SEMA_PASS: &str = "crates/2-sema/axle_sema/src/hir_analyses/effects/may_throw.rs";
+const A_SEMA_PASS: &str = "crates/2-sema/axle_sema_passes/src/hir_analyses/effects/may_throw.rs";
 
 /// A node struct with one fact behind a setter, for the write fixtures below.
 const STAMPED_FUNCTION: &str = "pub struct HirFunction {\n    pub may_throw: bool,\n}\n\nimpl HirFunction {\n    pub fn set_may_throw(&mut self, v: bool) {\n        self.may_throw = v;\n    }\n}\n";
@@ -3218,7 +3218,7 @@ impl HirLValue {
 // ── every decision axis is answered ────────────────────────────────────────
 
 const SUBJECT_DEF: &str = "crates/0-base/axle_hir/src/decision/subject.rs";
-const A_PASS: &str = "crates/2-sema/axle_sema/src/hir_passes/tail.rs";
+const A_PASS: &str = "crates/2-sema/axle_sema_passes/src/hir_passes/tail.rs";
 
 /// A variant nobody files. A reader asking about it gets empty, which is
 /// exactly what a *satisfied* query looks like — so the answer reads as

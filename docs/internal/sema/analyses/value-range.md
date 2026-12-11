@@ -53,7 +53,7 @@ Each tier proves a different fact, so each reaches a different set of guards:
 The bounds-elision tiers run in sequence, each pass only upgrading
 `Checked → Elided`, and the stamp records which tier did it first
 (`Stamped<BoundsCheckPolicy>`, [`../typing/bounds-analysis.md`](../typing/bounds-analysis.md)). The schedule table is
-`crates/2-sema/axle_sema/src/hir_analyses/schedule.rs`; the bounds-tier rows
+`crates/2-sema/axle_sema_passes/src/hir_analyses/schedule.rs`; the bounds-tier rows
 (`range`, `bounds_dom`, `bounds_redundancy`) are built in `schedule_bounds.rs`.
 The part that matters here, with `…` for rows that do not touch these guards:
 
@@ -78,7 +78,7 @@ the code-motion rows and hand them a division that cannot trap. Every row that r
 | `range` | `len_source` | reads the length source stamped on each access |
 | `bounds_dom` | `range`, `len_source` | reads `range`'s stamps and the stamped length source |
 | `bounds_redundancy` | `range`, `index_signedness` | reads `range`'s stamps and the lower-bound witness `relational::proven_nonneg_locals` |
-| `positive_range` | `range` | reads the intervals `range` fills (`crates/2-sema/axle_sema/src/hir_analyses/arithmetic/positive_range.rs`) to recover the variable divisors `div_guard` refused. It folds into the plan `div_guard` wrote, and that row sits in the transform table, so no `requires` here can name it: phase order holds the position and `whole_order`'s tests pin it |
+| `positive_range` | `range` | reads the intervals `range` fills (`crates/2-sema/axle_sema_passes/src/hir_analyses/arithmetic/positive_range.rs`) to recover the variable divisors `div_guard` refused. It folds into the plan `div_guard` wrote, and that row sits in the transform table, so no `requires` here can name it: phase order holds the position and `whole_order`'s tests pin it |
 | `index_signedness` | — | runs *before* `range`, so an interval is no source for it: it classifies an index from the literal seed and from the declared window of a bounded slot the body never writes (`index_signedness/window_seed.rs`), both premises that need no interpretation. What `range` proves about an index or a range bound is filed in `nonneg_values` for the passes after it |
 | `loop_bounds_hoist` (optional) | `template_body`, `len_source`, `termination`, `may_throw_post_fault`, `trait_dispatch_rows` | runs late, so the length it hoists against is already stamped and a callee is admitted on its final exception set and termination proof; a trait call is admitted on the bodies of its dispatch rows |
 
@@ -189,7 +189,7 @@ like an explicit `return`.
 
 ## Complement — `loop_bounds_hoist`
 
-`crates/2-sema/axle_sema/src/hir_analyses/loops/loop_bounds_hoist/` replaces a
+`crates/2-sema/axle_sema_passes/src/hir_analyses/loops/loop_bounds_hoist/` replaces a
 counted loop nest's **per-iteration** bounds guards with ONE preheader precheck
 per access group, then elides the in-body guards. It covers both
 `for (i of L..n) { arr[i] }` and the counted `while`
@@ -238,7 +238,7 @@ precheck type on a vector main loop.
 | Item | State | Where it would plug in |
 |---|---|---|
 | `loop_bounds_hoist` refuses a loop whose body calls a callee that is not stable | by design: a callee that loops, throws, recurses, frees, re-points an array or stores through a pointer may move what the precheck read | [`effects.md`](effects.md), [`relational/limits.md`](relational/limits.md) |
-| Hoist of a generic template body | by design: the template is skipped and its concrete instance is hoisted, because the precheck does not survive the per-instance clone | `crates/2-sema/axle_sema/src/hir_analyses/loops/loop_bounds_hoist/run.rs` (`run`) |
+| Hoist of a generic template body | by design: the template is skipped and its concrete instance is hoisted, because the precheck does not survive the per-instance clone | `crates/2-sema/axle_sema_passes/src/hir_analyses/loops/loop_bounds_hoist/run.rs` (`run`) |
 
 ---
 

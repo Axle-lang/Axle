@@ -84,7 +84,7 @@ ICE rather than a user diagnostic. The rule makes the illegal program a
 clean compile-fail and keeps the codegen "must have an initialiser"
 message a genuinely-unreachable invariant (`sema decides, codegen
 reads`). The control-flow walk is not this rule's own: it is
-`crates/2-sema/axle_sema/src/hir_checks/flow/assignment_flow.rs`, the one reading of how branches, loops, `try`,
+`crates/2-sema/axle_sema_passes/src/hir_checks/flow/assignment_flow.rs`, the one reading of how branches, loops, `try`,
 short-circuit operands and `match` arms combine assignments, shared with
 `ctor_field_init` (E0740 / E0777) through the `AssignmentFacts` trait and
 the kernel's `dataflow::must_assigned::MustAssigned` lattice. This directory
@@ -104,7 +104,7 @@ surviving arm did assign.
 
 A loop is read through `LoopParts` (which end of the cycle runs the test,
 whether the test can end the loop, where the update sits) by
-`crates/2-sema/axle_sema/src/hir_checks/flow/assignment_flow/loops.rs`, and walked once: the assigned set only grows along
+`crates/2-sema/axle_sema_passes/src/hir_checks/flow/assignment_flow/loops.rs`, and walked once: the assigned set only grows along
 a path, so the back edge brings nothing the entry lacks.
 
 | Point | State it is read under |

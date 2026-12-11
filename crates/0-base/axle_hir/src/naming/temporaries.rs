@@ -67,7 +67,7 @@ pub fn own_discarded_temp(local: LocalId) -> String {
 }
 
 /// The function a heavy branch of `parent` is moved into so `parent` folds
-/// small (`axle_sema::hir_passes::branch_outline`). The `$` cannot appear in a
+/// small (`axle_sema_passes::hir_passes::branch_outline`). The `$` cannot appear in a
 /// source identifier, so the name never collides with user code.
 pub fn outlined_tail(parent: &str) -> String {
     format!("{parent}$tail")

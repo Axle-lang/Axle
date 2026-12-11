@@ -190,10 +190,10 @@ a generic class instance is found only if the function name begins with that of 
    E0784 falls for it.
 4. Migration by `axle fix` (§865).
 
-**Where**: `crates/2-sema/axle_sema/src/hir_builder/type_def/trait_impl.rs`,
-`crates/2-sema/axle_sema/src/hir_builder/stdlib_class/instantiate/bounds.rs` (`satisfies`,
+**Where**: `crates/2-sema/axle_sema_lowering/src/hir_builder/type_def/trait_impl.rs`,
+`crates/2-sema/axle_sema_lowering/src/hir_builder/stdlib_class/instantiate/bounds.rs` (`satisfies`,
 `graft_structural_impl`), `crates/1-frontend/axle_parser/src/declarations/derive/`,
-`crates/2-sema/axle_sema/src/hir_builder/expr/dispatch/calls/traits/trait_qualified.rs`,
+`crates/2-sema/axle_sema_lowering/src/hir_builder/expr/dispatch/calls/traits/trait_qualified.rs`,
 `crates/0-base/axle_hir/src/program/query/trait_slot.rs`.
 **Docs**: `docs/internal/language/traits-and-generics.md`, `classes-and-structs.md`, the tour.
 **Guard**: `impl … for` of a generic trait, a bound without a written conformance refused, two
@@ -215,7 +215,7 @@ let level = lum > 0.5 ? 7 : 3;                 // the only accepted form
 already does), then removal of the ternary with a hint, migrated by `axle fix` (§865).
 **Where**: `crates/0-base/axle_ast/src/statement.rs`, `crates/0-base/axle_ast/src/expression/mod.rs`
 (`Ternary`), `crates/1-frontend/axle_parser/src/expressions/infix.rs`,
-`crates/2-sema/axle_sema/src/hir_builder/expr/ctrl/match_expr/mod.rs` (the block that already yields).
+`crates/2-sema/axle_sema_lowering/src/hir_builder/expr/ctrl/match_expr/mod.rs` (the block that already yields).
 **Guard**: a `compile_pass` that binds an `if` to a `let`, a `compile_fail` for an `if` without
 `else` in value position.
 **Size**: M.
@@ -233,7 +233,7 @@ let b = Score::v(tile);   // E0501 : `tile` consumed by an `own` argument
 
 **Target**: a qualified call on a value calls the body of the type directly, as
 `bound_dispatch` does for a bound, without a box.
-**Where**: `crates/2-sema/axle_sema/src/hir_builder/expr/dispatch/calls/traits/trait_qualified.rs`.
+**Where**: `crates/2-sema/axle_sema_lowering/src/hir_builder/expr/dispatch/calls/traits/trait_qualified.rs`.
 **Guard**: two qualified calls on the same struct in a `compile_pass`.
 **Size**: S.
 
@@ -249,7 +249,7 @@ structural conformance already in place; or an `operator +` member reserved for
 value `struct`, a minimal and opt-in scope).
 
 **Where**: `crates/1-frontend/axle_lexer` (no `operator` keyword),
-`crates/2-sema/axle_sema/src/hir_builder/expr/binary/arith.rs` (`check`, refusal of the
+`crates/2-sema/axle_sema_lowering/src/hir_builder/expr/binary/arith.rs` (`check`, refusal of the
 non-numeric operands), `crates/2-sema/axle_sema_base/src/error/msg/arith.rs`
 (`arithmetic_non_numeric`).
 **Docs**: no page of `docs/internal/` treats the subject (neither refusal nor plan).
@@ -277,7 +277,7 @@ better (a dedicated code that names the inline sizing and the workaround
 `Shared<Inner>`, already admitted in payload); recursive inline union with a depth ceiling (keeps the property « never the heap », costs a size analysis and a recursion
 diagnostic).
 
-**Where**: `crates/2-sema/axle_sema/src/hir_checks/types/enum_payload.rs` (refusal),
+**Where**: `crates/2-sema/axle_sema_passes/src/hir_checks/types/enum_payload.rs` (refusal),
 `crates/2-sema/axle_sema_base/src/error/msg/flow.rs` (`enum_payload_unsupported`, E0001),
 `crates/3-codegen/axle_codegen/src/hir_codegen/types/decl_types.rs` (`enum_body`,
 inline union sized to the largest variant).
@@ -335,9 +335,9 @@ external with a mangled name per class.
 in a model built on the single owner. This is said in the docs at the same
 place as the feature.
 
-**Where**: `crates/2-sema/axle_sema/src/hir_builder/pre_passes/class_statics.rs`
+**Where**: `crates/2-sema/axle_sema_lowering/src/hir_builder/pre_passes/class_statics.rs`
 (registration), `crates/3-codegen/axle_codegen/src/hir_codegen/expr/leaves/globals.rs`
-(materialisation), `crates/2-sema/axle_sema/src/hir_passes/loops/licm/invariance.rs`
+(materialisation), `crates/2-sema/axle_sema_passes/src/hir_passes/loops/licm/invariance.rs`
 (`ExternalCheck`, `_ => {}` arm line 289), `crates/0-base/axle_hir/src/program/model/type_def.rs`
 (`HirGlobal`).
 **Docs**: `docs/internal/language/` (the page on classes and statics); `docs/internal/codegen/`
@@ -364,9 +364,9 @@ Two gaps, one type, and they hold together.
 - **No auto-dereference.** `HirType::peel_class_id`
   (`crates/0-base/axle_hir/src/ty/peel.rs`) stops at `HirType::Ptr` — its test
   `test_peel_class_id_stops_at_a_pointer` says so — and `resolve_field_or_error`
-  (`crates/2-sema/axle_sema/src/hir_builder/expr/access_grp/access.rs`) calls it,
+  (`crates/2-sema/axle_sema_lowering/src/hir_builder/expr/access_grp/access.rs`) calls it,
   so `p.champ` is an **E0016**. `(*p).champ` is mandatory. On the write side,
-  `field_access_lvalue` (`crates/2-sema/axle_sema/src/hir_builder/expr/access_grp/lvalue.rs`)
+  `field_access_lvalue` (`crates/2-sema/axle_sema_lowering/src/hir_builder/expr/access_grp/lvalue.rs`)
   already gates `unsafe` (E0707) then fails on the same peel.
 - **No `p + n`.** `p[i]` is delivered (`HirType::peel_indexable` peels
   `Ptr(Some(inner))`, read **and** write); producing an offset pointer to store
@@ -392,9 +392,9 @@ domain, so widening the pointer surface narrows
 what the compiler knows. To answer before the syntax is set, not after.
 
 **Where**: `crates/0-base/axle_hir/src/ty/peel.rs` (`peel_class_id`),
-`crates/2-sema/axle_sema/src/hir_builder/expr/access_grp/access.rs`
-(`resolve_field_or_error`), `crates/2-sema/axle_sema/src/hir_builder/expr/access_grp/lvalue.rs`
-(`field_access_lvalue`, E0707 gate), `crates/2-sema/axle_sema/src/hir_builder/expr/binary/arith.rs`
+`crates/2-sema/axle_sema_lowering/src/hir_builder/expr/access_grp/access.rs`
+(`resolve_field_or_error`), `crates/2-sema/axle_sema_lowering/src/hir_builder/expr/access_grp/lvalue.rs`
+(`field_access_lvalue`, E0707 gate), `crates/2-sema/axle_sema_lowering/src/hir_builder/expr/binary/arith.rs`
 (no `HirType::Ptr` arm).
 **Docs**: `docs/internal/memory/philosophy.md` («Raw pointers are confined»),
 `docs/internal/sema/checks/unsafe-gate.md`.
@@ -472,7 +472,7 @@ A corollary not to mistake for a bug: `unsafe_depth` lives on `FunctionCtx` and 
 not propagated to callers — this is documented and intended
 (`docs/internal/sema/checks/unsafe-gate.md`).
 
-**Where**: `crates/2-sema/axle_sema/src/hir_builder/expr/dispatch/calls/path/free_function.rs`
+**Where**: `crates/2-sema/axle_sema_lowering/src/hir_builder/expr/dispatch/calls/path/free_function.rs`
 (no gate on the foreign call), `crates/5-stdlib/axle_stdlib/axle/ffi/README.md`
 (documented libc/libm surface).
 **Docs**: `docs/internal/memory/philosophy.md` (list of gated operations),
@@ -537,7 +537,7 @@ operand (`type_ops::report_provable_truncation`). One shape it cannot reach:
   the diagnostic, a CLI flag to raise it, and a decision about which
   unprovable narrowings are worth naming. Shares its mechanism with §75.
 
-**Where**: `crates/2-sema/axle_sema/src/hir_builder/expr/coerce/type_ops.rs` (`report_provable_truncation`),
+**Where**: `crates/2-sema/axle_sema_lowering/src/hir_builder/expr/coerce/type_ops.rs` (`report_provable_truncation`),
 `crates/0-base/axle_diagnostics` (no `W0xxx` producer).
 **Docs**: `docs/internal/sema/` (page on numeric conversions).
 **Repro**: `(c - first) as i8` with `first` unbounded: no diagnostic, silent truncation;
@@ -607,9 +607,9 @@ file-only text wrappers (`BufferedReader` /
 `FileOutputStream`, handle theft).
 
 **Where**: `crates/1-frontend/axle_parser/src/declarations/structs/class.rs`
-(`is_shared`), `crates/2-sema/axle_sema/src/hir_builder/type_def/mod.rs`
-(`lower_field`), `crates/2-sema/axle_sema/src/hir_builder/expr/dispatch/calls/traits/trait_box/mod.rs`
-(`try_box_coercion`, not hooked to the field store), `crates/2-sema/axle_sema/src/hir_checks/`
+(`is_shared`), `crates/2-sema/axle_sema_lowering/src/hir_builder/type_def/mod.rs`
+(`lower_field`), `crates/2-sema/axle_sema_lowering/src/hir_builder/expr/dispatch/calls/traits/trait_box/mod.rs`
+(`try_box_coercion`, not hooked to the field store), `crates/2-sema/axle_sema_passes/src/hir_checks/`
 (`trait_field_gate`, E0709).
 **Docs**: `docs/internal/sema/` (trait typing), `docs/internal/memory/` (field ownership).
 **Repro**: `source : own InputStream` parses; the qualifier is lost at lowering.
@@ -652,9 +652,9 @@ modernise a module with native functions, but two cases remain blocked:
   diagnostic that names the form. Workaround: `use …::SeekOrigin;` then the bare
   `SeekOrigin::END`.
 
-**Where**: `crates/2-sema/axle_sema/src/hir_builder/type_def/class.rs` (local
-declaration of the class, façade side), `crates/2-sema/axle_sema/src/hir_builder/expr/leaves/scoped_path.rs`
-(refusal of the module-qualified path), `crates/2-sema/axle_sema/src/hir_builder/stdlib_class/synthesize.rs`
+**Where**: `crates/2-sema/axle_sema_lowering/src/hir_builder/type_def/class.rs` (local
+declaration of the class, façade side), `crates/2-sema/axle_sema_lowering/src/hir_builder/expr/leaves/scoped_path.rs`
+(refusal of the module-qualified path), `crates/2-sema/axle_sema_lowering/src/hir_builder/stdlib_class/synthesize.rs`
 (heap / `i64` handle choice, via `handle_verdict.rs`).
 **Docs**: `docs/internal/stdlib/` (façades and handle classes), `docs/internal/sema/` (class lowering).
 **Repro**: `fs::SeekOrigin::END` → diagnostic from `scoped_path`; `use fs::SeekOrigin;`
@@ -735,7 +735,7 @@ named obstacle:
   rule would give a `match` that looks exhaustive and falls through to
   `axle_panic_msg`.
 
-- **Where**: `crates/2-sema/axle_sema/src/hir_builder/expr/ctrl/match_expr/pattern_lower.rs`
+- **Where**: `crates/2-sema/axle_sema_lowering/src/hir_builder/expr/ctrl/match_expr/pattern_lower.rs`
   (`convert_pattern`: the arm `_ => HirPattern::Unsupported(pat_msg::NON_LITERAL_EXPR)`
   absorbs the tuple and the float), `crates/1-frontend/axle_parser` (no product form in `Pattern`).
 - **Docs**: `docs/internal/sema/` (match), `docs/internal/language/` (patterns).
@@ -772,7 +772,7 @@ primitive, `String` boxing, `own`/`shared` trait-typed fields parse-only —
    scalar (`is_value_primitive`) or a copy-safe `struct` / `enum` value, and
    `HirType::String` is neither — because an escaping boxed `String` would
    use-after-free its buffer.
-   - **Where**: `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/` (binding classification, which does not claim a trait reference), `crates/2-sema/axle_sema/src/hir_passes/memory/synth_destructors/`, `crates/0-base/axle_hir/src/ty/` (`HirType`).
+   - **Where**: `crates/2-sema/axle_sema_passes/src/hir_passes/memory/drop_insertion/` (binding classification, which does not claim a trait reference), `crates/2-sema/axle_sema_passes/src/hir_passes/memory/synth_destructors/`, `crates/0-base/axle_hir/src/ty/` (`HirType`).
    - **Docs**: `docs/internal/sema/typing/traits-and-generics.md`, `docs/internal/memory/runtime/destructors.md`.
    - **What blocks**: an owned-trait representation is needed (`own D` / encapsulated trait); `String` stays excluded from box-on-coercion as long as its release is not guaranteed. A design decision before the code.
    - **Guard**: a single-release test for a box escaped through a trait-typed binding.
@@ -785,7 +785,7 @@ primitive, `String` boxing, `own`/`shared` trait-typed fields parse-only —
    equipped only by being named. A structural-conformance path for primitives,
    beside the one `satisfies` already runs for classes, would let a blanket
    form cover an unbounded set later. Ergonomics, no soundness.
-   - **Where**: `crates/2-sema/axle_sema/src/hir_builder/type_def/trait_def.rs` (`TraitImplLowering`), `instantiate/bounds.rs` (`satisfies`, under `crates/2-sema/axle_sema/src/hir_builder/`).
+   - **Where**: `crates/2-sema/axle_sema_lowering/src/hir_builder/type_def/trait_def.rs` (`TraitImplLowering`), `instantiate/bounds.rs` (`satisfies`, under `crates/2-sema/axle_sema_lowering/src/hir_builder/`).
    - **Docs**: `docs/internal/sema/typing/traits-and-generics.md`, `docs/public/recipes/oop.md` ("impl blocks").
    - **What blocks**: the exact membership table cannot represent an unbounded covered set; a structural-conformance path for primitives is needed.
    - **Guard**: a `compile_pass` of a bound `<T: Trait>` satisfied without naming the type.
@@ -801,7 +801,7 @@ primitive, `String` boxing, `own`/`shared` trait-typed fields parse-only —
    on type Rect`) at the arm. The same order also hides the block's methods from
    any function declared above the trait. Kind checks and the content checks of
    `hir_checks::impl_target_shape` do not depend on the order.
-   - **Where**: `crates/2-sema/axle_sema/src/hir_builder/pre_passes/lower_decls.rs` (`on_trait`), `crates/2-sema/axle_sema/src/hir_builder/type_def/trait_impl.rs`.
+   - **Where**: `crates/2-sema/axle_sema_lowering/src/hir_builder/pre_passes/lower_decls.rs` (`on_trait`), `crates/2-sema/axle_sema_lowering/src/hir_builder/type_def/trait_impl.rs`.
    - **Docs**: `docs/internal/sema/typing/traits-and-generics/traits.md`.
    - **What blocks**: type definitions and bodies are read in the same pass; the definitions must be laid down separately from the lowering of the bodies so that blocks see all their targets.
    - **Guard**: a `compile_pass` where the target is declared under the trait and an arm reads a field.
@@ -812,7 +812,7 @@ primitive, `String` boxing, `own`/`shared` trait-typed fields parse-only —
    - A **supertrait**: `answers_contract` reads the trait's own `methods`, and the box inventory mints only the block's trait, so `trait B : A` + `impl X : B` cannot answer or dispatch an `A` method.
    - A **nullable** struct/enum receiver (`Rect | null`, `?.`): `try_impl_method` peels only the owning wrappers, so the call reports E0015.
    - A **struct type argument with a `:` clause** (no block) in a generic bound: `bound_dispatch` finds no impl row and no class body, so the `TraitMethod` survives with a value receiver and codegen refuses with `TRAIT_DISPATCH_RECEIVER_NOT_PTR`. The shape predates blocks.
-   - **Where**: `crates/2-sema/axle_sema/src/hir_builder/type_def/trait_impl.rs` (`answers_contract`), `crates/2-sema/axle_sema/src/hir_builder/expr/dispatch/calls/traits/trait_box/mod.rs`, `crates/2-sema/axle_sema/src/hir_builder/expr/dispatch/calls/traits/trait_fallback.rs`, `crates/2-sema/axle_sema/src/hir_passes/dispatch/bound_dispatch.rs`.
+   - **Where**: `crates/2-sema/axle_sema_lowering/src/hir_builder/type_def/trait_impl.rs` (`answers_contract`), `crates/2-sema/axle_sema_lowering/src/hir_builder/expr/dispatch/calls/traits/trait_box/mod.rs`, `crates/2-sema/axle_sema_lowering/src/hir_builder/expr/dispatch/calls/traits/trait_fallback.rs`, `crates/2-sema/axle_sema_passes/src/hir_passes/dispatch/bound_dispatch.rs`.
    - **Docs**: `docs/internal/sema/typing/traits-and-generics/traits.md`.
    - **What blocks**: a contract closure for blocks, nullable payload unwrapping, and a static body for a struct's clause method.
    - **Guard**: a `compile_pass` per shape once fixed.
@@ -824,7 +824,7 @@ primitive, `String` boxing, `own`/`shared` trait-typed fields parse-only —
    - a local trait declared **below** the implementer (pass 1 has no id for it when the graft is reserved);
    - a stdlib trait whose name lookup misses (the trait is synthesized under a name the reservation does not see).
    A generic trait's contract is deliberately not used: the graft's specialised body is the authority.
-   - **Where**: `crates/2-sema/axle_sema/src/hir_builder/type_def/trait_default.rs` (`defaulted_grafts`), `crates/2-sema/axle_sema/src/hir_builder/type_def/trait_default_metadata.rs`, `crates/2-sema/axle_sema/src/hir_builder/type_def/trait_default_value.rs`, `crates/2-sema/axle_sema/src/hir_builder/expr/dispatch/calls/traits/trait_fallback.rs`.
+   - **Where**: `crates/2-sema/axle_sema_lowering/src/hir_builder/type_def/trait_default.rs` (`defaulted_grafts`), `crates/2-sema/axle_sema_lowering/src/hir_builder/type_def/trait_default_metadata.rs`, `crates/2-sema/axle_sema_lowering/src/hir_builder/type_def/trait_default_value.rs`, `crates/2-sema/axle_sema_lowering/src/hir_builder/expr/dispatch/calls/traits/trait_fallback.rs`.
    - **Docs**: `docs/internal/sema/typing/traits-and-generics/traits.md`.
    - **What blocks**: a trait declared below its implementer has no id at pass 1; a name lookup for a stdlib trait is not the id table's answer.
    - **Guard**: `tests/samples/compile_pass/trait_default_call_above_class.axle` for the fixed shape.
@@ -848,7 +848,7 @@ it; the corpus has no type-based overload set), but a real diagnostic gap.
 Fix when overloading gets first-class corpus coverage: emit an "ambiguous
 call" error when ≥2 candidates share the minimum score.
 
-- **Where** : `crates/2-sema/axle_sema/src/hir_builder/expr/dispatch/calls/args/resolution.rs` (`resolve_overload`, lines 58-102).
+- **Where** : `crates/2-sema/axle_sema_lowering/src/hir_builder/expr/dispatch/calls/args/resolution.rs` (`resolve_overload`, lines 58-102).
 - **Docs** : `docs/internal/sema/lowering/type-resolution.md` (« Overload scoring »).
 - **What blocks** : nothing mechanical; the rule "first by declaration order" has no diagnostic and no corpus exposes a tie. The error code remains to be minted (E-code free, to be verified).
 - **Guard** : a `compile_fail` with two overloads of equal score; a unit test of `resolve_overload` on a tie.
@@ -898,7 +898,7 @@ accepting the type would trade a clear diagnostic for a silent leak.
 The day it exists: the refusal is a single function (`hir_checks/nullable_repr.rs`),
 and the representation is already there.
 
-**Where**: `crates/2-sema/axle_sema/src/hir_checks/types/nullable_repr.rs` (refusal),
+**Where**: `crates/2-sema/axle_sema_passes/src/hir_checks/types/nullable_repr.rs` (refusal),
 `crates/0-base/axle_hir/src/program/model/value_type.rs` (`is_inert_value_type`).
 **Docs**: `docs/internal/memory/` (conditional teardown, `drop_insertion`).
 **Repro**: `T | null` where `T` is a `struct` carrying a `string` → refusal by
@@ -933,7 +933,7 @@ the compiler), and a choice must be made beforehand: a
 access, and detection of a use-after-free), or a process-wide set of live handles
 consulted in `with` / `with_mut`.
 
-**Where**: `crates/2-sema/axle_sema/src/hir_checks/ownership/closeable_check.rs` (E0511,
+**Where**: `crates/2-sema/axle_sema_passes/src/hir_checks/ownership/closeable_check.rs` (E0511,
 release duty), `crates/3-codegen/axle_codegen/src/hir_codegen/stmt/cleanup.rs`
 (`__release` shim inserted by `drop_insertion`).
 **Docs**: `docs/internal/memory/` (destructors, `runtime/destructors.md`); `docs/internal/stdlib/`.
@@ -961,7 +961,7 @@ language workstream identified in this ledger.
 a `compile_fail` on a label that names no enclosing loop.
 
 **Where**: `crates/0-base/axle_ast/src/statement.rs` (`StatementKind::Break` /
-`Continue`, field-less variants), `crates/2-sema/axle_sema/src/hir_checks/flow/break_continue.rs`
+`Continue`, field-less variants), `crates/2-sema/axle_sema_passes/src/hir_checks/flow/break_continue.rs`
 (resolution by `loop_depth`, E0008 / E0013).
 **Docs**: `docs/internal/sema/checks/` (the `break_continue` page);
 `docs/internal/language/` for the loop surface.
@@ -1035,7 +1035,7 @@ it is PROP-068 (§15.5). The surfaces below await the end of this list:
   comparator that captures `self` or nests a capturing closure still waits on
   the E0700 enabler.
 
-- **Where**: `crates/2-sema/axle_sema/src/hir_passes/memory/escape/` (`EscapeCollector`), `crates/5-stdlib/axle_stdlib/axle/` (surfaces absent: `Optional.map`, `Stream`, `Map.computeIfAbsent` are not found), `crates/5-stdlib/axle_stdlib/axle/collections/` for `ArrayList.sort(cmp)` (the search finds only `sort` / `sortDescending`, with no functional overload).
+- **Where**: `crates/2-sema/axle_sema_passes/src/hir_passes/memory/escape/` (`EscapeCollector`), `crates/5-stdlib/axle_stdlib/axle/` (surfaces absent: `Optional.map`, `Stream`, `Map.computeIfAbsent` are not found), `crates/5-stdlib/axle_stdlib/axle/collections/` for `ArrayList.sort(cmp)` (the search finds only `sort` / `sortDescending`, with no functional overload).
 - **Docs**: `docs/internal/stdlib/collections.md` (« Sort algorithm selection »), `docs/internal/sema/` (escape).
 - **What blocks**: (1) the Optional / Stream / computeIfAbsent surfaces await the capture model (§3.5 itself: the captures of `self` and nested closures remain E0700); (2) `ArrayList.sort(cmp)` awaits a functional overload and an introsort that calls the user comparator instead of the built-in `compare`.
 - **Guard**: a `compile_pass` of a `sort` with a non-capturing lambda; a `compile_fail` E0700 for a comparator capturing `self`.
@@ -1055,7 +1055,7 @@ extra obligation (`match_expr::missing_enum_variants`), and payload-binding
 hierarchies** for exhaustive catch arms — `match_expr` declines class
 exhaustiveness outright, and there is no `sealed` keyword; it needs RTTI
 dispatch plus a sealed-set closure analysis.
-- **Where**: `crates/2-sema/axle_sema/src/hir_builder/expr/ctrl/match_expr/` (`missing_enum_variants`).
+- **Where**: `crates/2-sema/axle_sema_lowering/src/hir_builder/expr/ctrl/match_expr/` (`missing_enum_variants`).
 - **Docs**: `docs/internal/language/` (enums, match), `docs/internal/sema/`.
 - **What blocks**: no `sealed` keyword; the sealed-set analysis does not exist.
 - **Guard**: a `compile_fail` on a `match` over a class hierarchy without `default`.
@@ -1108,13 +1108,13 @@ entries, each reproduced:
 Each proposition is independent.
 
 - **PROP-049 (`?.` on an index)** — **Where**: `crates/1-frontend/axle_parser/src/expressions/postfix.rs` (construction of `SafeMethodCall` / `SafeFieldAccess`), `crates/1-frontend/axle_ast/src/expression/` (no `SafeIndexAccess` found). `Token::SafeNav` exists (`axle_lexer/tests/operators.rs`). **Docs**: `docs/internal/language/` (operators, `?.`). **What blocks**: a form decision (`a?[i]`), then an AST / HIR node. **Guard**: a `compile_pass` `arr?[0]` and a `compile_fail` outside a nullable. **Size**: M. **Depends on**: `T | null` (§21.8 for value nullability).
-- **PROP-047 (literal sub-pattern in a variant)** — **Where**: `crates/1-frontend/axle_parser/` (pattern `Some(…)`), `crates/2-sema/axle_sema/src/hir_builder/expr/ctrl/match_expr/pattern_lower.rs`. **Docs**: `docs/internal/language/` (match). **What blocks**: the variant pattern accepts only a binder; `Some(0)` is a parse error. **Guard**: `compile_pass` `match o { Some(0) => … }`. **Size**: M. **Depends on**: §112 (pattern coverage).
+- **PROP-047 (literal sub-pattern in a variant)** — **Where**: `crates/1-frontend/axle_parser/` (pattern `Some(…)`), `crates/2-sema/axle_sema_lowering/src/hir_builder/expr/ctrl/match_expr/pattern_lower.rs`. **Docs**: `docs/internal/language/` (match). **What blocks**: the variant pattern accepts only a binder; `Some(0)` is a parse error. **Guard**: `compile_pass` `match o { Some(0) => … }`. **Size**: M. **Depends on**: §112 (pattern coverage).
 - **PROP-029 (field separator)** — **Where**: `crates/1-frontend/axle_parser/` (`parse_field_separator`). **What blocks**: the grammar accepts `,`, `;` or nothing; the corpus is normalised, not the grammar. **Guard**: `compile_fail` for a rejected separator (to be chosen). **Size**: S. **Depends on**: `axle_fmt` (canonical output).
 
 ### §27 — Field privacy stops at the stdlib threshold
 
 `is_visible_here`
-([`hir_builder/visibility/mod.rs`](../../crates/2-sema/axle_sema/src/hir_builder/visibility/mod.rs))
+([`hir_builder/visibility/mod.rs`](../../crates/2-sema/axle_sema_lowering/src/hir_builder/visibility/mod.rs))
 returns `true` for every rung when `ctx.is_stdlib_module`. The
 flag is set only when the **compiled source** is a stdlib module, so it grants nothing
 to user code — but inside the stdlib, a field protects no one: none of the 54 `.axle`
@@ -1126,7 +1126,7 @@ short-circuit is removed and the rule holds everywhere. The procedure to check t
 annotation is complete is to remove the stamp and observe that the stdlib still
 compiles — a sample that passes **with** the short-circuit proves nothing.
 
-**Where**: `crates/2-sema/axle_sema/src/hir_builder/visibility/mod.rs`
+**Where**: `crates/2-sema/axle_sema_lowering/src/hir_builder/visibility/mod.rs`
 (`is_visible_here`, short-circuit `ctx.opts.is_stdlib_module` line 81).
 **Docs**: `docs/internal/sema/` (visibility page, `visibility`).
 **Repro**: remove the `is_stdlib_module` stamp, then compile the stdlib: that is the
@@ -1150,7 +1150,7 @@ corpus, for a small gain: the literal sets a new value, it does not cross an
 encapsulation already established. To be decided deliberately, not by omission — hence
 this entry.
 
-**Where**: `crates/2-sema/axle_sema/src/hir_builder/expr/access_grp/access.rs`
+**Where**: `crates/2-sema/axle_sema_lowering/src/hir_builder/expr/access_grp/access.rs`
 (`lookup_field`, called for field reads and writes, not for the construction literal).
 **Docs**: `docs/internal/sema/` (member visibility).
 **Repro**: `S { champ: 1 }` from a module that does not see `champ` compiles;
@@ -1178,9 +1178,9 @@ step; what is missing is the `of` form. To be settled together with the `for` vs
 
 **Where**: `crates/0-base/axle_ast/src/pattern.rs` (`ForPattern`, `Destructure`
 variant), `crates/1-frontend/axle_parser/src/statements/loops.rs` (`finish_for_of`),
-`crates/2-sema/axle_sema/src/hir_builder/stmt/loops.rs` (`for_of`),
-`crates/2-sema/axle_sema/src/hir_builder/stmt/loops/for_of_array.rs` (`desugar`),
-`crates/2-sema/axle_sema/src/hir_checks/types/range_check.rs`.
+`crates/2-sema/axle_sema_lowering/src/hir_builder/stmt/loops.rs` (`for_of`),
+`crates/2-sema/axle_sema_lowering/src/hir_builder/stmt/loops/for_of_array.rs` (`desugar`),
+`crates/2-sema/axle_sema_passes/src/hir_checks/types/range_check.rs`.
 **Docs**: `docs/internal/sema/checks/range-and-double-await.md` (E0517/E0518);
 `docs/internal/errors/codes/ownership-and-bounds.md` (section *Iteration*).
 **Repro**: `tests/samples/compile_fail/loops/for_of_collection.axle` (E0517 on a
@@ -1217,7 +1217,7 @@ bounds of §20.
 corresponding free functions removed in the same batch.
 
 **Where**: `crates/5-stdlib/axle_stdlib/axle/numeric/math.axle` (`i32Min`, `i32Max`,
-`f64PositiveInfinity`, `f64NotANumber`), `crates/2-sema/axle_sema/src/hir_builder/`
+`f64PositiveInfinity`, `f64NotANumber`), `crates/2-sema/axle_sema_lowering/src/hir_builder/`
 (resolution of `Type::NAME` paths, to be extended to primitives).
 **Docs**: `docs/internal/stdlib/numeric.md` (the surface of the bounds);
 `docs/internal/language/declarations.md` (static members via `::`).
@@ -1245,7 +1245,7 @@ only mutability of the binding), or make a parameter non-reassignable like a `le
 
 **Guard**: the decision fixed by a `compile_pass` and a `compile_fail` that encode it.
 
-**Where**: `crates/2-sema/axle_sema/src/hir_builder/function/lower_param.rs` (line 57,
+**Where**: `crates/2-sema/axle_sema_lowering/src/hir_builder/function/lower_param.rs` (line 57,
 `mutability: Mutability::Mutable` on each parameter), `crates/0-base/axle_common/src/lang.rs`
 (`Mutability`), `crates/1-frontend/axle_parser/src/statements/variables.rs`
 (`binding_mutability`).
@@ -1435,7 +1435,7 @@ a stdlib test that refuses the same error condition traversing two channels.
 
 **Where**: `crates/1-frontend/axle_parser/src/` (I-10, I-11, I-12, I-13, I-16,
 I-18), `crates/2-sema/axle_sema_base/src/error/` (I-01, I-02, I-25),
-`crates/2-sema/axle_sema/src/hir_builder/pre_passes/use_tree.rs` (I-24),
+`crates/2-sema/axle_sema_lowering/src/hir_builder/pre_passes/use_tree.rs` (I-24),
 `crates/5-stdlib/axle_stdlib/axle/collections/` (I-17),
 `docs/public/language/tour.md` and the nine pages it expands on (half of the phase 0
 remediations are documentation).
@@ -1461,7 +1461,7 @@ L; half of the breaking ones are S).
 the same pattern on a `class` compiles. `let (a, b) = pair` destructures a
 tuple, but `match pair { (x, y) => … }` is a parse error (the tuple pattern is §112).
 
-**Where**: `crates/2-sema/axle_sema/src/hir_builder/expr/ctrl/match_expr/pattern_lower.rs`
+**Where**: `crates/2-sema/axle_sema_lowering/src/hir_builder/expr/ctrl/match_expr/pattern_lower.rs`
 (the struct pattern reads the fields through a pointer),
 `crates/1-frontend/axle_parser` (no form is produced into `Pattern`).
 
@@ -1671,7 +1671,7 @@ let t = n.toString();   // same refusal
 The non-null proof (`null_scope`) is learned only from a test: `if (x != null)`, or the
 `else` of an `if (x == null) return`. An assignment only **erases** it, when the value may
 be null (`invalidate_null_narrowing`,
-`crates/2-sema/axle_sema/src/hir_builder/expr/assignment/narrowing.rs`). `??=` goes through
+`crates/2-sema/axle_sema_lowering/src/hir_builder/expr/assignment/narrowing.rs`). `??=` goes through
 the same gate (`logical_compound`, `assignment/compound.rs`): its value, `n ?? 7`, is non-null
 by construction, but nothing marks the variable. The operator whose only role is to make a
 variable usable leaves it as unusable as before.
@@ -1685,8 +1685,8 @@ variable usable leaves it as unusable as before.
 
 The proof is written within the frame of the assignment, with the discipline a test already applies.
 
-**Where**: `crates/2-sema/axle_sema/src/hir_builder/expr/assignment/{narrowing,compound}.rs`,
-`crates/2-sema/axle_sema/src/hir_builder/expr/leaves/identifier.rs` (`nullable_smart_cast`).
+**Where**: `crates/2-sema/axle_sema_lowering/src/hir_builder/expr/assignment/{narrowing,compound}.rs`,
+`crates/2-sema/axle_sema_lowering/src/hir_builder/expr/leaves/identifier.rs` (`nullable_smart_cast`).
 
 **Docs**: `docs/internal/sema/typing/type-narrowing.md`.
 
@@ -1972,7 +1972,7 @@ the declaration mandatory for `IOException`.
 
 **Where**: `crates/5-stdlib/axle_stdlib/axle/collections/arraylist.axle` (`removeAt`:
 `! IndexOutOfBoundsException`), `crates/5-stdlib/axle_stdlib/axle/sys/process.axle`
-(`argAt`: same declaration), `crates/2-sema/axle_sema/src/hir_checks/` (the declared-set rule, E0005).
+(`argAt`: same declaration), `crates/2-sema/axle_sema_passes/src/hir_checks/` (the declared-set rule, E0005).
 **Docs**: `docs/internal/errors/` (E0005); `docs/internal/language/exceptions.md`.
 **What blocks**: a semantics decision (distinguish the error type: bug errors do not ask
 for a declaration). The first step, without a decision, is the documentation of the two
@@ -2205,7 +2205,7 @@ Open follow-ups:
   has to stay live across the `await` the combinator performs, which a
   capturing closure cannot do (E0734, §3.5). The idiom is `try`/`catch`
   around the `await` / `.timeout()`.
-- **Where (`Future.catch`)**: `crates/2-sema/axle_sema/src/hir_builder/expr/dispatch/calls/intrinsics/task_methods.rs` (`concurrency_method_call`) only handles `timeout` and `isAlive`.
+- **Where (`Future.catch`)**: `crates/2-sema/axle_sema_lowering/src/hir_builder/expr/dispatch/calls/intrinsics/task_methods.rs` (`concurrency_method_call`) only handles `timeout` and `isAlive`.
 - **Docs**: `docs/internal/concurrency/` (handles, `Future<T>`), `transforms/async-exceptions.md` (link in the entry).
 - **What blocks**: a handler that captures must stay alive across the `await` that the combinator performs — E0734 (§3.5).
 - **Guard**: a `compile_pass` `future.catch(...)` without capture, a `compile_fail` for a capturing handler.
@@ -2271,7 +2271,7 @@ state machines (`hir_passes/concurrency/async_lowering`, runtime pump in
   the dominant cost in the HTTP bench (3 IOs per request × 2 rounds = 6
   event-loop rounds that could be 0). Tracked because it requires a
   sema+codegen change, not a runtime change.
-  - **Where**: `crates/4-runtime/axle_runtime/src/concurrency/coro/io.rs` (`register_io_eager`: the single inline attempt already in place on the runtime side), `crates/2-sema/axle_sema/src/hir_passes/concurrency/async_lowering/` (the yield at state N+1).
+  - **Where**: `crates/4-runtime/axle_runtime/src/concurrency/coro/io.rs` (`register_io_eager`: the single inline attempt already in place on the runtime side), `crates/2-sema/axle_sema_passes/src/hir_passes/concurrency/async_lowering/` (the yield at state N+1).
   - **Docs**: `docs/internal/concurrency/io-reactor.md` (“Registration”), `docs/internal/concurrency/` (async lowering).
   - **What blocks**: the runtime half exists; what remains is the re-entry guard in the state machine (“IO already Done → continue without yield”), which is a sema+codegen decision.
   - **Guard**: a `compile_pass` of an `await` on a ready socket, with a count of event-loop rounds.
@@ -2297,7 +2297,7 @@ state machines (`hir_passes/concurrency/async_lowering`, runtime pump in
   `inline_trivial` flag with inlining (a dedicated flag would decouple
   them).
 
-- **Where (15.4, remaining bullets)**: `crates/2-sema/axle_sema/src/hir_passes/concurrency/async_lowering/` (`frame.rs`: all locals hoisted, “`frame_resident`” not found); `crates/4-runtime/axle_runtime/src/concurrency/coro/` (reactor, `TaskTable`, `Poller`); `crates/2-sema/axle_sema/src/hir_checks/` (`may_throw`, E0721 / E0722).
+- **Where (15.4, remaining bullets)**: `crates/2-sema/axle_sema_passes/src/hir_passes/concurrency/async_lowering/` (`frame.rs`: all locals hoisted, “`frame_resident`” not found); `crates/4-runtime/axle_runtime/src/concurrency/coro/` (reactor, `TaskTable`, `Poller`); `crates/2-sema/axle_sema_passes/src/hir_checks/` (`may_throw`, E0721 / E0722).
 - **Docs**: `docs/internal/concurrency/` (`io-reactor.md`, handles, `Future<T>`), `docs/internal/sema/transforms/async-exceptions.md`.
 - **What blocks**: (1) multi-loop reactor: `SO_REUSEPORT` or a hand-off channel, not built; (2) E0721 / E0722: suspension CFG, not built; (3) async recursion without a base case: TRE-style frame reuse, not built; (4) no work-stealing: an architecture decision for the carrier (`carrier_registry`); (5) `await` in lazy operands: `normalize` does not hoist through short-circuit positions; (6) minimal-liveness frames: not built; (7) never-consumed handle: leak of frame / result / `Thread` row (refers to §280 and §130); (8) `may_throw` over-approximated by the `await`: residual = `StashedException`; (9) spawn contract form: `Future<T>` matched instead of a field.
 - **Guard**: one test per bullet (`compile_pass` / `compile_fail` E0721, E0722; a test of `may_throw`).
@@ -2338,7 +2338,7 @@ collections drifting native is the regression to undo.
   offset pointer to store or pass: `p + n` is an E0001, and the decision
   behind it is `§70`. Residual: grow + memcpy on this dynamic array
   (`array_idioms`, test `test_growth_copy_into_a_fresh_array_is_one_checked_copy`).
-  - **Where**: `crates/0-base/axle_hir/src/expr/mod.rs`, `crates/2-sema/axle_sema/src/hir_passes/idioms/array_idioms/mod.rs`.
+  - **Where**: `crates/0-base/axle_hir/src/expr/mod.rs`, `crates/2-sema/axle_sema_passes/src/hir_passes/idioms/array_idioms/mod.rs`.
   - **Docs**: `docs/internal/memory/tiers/dynamic-arrays.md`, `docs/internal/memory/` (ptr).
   - **What blocks**: `ptr<T>` is not first-class (§70).
   - **Guard**: a `compile_pass` of grow via `new T[n]` + copy; the `compile_fail` for `p + n` (E0001) remains to be confirmed.
@@ -2348,7 +2348,7 @@ collections drifting native is the regression to undo.
   generic classes but not for array types — `T[N]` where `T` is a
   type parameter degrades. Need codegen-aware specialisation for
   array element types.
-  - **Where**: `crates/2-sema/axle_sema/src/hir_builder/stdlib_class/instantiate/fuse_entries/mod.rs` (`type_param_array`).
+  - **Where**: `crates/2-sema/axle_sema_lowering/src/hir_builder/stdlib_class/instantiate/fuse_entries/mod.rs` (`type_param_array`).
   - **Docs**: `docs/internal/stdlib/collections.md`.
   - **What blocks**: a `T[]` field over a type parameter is recognised by `type_param_array` for the template classes; the degradation of `T[N]` remains to be reproduced on a user case.
   - **Guard**: a `compile_pass` of a generic `class` with a `T[N]` field.
@@ -2375,7 +2375,7 @@ collections drifting native is the regression to undo.
   - **Value-position block tail store** (`{ …; arr[i]=p }`) pops an empty scope
     in `finalize_block_tail` (`walker_ops`) — owning locals in a block-tail
     position are never flushed (pre-existing, any owning local).
-    - **Where**: `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/walk/block_tail.rs` (`finalize_block_tail`), `.../drop_insertion/walk/walker.rs` (`rewrite_block`).
+    - **Where**: `crates/2-sema/axle_sema_passes/src/hir_passes/memory/drop_insertion/walk/block_tail.rs` (`finalize_block_tail`), `.../drop_insertion/walk/walker.rs` (`rewrite_block`).
     - **Docs**: `docs/internal/sema/transforms/drop-insertion.md` (“Value-position blocks”).
     - **What blocks**: closing the tail block does not flush the owning locals (the name `walker_ops` in the entry is stale: the function lives in `block_tail.rs`).
     - **Guard**: a `compile_pass` `{ …; arr[i] = p }` whose leak is visible in the release count.
@@ -2387,7 +2387,7 @@ collections drifting native is the regression to undo.
     > **To reconfirm:** `drop_insertion/classify.rs` (`stack_alloc_class_with_dtor`) already pairs a class `StackAlloc` with a destructor with a `StackDtor`; the array field of `Holder` is not verified (does `synth_destructors` release it?). If the case is closed, delete the bullet.
   - **`removeAt` / `set` / overwrite** of a `Shared` slot needs a paired dec on
     the displaced element (Phase 2); the append path is sound.
-    - **Where**: `crates/3-codegen/axle_codegen/src/hir_codegen/mem/reclaim_slot.rs` (`lower`, release of a single slot with `ArrayElementCleanup`), `crates/2-sema/axle_sema/src/hir_builder/stdlib_class/instantiate/element_ownership.rs`.
+    - **Where**: `crates/3-codegen/axle_codegen/src/hir_codegen/mem/reclaim_slot.rs` (`lower`, release of a single slot with `ArrayElementCleanup`), `crates/2-sema/axle_sema_lowering/src/hir_builder/stdlib_class/instantiate/element_ownership.rs`.
     - **Docs**: `docs/internal/memory/tiers/dynamic-arrays.md` (“Refcount on element assignment”).
     - **What blocks**: `reclaim_slot` exists; what remains is whether `ArrayList.removeAt` / `set` invoke it for the displaced slot.
     - **Guard**: a `compile_pass` that overwrites a `Shared` slot and checks the release of the previous one.
@@ -2397,7 +2397,7 @@ collections drifting native is the regression to undo.
   `Buffer` resource over `u8[]`; (b) induction-range bounds-check
   elision for dynamic `T[]` (parity with raw `unsafe` on provable
   loops).
-  - **Where**: (a) no `class Buffer` in `crates/5-stdlib/axle_stdlib/axle/` (search returned nothing); (b) `crates/2-sema/axle_sema/src/hir_passes/idioms/array_idioms/mod.rs`.
+  - **Where**: (a) no `class Buffer` in `crates/5-stdlib/axle_stdlib/axle/` (search returned nothing); (b) `crates/2-sema/axle_sema_passes/src/hir_passes/idioms/array_idioms/mod.rs`.
   - **Docs**: `docs/internal/sema/` (bounds elision), `docs/internal/stdlib/`.
   - **What blocks**: (a) nothing has been written; (b) bounds elision on dynamic `T[]` falls under `relational`/`dataflow`, to reconfirm.
   - **Guard**: (a) a `compile_pass` of a bounded `Buffer`; (b) an induction bench with a count of checks.
@@ -2409,7 +2409,7 @@ collections drifting native is the regression to undo.
   (`crates/1-frontend/axle_parser/src/declarations/derive/hashable.rs`,
   `derive_hashable`), not for a type parameter.
   - **Where**: `crates/1-frontend/axle_parser/src/declarations/derive/hashable.rs`,
-    `crates/2-sema/axle_sema/src/hir_builder/stdlib_class/instantiate/element_ownership.rs`.
+    `crates/2-sema/axle_sema_lowering/src/hir_builder/stdlib_class/instantiate/element_ownership.rs`.
   - **Docs**: `docs/internal/stdlib/collections.md`.
   - **What blocks**: the type parameter `T` has no dispatched `hashCode`; no `Hashable` trait bounding `T` yet exists for generic collections.
   - **Guard**: a `compile_pass` that hashes a generic key via `HashMap<T>`, and a `compile_fail` for a non-hashable `T`.
@@ -2550,7 +2550,7 @@ regular-heap stdlib classes (collections) are not yet wired — the ctor/method
 mangling would need the generic-instance path; non-generic classes
 (`StringBuilder`, the `io/*` classes) are supported.
 
-- **Where**: `crates/2-sema/axle_sema/src/hir_builder/stdlib_class/synthesize.rs` (`materialise`), `crates/2-sema/axle_sema/src/hir_passes/memory/synth_destructors/field_cleanup.rs` (`owned_field_cleanup`), `crates/5-stdlib/axle_stdlib/axle/text/text.axle` (`StringBuilder`).
+- **Where**: `crates/2-sema/axle_sema_lowering/src/hir_builder/stdlib_class/synthesize.rs` (`materialise`), `crates/2-sema/axle_sema_passes/src/hir_passes/memory/synth_destructors/field_cleanup.rs` (`owned_field_cleanup`), `crates/5-stdlib/axle_stdlib/axle/text/text.axle` (`StringBuilder`).
 - **Docs**: `docs/internal/sema/lowering/stdlib-class-synthesis.md` (“Class shapes”), `docs/internal/memory/runtime/destructors.md` (“Synthesised destructors”).
 - **What blocks**: (1) a raw `i64`/`ptr` field is not released by `owned_field_cleanup` (which recognises only fields that own an allocation); an explicit `dispose()`/`close()` is needed; (2) generic collections in a regular heap class are not wired (ctor / method mangling for a generic instance) — to reconfirm.
 - **Guard**: a `compile_pass` of `StringBuilder` (samples `stringbuilder*.axle`); a test of an unreleased `i64` field to be written.
@@ -2635,11 +2635,11 @@ generics). What is missing is stdlib, performance and proof:
   a performance gain, not a correction.
 - **Divergence of SIMD path validation** — `parse_simd_sugar`
   (`axle_parser/src/types.rs`) validates `lanes ∈ {2,4,8,16,32,64}` where
-  `parse_simd_vec_name` (`axle_sema/src/hir_builder/types/names.rs`) validates
+  `parse_simd_vec_name` (`axle_sema_lowering/src/hir_builder/types/names.rs`) validates
   `total_bits ∈ {64,128,256,512}`, so `i8x2` passes one and not the other, and
   `i64x64` the reverse. The two also split the name differently
   (`split_once('x')` against `rsplit_once('x')`).
-- **Where (section 20)**: `crates/2-sema/axle_sema/src/hir_builder/pre_passes/global_const_literals.rs` (`fold_int_literal`, the fallback for an integer literal), `crates/3-codegen/axle_codegen_kernel/src/builder/flags.rs` (`IntWrapFlags`, `nuw`), `crates/5-stdlib/axle_stdlib/axle/numeric/math.axle` (`i32Max` etc.), `crates/5-stdlib/axle_stdlib/axle/text/boxing.axle` (signed formatting), `crates/1-frontend/axle_parser/src/types.rs` (`parse_simd_sugar`), `crates/2-sema/axle_sema/src/hir_builder/types/names.rs` (`parse_simd_vec_name`).
+- **Where (section 20)**: `crates/2-sema/axle_sema_lowering/src/hir_builder/pre_passes/global_const_literals.rs` (`fold_int_literal`, the fallback for an integer literal), `crates/3-codegen/axle_codegen_kernel/src/builder/flags.rs` (`IntWrapFlags`, `nuw`), `crates/5-stdlib/axle_stdlib/axle/numeric/math.axle` (`i32Max` etc.), `crates/5-stdlib/axle_stdlib/axle/text/boxing.axle` (signed formatting), `crates/1-frontend/axle_parser/src/types.rs` (`parse_simd_sugar`), `crates/2-sema/axle_sema_lowering/src/hir_builder/types/names.rs` (`parse_simd_vec_name`).
 - **Docs**: `docs/internal/stdlib/numeric.md`, `docs/internal/stdlib/text.md`, `docs/internal/simd/`.
 - **What blocks**: the `.axle` surface for unsigned values (parse, format, constants); unsigned file-level `const` (`fold_int_literal`, the fallback for an integer literal in `global_const_literals.rs`, to be reread for unsigned widths); `nuw` with no production consumer (the only site passes `NSW`); divergence of the two SIMD validators.
 - **Guard**: the `compile_pass` of unsigned constants at the bounds proposed above; a `compile_fail` for `const X : u8 = 256;`; a coherence test of the two SIMD validators on `i8x2` and `i64x64`.
@@ -2693,8 +2693,8 @@ removing the three unverified claims from the public contract.
 
 **Where**: `crates/5-stdlib/axle_stdlib/axle/collections/hashmap.axle` (the five
 `@upsert("insert" | "lookup" | "probe" | "slot_read" | "slot_write")`),
-`crates/2-sema/axle_sema/src/hir_passes/idioms/upsert_idiom/` (the consumer of the
-annotation), `crates/2-sema/axle_sema/src/hir_passes/idioms/` (the `realloc_idiom` model,
+`crates/2-sema/axle_sema_passes/src/hir_passes/idioms/upsert_idiom/` (the consumer of the
+annotation), `crates/2-sema/axle_sema_passes/src/hir_passes/idioms/` (the `realloc_idiom` model,
 which recognises by shape).
 **Docs**: `docs/internal/sema/` (the idioms page, `upsert_idiom`);
 `docs/internal/language/` (surface annotations).
@@ -2814,7 +2814,7 @@ The owned-**local** reassignment reclaim is flow-sensitive (a per-slot
   forward lattice and its branch `meet`. It is the natural second consumer of
   `solve_forward` — migrating it consolidates sema's dataflow on the one
   kernel engine.
-- **Where**: `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/fields/field_plan.rs` (module `field_plan`, declared in `mod.rs`), `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/reclaim/local_reclaim.rs` (`eligible_reassigned_locals`) for the local side, `crates/2-sema/axle_sema/src/hir_checks/ownership/flow/walk/`.
+- **Where**: `crates/2-sema/axle_sema_passes/src/hir_passes/memory/drop_insertion/fields/field_plan.rs` (module `field_plan`, declared in `mod.rs`), `crates/2-sema/axle_sema_passes/src/hir_passes/memory/drop_insertion/reclaim/local_reclaim.rs` (`eligible_reassigned_locals`) for the local side, `crates/2-sema/axle_sema_passes/src/hir_checks/ownership/flow/walk/`.
 - **Docs**: `docs/internal/sema/transforms/drop-insertion.md` (“Local reclaim > The floor”).
 - **What blocks**: the flow-sensitive rework of fields requires a whole-program CFG; the kernel `axle_sema_kernel::dataflow::solve_forward` already exists.
 - **Guard**: a `compile_pass` of a `Shared` field reassignment followed by a conditional re-branch, with a count of releases.
@@ -2872,7 +2872,7 @@ or of `string` is not affected.
 
 **Guard**: a `compile_fail` that fixes the message of the form without `own` (with the hint `own x`), for a struct, an array and an object; a `compile_pass` per form where `own` is written, optional or forbidden; a test that adds a field to a struct and checks that the verdict of a `let b = a` does not change.
 
-**Where**: `crates/2-sema/axle_hir_facts/src/ownership/param/keep.rs` (`Keep::of_stored_type`, to be read on the kind), `crates/2-sema/axle_sema/src/hir_checks/ownership/` (`apply_store_consume`), `crates/1-frontend/axle_parser/src/expressions/` (the `own` prefix), `docs/internal/memory/ownership/transitions.md`, `docs/public/language/tour.md` (“Structs — value semantics”).
+**Where**: `crates/2-sema/axle_hir_facts/src/ownership/param/keep.rs` (`Keep::of_stored_type`, to be read on the kind), `crates/2-sema/axle_sema_passes/src/hir_checks/ownership/` (`apply_store_consume`), `crates/1-frontend/axle_parser/src/expressions/` (the `own` prefix), `docs/internal/memory/ownership/transitions.md`, `docs/public/language/tour.md` (“Structs — value semantics”).
 **Size**: L. **Severity**: 🟠. **Depends on**: §484, §474, §515.
 
 ---
@@ -2917,8 +2917,8 @@ methods and the constructors become eligible once the call-site fact is in place
 and after adding a read; a `compile_pass` `ALLOC_BALANCED` per argument form
 (stable place, field, call result, fresh allocation).
 
-**Where**: `crates/2-sema/axle_sema/src/hir_analyses/memory/` (`thread_locality`),
-`crates/2-sema/axle_sema/src/hir_passes/memory/` (`param_rc_convention`, `refcount_balance`),
+**Where**: `crates/2-sema/axle_sema_passes/src/hir_analyses/memory/` (`thread_locality`),
+`crates/2-sema/axle_sema_passes/src/hir_passes/memory/` (`param_rc_convention`, `refcount_balance`),
 `docs/internal/memory/tiers/shared-refcount.md`.
 **Size**: M. **Severity**: 🟡. **Depends on**: §487.
 
@@ -2954,7 +2954,7 @@ and after adding a read; a `compile_pass` `ALLOC_BALANCED` per argument form
 copies.
 
 **Where**: `docs/internal/memory/philosophy.md` (the leak documented as design),
-`crates/2-sema/axle_sema/src/hir_checks/ownership/`.
+`crates/2-sema/axle_sema_passes/src/hir_checks/ownership/`.
 **Size**: M. **Severity**: 🟠. **Depends on**: none.
 
 ---
@@ -3047,7 +3047,7 @@ a distinct word for the nominal type (`newtype`).
 
 **Guard**: a `compile_pass` for the transparent alias, one for the nominal type.
 
-**Where**: `crates/2-sema/axle_sema/src/hir_builder/type_def/`, `docs/internal/language/types.md`.
+**Where**: `crates/2-sema/axle_sema_lowering/src/hir_builder/type_def/`, `docs/internal/language/types.md`.
 **Size**: S. **Severity**: 🟡 (breaking).
 
 ---
@@ -3072,8 +3072,8 @@ struct / data-carrying enum / class through its `equals` (E0761 without `equals`
 - **Identity mark**: `===` marks its node with a common type `Ptr(None)`, for lack of a
   dedicated field; a `User(id)` not yet registered is not refused by `===`.
 
-**Where**: `crates/2-sema/axle_sema/src/hir_builder/expr/binary/` (`cmp.rs`, `structural.rs`),
-`crates/2-sema/axle_sema/src/hir_checks/types/aggregate_equality.rs`,
+**Where**: `crates/2-sema/axle_sema_lowering/src/hir_builder/expr/binary/` (`cmp.rs`, `structural.rs`),
+`crates/2-sema/axle_sema_passes/src/hir_checks/types/aggregate_equality.rs`,
 `crates/3-codegen/axle_codegen/src/hir_codegen/ops/cmp.rs`.
 
 **Guard**: a `compile_pass` per case with a distinct exit code, a `compile_fail` per refusal.
@@ -3108,7 +3108,7 @@ let g = copy h;      // E0796: `target` is a `Weak<Node>`, which has no copy
 **Guard**: `compile_fail/structs/copy_of_a_struct_holding_an_object.axle` holds the refusal of a
 class without `clone()`; a balanced `compile_pass` per lifted form.
 
-**Where**: `crates/2-sema/axle_sema/src/hir_builder/expr/mem/value_gestures/copy_shape.rs`.
+**Where**: `crates/2-sema/axle_sema_lowering/src/hir_builder/expr/mem/value_gestures/copy_shape.rs`.
 **Docs**: `docs/internal/sema/lowering/value-gestures.md`. **Size**: S per form.
 **Depends on**: §539.
 
@@ -3248,7 +3248,7 @@ Across two **crates**, the same name is accepted and the two traits stay distinc
 `Shape` of one is refused where the other's is expected).
 
 **What to decide**: a namespace per module (the `use` path already qualifies the symbol), or a namespace per crate, accepted — and in that case written in `docs/public/language/` and in the E0003 message, which does not say that the other declaration lives in another module.
-**Where**: `crates/2-sema/axle_sema/src/hir_builder/tables/names.rs` (`types_by_name` per crate,
+**Where**: `crates/2-sema/axle_sema_lowering/src/hir_builder/tables/names.rs` (`types_by_name` per crate,
 `lookup_type`), `crates/2-sema/axle_sema_base/src/error/msg/name.rs` (`duplicate_declaration`).
 **Docs**: `docs/public/getting-started/projects.md`.
 **Guard**: a multi-module `compile_pass` with two same-named types if the namespace becomes per module; a
@@ -3287,7 +3287,7 @@ Open follow-ups (none blocking):
 > Ownership note: the resolution gaps — qualified cross-crate type without
 > `use`, unknown crate alias, stdlib `use` aliases global to the workspace — are **sema** work (`axle_sema::types::resolve_named` / the `base`/`local` split of the `IdTable`), not `axle_project`. The only item on the `axle_project` side is the heavy one: the `git`/registry sources of `Dependency` (a fetcher + a SemVer resolver, not a bounded patch).
 
-- **Where**: `crates/6-tools/axle_project/src/manifest.rs` (`enum Dependency`, path only); `crates/2-sema/axle_sema/src/hir_builder/pre_passes/xcrate.rs` (`register_xcrate_use`); `crates/2-sema/axle_sema/src/hir_builder/ctx/crate_ctx.rs` (dependency alias); `crates/6-tools/axle_project/` for the LSP model (`unit` / `model::build_unit`).
+- **Where**: `crates/6-tools/axle_project/src/manifest.rs` (`enum Dependency`, path only); `crates/2-sema/axle_sema_lowering/src/hir_builder/pre_passes/xcrate.rs` (`register_xcrate_use`); `crates/2-sema/axle_sema_lowering/src/hir_builder/ctx/crate_ctx.rs` (dependency alias); `crates/6-tools/axle_project/` for the LSP model (`unit` / `model::build_unit`).
 - **Docs**: `docs/public/toolchain/manifest.md` (`[dependencies]`), `docs/internal/lsp/` (multi-file project), `docs/internal/overview/`.
 - **What blocks**: (1) cross-crate LSP: `keep_cross_crate=false` in `build_unit`; the workspace graph and `ExportTable` are needed; (2) qualified type `dep::Type`: `AxleType::Named` carries only a `name: String` (`axle_parser/src/types.rs`), so `resolve_named` never receives a path; (3) unknown crate alias: no dedicated diagnostic, a code to mint (`E0026` taken over); (4) `use std::…` aliases global to the workspace; (5) git/registry sources: fetcher + SemVer resolver.
 - **Guard**: (1) LSP hover/completion test crossing a crate boundary; (2) `compile_pass` of a `dep::Type` in type position; (3) `compile_fail` on `use foo::x;` with `foo` unknown; (4) two-crate fixture with different aliases.
@@ -3346,9 +3346,9 @@ analysis scheduling table (`hir_analyses/schedule.rs`): the plan must
 (`verdict` / `Stamped`, codegen's `read/` gate). Resuming = first deciding the user-facing surface.
 
 **Where**: `crates/2-sema/axle_sema_kernel/src/annotation/` (the foundation laid),
-`crates/2-sema/axle_sema/src/hir_builder/annotation/mod.rs` (the Axle policy
+`crates/2-sema/axle_sema_lowering/src/hir_builder/annotation/mod.rs` (the Axle policy
 on this engine), `crates/0-base/axle_ast/src/declaration/mod.rs` (`LINK_SYMBOL`,
-`TARGET`, `UPSERT`, `DERIVE`…), `crates/2-sema/axle_sema/src/hir_analyses/schedule.rs`
+`TARGET`, `UPSERT`, `DERIVE`…), `crates/2-sema/axle_sema_passes/src/hir_analyses/schedule.rs`
 (the scheduler to reuse), `crates/3-codegen/axle_codegen/src/hir_codegen/optimization/attrs/runtime_attrs/catalogue.rs`
 (`RuntimeAttrSet`, codegen side only).
 **Docs**: `docs/internal/overview/kernels/annotations.md` (the kernel foundation);
@@ -3597,7 +3597,7 @@ REPRO: today `copy` works on structs; an array copies through `[...xs]`, a class
 
 **Guard**: a `compile_pass` sample that copies each of the four kinds through `copy x` and checks the copy is independent, plus a `compile_fail` for an uncopyable type.
 
-**Where**: `crates/1-frontend/axle_parser/src/expressions/ownership_verb.rs`, the copy lowering in `crates/2-sema/axle_sema/src/hir_builder/expr/mem/`.
+**Where**: `crates/1-frontend/axle_parser/src/expressions/ownership_verb.rs`, the copy lowering in `crates/2-sema/axle_sema_lowering/src/hir_builder/expr/mem/`.
 
 **Size**: L
 
@@ -3625,7 +3625,7 @@ REPRO: `fn f() : i32 { const k : i32 = 3; return k; }` is refused: the refusal `
 
 **Guard**: a `compile_pass` sample with a local `const` folded at compile time (an `i32` used as an array length), and the current refusal kept as a `compile_fail` for a non-constant initialiser.
 
-**Where**: `crates/1-frontend/axle_parser/src/statements/mod.rs`, `crates/2-sema/axle_sema/src/hir_builder/stmt/var_decl.rs` (the binding), const folding in `hir_builder/pre_passes/`.
+**Where**: `crates/1-frontend/axle_parser/src/statements/mod.rs`, `crates/2-sema/axle_sema_lowering/src/hir_builder/stmt/var_decl.rs` (the binding), const folding in `hir_builder/pre_passes/`.
 
 **Size**: S
 
@@ -3637,7 +3637,7 @@ REPRO (three items, grouped; each is a separate fix): (a) a `class` or `struct` 
 
 **Guard**: per item, a `compile_pass` (nested class in a function body; or-pattern with the same bindings) or a `compile_fail` with the hint (`>>>=`), each red before its fix.
 
-**Where**: (a) `crates/2-sema/axle_sema/src/hir_builder/`, the type-declaration lowering; (b) `crates/2-sema/axle_sema_base/src/error/msg/flow.rs:284` (the refusal site; the binding check that raises it is to be located with findery); (c) `crates/1-frontend/axle_lexer/src/token.rs`.
+**Where**: (a) `crates/2-sema/axle_sema_lowering/src/hir_builder/`, the type-declaration lowering; (b) `crates/2-sema/axle_sema_base/src/error/msg/flow.rs:284` (the refusal site; the binding check that raises it is to be located with findery); (c) `crates/1-frontend/axle_lexer/src/token.rs`.
 
 **Size**: M (a and b), S (c)
 
@@ -3651,7 +3651,7 @@ Repro: `class User { @Column("user_id") pub id : i64; }` compiles and the annota
 
 **Guard**: a sema test that reads the annotation of a field back from the HIR once the field carries it, and a `compile_fail` sample for an unknown annotation on a field (refused, not dropped).
 
-**Where**: `crates/0-base/axle_hir/src/program/model/` (`HirField`, `HirTypeDef::Class`); `crates/2-sema/axle_sema/src/hir_builder/annotation/` (the site table).
+**Where**: `crates/0-base/axle_hir/src/program/model/` (`HirField`, `HirTypeDef::Class`); `crates/2-sema/axle_sema_lowering/src/hir_builder/annotation/` (the site table).
 
 **Size**: L
 
@@ -3686,7 +3686,7 @@ Three runtime pieces of the spec are absent: the supervisor that replaces a carr
 - **Second fact**: the spec puts `Thread` in `std::sys`; the shipped `class Thread` (`axle/concurrent/concurrent.axle:59`) has `run` / `create` / `join` and no `priority`, `pin` or `name`. The E0722 call-chain diagnostic of §11.2 is not verified in the current message.
 - **Decision recorded**: priorities are a property of the task at launch, not a second type (spec §18 f). Deferred.
 - **Guard**: a `compile_pass` sample `concurrency/synchronized_two_locks.axle` taking `(a, b)` in both argument orders without deadlock under 2 threads; a `compile_fail` parser sample for the refusal.
-- **Where**: `crates/1-frontend/axle_parser/src/statements/jumps.rs`, `crates/2-sema/axle_sema/src/hir_builder/stmt/synchronized.rs`, `axle/concurrent/concurrent.axle`.
+- **Where**: `crates/1-frontend/axle_parser/src/statements/jumps.rs`, `crates/2-sema/axle_sema_lowering/src/hir_builder/stmt/synchronized.rs`, `axle/concurrent/concurrent.axle`.
 - **Size**: M.
 - **Source**: `.claude/audit/proposals/concurrency/axle-concurrence-spec.md` §8.1, §9.2, §11.2, §18 f.
 
@@ -3701,7 +3701,7 @@ MINIMAL REPRO: `unsafe { llvm<f64>(x: f64, y: f64) { %s = fadd double %x, %y  re
 MISSING FACT: the unsafe-gate `E0xxx` code is not allocated; the body-verifier diagnostic has no `error::msg` factory yet; the new HIR variant is a positional-bincode schema change (`CURRENT_SCHEMA_VERSION` bump and its `METADATA_VERSIONS.md` entry).
 
 **Guard**: a `compile_pass` sample whose `fadd` block result is checked end to end in the run corpus; `compile_fail` samples for a block outside `unsafe`, an input type mismatch, a non-blittable result and a malformed body.
-**Where**: `crates/1-frontend/axle_lexer/src/token.rs`, `keywords.rs`; `crates/1-frontend/axle_parser/src/expressions/prefix.rs`; `crates/0-base/axle_ast/src/expression/mod.rs`; `crates/0-base/axle_hir/src/expr/mod.rs`; `crates/2-sema/axle_sema/src/hir_builder/expr/inline_llvm.rs`; `crates/3-codegen/axle_codegen/src/hir_codegen/inline_llvm/mod.rs`; `crates/3-codegen/axle_codegen_kernel` (link entry).
+**Where**: `crates/1-frontend/axle_lexer/src/token.rs`, `keywords.rs`; `crates/1-frontend/axle_parser/src/expressions/prefix.rs`; `crates/0-base/axle_ast/src/expression/mod.rs`; `crates/0-base/axle_hir/src/expr/mod.rs`; `crates/2-sema/axle_sema_lowering/src/hir_builder/expr/inline_llvm.rs`; `crates/3-codegen/axle_codegen/src/hir_codegen/inline_llvm/mod.rs`; `crates/3-codegen/axle_codegen_kernel` (link entry).
 **Size**: L
 **Source**: `.claude/audit/proposals/language/inline-llvm-block.md`
 
@@ -3712,7 +3712,7 @@ MISSING FACT: the unsafe-gate `E0xxx` code is not allocated; the body-verifier d
 MISSING FACT: the decision (unify, or document the split), then the stamp of the copy-or-alias choice that codegen reads.
 
 **Guard**: a `compile_pass` per shape with the observed value, and the docs page updated in the same commit.
-**Where**: the assignment lowering in `crates/2-sema/axle_sema/src/hir_builder/` and the aggregate copy in codegen.
+**Where**: the assignment lowering in `crates/2-sema/axle_sema_lowering/src/hir_builder/` and the aggregate copy in codegen.
 **Size**: M
 **Source**: `.claude/audit/reviews/language-review-findings-2026-11.md` (§5, §7 item 3)
 
@@ -3758,7 +3758,7 @@ MINIMAL REPRO: `let s : string = "é"; return s.length;` (expected 1 code point)
 MISSING FACT: the batch and the alias policy (the stem of a stdlib method is the mangling key, so the rename changes symbols).
 
 **Guard**: a `compile_pass` on both properties with the new names, the old names kept as deprecated aliases for one version.
-**Where**: `crates/2-sema/axle_sema/src/hir_builder/` builtin properties (`builtin_properties.rs`), the stdlib text documentation.
+**Where**: `crates/2-sema/axle_sema_lowering/src/hir_builder/` builtin properties (`builtin_properties.rs`), the stdlib text documentation.
 **Size**: S
 **Source**: `.claude/audit/reviews/LANGUAGE_REVIEW_02_NOMENCLATURE_2026-10-14.md` (point 2, summary 6)
 
@@ -3828,7 +3828,7 @@ MISSING FACT: the normalised `Contract` IR on `HirFunction`, the `refined` stamp
 Staged in three stages (2 to 4, each shippable on its own, each only narrowing): stage 2 is the intra-procedural non-null refinement with `@non_null_when` and `removeAt` invalidating the fact; stage 3 is the general attribute surface with `@requires`, `@ensures`, `@effect`, `@transitions`, the watchdog and the verification of contracts; stage 4 is inter-procedural propagation of `@ensures`. §485 (range types) mentions the same plan (its §4.4) but does not own it.
 
 **Guard**: `compile_pass` samples of the refined `get` that run and return the right value; `compile_fail` for an unmet `@requires` (E0xxx to allocate); a cross-pass invariant "a removeAt between proof and use drops the fact"; a discharge fuzz target against a brute-force oracle on small integer domains.
-**Where**: `crates/1-frontend/axle_lexer/src/token.rs` (`Token::At`), `crates/1-frontend/axle_parser/src/declarations/derive/` (attribute parser), `crates/0-base/axle_hir/src/program/model/function.rs` (`HirFunction`), `crates/2-sema/axle_sema/src/hir_analyses/` (a `refinement` pass row), `crates/3-codegen/axle_codegen/` (the stamp reads).
+**Where**: `crates/1-frontend/axle_lexer/src/token.rs` (`Token::At`), `crates/1-frontend/axle_parser/src/declarations/derive/` (attribute parser), `crates/0-base/axle_hir/src/program/model/function.rs` (`HirFunction`), `crates/2-sema/axle_sema_passes/src/hir_analyses/` (a `refinement` pass row), `crates/3-codegen/axle_codegen/` (the stamp reads).
 **Size**: L
 **Source**: `.claude/audit/proposals/types-and-contracts/refinement-contracts.md`
 
@@ -3839,7 +3839,7 @@ Staged in three stages (2 to 4, each shippable on its own, each only narrowing):
 MISSING FACT: the surface decision (alias transparent, or the word `newtype` for the wrapper); then the lowering of `type` accordingly.
 
 **Guard**: a `compile_pass` where an alias is passed to a function taking the target type, with the exit value pinned; a `compile_fail` for a newtype passed where its target is expected.
-**Where**: `crates/2-sema/axle_sema/src/hir_builder/` (type alias lowering), `crates/3-codegen/axle_codegen/src/hir_codegen/types.rs` (the one-field struct).
+**Where**: `crates/2-sema/axle_sema_lowering/src/hir_builder/` (type alias lowering), `crates/3-codegen/axle_codegen/src/hir_codegen/types.rs` (the one-field struct).
 **Size**: M
 **Source**: `.claude/audit/reviews/LANGUAGE_REVIEW_01_SYNTAXE_2026-10-14.md` (section "Types")
 

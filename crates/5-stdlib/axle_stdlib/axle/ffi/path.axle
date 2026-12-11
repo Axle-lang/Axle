@@ -4,7 +4,7 @@
  * `@link(symbol = …)` binding lives in a single place.
  */
 
-// ─── Filesystem shims (`axle_runtime::fs_shims`) ─────────────
+// ─── Filesystem shims ────────────────────────────────────────
 //
 // The stat / process-path operations whose libc names diverge per OS
 // (and which ISO C stdio cannot express) are resolved once in the
@@ -92,7 +92,7 @@ pub const CWD_MOVED : i32 = 0;
 // "it failed" cannot tell a bound it can raise from content no bound
 // changes.
 //
-// Mirrors `axle_runtime::fs_shims::PathRefusal`, whose `code()` is
+// Mirrors the runtime's `PathRefusal`, whose `code()` is
 // pinned by `test_path_refusal_codes_are_the_abi`. Change one side and
 // that test goes red.
 

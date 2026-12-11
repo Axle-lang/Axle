@@ -4,7 +4,7 @@ use crate::expr::{HirExpr, HirLenSource, HirRangeBinary};
 use crate::ty::HirType;
 
 /// `for i of lo..hi { dst[i] = fill; }` payload — a memset idiom. The
-/// pass that synthesises this stmt (`axle_sema::hir_passes::array_idioms`)
+/// pass that synthesises this stmt (`axle_sema_passes::hir_passes::array_idioms`)
 /// guarantees:
 ///   * `dst.ty` is pointer-like and `elem_ty == dst.ty.peel_indexable()`.
 ///   * the memset byte is settled in `fill_byte` — either a

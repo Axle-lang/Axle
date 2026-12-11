@@ -219,5 +219,5 @@ handle class is `i64` and a trait is a pointer, whatever is registered for them.
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| A `T \| null` over a resource-owning value type is refused by E0001, because the drop path has no release gated on the present flag | Refused, not represented | A present-flag-gated release form in `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion`, then the refusal in `crates/2-sema/axle_sema/src/hir_checks/types/nullable_repr.rs` lifted |
+| A `T \| null` over a resource-owning value type is refused by E0001, because the drop path has no release gated on the present flag | Refused, not represented | A present-flag-gated release form in `crates/2-sema/axle_sema_passes/src/hir_passes/memory/drop_insertion`, then the refusal in `crates/2-sema/axle_sema_passes/src/hir_checks/types/nullable_repr.rs` lifted |
 | The `STRING_HEADER_SIZE` doc in `axle_common/src/limits.rs` still describes the header's block as a libc allocation | Stale comment outside this page | The doc of `STRING_HEADER_SIZE` in `crates/0-base/axle_common/src/limits.rs` |

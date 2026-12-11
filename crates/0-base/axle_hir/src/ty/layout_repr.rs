@@ -1,6 +1,6 @@
 //! The layout an author declared for a type, when they declared one.
 //!
-//! Pipeline role: written by `axle_sema::hir_builder::type_def` at the
+//! Pipeline role: written by `axle_sema_lowering::hir_builder::type_def` at the
 //! single point an `extern "<abi>"` type declaration is read, and by the
 //! `@layout(packed)` annotation beside it; read by `hir_analyses::field_layout`
 //! to pick the policy it hands the layout solver, and by

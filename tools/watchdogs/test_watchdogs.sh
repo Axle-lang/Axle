@@ -254,6 +254,8 @@ expect_gate fail check_layers.sh     "${FIXTURES}/layers/bad_bare_key"     "an u
 expect_gate fail check_layers.sh     "${FIXTURES}/layers/bad_path_dep"     "the same edge spelled as a path under a renamed key is rejected"
 expect_gate fail check_layers.sh     "${FIXTURES}/layers/bad_dotted_workspace_key"     "the dotted \`axle_sema.workspace = true\` form is rejected — the spelling every dependency here uses"
 expect_gate fail check_layers.sh     "${FIXTURES}/layers/bad_unlisted_crate_climbs"     "a crate the rule table does not name is still checked, and its upward edge rejected"
+expect_gate fail check_layers.sh     "${FIXTURES}/layers/bad_passes_reach_lowering"     "a pass crate naming the lowering is rejected, though both sit in one layer"
+expect_gate fail check_layers.sh     "${FIXTURES}/layers/bad_shared_vocabulary_reads_ast"     "the shared sema vocabulary naming the AST is rejected, though the edge descends"
 expect_gate pass check_layers.sh     "${FIXTURES}/layers/good"     "dev- and build-dependencies on a higher layer are accepted"
 
 # check_layer_declaration — R-07. `bad_stale` is the fixture that matters: the

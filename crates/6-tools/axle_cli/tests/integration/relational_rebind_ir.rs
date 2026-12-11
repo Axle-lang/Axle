@@ -1,5 +1,5 @@
 //! IR-text guard for the shared self-field write scan
-//! (`axle_sema::hir_analyses::bounds::relational::container::field_write`).
+//! (`axle_sema_passes::hir_analyses::bounds::relational::container::field_write`).
 //!
 //! The grow-helper recognition, the positivity fixpoint and the
 //! grow-precondition taint all ask "which fields does this body rewrite?", and

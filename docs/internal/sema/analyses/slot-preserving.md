@@ -120,7 +120,7 @@ arm re-reads the key for its insert, after the update value ran, so
 `put(k, k = other)` would insert under the rebound key where the source inserted
 under the one the probe saw; rebinding the receiver lands the write on whatever
 the name means then. `assigns_local` in
-`crates/2-sema/axle_sema/src/hir_passes/idioms/upsert_idiom/recognise.rs` reads
+`crates/2-sema/axle_sema_passes/src/hir_passes/idioms/upsert_idiom/recognise.rs` reads
 write targets out of the `HirLValue` of an `Assign` / `Compound` / `IncDec`, the
 half a `Local`-leaf walk cannot see. Writing any *other* local in the update
 value stays admitted.

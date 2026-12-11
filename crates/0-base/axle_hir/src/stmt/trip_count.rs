@@ -3,7 +3,7 @@
 //!
 //! A back-edge `!prof` weight is a statement about how often the loop
 //! continues rather than exits. Codegen has no way to establish that,
-//! so the fact is proven once in `axle_sema::hir_analyses::trip_count`
+//! so the fact is proven once in `axle_sema_passes::hir_analyses::trip_count`
 //! and transcribed here (CONV-001).
 //!
 //! The classification is deliberately coarse. A branch weight consumes

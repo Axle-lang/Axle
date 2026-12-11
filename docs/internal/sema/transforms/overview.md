@@ -8,7 +8,7 @@ table, and the table decides where the row runs.
 The transforms are split into two halves around the blocking safety checks:
 
 ```text
-  SemaPipeline
+  ProgramRun
   │
   ├─ pre-check transforms     narrow the value shapes the checks analyse
   ├─ blocking checks          ownership, flow, exceptions, ...  (diagnose what the user wrote)
@@ -16,7 +16,7 @@ The transforms are split into two halves around the blocking safety checks:
 ```
 
 **How it runs.** `hir_passes::transforms_schedule::{run_pre_check, run_post_check}`
-are called on either side of the checks by `SemaPipeline`. Each half is a
+are called on either side of the checks by `ProgramRun`. Each half is a
 schedule table run by `axle_sema_kernel::pass::Pipeline`:
 
 - the row order is the authored order, pinned by unit tests;
@@ -30,8 +30,8 @@ A test-only `run` (`hir_passes/config.rs`, `#[cfg(test)]`) runs both halves in
 one call, for fixtures with no checks to interleave.
 
 Module paths in the tables below are relative to
-`crates/2-sema/axle_sema/src/hir_passes/`, except a path that opens with
-`hir_analyses/`, which is relative to `crates/2-sema/axle_sema/src/`.
+`crates/2-sema/axle_sema_passes/src/hir_passes/`, except a path that opens with
+`hir_analyses/`, which is relative to `crates/2-sema/axle_sema_passes/src/`.
 
 ## Pre-check transforms (before safety walkers)
 
@@ -111,7 +111,7 @@ See [`escape-promote.md`](escape-promote.md).
 ## Interleaved with safety walkers
 
 These are rows of the blocking-check schedule
-(`driver/checks_schedule.rs`), not of the transform tables. They
+(`pipeline/checks_schedule.rs`), not of the transform tables. They
 are not `TransformsToggle` fields, so they run at every level and no caller
 can disable one. Two are gated on the build: `shared_trait_call` and
 `shared_trait_destroy` are skipped for the stdlib module.
@@ -215,7 +215,7 @@ exhausts the stack, so it runs at `-O0` too.
 | 2 | `const_fold_cleanup` | `numeric/const_fold.rs` | The pre-check fold, run again: `inline_trivial` substitutes arguments verbatim, so it creates new `x + 0` and `2 + 3` shapes. |
 | 3 | `peephole_cleanup` | `numeric/peephole.rs` | The pre-check peephole, run again, to fold the identities the inliner exposed. Runs before the `scalar_signedness` analysis. **Skipped by LSP** |
 | 4 | `safe_field_narrow` | `nullability/safe_field_narrow.rs` | `obj?.field` becomes `obj.field` when the receiver's static type is a non-null pointer wrapper. The result type is kept. **Skipped by LSP** |
-| 5 | `div_guard` | `crates/2-sema/axle_sema/src/hir_analyses/arithmetic/div_guard.rs` | Stamps `DivGuard::ProvenPositiveDivisor` on a signed `Div` / `Mod` whose divisor the program states is positive. See [`div_guard`](#div_guard) |
+| 5 | `div_guard` | `crates/2-sema/axle_sema_passes/src/hir_analyses/arithmetic/div_guard.rs` | Stamps `DivGuard::ProvenPositiveDivisor` on a signed `Div` / `Mod` whose divisor the program states is positive. See [`div_guard`](#div_guard) |
 | 6 | `licm` | `loops/licm/` | Hoists loop-invariant `let`s into the pre-header. See [`licm.md`](licm.md). **Skipped by LSP** |
 | 7 | `cse` | `redundancy/cse/` | Folds a repeated pure-arithmetic subexpression into one temporary. See [`cse.md`](cse.md). **Skipped by LSP** |
 | 8 | `dce` | `redundancy/dce.rs` | Drops unused `let` bindings and unreachable statements. **Skipped by LSP** |
@@ -324,8 +324,8 @@ annotation runs after the post-inline rows.
 
 ## Transforms that are not in either schedule
 
-Some steps still run as statements of `SemaPipeline`
-(`driver/clean_program.rs`), outside every table. The allowlist of
+Some steps still run as statements of `ProgramRun`
+(`pipeline/program_run.rs`), outside every table. The allowlist of
 `tools/watchdogs/check_pass_is_scheduled.sh` is the list, one reason per line.
 
 One of them, `string_array_release::run`, runs after the checks and
@@ -361,4 +361,4 @@ each declare the row they follow in `requires`; the first two depend on no row:
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| `string_array_release::run` | Runs outside both schedules, where no observer sits, so the decision journal does not report it | `run_owned_string_elems` in `driver/clean_program.rs` |
+| `string_array_release::run` | Runs outside both schedules, where no observer sits, so the decision journal does not report it | `run_owned_string_elems` in `pipeline/program_run.rs` |

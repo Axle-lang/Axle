@@ -6,7 +6,7 @@ layering is what keeps codegen from re-deriving sema's decisions and keeps the
 runtime free of compiler code. **How to use it.** Find the crate that owns your
 question in the table, then check the layer rule before adding a dependency.
 
-28 workspace crates organised in 5 layers (L0–L4). Two further crates,
+31 workspace crates organised in 5 layers (L0–L4). Two further crates,
 `axle_fuzz` and `axle_fuzz_kernel`, are kept outside the workspace
 (`exclude` in the root `Cargo.toml`) because they are nightly-only
 `cargo-fuzz` targets — see `crates/7-dev/axle_fuzz/README.md`.
@@ -23,7 +23,9 @@ question in the table, then check the layer rule before adding a dependency.
 | `axle_parser` | L2 | Recursive descent + Pratt → AST | `crates/1-frontend/axle_parser/README.md` |
 | `axle_hir_facts` | L2 | The derivations several `axle_sema` pass families read and none owns: the call graph and its resolution, the one HIR→CFG descent and the unwind-site list, the place classifiers, the ownership tables, the integer window/transfer pair. Sits **below** every pass family; `check_layers.sh` pins the five edges that would invert that | `crates/2-sema/axle_hir_facts/README.md` |
 | `axle_sema_base` | L2 | What the lowering and the passes over the HIR both read and neither owns: `SemanticError` with its codes and message factories, the assignability rules, the literal-integer evaluator. Walks no program and holds no state | `crates/2-sema/axle_sema_base/README.md` |
-| `axle_sema` | L2 | AST → HIR + ownership/exception/type/escape walkers | `crates/2-sema/axle_sema/README.md` |
+| `axle_sema_lowering` | L2 | The elaboration: `hir_builder` resolves names and types, types every expression, instantiates generics and stdlib classes and places the coercions; `lowering` is the one ordered run over the crates of a build. The only crate of sema that reads the AST, and it has no edge to the passes | `crates/2-sema/axle_sema_lowering/README.md` |
+| `axle_sema_passes` | L2 | Everything done to a program once it is HIR: `hir_checks` (verify), `hir_passes` (rewrite), `hir_analyses` (stamp) and `pipeline`, the one ordered run of the four pass tables. Depends on no AST crate and not on the lowering: a pass cannot ask how the HIR was produced | `crates/2-sema/axle_sema_passes/README.md` |
+| `axle_sema` | L2 | The public API of semantic analysis (`analyze*`, `AnalyzeOptions`) and the driver that lowers, then runs the passes on a program lowering left clean | `crates/2-sema/axle_sema/README.md` |
 | `axle_project` | L3 | Package model shared by CLI + LSP: `axle.toml` manifest (including `[profile]` and the `[package] axle` version requirement, `version_req::enforce`), import graph, dependencies-first source merge (the CLI's single translation unit), per-file `ProjectModel` (LSP), `layout::` canonical package-layout spellings. Depends only on `axle_common` / `axle_diagnostics` / `axle_ast` / `axle_hir` / `axle_lexer` / `axle_parser` | `crates/6-tools/axle_project/README.md` |
 | `axle_fmt` | L3 | Source formatter (driver-shared tool): tokenize + parse, AST → Wadler/Prettier-style `Doc`, render under `FmtConfig`; the line diff both reporting drivers show. Called by `axle_cli` (`axle fmt`), `axle_lsp` (`textDocument/formatting`) and the MCP's `axle_fmt` tool; depends on `axle_project` for the one project-model → config conversion (`config_for_project`), and never reaches sema or codegen | `crates/6-tools/axle_fmt/README.md` |
 | `axle_codegen` | L3 | HIR → LLVM IR through the kernel's doors (it names no LLVM type, and `inkwell` is absent from its manifest) + binary via lld | `crates/3-codegen/axle_codegen/README.md` |
@@ -40,12 +42,13 @@ question in the table, then check the layer rule before adding a dependency.
 | `axle_doccheck` | L4 | `axle_doccheck` binary + library — the documentation watchdog. Reads the two markdown trees and the compiler's *closed* namespaces (error catalogue, watchdog directory, HIR enums, crate manifests) as plain text, so it runs whether or not the compiler builds. Depends on no compiler crate, deliberately: a doc gate that needs a green build is unavailable exactly when it is needed | `crates/7-dev/axle_doccheck/README.md` |
 | `axle_stdlib_drift` | L4 | Answers whether the `stdlib.bc` / `stdlib_meta.bin` a driver embedded still describe the tree on disk. Separate from `axle_stdlib` for a link reason, not an organisational one: that crate also produces the staticlib linked into every compiled program, and re-hashing the tree names `std::fs` / `std::path` — one such name in that object costs every binary `std`'s panic hook and backtrace reader, since an archive is taken all or nothing | `crates/6-tools/axle_stdlib_drift/README.md` |
 | `axle_mcp` | L4 | `axle-mcp` MCP server fronting the compiler-as-a-library: verdict-first, token-thin tools (build / diagnostics / `.ll` / HIR queries) returning small bounded JSON envelopes instead of shelling out to `axle` and re-reading multi-thousand-line dumps | `crates/7-dev/axle_mcp/README.md` |
+| `axle_sema_testkit` | L4 | The test harness the sema crates share: it compiles a source through the public API and hands back the program or the diagnostics. A crate of its own because a `#[cfg(test)]` module is invisible to another crate's tests; named by `[dev-dependencies]` only | `crates/7-dev/axle_sema_testkit/README.md` |
 | `axle_internal_lint` | L4 | The invariants of `CONVENTIONS.md` asked of a **syntax tree** rather than of text — the half of enforcement a grep cannot hold, since a text scanner is written against one spelling of a shape and rustfmt is free to produce another. Reads this repository's own `.rs` and `.axle`; lints no Axle program | `crates/7-dev/axle_internal_lint/README.md` |
 
 > The single sema entry point is `axle_sema::analyze_with_opts(&Program, AnalyzeOptions) -> Result<HirProgram, Vec<SemanticError>>`.
-> It builds a `LowerCtx` and hands it to `driver::SemaPipeline`, the named-stage orchestrator that drives:
+> It builds a `Lowering` and hands it to `driver::SemaPipeline`, which runs it and then, on a clean program, `axle_sema_passes::pipeline::ProgramRun`. Together they drive:
 > - AST→HIR lowering
-> - `hir_checks::*` blocking diagnostics (sequenced as data by the schedule table in `driver/checks_schedule.rs`, run by the kernel `Pipeline`)
+> - `hir_checks::*` blocking diagnostics (sequenced as data by the schedule table in `pipeline/checks_schedule.rs`, run by the kernel `Pipeline`)
 > - `hir_passes::*` HIR rewrites
 > - `hir_analyses::*` read-only stamps
 >
@@ -58,13 +61,14 @@ question in the table, then check the layer rule before adding a dependency.
 
   L4  handlers          axle_cli · axle_lsp · axle_bench · axle_doc ·
                          axle_doccheck · axle_stdlib_drift · axle_mcp ·
-                         axle_internal_lint · axle_toolchain
+                         axle_internal_lint · axle_toolchain ·
+                         axle_sema_testkit
                                        │
   L3  infrastructure    axle_project · axle_fmt · axle_codegen ·
                          axle_runtime · axle_reactor · axle_stdlib ·
                          axle_stdlib_macros · axle_tls
                                        │
-  L2  analysis           axle_lexer · axle_parser · axle_hir_facts · axle_sema_base · axle_sema
+  L2  analysis           axle_lexer · axle_parser · axle_hir_facts · axle_sema_base · axle_sema_lowering · axle_sema_passes · axle_sema
                                        │
   L1  domain              axle_common · axle_diagnostics · axle_ast · axle_hir
                                        │

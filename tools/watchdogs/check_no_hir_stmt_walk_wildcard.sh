@@ -48,9 +48,9 @@ ROOT="${1:-$(pwd)}"
 . "$(dirname "${BASH_SOURCE[0]}")/lib/test_boundary.sh"
 
 SCAN_DIRS=(
-    "crates/2-sema/axle_sema/src/hir_passes"
-    "crates/2-sema/axle_sema/src/hir_checks"
-    "crates/2-sema/axle_sema/src/hir_analyses"
+    "crates/2-sema/axle_sema_passes/src/hir_passes"
+    "crates/2-sema/axle_sema_passes/src/hir_checks"
+    "crates/2-sema/axle_sema_passes/src/hir_analyses"
 )
 
 # Statement-list rewriters that historically re-emitted unhandled
@@ -69,10 +69,10 @@ SCAN_DIRS=(
 # `definite_assignment`, where a `_ =>` dropped real analysis on
 # `TryCatch` / `Defer`). Descent is never dropped here.
 ALLOWLIST=(
-    "crates/2-sema/axle_sema/src/hir_checks/flow/bool_condition.rs"  # E0001 fires only on condition-bearing statements; rest delegates
-    "crates/2-sema/axle_sema/src/hir_analyses/memory/loop_arena_scope/checker.rs"  # arena-escape marks only loop/return/throw shapes; rest delegates
-    "crates/2-sema/axle_sema/src/hir_analyses/loops/loop_unroll/mod.rs"    # unroll directive stamps only loop statements; rest delegates
-    "crates/2-sema/axle_sema/src/hir_analyses/arithmetic/loop_invariant_divisor.rs"  # pushes loop context on loop statements only; rest delegates to walk_hir_stmt
+    "crates/2-sema/axle_sema_passes/src/hir_checks/flow/bool_condition.rs"  # E0001 fires only on condition-bearing statements; rest delegates
+    "crates/2-sema/axle_sema_passes/src/hir_analyses/memory/loop_arena_scope/checker.rs"  # arena-escape marks only loop/return/throw shapes; rest delegates
+    "crates/2-sema/axle_sema_passes/src/hir_analyses/loops/loop_unroll/mod.rs"    # unroll directive stamps only loop statements; rest delegates
+    "crates/2-sema/axle_sema_passes/src/hir_analyses/arithmetic/loop_invariant_divisor.rs"  # pushes loop context on loop statements only; rest delegates to walk_hir_stmt
 )
 
 # One list, one regions pass, two scans. Each scan is a brace-depth walk over

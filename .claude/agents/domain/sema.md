@@ -37,10 +37,10 @@ a mechanism gets rebuilt beside the one that already exists.
 | `docs/internal/sema/README.md` | the six stages and where each lives |
 | `docs/internal/sema/pipeline/overview.md` | why the order is what it is |
 | `docs/internal/sema/analyses/lowering-stamps.md` | **the master table of the stamps** — the first page to open |
-| `crates/2-sema/axle_sema/src/hir_builder/` | AST → HIR, id preregistration |
-| `crates/2-sema/axle_sema/src/hir_checks/` | the blocking checks and their E0xxx codes |
-| `crates/2-sema/axle_sema/src/hir_passes/` | the transforms, by construct |
-| `crates/2-sema/axle_sema/src/hir_analyses/` | the stamping passes + `schedule.rs` (their order) |
+| `crates/2-sema/axle_sema_lowering/src/hir_builder/` | AST → HIR, id preregistration |
+| `crates/2-sema/axle_sema_passes/src/hir_checks/` | the blocking checks and their E0xxx codes |
+| `crates/2-sema/axle_sema_passes/src/hir_passes/` | the transforms, by construct |
+| `crates/2-sema/axle_sema_passes/src/hir_analyses/` | the stamping passes + `schedule.rs` (their order) |
 | `crates/2-sema/axle_hir_facts/` | the shared facts (int fold, CFG/unwind) sema and codegen both read |
 | `crates/0-base/axle_hir/src/verdict/` | the total-enum carriers: `abi`, `arith`, `class`, `ctor`, `div`, `escape`, `range` |
 

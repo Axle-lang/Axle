@@ -194,7 +194,7 @@ impl FunctionDecl {
     /// native `i64` handles — the paired Rust shim takes the handle as its
     /// first parameter — so the stdlib build reads it wherever it must agree
     /// with the compiler's handle verdict
-    /// (`axle_sema::hir_builder::stdlib_class::handle_verdict`): when it
+    /// (`axle_sema_lowering::hir_builder::stdlib_class::handle_verdict`): when it
     /// writes the export's `is_native` flag that verdict reads, and when it
     /// refuses a handle class a fallible constructor.
     ///

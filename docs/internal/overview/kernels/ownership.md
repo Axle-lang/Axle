@@ -416,7 +416,7 @@ slicing away from the consumer.
 
 ## What rides it
 
-`axle_sema::hir_passes::drop_insertion` — see
+`axle_sema_passes::hir_passes::drop_insertion` — see
 [`../../sema/transforms/overview.md`](../../sema/transforms/overview.md) for the
 six single-owner shapes it files and the one (`HeapShared<T>`) it deliberately
 does not.

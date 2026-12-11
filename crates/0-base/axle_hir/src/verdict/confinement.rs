@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 /// the tier put in the frame and a release that frees it, or the reverse, is a
 /// wild `free` on a stack address or a leak.
 ///
-/// Written by `axle_sema::hir_passes::escape` alone. Read by sema only —
+/// Written by `axle_sema_passes::hir_passes::escape` alone. Read by sema only —
 /// `hir_analyses::alloc_routing` and `drop_insertion` through the one classifier
 /// they share, and `len_source` for the lengths of a frame buffer — never by
 /// codegen, which reads the tier `alloc_routing` derived from it.

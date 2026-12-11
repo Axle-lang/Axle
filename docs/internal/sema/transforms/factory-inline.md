@@ -5,7 +5,7 @@ returned allocation into the `let` that calls it: the gap it closes, where it
 sits, why running it before the checks is admissible, the gate a site must pass,
 and the splice machinery it shares.
 
-Module: `crates/2-sema/axle_sema/src/hir_passes/dispatch/factory_inline/`.
+Module: `crates/2-sema/axle_sema_passes/src/hir_passes/dispatch/factory_inline/`.
 
 `factory_inline` makes `let a = make(i)` visible to the escape analysis as
 `let a = new Node(i)`. A **factory** is a function whose body is one

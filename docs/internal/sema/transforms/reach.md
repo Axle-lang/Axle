@@ -8,7 +8,7 @@ verdicts in a build: one before the blocking checks, one after them.
 runs, and every pass walks the whole program. Without the verdict, the cost of
 a build follows the size of its dependencies and not the size of the program.
 
-Code: `crates/2-sema/axle_sema/src/hir_passes/reach/`. Stamp:
+Code: `crates/2-sema/axle_sema_passes/src/hir_passes/reach/`. Stamp:
 `HirFunction::reach`, written through `HirFunction::set_reach`.
 
 ## Where it runs
@@ -116,11 +116,11 @@ reader can meet a function stamped unreached that still carries code.
 
 ## Guards
 
-- `crates/2-sema/axle_sema/src/tests/reach_dependencies.rs`: on two-crate
+- `crates/2-sema/axle_sema/tests/pipeline/reach_dependencies.rs`: on two-crate
   programs, an unreached dependency function is dropped unjudged, a reached
   one is judged, an uncalled function of the built crate is judged and so is
   what it calls, and a destructor reached through a type is kept.
-- `crates/2-sema/axle_sema/src/tests/reach.rs`: a function no path runs is
+- `crates/2-sema/axle_sema/tests/pipeline/reach.rs`: a function no path runs is
   stamped and bodiless; a trait call keeps every implementer and an unmentioned
   trait none; a destructor keeps what it calls; a function taken as a value is
   kept; a program without an entry point and an inspection run drop nothing;

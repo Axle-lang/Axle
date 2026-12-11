@@ -12,8 +12,8 @@ verdicts on it are taken. Nothing downstream can recover a fact lowering got wro
 ## The region
 
 - `hir_builder/`: `ctx/` (the `LowerCtx` carrier, scope doors, generics state), `expr/`, `stmt/` (blocks, loops, `var_decl`, `return`, defer, destructuring), `function/`, `type_def/`, `types/`, `narrowing/`, `bounds/`, `annotation/`, `visibility/`, `stdlib_class/` (synthesis and `instantiate/`), `synthesis/`, `pre_passes/`, `tables/`.
-- `hir_checks/{ownership, flow, exceptions, traits, types, ffi, concurrency, ctor_field_init}`.
-- `error/` (codes, `msg/*` factories) and `assignability/`.
+- `crates/2-sema/axle_sema_passes/src/hir_checks/{ownership, flow, exceptions, traits, types, ffi, concurrency, ctor_field_init}`.
+- `crates/2-sema/axle_sema_base/src/{error, assignability, int_eval}`: the codes, the `msg/*` factories, the assignability rules and the literal-integer evaluator.
 
 ## Read first
 
@@ -29,7 +29,7 @@ verdicts on it are taken. Nothing downstream can recover a fact lowering got wro
 - **Inline gates**: the `unsafe` checks (E0707/E0708/E0787) run *during* lowering via `ctx.in_unsafe()`; there is no later pass to catch an access lowered through a path that forgot to ask. Every new raw or unchecked surface must ask at its single door.
 - **`unsafe { … }` that declares nothing is spliced** into the enclosing statements (`lower_unsafe_block`); one that owns a binding keeps its block. A new statement kind that can sit inside `unsafe` must be considered by `owns_scope_state`.
 - **For-of bindings are phi-bound** and mint a `LocalId` with no `HirLocal`: `f.locals` has holes.
-- **The pipeline tables are data** (`driver/checks_schedule.rs`): a check added to the table but not to the tier discipline (`axle-hunt-sema-passes`) is silently mis-scheduled.
+- **The pipeline tables are data** (`pipeline/checks_schedule.rs`): a check added to the table but not to the tier discipline (`axle-hunt-sema-passes`) is silently mis-scheduled.
 
 ## How a bug is born here
 
@@ -51,7 +51,7 @@ verdicts on it are taken. Nothing downstream can recover a fact lowering got wro
 
 ## Tests to grow
 
-`compile_fail` samples with their codes for every refusal (the code is part of the contract); `src/tests/` cases that lower a real source and read the HIR (not hand-built trees — those only prove agreement with your model of sema); a test per scope door that an early return restores the frame; instance-identity tests (`ArrayList<File>` vs `ArrayList<Socket>`, the same instance requested from two scopes); a cascade test (one mistake, one error).
+`compile_fail` samples with their codes for every refusal (the code is part of the contract); `axle_sema/tests/pipeline/` cases that lower a real source and read the HIR (not hand-built trees — those only prove agreement with your model of sema); a test per scope door that an early return restores the frame; instance-identity tests (`ArrayList<File>` vs `ArrayList<Socket>`, the same instance requested from two scopes); a cascade test (one mistake, one error).
 
 ## Reports
 

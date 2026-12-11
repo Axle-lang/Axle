@@ -541,7 +541,7 @@ cannot hold a view: capturing a `string`, a nullable one or an exception is
 E0731, so the capture set never reaches this decision. An **array element** is
 not a separate position either — a `string[]` literal lowers to one
 header-bearing heap buffer plus one `arr[i] = e` store per element
-(`crates/2-sema/axle_sema/src/hir_builder/expr/mem/array_buf_binding.rs`), and
+(`crates/2-sema/axle_sema_lowering/src/hir_builder/expr/mem/array_buf_binding.rs`), and
 those stores are assignments, which the rule above covers. A `super(e.message)`
 is a message position of the base constructor, so it takes the `new E(..)` rule.
 

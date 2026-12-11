@@ -136,7 +136,7 @@ pub struct HirClosure {
     /// Where the environment struct is stored.
     pub env_tier: EnvTier,
     /// Whether the environment outlives the frame that created it — stamped by
-    /// `axle_sema::hir_passes::escape`'s mandatory analysis, read by its
+    /// `axle_sema_passes::hir_passes::escape`'s mandatory analysis, read by its
     /// optional promotion when it decides [`EnvTier`].
     ///
     /// Separate from `env_tier` because they answer different questions: this is

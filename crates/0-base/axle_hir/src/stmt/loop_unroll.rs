@@ -5,7 +5,7 @@
 //! (`contains_heavy_inner_loop`, `has_non_affine_indexed_read`, …)
 //! into a single decision codegen attaches to the loop latch.
 //!
-//! See `axle_sema::hir_analyses::loop_unroll` for the pass
+//! See `axle_sema_passes::hir_analyses::loop_unroll` for the pass
 //! that fills this field.
 
 use std::num::NonZeroU32;

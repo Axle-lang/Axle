@@ -28,7 +28,7 @@ Sema analysis ──▶ Decision ──▶ Stamp field on HIR node
 ```
 
 The passes are scheduled by `hir_analyses::run_all`
-(`crates/2-sema/axle_sema/src/hir_analyses/mod.rs`) over the ordered table in
+(`crates/2-sema/axle_sema_passes/src/hir_analyses/mod.rs`) over the ordered table in
 `hir_analyses/schedule.rs`, run in declared order by
 `axle_sema_kernel::pass::Pipeline` (the `requires` column names the
 intra-phase data dependencies; `Pipeline::try_new` rejects a violated
@@ -182,7 +182,7 @@ dereference for an answer it discards.
 | `ParamAbiAttrs::window`, `HirFunction::result_window` | [attrs](../../codegen/optimization/attrs-param.md#range-on-a-bounded-integer-sema-owned-stamp-one-linkage-gate-here) | `hir_analyses::abi::window_claims` (an optional row requiring `param_ref_attrs`, `address_taken` and `may_throw`), through `HirParameter::set_entry_window` / `HirFunction::set_result_window`, gated by `HirFunction::windows_are_kept` and, for a result, `!may_throw()`. Neither is serialised | codegen `attrs/value_window.rs` (`entry_range`, `result_range`; `read::parameter::entry_window`, `read::function::result_window`) | `None` (no `range` on the parameter or the return) |
 | `HirFunction::uses_arena` | [shape](shape.md) | `hir_analyses::effects::arena_usage::compute`, one value per function (`HirProgram::set_uses_arena` is the program-level door) | codegen `read::function::uses_arena` | `false` |
 | `HirProgram::reraises_captured_exception` | [effects](effects.md) | `hir_builder::stdlib_class::native_fn`, where the `Thread.join` native is synthesised | `hir_analyses::may_throw` (seeds the throw fact the declaration cannot carry) | empty (the joined body's exception dies with the worker) |
-| `HirProgram::link_libs` | — | `hir_builder::api::with_link_libs`, through `HirProgram::set_link_libs`, the entry point that owns the target selection, **after** the pass schedule — the list is a fact of the filtered AST, written once, so no pass sees a half-written one | the CLI's link line (de-duplicated by `spend_program_link_libs`) | empty |
+| `HirProgram::link_libs` | — | `with_link_libs` (`crates/2-sema/axle_sema/src/api.rs`), through `HirProgram::set_link_libs`, the entry point that owns the target selection, **after** the pass schedule — the list is a fact of the filtered AST, written once, so no pass sees a half-written one | the CLI's link line (de-duplicated by `spend_program_link_libs`) | empty |
 
 ## The concurrency stamps in detail
 
@@ -341,7 +341,7 @@ fact about the *launch*, written once at construction and read by codegen's
 cross a suspension point is checked against the resolved types, through
 `HirType::is_handle_portable` — the one predicate sema's gate and codegen's
 widen / narrow projection both read
-(`crates/2-sema/axle_sema/src/hir_checks/concurrency/async_check/async_rules.rs`).
+(`crates/2-sema/axle_sema_passes/src/hir_checks/concurrency/async_check/async_rules.rs`).
 
 ### A `match` payload binder that owns the payload
 

@@ -1,7 +1,7 @@
 //! `HirBoundsPrecheck` — the once-per-loop check that stands in for the
 //! per-iteration guards of a group of array accesses.
 //!
-//! Stamped by `axle_sema::hir_analyses::loop_bounds_hoist` (and restated by
+//! Stamped by `axle_sema_passes::hir_analyses::loop_bounds_hoist` (and restated by
 //! `hir_passes::auto_vectorize` for a vector main loop) on the outermost loop of
 //! the nest it covers; codegen evaluates it in that loop's preheader and every
 //! access the group speaks for runs with its guard `Elided`.

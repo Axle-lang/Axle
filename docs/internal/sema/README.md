@@ -8,13 +8,13 @@ written by a sema pass and read by codegen (see [`analyses/lowering-stamps.md`](
 **How.** Four schedule tables run in a fixed order, each driven by the kernel `Pipeline`:
 
 ```text
-AST ──lower──▶ HIR ──checks──▶ rewrites ──analyses──▶ stamped HIR ──▶ codegen
-      (hir_builder)  (hir_checks)  (hir_passes)      (hir_analyses)
-                     blocking      pre-check and     read-only, sets
-                     diagnostics   post-check        analyses_run bits
+AST ──lower──▶ HIR ──pre-check──▶ HIR ──checks──▶ HIR ──post-check──▶ HIR ──analyses──▶ stamped HIR ──▶ codegen
+      (axle_sema_lowering)  (hir_passes)   (hir_checks)  (hir_passes)      (hir_analyses)
+                            rewrites       blocking      rewrites          read-only, sets
+                            before checks  diagnostics   after checks      analyses_run bits
 ```
 
-The pipeline only runs past lowering on a clean program (`SemaPipeline::run_on_clean_program`), and it re-checks for errors after the blocking checks before the rewrites start. The checks are blocking; the lowered HIR is still returned to tooling on error.
+The pipeline only runs past lowering on a clean program (`ProgramRun::run`, which `SemaPipeline::run_recovering` calls only when lowering reported nothing), and it re-checks for errors after the blocking checks before the rewrites start. The checks are blocking; the lowered HIR is still returned to tooling on error.
 
 ## Public surface
 
@@ -79,9 +79,20 @@ The `TrivialInlining::Disabled` signal routes the driver to
   - [`analyses/conditional-fault-elision.md`](analyses/conditional-fault-elision.md) — `accessor_shape` + `fault_lower` + `accessor_coalesce`: retargets a faulting call when the relational proof discharges its fault guard, and opens the `?? d` over one it cannot discharge into the callee's own guard
   - [`analyses/decision-journal.md`](analyses/decision-journal.md) — what each pass concluded **and refused**: `Blocker`, the schedule-wide `PassObserver` tier, the `decision::fields` enumeration, and `program::hash_program`
 
-## Crate layout (`crates/2-sema/axle_sema/src/`)
+## Crate layout (`crates/2-sema/`)
 
-Sema is organised as four sibling top-level modules: the heavy AST→HIR builder, plus three thematic post-build groupings (analyses / checks / passes), each with its own pub directory.
+Sema is four crates, and the dependency edges are the design.
+
+```
+axle_sema_base ◄──┬── axle_sema_lowering   AST → typed HIR; the only AST reader
+ (shared words)   │
+                  └── axle_sema_passes     HIR → HIR: checks, passes, analyses
+                              ▲   ▲
+                              │   │
+                    axle_sema ┴───┘        the public API and the driver
+```
+
+The lowering and the passes do not see each other: a pass cannot ask how the HIR was produced, and lowering cannot ask what will run on it.
 
 **The pass mechanics live one layer down**, in the L0 crate `axle_sema_kernel` (language-agnostic per R-09):
 
@@ -92,36 +103,46 @@ Sema is organised as four sibling top-level modules: the heavy AST→HIR builder
   - greatest fixpoint: `refine_greatest_fixpoint`;
   - co-inductive: `assume_verify_loop_invariants`.
 
-Sema's checks, transforms and analyses are each authored as a schedule *table* run by that kernel. A malformed table surfaces as the internal diagnostic `SemanticError::pass_schedule_invalid` (via `axle_sema::pass::report`) instead of running out of order.
+Sema's checks, transforms and analyses are each authored as a schedule *table* run by that kernel. A malformed table surfaces as the internal diagnostic `SemanticError::pass_schedule_invalid` (via `axle_sema_passes::pass::report`) instead of running out of order.
 
 ### Directory map
 
 | Sub-dir | Role |
 |---|---|
-| [`driver/`](#driver) | The whole-program driver: the four families run in order |
-| [`hir_builder/`](#hir_builder) | The AST→HIR builder itself |
+| [`driver/`](#driver) | `axle_sema`: the whole-run driver — lower, then the passes |
+| [`lowering/`](#lowering) | `axle_sema_lowering`: the one door into the lowering |
+| [`hir_builder/`](#hir_builder) | `axle_sema_lowering`: the AST→HIR builder itself |
+| [`pipeline/`](#pipeline) | `axle_sema_passes`: the one ordered run of the pass tables |
 | [`hir_checks/`](#hir_checks) | Blocking diagnostics, one folder per family |
 | [`hir_passes/`](#hir_passes) | HIR rewrites (pre-check, post-check, check-interleaved) |
 | [`hir_analyses/`](#hir_analyses) | Read-only post-check stamps |
 | [`pass/`](#pass) | The Axle half of the kernel's pass driver |
-| `assignability/`, `typing/`, `pretty/`, `error/` | Supporting modules — assignability rules, nullable narrowing helpers, HIR pretty-printer, named diagnostic factories |
+| `assignability/`, `error/`, `int_eval/`, `options.rs`, `transform.rs` (in `axle_sema_base`) | What lowering and the passes share — the assignability rules, the named diagnostic factories, the literal-integer evaluator, the run options and the pass names |
 
 #### `driver/`
 
-The whole-program driver. It belongs to no family: it runs the four of them in order.
+The whole-run driver, in `axle_sema` beside `api.rs`.
 
-- `orchestrate.rs` — `SemaPipeline`, the driver: lower, freeze, gate.
-- `clean_program.rs` — the late phases that run on a clean program, as a second `impl SemaPipeline`.
-- `front.rs` — the per-crate lowering half: synthesis, name registration, body lowering.
+- `api.rs` — `AnalyzeOptions`, `CrateInput`, the three entry points. It splits the caller's options into what lowering reads (`LoweringOptions`) and what the passes are asked (`RunRequest`).
+- `driver/orchestrate.rs` — `SemaPipeline`: lower, gate on a clean program, run the passes, sort the diagnostics.
+
+#### `lowering/`
+
+- `mod.rs` — `Lowering` (`of_program`, `of_workspace`, `run`) and `Lowered`; the freeze of the name tables.
+- `per_crate.rs` — the per-crate loop: synthesis, name registration, body lowering.
 - `exports.rs` — export recording for a workspace.
+- `crate_front.rs` — the per-crate input record.
+- `select.rs` — `LoweringOptions::vet_and_select`: the annotation vocabulary check and the `@target` filter.
+
+#### `pipeline/`
+
+- `program_run.rs` — `ProgramRun`: the late phases that run on a clean program.
 - `checks_schedule.rs` — the blocking-check schedule table.
-- `support.rs` — the per-crate input record and the deterministic diagnostic sort.
 - `whole_order.rs` — the tier-rule check across all four schedule tables at once.
 
 #### `hir_builder/`
 
 - `mod.rs` — module wiring and re-exports.
-- `api.rs` — `AnalyzeOptions`, `CrateInput`, the entry points; `build_with_ctx` is the one-line delegator to `SemaPipeline::new(ast, ctx, profiler).run()`, which lives in [`driver/`](#driver).
 - `pre_passes/` — AST vetting, and the lowering passes: `preregister_ids` (reservations in `preregister_reserve`), `preregister_signatures`, `field_layouts`, `lower_decls`.
 - `tables/` — `names.rs` (phase-1 name → id maps), `signatures.rs` (phase-2 shape tables), `exports.rs`.
 - `narrowing/` — `null_propagate.rs`, `null_scope.rs`.

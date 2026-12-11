@@ -5,7 +5,7 @@ earlier, wider guard covers a later one, how the pass runs, what it reports to t
 decision journal, and the tests that pin it.
 
 `hir_analyses::bounds_redundancy`
-(`crates/2-sema/axle_sema/src/hir_analyses/bounds/bounds_redundancy/`) is one tier
+(`crates/2-sema/axle_sema_passes/src/hir_analyses/bounds/bounds_redundancy/`) is one tier
 of the bounds-elision ladder, run after `range` and `bounds_dom`. Where
 [`bounds-dom.md`](bounds-dom.md) elides a **textually identical** guard, this
 elides a *different* one: an `arr[v + kA]` whose guard is already covered by an

@@ -1015,7 +1015,7 @@ Repro: a `match op { 0 => …, …, 31 => … }` in a bytecode loop; `axle build
 MISSING FACT: a sema stamp on the `Match` node, "every arm is a single distinct discriminant without guard" (integer literal, bool, char, enum tag without binding), read by codegen, which then emits `cg.ir().switch(...)` with one block per arm; arms with a payload keep their destructuring inside their own block. The same stamp covers the enum match (which today does not share the enum drop's `switch`) and lets the merge be a `phi` instead of the per-match merge slot.
 
 **Guard**: a sample whose IR shows one `switch` for a dense opcode `match` (IR test), and a `compile_pass` sample where a guard or a binding in one arm keeps the cascade (no behaviour change, the non-dense case).
-**Where**: `crates/3-codegen/axle_codegen/src/hir_codegen/expr/match_expr.rs`, `crates/3-codegen/axle_codegen/src/hir_codegen/expr/match_enum.rs`, `crates/3-codegen/axle_codegen_kernel/src/builder/ops.rs` (`switch`), `crates/2-sema/axle_sema/src/hir_builder/expr/ctrl/match_expr/mod.rs` (the stamp).
+**Where**: `crates/3-codegen/axle_codegen/src/hir_codegen/expr/match_expr.rs`, `crates/3-codegen/axle_codegen/src/hir_codegen/expr/match_enum.rs`, `crates/3-codegen/axle_codegen_kernel/src/builder/ops.rs` (`switch`), `crates/2-sema/axle_sema_lowering/src/hir_builder/expr/ctrl/match_expr/mod.rs` (the stamp).
 **Size**: L
 **Source**: `.claude/audit/perf/codegen/PERF_CODEGEN_SWITCH_TABLE_2026-07-13.md` (S1, S3, S3; the audit names S1 "the highest-value codegen item of the campaign").
 
@@ -1033,7 +1033,7 @@ REPRO (read in the code, not run): `hir_codegen/expr/match_enum.rs` and `match_e
 REPRO (hypothesis, to be confirmed by running it): a trait call on a receiver whose class has no descendant keeps the `switch` over `__type_id`. `hir_passes/dispatch/sole_class_bodies.rs` removes that `switch` only when every descendant shares one body.
 
 **Guard**: an IR-text test: a call on a class with no descendant is a direct call; a test that adding an override brings the `switch` back.
-**Where**: `crates/2-sema/axle_sema/src/hir_passes/dispatch/sole_class_bodies.rs` (the fact); read on the codegen side.
+**Where**: `crates/2-sema/axle_sema_passes/src/hir_passes/dispatch/sole_class_bodies.rs` (the fact); read on the codegen side.
 **Size**: M.
 **Source**: `.claude/audit/AXLE_PERF_DEBUG_GUIDE.md` §21 (lever "devirtualisation on sealed types").
 

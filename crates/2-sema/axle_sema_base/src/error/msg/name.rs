@@ -1,7 +1,7 @@
 //! Name-resolution & declaration diagnostics — undefined / duplicate
 //! / shadowing / reserved-prefix / immutability.
 
-use axle_ast::Span;
+use axle_diagnostics::Span;
 
 use crate::error::diag::def_error;
 use crate::error::{ErrorCode, NameKind, SemanticError, SemanticErrorData};

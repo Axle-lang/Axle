@@ -66,7 +66,7 @@ host cache is.
 | The once-per-function query | `mem/prefetch.rs`, `host_cache_size` |
 | The query's ABI name and attributes | `axle_common::abi::host_symbol::LLC_BYTES` |
 | The runtime answer | `crates/4-runtime/axle_runtime/src/host/llc.rs`, `__axle_llc_bytes` |
-| The sema pass that mints the node | `crates/2-sema/axle_sema/src/hir_passes/loops/gather_prefetch/` |
+| The sema pass that mints the node | `crates/2-sema/axle_sema_passes/src/hir_passes/loops/gather_prefetch/` |
 | The IR guard at `-O2` | `crates/6-tools/axle_cli/tests/gather_prefetch_opt.rs` |
 
 ## See also

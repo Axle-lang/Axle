@@ -1,6 +1,6 @@
 //! Type-mismatch family — the bulk of E0001 diagnostics.
 
-use axle_ast::Span;
+use axle_diagnostics::Span;
 use axle_hir::HirType;
 
 use crate::error::diag::def_error;

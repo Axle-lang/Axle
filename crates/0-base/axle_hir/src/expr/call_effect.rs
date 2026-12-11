@@ -24,7 +24,7 @@ use crate::verdict::ProvenRange;
 
 /// Whether sema proved this call is the syntactic tail of its function.
 ///
-/// Stamped by `axle_sema::hir_analyses::call_effects` from the
+/// Stamped by `axle_sema_passes::hir_analyses::call_effects` from the
 /// `tail_call` analysis's site set; codegen reads it to stamp the LLVM
 /// `tail` qualifier (a hint, not `musttail`). Default `No` is the
 /// conservative value before the analysis runs.
@@ -116,7 +116,7 @@ pub struct CallEffect {
     /// builtins; everything else (methods, ctors, throwing or
     /// pointer-arg calls) is conservatively `false`.
     ///
-    /// Stamped by `axle_sema::hir_analyses::call_effects`; codegen's
+    /// Stamped by `axle_sema_passes::hir_analyses::call_effects`; codegen's
     /// `lower_call` clears the load cache exactly when this is `false`.
     /// Default `false` is the safe value: a call left unstamped clears
     /// the cache (correct, just unoptimised).
@@ -125,7 +125,7 @@ pub struct CallEffect {
     /// `storeCompressed`), the constant element count of `args[0]` when one is
     /// known: the verdict an element access to that buffer carries in
     /// `HirIndexExpr::len_source`, and the one that picks the GEP shape the lanes
-    /// are addressed through. Stamped by `axle_sema::hir_analyses::len_source`
+    /// are addressed through. Stamped by `axle_sema_passes::hir_analyses::len_source`
     /// through [`Self::set_buffer_len`], read through [`Self::buffer_len`]; every
     /// other call keeps the default, unread.
     ///
@@ -137,7 +137,7 @@ pub struct CallEffect {
     /// For a vector builtin that addresses a buffer (`load`, `store`,
     /// `storeCompressed`): what its lanes may claim about the bytes of
     /// `args[0]` — the verdict an index into that buffer carries in its own
-    /// `bytes`. Stamped by `axle_sema::hir_analyses::access_bytes` and read by
+    /// `bytes`. Stamped by `axle_sema_passes::hir_analyses::access_bytes` and read by
     /// codegen's alias tag; every other call keeps the default, unread.
     ///
     /// Defaults to [`AccessBytes::Reinterpreted`], which states nothing.
@@ -213,7 +213,7 @@ pub struct CallSiteFacts {
     /// buffer the caller holds; read through [`CallEffect::caller_buffers`],
     /// written through [`CallEffect::set_caller_buffers`].
     ///
-    /// Stamped by `axle_sema::hir_analyses::call_effects` on such calls alone,
+    /// Stamped by `axle_sema_passes::hir_analyses::call_effects` on such calls alone,
     /// and only a `Stay` allocates the group: an absent group answers `MayMove`,
     /// which drops every cached buffer pointer.
     pub caller_buffers: CallerBuffers,

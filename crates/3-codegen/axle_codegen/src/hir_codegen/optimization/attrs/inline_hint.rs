@@ -17,7 +17,7 @@
 //! A body the author asked to be folded (`@inline(always)`) stays
 //! `alwaysinline` at every level: that is a demand, not an estimate.
 //!
-//! "Is this small?" is sema's (`axle_sema::hir_analyses::inline_decision::run`)
+//! "Is this small?" is sema's (`axle_sema_passes::hir_analyses::inline_decision::run`)
 //! and is stamped on `HirFunction::inline_hint`; this reads the stamp, the
 //! request and the level, and names the matching attribute — no HIR-shape
 //! inspection, "codegen reads, sema decides".

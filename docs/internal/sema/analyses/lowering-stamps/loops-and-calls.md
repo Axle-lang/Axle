@@ -30,7 +30,7 @@ tail_expr            ──▶ HirFunction.tail_expr_returns ──▶ functions
 | `tail_expr` | `HirFunction.tail_expr_returns: bool` | `hir_analyses::effects::tail_expr` | `functions::emit_body::lower_body` | the implicit tail value is routed into a real `ret` |
 
 Where each pass sits in the analyses table
-(`crates/2-sema/axle_sema/src/hir_analyses/schedule.rs`):
+(`crates/2-sema/axle_sema_passes/src/hir_analyses/schedule.rs`):
 
 | Pass | Tier | Requires | Placement |
 |---|---|---|---|
@@ -131,7 +131,7 @@ loops only.
 
 A non-affine read earns `Boost(RANDOM_ACCESS_UNROLL_FACTOR)` only if the body also
 passes the `body_earns_boost` gate
-(`crates/2-sema/axle_sema/src/hir_analyses/loops/loop_unroll/boost_cost.rs`).
+(`crates/2-sema/axle_sema_passes/src/hir_analyses/loops/loop_unroll/boost_cost.rs`).
 
 | The body holds | Why the boost is refused |
 |---|---|

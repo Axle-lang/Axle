@@ -402,7 +402,7 @@ instance's pretty name and resolved through the name table:
 - `bind_instance_name` is idempotent: a name either view already holds is kept.
 - `types::named_instance` refuses a rewritten occurrence whose name the table
   does not hold, as an internal E0001 rather than a user "undefined type".
-- A shape added to `TemplateShape` reaches `crates/2-sema/axle_sema/src/tests/workspace.rs` through
+- A shape added to `TemplateShape` reaches `crates/2-sema/axle_sema/tests/pipeline/workspace.rs` through
   `TemplateKind`, whose exhaustive matches break until the shape has a fixture.
 
 A `GenericsCtx::depth` counter bounds `try_instantiate` recursion at

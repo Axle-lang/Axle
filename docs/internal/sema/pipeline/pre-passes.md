@@ -292,17 +292,17 @@ The freeze reaches the **maps**, not the id-indexed **vectors**:
 
 ## Source
 
-- `crates/2-sema/axle_sema/src/hir_builder/pre_passes/preregister_ids.rs`
-- `crates/2-sema/axle_sema/src/hir_builder/pre_passes/preregister_reserve.rs`
-- `crates/2-sema/axle_sema/src/hir_builder/pre_passes/preregister_signatures.rs`
-- `crates/2-sema/axle_sema/src/hir_builder/pre_passes/field_layouts.rs`
-- `crates/2-sema/axle_sema/src/hir_builder/pre_passes/method_tables.rs`
-- `crates/2-sema/axle_sema/src/hir_builder/type_def/class_methods.rs`
-- `crates/2-sema/axle_sema/src/hir_builder/pre_passes/inheritance_check.rs`
-- `crates/2-sema/axle_sema/src/hir_builder/pre_passes/inheritance_clause.rs`
-- `crates/2-sema/axle_sema/src/hir_builder/pre_passes/lower_decls.rs`
-- `crates/2-sema/axle_sema/src/hir_builder/pre_passes/use_tree.rs`
-- `crates/2-sema/axle_sema/src/hir_builder/pre_passes/xcrate.rs`
+- `crates/2-sema/axle_sema_lowering/src/hir_builder/pre_passes/preregister_ids.rs`
+- `crates/2-sema/axle_sema_lowering/src/hir_builder/pre_passes/preregister_reserve.rs`
+- `crates/2-sema/axle_sema_lowering/src/hir_builder/pre_passes/preregister_signatures.rs`
+- `crates/2-sema/axle_sema_lowering/src/hir_builder/pre_passes/field_layouts.rs`
+- `crates/2-sema/axle_sema_lowering/src/hir_builder/pre_passes/method_tables.rs`
+- `crates/2-sema/axle_sema_lowering/src/hir_builder/type_def/class_methods.rs`
+- `crates/2-sema/axle_sema_lowering/src/hir_builder/pre_passes/inheritance_check.rs`
+- `crates/2-sema/axle_sema_lowering/src/hir_builder/pre_passes/inheritance_clause.rs`
+- `crates/2-sema/axle_sema_lowering/src/hir_builder/pre_passes/lower_decls.rs`
+- `crates/2-sema/axle_sema_lowering/src/hir_builder/pre_passes/use_tree.rs`
+- `crates/2-sema/axle_sema_lowering/src/hir_builder/pre_passes/xcrate.rs`
 
 ## See also
 

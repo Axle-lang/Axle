@@ -29,7 +29,7 @@ use std::lang::{IOException, FileNotFoundException, ParseException};
 //
 // `Scanner` reads the process-wide stdin `FILE*`. The POSIX
 // (`extern FILE*`) vs MSVC CRT (`__acrt_iob_func(0)`) divergence is
-// resolved once in `axle_runtime::ffi::axle_libc_stdin`; the binding
+// resolved once in the runtime's `axle_libc_stdin`; the binding
 // below resolves to it at link time (the read-side mirror of the
 // `axle_libc_stdout` / `axle_libc_stderr` shims `Console` binds).
 @link(symbol = "axle_libc_stdin")

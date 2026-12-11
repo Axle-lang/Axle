@@ -6,7 +6,7 @@ bindings of a loop body. It moves each one into the **pre-header**, the block
 that runs once just before the loop. The value is then computed once instead of
 on every iteration.
 
-Module: `crates/2-sema/axle_sema/src/hir_passes/loops/licm/` (`mod.rs` driver,
+Module: `crates/2-sema/axle_sema_passes/src/hir_passes/loops/licm/` (`mod.rs` driver,
 `invariance.rs` analysis, `load_hoist.rs` trap-safety predicates,
 `first_iteration.rs` the guaranteed-execution check). The row runs
 in the post-check schedule and is `PassTier::Optimise`.
@@ -145,7 +145,7 @@ All four loop kinds are covered:
   value, so every case that cannot be proven quiet answers *writes*. Both
   classifiers name every `HirStmtKind` and `HirExprKind` variant, so a variant
   added to the HIR is classified before anything compiles; `cse` asks the same
-  classifier (`crates/2-sema/axle_sema/src/hir_passes/write_effects.rs`). A call already proven pure is not
+  classifier (`crates/2-sema/axle_sema_passes/src/hir_passes/write_effects.rs`). A call already proven pure is not
   counted as a write when the body is scanned, or no body containing that call
   could ever hoist it. The call itself still waits on the veto. Axle has no alias analysis, and
   `record_binding_write` deliberately ignores stores through a binding, so

@@ -8,7 +8,7 @@ reach a path that mis-diagnoses it.
 ## `obj.method(args)`
 
 The first step that applies returns; no later step sees the call.
-The code is `crates/2-sema/axle_sema/src/hir_builder/expr/dispatch/calls/method.rs`.
+The code is `crates/2-sema/axle_sema_lowering/src/hir_builder/expr/dispatch/calls/method.rs`.
 
 | # | Receiver | Lowering | Why it sits here | Without it |
 |---|---|---|---|---|

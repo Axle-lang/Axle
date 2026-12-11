@@ -23,7 +23,7 @@
 //! site.
 //!
 //! The guard is elided only when sema's
-//! `axle_sema::hir_analyses::alloc_routing::strategy::decide_new_array` proves
+//! `axle_sema_passes::hir_analyses::alloc_routing::strategy::decide_new_array` proves
 //! the count is a non-negative literal and stamps [`ArrayCountCheck::None`].
 //! Every other count carries [`ArrayCountCheck::RequireNonNegative`], a
 //! negative literal included: the stamp answers "is this literal non-negative",

@@ -19,7 +19,7 @@ binding is an error.
 
 ## Where it lives
 
-`crates/2-sema/axle_sema/src/hir_checks/ownership/flow/` — fixpoint walker over `BindingKey` states. The lattice, the structural walk, and the branch `meet` are the analysis's policy and stay here; the bounded loop convergence (`walk_loop_fixpoint`) rides the shared L0 door `axle_sema_kernel::dataflow::loop_cycle::settle_loop_cycle`, built on `iterate_to_fixpoint`, alongside `may_throw` (`propagate`) and `returns_owned_string` (`grow_fixpoint`).
+`crates/2-sema/axle_sema_passes/src/hir_checks/ownership/flow/` — fixpoint walker over `BindingKey` states. The lattice, the structural walk, and the branch `meet` are the analysis's policy and stay here; the bounded loop convergence (`walk_loop_fixpoint`) rides the shared L0 door `axle_sema_kernel::dataflow::loop_cycle::settle_loop_cycle`, built on `iterate_to_fixpoint`, alongside `may_throw` (`propagate`) and `returns_owned_string` (`grow_fixpoint`).
 
 ## The lattice
 

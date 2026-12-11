@@ -64,7 +64,7 @@ All in `member_keys.rs`.
 A **method's `HirFunction::name` is the `Class.member` form** (the LLVM separator), without exception:
 
 - a user declaration and an Axle-bodied stdlib method are minted with `naming::llvm_name`;
-- `synthesise_native_fn` (`crates/2-sema/axle_sema/src/hir_builder/stdlib_class/native_fn.rs`) mints the stub of an FFI method with `qualified_method_key`, the spelling the metadata carries, while `link_symbol` holds the mangled symbol;
+- `synthesise_native_fn` (`crates/2-sema/axle_sema_lowering/src/hir_builder/stdlib_class/native_fn.rs`) mints the stub of an FFI method with `qualified_method_key`, the spelling the metadata carries, while `link_symbol` holds the mangled symbol;
 - a free function's name is its source spelling.
 
 A bare method name would name a *different* member than a user function of that name while looking exactly like it, and every scan of `program.functions` keyed on the name reads the first hit. So a reader that means the member calls `HirFunction::member_name` (through `short_method_name`), and nothing compares a bare name against the whole table.
@@ -85,7 +85,7 @@ All in `temporaries.rs`.
 | Lifted owned rvalue argument | `own_argument_temp(local)` | `"own$arg$<id>"` |
 | Scalar operand evaluated ahead of a later lifted argument | `own_operand_temp(local)` | `"own$operand$<id>"` |
 | Block value once a tail call needed statements | `own_tail_temp(local)` | `"own$tail$<id>"` |
-| Heavy branch moved out of its parent | `outlined_tail(parent)` | `"<parent>$tail"` (`axle_sema::hir_passes::branch_outline`) |
+| Heavy branch moved out of its parent | `outlined_tail(parent)` | `"<parent>$tail"` (`axle_sema_passes::hir_passes::branch_outline`) |
 | Local with no recorded source name | `fallback_local_label(id)` | `"local#<id>"` |
 | Parameter with no recorded source name | `fallback_param_label(id)` | `"param#<id>"` |
 | Field the type table cannot name | `fallback_field_label(i)` | `"field#<i>"` |
@@ -104,7 +104,7 @@ All in `temporaries.rs`.
 | Handle-class methods (`handles.rs`) | `THREAD_RUN_METHOD`, `THREAD_CREATE_METHOD`, `THREAD_JOIN_METHOD`, `TIMEOUT_METHOD`, `IS_ALIVE_METHOD`, `ASYNC_ALL_METHOD`, `HANDLE_RELEASE_METHOD` (`"__release"`), `HANDLE_RAW_INDEX_METHOD`, `CLOSEABLE_TRAIT_NAME` (`"Closeable"`), `CLOSEABLE_RELEASE_METHOD` (`"close"`) |
 | `for … of` (`iteration.rs`) | `ITERATOR_TRAIT_NAME`, `ITERABLE_TRAIT_NAME`, `HAS_NEXT_METHOD`, `NEXT_METHOD`, `NEXT_SLOT_METHOD`, `ELEMENT_AT_METHOD`, `SYNTHETIC_LOCAL_PREFIX` (`"$"`), `FOR_ARRAY_LOCAL`, `FOR_INDEX_LOCAL`, `FOR_RANGE_END_LOCAL`, `FOR_RANGE_START_LOCAL`, `FOR_ITERATOR_LOCAL`, `FOR_CURSOR_LOCAL`, `FOR_SLOT_LOCAL` |
 
-The launch recogniser (`crates/2-sema/axle_sema/src/hir_builder/expr/dispatch/calls/thread_call.rs`) keys on the stdlib class identity, not on `THREAD_TYPE_NAME`. `COMPILER_STATICS` lists the statics the compiler lowers itself (`Thread::run`, `Thread::create`, `Async::all`) so completion offers them beside the stdlib's own.
+The launch recogniser (`crates/2-sema/axle_sema_lowering/src/hir_builder/expr/dispatch/calls/thread_call.rs`) keys on the stdlib class identity, not on `THREAD_TYPE_NAME`. `COMPILER_STATICS` lists the statics the compiler lowers itself (`Thread::run`, `Thread::create`, `Async::all`) so completion offers them beside the stdlib's own.
 
 ### Why some names are matched by spelling
 
@@ -112,9 +112,9 @@ The handle-class method names are not ordinary names: the compiler matches each 
 
 ### Exception and resource names
 
-`STDLIB_EXCEPTION_NAMES` is the closed list of stdlib exception names an unresolved stdlib-mode throwable may degrade to `Unit` under `UnknownExceptionPolicy::Degrade` (`crates/2-sema/axle_sema/src/hir_builder/types/resolve_ctx.rs`), so a typo cannot be absorbed. It decides nothing about throwability: that is the stamped `HirTypeDef::Exception` variant (read by `HirProgram::class_is_throwable`), carried across the crate boundary by `HirClassExport::is_exception`.
+`STDLIB_EXCEPTION_NAMES` is the closed list of stdlib exception names an unresolved stdlib-mode throwable may degrade to `Unit` under `UnknownExceptionPolicy::Degrade` (`crates/2-sema/axle_sema_lowering/src/hir_builder/types/resolve_ctx.rs`), so a typo cannot be absorbed. It decides nothing about throwability: that is the stamped `HirTypeDef::Exception` variant (read by `HirProgram::class_is_throwable`), carried across the crate boundary by `HirClassExport::is_exception`.
 
-`CLOSEABLE_TRAIT_NAME` and `CLOSEABLE_RELEASE_METHOD` are the reserved names the E0511 leak check (`crates/2-sema/axle_sema/src/hir_checks/ownership/closeable_check.rs`) resolves by.
+`CLOSEABLE_TRAIT_NAME` and `CLOSEABLE_RELEASE_METHOD` are the reserved names the E0511 leak check (`crates/2-sema/axle_sema_passes/src/hir_checks/ownership/closeable_check.rs`) resolves by.
 
 ## Why centralise
 

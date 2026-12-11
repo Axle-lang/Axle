@@ -5,7 +5,7 @@ description: "Home page of the sema passes region (`hir_passes`: drop insertion 
 
 # Region: the sema passes
 
-**Owns** `crates/2-sema/axle_sema/src/hir_passes/`: `memory/` (`drop_insertion`, `escape`, `refcount_balance`, `string_acquire`, `synth_destructors`, `string_array_release`), `loops/`, `idioms/`, `dispatch/`, `concurrency/async_lowering`, numeric and redundancy rewrites.
+**Owns** `crates/2-sema/axle_sema_passes/src/hir_passes/`: `memory/` (`drop_insertion`, `escape`, `refcount_balance`, `string_acquire`, `synth_destructors`, `string_array_release`), `loops/`, `idioms/`, `dispatch/`, `concurrency/async_lowering`, numeric and redundancy rewrites.
 
 **Contract.** A pass **rewrites** the program. Memory management is decided here: every storage gets exactly one release on every way out, and codegen transcribes the statements.
 
@@ -63,7 +63,7 @@ and the guard that would keep it fixed.
 
 ## Verify
 
-- `cargo test -p axle_sema --lib drop_insertion` and `--lib tests::` (through `guard`)
+- `cargo test -p axle_sema_passes --lib drop_insertion` for the unit tests, `cargo test -p axle_sema --test pipeline` for the source-driven ones (through `guard`)
 - `axle build file.axle -O 0 --alloc-stats -o p.exe`, then run it: allocations against releases
 - `AXLE_OWNERSHIP_AUDIT=1 axle check file.axle`: what each body left open; MCP `axle_own`
 - `cargo test -p axle_cli --test integration alloc_balanced -- --ignored`: the whole run corpus

@@ -58,7 +58,7 @@ pub struct HirAllocation {
     pub ty: TypeId,
     pub args: Vec<HirExpr>,
     /// Routing strategy finalised by
-    /// `axle_sema::hir_analyses::alloc_routing`. Codegen
+    /// `axle_sema_passes::hir_analyses::alloc_routing`. Codegen
     /// dispatches on the variant; the default
     /// [`HirAllocStrategy::LibcMalloc`] is overridden by sema for
     /// every reachable allocation site.
@@ -80,7 +80,7 @@ pub struct HirAllocation {
     #[serde(skip)]
     pub ctor: CtorDisposition,
     /// Whether the value allocated here outlives the scope that made it —
-    /// stamped by `axle_sema::hir_passes::escape`'s mandatory analysis, read by
+    /// stamped by `axle_sema_passes::hir_passes::escape`'s mandatory analysis, read by
     /// its optional promotion and by `drop_insertion`.
     ///
     /// A node field for the same reason `ctor` is one: a spliced or instantiated
@@ -244,7 +244,7 @@ pub struct HirNewArray {
     pub elem: HirType,
     pub count: Box<HirExpr>,
     /// Routing strategy finalised by
-    /// `axle_sema::hir_analyses::alloc_routing::strategy::decide_new_array`.
+    /// `axle_sema_passes::hir_analyses::alloc_routing::strategy::decide_new_array`.
     pub strategy: HirAllocStrategy,
     /// What sema proved about `count`, which decides the two guards codegen
     /// emits (the sign test and the size-overflow trap). The sign guard is
@@ -282,7 +282,7 @@ pub struct HirNewArray {
     /// The buffer this allocation **supersedes**, when the surrounding
     /// allocate / copy / free is one `realloc` written out — see
     /// [`crate::HirReallocSource`]. Stamped by
-    /// `axle_sema::hir_passes::idioms::realloc_idiom`, which also deletes the copy and
+    /// `axle_sema_passes::hir_passes::idioms::realloc_idiom`, which also deletes the copy and
     /// the free it subsumes, so a consumer that ignores this field would emit an
     /// allocation whose contents are never carried over.
     ///
@@ -299,13 +299,13 @@ pub struct HirNewArray {
     /// free, so a serialised body that had been rewritten would arrive with the
     /// shape consumed and the stamp gone — an allocation nothing fills. The two
     /// halves travel together or not at all, which is why
-    /// `axle_sema::hir_passes::idioms::realloc_idiom` returns early on
+    /// `axle_sema_passes::hir_passes::idioms::realloc_idiom` returns early on
     /// `HirProgram::is_stdlib_build`.
     #[serde(skip)]
     pub supersedes: Option<Box<HirReallocSource>>,
     /// Whether the buffer is reachable only from the frame that allocates it —
     /// see [`FrameConfinement`]. Written through [`Self::set_confinement`] by
-    /// `axle_sema::hir_passes::escape`, read by `hir_analyses::alloc_routing`'s
+    /// `axle_sema_passes::hir_passes::escape`, read by `hir_analyses::alloc_routing`'s
     /// one classifier, which both the allocation tier and the scope-exit release
     /// consult.
     ///

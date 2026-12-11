@@ -76,6 +76,18 @@ pub const INVENTORIES: &[Inventory] = &[
                 ext: "rs",
             },
             Tree {
+                dir: "crates/2-sema/axle_sema_lowering/src",
+                ext: "rs",
+            },
+            Tree {
+                dir: "crates/2-sema/axle_sema_passes/src",
+                ext: "rs",
+            },
+            Tree {
+                dir: "crates/2-sema/axle_sema_base/src",
+                ext: "rs",
+            },
+            Tree {
                 dir: "crates/2-sema/axle_hir_facts/src",
                 ext: "rs",
             },
@@ -377,6 +389,9 @@ mod tests {
     use super::*;
     use crate::Config;
 
+    /// How many trees the sema page inventories, one block each.
+    const SEMA_TREES: usize = 5;
+
     /// A page the check must reject, and the writer's repair of it, over a
     /// synthetic tree — the two halves of "a gate is tested or it is
     /// decoration".
@@ -388,6 +403,9 @@ mod tests {
         for parent in [
             "docs/internal/sema",
             "crates/2-sema/axle_sema/src",
+            "crates/2-sema/axle_sema_lowering/src",
+            "crates/2-sema/axle_sema_passes/src",
+            "crates/2-sema/axle_sema_base/src",
             "crates/2-sema/axle_hir_facts/src",
         ] {
             fs::create_dir_all(root.join(parent)).expect("the fixture tree is creatable");
@@ -397,9 +415,20 @@ mod tests {
             "pub fn a() {}\n",
         )
         .expect("the fixture is writable");
-        // The page holds the two blocks the registry expects, with the rows
+        // The page holds one block per registered tree, with the rows
         // deliberately wrong.
-        let page = "# sema\n\n```\nsrc/\n  lib.rs  999\n```\n\n```\nsrc/\n  lib.rs  999\n```\n";
+        let block = "```
+src/
+  lib.rs  999
+```
+
+";
+        let page = format!(
+            "# sema
+
+{}",
+            block.repeat(SEMA_TREES)
+        );
         fs::write(root.join("docs/internal/sema/tree.md"), page).expect("the fixture is writable");
 
         let report = crate::run(&Config::for_repo(root.to_path_buf()));

@@ -6,7 +6,7 @@
 //! emits the matching call/intrinsic; it does not inspect the
 //! count/size to choose a tier.
 //!
-//! See `axle_sema::hir_analyses::alloc_routing` for the
+//! See `axle_sema_passes::hir_analyses::alloc_routing` for the
 //! classifier that fills these fields.
 
 /// Finalised allocation mode. Each variant maps 1:1 onto a precise

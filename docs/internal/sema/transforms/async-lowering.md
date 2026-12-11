@@ -6,7 +6,7 @@
 locals cannot live on the native stack. This pass moves them into a heap frame
 and splits the body at each suspension.
 
-A dedicated pipeline stage (`SemaPipeline::lower_async`) runs between
+A dedicated pipeline stage (`ProgramRun::lower_async`) runs between
 `run_blocking_checks` and `run_post_check`. It is skipped on the LSP path,
 where hover wants source-shaped HIR, and whenever a blocking check reported an
 error.

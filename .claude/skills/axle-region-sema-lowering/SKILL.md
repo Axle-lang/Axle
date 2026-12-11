@@ -5,7 +5,7 @@ description: "Home page of the sema lowering region (`hir_builder`, `hir_checks`
 
 # Region: sema lowering and checks
 
-**Owns** `crates/2-sema/axle_sema/src/{hir_builder, hir_checks}` and `crates/2-sema/axle_sema_base/src/{error, assignability}`.
+**Owns** `crates/2-sema/axle_sema_lowering/src/{hir_builder, lowering}`, `crates/2-sema/axle_sema_passes/src/hir_checks` and `crates/2-sema/axle_sema_base/src/{error, assignability}`.
 
 **Contract.** User source becomes HIR here, and the first verdicts are taken. Nothing downstream recovers a fact lowering got wrong; an `Error` node reaching codegen is a compiler bug.
 
@@ -63,7 +63,7 @@ and the guard that would keep it fixed.
 
 ## Verify
 
-- `cargo test -p axle_sema` (through `guard`): unit tests, `invariants`, `samples`
+- `cargo test -p axle_sema_lowering -p axle_sema_base` for the unit tests, `cargo test -p axle_sema` for the pipeline tests, `invariants` and `samples` (through `guard`)
 - `axle check file.axle`; the MCP `axle_check` and `axle_expect_fail`
 
 A change here is done when its test was seen red without it, the area page says what the

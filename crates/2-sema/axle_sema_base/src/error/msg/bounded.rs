@@ -89,7 +89,7 @@ impl SemanticError {
 
 #[cfg(test)]
 mod tests {
-    use axle_ast::Span;
+    use axle_diagnostics::Span;
 
     use super::*;
     use crate::error::ErrorCode;

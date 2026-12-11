@@ -33,8 +33,8 @@ const DEFINITION: &str = "axle_hir/src/decision/blocker.rs";
 /// The enum whose variants are the blocker list.
 const ENUM: &str = "Blocker";
 
-/// The crate a verdict is filed from.
-const PRODUCERS: &str = "axle_sema";
+/// The crates a verdict is filed from.
+const PRODUCERS: &[&str] = &["axle_sema", "axle_sema_lowering", "axle_sema_passes"];
 
 /// Refusals a pass decides but never writes down.
 ///
@@ -153,7 +153,10 @@ fn blocker_variants(corpus: &Corpus) -> Option<(std::path::PathBuf, Vec<(String,
 fn filed_blockers(corpus: &Corpus) -> BTreeSet<String> {
     let mut out = BTreeSet::new();
     for file in corpus.production() {
-        if file.crate_name() != Some(PRODUCERS) {
+        if !file
+            .crate_name()
+            .is_some_and(|name| PRODUCERS.contains(&name))
+        {
             continue;
         }
         let mut w = BlockerPaths { out: &mut out };
@@ -217,7 +220,7 @@ mod tests {
         let filed = filed_blockers(&corpus);
         assert!(
             !filed.is_empty(),
-            "no `{ENUM}::` site was read in {PRODUCERS} — the scan found nothing to compare against"
+            "no `{ENUM}::` site was read in {PRODUCERS:?} — the scan found nothing to compare against"
         );
         assert!(
             !DECIDED_BUT_UNFILED.is_empty() && !NOT_CONCLUDED.is_empty(),
@@ -231,7 +234,7 @@ mod tests {
             );
             assert!(
                 !filed.contains(*name),
-                "`{name}` is listed as unaccounted for but a site in {PRODUCERS} now files \
+                "`{name}` is listed as unaccounted for but a site in {PRODUCERS:?} now files \
                  it — the debt is repaid and the entry must go"
             );
         }

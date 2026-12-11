@@ -33,14 +33,19 @@ user-facing type rendering), `ctx/snapshot.rs` (per-function save / restore),
 
 ## The caller's request (`opts: LoweringOptions`)
 
-Copied from `AnalyzeOptions` **as one struct** by `LoweringOptions::from_analyze`,
-called from `ctx_from_opts` (in `hir_builder/api.rs`). Nothing in lowering writes a knob
-back, so every reader sees what the caller asked for.
+The part of the caller's request lowering reads: whose source this is, under
+which module, for which target and which SIMD capabilities. The entry point
+builds it **as one struct literal** (`AnalyzeOptions::lowering_options`, in
+`crates/2-sema/axle_sema/src/api.rs`) and hands it to `Lowering`.
+
+Nothing in lowering writes a knob back, so every reader sees what the caller
+asked for. What the caller asks of the pass tables travels separately, as the
+passes' `RunRequest`: lowering cannot read it.
 
 Grouping them is the point. There are two entry points (single-crate and
 workspace), and a knob copied field by field at each is a knob that can be
 missed on one of them and silently take its default there. A field added to
-`LoweringOptions` is a compile error until `from_analyze` answers for it.
+`LoweringOptions` is a compile error until that literal answers for it.
 
 | Field | Role |
 |---|---|

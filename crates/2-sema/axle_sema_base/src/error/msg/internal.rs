@@ -8,7 +8,7 @@
 //! `wrong_argument_count` (E0006) lives in `error/msg/access.rs` next
 //! to the other call-site diagnostics.
 
-use axle_ast::Span;
+use axle_diagnostics::Span;
 
 use axle_sema_kernel::ownership::decide::Refusal;
 

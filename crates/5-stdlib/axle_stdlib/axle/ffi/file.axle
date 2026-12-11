@@ -25,9 +25,9 @@ extern "C" fn fileOpen(path : string, mode : i32) : ptr;
 
 // ─── How a file is opened ────────────────────────────────────────────
 //
-// The three codes `fileOpen` takes, mirroring
-// `axle_runtime::fs_shims::OpenMode`, whose `test_open_mode_codes_are_the_abi`
-// pins them. The mode does not cross as text: the `b` that keeps a
+// The three codes `fileOpen` takes, mirroring the runtime's `OpenMode`,
+// whose `test_open_mode_codes_are_the_abi` pins them. The mode does not
+// cross as text: the `b` that keeps a
 // stream byte-exact on Windows is easy to leave out of a string and
 // impossible to leave out of a name.
 

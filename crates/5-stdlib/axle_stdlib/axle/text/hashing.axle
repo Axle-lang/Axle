@@ -3,7 +3,7 @@
  *
  * All hash functions below are pure Axle. Byte iteration goes
  * through the `__string_byte_at` / `__string_byte_len` compiler
- * builtins (`crates/3-codegen/axle_codegen/.../builtins/strings.rs`), which
+ * builtins, which
  * lower to an inline `gep i8 + load i8` and an O(1) read of the
  * string's `i64` length header. Reserved-prefix names so user code
  * can't reach them by bare name — `s.byteAt(i)` / the `s.length`
@@ -265,7 +265,7 @@ fn hashStringSeeded(s : string, k0 : i64, k1 : i64) : i64 {
  * Deterministic public hash entry-points. `hashString(s)` is the
  * key-0 keyed mix (stable across runs — usable as a content-hash by
  * callers like `strmap_intensive`). `hashI64(v)` is SplitMix64
- * with seed 0 (the same mix `axle_codegen::builtins::hash` inlines
+ * with seed 0 (the same mix the compiler inlines
  * at `HashMap<i64, V>` sites, exposed here for explicit calls).
  *
  * ── HashDoS warning ────────────────────────────────────────────

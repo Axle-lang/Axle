@@ -29,7 +29,7 @@ It works in two steps, and the steps are separate rows of the schedule:
 
 ## Where
 
-`crates/2-sema/axle_sema/src/hir_passes/memory/escape/`
+`crates/2-sema/axle_sema_passes/src/hir_passes/memory/escape/`
 
 - `collector/` holds `collect_escaped_block` and `EscapeCollector`, a read-only
   `HirVisit` walk for the heap-to-stack pass. `walk.rs` is its traversal.
@@ -367,4 +367,4 @@ The limits are listed in the Limits / Uncabled section at the end of this page.
 
 | Page says | Code does | Kind | Evidence |
 |---|---|---|---|
-| `arena/frame_escape/` holds `classify.rs`, the one-shot predicates | No `classify.rs` exists in that folder; it holds `walker.rs`, `assign.rs`, `visit.rs`, `collect.rs` and `mod.rs` | stale | `crates/2-sema/axle_sema/src/hir_passes/memory/escape/arena/frame_escape/mod.rs`, `collect_frame_escape` |
+| `arena/frame_escape/` holds `classify.rs`, the one-shot predicates | No `classify.rs` exists in that folder; it holds `walker.rs`, `assign.rs`, `visit.rs`, `collect.rs` and `mod.rs` | stale | `crates/2-sema/axle_sema_passes/src/hir_passes/memory/escape/arena/frame_escape/mod.rs`, `collect_frame_escape` |

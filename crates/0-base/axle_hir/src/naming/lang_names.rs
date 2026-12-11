@@ -81,7 +81,7 @@ pub const ASYNC_RECEIVER_NAME: &str = "Async";
 /// authoritative test everywhere is the variant itself
 /// ([`HirProgram::class_is_throwable`](crate::HirProgram::class_is_throwable)).
 /// The single consumer here is
-/// `axle_sema::hir_builder::types::resolve_ctx::resolve_unknown_named`, a
+/// `axle_sema_lowering::hir_builder::types::resolve_ctx::resolve_unknown_named`, a
 /// *resolution* fallback: under `is_stdlib_module` an unresolved name from
 /// this list degrades to `Unit` instead of E0014, so the bitcode-producing
 /// `axle_stdlib` build completes. The list is closed precisely so that

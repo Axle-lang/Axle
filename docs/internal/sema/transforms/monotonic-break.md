@@ -11,9 +11,9 @@ flag test into an explicit `break`, so the loop exits as soon as the flag is set
 
 | | |
 |---|---|
-| Module | `crates/2-sema/axle_sema/src/hir_passes/loops/monotonic_break/` (`mod.rs` walk, `pattern.rs` detection, `rewrite.rs` rewrite) |
+| Module | `crates/2-sema/axle_sema_passes/src/hir_passes/loops/monotonic_break/` (`mod.rs` walk, `pattern.rs` detection, `rewrite.rs` rewrite) |
 | Tier | `PassTier::Optimise`, gated by the `monotonic_break` toggle |
-| Row | `crates/2-sema/axle_sema/src/hir_passes/transforms_schedule/post_check.rs`, `requires = ["inline_trivial", "dce"]` |
+| Row | `crates/2-sema/axle_sema_passes/src/hir_passes/transforms_schedule/post_check.rs`, `requires = ["inline_trivial", "dce"]` |
 | Neighbours | after `unzeroed_alloc`, before `auto_vectorize` (which requires it) |
 
 The row follows `dce`, so a constant-folded predicate is not yet visible as
@@ -136,12 +136,12 @@ anywhere. The pass supplies the fact LLVM cannot prove from the IR.
 
 ## Guards
 
-- `crates/2-sema/axle_sema/src/hir_passes/loops/monotonic_break/mod.rs` holds the
+- `crates/2-sema/axle_sema_passes/src/hir_passes/loops/monotonic_break/mod.rs` holds the
   unit tests. They cover the canonical detection, the rejections for a flag that
   is never set true, for a flag reassigned `false`, and for a flag assigned a
   dynamic value, the closure-capture scoping, and the exact shape the rewrite
   produces.
-- `crates/2-sema/axle_sema/src/hir_passes/transforms_schedule/mod.rs` pins the
+- `crates/2-sema/axle_sema_passes/src/hir_passes/transforms_schedule/mod.rs` pins the
   post-check order, which places this row after `dce` and before `auto_vectorize`.
 
 ## See also

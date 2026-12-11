@@ -263,7 +263,7 @@ number in the table above is. A retired or reserved number here is never reused.
 
 1. Allocate the variant in `axle_sema_base::error::code::ErrorCode`. **Keep the slot's first-line comment** — the table above is written by hand from those comments.
 2. Add the named factory in `crates/2-sema/axle_sema_base/src/error/msg/<topic>.rs` — never inline `format!` at the diagnostic site (CONV-008).
-3. Wire the check in `crates/2-sema/axle_sema/src/hir_checks/`, or the `hir_analyses/` / `hir_passes/` that owns the rule.
+3. Wire the check in `crates/2-sema/axle_sema_passes/src/hir_checks/`, or the `hir_analyses/` / `hir_passes/` that owns the rule.
 4. Add a fixture in `tests/samples/compile_fail/`.
 5. Add the detail to the matching page under [`codes/`](codes/).
 

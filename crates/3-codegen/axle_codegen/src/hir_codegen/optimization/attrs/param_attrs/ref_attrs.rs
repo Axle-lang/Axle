@@ -2,7 +2,7 @@
 //! lowering only.
 //!
 //! The three facts are decided in sema
-//! (`axle_sema::hir_analyses::param_ref_attrs`): `readonly` when a
+//! (`axle_sema_passes::hir_analyses::param_ref_attrs`): `readonly` when a
 //! writes-through walk proves the body never writes through the pointer
 //! and the pointer never escapes; `writeonly` the mirror — the body
 //! writes through the pointer but never reads its pointee and never

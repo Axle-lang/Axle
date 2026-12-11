@@ -127,7 +127,7 @@ Each point below is an invariant the memory subsystem keeps end to end.
 - **A branching handle hands over a count from whichever arm runs.** A
   `Shared<T>`-typed `?:`, `match`, `match type` or `??` that a `let`, an assignment, a
   `return` or a body's tail takes gets a `RefcountInc` at each leaf that aliases a live
-  handle (`crates/2-sema/axle_sema/src/hir_passes/memory/refcount_balance/branch_arms.rs`),
+  handle (`crates/2-sema/axle_sema_passes/src/hir_passes/memory/refcount_balance/branch_arms.rs`),
   so the binding's scope-exit decrement meets a count it owns. The leaves are the ones
   `HirExpr::value_leaves` names, through any nesting and any block tail. Without it
   `let c = flag ? a : b;` released one of `a` and `b` twice, and `let c = maybe ?? fallback;`
@@ -291,7 +291,7 @@ sema.escape ──► HIR alloc kind ──► codegen.lower_alloc ──► run
 ```
 
 Escape analysis runs as a two-pass collector and promoter in
-`crates/2-sema/axle_sema/src/hir_passes/memory/escape/`. The shared `OriginMap`
+`crates/2-sema/axle_sema_passes/src/hir_passes/memory/escape/`. The shared `OriginMap`
 peels the same chains listed above, so `let x = obj.field.subfield` and
 `let x = { ...; new T() }` do not by themselves stop promotion of the inner
 allocation.

@@ -13,7 +13,7 @@ key, lattice and payload types (rule **R-09**).
 |---|---|
 | **Layer** | L0 — kernel |
 | **Depends on** | `axle_common`, its **mechanism modules** only — the modules that name no language, listed authoritatively as `MECHANISM_MODULES` in [`check_l0_purity.sh`](../../../tools/watchdogs/check_l0_purity.sh) (R-09) |
-| **Depended on by** | [`axle_hir`](../../0-base/axle_hir/) (the `Interval` a stamp carries), [`axle_hir_facts`](../axle_hir_facts/), [`axle_sema`](../axle_sema/), and the out-of-workspace [`axle_fuzz_kernel`](../../7-dev/axle_fuzz_kernel/README.md) |
+| **Depended on by** | [`axle_hir`](../../0-base/axle_hir/) (the `Interval` a stamp carries), [`axle_hir_facts`](../axle_hir_facts/), [`axle_sema_base`](../axle_sema_base/), [`axle_sema_lowering`](../axle_sema_lowering/), [`axle_sema_passes`](../axle_sema_passes/), [`axle_sema`](../axle_sema/) (as a dev-dependency only), and the out-of-workspace [`axle_fuzz_kernel`](../../7-dev/axle_fuzz_kernel/README.md) |
 | **`unsafe`** | `#![forbid(unsafe_code)]` — none, anywhere |
 | **Gates** | `tools/watchdogs/check_l0_purity.sh` (R-09), `tools/watchdogs/check_layers.sh` (the forbidden edges) |
 | **Design pages** | [`docs/internal/overview/kernels.md`](../../../docs/internal/overview/kernels.md) and its sub-pages |
@@ -47,7 +47,7 @@ crate holds mechanism that names no program, that one holds facts derived
 ## Layering
 
 ```
-L2  axle_sema ─────────┐   policy: the pass tables, the HIR → key mapping,
+L2  axle_sema_passes ──┐   policy: the pass tables, the HIR → key mapping,
     axle_hir_facts ────┤           the widening thresholds, the verdicts
 L1  axle_hir ──────────┤   data:   re-exports `Interval` / `POS_INF` for its stamps
                        ▼
@@ -369,7 +369,7 @@ the direction its conservativity runs written beside it.
 
 | Consumer | Rides |
 |---|---|
-| `axle_sema`'s analysis / check / transform tables | `pass::Pipeline` |
+| `axle_sema_passes`'s analysis / check / transform tables | `pass::Pipeline` |
 | `returns_owned_string`, `relational::dataflow::nonneg` | `dataflow::grow_fixpoint` |
 | `may_throw` | `dataflow::propagate_joined` — taint along inverse call edges |
 | `nonneg_params` | `dataflow::iterate_to_fixpoint` |
@@ -378,7 +378,7 @@ the direction its conservativity runs written beside it.
 | `hir_analyses::relational` | `graph` + `relational` + `bounds`; its per-function CFG solve and whole-program greatest fixpoint are policy over exactly these parts |
 | `loop_bounds_hoist`, with `axle_hir_facts::loops::canon` building the recurrences | `induction`, and `dominance::PostDomTree` |
 | `drop_insertion` | `ownership::ReleaseLedger` |
-| the null-ness and bounds scopes of `hir_builder` | `scope::ScopeStack` |
+| the null-ness and bounds scopes of `axle_sema_lowering`'s `hir_builder` | `scope::ScopeStack` |
 | the duplicate-target and duplicate-method refusals of `TraitImplLowering` | `claim::ClaimTable` |
 
 The per-engine consumer lists, and why each consumer is shaped the way it is,

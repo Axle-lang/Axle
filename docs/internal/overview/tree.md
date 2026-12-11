@@ -188,7 +188,7 @@ src/
   id_alloc.rs                                 61
   int_kind.rs                                228
   journal.rs                                 139
-  lang.rs                                    192
+  lang.rs                                    265
   layout.rs                                  205
   lib.rs                                      63
   limits.rs                                  731
@@ -254,7 +254,7 @@ src/
   program.rs                                  43
   statement.rs                               189
   types.rs                                   341
-  declaration/                              1406  (15 files)
+  declaration/                              1335  (15 files)
     annotation.rs                            106
     class.rs                                 101
     enum_decl.rs                              65
@@ -262,7 +262,7 @@ src/
     extern_abi.rs                             96
     extern_block.rs                           29
     function.rs                              282
-    mod.rs                                   278
+    mod.rs                                   207
     struct_decl.rs                            69
     tests.rs                                 205  [test]
     trait_decl.rs                             62

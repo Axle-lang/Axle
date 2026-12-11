@@ -5,7 +5,7 @@
 //! (`hir_builder/expr/dispatch/calls/intrinsics/vector_builtins/`) stays a
 //! thin caller — no inline `format!` strings.
 
-use axle_ast::Span;
+use axle_diagnostics::Span;
 
 use crate::error::diag::def_error;
 use crate::error::{ErrorCode, SemanticError};

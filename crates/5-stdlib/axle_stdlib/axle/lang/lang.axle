@@ -2,7 +2,7 @@
  * std/lang — exception subclass cascade.
  *
  * `Object` and the throwable root `Exception` live in
- * `runtime/lang` (axle_runtime). This file carries the stdlib-level
+ * `runtime/lang`. This file carries the stdlib-level
  * subclass hierarchy, declared with the `exception` form:
  *
  *   exception ThingError extends IOException {
@@ -100,12 +100,10 @@ exception ParseException {}
 // ─── Default-method carrier ───────────────────────────────────
 //
 // `Rankable` ships a default `rank()` body so a class in a *user*
-// compilation that `: Rankable` and omits the method inherits
-// it cross-crate: the default body travels in the stdlib metadata
-// (`HirTraitMethodExport::default_body`) and is grafted by
-// `axle_sema::hir_builder::type_def::trait_default`. The body is
-// deliberately a self-referential primitive (the shape the metadata graft
-// relocates). `DefaultRankable` satisfies the trait and omits
+// compilation that `: Rankable` and omits the method inherits it: the
+// default body travels with the stdlib and is grafted onto the class.
+// The body is deliberately a self-referential primitive, the shape the
+// graft relocates. `DefaultRankable` satisfies the trait and omits
 // `rank()` so the stdlib build itself grafts — and thus carries — the body.
 
 /**

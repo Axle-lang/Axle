@@ -22,11 +22,11 @@ pub struct HirFieldExpr {
     /// witness that attribute needs.
     pub load_attrs: LoadAbiAttrs,
     /// What the load may claim about the bytes it reads — stamped by
-    /// `axle_sema::hir_analyses::access_bytes`.
+    /// `axle_sema_passes::hir_analyses::access_bytes`.
     #[serde(default)]
     pub bytes: AccessBytes,
     /// Where the receiver's storage is, written through
-    /// [`Self::set_receiver_storage`] by `axle_sema::hir_analyses::field_receiver`.
+    /// [`Self::set_receiver_storage`] by `axle_sema_passes::hir_analyses::field_receiver`.
     ///
     /// Not persisted: the default is the answer that loads the receiver whole,
     /// correct for every receiver, and every build re-stamps the bodies it emits.
@@ -114,7 +114,7 @@ pub struct HirIndexExpr {
     #[serde(default)]
     pub len_source: signedness::HirLenSource,
     /// What the load may claim about the bytes it reads — stamped by
-    /// `axle_sema::hir_analyses::access_bytes`.
+    /// `axle_sema_passes::hir_analyses::access_bytes`.
     #[serde(default)]
     pub bytes: AccessBytes,
 }

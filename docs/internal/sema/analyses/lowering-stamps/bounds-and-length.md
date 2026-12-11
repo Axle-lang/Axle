@@ -88,7 +88,7 @@ is never re-bound, so `.length` on it is stamped `Const(k)`:
   too: a local the body re-binds answers `BufferCount::Rebound` and keeps its
   lowering `Header` stamp, because the count belongs to the first buffer.
 - **Premise check.** `run` in
-  [`len_source.rs`](../../../../../crates/2-sema/axle_sema/src/hir_analyses/length/len_source.rs)
+  [`len_source.rs`](../../../../../crates/2-sema/axle_sema_passes/src/hir_analyses/length/len_source.rs)
   asserts in debug builds that no frame-resident buffer reads as
   `BufferCount::Rebound`, so a broken premise fails loudly instead of stamping
   the first buffer's size on the second.
@@ -332,7 +332,7 @@ of same-capacity buffers, many stores in a line, one guard.
 
 ### Where it lives
 
-One module per premise, under `crates/2-sema/axle_sema/src/hir_analyses/length/field_len/`:
+One module per premise, under `crates/2-sema/axle_sema_passes/src/hir_analyses/length/field_len/`:
 
 | Module | Responsibility |
 |---|---|

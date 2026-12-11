@@ -5,7 +5,7 @@
 //! types in this crate: every variant is named, with no `_` arm, so adding one
 //! forces a decision here. The substitutions below are built on it; the
 //! type-argument substitution and the `TypeId` remap of
-//! `axle_sema::hir_builder::stdlib_class::instantiate` are walks of their own
+//! `axle_sema_lowering::hir_builder::stdlib_class::instantiate` are walks of their own
 //! over the same shapes.
 
 use super::HirType;

@@ -6,10 +6,10 @@
 //! wrong verdict frees a block another owner still references (a
 //! use-after-free with no diagnostic):
 //!
-//! - `axle_sema::hir_passes::param_rc_convention` runs in
+//! - `axle_sema_passes::hir_passes::param_rc_convention` runs in
 //!   the **check** phase and reads this set to keep a `Shared<T>` parameter on
 //!   the `Consumes` floor whenever its reference escapes.
-//! - `axle_sema::hir_analyses::param_ref_attrs` runs in the
+//! - `axle_sema_passes::hir_analyses::param_ref_attrs` runs in the
 //!   later **analyses** phase and reads the same set to withhold
 //!   `readonly` / `writeonly` / `nocapture` from any captured pointer.
 //!
@@ -226,7 +226,7 @@ impl Default for CapturePolicy<'_> {
 ///
 /// One copy, read by both the capture walk (an address taken of this place
 /// escapes the parameter) and by
-/// `axle_sema::hir_analyses::param_ref_attrs` (a store through
+/// `axle_sema_passes::hir_analyses::param_ref_attrs` (a store through
 /// this place writes the parameter). The two questions differ, but "which
 /// parameter is this place ultimately addressing" is the same question, and a
 /// second copy is a drift channel: a projection form peeled by one and not the

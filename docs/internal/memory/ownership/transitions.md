@@ -76,7 +76,7 @@ own T ──share──► Shared<T>          (move into a counted block)
 - `HirExprKind::TryUnwrapShared(Box<HirTryUnwrap>)`: `unshare s`, carrying the operand and a `nullability` stamp that drives the null-check elision. Returns
   `T | null` (the owned value on the unique path, `null` otherwise), lowered as a diamond on the runtime strong count.
 
-The verbs reach the dedicated forms through `axle_sema::hir_builder::expr::mem::ownership_verbs`, which calls `shared_call::{share, unshare}`; no ordinary FFI call is involved.
+The verbs reach the dedicated forms through `axle_sema_lowering::hir_builder::expr::mem::ownership_verbs`, which calls `shared_call::{share, unshare}`; no ordinary FFI call is involved.
 
 ### Arrays are not a transition
 

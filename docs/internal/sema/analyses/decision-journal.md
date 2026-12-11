@@ -136,7 +136,7 @@ sits on the loops that drive the schedules — the analyses
 (`hir_analyses::schedule`) and the two transform schedules
 (`hir_passes::transforms_schedule`) — and reports, for **every one of them**,
 whether it ran, was gated out of this pipeline, or ran and left every decision
-field as it found it. `axle_sema::pass::watch` is the implementation; the
+field as it found it. `axle_sema_passes::pass::watch` is the implementation; the
 kernel stays language-agnostic because it never inspects `U`, the caller
 supplies the fingerprint (R-09, `check_l0_purity.sh`).
 
@@ -203,7 +203,7 @@ that starts with "the arena":
 | `TeardownHasNoDestructor` | the class's teardown does something and no destructor is named to register |
 
 The route is `EscapeRoute`
-(`crates/2-sema/axle_sema/src/hir_passes/memory/escape/arena/frame_escape/route.rs`): each rule of
+(`crates/2-sema/axle_sema_passes/src/hir_passes/memory/escape/arena/frame_escape/route.rs`): each rule of
 the frame-escape walk files its own, and an allocation keeps the first one met.
 One that escapes only through the reassignment seal or a container edge is
 filed as reassigned into an escaping name, or held by an escaping container.

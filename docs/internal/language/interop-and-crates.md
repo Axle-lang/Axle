@@ -182,7 +182,7 @@ The link line is derived from what survives that selection, once:
 `hir_builder::pre_passes::link_libs::named_by` reads the `extern_from.lib` of the
 filtered programs — first occurrence first, each library once — and the
 `axle_sema` entry point publishes it as `HirProgram::link_libs`
-(`hir_builder::api::with_link_libs`, through the field's one write door
+(`with_link_libs` in `crates/2-sema/axle_sema/src/api.rs`, through the field's one write door
 `HirProgram::set_link_libs`, after the pass schedule, so no pass sees a
 half-written list). A library whose
 every declaration the target dropped is therefore absent. The driver reads that
@@ -389,12 +389,12 @@ Scaffold with `axle new <name>` (bin) or `axle new <name> --lib` (lib).
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| Captures in a C callback | Refused by design (**E0748**). A thin pointer has no environment, so a callback that needs state reaches it through a global, since the caller passes no environment. | `adopt_thin_fn_type` and `refusal` in `crates/2-sema/axle_sema/src/hir_builder/expr/thin_fn.rs`. |
+| Captures in a C callback | Refused by design (**E0748**). A thin pointer has no environment, so a callback that needs state reaches it through a global, since the caller passes no environment. | `adopt_thin_fn_type` and `refusal` in `crates/2-sema/axle_sema_lowering/src/hir_builder/expr/thin_fn.rs`. |
 | Throwing or `async` callback | Refused by design (**E0748**). | The same refusal function. |
-| Record passed by value across an export | Refused by design (**E0753**). Take a `ptr<T>` parameter. | `check_export_signature` in `crates/2-sema/axle_sema/src/hir_checks/ffi/extern_layout.rs`. |
-| Trait default body of a dependency crate | Grafted onto an implementer in the dependent crate when the body names only literals, `self`, its parameters and the members reached through them; any other body, and a generic trait, is refused with **E0026** at the implementer. | `crates/2-sema/axle_sema/src/hir_builder/type_def/trait_default_carry.rs`. |
+| Record passed by value across an export | Refused by design (**E0753**). Take a `ptr<T>` parameter. | `check_export_signature` in `crates/2-sema/axle_sema_passes/src/hir_checks/ffi/extern_layout.rs`. |
+| Trait default body of a dependency crate | Grafted onto an implementer in the dependent crate when the body names only literals, `self`, its parameters and the members reached through them; any other body, and a generic trait, is refused with **E0026** at the implementer. | `crates/2-sema/axle_sema_lowering/src/hir_builder/type_def/trait_default_carry.rs`. |
 
-`Selection::holds` in `crates/2-sema/axle_sema/src/hir_builder/pre_passes/target_filter.rs`
+`Selection::holds` in `crates/2-sema/axle_sema_lowering/src/hir_builder/pre_passes/target_filter.rs`
 is where a member's own `@target` narrows the block's: it requires every `@target`
 a declaration carries to select the target.
 

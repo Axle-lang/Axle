@@ -34,7 +34,7 @@ they are not repeated here. Four points decide most calls:
 | `docs/internal/sema/analyses/lowering-stamps.md` | the fact-carrier patterns already in use |
 | `docs/internal/sema/pipeline/overview.md` | why the pass order is what it is |
 | `crates/0-base/axle_hir/src/verdict/` | the total-enum carriers: `abi`, `arith`, `class`, `ctor`, `div`, `escape`, `range` |
-| `crates/2-sema/axle_sema/src/hir_analyses/schedule.rs` | the declared pass order and its `requires` edges |
+| `crates/2-sema/axle_sema_passes/src/hir_analyses/schedule.rs` | the declared pass order and its `requires` edges |
 | `crates/3-codegen/axle_codegen/src/hir_codegen/read/` | what codegen is allowed to read |
 | the ledger, `.claude/roadmap/README.md` | what is already known to be open |
 

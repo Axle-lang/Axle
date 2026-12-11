@@ -81,7 +81,7 @@ pub const IS_ALIVE_METHOD: &str = "isAlive";
 /// The static is the compiler's, not the class's: the stdlib declares no
 /// static on `Thread` (its `run` is the instance method starting a thread
 /// [`THREAD_CREATE_METHOD`] prepared), and
-/// `axle_sema::hir_builder::expr::dispatch::calls::thread_call` lowers the
+/// `axle_sema_lowering::hir_builder::expr::dispatch::calls::thread_call` lowers the
 /// launch into the spawn node `spawn f(args)` mints.
 pub const THREAD_RUN_METHOD: &str = "run";
 

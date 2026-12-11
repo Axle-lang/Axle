@@ -2,7 +2,8 @@
 //! visibility, namespace resolution, callability, `self` placement,
 //! `is` operator domain.
 
-use axle_ast::{Span, Visibility};
+use axle_common::Visibility;
+use axle_diagnostics::Span;
 
 use crate::error::diag::def_error;
 use crate::error::{ErrorCode, SemanticError};

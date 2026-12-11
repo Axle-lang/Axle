@@ -26,7 +26,7 @@ allocations that escape the block but not the frame onto the function's arena.
 
 ## Where it runs
 
-`crates/2-sema/axle_sema/src/hir_passes/memory/escape/` — the
+`crates/2-sema/axle_sema_passes/src/hir_passes/memory/escape/` — the
 `promote_stack_allocations` pass runs after `ctor_inline` and the `escape_analyse` stamp, and before the
 safety walkers.
 

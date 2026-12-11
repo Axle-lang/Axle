@@ -19,7 +19,7 @@ impl SemanticError {
         name: &str,
         suggestion: Option<&str>,
         valid: &str,
-        span: axle_ast::Span,
+        span: axle_diagnostics::Span,
     ) -> Self {
         let message = format!("`@{name}` is not a recognised annotation");
         let hint = match suggestion {
@@ -39,7 +39,7 @@ impl SemanticError {
         written: Option<&str>,
         suggestion: Option<&str>,
         words: &[&str],
-        span: axle_ast::Span,
+        span: axle_diagnostics::Span,
     ) -> Self {
         let message = match written {
             Some(word) => format!("`{word}` is not a value of `@{axis}`"),
@@ -64,7 +64,7 @@ impl SemanticError {
         field: &str,
         suggestion: Option<&str>,
         fields: &[&str],
-        span: axle_ast::Span,
+        span: axle_diagnostics::Span,
     ) -> Self {
         let message = format!("`{field}` is not a field of `@{annotation}`");
         let known = field_list(fields);
@@ -82,7 +82,7 @@ impl SemanticError {
     pub fn annotation_names_no_field(
         annotation: &str,
         fields: &[&str],
-        span: axle_ast::Span,
+        span: axle_diagnostics::Span,
     ) -> Self {
         fields_error(
             format!("`@{annotation}` names no field"),
@@ -96,7 +96,7 @@ impl SemanticError {
     pub fn positional_annotation_field(
         annotation: &str,
         fields: &[&str],
-        span: axle_ast::Span,
+        span: axle_diagnostics::Span,
     ) -> Self {
         fields_error(
             format!("`@{annotation}` takes named fields, not a positional value"),
@@ -111,7 +111,7 @@ impl SemanticError {
         annotation: &str,
         field: &str,
         fields: &[&str],
-        span: axle_ast::Span,
+        span: axle_diagnostics::Span,
     ) -> Self {
         fields_error(
             format!("`{field}` of `@{annotation}` is written twice"),
@@ -126,7 +126,7 @@ impl SemanticError {
         annotation: &str,
         field: &str,
         fields: &[&str],
-        span: axle_ast::Span,
+        span: axle_diagnostics::Span,
     ) -> Self {
         fields_error(
             format!("`{field}` of `@{annotation}` takes a non-empty string"),
@@ -138,7 +138,7 @@ impl SemanticError {
 
     /// E0001 — a second annotation of a name written at most once per site:
     /// its reader reads one, so the other would be silently dropped.
-    pub fn repeated_annotation(annotation: &str, span: axle_ast::Span) -> Self {
+    pub fn repeated_annotation(annotation: &str, span: axle_diagnostics::Span) -> Self {
         Self::with_hint(
             ErrorCode::E0001,
             format!("`@{annotation}` is written twice here"),
@@ -153,7 +153,7 @@ impl SemanticError {
         annotation: &str,
         site: &str,
         sites: &str,
-        span: axle_ast::Span,
+        span: axle_diagnostics::Span,
     ) -> Self {
         Self::with_hint(
             ErrorCode::E0012,
@@ -164,7 +164,7 @@ impl SemanticError {
     }
 
     /// E0001 — a marker annotation written with arguments.
-    pub fn annotation_takes_no_arguments(annotation: &str, span: axle_ast::Span) -> Self {
+    pub fn annotation_takes_no_arguments(annotation: &str, span: axle_diagnostics::Span) -> Self {
         Self::with_hint(
             ErrorCode::E0001,
             format!("`@{annotation}` takes no arguments"),
@@ -175,7 +175,7 @@ impl SemanticError {
 
     /// E0001 — `@inline(always)` on a function declared `@heat(cold)`: one folds
     /// the body into every caller, the other keeps it out of all of them.
-    pub fn always_inline_declared_cold(span: axle_ast::Span) -> Self {
+    pub fn always_inline_declared_cold(span: axle_diagnostics::Span) -> Self {
         Self::with_hint(
             ErrorCode::E0001,
             "`@inline(always)` on a function declared `@heat(cold)`",
@@ -187,7 +187,7 @@ impl SemanticError {
 
     /// E0001 — a second annotation on one axis names another value: two
     /// answers to one question, of which the compiler will not pick one.
-    pub fn conflicting_axis_annotation(axis: &str, span: axle_ast::Span) -> Self {
+    pub fn conflicting_axis_annotation(axis: &str, span: axle_diagnostics::Span) -> Self {
         Self::with_hint(
             ErrorCode::E0001,
             format!("conflicting `@{axis}` annotations"),
@@ -203,7 +203,7 @@ fn fields_error(
     message: String,
     annotation: &str,
     fields: &[&str],
-    span: axle_ast::Span,
+    span: axle_diagnostics::Span,
 ) -> SemanticError {
     let example = fields.first().copied().unwrap_or("field");
     SemanticError::with_hint(
@@ -237,7 +237,7 @@ mod tests {
             "floatt",
             Some("float"),
             "@float, @heat",
-            axle_ast::Span::dummy(),
+            axle_diagnostics::Span::dummy(),
         );
         assert_eq!(e.code, ErrorCode::E0011);
         assert!(e.message.contains("floatt"));
@@ -254,7 +254,7 @@ mod tests {
             "completely_unrelated",
             None,
             "@float, @heat",
-            axle_ast::Span::dummy(),
+            axle_diagnostics::Span::dummy(),
         );
         assert!(e
             .hint
@@ -269,7 +269,7 @@ mod tests {
             Some("strcit"),
             Some("strict"),
             &["fast", "strict"],
-            axle_ast::Span::dummy(),
+            axle_diagnostics::Span::dummy(),
         );
         assert_eq!(e.code, ErrorCode::E0011);
         assert!(e.message.contains("`strcit`"));
@@ -284,7 +284,7 @@ mod tests {
             "layout",
             "a function",
             "a class, a struct",
-            axle_ast::Span::dummy(),
+            axle_diagnostics::Span::dummy(),
         );
         assert_eq!(e.code, ErrorCode::E0012);
         assert!(e.message.contains("does not apply to a function"));
@@ -300,7 +300,7 @@ mod tests {
             "link",
             "symbol",
             &["symbol"],
-            axle_ast::Span::dummy(),
+            axle_diagnostics::Span::dummy(),
         );
         assert_eq!(e.code, ErrorCode::E0001);
         assert!(e.message.contains("`symbol` of `@link`"));
@@ -317,7 +317,7 @@ mod tests {
             None,
             None,
             &["cold"],
-            axle_ast::Span::dummy(),
+            axle_diagnostics::Span::dummy(),
         );
         assert!(e.message.contains("takes one value"));
         assert!(e

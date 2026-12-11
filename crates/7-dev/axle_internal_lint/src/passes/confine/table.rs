@@ -277,7 +277,7 @@ pub const TABLE: &[Confinement] = &[
             "axle_hir/src/stdlib_metadata/",
             // The synthesis of a stub from an export: it scans the metadata's
             // export table, whose `functions` are keyed by the exported name.
-            "axle_sema/src/hir_builder/stdlib_class/",
+            "axle_sema_lowering/src/hir_builder/stdlib_class/",
             // The editor and the introspection tools: the name is the request.
             "axle_lsp/",
             "axle_mcp/",

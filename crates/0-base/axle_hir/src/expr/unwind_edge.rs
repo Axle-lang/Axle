@@ -12,7 +12,7 @@
 //! heap object with a destructor.
 //!
 //! [`UnwindEdge`] is the carrier for that list: written by
-//! `axle_sema::hir_passes::drop_insertion`, read by codegen's post-call unwind
+//! `axle_sema_passes::hir_passes::drop_insertion`, read by codegen's post-call unwind
 //! check, and carried by every node that can raise.
 //!
 //! # Why a field and not a `HirNodeId`-keyed table

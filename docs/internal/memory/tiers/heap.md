@@ -133,4 +133,4 @@ rather than aborting, so `AxleString::build` can raise `IllegalStateException`.
 
 | Page says | Code does | Kind | Evidence |
 |---|---|---|---|
-| `NewArray` is heap, "except" a constant-count scalar buffer placed in the frame; the routes table lists only malloc, calloc and huge for `new T[n]` | A frame-confined scalar buffer whose count is dynamic, or past the frame-slot cap, is bumped in the arena (`ArenaBump`), files no release, and is never grown | missing | `crates/2-sema/axle_sema/src/hir_analyses/memory/alloc_routing/strategy.rs` (`decide_new_array`, `lives_in_arena`) |
+| `NewArray` is heap, "except" a constant-count scalar buffer placed in the frame; the routes table lists only malloc, calloc and huge for `new T[n]` | A frame-confined scalar buffer whose count is dynamic, or past the frame-slot cap, is bumped in the arena (`ArenaBump`), files no release, and is never grown | missing | `crates/2-sema/axle_sema_passes/src/hir_analyses/memory/alloc_routing/strategy.rs` (`decide_new_array`, `lives_in_arena`) |

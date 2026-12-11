@@ -4,7 +4,7 @@
 //! is a constant, slot by slot otherwise.
 //!
 //! Entry invariant: `array_ty` is `Array { size: Dynamic, elem }` (stamped by
-//! `axle_sema::hir_builder::expr::mem::collections`), and every element type is
+//! `axle_sema_lowering::hir_builder::expr::mem::collections`), and every element type is
 //! one with no per-slot cleanup (sema restricts the heap literal to those), so
 //! the buffer is fully written by the fill below and the scope-exit
 //! `DropArray` releases it with `libc::free` reading the length header.

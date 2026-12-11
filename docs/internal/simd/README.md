@@ -91,10 +91,10 @@ FMA takes the runtime path only when the compiled target has no FMA unit; with o
 |---|---|
 | Lane elem + shape types | `axle_hir::expr::vector_shape::{VectorElem, VectorShape}`, `axle_hir::expr::vector_op::VectorOp` |
 | HIR call-target variant | `axle_hir::HirCallTarget::VectorBuiltin { shape, op }` |
-| Type-name parser (`f32x8` → `HirType::Vec`) | `axle_sema::hir_builder::types::parse_simd_vec_name` |
-| Sema method dispatch | `axle_sema::hir_builder::expr::dispatch::calls::vector_builtins::*` |
-| Vector arith check | `axle_sema::hir_builder::expr::binary::arith::check` |
-| Vector bitwise / shift check (stand-alone and compound) | `axle_sema::hir_builder::expr::binary::bit_vector::check_operands` |
+| Type-name parser (`f32x8` → `HirType::Vec`) | `axle_sema_lowering::hir_builder::types::parse_simd_vec_name` |
+| Sema method dispatch | `axle_sema_lowering::hir_builder::expr::dispatch::calls::vector_builtins::*` |
+| Vector arith check | `axle_sema_lowering::hir_builder::expr::binary::arith::check` |
+| Vector bitwise / shift check (stand-alone and compound) | `axle_sema_lowering::hir_builder::expr::binary::bit_vector::check_operands` |
 | Sema diagnostic factories (E0714-E0718, E0292 `@vectorize` width) | `axle_sema_base::error::msg::simd` |
 | Codegen lowering | `axle_codegen::hir_codegen::vector_builtins::*` |
 | LLVM intrinsic name factories | `axle_codegen::labels::ll_fma_intrinsic` + `ll_reduce_{fadd,fmax,fmin,smax,smin,iadd}_intrinsic` |

@@ -1,0 +1,30 @@
+//! Layer: L2 — Analysis — pure functions over the L1 structures.
+//! Depends on: axle_common (L1), axle_diagnostics (L1), axle_hir (L1), axle_hir_facts (L2), axle_sema_base (L2), axle_sema_kernel (L0).
+//!
+//! Everything semantic analysis does to a program once it is HIR: the checks
+//! that verify it, the passes that rewrite it, the analyses that stamp the facts
+//! codegen reads, and the tables that order them.
+//!
+//! Entry: a typed, resolved `HirProgram`. Exit: the same program, verified,
+//! rewritten and stamped, with the diagnostics it earned. This crate has no
+//! edge to the AST and none to the lowering: how the HIR was produced is not
+//! something a pass can ask.
+
+// Module docs use a hanging-indent style for list items where
+// continuation lines align past the bullet column.
+#![allow(clippy::doc_overindented_list_items)]
+
+pub(crate) mod hir_analyses;
+pub(crate) mod hir_checks;
+pub(crate) mod hir_passes;
+pub(crate) mod pass;
+pub mod pipeline;
+
+pub(crate) use axle_sema_base::transform::Transform;
+pub(crate) use axle_sema_base::SemanticError;
+
+pub(crate) use axle_sema_base::assignability;
+pub(crate) use axle_sema_base::error;
+pub(crate) use axle_sema_base::int_eval;
+#[cfg(test)]
+mod tests;

@@ -141,7 +141,7 @@ ALLOW_PATTERNS=(
     # the lexer's token table : these are language keywords, not
     # contracts between modules. RHS FFI symbols already live in
     # `axle_common::abi::stdlib_text`.
-    'crates/2-sema/axle_sema/src/hir_builder/expr/dispatch/calls/intrinsics/primitives.rs'
+    'crates/2-sema/axle_sema_lowering/src/hir_builder/expr/dispatch/calls/intrinsics/primitives.rs'
 
     # LLVM metadata labels (TBAA leaves + future `range` / `fpmath`
     # / scoped-noalias node names). Single-file authoritative ;
@@ -172,7 +172,7 @@ ALLOW_PATTERNS=(
 
     # Sema's IdTable freeze diagnostics — `assert_unfrozen` format
     # context per call site. Same shape as invariants.rs.
-    'crates/2-sema/axle_sema/src/hir_builder/tables/names.rs'
+    'crates/2-sema/axle_sema_lowering/src/hir_builder/tables/names.rs'
 
     # LLVM-attribute API thin wrappers — `debug_assert` messages
     # naming the attribute that failed to resolve.

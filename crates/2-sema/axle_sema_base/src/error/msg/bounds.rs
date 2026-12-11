@@ -2,7 +2,7 @@
 //! unprovable index access, plus const-folded integer overflow and the
 //! allocation counts no buffer can be sized for.
 
-use axle_ast::Span;
+use axle_diagnostics::Span;
 
 use crate::error::diag::def_error;
 use crate::error::{ErrorCode, SemanticError};

@@ -1,5 +1,5 @@
 //! IR-text guard for the thread-local `Shared<T>` refcount promotion
-//! (`axle_sema::hir_analyses::thread_locality`).
+//! (`axle_sema_passes::hir_analyses::thread_locality`).
 //!
 //! `Node` in `shared_rc_thread_local_no_spawn.axle` never crosses a
 //! `spawn`, so its strong-count `RefcountInc`/`RefcountDec` must lower to

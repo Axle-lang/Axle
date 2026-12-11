@@ -12,7 +12,7 @@
 //! merely making it cheaper.
 //!
 //! **What the stamp asserts, and who owes it.** The recogniser
-//! (`axle_sema::hir_passes::idioms::realloc_idiom`) is the sole writer and discharges
+//! (`axle_sema_passes::hir_passes::idioms::realloc_idiom`) is the sole writer and discharges
 //! every obligation before stamping: the copy carries a prefix at the same
 //! offsets, the free releases the block and nothing inside it, and the
 //! allocation sits in a tier the C allocator owns. Whether that prefix fits

@@ -1,0 +1,8 @@
+# Fixture: the vocabulary lowering and the passes share, naming the AST. The
+# edge descends (L2 to L1), so only the enumerated row refuses it. Must stay rejected.
+[package]
+name = "axle_sema_base"
+version = "0.0.0"
+
+[dependencies]
+axle_ast.workspace = true

@@ -142,7 +142,7 @@ pub enum HirElseRef<'a> {
 ///
 /// Stamped per-`if` (keyed by the condition node) into
 /// [`crate::HirProgram::cold_if_arms`] by
-/// `axle_sema::hir_analyses::cold_fn`, and read by codegen's
+/// `axle_sema_passes::hir_analyses::cold_fn`, and read by codegen's
 /// `stmt::if_stmt` lowering, which attaches a `!prof` `branch_weights`
 /// node skewing the optimiser's block layout away from the cold arm.
 ///

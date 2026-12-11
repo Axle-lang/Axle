@@ -147,7 +147,7 @@ drop buf;                                // explicit, or auto at scope exit
 ```
 
 `drop arr` is also inserted automatically by
-[`hir_passes::drop_insertion`](../../../../crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion)
+[`hir_passes::drop_insertion`](../../../../crates/2-sema/axle_sema_passes/src/hir_passes/memory/drop_insertion)
 at scope exit for any local typed `HirType::Array { size: Dynamic, .. }`.
 
 Static-size arrays (`i32[5]`) skip the auto-free: they live on the stack, and
@@ -1026,7 +1026,7 @@ gated — refusing it would leave an inline slot holding a heap pointer, which i
 the same fault with the two sides swapped.
 
 The question is asked by
-[`hir_builder::rebound`](../../../../crates/2-sema/axle_sema/src/hir_builder/rebound.rs)
+[`hir_builder::rebound`](../../../../crates/2-sema/axle_sema_lowering/src/hir_builder/rebound.rs)
 off the AST, before the body is lowered, because the reader decides a slot and a
 slot is emitted rather than revised. Its answer is by name, so two bindings
 sharing a name in sibling scopes share it — a false *yes* costs a promotion, a

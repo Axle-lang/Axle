@@ -4,7 +4,7 @@
 //! `lo..=hi` steps from `hi` to `hi + 1` once, and that step leaves the
 //! counter type exactly when `hi` is the type's last value. A literal `hi`
 //! below that value settles the question for every iteration, so the proof is
-//! made once in sema (`axle_sema::hir_analyses::trip_count`) and codegen reads
+//! made once in sema (`axle_sema_passes::hir_analyses::trip_count`) and codegen reads
 //! the verdict (CONV-001).
 
 use crate::expr::HirRangeBinary;

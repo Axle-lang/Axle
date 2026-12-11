@@ -40,7 +40,7 @@ allocator tier).
 For the **array** allocation sites (`HeapAlloc` / `StackAlloc` /
 `SharedAlloc` / `ArenaAlloc` / `NewArray` / `ArrayRepeat`), the
 `hir_analyses::alloc_routing` pass (an `impl HirVisitMut` in
-`crates/2-sema/axle_sema/src/hir_analyses/memory/alloc_routing/`) stamps a
+`crates/2-sema/axle_sema_passes/src/hir_analyses/memory/alloc_routing/`) stamps a
 `HirAllocStrategy` so codegen reads the routing instead of recomputing
 it. The variants are :
 

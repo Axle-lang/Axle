@@ -35,9 +35,9 @@ anything vector-shaped.
 | `docs/internal/codegen/optimization/` | the metadata catalogue and what drives it |
 | `docs/internal/sema/analyses/lowering-stamps.md` | which pass stamps which fact — **the un-run default column is your first lead** |
 | `docs/internal/sema/analyses/value-range.md` | `div_guard` + `range`, the bounds-check elision pair |
-| `crates/2-sema/axle_sema/src/hir_passes/` | the transforms, by construct |
-| `crates/2-sema/axle_sema/src/hir_analyses/{loop_shape,trip_count,scalar_signedness,div_guard,range,bounds_dom}` | the analyses behind the loop and bounds decisions |
-| `crates/2-sema/axle_sema/src/hir_analyses/schedule.rs` | the declared run order — a `requires` edge you did not expect is often the answer |
+| `crates/2-sema/axle_sema_passes/src/hir_passes/` | the transforms, by construct |
+| `crates/2-sema/axle_sema_passes/src/hir_analyses/{loop_shape,trip_count,scalar_signedness,div_guard,range,bounds_dom}` | the analyses behind the loop and bounds decisions |
+| `crates/2-sema/axle_sema_passes/src/hir_analyses/schedule.rs` | the declared run order — a `requires` edge you did not expect is often the answer |
 | `crates/6-tools/axle_bench/` | the harness that makes a claim measurable |
 
 ## The facts you alone write

@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 /// is the vocabulary a dump reads, and it joins the wire when that field is
 /// wrapped in `Stamped`.
 ///
-/// Kept in the same vocabulary as `axle_sema::hir_analyses::schedule`'s pass
+/// Kept in the same vocabulary as `axle_sema_passes::hir_analyses::schedule`'s pass
 /// names so a dump line and a schedule entry read as the same thing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 pub enum PassId {

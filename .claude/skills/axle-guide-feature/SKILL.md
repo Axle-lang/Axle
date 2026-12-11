@@ -28,7 +28,7 @@ When in doubt between sema and codegen, the answer is sema.
 2. **AST variant** — `axle_ast`.
 3. **parsing** — `axle_parser`, plus a `test_parse_<unit>_<scenario>_<expected>`.
 4. **HIR variant** — `axle_hir`, plus naming if the construct is addressable.
-5. **lowering AST → HIR** — `axle_sema`.
+5. **lowering AST → HIR** — `axle_sema_lowering`.
 6. **check E0xxx** — `hir_checks`, with its position in `CheckRegistry` and its `requires()`.
 7. **transform** — `hir_passes`, if the feature introduces a rewrite.
 8. **analysis** — `hir_analyses`, which **stamps the field**. This is the single writer.

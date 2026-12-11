@@ -1,5 +1,5 @@
 //! Result types for the informational analyses in
-//! [`axle_sema::hir_analyses`].
+//! [`axle_sema_passes::hir_analyses`].
 //!
 //! Defines the **shape** of every analysis output that [`HirProgram`]
 //! carries in a side table of its own: the per-function memory-effect

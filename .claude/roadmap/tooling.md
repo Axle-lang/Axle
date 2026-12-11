@@ -105,6 +105,7 @@
 | `§1091` | A pushed release tag still starts a signed release with no protected environment | 🟡 | Security and supply chain |
 | `§1093` | Release artifacts carry unsigned checksums, no provenance, and a missing GPG key only warns | 🟡 | Security and supply chain |
 | `§1095` | Build tools and base images are downloaded without an integrity check | 🟢 | Security and supply chain |
+| `§1105` | The fact layer's tests lower sources through a second harness with a narrower prelude | 🟢 | tests · sema |
 
 ---
 
@@ -616,7 +617,7 @@ releases is missing.
 `alloc_balanced::tally_of`) and run
 `cargo test -p axle_cli --test integration alloc_balanced`.
 
-**Where.** `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/bindings/parked_locals.rs`,
+**Where.** `crates/2-sema/axle_sema_passes/src/hir_passes/memory/drop_insertion/bindings/parked_locals.rs`,
 `returns_fresh.rs`.
 
 **Guard.** The sweep builds at `-O1` and is green.
@@ -1192,7 +1193,7 @@ extended profiler (sites, series and peak, execution counters, stack), joined by
 **Absorbs** §492 (the profile MCP tool) and the « first step » of §X12. **Overlaps** §X25
 (same store of interprocedural summaries) and §X28 (the detectors read the cost facts).
 
-**Where**: `crates/2-sema/axle_sema/src/hir_analyses/`, `crates/4-runtime/axle_runtime/src/profile/`,
+**Where**: `crates/2-sema/axle_sema_passes/src/hir_analyses/`, `crates/4-runtime/axle_runtime/src/profile/`,
 `crates/7-dev/axle_mcp/src/tools/`, `crates/6-tools/axle_cli/src/profile_dump.rs`.
 **Docs**: `.claude/audit/proposals/resource-audit/README.md` ; `docs/internal/overview/profiler.md`.
 **Size**: L (eight phases, deliverable only one by one).
@@ -1367,9 +1368,9 @@ The LSP offers « insert the inferred effects », the human has nothing to type.
 « Verbose to read, not to write »: the source stays concise inside the bodies;
 it is the public boundary that carries the contracts.
 
-**Finding (verified)**: the surface is written `: R ! E1, E2` (the parser reads `Token::Not` in `crates/1-frontend/axle_parser/src/declarations/functions.rs`); there is no `throws` keyword, the word only serves as an internal field name. The form proposed above is therefore a **new keyword**: to be settled against `! E`. The `may_throw` set is computed by sema (`crates/2-sema/axle_sema/src/hir_analyses/effects/may_throw.rs`).
+**Finding (verified)**: the surface is written `: R ! E1, E2` (the parser reads `Token::Not` in `crates/1-frontend/axle_parser/src/declarations/functions.rs`); there is no `throws` keyword, the word only serves as an internal field name. The form proposed above is therefore a **new keyword**: to be settled against `! E`. The `may_throw` set is computed by sema (`crates/2-sema/axle_sema_passes/src/hir_analyses/effects/may_throw.rs`).
 
-**Where**: `crates/1-frontend/axle_parser/src/declarations/functions.rs`, `crates/2-sema/axle_sema/src/hir_analyses/effects/may_throw.rs`.
+**Where**: `crates/1-frontend/axle_parser/src/declarations/functions.rs`, `crates/2-sema/axle_sema_passes/src/hir_analyses/effects/may_throw.rs`.
 **Docs**: `docs/internal/language/` ; `docs/internal/errors/README.md`.
 **Size**: M.
 **First step**: check that a `pub` function does not declare fewer than its `may_throw`.
@@ -1422,9 +1423,9 @@ Computed bottom-up over the call graph, fixpoint on the strongly connected compo
 Same family of algorithm as the escape analysis, already monotone and with a
 fixpoint (§16.2 makes it a tested property).
 
-**Finding (verified)**: no per-parameter summary nor argument provenance exists; the only interprocedural computation present is `may_throw` (`crates/2-sema/axle_sema/src/hir_analyses/effects/may_throw.rs`), which only propagates a set.
+**Finding (verified)**: no per-parameter summary nor argument provenance exists; the only interprocedural computation present is `may_throw` (`crates/2-sema/axle_sema_passes/src/hir_analyses/effects/may_throw.rs`), which only propagates a set.
 
-**Where**: `crates/2-sema/axle_sema/src/hir_analyses/effects/` (prior fixpoint), a future analysis module.
+**Where**: `crates/2-sema/axle_sema_passes/src/hir_analyses/effects/` (prior fixpoint), a future analysis module.
 **Docs**: `docs/internal/sema/analyses/` (lowering-stamps, effects).
 **Size**: L.
 **First step**: summarise a single fact (« the parameter is passed on to a callee ») on the strongly connected components, without exposing it.
@@ -1926,7 +1927,7 @@ the user did not write.
 `SPAN_REWRITING` is active.
 
 **Where**: `crates/2-sema/axle_sema/src/driver/orchestrate.rs` (`build`),
-`crates/2-sema/axle_sema/src/hir_passes/config.rs` (`SPAN_REWRITING`, `floor`). Also
+`crates/2-sema/axle_sema_passes/src/hir_passes/config.rs` (`SPAN_REWRITING`, `floor`). Also
 to settle: is a `Lower` transformation that the editor disables really mandatory,
 or is its tier wrong?
 
@@ -2622,7 +2623,7 @@ from a Windows runner, and an
 
 **Where**: `crates/6-tools/axle_lsp/src/lints.rs` (only emission of an unused warning,
 `axle.unused` / `axle.unused-mut`, editor side);
-`crates/2-sema/axle_sema/src/hir_builder/stmt/block.rs` (E0021 `unreachable_code`).
+`crates/2-sema/axle_sema_lowering/src/hir_builder/stmt/block.rs` (E0021 `unreachable_code`).
 **Docs**: `docs/internal/lsp/lints.md`.
 > **To reconfirm:** `.claude/roadmap/docs.md` (§17) asserts that sema's `ErrorCode`
 > still carries `W0101…` "never emitted"; the removal described below must be
@@ -3191,7 +3192,7 @@ MINIMAL REPRO: the command above, counting the tests run.
 TO CONFIRM. REPRO: `use std::text::StringBuilder;` then a `main` with `let mut sb : StringBuilder = new StringBuilder();`, a loop of `sb.appendI32(i); let s : string = sb.toString();`; `axle_own` with `unreleased: true` lists one binding `own$discard$<n>` of type `StringBuilder*`, `released: false`, while the `toString()` result `s` is released. Whether the builder is truly leaked at scope end or the pass misreports a discarded temporary is not settled.
 
 **Guard**: `axle build f.axle -O 0 --alloc-stats` run to compare allocations and releases, then a sample with `ALLOC_UNBALANCED` if it leaks, or a fix of the report if it does not.
-**Where**: `crates/5-stdlib/axle_stdlib/axle/text/text.axle` (`StringBuilder`), `crates/2-sema/axle_sema/src/hir_passes/memory/`.
+**Where**: `crates/5-stdlib/axle_stdlib/axle/text/text.axle` (`StringBuilder`), `crates/2-sema/axle_sema_passes/src/hir_passes/memory/`.
 **Size**: S
 **Source**: scout hunt of ledger sync.
 
@@ -3237,3 +3238,26 @@ Lines: `action.yml:26-28` and `:65`; `Dockerfile:12` and `:90`.
 **Where**: `.github/actions/setup-llvm/action.yml`, `llvm.sh`
 **Size**: M
 **Source**: security review of the tree at `c5038b5`, read and not run.
+
+## Test harnesses
+
+### §1105 — The fact layer's tests lower sources through a second harness with a narrower prelude 🟢
+
+`crates/2-sema/axle_hir_facts/src/test_support.rs` keeps its own `stdlib_metadata()` and
+`analyze_code`. It decodes `axle_stdlib::STDLIB_METADATA` alone.
+
+The harness every other sema crate shares, `axle_sema_testkit`, also merges
+`axle_runtime::RUNTIME_METADATA`, as the CLI does. Two fixtures written from the same source
+can therefore see two preludes: a fixture here that declares `class E extends Exception`
+does not resolve the base the way a real compilation does.
+
+**Repro**: lower `class E extends Exception {}` through `axle_hir_facts`'s `analyze_code`
+and through `axle_sema_testkit::analyze_code`, and compare the diagnostics.
+
+**Fix**: `axle_hir_facts` takes `axle_sema_testkit` as a dev-dependency and drops
+`test_support.rs`. Any test whose result moves is a test that was reading the narrower
+prelude.
+**Guard**: the crate's own tests, green under the shared harness; no second
+`fn stdlib_metadata` under `crates/2-sema/`.
+**Where**: `crates/2-sema/axle_hir_facts/src/test_support.rs`
+**Size**: S

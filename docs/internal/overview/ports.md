@@ -323,7 +323,7 @@ ordinary undefined-name error. The axes, the spellings (`os = linux`,
 [`TargetPredicate`](../../../crates/0-base/axle_common/src/target.rs).
 
 Three properties come from *where* the filter runs
-([`pre_passes::target_filter`](../../../crates/2-sema/axle_sema/src/hir_builder/pre_passes/target_filter.rs)),
+([`pre_passes::target_filter`](../../../crates/2-sema/axle_sema_lowering/src/hir_builder/pre_passes/target_filter.rs)),
 which is before a single name is registered:
 
 * a declaration this target does not select **never typechecks**, so it
@@ -376,7 +376,7 @@ have a target it fails to serve" a question you could answer only by
 building for all of them.
 
 Both read one value —
-[`AnalyzeOptions::target_facts`](../../../crates/2-sema/axle_sema/src/hir_builder/api.rs),
+[`AnalyzeOptions::target_facts`](../../../crates/2-sema/axle_sema/src/api.rs),
 where the host fallback is applied — so a build cannot keep one
 platform's declarations and tell them they run on another.
 

@@ -349,5 +349,5 @@ need the finished type table):
 
 | Page says | Code does | Kind | Evidence |
 |---|---|---|---|
-| `field_layout` exclusions: stdlib, throwable, `async fn` frames, `layout_repr`, fewer than two fields | `run` also skips every class on either end of an inheritance edge (`inheritance_chains`), a sixth exclusion the page never states | missing | `crates/2-sema/axle_sema/src/hir_analyses/layout/field_layout/slots.rs`, `inheritance_chains` |
-| `field_inline` gate: neither side stdlib, throwable, async frame or `extern "C"` | `child_admits` also refuses a stdlib handle class as the child (`stdlib_handle_classes`) | missing | `crates/2-sema/axle_sema/src/hir_analyses/layout/field_inline/gate.rs`, `child_admits` |
+| `field_layout` exclusions: stdlib, throwable, `async fn` frames, `layout_repr`, fewer than two fields | `run` also skips every class on either end of an inheritance edge (`inheritance_chains`), a sixth exclusion the page never states | missing | `crates/2-sema/axle_sema_passes/src/hir_analyses/layout/field_layout/slots.rs`, `inheritance_chains` |
+| `field_inline` gate: neither side stdlib, throwable, async frame or `extern "C"` | `child_admits` also refuses a stdlib handle class as the child (`stdlib_handle_classes`) | missing | `crates/2-sema/axle_sema_passes/src/hir_analyses/layout/field_inline/gate.rs`, `child_admits` |

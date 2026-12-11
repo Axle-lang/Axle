@@ -37,8 +37,8 @@ tiers on one page), then the page the question names. Never `crates/` as a whole
 | `docs/internal/memory/tiers/overview.md` | the four tiers side by side, and the tier as a stamped HIR variant |
 | `docs/internal/memory/runtime/allocator-routing.md` | HIR variant → allocator symbol, and who routes |
 | `docs/internal/memory/runtime/destructors.md` | auto-dtors, `defer`, the synthetic `__dtor` a `drop()` compiles to |
-| `crates/2-sema/axle_sema/src/hir_passes/{escape,slot_class,drop_insertion,unzeroed_alloc,realloc_idiom}/` | the passes that decide the tier, the class and the release point |
-| `crates/2-sema/axle_sema/src/hir_passes/memory/refcount_balance.rs` | the `Shared<T>` inc/dec ledger |
+| `crates/2-sema/axle_sema_passes/src/hir_passes/{escape,slot_class,drop_insertion,unzeroed_alloc,realloc_idiom}/` | the passes that decide the tier, the class and the release point |
+| `crates/2-sema/axle_sema_passes/src/hir_passes/memory/refcount_balance.rs` | the `Shared<T>` inc/dec ledger |
 | `crates/3-codegen/axle_codegen/src/hir_codegen/{alloc,mem}/` | the emitters: GEPs, `malloc`, refcount, the drop call |
 | `crates/4-runtime/axle_runtime/src/mem/` | what actually runs: the arena, the block cache, the free paths |
 

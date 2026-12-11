@@ -2,7 +2,7 @@
 //!
 //!   - [`annotated`] — `noalias`, from `abi_attrs.noalias` (the source
 //!                     `@noalias` OR-ed with the structural lone-`own`-pointer
-//!                     rule decided in `axle_sema::hir_analyses::param_abi_attrs`).
+//!                     rule decided in `axle_sema_passes::hir_analyses::param_abi_attrs`).
 //!   - [`nullness`]  — `nonnull` / `noundef`, from `abi_attrs.nonnull` /
 //!                     `.noundef`.
 //!   - [`ref_attrs`] — `readonly` / `writeonly` / `nocapture`, from sema's

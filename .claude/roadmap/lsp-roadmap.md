@@ -63,7 +63,7 @@ test that holds the fix), **Taille** (S / M / L) and **Dépendances**.
       and the LSP has no arm for it (`EnvCapture` appears only in
       `hover/kinds.rs`).
       - **Où** `crates/6-tools/axle_lsp/src/goto.rs`,
-        `crates/2-sema/axle_sema/src/hir_builder/expr/ctrl/lambda_capture.rs`
+        `crates/2-sema/axle_sema_lowering/src/hir_builder/expr/ctrl/lambda_capture.rs`
       - **Docs** `docs/internal/lsp/identifier-spans.md`
       - **Ce qui bloque** the `EnvCapture` index names an env field, not the
         outer source span; sema must carry the captured source's span (or the

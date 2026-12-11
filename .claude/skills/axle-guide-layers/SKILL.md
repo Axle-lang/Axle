@@ -1,6 +1,6 @@
 ---
 name: axle-guide-layers
-description: "How to respect the Axle layering — the 28-crate workspace and its L0–L4 levels, the R-01…R-09 rules, the rule that dependencies descend while data returns upward through return values, the two L0 kernels and their purity boundary, what belongs in which crate, and where a shared mechanism or a new crate goes. Load before adding a crate, a dependency edge, a module that crosses phases, or when a `use` looks like it climbs."
+description: "How to respect the Axle layering — the 31-crate workspace and its L0–L4 levels, the R-01…R-09 rules, the rule that dependencies descend while data returns upward through return values, the two L0 kernels and their purity boundary, what belongs in which crate, and where a shared mechanism or a new crate goes. Load before adding a crate, a dependency edge, a module that crosses phases, or when a `use` looks like it climbs."
 ---
 
 # Axle — the layers
@@ -15,7 +15,8 @@ shortcut. The mechanical verdict is `tools/watchdogs/check_layers.sh`.
 L4  axle_cli, axle_lsp, axle_bench, axle_stdlib_drift        drivers — never imported
 L3  axle_project, axle_fmt, axle_codegen, axle_runtime,
     axle_reactor, axle_stdlib, axle_stdlib_macros, axle_tls
-L2  axle_lexer, axle_parser, axle_hir_facts, axle_sema
+L2  axle_lexer, axle_parser, axle_hir_facts, axle_sema_base,
+    axle_sema_lowering, axle_sema_passes, axle_sema
 L1  axle_common, axle_diagnostics, axle_ast, axle_hir
 L0  axle_sema_kernel, axle_codegen_kernel                    mechanism, no Axle domain types
 ```

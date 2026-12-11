@@ -151,4 +151,4 @@ pattern ([`../../sema/transforms/slot-class.md`](../../sema/transforms/slot-clas
 
 | Page says | Code does | Kind | Evidence |
 |---|---|---|---|
-| The lone-pointer count for structural `noalias` is taken over `param_carries_pointer` only | The count also includes every `ByAddress` parameter, so a `mut` struct parameter beside an `own` pointer denies it `noalias` | missing | `crates/2-sema/axle_sema/src/hir_analyses/abi/param_abi_attrs.rs` (`run`) |
+| The lone-pointer count for structural `noalias` is taken over `param_carries_pointer` only | The count also includes every `ByAddress` parameter, so a `mut` struct parameter beside an `own` pointer denies it `noalias` | missing | `crates/2-sema/axle_sema_passes/src/hir_analyses/abi/param_abi_attrs.rs` (`run`) |

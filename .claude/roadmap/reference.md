@@ -41,7 +41,7 @@ Hard contracts that must not regress:
 - **HIR is the only codegen path.** `axle_sema::analyze*` returns
   `HirProgram` directly. Do not re-add a `TypedProgram` wrapper.
 - **Errors sorted deterministically.** `analyze_with_opts` returns
-  errors sorted by `(span.start, code)` (`crates/2-sema/axle_sema/src/driver/support.rs`).
+  errors sorted by `(span.start, code)` (`crates/2-sema/axle_sema_lowering/src/lowering/crate_front.rs`).
 - **the cross-pass invariants suite passes** —
   `crates/2-sema/axle_sema/tests/invariants.rs`; it locks the pass ordering
   end to end, so a reordered pass reddens it rather than a page.
@@ -122,7 +122,7 @@ code.
 - **All HIR walkers ride `HirVisit`.** Adding a new variant must
   fail to compile in every consumer until they update.
 - **No production-code `TypeId::new(0)` sentinels.** The grep
-  invariant: matches in `crates/2-sema/axle_sema/src/hir_builder/` are
+  invariant: matches in `crates/2-sema/axle_sema_lowering/src/hir_builder/` are
   inside `#[cfg(test)]` only.
 - **`use path::X;` is the only module-import shape.** `import` /
   `export` / `from` are not reserved keywords.

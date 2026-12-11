@@ -101,7 +101,7 @@ The other half of the hierarchy, under the same E0005 rule. These are the failur
 These are load-bearing, not a sample:
 
 1. The stdlib build grafts the default body into `DefaultRankable`, and records it as `HirTraitMethodExport::default_body` in the stdlib metadata.
-2. A user class that declares `: Rankable` and omits `rank()` receives the same body, rebuilt against its own class by `axle_sema::hir_builder::type_def::trait_default_metadata`.
+2. A user class that declares `: Rankable` and omits `rank()` receives the same body, rebuilt against its own class by `axle_sema_lowering::hir_builder::type_def::trait_default_metadata`.
 3. The graft relocates only self-referential primitive bodies (`rank()` returns a literal); the stdlib build refuses a richer default body.
 
 Removing `DefaultRankable` would drop the only in-tree proof that a trait default survives the metadata round-trip.

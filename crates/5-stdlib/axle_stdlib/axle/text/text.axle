@@ -352,7 +352,7 @@ extern "C" fn parseBool(s : string) : bool ! ParseException;
 
 // ─── Primitive-method implementations: string -> number ──────
 //
-// `s.toI32()` resolves through `axle_hir::primitive_methods`, whose entries
+// `s.toI32()` resolves through the primitive method table, whose entries
 // name a top-level free function. `parseI32` is one already — these thin
 // wrappers exist so that every entry of that table names a `__`-prefixed
 // symbol without exception, which is what lets the table's guard state the
@@ -1143,10 +1143,10 @@ class StringBuilder {
      * the old one.
      *
      * The live prefix is carried across by a counted `for` into a buffer that
-     * is fresh and unpublished, which `hir_passes::idioms::array_idioms` lowers
+     * is fresh and unpublished, which the compiler lowers
      * to a single non-overlapping `memcpy` rather than a vectorised loop behind
      * a runtime alias check. A `while` spelling of the same copy is the one
-     * `hir_passes::idioms::realloc_idiom` recognises
+     * the realloc idiom recognises
      * (`alloc; copy new <- old; free old; publish`), so a program that compiles
      * that shape from source gets one stamped `realloc`. The shipped stdlib keeps
      * the explicit copy on purpose: `branch_outline` moves the growth into the

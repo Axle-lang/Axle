@@ -10,7 +10,7 @@ that load. Past the last-level cache, the stall dominates the loop.
 element the loop will read `D` iterations later, so the line is already in cache
 when the load arrives.
 
-Pass: `crates/2-sema/axle_sema/src/hir_passes/loops/gather_prefetch/` (`mod.rs`,
+Pass: `crates/2-sema/axle_sema_passes/src/hir_passes/loops/gather_prefetch/` (`mod.rs`,
 `recognise.rs`, `tests.rs`). A receiver the loop body declares is refused by
 `recognise::declared_inside`, since the hint re-emits receivers at the head of the body.
 Row: post-check table, `PassTier::Optimise`, `requires = ["auto_vectorize"]`.

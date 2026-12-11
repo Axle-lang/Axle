@@ -33,7 +33,13 @@ pub const CODEGEN_AND_KERNEL: Scope = Scope {
 
 /// The two phases that produce user-facing diagnostics and HIR.
 pub const SEMA_AND_CODEGEN: Scope = Scope {
-    crates: &["axle_sema", "axle_codegen"],
+    crates: &[
+        "axle_sema",
+        "axle_sema_base",
+        "axle_sema_lowering",
+        "axle_sema_passes",
+        "axle_codegen",
+    ],
 };
 
 /// Everywhere an FFI symbol name could be written by hand.
@@ -42,13 +48,21 @@ pub const ABI_WRITERS: Scope = Scope {
         "axle_codegen",
         "axle_codegen_kernel",
         "axle_sema",
+        "axle_sema_base",
+        "axle_sema_lowering",
+        "axle_sema_passes",
         "axle_hir",
     ],
 };
 
 /// Sema alone — the side that decides.
 pub const SEMA: Scope = Scope {
-    crates: &["axle_sema"],
+    crates: &[
+        "axle_sema",
+        "axle_sema_base",
+        "axle_sema_lowering",
+        "axle_sema_passes",
+    ],
 };
 
 /// Every crate that can read the program's name tables: the three compiler
@@ -58,6 +72,9 @@ pub const SEMA: Scope = Scope {
 pub const NAME_TABLE_READERS: Scope = Scope {
     crates: &[
         "axle_sema",
+        "axle_sema_base",
+        "axle_sema_lowering",
+        "axle_sema_passes",
         "axle_hir",
         "axle_hir_facts",
         "axle_codegen",
@@ -72,5 +89,11 @@ pub const NAME_TABLE_READERS: Scope = Scope {
 /// both — the declaring crate to allow the setter, the deciding crate to catch
 /// the bare assignment.
 pub const SEMA_AND_HIR: Scope = Scope {
-    crates: &["axle_sema", "axle_hir"],
+    crates: &[
+        "axle_sema",
+        "axle_sema_base",
+        "axle_sema_lowering",
+        "axle_sema_passes",
+        "axle_hir",
+    ],
 };

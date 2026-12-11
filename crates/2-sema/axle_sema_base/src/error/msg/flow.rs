@@ -2,7 +2,7 @@
 //! coverage, condition typing, reachability, throw site validation,
 //! `for…of` iterable shape.
 
-use axle_ast::Span;
+use axle_diagnostics::Span;
 
 use crate::error::diag::def_error;
 use crate::error::{ErrorCode, SemanticError};

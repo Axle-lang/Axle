@@ -110,7 +110,7 @@ node recovery dropped returns empty.
 
 Every document is analysed with `AnalyzeOptions::for_lsp(stdlib())`
 (`session/analysis.rs`, `options_for`), the single source of truth for the preset.
-It is defined in `hir_builder/api.rs` as
+It is defined in `crates/2-sema/axle_sema/src/api.rs` as
 `with_stdlib(meta).with_trivial_inlining(TrivialInlining::Disabled).with_entry_point(EntryPoint::Optional)`.
 A document inside the stdlib crate this server was built from
 (`axle_stdlib::STDLIB_SOURCE_DIR`) is analysed with

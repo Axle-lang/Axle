@@ -20,7 +20,7 @@ tree that sema annotates and codegen reads; it is the only input codegen sees.
 [L2] axle_parser       : Vec<SpannedToken> → Program (AST)
    │
    ▼
-[L2] axle_sema         : &Program → HirProgram
+[L2] axle_sema_lowering → axle_sema_passes         : &Program → HirProgram
                          (typing + ownership + exceptions + escape
                           + transforms + checks + analyses)
    │
@@ -46,11 +46,11 @@ Orchestrated by [`axle_cli::pipeline`](../../../crates/6-tools/axle_cli/README.m
 
 1. **Lexer** — `logos`, longest-match, escape sequences, doc-comments preserved. See `crates/1-frontend/axle_lexer/README.md`.
 2. **Parser** — recursive descent for decls/stmts/types, Pratt for expressions. Multi-level error recovery (accumulator + sync + speculation). See `crates/1-frontend/axle_parser/README.md`.
-3. **Sema** — driven by `driver::SemaPipeline`, the named-stage orchestrator (one method per phase).
+3. **Sema** — driven by `driver::SemaPipeline`, which runs the lowering and then `ProgramRun`, the named-stage orchestrator of the passes (one method per phase).
    Stages: synthesis → name registration (preregister ids + signatures) → body lowering → freeze → pre-check transforms → blocking checks → post-check transforms → read-only analyses.
 
    The list above is the coarse shape. The executed sequence, in the order `SemaPipeline::run_recovering` runs it, is in the sema pipeline page; the crate README gives a coarser split.
-   The blocking-check order is held as data by the pass table in `driver/checks_schedule.rs`, run by the L0 kernel driver `axle_sema_kernel::pass::Pipeline`. Each row declares a `PassTier` — `Verify`, `Lower` or `Optimise` — and `check_order` refuses a table where an `Optimise` row precedes a `Verify` one, or where anything mandatory `requires` an optional pass. See [`../sema/pipeline/overview.md`](../sema/pipeline/overview.md).
+   The blocking-check order is held as data by the pass table in `pipeline/checks_schedule.rs`, run by the L0 kernel driver `axle_sema_kernel::pass::Pipeline`. Each row declares a `PassTier` — `Verify`, `Lower` or `Optimise` — and `check_order` refuses a table where an `Optimise` row precedes a `Verify` one, or where anything mandatory `requires` an optional pass. See [`../sema/pipeline/overview.md`](../sema/pipeline/overview.md).
 4. **Codegen** — 3 passes: declare types → declare functions → emit bodies. See [`../codegen/pipeline/overview.md`](../codegen/pipeline/overview.md).
    Before the optimisation pass runs, `axle_stdlib::STDLIB_BITCODE` + `axle_runtime::RUNTIME_BITCODE` are linked into the user module verbatim.
    A handful of hot native (Rust) runtime leaves (`axle_runtime::RUNTIME_NATIVE_IR` — the `Shared<T>` free/downgrade/upgrade trio and the string free/length-read leaves) are imported as `available_externally` so LLVM inlines them at the call site instead of crossing the opaque `libaxle_runtime.a` boundary.
@@ -103,7 +103,7 @@ The pipeline upholds the following invariants. They are enforced either by tooli
 - **Layering (R-01 … R-09).** No `use` of `axle_codegen::*` in sema or vice versa; L1 crates never import from L2/L3/L4; the L0 kernel crates reference no Axle domain type. `tools/watchdogs/check_layers.sh` rejects violations.
 - **Centralised string surfaces.** Runtime ABI symbol names live in `axle_common::abi::*`. LLVM label strings (`"entry"`, `"then"`, etc.) live in `axle_codegen::labels::*`. Codegen diagnostic strings live in `axle_codegen::error::msg::*`; sema diagnostic strings live in `SemanticError::*` factories.
 - **Single codegen path.** `axle_codegen` has no `axle_ast` dependency at all, and no front-end or sema dependency in its normal dependencies; `axle_lexer`, `axle_parser` and `axle_sema` appear only as dev-dependencies, for its tests.
-- **Sema owns all checks.** Ownership / exception / type / escape walkers live as sibling top-level modules of `axle_sema` (`hir_checks/`, `hir_passes/memory/escape/`, `hir_analyses/`) and are scheduled by `analyze_with_opts` — there is no separate analyser crate.
+- **Sema owns all checks.** Ownership / exception / type / escape walkers live as sibling top-level modules of `axle_sema_passes` (`hir_checks/`, `hir_passes/memory/escape/`, `hir_analyses/`) and are scheduled by `axle_sema_passes::pipeline`, which `axle_sema::analyze_with_opts` runs — there is no separate analyser crate.
 - **Exhaustive dispatchers.** `HirExprKind` and `HirStmtKind` are matched without a wildcard arm in `axle_codegen::hir_codegen::*`. Adding a HIR variant fails to compile until codegen handles it.
 
 ### CI watchdog scripts

@@ -8,7 +8,7 @@
 //! computed as a byte offset — unless sema proved it.
 //!
 //! The verdict is an [`AccessBytes`] stamped on every field and index access,
-//! read and write, by `axle_sema::hir_analyses::access_bytes`; codegen reads
+//! read and write, by `axle_sema_passes::hir_analyses::access_bytes`; codegen reads
 //! the stamp. A store tagged `i32` that a byte load is told cannot see it is
 //! the miscompile this rule exists for, and it takes only one of the two
 //! halves to be wrong.

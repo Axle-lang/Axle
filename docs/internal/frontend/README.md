@@ -91,7 +91,7 @@ expression entry. The numbers sit below the depth at which the heaviest reader o
 that long is a `match`, and the diagnostic says so.
 
 The bound is only worth its number if what it admits is readable, so a test in `axle_sema`
-(`crates/2-sema/axle_sema/src/tests/nesting_limits.rs`) builds the deepest program the parser accepts in each shape, and all of them at once,
+(`crates/2-sema/axle_sema/tests/pipeline/nesting_limits.rs`) builds the deepest program the parser accepts in each shape, and all of them at once,
 and analyses it on a 1 MiB stack. A refusal is a signposted error that **discards the whole statement** it
 interrupted (see [`parse-errors.md`](parse-errors.md)), so one construct past a bound earns one error.
 

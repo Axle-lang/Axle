@@ -39,7 +39,7 @@ signedness picks `sdiv`/`srem` vs `udiv`/`urem` on integer div / rem.
 
 ### Shape rule
 
-Implemented in `axle_sema::hir_builder::expr::binary::arith::check`:
+Implemented in `axle_sema_lowering::hir_builder::expr::binary::arith::check`:
 
 | Operands | Verdict |
 |---|---|
@@ -92,7 +92,7 @@ integer vector division. Fixture:
 
 ### Shape rule
 
-Implemented once, in `axle_sema::hir_builder::expr::binary::bit_vector::check_operands`,
+Implemented once, in `axle_sema_lowering::hir_builder::expr::binary::bit_vector::check_operands`,
 and called by both the stand-alone operator (`binary::bit::check`) and the
 compound `v &= w` / `v >>= n` (`assignment::compound`), so the two spellings
 admit the same programs. `~` is admitted in `coerce::unary` on an integer-lane

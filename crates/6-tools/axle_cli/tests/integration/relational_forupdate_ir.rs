@@ -1,5 +1,5 @@
 //! IR-text guard for the C-style `for` **update** node the relational
-//! difference-bound engine stamps (`axle_sema::hir_analyses::relational`).
+//! difference-bound engine stamps (`axle_sema_passes::hir_analyses::relational`).
 //!
 //! In `for (init; cond; update)` the update runs on the loop's latch, and a
 //! bounds-sensitive store there (`a[i] = 0`) may elide its check when the header

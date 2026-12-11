@@ -1,6 +1,6 @@
 //! Canonical primitive-receiver method surface — the **single source of
 //! truth** shared by sema's primitive method dispatcher
-//! (`axle_sema::hir_builder::…::primitives`) and the LSP's member
+//! (`axle_sema_lowering::hir_builder::…::primitives`) and the LSP's member
 //! completion (`axle_lsp::completion::members`).
 //!
 //! `string` / numeric primitives carry no `HirTypeDef` method table; a

@@ -133,8 +133,8 @@ Reading a parameter rewritten by the body no longer uses its input seed
 header is not a constant for `maybe_elide`: it goes through the `llvm.assume` placed on a
 call's argument, which LLVM then folds.
 
-**Where.** `crates/2-sema/axle_sema/src/hir_analyses/bounds/range/` ;
-`crates/2-sema/axle_sema/src/hir_passes/numeric/` (where the rewrite would live).
+**Where.** `crates/2-sema/axle_sema_passes/src/hir_analyses/bounds/range/` ;
+`crates/2-sema/axle_sema_passes/src/hir_passes/numeric/` (where the rewrite would live).
 
 **Docs.** `docs/internal/sema/analyses/value-range/range.md`,
 `docs/internal/codegen/optimization/const-div.md`.
@@ -207,7 +207,7 @@ explicit test `x < w && y < h`. The bound would disappear if the engine held
 reasons in differences and in length equalities between fields; a product of two fields is
 not a form it knows how to write.
 
-**Where.** `crates/2-sema/axle_sema/src/hir_analyses/bounds/relational/invariant/invariant_solve.rs`
+**Where.** `crates/2-sema/axle_sema_passes/src/hir_analyses/bounds/relational/invariant/invariant_solve.rs`
 (`field_edges`); repro source in `smalt/src/render/soft/target.axle` (external repository).
 
 **Docs.** `docs/internal/sema/analyses/relational/invariants.md` (section « Class invariants »).
@@ -236,7 +236,7 @@ array field; it remains to establish whether it covers the product `w*h`.
 (`lampCount ≤ MAX_POINT_LIGHTS`, `lq` bounded by `QUEUE_CAP`), although each write site
 guards that field.
 
-**Where.** `crates/2-sema/axle_sema/src/hir_analyses/bounds/relational/invariant/invariant.rs`
+**Where.** `crates/2-sema/axle_sema_passes/src/hir_analyses/bounds/relational/invariant/invariant.rs`
 (`invariant_fields`, inference); `invariant_solve.rs` (`field_edges`, to be extended by a
 half "a single field ≤ constant").
 
@@ -303,9 +303,9 @@ whose every assignment allocates the same constant count carries that count; `bo
 on the emitted predicate rather than on the shape of the receiver; `range` reads the stamp
 instead of re-deriving the length (CONV-001).
 
-**Where.** `crates/2-sema/axle_sema/src/hir_analyses/bounds/` (bounds passes, `range`,
-`relational`, `loop_bounds_hoist`); `crates/2-sema/axle_sema/src/hir_analyses/dispatch/inline_decision.rs`;
-`crates/2-sema/axle_sema/src/hir_analyses/length/len_source.rs` (the length read by sema);
+**Where.** `crates/2-sema/axle_sema_passes/src/hir_analyses/bounds/` (bounds passes, `range`,
+`relational`, `loop_bounds_hoist`); `crates/2-sema/axle_sema_passes/src/hir_analyses/dispatch/inline_decision.rs`;
+`crates/2-sema/axle_sema_passes/src/hir_analyses/length/len_source.rs` (the length read by sema);
 `crates/3-codegen/axle_codegen/src/hir_codegen/mem/index/length.rs` (`emit_bounds_trap`);
 `crates/6-tools/axle_cli/tests/integration/field_len_ir.rs`.
 
@@ -445,7 +445,7 @@ correctness lost.
 `STDLIB_CONTAINER_SIZE_MAX`, which reopens the product path `2*i+1`; `sort_int` O2 came back down
 from 411 to 369. Simple index reads (`get(0)`, `get(n)`, `get(smallest)`) remain guarded.
 
-**Where.** `crates/2-sema/axle_sema/src/hir_analyses/bounds/` (accessor fallback, relational
+**Where.** `crates/2-sema/axle_sema_passes/src/hir_analyses/bounds/` (accessor fallback, relational
 relay) and its container ceiling.
 
 **Repro.** `tests/bench/graphs/dijkstra_heap/dijkstra_heap.axle` at `-O 1`: 32 `ifx.then`,
@@ -980,7 +980,7 @@ chunk**, that is one million libm calls for 131,072 chunks. With `--target-featu
 
 **Where.** `crates/5-stdlib/axle_stdlib/axle/text/text.axle` (`_reserve`);
 `crates/5-stdlib/axle_stdlib/build.rs` (compilation of the module);
-`crates/2-sema/axle_sema/src/hir_passes/idioms/realloc_idiom/`;
+`crates/2-sema/axle_sema_passes/src/hir_passes/idioms/realloc_idiom/`;
 `crates/6-tools/axle_cli/tests/integration/realloc_idiom_ir.rs`.
 
 **Docs.** `docs/internal/sema/analyses/lowering-stamps/allocation.md` (§ `realloc_idiom`).
@@ -1001,7 +1001,7 @@ chunk**, that is one million libm calls for 131,072 chunks. With `--target-featu
 
 **The fact.** Every exception has a base (`RuntimeException`), so `ctor_inits_all` stays `false`: the analysis documents "class hierarchies (`base` set) stay `false` … a base class would require the base ctor to be total too, which this pass does not track". `zero_init` derives `requires_zero_init = true` from it (`ConstructorLeavesAFieldUnwritten`), and the allocation becomes `malloc` + `memset 0`, which LLVM merges into `calloc(1, 16)`, whereas `Odd(m)` only does `super(m)` and the base constructor writes every field. The same cost applies to any derived class allocated on the heap, not only to exceptions. And the exception object is allocated on the heap even when the `catch` is in the direct caller, without anything else seeing it.
 
-**Where.** `crates/2-sema/axle_sema/src/hir_analyses/memory/ctor_init.rs` (l. 68, the `has_base` refusal); `…/memory/zero_init.rs`; `crates/3-codegen/axle_codegen/src/hir_codegen/read/class/policy.rs`
+**Where.** `crates/2-sema/axle_sema_passes/src/hir_analyses/memory/ctor_init.rs` (l. 68, the `has_base` refusal); `…/memory/zero_init.rs`; `crates/3-codegen/axle_codegen/src/hir_codegen/read/class/policy.rs`
 (`needs_zero_init`); `…/alloc/heap.rs` (`construct_into`); release:
 `crates/4-runtime/axle_runtime/src/exception/free.rs`.
 
@@ -1031,7 +1031,7 @@ chunk**, that is one million libm calls for 131,072 chunks. With `--target-featu
 
 **What LLVM does with it, and why it is not enough.** At `-O3` the sized class cache is folded into the loop, but the allocation remains: the shared allocator is an opaque `declare`, chosen so that it can be called from several threads. The remaining cost is the allocation elision (the owned path of a `new T()` pays none of it) plus two atomic stores per instance.
 
-**Where.** `crates/2-sema/axle_sema/src/hir_analyses/memory/thread_locality/stamp.rs`
+**Where.** `crates/2-sema/axle_sema_passes/src/hir_analyses/memory/thread_locality/stamp.rs`
 (`atomicity_for`); `crates/0-base/axle_hir/src/expr/signedness.rs`
 (`RefcountAtomicity`); the lowerer of `share new` on the codegen side.
 
@@ -1082,7 +1082,7 @@ chunk**, that is one million libm calls for 131,072 chunks. With `--target-featu
 
 **Out of scope, and why.** A value that escapes the frame can never be arena (the rewind would free it): `toString()`, concat, any return. The native collections are opaque `i64` handles on escape (§3.1). Where the stack is enough, the stack wins.
 
-**Where.** `crates/2-sema/axle_sema/src/hir_passes/memory/escape/arena/` (the gate of the owned container, `ctor_inline`, is described in
+**Where.** `crates/2-sema/axle_sema_passes/src/hir_passes/memory/escape/arena/` (the gate of the owned container, `ctor_inline`, is described in
 `docs/internal/sema/transforms/escape-promote.md`).
 
 **Docs.** `docs/internal/memory/tiers/arena.md` (section "The owned object graph"),
@@ -1130,7 +1130,7 @@ chunk**, that is one million libm calls for 131,072 chunks. With `--target-featu
 
 **The fact.** `atomicrmw` and `fence` instructions remain in the verification paths of a program that launches a task pool. `thread_locality` keeps the atomic counters because its confinement proof is per class, not per path.
 
-**Where.** `crates/2-sema/axle_sema/src/hir_analyses/memory/thread_locality/`.
+**Where.** `crates/2-sema/axle_sema_passes/src/hir_analyses/memory/thread_locality/`.
 
 **Docs.** `docs/internal/memory/tiers/shared-refcount.md`.
 
@@ -1174,7 +1174,7 @@ This is not a defect: the guards are correct, weighted cold, and cheap next to t
 
 **The fact.** A pointer rebuilt by `inttoptr` from an integer is opaque to alias analysis. `ptr_offset` reduces `(p as i64 + k) as ptr<T>` to a `getelementptr inbounds`, visible to SCEV, but the **base** always comes from an `i64` (smalt's `Raw` / `Mem.addressOf` API), so two buffers remain indistinguishable. Raw accesses are emitted without an alias tag and at `align 1`: this is the deliberate fix of a punning miscompile (`metadata.md`, "Guards for raw-pointer accesses").
 
-**Where.** `crates/3-codegen/axle_codegen/src/hir_codegen/mem/` (`mem/`: the emission path); the fusion `(p as i64 + k) as ptr<T>` is `crates/2-sema/axle_sema/src/hir_passes/memory/ptr_offset.rs`, its IR guard `crates/3-codegen/axle_codegen/tests/ptr_offset_ir.rs`.
+**Where.** `crates/3-codegen/axle_codegen/src/hir_codegen/mem/` (`mem/`: the emission path); the fusion `(p as i64 + k) as ptr<T>` is `crates/2-sema/axle_sema_passes/src/hir_passes/memory/ptr_offset.rs`, its IR guard `crates/3-codegen/axle_codegen/tests/ptr_offset_ir.rs`.
 
 **Docs.** `docs/internal/codegen/optimization/metadata.md` (section "Guards for raw-pointer accesses").
 
@@ -1231,7 +1231,7 @@ the bench `tests/bench/memory/shared_rc_micro` with identical output. A fifth ar
 
 **Lead.** Permute the derived class's own fields while pinning the inherited prefix to the base's layout. This requires `slots_for` to take an imposed prefix and the base to be processed before its derived classes (topological sort on `base`).
 
-**Where.** `crates/2-sema/axle_sema/src/hir_analyses/layout/field_layout/mod.rs` (fills `HirProgram::field_slots`) and `…/field_layout/slots.rs` (`slots_for`); `crates/3-codegen/axle_codegen/src/hir_codegen/read/class/layout.rs` (the only reader of the table, guarded by `error/msg/invariants/types.rs`).
+**Where.** `crates/2-sema/axle_sema_passes/src/hir_analyses/layout/field_layout/mod.rs` (fills `HirProgram::field_slots`) and `…/field_layout/slots.rs` (`slots_for`); `crates/3-codegen/axle_codegen/src/hir_codegen/read/class/layout.rs` (the only reader of the table, guarded by `error/msg/invariants/types.rs`).
 
 **Guard.** `tests/samples/compile_pass/oop/inherited_field_write_survives_the_return.axle`:
 the permutation must not reintroduce the double offset; the unit test `test_run_leaves_both_ends_of_an_inheritance_edge_as_declared` holds the same invariant on the sema side.
@@ -1303,12 +1303,12 @@ Several long-tail optimization forms are not established by sema: the compute lo
 - **Elimination of refcount inc/dec pairs.** When a local is proven to be the sole
   owner (no alias read), the pair can be dropped. Low gain.
 
-**Where.** `crates/2-sema/axle_sema/src/hir_builder/expr/mem/array_repeat.rs` (stack
+**Where.** `crates/2-sema/axle_sema_lowering/src/hir_builder/expr/mem/array_repeat.rs` (stack
 array); `crates/0-base/axle_common/src/limits.rs` (ceilings);
-`crates/2-sema/axle_sema/src/hir_passes/redundancy/dce.rs`;
-`crates/2-sema/axle_sema/src/hir_passes/redundancy/cse`;
-`crates/2-sema/axle_sema/src/hir_passes/loops/licm`;
-`crates/2-sema/axle_sema/src/hir_passes/loops/auto_vectorize/reduce.rs`
+`crates/2-sema/axle_sema_passes/src/hir_passes/redundancy/dce.rs`;
+`crates/2-sema/axle_sema_passes/src/hir_passes/redundancy/cse`;
+`crates/2-sema/axle_sema_passes/src/hir_passes/loops/licm`;
+`crates/2-sema/axle_sema_passes/src/hir_passes/loops/auto_vectorize/reduce.rs`
 (`ArithOp::Add` only, l. 123).
 
 **Docs.** `docs/internal/memory/tiers/stack.md` (two independent thresholds);
@@ -1339,7 +1339,7 @@ The post-verification scalar optimizers (TRE, LICM, CSE, peephole) accept only t
 - **CSE**: intra-block, pure non-trapping arithmetic. Remain CSE across a control-flow join (inter-block liveness) and div/mod candidates (which require a trap-position analysis).
 - **Peephole**: the reductions `x % 1` and `c ? x : x` are guarded by the purity of literal/local leaves. Remains: extend the purity oracle to proven-pure subtrees (a call to a function stamped `nofree`/`readnone`).
 
-**Where.** `crates/2-sema/axle_sema/src/hir_passes/loops/self_tail_call/`,
+**Where.** `crates/2-sema/axle_sema_passes/src/hir_passes/loops/self_tail_call/`,
 `hir_passes/loops/licm/`, `hir_passes/redundancy/cse/`, `hir_passes/numeric/peephole.rs`.
 
 **Docs.** `docs/internal/sema/transforms/tail-call-tre.md`,
@@ -1411,7 +1411,7 @@ Cloning the body and rebuilding the CFG weigh almost nothing (under 15 ms in tot
 
 **Repro.** `axle build --verbose` in a project that depends on a library crate: read the `relational` line. An `Instant` around `infer` and `verify` in `class_invariants` gives the breakdown.
 
-**Where.** `crates/2-sema/axle_sema/src/hir_analyses/bounds/relational/invariant/invariant.rs`
+**Where.** `crates/2-sema/axle_sema_passes/src/hir_analyses/bounds/relational/invariant/invariant.rs`
 (`class_invariants`, `verify`), `.../invariant/invariant_solve.rs` (`solve_body`).
 
 **Docs.** `docs/internal/sema/analyses/` (relational bounds),
@@ -1489,7 +1489,7 @@ What is needed is dependency-based invalidation: each pass declares what it chan
 
 **Missing fact.** A shared walk: a visitor that carries several read-only rules and calls all of them on each node. The kernel already orders the `Verify` lines; it lacks the ability to merge consecutive ones.
 
-**Where.** `crates/2-sema/axle_sema/src/driver/checks_schedule.rs`,
+**Where.** `crates/2-sema/axle_sema_passes/src/pipeline/checks_schedule.rs`,
 `crates/2-sema/axle_sema_kernel/src/pass/`.
 
 **Guard.** The `compile_fail` samples of each rule, and the order of diagnostics unchanged (they are sorted on output).
@@ -1512,10 +1512,10 @@ The last case comes from a gap: `CaptureMode::Borrow` exists, no pass produces i
 
 **Repro.** Read the three files of each row: same visitor, same condition.
 
-**Where.** `crates/2-sema/axle_sema/src/hir_analyses/shared/enumerated_calls.rs`,
-`crates/2-sema/axle_sema/src/hir_analyses/memory/address_taken.rs`,
-`crates/2-sema/axle_sema/src/hir_passes/reach/references.rs`,
-`crates/2-sema/axle_sema/src/hir_analyses/arithmetic/nonneg_params/call_sites.rs`,
+**Where.** `crates/2-sema/axle_sema_passes/src/hir_analyses/shared/enumerated_calls.rs`,
+`crates/2-sema/axle_sema_passes/src/hir_analyses/memory/address_taken.rs`,
+`crates/2-sema/axle_sema_passes/src/hir_passes/reach/references.rs`,
+`crates/2-sema/axle_sema_passes/src/hir_analyses/arithmetic/nonneg_params/call_sites.rs`,
 `crates/0-base/axle_hir/src/expr/writes.rs`.
 
 **Guard.** The raw IR identical on the benches and `compile_pass`; for the borrow capture, a test in `writes.rs` that classifies it.
@@ -1532,7 +1532,7 @@ A singleton constructor or a startup function, which runs only once, is folded i
 
 **The fact.** Singleton constructors and startup functions run only once. A forced `alwaysinline` at all levels folds them into huge bodies (unrolled file-polling loops). Since then, the cost is governed by LLVM's cost model, which also does not know that a singleton constructor runs once.
 
-**Where.** `crates/2-sema/axle_sema/src/hir_analyses/dispatch/inline_decision.rs` (the
+**Where.** `crates/2-sema/axle_sema_passes/src/hir_analyses/dispatch/inline_decision.rs` (the
 only frequency channel is `f.heat == Heat::Cold`, l. 103 and 181, set by the `@heat(cold)` annotation of the source: no "called once" fact is computed).
 
 **Docs.** `docs/internal/sema/analyses/tail-call-inline.md`.
@@ -2120,7 +2120,7 @@ thread whose stack is small (a task on a pooled stack), the admissible depth dro
 The ceiling is the one `T[N]` already accepts, but a `malloc` written by the author announced
 a heap block.
 
-**Where.** `crates/2-sema/axle_sema/src/hir_passes/memory/escape/frame_confinement.rs`
+**Where.** `crates/2-sema/axle_sema_passes/src/hir_passes/memory/escape/frame_confinement.rs`
 (`stamp_frame_confinement`), `crates/0-base/axle_hir/src/expr/new_array.rs`
 (`HirNewArray::frame_region_bytes`), `crates/0-base/axle_common/src/limits.rs`
 (`STACK_ALLOC_BYTES_MAX`).
@@ -2211,7 +2211,7 @@ synthesises one function per `(trait, method)` and the sites call it, so the
   indirect call through a dense table would replace these comparisons and their code,
   beyond a threshold still to be chosen (`axle_common::limits` holds none for this today).
 
-**Where**: `crates/2-sema/axle_sema/src/hir_passes/dispatch/shared_trait_call.rs`,
+**Where**: `crates/2-sema/axle_sema_passes/src/hir_passes/dispatch/shared_trait_call.rs`,
 `crates/3-codegen/axle_codegen/src/hir_codegen/expr/trait_dispatch.rs`.
 
 **Docs**: `docs/internal/codegen/pipeline/dispatch/routing.md` ("One switch per
@@ -2804,7 +2804,7 @@ The largest bodies after folding are constructors and start-up routines of 4 000
 
 **Missing fact.** An indication reserved for the bodies that gain from being folded (small ones, or called from a single site), and nothing on the others. To be measured on the benches before changing the threshold: folding is also what makes the accessors disappear.
 
-**Where.** `crates/2-sema/axle_sema/src/hir_analyses/dispatch/inline_decision.rs`,
+**Where.** `crates/2-sema/axle_sema_passes/src/hir_analyses/dispatch/inline_decision.rs`,
 `axle_common::limits::INLINE_HINT_STMT_THRESHOLD`.
 
 **Docs.** `docs/internal/sema/analyses/tail-call-inline.md`.
@@ -2973,7 +2973,7 @@ Repro: `fn even(n : i64) : bool { if n == 0 { return true; } return odd(n - 1); 
 MISSING FACT: a sema fact "the callee's ABI is compatible with the caller's for `musttail`" (same return and argument types and calling convention), which codegen reads to emit `musttail` (or enables `tailcallopt` on the target machine for the internal functions that are already `fastcc`).
 
 **Guard**: a `compile_pass` sample whose mutual recursion runs at depth 10^7 at `-O0` and `-O1` (exits with the expected value, no stack overflow); an IR test that a `musttail` call is emitted for a compatible pair and that an incompatible pair is refused.
-**Where**: `crates/3-codegen/axle_codegen/src/hir_codegen/expr/calls.rs` (the `tail` marking), `crates/3-codegen/axle_codegen/src/hir_codegen/optimization/attrs/call_conv.rs` (`fastcc`), `crates/3-codegen/axle_codegen/src/config.rs` (pass spec), `crates/2-sema/axle_sema/src/hir_analyses/effects/call_effects.rs` (the new fact).
+**Where**: `crates/3-codegen/axle_codegen/src/hir_codegen/expr/calls.rs` (the `tail` marking), `crates/3-codegen/axle_codegen/src/hir_codegen/optimization/attrs/call_conv.rs` (`fastcc`), `crates/3-codegen/axle_codegen/src/config.rs` (pass spec), `crates/2-sema/axle_sema_passes/src/hir_analyses/effects/call_effects.rs` (the new fact).
 **Size**: L
 **Source**: `.claude/audit/perf/codegen/PERF_CODEGEN_TAILCALL_2026-07-13.md` (S2 `musttail`, S3 `tailcallelim`). Adjacent: perf §5.8 covers the HIR-side self/mutual TRE, a different mechanism.
 
@@ -2996,7 +2996,7 @@ There is no wrong result to reproduce. The repro is a measurement: a getter-heav
 
 **Guard**: an `inline_trivial` unit test asserting that a read-only, single-use argument is substituted, next to the existing negative half `test_inline_trivial_struct_reader_with_impure_argument_keeps_its_call`, which must stay green.
 
-**Where**: `crates/2-sema/axle_sema/src/hir_passes/dispatch/inline_trivial/mod.rs` (`try_inline_call`, the argument check); `crates/2-sema/axle_sema/src/hir_analyses/dispatch/inline_decision.rs`.
+**Where**: `crates/2-sema/axle_sema_passes/src/hir_passes/dispatch/inline_trivial/mod.rs` (`try_inline_call`, the argument check); `crates/2-sema/axle_sema_passes/src/hir_analyses/dispatch/inline_decision.rs`.
 
 **Size**: M
 
@@ -3010,7 +3010,7 @@ Repro: a loop reading `a[idx[i]]` (or `a[16 * i]`) and summing into an integer a
 
 **Guard**: an IR test in `axle_cli` (or a sema test of `auto_vectorize`) asserting the gather loop vectorises once the op exists, and an `axle_sema` test asserting the index-bounds precondition is still required on the index vector.
 
-**Where**: `crates/0-base/axle_hir/src/expr/vector_op.rs` (`VectorOp`); `crates/2-sema/axle_sema/src/hir_passes/loops/auto_vectorize/` (`build_vec`, `legality.rs`); the codegen lowering of `VectorOp` under `crates/3-codegen/axle_codegen/src/hir_codegen/`.
+**Where**: `crates/0-base/axle_hir/src/expr/vector_op.rs` (`VectorOp`); `crates/2-sema/axle_sema_passes/src/hir_passes/loops/auto_vectorize/` (`build_vec`, `legality.rs`); the codegen lowering of `VectorOp` under `crates/3-codegen/axle_codegen/src/hir_codegen/`.
 
 **Size**: L
 
@@ -3024,7 +3024,7 @@ Repro: `for (i of 0..n) out[i] = src[i] as i32;` over an `i8` array stays scalar
 
 **Guard**: an IR test asserting the widening map vectorises once the conversion exists, and a legality test asserting the lane count follows `select_lanes` for the widened element.
 
-**Where**: `crates/0-base/axle_hir/src/expr/vector_op.rs`; `crates/2-sema/axle_sema/src/hir_passes/loops/auto_vectorize/` (`build_vec`, `legality::select_lanes`); the codegen lowering under `crates/3-codegen/axle_codegen/src/hir_codegen/`.
+**Where**: `crates/0-base/axle_hir/src/expr/vector_op.rs`; `crates/2-sema/axle_sema_passes/src/hir_passes/loops/auto_vectorize/` (`build_vec`, `legality::select_lanes`); the codegen lowering under `crates/3-codegen/axle_codegen/src/hir_codegen/`.
 
 **Size**: L
 
@@ -3038,7 +3038,7 @@ Repro: a constant-count fill (`for (i of 0..16) buf[i] = 0;` over a byte array) 
 
 **Guard**: a sema test asserting `HirArrayFillStmt` carries the mode chosen by `pick_bulk_mode` as it does for `HirArrayCopyStmt`, and an IR test asserting the constant-count fill lowers inline.
 
-**Where**: `crates/0-base/axle_hir/src/stmt/payloads/arrays.rs` (`HirArrayFillStmt`); `crates/2-sema/axle_sema/src/hir_passes/idioms/array_idioms/recognise.rs` (`pick_bulk_mode`); `crates/3-codegen/axle_codegen/src/hir_codegen/loops/idiom.rs` (the fill lowering).
+**Where**: `crates/0-base/axle_hir/src/stmt/payloads/arrays.rs` (`HirArrayFillStmt`); `crates/2-sema/axle_sema_passes/src/hir_passes/idioms/array_idioms/recognise.rs` (`pick_bulk_mode`); `crates/3-codegen/axle_codegen/src/hir_codegen/loops/idiom.rs` (the fill lowering).
 
 **Size**: S
 
@@ -3052,7 +3052,7 @@ Repro: `fn f(dst : i32[], src : i32[], n : i32) { for (i of 0..n) dst[i] = src[i
 
 **Guard**: a sema test of `array_idioms` asserting that two parameters carrying the `noalias` fact are provably distinct and yield `ArrayCopy`; the existing `ArrayCopy`-refusal test for two possibly aliased parameters must stay green.
 
-**Where**: `crates/2-sema/axle_sema/src/hir_passes/idioms/array_idioms/alias.rs` (`Origin`, `AliasMap`, `provably_distinct`); the parameter fact in `crates/0-base/axle_hir/src/program/model/binding.rs`.
+**Where**: `crates/2-sema/axle_sema_passes/src/hir_passes/idioms/array_idioms/alias.rs` (`Origin`, `AliasMap`, `provably_distinct`); the parameter fact in `crates/0-base/axle_hir/src/program/model/binding.rs`.
 
 **Size**: M
 
@@ -3066,7 +3066,7 @@ Repro: a container built in a frame and holding a `new Child(...)` that is not r
 
 **Guard**: a sema test in `escape/` asserting that an owned child of an inlined stack container is promoted to the stack, and the existing test that keeps the child of an escaping container on the heap must stay green.
 
-**Where**: `crates/2-sema/axle_sema/src/hir_passes/memory/escape/owned_stack.rs`; `crates/2-sema/axle_sema/src/hir_passes/memory/escape/arena/frame_escape/walker.rs` (`held_by_alloc`, read-only); `crates/2-sema/axle_sema/src/hir_passes/memory/escape/mod.rs` (the stage order).
+**Where**: `crates/2-sema/axle_sema_passes/src/hir_passes/memory/escape/owned_stack.rs`; `crates/2-sema/axle_sema_passes/src/hir_passes/memory/escape/arena/frame_escape/walker.rs` (`held_by_alloc`, read-only); `crates/2-sema/axle_sema_passes/src/hir_passes/memory/escape/mod.rs` (the stage order).
 
 **Size**: L
 
@@ -3080,7 +3080,7 @@ Repro: `let a = i32[16]` filled with `42` through a repeat literal stays on the 
 
 **Guard**: a sema test asserting the non-byte-replicable repeat is routed to the stack once the lowering exists, and the existing test that refuses the stack for a non-byte-replicable value must stay green until then.
 
-**Where**: `crates/2-sema/axle_sema/src/hir_analyses/memory/alloc_routing/strategy.rs` (`byte_replicable_fill_byte`, `decide_new_array`); `crates/3-codegen/axle_codegen/src/hir_codegen/aggregates/array/repeat.rs`.
+**Where**: `crates/2-sema/axle_sema_passes/src/hir_analyses/memory/alloc_routing/strategy.rs` (`byte_replicable_fill_byte`, `decide_new_array`); `crates/3-codegen/axle_codegen/src/hir_codegen/aggregates/array/repeat.rs`.
 
 **Size**: M
 
@@ -3094,7 +3094,7 @@ Repro: `let p = new Point(1, 2); let f = |x| p.x + x;` keeps `p` on the heap und
 
 **Guard**: a sema test that promotes `p` once the capture analysis exists, and the existing test that keeps a value captured by an escaping closure on the heap must stay green.
 
-**Where**: `crates/2-sema/axle_sema/src/hir_passes/memory/escape/arena/` (the walker and its capture handling); `crates/0-base/axle_hir/src/program/model/lambda.rs` (the lambda body).
+**Where**: `crates/2-sema/axle_sema_passes/src/hir_passes/memory/escape/arena/` (the walker and its capture handling); `crates/0-base/axle_hir/src/program/model/lambda.rs` (the lambda body).
 
 **Size**: M
 
@@ -3108,7 +3108,7 @@ Repro: none needed for correctness; a measurement is the first step: a method ca
 
 **Guard**: `crates/6-tools/axle_cli/tests/integration/trait_dispatch_poll_ir.rs` (the IR-text guard on this path) and the samples `tests/samples/compile_pass/generics/dyn_trait_dispatch.axle` and `dyn_trait_array_dispatch.axle`, which keep their exit codes; an unknown tag and a null slot must still take the `axle_panic_msg` abort.
 
-**Where**: `crates/3-codegen/axle_codegen/src/hir_codegen/expr/trait_dispatch.rs`; a new `crates/3-codegen/axle_codegen/src/hir_codegen/vtables.rs`; the rows of `crates/2-sema/axle_sema/src/hir_analyses/dispatch/trait_dispatch_rows.rs`.
+**Where**: `crates/3-codegen/axle_codegen/src/hir_codegen/expr/trait_dispatch.rs`; a new `crates/3-codegen/axle_codegen/src/hir_codegen/vtables.rs`; the rows of `crates/2-sema/axle_sema_passes/src/hir_analyses/dispatch/trait_dispatch_rows.rs`.
 
 **Size**: M
 
@@ -3122,7 +3122,7 @@ Repro: `let r : Range<i32>? = …; for (i of r) { … }` is refused with E0517 a
 
 **Guard**: a sema test beside `for_of_range_iterable_is_silent` (`hir_checks/types/range_check.rs`) with a `Nullable(Range(I32))` iterable asserting the chosen behaviour, and a `compile_fail` sample that keeps the reject when no narrowing proof exists.
 
-**Where**: `crates/2-sema/axle_sema/src/hir_checks/types/range_check.rs` (`check_for_of_iterable`); `crates/0-base/axle_hir/src/ty/peel.rs` (`peel_nullable`).
+**Where**: `crates/2-sema/axle_sema_passes/src/hir_checks/types/range_check.rs` (`check_for_of_iterable`); `crates/0-base/axle_hir/src/ty/peel.rs` (`peel_nullable`).
 
 **Size**: S
 
@@ -3178,7 +3178,7 @@ Repro: a recursive function whose body is `synchronized (m) { … recurse … }`
 
 **Guard**: a benchmark gate on the recursive case (no regression on `RawMutex`); a runtime test that re-entrance keeps its counters and evicts at the last unlock.
 
-**Where**: `crates/4-runtime/axle_runtime/src/concurrency/synchronized.rs`; `crates/4-runtime/axle_runtime/src/concurrency/sync/primitives/mutex.rs`; the lock-word fact would be a sema stamp under `crates/2-sema/axle_sema/src/hir_analyses/`.
+**Where**: `crates/4-runtime/axle_runtime/src/concurrency/synchronized.rs`; `crates/4-runtime/axle_runtime/src/concurrency/sync/primitives/mutex.rs`; the lock-word fact would be a sema stamp under `crates/2-sema/axle_sema_passes/src/hir_analyses/`.
 
 **Size**: M (measure first; L if the lock word moves into the object)
 
@@ -3234,7 +3234,7 @@ Repro: none; the cost is the copies themselves.
 
 **Guard**: lift the constraint on the `ffi_string_ownership` side first; then a test that every accessor returns the same slot for the same key through the helper.
 
-**Where**: `crates/5-stdlib/axle_stdlib/axle/collections/hashmap.axle` (the seven sites); `crates/2-sema/axle_sema/src/hir_analyses/memory/ffi_string_ownership/` (the constraint).
+**Where**: `crates/5-stdlib/axle_stdlib/axle/collections/hashmap.axle` (the seven sites); `crates/2-sema/axle_sema_passes/src/hir_analyses/memory/ffi_string_ownership/` (the constraint).
 
 **Size**: M
 
@@ -3256,6 +3256,6 @@ A struct parameter that the function only reads, never writes or stores, is pass
 MISSING FACT: a stamp "read-only and not stored" on the parameter, read by the parameter ABI.
 
 **Guard**: an IR floor sample whose parameter is a pointer, and the same output with the sample run.
-**Where**: `crates/2-sema/axle_sema/src/hir_analyses/abi/` (`param_abi_attrs.rs`, `param_ref_attrs.rs`).
+**Where**: `crates/2-sema/axle_sema_passes/src/hir_analyses/abi/` (`param_abi_attrs.rs`, `param_ref_attrs.rs`).
 **Size**: M
 **Source**: `.claude/audit/reviews/language-review-findings-2026-11.md` (§5, §7 item 4)

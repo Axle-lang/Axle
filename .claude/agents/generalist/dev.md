@@ -95,7 +95,7 @@ checkpoint. Nothing crosses unvalidated, unbounded or uncounted:
  2. AST variant (axle_ast)
  3. parsing (axle_parser)          + test_parse_<unit>_<scenario>_<expected>
  4. HIR variant (axle_hir)         + naming
- 5. AST → HIR lowering (axle_sema)
+ 5. AST → HIR lowering (axle_sema_lowering)
  6. check E0xxx (hir_checks)       + its place in the registry, + requires()
  7. transform (hir_passes)         if the feature introduces one
  8. analysis (hir_analyses)        stamps the field — the SINGLE WRITER

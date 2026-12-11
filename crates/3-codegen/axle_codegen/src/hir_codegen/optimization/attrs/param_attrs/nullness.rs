@@ -1,7 +1,7 @@
 //! `nonnull` + `noundef` parameter attributes — lowering only.
 //!
 //! The classification rule lives in sema
-//! (`axle_sema::hir_analyses::param_abi_attrs`) and is
+//! (`axle_sema_passes::hir_analyses::param_abi_attrs`) and is
 //! stamped onto each [`HirParameter::abi_attrs`] before codegen
 //! runs. This file reads the stamp and answers the matching LLVM
 //! attributes; it does NOT inspect `HirType` itself — keeping the

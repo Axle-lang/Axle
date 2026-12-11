@@ -207,7 +207,7 @@ pub enum HirLValue {
         index: u32,
         origin: TypeId,
         /// What the store may claim about its bytes — stamped by
-        /// `axle_sema::hir_analyses::access_bytes`.
+        /// `axle_sema_passes::hir_analyses::access_bytes`.
         #[serde(default)]
         bytes: AccessBytes,
     },
@@ -215,7 +215,7 @@ pub enum HirLValue {
         receiver: Box<HirExpr>,
         idx: Box<HirExpr>,
         /// Mirrors [`super::HirIndexExpr::idx_signedness`]. Stamped
-        /// by `axle_sema::hir_analyses::index_signedness`
+        /// by `axle_sema_passes::hir_analyses::index_signedness`
         /// so codegen reads the field instead of re-classifying the
         /// idx expression at the write site.
         idx_signedness: signedness::IndexSignedness,
@@ -230,7 +230,7 @@ pub enum HirLValue {
         #[serde(default)]
         len_source: signedness::HirLenSource,
         /// What the store may claim about its bytes — stamped by
-        /// `axle_sema::hir_analyses::access_bytes`.
+        /// `axle_sema_passes::hir_analyses::access_bytes`.
         #[serde(default)]
         bytes: AccessBytes,
     },

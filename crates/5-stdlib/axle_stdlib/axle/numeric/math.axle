@@ -8,7 +8,7 @@
  *
  * Constants and operations that DO have a natural receiver (`x.sqrt()`,
  * `n.abs()`, `a.min(b)`, `x.ln()`, …) resolve through the primitive
- * method surface (`axle_hir::primitive_methods`) to the `__`-prefixed
+ * method surface to the `__`-prefixed
  * free functions below — there is no `Math` class here. What has no
  * single natural receiver (`pi`, `atan2(y, x)`, the type bounds) stays a
  * plain module-level free function, reached as `math::pi()` /
@@ -34,7 +34,7 @@ use std::numeric::ieee::{__f64FromBits, __f64IsNaN};
 // ─── Primitive-method implementations ────────────────────────
 //
 // The numeric method surface (`x.sqrt()`, `n.abs()`, `a.min(b)`) resolves
-// through `axle_hir::primitive_methods`, whose entries name a **top-level
+// through the primitive method table, whose entries name a **top-level
 // free function** — a class member is reached by the class path and cannot
 // be one of them, so every implementation below is a top-level `fn`.
 //

@@ -3,7 +3,7 @@
 //!
 //! `lower_block` walks `block.stmts` in source order and dispatches each
 //! statement through `lower`. Multi-statement peepholes (`srem` → `abs`) live in
-//! `axle_sema::hir_passes::numeric::abs_idiom`, which emits one
+//! `axle_sema_passes::hir_passes::numeric::abs_idiom`, which emits one
 //! `Call(Builtin(abs), …)`, so this dispatcher stays a strict
 //! one-statement-in / one-shape-out transcriber.
 

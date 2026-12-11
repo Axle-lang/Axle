@@ -250,7 +250,7 @@ Because `sleep` and `Process.waitFor` park the calling frame, each is declared
 ### Accept loops
 
 E0721 / E0722 gate the **body of an `async fn`** only
-(`crates/2-sema/axle_sema/src/hir_checks/concurrency/async_check/async_rules.rs`
+(`crates/2-sema/axle_sema_passes/src/hir_checks/concurrency/async_check/async_rules.rs`
 builds its walker with `in_async_body: f.is_async`). A loop
 containing an `await` in an ordinary function — `main` fanning in over
 an array of futures, say — compiles and runs: see the two `for` loops in

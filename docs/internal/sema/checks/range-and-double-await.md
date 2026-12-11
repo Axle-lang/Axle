@@ -9,7 +9,7 @@ Both checks reject at sema, with the span of the offending expression, a program
 
 ## `range_check.rs` — E0517 / E0518 for-of / for-in iterable
 
-The check is `crates/2-sema/axle_sema/src/hir_checks/types/range_check.rs`.
+The check is `crates/2-sema/axle_sema_passes/src/hir_checks/types/range_check.rs`.
 `check_for_of_iterable` enforces two facts about a `for x of <expr>` /
 `for x in <expr>` iterable, both with the iterable's own span:
 
@@ -70,7 +70,7 @@ The array walk needs none of this: its end is never bound, and its element read 
 ## How does `for … of` iterate a class?
 
 A `for-of` over a class is lowered by two files under
-`crates/2-sema/axle_sema/src/hir_builder/stmt/loops/`:
+`crates/2-sema/axle_sema_lowering/src/hir_builder/stmt/loops/`:
 
 - `for_of_protocol.rs` decides which protocol the type speaks;
 - `for_of_iteration.rs` writes the loop;

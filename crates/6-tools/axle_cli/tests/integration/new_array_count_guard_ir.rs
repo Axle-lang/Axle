@@ -1,5 +1,5 @@
 //! IR-text guard for the late `ArrayCountCheck` downgrade
-//! (`axle_sema::hir_analyses::array_count_check_downgrade`).
+//! (`axle_sema_passes::hir_analyses::array_count_check_downgrade`).
 //!
 //! `ArrayCountCheck` is documented as downgraded when the element count is
 //! *provably* non-negative, but the routing that decides it runs long before any

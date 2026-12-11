@@ -64,7 +64,7 @@ codegen transcribes the kind.
 | `CastKind` | Inserted at | Emitted |
 |---|---|---|
 | `SharedPayload` | a method receiver on a handle (sema's method-call lowering) | nothing: the handle already is the object's address |
-| `SharedArrayPayload` | `s[i]`, `s[i] = v` and `s.length` on a `Shared<T[]>`, lowered by `crates/2-sema/axle_sema/src/hir_builder/expr/mem/shared_array.rs` | the element address: the handle advanced past the `[capacity \| length]` header |
+| `SharedArrayPayload` | `s[i]`, `s[i] = v` and `s.length` on a `Shared<T[]>`, lowered by `crates/2-sema/axle_sema_lowering/src/hir_builder/expr/mem/shared_array.rs` | the element address: the handle advanced past the `[capacity \| length]` header |
 
 The array handle is the address of the `[capacity | length]` header, not of the
 elements. The refcount words sit in front of the handle at negative offsets, so

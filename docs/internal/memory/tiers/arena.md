@@ -211,7 +211,7 @@ runtime.
 ## When sema picks the arena
 
 Sema runs two escape passes back-to-back inside
-[`hir_passes::escape`](../../../../crates/2-sema/axle_sema/src/hir_passes/memory/escape):
+[`hir_passes::escape`](../../../../crates/2-sema/axle_sema_passes/src/hir_passes/memory/escape):
 
 1. **Stack promotion** ([`promoter::StackPromoter`]) — rewrites any
    `HeapAlloc` whose `HirNodeId` does **not** appear in any escape
@@ -245,7 +245,7 @@ the argument with `libc::free`, and an arena block cannot be freed that way.
 | `Pair { s: Slot::Full(new Node(..)), k: 2 }` | every allocation a field holds, nested payloads included |
 
 The operands come from `HirExpr::aggregate_flow`. Guards:
-`crates/2-sema/axle_sema/src/hir_passes/memory/escape/kept_aggregate_tests.rs`,
+`crates/2-sema/axle_sema_passes/src/hir_passes/memory/escape/kept_aggregate_tests.rs`,
 `tests/samples/compile_pass/memory/enum_payload_handed_to_an_own_constructor_parameter_lives_on_the_heap.axle`
 and
 `tests/samples/compile_pass/memory/struct_literal_handed_to_an_own_constructor_parameter_keeps_its_fields_on_the_heap.axle`.
@@ -349,7 +349,7 @@ otherwise.
 The children are allocated inside the constructor, where the write target
 is `self` — a receiver parameter — so the per-function escape walker would
 treat them as escaping and keep them on the heap. The
-`axle_sema::hir_passes::dispatch::ctor_inline` pre-check pass lifts that. At a
+`axle_sema_passes::hir_passes::dispatch::ctor_inline` pre-check pass lifts that. At a
 `let p = new C(pure args)` site whose class `C` is a base-less
 **synth-only-dtor** container with a straight-line constructor (one
 `self.field = new LeafChild(...)` or pure-leaf per field), it splices the

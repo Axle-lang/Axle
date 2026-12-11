@@ -1,0 +1,20 @@
+[package]
+name = "axle_sema_passes"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+
+[dependencies]
+axle_common.workspace = true
+axle_diagnostics.workspace = true
+axle_hir.workspace = true
+axle_hir_facts.workspace = true
+axle_sema_base.workspace = true
+axle_sema_kernel.workspace = true
+
+# A pass is tested on real source through the whole front end, which sits above
+# this crate: the harness is a test edge, as it is for `axle_hir_facts`.
+[dev-dependencies]
+axle_hir_facts = { workspace = true, features = ["testing"] }
+axle_sema_testkit.workspace = true

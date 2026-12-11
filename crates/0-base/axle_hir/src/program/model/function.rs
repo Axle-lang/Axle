@@ -96,7 +96,7 @@ pub struct HirFunction {
     pub visibility: Visibility,
     /// The fault-guarded accessor shape this function implements — a container's
     /// `get` / `set` / `size`, or a user type with the same shapes — recognised
-    /// once by `axle_sema::hir_analyses::relational`. See [`HirAccessor`] for
+    /// once by `axle_sema_passes::hir_analyses::relational`. See [`HirAccessor`] for
     /// what each variant claims and why the stamp is fresh only between its
     /// writer and its reader.
     ///
@@ -172,7 +172,7 @@ pub struct HirFunction {
     pub next_local_id: u32,
     /// The locals this body proves **non-negative**: seeded from a literal-`≥ 0`
     /// initialiser (`let x = 0`, a `for x of 0..hi` induction) and never written
-    /// afterwards. Stamped by `axle_sema::hir_analyses::index_signedness` and
+    /// afterwards. Stamped by `axle_sema_passes::hir_analyses::index_signedness` and
     /// read by later consumers instead of walking the body again.
     ///
     /// **A set, not a bit on [`binding::HirLocal`]:** a `for-of` induction has no
@@ -207,7 +207,7 @@ pub struct HirFunction {
     /// and frees it; on `false` the result may be borrowed and must NOT be freed.
     ///
     /// A monotone call-graph fixpoint from
-    /// `axle_sema::hir_analyses::returns_owned_string::compute`, read by
+    /// `axle_sema_passes::hir_analyses::returns_owned_string::compute`, read by
     /// `ffi_string_ownership` and `materialize_temps`. Defaults to `false`:
     /// before the analysis, no caller frees a value not proven owned.
     #[serde(default)]
@@ -230,7 +230,7 @@ pub struct HirFunction {
     /// `true` when the body contains a reachable `HirExprKind::ArenaAlloc`, so
     /// codegen emits `axle_arena_reset_to_mark` at every return, throw and
     /// unwind instead of re-walking the body per exit. Computed by
-    /// `axle_sema::hir_analyses::arena_usage::compute`; defaults to `false`.
+    /// `axle_sema_passes::hir_analyses::arena_usage::compute`; defaults to `false`.
     pub uses_arena: bool,
 
     /// Whether this body arena-allocates an object whose teardown the rewind
@@ -247,7 +247,7 @@ pub struct HirFunction {
     /// `true` when every field of the owning class is unconditionally
     /// initialised at the top level of this constructor body (only meaningful
     /// for `HirFunctionKind::Constructor`). Computed by
-    /// `axle_sema::hir_analyses::ctor_init::run`.
+    /// `axle_sema_passes::hir_analyses::ctor_init::run`.
     ///
     /// Codegen reads it at each `new T(args)` to skip the pre-ctor `memset`.
     /// Conservative: only top-level `self.field = value` statements count, and
@@ -258,7 +258,7 @@ pub struct HirFunction {
     /// point. One sema field rather than a rule threaded through codegen call
     /// sites.
     ///
-    /// Computed by `axle_sema::hir_analyses::main_signature::run`; defaults to
+    /// Computed by `axle_sema_passes::hir_analyses::main_signature::run`; defaults to
     /// a clone of `return_type`, which means no promotion.
     pub effective_return_type: HirType,
     /// `true` when the body ends in an implicit tail expression (`body.result`)
@@ -266,7 +266,7 @@ pub struct HirFunction {
     /// `effective_return_type` are non-Unit. Codegen's `lower_body` chooses
     /// between the tail-return and fall-through paths on it.
     ///
-    /// Computed by `axle_sema::hir_analyses::tail_expr::run`, which must run
+    /// Computed by `axle_sema_passes::hir_analyses::tail_expr::run`, which must run
     /// **after** `main_signature`. Defaults to `false`: the fall-through path.
     pub tail_expr_returns: bool,
     /// LLVM inline hint stamped by `hir_analyses::inline_decision::run`;
@@ -292,7 +292,7 @@ pub struct HirFunction {
     /// lowerer emits the intrinsic instead of a `call` into libm, so it never
     /// re-derives the choice from the symbol name (CONV-001).
     ///
-    /// Stamped by `axle_sema::hir_analyses::intrinsic_lowering::run` from
+    /// Stamped by `axle_sema_passes::hir_analyses::intrinsic_lowering::run` from
     /// [`IntrinsicLowering::for_symbol`] and the declared signature; `None`
     /// keeps the normal call path.
     pub intrinsic: Option<IntrinsicLowering>,
@@ -340,7 +340,7 @@ pub struct HirFunction {
     /// holds unsubstituted `TypeParam(i)` annotations with no LLVM mapping, and
     /// only the instantiated clones are reachable, so codegen skips the body.
     ///
-    /// Computed by `axle_sema::hir_analyses::template_body::run` so codegen
+    /// Computed by `axle_sema_passes::hir_analyses::template_body::run` so codegen
     /// does not re-derive it from the class shape (CONV-001).
     pub is_template_body: bool,
     /// `true` when this body was reconstructed from a precompiled generic stdlib

@@ -33,10 +33,10 @@ Router: `axle-docs-errors` (9 pages).
 |---|---|
 | `docs/internal/errors/` | the model and the code families |
 | `docs/internal/language/exceptions.md` | the surface: `try` / `catch` / `finally`, the `!` effect sets |
-| `crates/2-sema/axle_sema/src/hir_checks/exceptions/exception_check.rs` | the checks a `throws` contract earns |
+| `crates/2-sema/axle_sema_passes/src/hir_checks/exceptions/exception_check.rs` | the checks a `throws` contract earns |
 | `crates/0-base/axle_hir/src/query/exception_coverage.rs` | the exception hierarchy, and what a `catch` covers |
-| `crates/2-sema/axle_sema/src/hir_checks/flow/` | the flow analysis behind "is this throw handled" |
-| `crates/2-sema/axle_sema/src/hir_analyses/effects/may_throw.rs` | the stamp every cleanup path reads |
+| `crates/2-sema/axle_sema_passes/src/hir_checks/flow/` | the flow analysis behind "is this throw handled" |
+| `crates/2-sema/axle_sema_passes/src/hir_analyses/effects/may_throw.rs` | the stamp every cleanup path reads |
 | `crates/2-sema/axle_hir_facts/src/cfg/unwind.rs` | the unwind facts shared between sema and codegen |
 | `crates/3-codegen/axle_codegen/src/hir_codegen/exceptions/` | the lowerers: landing pads, catch dispatch, `finally` |
 | `crates/4-runtime/axle_runtime/src/exception/` | what actually throws and catches at run time |

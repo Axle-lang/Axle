@@ -1,8 +1,9 @@
 # axle_sema
 
 `&axle_ast::Program` → [`axle_hir::HirProgram`](../../0-base/axle_hir/) plus a
-diagnostic list. This is the crate that **decides**; everything downstream
-transcribes.
+diagnostic list. This is the door every caller of semantic analysis takes — the
+CLI, the editor server, the stdlib build — and the driver behind it. Sema
+**decides**; everything downstream transcribes.
 
 ## The six stages
 
@@ -24,27 +25,33 @@ program's acceptance starts depending on the optimisation level.
 
 ## What is here
 
-**`hir_builder/`** is stage 1–2: the AST walk that resolves names, resolves
-types, and lowers declarations, statements and expressions into HIR nodes. It
-carries the scope environment, the id tables and their freeze, compile-time
-integer evaluation, builtin-class synthesis, bounds inference and
-nullable-narrowing.
+**`api.rs`** is the public surface: `AnalyzeOptions`, `CrateInput` and the
+three entry points. It splits the caller's options into what lowering reads and
+what the passes are asked, so neither half sees the other's knobs.
 
-**`hir_passes/` and `hir_checks/`** are stages 3–5: the rewrites and the gates.
-**`hir_analyses/`** is stage 6 — the stamping passes, and the reason the whole
-crate exists. Every field they write on a node is a question codegen will not
-have to ask (CONV-001).
+**`driver/`** owns one ordering and one gate: lower, then run the passes on a
+program lowering left clean.
 
-**`pass/`** is the Axle half of the scheduler. The kernel
-([`axle_sema_kernel`](../axle_sema_kernel/)) owns the mechanism — declared
-order, `requires` / `provides` / `forbids`, tier validation, timing, the
-fixpoint budget — and this side supplies what the kernel cannot know: the facts,
-the report, and the watches. A pass is a **row of that table**, never a
-statement in a driver; `check_pass_is_scheduled.sh` holds the difference.
+Stages 1–2 are a crate of their own,
+[`axle_sema_lowering`](../axle_sema_lowering/): the AST walk that resolves
+names and types and lowers declarations, statements and expressions into typed
+HIR, entered through its `lowering` module. It is the only crate of sema that
+walks the AST: this one receives the tree and hands it on.
 
-Below them, in [`axle_sema_base`](../axle_sema_base/): `assignability` for
-coercion and numeric promotion, `error` with its `msg/` factories, and
-`int_eval`. The HIR printer and `pretty_type` are `axle_hir::pretty`.
+Stages 3–6 are a crate of their own too,
+[`axle_sema_passes`](../axle_sema_passes/): the rewrites, the gates and the
+stamping passes, entered through its `pipeline` module. Every field an analysis
+writes on a node is a question codegen will not have to ask (CONV-001). A pass
+is a **row of a table** there, never a statement in a driver;
+`check_pass_is_scheduled.sh` holds the difference.
+
+Below both, in [`axle_sema_base`](../axle_sema_base/): `assignability` for
+coercion and numeric promotion, `error` with its `msg/` factories, `int_eval`,
+and the names a caller configures a run with. The HIR printer and `pretty_type`
+are `axle_hir::pretty`.
+
+**`tests/`** holds the tests that run a source through the whole pipeline; the
+harness they share is `axle_sema_testkit`.
 
 ## Invariants
 

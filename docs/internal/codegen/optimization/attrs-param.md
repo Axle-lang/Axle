@@ -246,7 +246,7 @@ inspects HIR shape:
 `returns_fresh_alloc` has one write door, `HirFunction::set_returns_fresh_alloc`
 (`axle_hir/src/program/model/function_methods.rs`). Three sites conclude it:
 
-- `hir_passes::memory::drop_insertion` (`crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/program/program_facts.rs`), from the return paths.
+- `hir_passes::memory::drop_insertion` (`crates/2-sema/axle_sema_passes/src/hir_passes/memory/drop_insertion/program/program_facts.rs`), from the return paths.
   This is the freshness proof it shares with the drop logic.
 - `hir_passes::concurrency::async_lowering`, when it replaces the declared
   return.

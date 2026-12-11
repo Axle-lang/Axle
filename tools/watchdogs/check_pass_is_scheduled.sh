@@ -23,7 +23,7 @@
 set -euo pipefail
 
 ROOT="${1:-$(pwd)}"
-TARGET="${ROOT}/crates/2-sema/axle_sema/src/driver"
+TARGET="${ROOT}/crates/2-sema/axle_sema_passes/src/pipeline"
 
 # Passes already invoked directly, each with why it has not moved into a table.
 # A name here is debt, not permission.
@@ -93,7 +93,7 @@ if [[ -n "$violations" ]]; then
     echo
     echo "Add a row to the matching table instead (hir_analyses/schedule.rs,"
     echo "hir_passes/transforms_schedule/{pre_check,post_check}.rs,"
-    echo "driver/checks_schedule.rs)."
+    echo "pipeline/checks_schedule.rs)."
     echo "A row declares its tier, its ordering edges and its gate, and is timed and"
     echo "observed; a statement in the driver declares nothing and is checked by nothing."
     echo

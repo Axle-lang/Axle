@@ -2,7 +2,7 @@
 //! `HirParameter.abi_attrs.noalias`.
 //!
 //! The boolean is decided once in sema
-//! (`axle_sema::hir_analyses::param_abi_attrs`): it OR-es the explicit
+//! (`axle_sema_passes::hir_analyses::param_abi_attrs`): it OR-es the explicit
 //! source `@noalias` annotation with the structural "lone `own<T>`
 //! pointer parameter" rule. Codegen does not re-derive it — it reads
 //! the field and answers LLVM `noalias` for every pointer-shaped slot

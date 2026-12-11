@@ -1,7 +1,7 @@
 //! Layer: L2 — Analysis — pure functions over the L1 structures.
 //! Depends on: axle_common (L1), axle_diagnostics (L1), axle_hir (L1), axle_sema_kernel (L0).
 //!
-//! The facts several `axle_sema` passes read, derived once.
+//! The facts several passes of sema read, derived once.
 //!
 //! # What this crate is for
 //!
@@ -26,7 +26,7 @@
 //! field fails (2), even when a second family reads its output. The pass
 //! schedule's invalidation domain and its diagnostic sink fail (1) — they name
 //! what a rewrite *spoils* and how a refusal reads, never a property of a
-//! program; they live in `axle_sema::pass`, beside the tables that declare them.
+//! program; they live in `axle_sema_passes::pass`, beside the tables that declare them.
 //! An evaluator carrying its own overflow policy fails (2) even though it
 //! derives: a policy is a decision.
 //!

@@ -212,7 +212,7 @@ calls differing only in what the callee does with the parameter, the real
 `StringBuilder.appendI32` wrapper forwarding to a comparing callee, and a callee whose parameter
 only seeds a reassigned local.
 
-Guard: the unit tests in `crates/2-sema/axle_sema/src/hir_analyses/arithmetic/assume_utility/tests.rs`,
+Guard: the unit tests in `crates/2-sema/axle_sema_passes/src/hir_analyses/arithmetic/assume_utility/tests.rs`,
 one per `Unknown` path.
 
 ### Third output: `loop_guard_ranges` → `short_trip`
@@ -432,7 +432,7 @@ than the type: met with the guard alone it gives `[2, +∞)`, which `env_set` ca
 the width and records as ⊤. The guard would narrow nothing, and the Collatz `n % 2` under
 `while (n > 1)` would stay signed.
 
-Guard: `crates/2-sema/axle_sema/src/tests/guard_narrowing.rs`.
+Guard: `crates/2-sema/axle_sema/tests/pipeline/guard_narrowing.rs`.
 
 ### `for-of` induction seeding
 
@@ -549,7 +549,7 @@ Guard: `optimize/modular_table_recurrence_proven.axle` and its control
 `crates/6-tools/axle_cli/tests/integration/modular_table_rem_ir.rs`.
 
 Guard: the recurrence tests in
-`crates/2-sema/axle_sema/src/hir_analyses/bounds/range/sealed_tables/tests.rs`.
+`crates/2-sema/axle_sema_passes/src/hir_analyses/bounds/range/sealed_tables/tests.rs`.
 
 ### Window and direction
 
@@ -564,7 +564,7 @@ as the existing `Elided` policy and `nonneg_values` entries.
 every failure costs an elision and none costs safety.
 
 Guard: the unit tests in
-`crates/2-sema/axle_sema/src/hir_analyses/bounds/range/sealed_tables/tests.rs`, one per unsealing
+`crates/2-sema/axle_sema_passes/src/hir_analyses/bounds/range/sealed_tables/tests.rs`, one per unsealing
 use.
 
 Guard: `optimize/array_element_range_covered.axle` with its two controls
@@ -652,7 +652,7 @@ against `remainder_method_unbounded_index_keeps_trap.axle`, through
 `crates/6-tools/axle_cli/tests/integration/return_summary_ir.rs`.
 
 Guard: the sema-level halves (same-named methods of two classes, recursion, the conditional
-mixer) in `crates/2-sema/axle_sema/src/tests/method_return_summary.rs`.
+mixer) in `crates/2-sema/axle_sema/tests/pipeline/method_return_summary.rs`.
 
 **The first summary.** `nonneg_params`' tour derives a summary even when it has no seed to apply
 and no summary to consume; otherwise a program whose only interprocedural fact is a return bound

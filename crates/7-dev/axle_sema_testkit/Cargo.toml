@@ -1,0 +1,15 @@
+[package]
+name = "axle_sema_testkit"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+axle_hir.workspace = true
+axle_lexer.workspace = true
+axle_parser.workspace = true
+axle_runtime.workspace = true
+axle_sema.workspace = true
+axle_stdlib.workspace = true

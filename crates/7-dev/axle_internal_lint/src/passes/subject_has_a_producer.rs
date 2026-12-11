@@ -33,8 +33,8 @@ const DEFINITION: &str = "axle_hir/src/decision/subject.rs";
 /// The enum whose variants are the subject list.
 const ENUM: &str = "Subject";
 
-/// The crate a verdict is filed from.
-const PRODUCERS: &str = "axle_sema";
+/// The crates a verdict is filed from.
+const PRODUCERS: &[&str] = &["axle_sema", "axle_sema_lowering", "axle_sema_passes"];
 
 /// Filed by the schedule observer for every pass, from one site that answers
 /// for all of them.
@@ -94,7 +94,10 @@ fn subject_variants(corpus: &Corpus) -> Option<(std::path::PathBuf, Vec<(String,
 fn filed_subjects(corpus: &Corpus) -> BTreeSet<String> {
     let mut out = BTreeSet::new();
     for file in corpus.production() {
-        if file.crate_name() != Some(PRODUCERS) {
+        if !file
+            .crate_name()
+            .is_some_and(|name| PRODUCERS.contains(&name))
+        {
             continue;
         }
         let mut w = SubjectPaths { out: &mut out };

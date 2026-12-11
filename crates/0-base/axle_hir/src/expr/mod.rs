@@ -280,7 +280,7 @@ pub enum HirExprKind {
     HeapArrayInit {
         elements: Vec<HirExpr>,
         /// Allocation tier, finalised by
-        /// `axle_sema::hir_analyses::alloc_routing`. Always a libc/huge heap
+        /// `axle_sema_passes::hir_analyses::alloc_routing`. Always a libc/huge heap
         /// tier (never stack) — a headerless stack buffer could not carry the
         /// `[ capacity | length ]` header the `T[]` contract requires.
         strategy: crate::HirAllocStrategy,
@@ -304,7 +304,7 @@ pub enum HirExprKind {
         count: Box<HirExpr>,
         uninit_ok: bool,
         /// Routing strategy finalised by
-        /// `axle_sema::hir_analyses::alloc_routing::strategy::decide_array_repeat`.
+        /// `axle_sema_passes::hir_analyses::alloc_routing::strategy::decide_array_repeat`.
         /// Codegen dispatches the alloc + fill emission on this variant.
         strategy: crate::HirAllocStrategy,
         /// The repeating fill byte when `value` is a byte-replicable
@@ -448,7 +448,7 @@ pub enum HirExprKind {
         /// Atomic vs. plain increment shape. Defaults to
         /// [`RefcountAtomicity::Atomic`] (correct for every class);
         /// stamped [`RefcountAtomicity::Plain`] by
-        /// `axle_sema::hir_analyses::thread_locality` for a class whose
+        /// `axle_sema_passes::hir_analyses::thread_locality` for a class whose
         /// `Shared<T>` handle is proven to never cross a `spawn`.
         #[serde(default)]
         atomicity: RefcountAtomicity,

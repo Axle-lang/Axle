@@ -6,7 +6,7 @@ how eagerly a function body should be folded into its callers.
 
 | | `tail_call` | `inline_decision` |
 |---|---|---|
-| Source | `crates/2-sema/axle_sema/src/hir_analyses/effects/tail_call.rs` | `crates/2-sema/axle_sema/src/hir_analyses/dispatch/inline_decision.rs` |
+| Source | `crates/2-sema/axle_sema_passes/src/hir_analyses/effects/tail_call.rs` | `crates/2-sema/axle_sema_passes/src/hir_analyses/dispatch/inline_decision.rs` |
 | Writes | `HirCallExpr.effect.tail_position`, on every call | `HirFunction::inline_hint`, `HirFunction::expanded_size` |
 | Codegen reads | the `tail` qualifier on the call instruction | `alwaysinline` / `inlinehint` / nothing / `noinline` on the declaration |
 
@@ -189,7 +189,7 @@ The `Hint` tier is decided on a body's size **after** its `alwaysinline` callees
 have been folded into it — a statement calling an `Always` callee does not stay one
 statement, and the two counts diverge without limit. That table
 (`inline_expansion::expanded_sizes`, in
-`crates/2-sema/axle_sema/src/hir_analyses/shared/inline_expansion.rs`) is also
+`crates/2-sema/axle_sema_passes/src/hir_analyses/shared/inline_expansion.rs`) is also
 stamped, as `HirFunction.expanded_size: u32`, saturating. It reads the same
 `folds_into_caller` the tier does — one predicate, so the count and the tier cannot
 come apart.
@@ -247,6 +247,6 @@ difference.
 | Item | State | Where it would plug in |
 |---|---|---|
 | `tail_call` matches only the canonical `Return(Some(Call(_)))` shape | Wrapped tail calls such as `return f() + 0;` are not normalised | A normalisation step before `tail_call` in the schedule |
-| A `return` whose call passes a non-scalar argument | Not recorded as a tail site (`args_are_by_value_scalar`), so no `tail` qualifier | A widened argument rule in `crates/2-sema/axle_sema/src/hir_analyses/effects/tail_call.rs` |
+| A `return` whose call passes a non-scalar argument | Not recorded as a tail site (`args_are_by_value_scalar`), so no `tail` qualifier | A widened argument rule in `crates/2-sema/axle_sema_passes/src/hir_analyses/effects/tail_call.rs` |
 | A `return f()` inside a C-style `for` or a bare nested block | Not descended into, so untagged | A position-aware walk in `tail_call.rs` |
-| A `noinline` keyed on the cost of a call rather than the body size | Not built: `noinline` comes only from the structural `Never` overrides | A sema criterion in `crates/2-sema/axle_sema/src/hir_analyses/dispatch/inline_decision.rs` |
+| A `noinline` keyed on the cost of a call rather than the body size | Not built: `noinline` comes only from the structural `Never` overrides | A sema criterion in `crates/2-sema/axle_sema_passes/src/hir_analyses/dispatch/inline_decision.rs` |

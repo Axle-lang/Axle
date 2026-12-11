@@ -263,8 +263,8 @@ Raised by name resolution (`error::msg::name`) when a `use <dep>::…` path reac
 
 | Code | Meaning | Message | Emitted by | Held by sample |
 |---|---|---|---|---|
-| E0036 | The named item does not exist in the referenced dependency | `crate `{dep}` has no item named `{item}`` | `error::msg::name` (`crate_item_not_found`) | unit test `test_workspace_missing_cross_crate_item_is_rejected` in `crates/2-sema/axle_sema/src/tests/workspace.rs` |
-| E0028 | The item exists in the dependency but is not `pub` | `` `{item}` is private to crate `{dep}` `` | `error::msg::name` (`crate_item_not_public`) | unit test in `crates/2-sema/axle_sema/src/tests/workspace.rs` (the `secret` case) |
+| E0036 | The named item does not exist in the referenced dependency | `crate `{dep}` has no item named `{item}`` | `error::msg::name` (`crate_item_not_found`) | unit test `test_workspace_missing_cross_crate_item_is_rejected` in `crates/2-sema/axle_sema/tests/pipeline/workspace.rs` |
+| E0028 | The item exists in the dependency but is not `pub` | `` `{item}` is private to crate `{dep}` `` | `error::msg::name` (`crate_item_not_public`) | unit test in `crates/2-sema/axle_sema/tests/pipeline/workspace.rs` (the `secret` case) |
 
 No compile-fail sample holds either code; the workspace tests do.
 

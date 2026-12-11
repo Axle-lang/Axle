@@ -1,5 +1,5 @@
 //! IR-text guard for the second return carrier
-//! (`axle_hir::query::return_sites` → `axle_sema::hir_analyses::return_summary`).
+//! (`axle_hir::query::return_sites` → `axle_sema_passes::hir_analyses::return_summary`).
 //!
 //! A function hands its value back through two unrelated HIR carriers: an
 //! explicit `HirStmtKind::Return(Some(e))`, and the body's lifted tail

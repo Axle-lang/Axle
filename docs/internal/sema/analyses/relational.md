@@ -79,7 +79,7 @@ strict loop bound `i < n` contributes the `−1`; the outer guard
 ## Schedule
 
 The three relational rows are the `fault_rows` of the analyses table
-(`crates/2-sema/axle_sema/src/hir_analyses/schedule_bounds.rs`). They come after
+(`crates/2-sema/axle_sema_passes/src/hir_analyses/schedule_bounds.rs`). They come after
 the bounds rows (`range`, `bounds_dom`, `bounds_redundancy`) and after
 `template_body` and `realloc_idiom`:
 
@@ -113,7 +113,7 @@ Seven folders, one per mechanism the pass is made of:
 `mod.rs` declares them and re-exports every member, so
 `crate::hir_analyses::relational::<module>` names a module wherever it sits; that
 re-export list is the one place the layout meets the paths. Every path below is
-under `crates/2-sema/axle_sema/src/hir_analyses/bounds/` unless it starts with
+under `crates/2-sema/axle_sema_passes/src/hir_analyses/bounds/` unless it starts with
 `crates/`.
 
 ### Entry and support
@@ -185,7 +185,7 @@ under `crates/2-sema/axle_sema/src/hir_analyses/bounds/` unless it starts with
 
 | Where | What it pins |
 |---|---|
-| `crates/2-sema/axle_sema/src/tests/relational_{invariant,consume,interproc,whole_program,write_shape,class_invariant_stamp,unsat_state}.rs` | sema end to end through the real front end. `write_shape` pins the accessor recogniser directly, because the proof half and the recognition half fail invisibly through each other |
+| `crates/2-sema/axle_sema/tests/pipeline/relational_{consume,class_invariant_stamp,unsat_state}.rs`, `crates/2-sema/axle_sema_passes/src/hir_analyses/bounds/relational/{invariant,interproc,whole_program,write_shape}_tests.rs` | sema end to end through the real front end. `write_shape` pins the accessor recogniser directly, because the proof half and the recognition half fail invisibly through each other |
 | `crates/6-tools/axle_cli/tests/integration/relational_*_ir.rs`, `relational_bound_ir.rs` | IR guards: the covered sample carries fewer traps than its uncovered twin |
 | `tests/samples/compile_pass/optimize/relational_*.axle` | the `_covered` / `_uncovered` sample pairs (for example `relational_transitive_*`, `relational_stencil*`, `relational_downneighbour_*`, `relational_modulo_*`, `relational_maskfield_*`, `relational_writepath_*`, `relational_forof_*`, `relational_forloop_*`, `relational_dowhile_*`) |
 | `tests/samples/compile_fail/classes/private_method_external_call.axle`, `tests/samples/compile_pass/oop/private_method_internal_call.axle` | the privacy rung the positivity tier rests on |

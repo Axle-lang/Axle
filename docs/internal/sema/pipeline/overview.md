@@ -16,28 +16,39 @@ the blocking-check table.
 
 ## Where the driver lives
 
-`SemaPipeline` is the driver. Its public entry is `build_with_ctx` (in
-`hir_builder/api.rs`), which delegates to
-`SemaPipeline::new(ast, ctx, profiler).run()`.
+`SemaPipeline` (`crates/2-sema/axle_sema/src/driver/orchestrate.rs`) is the
+driver. It owns one ordering and one gate: lower, then run the passes on a
+program lowering left clean. Each half is a crate with one door.
 
-| File under `driver/` | Holds |
+```
+api.rs  AnalyzeOptions ─┬─► LoweringOptions ──► Lowering ──► Lowered { program, errors }
+                        │                                            │
+                        │                              errors empty? │
+                        │                                            ▼
+                        └─► RunRequest ───────────────────────► ProgramRun.run()
+```
+
+| Where | Holds |
 |---|---|
-| `orchestrate.rs` | the driver: lower, freeze, gate |
-| `front.rs` | the per-crate front half: stdlib synthesis, name registration, body lowering |
-| `exports.rs` | export recording for a workspace |
-| `clean_program.rs` | the late phases: the tables, async lowering, invariants |
-| `checks_schedule.rs` | the blocking-check table |
-| `whole_order.rs` | the four tables' orders checked as one sequence |
-| `support.rs` | the per-crate input, the exported-type name extractor, the diagnostic sort |
+| `axle_sema/src/api.rs` | the three entry points and the split of `AnalyzeOptions` into the two requests |
+| `axle_sema/src/driver/orchestrate.rs` | the driver: lower, gate, run the passes, sort the diagnostics |
+| `axle_sema_lowering/src/lowering/mod.rs` | `Lowering`: lower every crate, freeze the name tables |
+| `axle_sema_lowering/src/lowering/per_crate.rs` | the per-crate loop: stdlib synthesis, name registration, body lowering |
+| `axle_sema_lowering/src/lowering/exports.rs` | export recording for a workspace |
+| `axle_sema_lowering/src/lowering/crate_front.rs` | the per-crate input, the exported-type name extractor |
+| `axle_sema_passes/src/pipeline/program_run.rs` | the late phases: the tables, async lowering, invariants |
+| `axle_sema_passes/src/pipeline/checks_schedule.rs` | the blocking-check table |
+| `axle_sema_passes/src/pipeline/whole_order.rs` | the four tables' orders checked as one sequence |
 
 A single-crate build wraps its one `Program` as a `CrateFront` with
-`CrateId::ROOT`. The workspace entry point (`build_workspace_with_opts` →
-`SemaPipeline::new_workspace`) runs the same loop body over N dependency-ordered
-crates sharing one id-space.
+`CrateId::ROOT` (`Lowering::of_program`). The workspace entry point
+(`build_workspace_with_opts` → `Lowering::of_workspace`) runs the same loop body
+over N dependency-ordered crates sharing one id-space.
 
 ## Before lowering
 
-`vet_and_select` (in `hir_builder/api.rs`) runs over the unfiltered AST, in two
+`LoweringOptions::vet_and_select` (in
+`crates/2-sema/axle_sema_lowering/src/lowering/select.rs`) runs over the unfiltered AST, in two
 steps:
 
 1. `pre_passes::annotation_check::check` holds every `@<name>` to its spec through
@@ -109,7 +120,7 @@ Each row is a
 - `Pipeline::try_new` rejects a table whose edges are unmet or duplicated, in
   every build profile.
 - A malformed table surfaces as the internal diagnostic
-  `SemanticError::pass_schedule_invalid` (via `axle_sema::pass::report`), not as
+  `SemanticError::pass_schedule_invalid` (via `axle_sema_passes::pass::report`), not as
   a run out of order.
 - Execution follows the declared order and never re-sorts.
 
@@ -137,7 +148,7 @@ matches it:
 ### What a rewrite destroys
 
 A row that rewrites the HIR declares which derived facts it spoils
-(`axle_sema::pass::facts::FactSet`). The driver applies the declaration: the
+(`axle_sema_passes::pass::facts::FactSet`). The driver applies the declaration: the
 pass never holds it, so there is no call to omit.
 
 One fact so far, `SemaFact::DropPlan`: the scope-exit cleanups match the
@@ -255,7 +266,7 @@ over every `compile_pass` sample:
 │    → materialize_temps (hoist owned-str temps)             │
 ├────────────────────────────────────────────────────────────┤
 │ 3. Blocking checks + interleaved transforms                │
-│    (driver/checks_schedule.rs — 42 table     │
+│    (pipeline/checks_schedule.rs — 42 table     │
 │     rows: 30 read-only checks, 11 mutating transforms and  │
 │     one closing stamp, run in declared order by the kernel │
 │     Pipeline)                                              │
@@ -562,7 +573,7 @@ hover wants source-shaped HIR, and the LSP never emits code.
 ## The blocking-check schedule
 
 The blocking sequence is declared as data in
-`driver/checks_schedule.rs`: forty-two table rows, executed in
+`pipeline/checks_schedule.rs`: forty-two table rows, executed in
 **declared row order** by `axle_sema_kernel::pass::Pipeline`.
 
 | Kind | Count | Rows |
@@ -735,7 +746,7 @@ The full rule is
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| Steps still called as driver statements (`string_array_release`, `drop_unemittable`, `async_lowering`, the two `reach` verdicts, the three late trait checks) | Ordered by statements in `clean_program.rs`; the list is the allowlist of `check_pass_is_scheduled.sh` | Rows of a table, once a row can read the build's options and push errors |
+| Steps still called as driver statements (`string_array_release`, `drop_unemittable`, `async_lowering`, the two `reach` verdicts, the three late trait checks) | Ordered by statements in `pipeline/program_run.rs`; the list is the allowlist of `check_pass_is_scheduled.sh` | Rows of a table, once a row can read the build's options and push errors |
 
 ## See also
 

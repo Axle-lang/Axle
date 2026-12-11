@@ -98,7 +98,7 @@ pub struct HirWhileStmt {
     pub body: HirBlock,
     /// Access groups prechecked once before the loop, whose guards the body
     /// then runs `Elided` — stamped by
-    /// [`axle_sema::hir_analyses::loop_bounds_hoist`] on the outermost loop of
+    /// [`axle_sema_passes::hir_analyses::loop_bounds_hoist`] on the outermost loop of
     /// the nest a group spans. Empty otherwise.
     #[serde(default)]
     pub bounds_prechecks: Vec<HirBoundsPrecheck>,
@@ -138,7 +138,7 @@ pub struct HirForOfStmt {
     pub body: HirBlock,
     /// Access groups prechecked once before the loop, whose guards the body
     /// then runs `Elided`. Empty unless
-    /// [`axle_sema::hir_analyses::loop_bounds_hoist`] proved them; meaningful
+    /// [`axle_sema_passes::hir_analyses::loop_bounds_hoist`] proved them; meaningful
     /// only after the analysis ran.
     #[serde(default)]
     pub bounds_prechecks: Vec<HirBoundsPrecheck>,
@@ -151,7 +151,7 @@ pub struct HirForOfStmt {
     /// - `false` → fold the increment into the body's tail, saving
     ///   a basic block + a latch branch.
     ///
-    /// Computed by [`axle_sema::hir_analyses::loop_shape::run`].
+    /// Computed by [`axle_sema_passes::hir_analyses::loop_shape::run`].
     /// Defaults to `false`; the field stays meaningful only after
     /// the analysis ran. `#[serde(default)]` keeps pre-field
     /// `stdlib_meta.bin` blobs deserialisable, matching the sibling

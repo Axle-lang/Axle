@@ -22,10 +22,10 @@ source            parser                  sema                           codegen
 | Lexer | `axle_lexer` | `#[token("...")] DotDotDot` in `token.rs`; logos' longest match makes it win over `..=` and `..` |
 | Parser | `axle_parser` | `parse_array_element` (`expressions/prefix.rs`) wraps a `...`-prefixed element in `ExpressionKind::Spread`; `+` and `.concat` need no parser change |
 | AST | `axle_ast` | `ExpressionKind::Spread(Box<Expression>)` |
-| AST to HIR | `axle_sema` | `HirExprKind::ArrayConcat { segments, strategy, copy_inc, atomicity }` and `HirArraySegment` (`axle_hir/src/expr/payloads/alloc.rs`) |
-| Check | `axle_sema` | E0735, E0736, E0737 and E0001 are raised by `build_array_concat` and the spread routing |
-| Analyse | `axle_sema::hir_analyses::memory::alloc_routing` | `decide_array_concat` stamps `strategy` |
-| Drop | `axle_sema::hir_passes::memory::drop_insertion` | an `ArrayConcat` initialiser is an owned dynamic-array producer, filed against its binding |
+| AST to HIR | `axle_sema_lowering` | `HirExprKind::ArrayConcat { segments, strategy, copy_inc, atomicity }` and `HirArraySegment` (`axle_hir/src/expr/payloads/alloc.rs`) |
+| Check | `axle_sema_lowering` | E0735, E0736, E0737 and E0001 are raised by `build_array_concat` and the spread routing |
+| Analyse | `axle_sema_passes::hir_analyses::memory::alloc_routing` | `decide_array_concat` stamps `strategy` |
+| Drop | `axle_sema_passes::hir_passes::memory::drop_insertion` | an `ArrayConcat` initialiser is an owned dynamic-array producer, filed against its binding |
 | Codegen | `axle_codegen` | `hir_codegen/aggregates/array/concat.rs`, reached from the expression dispatcher |
 | Runtime / ABI | none | reuses `mem::new_array_core` and `ARRAY_HEADER_SIZE` |
 | Stdlib | none | a core-language feature |

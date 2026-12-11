@@ -56,7 +56,7 @@ source its author never wrote.
 
 ## The module key
 
-[`ModuleKey`](../../../../crates/2-sema/axle_sema/src/hir_builder/module_key.rs)
+[`ModuleKey`](../../../../crates/2-sema/axle_sema_lowering/src/hir_builder/module_key.rs)
 is `Stdlib`, or `User { krate, file }`. A module *is* a file: the language
 has no `mod` keyword and `axle_project` resolves an import to one file.
 
@@ -88,14 +88,14 @@ One point per kind of access, and each is the point where that access is
 **built** — never at the call sites, which is the same lesson twice.
 
 A **field** is asked in `lookup_field`
-([`expr/access_grp/access.rs`](../../../../crates/2-sema/axle_sema/src/hir_builder/expr/access_grp/access.rs)),
+([`expr/access_grp/access.rs`](../../../../crates/2-sema/axle_sema_lowering/src/hir_builder/expr/access_grp/access.rs)),
 the one function every path to a field's index goes through — a read, a
 write, `obj?.field`, a destructuring pattern. It was three call sites
 before, and `obj?.field` and destructuring were the two that had forgotten
 it. A check a caller can forget is a check that will be forgotten.
 
 A **method** is asked in `finish_method_call`
-([`expr/dispatch/calls/method/finish.rs`](../../../../crates/2-sema/axle_sema/src/hir_builder/expr/dispatch/calls/method/finish.rs)),
+([`expr/dispatch/calls/method/finish.rs`](../../../../crates/2-sema/axle_sema_lowering/src/hir_builder/expr/dispatch/calls/method/finish.rs)),
 which every built method call passes through — the instance form and the
 `ClassName.method(…)` form alike. Deliberately not in the resolvers: those
 also answer a *type query* (`method_param_types` asks what a method's parameters

@@ -213,6 +213,6 @@ clear) and the teardown skip; the lattice and the loop walk have their own.
 
 ## See also
 
-- `crates/2-sema/axle_sema/src/hir_checks/ownership/closeable_check.rs`
+- `crates/2-sema/axle_sema_passes/src/hir_checks/ownership/closeable_check.rs`
 - [`../../errors/catalogue.md`](../../errors/catalogue.md) — E0511 detail
 - [`../../runtime/lang.md`](../../runtime/lang.md) — the `Closeable` declaration

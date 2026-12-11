@@ -263,7 +263,7 @@ impl RefcountAtomicity {
 
 /// What sema proved about a **narrowing** integer cast's operand.
 ///
-/// Stamped by `axle_sema::hir_analyses::range` (a value premise) and by the
+/// Stamped by `axle_sema_passes::hir_analyses::range` (a value premise) and by the
 /// relational width stamp on `HirCastExpr::narrowing_fit`, and read by
 /// `axle_codegen`'s `expr::casts`, which turns the proven case into LLVM's
 /// `trunc nsw`. The value it unlocks is not in the cast itself but in the round

@@ -88,7 +88,7 @@ value from then on, so the block would only stay pinned for the task's life.
 A task outlives the statement that launched it, and may outlive the frame. An
 argument the frame releases at its scope exit would be released under the
 task, so every argument carries an `ArgHandover`, stamped on the `Spawn` node
-by the escape pass (`crates/2-sema/axle_sema/src/hir_passes/memory/escape/handover/fate.rs`) and read by two
+by the escape pass (`crates/2-sema/axle_sema_passes/src/hir_passes/memory/escape/handover/fate.rs`) and read by two
 consumers: `drop_insertion`, which withholds the frame's release of what the
 task takes (`moved_out`), and codegen (`concurrency/handover.rs`), which
 raises and releases. One stamp, so the frame and the worker cannot disagree
@@ -184,7 +184,7 @@ that function's values from inside this one.
 - The task door is handed the release beside the thunk:
   `HirSpawn::unclaimed_release`, the `AsyncDropKind::of_value` of the task's
   result type, stamped by
-  `crates/2-sema/axle_sema/src/hir_analyses/memory/thread_result_release.rs`.
+  `crates/2-sema/axle_sema_passes/src/hir_analyses/memory/thread_result_release.rs`.
 - It is kept only when the target is proven to hand its caller ownership of
   the value; a target returning a field of its argument leaves the value to
   its holder.
@@ -281,7 +281,7 @@ discarded-coroutine-result release reaches:
   than a per-site text.
 
 **Whether there is a release at all comes from sema**
-(`crates/2-sema/axle_sema/src/hir_analyses/memory/thread_result_release.rs`): the kind `AsyncDropKind::of_value`
+(`crates/2-sema/axle_sema_passes/src/hir_analyses/memory/thread_result_release.rs`): the kind `AsyncDropKind::of_value`
 reads off the entry's result type, kept only when the entry is proven to hand
 its caller ownership of that value. Stamped `None` instead:
 

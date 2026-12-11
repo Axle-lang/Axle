@@ -38,7 +38,7 @@ binary, linked with the four runtime staticlibs
 
 1. **`overview/philosophy.md`** — language philosophy (no-GC, no-borrow-checker, Kotlin-like readability)
 2. **`overview/pipeline.md`** — how AST → HIR → LLVM fits together
-3. **`overview/crate-layout.md`** — the 28 crates and the L0-L4 layering rules
+3. **`overview/crate-layout.md`** — the 31 crates and the L0-L4 layering rules
 4. **`overview/kernels.md`** — the two L0 kernels (pass scheduler, fixpoint / interval domain, guarded IR builder)
 5. **`overview/ports.md`** — how one module path gets a per-backend implementation with no `#[cfg]`
 6. **`north-star.md`** — the coherent target surface (trait / `=>` / bounds / `match type` / `@derive`) and what is shipped vs design-only
@@ -71,7 +71,7 @@ Files without a marker describe production code.
 
 ## Per-crate docs
 
-The workspace has 28 crates. Two more — `axle_fuzz` and
+The workspace has 31 crates. Two more — `axle_fuzz` and
 `axle_fuzz_kernel` — sit outside it (`exclude` in the root `Cargo.toml`)
 because they are nightly-only `cargo-fuzz` targets; `crates/7-dev/axle_fuzz/seed_corpus.sh`
 fills their corpus from `tests/samples/`, since coverage-guided fuzzing
@@ -89,6 +89,8 @@ Each crate carries its own README :
 | `axle_hir_facts` | `crates/2-sema/axle_hir_facts/README.md` |
 | `axle_sema_kernel` | `crates/2-sema/axle_sema_kernel/README.md` |
 | `axle_sema_base` | `crates/2-sema/axle_sema_base/README.md` |
+| `axle_sema_lowering` | `crates/2-sema/axle_sema_lowering/README.md` |
+| `axle_sema_passes` | `crates/2-sema/axle_sema_passes/README.md` |
 | `axle_sema` | `crates/2-sema/axle_sema/README.md` |
 | `axle_project` | `crates/6-tools/axle_project/README.md` |
 | `axle_fmt` | `crates/6-tools/axle_fmt/README.md` |
@@ -107,6 +109,7 @@ Each crate carries its own README :
 | `axle_doccheck` | `crates/7-dev/axle_doccheck/README.md` |
 | `axle_internal_lint` | `crates/7-dev/axle_internal_lint/README.md` |
 | `axle_mcp` | `crates/7-dev/axle_mcp/README.md` |
+| `axle_sema_testkit` | `crates/7-dev/axle_sema_testkit/README.md` |
 | `axle_fuzz` | `crates/7-dev/axle_fuzz/README.md` |
 | `axle_fuzz_kernel` | `crates/7-dev/axle_fuzz_kernel/README.md` |
 

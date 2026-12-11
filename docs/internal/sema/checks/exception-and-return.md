@@ -18,7 +18,7 @@ call site ──► callee's `!` set ──► covered by a catch frame?  ──
 
 ## `exception_check.rs` — E0005 / E0001
 
-The walk lives in `crates/2-sema/axle_sema/src/hir_checks/exceptions/exception_check.rs`.
+The walk lives in `crates/2-sema/axle_sema_passes/src/hir_checks/exceptions/exception_check.rs`.
 It is a `HirVisit` walk. For each call whose callee declares a thrown type `X`
 in its `HirFunction::throws` set (`HirCallTarget::Function`, `Method`, or
 `Constructor`), it verifies the call is either:
@@ -233,7 +233,7 @@ See
 
 ## `return_type.rs` — E0001 return compat
 
-The check is `crates/2-sema/axle_sema/src/hir_checks/types/return_type.rs`. It
+The check is `crates/2-sema/axle_sema_passes/src/hir_checks/types/return_type.rs`. It
 checks each `return expr` is compatible with the declared return type. The rules
 are [`../typing/assignability.md`](../typing/assignability.md)'s `Return`
 context: two integers of the same signedness, an integer into a float, and

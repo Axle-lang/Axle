@@ -7,7 +7,7 @@
 //! 1. **Allocate storage** (variant-specific) — `malloc`, entry-block `alloca`,
 //!    inlined arena bump, or `axle_shared_alloc`.
 //! 2. **Initialise storage** — `memset 0` unless sema's `ctor_inits_all` flag
-//!    (`axle_sema::hir_analyses::ctor_init`) proved every field is ctor-written.
+//!    (`axle_sema_passes::hir_analyses::ctor_init`) proved every field is ctor-written.
 //! 3. **Stamp the RTTI tag and invoke the user ctor** — write the most-derived
 //!    class's runtime tag at the `__type_id` slot (leading for a polymorphic
 //!    class, trailing for a throwable one, absent for a monomorphic one; see

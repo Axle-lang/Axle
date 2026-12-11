@@ -255,7 +255,7 @@ class HashMap<K, V> {
                     // one key per overwrite.
                     // The store is what makes the element reclaim fire, freeing
                     // the *displaced* key. Both are the container's own by
-                    // then: `hir_passes::string_acquire` copied the argument
+                    // then: the compiler copied the argument
                     // at the call site unless its source was already dying, so
                     // there is no caller still pointing at either.
                     self.keys[slot] = key;
@@ -504,7 +504,7 @@ class HashMap<K, V> {
         // than delegated, and the duplication is **required** rather than
         // tolerated. Handing `key` on to `self.__locate(key)` makes this a
         // body-to-body chain, and the owned-string retention analysis
-        // (`hir_analyses::ffi_string_ownership`) clears only a callee with no
+        // clears only a callee with no
         // body — clearing a chain needs a call-graph fixpoint it deliberately
         // does not attempt. So a delegating `getOrDefault` reads as retaining
         // its key, every caller drops the release it owes, and each one leaks a
@@ -558,7 +558,7 @@ class HashMap<K, V> {
      * One of three internal operations that let a caller **probe once** and
      * then read and write that slot directly. `getOrDefault` followed by
      * `put` on the same key hashes and probes twice, which on a counting
-     * workload is most of the cost; `hir_passes::upsert_idiom` recognises
+     * workload is most of the cost; the compiler recognises
      * that pair and rewrites it onto these three. Nothing else should call
      * them: a slot is only meaningful until the next insertion.
      *

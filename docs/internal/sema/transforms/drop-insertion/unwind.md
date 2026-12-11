@@ -121,4 +121,4 @@ This page carries no limits row of its own. The index's
 
 | Page says | Code does | Kind | Evidence |
 |---|---|---|---|
-| `stamp_throwing_calls` stamps each raising site, and the node carries its cleanups | The walk collects the stamps in a side map, and a separate pass copies them onto the raising nodes they were keyed by. The page does not name that pass | missing | `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/unwind/unwind_stamp.rs` (module doc) |
+| `stamp_throwing_calls` stamps each raising site, and the node carries its cleanups | The walk collects the stamps in a side map, and a separate pass copies them onto the raising nodes they were keyed by. The page does not name that pass | missing | `crates/2-sema/axle_sema_passes/src/hir_passes/memory/drop_insertion/unwind/unwind_stamp.rs` (module doc) |

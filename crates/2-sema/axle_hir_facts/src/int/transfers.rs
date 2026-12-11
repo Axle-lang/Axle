@@ -4,9 +4,9 @@
 //! # Why it is shared
 //!
 //! Three places in sema ask what range an integer expression has, and each used
-//! to answer with its own table: `axle_sema::hir_analyses::range::eval` (the
+//! to answer with its own table: `axle_sema_passes::hir_analyses::range::eval` (the
 //! stamping interpreter), `range::eval_pure` (loop bounds and guard
-//! right-hand sides), and `axle_sema::hir_builder::bounds::infer` (bounds-check
+//! right-hand sides), and `axle_sema_lowering::hir_builder::bounds::infer` (bounds-check
 //! elision at lowering time). Three tables for one question, and they did not
 //! agree: `Div` answered ⊤ in one and a bound in another, a variable `Mod`
 //! divisor bounded the remainder in one and not the next, and the lowering

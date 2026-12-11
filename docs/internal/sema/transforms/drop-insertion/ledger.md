@@ -662,7 +662,7 @@ refusal differently.
 
 ### The floor: every store onto an owning target has a verdict
 
-`crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/decision/store_sites.rs`
+`crates/2-sema/axle_sema_passes/src/hir_passes/memory/drop_insertion/decision/store_sites.rs`
 reads, before the walk rewrites the body, the assignments whose value type
 `ReclaimableTypes::admits`: an owned object, a dynamic array, a trait object, a struct
 with a teardown, an enum with an owning payload, a nullable of one. A scalar, a

@@ -122,4 +122,4 @@ or a free through the wrong primitive.
 
 | Page says | Code does | Kind | Evidence |
 |---|---|---|---|
-| A `Thread` entry returning a handle class has no stamped release and is left alone (body and Limits table); the release table has no handle row | A handle result is released by the worker through `HandedRelease::Handle`, a call to the class's native `__release` | wrong | `crates/2-sema/axle_sema/src/hir_passes/memory/escape/handover/fate.rs` (`thread_result_walk`) |
+| A `Thread` entry returning a handle class has no stamped release and is left alone (body and Limits table); the release table has no handle row | A handle result is released by the worker through `HandedRelease::Handle`, a call to the class's native `__release` | wrong | `crates/2-sema/axle_sema_passes/src/hir_passes/memory/escape/handover/fate.rs` (`thread_result_walk`) |

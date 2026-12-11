@@ -51,7 +51,7 @@ default runs** — what the conservative answer protects against and what it ope
 
 ## Tests and tools
 
-Per-analysis unit tests (hand-built HIR) **paired with** a front-end sample so agreement with your model of sema is not the only proof; the cross-pass invariants (`axle_sema/src/tests/invariants.rs`); `axle_why` for what a pass refused and `axle_matrix` with `without` at `stage=hir` to attribute an effect (`axle-guide-mcp`); `bench_ir_floor` for bounds traps and instruction counts; a test that fails when the unsound variant of a proof is written.
+Per-analysis unit tests (hand-built HIR) **paired with** a front-end sample so agreement with your model of sema is not the only proof; the cross-pass invariants (`axle_sema/tests/invariants.rs`); `axle_why` for what a pass refused and `axle_matrix` with `without` at `stage=hir` to attribute an effect (`axle-guide-mcp`); `bench_ir_floor` for bounds traps and instruction counts; a test that fails when the unsound variant of a proof is written.
 
 ## Reports
 

@@ -133,7 +133,7 @@ no entry binding, and the parameter stays a borrow whose unyielded payload leaks
 Guards: `tests/samples/compile_pass/memory/parameter_match_releases_the_unyielded_payload.axle`
 (run, and held to allocation balance), and the three functions of
 `test_drop_insertion_enum_parameter_handed_back_by_a_match_is_released_by_the_callee`
-and its twin in `crates/2-sema/axle_sema/src/tests/param_alias_release.rs`.
+and its twin in `crates/2-sema/axle_sema/tests/pipeline/param_alias_release.rs`.
 
 ## An `own` enum parameter
 

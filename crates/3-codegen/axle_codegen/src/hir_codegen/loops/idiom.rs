@@ -1,7 +1,7 @@
 //! Codegen for `HirStmtKind::ArrayFill` / `HirStmtKind::ArrayCopy` /
 //! `HirStmtKind::ArrayMove`.
 //!
-//! Sema's `axle_sema::hir_passes::array_idioms` synthesises these statements
+//! Sema's `axle_sema_passes::hir_passes::array_idioms` synthesises these statements
 //! when the body of a `for i of lo..hi` loop matches one of three shapes:
 //!
 //!   1. **Constant fill**: `arr[i] = byte_const`, lowered to

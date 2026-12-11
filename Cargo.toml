@@ -10,6 +10,8 @@ members = [
     "crates/2-sema/axle_sema_kernel",
     "crates/2-sema/axle_hir_facts",
     "crates/2-sema/axle_sema_base",
+    "crates/2-sema/axle_sema_lowering",
+    "crates/2-sema/axle_sema_passes",
     "crates/2-sema/axle_sema",
     "crates/6-tools/axle_project",
     "crates/6-tools/axle_fmt",
@@ -27,6 +29,7 @@ members = [
     "crates/7-dev/axle_doccheck",
     "crates/7-dev/axle_internal_lint",
     "crates/7-dev/axle_mcp",
+    "crates/7-dev/axle_sema_testkit",
     "crates/6-tools/axle_stdlib_drift",
     "crates/6-tools/axle_toolchain",
 ]
@@ -58,6 +61,8 @@ axle_hir_facts     = { path = "crates/2-sema/axle_hir_facts",     version = "0.2
 axle_lexer         = { path = "crates/1-frontend/axle_lexer",         version = "0.24.0" }
 axle_parser        = { path = "crates/1-frontend/axle_parser",        version = "0.24.0" }
 axle_sema_base     = { path = "crates/2-sema/axle_sema_base",     version = "0.24.0" }
+axle_sema_lowering = { path = "crates/2-sema/axle_sema_lowering", version = "0.24.0" }
+axle_sema_passes   = { path = "crates/2-sema/axle_sema_passes",   version = "0.24.0" }
 axle_sema          = { path = "crates/2-sema/axle_sema",          version = "0.24.0" }
 axle_project       = { path = "crates/6-tools/axle_project",       version = "0.24.0" }
 axle_fmt           = { path = "crates/6-tools/axle_fmt",           version = "0.24.0" }
@@ -71,6 +76,7 @@ axle_stdlib_macros = { path = "crates/5-stdlib/axle_stdlib_macros", version = "0
 axle_tls           = { path = "crates/5-stdlib/axle_tls",           version = "0.24.0" }
 axle_bench         = { path = "crates/6-tools/axle_bench",         version = "0.24.0" }
 axle_doc           = { path = "crates/7-dev/axle_doc",           version = "0.24.0" }
+axle_sema_testkit  = { path = "crates/7-dev/axle_sema_testkit",  version = "0.24.0" }
 axle_doccheck      = { path = "crates/7-dev/axle_doccheck",      version = "0.24.0" }
 
 # ── Core compiler dependencies ──────────────────────────────────────

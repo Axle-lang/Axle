@@ -104,7 +104,7 @@ five refusals:
 
 The kernel never panics on a malformed table. Axle's side turns the error into
 the internal diagnostic `SemanticError::pass_schedule_invalid` through
-`axle_sema::pass::report`.
+`axle_sema_passes::pass::report`.
 
 `check_order` walks the table once, in run order. A row's `requires` are checked
 against the labels already seen and their tiers, then its `forbids`, then its own

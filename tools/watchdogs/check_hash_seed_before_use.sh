@@ -40,7 +40,10 @@
 set -euo pipefail
 
 ROOT="${1:-$(pwd)}"
-SEMA="${ROOT}/crates/2-sema/axle_sema/src"
+# The analyses live in the passes crate; a stray writer could sit in any sema
+# crate, the lowering included, so the writer scan reads all of them.
+SEMA="${ROOT}/crates/2-sema/axle_sema_passes/src"
+SEMA_CRATES="${ROOT}/crates/2-sema"
 CODEGEN="${ROOT}/crates/3-codegen/axle_codegen/src"
 
 fail=0
@@ -58,7 +61,7 @@ if [[ ! -d "${SEMA}/hir_analyses" ]]; then
 else
     # rustfmt never breaks between an assignment's LHS and its `=`, so this
     # one-line pattern matches the formatted shape of every write.
-    writers=$(grep -rnE '(uses_hash_key[[:space:]]*=[^=]|\.set_uses_hash_key\()' "$SEMA" --include='*.rs' || true)
+    writers=$(grep -rnE '(uses_hash_key[[:space:]]*=[^=]|\.set_uses_hash_key\()' "$SEMA_CRATES" --include='*.rs' || true)
     if [[ -z "$writers" ]]; then
         echo "[FORBIDDEN — HirProgram::uses_hash_key has no writer in sema]"
         echo "  The flag keeps its unset default, so codegen never emits the seed"

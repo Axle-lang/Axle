@@ -45,13 +45,13 @@ Exceptions, strings, and generics are **not** separate phases — they are HIR v
 
 ## The layered workspace
 
-Twenty-eight crates are filed in five layers. A `[dependencies]` edge never reaches a **higher** layer than its own crate: L4 → L3 → L2 → L1 → L0, and a crate may also depend on a crate of its own layer (`axle_parser` on `axle_lexer`, `axle_fmt` on `axle_project`). Climbing is a CI failure (`tools/watchdogs/check_layers.sh`).
+Thirty-one crates are filed in five layers. A `[dependencies]` edge never reaches a **higher** layer than its own crate: L4 → L3 → L2 → L1 → L0, and a crate may also depend on a crate of its own layer (`axle_parser` on `axle_lexer`, `axle_fmt` on `axle_project`). Climbing is a CI failure (`tools/watchdogs/check_layers.sh`).
 
 Two edges climb by declaration: `axle_sema_kernel` and `axle_codegen_kernel` (L0) read the mechanism half of `axle_common` (L1). `axle_hir` (L1) depends on `axle_sema_kernel` (L0): that edge descends, though it reads as sideways in the directory tree because the kernel is filed under `crates/2-sema/`. `[dev-dependencies]` are outside the rule: a test edge is not a layering edge, so `axle_sema`'s tests may pull in `axle_stdlib` (L3). The rules and the exceptions are in [`crate-layout.md`](docs/internal/overview/crate-layout.md).
 
 ```
 L4  DRIVERS       axle_cli · axle_lsp · axle_bench · axle_stdlib_drift · axle_toolchain
-                  (dev only) axle_doc · axle_doccheck · axle_internal_lint · axle_mcp
+                  (dev only) axle_doc · axle_doccheck · axle_internal_lint · axle_mcp · axle_sema_testkit
      │            pipeline orchestration, the CLI, the language server, tooling
      ▼
 L3  BACK-END      axle_codegen · axle_runtime · axle_reactor · axle_stdlib
@@ -59,7 +59,7 @@ L3  BACK-END      axle_codegen · axle_runtime · axle_reactor · axle_stdlib
      │            HIR → LLVM IR → binary; the C-ABI runtime and the two archives
      │            it reaches by symbol; the stdlib; the formatter
      ▼
-L2  FRONT-END     axle_lexer · axle_parser · axle_hir_facts · axle_sema_base · axle_sema
+L2  FRONT-END     axle_lexer · axle_parser · axle_hir_facts · axle_sema_base · axle_sema_lowering · axle_sema_passes · axle_sema
      │            tokenize → AST → HIR + analysis walkers (side-effect free)
      ▼
 L1  DATA / CORE   axle_common · axle_diagnostics · axle_ast · axle_hir
@@ -82,7 +82,9 @@ L0  KERNEL        axle_sema_kernel · axle_codegen_kernel
 | | [`axle_parser`](crates/1-frontend/axle_parser/) | Tokens → AST |
 | | [`axle_hir_facts`](crates/2-sema/axle_hir_facts/) | The derivations several sema pass families read and none owns — call graph, HIR→CFG descent, place classifiers, ownership tables, integer transfers |
 | | [`axle_sema_base`](crates/2-sema/axle_sema_base/) | What the lowering and the passes over the HIR both read — the diagnostic type and its codes, assignability, the literal-integer evaluator |
-| | [`axle_sema`](crates/2-sema/axle_sema/) | AST → HIR + ownership / exception / type / escape analysis |
+| | [`axle_sema_lowering`](crates/2-sema/axle_sema_lowering/) | AST → typed, resolved HIR — names, types, overloads, generics, coercions. The only sema crate that reads the AST; no edge to the passes |
+| | [`axle_sema_passes`](crates/2-sema/axle_sema_passes/) | Everything done to a program once it is HIR — the checks, the rewriting passes, the analyses that stamp what codegen reads, and the tables that order them. No edge to the AST |
+| | [`axle_sema`](crates/2-sema/axle_sema/) | The public API of semantic analysis and its driver: lower, then run the passes |
 | **L3** back-end | [`axle_project`](crates/6-tools/axle_project/) | `axle.toml` + import-graph resolution, shared by CLI & LSP |
 | | [`axle_fmt`](crates/6-tools/axle_fmt/) | Source formatter (tokenize + parse → Doc → text) |
 | | [`axle_codegen`](crates/3-codegen/axle_codegen/) | HIR → LLVM IR (through `axle_codegen_kernel`) → object → binary (`lld`) |
@@ -99,6 +101,7 @@ L0  KERNEL        axle_sema_kernel · axle_codegen_kernel
 | | [`axle_doccheck`](crates/7-dev/axle_doccheck/) | *(dev)* Reference watchdog — every citation in `docs/internal/`, `docs/public/` **and every Rust comment** resolves, plus the mesh and coverage readings |
 | | [`axle_internal_lint`](crates/7-dev/axle_internal_lint/) | *(dev)* The `CONVENTIONS.md` invariants, asked of the syntax tree |
 | | [`axle_mcp`](crates/7-dev/axle_mcp/) | *(dev)* MCP server exposing tooling endpoints |
+| | [`axle_sema_testkit`](crates/7-dev/axle_sema_testkit/) | *(dev)* The source-to-HIR test harness the sema crates share, a dev-dependency only |
 | | [`axle_stdlib_drift`](crates/6-tools/axle_stdlib_drift/) | Are the stdlib artefacts a driver embeds still the sources on disk? Its own crate because the tree walk names `std::fs`, which cannot live in the archive every compiled program links |
 | _(dev, outside the workspace)_ | [`axle_fuzz`](crates/7-dev/axle_fuzz/) | Nightly-only `cargo-fuzz` harnesses for the front-end + runtime |
 | | [`axle_fuzz_kernel`](crates/7-dev/axle_fuzz_kernel/) | Nightly-only harnesses for the two L0 kernels; depends on `axle_common` and the kernels alone, so a kernel that stops being self-contained fails to build there |

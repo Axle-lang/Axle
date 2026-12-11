@@ -33,7 +33,7 @@ transcribes.** Every other rule follows from it or protects it.
 The pipeline is HIR-first: `AST → HIR (axle_sema) → LLVM IR
 (axle_codegen) → binary`. A **shape decision** (does this need a memset? is this
 loop unrollable? is this local non-negative?) materialises as a **field stamped
-on the HIR** by an `axle_sema::hir_analyses::*` pass. Codegen only **reads** it.
+on the HIR** by an `axle_sema_passes::hir_analyses::*` pass. Codegen only **reads** it.
 
 ### CONV-001 — Codegen derives no fact from HIR shape
 
@@ -892,7 +892,7 @@ mostly correct code.
 **Why**: a test that covers only success lets diagnostic regressions through; in
 a test a panic IS the assertion.
 
-**✅**: `crates/2-sema/axle_sema/src/tests/error_cases.rs` covers the E0xxx.
+**✅**: `crates/2-sema/axle_sema/tests/pipeline/error_cases.rs` covers the E0xxx.
 
 **❌**: a test module with no `is_err()` case.
 

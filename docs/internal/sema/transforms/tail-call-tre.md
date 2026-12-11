@@ -5,7 +5,7 @@ into a loop. A call is in tail position when its result is returned unchanged,
 so nothing remains to do in the caller once it returns. The recursion then needs
 one stack frame per call, and the loop needs one frame in total.
 
-Module: `crates/2-sema/axle_sema/src/hir_passes/loops/self_tail_call/` (`mod.rs`
+Module: `crates/2-sema/axle_sema_passes/src/hir_passes/loops/self_tail_call/` (`mod.rs`
 driver, `transform.rs` per-function decision, `eligibility.rs` gates,
 `rewrite.rs` body rewriter, `journal.rs` refusal records). The row runs in the
 post-check schedule and is `PassTier::Lower`: the program would exhaust the stack

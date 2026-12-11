@@ -1,5 +1,5 @@
 //! IR-text guard for dominance + affine-coverage bounds-check elision
-//! (`axle_sema::hir_analyses::bounds_redundancy`).
+//! (`axle_sema_passes::hir_analyses::bounds_redundancy`).
 //!
 //! The pass stamps `BoundsCheckPolicy::Elided` on an `arr[v + kA]` guard that
 //! an earlier, dominating `arr[v + kD]` guard (`kD >= kA`) on the same

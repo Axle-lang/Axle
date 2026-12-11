@@ -116,7 +116,7 @@ pub struct VectorShape {
 ## Parser rule
 
 ```rust
-// crates/2-sema/axle_sema/src/hir_builder/types/names.rs
+// crates/2-sema/axle_sema_lowering/src/hir_builder/types/names.rs
 pub(crate) fn parse_simd_vec_name(name: &str) -> Option<HirType>
 ```
 
@@ -157,7 +157,7 @@ A second recogniser sees the same spelling first. The parser's `parse_simd_sugar
 (`crates/1-frontend/axle_parser/src/types.rs`) turns the name into `AxleType::Simd`
 and accepts only the lane counts 2, 4, 8, 16, 32 and 64; a name it does not take falls
 through to ordinary name resolution. Sema resolves `AxleType::Simd` in
-`crates/2-sema/axle_sema/src/hir_builder/types/resolve_ctx.rs` through the same
+`crates/2-sema/axle_sema_lowering/src/hir_builder/types/resolve_ctx.rs` through the same
 `VectorElem` / `VectorShape` pair, so `u8x16` reaches one `HirType::Vec` by either road.
 `test_parse_simd_vec_name_agrees_with_the_shape_constructor` in `names.rs` holds that
 agreement. The 64 / 128 / 256 / 512-bit gate is the one in `parse_simd_vec_name`.

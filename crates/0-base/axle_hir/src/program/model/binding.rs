@@ -259,7 +259,7 @@ pub struct HirLocal {
     pub frame_reclaims_owned_graph: bool,
     /// `Some(N)` when the local was **declared** by a `T[N]` /
     /// `T[N](v)` / `new T[N]` expression with a constant `N`.
-    /// Populated by `axle_sema::hir_builder::stmt::var_decl` at
+    /// Populated by `axle_sema_lowering::hir_builder::stmt::var_decl` at
     /// lowering time and never rewritten. `None` for dynamic / non-array
     /// initialisers.
     ///

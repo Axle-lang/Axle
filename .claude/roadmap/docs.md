@@ -30,7 +30,7 @@ gate: nothing verifies the citations of this ledger.
 - **`p[i]` through a `ptr<T>`** has its own lowering, guarded `unsafe` by E0707,
   and appears in the CHANGELOG. The FFI page only teaches the form `index × sizeof(T)`
   bytes (`docs/public/interop/ffi.md:436`).
-  - **Where** `crates/2-sema/axle_sema/src/hir_builder/expr/mem/array_repeat.rs`
+  - **Where** `crates/2-sema/axle_sema_lowering/src/hir_builder/expr/mem/array_repeat.rs`
     (`index_access`, read); the write is given to `access_grp/lvalue.rs`,
     **a path absent from the tree** (`> **To reconfirm:** ` its new location).
   - **What blocks**: a page section on the `p[i]` sugar at `ptr<T>`.

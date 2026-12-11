@@ -59,22 +59,32 @@ impl Fixture {
         write(
             root,
             "crates/2-sema/axle_sema/src/lib.rs",
-            "pub mod hir_builder;\n#[path = \"elsewhere/moved.rs\"]\npub mod moved;\n",
+            "#[path = \"elsewhere/moved.rs\"]\npub mod moved;\n",
         );
         write(
             root,
-            "crates/2-sema/axle_sema/src/hir_builder/mod.rs",
+            "crates/2-sema/axle_sema_lowering/Cargo.toml",
+            "[package]\nname = \"axle_sema_lowering\"\n",
+        );
+        write(
+            root,
+            "crates/2-sema/axle_sema_lowering/src/lib.rs",
+            "pub mod hir_builder;\n",
+        );
+        write(
+            root,
+            "crates/2-sema/axle_sema_lowering/src/hir_builder/mod.rs",
             "pub mod annotation;\npub mod generated;\npub fn lower() {}\n",
         );
         write(
             root,
-            "crates/2-sema/axle_sema/src/hir_builder/annotation.rs",
+            "crates/2-sema/axle_sema_lowering/src/hir_builder/annotation.rs",
             "pub fn read() {}\npub const LL_VEC_LOAD: u32 = 0;\npub struct Resolved;\n\
              impl Resolved { pub fn word(&self) {} }\n",
         );
         write(
             root,
-            "crates/2-sema/axle_sema/src/hir_builder/generated.rs",
+            "crates/2-sema/axle_sema_lowering/src/hir_builder/generated.rs",
             "include!(concat!(env!(\"OUT_DIR\"), \"/table.rs\"));\n",
         );
         write(
@@ -951,7 +961,7 @@ fn test_unknown_module_path_rejects_an_item_the_module_does_not_define() {
 
 #[test]
 fn test_unknown_module_path_rejects_a_module_missing_from_a_crate_path() {
-    let f = Fixture::with_page("See `axle_sema::hir_builder::nope::lower`.\n");
+    let f = Fixture::with_page("See `axle_sema_lowering::hir_builder::nope::lower`.\n");
     assert!(
         f.rejects(Rule::UnknownModulePath),
         "a module the crate does not hold must be reported"
@@ -973,7 +983,7 @@ fn test_unknown_module_path_rejects_a_name_a_build_script_module_lacks() {
 fn test_unknown_module_path_accepts_items_methods_and_crate_paths() {
     let f = Fixture::with_page(
         "`hir_builder::annotation::read`, `annotation::word`, `annotation::Resolved`, \
-         `axle_sema::hir_builder::lower`, `axle_sema::moved::relocated`, \
+         `axle_sema_lowering::hir_builder::lower`, `axle_sema::moved::relocated`, \
          `axle_sema::build_modules::metadata::carry`.\n",
     );
     assert!(

@@ -97,7 +97,7 @@ it is shown.
 
 A compilation picks its vocabulary in one place, `LoweringOptions::annotations`,
 derived from `is_stdlib_module` rather than stored beside it. Everything reads
-it there: the check (`hir_builder::api::vet_and_select`), every lowering, the
+it there: the check (`LoweringOptions::vet_and_select`), every lowering, the
 stdlib prediscovery and the editor's completion
 (`AnalyzeOptions::declaration_annotations`).
 

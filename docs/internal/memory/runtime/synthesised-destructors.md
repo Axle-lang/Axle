@@ -55,7 +55,7 @@ in.
 `TeardownSet::nearest_base_with_destructor` is the chain target: the closest
 ancestor in the set.
 
-Guard: `crates/2-sema/axle_sema/src/hir_passes/memory/synth_destructors/teardown_set_tests.rs`.
+Guard: `crates/2-sema/axle_sema_passes/src/hir_passes/memory/synth_destructors/teardown_set_tests.rs`.
 
 ## The explicit `drop()` body
 
@@ -272,7 +272,7 @@ names no field and is not seen.
 
 **One decision for the destructor and the reclaim.** The shared-slot list and
 the owned-`string` fields are decided once, by
-`crates/2-sema/axle_sema/src/hir_passes/memory/synth_destructors/field_payloads.rs`,
+`crates/2-sema/axle_sema_passes/src/hir_passes/memory/synth_destructors/field_payloads.rs`,
 and stamped on `HirProgram::ownership_proofs` (`set_field_payloads`).
 
 The overwrite reclaim (`drop_insertion`'s `FieldPlan::build`) reads that stamp

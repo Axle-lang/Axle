@@ -40,7 +40,7 @@ Sema enforces that the operand has one: `synchronized` takes a reference —
 
 That predicate answers the parameter-ABI question and is not on its own the
 question here, so two further shapes are refused beside it, under the same
-diagnostic (`crates/2-sema/axle_sema/src/hir_builder/stmt/synchronized.rs`):
+diagnostic (`crates/2-sema/axle_sema_lowering/src/hir_builder/stmt/synchronized.rs`):
 
 * **a value type** — a `struct` or an `enum`. `is_escapable_ref` answers `true`
   for every `User(_)`, but a value type's value *is* the aggregate, not an

@@ -11,7 +11,7 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
-use axle_ast::Span;
+use axle_diagnostics::Span;
 
 use super::code::ErrorCode;
 
@@ -144,7 +144,7 @@ impl std::error::Error for SemanticError {}
 /// is appended automatically as the trailing positional parameter.
 macro_rules! def_error {
     ($name:ident($($arg:ident : $ty:ty),* $(,)?) = $code:ident, $fmt:literal $(,)?) => {
-        pub fn $name($($arg: $ty,)* span: ::axle_ast::Span) -> Self {
+        pub fn $name($($arg: $ty,)* span: ::axle_diagnostics::Span) -> Self {
             Self::new($crate::error::ErrorCode::$code, format!($fmt), span)
         }
     };
@@ -153,7 +153,7 @@ macro_rules! def_error {
         $fmt:literal,
         hint = $hint:literal $(,)?
     ) => {
-        pub fn $name($($arg: $ty,)* span: ::axle_ast::Span) -> Self {
+        pub fn $name($($arg: $ty,)* span: ::axle_diagnostics::Span) -> Self {
             Self::with_hint(
                 $crate::error::ErrorCode::$code,
                 format!($fmt),
@@ -168,7 +168,7 @@ pub(crate) use def_error;
 
 #[cfg(test)]
 mod tests {
-    use axle_ast::Span;
+    use axle_diagnostics::Span;
 
     use super::*;
 

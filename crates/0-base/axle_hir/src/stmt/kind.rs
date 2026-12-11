@@ -126,7 +126,7 @@ pub enum HirStmtKind {
     /// FFI [`crate::ids::FunctionId`] — *not* its `close`, which releases the
     /// resource and which the `Closeable` contract lets a program call twice —
     /// resolved once by
-    /// `axle_sema::hir_passes::drop_insertion` off
+    /// `axle_sema_passes::hir_passes::drop_insertion` off
     /// [`crate::HirProgram::stdlib_handle_teardowns`] and copied here so
     /// codegen needs no second lookup. Codegen lowers it to a single
     /// `__release(handle)` call: the throwing FFI's exception slot and its

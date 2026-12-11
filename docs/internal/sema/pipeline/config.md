@@ -15,7 +15,7 @@ presets that build them.
                                                                     ConstOnly lets
 ```
 
-`PipelineConfig` is `pub(crate)` — the **internal** wiring between
+`PipelineConfig` is `pub` in `axle_sema_passes::pipeline`, with `pub(crate)` fields and presets: the **internal** wiring between
 `analyze_with_opts` and the transforms pipeline. `TransformsToggle` is `pub`,
 but every door on it is `pub(crate)`: its presets, its raw setters and
 `try_disable`, which refuses a mandatory transform. Callers shape the
@@ -23,8 +23,8 @@ pipeline through
 [`AnalyzeOptions`](../README.md), not by constructing a `PipelineConfig`
 directly. The editor preset has a named constructor —
 `AnalyzeOptions::for_lsp(meta)` — which sets `TrivialInlining::Disabled`
-(and `EntryPoint::Optional`); the orchestrator reads that signal through
-`LoweringOptions::emits_code()` (which is `trivial_inlining.is_enabled()`) and
+(and `EntryPoint::Optional`); the request reads that signal through
+`RunRequest::emits_code()` (which is `trivial_inlining.is_enabled()`) and
 selects `PipelineConfig::for_lsp()` (see below). The CLI path uses
 `AnalyzeOptions::for_user()` / `with_stdlib(meta)`, leaving
 `TrivialInlining::Enabled` → `PipelineConfig::full()`, or `PipelineConfig::floor()` when the level
@@ -38,7 +38,7 @@ in the `hir_passes/transforms_schedule/` tables —
 disabled passes.
 
 ```rust
-// crates/2-sema/axle_sema/src/hir_passes/config.rs
+// crates/2-sema/axle_sema_passes/src/hir_passes/config.rs
 #[derive(Debug, Clone, Default)]
 pub struct TransformsToggle {
     // Phase A — scalar simplifications
@@ -104,7 +104,7 @@ one `bool` per shipped pass (one per `Transform::ALL` entry).
 
 A new transform lights up along a six-step chain, every link of it a
 compile error until it is written: the `bool` here; the variant in
-`hir_passes/transform.rs`; its `Transform::ALL` entry; its `tier()` arm
+`axle_sema_base/src/transform.rs`; its `Transform::ALL` entry; its `tier()` arm
 (the verdict that decides whether the floor may drop it); its `slot()`
 arm in `hir_passes/config.rs` (the one place the typed vocabulary meets
 the field table, so `enable` / `disable` cannot disagree about which field
@@ -119,21 +119,21 @@ are both built by one `selecting()` over `Transform::ALL`, so neither lists a fi
 ## `PipelineConfig` presets
 
 ```rust
-pub(crate) struct PipelineConfig {
-    pub transforms:  TransformsToggle,
+pub struct PipelineConfig {
+    pub(crate) transforms:  TransformsToggle,
     // The compiling machine's CPU facts, threaded to `auto_vectorize`.
     // `None` on the paths that never asked (tests, LSP) → falls back to the
     // SIMD baseline.
-    pub simd_capabilities: Option<axle_common::SimdCapabilities>,
+    pub(crate) simd_capabilities: Option<axle_common::SimdCapabilities>,
     // How far `const_fold`'s local substitution reaches: `Substitute` folds a
     // provably-unwritten `let` the way it folds a declared `const` — the two
     // spellings mean the same thing and should compile to the same facts —
     // while `ConstOnly` is the editor's, where an identifier replaced by its
     // literal is one hover cannot resolve.
-    pub lets: LetPropagation,
+    pub(crate) lets: LetPropagation,
     // The crates of a workspace build, for the `crate_symbols` row. `None`
     // when one crate is compiled alone.
-    pub crate_symbols: Option<Rc<CrateSymbols>>,
+    pub(crate) crate_symbols: Option<Rc<CrateSymbols>>,
 }
 ```
 

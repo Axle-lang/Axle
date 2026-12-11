@@ -36,8 +36,8 @@ scheduler and `axle-docs-memory` for what a suspension keeps alive.
 |---|---|
 | `docs/internal/concurrency/` | the model: spawn, await, join, the state machine |
 | `docs/internal/language/concurrency-and-closures.md` | the surface as a user writes it |
-| `crates/2-sema/axle_sema/src/hir_passes/concurrency/async_lowering/` | the pass that turns an async body into a state machine |
-| `crates/2-sema/axle_sema/src/hir_checks/concurrency/{async_check,double_await}.rs` | the E0xxx a bad await earns, and E0767 for a call that parks the machine's task |
+| `crates/2-sema/axle_sema_passes/src/hir_passes/concurrency/async_lowering/` | the pass that turns an async body into a state machine |
+| `crates/2-sema/axle_sema_passes/src/hir_checks/concurrency/{async_check,double_await}.rs` | the E0xxx a bad await earns, and E0767 for a call that parks the machine's task |
 | `crates/2-sema/axle_hir_facts/src/call/suspending/` | which function frames suspend or park — the fact E0767 reads |
 | `crates/0-base/axle_hir/src/program/model/async_drop.rs` | how a coroutine's owned payloads are released — frame fields, a discarded result, a join's elements |
 | `crates/3-codegen/axle_codegen/src/hir_codegen/concurrency/` | the emitters: thunks, spawn, the resume path |
