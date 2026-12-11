@@ -10,7 +10,7 @@
 //!   give us; until Pass 6 runs, every pointer is treated as owning.
 //! - `AxleType::Named { name, .. }` looks up the name in
 //!   `ctx.naming.ids.types_by_name` (populated by `build_hir`'s pre-pass).
-//!   A miss emits `E0014` (undefined type) and returns `HirType::Unit`
+//!   A miss emits `E0014` (undefined type) and returns `HirType::Error`
 //!   so the tree stays walkable without a silent sentinel.
 //! - `AxleType::Inferred` is a hard error — it must not reach HIR
 //!   construction.

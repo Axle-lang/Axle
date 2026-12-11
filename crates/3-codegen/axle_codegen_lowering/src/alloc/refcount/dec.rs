@@ -266,10 +266,8 @@ pub(crate) fn emit_refcount_dec_with_drop<'ctx, 'hir>(
     // so without this an owning element's RAII resources leak on the last
     // drop.
     //
-    // No exception poll follows: a `drop()` that throws leaves the raise pending
-    // and the caller's next poll reports it from an unrelated site. Making it
-    // observable needs the unwind edge's owned-local cleanups — a per-site sema
-    // stamp — and the prior question is whether a throwing `drop()` is legal.
+    // No exception poll follows: a `drop()` that throws leaves the raise
+    // pending for the caller's next poll.
     if let Some(class_id) = class_id {
         dtor::emit_if_any(cg, class_id, ptr)?;
     }

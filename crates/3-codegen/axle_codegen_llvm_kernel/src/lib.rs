@@ -27,8 +27,8 @@
 //! The tree follows the surface. [`ir`], [`regions`], [`heap`], [`annotate`],
 //! [`module`] and [`machine`] are folders whose `mod.rs` is the namespace. The
 //! builder's files stay under `builder/`, because they reach the private state
-//! of the carrier, and the namespaces they feed are published below. The surface and the reasoning behind it are in the kernel
-//! overview page.
+//! of the carrier, and the namespaces they feed are published below. The surface and
+//! the reasoning behind it are in `docs/internal/overview/kernels.md`.
 
 mod builder;
 

@@ -14,7 +14,7 @@
 //! rewritten into a coroutine, and [`reach`] the bodies the program's entry
 //! cannot reach, dropped before the passes that walk the whole program.
 //!
-//! Every module is re-exported below, so its path through the phase is
+//! Every module a folder holds is re-exported below, so its path through the phase is
 //! unchanged: `hir_passes::dce` reaches `redundancy/dce.rs` wherever the folder
 //! has put it.
 

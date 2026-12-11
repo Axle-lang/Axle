@@ -587,7 +587,7 @@ mod tests {
     }
 
     #[test]
-    fn test_no_flag_build_resolves_to_the_baseline_sema_defaults_to() {
+    fn test_no_flag_build_resolves_to_the_baseline_simd_capabilities() {
         assert_eq!(
             PipelineOptions::default().simd_capabilities(),
             SimdCapabilities::baseline(),

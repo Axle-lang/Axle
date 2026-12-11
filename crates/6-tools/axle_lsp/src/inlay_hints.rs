@@ -160,6 +160,8 @@ impl<'a> HirVisit for Collector<'a> {
                 // callee, surfaced as `: T` hints on the source head.
                 HirExprKind::FnValue(fid) => self.collect_hoisted_lambda_hints(e.span, *fid),
                 HirExprKind::Closure(c) => self.collect_hoisted_lambda_hints(e.span, c.fid),
+                // No other kind carries a hint of its own; its children are
+                // reached by the walk below.
                 _ => {}
             }
         }

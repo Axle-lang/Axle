@@ -1,4 +1,4 @@
-//! Layer: L4 — driver-side incremental-build groundwork.
+//! Layer: L4 — the driver-side whole-artefact build cache.
 //!
 //! A coarse, content-addressed build cache that lets `axle build
 //! --incremental` skip codegen + link when *nothing that determines the

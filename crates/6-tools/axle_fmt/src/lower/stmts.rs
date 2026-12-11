@@ -28,11 +28,8 @@ pub fn lower_stmt(cx: &mut LowerCtx, stmt: &Statement) -> Doc {
             // statement position — the parser refuses a `;` after it, so
             // appending one hands back a source that does not parse. Every
             // other expression statement takes it.
-            //
-            // Both match forms, because the property is the trailing brace and
-            // not the keyword: `match type T { … }` is its own variant, and a
-            // guard naming only `Match` let it through to the `else` and wrote
-            // `};` into the stdlib's own containers.
+            // Both match forms: the property is the trailing brace, and
+            // `match type T { … }` is its own variant.
             if matches!(
                 e.kind,
                 ExpressionKind::Match { .. } | ExpressionKind::MatchType { .. }

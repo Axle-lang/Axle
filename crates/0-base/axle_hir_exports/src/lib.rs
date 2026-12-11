@@ -5,9 +5,10 @@
 //! payload of `stdlib_meta.bin`, and of the runtime's preloaded modules.
 //!
 //! Produced by the library's build pipeline and embedded verbatim in `axle.exe`
-//! via `include_bytes!`. Sema reads it once at process start (through a
-//! `OnceLock`) to populate the prelude and expose the library's symbols to user
-//! code without ever re-parsing an `.axle` file.
+//! via `include_bytes!`. Each driver decodes it once per process (through a
+//! `OnceLock`) and hands sema the decoded value, which populates the prelude
+//! and exposes the library's symbols to user code without re-parsing an
+//! `.axle` file.
 //!
 //! Design rules:
 //!
