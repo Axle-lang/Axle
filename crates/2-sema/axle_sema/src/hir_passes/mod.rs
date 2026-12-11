@@ -42,12 +42,13 @@ pub(crate) use loops::for_of_range_end;
 pub use loops::{auto_vectorize, gather_prefetch, licm, monotonic_break, self_tail_call};
 pub use redundancy::{cse, dce};
 
-pub(crate) use memory::object_sharing;
 pub(crate) use memory::param_rc_convention;
 pub(crate) use memory::payload_binder_move;
 pub(crate) use memory::rebound_shared_params;
 pub(crate) use memory::result_alias;
 pub(crate) use memory::retention;
+pub(crate) use memory::string_array_release;
+pub(crate) use memory::synth_destructors;
 pub use memory::{
     drop_insertion, escape, materialize_temps, own_arg_temps, ptr_offset, refcount_balance,
     slot_class, string_acquire, unzeroed_alloc,

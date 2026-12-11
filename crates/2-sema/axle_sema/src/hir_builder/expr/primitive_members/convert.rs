@@ -24,7 +24,6 @@ use super::{cast_node, hir_type_of};
 use crate::error::SemanticError;
 use crate::hir_builder::bounds::infer::infer_range;
 use crate::hir_builder::ctx::LowerCtx;
-use crate::hir_builder::expr::coerce;
 use crate::hir_builder::expr::coerce::window_store;
 use crate::hir_builder::expr::convert_expression;
 use crate::hir_builder::expr::dispatch::calls::intrinsics::checked_narrow::checked_narrowing;
@@ -242,7 +241,7 @@ fn proven_cast(
 /// implicit conversion would have built, the cast kind coming from the one
 /// classifier `as` reads.
 fn widen(ctx: &mut LowerCtx, source: HirExpr, target: HirType, span: Span) -> HirExpr {
-    match coerce::classify_cast(&source.ty, &target) {
+    match CastKind::between(&source.ty, &target) {
         Some(kind) => plain(ctx, source, target, kind, span),
         None => {
             let (from_p, to_p) = ctx.pretty_pair(&source.ty, &target);

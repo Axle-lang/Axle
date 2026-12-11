@@ -58,6 +58,10 @@ use crate::hir_passes::LocalMinter;
 use recognise::Upsert;
 use roles::UpsertOps;
 
+/// The pass's name in the pre-check table and in the decision journal: its
+/// verdicts and the driver's effect row are filed under one label.
+pub(crate) const PASS_NAME: &str = "upsert_idiom";
+
 /// Fuse every recognised lookup-then-update pair, in every function body.
 pub(crate) fn run(program: &mut HirProgram) {
     // No method declared a role, so nothing can be resolved and the proof has

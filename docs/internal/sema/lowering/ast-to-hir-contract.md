@@ -189,7 +189,7 @@ tables. The Limits table at the end lists what is not yet cabled.
     narrower side of the very mismatch being closed.
 
     The *argument* boundaries settle the width in the HIR instead, by stamping
-    an explicit `wrap_implicit_widening` cast on the operand: `calls::args::signature`
+    an explicit `HirExpr::widen_into` cast on the operand: `calls::args::signature`
     for a call argument, `calls::path::enum_ctor` for an enum variant's payload. Every
     slot an operand can flow into belongs to one family or the other, and the
     enum payload is the case that shows why the enumeration has to be complete

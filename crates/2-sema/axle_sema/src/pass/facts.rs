@@ -145,8 +145,8 @@ mod tests {
     ///
     /// `array_idioms` running after `drop_insertion`: the plan is drawn, the
     /// allocation shape is then rewritten, and the emitted `free` aims at a frame
-    /// address. What makes that expensive is that nothing says so — one sample in
-    /// nine hundred and fifty dies, and the report is an exit code.
+    /// address. What makes that expensive is that nothing says so: a rare program
+    /// dies, and the report is an exit code.
     ///
     /// Here the sequence is played on the bits alone, which is the whole claim:
     /// a producer publishes, a later rewrite that declares the fact clears it,

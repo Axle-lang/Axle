@@ -220,8 +220,8 @@ element-teardown gaps:
   rehash moves, exactly like the store-inc gate.
 - **Owned `string` elements** — `owned_string_array_fields` records each
   instance field whose template type is `TypeParam(i)[]` instantiated at
-  `string` into `HirProgram::owned_string_array_fields`; `synth_dtor` reads it
-  (`synth_dtor/mod.rs`) and gives the field the per-slot string free
+  `string` into `HirProgram::owned_string_array_fields`; `synth_destructors` reads it
+  (`synth_destructors/mod.rs`) and gives the field the per-slot string free
   (`ArrayElementCleanup::FreeString`), so the synthesised destructor frees
   each live `string` slot.
 
@@ -233,7 +233,7 @@ on the order of the declarations: an element still a reservation at the
 instantiation is recorded (`GenericsCtx::awaited_elements`) and judged by
 `bounds::settle_awaited_elements` once `lower_bodies` has lowered the crate's
 declarations. The reason is **not** the
-teardown: `synth_dtor` skips a generic *template* and synthesises a destructor
+teardown: `synth_destructors` skips a generic *template* and synthesises a destructor
 per instance from the concrete fields, and `owned_field_cleanup` hands
 `classify` `objects: SlotOwnership::Owned` unconditionally for a `T[]` field —
 so an instance whose element is `Shared<U>` already emits a per-slot walk, which
@@ -282,4 +282,4 @@ per-element cleanup of a *stdlib collection* remains open.
 | Item | State | Where it would plug in |
 |---|---|---|
 | By-value owned class element of a stdlib collection (`ArrayList<Point>` with a destructor) | refused with **E0604** by `bounds::owned_element_in_carried_collection` | the owned-collections design: a collection-level `drop()` walking `len` slots, plus sole-ownership on `get` / `clear` |
-| Per-element teardown beyond `string` and `Shared<U>` | not in the tree | the same owned-collections design; `synth_dtor` already classifies the `T[]` field per instance |
+| Per-element teardown beyond `string` and `Shared<U>` | not in the tree | the same owned-collections design; `synth_destructors` already classifies the `T[]` field per instance |

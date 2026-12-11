@@ -1,0 +1,161 @@
+//! The cast node an accepted implicit conversion becomes.
+//!
+//! Assignability says a value may enter a slot of another type; these methods
+//! write the conversion down as a `Cast` node, so codegen converts where the
+//! HIR says and needs no width backstop at any boundary. Every boundary that
+//! accepts a conversion — an argument, a slot, a `return`, the arms of a join —
+//! builds the node here, so two of them cannot materialise one pair two ways.
+//!
+//! Entry: a value assignability already accepted for `target`. Exit: the value
+//! in place, wrapped when its type differs from the target, under a fresh id.
+
+use std::mem;
+
+use crate::ops::CastKind;
+use crate::ty::HirType;
+use crate::{HirCastExpr, HirExpr, HirExprKind, NodeIdAllocator, ScalarSignedness};
+
+impl HirExpr {
+    /// Wrap a numeric value in the cast that converts it to the numeric
+    /// `target`. A no-op for matching types and for a non-numeric pair, which
+    /// is either irrelevant here (a pointer, a class) or already refused.
+    ///
+    /// The kind is [`CastKind::between`]'s, the answer the explicit `as` site
+    /// reads too.
+    pub fn widen_into(&mut self, ids: &mut NodeIdAllocator, target: &HirType) {
+        if self.ty == *target || !(self.ty.is_numeric() && target.is_numeric()) {
+            return;
+        }
+        let Some(kind) = CastKind::between(&self.ty, target) else {
+            return;
+        };
+        self.wrap_in_cast(ids, target, kind);
+    }
+
+    /// Wrap a value entering a `T | null` in a [`CastKind::NullableWrap`]. A
+    /// no-op when `target` is not nullable or the value already carries it.
+    ///
+    /// The inner expression keeps its own type, so a literal still lowers at
+    /// its natural width and codegen materialises the nullable representation.
+    /// Assignability confirmed the payload matches the inner type exactly, so
+    /// the wrap never hides a width mismatch.
+    pub fn lift_into_nullable(&mut self, ids: &mut NodeIdAllocator, target: &HirType) {
+        if !matches!(target, HirType::Nullable(_)) || self.ty == *target {
+            return;
+        }
+        self.wrap_in_cast(ids, target, CastKind::NullableWrap);
+    }
+
+    /// Replace `self` with a `kind` cast to `target` over the former `self`.
+    ///
+    /// The operand keeps its id and becomes the cast's child, so the cast takes
+    /// a fresh one: two live nodes sharing an identity would serve each other's
+    /// facts to every id-keyed table.
+    fn wrap_in_cast(&mut self, ids: &mut NodeIdAllocator, target: &HirType, kind: CastKind) {
+        let placeholder = HirExpr::error(self.id, self.span, self.ty.clone());
+        let inner = mem::replace(self, placeholder);
+        *self = HirExpr {
+            id: ids.fresh(),
+            span: inner.span,
+            ty: target.clone(),
+            kind: HirExprKind::Cast(HirCastExpr {
+                signedness: ScalarSignedness::default(),
+                expr: Box::new(inner),
+                to: target.clone(),
+                kind,
+                narrowing_fit: Default::default(),
+            }),
+        };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use axle_diagnostics::Span;
+
+    use super::*;
+    use crate::HirNodeId;
+
+    /// The id the value under test carries before any wrap.
+    const OPERAND_ID: u32 = 7;
+    /// Where the allocator starts, clear of [`OPERAND_ID`].
+    const FIRST_FRESH_ID: u32 = 100;
+
+    fn value(ty: HirType) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(OPERAND_ID),
+            Span::dummy(),
+            ty,
+            HirExprKind::IntLiteral(1),
+        )
+    }
+
+    fn cast_of(expr: &HirExpr) -> &HirCastExpr {
+        let HirExprKind::Cast(cast) = &expr.kind else {
+            panic!("expected a cast, found {:?}", expr.kind);
+        };
+        cast
+    }
+
+    #[test]
+    fn test_widen_into_wider_integer_wraps_under_a_fresh_id() {
+        let mut expr = value(HirType::I32);
+        let mut ids = NodeIdAllocator::new(FIRST_FRESH_ID);
+        expr.widen_into(&mut ids, &HirType::I64);
+
+        assert_eq!(expr.ty, HirType::I64);
+        assert_ne!(expr.id, HirNodeId::new(OPERAND_ID));
+        let cast = cast_of(&expr);
+        assert_eq!(cast.kind, CastKind::IntWidening);
+        assert_eq!(cast.to, HirType::I64);
+        assert_eq!(cast.expr.id, HirNodeId::new(OPERAND_ID));
+        assert_eq!(cast.expr.ty, HirType::I32);
+    }
+
+    #[test]
+    fn test_widen_into_same_type_leaves_the_value_alone() {
+        let mut expr = value(HirType::I32);
+        let mut ids = NodeIdAllocator::new(FIRST_FRESH_ID);
+        expr.widen_into(&mut ids, &HirType::I32);
+        assert!(matches!(expr.kind, HirExprKind::IntLiteral(_)));
+    }
+
+    #[test]
+    fn test_widen_into_non_numeric_target_leaves_the_value_alone() {
+        let mut expr = value(HirType::I32);
+        let mut ids = NodeIdAllocator::new(FIRST_FRESH_ID);
+        expr.widen_into(&mut ids, &HirType::String);
+        assert!(matches!(expr.kind, HirExprKind::IntLiteral(_)));
+        assert_eq!(expr.ty, HirType::I32);
+    }
+
+    #[test]
+    fn test_lift_into_nullable_wraps_and_keeps_the_payload_type() {
+        let nullable = HirType::Nullable(Box::new(HirType::I32));
+        let mut expr = value(HirType::I32);
+        let mut ids = NodeIdAllocator::new(FIRST_FRESH_ID);
+        expr.lift_into_nullable(&mut ids, &nullable);
+
+        assert_eq!(expr.ty, nullable);
+        let cast = cast_of(&expr);
+        assert_eq!(cast.kind, CastKind::NullableWrap);
+        assert_eq!(cast.expr.ty, HirType::I32);
+    }
+
+    #[test]
+    fn test_lift_into_nullable_plain_target_leaves_the_value_alone() {
+        let mut expr = value(HirType::I32);
+        let mut ids = NodeIdAllocator::new(FIRST_FRESH_ID);
+        expr.lift_into_nullable(&mut ids, &HirType::I64);
+        assert!(matches!(expr.kind, HirExprKind::IntLiteral(_)));
+    }
+
+    #[test]
+    fn test_lift_into_nullable_already_nullable_value_is_not_wrapped_twice() {
+        let nullable = HirType::Nullable(Box::new(HirType::I32));
+        let mut expr = value(nullable.clone());
+        let mut ids = NodeIdAllocator::new(FIRST_FRESH_ID);
+        expr.lift_into_nullable(&mut ids, &nullable);
+        assert!(matches!(expr.kind, HirExprKind::IntLiteral(_)));
+    }
+}

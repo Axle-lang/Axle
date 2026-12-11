@@ -24,7 +24,7 @@
 //! as a second holder, so a wrong answer costs a class a count it did not need,
 //! never a double release.
 //!
-//! Entry: the program after `bound-dispatch`. A call result is read through
+//! Entry: the program after `bound_dispatch`. A call result is read through
 //! `CalleeReturns`, the answer `drop_insertion` reads, so a trait call is a
 //! transfer when every body it may dispatch to hands its result over.
 //!
@@ -40,7 +40,10 @@ mod walk;
 use axle_hir::HirProgram;
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 
-use crate::hir_analyses::memory::ProgramCallees;
+use super::ProgramCallees;
+
+/// The pass's name in the pre-check table and in the decision journal.
+pub(crate) const PASS_NAME: &str = "object_sharing";
 
 /// Compute and stamp the sharing verdict of every class.
 pub(crate) fn run(program: &mut HirProgram) {

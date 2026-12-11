@@ -30,7 +30,7 @@ from the type-name dispatcher before the op-name lookup.
 The HIR call is built on the **operand** shape, the destination riding on the
 op — `Convert { to: VectorElem }`, `Saturate { to: VectorElem }`,
 `Reinterpret { to: VectorShape }`. The result type is then a function of
-`(shape, op)` (`return_ty::vector_builtin_return_type`), and codegen reads the
+`(shape, op)` (`VectorOp::result_type`), and codegen reads the
 source signedness off `shape` without re-reading an argument's type.
 
 Each conversion rests on one width relation and refuses the others

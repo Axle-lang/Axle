@@ -17,7 +17,7 @@ this order:
 2. Otherwise, when `field_plan` proves the field single-owner, the old value is
    snapshotted before the store and released from the snapshot right after it. The
    release uses the destructor's own `FreeArray`, `DropObject`, `FreeString` or
-   `EnumPayload` shape (`synth_dtor::field_cleanup`).
+   `EnumPayload` shape (`synth_destructors::field_cleanup`).
 3. Otherwise the old value is left alone, and the ledger holds the `Decline` that
    says why.
 
@@ -89,9 +89,9 @@ disqualifies the field when it escapes or may outlive a store or a release of it
 `match` binder that only reads the payload aliases nothing. A `T | null` enum field is not
 a candidate.
 
-The same plan decides the destructor: `synth_dtor` writes every enum teardown as a candidate,
+The same plan decides the destructor: `synth_destructors` writes every enum teardown as a candidate,
 and the prologue prunes the ones this plan does not keep, then checks the rest against it
-(`synth_dtor/enum_teardown.rs`, [`synthesised-destructors.md`](../../../memory/runtime/synthesised-destructors.md#an-enum-field)).
+(`synth_destructors/enum_teardown.rs`, [`synthesised-destructors.md`](../../../memory/runtime/synthesised-destructors.md#an-enum-field)).
 The plan is solved once and is the single proof; replacement and teardown cannot disagree on
 a field.
 

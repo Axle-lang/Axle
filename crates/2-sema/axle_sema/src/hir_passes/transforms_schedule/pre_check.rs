@@ -1,5 +1,5 @@
-//! The pre-check table — canonicalisation, inlining and the escape verdict,
-//! all of it upstream of the blocking checks.
+//! The pre-check table — canonicalisation, inlining, the escape verdict and
+//! the `string` hand-overs, all of it upstream of the blocking checks.
 //!
 //! Every row here declares [`PassTier::Lower`], and for most of them the tier
 //! is a statement about **position** before it is one about worth: this half
@@ -15,10 +15,19 @@
 //! `const_fold` and `array_idioms` rewrite the allocation shape `alloc_routing`
 //! and the drop passes read, so they declare
 //! [`SemaFact::DropPlan`](crate::pass::facts::SemaFact::DropPlan); the other
-//! two carry no fact past themselves. The remaining rows (`for_of_range_end`,
-//! `retention`, `result_alias`, `factory_inline`, `ctor_inline`,
-//! `escape_analyse`, `escape_promote`) are `Lower` in both senses and stay on at
-//! the floor.
+//! two carry no fact past themselves. The remaining rows (`param_passing`,
+//! `for_of_range_end`, `retention`, `result_alias`, `factory_inline`,
+//! `ctor_inline`, `escape_analyse`, `escape_promote`) are `Lower` in both senses
+//! and stay on at the floor.
+//!
+//! The five rows that open the table settle what the lowered program is made
+//! of: the constructor each site runs, the destructors nobody wrote, the body a
+//! bound trait call reaches, which classes are shared, and the symbol each
+//! function links under.
+//!
+//! The five rows that close the table settle who owns each `string` buffer
+//! before the cleanup rows of the blocking table read the bodies. No toggle
+//! reaches either group: they run on every path, the editor's included.
 
 use super::*;
 
@@ -26,6 +35,16 @@ use super::*;
 /// run cannot leave the fact claimed.
 fn publish_escape_proof(program: &mut HirProgram) {
     program.record_escape_analysis_ran();
+}
+
+/// The crate-qualified link symbols of a workspace build.
+///
+/// A stamp, so it reports no change: it has nothing to invalidate.
+fn stamp_crate_symbols(program: &mut HirProgram, inputs: &mut XformInputs) -> Changed {
+    if let Some(crates) = &inputs.crate_symbols {
+        crates.stamp(program);
+    }
+    Changed::No
 }
 
 /// Phase A + Phase B (allocation) — runs **before** the blocking checks.
@@ -37,15 +56,75 @@ fn publish_escape_proof(program: &mut HirProgram) {
 pub(super) fn pre_check_schedule(
 ) -> Result<Pipeline<HirProgram, XformInputs, TransformsToggle, FactSet>, KernelError> {
     table(vec![
+        // The constructor each compiler-built allocation site runs. First:
+        // every later reader of an allocation finds it on the node.
+        Row {
+            label: "site_constructor",
+            tier: PassTier::Lower,
+            destroys: FactSet::NONE,
+            requires: &[],
+            gate: |_, _| true,
+            body: RowBody::Stamp(site_constructor::run),
+        }
+        .into_entry(),
+        // A destructor for every class that owns fields and wrote none. The
+        // name tables are frozen, so an appended function takes a fresh id and
+        // moves none; ahead of escape promotion and of the cleanup rows of the
+        // blocking table, which read the destructor registry.
+        Row {
+            label: "synth_destructors",
+            tier: PassTier::Lower,
+            destroys: FactSet::NONE,
+            requires: &[],
+            gate: |_, _| true,
+            body: RowBody::Rewrite(synth_destructors::run),
+        }
+        .into_entry(),
+        // A trait call instantiation left on a receiver with one body to run
+        // is retargeted to that body: a value has no header to dispatch
+        // through. Ahead of the safety walkers, which then read a direct call.
+        Row {
+            label: "bound_dispatch",
+            tier: PassTier::Lower,
+            destroys: FactSet::NONE,
+            requires: &[],
+            gate: |_, _| true,
+            body: RowBody::Rewrite(bound_dispatch::run),
+        }
+        .into_entry(),
+        // Which classes may have an instance held by several owning places.
+        // After `bound_dispatch`, since a direct call is what proves a
+        // hand-over.
+        Row {
+            label: object_sharing::PASS_NAME,
+            tier: PassTier::Lower,
+            destroys: FactSet::NONE,
+            requires: &["bound_dispatch"],
+            gate: |_, _| true,
+            body: RowBody::Stamp(object_sharing::run),
+        }
+        .into_entry(),
+        // A workspace build only. After `synth_destructors`: this stamp
+        // reaches only the functions present when it runs.
+        Row {
+            label: "crate_symbols",
+            tier: PassTier::Lower,
+            destroys: FactSet::NONE,
+            requires: &["synth_destructors"],
+            gate: |_, inputs| inputs.crate_symbols.is_some(),
+            body: RowBody::WithInputs(stamp_crate_symbols),
+        }
+        .into_entry(),
         // How each parameter crosses the call boundary, and the place each
-        // by-address argument is lent. First, so every pass below reads the
-        // call in the shape codegen emits, and after `bound-dispatch`, which
+        // by-address argument is lent. Ahead of every transform below, so each
+        // reads the call in the shape codegen emits, and after
+        // `bound_dispatch`, which
         // settles the body a trait call reaches.
         Row {
             label: "param_passing",
             tier: PassTier::Lower,
             destroys: FactSet::NONE,
-            requires: &[],
+            requires: &["bound_dispatch"],
             gate: |t, _| t.param_passing,
             body: RowBody::Rewrite(param_passing::run),
         }
@@ -190,6 +269,69 @@ pub(super) fn pre_check_schedule(
             requires: &["escape_analyse"],
             gate: |t, _| t.escape_promote,
             body: RowBody::Rewrite(escape::promote_stack_allocations),
+        }
+        .into_entry(),
+        // Which functions hand their caller a fresh `string` buffer. Read off
+        // the bodies as written, whose return paths no later row reshapes;
+        // ahead of `string_acquire`, which consults the verdict, and of
+        // `materialize_temps`, which hoists the calls it names.
+        Row {
+            label: "returns_owned_string",
+            tier: PassTier::Lower,
+            destroys: FactSet::NONE,
+            requires: &[],
+            gate: |_, _| true,
+            body: RowBody::Stamp(returns_owned_string::compute),
+        }
+        .into_entry(),
+        // One probe where a container's lookup and insert share a key. `Lower`
+        // by position: ahead of `string_acquire`, so the insert that row sees
+        // already sits in the miss arm and the key copy lands on that path
+        // alone. It names role methods nothing called before, which is why the
+        // driver drops the unjudged bodies only once this table has run.
+        Row {
+            label: upsert_idiom::PASS_NAME,
+            tier: PassTier::Lower,
+            destroys: FactSet::NONE,
+            requires: &[],
+            gate: |_, _| true,
+            body: RowBody::Rewrite(upsert_idiom::run),
+        }
+        .into_entry(),
+        // Hand-over or copy, decided where a holder takes a `string`. Ahead of
+        // `materialize_temps`: once hoisted, a fresh producer and a surviving
+        // name are both a `Local`, and the decision rests on telling them
+        // apart.
+        Row {
+            label: "string_acquire",
+            tier: PassTier::Lower,
+            destroys: FactSet::NONE,
+            requires: &["returns_owned_string", upsert_idiom::PASS_NAME],
+            gate: |_, _| true,
+            body: RowBody::Rewrite(string_acquire::run),
+        }
+        .into_entry(),
+        // The same question asked again: `string_acquire` wrapped a returning
+        // view in a copy, and this reading is what tells a caller the copy is
+        // its to free. The first reading is the one that row consulted.
+        Row {
+            label: "returns_owned_string_after_acquire",
+            tier: PassTier::Lower,
+            destroys: FactSet::NONE,
+            requires: &["string_acquire"],
+            gate: |_, _| true,
+            body: RowBody::Stamp(returns_owned_string::compute),
+        }
+        .into_entry(),
+        // Names each nested owned-string temporary, so the cleanup rows of the
+        // next table have a binding to free.
+        Row {
+            label: "materialize_temps",
+            tier: PassTier::Lower,
+            destroys: FactSet::NONE,
+            requires: &["returns_owned_string_after_acquire"],
+            gate: |_, _| true,
+            body: RowBody::Rewrite(materialize_temps::run),
         }
         .into_entry(),
     ])

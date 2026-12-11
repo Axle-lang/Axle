@@ -63,7 +63,6 @@ use axle_hir_facts::ownership::retention::OwnershipFacts;
 use axle_hir_facts::ownership::strings::OwnedStringProducers;
 use axle_sema_kernel::ownership::Arity;
 
-use crate::hir_builder::synth_dtor::field_cleanup::{owned_field_cleanup, FieldCleanup};
 use crate::hir_passes::memory::drop_insertion::bindings::sole_use_temps::{
     LiteralSources, SoleUseTemps,
 };
@@ -74,6 +73,7 @@ use crate::hir_passes::memory::drop_insertion::program::callee_returns::{
     CalleeReturns, TraitDispatch,
 };
 use crate::hir_passes::memory::drop_insertion::program::returns_fresh::ReturnedStorage;
+use crate::hir_passes::synth_destructors::field_cleanup::{owned_field_cleanup, FieldCleanup};
 
 use super::accessor_views::AccessorViews;
 use super::disqualifier::FieldDisqualifier;
@@ -423,8 +423,8 @@ mod tests {
 
     use super::*;
     use crate::hir_analyses::ffi_string_ownership::OwnedStringFacts;
-    use crate::hir_builder::synth_dtor::field_payloads;
     use crate::hir_passes::memory::drop_insertion::program::returns_fresh;
+    use crate::hir_passes::synth_destructors::field_payloads;
 
     fn sp() -> Span {
         Span::new(0, 1)
@@ -519,7 +519,7 @@ mod tests {
     }
 
     /// Solve `p` as the pipeline does: a hand-built program has not been
-    /// through `synth_dtor`, so the payload decision is stamped here, by the
+    /// through `synth_destructors`, so the payload decision is stamped here, by the
     /// same decider, unless the test stamped its own.
     fn solve(p: &HirProgram) -> FieldPlan {
         let mut stamped = p.clone();

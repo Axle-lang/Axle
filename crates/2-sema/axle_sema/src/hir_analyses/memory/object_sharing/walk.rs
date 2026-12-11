@@ -12,7 +12,7 @@ use axle_sema_kernel::ownership::{Sharing, Source};
 use super::families::{self, Ledger};
 use super::places::OwningPlace;
 use super::source::StoredValues;
-use crate::hir_passes::memory::drop_insertion::program::callee_returns::CalleeReturns;
+use crate::hir_analyses::memory::CalleeReturns;
 
 /// File every store of every body, and close the ledger.
 pub(super) fn file_stores(

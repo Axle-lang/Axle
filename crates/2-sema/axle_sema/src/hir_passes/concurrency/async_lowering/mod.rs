@@ -21,7 +21,7 @@
 //! conformance before this pass runs.
 //!
 //! The pass leans on three precedents: `self_tail_call` (structural
-//! body rewrite + id minting), `synth_dtor` (post-freeze type
+//! body rewrite + id minting), `synth_destructors` (post-freeze type
 //! synthesis), and the spawn thunk's i64 widen conventions (read by
 //! codegen off `async_frame` / `effective_return_type`).
 
@@ -1126,8 +1126,8 @@ fn main() : i32 {
     /// It is also the half `release_nulling` cannot find: that walker's
     /// evidence is a release statement in the body, and this field has none.
     ///
-    /// The orchestrator runs `run_ffi_string_ownership` (which sets
-    /// `HirLocal::owns_ffi_string`) before `lower_async`, so by frame
+    /// The `ffi_string_ownership` row of the blocking table sets
+    /// `HirLocal::owns_ffi_string` before `lower_async`, so by frame
     /// synthesis the flag is already on the local. This unit test models
     /// that ordering by stamping the flag on the local directly, then
     /// drives `async_lowering::run` and checks the frame records the field.
@@ -1215,8 +1215,8 @@ fn main() : i32 {
                     name: "s".to_string(),
                     ty: HirType::String,
                     span: sp(),
-                    // The fact `run_ffi_string_ownership` stamps before
-                    // `lower_async` reads it (orchestrate.rs order).
+                    // The fact the `ffi_string_ownership` row stamps before
+                    // `lower_async` reads it.
                     owns_ffi_string: true,
                     ..axle_hir::HirLocal::default()
                 },

@@ -69,7 +69,7 @@ pub fn run(program: &mut HirProgram, errors: &mut Vec<SemanticError>) {
         // `drop` statements owe their releases here. Its receiver is a borrowed
         // `self` (`HirParameter::self_ptr`), which the walk never releases, so
         // nothing re-enters the free path codegen invokes it from; the fields
-        // are the destructor's tail (`synth_dtor`), not a scope exit's.
+        // are the destructor's tail (`synth_destructors`), not a scope exit's.
         //
         // A body rebuilt from a generic stdlib class already carries its drop
         // statements, substituted per instance: inserting them again would

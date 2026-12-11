@@ -135,7 +135,7 @@ mod tests {
 
     use super::super::owned_graph::Refusal;
     use super::*;
-    use crate::hir_builder::synth_dtor;
+    use crate::hir_passes::synth_destructors;
 
     fn sp() -> Span {
         Span::dummy()
@@ -321,7 +321,7 @@ mod tests {
         }
         // The destructor `Pair` earns from its owned fields, and the teardown
         // verdicts the gate reads, as the pipeline leaves them.
-        synth_dtor::run(&mut prog);
+        synth_destructors::run(&mut prog);
         prog
     }
 

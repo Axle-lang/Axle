@@ -64,7 +64,7 @@ mod tests {
     use axle_hir_facts::ownership::retention::OwnershipFacts;
 
     use super::super::arena::promote_arena_allocations;
-    use crate::hir_builder::synth_dtor;
+    use crate::hir_passes::synth_destructors;
 
     const OWNER: TypeId = TypeId::new(0);
     const LEAF: TypeId = TypeId::new(1);
@@ -275,7 +275,7 @@ mod tests {
                     ..Default::default()
                 });
             }
-            synth_dtor::run(&mut program);
+            synth_destructors::run(&mut program);
             let facts = OwnershipFacts::build(&program);
             promote_arena_allocations(&mut program, &facts);
             program

@@ -9,7 +9,7 @@ use axle_hir::{HirExpr, HirExprKind, HirType};
 
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
-use crate::hir_builder::int_eval::limits;
+use crate::int_eval::limits;
 
 /// The type an integer literal takes when nothing asks for another: the
 /// narrowest of `i32`, `i64`, `u64` that holds `value`.

@@ -30,10 +30,7 @@ mod path;
 mod thread_call;
 mod traits;
 
-pub(crate) use args::{
-    arg_slots, coerce_call_args, named_args, resolution, return_ty, signature,
-    wrap_implicit_widening, wrap_nullable_param,
-};
+pub(crate) use args::{arg_slots, coerce_call_args, named_args, resolution, return_ty, signature};
 pub(crate) use called_method::CalledMethod;
 pub(crate) use intrinsics::{
     async_call, checked_narrow, lower_property_call, primitives, shared_call, task_methods,

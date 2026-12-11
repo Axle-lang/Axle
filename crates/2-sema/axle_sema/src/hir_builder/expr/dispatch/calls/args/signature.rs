@@ -1,19 +1,15 @@
-//! Arity + arg-type checks for resolved call targets, plus the
-//! implicit-widening cast wrapper for numeric arg/param mismatches.
+//! Arity and argument-type checks for resolved call targets, and the door an
+//! argument meets its parameter's declared type at ([`coerce_call_args`]).
 
 use std::mem;
 
 use axle_diagnostics::Span;
 use axle_hir::build::NodeBuilder;
-use axle_hir::{
-    builtins, CastKind, FunctionId, HirCastExpr, HirExpr, HirExprKind, HirType, NodeIdAllocator,
-    ParamId, ScalarSignedness,
-};
+use axle_hir::{builtins, FunctionId, HirExpr, HirType, ParamId};
 
 use crate::assignability::AssignContext;
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
-use crate::hir_builder::expr::coerce::classify_cast;
 use crate::hir_builder::expr::coerce::slot_fit;
 use crate::hir_builder::expr::coerce::struct_value;
 use crate::hir_builder::expr::coerce::window_store;
@@ -201,8 +197,8 @@ pub(crate) fn coerce_call_args(
         }
         // A bounded parameter is laid out as its base integer; the window is what
         // `hold_to_window` holds the argument to, last.
-        wrap_implicit_widening(ctx.node_ids(), arg, pty.peel_bounds());
-        wrap_nullable_param(ctx.node_ids(), arg, pty);
+        arg.widen_into(ctx.node_ids(), pty.peel_bounds());
+        arg.lift_into_nullable(ctx.node_ids(), pty);
         hold_to_window(ctx, arg, pty);
     }
 }
@@ -242,94 +238,11 @@ pub(crate) fn check_indirect_signature(
     coerce_call_args(ctx, &sig.params, args, LeadingReceiver::Absent);
 }
 
-/// Wrap an argument that widens into a `T | null` parameter in a
-/// [`CastKind::NullableWrap`] cast. Mirrors [`wrap_implicit_widening`]
-/// for the nullable boundary: the inner expression keeps its own type
-/// (so a literal still lowers at its natural width) and codegen
-/// materialises the nullable representation.
-///
-/// A no-op when the parameter is not nullable or the argument already carries
-/// the parameter's nullable type (codegen reads that as an identity).
-///
-/// Sema's assignability has already confirmed the payload matches the inner
-/// type exactly, so the wrap never hides a width mismatch.
-pub(crate) fn wrap_nullable_param(ids: &mut NodeIdAllocator, arg: &mut HirExpr, pty: &HirType) {
-    if !matches!(pty, HirType::Nullable(_)) || arg.ty == *pty {
-        return;
-    }
-    let placeholder = HirExpr::error(arg.id, arg.span, arg.ty.clone());
-    let inner = mem::replace(arg, placeholder);
-    // The operand keeps its own id and becomes this node's child, so the
-    // wrapper takes a fresh one: two live nodes sharing one identity would
-    // serve each other's facts to every id-keyed table and per-node cache.
-    let (id, span) = (ids.fresh(), inner.span);
-    *arg = HirExpr {
-        id,
-        span,
-        ty: pty.clone(),
-        kind: HirExprKind::Cast(HirCastExpr {
-            signedness: ScalarSignedness::default(),
-            expr: Box::new(inner),
-            to: pty.clone(),
-            kind: CastKind::NullableWrap,
-            narrowing_fit: Default::default(),
-        }),
-    };
-}
-
-/// If `arg.ty` and `pty` are different numeric types, replace `arg` in place
-/// with a `Cast` HIR node carrying the [`CastKind`] for the pair. No-op for
-/// matching types and for non-numeric mismatches — either irrelevant (pointer,
-/// class, …) or a pair the assignability check above already rejected.
-///
-/// The kind is **not** decided here: `coerce::cast_classify` owns "which kind
-/// does this pair name", derives the integer direction from the two widths
-/// rather than from a table of pairs, and is asked at the explicit-`as` site
-/// too, so the two sites cannot disagree on a pair.
-///
-/// Public to the sema crate so the ctor (`expr::mem::ctor_check`),
-/// `super(args)` (`stmt::super_call::super_call`), and return-expression
-/// widening pass (`hir_passes::return_widening`) can share the same
-/// rewriter — without it, codegen would need redundant width
-/// backstops at each of those boundaries.
-pub(crate) fn wrap_implicit_widening(ids: &mut NodeIdAllocator, arg: &mut HirExpr, pty: &HirType) {
-    if arg.ty == *pty {
-        return;
-    }
-    if !(arg.ty.is_numeric() && pty.is_numeric()) {
-        return;
-    }
-    let Some(kind) = classify_cast(&arg.ty, pty) else {
-        return;
-    };
-    // Replace `*arg` with a Cast wrapping the original. Pass through
-    // a transient `Error` placeholder via `std::mem::replace` so the
-    // inner HirExpr moves into the boxed `expr` slot without cloning.
-    let placeholder = HirExpr::error(arg.id, arg.span, arg.ty.clone());
-    let inner = mem::replace(arg, placeholder);
-    let span = inner.span;
-    // Fresh id for the wrapper, for the reason spelled out in
-    // `wrap_nullable_param`: the operand survives as this node's child.
-    let id = ids.fresh();
-    *arg = HirExpr {
-        id,
-        span,
-        ty: pty.clone(),
-        kind: HirExprKind::Cast(HirCastExpr {
-            signedness: ScalarSignedness::default(),
-            expr: Box::new(inner),
-            to: pty.clone(),
-            kind,
-            narrowing_fit: Default::default(),
-        }),
-    };
-}
-
 #[cfg(test)]
 mod tests {
     use axle_common::abi::fn_name;
     use axle_hir::builtins::{id_for, Arity};
-    use axle_hir::{BuiltinId, HirNodeId};
+    use axle_hir::{BuiltinId, HirExprKind, HirNodeId};
 
     use super::*;
 

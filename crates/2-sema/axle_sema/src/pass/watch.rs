@@ -20,17 +20,10 @@
 //! It under-reports (a rewrite leaving every stamp identical reads as no change),
 //! the safe direction for a debugging aid. It walks the whole program per pass, so
 //! it runs **only while recording**.
-//!
-//! # A pass outside a schedule
-//!
-//! A kernel `Schedule` reports its own passes. The few the orchestrator calls
-//! directly go through [`run_step`], so a transform reaches the journal as a
-//! transform and not as a verdict-less schedule row.
 
 use std::collections::hash_map::DefaultHasher;
 use std::hash::Hasher;
 
-use axle_common::{timed, Profiler};
 use axle_hir::decision::{record, recording, Blocker, Decision, Outcome, Subject};
 use axle_hir::{program, HirProgram, Reason};
 
@@ -55,27 +48,6 @@ pub(crate) fn fingerprint_program(program: &HirProgram) -> u64 {
     let mut h = DefaultHasher::new();
     program::hash_program(program, &mut h);
     h.finish()
-}
-
-/// Run one pass that sits outside a kernel `Schedule`: timed, and reported to
-/// the journal the way the schedule reports its own.
-///
-/// One label serves the timing row and the verdict. For a **leaf** transform; a
-/// phase containing an observed schedule stays out, or "changed something" would
-/// be filed over the container as well as the sub-pass that did.
-pub(crate) fn run_step<R>(
-    program: &mut HirProgram,
-    label: &'static str,
-    prof: Option<&Profiler>,
-    run: impl FnOnce(&mut HirProgram) -> R,
-) -> R {
-    let Some(watch) = observer() else {
-        return timed(prof, label, 1, || run(program));
-    };
-    let before = watch.fingerprint(program);
-    let out = timed(prof, label, 1, || run(program));
-    watch.ran(label, before, watch.fingerprint(program));
-    out
 }
 
 impl PassObserver<HirProgram> for Watch {

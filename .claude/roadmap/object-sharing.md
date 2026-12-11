@@ -34,7 +34,7 @@ Why the kernel did not stop it:
 
 | Where | What it assumes | What falsifies it |
 |---|---|---|
-| `synth_dtor::owned_field_cleanup` (`ElementOwnership::owns_objects()`, `FieldCleanup::DropObject`) | "a field is filled only by `own` / `new` — a borrow is E0513 — so the parent's destructor is its sole releaser" | a **projection of another owning place** stored into a field or element. E0513 tracks borrows rooted at a parameter and exempts `self`, so `self.a[0]` is not a borrow |
+| `synth_destructors::owned_field_cleanup` (`ElementOwnership::owns_objects()`, `FieldCleanup::DropObject`) | "a field is filled only by `own` / `new` — a borrow is E0513 — so the parent's destructor is its sole releaser" | a **projection of another owning place** stored into a field or element. E0513 tracks borrows rooted at a parameter and exempts `self`, so `self.a[0]` is not a borrow |
 | `ReleaseLedger` | one release **per backing** | a slot's pointer is a runtime value; per-slot walks file nothing (kernels/ownership.md, "Why the two releasing arms need evidence") |
 | local `T[]` | `elem_ownership` withholds the walk when a second name can reach a slot | works — this is why `dst[0] = src[0]` on **locals** leaks instead of corrupting; the field path has no such gate |
 
@@ -147,7 +147,7 @@ The kernel only holds the lattice and the families.
    field store, files the stores into a `SharingLedger`, stamps
    `ClassFacts.sharing`, `sharing_witnesses` and the journal. **Reads, rewrites
    nothing.** Lands first and alone (phase P1).
-2. `hir_passes::memory::object_sharing_promote` (transform, tier `Lower`: the
+2. `hir_analyses::memory::object_sharing_promote` (transform, tier `Lower`: the
    program is unsound without it, so it is not optional): for each counted
    family, rewrites `HeapOwned(User(C))` to `HeapShared(User(C))` in every type
    position (locals, parameters, fields, returns, array elements, casts) and
@@ -155,8 +155,8 @@ The kernel only holds the lattice and the families.
    (`HirType::map_leaves` + `HirTypeIdRewrite`'s shape, no `_ =>`), so a new type
    position breaks the build.
 
-Order: after `instantiation` and `bound-dispatch` (a devirtualised `copy()` call is
-what proves `toArray` hands objects over), **before** `synth-destructors`
+Order: after `instantiation` and `bound_dispatch` (a devirtualised `copy()` call is
+what proves `toArray` hands objects over), **before** `synth_destructors`
 (field cleanup is chosen from field types, so it must see the promoted ones) and
 before `escape_analyse` (a counted allocation must not be stack-promoted). The
 schedule row gets `requires` edges to both, and `whole_order.rs` pins them.
@@ -190,7 +190,7 @@ All three are deterministic (sorted, no map iteration, no addresses).
 | **P1** | analysis only; `ClassFacts.sharing`, witnesses, journal, MCP fields. **No behaviour change** | `axle_mcp` tests on the 15-line repro (`counted`, witness at the store) and on a unique-transfer program (`sole`); a **census** over `tests/samples`, gesso, zaffre, netaudit: how many classes would be counted — the data that calibrates the provers before anything is rewritten |
 | **P2a** | promotion of non-`dyn` families behind `AnalyzeOptions::object_sharing` (default off) | `compile_pass/memory/object_sharing_*.axle`, all `ALLOC_BALANCED`: the repro, a double buffer, a base/derived chain, an upcast; `MARKED_FLOOR` raised; `integration` green with the option on **and** off; for a program with no aliasing the emitted IR is byte-identical (the zero-cost proof, via `bench_ir_floor`) |
 | **P2b** | shared form of the `dyn Trait` release | a `dyn Widget[]` double buffer sample (the `DataGrid` shape) balanced; `na.exe --snap 3000` exit 0 |
-| **P3** | default on; the `owns_objects` comment in `synth_dtor` and the E0513 text now describe a proven fact; §370 leaves the ledger; `na.exe --snap 3000` exits 0 | the full definition of done; netaudit `--snap` run recorded in the commit |
+| **P3** | default on; the `owns_objects` comment in `synth_destructors` and the E0513 text now describe a proven fact; §370 leaves the ledger; `na.exe --snap 3000` exits 0 | the full definition of done; netaudit `--snap` run recorded in the commit |
 | **P4** | sole-demotion after inlining, and the borrowed-view proof (second spec) | per-benchmark IR floors only ratchet down |
 
 ## 9. What this does not do, stated
@@ -223,9 +223,9 @@ Read from the tree, not assumed.
    (`axle_hir/src/verdict/class.rs`) is false for every stdlib class, whose layout
    is frozen into the embedded bitcode. The gate is that call, not a new list.
    Exceptions and structs carry no `ClassFacts` (`class_facts()` is `None`).
-3. **The ordering has a consequence.** `synth-destructors` (stage 2) precedes the
+3. **The ordering has a consequence.** `synth_destructors` (stage 2) precedes the
    pre-check transforms, and the blocking checks run after them; they diagnose
-   the program *as transformed*. Promotion sits before `synth-destructors`, so
+   the program *as transformed*. Promotion sits before `synth_destructors`, so
    the checks see `Shared<C>` for a counted class: a diagnostic that prints a type
    will print `Shared<Row>` for a type the author wrote `Row*`. P2 must resolve
    this before default-on (candidate: `pretty_type` renders a promoted type with

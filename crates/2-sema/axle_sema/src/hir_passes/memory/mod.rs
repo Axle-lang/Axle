@@ -11,7 +11,6 @@ mod alias_pair_journal;
 mod arg_owner;
 pub(crate) mod exception_message;
 pub mod materialize_temps;
-pub(crate) mod object_sharing;
 pub mod own_arg_temps;
 pub(crate) mod param_rc_convention;
 pub(crate) mod payload_binder_move;
@@ -21,6 +20,8 @@ pub mod refcount_balance;
 pub(crate) mod result_alias;
 pub(crate) mod retention;
 pub mod string_acquire;
+pub(crate) mod string_array_release;
+pub(crate) mod synth_destructors;
 
 pub mod drop_insertion;
 pub mod escape;

@@ -7,7 +7,7 @@
 //! the transforms have run, [`prune`]s the candidates the plan does not prove and
 //! [`TeardownClaims::verify`]s what is left against it.
 //!
-//! Entry: destructor bodies as `synth_dtor` wrote them. Exit: a body whose enum
+//! Entry: destructor bodies as `synth_destructors` wrote them. Exit: a body whose enum
 //! teardowns are exactly the fields the plan proves sole-held.
 //!
 //! # Why a candidate is recognised by its role

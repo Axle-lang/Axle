@@ -10,7 +10,7 @@
 //! raising exits only, and the scope ledger replays it on exactly the edges the
 //! store dominates.
 //!
-//! The release is the destructor's per-field statement (`synth_dtor`), built
+//! The release is the destructor's per-field statement (`synth_destructors`), built
 //! over the store's own `self`. Which fields owe it is
 //! `HirFunction::unwind_owner`, decided by the kernel from the field plan; this
 //! module files what that verdict names in a field decision table and
@@ -30,13 +30,13 @@ use axle_hir::{
 use axle_sema_kernel::ownership::decide::{FieldClaims, FieldOwner, FieldScope, Filed, LeakReason};
 
 use crate::error::SemanticError;
-use crate::hir_builder::synth_dtor::field_cleanup::{
-    field_cleanup_stmts_with_receiver, OwnedField,
-};
 use crate::hir_passes::memory::drop_insertion::decision::{FieldDecisions, FieldSite};
 use crate::hir_passes::memory::drop_insertion::ledger::release_audit;
 use crate::hir_passes::memory::drop_insertion::ledger::scope::CleanupEntry;
 use crate::hir_passes::memory::drop_insertion::walk::walker::Walker;
+use crate::hir_passes::synth_destructors::field_cleanup::{
+    field_cleanup_stmts_with_receiver, OwnedField,
+};
 
 /// What one constructor owes the fields it writes, and what it has filed.
 #[derive(Debug, Default)]

@@ -433,7 +433,7 @@ and no store: a `return` of a sole-owned field of a **consumed** receiver (`own
 self`) — directly, through a local bound to it, or from a branch of a
 value-position conditional — when the receiver's class has a `drop()` written by
 the user, itself or through a base (`Finalization::UserEffecting`, stamped by
-`synth_dtor` before the checks run). Returning the field takes the storage out
+`synth_destructors` before the checks run). Returning the field takes the storage out
 of the object, so `drop_insertion` withholds the owner's teardown to keep the
 buffer from being freed twice; that teardown is where the user's `drop()` runs,
 so it would be skipped, and running it after the move would read a field that is

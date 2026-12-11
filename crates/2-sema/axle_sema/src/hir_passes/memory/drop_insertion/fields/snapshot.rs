@@ -17,8 +17,8 @@ use axle_hir::{
     refresh_subtree_ids, HirExpr, HirExprKind, HirFieldExpr, HirStmt, LocalId, NodeBuilder, TypeId,
 };
 
-use crate::hir_builder::synth_dtor::field_cleanup::{field_cleanup_stmt_over, OwnedField};
 use crate::hir_passes::memory::drop_insertion::walk::walker::Walker;
+use crate::hir_passes::synth_destructors::field_cleanup::{field_cleanup_stmt_over, OwnedField};
 
 /// The field a store writes: its receiver, its flattened index and the class
 /// that declares it.

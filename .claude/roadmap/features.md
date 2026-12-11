@@ -766,13 +766,13 @@ primitive, `String` boxing, `own`/`shared` trait-typed fields parse-only —
    is wired at every primitive→trait slot. Residual: an escaping heap box
    reached through a *trait-typed binding* is **conservatively leaked**
    (memory-safe), because a trait-typed binding is a borrow-view neither
-   `drop_insertion` nor `synth_dtor` claims. True single-free under escape needs
+   `drop_insertion` nor `synth_destructors` claims. True single-free under escape needs
    an **owned-trait representation** (`own D` / boxed-trait); `String` is
    excluded from box-on-coercion — `classify` admits only a trivially-copyable
    scalar (`is_value_primitive`) or a copy-safe `struct` / `enum` value, and
    `HirType::String` is neither — because an escaping boxed `String` would
    use-after-free its buffer.
-   - **Where**: `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/` (binding classification, which does not claim a trait reference), `crates/2-sema/axle_sema/src/hir_builder/synth_dtor/`, `crates/0-base/axle_hir/src/ty/` (`HirType`).
+   - **Where**: `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/` (binding classification, which does not claim a trait reference), `crates/2-sema/axle_sema/src/hir_passes/memory/synth_destructors/`, `crates/0-base/axle_hir/src/ty/` (`HirType`).
    - **Docs**: `docs/internal/sema/typing/traits-and-generics.md`, `docs/internal/memory/runtime/destructors.md`.
    - **What blocks**: an owned-trait representation is needed (`own D` / encapsulated trait); `String` stays excluded from box-on-coercion as long as its release is not guaranteed. A design decision before the code.
    - **Guard**: a single-release test for a box escaped through a trait-typed binding.
@@ -865,13 +865,13 @@ A program that wants to check a size or an offset does so at runtime.
 
 **What blocks**: nothing structural, and that is what makes the entry
 interesting. The substrate already exists — `SizeOf` and `OffsetOf` are AST nodes
-(`crates/0-base/axle_ast/src/expression/mod.rs`) and `hir_builder/int_eval`
+(`crates/0-base/axle_ast/src/expression/mod.rs`) and `axle_sema::int_eval`
 already evaluates integers under an overflow policy. What remains to choose is the
 **const-evaluable scope**: the same question that `§31` poses on `int_eval`, and
 the two are answered together or one contradicts the other.
 
 **Where**: `crates/0-base/axle_ast/src/expression/mod.rs` (`SizeOf`, `OffsetOf`),
-`crates/2-sema/axle_sema/src/hir_builder/int_eval` (integer evaluation).
+`crates/2-sema/axle_sema/src/int_eval` (integer evaluation).
 **Docs**: `docs/internal/sema/` (no dedicated page on compile-time assertions).
 **Repro**: no `static_assert` form exists; a program that wants
 `sizeof(T) == 8` only learns it at runtime.
@@ -2174,7 +2174,7 @@ What would be needed, measured on the code:
 
 **Points 1-3 are implementable, and have been** (patch validated, `socket_streams` green). The obstacle that made them pointless — an object built in a stdlib blob carried an RTTI tag that the user's `switch` had never seen, and the program aborted on `vtable drift` — no longer exists: the tag is derived from the class's qualified name (`axle_common::abi::rtti::tag_for_name`), so it is the same in every unit. Point 2 — *“`getInputStream` becomes an Axle body doing `new SocketInputStream(...)`”* — lowers this `new` into `stdlib.bc`, and the stream it yields is dispatchable from user code, which the sample `tests/samples/compile_pass/stdlib/io/stdlib_object_dispatches_in_user_code.axle` guards.
 
-**And the teardown has only one form.** A destructor written in `net.axle` does not work: `HirClassExport` carries no destructor slot and `class_method_names` filters only `__ctor`. So “extending the teardown” and “giving a destructor” are the **same** change: `synth_dtor` gains a cleanup form — a reserved non-throwing instance method on a stdlib class carrying `handle : i64`, resolved by the same `method_tables` that already resolves `CLOSEABLE_RELEASE_METHOD`, and emitted as `HirStmtKind::CloseStdlibHandle`, which `lower_close_stdlib_handle` lowers generically — **codegen does not move**. Idempotence comes from the Axle body (`if (self.handle != 0) { … self.handle = 0; }`), so an explicit `close()` and the teardown compose. The trap: such a class must be stamped `Finalization::UserEffecting` and not the `FieldRelease` that a synthesised dtor receives by default — a socket `shutdown()` is observable, and `FieldRelease` lets a tier skip it.
+**And the teardown has only one form.** A destructor written in `net.axle` does not work: `HirClassExport` carries no destructor slot and `class_method_names` filters only `__ctor`. So “extending the teardown” and “giving a destructor” are the **same** change: `synth_destructors` gains a cleanup form — a reserved non-throwing instance method on a stdlib class carrying `handle : i64`, resolved by the same `method_tables` that already resolves `CLOSEABLE_RELEASE_METHOD`, and emitted as `HirStmtKind::CloseStdlibHandle`, which `lower_close_stdlib_handle` lowers generically — **codegen does not move**. Idempotence comes from the Axle body (`if (self.handle != 0) { … self.handle = 0; }`), so an explicit `close()` and the teardown compose. The trap: such a class must be stamped `Finalization::UserEffecting` and not the `FieldRelease` that a synthesised dtor receives by default — a socket `shutdown()` is observable, and `FieldRelease` lets a tier skip it.
 
 **And the guard cannot be written the way the entry assumed**: E0511 already refuses “opens and drops a stream without `close()`” at compile time, since both classes implement `Closeable`. A non-leak sample of this form must go around E0511 (stream held in a field, or an `own` parameter), which changes what it proves.
 
@@ -2185,7 +2185,7 @@ What is **not** a lead: making handle classes dispatchable in general. It would 
 - **What blocks**: `close` and `rawHandle` remain native in the code; the move to a free function (points 1-2) and the heap classes (point 3) are not in the tree. The entry says “patch validated”: this patch is not the code present.
 - **Guard**: `tests/samples/compile_pass/stdlib/io/stdlib_object_dispatches_in_user_code.axle`; a non-leak sample for a stream held in a field (goes around E0511).
 - **Size**: M.
-- **Depends on**: `synth_dtor` gains a cleanup form `CloseStdlibHandle` (`Finalization::UserEffecting`); to be settled before point 3.
+- **Depends on**: `synth_destructors` gains a cleanup form `CloseStdlibHandle` (`Finalization::UserEffecting`); to be settled before point 3.
 - > **To reconfirm:** the state “patch validated / socket_streams green” is not in the branch; the reproduction must be redone on the current branch.
 
 ### 5.9 Async — remaining ergonomic & cooperative work
@@ -2384,7 +2384,7 @@ collections drifting native is the regression to undo.
     > **To reconfirm:** the doc of `finalize_block_tail` now describes flushing the fall-through exit; the `arr[i] = p` case in value position has not been replayed.
   - **`stack`-promoted class with a destructor** (`stack Holder()`) gets no
     `StackDtor`, so its array field + buffer leak (pre-existing).
-    > **To reconfirm:** `drop_insertion/classify.rs` (`stack_alloc_class_with_dtor`) already pairs a class `StackAlloc` with a destructor with a `StackDtor`; the array field of `Holder` is not verified (does `synth_dtor` release it?). If the case is closed, delete the bullet.
+    > **To reconfirm:** `drop_insertion/classify.rs` (`stack_alloc_class_with_dtor`) already pairs a class `StackAlloc` with a destructor with a `StackDtor`; the array field of `Holder` is not verified (does `synth_destructors` release it?). If the case is closed, delete the bullet.
   - **`removeAt` / `set` / overwrite** of a `Shared` slot needs a paired dec on
     the displaced element (Phase 2); the append path is sound.
     - **Where**: `crates/3-codegen/axle_codegen/src/hir_codegen/mem/reclaim_slot.rs` (`lower`, release of a single slot with `ArrayElementCleanup`), `crates/2-sema/axle_sema/src/hir_builder/stdlib_class/instantiate/element_ownership.rs`.
@@ -2544,13 +2544,13 @@ collapses a doubled `HeapOwned` — a class name already resolves to
 a second wrapper (else chained calls see `Class**`).
 
 Caveat (teardown): a raw `i64`/`ptr` buffer field is not freed by
-`synth_dtor` (only `T[]`/`HeapShared`), so such a class needs an explicit
+`synth_destructors` (only `T[]`/`HeapShared`), so such a class needs an explicit
 `dispose()`/`close()` — same as the native handle it replaces. Generic
 regular-heap stdlib classes (collections) are not yet wired — the ctor/method
 mangling would need the generic-instance path; non-generic classes
 (`StringBuilder`, the `io/*` classes) are supported.
 
-- **Where**: `crates/2-sema/axle_sema/src/hir_builder/stdlib_class/synthesize.rs` (`materialise`), `crates/2-sema/axle_sema/src/hir_builder/synth_dtor/field_cleanup.rs` (`owned_field_cleanup`), `crates/5-stdlib/axle_stdlib/axle/text/text.axle` (`StringBuilder`).
+- **Where**: `crates/2-sema/axle_sema/src/hir_builder/stdlib_class/synthesize.rs` (`materialise`), `crates/2-sema/axle_sema/src/hir_passes/memory/synth_destructors/field_cleanup.rs` (`owned_field_cleanup`), `crates/5-stdlib/axle_stdlib/axle/text/text.axle` (`StringBuilder`).
 - **Docs**: `docs/internal/sema/lowering/stdlib-class-synthesis.md` (“Class shapes”), `docs/internal/memory/runtime/destructors.md` (“Synthesised destructors”).
 - **What blocks**: (1) a raw `i64`/`ptr` field is not released by `owned_field_cleanup` (which recognises only fields that own an allocation); an explicit `dispose()`/`close()` is needed; (2) generic collections in a regular heap class are not wired (ctor / method mangling for a generic instance) — to reconfirm.
 - **Guard**: a `compile_pass` of `StringBuilder` (samples `stringbuilder*.axle`); a test of an unreleased `i64` field to be written.

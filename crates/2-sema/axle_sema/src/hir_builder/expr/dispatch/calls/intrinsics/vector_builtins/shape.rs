@@ -15,7 +15,7 @@ use axle_hir::{ArraySize, HirExpr, HirExprKind, HirType, VectorElem, VectorOp, V
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::literals;
-use crate::hir_builder::int_eval;
+use crate::int_eval;
 
 /// `true` when `ty` is the lane scalar of `elem` — `HirType::F32` for
 /// `VectorElem::F32`, `HirType::U8` for `VectorElem::U8`.

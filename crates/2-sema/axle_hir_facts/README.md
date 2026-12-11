@@ -272,7 +272,7 @@ What the rule refuses is the useful half:
 |---|---|---|
 | A scheduled pass that stamps a field (`may_throw`, `purity`, `alloc_routing`) | (2) | `axle_sema::hir_analyses` |
 | The schedule's invalidation domain, its diagnostic sink, its observer | (1) — they name what a rewrite *spoils* and what the driver did, never a property of a program | `axle_sema::pass` |
-| An evaluator carrying its own overflow policy (`int_eval`) | (2) — a policy is a decision | `axle_sema::hir_builder` |
+| An evaluator carrying its own overflow policy (`int_eval`) | (2) — a policy is a decision | `axle_sema::int_eval` |
 | A verdict a node **carries** (`DivGuard`, `PointerNullability`, …) | (1) — carried, not derived | `axle_hir::verdict` |
 | A classifier that names a fact but has one reader | (3) — one reader cannot disagree with itself | with its reader |
 

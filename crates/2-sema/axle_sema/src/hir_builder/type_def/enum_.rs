@@ -16,9 +16,9 @@ use axle_hir::{FunctionId, HirEnumVariant, HirType, HirTypeDef, MethodId, TypeId
 
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::{LowerCtx, MethodEntry};
-use crate::hir_builder::int_eval::limits;
 use crate::hir_builder::types::resolve_type;
 use crate::hir_builder::visibility::{resolve_rung, MemberForm};
+use crate::int_eval::limits;
 
 /// Backing type when no `: T` annotation is present.
 const DEFAULT_BACKING: HirType = HirType::I32;

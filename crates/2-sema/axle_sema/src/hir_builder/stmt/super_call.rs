@@ -75,7 +75,7 @@ pub(crate) fn super_call(ctx: &mut LowerCtx, args: &[AstExpression], span: Span)
 
 /// Validate `super(args)` against the base ctor signature, skipping the
 /// implicit `self` slot at index 0 and routing each user arg through
-/// `wrap_implicit_widening` so width-mismatched numerics land as `HirCast`
+/// `HirExpr::widen_into` so width-mismatched numerics land as `HirCast`
 /// rather than raw under-typed values. Arity mismatches emit E0006, mirroring
 /// `check_call_signature` on free-function calls, and the call-site grants are
 /// judged against the base constructor's parameters.
@@ -107,7 +107,7 @@ fn super_arg_check(
         }
         // A bounded parameter is laid out as its base integer; the window is what
         // `hold_to_window` holds the argument to, last.
-        calls::wrap_implicit_widening(ctx.node_ids(), arg, pty.peel_bounds());
+        arg.widen_into(ctx.node_ids(), pty.peel_bounds());
         calls::signature::hold_to_window(ctx, arg, pty);
     }
     // The base constructor's parameters claim their rights as any callee's do,

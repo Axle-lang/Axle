@@ -27,7 +27,7 @@ impl HirProgram {
     /// released by a bare `free` — the destructor has to run first.
     ///
     /// Derived on demand rather than stamped: the set changes when
-    /// `synth_dtor` adds a destructor, and a field would then need
+    /// `synth_destructors` adds a destructor, and a field would then need
     /// invalidating at exactly the point this fold is cheap.
     pub fn destructor_classes(&self) -> HashSet<TypeId> {
         self.functions

@@ -5,7 +5,7 @@ description: "Home page of the sema passes region (`hir_passes`: drop insertion 
 
 # Region: the sema passes
 
-**Owns** `crates/2-sema/axle_sema/src/hir_passes/`: `memory/` (`drop_insertion`, `escape`, `refcount_balance`, `string_acquire`, `object_sharing`), `loops/`, `idioms/`, `dispatch/`, `concurrency/async_lowering`, numeric and redundancy rewrites.
+**Owns** `crates/2-sema/axle_sema/src/hir_passes/`: `memory/` (`drop_insertion`, `escape`, `refcount_balance`, `string_acquire`, `synth_destructors`, `string_array_release`), `loops/`, `idioms/`, `dispatch/`, `concurrency/async_lowering`, numeric and redundancy rewrites.
 
 **Contract.** A pass **rewrites** the program. Memory management is decided here: every storage gets exactly one release on every way out, and codegen transcribes the statements.
 

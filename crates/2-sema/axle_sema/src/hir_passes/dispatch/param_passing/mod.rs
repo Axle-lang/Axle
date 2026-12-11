@@ -1,7 +1,7 @@
 //! By-address parameter passing: which `mut` struct parameters write through to
 //! the caller, and the address each call hands them.
 //!
-//! Pipeline role: a whole-program step that runs once after bound-dispatch has
+//! Pipeline role: a whole-program step that runs once after `bound_dispatch` has
 //! settled which body a call reaches and before the safety walkers, so every
 //! later pass sees the call in the shape codegen emits. Entry: a lowered,
 //! instantiated `HirProgram`. Exit: every [`HirParameter::passing`] is stamped,

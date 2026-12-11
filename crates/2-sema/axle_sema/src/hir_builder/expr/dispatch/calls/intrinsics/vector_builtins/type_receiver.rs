@@ -11,7 +11,7 @@ use axle_diagnostics::Span;
 use axle_hir::{HirExpr, HirType, VectorOp, VectorShape};
 
 use super::helpers::internal_dispatch_invariant;
-use super::{blend, convert, memory, return_ty, splat, LowerCtx, SemanticError};
+use super::{blend, convert, memory, splat, LowerCtx, SemanticError};
 
 /// `shape.method(args)` for a type-name receiver.
 pub(super) fn dispatch_method(
@@ -74,7 +74,7 @@ pub(super) fn dispatch_method(
                 span,
             ));
             ctx.walk_args_for_errors(args);
-            ctx.make_error(span, return_ty::vector_builtin_return_type(shape, op))
+            ctx.make_error(span, op.result_type(shape))
         }
         // Two ops have no method form, so `VectorOp::from_method_name` never yields them and reaching
         // here means that invariant broke: `LiteralConstruct` is the bare `f32x8(…)` ctor

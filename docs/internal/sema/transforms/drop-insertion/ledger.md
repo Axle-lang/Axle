@@ -101,7 +101,7 @@ Two more places release a `Trait` in its own way:
 - a local `Trait[]` takes the same dispatch as its per-slot cleanup when
   `elements/elem_ownership.rs` proves every slot sole-owned;
 - a `Trait[]` **field** is walked by the class's synthesized destructor
-  (`synth_dtor/field_cleanup.rs`).
+  (`synth_destructors/field_cleanup.rs`).
 
 A bare trait-typed field is still refused (E0709).
 

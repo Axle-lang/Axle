@@ -44,7 +44,6 @@ use crate::hir_builder::bounds::check_index_access;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::access_grp::access::require_integer_index;
 use crate::hir_builder::expr::convert_expression;
-use crate::hir_builder::expr::dispatch::calls::wrap_implicit_widening;
 
 /// Reserved intrinsic name for the unchecked read.
 pub(crate) const GET_UNCHECKED: &str = "getUnchecked";
@@ -169,7 +168,7 @@ fn lower_unchecked_set(
     {
         ctx.err_argument_mismatch(&value.ty, &elem, value.span);
     } else {
-        wrap_implicit_widening(ctx.node_ids(), &mut value, &elem);
+        value.widen_into(ctx.node_ids(), &elem);
     }
     let target = HirLValue::Index {
         receiver: Box::new(receiver),

@@ -3,7 +3,7 @@
 //!
 //! Entry invariant: every id equals the table length at the push, so an append
 //! never moves an id already handed out. That is what lets a pass run after the
-//! name tables freeze (`synth_dtor`, `async_lowering`) and still push.
+//! name tables freeze (`synth_destructors`, `async_lowering`) and still push.
 //! `set_function` and `set_type` overwrite a slot a push or a reservation
 //! already made, which moves nothing; neither checks that the slot was still
 //! empty, so the caller owns the "written once" half of the contract.

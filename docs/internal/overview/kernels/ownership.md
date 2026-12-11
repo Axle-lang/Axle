@@ -323,7 +323,7 @@ Two sema producers file into this ledger, each with its own notion of a family:
 
 | Producer | Family | A second holder is | What the verdict gates |
 |---|---|---|---|
-| `hir_passes::memory::object_sharing` ([`layout-and-dispatch.md`](../../sema/analyses/lowering-stamps/layout-and-dispatch.md)) | a class and its descendants | a store read out of another owning place | whether the family's objects carry a count |
+| `hir_analyses::memory::object_sharing` ([`layout-and-dispatch.md`](../../sema/analyses/lowering-stamps/layout-and-dispatch.md)) | a class and its descendants | a store read out of another owning place | whether the family's objects carry a count |
 | `drop_insertion::fields::whole_values` ([`aggregates.md`](../../memory/ownership/aggregates.md#what-a-field-store-releases)) | one struct type | a struct value named a second time: neither built where it stands, handed over by a call, lent, nor moved | whether a store into one of the struct's fields may release what it displaces |
 
 The second has no count to add — a struct value has no header — so `Counted` there means only *not provably one

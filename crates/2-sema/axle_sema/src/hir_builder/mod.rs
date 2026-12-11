@@ -1,15 +1,15 @@
 //! AST → HIR construction.
 //!
-//! [`build_hir_with_opts`] (re-exported as [`crate::analyze_with_opts`])
+//! [`build_hir_with_opts`] (wrapped by [`crate::analyze_with_opts`])
 //! consumes a pure AST and produces an owned [`axle_hir::HirProgram`] + the
 //! accumulated [`crate::SemanticError`] list.
 //!
 //! Most modules file by the phase they serve: [`passes`] the declaration-level
 //! pre-passes and [`pipeline`] their driver; [`expr`] / [`stmt`] the lowering
 //! dispatchers, one thematic module per AST variant; [`type_def`] / [`function`]
-//! a declaration, [`types`] a written type; [`synthesis`] / [`stdlib_class`] /
-//! [`synth_dtor`] what no source wrote; [`annotation`] what an `@<name>` means;
-//! [`visibility`] a member's reach; [`int_eval`] a literal expression's value.
+//! a declaration, [`types`] a written type; [`synthesis`] / [`stdlib_class`]
+//! what no source wrote; [`annotation`] what an `@<name>` means;
+//! [`visibility`] a member's reach.
 //! The rest file by the state they carry: [`ctx`] the [`ctx::LowerCtx`] and the
 //! doors onto it, [`tables`] the name / signature / cross-crate tables, [`scope`] the
 //! name → symbol frames, [`narrowing`] / [`bounds`] the facts a condition
@@ -23,27 +23,25 @@
 //! re-binds a name, asked once because the declaration has already picked its
 //! slot shape by the time the body is walked.
 
-pub mod annotation;
+pub(crate) mod annotation;
 mod api;
-pub mod bounds;
-pub mod ctx;
-pub mod declaration_visitor;
-pub mod expr;
-pub mod function;
-pub mod int_eval;
+pub(crate) mod bounds;
+pub(crate) mod ctx;
+pub(crate) mod declaration_visitor;
+pub(crate) mod expr;
+pub(crate) mod function;
 mod module_key;
-pub mod narrowing;
+pub(crate) mod narrowing;
 mod passes;
 mod pipeline;
 pub(crate) mod rebound;
-pub mod scope;
-pub mod stdlib_class;
-pub mod stmt;
-pub(crate) mod synth_dtor;
+pub(crate) mod scope;
+pub(crate) mod stdlib_class;
+pub(crate) mod stmt;
 mod synthesis;
-pub mod tables;
-pub mod type_def;
-pub mod types;
+pub(crate) mod tables;
+pub(crate) mod type_def;
+pub(crate) mod types;
 pub(crate) mod visibility;
 
 pub use api::{

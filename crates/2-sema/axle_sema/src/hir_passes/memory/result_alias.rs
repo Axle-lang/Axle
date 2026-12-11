@@ -42,7 +42,7 @@ use axle_hir_facts::ownership::retention::OwnershipFacts;
 use axle_sema_kernel::ownership::decide::{ResultAliasTable, ReturnShape, ReturnSource};
 
 use crate::hir_analyses::memory::launch_result::result_may_borrow_arguments;
-use crate::hir_analyses::memory::ProgramCallees;
+use crate::hir_passes::drop_insertion::ProgramCallees;
 
 /// Stamp every function's result alias.
 pub(crate) fn run(program: &mut HirProgram) {

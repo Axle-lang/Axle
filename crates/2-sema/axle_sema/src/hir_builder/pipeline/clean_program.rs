@@ -7,114 +7,23 @@
 //! order is load-bearing; each step names what pins its place.
 
 use axle_common::timed;
-use axle_hir::HirProgram;
 
 use super::checks_schedule::{run_blocking_checks, CheckFlags};
 use super::orchestrate::SemaPipeline;
 use crate::hir_builder::ctx::UnreachedBodies;
-use crate::hir_builder::synth_dtor;
 use crate::hir_passes::reach::Roots;
-use crate::pass::watch::run_step;
-use crate::{hir_analyses as analysis, hir_checks as checks, hir_passes as transforms};
-
-/// One whole-program step of the schedule: its profile label, and the pass.
-struct ProgramStep {
-    label: &'static str,
-    run: fn(&mut HirProgram),
-}
-
-/// Steps between the name freeze and `pre-check`.
-///
-/// `synth-destructors` runs after the freeze (appended functions take fresh
-/// `FunctionId`s, so no id shifts), before escape promotion and drop insertion
-/// read the registry, and before `crate-symbols`, which rewrites only the
-/// functions present when it runs: a destructor synthesised later would stay
-/// unmangled and fuse two crates' homonymous classes onto one teardown.
-///
-/// `site-constructors` runs first: every later reader of an allocation finds
-/// the constructor it runs on the node, the compiler-built sites included.
-///
-/// `bound-dispatch` retargets the trait calls instantiation left on a receiver
-/// with one body to run — a value's impl-block arm, a class nothing overrides —
-/// ahead of the safety walkers; a value has no header to dispatch through.
-const BEFORE_PRE_CHECK: [ProgramStep; 4] = [
-    ProgramStep {
-        label: "site-constructors",
-        run: analysis::dispatch::site_constructor::run,
-    },
-    ProgramStep {
-        label: "synth-destructors",
-        run: synth_dtor::run,
-    },
-    ProgramStep {
-        label: "bound-dispatch",
-        run: transforms::bound_dispatch::run,
-    },
-    ProgramStep {
-        label: "object-sharing",
-        run: transforms::object_sharing::run,
-    },
-];
-
-/// Steps between `pre-check` and the blocking checks.
-///
-/// * `returns-owned-string` precedes `materialize-temps`, which hoists such a
-///   call out of a concat, and `ffi_string_ownership`, which frees a local
-///   bound to one; it reads the original HIR, whose return paths hoisting never
-///   reshapes.
-/// * `upsert-idiom` precedes `string-acquire`, so the `put` that pass sees is
-///   already the one inside the miss arm and the key copy lands on the insert
-///   path.
-/// * `string-acquire` precedes `materialize-temps`: afterwards a fresh producer
-///   and a surviving name are both a `Local`, and the hand-over-or-copy decision
-///   rests on telling them apart.
-/// * `returns-owned-string-after-acquire` re-reads the return paths once
-///   `string-acquire` has wrapped a returning view in `__string_clone`: the
-///   first run is what the transform consults, the second is what tells a
-///   caller the clone is its to free.
-/// * `materialize-temps` names nested owned-string temporaries so the cleanup
-///   passes free them; it precedes drop insertion and `ffi_string_ownership`.
-const AFTER_PRE_CHECK: [ProgramStep; 5] = [
-    ProgramStep {
-        label: "returns-owned-string",
-        run: analysis::returns_owned_string::compute,
-    },
-    ProgramStep {
-        label: "upsert-idiom",
-        run: transforms::upsert_idiom::run,
-    },
-    ProgramStep {
-        label: "string-acquire",
-        run: transforms::string_acquire::run,
-    },
-    ProgramStep {
-        label: "returns-owned-string-after-acquire",
-        run: analysis::returns_owned_string::compute,
-    },
-    ProgramStep {
-        label: "materialize-temps",
-        run: transforms::materialize_temps::run,
-    },
-];
+use crate::{hir_analyses as analyses, hir_checks as checks, hir_passes as transforms};
 
 impl SemaPipeline<'_> {
     /// Run the post-lowering sequence on a program lowering left clean.
     ///
-    /// Two gates stay where they are: `self.multi` for workspace symbol
-    /// stamping, and the `self.errors.is_empty()` re-test after the blocking
-    /// checks that guards the mutating phases.
+    /// One gate stays here: the `self.errors.is_empty()` re-test after the
+    /// blocking checks, which guards the mutating phases.
     pub(super) fn run_on_clean_program(&mut self) {
-        self.run_steps(&BEFORE_PRE_CHECK);
-        if self.multi {
-            let prof = self.prof;
-            timed(prof, "crate-symbols", 1, || self.stamp_crate_symbols());
-        }
         self.run_pre_check();
-        self.run_steps(&AFTER_PRE_CHECK);
         self.ctx.program.is_stdlib_build = self.ctx.opts.is_stdlib_module;
         self.drop_unjudged_bodies();
         self.run_blocking_checks();
-        self.run_ffi_string_ownership();
 
         if !self.errors.is_empty() {
             return;
@@ -129,12 +38,6 @@ impl SemaPipeline<'_> {
         self.run_value_trait_check();
     }
 
-    fn run_steps(&mut self, steps: &[ProgramStep]) {
-        for step in steps {
-            run_step(&mut self.ctx.program, step.label, self.prof, step.run);
-        }
-    }
-
     /// Freeze the name → id tables, which later phases must not mutate, and
     /// publish the node-id high-water mark so id-minting passes continue from
     /// the same counter.
@@ -144,8 +47,10 @@ impl SemaPipeline<'_> {
         self.ctx.program.set_node_id_watermark(next);
     }
 
-    /// Const-fold, peephole and escape promotion. None invents an ownership
-    /// edge, so they precede the safety walkers; escape promotion produces the
+    /// What the lowered program is made of (destructors, bound calls, shared
+    /// classes, link symbols), then const-fold, peephole, escape promotion and
+    /// the `string` hand-overs. None moves or shares a value the source did
+    /// not, so they precede the safety walkers; escape promotion produces the
     /// storage shape the walkers analyse.
     fn run_pre_check(&mut self) {
         let prof = self.prof;
@@ -177,10 +82,11 @@ impl SemaPipeline<'_> {
     /// built reaches them. The checks and the transforms interleaved with
     /// them then walk the program and not its dependencies.
     ///
-    /// After the last step that mints a call to a body nothing called before
-    /// (`upsert-idiom` names a container's role methods, `array_idioms` a
-    /// bulk helper), so the closure sees every edge those steps add. A build
-    /// of one crate has no dependency body: the built crate is judged whole.
+    /// After the pre-check table, whose rows are the last to mint a call to a
+    /// body nothing called before (`upsert_idiom` names a container's role
+    /// methods, `array_idioms` a bulk helper), so the closure sees every edge
+    /// they add. A build of one crate has no dependency body: the built crate
+    /// is judged whole.
     fn drop_unjudged_bodies(&mut self) {
         let roots = match self.ctx.opts.unreached_bodies {
             UnreachedBodies::Kept => return,
@@ -222,7 +128,7 @@ impl SemaPipeline<'_> {
     /// in every build: a dump keeps unreached bodies, but no build may hand
     /// codegen a body it cannot lower.
     fn drop_unemittable_bodies(&mut self) {
-        checks::carried_element_ops::UnemittableBodies::drop_bodies(&mut self.ctx.program);
+        transforms::reach::drop_unemittable(&mut self.ctx.program);
     }
 
     /// Rewrite every `async fn` into its coroutine state machine and every call
@@ -239,26 +145,17 @@ impl SemaPipeline<'_> {
         }
     }
 
-    /// Stamp `HirLocal::owns_ffi_string`. It must precede
-    /// [`Self::lower_async`]: the matcher needs the natural `let x = <native
-    /// call>` shape, and the stamp lets the frame rewrite free those strings on
-    /// completion and cancel. It rewrites nothing, so a HIR a blocking check
-    /// rejected tolerates it.
-    fn run_ffi_string_ownership(&mut self) {
-        analysis::ffi_string_ownership::compute(&mut self.ctx.program);
-    }
-
     /// Upgrade a local `string[]`'s scope-exit release into a per-slot free
     /// wherever this scope alone owns the payloads.
     ///
     /// It reads the release statement `drop_insertion` emitted and the
     /// ownership verdict `returns_owned_string` computed, so no earlier point
-    /// works; it precedes [`Self::lower_async`] for the reason the scalar stamp
-    /// does.
+    /// works; it precedes [`Self::lower_async`], which erases the natural
+    /// `let` shape it matches.
     ///
     /// Behind the empty-errors gate because it rewrites.
     fn run_owned_string_elems(&mut self) {
-        analysis::ffi_string_ownership::compute_array_elems(&mut self.ctx.program);
+        transforms::string_array_release::run(&mut self.ctx.program);
     }
 
     /// Inlining and slot-class annotation. After the safety walkers, so an
@@ -281,7 +178,7 @@ impl SemaPipeline<'_> {
     fn run_analyses(&mut self) {
         let prof = self.prof;
         timed(prof, "analyses", 1, || {
-            analysis::run_all(
+            analyses::run_all(
                 &mut self.ctx.program,
                 self.ctx.opts.optional_passes.are_enabled(),
                 prof,

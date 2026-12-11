@@ -15,6 +15,7 @@ pub(crate) mod join_release;
 pub(crate) mod launch_result;
 pub(crate) mod loop_arena_scope;
 pub(crate) mod monitor_exclusion;
+pub(crate) mod object_sharing;
 pub(crate) mod returns_owned_string;
 pub(crate) mod shared_weak_usage;
 pub(crate) mod string_accumulator;
@@ -22,8 +23,8 @@ pub(crate) mod thread_locality;
 pub(crate) mod thread_result_release;
 pub(crate) mod zero_init;
 
-/// The call verdicts a pass running before `drop_insertion`'s walks reads:
-/// the one door, so no reader resolves a callee on its own.
+/// The call verdicts `drop_insertion` owns, for the analyses that read them
+/// ahead of its walks: a reader resolves no callee on its own.
 pub(crate) use crate::hir_passes::memory::drop_insertion::{CalleeReturns, ProgramCallees};
 
 pub(in crate::hir_analyses) mod array_count_check_downgrade;

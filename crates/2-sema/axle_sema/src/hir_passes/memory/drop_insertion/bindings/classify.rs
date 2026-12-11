@@ -10,7 +10,7 @@
 //!
 //! # Entry / exit invariants
 //!
-//! Entry: the destructor registry is populated (`synth_dtor` has run and
+//! Entry: the destructor registry is populated (`synth_destructors` has run and
 //! `drop_insertion` rebuilt its table from `program.functions`). Exit: every
 //! answer is a shape the emitters can lower, and a `None` means *no* cleanup is
 //! owed here — never "one is owed but unclassified".
@@ -113,7 +113,7 @@ impl Walker<'_> {
     ///
     /// A local `string[]` is [`SlotOwnership::Borrowed`] — its elements may be
     /// literals, borrows, or aliased into a collection, and only a
-    /// collection's stamped backing field owns them (see `synth_dtor`) —
+    /// collection's stamped backing field owns them (see `synth_destructors`) —
     /// except the one an awaited join minted from children each proven to
     /// hand its string over.
     ///

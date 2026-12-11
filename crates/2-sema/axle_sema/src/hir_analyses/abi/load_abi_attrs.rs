@@ -89,7 +89,7 @@ struct LoadAbiAttrsPass {
     ///
     /// The ownership guarantee `HirType::is_nonnull_pointer` states is about a
     /// *constructed* object. These statements read the field precisely because
-    /// it may still hold the zero `zero_init` wrote: `synth_dtor::field_cleanup`
+    /// it may still hold the zero `zero_init` wrote: `synth_destructors::field_cleanup`
     /// builds that load to hand the value to `free`, which is legal on null and
     /// is the proof that the value can be null there. A refcount operation on a
     /// field is the same read — `refcount_balance`'s inc at an alias of

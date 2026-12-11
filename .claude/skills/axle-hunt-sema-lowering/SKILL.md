@@ -1,6 +1,6 @@
 ---
 name: axle-hunt-sema-lowering
-description: "Bug-hunt map of the AST→HIR half of sema — `hir_builder` (scopes, type resolution, narrowing, int evaluation, stdlib class synthesis and generic monomorphisation, destructor synthesis, visibility), `hir_checks` (ownership, flow, exceptions, traits, ffi, concurrency, constructor field init) and the diagnostics machinery (`error/`, `assignability/`). Where a construct is lowered twice or not at all, a scope or narrowing frame leaks, an instance identity collides, or a check cascades. Use when auditing or changing lowering, a check, or a diagnostic."
+description: "Bug-hunt map of the AST→HIR half of sema — `hir_builder` (scopes, type resolution, narrowing, stdlib class synthesis and generic monomorphisation, visibility), `int_eval`, `hir_checks` (ownership, flow, exceptions, traits, ffi, concurrency, constructor field init) and the diagnostics machinery (`error/`, `assignability/`). Where a construct is lowered twice or not at all, a scope or narrowing frame leaks, an instance identity collides, or a check cascades. Use when auditing or changing lowering, a check, or a diagnostic."
 ---
 
 # Hunting in sema lowering and checks
@@ -11,7 +11,7 @@ verdicts on it are taken. Nothing downstream can recover a fact lowering got wro
 
 ## The region
 
-- `hir_builder/`: `ctx/` (the `LowerCtx` carrier, scope doors, generics state), `expr/`, `stmt/` (blocks, loops, `var_decl`, `return`, defer, destructuring), `function/`, `type_def/`, `types/`, `narrowing/`, `int_eval/`, `bounds/`, `annotation/`, `visibility/`, `stdlib_class/` (synthesis and `instantiate/`), `synth_dtor/`, `synthesis/`, `pipeline/` (the check/transform tables as data), `passes/`, `tables/`.
+- `hir_builder/`: `ctx/` (the `LowerCtx` carrier, scope doors, generics state), `expr/`, `stmt/` (blocks, loops, `var_decl`, `return`, defer, destructuring), `function/`, `type_def/`, `types/`, `narrowing/`, `bounds/`, `annotation/`, `visibility/`, `stdlib_class/` (synthesis and `instantiate/`), `synthesis/`, `pipeline/` (the check/transform tables as data), `passes/`, `tables/`.
 - `hir_checks/{ownership, flow, exceptions, traits, types, ffi, concurrency, ctor_field_init}`.
 - `error/` (codes, `msg/*` factories) and `assignability/`.
 
@@ -38,7 +38,7 @@ verdicts on it are taken. Nothing downstream can recover a fact lowering got wro
 - A dead-code or unreachable diagnostic (`E0021`) computed from the AST disagrees with the terminator set the lowering actually used.
 - Visibility, trait conformance, or exception-coverage decided on a name that is not unique after monomorphisation.
 - A literal evaluated in `int_eval` at the wrong width or with silent wrap where the language says it errors.
-- Destructor synthesis (`synth_dtor`) that releases a field the constructor did not initialise on a throwing path (`ctor_field_init`).
+- Destructor synthesis (`synth_destructors`) that releases a field the constructor did not initialise on a throwing path (`ctor_field_init`).
 
 ## Census
 

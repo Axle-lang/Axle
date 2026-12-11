@@ -18,7 +18,7 @@ workaround.
 ## Pipeline
 
 - @docs/internal/sema/pipeline/overview.md — `SemaPipeline` staged orchestration: what runs before lowering, before checks, after checks.
-- @docs/internal/sema/pipeline/pre-passes.md — the six sequential AST walkers (preregister + lower-declarations) that remove declaration-order constraints.
+- @docs/internal/sema/pipeline/pre-passes.md — the seven sequential AST walkers (preregister + lower-declarations) that remove declaration-order constraints.
 - @docs/internal/sema/pipeline/config.md — `TransformsToggle` / `PipelineConfig`, and which caller (CLI vs LSP vs opt level) gets which set.
 
 ## Lowering (AST → HIR)

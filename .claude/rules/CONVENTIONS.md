@@ -678,7 +678,7 @@ pass and frozen (`freeze`) before the reading pass. Two mechanisms hold the two
 halves: the **name → id maps** (`IdTable`, `ModuleCg`) refuse any post-freeze
 write with an `assert!` that fires in release too; the **id-indexed vectors**
 (`HirProgram::{functions, types, globals}`) are *append-only*, never frozen:
-`push_*` mints the id from the table length, so an append (`synth_dtor`,
+`push_*` mints the id from the table length, so an append (`synth_destructors`,
 `async_lowering`) moves no id already handed out. What it forbids is the write
 bypassing the door: a direct `.push` on the `pub` field.
 

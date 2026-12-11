@@ -26,7 +26,7 @@ use axle_common::abi::fn_name;
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
 use axle_hir::{
     builtins, ArraySize, BuiltinId, CmpOp, FunctionId, HirCallTarget, HirExpr, HirExprKind,
-    HirFunction, HirProgram, HirType, HirTypeDef, Reach,
+    HirFunction, HirProgram, HirType, HirTypeDef,
 };
 
 use axle_sema_kernel::dataflow::propagate;
@@ -64,7 +64,7 @@ struct Unlowerable {
 /// directly or through another carried body they call, and why.
 ///
 /// One value both readers share: [`check`] refuses a user call into one, and
-/// [`UnemittableBodies::drop_bodies`] keeps every one of them out of codegen,
+/// [`crate::hir_passes::reach::drop_unemittable`] keeps every one of them out of codegen,
 /// so an instance nobody may call is never lowered in any build.
 pub(crate) struct UnemittableBodies {
     direct: HashMap<FunctionId, Unlowerable>,
@@ -104,15 +104,10 @@ impl UnemittableBodies {
         }
     }
 
-    /// Strip every unemittable body to a declaration. Run once the checks
-    /// passed, so no user call reaches one; a carried caller is in the set.
-    pub(crate) fn drop_bodies(program: &mut HirProgram) {
-        let bodies = Self::of(program);
-        for f in &mut program.functions {
-            if bodies.tainted.contains(&f.id.0) {
-                f.set_reach(Reach::Unreached);
-            }
-        }
+    /// Whether `f` cannot be emitted: it performs such an operation or calls
+    /// a carried body that does.
+    pub(crate) fn holds(&self, f: FunctionId) -> bool {
+        self.tainted.contains(&f.0)
     }
 
     /// The operation `f` reaches, following tainted callees until one performs

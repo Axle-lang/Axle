@@ -24,9 +24,9 @@
 //! `try_new`. Expressing those needs one table, which needs the two
 //! `errors.is_empty()` barriers to become rows.
 //!
-//! The ten passes the driver calls as statements are outside every table, so they
+//! The passes the driver calls as statements are outside every table, so they
 //! are outside this check too; `tools/watchdogs/check_pass_is_scheduled.sh` is
-//! what keeps an eleventh from joining them.
+//! what keeps another from joining them.
 
 use std::sync::OnceLock;
 

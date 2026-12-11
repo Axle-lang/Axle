@@ -35,7 +35,7 @@ stdlib_class/
 │                              and the retraction that leaves a class dispatching nothing
 ├── register_dtor.rs         — bind the `drop()` a non-generic class declares as an extern
 │                              `Destructor` linked to the `__dtor` compiled into
-│                              `stdlib.bc`, so the registry reports it and `synth_dtor`
+│                              `stdlib.bc`, so the registry reports it and `synth_destructors`
 │                              synthesises none
 ├── register_methods.rs      — register each synthesised class's methods as functions;
 │                              a method it cannot register abandons the whole table
@@ -426,7 +426,7 @@ holding `Wrapper<V>` reads `V` back, not `Wrapper`'s own first parameter.
 An abstract instance is never emitted. `HirProgram::class_is_abstract_instance`
 (closed over nested applications, `Wrapper<Pair<T, T>>`) is the one question the
 rest of the pipeline asks: `hir_analyses::template_body` stamps its methods
-`is_template_body`, `synth_dtor` and `trait_dispatch_rows` skip it, and
+`is_template_body`, `synth_destructors` and `trait_dispatch_rows` skip it, and
 `method_substitution` does not substitute its `type_args` a second time — its
 signatures were substituted in the enclosing class's parameter space when it was
 cut. Its bound check (`<U: Ord>`) and its flat-ABI check wait for the concrete

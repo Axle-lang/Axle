@@ -4,7 +4,7 @@
 // `__string_clone`, never by taking the caller's buffer.
 //
 // What makes the assertion non-vacuous is that the pool really is torn down: it
-// releases its four payloads at scope exit (`ffi_string_ownership::array_elems`,
+// releases its four payloads at scope exit (`hir_passes::string_array_release`,
 // which clears the array because `put` does not retain its argument). So the keys
 // still answering after the inner scope closes can only be separate allocations.
 // Were the array left un-walked, this program would pass whether the map copied

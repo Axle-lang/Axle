@@ -1450,10 +1450,10 @@ Measurement on a large program (9,449 functions):
 | escape (twice) | `hir_passes/memory/escape/mod.rs` |
 | owned strings | `hir_analyses/memory/ffi_string_ownership/facts.rs`, `returns_owned_string.rs` |
 | thread locality | `hir_analyses/memory/thread_locality/run.rs`, `thread_result_release.rs` |
-| object sharing, payload binders, string acquisition | `hir_passes/memory/object_sharing/mod.rs`, `payload_binder_move.rs`, `string_acquire/driver.rs` |
-| `synth_dtor`, `drop_insertion` | once each |
+| object sharing, payload binders, string acquisition | `hir_analyses/memory/object_sharing/mod.rs`, `payload_binder_move.rs`, `string_acquire/driver.rs` |
+| `synth_destructors`, `drop_insertion` | once each |
 
-Within a pass, the snapshot is shared: `drop_insertion` and `synth_dtor` now build only one. What remains is the sharing **between** passes.
+Within a pass, the snapshot is shared: `drop_insertion` and `synth_destructors` now build only one. What remains is the sharing **between** passes.
 
 In `drop_insertion`, the rest of the time is elsewhere: the per-function preparation (`Walker::for_function`, about twenty walks of the body), `returns_fresh::compute`, the disqualification walk of `FieldPlan::build`, and the stamping of unwind cleanups.
 

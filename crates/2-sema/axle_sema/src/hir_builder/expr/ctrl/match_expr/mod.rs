@@ -30,7 +30,6 @@ use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::binary;
 use crate::hir_builder::expr::convert_expression;
-use crate::hir_builder::expr::dispatch::calls::wrap_implicit_widening;
 use exhaustive::{
     is_match_exhaustive, missing_enum_variants, pattern_covers_null, pattern_is_catch_all,
 };
@@ -125,7 +124,7 @@ pub(crate) fn check(
     // arms reach the one slot at one width without the emitter converting any.
     if !yields_nothing {
         for arm in hir_arms.iter_mut().filter(|arm| !arm.body.diverges()) {
-            wrap_implicit_widening(ctx.node_ids(), &mut arm.body, &ty);
+            arm.body.widen_into(ctx.node_ids(), &ty);
         }
     }
     check_exhaustiveness(ctx, &hir_arms, &scrutinee_ty, span);

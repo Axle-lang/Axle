@@ -47,7 +47,7 @@ caller describes a shape                 graph::build::StructuredBuilder
 | `PostDomTree` | dominance on the reversed graph, one virtual exit behind all real ones | the exit list is the function's real exits | `loop_bounds_hoist::unconditional` |
 | `DomFrontier` | Cytron-style frontiers, `O(edges + |DF|)` | the tree and the predecessor lists come from the same graph | none in sema or codegen |
 | `LoopForest` | natural loop bodies; a retreating edge whose target does not dominate its source is reported, never made a loop | the same as `DomFrontier` | none in sema or codegen |
-| `walk_chain` | `Root`, `Cycle` or `DepthLimit`, never a silent prefix | `step` is pure over the walk | `inheritance_check`, `synth_dtor`, `axle_hir::program::query::hierarchy` |
+| `walk_chain` | `Root`, `Cycle` or `DepthLimit`, never a silent prefix | `step` is pure over the walk | `inheritance_check`, `synth_destructors`, `axle_hir::program::query::hierarchy` |
 
 ## `BuiltCfg` — three properties, all from one writer
 

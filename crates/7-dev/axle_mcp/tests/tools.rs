@@ -1715,11 +1715,11 @@ fn trace_effect(trace: &Value, pass: &str) -> String {
         .to_string()
 }
 
-/// Destructor synthesis, which the AST → HIR orchestrator drives directly
-/// rather than through a kernel `Schedule`. Without its own report it reaches
-/// the journal as a timing row carrying no verdict — printed as *not
-/// observed*, the reading reserved for a lowering phase, which sends a reader
-/// asking who frees their class's array to look somewhere else entirely.
+/// Destructor synthesis is a row no toggle reaches, and it must be observed
+/// like any other. Reaching the journal as a timing row carrying no verdict —
+/// printed as *not observed*, the reading reserved for a lowering phase —
+/// would send a reader asking who frees their class's array to look somewhere
+/// else entirely.
 ///
 /// What it writes is a program-level table and a function appended to the
 /// program, neither of which a walk over the original bodies can see: the pass
@@ -1730,7 +1730,7 @@ fn trace_effect(trace: &Value, pass: &str) -> String {
 /// program, so the pass cannot read as inert there: the control asserts only
 /// that a verdict is filed, which is what `not observed` would fail.
 #[test]
-fn test_trace_reports_a_transform_the_orchestrator_drives_directly() {
+fn test_trace_row_without_toggle_is_observed() {
     const OWNS_HEAP: &str = "class Bag { pub(file) items : i64[]; \
                              constructor() { self.items = new i64[4]; } }\n\
                              fn main() : i32 { var b : Bag = new Bag(); \
@@ -1740,14 +1740,14 @@ fn test_trace_reports_a_transform_the_orchestrator_drives_directly() {
     let synthesised = axle_mcp::call_tool("axle_trace", &json!({ "inline": OWNS_HEAP }));
     assert_eq!(verdict(&synthesised), "pass", "{synthesised}");
     assert_eq!(
-        trace_effect(&synthesised, "synth-destructors"),
+        trace_effect(&synthesised, "synth_destructors"),
         "changed something",
-        "a transform outside the schedule must still report its effect: {synthesised}"
+        "a row no toggle reaches must still report its effect: {synthesised}"
     );
 
     let untouched = axle_mcp::call_tool("axle_trace", &json!({ "inline": NOTHING_TO_FREE }));
     assert_eq!(verdict(&untouched), "pass", "{untouched}");
-    let untouched_effect = trace_effect(&untouched, "synth-destructors");
+    let untouched_effect = trace_effect(&untouched, "synth_destructors");
     assert!(
         matches!(
             untouched_effect.as_str(),

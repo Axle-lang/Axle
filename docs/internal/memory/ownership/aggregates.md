@@ -265,7 +265,7 @@ by address what the contract passes by value, or the reverse).
 a method call, a trait call through its contract, the dispatcher `shared_trait_call` synthesises) becomes `&argument`,
 typed as the pointer the callee's slot is. That is the shape a struct `mut self` receiver already has (`&receiver`,
 `calls/method/struct_receiver.rs`), so every analysis that models an address taken reads it as a write channel, and
-nothing downstream asks the callee. The pass runs once, after bound-dispatch has settled which body a trait call
+nothing downstream asks the callee. The pass runs once, after `bound_dispatch` has settled which body a trait call
 reaches and before the safety walkers.
 
 **The body** keeps the parameter typed as the struct. Codegen reads the stamp in `param_abi_type` (the LLVM slot is

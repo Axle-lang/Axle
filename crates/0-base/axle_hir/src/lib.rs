@@ -61,7 +61,8 @@
 //!
 //! - [`visitor`] — the traversal machinery: [`HirVisit`] / [`HirVisitMut`]
 //!   traits with exhaustive `walk_hir_*` defaults.
-//! - [`build`] — HIR construction: the [`NodeBuilder`] fresh-node maker.
+//! - [`build`] — HIR construction: the [`NodeBuilder`] fresh-node maker, and the
+//!   cast node an accepted implicit conversion becomes.
 //! - [`query`] — read-only derivations that walk / interrogate the HIR:
 //!   `local_collect` (read/write sets), `probes` (subtree shape probes),
 //!   `control_flow` (predicates over `HirStmt`), `array_fill` (memset-shape
@@ -73,6 +74,7 @@
 // === HIR modules ===
 pub mod analysis;
 pub mod build;
+mod cast_between;
 pub mod decision;
 pub mod expr;
 pub mod ids;

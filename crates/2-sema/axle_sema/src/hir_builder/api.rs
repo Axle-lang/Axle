@@ -42,9 +42,8 @@ pub struct CrateInput {
 }
 
 /// Options controlling the HIR builder run. Single source of truth
-/// for sema configuration; every entry point routes through
-/// [`build_hir_with_opts`] (re-exported as
-/// [`crate::analyze_with_opts`]).
+/// for sema configuration, whichever entry point of this module the caller
+/// takes.
 #[derive(Clone)]
 pub struct AnalyzeOptions<'a> {
     /// Real stdlib metadata emitted by `axle_stdlib`'s build

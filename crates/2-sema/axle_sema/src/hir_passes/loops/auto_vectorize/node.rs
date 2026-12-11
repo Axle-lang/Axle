@@ -14,7 +14,6 @@ use axle_hir::{
     VectorOp, VectorShape,
 };
 
-use crate::hir_builder::expr::dispatch::calls::return_ty::vector_builtin_return_type;
 use crate::hir_passes::loops::auto_vectorize::Vectorizer;
 
 impl Vectorizer<'_> {
@@ -32,7 +31,7 @@ impl Vectorizer<'_> {
         args: Vec<HirExpr>,
         span: Span,
     ) -> HirExpr {
-        let ty = vector_builtin_return_type(shape, op);
+        let ty = op.result_type(shape);
         self.build_expr(
             span,
             ty,

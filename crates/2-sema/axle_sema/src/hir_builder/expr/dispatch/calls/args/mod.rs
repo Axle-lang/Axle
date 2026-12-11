@@ -20,4 +20,4 @@ pub(crate) mod resolution;
 pub(crate) mod return_ty;
 pub(crate) mod signature;
 
-pub(crate) use signature::{coerce_call_args, wrap_implicit_widening, wrap_nullable_param};
+pub(crate) use signature::coerce_call_args;

@@ -132,7 +132,7 @@ The table below says where each id lives today. It is the only place to update w
 | `§26` | R9 does not see what a `use` binds across a seam | [`tooling.md`](tooling.md) |
 | `§27` | Field privacy stops at the stdlib threshold | [`features.md`](features.md) |
 | `§28` | A struct literal initialises a field the site does not see | [`features.md`](features.md) |
-| `§31` | `int_eval` derives a shared fact from `hir_builder` | [`refactor.md`](refactor.md) |
+| `§31` | `int_eval` folds a shared fact under a policy | [`refactor.md`](refactor.md) |
 | `§32` | `HirProgram` carries side tables | [`refactor.md`](refactor.md) |
 | `§35` | A program-wide derivation is redone up to nine times | [`refactor.md`](refactor.md) |
 | `§38` | A `static` field is a constant, not yet mutable storage | [`features.md`](features.md) |
@@ -527,7 +527,6 @@ The table below says where each id lives today. It is the only place to update w
 | `§939` | For-of over a nullable range is rejected by a shape test that peels nothing | [`perf.md`](perf.md) |
 | `§940` | Array element storage: a debug-only guard that the storage type agrees with the HIR mapping | [`perf.md`](perf.md) |
 | `§941` | Loop exits re-emit the unwind steps by hand instead of reading the function-exit list | [`refactor.md`](refactor.md) |
-| `§942` | `PipelineConfig::diagnostics` (`DiagnosticToggle`) is written and never read in production | [`refactor.md`](refactor.md) |
 | `§943` | String-free calls are repeated in five codegen sites instead of one helper | [`refactor.md`](refactor.md) |
 | `§944` | A parameter array aliased by a non-`own` local: no evidence yet whether it is rejected | [`bugs.md`](bugs.md) |
 | `§945` | Two codegen watchdogs guard the single unwind chain and the single refcount release | [`tooling.md`](tooling.md) |

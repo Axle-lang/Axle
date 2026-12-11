@@ -18,8 +18,3 @@ pub mod struct_value;
 pub mod type_ops;
 pub mod unary;
 pub mod window_store;
-
-// The `(source, target) → CastKind` question, re-exported from its classifier
-// so a lowering outside this folder asks it rather than keeping a second table:
-// `cast_classify`'s whole point is that asking it twice gives the same answer.
-pub(crate) use cast_classify::classify_cast;

@@ -345,7 +345,7 @@ impl Cut<'_> {
     /// Register the instance in the tables that resolve it: teardown, handle
     /// and class-type flags, the dispatch table, the gated `when` methods.
     fn register(&self, ctx: &mut LowerCtx, instance_id: TypeId, cloned: &ClonedMethods) {
-        // Read by `synth_dtor` to free each live slot of an owning `string[]`.
+        // Read by `synth_destructors` to free each live slot of an owning `string[]`.
         for &idx in &self.owned_string_fields {
             ctx.program.owned_string_array_fields.insert(FieldSlot {
                 origin: instance_id,

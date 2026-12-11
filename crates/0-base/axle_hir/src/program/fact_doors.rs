@@ -29,7 +29,7 @@ impl HirProgram {
     }
 
     /// Record what each field owns of its payload — the one write door of
-    /// [`crate::OwnershipProofs::field_payloads`]. Written once, by `synth_dtor`,
+    /// [`crate::OwnershipProofs::field_payloads`]. Written once, by `synth_destructors`,
     /// before the destructors that read it exist.
     pub fn set_field_payloads(&mut self, payloads: crate::FieldPayloadOwnership) {
         self.ownership_proofs.field_payloads = Some(payloads);

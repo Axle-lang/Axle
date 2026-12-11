@@ -1,9 +1,11 @@
-//! Configurable transform pipeline for the HIR builder.
+//! Which transforms a sema run applies.
 //!
-//! This file owns the *configuration*: the toggle table and the opt-level and
-//! LSP presets. The ordered run is [`super::transforms_schedule`]. A transform
+//! This file owns the *configuration*: the toggle table and the three presets
+//! (every transform, the `-O0` floor, the editor). The ordered run is [`super::transforms_schedule`]. A transform
 //! lights up by adding a variant to [`Transform`], a field to
 //! [`TransformsToggle`] (with its `slot` arm) and a row to one of the schedules.
+
+use std::rc::Rc;
 
 use axle_common::SimdCapabilities;
 #[cfg(test)]
@@ -12,6 +14,7 @@ use axle_hir::HirProgram;
 use axle_sema_kernel::pass::PassTier;
 
 use super::transforms_schedule::XformInputs;
+use crate::hir_analyses::crate_symbols::CrateSymbols;
 use crate::hir_passes::const_fold::LetPropagation;
 use crate::hir_passes::transform::{MandatoryTransform, Transform};
 
@@ -72,7 +75,7 @@ impl TransformsToggle {
     /// A [`PassTier::Lower`] transform feeds a mandatory pass, so a run without it
     /// is not a weaker program but a wrong one — refused, and the toggle left
     /// untouched. Text resolves through [`Transform::from_label`] first.
-    pub fn try_disable(&mut self, t: Transform) -> Result<(), MandatoryTransform> {
+    pub(crate) fn try_disable(&mut self, t: Transform) -> Result<(), MandatoryTransform> {
         if t.is_mandatory() {
             return Err(MandatoryTransform { transform: t });
         }
@@ -170,23 +173,14 @@ const SPAN_REWRITING: &[Transform] = &[
     Transform::PtrOffset,
 ];
 
-/// Diagnostic toggle. LSP / hover paths skip warnings; CLI / build
-/// paths emit them.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum DiagnosticToggle {
-    #[default]
-    All,
-    ErrorsOnly,
-}
-
-/// Top-level pipeline configuration consumed by [`run`].
+/// What the two transform tables are run with: read by
+/// [`run_pre_check`](super::transforms_schedule::run_pre_check) and
+/// [`run_post_check`](super::transforms_schedule::run_post_check).
 #[derive(Debug, Clone, Default)]
 pub(crate) struct PipelineConfig {
     /// Per-pass on/off table. Pre-fill with `full` or `floor` then override
     /// individual flags as needed.
     pub transforms: TransformsToggle,
-    /// Diagnostic verbosity.
-    pub diagnostics: DiagnosticToggle,
     /// What the machine compiling the program executes natively. `None` on the
     /// paths that never asked (tests, LSP) — those fall back to the SIMD
     /// baseline, so a wider build machine never silently changes their emitted
@@ -198,6 +192,9 @@ pub(crate) struct PipelineConfig {
     /// [`LetPropagation::ConstOnly`] for the editor, where an identifier
     /// replaced by its literal is one hover that resolves to nothing.
     pub lets: LetPropagation,
+    /// The crates of a workspace build, for symbol mangling. `None` when one
+    /// crate is compiled alone: every symbol is then the entry crate's.
+    pub crate_symbols: Option<Rc<CrateSymbols>>,
 }
 
 impl PipelineConfig {
@@ -215,9 +212,9 @@ impl PipelineConfig {
     fn with_transforms(transforms: TransformsToggle) -> Self {
         Self {
             transforms,
-            diagnostics: DiagnosticToggle::All,
             simd_capabilities: None,
             lets: LetPropagation::Substitute,
+            crate_symbols: None,
         }
     }
 
@@ -228,6 +225,7 @@ impl PipelineConfig {
                 .simd_capabilities
                 .unwrap_or_else(SimdCapabilities::baseline),
             lets: self.lets,
+            crate_symbols: self.crate_symbols.clone(),
             faults: Vec::new(),
         }
     }
@@ -244,7 +242,6 @@ impl PipelineConfig {
             cfg.transforms.disable(*transform);
         }
         cfg.lets = LetPropagation::ConstOnly;
-        cfg.diagnostics = DiagnosticToggle::ErrorsOnly;
         cfg
     }
 }
@@ -361,7 +358,6 @@ mod tests {
     fn lsp_preset_disables_inline_trivial() {
         let cfg = PipelineConfig::for_lsp();
         assert!(!cfg.transforms.inline_trivial);
-        assert_eq!(cfg.diagnostics, DiagnosticToggle::ErrorsOnly);
     }
 
     #[test]

@@ -5,7 +5,7 @@
 //! into local-receiver stores the escape / arena promotion already handles —
 //! no new promotion analysis, no IPO clone.
 //!
-//! Entry: after `synth_dtor`, before `escape_promote`, never post-check (a
+//! Entry: after `synth_destructors`, before `escape_promote`, never post-check (a
 //! post-escape inline is invisible to arena promotion, so the child would stay
 //! on the heap).
 //!
@@ -33,7 +33,7 @@
 //!
 //! The splice must run before `escape_promote` for promotion to see the inlined
 //! stores; a post-check inline would leave every child on the heap even though the
-//! container is stack-confined. It sits after `synth_dtor`, so the synthesised
+//! container is stack-confined. It sits after `synth_destructors`, so the synthesised
 //! destructor of the class it inlines into is already in place.
 
 mod substitute;
@@ -434,7 +434,7 @@ mod tests {
     }
 
     /// Stamp `Pair`'s `ClassFacts::dtor` — the fact `compute_eligible`'s gate
-    /// reads, standing in for what `synth_dtor` writes in a real pipeline.
+    /// reads, standing in for what `synth_destructors` writes in a real pipeline.
     fn set_pair_dtor(p: &mut HirProgram, origin: DtorOrigin) {
         p.types_def_mut(TypeId::new(1))
             .and_then(|d| d.class_facts_mut())
@@ -730,7 +730,11 @@ mod tests {
         set_pair_dtor(&mut p, DtorOrigin::UserWritten(FunctionId::new(0)));
         run(&mut p);
         let stmts = caller_stmts(&p);
-        assert_eq!(stmts.len(), 1, "no splice for a non-synth-dtor container");
+        assert_eq!(
+            stmts.len(),
+            1,
+            "no splice for a container whose destructor is not synthesised"
+        );
         let HirStmtKind::VariableDecl(d) = &stmts[0].kind else {
             unreachable!("the decl is untouched");
         };

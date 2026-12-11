@@ -13,7 +13,6 @@ use axle_hir::{HirExpr, VectorOp, VectorShape};
 
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
-use crate::hir_builder::expr::dispatch::calls::return_ty;
 
 /// A value-receiver vector call whose arguments are already lowered.
 pub(super) struct VectorCall {
@@ -77,7 +76,7 @@ pub(super) fn check_vec_operands(
 /// Recovery node typed by the op's return shape (used on an arity miss
 /// for the receiver-only / `Eq` ops).
 pub(super) fn rec_err(ctx: &mut LowerCtx, shape: VectorShape, op: VectorOp, span: Span) -> HirExpr {
-    ctx.make_error(span, return_ty::vector_builtin_return_type(shape, op))
+    ctx.make_error(span, op.result_type(shape))
 }
 
 /// Move the single trailing arg out of `v`.

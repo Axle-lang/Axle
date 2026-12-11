@@ -13,8 +13,9 @@
 //! phase ordering in `orchestrate`, not expressible here.
 //!
 //! Most rows derive facts and destroy none, so their invalidation set is empty
-//! by construction ([`StampPass`]). The six that **rewrite** (`realloc_idiom`,
-//! `fault_lower`, `accessor_coalesce`, `narrowing_roundtrip`, `mersenne_modulo`, `trait_box_synth`) declare theirs ([`RewritePass`]) —
+//! by construction ([`StampPass`]). The seven that **rewrite** (`realloc_idiom`,
+//! `fault_lower`, `accessor_coalesce`, `narrowing_roundtrip`, `mersenne_modulo`,
+//! `trait_box_synth`, `field_inline`) declare theirs ([`RewritePass`]) —
 //! "destroys nothing, and here is why" is a different statement from "nobody
 //! looked".
 

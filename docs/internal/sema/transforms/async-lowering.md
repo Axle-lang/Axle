@@ -299,7 +299,7 @@ observes it.
 ### 2. `frame`
 
 `frame` synthesises the `__AsyncFrame$<fn>` class as a post-freeze append (the
-`synth_dtor` precedent).
+`synth_destructors` precedent).
 
 ```text
 field 0          __state : i64    ← the event loop reads ONLY this word

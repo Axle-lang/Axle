@@ -841,9 +841,9 @@ class invariant). Two routes: make `range` follow the fields, or export to `nonn
 ### 5.5 — The null guard at teardown
 
 `arr.free.guard.null` remains at every release of an array field. The fact "this field receives a fresh
-allocation at the constructor and is never reset to null" is stamped nowhere, and it touches `synth_dtor`.
+allocation at the constructor and is never reset to null" is stamped nowhere, and it touches `synth_destructors`.
 
-**Where**: `hir_builder/synth_dtor/mod.rs` (the synthesised destructor, tested by
+**Where**: `hir_passes/memory/synth_destructors/mod.rs` (the synthesised destructor, tested by
 `synthesises_dtor_for_owned_array_field`); the guard is emitted by `hir_codegen/mem/`.
 **What blocks**: no fact "field allocated at the constructor, never reset to null" is stamped; the destructor
 cannot omit it.

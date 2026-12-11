@@ -1,7 +1,7 @@
-//! The array half of owned-string ownership: free the **elements** of a local
+//! Free the **elements** of a local
 //! `string[]` whose strings this scope alone owns.
 //!
-//! [`super`] answers the same question for a scalar `let s : string = <producer>`.
+//! [`crate::hir_analyses::ffi_string_ownership`] answers the same question for a scalar `let s : string = <producer>`.
 //! For `string[]` the scope-exit release frees the pointer buffer and never walks
 //! the strings, so filling an array with `I64::toString(i)` and abandoning it
 //! leaks every payload — invisible on a small case, dominating RSS on a large one.
@@ -50,10 +50,11 @@
 //! sample fails without it; it stays because it answers the cheapest question, is
 //! this buffer even ours, so the reasoning does not rest on three other rules each
 //! being complete.
+//!
 //! # Why here, and why it rewrites rather than stamps
 //!
-//! This runs in `ffi_string_ownership`'s stage, which is the one point in
-//! the pipeline where both halves are true: `drop_insertion` has already
+//! This runs behind the blocking checks, the one point in the pipeline where
+//! both of its inputs exist: `drop_insertion` has already
 //! emitted the release statements (so there is something to upgrade), and
 //! `returns_owned_string` has already run (so the producer facts are
 //! complete). A stamp would need a field on `HirLocal` and a consumer that
@@ -73,12 +74,12 @@ use axle_hir::{
     HirStmtKind, HirType, LocalId,
 };
 
-use super::facts::OwnedStringFacts;
+use crate::hir_analyses::ffi_string_ownership::OwnedStringFacts;
 use disqualify::disqualified_arrays;
 
 /// Upgrade the element cleanup of every local `string[]` proven to own its
 /// payloads, in every user function.
-pub(super) fn compute(program: &mut HirProgram) {
+pub(crate) fn run(program: &mut HirProgram) {
     let facts = OwnedStringFacts::build(program);
     for f in program.iter_user_functions_mut() {
         upgrade_function(f, &facts);

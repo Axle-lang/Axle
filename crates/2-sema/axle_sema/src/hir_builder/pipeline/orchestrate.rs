@@ -1,4 +1,5 @@
-//! `SemaPipeline` — the named-stage orchestrator for AST → HIR.
+//! `SemaPipeline` — the driver of a whole sema run: lowering, then the four
+//! pass tables.
 //!
 //! One method per phase. The driver
 //! [`SemaPipeline::run_recovering`] encodes the phase ordering, the two
@@ -11,6 +12,7 @@
 
 use std::collections::HashMap;
 use std::mem;
+use std::rc::Rc;
 
 use axle_ast::Program;
 use axle_common::{timed, Profiler};
@@ -18,6 +20,7 @@ use axle_hir::{CrateId, HirProgram};
 
 use super::support::{sort_errors, CrateFront};
 use super::whole_order;
+use crate::hir_analyses::crate_symbols::CrateSymbols;
 use crate::hir_builder::LowerCtx;
 use crate::hir_passes::pipeline::{PipelineConfig, TransformsToggle};
 use crate::pass::report::report_mandatory_transform;
@@ -36,15 +39,11 @@ pub(crate) struct SemaPipeline<'a> {
     /// path; N on the workspace path.
     pub(super) crates: Vec<CrateFront<'a>>,
     /// `true` for a workspace build (≥1 declared crate boundary): enables
-    /// the base/local view split, per-crate export recording, and
-    /// crate-symbol mangling. `false` keeps the single-crate behaviour
+    /// the base/local view split and per-crate export recording. `false` keeps the single-crate behaviour
     /// byte-for-byte.
     pub(super) multi: bool,
-    /// `CrateId` → package name, for crate-symbol mangling. Empty on the
-    /// single-crate path.
-    pub(super) crate_names: HashMap<CrateId, String>,
-    /// The build's entry crate (the root `bin`). Its symbols stay
-    /// unmangled; only dependency crates are crate-symbol-mangled.
+    /// The build's entry crate (the root `bin`): the crate whose bodies are
+    /// judged whole when the unreached ones are dropped.
     pub(super) root_bin: CrateId,
     /// Drained from `ctx` once lowering finishes, then carried through
     /// the late phases. Kept separate from `ctx` so those phases can
@@ -111,6 +110,13 @@ impl<'a> SemaPipeline<'a> {
         }
         // The editor path leaves this `None` and keeps the baseline lanes.
         cfg.simd_capabilities = ctx.opts.simd_capabilities;
+        cfg.crate_symbols = match multi {
+            true => Some(Rc::new(CrateSymbols {
+                names: crate_names,
+                entry: root_bin,
+            })),
+            false => None,
+        };
         // A mandatory transform is not a comparison knob, so the request is
         // reported, not granted.
         let mut errors = Vec::new();
@@ -124,7 +130,6 @@ impl<'a> SemaPipeline<'a> {
             cfg,
             crates,
             multi,
-            crate_names,
             root_bin,
             errors,
             prof,

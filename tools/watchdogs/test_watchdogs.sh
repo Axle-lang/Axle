@@ -156,8 +156,8 @@ expect_gate pass check_release_filed_through_one_door.sh \
     "the door, the two justified sites, and a test module"
 
 # check_pass_is_scheduled — the gate's whole value is that a *new* hand-placed
-# pass is rejected while the ten that predate the tables are not. Both fixtures
-# are needed to pin that: the bad one adds a twelfth pass beside a listed
+# pass is rejected while the ones that predate the tables are not. Both fixtures
+# are needed to pin that: the bad one adds a pass in each spelling beside a listed
 # exception (so a gate that merely counted, or that allowlisted by file, would
 # pass it), and the good one includes a *table* file naming an unlisted pass —
 # because a table naming passes is the thing this gate wants more of, and a gate

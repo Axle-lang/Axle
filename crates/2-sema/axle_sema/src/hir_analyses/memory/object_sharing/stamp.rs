@@ -7,8 +7,7 @@ use axle_hir::{ClassSharing, HirProgram, SharingSite, SharingWitness, SharingWit
 
 use axle_sema_kernel::ownership::{Arity, Sharing};
 
-/// The label every decision of this pass is filed under: the schedule's.
-const PASS: &str = "object-sharing";
+use super::PASS_NAME;
 
 /// Stamp every class's verdict, the sites behind them, and one journal entry per
 /// site that kept a class from being sole.
@@ -62,7 +61,7 @@ fn file_decision(program: &HirProgram, site: SharingSite) {
         SharingWitnessKind::TraitObjectSlot => Blocker::TraitObjectHasNoCountedRelease,
     };
     record(|| Decision {
-        pass: PASS,
+        pass: PASS_NAME,
         function: site.function,
         node: site.node,
         subject: Subject::ObjectSharing,

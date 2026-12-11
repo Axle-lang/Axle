@@ -32,9 +32,30 @@ pub fn analyze_workspace(
 ) -> Result<HirProgram, Vec<SemanticError>>;
 ```
 
-`AnalyzeOptions` constructors: `for_user`, `for_stdlib`, `with_stdlib(meta)`, `for_stdlib_with(meta)`, `for_lsp(meta)`, `for_lsp_stdlib(meta)`; builder-style choices `with_trivial_inlining(TrivialInlining)`, `with_entry_point(EntryPoint)`, `in_module(&str)`, `with_profiler(&Profiler)`. The struct carries `stdlib_meta`, `is_stdlib_module`, `module_path`, `trivial_inlining`, `optional_passes` (the `-O0` floor: the optional `Optimise` transforms are skipped at `OptionalPasses::Floor`), `simd_capabilities: Option<SimdCapabilities>` (populated by the CLI from the codegen-side host scrape, `None` in tests), `entry_point`, and a borrowed `profiler: Option<&Profiler>` (set only on `axle build --verbose`).
+### `AnalyzeOptions`
 
-Callers never reach into `hir_builder` — everything goes through `analyze_with_opts`. The CLI uses `for_user` / `with_stdlib`; the LSP uses `for_lsp(meta)` — the named preset that sets `TrivialInlining::Disabled` (preserving original Call shapes hover / signature-help / goto-def need) and `EntryPoint::Optional` (so `main`-less snippets don't flood diagnostics). The `TrivialInlining::Disabled` signal routes the orchestrator to `PipelineConfig::for_lsp()`.
+| Kind | Names |
+|---|---|
+| Constructors | `for_user`, `for_stdlib`, `with_stdlib(meta)`, `for_stdlib_with(meta)`, `for_lsp(meta)`, `for_lsp_stdlib(meta)` |
+| Builder-style choices | `with_trivial_inlining(TrivialInlining)`, `with_entry_point(EntryPoint)`, `in_module(&str)`, `with_profiler(&Profiler)` |
+
+| Field | Note |
+|---|---|
+| `stdlib_meta`, `is_stdlib_module`, `module_path`, `trivial_inlining`, `entry_point` | |
+| `optional_passes` | the `-O0` floor: the optional `Optimise` transforms are skipped at `OptionalPasses::Floor` |
+| `simd_capabilities: Option<SimdCapabilities>` | populated by the CLI from the codegen-side host scrape, `None` in tests |
+| `profiler: Option<&Profiler>` | borrowed, set only on `axle build --verbose` |
+
+Callers never reach into `hir_builder`: everything goes through
+`analyze_with_opts`.
+
+| Caller | Preset | What it sets |
+|---|---|---|
+| the CLI | `for_user` / `with_stdlib` | |
+| the LSP | `for_lsp(meta)` | `TrivialInlining::Disabled`, which preserves the original `Call` shapes hover / signature-help / goto-def need, and `EntryPoint::Optional`, so `main`-less snippets do not flood diagnostics |
+
+The `TrivialInlining::Disabled` signal routes the driver to
+`PipelineConfig::for_lsp()`.
 
 ## Navigation
 
@@ -43,7 +64,7 @@ Callers never reach into `hir_builder` — everything goes through `analyze_with
 | [`pipeline/`](pipeline/) | staged orchestration, pre-passes, configuration |
 | [`lowering/`](lowering/) | AST→HIR contract; `LowerCtx`; type resolution; [match lowering](lowering/match-lowering.md); [method calls and member access](lowering/method-call-dispatch.md); stdlib class synthesis; [generic monomorphisation](lowering/stdlib-generic-monomorphisation.md); int eval; [`copy` and `own` on a struct](lowering/value-gestures.md) |
 | [`typing/`](typing/) | Assignability; nullable & type narrowing; bounds analysis; [traits & generics](typing/traits-and-generics.md) |
-| [`transforms/`](transforms/) | Pre-check & post-check rewrites; [overview](transforms/overview.md) lists all 25 scheduled pass rows (9 pre-check, 16 post-check; 21 `Transform` variants) in order |
+| [`transforms/`](transforms/) | Pre-check & post-check rewrites; [overview](transforms/overview.md) lists every row of the two transform tables in order |
 | [`transforms/reach.md`](transforms/reach.md) | The bodies a binary does not analyse: which functions the entry reaches, what a dropped body changes downstream, and why a wrong verdict is a link error |
 | [`transforms/local-nullability.md`](transforms/local-nullability.md) | Which bindings cannot hold a null: what a value needs, the one reading per body, the per-frame and interprocedural proofs solved as conjunctive systems, and which parameter slots are asked |
 | [`checks/`](checks/) | Blocking diagnostics; [ownership E0501-E0506](checks/ownership.md); [field visibility E0004](checks/visibility.md); exceptions; flow reachability; range checks; async gates; trait conformance |
@@ -51,12 +72,12 @@ Callers never reach into `hir_builder` — everything goes through `analyze_with
   - [`analyses/effects.md`](analyses/effects.md) — `may_throw`, `purity`, `termination`, `cold_fn`, `ffi_string_ownership`
   - [`analyses/shape.md`](analyses/shape.md) — `arena_usage`, `ctor_init`, `loop_shape`, `main_signature`, `template_body`
   - [`analyses/tail-call-inline.md`](analyses/tail-call-inline.md) — `tail_call`, `inline_decision`
-  - [`analyses/lowering-stamps.md`](analyses/lowering-stamps.md) — `alloc_routing`, `index_signedness`, `scalar_signedness`, `loop_unroll`, `loop_arena_scope`, `param_abi_attrs`, `load_abi_attrs`, `access_bytes`, `call_effects`, `tail_expr`, `zero_init`, `subclass_closure`, `ffi_string_ownership`, `intrinsic_lowering`, `atomic_lowering`, `thread_locality`, `address_taken`. (`trait_dispatch_rows` is the per-`(trait, class)` dispatch-row cache, also driven by `run_all`, followed by `thread_locality` and `trait_box_synth`.)
-  - [`analyses/object-layout.md`](analyses/object-layout.md) — `field_inline` + `field_layout`: which owned children live inside their parent, and what order the remaining fields are packed in. Both store a side table whose absent entry is the identity, so an excluded type lays out exactly as declared
-  - [`analyses/value-range.md`](analyses/value-range.md) — `div_guard` + `range` + `bounds_dom` + `bounds_redundancy`: guard-elision analyses (signed div/mod UB guard, array bounds check) over the kernel interval lattice, plus the identical-guard elision that needs no value proof at all and the wider-offset coverage elision a stencil shape needs
-  - [`analyses/relational.md`](analyses/relational.md) — `relational`: bounds-check elision that reasons **between variables** where `value-range` reasons against constants. The difference-bound domain, the forward dataflow over the CFG, class-invariant inference and verification, the interprocedural entry-fact tier, and the limits the corpus exposes
-  - [`analyses/conditional-fault-elision.md`](analyses/conditional-fault-elision.md) — `accessor_shape` + `fault_lower` + `accessor_coalesce`: a general mechanism (not a container feature) that retargets a faulting call when the relational proof discharges its fault guard, and opens the `?? d` over one it cannot discharge into the callee's own guard. `accessor_coalesce` lives under `hir_analyses/bounds/`, not beside `fault_lower`: that folder gathers the passes that *prove* an access in range, and `accessor_coalesce` is the one that proves none — it is there because it opens a fault-guarded read into the callee's own bounds check, which is the same lowering surface the others stamp
-  - [`analyses/decision-journal.md`](analyses/decision-journal.md) — what each pass concluded **and refused**: `Blocker` (the mirror of `Reason`), the schedule-wide `PassObserver` tier, the shared `decision::fields` enumeration the annotated dump and the fingerprint both walk, and `program::hash_program` — which reaches the other three levels a decision is stamped at (local, function, program-level side table)
+  - [`analyses/lowering-stamps.md`](analyses/lowering-stamps.md) — `alloc_routing`, `index_signedness`, `scalar_signedness`, `loop_unroll`, `loop_arena_scope`, `param_abi_attrs`, `load_abi_attrs`, `access_bytes`, `call_effects`, `tail_expr`, `zero_init`, `subclass_closure`, `ffi_string_ownership`, `intrinsic_lowering`, `atomic_lowering`, `thread_locality`, `address_taken`, and `trait_dispatch_rows`, the per-`(trait, class)` dispatch-row cache
+  - [`analyses/object-layout.md`](analyses/object-layout.md) — `field_inline` + `field_layout`: which owned children live inside their parent, and the order the remaining fields are packed in
+  - [`analyses/value-range.md`](analyses/value-range.md) — `div_guard` + `range` + `bounds_dom` + `bounds_redundancy`: guard elision over the kernel interval lattice (signed div/mod guard, array bounds check), plus the identical-guard and wider-offset coverage elisions
+  - [`analyses/relational.md`](analyses/relational.md) — `relational`: bounds-check elision that reasons **between variables**, where `value-range` reasons against constants
+  - [`analyses/conditional-fault-elision.md`](analyses/conditional-fault-elision.md) — `accessor_shape` + `fault_lower` + `accessor_coalesce`: retargets a faulting call when the relational proof discharges its fault guard, and opens the `?? d` over one it cannot discharge into the callee's own guard
+  - [`analyses/decision-journal.md`](analyses/decision-journal.md) — what each pass concluded **and refused**: `Blocker`, the schedule-wide `PassObserver` tier, the `decision::fields` enumeration, and `program::hash_program`
 
 ## Crate layout (`crates/2-sema/axle_sema/src/`)
 
@@ -92,15 +113,15 @@ Sema's checks, transforms and analyses are each authored as a schedule *table* r
   - `orchestrate.rs` — `SemaPipeline`, the driver: lower, freeze, gate.
   - `clean_program.rs` — the late phases that run on a clean program, as a second `impl SemaPipeline`.
   - `front.rs` — the per-crate lowering half: synthesis, name registration, body lowering.
-  - `exports.rs` — export recording for a workspace and crate-symbol mangling.
+  - `exports.rs` — export recording for a workspace.
   - `checks_schedule.rs` — the blocking-check schedule table.
   - `support.rs` — the per-crate input record and the deterministic diagnostic sort.
   - `whole_order.rs` — the tier-rule check across all four schedule tables at once.
 - `passes/` — AST vetting, and the lowering passes: `preregister_ids` (reservations in `preregister_reserve`), `preregister_signatures`, `field_layouts`, `lower_decls`.
 - `tables/` — `names.rs` (phase-1 name → id maps), `signatures.rs` (phase-2 shape tables), `exports.rs`.
 - `narrowing/` — `null_propagate.rs`, `null_scope.rs`.
-- Lowering folders: `ctx/`, `expr/`, `stmt/`, `function/`, `type_def/`, `types/`, `stdlib_class/`, `bounds/`, `int_eval/`.
-- Other: `scope.rs`, `module_key.rs`, `rebound.rs`, `annotation/`, `synth_dtor/`, `visibility/`, `synthesis/`, `declaration_visitor.rs`.
+- Lowering folders: `ctx/`, `expr/`, `stmt/`, `function/`, `type_def/`, `types/`, `stdlib_class/`, `bounds/`.
+- Other: `scope.rs`, `module_key.rs`, `rebound.rs`, `annotation/`, `visibility/`, `synthesis/`, `declaration_visitor.rs`.
 
 #### `hir_checks/`
 
@@ -116,7 +137,7 @@ Blocking diagnostics, sequenced by the `checks_schedule.rs` table (run by the ke
 | `ffi/` | `extern_layout`, `catalogued_import` |
 | `flow/` | reachability, missing return, definite assignment, break/continue, non-bool condition |
 | `ctor_field_init/` | E0740 (a ctor that may leave a non-nullable heap field uninitialised, and the class that declares no constructor to fill one); E0777 (a derived constructor that may complete without reaching `super(...)`) |
-| root | `impl_method_ambiguity` E0785 (two traits supplying one method on one impl-block target), `impl_target_shape` E0783 / E0784 (a block target read through its resolved definition), `impl_unsupported_call` (a bound call to a method an impl marks `unsupported`), `zero_init_owner` (the E0740 predicate: whether a field left at zero is a live pointer that is not there), `allocation_count` E0762, `unsupported_features`, `main_present` |
+| root | `impl_target_shape` E0783 / E0784 (a block target read through its resolved definition), `impl_unsupported_call` (a bound call to a method an impl marks `unsupported`), `zero_init_owner` (the E0740 predicate: whether a field left at zero is a live pointer that is not there), `allocation_count` E0762, `unsupported_features`, `main_present` |
 
 Detail on the less obvious rows:
 
@@ -129,21 +150,72 @@ Detail on the less obvious rows:
 
 #### `hir_passes/`
 
-HIR rewrites. The pre-check / post-check ones are two schedule tables in `hir_passes/transforms_schedule/` (entry points `run_pre_check` / `run_post_check`; the toggle table + presets stay in `hir_passes/pipeline.rs`).
+HIR rewrites. The pre-check and post-check ones are two tables in
+`hir_passes/transforms_schedule/` (entry points `run_pre_check` /
+`run_post_check`); the toggle table and the presets stay in
+`hir_passes/pipeline.rs`.
 
-- **Pre-check:** `const_fold`, `peephole`, `abs_idiom`, `array_idioms`, `retention`, `result_alias`, `factory_inline/`, `ctor_inline/`, `escape_analyse`, `escape/`.
-- **Post-check:** `inline_trivial/`, `self_tail_call/`, `const_fold`/`peephole` cleanup, `safe_field_narrow`, `div_guard` (the body lives in `hir_analyses/arithmetic/div_guard.rs`), `licm/`, `cse`, `dce`, `branch_outline/`, `unzeroed_alloc/`, `monotonic_break/`, `auto_vectorize/`, `gather_prefetch/`, `strength_reduce`, `slot_class/`.
-- **Analyses-phase rewrite:** `numeric/mersenne_modulo/` is the body of the `mersenne_modulo` row of the analyses table (it reads `range`'s intervals, which no transform row can).
-- **Check-interleaved:** `window_proof` (the proof of a bounded slot's stores, run by `hir_analyses/bounds/range`; its verifier is `hir_checks::window_contract`), `payload_binder_move`, `own_arg_temps`, `rebound_shared_params`, `param_rc_convention`, `local_nullability`, `refcount_balance`, `shared_trait_call`, `drop_insertion/`, `shared_trait_destroy`, `return_widening` are rows of the `checks_schedule.rs` table.
-- **`hir_passes::LocalMinter`** is the single pass-temporary local minter (seeded past every id the function has ever minted, not one past the current maximum, since `locals` carries holes; used by `licm`, `self_tail_call`, `drop_insertion`, `upsert_idiom` and async lowering).
+| Where the pass runs | Modules |
+|---|---|
+| Pre-check table | `synth_destructors/`, `bound_dispatch`, `param_passing/`, `for_of_range_end`, `const_fold`, `peephole`, `abs_idiom`, `array_idioms`, `retention`, `result_alias`, `factory_inline/`, `ctor_inline/`, `escape_analyse`, `escape/`, `upsert_idiom/`, `string_acquire/`, `materialize_temps` |
+| Post-check table | `inline_trivial/`, `self_tail_call/`, the `const_fold` / `peephole` cleanups, `safe_field_narrow`, `div_guard` (its body lives in `hir_analyses/arithmetic/div_guard.rs`), `licm/`, `cse`, `dce`, `branch_outline/`, `unzeroed_alloc/`, `monotonic_break/`, `auto_vectorize/`, `gather_prefetch/`, `strength_reduce`, `ptr_offset`, `slot_class/` |
+| Blocking table, among the checks | `payload_binder_move`, `own_arg_temps`, `rebound_shared_params`, `param_rc_convention`, `local_nullability`, `refcount_balance`, `shared_trait_call`, `drop_insertion/`, `shared_trait_destroy`, `return_widening` |
+| Analyses table | `numeric/mersenne_modulo/`, the body of the `mersenne_modulo` row: it reads `range`'s intervals, which no transform row can |
+
+`window_proof`, the eleventh transform of the blocking table, is run by
+`hir_analyses/bounds/range`; its verifier is `hir_checks::window_contract`.
+
+`hir_passes::LocalMinter` is the single pass-temporary local minter. It is
+seeded past every id the function has ever minted, not one past the current
+maximum, since `locals` carries holes. `licm`, `self_tail_call`,
+`drop_insertion`, `upsert_idiom` and async lowering use it.
 
 #### `hir_analyses/`
 
-Read-only post-check stamps driven by `hir_analyses::run_all` over the `hir_analyses/schedule.rs` table (its row type, run context, `optional` marker and the `analysis!` / `rewrite!` macros that write a row live in `hir_analyses/schedule_row.rs`, so the table file holds only the ordered rows; the bounds-family rows — `range` / `bounds_dom` / `bounds_redundancy`, then the relational-fault group through the three `*_post_fault` rows — are split out into `hir_analyses/schedule_bounds.rs` and spliced back at their two points, `template_body` / `realloc_idiom` sitting between them).
+Read-only post-check stamps, driven by `hir_analyses::run_all` over the
+analyses table.
 
-**Rows, in order:** `error_numbering`, `may_throw`, `tail_call`, `call_effects`, `purity`, `termination`, `cold_fn`, `arena_usage`, `nofree`, `ctor_init`, `zero_init`, `loop_shape`, `alloc_routing/`, `loop_arena_scope`, `trip_count`, `loop_unroll/`, `len_source`, `field_len`, `index_signedness/`, `scalar_signedness`, `range/`, `bounds_dom/`, `bounds_redundancy/`, `template_body`, `realloc_idiom`, `callee_writes`, `relational/`, `accessor_shape`, `fault_lower`, `accessor_coalesce/` (three files: `shape.rs` the accessor table and the opening, `rewrite.rs` the walk, `mod.rs` the soundness statement), `narrowing_roundtrip`, `may_throw_post_fault`, `tail_call_post_fault`, `call_effects_post_fault`, `positive_range`, `loop_invariant_divisor`, `main_signature`, `tail_expr`, `param_abi_attrs`, `param_ref_attrs`, `load_abi_attrs`, `inline_decision`, `subclass_closure`, `trait_dispatch_rows`, `thread_locality/`, `trait_box_synth`, `trait_impl_closure`, `rtti_layout`, `field_inline`, `field_layout`, `shared_weak_usage`, `callee_writes_final`, `loop_bounds_hoist/`, `intrinsic_lowering`, `atomic_lowering`, `join_release`, `thread_result_release`, `abandoned_release`, `address_taken`, `call_convention`, `failure_record`, `nonneg_params`, `short_trip`, `unpredictable_branch`, `array_count_check_downgrade`, `assume_utility`, `mersenne_modulo`, `access_bytes`, `field_receiver`, `monitor_exclusion`, `hash_key_usage`.
+| File | Holds |
+|---|---|
+| `schedule.rs` | the ordered rows |
+| `schedule_row.rs` | the row type, the run context, the `optional` marker and the `analysis!` / `rewrite!` macros that write a row |
+| `schedule_bounds.rs` | the bounds-family rows (`range` / `bounds_dom` / `bounds_redundancy`, then the relational-fault group through the three `*_post_fault` rows), spliced back at their two points, `template_body` / `realloc_idiom` sitting between them |
 
-**Run earlier:** `returns_owned_string` and `ffi_string_ownership` run in `pipeline/clean_program.rs` because they need a pre-rewrite HIR shape. `returns_owned_string` runs twice: before `string_acquire`, which consults it, and again after it, so a view the transform wrapped in `__string_clone` is seen as the caller's to free.
+**Rows, in order:**
+
+```
+error_numbering · may_throw · tail_call · call_effects · purity · termination
+cold_fn · arena_usage · nofree · ctor_init · zero_init · loop_shape
+alloc_routing · loop_arena_scope · trip_count · loop_unroll · len_source
+field_len · index_signedness · scalar_signedness · range · bounds_dom
+bounds_redundancy · template_body · realloc_idiom · callee_writes · relational
+accessor_shape · fault_lower · accessor_coalesce · narrowing_roundtrip
+may_throw_post_fault · tail_call_post_fault · call_effects_post_fault
+positive_range · loop_invariant_divisor · main_signature · tail_expr
+param_abi_attrs · param_ref_attrs · load_abi_attrs · inline_decision
+subclass_closure · trait_dispatch_rows · thread_locality · trait_box_synth
+trait_impl_closure · rtti_layout · field_inline · field_layout
+shared_weak_usage · callee_writes_final · loop_bounds_hoist
+intrinsic_lowering · atomic_lowering · join_release · thread_result_release
+abandoned_release · address_taken · call_convention · failure_record
+return_pointer_claim · window_claims · nonneg_params · short_trip
+unpredictable_branch · array_count_check_downgrade · assume_utility
+mersenne_modulo · access_bytes · field_receiver · monitor_exclusion
+hash_key_usage
+```
+
+`accessor_coalesce/` is three files: `shape.rs` the accessor table and the
+opening, `rewrite.rs` the walk, `mod.rs` the soundness statement.
+
+**Run earlier.** Some stamps need a pre-rewrite HIR shape and are rows of earlier
+tables:
+
+- `site_constructor`, `object_sharing` and `crate_symbols`, among the five rows
+  that open the pre-check table.
+- `returns_owned_string`, a row of the pre-check table. It runs twice: before
+  `string_acquire`, which consults it, and again after it, so a view the
+  transform wrapped in `__string_clone` is seen as the caller's to free.
+- `ffi_string_ownership`, the last row of the blocking table.
 
 **`analyses_run` bits.** Each row flips its bit through `HirProgram::mark_analysis_ran`, the mask's one write door, via the schedule's `on_ran` hook, so `assert_analyses_ran` (debug build) catches any pass that didn't execute before codegen consumed the program.
 
@@ -275,7 +347,10 @@ answers. The rows, then :
 Run before any HIR rewrite that depends on their decisions. Diagnostics carry their span and an actionable hint; the checker collects every error in the function before returning, never bails on the first one.
 
 - **Ownership** — `mut` / `own` parameter prefixes (+ `Shared<T>` type) drive consume / borrow tracking. Descends into the bodies of `Throw`, `TryCatch`, `Synchronized`, `SuperCall` and `Defer`.
-- **Exception** — every thrown / propagated exception must be listed in the enclosing `!` error set or caught (E0005); throwing a non-exception value is rejected (E0001, `throw_non_exception` / `catch_non_throwable`). The hierarchy is walked structurally via `is_exception_class()`, not against a name allowlist, and the rule is the same on both sides of the stdlib seam: there is one error model and no unchecked exemption.
+- **Exception** — every thrown or propagated exception must be listed in the enclosing `!` error set or caught (E0005).
+  - Throwing a non-exception value is rejected (E0001, `throw_non_exception` / `catch_non_throwable`).
+  - The hierarchy is walked structurally via `is_exception_class()`, not against a name allowlist.
+  - The rule is the same on both sides of the stdlib seam: one error model, no unchecked exemption.
 - **Type** — assignability, nullable narrowing, bounds inference (`N < i` mirror form, `i == N` equality narrowing on `Add` / `Sub` / `Mul`).
 - **Flow reachability** — unreachable-code detection, missing-return detection on non-`void` functions, try-catch exhaustiveness.
 

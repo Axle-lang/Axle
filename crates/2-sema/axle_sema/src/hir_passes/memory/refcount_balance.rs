@@ -250,7 +250,7 @@ impl<'a> Walker<'a> {
     ///   would free + dtor the object mid-statement.
     /// - `obj.field = p` / `arr[i] = p` — co-ownership into a **class field**
     ///   or an **array slot**: inc the stored reference. The field's
-    ///   `synth_dtor` `RefcountDec` (class field) or the container's
+    ///   `synth_destructors` `RefcountDec` (class field) or the container's
     ///   per-element `FreeArray { RefcountDec }` (array element) releases it
     ///   at scope exit. The source keeps its own dec (co-own, not a move), so
     ///   N stores of one `Shared` raise the count by N and the N field / slot
@@ -805,7 +805,7 @@ mod tests {
     }
 
     /// `obj.field = p;` as a **statement** — a `Shared` stored into a class
-    /// field is co-ownership; the field's `synth_dtor` scope-exit
+    /// field is co-ownership; the field's `synth_destructors` scope-exit
     /// `RefcountDec` must be balanced by a `RefcountInc` at the store.
     #[test]
     fn test_balance_shared_field_store_stmt_emits_inc() {
@@ -829,7 +829,7 @@ mod tests {
     /// position — a single-expression constructor
     /// body (`constructor(p){ self.item = p; }`) lowers the field store to
     /// the block result, not a statement. `refcount_balance` must balance
-    /// the result too, or the co-own inc is dropped while `synth_dtor`
+    /// the result too, or the co-own inc is dropped while `synth_destructors`
     /// still emits the field dec → premature free → the owner's later
     /// `axle_refcount_decrement` hits an already-zero count and aborts.
     #[test]
@@ -899,7 +899,7 @@ mod tests {
     }
 
     /// A `Consumes` `Shared` parameter co-owned into a field is
-    /// ref-incremented — the field's `synth_dtor` decrements it, so the
+    /// ref-incremented — the field's `synth_destructors` decrements it, so the
     /// store inc balances the teardown dec (the default, unchanged path).
     #[test]
     fn test_balance_consumes_param_field_store_emits_inc() {

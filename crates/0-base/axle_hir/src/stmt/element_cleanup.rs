@@ -173,7 +173,7 @@ impl ArrayElementCleanup {
     /// and never dropped twice.
     ///
     /// The one classifier shared by `hir_passes::drop_insertion` (a
-    /// local `T[]`'s scope-exit cleanup), `hir_builder::synth_dtor`
+    /// local `T[]`'s scope-exit cleanup), `hir_passes::synth_destructors`
     /// (an owned `T[]` field's destructor cleanup) and
     /// `hir_analyses::alloc_routing` (whether a `new T[n]` buffer must be
     /// zeroed for that walk).

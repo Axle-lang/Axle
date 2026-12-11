@@ -120,7 +120,7 @@ fn frame_fields_mut(program: &mut HirProgram, tid: TypeId) -> Option<&mut Vec<Hi
 }
 
 /// Synthesise the frame class for `program.functions[idx]`
-/// (post-freeze append, the `synth_dtor` precedent: fresh `TypeId`,
+/// (post-freeze append, the `synth_destructors` precedent: fresh `TypeId`,
 /// no existing id shifts) and return its layout map.
 pub(super) fn build_for(program: &mut HirProgram, idx: usize, span: Span) -> FrameLayout {
     let f = &program.functions[idx];

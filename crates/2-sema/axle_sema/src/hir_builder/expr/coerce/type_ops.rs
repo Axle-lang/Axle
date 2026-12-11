@@ -3,7 +3,7 @@
 //! The HIR `Cast` variant carries a [`CastKind`] that tells codegen
 //! which LLVM instruction to emit (integer widen / truncate,
 //! float-to-int, up / downcast, …). Picking the right kind requires
-//! both the source and target types to be known, and [`classify_cast`]
+//! both the source and target types to be known, and [`CastKind::between`]
 //! is the door that picks — including the pairs it refuses, which it
 //! answers `None` for so the caller can diagnose.
 //!
@@ -23,8 +23,7 @@ use axle_hir::{
 use axle_sema_kernel::interval::Interval;
 
 use super::cast_classify::{
-    classify_cast, classify_user_cast, is_enum_type, nullable_value_cast, UserCastReject,
-    UserCastVerdict,
+    classify_user_cast, is_enum_type, nullable_value_cast, UserCastReject, UserCastVerdict,
 };
 use super::fn_ptr_cast;
 use crate::error::msg::types;
@@ -124,7 +123,7 @@ pub(crate) fn cast(
     // User↔User goes through a hierarchy-aware classifier first, to tell an
     // upcast (safe Reinterpret) from a downcast (rejected unless a preceding `is`
     // narrowed the source) and from unrelated pairs (impossible match);
-    // `classify_cast` handles every other shape.
+    // `CastKind::between` handles every other shape.
     let kind = match classify_user_cast(ctx, &source.ty, &to) {
         Some(UserCastVerdict::Reject(reason)) => {
             let (from_p, to_p) = ctx.pretty_pair(&source.ty, &to);
@@ -139,7 +138,7 @@ pub(crate) fn cast(
             return ctx.make_error(span, to);
         }
         Some(UserCastVerdict::Accept(k)) => Some(k),
-        None => classify_cast(&source.ty, &to),
+        None => CastKind::between(&source.ty, &to),
     };
     // Unclassifiable casts (`42 as bool`, `"x" as i32`) get a
     // diagnostic rather than a silent LLVM bitcast — return an

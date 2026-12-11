@@ -10,7 +10,7 @@
 //! "shared" there would free at teardown what a copy still holds.
 //!
 //! Entry: AST→HIR complete, before any destructor is pushed. Exit: the answer,
-//! which `synth_dtor::run` stamps through `HirProgram::set_field_payloads`.
+//! which `synth_destructors::run` stamps through `HirProgram::set_field_payloads`.
 
 use axle_hir::{FieldPayloadOwnership, HirProgram};
 
@@ -18,7 +18,7 @@ use axle_hir_facts::ownership::reclaim::CleanMoveIns;
 
 use super::{owned_string_fields, shared_slots};
 use crate::hir_analyses::ffi_string_ownership::OwnedStringFacts;
-use crate::hir_analyses::memory::ProgramCallees;
+use crate::hir_passes::drop_insertion::ProgramCallees;
 
 /// Decide both facts over `program`.
 pub(crate) fn decide(program: &HirProgram, strings: &OwnedStringFacts) -> FieldPayloadOwnership {

@@ -9,7 +9,7 @@ synthesised by sema.
 allocation that no scope exit releases on its own. The destructor is the one
 place that does, and it runs once per instance.
 
-**How to read it.** Sema builds the destructor body as HIR (`hir_builder::synth_dtor`),
+**How to read it.** Sema builds the destructor body as HIR (`hir_passes::synth_destructors`),
 one cleanup statement per owned field. Codegen emits the body like any other
 function. The release shape of each field is chosen by sema and read off the
 statement; codegen never re-derives it.
@@ -21,8 +21,8 @@ Related: [`destructors.md`](destructors.md) (index), [`explicit-drop.md`](explic
 
 | Class declares | Destructor | Per-field cleanup |
 |---|---|---|
-| `drop()` | the user body, then a tail (`synth_dtor::explicit_tail`) | one statement per owned field the body leaves alone, after the body |
-| no `drop()`, owns heap fields | synthesised by `hir_builder::synth_dtor` | one statement per owned field |
+| `drop()` | the user body, then a tail (`synth_destructors::explicit_tail`) | one statement per owned field the body leaves alone, after the body |
+| no `drop()`, owns heap fields | synthesised by `hir_passes::synth_destructors` | one statement per owned field |
 | no `drop()`, owns no heap field, has an ancestor with a destructor | chain-only | none |
 | no `drop()`, owns nothing, no ancestor destructor | none (`DtorOrigin::None`) | none |
 
@@ -36,7 +36,7 @@ The doubt runs toward a leak. A field the body only reads *through*
 
 ### Which types end with a destructor
 
-`synth_dtor/teardown_set.rs` (`TeardownSet`) answers it before any function is
+`synth_destructors/teardown_set.rs` (`TeardownSet`) answers it before any function is
 pushed. Each reason closes over the one before it:
 
 | # | Reason | How it is found |
@@ -53,7 +53,7 @@ in.
 `TeardownSet::nearest_base_with_destructor` is the chain target: the closest
 ancestor in the set.
 
-Guard: `crates/2-sema/axle_sema/src/hir_builder/synth_dtor/teardown_set_tests.rs`.
+Guard: `crates/2-sema/axle_sema/src/hir_passes/memory/synth_destructors/teardown_set_tests.rs`.
 
 ## The explicit `drop()` body
 
@@ -71,13 +71,13 @@ which the walk never releases.
 
 A non-generic **stdlib** class that declares `drop()` (the `FILE*`-backed io
 classes) reaches a user program as an extern destructor bound to the body compiled
-into `stdlib.bc` (`HirClassExport::has_destructor`). `synth_dtor` sees the class as
+into `stdlib.bc` (`HirClassExport::has_destructor`). `synth_destructors` sees the class as
 having an explicit destructor and adds nothing, so an object holding one in a field
 closes it at teardown.
 
 ## The synthesised body
 
-Built by `hir_builder::synth_dtor` (`plan.rs::build_body`):
+Built by `hir_passes::synth_destructors` (`plan.rs::build_body`):
 
 1. one cleanup per owned field, in **reverse declaration order** (LIFO, mirroring
    scope exit);
@@ -99,7 +99,7 @@ registry.
 
 ## Field release shapes
 
-`hir_builder::synth_dtor::field_cleanup::owned_field_cleanup` maps each owned field
+`hir_passes::synth_destructors::field_cleanup::owned_field_cleanup` maps each owned field
 type to a `FieldCleanup`, and `field_cleanup_stmts_with_receiver` builds the statements.
 
 | Field type | `FieldCleanup` | Emitted release | Null handling |
@@ -181,7 +181,7 @@ and constructor-inlining gates see the class as owning before any proof exists.
 
 `drop_insertion` solves the plan over the transformed program and, before it rewrites a
 body, deletes from every destructor the candidates that plan does not prove
-(`synth_dtor::enum_teardown::prune`, driven from
+(`synth_destructors::enum_teardown::prune`, driven from
 `drop_insertion/program/enum_teardown_check.rs` in the driver prologue).
 
 It then checks the teardowns left against the plan both ways
@@ -238,12 +238,12 @@ field as the raw slot it is.
 ## `T[]` fields and the shared-slot test
 
 A `T[]` field of owned objects is walked only while nothing else can hold a slot's
-object. `synth_dtor/shared_slots.rs` lists the fields that some element store fills
+object. `synth_destructors/shared_slots.rs` lists the fields that some element store fills
 with a value that is not a unique owner: an allocation, a `null`, a clean temporary,
 a call whose callee hands its result over, or an `own` parameter read once. The call
 verdict is `CalleeReturns::hands_over`, read off `ProgramCallees::returns()`. It is
-solved over the program as `synth_dtor` sees it by `ProgramCallees::solved_returns`
-(`synth_dtor/field_payloads.rs`), reached through `hir_analyses::memory`. It is a second solve: it omits the taken-element
+solved over the program as `synth_destructors` sees it by `ProgramCallees::solved_returns`
+(`synth_destructors/field_payloads.rs`), reached through `hir_analyses::memory`. It is a second solve: it omits the taken-element
 refinement `drop_insertion` applies, which only adds verdicts that hand a result over, so
 this list can name a field the store-time reclaim would treat as owned and leak its
 objects, never the reverse. `drop_insertion` refuses, as an internal error
@@ -258,7 +258,7 @@ The direction this test errs is a leak. A store through a local alias of the buf
 names no field and is not seen.
 
 **One decision for the destructor and the reclaim.** The shared-slot list and the
-owned-`string` fields are decided once, by `crates/2-sema/axle_sema/src/hir_builder/synth_dtor/field_payloads.rs`, and
+owned-`string` fields are decided once, by `crates/2-sema/axle_sema/src/hir_passes/memory/synth_destructors/field_payloads.rs`, and
 stamped on `HirProgram::ownership_proofs` (`set_field_payloads`). The overwrite
 reclaim (`drop_insertion`'s `FieldPlan::build`) reads that stamp through
 `owns_string_field` / `slots_may_be_shared` instead of asking again on the
@@ -310,7 +310,7 @@ container takes a payload with no other owner.
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| Owned-class (`HeapOwned`) elements of a generic collection | refused with E0604 at instantiation (`hir_builder::stdlib_class::instantiate::bounds`). The `ArrayElementCleanup::DtorThenFree` disposition exists but no collection reaches it. A `Trait` element is supported: `slot_ownership::classify` stamps the move-in and the `TraitObject` release, and the instance destructor's field walk dispatches on the slot's tag. | Lifting the gate needs the element's store-side acquisition stamped, and the element fields stamped in `hir_builder::synth_dtor` for monomorphised instances, read by `field_cleanup::owned_field_cleanup`. |
+| Owned-class (`HeapOwned`) elements of a generic collection | refused with E0604 at instantiation (`hir_builder::stdlib_class::instantiate::bounds`). The `ArrayElementCleanup::DtorThenFree` disposition exists but no collection reaches it. A `Trait` element is supported: `slot_ownership::classify` stamps the move-in and the `TraitObject` release, and the instance destructor's field walk dispatches on the slot's tag. | Lifting the gate needs the element's store-side acquisition stamped, and the element fields stamped in `hir_passes::synth_destructors` for monomorphised instances, read by `field_cleanup::owned_field_cleanup`. |
 
 ## See also
 

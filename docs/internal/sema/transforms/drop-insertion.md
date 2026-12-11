@@ -84,7 +84,7 @@ and the `//!` that states the mutation window; `driver.rs` is the entry.
 
   What a field owns of its payload (an owned `string`, slots no other owner holds) is
   not derived here: `FieldPlan::build` reads `HirProgram::ownership_proofs`, the
-  decision `synth_dtor` wrote the destructors from (`crates/2-sema/axle_sema/src/hir_builder/synth_dtor/field_payloads.rs`).
+  decision `synth_destructors` wrote the destructors from (`crates/2-sema/axle_sema/src/hir_passes/memory/synth_destructors/field_payloads.rs`).
 - `walk/walker.rs` holds the per-function state the pass threads; `walk/for_function.rs`
   builds it. The readings it assembles from several program tables — which arguments a
   call moves, what a callee's result hands over, which locals a body moves out — are

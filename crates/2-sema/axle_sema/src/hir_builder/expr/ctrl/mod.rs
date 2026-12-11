@@ -25,7 +25,6 @@ use super::{binary, convert_expression};
 use crate::assignability::{join_branch_types, AssignContext};
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
-use crate::hir_builder::expr::dispatch::calls::wrap_implicit_widening;
 use crate::hir_builder::stmt::block;
 
 pub(crate) fn block_expr(ctx: &mut LowerCtx, body: &AstBlock, span: Span) -> HirExpr {
@@ -99,8 +98,8 @@ pub(crate) fn ternary(
     };
     // Each arm is brought to the result type in the tree, so the two reach the
     // join at one width without the emitter converting either.
-    wrap_implicit_widening(ctx.node_ids(), &mut t, &ty);
-    wrap_implicit_widening(ctx.node_ids(), &mut e, &ty);
+    t.widen_into(ctx.node_ids(), &ty);
+    e.widen_into(ctx.node_ids(), &ty);
     ctx.make_expr(
         span,
         ty,

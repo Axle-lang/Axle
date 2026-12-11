@@ -1,16 +1,13 @@
-//! Export recording and crate-symbol mangling — the multi-crate bookkeeping of
-//! [`SemaPipeline`], kept apart from per-crate lowering in [`super::front`].
+//! Export recording — the multi-crate bookkeeping of [`SemaPipeline`], kept
+//! apart from per-crate lowering in [`super::front`].
 //!
-//! Entry: a crate's names are registered (`record_exports`), or the program is
-//! clean and frozen (`stamp_crate_symbols`). Exit: the workspace export table
-//! knows the crate's public items; every dependency-crate function carries a
-//! crate-qualified symbol.
+//! Entry: a crate's names are registered (`record_exports`). Exit: the
+//! workspace export table knows the crate's public items.
 
 use std::collections::HashMap;
 
 use axle_ast::declaration::{FunctionDecl, UseDecl, VariableDecl};
 use axle_ast::{Declaration, DeclarationKind, Program};
-use axle_common::abi::crate_symbol;
 use axle_hir::{naming, CrateId};
 
 use super::orchestrate::SemaPipeline;
@@ -128,26 +125,6 @@ impl SemaPipeline<'_> {
             }
             Some(_) | None => {
                 exports.private_globals.insert(v.name.clone());
-            }
-        }
-    }
-
-    /// Stamp a crate-mangled `link_symbol` on every dependency-crate
-    /// function so two crates' identically-named items get distinct LLVM
-    /// symbols. Only dependency crates are mangled: the entry bin
-    /// (`root_bin`, including `main`) keeps its symbols, and a
-    /// function that is native or already carries an `@link(symbol = …)` (every
-    /// stdlib binding) is left untouched. Runs after `synthesize_destructors`
-    /// (so a synthesised dtor of a dependency-crate class — which carries
-    /// that crate's `crate_id` — gets mangled like every other dependency
-    /// symbol), writing only `program.functions`.
-    pub(super) fn stamp_crate_symbols(&mut self) {
-        for f in &mut self.ctx.program.functions {
-            if f.crate_id == self.root_bin || f.is_native || f.link_symbol.is_some() {
-                continue;
-            }
-            if let Some(name) = self.crate_names.get(&f.crate_id) {
-                f.link_symbol = Some(crate_symbol::mangle(name, &f.name));
             }
         }
     }

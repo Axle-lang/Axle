@@ -38,8 +38,6 @@ use axle_hir::{
     nullable, HirBlock, HirExpr, HirProgram, HirStmt, HirStmtKind, HirType, NodeIdAllocator,
 };
 
-use crate::hir_builder::expr::dispatch::calls::{wrap_implicit_widening, wrap_nullable_param};
-
 /// Insert implicit-widening casts on every return path whose value type
 /// differs from the declared return type.
 pub fn run(program: &mut HirProgram) {
@@ -95,9 +93,9 @@ impl ReturnSlot {
 
     /// Bring one returned value to the slot: its width first, then the pair.
     fn settle(&self, ids: &mut NodeIdAllocator, value: &mut HirExpr) {
-        wrap_implicit_widening(ids, value, &self.ty);
+        value.widen_into(ids, &self.ty);
         if self.lift == NullableLift::Owed {
-            wrap_nullable_param(ids, value, &self.ty);
+            value.lift_into_nullable(ids, &self.ty);
         }
     }
 }

@@ -12,6 +12,7 @@
 //! module for the surface-syntax → variant rules.
 
 use super::vector_shape::{VectorElem, VectorShape};
+use crate::ty::HirType;
 
 /// SIMD builtin operation. Each variant has a fixed arity and a
 /// fixed result shape derived from `(elem, lanes)` at the call site:
@@ -28,7 +29,7 @@ use super::vector_shape::{VectorElem, VectorShape};
 /// | `Select` | `(mask: Vec<int_lanewidth, lanes>, a, b: Vec<elem, lanes>)` | `Vec<elem, lanes>` |
 /// | `Shuffle` | `(v: Vec<elem, lanes>, indices: i32[lanes])` | `Vec<elem, lanes>` |
 /// | `LiteralConstruct` | `lanes × elem` scalars | `Vec<elem, lanes>` |
-/// | `Eq` | `(a, b: Vec<elem, lanes>)` | `Vec<elem, lanes>` (`-1` / `0` per lane) |
+/// | `Eq` | `(a, b: Vec<elem, lanes>)` | the signed integer mask of `Vec<elem, lanes>` (`-1` / `0` per lane): `f32xN` and `u32xN` answer `i32xN` |
 /// | `Movemask` | `(v: Vec<elem, lanes>)` | the mask word (`i32`, `i64` above 32 lanes): low `lanes` bits = lane MSBs |
 /// | `EqMovemask` | `(a, b: Vec<elem, lanes>)` | the mask word — the fused `Eq`-then-`Movemask` pair, built by `hir_passes::peephole`, not by the surface |
 /// | `Extract` | `(v: Vec<elem, lanes>, k: const int)` | `elem` |
@@ -74,8 +75,9 @@ pub enum VectorOp {
     /// `Tx<L>(v0, v1, …, v{L-1})` — literal-list constructor.
     LiteralConstruct,
     /// `a.eq(b)` — lane-wise equality. Emits `-1` (all-bits-set) in
-    /// matching lanes, `0` elsewhere; result shape matches the
-    /// operands so `Movemask` can take its MSB directly.
+    /// matching lanes, `0` elsewhere; the result is the signed integer
+    /// mask of the operands' lane width (see [`Self::result_type`]), so
+    /// `Movemask` can take its MSB directly.
     Eq,
     /// `v.movemask()` — pack each lane's MSB into the low `lanes`
     /// bits of an `i32`. The canonical post-comparison reducer for
@@ -355,6 +357,55 @@ impl VectorOp {
             | VectorOp::StoreCompressed => None,
         }
     }
+
+    /// The type a call to this builtin over `shape` evaluates to.
+    ///
+    /// The one table of per-op result shape: lowering stamps the call type
+    /// from it and the auto-vectoriser types the nodes it builds from it, so
+    /// the stamped type and the emitted instruction cannot come apart.
+    ///
+    /// A lane-wise comparison answers the integer-mask shape — for float
+    /// lanes the bit-equivalent integer vector (`f32xN` → `i32xN`) — because a
+    /// `sext` into a float vector is illegal IR.
+    pub fn result_type(self, shape: VectorShape) -> HirType {
+        match self {
+            VectorOp::Splat
+            | VectorOp::Load
+            | VectorOp::Fma
+            | VectorOp::Select
+            | VectorOp::Shuffle
+            | VectorOp::LiteralConstruct
+            | VectorOp::Insert => shape.vec(),
+            VectorOp::Eq | VectorOp::Lt | VectorOp::Gt => shape.integer_mask().vec(),
+            VectorOp::Sum | VectorOp::Max | VectorOp::Min | VectorOp::Extract => {
+                shape.elem.to_hir_type()
+            }
+            VectorOp::LaneMin
+            | VectorOp::LaneMax
+            | VectorOp::Abs
+            | VectorOp::AddSaturating
+            | VectorOp::SubSaturating
+            | VectorOp::MulHigh
+            | VectorOp::LeadingZeros
+            | VectorOp::PopCount => shape.vec(),
+            VectorOp::Convert { to } | VectorOp::Saturate { to } => {
+                VectorShape::new(to, shape.lanes).vec()
+            }
+            VectorOp::Reinterpret { to } => to.vec(),
+            VectorOp::Permute { lanes } => VectorShape::new(shape.elem, lanes).vec(),
+            // A shape with no pair sums never passes sema's `dotPairs` check; the
+            // operand shape stands in so a recovery node still has a type.
+            VectorOp::DotPairs => shape.pair_sums().unwrap_or(shape).vec(),
+            VectorOp::Store | VectorOp::StoreCompressed => HirType::Unit,
+            VectorOp::Movemask | VectorOp::EqMovemask => {
+                if shape.mask_word_is_wide() {
+                    HirType::I64
+                } else {
+                    HirType::I32
+                }
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -380,7 +431,6 @@ mod tests {
         assert_eq!(VectorOp::from_method_name("convert"), None);
         assert_eq!(VectorOp::from_method_name("noSuchOperation"), None);
     }
-    use crate::ty::HirType;
 
     #[test]
     fn elem_roundtrip_through_hir_type() {
@@ -548,5 +598,66 @@ mod tests {
         ] {
             assert!(!op.requires_float(), "{:?}", op);
         }
+    }
+
+    /// Lanes of the shape the result-type tests ask about.
+    const LANES: u32 = 4;
+    /// A lane count past which the mask no longer fits a 32-bit word.
+    const WIDE_MASK_LANES: u32 = 64;
+
+    #[test]
+    fn test_result_type_lane_wise_op_keeps_the_shape() {
+        let shape = VectorShape::new(VectorElem::F32, LANES);
+        assert_eq!(VectorOp::Fma.result_type(shape), shape.vec());
+        assert_eq!(VectorOp::Abs.result_type(shape), shape.vec());
+    }
+
+    #[test]
+    fn test_result_type_reduction_answers_the_lane_scalar() {
+        let shape = VectorShape::new(VectorElem::F32, LANES);
+        assert_eq!(VectorOp::Sum.result_type(shape), HirType::F32);
+        assert_eq!(VectorOp::Extract.result_type(shape), HirType::F32);
+    }
+
+    /// A float comparison cannot answer a float vector: the mask is integer.
+    #[test]
+    fn test_result_type_float_comparison_answers_the_integer_mask() {
+        let shape = VectorShape::new(VectorElem::F32, LANES);
+        assert_eq!(
+            VectorOp::Lt.result_type(shape),
+            VectorShape::new(VectorElem::I32, LANES).vec()
+        );
+    }
+
+    #[test]
+    fn test_result_type_every_comparison_answers_the_integer_mask() {
+        let float_shape = VectorShape::new(VectorElem::F32, LANES);
+        let unsigned_shape = VectorShape::new(VectorElem::U32, LANES);
+        let mask = VectorShape::new(VectorElem::I32, LANES).vec();
+        for op in [VectorOp::Eq, VectorOp::Lt, VectorOp::Gt] {
+            assert_eq!(op.result_type(float_shape), mask);
+            assert_eq!(op.result_type(unsigned_shape), mask);
+        }
+    }
+
+    /// A signed integer comparison already answers its own shape.
+    #[test]
+    fn test_result_type_signed_comparison_keeps_the_shape() {
+        let shape = VectorShape::new(VectorElem::I32, LANES);
+        assert_eq!(VectorOp::Eq.result_type(shape), shape.vec());
+    }
+
+    #[test]
+    fn test_result_type_store_answers_unit() {
+        let shape = VectorShape::new(VectorElem::I32, LANES);
+        assert_eq!(VectorOp::Store.result_type(shape), HirType::Unit);
+    }
+
+    #[test]
+    fn test_result_type_movemask_widens_with_the_lane_count() {
+        let narrow = VectorShape::new(VectorElem::I8, LANES);
+        let wide = VectorShape::new(VectorElem::I8, WIDE_MASK_LANES);
+        assert_eq!(VectorOp::Movemask.result_type(narrow), HirType::I32);
+        assert_eq!(VectorOp::Movemask.result_type(wide), HirType::I64);
     }
 }

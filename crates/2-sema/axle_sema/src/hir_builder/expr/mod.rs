@@ -371,7 +371,7 @@ pub(super) fn check_null_coalesce(
         ));
         return ctx.make_error(span, result_ty);
     }
-    dispatch::calls::wrap_implicit_widening(ctx.node_ids(), &mut rhs, &result_ty);
+    rhs.widen_into(ctx.node_ids(), &result_ty);
     ctx.make_expr(
         span,
         result_ty,

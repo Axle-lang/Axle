@@ -2,7 +2,7 @@
 //!
 //! Pipeline role: the `drop_insertion` prologue, right after the one field-plan
 //! solve and before any body is walked. Entry: destructor bodies carrying every
-//! candidate enum teardown `synth_dtor` wrote, and the plan solved over the
+//! candidate enum teardown `synth_destructors` wrote, and the plan solved over the
 //! transformed program. Exit: bodies carrying exactly the teardowns the plan
 //! proves, or an internal error where the two still disagree.
 //!
@@ -21,11 +21,13 @@ use axle_sema_kernel::ownership::decide::{
 };
 
 use crate::error::SemanticError;
-use crate::hir_builder::synth_dtor::enum_teardown::{proven_teardowns, prune, TeardownClaims};
 use crate::hir_passes::memory::drop_insertion::decision::{FieldDecisions, FieldSite};
 use crate::hir_passes::memory::drop_insertion::fields::field_plan::FieldPlan;
 use crate::hir_passes::memory::drop_insertion::ledger::release_audit;
 use crate::hir_passes::memory::drop_insertion::PASS_NAME;
+use crate::hir_passes::synth_destructors::enum_teardown::{
+    proven_teardowns, prune, TeardownClaims,
+};
 
 /// What a diagnostic calls a field index its holder does not declare.
 const UNNAMED_FIELD: &str = "<undeclared field>";

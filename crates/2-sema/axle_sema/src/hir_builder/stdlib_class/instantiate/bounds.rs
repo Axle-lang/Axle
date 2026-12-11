@@ -335,7 +335,7 @@ fn template_is_carried_collection(ctx: &LowerCtx, template_id: TypeId) -> bool {
 
 /// `true` when `ty` peels to a user class that owns a heap allocation — it
 /// declares a destructor or carries an owned heap field (so a destructor is
-/// synthesised for it). Mirrors the ownership predicate `synth_dtor` and
+/// synthesised for it). Mirrors the ownership predicate `synth_destructors` and
 /// `ArrayElementCleanup::classify` use to decide per-slot cleanup.
 fn element_needs_cleanup(ctx: &LowerCtx, ty: &HirType) -> bool {
     // A `Shared<U>` element is refcount-managed and sound under a carried collection: the
@@ -368,7 +368,7 @@ fn element_needs_cleanup(ctx: &LowerCtx, ty: &HirType) -> bool {
 /// The one predicate two callers ask: [`element_needs_cleanup`] gates an
 /// instantiation on it, and the per-instance element rewrites ask it to decide
 /// what a displaced slot owes. A class that owns a heap field answers `true`
-/// before `synth_dtor` has synthesised its destructor — which is what makes the
+/// before `synth_destructors` has synthesised its destructor — which is what makes the
 /// verdict decidable at instantiation time, where `DtorThenFree(class)` is
 /// emitted and resolved at codegen.
 pub(super) fn class_needs_teardown(ctx: &LowerCtx, class_id: TypeId) -> bool {
@@ -385,7 +385,7 @@ fn class_declares_dtor(ctx: &LowerCtx, class_id: TypeId) -> bool {
 
 /// `true` when `class_id` carries a field that owns a heap allocation (a
 /// dynamic array, `Shared<T>`, single-object `HeapOwned<T>`, or `Weak<T>`) —
-/// the field shapes `synth_dtor` releases through a synthesised destructor.
+/// the field shapes `synth_destructors` releases through a synthesised destructor.
 fn class_owns_heap_field(ctx: &LowerCtx, class_id: TypeId) -> bool {
     let Some((_, HirTypeDef::Class { fields, .. })) = ctx.program.types.get(class_id.0 as usize)
     else {

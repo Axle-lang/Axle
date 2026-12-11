@@ -10,21 +10,21 @@
 //! **Lowering passes**, each a `DeclarationVisitor` walked across one crate's
 //! AST by `pipeline::front`:
 //!
-//! 1. [`preregister_ids`] reserves a `FunctionId` / `TypeId` slot per
+//! - **Pass 1.** [`preregister_ids`] reserves a `FunctionId` / `TypeId` slot per
 //!    declaration, so forward and mutually-recursive references resolve by id,
 //!    not by declaration order.
-//! 2. [`preregister_signatures`] fills the placeholder functions with their
+//! - **Pass 2.** [`preregister_signatures`] fills the placeholder functions with their
 //!    parameter and return types.
-//! 3. [`preregister_field_layouts`] and [`preregister_method_tables`] record
+//! - **Pass 2.5.** [`preregister_field_layouts`] and [`preregister_method_tables`] record
 //!    every class's flattened layout and method table, base first, so a body
 //!    lowered before a later class still resolves inherited access.
-//! 4. [`check_inheritance`] validates the extends graph once every class id is
+//! - **Pass 2.6.** [`check_inheritance`] validates the extends graph once every class id is
 //!    registered.
-//! 5. [`preregister_inheritance`] resolves every class's and exception's
+//! - **Pass 2.7.** [`preregister_inheritance`] resolves every class's and exception's
 //!    `: Base, Trait` clause onto its reserved slot, so a body lowered before a
 //!    later class still sees what that class extends and implements.
-//! 6. [`lower_declarations`] builds each `HirFunction` / `HirTypeDef`,
-//!    overwriting the placeholders from step 1.
+//! - **Pass 3.** [`lower_declarations`] builds each `HirFunction` / `HirTypeDef`,
+//!    overwriting the placeholders from pass 1.
 //!
 //! The helpers take the slice of state they touch (`&mut IdTable`,
 //! `&mut Vec<SemanticError>`) rather than the whole `&mut LowerCtx`, which

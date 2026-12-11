@@ -13,7 +13,7 @@
 //!
 //! The producer is a concatenation or a call proven to mint its `string` —
 //! the same producers `materialize_temps` parks and the field-ownership scan
-//! (`synth_dtor::owned_string_fields`) follows a temp to, so a field the
+//! (`synth_destructors::owned_string_fields`) follows a temp to, so a field the
 //! destructor releases is one the literal is credited with.
 //!
 //! The set is narrow and must stay so: a qualifying local owes **no release of

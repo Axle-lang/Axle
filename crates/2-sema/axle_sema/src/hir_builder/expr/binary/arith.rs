@@ -34,7 +34,7 @@ use axle_hir::{
 use crate::assignability::{join_numeric, promote_numeric, NumericJoin};
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
-use crate::hir_builder::int_eval::limits;
+use crate::int_eval::limits;
 
 /// The operator `lhs op rhs`: exact, or a trap when the result leaves the width.
 pub(crate) fn check(

@@ -1,6 +1,6 @@
 //! A local `string[]` that owns its payloads releases them per slot.
 //!
-//! `hir_analyses::ffi_string_ownership::compute_array_elems` upgrades the
+//! `hir_passes::string_array_release::run` upgrades the
 //! scope-exit release of such an array from "free the pointer buffer" to
 //! "walk the slots, then free the buffer". Neither half of that is
 //! observable from a program's output: with the walk the payloads are

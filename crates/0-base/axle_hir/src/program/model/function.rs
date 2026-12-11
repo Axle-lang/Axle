@@ -276,7 +276,7 @@ pub struct HirFunction {
     /// `__axle_stdlib_*` / `__axle_runtime_*` mangling. Two writers, in order:
     /// the AST→HIR builder, from `@link(symbol = "…")` (how stdlib code binds
     /// libc / libm without a Rust wrapper), then
-    /// `SemaPipeline::stamp_crate_symbols`, which gives a dependency crate's
+    /// the `crate_symbols` row of a workspace build, which gives a dependency crate's
     /// function that carries none its crate-mangled symbol. Read through
     /// [`HirFunction::linked_symbol`].
     pub link_symbol: Option<String>,
@@ -351,7 +351,7 @@ pub struct HirFunction {
     /// desync them (double free, unbalanced refcount, free of a stack pointer).
     /// Set by `stdlib_class::generic_template`, inherited by every instance
     /// clone; the instance destructor is synthesised per instance by
-    /// `synth_dtor` (`sema/lowering/stdlib-generic-monomorphisation.md`).
+    /// `synth_destructors` (`sema/lowering/stdlib-generic-monomorphisation.md`).
     ///
     /// `#[serde(default)]` only keeps the derive total; the stale-blob rejection
     /// is the `CURRENT_SCHEMA_VERSION` gate in `decode_checked`.

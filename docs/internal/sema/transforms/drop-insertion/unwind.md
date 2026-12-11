@@ -60,7 +60,7 @@ dominate a raise.
 A store `self.f = v` that is a statement of the constructor's own body runs before every raise
 that follows it in that body. The walk (`fields/written_fields.rs`) files one
 `CleanupEntry::ReleaseWrittenField` at that store, holding the field's release as the
-destructor builds it (`synth_dtor::field_cleanup`, over the store's own `self`). The entry is
+destructor builds it (`synth_destructors::field_cleanup`, over the store's own `self`). The entry is
 owed at **raising exits only** (`ExitPaths::RaisingExitsOnly`): `raise_of` keeps it, and
 `batch`, the one door every emitter passes through with its `ExitEdge`, drops it from a normal
 exit, where the object is built and its destructor owns the field.

@@ -16,7 +16,7 @@
 //!
 //! The flag reaches the destructor, not only the allocator: `zero_init` turns
 //! `!ctor_inits_all` into the pre-ctor `memset(self, 0)`, and
-//! `hir_builder::synth_dtor::field_cleanup` builds an owned pointer field's
+//! `hir_passes::synth_destructors::field_cleanup` builds an owned pointer field's
 //! teardown as `DropOwnedObject { nullable: true }` on the strength of exactly
 //! that memset. The guard rejects **null**; it cannot tell a live pointer from a
 //! garbage one.

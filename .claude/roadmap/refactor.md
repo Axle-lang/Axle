@@ -458,9 +458,9 @@ this pass touches the structure of the `Index` nodes.
 **Size**: L.
 **Depends on**: none; the migration of `relational` depends on the `Part::Guard` variant.
 
-## §31. `int_eval` derives a shared fact from `hir_builder` 🟢
+## §31. `int_eval` folds a shared fact under a policy 🟢
 
-`hir_builder/int_eval/` (456 l.) folds a literal expression into `i64` under an overflow policy, and `hir_passes/const_fold` reads it precisely so that
+`axle_sema/src/int_eval/` folds a literal expression into `i64` under an overflow policy, and `hir_passes/const_fold` reads it precisely so that
 "the same overflow / division-by-zero rules that drive the overflow check of a `let` also decide what is folded" — a single-answer requirement, stated
 in prose and held only by the one `use`.
 
@@ -469,8 +469,8 @@ It does not descend into `axle_hir_facts` as is: the overflow policy
 is the part that is not one — the folding itself — the policy remaining
 a parameter of the calling site. To settle before moving anything.
 
-**Where**: `crates/2-sema/axle_sema/src/hir_builder/int_eval/{mod,limits}.rs` (folding) ;
-consumer `crates/2-sema/axle_sema/src/hir_passes/numeric/const_fold.rs` (`use crate::hir_builder::int_eval`) ;
+**Where**: `crates/2-sema/axle_sema/src/int_eval/{mod,limits}.rs` (folding) ;
+consumer `crates/2-sema/axle_sema/src/hir_passes/numeric/const_fold.rs` (`use crate::int_eval`) ;
 two other foldings: `hir_builder/type_def/enum_.rs` (`eval_const_int`, width i64/i128 documented
 differently) and `hir_builder/expr/binary/arith.rs` (`eval_const_arith`) > **To reconfirm:** these two paths.
 **Docs**: `docs/internal/sema/lowering/` (type resolution, constants) > **To reconfirm:** exact page.
@@ -680,7 +680,7 @@ the leak, by construction.
 
 **Owned-class generalisation.** The mechanism exists for the `string` element and
 for `Shared<U>`: leaf `ArrayElementCleanup::FreeString`, instance stamp
-`HirProgram::owned_string_array_fields` read by `synth_dtor`, and node
+`HirProgram::owned_string_array_fields` read by `synth_destructors`, and node
 `HirStmtKind::ReclaimSlot { place, cleanup }` inserted before each overwriting store
 by `element_reclaim::insert_reclaim_and_mark_moves` under the public-mutator
 gate.
@@ -764,7 +764,7 @@ getUnchecked(src, i))` falls on the same side, for the same reason: the proof re
 on the occurrences of the buffer, not on `BoundsCheckPolicy`.
 
 **The "field" face of the element proof is asserted, not derived.**
-`hir_builder::synth_dtor::field_cleanup` passes `objects: SlotOwnership::Owned`
+`hir_passes::synth_destructors::field_cleanup` passes `objects: SlotOwnership::Owned`
 for every `T[]` field, on the single-ownership argument (a field is filled only
 by an `own` / `new` value — a borrow is E0513). The argument holds for the
 value of the field; it is not checked for any of its **slots**. No measured form
@@ -1927,7 +1927,7 @@ then render the source form; align the completion on `pretty_type`.
 `stmt/drop_enum.rs::emit_dyn_array_free` calls `ArrayElementCleanup::classify_with_facts` with
 the evidence `ElementOwnership::owns_objects()`: it is codegen that decides how the elements
 of an array carried by a variant are freed, and under which proof of ownership. The three other
-readers of this classifier are in sema (`drop_insertion`, `synth_dtor`), which stamp `HirStmtKind::FreeArray { element_cleanup }`;
+readers of this classifier are in sema (`drop_insertion`, `synth_destructors`), which stamp `HirStmtKind::FreeArray { element_cleanup }`;
 here the decision is taken at emission time, out of
 reach of any sema analysis (termination, effects, reachability of the called destructor).
 
@@ -2417,7 +2417,7 @@ Found on re-reading the branch, in addition to the comparison strategy (§632):
 **Where** : `crates/3-codegen/axle_codegen/src/hir_codegen/`.
 
 **Leads** : one stamp per decision, set by the sema pass that already knows the answer
-(`classify_cast` for conversions, `pattern_lower` for the constant pattern, `len_source`
+(`CastKind::between` for conversions, `pattern_lower` for the constant pattern, `len_source`
 for the vector access).
 
 **Guard** : the `hir-fact-call-in-codegen` lint extended to these type reads, and the existing
@@ -2447,7 +2447,7 @@ sema would stamp a `PointerNullability` on `DropOwnedObject` and
 
 | Duplication | Where | Door to create |
 |---|---|---|
-| the set of trait identifiers, rebuilt by hand | `synth_dtor/mod.rs`, `fields/field_plan.rs`, `program/program_facts.rs`, `escape/handover/entry.rs` | a method of `HirProgram` |
+| the set of trait identifiers, rebuilt by hand | `synth_destructors/mod.rs`, `fields/field_plan.rs`, `program/program_facts.rs`, `escape/handover/entry.rs` | a method of `HirProgram` |
 | an indexed access to the default fields, as a literal | `value_gestures/copy_source.rs`, `array_copy.rs`, about eight test helpers | a constructor in `axle_hir` |
 | `push_class` / `push_struct` / `push_destructor` | `teardown_set_tests.rs`, `program_facts_tests.rs`, `type_ops_tests.rs`, `template_instances.rs` | a shared HIR test constructor |
 | the `condition_is_write_free` guard before each `narrow_true` / `narrow_false` | `bounds/range/interp.rs` | the guard in `narrow.rs` |
@@ -2555,7 +2555,7 @@ although `x` is mandatory.
 |---|---|---|
 | a larger fixed point written by hand: a local survives if each write is a bare function or the copy of a local that survives | `hir_checks/concurrency/closure_capture.rs`, `env_free_locals` | `dataflow::conjunctive::Requirements` |
 | two "writes of each local" visitors of the same shape | `closure_capture.rs` and `handle_origins.rs` (`LocalWrites`) | a single one, which returns what both read |
-| `try_eval` and `eval_operand` repeat the same three arms | `hir_builder/int_eval/mod.rs` | `eval_operand` calls `try_eval` then checks the width |
+| `try_eval` and `eval_operand` repeat the same three arms | `int_eval/mod.rs` | `eval_operand` calls `try_eval` then checks the width |
 | two purity tests of a place that do not traverse the same shapes | `assignment/compound.rs` (`expr_is_pure_chain`), `drop_insertion/fields/field_store.rs` (`is_pure_place`) | a door on `HirExpr` / `PlaceRef` |
 | `peel_local` redoes `peel_casts().reads_local()` | `idioms/array_idioms/alias.rs` | call it |
 | `resolve_class_method` / `resolve_type_method` are free functions on the program | `hir_checks/traits/trait_conformance.rs` | methods of `HirProgram` |
@@ -2617,11 +2617,11 @@ writer for the release of the thread result), and:
 |---|---|
 | `refcount_balance` / `object_sharing` | the balance of the counts (`SharingLedger`, the `RefcountInc` of aliases) is not deposited in the `DecisionTable`: only `Counted` is. The exit dec of a strong `Shared<T>` binding (`walk/decl.rs`, the `match` binder in `walk/stmt.rs`) is decided on the spot, without a deposited `CountVerdict` verdict nor closure against the `RefcountInc` placed by `refcount_balance` (the pairing inc → binding is positional, to build). The `Borrows` elision has only one decider left (sema), held by `axle_sema/tests/refcount_borrows_agreement.rs` |
 | `register_cleanup` | the only records without claim that remain are these two strong sites and the two readers of `field_store`; `check_release_filed_through_one_door.sh` refuses any other |
-| destructor per type | `owned_strings` / `shared_slots` are a single decision (`synth_dtor/field_payloads.rs`) read by the destructor and by `FieldPlan`; the shape of a field's release is still chosen by its type (`owned_field_cleanup`), recomputed by `synth_dtor/plan.rs` and by `fields/field_plan.rs`: a `FieldReleases` computed once first awaits an agreement check of the two on the corpus |
+| destructor per type | `owned_strings` / `shared_slots` are a single decision (`synth_destructors/field_payloads.rs`) read by the destructor and by `FieldPlan`; the shape of a field's release is still chosen by its type (`owned_field_cleanup`), recomputed by `synth_destructors/plan.rs` and by `fields/field_plan.rs`: a `FieldReleases` computed once first awaits an agreement check of the two on the corpus |
 
 **Known blockers** (noted while handling this batch):
 
-- destructor per type computed once (`FieldReleases`): `synth_dtor/plan.rs` and
+- destructor per type computed once (`FieldReleases`): `synth_destructors/plan.rs` and
   `fields/field_plan.rs` run on two programmes (before and after the transformations);
   an agreement check on the corpus first, then a design of the table;
 - `CountVerdict` per counting site: closing against the `RefcountInc` requires pairing each
@@ -2641,10 +2641,10 @@ present at `ceee8feca`:
 
 | Area | Finding | Targeted fix |
 |---|---|---|
-| `synth_dtor` | `CleanMoveIns` computed before and after the inliners (the call verdicts, for their part, go through `ProgramCallees::solved_returns` and `drop_insertion` refuses a refinement that loses one) | a stamp read, or an agreement check on the corpus |
+| `synth_destructors` | `CleanMoveIns` computed before and after the inliners (the call verdicts, for their part, go through `ProgramCallees::solved_returns` and `drop_insertion` refuses a refinement that loses one) | a stamp read, or an agreement check on the corpus |
 | `bindings/` | unit tests absent for `departing.rs`, `caller_owned_params.rs`, `flag_in_place.rs`, `result_names.rs`, `owner_set.rs`, `flag_statements.rs`; `departing.rs` and `flag_candidates/scan.rs` near the ceiling | one test per file seen red, `BeyondUse` and `verdict` in their files |
 | `launch_result/proofs.rs`, `result_alias.rs`, `drop_insertion/bindings/call_moves.rs`, `hir_checks/concurrency/async_check/lent_launch.rs`, `escape/handover/fate.rs`, `async_lowering/mod.rs` | `result_may_borrow_arguments(ty, hands_over: bool)`: a positional `bool` (CONV-015) read by six sites across four batches | an enum `HandsOver::{Yes, No}` in the predicate, the six calls changed together |
-| `reclaim.rs`, `clean_move_ins.rs`, `drop_insertion/{bindings/sole_use_temps,elements/elem_ownership,fields/disqualifier}.rs`, `synth_dtor/shared_slots.rs` | `is_safe_move_in(.., &HashSet<u32>)`, `CleanMoveIns` and `FreshTemps::is_sole_use_fresh(u32)` carry bare local ids (CONV-016) | `HashSet<LocalId>` and `is_sole_use_fresh(LocalId)`, implementers of `FreshTemps` included |
+| `reclaim.rs`, `clean_move_ins.rs`, `drop_insertion/{bindings/sole_use_temps,elements/elem_ownership,fields/disqualifier}.rs`, `synth_destructors/shared_slots.rs` | `is_safe_move_in(.., &HashSet<u32>)`, `CleanMoveIns` and `FreshTemps::is_sole_use_fresh(u32)` carry bare local ids (CONV-016) | `HashSet<LocalId>` and `is_sole_use_fresh(LocalId)`, implementers of `FreshTemps` included |
 | `drop_insertion/bindings/value_positions.rs` (`kept_argument_kind`) | asks `holders_of` again after `CallMoves::keeps_argument` to choose `Container` or `OwnParam`: the output to a container is decided by two predicates | a method `OwnershipFacts::departure_of(..)` consumed by `CallMoves`, `value_positions` and the escape visitors |
 | miscellaneous | the remaining S3s of `report1`/`report3` (the "departure" vocabulary, `//!` headers of 30+ lines, names) | as the passes go |
 
@@ -3021,7 +3021,7 @@ Repro (to be run): a raising constructor whose object is stored into a container
 MISSING FACT: a single stamp: ctor_inline's question is run through the same row as `escape_analyse` (or the verdict is stamped once, and `escape_analyse` may refine it but never reverse it).
 
 **Guard**: a sample with a raising constructor whose container escapes only after the splice, balanced under `alloc_balanced`; an IR test that the release on the raised edge is the one the post-splice verdict names.
-**Where**: `crates/2-sema/axle_sema/src/hir_passes/dispatch/ctor_inline/mod.rs`, `crates/2-sema/axle_sema/src/hir_passes/memory/escape/escaping_allocations.rs`, `crates/2-sema/axle_sema/src/hir_passes/pre_check.rs`.
+**Where**: `crates/2-sema/axle_sema/src/hir_passes/dispatch/ctor_inline/mod.rs`, `crates/2-sema/axle_sema/src/hir_passes/memory/escape/escaping_allocations.rs`, `crates/2-sema/axle_sema/src/hir_passes/transforms_schedule/pre_check.rs`.
 **Size**: M
 **Source**: `.claude/audit/decisions/2026-11-18-deciders-hir-passes.md` (fact F6, ranked consolidation 7; the doc marks it open and does not verify it with a sample).
 
@@ -3073,20 +3073,6 @@ Repro: `synchronized(m) { let s = <ffi string>; if c { break; } }`; under `--emi
 **Size**: M
 
 **Source**: `.claude/audit/proposals/codegen/codegen-unwind-consolidation.md` (step 2).
-
-### §942 — `PipelineConfig::diagnostics` (`DiagnosticToggle`) is written and never read in production 🟢
-
-The enum `DiagnosticToggle` (`crates/2-sema/axle_sema/src/hir_passes/pipeline.rs:176`), its field `PipelineConfig::diagnostics`, the write in `for_lsp` and the test that asserts that write are the only uses: no production code reads the field. It is a dead state that suggests a switch which does not exist.
-
-Repro: `grep -rn "\.diagnostics" crates/2-sema/axle_sema/src/hir_passes` returns only writes and the test assertion of `pipeline.rs`.
-
-**Guard**: the removal itself is the guard: the workspace must build and the `compile_pass` / `compile_fail` samples stay identical; a test that the LSP preset still disables the same passes must stay green.
-
-**Where**: `crates/2-sema/axle_sema/src/hir_passes/pipeline.rs`.
-
-**Size**: S
-
-**Source**: `.claude/audit/proposals/codegen/codegen-unwind-consolidation.md` (step 1.2).
 
 ### §943 — String-free calls are repeated in five codegen sites instead of one helper 🟢
 

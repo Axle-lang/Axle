@@ -20,8 +20,8 @@ pub(crate) struct CrateFront<'a> {
 }
 
 /// The declared name of a type-introducing declaration (struct / class /
-/// exception / trait / enum / alias), or `None` for any other kind. Used by
-/// `record_exports` to key a crate's exported types.
+/// exception / trait / enum / alias), or `None` for any other kind. It keys a
+/// crate's exported types and the names a crate declares.
 ///
 /// Exhaustive on purpose: a wildcard here answers `None` for a type-declaring
 /// kind added later, and the only symptom is a type a dependent crate cannot

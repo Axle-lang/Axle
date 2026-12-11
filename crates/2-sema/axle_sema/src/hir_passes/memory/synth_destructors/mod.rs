@@ -9,7 +9,7 @@
 //!
 //! Pipeline role: AST→HIR is complete and the naming table is frozen. Appending a
 //! `Destructor`-kind [`HirFunction`] mints a fresh `FunctionId` (`= len`), so no
-//! existing id shifts. Must run **before** `run_pre_check`: escape/arena promotion
+//! existing id shifts. A row at the head of the pre-check table: escape/arena promotion
 //! and the drop passes read the registry, and codegen invokes the registered dtor
 //! on the refcount→0 / stack-drop paths.
 //!

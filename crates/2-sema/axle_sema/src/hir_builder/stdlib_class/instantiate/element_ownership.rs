@@ -8,7 +8,7 @@
 //! `Shared<U>` element into the backing array carries a balancing `RefcountInc`.
 //!
 //! Why: the instantiated class's *destructor* is synthesised fresh per instance
-//! (`synth_dtor`), so it classifies the backing `Shared<U>[]` field as
+//! (`synth_destructors`), so it classifies the backing `Shared<U>[]` field as
 //! `RefcountDec` and releases each live element — but the mutator *body* is carried
 //! from the stdlib build (its element was an abstract `TypeParam`), so
 //! `refcount_balance` never saw a `Shared` to increment. Without the matching inc

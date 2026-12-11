@@ -23,7 +23,7 @@
 //! `return arr[i]` out of one hands its element over (`TakenElementOwners`).
 //! `drop_insertion` re-solves with that refinement; the early table is the
 //! same solve without it, and so proves less, never more. Its three readers —
-//! `synth_dtor`'s field payloads and shared slots, `object_sharing`, and
+//! `synth_destructors`'s field payloads and shared slots, `object_sharing`, and
 //! `result_alias` — therefore read a call as handing over no more often than
 //! the walk does: a leak or a count where the walk would release, never a
 //! release the walk would refuse. `drop_insertion` refuses a program where the
@@ -138,7 +138,7 @@ impl<'a> ProgramCallees<'a> {
 #[derive(Clone, Copy)]
 pub(crate) struct CalleeReturns<'a> {
     /// Resolution and the per-parameter argument conventions.
-    pub(in crate::hir_passes) facts: &'a OwnershipFacts,
+    pub(crate) facts: &'a OwnershipFacts,
     pub(in crate::hir_passes) proven: &'a [ReturnedStorage],
     pub(in crate::hir_passes) dispatch: &'a TraitDispatch,
 }

@@ -64,7 +64,6 @@ use axle_hir::{HirCallTarget, HirExpr, HirType, VectorOp, VectorShape};
 
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
-use crate::hir_builder::expr::dispatch::calls::return_ty;
 use crate::hir_builder::types;
 
 /// Detect `f32x8.method(args)` where the receiver name parses as a
@@ -110,7 +109,7 @@ fn parse_vec_recv(name: &str) -> Option<VectorShape> {
 
 /// Build the final `HirExpr::Call(VectorBuiltin)` node with the
 /// correct result type per op. The result shape comes from the single
-/// source [`return_ty::vector_builtin_return_type`] so the
+/// source [`VectorOp::result_type`] so the
 /// stamped call type and codegen emission share one decision (a
 /// lane-wise comparison stamps the integer-mask shape, matching the
 /// `sext` destination codegen uses).
@@ -126,7 +125,7 @@ pub(super) fn make_vec_call(
     span: Span,
 ) -> HirExpr {
     ctx.program.uses_simd = true;
-    let ty = return_ty::vector_builtin_return_type(shape, op);
+    let ty = op.result_type(shape);
     ctx.make_call(
         span,
         ty,

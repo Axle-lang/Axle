@@ -87,7 +87,7 @@ fn copy_of_the_field(holder: TypeId, slot: TypeId) -> HirStmt {
 }
 
 /// A destructor of `holder` whose body binds a copy of the field in `role` and,
-/// when `releases`, drops its payload: the candidate `synth_dtor` writes.
+/// when `releases`, drops its payload: the candidate `synth_destructors` writes.
 pub(crate) fn destructor_binding_the_field(
     holder: TypeId,
     slot: TypeId,

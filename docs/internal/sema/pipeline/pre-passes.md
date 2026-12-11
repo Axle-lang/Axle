@@ -20,7 +20,7 @@ AST ─► preregister_ids ─► preregister_signatures ─► preregister_fiel
 | [`preregister_signatures`](#preregister_signatures) | Resolve parameter and return types so call sites see signatures before bodies are walked. |
 | [`preregister_field_layouts`](#preregister_field_layouts) | Compute the flattened, base-first field layout of every class body. |
 | [`preregister_method_tables`](#preregister_method_tables) | Install the method table of every type that declares methods. |
-| `check_inheritance` | Validate the inheritance graph once every type id is registered, independent of declaration order. Rejects any inheritance cycle (E0032); a chain that exhausts the depth bound is refused as too deep rather than called a cycle. The guard lives here, not in per-class body lowering, because a forward-referenced base is still a placeholder during `lower_declarations`. Whether a `base` edge crosses between the class and exception circuits is a different question, answered later by `hir_checks::type_circuit` (E0001), where a synthesised base carries the variant that decides it. |
+| [`check_inheritance`](#check_inheritance) | Validate the inheritance graph once every type id is registered, independent of declaration order (E0032). |
 | [`preregister_inheritance`](#preregister_inheritance) | Resolve every class's and exception's `extends Base : Trait` clause onto its reserved slot, once. |
 | `lower_declarations` | Walks bodies. Builds `HirFunction` / `HirTypeDef` payloads in the reserved slots. |
 
@@ -80,6 +80,17 @@ methods would read as missing in cascade after the one error that mattered.
   resolved, the method denied beside it. It would strike a static body, an
   instance body and a free function alike, on a static callee or an instance
   one.
+
+### `check_inheritance`
+
+- It rejects any inheritance cycle (E0032).
+- A chain that exhausts the depth bound is refused as too deep, not called a cycle.
+- The guard lives here and not in per-class body lowering, because a
+  forward-referenced base is still a placeholder during `lower_declarations`.
+
+Whether a `base` edge crosses between the class and exception circuits is a
+different question. `hir_checks::type_circuit` answers it later (E0001), where a
+synthesised base carries the variant that decides it.
 
 ### `preregister_inheritance`
 
@@ -257,18 +268,27 @@ collision) and records the alias.
 ctx.naming.ids.freeze()
 ```
 
-Locks the name → id tables and publishes `next_node_id` on the program so later passes can mint fresh `HirNodeId`s without colliding. Every typed setter on `IdTable` asserts `assert_unfrozen` so transforms can't accidentally mint a new id codegen wouldn't recognise. The `try_insert_*` pair reports a collision and writes nothing on it, so the first declaration of a name is the one the table keeps and E0003 points the duplicate at.
+Locks the name → id tables and publishes `next_node_id` on the program, so
+later passes mint fresh `HirNodeId`s without colliding.
 
-The freeze reaches the **maps**, not the id-indexed **vectors**: `HirProgram::{functions, types, globals}` are append-only, never frozen. `push_function` / `push_type` / `push_global` mint the id from the table length, so a push after the freeze moves no id already handed out — which is what lets `synth_dtor` and `async_lowering` push below. The only forbidden write is a direct `.push` on the `pub` field, the one caller that could compute its own id; `check_program_tables_pushed_through_one_door.sh` holds every crate but `axle_hir` to that.
+- Every typed setter on `IdTable` asserts `assert_unfrozen`, so a transform
+  cannot mint an id codegen would not recognise.
+- The `try_insert_*` pair reports a collision and writes nothing on it. The
+  first declaration of a name is the one the table keeps, and E0003 points at
+  the duplicate.
 
-After the freeze — and before any check runs — `synth_dtor::run` synthesises field-freeing destructors:
+### What the freeze does not reach
 
-- For each class that owns heap fields and declares no `drop()`.
-- Running post-freeze gives fresh `FunctionId`s with no index shift.
-- Running pre-check lets escape / drop passes read the registry.
-- Stamps each class's `ClassFacts::dtor` with a `DtorOrigin` (`Synthesised` / `UserWritten`) so arena promotion can distinguish synth-only from user-written destructors.
+The freeze reaches the **maps**, not the id-indexed **vectors**:
+`HirProgram::{functions, types, globals}` are append-only, never frozen.
 
-See [`../../memory/runtime/destructors.md`](../../memory/runtime/destructors.md).
+- `push_function` / `push_type` / `push_global` mint the id from the table
+  length, so a push after the freeze moves no id already handed out. That is
+  what lets `synth_destructors` and `async_lowering` push below.
+- The only forbidden write is a direct `.push` on the `pub` field, the one
+  caller that could compute its own id.
+  `check_program_tables_pushed_through_one_door.sh` holds every crate but
+  `axle_hir` to that.
 
 ## Source
 

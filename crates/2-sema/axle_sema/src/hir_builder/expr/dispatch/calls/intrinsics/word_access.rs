@@ -36,7 +36,6 @@ use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::access_grp::access::require_integer_index;
 use crate::hir_builder::expr::convert_expression;
-use crate::hir_builder::expr::dispatch::calls::wrap_implicit_widening;
 
 /// Whether `name` is a word-access intrinsic's name — reserved like
 /// `getUnchecked`, so no user declaration can shadow it.
@@ -160,7 +159,7 @@ fn coerced_value(ctx: &mut LowerCtx, arg: &AstExpression, word_ty: &HirType) -> 
         return value;
     }
     if ctx.is_assignable_in(&value.ty, word_ty, AssignContext::CallArgument) {
-        wrap_implicit_widening(ctx.node_ids(), &mut value, word_ty);
+        value.widen_into(ctx.node_ids(), word_ty);
     } else {
         ctx.err_argument_mismatch(&value.ty, word_ty, value.span);
     }

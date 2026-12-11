@@ -47,7 +47,7 @@ A build of one crate has no dependency body, so the first verdict is skipped.
 
 | Decision | Reason |
 |---|---|
-| After `upsert-idiom` and the pre-check transforms | those steps mint calls to bodies nothing called before (a container's role methods, a bulk helper); the closure must see them |
+| After the pre-check table, `upsert_idiom` included | those steps mint calls to bodies nothing called before (a container's role methods, a bulk helper); the closure must see them |
 | Before the blocking checks | the checks and the transforms interleaved with them, drop insertion among them, are the largest part of what ran on dropped bodies |
 | The second verdict after async lowering | the state machines it mints are reached through their creation sites |
 | Not a row of a pass table | it is neither `Optimise` nor read by mandatory work; it is a hand step of the pipeline, like async lowering |

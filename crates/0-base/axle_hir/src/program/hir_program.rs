@@ -409,7 +409,7 @@ pub struct HirProgram {
     /// The [`crate::FieldSlot`] of every generic-collection instance whose
     /// backing array holds **owned** `string` elements — a template field `T[]`
     /// monomorphised to `string[]` (`HashMap<string, _>.keys`). Stamped by
-    /// `stdlib_class::instantiate`; `synth_dtor` classifies the field as
+    /// `stdlib_class::instantiate`; `synth_destructors` classifies the field as
     /// [`crate::ArrayElementCleanup::FreeString`] so the instance destructor
     /// frees each live slot. A plain user `string[]` field is never stamped, so
     /// its possibly aliased elements are left alone.

@@ -61,8 +61,7 @@ use axle_hir::{
     HirAssignExpr, HirExpr, HirExprKind, HirFunction, HirLValue, HirStmt, HirStmtKind, LocalId,
 };
 
-use super::super::facts::OwnedStringFacts;
-use super::super::produces_owned_string;
+use crate::hir_analyses::ffi_string_ownership::{produces_owned_string, OwnedStringFacts};
 
 /// Every candidate that fails condition 1, 2 or 3.
 pub(super) fn disqualified_arrays(

@@ -222,7 +222,7 @@ A per-**class** verdict on whether an instance may be held by more than one owni
 place. A class stored into a field, or into a slot of a field array, is released by
 the container's destructor on the assumption that the container is its only holder;
 `self.b[0] = self.a[0]` falsifies it, and both destructors then release the object.
-The pass runs once, after `bound-dispatch` and before the field cleanups are
+The pass runs once, after `bound_dispatch` and before the field cleanups are
 chosen. It stamps and files; it rewrites no expression.
 
 | Stamps onto | Field |
@@ -231,7 +231,7 @@ chosen. It stamps and files; it rewrites no expression.
 | `HirProgram.ownership_proofs` | `sharing_witnesses: Vec<SharingWitness>`, sorted: one row per site that decided a class's verdict, for every member of its family |
 | the decision journal | `Subject::ObjectSharing`, one `Declined(Blocker)` per site |
 
-**Algorithm** (`hir_passes/memory/object_sharing/`). A `SharingLedger` from the sema
+**Algorithm** (`hir_analyses/memory/object_sharing/`). A `SharingLedger` from the sema
 kernel (`ownership::sharing`) holds the lattice; this pass files into it.
 
 1. **Declare the families.** Every class carrying `ClassFacts` is declared and united

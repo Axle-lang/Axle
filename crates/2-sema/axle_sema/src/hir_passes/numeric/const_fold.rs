@@ -33,7 +33,7 @@ use axle_hir::{
 };
 use axle_sema_kernel::pass::Changed;
 
-use crate::hir_builder::int_eval;
+use crate::int_eval;
 
 /// How far the local substitution reaches: to no local at all, or to any
 /// binding the body provably never writes.

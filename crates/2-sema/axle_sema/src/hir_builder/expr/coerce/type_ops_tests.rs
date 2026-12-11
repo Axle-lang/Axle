@@ -114,7 +114,7 @@ fn pointer_to_pointer_cast_is_reinterpret() {
     use crate::hir_builder::types::resolve_type;
     let from = resolve_type(&mut ctx, &from_ty, sp());
     let to = resolve_type(&mut ctx, &to_ty, sp());
-    let kind = super::classify_cast(&from, &to).expect("pointer cast should classify");
+    let kind = CastKind::between(&from, &to).expect("pointer cast should classify");
     assert_eq!(kind, CastKind::Reinterpret);
     // Silence the unused binding warning for `source`.
     let _ = source;
@@ -126,7 +126,7 @@ fn pointer_to_pointer_cast_is_reinterpret() {
 /// header'd buffer (then `b[i]` = out-of-bounds), and `array as i64`
 /// would fabricate an address — both must stay unclassifiable so the
 /// caller emits `invalid cast`. The `array → ptr` form is still
-/// `unsafe`-gated by `cast()` (it cannot reach `classify_cast`'s
+/// `unsafe`-gated by `cast()` (it cannot reach `CastKind::between`'s
 /// result un-gated because `to` is `ptr`).
 #[test]
 fn dynamic_array_casts_only_to_ptr() {
@@ -139,17 +139,17 @@ fn dynamic_array_casts_only_to_ptr() {
     let i32arr = dyn_arr(HirType::I32);
 
     assert_eq!(
-        classify_cast(&i8arr, &HirType::Ptr(None)),
+        CastKind::between(&i8arr, &HirType::Ptr(None)),
         Some(CastKind::Reinterpret),
         "array → ptr is the FFI decay"
     );
     assert_eq!(
-        classify_cast(&i8arr, &i32arr),
+        CastKind::between(&i8arr, &i32arr),
         None,
         "array → array must be rejected (element-stride reinterpret = OOB)"
     );
     assert_eq!(
-        classify_cast(&i8arr, &HirType::I64),
+        CastKind::between(&i8arr, &HirType::I64),
         None,
         "array → i64 must be rejected (fabricated address)"
     );
@@ -165,7 +165,7 @@ fn static_array_does_not_decay_to_ptr() {
         elem: Box::new(HirType::I8),
         size: ArraySize::Static(4),
     };
-    assert_eq!(classify_cast(&stat, &HirType::Ptr(None)), None);
+    assert_eq!(CastKind::between(&stat, &HirType::Ptr(None)), None);
 }
 
 #[test]
@@ -407,19 +407,19 @@ fn ptr_to_i64_roundtrip_is_reinterpret() {
     );
     // ptr → i64
     assert_eq!(
-        super::classify_cast(&ptr, &HirType::I64),
+        CastKind::between(&ptr, &HirType::I64),
         Some(CastKind::Reinterpret),
         "ptr as i64 must be a Reinterpret"
     );
     // i64 → ptr
     assert_eq!(
-        super::classify_cast(&HirType::I64, &ptr),
+        CastKind::between(&HirType::I64, &ptr),
         Some(CastKind::Reinterpret),
         "i64 as ptr must be a Reinterpret"
     );
     // i32 → ptr must NOT classify — only i64 is the accepted int side.
     assert_eq!(
-        super::classify_cast(&HirType::I32, &ptr),
+        CastKind::between(&HirType::I32, &ptr),
         None,
         "i32 as ptr must be rejected (would truncate an address)"
     );

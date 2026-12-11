@@ -19,6 +19,7 @@ pub(crate) mod hir_analyses;
 pub(crate) mod hir_builder;
 pub(crate) mod hir_checks;
 pub(crate) mod hir_passes;
+pub(crate) mod int_eval;
 pub(crate) mod pass;
 
 #[cfg(test)]

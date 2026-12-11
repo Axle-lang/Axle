@@ -19,7 +19,7 @@ use super::{
 };
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
-use crate::hir_builder::int_eval;
+use crate::int_eval;
 
 /// Validate the const lane index `idx` against `shape` (integer type,
 /// const-foldable, in `[0, lanes)`). `op` is the actual calling op
@@ -75,7 +75,7 @@ const LANE_INDEX_EXPECTED_TY: &str = "integer";
 
 /// `v[k]` / `v.lane(k)` — extract lane `k` as the lane scalar. `recv`
 /// and `idx` are already lowered. Result type comes from
-/// `vector_builtin_return_type` (the lane scalar) via `make_vec_call`.
+/// `VectorOp::result_type` (the lane scalar) via `make_vec_call`.
 pub(crate) fn build_lane_extract(
     ctx: &mut LowerCtx,
     shape: VectorShape,

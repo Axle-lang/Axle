@@ -4,7 +4,9 @@
 //! [`axle_sema_kernel::pass::Pipeline`]; the *policy* (which transforms, in which
 //! order, which [`TransformsToggle`] field gates each) is these two tables. A
 //! transform lights up by adding its field to `TransformsToggle` (in
-//! [`super::pipeline`]) and one row here.
+//! [`super::pipeline`]) and one row here. A row no toggle reaches runs on every
+//! path, and may be a stamp: the pre-check half opens on five such rows and
+//! closes on five more.
 //!
 //! The split is load-bearing: `run_pre_check` runs **before** the blocking sema
 //! checks (which then observe the post-fold / post-escape HIR), `run_post_check`
@@ -20,24 +22,28 @@
 mod post_check;
 mod pre_check;
 
+use std::rc::Rc;
+
 use axle_common::{Profiler, SimdCapabilities};
 use axle_hir::HirProgram;
 
 use axle_sema_kernel::error::KernelError;
 use axle_sema_kernel::pass::{
     no_hook, Changed, Drive, FnPass, OrderSpec, PassTier, Pipeline, PipelineEntry, RewritePass,
-    ScheduledPass,
+    ScheduledPass, StampPass,
 };
 
 use super::const_fold::{self, AllocationOperands, LetPropagation};
 use super::pipeline::{PipelineConfig, TransformsToggle};
 use super::{
-    abs_idiom, array_idioms, auto_vectorize, branch_outline, cse, ctor_inline, dce, escape,
-    factory_inline, for_of_range_end, gather_prefetch, inline_trivial, licm, monotonic_break,
-    param_passing, peephole, ptr_offset, result_alias, retention, safe_field_narrow,
-    self_tail_call, slot_class, strength_reduce, unzeroed_alloc,
+    abs_idiom, array_idioms, auto_vectorize, bound_dispatch, branch_outline, cse, ctor_inline, dce,
+    escape, factory_inline, for_of_range_end, gather_prefetch, inline_trivial, licm,
+    materialize_temps, monotonic_break, param_passing, peephole, ptr_offset, result_alias,
+    retention, safe_field_narrow, self_tail_call, slot_class, strength_reduce, string_acquire,
+    synth_destructors, unzeroed_alloc, upsert_idiom,
 };
-use crate::hir_analyses::div_guard;
+use crate::hir_analyses::crate_symbols::CrateSymbols;
+use crate::hir_analyses::{div_guard, object_sharing, returns_owned_string, site_constructor};
 use crate::pass::facts::{self, FactSet, SemaFact};
 use crate::pass::report::report_schedule_error;
 use crate::pass::watch;
@@ -54,6 +60,9 @@ pub(crate) struct XformInputs {
     pub(crate) simd: SimdCapabilities,
     /// How far `const_fold`'s local substitution reaches.
     pub(crate) lets: LetPropagation,
+    /// The crates of a workspace build; `None` when one crate is compiled
+    /// alone and no symbol needs a crate's name in it.
+    pub(crate) crate_symbols: Option<Rc<CrateSymbols>>,
     /// Internal errors a row reports; the driver moves them into the
     /// pipeline's diagnostics once the table has run.
     pub(crate) faults: Vec<SemanticError>,
@@ -75,6 +84,9 @@ enum RowBody {
     /// A plain rewrite of the program; the kernel treats it as having changed
     /// whatever it `destroys`.
     Rewrite(fn(&mut HirProgram)),
+    /// A fact derived onto the program: it only adds an answer, so it has
+    /// nothing to destroy and the row's `destroys` stays empty.
+    Stamp(fn(&mut HirProgram)),
     /// A rewrite that reads the target facts in [`XformInputs`] and reports
     /// whether it changed anything.
     WithInputs(fn(&mut HirProgram, &mut XformInputs) -> Changed),
@@ -101,6 +113,7 @@ impl Row {
     fn into_entry(self) -> XformEntry {
         let pass: Box<dyn ScheduledPass<HirProgram, XformInputs, FactSet>> = match self.body {
             RowBody::Rewrite(run) => Box::new(RewritePass::new(run, self.destroys)),
+            RowBody::Stamp(run) => Box::new(StampPass::new(run)),
             RowBody::WithInputs(run) => Box::new(FnPass::new(run, self.destroys)),
         };
         PipelineEntry {
@@ -334,6 +347,11 @@ mod tests {
         assert_eq!(
             labels,
             vec![
+                "site_constructor",
+                "synth_destructors",
+                "bound_dispatch",
+                "object_sharing",
+                "crate_symbols",
                 "param_passing",
                 "for_of_range_end",
                 "const_fold",
@@ -346,6 +364,11 @@ mod tests {
                 "ctor_inline",
                 "escape_analyse",
                 "escape_promote",
+                "returns_owned_string",
+                "upsert_idiom",
+                "string_acquire",
+                "returns_owned_string_after_acquire",
+                "materialize_temps",
             ]
         );
     }

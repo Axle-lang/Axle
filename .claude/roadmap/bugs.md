@@ -18,7 +18,7 @@ An entry stays open as long as the blocker described below is not lifted
 | `§836` | A cancelled `async fn` leaks a value that a release flag frees | 🟢 | sema · async_lowering ; codegen + runtime · frame descriptor |
 | `§862` | An array field whose value enters a struct literal once no longer ever releases what a store moves | 🟡 | sema · drop_insertion (field plan) |
 | `§841` | A value stored after the fact in a field that a struct literal carries sometimes stays unreleased | 🟢 | sema · drop_insertion |
-| `§842` | The payload of an enum field of a struct is never released | 🟢 | sema · drop_insertion (field plan) × synth_dtor |
+| `§842` | The payload of an enum field of a struct is never released | 🟢 | sema · drop_insertion (field plan) × synth_destructors |
 | `§843` | The environment of a closure passed directly as an argument is never released at `-O 0` | 🟢 | sema · escape × drop_insertion (closures) |
 | `§580` | A native function that fills a buffer is held to `mut` only by its declaration | 🟢 | stdlib · native declarations |
 | `§641` | A checked `throw` of a local bound from a call is reported twice | 🟢 | sema · hir_checks/ownership |
@@ -1379,7 +1379,7 @@ fn main() : i32 {
 `Node` does not run (non-zero exit), one allocation without a release. The same happens when the
 literal is passed to an `own` constructor parameter (`self.p = own p`).
 
-**Cause** : `synth_dtor` writes the teardown of the enum field `Pair.s` as a candidate, and
+**Cause** : `synth_destructors` writes the teardown of the enum field `Pair.s` as a candidate, and
 `enum_teardown::prune` removes it because the field plan does not prove it: a field becomes a
 candidate there only through a store (`self.f = …`), and a struct field is written only by literals
 (`fields/disqualifier.rs`, which does not count a literal as a store). An object field of the same

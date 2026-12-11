@@ -36,7 +36,6 @@ use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::coerce::{struct_value, window_store};
 use crate::hir_builder::expr::collections::{ArrayRepeatSlot, LiteralStorage};
-use crate::hir_builder::expr::dispatch::calls::{wrap_implicit_widening, wrap_nullable_param};
 use crate::hir_builder::expr::mem::value_gestures;
 use crate::hir_builder::expr::{self, convert_expression};
 
@@ -177,7 +176,7 @@ pub(super) fn widen_for_numeric_slot(ctx: &mut LowerCtx, value: &mut HirExpr, de
         return;
     }
     if ctx.is_assignable_in(&value.ty, declared, AssignContext::VariableInit) {
-        wrap_implicit_widening(ctx.node_ids(), value, declared);
+        value.widen_into(ctx.node_ids(), declared);
     }
 }
 
@@ -207,7 +206,7 @@ pub(crate) fn wrap_for_nullable_slot(ctx: &mut LowerCtx, value: &mut HirExpr, de
         return;
     }
     if ctx.is_assignable_in(&value.ty, declared, AssignContext::VariableInit) {
-        wrap_nullable_param(ctx.node_ids(), value, declared);
+        value.lift_into_nullable(ctx.node_ids(), declared);
     }
 }
 

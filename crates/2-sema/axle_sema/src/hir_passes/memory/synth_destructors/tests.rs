@@ -1,4 +1,4 @@
-//! Unit tests of the `synth_dtor` module.
+//! Unit tests of the `synth_destructors` module.
 
 use axle_diagnostics::Span;
 use axle_hir::{
@@ -570,7 +570,7 @@ fn test_finalization_folds_a_user_drop_up_the_base_chain() {
 /// dtor is elidable, `UserWritten` that the body may do anything and is
 /// never elided.
 #[test]
-fn test_synth_dtor_stamp_separates_synthesised_from_user_written() {
+fn test_synth_destructors_stamp_separates_synthesised_from_user_written() {
     let mut p = HirProgram::new();
     let owner = p.push_type(class_with_fields(
         "Owner",
@@ -630,7 +630,7 @@ fn test_synth_dtor_stamp_separates_synthesised_from_user_written() {
 /// destructor to run. Anything else would have codegen call a function the
 /// class never got.
 #[test]
-fn test_synth_dtor_class_without_a_destructor_keeps_the_default() {
+fn test_synth_destructors_class_without_a_destructor_keeps_the_default() {
     let mut p = HirProgram::new();
     let plain = p.push_type(class_with_fields("Plain", vec![("n", HirType::I32)]));
     run(&mut p);

@@ -106,7 +106,7 @@ polarity matters: a whitelist of eager shapes that omits arithmetic leaves
 `acc + j.toString().length` unbound, and so never freed. Two positions are
 deliberately left in place — a statement's root value and an **assignment's
 right-hand side**, both of which land in a place of their own; binding the latter
-also erased the shape `ffi_string_ownership::array_elems` matches on. The pass
+also erased the shape `string_array_release` matches on. The pass
 skips `carried_body` functions for the same reason `drop_insertion` does: a temp
 minted there would be freed on top of the cleanup the carried body already
 carries.

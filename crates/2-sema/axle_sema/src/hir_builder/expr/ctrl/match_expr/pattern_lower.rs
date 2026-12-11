@@ -16,8 +16,8 @@ use crate::error::msg::pattern as pat_msg;
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::{access, convert_expression};
-use crate::hir_builder::int_eval::limits;
 use crate::hir_builder::scope::{Symbol, SymbolKind};
+use crate::int_eval::limits;
 
 /// Convert an AST pattern to a HIR pattern. A shape codegen does not lower
 /// is refused here with a diagnostic and carried as

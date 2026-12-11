@@ -33,20 +33,18 @@
 //! string never enters the frame teardown descriptor and leaks one buffer per
 //! suspension.
 //!
-//! ## Two entry points
+//! ## The array half
 //!
-//! [`compute`] is the stamping walk (it rewrites no statement), safe on a rejected HIR (the bit
-//! it flips is set in the pass that does the work, so attestation and work
-//! cannot drift). The array half lives behind [`compute_array_elems`], a
-//! **separate** entry point because it **rewrites** release statements rather
-//! than stamping a flag: the caller runs it only once the blocking checks have
-//! passed.
+//! [`compute`] is a stamping walk: it rewrites no statement, so it is safe on a
+//! rejected HIR, and the bit it flips is set in the pass that does the work.
+//! The array half **rewrites** release statements, so it is a transform:
+//! [`crate::hir_passes::string_array_release`], run only once the blocking
+//! checks have passed.
 //!
-//! Submodules: [`array_elems`] (element-array candidates), [`disqualify`] (the
-//! escape / reassignment gates), [`facts`] (the shared parameter-ownership
+//! Submodules: [`candidates`] (what produces an owned string), [`disqualify`]
+//! (the escape / reassignment gates), [`facts`] (the shared parameter-ownership
 //! verdicts).
 
-mod array_elems;
 mod candidates;
 mod disqualify;
 mod facts;
@@ -54,7 +52,7 @@ mod run;
 
 pub(crate) use candidates::produces_owned_string;
 pub(crate) use facts::OwnedStringFacts;
-pub(crate) use run::{compute, compute_array_elems};
+pub(crate) use run::compute;
 
 #[cfg(test)]
 mod tests {

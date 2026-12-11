@@ -16,8 +16,9 @@
 //! **"Read-only" is about the *program's meaning*, not about `&mut`.** Almost every
 //! pass writes — a stamp is a write — and the guarantee is narrower: a stamp only
 //! ever *adds* an answer, so skipping it leaves the conservative default and cannot
-//! change what the program does. Six rows are not that shape: `realloc_idiom`,
-//! `fault_lower`, `accessor_coalesce`, `narrowing_roundtrip`, `mersenne_modulo` and `trait_box_synth` are built from
+//! change what the program does. Seven rows are not that shape: `realloc_idiom`,
+//! `fault_lower`, `accessor_coalesce`, `narrowing_roundtrip`, `mersenne_modulo`,
+//! `trait_box_synth` and `field_inline` are built from
 //! [`axle_sema_kernel::pass::RewritePass`], which declares what its rewrite
 //! invalidates. A new pass that rewrites the HIR must be one of those, or belongs in
 //! [`crate::hir_passes`] with the structural transforms.
@@ -57,8 +58,8 @@ pub(crate) mod shared;
 // The rows, re-exported so a folder is organisation and not a path.
 
 pub(crate) use abi::{
-    call_convention, load_abi_attrs, main_signature, param_abi_attrs, param_ref_attrs,
-    return_pointer_claim, window_claims,
+    call_convention, crate_symbols, load_abi_attrs, main_signature, param_abi_attrs,
+    param_ref_attrs, return_pointer_claim, window_claims,
 };
 pub(crate) use arithmetic::{
     assume_utility, div_guard, index_signedness, loop_invariant_divisor, nonneg_params,
@@ -68,8 +69,8 @@ pub(crate) use bounds::{
     accessor_coalesce, bounds_dom, bounds_redundancy, narrowing_roundtrip, range, relational,
 };
 pub(crate) use dispatch::{
-    atomic_lowering, inline_decision, intrinsic_lowering, subclass_closure, template_body,
-    trait_box_synth, trait_dispatch_rows, trait_impl_closure,
+    atomic_lowering, inline_decision, intrinsic_lowering, site_constructor, subclass_closure,
+    template_body, trait_box_synth, trait_dispatch_rows, trait_impl_closure,
 };
 pub(crate) use effects::{
     arena_usage, call_effects, callee_writes, cold_fn, error_numbering, failure_record,
@@ -82,8 +83,8 @@ pub(crate) use loops::{
 };
 pub(crate) use memory::{
     abandoned_release, address_taken, alloc_routing, ctor_init, ffi_string_ownership, join_release,
-    loop_arena_scope, monitor_exclusion, returns_owned_string, shared_weak_usage, thread_locality,
-    thread_result_release, zero_init,
+    loop_arena_scope, monitor_exclusion, object_sharing, returns_owned_string, shared_weak_usage,
+    thread_locality, thread_result_release, zero_init,
 };
 pub(crate) use shared::{enumerated_calls, inline_expansion, mul_induction, nonneg_facts};
 

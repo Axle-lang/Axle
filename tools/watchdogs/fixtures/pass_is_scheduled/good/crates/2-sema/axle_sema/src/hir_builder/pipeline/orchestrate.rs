@@ -3,18 +3,11 @@
 
 impl SemaPipeline<'_> {
     fn run_on_clean_program(&mut self) {
-        transforms::materialize_temps::run(&mut self.ctx.program);
-        analysis::ffi_string_ownership::compute(&mut self.ctx.program);
-        // A listed exception handed to the observation wrapper: the wrapper is not
-        // a pass, and the pass it carries is on the list.
-        analysis::pass_watch::run_step(
-            &mut self.ctx.program,
-            "materialize-temps",
-            prof,
-            transforms::materialize_temps::run,
-        );
+        transforms::async_lowering::run(&mut self.ctx.program);
+        transforms::string_array_release::run(&mut self.ctx.program);
+        transforms::reach::drop_unemittable(&mut self.ctx.program);
         // Running a table is the mechanism, not a bypass of it.
         transforms::transforms_schedule::run_pre_check(&mut self.ctx.program);
-        analysis::run_all(&mut self.ctx.program);
+        analyses::run_all(&mut self.ctx.program);
     }
 }

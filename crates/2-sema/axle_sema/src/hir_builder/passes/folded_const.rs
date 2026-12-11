@@ -15,7 +15,7 @@ use axle_hir::{HirConstValue, HirType};
 use crate::assignability::AssignContext;
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
-use crate::hir_builder::int_eval::limits;
+use crate::int_eval::limits;
 
 /// A folded constant: its type and its value.
 #[derive(Clone, Debug)]

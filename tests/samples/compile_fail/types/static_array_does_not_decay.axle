@@ -2,7 +2,7 @@
 // A static (inline) array `i8[N]` has no separately-allocated heap
 // buffer to hand to C, so `i8[4] as ptr<i8>` is an invalid cast — only
 // the dynamic `T[]` heap form reaches the (unsafe-gated) `as ptr` FFI
-// seam. `classify_cast` returns `None` for a static array, so this is
+// seam. `CastKind::between` returns `None` for a static array, so this is
 // E0001 (invalid cast) and never even reaches the E0707 unsafe gate.
 fn main() : i32 {
     let a : i8[4] = i8[4];

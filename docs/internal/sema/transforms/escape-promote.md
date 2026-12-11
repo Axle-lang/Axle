@@ -86,7 +86,7 @@ site, with `self` replaced by the container local. The stores then read
 `p.a = new Wrap(...)`, a store through a local receiver that this pass already
 handles.
 
-`ctor_inline` runs after `synth_dtor`, which stamps the destructor origin that
+`ctor_inline` runs after `synth_destructors`, which stamps the destructor origin that
 `ctor_inline` reads. It runs before `escape_promote`, because the spliced stores
 must be what the escape and arena passes see. It cannot sit in the post-check
 half, where `inline_trivial` lives, because a post-escape inline is invisible to

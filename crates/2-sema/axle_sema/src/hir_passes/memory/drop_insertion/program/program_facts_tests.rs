@@ -12,8 +12,8 @@ use axle_hir::{
 
 use super::ProgramFacts;
 use crate::error::SemanticError;
-use crate::hir_analyses::memory::ProgramCallees;
-use crate::hir_builder::synth_dtor::enum_teardown::tests::{
+use crate::hir_passes::drop_insertion::ProgramCallees;
+use crate::hir_passes::synth_destructors::enum_teardown::tests::{
     destructor_binding_the_field, holder_of_an_owning_enum,
 };
 

@@ -3,12 +3,14 @@
 //! The blocking checks and the mutating transforms interleaved with them, run in
 //! declared order by [`axle_sema_kernel::pass::Pipeline`]. The *mechanism*
 //! (declared order, per-step timing, gating, order validation) is the kernel;
-//! the *policy* (which steps, in which order, their `requires` edges and the one
-//! conditional gate) is this table.
+//! the *policy* (which steps, in which order, their `requires` edges and their
+//! conditional gates) is this table.
 //!
 //! A check row is built from [`VerifyPass`], whose body takes `&HirProgram`: a
 //! check that tried to rewrite the program would not compile. A transform row
-//! carries `&mut` and says what it destroys.
+//! carries `&mut` and declares what it destroys: nothing, for every row here,
+//! since none moves where a binding's storage lives after the drop plan is
+//! drawn. A stamp row carries `&mut` and has nothing to destroy by construction.
 //!
 //! Order is authored, never inferred: `requires`
 //! (refcount-balance after ownership, drop-insertion before exception
@@ -24,7 +26,7 @@ use axle_hir::HirProgram;
 use axle_sema_kernel::error::KernelError;
 use axle_sema_kernel::pass::{
     always, no_hook, Changed, FnPass, OrderSpec, PassTier, Pipeline, PipelineEntry, RewritePass,
-    ScheduledPass, VerifyPass,
+    ScheduledPass, StampPass, VerifyPass,
 };
 
 use crate::hir_builder::EntryPoint;
@@ -72,6 +74,21 @@ fn transform(
         PassTier::Lower,
         requires,
         Box::new(RewritePass::new(run, FactSet::NONE)),
+    )
+}
+
+/// A row that derives a fact onto the program among the checks: it only adds
+/// an answer, so it has nothing to destroy.
+fn stamp(
+    label: &'static str,
+    requires: &'static [&'static str],
+    run: fn(&mut HirProgram),
+) -> CheckEntry {
+    row(
+        label,
+        PassTier::Lower,
+        requires,
+        Box::new(StampPass::new(run)),
     )
 }
 
@@ -322,6 +339,16 @@ fn blocking_checks(
             gate: |flags, _| gate_main_present(flags),
             ..check("main_present", &[], checks::main_present::check)
         },
+        // Which locals own a native `string`. Last, and on a program a check
+        // refused as well, since it rewrites nothing: the coroutine rewrite
+        // behind the driver's gate erases the `let x = <native call>` shape
+        // this matches, and reads the stamp to free those strings on
+        // completion and cancel.
+        stamp(
+            "ffi_string_ownership",
+            &[],
+            analyses::ffi_string_ownership::compute,
+        ),
     ];
     Pipeline::try_new(rows, Box::new(facts::apply))
 }
@@ -401,6 +428,7 @@ mod tests {
         "print_args",
         "allocation_count",
         "main_present",
+        "ffi_string_ownership",
     ];
 
     #[test]

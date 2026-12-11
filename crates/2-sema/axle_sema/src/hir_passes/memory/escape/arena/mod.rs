@@ -113,7 +113,7 @@ mod tests {
 
     use super::frame_escape::EscapeRoute;
     use super::*;
-    use crate::hir_builder::synth_dtor;
+    use crate::hir_passes::synth_destructors;
 
     fn sp() -> Span {
         Span::dummy()
@@ -422,14 +422,14 @@ mod tests {
 
     /// Stamp the class facts, then promote — the order the real pipeline runs.
     ///
-    /// `hir_builder::synth_dtor` writes `ClassFacts::finalization`, and its
+    /// `hir_passes::synth_destructors` writes `ClassFacts::finalization`, and its
     /// module doc pins it **before** any escape pass for exactly this reason.
     /// A fixture that skips it hands every class the conservative default
     /// (`UserEffecting`), the arena refuses the whole program, and the tests
     /// below would be asserting against a model of sema rather than against
     /// sema — the failure mode the repo's doctrine names for hand-built HIR.
     fn promote_like_the_pipeline(prog: &mut HirProgram) {
-        synth_dtor::run(prog);
+        synth_destructors::run(prog);
         let facts = OwnershipFacts::build(prog);
         promote_arena_allocations(prog, &facts);
     }

@@ -22,7 +22,7 @@ use axle_hir::{
     FunctionId, HirProgram, HirTypeDef, MapUpsertOps, MethodId, Reason, TypeId, UpsertRole,
 };
 
-use super::shape;
+use super::{shape, PASS_NAME};
 
 /// Which container types offered a complete set of roles, and in which slots.
 pub(super) type UpsertOps = HashMap<TypeId, MapUpsertOps>;
@@ -71,7 +71,7 @@ fn verdict(name: &str, outcome: Outcome, detail: impl FnOnce() -> String) {
     }
     let detail = format!("`{name}`: {}", detail());
     record(move || Decision {
-        pass: "upsert-idiom",
+        pass: PASS_NAME,
         function: None,
         node: None,
         subject: Subject::SlotFusion,

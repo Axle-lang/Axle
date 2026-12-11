@@ -1,14 +1,14 @@
-//! Which [`CastKind`] a `(source, target)` pair names.
+//! What a cast between two user types, or over a `T | null`, may be.
 //!
-//! Entry: two resolved `HirType`s. Exit: the kind codegen emits an
-//! instruction for, a typed refusal for a pair that can never convert, or
-//! `None` for a shape this does not classify — [`super::type_ops`] turns
-//! each into a node or a diagnostic. Nothing here lowers, reads the
-//! expression, or touches the error list: a classification asked twice
-//! gives the same answer, which is what lets the lowering ask it before
-//! deciding what to build.
-
-use std::cmp::Ordering;
+//! The pairs whose answer needs the program: a class hierarchy, a trait's
+//! implementers, the representation a nullable was given. A pair the two types
+//! decide alone is [`CastKind::between`]'s.
+//!
+//! Entry: two resolved `HirType`s and the lowering context. Exit: a kind, a
+//! typed refusal for a pair that can never convert, or `None` for a pair this
+//! does not classify — [`super::type_ops`] turns each into a node or a
+//! diagnostic. Nothing here lowers, reads the expression, or touches the error
+//! list, which is what lets the lowering ask before deciding what to build.
 
 use axle_hir::{CastKind, HirType, HirTypeDef};
 
@@ -89,112 +89,6 @@ pub(super) fn classify_user_cast(
     Some(UserCastVerdict::Reject(UserCastReject::Downcast))
 }
 
-/// Decide which [`CastKind`] lowers `from → to`, or `None` if the
-/// pair isn't a supported cast. Only genuine reinterpret candidates
-/// (same-shape identity, pointer ↔ pointer) get `Reinterpret`;
-/// everything else yields `None` so the caller can diagnose.
-pub(crate) fn classify_cast(from: &HirType, to: &HirType) -> Option<CastKind> {
-    use HirType::*;
-    // Exact match is a no-op reinterpret — keeps `x as T` a trivial
-    // pass-through when `x: T`.
-    if from == to {
-        return Some(CastKind::Reinterpret);
-    }
-    // Integer → integer, derived from the two widths rather than enumerated: a
-    // table of fifty-six ordered pairs is not read, it is trusted, and a missing
-    // pair reads as "cannot cast u32 to u64", a rule nobody could have meant.
-    // Equal widths differing only in signedness are a `Reinterpret` — the bits
-    // do not move, only the reading, which is what the cast says.
-    if let (Some(f), Some(t)) = (from.int_kind(), to.int_kind()) {
-        return Some(match f.bits().cmp(&t.bits()) {
-            Ordering::Less => CastKind::IntWidening,
-            Ordering::Greater => CastKind::IntTruncation,
-            Ordering::Equal => CastKind::Reinterpret,
-        });
-    }
-    if let Some(kind) = char_integer_cast(from, to) {
-        return Some(kind);
-    }
-    let kind = match (from, to) {
-        // int→float for every pair, lossy ones included: the conversion is total
-        // and never traps, unlike float→int whose out-of-range is undefined and so
-        // must be named by the user. The instruction each direction needs comes
-        // from the `signedness` stamp, not the pair.
-        _ if from.is_integer() && to.is_float() => CastKind::IntToFloat,
-        _ if from.is_float() && to.is_integer() => CastKind::FloatToInt,
-        (F32, F64) => CastKind::FloatWidening,
-        (F64, F32) => CastKind::FloatTruncation,
-        // A dynamic array decays to its heap buffer's user-data pointer, the FFI
-        // seam under `unsafe`. ONLY `array → ptr`: `array → array` would reinterpret
-        // the element type and defeat the bounds check, `array → i64` would
-        // fabricate an address; `is_reinterpretable_ptr` excludes arrays.
-        _ if from.is_dynamic_array() && matches!(to, HirType::Ptr(_)) => CastKind::Reinterpret,
-        // Pointer ↔ pointer is still a Reinterpret — the user is
-        // explicitly saying "treat this address as a different
-        // pointee type". User↔User shapes have already been classified
-        // via the hierarchy-aware path in `cast()`.
-        _ if is_reinterpretable_ptr(from) && is_reinterpretable_ptr(to) => CastKind::Reinterpret,
-        // Pointer ↔ i64, for `unsafe` pointer arithmetic
-        // (`(p as i64 + i * 4) as ptr<T>`). Only `i64` is accepted as the
-        // integer side: `i32 as ptr` would silently truncate on a 64-bit host.
-        _ if is_reinterpretable_ptr(from) && matches!(to, I64) => CastKind::Reinterpret,
-        _ if matches!(from, I64) && is_reinterpretable_ptr(to) => CastKind::Reinterpret,
-        _ => return None,
-    };
-    Some(kind)
-}
-
-/// Width of a `char`: a Unicode codepoint held in 32 bits.
-const CHAR_BITS: u32 = 32;
-
-/// The cast between a `char` and an integer, read off the two widths like every
-/// integer cast: a codepoint is a 32-bit unsigned number, so `'a' as i32` is the
-/// same bits, `'a' as u8` keeps the low byte and `'a' as i64` extends it.
-///
-/// `as` forces the conversion and checks nothing, so `n as char` may name no
-/// codepoint; `char.from(n)` is the spelling that refuses one.
-fn char_integer_cast(from: &HirType, to: &HirType) -> Option<CastKind> {
-    let ordering = match (from, to) {
-        (HirType::Char, other) => CHAR_BITS.cmp(&other.int_kind()?.bits()),
-        (other, HirType::Char) => other.int_kind()?.bits().cmp(&CHAR_BITS),
-        _ => return None,
-    };
-    Some(match ordering {
-        Ordering::Less => CastKind::IntWidening,
-        Ordering::Greater => CastKind::IntTruncation,
-        Ordering::Equal => CastKind::Reinterpret,
-    })
-}
-
-/// Cast-side superset of [`HirType::is_pointer_like`] — adds
-/// `Nullable<T>` when `T` is not a value primitive, because such a nullable
-/// spends a null sentinel on its payload and is therefore the payload's own
-/// representation. The canonical predicate on `HirType` excludes `Nullable`
-/// (it's a value-level option, not a memory wrapper).
-///
-/// A `Nullable<value-primitive>` is **not** a pointer: it lowers to the tagged
-/// `{ i1 present, T }` pair, so reinterpreting it as one would reach codegen as
-/// a struct where a pointer is expected. A `Nullable<User(id)>` is undecidable
-/// from the pair alone and stays on this path; [`nullable_value_cast`] refuses
-/// the ones the program's type table says are tagged.
-///
-/// Dynamic arrays are deliberately NOT included: a `T[]` carries a
-/// `[capacity|length]` header, so reinterpreting it to another array
-/// (`i8[] as i32[]`) or to `i64` would silently defeat the bounds
-/// check — a memory-safety hole. The only legitimate `array → raw`
-/// decay is the FFI seam, taken as an explicit `unsafe`-gated cast on
-/// the malloc result, which is already typed `HeapOwned<T>` (a member
-/// of `is_pointer_like`), so it never needs the array form.
-fn is_reinterpretable_ptr(ty: &HirType) -> bool {
-    if matches!(ty, HirType::Ptr(_)) {
-        return true;
-    }
-    if let HirType::Nullable(inner) = ty {
-        return !inner.is_tagged_nullable_inner();
-    }
-    ty.is_pointer_like()
-}
-
 /// `true` when either side of a cast is a `T | null` laid out as the tagged
 /// `{ i1 present, T }` pair — the payload is a scalar, a struct or an enum.
 ///
@@ -206,7 +100,7 @@ fn is_reinterpretable_ptr(ty: &HirType) -> bool {
 /// [`axle_hir::nullable::is_tagged`], the same one codegen types the nullable
 /// by; re-deciding it here would let the two disagree.
 ///
-/// The type-only [`is_reinterpretable_ptr`] cannot answer it: a `User(id)` is a
+/// The type-only [`CastKind::between`] cannot answer it: a `User(id)` is a
 /// pointer only when the program's type table says the id is a reference, so
 /// the answer needs the program.
 pub(super) fn nullable_value_cast(ctx: &LowerCtx, from: &HirType, to: &HirType) -> bool {

@@ -44,10 +44,10 @@ summary of it and are still written by hand.
 
 | Directory | Lines | Files | Role |
 |---|---:|---:|---|
-| `hir_analyses/` | 39 455 | 257 | Derive-and-stamp passes. Supplies the 63-row analyses table. |
+| `hir_analyses/` | 39 455 | 257 | Derive-and-stamp passes. Supplies the 73-row analyses table. |
 | `hir_passes/` | 31 328 | 167 | HIR-rewriting passes. Supplies the two transform tables, the ten transform rows of the check table, one row of the analyses table, and hand-placed steps. |
 | `hir_builder/` | 41 976 | 252 | AST → HIR lowering, id tables, stdlib synthesis, generic instantiation, **and** the pipeline orchestrator. |
-| `hir_checks/` | 9 201 | 65 | Diagnostic-only walkers. Supplies 24 rows of the check table and 2 post-analyses steps. |
+| `hir_checks/` | 9 201 | 65 | Diagnostic-only walkers. Supplies 30 rows of the check table and the 3 late trait checks. |
 | `tests/` (in `src/`) | 9 807 | 41 | Crate-internal integration tests, incl. `invariants.rs`. |
 | `error/` | 4 411 | 25 | `SemanticError`, `ErrorCode`, the `msg::*` factories (CONV-008). |
 | `pretty/` | 1 649 | 7 | `pretty_type` (CONV-009) + the HIR dump. |
@@ -82,44 +82,36 @@ under the cap, and the list exists to keep them there.
 
 ## The pipeline as executed
 
-Seventeen stages, in the order `SemaPipeline::run_recovering` runs them. The
+The stages, in the order `SemaPipeline::run_recovering` runs them. The
 **Ordered by** column is what decides the position of the steps inside a stage: a
 kernel `Pipeline` validates its rows' edges and tiers in every build profile, and
 `whole_order` re-reads the four tables as one sequence for the rules that are
 global; *hand* means the position is a statement in a Rust function body, checked
-by nothing but `check_pass_is_scheduled.sh`, which rejects an eleventh.
+by nothing but `check_pass_is_scheduled.sh`, which rejects a new one.
 
 | # | Stage | Steps | Ordered by | Timed |
 |---:|---|---:|---|:-:|
 | 0 | `lower_all_crates` — prelude/import synthesis, name registration, body lowering | per-crate loop | hand (`pipeline/front.rs`) | ✅ `register-names` |
 | 1 | `freeze` — id tables frozen, node-id watermark published | 1 | hand | ✅ |
-| 1b | `site_constructor::run` — the constructor each compiler-built allocation site runs | 1 | hand | ✅ |
-| 2 | `synth_dtor::run` | 1 | hand | ✅ |
-| 3 | `bound_dispatch::run`, then `object_sharing::run` | 2 | hand | ✅ |
-| 4 | `stamp_crate_symbols` (workspace only) | 1 | hand | ✅ |
-| 5 | pre-check transforms | 12 | `Pipeline` (`pre_check::pre_check_schedule`) | ✅ per row |
-| 6 | `returns_owned_string::compute` | 1 | hand | ✅ |
-| 7 | `upsert_idiom::run` | 1 | hand | ✅ |
-| 8 | `string_acquire::run` | 1 | hand | ✅ |
-| 9 | `returns_owned_string::compute` (after `string-acquire`) | 1 | hand | ✅ |
-| 10 | `materialize_temps::run` | 1 | hand | ✅ |
+| 5 | pre-check transforms, opened by the five rows that settle what the program is made of (`site_constructor`, `synth_destructors`, `bound_dispatch`, `object_sharing`, `crate_symbols`, the last for a workspace only) and closed by the five `string` hand-over rows (`returns_owned_string`, `upsert_idiom`, `string_acquire`, `returns_owned_string_after_acquire`, `materialize_temps`) | 22 | `Pipeline` (`pre_check::pre_check_schedule`) | ✅ per row |
 | 10b | `reach::drop_unjudged` (only for a binary of several crates): stamps and strips the dependency bodies neither the entry nor the built crate reaches | 1 | hand | ✅ |
-| 11 | blocking checks + interleaved transforms | 35 | `Pipeline` (`checks_schedule`) | ✅ per row |
-| 12 | `ffi_string_ownership::compute` | 1 | hand | ❌ |
-| 13 | `ffi_string_ownership::compute_array_elems` | 1 | hand | ❌ |
+| 11 | blocking checks + interleaved transforms, closed by the `ffi_string_ownership` stamp | 42 | `Pipeline` (`checks_schedule`) | ✅ per row |
+| 13 | `string_array_release::run` | 1 | hand | ❌ |
+| 13b | `reach::drop_unemittable`: a carried library body codegen cannot lower becomes a declaration | 1 | hand | ❌ |
 | 14 | `async_lowering::run` (only when the build emits code, `LoweringOptions::emits_code`; off on the LSP path) | 1 | hand | ❌ |
 | 14b | `reach::run` (only for a binary, `UnreachedBodies::Dropped`): stamps and strips the functions the entry cannot reach | 1 | hand | ✅ |
-| 15 | post-check transforms | 16 | `Pipeline` (`post_check::post_check_schedule`) | ✅ per row |
-| 16 | analyses | 63 | `Pipeline` (`hir_analyses::schedule`) | ✅ per row |
+| 15 | post-check transforms | 17 | `Pipeline` (`post_check::post_check_schedule`) | ✅ per row |
+| 16 | analyses | 73 | `Pipeline` (`hir_analyses::schedule`) | ✅ per row |
 | 17 | `assert_invariants` (debug builds only), then `value_trait_use` + `trait_field_gate` (only when the entry point is required and not a stdlib module), then `trait_handle_dispatch` (always) | 4 | hand | ❌ |
 
-Stages 11–13 and 16 do not appear in `axle build --verbose`. They hold seven
-steps with no timing row: three in stages 11–13 and four in stage 16.
+Stages 13, 14 and 17 do not appear in `axle build --verbose`. They hold seven
+steps with no timing row: three in stages 13–14 and four in stage 17.
 
-### Stage 11 — blocking checks (41 rows)
+### Stage 11 — blocking checks
 
-30 diagnostic-only checks (`main_present` among them, gated) and 11
-HIR-rewriting transforms, interleaved:
+The table holds **42 rows**; the count in the heading above is kept only so the
+heading's anchor stays put. 30 diagnostic-only checks (`main_present` among
+them, gated), 11 HIR-rewriting transforms, interleaved, and one closing stamp:
 
 ```
 ⟂window_proof · window_contract
@@ -128,47 +120,50 @@ ownership · ⟂own_arg_temps · ⟂rebound_shared_params · ⟂param_rc_convent
 ⟂refcount_balance · ⟂shared_trait_call · ⟂drop_insertion · ⟂shared_trait_destroy
 exception_check · flow · ctor_field_init · return_type
 ⟂return_widening · range_check · double_await · async_check · closeable_check
-closure_capture · trait_edge_arity · trait_conformance · impl_method_ambiguity · impl_target_shape
+closure_capture · trait_edge_arity · trait_conformance · trait_qualified_members · trait_redeclared_methods
+impl_target_shape
 impl_unsupported_call · type_circuit · enum_payload · nullable_repr · shared_value_type
 extern_layout · catalogued_import · bounded_foreign · unsupported_features · aggregate_equality
-print_args · allocation_count
+carried_element_ops · print_args · allocation_count
 main_present(gated)
+ffi_string_ownership(stamp)
 ```
 
 `⟂` marks a rewriting transform. `drop_insertion` both rewrites and pushes
 errors. `main_present` gates on the entry point (required, and not a stdlib
 module); the two shared-dispatch transforms gate on `!is_stdlib_module`.
 
-### Stage 15 — analyses (61 rows)
+### Stage 16 — analyses
 
-The table holds **71 rows**; the count in the heading above is kept only so the
+The table holds **73 rows**; the count in the heading above is kept only so the
 heading's anchor stays put.
 
 ```
 error_numbering · may_throw · tail_call · call_effects · purity · termination
 cold_fn · arena_usage · nofree · ctor_init · zero_init · loop_shape
 alloc_routing · loop_arena_scope · trip_count · loop_unroll · len_source
-field_len · index_signedness · scalar_signedness · div_guard · range
-bounds_dom · bounds_redundancy · template_body · realloc_idiom · callee_writes
-relational · accessor_shape · fault_lower · accessor_coalesce
-narrowing_roundtrip · may_throw_post_fault · tail_call_post_fault
-call_effects_post_fault · positive_range · loop_invariant_divisor
-main_signature · tail_expr · param_abi_attrs · param_ref_attrs
-load_abi_attrs · inline_decision · subclass_closure · trait_dispatch_rows
-thread_locality · trait_box_synth · trait_impl_closure · rtti_layout
-field_inline · field_layout · shared_weak_usage · callee_writes_final
-loop_bounds_hoist · intrinsic_lowering · atomic_lowering · join_release
-thread_result_release · abandoned_release · address_taken · call_convention
-failure_record · nonneg_params · short_trip · unpredictable_branch
-array_count_check_downgrade · assume_utility · mersenne_modulo · access_bytes
-monitor_exclusion · hash_key_usage
+field_len · index_signedness · scalar_signedness · range · bounds_dom
+bounds_redundancy · template_body · realloc_idiom · callee_writes · relational
+accessor_shape · fault_lower · accessor_coalesce · narrowing_roundtrip
+may_throw_post_fault · tail_call_post_fault · call_effects_post_fault
+positive_range · loop_invariant_divisor · main_signature · tail_expr
+param_abi_attrs · param_ref_attrs · load_abi_attrs · inline_decision
+subclass_closure · trait_dispatch_rows · thread_locality · trait_box_synth
+trait_impl_closure · rtti_layout · field_inline · field_layout
+shared_weak_usage · callee_writes_final · loop_bounds_hoist
+intrinsic_lowering · atomic_lowering · join_release · thread_result_release
+abandoned_release · address_taken · call_convention · failure_record
+return_pointer_claim · window_claims · nonneg_params · short_trip
+unpredictable_branch · array_count_check_downgrade · assume_utility
+mersenne_modulo · access_bytes · field_receiver · monitor_exclusion
+hash_key_usage
 ```
 
 Seven rows rewrite the HIR rather than only stamping it — `realloc_idiom` (whose
 body lives in `hir_passes`), `fault_lower`, `accessor_coalesce`,
 `narrowing_roundtrip`, `trait_box_synth`, `field_inline` and `mersenne_modulo` —
 and are built from `RewritePass` so they declare what they destroy, each for a
-reason written at its row. The other sixty-four are a `StampPass`, whose set is
+reason written at its row. The other sixty-six are a `StampPass`, whose set is
 empty by construction and has nothing to declare.
 
 Twenty-eight rows carry `optional(…)` and are skipped at `-O0`. Flipping an
@@ -188,7 +183,7 @@ Four distinct places, which is why "does this program compile" is not answered b
 
 1. **During lowering** (`hir_builder`) — E0293/E0294 bounds stamps, E0030 trait
    contract, E0719/E0728 wrong consumption verb, E0707 raw pointer outside `unsafe`.
-2. **The blocking-check table** — the 24 `hir_checks` rows.
+2. **The blocking-check table** — the 30 `hir_checks` rows.
 3. **From a rewriting transform** — `drop_insertion` and `async_lowering` both
    push `SemanticError`s.
 4. **After the analyses** — `value_trait_use` (E0605), `trait_field_gate`
@@ -242,9 +237,9 @@ one sequence — `hir_builder::pipeline::whole_order` concatenates the four tabl
 `OrderSpec`s once per process, which is the scope at which the two tier rules
 mean anything.
 
-The tier is claimed only by the twenty-one transforms (`Transform::tier`), where two
-differential guards hold it to its word. Of the 71 analyses rows, the 43 mandatory
-ones declare `Lower`; the 28 wrapped in `optional(…)` declare `Optimise` and are
+The tier is claimed only by the twenty-two transforms (`Transform::tier`), where two
+differential guards hold it to its word. Of the 73 analyses rows, the 46 mandatory
+ones declare `Lower`; the 27 wrapped in `optional(…)` declare `Optimise` and are
 held to that claim by the same two guards.
 
 ## Observability
@@ -252,8 +247,8 @@ held to that claim by the same two guards.
 Two tiers, per [`analyses/decision-journal.md`](analyses/decision-journal.md):
 
 - **`Profiler`** (`axle build --verbose`) — one row per scheduled pass plus the
-  hand-placed steps that carry a `timed(...)` call. Seven steps carry none
-  (stages 11–13, 16).
+  hand-placed steps that carry a `timed(...)` call. The steps of stages 13, 13b, 14
+  and 17 carry none.
 - **`pass::watch::observer`** — a decision-field fingerprint before and after
   every row of every table, reported into the decision journal as
   "ran / changed nothing / gated out". It sees only scheduled rows, so the
@@ -301,7 +296,7 @@ rewrites, not only of LLVM.
 level: it names *individual* passes to drop. Its callers are the `axle_mcp`
 `axle_matrix` tool and the diagnostics differential.
 
-The analyses honour the floor too: 28 of the 71 rows carry `optional(…)` and are
+The analyses honour the floor too: 27 of the 73 rows carry `optional(…)` and are
 skipped at `-O0`, each because its own comment states the conservative default
 its absent stamp leaves behind. The rows it skips are the heavy ones, so the
 floor's run is shorter — which matters less for speed than for
@@ -386,17 +381,18 @@ src/
       tuple.rs                                55
       types.rs                               440
       unsupported.rs                         163
-  hir_analyses/                            46203  (325 fichiers)
-    mod.rs                                   147
-    schedule.rs                              410
+  hir_analyses/                            46108  (330 fichiers)
+    mod.rs                                   148
+    schedule.rs                              411
     schedule_bounds.rs                       132
     schedule_calls.rs                         69
     schedule_row.rs                           94
-    abi/                                    1309  (9 fichiers)
+    abi/                                    1355  (10 fichiers)
       call_convention.rs                      70
+      crate_symbols.rs                        45
       load_abi_attrs.rs                      230
       main_signature.rs                       19
-      mod.rs                                  14
+      mod.rs                                  15
       param_abi_attrs.rs                     391
       param_ref_attrs.rs                     108
       param_ref_walk.rs                      392
@@ -691,14 +687,14 @@ src/
           tests.rs                           320  [test]
       short_trip/                              0  (1 fichiers)
         tests.rs                             421  [test]
-    memory/                                 6653  (48 fichiers)
+    memory/                                 6510  (52 fichiers)
       abandoned_release.rs                    90
       address_taken.rs                       205
       array_count_check_downgrade.rs         129
       ctor_init.rs                           201
       join_release.rs                         55
       launch_result.rs                        46
-      mod.rs                                  29
+      mod.rs                                  30
       monitor_exclusion.rs                   130
       returns_owned_string.rs                266
       shared_weak_usage.rs                    92
@@ -715,15 +711,12 @@ src/
         tests.rs                             550  [test]
       array_count_check_downgrade/             0  (1 fichiers)
         tests.rs                             200  [test]
-      ffi_string_ownership/                 1484  (7 fichiers)
+      ffi_string_ownership/                  857  (5 fichiers)
         candidates.rs                         95
         disqualify.rs                        384
         facts.rs                             286
-        mod.rs                                58
-        run.rs                                48
-        array_elems/                         613  (2 fichiers)
-          disqualify.rs                      408
-          mod.rs                             205
+        mod.rs                                56
+        run.rs                                36
       launch_result/                         933  (5 fichiers)
         awaited.rs                           339
         future_fields.rs                     176
@@ -740,6 +733,13 @@ src/
         tests.rs                             696  [test]
         verdict.rs                            72
         verdict_tests.rs                     211  [test]
+      object_sharing/                        483  (6 fichiers)
+        families.rs                           68
+        mod.rs                                54
+        places.rs                             88
+        source.rs                             69
+        stamp.rs                              74
+        walk.rs                              130
       thread_locality/                       994  (6 fichiers)
         cause.rs                              88
         field_types.rs                       169
@@ -767,10 +767,10 @@ src/
         walk/                                284  (2 fichiers)
           alias.rs                           126
           control.rs                         158
-  hir_builder/                             55486  (322 fichiers)
-    api.rs                                   429
+  hir_builder/                             52463  (309 fichiers)
+    api.rs                                   428
     declaration_visitor.rs                   119
-    mod.rs                                    58
+    mod.rs                                    57
     module_key.rs                             46
     rebound.rs                               121
     scope.rs                                 189
@@ -1006,13 +1006,13 @@ src/
       target_filter.rs                       280
       use_tree.rs                            129
       xcrate.rs                               74
-    pipeline/                               1391  (8 fichiers)
-      checks_schedule.rs                     355
-      clean_program.rs                       323
-      exports.rs                             248
+    pipeline/                               1297  (8 fichiers)
+      checks_schedule.rs                     382
+      clean_program.rs                       220
+      exports.rs                             225
       front.rs                               133
       mod.rs                                  16
-      orchestrate.rs                         178
+      orchestrate.rs                         183
       support.rs                              49
       whole_order.rs                          89
     stdlib_class/                           8379  (40 fichiers)
@@ -1079,20 +1079,6 @@ src/
         for_of_protocol.rs                   151
         for_of_range_value.rs                194
         synthetic.rs                          96
-    synth_dtor/                             2927  (13 fichiers)
-      enum_teardown.rs                       265
-      enum_teardown_tests.rs                 258
-      explicit_tail.rs                       260
-      field_cleanup.rs                       434
-      field_payloads.rs                       34
-      mod.rs                                 191
-      owned_string_fields.rs                 349
-      plan.rs                                269
-      shared_slots.rs                        144
-      stamp.rs                               152
-      teardown_set.rs                        186
-      teardown_set_tests.rs                  385
-      tests.rs                               873  [test]
     synthesis/                               548  (2 fichiers)
       mod.rs                                 274
       referenced_types.rs                    274
@@ -1130,7 +1116,7 @@ src/
       tests.rs                               297  [test]
     visibility/                              184  (1 fichiers)
       mod.rs                                 184
-  hir_checks/                              13958  (94 fichiers)
+  hir_checks/                              13953  (94 fichiers)
     allocation_count.rs                       94
     harness.rs                                28
     impl_target_shape.rs                      48
@@ -1231,9 +1217,9 @@ src/
       trait_qualified_members.rs             136
       trait_redeclared_methods.rs             87
       value_trait_use.rs                      89
-    types/                                  1025  (10 fichiers)
+    types/                                  1020  (10 fichiers)
       aggregate_equality.rs                  167
-      carried_element_ops.rs                 289
+      carried_element_ops.rs                 284
       enum_payload.rs                         47
       mod.rs                                  23
       nullable_repr.rs                       154
@@ -1242,9 +1228,9 @@ src/
       return_type.rs                          96
       shared_value_type.rs                    58
       window_contract.rs                      42
-  hir_passes/                              60176  (363 fichiers)
-    mod.rs                                    61
-    pipeline.rs                              278
+  hir_passes/                              63410  (372 fichiers)
+    mod.rs                                    62
+    pipeline.rs                              275
     temp_local.rs                            137
     transform.rs                             253
     write_effects.rs                         241
@@ -1291,7 +1277,7 @@ src/
         lend.rs                              155
         mod.rs                                33
         stamp.rs                             120
-    idioms/                                 3996  (19 fichiers)
+    idioms/                                 4000  (19 fichiers)
       mod.rs                                   7
       array_idioms/                         1589  (7 fichiers)
         alias.rs                             253
@@ -1306,9 +1292,9 @@ src/
         places.rs                            419
         recognise.rs                         378
         tests.rs                            1646  [test]
-      upsert_idiom/                         1409  (7 fichiers)
+      upsert_idiom/                         1413  (7 fichiers)
         inert.rs                             155
-        mod.rs                               318
+        mod.rs                               322
         recognise.rs                         240
         roles.rs                             201
         shape.rs                             170
@@ -1346,12 +1332,12 @@ src/
         mod.rs                                73
         rewrite.rs                           280
         transform.rs                         221
-    memory/                                37328  (243 fichiers)
+    memory/                                40389  (252 fichiers)
       alias_pair_journal.rs                   86
       arg_owner.rs                           129
       exception_message.rs                   323
       materialize_temps.rs                   334
-      mod.rs                                  28
+      mod.rs                                  29
       own_arg_temps.rs                       318
       param_rc_convention.rs                 373
       payload_binder_move.rs                 430
@@ -1360,7 +1346,7 @@ src/
       refcount_balance.rs                    445
       result_alias.rs                        136
       retention.rs                            58
-      drop_insertion/                      26046  (160 fichiers)
+      drop_insertion/                      26048  (160 fichiers)
         awaited_tests.rs                     234  [test]
         driver.rs                            154
         exit_paths_tests.rs                  932  [test]
@@ -1478,11 +1464,11 @@ src/
             lookup.rs                        131
             plan.rs                          126
             vocab.rs                         103
-        program/                            2397  (14 fichiers)
+        program/                            2399  (14 fichiers)
           callee_returns.rs                  251
           closure_env.rs                     146
           collectors.rs                      155
-          enum_teardown_check.rs             149
+          enum_teardown_check.rs             151
           fresh_locals.rs                    173
           join_ownership.rs                   40
           mod.rs                              20
@@ -1585,13 +1571,6 @@ src/
             launches.rs                      234
             mod.rs                           224
             tests.rs                         375  [test]
-      object_sharing/                        481  (6 fichiers)
-        families.rs                           68
-        mod.rs                                51
-        places.rs                             88
-        source.rs                             69
-        stamp.rs                              75
-        walk.rs                              130
       own_arg_temps/                         330  (1 fichiers)
         operands.rs                          330
       rebound_shared_params/                   0  (1 fichiers)
@@ -1610,6 +1589,23 @@ src/
         rewriter.rs                          260
         tests.rs                             368  [test]
         views.rs                             112  [test]
+      string_array_release/                  612  (2 fichiers)
+        disqualify.rs                        407
+        mod.rs                               205
+      synth_destructors/                    2927  (13 fichiers)
+        enum_teardown.rs                     265
+        enum_teardown_tests.rs               258
+        explicit_tail.rs                     260
+        field_cleanup.rs                     434
+        field_payloads.rs                     34
+        mod.rs                               191
+        owned_string_fields.rs               349
+        plan.rs                              269
+        shared_slots.rs                      144
+        stamp.rs                             152
+        teardown_set.rs                      186
+        teardown_set_tests.rs                385
+        tests.rs                             873  [test]
       unzeroed_alloc/                       1050  (9 fichiers)
         local_uses.rs                        192
         mod.rs                                67
@@ -1648,8 +1644,8 @@ src/
         narrow.rs                            297
         three_way.rs                         136
         vector.rs                             82
-    reach/                                   510  (4 fichiers)
-      mod.rs                                  99
+    reach/                                   527  (4 fichiers)
+      mod.rs                                 116
       reached.rs                             209
       references.rs                           74
       type_edges.rs                          128
@@ -1660,15 +1656,15 @@ src/
         key.rs                               293
         mod.rs                               364
         writes.rs                            131
-    transforms_schedule/                     627  (3 fichiers)
-      mod.rs                                 199
+    transforms_schedule/                     781  (3 fichiers)
+      mod.rs                                 211
       post_check.rs                          232
-      pre_check.rs                           196
-  pass/                                      292  (4 fichiers)
+      pre_check.rs                           338
+  pass/                                      264  (4 fichiers)
     facts.rs                                 100
     mod.rs                                    40
     report.rs                                 34
-    watch.rs                                 118
+    watch.rs                                  90
   tests/                                   21939  (87 fichiers)  [test]
     accessor_coalesce.rs                     288
     arena_placement.rs                       288
@@ -1852,5 +1848,5 @@ src/
 |---|---|---|
 | Cross-phase order: `alloc_routing` after `unzeroed_alloc`, `trip_count` after `auto_vectorize`, `realloc_idiom` after `drop_insertion` | Stated in row comments only; not `provides` / `requires` edges | Declared `requires` / `provides` on the rows in `hir_analyses/schedule.rs` and `hir_passes/transforms_schedule/` so the kernel `Pipeline` validates them |
 | Four schedules as four `Pipeline`s | Order across tables is checked by `whole_order`, not by one schedule | A single cross-table `Pipeline` in `axle_sema_kernel::pass` |
-| Hand-placed steps (stages 0–4, 6–9, 11–13, 16) | Ordered by statements in Rust bodies, outside the kernel driver; not in the observer | Rows in a schedule table; `check_pass_is_scheduled.sh` rejects new ones until then |
+| Hand-placed steps (stages 0, 1, 10b, 13, 13b, 14, 14b, 17) | Ordered by statements in Rust bodies, outside the kernel driver; not in the observer | Rows in a schedule table; `check_pass_is_scheduled.sh` rejects new ones until then |
 | `class_invariants` bit | Raised by hand in its pass body; no schedule row | A row with `flips = class_invariants` in the analyses table |

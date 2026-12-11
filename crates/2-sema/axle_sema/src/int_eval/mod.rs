@@ -1,5 +1,10 @@
 //! Compile-time integer evaluation for pure literal expressions.
 //!
+//! Beside `hir_builder` and `hir_passes` and inside neither, because both read
+//! it: the lowering refuses a literal its slot cannot hold, and `const_fold` folds
+//! under the same overflow and division-by-zero rules, so what is refused and
+//! what is folded cannot come apart.
+//!
 //! Used by `var_decl` to detect overflow at assignment sites:
 //! `let x : i8 = 100 + 100;` is silently truncating even
 //! though sema can prove the right-hand value (200) doesn't fit

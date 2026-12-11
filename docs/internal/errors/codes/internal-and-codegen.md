@@ -32,7 +32,7 @@ These are *not* user-programming errors. The factories live in the sema crate,
 | `pre_pass_missing` | a declaration a pre-registration pass should have registered is absent |
 | `cleanup_local_type_missing` | a type or local table fell out of sync with a later pass |
 | `drop_insertion_scope_imbalance` / `drop_insertion_without_escape_verdict` / `pass_schedule_invalid` | per-block push/pop discipline, or pass-order discipline (drop insertion ran before escape analysis, or a schedule failed its `requires` validation), drifted |
-| `callee_returns_refinement_lost` | the call verdict `drop_insertion` re-solves with the taken-element refinement lost a hand-over the early table (read by `synth_dtor`, `object_sharing`, `result_alias`) proved |
+| `callee_returns_refinement_lost` | the call verdict `drop_insertion` re-solves with the taken-element refinement lost a hand-over the early table (read by `synth_destructors`, `object_sharing`, `result_alias`) proved |
 | `allocation_without_release_verdict` / `store_without_release_verdict` | `drop_insertion` left an allocation or a store with no release verdict |
 | `constructor_field_release_not_named` | a raising constructor releases a field its raising-path owner does not name |
 | `enum_teardown_not_sole` / `enum_teardown_missing` | the field plan and a destructor disagree on the sole holder of an enum payload |

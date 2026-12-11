@@ -33,7 +33,6 @@ use axle_sema_kernel::ownership::Claim;
 
 use super::decline::Decline;
 use super::snapshot::FieldPlace;
-use crate::hir_builder::synth_dtor::field_cleanup::OwnedField;
 use crate::hir_passes::memory::drop_insertion::decision::facts::{
     displaced_handed_on_site, displaced_leaked_site, displaced_released_site, DisplacedLeft,
 };
@@ -43,6 +42,7 @@ use crate::hir_passes::memory::drop_insertion::ledger::release::{
 use crate::hir_passes::memory::drop_insertion::program::collectors::lvalue_field_key;
 use crate::hir_passes::memory::drop_insertion::walk::site_decision::DisplacedStore;
 use crate::hir_passes::memory::drop_insertion::walk::walker::Walker;
+use crate::hir_passes::synth_destructors::field_cleanup::OwnedField;
 
 /// What becomes of a displaced value: released by this statement, or left
 /// alone for a reason. A named verdict rather than an `Option`, so a clause
@@ -309,13 +309,13 @@ mod tests {
     use std::collections::HashSet;
 
     use super::*;
-    use crate::hir_builder::synth_dtor::field_cleanup::FieldCleanup;
     use crate::hir_passes::memory::drop_insertion::fields::field_plan::{FieldPlan, FieldRelease};
     use crate::hir_passes::memory::drop_insertion::fields::store_rule::FieldStoreRule;
     use crate::hir_passes::memory::drop_insertion::ledger::release::FieldReaders;
     use crate::hir_passes::memory::drop_insertion::ledger::scope::{CleanupEntry, ScopeSerial};
     use crate::hir_passes::memory::drop_insertion::program::collectors::PlaceRoot;
     use crate::hir_passes::memory::drop_insertion::test_support::with_field_plan;
+    use crate::hir_passes::synth_destructors::field_cleanup::FieldCleanup;
 
     fn holder() -> TypeId {
         TypeId::new(1)

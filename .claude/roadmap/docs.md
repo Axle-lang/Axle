@@ -90,7 +90,7 @@ that of a vanished mechanism, and the sentence around it is then wrong beyond th
 
 | Name cited | Where | What exists |
 |---|---|---|
-| `synthesize_destructors` | `synth_dtor/field_cleanup.rs`, `pipeline/exports.rs` | `synth_dtor::run` |
+| `synthesize_destructors` | `synth_destructors/field_cleanup.rs`, `pipeline/exports.rs` | `synth_destructors::run` |
 | `Machine::write_to_file` | module doc of `axle_codegen/src/binary/object/machine.rs` | nothing of that name |
 | `init` (in a link) | `axle_runtime/src/simd_dispatch/mod.rs` | `__axle_simd_init` |
 
@@ -98,7 +98,7 @@ that of a vanished mechanism, and the sentence around it is then wrong beyond th
 
 | Path cited | Where | Location of the file |
 |---|---|---|
-| `hir_passes::string_acquire` | `synth_dtor/owned_string_fields.rs`, `axle_codegen/.../builtins/string_clone.rs` | `hir_passes/memory/string_acquire` |
+| `hir_passes::string_acquire` | `synth_destructors/owned_string_fields.rs`, `axle_codegen/.../builtins/string_clone.rs` | `hir_passes/memory/string_acquire` |
 | `hir_passes::payload_binder_move` | `hir_checks/ownership/flow/transfers.rs` | `hir_passes/memory/payload_binder_move.rs` |
 | `crate::hir_codegen::functions::bind_params` | `axle_codegen/.../read/function.rs` | the function is `bind_parameters`, in a private module |
 | `crate::hir_codegen::mem::array_size` as the reader of the ceiling | doc of `proven_count_ceiling`, `read/program.rs` | the reader would be `mem::new_array` |
