@@ -43,7 +43,7 @@ pub struct SimdCapabilities {
 |---|---|
 | `baseline()` | the permissive default: `has_sse2_or_neon` set, nothing wider |
 | `from_target(arch, cpu, features)` | the capabilities of the code emitted for a CPU name plus feature string |
-| `from_feature_string("+avx2,+fma")` | parses a bare LLVM feature string |
+| `from_feature_string("+avx2,+fma")` | parses a bare LLVM feature string, starting from the baseline: only `-sse`, `-sse2` or `-neon` switches the 128-bit lanes off, `-sse4.2` does not |
 | `max_lane_bits()` | the widest register: 128, 256 or 512 |
 | `max_f32_lanes()` | the widest `f32` lane count: 4, 8 or 16 |
 | `supports_lane_width(n)` | the test sema applies to `@vectorize(width: N)` |

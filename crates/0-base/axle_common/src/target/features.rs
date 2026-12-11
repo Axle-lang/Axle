@@ -114,15 +114,14 @@ impl SimdCapabilities {
     /// `+` form for forwards compatibility with sources that emit
     /// the simplified shape (`get_host_cpu_features` always
     /// includes the sign in modern LLVM).
+    ///
+    /// SSE2 / NEON is part of every shipping target's baseline, so the parse
+    /// starts from [`Self::baseline`] and only a token that names the baseline
+    /// itself (`-sse`, `-sse2`, `-neon`) switches it off. Disabling a later
+    /// level (`-sse4.2`) leaves the 128-bit lanes in place.
     pub fn from_feature_string(s: &str) -> Self {
-        let mut caps = Self::default();
+        let mut caps = Self::baseline();
         caps.apply_feature_tokens(s);
-        // SSE2 / NEON is part of every shipping target's baseline — if
-        // the feature string didn't mention either, infer it on rather
-        // than refusing 128-bit lanes against the LLVM default.
-        if !caps.has_sse2_or_neon && !s.contains("-sse") && !s.contains("-neon") {
-            caps.has_sse2_or_neon = true;
-        }
         caps
     }
 
@@ -292,6 +291,9 @@ impl fmt::Display for SimdCapabilities {
 mod tests {
     use super::*;
 
+    /// The `f32` lanes of the 128-bit baseline every shipping target has.
+    const BASELINE_F32_LANES: u32 = 4;
+
     #[test]
     fn test_covers_refuses_a_plan_wider_than_the_machine() {
         let avx2_plan = SimdCapabilities::from_feature_string("+avx2");
@@ -453,5 +455,17 @@ mod tests {
         let c = SimdCapabilities::from_feature_string("-sse,-sse2");
         assert!(!c.has_sse2_or_neon);
         assert_eq!(c.max_f32_lanes(), 1);
+    }
+
+    #[test]
+    fn test_from_feature_string_disabling_a_later_sse_level_keeps_the_baseline() {
+        // `-sse4.2` and `-sse3` switch off an extension above the baseline:
+        // the 128-bit lanes SSE2 gives are still there.
+        for features in ["-sse4.2", "+avx2,-sse4.2", "-sse3,-ssse3,-sse4.1"] {
+            let c = SimdCapabilities::from_feature_string(features);
+            assert!(c.has_sse2_or_neon, "{features}");
+        }
+        let c = SimdCapabilities::from_feature_string("-sse4.2");
+        assert_eq!(c.max_f32_lanes(), BASELINE_F32_LANES);
     }
 }

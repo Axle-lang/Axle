@@ -39,6 +39,7 @@ under **Breaking**.
 
 ### Fixed
 
+- A target feature string that disables an SSE level above the baseline (`-sse4.2`, `-sse3`) no longer switches off 128-bit vectors: `@vectorize(width: 4)` was refused and automatic vectorisation fell back to scalar code on such a target. Only `-sse`, `-sse2` or `-neon` removes the baseline.
 - A class that lists only a sub-trait (`class C : Relay<i32>` over `trait Relay<T> : Source<T>`) is now held to the supertrait's contract with `T` bound to `i32`: a `pull()` that returns another type is refused (E0029) instead of compiling into a call that reads the wrong type.
 - An `impl Trait for T` block now accepts a body that only reads a parameter its trait declares `mut` (a handle), as a class clause already did; a `mut` struct parameter, which is passed by address, is refused by both.
 - A port in `axle.toml` whose axis lists no value (`os = []`) is refused with a message naming the port and the axis, instead of being read as a port that matches nothing.

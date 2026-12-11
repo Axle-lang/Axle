@@ -243,9 +243,9 @@ src/
     runtime_fn/                              770  (2 files)
       catalogue.rs                           634
       mod.rs                                 136
-  target/                                    867  (6 files)
+  target/                                    866  (6 files)
     axis.rs                                   19
-    features.rs                              290
+    features.rs                              289
     identity.rs                              382
     mod.rs                                    29
     predicate.rs                             123
