@@ -12,9 +12,15 @@ escape its call.
 hir_checks/ownership/
 ├── mutate.rs          E0281         a mut parameter never written
 ├── receiver_mut.rs    E0283         a read-only self written or mutated
+├── mut_struct.rs      E0793         a mut struct parameter with no caller storage
 ├── flow/              E0501-E0506   move/use lattice over the control flow
+├── launch_borrow.rs   E0509         a borrowed object handed to a task or a thread
+├── closeable_check/   E0511         a resource that does not reach its release on every path
 ├── borrow_escape.rs   E0513         a borrow leaves the call that lent it
-└── receiver_move.rs   E0765, E0788  a field of self handed on, or returned from an own self with a drop()
+├── receiver_move.rs   E0765, E0788  a field of self handed on, or returned from an own self with a drop()
+├── place_aliases.rs                 which locals name a place somebody else owns
+├── projection.rs                    a field projection spelled as the source wrote it
+└── loop_size.rs                     the size a loop-header fixpoint bounds its turns from
 ```
 
 ## Sub-modules
@@ -23,11 +29,14 @@ hir_checks/ownership/
 |---|---|---|
 | `mutate.rs` | E0281 | Counter: `mut` parameter never mutated or lent on |
 | `receiver_mut.rs` | E0283 | A read-only `self` receiver is mutated |
-| `launch_borrow.rs` | E0509 | A launch handed something the caller keeps |
 | `mut_struct.rs` | E0793 | A `mut` struct parameter of a function with no caller storage |
 | `flow/` | E0501-E0506 | Fixpoint walker on the binding lattice |
 | `borrow_escape.rs` | E0513 | A `borrowed`/`mut` reference binding — or an owning field read out of one — escaping its owner |
 | `launch_borrow.rs` | E0509 | A borrowed object (parameter, receiver, a field of either, a local bound to one) handed to `spawn`, `Thread::run` or `Thread::create` |
+| `closeable_check/` | E0511 | A binding of a closeable type that does not reach its release, or hand the duty on, on every path |
+| `place_aliases.rs` | — | The one tracker of which locals name a place somebody else owns, shared by the walkers above |
+| `projection.rs` | — | A field projection spelled as the source wrote it, for the diagnostics that name one |
+| `loop_size.rs` | — | How many statements and expressions a loop holds: the size a loop-header fixpoint argues its turn bound from |
 | `receiver_move.rs` | E0765, E0788 | A field of `self` handed to a new owner while `self` keeps it; a field returned from a consumed `self` whose class runs a `drop()` |
 
 `check` (`ownership/mod.rs`) runs every rule of the table above on each user

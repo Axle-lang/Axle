@@ -1,4 +1,4 @@
-# The L0 IR kernel — `cg.ir()`
+# The IR kernel — `cg.ir()`
 
 **What.** The HIR-agnostic IR-assembly carrier every lowerer emits through,
 `axle_codegen_llvm_kernel::ir::FnBuilder`, and the doors around it: the emission

@@ -104,7 +104,7 @@ native runtime hot leaves".
 
 ## Layer
 
-L3. Depends on `axle_common` + `axle_diagnostics` + `axle_hir_core` + `axle_hir` **only** among the domain crates (R-06) — zero `axle_ast`, zero `axle_sema`, zero `axle_parser`, zero `axle_lexer` — plus the L0 crates `axle_interval` (the stored range it reads), `axle_codegen_kernel` (no dependency) and `axle_codegen_llvm_kernel` (R-09), the HIR-agnostic IR-assembly mechanism it builds its lowerers on, and the link crate `axle_link`, which names no back end (see [`pipeline/overview.md`](pipeline/overview.md) §"The L0 IR kernel" and `crates/3-codegen/axle_codegen_llvm_kernel/README.md`).
+L3. Depends on `axle_common` + `axle_diagnostics` + `axle_hir_core` + `axle_hir` **only** among the domain crates (R-06) — zero `axle_ast`, zero `axle_sema`, zero `axle_parser`, zero `axle_lexer` — plus the L0 crate `axle_interval` (the stored range it reads), the two back-end kernels `axle_codegen_kernel` (no dependency) and `axle_codegen_llvm_kernel` (R-09), the HIR-agnostic IR-assembly mechanism it builds its lowerers on, and the link crate `axle_link`, which names no back end (see [`pipeline/overview.md`](pipeline/overview.md) §"The IR kernel" and `crates/3-codegen/axle_codegen_llvm_kernel/README.md`).
 
 ## Status
 
@@ -117,7 +117,7 @@ HIR-only. The crate consumes `HirProgram` and nothing else from upstream — no 
   - [`pipeline/overview.md`](pipeline/overview.md) — the 3-pass structure
   - [`pipeline/bitcode-fold.md`](pipeline/bitcode-fold.md) — folding the stdlib / runtime bitcode by need, in blob order
   - [`pipeline/state-carriers.md`](pipeline/state-carriers.md) — `EmitState`
-  - [`pipeline/ir-kernel.md`](pipeline/ir-kernel.md) — the L0 IR kernel behind `cg.ir()`: the emission guard, φ seals, regions, element addresses, entry slots
+  - [`pipeline/ir-kernel.md`](pipeline/ir-kernel.md) — the IR kernel behind `cg.ir()`: the emission guard, φ seals, regions, element addresses, entry slots
 - [`types/`](types/) — type mapping, naming, labels
   - [`types/rtti-tag.md`](types/rtti-tag.md) — the `__type_id` slot: where it lives, its width and its value
   - [`types/field-layout.md`](types/field-layout.md) — where a field sits: the stamped permutation and inline children

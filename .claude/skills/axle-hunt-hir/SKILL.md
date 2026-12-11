@@ -10,7 +10,7 @@ every pass, and a *rich* HIR is the cheapest bug prevention there is.
 
 ## The region
 
-- `axle_hir_core/src/`: `ids.rs`, `ops/`, `ty/`, `stamp/`, `verdict/`, `vector/`, `decision/` (the journal), `tables/`, `naming/`.
+- `axle_hir_core/src/`: `ids.rs`, `ops/`, `ty/`, `stamp/`, `verdict/`, `vector/`, `tables/`, `naming/`.
 - `axle_hir/src/`: `build/` (node and id construction), `pattern.rs`, `expr/`, `stmt/`, `program/` (tables, model, `push_*` doors, fingerprint), `query/`, `integrity/`, `pretty/`, `suspension.rs`, `visitor/`.
 - `axle_hir_exports/src/`: `schema/` (the serialised shapes and the schema version), `codec.rs`, `lookup/`, `defaults.rs`.
 - `axle_ast`, `axle_common` (`abi`, `limits`, `layout`, `lang`, `word_access`, …), `axle_diagnostics`.

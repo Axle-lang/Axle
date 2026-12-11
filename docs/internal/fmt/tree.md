@@ -137,9 +137,9 @@ src/
     checked.rs                               131
     identity.rs                              374
     mod.rs                                     5
-  lower/                                    4244  (28 files)
+  lower/                                    4241  (28 files)
     mod.rs                                   201
-    stmts.rs                                 426
+    stmts.rs                                 423
     decls/                                  1746  (14 files)
       aggregates.rs                          236
       annotations.rs                          51

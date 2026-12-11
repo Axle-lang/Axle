@@ -499,9 +499,9 @@ folder name:
 
 | Area | A folder names… | Its files… | Folders |
 |---|---|---|---|
-| `axle_codegen/axle_codegen_lowering/src/` | the construct being lowered | **lower** it | `ops/`, `mem/`, `aggregates/`, `concurrency/`, `loops/`, `exceptions/` |
-| `axle_sema/hir_passes/` | what the passes **rewrite** | rewrite the HIR in place | `numeric/` (an arithmetic or comparison shape), `nullability/` (a `Nullable<T>` narrowed to `T`), `redundancy/` (work that need not be redone), `memory/`, `loops/`, `dispatch/` |
-| `axle_sema/hir_analyses/` | the **fact** the passes stamp | **stamp** it on the HIR | `effects/` (what a call does), `bounds/`, `length/`, `layout/`, `abi/` |
+| `axle_codegen_lowering/src/` | the construct being lowered | **lower** it | `ops/`, `mem/`, `aggregates/`, `concurrency/`, `loops/`, `exceptions/` |
+| `axle_sema_passes/src/hir_passes/` | what the passes **rewrite** | rewrite the HIR in place | `numeric/` (an arithmetic or comparison shape), `nullability/` (a `Nullable<T>` narrowed to `T`), `redundancy/` (work that need not be redone), `memory/`, `loops/`, `dispatch/` |
+| `axle_sema_passes/src/hir_analyses/` | the **fact** the passes stamp | **stamp** it on the HIR | `effects/` (what a call does), `bounds/`, `length/`, `layout/`, `abi/` |
 | `axle_hir/` | the part of the program model it **carries** | define and carry it | `expr/`, `program/`, `pretty/` |
 
 A new pass picks the folder by asking *what does it rewrite* (`hir_passes/`) or

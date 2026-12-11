@@ -14,14 +14,16 @@ shortcut. The mechanical verdict is `tools/watchdogs/check_layers.sh`.
 ```
 L4  axle_cli, axle_lsp, axle_bench, axle_stdlib_drift,
     axle_toolchain                                             drivers — never imported
-L3  axle_codegen, axle_link, axle_runtime, axle_reactor,
-    axle_stdlib, axle_stdlib_macros, axle_tls, axle_project,
-    axle_fmt                                                   back end, runtime, stdlib, tools
-L2  axle_lexer, axle_parser, axle_sema_facts, axle_sema_core,
+L3  axle_codegen_kernel, axle_codegen_llvm_kernel,
+    axle_codegen_lowering, axle_codegen, axle_link,
+    axle_runtime, axle_reactor, axle_stdlib,
+    axle_stdlib_macros, axle_tls, axle_project, axle_fmt       back end, runtime, stdlib, tools
+L2  axle_lexer, axle_parser, axle_sema_facts,
+    axle_sema_ownership, axle_sema_decisions, axle_sema_core,
     axle_sema_lowering, axle_sema_passes, axle_sema            front end and sema
-L1  axle_common, axle_diagnostics, axle_ast, axle_hir_core, axle_hir   pure data and core
-L0  axle_interval, axle_sema_kernel, axle_codegen_kernel,
-    axle_codegen_llvm_kernel                                   mechanism, no Axle domain types
+L1  axle_ast, axle_hir, axle_hir_exports                       the trees
+L0  axle_common, axle_diagnostics, axle_interval,
+    axle_hir_core, axle_sema_kernel                            vocabulary and pure mechanism
 ```
 
 - @docs/internal/overview/crate-layout.md — the authoritative table of the crates, their levels, and R-01…R-09.

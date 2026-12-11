@@ -155,7 +155,7 @@ A source `defer` is not a step of the chain: `hir_passes::drop_insertion` has
 already written its body into the HIR ahead of the exit, interleaved with the
 scope's releases.
 
-## The L0 IR kernel — `cg.ir()`
+## The IR kernel — `cg.ir()`
 
 Every lowerer emits through `axle_codegen_llvm_kernel::ir::FnBuilder`, acquired with
 `cg.ir()`. The LLVM kernel refuses the invalid-IR shapes that only `module.verify()`
@@ -183,7 +183,7 @@ path is explicit, never silent.
 ## See also
 
 - [`state-carriers.md`](state-carriers.md) — `ProgramCodegen` / `ModuleCg` / `EmitState`
-- [`ir-kernel.md`](ir-kernel.md) — the L0 IR kernel behind `cg.ir()`
+- [`ir-kernel.md`](ir-kernel.md) — the IR kernel behind `cg.ir()`
 - [`dispatch.md`](dispatch.md) — how dispatchers are organised
 - [`bitcode-fold.md`](bitcode-fold.md) — the fold in step 2
 - [`../types/type-mapping.md`](../types/type-mapping.md) — the `Repr` each type maps to in pass 1

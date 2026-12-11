@@ -364,7 +364,7 @@ resolved HIR, and has no edge to the passes that run on it. Its door is on its
 src/
   lib.rs                                      30
   tests.rs                                     4  [test]
-  hir_builder/                             50882  (298 files)
+  hir_builder/                             50849  (298 files)
     declaration_visitor.rs                   120
     mod.rs                                    44
     module_key.rs                             46
@@ -398,7 +398,7 @@ src/
       snapshot.rs                            168
       synthesis_guards.rs                    119
       type_declarations.rs                   144
-    expr/                                  21979  (135 files)
+    expr/                                  21946  (135 files)
       layout_query.rs                        161
       mod.rs                                 404
       tests.rs                               328  [test]
@@ -430,8 +430,8 @@ src/
         range.rs                              84
         shift_count.rs                        96
         structural.rs                        107
-      coerce/                               2105  (12 files)
-        cast_classify.rs                     133
+      coerce/                               2072  (12 files)
+        cast_classify.rs                     118
         const_int.rs                          88
         fn_ptr_cast.rs                        66
         into_slot.rs                         387
@@ -440,7 +440,7 @@ src/
         string_concat.rs                     229
         struct_value.rs                       54
         type_ops.rs                          283
-        type_ops_tests.rs                    459
+        type_ops_tests.rs                    441
         unary.rs                             163
         window_store.rs                      135
       ctrl/                                 2205  (10 files)

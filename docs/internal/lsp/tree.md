@@ -107,7 +107,7 @@ src/
   code_actions.rs                             45
   diagnostics.rs                             212
   hover.rs                                   352
-  inlay_hints.rs                             362
+  inlay_hints.rs                             364
   lib.rs                                      79
   bin/                                        22  (1 files)
     axle-lsp.rs                               22

@@ -126,7 +126,7 @@ rename.
 `AbiResolver` is where codegen crosses from an operation's role to a stdlib
 symbol. Without this indirection, codegen would need to know stdlib mangling,
 which would break R-06 (codegen depends only on `axle_common`,
-`axle_diagnostics`, `axle_hir_core` and `axle_hir`, plus the L0 crates `axle_interval`, `axle_codegen_kernel` and `axle_codegen_llvm_kernel` and the link crate `axle_link`;
+`axle_diagnostics`, `axle_hir_core` and `axle_hir`, plus the L0 crate `axle_interval`, the two back-end kernels `axle_codegen_kernel` and `axle_codegen_llvm_kernel`, and the link crate `axle_link`;
 see [`../../overview/crate-layout.md`](../../overview/crate-layout.md)).
 
 ## See also

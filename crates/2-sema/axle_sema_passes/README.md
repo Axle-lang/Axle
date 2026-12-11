@@ -3,7 +3,8 @@
 **Layer L2** — everything semantic analysis does to a program once it is HIR.
 
 Depends on `axle_common`, `axle_diagnostics`, `axle_hir_core`, `axle_hir`,
-`axle_sema_facts`, `axle_sema_core`, `axle_interval`, `axle_sema_kernel`. On no AST crate, and not on the lowering:
+`axle_sema_facts`, `axle_sema_ownership`, `axle_sema_decisions`, `axle_sema_core`,
+`axle_interval`, `axle_sema_kernel`. On no AST crate, and not on the lowering:
 how the HIR was produced is not something a pass can ask.
 
 ---
@@ -38,4 +39,4 @@ sequence, before any of them runs.
 
 A pass is tested on hand-built HIR beside its code and on real source through
 `axle_sema_testkit`, a dev-dependency that runs the whole front end. Both
-kinds sit beside the module they hold, in a `*_tests.rs`.
+kinds sit beside the module they hold, in a `tests.rs` or a `*_tests.rs`.

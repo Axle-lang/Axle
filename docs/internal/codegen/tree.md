@@ -31,7 +31,7 @@ boundary is what keeps the two readable.
 
 - **The IR-assembly mechanism** is
   [`axle_codegen_llvm_kernel`](/crates/3-codegen/axle_codegen_llvm_kernel/README.md)
-  (L0). `axle_codegen` does not depend on `inkwell` at all — it is absent from
+  (L3, below the lowerers). `axle_codegen` does not depend on `inkwell` at all — it is absent from
   the manifest, so a file here that names LLVM's own type does not compile.
   Every IR op goes through the kernel's guarded `FnBuilder` (`cg.ir()`), its
   type family (`cg.types()`) and its metadata builder (`cg.md()`). The boundary
@@ -287,7 +287,7 @@ src/
       layout.rs                               62
       mod.rs                                  25
       repeat.rs                              204
-  alloc/                                    5827  (27 files)
+  alloc/                                    5825  (27 files)
     abandoned.rs                              75
     arena_alloc.rs                           369
     arena_alloc_tests.rs                     463
@@ -310,10 +310,10 @@ src/
     trait_drop_tests.rs                      436
     transitions.rs                           203
     transitions_tests.rs                     479
-    refcount/                                891  (5 files)
+    refcount/                                889  (5 files)
       count.rs                               145
       count_tests.rs                         273
-      dec.rs                                 321
+      dec.rs                                 319
       inc.rs                                 103
       mod.rs                                  49
   assignment/                               1063  (10 files)
