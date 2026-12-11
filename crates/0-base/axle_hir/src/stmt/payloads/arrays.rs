@@ -5,7 +5,7 @@ use axle_hir_core::{ArrayBulkMode, BulkBounds, HirType};
 use crate::expr::{HirExpr, HirRangeBinary};
 
 /// `for i of lo..hi { dst[i] = fill; }` payload — a memset idiom. The
-/// pass that synthesises this stmt (`axle_sema_passes::hir_passes::array_idioms`)
+/// pass that synthesises this stmt (`axle_sema_passes::hir_passes::idioms::array_idioms`)
 /// guarantees:
 ///   * `dst.ty` is pointer-like and `elem_ty == dst.ty.peel_indexable()`.
 ///   * the memset byte is settled in `fill_byte` — either a
@@ -67,7 +67,7 @@ pub struct HirArrayCopyStmt {
     /// Lowering shape sema picked for the copy. `Inline { bytes }`
     /// when sema proved a static byte count below
     /// `axle_common::limits::MEMCPY_INLINE_MAX_BYTES` so codegen
-    /// routes through `@llvm.memcpy.inline` ; `RuntimeIntrinsic`
+    /// routes through `@llvm.memcpy.inline`; `RuntimeIntrinsic`
     /// otherwise (dynamic count, large count, or non-primitive
     /// element whose storage size sema can't fold).
     pub lower_mode: ArrayBulkMode,
@@ -78,7 +78,7 @@ pub struct HirArrayCopyStmt {
 
 /// `for i of lo..hi { a[i + dst_offset] = a[i + src_offset]; }` — a
 /// same-array affine index shift recognised by sema's
-/// `hir_passes::array_idioms` pass and codegen-lowered to a single
+/// `hir_passes::idioms::array_idioms` pass and codegen-lowered to a single
 /// `@llvm.memmove` call.
 ///
 /// `dst` and `src` are guaranteed by the synthesiser to denote the

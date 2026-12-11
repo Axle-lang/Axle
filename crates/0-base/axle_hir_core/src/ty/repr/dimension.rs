@@ -10,7 +10,7 @@
 
 use crate::ty::HirType;
 
-/// The four mono-dimension tags that mangle a generic instantiation's
+/// The mono-dimension tags that mangle a generic instantiation's
 /// element ABI (`ArrayList$i64`, `HashMap$string$i64`, …). The SSOT both
 /// [`HirType::mono_dimension`] (primitive → tag) and the sema helper
 /// `instantiate::args::mono_dimension_in` (class → `i64`) emit,

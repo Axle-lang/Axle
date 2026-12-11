@@ -1,5 +1,5 @@
 //! What a type gives access to — the reach question, as opposed to the shape
-//! question [`crate::ty::peel`] answers.
+//! question `wrappers::peel` answers.
 //!
 //! The two are close enough to be confused and are not the same. A peeler asks
 //! *what is this type* and stops the moment that is settled: a `Tuple`, a

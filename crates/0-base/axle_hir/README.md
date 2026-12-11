@@ -23,7 +23,7 @@ So every question codegen would otherwise have to ask has an answer on the node:
   desugared, so a throw edge is a node and not an inference.
 - **Stdlib desugared** — `print`, `abs`, `hash_key`, the bit-count and
   string-byte intrinsics become `HirExprKind` variants, all driven by the one
-  spec table in `axle_hir_core::builtins`.
+  spec table in `axle_hir_core::tables::builtins`.
 
 The consequence codegen feels: dispatch is one exhaustive match per IR concept,
 and adding a variant breaks compilation until every lowerer handles it (CONV-003).
@@ -78,12 +78,12 @@ visitor of its own:
 | what a block can do to a value read from memory | `HirBlock::memory_effects`, with `HirExpr::reads_an_element` |
 | the bare local or parameter an expression names | `RootBinding::named_by` |
 | whether an expression, or a literal, is the all-zero bit pattern | `HirExpr::is_all_zero_bits`, `LiteralRef::is_all_zero_bits` |
-| the user type an expression names (struct literal, allocation, scoped path, cast or type-check target, constructor call) | `HirExpr::named_type_id` (`query/named_type.rs`), over `HirType::peel_class_id_through_future` (`axle_hir_core`, `ty/wrappers/peel.rs`) |
-| a function's declaration-plus-body byte range, and the user function around an offset | `HirFunction::extent`, `HirProgram::user_function_at` (`query/function_extent.rs`); a method's class-wide span is replaced by its body block, so two methods of one class do not tie |
+| the user type an expression names (struct literal, allocation, scoped path, cast or type-check target, constructor call) | `HirExpr::named_type_id` (`query/places/named_type.rs`), over `HirType::peel_class_id_through_future` (`axle_hir_core`, `ty/wrappers/peel.rs`) |
+| a function's declaration-plus-body byte range, and the user function around an offset | `HirFunction::extent`, `HirProgram::user_function_at` (`query/lookup/function_extent.rs`); a method's class-wide span is replaced by its body block, so two methods of one class do not tie |
 
 **The guards a program keeps are asked of the program.** Every program-wide inventory
 of the guards over the bodies codegen emits rides one walk, `HirProgram::walk_emitted_bodies`
-(`query/emitted_bodies.rs`), which hands each node to a `BodyInventory` with a
+(`query/inventory/emitted_bodies.rs`), which hands each node to a `BodyInventory` with a
 `BodyPosition` (the function and the loops around the node) and skips template
 bodies. The block-level queries above (`binding_writes`, `field_slot_writes`,
 `memory_effects`) answer for one block and do not ride it. Each guard kind answers

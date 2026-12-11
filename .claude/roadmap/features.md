@@ -194,7 +194,7 @@ a generic class instance is found only if the function name begins with that of 
 `crates/2-sema/axle_sema_lowering/src/hir_builder/stdlib_class/instantiate/bounds.rs` (`satisfies`,
 `graft_structural_impl`), `crates/1-frontend/axle_parser/src/declarations/derive/`,
 `crates/2-sema/axle_sema_lowering/src/hir_builder/expr/dispatch/calls/traits/trait_qualified.rs`,
-`crates/0-base/axle_hir/src/program/query/trait_slot.rs`.
+`crates/0-base/axle_hir/src/program/query/traits/trait_slot.rs`.
 **Docs**: `docs/internal/language/traits-and-generics.md`, `classes-and-structs.md`, the tour.
 **Guard**: `impl … for` of a generic trait, a bound without a written conformance refused, two
 `Shape` from two crates served by one class.
@@ -309,7 +309,7 @@ What is missing for mutability, measured and not estimated:
    the global `const`s and the `static readonly` do not move.
 2. `HirLValue` gains `Global(GlobalId)` — it has no variant to write
    into a global. **Real cost: 4 exhaustiveness sites**, all in `axle_hir`
-   (`query/local_collect.rs`, `visitor/visit.rs`, `visitor/visit_mut.rs`, plus
+   (`query/locals/local_collect.rs`, `visitor/visit.rs`, `visitor/visit_mut.rs`, plus
    the import). The 42 files that mention `HirLValue` already have a natural
    arm; only these four must decide.
 3. Codegen: define the global as addressable (`get_or_create_internal_global`), the
@@ -338,7 +338,7 @@ place as the feature.
 **Where**: `crates/2-sema/axle_sema_lowering/src/hir_builder/pre_passes/class_statics.rs`
 (registration), `crates/3-codegen/axle_codegen_lower/src/expr/leaves/globals.rs`
 (materialisation), `crates/2-sema/axle_sema_passes/src/hir_passes/loops/licm/invariance.rs`
-(`ExternalCheck`, `_ => {}` arm line 289), `crates/0-base/axle_hir/src/program/model/type_def.rs`
+(`ExternalCheck`, `_ => {}` arm line 289), `crates/0-base/axle_hir/src/program/model/type_defs/type_def.rs`
 (`HirGlobal`).
 **Docs**: `docs/internal/language/` (the page on classes and statics); `docs/internal/codegen/`
 for the materialisation of globals.
@@ -899,7 +899,7 @@ The day it exists: the refusal is a single function (`hir_checks/nullable_repr.r
 and the representation is already there.
 
 **Where**: `crates/2-sema/axle_sema_passes/src/hir_checks/types/nullable_repr.rs` (refusal),
-`crates/0-base/axle_hir/src/program/model/value_type.rs` (`is_inert_value_type`).
+`crates/0-base/axle_hir/src/program/model/value_types/value_type.rs` (`is_inert_value_type`).
 **Docs**: `docs/internal/memory/` (conditional teardown, `drop_insertion`).
 **Repro**: `T | null` where `T` is a `struct` carrying a `string` → refusal by
 `nullable_repr` with the message that names the reason.
@@ -2332,13 +2332,13 @@ collections drifting native is the regression to undo.
 
 - **Dynamic raw alloc on the Axle side.** Static `i32[N]` works, and the
   dynamic-size allocation is shipped: `new T[n]` is a sema-produced
-  `HirExprKind` typed `Array { size: Dynamic }` (`crates/0-base/axle_hir/src/expr/mod.rs`).
+  `HirExprKind` typed `Array { size: Dynamic }` (`crates/0-base/axle_hir/src/expr/kind.rs`).
   Indexing a raw pointer is no longer part of what blocks this — `p[i]` reads
   and writes through `ptr<T>`. What is still missing is producing an
   offset pointer to store or pass: `p + n` is an E0001, and the decision
   behind it is `§70`. Residual: grow + memcpy on this dynamic array
   (`array_idioms`, test `test_growth_copy_into_a_fresh_array_is_one_checked_copy`).
-  - **Where**: `crates/0-base/axle_hir/src/expr/mod.rs`, `crates/2-sema/axle_sema_passes/src/hir_passes/idioms/array_idioms/mod.rs`.
+  - **Where**: `crates/0-base/axle_hir/src/expr/kind.rs`, `crates/2-sema/axle_sema_passes/src/hir_passes/idioms/array_idioms/mod.rs`.
   - **Docs**: `docs/internal/memory/tiers/dynamic-arrays.md`, `docs/internal/memory/` (ptr).
   - **What blocks**: `ptr<T>` is not first-class (§70).
   - **Guard**: a `compile_pass` of grow via `new T[n]` + copy; the `compile_fail` for `p + n` (E0001) remains to be confirmed.
@@ -3182,7 +3182,7 @@ This entry is **removed** when `axle_runtime_main` is put in place, not before.
 **Where**: `crates/3-codegen/axle_codegen_lower/src/functions/declare.rs`
 (`f.linked_symbol()`), `crates/3-codegen/axle_codegen/src/post_link.rs`
 (`internalize_post_link`, `link_visible_symbols`),
-`crates/0-base/axle_hir/src/program/model/function.rs` (`is_program_entry`),
+`crates/0-base/axle_hir/src/program/model/functions/function.rs` (`is_program_entry`),
 `crates/0-base/axle_common/src/abi/fn_name.rs` (`MAIN`),
 `crates/4-runtime/axle_runtime/src/concurrency/carrier/registry.rs` (boot),
 `crates/4-runtime/axle_runtime/src/concurrency/carrier/drive.rs` (the phrase
@@ -3828,7 +3828,7 @@ MISSING FACT: the normalised `Contract` IR on `HirFunction`, the `refined` stamp
 Staged in three stages (2 to 4, each shippable on its own, each only narrowing): stage 2 is the intra-procedural non-null refinement with `@non_null_when` and `removeAt` invalidating the fact; stage 3 is the general attribute surface with `@requires`, `@ensures`, `@effect`, `@transitions`, the watchdog and the verification of contracts; stage 4 is inter-procedural propagation of `@ensures`. §485 (range types) mentions the same plan (its §4.4) but does not own it.
 
 **Guard**: `compile_pass` samples of the refined `get` that run and return the right value; `compile_fail` for an unmet `@requires` (E0xxx to allocate); a cross-pass invariant "a removeAt between proof and use drops the fact"; a discharge fuzz target against a brute-force oracle on small integer domains.
-**Where**: `crates/1-frontend/axle_lexer/src/token.rs` (`Token::At`), `crates/1-frontend/axle_parser/src/declarations/derive/` (attribute parser), `crates/0-base/axle_hir/src/program/model/function.rs` (`HirFunction`), `crates/2-sema/axle_sema_passes/src/hir_analyses/` (a `refinement` pass row), `crates/3-codegen/axle_codegen/` (the stamp reads).
+**Where**: `crates/1-frontend/axle_lexer/src/token.rs` (`Token::At`), `crates/1-frontend/axle_parser/src/declarations/derive/` (attribute parser), `crates/0-base/axle_hir/src/program/model/functions/function.rs` (`HirFunction`), `crates/2-sema/axle_sema_passes/src/hir_analyses/` (a `refinement` pass row), `crates/3-codegen/axle_codegen/` (the stamp reads).
 **Size**: L
 **Source**: `.claude/audit/proposals/types-and-contracts/refinement-contracts.md`
 

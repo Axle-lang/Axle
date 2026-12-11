@@ -114,7 +114,7 @@ The gain is largest where a kernel is dominated by lane-wise work that the wired
 - [`../sema/analyses/lowering-stamps/loops-and-calls.md`](../sema/analyses/lowering-stamps/loops-and-calls.md) — `loop_unroll` directive feeding auto-vectorize
 - [`../errors/codes/simd.md`](../errors/codes/simd.md) — SIMD vector method dispatch (E0714-E0718) and the `@vectorize` width gate
 
-[`HirCallTarget::VectorBuiltin`]: /crates/0-base/axle_hir/src/expr/call_target.rs
+[`HirCallTarget::VectorBuiltin`]: /crates/0-base/axle_hir/src/expr/calls/call_target.rs
 
 ## Limits / Uncabled
 

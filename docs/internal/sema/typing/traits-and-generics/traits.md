@@ -140,7 +140,7 @@ picking another equivalent body: it indexes another row
   `served_trait` gives `Shape`), so `Shape::v` and `Score::v` are two members.
   Every reader that fills a trait slot asks one door,
   `HirProgram::trait_slot_member` / `trait_slot_body`
-  (`axle_hir::program::query::trait_slot`): a member naming the trait (matched
+  (`crates/0-base/axle_hir/src/program/query/traits/trait_slot.rs`): a member naming the trait (matched
   by its last path segment), then a plain member, up the base chain, then a
   grafted default. Conformance, the dispatch rows, the value-type bodies and
   the box shims all go through it, so a call through the trait runs the body

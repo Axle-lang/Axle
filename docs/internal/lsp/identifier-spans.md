@@ -96,7 +96,7 @@ Sema already sees these spans at lowering time, so recording them there costs a 
 - [`hover.md`](hover.md): the expression step of hover resolves through `SpanIndex`.
 - [`../sema/lowering/ast-to-hir-contract.md`](../sema/lowering/ast-to-hir-contract.md): sema's full set of HIR guarantees.
 - `crates/0-base/axle_hir/src/expr/payloads/`: field definitions, one file per payload family.
-- `crates/0-base/axle_hir/src/program/model/type_def.rs`: the `HirTypeDef` shape.
+- `crates/0-base/axle_hir/src/program/model/type_defs/type_def.rs`: the `HirTypeDef` shape.
 - `crates/0-base/axle_hir/src/program/query/queries.rs`: the helpers.
 
 ## Limits / Uncabled

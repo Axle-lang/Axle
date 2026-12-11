@@ -332,7 +332,7 @@ stamp sema does not yet emit — both cross-crate, not codegen-local:
   derived `Debug` happens to be) is the adjacent half, already recorded in
   `§0.05` as disproportionate to make structural.
 - **`HirCallTarget::TraitMethod` carries a bare `u32`.**
-  `crates/0-base/axle_hir/src/expr/call_target.rs:36` — `method_index: u32` indexes
+  `crates/0-base/axle_hir/src/expr/calls/call_target.rs:36` — `method_index: u32` indexes
   `HirTypeDef::Trait.methods`. CONV-016 wants a newtype; no neighbour can
   be swapped for it today, so this is low value, but a second bare index of
   the same shape would be silently interchangeable. Fold into whoever
@@ -340,7 +340,7 @@ stamp sema does not yet emit — both cross-crate, not codegen-local:
 
 **Where**: `crates/3-codegen/axle_codegen_lower/src/alloc/refcount/inc.rs` and `dec.rs`
 (`if let HirExprKind::Param(pid) = &inner.kind`) ; `crates/3-codegen/axle_codegen_lower/src/types/table.rs:234` ;
-`crates/0-base/axle_hir/src/expr/call_target.rs:36` ; lint `crates/7-dev/axle_internal_lint/src/passes/kind_match_outside_dispatcher.rs`
+`crates/0-base/axle_hir/src/expr/calls/call_target.rs:36` ; lint `crates/7-dev/axle_internal_lint/src/passes/kind_match_outside_dispatcher.rs`
 (visits only the `match` arms and `matches!`).
 **Docs**: `docs/internal/codegen/` (refcount, type mapping) ; `docs/internal/codegen/` `type-mapping.md` > **To reconfirm:** exact path.
 **Reference audit**: `.claude/audit/contract/CONTRACT_GENERIC_MONO_KEY_2026-07-13.md`
@@ -1229,13 +1229,13 @@ divergence.
 walks to render the same verdict.
 
 Verified state: the question "is this class covered?" already exists as one function in
-`axle_hir` (`caught_here`, `crates/0-base/axle_hir/src/query/exception_coverage.rs`,
+`axle_hir` (`caught_here`, `crates/0-base/axle_hir/src/query/classes/exception_coverage.rs`,
 l. 73), but the three walks keep their own stack and do not call it.
 
 **Where** : `crates/2-sema/axle_sema_passes/src/hir_checks/exceptions/exception_check.rs`
 (`visit_try_catch`, frame stack), `crates/2-sema/axle_sema_facts/src/call/graph/from_hir.rs`
 (`EdgeScan`), `crates/2-sema/axle_sema_passes/src/hir_analyses/effects/call_effects.rs`
-(`CallEffectPass`), `crates/0-base/axle_hir/src/query/exception_coverage.rs`.
+(`CallEffectPass`), `crates/0-base/axle_hir/src/query/classes/exception_coverage.rs`.
 
 **Docs** : `docs/internal/sema/checks/` (the exceptions walk).
 
@@ -1265,8 +1265,8 @@ overloaded.
 
 **Guard** : removing the variant breaks the compilation of every consumer.
 
-**Where** : `crates/0-base/axle_hir/src/expr/call_target.rs` (the variant),
-`crates/0-base/axle_hir/src/program/query/call_resolve.rs` (`resolve_ctor_fid` l. 42,
+**Where** : `crates/0-base/axle_hir/src/expr/calls/call_target.rs` (the variant),
+`crates/0-base/axle_hir/src/program/query/calls/call_resolve.rs` (`resolve_ctor_fid` l. 42,
 `ctor_fid_by_class` l. 64), `crates/2-sema/axle_sema_passes/src/hir_analyses/effects/call_effects.rs`
 (`inherited_ctors` l. 120).
 
@@ -1952,7 +1952,7 @@ empty body is declared `i32` and its body ends with `unreachable`, without `ret 
 
 **Where** : `crates/3-codegen/axle_codegen_lower/src/functions/return_policy.rs:23-35,62-64`,
 `functions/declare.rs:72,300`, `functions/emit_body.rs:96-122`, `exit/clean.rs:105-194`,
-`crates/0-base/axle_hir/src/program/model/function_methods.rs:362`.
+`crates/0-base/axle_hir/src/program/model/functions/function_methods.rs:362`.
 
 **Leads** : `HirFunction::is_entry` and `HirFunction::entry_return_promoted`, written by the signature
 pass of `main`, read by `read/`; the two flags moved into a HIR analysis. Serialised
@@ -3017,12 +3017,12 @@ MISSING FACT: a single stamp: ctor_inline's question is run through the same row
 
 ### §903 — The `DefScan` write scan classifies writes by hand instead of `ExprWrite` 🟢
 
-The relational least-fixpoint write scan `DefScan` (`crates/2-sema/axle_sema_passes/src/hir_analyses/bounds/relational/dataflow/nonneg/def_scan.rs`) classifies the writes of a body with its own match on `HirExprKind`. The shared classifier `ExprWrite` (`crates/0-base/axle_hir/src/expr/writes.rs`) names every variant with no wildcard arm, and the relational kill sets read it. Two scans over the same body can disagree on a new place kind, and nothing reports it until a proof is wrong. Found by reading; no sample.
+The relational least-fixpoint write scan `DefScan` (`crates/2-sema/axle_sema_passes/src/hir_analyses/bounds/relational/dataflow/nonneg/def_scan.rs`) classifies the writes of a body with its own match on `HirExprKind`. The shared classifier `ExprWrite` (`crates/0-base/axle_hir/src/expr/places/writes.rs`) names every variant with no wildcard arm, and the relational kill sets read it. Two scans over the same body can disagree on a new place kind, and nothing reports it until a proof is wrong. Found by reading; no sample.
 
 Repro: none (structural). The divergence is a reading of the two matches.
 
 **Guard**: an agreement test over the corpus: every local that `ExprWrite` reports as written is a definition or an exclusion in `DefScan`.
-**Where**: `crates/2-sema/axle_sema_passes/src/hir_analyses/bounds/relational/dataflow/nonneg/def_scan.rs`, `crates/0-base/axle_hir/src/expr/writes.rs`, `crates/2-sema/axle_sema_passes/src/hir_analyses/bounds/relational/dataflow/nonneg.rs:201`.
+**Where**: `crates/2-sema/axle_sema_passes/src/hir_analyses/bounds/relational/dataflow/nonneg/def_scan.rs`, `crates/0-base/axle_hir/src/expr/places/writes.rs`, `crates/2-sema/axle_sema_passes/src/hir_analyses/bounds/relational/dataflow/nonneg.rs:201`.
 **Size**: S
 **Source**: `.claude/audit/decisions/2026-11-18-deciders-hir-analyses.md`, C3 and Limits table.
 
@@ -3156,7 +3156,7 @@ Repro: none; the cost is the number of sites touched per new fact (the `Vectoriz
 
 **Guard**: after one migrated fact, a test that the reader gives the same answer through the set and through the field (equality before the field is removed).
 
-**Where**: `crates/0-base/axle_hir/src/program/model/function.rs` (`HirFunction`); the readers under `crates/3-codegen/axle_codegen_lower/src/optimization/attrs/` and `loops/metadata.rs`.
+**Where**: `crates/0-base/axle_hir/src/program/model/functions/function.rs` (`HirFunction`); the readers under `crates/3-codegen/axle_codegen_lower/src/optimization/attrs/` and `loops/metadata.rs`.
 
 **Size**: L
 
@@ -3182,7 +3182,7 @@ The schedule table now orders the analyses and checks their `requires`
 (`crates/2-sema/axle_sema_passes/src/hir_analyses/schedule.rs`), but each analysis still
 needs its own field on `AnalysesRun` (`crates/0-base/axle_hir/src/program/analyses_run.rs`,
 the `analyses_run!` list) and its own `mark_analysis_ran` door
-(`crates/0-base/axle_hir/src/program/model/analysis_doors.rs:L302-L314`). The
+(`crates/0-base/axle_hir/src/program/model/functions/analysis_doors.rs:L302-L314`). The
 missing fact is a registry in which the bit comes from the row itself, so that
 adding an analysis means one row and nothing else. Repro (by reading the code, not run): a bit
 declared in `analyses_run!` with no table row is never set, and `assert_analyses_ran`

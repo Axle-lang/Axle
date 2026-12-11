@@ -12,7 +12,8 @@
 //! The names are grouped by subject in siblings — `member_keys` (class members
 //! and synthesised functions), `temporaries` (minted locals, fields and
 //! labels), `lang_names` (surface spellings), `handles` (stdlib handle-class
-//! methods), `iteration` (the `for … of` protocol) — and re-exported here so
+//! methods), `iteration` (the `for … of` protocol), `visibility` (who may name a
+//! declaration) — and re-exported here so
 //! callers resolve every name through this module.
 
 mod handles;

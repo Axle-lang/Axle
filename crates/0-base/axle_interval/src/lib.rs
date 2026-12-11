@@ -12,7 +12,7 @@
 //! integer-arithmetic transfer functions (`+ − × / & | ^ % << >>`, negation).
 //!
 //! A crate of its own because it has two kinds of reader and only one of them
-//! runs an analysis. `axle_sema` maps HIR expressions onto these transfers and
+//! runs an analysis. Sema's range analysis maps HIR expressions onto these transfers and
 //! drives them to a fixpoint with the engines of `axle_sema_kernel`; the
 //! program model stores a proven range on a node. A stored value must not
 //! bring a pass scheduler with it, so the algebra sits below both and names

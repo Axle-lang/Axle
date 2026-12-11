@@ -1,6 +1,6 @@
 //! What a type says about **who may release** what it names.
 //!
-//! Its neighbour [`crate::ty::peel`] answers shape questions — which class is in
+//! Its neighbour `wrappers::peel` answers shape questions — which class is in
 //! here, what does this array hold — by walking through every wrapper alike.
 //! The question here is a different one and gets a different answer for the
 //! same type: `Shared<Point>` *is* a `Point` and is *not* one holder's to free.

@@ -11,7 +11,8 @@
 use axle_hir_core::{FunctionId, TypeId};
 
 /// One call site's target, classified: two variants carrying the body that
-/// runs, four carrying why the resolution missed.
+/// runs, four carrying why the resolution missed, and the intrinsic that has
+/// no body to resolve.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CallEdge {
     /// A `Function` target, or a `Method` the class's positional method

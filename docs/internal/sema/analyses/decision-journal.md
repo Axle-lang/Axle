@@ -75,7 +75,7 @@ only phase that files (`EmitKind::reads_the_journal`).
 
 **The check inventory starts from the guards.** `--emit=checks` walks the
 bodies codegen emits and prints every guard the program keeps in two sections.
-The walk (`HirProgram::walk_emitted_bodies`, `crates/0-base/axle_hir/src/query/emitted_bodies.rs`)
+The walk (`HirProgram::walk_emitted_bodies`, `crates/0-base/axle_hir/src/query/inventory/emitted_bodies.rs`)
 hands each node to `HirProgram::indexed_accesses` and `HirProgram::guard_sites`
 with a `BodyPosition` (the function and the loops around the node), and drops
 only template bodies. Unreached bodies are dropped earlier, by the pipeline

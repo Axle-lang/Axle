@@ -18,17 +18,15 @@
 //! unchanged.
 
 mod block;
-mod bounds_precheck;
 mod bulk_array;
-mod inclusive_step;
+mod effects;
+mod iteration;
 mod kind;
-mod loops;
-mod once_evaluated;
 mod payloads;
-mod released_object;
-mod scope_state;
 mod select_diamond;
-mod side_effect;
+
+use effects::side_effect;
+use iteration::{bounds_precheck, inclusive_step, loops};
 
 pub use bounds_precheck::{HirBoundsPrecheck, HirPrecheckLevel};
 pub use bulk_array::BulkArrayOperands;

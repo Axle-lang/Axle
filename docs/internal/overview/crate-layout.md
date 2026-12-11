@@ -97,7 +97,7 @@ question in the table, then check the layer rule before adding a dependency.
 ## Architectural rules (R-01 … R-09)
 
 ### R-01 — Zero circular dependencies
-`tools/watchdogs/check_layers.sh` validates in CI. A `[dependencies]` block only mentions crates of layer ≤ its own: a same-layer edge is allowed (`axle_parser` → `axle_lexer`, `axle_stdlib` → `axle_runtime`), a higher one is not, bar the two kernel edges to `axle_common` that the gate allowlists (R-09). `[dev-dependencies]` are not read by the gate and do reach upward (`axle_sema` tests use `axle_stdlib`). The script also pins `axle_project`'s edges: it must not depend on `axle_sema`, `axle_codegen`, `axle_runtime`, `axle_cli`, or `axle_lsp` — project resolution stops at the parser.
+`tools/watchdogs/check_layers.sh` validates in CI. A `[dependencies]` block only mentions crates of layer ≤ its own: a same-layer edge is allowed (`axle_parser` → `axle_lexer`, `axle_stdlib` → `axle_runtime`), a higher one is not, bar the three kernel edges to `axle_common` that the gate allowlists (R-09). `[dev-dependencies]` are not read by the gate and do reach upward (`axle_sema` tests use `axle_stdlib`). The script also pins `axle_project`'s edges: it must not depend on `axle_sema`, `axle_codegen`, `axle_runtime`, `axle_cli`, or `axle_lsp` — project resolution stops at the parser.
 
 ### R-02 — L2 = pure functions
 No disk/network I/O, no mutable global state, no `process::exit`. Diagnostics are returned.

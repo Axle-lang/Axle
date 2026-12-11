@@ -218,7 +218,7 @@ is `align 8`.
   `Mul(local, IntLiteral)`, provable in one match) and
   `hir_passes::loops::auto_vectorize`, which knows its own stride and can stamp
   `MultipleOf(lanes)` as it rewrites the loop;
-- the field in `CallSiteFacts` (`expr/call_effect.rs`) — the boxed group of
+- the field in `CallSiteFacts` (`expr/calls/call_effect.rs`) — the boxed group of
   **per-site** facts — and not on `HirCallTarget::VectorBuiltin`, which
   describes the target;
 - on the codegen side, `align = min(elem_align · witness, lanes · sizeof(elem))`.
@@ -233,4 +233,4 @@ obligation whose failure is a memory fault rather than a slowdown. See Limits / 
 | item | state | where it would plug in |
 |---|---|---|
 | `align 64` on a vector `load` or `store` whose index is a multiple of the lane count | not built; the access carries the element alignment | an `index_divisibility` congruence analysis (`MultipleOf` joined by gcd) over the index of a `VectorBuiltin` `Load` or `Store`, stamped by sema, with the codegen alignment `min(elem_align · witness, lanes · sizeof(elem))` |
-| The per-site field that would carry that congruence | not built | `CallSiteFacts` in `expr/call_effect.rs`, not `HirCallTarget::VectorBuiltin` |
+| The per-site field that would carry that congruence | not built | `CallSiteFacts` in `expr/calls/call_effect.rs`, not `HirCallTarget::VectorBuiltin` |

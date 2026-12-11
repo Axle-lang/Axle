@@ -203,7 +203,7 @@ shape neither the lowering-time symbolic length bound, `bounds_redundancy` nor
 `relational` reaches.
 
 The precheck is `HirBoundsPrecheck`
-(`crates/0-base/axle_hir/src/stmt/bounds_precheck.rs`), stamped on the outermost
+(`crates/0-base/axle_hir/src/stmt/iteration/bounds_precheck.rs`), stamped on the outermost
 loop of the nest. It traps unless, over the whole nest, the group's smallest index
 is `>= 0` and its largest index plus the access extent is `<= length` (and `<` the
 index limit when one is stamped). Codegen transcribes it in the loop preheader

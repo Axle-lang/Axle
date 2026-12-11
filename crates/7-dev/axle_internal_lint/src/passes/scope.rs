@@ -104,8 +104,8 @@ pub const NAME_TABLE_READERS: Scope = Scope {
     ],
 };
 
-/// The two crates that write a fact onto the HIR: the one that declares the
-/// field and its accessors, and the passes that conclude it. A fact is written
+/// The crates that write a fact onto the HIR: the one that declares the
+/// field and its accessors, and the sema crates that conclude it. A fact is written
 /// from sema and declared in `axle_hir`, so a rule about its writers has to see
 /// both — the declaring crate to allow the setter, the deciding crate to catch
 /// the bare assignment.

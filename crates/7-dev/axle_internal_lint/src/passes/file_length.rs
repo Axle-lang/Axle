@@ -84,11 +84,11 @@ const ORGANIC: &[Oversized] = &[
         why: "the ErrorCode variant set — one documented variant per wire-stable `Exxxx` slot; a Rust enum cannot be split across files and the wire table reads that one enum",
     },
     Oversized {
-        path: "crates/0-base/axle_hir/src/program/model/function.rs",
+        path: "crates/0-base/axle_hir/src/program/model/functions/function.rs",
         why: "the HirFunction field set — one documented field per fact a pass stamps, each naming its single writer; a Rust struct cannot be split across files and the `..Default::default()` construction (CONV-026) reads that one struct",
     },
     Oversized {
-        path: "crates/0-base/axle_hir/src/expr/mod.rs",
+        path: "crates/0-base/axle_hir/src/expr/kind.rs",
         why: "the HirExprKind variant set — one documented variant per language construct; a Rust enum cannot be split across files and the exhaustiveness contract IS that enum",
     },
     Oversized {

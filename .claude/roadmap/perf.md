@@ -349,7 +349,7 @@ blocker does not drop; IR tests `field_len_ir.rs` and `relational_*_ir.rs`.
 worst miscompile in the catalogue); `hot` (no writer); `!callees` (requires a proven complete set
 of callees).
 
-**Where.** `crates/0-base/axle_hir/src/expr/call_effect.rs` (`CallEffect::arg_range`);
+**Where.** `crates/0-base/axle_hir/src/expr/calls/call_effect.rs` (`CallEffect::arg_range`);
 `crates/3-codegen/axle_codegen_lower/src/expr/args.rs`;
 `crates/3-codegen/axle_codegen_llvm_kernel/` (ConstantRange primitive).
 
@@ -1516,7 +1516,7 @@ The last case comes from a gap: `CaptureMode::Borrow` exists, no pass produces i
 `crates/2-sema/axle_sema_passes/src/hir_analyses/memory/address_taken.rs`,
 `crates/2-sema/axle_sema_passes/src/hir_passes/reach/references.rs`,
 `crates/2-sema/axle_sema_passes/src/hir_analyses/arithmetic/nonneg_params/call_sites.rs`,
-`crates/0-base/axle_hir/src/expr/writes.rs`.
+`crates/0-base/axle_hir/src/expr/places/writes.rs`.
 
 **Guard.** The raw IR identical on the benches and `compile_pass`; for the borrow capture, a test in `writes.rs` that classifies it.
 
@@ -2121,7 +2121,7 @@ The ceiling is the one `T[N]` already accepts, but a `malloc` written by the aut
 a heap block.
 
 **Where.** `crates/2-sema/axle_sema_passes/src/hir_passes/memory/escape/frame_confinement.rs`
-(`stamp_frame_confinement`), `crates/0-base/axle_hir/src/expr/new_array.rs`
+(`stamp_frame_confinement`), `crates/0-base/axle_hir/src/expr/memory/new_array.rs`
 (`HirNewArray::frame_region_bytes`), `crates/0-base/axle_common/src/limits.rs`
 (`STACK_ALLOC_BYTES_MAX`).
 
@@ -3052,7 +3052,7 @@ Repro: `fn f(dst : i32[], src : i32[], n : i32) { for (i of 0..n) dst[i] = src[i
 
 **Guard**: a sema test of `array_idioms` asserting that two parameters carrying the `noalias` fact are provably distinct and yield `ArrayCopy`; the existing `ArrayCopy`-refusal test for two possibly aliased parameters must stay green.
 
-**Where**: `crates/2-sema/axle_sema_passes/src/hir_passes/idioms/array_idioms/alias.rs` (`Origin`, `AliasMap`, `provably_distinct`); the parameter fact in `crates/0-base/axle_hir/src/program/model/binding.rs`.
+**Where**: `crates/2-sema/axle_sema_passes/src/hir_passes/idioms/array_idioms/alias.rs` (`Origin`, `AliasMap`, `provably_distinct`); the parameter fact in `crates/0-base/axle_hir/src/program/model/bindings/binding.rs`.
 
 **Size**: M
 
@@ -3094,7 +3094,7 @@ Repro: `let p = new Point(1, 2); let f = |x| p.x + x;` keeps `p` on the heap und
 
 **Guard**: a sema test that promotes `p` once the capture analysis exists, and the existing test that keeps a value captured by an escaping closure on the heap must stay green.
 
-**Where**: `crates/2-sema/axle_sema_passes/src/hir_passes/memory/escape/arena/` (the walker and its capture handling); `crates/0-base/axle_hir/src/program/model/lambda.rs` (the lambda body).
+**Where**: `crates/2-sema/axle_sema_passes/src/hir_passes/memory/escape/arena/` (the walker and its capture handling); `crates/0-base/axle_hir/src/program/model/functions/lambda.rs` (the lambda body).
 
 **Size**: M
 

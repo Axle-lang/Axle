@@ -244,7 +244,7 @@ inspects HIR shape:
 | `range(iN lo, hi)` | `HirFunction::result_window`: a bounded integer result whose every return was held to the window, in a private definition that cannot raise (see the section above) | `hir_analyses::abi::window_claims` → `value_window::result_range` |
 
 `returns_fresh_alloc` has one write door, `HirFunction::set_returns_fresh_alloc`
-(`axle_hir/src/program/model/function_methods.rs`). Three sites conclude it:
+(`axle_hir/src/program/model/functions/function_methods.rs`). Three sites conclude it:
 
 - `hir_passes::memory::drop_insertion` (`crates/2-sema/axle_sema_passes/src/hir_passes/memory/drop_insertion/program/program_facts.rs`), from the return paths.
   This is the freshness proof it shares with the drop logic.

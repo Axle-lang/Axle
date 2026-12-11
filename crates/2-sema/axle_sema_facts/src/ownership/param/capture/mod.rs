@@ -6,10 +6,10 @@
 //! wrong verdict frees a block another owner still references (a
 //! use-after-free with no diagnostic):
 //!
-//! - `axle_sema_passes::hir_passes::param_rc_convention` runs in
+//! - `axle_sema_passes::hir_passes::memory::param_rc_convention` runs in
 //!   the **check** phase and reads this set to keep a `Shared<T>` parameter on
 //!   the `Consumes` floor whenever its reference escapes.
-//! - `axle_sema_passes::hir_analyses::param_ref_attrs` runs in the
+//! - `axle_sema_passes::hir_analyses::abi::param_ref_attrs` runs in the
 //!   later **analyses** phase and reads the same set to withhold
 //!   `readonly` / `writeonly` / `nocapture` from any captured pointer.
 //!

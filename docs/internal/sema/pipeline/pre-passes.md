@@ -142,7 +142,7 @@ still a reservation — and a lowering-time rule that asks about one of those ge
 its answer from the reservation.
 
 So the reservation carries the **declared kind**
-([`HirTypeDef::reserved`](/crates/0-base/axle_hir/src/program/model/type_def_accessors.rs)).
+([`HirTypeDef::reserved`](/crates/0-base/axle_hir/src/program/model/type_defs/type_def_accessors.rs)).
 A kind-blind reservation — every declaration reserved as an empty `Struct` —
 would answer two rules wrongly for anything declared below its use:
 

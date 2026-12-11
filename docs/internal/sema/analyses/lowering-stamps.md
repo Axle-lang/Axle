@@ -84,7 +84,7 @@ dereference for an answer it discards.
   not at the call sites: `HirCastExpr::settle_value_fit` (range) declines when the
   relational pass owns the stamp, `refine_width_fit` (relational) only raises it.
 - **The doors of the analysis stamps on `HirFunction`, `HirLocal`, loop metas,
-  accesses and allocations sit in `program/model/analysis_doors.rs`; the `HirLocal` and `HirParameter` doors sit in `program/model/binding_doors.rs`.**
+  accesses and allocations sit in `program/model/functions/analysis_doors.rs`; the `HirLocal` and `HirParameter` doors sit in `program/model/bindings/binding_doors.rs`.**
 - **The doors of a `HirProgram` fact sit in `program/fact_doors.rs`**, and the
   id-table doors in `program/doors.rs`. A program fact several sites write
   (`uses_exceptions`, `stdlib_classes`, `trait_default_impls`,

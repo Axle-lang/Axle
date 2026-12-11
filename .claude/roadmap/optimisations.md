@@ -876,7 +876,7 @@ CSE on field loads, inter-block CSE, scalar reductions, non-CSE'd casts —
 **Floating-point** reductions are not here: reassociation is illegal under `FpMode::Contract`, and it is
 `@float(fast)` that opens it, at the one source that writes it.
 
-**Established**: `FpMode` (`crates/0-base/axle_hir/src/program/model/function.rs`) and the refusal of float sums
+**Established**: `FpMode` (`crates/0-base/axle_hir/src/program/model/functions/function.rs`) and the refusal of float sums
 without `FpMode::Fast` (`auto_vectorize/reduce.rs`).
 **Missing fact**: the transformations above, each under a fact stamped by sema, so that a `@float(fast)` opens
 the way without codegen deciding it again.

@@ -150,7 +150,7 @@ does not hold. So the scan lives in one place and rides `HirVisit`, whose descen
 covers every part of a body.
 
 *Which* expressions write is not the scan's own list. It reads `ExprWrite`
-(`axle_hir::expr::writes`), a match that names every variant with no wildcard
+(`crates/0-base/axle_hir/src/expr/places/writes.rs`), a match that names every variant with no wildcard
 arm. Adding an expression kind that carries a place stops the build until the
 match classifies it. A per-caller `_ => None` would read as "writes nothing" and
 be believed. The relational engine's kill sets
@@ -419,7 +419,7 @@ Two shapes are proven, one for each kind of induction.
 count is the span itself, so the weight derived from it is exact too.
 
 - The span arithmetic is not this pass's own. It reads `axle_hir::const_trip_count`
-  (`crates/0-base/axle_hir/src/query/trip_count.rs`), the single spelling shared
+  (`crates/0-base/axle_hir/src/query/flow/trip_count.rs`), the single spelling shared
   with the auto-vectoriser's profitability and empty-tail tests. The two cannot
   disagree about which loops are short.
 - An empty or reversed range (`5..0`) stamps `AtMost(1)`: the header is still

@@ -66,8 +66,8 @@ pub mod stmt;
 pub mod suspension;
 pub mod visitor;
 
-// Module re-exports keep the `axle_hir::<module>::…` paths stable after
-// the `query/` + `tables/` grouping, so external consumers are untouched.
+// The query helpers are published at the crate root, so a reader writes
+// `axle_hir::array_fill` without naming the `query/` folder.
 pub use query::{array_fill, control_flow, span_index};
 
 // === Re-exports: new HIR ===

@@ -14,7 +14,7 @@
 //! is written at every construction site. Six independent fields would be six
 //! `Default`s spelled out at each of them, and — worse — six places for a
 //! future fact to be added to five of. One named group is one line per site,
-//! one `Default` to audit, and the natural home for the seventh fact.
+//! one `Default` to audit, and the natural home for the next fact.
 //!
 //! # Why fields, and when a program-level table is right instead
 //!

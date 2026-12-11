@@ -1070,7 +1070,7 @@ instantiated method of `HashMap` / `ArrayList` / `HashSet`: the owned locals of 
 frame leak on the raising path. It is the exact leak the field's design was meant to make
 impossible.
 
-**Where** : `crates/0-base/axle_hir/src/expr/call_effect.rs` (the `#[serde(skip)]`),
+**Where** : `crates/0-base/axle_hir/src/expr/calls/call_effect.rs` (the `#[serde(skip)]`),
 `crates/2-sema/axle_sema_passes/src/hir_passes/memory/drop_insertion/driver.rs` (`carried_body` refused),
 `crates/5-stdlib/axle_stdlib/build_modules/metadata.rs` (the export).
 

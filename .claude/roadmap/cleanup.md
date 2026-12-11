@@ -253,7 +253,7 @@ Plus the same architecture instructions as block 1.
 | Agent | Area | Wrote? | Status |
 |---|---|---|---|
 | dev · FIND-01 | `axle_hir_core/src/ty/`, `axle_codegen_lower/src/types.rs` | yes | **returned** |
-| dev · FIND-06 | `axle_sema_facts/src/place/`, `axle_hir/src/query/local_collect.rs` | yes | **returned** (emptied file deleted by the session) |
+| dev · FIND-06 | `axle_sema_facts/src/place/`, `axle_hir/src/query/locals/local_collect.rs` | yes | **returned** (emptied file deleted by the session) |
 | dev · FIND-04/05 | `axle_internal_lint/` + fixtures | yes | **returned** |
 | dev · READ-8 | `axle_codegen_lower/src/{read/**, exit.rs, stmt/var_decl.rs, expr/leaves/locals.rs, mem/index/gep.rs}` | yes | **returned** |
 | dev · FIND-13 | `axle_sema_passes/src/hir_analyses/abi/param_abi_attrs.rs` | yes | **returned** |

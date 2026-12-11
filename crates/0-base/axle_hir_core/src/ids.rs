@@ -5,7 +5,7 @@
 //! pass a `FunctionId` where a `TypeId` was expected, and gives
 //! each domain its own address space.
 //!
-//! All of these are plain `u32` newtypes — they're indices into their
+//! All but `CleanupSetId`, an optional non-zero one, are plain `u32` newtypes — they're indices into their
 //! respective tables on the `HirProgram` (functions, types, locals,
 //! etc.). They deliberately don't carry a pointer or borrow so HIR
 //! nodes stay Clone-friendly.

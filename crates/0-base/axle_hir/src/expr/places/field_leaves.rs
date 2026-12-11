@@ -1,0 +1,191 @@
+//! The fields a value can be read from, seen through the branches that carry it.
+//!
+//! A value-flow question about a field ("does a view of it outlive the
+//! expression?") has to follow the value through the construct that selects
+//! it: a ternary, a `match`, a `??`, a block tail. [`HirExpr::value_leaves`]
+//! names those constructs; this adds the casts that only retype a leaf, and the
+//! one classifier that says which `(class, field)` a leaf reads, so every
+//! consumer asks the same question of the same leaves.
+
+use axle_hir_core::FieldSlot;
+
+use crate::expr::{HirExpr, HirFieldExpr, PlaceRef};
+
+impl HirExpr {
+    /// The field this expression reads when, seen through casts, it is a
+    /// whole-field read (`obj.f`, `obj?.f`); `None` for every other place and
+    /// for a non-place.
+    pub fn whole_field_read(&self) -> Option<&HirFieldExpr> {
+        match self.peel_casts().as_place()? {
+            PlaceRef::Field(field) | PlaceRef::SafeField(field) => Some(field),
+            PlaceRef::Local(_)
+            | PlaceRef::Param(_)
+            | PlaceRef::Global(_)
+            | PlaceRef::Index(_)
+            | PlaceRef::ScopedPath { .. }
+            | PlaceRef::SelfExpr
+            | PlaceRef::TupleAccess { .. } => None,
+        }
+    }
+
+    /// The slot of [`Self::whole_field_read`].
+    pub fn whole_field_key(&self) -> Option<FieldSlot> {
+        Some(self.whole_field_read()?.slot())
+    }
+
+    /// Every leaf `self`'s value can be, peeling the branching constructs of
+    /// [`Self::value_children`] and the casts around each of them.
+    pub fn value_leaves_through_casts(&self) -> Vec<&HirExpr> {
+        let carrier = self.peel_casts();
+        match carrier.value_children() {
+            Some(children) => children
+                .into_iter()
+                .flat_map(HirExpr::value_leaves_through_casts)
+                .collect(),
+            None => vec![carrier],
+        }
+    }
+
+    /// The slot of every leaf of `self`'s value that is a whole-field read.
+    pub fn field_leaf_keys(&self) -> Vec<FieldSlot> {
+        self.value_leaves_through_casts()
+            .into_iter()
+            .filter_map(HirExpr::whole_field_key)
+            .collect()
+    }
+}
+
+impl HirFieldExpr {
+    /// The storage this access reads or writes.
+    pub fn slot(&self) -> FieldSlot {
+        FieldSlot {
+            origin: self.origin,
+            index: self.index,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use axle_diagnostics::Span;
+    use axle_hir_core::{CastKind, HirNodeId, HirType, LocalId, ScalarSignedness, TypeId};
+
+    use super::*;
+    use crate::pattern::HirPattern;
+    use crate::{HirCastExpr, HirConditional, HirExprKind, HirMatch, HirMatchArm, HirNullCoalesce};
+
+    const OWNER: u32 = 1;
+    const FIRST: u32 = 0;
+    const SECOND: u32 = 1;
+
+    fn node(ty: HirType, kind: HirExprKind) -> HirExpr {
+        HirExpr::new(HirNodeId::new(0), Span::dummy(), ty, kind)
+    }
+
+    fn slot(index: u32) -> FieldSlot {
+        FieldSlot {
+            origin: TypeId::new(OWNER),
+            index,
+        }
+    }
+
+    fn local() -> HirExpr {
+        node(HirType::I32, HirExprKind::Local(LocalId::new(0)))
+    }
+
+    fn field(index: u32) -> HirExpr {
+        node(
+            HirType::I32,
+            HirExprKind::Field(HirFieldExpr::new(
+                Box::new(local()),
+                index,
+                TypeId::new(OWNER),
+            )),
+        )
+    }
+
+    fn cast(inner: HirExpr) -> HirExpr {
+        node(
+            HirType::I64,
+            HirExprKind::Cast(HirCastExpr {
+                expr: Box::new(inner),
+                to: HirType::I64,
+                kind: CastKind::NullableWrap,
+                signedness: ScalarSignedness::Signed,
+                narrowing_fit: Default::default(),
+            }),
+        )
+    }
+
+    fn ternary(then_expr: HirExpr, else_expr: HirExpr) -> HirExpr {
+        node(
+            HirType::I32,
+            HirExprKind::Ternary(HirConditional {
+                cond: Box::new(local()),
+                then_expr: Box::new(then_expr),
+                else_expr: Box::new(else_expr),
+            }),
+        )
+    }
+
+    #[test]
+    fn test_whole_field_key_reads_through_casts() {
+        assert_eq!(
+            cast(cast(field(FIRST))).whole_field_key(),
+            Some(slot(FIRST))
+        );
+    }
+
+    #[test]
+    fn test_whole_field_key_of_a_local_is_none() {
+        assert_eq!(local().whole_field_key(), None);
+    }
+
+    #[test]
+    fn test_field_leaf_keys_follow_both_branches_of_a_ternary() {
+        let choice = ternary(field(FIRST), field(SECOND));
+        assert_eq!(choice.field_leaf_keys(), vec![slot(FIRST), slot(SECOND)]);
+    }
+
+    #[test]
+    fn test_field_leaf_keys_see_a_cast_around_a_branch_and_around_a_leaf() {
+        let choice = cast(ternary(cast(field(FIRST)), local()));
+        assert_eq!(choice.field_leaf_keys(), vec![slot(FIRST)]);
+    }
+
+    #[test]
+    fn test_field_leaf_keys_follow_a_null_coalesce() {
+        let coalesce = node(
+            HirType::I32,
+            HirExprKind::NullCoalesce(HirNullCoalesce {
+                lhs: Box::new(local()),
+                rhs: Box::new(field(SECOND)),
+                branchless: false,
+            }),
+        );
+        assert_eq!(coalesce.field_leaf_keys(), vec![slot(SECOND)]);
+    }
+
+    #[test]
+    fn test_field_leaf_keys_follow_every_match_arm() {
+        let arm = |body: HirExpr| HirMatchArm {
+            pattern: HirPattern::Wildcard,
+            guard: None,
+            body,
+            span: Span::dummy(),
+        };
+        let arms = node(
+            HirType::I32,
+            HirExprKind::Match(HirMatch {
+                scrutinee: Box::new(local()),
+                arms: vec![arm(field(FIRST)), arm(local()), arm(field(SECOND))],
+            }),
+        );
+        assert_eq!(arms.field_leaf_keys(), vec![slot(FIRST), slot(SECOND)]);
+    }
+
+    #[test]
+    fn test_field_leaf_keys_of_a_plain_leaf_without_a_field_is_empty() {
+        assert!(local().field_leaf_keys().is_empty());
+    }
+}

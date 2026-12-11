@@ -126,7 +126,7 @@ whose tagged classes derive the same runtime tag
 - LLVM attributes derived from sema analyses (purity, may_throw, termination → `memory()`, `nounwind`, `mustprogress`, …)
 
 Pass 2 does not fill the class tables. Once both declaration passes are clean,
-`TypeIndices::compute(hir)` (`crates/0-base/axle_hir/src/query/indices.rs`)
+`TypeIndices::compute(hir)` (`crates/0-base/axle_hir/src/query/lookup/indices.rs`)
 builds `constructors`, `class_bases` and `class_by_name` for `new`,
 `super(...)` and `self` lowering, and only then does `mcg.freeze()` lock
 `mcg.functions`: no new user fn can be declared after the freeze.

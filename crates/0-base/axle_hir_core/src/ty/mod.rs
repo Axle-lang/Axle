@@ -17,27 +17,18 @@
 //!
 //! Internal split:
 //! - this file: enum + struct definitions + tests.
-//! - `classify`: boolean type predicates (`is_integer`, `is_float`,
+//! - `classify/`: boolean type predicates (`is_integer`, `is_float`,
 //!   `is_pointer_like`, `is_freeable`, …).
-//! - `dimension`: ABI mono-dimension, storage size and layout
-//!   classification (`mono_dimension`, `storage_size_bytes`,
-//!   `int_bit_width`, `array_element`, `peel_ownership`).
-//! - `bounded`: the window a bounded integer slot declares, and the peel that
-//!   gives an expression its base type.
-//! - `peel`: wrapper-peeling helpers (`peel_nullable`, `peel_class_id`,
-//!   `peel_to_addressable_root`) — all *shape* questions.
-//! - `element_peel`: what a pointer points at, what an array holds and what a
-//!   range or iterable yields (`peel_pointer`, `peel_array`).
-//! - `conversion`: the numeric conversion matrix, whether every value of one
-//!   numeric type survives in another.
-//! - `indexable`: `peel_indexable`, the element type `v[i]` reads — the one
-//!   peeler that refuses a wrapper (`Shared<T[]>`) for an address reason.
-//! - `ownership`: what a type says about who may release what it names,
-//!   which is a different answer for the same type and is kept apart for
-//!   exactly that reason.
-//! - `element_class`: the answers an array's per-slot classifier needs to tell
-//!   a heap class from an inline value or a stdlib handle, handed in by a
-//!   caller that holds the type table.
+//! - `repr/`: how a type is laid out — the ABI mono-dimension, storage size,
+//!   alignment, and the representation of a nullable.
+//! - `wrappers/`: the peelers — what is under a nullable or an ownership
+//!   wrapper, what a pointer points at, what an array holds, the element type
+//!   `v[i]` reads, and the walk that rebuilds a type leaf by leaf.
+//! - `numeric/`: signedness, the conversion matrix between numeric types, and
+//!   the window a bounded integer slot declares.
+//! - `memory/`: what a type says about who may release what it names, the
+//!   classes it can reach, its storage tier, its alias class, and the answers
+//!   an array's per-slot classifier needs.
 
 mod classify;
 mod memory;
@@ -151,7 +142,7 @@ pub enum HirType {
     ///
     /// They do **not** get their own alias class: `u32` and `i32` name the same
     /// four bytes, so a distinct class would let TBAA reorder a store to one
-    /// past a load of the other. See `super::alias`.
+    /// past a load of the other. See `memory::alias`.
     U8,
     U16,
     U32,

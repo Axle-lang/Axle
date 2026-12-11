@@ -8,7 +8,7 @@
 //! Exit invariant: every predicate is a total `match` over the enum with no
 //! wildcard, so adding a variant breaks compilation here and forces an explicit
 //! verdict; a new variant cannot silently default to `false` and slip a fact
-//! past a shape decision. Sibling of [`super::dimension`] (ABI / size / layout
+//! past a shape decision. Sibling of `repr::dimension` (ABI / size / layout
 //! classification).
 
 mod contents;

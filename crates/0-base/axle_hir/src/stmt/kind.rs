@@ -293,20 +293,20 @@ pub enum HirStmtKind {
     Block(HirBlock),
 
     /// `for i of lo..hi { dst[i] = byte_const; }` — recognised by
-    /// sema's `transforms::array_idioms` pass and codegen-lowered to
+    /// sema's `hir_passes::idioms::array_idioms` pass and codegen-lowered to
     /// a single `@llvm.memset` call. The `value` is HIR-known to be
     /// byte-replicable for `elem_ty`.
     ArrayFill(HirArrayFillStmt),
 
     /// `for i of lo..hi { dst[i] = src[i]; }` — recognised by sema's
-    /// `transforms::array_idioms` pass and codegen-lowered to a
+    /// `hir_passes::idioms::array_idioms` pass and codegen-lowered to a
     /// single `@llvm.memcpy` call. `dst` and `src` are pointer-like
     /// receivers of the same `elem_ty`.
     ArrayCopy(HirArrayCopyStmt),
 
     /// `for i of lo..hi { a[i + dst_offset] = a[i + src_offset]; }` —
     /// a same-array affine index shift recognised by sema's
-    /// `transforms::array_idioms` pass and codegen-lowered to a
+    /// `hir_passes::idioms::array_idioms` pass and codegen-lowered to a
     /// single `@llvm.memmove` call. See [`HirArrayMoveStmt`] for the
     /// direction invariant that makes this rewrite sound.
     ArrayMove(HirArrayMoveStmt),

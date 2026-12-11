@@ -262,7 +262,7 @@ quantiser's `lane` loop are checked once for the batch.
 Accesses to one array whose recurrences differ by a literal are one **group**:
 `px[source]`, `px[source + 1]`, `px[source + 2]` span the window `[0, 2]`.
 
-The precheck is `HirBoundsPrecheck` (`crates/0-base/axle_hir/src/stmt/bounds_precheck.rs`):
+The precheck is `HirBoundsPrecheck` (`crates/0-base/axle_hir/src/stmt/iteration/bounds_precheck.rs`):
 
 - the nest's levels (first, limit, step, stride);
 - the group's index on the first iteration of every level (`base`);

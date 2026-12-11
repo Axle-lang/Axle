@@ -15,9 +15,10 @@ use crate::ty::HirType;
 
 impl CastKind {
     /// Decide which [`CastKind`] lowers `from → to`, or `None` if the pair is
-    /// not a supported cast. Only genuine reinterpret candidates (same-shape
-    /// identity, pointer ↔ pointer) get `Reinterpret`; everything else yields
-    /// `None` so the caller can diagnose.
+    /// not a supported cast. A pair that keeps its bits (the same type, two integers
+    /// of one width that differ in signedness, pointer ↔ pointer) is a
+    /// `Reinterpret`; an unsupported pair yields `None` so the caller can
+    /// diagnose.
     pub fn between(from: &HirType, to: &HirType) -> Option<CastKind> {
         // Exact match is a no-op reinterpret — keeps `x as T` a trivial
         // pass-through when `x: T`.

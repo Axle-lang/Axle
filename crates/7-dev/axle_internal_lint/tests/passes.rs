@@ -1031,12 +1031,12 @@ pub fn keeps_null_guard(stamped: bool) -> Result<bool, String> {
 /// An argument is a call, not an escape. `is_some_and(leaves_via_jump)` hands
 /// the helper to a combinator that invokes it in the same expression; reading
 /// that as the derivation leaving the graph refuses idiomatic Rust over a
-/// derivation that never left — `arm_leaves_join` in `query/control_flow.rs` is
+/// derivation that never left — `arm_leaves_join` in `query/flow/control_flow.rs` is
 /// exactly this shape.
 #[test]
 fn test_hir_fact_passed_to_a_combinator_is_accepted() {
     let t = tree_at(&[(
-        "crates/0-base/axle_hir/src/query/control_flow.rs",
+        "crates/0-base/axle_hir/src/query/flow/control_flow.rs",
         r#"
 pub struct HirExpr;
 pub struct HirStmt {

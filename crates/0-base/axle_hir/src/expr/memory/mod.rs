@@ -1,0 +1,13 @@
+//! What an expression allocates and where its storage comes from: the
+//! allocation a node is, its tier and placement, the proof on an array count,
+//! the buffer a reallocation supersedes, and what fills a slot or an aggregate.
+
+pub mod aggregate_flow;
+pub mod allocation;
+pub mod allocation_site;
+pub mod arena_placement;
+pub mod count_proof;
+pub mod new_array;
+pub mod realloc;
+pub mod slot_fill;
+pub mod storage_origin;

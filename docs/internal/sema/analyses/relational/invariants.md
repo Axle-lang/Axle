@@ -572,7 +572,7 @@ shared walk, `container::field_write`:
 `for_each_self_field_write` walks a whole body, and `SelfFieldWrites` serves a
 consumer that taints per statement or arm. The walk counts every store form:
 `=`, `op=`, and `++` / `--`, classified once by `write()` in
-`axle_hir/src/expr/writes.rs`. It applies through `self`, through a proven
+`axle_hir/src/expr/places/writes.rs`. It applies through `self`, through a proven
 self-alias (`let r = self; r.F = …`), through any bare local or parameter, and through
 a field path (`h.ring.F = …`); each may be an unseen alias or another instance whose
 invariant is assumed. The

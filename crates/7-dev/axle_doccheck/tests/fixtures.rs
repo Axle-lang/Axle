@@ -48,7 +48,7 @@ impl Fixture {
         );
         write(
             root,
-            "crates/0-base/axle_hir/src/expr/mod.rs",
+            "crates/0-base/axle_hir/src/expr/kind.rs",
             "pub enum HirExprKind {\n    Call(u32),\n}\n",
         );
         write(

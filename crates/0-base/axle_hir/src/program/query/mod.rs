@@ -5,20 +5,14 @@
 //! pushes, mutates or mints. The mutating doors live on `HirProgram`
 //! itself.
 
-pub mod accessor;
-pub mod binding_queries;
-pub mod call_resolve;
-pub mod class_queries;
-pub mod class_shape;
+mod bindings;
+mod calls;
+mod classes;
 pub mod function_scan;
-pub mod hierarchy;
-pub mod launch_storage;
-pub mod native_result;
 pub mod queries;
 pub mod spelled_names;
-pub mod trait_call_arms;
-pub mod trait_conformance;
-pub mod trait_edges;
-pub mod trait_queries;
-pub mod trait_slot;
-pub mod written_value;
+mod traits;
+
+pub use calls::{accessor, call_resolve, native_result};
+pub use classes::{class_shape, hierarchy};
+pub use traits::{trait_call_arms, trait_conformance, trait_queries};

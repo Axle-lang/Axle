@@ -1,7 +1,7 @@
 //! The single classifier of a strong-refcount binding's **co-ownership
 //! state** — the fact that decides both halves of one inc/dec pair.
 //!
-//! `hir_passes::refcount_balance` emits the `RefcountInc` where a binding starts
+//! `hir_passes::memory::refcount_balance` emits the `RefcountInc` where a binding starts
 //! co-owning a live `Shared<T>`; `drop_insertion` emits the matching scope-exit
 //! `RefcountDec`. They run in different passes, so "did this binding receive a
 //! co-ownership inc?" has one answer, computed here and read by both. A dec whose

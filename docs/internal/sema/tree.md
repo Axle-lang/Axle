@@ -1730,12 +1730,12 @@ src/
   lib.rs                                      63
   scope.rs                                   139
   test_support.rs                             40  [test]
-  call/                                     2548  (14 files)
+  call/                                     2549  (14 files)
     mod.rs                                    27
     writes.rs                                285
     writes_tests.rs                          515
-    graph/                                   828  (5 files)
-      edge.rs                                107
+    graph/                                   829  (5 files)
+      edge.rs                                108
       from_hir.rs                            423
       mod.rs                                   8
       param_index.rs                         170

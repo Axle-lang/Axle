@@ -309,7 +309,7 @@ fn toggle_fields(repo: &Path) -> BTreeSet<String> {
 fn hir_variants(repo: &Path) -> BTreeSet<String> {
     let mut out = BTreeSet::new();
     for (rel, enum_name) in [
-        ("crates/0-base/axle_hir/src/expr/mod.rs", "HirExprKind"),
+        ("crates/0-base/axle_hir/src/expr/kind.rs", "HirExprKind"),
         ("crates/0-base/axle_hir/src/stmt/kind.rs", "HirStmtKind"),
     ] {
         let text = read(repo, rel);
