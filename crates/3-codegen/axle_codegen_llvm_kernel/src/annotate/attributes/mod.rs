@@ -3,7 +3,7 @@
 //! The HIR-agnostic **mechanism** for stamping or clearing LLVM enum / string /
 //! integer-valued attributes on functions, parameters, return slots and direct
 //! call sites. A back end decides *which* attribute a given function earns
-//! (reading the HIR); these only attach or remove the one they are told to,
+//! (from what its own front end stamped); these only attach or remove the one they are told to,
 //! behind a closed [`AttrKind`] enum so the LLVM spelling can never be a stray
 //! literal.
 //!

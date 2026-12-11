@@ -32,10 +32,6 @@ use axle_codegen_llvm_kernel::ir::{Instruction, Value};
 use crate::error::CodegenError;
 use crate::ProgramCodegen;
 
-/// The group shared by the hash-seed store in `main`'s prologue and every load
-/// of either seed global.
-pub(crate) const HASH_SEED_GROUP: &str = "axle.hash_seed";
-
 /// Stamp `!invariant.load !{}` onto `inst`. Caller must guarantee
 /// the loaded location never observes a write after the load
 /// becomes reachable — e.g. the RTTI tag load (`__type_id` is

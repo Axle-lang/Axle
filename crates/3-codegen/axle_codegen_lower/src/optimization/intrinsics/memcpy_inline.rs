@@ -14,7 +14,7 @@
 //!   `Inline { bytes }` stamp is the check already made.
 //! * **The two regions do not overlap.** Held by sema: it mints an `ArrayCopy`
 //!   only when `receivers_provably_distinct` (`hir_passes::array_idioms`)
-//!   proves the two buffers distinct allocations, and `loops::idiom` emits no
+//!   proves the two buffers distinct allocations, and `loops::bulk` emits no
 //!   copy when both sides resolve to one SSA pointer. Overlap is UB here as for
 //!   plain `@llvm.memcpy`.
 

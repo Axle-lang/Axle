@@ -60,7 +60,7 @@ fn is_dead_zero_fill_after_calloc(prev: &HirStmt, cur: &HirStmt) -> bool {
         return false;
     }
     // The fill must write zero bytes. `fill_byte` is the emitted truth
-    // (`loops/idiom.rs` reads only this field), so test it directly rather than
+    // (`loops/bulk.rs` reads only this field), so test it directly rather than
     // re-decoding `fill.value`: a memset of `0x00` over a calloc-zeroed buffer
     // is the redundant write, and a `FillByte::Runtime` byte is not provably
     // zero.

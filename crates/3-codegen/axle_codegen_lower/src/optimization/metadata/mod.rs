@@ -10,12 +10,12 @@
 //! family, so an attacher's own doc is left for the stamp it applies and what
 //! it declines to apply it to.
 
-pub mod align_md;
-pub mod branch_weights;
-pub mod dereferenceable_md;
-pub mod invariant_md;
-pub mod nonnull_md;
-pub mod noundef_md;
-pub mod range_md;
-pub mod tbaa;
-pub mod unpredictable_md;
+pub(crate) mod align_md;
+pub(crate) mod branch_weights;
+pub(crate) mod dereferenceable_md;
+pub(crate) mod invariant_md;
+pub(crate) mod nonnull_md;
+pub(crate) mod noundef_md;
+pub(crate) mod range_md;
+pub(crate) mod tbaa;
+pub(crate) mod unpredictable_md;

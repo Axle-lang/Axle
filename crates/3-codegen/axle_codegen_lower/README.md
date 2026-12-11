@@ -14,9 +14,7 @@ through, and the `types::Types` family the type mapper reads.
 
 | Entry point | Purpose |
 |---|---|
-| `compile_hir_to_module` | one program, one module, default options |
-| `compile_hir_to_module_with_meta` | the same, with the stdlib metadata the runtime roles are resolved through |
-| `compile_hir_to_module_with_meta_and_opts` | the general door: takes `CodegenOptions` |
+| `ProgramLowering` | the entry: a program, a module name, the stdlib metadata the runtime roles are resolved through and the `CodegenOptions`; `lower(&context)` returns the module |
 | `CodegenOptions`, `OptLevel` | what a run is tuned by |
 | `units::UnitPlan` | the share of the program one module emits |
 | `labels` | the one place an LLVM label is spelled (CONV-006) |

@@ -20,8 +20,8 @@ The crate's public surface is intentionally small:
 | [`Compiler::compile_hir_to_ir_str`]  | Stops after IR text emission (`--emit=llvm`)      |
 | [`Compiler::compile_hir_to_bitcode`] | Stops after bitcode (`--emit=bitcode`)            |
 | [`Compiler::merge_bitcodes`]         | Folds N pre-emitted bitcode blobs into one        |
-| [`Compiler::link_with_stdlib`]       | Same fold, gated on stdlib metadata being present |
-| [`host_simd_capabilities`]           | Cached LLVM CPU feature snapshot of the host (sema takes `Compiler::simd_capabilities`, the emitted target's) |
+| [`Compiler::link_with_stdlib`]       | Compiles a program and folds one stdlib blob into it; the stdlib crate and the tests drive it |
+| [`host_simd_capabilities`]           | Cached LLVM CPU feature snapshot of the host; sema takes `Compiler::simd_capabilities`, the emitted target's |
 
 `OptLevel` and `CodegenError` are re-exported because the builder takes the
 one and every flavour returns the other; both are defined in
@@ -32,7 +32,7 @@ one and every flavour returns the other; both are defined in
 ```
 HirProgram
    │
-   ▼  axle_codegen_lower::compile_hir_to_module_with_meta_and_opts
+   ▼  axle_codegen_lower::ProgramLowering::lower
 LLVM Module (axle_codegen_llvm_kernel::module::Module)
    │
    ▼  Compiler::run_passes — New Pass Manager, `default<O…>`

@@ -52,7 +52,7 @@ Orchestrated by [`axle_cli::pipeline`](../../../crates/6-tools/axle_cli/README.m
    The list above is the coarse shape. The executed sequence, in the order `SemaPipeline::run_recovering` runs it, is in the sema pipeline page; the crate README gives a coarser split.
    The blocking-check order is held as data by the pass table in `pipeline/checks_schedule.rs`, run by the L0 kernel driver `axle_sema_kernel::pass::Pipeline`. Each row declares a `PassTier` — `Verify`, `Lower` or `Optimise` — and `check_order` refuses a table where an `Optimise` row precedes a `Verify` one, or where anything mandatory `requires` an optional pass. See [`../sema/pipeline/overview.md`](../sema/pipeline/overview.md).
 4. **Codegen** — 3 passes: declare types → declare functions → emit bodies. See [`../codegen/pipeline/overview.md`](../codegen/pipeline/overview.md).
-   Before the optimisation pass runs, `axle_stdlib::STDLIB_BITCODE` + `axle_runtime::RUNTIME_BITCODE` are linked into the user module verbatim.
+   Before the optimisation pass runs, `axle_stdlib::STDLIB_BITCODE` + `axle_runtime::RUNTIME_BITCODE` are folded into the user module by need: only the definitions the program reaches come in, and a whole fold is the fallback when the need cannot be computed.
    A handful of hot native (Rust) runtime leaves (`axle_runtime::RUNTIME_NATIVE_IR` — the `Shared<T>` free/downgrade/upgrade trio and the string free/length-read leaves) are imported as `available_externally` so LLVM inlines them at the call site instead of crossing the opaque `libaxle_runtime.a` boundary.
    See [`../runtime/modules/native-ir-leaves.md`](../runtime/modules/native-ir-leaves.md). This is an IR merge, not link-time optimisation: there is no LTO plugin at the `lld` step.
 5. **Binary emission** — `axle_codegen_llvm_kernel::machine::verify_and_write` (the one door, and it verifies first), then lld. Windows links **in this process** through `axle_codegen_llvm_kernel`'s `machine::lld_link`, so a user needs no `lld-link.exe` on their `PATH`; Unix spawns a cc driver over `ld.lld`. See [`../codegen/binary/`](../codegen/binary/).
@@ -77,7 +77,7 @@ analyses files nobody imported yet.
 let tokens   = axle_lexer::tokenize_with_source(source, source_id)?;
 let program  = axle_parser::parse(tokens)?;                            // → axle_ast::Program
 var opts = AnalyzeOptions::with_stdlib(stdlib_metadata());
-opts.simd_capabilities = Some(axle_codegen::host_simd_capabilities());
+opts.simd_capabilities = Some(compiler.simd_capabilities());
 let hir      = axle_sema::analyze_with_opts(&program, opts)?;          // → axle_hir::HirProgram
 let bytes    = axle_codegen::Compiler::new(...).compile_hir_to_binary(&hir, &out)?;
 ```
@@ -87,7 +87,7 @@ Notes:
   It verifies each blob's `schema_version` against `CURRENT_SCHEMA_VERSION` and returns a typed `MetaDecodeError` (not a raw bincode panic) on decode failure or stale schema.
   A mismatch in the embedded binary is the "binary is corrupt, reinstall" case.
   Both metadata blobs are `include_bytes!`-baked into `axle_stdlib` / `axle_runtime` by their `build.rs`.
-- `host_simd_capabilities()` is cached inside `axle_codegen` and fed back into sema so the `vectorize` checks reject hints unsupported on the host.
+- `Compiler::simd_capabilities()` answers for the target and CPU the build emits, from the same `--target`, `--target-cpu` and `--target-features` codegen is given, and is fed back into sema so the `vectorize` checks reject hints the emitted code cannot run. `host_simd_capabilities()` is the host-only snapshot behind it for a native build.
 - The same shared `run_analysis_pipeline` powers every `--emit` kind — `{binary,llvm,llvm-raw,bitcode,asm,object,hir,ast,header,decisions}`. Only the final step differs per emit kind; `decisions` additionally brackets the analysis with a `axle_hir::decision` recorder, since the journal records only while one is live.
 - **The parsed tree is released when the analysis returns.** The HIR owns everything emission reads, so the driver empties `Program::declarations` before codegen starts (`EmitKind::prints_the_parsed_tree` names the one artefact that still needs it, `--emit=ast`). Held through emission, the tree sits under codegen's memory peak for nothing; a new artefact that reads the AST must answer `true` there or it prints an empty program.
 - LSP runs the same lex → parse → sema sequence per edit — debounced per URI and off the async reactor (`server/dispatch.rs` / `server/server.rs`).

@@ -11,17 +11,18 @@
 //! * [`intrinsics`] — module-level / FP / lifetime intrinsics
 //!   (`fast_math`, `lifetime`, `assume`, `memcpy_inline`).
 //!
-//! `pub use` re-exposes the submodules several callers reach at the short
+//! `pub(crate) use` re-exposes the submodules several callers reach at the short
 //! `optimization::<name>::*` path; the others are reached by their full path.
 
-pub mod attrs;
-pub mod intrinsics;
-pub mod metadata;
+pub(crate) mod attrs;
+pub(crate) mod intrinsics;
+pub(crate) mod metadata;
 
 // Flat paths `optimization::inline_hint` alongside the nested
 // `optimization::attrs::inline_hint`.
-pub use attrs::{inline_hint, param_attrs, return_attrs, runtime_attrs};
-pub use intrinsics::{fast_math, lifetime};
+pub use attrs::runtime_attrs;
+pub(crate) use attrs::{inline_hint, param_attrs, return_attrs};
+pub(crate) use intrinsics::{fast_math, lifetime};
 // The other `metadata` submodules (`align_md`, `noundef_md`, `range_md`, …) have
 // one call site each and are reached by their full `metadata::*` path.
-pub use metadata::{branch_weights, dereferenceable_md, invariant_md, nonnull_md, tbaa};
+pub(crate) use metadata::{branch_weights, dereferenceable_md, invariant_md, nonnull_md, tbaa};

@@ -2,10 +2,10 @@
 //! global and have no operand to lower. Kept out of `expr/dispatcher.rs` so
 //! that stays a pure router.
 
-pub mod globals;
-pub mod literals;
-pub mod locals;
-pub mod string_literal;
+pub(crate) mod globals;
+pub(crate) mod literals;
+pub(crate) mod locals;
+pub(crate) mod string_literal;
 
 // The same re-export as `expr/mod.rs`, one level down.
 #[allow(unused_imports)]

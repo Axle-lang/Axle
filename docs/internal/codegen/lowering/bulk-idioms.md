@@ -4,7 +4,7 @@
 
 **Why.** A fill or copy loop pays a branch and an index per element. The bulk call pays once. The rewrite is only sound when every operand of the original loop is evaluated exactly once and the bounds the loop would have checked are still checked, so codegen gives each operand one door.
 
-**How.** Sema's `hir_passes::array_idioms` recognises the pattern and stamps the shape. `loops/idiom.rs` reads the stamps and emits the call. `loops/bulk_bounds.rs` emits the checked range of a copy.
+**How.** Sema's `hir_passes::array_idioms` recognises the pattern and stamps the shape. `loops/bulk.rs` reads the stamps and emits the call. `loops/bulk_bounds.rs` emits the checked range of a copy.
 
 ## Who decides what
 
@@ -98,8 +98,8 @@ element type, so one proof covers both.
 
 | Question | Where |
 |---|---|
-| Which statement lowers to which call | `loops/idiom.rs`, `emit_memcpy_for_range` and the fill path |
-| Where a bound is evaluated | `lower_range_bounds`, `scale_extent` in `loops/idiom.rs` |
+| Which statement lowers to which call | `loops/bulk.rs`, `emit_memcpy_for_range` and the fill path |
+| Where a bound is evaluated | `lower_range_bounds`, `scale_extent` in `loops/bulk.rs` |
 | The checked range | `loops/bulk_bounds.rs`, `trap_outside` |
 | The inline threshold | `axle_common::limits::MEMCPY_INLINE_MAX_BYTES` |
 

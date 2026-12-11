@@ -36,12 +36,12 @@ use crate::error::{internal_err, msg, CodegenError};
 
 /// Thin resolver that wraps a [`StdlibMetadata`] reference and maps
 /// [`InternalRole`] / runtime-key strings to LLVM symbol names.
-pub struct AbiResolver<'a> {
+pub(crate) struct AbiResolver<'a> {
     meta: &'a StdlibMetadata,
 }
 
 impl<'a> AbiResolver<'a> {
-    pub fn new(meta: &'a StdlibMetadata) -> Self {
+    pub(crate) fn new(meta: &'a StdlibMetadata) -> Self {
         Self { meta }
     }
 
@@ -55,7 +55,7 @@ impl<'a> AbiResolver<'a> {
     /// Returns `Err` if the role has no entry — callers must initialise
     /// `ProgramCodegen` with [`StdlibMetadata::with_defaults()`] or a fully
     /// populated custom metadata.
-    pub fn resolve_internal(&self, role: InternalRole) -> Result<String, CodegenError> {
+    pub(crate) fn resolve_internal(&self, role: InternalRole) -> Result<String, CodegenError> {
         let qn = self
             .meta
             .internal_functions
@@ -78,7 +78,7 @@ impl<'a> AbiResolver<'a> {
 /// # Errors
 /// `msg::unknown_runtime_key` for a key with no row — a typo in `fn_name::*`
 /// would otherwise reach the linker as an unresolved symbol.
-pub fn runtime_symbol(key: &str) -> Result<&'static str, CodegenError> {
+pub(crate) fn runtime_symbol(key: &str) -> Result<&'static str, CodegenError> {
     runtime_fn::resolve_symbol(key).ok_or_else(|| internal_err(msg::unknown_runtime_key(key)))
 }
 

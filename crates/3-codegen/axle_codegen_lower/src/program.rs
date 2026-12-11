@@ -1,8 +1,9 @@
-//! The entry points that lower a whole HIR program into one LLVM module.
+//! The entry that lowers a whole HIR program into one LLVM module.
 //!
-//! Entry: a sema-complete `HirProgram` and a caller-owned `Context`. Exit: a
-//! module populated with a frozen function table, or every refusal the
-//! lowering raised.
+//! Entry: a [`ProgramLowering`] naming the sema-complete `HirProgram`, the
+//! stdlib metadata its ABI roles resolve through and the options of the run,
+//! lowered into a caller-owned `Context`. Exit: a module populated with a
+//! frozen function table, or every refusal the lowering raised.
 
 use axle_hir::stdlib_metadata::StdlibMetadata;
 use axle_hir::HirProgram;
@@ -14,47 +15,72 @@ use crate::error::CodegenError;
 use crate::options::CodegenOptions;
 use crate::ProgramCodegen;
 
-/// Compile an HIR program into a fresh LLVM module (empty stdlib metadata).
+/// One lowering run: what to lower and how.
 ///
-/// The caller owns the [`Context`] so multiple modules can share one.
-pub fn compile_hir_to_module<'ctx>(
-    hir: &HirProgram,
-    context: &'ctx Context,
-    module_name: &str,
-) -> Result<Module<'ctx>, Vec<CodegenError>> {
-    compile_hir_to_module_with_meta(hir, context, module_name, &StdlibMetadata::with_defaults())
+/// The caller owns the [`Context`] passed to [`Self::lower`], so several
+/// modules (one per codegen unit) can share one.
+pub struct ProgramLowering<'a> {
+    /// The program, with every sema pass already run.
+    pub hir: &'a HirProgram,
+    /// The name of the module that comes out.
+    pub module_name: &'a str,
+    /// The stdlib metadata through which `crate::abi_resolver::AbiResolver`
+    /// routes the internal roles (`internal_functions`).
+    pub metadata: &'a StdlibMetadata,
+    /// The tunables of the run.
+    pub options: CodegenOptions,
 }
 
-/// [`compile_hir_to_module`] with explicit stdlib metadata, through which the
-/// `crate::abi_resolver::AbiResolver` routes internal roles
-/// (`internal_functions`).
-pub fn compile_hir_to_module_with_meta<'ctx>(
+impl ProgramLowering<'_> {
+    /// Lower the program into a fresh module of `context`.
+    pub fn lower<'ctx>(self, context: &'ctx Context) -> Result<Module<'ctx>, Vec<CodegenError>> {
+        let Self {
+            hir,
+            module_name,
+            metadata,
+            options,
+        } = self;
+        let mut cg =
+            ProgramCodegen::new_with_opts(context, module_name, metadata.clone(), hir, options)
+                .map_err(|error| vec![error])?;
+        cg.compile()?;
+        Ok(cg.into_module())
+    }
+}
+
+/// Lower `hir` with the default stdlib metadata and options; the form a test
+/// writes when the run itself is not what it pins.
+#[cfg(test)]
+pub(crate) fn compile_hir_to_module<'ctx>(
     hir: &HirProgram,
     context: &'ctx Context,
     module_name: &str,
-    meta: &StdlibMetadata,
 ) -> Result<Module<'ctx>, Vec<CodegenError>> {
     compile_hir_to_module_with_meta_and_opts(
         hir,
         context,
         module_name,
-        meta,
+        &StdlibMetadata::with_defaults(),
         CodegenOptions::default(),
     )
 }
 
-/// The most general entry point: also takes [`CodegenOptions`].
-pub fn compile_hir_to_module_with_meta_and_opts<'ctx>(
+/// Lower `hir` with explicit metadata and options.
+#[cfg(test)]
+pub(crate) fn compile_hir_to_module_with_meta_and_opts<'ctx>(
     hir: &HirProgram,
     context: &'ctx Context,
     module_name: &str,
-    meta: &StdlibMetadata,
-    opts: CodegenOptions,
+    metadata: &StdlibMetadata,
+    options: CodegenOptions,
 ) -> Result<Module<'ctx>, Vec<CodegenError>> {
-    let mut cg = ProgramCodegen::new_with_opts(context, module_name, meta.clone(), hir, opts)
-        .map_err(|e| vec![e])?;
-    cg.compile(hir)?;
-    Ok(cg.into_module())
+    ProgramLowering {
+        hir,
+        module_name,
+        metadata,
+        options,
+    }
+    .lower(context)
 }
 
 #[cfg(test)]

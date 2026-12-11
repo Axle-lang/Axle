@@ -2,7 +2,7 @@
 //!
 //! One place calls LLD, and it calls it **in this process**. `lld-link.exe` is
 //! the same code as `lldCOFF`, reached through an executable that has to be on
-//! the user's `PATH` for `axle build` to work at all. Linked instead, the
+//! the user's `PATH` for a build to work at all. Linked instead, the
 //! linker ships with the compiler and cannot be a version other than the one the
 //! compiler was built against.
 //!

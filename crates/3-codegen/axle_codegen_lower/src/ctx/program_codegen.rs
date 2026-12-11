@@ -14,7 +14,7 @@ use axle_hir::stdlib_metadata::StdlibMetadata;
 use axle_hir::{FunctionId, HirProgram, RefcountAtomicity, TypeId, TypeIndices};
 
 use axle_codegen_llvm_kernel::ir::{Context, Value};
-use axle_codegen_llvm_kernel::module::{GlobalScope, Module};
+use axle_codegen_llvm_kernel::module::Module;
 use axle_codegen_llvm_kernel::types::Types;
 
 use super::emit_state::EmitState;
@@ -22,8 +22,7 @@ use super::module_cg::ModuleCg;
 use super::module_target;
 use crate::builtins::{self, BuiltinRouter};
 use crate::error::CodegenError;
-use crate::units;
-use crate::{decl_types, dispatch_expr, functions, read, shared_state, types, CodegenOptions};
+use crate::{dispatch_expr, read, types, CodegenOptions};
 
 pub(crate) struct ProgramCodegen<'ctx, 'hir> {
     pub(crate) context: &'ctx Context,
@@ -147,66 +146,6 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         expr: &axle_hir::HirExpr,
     ) -> Result<Value<'ctx>, CodegenError> {
         dispatch_expr::lower(self, expr)
-    }
-
-    /// Declare every user type, declare every function signature, freeze the
-    /// function table, then emit the bodies.
-    ///
-    /// The two declaration passes accumulate their errors instead of stopping at
-    /// the first, so one bad type does not hide the other signature errors.
-    ///
-    /// On `Err` the module is partial and must not be taken with `into_module`;
-    /// that is checked by the caller, not by the type system.
-    pub(crate) fn compile(&mut self, hir: &'hir HirProgram) -> Result<(), Vec<CodegenError>> {
-        let mut errors = Vec::new();
-
-        // Pass 1 — declare LLVM struct types for every user type.
-        if let Err(e) = decl_types::declare_all(self, hir) {
-            errors.push(e);
-        }
-
-        // Pass 2 — declare every function signature, reporting the rest even
-        // when the type pass failed: a bad struct shape re-surfaces here, but
-        // the other signatures are still useful to the user.
-        for (i, f) in hir.functions.iter().enumerate() {
-            if let Err(e) = functions::declare(self, i, f) {
-                errors.push(e);
-            }
-        }
-
-        // Emitting against partial declarations only spawns follow-on errors.
-        if !errors.is_empty() {
-            return Err(errors);
-        }
-
-        // Valid only once both declaration passes have succeeded.
-        self.indices = TypeIndices::compute(hir);
-
-        // Pass 3 reads the table; it must not grow.
-        self.mcg.freeze();
-
-        // Pass 3 — emit bodies, except those `units::emits_a_body` declines (an
-        // extern declaration whose implementation links in, a generic template
-        // whose instances are the reachable bodies) and those another codegen
-        // unit owns. Pass 2 declared every signature, so a call to one of those
-        // lowers against a `declare` the linker resolves.
-        for (i, f) in hir.functions.iter().enumerate() {
-            if !units::emits_a_body(f) || !self.opts.unit.bodies.emits(i) {
-                continue;
-            }
-            if let Err(e) = functions::emit_body(self, f) {
-                errors.push(e);
-            }
-        }
-        if !errors.is_empty() {
-            return Err(errors);
-        }
-
-        if self.opts.unit.shared_state == GlobalScope::BinaryOwner {
-            shared_state::define_owned(self).map_err(|e| vec![e])?;
-        }
-
-        Ok(())
     }
 }
 

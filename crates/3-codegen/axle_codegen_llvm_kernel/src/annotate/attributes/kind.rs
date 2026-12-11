@@ -71,7 +71,7 @@ pub enum AttrKind {
     /// `uwtable` — the function carries an unwind table, so a stack walk can
     /// step through its frame: what a crash dump needs to name the calls that
     /// led there, and what a C++ exception crossing an `extern "C"` boundary
-    /// needs to unwind through an Axle frame. Stamped on every definition.
+    /// needs to unwind through a frame of ours. Stamped on every definition.
     Uwtable,
 }
 

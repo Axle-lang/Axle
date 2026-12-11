@@ -44,7 +44,7 @@ here.
 Not here. `objects_to_binary` hands the object files to
 `axle_link::link_to_executable`, which owns the target, the archive search, the
 Windows system libraries and the link line, and names no back end. What this
-folder contributes is `lld.rs`: the `CoffLinker` that runs LLD in this process,
+folder contributes is `in_process_lld.rs`: the `CoffLinker` that runs LLD in this process,
 lent to the link because LLD belongs to the LLVM side.
 
 The backends a triple needs are registered before a machine is built for it —

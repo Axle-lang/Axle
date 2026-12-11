@@ -5,18 +5,16 @@
 //! and emits through [`crate::binary`]; the bitcode path bypasses it because it
 //! produces the blobs user compiles later fold in.
 
-use std::collections::HashSet;
-use std::num::NonZeroUsize;
+use std::fs;
 use std::path::{Path, PathBuf};
-use std::{fs, thread};
 
 use axle_codegen_lower::error::{llvm_err_vec as codegen_err_vec, CodegenError};
-use axle_codegen_lower::units::{self, EmittedSet, UnitPlan};
+use axle_codegen_lower::units::UnitPlan;
 use axle_common::{timed, Profiler};
 use axle_link::system_libs::{HostPaths, SystemLibs};
 use axle_link::RuntimeArchives;
 
-use axle_codegen_llvm_kernel::ir::{Context, Function};
+use axle_codegen_llvm_kernel::ir::Context;
 use axle_codegen_llvm_kernel::machine::{EmitFormat, Reloc};
 use axle_codegen_llvm_kernel::module::Module;
 
@@ -199,63 +197,6 @@ impl Compiler {
         })
     }
 
-    /// Whether this build can end up with more than one unit, decided from the
-    /// HIR before any module exists.
-    ///
-    /// Only over-estimates: the weight covers every emittable body and the
-    /// built module's reachability can only remove some. A `false` is final,
-    /// which lets the whole-program module be timed under its real row from
-    /// the start.
-    fn may_split(&self, hir: &axle_hir::HirProgram) -> bool {
-        let all = EmittedSet::whole_program(hir);
-        self.requested_unit_count(hir, &all) > 1
-    }
-
-    /// How many units the build asks for: the explicit `--codegen-units` when
-    /// there is one, otherwise the count the emitted set's stamped weight and
-    /// the machine's parallelism call for.
-    fn requested_unit_count(&self, hir: &axle_hir::HirProgram, emitted: &EmittedSet) -> usize {
-        match self.codegen_units {
-            Some(n) => n,
-            None => units::unit_count_for(units::total_weight(hir, emitted), host_parallelism()),
-        }
-    }
-
-    /// The units of a split build planned from the reachability sema stamped,
-    /// or `None` when there is none to read or the program fits one unit.
-    ///
-    /// "None to read" is a program in which no function is stamped unreached:
-    /// either sema dropped nothing, or it was not asked to. Both take the
-    /// probe below, which is always right and costs one whole-program module.
-    fn units_from_stamped_reach(&self, hir: &axle_hir::HirProgram) -> Option<Vec<UnitPlan>> {
-        if self.codegen_units == Some(1) {
-            return None;
-        }
-        if !units::reach_is_stamped(hir) {
-            return None;
-        }
-        let emitted = EmittedSet::whole_program(hir);
-        let requested = self.requested_unit_count(hir, &emitted);
-        let units = units::plan(hir, requested, &emitted);
-        (units.len() > 1).then_some(units)
-    }
-
-    /// The codegen units this build emits, in unit order.
-    ///
-    /// An explicit `--codegen-units` wins; otherwise the count follows the
-    /// program's stamped weight and the machine's parallelism
-    /// ([`axle_codegen_lower::units::unit_count_for`]), cross-compile included.
-    fn unit_plans(&self, hir: &axle_hir::HirProgram, probe: &Module<'_>) -> Vec<UnitPlan> {
-        // The pin is answered without reading the probe.
-        if self.codegen_units == Some(1) {
-            return vec![UnitPlan::whole_program()];
-        }
-        let emitted = EmittedSet::from_defined_symbols(hir, &defined_symbols(probe));
-        // `units::plan` holds the ceiling for both paths.
-        let requested = self.requested_unit_count(hir, &emitted);
-        units::plan(hir, requested, &emitted)
-    }
-
     /// Compile a [`HirProgram`](axle_hir::HirProgram) straight to LLVM
     /// bitcode, the stdlib build's entry point. It skips the bitcode fold and
     /// the layout pin: it produces the blobs user compiles fold in.
@@ -355,14 +296,6 @@ impl Compiler {
     }
 }
 
-/// How many units the machine can build at once; one when the platform will
-/// not say, so such a build does not split into work it has no threads for.
-fn host_parallelism() -> usize {
-    thread::available_parallelism()
-        .map(NonZeroUsize::get)
-        .unwrap_or(1)
-}
-
 /// `mkdir -p` for an output path's parent; a no-op for a bare filename or an
 /// existing directory.
 fn ensure_parent_dir(output: &Path) -> Result<(), Vec<CodegenError>> {
@@ -374,20 +307,6 @@ fn ensure_parent_dir(output: &Path) -> Result<(), Vec<CodegenError>> {
     }
     fs::create_dir_all(parent)
         .map_err(|e| codegen_err_vec(msg::failed_to_create_dir(parent.display(), e)))
-}
-
-/// The LLVM symbol of every function `module` **defines**.
-///
-/// Read after internalisation and dead-stripping, so it is the set the program
-/// reaches, which the HIR cannot say. A bodyless declaration is excluded; a
-/// name that is not valid UTF-8 cannot match an Axle symbol and is dropped
-/// rather than lossily converted.
-fn defined_symbols(module: &Module<'_>) -> HashSet<String> {
-    module
-        .functions()
-        .filter(|f| f.block_count() > 0)
-        .map(Function::name)
-        .collect()
 }
 
 #[cfg(test)]
@@ -406,7 +325,8 @@ mod tests {
         HirType, Reach,
     };
 
-    use super::{defined_symbols, ensure_parent_dir};
+    use super::ensure_parent_dir;
+    use crate::compiler::unit_planning::defined_symbols;
     use crate::compiler::{Compiler, DefaultLinkage, FinalArtifact};
     use axle_codegen_lower::error::CodegenError;
 

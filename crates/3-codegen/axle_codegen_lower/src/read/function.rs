@@ -109,6 +109,14 @@ pub(crate) fn effective_return_type(f: &HirFunction) -> &HirType {
     &f.effective_return_type
 }
 
+/// Whether the function is the program entry point that the source declared
+/// `void` and sema raised to `i32`, so the C runtime reads a well-formed exit
+/// code. `is_program_entry` is the sole authority on which function is the
+/// entry point.
+pub(crate) fn is_promoted_entry(f: &HirFunction) -> bool {
+    f.is_program_entry() && matches!(return_type(f), HirType::Unit)
+}
+
 /// The coroutine frame type of an async resume machine, or `None` for an
 /// ordinary function.
 ///

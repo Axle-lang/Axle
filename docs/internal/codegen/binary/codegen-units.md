@@ -26,8 +26,9 @@
 
 `crates/3-codegen/axle_codegen_lower/src/units.rs` (the plan),
 `crates/3-codegen/axle_codegen/src/compiler/parallel.rs` (the workers),
-`crates/3-codegen/axle_codegen/src/compiler/emit.rs` (the entry point that
-chooses between them).
+`crates/3-codegen/axle_codegen/src/compiler/unit_planning.rs` (the count and
+the choice between the two plans) and `.../compiler/emit.rs` (the entry point
+that acts on it).
 
 A binary build may lower the program into **K LLVM modules** instead of one,
 build them concurrently, and link the K object files together. Only the binary

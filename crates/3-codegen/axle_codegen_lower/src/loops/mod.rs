@@ -7,16 +7,16 @@
 //! [`lowerers`] holds the per-statement entry points.
 
 mod builder;
+mod bulk;
 mod bulk_bounds;
 mod emit;
-mod idiom;
 mod lowerers;
 mod metadata;
 mod precheck;
 mod range;
 mod shape;
 
-pub(super) use idiom::{lower_array_copy, lower_array_fill, lower_array_move};
+pub(super) use bulk::{lower_array_copy, lower_array_fill, lower_array_move};
 pub(crate) use lowerers::{lower_do_while, lower_for_loop, lower_for_of, lower_while};
 use shape::LoopShape;
 

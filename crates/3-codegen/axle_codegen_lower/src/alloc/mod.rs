@@ -2,21 +2,22 @@
 //! shared), releases it, or adjusts the refcount of a `shared<T>` value. The
 //! submodule names drop the `alloc` prefix the path already conveys.
 
-pub mod abandoned;
-pub mod arena_alloc;
-pub mod arena_finalizer;
-pub mod arena_inline;
-pub mod arena_ops;
-pub mod array_free;
-pub mod dtor;
-pub mod free;
-pub mod heap;
-pub mod refcount;
-pub mod site;
-pub mod stack;
-pub mod tier_resolver;
-pub mod trait_drop;
-pub mod transitions;
+pub(crate) mod abandoned;
+pub(crate) mod arena_alloc;
+pub(crate) mod arena_finalizer;
+pub(crate) mod arena_inline;
+pub(crate) mod arena_ops;
+pub(crate) mod array_free;
+pub(crate) mod dtor;
+pub(crate) mod free;
+pub(crate) mod heap;
+mod malloc;
+pub(crate) mod refcount;
+pub(crate) mod site;
+pub(crate) mod stack;
+pub(crate) mod tier_resolver;
+pub(crate) mod trait_drop;
+pub(crate) mod transitions;
 
 #[cfg(test)]
 mod shape_tests;

@@ -10,7 +10,6 @@ axle_codegen_lower.workspace = true
 axle_codegen_llvm_kernel.workspace = true
 axle_link.workspace = true
 axle_common.workspace = true
-axle_diagnostics.workspace = true
 axle_hir.workspace = true
 
 [dev-dependencies]
@@ -24,9 +23,9 @@ axle_hir.workspace = true
 # through the full pipeline; that runner needs the upstream
 # layers. The `[dev-dependencies]` block is excluded from
 # `tools/watchdogs/check_layers.sh` so this stays L3-clean for production.
+axle_diagnostics.workspace = true
 axle_lexer.workspace = true
 axle_parser.workspace = true
 axle_runtime.workspace = true
 axle_sema.workspace = true
 axle_stdlib.workspace = true
-bincode.workspace = true

@@ -13,8 +13,8 @@
 //! carrier types (`ProgramCodegen`, `EmitState`, `EmitFnCtx`, side tables) live
 //! in `ctx` and are re-exported so sub-modules can `use super::Foo`.
 //!
-//! [`compile_hir_to_module`] is the entry point; it returns once the module is
-//! populated with a frozen function table and verified IR. Every lowerer reads
+//! [`ProgramLowering`] is the entry point; `lower` returns once the module is
+//! populated with a frozen function table. Every lowerer reads
 //! the facts sema stamped and re-derives no shape decision, and the expression
 //! and statement dispatchers are exhaustive, so a new HIR variant stops the
 //! build until it is handled.
@@ -67,14 +67,13 @@ mod vector_builtins;
 // with no such reader (`expr::calls`, `alloc::stack`) keeps its one address.
 pub(crate) use alloc::{free as free_stmt, heap as allocation, refcount};
 pub(crate) use expr::{dispatcher as dispatch_expr, numeric};
-pub(crate) use runtime::{call_builder as runtime_call, synchronized};
+pub(crate) use runtime::call_builder as runtime_call;
 pub(crate) use stmt::dispatcher as dispatch_stmt;
 
 // Readers name the families under `types/`, `state/` and `exit/` by their own
 // role (`array_storage`, `nullable`, `slot`), so the grouping costs them nothing.
-pub(crate) use exit::termination;
 pub use state::shared_state;
-pub(crate) use state::{slot, spill};
+pub(crate) use state::slot;
 pub(crate) use types::{array_storage, decl_types, nullable};
 
 // Carrier and side-table types are re-exported so sub-modules write
@@ -87,7 +86,6 @@ pub use opt_level::OptLevel;
 pub use optimization::attrs::names::FN_ALLOC_FAMILY;
 pub use optimization::runtime_attrs;
 pub use options::{CodegenOptions, ReleaseSize, VectorKernels};
-pub use program::{
-    compile_hir_to_module, compile_hir_to_module_with_meta,
-    compile_hir_to_module_with_meta_and_opts,
-};
+pub use program::ProgramLowering;
+#[cfg(test)]
+pub(crate) use program::{compile_hir_to_module, compile_hir_to_module_with_meta_and_opts};

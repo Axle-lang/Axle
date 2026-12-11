@@ -37,6 +37,7 @@
 use axle_common::abi;
 use axle_hir::TypeId;
 
+use axle_codegen_llvm_kernel::downcast;
 use axle_codegen_llvm_kernel::ir::{Addr, Int, Pointer};
 use axle_codegen_llvm_kernel::types::{Repr, StructRepr};
 
@@ -122,6 +123,21 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         Ok(self
             .ir()
             .struct_gep(st, ptr, self.tag_slot_index(ty), labels::LL_RTTI_TAG_PTR)?)
+    }
+
+    /// The tag of a receiver whose concrete class is not known statically,
+    /// loaded as an integer: what a trait dispatch and a trait-typed teardown
+    /// `switch` on.
+    pub(crate) fn load_header_tag(
+        &self,
+        ptr: Pointer<'ctx>,
+        label: &str,
+    ) -> Result<Int<'ctx>, CodegenError> {
+        let loaded = self.ir().load_at(self.header_tag_ptr(ptr), label)?;
+        Ok(downcast::expect_int(
+            loaded,
+            "an RTTI tag slot holds an integer",
+        )?)
     }
 
     /// The `__type_id` slot of a receiver whose concrete class is not known

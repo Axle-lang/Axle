@@ -1,7 +1,7 @@
 //! Array-element storage widening at the memory boundary.
 //!
 //! Some HIR scalar types are stored in arrays under a wider LLVM
-//! type than they use as SSA values. The only case today is `Bool`:
+//! type than they use as SSA values. The only case is `Bool`:
 //! stored as `i8` (so LLVM's loop vectoriser emits `<N x i8>` stores
 //! / `memcpy` / `memset` cleanly), used as `i1` in SSA so branches
 //! and selects keep their predicate shape. The mapping itself lives
@@ -37,7 +37,7 @@ pub(crate) fn is_array_element_target(lv: &HirLValue) -> bool {
 }
 
 /// Convert a value loaded from an array slot back to its HIR shape.
-/// Currently a `trunc i8 → i1` for `Bool`; pass-through otherwise.
+/// A `trunc i8 → i1` for `Bool`; pass-through otherwise.
 pub(crate) fn narrow_to_hir<'ctx, 'hir>(
     cg: &ProgramCodegen<'ctx, 'hir>,
     v: Value<'ctx>,

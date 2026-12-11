@@ -129,36 +129,42 @@ pub trait ScopedCache {
 /// [`Default`] when the container is, so a struct of caches still derives
 /// its own `Default`.
 #[derive(Debug, Default, Clone)]
-pub struct BlockScoped<C>(pub C);
+pub struct BlockScoped<C> {
+    /// The wrapped container.
+    pub entries: C,
+}
 
 /// Wraps a cache whose entries stay valid for the whole function. See
 /// [`BlockScoped`] for the transparency this shares with it.
 #[derive(Debug, Default, Clone)]
-pub struct FnScoped<C>(pub C);
+pub struct FnScoped<C> {
+    /// The wrapped container.
+    pub entries: C,
+}
 
 impl<C> Deref for BlockScoped<C> {
     type Target = C;
     fn deref(&self) -> &C {
-        &self.0
+        &self.entries
     }
 }
 
 impl<C> DerefMut for BlockScoped<C> {
     fn deref_mut(&mut self) -> &mut C {
-        &mut self.0
+        &mut self.entries
     }
 }
 
 impl<C> Deref for FnScoped<C> {
     type Target = C;
     fn deref(&self) -> &C {
-        &self.0
+        &self.entries
     }
 }
 
 impl<C> DerefMut for FnScoped<C> {
     fn deref_mut(&mut self) -> &mut C {
-        &mut self.0
+        &mut self.entries
     }
 }
 
@@ -167,10 +173,10 @@ impl<C: Clearable> ScopedCache for BlockScoped<C> {
         CacheScope::Block
     }
     fn clear(&mut self) {
-        self.0.clear_entries();
+        self.entries.clear_entries();
     }
     fn len(&self) -> usize {
-        self.0.entry_count()
+        self.entries.entry_count()
     }
 }
 
@@ -179,10 +185,10 @@ impl<C: Clearable> ScopedCache for FnScoped<C> {
         CacheScope::Function
     }
     fn clear(&mut self) {
-        self.0.clear_entries();
+        self.entries.clear_entries();
     }
     fn len(&self) -> usize {
-        self.0.entry_count()
+        self.entries.entry_count()
     }
 }
 

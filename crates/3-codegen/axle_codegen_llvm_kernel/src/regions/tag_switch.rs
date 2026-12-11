@@ -9,8 +9,8 @@
 //! [`CountedLoop`](super::CountedLoop) the `0..bound` one; all three follow the
 //! same `open` / fill / `close` shape.
 //!
-//! The tag constants stay the caller's — only it knows whether a case is a
-//! discriminant, a class id or an exception tag — and so does the default arm.
+//! The tag constants stay the caller's — only it knows what a case stands
+//! for — and so does the default arm.
 
 use crate::builder::{FnBuilder, Int, IrError, IrResult};
 use crate::ir::Block;

@@ -3038,7 +3038,7 @@ Repro: a constant-count fill (`for (i of 0..16) buf[i] = 0;` over a byte array) 
 
 **Guard**: a sema test asserting `HirArrayFillStmt` carries the mode chosen by `pick_bulk_mode` as it does for `HirArrayCopyStmt`, and an IR test asserting the constant-count fill lowers inline.
 
-**Where**: `crates/0-base/axle_hir/src/stmt/payloads/arrays.rs` (`HirArrayFillStmt`); `crates/2-sema/axle_sema_passes/src/hir_passes/idioms/array_idioms/recognise.rs` (`pick_bulk_mode`); `crates/3-codegen/axle_codegen_lower/src/loops/idiom.rs` (the fill lowering).
+**Where**: `crates/0-base/axle_hir/src/stmt/payloads/arrays.rs` (`HirArrayFillStmt`); `crates/2-sema/axle_sema_passes/src/hir_passes/idioms/array_idioms/recognise.rs` (`pick_bulk_mode`); `crates/3-codegen/axle_codegen_lower/src/loops/bulk.rs` (the fill lowering).
 
 **Size**: S
 

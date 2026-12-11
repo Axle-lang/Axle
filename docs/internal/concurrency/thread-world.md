@@ -280,7 +280,7 @@ for the rest of the process for a thread that never ran.
 ## Runtime mutex — `synchronized (lock) { ... }`
 
 `axle_runtime::mutex` backs `synchronized (lock) { … }`
-(`crates/3-codegen/axle_codegen_lower/src/runtime/synchronized.rs`) with a
+(`crates/3-codegen/axle_codegen_lower/src/stmt/synchronized.rs`) with a
 per-key **re-entrant** mutex owned by the running task. A contended entry parks
 the task and hands its carrier to the next one; a plain frame drives its loop.
 
@@ -328,6 +328,6 @@ are those of a single map.
 | Item | State | Where it would plug in |
 |---|---|---|
 | Dropping an unstarted `Thread::create` handle | `UnstartedThread` holds the argument block as a bare address and has no release, so the block leaks. Only the unrun thunk knows its size. | A release reachable from the table's drop of unstarted rows, paired with the size the thunk records. |
-| `axle_mutex_destroy` emitted from a sema pass | `HirStmtKind::MutexDestroy` exists in HIR, but no pass that synthesises it was traced; the registry instead self-evicts on the final unlock. | A sema stamp that asks for destruction at scope exit, lowered by `axle_codegen_lower/src/runtime/synchronized.rs`. |
+| `axle_mutex_destroy` emitted from a sema pass | `HirStmtKind::MutexDestroy` exists in HIR, but no pass that synthesises it was traced; the registry instead self-evicts on the final unlock. | A sema stamp that asks for destruction at scope exit, lowered by `axle_codegen_lower/src/stmt/synchronized.rs`. |
 
 `axle_task_spawn` raises four refusals, each its own `Refusal` variant raised from `concurrency/carrier/spawn.rs`: the fault handler, the stack, a stack too small, and a destroyed task table.

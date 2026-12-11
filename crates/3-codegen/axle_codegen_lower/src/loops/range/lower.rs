@@ -32,7 +32,7 @@ use crate::{numeric, ProgramCodegen};
 ///
 /// Sema's `array_idioms` rewrites the memset / memcpy / memmove shapes into
 /// `HirStmtKind::ArrayFill` / `ArrayCopy` / `ArrayMove` before codegen, and the
-/// statement dispatcher routes those to `loops::idiom`.
+/// statement dispatcher routes those to `loops::bulk`.
 ///
 /// # Errors
 /// An `internal_err` when sema routed a non-integer range or an unbound

@@ -29,7 +29,6 @@
 use axle_hir::TypeId;
 
 use axle_codegen_llvm_kernel::calls::CallArgs;
-use axle_codegen_llvm_kernel::downcast;
 use axle_codegen_llvm_kernel::ir::Pointer;
 use axle_codegen_llvm_kernel::regions::{NullGuard, NullGuardLabels, TagSwitch, TagSwitchLabels};
 
@@ -106,11 +105,7 @@ fn emit_dispatch<'ctx, 'hir>(
         return Err(internal_err(msg::TRAIT_DROP_NO_IMPLEMENTORS));
     }
 
-    let tag = downcast::expect_int(
-        cg.ir()
-            .load_at(cg.header_tag_ptr(ptr), labels::LL_TRAIT_DROP_TAG_LOAD)?,
-        "an RTTI tag slot holds an integer",
-    )?;
+    let tag = cg.load_header_tag(ptr, labels::LL_TRAIT_DROP_TAG_LOAD)?;
 
     let mut switch = TagSwitch::open(
         &cg.ir(),

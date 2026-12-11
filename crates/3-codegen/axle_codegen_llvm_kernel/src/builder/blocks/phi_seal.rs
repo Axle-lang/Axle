@@ -5,7 +5,7 @@
 //! predecessor exists), then adds the incoming edges once the predecessor
 //! blocks are materialised. The load-bearing precondition — at least one
 //! incoming edge before the φ is used as a value — is invalid IR when
-//! violated and only LLVM's `verify()` catches it today.
+//! violated and only LLVM's `verify()` catches it.
 //!
 //! `PhiSeal` makes it structural: [`PhiSeal::seal`] consumes the state and
 //! refuses a zero-incoming φ with [`IrError::Shape`](crate::ir::IrError::Shape), so a caller cannot

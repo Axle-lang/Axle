@@ -14,7 +14,7 @@
 //!
 //! Language-agnostic (L0, R-09): the allocator is whatever [`Function`]
 //! the caller declared and the abort is a function plus its arguments — the
-//! caller supplies `axle_panic_msg` and its message, the kernel the branch.
+//! caller supplies the panic function and its message, the kernel the branch.
 
 use crate::annotate::attributes::{
     apply_call_return_align, apply_call_return_dereferenceable_or_null, ProvenAlignment,

@@ -72,7 +72,7 @@ const ARCHIVES: [(&str, &str); ARCHIVE_COUNT] = [
 ];
 
 /// How many archives [`ARCHIVES`] names: the width of a [`RuntimeArchives`].
-pub const ARCHIVE_COUNT: usize = 4;
+pub(crate) const ARCHIVE_COUNT: usize = 4;
 
 /// Every archive from the first search directory that holds all of them, in
 /// [`ARCHIVES`] order.

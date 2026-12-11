@@ -14,10 +14,10 @@ use axle_codegen_llvm_kernel::compare::{IntCmp, OrderRel};
 use axle_codegen_llvm_kernel::downcast;
 use axle_codegen_llvm_kernel::ir::{Context, Int, Value};
 
-use super::super::bounds_trap::{emit_bounds_trap, IndexGuard};
 use super::{load_dynamic_array_len, stamped_array_len};
 use crate::error::{msg, CodegenError};
 use crate::labels;
+use crate::mem::{emit_bounds_trap, IndexGuard};
 use crate::test_support::defining_line;
 use crate::{compile_hir_to_module, CodegenOptions, ProgramCodegen};
 

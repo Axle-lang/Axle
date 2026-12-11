@@ -100,22 +100,30 @@ pub(crate) struct BlockCaches<'ctx> {
     unwind_arms: HashMap<CleanupSetId, SharedArm<'ctx>>,
 }
 
+/// Buckets pre-allocated per cache, trading one allocation up front for the
+/// rehashing a lazily grown map pays on the codegen hot path.
+const CACHE_PRESIZE_BUCKETS: usize = 64;
+
+/// A block-scoped map holding [`CACHE_PRESIZE_BUCKETS`] buckets from the start.
+fn presized<K, V>() -> BlockScoped<HashMap<K, V>> {
+    BlockScoped {
+        entries: HashMap::with_capacity(CACHE_PRESIZE_BUCKETS),
+    }
+}
+
 impl<'ctx> Default for BlockCaches<'ctx> {
     fn default() -> Self {
-        /// Buckets pre-allocated per cache, trading one allocation up front for
-        /// the rehashing a lazily grown map pays on the codegen hot path.
-        const CACHE_PRESIZE_BUCKETS: usize = 64;
         Self {
-            local_load_cache: BlockScoped(HashMap::with_capacity(CACHE_PRESIZE_BUCKETS)),
-            heap_ptr_cache: BlockScoped(HashMap::with_capacity(CACHE_PRESIZE_BUCKETS)),
+            local_load_cache: presized(),
+            heap_ptr_cache: presized(),
             load_cache_block: None,
-            last_level_cache_bytes: FnScoped(None),
-            gep_cache: BlockScoped(HashMap::with_capacity(CACHE_PRESIZE_BUCKETS)),
-            gep_value_cache: BlockScoped(HashMap::with_capacity(CACHE_PRESIZE_BUCKETS)),
-            field_load_cache: BlockScoped(HashMap::with_capacity(CACHE_PRESIZE_BUCKETS)),
-            arith_cache: BlockScoped(HashMap::with_capacity(CACHE_PRESIZE_BUCKETS)),
-            cast_cache: BlockScoped(HashMap::with_capacity(CACHE_PRESIZE_BUCKETS)),
-            pending_local_stores: BlockScoped(HashMap::with_capacity(CACHE_PRESIZE_BUCKETS)),
+            last_level_cache_bytes: FnScoped { entries: None },
+            gep_cache: presized(),
+            gep_value_cache: presized(),
+            field_load_cache: presized(),
+            arith_cache: presized(),
+            cast_cache: presized(),
+            pending_local_stores: presized(),
             unwind_arms: HashMap::new(),
         }
     }

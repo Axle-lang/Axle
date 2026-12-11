@@ -1,9 +1,9 @@
 //! Running LLVM's New Pass Manager over a module.
 //!
 //! The back end decides *which* pipeline a compile deserves — that reads an
-//! optimisation level, which is an Axle-side choice. What happens after is
+//! optimisation level, which is the caller's choice. What happens after is
 //! plumbing: build the option set, hand LLVM the spec and the machine, and turn
-//! its refusal into a typed error. None of it names an Axle type, which is what
+//! its refusal into a typed error. None of it names a source-language type, which is what
 //! puts it here.
 //!
 //! [`PassBuilderOptions`] is a mutable bag a caller fills in before the run, so

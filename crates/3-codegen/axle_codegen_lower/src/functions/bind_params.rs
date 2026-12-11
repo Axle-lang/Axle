@@ -31,8 +31,8 @@ pub(super) fn bind_parameters<'ctx, 'hir>(
 ) -> Result<(), CodegenError> {
     // A function-value target carries a synthetic **trailing** `ptr env`
     // (the closure ABI puts it last), so the user parameters keep LLVM
-    // slots `0..n` and only the total count grows by the env slot. Stage 0
-    // never reads the env; a later capture stage loads it from slot `n`.
+    // slots `0..n` and only the total count grows by the env slot. The body
+    // reads captures through it at slot `n`.
     let env_slots = usize::from(read::function::closure_env(f).is_some());
     // The failure record trails for the same reason and never
     // meets the env: a function this signature tags takes no environment.

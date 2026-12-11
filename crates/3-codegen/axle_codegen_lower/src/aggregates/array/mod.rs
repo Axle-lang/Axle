@@ -20,6 +20,6 @@ pub(crate) use heap_init::heap_array_init;
 pub(crate) use init::array_init;
 pub(crate) use repeat::{array_repeat, ArrayRepeatPlan, BufferLayout, InitialContent};
 
-// Reused by `mem::new_array` and `loops::idiom` to fold a constant extent to
+// Reused by `mem::new_array` and `loops::bulk` to fold a constant extent to
 // one literal (LLVM rejects `mul`/`add` constant expressions in bitcode).
 pub(crate) use layout::{elem_alignment, elem_size_bytes};

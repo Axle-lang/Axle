@@ -1,7 +1,7 @@
 # Dispatch contract — exhaustiveness, addressing unpackers, CONV facts
 
 **What.** The rules the two dispatchers and their lowerers are held to: no
-wildcard arm, the nine files allowed to match on a HIR kind, and the stamped facts a
+wildcard arm, the eight files allowed to match on a HIR kind, and the stamped facts a
 lowerer reads instead of deriving them.
 
 ## Exhaustiveness invariant (CONV-003)
@@ -30,7 +30,7 @@ Variants reaching codegen without a runtime lowering are handled as data, never
 Matching on `HirExprKind` / `HirStmtKind` outside a declared dispatcher is a
 shape decision that belongs in sema. The `kind-match-outside-dispatcher` rule of
 `axle_internal_lint` (`passes/kind_match_outside_dispatcher.rs`, its `WHITELIST`)
-permits the match only in these **7 files**:
+permits the match only in these **8 files**:
 
 | File | Purpose | Pattern |
 |---|---|---|
@@ -69,8 +69,8 @@ stamps it and codegen reads the field:
 | **Unwind cleanups** | sema's drop-insertion → `CallEffect`'s site `unwind_cleanups` | `exceptions::emit_post_call_unwind_check` | re-lower stamped statements on no-enclosing-try edge |
 | **Bounds-check policy** | `hir_builder::bounds::check_index_access`, at lowering → `HirIndexExpr.check: BoundsCheckPolicy` | `mem::index` | elision proof or runtime guard |
 | **Length source** | `check_index_access` and `len_source` → `HirLenSource` | bounds guard + element count | where bounds guard reads buffer length |
-| **Array fill byte** | sema's `hir_passes::idioms::array_idioms` → `HirArrayFillStmt.fill_byte: FillByte` | `loops::idiom::lower_array_fill` | memset byte (const or runtime) |
-| **Array copy mode** | sema's `hir_passes::idioms::array_idioms` → `HirArrayCopyStmt.lower_mode: ArrayBulkMode` | `loops::idiom::lower_array_copy` | inline vs runtime memcpy |
+| **Array fill byte** | sema's `hir_passes::idioms::array_idioms` → `HirArrayFillStmt.fill_byte: FillByte` | `loops::bulk::lower_array_fill` | memset byte (const or runtime) |
+| **Array copy mode** | sema's `hir_passes::idioms::array_idioms` → `HirArrayCopyStmt.lower_mode: ArrayBulkMode` | `loops::bulk::lower_array_copy` | inline vs runtime memcpy |
 
 See [`../../../sema/analyses/lowering-stamps.md`](../../../sema/analyses/lowering-stamps.md)
 for the producer side of every stamp.

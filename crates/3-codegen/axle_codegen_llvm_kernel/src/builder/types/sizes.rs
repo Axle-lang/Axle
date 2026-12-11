@@ -29,7 +29,7 @@ const UNSIZED_TYPE: &str = "type_size_i64: the type has no statically known size
 
 /// A measure wider than `i64` cannot be normalised without losing bits, so
 /// it is refused rather than silently truncated. No LLVM target produces
-/// one today; the guard names the assumption instead of relying on it.
+/// one; the guard names the assumption instead of relying on it.
 const WIDER_THAN_I64: &str = "type_size_i64: the measure is wider than i64";
 
 impl<'ctx> FnBuilder<'ctx, '_> {

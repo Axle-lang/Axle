@@ -38,7 +38,7 @@ loops/
 │   └── compare.rs    — unpack_range_pattern + emit_range_compare (predicate table)
 ├── precheck.rs       — hoisted bounds prechecks (shared preheader trap)
 ├── bulk_bounds.rs    — the checked bounds of a bulk copy or fill
-├── idiom.rs          — ArrayFill / ArrayCopy / ArrayMove emission (memset / memcpy)
+├── bulk.rs           — ArrayFill / ArrayCopy / ArrayMove emission (memset / memcpy)
 └── metadata.rs       — attach !llvm.loop at latch
 ```
 

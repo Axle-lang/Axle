@@ -35,6 +35,7 @@ mod flags;
 pub use flags::ENV_AXLE_DEBUG_INFO;
 
 use driver::{ensure_unversioned_lld_alias, pick_cc_driver};
+use flags::SymbolRetention;
 
 /// External libraries to link beyond the always-present runtime/system set,
 /// and the directories searched for them
@@ -56,6 +57,10 @@ struct LinkInputs<'a> {
     /// split across codegen units, always ahead of the archives below.
     objects: &'a [PathBuf],
     output: &'a Path,
+    /// Whether the image keeps the names a profiler resolves addresses with.
+    /// Read from the environment once, by the entry point, so the argv builders
+    /// stay a function of their inputs.
+    symbols: SymbolRetention,
     axle_stdlib: &'a str,
     axle_runtime: &'a str,
     /// The IO event queue (epoll / kqueue / IOCP), linked on every build and
@@ -127,6 +132,7 @@ pub fn link_to_executable(request: &LinkRequest<'_>) -> Result<(), LinkError> {
     let inputs = LinkInputs {
         objects,
         output,
+        symbols: SymbolRetention::from_environment(),
         axle_stdlib: &axle_stdlib,
         axle_runtime: &axle_runtime,
         axle_reactor: &axle_reactor,

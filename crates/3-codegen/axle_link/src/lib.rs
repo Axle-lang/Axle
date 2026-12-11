@@ -28,7 +28,7 @@ mod linker;
 pub mod system_libs;
 
 pub use error::LinkError;
-pub use lib_lookup::{RuntimeArchives, ARCHIVE_COUNT};
+pub use lib_lookup::RuntimeArchives;
 pub use linker::{
     link_to_executable, CoffLinker, LinkConfig, LinkRequest, LldRefusal, ENV_AXLE_DEBUG_INFO,
 };

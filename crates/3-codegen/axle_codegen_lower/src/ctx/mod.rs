@@ -28,6 +28,7 @@
 pub(crate) mod cache;
 pub(crate) mod cleanup;
 mod cleanup_chain;
+mod compile_passes;
 mod emit_fn_ctx;
 mod emit_state;
 mod layout_oracle;

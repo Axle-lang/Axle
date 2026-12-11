@@ -40,12 +40,14 @@ optimization/
 │   ├── runtime_attrs/       # per-symbol attr bundles: catalogue.rs (the table) + plan.rs (projection + doors) + mod.rs (entry) + plan_tests.rs + hoist_tests.rs
 │   ├── memory_effect.rs     # sema's MemoryEffect projected onto LLVM's typed memory(...) attribute
 │   ├── names.rs             # the free-form string attribute key alloc-family (allockind is the LLVM kernel's AllocFnKind)
+│   ├── value_window.rs      # the range(iN lo, hi) a bounded integer parameter or result earns
 │   └── param_attrs/
 │       ├── annotated.rs     # noalias
 │       ├── nullness.rs      # nonnull / noundef
 │       ├── dereferenceable.rs # dereferenceable(N) / align on field-pointer loads
 │       ├── ref_attrs.rs     # readonly / writeonly / nocapture
-│       └── mod.rs           # param-attr application entry
+│       ├── walk.rs          # the one walk that files every slot's answers into the plan
+│       └── mod.rs           # wiring
 │   # (nounwind / cold / willreturn / mustprogress / memory(...) / nofree /
 │   #  nosync are attached in ../functions/declare.rs, not here)
 ├── metadata/

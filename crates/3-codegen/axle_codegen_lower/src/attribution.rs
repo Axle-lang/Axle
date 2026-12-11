@@ -76,13 +76,13 @@ pub fn recording() -> bool {
 ///
 /// `None` outside a function body (a constant fold at module scope), which is
 /// also the shape that makes the observation a no-op there.
-pub struct Mark<'ctx> {
+pub(crate) struct Mark<'ctx> {
     block: Option<Block<'ctx>>,
     last: Option<Instruction<'ctx>>,
 }
 
 /// Note where the builder is, before a lowerer runs.
-pub fn mark<'ctx>(block: Option<Block<'ctx>>) -> Mark<'ctx> {
+pub(crate) fn mark<'ctx>(block: Option<Block<'ctx>>) -> Mark<'ctx> {
     Mark {
         block,
         last: block.and_then(|b| b.last_instruction()),
@@ -95,7 +95,7 @@ pub fn mark<'ctx>(block: Option<Block<'ctx>>) -> Mark<'ctx> {
 /// blocks (a branch, a loop) leaves earlier ones unattributed here — its
 /// children claimed those, and a parent range that swept them up would file the
 /// same value twice under two nodes.
-pub fn note(expr: &HirExpr, before: Mark<'_>, after: Option<Block<'_>>) {
+pub(crate) fn note(expr: &HirExpr, before: Mark<'_>, after: Option<Block<'_>>) {
     if !recording() {
         return;
     }

@@ -18,10 +18,10 @@
 //! one entry a test can compare instead of a result readable only from printed
 //! IR.
 
-pub mod annotated;
-pub mod dereferenceable;
-pub mod nullness;
-pub mod ref_attrs;
+pub(crate) mod annotated;
+pub(crate) mod dereferenceable;
+pub(crate) mod nullness;
+pub(crate) mod ref_attrs;
 mod walk;
 
 pub(crate) use walk::{contribute, SlotShape};

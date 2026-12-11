@@ -158,6 +158,9 @@ pub const LL_HANDLE_PTR_AS_INT: &str = "handle.ptr.as.int";
 // can't collide across Axle binaries linked into one address space.
 pub const LL_HASH_SEED_LO: &str = "axle_hash_seed_lo";
 pub const LL_HASH_SEED_HI: &str = "axle_hash_seed_hi";
+/// The invariant group shared by the seed store in `main`'s prologue and every
+/// load of either seed global.
+pub const LL_HASH_SEED_GROUP: &str = "axle.hash_seed";
 
 /// The abort `sortKey` emits for an operand type with no radix key.
 pub const LL_SORT_KEY_NON_RADIX_ABORT: &str = "sortkey.nonradix.abort";

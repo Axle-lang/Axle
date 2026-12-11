@@ -65,11 +65,7 @@ pub(crate) fn lower<'ctx, 'hir>(
     let lowered = args::lower_args(cg, args, args::ArgProofs::Stamped(effect))?;
     let recv_ptr = receiver_ptr(&lowered)?;
 
-    let tag = downcast::expect_int(
-        cg.ir()
-            .load_at(cg.header_tag_ptr(recv_ptr), labels::LL_TRAIT_TAG_LOAD)?,
-        "an RTTI tag slot holds an integer",
-    )?;
+    let tag = cg.load_header_tag(recv_ptr, labels::LL_TRAIT_TAG_LOAD)?;
 
     // The kernel owns the blocks, the case branches and the `switch`; the default
     // arm is this site's, since only this dispatch knows what a tag outside the

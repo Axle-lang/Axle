@@ -5,49 +5,37 @@
 //! `aggregates/`, `assignment/`, `mem/`, `ops/`, `loops/`, `concurrency/`;
 //! everything else, `match_expr` included, sits here.
 
-pub mod args;
-pub mod calls;
-pub mod casts;
-pub mod control;
-pub mod dispatcher;
-pub mod fn_value;
+pub(crate) mod args;
+pub(crate) mod calls;
+pub(crate) mod casts;
+pub(crate) mod control;
+pub(crate) mod dispatcher;
+pub(crate) mod fn_value;
 mod int_width;
-pub mod layout_query;
-pub mod leaves;
-pub mod logic;
+pub(crate) mod layout_query;
+pub(crate) mod leaves;
+pub(crate) mod logic;
 mod match_enum;
-pub mod match_expr;
+pub(crate) mod match_expr;
 mod match_pattern;
 mod narrow_convert;
 mod narrow_guard;
-pub mod numeric;
+pub(crate) mod numeric;
 mod payload_lowerers;
-pub mod range_value;
-pub mod rtti;
-pub mod strings;
-pub mod stubs;
-pub mod super_call;
-pub mod trait_dispatch;
+pub(crate) mod range_value;
+pub(crate) mod rtti;
+pub(crate) mod strings;
+pub(crate) mod stubs;
+pub(crate) mod super_call;
+pub(crate) mod trait_dispatch;
 
-// The lowering files here reach helpers at the crate root; naming
-// them makes `use super::ProgramCodegen` resolve, so a child's `use` block
-// addresses one module rather than two.
-//
-// `#[allow(unused_imports)]` is load-bearing: a child reaches these through
-// `super::Foo`, which the unused-import lint does not credit back, so the
-// re-exports cannot say which names are reached.
-
-#[allow(unused_imports)]
+// The family's files address crate-root helpers as `super::Name`, so a child's
+// `use` block names one module rather than two. Only names a child reaches
+// are listed.
 pub(crate) use super::{
-    aggregates, allocation, array_storage, assignment, builtins, concurrency, decl_types,
-    dispatch_stmt, exceptions, exit, free_stmt, functions, loops, mem, ops, optimization, refcount,
-    runtime_call, slot, spill, synchronized, termination, types,
+    aggregates, allocation, assignment, builtins, concurrency, dispatch_stmt, exceptions, mem, ops,
+    refcount, runtime_call, slot, ProgramCodegen,
 };
-#[allow(unused_imports)]
-pub(crate) use super::{
-    ArithCacheKey, Cleanup, EmitFnCtx, HeapPtrSlot, LoopContext, ProgramCodegen,
-};
-// `compile_hir_to_module` lives at the crate root, reached from the
-// `mod tests` blocks here via `crate::compile_hir_to_module`.
-#[allow(unused_imports)]
+// The `mod tests` blocks here reach the helper through this path.
+#[cfg(test)]
 pub(crate) use super::compile_hir_to_module;

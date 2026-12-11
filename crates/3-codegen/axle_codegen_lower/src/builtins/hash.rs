@@ -59,7 +59,6 @@ use axle_codegen_llvm_kernel::{downcast, module};
 use super::widen::Widening;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::labels::{self, LL_HASH_SEED_HI, LL_HASH_SEED_LO};
-use crate::optimization::invariant_md;
 use crate::types::nullable;
 use crate::ProgramCodegen;
 use crate::{aggregates, read};
@@ -230,12 +229,12 @@ fn load_hash_key<'ctx>(
         hash_seed_global(cg, LL_HASH_SEED_LO)?,
         labels::LL_HASH_SEED_LO_LOAD,
     )?;
-    cg.attach_invariant_group(lo, invariant_md::HASH_SEED_GROUP)?;
+    cg.attach_invariant_group(lo, labels::LL_HASH_SEED_GROUP)?;
     let hi = cg.ir().load_at(
         hash_seed_global(cg, LL_HASH_SEED_HI)?,
         labels::LL_HASH_SEED_HI_LOAD,
     )?;
-    cg.attach_invariant_group(hi, invariant_md::HASH_SEED_GROUP)?;
+    cg.attach_invariant_group(hi, labels::LL_HASH_SEED_GROUP)?;
     Ok((lo, hi))
 }
 
@@ -248,7 +247,7 @@ pub(crate) fn emit_hash_seed_init(cg: &mut ProgramCodegen) -> Result<(), Codegen
             call_stdlib_returning_i64(cg, mod_path::RANDOM, fn_name::NEXT_I64, CallArgs::new())?;
         let g = hash_seed_global(cg, name)?;
         let store = cg.ir().store_at(g, word)?;
-        cg.attach_invariant_store_group(store, invariant_md::HASH_SEED_GROUP)?;
+        cg.attach_invariant_store_group(store, labels::LL_HASH_SEED_GROUP)?;
     }
     Ok(())
 }

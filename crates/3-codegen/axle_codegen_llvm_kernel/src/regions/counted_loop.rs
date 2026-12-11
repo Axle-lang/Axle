@@ -1,5 +1,5 @@
 //! [`CountedLoop`] — `for i in 0..bound`, as blocks and branches, with no
-//! HIR in sight.
+//! source-language node in sight.
 //!
 //! The shape is the same one every element walk needs: a counter in a
 //! slot, a header that tests it against a bound, a body the caller fills,
@@ -14,7 +14,7 @@
 //!
 //! The bound's *signedness* is the caller's too, and for the same kind of
 //! reason: a count read from a length header is non-negative and compares
-//! unsigned, while a bound the back-end derived from a signed HIR value
+//! unsigned, while a bound the back-end derived from a signed source value
 //! compares signed. Both are correct for their source and neither is
 //! correct for the other's, so the engine takes the answer rather than
 //! picking one — an engine that picked would be adopted by half its sites

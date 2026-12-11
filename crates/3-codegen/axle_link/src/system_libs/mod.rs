@@ -22,5 +22,5 @@ mod required;
 mod sysroot;
 
 pub use locate::{HostPaths, SystemLibSource, SystemLibs, ENV_AXLE_SYSROOT};
-pub use required::{SystemLib, WINDOWS_SYSTEM_LIBS};
+pub(crate) use required::WINDOWS_SYSTEM_LIBS;
 pub use sysroot::Sysroot;

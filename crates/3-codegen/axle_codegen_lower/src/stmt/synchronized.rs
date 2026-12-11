@@ -19,10 +19,10 @@ use axle_hir::{HirExpr, MonitorExclusion};
 
 use axle_codegen_llvm_kernel::ir::Pointer;
 
-use super::call_builder::RuntimeCall;
 use crate::ctx::cleanup::emit_cleanup;
 use crate::error::CodegenError;
 use crate::labels;
+use crate::runtime::call_builder::RuntimeCall;
 use crate::{dispatch_stmt, Cleanup, ProgramCodegen};
 
 /// Lower the block under its lock, or alone when `exclusion` is `Vacuous`.

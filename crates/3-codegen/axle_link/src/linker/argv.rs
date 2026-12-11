@@ -45,7 +45,7 @@ pub(super) fn windows(
 
     // The sidecar `.pdb` is how blondie resolves sampled addresses to function
     // names; it is a side file, so only a profile run asks for it.
-    if SymbolRetention::from_environment() == SymbolRetention::Keep {
+    if inputs.symbols == SymbolRetention::Keep {
         argv.push(LINKER_DEBUG_PDB_WINDOWS.into());
     }
 
@@ -86,7 +86,7 @@ pub(super) fn unix(
         argv.push(LINKER_DEAD_STRIP_MACOS.into());
         argv.push(LINKER_STRIP_MACOS.into());
     } else {
-        elf_flags(&mut argv, reloc);
+        elf_flags(&mut argv, reloc, inputs.symbols);
     }
     push_inputs(&mut argv, inputs);
     argv.push("-o".into());
@@ -103,7 +103,7 @@ pub(super) fn unix(
 }
 
 /// The ELF-only half of the Unix line; the Mach-O branch shares none of it.
-fn elf_flags(argv: &mut Vec<OsString>, reloc: Reloc) {
+fn elf_flags(argv: &mut Vec<OsString>, reloc: Reloc, symbols: SymbolRetention) {
     // A static-reloc executable is position-dependent: the non-PIE image
     // matches its absolute relocations. A PIC build links a PIE, and `--pie`
     // forces `reloc` back to `PIC`.
@@ -121,7 +121,7 @@ fn elf_flags(argv: &mut Vec<OsString>, reloc: Reloc) {
     // Keep the C staticlibs' symbols out of the dynamic symbol table.
     argv.push(LINKER_EXCLUDE_LIBS_ALL.into());
     argv.push(LINKER_GC_SECTIONS.into());
-    argv.push(SymbolRetention::from_environment().elf_strip_flag().into());
+    argv.push(symbols.elf_strip_flag().into());
     // RELR relocations (`-z pack-relative-relocs`) are not emitted: they need a
     // glibc ≥ 2.36 loader, above the supported floor.
     //
@@ -200,6 +200,7 @@ mod tests {
         let inputs = LinkInputs {
             objects: &obj,
             output: &out,
+            symbols: SymbolRetention::Strip,
             axle_stdlib: "libaxle_stdlib.a",
             axle_runtime: "libaxle_runtime.a",
             axle_reactor: "libaxle_reactor.a",
@@ -225,6 +226,7 @@ mod tests {
         let inputs = LinkInputs {
             objects: &obj,
             output: &out,
+            symbols: SymbolRetention::Strip,
             axle_stdlib: "libaxle_stdlib.lib",
             axle_runtime: "libaxle_runtime.lib",
             axle_reactor: "libaxle_reactor.lib",
@@ -264,6 +266,7 @@ mod tests {
         let inputs = LinkInputs {
             objects: &obj,
             output: &out,
+            symbols: SymbolRetention::Strip,
             axle_stdlib: "libaxle_stdlib.lib",
             axle_runtime: "libaxle_runtime.lib",
             axle_reactor: "libaxle_reactor.lib",

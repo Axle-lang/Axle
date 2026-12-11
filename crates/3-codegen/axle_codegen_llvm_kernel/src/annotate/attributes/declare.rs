@@ -3,8 +3,8 @@
 //!
 //! Entry: a [`Function`] plus a typed [`AttrKind`] (or a numeric operand for
 //! the integer-valued forms). Exit: the attribute installed at the requested
-//! position. Which attribute a function earns is the back end's, read off the
-//! HIR; this only attaches the one it is told to.
+//! position. Which attribute a function earns is the back end's, read off its own
+//! program; this only attaches the one it is told to.
 
 use inkwell::attributes::AttributeLoc;
 

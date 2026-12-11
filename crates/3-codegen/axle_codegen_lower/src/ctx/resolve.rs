@@ -71,7 +71,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     }
 
     /// Resolve the LLVM struct layout registered for `id` during
-    /// `decl_types` Phase 1, or fail with `struct_layout_missing`.
+    /// the type-declaration pass, or fail with `struct_layout_missing`.
     /// Every user `TypeId` is registered before any lowering reads its
     /// layout, so a miss is a sema/codegen drift, never a user error.
     pub(crate) fn resolve_struct_type(

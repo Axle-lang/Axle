@@ -24,7 +24,7 @@ pub(crate) fn signature_return_type(f: &HirFunction) -> Cow<'_, HirType> {
     let effective = read::function::effective_return_type(f);
     let declared = read::function::return_type(f);
     let needs_fallback = matches!(effective, HirType::Unit)
-        && (!matches!(declared, HirType::Unit) || f.is_program_entry());
+        && (!matches!(declared, HirType::Unit) || read::function::is_promoted_entry(f));
     if needs_fallback {
         // Test fixtures bypass `main_signature::run`; recompute the
         // promoted type from the signature fields alone (no whole-function
@@ -55,13 +55,7 @@ pub(super) fn emit_default_return<'ctx, 'hir>(
     f: &HirFunction,
     effective_ret: &HirType,
 ) -> Result<(), CodegenError> {
-    // `void main` → `i32 main` promotion: the source declared `Unit` but sema's
-    // `main_signature` raised the entry point's effective type to `i32` so the C
-    // runtime reads a well-formed exit code. `is_program_entry` is the sole
-    // authority on which function is that entry point.
-    let main_promoted =
-        matches!(read::function::return_type(f), HirType::Unit) && f.is_program_entry();
-    if matches!(effective_ret, HirType::Unit) || main_promoted {
+    if matches!(effective_ret, HirType::Unit) || read::function::is_promoted_entry(f) {
         return cg.emit_function_exit(ExitReason::Return { value: None });
     }
     // `unreachable` terminator — abort path, no clean exit chain.

@@ -26,6 +26,7 @@ use std::sync::Once;
 use std::time::{Duration, Instant};
 use std::{env, fs, process, str};
 
+use axle_codegen_lower::{CodegenOptions, ProgramLowering};
 use axle_common::target::Target;
 use axle_codegen_llvm_kernel::ir::Context;
 use axle_parser::Parser;
@@ -194,12 +195,13 @@ fn run_one(input: &[u8]) -> Result<(), String> {
             // A sema-clean program codegen refuses is the finding this harness
             // exists for: `axle check` accepted it, and the first build would
             // report an internal error for source that checked clean.
-            let module = match axle_codegen_lower::compile_hir_to_module_with_meta(
-                &hir,
-                context,
-                "intensive_fuzz",
-                meta,
-            ) {
+            let lowering = ProgramLowering {
+                hir: &hir,
+                module_name: "intensive_fuzz",
+                metadata: meta,
+                options: CodegenOptions::default(),
+            };
+            let module = match lowering.lower(context) {
                 Ok(module) => module,
                 Err(error) => {
                     return Some(format!("codegen refused a sema-clean program: {error:?}"));

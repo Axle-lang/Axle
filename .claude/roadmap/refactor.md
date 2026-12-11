@@ -61,13 +61,13 @@ Open remainder: `axle_codegen_lower/src/ctx/` holds `cleanup/` (the `Cleanup`
 dispatcher and the shared order of the clean-exit and unwinding chains) and `cleanup_chain.rs` (332 lines, the
 flush methods on `ProgramCodegen`). These are a **mechanism**, not a carrier: their
 natural family is `exit/`, where the body-exit chain already lives. What holds them
-back is scope: their readers are `runtime/synchronized.rs` and
+back is scope: their readers are `stmt/synchronized.rs` and
 `exceptions/{throw,unwind,post_call_check}.rs`. Repro:
 `git grep -ln 'cleanup_chain\|ctx::cleanup' -- crates/3-codegen/axle_codegen/src`.
 
 **Where**: `crates/3-codegen/axle_codegen_lower/src/ctx/cleanup/{dispatch,mod,steps}.rs`,
 `crates/3-codegen/axle_codegen_lower/src/ctx/cleanup_chain.rs` ;
-readers `crates/3-codegen/axle_codegen_lower/src/runtime/synchronized.rs`,
+readers `crates/3-codegen/axle_codegen_lower/src/stmt/synchronized.rs`,
 `crates/3-codegen/axle_codegen_lower/src/exceptions/{throw,unwind,post_call_check}.rs`.
 **Docs**: `docs/internal/codegen/` (body-exit page) > **To reconfirm:** exact page.
 **Proposal**: move the clean-exit mechanism to `exit/`; `ctx/` keeps only the carriers. The readers then import the chain from `exit/`.
@@ -178,7 +178,7 @@ runtime's `mem/` unit tests, red without the fix if a discipline diverges.
 #### 6.6 Other open codegen items
 
 **Where**: `crates/3-codegen/axle_codegen_llvm_kernel/src/builder/{call_args,consts,downcast,instruction,type_family}.rs`
-(`ScalableVector`) ; `crates/3-codegen/axle_codegen_lower/src/{alloc/arena_alloc.rs,builtins/strings.rs,builtins/string_clone.rs,loops/idiom.rs}`
+(`ScalableVector`) ; `crates/3-codegen/axle_codegen_lower/src/{alloc/arena_alloc.rs,builtins/strings.rs,builtins/string_clone.rs,loops/bulk.rs}`
 (`byte_gep` without proof) ; `crates/3-codegen/axle_codegen_lower/src/{mod.rs,expr/mod.rs,expr/leaves/mod.rs,stmt/mod.rs,alloc/mod.rs,runtime/mod.rs}`
 (`allow(unused_imports)`) ; `crates/3-codegen/axle_codegen_lower/src/mem/new_array.rs` (`// SAFETY:`).
 **Docs**: `docs/internal/codegen/` (builder kernel, `byte_gep`) > **To reconfirm:** exact pages.
@@ -643,7 +643,7 @@ owned-string-decl near-duplicate collector (leak-critical); on the codegen side,
 **Where**: `crates/2-sema/axle_sema_passes/src/hir_passes/temp_local.rs` (`LocalMinter`) ;
 `crates/2-sema/axle_sema_lowering/src/hir_builder/ctx/generics.rs` (monomorphisation key, `Debug`) ;
 `crates/5-stdlib/axle_stdlib/tests/ffi_symbols.rs` (`stdlib_metadata_shape_is_pinned_to_schema_version`,
-the `size_of` canary) ; `crates/3-codegen/axle_codegen_lower/src/loops/idiom.rs` ; `.claude/audit/contract/`.
+the `size_of` canary) ; `crates/3-codegen/axle_codegen_lower/src/loops/bulk.rs` ; `.claude/audit/contract/`.
 **Docs**: `docs/internal/sema/lowering/stdlib-generic-monomorphisation.md`.
 **Proposal**: each "Confirmed blocked" entry remains a documented decision; an
 adoption (`LocalMinter`, `snapshot_then_stamp`, `IdAllocator` for `thunk_counter`) is done
@@ -2487,7 +2487,7 @@ Found on re-reading the branch, without changing anything.
 | the synthesised symbol counter incremented by hand | `concurrency/thunk.rs`, `join_resume.rs`, `array_drop.rs` | a method of `ModuleCg` |
 | `require_int_handle` also serves for a duration, and then returns the handle's message | `concurrency/await_op.rs` | `require_int` and a message for the duration |
 | a diagnostic message as a literal | `loops/range/latch.rs`, `ops/float_intrinsic.rs` | `error::msg` |
-| tests outside the naming convention, which redo `param` / `mk_expr` | `loops/idiom.rs` | the module's helpers (`buffer`, `range`, `one_statement_program`) |
+| tests outside the naming convention, which redo `param` / `mk_expr` | `loops/bulk.rs` | the module's helpers (`buffer`, `range`, `one_statement_program`) |
 
 **Guard** : raw IR identical on the benchmarks and `compile_pass`; the existing tests.
 
@@ -3467,11 +3467,9 @@ Each of these is correct today only because the one caller does the right thing 
 - The `axle_internal_lint` scopes (`passes/scope.rs`) do not list `axle_hir_facts` among the sema crates, so a rule scoped to sema never reads it. Guard: a fixture placed under that crate that a sema-scoped rule must reject.
 - `error/msg/{builtin,cast,exception}.rs` of `axle_codegen_lower` render a type with `{:?}` (CONV-009). Guard: the `diag-message-inline` rule, once the three files are inside its subject.
 - CONV-001 leads read from the diff, not yet triaged into "a fact to stamp in sema" or "planning that belongs to the driver": `ops/arith.rs` `is_determined_by_operands`, `units.rs` `is_replicated`, `types/array_storage.rs`, `types/nullable.rs`, `mem/index/gep.rs`, `tbaa/tree.rs`, `loops/range/latch.rs` (the no-overflow proof). Guard: `hir-fact-call-in-codegen` over each, or the stamp.
-- `mod.rs` files holding logic rather than wiring (CONV-019): the kernel's `builder/mod.rs` (`FnBuilder` and its private fields, read by every sibling door) and `annotate/metadata/mod.rs`. Splitting moves a struct whose fields the siblings reach, so each field's visibility has to be settled first; needs a build.
 - `read/class/hierarchy.rs` `has_subclass` walks `hir.types` for an exception because `ClassFacts` (`axle_hir/src/program/facts/class_facts.rs`) exists only on `Class`: a derived fact decided in codegen. Fix: stamp the descendants of an exception in sema, `has_subclass` reads the stamp. Guard: a compile_pass sample whose exception hierarchy changes the emitted catch, seen red without the stamp.
-- `axle_codegen_core/src/scoped_cache.rs` `BlockScoped<C>(pub C)` and `FnScoped<C>(pub C)` are tuple structs read through `.0` (CONV-043) and built positionally at some twenty sites of `axle_codegen_lower/src/ctx/cache/`. Name the field and build with the literal; needs a build to catch a missed site.
-- The kernel's `machine/target.rs` holds six subjects (machine cache, host CPU, backends, relocation model, data layout); `Global`, `Function` and `Repr` have their methods spread over `symbol.rs`, `ir_module.rs`, `gep.rs`, `memory.rs`. One file per subject / per type.
-- Folders that mix sub-subjects, to split along the language taxonomy once a build can follow the path changes: `concurrency/` (launch, join, coroutine, await), `expr/` (match, cast, call), `optimization/intrinsics/` (fast-math, `@llvm.*` intrinsics, inline memcpy), `state/` against `ctx/`, `runtime/synchronized.rs` into `concurrency/`, `read/layout.rs` renamed `enum_layout.rs`, `ops/cmp.rs` + `ops/cmp/` and `axle_codegen/src/tests.rs` + `tests/` into the `mod.rs` form.
+- `Global`, `Function` and `Repr` have their methods spread over `symbol.rs`, `ir_module.rs`, `gep.rs`, `memory.rs`. One file per subject / per type.
+- Folders that mix sub-subjects, to split along the language taxonomy once a build can follow the path changes: `concurrency/` (launch, join, coroutine, await), `expr/` (match, cast, call), `optimization/intrinsics/` (fast-math, `@llvm.*` intrinsics, inline memcpy), `state/` against `ctx/`, `read/layout.rs` renamed `enum_layout.rs`, `ops/cmp.rs` + `ops/cmp/` and `axle_codegen/src/tests.rs` + `tests/` into the `mod.rs` form.
 - `stmt/cleanup.rs` `lower_close_stdlib_handle` forges a `HirCallExpr` with `CallEffect::default()` for the teardown call. Fix: carry the teardown's effect on `HirStmtKind::CloseStdlibHandle` (a stamped field, so a `CURRENT_SCHEMA_VERSION` bump with its `METADATA_VERSIONS.md` entry). Guard: an IR-lock of a scope exit closing a handle whose teardown throws.
 - `axle_codegen_lower::error::msg` is `pub` though no crate outside the lowering reads it; narrowing it needs a build to see which items become dead under `-D warnings`.
 - A class that lists a generic trait bare (`class C : Sub` over `trait Sub<T> : Source<T>`) binds no argument, so the slot naming `T` is accepted unexamined (`TraitBinding::admits` returns `true` on an unbound parameter). Guard: a compile_fail sample of the class with a wrong `pull`, once the bare clause is refused or bound.

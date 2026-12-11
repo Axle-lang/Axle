@@ -110,7 +110,7 @@ in exactly the places this crate writes it, and `axle_codegen` names `inkwell`
 in neither its production code nor its manifest.
 
 [`Context`]: ../../../../crates/3-codegen/axle_codegen_llvm_kernel/src/ir/context.rs
-[`FnBuilder`]: ../../../../crates/3-codegen/axle_codegen_llvm_kernel/src/builder/mod.rs
+[`FnBuilder`]: ../../../../crates/3-codegen/axle_codegen_llvm_kernel/src/builder/fn_builder.rs
 
 ## `module` — `Module`, and the symbols it holds
 
@@ -567,7 +567,8 @@ named rather than positional, because three of them are `String` and the
 inversion the tuple invited is exactly what would serve one caller's machine to
 another.
 
-[`Reloc`] names the two relocation models that mean something to a link, out of
+[`Reloc`] (defined in `axle_common::relocation`, re-exported by the kernel's
+`machine`) names the two relocation models that mean something to a link, out of
 LLVM's four. The omitted pair is the reason the type exists: a link line asks
 only *is this static* and treats every other answer as position-independent, so
 `Default` or `DynamicNoPic` would put PIC flags on a link over code that is not,

@@ -111,7 +111,7 @@ mod tests {
     use super::*;
     use crate::calls::FnParams;
     use crate::ir::Context;
-    use crate::machine::target::{build_machine, host_triple, OptLevel, DEFAULT_RELOC};
+    use crate::machine::{build_machine, host_triple, OptLevel, DEFAULT_RELOC};
 
     /// A machine for the host, so the test exercises the real backend.
     fn host_machine() -> Machine {
@@ -128,7 +128,7 @@ mod tests {
     /// assembles and does not verify, which is what the refusal test needs.
     fn host_module<'ctx>(ctx: &'ctx Context, name: &str, terminated: bool) -> Module<'ctx> {
         let module = ctx.open_module(name);
-        crate::machine::target::pin_to_triple(&module, host_triple());
+        crate::machine::pin_to_triple(&module, host_triple());
         let signature = FnParams::new().fn_type_void(ctx.types());
         let f = module.declare_function("f", signature, None);
         let builder = ctx.open_builder();

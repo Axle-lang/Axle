@@ -1,8 +1,8 @@
 //! Compiles the C++ shims — over LLD's library entry point and over LLVM's
 //! linker by need — and puts LLD's own archives on this crate's link line.
 //!
-//! The compiler links LLD rather than spawning it, so `lld-link.exe` no longer
-//! has to be on a user's `PATH`. That costs one C++ translation unit — the
+//! The compiler links LLD rather than spawning it, so `lld-link.exe` need not
+//! be on a user's `PATH`. That costs one C++ translation unit — the
 //! smallest thing that can hold `lld::lldMain`, whose signature is C++ and
 //! cannot cross an `extern "C"` boundary as it stands. `link_shim.cpp` is the
 //! second, for the same reason: `Linker::LinkOnlyNeeded` and lazy bitcode

@@ -13,6 +13,7 @@ use std::sync::OnceLock;
 use axle_codegen_lower::error::{llvm_err_vec as codegen_err_vec, CodegenError};
 use axle_codegen_lower::labels;
 use axle_codegen_lower::units::UnitPlan;
+use axle_codegen_lower::ProgramLowering;
 use axle_common::SimdCapabilities;
 use axle_hir::stdlib_metadata::StdlibMetadata;
 
@@ -65,13 +66,13 @@ impl Compiler {
                 &default_meta
             }
         };
-        axle_codegen_lower::compile_hir_to_module_with_meta_and_opts(
+        ProgramLowering {
             hir,
-            context,
-            &self.module_name,
-            meta,
-            self.codegen_options(unit),
-        )
+            module_name: &self.module_name,
+            metadata: meta,
+            options: self.codegen_options(unit),
+        }
+        .lower(context)
     }
 
     /// Lower HIR, pin triple and data layout, fold in the stdlib / runtime

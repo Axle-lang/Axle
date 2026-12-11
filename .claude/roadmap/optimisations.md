@@ -1002,7 +1002,7 @@ Repro: a loop of one million `pow` calls in an `axle bench` program; compare its
 MISSING FACT: a performance mode, opt-in and measured, that adds `-Wl,-z,relro,-z,now` and `-fno-plt` on the Linux executable path, and an explicit RELRO level chosen by the mode rather than by the distribution. The `pin_reloc_flags` guard (module flags follow the `RelocMode`) must not change.
 
 **Guard**: a link-argv test that the opt-in mode emits `-z now` and `-fno-plt` and that the default mode does not change its argv; a bench that shows the gain on a libm-heavy program.
-**Where**: `crates/3-codegen/axle_link/src/linker/argv.rs`, `crates/3-codegen/axle_codegen/src/compiler/mod.rs` (`reloc_mode`), `crates/3-codegen/axle_codegen_llvm_kernel/src/machine/target.rs` (`pin_reloc_flags`), `docs/internal/codegen/binary/linker.md`.
+**Where**: `crates/3-codegen/axle_link/src/linker/argv.rs`, `crates/3-codegen/axle_codegen/src/compiler/mod.rs` (`reloc_mode`), `crates/3-codegen/axle_codegen_llvm_kernel/src/machine/module_target.rs` (`pin_reloc_flags`), `docs/internal/codegen/binary/linker.md`.
 **Size**: S
 **Source**: `.claude/audit/perf/linker/PERF_LINKER_PIE_RELRO_2026-07-13.md` (S3 lazy binding, S3 RELRO).
 

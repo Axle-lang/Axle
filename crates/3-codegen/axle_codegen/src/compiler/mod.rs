@@ -22,6 +22,7 @@ mod intent;
 mod machine_level;
 mod parallel;
 mod pipeline;
+mod unit_planning;
 mod vector_kernels;
 
 pub use intent::{

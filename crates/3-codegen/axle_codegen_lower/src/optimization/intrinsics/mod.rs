@@ -13,8 +13,8 @@
 //! vector store) — no libc call is emitted however the inliner's cost model
 //! would otherwise have preferred the call form.
 
-pub mod assume;
-pub mod fast_math;
-pub mod lifetime;
-pub mod memcpy_inline;
-pub mod memset_inline;
+pub(crate) mod assume;
+pub(crate) mod fast_math;
+pub(crate) mod lifetime;
+pub(crate) mod memcpy_inline;
+pub(crate) mod memset_inline;

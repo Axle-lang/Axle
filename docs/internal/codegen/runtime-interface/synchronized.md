@@ -1,6 +1,6 @@
 # `synchronized` block lowering
 
-**What.** `runtime/synchronized.rs` lowers `synchronized (mutex) { stmts }` into a lock, the body, and an unlock on every exit.
+**What.** `stmt/synchronized.rs` lowers `synchronized (mutex) { stmts }` into a lock, the body, and an unlock on every exit.
 
 **Why.** The lock must be held for exactly the block, including on exception and early exit. The monitor is keyed on an address, so two blocks on one object exclude each other.
 
@@ -10,7 +10,7 @@
  sema  hir_analyses/memory/monitor_exclusion.rs
    │  stamps HirSynchronizedStmt::exclusion  (Observable | Vacuous)
    ▼
- codegen  axle_codegen_lower/src/runtime/synchronized.rs  lower_synchronized
+ codegen  axle_codegen_lower/src/stmt/synchronized.rs  lower_synchronized
    │
    ├── Vacuous  ──► lower the body alone (no call, no cleanup frame)
    │

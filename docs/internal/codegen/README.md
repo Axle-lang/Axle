@@ -8,7 +8,8 @@ Codegen consumes `HirProgram` (produced by sema) and emits LLVM IR, which become
 `mod.rs` (the builder struct + `with_*` configuration surface),
 `pipeline.rs` (module preparation + the LLVM pass pipeline),
 `fold.rs` (folding the foreign bitcode and the native leaves into the
-user module), and `emit.rs` (the terminal `compile_hir_to_*` emitters).
+user module), `unit_planning.rs` (how many codegen units, and which
+bodies each owns), and `emit.rs` (the terminal `compile_hir_to_*` emitters).
 Build with `Compiler::new(module_name)` then chain the builders, finally
 one of the terminal methods.
 

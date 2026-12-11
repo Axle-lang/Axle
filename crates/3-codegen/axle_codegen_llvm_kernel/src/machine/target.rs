@@ -8,32 +8,20 @@
 //! Centralising it here keeps the relocation default in one place and hands the
 //! back end one fallible constructor instead of hand-rolled copies.
 //!
-//! Registering a backend belongs here for the same reason. LLVM resolves
-//! nothing about a triple whose target was never initialised, and the failure
-//! reads as "unknown triple" several frames away — so [`ensure_backends_for`]
-//! is what every door below calls first, and a back end never has to remember
-//! to.
+//! Registering a backend is `host`'s job. LLVM resolves nothing about a triple
+//! whose target was never initialised, and the failure reads as "unknown
+//! triple" several frames away — so `host::ensure_backends_for` is what every
+//! door below calls first, and a back end never has to remember to.
 //!
 //! Pure LLVM mechanism — references no Axle domain type (R-09), so it stays
 //! reusable and testable apart from Axle's semantics.
 
-use std::collections::HashMap;
-use std::rc::Rc;
-use std::sync::{Mutex, Once, OnceLock};
-
-use inkwell::targets::{
-    CodeModel, InitializationConfig, RelocMode, Target, TargetData, TargetMachine as LlvmMachine,
-    TargetTriple,
-};
+use inkwell::targets::{CodeModel, RelocMode, Target, TargetMachine as LlvmMachine, TargetTriple};
 use inkwell::OptimizationLevel;
 
 pub use axle_common::relocation::Reloc;
-use axle_common::target::Arch;
-use axle_common::IntBits;
 
-use crate::builder::Types;
-use crate::module::ir_module::Module;
-use crate::widths::SignFill;
+use super::host::ensure_backends_for;
 
 /// The LLVM spelling of a relocation model. Private to this crate: a caller
 /// outside states one of [`Reloc`]'s two intentions and never a third.
@@ -83,7 +71,7 @@ pub const DEFAULT_RELOC: Reloc = Reloc::Pic;
 const CODE_MODEL: CodeModel = CodeModel::Small;
 
 /// The CPU string that means "assume nothing beyond the baseline".
-const GENERIC_CPU: &str = "generic";
+pub(super) const GENERIC_CPU: &str = "generic";
 
 /// Why [`build_machine`] could not produce a machine. Carries enough detail for
 /// the caller to map each case onto its own typed diagnostic without the kernel
@@ -202,236 +190,6 @@ pub struct MachineKey {
 /// As [`build_machine`].
 pub fn build_machine_for_key(key: &MachineKey) -> Result<Machine, TargetMachineError> {
     build_machine(&key.triple, &key.cpu, &key.features, key.opt, key.reloc)
-}
-
-/// A per-owner memo of the machines already built, keyed by [`MachineKey`].
-/// Constructing one re-scrapes LLVM's subtarget info (not free), so an owner
-/// driving many same-config compiles (a test harness, a long-running LSP)
-/// amortises the scrape here.
-///
-/// A linear-scan `Vec`, not a [`HashMap`]: the key carries `String`s, and an
-/// owner's distinct-config count stays tiny — a handful ever flow through one
-/// cache.
-///
-/// It holds [`Rc`]s because the LLVM handle is `!Clone`, so sharing one
-/// construction hands out reference-counted clones and never the machine
-/// itself — which also keeps the cache `!Send`, matching the machine's own
-/// thread affinity.
-#[derive(Default)]
-pub struct MachineCache {
-    entries: Vec<(MachineKey, Rc<Machine>)>,
-}
-
-impl MachineCache {
-    /// An empty cache. `const` so an owner can hold it directly in a
-    /// `thread_local! { … const { … } }` with no lazy initialiser.
-    pub const fn new() -> Self {
-        Self {
-            entries: Vec::new(),
-        }
-    }
-
-    /// Return the cached machine for `key`, or build it with `build`, store the
-    /// [`Rc`], and hand back a clone. A later call with an equal `key` returns
-    /// the very allocation the first built, so `build` runs at most once per
-    /// distinct key.
-    ///
-    /// `build` receives the key and must derive the machine from it alone
-    /// ([`build_machine_for_key`] is that constructor): a machine built from
-    /// anything the key does not carry would be served to every later caller
-    /// whose key happens to match.
-    ///
-    /// # Errors
-    /// Propagates whatever `build` returns on a first miss; a cache hit never
-    /// re-invokes `build`, so it never errors.
-    pub fn get_or_try_build(
-        &mut self,
-        key: MachineKey,
-        build: impl FnOnce(&MachineKey) -> Result<Machine, TargetMachineError>,
-    ) -> Result<Rc<Machine>, TargetMachineError> {
-        if let Some((_, machine)) = self.entries.iter().find(|(k, _)| k == &key) {
-            return Ok(Rc::clone(machine));
-        }
-        let machine = Rc::new(build(&key)?);
-        self.entries.push((key, Rc::clone(&machine)));
-        Ok(machine)
-    }
-}
-
-/// The triple of the machine the compiler is running on.
-#[must_use]
-pub fn host_triple() -> &'static str {
-    static HOST: OnceLock<String> = OnceLock::new();
-    HOST.get_or_init(|| {
-        LlvmMachine::get_default_triple()
-            .as_str()
-            .to_string_lossy()
-            .into_owned()
-    })
-}
-
-/// The host CPU's name and its LLVM feature string — what tunes a build for the
-/// machine it is compiled on.
-#[must_use]
-pub fn host_cpu() -> (String, String) {
-    (
-        LlvmMachine::get_host_cpu_name().to_string(),
-        LlvmMachine::get_host_cpu_features().to_string(),
-    )
-}
-
-/// The portable CPU name for `arch`, and the tuning feature the name must be
-/// corrected for.
-///
-/// Tuning for the host is not the default: a binary built for one machine's CPU
-/// dies with `SIGILL` elsewhere. `x86-64-v2` is the floor a plain build targets;
-/// `x86-64-v3` (AVX2, FMA) and the host stay explicit requests. AArch64 uses
-/// the architecture's `generic` model.
-///
-/// `x86-64-v2` is a virtual CPU whose tuning model enables
-/// `+fast-shld-rotate`, lowering every rotation to `shld`; withdrawing that bit
-/// changes no guaranteed instruction, only the tuning.
-#[must_use]
-pub fn baseline_cpu(arch: Arch) -> (String, String) {
-    match arch {
-        Arch::X86_64 => (
-            X86_64_BASELINE_CPU.to_string(),
-            X86_64_BASELINE_FEATURES.to_string(),
-        ),
-        Arch::Aarch64 => (AARCH64_BASELINE_CPU.to_string(), String::new()),
-    }
-}
-
-/// The CPU name a plain x86-64 build targets: SSE4.2 and POPCNT, no AVX.
-pub(crate) const X86_64_BASELINE_CPU: &str = "x86-64-v2";
-
-/// The CPU name a plain AArch64 build targets: the architecture's own model.
-pub(crate) const AARCH64_BASELINE_CPU: &str = "generic";
-
-/// The tuning bit `x86-64-v2` carries that its real hardware does not: LLVM's
-/// virtual model turns a `rol` into `shld`.
-pub const X86_64_BASELINE_FEATURES: &str = "-fast-shld-rotate";
-
-/// Register whichever LLVM backends `triple` needs, once per process.
-///
-/// The host alone when the triple is the host's — a short-lived build cannot
-/// amortise registering every backend LLVM was configured with — and the two a
-/// cross triple can name otherwise.
-///
-/// A registration failure is deliberately not reported: the next step that
-/// resolves the triple answers [`TargetMachineError::UnknownTriple`] with
-/// LLVM's own message, which says more than a failure raised here and says it
-/// where the caller can phrase it.
-pub fn ensure_backends_for(triple: &str) {
-    static HOST: Once = Once::new();
-    static CROSS: Once = Once::new();
-    if triple == host_triple() {
-        HOST.call_once(|| {
-            let _ = Target::initialize_native(&InitializationConfig::default());
-        });
-    } else {
-        CROSS.call_once(|| {
-            let config = InitializationConfig::default();
-            Target::initialize_x86(&config);
-            Target::initialize_aarch64(&config);
-        });
-    }
-}
-
-/// Pin `module` to `triple`, giving it that target's data layout.
-///
-/// LLVM reads the ABI alignment of a load or store from the module's data
-/// layout **at the moment the instruction is created**, not when the module is
-/// printed. A layout installed later leaves every already-emitted instruction
-/// carrying the alignments of whatever layout was in place when it was built —
-/// which is how an x86 layout comes to sit under an AArch64 triple with the
-/// instructions to match. So this runs on an empty module, before a single
-/// instruction exists.
-///
-/// A module that already carries a layout keeps it while the triple is
-/// unchanged: repeated pins over one compilation are a no-op rather than a
-/// re-scrape. A pin to another triple installs that triple's layout, because a
-/// kept layout would sit under a triple it was not made for.
-///
-/// A triple LLVM cannot resolve leaves the module on LLVM's default layout
-/// rather than failing: every triple that reaches here was validated upstream,
-/// so a miss means the linked LLVM lacks that backend — and the emit still
-/// gates the output.
-pub fn pin_to_triple(module: &Module<'_>, triple: &str) {
-    let module = module.llvm();
-    let same_target = module.get_triple().as_str().to_bytes() == triple.as_bytes();
-    module.set_triple(&TargetTriple::create(triple));
-    if same_target && !module.get_data_layout().as_str().to_bytes().is_empty() {
-        return;
-    }
-    if let Some(layout) = layout_of(triple) {
-        module.set_data_layout(&TargetData::create(&layout).get_data_layout());
-    }
-}
-
-/// LLVM's names for the two module flags that record a position-independent
-/// build, and the level clang emits under `-fPIC -fPIE`.
-///
-/// Fixed LLVM vocabulary rather than an Axle concept, and read by the backend
-/// rather than by anything this crate emits — so they live beside the machine
-/// whose relocation model they have to agree with.
-const FLAG_PIC_LEVEL: &str = "PIC Level";
-const FLAG_PIE_LEVEL: &str = "PIE Level";
-const PIC_PIE_LEVEL: u64 = 2;
-
-/// Record on `module` the relocation policy `reloc` names, so what the module
-/// says and what the machine emitting it was built for cannot disagree.
-///
-/// Stamped **only** for [`Reloc::Pic`]: a static build is position-*dependent*,
-/// and the flags would contradict the absolute relocations codegen emits —
-/// which is how a linker comes to choose PIE for an object that is not.
-///
-/// Separate from [`pin_to_triple`] because it runs later: the triple and layout
-/// are pinned on an empty module, before the first instruction exists, while
-/// the relocation model is only known once the emission driver has read the
-/// compiler's options. Idempotent, because a module flag is write-once and a
-/// second write is what `verify()` rejects.
-pub fn pin_reloc_flags<'ctx>(module: &Module<'ctx>, reloc: Reloc, types: Types<'ctx>) {
-    if reloc != Reloc::Pic {
-        return;
-    }
-    let level = types
-        .int(IntBits::B32)
-        .const_bits(PIC_PIE_LEVEL, SignFill::Zeroed);
-    module.set_flag_once(FLAG_PIC_LEVEL, level);
-    module.set_flag_once(FLAG_PIE_LEVEL, level);
-}
-
-/// `true` when `module` records a position-independent build.
-#[must_use]
-pub fn records_pic(module: &Module<'_>) -> bool {
-    module.has_flag(FLAG_PIC_LEVEL)
-}
-
-/// The data layout `triple` imposes, cached process-wide.
-///
-/// Canonical per triple — CPU, features, optimisation level and relocation
-/// model do not influence it — so the scrape uses a generic machine, and the
-/// first miss (a machine construction) is paid once.
-fn layout_of(triple: &str) -> Option<String> {
-    static CACHE: OnceLock<Mutex<HashMap<String, Option<String>>>> = OnceLock::new();
-    let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
-    // A poisoned lock is recovered rather than propagated: the map carries no
-    // cross-key invariant, so a panic in another thread leaves it coherent, and
-    // degrading to a permanent miss would rebuild a machine at every pin for
-    // the rest of the process.
-    {
-        let guard = cache.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(cached) = guard.get(triple) {
-            return cached.clone();
-        }
-    }
-    let layout = build_machine(triple, GENERIC_CPU, "", OptLevel::None, DEFAULT_RELOC)
-        .ok()
-        .map(|m| m.data_layout());
-    let mut guard = cache.lock().unwrap_or_else(|e| e.into_inner());
-    guard.insert(triple.to_string(), layout.clone());
-    layout
 }
 
 #[cfg(test)]

@@ -46,7 +46,7 @@ would reuse the door consumers already use: `MachineCache::get_or_try_build`, wh
 The compiler's LLVM build includes no device back end:
 
 - `inkwell` is built with the `target-x86` and `target-aarch64` features only (the `inkwell` dependency in the workspace `Cargo.toml`).
-- `ensure_backends_for` in `crates/3-codegen/axle_codegen_llvm_kernel/src/machine/target.rs` registers the native target, or x86 and AArch64 for a cross triple.
+- `ensure_backends_for` in `crates/3-codegen/axle_codegen_llvm_kernel/src/machine/host.rs` registers the native target, or x86 and AArch64 for a cross triple.
 
 So `build_machine` cannot resolve an NVPTX, SPIR-V or AMDGPU triple: it
 returns `TargetMachineError::UnknownTriple`. Linking those targets, and

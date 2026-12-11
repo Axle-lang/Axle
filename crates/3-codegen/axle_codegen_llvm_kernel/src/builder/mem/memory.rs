@@ -267,7 +267,7 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// A plain [`Self::load`] carries the pointee type's natural alignment, and
     /// that is a promise about the address, not a description of it: reading a
     /// 64-bit word from an arbitrary byte offset into a buffer is legal only as
-    /// an unaligned load. On the targets Axle emits for, the instruction is the
+    /// an unaligned load. On every target we emit for, the instruction is the
     /// same; what differs is that the optimiser may no longer assume the low
     /// bits are clear, and no sanitiser reports a violation that is not one.
     /// # Errors

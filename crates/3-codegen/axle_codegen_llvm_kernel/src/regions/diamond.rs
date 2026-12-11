@@ -1,7 +1,7 @@
 //! [`Diamond`] — the φ that joins two branches at a merge block, decoupled
-//! from any HIR carrier.
+//! from any front-end carrier.
 //!
-//! The caller lowers each branch (reading the HIR — the caller's job) and
+//! The caller lowers each branch (reading its own program — the caller's job) and
 //! hands [`Diamond::seal`] the resulting `(value, exit_block)` pairs; this
 //! module only assembles the φ, and the builder must already be positioned at
 //! the merge block.

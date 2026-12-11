@@ -92,7 +92,7 @@ module**. The route is not chosen.
 | | Route A — through LLVM | Route B — a native module writer |
 |---|---|---|
 | What writes the module | LLVM's WebAssembly back end, from the IR `axle_codegen` already builds | a second back end reading the HIR, with no LLVM |
-| Back end to wire | `Target::initialize_webassembly` beside `initialize_x86` / `initialize_aarch64` (`crates/3-codegen/axle_codegen_llvm_kernel/src/machine/target.rs`); a wasm triple fails with `UnknownTriple` until then | a new crate beside `axle_codegen` |
+| Back end to wire | `Target::initialize_webassembly` beside `initialize_x86` / `initialize_aarch64` (`crates/3-codegen/axle_codegen_llvm_kernel/src/machine/host.rs`); a wasm triple fails with `UnknownTriple` until then | a new crate beside `axle_codegen` |
 | Linker | a second LLD flavour: `lldWasm` in `LLD_LIBS` (`axle_codegen_llvm_kernel/build.rs`), one `LLD_HAS_DRIVER` in `lld_shim.cpp`, one `Flavor` variant in `src/lld.rs`. The LLVM 21 install holds `liblldWasm.a`; **the driver is not verified as wired in** | none if the writer emits one final module; the runtime's Rust objects still need one otherwise |
 | Reuses | every lowerer, every stamp, the embedded stdlib bitcode (rebuilt per target, §590) | sema and the HIR only |
 | Costs | the compiler carries LLVM wherever it runs, so a compiler running *in* a browser stays out of reach | every decision `axle_codegen` still takes from a type's shape is written a second time |
