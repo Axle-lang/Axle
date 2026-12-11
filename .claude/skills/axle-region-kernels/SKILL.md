@@ -26,7 +26,7 @@ by its exact path.
 
 ## What is true here
 
-- Ownership has four structures: `Backings` (identity), `ReleaseLedger` (at most one release, and what was acquired and never released), `ExitFrames` (which entries each way out runs), `Reach` (what a name may point into), plus `SharingLedger` (multiplicity).
+- Ownership lives in `axle_sema_ownership` (sema, not a kernel; see `docs/internal/sema/ownership-engine.md`). It has four structures: `Backings` (identity), `ReleaseLedger` (at most one release, and what was acquired and never released), `ExitFrames` (which entries each way out runs), `Reach` (what a name may point into), plus `SharingLedger` (multiplicity).
 - A verdict a caller could ignore is `#[must_use]` (`Claim`, `Displaced`, `Repointed`, `Closed`).
 - A fixpoint that ran out of budget returns no trusted state.
 - A kernel reads no policy constant: `check_l0_purity.sh` holds it.

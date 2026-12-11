@@ -1,5 +1,5 @@
 //! Layer: L3 — Infrastructure — concrete implementations and driver-shared tools.
-//! Depends on: axle_common (L1).
+//! Depends on: axle_common (L0).
 //!
 //! The link: a set of object files and the Axle archives → an executable.
 //!

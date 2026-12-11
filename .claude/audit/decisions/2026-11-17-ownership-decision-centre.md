@@ -3,7 +3,7 @@
 Status: accepted; migration closed (steps 1, 1b, 2, 3, 4, 6, 7, 8, 9, 10, 11 landed; 5 dropped). Author: `arch`. Date: 2026-11-17, updated 2026-11-18; checked against `main` on 2026-11-29.
 > Last review: 2026-11-29
 
-The corpus guards are in `axle_sema/tests/ownership_agreement.rs` and `axle_sema/tests/storage_agreement.rs`; the mechanism is described in `.claude/docs/overview/kernels/ownership.md`.
+The corpus guards are in `axle_sema/tests/ownership_agreement.rs` and `axle_sema/tests/storage_agreement.rs`; the mechanism is described in `.claude/docs/internal/sema/ownership-engine.md`.
 
 The rule this sketch enforces: **every ownership question has one decider,
 stamped once, read everywhere**. A reader that recomputes a verdict is a second
@@ -660,7 +660,7 @@ Which forms are provable:
 | an `async fn` binding | yes, separately | the flag as a coroutine-frame field (0.B item 4); orthogonal to the model |
 
 **Kernel or sema?** The relation is `Backed`, which lives in the kernel ledger
-(`axle_sema_kernel::ownership::ledger`, `backing`). The kernel needs one addition:
+(`axle_sema_ownership::ledger`, `backing`). The kernel needs one addition:
 `Backing::value_at(name, point)`, the backing a name denotes after the last store
 the walk has seen. That is an identity query over data the ledger already has, so
 it is not a new engine.
@@ -1021,7 +1021,7 @@ The kernel builds on what exists: `ownership::ledger` (arity), `backing`
 floor). The new module is the **decision layer above them**: it turns property
 facts into one verdict per site and refuses when no rule claims the site.
 
-### 3.2 Kernel module `axle_sema_kernel::ownership::decide`
+### 3.2 Kernel module `axle_sema_ownership::decide`
 
 Language-agnostic (R-09): callers supply `S` (site key), `F` (function key),
 `P` (release plan). No Axle type.
@@ -1278,7 +1278,7 @@ State at `main` on 2026-11-29. Ledger ids are the entries that hold each item.
 | Element passed to an `async fn` and read until its `await`, judged by the sync `retains_arg` (0.B open doubt, step 5 table) | Not finished | `drop_insertion/elements/elem_disqualifier.rs`, `elements/reclaim_lends.rs` | §916 |
 | `FieldWriters` counts a release of the holder while an accessor view lives (G.2 step G2a, UNSURE) | Not finished | `drop_insertion/fields/field_writers.rs` | §917 |
 | Carried generic bodies as holders (0.D.7: whether `iter_user_functions` includes them) | Not finished | `crates/0-base/axle_hir/src/program/query/function_scan.rs` and the field-plan solve | §918 |
-| Counted release: `refcount_balance` and the `SharingLedger` are not reconciled with a `Counted` verdict (G.5 item 6) | Not finished | `SharingLedger` (`axle_sema_kernel::ownership`, read in `drop_insertion/fields/whole_values.rs`), the refcount-balance pass | §919 |
+| Counted release: `refcount_balance` and the `SharingLedger` are not reconciled with a `Counted` verdict (G.5 item 6) | Not finished | `SharingLedger` (`axle_sema_ownership`, read in `drop_insertion/fields/whole_values.rs`), the refcount-balance pass | §919 |
 | Corpus, adapter and sample guards of §5.2 to §5.4 (none of their names is at `HEAD`) | Not started | `axle_sema/tests/ownership_agreement.rs`, `tests/samples/compile_pass/memory/` | §919 |
 | G.5 deciders outside the centre: Escape::Displaced producers (items 1 to 3 partly built), element reclaim, task-side release, join and thread-result release, string reclaim, destructor field teardown | Not finished | `drop_insertion/decision/facts.rs`, the sites named in 0.G | §716 |
 | `CountVerdict` per refcount count site; `FieldReleases` computed once; the `(spawn, argument)` key for `ArgHandover`; one launch-result table (`CountVerdict` has no hit at `HEAD`) | Not started | `drop_insertion/`, the `launch_result/` module | §716 |

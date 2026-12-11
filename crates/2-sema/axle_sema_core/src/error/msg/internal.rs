@@ -10,7 +10,7 @@
 
 use axle_diagnostics::Span;
 
-use axle_sema_kernel::ownership::decide::Refusal;
+use axle_sema_ownership::decide::Refusal;
 
 use crate::error::diag::def_error;
 use crate::error::{ErrorCode, SemanticError};

@@ -32,7 +32,7 @@ use axle_hir::{
 use axle_hir_core::{FieldSlot, HirFunctionKind, LocalId, LocalRole, ParamId, TypeId};
 
 use axle_sema_facts::ownership::retention::OwnershipFacts;
-use axle_sema_kernel::ownership::decide::{FieldClaimCheck, FieldClaims};
+use axle_sema_ownership::decide::{FieldClaimCheck, FieldClaims};
 
 use super::explicit_tail::FieldsKeptByBody;
 

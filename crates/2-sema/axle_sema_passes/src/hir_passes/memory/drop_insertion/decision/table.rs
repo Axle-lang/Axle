@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use axle_hir_core::{HirNodeId, LocalId};
 
-use axle_sema_kernel::ownership::decide::{DecisionTable, Filed, Refusal, ReleaseOwner};
+use axle_sema_ownership::decide::{DecisionTable, Filed, Refusal, ReleaseOwner};
 
 use super::{SiteDecision, SiteOwner};
 use crate::hir_passes::memory::drop_insertion::ledger::scope::ExitPaths;
@@ -112,9 +112,9 @@ pub(in super::super) fn exits_owed_by(owner: &SiteOwner) -> Option<ExitPaths> {
 
 #[cfg(test)]
 mod tests {
-    use axle_sema_kernel::ownership::decide::{
-        decide, ConstructorRaising, Departure, DepartureKind, DepartureReach, Departures, Escape,
-        LeakReason, ReclaimingTier,
+    use axle_hir_core::{DepartureKind, LeakReason};
+    use axle_sema_ownership::decide::{
+        decide, ConstructorRaising, Departure, DepartureReach, Departures, Escape, ReclaimingTier,
     };
 
     use super::*;

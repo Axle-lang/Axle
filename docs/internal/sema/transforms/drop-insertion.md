@@ -161,7 +161,7 @@ and the `//!` that states the mutation window; `driver.rs` is the entry.
 - The frames of the open blocks, the loop bodies and the `try` bodies live in the
   kernel's `ExitFrames` (`Walker::exits`). The walk opens and closes a frame per block
   and enters a region per loop and per `try`; every exit asks the frames for its list,
-  and never slices the stack itself. See [`../../overview/kernels/ownership.md`](../../overview/kernels/ownership.md)
+  and never slices the stack itself. See [`../ownership-engine.md`](../ownership-engine.md)
   and [`drop-insertion/exits.md`](drop-insertion/exits.md).
 - Two folders carry the reclaim: `fields/` for owned **fields**, `reclaim/` for owned
   **locals**.
@@ -276,5 +276,5 @@ chain, because something is released at the `throw`
 ## See also
 
 - [`overview.md`](overview.md): where the pass sits among the transforms and checks.
-- [`../../overview/kernels/ownership.md`](../../overview/kernels/ownership.md): the kernel that owns the frames and the ledger.
+- [`../ownership-engine.md`](../ownership-engine.md): the kernel that owns the frames and the ledger.
 - [`../../memory/runtime/destructors.md`](../../memory/runtime/destructors.md): the teardown the releases call into.

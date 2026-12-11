@@ -1,6 +1,6 @@
 ---
 name: axle-docs-overview
-description: "Axle compiler orientation — the compilation pipeline, the 38-crate workspace and its L0–L4 layering, the L0 kernels (pass scheduler, fixpoint engines, abstract domains, guarded IR builder, exactly-once release), ports/target gating, the introspection surface, doc integrity and the watchdog suite. Load when the question is \"where does X live\", \"which layer may depend on which\", \"what runs when\", or before any change that crosses a crate boundary."
+description: "Axle compiler orientation — the compilation pipeline, the 38-crate workspace and its L0–L4 layering, the kernels (pass scheduler, fixpoint engines, abstract domains, guarded IR builder, exactly-once release), ports/target gating, the introspection surface, doc integrity and the watchdog suite. Load when the question is \"where does X live\", \"which layer may depend on which\", \"what runs when\", or before any change that crosses a crate boundary."
 ---
 
 # Axle — overview and orientation
@@ -25,7 +25,7 @@ Canonical companions: `ARCHITECTURE.md` (pipeline, 38 crates, L0–L4, R-01…R-
 - @docs/internal/overview/introspection.md — asking the compiler why an optimisation did not apply: the `axle_mcp` tools over the decision journal and the pass trace.
 - @docs/internal/overview/profiler.md — `axle profile`: the hooks codegen emits, the per-thread call tree the runtime keeps, the dump and the name table, the flamegraphs, and what the profile cannot see.
 
-## The L0 kernels
+## The kernels
 
 - @docs/internal/overview/kernels.md — the four crates below every Axle domain type (`axle_interval`, `axle_sema_kernel`, `axle_codegen_kernel`, `axle_codegen_llvm_kernel`) and what "language-agnostic mechanism" buys.
 - @docs/internal/overview/kernels/pass-scheduler.md — the pass driver every sema table rides: entries, tiers, ordering constraints, the opaque unit/sink/context it threads.
@@ -36,7 +36,7 @@ Canonical companions: `ARCHITECTURE.md` (pipeline, 38 crates, L0–L4, R-01…R-
 - @docs/internal/overview/kernels/domains.md — the abstract domains: the interval lattice, the difference-bound constraints, the bounds oracle.
 - @docs/internal/overview/kernels/graph.md — control-flow graphs and the dominance oracle over caller-minted node ids.
 - @docs/internal/overview/kernels/ir-builder.md — the guarded LLVM construction kernel `axle_codegen` builds its lowerers on.
-- @docs/internal/overview/kernels/ownership.md — exactly-once release: the ledger that makes a double free unrepresentable at L0.
+- @docs/internal/sema/ownership-engine.md — exactly-once release: the ledger that makes a double free unrepresentable at L0.
 
 ## Keeping the repo honest
 

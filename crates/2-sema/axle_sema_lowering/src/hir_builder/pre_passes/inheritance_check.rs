@@ -30,7 +30,7 @@ use axle_common::limits::MAX_INHERITANCE_DEPTH;
 use axle_diagnostics::Span;
 use axle_hir_core::TypeId;
 
-use axle_sema_kernel::graph::chain::walk_chain;
+use axle_hir_core::ty::hierarchy::walk_chain;
 
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;

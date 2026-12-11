@@ -1,5 +1,5 @@
 //! Layer: L4 — Handlers — user entry points.
-//! Depends on: axle_common (L1).
+//! Depends on: axle_common (L0).
 //!
 //! Native benchmarking and profiling library for the Axle compiler.
 //!

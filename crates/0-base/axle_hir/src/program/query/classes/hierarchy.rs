@@ -8,7 +8,7 @@
 use axle_common::limits;
 use axle_hir_core::TypeId;
 
-use axle_sema_kernel::graph::chain::{walk_chain, Chain};
+use axle_hir_core::ty::hierarchy::{walk_chain, Chain};
 
 use crate::program::HirProgram;
 use crate::HirTypeDef;

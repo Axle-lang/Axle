@@ -20,7 +20,7 @@ use axle_hir_core::{naming, CleanupSetId, HirNodeId, HirType, LocalId};
 
 use axle_sema_facts::cfg::unwind;
 
-use axle_sema_kernel::ownership::Raise;
+use axle_sema_ownership::Raise;
 
 use super::exit_value::ExitChain;
 use super::terminates;

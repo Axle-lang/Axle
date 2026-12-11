@@ -38,11 +38,11 @@ pub(super) mod table;
 
 use axle_hir_core::{FunctionId, HirNodeId, LocalId, TypeId};
 
-use axle_sema_kernel::ownership::decide::{Decision, ReleaseOwner};
+use axle_sema_ownership::decide::{Decision, ReleaseOwner};
 
 /// The facts one site is decided from, keyed by the names this pass uses: the
 /// binding that owns the value and the allocation whose launches are joined.
-pub(super) type SiteFacts = axle_sema_kernel::ownership::decide::SiteFacts<LocalId, HirNodeId, u32>;
+pub(super) type SiteFacts = axle_sema_ownership::decide::SiteFacts<LocalId, HirNodeId, u32>;
 
 /// Who owes the release of one site.
 pub(super) type SiteOwner = ReleaseOwner<LocalId, HirNodeId>;
@@ -51,8 +51,8 @@ pub(super) type SiteOwner = ReleaseOwner<LocalId, HirNodeId>;
 pub(super) type SiteDecision = Decision<LocalId, HirNodeId, u32>;
 
 /// One field of a class, owed a release in a constructor or at teardown.
-pub(super) type FieldSite = axle_sema_kernel::ownership::decide::FieldSite<TypeId, FunctionId, u32>;
+pub(super) type FieldSite = axle_sema_ownership::decide::FieldSite<TypeId, FunctionId, u32>;
 
 /// The field verdicts of one constructor, or of the program's teardowns.
 pub(super) type FieldDecisions =
-    axle_sema_kernel::ownership::decide::FieldDecisions<TypeId, FunctionId, u32>;
+    axle_sema_ownership::decide::FieldDecisions<TypeId, FunctionId, u32>;

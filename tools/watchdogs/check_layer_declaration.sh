@@ -4,7 +4,7 @@
 #
 # Why the second half is the point. The directory tree encodes the *pipeline
 # stage* (`0-base`, `1-frontend`, `2-sema`, …) and the layer model encodes
-# *dependency depth*, and the two disagree exactly at the L0 kernels, which are
+# *dependency depth*, and the two disagree exactly at the kernels, which are
 # filed under the phase that consumes them. So `crates/0-base/axle_hir`
 # depending on `crates/2-sema/axle_sema_kernel` reads as an upward edge and is
 # not one — a question every reader of that manifest asks once, and answers by

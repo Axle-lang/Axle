@@ -4,7 +4,7 @@
 //!
 //! [`Walker`] is the carrier every lowering step in this pass threads through —
 //! the scope stack it pushes and pops, the program-level tables it reads, and
-//! the [`axle_sema_kernel::ownership::ReleaseLedger`] that arbitrates who
+//! the [`axle_sema_ownership::ReleaseLedger`] that arbitrates who
 //! releases what. The steps themselves live in sibling modules
 //! (`walk::stmt`, `walk::decl`, `emit_dec`, `field_store`, `walker_ops`, …)
 //! as inherent `impl Walker` blocks; what is here is the state, and
@@ -27,7 +27,7 @@ use axle_hir_core::{CleanupSetId, HirNodeId, HirType, LocalId, ParamId, PointerN
 use axle_hir::{HirFunction, HirStmt, NodeBuilder, NodeIdAllocator, UnwindCleanups};
 
 use axle_sema_facts::ownership::index_only::IndexOnlyLocals;
-use axle_sema_kernel::ownership::{ExitFrames, Reach, ReleaseLedger};
+use axle_sema_ownership::{ExitFrames, Reach, ReleaseLedger};
 
 use super::carried_fields::NamedFieldStores;
 use crate::error::SemanticError;

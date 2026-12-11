@@ -1,5 +1,5 @@
 //! Layer: L4 — Handlers — user entry points.
-//! Depends on: axle_hir (L1), axle_hir_exports (L1), axle_hir_core (L1), axle_lexer (L2), axle_parser (L2), axle_sema (L2), axle_stdlib (L3), axle_runtime (L3).
+//! Depends on: axle_hir (L1), axle_hir_exports (L1), axle_hir_core (L0), axle_lexer (L2), axle_parser (L2), axle_sema (L2), axle_stdlib (L3), axle_runtime (L3).
 //!
 //! The fixture harness the semantic-analysis crates test through: source text
 //! in, the analysed program or its diagnostics out, through the whole front

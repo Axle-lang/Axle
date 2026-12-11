@@ -33,7 +33,7 @@ use axle_hir::visitor::{walk_hir_expr, HirVisit};
 use axle_hir::{HirBlock, HirExpr, HirExprKind, HirMatch};
 use axle_hir_core::LocalId;
 
-use axle_sema_kernel::ownership::Reach;
+use axle_sema_ownership::Reach;
 
 /// The walk that seeds the relation from a body's `match` patterns.
 struct PatternBinders<'a> {

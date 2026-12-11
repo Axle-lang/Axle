@@ -16,7 +16,7 @@
 
 mod support;
 
-use axle_hir::Retention;
+use axle_hir_core::Retention;
 
 use axle_sema::{analyze_recovering, AnalyzeOptions};
 use axle_sema_facts::ownership::param::receiver::ReceiverWalk;

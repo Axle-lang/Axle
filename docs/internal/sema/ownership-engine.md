@@ -1,8 +1,10 @@
 # Exactly-once release — making a double free unrepresentable
 
-`axle_sema_kernel::ownership` — the mechanism that decides *what* a release is
-about and *how many* releases it may get. Language-agnostic (L0, R-09): the
-name, the release plan and the withholding reason are all caller generics.
+`axle_sema_ownership` — the mechanism that decides *what* a release is
+about and *how many* releases it may get. Generic over the name, the release
+plan and the withholding reason: it names no HIR node. The verdicts it answers
+with (`Retention`, `ResultAlias`, `UnwindOwner`, `LeakReason`, `DepartureKind`)
+are `axle_hir_core`'s, because they ride on `HirFunction`.
 
 **What it is.** A ledger that records, for each storage a function body holds,
 at most one release and the reason that release is owed. **Why it matters.** A
@@ -251,7 +253,7 @@ allocation is a double free. It says nothing about the other direction — a
 backing that gets **no** release — and no per-producer check can, because the
 failure there is that no producer ran.
 
-`ResourceState` (`ownership/resource.rs`) names the three answers instead of
+`ResourceState` (`resource.rs`) names the three answers instead of
 leaving the third as the absence of two lookups, and every arm carries the
 origin:
 
@@ -295,7 +297,7 @@ a surviving alias claims it, it is unaccounted. That is the reading a
 constructor's second store into one field needs.
 
 The `drop_insertion` walk calls neither of the next two doors: it files through
-`claim` and `alias` and closes through `close`. They are the kernel's answer for a
+`claim` and `alias` and closes through `close`. They are the engine's answer for a
 producer that files as it goes.
 
 `ReleaseLedger::resource(name)` returns a `Resource` handle whose `claim` /
@@ -305,7 +307,7 @@ shape a transition wants.
 
 `withhold_unaccounted(reason)` is the closing move of a walk that files as it
 goes: whatever is still open at the end goes to `reason` in one call, and an
-existing filing is never revoked. Only the kernel can offer it — `withhold`
+existing filing is never revoked. Only the engine can offer it — `withhold`
 closes a backing by *name*, and the ledger hands out no names, so a consumer
 doing this itself keeps a parallel set of everything it touched, which is the
 second table this structure exists to remove.
@@ -323,8 +325,8 @@ Two sema producers file into this ledger, each with its own notion of a family:
 
 | Producer | Family | A second holder is | What the verdict gates |
 |---|---|---|---|
-| `hir_analyses::memory::object_sharing` ([`layout-and-dispatch.md`](../../sema/analyses/lowering-stamps/layout-and-dispatch.md)) | a class and its descendants | a store read out of another owning place | whether the family's objects carry a count |
-| `drop_insertion::fields::whole_values` ([`aggregates.md`](../../memory/ownership/aggregates.md#what-a-field-store-releases)) | one struct type | a struct value named a second time: neither built where it stands, handed over by a call, lent, nor moved | whether a store into one of the struct's fields may release what it displaces |
+| `hir_analyses::memory::object_sharing` ([`layout-and-dispatch.md`](analyses/lowering-stamps/layout-and-dispatch.md)) | a class and its descendants | a store read out of another owning place | whether the family's objects carry a count |
+| `drop_insertion::fields::whole_values` ([`aggregates.md`](../memory/ownership/aggregates.md#what-a-field-store-releases)) | one struct type | a struct value named a second time: neither built where it stands, handed over by a call, lent, nor moved | whether a store into one of the struct's fields may release what it displaces |
 
 The second has no count to add — a struct value has no header — so `Counted` there means only *not provably one
 holder*, and the field store declines.
@@ -341,7 +343,7 @@ the order facts were filed in**, and **deterministic** (families in declaration
 order, witnesses sorted). It leans towards counting: a producer that cannot
 prove a store unique files it as `Source::Place`, and being wrong costs a count,
 never a double release. What counts as *fresh* or *moved* is the producer's
-policy; the kernel holds the lattice only.
+policy; the engine holds the lattice only.
 
 ## Pointing into: the reach relation
 
@@ -384,7 +386,7 @@ slicing away from the consumer.
 ```
 
 - **`E`** is one thing a block owes. **`H`** is what a handler receives; only the
-  predicate handed to `raising` reads it, so the kernel never learns what an
+  predicate handed to `raising` reads it, so the engine never learns what an
   exception class is.
 - **Order.** Every answer lists entries innermost frame first and last
   registration first — the order they run.
@@ -417,7 +419,7 @@ slicing away from the consumer.
 ## What rides it
 
 `axle_sema_passes::hir_passes::drop_insertion` — see
-[`../../sema/transforms/overview.md`](../../sema/transforms/overview.md) for the
+[`../../sema/transforms/overview.md`](transforms/overview.md) for the
 six single-owner shapes it files and the one (`HeapShared<T>`) it deliberately
 does not.
 
@@ -454,13 +456,13 @@ a wrong proof would release storage a caller still reaches.
 
 Ridden by `drop_insertion::elements::unique_array_params`, which stamps
 `HirParameter::caller_elements` for an `own` array of objects (see
-[`../../sema/transforms/drop-insertion/elements.md`](../../sema/transforms/drop-insertion/elements.md)).
+[`../../sema/transforms/drop-insertion/elements.md`](transforms/drop-insertion/elements.md)).
 
 ## See also
 
-- [`../../memory/tiers/dynamic-arrays.md`](../../memory/tiers/dynamic-arrays.md) — the alias collapse as a user sees it
-- [`../../memory/tiers/shared-refcount.md`](../../memory/tiers/shared-refcount.md) — the exactly-balanced discipline that stays off the ledger
-- [`../../memory/runtime/destructors.md`](../../memory/runtime/destructors.md) — the container-side release a projection defers to
+- [`../../memory/tiers/dynamic-arrays.md`](../memory/tiers/dynamic-arrays.md) — the alias collapse as a user sees it
+- [`../../memory/tiers/shared-refcount.md`](../memory/tiers/shared-refcount.md) — the exactly-balanced discipline that stays off the ledger
+- [`../../memory/runtime/destructors.md`](../memory/runtime/destructors.md) — the container-side release a projection defers to
 
 ## Limits / Uncabled
 
@@ -542,7 +544,7 @@ product of facts, it does not close it.
 
 `RetentionTable` is the greatest fixpoint of "what does a function keep of its
 input": it starts from every function contained and only moves toward unread or
-kept, so a cycle in a base chain stays contained. The kernel owns the loop; the
+kept, so a cycle in a base chain stays contained. The engine owns the loop; the
 caller's `CaptureWalk` reads one body. A function outside the solve answers
 `Unread`, a value rather than a guess. Each round keeps the worse of the old
 verdict and the walk's answer, so no walk can keep the solve moving: the round

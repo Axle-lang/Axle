@@ -10,7 +10,7 @@
 ///
 /// The body cannot answer it: a caller may still hold a second name for an
 /// object in a slot. The verdict is solved over every call site
-/// (`axle_sema_kernel::ownership::handover`) by drop insertion's program
+/// (`axle_sema_ownership::handover`) by drop insertion's program
 /// prelude, which is its one writer.
 ///
 /// The default is [`Unproven`](CallerElements::Unproven): the slots are freed

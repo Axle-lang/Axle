@@ -99,7 +99,7 @@ mod tests {
     use axle_hir::{HirAssignExpr, HirExpr, HirExprKind, HirLValue};
     use axle_hir_core::{HirNodeId, HirType, LocalId};
 
-    use axle_sema_kernel::ownership::Origin;
+    use axle_sema_ownership::Origin;
 
     use crate::hir_passes::memory::drop_insertion::ledger::release::{Backed, ReleasePlan};
     use crate::hir_passes::memory::drop_insertion::ledger::scope::CleanupEntry;

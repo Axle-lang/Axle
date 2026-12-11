@@ -8,7 +8,7 @@ use axle_hir::{HirExpr, HirExprKind, HirFunction};
 use axle_hir_core::LocalId;
 
 use axle_sema_facts::ownership::reclaim::{clean_move_in_locals, is_fresh_owned_alloc};
-use axle_sema_kernel::ownership::Source;
+use axle_sema_ownership::Source;
 
 use super::places::OwningPlace;
 use crate::hir_analyses::memory::CalleeReturns;

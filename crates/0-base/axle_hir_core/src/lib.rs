@@ -1,5 +1,5 @@
-//! Layer: L1 — Data / core — types and traits, no side effects.
-//! Depends on: axle_common (L1), axle_interval (L0).
+//! Layer: L0 — Vocabulary — what every phase names; depends on no tree.
+//! Depends on: axle_common (L0), axle_interval (L0).
 //!
 //! The vocabulary of the HIR: what a program's nodes are *made of*, and what
 //! they carry once sema has decided.
@@ -60,14 +60,16 @@ pub use verdict::{
     ArrayRelease, AsyncDropKind, AsyncFrameArrayDrop, AsyncFrameDrop, BodyKeep, BoundsCheckPolicy,
     BranchPredictability, BufferElementCount, BulkBounds, CallConvention, CallReturn, CalleeWrites,
     CallerBuffers, CallerElements, ClassOrigin, ClassSharing, ColdArm, ContainerMove, CopyBounds,
-    CountCeiling, CountSource, CtorDisposition, DivFacts, DivGuard, DtorOrigin, ElementOwnership,
-    ErrorMask, ErrorRanks, FailureRecord, FieldReceiverStorage, FieldSlot, Finalization, FpMode,
-    FrameConfinement, FunctionAddress, HandedRelease, Heat, HirAllocStrategy, HirFunctionKind,
-    HirLenSource, HirPrecheckWindow, HirTripCount, IndexSignedness, InlineHint, InlineRequest,
-    IntExtremum, LastDrop, LaunchJoins, LoadAbiAttrs, LocalRole, LoopUnrollDirective, MapUpsertOps,
-    MemoryEffect, MonitorExclusion, NarrowingFit, OverflowSafety, ParamAbiAttrs, ParamPassing,
-    ParamRcConvention, PlainOverflow, PointerNullability, ProvenRange, PurityInfo, RangeSignedness,
-    Reach, RefcountAtomicity, Rethrow, ReturnPointerClaim, RttiLayout, SelfAbiKind, SharingSite,
+    CountCeiling, CountSource, CtorDisposition, DepartureKind, DivFacts, DivGuard, DtorOrigin,
+    ElementOwnership, ErrorMask, ErrorRanks, FailureRecord, FieldReceiverStorage, FieldSlot,
+    Finalization, FpMode, FrameConfinement, FunctionAddress, HandedRelease, Heat, HirAllocStrategy,
+    HirFunctionKind, HirLenSource, HirPrecheckWindow, HirTripCount, IndexSignedness, InlineHint,
+    InlineRequest, IntExtremum, KeptAt, LastDrop, LaunchJoins, LeakReason, LoadAbiAttrs, LocalRole,
+    LoopUnrollDirective, MapUpsertOps, MemoryEffect, MonitorExclusion, NarrowingFit,
+    OverflowSafety, ParamAbiAttrs, ParamPassing, ParamRcConvention, PlainOverflow,
+    PointerNullability, ProvenRange, PurityInfo, RangeSignedness, Reach, RefcountAtomicity,
+    ResultAlias, Retention, Rethrow, ReturnPointerClaim, RttiLayout, SelfAbiKind, SharingSite,
     SharingWitness, SharingWitnessKind, SlotClass, SlotOwnership, SpawnResult, SpawnRuntime,
-    StoreShape, SuspensionKind, TailPosition, TerminationInfo, TraitReleaseBody, UpsertRole, Wait,
+    StoreShape, SuspensionKind, TailPosition, TerminationInfo, TraitReleaseBody, UnwindOwner,
+    UpsertRole, Wait,
 };

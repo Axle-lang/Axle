@@ -25,7 +25,7 @@ use axle_hir_core::{FunctionId, HirType, SpawnRuntime, TypeId};
 use axle_sema_facts::ownership::retention::OwnershipFacts;
 
 use axle_sema_kernel::dataflow;
-use axle_sema_kernel::ownership::Reach;
+use axle_sema_ownership::Reach;
 
 use super::cause::EscapeCause;
 use crate::hir_analyses::thread_locality::{

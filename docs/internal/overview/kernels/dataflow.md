@@ -319,7 +319,7 @@ result. The kernel states this contract explicitly in every interface.
 
 ## See also
 
-- [`../kernels.md`](../kernels.md) — the L0 kernels overview
+- [`../kernels.md`](../kernels.md) — the kernels overview
 - [`graph.md`](graph.md) — the `BuiltCfg` these solvers read
 - [`domains.md`](domains.md) — the `interval` and `relational` domains that ride these engines
 - [`induction.md`](induction.md) — the index algebra a loop consumer builds on the same kernel

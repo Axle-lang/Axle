@@ -2,7 +2,7 @@
 //! position-independent [`MemoryEffectSpec`].
 //!
 //! Attaching an LLVM `memory(…)` attribute is the kernel's mechanism
-//! ([`annotate::apply_fn_memory_effect`]); the L0 kernel names
+//! ([`annotate::apply_fn_memory_effect`]); the kernel names
 //! no Axle type. This shim carries the two facts that are the back-end's
 //! to own: the mapping from the semantic [`MemoryEffect`] enum onto the
 //! kernel's three-location spec, and the policy of *skipping* the attach

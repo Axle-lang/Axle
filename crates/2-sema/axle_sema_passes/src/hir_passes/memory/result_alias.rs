@@ -40,7 +40,7 @@ use axle_hir::{DeclaredNativeResult, HirExpr, HirExprKind, HirFunction, HirProgr
 use axle_hir_core::FunctionId;
 
 use axle_sema_facts::ownership::retention::OwnershipFacts;
-use axle_sema_kernel::ownership::decide::{ResultAliasTable, ReturnShape, ReturnSource};
+use axle_sema_ownership::decide::{ResultAliasTable, ReturnShape, ReturnSource};
 
 use crate::hir_analyses::memory::launch_result::result_may_borrow_arguments;
 use crate::hir_passes::drop_insertion::ProgramCallees;
@@ -137,9 +137,9 @@ fn input_position(f: &HirFunction, expr: &HirExpr) -> Option<usize> {
 
 #[cfg(test)]
 mod tests {
-    use crate::tests::analyze_code;
+    use axle_hir_core::ResultAlias;
 
-    use axle_sema_kernel::ownership::decide::ResultAlias;
+    use crate::tests::analyze_code;
 
     use super::*;
 

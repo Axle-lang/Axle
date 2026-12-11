@@ -52,11 +52,9 @@
 //! kernel's [`Unconverged`] refusal.
 
 use axle_hir::{HirFunction, HirProgram, HirSuperCall};
-use axle_hir_core::FunctionId;
+use axle_hir_core::{FunctionId, KeptAt, Retention};
 
-use axle_sema_kernel::ownership::decide::{
-    CaptureWalk, KeptAt, Retention, RetentionTable, Unconverged,
-};
+use axle_sema_ownership::decide::{CaptureWalk, RetentionTable, Unconverged};
 
 use super::capture::{capture_channels_policy, CapturePolicy, LentPlaceAddress, PassedArgument};
 use crate::ownership::retention::OwnershipFacts;

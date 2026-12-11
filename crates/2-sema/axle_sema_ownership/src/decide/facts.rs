@@ -3,10 +3,9 @@
 //! Every field is a property of the storage — does it outlive its frame, where
 //! does it leave — never the spelling of the node that allocated it.
 
-use super::{
-    release::{LeakReason, ReclaimingTier},
-    retention::Retention,
-};
+use axle_hir_core::{DepartureKind, Retention};
+
+use super::release::ReclaimingTier;
 
 /// How far the allocation reaches beyond the code that makes it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -60,42 +59,6 @@ pub enum DepartureReach<L> {
     /// From one statement of the frame's own block on: until it, the frame
     /// still owns the value, and every exit before it releases.
     FromStatement,
-}
-
-/// The way a value leaves the frame that allocated it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum DepartureKind<T> {
-    /// Handed to a launched task that releases it.
-    Launch,
-    /// Passed to a callee's `own` parameter.
-    OwnParam,
-    /// Moved into a container slot.
-    Container,
-    /// Stored into an owned field.
-    Field,
-    /// Handed to a holder the producer proves without naming: the caller that
-    /// receives a returned value, a handler that receives a thrown one, a place
-    /// the frame does not reclaim.
-    HandedOn,
-    /// Released by a `drop` the program writes, where it is written rather
-    /// than at the frame's exit.
-    Dropped,
-    /// Shared under a count: the last drop releases.
-    Counted,
-    /// An owned value that becomes counted storage at this door (`share x`):
-    /// from the door on the count releases it, and on a path that skips the
-    /// door the frame still owns it.
-    IntoCount,
-    /// Returned by a join, the frame releasing after it.
-    Join {
-        /// The join that returns it.
-        join: T,
-    },
-    /// Left unreleased on purpose.
-    Leaks {
-        /// Why.
-        reason: LeakReason,
-    },
 }
 
 /// One way the value leaves the frame, and on which paths.

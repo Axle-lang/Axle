@@ -28,9 +28,7 @@
 
 use axle_common::OwnershipKind;
 use axle_hir::{HirCallTarget, HirExpr, HirFunction, HirProgram};
-use axle_hir_core::{BodyKeep, ContainerMove, FunctionId, LocalId};
-
-use axle_sema_kernel::ownership::decide::{ResultAlias, Retention};
+use axle_hir_core::{BodyKeep, ContainerMove, FunctionId, LocalId, ResultAlias, Retention};
 
 use crate::call::resolve::ALLOC_SELF_OFFSET;
 use crate::call::trait_rows::TraitRows;

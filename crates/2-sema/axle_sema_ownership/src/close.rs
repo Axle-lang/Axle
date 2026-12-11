@@ -54,7 +54,7 @@ impl<K> Closed<K> {
     }
 
     /// Storage nobody vouched for, so every claim on it came back
-    /// [`crate::ownership::Claim::Unproven`]. Not a defect of the ledger's:
+    /// [`crate::Claim::Unproven`]. Not a defect of the ledger's:
     /// the fact that would let it through is one no producer supplied, which
     /// is what a consumer reads when it asks why some storage is not released.
     pub fn unproven(&self) -> &[K] {
@@ -97,7 +97,7 @@ impl<K: Eq + Hash + Clone, P, R> ReleaseLedger<K, P, R> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ownership::Claim;
+    use crate::Claim;
 
     type Ledger = ReleaseLedger<&'static str, (), &'static str>;
 

@@ -12,11 +12,9 @@ use axle_diagnostics::Span;
 use axle_hir_core::{
     AsyncDropKind, AsyncFrameArrayDrop, AsyncFrameDrop, AtomicLowering, CallConvention, CrateId,
     FailureRecord, FpMode, FunctionId, Heat, HirFunctionKind, HirType, InlineHint, InlineRequest,
-    IntrinsicLowering, LocalId, PointerNullability, Reach, SelfAbiKind, SlotWindow, TypeId,
-    UpsertRole, Visibility, Wait,
+    IntrinsicLowering, LocalId, PointerNullability, Reach, ResultAlias, Retention, SelfAbiKind,
+    SlotWindow, TypeId, UnwindOwner, UpsertRole, Visibility, Wait,
 };
-
-use axle_sema_kernel::ownership::decide::{ResultAlias, Retention, UnwindOwner};
 
 use crate::expr::ClosureEnvLayout;
 use crate::program::model::binding::{self, HirParameter};

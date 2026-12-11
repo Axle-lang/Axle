@@ -20,7 +20,7 @@ use axle_diagnostics::Span;
 use axle_hir::{HirCallTarget, HirExpr, HirTraitMethod, HirTypeDef};
 use axle_hir_core::{HirType, TypeId};
 
-use axle_sema_kernel::dataflow::{walk_ordered, Order};
+use axle_hir_core::ty::hierarchy::{walk_ordered, Order};
 
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;

@@ -23,7 +23,7 @@
 //! **Every node is yielded once**, on its first visit, so a diamond does not
 //! duplicate and a cycle terminates.
 //!
-//! Language-agnostic (L0, R-09): a node is anything the caller can clone, hash
+//! A node is anything the caller can clone, hash
 //! and compare.
 
 use std::collections::{HashSet, VecDeque};
@@ -58,7 +58,7 @@ pub enum Order {
 ///
 /// # Examples
 /// ```
-/// use axle_sema_kernel::dataflow::{walk_ordered, Order};
+/// use axle_hir_core::ty::hierarchy::{walk_ordered, Order};
 ///
 /// // A diamond: 0 → {1, 2}, both → 3.
 /// let succ = |n: u32| match n {

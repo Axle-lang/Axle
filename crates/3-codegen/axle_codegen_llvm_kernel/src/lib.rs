@@ -1,7 +1,7 @@
 #![deny(unsafe_code)]
 #![deny(unreachable_pub)]
-//! Layer: L0 — Kernel — language-agnostic mechanism.
-//! Depends on: axle_common (L1).
+//! Layer: L3 — Infrastructure — language-agnostic back-end mechanism, below the lowering that drives it.
+//! Depends on: axle_common (L0).
 //!
 //! LLVM IR construction kernel — the HIR-agnostic **mechanism** `axle_codegen`
 //! builds its lowerers on. It owns the LLVM plumbing a back end would otherwise

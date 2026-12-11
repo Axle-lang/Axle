@@ -91,29 +91,36 @@ RULES=(
     "axle_sema_passes         axle_sema                The passes sit BELOW the driver"
     "axle_sema_passes         axle_codegen             A pass runs before codegen, not from it"
     "axle_sema_passes         axle_codegen_lowering       A pass runs before codegen, not from it"
-    "axle_sema_kernel         axle_sema_facts           L0 kernel must not depend on an Axle fact layer (R-09)"
-    "axle_codegen_llvm_kernel axle_sema_facts           L0 kernel must not depend on an Axle fact layer (R-09)"
-    "axle_sema_kernel         axle_hir                 L0 kernel must not depend on the HIR (R-09)"
-    "axle_sema_kernel         axle_ast                 L0 kernel must not depend on the AST (R-09)"
-    "axle_sema_kernel         axle_sema                L0 kernel sits below sema (R-09)"
-    "axle_sema_kernel         axle_diagnostics         L0 kernel depends only on axle_common (R-09)"
+    "axle_sema_kernel         axle_sema_facts           kernel must not depend on an Axle fact layer (R-09)"
+    "axle_codegen_llvm_kernel axle_sema_facts           kernel must not depend on an Axle fact layer (R-09)"
+    "axle_sema_kernel         axle_hir                 kernel must not depend on the HIR (R-09)"
+    "axle_sema_kernel         axle_ast                 kernel must not depend on the AST (R-09)"
+    "axle_sema_kernel         axle_sema                kernel sits below sema (R-09)"
+    "axle_sema_kernel         axle_diagnostics         kernel depends only on axle_common (R-09)"
     "axle_interval            axle_sema_kernel         The interval algebra sits below the engines that solve over it"
+    "axle_sema_ownership      axle_hir                 The release engine is generic over names: it reads no HIR node"
+    "axle_sema_ownership      axle_ast                 The release engine reads no AST"
+    "axle_sema_ownership      axle_sema_facts          The release engine sits below the fact layer"
+    "axle_sema_ownership      axle_sema_passes         The release engine sits below every pass family"
+    "axle_sema_ownership      axle_sema                The release engine sits below the sema driver"
+    "axle_codegen_lowering    axle_sema_ownership      CODEGEN must not import sema"
+    "axle_codegen             axle_sema_ownership      CODEGEN must not import sema"
     "axle_hir_core            axle_sema_kernel         The vocabulary of the HIR names no engine of sema"
     "axle_hir_core            axle_diagnostics         The vocabulary carries no span: a span belongs to a node"
     "axle_hir_core            axle_sema_decisions      The vocabulary of the HIR names no record of a compilation run"
     "axle_hir                 axle_sema_decisions      The model of a program names no record of a compilation run"
     "axle_hir                 axle_hir_exports         The model of a program names no export blob of a library"
-    "axle_codegen_llvm_kernel axle_hir                 L0 kernel must not depend on the HIR (R-09)"
-    "axle_codegen_llvm_kernel axle_ast                 L0 kernel must not depend on the AST (R-09)"
-    "axle_codegen_llvm_kernel axle_sema                L0 kernel sits below sema (R-09)"
-    "axle_codegen_llvm_kernel axle_codegen             L0 kernel sits below codegen (R-09)"
-    "axle_codegen_llvm_kernel axle_codegen_lowering       L0 kernel sits below codegen (R-09)"
+    "axle_codegen_llvm_kernel axle_hir                 kernel must not depend on the HIR (R-09)"
+    "axle_codegen_llvm_kernel axle_ast                 kernel must not depend on the AST (R-09)"
+    "axle_codegen_llvm_kernel axle_sema                kernel sits below sema (R-09)"
+    "axle_codegen_llvm_kernel axle_codegen             kernel sits below codegen (R-09)"
+    "axle_codegen_llvm_kernel axle_codegen_lowering       kernel sits below codegen (R-09)"
     "axle_codegen_kernel        axle_codegen_llvm_kernel The neutral core names no code generator"
     "axle_codegen_kernel        inkwell                  The neutral core names no code generator"
     "axle_codegen_kernel        axle_common              The neutral core names no Axle vocabulary: it has no dependency"
-    "axle_codegen_kernel        axle_hir                 L0 kernel must not depend on the HIR (R-09)"
-    "axle_codegen_kernel        axle_codegen             L0 kernel sits below codegen (R-09)"
-    "axle_codegen_kernel        axle_codegen_lowering       L0 kernel sits below codegen (R-09)"
+    "axle_codegen_kernel        axle_hir                 kernel must not depend on the HIR (R-09)"
+    "axle_codegen_kernel        axle_codegen             kernel sits below codegen (R-09)"
+    "axle_codegen_kernel        axle_codegen_lowering       kernel sits below codegen (R-09)"
     "axle_link                axle_codegen_llvm_kernel The link names no back end: it is lent its linker"
     "axle_link                inkwell                  The link names no back end: it is lent its linker"
     "axle_link                axle_codegen             The link is handed objects by codegen, not the reverse"
@@ -122,7 +129,7 @@ RULES=(
     "axle_link                axle_sema_facts           The link reads object files, never the program"
     "axle_link                axle_sema                The link reads object files, never the program"
     "axle_link                axle_diagnostics         A link failure is about a file or a host, never a span"
-    "axle_codegen_llvm_kernel axle_link                L0 kernel sits below the link (R-09)"
+    "axle_codegen_llvm_kernel axle_link                kernel sits below the link (R-09)"
     "axle_runtime             axle_sema                Runtime cannot depend on sema"
     "axle_runtime             axle_sema_core           Runtime cannot depend on sema"
     "axle_runtime             axle_sema_lowering       Runtime cannot depend on sema"
@@ -256,17 +263,9 @@ for crate in "${!MANIFEST[@]}"; do
 done
 
 # Upward edges that are declared and accepted, each "<crate>:<dep>". An entry
-# here is a claim somebody made, not a hole: the kernels reach `axle_common`
-# for its machine-integer vocabulary (`IntKind` / `IntBits`,
-# `strength_reduce`), which names no language, and say so in their own
-# `//! Depends on:` line. *Which part* of that crate a kernel may read is
-# R-09's answer, held by check_l0_purity.sh: the layout and ABI halves are
-# policy and stay above. This gate holds the edge; that one holds its shape.
-DECLARED_UPWARD=(
-    "axle_sema_kernel:axle_common"
-    "axle_interval:axle_common"
-    "axle_codegen_llvm_kernel:axle_common"
-)
+# here is a claim somebody made, not a hole. None stands today: the vocabulary
+# every kernel reads (`axle_common`) sits on L0 with them.
+DECLARED_UPWARD=()
 
 is_declared_upward() {
     local key="$1" k

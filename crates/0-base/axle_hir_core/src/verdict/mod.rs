@@ -50,7 +50,7 @@
 //! | `control/` | what a control construct can be observed to do, and what is proved of a loop's iterations |
 //! | `effects/` | what a call may do to memory its caller sees |
 //! | `function/` | whether a build can run a function, and the contracts stated for every call of it |
-//! | `memory/` | what an allocation or a refcounted object is owed |
+//! | `memory/` | what an allocation or a refcounted object is owed, what a call's inputs flow into (what a function keeps of one, which one its result names), and who releases what a constructor abandons |
 //!
 //! # Defaults
 //!
@@ -101,7 +101,7 @@ pub use memory::{
     AbandonedBlockRelease, AllocEscape, AllocationShape, ArrayCountCheck, ArrayCountProof,
     ArrayElementCleanup, ArrayRelease, AsyncDropKind, AsyncFrameArrayDrop, AsyncFrameDrop,
     BodyKeep, CallerElements, ClassSharing, ContainerMove, CountCeiling, CountSource,
-    ElementOwnership, FrameConfinement, HandedRelease, HirAllocStrategy, LastDrop,
-    RefcountAtomicity, SharingSite, SharingWitness, SharingWitnessKind, SlotOwnership, StoreShape,
-    TraitReleaseBody,
+    DepartureKind, ElementOwnership, FrameConfinement, HandedRelease, HirAllocStrategy, KeptAt,
+    LastDrop, LeakReason, RefcountAtomicity, ResultAlias, Retention, SharingSite, SharingWitness,
+    SharingWitnessKind, SlotOwnership, StoreShape, TraitReleaseBody, UnwindOwner,
 };

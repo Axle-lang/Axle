@@ -62,7 +62,7 @@ use axle_hir_core::{
 use axle_sema_facts::ownership::reclaim::CleanMoveIns;
 use axle_sema_facts::ownership::retention::OwnershipFacts;
 use axle_sema_facts::ownership::strings::OwnedStringProducers;
-use axle_sema_kernel::ownership::Arity;
+use axle_sema_ownership::Arity;
 
 use crate::hir_passes::memory::drop_insertion::bindings::sole_use_temps::{
     LiteralSources, SoleUseTemps,

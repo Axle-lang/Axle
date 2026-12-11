@@ -10,9 +10,10 @@
 
 use std::collections::BTreeMap;
 
-use super::release::LeakReason;
+use axle_hir_core::LeakReason;
+
 use super::table::Filed;
-use crate::ownership::close::Closed;
+use crate::close::Closed;
 
 /// Where a field's release is owed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]

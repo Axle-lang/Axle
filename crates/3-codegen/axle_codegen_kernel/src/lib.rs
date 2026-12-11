@@ -1,6 +1,6 @@
 #![deny(unsafe_code)]
 #![deny(unreachable_pub)]
-//! Layer: L0 — Kernel — language-agnostic mechanism.
+//! Layer: L3 — Infrastructure — language-agnostic back-end mechanism, below the lowering that drives it.
 //! Depends on: nothing in-workspace.
 //!
 //! The back end's neutral core: the mechanisms a code generator needs that

@@ -11,7 +11,7 @@
 //! bounds the work on a legitimately deep chain and enforces a language-level
 //! limit. Pass `u32::MAX` for cycle safety alone.
 //!
-//! Language-agnostic (L0, R-09): a node is anything the caller can copy, hash
+//! A node is anything the caller can copy, hash
 //! and compare, and `step` is the caller's — so one driver walks a chain whose
 //! edges live in a built table and one whose edges are still declarations.
 
@@ -96,7 +96,7 @@ impl<N: Copy + Eq + Hash> Chain<N> {
 ///
 /// # Examples
 /// ```
-/// use axle_sema_kernel::graph::chain::{walk_chain, ChainEnd};
+/// use axle_hir_core::ty::hierarchy::{walk_chain, ChainEnd};
 ///
 /// // 3 → 2 → 1 → 0, then no parent.
 /// let c = walk_chain(3u32, 16, |n| n.checked_sub(1));

@@ -1,5 +1,5 @@
 //! Layer: L3 — Infrastructure — concrete implementations and driver-shared tools.
-//! Depends on: axle_codegen_kernel (L0), axle_codegen_llvm_kernel (L0), axle_common (L1),
+//! Depends on: axle_codegen_kernel (L0), axle_codegen_llvm_kernel (L0), axle_common (L0),
 //! axle_diagnostics (L1), axle_hir (L1), axle_hir_exports (L1), axle_hir_core (L1), axle_interval (L0), axle_link (L3).
 //!
 //! The lowering of a typed HIR program into in-memory LLVM modules. It runs no

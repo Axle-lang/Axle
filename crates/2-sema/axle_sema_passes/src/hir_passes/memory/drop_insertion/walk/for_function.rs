@@ -22,7 +22,7 @@ use axle_hir_core::{CallerElements, HirNodeId, HirType, LocalId, ParamId, Pointe
 
 use axle_sema_facts::ownership::index_only::IndexOnlyLocals;
 use axle_sema_facts::ownership::reclaim::clean_move_in_locals;
-use axle_sema_kernel::ownership::ExitFrames;
+use axle_sema_ownership::ExitFrames;
 
 use super::carried_fields::NamedFieldStores;
 use super::walker::{BlockPosition, Walker};

@@ -22,9 +22,7 @@
 
 use axle_hir::{HirCallTarget, HirProgram, ObjectAddress};
 use axle_hir_core::builtins::builtin_retains_arg;
-use axle_hir_core::{ContainerMove, HirType};
-
-use axle_sema_kernel::ownership::decide::ResultAlias;
+use axle_hir_core::{ContainerMove, HirType, ResultAlias};
 
 use super::OwnershipFacts;
 

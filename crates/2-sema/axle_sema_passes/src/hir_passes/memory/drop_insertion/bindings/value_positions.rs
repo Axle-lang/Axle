@@ -26,7 +26,7 @@
 use std::collections::{HashMap, HashSet};
 use std::ptr;
 
-use axle_hir_core::{HirNodeId, LocalId};
+use axle_hir_core::{DepartureKind, HirNodeId, LocalId};
 
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
@@ -35,7 +35,6 @@ use axle_hir::{
 };
 
 use axle_sema_facts::ownership::reclaim::field_value_is_fresh;
-use axle_sema_kernel::ownership::decide::DepartureKind;
 
 use super::call_moves::CallMoves;
 use super::sole_use_temps::{LiteralSources, SoleUseTemps};

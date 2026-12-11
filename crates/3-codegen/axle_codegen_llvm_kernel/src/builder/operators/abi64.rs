@@ -68,7 +68,7 @@ const BAD_FLOAT_WIDTH: &str = "abi64: a float encoding must be 32 or 64 bits wid
 ///
 /// Deliberately *not* a description of a source type: a width plus an
 /// extension rule is everything LLVM needs, and keeping it at that level is
-/// what lets this live in the L0 kernel. The back-end owns the projection
+/// what lets this live in the kernel. The back-end owns the projection
 /// from its own types onto these encodings.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Abi64Encoding {

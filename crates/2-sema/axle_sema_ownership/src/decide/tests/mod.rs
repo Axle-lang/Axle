@@ -1,6 +1,8 @@
 //! Tests of the decision layer: the fixpoint, the rule table, the table's
 //! floor and the two-way field check.
 
+use axle_hir_core::{DepartureKind, KeptAt, LeakReason, Retention, UnwindOwner};
+
 use super::*;
 
 mod claims;

@@ -13,11 +13,10 @@
 //! through — state it handed on, and so do several recorded doors, which no
 //! single kind names.
 
-use axle_hir_core::{AllocEscape, HirNodeId, LocalId};
+use axle_hir_core::{AllocEscape, DepartureKind, HirNodeId, LeakReason, LocalId};
 
-use axle_sema_kernel::ownership::decide::{
-    decide, ConstructorRaising, Departure, DepartureKind, DepartureReach, Departures, Escape,
-    LeakReason,
+use axle_sema_ownership::decide::{
+    decide, ConstructorRaising, Departure, DepartureReach, Departures, Escape,
 };
 
 use super::table::exits_owed_by;
@@ -156,7 +155,7 @@ impl HeapSite {
 
 #[cfg(test)]
 mod tests {
-    use axle_sema_kernel::ownership::decide::{Refusal, ReleaseOwner};
+    use axle_sema_ownership::decide::{Refusal, ReleaseOwner};
 
     use super::*;
 

@@ -2,7 +2,7 @@
 
 use super::rules::{always, site};
 use super::*;
-use crate::ownership::Closed;
+use crate::Closed;
 
 #[test]
 fn test_decision_table_second_filing_held() {

@@ -28,7 +28,7 @@ use axle_hir_core::{
     UnaryOp,
 };
 
-use axle_sema_kernel::ownership::decide::Refusal;
+use axle_sema_ownership::decide::Refusal;
 
 use super::driver::run;
 use super::unwind::unwind_stamp::stamp_node_unwind_cleanups;

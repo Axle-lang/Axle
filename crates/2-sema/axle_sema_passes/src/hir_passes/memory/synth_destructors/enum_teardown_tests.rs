@@ -12,7 +12,7 @@ use axle_hir::{
     HirParameter, HirProgram, HirStmt, HirStmtKind, HirTypeDef, HirVariableDecl,
 };
 
-use axle_sema_kernel::ownership::decide::{FieldClaimCheck, FieldClaims};
+use axle_sema_ownership::decide::{FieldClaimCheck, FieldClaims};
 
 use super::{prune, TeardownClaims};
 use crate::hir_analyses::ffi_string_ownership::OwnedStringFacts;

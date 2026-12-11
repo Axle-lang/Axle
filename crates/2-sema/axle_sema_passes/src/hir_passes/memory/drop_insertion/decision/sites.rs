@@ -23,12 +23,12 @@
 use std::collections::{BTreeSet, HashMap};
 
 use axle_diagnostics::Span;
-use axle_hir_core::{AllocEscape, HirAllocStrategy, HirNodeId};
+use axle_hir_core::{AllocEscape, HirAllocStrategy, HirNodeId, LeakReason};
 
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{HirBlock, HirExpr, HirExprKind, HirStmt, HirStmtKind};
 
-use axle_sema_kernel::ownership::decide::{LeakReason, ReclaimingTier};
+use axle_sema_ownership::decide::ReclaimingTier;
 
 use super::facts::{counted_site, leaked_site, tier_site};
 use super::heap_site::HeapSite;
@@ -227,7 +227,7 @@ impl HirVisit for SiteScan {
 
 #[cfg(test)]
 mod tests {
-    use axle_sema_kernel::ownership::decide::{decide, ReleaseOwner};
+    use axle_sema_ownership::decide::{decide, ReleaseOwner};
 
     use super::*;
     use crate::tests;

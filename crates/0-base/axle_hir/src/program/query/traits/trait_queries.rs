@@ -8,7 +8,7 @@
 
 use axle_hir_core::TypeId;
 
-use axle_sema_kernel::dataflow::{walk_ordered, Order};
+use axle_hir_core::ty::hierarchy::{walk_ordered, Order};
 
 use crate::program::{HirProgram, HirTypeDef};
 

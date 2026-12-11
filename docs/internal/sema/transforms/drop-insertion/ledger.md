@@ -5,7 +5,7 @@ which release statements the pass can emit (the vocabulary), and how a storage
 backing receives **one** release, with the withholdings that take a binding out of
 that answer.
 
-The ledger named here is the kernel's `axle_sema_kernel::ownership::ReleaseLedger`,
+The ledger named here is the kernel's `axle_sema_ownership::ReleaseLedger`,
 the bookkeeping of one body's releases. It is not an open-work list.
 
 ## What it emits
@@ -36,7 +36,7 @@ runs the concrete class's dtor (when it has one), then the object's release.
 ## One backing, one release
 
 Every single-owner cleanup is filed against the *storage*, not the binding that
-names it. The filing lives in the kernel's `axle_sema_kernel::ownership::ReleaseLedger`.
+names it. The filing lives in the kernel's `axle_sema_ownership::ReleaseLedger`.
 
 - A re-bind (`let b = a`) and a field projection parked in a local
   (`let old = obj.buf`) each give one piece of storage a second name. A second

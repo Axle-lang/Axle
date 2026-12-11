@@ -15,7 +15,7 @@
 
 use axle_ast::declaration::ClassDecl;
 
-use axle_sema_kernel::dataflow::{walk_ordered, Order};
+use axle_hir_core::ty::hierarchy::{walk_ordered, Order};
 
 use super::as_named;
 use super::trait_source::{TraitScope, VisibleTrait};

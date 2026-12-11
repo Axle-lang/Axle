@@ -45,7 +45,7 @@ use axle_diagnostics::Span;
 use axle_hir::{HirExpr, HirExprKind, HirFunction, HirLValue, HirStmt, HirVariableDecl};
 use axle_hir_core::LocalId;
 
-use axle_sema_kernel::ownership::{BackingId, ReleaseLedger};
+use axle_sema_ownership::{BackingId, ReleaseLedger};
 
 use super::departure_doors::{DepartureDoors, Door};
 use super::door_marks::DoorMarks;

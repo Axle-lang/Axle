@@ -30,7 +30,7 @@ they are not repeated here. Four points decide most calls:
 | Where | What it answers |
 |---|---|
 | `docs/internal/overview/pipeline.md` | where a stage can attach |
-| `docs/internal/overview/crate-layout.md` and `docs/internal/overview/kernels.md` | the layer law (R-01…R-09) and the L0 kernels |
+| `docs/internal/overview/crate-layout.md` and `docs/internal/overview/kernels.md` | the layer law (R-01…R-09) and the kernels |
 | `docs/internal/sema/analyses/lowering-stamps.md` | the fact-carrier patterns already in use |
 | `docs/internal/sema/pipeline/overview.md` | why the pass order is what it is |
 | `crates/0-base/axle_hir_core/src/verdict/` | the total-enum carriers, in folders: `abi`, `access`, `arithmetic`, `class`, `control`, `effects`, `function`, `memory` |

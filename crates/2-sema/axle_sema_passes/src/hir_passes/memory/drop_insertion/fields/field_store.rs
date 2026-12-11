@@ -28,9 +28,9 @@
 //! to splice after the store, and the place rebound to what the store places.
 
 use axle_hir::{HirExpr, HirExprKind, HirLValue, HirStmt};
+use axle_hir_core::LeakReason;
 
-use axle_sema_kernel::ownership::decide::LeakReason;
-use axle_sema_kernel::ownership::Claim;
+use axle_sema_ownership::Claim;
 
 use super::decline::Decline;
 use super::snapshot::FieldPlace;
@@ -304,8 +304,8 @@ mod tests {
 
     use axle_hir::{HirAssignExpr, HirCallExpr, HirCallTarget, HirFieldExpr, HirStmtKind};
 
-    use axle_sema_kernel::ownership::decide::{LeakReason, ReleaseOwner};
-    use axle_sema_kernel::ownership::Origin;
+    use axle_sema_ownership::decide::ReleaseOwner;
+    use axle_sema_ownership::Origin;
 
     use std::collections::HashSet;
 

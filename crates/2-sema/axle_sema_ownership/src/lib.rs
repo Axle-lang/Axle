@@ -1,3 +1,6 @@
+//! Layer: L2 — Analysis — the exactly-once release engine of sema.
+//! Depends on: axle_hir_core (L0).
+//!
 //! Exactly-once release — the mechanism that makes a double free
 //! unrepresentable rather than merely defended against.
 //!
@@ -36,8 +39,10 @@
 //!   value it owned alone ([`CallerHandovers`]), solved over the call graph: a
 //!   callee's body cannot know what its callers still hold.
 //!
-//! Language-agnostic (L0, R-09): the name and the release plan are caller
-//! generics. Nothing here names an Axle type.
+//! The name and the release plan are caller generics; the verdicts the engine
+//! answers with and the program stores (`Retention`, `ResultAlias`,
+//! `UnwindOwner`, `LeakReason`, `DepartureKind`) are the HIR vocabulary's, in
+//! `axle_hir_core`.
 
 pub mod backing;
 pub mod close;

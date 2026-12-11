@@ -6,7 +6,7 @@ use axle_hir::visitor::{walk_hir_expr, walk_hir_function, walk_hir_lambda, HirVi
 use axle_hir::{HirExpr, HirExprKind, HirProgram, HirTypeDef};
 use axle_hir_core::{FunctionId, HirType, SharingSite, TypeId};
 
-use axle_sema_kernel::ownership::{Sharing, Source};
+use axle_sema_ownership::{Sharing, Source};
 
 use super::families::{self, Ledger};
 use super::places::OwningPlace;

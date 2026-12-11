@@ -28,7 +28,7 @@ L0  axle_interval, axle_sema_kernel, axle_codegen_kernel,
 - @docs/internal/overview/pipeline.md — where each stage sits, and why the order is an invariant.
 - @docs/internal/overview/ports.md — what each level may reach for from outside, and how target gating is expressed.
 
-## The L0 kernels — the boundary with teeth
+## The kernels — the boundary with teeth
 
 The kernels hold a repeated mechanism **once**, under every Axle domain type:
 the pass scheduler and fixpoint engines on the sema side, the guarded IR builder
@@ -46,7 +46,7 @@ the projection from the HIR onto the domain.
 - @docs/internal/overview/kernels/pass-scheduler.md — schedule, `requires` / `forbids` edges, and the `PassTier` each pass declares.
 - @docs/internal/overview/kernels/ir-builder.md — the guarded builder that is the single door to IR construction, so a raw builder is rejected.
 - @docs/internal/overview/kernels/domains.md, @docs/internal/overview/kernels/dataflow.md — the abstract domains and the fixpoint engines a consumer projects onto.
-- @docs/internal/overview/kernels/ownership.md — the exactly-once release ledger, and why the opposite failure is unreportable.
+- @docs/internal/sema/ownership-engine.md — the exactly-once release ledger, and why the opposite failure is unreportable.
 
 ## Deciding where something goes
 

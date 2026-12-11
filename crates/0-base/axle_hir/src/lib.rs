@@ -1,5 +1,5 @@
 //! Layer: L1 — Data / core — types and traits, no side effects.
-//! Depends on: axle_common (L1), axle_diagnostics (L1), axle_hir_core (L1), axle_interval (L0), axle_sema_kernel (L0).
+//! Depends on: axle_common (L0), axle_diagnostics (L0), axle_hir_core (L0), axle_interval (L0), axle_sema_kernel (L0).
 //!
 //! High-level IR — the typed contract between `axle_sema` (producer)
 //! and `axle_codegen` (consumer).
@@ -54,6 +54,7 @@
 //! A node asks nothing of the program and the program nothing of what walks it:
 //! the order above is held by the `hir-module-direction` lint rule.
 //!
+
 // === HIR modules ===
 pub mod build;
 pub mod expr;
@@ -114,13 +115,6 @@ pub use stmt::{
     HirWhileStmt, InclusiveStep, NestedItemRef, StmtSideEffect,
 };
 
-// The one re-export of another crate's names, and the layer law is why: the
-// ownership kernel's verdicts ride on `HirFunction` (`receiver_retention`,
-// `result_alias`, `unwind_owner`), codegen reads them, and codegen may not
-// depend on `axle_sema_kernel`.
-pub use axle_sema_kernel::ownership::decide::{
-    KeptAt, LeakReason, ResultAlias, Retention, UnwindOwner,
-};
 pub use visitor::{
     walk_block_rewrite, walk_hir_block, walk_hir_block_mut, walk_hir_catch_clause,
     walk_hir_catch_clause_mut, walk_hir_expr, walk_hir_expr_mut, walk_hir_field_init,

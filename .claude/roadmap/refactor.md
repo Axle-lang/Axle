@@ -3409,7 +3409,7 @@ Each of these is correct today only because the one caller does the right thing 
 
 **Guard**: `scale_bound` with a stale edge then `k = 0` (the target bound is `0`); `admit` with `trips = 2^64 + 1` refuses; `BlockId::from_index(u32::MAX as usize + 1)` is `None`; `members` order `[a, b]` unchanged after `repoint(a, a)`; `run_order` over a missing range fails a `debug_assert` and its test.
 **Where**: `crates/2-sema/axle_sema_kernel/src/` (the files named above).
-**Docs**: `docs/internal/overview/kernels/induction.md` (the wrap argument), `docs/internal/overview/kernels/ownership.md`.
+**Docs**: `docs/internal/overview/kernels/induction.md` (the wrap argument), `docs/internal/sema/ownership-engine.md`.
 **Size**: M
 
 ### §1070 — Doors of the LLVM kernel accept what they cannot prove 🟡

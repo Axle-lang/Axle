@@ -294,7 +294,7 @@ paths stay the hot ones and pay nothing for the extra answer.
 
 ## See also
 
-- [`../kernels.md`](../kernels.md) — the L0 kernels overview
+- [`../kernels.md`](../kernels.md) — the kernels overview
 - [`dataflow.md`](dataflow.md) — the fixpoint engines these domains feed
 - [`graph.md`](graph.md) — the graph a relational or interval fact is read at
 - [`induction.md`](induction.md) — the index algebra that proves a whole loop's accesses in one precheck

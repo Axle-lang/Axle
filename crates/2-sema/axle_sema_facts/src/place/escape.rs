@@ -43,7 +43,7 @@ use axle_hir::{
     HirTypeDef,
 };
 
-use axle_sema_kernel::ownership::Reach;
+use axle_sema_ownership::Reach;
 
 /// A body's escaping locals, answerable by id.
 #[derive(Debug, Default)]

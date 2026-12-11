@@ -102,6 +102,6 @@ and what each lowers to stay with the back end that registers them.
 
 ## See also
 
-- [`../kernels.md`](../kernels.md) — the L0 kernels overview
+- [`../kernels.md`](../kernels.md) — the kernels overview
 - [`ir-builder.md`](ir-builder.md) — the LLVM kernel
 - `crates/3-codegen/axle_codegen_kernel/src/` — implementation

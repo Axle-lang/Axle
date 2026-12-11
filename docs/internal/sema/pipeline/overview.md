@@ -117,7 +117,7 @@ later step depends on, and each phase method states its reason in a doc comment.
 ## The pass tables
 
 The ordered sequences (blocking checks, transforms, analyses) are authored as
-**pass tables** run by the L0 kernel driver `axle_sema_kernel::pass::Pipeline`.
+**pass tables** run by the kernel driver `axle_sema_kernel::pass::Pipeline`.
 
 ### A row
 

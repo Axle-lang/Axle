@@ -1,5 +1,5 @@
 //! Layer: L0 — Kernel — language-agnostic mechanism.
-//! Depends on: axle_common (L1), axle_interval (L0).
+//! Depends on: axle_common (L0), axle_interval (L0).
 //!
 //! Semantic construction kernel — Layer 0 (L0 KERNEL).
 //!
@@ -59,17 +59,6 @@
 //!   justification an engine reports beside its answer, so a caller can tell an
 //!   exhausted hop budget from a fact nothing bounds from a self-contradicting
 //!   store — three refusals a bare `false` collapses into one.
-//! - [`ownership`] — the exactly-once release discipline:
-//!   [`ownership::Backings`] collapses every name reaching one piece of storage
-//!   onto a single [`ownership::BackingId`], and [`ownership::ReleaseLedger`]
-//!   files at most one release against each, carrying the plan its allocation
-//!   determined. A second filing is **refused** ([`ownership::Claim::Held`]), so
-//!   a double free stops being a defect a producer must remember to avoid and
-//!   becomes a state the structure cannot hold. [`ownership::Reach`] holds
-//!   which names a value read through a name may point into. Beside them,
-//!   [`ownership::ExitFrames`] holds the blocks, loops and handlers a walk is
-//!   inside and answers which entries each way out runs, so no exit is served
-//!   from a slice the consumer computed itself.
 //! - [`claim`] — the first-claimant table ([`claim::ClaimTable`]): one key, one
 //!   holder, and every later claim learns who was first
 //!   ([`claim::ClaimOutcome`]) instead of the producer rescanning its rows.
@@ -92,7 +81,6 @@ pub mod dataflow;
 pub mod error;
 pub mod graph;
 pub mod induction;
-pub mod ownership;
 pub mod pass;
 pub mod provenance;
 pub mod relational;

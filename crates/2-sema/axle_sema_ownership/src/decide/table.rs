@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use super::release::Decision;
-use crate::ownership::close::Closed;
+use crate::close::Closed;
 
 /// The answer to filing a decision.
 #[must_use = "a refused filing means two rules decided one site"]

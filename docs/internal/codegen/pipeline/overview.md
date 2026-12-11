@@ -187,7 +187,7 @@ path is explicit, never silent.
 - [`dispatch.md`](dispatch.md) — how dispatchers are organised
 - [`bitcode-fold.md`](bitcode-fold.md) — the fold in step 2
 - [`../types/type-mapping.md`](../types/type-mapping.md) — the `Repr` each type maps to in pass 1
-- `crates/3-codegen/axle_codegen_llvm_kernel/README.md` — the L0 kernel's own contract (R-09, `tools/watchdogs/check_l0_purity.sh`)
+- `crates/3-codegen/axle_codegen_llvm_kernel/README.md` — the kernel's own contract (R-09, `tools/watchdogs/check_l0_purity.sh`)
 
 ## Limits / Uncabled
 

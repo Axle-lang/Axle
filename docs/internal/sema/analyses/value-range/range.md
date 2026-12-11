@@ -810,5 +810,5 @@ trap removed), so the analysis is conservative by construction. Six guarantees c
 - [div-guard.md](div-guard.md) — signed div/mod guard elision using divisor predicates
 - [`../relational.md`](../relational.md) — the relational bounds engine that closes what range cannot
 - [`../lowering-stamps.md`](../lowering-stamps.md) — sibling per-node stamps
-- [`../../../overview/crate-layout.md`](../../../overview/crate-layout.md) — the L0 kernel
+- [`../../../overview/crate-layout.md`](../../../overview/crate-layout.md) — the kernel
 - [../value-range.md](../value-range.md) — parent index

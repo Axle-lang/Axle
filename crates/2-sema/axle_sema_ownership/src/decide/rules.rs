@@ -4,12 +4,11 @@
 //! with [`ReleaseOwner::Unproven`] naming the refusal; no arm is a default, so a
 //! new fact or variant must be handled here before it compiles.
 
+use axle_hir_core::{DepartureKind, LeakReason, Retention, UnwindOwner};
+
 use super::{
-    facts::{
-        ConstructorRaising, Departure, DepartureKind, DepartureReach, Departures, Escape, SiteFacts,
-    },
-    release::{Decision, LeakReason, Refusal, ReleaseOwner, UnwindOwner},
-    retention::Retention,
+    facts::{ConstructorRaising, Departure, DepartureReach, Departures, Escape, SiteFacts},
+    release::{Decision, Refusal, ReleaseOwner},
 };
 
 /// Decide who releases the allocation `facts` describes.

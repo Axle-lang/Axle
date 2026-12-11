@@ -1,5 +1,5 @@
 //! Layer: L3 — Infrastructure — concrete implementations and driver-shared tools.
-//! Depends on: axle_codegen_llvm_kernel (L0), axle_common (L1), axle_hir (L1), axle_hir_exports (L1), axle_hir_core (L1),
+//! Depends on: axle_codegen_llvm_kernel (L0), axle_common (L0), axle_hir (L1), axle_hir_exports (L1), axle_hir_core (L0),
 //! axle_codegen_lowering (L3), axle_link (L3).
 //!
 //! The back end's driver: from a typed HIR program to a native artefact.

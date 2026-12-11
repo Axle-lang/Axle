@@ -13,16 +13,17 @@ question in the table, then check the layer rule before adding a dependency.
 
 | Crate | Layer | Role | README |
 |---|---|---|---|
-| `axle_common` | L1 | NodeId, ABI constants (`abi::*`), `limits::*`, `VectorizeHint`, `SimdCapabilities`, `Profiler` | `crates/0-base/axle_common/README.md` |
-| `axle_diagnostics` | L1 | Span, SourceId, SourceMap, SourceFile, SourceSpan, LspPosition/LspRange | `crates/0-base/axle_diagnostics/README.md` |
+| `axle_common` | L0 | NodeId, ABI constants (`abi::*`), `limits::*`, `VectorizeHint`, `SimdCapabilities`, `Profiler` | `crates/0-base/axle_common/README.md` |
+| `axle_diagnostics` | L0 | Span, SourceId, SourceMap, SourceFile, SourceSpan, LspPosition/LspRange | `crates/0-base/axle_diagnostics/README.md` |
 | `axle_ast` | L1 | AST nodes + AstVisitor | `crates/0-base/axle_ast/README.md` |
-| `axle_hir_core` | L1 | The vocabulary of the HIR, which names no node: the ids (`TypeId`, `LocalId`, `HirNodeId`, …), `HirType` and its classifiers (`ty/`), the operators, `verdict/` (the total enums a node holds for a decision sema makes and codegen transcribes), `stamp/` (the pass and rule behind each), `tables/` (builtins, primitive methods, intrinsics, atomics, vector math) and `naming/`. Reaches `axle_interval` (L0) for the interval a proven range stores | `crates/0-base/axle_hir_core/README.md` |
-| `axle_hir` | L1 | The tree and the program: the HIR nodes (`expr/`, `stmt/`, `pattern/`), `HirProgram` and its analysis side tables (`program/`), `HirVisit` / `HirVisitMut`, `build/` (rebuilding a sub-tree), `query/` (read-only derivations over one subtree, as methods), `pretty/` and `integrity/` (fingerprint, invariants, id census). Reaches `axle_hir_core` for everything a node is typed by or stamped with, `axle_sema_kernel` (L0) for the difference-bound store and the ownership verdicts its tables carry | `crates/0-base/axle_hir/README.md` |
+| `axle_hir_core` | L0 | The vocabulary of the HIR, which names no node: the ids (`TypeId`, `LocalId`, `HirNodeId`, …), `HirType` and its classifiers (`ty/`), the operators, `verdict/` (the total enums a node holds for a decision sema makes and codegen transcribes), `stamp/` (the pass and rule behind each), `tables/` (builtins, primitive methods, intrinsics, atomics, vector math) and `naming/`. Reaches `axle_interval` (L0) for the interval a proven range stores | `crates/0-base/axle_hir_core/README.md` |
+| `axle_hir` | L1 | The tree and the program: the HIR nodes (`expr/`, `stmt/`, `pattern/`), `HirProgram` and its analysis side tables (`program/`), `HirVisit` / `HirVisitMut`, `build/` (rebuilding a sub-tree), `query/` (read-only derivations over one subtree, as methods), `pretty/` and `integrity/` (fingerprint, invariants, id census). Reaches `axle_hir_core` for everything a node is typed by or stamped with, `axle_sema_kernel` (L0) for the difference-bound store its tables carry | `crates/0-base/axle_hir/README.md` |
 | `axle_hir_exports` | L1 | What a precompiled library exports to the compilations that import it: its modules, classes, traits, function signatures, constants, prelude and generic bodies (`schema/`), the bincode codec and the door that refuses a blob of another schema (`codec`), the searches by name and module path (`lookup/`). The standard library and the runtime's preloaded modules each ship one blob. Sits above `axle_hir` because an export embeds whole `HirFunction` bodies | `crates/0-base/axle_hir_exports/README.md` |
 | `axle_interval` | L0 | The integer interval domain: `Interval` (`[lo, hi]` over `i128` with ∓∞ sentinels — join / meet / widening, saturating arithmetic, bitwise and conversion transfers, the trip ceiling of a counted range) and `arith_fit` (whether a value or an operation's result stays inside its type's window). Depends only on `axle_common`; a crate of its own so the program model stores an interval without depending on a pass scheduler | `crates/0-base/axle_interval/README.md` |
-| `axle_sema_kernel` | L0 | Language-agnostic semantic kernel: `pass::Pipeline` (ordered pass driver, with tier + edge validation), `dataflow` (fixpoint engines incl. `solve_forward` and `forward_dataflow_widened`), `scope` (shadowing scope stack), `graph` (CFG assembly: `cfg::CfgGraph` predecessor accumulator + `dominators::DomTree`), `relational` (the difference-bound domain — sparse `hi − lo ≤ c` constraints over opaque keys with a hop-capped transitive query), `bounds` (the access obligation `0 ≤ idx < bound`, discharged from the interval and difference stores together), `induction` (what an index is worth on each iteration of a loop nest), `ownership` (exactly-once release), `annotation` (whether an `@name(…)` means something on a declaration), `claim` (the first-claimant table) and `provenance` (the justification an engine computes beside its answer). Depends on `axle_common` and on `axle_interval`, the interval domain its range engines solve over; references no Axle type. `axle_sema` builds its policy on top. See [`kernels.md`](kernels.md). | `crates/2-sema/axle_sema_kernel/README.md` |
-| `axle_codegen_kernel` | L0 | The back end's neutral core: the scoped caches (`BlockScoped` / `FnScoped`, `ScopedCacheSet`), `DenseMap`, the release walk above a floor (`Floor`, `Pending`, `Termination`) and the builtin router (`BuiltinDispatcher`). No dependency, so nothing in it can name LLVM or the HIR | `crates/3-codegen/axle_codegen_kernel/README.md` |
-| `axle_codegen_llvm_kernel` | L0 | Language-agnostic IR-construction kernel: `FnBuilder` (guarded block / branch / φ / memory assembly), the `downcast::expect_*` family, the `regions` that open and close a control-flow shape (`CondBranch`, `CondGuard`, `GuardChain`, `NullGuard`, `CountedLoop`, `TagSwitch`, `FastPath`, `SynthFn`), `bounds` and the `IndexProof` an `inbounds` GEP takes, `types::Repr`, `AbiLayout`, `globals`, `machine` (target machine, pass pipeline, object emit) and the `lld` door that links an image in-process. Depends only on `inkwell`, LLVM's own archives and the mechanism half of `axle_common`; references no HIR / Axle type. `axle_codegen` reaches it via `cg.ir()`; `IrError` maps back through one `From`. See [`kernels.md`](kernels.md). | `crates/3-codegen/axle_codegen_llvm_kernel/README.md` |
+| `axle_sema_kernel` | L0 | Language-agnostic semantic kernel: `pass::Pipeline` (ordered pass driver, with tier + edge validation), `dataflow` (fixpoint engines incl. `solve_forward` and `forward_dataflow_widened`), `scope` (shadowing scope stack), `graph` (CFG assembly: `cfg::CfgGraph` predecessor accumulator + `dominators::DomTree`), `relational` (the difference-bound domain — sparse `hi − lo ≤ c` constraints over opaque keys with a hop-capped transitive query), `bounds` (the access obligation `0 ≤ idx < bound`, discharged from the interval and difference stores together), `induction` (what an index is worth on each iteration of a loop nest), `annotation` (whether an `@name(…)` means something on a declaration), `claim` (the first-claimant table) and `provenance` (the justification an engine computes beside its answer). Depends on `axle_common` and on `axle_interval`, the interval domain its range engines solve over; references no Axle type. `axle_sema` builds its policy on top. See [`kernels.md`](kernels.md). | `crates/2-sema/axle_sema_kernel/README.md` |
+| `axle_sema_ownership` | L2 | The exactly-once release engine of sema: `Backings` (which names reach one storage), `ReleaseLedger` (one release per storage), `SharingLedger`, `Reach`, `ExitFrames`, `CallerHandovers`, and `decide` (the rule table, the retention and result-alias fixpoints). Generic over the name and the plan; the verdicts it answers with are `axle_hir_core`'s (`Retention`, `ResultAlias`, `UnwindOwner`, `LeakReason`, `DepartureKind`) | `crates/2-sema/axle_sema_ownership/README.md` |
+| `axle_codegen_kernel` | L3 | The back end's neutral core: the scoped caches (`BlockScoped` / `FnScoped`, `ScopedCacheSet`), `DenseMap`, the release walk above a floor (`Floor`, `Pending`, `Termination`) and the builtin router (`BuiltinDispatcher`). No dependency, so nothing in it can name LLVM or the HIR | `crates/3-codegen/axle_codegen_kernel/README.md` |
+| `axle_codegen_llvm_kernel` | L3 | Language-agnostic IR-construction kernel: `FnBuilder` (guarded block / branch / φ / memory assembly), the `downcast::expect_*` family, the `regions` that open and close a control-flow shape (`CondBranch`, `CondGuard`, `GuardChain`, `NullGuard`, `CountedLoop`, `TagSwitch`, `FastPath`, `SynthFn`), `bounds` and the `IndexProof` an `inbounds` GEP takes, `types::Repr`, `AbiLayout`, `globals`, `machine` (target machine, pass pipeline, object emit) and the `lld` door that links an image in-process. Depends only on `inkwell`, LLVM's own archives and the mechanism half of `axle_common`; references no HIR / Axle type. `axle_codegen` reaches it via `cg.ir()`; `IrError` maps back through one `From`. See [`kernels.md`](kernels.md). | `crates/3-codegen/axle_codegen_llvm_kernel/README.md` |
 | `axle_lexer` | L2 | Tokenisation via logos | `crates/1-frontend/axle_lexer/README.md` |
 | `axle_parser` | L2 | Recursive descent + Pratt → AST | `crates/1-frontend/axle_parser/README.md` |
 | `axle_sema_facts` | L2 | The derivations several `axle_sema` pass families read and none owns: the call graph and its resolution, the one HIR→CFG descent and the unwind-site list, the place classifiers, the ownership tables, the integer window/transfer pair. Sits **below** every pass family; `check_layers.sh` pins the edges that would invert that | `crates/2-sema/axle_sema_facts/README.md` |
@@ -71,25 +72,23 @@ question in the table, then check the layer rule before adding a dependency.
                          axle_internal_lint · axle_toolchain ·
                          axle_sema_testkit
                                        │
-  L3  infrastructure    axle_project · axle_fmt · axle_codegen_lowering ·
+  L3  infrastructure    axle_project · axle_fmt · axle_codegen_kernel ·
+                         axle_codegen_llvm_kernel · axle_codegen_lowering ·
                          axle_codegen · axle_link · axle_runtime ·
                          axle_reactor · axle_stdlib ·
                          axle_stdlib_macros · axle_tls
                                        │
-  L2  analysis           axle_lexer · axle_parser · axle_sema_facts · axle_sema_decisions · axle_sema_core · axle_sema_lowering · axle_sema_passes · axle_sema
+  L2  analysis           axle_lexer · axle_parser · axle_sema_facts · axle_sema_ownership · axle_sema_decisions · axle_sema_core · axle_sema_lowering · axle_sema_passes · axle_sema
                                        │
-  L1  domain              axle_common · axle_diagnostics · axle_ast · axle_hir_core · axle_hir · axle_hir_exports
+  L1  trees               axle_ast · axle_hir · axle_hir_exports
                                        │
-  L0  kernel                axle_interval · axle_sema_kernel ·
-                             axle_codegen_kernel · axle_codegen_llvm_kernel
-                             (R-09 — references no Axle domain type;
-                              filed under the phase that consumes it,
-                              not under its own layer number — R-07 header
-                              is what makes that edge legible)
+  L0  vocabulary          axle_common · axle_diagnostics · axle_interval · axle_hir_core ·
+                          axle_sema_kernel (kept here while the HIR stores its `Dbc`
+                          rows; R-09 — references no Axle domain type)
 ```
 
-- **L0 (kernel)** — language-agnostic mechanism (interval algebra, pass scheduler, fixpoint engine, IR builder); references no Axle domain type (R-09)
-- **L1 (domain)** — pure, no side effects, types + traits only
+- **L0 (vocabulary)** — what every phase names: ids, types, verdicts, `Span`, the interval algebra; plus `axle_sema_kernel`, the one kernel the HIR stores rows of (R-09)
+- **L1 (trees)** — the AST and the HIR; pure, no side effects, types + traits only
 - **L2 (analysis)** — pure functions on L1 structures (lexer, parser, sema)
 - **L3 (infrastructure)** — concrete implementations (LLVM codegen, runtime FFI, stdlib) + front-end support shared by the drivers (project/module resolution, source formatting)
 - **L4 (handlers)** — user entry points (CLI, LSP, bench, doc generator, MCP server)
@@ -123,7 +122,7 @@ whose rows refuse `axle_link` an edge to the LLVM kernel, to `inkwell` and to th
 HIR though each of them descends.
 
 ### R-06 — the back end reads the HIR and nothing above it
-`axle_codegen_lowering` and `axle_codegen` depend only on `axle_common` + `axle_diagnostics` + `axle_hir_core` + `axle_hir` among the domain crates, plus the L0 kernels (`axle_codegen_kernel`, `axle_codegen_llvm_kernel`) and `axle_link`.
+`axle_codegen_lowering` and `axle_codegen` depend only on `axle_common` + `axle_diagnostics` + `axle_hir_core` + `axle_hir` among the domain crates, plus the kernels (`axle_codegen_kernel`, `axle_codegen_llvm_kernel`) and `axle_link`.
 Never `axle_ast` / `axle_sema` / `axle_parser` / `axle_lexer` in either `Cargo.toml` `[dependencies]`.
 
 Between the two the edge runs one way: the driver names the lowering, and the lowering names no driver.
@@ -131,11 +130,11 @@ Between the two the edge runs one way: the driver names the lowering, and the lo
 ### R-07 — Layer declaration in every `lib.rs`
 ```rust
 //! Layer: L1 — Data / core — types and traits, no side effects.
-//! Depends on: axle_common (L1), axle_diagnostics (L1), axle_hir_core (L1), axle_interval (L0), axle_sema_kernel (L0).
+//! Depends on: axle_common (L0), axle_diagnostics (L0), axle_hir_core (L0), axle_interval (L0), axle_sema_kernel (L0).
 ```
 
 The header exists because the directory tree and the layer model are different
-partitions and disagree exactly at the L0 kernels, which are filed under the
+partitions and disagree exactly at the kernels, which are filed under the
 phase that consumes them — so `crates/0-base/axle_hir` depending on
 `crates/2-sema/axle_sema_kernel` reads as an upward edge and is not one. The
 declaration answers that where the question is asked.
@@ -151,8 +150,8 @@ test edge is not a layering edge, which is why `axle_sema_facts` can depend on
 ### R-08 — `axle_runtime` is linked into user binaries
 `crate-type = ["staticlib", "rlib"]`. The `staticlib` produces `libaxle_runtime.a`, linked by `axle_link` (via `lld`) into every user binary. The `rlib` is also depended on by `axle_cli`, `axle_lsp`, `axle_stdlib` (and, dev-only, the sema / codegen test suites) for shared type definitions (`AxleException`, `marshal::*`, class-name constants consumed by `axle_hir_exports`). What R-08 actually forbids is _string-literaling runtime symbol names on the compiler side_ — those go through `axle_common::abi::*`.
 
-### R-09 — L0 kernel crates stay Axle-agnostic
-The L0 kernel crates (`axle_interval`, `axle_sema_kernel`, `axle_codegen_llvm_kernel`) hold *mechanism*, not *policy*: an interval algebra, a generic pass scheduler, a monotone fixpoint engine, an LLVM IR builder. They reference no Axle domain type (`HirProgram`, `HirExpr`, `AxleType`, …), and beyond `inkwell` and LLVM's archives they depend on **one half** of `axle_common`.
+### R-09 — kernel crates stay Axle-agnostic
+The kernel crates (`axle_interval`, `axle_sema_kernel`, `axle_codegen_llvm_kernel`) hold *mechanism*, not *policy*: an interval algebra, a generic pass scheduler, a monotone fixpoint engine, an LLVM IR builder. They reference no Axle domain type (`HirProgram`, `HirExpr`, `AxleType`, …), and beyond `inkwell` and LLVM's archives they depend on **one half** of `axle_common`.
 
 The rule is about modules, not crates, because the crate holds both kinds. `IntKind` / `IntBits`, `strength_reduce`, `word` and `edit_distance` are mechanism — a width, an extension rule, the number theory of a magic multiply, a machine word's byte order, a string metric — and name no language, so a kernel reads them. `axle_common::limits`, `axle_common::abi` and `axle_common::word_access` are policy: `limits` states where a field of an *Axle* object lives (a dynamic array's `[cap|len]` prefix, a `Shared<T>`'s refcount header, a string's tagged length), `abi` names the symbols of Axle's runtime, and `word_access` names the word intrinsics an Axle program calls. A kernel that reads any of them is one a back end for another language cannot reuse, which is the whole of the rule. That half is what separates a mechanism worth extracting from a second copy of the back end. `axle_sema` / `axle_codegen` build their policy on top. `tools/watchdogs/check_l0_purity.sh` greps their sources and manifests; `tools/watchdogs/check_layers.sh` pins the forbidden edges. This is what makes the mechanic reusable and testable in isolation from Axle's semantics.
 
@@ -185,5 +184,5 @@ export LLVM_SYS_211_PREFIX=$(brew --prefix llvm@21)
 ## See also
 
 - [`pipeline.md`](pipeline.md) — how the crates fit together
-- [`kernels.md`](kernels.md) — the L0 kernels in detail (R-09 mechanism)
+- [`kernels.md`](kernels.md) — the kernels in detail (R-09 mechanism)
 - Detailed setup: project root `README.md`

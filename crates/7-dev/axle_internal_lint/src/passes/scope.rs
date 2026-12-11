@@ -27,7 +27,7 @@ pub const CODEGEN: Scope = Scope {
     crates: &["axle_codegen_lowering", "axle_codegen"],
 };
 
-/// Codegen and its L0 kernel: the emission surface, wherever it is written.
+/// Codegen and its kernel: the emission surface, wherever it is written.
 pub const CODEGEN_AND_KERNEL: Scope = Scope {
     crates: &[
         "axle_codegen_lowering",

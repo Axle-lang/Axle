@@ -37,10 +37,9 @@
 
 use axle_diagnostics::Span;
 use axle_hir::{HirAssignExpr, HirExpr, HirExprKind, HirLValue, HirStmt, NodeBuilder};
-use axle_hir_core::{HirNodeId, LocalId};
+use axle_hir_core::{HirNodeId, LeakReason, LocalId};
 
 use axle_sema_facts::ownership::reclaim::is_fresh_owned_alloc;
-use axle_sema_kernel::ownership::decide::LeakReason;
 
 use super::alias_handoff::AliasHandoff;
 use super::joined_displaced::AfterTasks;
@@ -284,8 +283,8 @@ mod tests {
     use axle_hir::{HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind};
     use axle_hir_core::{HirNodeId, HirType, LocalId};
 
-    use axle_sema_kernel::ownership::decide::ReleaseOwner;
-    use axle_sema_kernel::ownership::Origin;
+    use axle_sema_ownership::decide::ReleaseOwner;
+    use axle_sema_ownership::Origin;
 
     use super::super::store_rebind::{DisplacedBacking, StoreSite};
     use crate::hir_analyses::alloc_routing::ArrayBufferDrop;

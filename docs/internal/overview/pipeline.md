@@ -50,7 +50,7 @@ Orchestrated by [`axle_cli::pipeline`](/crates/6-tools/axle_cli/README.md).
    Stages: synthesis → name registration (preregister ids + signatures) → body lowering → freeze → pre-check transforms → blocking checks → post-check transforms → read-only analyses.
 
    The list above is the coarse shape. The executed sequence, in the order `SemaPipeline::run_recovering` runs it, is in the sema pipeline page; the crate README gives a coarser split.
-   The blocking-check order is held as data by the pass table in `pipeline/checks_schedule.rs`, run by the L0 kernel driver `axle_sema_kernel::pass::Pipeline`. Each row declares a `PassTier` — `Verify`, `Lower` or `Optimise` — and `check_order` refuses a table where an `Optimise` row precedes a `Verify` one, or where anything mandatory `requires` an optional pass. See [`../sema/pipeline/overview.md`](../sema/pipeline/overview.md).
+   The blocking-check order is held as data by the pass table in `pipeline/checks_schedule.rs`, run by the kernel driver `axle_sema_kernel::pass::Pipeline`. Each row declares a `PassTier` — `Verify`, `Lower` or `Optimise` — and `check_order` refuses a table where an `Optimise` row precedes a `Verify` one, or where anything mandatory `requires` an optional pass. See [`../sema/pipeline/overview.md`](../sema/pipeline/overview.md).
 4. **Codegen** — 3 passes: declare types → declare functions → emit bodies. See [`../codegen/pipeline/overview.md`](../codegen/pipeline/overview.md).
    Before the optimisation pass runs, `axle_stdlib::STDLIB_BITCODE` + `axle_runtime::RUNTIME_BITCODE` are folded into the user module by need: only the definitions the program reaches come in, and a whole fold is the fallback when the need cannot be computed.
    A handful of hot native (Rust) runtime leaves (`axle_runtime::RUNTIME_NATIVE_IR` — the `Shared<T>` free/downgrade/upgrade trio and the string free/length-read leaves) are imported as `available_externally` so LLVM inlines them at the call site instead of crossing the opaque `libaxle_runtime.a` boundary.
@@ -100,7 +100,7 @@ Notes:
 
 The pipeline upholds the following invariants. They are enforced either by tooling or by compile-time exhaustiveness:
 
-- **Layering (R-01 … R-09).** No `use` of `axle_codegen::*` in sema or vice versa; L1 crates never import from L2/L3/L4; the L0 kernel crates reference no Axle domain type. `tools/watchdogs/check_layers.sh` rejects violations.
+- **Layering (R-01 … R-09).** No `use` of `axle_codegen::*` in sema or vice versa; L1 crates never import from L2/L3/L4; the kernel crates reference no Axle domain type. `tools/watchdogs/check_layers.sh` rejects violations.
 - **Centralised string surfaces.** Runtime ABI symbol names live in `axle_common::abi::*`. LLVM label strings (`"entry"`, `"then"`, etc.) live in `axle_codegen_lowering::labels::*`. Codegen diagnostic strings live in `axle_codegen_lowering::error::msg::*`; sema diagnostic strings live in `SemanticError::*` factories.
 - **Single codegen path.** `axle_codegen` has no `axle_ast` dependency at all, and no front-end or sema dependency in its normal dependencies; `axle_lexer`, `axle_parser` and `axle_sema` appear only as dev-dependencies, for its tests.
 - **Sema owns all checks.** Ownership / exception / type / escape walkers live as sibling top-level modules of `axle_sema_passes` (`hir_checks/`, `hir_passes/memory/escape/`, `hir_analyses/`) and are scheduled by `axle_sema_passes::pipeline`, which `axle_sema::analyze_with_opts` runs — there is no separate analyser crate.
@@ -143,7 +143,7 @@ The `tools/watchdogs/check_*.sh` family validates each invariant in CI:
 | `axle_internal_lint` `vestigial-handle` | A `handle : i64` field only lives on a real handle class (one with a constructor or methods that populate it) |
 | `check_hash_seed_before_use.sh` | The seed store's predicate stays wired: `HirProgram::uses_hash_key` is written only by the whole-program `hir_analyses::hash_key_usage` (never by an AST-lowering site, which is blind to the container templates), the analysis is scheduled, `emit_hash_seed_init` stays in `main`'s prologue, and no pre-main static initialiser is emitted — so no `hash_key` ever hashes against the zero key (the HashDoS guard at the codegen boundary) |
 | `check_platform_cross.sh` | The platform-bearing crates (`axle_runtime`, `axle_stdlib`) must `cargo check` for each of `x86_64-pc-windows-gnu`, `x86_64-unknown-linux-gnu`, `aarch64-unknown-linux-gnu` and `aarch64-pc-windows-msvc`; every OS-specific lives behind a single seam, so an import outside it fails the gate instead of breaking the other platform; the `stdlib.bc` / `runtime.bc` each cross build writes must carry that target's triple, not the host's. `axle_tls` is out of scope: `ring` compiles C, so cross-checking it needs a cross `cc` |
-| `check_l0_purity.sh` | The L0 kernel crates (`axle_interval`, `axle_sema_kernel`, `axle_codegen_llvm_kernel`) reference no Axle domain type and depend only on `axle_common` / `axle_interval` / `inkwell` (R-09) |
+| `check_l0_purity.sh` | The kernel crates (`axle_interval`, `axle_sema_kernel`, `axle_codegen_llvm_kernel`) reference no Axle domain type and depend only on `axle_common` / `axle_interval` / `inkwell` (R-09) |
 | `axle_internal_lint` `raw-builder-in-codegen` | Every codegen IR op goes through `axle_codegen_llvm_kernel`'s guarded `FnBuilder` (`cg.ir()`); no raw `cg.mcg.builder` use except the `unsafe` GEP builders the kernel cannot wrap |
 | `axle_internal_lint` `panicking-downcast` | No panicking LLVM `into_*_value()` / `into_*_type()` downcast in codegen — `axle_codegen_llvm_kernel`'s fallible `downcast::expect_*` / `expect_*_type` families surface a typed `IrError::Shape` instead |
 | `axle_internal_lint` `alloca-outside-entry` | Every stack allocation is emitted in the function entry block (`ProgramCodegen::entry_slot` → `FnBuilder::alloca_in_entry`; `FnBuilder::slot_in_entry` for a caller that wants the typed `Addr` straight); a body-positioned alloca re-allocates per loop iteration |
@@ -252,7 +252,7 @@ Every `unsafe` block across `axle_runtime` — its `mem/`, `concurrency/` and `f
 
 - [`philosophy.md`](philosophy.md) — why this pipeline
 - [`crate-layout.md`](crate-layout.md) — which crate does what
-- [`kernels.md`](kernels.md) — the L0 kernels the pass scheduler / fixpoint / IR builder come from
+- [`kernels.md`](kernels.md) — the kernels the pass scheduler / fixpoint / IR builder come from
 
 ## Limits / Uncabled
 

@@ -39,7 +39,7 @@ names the docs router, the hunt map and the perf map that go with it. When the j
 
 | Skill | Routes into |
 |---|---|
-| `axle-docs-overview` | `overview/`, `north-star.md`, the doc index — pipeline, crate layout, L0 kernels, doc integrity, watchdogs, ports, profiler, introspection, commits |
+| `axle-docs-overview` | `overview/`, `north-star.md`, the doc index — pipeline, crate layout, kernels, doc integrity, watchdogs, ports, profiler, introspection, commits |
 | `axle-docs-language` | `language.md` + `language/` — the user-facing surface as specified |
 | `axle-docs-public` | `docs/public/` — the user-facing documentation tree, its sections and pages, conventions, what is generated, when a new page is justified |
 | `axle-docs-memory` | `memory/` — tiers, ownership, allocators, destructors |

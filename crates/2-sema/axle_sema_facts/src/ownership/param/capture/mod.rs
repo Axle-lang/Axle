@@ -70,9 +70,7 @@ use std::collections::{HashMap, HashSet};
 
 use axle_hir::visitor::HirVisit;
 use axle_hir::{HirBlock, HirCallTarget, HirExpr, HirExprKind, HirSuperCall};
-use axle_hir_core::HirType;
-
-use axle_sema_kernel::ownership::decide::KeptAt;
+use axle_hir_core::{HirType, KeptAt};
 
 use self::walk::ParamCaptureWalk;
 

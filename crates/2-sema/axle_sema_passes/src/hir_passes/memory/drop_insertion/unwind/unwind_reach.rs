@@ -188,7 +188,7 @@ fn inherits_from_any(types: &[(TypeId, HirTypeDef)], class: TypeId, ancestors: &
 mod tests {
     use std::slice;
 
-    use axle_sema_kernel::ownership::ExitFrames;
+    use axle_sema_ownership::ExitFrames;
 
     use super::*;
 

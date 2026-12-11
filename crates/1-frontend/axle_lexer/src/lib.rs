@@ -1,5 +1,5 @@
 //! Layer: L2 — front-end — source bytes to tokens, pure over the L1 structures.
-//! Depends on: axle_diagnostics (L1).
+//! Depends on: axle_diagnostics (L0).
 //!
 //! Axle Lexer — Tokenizer for the Axle Programming Language
 //!

@@ -1,5 +1,5 @@
 //! Layer: L1 — Data / core — types and traits, no side effects.
-//! Depends on: axle_common (L1), axle_hir_core (L1), axle_hir (L1).
+//! Depends on: axle_common (L0), axle_hir_core (L0), axle_hir (L1).
 //!
 //! What a precompiled library exports to the compilations that import it — the
 //! payload of `stdlib_meta.bin`, and of the runtime's preloaded modules.

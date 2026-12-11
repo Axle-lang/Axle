@@ -36,7 +36,6 @@ caller describes a shape                 graph::build::StructuredBuilder
 | `graph::dominance::DomFrontier` | where a fact proven at `b` stops being guaranteed |
 | `graph::dominance::PostDomTree` | does `a` always run after `b`? |
 | `graph::dominance::LoopForest` | which blocks are *inside* a loop, plus `irreducible_edges` |
-| `graph::chain::walk_chain` | a bounded single-successor walk that ends at a root, a reported cycle, or the depth budget |
 
 ## Oracles and walks: what each guarantees
 
@@ -47,7 +46,6 @@ caller describes a shape                 graph::build::StructuredBuilder
 | `PostDomTree` | dominance on the reversed graph, one virtual exit behind all real ones | the exit list is the function's real exits | `loop_bounds_hoist::unconditional` |
 | `DomFrontier` | Cytron-style frontiers, `O(edges + |DF|)` | the tree and the predecessor lists come from the same graph | none in sema or codegen |
 | `LoopForest` | natural loop bodies; a retreating edge whose target does not dominate its source is reported, never made a loop | the same as `DomFrontier` | none in sema or codegen |
-| `walk_chain` | `Root`, `Cycle` or `DepthLimit`, never a silent prefix | `step` is pure over the walk | `inheritance_check`, `synth_destructors`, `axle_hir::program::query::hierarchy` |
 
 ## `BuiltCfg` — three properties, all from one writer
 
@@ -119,7 +117,7 @@ tested, until a reader arrives with their question.
 
 ## See also
 
-- [`../kernels.md`](../kernels.md) — the L0 kernels overview
+- [`../kernels.md`](../kernels.md) — the kernels overview
 - [`dataflow.md`](dataflow.md) — the fixpoint engines that consume a `BuiltCfg`
 - [`domains.md`](domains.md) — the abstract domains a consumer runs on the same graph
 - [`pass-scheduler.md`](pass-scheduler.md) — the driver a pass body that builds a graph runs under

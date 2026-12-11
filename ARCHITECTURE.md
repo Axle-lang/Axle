@@ -47,7 +47,7 @@ Exceptions, strings, and generics are **not** separate phases — they are HIR v
 
 Thirty-eight crates are filed in five layers. A `[dependencies]` edge never reaches a **higher** layer than its own crate: L4 → L3 → L2 → L1 → L0, and a crate may also depend on a crate of its own layer (`axle_parser` on `axle_lexer`, `axle_fmt` on `axle_project`). Climbing is a CI failure (`tools/watchdogs/check_layers.sh`).
 
-Three edges climb by declaration: `axle_interval`, `axle_sema_kernel` and `axle_codegen_llvm_kernel` (L0) read the mechanism half of `axle_common` (L1). `axle_hir` (L1) depends on `axle_sema_kernel` (L0): that edge descends, though it reads as sideways in the directory tree because the kernel is filed under `crates/2-sema/`. `[dev-dependencies]` are outside the rule: a test edge is not a layering edge, so `axle_sema`'s tests may pull in `axle_stdlib` (L3). The rules and the exceptions are in [`crate-layout.md`](docs/internal/overview/crate-layout.md).
+No edge climbs. A kernel sits on the layer of the crates that drive it: the two codegen kernels on L3 beside `axle_codegen_lowering`. `axle_sema_kernel` is the one kernel still on L0, because `axle_hir` (L1) stores its `Dbc` rows; that edge descends, though it reads as sideways in the directory tree because the kernel is filed under `crates/2-sema/`. `[dev-dependencies]` are outside the rule: a test edge is not a layering edge, so `axle_sema`'s tests may pull in `axle_stdlib` (L3). The rules and the exceptions are in [`crate-layout.md`](docs/internal/overview/crate-layout.md).
 
 ```
 L4  DRIVERS       axle_cli · axle_lsp · axle_bench · axle_stdlib_drift · axle_toolchain
@@ -60,34 +60,32 @@ L3  BACK-END      axle_codegen_lowering · axle_codegen · axle_link · axle_run
      │            HIR → LLVM IR → object → binary; the C-ABI runtime and the two archives
      │            it reaches by symbol; the stdlib; the formatter
      ▼
-L2  FRONT-END     axle_lexer · axle_parser · axle_sema_facts · axle_sema_decisions · axle_sema_core · axle_sema_lowering · axle_sema_passes · axle_sema
+L2  FRONT-END     axle_lexer · axle_parser · axle_sema_facts · axle_sema_ownership · axle_sema_decisions · axle_sema_core · axle_sema_lowering · axle_sema_passes · axle_sema
      │            tokenize → AST → HIR + analysis walkers (side-effect free)
      ▼
-L1  DATA / CORE   axle_common · axle_diagnostics · axle_ast · axle_hir_core · axle_hir · axle_hir_exports
-     │            pure data: types, ids, ABI constants, Span, AST, HIR
+L1  TREES         axle_ast · axle_hir · axle_hir_exports
+     │            the AST, the HIR and what a precompiled library exports of it
      ▼
-L0  KERNEL        axle_interval · axle_sema_kernel · axle_codegen_kernel
-                  · axle_codegen_llvm_kernel
-                  language-agnostic mechanism: the interval algebra, the pass
-                  scheduler + fixpoint engines, and the guarded LLVM IR builder
-                  — no Axle domain type
+L0  VOCABULARY    axle_common · axle_diagnostics · axle_interval · axle_hir_core
+                  · axle_sema_kernel
+                  what every phase names — ids, types, verdicts, Span, the interval
+                  algebra — and the one kernel the HIR stores rows of
 ```
 
 | Layer | Crate | Role |
 |---|---|---|
-| **L0** kernel | [`axle_interval`](crates/0-base/axle_interval/) | The integer interval domain and the window obligation: pure algebra, stored by the HIR and solved over by the sema kernel |
-| | [`axle_sema_kernel`](crates/2-sema/axle_sema_kernel/) | Pass scheduler, monotone fixpoint engines, the relational domain, CFG/dominators, scope stack, and the ownership engines (the release ledger, the exit frames, the reach relation) — reusable apart from Axle |
-| | [`axle_codegen_kernel`](crates/3-codegen/axle_codegen_kernel/) | The back end's neutral core: scoped caches, the release walk above a floor, the builtin router. No dependency |
-| | [`axle_codegen_llvm_kernel`](crates/3-codegen/axle_codegen_llvm_kernel/) | The guarded `FnBuilder` over `inkwell`: terminator / φ / type guards, fallible downcasts |
-| **L1** data / core | [`axle_common`](crates/0-base/axle_common/) | Shared constants, ABI symbol names, limits, `NodeId` |
+| **L0** vocabulary | [`axle_common`](crates/0-base/axle_common/) | Shared constants, ABI symbol names, limits, `NodeId` |
 | | [`axle_diagnostics`](crates/0-base/axle_diagnostics/) | `Span` / `SourceId` / `SourceMap` / `SourceSpan` |
-| | [`axle_ast`](crates/0-base/axle_ast/) | AST nodes + visitor traits (pure, zero external deps) |
 | | [`axle_hir_core`](crates/0-base/axle_hir_core/) | The vocabulary of the HIR — ids, types, operators, verdicts, stamps, the builtin tables — naming no node |
+| | [`axle_interval`](crates/0-base/axle_interval/) | The integer interval domain and the window obligation: pure algebra, stored by the HIR and solved over by the sema kernel |
+| | [`axle_sema_kernel`](crates/2-sema/axle_sema_kernel/) | Pass scheduler, monotone fixpoint engines, the relational domain, CFG/dominators, scope stack — reusable apart from Axle |
+| **L1** trees | [`axle_ast`](crates/0-base/axle_ast/) | AST nodes + visitor traits (pure, zero external deps) |
 | | [`axle_hir`](crates/0-base/axle_hir/) | Resolved, typed HIR — the sema↔codegen contract: the tree, the program and what walks or rebuilds them |
 | | [`axle_hir_exports`](crates/0-base/axle_hir_exports/) | What a precompiled library exports to the compilations that import it: the schema, its codec and its lookups |
 | **L2** front-end | [`axle_lexer`](crates/1-frontend/axle_lexer/) | Source bytes → tokens (`logos`) |
 | | [`axle_parser`](crates/1-frontend/axle_parser/) | Tokens → AST |
 | | [`axle_sema_facts`](crates/2-sema/axle_sema_facts/) | The derivations several sema pass families read and none owns — call graph, HIR→CFG descent, place classifiers, ownership tables, integer transfers |
+| | [`axle_sema_ownership`](crates/2-sema/axle_sema_ownership/) | The exactly-once release engine: the ledger, the exit frames, the reach relation, the decision rule table — generic over names and plans, verdicts from `axle_hir_core` |
 | | [`axle_sema_decisions`](crates/2-sema/axle_sema_decisions/) | The decision journal: what each pass concluded at a site and what it refused, with the premise it lacked |
 | | [`axle_sema_core`](crates/2-sema/axle_sema_core/) | What the lowering and the passes over the HIR both read — the diagnostic type and its codes, assignability, the literal-integer evaluator |
 | | [`axle_sema_lowering`](crates/2-sema/axle_sema_lowering/) | AST → typed, resolved HIR — names, types, overloads, generics, coercions. The only sema crate that reads the AST; no edge to the passes |
@@ -95,6 +93,8 @@ L0  KERNEL        axle_interval · axle_sema_kernel · axle_codegen_kernel
 | | [`axle_sema`](crates/2-sema/axle_sema/) | The public API of semantic analysis and its driver: lower, then run the passes |
 | **L3** back-end | [`axle_project`](crates/6-tools/axle_project/) | `axle.toml` + import-graph resolution, shared by CLI & LSP |
 | | [`axle_fmt`](crates/6-tools/axle_fmt/) | Source formatter (tokenize + parse → Doc → text) |
+| | [`axle_codegen_kernel`](crates/3-codegen/axle_codegen_kernel/) | The back end's neutral core: scoped caches, the release walk above a floor, the builtin router. No dependency |
+| | [`axle_codegen_llvm_kernel`](crates/3-codegen/axle_codegen_llvm_kernel/) | The guarded `FnBuilder` over `inkwell`: terminator / φ / type guards, fallible downcasts |
 | | [`axle_codegen_lowering`](crates/3-codegen/axle_codegen_lowering/) | The lowering: HIR → LLVM modules (through `axle_codegen_llvm_kernel`) |
 | | [`axle_codegen`](crates/3-codegen/axle_codegen/) | The back end's driver: lowered modules → pass pipeline → object |
 | | [`axle_link`](crates/3-codegen/axle_link/) | Object files → binary (`lld`): the archive search, the system libraries, the link line. Names no back end |
@@ -118,7 +118,7 @@ L0  KERNEL        axle_interval · axle_sema_kernel · axle_codegen_kernel
 
 **Why the isolation matters:** each crate can be worked on — and tested — independently; incremental builds stay fast; a crate can be replaced without rewriting its neighbours.
 
-The L0 kernels are deliberately **Axle-agnostic**: they name no HIR, AST, or Axle type, so the pass scheduler, the fixpoint engine, and the IR builder stay reusable and testable apart from the language's semantics (enforced by `tools/watchdogs/check_l0_purity.sh`).
+The kernels are deliberately **Axle-agnostic**: they name no HIR, AST, or Axle type, so the pass scheduler, the fixpoint engine, and the IR builder stay reusable and testable apart from the language's semantics (enforced by `tools/watchdogs/check_l0_purity.sh`).
 
 ---
 
@@ -133,7 +133,7 @@ Escape analysis routes every allocation to one of four tiers, and the compiler i
 | **Owned heap** | Escapes its frame | Compiler-inserted free at the owner's scope exit |
 | **Shared** | Crosses threads / aliased | Refcount, atomic only for a class that can reach another thread; `Weak<T>` for cycles |
 
-Ownership is three parameter keywords (borrow / `mut` / `own`), checked by a branch-aware flow lattice; use-after-move and double-free are compile errors. Underneath, one kernel ledger grants at most one release per storage and reports storage acquired and never released, and one kernel structure answers which releases each way out of a scope runs — a return, a loop jump, a raise — so no pass slices the scope stack by hand. Full model: [`docs/internal/memory/`](docs/internal/memory/README.md).
+Ownership is three parameter keywords (borrow / `mut` / `own`), checked by a branch-aware flow lattice; use-after-move and double-free are compile errors. Underneath, one sema ledger (`axle_sema_ownership`) grants at most one release per storage and reports storage acquired and never released, and one structure of the same crate answers which releases each way out of a scope runs — a return, a loop jump, a raise — so no pass slices the scope stack by hand. Full model: [`docs/internal/memory/`](docs/internal/memory/README.md).
 
 ---
 

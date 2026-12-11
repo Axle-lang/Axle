@@ -957,7 +957,7 @@ the IR it is told to.
 
 ## See also
 
-- [`../kernels.md`](../kernels.md) — the L0 kernels overview
+- [`../kernels.md`](../kernels.md) — the kernels overview
 - [`codegen-core.md`](codegen-core.md) — the back end's neutral core
 - [`../crate-layout.md`](../crate-layout.md) — R-09 (L0 purity)
 - `crates/3-codegen/axle_codegen_llvm_kernel/src/` — implementation

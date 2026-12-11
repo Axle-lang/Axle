@@ -21,6 +21,7 @@ axle_hir_exports.workspace = true
 axle_hir_core.workspace = true
 axle_interval.workspace = true
 axle_sema_kernel.workspace = true
+axle_sema_ownership.workspace = true
 
 # A derived fact is only worth what a real front-end produces: the guards below
 # lower `.axle` source through the whole pipeline rather than hand-building the

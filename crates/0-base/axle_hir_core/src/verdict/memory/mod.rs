@@ -1,8 +1,13 @@
 //! What an allocation, a buffer or a refcounted object is owed: whether it
 //! escapes, who may reach it, and what releases it.
+//!
+//! `input_flow/` holds what a call does with its inputs — what a function keeps
+//! of one, which one its result names — and `release/` the way a value leaves
+//! its frame and who releases the block a constructor abandons by raising.
 
 mod allocation;
 mod handover;
+mod input_flow;
 mod refcount;
 mod release;
 
@@ -14,21 +19,28 @@ pub use body_keep::BodyKeep;
 pub use caller_elements::CallerElements;
 pub use confinement::FrameConfinement;
 pub use container_move::ContainerMove;
+pub use departure_kind::DepartureKind;
 pub use element_cleanup::ArrayElementCleanup;
 pub use element_ownership::{ElementOwnership, SlotOwnership};
 pub use escape::AllocEscape;
 pub use handed_release::{CountSource, HandedRelease};
 pub use last_drop::LastDrop;
 pub use refcount_atomicity::RefcountAtomicity;
+pub use result_alias::ResultAlias;
+pub use retention::{KeptAt, Retention};
 pub use sharing::{ClassSharing, SharingSite, SharingWitness, SharingWitnessKind};
 pub use store_shape::StoreShape;
 pub use trait_release::TraitReleaseBody;
+pub use unwind_owner::{LeakReason, UnwindOwner};
 
 use allocation::{abandoned, alloc_strategy, allocation_shape, confinement, escape};
 
 use release::{
-    async_drop, element_cleanup, element_ownership, handed_release, last_drop, trait_release,
+    async_drop, departure_kind, element_cleanup, element_ownership, handed_release, last_drop,
+    trait_release, unwind_owner,
 };
+
+use input_flow::{result_alias, retention};
 
 use refcount::{refcount_atomicity, sharing};
 

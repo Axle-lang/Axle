@@ -26,11 +26,14 @@
 //!   `v[i]` reads, and the walk that rebuilds a type leaf by leaf.
 //! - `numeric/`: signedness, the conversion matrix between numeric types, and
 //!   the window a bounded integer slot declares.
+//! - `hierarchy/`: the bounded walk of a class's base chain and the ordered
+//!   walk over its supertraits, over nodes the caller names.
 //! - `memory/`: what a type says about who may release what it names, the
 //!   classes it can reach, its storage tier, its alias class, and the answers
 //!   an array's per-slot classifier needs.
 
 mod classify;
+pub mod hierarchy;
 mod memory;
 mod numeric;
 mod render;

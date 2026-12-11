@@ -1,5 +1,5 @@
-//! Layer: L0 — Kernel — language-agnostic mechanism.
-//! Depends on: axle_common (L1).
+//! Layer: L0 — Vocabulary — the integer interval algebra; depends only on `axle_common`.
+//! Depends on: axle_common (L0).
 //!
 //! The integer interval domain — the abstract value a range analysis computes
 //! and the program model stores.

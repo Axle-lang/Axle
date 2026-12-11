@@ -31,8 +31,8 @@ use axle_common::limits;
 use axle_hir::{HirField, HirProgram, HirTypeDef};
 use axle_hir_core::{FieldSlot, HirType, TypeId};
 
+use axle_hir_core::ty::hierarchy::walk_chain;
 use axle_sema_kernel::dataflow;
-use axle_sema_kernel::graph::chain::walk_chain;
 
 use super::field_cleanup::is_owned_heap_field;
 

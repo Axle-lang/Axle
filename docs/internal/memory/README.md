@@ -80,7 +80,7 @@ Lifecycle of one allocation:
   verdict is in
   [`../sema/analyses/lowering-stamps/layout-and-dispatch.md`](../sema/analyses/lowering-stamps/layout-and-dispatch.md);
   the lattice it is decided on is the kernel's sharing ledger, in
-  [`../overview/kernels/ownership.md`](../overview/kernels/ownership.md#multiplicity-what-the-ceiling-cannot-see).
+  [`../sema/ownership-engine.md`](../sema/ownership-engine.md#multiplicity-what-the-ceiling-cannot-see).
 - **Not allocating twice.** The tier a site got says which allocator it
   reaches, not how often it reaches it. A churn loop's alloc and free pairs
   are intercepted by a thread-local size-classed recycler, shared by the

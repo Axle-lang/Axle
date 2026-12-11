@@ -351,7 +351,9 @@ fn arm_key(kind: &DepartureKind<&'static str>) -> String {
         | DepartureKind::HandedOn
         | DepartureKind::Dropped
         | DepartureKind::IntoCount => "flagged".to_string(),
-        other => format!("{other:?}"),
+        DepartureKind::Counted | DepartureKind::Join { .. } | DepartureKind::Leaks { .. } => {
+            format!("{kind:?}")
+        }
     }
 }
 

@@ -9,11 +9,11 @@
 //! is that decision, written once:
 //!
 //! * [`retention`] — what a function does with an input it is handed
-//!   ([`Retention`]), and the greatest fixpoint of that answer over a call
-//!   graph ([`RetentionTable`]). The kernel owns the fixpoint; the caller owns
+//!   ([`axle_hir_core::Retention`]), and the greatest fixpoint of that answer over a call
+//!   graph ([`RetentionTable`]). The engine owns the fixpoint; the caller owns
 //!   the walk that reads one body ([`CaptureWalk`]).
 //! * [`result_alias`] — which input a function's result may name
-//!   ([`ResultAlias`]), solved over a call graph from the return sources the
+//!   ([`axle_hir_core::ResultAlias`]), solved over a call graph from the return sources the
 //!   caller states ([`ResultAliasTable`]).
 //! * [`release`] — who owes the release of one allocation ([`ReleaseOwner`]).
 //!   No variant means "nobody": a site no rule claims is
@@ -47,12 +47,10 @@ pub mod table;
 mod tests;
 
 pub use claims::{FieldClaim, FieldClaimCheck, FieldClaims};
-pub use facts::{
-    ConstructorRaising, Departure, DepartureKind, DepartureReach, Departures, Escape, SiteFacts,
-};
+pub use facts::{ConstructorRaising, Departure, DepartureReach, Departures, Escape, SiteFacts};
 pub use field_table::{FieldDecisions, FieldOwner, FieldScope, FieldSite};
-pub use release::{Decision, LeakReason, ReclaimingTier, Refusal, ReleaseOwner, UnwindOwner};
-pub use result_alias::{ResultAlias, ResultAliasTable, ReturnShape, ReturnSource};
-pub use retention::{CaptureWalk, KeptAt, Retention, RetentionTable, Unconverged};
+pub use release::{Decision, ReclaimingTier, Refusal, ReleaseOwner};
+pub use result_alias::{ResultAliasTable, ReturnShape, ReturnSource};
+pub use retention::{CaptureWalk, RetentionTable, Unconverged};
 pub use rules::{decide, decide_unwind};
 pub use table::{DecisionTable, Filed};

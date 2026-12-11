@@ -1,5 +1,5 @@
 //! Layer: L2 — Analysis — pure functions over the L1 structures.
-//! Depends on: axle_common (L1), axle_hir_core (L1).
+//! Depends on: axle_common (L0), axle_hir_core (L0).
 //!
 //! The decision journal — what each pass concluded, **and what it refused**.
 //!

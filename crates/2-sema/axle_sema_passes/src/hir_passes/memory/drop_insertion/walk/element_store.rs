@@ -44,15 +44,13 @@ use axle_common::Mutability;
 use axle_diagnostics::Span;
 use axle_hir_core::ty::ElementClassFacts;
 use axle_hir_core::{
-    AccessBytes, ArrayElementCleanup, ElementOwnership, HirType, SlotOwnership, TypeId,
+    AccessBytes, ArrayElementCleanup, ElementOwnership, HirType, LeakReason, SlotOwnership, TypeId,
 };
 
 use axle_hir::{
     refresh_subtree_ids, HirExpr, HirExprKind, HirIndexExpr, HirLValue, HirStmt, HirStmtKind,
     HirVariableDecl, NodeBuilder,
 };
-
-use axle_sema_kernel::ownership::decide::LeakReason;
 
 use super::site_decision::DisplacedStore;
 use super::walker::Walker;

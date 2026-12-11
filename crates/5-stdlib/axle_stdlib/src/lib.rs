@@ -1,5 +1,5 @@
 //! Layer: L3 — Infrastructure — concrete implementations and driver-shared tools.
-//! Depends on: axle_stdlib_macros (L3), axle_common (L1), axle_runtime (L3), axle_reactor (L3).
+//! Depends on: axle_stdlib_macros (L3), axle_common (L0), axle_runtime (L3), axle_reactor (L3).
 //!
 //! Axle Standard Library — Rust Runtime
 //!

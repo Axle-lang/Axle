@@ -55,11 +55,11 @@ impl Walker<'_> {
     ///
     /// * the moved name held the old backing's release and another name still
     ///   reaches it — the release passes to that name
-    ///   ([`Repointed::successor`](axle_sema_kernel::ownership::Repointed::successor)) and is
+    ///   ([`Repointed::successor`](axle_sema_ownership::Repointed::successor)) and is
     ///   registered in **its** declaring block, which is where it is owed and
     ///   nowhere else;
     /// * no name reaches the old backing any more
-    ///   ([`Repointed::abandoned`](axle_sema_kernel::ownership::Repointed::abandoned)) — nothing can
+    ///   ([`Repointed::abandoned`](axle_sema_ownership::Repointed::abandoned)) — nothing can
     ///   emit its release, and the buffer leaks unless `local_reclaim` proves
     ///   the overwrite safe to reclaim before the store;
     /// * the name was rebound to storage it already reached — a machine no-op,
@@ -76,8 +76,8 @@ impl Walker<'_> {
     /// *final* value of the name, which a reassignment does not change. Dropping
     /// that entry would leak the last value the name holds.
     ///
-    /// [`ReleaseLedger::alias`]: axle_sema_kernel::ownership::ReleaseLedger::alias
-    /// [`ReleaseLedger::repoint`]: axle_sema_kernel::ownership::ReleaseLedger::repoint
+    /// [`ReleaseLedger::alias`]: axle_sema_ownership::ReleaseLedger::alias
+    /// [`ReleaseLedger::repoint`]: axle_sema_ownership::ReleaseLedger::repoint
     pub(in super::super) fn defuse_realiased_assigns(&mut self, e: &HirExpr) {
         self.defuse_assigns(e)
     }
@@ -168,7 +168,7 @@ mod tests {
     use axle_hir::{HirExpr, HirExprKind, HirLValue, HirStmt};
     use axle_hir_core::{HirNodeId, HirType, LocalId};
 
-    use axle_sema_kernel::ownership::Origin;
+    use axle_sema_ownership::Origin;
 
     use crate::hir_passes::memory::drop_insertion::ledger::release::{
         Backed, ReleasePlan, Withheld,

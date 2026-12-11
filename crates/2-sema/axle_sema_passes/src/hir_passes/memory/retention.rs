@@ -25,13 +25,13 @@
 use axle_hir::HirProgram;
 
 use axle_sema_facts::ownership::param::receiver::ReceiverWalk;
-use axle_sema_kernel::ownership::decide::Unconverged;
 use axle_sema_kernel::pass::Changed;
+use axle_sema_ownership::decide::Unconverged;
 
 use crate::{error, SemanticError};
 
 /// Stamp every constructor's receiver retention; one the walk cannot read is
-/// [`Retention::Unread`](axle_sema_kernel::ownership::decide::Retention::Unread).
+/// [`Retention::Unread`](axle_sema_ownership::decide::Retention::Unread).
 ///
 /// A refused solve stamps nothing and reports an internal error at the first
 /// constructor (the program start when there is none), so the program is
@@ -58,10 +58,9 @@ pub(crate) fn run(program: &mut HirProgram, errors: &mut Vec<SemanticError>) -> 
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::{HirFunction, LeakReason, UnwindOwner};
+    use axle_hir::HirFunction;
     use axle_hir_core::naming::ctor_of;
-
-    use axle_sema_kernel::ownership::decide::{KeptAt, Retention};
+    use axle_hir_core::{KeptAt, LeakReason, Retention, UnwindOwner};
 
     use crate::tests::{analyze_code, analyze_code_recovering, SELF_CALLING_TABLE};
 

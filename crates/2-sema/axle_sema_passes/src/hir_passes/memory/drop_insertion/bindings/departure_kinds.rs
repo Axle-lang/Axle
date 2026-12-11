@@ -12,11 +12,9 @@
 
 use std::collections::HashMap;
 
-use axle_hir_core::{HirNodeId, LocalId};
+use axle_hir_core::{DepartureKind, HirNodeId, LocalId};
 
 use axle_hir::HirFunction;
-
-use axle_sema_kernel::ownership::decide::DepartureKind;
 
 use super::sole_use_temps::SoleUseTemps;
 use super::value_positions::{PositionFacts, ValuePosition, ValuePositions};

@@ -57,7 +57,7 @@ use axle_hir::{
     HirStmtKind, PlaceRef,
 };
 
-use axle_sema_kernel::ownership::Reach;
+use axle_sema_ownership::Reach;
 
 use super::result_sources::ResultSources;
 use crate::ownership::escape::for_each_value_out;

@@ -1,9 +1,9 @@
 //! How a launch keeps its arguments alive: the per-argument handover vocabulary
 //! the escape pass writes on a `Spawn` and `drop_insertion` and codegen read.
 
-use axle_hir_core::{CountSource, HandedRelease, HirNodeId, LocalId, TypeId};
-
-use axle_sema_kernel::ownership::decide::{DepartureKind, LeakReason};
+use axle_hir_core::{
+    CountSource, DepartureKind, HandedRelease, HirNodeId, LeakReason, LocalId, TypeId,
+};
 
 /// How a launch keeps one of its arguments alive for the task's whole run.
 ///

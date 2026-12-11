@@ -16,7 +16,7 @@ use axle_hir_core::{naming, FunctionId, TypeId};
 use axle_hir::{visitor, HirExpr, HirFunction, HirVisitMut, NodeIdAllocator, TraitDefaultImpl};
 use axle_hir_exports::HirTraitExport;
 
-use axle_sema_kernel::dataflow::{walk_ordered, Order};
+use axle_hir_core::ty::hierarchy::{walk_ordered, Order};
 
 use super::as_named;
 use super::trait_default::ast_class_provides_method;

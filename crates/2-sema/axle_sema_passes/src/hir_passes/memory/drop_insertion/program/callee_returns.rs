@@ -30,12 +30,10 @@
 //! refined solve loses a verdict the early one had.
 
 use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirProgram};
-use axle_hir_core::{FunctionId, HirType, LocalId};
+use axle_hir_core::{FunctionId, HirType, LocalId, ResultAlias};
 
 use axle_sema_facts::call::trait_rows::TraitRows;
 use axle_sema_facts::ownership::retention::OwnershipFacts;
-
-use axle_sema_kernel::ownership::decide::ResultAlias;
 
 use crate::hir_passes::memory::drop_insertion::program::returns_fresh::{self, ReturnedStorage};
 

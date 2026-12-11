@@ -33,7 +33,7 @@
 //! declaring block; every other store is untouched.
 
 use axle_common::{Mutability, OwnershipKind};
-use axle_hir_core::{naming, LocalId};
+use axle_hir_core::{naming, LeakReason, LocalId};
 
 use axle_hir::{
     HirExpr, HirExprKind, HirFunction, HirLValue, HirParameter, HirStmt, HirStmtKind,
@@ -41,7 +41,6 @@ use axle_hir::{
 };
 
 use axle_sema_facts::ownership::param::capture::MatchOverParam;
-use axle_sema_kernel::ownership::decide::LeakReason;
 
 use crate::hir_passes::memory::drop_insertion::bindings::own_params::{
     captured_by_body, EntryBindings, RetargetedParam,

@@ -22,7 +22,7 @@ use axle_hir::visitor::HirVisit;
 use axle_hir::{visitor, HirExpr, HirFunction, HirStmt, HirStmtKind};
 use axle_hir_core::LocalId;
 
-use axle_sema_kernel::ownership::Reach;
+use axle_sema_ownership::Reach;
 
 use crate::hir_passes::memory::drop_insertion::program::collectors::collect_locals;
 use crate::hir_passes::memory::drop_insertion::walk::walker::Walker;

@@ -7,7 +7,7 @@
 //! failure as [`IrError::Shape`] instead of swallowing it. *Which*
 //! metadata a back-end stamps, on which instruction, and why it is sound,
 //! stays the back-end's decision — this module names no Axle concept
-//! (R-09: the L0 kernel depends only on inkwell).
+//! (R-09: the kernel depends only on inkwell).
 //!
 //! The door is [`MdBuilder`]: it holds the context, builds the operands and the
 //! node, resolves the kind and performs the attach in one call. The primitives

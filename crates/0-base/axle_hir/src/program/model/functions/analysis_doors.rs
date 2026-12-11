@@ -13,10 +13,8 @@ use axle_common::DataInit;
 use axle_hir_core::{
     ArrayCountCheck, ArrayCountProof, BoundsCheckPolicy, CallConvention, CountCeiling,
     FailureRecord, HirAllocStrategy, HirLenSource, HirTripCount, IndexSignedness, InlineHint,
-    IntrinsicLowering, LocalId, LoopUnrollDirective, Stamped,
+    IntrinsicLowering, LocalId, LoopUnrollDirective, ResultAlias, Retention, Stamped, UnwindOwner,
 };
-
-use axle_sema_kernel::ownership::decide::{ResultAlias, Retention, UnwindOwner};
 
 use crate::program::AnalysesRun;
 use crate::{

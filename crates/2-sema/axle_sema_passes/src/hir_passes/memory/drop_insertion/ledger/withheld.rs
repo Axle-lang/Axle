@@ -8,9 +8,9 @@
 //! parameter the caller still owns.
 //!
 //! Read off the source and handed straight to
-//! [`axle_sema_kernel::ownership::ReleaseLedger`], which is what makes
+//! [`axle_sema_ownership::ReleaseLedger`], which is what makes
 //! withholding order-independent: a claim filed later on a withheld backing
-//! comes back [`axle_sema_kernel::ownership::Claim::Withheld`], so no walker
+//! comes back [`axle_sema_ownership::Claim::Withheld`], so no walker
 //! needs a skip test of its own.
 //!
 //! # Entry / exit invariants
@@ -27,7 +27,7 @@ use axle_hir_core::LocalId;
 use axle_sema_facts::ownership::released_elsewhere::ReleasedElsewhere;
 use axle_sema_facts::ownership::retention::OwnershipFacts;
 
-use axle_sema_kernel::ownership::ReleaseLedger;
+use axle_sema_ownership::ReleaseLedger;
 
 use super::release::{Backed, ReleasePlan, Withheld};
 use crate::hir_passes::memory::drop_insertion::bindings::surrendered_scrutinees::SurrenderedScrutinees;
@@ -71,7 +71,7 @@ pub(in super::super) fn withheld_by_name(
 ///
 /// The four facts are collected by pre-walks, before any claim exists, and
 /// withholding is order-independent — a claim filed later on a withheld
-/// backing comes back [`axle_sema_kernel::ownership::Claim::Withheld`], so the
+/// backing comes back [`axle_sema_ownership::Claim::Withheld`], so the
 /// walk needs no skip test of its own:
 ///
 /// * **moved out** — passed as an `own` argument, stored into an outliving

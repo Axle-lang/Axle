@@ -69,7 +69,7 @@ that is an exact integer (an induction, a place) has no width and no ceiling at 
 
 ## See also
 
-- [`../kernels.md`](../kernels.md) — the L0 kernels overview
+- [`../kernels.md`](../kernels.md) — the kernels overview
 - [`domains.md`](domains.md) — the interval and relational domains a bounds analysis proves with
 - [`dataflow.md`](dataflow.md) — the fixpoints a loop-carried fact is solved by
 - [`../../sema/typing/bounds-analysis.md`](../../sema/typing/bounds-analysis.md) — the bounds analyses that consume the precheck

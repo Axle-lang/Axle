@@ -1,5 +1,5 @@
 //! Layer: L1 — Data / core — types and traits, no side effects.
-//! Depends on: axle_common (L1), axle_diagnostics (L1).
+//! Depends on: axle_common (L0), axle_diagnostics (L0).
 //!
 //! Abstract Syntax Tree definitions for Axle language.
 //!

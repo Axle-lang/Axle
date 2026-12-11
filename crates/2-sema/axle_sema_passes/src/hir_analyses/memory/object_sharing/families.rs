@@ -10,7 +10,7 @@ use axle_hir_core::{SharingSite, SharingWitnessKind, TypeId};
 
 use axle_hir::{HirProgram, HirTypeDef};
 
-use axle_sema_kernel::ownership::SharingLedger;
+use axle_sema_ownership::SharingLedger;
 
 /// The ledger the walk files into: families keyed by class or trait id.
 pub(super) type Ledger = SharingLedger<TypeId, SharingSite>;

@@ -6,7 +6,7 @@ use axle_hir::HirProgram;
 use axle_hir_core::{ClassSharing, SharingSite, SharingWitness, SharingWitnessKind, TypeId};
 
 use axle_sema_decisions::{record, Blocker, Decision, Outcome, Subject};
-use axle_sema_kernel::ownership::{Arity, Sharing};
+use axle_sema_ownership::{Arity, Sharing};
 
 use super::PASS_NAME;
 

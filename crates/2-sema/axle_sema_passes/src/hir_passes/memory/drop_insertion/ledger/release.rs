@@ -39,7 +39,7 @@ pub(in super::super) use vocab::{Backed, FieldReader, Withheld};
 use axle_hir::{HirExpr, HirExprKind};
 use axle_hir_core::{HirType, LocalId, TypeId};
 
-use axle_sema_kernel::ownership::{Claim, Displaced, Origin};
+use axle_sema_ownership::{Claim, Displaced, Origin};
 
 use super::scope::{ExitPaths, ScopeSerial};
 use crate::hir_passes::memory::drop_insertion::program::collectors::{
@@ -146,7 +146,7 @@ impl Walker<'_> {
     /// * a call result nothing proves this body obtained — no origin is stated,
     ///   so the claim comes back [`Claim::Unproven`].
     ///
-    /// [`ReleaseLedger::alias`]: axle_sema_kernel::ownership::ReleaseLedger::alias
+    /// [`ReleaseLedger::alias`]: axle_sema_ownership::ReleaseLedger::alias
     pub(in super::super) fn file_release(
         &mut self,
         local: LocalId,

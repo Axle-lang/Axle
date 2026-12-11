@@ -132,7 +132,7 @@ enum.
 
 `axle_codegen_lowering/src/functions/declare.rs`'s `DeclaredAttrs::with_purity` hands the sema-stamped
 `MemoryEffect` to `memory_effect_spec` (`axle_codegen_lowering/src/optimization/attrs/memory_effect.rs`), which maps it onto the
-L0 kernel's position-independent `MemoryEffectSpec` (or `None` for the
+kernel's position-independent `MemoryEffectSpec` (or `None` for the
 variants equal to LLVM's implicit default) and files it as a field of the
 declaration's `FnAttrPlan`. `MemoryEffectSpec::pack` (`axle_codegen_llvm_kernel/src/annotate/attributes/effects.rs`) then encodes the
 per-location access bits exactly like LLVM's `MemoryEffects::toIntValue`: each of

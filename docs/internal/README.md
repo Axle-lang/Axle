@@ -39,7 +39,7 @@ binary, linked with the four runtime staticlibs
 1. **`overview/philosophy.md`** — language philosophy (no-GC, no-borrow-checker, Kotlin-like readability)
 2. **`overview/pipeline.md`** — how AST → HIR → LLVM fits together
 3. **`overview/crate-layout.md`** — the 38 crates and the L0-L4 layering rules
-4. **`overview/kernels.md`** — the L0 kernels (pass scheduler, fixpoint / interval domain, the back end's neutral core, guarded IR builder)
+4. **`overview/kernels.md`** — the kernels (pass scheduler, fixpoint / interval domain, the back end's neutral core, guarded IR builder)
 5. **`overview/ports.md`** — how one module path gets a per-backend implementation with no `#[cfg]`
 6. **`north-star.md`** — the coherent target surface (trait / `=>` / bounds / `match type` / `@derive`) and what is shipped vs design-only
 7. **`language.md`** — the shipped user surface: an index over one page per area in [`language/`](language/)
@@ -48,7 +48,7 @@ binary, linked with the four runtime staticlibs
 
 | Area | Contents |
 |---|---|
-| [`overview/`](overview/) | Philosophy + pipeline + layering + L0 kernels + [introspection](overview/introspection.md) (asking the compiler *why* an optimisation did not apply) + [the test suite](overview/test-suite.md) (which surface holds which contract) + [doc integrity](overview/doc-integrity.md) (what keeps this tree true: CONV-035, `axle_doccheck`, the mesh and coverage readings) + [profiler](overview/profiler.md) (`axle profile`: the instrumented call tree, from the emitted hooks to the flamegraphs, and where it stops) + [writing a page](overview/writing-docs.md) (what a page has to be for the gate to have something worth keeping true) + [commits](overview/commits.md) (the plan before the first commit, one subject per commit, the branch order, and verifying each commit compiles alone) + [ports](overview/ports.md) (one module path, one implementation per declared backend) + [watchdogs](overview/watchdogs.md) (what each CI gate holds, and the harness that proves it still looks for something) |
+| [`overview/`](overview/) | Philosophy + pipeline + layering + kernels + [introspection](overview/introspection.md) (asking the compiler *why* an optimisation did not apply) + [the test suite](overview/test-suite.md) (which surface holds which contract) + [doc integrity](overview/doc-integrity.md) (what keeps this tree true: CONV-035, `axle_doccheck`, the mesh and coverage readings) + [profiler](overview/profiler.md) (`axle profile`: the instrumented call tree, from the emitted hooks to the flamegraphs, and where it stops) + [writing a page](overview/writing-docs.md) (what a page has to be for the gate to have something worth keeping true) + [commits](overview/commits.md) (the plan before the first commit, one subject per commit, the branch order, and verifying each commit compiles alone) + [ports](overview/ports.md) (one module path, one implementation per declared backend) + [watchdogs](overview/watchdogs.md) (what each CI gate holds, and the harness that proves it still looks for something) |
 | [`memory/`](memory/) | Memory model: 4 tiers, ownership, escape analysis (flagship) |
 | [`concurrency/`](concurrency/) | Two worlds (threads + coroutines), event loop, handle space, IO reactor |
 | [`frontend/`](frontend/) | Lexer, parser and AST: total and recovering, speculation, signposted parse errors, the constructs of other languages refused by name |

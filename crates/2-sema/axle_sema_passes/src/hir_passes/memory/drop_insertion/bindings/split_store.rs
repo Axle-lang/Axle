@@ -72,9 +72,7 @@ use std::collections::HashMap;
 
 use axle_diagnostics::Span;
 use axle_hir::{HirExpr, HirExprKind, HirStmt, NodeBuilder};
-use axle_hir_core::LocalId;
-
-use axle_sema_kernel::ownership::decide::LeakReason;
+use axle_hir_core::{LeakReason, LocalId};
 
 use super::drop_flags::FlagState;
 use super::owner_set::OwnerSet;

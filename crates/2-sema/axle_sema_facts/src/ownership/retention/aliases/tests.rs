@@ -2,9 +2,9 @@
 
 use axle_diagnostics::Span;
 use axle_hir::{HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirProgram};
-use axle_hir_core::{BuiltinId, FunctionId, HirNodeId, HirType, ImportId, LocalId, TypeId};
-
-use axle_sema_kernel::ownership::decide::ResultAlias;
+use axle_hir_core::{
+    BuiltinId, FunctionId, HirNodeId, HirType, ImportId, LocalId, ResultAlias, TypeId,
+};
 
 use super::OwnershipFacts;
 

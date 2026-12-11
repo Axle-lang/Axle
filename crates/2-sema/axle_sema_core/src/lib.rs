@@ -1,5 +1,5 @@
 //! Layer: L2 — Analysis — the vocabulary both halves of semantic analysis speak.
-//! Depends on: axle_common (L1), axle_diagnostics (L1), axle_hir (L1), axle_hir_core (L1), axle_sema_kernel (L0).
+//! Depends on: axle_common (L0), axle_diagnostics (L0), axle_hir (L1), axle_hir_core (L0), axle_sema_kernel (L0), axle_sema_ownership (L2).
 //!
 //! The lowering and the passes over the HIR are two crates that must not see
 //! each other, and five things belong to both:

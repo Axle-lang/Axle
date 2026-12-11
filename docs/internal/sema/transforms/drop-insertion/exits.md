@@ -22,10 +22,10 @@ shape.
 
 The frames of the open blocks, the loop bodies and the `try` bodies live in the
 kernel's `ExitFrames` (`Walker::exits`), defined in
-`axle_sema_kernel::ownership::exits`. The walk opens and closes a frame per block
+`axle_sema_ownership::exits`. The walk opens and closes a frame per block
 and enters a region per loop and per `try`. Every exit asks the frames for its
 list, and never slices the stack itself. See
-[`../../../overview/kernels/ownership.md`](../../../overview/kernels/ownership.md).
+[`../../ownership-engine.md`](../../ownership-engine.md).
 
 | Query on `ExitFrames` | Asked at | Answers |
 |---|---|---|

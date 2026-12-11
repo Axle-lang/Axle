@@ -39,7 +39,7 @@ use axle_hir_core::{CallerElements, FunctionId, LocalId, ParamId};
 
 use axle_sema_facts::ownership::reclaim::clean_move_in_locals;
 use axle_sema_facts::ownership::retention::OwnershipFacts;
-use axle_sema_kernel::ownership::{CallerHandovers, Handed, UniqueHandovers};
+use axle_sema_ownership::{CallerHandovers, Handed, UniqueHandovers};
 
 use crate::hir_analyses::enumerated_calls::EnumeratedCalls;
 use crate::hir_analyses::memory::launch_result::AwaitedValues;

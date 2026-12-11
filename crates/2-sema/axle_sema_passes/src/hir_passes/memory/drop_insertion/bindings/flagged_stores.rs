@@ -33,11 +33,9 @@
 //! whoever places the store.
 
 use axle_diagnostics::Span;
-use axle_hir_core::LocalId;
+use axle_hir_core::{LeakReason, LocalId};
 
 use axle_hir::{HirExpr, HirExprKind, HirLValue, HirStmt};
-
-use axle_sema_kernel::ownership::decide::LeakReason;
 
 use super::drop_flags::FlagState;
 use crate::error::SemanticError;
@@ -168,7 +166,7 @@ mod tests {
     use axle_hir::{HirAssignExpr, HirStmtKind};
     use axle_hir_core::{naming, HirNodeId, HirType};
 
-    use axle_sema_kernel::ownership::Origin;
+    use axle_sema_ownership::Origin;
 
     use super::*;
     use crate::hir_passes::memory::drop_insertion::ledger::release::ReleasePlan;
