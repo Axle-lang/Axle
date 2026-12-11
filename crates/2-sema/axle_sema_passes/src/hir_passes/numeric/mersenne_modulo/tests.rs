@@ -10,7 +10,7 @@ use axle_hir::{
     NodeIdAllocator, PassId, ProvenRange, Reason, ScalarSignedness, Stamped,
 };
 
-use axle_sema_kernel::interval::Interval;
+use axle_interval::Interval;
 
 use super::divisor::MersenneDivisor;
 use super::MersenneFolder;

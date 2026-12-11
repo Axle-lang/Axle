@@ -23,7 +23,6 @@ use axle_hir::{HirNodeId, Reason};
 
 use axle_sema_kernel::bounds::{verdict, Bound, Index, Intervals, Obligation, Stores, Verdict};
 use axle_sema_kernel::dataflow::lattice::Lifted;
-use axle_sema_kernel::interval;
 use axle_sema_kernel::relational::{row_bound, tighten, Dbc, DiffKey, Graph};
 
 use super::call_site_verdicts::{CallSiteVerdicts, CallVisit, FaultProof, IndexWidth};
@@ -318,7 +317,7 @@ fn interface_facts_at(fname: &str, cs: &cfg_types::CallSiteRec, d: &Dbc) -> Dbc 
             } else {
                 row_bound(&row, hi_caller)
             };
-            if c < interval::POS_INF {
+            if c < axle_interval::POS_INF {
                 trace::interface_edge(fname, cs.hir_node, hi_iface, lo_iface, c);
                 tighten(&mut out, DiffKey::new(hi_iface, lo_iface), c);
             }

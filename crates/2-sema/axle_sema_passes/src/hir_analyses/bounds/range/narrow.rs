@@ -14,7 +14,7 @@
 use axle_hir::{CmpOp, HirCmpBinary, HirExpr, HirExprKind, LocalId, LogicOp};
 
 use axle_hir_facts::int::ty_range::int_type_range;
-use axle_sema_kernel::interval::{Interval, NEG_INF, POS_INF};
+use axle_interval::{Interval, NEG_INF, POS_INF};
 
 use super::env::{env_get, env_set, param_slot, Env};
 use super::eval_pure::eval_pure;

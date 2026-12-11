@@ -13,7 +13,6 @@ use axle_common::limits;
 use axle_hir::{FunctionId, HirFunction, HirProgram};
 
 use axle_sema_kernel::dataflow::lattice::Lifted;
-use axle_sema_kernel::interval;
 use axle_sema_kernel::relational::{Dbc, DiffKey, MaxBound, StoreRows, TypeWindows};
 
 use super::InvEdge;
@@ -221,7 +220,7 @@ fn field_edges(keys: &KeyMap, d: &Dbc, windows: &TypeWindows<Term>) -> Vec<InvEd
                 continue;
             };
             let c = rows.diff(hk, lk);
-            if c != interval::POS_INF && !windows.implies(hi, lo, c) {
+            if c != axle_interval::POS_INF && !windows.implies(hi, lo, c) {
                 edges.push((hi, lo, c));
                 // Widening candidate `hi <= lo` (c = 0): the *tight* `hi <= lo + c`
                 // (c < 0) is a strict slack the constructor proves between two fields

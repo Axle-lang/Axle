@@ -18,7 +18,7 @@
 
 use axle_hir::{HirExpr, HirExprKind, LocalId};
 
-use axle_sema_kernel::interval::{Interval, NEG_INF, POS_INF};
+use axle_interval::{Interval, NEG_INF, POS_INF};
 use axle_sema_kernel::scope::ScopeStack;
 
 /// Identity of a *binding* — the subject of a range narrowing, and the

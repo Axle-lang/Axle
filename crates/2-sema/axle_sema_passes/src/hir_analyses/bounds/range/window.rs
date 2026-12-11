@@ -14,8 +14,8 @@
 
 use axle_hir::HirCastExpr;
 
-use axle_sema_kernel::arith_fit::{value_verdict, FitVerdict, ValueObligation};
-use axle_sema_kernel::interval::Interval;
+use axle_interval::arith_fit::{value_verdict, FitVerdict, ValueObligation};
+use axle_interval::Interval;
 
 /// Withdraw the store check of `cast` when `operand` is proven inside its
 /// window; a cast that is not a store check is left alone.

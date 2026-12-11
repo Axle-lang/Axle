@@ -9,7 +9,7 @@ use axle_hir::{
     ParamId, ProvenRange,
 };
 
-use axle_sema_kernel::interval::Interval;
+use axle_interval::Interval;
 
 use super::run;
 use super::tested::param_uses;

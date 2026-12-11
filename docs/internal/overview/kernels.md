@@ -1,7 +1,7 @@
 # The L0 kernels — language-agnostic mechanism
 
-Three crates sit **below** every Axle domain type: `axle_sema_kernel`,
-`axle_codegen_core` and `axle_codegen_llvm_kernel`. They hold the reusable *mechanism* a compiler
+Four crates sit **below** every Axle domain type: `axle_interval`,
+`axle_sema_kernel`, `axle_codegen_core` and `axle_codegen_llvm_kernel`. They hold the reusable *mechanism* a compiler
 phase repeats — mechanism that is language-agnostic, testable apart from Axle's
 semantics, and reused across analyses. The kernel owns *termination* and the
 *algebra*; the **consumer** owns *soundness* (monotonicity of transfer functions,
@@ -14,7 +14,7 @@ choosing widening thresholds, mapping HIR onto the domain). This is rule **R-09*
 | [`kernels/graph.md`](kernels/graph.md) | Control-flow graphs (`StructuredBuilder`, `BuiltCfg` and its three invariants) and the dominance oracle: `DomTree`, `DomFrontier`, `PostDomTree`, `LoopForest` |
 | [`kernels/ownership.md`](kernels/ownership.md) | Exactly-once release: `Backings` (which names reach one storage), `ReleaseLedger` (that one storage carries one release, filed with its allocation's plan), `ExitFrames` (which entries each way out of a body runs), `handover` (whether every caller hands a parameter a value it owned alone) and `decide` (one release owner per site from property facts, a refusal where no rule claims it) |
 | [`kernels/induction.md`](kernels/induction.md) | Induction algebra: `Poly`, `Recurrence` (`invariant + Σ stride · j`), the span a group of indices covers, and the wrap argument that makes one precheck exact |
-| [`kernels/domains.md`](kernels/domains.md) | The `interval` lattice (range analysis), the `relational` zone domain, the `bounds` obligation oracle, proof justification via `provenance` |
+| [`kernels/domains.md`](kernels/domains.md) | The interval lattice (`axle_interval`, range analysis), the `relational` zone domain, the `bounds` obligation oracle, proof justification via `provenance` |
 | [`kernels/annotations.md`](kernels/annotations.md) | The annotation engine: `Registry` of `Spec`s (name, sites, value shape), `resolve` — one walk yielding the values a site states and the typed `Refusal`s |
 | [`kernels/ir-builder.md`](kernels/ir-builder.md) | The LLVM kernel: `FnBuilder` with guarded IR construction, the `regions` that open and close a control-flow shape, `bounds` / `IndexProof`, `AbiLayout`, `attr_plan`, `abi64` |
 | [`kernels/codegen-core.md`](kernels/codegen-core.md) | The back end's neutral core: the scoped caches, the dense id map, the release walk above a floor, the builtin router. No dependency, so nothing in it can name LLVM |
@@ -67,7 +67,7 @@ forbidden edges.
 - [`pipeline.md`](pipeline.md) — where the kernels sit in the flow
 - [`../sema/analyses/value-range.md`](../sema/analyses/value-range.md) — the range analysis riding the `interval` domain
 - [`../memory/ownership/flow-lattice.md`](../memory/ownership/flow-lattice.md) — the ownership flow analysis, its loop walks settling through `loop_cycle::settle_loop_cycle`
-- `crates/2-sema/axle_sema_kernel/README.md`, `crates/3-codegen/axle_codegen_llvm_kernel/README.md` — per-crate READMEs
+- `crates/0-base/axle_interval/README.md`, `crates/2-sema/axle_sema_kernel/README.md`, `crates/3-codegen/axle_codegen_llvm_kernel/README.md` — per-crate READMEs
 
 ## Limits / Uncabled
 

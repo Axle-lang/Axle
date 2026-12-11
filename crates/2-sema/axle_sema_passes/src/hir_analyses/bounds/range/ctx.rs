@@ -20,7 +20,7 @@ use axle_hir::{
 };
 
 use axle_hir_facts::int::ty_range::fit_or_top;
-use axle_sema_kernel::interval::Interval;
+use axle_interval::Interval;
 
 use super::callees::CalleeSummaries;
 use super::jumps::PendingJumps;

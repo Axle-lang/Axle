@@ -1,7 +1,7 @@
 # axle-fuzz-kernel
 
 Coverage-guided fuzz harnesses for the **L0 mechanism that is pure algebra** —
-`axle_sema_kernel`, `axle_codegen_core`, and the number theory both ends read
+`axle_interval`, `axle_sema_kernel`, `axle_codegen_core`, and the number theory both ends read
 from `axle_common`. The LLVM kernel is not here: this crate links no LLVM.
 
 ## Why a separate crate from `axle_fuzz`

@@ -1,42 +1,43 @@
 # The foundation crates — module inventory
 
-Every file of the nine crates the two phases stand on — the four vocabulary
-crates, the two front-end stages, and the three language-agnostic kernels — with
+Every file of the ten crates the two phases stand on — the four vocabulary
+crates, the two front-end stages, and the four language-agnostic L0 crates — with
 its production lines, so the size of each layer is read rather than guessed.
 
 [`crate-layout.md`](crate-layout.md) explains the layering and why each crate
 sits where it does; this page states the trees it describes, counted.
 [`kernels.md`](kernels.md) argues the L0 crates in detail;
-[`pipeline.md`](pipeline.md) traces the flow through all nine. What this page
-adds is what none of those holds: why these nine are inventoried together, what
+[`pipeline.md`](pipeline.md) traces the flow through all ten. What this page
+adds is what none of those holds: why these ten are inventoried together, what
 each edge guarantees, and the few rules here that a script holds rather than a
 mechanism.
 
-## The nine, at a glance
+## The ten, at a glance
 
 | Crate | Layer | Depends on | What it owns |
 |---|---|---|---|
 | `axle_common` | L1 | nothing in-workspace | ABI symbol names, `limits`, `IntKind` / `IntBits`, `NodeId`, `Platform`, the record-layout solver |
 | `axle_diagnostics` | L1 | nothing in-workspace | `Span`, `SourceId` / `SourceMap` |
 | `axle_ast` | L1 | `axle_common`, `axle_diagnostics` | the AST nodes and the `AstVisitor` walk |
-| `axle_hir` | L1 | `axle_common`, `axle_diagnostics`, `axle_sema_kernel` | the resolved typed HIR, the `verdict` / `stamp` / `decision` carrier, the visitor machinery, the stdlib-metadata codec |
+| `axle_hir` | L1 | `axle_common`, `axle_diagnostics`, `axle_interval`, `axle_sema_kernel` | the resolved typed HIR, the `verdict` / `stamp` / `decision` carrier, the visitor machinery, the stdlib-metadata codec |
 | `axle_lexer` | L2 | `axle_diagnostics` | source bytes → spanned tokens (logos), doc-comment scanning |
 | `axle_parser` | L2 | `axle_lexer`, `axle_ast`, `axle_common` | recursive descent + Pratt → `Program` |
-| `axle_sema_kernel` | L0 | `axle_common` (mechanism half) | the pass driver, the fixpoint engines, the abstract domains, the CFG / dominance oracle, the release ledger |
+| `axle_interval` | L0 | `axle_common` (mechanism half) | the integer interval domain and the window obligation |
+| `axle_sema_kernel` | L0 | `axle_interval`, `axle_common` (mechanism half) | the pass driver, the fixpoint engines, the relational domain and the bounds obligation, the CFG / dominance oracle, the release ledger |
 | `axle_codegen_core` | L0 | nothing | the scoped caches, the dense id map, the release walk above a floor, the builtin router |
 | `axle_codegen_llvm_kernel` | L0 | `axle_common` (mechanism half), `inkwell` | the guarded `FnBuilder`, the control-flow regions, the `InBounds` proof, the module / link / lld / machine doors |
 
-## Why these nine, and what a criterion would be
+## Why these ten, and what a criterion would be
 
-No single gate separates these nine from the rest of the workspace, and none is meant
+No single gate separates these ten from the rest of the workspace, and none is meant
 to: the boundary is a decision of the inventory registry, which declares which
-page counts which directories. What the nine share is a property a reader can
+page counts which directories. What the ten share is a property a reader can
 check by name — **none names a decision about one program's meaning and none
 ships an artefact**. They are the vocabulary every phase speaks (`axle_common`,
 `axle_diagnostics`, `axle_ast`, `axle_hir`), the two stages that turn source into
 that vocabulary (`axle_lexer`, `axle_parser`), and the reusable mechanism each
-phase is built out of (`axle_sema_kernel`, `axle_codegen_core`,
-`axle_codegen_llvm_kernel`). Every crate outside the nine either *decides* something about one program — `axle_sema`
+phase is built out of (`axle_interval`, `axle_sema_kernel`, `axle_codegen_core`,
+`axle_codegen_llvm_kernel`). Every crate outside the ten either *decides* something about one program — `axle_sema`
 (the pass tables and walkers), `axle_codegen` (the lowerers),
 `axle_hir_facts` (the derivations several pass families read) — *ships* a runtime
 artefact (the four archives and the stdlib), *serves* the drivers
@@ -94,6 +95,11 @@ hold no Axle type, and the boundary between them and the pipeline is a *purity*
 frontier held by `tools/watchdogs/check_l0_purity.sh` and by the layer pin in
 `check_layers.sh` (R-09). What each carries that no policy crate could carry:
 
+- **`axle_interval` carries the one abstract value the program model stores.**
+  The `[lo, hi]` lattice, its saturating transfers and the window obligation
+  are algebra with two kinds of reader: the engines that solve over it and the
+  HIR that stores a proven range on a node. It sits below both so that a stored
+  value brings no pass scheduler with it.
 - **`axle_sema_kernel` carries the mechanism a semantic phase repeats, and the
   reconciliation of several facts.** The mechanism is the pass driver with its
   tier and edge validation, the fixpoint engines and the lattice interface they
@@ -124,8 +130,9 @@ frontier held by `tools/watchdogs/check_l0_purity.sh` and by the layer pin in
   that would otherwise drift — a call's operands and the signature they imply, a
   callee and its environment, a widening and its matching narrowing.
 
-The kernels do not depend on each other, and `axle_codegen_core` depends on
-nothing at all. The `axle_common` half they may
+The kernels do not depend on each other, with one edge by design:
+`axle_sema_kernel` reads `axle_interval`, the domain its range engines solve
+over. `axle_codegen_core` depends on nothing at all. The `axle_common` half they may
 read is the mechanism half; `limits` (where a field of an Axle object lives),
 `abi` (Axle's runtime symbol names) and `word_access` (the word intrinsics a
 program calls) stay above them, because a kernel reading any of those is one
@@ -153,7 +160,7 @@ Three things the blocks below do not show, and no gate decides:
 
 ## Naming shapes in the tree
 
-Both Rust module layouts are in use across these nine, so a search for a
+Both Rust module layouts are in use across these ten, so a search for a
 `mod.rs` does not always find an entry point. `foo/mod.rs` is the majority. The
 `foo.rs` + `foo/` sibling appears in `axle_sema_kernel` (`bounds.rs` + `bounds/`,
 `pass.rs` + `pass/`) and in `axle_parser` (`types.rs` + `types/`).
@@ -165,7 +172,7 @@ Both Rust module layouts are in use across these nine, so a search for a
 the namespace (`ir/`, `regions/`, `heap/`, `annotate/`, `module/`, `machine/`);
 the ten others are assembled in `lib.rs` over the files of `builder/`, which
 stay together because they reach the carrier's private state. That crate is
-also the only one of the nine whose implementation modules are all private, so
+also the only one of the ten whose implementation modules are all private, so
 those namespaces are the sole way in — which is why the same behaviour across
 the others is a convention and here it is the type system.
 
@@ -387,7 +394,7 @@ src/
 src/
   cast_between.rs                            128
   ids.rs                                     443
-  lib.rs                                     206
+  lib.rs                                     203
   naming.rs                                   62
   ops.rs                                     287
   pattern.rs                                 182
@@ -708,15 +715,31 @@ src/
     walk_expr_mut.rs                         198
 ```
 
+`axle_interval`:
+
+```
+src/
+  arith_fit.rs                               147
+  bitwise.rs                                 232
+  cell.rs                                     68
+  convert.rs                                 117
+  endpoint.rs                                111
+  lattice.rs                                 252
+  lib.rs                                      64
+  soundness_tests.rs                        1060  [test]
+  tests.rs                                  1111  [test]
+  transfers.rs                               338
+  trip.rs                                     45
+```
+
 `axle_sema_kernel`:
 
 ```
 src/
-  arith_fit.rs                               146
-  bounds.rs                                  328
+  bounds.rs                                  329
   claim.rs                                    91
   error.rs                                   343
-  lib.rs                                     106
+  lib.rs                                     102
   pass.rs                                     63
   provenance.rs                              148
   scope.rs                                   166
@@ -729,8 +752,8 @@ src/
     written.rs                                37
     resolve/                                   0  (1 files)
       tests.rs                               491  [test]
-  bounds/                                    477  (5 files)
-    facts.rs                                 340
+  bounds/                                    478  (5 files)
+    facts.rs                                 341
     intervals.rs                              61
     tests.rs                                1390  [test]
     window.rs                                 76
@@ -783,15 +806,6 @@ src/
     poly.rs                                  198
     recurrence.rs                            133
     span.rs                                  211
-  interval/                                 1183  (8 files)
-    bitwise.rs                               229
-    cell.rs                                   68
-    convert.rs                               117
-    mod.rs                                   387
-    soundness_tests.rs                      1060  [test]
-    tests.rs                                1108  [test]
-    transfers.rs                             337
-    trip.rs                                   45
   ownership/                                3326  (32 files)
     backing.rs                               324
     close.rs                                  96
@@ -833,27 +847,27 @@ src/
     contract.rs                              242
     order.rs                                 290
     pipeline.rs                              232
-  relational/                               2129  (19 files)
+  relational/                               2134  (19 files)
     access_fact.rs                            48
     coincident.rs                             38
-    feasibility.rs                            35
+    feasibility.rs                            36
     gated.rs                                 191
-    graph.rs                                 187
+    graph.rs                                 188
     guarantee.rs                              30
     keys.rs                                  140
-    mod.rs                                   329
+    mod.rs                                   330
     rows.rs                                   45
     soundness_tests.rs                      1082  [test]
     step.rs                                   91
     summary.rs                               189
     tests.rs                                 828  [test]
-    windows.rs                               115
+    windows.rs                               116
     zone.rs                                  389
-    graph/                                   302  (4 files)
+    graph/                                   303  (4 files)
       layout.rs                              143
       row.rs                                  53
-      tests.rs                               319  [test]
-      walk.rs                                106
+      tests.rs                               320  [test]
+      walk.rs                                107
 ```
 
 `axle_codegen_core`:

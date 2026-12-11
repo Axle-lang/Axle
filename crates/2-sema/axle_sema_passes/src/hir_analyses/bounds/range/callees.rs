@@ -20,7 +20,7 @@ use axle_hir::{
     FieldSlot, FunctionId, HirCallTarget, HirProgram, HirReturnBound, MethodId, TypeId,
 };
 
-use axle_sema_kernel::interval::Interval;
+use axle_interval::Interval;
 
 /// The function each `(class, method)` slot of the program runs.
 type MethodTable = HashMap<(TypeId, MethodId), FunctionId>;

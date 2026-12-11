@@ -13,9 +13,10 @@ use axle_hir::stdlib_metadata::StdlibMetadata;
 use axle_hir::{
     AccessBytes, ArithFit, ArithOp, ArithOverflow, BitOp, CmpOp, DivFacts, DivGuard, FpMode,
     HirExpr, HirExprKind, HirFunction, HirLenSource, HirNodeId, HirParameter, HirProgram, HirStmt,
-    HirStmtKind, HirType, IndexSignedness, Interval, OverflowSafety, ParamAbiAttrs, ParamId,
-    PassId, ProvenRange, Reason, ScalarSignedness, SlotClass, Stamped, UnaryOp,
+    HirStmtKind, HirType, IndexSignedness, OverflowSafety, ParamAbiAttrs, ParamId, PassId,
+    ProvenRange, Reason, ScalarSignedness, SlotClass, Stamped, UnaryOp,
 };
+use axle_interval::Interval;
 
 use axle_codegen_llvm_kernel::ir::Context;
 

@@ -220,7 +220,7 @@ mod tests {
 
     use axle_diagnostics::Span;
 
-    use axle_sema_kernel::interval::Interval;
+    use axle_interval::Interval;
 
     use super::*;
     use crate::{

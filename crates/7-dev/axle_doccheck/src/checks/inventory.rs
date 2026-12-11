@@ -138,6 +138,10 @@ pub const INVENTORIES: &[Inventory] = &[
                 ext: "rs",
             },
             Tree {
+                dir: "crates/0-base/axle_interval/src",
+                ext: "rs",
+            },
+            Tree {
                 dir: "crates/2-sema/axle_sema_kernel/src",
                 ext: "rs",
             },

@@ -27,7 +27,7 @@ use axle_hir::{
     CaptureSource, HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind, LocalId,
 };
 
-use axle_sema_kernel::interval::Interval;
+use axle_interval::Interval;
 
 use super::unbound::interval_unbound;
 use crate::hir_analyses::range::RangeCtx;

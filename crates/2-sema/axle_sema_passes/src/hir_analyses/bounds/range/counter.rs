@@ -27,7 +27,7 @@ use axle_hir::{HirExprKind, HirForOfStmt, HirForPattern, HirStmtKind, HirTripCou
 
 use axle_hir_facts::loops::counted::writes_in_block;
 use axle_hir_facts::loops::cursor::whole_statement_step;
-use axle_sema_kernel::interval::{self, Interval, RangeInclusion, NEG_INF, POS_INF};
+use axle_interval::{Interval, RangeInclusion, NEG_INF, POS_INF};
 
 use super::env::{env_get, env_set, Env};
 use super::eval_pure::eval_pure;
@@ -123,7 +123,7 @@ pub(super) fn trip_ceiling(ctx: &RangeCtx, env: &Env, fo: &HirForOfStmt) -> Opti
         true => RangeInclusion::Inclusive,
         false => RangeInclusion::Exclusive,
     };
-    interval::trip_ceiling(lo, hi, inclusion)
+    axle_interval::trip_ceiling(lo, hi, inclusion)
 }
 
 /// The pin of `local` after at most `trips` steps of `step`, from the interval

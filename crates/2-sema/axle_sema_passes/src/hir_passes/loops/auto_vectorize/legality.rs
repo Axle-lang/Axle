@@ -11,7 +11,7 @@ use axle_common::SimdCapabilities;
 use axle_hir::{HirExpr, HirExprKind, VectorElem};
 
 use axle_hir_facts::int::bounded_slots::BoundedSlots;
-use axle_sema_kernel::interval::{trip_ceiling, RangeInclusion};
+use axle_interval::{trip_ceiling, RangeInclusion};
 
 use super::bounds::LaneSpan;
 

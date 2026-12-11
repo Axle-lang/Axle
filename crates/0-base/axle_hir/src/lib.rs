@@ -1,5 +1,5 @@
 //! Layer: L1 — Data / core — types and traits, no side effects.
-//! Depends on: axle_common (L1), axle_diagnostics (L1), axle_sema_kernel (L0).
+//! Depends on: axle_common (L1), axle_diagnostics (L1), axle_interval (L0), axle_sema_kernel (L0).
 //!
 //! High-level IR — the typed contract between `axle_sema` (producer)
 //! and `axle_codegen` (consumer).
@@ -179,13 +179,10 @@ pub use verdict::{
 };
 
 pub use axle_common::{DataInit, VectorizeHint};
-// Re-exported so `axle_codegen` (which reads the `ProvenRange` stamps) never
-// takes a direct `axle_sema_kernel` dependency: the field type and its consumer
-// share one `Interval` through this single path.
-pub use axle_sema_kernel::interval::{Interval, POS_INF};
-// Re-exported for the same reason: `HirFunction::receiver_retention`,
-// `HirFunction::result_alias` and `HirFunction::unwind_owner` carry the
-// ownership kernel's verdicts, and their readers reach them through this one path.
+// Re-exported so `axle_codegen` never takes a direct `axle_sema_kernel`
+// dependency: `HirFunction::receiver_retention`, `HirFunction::result_alias`
+// and `HirFunction::unwind_owner` carry the ownership kernel's verdicts, and
+// their readers reach them through this one path.
 pub use axle_sema_kernel::ownership::decide::{
     KeptAt, LeakReason, ResultAlias, Retention, UnwindOwner,
 };

@@ -15,7 +15,7 @@
 
 use axle_hir::{LocalId, ParamId};
 
-use axle_sema_kernel::interval::{Interval, POS_INF};
+use axle_interval::{Interval, POS_INF};
 use axle_sema_kernel::MapLattice;
 
 use crate::hir_analyses::range::RangeCtx;
@@ -163,7 +163,7 @@ mod tests {
     use axle_hir::HirType;
 
     use axle_hir_facts::int::ty_range;
-    use axle_sema_kernel::interval::{Interval, NEG_INF};
+    use axle_interval::{Interval, NEG_INF};
 
     use super::*;
     use crate::hir_analyses::range::RangeCtx;

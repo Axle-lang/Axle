@@ -12,7 +12,10 @@
 //! has one definition whatever the operand's spelling — and a caller never has to
 //! ask whether an operand is written as a literal to get the tighter answer.
 
-use super::*;
+use axle_common::IntKind;
+
+use crate::endpoint::{all_ones_cover, is_shift_count, sat_shr, I128_VALUE_BITS};
+use crate::lattice::{Interval, NEG_INF, POS_INF};
 
 /// The top of `[0, cover]` an OR or XOR of two non-negative operands bounded by
 /// `b` and `d` can reach: unbounded when either is, else the all-ones cover.

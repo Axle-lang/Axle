@@ -71,7 +71,7 @@ mod tests {
     use axle_common::IntKind;
 
     use super::*;
-    use crate::interval::{NEG_INF, POS_INF};
+    use crate::{NEG_INF, POS_INF};
 
     /// Endpoint ladder with both sentinels, so the grid reaches the saturating
     /// edges as well as the small values.

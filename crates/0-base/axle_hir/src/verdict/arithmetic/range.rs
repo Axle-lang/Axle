@@ -5,7 +5,7 @@
 //! analysis and narrowed by its assume-utility filter.
 
 use axle_common::IntKind;
-use axle_sema_kernel::interval::{Interval, POS_INF};
+use axle_interval::{Interval, POS_INF};
 
 /// What the interval analysis proved about one value, and whether the proof is
 /// worth telling the optimiser.

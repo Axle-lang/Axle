@@ -16,7 +16,7 @@ use std::collections::HashSet;
 use axle_hir::{HirFunction, LocalId, ParamId};
 
 use axle_hir_facts::int::bounded_slots::BoundedSlots;
-use axle_sema_kernel::interval::Interval;
+use axle_interval::Interval;
 
 use crate::hir_analyses::nonneg_facts::{term_key, NonNegFacts, SRC_DECLARED_WINDOW};
 

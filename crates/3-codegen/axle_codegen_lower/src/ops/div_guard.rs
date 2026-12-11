@@ -10,9 +10,8 @@
 //! thing read off the LLVM values is compile-time constness, which sema cannot
 //! see.
 
-use axle_hir::{
-    ArithOp, DivGuard, HirArithBinary, HirType, Interval, ProvenRange, ScalarSignedness,
-};
+use axle_hir::{ArithOp, DivGuard, HirArithBinary, HirType, ProvenRange, ScalarSignedness};
+use axle_interval::Interval;
 
 use axle_codegen_llvm_kernel::compare::IntCmp;
 use axle_codegen_llvm_kernel::ir::{Cond, Int};

@@ -56,7 +56,7 @@ use axle_hir::visitor::{walk_hir_expr, HirVisit};
 use axle_hir::{ArithOp, HirExpr, HirExprKind, HirNodeId, HirProgram, Reason};
 
 use axle_hir_facts::int::bounded_slots::BoundedSlots;
-use axle_sema_kernel::interval::Interval;
+use axle_interval::Interval;
 
 use crate::hir_analyses::div_facts;
 use crate::hir_analyses::nonneg_facts::{interval_proves_positive, SRC_DECLARED_WINDOW};

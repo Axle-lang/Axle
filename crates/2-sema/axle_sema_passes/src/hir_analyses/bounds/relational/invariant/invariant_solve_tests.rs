@@ -2,7 +2,7 @@
 
 use axle_common::IntKind;
 
-use axle_sema_kernel::interval::Interval;
+use axle_interval::Interval;
 use axle_sema_kernel::relational::TypeWindows;
 
 use super::{build_dbc, field_edges};

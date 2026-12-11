@@ -20,6 +20,7 @@ axle_sema_passes.workspace = true
 axle_hir_facts = { workspace = true, features = ["testing"] }
 axle_lexer.workspace = true
 axle_parser.workspace = true
+axle_interval.workspace = true
 axle_runtime.workspace = true
 axle_sema_kernel.workspace = true
 axle_sema_testkit.workspace = true

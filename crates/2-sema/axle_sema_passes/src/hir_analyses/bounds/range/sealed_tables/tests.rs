@@ -20,7 +20,7 @@ use axle_hir::{
     IndexSignedness, LambdaId, LocalId, ParamId, ScalarSignedness, Stamped,
 };
 
-use axle_sema_kernel::interval::Interval;
+use axle_interval::Interval;
 
 use super::element_ranges;
 use crate::hir_analyses::range::env::Env;

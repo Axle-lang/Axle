@@ -4,7 +4,7 @@
 //! and whether the upper end belongs. Exit: the most values the range can
 //! yield, or a refusal as a value when no finite ceiling exists. Pure and
 //! total; a consumer that maps a `lo..hi` expression onto it keeps the
-//! expression walk, the kernel keeps the arithmetic.
+//! expression walk, this crate keeps the arithmetic.
 
 use super::{Interval, NEG_INF, POS_INF};
 

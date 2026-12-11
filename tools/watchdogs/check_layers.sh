@@ -97,6 +97,7 @@ RULES=(
     "axle_sema_kernel         axle_ast                 L0 kernel must not depend on the AST (R-09)"
     "axle_sema_kernel         axle_sema                L0 kernel sits below sema (R-09)"
     "axle_sema_kernel         axle_diagnostics         L0 kernel depends only on axle_common (R-09)"
+    "axle_interval            axle_sema_kernel         The interval algebra sits below the engines that solve over it"
     "axle_codegen_llvm_kernel axle_hir                 L0 kernel must not depend on the HIR (R-09)"
     "axle_codegen_llvm_kernel axle_ast                 L0 kernel must not depend on the AST (R-09)"
     "axle_codegen_llvm_kernel axle_sema                L0 kernel sits below sema (R-09)"
@@ -250,7 +251,7 @@ for crate in "${!MANIFEST[@]}"; do
 done
 
 # Upward edges that are declared and accepted, each "<crate>:<dep>". An entry
-# here is a claim somebody made, not a hole: both kernels reach `axle_common`
+# here is a claim somebody made, not a hole: the kernels reach `axle_common`
 # for its machine-integer vocabulary (`IntKind` / `IntBits`,
 # `strength_reduce`), which names no language, and say so in their own
 # `//! Depends on:` line. *Which part* of that crate a kernel may read is
@@ -258,6 +259,7 @@ done
 # policy and stay above. This gate holds the edge; that one holds its shape.
 DECLARED_UPWARD=(
     "axle_sema_kernel:axle_common"
+    "axle_interval:axle_common"
     "axle_codegen_llvm_kernel:axle_common"
 )
 

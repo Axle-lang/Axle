@@ -12,8 +12,8 @@ key, lattice and payload types (rule **R-09**).
 | | |
 |---|---|
 | **Layer** | L0 — kernel |
-| **Depends on** | `axle_common`, its **mechanism modules** only — the modules that name no language, listed authoritatively as `MECHANISM_MODULES` in [`check_l0_purity.sh`](../../../tools/watchdogs/check_l0_purity.sh) (R-09) |
-| **Depended on by** | [`axle_hir`](../../0-base/axle_hir/) (the `Interval` a stamp carries), [`axle_hir_facts`](../axle_hir_facts/), [`axle_sema_base`](../axle_sema_base/), [`axle_sema_lowering`](../axle_sema_lowering/), [`axle_sema_passes`](../axle_sema_passes/), [`axle_sema`](../axle_sema/) (as a dev-dependency only), and the out-of-workspace [`axle_fuzz_kernel`](../../7-dev/axle_fuzz_kernel/README.md) |
+| **Depends on** | [`axle_interval`](../../0-base/axle_interval/) (the interval domain the range engines solve over) and `axle_common`, its **mechanism modules** only — the modules that name no language, listed authoritatively as `MECHANISM_MODULES` in [`check_l0_purity.sh`](../../../tools/watchdogs/check_l0_purity.sh) (R-09) |
+| **Depended on by** | [`axle_hir`](../../0-base/axle_hir/) (the difference-bound store and the ownership verdicts its tables carry), [`axle_hir_facts`](../axle_hir_facts/), [`axle_sema_base`](../axle_sema_base/), [`axle_sema_lowering`](../axle_sema_lowering/), [`axle_sema_passes`](../axle_sema_passes/), [`axle_sema`](../axle_sema/) (as a dev-dependency only), and the out-of-workspace [`axle_fuzz_kernel`](../../7-dev/axle_fuzz_kernel/README.md) |
 | **`unsafe`** | `#![forbid(unsafe_code)]` — none, anywhere |
 | **Gates** | `tools/watchdogs/check_l0_purity.sh` (R-09), `tools/watchdogs/check_layers.sh` (the forbidden edges) |
 | **Design pages** | [`docs/internal/overview/kernels.md`](../../../docs/internal/overview/kernels.md) and its sub-pages |
@@ -49,11 +49,12 @@ crate holds mechanism that names no program, that one holds facts derived
 ```
 L2  axle_sema_passes ──┐   policy: the pass tables, the HIR → key mapping,
     axle_hir_facts ────┤           the widening thresholds, the verdicts
-L1  axle_hir ──────────┤   data:   re-exports `Interval` / `POS_INF` for its stamps
+L1  axle_hir ──────────┤   data:   stores `Dbc` rows and the ownership verdicts
                        ▼
 L0  axle_sema_kernel       mechanism: this crate
                        │
                        ▼
+L0  axle_interval          the interval domain the range engines solve over
 L1  axle_common            mechanism half only — never `limits`, never `abi`
 ```
 
@@ -81,7 +82,6 @@ do not depend on each other.
 | [`pass`](src/pass.rs) | the pass driver and the ordering walk it validates against | `Pipeline`, `PipelineEntry`, `ScheduledPass`, `Changed`, `PassTier`, `check_order` |
 | [`dataflow`](src/dataflow/mod.rs) | the fixpoint engines and the lattice interface they are generic over | `Lattice`, `MapLattice`, `Lifted`, `grow_fixpoint`, `propagate`, `solve_forward`, `forward_dataflow_widened`, `WidenedSolve`, `loop_cycle::{settle_loop_cycle, TurnBound, CycleVerdict}`, `refine_greatest_fixpoint`, `assume_verify_loop_invariants` |
 | [`graph`](src/graph/mod.rs) | control-flow graphs and the dominance oracle | `StructuredBuilder`, `BuiltCfg`, `CfgGraph`, `StructuredCfg`, `DomTree`, `DomFrontier`, `PostDomTree`, `LoopForest`, `walk_chain` |
-| [`interval`](src/interval/mod.rs) | the integer interval domain | `Interval`, `NEG_INF`, `POS_INF` |
 | [`relational`](src/relational/mod.rs) | the difference-bound (zone) domain and its transfers | `Dbc`, `DiffKey`, `MaxBound`, `query_diff`, `relax_from`, `Graph`, `KeyIntern`, `SENTINEL_KEY` |
 | [`bounds`](src/bounds.rs) | the `0 ≤ index < bound` obligation, discharged from both domains at once, and the same judgment on a concrete index window | `Obligation`, `Stores`, `discharge`, `verdict`, `window_standing`, `Intervals`, `FactStore`, `is_nonneg` |
 | [`induction`](src/induction/mod.rs) | the value of an index on each iteration of a loop nest | `Poly`, `Recurrence`, `wrap_exact_limit`, `admit` |
@@ -207,28 +207,12 @@ Design: [`dataflow.md`](../../../docs/internal/overview/kernels/dataflow.md).
 
 Design: [`graph.md`](../../../docs/internal/overview/kernels/graph.md).
 
-## Abstract domains — `interval`, `relational`, `bounds`
+## Abstract domains — `relational`, `bounds`
 
-### `interval`
-
-`Interval` is `Empty` (⊥) or `Range { lo, hi }` over `i128`, wide enough to hold
-both `u64::MAX` and `i64::MIN`; `NEG_INF` / `POS_INF` (`i128::MIN` / `i128::MAX`)
-are the ∓∞ sentinels. All arithmetic **saturates** to the sentinels rather than
-wrapping: an abstract bound that overflows is "unbounded on that side", which is
-sound.
-
-| Group | Members |
-|---|---|
-| construction | `top`, `empty`, `constant`, `range` (normalises a crossed range to ⊥), `nonneg_upto`, `of_kind` / `fit_in` (width and signedness through `IntKind`) |
-| lattice | `le`, `join`, `meet`, `widen`, `widen_thresholds`, `narrow` |
-| branch refinement | `narrow_lt`, `narrow_le`, `narrow_gt`, `narrow_ge`, `narrow_eq`, `narrow_ne` |
-| arithmetic | `add`, `sub`, `neg`, `mul`, `div`, `rem_const`, `rem_by` |
-| bitwise | `bitand`, `and_mask`, `bitor`, `bitor_mask`, `bitxor`, `shl_by`, `shl_const`, `shr_by`, `shr`, `ushr_by` |
-| queries | `is_nonneg`, `is_positive`, `excludes_zero`, `excludes_neg_one`, `fits_index` |
-
-The bitwise transfers take intervals for the mask and the shift count too; the
-constant forms are projections of those, so a bound has one definition whatever
-the operand's spelling.
+The per-value half, `Interval`, is the crate
+[`axle_interval`](../../0-base/axle_interval/): the program model stores an
+interval on a node, so the algebra sits below the engines that solve over it.
+`Lattice` is implemented for it here, in `dataflow::lattice`.
 
 ### `relational`
 
@@ -374,7 +358,7 @@ the direction its conservativity runs written beside it.
 | `may_throw` | `dataflow::propagate_joined` — taint along inverse call edges |
 | `nonneg_params` | `dataflow::iterate_to_fixpoint` |
 | the ownership flow, alias and closeable loop walks | `dataflow::loop_cycle::settle_loop_cycle` (a `TurnBound` argued from the lattice height and the loop size; a `#[must_use] CycleVerdict` that refuses as a value) |
-| `hir_analyses::range` | `interval` over the `dataflow` solvers |
+| `hir_analyses::range` | `axle_interval`'s `Interval` over the `dataflow` solvers |
 | `hir_analyses::relational` | `graph` + `relational` + `bounds`; its per-function CFG solve and whole-program greatest fixpoint are policy over exactly these parts |
 | `loop_bounds_hoist`, with `axle_hir_facts::loops::canon` building the recurrences | `induction`, and `dominance::PostDomTree` |
 | `drop_insertion` | `ownership::ReleaseLedger` |
@@ -392,11 +376,8 @@ so a bug in a convergence loop cannot hide behind a bug in the sema policy that
 rides it.
 
 - **Brute-force oracles.** The properties that decide whether a guard may be
-  removed are confronted with enumeration rather than examples:
-  [`src/interval/soundness_tests.rs`](src/interval/soundness_tests.rs) checks
-  every transfer's result contains every concrete result over an endpoint
-  ladder including both sentinels, plus the lattice laws, monotonicity and
-  widening / narrowing termination; the relational query and the
+  removed are confronted with enumeration rather than examples: the
+  relational query and the
   interprocedural trio are property-tested against a brute-force shortest-path
   oracle ([`src/relational/tests.rs`](src/relational/tests.rs)); the dominance
   oracle, the natural loops, the frontier and post-dominance are checked against
@@ -409,7 +390,7 @@ rides it.
   such property also asserts it exercised the case it guards, so a green result
   cannot mean "compared nothing".
 - **Fuzzing.** [`axle_fuzz_kernel`](../../7-dev/axle_fuzz_kernel/README.md) (nightly,
-  outside the workspace) fuzzes `interval` and `relational` for concretisation
+  outside the workspace) fuzzes `axle_interval` and `relational` for concretisation
   soundness and the lattice laws — precision is deliberately not asserted.
 
 ```bash
@@ -424,12 +405,12 @@ cargo test -p axle_sema_kernel
 | [`kernels/pass-scheduler.md`](../../../docs/internal/overview/kernels/pass-scheduler.md) | `Pipeline`, the tiers, the four adapters, the refusals, the observer |
 | [`kernels/dataflow.md`](../../../docs/internal/overview/kernels/dataflow.md) | every fixpoint engine, its termination argument and its consumers |
 | [`kernels/graph.md`](../../../docs/internal/overview/kernels/graph.md) | `BuiltCfg`'s invariants, irreducibility, which oracles have a reader |
-| [`kernels/domains.md`](../../../docs/internal/overview/kernels/domains.md) | `interval`, `relational`, `bounds`, `provenance` |
+| [`kernels/domains.md`](../../../docs/internal/overview/kernels/domains.md) | the interval lattice of `axle_interval`, `relational`, `bounds`, `provenance` |
 | [`kernels/induction.md`](../../../docs/internal/overview/kernels/induction.md) | the wrap argument and the span arithmetic |
 | [`kernels/ownership.md`](../../../docs/internal/overview/kernels/ownership.md) | the ledger's operations, answers, asymmetries and invariants |
 | [`overview/crate-layout.md`](../../../docs/internal/overview/crate-layout.md) | the L0–L4 layers and R-09 |
 | [`ARCHITECTURE.md`](../../../ARCHITECTURE.md) | the workspace and where L0 sits in it |
-| [`sema/analyses/value-range.md`](../../../docs/internal/sema/analyses/value-range.md) | the range analysis riding `interval` |
+| [`sema/analyses/value-range.md`](../../../docs/internal/sema/analyses/value-range.md) | the range analysis riding the interval domain |
 | [`sema/analyses/relational.md`](../../../docs/internal/sema/analyses/relational.md) | the relational analysis riding `graph` + `relational` + `bounds` |
 | [`memory/ownership/flow-lattice.md`](../../../docs/internal/memory/ownership/flow-lattice.md) | the ownership flow analysis, its loop walks settling through `settle_loop_cycle` |
 | [`sema/pipeline/overview.md`](../../../docs/internal/sema/pipeline/overview.md) | the Axle tables that ride `Pipeline` |

@@ -8,7 +8,7 @@ use axle_hir::{
     HirNodeId, HirParameter, HirProgram, HirStmt, HirStmtKind, HirType, ParamId,
 };
 
-use axle_sema_kernel::interval::Interval;
+use axle_interval::Interval;
 
 use super::plan::SeedingPlan;
 use super::tours::run;

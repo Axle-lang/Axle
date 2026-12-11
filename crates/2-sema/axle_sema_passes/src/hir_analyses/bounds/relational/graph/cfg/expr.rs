@@ -16,7 +16,7 @@ use axle_hir::{
     BoundsCheckPolicy, HirExpr, HirExprKind, HirLValue, HirLenSource, PassId, Reason, Stamped,
 };
 
-use axle_sema_kernel::interval::{Interval, NEG_INF};
+use axle_interval::{Interval, NEG_INF};
 
 use super::shape::{CallEffectScan, Mode};
 use super::Cfg;

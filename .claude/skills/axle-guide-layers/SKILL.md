@@ -1,6 +1,6 @@
 ---
 name: axle-guide-layers
-description: "How to respect the Axle layering — the 34-crate workspace and its L0–L4 levels, the R-01…R-09 rules, the rule that dependencies descend while data returns upward through return values, the three L0 crates and their purity boundary, what belongs in which crate, and where a shared mechanism or a new crate goes. Load before adding a crate, a dependency edge, a module that crosses phases, or when a `use` looks like it climbs."
+description: "How to respect the Axle layering — the 35-crate workspace and its L0–L4 levels, the R-01…R-09 rules, the rule that dependencies descend while data returns upward through return values, the four L0 crates and their purity boundary, what belongs in which crate, and where a shared mechanism or a new crate goes. Load before adding a crate, a dependency edge, a module that crosses phases, or when a `use` looks like it climbs."
 ---
 
 # Axle — the layers
@@ -20,7 +20,7 @@ L3  axle_codegen, axle_link, axle_runtime, axle_reactor,
 L2  axle_lexer, axle_parser, axle_hir_facts, axle_sema_base,
     axle_sema_lowering, axle_sema_passes, axle_sema            front end and sema
 L1  axle_common, axle_diagnostics, axle_ast, axle_hir          pure data and core
-L0  axle_sema_kernel, axle_codegen_core,
+L0  axle_interval, axle_sema_kernel, axle_codegen_core,
     axle_codegen_llvm_kernel                                   mechanism, no Axle domain types
 ```
 

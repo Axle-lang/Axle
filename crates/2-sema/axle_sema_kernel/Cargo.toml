@@ -7,3 +7,4 @@ authors.workspace = true
 
 [dependencies]
 axle_common.workspace = true
+axle_interval.workspace = true

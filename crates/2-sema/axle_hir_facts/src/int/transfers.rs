@@ -45,7 +45,7 @@
 
 use axle_hir::{ArithOp, BitOp, CastKind, HirBitBinary, HirCastExpr};
 
-use axle_sema_kernel::interval::{IntConversion, Interval, OutOfRange};
+use axle_interval::{IntConversion, Interval, OutOfRange};
 
 use crate::int::ty_range::fit_or_top;
 

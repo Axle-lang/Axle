@@ -8,7 +8,7 @@
 
 use axle_common::IntKind;
 
-use axle_sema_kernel::interval::Interval;
+use axle_interval::Interval;
 
 /// Smallest `k` worth folding. `M = 1` (`k = 1`) is a remainder by one, which is
 /// zero for every dividend and has no reduction to speed up.

@@ -8,7 +8,7 @@ use axle_hir::query::return_sites::return_value_nodes;
 use axle_hir::{HirFunction, HirLoopGuardRanges, HirNodeId, HirProgram, LocalId, ParamId};
 
 use axle_hir_facts::int::ty_range::int_type_range;
-use axle_sema_kernel::interval::Interval;
+use axle_interval::Interval;
 
 use super::collect::{collect_poisoned, collect_rewritten_params, collect_widen_thresholds};
 use super::env::param_slot;

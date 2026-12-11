@@ -113,7 +113,7 @@ mod tests {
 
     use axle_hir::LocalId;
 
-    use axle_sema_kernel::interval::Interval;
+    use axle_interval::Interval;
 
     use super::*;
     use crate::hir_analyses::range::env::{env_get, env_set};

@@ -33,10 +33,10 @@
 use std::borrow::Borrow;
 
 use axle_common::IntKind;
+use axle_interval::{sat_add, sat_sub};
 
 use crate::dataflow::lattice::{Lattice, Lifted};
 use crate::dataflow::meet_all;
-use crate::interval::{sat_add, sat_sub};
 use crate::relational::{
     relax_from, row_bound, CoincidentKeys, Dbc, DiffKey, Graph, MaxBound, SENTINEL_KEY,
 };
@@ -389,8 +389,9 @@ pub fn widen_pinned(
 
 #[cfg(test)]
 mod tests {
+    use axle_interval::POS_INF;
+
     use super::*;
-    use crate::interval::POS_INF;
     use crate::relational::query_diff;
 
     fn edge(dbc: &mut Dbc, hi: u32, lo: u32, c: i128) {
@@ -997,7 +998,7 @@ mod tests {
     fn test_shifted_edges_keeps_a_bottom_edge_absorbing_through_a_shift() {
         // `hi − lo ≤ −∞` is unsatisfiable, and a finite shift must not make it
         // satisfiable: the shifted edge has to stay at ⊥.
-        use crate::interval::NEG_INF;
+        use axle_interval::NEG_INF;
         let mut d = Dbc::new();
         edge(&mut d, 0, 1, NEG_INF);
         assert_eq!(

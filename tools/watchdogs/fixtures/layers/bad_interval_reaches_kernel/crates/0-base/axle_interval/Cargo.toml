@@ -1,0 +1,8 @@
+# Fixture: the interval algebra naming the sema kernel. Both sit in L0, so no
+# layer refuses the edge: only the enumerated row does. Must stay rejected.
+[package]
+name = "axle_interval"
+version = "0.0.0"
+
+[dependencies]
+axle_sema_kernel.workspace = true

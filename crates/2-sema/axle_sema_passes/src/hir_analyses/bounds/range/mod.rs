@@ -2,7 +2,7 @@
 //! index proven within `[0, N)` of a static-length receiver.
 //!
 //! It forward-propagates a per-function abstract environment (`LocalId →
-//! Interval`, over `axle_sema_kernel::interval`) and, at every `arr[idx]` whose
+//! Interval`, over `axle_interval`) and, at every `arr[idx]` whose
 //! receiver carries the stamped `HirLenSource::Const(n)`, elides the runtime
 //! guard when the index interval provably fits `[0, n)` — the same field codegen
 //! dispatches its own guard on, so proving `idx < n` bounds the very allocation
@@ -64,7 +64,7 @@ mod tests {
     };
 
     use axle_hir::{HirProgram, LocalId, ParamId, Stamped};
-    use axle_sema_kernel::interval::Interval;
+    use axle_interval::Interval;
 
     use super::*;
 

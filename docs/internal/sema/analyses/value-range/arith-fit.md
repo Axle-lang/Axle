@@ -5,7 +5,7 @@ exact result lie inside the window of its type? Under the wrapping policy the an
 buys the flagged instruction (`nsw` / `nuw`) and a rewrite that needs a result that
 cannot wrap; under the trapping policy it also removes the abort. The kernel
 answers it once
-(`axle_sema_kernel::arith_fit`: `Window`, `ArithObligation`, `arith_verdict` →
+(`axle_interval::arith_fit`: `Window`, `ArithObligation`, `arith_verdict` →
 `FitVerdict::{Proven, Unproven}`); sema stamps the answer on the node; codegen reads it.
 
 ```text

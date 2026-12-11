@@ -18,7 +18,7 @@ use axle_ast::{Expression as AstExpression, PrimitiveTypeName};
 use axle_diagnostics::Span;
 use axle_hir::{CastKind, Conversion, HirExpr, HirExprKind, HirType};
 
-use axle_sema_kernel::arith_fit::Window;
+use axle_interval::arith_fit::Window;
 
 use super::{cast_node, hir_type_of};
 use crate::error::SemanticError;

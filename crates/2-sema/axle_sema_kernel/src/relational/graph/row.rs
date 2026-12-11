@@ -1,6 +1,6 @@
 //! One row of the difference matrix: what a relaxation from `lo` proved.
 
-use crate::interval::{NEG_INF, POS_INF};
+use axle_interval::{NEG_INF, POS_INF};
 
 /// The tightest bound on `v − lo` for every `v` a relaxation from `lo` reached,
 /// in ascending key order. An absent `v` is [`POS_INF`] — nothing proven.

@@ -38,7 +38,7 @@ binary, linked with the four runtime staticlibs
 
 1. **`overview/philosophy.md`** — language philosophy (no-GC, no-borrow-checker, Kotlin-like readability)
 2. **`overview/pipeline.md`** — how AST → HIR → LLVM fits together
-3. **`overview/crate-layout.md`** — the 34 crates and the L0-L4 layering rules
+3. **`overview/crate-layout.md`** — the 35 crates and the L0-L4 layering rules
 4. **`overview/kernels.md`** — the L0 kernels (pass scheduler, fixpoint / interval domain, the back end's neutral core, guarded IR builder)
 5. **`overview/ports.md`** — how one module path gets a per-backend implementation with no `#[cfg]`
 6. **`north-star.md`** — the coherent target surface (trait / `=>` / bounds / `match type` / `@derive`) and what is shipped vs design-only
@@ -71,7 +71,7 @@ Files without a marker describe production code.
 
 ## Per-crate docs
 
-The workspace has 34 crates. Two more — `axle_fuzz` and
+The workspace has 35 crates. Two more — `axle_fuzz` and
 `axle_fuzz_kernel` — sit outside it (`exclude` in the root `Cargo.toml`)
 because they are nightly-only `cargo-fuzz` targets; `crates/7-dev/axle_fuzz/seed_corpus.sh`
 fills their corpus from `tests/samples/`, since coverage-guided fuzzing

@@ -12,8 +12,8 @@ use std::collections::HashMap;
 
 use axle_hir::{HirLoopGuardRanges, HirNodeId, HirProgram};
 
+use axle_interval::Interval;
 use axle_sema_kernel::dataflow::iterate_to_fixpoint;
-use axle_sema_kernel::interval::Interval;
 
 use super::plan::SeedingPlan;
 use crate::hir_analyses::enumerated_calls::EnumeratedCalls;

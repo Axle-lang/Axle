@@ -20,7 +20,7 @@
 //! derive, and the base is already the serialisable spelling of one.
 
 use axle_common::IntKind;
-use axle_sema_kernel::arith_fit::Window;
+use axle_interval::arith_fit::Window;
 
 use super::HirType;
 

@@ -1,5 +1,5 @@
 //! Relational difference-bound domain — the between-variables layer the
-//! per-value [`crate::interval`] domain cannot express.
+//! per-value [`axle_interval`] domain cannot express.
 //!
 //! Pure, language-agnostic mechanism (L0, R-09): a sparse set of **difference
 //! constraints** `hi − lo ≤ c` over opaque `u32` keys, and a hop-capped query
@@ -32,8 +32,9 @@
 //! the split into the one obligation that makes them wrap-safe. A split
 //! computed against this store alone answers only half a question.
 
+use axle_interval::{NEG_INF, POS_INF};
+
 use crate::dataflow::lattice::Lattice;
-use crate::interval::{NEG_INF, POS_INF};
 use crate::MapLattice;
 
 mod access_fact;
@@ -86,7 +87,7 @@ impl DiffKey {
 }
 
 /// The upper bound `c` of a constraint `hi − lo ≤ c`, as a lattice scalar over
-/// `i128` (sharing the [`crate::interval`] ∓∞ sentinels).
+/// `i128` (sharing the [`axle_interval`] ∓∞ sentinels).
 ///
 /// A **weaker** (larger) bound is **higher** in the lattice: ⊤ = [`POS_INF`]
 /// (no constraint, the [`MapLattice`] absent default) and ⊥ = [`NEG_INF`] (a

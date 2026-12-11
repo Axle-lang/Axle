@@ -23,6 +23,7 @@ cargo-fuzz = true
 [dependencies]
 libfuzzer-sys = "0.4"
 axle_common = { path = "../../0-base/axle_common" }
+axle_interval = { path = "../../0-base/axle_interval" }
 axle_sema_kernel = { path = "../../2-sema/axle_sema_kernel" }
 axle_codegen_core = { path = "../../3-codegen/axle_codegen_core" }
 

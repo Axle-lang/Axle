@@ -19,7 +19,7 @@
 
 use axle_hir::{CmpOp, HirExpr, HirExprKind, LogicOp, UnaryOp};
 
-use axle_sema_kernel::interval::Interval;
+use axle_interval::Interval;
 
 use super::{place_key_of, BoundsScope, PlaceKey};
 

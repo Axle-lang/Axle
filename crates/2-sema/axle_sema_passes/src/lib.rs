@@ -1,5 +1,5 @@
 //! Layer: L2 — Analysis — pure functions over the L1 structures.
-//! Depends on: axle_common (L1), axle_diagnostics (L1), axle_hir (L1), axle_hir_facts (L2), axle_sema_base (L2), axle_sema_kernel (L0).
+//! Depends on: axle_common (L1), axle_diagnostics (L1), axle_hir (L1), axle_hir_facts (L2), axle_sema_base (L2), axle_interval (L0), axle_sema_kernel (L0).
 //!
 //! Everything semantic analysis does to a program once it is HIR: the checks
 //! that verify it, the passes that rewrite it, the analyses that stamp the facts

@@ -11,7 +11,8 @@
 
 use std::mem;
 
-use crate::interval::{sat_add, POS_INF};
+use axle_interval::{sat_add, POS_INF};
+
 use crate::relational::BudgetUse;
 
 use super::Graph;

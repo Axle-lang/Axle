@@ -1,6 +1,6 @@
 //! `HirReturnBound` — a function's conditional return summary.
 
-use axle_sema_kernel::interval::Interval;
+use axle_interval::Interval;
 
 /// One function's conditional return summary: what it returns, and the premise
 /// that makes the answer true.

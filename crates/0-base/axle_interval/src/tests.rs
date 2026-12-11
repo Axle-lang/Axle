@@ -1,6 +1,9 @@
 //! Tests for the interval lattice and its transfer functions.
 
+use axle_common::IntKind;
+
 use super::*;
+use crate::endpoint::{sat_mul, sat_neg};
 
 #[test]
 fn test_and_mask_positive_bounds_to_zero_mask() {

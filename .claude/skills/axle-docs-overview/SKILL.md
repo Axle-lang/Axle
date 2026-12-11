@@ -1,6 +1,6 @@
 ---
 name: axle-docs-overview
-description: "Axle compiler orientation — the compilation pipeline, the 34-crate workspace and its L0–L4 layering, the L0 kernels (pass scheduler, fixpoint engines, abstract domains, guarded IR builder, exactly-once release), ports/target gating, the introspection surface, doc integrity and the watchdog suite. Load when the question is \"where does X live\", \"which layer may depend on which\", \"what runs when\", or before any change that crosses a crate boundary."
+description: "Axle compiler orientation — the compilation pipeline, the 35-crate workspace and its L0–L4 layering, the L0 kernels (pass scheduler, fixpoint engines, abstract domains, guarded IR builder, exactly-once release), ports/target gating, the introspection surface, doc integrity and the watchdog suite. Load when the question is \"where does X live\", \"which layer may depend on which\", \"what runs when\", or before any change that crosses a crate boundary."
 ---
 
 # Axle — overview and orientation
@@ -8,7 +8,7 @@ description: "Axle compiler orientation — the compilation pipeline, the 34-cra
 The map before the territory. Area specs live one level down (each has its own
 skill); this one answers *where* and *in what order*.
 
-Canonical companions: `ARCHITECTURE.md` (pipeline, 34 crates, L0–L4, R-01…R-09),
+Canonical companions: `ARCHITECTURE.md` (pipeline, 35 crates, L0–L4, R-01…R-09),
 `CLAUDE.md` (navigation and build).
 
 ## Read first
@@ -27,7 +27,7 @@ Canonical companions: `ARCHITECTURE.md` (pipeline, 34 crates, L0–L4, R-01…R-
 
 ## The L0 kernels
 
-- @docs/internal/overview/kernels.md — the three crates below every Axle domain type (`axle_sema_kernel`, `axle_codegen_core`, `axle_codegen_llvm_kernel`) and what "language-agnostic mechanism" buys.
+- @docs/internal/overview/kernels.md — the four crates below every Axle domain type (`axle_interval`, `axle_sema_kernel`, `axle_codegen_core`, `axle_codegen_llvm_kernel`) and what "language-agnostic mechanism" buys.
 - @docs/internal/overview/kernels/pass-scheduler.md — the pass driver every sema table rides: entries, tiers, ordering constraints, the opaque unit/sink/context it threads.
 - @docs/internal/overview/test-suite.md — every place the compiler is proven (units, invariants, samples, compile-and-run, IR guards, the IR floor, the sweeps, doc blocks, gates, fuzzing) and how to choose the layer for a new test.
 - @docs/internal/overview/kernels/dataflow.md — the reusable fixpoint solver skeletons (least fixpoint of a monotone predicate, per-domain instantiations).

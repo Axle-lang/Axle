@@ -10,7 +10,7 @@ use std::collections::HashMap;
 
 use axle_hir::{FunctionId, HirProgram, ParamId};
 
-use axle_sema_kernel::interval::Interval;
+use axle_interval::Interval;
 
 use super::call_sites::{ArgumentSource, CallSites};
 use crate::hir_analyses::callee_lists::CalleeLists;

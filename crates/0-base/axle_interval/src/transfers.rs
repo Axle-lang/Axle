@@ -2,10 +2,11 @@
 //! >>`, negation) and the narrowing (`▽`-dual) / branch-narrowing refinements.
 //!
 //! A second `impl Interval` block, split from the domain's lattice core in
-//! `mod.rs` to keep each file focused. Rides the parent's saturating endpoint
-//! helpers (`sat_*`) so no operation can wrap or overflow silently.
+//! `lattice.rs` to keep each file focused. Rides the saturating helpers of
+//! `endpoint.rs` (`sat_*`) so no operation can wrap or overflow silently.
 
-use super::*;
+use crate::endpoint::{mag_bound, max_remainder, sat_add, sat_mul, sat_neg, sat_sub};
+use crate::lattice::{Interval, NEG_INF, POS_INF};
 
 impl Interval {
     /// Interval narrowing `old △ new` — the descending-chain dual of

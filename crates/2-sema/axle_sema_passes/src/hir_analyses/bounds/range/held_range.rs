@@ -16,7 +16,7 @@
 use axle_hir::{HirExpr, HirExprKind, LocalId};
 
 use axle_hir_facts::int::ty_range::{fit_or_top, int_type_range};
-use axle_sema_kernel::interval::Interval;
+use axle_interval::Interval;
 
 use super::env::{env_get, env_set, Env};
 use super::eval_pure::eval_pure;

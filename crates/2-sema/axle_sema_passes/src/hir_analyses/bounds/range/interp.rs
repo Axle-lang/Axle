@@ -31,8 +31,8 @@ use axle_hir::{
     HirForPattern, HirFunction, HirStmt, HirStmtKind, HirWhileStmt, LocalId,
 };
 
+use axle_interval::Interval;
 use axle_sema_kernel::dataflow::iterate_to_fixpoint;
-use axle_sema_kernel::interval::Interval;
 
 use crate::hir_analyses::range::counter::{
     counter_pins, stamp_trip_ceiling, trip_ceiling, CounterPin,
@@ -445,7 +445,7 @@ mod tests {
         ArithOp, CmpOp, CompoundOp, HirCmpBinary, HirCompoundExpr, HirIfStmt, HirLValue, HirNodeId,
         HirRangeBinary, HirType, RangeSignedness, ScalarSignedness,
     };
-    use axle_sema_kernel::interval::{NEG_INF, POS_INF};
+    use axle_interval::{NEG_INF, POS_INF};
 
     use super::*;
     use crate::hir_analyses::range::env::env_get;

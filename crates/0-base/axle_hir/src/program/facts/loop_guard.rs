@@ -11,7 +11,7 @@
 //!
 //! Absence reads as "nothing proven": a guard without an entry is never refined.
 
-use axle_sema_kernel::interval::Interval;
+use axle_interval::Interval;
 
 /// The interval of each side of a comparison.
 #[derive(Clone, Copy, Debug, PartialEq)]

@@ -17,7 +17,7 @@ use std::collections::HashMap;
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
 use axle_hir::{FunctionId, HirExpr, HirExprKind, HirNodeId, HirProgram};
 
-use axle_sema_kernel::interval::Interval;
+use axle_interval::Interval;
 
 /// What a call argument offers the proof of its interval, fixed by the site: the
 /// node `range` records an interval under, and the literal it is when it is one.

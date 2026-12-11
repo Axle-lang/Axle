@@ -52,7 +52,7 @@ use axle_hir::{
 use axle_hir_facts::int::ty_range::int_type_range;
 use axle_hir_facts::loops::counted::{step_delta, trailing_step, writes_in_expr, writes_to};
 use axle_hir_facts::place::addr_taken::{self, AddressTaken};
-use axle_sema_kernel::interval::{Interval, POS_INF};
+use axle_interval::{Interval, POS_INF};
 
 /// Walk every function body and refine each counting `while` the guard
 /// intervals bound below the vector floor.

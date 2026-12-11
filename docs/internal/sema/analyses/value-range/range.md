@@ -55,7 +55,7 @@ reads `check`:
 The stamping round writes one more field, and only ever tightens it: a `for-of` over
 `lo..hi` whose two ends' intervals bound the count (`0..n` with `n : i32<0..6>`, a guard on
 `n`) carries `HirTripCount::AtMost(ceiling)` on its `HirLoopMeta::trip_count`
-(`counter::stamp_trip_ceiling`; the arithmetic is the kernel's `interval::trip_ceiling`). An
+(`counter::stamp_trip_ceiling`; the arithmetic is `axle_interval::trip_ceiling`). An
 unclassified loop gets the ceiling, a loop already carrying one keeps the smaller, a literal range
 keeps its exact count, and a loop that may run no time stamps nothing — `AtMost` cannot say zero.
 It is advisory like the stamp it shares: codegen reads it for the back-edge weight only, and

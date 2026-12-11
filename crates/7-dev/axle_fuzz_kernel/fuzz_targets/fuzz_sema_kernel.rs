@@ -1,5 +1,5 @@
 //! Fuzz target for the L0 semantic kernel's abstract domains —
-//! `axle_sema_kernel::interval` and `axle_sema_kernel::relational`.
+//! `axle_interval` and `axle_sema_kernel::relational`.
 //!
 //! # Why this target exists, and why the oracle is not "it did not crash"
 //!
@@ -34,7 +34,7 @@
 
 use libfuzzer_sys::fuzz_target;
 
-use axle_sema_kernel::interval::{Interval, NEG_INF, POS_INF};
+use axle_interval::{Interval, NEG_INF, POS_INF};
 use axle_sema_kernel::relational::{query_diff, tighten, Dbc, DiffKey};
 
 /// How many concrete members are sampled per interval. The endpoints are always

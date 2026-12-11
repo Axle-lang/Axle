@@ -6,6 +6,7 @@ members = [
     "crates/1-frontend/axle_lexer",
     "crates/1-frontend/axle_parser",
     "crates/0-base/axle_ast",
+    "crates/0-base/axle_interval",
     "crates/0-base/axle_hir",
     "crates/2-sema/axle_sema_kernel",
     "crates/2-sema/axle_hir_facts",
@@ -58,6 +59,7 @@ license = "AGPL-3.0-only"
 axle_common        = { path = "crates/0-base/axle_common",        version = "0.24.0" }
 axle_diagnostics   = { path = "crates/0-base/axle_diagnostics",   version = "0.24.0" }
 axle_ast           = { path = "crates/0-base/axle_ast",           version = "0.24.0" }
+axle_interval      = { path = "crates/0-base/axle_interval",      version = "0.24.0" }
 axle_hir           = { path = "crates/0-base/axle_hir",           version = "0.24.0" }
 axle_sema_kernel   = { path = "crates/2-sema/axle_sema_kernel",   version = "0.24.0" }
 axle_hir_facts     = { path = "crates/2-sema/axle_hir_facts",     version = "0.24.0" }

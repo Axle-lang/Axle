@@ -19,11 +19,12 @@
 //!
 //! **⊥ proves nothing.** An empty operand interval sits at the contradictory end
 //! of the lattice and read literally would prove every obligation; it is
-//! answered [`FitVerdict::Unproven`], as [`crate::bounds`] answers it.
+//! answered [`FitVerdict::Unproven`], as the kernel's bounds obligation answers
+//! it.
 
 use axle_common::IntKind;
 
-use crate::interval::Interval;
+use crate::Interval;
 
 /// The values a slot may hold: `[lo, hi]`, both inclusive.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

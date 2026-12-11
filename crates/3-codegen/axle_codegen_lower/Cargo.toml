@@ -15,4 +15,5 @@ axle_link.workspace = true
 axle_common.workspace = true
 axle_diagnostics.workspace = true
 axle_hir.workspace = true
+axle_interval.workspace = true
 thiserror.workspace = true

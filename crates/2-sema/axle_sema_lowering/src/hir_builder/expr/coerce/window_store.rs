@@ -20,8 +20,8 @@
 use axle_diagnostics::Span;
 use axle_hir::{CastKind, HirBlock, HirCastExpr, HirExpr, HirExprKind, HirType, ScalarSignedness};
 
-use axle_sema_kernel::arith_fit::{value_verdict, FitVerdict, ValueObligation, Window};
-use axle_sema_kernel::interval::Interval;
+use axle_interval::arith_fit::{value_verdict, FitVerdict, ValueObligation, Window};
+use axle_interval::Interval;
 
 use crate::error::SemanticError;
 use crate::hir_builder::bounds::infer::infer_range;

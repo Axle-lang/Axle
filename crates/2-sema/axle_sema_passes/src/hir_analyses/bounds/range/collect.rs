@@ -19,7 +19,7 @@ use axle_hir::{
     ParamId,
 };
 
-use axle_sema_kernel::interval::{Interval, NEG_INF, POS_INF};
+use axle_interval::{Interval, NEG_INF, POS_INF};
 
 use super::callees::CalleeSummaries;
 

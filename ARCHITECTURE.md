@@ -45,9 +45,9 @@ Exceptions, strings, and generics are **not** separate phases — they are HIR v
 
 ## The layered workspace
 
-Thirty-four crates are filed in five layers. A `[dependencies]` edge never reaches a **higher** layer than its own crate: L4 → L3 → L2 → L1 → L0, and a crate may also depend on a crate of its own layer (`axle_parser` on `axle_lexer`, `axle_fmt` on `axle_project`). Climbing is a CI failure (`tools/watchdogs/check_layers.sh`).
+Thirty-five crates are filed in five layers. A `[dependencies]` edge never reaches a **higher** layer than its own crate: L4 → L3 → L2 → L1 → L0, and a crate may also depend on a crate of its own layer (`axle_parser` on `axle_lexer`, `axle_fmt` on `axle_project`). Climbing is a CI failure (`tools/watchdogs/check_layers.sh`).
 
-Two edges climb by declaration: `axle_sema_kernel` and `axle_codegen_llvm_kernel` (L0) read the mechanism half of `axle_common` (L1). `axle_hir` (L1) depends on `axle_sema_kernel` (L0): that edge descends, though it reads as sideways in the directory tree because the kernel is filed under `crates/2-sema/`. `[dev-dependencies]` are outside the rule: a test edge is not a layering edge, so `axle_sema`'s tests may pull in `axle_stdlib` (L3). The rules and the exceptions are in [`crate-layout.md`](docs/internal/overview/crate-layout.md).
+Three edges climb by declaration: `axle_interval`, `axle_sema_kernel` and `axle_codegen_llvm_kernel` (L0) read the mechanism half of `axle_common` (L1). `axle_hir` (L1) depends on `axle_sema_kernel` (L0): that edge descends, though it reads as sideways in the directory tree because the kernel is filed under `crates/2-sema/`. `[dev-dependencies]` are outside the rule: a test edge is not a layering edge, so `axle_sema`'s tests may pull in `axle_stdlib` (L3). The rules and the exceptions are in [`crate-layout.md`](docs/internal/overview/crate-layout.md).
 
 ```
 L4  DRIVERS       axle_cli · axle_lsp · axle_bench · axle_stdlib_drift · axle_toolchain
@@ -66,14 +66,17 @@ L2  FRONT-END     axle_lexer · axle_parser · axle_hir_facts · axle_sema_base 
 L1  DATA / CORE   axle_common · axle_diagnostics · axle_ast · axle_hir
      │            pure data: types, ids, ABI constants, Span, AST, HIR
      ▼
-L0  KERNEL        axle_sema_kernel · axle_codegen_core · axle_codegen_llvm_kernel
-                  language-agnostic mechanism: the pass scheduler + fixpoint
-                  engines, and the guarded LLVM IR builder — no Axle domain type
+L0  KERNEL        axle_interval · axle_sema_kernel · axle_codegen_core
+                  · axle_codegen_llvm_kernel
+                  language-agnostic mechanism: the interval algebra, the pass
+                  scheduler + fixpoint engines, and the guarded LLVM IR builder
+                  — no Axle domain type
 ```
 
 | Layer | Crate | Role |
 |---|---|---|
-| **L0** kernel | [`axle_sema_kernel`](crates/2-sema/axle_sema_kernel/) | Pass scheduler, monotone fixpoint engines, interval and relational domains, CFG/dominators, scope stack, and the ownership engines (the release ledger, the exit frames, the reach relation) — reusable apart from Axle |
+| **L0** kernel | [`axle_interval`](crates/0-base/axle_interval/) | The integer interval domain and the window obligation: pure algebra, stored by the HIR and solved over by the sema kernel |
+| | [`axle_sema_kernel`](crates/2-sema/axle_sema_kernel/) | Pass scheduler, monotone fixpoint engines, the relational domain, CFG/dominators, scope stack, and the ownership engines (the release ledger, the exit frames, the reach relation) — reusable apart from Axle |
 | | [`axle_codegen_core`](crates/3-codegen/axle_codegen_core/) | The back end's neutral core: scoped caches, the release walk above a floor, the builtin router. No dependency |
 | | [`axle_codegen_llvm_kernel`](crates/3-codegen/axle_codegen_llvm_kernel/) | The guarded `FnBuilder` over `inkwell`: terminator / φ / type guards, fallible downcasts |
 | **L1** data / core | [`axle_common`](crates/0-base/axle_common/) | Shared constants, ABI symbol names, limits, `NodeId` |
@@ -108,7 +111,7 @@ L0  KERNEL        axle_sema_kernel · axle_codegen_core · axle_codegen_llvm_ker
 | | [`axle_sema_testkit`](crates/7-dev/axle_sema_testkit/) | *(dev)* The source-to-HIR test harness the sema crates share, a dev-dependency only |
 | | [`axle_stdlib_drift`](crates/6-tools/axle_stdlib_drift/) | Are the stdlib artefacts a driver embeds still the sources on disk? Its own crate because the tree walk names `std::fs`, which cannot live in the archive every compiled program links |
 | _(dev, outside the workspace)_ | [`axle_fuzz`](crates/7-dev/axle_fuzz/) | Nightly-only `cargo-fuzz` harnesses for the front-end + runtime |
-| | [`axle_fuzz_kernel`](crates/7-dev/axle_fuzz_kernel/) | Nightly-only harnesses for the L0 mechanism that is pure algebra; depends on `axle_common`, `axle_sema_kernel` and `axle_codegen_core` alone, so a kernel that stops being self-contained fails to build there |
+| | [`axle_fuzz_kernel`](crates/7-dev/axle_fuzz_kernel/) | Nightly-only harnesses for the L0 mechanism that is pure algebra; depends on `axle_common`, `axle_interval`, `axle_sema_kernel` and `axle_codegen_core` alone, so a kernel that stops being self-contained fails to build there |
 
 **Why the isolation matters:** each crate can be worked on — and tested — independently; incremental builds stay fast; a crate can be replaced without rewriting its neighbours.
 

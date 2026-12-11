@@ -24,7 +24,7 @@ use axle_hir::{HirExpr, HirExprKind};
 
 use axle_hir_facts::int::transfers;
 use axle_hir_facts::int::ty_range::int_type_range;
-use axle_sema_kernel::interval::Interval;
+use axle_interval::Interval;
 
 use crate::hir_analyses::range::env::{env_get, param_get, Env};
 use crate::hir_analyses::range::{remainder, RangeCtx};

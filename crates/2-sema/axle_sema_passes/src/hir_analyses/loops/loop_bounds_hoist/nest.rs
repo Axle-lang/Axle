@@ -44,9 +44,9 @@ use axle_hir_facts::loops::canon::{AtomKey, Canonicalizer, Level};
 use axle_hir_facts::loops::counted::{self, CountedShape, LoopForm};
 use axle_hir_facts::loops::cursor::{self, BodyLocals};
 use axle_hir_facts::place::addr_taken::AddressTaken;
+use axle_interval::Interval;
 use axle_sema_kernel::induction::span::MAX_DEPTH;
 use axle_sema_kernel::induction::{LevelId, Poly};
-use axle_sema_kernel::interval::Interval;
 
 use super::unconditional::{unconditional_accesses, AccessId};
 

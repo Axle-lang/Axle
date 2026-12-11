@@ -28,8 +28,8 @@
 //! demoting a seed on any write). The reader cannot re-establish a premise a
 //! depositor dropped.
 
+use axle_interval::Interval;
 use axle_sema_kernel::bounds::{self, Bound, FactStore, Index, Obligation};
-use axle_sema_kernel::interval::Interval;
 use axle_sema_kernel::provenance::SourceTag;
 use axle_sema_kernel::relational::{Dbc, SENTINEL_KEY};
 
@@ -198,7 +198,7 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{HirExpr, HirNodeId, HirType};
 
-    use axle_sema_kernel::interval::{NEG_INF, POS_INF};
+    use axle_interval::{NEG_INF, POS_INF};
 
     use super::*;
 

@@ -2,7 +2,7 @@
 //! the value an expression is known to hold.
 //!
 //! The bridge between Axle's integer types and operators and the kernel's
-//! [`Interval`](axle_sema_kernel::interval::Interval) domain. Every half has
+//! [`Interval`](axle_interval::Interval) domain. Every half has
 //! to agree with the others and with the machine, and the disagreement is not
 //! visible when it happens:
 //!

@@ -128,7 +128,7 @@ impl DivGuard {
 
 #[cfg(test)]
 mod tests {
-    use axle_sema_kernel::interval::Interval;
+    use axle_interval::Interval;
 
     use super::*;
     use crate::stamp::{PassId, Reason};

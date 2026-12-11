@@ -25,7 +25,8 @@ mod tests;
 
 pub use row::Row;
 
-use crate::interval::POS_INF;
+use axle_interval::POS_INF;
+
 use crate::relational::{BudgetUse, DiffKey};
 
 use walk::Walk;

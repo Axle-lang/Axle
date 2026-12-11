@@ -20,7 +20,7 @@ use axle_hir::{
     CastKind, HirCastExpr, HirExpr, HirExprKind, HirType, HirTypeCheck, ScalarSignedness,
 };
 
-use axle_sema_kernel::interval::Interval;
+use axle_interval::Interval;
 
 use super::cast_classify::{
     classify_user_cast, is_enum_type, nullable_value_cast, UserCastReject, UserCastVerdict,

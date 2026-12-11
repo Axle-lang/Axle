@@ -70,10 +70,10 @@
 use std::collections::HashMap;
 
 use axle_hir::query::return_sites;
-use axle_hir::{FunctionId, HirFunction, HirNodeId, HirProgram, HirReturnBound, Interval, ParamId};
+use axle_hir::{FunctionId, HirFunction, HirNodeId, HirProgram, HirReturnBound, ParamId};
+use axle_interval::Interval;
 
 use axle_hir_facts::int::ty_range::int_type_range;
-use axle_sema_kernel::interval;
 
 use crate::hir_analyses::range::{self, CalleeSummaries};
 
@@ -245,7 +245,7 @@ fn conditional_bound(
         .take(MAX_PREMISE_CANDIDATES)
         .map(|hi| Interval::range(0, hi))
         .collect();
-    candidates.push(Interval::range(0, interval::POS_INF));
+    candidates.push(Interval::range(0, axle_interval::POS_INF));
     for premise in candidates {
         let result = interpret_under(f, premise, ret_nodes, known)?;
         if result.le(premise) {

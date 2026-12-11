@@ -6,10 +6,9 @@ use axle_diagnostics::Span;
 use axle_hir::{
     ArrayCountCheck, ArrayCountProof, CountCeiling, DataInit, HirAllocStrategy, HirBlock, HirExpr,
     HirExprKind, HirFunction, HirNewArray, HirNodeId, HirProgram, HirStmt, HirStmtKind, HirType,
-    POS_INF,
 };
 
-use axle_sema_kernel::interval::Interval;
+use axle_interval::{Interval, POS_INF};
 
 use super::run;
 

@@ -451,9 +451,9 @@ src/
     mod.rs                                    16
     termination.rs                            38
     tests.rs                                 145  [test]
-  expr/                                     4455  (29 files)
+  expr/                                     4456  (29 files)
     args.rs                                  227
-    args_tests.rs                            349
+    args_tests.rs                            350
     calls.rs                                 336
     casts.rs                                 322
     control.rs                               202
@@ -564,7 +564,7 @@ src/
     new_array/                               183  (2 files)
       arena.rs                                71
       grow.rs                                112
-  ops/                                      3267  (20 files)
+  ops/                                      3266  (20 files)
     arith.rs                                 355
     atomic.rs                                296
     bit.rs                                   155
@@ -573,13 +573,13 @@ src/
     cmp_tests.rs                              77
     const_div.rs                             274
     const_div_tests.rs                        97
-    div_guard.rs                             265
+    div_guard.rs                             264
     float_intrinsic.rs                        88
     guard_msg.rs                              51
     magic_div.rs                             214
     mod.rs                                    42
     overflow.rs                              351
-    tests.rs                                3088  [test]
+    tests.rs                                3089  [test]
     unary.rs                                 100
     vector_div_guard.rs                      110
     vector_math.rs                           102

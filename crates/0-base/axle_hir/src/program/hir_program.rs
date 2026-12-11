@@ -9,7 +9,7 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_common::SimdCapabilities;
-use axle_sema_kernel::interval::Interval;
+use axle_interval::Interval;
 use axle_sema_kernel::relational::Dbc;
 
 use super::facts::class_invariant::HirClassInvariant;
@@ -185,7 +185,7 @@ pub struct HirProgram {
     /// The proven [`Interval`] of every integer expression the `range` analysis
     /// proved `>= 0`, keyed by `HirNodeId`, recorded only where codegen reads it:
     /// a `Call` argument (`llvm.assume(arg >= lo)`, plus `<= hi` when `hi` is
-    /// finite rather than [`axle_sema_kernel::interval::POS_INF`]) and a `Div` /
+    /// finite rather than [`axle_interval::POS_INF`]) and a `Div` /
     /// `Mod` operand (`urem` / `udiv` when *both* operands are listed).
     ///
     /// Two doors (CONV-040): `hir_analyses::range` **replaces** it

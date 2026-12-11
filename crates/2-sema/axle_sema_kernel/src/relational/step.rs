@@ -22,8 +22,8 @@
 //! constraints prove against κ0. An unproven side is dropped, which only loosens.
 
 use axle_common::IntKind;
+use axle_interval::{sat_add, sat_sub, NEG_INF, POS_INF};
 
-use crate::interval::{sat_add, sat_sub, NEG_INF, POS_INF};
 use crate::relational::{relax_from, row_bound, Dbc, DiffKey, MaxBound, SENTINEL_KEY};
 
 /// The edges a self-referential assignment `key := key + delta` produces for a

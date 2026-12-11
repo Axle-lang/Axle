@@ -27,7 +27,7 @@ use axle_hir::{
 
 use axle_hir_facts::int::transfers;
 use axle_hir_facts::int::ty_range::{fit_or_top, int_type_range};
-use axle_sema_kernel::interval::Interval;
+use axle_interval::Interval;
 
 use crate::hir_analyses::nonneg_facts::{interval_proves_nonneg, SRC_RANGE};
 use crate::hir_analyses::range::env::{env_get, env_set, join_env, param_get, Env};
@@ -65,7 +65,7 @@ pub(crate) fn eval(ctx: &RangeCtx, env: &mut Env, expr: &mut HirExpr, mode: Rang
         // known here, but its sign is: no record is a negative number of
         // bytes long. Saying so lets a `buf[sizeof<T>() + i]` keep whatever
         // the rest of the expression proves instead of collapsing to `top`.
-        HirExprKind::LayoutQuery(_) => Interval::range(0, axle_hir::POS_INF),
+        HirExprKind::LayoutQuery(_) => Interval::range(0, axle_interval::POS_INF),
         HirExprKind::Local(id) => env_get(env, ctx, *id),
         // A parameter read carries its seed (see `param_range`) and what the guards
         // on the path narrowed it to.
@@ -454,8 +454,6 @@ mod tests {
         IntExtremum, LocalId, MethodId, ScalarSignedness, Stamped, TypeId,
     };
 
-    use axle_sema_kernel::interval;
-
     use super::*;
     use crate::hir_analyses::range::{CalleeSummaries, RangeCtx};
 
@@ -711,7 +709,7 @@ mod tests {
         // With `seed` proven `[0, +inf)`, `seed % 20000` is `[0, 19999]`.
         let ctx = ctx();
         let mut env = Env::new();
-        env.set(LocalId::new(0), Interval::range(0, interval::POS_INF));
+        env.set(LocalId::new(0), Interval::range(0, axle_interval::POS_INF));
         let mut e = node(HirExprKind::ArithBinary(HirArithBinary {
             div: Default::default(),
             op: ArithOp::Mod,
@@ -782,14 +780,14 @@ mod tests {
         // proven non-negative but with no finite upper bound to assume.
         let ctx = ctx();
         let mut env = Env::new();
-        env.set(LocalId::new(0), Interval::range(0, interval::POS_INF));
+        env.set(LocalId::new(0), Interval::range(0, axle_interval::POS_INF));
         let arg = node(HirExprKind::Local(LocalId::new(0)));
         let arg_id = arg.id;
         let mut call = call_with_arg(arg);
         eval(&ctx, &mut env, &mut call, RangeMode::Stamp);
         assert_eq!(
             ctx.nonneg.borrow().get(&arg_id).copied(),
-            Some(Interval::range(0, interval::POS_INF)),
+            Some(Interval::range(0, axle_interval::POS_INF)),
             "an unmasked non-negative value keeps an unbounded hi"
         );
     }
@@ -846,7 +844,7 @@ mod tests {
         assert_eq!(
             value_of_extremum(
                 Some(IntExtremum::Min),
-                Interval::range(0, interval::POS_INF),
+                Interval::range(0, axle_interval::POS_INF),
                 Interval::range(0, 7)
             ),
             Interval::range(0, 7)

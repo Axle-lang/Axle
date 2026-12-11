@@ -41,8 +41,9 @@
 
 use std::collections::BTreeMap;
 
+use axle_interval::{Interval, NEG_INF, POS_INF};
+
 use super::{bound_of, diff_ub, Intervals, Stores};
-use crate::interval::{Interval, NEG_INF, POS_INF};
 use crate::provenance::{Proven, SourceTag, Why};
 use crate::relational::{
     query_diff_bound_traced, tighten, BudgetUse, Dbc, DiffBound, DiffKey, SENTINEL_KEY,

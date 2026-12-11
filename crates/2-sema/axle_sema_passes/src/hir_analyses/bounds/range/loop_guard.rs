@@ -97,7 +97,7 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{CmpOp, HirCmpBinary, HirNodeId, HirType, LocalId, ParamId, ScalarSignedness};
 
-    use axle_sema_kernel::interval::Interval;
+    use axle_interval::Interval;
 
     use super::*;
     use crate::hir_analyses::range::env::env_set;

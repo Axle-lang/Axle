@@ -32,7 +32,7 @@ use std::hash::Hash;
 
 use axle_hir::{HirExpr, HirExprKind, HirFunction, HirType, LocalId, ParamId};
 
-use axle_sema_kernel::interval::Interval;
+use axle_interval::Interval;
 
 /// The window of every never-written bounded local and parameter of one function.
 #[derive(Debug, Default, Clone)]

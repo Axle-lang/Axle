@@ -1,6 +1,6 @@
 ---
 name: axle-hunt-kernels
-description: "Bug-hunt map of the L0 kernels — `axle_sema_kernel` (pass scheduler, fixpoint engines, CFG and dominance, exactly-once release ledger, induction algebra, interval/relational/bounds domains, annotation engine) and `axle_codegen_llvm_kernel` (guarded IR builder, regions, bounds proofs, ABI layout, attribute plan) and `axle_codegen_core` (scoped caches, release walk, builtin router). The kernel must never contain a bug: how to prove termination, soundness of the algebra, overflow-free arithmetic and the purity boundary. Use when auditing or changing an engine, or when a sema or codegen bug might really be a kernel gap."
+description: "Bug-hunt map of the L0 kernels — `axle_interval` (the interval domain and the window obligation), `axle_sema_kernel` (pass scheduler, fixpoint engines, CFG and dominance, exactly-once release ledger, induction algebra, relational/bounds domains, annotation engine) and `axle_codegen_llvm_kernel` (guarded IR builder, regions, bounds proofs, ABI layout, attribute plan) and `axle_codegen_core` (scoped caches, release walk, builtin router). The kernel must never contain a bug: how to prove termination, soundness of the algebra, overflow-free arithmetic and the purity boundary. Use when auditing or changing an engine, or when a sema or codegen bug might really be a kernel gap."
 ---
 
 # Hunting in the kernels
@@ -39,7 +39,7 @@ and `axle_codegen_core/src/{scoped_cache, dense_map, unwind, builtins}`.
 ## Census
 
 - `Grep` `unsafe|unwrap\(\)|expect\(|panic!|unreachable!` — must be absent in production kernel code.
-- `Grep` `\+ |\* |\- ` on integer algebra without `checked_`/`saturating_`/`wrapping_` — every raw operator in `induction/`, `interval/`, `relational/`, `bounds/`.
+- `Grep` `\+ |\* |\- ` on integer algebra without `checked_`/`saturating_`/`wrapping_` — every raw operator in `induction/`, `relational/`, `bounds/` and the whole of `axle_interval`.
 - `Grep` `as (i|u)(8|16|32|64|128|size)` — narrowing.
 - `Grep` `loop\s*\{|while ` — what bounds each iteration?
 - `Grep` `_ =>` on a domain enum.

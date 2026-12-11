@@ -7,7 +7,7 @@
 //! operands instead of treating the call as opaque.
 
 use axle_common::abi::stdlib_math;
-use axle_sema_kernel::interval::Interval;
+use axle_interval::Interval;
 
 /// Which of the two operands a signed `min` / `max` call returns.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

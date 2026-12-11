@@ -15,7 +15,7 @@ use std::collections::HashSet;
 
 use axle_hir::{HirTryCatchStmt, LocalId};
 
-use axle_sema_kernel::interval::Interval;
+use axle_interval::Interval;
 
 use crate::hir_analyses::range::env::{join_env, Env};
 use crate::hir_analyses::range::interp::exec_block;

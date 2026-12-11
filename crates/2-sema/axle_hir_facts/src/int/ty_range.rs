@@ -12,7 +12,7 @@
 
 use axle_hir::HirType;
 
-use axle_sema_kernel::interval::Interval;
+use axle_interval::Interval;
 
 /// Keep `v` only when it wholly fits the result type's range `ty_range`; a
 /// bound exceeding the type could wrap, so the value is unknown ⇒ ⊤.
@@ -152,7 +152,7 @@ mod tests {
         assert_eq!(int_type_range(&HirType::Char), None);
         assert_eq!(fit_or_top(Interval::range(0, 1), None), Interval::top());
     }
-    use axle_sema_kernel::interval::{Interval, NEG_INF, POS_INF};
+    use axle_interval::{Interval, NEG_INF, POS_INF};
 
     use super::*;
 

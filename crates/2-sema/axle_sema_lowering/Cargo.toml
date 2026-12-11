@@ -12,6 +12,7 @@ axle_diagnostics.workspace = true
 axle_hir.workspace = true
 axle_hir_facts.workspace = true
 axle_sema_base.workspace = true
+axle_interval.workspace = true
 axle_sema_kernel.workspace = true
 
 # A lowering rule is tested on real source through the whole front end, which

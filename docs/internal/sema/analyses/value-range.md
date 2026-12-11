@@ -107,7 +107,7 @@ the ids a stored copy would be keyed by. Four readers share it:
 | Reader | What it reads the window for |
 |---|---|
 | `div_guard` (transform row, before `licm`) | a divisor read whose window floor is `>= 1` proves both the zero and the `INT_MIN / -1` fault impossible |
-| `trip_count` | a `for` bound that is a premise slot gives `HirTripCount::AtMost(ceiling)` through `axle_sema_kernel::interval::trip_ceiling`; never an exact count, and an empty range clamps to one header visit |
+| `trip_count` | a `for` bound that is a premise slot gives `HirTripCount::AtMost(ceiling)` through `axle_interval::trip_ceiling`; never an exact count, and an empty range clamps to one header visit |
 | `auto_vectorize` (`LaneSpan::is_profitable`) | a ceiling under `AUTOVEC_MIN_TRIP_COUNT` leaves the loop scalar |
 | `index_signedness` (`window_seed`) | a window floor `>= 0` makes an index read non-negative |
 
@@ -127,7 +127,7 @@ it because no value outside could be stored.
 
 | Piece | Where | What it does |
 |---|---|---|
-| the window | `Window::declared` (`axle_sema_kernel::arith_fit`), `HirType::Bounded` | the kernel's window, inclusive both ends, refused (`None`) when reversed; a slot's type carries it, an expression's never does |
+| the window | `Window::declared` (`axle_interval::arith_fit`), `HirType::Bounded` | the algebra's window, inclusive both ends, refused (`None`) when reversed; a slot's type carries it, an expression's never does |
 | the store marker | `hir_builder::expr::coerce::window_store` | at each boundary with a declared type (`let`, assignment, argument, `return`, the tail of a body, a field): the value as is when `infer_range` proves it inside the window, E0808 when it is a constant outside, else a `CheckedIntNarrowing` cast into the bounded type that **marks** an unproven store |
 | the proof | `range/window.rs`, `range/driver.rs` (`prove_windows`), the `window_proof` row | interprets every body that holds a marker with `RangeMode::Window`; when the operand is proven inside the window ([`value_verdict`](value-range/arith-fit.md)) the cast becomes the plain conversion. The one writer of `HirCastExpr::discharge_window_check` |
 | the refusal | `hir_checks::window_contract`, the `window_contract` row | a `Verify` row right after the proof: one E0820 per marker left, spanning the stored value |

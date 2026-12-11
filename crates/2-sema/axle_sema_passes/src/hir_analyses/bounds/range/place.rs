@@ -21,7 +21,7 @@ use axle_hir::{
     BoundsCheckPolicy, HirExpr, HirLValue, HirLenSource, HirNodeId, PassId, Reason, Stamped,
 };
 
-use axle_sema_kernel::interval::Interval;
+use axle_interval::Interval;
 
 use crate::hir_analyses::nonneg_facts::{interval_fits_index, SRC_RANGE};
 use crate::hir_analyses::range::env::Env;

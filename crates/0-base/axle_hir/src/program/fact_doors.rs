@@ -9,7 +9,7 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_common::SimdCapabilities;
-use axle_sema_kernel::interval::Interval;
+use axle_interval::Interval;
 use axle_sema_kernel::relational::Dbc;
 
 use super::facts::class_invariant::HirClassInvariant;

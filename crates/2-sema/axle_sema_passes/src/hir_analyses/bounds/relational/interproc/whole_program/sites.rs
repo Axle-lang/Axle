@@ -11,8 +11,8 @@ use std::collections::HashMap;
 
 use axle_common::limits;
 
+use axle_interval::POS_INF;
 use axle_sema_kernel::dataflow::lattice::Lifted;
-use axle_sema_kernel::interval::POS_INF;
 use axle_sema_kernel::relational::{self, Dbc, DiffKey, MaxBound, SENTINEL_KEY};
 
 use super::assumed::GrantedFacts;

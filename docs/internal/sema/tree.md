@@ -717,7 +717,7 @@ has no edge to the AST and none to the lowering.
 src/
   lib.rs                                      30
   tests.rs                                     4  [test]
-  hir_analyses/                            42442  (338 files)
+  hir_analyses/                            42441  (338 files)
     mod.rs                                   148
     schedule.rs                              411
     schedule_bounds.rs                       132
@@ -759,7 +759,7 @@ src/
         plan.rs                              152
         tests.rs                             268  [test]
         tours.rs                             137
-    bounds/                                17281  (142 files)
+    bounds/                                17280  (142 files)
       bounds_dom.rs                          406
       mod.rs                                  22
       narrowing_roundtrip.rs                  61
@@ -807,7 +807,7 @@ src/
           tests.rs                           835  [test]
           unbound.rs                          23
           uses.rs                            355
-      relational/                          10889  (101 files)
+      relational/                          10888  (101 files)
         constructor_solves_tests.rs          160  [test]
         interproc_tests.rs                   197  [test]
         invariant_tests.rs                   570  [test]
@@ -826,14 +826,14 @@ src/
           positivity.rs                      268
           positivity_discharge.rs            254
           positivity_local.rs                195
-        dataflow/                           1983  (10 files)
+        dataflow/                           1982  (10 files)
           call_site_verdicts.rs              121
           flow.rs                            445
           guarded_steps.rs                    86
           merge.rs                            65
           mod.rs                              19
           nonneg.rs                          376
-          read_solved.rs                     328
+          read_solved.rs                     327
           units.rs                           235
           width_stamp.rs                     124
           nonneg/                            184  (1 files)
@@ -907,7 +907,7 @@ src/
             propose.rs                       329
             sites.rs                         195
             unit.rs                          146
-        invariant/                          2410  (15 files)  [test]
+        invariant/                          2409  (15 files)  [test]
           class_derivation.rs                168
           class_invariant.rs                  74
           consume.rs                         155
@@ -915,7 +915,7 @@ src/
           external_write.rs                   89
           field_mutation.rs                   67
           invariant.rs                       169
-          invariant_solve.rs                 269
+          invariant_solve.rs                 268
           invariant_solve_tests.rs            59
           literal_writes.rs                  192
           mod.rs                              38
@@ -1053,7 +1053,7 @@ src/
         strategy.rs                          293
         tests.rs                             550  [test]
       array_count_check_downgrade/             0  (1 files)
-        tests.rs                             200  [test]
+        tests.rs                             199  [test]
       ffi_string_ownership/                  857  (5 files)
         candidates.rs                         95
         disqualify.rs                        384

@@ -1,0 +1,7 @@
+# Fixture: the interval algebra with a clean manifest and a source that names a
+# node of the program model. Must stay rejected.
+[package]
+name = "axle_interval"
+version = "0.0.0"
+
+[dependencies]

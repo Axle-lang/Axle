@@ -26,10 +26,10 @@ use axle_hir::{
     UnaryOp,
 };
 
-use axle_sema_kernel::arith_fit::{
+use axle_interval::arith_fit::{
     arith_verdict, value_verdict, ArithKind, ArithObligation, FitVerdict, ValueObligation, Window,
 };
-use axle_sema_kernel::interval::Interval;
+use axle_interval::Interval;
 
 use crate::hir_analyses::nonneg_facts::{interval_proves_nonneg, SRC_RANGE};
 use crate::hir_analyses::range::env::Env;

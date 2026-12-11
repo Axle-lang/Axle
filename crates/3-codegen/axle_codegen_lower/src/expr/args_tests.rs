@@ -3,7 +3,8 @@
 use axle_common::IntBits;
 use axle_diagnostics::Span;
 use axle_hir::stdlib_metadata::StdlibMetadata;
-use axle_hir::{ArraySize, HirNodeId, HirProgram, HirType, Interval, LocalId, ParamId, POS_INF};
+use axle_hir::{ArraySize, HirNodeId, HirProgram, HirType, LocalId, ParamId};
+use axle_interval::{Interval, POS_INF};
 
 use axle_codegen_llvm_kernel::calls::FnParams;
 use axle_codegen_llvm_kernel::ir::{Addr, Context};
