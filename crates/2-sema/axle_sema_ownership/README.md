@@ -7,7 +7,7 @@ one storage carries at most one release, and who owes it.
 |---|---|
 | **Layer** | L2 — analysis |
 | **Depends on** | `axle_hir_core` (the verdicts the engine answers with) |
-| **Depended on by** | `axle_hir` (the handover payloads), `axle_sema_facts`, `axle_sema_core`, `axle_sema_passes` |
+| **Depended on by** | `axle_sema_facts`, `axle_sema_core`, `axle_sema_passes` |
 
 ## What it owns
 

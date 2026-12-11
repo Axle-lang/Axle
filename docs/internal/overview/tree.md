@@ -19,7 +19,7 @@ mechanism.
 | `axle_common` | L1 | nothing in-workspace | ABI symbol names, `limits`, `IntKind` / `IntBits`, `NodeId`, `Platform`, the record-layout solver |
 | `axle_diagnostics` | L1 | nothing in-workspace | `Span`, `SourceId` / `SourceMap` |
 | `axle_ast` | L1 | `axle_common`, `axle_diagnostics` | the AST nodes and the `AstVisitor` walk |
-| `axle_hir_core` | L1 | `axle_common`, `axle_interval` | the ids, `HirType`, the operators, the `verdict` / `stamp` vocabulary, the builtin tables, the names |
+| `axle_hir_core` | L0 | `axle_common`, `axle_interval` | the ids, `HirType`, the operators, the `verdict` / `stamp` vocabulary, the builtin tables, the names |
 | `axle_hir` | L1 | `axle_common`, `axle_diagnostics`, `axle_hir_core`, `axle_interval`, `axle_sema_kernel` | the resolved typed HIR: nodes, program tables, the visitor machinery |
 | `axle_hir_exports` | L1 | `axle_common`, `axle_hir_core`, `axle_hir` | what a precompiled library exports: the schema of the blob, its codec, its lookups |
 | `axle_lexer` | L2 | `axle_diagnostics` | source bytes → spanned tokens (logos), doc-comment scanning |
@@ -844,10 +844,10 @@ src/
     examples.rs                             1111
     mod.rs                                     4
     soundness.rs                            1060
-  transfer/                                  707  (5 files)
+  transfer/                                  706  (5 files)
     arithmetic.rs                            244
     bitwise.rs                               230
-    convert.rs                               117
+    convert.rs                               116
     mod.rs                                    12
     refinement.rs                            104
 ```

@@ -217,7 +217,7 @@ a feature that exists nowhere. The editor paths (`axle_lsp`, `axle_mcp`)
 read the defaults only — an editor has no flags and no build to take
 them from.
 
-[`Platform`], [`Arch`] and the triple table live in `axle_common` (L1)
+[`Platform`], [`Arch`] and the triple table live in `axle_common` (L0)
 rather than in `axle_codegen`, because `axle_project` may not depend on
 codegen (R-01…R-09) and the two must not answer "which OS" differently:
 codegen picks a triple, resolution picks a source tree. Two tables would

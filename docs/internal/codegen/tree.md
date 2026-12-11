@@ -724,7 +724,7 @@ src/
       plan.rs                                103
       plan_tests.rs                          138
       scratch.rs                             114
-  compiler/                                 2057  (13 files)
+  compiler/                                 2046  (13 files)
     alloc_stats.rs                            63
     builder.rs                               364
     codegen_options.rs                        56
@@ -735,8 +735,8 @@ src/
     machine_level.rs                         160
     mod.rs                                    34
     parallel.rs                              155
-    pipeline.rs                              289
-    unit_planning.rs                         110
+    pipeline.rs                              288
+    unit_planning.rs                         100
     vector_kernels.rs                        157
   error/                                     143  (4 files)
     mod.rs                                     5
