@@ -130,7 +130,7 @@ void axle_lld_free_report(char *report) { std::free(report); }
 // LLVM Windows release implements them against libxml2 and ships no libxml2, so
 // linking that implementation would make every build of the compiler find and
 // install one. The compiler never asks for a manifest: the `lld-link` command
-// line in `axle_codegen::binary::linker::argv` passes no `/manifest` or
+// line in `axle_link::linker::argv` passes no `/manifest` or
 // `/manifestinput`. So the merger is defined here the way LLVM's own
 // `WindowsManifestMerger.cpp` defines it when libxml2 is off: `isAvailable()`
 // answers `false`, which is what LLD reads before it would merge anything, and

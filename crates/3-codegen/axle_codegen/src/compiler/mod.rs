@@ -34,15 +34,15 @@ use axle_codegen_kernel::machine;
 use axle_codegen_kernel::machine::Reloc;
 use axle_codegen_kernel::module::{NativeIrLeaf, NativeIrRegistry};
 
-use crate::binary::LinkConfig;
 use crate::config::OptLevel;
-use crate::target::TargetSpec;
+use axle_common::target::Target;
+use axle_link::LinkConfig;
 
 /// Configuration for a single codegen run.
 #[derive(Debug, Clone)]
 pub struct Compiler {
     pub(crate) module_name: String,
-    target: Option<TargetSpec>,
+    target: Option<Target>,
     /// Overrides [`StdlibMetadata::with_defaults()`] for forks that ship their
     /// own stdlib modules or `InternalRole::StringConcat`.
     stdlib_meta: Option<StdlibMetadata>,
@@ -283,7 +283,7 @@ impl Compiler {
     }
 
     /// Compile for `target` instead of the host.
-    pub fn with_target(mut self, target: TargetSpec) -> Self {
+    pub fn with_target(mut self, target: Target) -> Self {
         self.target = Some(target);
         self
     }
@@ -359,8 +359,8 @@ impl Compiler {
     }
 
     /// The [`with_target`](Self::with_target) target, else the host.
-    fn effective_target(&self) -> TargetSpec {
-        self.target.clone().unwrap_or_else(TargetSpec::host)
+    fn effective_target(&self) -> Target {
+        self.target.unwrap_or_else(Target::host)
     }
 
     /// Relocation model every machine this compiler builds reads. An explicit
@@ -382,10 +382,13 @@ impl Compiler {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::target::{Arch, Platform};
+    use axle_common::target::{Arch, Platform};
 
     fn compiler_for(platform: Platform) -> Compiler {
-        Compiler::new("reloc_test").with_target(TargetSpec::new(platform, Arch::X86_64))
+        Compiler::new("reloc_test").with_target(Target {
+            os: platform,
+            arch: Arch::X86_64,
+        })
     }
 
     /// A final ELF/Linux executable drops to `Static` so the linker can
@@ -490,12 +493,13 @@ mod tests {
     /// platform would cross-compile every ordinary build.
     #[test]
     fn test_effective_target_is_the_host_unless_a_target_is_named() {
-        assert_eq!(Compiler::new("p").effective_target(), TargetSpec::host());
-        let named = TargetSpec::new(Platform::Linux, Arch::X86_64);
+        assert_eq!(Compiler::new("p").effective_target(), Target::host());
+        let named = Target {
+            os: Platform::Linux,
+            arch: Arch::X86_64,
+        };
         assert_eq!(
-            Compiler::new("p")
-                .with_target(named.clone())
-                .effective_target(),
+            Compiler::new("p").with_target(named).effective_target(),
             named
         );
     }

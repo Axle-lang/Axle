@@ -74,16 +74,8 @@ impl Sysroot {
     fn arch_dir_under(&self, segments: &[&str]) -> PathBuf {
         let mut dir = self.root.clone();
         dir.extend(segments);
-        dir.push(arch_dir_name(self.arch));
+        dir.push(self.arch.name());
         dir
-    }
-}
-
-/// The directory name a sysroot files an architecture under.
-fn arch_dir_name(arch: Arch) -> &'static str {
-    match arch {
-        Arch::X86_64 => "x86_64",
-        Arch::Aarch64 => "aarch64",
     }
 }
 
@@ -94,14 +86,14 @@ pub(super) mod tests {
     use super::*;
 
     /// A fresh directory for one test, named after it.
-    pub(in crate::binary::system_libs) fn scratch_root(tag: &str) -> PathBuf {
+    pub(in crate::system_libs) fn scratch_root(tag: &str) -> PathBuf {
         let root = env::temp_dir().join(format!("axle_sysroot_{tag}_{}", process::id()));
         let _ = fs::remove_dir_all(&root);
         root
     }
 
     /// Write every system library except `left_out` into `sysroot`.
-    pub(in crate::binary::system_libs) fn fill(sysroot: &Sysroot, left_out: &[&str]) {
+    pub(in crate::system_libs) fn fill(sysroot: &Sysroot, left_out: &[&str]) {
         let dirs = sysroot.lib_dirs();
         for dir in &dirs {
             fs::create_dir_all(dir).expect("a scratch directory can be created");

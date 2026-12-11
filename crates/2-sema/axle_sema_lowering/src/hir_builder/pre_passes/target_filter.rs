@@ -280,7 +280,7 @@ fn names_in(value: &Expression) -> Option<Vec<String>> {
 
 #[cfg(test)]
 mod tests {
-    use axle_common::target::{Arch, Platform};
+    use axle_common::target::{Arch, Platform, Target};
 
     use super::*;
     use crate::error::ErrorCode;
@@ -291,7 +291,10 @@ mod tests {
     }
 
     fn facts(os: Platform) -> TargetFacts {
-        TargetFacts::new(os, Arch::X86_64)
+        TargetFacts::from(Target {
+            os,
+            arch: Arch::X86_64,
+        })
     }
 
     fn names(program: &Program) -> Vec<String> {
@@ -449,10 +452,22 @@ mod tests {
     fn test_apply_requires_every_axis_of_the_predicate() {
         let ast = parse("@target(os = linux, arch = aarch64)\nfn f() : i32 { return 1; }\n");
 
-        let (x86, _) = apply(&ast, &TargetFacts::new(Platform::Linux, Arch::X86_64));
+        let (x86, _) = apply(
+            &ast,
+            &TargetFacts::from(Target {
+                os: Platform::Linux,
+                arch: Arch::X86_64,
+            }),
+        );
         assert!(names(&x86).is_empty(), "right os, wrong arch");
 
-        let (arm, _) = apply(&ast, &TargetFacts::new(Platform::Linux, Arch::Aarch64));
+        let (arm, _) = apply(
+            &ast,
+            &TargetFacts::from(Target {
+                os: Platform::Linux,
+                arch: Arch::Aarch64,
+            }),
+        );
         assert_eq!(names(&arm), vec!["f"]);
     }
 

@@ -252,7 +252,7 @@ set behind for anything to link.
 
 ## See also
 
-- [`target-spec.md`](target-spec.md) — TargetSpec determining triple
+- [`target.md`](target.md) — the target determining the triple
 - [`linker.md`](linker.md) — links the object file into a binary
 - [`lib-lookup.md`](lib-lookup.md) — which libs are linked
 

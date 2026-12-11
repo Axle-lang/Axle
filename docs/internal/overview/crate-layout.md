@@ -6,7 +6,7 @@ layering is what keeps codegen from re-deriving sema's decisions and keeps the
 runtime free of compiler code. **How to use it.** Find the crate that owns your
 question in the table, then check the layer rule before adding a dependency.
 
-31 workspace crates organised in 5 layers (L0–L4). Two further crates,
+32 workspace crates organised in 5 layers (L0–L4). Two further crates,
 `axle_fuzz` and `axle_fuzz_kernel`, are kept outside the workspace
 (`exclude` in the root `Cargo.toml`) because they are nightly-only
 `cargo-fuzz` targets — see `crates/7-dev/axle_fuzz/README.md`.
@@ -28,7 +28,8 @@ question in the table, then check the layer rule before adding a dependency.
 | `axle_sema` | L2 | The public API of semantic analysis (`analyze*`, `AnalyzeOptions`) and the driver that lowers, then runs the passes on a program lowering left clean | `crates/2-sema/axle_sema/README.md` |
 | `axle_project` | L3 | Package model shared by CLI + LSP: `axle.toml` manifest (including `[profile]` and the `[package] axle` version requirement, `version_req::enforce`), import graph, dependencies-first source merge (the CLI's single translation unit), per-file `ProjectModel` (LSP), `layout::` canonical package-layout spellings. Depends only on `axle_common` / `axle_diagnostics` / `axle_ast` / `axle_hir` / `axle_lexer` / `axle_parser` | `crates/6-tools/axle_project/README.md` |
 | `axle_fmt` | L3 | Source formatter (driver-shared tool): tokenize + parse, AST → Wadler/Prettier-style `Doc`, render under `FmtConfig`; the line diff both reporting drivers show. Called by `axle_cli` (`axle fmt`), `axle_lsp` (`textDocument/formatting`) and the MCP's `axle_fmt` tool; depends on `axle_project` for the one project-model → config conversion (`config_for_project`), and never reaches sema or codegen | `crates/6-tools/axle_fmt/README.md` |
-| `axle_codegen` | L3 | HIR → LLVM IR through the kernel's doors (it names no LLVM type, and `inkwell` is absent from its manifest) + binary via lld | `crates/3-codegen/axle_codegen/README.md` |
+| `axle_codegen` | L3 | HIR → LLVM IR through the kernel's doors (it names no LLVM type, and `inkwell` is absent from its manifest), then the object files it hands to `axle_link` | `crates/3-codegen/axle_codegen/README.md` |
+| `axle_link` | L3 | Object files → executable: the target, the Axle archive search, the Windows system libraries, the link line. Depends on `axle_common` alone and names no back end; the in-process linker is lent by its caller | `crates/3-codegen/axle_link/README.md` |
 | `axle_runtime` | L3 | libaxle_runtime.a: arena, refcount, mutex, exception, FFI | `crates/4-runtime/axle_runtime/README.md` |
 | `axle_reactor` | L3 | libaxle_reactor.a: the IO readiness queue, reached from the runtime by C symbol so `polling` — and through it `std` — stays out of the runtime's graph. A separate archive for the same reason as the four-stem rule: an archive is taken all or nothing, and a program that parks on no IO links none of it | `crates/4-runtime/axle_reactor/README.md` |
 | `axle_stdlib` | L3 | Stdlib .axle + embedded bitcode + native FFI | `crates/5-stdlib/axle_stdlib/README.md` |
@@ -65,8 +66,8 @@ question in the table, then check the layer rule before adding a dependency.
                          axle_sema_testkit
                                        │
   L3  infrastructure    axle_project · axle_fmt · axle_codegen ·
-                         axle_runtime · axle_reactor · axle_stdlib ·
-                         axle_stdlib_macros · axle_tls
+                         axle_link · axle_runtime · axle_reactor ·
+                         axle_stdlib · axle_stdlib_macros · axle_tls
                                        │
   L2  analysis           axle_lexer · axle_parser · axle_hir_facts · axle_sema_base · axle_sema_lowering · axle_sema_passes · axle_sema
                                        │
@@ -99,7 +100,7 @@ No disk/network I/O, no mutable global state, no `process::exit`. Diagnostics ar
 ### R-04 — ABI names in `axle_common::abi`
 All runtime symbols are `pub const &str` in `axle_common::abi`. Never hand-typed string literals on the codegen or runtime side.
 
-### R-05 — `IR → binary` stays in `axle_codegen::binary`
+### R-05 — `IR → object` stays in `axle_codegen::binary`, `object → binary` in `axle_link`
 `axle_cli` orchestrates, doesn't shell-exec `llc` / `lld` directly. Nor does
 `axle_codegen`: LLD is **linked into the compiler** and called through
 `axle_codegen_kernel::machine::lld_link`, so a Windows image needs no `lld-link.exe` on the
@@ -107,7 +108,13 @@ user's `PATH`. Held by `axle_internal_lint`'s `lld-reached-outside-door` rule.
 The Unix path still spawns `cc`, which is not the linker but what supplies
 `crt1.o`, the dynamic loader and the sysroot paths.
 
-### R-06 — `axle_codegen` depends only on `axle_common` + `axle_diagnostics` + `axle_hir` (+ its L0 kernel `axle_codegen_kernel`)
+`axle_link` builds the link line and names no back end: it depends on
+`axle_common` alone, and the linker that runs in the compiler's process is lent
+to it by `axle_codegen` (`CoffLinker`). Held by `tools/watchdogs/check_layers.sh`,
+whose rows refuse `axle_link` an edge to the LLVM kernel, to `inkwell` and to the
+HIR though each of them descends.
+
+### R-06 — `axle_codegen` depends only on `axle_common` + `axle_diagnostics` + `axle_hir` (+ its L0 kernel `axle_codegen_kernel`, and `axle_link`)
 Never `axle_ast` / `axle_sema` / `axle_parser` / `axle_lexer` in its `Cargo.toml` `[dependencies]`.
 
 ### R-07 — Layer declaration in every `lib.rs`
@@ -131,7 +138,7 @@ test edge is not a layering edge, which is why `axle_hir_facts` can depend on
 `axle_sema` for its test harness alone.
 
 ### R-08 — `axle_runtime` is linked into user binaries
-`crate-type = ["staticlib", "rlib"]`. The `staticlib` produces `libaxle_runtime.a`, linked by `axle_codegen::binary` (via `lld`) into every user binary. The `rlib` is also depended on by `axle_cli`, `axle_lsp`, `axle_stdlib` (and, dev-only, the sema / codegen test suites) for shared type definitions (`AxleException`, `marshal::*`, class-name constants consumed by `axle_hir::stdlib_metadata`). What R-08 actually forbids is _string-literaling runtime symbol names on the compiler side_ — those go through `axle_common::abi::*`.
+`crate-type = ["staticlib", "rlib"]`. The `staticlib` produces `libaxle_runtime.a`, linked by `axle_link` (via `lld`) into every user binary. The `rlib` is also depended on by `axle_cli`, `axle_lsp`, `axle_stdlib` (and, dev-only, the sema / codegen test suites) for shared type definitions (`AxleException`, `marshal::*`, class-name constants consumed by `axle_hir::stdlib_metadata`). What R-08 actually forbids is _string-literaling runtime symbol names on the compiler side_ — those go through `axle_common::abi::*`.
 
 ### R-09 — L0 kernel crates stay Axle-agnostic
 The L0 kernel crates (`axle_sema_kernel`, `axle_codegen_kernel`) hold *mechanism*, not *policy*: a generic pass scheduler, a monotone fixpoint engine, an LLVM IR builder. They reference no Axle domain type (`HirProgram`, `HirExpr`, `AxleType`, …), and beyond `inkwell` and LLVM's archives they depend on **one half** of `axle_common`.

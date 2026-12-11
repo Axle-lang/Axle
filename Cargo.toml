@@ -17,6 +17,7 @@ members = [
     "crates/6-tools/axle_fmt",
     "crates/3-codegen/axle_codegen_kernel",
     "crates/3-codegen/axle_codegen",
+    "crates/3-codegen/axle_link",
     "crates/4-runtime/axle_reactor",
     "crates/4-runtime/axle_runtime",
     "crates/5-stdlib/axle_stdlib",
@@ -68,6 +69,7 @@ axle_project       = { path = "crates/6-tools/axle_project",       version = "0.
 axle_fmt           = { path = "crates/6-tools/axle_fmt",           version = "0.24.0" }
 axle_codegen_kernel = { path = "crates/3-codegen/axle_codegen_kernel", version = "0.24.0" }
 axle_codegen       = { path = "crates/3-codegen/axle_codegen",       version = "0.24.0" }
+axle_link          = { path = "crates/3-codegen/axle_link",          version = "0.24.0" }
 axle_reactor       = { path = "crates/4-runtime/axle_reactor",       version = "0.24.0" }
 axle_runtime       = { path = "crates/4-runtime/axle_runtime",       version = "0.24.0" }
 axle_stdlib        = { path = "crates/5-stdlib/axle_stdlib",        version = "0.24.0", default-features = false }
@@ -80,7 +82,7 @@ axle_sema_testkit  = { path = "crates/7-dev/axle_sema_testkit",  version = "0.24
 axle_doccheck      = { path = "crates/7-dev/axle_doccheck",      version = "0.24.0" }
 
 # ── Core compiler dependencies ──────────────────────────────────────
-# Axle emits only x86-64 and aarch64 (the two `axle_codegen::target::Arch`
+# Axle emits only x86-64 and aarch64 (the two `axle_common::target::Arch`
 # variants), so we drop inkwell's default `target-all` and link just those
 # two LLVM backends. This matches the reduced target set the official LLVM
 # release ships on Windows and keeps the compiler binary/link lean.

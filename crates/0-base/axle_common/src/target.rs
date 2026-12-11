@@ -1,43 +1,26 @@
 //! What a compilation target *is* — one vocabulary, one copy.
 //!
-//! Two layers ask "which target is this build for" and must never
-//! disagree: codegen picks a triple, a linker and a library-decoration
-//! scheme from it, and the project resolver picks which port of a module
-//! tree is part of the compilation unit. A second enum would be a drift
-//! channel between "the object we produced" and "the source we compiled"
-//! — the one disagreement no diagnostic could catch, because both halves
-//! would be internally consistent.
+//! Every layer asks "which target is this build for" and none may disagree:
+//! the project resolver picks which port of a module tree is part of the
+//! compilation unit, sema drops the declarations a `@target(…)` does not
+//! select, a back end picks a triple and a data layout, the link picks a
+//! linker and a library-decoration scheme. A second type would be a drift
+//! channel between "the source we compiled" and "the object we produced" —
+//! the one disagreement no diagnostic could catch, because both halves would
+//! be internally consistent.
 //!
-//! It lives in L0 for that reason: `axle_project` may not depend on
-//! `axle_codegen` (R-01…R-09), so the shared vocabulary descends to the
-//! crate they both already sit above. `axle_codegen::TargetSpec` pairs
-//! [`Platform`] with [`Arch`] and adds what only a backend needs — a
-//! linker, a library-decoration scheme.
+//! So there is one value, [`Target`], and it lives in this crate, beneath every
+//! consumer: `axle_project` may not depend on a back end, and a back end may
+//! not depend on the link. A
+//! driver resolves it once, from `--target` or the host, and every layer is
+//! handed the same one. [`TargetFacts`] is that target with one crate's
+//! features beside it, which is what a [`TargetPredicate`] is tested against.
 //!
-//! The **triple table** is here with them, for the same reason the enums
-//! are: a triple is how a *user* names a target — `--target`, and the
-//! `targets` a manifest promises — so both layers read it. Codegen hands
-//! it to LLVM, the resolver parses a promise and prints the target that
-//! has no port. Two tables would let a build reject a triple the
-//! manifest accepts, or name a target in a diagnostic that no build
-//! could ask for.
-//!
-//! # The predicate
-//!
-//! [`TargetPredicate`] is how a project says *when* something applies —
-//! a port in `axle.toml`, and later a `@target(…)` on a declaration. Its
-//! grammar is deliberately tiny: a value set per axis, and a set of
-//! required features. **No negation, no `any` / `all`, no nesting.**
-//!
-//! That is not minimalism for its own sake. Every predicate here is a
-//! rectangle in the axis product space, so "does A cover B", "do A and B
-//! overlap" and "is A narrower than B" are all decidable by set
-//! containment. Free boolean algebra — which is what makes a `cfg`
-//! expression unreadable — has none of those properties, and without
-//! them a compiler cannot tell a project that one of its ports has a
-//! hole.
+//! The **triple table** is here with them: a triple is how a *user* names a
+//! target — `--target`, and the `targets` a manifest promises — so every
+//! layer reads it. Two tables would let a build reject a triple the manifest
+//! accepts, or name a target in a diagnostic that no build could ask for.
 
-use std::cmp::Ordering;
 use std::collections::BTreeSet;
 use std::env;
 use std::error::Error;
@@ -65,7 +48,7 @@ impl Platform {
     /// exist before any diagnostic can. A host outside [`Platform::ALL`] is a
     /// non-macOS Unix, which the Linux driver, library decoration and triple
     /// serve; a build script that must not guess reads the target through
-    /// [`TargetFacts::of_cargo_build_env`], which refuses instead.
+    /// [`Target::of_cargo_build_env`], which refuses instead.
     pub fn host() -> Self {
         Self::from_rust_target_os(std::env::consts::OS).unwrap_or(Platform::Linux)
     }
@@ -119,9 +102,10 @@ impl Arch {
 
     /// The architecture this compiler binary is running on.
     ///
-    /// Total for the same reason as [`Platform::host`]: an unrecognised host
-    /// answers x86_64 silently here, and `TargetSpec::host` is where the user
-    /// is warned, because that is where a target was asked for.
+    /// Total for the same reason as [`Platform::host`]. The fallback is never
+    /// taken by a compiler that was built: the back end's build script reads
+    /// its own target through [`Target::of_cargo_build_env`], which refuses an
+    /// architecture outside [`Arch::ALL`].
     pub fn host() -> Self {
         Self::from_rust_target_arch(std::env::consts::ARCH).unwrap_or(Arch::X86_64)
     }
@@ -203,50 +187,84 @@ pub fn all_triples() -> Vec<&'static str> {
         .collect()
 }
 
-/// What a build actually is — the facts a predicate is tested against.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct TargetFacts {
+/// The target of a build: an operating system on an architecture.
+///
+/// Resolved once by the driver and handed down, so the port a module tree
+/// compiles, the declarations sema keeps, the triple a back end emits against
+/// and the linker the link runs are all decided from the same value.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Target {
     /// The operating system being built for.
     pub os: Platform,
     /// The architecture being built for.
     pub arch: Arch,
-    /// The features enabled for this build, by name.
-    pub features: BTreeSet<String>,
 }
 
-impl TargetFacts {
-    /// The facts of a build for `os` on `arch` with no feature enabled.
-    pub fn new(os: Platform, arch: Arch) -> Self {
+impl Target {
+    /// The machine this compiler runs on: what a build is for when no
+    /// `--target` names another.
+    pub fn host() -> Self {
         Self {
-            os,
-            arch,
-            features: BTreeSet::new(),
+            os: Platform::host(),
+            arch: Arch::host(),
         }
     }
 
-    /// The same facts with `features` enabled.
-    pub fn with_features(mut self, features: BTreeSet<String>) -> Self {
-        self.features = features;
-        self
+    /// The target `triple` names, or `None` when it names no target this
+    /// compiler has, so a driver refuses a `--target` or a manifest promise
+    /// before anything is compiled for it.
+    pub fn from_triple(triple: &str) -> Option<Self> {
+        axes_of_triple(triple).map(|(os, arch)| Self { os, arch })
     }
 
-    /// The facts of a build for this machine, with no feature enabled.
-    pub fn host() -> Self {
-        Self::new(Platform::host(), Arch::host())
+    /// The triple naming this target.
+    ///
+    /// A diagnostic about a target says this rather than a label passed
+    /// alongside: a caller that had to carry the name could carry the
+    /// wrong one, and "no port applies to `host`" is what that looks
+    /// like once it happens.
+    pub fn triple(&self) -> &'static str {
+        triple_for(self.os, self.arch)
     }
 
-    /// The facts of the target cargo builds the current crate for, read
-    /// from a build script's environment — never the machine running the
-    /// script. A cross-built compiler embeds the blobs its build scripts
-    /// compile, and a blob compiled for the build host carries that host's
-    /// triple, layout and `@target(…)` selection into every program.
+    /// Whether this target is Windows.
+    pub fn is_windows(&self) -> bool {
+        self.os == Platform::Windows
+    }
+
+    /// Whether this target is macOS.
+    pub fn is_macos(&self) -> bool {
+        self.os == Platform::MacOs
+    }
+
+    /// Whether this target is Linux.
+    pub fn is_linux(&self) -> bool {
+        self.os == Platform::Linux
+    }
+
+    /// Whether a function compiled for this target must probe a large frame
+    /// itself.
+    ///
+    /// On unix a task's stack grows one guard-page fault at a time, so a frame
+    /// that steps the stack pointer past the guard in one move writes into
+    /// whatever is mapped below with no fault; probing walks it down a page at
+    /// a time. Windows targets already do this walk through `__chkstk`.
+    pub fn probes_its_own_stack(&self) -> bool {
+        !self.is_windows()
+    }
+
+    /// The target cargo builds the current crate for, read from a build
+    /// script's environment — never the machine running the script. A
+    /// cross-built compiler embeds the blobs its build scripts compile, and a
+    /// blob compiled for the build host carries that host's triple, layout
+    /// and `@target(…)` selection into every program.
     ///
     /// The mapping is [`Platform::from_rust_target_os`] /
-    /// [`Arch::from_rust_target_arch`], the one behind [`TargetFacts::host`],
-    /// so a blob's target is the one the compiler embedding it calls its
-    /// host. A target outside [`Platform::ALL`] / [`Arch::ALL`] is refused
-    /// rather than served as Linux or x86_64: a blob compiled for the wrong
-    /// triple is the failure a cross build hides.
+    /// [`Arch::from_rust_target_arch`], the one behind [`Target::host`], so a
+    /// blob's target is the one the compiler embedding it calls its host. A
+    /// target outside [`Platform::ALL`] / [`Arch::ALL`] is refused rather than
+    /// served as Linux or x86_64: a blob compiled for the wrong triple is the
+    /// failure a cross build hides.
     pub fn of_cargo_build_env() -> Result<Self, CargoTargetError> {
         Self::of_cargo_cfg(|variable| env::var(variable).ok())
     }
@@ -262,28 +280,60 @@ impl TargetFacts {
             variable,
             value: value.to_string(),
         };
-        Ok(Self::new(
-            Platform::from_rust_target_os(&os)
+        Ok(Self {
+            os: Platform::from_rust_target_os(&os)
                 .ok_or_else(|| unsupported(CARGO_TARGET_OS_VAR, &os))?,
-            Arch::from_rust_target_arch(&arch)
+            arch: Arch::from_rust_target_arch(&arch)
                 .ok_or_else(|| unsupported(CARGO_TARGET_ARCH_VAR, &arch))?,
-        ))
+        })
+    }
+}
+
+/// What one crate's build actually is — the facts a predicate is tested
+/// against: the build's [`Target`], and the features enabled for that crate.
+///
+/// The target is the build's; the features are the crate's, because a
+/// dependency's are declared in its own manifest and asked for by the edge
+/// that names it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TargetFacts {
+    /// The target being built for.
+    pub target: Target,
+    /// The features enabled for this crate, by name.
+    pub features: BTreeSet<String>,
+}
+
+impl From<Target> for TargetFacts {
+    /// The facts of a build for `target` with no feature enabled.
+    fn from(target: Target) -> Self {
+        Self {
+            target,
+            features: BTreeSet::new(),
+        }
+    }
+}
+
+impl TargetFacts {
+    /// The same facts with `features` enabled.
+    pub fn with_features(mut self, features: BTreeSet<String>) -> Self {
+        self.features = features;
+        self
+    }
+
+    /// The facts of a build for this machine, with no feature enabled.
+    pub fn host() -> Self {
+        Self::from(Target::host())
     }
 
     /// The facts `triple` names, or `None` when it names no target this
     /// compiler has.
     pub fn from_triple(triple: &str) -> Option<Self> {
-        axes_of_triple(triple).map(|(os, arch)| Self::new(os, arch))
+        Target::from_triple(triple).map(Self::from)
     }
 
     /// The triple these facts name.
-    ///
-    /// A diagnostic about a target says this rather than a label passed
-    /// alongside: a caller that had to carry the name could carry the
-    /// wrong one, and "no port applies to `host`" is what that looks
-    /// like once it happens.
     pub fn triple(&self) -> &'static str {
-        triple_for(self.os, self.arch)
+        self.target.triple()
     }
 }
 
@@ -294,7 +344,7 @@ pub const CARGO_TARGET_OS_VAR: &str = "CARGO_CFG_TARGET_OS";
 /// crate it builds.
 pub const CARGO_TARGET_ARCH_VAR: &str = "CARGO_CFG_TARGET_ARCH";
 
-/// Why [`TargetFacts::of_cargo_build_env`] could not name the target.
+/// Why [`Target::of_cargo_build_env`] could not name the target.
 ///
 /// Cargo sets both variables for every build script, so `Missing` means the
 /// code ran outside one: a wiring fault, refused rather than answered with the
@@ -330,128 +380,12 @@ impl Display for CargoTargetError {
 
 impl Error for CargoTargetError {}
 
-/// When something applies — a rectangle in the axis product space.
-///
-/// An absent axis means "any value"; a present one lists the values that
-/// satisfy it. `features` is different in kind: it is a set of
-/// requirements, **all** of which must hold, so adding one narrows the
-/// predicate where adding an `os` value widens it.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct TargetPredicate {
-    /// Operating systems this applies to; `None` is every one.
-    pub os: Option<Vec<Platform>>,
-    /// Architectures this applies to; `None` is every one.
-    pub arch: Option<Vec<Arch>>,
-    /// Features that must all be enabled. Empty requires nothing.
-    pub features: Vec<String>,
-}
-
-impl Display for TargetPredicate {
-    /// The predicate as a manifest spells it — `os = windows`,
-    /// `os = linux, feature = wayland`, or `any` for the empty one.
-    ///
-    /// Rendered from the axes rather than kept as the written text, so a
-    /// listing cannot show a condition the compiler is not testing.
-    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
-        let mut parts: Vec<String> = Vec::new();
-        if let Some(os) = &self.os {
-            let names: Vec<&str> = os.iter().map(|p| p.name()).collect();
-            parts.push(format!("os = {}", names.join(" | ")));
-        }
-        if let Some(arch) = &self.arch {
-            let names: Vec<&str> = arch.iter().map(|a| a.name()).collect();
-            parts.push(format!("arch = {}", names.join(" | ")));
-        }
-        for feature in &self.features {
-            parts.push(format!("feature = {feature}"));
-        }
-        if parts.is_empty() {
-            return write!(f, "any");
-        }
-        write!(f, "{}", parts.join(", "))
-    }
-}
-
-impl TargetPredicate {
-    /// The predicate that applies to everything.
-    pub fn any() -> Self {
-        Self::default()
-    }
-
-    /// Whether this predicate holds for `facts`.
-    pub fn holds(&self, facts: &TargetFacts) -> bool {
-        let os_ok = match &self.os {
-            None => true,
-            Some(set) => set.contains(&facts.os),
-        };
-        let arch_ok = match &self.arch {
-            None => true,
-            Some(set) => set.contains(&facts.arch),
-        };
-        let features_ok = self.features.iter().all(|f| facts.features.contains(f));
-        os_ok && arch_ok && features_ok
-    }
-
-    /// Whether every target this predicate accepts, `other` accepts too.
-    ///
-    /// Set containment on each axis, which is what makes the specificity
-    /// question decidable at all: a value axis contains when its set is a
-    /// superset (or absent, meaning all), and the feature axis contains
-    /// when its requirement set is a *subset* — requiring less accepts
-    /// more.
-    fn accepts_everything_of(&self, other: &Self) -> bool {
-        fn covers<T: PartialEq>(broad: &Option<Vec<T>>, narrow: &Option<Vec<T>>) -> bool {
-            match (broad, narrow) {
-                (None, _) => true,
-                (Some(_), None) => false,
-                (Some(b), Some(n)) => n.iter().all(|v| b.contains(v)),
-            }
-        }
-        covers(&self.os, &other.os)
-            && covers(&self.arch, &other.arch)
-            && self.features.iter().all(|f| other.features.contains(f))
-    }
-
-    /// How this predicate compares to `other` in **specificity**:
-    /// `Greater` when it is strictly narrower, `Less` when it is strictly
-    /// broader, `Equal` when they accept the same targets.
-    ///
-    /// `None` is the answer that matters: the two overlap and neither
-    /// contains the other, so there is no reason to prefer either. That
-    /// is an ambiguity for the author to resolve, never a tie the
-    /// compiler breaks on its own — a rule that picked one would make
-    /// which code compiles depend on a declaration order nobody wrote
-    /// down.
-    pub fn specificity_cmp(&self, other: &Self) -> Option<Ordering> {
-        match (
-            self.accepts_everything_of(other),
-            other.accepts_everything_of(self),
-        ) {
-            (true, true) => Some(Ordering::Equal),
-            (true, false) => Some(Ordering::Less),
-            (false, true) => Some(Ordering::Greater),
-            (false, false) => None,
-        }
-    }
-}
-
 pub use crate::target_axis as axis;
+pub use crate::target_predicate::TargetPredicate;
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn facts(os: Platform, arch: Arch, features: &[&str]) -> TargetFacts {
-        TargetFacts::new(os, arch)
-            .with_features(features.iter().map(|s| (*s).to_string()).collect())
-    }
-
-    fn on(os: Platform) -> TargetPredicate {
-        TargetPredicate {
-            os: Some(vec![os]),
-            ..TargetPredicate::any()
-        }
-    }
 
     #[test]
     fn test_name_roundtrips_for_every_platform_and_arch() {
@@ -524,23 +458,29 @@ mod tests {
 
     #[test]
     fn test_of_cargo_cfg_reads_the_crate_target_not_the_host() {
-        let facts = TargetFacts::of_cargo_cfg(cargo_env(&[
+        let facts = Target::of_cargo_cfg(cargo_env(&[
             (CARGO_TARGET_OS_VAR, "linux"),
             (CARGO_TARGET_ARCH_VAR, "aarch64"),
         ]));
-        assert_eq!(facts, Ok(TargetFacts::new(Platform::Linux, Arch::Aarch64)));
+        assert_eq!(
+            facts,
+            Ok(Target {
+                os: Platform::Linux,
+                arch: Arch::Aarch64
+            })
+        );
     }
 
     #[test]
     fn test_of_cargo_cfg_missing_variable_is_named_in_the_error() {
-        let no_arch = TargetFacts::of_cargo_cfg(cargo_env(&[(CARGO_TARGET_OS_VAR, "windows")]));
+        let no_arch = Target::of_cargo_cfg(cargo_env(&[(CARGO_TARGET_OS_VAR, "windows")]));
         assert_eq!(
             no_arch,
             Err(CargoTargetError::Missing {
                 variable: CARGO_TARGET_ARCH_VAR
             })
         );
-        let no_os = TargetFacts::of_cargo_cfg(cargo_env(&[(CARGO_TARGET_ARCH_VAR, "x86_64")]));
+        let no_os = Target::of_cargo_cfg(cargo_env(&[(CARGO_TARGET_ARCH_VAR, "x86_64")]));
         assert_eq!(
             no_os,
             Err(CargoTargetError::Missing {
@@ -551,7 +491,7 @@ mod tests {
 
     #[test]
     fn test_of_cargo_cfg_refuses_a_target_the_compiler_has_no_port_of() {
-        let facts = TargetFacts::of_cargo_cfg(cargo_env(&[
+        let facts = Target::of_cargo_cfg(cargo_env(&[
             (CARGO_TARGET_OS_VAR, "freebsd"),
             (CARGO_TARGET_ARCH_VAR, "x86_64"),
         ]));
@@ -561,97 +501,6 @@ mod tests {
                 variable: CARGO_TARGET_OS_VAR,
                 value: "freebsd".to_string()
             })
-        );
-    }
-
-    #[test]
-    fn test_an_empty_predicate_holds_everywhere() {
-        assert!(TargetPredicate::any().holds(&facts(Platform::Linux, Arch::Aarch64, &[])));
-        assert!(TargetPredicate::any().holds(&facts(Platform::Windows, Arch::X86_64, &[])));
-    }
-
-    #[test]
-    fn test_a_value_axis_holds_only_for_its_values() {
-        let p = on(Platform::Linux);
-        assert!(p.holds(&facts(Platform::Linux, Arch::X86_64, &[])));
-        assert!(!p.holds(&facts(Platform::Windows, Arch::X86_64, &[])));
-    }
-
-    #[test]
-    fn test_every_required_feature_must_be_enabled() {
-        let p = TargetPredicate {
-            features: vec!["gpu".into(), "gl".into()],
-            ..TargetPredicate::any()
-        };
-        assert!(p.holds(&facts(Platform::Linux, Arch::X86_64, &["gpu", "gl"])));
-        assert!(!p.holds(&facts(Platform::Linux, Arch::X86_64, &["gpu"])));
-    }
-
-    #[test]
-    fn test_a_pinned_axis_is_more_specific_than_an_absent_one() {
-        assert_eq!(
-            on(Platform::Linux).specificity_cmp(&TargetPredicate::any()),
-            Some(Ordering::Greater)
-        );
-        assert_eq!(
-            TargetPredicate::any().specificity_cmp(&on(Platform::Linux)),
-            Some(Ordering::Less)
-        );
-    }
-
-    #[test]
-    fn test_a_required_feature_narrows_rather_than_widens() {
-        let linux = on(Platform::Linux);
-        let linux_wayland = TargetPredicate {
-            features: vec!["wayland".into()],
-            ..on(Platform::Linux)
-        };
-        assert_eq!(
-            linux_wayland.specificity_cmp(&linux),
-            Some(Ordering::Greater),
-            "requiring more accepts less"
-        );
-    }
-
-    /// The answer the whole design turns on: two predicates that overlap
-    /// with neither containing the other have no order, so a caller must
-    /// refuse rather than pick.
-    #[test]
-    fn test_overlapping_predicates_with_no_containment_are_incomparable() {
-        let linux = on(Platform::Linux);
-        let aarch64 = TargetPredicate {
-            arch: Some(vec![Arch::Aarch64]),
-            ..TargetPredicate::any()
-        };
-        assert_eq!(linux.specificity_cmp(&aarch64), None);
-        assert_eq!(aarch64.specificity_cmp(&linux), None);
-    }
-
-    #[test]
-    fn test_disjoint_predicates_are_also_incomparable() {
-        assert_eq!(
-            on(Platform::Linux).specificity_cmp(&on(Platform::Windows)),
-            None
-        );
-    }
-
-    #[test]
-    fn test_equal_predicates_compare_equal() {
-        assert_eq!(
-            on(Platform::Linux).specificity_cmp(&on(Platform::Linux)),
-            Some(Ordering::Equal)
-        );
-    }
-
-    #[test]
-    fn test_a_value_set_contains_its_own_subset() {
-        let unix = TargetPredicate {
-            os: Some(vec![Platform::Linux, Platform::MacOs]),
-            ..TargetPredicate::any()
-        };
-        assert_eq!(
-            on(Platform::Linux).specificity_cmp(&unix),
-            Some(Ordering::Greater)
         );
     }
 }

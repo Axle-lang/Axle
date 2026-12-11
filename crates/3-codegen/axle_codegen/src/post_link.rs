@@ -16,7 +16,7 @@ use axle_codegen_kernel::module::{
 use crate::hir_codegen::shared_state;
 use crate::labels;
 use crate::units::{BodyRole, UnitPlan};
-use crate::TargetSpec;
+use axle_common::target::Target;
 
 /// Demote every non-exported **defined** function and global from `External`
 /// to `Internal`, so the following `globaldce` can delete the ones no reachable
@@ -98,7 +98,7 @@ pub(crate) fn prune_dead_externals(module: &Module<'_>) {
 /// `.data` with incompatible flags, and the link fails.
 ///
 /// **ELF only**: COFF has no `--gc-sections` and Mach-O's `-dead_strip` is
-/// already subsection-granular; the caller gates on `TargetSpec::is_linux`.
+/// already subsection-granular; the caller gates on `Target::is_linux`.
 /// Declarations and functions that already chose a section are skipped; the
 /// suffix is the mangled name, so the object stays reproducible.
 pub(crate) fn apply_section_partitioning(module: &Module<'_>) {
@@ -111,7 +111,7 @@ pub(crate) fn apply_section_partitioning(module: &Module<'_>) {
 }
 
 /// Make every body in `module` probe a large frame when `target` asks for it
-/// ([`TargetSpec::probes_its_own_stack`]).
+/// ([`Target::probes_its_own_stack`]).
 ///
 /// The one stamping point, on the finished module rather than at each
 /// declaration: a task's first frame is a synthesised thunk and the folded
@@ -119,7 +119,7 @@ pub(crate) fn apply_section_partitioning(module: &Module<'_>) {
 /// declaration-time plan. Called by `prepare_user_module` and, for the bitcode
 /// path that never reaches it, by `compile_hir_to_bitcode`. A function already
 /// carrying the attribute is left as it is.
-pub(crate) fn stamp_stack_probes(module: &Module<'_>, target: &TargetSpec) {
+pub(crate) fn stamp_stack_probes(module: &Module<'_>, target: &Target) {
     if target.probes_its_own_stack() {
         module
             .stamp_string_attribute_on_definitions(LL_ATTR_PROBE_STACK, LL_PROBE_STACK_INLINE_ASM);
@@ -214,8 +214,8 @@ mod tests {
         apply_section_partitioning, internalize_post_link, link_visible_symbols,
         normalize_module_attrs, prune_dead_externals, stamp_stack_probes, stamp_unwind_tables,
     };
-    use crate::target::{Arch, Platform, TargetSpec};
     use axle_codegen_kernel::widths::SignFill;
+    use axle_common::target::{Arch, Platform, Target};
 
     /// `prune_dead_externals` deletes exactly the bodyless declares with
     /// no remaining uses: a *used* declare is kept (an operand dangle
@@ -328,7 +328,13 @@ mod tests {
 
         let ctx = Context::new();
         let unix = build(&ctx, "probe_unix");
-        stamp_stack_probes(&unix, &TargetSpec::new(Platform::Linux, Arch::X86_64));
+        stamp_stack_probes(
+            &unix,
+            &Target {
+                os: Platform::Linux,
+                arch: Arch::X86_64,
+            },
+        );
         let ir = unix.ir_text();
         assert_eq!(
             ir.matches("define void @").count(),
@@ -350,7 +356,13 @@ mod tests {
         assert!(ir.contains("\"probe-stack\"=\"inline-asm\""), "got:\n{ir}");
 
         let windows = build(&ctx, "probe_windows");
-        stamp_stack_probes(&windows, &TargetSpec::new(Platform::Windows, Arch::X86_64));
+        stamp_stack_probes(
+            &windows,
+            &Target {
+                os: Platform::Windows,
+                arch: Arch::X86_64,
+            },
+        );
         assert!(
             !windows.ir_text().contains("\"probe-stack\""),
             "a Windows target relies on __chkstk"

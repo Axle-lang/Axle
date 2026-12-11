@@ -26,7 +26,7 @@ any single file:
 
 ## What this crate does not hold
 
-Four things a back end looks like it should own live elsewhere, and the
+Five things a back end looks like it should own live elsewhere, and the
 boundary is what keeps the crate readable.
 
 - **The IR-assembly mechanism** is
@@ -42,9 +42,12 @@ boundary is what keeps the crate readable.
   consumes — is this index non-negative, which allocation tier, may this callee
   throw — was stamped on the HIR by a sema pass. Codegen borrows the
   `HirProgram` and writes none of it (CONV-001).
-- **The runtime bodies** are the four staticlibs, linked by `binary/`, not
-  implemented here. Codegen declares the symbols and models their signatures;
+- **The runtime bodies** are the four staticlibs, not implemented here. Codegen declares the symbols and models their signatures;
   `axle_common::abi` is the single source for the names (CONV-005).
+- **The link** is [`axle_link`](../../../crates/3-codegen/axle_link/README.md):
+  the archive search, the system libraries and the link line. It reads no
+  module and names no back end; this crate writes the objects and lends it the
+  in-process linker.
 - **The front end** is absent (R-06): zero `axle_ast`, `axle_parser`,
   `axle_lexer`. The crate consumes `HirProgram` and nothing else — no AST
   fallback.
@@ -64,7 +67,7 @@ them — a change that moves the block's figures moves these with it.
 | `hir_codegen/` | 35 754 | 263 | the lowerers — one folder per language construct |
 | `error/` | 1 789 | 15 | `CodegenError`, and the `msg::*` factories (CONV-008) |
 | `compiler/` | 1 447 | 7 | the `Compiler` builder, the fold of foreign code, the pass-pipeline drive |
-| `binary/` | 1 373 | 10 | object emit, the linker, the staticlib lookup |
+| `binary/` | 1 373 | 10 | object emit, and the in-process linker lent to `axle_link` |
 | `labels/` | 1 534 | 20 | every LLVM label, intrinsic name and ELF section, split by family (CONV-006) |
 | `tests.rs` | 775 | 1 | the crate-level compile-and-verify tests |
 | `units.rs` | 269 | 1 | splitting one program across several modules |
@@ -72,7 +75,6 @@ them — a change that moves the block's figures moves these with it.
 | `post_link.rs` | 203 | 1 | internalize, prune dead externals, stamp stack probes and unwind tables, partition sections |
 | `attribution.rs` | 148 | 1 | which lowered node produced which SSA value |
 | `bitcode_link.rs` | 115 | 1 | the single-blob link / merge helpers |
-| `target.rs` | 104 | 1 | `TargetSpec` |
 | `abi_resolver.rs` | 83 | 1 | internal role → FFI symbol |
 | `timings.rs` | 78 | 1 | the profiler's stage-row names |
 
@@ -203,8 +205,8 @@ the tree puts them here:
   re-exported, so a change to its visibility fails at the boundary rather than
   two re-exports deep.
 - **Both Rust module layouts appear.** `foo/mod.rs` is the rule; the sibling
-  pattern `foo.rs` + `foo/` is used once, at `binary/linker.rs` +
-  `binary/linker/`. A search for `mod.rs` there does not find the entry point.
+  pattern `foo.rs` + `foo/` is used once, at `crates/3-codegen/axle_link/src/linker.rs` +
+  `crates/3-codegen/axle_link/src/linker/`. A search for `mod.rs` there does not find the entry point.
 - **Folders follow the language, not the Rust type.** `mem/`, `loops/`,
   `exceptions/`, `concurrency/` group by the construct being lowered, not by the
   struct being implemented (CONV-018).
@@ -251,36 +253,23 @@ src/
   attribution.rs                             149
   bitcode_link.rs                            120
   config.rs                                  275
-  lib.rs                                      91
+  lib.rs                                      90
   post_link.rs                               202
-  target.rs                                  104
   tests.rs                                    46  [test]
   timings.rs                                  73
   units.rs                                   286
-  binary/                                   3790  (20 files)
-    lib_lookup.rs                            229
-    lib_lookup_tests.rs                      713
-    linker.rs                                270
-    linker_tests.rs                          273
-    mod.rs                                    29
-    linker/                                  474  (3 files)
-      argv.rs                                170
-      flags.rs                               142
-      flags_tests.rs                         162
-    object/                                 1423  (8 files)
-      compose.rs                             174
-      compose_tests.rs                       380
+  binary/                                   1476  (10 files)
+    in_process_lld.rs                         22
+    mod.rs                                    17
+    object/                                 1437  (8 files)
+      compose.rs                             176
+      compose_tests.rs                       389
       machine.rs                             109
       machine_tests.rs                       392
       mod.rs                                  19
       plan.rs                                102
-      plan_tests.rs                          135
+      plan_tests.rs                          138
       scratch.rs                             112
-    system_libs/                             379  (4 files)
-      locate.rs                              188
-      mod.rs                                  26
-      required.rs                             76
-      sysroot.rs                              89
   compiler/                                 1808  (9 files)
     alloc_stats.rs                            63
     codegen_options.rs                        54
@@ -291,15 +280,15 @@ src/
     parallel.rs                              152
     pipeline.rs                              380
     vector_kernels.rs                        146
-  error/                                    2332  (16 files)
-    mod.rs                                   173
-    msg/                                    2159  (15 files)
+  error/                                    2221  (16 files)
+    mod.rs                                   145
+    msg/                                    2076  (15 files)
       builtin.rs                             280
       cast.rs                                 43
       exception.rs                            94
       gate_violations.rs                      84
       layout.rs                               98
-      linker.rs                              199
+      linker.rs                              116
       mod.rs                                  47
       runtime.rs                             147
       invariants/                           1167  (7 files)
@@ -310,8 +299,8 @@ src/
         memory.rs                            254
         mod.rs                                41
         types.rs                             103
-  hir_codegen/                             49547  (331 files)
-    mod.rs                                   213
+  hir_codegen/                             49548  (331 files)
+    mod.rs                                   214
     aggregates/                             1593  (16 files)
       enum_ctor.rs                           100
       enum_layout.rs                          64
@@ -702,9 +691,37 @@ src/
     strings.rs                                35
     testing.rs                                 9  [test]
     tests.rs                                 388  [test]
-  tests/                                     785  (4 files)  [test]
+  tests/                                     808  (4 files)  [test]
     emission.rs                              292
     linkage.rs                               137
     linking.rs                                77
-    target.rs                                279
+    target.rs                                302
+```
+
+### `axle_link` — the link
+
+The crate the object files are handed to: the Axle archives, the Windows system
+libraries, the link line and the target an image is built for. It names no back
+end, and its door is on its
+[README](../../../crates/3-codegen/axle_link/README.md).
+
+```
+src/
+  lib.rs                                      35
+  lib_lookup.rs                              226
+  lib_lookup_tests.rs                        739
+  linker.rs                                  301
+  linker_tests.rs                            273
+  error/                                     144  (2 files)
+    mod.rs                                    56
+    msg.rs                                    88
+  linker/                                    474  (3 files)
+    argv.rs                                  170
+    flags.rs                                 142
+    flags_tests.rs                           162
+  system_libs/                               371  (4 files)
+    locate.rs                                180
+    mod.rs                                    26
+    required.rs                               76
+    sysroot.rs                                89
 ```

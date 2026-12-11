@@ -237,7 +237,7 @@ fn as_path_claim(span: &str) -> Option<&str> {
     Some(strip_symbol_suffix(trimmed))
 }
 
-/// Drop a trailing `::Symbol` from `path/to/file.rs::TargetSpec`.
+/// Drop a trailing `::Symbol` from `path/to/file.rs::Target`.
 ///
 /// The pages use that form to name an item *inside* a file. The file half is
 /// checkable and the item half is not — a Rust item name is an open set — so

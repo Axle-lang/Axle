@@ -2872,14 +2872,14 @@ code when they were moved here. Each entry names the guard that keeps it fixed.
 
 ### §884 — The ICF section partitioning is gated on Linux, while the `--icf` flag is passed on every non-macOS ELF 🟢
 
-`--icf=safe` (and `--gc-sections`) is emitted for every non-macOS ELF target (`crates/3-codegen/axle_codegen/src/binary/linker/argv.rs`), but the `.text.<name>` section partitioning that ICF and `--gc-sections` need runs only when `effective_target().is_linux()` (`crates/3-codegen/axle_codegen/src/compiler/pipeline.rs:131`). On a non-Linux ELF (FreeBSD, for instance) the user's monomorphised functions stay in one merged `.text`, so ICF folds only what the precompiled stdlib/runtime archives already put in their own sections.
+`--icf=safe` (and `--gc-sections`) is emitted for every non-macOS ELF target (`crates/3-codegen/axle_link/src/linker/argv.rs`), but the `.text.<name>` section partitioning that ICF and `--gc-sections` need runs only when `effective_target().is_linux()` (`crates/3-codegen/axle_codegen/src/compiler/pipeline.rs:131`). On a non-Linux ELF (FreeBSD, for instance) the user's monomorphised functions stay in one merged `.text`, so ICF folds only what the precompiled stdlib/runtime archives already put in their own sections.
 
 Repro: build a program that instantiates one generic twice for two element types with the same body shape, cross-compile to a non-Linux ELF target, and compare the symbol count with the Linux build.
 
 MISSING FACT: the partitioning is safe on any ELF (it touches functions, never the TLS globals; `post_link.rs` `apply_section_partitioning`), so the gate should be `is_unix() && !is_macos()` (the same set as the flag), or the flag should be restricted to Linux. Either alignment closes the gap.
 
 **Guard**: a link-argv and partitioning test for a non-Linux ELF target, asserting that a per-function section exists whenever `--icf` is passed.
-**Where**: `crates/3-codegen/axle_codegen/src/compiler/pipeline.rs` (partitioning gate, `apply_section_partitioning` call), `crates/3-codegen/axle_codegen/src/binary/linker/argv.rs` (`--icf=safe`, `--gc-sections`), `crates/3-codegen/axle_codegen/src/post_link.rs`.
+**Where**: `crates/3-codegen/axle_codegen/src/compiler/pipeline.rs` (partitioning gate, `apply_section_partitioning` call), `crates/3-codegen/axle_link/src/linker/argv.rs` (`--icf=safe`, `--gc-sections`), `crates/3-codegen/axle_codegen/src/post_link.rs`.
 **Size**: S
 **Source**: `.claude/audit/perf/linker/PERF_LINKER_ICF_2026-07-13.md` (S3 gate mismatch) and `.claude/audit/perf/linker/PERF_LINKER_GC_SECTIONS_2026-07-13.md` (the same gate, for `--gc-sections`).
 
@@ -2922,12 +2922,12 @@ MISSING FACT: the flags pinned explicitly for the four staticlib builds (`.cargo
 
 ### §888 — No observability for what `--gc-sections` removes 🟢
 
-Nothing lets an auditor see which sections the linker drops: there is no switch that adds `-Wl,--print-gc-sections`, while the environment sentinel `AXLE_DEBUG_INFO` (`crates/3-codegen/axle_codegen/src/binary/linker/flags.rs`, read by `crates/3-codegen/axle_codegen/src/binary/linker.rs`) already switches link options for debugging. Without it, a size gain is measured only by diffing binary sizes.
+Nothing lets an auditor see which sections the linker drops: there is no switch that adds `-Wl,--print-gc-sections`, while the environment sentinel `AXLE_DEBUG_INFO` (`crates/3-codegen/axle_link/src/linker/flags.rs`, read by `crates/3-codegen/axle_link/src/linker.rs`) already switches link options for debugging. Without it, a size gain is measured only by diffing binary sizes.
 
 MISSING FACT: an environment sentinel (for example `AXLE_PRINT_GC_SECTIONS`) that adds `-Wl,--print-gc-sections` to the link argv, off by default.
 
 **Guard**: an argv unit test that the sentinel adds the flag and that the default argv is unchanged.
-**Where**: `crates/3-codegen/axle_codegen/src/binary/linker/flags.rs`, `crates/3-codegen/axle_codegen/src/binary/linker.rs`.
+**Where**: `crates/3-codegen/axle_link/src/linker/flags.rs`, `crates/3-codegen/axle_link/src/linker.rs`.
 **Size**: S
 **Source**: `.claude/audit/perf/linker/PERF_LINKER_GC_SECTIONS_2026-07-13.md` (S4 observability).
 

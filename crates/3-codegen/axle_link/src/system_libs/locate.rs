@@ -16,8 +16,8 @@
 use std::env;
 use std::path::PathBuf;
 
-use crate::error::CodegenError;
-use crate::target::TargetSpec;
+use crate::error::LinkError;
+use axle_common::target::Target;
 
 use super::required::system_libs_missing_in;
 use super::sysroot::Sysroot;
@@ -96,7 +96,7 @@ pub struct SystemLibs {
 impl SystemLibs {
     /// The source that serves a link for `target` on a host with `host`'s
     /// paths. A target that is not Windows links none of them.
-    pub fn locate(target: &TargetSpec, host: &HostPaths) -> Result<Self, CodegenError> {
+    pub fn locate(target: &Target, host: &HostPaths) -> Result<Self, LinkError> {
         if !target.is_windows() {
             return Ok(Self::left_to_the_linker());
         }
@@ -120,12 +120,12 @@ impl SystemLibs {
 
     /// The refusal for a link LLD's `report` says failed for want of a system
     /// library, or `None` when the link failed for another reason.
-    pub(crate) fn missing_toolchain(&self, report: &str, host: &HostPaths) -> Option<CodegenError> {
+    pub(crate) fn missing_toolchain(&self, report: &str, host: &HostPaths) -> Option<LinkError> {
         let missing = system_libs_missing_in(report);
         if missing.is_empty() {
             return None;
         }
-        Some(CodegenError::SystemLibsNotFound {
+        Some(LinkError::SystemLibsNotFound {
             missing: missing.join(", "),
             searched: self.searched(host),
         })
@@ -170,17 +170,9 @@ impl SystemLibs {
     }
 }
 
-impl TargetSpec {
-    /// Refuse an `AXLE_SYSROOT` that cannot serve the link before any LLVM
-    /// work, as [`Self::verify_runtime_libs_available`] does for the archives.
-    pub(crate) fn verify_system_libs_located(&self) -> Result<(), CodegenError> {
-        SystemLibs::locate(self, &HostPaths::from_environment()).map(|_| ())
-    }
-}
-
 /// The refusal for an `AXLE_SYSROOT` that does not hold the set.
-fn incomplete_override(sysroot: &Sysroot) -> CodegenError {
-    CodegenError::SystemLibsNotFound {
+fn incomplete_override(sysroot: &Sysroot) -> LinkError {
+    LinkError::SystemLibsNotFound {
         missing: sysroot.missing().join(", "),
         searched: format!("{ENV_AXLE_SYSROOT} = {}", sysroot.root().display()),
     }
@@ -193,8 +185,11 @@ mod tests {
     use super::super::sysroot::tests::{fill, scratch_root};
     use super::*;
 
-    fn windows() -> TargetSpec {
-        TargetSpec::new(Platform::Windows, Arch::X86_64)
+    fn windows() -> Target {
+        Target {
+            os: Platform::Windows,
+            arch: Arch::X86_64,
+        }
     }
 
     fn filled(tag: &str, left_out: &[&str]) -> PathBuf {
@@ -298,7 +293,10 @@ mod tests {
             sysroot_override: Some(filled("ignored_off_windows", &["ucrt.lib"])),
             managed_sysroot: None,
         };
-        let linux = TargetSpec::new(Platform::Linux, Arch::X86_64);
+        let linux = Target {
+            os: Platform::Linux,
+            arch: Arch::X86_64,
+        };
 
         let libs = SystemLibs::locate(&linux, &host).expect("no Windows library is linked");
 

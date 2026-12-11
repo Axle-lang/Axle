@@ -1,5 +1,6 @@
 //! Layer: L3 — Infrastructure — concrete implementations and driver-shared tools.
-//! Depends on: axle_codegen_kernel (L0), axle_common (L1), axle_diagnostics (L1), axle_hir (L1).
+//! Depends on: axle_codegen_kernel (L0), axle_common (L1), axle_diagnostics (L1), axle_hir (L1),
+//! axle_link (L3).
 //!
 //! LLVM IR code generation for Axle language.
 //!
@@ -39,7 +40,6 @@ mod error;
 pub mod hir_codegen;
 pub mod labels;
 mod post_link;
-mod target;
 mod timings;
 pub(crate) mod units;
 
@@ -50,7 +50,7 @@ pub(crate) mod units;
 // rather than several frames inside an emit path.
 pub use axle_codegen_kernel::annotate::{AttrKind, FnAttrPlan};
 pub use axle_codegen_kernel::machine::{ensure_backends_for, Reloc};
-pub use binary::{ir_to_binary, module_to_binary, ENV_AXLE_DEBUG_INFO};
+pub use binary::{ir_to_binary, module_to_binary};
 pub use bitcode_link::bitcode_bytes_for_file;
 pub use compiler::{
     AllocStats, Compiler, DefaultLinkage, FinalArtifact, NativeLeaves, NativeTuning, Profiling,
@@ -59,7 +59,6 @@ pub use config::OptLevel;
 pub use error::CodegenError;
 pub use hir_codegen::optimization::attrs::names::FN_ALLOC_FAMILY;
 pub use hir_codegen::optimization::attrs::runtime_attrs::planned_runtime_attributes;
-pub use target::{Arch, Platform, TargetSpec};
 pub use units::{BodyRole, BodySelection, UnitPlan};
 
 use std::sync::OnceLock;

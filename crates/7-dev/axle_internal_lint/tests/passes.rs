@@ -2730,7 +2730,7 @@ pub fn is_visible_here(v: Visibility) -> bool {
 #[test]
 fn test_lld_reached_outside_the_door_is_rejected() {
     let t = tree_at(&[(
-        "crates/3-codegen/axle_codegen/src/binary/linker.rs",
+        "crates/3-codegen/axle_link/src/linker.rs",
         "extern \"C\" {\n    fn axle_lld_link_elf(argc: i32) -> i32;\n}\npub fn link() -> i32 {\n    unsafe { axle_lld_link_elf(0) }\n}\n",
     )]);
     let f = findings(&t, Rule::LldReachedOutsideDoor);

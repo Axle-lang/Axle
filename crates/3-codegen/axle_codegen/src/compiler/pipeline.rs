@@ -22,9 +22,9 @@ use axle_codegen_kernel::module::{Module, ModuleLinkError};
 use super::{alloc_stats, Compiler};
 use crate::error::{llvm_err_vec as codegen_err_vec, msg, CodegenError};
 use crate::post_link::{internalize_post_link, link_visible_symbols, prune_dead_externals};
-use crate::target::{Arch, TargetSpec};
 use crate::units::UnitPlan;
 use crate::{hir_codegen, labels, post_link};
+use axle_common::target::{Arch, Target};
 
 /// Whether a compile may tune for the machine it is running on.
 ///
@@ -257,7 +257,7 @@ impl Compiler {
     /// The pass/emit machine and the per-fn attribute pair both read this
     /// through [`Compiler::effective_cpu_attrs`], so it is asked once.
     pub(super) fn host_tuning(&self) -> HostTuning {
-        if self.native_tuning.is_host() && self.effective_target() == TargetSpec::host() {
+        if self.native_tuning.is_host() && self.effective_target() == Target::host() {
             HostTuning::Allowed
         } else {
             HostTuning::Refused
@@ -394,10 +394,13 @@ mod tests {
     use crate::compiler::NativeTuning;
     use crate::config::OptLevel;
     use crate::error::msg;
-    use crate::target::{Arch, Platform, TargetSpec};
+    use axle_common::target::{Arch, Platform, Target};
 
     fn x86_compiler() -> Compiler {
-        Compiler::new("simd_caps_test").with_target(TargetSpec::new(Platform::Linux, Arch::X86_64))
+        Compiler::new("simd_caps_test").with_target(Target {
+            os: Platform::Linux,
+            arch: Arch::X86_64,
+        })
     }
 
     /// The default build targets the portable baseline whatever machine
@@ -422,13 +425,16 @@ mod tests {
     /// asked to be tuned for the host.
     #[test]
     fn test_simd_capabilities_native_tuning_on_a_foreign_target_stays_baseline() {
-        let foreign = if TargetSpec::host().arch == Arch::X86_64 {
+        let foreign = if Target::host().arch == Arch::X86_64 {
             Arch::Aarch64
         } else {
             Arch::X86_64
         };
         let compiler = Compiler::new("simd_caps_foreign")
-            .with_target(TargetSpec::new(Platform::Linux, foreign))
+            .with_target(Target {
+                os: Platform::Linux,
+                arch: foreign,
+            })
             .with_native_tuning(NativeTuning::Host);
         let caps = compiler.simd_capabilities();
         assert_eq!(caps.max_lane_bits(), 128);
@@ -439,7 +445,7 @@ mod tests {
     /// subtarget lookup.
     #[test]
     fn test_generic_target_machine_reuses_the_cached_allocation() {
-        let compiler = Compiler::new("generic_machine_cache_test").with_target(TargetSpec::host());
+        let compiler = Compiler::new("generic_machine_cache_test").with_target(Target::host());
         let first = compiler
             .generic_target_machine()
             .expect("the host triple must resolve to a generic target machine");
@@ -492,7 +498,7 @@ mod tests {
     /// The architecture other than the host's, so a cross-target case is real on
     /// whatever machine runs the suite.
     fn foreign_arch() -> Arch {
-        if TargetSpec::host().arch == Arch::X86_64 {
+        if Target::host().arch == Arch::X86_64 {
             Arch::Aarch64
         } else {
             Arch::X86_64
@@ -517,7 +523,10 @@ mod tests {
     #[test]
     fn test_host_tuning_native_on_a_foreign_target_is_refused() {
         let compiler = Compiler::new("host_tuning_foreign")
-            .with_target(TargetSpec::new(Platform::Linux, foreign_arch()))
+            .with_target(Target {
+                os: Platform::Linux,
+                arch: foreign_arch(),
+            })
             .with_native_tuning(NativeTuning::Host);
         assert_eq!(compiler.host_tuning(), HostTuning::Refused);
     }
@@ -526,7 +535,7 @@ mod tests {
     #[test]
     fn test_host_tuning_native_on_the_host_target_is_allowed() {
         let compiler = Compiler::new("host_tuning_host")
-            .with_target(TargetSpec::host())
+            .with_target(Target::host())
             .with_native_tuning(NativeTuning::Host);
         assert_eq!(compiler.host_tuning(), HostTuning::Allowed);
     }
@@ -535,7 +544,7 @@ mod tests {
     /// host target.
     #[test]
     fn test_host_tuning_default_build_is_refused_on_the_host_target() {
-        let compiler = Compiler::new("host_tuning_default").with_target(TargetSpec::host());
+        let compiler = Compiler::new("host_tuning_default").with_target(Target::host());
         assert_eq!(compiler.host_tuning(), HostTuning::Refused);
     }
 
@@ -549,7 +558,10 @@ mod tests {
             "the x86-64 baseline carries a feature correction"
         );
         let compiler = Compiler::new("cpu_only")
-            .with_target(TargetSpec::new(Platform::Linux, Arch::X86_64))
+            .with_target(Target {
+                os: Platform::Linux,
+                arch: Arch::X86_64,
+            })
             .with_target_cpu_attrs(Some("x86-64-v3".to_string()), None);
         let (cpu, features) = compiler.effective_cpu_attrs();
         assert_eq!(cpu.as_deref(), Some("x86-64-v3"));
@@ -562,7 +574,10 @@ mod tests {
     fn test_effective_cpu_attrs_explicit_features_keep_the_baseline_cpu() {
         let (baseline_cpu, _) = baseline_cpu_attrs(Arch::X86_64);
         let compiler = Compiler::new("features_only")
-            .with_target(TargetSpec::new(Platform::Linux, Arch::X86_64))
+            .with_target(Target {
+                os: Platform::Linux,
+                arch: Arch::X86_64,
+            })
             .with_target_cpu_attrs(None, Some("+avx2".to_string()));
         let (cpu, features) = compiler.effective_cpu_attrs();
         assert_eq!(cpu, baseline_cpu);
@@ -573,7 +588,10 @@ mod tests {
     #[test]
     fn test_effective_cpu_attrs_explicit_cpu_and_features_are_both_stamped() {
         let compiler = Compiler::new("both_axes")
-            .with_target(TargetSpec::new(Platform::Linux, Arch::X86_64))
+            .with_target(Target {
+                os: Platform::Linux,
+                arch: Arch::X86_64,
+            })
             .with_target_cpu_attrs(Some("x86-64-v4".to_string()), Some("+avx512f".to_string()));
         let (cpu, features) = compiler.effective_cpu_attrs();
         assert_eq!(cpu.as_deref(), Some("x86-64-v4"));
@@ -592,7 +610,7 @@ mod tests {
     #[test]
     fn test_pass_target_machine_below_o2_builds_no_machine() {
         let compiler = Compiler::new("below_o2")
-            .with_target(TargetSpec::host())
+            .with_target(Target::host())
             .with_opt_level(OptLevel::O1);
         let machine = compiler
             .pass_target_machine()
@@ -604,7 +622,7 @@ mod tests {
     #[test]
     fn test_pass_target_machine_at_o2_builds_the_configured_machine() {
         let compiler = Compiler::new("at_o2")
-            .with_target(TargetSpec::host())
+            .with_target(Target::host())
             .with_opt_level(OptLevel::O2);
         let machine = compiler
             .pass_target_machine()
@@ -617,7 +635,7 @@ mod tests {
     #[test]
     fn test_run_passes_at_o0_succeeds_and_leaves_the_ir_as_emitted() {
         let compiler = Compiler::new("o0_passes")
-            .with_target(TargetSpec::host())
+            .with_target(Target::host())
             .with_opt_level(OptLevel::O0);
         let context = Context::new();
         let module = module_with_a_returning_function(&context);

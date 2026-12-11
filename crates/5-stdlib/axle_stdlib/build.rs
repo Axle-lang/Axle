@@ -44,14 +44,14 @@ use axle_ast::expression::Expression;
 use axle_ast::{AxleType, ExternLink, Mutability, OwnershipKind};
 use axle_common::abi::stdlib_symbol;
 use axle_common::lang::next_enum_discriminant;
-use axle_common::target::TargetFacts;
+use axle_common::target::{Target, TargetFacts};
 use axle_hir::naming;
 use axle_hir::stdlib_metadata::{
     ConstDefault, HirConstExport, HirFunctionExport, HirTraitExport, HirTypeExport, HirTypeRef,
     StdlibMetadata,
 };
 
-use axle_codegen::{OptLevel, TargetSpec};
+use axle_codegen::OptLevel;
 use axle_sema::{declared_bindings, AnalyzeOptions, DeclaredBinding, DeclaredBindings};
 
 /// Per-module map: HIR-visible function name → declared `throws`
@@ -228,7 +228,7 @@ struct ModuleSource {
 
 fn run_pipeline() -> Result<(), BuildError> {
     let modules = enumerate_stdlib_modules()?;
-    let target = TargetFacts::of_cargo_build_env().map_err(|e| e.to_string())?;
+    let target = TargetFacts::from(Target::of_cargo_build_env().map_err(|e| e.to_string())?);
     let mut issues: Vec<String> = Vec::new();
 
     // The fallibility analysis is crate-wide: a shim that raises through a
@@ -377,7 +377,7 @@ fn emit_stdlib_artifacts(
         let mut mangled = hir.clone();
         rewrite_stdlib_names(&mut mangled, module_path);
         let bytes = Compiler::new(module_path)
-            .with_target(TargetSpec::new(target.os, target.arch))
+            .with_target(target.target)
             .compile_hir_to_bitcode(&mangled)
             .map_err(|errs| {
                 let preview: Vec<String> =
@@ -393,7 +393,7 @@ fn emit_stdlib_artifacts(
     }
     let refs: Vec<&[u8]> = per_module.iter().map(|(_, v)| v.as_slice()).collect();
     let merged = Compiler::new("axle_stdlib")
-        .with_target(TargetSpec::new(target.os, target.arch))
+        .with_target(target.target)
         .with_opt_level(OptLevel::O3)
         .merge_bitcodes(&refs)
         .map_err(|errs| BuildError(format!("merge_bitcodes failed: {:?}", errs)))?;

@@ -9,8 +9,8 @@ use axle_common::Profiler;
 
 use axle_codegen_kernel::machine::{EmitFormat, Machine, OptLevel, Reloc};
 
-use crate::binary::linker::LinkConfig;
-use crate::target::TargetSpec;
+use axle_common::target::Target;
+use axle_link::LinkConfig;
 
 /// Which CPU to target when emitting object code. `Generic` favours
 /// reproducibility (same bytes on any x86-64 host); `Native` switches
@@ -86,7 +86,7 @@ impl<'a> ObjectEmit<'a> {
 pub struct BinaryEmitPlan<'a> {
     /// Triple, `.obj` vs `.o`, and the linker choice. Anything reading
     /// `cfg!(windows)` instead would ignore a cross-compile request.
-    pub target: &'a TargetSpec,
+    pub target: &'a Target,
     /// Where the linked executable lands.
     pub output: &'a Path,
     /// Project / CLI-supplied libraries and search paths.

@@ -95,10 +95,16 @@ pub const INVENTORIES: &[Inventory] = &[
     },
     Inventory {
         page: "docs/internal/codegen/tree.md",
-        trees: &[Tree {
-            dir: "crates/3-codegen/axle_codegen/src",
-            ext: "rs",
-        }],
+        trees: &[
+            Tree {
+                dir: "crates/3-codegen/axle_codegen/src",
+                ext: "rs",
+            },
+            Tree {
+                dir: "crates/3-codegen/axle_link/src",
+                ext: "rs",
+            },
+        ],
     },
     Inventory {
         page: "docs/internal/overview/tree.md",

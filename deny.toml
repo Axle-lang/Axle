@@ -108,6 +108,7 @@ exceptions = [
     { crate = "axle_hir_facts", allow = ["AGPL-3.0-only"] },
     { crate = "axle_internal_lint", allow = ["AGPL-3.0-only"] },
     { crate = "axle_lexer", allow = ["AGPL-3.0-only"] },
+    { crate = "axle_link", allow = ["AGPL-3.0-only"] },
     { crate = "axle_lsp", allow = ["AGPL-3.0-only"] },
     { crate = "axle_mcp", allow = ["AGPL-3.0-only"] },
     { crate = "axle_parser", allow = ["AGPL-3.0-only"] },

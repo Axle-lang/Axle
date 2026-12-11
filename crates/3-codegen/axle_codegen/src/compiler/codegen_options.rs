@@ -10,7 +10,7 @@
 use super::Compiler;
 use crate::hir_codegen::{CodegenOptions, ReleaseSize};
 use crate::units::UnitPlan;
-use crate::TargetSpec;
+use axle_common::target::Target;
 
 impl Compiler {
     /// The options module `unit` is lowered under.
@@ -31,7 +31,7 @@ impl Compiler {
             // The magic-divisor leaf call is safe only where the leaf is
             // folded (host) and the `{i64,i64}` return matches the target ABI
             // (SysV / AAPCS return it in registers; Win64 uses `sret`).
-            runtime_div_magic_ok: self.effective_target() == TargetSpec::host()
+            runtime_div_magic_ok: self.effective_target() == Target::host()
                 && !self.effective_target().is_windows(),
             vector_kernels: self.vector_kernels(),
 
@@ -56,8 +56,8 @@ impl Compiler {
 mod tests {
     use super::*;
     use crate::compiler::{AllocStats, DefaultLinkage, Profiling};
-    use crate::target::{Arch, Platform};
     use crate::units::{BodyRole, BodySelection};
+    use axle_common::target::{Arch, Platform};
 
     /// A two-body split unit: a split never owns the whole program, which is the
     /// case the internal-linkage rule must refuse.
@@ -125,9 +125,12 @@ mod tests {
     /// instruction, so the options must carry the target the compiler resolved.
     #[test]
     fn test_codegen_options_pins_the_effective_target() {
-        let named = TargetSpec::new(Platform::Linux, Arch::X86_64);
+        let named = Target {
+            os: Platform::Linux,
+            arch: Arch::X86_64,
+        };
         let options = Compiler::new("p")
-            .with_target(named.clone())
+            .with_target(named)
             .codegen_options(&UnitPlan::whole_program());
         assert_eq!(options.target, Some(named));
     }

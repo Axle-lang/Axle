@@ -1,7 +1,7 @@
 //! Bitcode-level linking helpers — bridge between user codegen and
 //! the prebuilt stdlib bitcode shipped by `axle_stdlib/build.rs`.
 //!
-//! Bitcode-level merging is distinct from `binary/linker.rs`, which
+//! Bitcode-level merging is distinct from `crates/3-codegen/axle_link/src/linker.rs`, which
 //! drives `lld` to link object files into an executable. This module
 //! operates entirely on in-memory [`Module`](axle_codegen_kernel::module::Module)
 //! blobs.

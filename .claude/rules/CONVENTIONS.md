@@ -324,7 +324,7 @@ struct `XxxPlan` / `XxxSpec` / `XxxLayout`.
 **Why**: the named group documents the cohesion and removes inversion.
 
 **✅**: `SpawnArgsPlan` (`concurrency/spawn.rs`), `SpawnArgsLayout`,
-`TryCatchLayout`, `TargetSpec`.
+`TryCatchLayout`, `LinkRequest`.
 
 **❌**: threading 5 spawn-layout fields positionally through `spawn_expr` →
 `build_thunk` → `emit`.
@@ -516,7 +516,7 @@ narrows a nullable" → `nullability/`, "who stamps `may_throw`" → `effects/`;
 new file by reading, instead of deciding the placement again.
 
 **Module layout**: `foo/mod.rs` is the rule. The sibling form `foo.rs` + `foo/`
-exists once (`binary/linker.rs`); a second needs a page that records why.
+exists once (`crates/3-codegen/axle_link/src/linker.rs`); a second needs a page that records why.
 Every module a folder holds is re-exported by its parent, so a folder is
 organisation and not a path (`hir_analyses::may_throw` reaches
 `effects/may_throw.rs`).

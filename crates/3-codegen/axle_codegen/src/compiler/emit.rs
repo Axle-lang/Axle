@@ -11,6 +11,8 @@ use std::path::{Path, PathBuf};
 use std::{fs, thread};
 
 use axle_common::{timed, Profiler};
+use axle_link::system_libs::{HostPaths, SystemLibs};
+use axle_link::RuntimeArchives;
 
 use axle_codegen_kernel::ir::{Context, Function};
 use axle_codegen_kernel::machine::{EmitFormat, Reloc};
@@ -98,12 +100,10 @@ impl Compiler {
 
         // A typed `RuntimeLibNotFound` before a full codegen pass that would
         // only fail at lld.
-        target
-            .verify_runtime_libs_available()
-            .map_err(|e| vec![e])?;
+        RuntimeArchives::locate(&target).map_err(|e| vec![e.into()])?;
 
         // Likewise for an `AXLE_SYSROOT` that cannot serve the link.
-        target.verify_system_libs_located().map_err(|e| vec![e])?;
+        SystemLibs::locate(&target, &HostPaths::from_environment()).map_err(|e| vec![e.into()])?;
 
         // Otherwise a missing `dist/` in `-o dist/app` surfaces as a low-level
         // lld error instead of `failed_to_create_dir`.
@@ -398,6 +398,7 @@ mod tests {
     use axle_codegen_kernel::ir::Context;
     use axle_codegen_kernel::machine::Reloc;
 
+    use axle_common::target::{Arch, Platform, Target};
     use axle_diagnostics::Span;
     use axle_hir::{
         HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram, HirStmt, HirStmtKind,
@@ -407,7 +408,6 @@ mod tests {
     use super::{defined_symbols, ensure_parent_dir};
     use crate::compiler::{Compiler, DefaultLinkage, FinalArtifact};
     use crate::error::CodegenError;
-    use crate::target::{Arch, Platform, TargetSpec};
 
     /// A final ELF/Linux executable would resolve to `Static`, but the blob
     /// path stays `PIC`: absolute relocations in a relocatable blob break the
@@ -415,7 +415,10 @@ mod tests {
     #[test]
     fn test_blob_compiler_forces_pic_over_final_exe_linux() {
         let compiler = Compiler::new("blob_test")
-            .with_target(TargetSpec::new(Platform::Linux, Arch::X86_64))
+            .with_target(Target {
+                os: Platform::Linux,
+                arch: Arch::X86_64,
+            })
             .with_final_exe(FinalArtifact::Executable)
             .with_internal_linkage_default(DefaultLinkage::Internal);
         let blob = compiler.blob_compiler();
@@ -557,7 +560,10 @@ mod tests {
 
     /// A Linux x86-64 compiler, so the output format does not follow the host.
     fn linux_compiler(module_name: &str) -> Compiler {
-        Compiler::new(module_name).with_target(TargetSpec::new(Platform::Linux, Arch::X86_64))
+        Compiler::new(module_name).with_target(Target {
+            os: Platform::Linux,
+            arch: Arch::X86_64,
+        })
     }
 
     /// A directory unique to this test process, emptied before use; the test

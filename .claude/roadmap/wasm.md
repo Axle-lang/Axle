@@ -70,18 +70,38 @@ the other pointer width until the route is taken.
 
 ## §586 — No wasm back-end: no target axis, no LLVM, no linker 🟡
 
+Three things are missing, and the second and third depend on **which route produces the
+module**. The route is not chosen.
+
+**Missing on either route.**
+
 - **Target axes.** `Platform` only knows Windows, macOS and Linux, and `Arch` only x86_64 and
-  aarch64 (`crates/0-base/axle_common/src/target.rs`). `wasm32` appears only in a comment in
-  `crates/3-codegen/axle_codegen/src/target.rs`. The ports predicate (`os`, `arch`) will need to
+  aarch64 (`crates/0-base/axle_common/src/target.rs`). The ports predicate (`os`, `arch`) will need to
   gain a value, and `triple_for` / `axes_of_triple` a line.
-- **LLVM.** Only the x86 and aarch64 back-ends are initialised
-  (`crates/3-codegen/axle_codegen_kernel/src/target.rs`, around `Target::initialize_x86` and
-  `initialize_aarch64`). A wasm triple would fail with `UnknownTriple`.
-- **Linker.** LLD is linked into the compiler (`lld_shim.cpp`). The LLVM 21 library on the
-  machine contains `liblldWasm.a`, **but the wasm driver is not verified as wired in**.
-- **Rust tooling.** No Rust wasm target is installed on the development machine: the four
-  archives (`axle_stdlib`, `axle_runtime`, `axle_tls`, `axle_reactor`) would have to be rebuilt
-  for wasm with the recipe in `tools/scripts/build-libs.sh`.
+- **One resolved target.** `Target` is one value, but `Compiler` and `AnalyzeOptions` still
+  take it as optional and each falls back on the host, and the CPU, the feature string and the
+  native tuning travel beside it as separate fields: the CLI builds a throwaway `Compiler` to
+  learn the SIMD capabilities sema plans against. A third kind of target is added once only if
+  the driver resolves one value and every layer is handed it.
+- **Rust tooling.** No Rust wasm target is installed on the development machine: whatever
+  part of the four archives (`axle_stdlib`, `axle_runtime`, `axle_tls`, `axle_reactor`) survives
+  §587 and §588 has to be rebuilt for wasm with the recipe in `tools/scripts/build-libs.sh`.
+
+**The two routes.**
+
+| | Route A — through LLVM | Route B — a native module writer |
+|---|---|---|
+| What writes the module | LLVM's WebAssembly back end, from the IR `axle_codegen` already builds | a second back end reading the HIR, with no LLVM |
+| Back end to wire | `Target::initialize_webassembly` beside `initialize_x86` / `initialize_aarch64` (`crates/3-codegen/axle_codegen_kernel/src/target.rs`); a wasm triple fails with `UnknownTriple` until then | a new crate beside `axle_codegen` |
+| Linker | a second LLD flavour: `lldWasm` in `LLD_LIBS` (`axle_codegen_kernel/build.rs`), one `LLD_HAS_DRIVER` in `lld_shim.cpp`, one `Flavor` variant in `src/lld.rs`. The LLVM 21 install holds `liblldWasm.a`; **the driver is not verified as wired in** | none if the writer emits one final module; the runtime's Rust objects still need one otherwise |
+| Reuses | every lowerer, every stamp, the embedded stdlib bitcode (rebuilt per target, §590) | sema and the HIR only |
+| Costs | the compiler carries LLVM wherever it runs, so a compiler running *in* a browser stays out of reach | every decision `axle_codegen` still takes from a type's shape is written a second time |
+| Precondition | none beyond this entry | the sema → codegen boundary is closed first: §552, §553, §559, §563, §617, §619–§626, §632, §633, §648, §649 |
+
+Route A answers "produce a `.wasm`" at the lowest cost. Route B answers "a compiler with no
+LLVM", which only §334's in-browser playground asks for.
+
+**What blocks**: the choice of route, which is the goal of §334 restated.
 
 **Guard**: a `compile_pass` sample that produces a valid module (`wasm-validate`).
 

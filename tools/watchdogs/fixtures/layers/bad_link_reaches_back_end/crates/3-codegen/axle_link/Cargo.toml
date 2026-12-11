@@ -1,0 +1,8 @@
+# Fixture: the link naming the LLVM kernel. The edge descends (L3 to L0), so
+# only the enumerated row refuses it. Must stay rejected.
+[package]
+name = "axle_link"
+version = "0.0.0"
+
+[dependencies]
+axle_codegen_kernel.workspace = true

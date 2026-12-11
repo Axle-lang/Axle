@@ -239,7 +239,7 @@ runtime's `mem/` unit tests, red without the fix if a discipline diverges.
 
 - `new_array` (`crates/3-codegen/axle_codegen/src/hir_codegen/mem/new_array.rs`) — runtime count check
   would panic on every dynamic-count site; gated on opt-in flag.
-- Linker subprocess timeout (`crates/3-codegen/axle_codegen/src/binary/linker.rs`) — needs
+- Linker subprocess timeout (`crates/3-codegen/axle_link/src/linker.rs`) — needs
   `wait-timeout` dep or thread+pipe. lld hangs are rare.
 - `IdTable::freeze` (`crates/2-sema/axle_sema_lowering/src/hir_builder/tables/names.rs:104`) — `assert!` by design;
   structural-violation guard the diagnostic channel can't
@@ -2290,7 +2290,7 @@ Three small duplications, with no known fault today. `read/class/hierarchy.rs` f
 `HirTypeDef::Exception` for `exception_registrations` and re-walks the whole type table
 at each `has_subclass`, whereas sema already stamps the descendants of a class (not those of
 an exception). `read/program.rs` takes bare `u32`s in `interned_string` and `global_const`
-(CONV-016). `binary/lib_lookup.rs` writes twice the layout of the folders around
+(CONV-016). `crates/3-codegen/axle_link/src/lib_lookup.rs` writes twice the layout of the folders around
 the executable (`find_axle_lib` and `search_directories`) and reads the process environment
 in place, which forces its tests to modify global variables under a lock.
 
@@ -2299,7 +2299,7 @@ stay in agreement.
 
 **Where** : `crates/3-codegen/axle_codegen/src/hir_codegen/read/class/hierarchy.rs`,
 `crates/3-codegen/axle_codegen/src/hir_codegen/read/program.rs`,
-`crates/3-codegen/axle_codegen/src/binary/lib_lookup.rs`.
+`crates/3-codegen/axle_link/src/lib_lookup.rs`.
 
 **Leads** : a stamp "has a subclass" that also covers exceptions, read by codegen;
 `StringId` and `GlobalId` in both signatures; a single list of folders, built

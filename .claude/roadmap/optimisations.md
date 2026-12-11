@@ -995,14 +995,14 @@ code when they were moved here. Each entry names the guard that keeps it fixed.
 
 ### §883 — Final Linux executables bind external calls lazily: no opt-in `-z now`, `-fno-plt`, or explicit RELRO 🟡
 
-The final ELF executable is linked non-PIE (`RelocMode::Static`, `-no-pie`; `crates/3-codegen/axle_codegen/src/compiler/mod.rs`), and libc/libm/pthread stay dynamic. The Unix link argv (`crates/3-codegen/axle_codegen/src/binary/linker/argv.rs`) passes no `-z now`, no `-fno-plt`, and no RELRO directive (the only `-z` is `noexecstack`). Each external call of a hot loop (libm `sin`/`cos`/`pow`) therefore goes through a PLT stub and lazy resolution, and the RELRO level is whatever the local driver defaults to, so two build machines can differ.
+The final ELF executable is linked non-PIE (`RelocMode::Static`, `-no-pie`; `crates/3-codegen/axle_codegen/src/compiler/mod.rs`), and libc/libm/pthread stay dynamic. The Unix link argv (`crates/3-codegen/axle_link/src/linker/argv.rs`) passes no `-z now`, no `-fno-plt`, and no RELRO directive (the only `-z` is `noexecstack`). Each external call of a hot loop (libm `sin`/`cos`/`pow`) therefore goes through a PLT stub and lazy resolution, and the RELRO level is whatever the local driver defaults to, so two build machines can differ.
 
 Repro: a loop of one million `pow` calls in an `axle bench` program; compare its `nm`/`objdump` output (a PLT call, lazy binding) with a link that adds `-Wl,-z,relro,-z,now -fno-plt`.
 
 MISSING FACT: a performance mode, opt-in and measured, that adds `-Wl,-z,relro,-z,now` and `-fno-plt` on the Linux executable path, and an explicit RELRO level chosen by the mode rather than by the distribution. The `pin_reloc_flags` guard (module flags follow the `RelocMode`) must not change.
 
 **Guard**: a link-argv test that the opt-in mode emits `-z now` and `-fno-plt` and that the default mode does not change its argv; a bench that shows the gain on a libm-heavy program.
-**Where**: `crates/3-codegen/axle_codegen/src/binary/linker/argv.rs`, `crates/3-codegen/axle_codegen/src/compiler/mod.rs` (`reloc_mode`), `crates/3-codegen/axle_codegen_kernel/src/target.rs` (`pin_reloc_flags`), `docs/internal/codegen/binary/linker.md`.
+**Where**: `crates/3-codegen/axle_link/src/linker/argv.rs`, `crates/3-codegen/axle_codegen/src/compiler/mod.rs` (`reloc_mode`), `crates/3-codegen/axle_codegen_kernel/src/target.rs` (`pin_reloc_flags`), `docs/internal/codegen/binary/linker.md`.
 **Size**: S
 **Source**: `.claude/audit/perf/linker/PERF_LINKER_PIE_RELRO_2026-07-13.md` (S3 lazy binding, S3 RELRO).
 

@@ -67,6 +67,7 @@ pub(crate) use ctx::{
     ArenaGlobals, ArithCacheKey, Cleanup, EmitFnCtx, HeapPtrSlot, LoopContext, ProgramCodegen,
 };
 
+use axle_common::target::Target;
 use axle_hir::stdlib_metadata::StdlibMetadata;
 use axle_hir::HirProgram;
 
@@ -124,7 +125,7 @@ pub struct CodegenOptions {
     /// instructions with the previous alignment.
     ///
     /// `None` means the host.
-    pub target: Option<crate::TargetSpec>,
+    pub target: Option<Target>,
     /// Which function bodies this module emits, and where the module-scope state
     /// the whole binary shares lives. Defaults to the whole program in one module
     /// with private state, the shape of every emit path but a split binary build.

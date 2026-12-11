@@ -45,7 +45,7 @@ Exceptions, strings, and generics are **not** separate phases — they are HIR v
 
 ## The layered workspace
 
-Thirty-one crates are filed in five layers. A `[dependencies]` edge never reaches a **higher** layer than its own crate: L4 → L3 → L2 → L1 → L0, and a crate may also depend on a crate of its own layer (`axle_parser` on `axle_lexer`, `axle_fmt` on `axle_project`). Climbing is a CI failure (`tools/watchdogs/check_layers.sh`).
+Thirty-two crates are filed in five layers. A `[dependencies]` edge never reaches a **higher** layer than its own crate: L4 → L3 → L2 → L1 → L0, and a crate may also depend on a crate of its own layer (`axle_parser` on `axle_lexer`, `axle_fmt` on `axle_project`). Climbing is a CI failure (`tools/watchdogs/check_layers.sh`).
 
 Two edges climb by declaration: `axle_sema_kernel` and `axle_codegen_kernel` (L0) read the mechanism half of `axle_common` (L1). `axle_hir` (L1) depends on `axle_sema_kernel` (L0): that edge descends, though it reads as sideways in the directory tree because the kernel is filed under `crates/2-sema/`. `[dev-dependencies]` are outside the rule: a test edge is not a layering edge, so `axle_sema`'s tests may pull in `axle_stdlib` (L3). The rules and the exceptions are in [`crate-layout.md`](docs/internal/overview/crate-layout.md).
 
@@ -54,9 +54,10 @@ L4  DRIVERS       axle_cli · axle_lsp · axle_bench · axle_stdlib_drift · axl
                   (dev only) axle_doc · axle_doccheck · axle_internal_lint · axle_mcp · axle_sema_testkit
      │            pipeline orchestration, the CLI, the language server, tooling
      ▼
-L3  BACK-END      axle_codegen · axle_runtime · axle_reactor · axle_stdlib
-     │            · axle_stdlib_macros · axle_tls · axle_project · axle_fmt
-     │            HIR → LLVM IR → binary; the C-ABI runtime and the two archives
+L3  BACK-END      axle_codegen · axle_link · axle_runtime · axle_reactor
+     │            · axle_stdlib · axle_stdlib_macros · axle_tls · axle_project
+     │            · axle_fmt
+     │            HIR → LLVM IR → object → binary; the C-ABI runtime and the two archives
      │            it reaches by symbol; the stdlib; the formatter
      ▼
 L2  FRONT-END     axle_lexer · axle_parser · axle_hir_facts · axle_sema_base · axle_sema_lowering · axle_sema_passes · axle_sema
@@ -87,7 +88,8 @@ L0  KERNEL        axle_sema_kernel · axle_codegen_kernel
 | | [`axle_sema`](crates/2-sema/axle_sema/) | The public API of semantic analysis and its driver: lower, then run the passes |
 | **L3** back-end | [`axle_project`](crates/6-tools/axle_project/) | `axle.toml` + import-graph resolution, shared by CLI & LSP |
 | | [`axle_fmt`](crates/6-tools/axle_fmt/) | Source formatter (tokenize + parse → Doc → text) |
-| | [`axle_codegen`](crates/3-codegen/axle_codegen/) | HIR → LLVM IR (through `axle_codegen_kernel`) → object → binary (`lld`) |
+| | [`axle_codegen`](crates/3-codegen/axle_codegen/) | HIR → LLVM IR (through `axle_codegen_kernel`) → object |
+| | [`axle_link`](crates/3-codegen/axle_link/) | Object files → binary (`lld`): the target, the archive search, the link line. Names no back end |
 | | [`axle_runtime`](crates/4-runtime/axle_runtime/) | `libaxle_runtime.a`: arena, refcount, locks, exception, FFI |
 | | [`axle_reactor`](crates/4-runtime/axle_reactor/) | `libaxle_reactor.a`: the IO readiness queue, reached from the runtime by C symbol so that `polling` — and through it `std` — stays out of the runtime's dependency graph |
 | | [`axle_stdlib`](crates/5-stdlib/axle_stdlib/) | Standard library (`.axle` modules + `#[axle_native]` shims) |

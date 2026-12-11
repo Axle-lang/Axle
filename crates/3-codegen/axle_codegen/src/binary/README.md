@@ -1,15 +1,15 @@
-# binary/ — LLVM Module → native executable
+# binary/ — LLVM Module → object files, handed to the link
 
 Final stage of codegen: an in-memory `Module` (already built by `hir_codegen`)
-is compiled to a native object through the kernel's `Machine` and linked into
-an executable with `lld`. There is **no** shelling out to `llc`, and no textual
+is compiled to a native object through the kernel's `Machine`, and the objects
+are handed to `axle_link`. There is **no** shelling out to `llc`, and no textual
 `.ll` round-trip on the production path.
 
 ```
 Module (in-memory IR, layout pinned to the target triple)
   ↓  axle_codegen_kernel::machine::verify_and_write(machine, module, EmitFormat::Object, …)
 Object file (.o / .obj, in a per-build scratch dir, RAII-cleaned)
-  ↓  link_to_executable  →  LLD in process (Windows target) | cc -fuse-ld=lld (Unix)
+  ↓  axle_link::link_to_executable  →  LLD in process (Windows target) | cc -fuse-ld=lld (Unix)
 Native executable
 ```
 
@@ -39,35 +39,26 @@ pipeline (`default<O0/1/2/3>`) according to the configured `OptLevel`, and
 `OptLevel::to_machine` carries the matching code-gen tier into object emission
 here.
 
-## Target selection
+## The link
 
-`TargetSpec { platform, arch }` drives the triple (e.g.
-`x86_64-pc-windows-msvc`, `aarch64-unknown-linux-gnu`), the `.obj` vs `.o`
-extension, and the linker choice. Anything reading `cfg!(windows)` instead of
-`target` would silently ignore a cross-compile request. The backends a triple
-needs are registered before a machine is built for it — `build_machine` does it
-itself, and `ensure_backends_for` is the door a caller takes to fail early on a
-triple this build has no backend for.
+Not here. `objects_to_binary` hands the object files to
+`axle_link::link_to_executable`, which owns the target, the archive search, the
+Windows system libraries and the link line, and names no back end. What this
+folder contributes is `lld.rs`: the `CoffLinker` that runs LLD in this process,
+lent to the link because LLD belongs to the LLVM side.
 
-## Linking
-
-`linker.rs` links the object together with `libaxle_runtime.a` and the embedded
-stdlib/runtime bitcode, plus the platform system libraries. Library search order
-is resolved by `lib_lookup.rs` (`AXLE_STDLIB` / `AXLE_RUNTIME` / `AXLE_LIB_DIR`,
-then paths relative to the compiler binary).
-
-The ten Windows system libraries a link names are one table in `system_libs/`,
-which also decides where they are searched: the `AXLE_SYSROOT` folder, the
-sysroot Axle manages, or LLD's own search. A link LLD refuses for want of one
-becomes `CodegenError::SystemLibsNotFound`.
+The backends a triple needs are registered before a machine is built for it —
+`build_machine` does it itself, and `ensure_backends_for` is the door a caller
+takes to fail early on a triple this build has no backend for.
 
 ## Errors
 
-Phase-typed `CodegenError`: `EmitError` (object write failed),
-`LlvmError`/`RuntimeLibNotFound` (machine/lib resolution), plus I/O errors — each
-carrying the path and the LLVM message.
+`CodegenError::EmitError` for an object that could not be written, `LlvmError`
+for a machine that could not be built, each carrying the path and the LLVM
+message. A failure of the link arrives as `CodegenError::Link`, carrying
+`axle_link`'s `LinkError` whole.
 
 ## See also
 
-- `docs/internal/codegen/binary/{object-emit,linker,lib-lookup,target-spec}.md`
-- `crates/3-codegen/axle_codegen/src/target.rs` — `TargetSpec`, `Arch`, `Platform`, host SIMD
+- `docs/internal/codegen/binary/{object-emit,linker,lib-lookup,target}.md`
+- `crates/3-codegen/axle_link/README.md` — the link

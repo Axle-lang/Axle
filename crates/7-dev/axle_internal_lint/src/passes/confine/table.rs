@@ -6,7 +6,7 @@
 //! broke onto its own line is still the same call.
 
 use crate::passes::scope::{
-    Scope, CODEGEN, CODEGEN_AND_KERNEL, NAME_TABLE_READERS, SEMA, SEMA_AND_HIR,
+    Scope, CODEGEN, CODEGEN_AND_KERNEL, LINKING, NAME_TABLE_READERS, SEMA, SEMA_AND_HIR,
 };
 use crate::report::Rule;
 
@@ -153,7 +153,7 @@ pub const TABLE: &[Confinement] = &[
     },
     Confinement {
         rule: Rule::LldReachedOutsideDoor,
-        scope: CODEGEN_AND_KERNEL,
+        scope: LINKING,
         shape: Shape::IdentPrefix("axle_lld_link_"),
         doors: &["axle_codegen_kernel/src/lld.rs"],
         remedy: "link through `axle_codegen_kernel::machine::lld_link`. Reaching the \
@@ -163,7 +163,7 @@ pub const TABLE: &[Confinement] = &[
     },
     Confinement {
         rule: Rule::LinkerSpawnedAsSubprocess,
-        scope: CODEGEN_AND_KERNEL,
+        scope: LINKING,
         shape: Shape::CallArgLiteral {
             path: &["Command", "new"],
             // `cc` / `gcc` / `clang` are deliberately absent: that driver is not

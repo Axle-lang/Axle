@@ -15,8 +15,8 @@
 mod install;
 mod status;
 
-use axle_codegen::binary::system_libs::HostPaths;
-use axle_codegen::TargetSpec;
+use axle_common::target::Target;
+use axle_link::system_libs::HostPaths;
 
 /// What `axle toolchain` is asked.
 #[derive(clap::Subcommand)]
@@ -58,7 +58,7 @@ impl ToolchainCommand {
 /// Run one `axle toolchain` request.
 pub(crate) fn toolchain_command(
     command: ToolchainCommand,
-    target_of: impl Fn(Option<&str>) -> TargetSpec,
+    target_of: impl Fn(Option<&str>) -> Target,
 ) -> Result<(), String> {
     let host = HostPaths::from_environment();
     match command {

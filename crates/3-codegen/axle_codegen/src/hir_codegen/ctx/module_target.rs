@@ -14,12 +14,12 @@
 use axle_codegen_kernel::machine;
 use axle_codegen_kernel::module::Module;
 
-use crate::TargetSpec;
+use axle_common::target::Target;
 
 /// Install `target`'s triple and data layout on `module`, defaulting to the
 /// host when the caller resolved no target (a native build, and every caller
 /// that never asked for one).
-pub(super) fn pin(module: &Module<'_>, target: &Option<TargetSpec>) {
+pub(super) fn pin(module: &Module<'_>, target: &Option<Target>) {
     let triple = match target {
         Some(spec) => spec.triple(),
         None => machine::host_triple(),

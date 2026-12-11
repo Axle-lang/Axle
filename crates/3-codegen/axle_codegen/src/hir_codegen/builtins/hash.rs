@@ -328,7 +328,7 @@ fn splitmix_round<'ctx>(
 /// The one site that could take an AES-NI path, and does not: the aHash family
 /// has no security proof, the branch would be codegen-only (the stdlib blob is
 /// merged whole), and AES-NI needs its own `cpuid` bit outside the
-/// `x86-64-v{2,3,4}` levels `TargetSpec` names.
+/// `x86-64-v{2,3,4}` levels `Target` names.
 ///
 /// Ordering invariant: passing the key needs it populated, and a call reached
 /// before `main`'s prologue observes key=0 (HashDoS-vulnerable). It holds

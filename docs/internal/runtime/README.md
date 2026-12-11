@@ -35,7 +35,7 @@ Source: `crates/4-runtime/axle_runtime/axle/`.
 ## The Rust side
 
 `axle_runtime` produces `libaxle_runtime.a`, statically linked into every user
-binary by `axle_codegen::binary`. Sources live under
+binary by `axle_link`. Sources live under
 `crates/4-runtime/axle_runtime/src/`, organised by taxonomy into `mem/`,
 `concurrency/`, `ffi/`, `exception/`, `simd_dispatch/`, `profile/` and `host/` —
 the files under `mem/`, `concurrency/` and `ffi/` mapped to flat module names by
@@ -147,7 +147,7 @@ root; the compiler hands each to codegen.
 
 ```text
                       ┌─ staticlib (libaxle_runtime.a) ─▶ linked into every user
-axle_runtime ─────────┤                                   binary by axle_codegen::binary (lld)
+axle_runtime ─────────┤                                   binary by axle_link (lld)             
                       └─ rlib ─▶ axle_sema, axle_codegen, axle_cli, axle_stdlib
                                  (shared type definitions only)
 ```

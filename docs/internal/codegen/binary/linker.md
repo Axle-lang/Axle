@@ -12,8 +12,9 @@
       ▼
  linker::link_to_executable ── argv.rs: Vec<OsString>, the same order on both platforms
       │
-      ├── Windows ─► axle_codegen_kernel::lld::link  (in-process lld-link, no subprocess)
-      │                 └─ refused re-entry / fatal error ─► LldError ─► CodegenError
+      ├── Windows ─► CoffLinker, lent by axle_codegen ─► axle_codegen_kernel::lld::link
+      │                 (in-process lld-link, no subprocess)
+      │                 └─ refused re-entry / fatal error ─► LldRefusal ─► LinkError
       │
       └── Unix ────► cc | gcc | clang  -fuse-ld=lld  ─► ld.lld  (subprocess, crt1.o from the driver)
       │
@@ -21,8 +22,11 @@
  executable  ─► deploy_link_dlls copies each [link] lib's <lib>.dll beside it, when one is found
 ```
 
-`crates/3-codegen/axle_codegen/src/binary/linker.rs` — turns the object files
-into an executable. The linker is selected by **target** (not host), so
+`crates/3-codegen/axle_link/src/linker.rs` — turns the object files
+into an executable. The crate names no back end: it depends on `axle_common`
+alone, so the linker that runs in the compiler's process is handed in by the
+caller as a `CoffLinker`. The one implementation is
+`crates/3-codegen/axle_codegen/src/binary/in_process_lld.rs`. The linker is selected by **target** (not host), so
 cross-compiling to Windows links a PE image even from a Linux runner.
 
 The two platforms reach LLD differently, and the asymmetry is the point.
@@ -149,7 +153,7 @@ segfault. Command anatomy, in order:
      `.symtab` for profilable names) when `AXLE_DEBUG_INFO` is set
    - `-Wl,--icf=safe -Wl,-O2`
 
-The strip choice is a `SymbolRetention` (`binary/linker/flags.rs`): `Strip` is the
+The strip choice is a `SymbolRetention` (`crates/3-codegen/axle_link/src/linker/flags.rs`): `Strip` is the
 release default, `Keep` is read from `AXLE_DEBUG_INFO` and selects
 `--strip-debug` on ELF so the profiler can resolve names.
 
@@ -174,7 +178,7 @@ the build is static and treats every other answer as position-independent, so a
 third value would mean PIC flags over non-PIC code with nothing between LLVM and
 the linker to report it.
 
-`binary::linker::argv::unix` receives the effective `Reloc` (threaded
+`axle_link::linker::argv::unix` receives the effective `Reloc` (threaded
 from `Compiler::reloc_mode()` through `link_to_executable`, since a built
 `Machine` exposes no reloc getter) and emits `-no-pie` **only** in
 the ELF branch when it is `Reloc::Static`. The decision chain:
@@ -260,11 +264,11 @@ own because the link it runs spends the linker for its process.
 
 - [`object-emit.md`](object-emit.md) — produces the object file we link
 - [`lib-lookup.md`](lib-lookup.md) — Axle lib resolution
-- [`target-spec.md`](target-spec.md) — TargetSpec dictates which linker
+- [`target.md`](target.md) — the target dictates which linker
 
 ## Limits / Uncabled
 
 | item | state | where it would plug in |
 |---|---|---|
-| A timeout on the Unix link subprocess | not built; `cmd.output()` blocks until the driver exits | a `wait-timeout` dependency or a thread-and-pipe wait in `binary/linker/` around the driver spawn |
+| A timeout on the Unix link subprocess | not built; `cmd.output()` blocks until the driver exits | a `wait-timeout` dependency or a thread-and-pipe wait in `crates/3-codegen/axle_link/src/linker/` around the driver spawn |
 | A timeout on the in-process Windows link | not possible: an in-process call cannot be interrupted from its own thread | none without moving the link out of process |

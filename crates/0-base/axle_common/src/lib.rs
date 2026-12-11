@@ -17,9 +17,12 @@
 //!   because six phases ask the same question of an integer type and each used
 //!   to answer it from its own `match`.
 //! - [`node_id::NodeId`] — opaque AST node identity.
-//! - [`target::Platform`] — the target OS, asked by codegen (which triple,
-//!   which linker) and by project resolution (which port of a
-//!   module tree compiles). One copy, because the two must not disagree.
+//! - [`target::Target`] — the operating system and architecture of a build,
+//!   asked by project resolution (which port of a module tree compiles), by
+//!   sema (which `@target(…)` declarations stay), by a back end (which triple)
+//!   and by the link (which linker). One copy, because they must not disagree.
+//! - [`relocation::Reloc`] — the relocation model, which a back end emits
+//!   under and the link line must agree with.
 //!
 //! [`Span`]: axle_diagnostics::Span
 //! [`SourceId`]: axle_diagnostics::SourceId
@@ -37,11 +40,13 @@ pub mod limits;
 pub mod node_id;
 pub mod profiling;
 pub mod redact;
+pub mod relocation;
 pub mod span_width;
 pub mod strength_reduce;
 pub mod target;
 pub mod target_axis;
 pub mod target_features;
+pub mod target_predicate;
 pub mod vectorize;
 pub mod word;
 pub mod word_access;

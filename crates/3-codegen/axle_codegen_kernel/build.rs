@@ -25,7 +25,7 @@
 //! defines LLVM's manifest merger the way LLVM does when built without it; the
 //! one file the Windows LLVM release still asks for by name is written here.
 //!
-//! The target is read through `TargetFacts::of_cargo_build_env`, the door the
+//! The target is read through `Target::of_cargo_build_env`, the door the
 //! runtime and stdlib build scripts use, and an unset variable stops the build:
 //! answering it with "not Windows" would drop `bcrypt` and the libxml2 stub and
 //! move the failure to an unresolved symbol at the final link.
@@ -34,7 +34,7 @@ use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use axle_common::target::{Platform, TargetFacts};
+use axle_common::target::{Platform, Target};
 
 /// The environment variable `llvm-sys` already reads to find LLVM; this crate
 /// reads the same one so the shim and the rest of the compiler can never be
@@ -104,7 +104,7 @@ fn main() {
     for lib in LLD_LIBS.iter().chain(LLVM_EXTRA_LIBS) {
         println!("cargo:rustc-link-lib=static={lib}");
     }
-    let target = TargetFacts::of_cargo_build_env()
+    let target = Target::of_cargo_build_env()
         .unwrap_or_else(|error| panic!("cannot name the build target: {error}"));
     for lib in system_libs(target.os) {
         println!("cargo:rustc-link-lib=dylib={lib}");

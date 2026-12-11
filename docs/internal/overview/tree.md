@@ -190,16 +190,18 @@ src/
   journal.rs                                 139
   lang.rs                                    265
   layout.rs                                  205
-  lib.rs                                      63
+  lib.rs                                      68
   limits.rs                                  731
   node_id.rs                                  47
   profiling.rs                               149
   redact.rs                                   60
+  relocation.rs                               24
   span_width.rs                               34
   strength_reduce.rs                          68
-  target.rs                                  439
+  target.rs                                  384
   target_axis.rs                              19
   target_features.rs                         253
+  target_predicate.rs                        123
   vectorize.rs                                51
   word.rs                                     54
   word_access.rs                             210
@@ -850,7 +852,7 @@ src/
   scoped_cache.rs                            256
   synth_fn.rs                                105
   tag_switch.rs                              155
-  target.rs                                  447
+  target.rs                                  436
   units.rs                                   100
   unwind.rs                                  132
   attributes/                               1011  (15 files)

@@ -87,6 +87,14 @@ RULES=(
     "axle_codegen_kernel axle_ast         L0 kernel must not depend on the AST (R-09)"
     "axle_codegen_kernel axle_sema        L0 kernel sits below sema (R-09)"
     "axle_codegen_kernel axle_codegen     L0 kernel sits below codegen (R-09)"
+    "axle_link           axle_codegen_kernel The link names no back end: it is lent its linker"
+    "axle_link           inkwell          The link names no back end: it is lent its linker"
+    "axle_link           axle_codegen     The link is handed objects by codegen, not the reverse"
+    "axle_link           axle_hir         The link reads object files, never the program"
+    "axle_link           axle_hir_facts   The link reads object files, never the program"
+    "axle_link           axle_sema        The link reads object files, never the program"
+    "axle_link           axle_diagnostics A link failure is about a file or a host, never a span"
+    "axle_codegen_kernel axle_link        L0 kernel sits below the link (R-09)"
     "axle_runtime        axle_sema        Runtime cannot depend on sema"
     "axle_runtime        axle_sema_base   Runtime cannot depend on sema"
     "axle_runtime        axle_sema_lowering Runtime cannot depend on sema"
@@ -197,7 +205,7 @@ done
 
 # ── Derived pass: every crate, not only the ones somebody enumerated ────────
 #
-# The table above names 48 pairs over 9 subject crates. A crate nobody thought
+# The table above names the pairs somebody enumerated. A crate nobody thought
 # to add is checked by none of them, and reports "OK" — which is how the three
 # crates this repository gained most recently came to have no layer rule at
 # all. The rule is not a list, it is a comparison: a dependency's declared

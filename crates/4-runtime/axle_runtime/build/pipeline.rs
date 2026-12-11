@@ -12,10 +12,10 @@ use std::{env, fs};
 
 use axle_ast::{AxleType, DeclarationKind, Program};
 use axle_common::abi::runtime_symbol;
-use axle_common::target::TargetFacts;
+use axle_common::target::{Target, TargetFacts};
 use axle_hir::HirProgram;
 
-use axle_codegen::{Compiler, OptLevel, TargetSpec};
+use axle_codegen::{Compiler, OptLevel};
 use axle_sema::AnalyzeOptions;
 
 use super::metadata;
@@ -61,7 +61,7 @@ pub(super) fn run_pipeline() -> Result<(), String> {
             .map_err(|e| format!("write {}: {}", native_ir_path.display(), e))?;
     }
 
-    let target = TargetFacts::of_cargo_build_env().map_err(|e| e.to_string())?;
+    let target = TargetFacts::from(Target::of_cargo_build_env().map_err(|e| e.to_string())?);
     let mut modules: Vec<String> = Vec::new();
     let mut compiled: Vec<RuntimeModule> = Vec::new();
 
@@ -172,7 +172,6 @@ fn collect_trait_throws(program: &Program) -> HashMap<String, Vec<String>> {
 }
 
 fn emit_bitcode(compiled: &[RuntimeModule], target: &TargetFacts) -> Result<Vec<u8>, String> {
-    let spec = TargetSpec::new(target.os, target.arch);
     // Per-module compiles carry the target's portable baseline CPU
     // (`x86-64` / `generic`), never the *build* machine's: codegen stamps the
     // effective target's baseline at every level, so the shipped `runtime.bc`
@@ -185,14 +184,14 @@ fn emit_bitcode(compiled: &[RuntimeModule], target: &TargetFacts) -> Result<Vec<
         let mut mangled = module.hir.clone();
         rewrite_runtime_names(&mut mangled, &module.path);
         let bytes = Compiler::new(&module.path)
-            .with_target(spec.clone())
+            .with_target(target.target)
             .compile_hir_to_bitcode(&mangled)
             .map_err(|errs| format!("compile_hir_to_bitcode({}): {:?}", module.path, errs))?;
         per_module.push(bytes);
     }
     let refs: Vec<&[u8]> = per_module.iter().map(|v| v.as_slice()).collect();
     Compiler::new("axle_runtime")
-        .with_target(spec)
+        .with_target(target.target)
         .with_opt_level(OptLevel::O3)
         .merge_bitcodes(&refs)
         .map_err(|errs| format!("merge_bitcodes: {:?}", errs))

@@ -67,7 +67,7 @@ and is not a pointer claim; its conditions, and the parameter half, are in
 | `memory(...)` | `purity.memory_effect` (any variant that maps to a spec) | `hir_analyses::effects::purity` |
 | `nofree` | `purity.no_free` | `hir_analyses::effects::purity` (+ the call-graph `hir_analyses::effects::nofree`) |
 | `nosync` | `purity.no_sync` | `hir_analyses::effects::purity` |
-| `"probe-stack"="inline-asm"` | every **defined** function, on a target whose task stacks grow on a fault — stamped on the finished module, not by the plan | `TargetSpec::probes_its_own_stack` — a target fact, not a sema one |
+| `"probe-stack"="inline-asm"` | every **defined** function, on a target whose task stacks grow on a fault — stamped on the finished module, not by the plan | `Target::probes_its_own_stack` — a target fact, not a sema one |
 | `uwtable` | every **defined** function, on every target — stamped on the finished module, not by the plan | a policy fact of the back end (a walkable stack); no sema input |
 | `fastcc` | `read::function::call_convention(f)` is `CallConvention::Fast` (sema's `hir_analyses::abi::call_convention`) **and** the body has internal linkage (`with_call_conv`) | `optimization/attrs/call_conv.rs` (`decl_conv`, `is_fastcc_eligible`); every direct call site reads the same predicate |
 | `"target-cpu"`, `"target-features"` | the build options name them; absent at `-O0` (`with_target`) | `functions/declare.rs`, from `cg.opts` |

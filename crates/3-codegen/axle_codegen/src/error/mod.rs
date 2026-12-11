@@ -10,6 +10,7 @@
 //! and are split by topic — see `msg/mod.rs` for the index.
 
 use axle_codegen_kernel::ir::IrError;
+use axle_link::LinkError;
 
 pub mod msg;
 
@@ -40,46 +41,17 @@ pub enum CodegenError {
     #[error("Internal codegen error: {message}")]
     Internal { message: String },
 
-    /// One of the Axle staticlibs a binary links (`binary::lib_lookup`'s
-    /// `ARCHIVES`) was not found in any searched location. Surfaced as a
-    /// dedicated variant — and detected before the LLVM module is produced — so
-    /// the user never sees a misleading `LLVM error: …` prefix for a
-    /// missing-file problem.
-    ///
-    /// `searched` carries every path tried, in order, because the usual cause
-    /// is a tree where the archive exists under a layout the search does not
-    /// cover.
-    #[error(
-        "{lib_name} not found.\n\
-             Searched (in order):\n\
-             {searched}\n\
-             Drop {lib_name} next to axle.exe, or set AXLE_LIB_DIR to its folder."
-    )]
-    RuntimeLibNotFound { lib_name: String, searched: String },
-
-    /// The Windows system libraries an image links (`binary::system_libs`)
-    /// were not found.
-    ///
-    /// They ship with neither Axle nor Windows, so this is the first thing a
-    /// machine without Visual Studio meets, and it is reported as a missing
-    /// toolchain with the two ways out instead of as a linker failure about a
-    /// file the user never named.
-    #[error(
-        "Windows system libraries not found: {missing}.\n\
-             Looked in: {searched}\n\
-             Install the Visual Studio Build Tools with \"Desktop development with C++\", \
-             or set AXLE_SYSROOT to a folder holding crt/lib, sdk/lib/um and sdk/lib/ucrt.\n\
-             `axle toolchain status` shows what this machine has."
-    )]
-    SystemLibsNotFound { missing: String, searched: String },
+    /// The link failed, or what it needs was not found. Carried whole, so the
+    /// user reads the link step's own wording.
+    #[error(transparent)]
+    Link(#[from] LinkError),
 }
 
 impl CodegenError {
     /// Source span associated with the error, if any.
     ///
     /// Always `None`: no variant carries one, because a codegen error is
-    /// either module-wide (`LlvmError`, `EmitError`, `RuntimeLibNotFound`,
-    /// `SystemLibsNotFound`)
+    /// either module-wide (`LlvmError`, `EmitError`, `Link`)
     /// or about a shape rather than a place (`Internal`, `Unsupported`).
     ///
     /// The accessor exists so the printers do not have to know that — both
@@ -253,52 +225,14 @@ mod tests {
             CodegenError::Internal {
                 message: "m".to_string(),
             },
-            CodegenError::RuntimeLibNotFound {
-                lib_name: "libaxle_runtime.a".to_string(),
-                searched: "/opt/lib".to_string(),
-            },
-            CodegenError::SystemLibsNotFound {
-                missing: "ucrt.lib".to_string(),
-                searched: "/sdk".to_string(),
-            },
+            CodegenError::Link(LinkError::Failed {
+                message: "m".to_string(),
+            }),
         ];
         for variant in &variants {
             assert!(variant.span().is_none(), "{variant}");
             assert!(variant.hint().is_none(), "{variant}");
         }
-    }
-
-    /// The missing-archive message names the library and every path searched,
-    /// because the usual cause is an archive sitting under a layout the search
-    /// does not cover, and the list is the only clue the user gets.
-    #[test]
-    fn test_runtime_lib_not_found_names_the_library_and_every_searched_path() {
-        let e = CodegenError::RuntimeLibNotFound {
-            lib_name: "libaxle_runtime.a".to_string(),
-            searched: "/opt/axle/lib\n/home/u/lib".to_string(),
-        };
-        let text = e.to_string();
-        assert!(text.contains("libaxle_runtime.a not found."), "got: {text}");
-        assert!(text.contains("/opt/axle/lib\n/home/u/lib"), "got: {text}");
-        assert!(text.contains("AXLE_LIB_DIR"), "got: {text}");
-    }
-
-    /// The missing system-library report names what is absent, where it looked,
-    /// and the variable that overrides the location; without the last one the
-    /// user has no way out but to reinstall.
-    #[test]
-    fn test_system_libs_not_found_names_the_missing_libraries_and_the_override() {
-        let e = CodegenError::SystemLibsNotFound {
-            missing: "ucrt.lib".to_string(),
-            searched: "/sdk/lib".to_string(),
-        };
-        let text = e.to_string();
-        assert!(
-            text.contains("Windows system libraries not found: ucrt.lib."),
-            "got: {text}"
-        );
-        assert!(text.contains("Looked in: /sdk/lib"), "got: {text}");
-        assert!(text.contains("AXLE_SYSROOT"), "got: {text}");
     }
 
     /// A structural IR violation with no datum becomes the internal error whose

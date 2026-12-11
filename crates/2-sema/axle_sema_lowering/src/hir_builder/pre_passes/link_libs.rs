@@ -27,7 +27,7 @@ pub fn named_by<'a>(programs: impl IntoIterator<Item = &'a Program>) -> Vec<Stri
 
 #[cfg(test)]
 mod tests {
-    use axle_common::target::{Arch, Platform, TargetFacts};
+    use axle_common::target::{Arch, Platform, Target, TargetFacts};
 
     use crate::hir_builder::pre_passes::target_filter::apply;
 
@@ -42,7 +42,13 @@ mod tests {
     fn libs_for(source: &str, os: Platform) -> Vec<String> {
         let tokens = axle_lexer::tokenize(source).expect("lex");
         let program = axle_parser::parse(tokens).expect("parse");
-        let (selected, errors) = apply(&program, &TargetFacts::new(os, Arch::X86_64));
+        let (selected, errors) = apply(
+            &program,
+            &TargetFacts::from(Target {
+                os,
+                arch: Arch::X86_64,
+            }),
+        );
         assert!(errors.is_empty());
         named_by([&*selected])
     }

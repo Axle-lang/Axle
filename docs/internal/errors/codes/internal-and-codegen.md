@@ -62,11 +62,13 @@ declared in `crates/3-codegen/axle_codegen/src/error/mod.rs`:
 | Variant | Trigger |
 |---|---|
 | `LlvmError { message }` | LLVM's own refusal. The kernel's `IrError::Builder(message)` maps here. |
-| `EmitError { message }` | Module emission failure: the kernel's `machine::verify_and_write` door, bitcode serialisation, the link |
+| `EmitError { message }` | Module emission failure: the kernel's `machine::verify_and_write` door, bitcode serialisation |
 | `Unsupported { feature }` | HIR variant accepted by sema but not yet lowered (the corresponding sema rejection is in the `E07xx` family, see [`unimplemented.md`](unimplemented.md)) |
 | `Internal { message }` | Invariant violation: a sema bug that slipped through, or a contract breach between codegen helpers. The kernel's `IrError::Shape` and `IrError::IllegalArgument` map here too (`From<IrError>`). |
-| `RuntimeLibNotFound { lib_name, searched }` | one of the four staticlibs a binary links (`binary::lib_lookup`'s `ARCHIVES` table) is missing from every searched location; detected before the module is produced, with the tried paths and `AXLE_LIB_DIR` named |
-| `SystemLibsNotFound { missing, searched }` | the Windows system libraries an image links are absent; the message names the two ways out (Visual Studio Build Tools, or `AXLE_SYSROOT`) |
+| `Link(LinkError)` | the link step's own error, declared in `crates/3-codegen/axle_link/src/error/mod.rs` and carried whole. Its three variants follow. |
+| `LinkError::Failed { message }` | the linker could not be run, or refused the link line |
+| `LinkError::RuntimeLibNotFound { lib_name, searched }` | one of the four staticlibs a binary links (`axle_link::lib_lookup`'s `ARCHIVES` table) is missing from every searched location; detected before the module is produced, with the tried paths and `AXLE_LIB_DIR` named |
+| `LinkError::SystemLibsNotFound { missing, searched }` | the Windows system libraries an image links are absent; the message names the two ways out (Visual Studio Build Tools, or `AXLE_SYSROOT`) |
 
 None of the variants carries a span or a hint: `CodegenError::span()` and `hint()` always answer `None`, and the printers fall back to a header-only report.
 

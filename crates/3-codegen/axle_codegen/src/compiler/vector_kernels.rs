@@ -30,7 +30,7 @@ use super::pipeline::module_link_error;
 use super::Compiler;
 use crate::error::{llvm_err_vec as codegen_err_vec, CodegenError};
 use crate::hir_codegen::VectorKernels;
-use crate::TargetSpec;
+use axle_common::target::Target;
 
 /// Inline the kernels into the loops that call them, then fold the constants
 /// and straighten the branches the inlined bodies bring.
@@ -51,7 +51,7 @@ impl Compiler {
     /// whose single object the folded runtime bitcode already defines.
     pub(super) fn vector_kernels(&self) -> VectorKernels {
         let folded = self.opt_level.runs_optimiser()
-            && self.effective_target() == TargetSpec::host()
+            && self.effective_target() == Target::host()
             && !self.alloc_stats()
             && !self.vector_kernel_ir.is_empty();
         match folded {

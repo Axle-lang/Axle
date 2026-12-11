@@ -18,11 +18,10 @@
 use std::path::{Path, PathBuf};
 use std::{env, fs, process};
 
-use axle_common::target::TargetFacts;
+use axle_common::target::{Arch, Platform, Target, TargetFacts};
 
 use axle_cli::pipeline::{compile_emit_with_opts, EmitKind, PipelineOptions};
 use axle_cli::{pipeline, port_audit};
-use axle_codegen::{Arch, Platform, TargetSpec};
 use axle_project::{ActivePorts, Manifest, PortResolveError, PortTable, ResolveError};
 
 /// The marker each port returns, distinct per port so a merged unit says
@@ -115,7 +114,10 @@ fn project_promising(tag: &str, dirs: &[(&str, &str)], targets: &str) -> PathBuf
 /// The options a `--target <triple>` build carries.
 fn opts_for(platform: Platform) -> PipelineOptions {
     PipelineOptions {
-        target: Some(TargetSpec::new(platform, Arch::X86_64)),
+        target: Some(Target {
+            os: platform,
+            arch: Arch::X86_64,
+        }),
         ..PipelineOptions::default()
     }
 }
@@ -125,7 +127,10 @@ fn opts_for(platform: Platform) -> PipelineOptions {
 fn ports_for(dir: &Path, platform: Platform) -> Result<ActivePorts, String> {
     let manifest = Manifest::load(dir).expect("manifest parses");
     let table = PortTable::from_manifest(&manifest).map_err(|e| format!("{e:?}"))?;
-    let facts = TargetFacts::new(platform, Arch::X86_64);
+    let facts = TargetFacts::from(Target {
+        os: platform,
+        arch: Arch::X86_64,
+    });
     ActivePorts::select(table, &facts).map_err(|e| format!("{e:?}"))
 }
 
@@ -442,7 +447,10 @@ fn test_a_declared_directory_that_exists_nowhere_is_refused() {
 fn test_a_file_named_directly_resolves_in_its_projects_context() {
     let dir = project_with("file_ctx", &[("win32", WIN_MARKER), ("x11", X11_MARKER)]);
     let entry = dir.join("src/main.axle");
-    let facts = TargetFacts::new(Platform::Windows, Arch::X86_64);
+    let facts = TargetFacts::from(Target {
+        os: Platform::Windows,
+        arch: Arch::X86_64,
+    });
 
     let (root, ports) = axle_project::file_context(&entry, &facts);
     assert_eq!(
@@ -471,7 +479,10 @@ fn test_a_file_named_directly_resolves_in_its_projects_context() {
 fn test_a_file_outside_any_project_roots_at_its_own_directory() {
     let dir = scratch("file_loose");
     write(&dir.join("main.axle"), "fn main() : i32 { return 0; }\n");
-    let facts = TargetFacts::new(Platform::Windows, Arch::X86_64);
+    let facts = TargetFacts::from(Target {
+        os: Platform::Windows,
+        arch: Arch::X86_64,
+    });
 
     let (root, ports) = axle_project::file_context(&dir.join("main.axle"), &facts);
     assert_eq!(axle_project::canon(&root), axle_project::canon(&dir));

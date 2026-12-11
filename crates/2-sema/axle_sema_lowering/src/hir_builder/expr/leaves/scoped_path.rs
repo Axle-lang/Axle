@@ -131,8 +131,14 @@ fn target_axis(
         return TargetAxis::NotTarget;
     }
     let (enum_name, variant) = match name {
-        axis::OS => (TARGET_OS_ENUM, platform_variant(ctx.opts.target_facts.os)),
-        axis::ARCH => (TARGET_ARCH_ENUM, arch_variant(ctx.opts.target_facts.arch)),
+        axis::OS => (
+            TARGET_OS_ENUM,
+            platform_variant(ctx.opts.target_facts.target.os),
+        ),
+        axis::ARCH => (
+            TARGET_ARCH_ENUM,
+            arch_variant(ctx.opts.target_facts.target.arch),
+        ),
         // A closed set, like the axes a `when` may name: an unknown one
         // would be a value that is silently nothing rather than a typo
         // somebody is told about.

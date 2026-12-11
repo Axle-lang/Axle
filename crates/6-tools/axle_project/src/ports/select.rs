@@ -209,7 +209,7 @@ impl ActivePorts {
 
 #[cfg(test)]
 mod tests {
-    use axle_common::target::{Arch, Platform};
+    use axle_common::target::{Arch, Platform, Target};
 
     use super::*;
     use crate::manifest::OneOrMany;
@@ -294,7 +294,13 @@ mod tests {
             ("x11", section("linux", &["x11"])),
         ]);
         let t = PortTable::from_manifest(&m).expect("valid");
-        let promised = [linux(), TargetFacts::new(Platform::Windows, Arch::X86_64)];
+        let promised = [
+            linux(),
+            TargetFacts::from(Target {
+                os: Platform::Windows,
+                arch: Arch::X86_64,
+            }),
+        ];
         assert!(t.coverage(&promised).is_empty());
     }
 

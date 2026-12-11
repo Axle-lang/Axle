@@ -16,7 +16,7 @@
 use std::ffi::OsString;
 use std::path::Path;
 
-use axle_codegen_kernel::machine::Reloc;
+use axle_common::relocation::Reloc;
 
 use super::flags::{
     SymbolRetention, LINKER_AS_NEEDED, LINKER_BUILD_ID_NONE, LINKER_DEAD_STRIP_MACOS,
@@ -25,8 +25,8 @@ use super::flags::{
     LINKER_NO_STATIC_CRT, LINKER_OPT_REF_ICF, LINKER_STRIP_MACOS, LINKER_SUBSYSTEM_CONSOLE,
 };
 use super::{LinkConfig, LinkInputs};
-use crate::binary::system_libs::{SystemLibs, WINDOWS_SYSTEM_LIBS};
-use crate::target::TargetSpec;
+use crate::system_libs::{SystemLibs, WINDOWS_SYSTEM_LIBS};
+use axle_common::target::Target;
 
 /// The `lld-link` command line for a Windows image.
 pub(super) fn windows(
@@ -70,7 +70,7 @@ pub(super) fn windows(
 /// alternative crts) need a wrapper substituting their own startup files;
 /// there is no per-target crt selection.
 pub(super) fn unix(
-    target: &TargetSpec,
+    target: &Target,
     inputs: &LinkInputs<'_>,
     reloc: Reloc,
     extra_search_dir: Option<&Path>,
@@ -173,8 +173,8 @@ mod tests {
     use std::path::PathBuf;
 
     use super::*;
-    use crate::binary::system_libs::SystemLibSource;
-    use crate::target::{Arch, Platform};
+    use crate::system_libs::SystemLibSource;
+    use axle_common::target::{Arch, Platform};
 
     /// The argument vector as one string: substring offsets over the joined
     /// line are how an ordering invariant is asserted.
@@ -185,13 +185,16 @@ mod tests {
             .join(" ")
     }
 
-    fn linux_x86_64() -> TargetSpec {
-        TargetSpec::new(Platform::Linux, Arch::X86_64)
+    fn linux_x86_64() -> Target {
+        Target {
+            os: Platform::Linux,
+            arch: Arch::X86_64,
+        }
     }
 
     /// Unix inputs over fixed paths, so the flag-emission branches (`-no-pie`,
     /// `--build-id=none`) can be asserted without linking anything.
-    fn render_unix(target: &TargetSpec, reloc: Reloc, link: &LinkConfig) -> String {
+    fn render_unix(target: &Target, reloc: Reloc, link: &LinkConfig) -> String {
         let obj = vec![PathBuf::from("/tmp/module.o")];
         let out = PathBuf::from("/tmp/prog");
         let inputs = LinkInputs {
@@ -393,7 +396,10 @@ mod tests {
     /// `--build-id=none`.
     #[test]
     fn test_unix_argv_macos_omits_elf_flags() {
-        let target = TargetSpec::new(Platform::MacOs, Arch::X86_64);
+        let target = Target {
+            os: Platform::MacOs,
+            arch: Arch::X86_64,
+        };
         let rendered = render_unix(&target, Reloc::Static, &LinkConfig::default());
         assert!(
             !rendered.contains("-no-pie"),

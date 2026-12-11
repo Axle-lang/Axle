@@ -32,7 +32,7 @@ fn find_on_path_returns_none_for_absent_candidate() {
 use std::collections::HashSet;
 use std::process;
 
-use crate::binary::system_libs::SystemLibSource;
+use crate::system_libs::SystemLibSource;
 
 /// The prefix every versioned lld candidate shares before its number.
 const VERSIONED_LLD_PREFIX: &str = "ld.lld-";
@@ -56,8 +56,8 @@ fn linker_search_libs() -> SystemLibs {
     }
 }
 
-fn emit_message(err: CodegenError) -> String {
-    let CodegenError::EmitError { message } = err else {
+fn emit_message(err: LinkError) -> String {
+    let LinkError::Failed { message } = err else {
         panic!("expected an emit error");
     };
     message
@@ -191,7 +191,7 @@ fn test_failed_link_unusable_state_gets_the_rerun_refusal_and_clears_output() {
 
     let err = failed_link(
         &image,
-        LldError::Unusable("poisoned".to_string()),
+        LldRefusal::Unusable("poisoned".to_string()),
         &linker_search_libs(),
         &host,
     );
@@ -207,7 +207,7 @@ fn test_failed_link_ordinary_refusal_keeps_the_linker_report_and_clears_output()
 
     let err = failed_link(
         &image,
-        LldError::LinkFailed(UNDEFINED_SYMBOL_REPORT.to_string()),
+        LldRefusal::LinkFailed(UNDEFINED_SYMBOL_REPORT.to_string()),
         &linker_search_libs(),
         &host,
     );
@@ -231,12 +231,12 @@ fn test_failed_link_missing_system_library_is_the_toolchain_refusal() {
 
     let err = failed_link(
         &image,
-        LldError::LinkFailed(report),
+        LldRefusal::LinkFailed(report),
         &linker_search_libs(),
         &host,
     );
 
-    let CodegenError::SystemLibsNotFound { missing, .. } = err else {
+    let LinkError::SystemLibsNotFound { missing, .. } = err else {
         panic!("expected the missing-toolchain refusal");
     };
     assert!(missing.contains(MISSING_SYSTEM_LIB), "got {missing}");

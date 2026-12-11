@@ -27,6 +27,7 @@ use inkwell::targets::{
 };
 use inkwell::OptimizationLevel;
 
+pub use axle_common::relocation::Reloc;
 use axle_common::target::Arch;
 use axle_common::IntBits;
 
@@ -34,31 +35,12 @@ use crate::builder::Types;
 use crate::ir_module::Module;
 use crate::widths::SignFill;
 
-/// The relocation models a back end may ask for.
-///
-/// LLVM names four; this names the two that have a linker half. The omitted
-/// pair is the reason the type exists: a link line asks only *is this static*
-/// and treats every other answer as position-independent, so `Default` or
-/// `DynamicNoPic` would put PIC flags on a link over code that is not, and
-/// nothing between LLVM and the linker would report it. Two variants make that
-/// unwritable.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum Reloc {
-    /// Position-independent code — required by a PIE executable and a shared
-    /// object, and the portable answer on every platform the back end targets.
-    Pic,
-    /// Position-dependent, for a fully static build.
-    Static,
-}
-
-impl Reloc {
-    /// The LLVM spelling. Crate-private: the point of the type is that a
-    /// caller outside states one of two intentions and never a fourth.
-    pub(crate) fn llvm(self) -> RelocMode {
-        match self {
-            Reloc::Pic => RelocMode::PIC,
-            Reloc::Static => RelocMode::Static,
-        }
+/// The LLVM spelling of a relocation model. Private to this crate: a caller
+/// outside states one of [`Reloc`]'s two intentions and never a third.
+pub(crate) fn reloc_mode(reloc: Reloc) -> RelocMode {
+    match reloc {
+        Reloc::Pic => RelocMode::PIC,
+        Reloc::Static => RelocMode::Static,
     }
 }
 
@@ -167,7 +149,14 @@ pub fn build_machine(
     let target = Target::from_triple(&triple)
         .map_err(|e| TargetMachineError::UnknownTriple(e.to_string()))?;
     target
-        .create_target_machine(&triple, cpu, features, opt.llvm(), reloc.llvm(), CODE_MODEL)
+        .create_target_machine(
+            &triple,
+            cpu,
+            features,
+            opt.llvm(),
+            reloc_mode(reloc),
+            CODE_MODEL,
+        )
         .map(|llvm| Machine { llvm })
         .ok_or(TargetMachineError::MachineUnavailable)
 }

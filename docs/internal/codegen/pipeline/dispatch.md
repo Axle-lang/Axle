@@ -54,7 +54,7 @@ HirProgram (immutable, sema-stamped)
         │                          ▼
         │                     LLVM IR
         ▼
-  binary/linker.rs  (object file → executable)
+  crates/3-codegen/axle_link/src/linker.rs  (object file → executable)
 ```
 
 The statement dispatcher is reached as `dispatch_stmt` from the rest of

@@ -1,6 +1,6 @@
-# axle_codegen — HIR → LLVM IR → native binary
+# axle_codegen — HIR → LLVM IR → object files
 
-**Layer L3** — HIR → LLVM IR → native binary.
+**Layer L3** — HIR → LLVM IR → object files, linked by `axle_link`.
 
 Translates [`axle_hir::HirProgram`] into LLVM IR through
 [`axle_codegen_kernel`] (LLVM 21), runs the New Pass Manager, then emits an
@@ -44,7 +44,7 @@ Optimised Module
            ▼  axle_codegen_kernel::machine::Machine — emit object
         .o file
            │
-           ▼  binary::linker::link_to_executable (`lld` subprocess)
+           ▼  axle_link::linker::link_to_executable (`lld` subprocess)
         Native executable
 ```
 
@@ -68,7 +68,8 @@ entry points. `bitcode_link.rs` folds pre-emitted bitcode blobs into one,
 written in the order a whole fold creates their symbols so a user compile can
 fold them by need (`compiler/pipeline.rs`), and `post_link.rs` internalises
 and `globaldce`s what the merge left unreferenced.
-`binary/` emits the object and drives `lld`. `target.rs` picks the triple,
+`binary/` emits the object and hands it to `axle_link`, which owns the target,
+the archive search and the link line.
 `abi_resolver.rs` resolves runtime symbols through `axle_common::abi`, and
 `labels/` is the one place an LLVM label is spelled (CONV-006).
 `units.rs` partitions a program into several objects, `timings.rs` and

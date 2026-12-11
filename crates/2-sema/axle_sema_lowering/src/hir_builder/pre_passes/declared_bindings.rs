@@ -85,7 +85,7 @@ fn binding(annotations: &[Annotation], site: Site, vocabulary: Vocabulary) -> De
 
 #[cfg(test)]
 mod tests {
-    use axle_common::target::{Arch, Platform, TargetFacts};
+    use axle_common::target::{Arch, Platform, Target, TargetFacts};
 
     use super::*;
 
@@ -162,7 +162,10 @@ mod tests {
         );
         for (os, symbol) in [(Platform::Linux, "getpid"), (Platform::Windows, "_getpid")] {
             let options = LoweringOptions {
-                target_facts: TargetFacts::new(os, Arch::X86_64),
+                target_facts: TargetFacts::from(Target {
+                    os,
+                    arch: Arch::X86_64,
+                }),
                 ..stdlib_options()
             };
             let bindings = declared_bindings(&ast, &options);

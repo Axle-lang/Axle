@@ -7,18 +7,19 @@
 
 use std::path::{Path, PathBuf};
 
+use axle_common::target::Target;
 use axle_common::timed;
 
 use axle_codegen_kernel::ir::Context;
 use axle_codegen_kernel::machine::{self, Machine, OptLevel};
 use axle_codegen_kernel::module::Module;
+use axle_link::{LinkConfig, LinkRequest};
 
 use super::machine::write_module;
 use super::plan::{BinaryEmitPlan, MachineSource, ObjectEmit, TargetCpu};
 use super::scratch::{object_path, TempBuildDir};
-use crate::binary::linker::{link_to_executable, LinkConfig};
+use crate::binary::in_process_lld::InProcessLld;
 use crate::error::{emit_err, msg, CodegenError};
-use crate::target::TargetSpec;
 use crate::timings;
 
 /// LLVM diagnostic label for the buffer wrapping an IR-text input in
@@ -39,7 +40,7 @@ const IR_TEXT_BUFFER_LABEL: &str = "module";
 pub fn module_to_binary(
     _context: &Context,
     module: &Module,
-    target: &TargetSpec,
+    target: &Target,
     output: &Path,
 ) -> Result<(), CodegenError> {
     module_to_binary_with_cpu(
@@ -98,7 +99,7 @@ pub fn module_to_binary_with_machine(
 ///
 /// Kept around for callers that still hand IR strings instead of
 /// building a [`Module`] directly (tests, replays).
-pub fn ir_to_binary(ir: &str, target: &TargetSpec, output: &Path) -> Result<(), CodegenError> {
+pub fn ir_to_binary(ir: &str, target: &Target, output: &Path) -> Result<(), CodegenError> {
     let context = Context::new();
     let module = context
         .parse_ir(ir.as_bytes(), IR_TEXT_BUFFER_LABEL)
@@ -157,16 +158,17 @@ pub fn objects_to_binary(
     let scratch = TempBuildDir::new().map_err(|e| vec![e])?;
     let objects = write_objs(scratch.path())?;
     timed(plan.prof, timings::LINK, timings::EMIT_DEPTH, || {
-        link_to_executable(
-            plan.target,
-            scratch.path(),
-            &objects,
-            plan.output,
-            plan.reloc,
-            plan.link,
-        )
+        axle_link::link_to_executable(&LinkRequest {
+            target: plan.target,
+            scratch_dir: scratch.path(),
+            objects: &objects,
+            output: plan.output,
+            reloc: plan.reloc,
+            link: plan.link,
+            coff_linker: &InProcessLld,
+        })
     })
-    .map_err(|e| vec![e])
+    .map_err(|e| vec![e.into()])
 }
 
 #[cfg(test)]

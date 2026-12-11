@@ -46,9 +46,10 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 use std::{env, fs, io, thread};
 
-use axle_codegen::binary::system_libs::{HostPaths, SystemLibSource, SystemLibs};
-use axle_codegen::TargetSpec;
+use axle_common::target::Target;
 use axle_hir::CrateId;
+use axle_link::system_libs::{HostPaths, SystemLibSource, SystemLibs};
+use axle_link::RuntimeArchives;
 
 use axle_project::{CrateKind, CrateUnit};
 
@@ -149,10 +150,10 @@ fn fold_toolchain(hash: u64, opts: &PipelineOptions) -> u64 {
 /// failing here: that build stops at the link pre-flight with the typed
 /// `RuntimeLibNotFound`, and a build that fails writes no stamp.
 fn fold_archives(mut hash: u64, opts: &PipelineOptions) -> u64 {
-    let Ok(paths) = opts.effective_target().runtime_lib_paths() else {
+    let Ok(archives) = RuntimeArchives::locate(&opts.effective_target()) else {
         return field(hash, b"|archives-unresolved|");
     };
-    for path in &paths {
+    for path in &archives.paths {
         hash = field(hash, path.as_bytes());
         hash = fold_file_identity(hash, Path::new(path));
     }
@@ -168,7 +169,7 @@ fn fold_archives(mut hash: u64, opts: &PipelineOptions) -> u64 {
 /// archives. A lookup that refuses folds a fixed marker, because that build
 /// stops at the link pre-flight and writes no stamp. A target that is not
 /// Windows links none of them and folds nothing.
-fn fold_system_libs(hash: u64, target: &TargetSpec, host: &HostPaths) -> u64 {
+fn fold_system_libs(hash: u64, target: &Target, host: &HostPaths) -> u64 {
     if !target.is_windows() {
         return hash;
     }
@@ -220,7 +221,7 @@ fn effective_codegen_units(opts: &PipelineOptions) -> u64 {
 /// Read here rather than folded as a raw variable so the one environment the
 /// link line depends on is named once.
 fn debug_info_requested() -> bool {
-    env::var_os(axle_codegen::ENV_AXLE_DEBUG_INFO).is_some()
+    env::var_os(axle_link::ENV_AXLE_DEBUG_INFO).is_some()
 }
 
 /// The unit: each file's path and the text the compiler consumes.
@@ -418,7 +419,8 @@ mod tests {
     use std::process;
     use std::time::Duration;
 
-    use axle_codegen::{OptLevel, TargetSpec};
+    use axle_codegen::OptLevel;
+    use axle_common::target::Target;
 
     /// A one-file unit, which is what every key test compares.
     fn unit_of(src: &str) -> Vec<axle_project::UnitFile> {
@@ -440,10 +442,8 @@ mod tests {
     /// resolves through, and a target that links none must not.
     #[test]
     fn test_fold_system_libs_moves_with_the_sysroot_for_a_windows_target() {
-        let windows =
-            TargetSpec::from_triple_str("x86_64-pc-windows-msvc").expect("a known triple");
-        let linux =
-            TargetSpec::from_triple_str("x86_64-unknown-linux-gnu").expect("a known triple");
+        let windows = Target::from_triple("x86_64-pc-windows-msvc").expect("a known triple");
+        let linux = Target::from_triple("x86_64-unknown-linux-gnu").expect("a known triple");
         let one = HostPaths {
             sysroot_override: Some(PathBuf::from("sysroot-one")),
             managed_sysroot: None,
@@ -557,7 +557,7 @@ mod tests {
     #[test]
     fn test_build_key_changes_when_target_changes() {
         let mut cross = base_opts();
-        cross.target = TargetSpec::from_triple_str("aarch64-apple-darwin");
+        cross.target = Target::from_triple("aarch64-apple-darwin");
         assert!(cross.target.is_some(), "fixture triple must parse");
         let a = build_key(&unit_of("s"), "m", EmitKind::Binary, &base_opts());
         let b = build_key(&unit_of("s"), "m", EmitKind::Binary, &cross);

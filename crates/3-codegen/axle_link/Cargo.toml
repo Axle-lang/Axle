@@ -1,0 +1,10 @@
+[package]
+name = "axle_link"
+version.workspace = true
+edition = "2021"
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
+axle_common.workspace = true
+thiserror.workspace = true

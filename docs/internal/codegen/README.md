@@ -15,7 +15,7 @@ one of the terminal methods.
 ```rust
 // Builders (compiler/mod.rs)
 Compiler::new(module_name: impl Into<String>) -> Self
-    .with_target(spec: TargetSpec)         -> Self
+    .with_target(target: Target)           -> Self
     .with_stdlib(meta: StdlibMetadata)     -> Self   // override default metadata
     .with_opt_level(level: OptLevel)       -> Self
     .with_internal_linkage_default(linkage: DefaultLinkage) -> Self   // stamp `Linkage::Internal` on user fns
@@ -61,9 +61,10 @@ command-line flag crosses into the enum once, through `AllocStats::requested` or
 
 ## Errors
 
-`CodegenError` has six variants: `LlvmError`, `EmitError`,
-`Unsupported { feature }`, `Internal`, `RuntimeLibNotFound` and
-`SystemLibsNotFound { missing, searched }` (the Windows system libraries an image links).
+`CodegenError` has five variants: `LlvmError`, `EmitError`,
+`Unsupported { feature }`, `Internal` and `Link`, which carries `axle_link`'s
+`LinkError` whole (a refused link, a missing Axle archive, the missing Windows
+system libraries).
 The kernel's `IrError` converts into them through one `From` impl — LLVM's
 own refusal keeps the `LlvmError` mapping, a shape the kernel refused to
 assemble becomes an `Internal` — so call sites use `?` without naming either.
@@ -126,7 +127,7 @@ HIR-only. The crate consumes `HirProgram` and nothing else from upstream — no 
   - [`lowering/memory.md`](lowering/memory.md) — the memory index → [`allocation`](lowering/memory/allocation.md), [`addressing`](lowering/memory/addressing.md), [`length-source`](lowering/memory/length-source.md), [`address-of`](lowering/memory/address-of.md), [`array-layout`](lowering/memory/array-layout.md), [`lifecycle`](lowering/memory/lifecycle.md), [`transitions`](lowering/memory/transitions.md), [`prefetch-hint`](lowering/memory/prefetch-hint.md)
 - [`optimization/`](optimization/) — attrs-fn, attrs-param, metadata, lifetime, const-div (strength reduction + guard elision)
 - [`runtime-interface/`](runtime-interface/) — RuntimeCall builder, ffi-resolver, synchronized
-- [`binary/`](binary/) — target-spec, object emit, [codegen units](binary/codegen-units.md), linker, lib lookup, [Windows system libraries](binary/system-libs.md)
+- [`binary/`](binary/) — [target](binary/target.md), object emit, [codegen units](binary/codegen-units.md), linker, lib lookup, [Windows system libraries](binary/system-libs.md)
 - [`introspection.md`](introspection.md) — lowering attribution: which HIR node produced which SSA value, observed without emitting anything (the byte-identity guard)
 - `hir_codegen/read/` — the reading surface onto the HIR (see below)
 
@@ -195,4 +196,4 @@ a bounds-checked table lookup decides nothing.
 | Item | State | Where it would plug in |
 |---|---|---|
 | Zero-length constant array fill | `emit_memset_fill` has no early return for a zero count, so a constant zero fill still emits `@llvm.memset.inline` with length 0. No IR test was located that pins it. | `hir_codegen/aggregates/array/fill.rs` (`emit_memset_fill`) and an IR test in `aggregates/array/` |
-| `compile_hir_to_binary` linking on Unix in-process | Unix links through a `cc` driver (`cc`, then `gcc`, then `clang`) that runs `ld.lld`; only the Windows link runs in this process | `binary/linker.rs` and `axle_codegen_kernel::machine::lld_link` |
+| `compile_hir_to_binary` linking on Unix in-process | Unix links through a `cc` driver (`cc`, then `gcc`, then `clang`) that runs `ld.lld`; only the Windows link runs in this process | `crates/3-codegen/axle_link/src/linker.rs` and `axle_codegen_kernel::machine::lld_link` |

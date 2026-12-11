@@ -12,10 +12,8 @@ use std::{env, fs};
 use colored::*;
 
 use axle_cli::pipeline::{EmitKind, PipelineOptions};
-use axle_codegen::binary::system_libs::{
-    HostPaths, Sysroot, SystemLibSource, SystemLibs, ENV_AXLE_SYSROOT,
-};
-use axle_codegen::TargetSpec;
+use axle_common::target::Target;
+use axle_link::system_libs::{HostPaths, Sysroot, SystemLibSource, SystemLibs, ENV_AXLE_SYSROOT};
 
 use crate::commands::{build_command, create_private_dir, BuildCache};
 
@@ -28,7 +26,7 @@ const PROBE_DIR_PURPOSE: &str = "axle_toolchain_probe";
 const PROBE_IMAGE_STEM: &str = "probe";
 
 /// Report the sources of `target`'s system libraries, then link the probe.
-pub(super) fn status(target: &TargetSpec, host: &HostPaths) -> Result<(), String> {
+pub(super) fn status(target: &Target, host: &HostPaths) -> Result<(), String> {
     println!("{} {}", "Target".bold(), target.triple());
     if !target.is_windows() {
         println!(
@@ -63,7 +61,7 @@ pub(super) fn status(target: &TargetSpec, host: &HostPaths) -> Result<(), String
 }
 
 /// One line for a sysroot: unset, absent, complete, or what it lacks.
-fn report_sysroot(label: &str, root: Option<&Path>, target: &TargetSpec) {
+fn report_sysroot(label: &str, root: Option<&Path>, target: &Target) {
     let Some(root) = root else {
         println!("  {label}: not set");
         return;
@@ -86,7 +84,7 @@ fn report_sysroot(label: &str, root: Option<&Path>, target: &TargetSpec) {
 
 /// Compile and link the probe for `target`, and say which way it went. The
 /// build prints its own diagnostics, so a failure here is already explained.
-fn probe_link(target: &TargetSpec) -> Result<(), String> {
+fn probe_link(target: &Target) -> Result<(), String> {
     let scratch = create_private_dir(&env::temp_dir(), PROBE_DIR_PURPOSE)
         .map_err(|e| format!("cannot create the probe directory: {e}"))?;
     let outcome = link_probe_in(&scratch, target);
@@ -101,12 +99,12 @@ fn probe_link(target: &TargetSpec) -> Result<(), String> {
     }
 }
 
-fn link_probe_in(scratch: &Path, target: &TargetSpec) -> Result<(), String> {
+fn link_probe_in(scratch: &Path, target: &Target) -> Result<(), String> {
     let source: PathBuf = scratch.join(PROBE_SOURCE_FILE);
     fs::write(&source, PROBE_SOURCE).map_err(|e| format!("cannot write the probe: {e}"))?;
     let image = scratch.join(PROBE_IMAGE_STEM);
     let opts = PipelineOptions {
-        target: Some(target.clone()),
+        target: Some(*target),
         ..PipelineOptions::default()
     };
     build_command(

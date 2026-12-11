@@ -11,7 +11,10 @@ use std::{fs, process};
 fn a_directory_holds_the_set_only_when_it_holds_every_archive() {
     let dir = env::temp_dir().join(format!("axle_libset_{}", process::id()));
     let _ = fs::create_dir_all(&dir);
-    let linux = TargetSpec::new(Platform::Linux, Arch::X86_64);
+    let linux = Target {
+        os: Platform::Linux,
+        arch: Arch::X86_64,
+    };
     for (stem, _) in ARCHIVES {
         let _ = fs::remove_file(dir.join(lib_file_name(&linux, stem)));
     }
@@ -36,7 +39,10 @@ fn a_directory_holds_the_set_only_when_it_holds_every_archive() {
     // And the Windows names are a different set in the same directory:
     // the suffix comes from the target, so a cross-compile does not
     // satisfy itself with the host's archives.
-    let windows = TargetSpec::new(Platform::Windows, Arch::X86_64);
+    let windows = Target {
+        os: Platform::Windows,
+        arch: Arch::X86_64,
+    };
     assert!(!holds_whole_set(&windows, &dir));
 
     let _ = fs::remove_dir_all(&dir);
@@ -46,7 +52,10 @@ fn a_directory_holds_the_set_only_when_it_holds_every_archive() {
 /// stands down rather than ignoring it.
 #[test]
 fn a_full_path_override_disables_the_set_rule() {
-    let linux = TargetSpec::new(Platform::Linux, Arch::X86_64);
+    let linux = Target {
+        os: Platform::Linux,
+        arch: Arch::X86_64,
+    };
     unsafe {
         env::set_var(libraries::TLS_PATH_ENV, "/nonexistent/libaxle_tls.a");
     }
@@ -57,8 +66,9 @@ fn a_full_path_override_disables_the_set_rule() {
     assert!(answered.is_none(), "an override is deliberate");
 }
 
+use axle_common::target::{Arch, Platform};
+
 use super::*;
-use crate::target::{Arch, Platform};
 
 /// A full-path override wins over an archive of the same name beside the
 /// executable. The stub is written into the test binary's parent — the
@@ -66,7 +76,10 @@ use crate::target::{Arch, Platform};
 /// archive exists whatever else the tree holds.
 #[test]
 fn test_find_axle_lib_full_path_override_wins_over_the_exe_adjacent_archive() {
-    let linux = TargetSpec::new(Platform::Linux, Arch::X86_64);
+    let linux = Target {
+        os: Platform::Linux,
+        arch: Arch::X86_64,
+    };
     let stem = "axle_override_precedence_stub";
     let exe = env::current_exe().expect("the test binary has a path");
     let beside = exe
@@ -115,8 +128,14 @@ fn find_axle_lib_suffix_follows_target_not_host() {
         env::set_var(libraries::LIB_DIR_ENV, &lib_dir);
     }
 
-    let windows = TargetSpec::new(Platform::Windows, Arch::X86_64);
-    let linux = TargetSpec::new(Platform::Linux, Arch::X86_64);
+    let windows = Target {
+        os: Platform::Windows,
+        arch: Arch::X86_64,
+    };
+    let linux = Target {
+        os: Platform::Linux,
+        arch: Arch::X86_64,
+    };
 
     // A stem no real staticlib uses: the `<exe_dir>/..` lookup would
     // otherwise find the genuine `axle_stdlib.lib` in `target/{profile}/`
@@ -194,8 +213,11 @@ fn clear_overrides() {
     }
 }
 
-fn linux() -> TargetSpec {
-    TargetSpec::new(Platform::Linux, Arch::X86_64)
+fn linux() -> Target {
+    Target {
+        os: Platform::Linux,
+        arch: Arch::X86_64,
+    }
 }
 
 fn exe_dir() -> PathBuf {
@@ -220,7 +242,7 @@ fn scratch_dir(tag: &str) -> PathBuf {
     dir
 }
 
-fn write_full_set(dir: &Path, target: &TargetSpec) {
+fn write_full_set(dir: &Path, target: &Target) {
     for (stem, _) in ARCHIVES {
         fs::write(dir.join(lib_file_name(target, stem)), STUB_CONTENT).expect("write archive");
     }
@@ -266,7 +288,10 @@ impl Drop for StubArchive {
 
 #[test]
 fn test_lib_file_name_windows_target_gets_the_lib_suffix() {
-    let windows = TargetSpec::new(Platform::Windows, Arch::X86_64);
+    let windows = Target {
+        os: Platform::Windows,
+        arch: Arch::X86_64,
+    };
 
     assert_eq!(
         lib_file_name(&windows, libraries::STDLIB_STEM),
@@ -284,7 +309,10 @@ fn test_lib_file_name_linux_target_gets_the_lib_prefix_and_a_suffix() {
 
 #[test]
 fn test_lib_file_name_macos_target_follows_the_unix_shape() {
-    let macos = TargetSpec::new(Platform::MacOs, Arch::Aarch64);
+    let macos = Target {
+        os: Platform::MacOs,
+        arch: Arch::Aarch64,
+    };
 
     assert_eq!(
         lib_file_name(&macos, libraries::RUNTIME_STEM),
@@ -448,7 +476,7 @@ fn test_whole_set_in_one_directory_stands_down_for_every_archive_override() {
 }
 
 #[test]
-fn test_runtime_lib_paths_honours_every_override_in_archive_order() {
+fn test_locate_honours_every_override_in_archive_order() {
     let _env = env_guard();
     let dir = scratch_dir("all_overrides");
     let chosen: Vec<PathBuf> = ARCHIVES
@@ -464,18 +492,16 @@ fn test_runtime_lib_paths_honours_every_override_in_archive_order() {
     }
     let target = linux();
 
-    let resolved = target.runtime_lib_paths();
-    let verified = target.verify_runtime_libs_available();
+    let located = RuntimeArchives::locate(&target);
 
     clear_overrides();
     let _ = fs::remove_dir_all(&dir);
-    let resolved = resolved.expect("every override names an existing file");
+    let located = located.expect("every override names an existing file");
     let expected: Vec<String> = chosen
         .iter()
         .map(|path| path.display().to_string())
         .collect();
-    assert_eq!(resolved.to_vec(), expected);
-    assert!(verified.is_ok(), "the check must mirror the resolution");
+    assert_eq!(located.paths.to_vec(), expected);
 }
 
 #[test]
@@ -489,7 +515,7 @@ fn test_find_axle_lib_names_the_override_it_found_missing() {
 
     clear_env(MISSING_OVERRIDE_VAR);
     let err = found.expect_err("nothing holds the stub");
-    let CodegenError::RuntimeLibNotFound { searched, .. } = err else {
+    let LinkError::RuntimeLibNotFound { searched, .. } = err else {
         panic!("expected the missing-library refusal");
     };
     let note = format!("{MISSING_OVERRIDE_VAR} env: {}", missing.display());
@@ -522,7 +548,7 @@ fn test_find_axle_lib_exhausted_search_carries_the_target_shaped_name() {
     let err = find_axle_lib(&linux(), "axle_lookup_absent_stub", UNSET_OVERRIDE_VAR)
         .expect_err("nothing holds the stub");
 
-    let CodegenError::RuntimeLibNotFound { lib_name, .. } = err else {
+    let LinkError::RuntimeLibNotFound { lib_name, .. } = err else {
         panic!("expected the missing-library refusal");
     };
     assert_eq!(lib_name, "libaxle_lookup_absent_stub.a");
@@ -536,7 +562,7 @@ fn test_find_axle_lib_exhausted_search_reports_every_step() {
     let err = find_axle_lib(&linux(), "axle_lookup_absent_stub", UNSET_OVERRIDE_VAR)
         .expect_err("nothing holds the stub");
 
-    let CodegenError::RuntimeLibNotFound { searched, .. } = err else {
+    let LinkError::RuntimeLibNotFound { searched, .. } = err else {
         panic!("expected the missing-library refusal");
     };
     assert_eq!(searched.lines().count(), SEARCH_STEPS, "got: {searched}");
@@ -552,7 +578,7 @@ fn test_find_axle_lib_exhausted_search_lists_the_steps_in_search_order() {
 
     let err = find_axle_lib(&target, stem, UNSET_OVERRIDE_VAR).expect_err("nothing holds it");
 
-    let CodegenError::RuntimeLibNotFound { searched, .. } = err else {
+    let LinkError::RuntimeLibNotFound { searched, .. } = err else {
         panic!("expected the missing-library refusal");
     };
     let expected = [
@@ -701,7 +727,7 @@ fn test_find_axle_lib_names_the_lib_dir_path_it_found_empty() {
     clear_env(libraries::LIB_DIR_ENV);
     let _ = fs::remove_dir_all(&dir);
     let err = found.expect_err("the directory holds no archive");
-    let CodegenError::RuntimeLibNotFound { searched, .. } = err else {
+    let LinkError::RuntimeLibNotFound { searched, .. } = err else {
         panic!("expected the missing-library refusal");
     };
     let note = format!(

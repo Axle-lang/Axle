@@ -18,7 +18,7 @@ use super::pipeline::module_link_error;
 use super::{Compiler, NativeLeaves};
 use crate::error::{llvm_err_vec as codegen_err_vec, CodegenError};
 use crate::hir_codegen::optimization::runtime_attrs;
-use crate::TargetSpec;
+use axle_common::target::Target;
 
 /// Buffer label of the `extra_bitcodes` blobs in a fold diagnostic; the whole
 /// fold suffixes each blob's index.
@@ -69,7 +69,7 @@ impl Compiler {
         // Allocation counting needs the leaves out of line: an allocation inside
         // an inlined leaf is invisible to the redirect, its release is not.
         if !self.opt_level.runs_optimiser()
-            || self.effective_target() != TargetSpec::host()
+            || self.effective_target() != Target::host()
             || self.alloc_stats()
             || self.native_leaves == NativeLeaves::OutOfLine
         {

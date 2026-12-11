@@ -204,7 +204,7 @@ settle:
   limited `--target wasm32` target (without stacked `spawn`, without libc FFI) **and** a compiler that
   runs in the browser, which statically linked LLVM 21 makes heavy.
 
-**Where**: `crates/3-codegen/axle_codegen/src/target.rs` (`TargetSpec`),
+**Where**: `crates/0-base/axle_common/src/target.rs` (`Target`),
 `crates/4-runtime/axle_runtime/src/concurrency/stack/switch/`, `web/apps/`.
 **Docs**: `docs/internal/overview/ports.md` (the target mechanism).
 **Size**: L. **Depends on**: §204 (the same target boundary for the blobs), §88.
@@ -254,7 +254,7 @@ Studio Build Tools. Intended: that `axle` fetches them itself (for example by dr
 downloader of the MSVC toolchain without Visual Studio) and writes the paths for the link. The
 repository mentions `msvc-kit` nowhere: it is a lead, not a dependency.
 
-**Where**: `crates/3-codegen/axle_codegen/src/binary/linker.rs` and `binary/linker/argv.rs`
+**Where**: `crates/3-codegen/axle_link/src/linker.rs` and `crates/3-codegen/axle_link/src/linker/argv.rs`
 (the link line and its `/LIBPATH:`), `docs/public/getting-started/build-windows.md`.
 **Docs**: `docs/internal/codegen/binary/linker.md`.
 **Size**: M. **Depends on**: §25 (the same toolchain probe), §X18 (pin the version).
@@ -511,7 +511,7 @@ only one platform does not see (§25, §57).
 
 `post_link::stamp_stack_probes` puts the `probe-stack` attribute on each
 definition of the module after folding, decided by
-`TargetSpec::probes_its_own_stack`; the `post_link` test checks it on a
+`Target::probes_its_own_stack`; the `post_link` test checks it on a
 hand-built module. No test checks it on the bodies that the
 compiler really synthesises — the `spawn` thunk, the resumption of a join,
 the arena operations — from a source.
@@ -907,7 +907,7 @@ die, and asserts that a task parked by another thread is resumed.
 ### §877 — `test_find_axle_lib_exhausted_search_reports_every_step` depends on the state of `target/` 🟢
 
 Within `cargo test --workspace --no-fail-fast`, the test counted 5 search paths where it expects 6
-(`axle_codegen/src/binary/lib_lookup_tests.rs:542`), then passed three times in a row when run on its own
+(`axle_link/src/lib_lookup_tests.rs:542`), then passed three times in a row when run on its own
 (`cargo test -p axle_codegen --lib -- lib_lookup`). The candidate list therefore depends on what exists
 under `target/debug` (the `lib/axle` folder or a link to the binary) at the time of the run. **Repro**: the
 full suite right after an interrupted `cargo build -p axle_cli`, blocked by the lock on `axle.exe`.
@@ -2260,7 +2260,7 @@ the `SHSTK` property on Linux), and nothing checks it — the runtime does not p
 it, the CLI has no guard on its link line.
 
 **Where**: `crates/4-runtime/axle_runtime/src/concurrency/stack/switch/mod.rs`,
-`crates/3-codegen/axle_codegen/src/binary/linker/argv.rs` (link line).
+`crates/3-codegen/axle_link/src/linker/argv.rs` (link line).
 **Docs**: `docs/internal/runtime/modules/concurrency.md` ("What the switch does not carry").
 **Size**: S for the gate (a), M for the probe (b). **Depends on**: §194.
 
@@ -2453,9 +2453,9 @@ of the official repository.
 
 > Scoping note: the flags below (`--sanitize`, `-g` DWARF, `--no-strip`,
 > the valgrind memcheck hook, the musl lib-list) all bottom out in
-> **`axle_codegen`** — the linker invocation (`binary/linker.rs`
+> **`axle_codegen`** — the linker invocation (`crates/3-codegen/axle_link/src/linker.rs`
 > `link_to_executable`, whose Unix link line is assembled by
-> `binary/linker/argv.rs::unix`) and the instrumentation / debug-info emitters —
+> `crates/3-codegen/axle_link/src/linker/argv.rs::unix`) and the instrumentation / debug-info emitters —
 > not in `axle_cli`. They are CLI-*surfaced* but codegen-*owned*, so a
 > pure-CLI pass cannot land them without a matching codegen change (add
 > the flag to `PipelineOptions`, thread it through `make_compiler`, and
@@ -2463,9 +2463,9 @@ of the official repository.
 > the driver-side entry points; the mechanism is a codegen item.
 >
 > **Where**: `crates/6-tools/axle_cli/src/cli_args.rs` (surface),
-> `crates/3-codegen/axle_codegen/src/binary/linker.rs`,
-> `crates/3-codegen/axle_codegen/src/binary/linker/argv.rs` and
-> `binary/linker/flags.rs` (`elf_strip_flag`, `LINKER_STRIP_DEBUG`).
+> `crates/3-codegen/axle_link/src/linker.rs`,
+> `crates/3-codegen/axle_link/src/linker/argv.rs` and
+> `crates/3-codegen/axle_link/src/linker/flags.rs` (`elf_strip_flag`, `LINKER_STRIP_DEBUG`).
 > **Docs**: `docs/internal/codegen/binary/linker.md`, `docs/public/toolchain/cli.md`.
 > **Guard**: each sub-entry below must be red without its feature
 > (a sample that fails without the flag, or a test of the pure selector).
@@ -2486,7 +2486,7 @@ of the official repository.
       lldb / `perf` has nothing to read. (codegen emitter.)
 - [ ] `--no-strip` — do not strip the symbols of the final binary. The
       mechanism already exists but has no CLI surface: the decision is
-      taken by `binary/linker/flags.rs::elf_strip_flag`, driven by the
+      taken by `crates/3-codegen/axle_link/src/linker/flags.rs::elf_strip_flag`, driven by the
       environment sentinel `AXLE_DEBUG_INFO` that `axle profile`
       sets. What remains is to lift it to a flag.
 - [ ] Macro `debug_log(msg)` or `@Debug` annotation, no-op in release.
@@ -2502,7 +2502,7 @@ of the official repository.
 
 ##### Link-target coverage
 
-- **musl / non-glibc Unix unsupported** — `binary/linker/argv.rs::unix`
+- **musl / non-glibc Unix unsupported** — `crates/3-codegen/axle_link/src/linker/argv.rs::unix`
   hardcodes `-lrt -lutil` and assumes glibc CRT objects; musl folds
   those symbols into libc. Needs per-target lib lists or a documented
   wrapper path.
@@ -2583,7 +2583,7 @@ Everything crosses **except linking**. Measured on this machine:
   Both ELF `.a` files exist.
 
 It is the link driver that stops, for two distinct reasons in
-[`binary/linker.rs`](../../crates/3-codegen/axle_codegen/src/binary/linker.rs):
+[`crates/3-codegen/axle_link/src/linker.rs`](../../crates/3-codegen/axle_link/src/linker.rs):
 
 1. `find_on_path` does `dir.join(name)` on the bare names `cc` / `gcc` /
    `clang`. On Windows an executable is `clang.exe`, never `clang`:
@@ -2594,8 +2594,8 @@ It is the link driver that stops, for two distinct reasons in
    "this code path is gated on `target.is_windows() == false`, which
    never holds on a non-Unix host targeting Unix".
 
-**Where**: `crates/3-codegen/axle_codegen/src/binary/linker.rs` (`find_on_path`,
-`locate_ld_lld`), `crates/3-codegen/axle_codegen/src/binary/linker/argv.rs`.
+**Where**: `crates/3-codegen/axle_link/src/linker.rs` (`find_on_path`,
+`locate_ld_lld`), `crates/3-codegen/axle_link/src/linker/argv.rs`.
 **Docs**: `docs/internal/codegen/binary/linker.md`.
 **Guard**: a test of `find_on_path` with a Windows extension (`clang.exe`) and an
 expected Unix link line with `--target`; the existing test covers only the absence.

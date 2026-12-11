@@ -17,7 +17,8 @@ use std::sync::Once;
 
 use libfuzzer_sys::fuzz_target;
 
-use axle_codegen::{hir_codegen, TargetSpec};
+use axle_codegen::hir_codegen;
+use axle_common::target::Target;
 use axle_codegen_kernel::ir::Context;
 use axle_parser::Parser;
 use axle_sema::AnalyzeOptions;
@@ -30,7 +31,7 @@ mod common;
 fn ensure_llvm_ready() {
     static ONCE: Once = Once::new();
     ONCE.call_once(|| {
-        axle_codegen::ensure_backends_for(TargetSpec::host().triple());
+        axle_codegen::ensure_backends_for(Target::host().triple());
     });
 }
 

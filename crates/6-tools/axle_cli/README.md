@@ -88,8 +88,8 @@ what a build asks of a crate's ports beyond compiling one of them.
 2. axle_lexer::tokenize           per file
 3. axle_parser::parse             per file → Program
 4. axle_sema::analyze_with_opts   merged Program → HirProgram
-5. axle_codegen::compile          HirProgram → .o (links axle_stdlib::STDLIB_BITCODE + axle_runtime::RUNTIME_BITCODE)
-6. lld-link / ld.lld subprocess   .o + libaxle_runtime.a + libaxle_stdlib.a → binary
+5. axle_codegen::Compiler::compile_hir_to_binary   HirProgram → object (links axle_stdlib::STDLIB_BITCODE + axle_runtime::RUNTIME_BITCODE)
+6. axle_link                      object + the four archives → binary, through in-process lld on Windows and ld.lld elsewhere
 ```
 
 Any phase failure prints all diagnostics with source context and exits `1`.
@@ -133,8 +133,8 @@ workspace build can never read one another's stamp.
   compiler error: …" with a bug-report link — a stack trace is not a diagnostic.
 - Imports are resolved *before* sema, so analysis sees one merged `Program` and
   a cross-module name is resolved the same way a local one is.
-- The linker is a subprocess, never linked in: `lld-link` on Windows, `ld.lld`
-  elsewhere.
+- The linker is LLD, linked into the compiler on Windows and run as `ld.lld`
+  through a `cc` driver elsewhere.
 
 ## See also
 

@@ -33,7 +33,7 @@ pub use emit::{
 };
 pub(crate) use profiling::{make_profiler, render};
 
-use axle_common::target::TargetFacts;
+use axle_common::target::{Target, TargetFacts};
 use axle_common::{Profiler, SimdCapabilities};
 use axle_diagnostics::SourceMap;
 use axle_hir::stdlib_metadata::StdlibMetadata;
@@ -41,7 +41,6 @@ use axle_hir::HirProgram;
 
 use axle_codegen::{
     AllocStats, Compiler, DefaultLinkage, NativeLeaves, NativeTuning, OptLevel, Profiling, Reloc,
-    TargetSpec,
 };
 use axle_lexer::tokenize_with_source;
 use axle_sema::{AnalyzeOptions, UnreachedBodies};
@@ -64,9 +63,9 @@ pub struct PipelineOptions {
     pub timings: bool,
     /// Cross-compilation override: codegen targets this triple instead of the
     /// host. The CLI parses `--target <triple>` through
-    /// [`TargetSpec::from_triple_str`], so an unknown triple is rejected before
+    /// [`Target::from_triple`], so an unknown triple is rejected before
     /// codegen.
-    pub target: Option<TargetSpec>,
+    pub target: Option<Target>,
     /// External libraries to link beyond the runtime/system set
     /// (`--link-lib`, or the manifest `[link] libs`). Decorated per
     /// platform at link time.
@@ -121,8 +120,8 @@ impl PipelineOptions {
     /// host. It is the answer `axle_codegen`'s compiler reaches on its own, so
     /// a driver resolving something *for* the build (a staticlib path, a cache
     /// key's link line) asks one question rather than re-deciding it.
-    pub fn effective_target(&self) -> TargetSpec {
-        self.target.clone().unwrap_or_else(TargetSpec::host)
+    pub fn effective_target(&self) -> Target {
+        self.target.unwrap_or_else(Target::host)
     }
 
     /// What this build *is* — the facts a port's `when` is tested against.
@@ -137,10 +136,7 @@ impl PipelineOptions {
     /// that names it. The build's flags carry [`PipelineOptions::features`],
     /// addressed to the root crate alone.
     pub fn target_facts(&self) -> TargetFacts {
-        match self.target.as_ref() {
-            Some(t) => TargetFacts::new(t.platform, t.arch),
-            None => TargetFacts::host(),
-        }
+        TargetFacts::from(self.effective_target())
     }
 
     /// The SIMD capabilities of the code this build emits, from the same
@@ -237,7 +233,7 @@ fn target_compiler(name: &str, opts: &PipelineOptions) -> Compiler {
     let compiler = Compiler::new(name)
         .with_native_tuning(native_tuning)
         .with_target_cpu_attrs(cpu, features);
-    match opts.target.clone() {
+    match opts.target {
         Some(target) => compiler.with_target(target),
         None => compiler,
     }
@@ -420,6 +416,8 @@ pub fn analyze_capturing(source: &str, path: &str) -> AnalysisOutcome {
 
 #[cfg(test)]
 mod tests {
+    use axle_common::target::{Arch, Platform};
+
     use super::*;
 
     #[test]
@@ -526,14 +524,13 @@ mod tests {
     /// target for every combination of the flags.
     #[test]
     fn test_simd_capabilities_agree_with_the_compiler_the_build_emits_with() {
-        let foreign = TargetSpec::new(
-            axle_codegen::Platform::Linux,
-            if TargetSpec::host().arch == axle_codegen::Arch::X86_64 {
-                axle_codegen::Arch::Aarch64
-            } else {
-                axle_codegen::Arch::X86_64
+        let foreign = Target {
+            os: Platform::Linux,
+            arch: match Target::host().arch {
+                Arch::X86_64 => Arch::Aarch64,
+                Arch::Aarch64 => Arch::X86_64,
             },
-        );
+        };
         let spellings = [
             PipelineOptions::default(),
             PipelineOptions {

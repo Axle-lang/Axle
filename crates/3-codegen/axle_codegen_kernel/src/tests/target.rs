@@ -220,8 +220,8 @@ fn test_build_machine_for_key_unknown_triple_returns_unknown_triple_error() {
 fn test_reloc_maps_each_variant_to_its_llvm_model() {
     use inkwell::targets::RelocMode;
 
-    assert_eq!(Reloc::Pic.llvm(), RelocMode::PIC);
-    assert_eq!(Reloc::Static.llvm(), RelocMode::Static);
+    assert_eq!(crate::target::reloc_mode(Reloc::Pic), RelocMode::PIC);
+    assert_eq!(crate::target::reloc_mode(Reloc::Static), RelocMode::Static);
     assert_eq!(DEFAULT_RELOC, Reloc::Pic);
 }
 

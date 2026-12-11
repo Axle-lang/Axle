@@ -97,6 +97,7 @@ Each crate carries its own README :
 | `axle_codegen_kernel` | `crates/3-codegen/axle_codegen_kernel/README.md` |
 | `axle_codegen` | `crates/3-codegen/axle_codegen/README.md` |
 | `axle_runtime` | `crates/4-runtime/axle_runtime/README.md` |
+| `axle_link` | `crates/3-codegen/axle_link/README.md` |
 | `axle_reactor` | `crates/4-runtime/axle_reactor/README.md` |
 | `axle_stdlib` | `crates/5-stdlib/axle_stdlib/README.md` |
 | `axle_stdlib_macros` | `crates/5-stdlib/axle_stdlib_macros/README.md` |

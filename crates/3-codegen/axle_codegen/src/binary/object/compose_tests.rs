@@ -3,14 +3,17 @@
 use std::env;
 
 use super::*;
-use crate::target::{Arch, Platform};
+use axle_common::target::{Arch, Platform};
 
 /// A failing emit must not reach the linker, and must leave the scratch
 /// directory gone: the objects a partial build wrote are exactly what a
 /// link over "whatever is there" would pick up.
 #[test]
 fn test_objects_to_binary_drops_the_scratch_dir_when_emission_fails() {
-    let target = TargetSpec::new(Platform::Linux, Arch::X86_64);
+    let target = Target {
+        os: Platform::Linux,
+        arch: Arch::X86_64,
+    };
     let output = env::temp_dir().join("axle_never_linked");
     let plan = BinaryEmitPlan {
         target: &target,
@@ -44,8 +47,11 @@ use axle_codegen_kernel::calls::FnParams;
 /// An LLVM IR text that is not IR.
 const NOT_IR: &str = "this is not llvm ir";
 
-fn linux() -> TargetSpec {
-    TargetSpec::new(Platform::Linux, Arch::X86_64)
+fn linux() -> Target {
+    Target {
+        os: Platform::Linux,
+        arch: Arch::X86_64,
+    }
 }
 
 fn output_path(tag: &str) -> PathBuf {
@@ -263,7 +269,10 @@ fn test_emit_and_link_hands_a_unix_target_the_unit_zero_object_path() {
 
 #[test]
 fn test_emit_and_link_hands_a_windows_target_an_obj_path() {
-    let target = TargetSpec::new(Platform::Windows, Arch::X86_64);
+    let target = Target {
+        os: Platform::Windows,
+        arch: Arch::X86_64,
+    };
     let output = output_path("windows_object");
     let link = LinkConfig::default();
     let plan = BinaryEmitPlan {

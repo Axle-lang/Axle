@@ -31,6 +31,12 @@ pub const CODEGEN_AND_KERNEL: Scope = Scope {
     crates: &["axle_codegen", "axle_codegen_kernel"],
 };
 
+/// Everywhere a linker could be reached: the back end, its kernel, and the
+/// crate that builds the link line and spawns the Unix driver.
+pub const LINKING: Scope = Scope {
+    crates: &["axle_codegen", "axle_codegen_kernel", "axle_link"],
+};
+
 /// The two phases that produce user-facing diagnostics and HIR.
 pub const SEMA_AND_CODEGEN: Scope = Scope {
     crates: &[
