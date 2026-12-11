@@ -1696,19 +1696,20 @@ value of `data_init`.
 
 ## Audit `hir_builder` / `hir_codegen` (2026-11-11)
 
-### §552 — `hash_key`, `cmp3`, `sort_key` and the coercion of `print` dispatch on the type in codegen 🟡
+### §552 — `hash_key`, `cmp3` and `sort_key` dispatch on the type in codegen 🟡
 
-Four lowerers choose their emission by inspecting `args[0].ty`: more than a
-hundred shape tests on `HirType` between the four of them. Their headers accept it — the
+Three lowerers choose their emission by inspecting `args[0].ty`: more than a
+hundred shape tests on `HirType` between the three of them. The coercion of `print`
+reads the `PrintRendering` sema settles and is the form to follow. Their headers accept it — the
 choice is made there so that monomorphisation has nothing to rewrite. It is a shape
 decision taken by codegen (CONV-001): a type without a strategy comes out as an internal
 error without a user `Span`, no HIR pass can specialise or fold these calls, and the table
 "which type hashes how" is split across three files.
 
-**Repro** : `grep -c "HirType::" crates/3-codegen/axle_codegen_lowering/src/builtins/{hash,cmp3,sortkey}.rs crates/3-codegen/axle_codegen_lowering/src/builtins/print/coerce.rs`.
+**Repro** : `grep -c "HirType::" crates/3-codegen/axle_codegen_lowering/src/builtins/{hash,cmp3,sortkey}.rs`.
 
 **Where** : `crates/3-codegen/axle_codegen_lowering/src/builtins/hash.rs`, `crates/3-codegen/axle_codegen_lowering/src/builtins/cmp3.rs`,
-`crates/3-codegen/axle_codegen_lowering/src/builtins/sortkey.rs`, `crates/3-codegen/axle_codegen_lowering/src/builtins/print/coerce.rs`.
+`crates/3-codegen/axle_codegen_lowering/src/builtins/sortkey.rs`.
 
 **Leads** : a sema pass placed after monomorphisation stamps the strategy on the
 call node; codegen transcribes it. The argument "monomorphisation stays blind"
@@ -1748,10 +1749,10 @@ without a stamp whose chain declares a constructor becomes an internal error.
 
 **Size** : M (the number of fixtures to route through the test constructor).
 
-### §555 — Twenty-two `mod.rs` carry logic, and four inline test modules remain to be moved out 🟢
+### §555 — Eighteen `mod.rs` carry logic, and four inline test modules remain to be moved out 🟢
 
-CONV-019 wants a wiring `mod.rs`. In `hir_builder` and `hir_codegen`, twenty-two
-exceed 120 production lines, up to 380 (`hir_builder/expr/mod.rs`, which is the
+CONV-019 wants a wiring `mod.rs`. In `hir_builder` and `axle_codegen_lowering`, eighteen
+exceed 120 production lines; the longest is `hir_builder/expr/mod.rs` (which is the
 dispatch of every expression).
 
 The giant test modules have been moved out into sibling files, except four whose body
@@ -1938,7 +1939,7 @@ Serialised field: bump `CURRENT_SCHEMA_VERSION` and a `METADATA_VERSIONS.md` ent
 
 ### §619 — The entry identity and the promotion of `main`'s return are recomputed by codegen 🟡
 
-The program's entry is recognised by `name == "main"` at about six places in codegen, and the
+The program's entry is asked through `HirFunction::is_program_entry()`, a name test, at about six places in codegen, and the
 promoted return type of `main` is recomposed from three fields (`return_type`,
 `effective_return_type`, the entry identity) at two places that can diverge:
 the signature is declared `i32` from the recomputed promotion, while the body reads only
@@ -1953,7 +1954,7 @@ empty body is declared `i32` and its body ends with `unreachable`, without `ret 
 `functions/declare.rs:72,300`, `functions/emit_body.rs:96-122`, `exit/clean.rs:105-194`,
 `crates/0-base/axle_hir/src/program/model/functions/function_methods.rs:362`.
 
-**Leads** : `HirFunction::is_entry` and `HirFunction::entry_return_promoted`, written by the signature
+**Leads** : a stamped entry identity and a stamped promoted return type on `HirFunction`, written by the signature
 pass of `main`, read by `read/`; the two flags moved into a HIR analysis. Serialised
 fields: bump of `CURRENT_SCHEMA_VERSION` and a `METADATA_VERSIONS.md` entry.
 
@@ -1966,7 +1967,7 @@ fields: bump of `CURRENT_SCHEMA_VERSION` and a `METADATA_VERSIONS.md` entry.
 
 `ops/div_guard.rs` chooses the instruction family (`udiv` if both ranges are non-negative) and
 decides whether the overflow clause is live, from the ranges, whereas `DivGuard::needs_overflow_guard()`
-exists in `axle_hir` and is never called. Codegen redoes
+exists in `axle_hir_core` and is read only by `axle_hir` (`expr/payloads/operators.rs`). Codegen redoes
 the same work for a constant (`const_div.rs`: power of two, `0`, `±1`, with its own
 `INT_MIN` table that duplicates `HirType::int_min_u64`), for eligibility for the `magic`
 path (`magic_div.rs`: type `i64`, signedness recomputed, constant operand), and the

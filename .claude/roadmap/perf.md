@@ -206,7 +206,7 @@ each remaining guard into its callers. `-O2` duplicates fewer, but `-O3` pays mo
 **Where.** `crates/3-codegen/axle_codegen_lowering/src/expr/args.rs`
 (`announce_arg_range`, emission of the `assume`s); `axle_codegen_lowering/src/optimization/intrinsics/assume.rs`
 (the `@llvm.assume` helper); the `-O1` spec is `OptLevel::pass_pipeline_spec` in
-`crates/3-codegen/axle_codegen_lowering/src/opt_level.rs`, executed by `axle_codegen_llvm_kernel/src/machine/passes.rs`.
+`crates/3-codegen/axle_codegen/src/compiler/machine_level.rs`, executed by `axle_codegen_llvm_kernel/src/machine/passes.rs`.
 
 **Docs.** `docs/internal/codegen/optimization/attrs-fn.md`,
 `docs/internal/codegen/optimization/const-div.md`.
@@ -255,7 +255,7 @@ make `length` a field of the buffer, written at each allocation, so that the rel
 **What blocks.** A shape decision for the relational domain (sema).
 
 **Guard.** A domain test on `len == w*h` under `x < w && y < h`, plus a sample whose IR loses
-the bound. The tier `hir_analyses::field_len`
+the bound. The tier `hir_analyses::length::field_len`
 (`crates/6-tools/axle_cli/tests/integration/field_len_ir.rs`) already tracks the length of an
 array field; it remains to establish whether it covers the product `w*h`.
 
@@ -1286,7 +1286,7 @@ and the instrumented profile puts its hooks on Axle functions: a blind swap, not
 What is in place: `import_ir_as_available_externally`
 (`crates/3-codegen/axle_codegen_llvm_kernel/src/module/fold/link.rs`) folds a whole bitcode blob into `available_externally`, globals included. This choice is deliberate: internalizing would give the user module its own copy of the runtime state (and of the cache thread-local), and two caches on one thread silently migrate blocks. The bitcode is delimited by its length, aligned to four bytes: do not add a terminator.
 
-**Where.** `crates/4-runtime/axle_runtime/build.rs` (`NATIVE_IR_LEAVES`);
+**Where.** `crates/4-runtime/axle_runtime/build/native_ir.rs` (`NATIVE_IR_LEAVES`);
 `crates/4-runtime/axle_runtime/src/mem/recycle/shared_cache.rs` (header);
 `crates/3-codegen/axle_codegen_llvm_kernel/src/module/fold/link.rs`.
 
@@ -1389,10 +1389,10 @@ array); `crates/0-base/axle_common/src/limits.rs` (ceilings);
 `crates/2-sema/axle_sema_passes/src/hir_passes/redundancy/cse`;
 `crates/2-sema/axle_sema_passes/src/hir_passes/loops/licm`;
 `crates/2-sema/axle_sema_passes/src/hir_passes/loops/auto_vectorize/reduce.rs`
-(`ArithOp::Add` only, l. 123).
+(`ArithOp::Add` only).
 
 **Docs.** `docs/internal/memory/tiers/stack.md` (two independent thresholds);
-`docs/internal/sema/transforms/structural.md` (line 35: no DSE pass);
+`docs/internal/sema/transforms/structural.md` (no DSE pass);
 `docs/internal/sema/transforms/cse.md`; `docs/internal/sema/transforms/licm.md`.
 
 **What blocks.** For the stack array: raising the ceilings towards

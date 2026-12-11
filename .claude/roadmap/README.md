@@ -315,9 +315,9 @@ The table below says where each id lives today. It is the only place to update w
 | `§548` | No scalar reinterpretation between float and integer | [`features.md`](features.md) |
 | `§549` | Manual SIMD: the float lanes have neither square root nor indexed read | [`features.md`](features.md) |
 | `§550` | No profile of a real program without administrator rights | [`tooling.md`](tooling.md) |
-| `§552` | `hash_key`, `cmp3`, `sort_key` and the coercion of `print` dispatch on the type in codegen | [`refactor.md`](refactor.md) |
+| `§552` | `hash_key`, `cmp3` and `sort_key` dispatch on the type in codegen | [`refactor.md`](refactor.md) |
 | `§553` | Two codegen readers keep in production a fallback that only the test fixtures reach | [`refactor.md`](refactor.md) |
-| `§555` | Twenty-two `mod.rs` carry logic, and four inline test modules remain to be extracted | [`refactor.md`](refactor.md) |
+| `§555` | Eighteen `mod.rs` carry logic, and four inline test modules remain to be extracted | [`refactor.md`](refactor.md) |
 | `§556` | Monomorphisation recovers the class and the method of a symbol by splitting it, and synthesised names are written inline | [`refactor.md`](refactor.md) |
 | `§557` | The HIR abbreviates the names of the AST, and its nodes carry thirty-three `bool` flags | [`refactor.md`](refactor.md) |
 | `§558` | `fuse_entries` rewrites the accesses through a hand-rolled walk with a `_ =>` arm | [`refactor.md`](refactor.md) |
