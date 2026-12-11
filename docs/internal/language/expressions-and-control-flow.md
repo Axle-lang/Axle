@@ -67,8 +67,7 @@ expressible without a defensive sign-bit mask.
 **A shift count is taken modulo the width of the value being shifted.** On an
 `i32` or `u32` the count is `n & 31`, on a 64-bit value `n & 63`, on a byte
 `n & 7`; a count that is negative at run time lands in the same window, so a
-`n` holding -1 shifts by `width - 1`. The rule is Java's, C#'s and
-JavaScript's, and it is what makes the rotate above correct at `n == 0`: the
+`n` holding -1 shifts by `width - 1`. Masking the count is what makes the rotate above correct at `n == 0`: the
 second count is the full width and shifts the value by nothing.
 
 A count written as a **literal** is refused instead when it falls outside
@@ -288,7 +287,7 @@ try (f : FileInputStream = open(p)) {
 }
 ```
 
-The tail guards the same block the resources close in, which fixes the order: **the closes run first**, then the `catch` the body routed to (the body's exception only reaches it once the block has unwound), then the `finally`. That is the order a Java `try (…) { … } catch (…) { … }` has.
+The tail guards the same block the resources close in, which fixes the order: **the closes run first**, then the `catch` the body routed to (the body's exception only reaches it once the block has unwound), then the `finally`.
 
 ### `synchronized (x) { … }`
 

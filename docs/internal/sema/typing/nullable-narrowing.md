@@ -165,7 +165,7 @@ annotation to declare it.
 ## Limits
 
 - No inter-procedural tracking
-- No smart-cast on fields (Kotlin-style) — narrowing a field requires an intermediate local
+- No narrowing of a field in place — narrowing a field requires an intermediate local
 - No three-state tracking: a binding is "proven non-null" or "unknown"; there is no explicit "definitely null" state
 
 ## Where the wrap is stamped

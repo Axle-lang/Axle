@@ -84,7 +84,7 @@ Direct implementers: `File`, `BufferedReader`, `BufferedWriter`, `PrintWriter`, 
 | `OutputStream : Closeable` | `FileOutputStream`, `ByteArrayOutputStream` |
 | `Channel : Closeable` | `UnboundedChannel`, `BoundedChannel` |
 
-Both names are **reserved by the language**, the way `AutoCloseable` is in Java: `closeable_check` (E0511) holds them as `axle_hir_core::naming::{CLOSEABLE_TRAIT_NAME, CLOSEABLE_RELEASE_METHOD}` and resolves the trait by name rather than being told which trait plays the part. A rename here that kept every `.axle` source consistent would leave that check finding nothing, in silence, so the test `the_reserved_closeable_contract_is_declared_as_written` (`crates/5-stdlib/axle_stdlib/tests/ffi_symbols.rs`) pins this declaration against the two constants. See [`../sema/checks/closeable.md`](../sema/checks/closeable.md).
+Both names are **reserved by the language**: `closeable_check` (E0511) holds them as `axle_hir_core::naming::{CLOSEABLE_TRAIT_NAME, CLOSEABLE_RELEASE_METHOD}` and resolves the trait by name rather than being told which trait plays the part. A rename here that kept every `.axle` source consistent would leave that check finding nothing, in silence, so the test `the_reserved_closeable_contract_is_declared_as_written` (`crates/5-stdlib/axle_stdlib/tests/ffi_symbols.rs`) pins this declaration against the two constants. See [`../sema/checks/closeable.md`](../sema/checks/closeable.md).
 
 ### The failure-branch roots
 

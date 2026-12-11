@@ -5,7 +5,7 @@
 ## Resources that must be released
 
 `Closeable` is a **reserved trait name**, and `close` the reserved name of its
-release — the way `AutoCloseable` is in Java. A class that implements it owns
+release. A class that implements it owns
 something the compiler insists is released:
 
 ```axle

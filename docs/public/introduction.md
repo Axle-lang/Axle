@@ -2,8 +2,7 @@
 
 **Axle** is a programming language with explicit memory tiers,
 deterministic cleanup, and a modern compiler — without a GC and
-with no lifetime annotations to write. Classes look familiar to
-anyone who has written Kotlin or TypeScript; the compiler decides
+with no lifetime annotations to write. Classes, generics and `match` read the way you expect; the compiler decides
 under the hood whether each allocation lives on the stack, in
 an arena, on the heap, or behind a refcount.
 

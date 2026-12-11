@@ -193,7 +193,7 @@ takes neither:
   server that must answer within a few milliseconds every time.
   **Axle has no GC and no pauses**; cleanup is deterministic, tied to
   where the object's lifetime ends.
-- **A borrow checker** (as in Rust) proves safety at compile time
+- **A borrow checker** proves safety at compile time
   with no runtime cost, but makes you write lifetime annotations and
   satisfy the checker. **Axle asks for no lifetime annotations.** The
   only memory annotation you can write is `Shared<T>`, for the rare

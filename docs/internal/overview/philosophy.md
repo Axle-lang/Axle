@@ -3,8 +3,8 @@
 **What it is.** The design stance behind every choice in Axle. **Why it matters.** Each later page applies one of these principles; knowing them tells you which side of a trade-off a decision took. **How to use it.** Read it before proposing a feature that adds a runtime cost or a user-facing ownership rule.
 
 Axle aims at both ends of the usual tradeoff:
-- the **write-ability** of high-level languages (Kotlin, TypeScript)
-- the **performance and control** of low-level languages (C++, Rust)
+- the **write-ability** of a high-level language
+- the **performance and control** of a low-level one
 
 Without paying either the price of a GC, or the cognitive load of a user-facing borrow checker.
 

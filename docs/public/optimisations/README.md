@@ -74,7 +74,7 @@ than repeating them.
 
 | What you get | Page |
 |---|---|
-| **Stamped facts** — Axle's ownership types carry more than C's, so the compiler stamps `noalias` / `dereferenceable` / `align` on fresh allocations, type-based alias metadata on field accesses, `!range` / `!invariant.load` on loads it can bound, and fast-math contraction on float ops. This is why two look-alike programs can compile very differently. | [What the compiler tells LLVM](./llvm-attributes.md) |
+| **Stamped facts** — Axle's ownership types say who owns each block, so the compiler stamps `noalias` / `dereferenceable` / `align` on fresh allocations, type-based alias metadata on field accesses, `!range` / `!invariant.load` on loads it can bound, and fast-math contraction on float ops. This is why two look-alike programs can compile very differently. | [What the compiler tells LLVM](./llvm-attributes.md) |
 
 ## The one idea behind all of it
 
@@ -92,7 +92,7 @@ syntax but **what the analysis was able to prove** about it.
 
 A few things this section will *not* do:
 
-- **No "faster than C" claims** without a benchmark you can run.
+- **No speed claim** without a benchmark you can run.
   Where a number appears, it comes from the benchmark suite in the
   repository, at a stated optimisation level.
 - **No pretending a proof is free.** Some facts — a data-dependent

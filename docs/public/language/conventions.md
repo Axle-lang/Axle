@@ -22,8 +22,8 @@ stdlib examples and the `axle` tooling output.
 | Type parameters | Single uppercase letter | `T`, `K`, `V`, `E` |
 | Modules / files | `lower_snake` | `std::text::json`, `std::core::util` |
 
-Stdlib follows mainstream OO conventions deliberately — coming from C#,
-Kotlin or Swift, every name maps to its expected shape (`size()`
+Stdlib follows mainstream OO conventions deliberately:
+every name maps to its expected shape (`size()`
 not `len`, `isEmpty()` not `is_empty`, `IOException` not `IoError`).
 
 ## File layout

@@ -48,8 +48,8 @@ cannot be deferred to a single downstream point is
 ## The sibling gate: `getUnchecked` / `setUnchecked` (E0708)
 
 `hir_builder::expr::dispatch::calls::intrinsics::unchecked_index` recognises two
-reserved call names — `getUnchecked(arr, i)` / `setUnchecked(arr, i, v)` — the
-Axle counterpart of Rust's `slice::get_unchecked`. Reserved at both ends: the
+reserved call names — `getUnchecked(arr, i)` / `setUnchecked(arr, i, v)`.
+Reserved at both ends: the
 call is intercepted by name ahead of every user function, and pass 1
 (`preregister_ids`, through `pre_passes::register_refusals`) refuses a user `fn`
 under either name with E0003 (`reserved_intrinsic_name`), the way a prelude name

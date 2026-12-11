@@ -111,8 +111,8 @@ that is what "total non-silence" means below.
 
 ## Why failure lives in the return type
 
-Java-style languages put the failure set in a separate `throws` clause
-tacked onto the signature. Axle folds it into the **return type** with `!`,
+The failure set could sit in a separate clause tacked onto the signature.
+Axle folds it into the **return type** with `!`,
 for one reason: a signature already tells you what a call *produces*, so it
 should tell you how it can *fail* in the same place. `: Config ! IOException`
 reads as one thing — "a `Config`, or an `IOException`" — the way a nullable
@@ -128,13 +128,12 @@ Two guarantees fall out of this, and they are the whole point of the model:
   produce — whether it `throw`s directly or calls something that fails —
   must be accounted for at compile time: listed in the caller's own `!`
   set, or caught. There is no way to drop a failure on the floor by
-  accident. Unlike Java, this holds for **every** exception family: there
+  accident. This holds for **every** exception family: there
   is no "unchecked" class the compiler lets you ignore in your own code
   (see the hierarchy below).
 
-The terms **checked** and **unchecked** come from Java: a *checked*
-exception must appear in signatures; an *unchecked* one (Java's
-`RuntimeException`) may propagate invisibly. **Axle keeps the
+A *checked* exception must appear in signatures; an *unchecked* one is
+usually allowed to propagate invisibly. **Axle keeps the
 vocabulary but not the loophole** — in your code, both are attested.
 
 ```text
@@ -613,9 +612,8 @@ fn applyBuiltinTemplate(name : string) : void {
 ```
 
 A hard abort is for "this can't happen / the program is broken" — it is
-never listed in an error set and never caught. Reach for it where Rust
-would reach for `panic!`; reach for `throw` + `!` where Rust would reach
-for `Result`. `panicMsg` is typed `: void` (Axle has no diverging /
+never listed in an error set and never caught. Reach for `throw` + `!` for a
+failure a caller can handle. `panicMsg` is typed `: void` (Axle has no diverging /
 `Never` type), so it cannot stand inside an operand or an initialiser:
 `let x : i32 = panicMsg("m");` and `1 + exit(2)` are type errors. The
 compiler still knows the call never returns, so it is accepted where its

@@ -36,7 +36,7 @@ binary, linked with the four runtime staticlibs
 
 ## Recommended reading order
 
-1. **`overview/philosophy.md`** — language philosophy (no-GC, no-borrow-checker, Kotlin-like readability)
+1. **`overview/philosophy.md`** — language philosophy (no GC, no lifetime annotations, readable source)
 2. **`overview/pipeline.md`** — how AST → HIR → LLVM fits together
 3. **`overview/crate-layout.md`** — the 39 crates and the L0-L4 layering rules
 4. **`overview/kernels.md`** — the kernels (pass scheduler, fixpoint / interval domain, the back end's neutral core, guarded IR builder)

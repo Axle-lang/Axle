@@ -1,6 +1,6 @@
 ---
 title: "What the compiler tells LLVM"
-description: "Axle's ownership types know more about your memory than C's do — no-alias, exact sizes, immutable fields, bounded ranges. The compiler stamps those facts onto the IR as LLVM attributes and metadata so the backend optimises harder, and this page is the honest inventory of which facts it stamps and which it does not."
+description: "Axle's ownership types know a lot about your memory — no-alias, exact sizes, immutable fields, bounded ranges. The compiler stamps those facts onto the IR as LLVM attributes and metadata so the backend optimises harder, and this page is the honest inventory of which facts it stamps and which it does not."
 tags: ["optimisation", "llvm", "attributes", "metadata", "alias-analysis"]
 ---
 

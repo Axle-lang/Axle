@@ -142,7 +142,7 @@ because the only binding holding it is the temp.
 
 ## `Closeable` and `close` are reserved names
 
-Both are reserved **by the language**, the way `AutoCloseable` is in Java: the
+Both are reserved **by the language**: the
 trait ships with the runtime (`crates/4-runtime/axle_runtime/axle/lang.axle`)
 and a type opts in by implementing it. `closeable_check.rs` therefore holds the
 two names (`axle_hir_core::naming::CLOSEABLE_TRAIT_NAME` /
