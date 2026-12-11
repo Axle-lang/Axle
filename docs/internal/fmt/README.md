@@ -373,9 +373,11 @@ Two things bound that column, and both exist because the padding is decided
 actually has — `max_line_width` less `LowerCtx.indent_cols` — so a statement
 that fits the page only because the measurement forgot eight columns of
 indentation is not called single-line. And the column itself must leave room
-for the widest comment in the run: one that does not breaks the very node it
-was measured against, the comment lands after the broken tail instead, and the
-next run of the formatter moves it back — the output was never a fixed point. Blank-line spacing between items is preserved up to
+for the widest comment in the run. A column that does not would break the very
+node it was measured against: the comment would land after the broken tail, the
+next run would move it back, and the output would not be a fixed point.
+
+Blank-line spacing between items is preserved up to
 `max_blank_lines`, counted from the run of whitespace immediately before
 each node (robust to a compound statement's AST span under-covering its
 trailing block).

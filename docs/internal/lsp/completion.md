@@ -74,6 +74,7 @@ trigger_characters: Some(vec![".".into(), ":".into()])
 | `BareIdent { prefix }` | none of the above | `bare_items`: keywords, snippet templates, user symbols, the stdlib prelude. |
 | `InString` | inside an open `"…"` on the line | `[]` (no completion). |
 | `InComment` | a `//` line comment before the cursor | `[]` (no completion). |
+| `DeclaringName` | whitespace after a keyword that introduces a name | `[]`: the declared name is the author's to choose. |
 
 `detect_context` checks in this order: string, then `@`, then line comment, then `use`, then `::`, then `.`, then `new`, then `:`; a partial name after `Namespace::` is `AfterScope` too. The order matters: a string suppresses an `@` inside it, and an `@` tag still completes inside a `///` doc comment.
 

@@ -171,7 +171,7 @@ in, under the limits section at the end of this page.
 
 ## Layer
 
-L4. Depends on L1–L3 (`axle_common`, `axle_diagnostics`, `axle_ast`,
+L4. Depends on L0–L3 (`axle_common`, `axle_diagnostics`, `axle_ast`,
 `axle_lexer`, `axle_parser`, `axle_hir_core`, `axle_hir`, `axle_sema_facts`, `axle_sema`, `axle_project`,
 `axle_fmt` for `textDocument/formatting`, `axle_stdlib`, and
 `axle_stdlib_drift`, which compares the embedded stdlib with its sources at
