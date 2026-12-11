@@ -90,7 +90,7 @@ value that can be negative) turns a negative index into a large positive one, wh
 is an out-of-bounds access with no diagnostic.
 
 - **The non-negative half.** The unit tests in
-  `crates/3-codegen/axle_codegen/src/hir_codegen/mem/tests.rs` build a
+  `crates/3-codegen/axle_codegen_lower/src/mem/tests.rs` build a
   `KnownNonNeg` index by hand and check that it widens with `zext` and never `sext`.
   That proves codegen follows the field. The `nonneg_*` integration tests under
   `crates/6-tools/axle_cli/tests/integration/` cover `assume`, `udiv` and `urem`, and

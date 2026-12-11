@@ -39,7 +39,7 @@ sub-emitters.
 
 ## `ModuleCg<'ctx>`
 
-LLVM resources mutated during emission, in `hir_codegen/ctx/module_cg.rs`. Reached as `cg.mcg.<field>`.
+LLVM resources mutated during emission, in `axle_codegen_lower/src/ctx/module_cg.rs`. Reached as `cg.mcg.<field>`.
 
 | Field | Role |
 |---|---|

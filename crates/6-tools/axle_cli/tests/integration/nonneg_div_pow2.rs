@@ -1,6 +1,6 @@
 //! IR-shape guard for nonneg-driven `/`/`%` power-of-two strength reduction.
 //!
-//! `crates/3-codegen/axle_codegen/src/hir_codegen/ops/arith.rs` reads sema's
+//! `crates/3-codegen/axle_codegen_lower/src/ops/arith.rs` reads sema's
 //! `hir_analyses::range`-stamped `HirProgram::nonneg_values`: when BOTH the
 //! `Div`/`Mod` dividend and divisor are proven `>= 0`, it selects
 //! `ScalarSignedness::Unsigned` for the op, so `ops::const_div`'s

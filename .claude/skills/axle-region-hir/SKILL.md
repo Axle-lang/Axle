@@ -31,7 +31,7 @@ by its exact path.
 - A serialised field needs a schema version bump and its line in `crates/0-base/axle_hir/src/stdlib_metadata/METADATA_VERSIONS.md`.
 - A new field defaults to the safe direction, and its default must not equal a meaningful value by accident.
 - A list a node carries (an unwind cleanup list, a withheld level) is visited by every pass that rebuilds the node.
-- ABI symbols, labels and thresholds each have one home (`axle_common::abi`, `axle_codegen::labels`, `axle_common::limits`).
+- ABI symbols, labels and thresholds each have one home (`axle_common::abi`, `axle_codegen_lower::labels`, `axle_common::limits`).
 
 ## Missions
 

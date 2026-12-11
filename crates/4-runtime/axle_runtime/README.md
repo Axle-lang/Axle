@@ -79,7 +79,7 @@ Auto-imported via `prelude.toml`. Lazy-synthesized on first reference — user c
 call resolves straight to its `BuiltinId` (`axle_hir::builtins::BuiltinSpec::bare_prelude`)
 with **no** `use` and **no** receiver — `println("hi")`, not `Console::println("hi")`.
 `print` / `println` route through `axle_printf_*`; `eprint` / `eprintln` route through the
-stderr-writing `axle_eprintf_*` twins (`hir_codegen::builtins::print::PrintStream`). Every
+stderr-writing `axle_eprintf_*` twins (`axle_codegen_lower::builtins::print::PrintStream`). Every
 printable type (`string`, every int/float width, `bool`, `char`, a nullable) is handled by
 the one typed-variadic dispatch — no per-type overload.
 

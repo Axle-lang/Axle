@@ -1,15 +1,15 @@
-# axle_codegen — HIR → LLVM IR → object files
+# axle_codegen — the back end's driver
 
-**Layer L3** — HIR → LLVM IR → object files, linked by `axle_link`.
+**Layer L3** — from LLVM modules to a native artefact, linked by `axle_link`.
 
-Translates [`axle_hir::HirProgram`] into LLVM IR through
-[`axle_codegen_llvm_kernel`] (LLVM 21), runs the New Pass Manager, then emits an
-object file and links it into a native executable through `lld`.
+Takes an [`axle_hir::HirProgram`], has [`axle_codegen_lower`] write it as LLVM
+modules, folds the foreign bitcode into them, runs the New Pass Manager, emits
+the objects and links them into a native executable through `lld`.
 
 It names no LLVM type of its own: `inkwell` is absent from this crate's
-manifest, so a file reaching for one does not compile. Everything comes out of
-the kernel's `ir::Context` — the module it opens, the builder it emits
-through, and the `types::Types` family the type mapper reads.
+manifest, so a file reaching for one does not compile. Everything it asks of
+LLVM goes through [`axle_codegen_llvm_kernel`] — the context it opens, the
+pass pipeline, the target machine.
 
 The crate's public surface is intentionally small:
 
@@ -23,15 +23,16 @@ The crate's public surface is intentionally small:
 | [`Compiler::link_with_stdlib`]       | Same fold, gated on stdlib metadata being present |
 | [`host_simd_capabilities`]           | Cached LLVM CPU feature snapshot of the host (sema takes `Compiler::simd_capabilities`, the emitted target's) |
 
-Everything else (`hir_codegen::*`, `binary::*`, `optimization::*`) is
-crate-internal.
+`OptLevel` and `CodegenError` are re-exported because the builder takes the
+one and every flavour returns the other; both are defined in
+[`axle_codegen_lower`]. Everything else is crate-internal.
 
 ## Pipeline at a glance
 
 ```
 HirProgram
    │
-   ▼  hir_codegen::compile_hir_to_module_with_meta
+   ▼  axle_codegen_lower::compile_hir_to_module_with_meta_and_opts
 LLVM Module (axle_codegen_llvm_kernel::module::Module)
    │
    ▼  Compiler::run_passes — New Pass Manager, `default<O…>`
@@ -48,96 +49,44 @@ Optimised Module
         Native executable
 ```
 
-The HIR walk inside `hir_codegen` runs in two passes:
-
-1. **Declare** — register every `HirFunction` with its LLVM signature
-   and stamp function-level attributes (`fn_attrs`, `inline_hint`,
-   `runtime_attrs`, the three `param_attrs/*` derivers,
-   `nounwind`/`nofree`/`nosync` from sema's purity analysis).
-2. **Lower bodies** — for each function, walk its `HirBlock` through
-   the `expr::*` / `stmt::*` / `mem::*` / `exceptions::*` / `loops::*`
-   shape modules. Statements that introduce control flow create their
-   own basic blocks; the [`ctx::cleanup`] tower drives defer/unwind
-   sequencing.
-
 ## What is here
 
-**The driver.** `compiler/` holds the `Compiler` builder and the opt-level
-wiring, the New Pass Manager pipeline, and the per-format `compile_hir_to_*`
-entry points. `bitcode_link.rs` folds pre-emitted bitcode blobs into one,
-written in the order a whole fold creates their symbols so a user compile can
-fold them by need (`compiler/pipeline.rs`), and `post_link.rs` internalises
-and `globaldce`s what the merge left unreferenced.
+`compiler/` holds the `Compiler` builder, the per-format `compile_hir_to_*`
+entry points, the fold of foreign bitcode, the pass-pipeline drive, and what
+the pass manager and the target machine are asked for at each optimisation
+level (`compiler/machine_level.rs`).
+
+`bitcode_link.rs` folds pre-emitted bitcode blobs into one, written in the
+order a whole fold creates their symbols so a user compile can fold them by
+need (`compiler/pipeline.rs`). `post_link.rs` internalises and `globaldce`s
+what the merge left unreferenced.
+
 `binary/` emits the object and hands it to `axle_link`, which owns the target,
-the archive search and the link line.
-`abi_resolver.rs` resolves runtime symbols through `axle_common::abi`, and
-`labels/` is the one place an LLVM label is spelled (CONV-006).
-`units.rs` partitions a program into several objects, `timings.rs` and
-`attribution.rs` account for where the time and the debug locations went.
+the archive search and the link line. `error/` holds the wording of what fails
+after lowering; `timings.rs` accounts for where the time went.
 
-**The lowering**, under `hir_codegen/`, organised by the taxonomy of the
-*language* rather than of the Rust (CONV-018): `expr/` and `stmt/` are the two
-dispatchers and their per-shape lowerers; `functions/` the declare pass and body
-emission; `mem/` fields, indexing and `new T[n]` buffers; `aggregates/` arrays and their
-storage; `alloc/` the four allocation tiers; `assignment/`; `loops/`;
-`exceptions/` for throw, landing pads and unwind tables; `concurrency/` for
-spawn, futures and the mutex bridges; `closures/`; `builtins/` and
-`vector_builtins/`; `runtime/` for the calls into the C ABI; `types/` for how an
-HIR type becomes an LLVM one — the mapping table, the RTTI tag slot, the struct
-definitions and the nullable representation; `state/` for where a binding's
-value lives and what a whole module shares; `exit/` for the clean-exit chain
-and the block-termination probes.
+## The line with the lowering
 
-Two of its directories are load-bearing beyond their contents:
+The lowering writes modules and stops there: it runs no pass, emits no object
+and links nothing. This crate never opens a HIR node to decide a shape; it
+hands the program over and works on the modules that come back.
 
-- **`ctx/`** — `ProgramCodegen`, `EmitState`, the attribute API, and the cleanup
-  tower that sequences defer and unwind. `EmitState` may hold no map that
-  mirrors a field already stamped on a `HirLocal`; a codegen cache re-storing
-  HIR data reopens the drift channel this crate exists to keep shut (CONV-004).
-- **`read/`** — the *only* place `cg.hir` is reachable from. That is the
-  access-level half of CONV-001: a lowerer with no way to reach the HIR has
-  nothing to re-derive from it, and `axle_internal_lint` `hir-read-outside-reading-surface` holds the
-  boundary.
-
-**`optimization/`** is where sema's stamps become LLVM's vocabulary: the
-attribute derivers, the per-instruction metadata attachers, and the
-floating-point modes.
-
-## This crate chooses shapes; the kernel builds IR
-
-Every IR operation goes through the guarded builder, `cg.ir()` — the
-`FnBuilder` in [`axle_codegen_llvm_kernel`], which owns the terminator / φ / type
-guards and the fallible `expect_*` downcasts. Reaching `cg.mcg.builder`
-directly bypasses them. The one exception is the general pointer GEP, and it
-now lives on `cg.ir()` too (`gep_in_bounds` / `byte_gep`, `unsafe fn` because
-the in-bounds proof is the caller's and no wrapper can discharge it).
-
-The line between the two crates is mechanical: **if a helper names no Axle
-type, it is plumbing and belongs in the kernel.** What stays here is the
-decision — which shape to emit for a stamped HIR fact.
-
-`axle_internal_lint`'s `raw-builder-in-codegen` enforces this: a raw
-`cg.mcg.builder` use bypasses the kernel's guards and is rejected. It is asked of
-the syntax tree, so the formatter's line breaks are not part of the question —
-which is what the shell gate it replaces got wrong.
+The edge runs one way. `axle_codegen_lower` does not depend on this crate, and
+`check_layers.sh` refuses the manifest line that would close the cycle.
 
 ## Invariants under gate
 
+The `axle_internal_lint` rules about the back end read both crates, this one
+and the lowering: the list is in
+[`axle_codegen_lower`'s README](../axle_codegen_lower/README.md). Two hold
+this crate's own edges:
+
 | gate | what it holds |
 |---|---|
-| `raw-builder-in-codegen` | every IR op goes through `cg.ir()`; no raw `cg.mcg.builder`, however it is formatted |
-| `panicking-downcast` | no panicking LLVM `into_*_value()` — the kernel's fallible `expect_*` family instead |
-| `inline-symbol-literal` | every runtime symbol comes from `axle_common::abi::*` and every label from `labels::*`; no literal at the call site |
-| `diag-message-inline` | no `{:?}` on a type and no inline `format!` in a user-facing message; templates live in `error::msg::*` |
-| `hir-visit-in-codegen` | `HirVisit` / `HirVisitMut` belong to sema |
-| `raw-cond-br-outside-region` | a two-way branch is opened by a kernel region, not written by hand |
-| `raw-llvm-handle-in-codegen` | no `AsValueRef` / `AsTypeRef` / `llvm_sys` — the raw handle is where an `unsafe` block and its bounds guard get re-derived beside the kernel copy |
 | `inkwell-does-not-grow` | no folder here names `inkwell` at all — the import that would put it back in the manifest |
-| `axle_internal_lint` `unsupported-ratchet` | caps the `unsupported(…)` sites — each is a feature sema should have refused upstream with an E0xxx |
-| `check_layers.sh` | this crate depends on `axle_common` and `axle_hir` only: never the AST, never sema |
+| `check_layers.sh` | this crate never names the AST, the parser or sema |
 
-The first eight are `axle_internal_lint` rules, asked of the syntax tree; the
-last two are properties of the tree around the code. What each holds and why is
+What each holds and why is
 [`docs/internal/overview/watchdogs.md`](../../../docs/internal/overview/watchdogs.md).
 
 ## Build prerequisites
@@ -174,7 +123,9 @@ export LLVM_SYS_211_PREFIX=$(brew --prefix llvm@21)
 
 [`host_simd_capabilities`]: src/lib.rs
 
-[`ctx::cleanup`]: src/hir_codegen/ctx/cleanup/
+[`axle_codegen_lower`]: ../axle_codegen_lower/README.md
+
+[`axle_codegen_llvm_kernel`]: ../axle_codegen_llvm_kernel/README.md
 
 [`axle_hir::HirProgram`]: ../../0-base/axle_hir/src/lib.rs
 

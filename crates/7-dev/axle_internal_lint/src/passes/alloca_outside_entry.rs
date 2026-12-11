@@ -4,7 +4,7 @@
 //! other one alone, so an `alloca` emitted inside a loop body allocates a fresh
 //! slot per iteration and the generated program overflows its stack after
 //! enough of them. The one door is `ProgramCodegen::entry_slot`
-//! (`hir_codegen/alloc/stack.rs`), which routes through the kernel's
+//! (`axle_codegen_lower/src/alloc/stack.rs`), which routes through the kernel's
 //! `FnBuilder::alloca_in_entry`; `slot_in_entry` is the same door for a caller
 //! that wants the typed `Addr` straight.
 //!
@@ -33,7 +33,7 @@ const SCOPE: Scope = CODEGEN;
 
 /// The file that owns entry-block placement — the only place the raw call is
 /// the right one.
-const DOOR: &str = "hir_codegen/alloc/stack.rs";
+const DOOR: &str = "axle_codegen_lower/src/alloc/stack.rs";
 
 impl Pass for AllocaOutsideEntry {
     fn rule(&self) -> Rule {
@@ -62,7 +62,7 @@ impl Pass for AllocaOutsideEntry {
                     line,
                     found: ".alloca(…)".to_string(),
                     remedy: "allocate through `cg.entry_slot(ty, name)` \
-                             (`hir_codegen/alloc/stack.rs`), which places the slot in the \
+                             (`axle_codegen_lower/src/alloc/stack.rs`), which places the slot in the \
                              function's entry block; a body-positioned one re-allocates \
                              per loop iteration and overflows the stack"
                         .to_string(),

@@ -305,7 +305,7 @@ Strict SemVer 2.0.0. Comparison follows the precedence rules, so `1.10.0` sorts 
 
 `hashStringSeeded` is the internal `HashMap<string, V>` and `HashSet<string>` hash. It reads a message's tail without a loop: one overlapping `__string_word_at` from eight bytes up, two overlapping `__string_word32_at` from four to seven bytes, and the first, middle and last `__string_byte_at` below four bytes.
 
-The `hash_key` compiler builtin routes string keys here, see `axle_codegen::hir_codegen::builtins::hash`. The pair `(k0, k1)` is the process-random 128-bit key held in `@axle_hash_seed_lo` and `_hi`. The key is drawn at `main`'s prologue under the `uses_hash_key` stamp (see [`../sema/analyses/shape.md`](../sema/analyses/shape.md)). So `hash_key(s)` and the key-zero `hashString(s)` agree only when the seed is dead. The sample `tests/samples/compile_pass/collections/hashmap_seed_is_process_random.axle` asserts that. Every hash function in this module reads `s`'s byte length through the `byteLength` property, never through the `strByteLen` FFI shim. That is why `__stringEquals` and the hash can fold their length reads into one (see the note above on `__stringEquals`).
+The `hash_key` compiler builtin routes string keys here, see `axle_codegen_lower::builtins::hash`. The pair `(k0, k1)` is the process-random 128-bit key held in `@axle_hash_seed_lo` and `_hi`. The key is drawn at `main`'s prologue under the `uses_hash_key` stamp (see [`../sema/analyses/shape.md`](../sema/analyses/shape.md)). So `hash_key(s)` and the key-zero `hashString(s)` agree only when the seed is dead. The sample `tests/samples/compile_pass/collections/hashmap_seed_is_process_random.axle` asserts that. Every hash function in this module reads `s`'s byte length through the `byteLength` property, never through the `strByteLen` FFI shim. That is why `__stringEquals` and the hash can fold their length reads into one (see the note above on `__stringEquals`).
 
 ## `std/text/checksum`
 
@@ -322,4 +322,4 @@ Both fold every UTF-8 byte of the string, not one per codepoint.
 |---|---|---|
 | `hashString(s)` as a public hash | Deterministic across runs because its key is zero, so it is not HashDoS-safe. Use the seeded backend for a map. | A seeded public variant in `axle/text/hashing.axle`. |
 | `uuidV4` for security | Not a cryptographic source, by design. | A CSPRNG-backed generator in the runtime, behind a separate function. |
-| `__stringSubstring` and the other lowering rows | The symbol names are pinned. The row signatures are not each re-checked (see the note above). | Re-check each row against its lowering in `hir_codegen/builtins/strings.rs`. |
+| `__stringSubstring` and the other lowering rows | The symbol names are pinned. The row signatures are not each re-checked (see the note above). | Re-check each row against its lowering in `axle_codegen_lower/src/builtins/strings.rs`. |

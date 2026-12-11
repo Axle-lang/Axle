@@ -71,7 +71,7 @@ fn resolve(scan: &Scan, tree: &SourceTree, page: &Page, path: &str) -> PathBuf {
 /// Every path the repository keeps sources under, indexed by each of its tails.
 ///
 /// A rootless path carries no base — `mem/index/gep.rs` is written from a page
-/// describing `hir_codegen/`, so it is relative to the folder the surrounding
+/// describing `axle_codegen_lower/src/`, so it is relative to the folder the surrounding
 /// prose is about, not to the crate. The only decidable question left is
 /// whether it names a file *somewhere* here, which is a lookup by tail: every
 /// path is filed under itself and under what follows each `/`. A path that

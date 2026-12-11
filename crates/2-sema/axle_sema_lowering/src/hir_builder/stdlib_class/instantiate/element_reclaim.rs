@@ -237,7 +237,7 @@ impl ResolveWalker<'_> {
 /// cannot obtain a "yes" without the evidence that made it one, so the two
 /// cannot drift apart (CONV-015).
 ///
-/// `axle_codegen`'s `hir_codegen::mem::reclaim_slot` lowers the node this pass
+/// `axle_codegen`'s `axle_codegen_lower::mem::reclaim_slot` lowers the node this pass
 /// stamps and has no way to re-check any of the above — it transcribes the
 /// disposition sema decided (CONV-001). The guarantee lives here alone.
 fn movable_source(value: &HirExpr) -> Option<ParamId> {

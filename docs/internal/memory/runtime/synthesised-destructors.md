@@ -304,7 +304,7 @@ A displaced element without a move-out (`HashMap.put` over an existing key, an
 insert into a `remove` tombstone) is released by a `HirStmtKind::ReclaimSlot {
 place, cleanup }` inserted before the overwriting store
 (`instantiate::element_reclaim::insert_reclaim_and_mark_moves`). Codegen
-(`hir_codegen::mem::reclaim_slot`) loads the slot, skips a null, and dispatches
+(`axle_codegen_lower::mem::reclaim_slot`) loads the slot, skips a null, and dispatches
 on the same `ArrayElementCleanup` disposition the teardown walk uses.
 
 A fresh or tombstoned slot is null, so a plain insert is unaffected. The rewrite

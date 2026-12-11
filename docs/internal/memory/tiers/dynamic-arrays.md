@@ -315,8 +315,8 @@ Index bounds enforcement is split by array kind:
 
 The guard logic lives in:
 
-- `axle_codegen::hir_codegen::mem::index` — static arrays;
-- `axle_codegen::hir_codegen::mem::index::gep` — dynamic length source;
+- `axle_codegen_lower::mem::index` — static arrays;
+- `axle_codegen_lower::mem::index::gep` — dynamic length source;
 - the free path, which reads `ptr - ARRAY_HEADER_SIZE` to recover the libc base
   (user code points past the header).
 
@@ -490,7 +490,7 @@ displaced element.
 
 - It uses the same per-slot emitters and `ArrayElementCleanup` dispositions as
   the full array walk — one iteration: load, null-skip, apply cleanup, no loop.
-- Codegen lowers it in `hir_codegen::mem::reclaim_slot`.
+- Codegen lowers it in `axle_codegen_lower::mem::reclaim_slot`.
 - The disposition is stamped by sema (CONV-001), never re-derived.
 
 ### Element store reclaim (user code)

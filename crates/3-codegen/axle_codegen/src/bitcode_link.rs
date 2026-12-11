@@ -30,13 +30,14 @@
 //! [`compile_hir_to_bitcode`](Compiler::compile_hir_to_bitcode) before folding,
 //! so the output starts from valid IR.
 
+use axle_codegen_lower::error::{llvm_err_vec as codegen_err_vec, CodegenError};
+use axle_codegen_lower::labels;
+use axle_codegen_lower::units::UnitPlan;
+
 use axle_codegen_llvm_kernel::ir::Context;
 use axle_codegen_llvm_kernel::module;
 
 use crate::compiler::{module_link_error, Compiler};
-use crate::error::{llvm_err_vec as codegen_err_vec, CodegenError};
-use crate::labels;
-use crate::units::UnitPlan;
 
 /// Buffer label for the embedded stdlib blob folded by [`Compiler::link_with_stdlib`].
 const STDLIB_BLOB_LABEL: &str = "stdlib.bc";
@@ -100,6 +101,9 @@ impl Compiler {
     }
 }
 
+/// Width in bytes of the unit a bitcode stream is a whole number of.
+const BITCODE_WORD_BYTES: usize = 4;
+
 /// Strip the trailing nul terminator from bitcode bytes destined for a
 /// **file read by a strict external tool** (`llvm-dis`, `clang -flto`, the
 /// LTO plugin).
@@ -115,7 +119,8 @@ impl Compiler {
 /// drops the terminator (never a real byte, since the true length is already
 /// word-aligned).
 pub fn bitcode_bytes_for_file(bytes: &[u8]) -> &[u8] {
-    &bytes[..bytes.len() & !3]
+    let whole_words = bytes.len() - bytes.len() % BITCODE_WORD_BYTES;
+    &bytes[..whole_words]
 }
 
 #[cfg(test)]

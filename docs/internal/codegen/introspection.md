@@ -6,7 +6,7 @@
 
 **How.** The expression dispatcher notes the builder position before and after each node, and files the names that appeared under that node.
 
-**This page covers** the recorder (`crates/3-codegen/axle_codegen/src/attribution.rs`), where it observes, how nesting is resolved, the guarantee that it changes nothing, and the one consumer (`axle_why ir:`). The tools built on it are in [`../overview/introspection.md`](../overview/introspection.md).
+**This page covers** the recorder (`crates/3-codegen/axle_codegen_lower/src/attribution.rs`), where it observes, how nesting is resolved, the guarantee that it changes nothing, and the one consumer (`axle_why ir:`). The tools built on it are in [`../overview/introspection.md`](../overview/introspection.md).
 
 ## The gap it closes
 
@@ -18,7 +18,7 @@ ties a verdict to the instructions it produced.
 
 ## The mechanism
 
-`axle_codegen::attribution` records, per lowered node, the SSA names the lowerer
+`axle_codegen_lower::attribution` records, per lowered node, the SSA names the lowerer
 emitted:
 
 ```rust
@@ -47,11 +47,11 @@ span and its decisions.
 ### Where the observation happens
 
 The observation point is the expression dispatcher
-(`crates/3-codegen/axle_codegen/src/hir_codegen/expr/dispatcher.rs`), which
+(`crates/3-codegen/axle_codegen_lower/src/expr/dispatcher.rs`), which
 CONV-002 already declares as a router. `lower` notes the builder's
 position, calls `lower_kind`, and reads what appeared. No lowerer is touched.
 The statement dispatcher
-(`crates/3-codegen/axle_codegen/src/hir_codegen/stmt/dispatcher.rs`) does not call `note`, so a
+(`crates/3-codegen/axle_codegen_lower/src/stmt/dispatcher.rs`) does not call `note`, so a
 value emitted by a statement lowerer itself is filed only when an enclosing
 expression lowering ends in the same block.
 

@@ -1,6 +1,6 @@
 # LLVM metadata — `!tbaa` + `!range` + `!invariant.load` + `!nonnull` + `!dereferenceable` + `!noundef` + `!align` + `!prof` + `!unpredictable` + `distinct !{}` + fast-math
 
-`hir_codegen/optimization/metadata/{range_md,invariant_md,nonnull_md,dereferenceable_md,noundef_md,branch_weights,unpredictable_md,align_md}.rs` and the `tbaa/` folder beside them — `!node` metadata attached to LLVM instructions. Fast-math is an *intrinsic flag* (lives in `optimization/intrinsics/fast_math.rs`) but listed here because it ships with the same kind of "stamp on the instruction" feel.
+`axle_codegen_lower/src/optimization/metadata/{range_md,invariant_md,nonnull_md,dereferenceable_md,noundef_md,branch_weights,unpredictable_md,align_md}.rs` and the `tbaa/` folder beside them — `!node` metadata attached to LLVM instructions. Fast-math is an *intrinsic flag* (lives in `optimization/intrinsics/fast_math.rs`) but listed here because it ships with the same kind of "stamp on the instruction" feel.
 
 **What.** The `!node` metadata codegen attaches to loads, stores and branches: alias classes (`!tbaa`), value bounds (`!range`), immutability (`!invariant.load`), null and definedness claims, alignment, branch weights and fast-math flags.
 
@@ -37,7 +37,7 @@ property of the representation, not a flow fact, so no sema pass writes it.
 | `!noundef` | a scalar `typed_load` | the init-at-decl invariant | codegen policy | `metadata/noundef_md.rs` |
 | `!prof` `branch_weights` | `br` / `switch` | `HirLoopMeta::trip_count`, `HirProgram::cold_if_arms`; codegen's runtime-guard sites | sema for `LoopContinuation` and `UserColdArm`; codegen for the rest | `metadata/branch_weights.rs` |
 | `!unpredictable` | the conditional `br` of an `if` | `HirProgram::unpredictable_branches` | `hir_analyses::loops::unpredictable_branch` | `metadata/unpredictable_md.rs`, via `stmt/if_stmt.rs::attach_hints` |
-| `!llvm.loop` (`distinct`) | the latch of a vectorised loop | the loop's `@vectorize` hint | sema, from the hint | `hir_codegen/loops/metadata.rs::attach_loop_metadata` |
+| `!llvm.loop` (`distinct`) | the latch of a vectorised loop | the loop's `@vectorize` hint | sema, from the hint | `axle_codegen_lower/src/loops/metadata.rs::attach_loop_metadata` |
 | fast-math flags | float `fadd` / `fsub` / `fmul` / `fdiv` / `frem`, lane arithmetic, float compares | `HirFunction.fp_mode`, from `@float` | sema, through the annotation engine | `intrinsics/fast_math.rs::flags_for`, then `Instruction::stamp_fast_math` |
 
 ## SSOT — metadata-kind names + the load probe

@@ -8,16 +8,16 @@
 
 Three related lowerings that keep integer `/` `%` fast and UB-free:
 
-- **Constant strength reduction** (`hir_codegen/ops/const_div.rs`) — a
+- **Constant strength reduction** (`axle_codegen_lower/src/ops/const_div.rs`) — a
   constant divisor becomes a multiply/shift sequence instead of a
   hardware `idiv`.
-- **Loop-invariant runtime magic** (`hir_codegen/ops/magic_div.rs`) — a
+- **Loop-invariant runtime magic** (`axle_codegen_lower/src/ops/magic_div.rs`) — a
   *runtime* divisor that a sema pass proved invariant in its loop becomes
   a magic-multiply whose `(M, shift)` prep LLVM's LICM hoists out of the
   loop. Fills the gap LLVM never closes on its own (it strength-reduces
   only *constant* divisors).
-- **Guard elision** (`hir_codegen/ops/div_guard.rs`, read by
-  `hir_codegen/ops/arith.rs`) — the signed `divisor == 0` /
+- **Guard elision** (`axle_codegen_lower/src/ops/div_guard.rs`, read by
+  `axle_codegen_lower/src/ops/arith.rs`) — the signed `divisor == 0` /
   `INT_MIN / −1` UB guard is dropped when sema (or a constant fold) proves
   it dead.
 

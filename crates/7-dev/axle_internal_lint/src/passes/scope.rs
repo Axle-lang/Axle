@@ -21,20 +21,30 @@ impl Scope {
     }
 }
 
-/// Codegen alone — the side that transcribes.
+/// Codegen alone — the side that transcribes: the lowering that writes the
+/// IR, and the driver that optimises, emits and links what it wrote.
 pub const CODEGEN: Scope = Scope {
-    crates: &["axle_codegen"],
+    crates: &["axle_codegen_lower", "axle_codegen"],
 };
 
 /// Codegen and its L0 kernel: the emission surface, wherever it is written.
 pub const CODEGEN_AND_KERNEL: Scope = Scope {
-    crates: &["axle_codegen", "axle_codegen_llvm_kernel"],
+    crates: &[
+        "axle_codegen_lower",
+        "axle_codegen",
+        "axle_codegen_llvm_kernel",
+    ],
 };
 
 /// Everywhere a linker could be reached: the back end, its kernel, and the
 /// crate that builds the link line and spawns the Unix driver.
 pub const LINKING: Scope = Scope {
-    crates: &["axle_codegen", "axle_codegen_llvm_kernel", "axle_link"],
+    crates: &[
+        "axle_codegen_lower",
+        "axle_codegen",
+        "axle_codegen_llvm_kernel",
+        "axle_link",
+    ],
 };
 
 /// The two phases that produce user-facing diagnostics and HIR.
@@ -44,6 +54,7 @@ pub const SEMA_AND_CODEGEN: Scope = Scope {
         "axle_sema_base",
         "axle_sema_lowering",
         "axle_sema_passes",
+        "axle_codegen_lower",
         "axle_codegen",
     ],
 };
@@ -51,6 +62,7 @@ pub const SEMA_AND_CODEGEN: Scope = Scope {
 /// Everywhere an FFI symbol name could be written by hand.
 pub const ABI_WRITERS: Scope = Scope {
     crates: &[
+        "axle_codegen_lower",
         "axle_codegen",
         "axle_codegen_llvm_kernel",
         "axle_sema",
@@ -83,6 +95,7 @@ pub const NAME_TABLE_READERS: Scope = Scope {
         "axle_sema_passes",
         "axle_hir",
         "axle_hir_facts",
+        "axle_codegen_lower",
         "axle_codegen",
         "axle_lsp",
         "axle_mcp",

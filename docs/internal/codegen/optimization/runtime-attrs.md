@@ -6,7 +6,7 @@
 
 **How.** Each row is projected onto the LLVM kernel plan and stamped when the symbol is declared, whichever door declared it.
 
-`hir_codegen/optimization/attrs/runtime_attrs/` — a keyed table of pre-defined LLVM attributes for each runtime fn declaration, in three files: `catalogue.rs` holds the column struct and the rows, `plan.rs` the projection onto the LLVM kernel plan and the three entry points that apply it, `mod.rs` the wiring. The table is the one file under `hir_codegen/` the length gate exempts — it has no cohesion boundary to cut at — and keeping the code out of it is what stops that exemption covering anything but rows.
+`axle_codegen_lower/src/optimization/attrs/runtime_attrs/` — a keyed table of pre-defined LLVM attributes for each runtime fn declaration, in three files: `catalogue.rs` holds the column struct and the rows, `plan.rs` the projection onto the LLVM kernel plan and the three entry points that apply it, `mod.rs` the wiring. The table is the one file under `axle_codegen_lower/src/` the length gate exempts — it has no cohesion boundary to cut at — and keeping the code out of it is what stops that exemption covering anything but rows.
 
 **Three entry points:**
 
@@ -71,7 +71,7 @@ struct RuntimeAttrSet {
 
 const CATALOG: &[(&str, RuntimeAttrSet)] = &[ /* one row per symbol */ ];
 
-pub(in crate::hir_codegen) fn apply<'ctx>(
+pub(crate) fn apply<'ctx>(
     types: Types<'ctx>,
     symbol: &str,
     fn_val: Function<'ctx>,

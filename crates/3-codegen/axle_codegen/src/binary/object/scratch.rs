@@ -8,9 +8,10 @@ use std::path::{Path, PathBuf};
 use std::time::{self, SystemTime};
 use std::{env, fs, process, thread};
 
+use axle_codegen_lower::error::{emit_err, CodegenError};
 use axle_common::abi::libraries;
 
-use crate::error::{emit_err, msg, CodegenError};
+use crate::error::msg;
 use axle_common::target::Target;
 
 /// Leaf name every emitted object shares; a split build appends its unit index

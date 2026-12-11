@@ -22,16 +22,10 @@
 
 use syn::visit::{self, Visit};
 
+use super::scope::CODEGEN;
 use super::{impl_item_is_test_gated, item_is_test_gated, line_of, Pass};
 use crate::corpus::Corpus;
 use crate::report::{Finding, Report, Rule};
-
-/// The crate this rule is about.
-///
-/// `axle_codegen_llvm_kernel` is excluded by construction: the regions are written
-/// there, and each one ends in the `cond_br` this rule keeps out of its
-/// callers.
-const CRATE: &str = "axle_codegen";
 
 /// The builder method every two-way region ends in.
 const BRANCH: &str = "cond_br";
@@ -46,26 +40,26 @@ const WHITELIST: &[&str] = &[
     // emits, and a loop's back edge is closed much later, by the body.
     // CountedLoop models the counted form — the half where the kernel does own
     // the latch.
-    "crates/3-codegen/axle_codegen/src/hir_codegen/loops/emit.rs",
-    "crates/3-codegen/axle_codegen/src/hir_codegen/loops/range/compare.rs",
+    "crates/3-codegen/axle_codegen_lower/src/loops/emit.rs",
+    "crates/3-codegen/axle_codegen_lower/src/loops/range/compare.rs",
     // The inclusive range's wrap-exit: the step that leaves the counter type's
     // domain leaves the loop. Both edges are the loop's own blocks — the exit
     // and the header — and the body closes them long after this branch, so
     // there is no join for a region to seal. Same shape as the loop-condition
     // branch above, on the other side of the body.
-    "crates/3-codegen/axle_codegen/src/hir_codegen/loops/range/latch.rs",
+    "crates/3-codegen/axle_codegen_lower/src/loops/range/latch.rs",
     // Test chains with no shared hit: n tests where a failure falls to the
     // *next test's* block rather than to a join, and only the last failure
     // reaches a terminal. There is no merge for a region to seal, and no arm
     // that both sides reach — a linked list of tests, not the shared-hit shape
     // `GuardChain` models.
-    "crates/3-codegen/axle_codegen/src/hir_codegen/exceptions/dispatch.rs",
-    "crates/3-codegen/axle_codegen/src/hir_codegen/expr/match_expr.rs",
+    "crates/3-codegen/axle_codegen_lower/src/exceptions/dispatch.rs",
+    "crates/3-codegen/axle_codegen_lower/src/expr/match_expr.rs",
     // The join-step settle split, and only it: both arms continue into blocks
     // the *caller* fills after the split returns, so neither is sealed here and
     // there is no join to hand a region. The file's other branch is a
     // `CondGuard` — an entry is per file, so it names the branch it stands for.
-    "crates/3-codegen/axle_codegen/src/hir_codegen/concurrency/join_resume.rs",
+    "crates/3-codegen/axle_codegen_lower/src/concurrency/join_resume.rs",
 ];
 
 pub struct RawCondBrOutsideRegion;
@@ -77,7 +71,7 @@ impl Pass for RawCondBrOutsideRegion {
 
     fn run(&self, corpus: &Corpus, report: &mut Report) {
         for file in corpus.production() {
-            if file.crate_name() != Some(CRATE) {
+            if !CODEGEN.covers(file) {
                 continue;
             }
             let rel = file.path.to_string_lossy().replace('\\', "/");

@@ -72,9 +72,9 @@ always free.
 Two readers implement the load-bearing `load i64 + and !STRING_STATIC_LEN_TAG`
 sequence: the runtime leaf `AxleString::len` / `axle_string_byte_len`
 (`axle_runtime::marshal::string_len`, folded `available_externally`
-so it inlines at `-O ≥ 2`, see `hir_codegen::optimization::attrs`) for
+so it inlines at `-O ≥ 2`, see `axle_codegen_lower::optimization::attrs`) for
 general FFI-facing code, and the codegen builtin
-`hir_codegen::builtins::strings::lower_string_byte_len` (behind `byteLength`;
+`axle_codegen_lower::builtins::strings::lower_string_byte_len` (behind `byteLength`;
 `__string_byte_len`
 in Axle source) for the handful of `std/text` pure-byte hot paths —
 `hashStringSeeded` (`std/text/hashing`) and the `HashMap<string, V>`
@@ -83,7 +83,7 @@ compare side `__stringEquals` / `__stringEqualsIgnoreCase` /
 otherwise cross the FFI boundary on every `HashMap` probe. The builtin
 skips `axle_string_byte_len`'s null guard, which is sound only because
 every one of those call sites is typed as a non-nullable `string`
-operand (`cmp_strings` in `hir_codegen::ops::cmp::strings` proves it for
+operand (`cmp_strings` in `axle_codegen_lower::ops::cmp::strings` proves it for
 `==`); both readers must mask with the exact same constant, since routing
 a key's length through the builtin on the hash path and the runtime leaf
 on the equality path (or vice-versa) reintroduces the redundant read this
@@ -95,7 +95,7 @@ fat-pointer string is not viable). Two production sites:
 
 - **Literals** — codegen emits an 8-byte-aligned `{ i64 len, [N+1 x i8] }`
   global, with the static tag set in the length word, and hands out a constant
-  pointer to the byte field (`hir_codegen::expr::leaves::string_literal`). The
+  pointer to the byte field (`axle_codegen_lower::expr::leaves::string_literal`). The
   header-less `intern_cstring` path (printf format strings, panic messages) is a
   distinct Rust type, `CStringPtr`: it does not widen into a `Value`, so it can
   be handed only to a C call (through `CStringPtr::as_c_arg`) and never reaches a

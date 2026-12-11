@@ -44,7 +44,10 @@ ROOT="${1:-$(pwd)}"
 # crate, the lowering included, so the writer scan reads all of them.
 SEMA="${ROOT}/crates/2-sema/axle_sema_passes/src"
 SEMA_CRATES="${ROOT}/crates/2-sema"
-CODEGEN="${ROOT}/crates/3-codegen/axle_codegen/src"
+# The prologue is the lowering's; a static initialiser could be written by any
+# crate of the back end, so that scan reads the whole folder.
+LOWERING="${ROOT}/crates/3-codegen/axle_codegen_lower/src"
+BACK_END="${ROOT}/crates/3-codegen"
 
 fail=0
 
@@ -95,7 +98,7 @@ else
 fi
 
 # ── 3. main's prologue emits the store ────────────────────────────────
-PROLOGUE="${CODEGEN}/hir_codegen/functions/emit_body.rs"
+PROLOGUE="${LOWERING}/functions/emit_body.rs"
 if [[ ! -f "$PROLOGUE" ]]; then
     blind "$PROLOGUE"
 elif ! grep -q 'emit_hash_seed_init' "$PROLOGUE"; then
@@ -105,10 +108,10 @@ elif ! grep -q 'emit_hash_seed_init' "$PROLOGUE"; then
 fi
 
 # ── 4. Nothing runs before the prologue ───────────────────────────────
-if [[ ! -d "$CODEGEN" ]]; then
-    blind "$CODEGEN"
+if [[ ! -d "$BACK_END" ]]; then
+    blind "$BACK_END"
 else
-    ctors=$(grep -rnE 'global_ctors|llvm\.global_ctors' "$CODEGEN" \
+    ctors=$(grep -rnE 'global_ctors|llvm\.global_ctors' "$BACK_END" \
         --include='*.rs' || true)
     if [[ -n "$ctors" ]]; then
         echo "[FORBIDDEN — static initialiser emitted; runs before the hash seed is set]"

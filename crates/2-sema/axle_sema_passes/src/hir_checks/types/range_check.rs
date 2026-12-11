@@ -2,7 +2,7 @@
 //!
 //! Standalone `a..b` / `a..=b` expressions lower to a `{ T start, T end, i1
 //! inclusive }` struct value via
-//! `axle_codegen::hir_codegen::expr::range_value::range_binary`.
+//! `axle_codegen_lower::expr::range_value::range_binary`.
 //!
 //! The remaining sema-time check here is the for-of iterable shape.
 //!

@@ -10,7 +10,7 @@
 //! the breach a typed diagnostic instead of a codegen invariant trip.
 //!
 //! Codegen lowers via `icmp slt v, 0` + bitcast to `i<lanes>` + zext
-//! to the mask word — see `axle_codegen::hir_codegen::vector_builtins::mask`.
+//! to the mask word — see `axle_codegen_lower::vector_builtins::mask`.
 
 use axle_diagnostics::Span;
 use axle_hir::{HirExpr, VectorOp, VectorShape};

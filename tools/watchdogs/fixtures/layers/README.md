@@ -14,6 +14,7 @@ is still checked.
 | `bad_passes_reach_lowering` | rejected | `axle_sema_passes` naming `axle_sema_lowering`: a same-layer edge, which the derived pass allows by design. Only the enumerated row holds it. |
 | `bad_core_reaches_llvm` | rejected | `axle_codegen_core` naming `axle_codegen_llvm_kernel`: a same-layer edge between the two halves of the back end's mechanism. Only the enumerated row refuses it. |
 | `bad_link_reaches_back_end` | rejected | `axle_link` naming `axle_codegen_llvm_kernel`: a descending edge, legal by layer and wrong by role. Only the enumerated row refuses it. |
+| `bad_lowering_reaches_driver` | rejected | `axle_codegen_lower` naming `axle_codegen`: a same-layer edge that would close a cycle between the lowering and what drives it. Only the enumerated row refuses it. |
 | `bad_shared_vocabulary_reads_ast` | rejected | `axle_sema_base` naming `axle_ast`: a descending edge, legal by layer and wrong by role. Only the enumerated row holds it. |
 | `good` | accepted | a manifest-only tree with no upward edge — and no `src/lib.rs`, so the derived pass reads no layer and must not treat that as drift. |
 

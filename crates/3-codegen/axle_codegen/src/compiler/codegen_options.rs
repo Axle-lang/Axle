@@ -8,8 +8,8 @@
 //! a set of decisions whose reasons sit beside the field they justify.
 
 use super::Compiler;
-use crate::hir_codegen::{CodegenOptions, ReleaseSize};
-use crate::units::UnitPlan;
+use axle_codegen_lower::units::UnitPlan;
+use axle_codegen_lower::{CodegenOptions, ReleaseSize};
 use axle_common::target::Target;
 
 impl Compiler {
@@ -56,7 +56,7 @@ impl Compiler {
 mod tests {
     use super::*;
     use crate::compiler::{AllocStats, DefaultLinkage, Profiling};
-    use crate::units::{BodyRole, BodySelection};
+    use axle_codegen_lower::units::{BodyRole, BodySelection};
     use axle_common::target::{Arch, Platform};
 
     /// A two-body split unit: a split never owns the whole program, which is the

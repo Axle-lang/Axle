@@ -5,7 +5,7 @@
 //! — an order of magnitude above a multiply — with a multiply-shift sequence
 //! driven by a magic pair
 //! `(M, shift)` — the same Hacker's-Delight sequence
-//! `hir_codegen::ops::const_div` emits for a *constant* divisor, but with the
+//! `axle_codegen_lower::ops::const_div` emits for a *constant* divisor, but with the
 //! magic computed **once** here in the loop preheader instead of at compile
 //! time. `axle_sdiv_magic` is `nofree` / `willreturn` / `memory(none)` (see
 //! `optimization::attrs::runtime_attrs`), so LLVM's LICM hoists the call out of

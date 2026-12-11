@@ -4,7 +4,7 @@
 
 **Why.** LLVM optimises only what it can prove. Sema knows far more about ownership and aliasing than the IR shows, and these annotations carry that knowledge across.
 
-**How.** `hir_codegen/optimization/` is the catalogue, folder by kind (`attrs/`, `metadata/`, `intrinsics/`). Each annotation reads a fact sema stamped on the HIR (CONV-001) and never derives its own.
+**How.** `axle_codegen_lower/src/optimization/` is the catalogue, folder by kind (`attrs/`, `metadata/`, `intrinsics/`). Each annotation reads a fact sema stamped on the HIR (CONV-001) and never derives its own.
 
 ```text
 sema (HIR stamps)  ──▶  codegen (transcribes)  ──▶  IR annotation  ──▶  LLVM pass
@@ -134,7 +134,7 @@ small body into every caller. `-O0` runs no pass at all: a floor that runs a
 handful of passes is a floor nobody can reason about, and a truly pass-free `-O0`
 is the anchor a debug-info pass attaches to.
 
-The `-O3` tail (`OptLevel::pass_pipeline_tail`, carried as `PassPipeline::tail`)
+The `-O3` tail (`MachineLevel::pass_pipeline_tail`, carried as `PassPipeline::tail`)
 re-runs the loop vectoriser once the spec has finished. A loop whose unit stride
 only becomes provable after the spec's own vectoriser slot (a rectangle fill
 through a 64-bit index into a raw plane) leaves the spec scalar; the second run
@@ -180,9 +180,9 @@ inline header load, so no call to it is left for the fold to inline (see the
 Limits / Uncabled section).
 
 The hottest primitives don't need this: `RefcountInc`/`Dec` and `ArenaAlloc`
-are already lowered inline as IR by `hir_codegen/alloc/refcount/` and
+are already lowered inline as IR by `axle_codegen_lower/src/alloc/refcount/` and
 `alloc/arena_inline.rs` / `alloc/arena_alloc.rs`. The container element
-acquisition `__string_clone` is lowered by `hir_codegen/builtins/string_clone.rs`
+acquisition `__string_clone` is lowered by `axle_codegen_lower/src/builtins/string_clone.rs`
 too, and the stdlib collections inline through the merged `STDLIB_BITCODE`.
 Measurement picks the targets, not principle.
 

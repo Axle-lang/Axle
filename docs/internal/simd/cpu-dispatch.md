@@ -383,7 +383,7 @@ slot.
 ## Shapes NOT routed through the runtime
 
 `RuntimeKernel::of(shape)`
-(`axle_codegen::hir_codegen::vector_builtins::runtime_kernel`) is the gate: a
+(`axle_codegen_lower::vector_builtins::runtime_kernel`) is the gate: a
 typed enum of exactly the four float shapes below, `None` for any other.
 
 | Variant | Shape | Kernel symbols |

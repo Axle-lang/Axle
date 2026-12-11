@@ -1,5 +1,5 @@
 //! Structural guard for the refcount inc/dec null-check elision
-//! (`axle_codegen::hir_codegen::alloc::refcount::PointerNullability`).
+//! (`axle_codegen_lower::alloc::refcount::PointerNullability`).
 //!
 //! A `Shared<T>` operand is non-null by construction (never `Nullable`),
 //! so its `RefcountInc` / `RefcountDec` lowering skips the guarded

@@ -1,8 +1,8 @@
 //! The split-binary half of
-//! [`Compiler::compile_hir_to_binary`](crate::Compiler::compile_hir_to_binary):
+//! [`Compiler::compile_hir_to_binary`](crate::compiler::Compiler::compile_hir_to_binary):
 //! what one codegen unit *is*, lowered into a context the kernel supplies.
 //!
-//! Entry invariant: a plan per unit ([`crate::units::plan`]) whose bodies
+//! Entry invariant: a plan per unit ([`axle_codegen_lower::units::plan`]) whose bodies
 //! partition the program. Exit invariant: one object file per unit, in unit
 //! order, every body defined exactly once across them.
 //!
@@ -17,17 +17,19 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use axle_codegen_lower::error::{internal_err, llvm_err_vec, CodegenError};
+use axle_codegen_lower::units::UnitPlan;
 use axle_common::Profiler;
 use axle_hir::HirProgram;
 
 use axle_codegen_llvm_kernel::ir::Context;
 use axle_codegen_llvm_kernel::machine::{self, UnitEmitError};
 
+use super::machine_level::MachineLevel;
 use super::Compiler;
 use crate::binary::{write_module, MachineSource, ObjectEmit, TargetCpu};
-use crate::error::{internal_err, llvm_err_vec, msg, CodegenError};
+use crate::error::msg;
 use crate::timings::{self, EMIT_DEPTH, IR_BUILD, LLVM_OPT, OBJ_EMIT};
-use crate::units::UnitPlan;
 
 /// What one unit spent, so a split build reports the stages a single-module
 /// build reports.
@@ -153,7 +155,7 @@ fn record_stage_maxima(prof: Option<&Profiler>, worst: UnitTimings) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::error::llvm_err;
+    use axle_codegen_lower::error::llvm_err;
 
     fn millis(n: u64) -> Duration {
         Duration::from_millis(n)

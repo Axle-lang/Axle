@@ -17,7 +17,6 @@ use std::sync::Once;
 
 use libfuzzer_sys::fuzz_target;
 
-use axle_codegen::hir_codegen;
 use axle_common::target::Target;
 use axle_codegen_llvm_kernel::ir::Context;
 use axle_parser::Parser;
@@ -65,7 +64,7 @@ fuzz_target!(|data: &[u8]| {
     LLVM_CONTEXT.with(|context| {
         // A sema-clean program codegen refuses is a missing sema check: `axle check`
         // accepted it and the build reports an internal error.
-        let module = match hir_codegen::compile_hir_to_module_with_meta(&hir, context, "fuzz", meta)
+        let module = match axle_codegen_lower::compile_hir_to_module_with_meta(&hir, context, "fuzz", meta)
         {
             Ok(module) => module,
             Err(error) => panic!("codegen refused a sema-clean program: {error:?}"),

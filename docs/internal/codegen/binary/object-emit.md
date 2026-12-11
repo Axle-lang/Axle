@@ -156,7 +156,8 @@ per axis: explicit flag > the baseline-or-host default.
 ## Optimization level
 
 The user's `-O` level **is** forwarded to the codegen scheduler:
-`OptLevel::to_machine()` maps `O0 → None`, `O1 → Less`,
+`MachineLevel::to_machine()`, the driver's reading of an `OptLevel`
+(`compiler/machine_level.rs`), maps `O0 → None`, `O1 → Less`,
 `O2`/`Os`/`Oz → Default`, `O3 → Aggressive` (the IR pipeline string
 carries the size-vs-speed signal for `Os`/`Oz`; see
 [`../optimization/overview.md`](../optimization/overview.md)).
@@ -198,7 +199,7 @@ worker threads.
 
 ### The layout is pinned before the first instruction, from the target
 
-`hir_codegen::ctx::module_target::pin` installs the triple **and** the data
+`axle_codegen_lower::ctx::module_target::pin` installs the triple **and** the data
 layout on the empty module, reading `CodegenOptions::target` (filled from
 `Compiler::effective_target`; `None` means the host). That ordering is not
 a preference: LLVM reads the ABI alignment of a load or store from the data

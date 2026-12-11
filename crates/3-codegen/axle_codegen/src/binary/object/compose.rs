@@ -7,6 +7,7 @@
 
 use std::path::{Path, PathBuf};
 
+use axle_codegen_lower::error::{emit_err, CodegenError};
 use axle_common::target::Target;
 use axle_common::timed;
 
@@ -19,7 +20,7 @@ use super::machine::write_module;
 use super::plan::{BinaryEmitPlan, MachineSource, ObjectEmit, TargetCpu};
 use super::scratch::{object_path, TempBuildDir};
 use crate::binary::in_process_lld::InProcessLld;
-use crate::error::{emit_err, msg, CodegenError};
+use crate::error::msg;
 use crate::timings;
 
 /// LLVM diagnostic label for the buffer wrapping an IR-text input in

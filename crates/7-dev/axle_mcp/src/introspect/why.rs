@@ -12,7 +12,7 @@
 //!
 //! Both are answerable because the compiler records them: the decision
 //! journal (`axle_hir::decision`) keeps `Applied(Reason)` / `Declined(Blocker)`
-//! per site, and the lowering attribution (`axle_codegen::attribution`) keeps
+//! per site, and the lowering attribution (`axle_codegen_lower::attribution`) keeps
 //! which node produced which SSA value. This module compiles *while those
 //! recorders are live* and joins the two.
 //!
@@ -27,8 +27,9 @@ use serde_json::json;
 use axle_hir::decision::{Blocker, Decision, Outcome, Subject};
 use axle_hir::{FunctionId, HirNodeId};
 
-use axle_codegen::attribution::{node_for_value, Lowering};
-use axle_codegen::{attribution, OptLevel};
+use axle_codegen::OptLevel;
+use axle_codegen_lower::attribution;
+use axle_codegen_lower::attribution::{node_for_value, Lowering};
 
 use crate::compile::{make_compiler, Unit};
 use crate::envelope::{Envelope, Verdict};

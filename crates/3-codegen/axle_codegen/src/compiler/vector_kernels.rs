@@ -19,6 +19,8 @@
 
 use std::borrow::Cow;
 
+use axle_codegen_lower::error::{llvm_err_vec as codegen_err_vec, CodegenError};
+use axle_codegen_lower::VectorKernels;
 use axle_hir::VectorMath;
 
 use axle_codegen_llvm_kernel::annotate::{self, AttrKind, FnAttrPlan};
@@ -28,8 +30,6 @@ use axle_codegen_llvm_kernel::module::{Linkage, Module};
 
 use super::pipeline::module_link_error;
 use super::Compiler;
-use crate::error::{llvm_err_vec as codegen_err_vec, CodegenError};
-use crate::hir_codegen::VectorKernels;
 use axle_common::target::Target;
 
 /// Inline the kernels into the loops that call them, then fold the constants
@@ -148,7 +148,7 @@ fn defined_kernels<'ctx>(module: &Module<'ctx>) -> Vec<Function<'ctx>> {
 mod tests {
     use super::*;
     use crate::compiler::AllocStats;
-    use crate::config::OptLevel;
+    use axle_codegen_lower::OptLevel;
 
     const PROBE_KERNEL: &str = "axle_vk_probe";
     const PROBE_IR: &[u8] = b"define void @axle_vk_probe() { ret void }";

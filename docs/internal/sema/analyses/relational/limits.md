@@ -161,7 +161,7 @@ facts the local engine carries:
 |---|---|---|
 | Whole-program data-invariant facts (contents of arrays) | not built | a new sema analysis feeding the `relational` domain, read by the `relational` row |
 | Alias oracle for calls that may reallocate an alias | not built | behind the three vetoes in `crates/2-sema/axle_sema_passes/src/hir_passes/loops/licm/invariance.rs`, `crates/2-sema/axle_sema_passes/src/hir_analyses/loops/loop_bounds_hoist/scan.rs` and `crates/2-sema/axle_sema_passes/src/hir_analyses/effects/call_effects.rs` |
-| `!invariant.load` on user-declared immutable fields | not built; only the RTTI class id carries it today | `crates/3-codegen/axle_codegen/src/hir_codegen/optimization/metadata/invariant_md.rs`, fed by a sema stamp |
+| `!invariant.load` on user-declared immutable fields | not built; only the RTTI class id carries it today | `crates/3-codegen/axle_codegen_lower/src/optimization/metadata/invariant_md.rs`, fed by a sema stamp |
 | `noalias` on borrowed parameters | not built | the parameter attributes in `docs/internal/codegen/optimization/attrs-param.md` |
 | Buffer supersession across a scope | not built; no consumer | `crates/2-sema/axle_sema_passes/src/hir_passes/idioms/realloc_idiom` |
 | Paired rewrite that hoists an in-loop allocation with its `free` | not built | a `realloc_idiom`-shaped rewrite beside `crates/2-sema/axle_sema_passes/src/hir_passes/idioms/realloc_idiom` |

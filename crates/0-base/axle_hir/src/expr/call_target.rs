@@ -23,7 +23,7 @@ use crate::tables::builtins::word_intrinsic;
 /// Variant support asymmetry: `Function` / `Method` / `Constructor`
 /// / `Builtin` / `VectorBuiltin` / `Indirect` are fully supported.
 /// `Import` is accepted by sema (so analysis on partial programs keeps
-/// walking) but rejected by `axle_codegen::hir_codegen::expr::calls` with
+/// walking) but rejected by `axle_codegen_lower::expr::calls` with
 /// `Unsupported(call_target_not_implemented(...))`. The HIR is
 /// deliberately more expressive than the backend so link-time import
 /// resolution can land independently without retooling the IR shape.
@@ -51,7 +51,7 @@ pub enum HirCallTarget {
     /// (`f32x8.splat(0.0)`, `v.fma(a, b, c)`, `f32x8(1.0, …, 8.0)`, …).
     /// `shape` carries the lane element kind + lane count; `op` selects
     /// the builtin. Codegen lowers via
-    /// `crates/3-codegen/axle_codegen/src/hir_codegen/vector_builtins/`.
+    /// `crates/3-codegen/axle_codegen_lower/src/vector_builtins/`.
     VectorBuiltin { shape: VectorShape, op: VectorOp },
     /// Indirect call through a function value — the callee expression is
     /// anything of `HirType::Function` (a `Local` / `Param` holding a
@@ -288,7 +288,7 @@ impl HirLValue {
     ///
     /// The walk is iterative and stays inside this method: a named helper over
     /// `&HirExpr` would be a fact derivation a caller could spell from
-    /// codegen, which CONV-001 sends to a reader in `hir_codegen/read/`
+    /// codegen, which CONV-001 sends to a reader in `axle_codegen_lower/src/read/`
     /// instead.
     #[allow(clippy::wildcard_enum_match_arm)]
     pub fn inline_index_root(&self) -> Option<LocalId> {

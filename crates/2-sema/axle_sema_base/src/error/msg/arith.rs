@@ -110,7 +110,7 @@ impl SemanticError {
     /// Right-hand side of integer `/` or `%` is a literal `0` — catch it at
     /// compile time, since integer division by zero traps. A non-literal
     /// divisor that turns out to be zero traps at run time through the guard in
-    /// `axle_codegen::hir_codegen::ops::div_guard`. Float `/` and `%` follow
+    /// `axle_codegen_lower::ops::div_guard`. Float `/` and `%` follow
     /// IEEE-754 and never raise this.
     pub fn division_by_zero(span: Span) -> Self {
         Self::with_hint(

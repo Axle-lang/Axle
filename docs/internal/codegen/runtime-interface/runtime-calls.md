@@ -1,6 +1,6 @@
 # `RuntimeCall` builder
 
-**What.** `RuntimeCall` in `crates/3-codegen/axle_codegen/src/hir_codegen/runtime/call_builder.rs`, the single fluent entry point for emitting a call into the runtime.
+**What.** `RuntimeCall` in `crates/3-codegen/axle_codegen_lower/src/runtime/call_builder.rs`, the single fluent entry point for emitting a call into the runtime.
 
 **Why.** Every runtime call needs the same four steps (declare, look up, build the call, unwrap the result). One builder means the declaration, the signature check and the void/value handling are written once.
 
@@ -10,10 +10,10 @@ The path from the ABI table to the emitted `call`, with the file that owns each 
 
 ```
  abi::runtime_fn row  (axle_common, one per symbol: signature + attributes)
-      │  declare_runtime(symbol)            hir_codegen/ctx/runtime_decl.rs
+      │  declare_runtime(symbol)            axle_codegen_lower/src/ctx/runtime_decl.rs
       ▼
  LLVM declaration  (signature from the row; runtime_attrs::apply attaches the catalogue attributes)
-      │  RuntimeCall::new(cg, symbol).arg(..)   hir_codegen/runtime/call_builder.rs
+      │  RuntimeCall::new(cg, symbol).arg(..)   axle_codegen_lower/src/runtime/call_builder.rs
       │    checks argument count and widths against the row
       ▼
  build / build_basic:  flush arena cursor ─► call ─► reload chunk slots
@@ -95,7 +95,7 @@ one list, the LLVM kernel's `CallArgs`, and no restatement of the types beside i
 for the two to disagree about. A pointer, an integer and a struct go through
 the same door.
 
-## Reading the value at a kind — `crates/3-codegen/axle_codegen/src/hir_codegen/runtime/returned.rs`
+## Reading the value at a kind — `crates/3-codegen/axle_codegen_lower/src/runtime/returned.rs`
 
 A site that reads a runtime call's value as an integer or a pointer goes
 through `returned::of_call::<K>(site, symbol)` (a call it emitted itself) or

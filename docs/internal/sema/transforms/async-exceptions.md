@@ -227,7 +227,7 @@ value is promoted across the suspension.
 - [`async-lowering.md`](async-lowering.md) — the base transform.
 - [`../../codegen/lowering/concurrency.md`](../../codegen/lowering/concurrency.md)
   — the resume and verb-dispatch codegen half.
-- `crates/3-codegen/axle_codegen/src/hir_codegen/exceptions/post_call_check.rs` —
+- `crates/3-codegen/axle_codegen_lower/src/exceptions/post_call_check.rs` —
   the post-call poll that routes the in-`try` throw to the catch.
 - `crates/4-runtime/axle_runtime/src/concurrency/carrier/drive.rs` — `axle_await`
   and `axle_coro_await`, both over `wait_consumed` (park or drive).

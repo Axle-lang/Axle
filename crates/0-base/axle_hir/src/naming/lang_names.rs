@@ -9,7 +9,7 @@ use axle_common::abi::fn_name;
 /// Used on both sides of the sema/codegen boundary so the two always
 /// agree on the same spelling — the param is named `self` when
 /// constructed in `hir_builder::function` and matched verbatim in
-/// `hir_codegen::functions` to locate `current_self`.
+/// `axle_codegen_lower::functions` to locate `current_self`.
 ///
 /// Re-exports [`axle_common::abi::fn_name::SELF_RECEIVER`], the single
 /// anchor for the receiver spelling shared by the parser, the HIR and

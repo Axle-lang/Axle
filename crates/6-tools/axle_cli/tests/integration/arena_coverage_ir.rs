@@ -17,7 +17,9 @@
 //! declared in a loop are not asserted here: their placement is held where the
 //! loop analysis is.
 
-use axle_codegen::{labels, OptLevel};
+use axle_codegen::OptLevel;
+
+use axle_codegen_lower::labels;
 use axle_common::abi::symbol;
 
 use super::arena_matrix_support::{assert_balanced_run, calls, raw_ir_of};

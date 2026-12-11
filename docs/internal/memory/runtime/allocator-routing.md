@@ -83,7 +83,7 @@ whatever its size.
 
 ## Codegen dispatch
 
-`hir_codegen/alloc/` dispatches on the variant:
+`axle_codegen_lower/src/alloc/` dispatches on the variant:
 
 | HIR variant | Lowering site | Runtime symbol |
 |---|---|---|
@@ -96,7 +96,7 @@ All four share a common tail (`alloc/heap.rs::lower_alloc`):
 
 1. Allocate storage
 2. `emit_memset_zero` — skipped when `read::class::needs_zero_init` is false
-   (`hir_codegen/read/class/policy.rs`). That function reads sema's
+   (`axle_codegen_lower/src/read/class/policy.rs`). That function reads sema's
    `HirProgram::requires_zero_init` map, keyed by the allocated `TypeId` and
    stamped by the `hir_analyses::zero_init` pass from each constructor's
    `HirFunction.ctor_inits_all`; an absent key reads as `true` (memset required). The array-allocation paths
@@ -197,7 +197,7 @@ from. See [`block-cache.md`](block-cache.md).
 
 ## Centralisation
 
-- All runtime calls go through `hir_codegen/runtime/call_builder.rs::RuntimeCall`.
+- All runtime calls go through `axle_codegen_lower/src/runtime/call_builder.rs::RuntimeCall`.
   The runtime function is declared once through `ProgramCodegen::declare_runtime`.
 - ABI names come from `axle_common::abi::symbol::*` — never
   hand-typed string literals on the codegen side.

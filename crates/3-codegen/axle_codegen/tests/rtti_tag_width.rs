@@ -36,7 +36,7 @@ use std::path::PathBuf;
 
 use axle_common::abi::rtti::TAG_KIND;
 
-use axle_codegen::labels;
+use axle_codegen_lower::labels;
 
 mod common;
 

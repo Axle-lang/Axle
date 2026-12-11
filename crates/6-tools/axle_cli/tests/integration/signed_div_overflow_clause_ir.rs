@@ -6,7 +6,9 @@
 //! clause's compare carries: present with no proof, absent with one, and the
 //! zero compare present in all three.
 
-use axle_codegen::{labels, OptLevel};
+use axle_codegen::OptLevel;
+
+use axle_codegen_lower::labels;
 
 use super::support::{emit_ir, workspace_root};
 

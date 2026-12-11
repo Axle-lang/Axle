@@ -86,7 +86,7 @@ Write long Markdown reports — **named for the problem, never generic, with the
 files. Each report contains, not in a separate file:
 
 1. The problem and its evidence (`file:line`), the conditions that produce it, its blast radius.
-2. A **viable target architecture** for the area (for `codegen/hir_codegen`: the folders, who owns what, the dispatch tree), drawn as **ASCII schemas with arrows and a legend**.
+2. A **viable target architecture** for the area (for `axle_codegen_lower`: the folders, who owns what, the dispatch tree), drawn as **ASCII schemas with arrows and a legend**.
 3. A **complete call tree** for the algorithm: every function named semantically, every case handled, so that **nothing unforeseen has a place to happen** — a table of cases × outcomes with no `_` row.
 4. The migration lots in dependency order, each with its proof and the tests it adds.
 5. What was **declined**, and why.

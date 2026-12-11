@@ -450,4 +450,4 @@ and `tests/samples/compile_pass/stdlib/text/string_builder_returned_through_appe
 
 | Page says | Code does | Kind | Evidence |
 |---|---|---|---|
-| `HirAllocStrategy::StdlibFfiHandle` has no producer and codegen refuses it with an internal error | `docs/internal/codegen/lowering/memory/allocation.md` still routes an array site's `StdlibFfiHandle` to the class's native constructor; `resolve_tier` errors on it | contradiction | `crates/3-codegen/axle_codegen/src/hir_codegen/alloc/tier_resolver.rs`, `resolve_tier` |
+| `HirAllocStrategy::StdlibFfiHandle` has no producer and codegen refuses it with an internal error | `docs/internal/codegen/lowering/memory/allocation.md` still routes an array site's `StdlibFfiHandle` to the class's native constructor; `resolve_tier` errors on it | contradiction | `crates/3-codegen/axle_codegen_lower/src/alloc/tier_resolver.rs`, `resolve_tier` |

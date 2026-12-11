@@ -591,7 +591,7 @@ pub const SIMD_DISPATCH_SHAPES: &[(&str, u32)] = &[("f32", 4), ("f32", 8), ("f64
 // A `mark` snapshots the allocator state into one `u64` that `reset_to_mark`
 // rewinds to, packed and unpacked in two places that must agree bit-for-bit —
 // the runtime (`axle_arena_mark` / `axle_arena_reset_to_mark`) and the
-// codegen-inlined fast path (`axle_codegen::hir_codegen::alloc::arena_inline`) — or a rewind restores a
+// codegen-inlined fast path (`axle_codegen_lower::alloc::arena_inline`) — or a rewind restores a
 // fabricated state, freeing a live object or leaking.
 //
 //   bits 48..64 — `chunks.len()`     (saturating 16-bit)
@@ -690,7 +690,7 @@ pub const CODEGEN_UNIT_MIN_WEIGHT: u64 = 10_000;
 /// function, so past a handful of units the extra ones buy nothing and each
 /// still pays the per-unit stdlib merge, its own LLVM context on its own
 /// thread, its own object file, and a longer linker command line. Applied in
-/// `axle_codegen::units::plan`, the one door both the derived count and an
+/// `axle_codegen_lower::units::plan`, the one door both the derived count and an
 /// explicit request go through, so an explicit request cannot open an
 /// unbounded number of threads.
 pub const CODEGEN_UNITS_MAX: usize = 8;

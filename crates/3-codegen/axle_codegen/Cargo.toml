@@ -6,13 +6,12 @@ license.workspace = true
 authors.workspace = true
 
 [dependencies]
-axle_codegen_core.workspace = true
+axle_codegen_lower.workspace = true
 axle_codegen_llvm_kernel.workspace = true
 axle_link.workspace = true
 axle_common.workspace = true
 axle_diagnostics.workspace = true
 axle_hir.workspace = true
-thiserror.workspace = true
 
 [dev-dependencies]
 # axle_ast is retired from dev-deps — every in-crate

@@ -130,8 +130,8 @@ enum.
 
 ## Codegen projection
 
-`hir_codegen/functions/declare.rs`'s `DeclaredAttrs::with_purity` hands the sema-stamped
-`MemoryEffect` to `memory_effect_spec` (`hir_codegen/optimization/attrs/memory_effect.rs`), which maps it onto the
+`axle_codegen_lower/src/functions/declare.rs`'s `DeclaredAttrs::with_purity` hands the sema-stamped
+`MemoryEffect` to `memory_effect_spec` (`axle_codegen_lower/src/optimization/attrs/memory_effect.rs`), which maps it onto the
 L0 kernel's position-independent `MemoryEffectSpec` (or `None` for the
 variants equal to LLVM's implicit default) and files it as a field of the
 declaration's `FnAttrPlan`. `MemoryEffectSpec::pack` (`axle_codegen_llvm_kernel/src/annotate/attributes/effects.rs`) then encodes the
@@ -168,4 +168,4 @@ only emits them when every access is provably parameter-rooted.
 | Item | State | Where it would plug in |
 |---|---|---|
 | `WriteOnly`, `ArgMemWrite`, `InaccessibleMem` in `MemoryEffect` | Reserved: the classifier never produces them | The write-through / escape walker in `purity.rs` |
-| `InaccessibleMemRead`, `ArgAndInaccessibleMem` | Not produced by the sema classifier; already stamped codegen-side on runtime declarations | `crates/3-codegen/axle_codegen/src/hir_codegen/optimization/attrs/runtime_attrs/catalogue.rs` (no sema stamp exists) |
+| `InaccessibleMemRead`, `ArgAndInaccessibleMem` | Not produced by the sema classifier; already stamped codegen-side on runtime declarations | `crates/3-codegen/axle_codegen_lower/src/optimization/attrs/runtime_attrs/catalogue.rs` (no sema stamp exists) |

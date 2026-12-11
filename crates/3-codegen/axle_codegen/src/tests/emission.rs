@@ -38,7 +38,7 @@ fn compile_hir_to_ir_roundtrips_for_minimal_program() {
 
     let ir = Compiler::new("hir_smoke")
         .compile_hir_to_ir_str(&hir)
-        .expect("hir_codegen must produce IR");
+        .expect("the lowering must produce IR");
     assert!(
         ir.contains("define"),
         "IR must define at least one function"
@@ -72,7 +72,7 @@ fn returns_fresh_alloc_stamps_return_noalias_end_to_end() {
 
     let ir = Compiler::new("fresh_noalias")
         .compile_hir_to_ir_str(&hir)
-        .expect("hir_codegen must produce IR");
+        .expect("the lowering must produce IR");
     // The `malloc` declaration carries its own `noalias`, so only the `@make`
     // define line proves anything.
     let make_def = ir
@@ -110,7 +110,7 @@ fn no_fresh_alloc_stamp_omits_return_noalias_end_to_end() {
 
     let ir = Compiler::new("no_fresh_noalias")
         .compile_hir_to_ir_str(&hir)
-        .expect("hir_codegen must produce IR");
+        .expect("the lowering must produce IR");
     // The `malloc` declaration carries an unrelated `noalias`.
     let id_def = ir
         .lines()

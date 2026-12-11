@@ -28,13 +28,10 @@ use std::path::{Path, PathBuf};
 use syn::visit::{self, Visit};
 use syn::{Item, UseTree};
 
+use super::scope::CODEGEN;
 use super::{impl_item_is_test_gated, item_is_test_gated, line_of, Pass};
 use crate::corpus::Corpus;
 use crate::report::{Finding, Report, Rule};
-
-/// The crate this rule is about. The kernel names LLVM because it is the one
-/// place that should.
-const CRATE: &str = "axle_codegen";
 
 /// The identifier being counted.
 const NAME: &str = "inkwell";
@@ -56,7 +53,7 @@ impl Pass for InkwellDoesNotGrow {
     fn run(&self, corpus: &Corpus, report: &mut Report) {
         let mut per_folder: Vec<(String, usize, PathBuf, usize)> = Vec::new();
         for file in corpus.production() {
-            if file.crate_name() != Some(CRATE) {
+            if !CODEGEN.covers(file) {
                 continue;
             }
             let Some(folder) = folder_of(&file.path) else {

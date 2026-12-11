@@ -18,11 +18,10 @@
 use syn::visit::{self, Visit};
 use syn::{Item, UseTree};
 
+use super::scope::CODEGEN;
 use super::{impl_item_is_test_gated, item_is_test_gated, line_of, Pass};
 use crate::corpus::Corpus;
 use crate::report::{Finding, Report, Rule};
-
-const CRATE: &str = "axle_codegen";
 
 /// The traits a walker is written against.
 const VISITORS: [&str; 2] = ["HirVisit", "HirVisitMut"];
@@ -36,7 +35,7 @@ impl Pass for HirVisitInCodegen {
 
     fn run(&self, corpus: &Corpus, report: &mut Report) {
         for file in corpus.production() {
-            if file.crate_name() != Some(CRATE) {
+            if !CODEGEN.covers(file) {
                 continue;
             }
             let mut v = Walk { out: Vec::new() };

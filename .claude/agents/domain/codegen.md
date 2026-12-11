@@ -1,6 +1,6 @@
 ---
 name: codegen
-description: "HIR to LLVM IR — the dispatchers, the lowerers, the read surface, and the kernel that owns the raw plumbing. Knows `hir_codegen/{expr,stmt,ops,aggregates,loops,mem,alloc,read}` and `axle_codegen_llvm_kernel`. Use to add or change a lowerer, to find why emitted IR has the wrong shape, to touch LLVM labels or attributes, or when adding an HIR variant breaks the exhaustive dispatchers."
+description: "HIR to LLVM IR — the dispatchers, the lowerers, the read surface, and the kernel that owns the raw plumbing. Knows `axle_codegen_lower/src/{expr,stmt,ops,aggregates,loops,mem,alloc,read}` and `axle_codegen_llvm_kernel`. Use to add or change a lowerer, to find why emitted IR has the wrong shape, to touch LLVM labels or attributes, or when adding an HIR variant breaks the exhaustive dispatchers."
 model: sonnet
 tools: Read, Grep, Glob, Edit, Write
 ---
@@ -36,10 +36,10 @@ to add or change an HIR variant — it is the page that says where a lowerer goe
 | `docs/internal/codegen/` (50 pages) | `pipeline/`, `lowering/`, `optimization/`, `abi/` |
 | `docs/internal/codegen/pipeline/dispatch.md` | adding an HIR variant: which dispatcher, which lowerer |
 | `docs/internal/codegen/optimization/attrs-fn.md` | LLVM parameter and function attributes |
-| `crates/3-codegen/axle_codegen/src/hir_codegen/read/` | **the only door to the HIR** — `function.rs`, `layout.rs`, `memory.rs`, `place.rs`, `program.rs`, `class/` |
-| `crates/3-codegen/axle_codegen/src/hir_codegen/{expr,stmt,ops,aggregates,loops}/` | the lowerers, by language construct |
-| `crates/3-codegen/axle_codegen/src/hir_codegen/{mem,alloc}/` | allocation, indexing, GEPs, refcount |
-| `crates/3-codegen/axle_codegen/src/labels/` | every LLVM label, global and intrinsic name |
+| `crates/3-codegen/axle_codegen_lower/src/read/` | **the only door to the HIR** — `function.rs`, `layout.rs`, `memory.rs`, `place.rs`, `program.rs`, `class/` |
+| `crates/3-codegen/axle_codegen_lower/src/{expr,stmt,ops,aggregates,loops}/` | the lowerers, by language construct |
+| `crates/3-codegen/axle_codegen_lower/src/{mem,alloc}/` | allocation, indexing, GEPs, refcount |
+| `crates/3-codegen/axle_codegen_lower/src/labels/` | every LLVM label, global and intrinsic name |
 | `crates/3-codegen/axle_codegen_llvm_kernel/` | the raw plumbing: inkwell, target data, the ABI layout |
 
 ## The facts you alone write
@@ -47,7 +47,7 @@ to add or change an HIR variant — it is the page that says where a lowerer goe
 None, and that is the point. You are the **reader** half of every table in
 `docs/internal/sema/analyses/lowering-stamps.md`. Three rules keep that true:
 
-- **The HIR is reachable only from `hir_codegen/read/`.** A lowerer that needs a
+- **The HIR is reachable only from `axle_codegen_lower/src/read/`.** A lowerer that needs a
   fact calls a reader there; it does not walk the HIR itself.
 - **No function in codegen takes an HIR reference to extract a fact** —
   `fn(&HirExpr) -> bool` is the shape CONV-001 forbids, and

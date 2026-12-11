@@ -113,3 +113,6 @@ windows-sys.workspace = true
 # `hir_ab.rs` test reconstructs the pipeline to compare AST vs HIR
 # codegens — needs access to the individual stages.
 axle_stdlib.workspace = true
+# The IR-text suites read the label table and the lowering attribution from
+# the crate that owns them; the binary itself drives `axle_codegen` alone.
+axle_codegen_lower.workspace = true

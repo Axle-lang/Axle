@@ -6,7 +6,7 @@
 
 **How.** Lowerers import `LL_*` constants or call an `ll_*` factory. A literal in argument position is a lint finding.
 
-`crates/3-codegen/axle_codegen/src/labels/` carries the LLVM label strings
+`crates/3-codegen/axle_codegen_lower/src/labels/` carries the LLVM label strings
 codegen uses. Its `mod.rs` only declares the family files and re-exports them
 flat, so every name is spelled `labels::LL_*` whichever file holds it. The
 kernel (`axle_codegen_llvm_kernel`) cannot reach this module, so it names its own
@@ -16,7 +16,7 @@ form and rejects a literal spelled inline at the call.
 ## The family files
 
 A file is named for the construct whose lowering emits its names, mirroring the
-folders of `hir_codegen/`.
+folders of `axle_codegen_lower/src/`.
 
 | File | What it names |
 |---|---|
@@ -216,7 +216,7 @@ homes rather than inline, on the same anti-drift principle:
   `axle_panic_msg`:
   - The division divisor-guard messages (scalar + vector, zero-divisor
     and `INT_MIN / -1` overflow) live in
-    `hir_codegen::ops::guard_msg` — the scalar (`arith.rs`) and
+    `axle_codegen_lower::ops::guard_msg` — the scalar (`arith.rs`) and
     lane-wise (`vector_div_guard.rs`) guards phrase the identical
     failure through the one module.
   - The array-alloc guard messages (`ARRAY_ALLOC_SIZE_OVERFLOW_MSG`,
@@ -243,4 +243,4 @@ homes rather than inline, on the same anti-drift principle:
 |---|---|---|
 | Labels named by file-local `const`s inside `axle_codegen_llvm_kernel` sit outside `labels/` | Accepted by the lint, not centralised | A kernel-side label table that `labels/` re-exports, in `axle_codegen_llvm_kernel/src/` |
 | The index type of the `ll_*` factories is `u32` for some and `usize` for others | Not unified | One index newtype shared by `ll_field_gep`, `ll_match_arm` and `ll_try_handler` in `labels/` |
-| Runtime-abort strings have two homes: the division messages in `hir_codegen::ops::guard_msg`, the array messages in `axle_common::abi` | Two SSOTs for one kind of string | A move of `guard_msg`'s strings into `axle_common::abi`, next to the array messages |
+| Runtime-abort strings have two homes: the division messages in `axle_codegen_lower::ops::guard_msg`, the array messages in `axle_common::abi` | Two SSOTs for one kind of string | A move of `guard_msg`'s strings into `axle_common::abi`, next to the array messages |

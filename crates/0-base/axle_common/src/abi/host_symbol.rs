@@ -20,6 +20,6 @@
 /// false for every table, which suppresses the hint rather than misapplying it.
 ///
 /// Called once per function, from the entry block, so no loop carries it — see
-/// `hir_codegen::mem::prefetch`. Its catalogue row is `memory(inaccessiblemem:
+/// `axle_codegen_lower::mem::prefetch`. Its catalogue row is `memory(inaccessiblemem:
 /// rw)`: the body reads its own atomic on every call and fills it on the first.
 pub const LLC_BYTES: &str = "__axle_llc_bytes";

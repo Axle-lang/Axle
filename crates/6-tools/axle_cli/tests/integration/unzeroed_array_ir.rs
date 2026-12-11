@@ -6,7 +6,9 @@
 //! Read raw: the point is what codegen emitted for each choice, and the sample
 //! keeps one allocation per function so none is read through another's.
 
-use axle_codegen::{labels, OptLevel};
+use axle_codegen::OptLevel;
+
+use axle_codegen_lower::labels;
 use axle_common::abi::symbol;
 
 use super::support::{call_needle, function_body, raw_ir, raw_ir_at};

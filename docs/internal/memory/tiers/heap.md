@@ -65,13 +65,13 @@ A heap array carries three guards, and they answer three different questions. Th
 |---|---|---|---|---|
 | Non-negativity | `count >= 0` | `alloc_routing` on a dynamic or negative-literal count | codegen | An unsigned read of a negative count is a huge size |
 | Bounds | `count x sizeof(elem) + header <= u64::MAX` | the interval `range` records for the count node, read as a `CountBound` | codegen | A wrapped product under-allocates a buffer whose header still records the full count |
-| Allocation refused | the returned pointer is not null | nothing — unconditional | codegen (`hir_codegen::mem::array_alloc_guards::emit_checked_alloc`) | Without it, the header write goes to `ptr - 8`. Through a null pointer that is a store near the top of the address space, so a refusal would fault with no message. The guard aborts with a message instead |
+| Allocation refused | the returned pointer is not null | nothing — unconditional | codegen (`axle_codegen_lower::mem::array_alloc_guards::emit_checked_alloc`) | Without it, the header write goes to `ptr - 8`. Through a null pointer that is a store near the top of the address space, so a refusal would fault with no message. The guard aborts with a message instead |
 
 The third is unconditional because there is no fact to stamp: a machine can refuse any request. It is emitted once per **emitter**, in front of the three allocator tiers rather than inside them — `new T[n]` guards in `mem::new_array`, `T[N](v)` in `aggregates::array::alloc` (`try_calloc_buffer`). Both message with `ARRAY_ALLOC_OUT_OF_MEMORY_MSG` and exit 1, which is what separates it at an abort site from the two above: those name a request the program should never have made, this one a request the machine could not honour.
 
 Sema's `alloc_routing` runs before interval analysis, so only literal counts are known then. A dynamic `count` gets `ArrayCountCheck::RequireNonNegative` conservatively; `array_count_check_downgrade` re-asks after `range` proves the ceiling and can downgrade to `None` (eliminating the guard); it does the same for the headered `T[n](v)`, both allocations holding the one `count_proof`, so codegen decides neither guard. It is write-monotone — it only ever writes `None` — so an un-run pass leaves every guard standing. A non-negative literal (including `0`) carries `None` from the start.
 
-The overflow guard is never elided on the strength of non-negativity: non-negativity is what makes the product's *unsigned* reading meaningful, not what bounds it. What discharges it is stated by `CountBound` (`hir_codegen::mem::array_size`), one variant per reason a caller has for knowing the total fits:
+The overflow guard is never elided on the strength of non-negativity: non-negativity is what makes the product's *unsigned* reading meaningful, not what bounds it. What discharges it is stated by `CountBound` (`axle_codegen_lower::mem::array_size`), one variant per reason a caller has for knowing the total fits:
 
 | `CountBound` | Held by | Discharges the trap when |
 |---|---|---|

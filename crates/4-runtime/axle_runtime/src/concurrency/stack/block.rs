@@ -4,7 +4,7 @@
 //! **Reserve / commit / let the fault grow it** rather than a copied stack:
 //! growing a copy relocates every interior pointer in the live frames, which
 //! needs stack maps, and this compiler has no unwinder to supply them because
-//! its exceptions are *polled* (`axle_codegen::hir_codegen::exceptions`). A
+//! its exceptions are *polled* (`axle_codegen_lower::exceptions`). A
 //! reserved region needs neither: the fault at the guard commits the next page
 //! and the instruction resumes, at one `mprotect` per boundary crossed, and the
 //! resident set stays at the initial commit until the task descends.

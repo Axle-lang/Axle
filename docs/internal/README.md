@@ -38,7 +38,7 @@ binary, linked with the four runtime staticlibs
 
 1. **`overview/philosophy.md`** — language philosophy (no-GC, no-borrow-checker, Kotlin-like readability)
 2. **`overview/pipeline.md`** — how AST → HIR → LLVM fits together
-3. **`overview/crate-layout.md`** — the 33 crates and the L0-L4 layering rules
+3. **`overview/crate-layout.md`** — the 34 crates and the L0-L4 layering rules
 4. **`overview/kernels.md`** — the L0 kernels (pass scheduler, fixpoint / interval domain, the back end's neutral core, guarded IR builder)
 5. **`overview/ports.md`** — how one module path gets a per-backend implementation with no `#[cfg]`
 6. **`north-star.md`** — the coherent target surface (trait / `=>` / bounds / `match type` / `@derive`) and what is shipped vs design-only
@@ -71,7 +71,7 @@ Files without a marker describe production code.
 
 ## Per-crate docs
 
-The workspace has 33 crates. Two more — `axle_fuzz` and
+The workspace has 34 crates. Two more — `axle_fuzz` and
 `axle_fuzz_kernel` — sit outside it (`exclude` in the root `Cargo.toml`)
 because they are nightly-only `cargo-fuzz` targets; `crates/7-dev/axle_fuzz/seed_corpus.sh`
 fills their corpus from `tests/samples/`, since coverage-guided fuzzing
@@ -96,6 +96,7 @@ Each crate carries its own README :
 | `axle_fmt` | `crates/6-tools/axle_fmt/README.md` |
 | `axle_codegen_core` | `crates/3-codegen/axle_codegen_core/README.md` |
 | `axle_codegen_llvm_kernel` | `crates/3-codegen/axle_codegen_llvm_kernel/README.md` |
+| `axle_codegen_lower` | `crates/3-codegen/axle_codegen_lower/README.md` |
 | `axle_codegen` | `crates/3-codegen/axle_codegen/README.md` |
 | `axle_link` | `crates/3-codegen/axle_link/README.md` |
 | `axle_runtime` | `crates/4-runtime/axle_runtime/README.md` |
@@ -127,6 +128,6 @@ Each crate carries its own README :
 
 | Page says | Code does | Kind | Evidence |
 |---|---|---|---|
-| SIMD row: the `VectorOp` builtins and dispatch kernels are where it "would plug in" | Both already exist and are wired: codegen `vector_builtins`, runtime `simd_dispatch` | wrong | `crates/3-codegen/axle_codegen/src/hir_codegen/vector_builtins/mod.rs`, `crates/4-runtime/axle_runtime/src/simd_dispatch/mod.rs` |
+| SIMD row: the `VectorOp` builtins and dispatch kernels are where it "would plug in" | Both already exist and are wired: codegen `vector_builtins`, runtime `simd_dispatch` | wrong | `crates/3-codegen/axle_codegen_lower/src/vector_builtins/mod.rs`, `crates/4-runtime/axle_runtime/src/simd_dispatch/mod.rs` |
 | Area table: `simd/` is "SIMD types + auto-vectorize (PARTIAL)" | `simd/README.md` STATUS: typed surface is shipped; only the sema auto-vectoriser is PARTIAL | contradiction (`simd/README.md`) | `docs/internal/simd/README.md` |
 | Status convention: unshipped pages carry `> **STATUS** : SPEC ONLY` | `gpu/` pages carry no STATUS line; `gpu/README.md` uses a bare `SPEC ONLY — NOT IMPLEMENTED` blockquote | contradiction (`gpu/README.md`) | `docs/internal/gpu/README.md` |

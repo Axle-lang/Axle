@@ -6,7 +6,7 @@
 
 **How.** A raise either writes a failure record and returns a tag, or stashes into a thread-local slot. Every call site that can fail polls for it and branches to a dispatch chain.
 
-`hir_codegen/exceptions/` — Axle's try/catch implementation is a
+`axle_codegen_lower/src/exceptions/` — Axle's try/catch implementation is a
 **polling design** (the failure transport in its polling form), not strict LLVM-EH.
 
 Two transports carry a failure out of a callee. A function carries one or the
@@ -379,7 +379,7 @@ Two more sites take the same path:
 
   When it names a release, `emit_polled_unwind_check_abandoning` runs it through
   `AbandonedBlock::release`
-  (`crates/3-codegen/axle_codegen/src/hir_codegen/alloc/abandoned.rs`: `free`
+  (`crates/3-codegen/axle_codegen_lower/src/alloc/abandoned.rs`: `free`
   for a heap block, the refcounted release for a shared one) on the arm ahead of
   those locals. The object is not built, so no destructor runs, and the arm stays
   out of the shared-arm cache, since the address is the site's own.

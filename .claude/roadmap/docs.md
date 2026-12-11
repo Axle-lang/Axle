@@ -100,8 +100,8 @@ that of a vanished mechanism, and the sentence around it is then wrong beyond th
 |---|---|---|
 | `hir_passes::string_acquire` | `synth_destructors/owned_string_fields.rs`, `axle_codegen/.../builtins/string_clone.rs` | `hir_passes/memory/string_acquire` |
 | `hir_passes::payload_binder_move` | `hir_checks/ownership/flow/transfers.rs` | `hir_passes/memory/payload_binder_move.rs` |
-| `crate::hir_codegen::functions::bind_params` | `axle_codegen/.../read/function.rs` | the function is `bind_parameters`, in a private module |
-| `crate::hir_codegen::mem::array_size` as the reader of the ceiling | doc of `proven_count_ceiling`, `read/program.rs` | the reader would be `mem::new_array` |
+| `crate::functions::bind_params` | `axle_codegen/.../read/function.rs` | the function is `bind_parameters`, in a private module |
+| `crate::mem::array_size` as the reader of the ceiling | doc of `proven_count_ceiling`, `read/program.rs` | the reader would be `mem::new_array` |
 
 **Sentences whose meaning is in doubt**
 

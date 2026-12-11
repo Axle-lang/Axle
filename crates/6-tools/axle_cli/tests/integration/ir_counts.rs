@@ -10,7 +10,7 @@
 //! or invert. After `accessor_coalesce` an undischarged `get(i) ?? d` is a ternary,
 //! and `lower_diamond` is the only emitter of an `ifx.then` block.
 
-use axle_codegen::labels;
+use axle_codegen_lower::labels;
 use axle_common::abi::symbol;
 
 use super::support::call_needle;

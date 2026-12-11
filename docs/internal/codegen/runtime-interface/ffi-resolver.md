@@ -19,7 +19,7 @@
  fn_name key ──► abi::runtime_fn row ──► runtime_symbol(key) ──► declare_runtime / RuntimeCall
 ```
 
-`crates/3-codegen/axle_codegen/src/abi_resolver.rs::AbiResolver` — resolves
+`crates/3-codegen/axle_codegen_lower/src/abi_resolver.rs::AbiResolver` — resolves
 **internal roles** (`StringConcat`, `ArrayIndexGet`, …) to concrete FFI
 symbols via `StdlibMetadata`.
 

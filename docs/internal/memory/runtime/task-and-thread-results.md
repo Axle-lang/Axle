@@ -82,7 +82,7 @@ both read it through `AwaitedValues`. Other readers keep the older answer, a lea
 `join()` yields nothing, so no consumer narrows the value. The launch thunk releases
 it on the worker right after the target returns. The release is stamped as
 `SpawnResult::Discarded(release)` on the launch, and emitted by
-`hir_codegen/concurrency/discard.rs`.
+`axle_codegen_lower/src/concurrency/discard.rs`.
 
 | Value | Release on the worker |
 |---|---|
@@ -109,7 +109,7 @@ or a free through the wrong primitive.
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| Thread entries that return an owned value of a shape with no stamped release (a tuple with owned fields, a handle class) | left alone, which leaks | `hir_codegen/concurrency/discard.rs` and the stamped `SpawnResult::Discarded` |
+| Thread entries that return an owned value of a shape with no stamped release (a tuple with owned fields, a handle class) | left alone, which leaks | `axle_codegen_lower/src/concurrency/discard.rs` and the stamped `SpawnResult::Discarded` |
 
 ## See also
 

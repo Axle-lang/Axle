@@ -10,6 +10,8 @@ use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
 use std::{fs, thread};
 
+use axle_codegen_lower::error::{llvm_err_vec as codegen_err_vec, CodegenError};
+use axle_codegen_lower::units::{self, EmittedSet, UnitPlan};
 use axle_common::{timed, Profiler};
 use axle_link::system_libs::{HostPaths, SystemLibs};
 use axle_link::RuntimeArchives;
@@ -18,16 +20,16 @@ use axle_codegen_llvm_kernel::ir::{Context, Function};
 use axle_codegen_llvm_kernel::machine::{EmitFormat, Reloc};
 use axle_codegen_llvm_kernel::module::Module;
 
+use super::machine_level::MachineLevel;
 use super::pipeline;
 use super::{parallel, Compiler, DefaultLinkage};
 use crate::binary::{
     self, module_to_binary_with_cpu, module_to_binary_with_machine, object_path, objects_to_binary,
     BinaryEmitPlan, MachineSource, ObjectEmit, TargetCpu,
 };
-use crate::error::{llvm_err_vec as codegen_err_vec, msg, CodegenError};
+use crate::error::msg;
 use crate::post_link;
 use crate::timings::{EMIT_LINK, IR_BUILD, LLVM_OPT, REACH_PROBE, STAGE_DEPTH};
-use crate::units::{self, EmittedSet, UnitPlan};
 
 impl Compiler {
     /// Compile a [`HirProgram`](axle_hir::HirProgram) to LLVM IR text, after
@@ -240,7 +242,7 @@ impl Compiler {
     ///
     /// An explicit `--codegen-units` wins; otherwise the count follows the
     /// program's stamped weight and the machine's parallelism
-    /// ([`crate::units::unit_count_for`]), cross-compile included.
+    /// ([`axle_codegen_lower::units::unit_count_for`]), cross-compile included.
     fn unit_plans(&self, hir: &axle_hir::HirProgram, probe: &Module<'_>) -> Vec<UnitPlan> {
         // The pin is answered without reading the probe.
         if self.codegen_units == Some(1) {
@@ -407,7 +409,7 @@ mod tests {
 
     use super::{defined_symbols, ensure_parent_dir};
     use crate::compiler::{Compiler, DefaultLinkage, FinalArtifact};
-    use crate::error::CodegenError;
+    use axle_codegen_lower::error::CodegenError;
 
     /// A final ELF/Linux executable would resolve to `Static`, but the blob
     /// path stays `PIC`: absolute relocations in a relocatable blob break the

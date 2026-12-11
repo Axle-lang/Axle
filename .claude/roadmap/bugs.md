@@ -194,7 +194,7 @@ throw in a loop leak one allocation per turn.
 `concurrency/async_catch_reads_exception_field.axle`, `concurrency/async_throw_with_a_borrowed_message_then_cancel.axle`, `concurrency/await_all_throws_first.axle`, `concurrency/thread_entry_throws_a_borrowed_message.axle`, `exceptions/catch_rethrows_its_message_in_another_exception.axle`, `exceptions/caught_exception_message_reads_field_zero.axle`.
 Each is measured by `axle build -O 2 --alloc-stats`, then by running the binary.
 
-**Where**: `crates/2-sema/axle_sema_passes/src/hir_passes/memory/exception_message.rs` ; `crates/4-runtime/axle_runtime/src/exception/` (`free.rs`, `native_throw`) ; `crates/3-codegen/axle_codegen/src/hir_codegen/exceptions/caught_object.rs`.
+**Where**: `crates/2-sema/axle_sema_passes/src/hir_passes/memory/exception_message.rs` ; `crates/4-runtime/axle_runtime/src/exception/` (`free.rs`, `native_throw`) ; `crates/3-codegen/axle_codegen_lower/src/exceptions/caught_object.rs`.
 
 **Guard**: the sweep `every_run_sample_releases_what_it_allocates_or_says_why_not`
 (`crates/6-tools/axle_cli/tests/integration/alloc_balanced.rs`). A corrected sample
@@ -1188,13 +1188,13 @@ then the block is released. As with a class, the payload is not synchronised: it
 be nullable (`E0001`, see `types.md`): its return shape is to be decided.
 
 **What blocks**: codegen assumes a class pointer where a struct is an inline aggregate
-(`hir_codegen/alloc/transitions.rs`, `emit_share_owned`), so removing the refusal without the
+(`axle_codegen_lower/src/alloc/transitions.rs`, `emit_share_owned`), so removing the refusal without the
 shared-block layout brings back an internal codegen error.
 
 **Guard**: the `compile_fail` for E0789 stays until the implementation lands; then a
 `compile_pass` that shares a struct, written through one handle and read through the other.
 
-**Where**: `crates/3-codegen/axle_codegen/src/hir_codegen/alloc/transitions.rs`
+**Where**: `crates/3-codegen/axle_codegen_lower/src/alloc/transitions.rs`
 (`emit_share_owned`), `crates/2-sema/axle_sema_passes/src/hir_checks/types/shared_value_type.rs`
 (the refusal to lift), `crates/2-sema/axle_sema_lowering/src/hir_builder/expr/mem/` (the `share` verb).
 **Size**: M. **Severity**: 🟡.
@@ -1529,10 +1529,10 @@ Raised by the re-read and left by the reviewers for lack of proof. The probe in 
 | exit retention no longer holds an adopted `own` parameter | `drop_insertion/walk/exit_retention.rs` (`held_with`) | `fn f(own p: T[]) { g(p); return; }` where `g` keeps the array |
 | an explicit `drop` then `return` expects a second release guarded by a flag, recognised by the name's prefix | `drop_insertion/exit_paths_tests.rs` | `let a = new T(); if (c) { drop a; } return 0;` |
 | the escape rule of `StructInit` is stated by two gates with different predicates | `hir_passes/memory/escape/collector/` | a struct literal that captures a returned allocation |
-| the `Borrows` refusal exists only on the decrement gate | `hir_codegen/alloc/refcount/dec.rs`, `inc.rs` | an increment on a borrowed parameter |
+| the `Borrows` refusal exists only on the decrement gate | `axle_codegen_lower/src/alloc/refcount/dec.rs`, `inc.rs` | an increment on a borrowed parameter |
 | the guard `if/while (i < xs.length)` set at construction stays valid when `xs`, whose address is taken, is rewritten through a pointer before the access | `hir_builder/bounds/**` (`invalidate_place` only sees `&xs` and a write by name) | `var p = &xs; if (i < xs.length) { unsafe { *p = ys; } s = xs[i]; }` with `ys` shorter: an « out of bounds » stop expected |
 
-The paths are under `crates/2-sema/axle_sema/src/` except `hir_codegen` (`crates/3-codegen/axle_codegen/src/`).
+The paths are under `crates/2-sema/axle_sema/src/` except the lowerers (`crates/3-codegen/axle_codegen_lower/src/`).
 
 **Size**: S per probe.
 
@@ -1668,7 +1668,7 @@ MINIMAL REPRO (to build, not yet written): `var g : i32[];` a global; `fn poke(n
 MISSING FACT: a proof (or a stamp) that a local's storage is not reachable from any global once the callee is called, or the refusal of the scalar-argument rule when a global of a matching type exists.
 
 **Guard**: a `compile_pass` with the repro above and its `EXPECTED_EXIT` (2), kept red on the current rule if the repro is confirmed; the rule narrowed or proven in the same commit.
-**Where**: `crates/2-sema/axle_sema_passes/src/hir_analyses/effects/call_effects.rs` (`preserves_caller_locals`), `crates/3-codegen/axle_codegen/src/hir_codegen/expr/calls.rs` (the cache clear).
+**Where**: `crates/2-sema/axle_sema_passes/src/hir_analyses/effects/call_effects.rs` (`preserves_caller_locals`), `crates/3-codegen/axle_codegen_lower/src/expr/calls.rs` (the cache clear).
 **Size**: M
 **Source**: `.claude/audit/proposals/sema-analyses/2026-11-18-callee-writes-and-schema-bundle.md` (Open questions, last item)
 
@@ -1679,7 +1679,7 @@ The review notes that a failed allocation is handled differently per tier: the a
 MISSING FACT: the policy per tier, written as one rule, and the decision whether an allocation failure is a diagnostic, an abort, or a catchable error.
 
 **Guard**: a runtime test per tier that forces the failure path (the allocator returning null) and pins the chosen behaviour.
-**Where**: `crates/4-runtime/axle_runtime/src/mem/` (the arena slow path, the heap, the huge allocator, `Shared`), `crates/3-codegen/axle_codegen/src/hir_codegen/alloc/`.
+**Where**: `crates/4-runtime/axle_runtime/src/mem/` (the arena slow path, the heap, the huge allocator, `Shared`), `crates/3-codegen/axle_codegen_lower/src/alloc/`.
 **Size**: S
 **Source**: `.claude/audit/reviews/axle-surface-syntax-review-2026-11.md` (X-04)
 
@@ -1810,7 +1810,7 @@ MISSING FACT: either `unsafe fn` for the family (the build then names every call
 MISSING FACT: a generator the program cannot reach for the hash key (a private `getrandom` draw), and a one-time report through the runtime's diagnostic writer when the entropy source refuses.
 
 **Guard**: a native test that the key draw is independent of `seed(..)`, and a test that forces the fallback and reads a flag.
-**Where**: `crates/5-stdlib/axle_stdlib/native/numeric/random.rs`, `crates/3-codegen/axle_codegen/src/hir_codegen/builtins/hash.rs` (`emit_hash_seed_init`).
+**Where**: `crates/5-stdlib/axle_stdlib/native/numeric/random.rs`, `crates/3-codegen/axle_codegen_lower/src/builtins/hash.rs` (`emit_hash_seed_init`).
 **Size**: S
 **Source**: scout hunt of stdlib and runtime natives.
 

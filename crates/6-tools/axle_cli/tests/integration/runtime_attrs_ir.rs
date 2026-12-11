@@ -32,7 +32,11 @@
 
 use std::collections::BTreeSet;
 
-use axle_codegen::{planned_runtime_attributes, AttrKind, FnAttrPlan, FN_ALLOC_FAMILY};
+use axle_codegen::{AttrKind, FnAttrPlan};
+
+use axle_codegen_lower::FN_ALLOC_FAMILY;
+
+use axle_codegen_lower::runtime_attrs::planned_runtime_attributes;
 use axle_common::abi::symbol;
 
 use super::support::{attribute_group, raw_ir};

@@ -74,7 +74,7 @@ inside its scope. The path, read from the code:
 
 Codegen replays the stamped statements on the unwind edge (see
 [`unwind.md`](unwind.md)); `CancelFutureHandle` is one of the statement kinds its
-statement lowering covers (`hir_codegen/stmt/cleanup.rs`). A handle that no
+statement lowering covers (`axle_codegen_lower/src/stmt/cleanup.rs`). A handle that no
 path reads is therefore cancelled at each raising site inside its scope as well as
 at the normal exit. A handle that some path reads is absent from the set, as above, and is not
 cancelled on either edge.

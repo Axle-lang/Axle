@@ -207,7 +207,7 @@ The precheck is `HirBoundsPrecheck`
 loop of the nest. It traps unless, over the whole nest, the group's smallest index
 is `>= 0` and its largest index plus the access extent is `<= length` (and `<` the
 index limit when one is stamped). Codegen transcribes it in the loop preheader
-(`crates/3-codegen/axle_codegen/src/hir_codegen/loops/precheck.rs`, shared by
+(`crates/3-codegen/axle_codegen_lower/src/loops/precheck.rs`, shared by
 `for-of` ranges and the `while` / `for` builder).
 
 The hoist is sound only under conditions the pass checks before stamping. The
@@ -255,5 +255,5 @@ precheck type on a vector main loop.
 - [`../../overview/crate-layout.md`](../../overview/crate-layout.md) — the
   L0 `axle_sema_kernel` (interval lattice + dataflow engines) and R-09
 - [`shape.md`](shape.md) · [`effects.md`](effects.md) — the other analyses
-- `crates/3-codegen/axle_codegen/src/hir_codegen/mem/index/gep.rs` — the `Elided`
+- `crates/3-codegen/axle_codegen_lower/src/mem/index/gep.rs` — the `Elided`
   consumer (bounds-check emission)

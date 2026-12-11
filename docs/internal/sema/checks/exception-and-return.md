@@ -109,7 +109,7 @@ let the raise through its frame — its caller declared it. The residual hole
 is a received handle the callee stores on the heap and that a third
 function, after the caller returned, consumes: no binding traces it there.
 
-> **Unverified:** no sema-side excerpt of the `finally` walk was located; the runtime order is documented in `codegen/lowering/exceptions.md` (`hir_codegen/exceptions/finally.rs`).
+> **Unverified:** no sema-side excerpt of the `finally` walk was located; the runtime order is documented in `codegen/lowering/exceptions.md` (`axle_codegen_lower/src/exceptions/finally.rs`).
 
 A `finally` block is walked **after** the enclosing try's catch frame
 is popped: the finally runs outside the protected region, so a

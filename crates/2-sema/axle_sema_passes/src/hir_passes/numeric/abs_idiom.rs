@@ -1,7 +1,7 @@
 //! Statement-pair peephole: the abs-after-modulo idiom
 //! (`v = e % c; if v < 0 { v = -v; }`, assign or decl form) collapses to one
 //! statement calling the synthesised `abs` builtin, which codegen routes to
-//! `@llvm.abs.iN` (`axle_codegen::hir_codegen::builtins`).
+//! `@llvm.abs.iN` (`axle_codegen_lower::builtins`).
 //!
 //! [`super::peephole`] folds expressions; this folds a **statement pair**, because
 //! the idiom is two statements over one local and no single expression carries it.

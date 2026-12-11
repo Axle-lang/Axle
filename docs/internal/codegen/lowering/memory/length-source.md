@@ -95,8 +95,8 @@ which leaves no header load to order against the allocation-site store.
 For `T[N]`, a `T[N]` filled with a value, and `new T[N]` locals, the count is
 stamped on `HirLocal::static_buf_count`. Sema reads it through `BufferCounts`
 (`axle_hir_facts::place::counts`) for its length and bounds proofs; codegen does
-not read the field. The layout helpers live under `hir_codegen/aggregates/array/`.
-`hir_codegen/types/array_storage.rs` is a different table: it widens the `Bool`
+not read the field. The layout helpers live under `axle_codegen_lower/src/aggregates/array/`.
+`axle_codegen_lower/src/types/array_storage.rs` is a different table: it widens the `Bool`
 element between `i8` and `i1`.
 
 ## Reading the code

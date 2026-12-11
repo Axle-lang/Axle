@@ -172,4 +172,4 @@ store end to end), `tests/samples/compile_pass/simd/movemask_and_compress.axle`
 | item | state | where it would plug in |
 |---|---|---|
 | A hand-written vector `load` / `store` carries no bounds guard | by design: the builtin is `BoundsCheckPolicy::Elided`, because a check on `i` alone would not cover lanes `i+1..i+L`, so the caller owns the index | none planned; the auto-vectorizer's precheck (`hir_passes/loops/auto_vectorize/bounds.rs`) is the one place that restates the guard |
-| `storeCompressed` on targets without an AVX-512 compress store | lowered by LLVM as a scalarised expansion, not a dedicated instruction | a target-specific lowering in `hir_codegen/vector_builtins/memory.rs` if a measured case needs it |
+| `storeCompressed` on targets without an AVX-512 compress store | lowered by LLVM as a scalarised expansion, not a dedicated instruction | a target-specific lowering in `axle_codegen_lower/src/vector_builtins/memory.rs` if a measured case needs it |

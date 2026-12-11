@@ -460,10 +460,10 @@ The API reference is generated from doc comments by [`axle_doc`](crates/7-dev/ax
                                             (every decision is stamped on the HIR)
 ```
 
-Twenty-seven Rust crates in a strictly layered workspace. The founding contract —
+Thirty-four Rust crates in a strictly layered workspace. The founding contract —
 **sema decides, codegen transcribes** — means the back end never re-derives a
-semantic fact, which is what keeps the memory model trustworthy. Two kernels
-underneath own the mechanisms that must not be written twice: the pass scheduler,
+semantic fact, which is what keeps the memory model trustworthy. Three kernel
+crates underneath own the mechanisms that must not be written twice: the pass scheduler,
 the fixpoint engines, the release ledger, and a guarded LLVM IR builder.
 
 The invariants are enforced, not hoped for. A property of the code is a rule of

@@ -27,13 +27,10 @@ use proc_macro2::TokenTree;
 use syn::visit::{self, Visit};
 use syn::Pat;
 
+use super::scope::CODEGEN;
 use super::{impl_item_is_test_gated, item_is_test_gated, line_of, Pass};
 use crate::corpus::Corpus;
 use crate::report::{Finding, Report, Rule};
-
-/// The crate this rule is about. CONV-002 is a codegen discipline: sema
-/// matches on `kind` constantly, and must.
-const CRATE: &str = "axle_codegen";
 
 /// The canonical dispatchers, and the declared variant unpackers beside them.
 ///
@@ -41,17 +38,17 @@ const CRATE: &str = "axle_codegen";
 /// addresses; none of them decides an emission shape.
 const WHITELIST: &[&str] = &[
     // The two routing tables: a `match` over every variant, emitting no IR.
-    "crates/3-codegen/axle_codegen/src/hir_codegen/expr/dispatcher.rs",
-    "crates/3-codegen/axle_codegen/src/hir_codegen/stmt/dispatcher.rs",
+    "crates/3-codegen/axle_codegen_lower/src/expr/dispatcher.rs",
+    "crates/3-codegen/axle_codegen_lower/src/stmt/dispatcher.rs",
     // Emission-routing helpers that unpack one variant for an addressing path.
-    "crates/3-codegen/axle_codegen/src/hir_codegen/assignment/mod.rs",
-    "crates/3-codegen/axle_codegen/src/hir_codegen/concurrency/spawn.rs",
-    "crates/3-codegen/axle_codegen/src/hir_codegen/loops/range/compare.rs",
-    "crates/3-codegen/axle_codegen/src/hir_codegen/expr/args.rs",
+    "crates/3-codegen/axle_codegen_lower/src/assignment/mod.rs",
+    "crates/3-codegen/axle_codegen_lower/src/concurrency/spawn.rs",
+    "crates/3-codegen/axle_codegen_lower/src/loops/range/compare.rs",
+    "crates/3-codegen/axle_codegen_lower/src/expr/args.rs",
     // The declared unpackers of the reading surface: the (class, field) pair a
     // stamped layout decision is keyed on, and the place a receiver names. The
     // answer is the stamp's or the type's, never the variant's.
-    "crates/3-codegen/axle_codegen/src/hir_codegen/read/place.rs",
+    "crates/3-codegen/axle_codegen_lower/src/read/place.rs",
 ];
 
 pub struct KindMatchOutsideDispatcher;
@@ -63,7 +60,7 @@ impl Pass for KindMatchOutsideDispatcher {
 
     fn run(&self, corpus: &Corpus, report: &mut Report) {
         for file in corpus.production() {
-            if file.crate_name() != Some(CRATE) {
+            if !CODEGEN.covers(file) {
                 continue;
             }
             let rel = file.path.to_string_lossy().replace('\\', "/");

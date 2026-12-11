@@ -47,11 +47,11 @@ ROOT="${ROOT:-$(pwd)}"
 # legitimate role is "centralise strings".
 ALLOW_PATTERNS=(
     # LLVM label factory — every emitted label string flows through here.
-    'crates/3-codegen/axle_codegen/src/labels/'
+    'crates/3-codegen/axle_codegen_lower/src/labels/'
 
     # Codegen diagnostic messages.
-    'crates/3-codegen/axle_codegen/src/error/msg/'
-    'crates/3-codegen/axle_codegen/src/error/mod.rs'
+    'crates/3-codegen/axle_codegen_lower/src/error/msg/'
+    'crates/3-codegen/axle_codegen_lower/src/error/mod.rs'
 
     # Sema diagnostic messages + the named error-factory module.
     'crates/2-sema/axle_sema_base/src/error/'
@@ -132,7 +132,7 @@ ALLOW_PATTERNS=(
     'crates/1-frontend/axle_parser/src/messages.rs'
 
     # Codegen attribute names (`@inline`, `@noinline`, …).
-    'crates/3-codegen/axle_codegen/src/hir_codegen/optimization/attrs/names.rs'
+    'crates/3-codegen/axle_codegen_lower/src/optimization/attrs/names.rs'
 
     # Primitive-receiver method-name dispatch table. LHS spellings
     # (`"length"`, `"byteAt"`, …) are the AST-level method-name
@@ -146,7 +146,7 @@ ALLOW_PATTERNS=(
     # LLVM metadata labels (TBAA leaves + future `range` / `fpmath`
     # / scoped-noalias node names). Single-file authoritative ;
     # not duplicated elsewhere in the codebase.
-    'crates/3-codegen/axle_codegen/src/hir_codegen/optimization/metadata/'
+    'crates/3-codegen/axle_codegen_lower/src/optimization/metadata/'
 
     # Runtime native code carrying `extern "C"`, `#[cfg(target_os
     # = "linux")]`, panic-message format strings, and libc-side
@@ -162,7 +162,7 @@ ALLOW_PATTERNS=(
     # Target-triple constants (canonical home — every consumer
     # imports `TARGET_TRIPLE_*` from here) + `cfg!(target_os =
     # "linux")` host-detection (Rust attribute idiom).
-    'crates/3-codegen/axle_link/src/target.rs'
+    'crates/0-base/axle_common/src/target.rs'
 
     # HIR invariant-violation diagnostics — every line is a
     # one-shot `panic!`/`debug_assert!` format string explaining

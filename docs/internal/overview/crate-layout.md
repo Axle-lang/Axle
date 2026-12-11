@@ -6,7 +6,7 @@ layering is what keeps codegen from re-deriving sema's decisions and keeps the
 runtime free of compiler code. **How to use it.** Find the crate that owns your
 question in the table, then check the layer rule before adding a dependency.
 
-33 workspace crates organised in 5 layers (L0–L4). Two further crates,
+34 workspace crates organised in 5 layers (L0–L4). Two further crates,
 `axle_fuzz` and `axle_fuzz_kernel`, are kept outside the workspace
 (`exclude` in the root `Cargo.toml`) because they are nightly-only
 `cargo-fuzz` targets — see `crates/7-dev/axle_fuzz/README.md`.
@@ -29,7 +29,8 @@ question in the table, then check the layer rule before adding a dependency.
 | `axle_sema` | L2 | The public API of semantic analysis (`analyze*`, `AnalyzeOptions`) and the driver that lowers, then runs the passes on a program lowering left clean | `crates/2-sema/axle_sema/README.md` |
 | `axle_project` | L3 | Package model shared by CLI + LSP: `axle.toml` manifest (including `[profile]` and the `[package] axle` version requirement, `version_req::enforce`), import graph, dependencies-first source merge (the CLI's single translation unit), per-file `ProjectModel` (LSP), `layout::` canonical package-layout spellings. Depends only on `axle_common` / `axle_diagnostics` / `axle_ast` / `axle_hir` / `axle_lexer` / `axle_parser` | `crates/6-tools/axle_project/README.md` |
 | `axle_fmt` | L3 | Source formatter (driver-shared tool): tokenize + parse, AST → Wadler/Prettier-style `Doc`, render under `FmtConfig`; the line diff both reporting drivers show. Called by `axle_cli` (`axle fmt`), `axle_lsp` (`textDocument/formatting`) and the MCP's `axle_fmt` tool; depends on `axle_project` for the one project-model → config conversion (`config_for_project`), and never reaches sema or codegen | `crates/6-tools/axle_fmt/README.md` |
-| `axle_codegen` | L3 | HIR → LLVM IR through `axle_codegen_llvm_kernel`'s doors (it names no LLVM type, and `inkwell` is absent from its manifest), then the object files it hands to `axle_link` | `crates/3-codegen/axle_codegen/README.md` |
+| `axle_codegen_lower` | L3 | The lowering: HIR → LLVM modules through `axle_codegen_llvm_kernel`'s doors (it names no LLVM type, and `inkwell` is absent from its manifest). It runs no pass, emits no object and links nothing | `crates/3-codegen/axle_codegen_lower/README.md` |
+| `axle_codegen` | L3 | The back end's driver: has `axle_codegen_lower` write the modules, folds the foreign bitcode in, runs the pass pipeline and emits the object files it hands to `axle_link` | `crates/3-codegen/axle_codegen/README.md` |
 | `axle_link` | L3 | Object files → executable: the Axle archive search, the Windows system libraries, the link line. Depends on `axle_common` alone and names no back end; the in-process linker is lent by its caller | `crates/3-codegen/axle_link/README.md` |
 | `axle_runtime` | L3 | libaxle_runtime.a: arena, refcount, mutex, exception, FFI | `crates/4-runtime/axle_runtime/README.md` |
 | `axle_reactor` | L3 | libaxle_reactor.a: the IO readiness queue, reached from the runtime by C symbol so `polling` — and through it `std` — stays out of the runtime's graph. A separate archive for the same reason as the four-stem rule: an archive is taken all or nothing, and a program that parks on no IO links none of it | `crates/4-runtime/axle_reactor/README.md` |
@@ -66,15 +67,17 @@ question in the table, then check the layer rule before adding a dependency.
                          axle_internal_lint · axle_toolchain ·
                          axle_sema_testkit
                                        │
-  L3  infrastructure    axle_project · axle_fmt · axle_codegen ·
-                         axle_link · axle_runtime · axle_reactor ·
-                         axle_stdlib · axle_stdlib_macros · axle_tls
+  L3  infrastructure    axle_project · axle_fmt · axle_codegen_lower ·
+                         axle_codegen · axle_link · axle_runtime ·
+                         axle_reactor · axle_stdlib ·
+                         axle_stdlib_macros · axle_tls
                                        │
   L2  analysis           axle_lexer · axle_parser · axle_hir_facts · axle_sema_base · axle_sema_lowering · axle_sema_passes · axle_sema
                                        │
   L1  domain              axle_common · axle_diagnostics · axle_ast · axle_hir
                                        │
-  L0  kernel                axle_sema_kernel · axle_codegen_llvm_kernel
+  L0  kernel                axle_sema_kernel · axle_codegen_core ·
+                             axle_codegen_llvm_kernel
                              (R-09 — references no Axle domain type;
                               filed under the phase that consumes it,
                               not under its own layer number — R-07 header
@@ -115,8 +118,11 @@ to it by `axle_codegen` (`CoffLinker`). Held by `tools/watchdogs/check_layers.sh
 whose rows refuse `axle_link` an edge to the LLVM kernel, to `inkwell` and to the
 HIR though each of them descends.
 
-### R-06 — `axle_codegen` depends only on `axle_common` + `axle_diagnostics` + `axle_hir` (+ its two L0 kernels `axle_codegen_core` and `axle_codegen_llvm_kernel`, and `axle_link`)
-Never `axle_ast` / `axle_sema` / `axle_parser` / `axle_lexer` in its `Cargo.toml` `[dependencies]`.
+### R-06 — the back end reads the HIR and nothing above it
+`axle_codegen_lower` and `axle_codegen` depend only on `axle_common` + `axle_diagnostics` + `axle_hir` among the domain crates, plus the L0 kernels (`axle_codegen_core`, `axle_codegen_llvm_kernel`) and `axle_link`.
+Never `axle_ast` / `axle_sema` / `axle_parser` / `axle_lexer` in either `Cargo.toml` `[dependencies]`.
+
+Between the two the edge runs one way: the driver names the lowering, and the lowering names no driver.
 
 ### R-07 — Layer declaration in every `lib.rs`
 ```rust
@@ -150,10 +156,10 @@ The rule is about modules, not crates, because the crate holds both kinds. `IntK
 
 | Kind | Location |
 |---|---|
-| Codegen error messages | `axle_codegen::error::msg::*` |
+| Codegen error messages | `axle_codegen_lower::error::msg::*` |
 | Sema error messages | `SemanticError::*` factories |
 | ABI constants | `axle_common::abi::*` |
-| LLVM labels | `axle_codegen::labels::*` |
+| LLVM labels | `axle_codegen_lower::labels::*` |
 
 No multi-line `format!(` at diagnostic sites. `grep` must return zero results.
 

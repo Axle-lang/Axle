@@ -57,7 +57,7 @@ branches, so it is rejected with a "split the binding into its own arm" hint.
 ## Codegen errors
 
 Codegen does not allocate `Exxxx` slots. It emits typed `CodegenError` variants,
-declared in `crates/3-codegen/axle_codegen/src/error/mod.rs`:
+declared in `crates/3-codegen/axle_codegen_lower/src/error/mod.rs`:
 
 | Variant | Trigger |
 |---|---|
@@ -83,7 +83,7 @@ axle_codegen_llvm_kernel  IrError::Builder(msg)       ──▶ CodegenError::Ll
 
 ### Message templates
 
-Message templates live in `axle_codegen::error::msg::*`, one submodule per topic:
+Message templates live in `axle_codegen_lower::error::msg::*`, one submodule per topic:
 `layout`, `runtime`, `cast`, `builtin`, `exception`, `linker`, `invariants`,
 `gate_violations`.
 

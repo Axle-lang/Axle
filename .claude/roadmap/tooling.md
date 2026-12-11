@@ -731,7 +731,7 @@ file, written by `set_discharged_faults`) live on `HirProgram` beside the field 
 fact now occupies on its node. Their remaining readers are
 internal to sema, which is why they were kept; removing them is a migration of
 readers, one table at a time. The danger is written down in
-`crates/3-codegen/axle_codegen/src/hir_codegen/read/program.rs`: an indexed entry does not
+`crates/3-codegen/axle_codegen_lower/src/read/program.rs`: an indexed entry does not
 follow a cloned sub-tree, and `inline_trivial` or generic instantiation
 renumber what they copy, so a copied allocation or `await` loses its cleanups, and
 every owned local of the frame leaks on that
@@ -739,7 +739,7 @@ unwind edge.
 
 > **To reconfirm:** `assume_suppressed` and `call_site_unwind_cleanups` are no
 > longer fields of `HirProgram` (the second now appears only as a function
-> in `hir_codegen/exceptions/post_call_check.rs`); the initial finding still counted
+> in `axle_codegen_lower/src/exceptions/post_call_check.rs`); the initial finding still counted
 > them.
 
 **Two sema-lowering findings with no batch.** `HirPattern::Unsupported(String)`
@@ -1156,7 +1156,7 @@ blind spots, of which only one is measured:
 4. **The resumptions of `async fn`** (*to reconfirm*): does each `poll` of a coroutine
    go through `emit_body` and count as a call?
 
-**Where**: `crates/4-runtime/axle_runtime/src/profile/`, `crates/3-codegen/axle_codegen/src/hir_codegen/functions/emit_body.rs`.
+**Where**: `crates/4-runtime/axle_runtime/src/profile/`, `crates/3-codegen/axle_codegen_lower/src/functions/emit_body.rs`.
 **Docs**: `docs/internal/overview/profiler.md` (Limits).
 **Size**: S to establish 2 and 4, M for 1.
 **What blocks**: 1 waits for §42; 2 and 4 only need a reading of the IR.
@@ -2927,14 +2927,14 @@ the families `exceptions/`, `concurrency/`, `builtins/`, `ctx/`, `expr/`, `assig
 live in `src/tests/`, and it is coverage per gate that has to be read.
 
 The shared IR readers (`function_body`, `block_text`, `defining_line`, `position_of`,
-`compile_errors`) are in `hir_codegen::test_support`; `alloc/arena_inline.rs`,
+`compile_errors`) are in `axle_codegen_lower::test_support`; `alloc/arena_inline.rs`,
 `alloc/arena_ops.rs`, `alloc/shape_tests.rs` and `aggregates/array/concat.rs` keep a
 local copy of them, and program fixtures (a bare `ProgramCodegen`, a one-field class) are still
 rebuilt per module.
 
 **Repro** : for each `.rs` of the two crates, the number of lines against the number of `#[test]`.
 
-**Where** : `crates/3-codegen/axle_codegen/src/hir_codegen/`,
+**Where** : `crates/3-codegen/axle_codegen_lower/src/`,
 `crates/3-codegen/axle_codegen_llvm_kernel/src/`.
 
 **Leads** : one wave per family, in a neighbouring `<nom>_tests.rs`; the local copies of the
@@ -3113,12 +3113,12 @@ so an arena or refcount regression is seen by the scheduled run.
 
 ### §977 — Codegen is split per unit, not per function, and `mcg.functions` is keyed by index 🟡
 
-Missing fact: the bitcode of one function cannot be cached, because `emit_body` writes into the module of its unit, and `ModuleCg::functions` is indexed by `FunctionId.0`. The unit split (`axle_codegen/src/units.rs`, `compiler/parallel.rs`, `--codegen-units`) already gives one LLVM context per unit; it is not the per-function granularity the cache needs.
-Static reading (not run): `crates/3-codegen/axle_codegen/src/hir_codegen/ctx/module_cg.rs` (private `functions: Vec<Function<'ctx>>`, written only by `declare_function`, frozen after pass 2); `hir_codegen/functions/emit_body.rs`.
+Missing fact: the bitcode of one function cannot be cached, because `emit_body` writes into the module of its unit, and `ModuleCg::functions` is indexed by `FunctionId.0`. The unit split (`axle_codegen_lower/src/units.rs`, `compiler/parallel.rs`, `--codegen-units`) already gives one LLVM context per unit; it is not the per-function granularity the cache needs.
+Static reading (not run): `crates/3-codegen/axle_codegen_lower/src/ctx/module_cg.rs` (private `functions: Vec<Function<'ctx>>`, written only by `declare_function`, frozen after pass 2); `axle_codegen_lower/src/functions/emit_body.rs`.
 Minimal repro to write: a build with `--codegen-units 2` whose unit boundary moves when one body grows; the object of the other unit must be byte-identical (to check).
 
 **Guard**: the byte-identity test `crates/6-tools/axle_cli/tests/integration/codegen_unit_equivalence.rs` stays green; a new test checks that a per-function bitcode is identical across two builds of an untouched function (to write).
-**Where**: `crates/3-codegen/axle_codegen/src/hir_codegen/ctx/{module_cg,program_codegen}.rs`, `hir_codegen/functions/{declare,emit_body}.rs`, `crates/3-codegen/axle_codegen/src/units.rs`.
+**Where**: `crates/3-codegen/axle_codegen_lower/src/ctx/{module_cg,program_codegen}.rs`, `axle_codegen_lower/src/functions/{declare,emit_body}.rs`, `crates/3-codegen/axle_codegen_lower/src/units.rs`.
 **Size**: L (the most invasive of the blockers; depends on §975 for stable keys).
 **Source**: `.claude/audit/proposals/build-and-testing/INCREMENTAL_BUILD_18_05_2026.md` §4 B-05, B-09; see also `.claude/roadmap/tooling.md` §15.2.
 

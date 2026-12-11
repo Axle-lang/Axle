@@ -23,7 +23,7 @@
 //!
 //! # The reading surface is the door
 //!
-//! A fact-shaped signature *inside* `hir_codegen/read/` is the reader being
+//! A fact-shaped signature *inside* `axle_codegen_lower/src/read/` is the reader being
 //! declared — the folder's whole purpose is one function per stamped fact, and
 //! its documentation already says so. This rule and the confinement rows share
 //! [`READING_SURFACE_DOOR`] as the door, so a reader is not indicted by the
@@ -32,11 +32,10 @@
 use syn::{FnArg, ImplItem, Item, ReturnType, TraitItem, Type};
 
 use super::confine::READING_SURFACE_DOOR;
+use super::scope::CODEGEN;
 use super::{item_is_test_gated, line_of, Pass};
 use crate::corpus::Corpus;
 use crate::report::{Finding, Report, Rule};
-
-const CRATE: &str = "axle_codegen";
 
 /// The HIR nodes whose *shape* is sema's to read. `HirType` is deliberately
 /// absent: a type is data codegen must read to choose its LLVM types, and that
@@ -95,7 +94,7 @@ impl Pass for HirWalkerInCodegen {
 
     fn run(&self, corpus: &Corpus, report: &mut Report) {
         for file in corpus.production() {
-            if file.crate_name() != Some(CRATE) {
+            if !CODEGEN.covers(file) {
                 continue;
             }
             // A fact-shaped signature here is the reader being declared, not a

@@ -287,7 +287,7 @@ number in the table above is. A retired or reserved number here is never reused.
 
 - [`README.md`](README.md) — the 5 non-negotiable rules for writing a diagnostic
 - `crates/2-sema/axle_sema_base/src/error/code.rs` — the authoritative enum
-- `crates/3-codegen/axle_codegen/src/error/msg/` — codegen message templates
+- `crates/3-codegen/axle_codegen_lower/src/error/msg/` — codegen message templates
 
 ## Limits / Uncabled
 

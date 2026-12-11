@@ -19,7 +19,9 @@
 
 use std::fs;
 
-use axle_codegen::{labels, OptLevel};
+use axle_codegen::OptLevel;
+
+use axle_codegen_lower::labels;
 use axle_common::abi::symbol;
 
 use super::alloc_stats::{build_source_and_run_at, AllocCounter};

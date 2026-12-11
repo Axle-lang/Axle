@@ -24,7 +24,7 @@
     └──────────────┴──────────────┴──► one link (linker.md)
 ```
 
-`crates/3-codegen/axle_codegen/src/units.rs` (the plan),
+`crates/3-codegen/axle_codegen_lower/src/units.rs` (the plan),
 `crates/3-codegen/axle_codegen/src/compiler/parallel.rs` (the workers),
 `crates/3-codegen/axle_codegen/src/compiler/emit.rs` (the entry point that
 chooses between them).
@@ -94,7 +94,7 @@ that is internal to its module — in a whole-program build every one the
 `internal_linkage_default` knob makes internal, in a split build only the
 replicated bodies. An owned body is called across object files through a
 declaration and keeps the C convention on both sides
-(`hir_codegen/optimization/attrs/call_conv.rs` is the one predicate both the
+(`axle_codegen_lower/src/optimization/attrs/call_conv.rs` is the one predicate both the
 definition and the call site read).
 
 **`Always` bodies are replicated, not partitioned.** A callee has to be a
@@ -180,7 +180,7 @@ codegen's own statement that the global has identity by contents and not by
 address, which is what lets lld fold equal-content literals in a single-module
 build already. Axle never compares strings by address — `string == string`
 routes to the stdlib `__stringEquals` content compare
-(`hir_codegen/ops/cmp.rs`), and a codegen unit test asserts it must not lower to
+(`axle_codegen_lower/src/ops/cmp.rs`), and a codegen unit test asserts it must not lower to
 a pointer `icmp`. So a per-unit copy costs bytes the linker can fold and
 observes nothing.
 

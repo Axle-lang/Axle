@@ -16,8 +16,8 @@ use axle_codegen_llvm_kernel::module::{self, Module};
 
 use super::pipeline::module_link_error;
 use super::{Compiler, NativeLeaves};
-use crate::error::{llvm_err_vec as codegen_err_vec, CodegenError};
-use crate::hir_codegen::optimization::runtime_attrs;
+use axle_codegen_lower::error::{llvm_err_vec as codegen_err_vec, CodegenError};
+use axle_codegen_lower::runtime_attrs;
 use axle_common::target::Target;
 
 /// Buffer label of the `extra_bitcodes` blobs in a fold diagnostic; the whole

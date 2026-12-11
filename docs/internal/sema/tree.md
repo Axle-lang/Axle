@@ -280,7 +280,7 @@ the assertion says so rather than leaving the program to free a frame address.
 | `-O1` *(default)* | all twenty-one | the canonicalisation spec + the cost-model `inline` | `Less` |
 | `-O2` / `-O3` | all twenty-one | `-O2` / `-O3` | `Default` / `Aggressive` |
 
-`OptLevel` is defined in `crates/3-codegen/axle_codegen/src/config.rs`; the
+`OptLevel` is defined in `crates/3-codegen/axle_codegen_lower/src/opt_level.rs`; the
 questions it answers are asked apart so a call site says which it means:
 `OptLevel::runs_ir_pipeline()` is "any LLVM IR pass runs" (`-O ≥ 1`),
 `OptLevel::runs_optimiser()` is "the LLVM optimiser runs" (`-O ≥ 2`), and

@@ -19,6 +19,7 @@ mod codegen_options;
 mod emit;
 mod fold;
 mod intent;
+mod machine_level;
 mod parallel;
 mod pipeline;
 mod vector_kernels;
@@ -28,13 +29,13 @@ pub use intent::{
 };
 pub(crate) use pipeline::module_link_error;
 
+use axle_codegen_lower::OptLevel;
 use axle_hir::stdlib_metadata::StdlibMetadata;
 
 use axle_codegen_llvm_kernel::machine;
 use axle_codegen_llvm_kernel::machine::Reloc;
 use axle_codegen_llvm_kernel::module::{NativeIrLeaf, NativeIrRegistry};
 
-use crate::config::OptLevel;
 use axle_common::target::Target;
 use axle_link::LinkConfig;
 

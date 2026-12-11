@@ -1,11 +1,12 @@
 //! Layer: L3 — Infrastructure — concrete implementations and driver-shared tools.
-//! Depends on: axle_codegen_core (L0), axle_codegen_llvm_kernel (L0), axle_common (L1), axle_diagnostics (L1), axle_hir (L1),
-//! axle_link (L3).
+//! Depends on: axle_codegen_llvm_kernel (L0), axle_common (L1), axle_diagnostics (L1), axle_hir (L1),
+//! axle_codegen_lower (L3), axle_link (L3).
 //!
-//! LLVM IR code generation for Axle language.
+//! The back end's driver: from a typed HIR program to a native artefact.
 //!
-//! Converts HIR (produced by `axle_sema::analyze_with_opts`) into LLVM IR, then to
-//! native machine code. The public entry point is the [`Compiler`] builder.
+//! `axle_codegen_lower` writes the LLVM modules; this crate folds the foreign
+//! bitcode into them, runs the pass pipeline, emits the objects and links
+//! them. The public entry point is the [`Compiler`] builder.
 //!
 //! ## Output flavours
 //!
@@ -30,36 +31,28 @@
 // it at crate level rather than reflowing every listing.
 #![allow(clippy::doc_overindented_list_items)]
 
-mod abi_resolver;
-pub mod attribution;
 pub mod binary;
 mod bitcode_link;
 mod compiler;
-mod config;
 mod error;
-pub mod hir_codegen;
-pub mod labels;
 mod post_link;
 mod timings;
-pub(crate) mod units;
 
-// Kernel names a driver needs without depending on the kernel itself:
-// `Reloc` names the relocation model for `Compiler::with_reloc_mode` (the
-// CLI's `--pie` forces `Reloc::Pic`), and `ensure_backends_for` registers a
+// Names a caller of the driver needs without depending on the crate that owns
+// them: `Reloc` names the relocation model for `Compiler::with_reloc_mode` (the
+// CLI's `--pie` forces `Reloc::Pic`), `ensure_backends_for` registers a
 // triple's backends early, so an unknown triple is reported against the triple
-// rather than several frames inside an emit path.
+// rather than several frames inside an emit path, and `OptLevel` and
+// `CodegenError` are what the builder takes and what every flavour returns.
 pub use axle_codegen_llvm_kernel::annotate::{AttrKind, FnAttrPlan};
 pub use axle_codegen_llvm_kernel::machine::{ensure_backends_for, Reloc};
+pub use axle_codegen_lower::error::CodegenError;
+pub use axle_codegen_lower::OptLevel;
 pub use binary::{ir_to_binary, module_to_binary};
 pub use bitcode_link::bitcode_bytes_for_file;
 pub use compiler::{
     AllocStats, Compiler, DefaultLinkage, FinalArtifact, NativeLeaves, NativeTuning, Profiling,
 };
-pub use config::OptLevel;
-pub use error::CodegenError;
-pub use hir_codegen::optimization::attrs::names::FN_ALLOC_FAMILY;
-pub use hir_codegen::optimization::attrs::runtime_attrs::planned_runtime_attributes;
-pub use units::{BodyRole, BodySelection, UnitPlan};
 
 use std::sync::OnceLock;
 

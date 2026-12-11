@@ -6,7 +6,7 @@
 
 **How.** Sema decides each fact and stamps it on the `HirFunction`. `declare.rs` files the facts into one plan and attaches them together. Two attributes are stamped on the finished module instead, because they depend on the target and on code that never passes through the declaration.
 
-`hir_codegen/optimization/attrs/inline_hint.rs` (`alwaysinline` /
+`axle_codegen_lower/src/optimization/attrs/inline_hint.rs` (`alwaysinline` /
 `inlinehint`) + `functions/declare.rs` — attach LLVM attributes on fn
 `declare` / `define`.
 

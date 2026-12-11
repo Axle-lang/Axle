@@ -67,7 +67,7 @@ que c'est la seule qui l'a vérifié.
 **`axle_codegen` RETRANSCRIT.** Il lit le champ estampé et l'écrit en IR. Il ne
 redérive rien : pas de `fn(&HirExpr) -> bool`, pas de `match &expr.kind` hors
 des dispatchers déclarés, pas de miroir dans `EmitState`. Il n'atteint même pas
-le HIR librement — tout accès à `cg.hir` passe par `hir_codegen/read/`, une
+le HIR librement — tout accès à `cg.hir` passe par `axle_codegen_lower/src/read/`, une
 fonction par fait estampé. **Un lowerer qui ne peut pas atteindre le HIR ne peut
 pas en redériver un fait.**
 

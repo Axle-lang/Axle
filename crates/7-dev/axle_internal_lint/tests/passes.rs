@@ -85,7 +85,7 @@ name = \"{}\"
 
 /// A path under `axle_codegen`, where the CONV-001 / CONV-002 rules apply.
 fn cg(name: &str) -> String {
-    format!("crates/3-codegen/axle_codegen/src/hir_codegen/{name}")
+    format!("crates/3-codegen/axle_codegen_lower/src/{name}")
 }
 
 /// The findings of one rule over a tree, as `(file, line)` pairs.
@@ -216,6 +216,31 @@ pub fn later(v: Option<u32>) -> u32 {
         "only the production call below the test module: {f:?}"
     );
     assert_eq!(f[0].1, 12, "and it is the one on the production line");
+}
+
+/// A module that opens with `#![cfg(test)]` is test code whatever its name:
+/// the `mod` line gating it sits in another file, where no rule reads it. The
+/// same body without the attribute is the control, and it is rejected.
+#[test]
+fn test_no_unwrap_file_gated_as_a_whole_is_test_code() {
+    const BODY: &str = r#"
+pub fn first(values: &[u32]) -> u32 {
+    values.first().copied().unwrap()
+}
+"#;
+    let gated = format!("#![cfg(test)]\n{BODY}");
+    let t = tree(&[("lib.rs", "mod fixtures;\n"), ("fixtures.rs", &gated)]);
+    assert!(
+        findings(&t, Rule::NoUnwrap).is_empty(),
+        "a file gated as a whole is not production"
+    );
+
+    let t = tree(&[("lib.rs", "mod fixtures;\n"), ("fixtures.rs", BODY)]);
+    assert_eq!(
+        findings(&t, Rule::NoUnwrap).len(),
+        1,
+        "the same file without the gate is production"
+    );
 }
 
 #[test]
@@ -534,7 +559,7 @@ pub fn is_unit(expr: &HirExpr) -> bool {
 #[test]
 fn test_kind_match_in_the_declared_dispatcher_is_accepted() {
     let t = tree_at(&[(
-        "crates/3-codegen/axle_codegen/src/hir_codegen/expr/dispatcher.rs",
+        "crates/3-codegen/axle_codegen_lower/src/expr/dispatcher.rs",
         r#"
 use axle_hir::{HirExpr, HirExprKind};
 
@@ -703,7 +728,7 @@ pub fn emits_a_body(f: &HirFunction) -> bool {
 }
 
 /// The reading surface is the door this rule and the confinement rows share: a
-/// fact-shaped signature inside `hir_codegen/read/` is the reader being
+/// fact-shaped signature inside `axle_codegen_lower/src/read/` is the reader being
 /// declared, and indicting it would forbid the folder that hosts every reader.
 #[test]
 fn test_hir_walker_fact_signature_in_reading_surface_is_accepted() {
@@ -1888,7 +1913,7 @@ pub fn build(cg: &mut Cg) -> Result<FunctionValue, E> {
 #[test]
 fn test_the_user_function_door_keeps_its_own_declaration() {
     let t = tree_at(&[(
-        "crates/3-codegen/axle_codegen/src/hir_codegen/functions/declare.rs",
+        "crates/3-codegen/axle_codegen_lower/src/functions/declare.rs",
         r#"
 pub fn declare(cg: &mut Cg) -> FunctionValue {
     cg.mcg.module.add_function(llvm_name, fn_ty, linkage)
@@ -1903,7 +1928,7 @@ pub fn declare(cg: &mut Cg) -> FunctionValue {
 #[test]
 fn test_a_codegen_folder_naming_inkwell_is_rejected() {
     let t = tree_at(&[(
-        "crates/3-codegen/axle_codegen/src/hir_codegen/closures/adapter.rs",
+        "crates/3-codegen/axle_codegen_lower/src/closures/adapter.rs",
         r#"
 use inkwell::values::{IntValue, PointerValue};
 
@@ -1921,7 +1946,7 @@ pub fn f(v: inkwell::values::BasicValueEnum) -> IntValue {
 #[test]
 fn test_a_comment_naming_inkwell_is_not_counted() {
     let t = tree_at(&[(
-        "crates/3-codegen/axle_codegen/src/hir_codegen/closures/adapter.rs",
+        "crates/3-codegen/axle_codegen_lower/src/closures/adapter.rs",
         r#"
 //! inkwell inkwell inkwell — prose about inkwell, and more inkwell.
 
@@ -1939,7 +1964,7 @@ pub fn f() -> u32 {
 #[test]
 fn test_a_new_codegen_folder_may_not_name_inkwell_either() {
     let t = tree_at(&[(
-        "crates/3-codegen/axle_codegen/src/hir_codegen/brand_new/thing.rs",
+        "crates/3-codegen/axle_codegen_lower/src/brand_new/thing.rs",
         r#"
 use inkwell::values::IntValue;
 
@@ -1953,7 +1978,7 @@ pub fn f() -> IntValue {
 
 // ── raw-builder-in-codegen ───────────────────────────────────────────
 
-const CODEGEN_SRC: &str = "crates/3-codegen/axle_codegen/src/hir_codegen/emit.rs";
+const CODEGEN_SRC: &str = "crates/3-codegen/axle_codegen_lower/src/emit.rs";
 
 #[test]
 fn test_an_inline_builder_call_is_a_finding() {
@@ -2586,7 +2611,7 @@ fn test_unsupported_ratchet_does_not_count_the_definition() {
         codegen_with_unsupported(UNSUPPORTED_BASELINE),
     )];
     sources.push((
-        "crates/3-codegen/axle_codegen/src/error/mod.rs".to_string(),
+        "crates/3-codegen/axle_codegen_lower/src/error/mod.rs".to_string(),
         "pub fn unsupported(m: &str) -> CodegenError {\n    CodegenError::Unsupported { message: m.to_string() }\n}\npub enum CodegenError { Unsupported { message: String } }\n".to_string(),
     ));
     let refs: Vec<(&str, &str)> = sources
@@ -4166,9 +4191,9 @@ fn test_a_module_named_build_rs_under_src_is_not_a_build_script() {
 
 // ── a codegen SSOT table entry no call site reads ──────────────────────────
 
-const SSOT_MSG: &str = "crates/3-codegen/axle_codegen/src/error/msg/invariants.rs";
-const SSOT_LABELS: &str = "crates/3-codegen/axle_codegen/src/labels/allocation.rs";
-const SSOT_CONSUMER: &str = "crates/3-codegen/axle_codegen/src/hir_codegen/lower.rs";
+const SSOT_MSG: &str = "crates/3-codegen/axle_codegen_lower/src/error/msg/invariants.rs";
+const SSOT_LABELS: &str = "crates/3-codegen/axle_codegen_lower/src/labels/allocation.rs";
+const SSOT_CONSUMER: &str = "crates/3-codegen/axle_codegen_lower/src/lower.rs";
 
 /// A message read by nothing outside the table — its only mention is the
 /// self-test beside it, and a self-test is not a call site. The sibling the
@@ -4469,7 +4494,7 @@ fn test_runtime_module_cycle_a_missing_crate_root_is_reported() {
 
 /// The attribute table, with one row written by the fixture.
 const TABLE: &str =
-    "crates/3-codegen/axle_codegen/src/hir_codegen/optimization/attrs/runtime_attrs/catalogue.rs";
+    "crates/3-codegen/axle_codegen_lower/src/optimization/attrs/runtime_attrs/catalogue.rs";
 
 /// The ABI constants a row draws its symbol from.
 const SYMBOLS: &str = "crates/0-base/axle_common/src/abi/symbol.rs";
@@ -4729,7 +4754,7 @@ mod tests {
 
 const SLOT_CLASSIFIER_PATH: &str = "crates/0-base/axle_hir/src/ty/classify/storage.rs";
 const SLOT_LIST_PATH: &str =
-    "crates/3-codegen/axle_codegen/src/hir_codegen/concurrency/contract_tests.rs";
+    "crates/3-codegen/axle_codegen_lower/src/concurrency/contract_tests.rs";
 
 /// A classifier naming five variants across its arms, or-patterns included.
 const SLOT_CLASSIFIER: &str = r#"
@@ -4919,7 +4944,7 @@ fn test_handle_slot_list_declared_twice_is_refused() {
         (SLOT_CLASSIFIER_PATH, SLOT_CLASSIFIER),
         (SLOT_LIST_PATH, SLOT_LIST_COMPLETE),
         (
-            "crates/3-codegen/axle_codegen/src/hir_codegen/concurrency/other_tests.rs",
+            "crates/3-codegen/axle_codegen_lower/src/concurrency/other_tests.rs",
             SLOT_LIST_FORGOTTEN,
         ),
     ]);
@@ -4939,9 +4964,7 @@ fn test_handle_slot_list_reads_the_real_classifier_and_list() {
         ),
         (
             SLOT_LIST_PATH,
-            include_str!(
-                "../../../3-codegen/axle_codegen/src/hir_codegen/concurrency/contract_tests.rs"
-            ),
+            include_str!("../../../3-codegen/axle_codegen_lower/src/concurrency/contract_tests.rs"),
         ),
     ]);
     assert!(findings(&t, Rule::HandleSlotListArity).is_empty());

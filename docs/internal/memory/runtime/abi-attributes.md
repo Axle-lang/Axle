@@ -110,12 +110,12 @@ argument list does not mention.
 
 Each flag reaches LLVM through a slot-level answer. The applier for each group
 (`nullness`, `annotated`, `ref_attrs` under
-`hir_codegen/optimization/attrs/param_attrs/`) takes the parameter's stamps and the
+`axle_codegen_lower/src/optimization/attrs/param_attrs/`) takes the parameter's stamps and the
 slot's shape, and returns the attribute kinds that apply. The answer is data, so a
 test compares values:
 
 ```rust
-// hir_codegen/optimization/attrs/param_attrs/annotated.rs
+// axle_codegen_lower/src/optimization/attrs/param_attrs/annotated.rs
 attrs(&param(true), SlotShape::Pointer)  // == [AttrKind::Noalias]
 attrs(&param(true), SlotShape::Other)    // == []: noalias needs a pointer slot
 ```

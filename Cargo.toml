@@ -17,6 +17,7 @@ members = [
     "crates/6-tools/axle_fmt",
     "crates/3-codegen/axle_codegen_core",
     "crates/3-codegen/axle_codegen_llvm_kernel",
+    "crates/3-codegen/axle_codegen_lower",
     "crates/3-codegen/axle_codegen",
     "crates/3-codegen/axle_link",
     "crates/4-runtime/axle_reactor",
@@ -70,6 +71,7 @@ axle_project       = { path = "crates/6-tools/axle_project",       version = "0.
 axle_fmt           = { path = "crates/6-tools/axle_fmt",           version = "0.24.0" }
 axle_codegen_core  = { path = "crates/3-codegen/axle_codegen_core",  version = "0.24.0" }
 axle_codegen_llvm_kernel = { path = "crates/3-codegen/axle_codegen_llvm_kernel", version = "0.24.0" }
+axle_codegen_lower = { path = "crates/3-codegen/axle_codegen_lower", version = "0.24.0" }
 axle_codegen       = { path = "crates/3-codegen/axle_codegen",       version = "0.24.0" }
 axle_link          = { path = "crates/3-codegen/axle_link",          version = "0.24.0" }
 axle_reactor       = { path = "crates/4-runtime/axle_reactor",       version = "0.24.0" }

@@ -2,7 +2,7 @@
 //! handles joined as a **suspending** state machine.
 //!
 //! The mint half (`axle_coro_create` with a codegen-synthesised join-resume
-//! function, `axle_codegen::hir_codegen::concurrency::join_create`) registers an
+//! function, `axle_codegen_lower::concurrency::join_create`) registers an
 //! ordinary `TaskEntry::Coro` `Future<T[]>`, storable and awaitable like any
 //! other. This module supplies the primitives that resume function calls.
 //!

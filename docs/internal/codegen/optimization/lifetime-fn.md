@@ -1,6 +1,6 @@
 # Lifetime intrinsics — function-scope
 
-**What.** `hir_codegen/optimization/intrinsics/lifetime.rs` emits `@llvm.lifetime.start.p0` / `@llvm.lifetime.end.p0` around the stack slots codegen allocates.
+**What.** `axle_codegen_lower/src/optimization/intrinsics/lifetime.rs` emits `@llvm.lifetime.start.p0` / `@llvm.lifetime.end.p0` around the stack slots codegen allocates.
 
 **Why.** The markers tell LLVM when a slot's bytes are live, so the backend's stack colouring can share one slot between values whose lifetimes do not overlap.
 

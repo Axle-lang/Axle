@@ -97,6 +97,10 @@ pub const INVENTORIES: &[Inventory] = &[
         page: "docs/internal/codegen/tree.md",
         trees: &[
             Tree {
+                dir: "crates/3-codegen/axle_codegen_lower/src",
+                ext: "rs",
+            },
+            Tree {
                 dir: "crates/3-codegen/axle_codegen/src",
                 ext: "rs",
             },

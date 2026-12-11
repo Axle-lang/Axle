@@ -10,7 +10,7 @@
  sema  hir_analyses/memory/monitor_exclusion.rs
    │  stamps HirSynchronizedStmt::exclusion  (Observable | Vacuous)
    ▼
- codegen  hir_codegen/runtime/synchronized.rs  lower_synchronized
+ codegen  axle_codegen_lower/src/runtime/synchronized.rs  lower_synchronized
    │
    ├── Vacuous  ──► lower the body alone (no call, no cleanup frame)
    │

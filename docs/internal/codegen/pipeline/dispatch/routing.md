@@ -22,7 +22,7 @@ Two entry points:
   for its value/side effects.
 - `lower(cg, stmt)` — the `match HirStmtKind` router itself.
 
-The module is re-exported to the rest of `hir_codegen` as `dispatch_stmt`.
+The module is re-exported to the rest of the crate as `dispatch_stmt`.
 
 | `HirStmtKind` | Lowerer module | Handler |
 |---|---|---|
@@ -134,7 +134,7 @@ Sibling files under `expr/`:
 - `stubs.rs` (unimplemented features)
 
 Arithmetic / bitwise / comparison / unary ops live one level up under
-`hir_codegen/ops/{arith,cmp,mod}.rs` because they're called from multiple expr families.
+`axle_codegen_lower/src/ops/{arith,cmp,mod}.rs` because they're called from multiple expr families.
 
 `ops::bit` distinguishes the two right shifts by what they mean: `BitOp::Shr`
 (`>>`) takes its instruction from the sema-stamped signedness of the operands

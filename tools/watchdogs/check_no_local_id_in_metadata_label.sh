@@ -36,7 +36,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "${SCRIPT_DIR}/lib/signatures.sh"
 
 ROOT="${1:-$(pwd)}"
-LABELS="${ROOT}/crates/3-codegen/axle_codegen/src/labels"
+LABELS="${ROOT}/crates/3-codegen/axle_codegen_lower/src/labels"
 
 if [[ ! -d "$LABELS" ]]; then
     echo "OK: no labels/ under ${ROOT} to scan."

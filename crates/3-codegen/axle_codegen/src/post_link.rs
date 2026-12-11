@@ -6,6 +6,9 @@
 
 use std::collections::HashSet;
 
+use axle_codegen_lower::labels;
+use axle_codegen_lower::shared_state;
+use axle_codegen_lower::units::{BodyRole, UnitPlan};
 use axle_common::abi::fn_name;
 
 use axle_codegen_llvm_kernel::annotate::{self, AttrKind};
@@ -13,9 +16,6 @@ use axle_codegen_llvm_kernel::module::{
     Linkage, Module, LL_ATTR_PROBE_STACK, LL_PROBE_STACK_INLINE_ASM,
 };
 
-use crate::hir_codegen::shared_state;
-use crate::labels;
-use crate::units::{BodyRole, UnitPlan};
 use axle_common::target::Target;
 
 /// Demote every non-exported **defined** function and global from `External`
@@ -655,10 +655,11 @@ lpad:
             axle_diagnostics::Span::dummy(),
         ));
 
-        let names = link_visible_symbols(&hir, &crate::units::UnitPlan::whole_program());
+        let names =
+            link_visible_symbols(&hir, &axle_codegen_lower::units::UnitPlan::whole_program());
         assert!(names.contains("axle_api"));
         assert!(!names.contains("helper"));
-        assert!(!names.contains(crate::hir_codegen::shared_state::SYMBOLS[0]));
+        assert!(!names.contains(axle_codegen_lower::shared_state::SYMBOLS[0]));
     }
 
     /// A split unit must keep what another unit calls: the bodies it owns and
@@ -666,7 +667,7 @@ lpad:
     /// so this unit's view of it is not something to keep visible.
     #[test]
     fn test_link_visible_symbols_split_unit_keeps_owned_bodies_and_shared_state() {
-        use crate::units::{BodyRole, BodySelection, UnitPlan};
+        use axle_codegen_lower::units::{BodyRole, BodySelection, UnitPlan};
 
         let mut hir = axle_hir::HirProgram::default();
         hir.push_function(axle_hir::HirFunction::placeholder(
@@ -685,7 +686,7 @@ lpad:
         let names = link_visible_symbols(&hir, &split);
         assert!(names.contains("owned_fn"));
         assert!(!names.contains("other_fn"));
-        assert!(names.contains(crate::hir_codegen::shared_state::SYMBOLS[0]));
+        assert!(names.contains(axle_codegen_lower::shared_state::SYMBOLS[0]));
     }
 
     /// The entry point stays external although it is defined here and nothing in the
@@ -811,7 +812,7 @@ lpad:
     /// body: the caller in another unit resolves the name whichever unit defines it.
     #[test]
     fn test_link_visible_symbols_split_unit_keeps_a_c_export_it_does_not_own() {
-        use crate::units::{BodyRole, BodySelection, UnitPlan};
+        use axle_codegen_lower::units::{BodyRole, BodySelection, UnitPlan};
 
         let mut hir = axle_hir::HirProgram::default();
         let mut exported = axle_hir::HirFunction::placeholder(
@@ -836,7 +837,7 @@ lpad:
     /// and this unit does not keep it visible.
     #[test]
     fn test_link_visible_symbols_split_unit_drops_a_replicated_body() {
-        use crate::units::{BodyRole, BodySelection, UnitPlan};
+        use axle_codegen_lower::units::{BodyRole, BodySelection, UnitPlan};
 
         let mut hir = axle_hir::HirProgram::default();
         hir.push_function(axle_hir::HirFunction::placeholder(
@@ -859,7 +860,7 @@ lpad:
     /// make differ from the Axle name, so the set carries the native one.
     #[test]
     fn test_link_visible_symbols_names_the_native_link_symbol_of_an_owned_body() {
-        use crate::units::{BodyRole, BodySelection, UnitPlan};
+        use axle_codegen_lower::units::{BodyRole, BodySelection, UnitPlan};
 
         let mut hir = axle_hir::HirProgram::default();
         let mut owned = axle_hir::HirFunction::placeholder(

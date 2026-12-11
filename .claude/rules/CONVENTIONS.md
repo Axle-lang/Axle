@@ -45,7 +45,7 @@ sema analysis and read off the field.
 honouring the verified semantics (IR corruption, no diagnostic) — the costliest
 drift in a compiler.
 
-**✅**: `crates/3-codegen/axle_codegen/src/hir_codegen/mem/index/gep.rs` reads
+**✅**: `crates/3-codegen/axle_codegen_lower/src/mem/index/gep.rs` reads
 `i.idx_signedness` (stamped by `hir_analyses::index_signedness`).
 
 **❌**: `fn loop_has_memset_shape(&HirBlock) -> bool` in codegen — idiom
@@ -54,7 +54,7 @@ recognition lives in `hir_analyses` / `hir_passes::array_idioms`.
 **Enforcement**: `axle_internal_lint` rules `hir-walker-in-codegen`,
 `hir-visit-in-codegen` and `hir-read-outside-reading-surface` ask where a
 fact-deriving helper is *declared* (the HIR is reachable only from
-`hir_codegen/read/`); `hir-fact-call-in-codegen` asks it at the **call**, its
+`axle_codegen_lower/src/read/`); `hir-fact-call-in-codegen` asks it at the **call**, its
 names derived from `axle_hir`'s own signatures rather than carried as a list. A
 gate that cannot decide refuses rather than passing in silence.
 
@@ -67,7 +67,7 @@ shape decision that belongs in sema.
 **Why**: a `match &x.kind` buried in a lowerer is an emission decision taken by
 codegen — exactly what the contract forbids.
 
-**✅**: `crates/3-codegen/axle_codegen/src/hir_codegen/expr/dispatcher.rs`
+**✅**: `crates/3-codegen/axle_codegen_lower/src/expr/dispatcher.rs`
 `match &expr.kind { … }` — a declared dispatcher: emits no IR, routes each
 variant to a focused lowerer.
 
@@ -106,7 +106,7 @@ variant named, no `_`.
 **Why**: a codegen cache that re-stores HIR data reopens the drift channel; the
 fact is read off `HirLocal` via `cg.current_local(id)`.
 
-**✅**: `crates/3-codegen/axle_codegen/src/hir_codegen/read/local.rs`
+**✅**: `crates/3-codegen/axle_codegen_lower/src/read/local.rs`
 reads `owns_ffi_string` directly off the `HirLocal` through `cg.current_local(id)`.
 
 **❌**: `struct EmitState { nonneg_locals: HashSet<u32>, … }`.
@@ -129,14 +129,14 @@ literal / `const` duplicating an SSOT is a drift channel.
 **Why**: a runtime rename must propagate mechanically to codegen; a hard-coded
 literal breaks that — the linker fails, or worse, links the wrong symbol.
 
-**✅**: `crates/3-codegen/axle_codegen/src/abi_resolver.rs` — `AbiResolver` backed
+**✅**: `crates/3-codegen/axle_codegen_lower/src/abi_resolver.rs` — `AbiResolver` backed
 by `axle_common::abi`.
 
 **❌**: `module.add_function("__axle_arena_allocate", …)`.
 
 **Enforcement**: `axle_internal_lint`, rule `inline-symbol-literal`.
 
-### CONV-006 — LLVM labels → `axle_codegen::labels`
+### CONV-006 — LLVM labels → `axle_codegen_lower::labels`
 
 **Rule**: every label / global / intrinsic name handed to inkwell goes through a
 `const LL_*` or an `ll_*(…)` factory in `labels/`; no inline
@@ -145,7 +145,7 @@ by `axle_common::abi`.
 **Why**: a convention scattered across `format!` calls contradicts itself at the
 first refactor; the central table keeps it consistent.
 
-**✅**: `crates/3-codegen/axle_codegen/src/hir_codegen/mem/index/receiver.rs`
+**✅**: `crates/3-codegen/axle_codegen_lower/src/mem/index/receiver.rs`
 `labels::LL_HEAP_PTR_LOAD`.
 
 **❌**: `builder.build_load(ty, p, &format!("field.gep.{}", idx))`.
@@ -178,15 +178,15 @@ re-declaring a name `axle_common::limits` already holds; the subject list is
 ### CONV-008 — Diagnostic messages are centralised
 
 **Rule**: every user-facing message lives in a typed factory —
-`axle_codegen::error::msg::*` on the codegen side, `SemanticError::*` on the sema
+`axle_codegen_lower::error::msg::*` on the codegen side, `SemanticError::*` on the sema
 side; no multi-line `format!(…)` at the diagnostic site.
 
 **Why**: an inline duplicated message forces chasing every copy on the slightest
 wording change.
 
-**✅**: `crates/3-codegen/axle_codegen/src/error/msg/*.rs` (factories); call
+**✅**: `crates/3-codegen/axle_codegen_lower/src/error/msg/*.rs` (factories); call
 sites: `Err(unsupported(msg::super_base_no_ctor(base_id)))`
-(`crates/3-codegen/axle_codegen/src/hir_codegen/expr/super_call.rs`).
+(`crates/3-codegen/axle_codegen_lower/src/expr/super_call.rs`).
 
 **❌**: `Err(CodegenError::Unsupported { feature: format!("…") })` at the site.
 
@@ -499,7 +499,7 @@ folder name:
 
 | Area | A folder names… | Its files… | Folders |
 |---|---|---|---|
-| `axle_codegen/hir_codegen/` | the construct being lowered | **lower** it | `ops/`, `mem/`, `aggregates/`, `concurrency/`, `loops/`, `exceptions/` |
+| `axle_codegen/axle_codegen_lower/src/` | the construct being lowered | **lower** it | `ops/`, `mem/`, `aggregates/`, `concurrency/`, `loops/`, `exceptions/` |
 | `axle_sema/hir_passes/` | what the passes **rewrite** | rewrite the HIR in place | `numeric/` (an arithmetic or comparison shape), `nullability/` (a `Nullable<T>` narrowed to `T`), `redundancy/` (work that need not be redone), `memory/`, `loops/`, `dispatch/` |
 | `axle_sema/hir_analyses/` | the **fact** the passes stamp | **stamp** it on the HIR | `effects/` (what a call does), `bounds/`, `length/`, `layout/`, `abi/` |
 | `axle_hir/` | the part of the program model it **carries** | define and carry it | `expr/`, `program/`, `pretty/` |
@@ -523,7 +523,7 @@ organisation and not a path (`hir_analyses::may_throw` reaches
 
 **✅**: `hir_passes/numeric/` (rewrites an arithmetic shape);
 `hir_analyses/effects/` (stamps what a call does);
-`hir_codegen/{ops,mem,loops,exceptions}/` (lower a construct).
+`axle_codegen_lower/src/{ops,mem,loops,exceptions}/` (lower a construct).
 
 **❌**: a `structs/` folder grouping all the Rust `struct`s of codegen; a
 `hir_analyses/visitors/` folder grouping passes by the trait they implement.
@@ -541,8 +541,8 @@ carries no heavy logic.
 **Why**: separates the wiring plan from the content and keeps a folder's entry
 point readable.
 
-**✅**: `hir_codegen/optimization/intrinsics/mod.rs` and its sibling
-`hir_codegen/optimization/metadata/mod.rs` — declarations and re-exports only.
+**✅**: `axle_codegen_lower/src/optimization/intrinsics/mod.rs` and its sibling
+`axle_codegen_lower/src/optimization/metadata/mod.rs` — declarations and re-exports only.
 
 **❌**: a 300-line `mod.rs` mixing module declarations and lowering.
 
@@ -575,7 +575,7 @@ error uninterpretable.
 **Why**: `.unwrap()` is an undocumented panic; every other helper returns its
 errors as data.
 
-**✅**: `hir_codegen/expr/rtti.rs` `result.unwrap_or_else(|| cg.const_bool(false))`.
+**✅**: `axle_codegen_lower/src/expr/rtti.rs` `result.unwrap_or_else(|| cg.const_bool(false))`.
 
 **❌**: `let g = self.hir.globals.get(id).unwrap();`.
 

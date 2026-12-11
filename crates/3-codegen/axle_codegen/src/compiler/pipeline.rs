@@ -10,6 +10,9 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::OnceLock;
 
+use axle_codegen_lower::error::{llvm_err_vec as codegen_err_vec, CodegenError};
+use axle_codegen_lower::labels;
+use axle_codegen_lower::units::UnitPlan;
 use axle_common::SimdCapabilities;
 use axle_hir::stdlib_metadata::StdlibMetadata;
 
@@ -19,11 +22,11 @@ use axle_codegen_llvm_kernel::machine::{
 };
 use axle_codegen_llvm_kernel::module::{Module, ModuleLinkError};
 
+use super::machine_level::MachineLevel;
 use super::{alloc_stats, Compiler};
-use crate::error::{llvm_err_vec as codegen_err_vec, msg, CodegenError};
+use crate::error::msg;
+use crate::post_link;
 use crate::post_link::{internalize_post_link, link_visible_symbols, prune_dead_externals};
-use crate::units::UnitPlan;
-use crate::{hir_codegen, labels, post_link};
 use axle_common::target::{Arch, Target};
 
 /// Whether a compile may tune for the machine it is running on.
@@ -62,7 +65,7 @@ impl Compiler {
                 &default_meta
             }
         };
-        hir_codegen::compile_hir_to_module_with_meta_and_opts(
+        axle_codegen_lower::compile_hir_to_module_with_meta_and_opts(
             hir,
             context,
             &self.module_name,
@@ -392,8 +395,8 @@ mod tests {
         HostTuning,
     };
     use crate::compiler::NativeTuning;
-    use crate::config::OptLevel;
     use crate::error::msg;
+    use axle_codegen_lower::OptLevel;
     use axle_common::target::{Arch, Platform, Target};
 
     fn x86_compiler() -> Compiler {

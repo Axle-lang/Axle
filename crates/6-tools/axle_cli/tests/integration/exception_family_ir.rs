@@ -17,7 +17,9 @@
 //! facts live in, and one function at a time (`function_body`) — a line found
 //! anywhere in the module may belong to the shared `declare`.
 
-use axle_codegen::{labels, OptLevel};
+use axle_codegen::OptLevel;
+
+use axle_codegen_lower::labels;
 
 use super::support::{block_named, emit_ir_raw, function_body, workspace_root};
 

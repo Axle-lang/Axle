@@ -11,13 +11,15 @@
 
 use std::path::Path;
 
+use axle_codegen_lower::error::{emit_err, CodegenError};
+
 use axle_codegen_llvm_kernel::machine::{
     self, BackendError, Machine, OptLevel, Reloc, TargetMachineError,
 };
 use axle_codegen_llvm_kernel::module::Module;
 
 use super::plan::{MachineSource, ObjectEmit, TargetCpu};
-use crate::error::{emit_err, msg, CodegenError};
+use crate::error::msg;
 use crate::timings;
 
 /// CPU name handed to LLVM for a reproducible, host-independent object.

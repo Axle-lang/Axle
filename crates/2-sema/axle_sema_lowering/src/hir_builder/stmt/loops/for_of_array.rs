@@ -7,7 +7,7 @@
 //! ([`is_countable`]), and an identifier pattern. Exit: an ordinary `Block`
 //! holding a `Range` `for-of` — no new
 //! `HirStmtKind`, so codegen keeps its single loop lowering
-//! (`hir_codegen/loops/range/`) and there is no second emission path to keep
+//! (`axle_codegen_lower/src/loops/range/`) and there is no second emission path to keep
 //! in step with the first.
 //!
 //! ```text
