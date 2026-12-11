@@ -191,7 +191,7 @@ table pointing at the `.axle`, and the same sample without `-g` which renders no
 ### §334 — No web playground, and no WebAssembly target 🟡
 
 The intended playground assumes being able to target WebAssembly, or compiling server-side. No
-wasm target exists: `target.rs` cites `wasm32` only in a comment, the runtimes
+wasm target exists: no crate names `wasm32`, the runtimes
 (`axle_runtime`, `axle_stdlib`) are native archives, and stacked tasks switch stack through
 assembly specific to the architecture (`concurrency/stack/switch/`). Two forms, to
 settle:
@@ -488,8 +488,8 @@ is the method, which is at least a position rather than a silence.
 
 ### §88 — Cross-platform codegen (MSVC / ELF / Mach-O): the tests are thin 🟡
 
-Code generation targets Windows MSVC, Linux ELF and macOS Mach-O. The `test` job
-of `.github/workflows/ci.yml` runs `cargo test` on ubuntu, macos and windows.
+Code generation targets Windows MSVC, Linux ELF and macOS Mach-O. `.github/workflows/ci.yml` runs `cargo test` on ubuntu and windows (`tests-linux`,
+`tests-windows`); macOS runs in `nightly.yml` only.
 What this matrix does not prove: that the compile-and-run corpus
 (`cargo test -p axle_cli --test integration`) runs on all three, and that a
 sample exercises Mach-O instead of only compiling it.
@@ -616,7 +616,7 @@ releases is missing.
 `cargo test -p axle_cli --test integration alloc_balanced`.
 
 **Where.** `crates/2-sema/axle_sema_passes/src/hir_passes/memory/drop_insertion/bindings/parked_locals.rs`,
-`returns_fresh.rs`.
+`drop_insertion/program/returns_fresh.rs`.
 
 **Guard.** The sweep builds at `-O1` and is green.
 
@@ -904,7 +904,7 @@ die, and asserts that a task parked by another thread is resumed.
 ### §877 — `test_find_axle_lib_exhausted_search_reports_every_step` depends on the state of `target/` 🟢
 
 Within `cargo test --workspace --no-fail-fast`, the test counted 5 search paths where it expects 6
-(`axle_link/src/lib_lookup_tests.rs:542`), then passed three times in a row when run on its own
+(`axle_link/src/lib_lookup_tests.rs`), then passed three times in a row when run on its own
 (`cargo test -p axle_codegen --lib -- lib_lookup`). The candidate list therefore depends on what exists
 under `target/debug` (the `lib/axle` folder or a link to the binary) at the time of the run. **Repro**: the
 full suite right after an interrupted `cargo build -p axle_cli`, blocked by the lock on `axle.exe`.
@@ -1066,12 +1066,12 @@ of the threshold N.
 
 > **To reconfirm:** much of this may be closed. `mem/stats/module_release.rs` is a door that records, in a measured build, the module-allocated blocks the runtime releases itself (a task result, a frame slot, a join buffer, the string recycler), and the `alloc_balanced` sweep holds every sample to as many releases as allocations. What no reading has settled: whether `frees == allocs` is now a sound gate for the `async` subsystem (`N/0` signature) and whether the dependents of this entry (`§X12`, `§X28`, the profile entries) can drop their wait on it.
 
-`--alloc-stats` redirects eleven entries through
+`--alloc-stats` redirects thirteen entries through
 `axle_codegen::compiler::alloc_stats::ALLOC_STATS_REDIRECTS` (libc `malloc` / `calloc` /
 `realloc` / `free`, the huge trio, `buffer_realloc`, the string recycler pair,
 and the exit), via `redirect_allocators`, which rewrites the references **inside the
 LLVM module**. What is not covered: a `libc::free` / `libc::malloc` call that the Rust code
-of `axle_runtime` makes itself (`coro/types.rs` frees a coroutine's result slot that way). The archive is *linked*, not merged, so these calls are never
+of `axle_runtime` makes itself (`coro/consume.rs` frees a coroutine's result slot that way). The archive is *linked*, not merged, so these calls are never
 counted, whereas the matching allocation, made by the module, is. The
 `ALLOC_STATS_REDIRECTS` table and the `introspection.md` page describe this boundary.
 
@@ -1081,7 +1081,7 @@ corpus samples: 41 balanced, 55 in deficit, 102 that allocate nothing.
 The signature says these are not 55 distinct bugs — 48 of the deficits are at
 delta=1, and the whole `async` subsystem sits at `N/0` (`async_fn_basic.axle`:
 `allocs=1 bytes=4 frees=0`, the coroutine result slot that
-`coro/types.rs:126` frees with `libc::free`).
+`coro/consume.rs` frees with `libc::free`).
 
 **Re-measurement required.** The split above comes from a one-off run, and the
 corpus has grown since: it is an `--alloc-stats` sweep over the whole corpus
@@ -1104,7 +1104,7 @@ The second does not require a second archive and can be tested on its own.
 
 ### §492 — No profile MCP tool: an agent reads a terminal report 🟡
 
-`axle_mcp` exposes 22 tools (`crates/7-dev/axle_mcp/src/tools/mod.rs`) and none of them
+`axle_mcp` exposes its tools from `crates/7-dev/axle_mcp/src/tools/mod.rs` and none of them
 measures execution. `axle_trace` is the **compiler**'s profiler
 (`axle_common::Profiler`, passes and time); `axle_run` runs under a deadline without
 `--profile-hooks`. To find out where a program spends its time, an agent runs
@@ -1196,7 +1196,7 @@ extended profiler (sites, series and peak, execution counters, stack), joined by
 **Size**: L (eight phases, deliverable only one by one).
 **First step**: P0 — close §42: a measurement that lies poisons the oracle.
 
-**What blocks**: P0 first; the decision on the `axle_profile` crate (27 crates); the
+**What blocks**: P0 first; the decision on the `axle_profile` crate (39 crates); the
 public `type_sizes` gate of codegen; and §234 / §X1 for the shape of the facades. The seven
 decisions that fall to the user are listed at the end of card 06.
 
@@ -1800,7 +1800,7 @@ is not MCP, which does not need it, but scripting, CI and an editor integration 
 
 `~/.claude.json` launches the `axle` server through `./target/release/axle-mcp`. The rebuild recipe shown by `axle_restart` is now the release one: `REBUILD_COMMAND`
 is `cargo build --release -p axle_mcp` (`crates/7-dev/axle_mcp/src/tools/health.rs`,
-tested in `tests/tools.rs`). What remains is the half that a recipe does not fix: a
+tested in `crates/7-dev/axle_mcp/tests/tools.rs`). What remains is the half that a recipe does not fix: a
 lagging server keeps answering.
 
 It is a silent trap, not a mere nuisance: the compiler is **linked
@@ -2024,7 +2024,7 @@ the LSP's or the front end's), §15.2.
 **Known navigation gap.** `await all futures` (the sugar spelling) can never
 resolve to `JoinCreate`: sema stamps it with the exact same span as its
 wrapping `Await`. Not fixable inside `axle_lsp`; tracked with the root cause in
-[`lsp-roadmap.md`](lsp-roadmap.md) §"P1 — Navigation completeness" for
+[`lsp-roadmap.md`](lsp-roadmap.md) §"1. Navigation & symbols" for
 `@arch`/`@dev`.
 
 ### 7.1 Editor distributions
@@ -2232,7 +2232,7 @@ is whether the two FFI surfaces should share one.
 `crates/4-runtime/axle_runtime/axle/console.axle`,
 `crates/7-dev/axle_internal_lint/src/passes/single_libc_binding.rs` (`CANONICAL_TREE`).
 **Docs**: `crates/5-stdlib/axle_stdlib/axle/ffi/README.md`, `docs/public/interop/ffi.md`.
-**Guard**: the fixture in `tests/passes.rs` that must reject a second binding of
+**Guard**: the fixture in `crates/7-dev/axle_internal_lint/tests/passes.rs` that must reject a second binding of
 `fflush` outside `std/ffi`, and the one that must accept the canonical binding alone.
 **Size**: S. **Depends on**: none.
 
@@ -2258,7 +2258,7 @@ it, the CLI has no guard on its link line.
 
 **Where**: `crates/4-runtime/axle_runtime/src/concurrency/stack/switch/mod.rs`,
 `crates/3-codegen/axle_link/src/linker/argv.rs` (link line).
-**Docs**: `docs/internal/runtime/modules/concurrency.md` ("What the switch does not carry").
+**Docs**: `docs/internal/runtime/modules/concurrency/stackful-tasks.md` ("What the switch does not carry").
 **Size**: S for the gate (a), M for the probe (b). **Depends on**: §194.
 
 **Repro**: link an Axle program with `/CETCOMPAT` on a CET-capable Windows 11
@@ -2365,7 +2365,7 @@ binary". the
 `-g` of §9 will bring absolute paths into the DWARF; timestamps and the
 iteration order are the usual suspects.
 
-**Finding (to reconfirm)**: no reproducibility test has been looked for; the `llvm.ident` leak is closed (`rename_producer` in `compiler/pipeline.rs`), and no other is known in the inputs.
+**Finding (to reconfirm)**: no reproducibility test has been looked for; the `llvm.ident` leak is closed (`rename_producer` in `axle_codegen_llvm_kernel/src/annotate/metadata/rewrite.rs`), and no other is known in the inputs.
 
 **Where**: `crates/6-tools/axle_cli/src/pipeline/` (binary output), `tools/watchdogs/`.
 **Docs**: `docs/internal/overview/watchdogs.md`.
@@ -2506,7 +2506,7 @@ of the official repository.
 
 ##### Workflow
 
-- The cross-pass invariants suite (14 tests) in
+- The cross-pass invariants suite (22 tests) in
   `crates/2-sema/axle_sema/tests/invariants.rs`. Add more as new pass
   orderings ship.
 
@@ -2537,8 +2537,8 @@ memoization. Phase 0 design is done on paper. Distinct from LSP Phase 5
 (LSP has its own Salsa layer §7) — this is for the batch
 compiler.
 
-**Where**: `crates/6-tools/axle_cli/src/build_cache.rs` (`workspace_key`,
-`build_project_command`), `crates/6-tools/axle_cli/tests/integration/incremental_workspace.rs`.
+**Where**: `crates/6-tools/axle_cli/src/build_cache.rs` (`workspace_key`),
+`crates/6-tools/axle_cli/src/commands/build.rs` (`build_project_command`), `crates/6-tools/axle_cli/tests/integration/incremental_workspace.rs`.
 **Docs**: `crates/6-tools/axle_cli/README.md` (§ "Build cache (`--incremental`)").
 **Guard**: the integration test `incremental_workspace.rs` holds the existing
 cache; the workstream adds a test that modifies the body of a single function and
@@ -2587,11 +2587,9 @@ It is the link driver that stops, for two distinct reasons in
    the probe can structurally find nothing, even with LLVM on the
    `PATH`. The message then advises `sudo apt install gcc`.
 2. The Unix link line carries **neither `--target` nor `--sysroot`** — it
-   assumes that the host *is* the target. The file says so itself:
-   "this code path is gated on `target.is_windows() == false`, which
-   never holds on a non-Unix host targeting Unix".
+   assumes that the host *is* the target.
 
-**Where**: `crates/3-codegen/axle_link/src/linker.rs` (`find_on_path`,
+**Where**: `crates/3-codegen/axle_link/src/linker/driver.rs` (`find_on_path`,
 `locate_ld_lld`), `crates/3-codegen/axle_link/src/linker/argv.rs`.
 **Docs**: `docs/internal/codegen/binary/linker.md`.
 **Guard**: a test of `find_on_path` with a Windows extension (`clang.exe`) and an
@@ -2619,7 +2617,7 @@ from a Windows runner, and an
 ### §75. The warnings family is not declared, and nothing emits it 🟢
 
 **Where**: `crates/6-tools/axle_lsp/src/diagnostics/lints.rs` (only emission of an unused warning,
-`axle.unused` / `axle.unused-mut`, editor side);
+`axle.unused` / `axle.unused-var`, editor side);
 `crates/2-sema/axle_sema_lowering/src/hir_builder/stmt/block.rs` (E0021 `unreachable_code`).
 **Docs**: `docs/internal/lsp/lints.md`.
 > **To reconfirm:** `.claude/roadmap/docs.md` (§17) asserts that sema's `ErrorCode`
@@ -2649,7 +2647,7 @@ reuse.
 **Where** : `crates/7-dev/axle_internal_lint/src/passes/hir_fields.rs`,
 `crates/7-dev/axle_internal_lint/src/passes/confine/table.rs`.
 **Docs** : `.claude/rules/CONVENTIONS.md` (CONV-040).
-**Guard** : `tests/passes.rs`, a source to reject and a source to accept (below).
+**Guard** : `crates/7-dev/axle_internal_lint/tests/passes.rs`, a source to reject and a source to accept (below).
 **Size** : S. **Depends on** : none.
 
 The CONV-040 rule of `axle_internal_lint` derives its subject from the
@@ -2675,7 +2673,7 @@ not recognise these nodes: a `HirSpawn` arrives through a
 HirProgram` parameter, neither through an accessor. It takes a table of setters
 per struct and an anchor per struct (variant pattern, typed parameter).
 
-**Guard** : in `tests/passes.rs`, a source that writes `spawn.result = …` under
+**Guard** : in `crates/7-dev/axle_internal_lint/tests/passes.rs`, a source that writes `spawn.result = …` under
 `if let HirExprKind::Spawn(spawn) = &mut e.kind` outside the declaring folder,
 which the rule must refuse, and the same write through `spawn.set_result(…)`,
 which it must accept.
@@ -2772,7 +2770,7 @@ invisible — the contract of `handles::with` rests entirely on
 the trust placed in codegen. The build.rs panics (a known mangling guard),
 but the mangling does not carry the types.
 
-**Where** : `crates/5-stdlib/axle_stdlib/build_modules/native_scan.rs` (`RustSig` = `{ param_count, exc_ptr_count }`, `arity_issue`).
+**Where** : `crates/5-stdlib/axle_stdlib/build_modules/native_scan.rs` (`RustSig` = `{ param_count, exc_ptr_count, raised }`, `arity_issue`).
 
 **What blocks** : the parameter types are readable in the shim's `.rs` file
 (syn: `syn::ReturnType`, `Pat::Type`) and in the `.axle` declaration that the
@@ -2807,11 +2805,11 @@ were no longer a fixed point.
 
 **Status** : phase 1 done — `Declaration.extent` and the spans of
 `FunctionDecl` / `ConstructorDecl` / `DestructorDecl` are set by the parser,
-and `member_span.rs` is now only three accessors: `decl_start`,
-`method_start`, `prev_boundary`, `lead_start` and their byte scanners are
-removed. Phase 2 remains, the trivia stream carried by `Program`.
+and `member_span.rs` holds three accessors (`struct_item_start`, `enum_item_start`,
+`member_start`); `decl_start`, `method_start`, `prev_boundary`, `lead_start` and their
+byte scanners are removed. Phase 2 remains, the trivia stream carried by `Program`.
 
-**Guard** : `tests/preserves_the_program.rs` (fixed point over the repository
+**Guard** : `crates/6-tools/axle_fmt/tests/preserves_the_program.rs` (fixed point over the repository
 corpus) and the per-rule format tests.
 
 **Size** : M.
@@ -2820,7 +2818,7 @@ corpus) and the per-rule format tests.
 
 ### §501 — The corpus sweeps redo the same compilations 🟠
 
-Three tests of the integration binary go through the 1,730 samples with
+Three tests of the integration binary go through the 2,199 samples with
 `EXPECTED_EXIT` one after another, over several minutes: the equivalence between
 one and four codegen units (`codegen_unit_equivalence`), the one between `-O0`,
 `-O1` and `-O2` (`opt_floor_equivalence`), the allocation count
@@ -3141,7 +3139,7 @@ Minimal repro to write: a build with `--codegen-units 2` whose unit boundary mov
 
 (a) The stdin writer in `exec.rs` ignores `write_all` errors, so a child that exits before reading reports as if it had read everything. (b) `initialize_result` answers with whatever `protocolVersion` the client sent instead of one the server implements; the supported set and what a newer client does with an older answer need a decision. (c) The sandbox root `<tmp>/axle-mcp` is shared across users and `sandbox_list` without a session lists every session.
 
-**Guard**: a `tests/tools.rs` case that a program closing stdin early reports the short write in its envelope; (b) an `initialize` test with an unknown version; (c) a per-user root test.
+**Guard**: a `crates/7-dev/axle_mcp/tests/tools.rs` case that a program closing stdin early reports the short write in its envelope; (b) an `initialize` test with an unknown version; (c) a per-user root test.
 **Where**: `crates/7-dev/axle_mcp/src/{exec,protocol,sandbox}.rs`.
 **Size**: M
 **Source**: scout hunt of the language server and dev tools.

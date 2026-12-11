@@ -27,20 +27,20 @@ cap misprices; a verdict naming a seam is a CONV-018 split, and is soft
 
 | File                                          | LoC | Recommendation |
 |-----------------------------------------------|-----|----------------|
-| `axle_stdlib/axle/text/text.axle`             | 1397 | One subject: the free functions over the primitive `string` its module doc names. Its single class, `StringBuilder` (a mutable byte buffer, the last third), is where a seam would be if one were wanted; the free functions are not. |
-| `axle_stdlib/axle/io/io.axle`                 | 1161 | CONV-018 split: 9 classes in one file (File, File{Input,Output}Stream, ByteArray{Input,Output}Stream, Buffered{Reader,Writer}, PrintWriter, Scanner) → `io/streams/`, `io/buffered/`, `io/scanner.axle`. Soft/judgement item. |
-| `axle_stdlib/axle/text/json.axle`             | 842 | CONV-018 split along the two surfaces its own module doc names: validation (`jsonValidate` + the recursive-descent parse) and the stringification helpers (escape / quote / primitive converters). Soft/judgement item. |
-| `axle_stdlib/axle/collections/hashmap.axle`   | 694 | One subject: one pure-Axle SwissTable `HashMap<K, V>`; the private `__*` helpers are its own internals. |
-| `axle_stdlib/axle/numeric/math.axle`          | 637 | > **To reconfirm:** file absent from the previous table; recommendation to be read from the file. |
-| `axle_stdlib/axle/net/net.axle`               | 600 | One subject: the TCP transport (`Wire`, `Socket`, `ServerSocket`, `InetAddress`) plus the two stream adapters, whose whole job is to carry `std/io`'s method shapes exactly so conformance stays a one-word change — adapters beside the socket that mints them. |
-| `axle_stdlib/axle/collections/arraylist.axle` | 691 | One subject: one `ArrayList<T>`; the `__introsort*` / `__radixSort` family is the private sort backend of the same buffer. |
+| `axle_stdlib/axle/text/text.axle`             | 1453 | One subject: the free functions over the primitive `string` its module doc names. Its single class, `StringBuilder` (a mutable byte buffer, the last third), is where a seam would be if one were wanted; the free functions are not. |
+| `axle_stdlib/axle/io/io.axle`                 | 1259 | CONV-018 split: 9 classes in one file (File, File{Input,Output}Stream, ByteArray{Input,Output}Stream, Buffered{Reader,Writer}, PrintWriter, Scanner) → `io/streams/`, `io/buffered/`, `io/scanner.axle`. Soft/judgement item. |
+| `axle_stdlib/axle/text/json.axle`             | 904 | CONV-018 split along the two surfaces its own module doc names: validation (`jsonValidate` + the recursive-descent parse) and the stringification helpers (escape / quote / primitive converters). Soft/judgement item. |
+| `axle_stdlib/axle/collections/hashmap.axle`   | 754 | One subject: one pure-Axle SwissTable `HashMap<K, V>`; the private `__*` helpers are its own internals. |
+| `axle_stdlib/axle/numeric/math.axle`          | 649 | > **To reconfirm:** file absent from the previous table; recommendation to be read from the file. |
+| `axle_stdlib/axle/net/net.axle`               | 616 | One subject: the TCP transport (`Wire`, `Socket`, `ServerSocket`, `InetAddress`) plus the two stream adapters, whose whole job is to carry `std/io`'s method shapes exactly so conformance stays a one-word change — adapters beside the socket that mints them. |
+| `axle_stdlib/axle/collections/arraylist.axle` | 727 | One subject: one `ArrayList<T>`; the `__introsort*` / `__radixSort` family is the private sort backend of the same buffer. |
 | `axle_stdlib/axle/text/boxing.axle`           | 692 | One subject: the radix (binary / hex / octal) surface the primitive-method table has no row for, plus the two static-utility facades (`Float`, `Char`) it likewise does not admit. |
-| `axle_stdlib/axle/io/path.axle`               | 572 | One subject: `Path` and the lexical helpers it is built from; the ISO C stdio bindings are a confinement inside it, not a second subject. |
-| `axle_stdlib/axle/concurrent/concurrent.axle` | 657 | CONV-018 split along the five groups its section banners name (async, locks & conditions, channels, atomics, synchronization aids): 11 classes + 2 traits in one file. Soft/judgement item. |
-| `axle_stdlib/axle/time/datetime.axle`         | 508 | One subject: UTC calendar time over `i64` millis, with `LocalDateTime` as its single class. |
-| `axle_stdlib/axle/text/version.axle`          | 489 | One subject: SemVer 2.0.0 parse / validate / compare — free functions over one grammar, no class. |
-| `axle_stdlib/axle/text/url.axle`              | 455 | One subject: RFC 3986 percent-encoding plus best-effort component decomposition — free functions, no class. |
-| `axle_stdlib/axle/net/httpcall.axle`          | 451 | One subject: one request built and sent, with `HttpRequest` as its single class. |
+| `axle_stdlib/axle/io/path.axle`               | 594 | One subject: `Path` and the lexical helpers it is built from; the ISO C stdio bindings are a confinement inside it, not a second subject. |
+| `axle_stdlib/axle/concurrent/concurrent.axle` | 663 | CONV-018 split along the five groups its section banners name (async, locks & conditions, channels, atomics, synchronization aids): 11 classes + 2 traits in one file. Soft/judgement item. |
+| `axle_stdlib/axle/time/datetime.axle`         | 534 | One subject: UTC calendar time over `i64` millis, with `LocalDateTime` as its single class. |
+| `axle_stdlib/axle/text/version.axle`          | 488 | One subject: SemVer 2.0.0 parse / validate / compare — free functions over one grammar, no class. |
+| `axle_stdlib/axle/text/url.axle`              | 460 | One subject: RFC 3986 percent-encoding plus best-effort component decomposition — free functions, no class. |
+| `axle_stdlib/axle/net/httpcall.axle`          | 470 | One subject: one request built and sent, with `HttpRequest` as its single class. |
 
 **Where**: the `.axle` files of the table, under `crates/5-stdlib/axle_stdlib/axle/`.
 **Docs**: `docs/internal/stdlib/io.md` (surface `std/io`) ; `docs/internal/stdlib/` for the rest.

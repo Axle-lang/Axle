@@ -217,7 +217,7 @@ The table below says where each id lives today. It is the only place to update w
 | `§204` | A cross build folds the stdlib and the host runtime into the target module | [`tooling.md`](tooling.md) |
 | `§208` | The injector looks for a carrier's oldest task by scanning the queue | [`perf.md`](perf.md) |
 | `§209` | The "ten largest files" table in `sema/tree.md` is kept by hand and is not regenerated | [`tooling.md`](tooling.md) |
-| `§210` | The MCP server runs the release binary, and the documented rebuild recipe builds debug | [`tooling.md`](tooling.md) |
+| `§210` | The MCP server can answer from a binary older than the tree, without refusing | [`tooling.md`](tooling.md) |
 | `§212` | The invariant engine has no "a field ≤ a constant" form | [`perf.md`](perf.md) |
 | `§213` | The difference kernel cannot state a product invariant | [`perf.md`](perf.md) |
 | `§217` | Five refcount guard branches per iteration, and why LLVM keeps them | [`perf.md`](perf.md) |
