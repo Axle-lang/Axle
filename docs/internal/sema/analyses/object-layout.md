@@ -332,8 +332,8 @@ need the finished type table):
   it — and the declaration that breaks the promise is the subclass's, written
   elsewhere.
 
-> **Unverified:** the `rtti_layout` → `field_inline` → `field_layout` schedule
-> order was not checked against the schedule table.
+The schedule table holds the order: `field_inline` requires `rtti_layout`, and
+`field_layout` requires `field_inline`.
 
 ## Limits / Uncabled
 

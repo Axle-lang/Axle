@@ -56,7 +56,7 @@ credit them to the caller. The function id is `HirFunction::id`, widened to an
 **Emitted before the optimiser, which is the whole point.** An inlined body keeps
 the calls that were emitted into it, and they still say which function they came
 from. That is why the call tree names frames a symbol table cannot, and why the
-result moves with `-O`: an inlined function no longer costs a call, so its share
+result moves with `-O`: an inlined function costs no call, so its share
 lands where the work ended up.
 
 **The depth token.** `enter` answers the shadow-stack depth to return to, and

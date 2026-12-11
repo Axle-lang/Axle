@@ -5,7 +5,7 @@ Codegen consumes `HirProgram` (produced by sema) and emits LLVM IR, which become
 ## Public surface
 
 `Compiler` is the only entry point, split across `compiler/`:
-`mod.rs` (the builder struct + `with_*` configuration surface),
+`builder.rs` (the builder struct + `with_*` configuration surface),
 `pipeline.rs` (module preparation + the LLVM pass pipeline),
 `fold.rs` (folding the foreign bitcode and the native leaves into the
 user module), `unit_planning.rs` (how many codegen units, and which

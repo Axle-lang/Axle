@@ -2,7 +2,7 @@
 
 **Layer L2** — the vocabulary both halves of semantic analysis speak.
 
-Depends on `axle_common`, `axle_diagnostics`, `axle_hir_core`, `axle_hir`, `axle_sema_kernel`.
+Depends on `axle_common`, `axle_diagnostics`, `axle_hir_core`, `axle_hir`, `axle_sema_kernel`, `axle_sema_ownership`.
 Never on the AST, and never on a crate that lowers or rewrites a program: this
 crate sits **below** them.
 

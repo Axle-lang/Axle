@@ -3,8 +3,8 @@
 `hir_passes/idioms/array_idioms/` (`mod.rs` + `alias.rs` + `array_move.rs` + `calloc_elision.rs` + `for_loop.rs` + `recognise.rs` + `fission.rs`) — recognises canonical fill / copy / same-array shift loops and rewrites them as `HirStmtKind::ArrayFill` / `ArrayCopy` / `ArrayMove`. Codegen lowers them to `@llvm.memset` / `@llvm.memcpy` / `@llvm.memmove`.
 
 It is a **pre-check** row, so it runs before `unzeroed_alloc`, which is a
-post-check row. Once a fill loop is an `ArrayFill` it is no longer a `ForOf`,
-and `unzeroed_alloc` can no longer recognise the exhaustive write it looks for.
+post-check row. A fill loop rewritten to an `ArrayFill` is not a `ForOf`,
+so `unzeroed_alloc` cannot recognise the exhaustive write it looks for.
 This pass therefore settles that buffer's calloc itself, in the same step (see
 [Reconciling the fill with the allocation](#reconciling-the-fill-with-the-allocation)).
 

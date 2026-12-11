@@ -258,7 +258,7 @@ its sections on raw-pointer confinement and on the guarantees the surface does n
 ## See also
 
 - [`../../errors/catalogue.md`](../../errors/catalogue.md) — E0707/E0708 (and
-  the reserved E0702 / E0703 codes nearby, and the retired E0706)
+  the reserved E0702 / E0703 codes nearby, and E0706, a number that is not a slot)
 - [`../typing/assignability.md`](../typing/assignability.md) — the
   `HeapOwned<i8> → i8[]` bridge and dynamic-array decay rules
 - [`../lowering/lower-ctx.md`](../lowering/lower-ctx.md) — `unsafe_depth`,

@@ -133,7 +133,7 @@ under `crates/2-sema/axle_sema_passes/src/hir_analyses/bounds/` unless it starts
 | `relational/domain/terms.rs` | `Term` (incl. `PlaceField` / `ContainerSize`), `Place`, `Rel`, `KeyMap` — the vocabulary |
 | `relational/domain/decompose.rs` + `decompose/{conditions,operands,extremum}.rs` | HIR condition → difference constraints: `conditions.rs` is the condition split, `operands.rs` holds `operand_affine` and `is_self`, `extremum.rs` recognises a stamped signed `min` / `max` call |
 | `relational/domain/ty_facts.rs` | the two type questions the rest of the pass asks: the width of a machine integer, the class behind a container-typed value |
-| `relational/graph/cfg.rs` + `graph/cfg/{shape,stmt,expr,queries,wire,access_fact,extremum,tests}.rs` | the constraint-CFG builder, split by responsibility (shape queries / statement lowering / expression spine / the relation a checked access leaves behind / what an assigned minimum or maximum proves) |
+| `relational/graph/cfg.rs` + `graph/cfg/{shape,stmt,expr,queries,wire,access_fact,assign_facts,window_scan,extremum,tests}.rs` | the constraint-CFG builder, split by responsibility (shape queries / statement lowering / expression spine / the relation a checked access leaves behind / what an assigned minimum or maximum proves) |
 | `relational/graph/cfg_types.rs` | the per-node `Payload` the builder produces and the solver reads — data only |
 | `relational/graph/{extract,record,seed,field_barrier}.rs` | shape extraction, access records, assign seeds, the constructs that could rebind a `self` field unseen |
 | `relational/graph/parking_callees.rs` | the functions a call to which may park the task, lifted from the E0767 suspension fixpoint for the field-barrier scan |
@@ -147,6 +147,7 @@ under `crates/2-sema/axle_sema_passes/src/hir_analyses/bounds/` unless it starts
 | `relational/dataflow/units.rs` | which bodies are analysed and what each may assume at entry — the tier split and the invariant-seeding filters, both **cost** decisions |
 | `relational/dataflow/read_solved.rs` | the single reader of a converged unit state (`solve` = access elision) |
 | `relational/dataflow/nonneg.rs` | the nonneg fixpoint — the lower-bound witness the upper bound needs |
+| `relational/dataflow/{call_site_verdicts,guarded_steps}.rs` | described in [`relational/dataflow.md`](relational/dataflow.md) |
 | `relational/dataflow/width_stamp.rs` | the width witness projected onto the narrowing casts it justifies |
 
 ### `invariant/` and `container/`

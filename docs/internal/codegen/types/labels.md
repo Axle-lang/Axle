@@ -88,7 +88,7 @@ them:
   `LL_FOR_*`, `LL_DO_*`, `LL_LOOP_*`, `LL_LOGIC_*` (short-circuit).
 - **Match / trait dispatch** — `LL_MATCH_*` (`LL_MATCH_MERGE` /
   `_SLOT` / `_EQ` / `_VAL` / `_BIND` / `_NONEXHAUSTIVE_ABORT`, plus the
-  guard-combinator blocks `LL_MATCH_AND` / `LL_MATCH_OR` /
+  guard-combinator blocks `LL_MATCH_AND` / `LL_MATCH_OR_{HIT,MISS,JOIN,PHI}` /
   `LL_MATCH_IS_NULL` / `LL_MATCH_COERCE` for arm-guard AND/OR chains,
   null tests, and value coercion), `LL_TRAIT_*` (the
   RTTI `switch` on the receiver's `__type_id`: `LL_TRAIT_TAG_LOAD`,

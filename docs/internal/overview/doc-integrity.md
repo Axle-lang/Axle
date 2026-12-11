@@ -47,14 +47,15 @@ Rust comments join the same corpus.
 
 ```text
 roots: docs/internal, docs, .claude/{rules, skills, agents}, crates, four top-level pages
-  |  corpus::load_root          rust_comments (every .rs comment)
-  v
-Scan::load --- drop pages git does not track (untracked.rs)
-  |
-  +--> Universe, ModuleTree, Exceptions (tools/doccheck.toml)
-  v
+  │  corpus::load_root          rust_comments (every .rs comment)
+  ▼
+Scan::load ─── drop pages git does not track (untracked.rs)
+  │
+  ├──► Universe, ModuleTree, Exceptions (tools/doccheck.toml)
+  ▼
 checks: link, anchor, section, line-ref, path, symbol, module path, inventory
-  v
+  │
+  ▼
 Report: findings not allowed; a stale exception fails the run
 ```
 

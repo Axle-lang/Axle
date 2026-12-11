@@ -41,7 +41,7 @@ before changing either.
 
 ```text
  declaration                filing                         frame entry            each way out                   release statements
- let s = make_string();  -->  file_release(s, plan)  -->  Walker::exits        -->  leaving_body   (return)  -->  StringFree(s)
+ let s = make_string();  ──►  file_release(s, plan)  ──►  Walker::exits        ──►  leaving_body   (return)  ──►  StringFree(s)
                               ReleaseLedger::claim        block frame pushed        leaving_loop (break,       DropOwnedObject(p)
                               Granted / Held /            (ExitFrames)               continue)                  ReclaimSlot(a[i])
                               Withheld / Unproven                                    raising (throw, call)      CancelFutureHandle(h)

@@ -52,7 +52,7 @@ Lifecycle of one allocation:
 - [`philosophy.md`](philosophy.md) explains why there is no GC and no borrow
   checker.
 - [`tiers/`](tiers/) has one page per tier (stack, heap, huge-alloc, arena,
-  shared-refcount) and an overview.
+  shared-refcount), an overview, and `dynamic-arrays.md` for `new T[n]` buffers.
 - [`ownership/`](ownership/) covers the keywords, escape analysis, the flow
   lattice (E0501 to E0506) and the `own` to `Shared<T>` transitions.
   [`ownership/aggregates.md`](ownership/aggregates.md) is the specification of

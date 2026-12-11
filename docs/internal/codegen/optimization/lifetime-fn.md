@@ -8,12 +8,12 @@
 
 ```text
 ProgramCodegen::entry_slot(ty)                       emit_function_exit(reason)
---------------------------------                     -----------------------------------
+────────────────────────────────                     ───────────────────────────────────
 alloca in entry block                                finally bodies, cleanup chain, arena rewind
-  |                                                    |
-  +-- runs_ir_pipeline()? no (-O0) -> stop             v
-  +-- emit lifetime.start(size, slot)                 for each registered slot:
-  +-- push LifetimeSlot onto scope stack ---------->    emit lifetime.end(size, slot)
+  │                                                    │
+  ├── runs_ir_pipeline()? no (-O0) ─► stop             ▼
+  ├── emit lifetime.start(size, slot)                 for each registered slot:
+  └── push LifetimeSlot onto scope stack ──────────►    emit lifetime.end(size, slot)
                                                        then the terminator
 ```
 

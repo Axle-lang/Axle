@@ -72,5 +72,5 @@ Every shape below is refused by design today; each row names where lowering woul
 | `async (params) => body` lambdas, lambdas referencing `self`, nested capturing closures (E0700) | rejected; no lowering | the closure lowering in `hir_builder` and `hir_passes/concurrency/async_lowering` |
 | `async { … }` block at expression position (E0701) | rejected; no lowering | an `AsyncBlock` lowering beside `hir_builder`'s async-fn path |
 | Nested `class` / `struct` / `trait` / `enum` / type alias inside a function body (E0705) | rejected; no lowering | `hir_builder/stmt` declaration handling |
-| `spawn` of a method on a stdlib handle class, or `spawn new T(...)` for a stdlib handle (E0711, E0712) | rejected; no spawn thunk | the spawn thunk in `axle_codegen_lowering/src/concurrency/spawn` |
+| `spawn` of a method on a stdlib handle class, or `spawn new T(...)` for a stdlib handle (E0711, E0712) | rejected; no spawn thunk | the spawn thunk in `axle_codegen_lowering/src/concurrency/spawn.rs` |
 | `HirCallTarget::Import` reaching a call site | no sema stage produces it; codegen answers `call_target_not_implemented` | the defensive arm in `axle_codegen_lowering/src/expr/calls.rs` |

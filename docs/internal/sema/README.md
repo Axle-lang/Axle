@@ -96,7 +96,7 @@ The lowering and the passes do not see each other: a pass cannot ask how the HIR
 
 **The pass mechanics live one layer down**, in the L0 crate `axle_sema_kernel` (language-agnostic per R-09):
 
-- `pass.rs` — the generic `Pipeline` / `PipelineEntry` scheduler. `Pipeline::try_new` is the sole constructor and rejects a table whose `requires` labels are unmet or duplicated, in every build profile.
+- `pass/pipeline.rs` (re-exported by `pass.rs`) — the generic `Pipeline` / `PipelineEntry` scheduler. `Pipeline::try_new` is the sole constructor and rejects a table whose `requires` labels are unmet or duplicated, in every build profile.
 - `dataflow/` — the monotone-fixpoint engines:
   - least fixpoint: `grow_fixpoint` (whole-set predicate) and `propagate` (worklist over an edge relation);
   - forward: `solve_forward` over a built CFG, and `forward_dataflow_widened` (delayed widening at loop headers);
@@ -143,9 +143,9 @@ The whole-run driver, in `axle_sema` beside `api.rs`.
 #### `hir_builder/`
 
 - `mod.rs` — module wiring and re-exports.
-- `pre_passes/` — AST vetting, and the lowering passes: `preregister_ids` (reservations in `preregister_reserve`), `preregister_signatures`, `field_layouts`, `method_tables`, `inheritance_check`, `inheritance_clause`, `lower_decls`.
+- `pre_passes/` — AST vetting, and the lowering passes: `preregister_ids` (reservations in `preregister_reserve`), `preregister_signatures`, `field_layouts`, `method_tables`, `inheritance_check`, `inheritance_clause`, `lower_decls`. The vetting files are `annotation_check`, `target_filter`, `declared_bindings`, `link_libs` and `native_symbol_collision`; the global constants are folded by `global_const_*`, `folded_const` and `global_constants`.
 - `tables/` — `names.rs` (phase-1 name → id maps), `signatures.rs` (phase-2 shape tables), `exports.rs`.
-- `narrowing/` — `null_propagate.rs`, `null_scope.rs`.
+- `narrowing/` — `null_propagate.rs`, `null_scope.rs` (nullable narrowing), `type_propagate.rs`, `type_scope.rs` (type narrowing).
 - Lowering folders: `ctx/`, `expr/`, `stmt/`, `function/`, `type_def/`, `types/`, `stdlib_class/`, `bounds/`.
 - Other: `scope.rs`, `module_key.rs`, `rebound.rs`, `annotation/`, `visibility/`, `synthesis/`, `declaration_visitor.rs`.
 

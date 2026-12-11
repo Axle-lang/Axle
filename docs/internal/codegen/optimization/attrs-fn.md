@@ -22,12 +22,12 @@ substring search cannot answer.
 
 ```text
 sema stamps on HirFunction / HirProgram      codegen                              finished module
----------------------------------------      -------------------------------      ---------------------------------
-inline_hint, purity, termination,       -->  DeclaredAttrs -> FnAttrPlan     -->  apply_fn_plan (declare / define)
+───────────────────────────────────────      ───────────────────────────────      ─────────────────────────────────
+inline_hint, purity, termination,       ──►  DeclaredAttrs ─► FnAttrPlan     ──►  apply_fn_plan (declare / define)
 cold_functions, abi::never_returns                                                 
-                                             post_link::stamp_stack_probes   -->  probe-stack   (every definition)
-                                             post_link::stamp_unwind_tables  -->  uwtable      (every definition)
-                                             post_link::normalize_module_attrs -> cold off main, personality off pad-less bodies (not at -O0)
+                                             post_link::stamp_stack_probes   ──►  probe-stack   (every definition)
+                                             post_link::stamp_unwind_tables  ──►  uwtable      (every definition)
+                                             post_link::normalize_module_attrs ─► cold off main, personality off pad-less bodies (not at -O0)
                                                                                   (runs after default<O...>)
 ```
 

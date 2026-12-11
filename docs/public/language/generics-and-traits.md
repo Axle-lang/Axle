@@ -403,7 +403,7 @@ The block obeys the **orphan rule**: the trait is one this crate declares
 trait twice. A type this crate declares is refused as a target — it writes
 the trait in its header (**E0784**) — and so is a class or an exception. A
 method's signature is the trait's, parameter names excepted (**E0029**), and a
-generic trait is refused for now (**E0780**).
+generic trait is refused (**E0780**).
 
 A method with a default may be omitted; the default runs for that type. A
 method the type cannot offer is written `fn stop(self) : i32 { unsupported

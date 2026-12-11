@@ -2,7 +2,7 @@
 
 **Layer L2** — the facts several pass families of sema read, derived once.
 
-Depends on `axle_common`, `axle_diagnostics`, `axle_hir_core`, `axle_hir`, `axle_hir_exports`, `axle_interval`, `axle_sema_kernel`.
+Depends on `axle_common`, `axle_diagnostics`, `axle_hir_core`, `axle_hir`, `axle_hir_exports`, `axle_interval`, `axle_sema_kernel`, `axle_sema_ownership`.
 Never on `axle_sema`, `axle_sema_core`, `axle_sema_lowering` or
 `axle_sema_passes`: this layer sits **below** every pass family.
 

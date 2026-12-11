@@ -43,7 +43,7 @@ Every `Shared<T>` allocation is a single contiguous block:
 The `payload size` slot lets the matching `free` reconstruct the
 exact `Layout` the system allocator needs — no size threading
 required from the call site. The `weak` count drives the
-`std::sync::Arc` / `Weak` lifecycle: the strong references hold one
+block's lifecycle: the strong references hold one
 implicit weak (so it starts at 1), the payload is dropped at
 strong 0, and the block is freed at weak 0.
 

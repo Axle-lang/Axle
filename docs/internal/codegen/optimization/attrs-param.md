@@ -28,17 +28,17 @@ screens it whole before the first attribute lands.
 
 ```text
 sema (HirParameter.abi_attrs)              codegen                                  LLVM
-------------------------------             ------------------------------------     ----------------------------
-nonnull, noundef, noalias         -->      nullness / annotated  (pointer slot)  --> nonnull, noundef, noalias
-readonly, writeonly, nocapture    -->      ref_attrs             (pointer slot)  --> readonly, writeonly, captures(none)
-nonnull (gate) + class layout     -->      dereferenceable::promised_layout   -->  dereferenceable(N), align(A)
-window (window_claims)            -->      value_window::entry_range (int slot)  --> range(iN lo, hi)
-                                                   |
-                                                   v
+──────────────────────────────             ────────────────────────────────────     ────────────────────────────
+nonnull, noundef, noalias         ──►      nullness / annotated  (pointer slot)  ──► nonnull, noundef, noalias
+readonly, writeonly, nocapture    ──►      ref_attrs             (pointer slot)  ──► readonly, writeonly, captures(none)
+nonnull (gate) + class layout     ──►      dereferenceable::promised_layout   ──►  dereferenceable(N), align(A)
+window (window_claims)            ──►      value_window::entry_range (int slot)  ──► range(iN lo, hi)
+                                                   │
+                                                   ▼
                                    contribute() files one ParamAttrPlan per slot
-                                                   |
-                                                   v
-                                   functions::declare -> apply_fn_plan (screened whole)
+                                                   │
+                                                   ▼
+                                   functions::declare ─► apply_fn_plan (screened whole)
 ```
 
 Every derivation reads `HirParameter.abi_attrs` and never inspects `HirType`,

@@ -719,7 +719,7 @@ Two guard rails on the numeric operators:
   known at run time aborts the program (exit code 1, with a message). Float
   `/` and `%` follow **IEEE-754** instead: `1.0 / 0.0` is `+Inf`,
   `-1.0 / 0.0` is `-Inf`, and `0.0 / 0.0` and `x % 0.0` are `NaN`, with no
-  abort and no compile error. Under `@float(fast)` that no longer holds: the
+  abort and no compile error. Under `@float(fast)` that does not hold: the
   function promises LLVM that no operand or result is `NaN` or infinite, so a
   division that produces one has an undefined result. Keep `@float(fast)` off
   code that divides by a value that may be zero.

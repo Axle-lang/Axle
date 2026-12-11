@@ -12,7 +12,7 @@ Two reasons, and both are the point rather than packaging convenience.
 language-agnostic mechanism (R-09, `check_l0_purity.sh`): they reference no HIR
 node, no Axle type, and are meant to be testable apart from Axle's semantics.
 A harness that had to pull in `axle_sema` to exercise them would be evidence
-against that claim. This crate depends on `axle_common`, `axle_sema_kernel` and `axle_codegen_kernel`,
+against that claim. This crate depends on `axle_common`, `axle_interval`, `axle_sema_kernel` and `axle_codegen_kernel`,
 nothing else, and a kernel that stopped being self-contained would fail to
 build here.
 
