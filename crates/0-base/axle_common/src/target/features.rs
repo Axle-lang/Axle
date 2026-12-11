@@ -108,8 +108,8 @@ impl SimdCapabilities {
     }
 
     /// Parse an LLVM feature string of the form
-    /// `"+avx2,+fma,-avx512f"`. Unknown flags are ignored, missing
-    /// known flags fall back to `false`. The leading sign is
+    /// `"+avx2,+fma,-avx512f"`. Unknown flags are ignored, a known flag
+    /// the string does not mention keeps its baseline value. The leading sign is
     /// required: a bare token without `+` / `-` is treated as the
     /// `+` form for forwards compatibility with sources that emit
     /// the simplified shape (`get_host_cpu_features` always
@@ -185,7 +185,16 @@ impl SimdCapabilities {
                 (true, token)
             };
             match name {
-                "sse" | "sse2" | "neon" => self.has_sse2_or_neon = enabled,
+                // Everything wider is built on the baseline: switching it off
+                // switches off what requires it.
+                "sse" | "sse2" | "neon" => {
+                    self.has_sse2_or_neon = enabled;
+                    if !enabled {
+                        self.has_avx2 = false;
+                        self.has_avx512f = false;
+                        self.has_fma = false;
+                    }
+                }
                 // LLVM's implication chain: AVX-512F requires AVX2, so
                 // enabling the first enables the second and disabling the
                 // second disables the first.
@@ -467,5 +476,14 @@ mod tests {
         }
         let c = SimdCapabilities::from_feature_string("-sse4.2");
         assert_eq!(c.max_f32_lanes(), BASELINE_F32_LANES);
+    }
+
+    #[test]
+    fn test_from_feature_string_disabling_the_baseline_disables_what_is_built_on_it() {
+        // AVX2, AVX-512F and FMA all require SSE2: a string that switches the
+        // baseline off after enabling them leaves no vector lane at all.
+        let c = SimdCapabilities::from_feature_string("+avx2,+avx512f,+fma,-sse2");
+        assert_eq!(c, SimdCapabilities::default());
+        assert_eq!(c.max_f32_lanes(), 1);
     }
 }

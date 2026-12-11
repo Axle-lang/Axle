@@ -78,7 +78,7 @@ impl TargetPredicate {
         os_ok && arch_ok && features_ok
     }
 
-    /// Whether every target this predicate accepts, `other` accepts too.
+    /// Whether every target `other` accepts, this predicate accepts too.
     ///
     /// Set containment on each axis, which is what makes the specificity
     /// question decidable at all: a value axis contains when its set is a
