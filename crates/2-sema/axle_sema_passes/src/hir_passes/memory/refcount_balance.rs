@@ -162,8 +162,7 @@ impl<'a> Walker<'a> {
     }
 
     fn nullability_of(&self, operand: &HirExpr) -> PointerNullability {
-        PointerNullability::of_binding_operand(
-            operand,
+        operand.binding_operand_nullability(
             |id| self.local_nullability.get(&id).copied(),
             |id| self.param_nullability.get(&id).copied(),
         )

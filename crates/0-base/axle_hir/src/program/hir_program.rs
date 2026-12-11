@@ -25,10 +25,10 @@ use super::model::lambda::HirLambda;
 use super::model::type_def::{HirGlobal, HirTypeDef};
 use super::query::trait_call_arms::TraitCallSlot;
 use super::{AnalysesRun, ErrorRanks};
-use crate::analysis::{PurityInfo, TerminationInfo};
 use crate::ids::{FunctionId, HirNodeId, StringId, TypeId};
 use crate::stmt::ColdArm;
 use crate::ty::LayoutRepr;
+use crate::verdict::{PurityInfo, TerminationInfo};
 
 /// Top-level HIR container.
 ///

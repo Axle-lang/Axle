@@ -4,7 +4,7 @@
 use axle_sema_kernel::ownership::decide::{DepartureKind, LeakReason};
 
 use crate::ids::{FunctionId, HirNodeId, LocalId, TypeId};
-use crate::stmt::ArrayElementCleanup;
+use crate::verdict::ArrayElementCleanup;
 
 /// How a launch keeps one of its arguments alive for the task's whole run.
 ///

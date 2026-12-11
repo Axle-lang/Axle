@@ -431,7 +431,7 @@ mod tests {
 
     use axle_common::Mutability;
     use axle_diagnostics::Span;
-    use axle_hir::analysis::{MemoryEffect, PurityInfo};
+    use axle_hir::verdict::{MemoryEffect, PurityInfo};
     use axle_hir::{
         AccessBytes, ArithOp, ArithOverflow, ArraySize, BoundsCheckPolicy, FunctionId,
         HirArithBinary, HirAssignExpr, HirCallTarget, HirExpr, HirExprKind, HirLValue,

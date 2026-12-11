@@ -1032,7 +1032,7 @@ chunk**, that is one million libm calls for 131,072 chunks. With `--target-featu
 **What LLVM does with it, and why it is not enough.** At `-O3` the sized class cache is folded into the loop, but the allocation remains: the shared allocator is an opaque `declare`, chosen so that it can be called from several threads. The remaining cost is the allocation elision (the owned path of a `new T()` pays none of it) plus two atomic stores per instance.
 
 **Where.** `crates/2-sema/axle_sema_passes/src/hir_analyses/memory/thread_locality/stamp.rs`
-(`atomicity_for`); `crates/0-base/axle_hir/src/expr/signedness.rs`
+(`atomicity_for`); `crates/0-base/axle_hir/src/verdict/memory/refcount_atomicity.rs`
 (`RefcountAtomicity`); the lowerer of `share new` on the codegen side.
 
 **Docs.** `docs/internal/sema/analyses/lowering-stamps/layout-and-dispatch.md`
@@ -2269,7 +2269,7 @@ the place cited, the identifiers exist, and the named guard exists.
 | `§325` | open | Measurement above; `realloc_idiom/mod.rs:120`: `!program.is_stdlib_build \|\| body_stays_in_this_compilation(...)`. |
 | `§328` | open | `ctor_init.rs:68` refuses `has_base`; `read::class::needs_zero_init` (`policy.rs:37`); measurement above. |
 | `§330` | open | `simd_dispatch/cpu_features.rs` selects only the explicit kernels (`CpuLevel { Baseline, V2, V3, V4 }`); no function multiversioning. |
-| `§119` | open | `RefcountAtomicity` (`axle_hir/src/expr/signedness.rs:158`) is read for the counters, not for the choice of allocator; samples `shared_rc_thread_local_no_spawn.axle` and `_spawn_escapes.axle`. |
+| `§119` | open | `RefcountAtomicity` (`axle_hir/src/verdict/memory/refcount_atomicity.rs`) is read for the counters, not for the choice of allocator; samples `shared_rc_thread_local_no_spawn.axle` and `_spawn_escapes.axle`. |
 | `§185` | open | `current_or_mint` mints "unconditionally at the first switch" (`mem/arena/slot.rs:191-205`); `slot_of` l. 217. |
 | `§6.1` | open | `escape/owned_graph.rs` (gate shared by `owned_stack` and `owned_arena`): a child with a destructor blocks promotion (`test_non_leaf_child_blocks_promotion`, `test_child_with_a_destructor_keeps_the_heap_and_the_finalizer`). |
 | `§672` | open | `escape/owned_arena.rs`: only an inlined container (`CtorDisposition::InlinedAtSite`) is admitted; `test_unspliced_container_registers_its_destructor_and_keeps_its_child_on_the_heap`. |

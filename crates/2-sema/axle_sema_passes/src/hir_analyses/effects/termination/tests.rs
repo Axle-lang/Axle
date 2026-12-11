@@ -9,16 +9,16 @@ use std::collections::HashSet;
 
 use axle_common::Mutability;
 use axle_diagnostics::Span;
-use axle_hir::analysis::TerminationInfo;
 use axle_hir::naming::{ctor_of, dtor_of};
+use axle_hir::verdict::TerminationInfo;
 use axle_hir::{
-    ArithOp, BuiltinId, CmpOp, HirAllocStrategy, HirAllocation, HirArithBinary, HirAssignExpr,
-    HirBlock, HirCallExpr, HirCallTarget, HirCmpBinary, HirDoWhileStmt, HirExpr, HirExprKind,
-    HirFieldExpr, HirForLoopStmt, HirForOfStmt, HirForPattern, HirIncDecExpr, HirLValue,
-    HirLoopMeta, HirNodeId, HirStmt, HirStmtKind, HirType, HirTypeDef, HirVariableDecl,
-    HirWhileStmt, IncDecOp, LocalId, ParamId, ScalarSignedness, TraitBoxRow,
+    ArithOp, BuiltinId, CmpOp, FunctionId, HirAllocStrategy, HirAllocation, HirArithBinary,
+    HirAssignExpr, HirBlock, HirCallExpr, HirCallTarget, HirCmpBinary, HirDoWhileStmt, HirExpr,
+    HirExprKind, HirFieldExpr, HirForLoopStmt, HirForOfStmt, HirForPattern, HirFunction,
+    HirIncDecExpr, HirLValue, HirLoopMeta, HirNodeId, HirProgram, HirStmt, HirStmtKind, HirType,
+    HirTypeDef, HirVariableDecl, HirWhileStmt, IncDecOp, LocalId, ParamId, ScalarSignedness,
+    TraitBoxRow, TypeId,
 };
-use axle_hir::{FunctionId, HirFunction, HirProgram, TypeId};
 
 use super::compute::{will_return_fixpoint, LocalTermination};
 use super::*;

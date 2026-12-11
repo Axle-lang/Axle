@@ -2630,7 +2630,7 @@ generics). What is missing is stdlib, performance and proof:
   `NarrowingFit::UnsignedValue` variant and the proof that goes with it.
 - **`relational::width_stamp`** — projects to `NarrowingFit::SignedValue`
   (`relational/dataflow/width_stamp.rs`), the only non-`Unknown` variant of
-  `NarrowingFit` (`axle_hir/src/expr/signedness.rs`), and on an unsigned source
+  `NarrowingFit` (`axle_hir/src/verdict/arithmetic/signedness.rs`), and on an unsigned source
   codegen therefore ignores the stamp. A lost `nsw` on a `zext (trunc x)` round trip:
   a performance gain, not a correction.
 - **Divergence of SIMD path validation** — `parse_simd_sugar`

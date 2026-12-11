@@ -37,7 +37,7 @@
 
 use std::fmt::Write;
 
-use crate::decision::fields::for_each;
+use crate::integrity::decision_fields::for_each;
 use crate::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 use crate::{HirBlock, HirExpr, HirStmt};
 

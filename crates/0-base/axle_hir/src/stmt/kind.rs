@@ -6,14 +6,14 @@
 //! builds a variant. Exit: every reader matches it without a wildcard.
 
 use super::{
-    ArrayElementCleanup, HirArrayCopyStmt, HirArrayFillStmt, HirArrayMoveStmt, HirBlock,
-    HirDoWhileStmt, HirForLoopStmt, HirForOfStmt, HirIfStmt, HirStmt, HirSuperCall,
-    HirSynchronizedStmt, HirThrowStmt, HirTryCatchStmt, HirVariableDecl, HirWhileStmt,
-    NestedItemRef,
+    HirArrayCopyStmt, HirArrayFillStmt, HirArrayMoveStmt, HirBlock, HirDoWhileStmt, HirForLoopStmt,
+    HirForOfStmt, HirIfStmt, HirStmt, HirSuperCall, HirSynchronizedStmt, HirThrowStmt,
+    HirTryCatchStmt, HirVariableDecl, HirWhileStmt, NestedItemRef,
 };
 use crate::expr::{EnvTier, HirExpr, OwnedEnvField};
 use crate::ids::{FunctionId, LocalId, TypeId};
 use crate::ty::HirType;
+use crate::verdict::ArrayElementCleanup;
 
 /// Every statement shape the AST can produce. Mirror of
 /// `axle_ast::StatementKind` with fields re-typed for HIR.

@@ -782,9 +782,10 @@ fn prediscover_stdlib_classes(
     target: &TargetFacts,
 ) -> (StdlibMetadata, HashMap<String, ModuleOwnNames>) {
     use axle_ast::{ClassMember, DeclarationKind};
+    use axle_hir::naming::Visibility;
     use axle_hir::stdlib_metadata::{
         HirClassExport, HirFieldExport, HirFunctionExport, HirModuleExport, HirTraitExport,
-        HirTypeExport, HirTypeExportKind, HirTypeRef, StdlibMetadata, StdlibModule, Visibility,
+        HirTypeExport, HirTypeExportKind, HirTypeRef, StdlibMetadata, StdlibModule,
     };
 
     let mut meta = match base {
@@ -1126,8 +1127,8 @@ fn prediscover_stdlib_classes(
 /// admit it in the next.
 pub(crate) fn exported_rung(
     declared: Option<axle_ast::Visibility>,
-) -> axle_hir::stdlib_metadata::Visibility {
-    use axle_hir::stdlib_metadata::Visibility;
+) -> axle_hir::naming::Visibility {
+    use axle_hir::naming::Visibility;
     match declared {
         None | Some(axle_ast::Visibility::Public) => Visibility::Public,
         Some(axle_ast::Visibility::Derived) => Visibility::Derived,

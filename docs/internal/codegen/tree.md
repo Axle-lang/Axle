@@ -632,7 +632,7 @@ src/
         mod.rs                                39
         plan.rs                              121
         tree.rs                              386
-  read/                                     2415  (18 files)
+  read/                                     2416  (18 files)
     function.rs                              321
     layout.rs                                 40
     local.rs                                  41
@@ -643,11 +643,11 @@ src/
     program.rs                                95
     program_tests.rs                         217
     tests.rs                                 318  [test]
-    class/                                  1419  (8 files)
+    class/                                  1420  (8 files)
       hierarchy.rs                           128
       hierarchy_tests.rs                     587
       layout.rs                              115
-      layout_tests.rs                        382
+      layout_tests.rs                        383
       mod.rs                                  28
       naming.rs                               87
       policy.rs                               39
@@ -672,7 +672,7 @@ src/
     synchronized.rs                           78
     tests.rs                                 449
     var_decl.rs                              160
-  types/                                    2881  (11 files)
+  types/                                    2882  (11 files)
     array_storage.rs                          91
     callable.rs                              153
     callable_tests.rs                        291
@@ -681,7 +681,7 @@ src/
     nullable.rs                              278
     nullable_tests.rs                        599
     rtti_tag.rs                              207
-    rtti_tag_tests.rs                        500
+    rtti_tag_tests.rs                        501
     table.rs                                 351
     union_storage.rs                          68
   vector_builtins/                          1634  (14 files)

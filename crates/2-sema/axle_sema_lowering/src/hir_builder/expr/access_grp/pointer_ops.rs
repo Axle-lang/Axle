@@ -22,7 +22,7 @@
 
 use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
-use axle_hir::{HirExpr, HirExprKind, HirType, PointerNullability};
+use axle_hir::{HirExpr, HirExprKind, HirType};
 
 use crate::error::SemanticError;
 use crate::hir_builder::bounds::place_key_of;
@@ -98,7 +98,7 @@ pub(crate) fn refcount_dec(ctx: &mut LowerCtx, operand: &AstExpression, span: Sp
         HirExprKind::RefcountDec {
             // Lowered before `local_nullability` has proved any binding, so a
             // bare local reads as `MaybeNull`: it may hold a zeroed slot.
-            nullability: PointerNullability::of_operand_with(&inner, |_| None),
+            nullability: inner.operand_nullability_with(|_| None),
             class_id,
             last_drop: Default::default(),
             inner: Box::new(inner),

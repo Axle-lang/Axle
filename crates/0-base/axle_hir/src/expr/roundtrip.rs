@@ -16,9 +16,11 @@
 
 use std::mem;
 
-use crate::expr::{HirExpr, HirExprKind, NarrowingFit, ScalarSignedness};
+use crate::expr::{HirExpr, HirExprKind};
 use crate::ops::CastKind;
 use crate::stamp::Reason;
+use crate::ty::ScalarSignedness;
+use crate::verdict::NarrowingFit;
 
 /// The operand a proven round trip hands back, and the rule that proved it.
 #[derive(Debug)]

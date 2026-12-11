@@ -5,7 +5,9 @@ use serde::{Deserialize, Serialize};
 
 use axle_common::OwnershipKind;
 
-use super::type_ref::{HirTypeRef, Visibility};
+use super::type_ref::HirTypeRef;
+use crate::naming::Visibility;
+use crate::program::NativeResultClaims;
 use crate::{PassId, Reason, Stamped};
 
 /// Function signature as exposed to sema / codegen.
@@ -160,6 +162,15 @@ pub struct HirFunctionExport {
 }
 
 impl HirFunctionExport {
+    /// What this export records about the function's result, for the program
+    /// door that keeps it ([`crate::HirProgram::declare_stdlib_result`]).
+    pub fn native_result_claims(&self) -> NativeResultClaims {
+        NativeResultClaims {
+            returns_receiver_field: self.returns_borrowed_field,
+            returned_argument: self.returned_argument,
+        }
+    }
+
     /// The convention parameter `index` is declared with, borrowed where the
     /// row carries no entry.
     pub fn ownership_of_param(&self, index: usize) -> OwnershipKind {

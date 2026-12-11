@@ -9,8 +9,7 @@
 use std::collections::HashSet;
 
 use crate::ids::TypeId;
-use crate::program::HirProgram;
-use crate::program::HirTypeDef;
+use crate::program::{HirProgram, HirTypeDef};
 use crate::ty::{BoundedWindow, HirType};
 
 impl HirProgram {
@@ -148,8 +147,8 @@ mod tests {
 
     use super::*;
     use crate::ids::ParamId;
+    use crate::naming::Visibility;
     use crate::program::{ClassFacts, HirField, HirFunction, HirFunctionKind};
-    use crate::stdlib_metadata::Visibility;
     use crate::stmt::HirBlock;
     use crate::ty::{ArraySize, HirType};
 

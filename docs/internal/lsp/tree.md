@@ -120,7 +120,7 @@ src/
     undefined_name.rs                        243
     unused.rs                                179
     var_let.rs                                45
-  completion/                               2295  (12 files)
+  completion/                               2296  (12 files)
     context.rs                               274
     doc_tags.rs                               58
     enclosing.rs                             114
@@ -130,7 +130,7 @@ src/
     mod.rs                                   271
     receiver.rs                              108
     scope.rs                                 430
-    scoped.rs                                163
+    scoped.rs                                164
     snippets.rs                              216
     type_ref.rs                               55
   diagnostics/                               169  (1 files)
@@ -202,9 +202,9 @@ src/
     memory.rs                                142
     mod.rs                                     9
     stdlib.rs                                 93
-  signature_help/                           1309  (5 files)
+  signature_help/                           1310  (5 files)
     call_site.rs                             225
-    export.rs                                255
+    export.rs                                256
     lexical.rs                               343
     mod.rs                                   397
     trait_method.rs                           89

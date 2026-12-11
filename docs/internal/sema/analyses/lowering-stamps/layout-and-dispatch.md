@@ -145,7 +145,7 @@ is laid out in declaration order. A `(type, field)` pair absent from `inline_fie
 is a pointer field allocated separately. An un-run pass therefore reads as the
 unoptimised answer, never as a wrong one.
 
-All three are hashed by `hash_side_tables` (`axle_hir::program::fingerprint`).
+All three are hashed by `HirProgram::hash_side_tables` (`axle_hir`, `program/table_fingerprint.rs`).
 Neither pass touches a `HirField`, so the body walk that produces the rest of the
 fingerprint cannot see their effect. Without these entries the pass observer would
 report both passes as inert on every type they rearranged.

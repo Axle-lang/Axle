@@ -33,7 +33,7 @@ use crate::RefcountAtomicity;
 
 use super::element_ownership::{ElementOwnership, SlotOwnership};
 
-/// Per-element cleanup discriminator for [`super::HirStmtKind::FreeArray`].
+/// Per-element cleanup discriminator for `HirStmtKind::FreeArray`.
 ///
 /// Sema's cleanup classifier picks one variant per `T[]` binding at
 /// scope exit based on the element type. Codegen consumes the

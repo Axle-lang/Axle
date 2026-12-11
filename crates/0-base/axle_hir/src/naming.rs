@@ -20,6 +20,7 @@ mod iteration;
 mod lang_names;
 mod member_keys;
 mod temporaries;
+mod visibility;
 
 // Named one by one: the row type `COMPILER_STATICS` is built from is read
 // through the table, never named by a caller.
@@ -57,6 +58,7 @@ pub use temporaries::{
     ASYNC_FRAME_PARAM_ID, ASYNC_FRAME_PARAM_NAME, ASYNC_STATE_FIELD, ASYNC_STATE_FIELD_INDEX,
     OWN_OPERAND_TEMP_PREFIX, OWN_TEMP_PREFIX,
 };
+pub use visibility::Visibility;
 
 #[cfg(test)]
 mod tests {

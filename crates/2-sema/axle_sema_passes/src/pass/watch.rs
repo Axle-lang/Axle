@@ -11,7 +11,7 @@
 //!
 //! # The fingerprint
 //!
-//! [`axle_hir::program::hash_program`] walks the decision-bearing fields at all
+//! [`axle_hir::integrity::hash_program`] walks the decision-bearing fields at all
 //! four levels a decision can be stamped (expression, local, function,
 //! program-level side table): the question is "did this pass change what codegen
 //! reads". It lives in `axle_hir` beside the definitions, since a consumer here
@@ -25,7 +25,7 @@ use std::collections::hash_map::DefaultHasher;
 use std::hash::Hasher;
 
 use axle_hir::decision::{record, recording, Blocker, Decision, Outcome, Subject};
-use axle_hir::{program, HirProgram, Reason};
+use axle_hir::{integrity, HirProgram, Reason};
 
 use axle_sema_kernel::pass::PassObserver;
 
@@ -46,7 +46,7 @@ pub(crate) fn observer() -> Option<&'static dyn PassObserver<HirProgram>> {
 /// must move the number, which a whole compilation cannot show.
 pub(crate) fn fingerprint_program(program: &HirProgram) -> u64 {
     let mut h = DefaultHasher::new();
-    program::hash_program(program, &mut h);
+    integrity::hash_program(program, &mut h);
     h.finish()
 }
 

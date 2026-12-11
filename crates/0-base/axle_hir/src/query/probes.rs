@@ -71,6 +71,27 @@ pub fn block_registers_arena_finalizer(block: &HirBlock) -> bool {
     d.found
 }
 
+impl HirExpr {
+    /// `true` when evaluating `self` runs a call anywhere inside it. A lambda
+    /// body is not entered: creating a closure calls nothing.
+    pub fn contains_call(&self) -> bool {
+        struct Scan {
+            found: bool,
+        }
+        impl HirVisit for Scan {
+            fn visit_expr(&mut self, expr: &HirExpr) {
+                if matches!(expr.kind, HirExprKind::Call(_)) {
+                    self.found = true;
+                }
+                walk_hir_expr(self, expr);
+            }
+        }
+        let mut scan = Scan { found: false };
+        scan.visit_expr(self);
+        scan.found
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;

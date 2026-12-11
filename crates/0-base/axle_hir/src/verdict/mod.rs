@@ -37,6 +37,20 @@
 //! adding a state breaks the consumers at compile time instead of falling into
 //! their `_ =>` arm.
 //!
+//! # Folders
+//!
+//! A folder names what its verdicts are about, never the pass that writes them.
+//!
+//! | folder | its verdicts answer |
+//! |---|---|
+//! | `abi/` | what a signature may state about the values that cross it |
+//! | `access/` | what an indexed access must check, and how its index is widened |
+//! | `arithmetic/` | what an integer operation may assume and owes on overflow |
+//! | `class/` | what a class is, how it is laid out and constructed |
+//! | `control/` | what a control construct can be observed to do |
+//! | `effects/` | what a call may do to memory its caller sees |
+//! | `memory/` | what an allocation or a refcounted object is owed |
+//!
 //! # Defaults
 //!
 //! Every type whose absence must be survivable carries an explicit, documented
@@ -46,36 +60,26 @@
 //! optimisation, never a correctness property. Each `Default` names, in its own
 //! doc, the failure it protects against.
 
-mod abandoned;
 mod abi;
-mod arith;
+mod access;
+mod arithmetic;
 mod class;
-mod confinement;
-mod ctor;
-mod div;
-mod escape;
-mod last_drop;
-mod monitor;
-mod range;
-mod rethrow;
-mod return_claim;
-mod sharing;
-mod trait_release;
-mod writes;
+mod control;
+mod effects;
+mod memory;
 
-pub use abandoned::AbandonedBlockRelease;
-pub use abi::{PointerNullability, SelfAbiKind};
-pub use arith::{ArithFit, ArithOverflow, OverflowSafety, PlainOverflow};
-pub use class::{ClassOrigin, DtorOrigin, Finalization, RttiLayout};
-pub use confinement::FrameConfinement;
-pub use ctor::CtorDisposition;
-pub use div::{DivFacts, DivGuard};
-pub use escape::AllocEscape;
-pub use last_drop::LastDrop;
-pub use monitor::MonitorExclusion;
-pub use range::{AnnouncedRange, ProvenRange};
-pub use rethrow::Rethrow;
-pub use return_claim::ReturnPointerClaim;
-pub use sharing::{ClassSharing, SharingSite, SharingWitness, SharingWitnessKind};
-pub use trait_release::TraitReleaseBody;
-pub use writes::{CalleeWrites, FieldSlot};
+pub use abi::{PointerNullability, ReturnPointerClaim, SelfAbiKind};
+pub use access::{BoundsCheckPolicy, IndexSignedness};
+pub use arithmetic::{
+    AnnouncedRange, ArithFit, ArithOverflow, DivFacts, DivGuard, NarrowingFit, OverflowSafety,
+    PlainOverflow, ProvenRange, RangeSignedness,
+};
+pub use class::{ClassOrigin, CtorDisposition, DtorOrigin, Finalization, RttiLayout};
+pub use control::{MonitorExclusion, Rethrow};
+pub use effects::{CalleeWrites, FieldSlot, MemoryEffect, PurityInfo, TerminationInfo};
+pub use memory::{
+    AbandonedBlockRelease, AllocEscape, ArrayCountCheck, ArrayCountProof, ArrayElementCleanup,
+    ArrayRelease, AsyncDropKind, AsyncFrameArrayDrop, AsyncFrameDrop, ClassSharing, CountCeiling,
+    ElementOwnership, FrameConfinement, HirAllocStrategy, LastDrop, RefcountAtomicity, SharingSite,
+    SharingWitness, SharingWitnessKind, SlotOwnership, TraitReleaseBody,
+};

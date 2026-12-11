@@ -9,7 +9,7 @@ use axle_diagnostics::Span;
 use axle_hir::ty::ElementClassFacts;
 use axle_hir::{
     ArrayElementCleanup, ArraySize, ElementOwnership, EnvTier, HirExprKind, HirStmt, HirStmtKind,
-    HirType, LastDrop, LocalId, NodeBuilder, PointerNullability,
+    HirType, LastDrop, LocalId, NodeBuilder,
 };
 
 use super::carried_fields::StructPlace;
@@ -301,9 +301,8 @@ impl Walker<'_> {
             span,
             HirType::Unit,
             HirExprKind::RefcountDec {
-                nullability: PointerNullability::of_operand_with(&inner, |id| {
-                    self.local_nullability.get(&id).copied()
-                }),
+                nullability: inner
+                    .operand_nullability_with(|id| self.local_nullability.get(&id).copied()),
                 class_id,
                 inner: Box::new(inner),
                 atomicity: Default::default(),

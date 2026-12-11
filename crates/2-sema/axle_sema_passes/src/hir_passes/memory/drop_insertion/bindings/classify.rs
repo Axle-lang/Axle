@@ -27,7 +27,7 @@ impl Walker<'_> {
     /// `true` when `id` names a heap class — not an inline struct/enum and not
     /// a stdlib handle, whose value is a registry index.
     pub(in super::super) fn is_heap_class(&self, id: TypeId) -> bool {
-        axle_hir::ty::is_heap_class(self.tables.types, self.tables.handle_classes, id)
+        axle_hir::program::is_heap_class(self.tables.types, self.tables.handle_classes, id)
     }
 
     /// The release a single-heap-object binding owes, answered against this

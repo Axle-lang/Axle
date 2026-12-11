@@ -51,8 +51,6 @@ pub use pass::PassId;
 pub use reason::Reason;
 use serde::{Deserialize, Serialize};
 
-use crate::expr::BoundsCheckPolicy;
-
 /// A fact, the pass that proved it, and the rule it proved it under.
 ///
 /// Read through [`value`](Self::value) at a consumer; construct through
@@ -94,21 +92,6 @@ impl<T> Stamped<T> {
             return None;
         }
         Some(format!("[{:?}: {:?}]", self.by, self.why))
-    }
-}
-
-impl Stamped<BoundsCheckPolicy> {
-    /// An access the compiler built over an index it chose inside a buffer it
-    /// chose, under `policy`. It fixes the provenance pair (`Lowering`,
-    /// `SynthesisedInBounds`) so no site restates it with a wrong half.
-    pub fn synthesised_with(policy: BoundsCheckPolicy) -> Self {
-        Self::new(policy, PassId::Lowering, Reason::SynthesisedInBounds)
-    }
-
-    /// An access the compiler built over an index it chose inside a buffer it
-    /// chose: no guard, concluded where the access is synthesised.
-    pub fn synthesised_in_bounds() -> Self {
-        Self::synthesised_with(BoundsCheckPolicy::Elided)
     }
 }
 

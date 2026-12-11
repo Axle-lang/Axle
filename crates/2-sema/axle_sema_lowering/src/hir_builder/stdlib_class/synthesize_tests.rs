@@ -1,8 +1,8 @@
 //! Unit tests of the `synthesize` module.
 
+use axle_hir::naming::Visibility;
 use axle_hir::stdlib_metadata::{
     HirFieldExport, HirFunctionExport, HirModuleExport, HirTypeRef, StdlibMetadata, StdlibModule,
-    Visibility,
 };
 use axle_hir::Wait;
 

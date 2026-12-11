@@ -36,7 +36,7 @@ impl InlineValueElements {
         let HirType::User(struct_id) = elem.as_ref() else {
             return None;
         };
-        (has_dtor.contains(struct_id) && axle_hir::ty::is_struct_value(types, *struct_id))
+        (has_dtor.contains(struct_id) && axle_hir::program::is_struct_value(types, *struct_id))
             .then_some(Self {
                 struct_id: *struct_id,
                 count: *count,
@@ -114,5 +114,5 @@ pub(super) fn holds_heap_class(
 ) -> bool {
     dynamic_slot_element_released_by_walk(ty)
         .and_then(|elem| elem.peel_class_id())
-        .is_some_and(|class| axle_hir::ty::is_heap_class(types, handle_classes, class))
+        .is_some_and(|class| axle_hir::program::is_heap_class(types, handle_classes, class))
 }

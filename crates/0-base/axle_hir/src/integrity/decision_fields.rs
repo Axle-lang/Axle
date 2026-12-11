@@ -18,7 +18,7 @@
 //! This covers the decisions stamped on an **expression**. The three other
 //! levels a decision can be stamped at — a local, a function, and a
 //! program-level side table such as [`crate::HirProgram::discharged_faults`] —
-//! are enumerated by [`crate::program::hash_program`], for the same reason and
+//! are enumerated by [`super::hash_program`], for the same reason and
 //! against the same failure.
 //!
 //! # Shape
@@ -329,7 +329,7 @@ pub fn for_each(expr: &HirExpr, mut f: impl FnMut(Field)) {
 mod tests {
     use axle_diagnostics::Span;
 
-    use crate::decision::fields::{for_each, Field};
+    use super::{for_each, Field};
     use crate::{
         AccessBytes, ArithOp, AsyncDropKind, CallEffect, CallReturn, CastKind, FunctionId,
         HirArithBinary, HirAssignExpr, HirCallExpr, HirCallTarget, HirCastExpr, HirExpr,

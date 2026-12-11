@@ -3,9 +3,8 @@
 use axle_common::IntKind;
 
 use super::EnumPayloadDrop;
-use crate::expr::{ProvenAlign, ScalarSignedness};
 use crate::ids::{ArenaId, TypeId};
-use crate::ty::{ArraySize, HirType};
+use crate::ty::{ArraySize, HirType, ProvenAlign, ScalarSignedness};
 #[test]
 fn test_scalar_signedness_unsigned_types_are_unsigned() {
     for ty in [HirType::U8, HirType::U16, HirType::U32, HirType::U64] {

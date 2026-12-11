@@ -281,7 +281,7 @@ pub struct HirLocal {
     /// local bound from an unwritten `new Shared<T>[n]` slot needs the
     /// refcount null guard and must not load with `!nonnull`. Stamped by
     /// `hir_passes::local_nullability`, read through
-    /// [`PointerNullability::of_operand_with`]; the `MaybeNull` default costs
+    /// [`crate::HirExpr::operand_nullability_with`]; the `MaybeNull` default costs
     /// a guard where a wrong `NonNull` would cost a fault.
     #[serde(default)]
     pub nullability: PointerNullability,

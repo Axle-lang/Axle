@@ -42,9 +42,9 @@ mod tests {
     use axle_diagnostics::Span;
 
     use super::*;
-    use crate::expr::{HirExpr, HirExprKind, ScalarSignedness};
+    use crate::expr::{HirExpr, HirExprKind};
     use crate::ids::HirNodeId;
-    use crate::ty::HirType;
+    use crate::ty::{HirType, ScalarSignedness};
 
     fn store_check() -> HirCastExpr {
         HirCastExpr {

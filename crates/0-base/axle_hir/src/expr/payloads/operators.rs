@@ -8,10 +8,10 @@
 //! those stamps, so a pass that moves an operation asks them and nothing else.
 
 use crate::expr::call_target::HirLValue;
-use crate::expr::{signedness, HirExpr};
+use crate::expr::HirExpr;
 use crate::ops::{ArithOp, BitOp, CmpOp, LogicOp, UnaryOp};
-use crate::ty::HirType;
-use crate::verdict::{ArithOverflow, DivFacts, OverflowSafety, PlainOverflow};
+use crate::ty::{HirType, ScalarSignedness};
+use crate::verdict::{ArithOverflow, DivFacts, OverflowSafety, PlainOverflow, RangeSignedness};
 
 /// Eager arithmetic binary operator payload.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -33,7 +33,7 @@ pub struct HirArithBinary {
     /// `stdlib_meta.bin` blobs deserialisable), the witness every current
     /// scalar carries.
     #[serde(default)]
-    pub signedness: signedness::ScalarSignedness,
+    pub signedness: ScalarSignedness,
     /// What must be emitted around an integer `Div` / `Mod`, and what the
     /// interval analysis proved about each operand — see [`crate::DivFacts`].
     /// Inert for every other [`ArithOp`]. Absent means every guard kept; the
@@ -135,7 +135,7 @@ pub struct HirCmpBinary {
     /// predicate. Stamped by sema from [`Self::unified_ty`], read by
     /// codegen's `ops::cmp`. See [`HirArithBinary::signedness`].
     #[serde(default)]
-    pub signedness: signedness::ScalarSignedness,
+    pub signedness: ScalarSignedness,
 }
 
 impl HirCmpBinary {
@@ -183,7 +183,7 @@ pub struct HirBitBinary {
     /// 4147483648. `#[serde(default)]` keeps a pre-field `stdlib_meta.bin`
     /// deserialisable, and `Signed` is what every such blob meant.
     #[serde(default)]
-    pub signedness: signedness::ScalarSignedness,
+    pub signedness: ScalarSignedness,
 }
 
 /// Range expression payload — `lo..hi` or `lo..=hi`.
@@ -200,7 +200,7 @@ pub struct HirRangeBinary {
     /// pre-field `stdlib_meta.bin` blobs deserialisable, matching the sibling
     /// witnesses on [`HirArithBinary`] / [`HirCmpBinary`] / [`HirCastExpr`].
     #[serde(default)]
-    pub signedness: signedness::RangeSignedness,
+    pub signedness: RangeSignedness,
 }
 
 /// Unary operator payload — `-x`, `!x`, `~x`.

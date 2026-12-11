@@ -8,7 +8,7 @@
 //! would drift the day a variant joins the reference side, and nothing would
 //! go red.
 
-use crate::HirTypeDef;
+use super::type_def::HirTypeDef;
 
 impl HirTypeDef {
     /// `true` when a value of this definition crosses a **parameter**

@@ -18,7 +18,7 @@
 //! not allocate from a count.
 
 use super::{HirExpr, HirExprKind};
-use crate::program::ArrayCountProof;
+use crate::verdict::ArrayCountProof;
 
 impl HirExprKind {
     /// The element-count expression of a counted array allocation, or `None` for
@@ -79,8 +79,8 @@ mod tests {
 
     use crate::expr::{HirExpr, HirExprKind, HirNewArray};
     use crate::ids::HirNodeId;
-    use crate::program::{ArrayCountCheck, ArrayCountProof, CountCeiling};
     use crate::ty::HirType;
+    use crate::verdict::{ArrayCountCheck, ArrayCountProof, CountCeiling};
 
     /// The ceiling the first proof establishes.
     const FIRST_CEILING: u64 = 64;

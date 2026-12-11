@@ -1,5 +1,7 @@
 //! What an allocation releases when its constructor raises.
 
+use crate::ty::Tier;
+
 /// The release the unwind edge of a `new`-allocation runs on the block it
 /// obtained, when the constructor it invokes raises.
 ///
@@ -32,4 +34,42 @@ pub enum AbandonedBlockRelease {
     /// A refcounted block, returned through the release of an unconstructed
     /// shared payload: its header is one the plain `free` would not match.
     SharedRelease,
+}
+
+impl Tier {
+    /// The release that returns a block of this tier when the allocation owns
+    /// it and its constructor raises.
+    ///
+    /// A heap block is the allocation's own to free, and a shared block goes
+    /// back through the refcounted release because its payload carries a header
+    /// the plain `free` would not match. The frame reclaims a stack slot and the
+    /// arena rewinds, so neither has a release to owe.
+    pub fn abandoned_block_release(self) -> AbandonedBlockRelease {
+        match self {
+            Tier::Heap => AbandonedBlockRelease::HeapFree,
+            Tier::Shared => AbandonedBlockRelease::SharedRelease,
+            Tier::Stack | Tier::Arena => AbandonedBlockRelease::Withheld,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Only the two heap tiers owe their block back: a frame slot handed to
+    /// `free` is an address that never came from the allocator, and a shared
+    /// payload handed to it misses its header.
+    #[test]
+    fn test_abandoned_block_release_names_the_release_of_each_tier() {
+        let cases = [
+            (Tier::Heap, AbandonedBlockRelease::HeapFree),
+            (Tier::Shared, AbandonedBlockRelease::SharedRelease),
+            (Tier::Stack, AbandonedBlockRelease::Withheld),
+            (Tier::Arena, AbandonedBlockRelease::Withheld),
+        ];
+        for (tier, release) in cases {
+            assert_eq!(tier.abandoned_block_release(), release, "{tier:?}");
+        }
+    }
 }

@@ -54,7 +54,7 @@ tidier AST:
 | `verdict/` | one total enum per decision a sema pass makes, riding on the node it is about, so a consumer holding the node holds the answer |
 | `stamp/` | `Stamped<T>` — the same fact plus *which pass proved it, under which rule*. A wrong `Elided` is an unguarded out-of-bounds write, and finding it means answering that question without re-deriving the analysis by hand |
 | `decision/` | the journal of what a pass **refused**. An unapplied optimisation otherwise leaves a default behind, and a default is indistinguishable from a pass that never looked |
-| `analysis.rs` | the result shapes the analyses park on the program: `PurityInfo`, `TerminationInfo`, `MemoryEffect` |
+| `verdict/effects/` | with the write summary, the result shapes the analyses park on the program: `PurityInfo`, `TerminationInfo`, `MemoryEffect` |
 
 **The machinery**, re-exported at the crate root: `visitor/` (`HirVisit` /
 `HirVisitMut` and their exhaustive walks — both traits name their node kind, not
@@ -101,38 +101,43 @@ ones under it. The compiler does not hold this inside one crate, so
 `axle_internal_lint`'s `hir-module-direction` does.
 
 ```
-┌────────────────────────────────────────────────────────────────┐
-│ build · query · pretty · suspension · stdlib_metadata          │  reads or rebuilds a finished program
-├────────────────────────────────────────────────────────────────┤
-│ visitor                                                        │  the walk over the tree and the program
-├────────────────────────────────────────────────────────────────┤
-│ program                                                        │  the program model
-├────────────────────────────────────────────────────────────────┤
-│ expr · stmt · pattern                                          │  the tree
-├────────────────────────────────────────────────────────────────┤
-│ verdict · tables · analysis · decision                         │  what a node carries
-├────────────────────────────────────────────────────────────────┤
-│ ty · cast_between                                              │  the type language
-├────────────────────────────────────────────────────────────────┤
-│ stamp                                                          │  the pass and rule behind a fact
-├────────────────────────────────────────────────────────────────┤
-│ ids · ops · naming                                             │  identities, operators, shared names
-└────────────────────────────────────────────────────────────────┘
+┌───────────────────────────────────────────────────────────────────┐
+│ build · query · pretty · integrity · suspension · stdlib_metadata │  reads or rebuilds a finished program
+├───────────────────────────────────────────────────────────────────┤
+│ visitor                                                           │  the walk over the tree and the program
+├───────────────────────────────────────────────────────────────────┤
+│ program                                                           │  the program model
+├───────────────────────────────────────────────────────────────────┤
+│ expr · stmt · pattern                                             │  the tree
+├───────────────────────────────────────────────────────────────────┤
+│ verdict · tables · decision                                       │  what a node carries
+├───────────────────────────────────────────────────────────────────┤
+│ ty · cast_between                                                 │  the type language
+├───────────────────────────────────────────────────────────────────┤
+│ stamp                                                             │  the pass and rule behind a fact
+├───────────────────────────────────────────────────────────────────┤
+│ ids · ops · naming                                                │  identities, operators, shared names
+└───────────────────────────────────────────────────────────────────┘
 ```
 
-Two consequences decide where a new item goes:
+Three consequences decide where a new item goes:
 
-- **A stored enum that needs only ids and types is vocabulary.** It lives in
-  `verdict/`, whichever node carries it, so the tree and the program model can
-  both hold it.
+- **A stored enum that two layers name is vocabulary.** It lives under the
+  lowest of them, whichever node carries it: in `verdict/` when the tree and
+  the program model both hold it, in `ty/` when the type language answers in
+  it (`ScalarSignedness`, `ProvenAlign`), in `naming/` when it says who may
+  name a declaration (`Visibility`).
 - **A question is a method of the type that owns the answer, written in that
   type's layer.** What an expression says about its own storage is asked of
   `HirExpr` from `expr/`, not from `ty/`; what the type table says is asked of
   the program from `program/`.
 
-A climb the crate holds is a row of the pass's `LISTED` table with what has to
-move for it to go. The table only shrinks: a new climb fails, and so does a row
-no code climbs.
+- **A method that walks goes above the walk.** `visitor` sits over the tree
+  and the program, so a question answered by a traversal is written in
+  `query/` when it is asked of a node, and in `integrity/` when it reads the
+  whole program (the fingerprint, the invariants, the node-id census).
+
+The rule lists no exception: a climb fails the lint.
 
 ## Invariants
 

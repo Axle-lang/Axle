@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 use tempfile::TempDir;
 
 use axle_internal_lint::corpus::Corpus;
-use axle_internal_lint::passes::hir_module_direction::{HirModuleDirection, Layer, ListedClimb};
+use axle_internal_lint::passes::hir_module_direction::{HirModuleDirection, Layer};
 use axle_internal_lint::passes::runtime_module_cycle::{ListedPair, RuntimeModuleCycle};
 use axle_internal_lint::passes::Pass;
 use axle_internal_lint::report::{Report, Rule};
@@ -4552,19 +4552,9 @@ const ONE_LAYER: &[Layer] = &[Layer {
     modules: &["low", "high"],
 }];
 
-const LOW_TO_HIGH: &[ListedClimb] = &[ListedClimb {
-    from: "low",
-    to: "high",
-    reason: "fixture",
-}];
-
 /// What the direction rule says about an `axle_hir` tree, judged against the
-/// fixture's own tables: `(file, line, found)` per finding.
-fn direction_findings(
-    t: &TempDir,
-    layers: &'static [Layer],
-    listed: &'static [ListedClimb],
-) -> Vec<(String, usize, String)> {
+/// fixture's own layers: `(file, line, found)` per finding.
+fn direction_findings(t: &TempDir, layers: &'static [Layer]) -> Vec<(String, usize, String)> {
     let corpus = Corpus::collect(t.path());
     assert!(
         corpus.unparsed.is_empty(),
@@ -4572,7 +4562,7 @@ fn direction_findings(
         corpus.unparsed
     );
     let mut report = Report::default();
-    HirModuleDirection::judging(layers, listed).run(&corpus, &mut report);
+    HirModuleDirection::judging(layers).run(&corpus, &mut report);
     report
         .of(Rule::HirModuleDirection)
         .into_iter()
@@ -4606,7 +4596,7 @@ const HIGH_READS_LOW: &str = "use crate::low::Word;\npub struct Node {\n    pub 
 #[test]
 fn test_hir_module_direction_a_climb_is_rejected() {
     let t = low_and_high(LOW_READS_HIGH, HIGH_ALONE);
-    let f = direction_findings(&t, TWO_LAYERS, &[]);
+    let f = direction_findings(&t, TWO_LAYERS);
     assert_eq!(f.len(), 1, "the climb must be reported once: {f:?}");
     assert_eq!(f[0].0, hir_file("low.rs"));
     assert_eq!(f[0].1, 1, "at the `use` that names `high`: {f:?}");
@@ -4617,31 +4607,14 @@ fn test_hir_module_direction_a_climb_is_rejected() {
 #[test]
 fn test_hir_module_direction_a_downward_read_is_accepted() {
     let t = low_and_high(LOW_ALONE, HIGH_READS_LOW);
-    assert!(direction_findings(&t, TWO_LAYERS, &[]).is_empty());
+    assert!(direction_findings(&t, TWO_LAYERS).is_empty());
 }
 
 /// Modules of one layer are one subject and may name each other.
 #[test]
 fn test_hir_module_direction_two_modules_of_one_layer_may_name_each_other() {
     let t = low_and_high(LOW_READS_HIGH, HIGH_READS_LOW);
-    assert!(direction_findings(&t, ONE_LAYER, &[]).is_empty());
-}
-
-/// A listed climb is debt that exists: the same tree answers clean once the row
-/// is there.
-#[test]
-fn test_hir_module_direction_a_listed_climb_is_accepted() {
-    let t = low_and_high(LOW_READS_HIGH, HIGH_ALONE);
-    assert!(direction_findings(&t, TWO_LAYERS, LOW_TO_HIGH).is_empty());
-}
-
-/// The list only shrinks: a row nothing climbs any more is reported.
-#[test]
-fn test_hir_module_direction_a_stale_row_is_rejected() {
-    let t = low_and_high(LOW_ALONE, HIGH_READS_LOW);
-    let f = direction_findings(&t, TWO_LAYERS, LOW_TO_HIGH);
-    assert_eq!(f.len(), 1, "the stale row must be reported: {f:?}");
-    assert!(f[0].2.contains("listed but no code climbs"), "{f:?}");
+    assert!(direction_findings(&t, ONE_LAYER).is_empty());
 }
 
 /// The crate root's re-exports are the spelling most of the crate uses:
@@ -4662,7 +4635,7 @@ fn test_hir_module_direction_a_climb_through_a_root_reexport_is_rejected() {
             "pub struct Node;\npub struct Other;\n",
         ),
     ]);
-    let f = direction_findings(&t, TWO_LAYERS, &[]);
+    let f = direction_findings(&t, TWO_LAYERS);
     assert_eq!(f.len(), 1, "the climb through the rename: {f:?}");
     assert_eq!(f[0].1, 2, "at the path that names it: {f:?}");
     assert!(f[0].2.contains("`low` reads `high`"), "{f:?}");
@@ -4676,7 +4649,7 @@ fn test_hir_module_direction_a_climb_in_test_code_is_not_a_climb() {
         "pub struct Word;\n#[cfg(test)]\nmod tests {\n    use crate::high::Node;\n}\n",
         HIGH_ALONE,
     );
-    assert!(direction_findings(&t, TWO_LAYERS, &[]).is_empty());
+    assert!(direction_findings(&t, TWO_LAYERS).is_empty());
 }
 
 /// A module the table does not name could read anything; its missing row is
@@ -4689,7 +4662,7 @@ fn test_hir_module_direction_a_module_without_a_layer_is_reported() {
         (&hir_file("high.rs"), HIGH_READS_LOW),
         (&hir_file("stray.rs"), "pub fn lost() {}\n"),
     ]);
-    let f = direction_findings(&t, TWO_LAYERS, &[]);
+    let f = direction_findings(&t, TWO_LAYERS);
     assert_eq!(f.len(), 1, "the unranked module must be reported: {f:?}");
     assert!(f[0].2.contains("`stray` has no layer"), "{f:?}");
 }
@@ -4712,7 +4685,7 @@ fn test_hir_module_direction_a_layer_naming_no_module_is_reported() {
             modules: &["high"],
         },
     ];
-    let f = direction_findings(&t, LAYERS, &[]);
+    let f = direction_findings(&t, LAYERS);
     assert_eq!(f.len(), 1, "the row without a module: {f:?}");
     assert!(f[0].2.contains("declares no such module"), "{f:?}");
 }
@@ -4722,7 +4695,7 @@ fn test_hir_module_direction_a_layer_naming_no_module_is_reported() {
 #[test]
 fn test_hir_module_direction_a_missing_crate_root_is_reported() {
     let t = tree_at(&[(&hir_file("low.rs"), LOW_ALONE)]);
-    let f = direction_findings(&t, TWO_LAYERS, &[]);
+    let f = direction_findings(&t, TWO_LAYERS);
     assert_eq!(f.len(), 1, "the unread crate must be reported: {f:?}");
     assert!(f[0].2.contains("not read"), "{f:?}");
 }

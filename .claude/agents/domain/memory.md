@@ -54,7 +54,7 @@ like it is deciding any of them, that is the bug.
 | `zero_init` | `hir_analyses::zero_init` | codegen `alloc::heap` | `true` — conservative, a memset is kept |
 | `thread_locality` | `hir_analyses::thread_locality` | codegen `alloc::refcount` | atomic — safe, slower |
 | `shared_weak_usage` | `hir_analyses::shared_weak_usage` | codegen `alloc::refcount::emit_refcount_dec_with_drop` | `false` — weak-aware free |
-| `verdict::escape` | escape analysis | the tier selection | an object stays on the heap |
+| `verdict::AllocEscape` | escape analysis | the tier selection | an object stays on the heap |
 
 The tier decision is read from `limits::STACK_ALLOC_BYTES_MAX` in **both** halves —
 sema routes by it, codegen emits the entry-block slot by it. One value, two

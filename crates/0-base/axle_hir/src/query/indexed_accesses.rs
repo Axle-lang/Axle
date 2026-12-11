@@ -21,14 +21,12 @@
 use axle_diagnostics::Span;
 
 use super::emitted_bodies::{BodyInventory, BodyPosition};
-use crate::expr::{
-    BoundsCheckPolicy, ExprWrite, HirExpr, HirExprKind, HirIndexExpr, HirLValue, HirLenSource,
-    IndexSignedness,
-};
+use crate::expr::{ExprWrite, HirExpr, HirExprKind, HirIndexExpr, HirLValue, HirLenSource};
 use crate::ids::HirNodeId;
 use crate::program::HirProgram;
 use crate::stamp::Stamped;
 use crate::stmt::HirStmt;
+use crate::verdict::{BoundsCheckPolicy, IndexSignedness};
 
 /// Whether an access loads an element or stores one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

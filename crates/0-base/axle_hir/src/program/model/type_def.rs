@@ -6,8 +6,8 @@ use axle_common::OwnershipKind;
 use axle_diagnostics::Span;
 
 use crate::ids::{FunctionId, GlobalId, StringId, TypeId};
+use crate::naming::Visibility;
 use crate::program::{ClassFacts, HirParameter};
-use crate::stdlib_metadata::Visibility;
 use crate::ty::HirType;
 
 /// One field of a struct / class layout.

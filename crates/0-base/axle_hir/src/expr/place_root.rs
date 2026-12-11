@@ -17,7 +17,6 @@
 
 use crate::expr::{HirExpr, HirExprKind, HirFieldExpr, HirIndexExpr, HirLValue, PlaceRef};
 use crate::ids::{LocalId, ParamId};
-use crate::program::HirProgram;
 
 /// The `Local` / `Param` slot a projection chain ultimately reads or writes
 /// through.
@@ -156,36 +155,10 @@ impl HirExpr {
         RootBinding::named_by(self.place_steps().into_root())
     }
 
-    /// The local whose own value a write into `self` changes: every step from
-    /// `self` down to that local stays inside a value (a struct, a tuple, a
-    /// `T[N]`). A step through an object, a `T[]` or a pointer crosses a
-    /// handle, and what lies beyond it is not the binding's value. A write
-    /// rooted at a parameter, `self` or a global answers `None`.
-    ///
-    /// The address read and the cast coercion wraps around a written receiver
-    /// are looked through first.
-    pub fn local_holding_the_value(&self, program: &HirProgram) -> Option<LocalId> {
-        let mut at = self.written_under_coercion();
-        loop {
-            if !program.is_aggregate_value(&at.ty) {
-                return None;
-            }
-            at = match at.place_step() {
-                None => return RootBinding::named_by(at)?.local(),
-                Some(PlaceStep::Field(field)) => field.receiver.as_ref(),
-                Some(PlaceStep::Index(access)) => access.receiver.as_ref(),
-                Some(PlaceStep::TupleElement(base)) => base,
-                Some(PlaceStep::SafeField(_) | PlaceStep::Deref(_) | PlaceStep::AddrOf(_)) => {
-                    return None
-                }
-            };
-        }
-    }
-
     /// The place a coerced receiver or argument writes: `self` without the one
     /// `&` or cast coercion put around it.
     #[allow(clippy::wildcard_enum_match_arm)]
-    fn written_under_coercion(&self) -> &HirExpr {
+    pub(crate) fn written_under_coercion(&self) -> &HirExpr {
         match &self.kind {
             HirExprKind::AddrOf(inner) => inner,
             HirExprKind::Cast(cast) => &cast.expr,

@@ -184,7 +184,8 @@ pub(super) fn synthesise_native_fn(
         // `!export.is_native` would be too wide (it also demotes genuine Axle-bodied producers).
         // Bodiless here too, so a fluent method's `return self` would read as a
         // fresh result and a second owner of its receiver.
-        ctx.program.declare_stdlib_result(fid, export);
+        ctx.program
+            .declare_stdlib_result(fid, export.native_result_claims());
         fid
     })
 }

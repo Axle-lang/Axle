@@ -6,8 +6,8 @@ use axle_diagnostics::Span;
 use super::*;
 use crate::expr::HirExpr;
 use crate::ids::TypeId;
-use crate::program::{AsyncDropKind, HirAllocStrategy};
 use crate::ty::HirType;
+use crate::verdict::{AsyncDropKind, HirAllocStrategy};
 
 mod unwind_carrier_tests {
     use super::*;

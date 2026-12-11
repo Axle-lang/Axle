@@ -9,8 +9,8 @@
 //! reasoning and no hardware history says which way it goes.
 //!
 //! Pure shape questions over one node, answered from the node alone. Whether the
-//! `if` sits in a loop is the caller's fact, and the verdict lives in
-//! [`HirProgram::unpredictable_branches`], keyed by the condition's node id like
+//! `if` sits in a loop is the caller's fact, and the verdict lives on the
+//! program (its `unpredictable_branches`), keyed by the condition's node id like
 //! `cold_if_arms`.
 //!
 //! **Which way "conservative" runs.** Every refusal here costs a branch LLVM
@@ -19,12 +19,9 @@
 //! cheaper — a slower program, never a wrong one: the stamp is a hint LLVM may
 //! ignore, and it names only arms that cannot trap, write memory or call.
 
-use std::collections::HashSet;
-
 use crate::expr::{HirAssignExpr, HirExpr, HirExprKind};
-use crate::ids::{HirNodeId, LocalId};
+use crate::ids::LocalId;
 use crate::ops::CmpOp;
-use crate::program::HirProgram;
 
 use super::{HirBlock, HirElse, HirIfStmt, HirStmtKind};
 
@@ -43,24 +40,6 @@ pub enum BranchPredictability {
     /// The branch chooses between two cheap values by comparing two loaded
     /// values: the outcome follows the data, not the control flow.
     Unpredictable,
-}
-
-impl HirProgram {
-    /// Stamp [`Self::unpredictable_branches`] — the fact's one write door
-    /// (CONV-040). `hir_analyses::loops::unpredictable_branch` is the single
-    /// pass that concludes it.
-    pub fn set_unpredictable_branches(&mut self, branches: HashSet<HirNodeId>) {
-        self.unpredictable_branches = branches;
-    }
-
-    /// The verdict for the `if` whose condition has node id `condition`.
-    pub fn branch_predictability(&self, condition: HirNodeId) -> BranchPredictability {
-        if self.unpredictable_branches.contains(&condition) {
-            BranchPredictability::Unpredictable
-        } else {
-            BranchPredictability::Unknown
-        }
-    }
 }
 
 impl HirIfStmt {
@@ -206,8 +185,8 @@ mod tests {
 
     use super::*;
     use crate::expr::{HirCmpBinary, HirConditional, HirIndexExpr, HirLogicBinary};
+    use crate::ids::HirNodeId;
     use crate::ops::LogicOp;
-    use crate::program::HirProgram;
     use crate::stmt::HirStmt;
     use crate::ty::HirType;
 
@@ -420,20 +399,5 @@ mod tests {
             Span::dummy(),
         ))));
         assert!(!chain.is_unpredictable_select());
-    }
-
-    #[test]
-    fn test_branch_predictability_reads_the_stamped_condition_id() {
-        const STAMPED: u32 = 7;
-        let mut program = HirProgram::new();
-        program.set_unpredictable_branches(HashSet::from([HirNodeId::new(STAMPED)]));
-        assert_eq!(
-            program.branch_predictability(HirNodeId::new(STAMPED)),
-            BranchPredictability::Unpredictable
-        );
-        assert_eq!(
-            program.branch_predictability(HirNodeId::new(STAMPED + 1)),
-            BranchPredictability::Unknown
-        );
     }
 }

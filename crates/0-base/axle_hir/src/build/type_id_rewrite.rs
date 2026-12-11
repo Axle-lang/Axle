@@ -2,7 +2,8 @@
 //! type id, function id and interned string a body embeds.
 
 use crate::expr::HirLValue;
-use crate::stmt::{ArrayElementCleanup, HirCatchClause, HirStmtKind};
+use crate::stmt::{HirCatchClause, HirStmtKind};
+use crate::verdict::ArrayElementCleanup;
 use crate::visitor::{self, HirVisitMut};
 use crate::{
     FunctionId, HirCallTarget, HirExpr, HirExprKind, HirMatchArm, HirMatchTypePattern, HirPattern,

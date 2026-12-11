@@ -30,7 +30,7 @@ a path. The pass reads `axle_runtime`'s module tree from `lib.rs` (`#[path]`
 included) and the paths each file names, with its debt — the mutual pairs already present — in a
 `LISTED` table that only shrinks. `hir-module-direction` asks the same graph
 of `axle_hir` a different question: each top-level module has a layer, and a
-read that goes up one is refused. The graph is `passes/module_graph/`, three
+read that goes up one is refused, with no table of exceptions. The graph is `passes/module_graph/`, three
 files: `graph.rs` decides which module owns a file and how deep below the crate
 root it sits, `mentions.rs` reads the names a file reaches at the root, and
 `root_names.rs` attributes a name the root re-exports to the module it comes

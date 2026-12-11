@@ -31,9 +31,9 @@ mod tests {
 
     use crate::expr::{HirExpr, HirExprKind, HirNewArray};
     use crate::ids::{HirNodeId, LocalId};
-    use crate::program::{DataInit, HirAllocStrategy};
     use crate::ty::HirType;
-    use crate::verdict::FrameConfinement;
+    use crate::verdict::{FrameConfinement, HirAllocStrategy};
+    use crate::DataInit;
 
     /// The element count of the frame-slot fixture.
     const SLOTS: i128 = 16;

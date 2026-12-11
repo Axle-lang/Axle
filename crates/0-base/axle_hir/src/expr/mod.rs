@@ -31,6 +31,7 @@
 mod access_bytes;
 mod aggregate_flow;
 mod allocation;
+mod allocation_site;
 mod arena_placement;
 mod arg_mem;
 mod branching;
@@ -46,7 +47,9 @@ mod field_write;
 mod float_width;
 mod hand_off;
 mod int_extremum;
+mod len_source;
 mod new_array;
+mod operand_nullability;
 mod payloads;
 mod place_root;
 mod predicates;
@@ -56,7 +59,6 @@ mod pure_leaf;
 mod realloc;
 mod roundtrip;
 mod runs_apart;
-mod signedness;
 mod slot_fill;
 mod storage_origin;
 mod store_shape;
@@ -67,7 +69,7 @@ mod vector_op;
 mod vector_shape;
 mod writes;
 
-pub use access_bytes::{AccessBytes, ProvenAlign};
+pub use access_bytes::AccessBytes;
 pub use aggregate_flow::AggregateFlow;
 pub use allocation::AllocationShape;
 pub use buffer_scalar::BufferScalar;
@@ -79,6 +81,7 @@ pub use closure::{
 pub use effect::NodeEffect;
 pub use field_write::FieldWrite;
 pub use int_extremum::IntExtremum;
+pub use len_source::HirLenSource;
 pub use payloads::{
     ArgHandover, CompoundOp, CountSource, FieldReceiverStorage, HandedRelease, HirAllocation,
     HirArenaAllocation, HirArithBinary, HirArrayLen, HirArraySegment, HirAssignExpr, HirAwait,
@@ -93,10 +96,6 @@ pub use place_root::{PlaceStep, PlaceSteps, RootBinding};
 pub use project::{ControlFlowRef, LiteralRef, MutationRef, ObjectAllocRef, OperatorRef, PlaceRef};
 pub use realloc::{CopyBounds, HirReallocSource};
 pub use roundtrip::FoldedRoundTrip;
-pub use signedness::{
-    BoundsCheckPolicy, HirLenSource, IndexSignedness, NarrowingFit, RangeSignedness,
-    RefcountAtomicity, ScalarSignedness,
-};
 pub use slot_fill::SlotFill;
 pub use storage_origin::StorageOrigin;
 pub use store_shape::StoreShape;
@@ -110,6 +109,7 @@ use axle_diagnostics::Span;
 use crate::ids::{FunctionId, GlobalId, HirNodeId, LambdaId, LocalId, ParamId, StringId, TypeId};
 use crate::stmt::HirBlock;
 use crate::ty::HirType;
+use crate::verdict::RefcountAtomicity;
 
 /// A typed expression node.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -351,7 +351,7 @@ pub enum HirExprKind {
         /// (the conservative answer) and is re-stamped by the compile that
         /// consumes it.
         #[serde(skip)]
-        data_init: crate::program::DataInit,
+        data_init: axle_common::DataInit,
     },
     /// `[a, ...b, c]` / `a + b` / `a.concat(b)` — build a fresh
     /// runtime-sized heap `T[]` (`Array { size: Dynamic }`) by
@@ -454,7 +454,7 @@ pub enum HirExprKind {
         atomicity: RefcountAtomicity,
         /// Whether the operand's pointer may be null, so codegen keeps the
         /// `ptr != null` guard. Stamped by whichever sema pass builds the node,
-        /// through [`crate::PointerNullability::of_operand`]; the default
+        /// through [`HirExpr::operand_nullability`]; the default
         /// keeps the guard.
         #[serde(default)]
         nullability: crate::PointerNullability,

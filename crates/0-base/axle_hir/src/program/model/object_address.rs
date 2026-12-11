@@ -149,8 +149,8 @@ mod tests {
     use axle_diagnostics::Span;
 
     use super::*;
+    use crate::naming::Visibility;
     use crate::program::{DeclaredKind, HirEnumVariant, HirField};
-    use crate::stdlib_metadata::Visibility;
     use crate::ty::{ArraySize, TupleShape};
 
     fn field(ty: HirType) -> HirField {

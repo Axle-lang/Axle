@@ -8,9 +8,8 @@
 //! survives in a body codegen emits. `validate_references` makes sure every
 //! cross-id (a class's method `FunctionId`) points at a live entry.
 
-use super::HirProgram;
 use crate::expr::{HirExpr, HirExprKind};
-use crate::program::HirTypeDef;
+use crate::program::{HirProgram, HirTypeDef};
 use crate::stmt::{HirStmt, HirStmtKind};
 use crate::ty::HirType;
 use crate::visitor::{walk_hir_expr, walk_hir_function, walk_hir_lambda, walk_hir_stmt, HirVisit};

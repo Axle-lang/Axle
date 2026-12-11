@@ -5,10 +5,8 @@
 //! the container. Exit: `HirProgram` re-exports the items these modules
 //! define, so callers keep naming them through `crate::program`.
 
-pub mod alloc_strategy;
 pub mod analysis_doors;
 pub mod annotation_value;
-pub mod async_drop;
 pub mod binding;
 mod binding_doors;
 pub mod body_keep;
@@ -31,5 +29,6 @@ mod param_rights;
 pub mod reach;
 pub mod type_def;
 mod type_def_accessors;
+mod type_def_param_abi;
 pub mod upsert;
 pub mod value_type;

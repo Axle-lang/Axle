@@ -604,11 +604,11 @@ src/
       body_remap.rs                          161
       ctor_shape.rs                          150
       definition.rs                          103
-      free_function.rs                       223
+      free_function.rs                       224
       generic_template.rs                    340
       handle_verdict.rs                      156
       mod.rs                                 179
-      native_fn.rs                           191
+      native_fn.rs                           192
       register.rs                            379
       register_dtor.rs                        69
       register_methods.rs                    112
@@ -617,7 +617,7 @@ src/
       synthesize_struct.rs                   130
       synthesize_tests.rs                    467
       synthesize_trait.rs                    206
-      type_ref.rs                            198
+      type_ref.rs                            196
       instantiate/                          4752  (22 files)
         args.rs                              156
         body_subst.rs                        108
@@ -1223,7 +1223,7 @@ src/
       return_type.rs                          96
       shared_value_type.rs                    58
       window_contract.rs                      42
-  hir_passes/                              63035  (373 files)
+  hir_passes/                              63036  (373 files)
     config.rs                                272
     mod.rs                                    62
     temp_local.rs                            137
@@ -1327,7 +1327,7 @@ src/
         mod.rs                                73
         rewrite.rs                           280
         transform.rs                         221
-    memory/                                40390  (252 files)
+    memory/                                40391  (252 files)
       alias_pair_journal.rs                   86
       arg_owner.rs                           129
       exception_message.rs                   323
@@ -1338,10 +1338,10 @@ src/
       payload_binder_move.rs                 430
       ptr_offset.rs                          259
       rebound_shared_params.rs               143
-      refcount_balance.rs                    445
+      refcount_balance.rs                    444
       result_alias.rs                        136
       retention.rs                            58
-      drop_insertion/                      26048  (160 files)
+      drop_insertion/                      26047  (160 files)
         awaited_tests.rs                     234  [test]
         driver.rs                            154
         exit_paths_tests.rs                  932  [test]
@@ -1496,14 +1496,14 @@ src/
           unwind_reach.rs                    185
           unwind_stamp.rs                     46
           unwind_withheld.rs                  95
-        walk/                               4287  (21 files)
+        walk/                               4286  (21 files)
           block_tail.rs                      378
           branch_owner.rs                    139
           carried_fields.rs                  345
           carried_fields_tests.rs            232  [test]
           decl.rs                            427  [test]
           element_store.rs                   237
-          emit_dec.rs                        316
+          emit_dec.rs                        315
           exit_retention.rs                  292
           exit_value.rs                      181
           first_store.rs                     146
@@ -1587,18 +1587,18 @@ src/
       string_array_release/                  613  (2 files)
         disqualify.rs                        407
         mod.rs                               206
-      synth_destructors/                    2927  (13 files)
+      synth_destructors/                    2930  (13 files)
         enum_teardown.rs                     265
         enum_teardown_tests.rs               258
         explicit_tail.rs                     260
-        field_cleanup.rs                     434
+        field_cleanup.rs                     436
         field_payloads.rs                     34
         mod.rs                               191
         owned_string_fields.rs               349
         plan.rs                              269
         shared_slots.rs                      144
         stamp.rs                             152
-        teardown_set.rs                      186
+        teardown_set.rs                      187
         teardown_set_tests.rs                385
         tests.rs                             873  [test]
       unzeroed_alloc/                       1050  (9 files)

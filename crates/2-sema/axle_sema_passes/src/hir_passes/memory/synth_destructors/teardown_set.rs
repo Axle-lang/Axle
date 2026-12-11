@@ -67,12 +67,13 @@ impl TeardownSet {
             bases.insert(*tid, base);
             field_counts.insert(*tid, fields.len());
             let owns_a_field = fields.iter().enumerate().any(|(index, field)| {
+                let slot = FieldSlot {
+                    origin: *tid,
+                    index: index as u32,
+                };
                 is_owned_heap_field(&field.ty)
-                    || owned_strings.contains(&FieldSlot {
-                        origin: *tid,
-                        index: index as u32,
-                    })
-                    || field.ty.is_owning_enum_in(&program.types)
+                    || owned_strings.contains(&slot)
+                    || program.holds_owning_enum(&field.ty)
             });
             if owns_a_field {
                 owners.insert(*tid);

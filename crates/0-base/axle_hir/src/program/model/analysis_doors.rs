@@ -9,16 +9,17 @@
 
 use std::collections::HashSet;
 
+use axle_common::DataInit;
 use axle_sema_kernel::ownership::decide::{ResultAlias, Retention, UnwindOwner};
 
-use crate::program::{AnalysesRun, ArrayCountProof, CountCeiling, DataInit};
+use crate::program::AnalysesRun;
 use crate::stmt::LoopUnrollDirective;
 use crate::{
-    ArrayCountCheck, BoundsCheckPolicy, BulkBounds, CallConvention, FailureRecord,
-    HirAllocStrategy, HirAllocation, HirArenaAllocation, HirArrayLen, HirExprKind, HirForOfStmt,
-    HirFunction, HirIndexExpr, HirLValue, HirLenSource, HirLocal, HirLoopMeta, HirNewArray,
-    HirProgram, HirTripCount, InclusiveStep, IndexSignedness, InlineHint, IntrinsicLowering,
-    LocalId, Stamped,
+    ArrayCountCheck, ArrayCountProof, BoundsCheckPolicy, BulkBounds, CallConvention, CountCeiling,
+    FailureRecord, HirAllocStrategy, HirAllocation, HirArenaAllocation, HirArrayLen, HirExprKind,
+    HirForOfStmt, HirFunction, HirIndexExpr, HirLValue, HirLenSource, HirLocal, HirLoopMeta,
+    HirNewArray, HirProgram, HirTripCount, InclusiveStep, IndexSignedness, InlineHint,
+    IntrinsicLowering, LocalId, Stamped,
 };
 
 /// Whether an array-form write door found the form it writes.

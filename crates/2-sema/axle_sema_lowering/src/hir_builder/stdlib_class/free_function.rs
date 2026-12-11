@@ -142,7 +142,8 @@ fn push_native_fn(
         hf.link_symbol = Some(ffi_symbol);
         hf.set_returns_fresh_alloc(export.returns_fresh_alloc_stamp());
         let fid = ctx.program.push_function(hf);
-        ctx.program.declare_stdlib_result(fid, export);
+        ctx.program
+            .declare_stdlib_result(fid, export.native_result_claims());
         fid
     })
 }

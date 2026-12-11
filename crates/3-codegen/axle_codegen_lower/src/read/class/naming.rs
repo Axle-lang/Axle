@@ -15,10 +15,10 @@ pub(crate) fn is_stdlib_handle(cg: &ProgramCodegen<'_, '_>, id: TypeId) -> bool 
 /// class that is not a handle. Its element slot is freed even when the class
 /// declares no destructor.
 ///
-/// The answer is `axle_hir::ty::is_heap_class`, the single home of the rule;
+/// The answer is `axle_hir::program::is_heap_class`, the single home of the rule;
 /// this door only supplies the program's type table and handle set.
 pub(crate) fn is_heap_class(cg: &ProgramCodegen<'_, '_>, id: TypeId) -> bool {
-    axle_hir::ty::is_heap_class(cg.hir.types.as_slice(), &cg.hir.stdlib_handle_classes, id)
+    axle_hir::program::is_heap_class(cg.hir.types.as_slice(), &cg.hir.stdlib_handle_classes, id)
 }
 
 /// The constructor of a stdlib handle class, nominated by the pass that

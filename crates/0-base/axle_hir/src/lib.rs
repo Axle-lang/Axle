@@ -34,11 +34,10 @@
 //!   [`HirFunction`], [`HirParameter`], [`HirLocal`], [`HirLambda`],
 //!   `HirField`, `HirTypeDef`, `HirTraitMethod`,
 //!   `HirEnumVariant`.
-//! - [`analysis`] — result shapes for the sema analyses
-//!   (`PurityInfo`, `TerminationInfo`, `MemoryEffect`)
-//!   that `HirProgram` carries on typed fields.
 //! - [`decision`] — the decision journal: what each pass concluded *and what
 //!   it refused*, queried by subject rather than streamed to stderr.
+//! - [`integrity`] — what reads a finished program whole: the pass-effect
+//!   fingerprint, the debug-only structural invariants and the node-id census.
 //! - [`suspension`] — what a form does to the native **frame** running it
 //!   (`await` gives it up and takes it back, `spawn` mints its own,
 //!   `synchronized` parks it), exhaustive over each kind so a new form cannot
@@ -72,12 +71,12 @@
 //!   (faithful libm symbol → `@llvm` intrinsic).
 //!
 // === HIR modules ===
-pub mod analysis;
 pub mod build;
 mod cast_between;
 pub mod decision;
 pub mod expr;
 pub mod ids;
+pub mod integrity;
 pub mod naming;
 mod ops;
 pub mod pattern;
@@ -108,8 +107,8 @@ pub use build::{
     LocalRename, NodeBuilder, NodeIdRemap, ParamRename, PositionalArgs, SpliceMap,
 };
 pub use expr::{
-    AccessBytes, AggregateFlow, AllocationShape, ArgHandover, BoundsCheckPolicy, CallEffect,
-    CallReturn, CallerBuffers, Capture, CaptureMode, CaptureSource, ClosureEnvLayout, CompoundOp,
+    AccessBytes, AggregateFlow, AllocationShape, ArgHandover, CallEffect, CallReturn,
+    CallerBuffers, Capture, CaptureMode, CaptureSource, ClosureEnvLayout, CompoundOp,
     ControlFlowRef, CopyBounds, CountSource, EnvTier, ExprWrite, FieldReceiverStorage, FieldWrite,
     FoldedRoundTrip, HandedRelease, HirAllocation, HirArenaAllocation, HirArithBinary, HirArrayLen,
     HirArraySegment, HirAssignExpr, HirAwait, HirAwaitTimeout, HirBitBinary, HirCallExpr,
@@ -118,9 +117,8 @@ pub use expr::{
     HirJoinCreate, HirLValue, HirLayoutQuery, HirLenSource, HirLogicBinary, HirMatch, HirMatchArm,
     HirMatchType, HirMatchTypeArm, HirMatchTypePattern, HirNewArray, HirNullCoalesce,
     HirRangeBinary, HirReallocSource, HirSpawn, HirStructInit, HirTryUnwrap, HirTypeCheck,
-    HirUnaryExpr, IncDecOp, IndexSignedness, IntExtremum, LiteralRef, LoadAbiAttrs, MutationRef,
-    NarrowingFit, NodeEffect, ObjectAllocRef, OperatorRef, OwnedEnvField, PlaceRef, PlaceStep,
-    PlaceSteps, ProvenAlign, RangeSignedness, RefcountAtomicity, RootBinding, ScalarSignedness,
+    HirUnaryExpr, IncDecOp, IntExtremum, LiteralRef, LoadAbiAttrs, MutationRef, NodeEffect,
+    ObjectAllocRef, OperatorRef, OwnedEnvField, PlaceRef, PlaceStep, PlaceSteps, RootBinding,
     SlotFill, SpawnResult, SpawnRuntime, StorageOrigin, StoreShape, TailPosition, UnwindCleanups,
     UnwindEdge, UnwindReplay, VectorElem, VectorOp, VectorShape, WithheldLevel, WriteReach,
 };
@@ -128,21 +126,22 @@ pub use ids::{
     ArenaId, BuiltinId, CleanupSetId, CrateId, FunctionId, GlobalId, HirNodeId, ImportId, LambdaId,
     LocalId, MethodId, ParamId, StringId, TypeId,
 };
+pub use integrity::duplicate_node_ids;
+pub use naming::Visibility;
 pub use ops::{ArithOp, BitOp, CastKind, CmpOp, LogicOp, UnaryOp};
 pub use pattern::HirPattern;
 pub use program::{
-    duplicate_node_ids, AnnotationValue, ArrayCountCheck, ArrayCountProof, ArrayFormWrite,
-    ArrayRelease, AsyncDropKind, AsyncFrameArrayDrop, AsyncFrameDrop, AtomicCell, AtomicLowering,
-    AtomicOperation, AtomicOrdering, BodyKeep, CallConvention, CalleeReceiver, CallerElements,
-    ClassFacts, ClauseInstalled, ContainerMove, CountCeiling, DataInit, DeclaredKind,
-    DeclaredNativeResult, ErrorMask, ErrorRanks, FailureRecord, FieldPayloadOwnership, FpMode,
-    FunctionAddress, GuardOperands, Heat, HirAccessor, HirAllocStrategy, HirClassInvariant,
-    HirConstValue, HirEnumVariant, HirField, HirFieldTerm, HirFunction, HirFunctionKind, HirGlobal,
-    HirLambda, HirLocal, HirLoopGuardRanges, HirParameter, HirProgram, HirReturnBound,
-    HirTraitMethod, HirTypeDef, ImplMethod, InlineHint, InlineRequest, IntrinsicLowering,
-    LaunchJoins, LocalRole, MapUpsertOps, NodeIdAllocator, ObjectAddress, OwnedChild,
-    ParamAbiAttrs, ParamPassing, ParamRcConvention, Reach, SlotClass, TraitBoxRow, TraitCallArm,
-    TraitCallSlot, TraitDefaultImpl, TraitEdgeArgs, TraitRowTooShort, UpsertRole, Wait, WhenMethod,
+    AnnotationValue, ArrayFormWrite, AtomicCell, AtomicLowering, AtomicOperation, AtomicOrdering,
+    BodyKeep, CallConvention, CalleeReceiver, CallerElements, ClassFacts, ClauseInstalled,
+    ContainerMove, DeclaredKind, DeclaredNativeResult, ErrorMask, ErrorRanks, FailureRecord,
+    FieldPayloadOwnership, FpMode, FunctionAddress, GuardOperands, Heat, HirAccessor,
+    HirClassInvariant, HirConstValue, HirEnumVariant, HirField, HirFieldTerm, HirFunction,
+    HirFunctionKind, HirGlobal, HirLambda, HirLocal, HirLoopGuardRanges, HirParameter, HirProgram,
+    HirReturnBound, HirTraitMethod, HirTypeDef, ImplMethod, InlineHint, InlineRequest,
+    IntrinsicLowering, LaunchJoins, LocalRole, MapUpsertOps, NodeIdAllocator, ObjectAddress,
+    OwnedChild, ParamAbiAttrs, ParamPassing, ParamRcConvention, Reach, SlotClass, TraitBoxRow,
+    TraitCallArm, TraitCallSlot, TraitDefaultImpl, TraitEdgeArgs, TraitRowTooShort, UpsertRole,
+    Wait, WhenMethod,
 };
 pub use query::indices::TypeIndices;
 pub use query::probes::{block_contains_arena_alloc, block_registers_arena_finalizer};
@@ -152,31 +151,34 @@ pub use query::{
     MemoryEffects, ParamCopy,
 };
 pub use stamp::{PassId, Reason, Stamped};
-pub use stdlib_metadata::Visibility;
 pub use stmt::{
-    ArrayBulkMode, ArrayElementCleanup, BulkBounds, ColdArm, ElementOwnership, FillByte,
-    HirArrayCopyStmt, HirArrayFillStmt, HirArrayMoveStmt, HirBlock, HirBoundsPrecheck,
-    HirCatchClause, HirDoWhileStmt, HirElse, HirElseRef, HirForLoopStmt, HirForOfStmt,
-    HirForPattern, HirIfStmt, HirLoop, HirLoopMeta, HirLoopMut, HirPrecheckLevel,
-    HirPrecheckWindow, HirStmt, HirStmtKind, HirSuperCall, HirSynchronizedStmt, HirThrowStmt,
-    HirTripCount, HirTryCatchStmt, HirVariableDecl, HirWhileStmt, InclusiveStep,
-    LoopUnrollDirective, NestedItemRef, SlotOwnership, StmtSideEffect,
+    ArrayBulkMode, BulkBounds, ColdArm, FillByte, HirArrayCopyStmt, HirArrayFillStmt,
+    HirArrayMoveStmt, HirBlock, HirBoundsPrecheck, HirCatchClause, HirDoWhileStmt, HirElse,
+    HirElseRef, HirForLoopStmt, HirForOfStmt, HirForPattern, HirIfStmt, HirLoop, HirLoopMeta,
+    HirLoopMut, HirPrecheckLevel, HirPrecheckWindow, HirStmt, HirStmtKind, HirSuperCall,
+    HirSynchronizedStmt, HirThrowStmt, HirTripCount, HirTryCatchStmt, HirVariableDecl,
+    HirWhileStmt, InclusiveStep, LoopUnrollDirective, NestedItemRef, StmtSideEffect,
 };
 pub use ty::nullable;
 pub use ty::Conversion;
 pub use ty::{
     AliasClass, ArraySize, BoundedWindow, EnumPayloadDrop, FnAbi, FunctionSig, HirType, LayoutRepr,
-    PrintRendering, RecordPacking, SlotWindow, TupleLabels, TupleShape,
+    PrintRendering, ProvenAlign, RecordPacking, ScalarSignedness, SlotWindow, TupleLabels,
+    TupleShape,
 };
 pub use verdict::{
-    AbandonedBlockRelease, AllocEscape, AnnouncedRange, ArithFit, ArithOverflow, CalleeWrites,
-    ClassOrigin, ClassSharing, CtorDisposition, DivFacts, DivGuard, DtorOrigin, FieldSlot,
-    Finalization, FrameConfinement, LastDrop, MonitorExclusion, OverflowSafety, PlainOverflow,
-    PointerNullability, ProvenRange, Rethrow, ReturnPointerClaim, RttiLayout, SelfAbiKind,
-    SharingSite, SharingWitness, SharingWitnessKind, TraitReleaseBody,
+    AbandonedBlockRelease, AllocEscape, AnnouncedRange, ArithFit, ArithOverflow, ArrayCountCheck,
+    ArrayCountProof, ArrayElementCleanup, ArrayRelease, AsyncDropKind, AsyncFrameArrayDrop,
+    AsyncFrameDrop, BoundsCheckPolicy, CalleeWrites, ClassOrigin, ClassSharing, CountCeiling,
+    CtorDisposition, DivFacts, DivGuard, DtorOrigin, ElementOwnership, FieldSlot, Finalization,
+    FrameConfinement, HirAllocStrategy, IndexSignedness, LastDrop, MemoryEffect, MonitorExclusion,
+    NarrowingFit, OverflowSafety, PlainOverflow, PointerNullability, ProvenRange, PurityInfo,
+    RangeSignedness, RefcountAtomicity, Rethrow, ReturnPointerClaim, RttiLayout, SelfAbiKind,
+    SharingSite, SharingWitness, SharingWitnessKind, SlotOwnership, TerminationInfo,
+    TraitReleaseBody,
 };
 
-pub use axle_common::VectorizeHint;
+pub use axle_common::{DataInit, VectorizeHint};
 // Re-exported so `axle_codegen` (which reads the `ProvenRange` stamps) never
 // takes a direct `axle_sema_kernel` dependency: the field type and its consumer
 // share one `Interval` through this single path.

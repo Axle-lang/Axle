@@ -77,7 +77,7 @@ The `TrivialInlining::Disabled` signal routes the driver to
   - [`analyses/value-range.md`](analyses/value-range.md) — `div_guard` + `range` + `bounds_dom` + `bounds_redundancy`: guard elision over the kernel interval lattice (signed div/mod guard, array bounds check), plus the identical-guard and wider-offset coverage elisions
   - [`analyses/relational.md`](analyses/relational.md) — `relational`: bounds-check elision that reasons **between variables**, where `value-range` reasons against constants
   - [`analyses/conditional-fault-elision.md`](analyses/conditional-fault-elision.md) — `accessor_shape` + `fault_lower` + `accessor_coalesce`: retargets a faulting call when the relational proof discharges its fault guard, and opens the `?? d` over one it cannot discharge into the callee's own guard
-  - [`analyses/decision-journal.md`](analyses/decision-journal.md) — what each pass concluded **and refused**: `Blocker`, the schedule-wide `PassObserver` tier, the `decision::fields` enumeration, and `program::hash_program`
+  - [`analyses/decision-journal.md`](analyses/decision-journal.md) — what each pass concluded **and refused**: `Blocker`, the schedule-wide `PassObserver` tier, the `integrity::decision_fields` enumeration, and `integrity::hash_program`
 
 ## Crate layout (`crates/2-sema/`)
 

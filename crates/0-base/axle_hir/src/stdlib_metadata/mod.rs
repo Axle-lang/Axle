@@ -205,6 +205,7 @@ impl StdlibMetadata {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::naming::Visibility;
     use crate::Wait;
 
     fn fixture() -> StdlibMetadata {

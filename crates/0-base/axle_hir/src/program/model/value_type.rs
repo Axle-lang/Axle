@@ -429,8 +429,8 @@ mod tests {
     use axle_diagnostics::Span;
 
     use super::*;
+    use crate::naming::Visibility;
     use crate::program::{DeclaredKind, HirEnumVariant, HirField};
-    use crate::stdlib_metadata::Visibility;
 
     /// A reservation carries its **kind** — that is what a lowering-time rule
     /// asks it, and answering "struct" for every declaration made a cast off a

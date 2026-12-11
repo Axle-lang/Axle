@@ -19,7 +19,8 @@
 use std::collections::BTreeMap;
 
 use axle_hir::stdlib_metadata::GenericBodyRefs;
-use axle_hir::stmt::{ArrayElementCleanup, HirCatchClause};
+use axle_hir::stmt::HirCatchClause;
+use axle_hir::verdict::ArrayElementCleanup;
 use axle_hir::visitor::{self, HirVisit};
 use axle_hir::{HirLValue, HirMatchTypePattern};
 
@@ -125,7 +126,7 @@ impl<'a> BodyRefCollector<'a> {
     }
 
     fn note_array_cleanup(&mut self, cleanup: &ArrayElementCleanup) {
-        use axle_hir::stmt::ArrayElementCleanup as A;
+        use axle_hir::verdict::ArrayElementCleanup as A;
         match cleanup {
             A::RefcountDec(t, _) => self.note_tid_opt(*t),
             A::DtorThenFree(t) | A::TraitObject(t) | A::ValueDtor(t) => self.note_tid(*t),

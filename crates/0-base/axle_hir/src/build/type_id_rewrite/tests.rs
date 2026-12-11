@@ -8,10 +8,9 @@ use super::*;
 use crate::expr::{AccessBytes, Capture, CaptureMode, CaptureSource, EnvTier, OwnedEnvField};
 use crate::ids::{ArenaId, BuiltinId};
 use crate::ops::CastKind;
-use crate::program::DataInit;
 use crate::{
-    ArithOp, ArrayBulkMode, CmpOp, FillByte, HirAllocStrategy, HirBlock, HirExprKind, HirNodeId,
-    LocalId, MethodId, RefcountAtomicity, ScalarSignedness,
+    ArithOp, ArrayBulkMode, CmpOp, DataInit, FillByte, HirAllocStrategy, HirBlock, HirExprKind,
+    HirNodeId, LocalId, MethodId, RefcountAtomicity, ScalarSignedness,
 };
 
 fn tid(n: u32) -> TypeId {

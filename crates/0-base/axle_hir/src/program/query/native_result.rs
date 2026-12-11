@@ -10,8 +10,8 @@
 //! Entry: the tables `stdlib_class` filled from each export. Exit: one
 //! verdict per function.
 
-use crate::stdlib_metadata::HirFunctionExport;
-use crate::{FunctionId, HirProgram};
+use crate::ids::FunctionId;
+use crate::program::HirProgram;
 
 /// What a bodiless function's result is, as the stdlib build declared it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -22,6 +22,20 @@ pub enum DeclaredNativeResult {
     Argument(usize),
     /// A field of its receiver, which the receiver still holds.
     ReceiverField,
+}
+
+/// What the build that saw a stdlib function's body recorded about its result,
+/// as the stub builders hand it to [`HirProgram::declare_stdlib_result`].
+///
+/// The two claims are independent — a body can hand back its receiver whole
+/// and be recorded as reading a field of it — so they travel as two fields and
+/// [`HirProgram::declared_native_result`] is where one answer is chosen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NativeResultClaims {
+    /// The result is a field of the receiver.
+    pub returns_receiver_field: bool,
+    /// The result is the argument at this position, whole.
+    pub returned_argument: Option<usize>,
 }
 
 impl HirProgram {
@@ -48,13 +62,13 @@ impl HirProgram {
             .copied()
     }
 
-    /// Record what `export` declares of `function`'s result: the one door the
-    /// stub builders write the two tables through.
-    pub fn declare_stdlib_result(&mut self, function: FunctionId, export: &HirFunctionExport) {
-        if export.returns_borrowed_field {
+    /// Record what the stdlib build declared of `function`'s result: the one
+    /// door the stub builders write the two tables through.
+    pub fn declare_stdlib_result(&mut self, function: FunctionId, declared: NativeResultClaims) {
+        if declared.returns_receiver_field {
             self.stdlib_opaque_returns.insert(function);
         }
-        if let Some(position) = export.returned_argument {
+        if let Some(position) = declared.returned_argument {
             self.stdlib_returned_arguments.insert(function, position);
         }
     }
@@ -93,6 +107,34 @@ mod tests {
             program.declared_native_result(BOTH),
             DeclaredNativeResult::Argument(RECEIVER),
             "a returned argument outranks a borrowed field"
+        );
+    }
+
+    #[test]
+    fn test_declare_stdlib_result_writes_each_claim_to_its_table() {
+        let mut program = HirProgram::default();
+        program.declare_stdlib_result(
+            BOTH,
+            NativeResultClaims {
+                returns_receiver_field: true,
+                returned_argument: Some(RECEIVER),
+            },
+        );
+        program.declare_stdlib_result(
+            MAKER,
+            NativeResultClaims {
+                returns_receiver_field: false,
+                returned_argument: None,
+            },
+        );
+        assert!(program.stdlib_opaque_returns.contains(&BOTH));
+        assert_eq!(
+            program.stdlib_returned_arguments.get(&BOTH),
+            Some(&RECEIVER)
+        );
+        assert_eq!(
+            program.declared_native_result(MAKER),
+            DeclaredNativeResult::Minted
         );
     }
 }

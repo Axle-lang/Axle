@@ -1,7 +1,7 @@
 //! The rule, read at the **call**: no codegen call to an `axle_hir` helper
 //! that derives a fact from an `&HirExpr`. The sibling rules ask where a helper
 //! is *declared*; a helper hosted in `axle_hir` passes both and is still codegen
-//! deriving a fact at the moment it is called. `PointerNullability::of_operand`
+//! deriving a fact at the moment it is called. `HirExpr::operand_nullability`
 //! and `HirExpr::reinterprets_bytes` were both that — a `fn(&HirExpr)` in L0
 //! called from codegen to decide an emission detail.
 //!

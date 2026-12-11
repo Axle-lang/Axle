@@ -3,12 +3,10 @@
 
 use std::collections::HashSet;
 
-use axle_common::abi::fn_name;
-use axle_common::abi::runtime_fn;
+use axle_common::abi::{fn_name, runtime_fn};
 use axle_common::OwnershipKind;
 use axle_diagnostics::Span;
 
-use super::async_drop::{AsyncDropKind, AsyncFrameArrayDrop, AsyncFrameDrop};
 use super::binding::{self, HirParameter};
 use super::function::HirFunction;
 use super::function_hints::{FunctionAddress, Wait};
@@ -16,13 +14,12 @@ use super::function_kind::HirFunctionKind;
 use super::param_passing::ParamPassing;
 use super::reach::Reach;
 use crate::ids::{LocalId, ParamId};
-use crate::naming;
+use crate::naming::{self, Visibility};
 use crate::program::HirAccessor;
-use crate::stdlib_metadata::Visibility;
 use crate::stmt::HirBlock;
 use crate::tables::atomics::AtomicLowering;
 use crate::ty::HirType;
-use crate::verdict::SelfAbiKind;
+use crate::verdict::{AsyncDropKind, AsyncFrameArrayDrop, AsyncFrameDrop, SelfAbiKind};
 
 impl HirFunction {
     /// Raise [`Self::next_local_id`] to at least `floor`. The one door that

@@ -2,13 +2,15 @@
 //!
 //! Each carries the strategy and teardown facts sema stamps; codegen reads them.
 
+use axle_common::DataInit;
 use axle_diagnostics::Span;
 
 use crate::expr::{HirExpr, HirReallocSource, ObjectAllocRef, UnwindEdge};
 use crate::ids::{ArenaId, FunctionId, TypeId};
-use crate::program::{ArrayCountProof, DataInit, HirAllocStrategy};
 use crate::ty::HirType;
-use crate::verdict::{AllocEscape, CtorDisposition, FrameConfinement};
+use crate::verdict::{
+    AllocEscape, ArrayCountProof, CtorDisposition, FrameConfinement, HirAllocStrategy,
+};
 
 /// One segment of an [`crate::HirExprKind::ArrayConcat`]: either a single
 /// plain element, or a spread whose source array's elements are all copied

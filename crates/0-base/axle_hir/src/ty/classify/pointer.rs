@@ -5,8 +5,7 @@
 //! Entry invariant: a fully-resolved type. Exit invariant: exhaustive matches,
 //! so a new pointer-shaped variant must be classified before the crate compiles.
 
-use crate::expr::ProvenAlign;
-use crate::ty::HirType;
+use crate::ty::{HirType, ProvenAlign};
 
 impl HirType {
     /// `true` when `self` lowers to an LLVM pointer Axle's ownership

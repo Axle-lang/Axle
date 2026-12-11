@@ -28,6 +28,7 @@ pub mod place_peel;
 pub mod probes;
 pub mod return_sites;
 pub mod span_index;
+pub mod statement_count;
 pub mod trip_count;
 pub mod type_relations;
 pub mod window_checks;

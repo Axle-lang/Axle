@@ -28,7 +28,7 @@ impl LowerCtx {
     /// Refuse a write at `at` that changes the value `place` names, when a
     /// `let` keeps that value or a `var` holds it as a silent copy.
     pub(crate) fn refuse_write_into_a_held_value(&mut self, place: &HirExpr, at: Span) {
-        let Some(local) = place.local_holding_the_value(&self.program) else {
+        let Some(local) = self.program.local_holding_the_value(place) else {
             return;
         };
         let Some(binding) = self.fn_ctx.scope.binding_of_local(local) else {

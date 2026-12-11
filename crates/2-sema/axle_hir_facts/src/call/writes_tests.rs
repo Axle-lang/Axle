@@ -5,7 +5,7 @@
 use std::collections::HashMap;
 
 use axle_diagnostics::Span;
-use axle_hir::analysis::{MemoryEffect, PurityInfo};
+use axle_hir::verdict::{MemoryEffect, PurityInfo};
 use axle_hir::{
     AccessBytes, ArrayCountCheck, ArrayCountProof, ArrayElementCleanup, ArraySize, CopyBounds,
     DataInit, FieldSlot, FunctionId, HirAllocStrategy, HirAssignExpr, HirBlock, HirCallExpr,

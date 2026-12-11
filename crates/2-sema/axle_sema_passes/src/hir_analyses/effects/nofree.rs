@@ -249,7 +249,7 @@ impl HirVisit for LocalFree {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::analysis::{MemoryEffect, PurityInfo};
+    use axle_hir::verdict::{MemoryEffect, PurityInfo};
     use axle_hir::{
         ArrayElementCleanup, HirBlock, HirCallExpr, HirCallTarget, HirElse, HirExpr, HirExprKind,
         HirFunction, HirIfStmt, HirNodeId, HirStmt, HirStmtKind, HirType, HirWhileStmt, ImportId,

@@ -256,7 +256,7 @@ its `detail`.
 
 ### What the fingerprint does and does not claim
 
-`axle_hir::program::hash_program` is the whole of it, and it lives in `axle_hir`
+`axle_hir::integrity::hash_program` is the whole of it, and it lives in `axle_hir`
 beside the definitions rather than in this crate: a consumer one crate away
 cannot notice that a table was added to `HirProgram`, and would go on reporting
 the pass that fills it as inert.
@@ -265,7 +265,7 @@ the pass that fills it as inert.
 
 | level | example | reached by |
 |---|---|---|
-| expression | `Index::check` | `decision::fields::for_each` + the node's discriminant |
+| expression | `Index::check` | `integrity::decision_fields::for_each` + the node's discriminant |
 | local | `HirLocal::slot_class` | `hash_function_facts` |
 | function | `HirFunction::uses_arena` | `hash_function_facts` |
 | program | `HirProgram::discharged_faults` | `hash_side_tables` |
@@ -336,7 +336,7 @@ to compare them, and two runs on two threads must not interleave their records.
 |---|---|---|
 | Per-pass hooks | only the sites listed in *Two tiers* and *The refcount decisions*; other passes report through `PassObserver` alone (ran / changed) | `record(...)` at the verdict of the pass, see *Where to hook* |
 | Rewrite that leaves every stamp identical | reads as "changed nothing" by design (under-report) | none: the fingerprint hashes stamps, not intent |
-| Stamp in a field the fingerprint does not hash | the pass reported as inert | `program/fingerprint.rs` `hash_function_facts` / `hash_side_tables` |
+| Stamp in a field the fingerprint does not hash | the pass reported as inert | `integrity/fingerprint.rs` `hash_function_facts`, `program/table_fingerprint.rs` `hash_side_tables` |
 
 ## Guards
 

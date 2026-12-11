@@ -168,7 +168,7 @@ ALLOW_PATTERNS=(
     # one-shot `panic!`/`debug_assert!` format string explaining
     # an internal-consistency check (no two `panic!`s share a
     # template).
-    'crates/0-base/axle_hir/src/program/invariants.rs'
+    'crates/0-base/axle_hir/src/integrity/invariants.rs'
 
     # Sema's IdTable freeze diagnostics — `assert_unfrozen` format
     # context per call site. Same shape as invariants.rs.

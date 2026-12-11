@@ -118,10 +118,10 @@ mod tests {
     use axle_diagnostics::Span;
 
     use super::*;
-    use crate::expr::{HirArithBinary, HirExprKind, ScalarSignedness};
+    use crate::expr::{HirArithBinary, HirExprKind};
     use crate::ops::ArithOp;
     use crate::stmt::{HirBlock, HirStmtKind};
-    use crate::ty::HirType;
+    use crate::ty::{HirType, ScalarSignedness};
     use crate::visitor::{walk_hir_expr, HirVisit};
 
     fn literal(id: u32) -> HirExpr {

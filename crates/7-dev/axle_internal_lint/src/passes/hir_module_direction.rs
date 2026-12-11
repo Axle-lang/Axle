@@ -11,18 +11,17 @@
 //! one tree, and a statement holds expressions as surely as a block expression
 //! holds statements.
 //!
-//! # The allowlist is debt
+//! # No allowlist
 //!
-//! A climb the crate holds is listed in [`LISTED`] with what has to move for it
-//! to go. The list only shrinks: a row no code climbs any more is reported, so
-//! a removed edge cannot stand in the list as a licence for its return. The
-//! graph itself — module ownership, edges, what is production, which module a
-//! root re-export comes from — is [`ModuleGraph`]'s.
+//! The rule lists no exception. A climb is undone where it is written: the
+//! method goes to the type that owns the question, or a type both layers store
+//! moves down to the lower module. The graph itself — module ownership, edges,
+//! what is production, which module a root re-export comes from — is
+//! [`ModuleGraph`]'s.
 //!
-//! Entry: the corpus. Exit: one finding per unlisted climb, per stale row, per
-//! module without a layer and per layer row naming no module.
+//! Entry: the corpus. Exit: one finding per climb, per module without a layer
+//! and per layer row naming no module.
 
-use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 use super::module_graph::{CrateDir, ModuleGraph};
@@ -57,7 +56,7 @@ const LAYERS: &[Layer] = &[
     },
     Layer {
         holds: "what a node carries and what the language defines statically",
-        modules: &["verdict", "tables", "analysis", "decision"],
+        modules: &["verdict", "tables", "decision"],
     },
     Layer {
         holds: "the tree",
@@ -73,100 +72,32 @@ const LAYERS: &[Layer] = &[
     },
     Layer {
         holds: "what reads or rebuilds a finished program",
-        modules: &["build", "query", "pretty", "suspension", "stdlib_metadata"],
+        modules: &[
+            "build",
+            "query",
+            "pretty",
+            "integrity",
+            "suspension",
+            "stdlib_metadata",
+        ],
     },
 ];
 
-/// A climb the crate holds: `from` reads `to`, which sits in a layer above it.
-pub struct ListedClimb {
-    pub from: &'static str,
-    pub to: &'static str,
-    pub reason: &'static str,
-}
-
-/// The climbs, one row each. A row is debt, not policy.
-const LISTED: &[ListedClimb] = &[
-    ListedClimb {
-        from: "decision",
-        to: "expr",
-        reason: "`fields` names the inputs of one expression for the dump that prints them",
-    },
-    ListedClimb {
-        from: "expr",
-        to: "program",
-        reason: "the allocation strategy, the count proof and the async drop kind are stored on expressions and defined in the program model, and one place question asks the program whether a type is an aggregate value",
-    },
-    ListedClimb {
-        from: "expr",
-        to: "visitor",
-        reason: "`contains_call` scans a subtree with the visitor",
-    },
-    ListedClimb {
-        from: "program",
-        to: "stdlib_metadata",
-        reason: "`Visibility` is defined beside the blob's type language, and the native-result door reads a function export",
-    },
-    ListedClimb {
-        from: "program",
-        to: "visitor",
-        reason: "the fingerprint, the well-formedness check and the node-id census walk the program",
-    },
-    ListedClimb {
-        from: "stamp",
-        to: "expr",
-        reason: "the stamp of a bounds-check policy is implemented beside `Stamped`",
-    },
-    ListedClimb {
-        from: "stmt",
-        to: "program",
-        reason: "`DataInit` is imported through the program's re-export, and the select-diamond accessors are methods of `HirProgram` written beside the statement",
-    },
-    ListedClimb {
-        from: "stmt",
-        to: "visitor",
-        reason: "`stmt_count` walks a block with the visitor",
-    },
-    ListedClimb {
-        from: "ty",
-        to: "expr",
-        reason: "the alignment and signedness verdicts are defined beside the expressions that carry them, and the storage tier of an allocation is asked of `HirExpr` from the type language",
-    },
-    ListedClimb {
-        from: "ty",
-        to: "program",
-        reason: "the questions asked of the type table are written beside the type language",
-    },
-    ListedClimb {
-        from: "ty",
-        to: "verdict",
-        reason: "the release an abandoned block needs is computed from its tier",
-    },
-    ListedClimb {
-        from: "verdict",
-        to: "expr",
-        reason: "pointer nullability is read off an operand expression from the verdict's own file",
-    },
-];
-
-/// No module of `axle_hir` reads a layer above its own, beyond the listed climbs.
+/// No module of `axle_hir` reads a layer above its own.
 pub struct HirModuleDirection {
     layers: &'static [Layer],
-    listed: &'static [ListedClimb],
 }
 
 impl HirModuleDirection {
-    /// The rule against the crate's own tables, [`LAYERS`] and [`LISTED`].
+    /// The rule against the crate's own table, [`LAYERS`].
     pub const fn new() -> Self {
-        Self {
-            layers: LAYERS,
-            listed: LISTED,
-        }
+        Self { layers: LAYERS }
     }
 
-    /// The rule against other tables — how a test judges a fixture against the
-    /// layers and climbs it was written with rather than the crate's.
-    pub const fn judging(layers: &'static [Layer], listed: &'static [ListedClimb]) -> Self {
-        Self { layers, listed }
+    /// The rule against another table — how a test judges a fixture against the
+    /// layers it was written with rather than the crate's.
+    pub const fn judging(layers: &'static [Layer]) -> Self {
+        Self { layers }
     }
 
     /// How far up `module` sits, lowest layer first, or `None` when no layer
@@ -184,12 +115,6 @@ impl HirModuleDirection {
             (Some(reader), Some(read)) => read > reader,
             (None, _) | (_, None) => false,
         }
-    }
-
-    fn is_listed(&self, from: &str, to: &str) -> bool {
-        self.listed
-            .iter()
-            .any(|row| row.from == from && row.to == to)
     }
 
     /// Report the modules no layer names and the layer rows no module answers:
@@ -268,13 +193,8 @@ impl Pass for HirModuleDirection {
         }
         self.report_table_gaps(&graph, report);
 
-        let mut climbing: BTreeSet<(&str, &str)> = BTreeSet::new();
         for edge in graph.edges() {
             if !self.climbs(edge.from, edge.to) {
-                continue;
-            }
-            climbing.insert((edge.from, edge.to));
-            if self.is_listed(edge.from, edge.to) {
                 continue;
             }
             report.push(Finding {
@@ -283,23 +203,9 @@ impl Pass for HirModuleDirection {
                 line: edge.site.line,
                 found: format!("`{}` reads `{}`, a layer above it", edge.from, edge.to),
                 remedy: "give the method to the type that owns the question, or bring \
-                         the type both sides store down to the lower module, rather \
-                         than listing the climb"
+                         the type both sides store down to the lower module"
                     .to_string(),
             });
-        }
-        for row in self.listed {
-            if climbing.contains(&(row.from, row.to)) {
-                continue;
-            }
-            report.push(at_the_root(
-                format!(
-                    "`{}->{}` is listed but no code climbs it ({})",
-                    row.from, row.to, row.reason
-                ),
-                "delete the row from `LISTED`: the list only shrinks, and a stale row \
-                 is a licence for the edge's return",
-            ));
         }
     }
 }

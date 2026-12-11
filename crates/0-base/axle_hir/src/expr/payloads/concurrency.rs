@@ -5,9 +5,8 @@
 use crate::expr::{HirExpr, HirExprKind, UnwindEdge};
 use crate::ids::{FunctionId, LocalId, TypeId};
 use crate::naming;
-use crate::program::AsyncDropKind;
-use crate::stmt::SlotOwnership;
 use crate::ty::HirType;
+use crate::verdict::{AsyncDropKind, SlotOwnership};
 
 use super::handover::{ArgHandover, HandedRelease, LENT};
 

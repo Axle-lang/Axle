@@ -6,7 +6,8 @@ use serde::{Deserialize, Serialize};
 use axle_common::OwnershipKind;
 
 use super::function_export::GenericBodyRefs;
-use super::type_ref::{HirTypeRef, Visibility};
+use super::type_ref::HirTypeRef;
+use crate::naming::Visibility;
 
 /// A class declared in a stdlib module, carrying its method
 /// table.

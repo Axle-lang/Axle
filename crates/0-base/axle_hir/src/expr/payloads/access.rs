@@ -2,9 +2,10 @@
 //!
 //! Each carries the access-width and bounds verdicts sema stamps.
 
-use crate::expr::{signedness, AccessBytes, HirExpr};
+use crate::expr::{AccessBytes, HirExpr, HirLenSource};
 use crate::ids::TypeId;
 use crate::stamp::Stamped;
+use crate::verdict::{BoundsCheckPolicy, IndexSignedness};
 
 /// Field access payload — `receiver.field` where `index` is the
 /// position of the field within the type identified by `origin`.
@@ -100,19 +101,19 @@ pub struct HirIndexExpr {
     /// emits before the GEP. Sema's
     /// `hir_analyses::index_signedness` propagates known-nonneg via
     /// the for-of induction set and IntLiteral ≥ 0 leaves.
-    pub idx_signedness: signedness::IndexSignedness,
+    pub idx_signedness: IndexSignedness,
     /// Sema-stamped bounds-guard policy, and the system that concluded it.
     /// Default `Checked`; `Elided` by whichever elision system proves
     /// `0 ≤ idx < N` first, written through [`Self::set_check`] alone; the one
     /// elision put back is the lowering-time length proof whose loop end is
     /// bound once ([`Self::withdraw_symbolic_length_proof`]).
-    pub check: Stamped<signedness::BoundsCheckPolicy>,
+    pub check: Stamped<BoundsCheckPolicy>,
     /// Where this receiver's element count comes from — see
-    /// [`signedness::HirLenSource`]. Stamped alongside `check`, from the same
+    /// [`HirLenSource`]. Stamped alongside `check`, from the same
     /// receiver match, because that is the last point the receiver's type still
     /// distinguishes a static array from a dynamic one.
     #[serde(default)]
-    pub len_source: signedness::HirLenSource,
+    pub len_source: HirLenSource,
     /// What the load may claim about the bytes it reads — stamped by
     /// `axle_sema_passes::hir_analyses::access_bytes`.
     #[serde(default)]
@@ -123,13 +124,13 @@ pub struct HirIndexExpr {
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct HirArrayLen {
     pub receiver: Box<HirExpr>,
-    /// Where the count is read from — see [`signedness::HirLenSource`]. Stamped
+    /// Where the count is read from — see [`HirLenSource`]. Stamped
     /// at lowering from the receiver's type, for the same reason the sibling
     /// stamp on [`HirIndexExpr`] is: that is the last point the type still
     /// distinguishes a static array from a dynamic one, and codegen must not
     /// re-derive it (CONV-001).
     #[serde(default)]
-    pub len_source: signedness::HirLenSource,
+    pub len_source: HirLenSource,
 }
 
 #[cfg(test)]
@@ -137,7 +138,8 @@ mod tests {
     use axle_diagnostics::Span;
 
     use super::*;
-    use crate::expr::{HirExprKind, HirLenSource, IndexSignedness};
+    use crate::expr::{HirExprKind, HirLenSource};
+    use crate::verdict::IndexSignedness;
     use crate::{BoundsCheckPolicy, HirNodeId, HirType, LocalId, PassId, Reason};
 
     fn local(id: u32) -> HirExpr {

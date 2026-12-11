@@ -6,11 +6,11 @@
 
 use std::collections::HashMap;
 
+use axle_hir::naming::Visibility;
 use axle_hir::query::borrowed_return::returns_receiver_field;
 use axle_hir::stdlib_metadata::{
     HirClassExport, HirFieldExport, HirFunctionExport, HirModuleExport, HirTraitExport,
-    HirTraitMethodExport, HirTypeRef, StdlibMetadata, StdlibModule, Visibility,
-    CURRENT_SCHEMA_VERSION,
+    HirTraitMethodExport, HirTypeRef, StdlibMetadata, StdlibModule, CURRENT_SCHEMA_VERSION,
 };
 use axle_hir::{
     naming, ArraySize, FunctionId, HirFunctionKind, HirProgram, HirType, HirTypeDef, TypeId,

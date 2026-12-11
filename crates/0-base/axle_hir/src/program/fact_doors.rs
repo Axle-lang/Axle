@@ -17,7 +17,7 @@ use super::facts::loop_guard::HirLoopGuardRanges;
 use super::model::dispatch_tables::{ImplMethod, TraitDefaultImpl, TraitEdgeArgs};
 use super::HirProgram;
 use crate::ids::{FunctionId, HirNodeId, TypeId};
-use crate::stmt::ColdArm;
+use crate::stmt::{BranchPredictability, ColdArm};
 
 impl HirProgram {
     /// Replace the sites behind every class's sharing verdict — the one write
@@ -203,6 +203,20 @@ impl HirProgram {
         self.cold_if_arms = cold_if_arms;
     }
 
+    /// Publish [`Self::unpredictable_branches`];
+    /// `hir_analyses::loops::unpredictable_branch` alone concludes it.
+    pub fn set_unpredictable_branches(&mut self, branches: HashSet<HirNodeId>) {
+        self.unpredictable_branches = branches;
+    }
+
+    /// The verdict for the `if` whose condition has node id `condition`.
+    pub fn branch_predictability(&self, condition: HirNodeId) -> BranchPredictability {
+        match self.unpredictable_branches.contains(&condition) {
+            true => BranchPredictability::Unpredictable,
+            false => BranchPredictability::Unknown,
+        }
+    }
+
     /// Replace [`Self::impl_methods`] with the methods the primitive-bound
     /// dispatch pass kept.
     pub fn set_impl_methods(&mut self, impl_methods: Vec<ImplMethod>) {
@@ -217,5 +231,25 @@ impl HirProgram {
     /// Record an impl-block method body lowered to a free function.
     pub fn record_impl_method(&mut self, method: ImplMethod) {
         self.impl_methods.push(method);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_branch_predictability_reads_the_stamped_condition_id() {
+        const STAMPED: u32 = 7;
+        let mut program = HirProgram::new();
+        program.set_unpredictable_branches(HashSet::from([HirNodeId::new(STAMPED)]));
+        assert_eq!(
+            program.branch_predictability(HirNodeId::new(STAMPED)),
+            BranchPredictability::Unpredictable
+        );
+        assert_eq!(
+            program.branch_predictability(HirNodeId::new(STAMPED + 1)),
+            BranchPredictability::Unknown
+        );
     }
 }

@@ -35,12 +35,12 @@
 //! - `ownership`: what a type says about who may release what it names,
 //!   which is a different answer for the same type and is kept apart for
 //!   exactly that reason.
-//! - `param_abi`: whether a `User(id)` crosses a parameter boundary by
-//!   pointer — the one home for the reference-type / record ABI split.
-//! - `element_class`: the program facts an array's per-slot classifier needs
-//!   to tell a heap class from an inline value or a stdlib handle.
+//! - `element_class`: the answers an array's per-slot classifier needs to tell
+//!   a heap class from an inline value or a stdlib handle, handed in by a
+//!   caller that holds the type table.
 
 mod alias;
+mod align;
 mod bounded;
 mod classify;
 mod conversion;
@@ -52,24 +52,24 @@ mod layout_repr;
 mod leaves;
 pub mod nullable;
 mod ownership;
-mod param_abi;
 mod peel;
 mod reach;
 mod render;
+mod signedness;
 mod tier;
 mod tuple;
 mod user_id;
 
 pub use alias::AliasClass;
+pub use align::ProvenAlign;
 pub use bounded::{BoundedWindow, SlotWindow};
 pub use classify::EnumPayloadDrop;
 pub use conversion::Conversion;
 pub use dimension::{MONO_DIM_F64, MONO_DIM_I32, MONO_DIM_I64, MONO_DIM_STRING};
-pub use element_class::{
-    is_heap_class, is_owning_enum, is_struct_value, ClassAnswers, ElementClassFacts,
-};
+pub use element_class::{ClassAnswers, ElementClassFacts};
 pub use layout_repr::{LayoutRepr, RecordPacking};
 pub use render::PrintRendering;
+pub use signedness::ScalarSignedness;
 pub use tier::Tier;
 pub use tuple::{TupleLabels, TupleShape};
 

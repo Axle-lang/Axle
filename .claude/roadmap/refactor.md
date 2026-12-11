@@ -491,7 +491,7 @@ lookup at the scale of the program, `call_site_unwind_cleanups`),
 sometimes not. The ten are not handled together.
 
 **Where**: `crates/0-base/axle_hir/src/program/mod.rs` (struct `HirProgram`, l.64) ;
-`crates/0-base/axle_hir/src/program/fingerprint.rs` (`hash_side_tables` enumerates the fields) ;
+`crates/0-base/axle_hir/src/program/table_fingerprint.rs` (`hash_side_tables` enumerates the fields) ;
 `crates/0-base/axle_hir/src/build/id_refresh.rs` (`NodeIdRemap`, bridge).
 **Docs**: `docs/internal/overview/` > **To reconfirm:** exact page (`axle_hir` verdict).
 **Proposal**: one decision per table: a field on the node, or a justified table
@@ -766,7 +766,7 @@ a single `drop()` remains what the measurement must show.
 **Where**: `crates/2-sema/axle_sema_lowering/src/hir_builder/stdlib_class/instantiate/element_ownership.rs`
 (`insert_element_incs`, `insert_return_incs`, `internal_helper_fids`),
 `crates/2-sema/axle_sema_lowering/src/hir_builder/stdlib_class/instantiate/element_reclaim.rs`,
-`crates/0-base/axle_hir/src/stmt/element_cleanup.rs` (`ArrayElementCleanup::classify`),
+`crates/0-base/axle_hir/src/verdict/memory/element_cleanup.rs` (`ArrayElementCleanup::classify`),
 `crates/2-sema/axle_sema_passes/src/hir_passes/memory/drop_insertion/fields/field_plan.rs`
 (`string_elem_ownership`), `crates/5-stdlib/axle_stdlib/axle/collections/arraylist.axle`.
 
@@ -1461,7 +1461,7 @@ silently skipped by every functions-only analysis while the
 seventeen walks of the table give false confidence.
 
 **Guard** : remove the table and the variant (the clean kill); otherwise a
-post-build invariant "`lambdas` empty" in `axle_hir::program::invariants`,
+post-build invariant "`lambdas` empty" in `axle_hir::integrity` (`invariants.rs`),
 and the correction of the four doc pages in the same commit.
 
 **Size** : M.
@@ -1685,7 +1685,7 @@ reads both (`zeroes_on_allocation()` bridges them). Two facts for one
 decision can diverge, and the names say the libc call (`calloc`, `malloc`) where
 the reader of the language expects what the buffer contains (CONV-039).
 
-**Where** : `crates/0-base/axle_hir/src/program/model/alloc_strategy.rs`,
+**Where** : `crates/0-base/axle_hir/src/verdict/memory/alloc_strategy.rs`,
 `crates/2-sema/axle_sema_passes/src/hir_analyses/memory/alloc_routing/`,
 `crates/3-codegen/axle_codegen_lower/src/mem/new_array.rs`.
 
@@ -1998,7 +1998,7 @@ one counted with them: two computations that diverge, and two threads free the s
 
 **Where** : `crates/3-codegen/axle_codegen_lower/src/closures/create.rs:63`,
 `closures/drop_env.rs:73`, `alloc/transitions.rs:95`, `read/memory.rs:16-21`,
-`expr/signedness.rs:184-189`.
+`axle_hir/src/verdict/memory/refcount_atomicity.rs` (`RefcountAtomicity::of_class`).
 
 **Leads** : `Capture::atomicity`, `OwnedEnvField::atomicity` and `HirTryUnwrap::atomicity`, written
 by `hir_analyses::memory::thread_locality`; codegen reads.
@@ -2136,13 +2136,13 @@ a language literal in `axle_codegen_llvm_kernel`.
 
 `HirProgram::validate_references` only looks at the methods of classes and exceptions. No call
 target (`HirCallTarget`), no expression `LocalId`, `ParamId` or `HirNodeId` is bounded by its
-table. The walk of `assert_well_formed` (`program/invariants.rs`) already covers expression
+table. The walk of `assert_well_formed` (`integrity/invariants.rs`) already covers expression
 and statement placeholders; that is where these bounds should be added.
 
 **Repro** : build by hand an `HirProgram` where an expression reads `LocalId(99)` in a body that does
 not have that local; `validate_references()` does not panic.
 
-**Where** : `crates/0-base/axle_hir/src/program/invariants.rs` (`validate_references`), called by
+**Where** : `crates/0-base/axle_hir/src/integrity/invariants.rs` (`validate_references`), called by
 `pipeline/program_run.rs` (`assert_invariants`).
 
 **Leads** : extend the `HirVisit` walk of `assert_well_formed` (or a neighbouring visitor) to bound these
@@ -2162,7 +2162,7 @@ entry (only the interning door `push`), so the gap is latent. Moreover `unordere
 `Vec<String>` of the `Debug` representation of each element before sorting it: the cost follows
 the size of the tables at each fingerprint taken. This cost is not measured.
 
-**Where** : `crates/0-base/axle_hir/src/program/fingerprint.rs` (`hash_side_tables`, `unordered`),
+**Where** : `crates/0-base/axle_hir/src/program/table_fingerprint.rs` (`hash_side_tables`, `unordered`),
 `crates/0-base/axle_hir/src/program/hir_program.rs:63`.
 
 **Leads** : hash the content of the strings (the pool is small), or close the field behind

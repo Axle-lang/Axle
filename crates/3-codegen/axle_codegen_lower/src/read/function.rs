@@ -4,7 +4,7 @@
 //! by the call-site lowerers that need to know what the callee promises, and by
 //! the function-exit path for the shape of the body being emitted.
 
-use axle_hir::analysis::{PurityInfo, TerminationInfo};
+use axle_hir::verdict::{PurityInfo, TerminationInfo};
 use axle_hir::{
     AsyncDropKind, AsyncFrameArrayDrop, AsyncFrameDrop, AtomicLowering, CallConvention,
     ClosureEnvLayout, FailureRecord, FunctionId, HirBlock, HirFunction, HirFunctionKind,

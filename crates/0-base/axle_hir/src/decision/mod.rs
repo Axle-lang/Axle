@@ -33,7 +33,6 @@
 //! already applies to its formatting.
 
 mod blocker;
-pub mod fields;
 mod repair;
 mod subject;
 

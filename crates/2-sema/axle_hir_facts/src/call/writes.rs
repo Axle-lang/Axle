@@ -35,8 +35,8 @@
 
 use std::collections::HashSet;
 
-use axle_hir::analysis::PurityInfo;
 use axle_hir::builtins::builtin_writes_caller_memory;
+use axle_hir::verdict::PurityInfo;
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
     CalleeWrites, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirProgram,

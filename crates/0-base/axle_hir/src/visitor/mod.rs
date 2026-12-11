@@ -29,11 +29,10 @@ mod tests {
     use super::*;
     use crate::expr::{
         AccessBytes, HirArithBinary, HirAwaitTimeout, HirExpr, HirExprKind, HirNullCoalesce,
-        ScalarSignedness,
     };
     use crate::ids::HirNodeId;
     use crate::ops::ArithOp;
-    use crate::ty::HirType;
+    use crate::ty::{HirType, ScalarSignedness};
     use crate::{HirAllocStrategy, HirLenSource};
 
     /// Counts IntLiteral nodes to exercise the read-only walker.
@@ -308,7 +307,8 @@ mod tests {
 
     #[test]
     fn descends_into_both_index_lvalue_fields() {
-        use crate::expr::{HirIndexExpr, IndexSignedness};
+        use crate::expr::HirIndexExpr;
+        use crate::verdict::IndexSignedness;
         let e = wrap(
             0,
             HirExprKind::Index(HirIndexExpr {

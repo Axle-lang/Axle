@@ -18,9 +18,9 @@
 //! slots, so a string or an object in one would never be released.
 
 use axle_common::limits::{ARRAY_HEADER_SIZE, STACK_ALLOC_BYTES_MAX};
+use axle_common::DataInit;
 
 use super::HirNewArray;
-use crate::program::DataInit;
 use crate::verdict::FrameConfinement;
 
 impl HirNewArray {
@@ -139,8 +139,8 @@ mod tests {
     use super::*;
     use crate::expr::{HirExpr, HirExprKind};
     use crate::ids::HirNodeId;
-    use crate::program::HirAllocStrategy;
     use crate::ty::HirType;
+    use crate::verdict::HirAllocStrategy;
 
     /// The element count the fixtures allocate.
     const SLOTS: u64 = 16;

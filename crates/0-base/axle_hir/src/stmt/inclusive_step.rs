@@ -51,8 +51,9 @@ mod tests {
     use axle_diagnostics::Span;
 
     use super::*;
-    use crate::expr::{HirExpr, HirExprKind, RangeSignedness};
+    use crate::expr::{HirExpr, HirExprKind};
     use crate::ids::{HirNodeId, LocalId};
+    use crate::verdict::RangeSignedness;
 
     fn literal(value: i128, ty: HirType) -> Box<HirExpr> {
         Box::new(HirExpr::new(

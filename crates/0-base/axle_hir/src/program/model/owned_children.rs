@@ -48,8 +48,8 @@ mod tests {
     use axle_diagnostics::Span;
 
     use super::*;
+    use crate::naming::Visibility;
     use crate::program::HirField;
-    use crate::stdlib_metadata::Visibility;
     use crate::ty::HirType;
 
     const CHILD: TypeId = TypeId::new(3);

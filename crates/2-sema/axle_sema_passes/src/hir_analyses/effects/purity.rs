@@ -52,7 +52,7 @@
 use std::collections::HashMap;
 
 use axle_common::abi::libm_symbol;
-use axle_hir::analysis::{MemoryEffect, PurityInfo};
+use axle_hir::verdict::{MemoryEffect, PurityInfo};
 use axle_hir::{
     FunctionId, HirBlock, HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt, HirStmtKind,
 };

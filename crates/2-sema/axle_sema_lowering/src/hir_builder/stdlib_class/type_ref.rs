@@ -186,13 +186,11 @@ pub(super) fn resolve_throws_names(
 /// Mirror the stdlib-metadata visibility enum into the AST one used
 /// by `FieldLayoutEntry`. Trivial 1-to-1 mapping kept here so
 /// callers don't have to depend on both crates' enum paths.
-pub(super) fn stdlib_visibility_to_ast(
-    v: axle_hir::stdlib_metadata::Visibility,
-) -> axle_ast::Visibility {
+pub(super) fn stdlib_visibility_to_ast(v: axle_hir::naming::Visibility) -> axle_ast::Visibility {
     match v {
-        axle_hir::stdlib_metadata::Visibility::Public => axle_ast::Visibility::Public,
-        axle_hir::stdlib_metadata::Visibility::Derived => axle_ast::Visibility::Derived,
-        axle_hir::stdlib_metadata::Visibility::Private => axle_ast::Visibility::Private,
+        axle_hir::naming::Visibility::Public => axle_ast::Visibility::Public,
+        axle_hir::naming::Visibility::Derived => axle_ast::Visibility::Derived,
+        axle_hir::naming::Visibility::Private => axle_ast::Visibility::Private,
     }
 }
 
@@ -476,7 +474,7 @@ mod tests {
 
     #[test]
     fn test_stdlib_visibility_to_ast_maps_all_three_variants() {
-        use axle_hir::stdlib_metadata::Visibility as SV;
+        use axle_hir::naming::Visibility as SV;
         assert_eq!(
             stdlib_visibility_to_ast(SV::Public),
             axle_ast::Visibility::Public

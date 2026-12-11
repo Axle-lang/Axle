@@ -15,15 +15,11 @@
 //! `HirCatchClause`, `NestedItemRef`) live in
 //! [`payloads`] and are re-exported here so
 //! consumers keep their `use axle_hir::stmt::HirIfStmt` etc imports
-//! unchanged. `FreeArray`'s per-slot cleanup discriminator lives in
-//! [`element_cleanup`] and the evidence its classifier requires in
-//! [`element_ownership`], for the same reason and with the same re-export.
+//! unchanged.
 
 mod block;
 mod bounds_precheck;
 mod bulk_array;
-mod element_cleanup;
-mod element_ownership;
 mod inclusive_step;
 mod kind;
 mod loop_unroll;
@@ -38,8 +34,6 @@ mod trip_count;
 
 pub use bounds_precheck::{HirBoundsPrecheck, HirPrecheckLevel, HirPrecheckWindow};
 pub use bulk_array::BulkArrayOperands;
-pub use element_cleanup::ArrayElementCleanup;
-pub use element_ownership::{ElementOwnership, SlotOwnership};
 pub use inclusive_step::InclusiveStep;
 pub use kind::HirStmtKind;
 pub use loop_unroll::LoopUnrollDirective;
@@ -54,10 +48,10 @@ pub use select_diamond::BranchPredictability;
 pub use side_effect::StmtSideEffect;
 pub use trip_count::HirTripCount;
 
+use axle_common::DataInit;
 use axle_diagnostics::Span;
 
 use crate::expr::{HirExpr, HirExprKind};
-use crate::program::DataInit;
 
 /// A sequence of statements — the body of a function, block
 /// expression, `if`-branch, loop body, etc.

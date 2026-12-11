@@ -402,7 +402,7 @@ body inside the loop scan.
 ##### The purity stamp
 
 `PurityInfo::memory_effect` names a variant that **writes no memory anywhere**,
-which is what `MemoryEffect::writes_nothing` answers (`axle_hir/src/analysis.rs`):
+which is what `MemoryEffect::writes_nothing` answers (`axle_hir/src/verdict/effects/summary.rs`):
 `MemoryEffect::None`, `ReadOnly`, `ArgMemRead` or `InaccessibleMemRead`. And
 `PurityInfo::no_free` holds alongside it.
 

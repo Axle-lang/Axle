@@ -10,7 +10,7 @@
 
 use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
-use axle_hir::{HirExpr, HirExprKind, HirType, PointerNullability};
+use axle_hir::{HirExpr, HirExprKind, HirType};
 
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
@@ -88,7 +88,7 @@ pub(crate) fn unshare(ctx: &mut LowerCtx, operand: &AstExpression, span: Span) -
         HirExprKind::TryUnwrapShared(Box::new(axle_hir::HirTryUnwrap {
             // Lowered before `local_nullability` has proved any binding, so a
             // bare local reads as `MaybeNull`.
-            nullability: PointerNullability::of_operand_with(&inner, |_| None),
+            nullability: inner.operand_nullability_with(|_| None),
             inner: Box::new(inner),
         })),
     )

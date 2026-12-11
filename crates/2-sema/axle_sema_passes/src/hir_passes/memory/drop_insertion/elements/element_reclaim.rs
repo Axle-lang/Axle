@@ -320,14 +320,14 @@ fn field_candidates(program: &HirProgram, destructors: &HashSet<TypeId>) -> Hash
                     has_dtor: |class| destructors.contains(&class),
                     is_trait: |id| program.is_trait(id),
                     is_heap_class: |id| {
-                        axle_hir::ty::is_heap_class(
+                        axle_hir::program::is_heap_class(
                             program.types.as_slice(),
                             &program.stdlib_handle_classes,
                             id,
                         )
                     },
                     is_struct_value: |id| {
-                        axle_hir::ty::is_struct_value(program.types.as_slice(), id)
+                        axle_hir::program::is_struct_value(program.types.as_slice(), id)
                     },
                 },
                 ElementOwnership::owns_objects(),

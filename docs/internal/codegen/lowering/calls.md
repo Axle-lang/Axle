@@ -93,7 +93,7 @@ slot 0 is the current instance.
 | callee `intrinsic` | a libm binding stamped `intrinsic` emits `@llvm.<op>.f64` instead of a call into libm — read off the callee, never off its symbol name |
 
 The withhold decision is made by `ProvenRange::to_announce` on the call node,
-in `axle_hir` (`verdict/range.rs`), not by the call site. It returns `None` for
+in `axle_hir` (`verdict/arithmetic/range.rs`), not by the call site. It returns `None` for
 a bound sema stamped inert, and it withholds a negative floor: a `lo < 0`
 casts to a huge unsigned constant, which would make the `assume` false and
 silently delete every reachable path below it. `announce_arg_range` only adds

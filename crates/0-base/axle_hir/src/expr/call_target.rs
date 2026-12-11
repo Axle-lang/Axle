@@ -13,10 +13,11 @@ use axle_common::word_access::WordGuard;
 
 use super::vector_op::VectorOp;
 use super::vector_shape::VectorShape;
-use super::{signedness, AccessBytes, HirExpr, HirExprKind};
+use super::{AccessBytes, HirExpr, HirExprKind, HirLenSource};
 use crate::ids::{BuiltinId, FunctionId, ImportId, LocalId, MethodId, ParamId, TypeId};
 use crate::stamp::Stamped;
 use crate::tables::builtins::word_intrinsic;
+use crate::verdict::{BoundsCheckPolicy, IndexSignedness};
 
 /// Which callable a `Call` resolves to.
 ///
@@ -218,17 +219,17 @@ pub enum HirLValue {
         /// by `axle_sema_passes::hir_analyses::index_signedness`
         /// so codegen reads the field instead of re-classifying the
         /// idx expression at the write site.
-        idx_signedness: signedness::IndexSignedness,
+        idx_signedness: IndexSignedness,
         /// Mirrors [`super::HirIndexExpr::check`] — the bounds-guard
         /// policy for the write site and the system that concluded it,
         /// written through [`HirLValue::set_index_check`] alone and put back
         /// through [`HirLValue::withdraw_index_symbolic_length_proof`] alone.
-        check: Stamped<signedness::BoundsCheckPolicy>,
+        check: Stamped<BoundsCheckPolicy>,
         /// Mirrors [`super::HirIndexExpr::len_source`] — where this receiver's
         /// element count comes from, stamped at the same point and for the
         /// same reason.
         #[serde(default)]
-        len_source: signedness::HirLenSource,
+        len_source: HirLenSource,
         /// What the store may claim about its bytes — stamped by
         /// `axle_sema_passes::hir_analyses::access_bytes`.
         #[serde(default)]

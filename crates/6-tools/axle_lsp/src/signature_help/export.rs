@@ -19,7 +19,8 @@ use tower_lsp::lsp_types::{
     SignatureInformation,
 };
 
-use axle_hir::stdlib_metadata::{HirClassExport, HirFunctionExport, Visibility};
+use axle_hir::naming::Visibility;
+use axle_hir::stdlib_metadata::{HirClassExport, HirFunctionExport};
 use axle_hir::{builtins, naming, BuiltinId};
 
 use crate::completion::{format_type_ref, stdlib_static_export};

@@ -7,8 +7,7 @@
 
 use axle_common::IntKind;
 
-use crate::expr::ScalarSignedness;
-use crate::ty::{ArraySize, HirType};
+use crate::ty::{ArraySize, HirType, ScalarSignedness};
 
 impl HirType {
     /// The machine integer this type *is*, or `None` when it is not one.

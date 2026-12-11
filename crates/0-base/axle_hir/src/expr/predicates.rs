@@ -16,7 +16,6 @@ use crate::expr::{HirCallTarget, HirExpr, HirExprKind, HirLValue};
 use crate::ids::{FunctionId, LocalId};
 use crate::ops::CastKind;
 use crate::verdict::{ArithOverflow, PlainOverflow};
-use crate::visitor::{walk_hir_expr, HirVisit};
 
 impl HirExpr {
     /// The `i128` payload when `self` is an `IntLiteral`, else `None`.
@@ -81,25 +80,6 @@ impl HirExpr {
             }
         }
         expr
-    }
-
-    /// `true` when evaluating `self` runs a call anywhere inside it. A lambda
-    /// body is not entered: creating a closure calls nothing.
-    pub fn contains_call(&self) -> bool {
-        struct Scan {
-            found: bool,
-        }
-        impl HirVisit for Scan {
-            fn visit_expr(&mut self, expr: &HirExpr) {
-                if matches!(expr.kind, HirExprKind::Call(_)) {
-                    self.found = true;
-                }
-                walk_hir_expr(self, expr);
-            }
-        }
-        let mut scan = Scan { found: false };
-        scan.visit_expr(self);
-        scan.found
     }
 
     /// `true` when `self` is a bare read of `id`. A cast around the read is

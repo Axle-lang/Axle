@@ -472,7 +472,7 @@ an array. A `SpawnResult::Discarded` `T[]` is released by the thunk (`result_rel
 the forms this path does not cover remain open: the task's `unclaimed_release`, a
 discarded `Future<T[]>` and an element of `join`.
 
-**Where** : `crates/0-base/axle_hir/src/program/model/async_drop.rs` (`AsyncDropKind`,
+**Where** : `crates/0-base/axle_hir/src/verdict/memory/async_drop.rs` (`AsyncDropKind`,
 `of_value`, `abi_discriminant`) ; `crates/4-runtime/axle_runtime/src/concurrency/coro/types.rs`
 (`ResultDrop`, which carries neither `Array` nor the per-element walk) ;
 `crates/4-runtime/axle_runtime/src/concurrency/task/tcb.rs` (`ResultRelease`).

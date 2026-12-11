@@ -34,7 +34,7 @@ pub use exports::{
     HirTypeExportKind,
 };
 pub use function_export::{GenericBodyRefs, HirFunctionExport};
-pub use type_ref::{HirTypeRef, Visibility};
+pub use type_ref::HirTypeRef;
 
 /// Current on-disk schema version. Increment on any breaking
 /// change to the shapes below — including a layout change of any

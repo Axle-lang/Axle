@@ -17,7 +17,7 @@ use std::collections::{HashMap, HashSet};
 use std::mem;
 
 use axle_common::Mutability;
-use axle_hir::analysis::{MemoryEffect, PurityInfo};
+use axle_hir::verdict::{MemoryEffect, PurityInfo};
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
 use axle_hir::{
     record_binding_write, ArithOp, ArithOverflow, FunctionId, HirBlock, HirExpr, HirExprKind,

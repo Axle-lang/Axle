@@ -12,7 +12,6 @@ use axle_diagnostics::Span;
 
 use axle_sema_kernel::ownership::decide::{ResultAlias, Retention, UnwindOwner};
 
-use super::async_drop::{AsyncDropKind, AsyncFrameArrayDrop, AsyncFrameDrop};
 use super::binding::{self, HirParameter};
 use super::function_hints::{
     CallConvention, FailureRecord, FpMode, Heat, InlineHint, InlineRequest, Wait,
@@ -22,14 +21,15 @@ use super::reach::Reach;
 use super::upsert::UpsertRole;
 use crate::expr::ClosureEnvLayout;
 use crate::ids::{CrateId, FunctionId, LocalId, TypeId};
+use crate::naming::Visibility;
 use crate::program::HirAccessor;
-use crate::stdlib_metadata::Visibility;
 use crate::stmt::HirBlock;
 use crate::tables::atomics::AtomicLowering;
 use crate::tables::intrinsics::IntrinsicLowering;
 use crate::ty::{HirType, SlotWindow};
-use crate::verdict::PointerNullability;
-use crate::verdict::SelfAbiKind;
+use crate::verdict::{
+    AsyncDropKind, AsyncFrameArrayDrop, AsyncFrameDrop, PointerNullability, SelfAbiKind,
+};
 
 /// A top-level function — name, signature, body, and the locals table
 /// accumulated during HIR construction.

@@ -61,10 +61,11 @@ impl HirVisit for WindowChecks {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::expr::{HirCastExpr, ScalarSignedness};
+    use crate::expr::HirCastExpr;
     use crate::ids::HirNodeId;
     use crate::ops::CastKind;
     use crate::stmt::HirBlock;
+    use crate::ty::ScalarSignedness;
 
     fn cast_into(to: HirType, kind: CastKind) -> HirExpr {
         let operand = HirExpr::new(
