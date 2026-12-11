@@ -23,7 +23,7 @@ use axle_ast::types::AxleType;
 use axle_hir::expr::{HirCastExpr, HirExpr, HirExprKind, HirTypeCheck};
 
 use super::cast_classify::{
-    classify_user_cast, is_enum_type, nullable_value_cast, UserCastReject, UserCastVerdict,
+    classify_user_cast, nullable_value_cast, UserCastReject, UserCastVerdict,
 };
 use super::fn_ptr_cast;
 use crate::error::msg::types;
@@ -79,7 +79,7 @@ pub(crate) fn cast(
     // stamped type and the produced width agree. Integer targets only; lets a
     // facade hand the raw tag to an `extern "C" fn`.
     if let HirType::User(id) = &source.ty {
-        if is_enum_type(ctx, *id)
+        if ctx.program.is_enum_type(*id)
             && matches!(
                 to,
                 HirType::I8

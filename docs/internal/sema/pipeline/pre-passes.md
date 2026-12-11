@@ -146,7 +146,7 @@ So the reservation carries the **declared kind**
 A kind-blind reservation — every declaration reserved as an empty `Struct` —
 would answer two rules wrongly for anything declared below its use:
 
-- `b as i32` on an `enum`: `cast_classify::is_enum_type` would answer "not an
+- `b as i32` on an `enum`: `HirProgram::is_enum_type` would answer "not an
   enum", the `EnumToInt` arm would be skipped, and the program would be refused
   with `invalid cast: cannot cast Btn to i32`.
 - `Box { x: 7 }` on a `class`: the refusal that keeps a class from being

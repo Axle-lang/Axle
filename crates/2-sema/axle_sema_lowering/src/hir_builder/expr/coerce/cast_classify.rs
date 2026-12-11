@@ -13,8 +13,6 @@
 use axle_hir_core::ops::CastKind;
 use axle_hir_core::ty::HirType;
 
-use axle_hir::program::HirTypeDef;
-
 use crate::hir_builder::ctx::LowerCtx;
 
 pub(super) enum UserCastVerdict {
@@ -117,17 +115,4 @@ fn is_tagged_nullable(ctx: &LowerCtx, ty: &HirType) -> bool {
         return false;
     };
     axle_hir_core::ty::nullable::is_tagged(inner, &ctx.program.tagged_nullable_user_ids())
-}
-
-/// `true` when `id` names an `enum` type def.
-///
-/// `TypeId.0` is the index into `types` (the program upholds the
-/// `id == index` invariant), so this is an O(1) bounded lookup; a
-/// `.get` keeps it panic-safe — an out-of-range id degrades to
-/// `false`, exactly like a miss.
-pub(super) fn is_enum_type(ctx: &LowerCtx, id: axle_hir_core::ids::TypeId) -> bool {
-    matches!(
-        ctx.program.types.get(id.0 as usize).map(|(_, d)| d),
-        Some(HirTypeDef::Enum { .. })
-    )
 }

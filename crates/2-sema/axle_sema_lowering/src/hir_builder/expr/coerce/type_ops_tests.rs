@@ -195,24 +195,6 @@ fn type_check_against_primitive_emits_error() {
     assert_eq!(ctx.errors.len(), 1);
 }
 
-/// An `enum` type def is recognised by `is_enum_type`; a non-enum
-/// slot (or out-of-range id) is not.
-#[test]
-fn test_is_enum_type_recognises_enum_def() {
-    let mut ctx = LowerCtx::new();
-    let id = ctx.program.push_type(HirTypeDef::Enum {
-        name: "Color".into(),
-        backing: HirType::I32,
-        implements: Vec::new(),
-        methods: Vec::new(),
-        variants: vec![],
-        span: sp(),
-    });
-    assert!(is_enum_type(&ctx, id));
-    // An id past the end degrades to `false`, never panics.
-    assert!(!is_enum_type(&ctx, TypeId::new(9999)));
-}
-
 /// Casting an already-errored source must NOT cascade a second
 /// `invalid cast` diagnostic — the caller already reported the
 /// real fault that produced the `HirType::Error` source.

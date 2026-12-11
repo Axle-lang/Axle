@@ -361,7 +361,7 @@ mod tests {
 
     use super::*;
     use crate::compile_hir_to_module;
-    use crate::test_support::fn_from_stmts;
+    use crate::test_support::{fn_from_stmts, position_of};
 
     /// Element count of the static source in the spread fixtures.
     const STATIC_SOURCE_LEN: u64 = 3;
@@ -455,13 +455,6 @@ mod tests {
         let module = compile_hir_to_module(&hir, &ctx, "t").unwrap();
         module.verify().unwrap();
         module.ir_text()
-    }
-
-    /// Byte offset of the first `needle` in `ir`; a missing needle fails the test with
-    /// the whole IR.
-    fn position_of(ir: &str, needle: &str) -> usize {
-        ir.find(needle)
-            .unwrap_or_else(|| panic!("`{needle}` is missing from:\n{ir}"))
     }
 
     /// Plain elements land in source order: the second literal's store follows the
