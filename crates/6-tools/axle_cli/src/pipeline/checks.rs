@@ -27,14 +27,15 @@ use std::collections::HashMap;
 use std::fmt::{self, Write as _};
 
 use axle_diagnostics::Span;
+use axle_hir_core::ids::HirNodeId;
+use axle_hir_core::verdict::{BoundsCheckPolicy, HirLenSource, IndexSignedness};
+
 use axle_hir::expr::HirExpr;
 use axle_hir::pretty;
 use axle_hir::program::HirProgram;
 use axle_hir::query::emitted_bodies::BodyPosition;
 use axle_hir::query::guard_sites::{GuardKind, GuardSite};
 use axle_hir::query::indexed_accesses::{AccessKind, IndexedAccess};
-use axle_hir_core::ids::HirNodeId;
-use axle_hir_core::verdict::{BoundsCheckPolicy, HirLenSource, IndexSignedness};
 
 use axle_sema_decisions::{Decision, Outcome, Subject};
 
@@ -330,13 +331,14 @@ impl Verdicts {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::SourceId;
-    use axle_hir::expr::{CallEffect, HirCallExpr, HirCallTarget, HirExprKind, HirIndexExpr};
-    use axle_hir::program::HirFunction;
-    use axle_hir::stmt::HirBlock;
     use axle_hir_core::ids::LocalId;
     use axle_hir_core::stamp::{PassId, Reason, Stamped};
     use axle_hir_core::tables::builtins;
     use axle_hir_core::ty::HirType;
+
+    use axle_hir::expr::{CallEffect, HirCallExpr, HirCallTarget, HirExprKind, HirIndexExpr};
+    use axle_hir::program::HirFunction;
+    use axle_hir::stmt::HirBlock;
 
     use axle_sema_decisions::Blocker;
 

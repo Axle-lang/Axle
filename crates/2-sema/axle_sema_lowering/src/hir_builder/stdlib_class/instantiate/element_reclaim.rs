@@ -32,14 +32,15 @@
 
 use std::collections::HashSet;
 
+use axle_hir_core::ids::{ParamId, TypeId};
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::{AccessBytes, ArrayElementCleanup, ContainerMove};
+
 use axle_hir::build::NodeBuilder;
 use axle_hir::expr::{HirAssignExpr, HirExpr, HirExprKind, HirIndexExpr, HirLValue};
 use axle_hir::program::{HirFunction, NodeIdAllocator};
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_block_rewrite, walk_stmt_rewrite, HirStmtRewrite};
-use axle_hir_core::ids::{ParamId, TypeId};
-use axle_hir_core::ty::HirType;
-use axle_hir_core::verdict::{AccessBytes, ArrayElementCleanup, ContainerMove};
 
 use super::slot_ownership::{self, SlotOwnership};
 

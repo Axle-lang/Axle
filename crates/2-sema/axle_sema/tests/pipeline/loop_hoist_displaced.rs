@@ -3,10 +3,11 @@
 //! reproduces, and the shapes — cursors, windows, products, nests — are the
 //! ones the language actually lowers.
 
+use axle_hir_core::verdict::BoundsCheckPolicy;
+
 use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
 use axle_hir::stmt::{HirBoundsPrecheck, HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_expr, walk_hir_lvalue, walk_hir_stmt, HirVisit};
-use axle_hir_core::verdict::BoundsCheckPolicy;
 
 use axle_sema::Transform;
 

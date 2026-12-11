@@ -12,8 +12,9 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::{fs, io};
 
-use axle_ast::program::Program;
 use axle_diagnostics::{SourceId, SourceMap, Span};
+
+use axle_ast::program::Program;
 use axle_hir::program::HirProgram;
 use axle_hir::query::span_index::SpanIndex;
 

@@ -19,6 +19,7 @@
 use axle_common::word::WordWidth;
 use axle_common::word_access::{WordAccess, WordGuard, WordOp};
 use axle_common::IntBits;
+
 use axle_hir::expr::HirExpr;
 
 use axle_codegen_llvm_kernel::ir::{Int, Value};

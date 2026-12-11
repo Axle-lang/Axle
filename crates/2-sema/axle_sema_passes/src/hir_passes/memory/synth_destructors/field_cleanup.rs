@@ -12,16 +12,16 @@
 use std::collections::HashSet;
 
 use axle_common::Mutability;
-use axle_hir::expr::{HirExpr, HirExprKind, HirFieldExpr};
-use axle_hir::program::{HirTypeDef, NodeIdAllocator};
-use axle_hir::stmt::{HirStmt, HirStmtKind, HirVariableDecl};
 use axle_hir_core::ids::{ParamId, TypeId};
 use axle_hir_core::naming;
-use axle_hir_core::ty::ElementClassFacts;
-use axle_hir_core::ty::{ArraySize, HirType};
+use axle_hir_core::ty::{ArraySize, ElementClassFacts, HirType};
 use axle_hir_core::verdict::{
     ArrayElementCleanup, ElementOwnership, LocalRole, PointerNullability,
 };
+
+use axle_hir::expr::{HirExpr, HirExprKind, HirFieldExpr};
+use axle_hir::program::{HirTypeDef, NodeIdAllocator};
+use axle_hir::stmt::{HirStmt, HirStmtKind, HirVariableDecl};
 
 use crate::hir_passes::LocalMinter;
 
@@ -439,10 +439,11 @@ pub(crate) fn field_cleanup_stmt_over(
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::program::HirEnumVariant;
     use axle_hir_core::ids::{ArenaId, TypeId};
     use axle_hir_core::ty::{ArraySize, FnAbi, FunctionSig, HirType};
     use axle_hir_core::verdict::SlotOwnership;
+
+    use axle_hir::program::HirEnumVariant;
 
     use super::*;
 

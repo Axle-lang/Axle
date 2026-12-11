@@ -20,9 +20,10 @@
 //! variants in `hir_builder::expr::dispatch::calls::intrinsics::shared_call`.
 
 use axle_common::abi::symbol;
-use axle_hir::expr::HirExpr;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::RefcountAtomicity;
+
+use axle_hir::expr::HirExpr;
 
 use axle_codegen_llvm_kernel::atomics::{Ordering, SyncScope};
 use axle_codegen_llvm_kernel::downcast;

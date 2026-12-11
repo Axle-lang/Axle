@@ -3,9 +3,10 @@
 //! readable without reading the lowering. Its fields travel together through
 //! every stage.
 
-use axle_hir::expr::{HirAllocation, HirArenaAllocation, HirExpr, UnwindReplay};
 use axle_hir_core::ids::{FunctionId, TypeId};
 use axle_hir_core::verdict::CtorDisposition;
+
+use axle_hir::expr::{HirAllocation, HirArenaAllocation, HirExpr, UnwindReplay};
 
 /// One `new T(args)` site.
 #[derive(Clone, Copy)]

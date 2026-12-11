@@ -56,17 +56,17 @@
 //! Advancing ahead of the body instead would leave the next read pointing at
 //! whatever the body did to the collection in between.
 
-use axle_ast::declaration::DestructureBinding;
-use axle_ast::declaration::{DestructureDecl, Mutability, VariableDecl};
+use axle_common::NodeId;
+use axle_diagnostics::Span;
+use axle_hir_core::naming;
+
+use axle_ast::declaration::{DestructureBinding, DestructureDecl, Mutability, VariableDecl};
 use axle_ast::expression::{BinaryOp, Expression, ExpressionKind};
 use axle_ast::pattern::ForPattern;
 use axle_ast::statement::{Block, Statement, StatementKind};
 use axle_ast::types::AxleType;
-use axle_common::NodeId;
-use axle_diagnostics::Span;
 use axle_hir::expr::HirExpr;
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
-use axle_hir_core::naming;
 
 use super::for_of_protocol::IterationProtocol;
 use super::synthetic::LoopLocal;

@@ -42,14 +42,15 @@
 use std::collections::HashMap;
 
 use axle_common::limits::AUTOVEC_MIN_TRIP_COUNT;
-use axle_hir::expr::{HirExpr, HirExprKind};
-use axle_hir::program::{HirLoopGuardRanges, HirProgram};
-use axle_hir::stmt::{HirStmt, HirStmtKind, HirWhileStmt};
-use axle_hir::visitor::{walk_hir_stmt_mut, HirVisitMut};
 use axle_hir_core::ids::{HirNodeId, LocalId};
 use axle_hir_core::ops::CmpOp;
 use axle_hir_core::verdict::HirTripCount;
 use axle_interval::{Interval, POS_INF};
+
+use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::program::{HirLoopGuardRanges, HirProgram};
+use axle_hir::stmt::{HirStmt, HirStmtKind, HirWhileStmt};
+use axle_hir::visitor::{walk_hir_stmt_mut, HirVisitMut};
 
 use axle_sema_decisions::{record, Blocker, Decision, Outcome, Subject};
 use axle_sema_facts::int::ty_range::int_type_range;

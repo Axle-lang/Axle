@@ -19,8 +19,9 @@
 //! wrap once `lo ≥ 0` is part of the same test, so `lo + count` is never
 //! formed.
 
-use axle_hir::expr::HirExpr;
 use axle_hir_core::verdict::HirLenSource;
+
+use axle_hir::expr::HirExpr;
 
 use axle_codegen_llvm_kernel::compare::{IntCmp, OrderRel, Signedness};
 use axle_codegen_llvm_kernel::ir::Int;

@@ -5,11 +5,12 @@
 //! program computes — so a shape this file does not positively recognise is left
 //! exactly as it was, which costs a probe and nothing else.
 
-use axle_hir::expr::{HirExpr, HirExprKind};
-use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir_core::ids::{LocalId, TypeId};
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::MapUpsertOps;
+
+use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::stmt::{HirStmt, HirStmtKind};
 
 use super::inert;
 use super::roles::UpsertOps;

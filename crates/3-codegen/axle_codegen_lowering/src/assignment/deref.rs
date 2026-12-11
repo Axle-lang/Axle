@@ -4,8 +4,9 @@
 //! Exit: the loaded value, with no alias tag since nothing proves the
 //! pointee's alignment or provenance.
 
-use axle_hir::expr::HirExpr;
 use axle_hir_core::ty::HirType;
+
+use axle_hir::expr::HirExpr;
 
 use axle_codegen_llvm_kernel::ir::Value;
 

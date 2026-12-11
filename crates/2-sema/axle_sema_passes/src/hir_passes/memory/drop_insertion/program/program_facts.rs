@@ -10,12 +10,13 @@
 
 use std::collections::{HashMap, HashSet};
 
-use axle_hir::program::{HirFunction, HirProgram, HirTypeDef};
-use axle_hir::query::indices::TypeIndices;
 use axle_hir_core::ids::{FunctionId, TypeId};
 use axle_hir_core::naming;
 use axle_hir_core::stamp::{PassId, Reason, Stamped};
 use axle_hir_core::ty::HirType;
+
+use axle_hir::program::{HirFunction, HirProgram, HirTypeDef};
+use axle_hir::query::indices::TypeIndices;
 
 use axle_sema_facts::ownership::reclaim::CleanMoveIns;
 use axle_sema_facts::ownership::strings::OwnedStringProducers;

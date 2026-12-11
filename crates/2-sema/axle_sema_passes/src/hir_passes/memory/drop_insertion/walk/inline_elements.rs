@@ -10,13 +10,14 @@
 //! as many as the literal that filled it wrote elements.
 
 use axle_diagnostics::Span;
-use axle_hir::build::NodeBuilder;
-use axle_hir::expr::{HirExpr, HirExprKind, HirIndexExpr};
-use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir_core::ids::LocalId;
 use axle_hir_core::stamp::Stamped;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::{AccessBytes, BoundsCheckPolicy, HirLenSource, IndexSignedness};
+
+use axle_hir::build::NodeBuilder;
+use axle_hir::expr::{HirExpr, HirExprKind, HirIndexExpr};
+use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 
 use super::walker::Walker;
 use crate::hir_passes::memory::drop_insertion::elements::slot_shapes::InlineValueElements;

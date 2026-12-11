@@ -54,9 +54,10 @@ mod wire;
 use std::collections::{HashMap, HashSet};
 use std::mem;
 
+use axle_hir_core::ids::{HirNodeId, ParamId};
+
 use axle_hir::expr::HirExpr;
 use axle_hir::stmt::HirBlock;
-use axle_hir_core::ids::{HirNodeId, ParamId};
 
 use axle_sema_kernel::graph::build::{BuiltCfg, Frontier, Shape, StructuredBuilder};
 use axle_sema_kernel::relational::{DiffKey, MaxBound, TypeWindows};

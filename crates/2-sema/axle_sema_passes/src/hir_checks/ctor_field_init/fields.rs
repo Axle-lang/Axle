@@ -5,9 +5,10 @@
 //! optional of a class that has none.
 
 use axle_diagnostics::Span;
+use axle_hir_core::ids::TypeId;
+
 use axle_hir::pretty;
 use axle_hir::program::{HirProgram, HirTypeDef};
-use axle_hir_core::ids::TypeId;
 
 use crate::hir_checks::zero_init_owner::zero_init_is_a_dangling_owner;
 

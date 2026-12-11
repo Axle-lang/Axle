@@ -35,12 +35,13 @@
 
 use std::collections::HashSet;
 
-use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir_core::ids::LocalId;
 use axle_hir_core::ops::ArithOp;
 use axle_hir_core::stamp::{PassId, Reason, Stamped};
 use axle_hir_core::ty::ScalarSignedness;
 use axle_hir_core::verdict::ArithFit;
+
+use axle_hir::expr::{HirExpr, HirExprKind};
 
 use crate::hir_analyses::nonneg_facts::literal_proves_nonneg;
 

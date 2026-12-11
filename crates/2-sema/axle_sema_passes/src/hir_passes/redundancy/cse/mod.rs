@@ -40,13 +40,14 @@ use std::collections::{HashMap, HashSet};
 use std::mem;
 
 use axle_common::Mutability;
+use axle_hir_core::ids::LocalId;
+use axle_hir_core::ty::HirType;
+
 use axle_hir::build::{refresh_stmt_ids, NodeBuilder};
 use axle_hir::expr::{HirExpr, HirExprKind, MutationRef};
 use axle_hir::program::{HirProgram, NodeIdAllocator};
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirVariableDecl};
 use axle_hir::visitor::{walk_hir_block_mut, HirVisitMut};
-use axle_hir_core::ids::LocalId;
-use axle_hir_core::ty::HirType;
 
 use axle_sema_facts::place::addr_taken::{self, AddressTaken};
 
@@ -367,12 +368,6 @@ fn count_keys(e: &HirExpr, scope: &mut KeyScope<'_>, counts: &mut HashMap<Key, u
 mod tests {
     use axle_common::abi::fn_name;
     use axle_diagnostics::Span;
-    use axle_hir::expr::{
-        CallEffect, HirArithBinary, HirCallExpr, HirCallTarget, HirCmpBinary, HirIndexExpr,
-        HirLValue,
-    };
-    use axle_hir::program::HirLocal;
-    use axle_hir::stmt::HirIfStmt;
     use axle_hir_core::ids::HirNodeId;
     use axle_hir_core::ops::{ArithOp, CmpOp};
     use axle_hir_core::stamp::{PassId, Reason, Stamped};
@@ -381,6 +376,13 @@ mod tests {
     use axle_hir_core::verdict::{
         AccessBytes, BoundsCheckPolicy, DivGuard, HirLenSource, IndexSignedness,
     };
+
+    use axle_hir::expr::{
+        CallEffect, HirArithBinary, HirCallExpr, HirCallTarget, HirCmpBinary, HirIndexExpr,
+        HirLValue,
+    };
+    use axle_hir::program::HirLocal;
+    use axle_hir::stmt::HirIfStmt;
 
     use super::*;
     use crate::hir_passes;

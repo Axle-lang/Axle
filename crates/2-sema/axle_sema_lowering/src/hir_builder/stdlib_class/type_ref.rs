@@ -3,9 +3,10 @@
 //! data-driven mappers used by every helper in the stdlib_class
 //! synthesis pipeline.
 
-use axle_ast::Span;
 use axle_hir_core::ids::ArenaId;
 use axle_hir_core::ty::{ArraySize, FnAbi, HirType, TupleShape};
+
+use axle_ast::Span;
 use axle_hir_exports::HirTypeRef;
 
 use super::{synthesize, synthesize_trait, synthesize_value_type, LowerCtx};

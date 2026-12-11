@@ -30,8 +30,9 @@
 //! reclaim and the array teardown can never disagree on how a `Shared`, a
 //! `string` or a user class is released — the reclaim is that walk's body, once.
 
-use axle_hir::expr::HirExpr;
 use axle_hir_core::verdict::ArrayElementCleanup;
+
+use axle_hir::expr::HirExpr;
 
 use axle_codegen_llvm_kernel::regions::{NullGuard, NullGuardLabels};
 

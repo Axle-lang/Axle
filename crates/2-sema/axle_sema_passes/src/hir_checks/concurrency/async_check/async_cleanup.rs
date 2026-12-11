@@ -8,10 +8,11 @@
 //! scope shares the diagnostic. The program is read-only throughout.
 
 use axle_diagnostics::Span;
+use axle_hir_core::ids::TypeId;
+
 use axle_hir::expr::HirExpr;
 use axle_hir::program::HirProgram;
 use axle_hir::stmt::{HirStmt, HirStmtKind};
-use axle_hir_core::ids::TypeId;
 
 use axle_sema_facts::call::suspending::{FrameReach, SuspendingFrames};
 

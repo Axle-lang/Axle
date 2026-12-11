@@ -45,6 +45,11 @@ use std::collections::{HashMap, HashSet};
 
 use axle_common::OwnershipKind;
 use axle_diagnostics::Span;
+use axle_hir_core::ids::{FunctionId, ParamId, TypeId};
+use axle_hir_core::naming;
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::{HirFunctionKind, InlineRequest, TraitReleaseBody};
+
 use axle_hir::build::NodeBuilder;
 use axle_hir::expr::{HirCallExpr, HirCallTarget, HirExpr, HirExprKind};
 use axle_hir::program::{HirFunction, HirParameter, HirProgram, HirTypeDef, NodeIdAllocator};
@@ -52,10 +57,6 @@ use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir::visitor::{
     walk_block_rewrite, walk_hir_stmt, walk_stmt_rewrite, HirStmtRewrite, HirVisit,
 };
-use axle_hir_core::ids::{FunctionId, ParamId, TypeId};
-use axle_hir_core::naming;
-use axle_hir_core::ty::HirType;
-use axle_hir_core::verdict::{HirFunctionKind, InlineRequest, TraitReleaseBody};
 
 /// The parameter name the synthesized function binds.
 const OBJECT_PARAM: &str = "object";
@@ -245,9 +246,10 @@ impl HirStmtRewrite for ToShared<'_> {
 
 #[cfg(test)]
 mod tests {
+    use axle_hir_core::verdict::{HirFunctionKind, TraitReleaseBody};
+
     use axle_hir::expr::{HirCallTarget, HirExprKind};
     use axle_hir::stmt::HirStmtKind;
-    use axle_hir_core::verdict::{HirFunctionKind, TraitReleaseBody};
 
     use crate::tests::analyze_code_uninlined;
 

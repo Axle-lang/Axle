@@ -18,11 +18,12 @@
 //! where each node kind keeps its list, and the predicate and the accessors
 //! all read them.
 
+use axle_hir_core::ids::CleanupSetId;
+
 use axle_hir::expr::{CallEffect, HirExpr, HirExprKind, UnwindEdge};
 use axle_hir::program::{HirFunction, HirProgram};
 use axle_hir::query::Probe;
 use axle_hir::stmt::HirStmt;
-use axle_hir_core::ids::CleanupSetId;
 
 use crate::ownership::retention::OwnershipFacts;
 
@@ -397,15 +398,16 @@ fn stamped_cleanups(edge: &UnwindEdge) -> Option<&[HirStmt]> {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
+    use axle_hir_core::ids::{ArenaId, FunctionId, HirNodeId, TypeId};
+    use axle_hir_core::ops::ArithOp;
+    use axle_hir_core::ty::HirType;
+    use axle_hir_core::verdict::HirAllocStrategy;
+
     use axle_hir::expr::{
         CallEffect, HirAllocation, HirArenaAllocation, HirArithBinary, HirAwait, HirAwaitTimeout,
         HirCallExpr, HirCallTarget, HirSpawn,
     };
     use axle_hir::stmt::{HirBlock, HirStmtKind};
-    use axle_hir_core::ids::{ArenaId, FunctionId, HirNodeId, TypeId};
-    use axle_hir_core::ops::ArithOp;
-    use axle_hir_core::ty::HirType;
-    use axle_hir_core::verdict::HirAllocStrategy;
 
     use super::*;
 

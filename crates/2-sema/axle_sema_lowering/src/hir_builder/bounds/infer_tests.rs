@@ -1,10 +1,11 @@
 //! Unit tests of the `infer` module.
 
 use axle_diagnostics::Span;
-use axle_hir::expr::HirArithBinary;
 use axle_hir_core::ids::{HirNodeId, LocalId};
 use axle_hir_core::ops::ArithOp;
 use axle_hir_core::ty::{HirType, ScalarSignedness};
+
+use axle_hir::expr::HirArithBinary;
 
 use super::*;
 use crate::hir_builder::bounds::PlaceKey;
@@ -62,8 +63,9 @@ fn add_propagates_bounds() {
 
 #[test]
 fn and_with_constant_mask_bounds_unknown_operand() {
-    use axle_hir::expr::HirBitBinary;
     use axle_hir_core::ops::BitOp;
+
+    use axle_hir::expr::HirBitBinary;
 
     let s = BoundsScope::new();
     // `x & 7` where `x` is an unbound local — provably `[0, 8)`
@@ -101,8 +103,9 @@ fn and_with_constant_mask_bounds_unknown_operand() {
 /// reason on the analysis side, and the kernel refuses it here.
 #[test]
 fn shift_by_an_empty_count_range_is_unknown() {
-    use axle_hir::expr::HirBitBinary;
     use axle_hir_core::ops::BitOp;
+
+    use axle_hir::expr::HirBitBinary;
 
     let mut s = BoundsScope::new();
     s.bind_place(PlaceKey::Local(7), IntRange::from_range(64, 64));

@@ -22,8 +22,9 @@
 //! the way in and narrowed on the way out.
 
 use axle_common::IntBits;
-use axle_hir::expr::HirExpr;
 use axle_hir_core::tables::atomics::{AtomicCell, AtomicLowering, AtomicOperation, AtomicOrdering};
+
+use axle_hir::expr::HirExpr;
 
 use axle_codegen_llvm_kernel::atomics::{Ordering, RmwOp};
 use axle_codegen_llvm_kernel::downcast;
@@ -298,11 +299,12 @@ fn to_value<'ctx>(
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
+    use axle_hir_core::ids::{HirNodeId, ParamId};
+    use axle_hir_core::ty::HirType;
+
     use axle_hir::expr::{CallEffect, HirCallExpr, HirCallTarget, HirExprKind};
     use axle_hir::program::{HirFunction, HirParameter, HirProgram};
     use axle_hir::stmt::{HirStmt, HirStmtKind};
-    use axle_hir_core::ids::{HirNodeId, ParamId};
-    use axle_hir_core::ty::HirType;
 
     use axle_codegen_llvm_kernel::ir::Context;
 

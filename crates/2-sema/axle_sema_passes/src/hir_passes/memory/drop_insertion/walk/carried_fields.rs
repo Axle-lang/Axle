@@ -32,13 +32,14 @@
 use std::collections::HashSet;
 
 use axle_diagnostics::Span;
+use axle_hir_core::ids::{LocalId, TypeId};
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::AccessBytes;
+
 use axle_hir::build::NodeBuilder;
 use axle_hir::expr::{HirAssignExpr, HirExpr, HirExprKind, HirLValue};
 use axle_hir::stmt::{HirBlock, HirIfStmt, HirStmt, HirStmtKind, HirVariableDecl};
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
-use axle_hir_core::ids::{LocalId, TypeId};
-use axle_hir_core::ty::HirType;
-use axle_hir_core::verdict::AccessBytes;
 
 use axle_sema_facts::ownership::reclaim::{self, LiteralTakeover};
 

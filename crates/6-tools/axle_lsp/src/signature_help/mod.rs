@@ -29,10 +29,11 @@ use tower_lsp::lsp_types::{
 };
 
 use axle_diagnostics::SourceId;
+use axle_hir_core::naming;
+
 use axle_hir::expr::{HirCallExpr, HirCallTarget, HirExpr, HirExprKind};
 use axle_hir::program::{HirFunction, HirProgram, HirTypeDef};
 use axle_hir::visitor::{walk_hir_expr, walk_hir_program, HirVisit};
-use axle_hir_core::naming;
 
 use crate::completion::{ExtentTrust, ReceiverSite};
 use crate::hover::render::param_labels;

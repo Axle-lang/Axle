@@ -417,6 +417,7 @@ fn stdlib_generic_class_exports_the_abstract_instance_it_names() {
 #[test]
 fn the_reserved_closeable_contract_is_declared_as_written() {
     use axle_hir_core::naming::{CLOSEABLE_RELEASE_METHOD, CLOSEABLE_TRAIT_NAME};
+
     use axle_hir_exports::StdlibMetadata;
 
     let meta = StdlibMetadata::decode(axle_runtime::RUNTIME_METADATA)
@@ -460,6 +461,7 @@ fn test_reserved_iteration_contract_is_declared_as_written() {
         ELEMENT_AT_METHOD, HAS_NEXT_METHOD, ITERABLE_TRAIT_NAME, ITERATOR_TRAIT_NAME, NEXT_METHOD,
         NEXT_SLOT_METHOD,
     };
+
     use axle_hir_exports::StdlibMetadata;
 
     let meta = StdlibMetadata::decode(axle_stdlib::STDLIB_METADATA)
@@ -518,6 +520,7 @@ fn test_reserved_iteration_contract_is_declared_as_written() {
 #[test]
 fn the_reserved_thread_join_verb_is_declared_as_written() {
     use axle_hir_core::naming::{THREAD_JOIN_METHOD, THREAD_TYPE_NAME};
+
     use axle_hir_exports::StdlibMetadata;
 
     let meta = StdlibMetadata::decode(axle_stdlib::STDLIB_METADATA)
@@ -555,6 +558,7 @@ fn the_reserved_thread_join_verb_is_declared_as_written() {
 #[test]
 fn test_returned_argument_chained_setters_export_their_receiver() {
     use axle_hir_core::naming;
+
     use axle_hir_exports::StdlibMetadata;
 
     /// A method's receiver is its argument at this position.

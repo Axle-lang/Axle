@@ -14,11 +14,12 @@
 use std::collections::HashSet;
 
 use axle_common::limits::HUGE_PAGE_MIN_BYTES;
+use axle_hir_core::ids::LocalId;
+use axle_hir_core::ty::{EnumPayloadDrop, HirType};
+
 use axle_hir::expr::{
     HirCallTarget, HirExpr, HirExprKind, HirFieldInit, HirStructInit, StorageOrigin,
 };
-use axle_hir_core::ids::LocalId;
-use axle_hir_core::ty::{EnumPayloadDrop, HirType};
 
 pub use crate::ownership::clean_move_ins::{clean_move_in_locals, CleanMoveIns};
 use crate::ownership::literal_block::fills_a_buffer_it_allocated;
@@ -405,12 +406,13 @@ pub fn ctor_alloc_args(expr: &HirExpr) -> Option<&[HirExpr]> {
 mod tests {
     use axle_common::DataInit;
     use axle_diagnostics::Span;
-    use axle_hir::expr::{CallEffect, HirCallExpr, HirLValue, HirNewArray};
-    use axle_hir::program::{HirFunction, HirProgram};
-    use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
     use axle_hir_core::ids::{FunctionId, HirNodeId, TypeId};
     use axle_hir_core::ty::{ArraySize, HirType};
     use axle_hir_core::verdict::{ArrayCountCheck, ArrayCountProof, HirAllocStrategy};
+
+    use axle_hir::expr::{CallEffect, HirCallExpr, HirLValue, HirNewArray};
+    use axle_hir::program::{HirFunction, HirProgram};
+    use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 
     use super::*;
     use crate::ownership::retention::OwnershipFacts;

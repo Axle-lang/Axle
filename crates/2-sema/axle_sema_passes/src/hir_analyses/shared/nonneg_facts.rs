@@ -197,10 +197,11 @@ fn lone(interval: Interval, source: SourceTag) -> NonNegFacts {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::expr::HirExpr;
     use axle_hir_core::ids::HirNodeId;
     use axle_hir_core::ty::HirType;
     use axle_interval::{NEG_INF, POS_INF};
+
+    use axle_hir::expr::HirExpr;
 
     use super::*;
 
@@ -341,8 +342,9 @@ mod tests {
     /// wider source. Reddens if the arm ever starts folding.
     #[test]
     fn test_literal_proves_nonneg_non_literal_proves_nothing() {
-        use axle_hir::expr::HirExprKind;
         use axle_hir_core::ids::LocalId;
+
+        use axle_hir::expr::HirExprKind;
         let local = HirExpr::new(
             HirNodeId::new(0),
             Span::dummy(),

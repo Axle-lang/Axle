@@ -17,6 +17,7 @@
 use std::collections::HashMap;
 
 use axle_hir_core::naming::qualified_method_key;
+
 use axle_hir_exports::HirClassExport;
 
 use crate::hir_builder::ctx::LowerCtx;

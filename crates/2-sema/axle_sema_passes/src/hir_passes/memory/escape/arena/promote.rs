@@ -8,12 +8,13 @@
 use std::collections::{HashMap, HashSet};
 use std::mem;
 
-use axle_hir::expr::{HirAllocation, HirArenaAllocation, HirExpr, HirExprKind};
-use axle_hir::stmt::{HirStmt, HirStmtKind};
-use axle_hir::visitor::{walk_hir_expr_mut, walk_hir_stmt_mut, HirVisitMut};
 use axle_hir_core::ids::{ArenaId, FunctionId, HirNodeId, LocalId, TypeId};
 use axle_hir_core::stamp::Reason;
 use axle_hir_core::verdict::{Finalization, HirAllocStrategy};
+
+use axle_hir::expr::{HirAllocation, HirArenaAllocation, HirExpr, HirExprKind};
+use axle_hir::stmt::{HirStmt, HirStmtKind};
+use axle_hir::visitor::{walk_hir_expr_mut, walk_hir_stmt_mut, HirVisitMut};
 
 use axle_sema_decisions::{record, Blocker, Decision, Outcome, Subject};
 

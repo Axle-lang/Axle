@@ -75,15 +75,16 @@
 
 use std::collections::HashMap;
 
+use axle_hir_core::ids::LocalId;
+use axle_hir_core::stamp::Reason;
+use axle_hir_core::verdict::{BulkBounds, HirLenSource};
+
 use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind, HirLValue};
 use axle_hir::program::HirProgram;
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir::visitor::{
     walk_hir_expr_mut, walk_hir_lvalue_mut, walk_hir_stmt, walk_hir_stmt_mut, HirVisit, HirVisitMut,
 };
-use axle_hir_core::ids::LocalId;
-use axle_hir_core::stamp::Reason;
-use axle_hir_core::verdict::{BulkBounds, HirLenSource};
 
 use axle_sema_decisions::{record, Blocker, Decision, Outcome, Subject};
 use axle_sema_facts::place::counts::{BufferCount, BufferCounts};

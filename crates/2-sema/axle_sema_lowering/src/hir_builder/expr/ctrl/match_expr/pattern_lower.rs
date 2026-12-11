@@ -5,15 +5,16 @@
 //! [`convert_range_pattern`]). All hand the lowered `HirPattern`
 //! back up to the orchestrator in [`super`].
 
+use axle_diagnostics::Span;
+use axle_hir_core::ids::{GlobalId, LocalId};
+use axle_hir_core::ty::HirType;
+
 use axle_ast::declaration::Mutability;
 use axle_ast::expression::Expression as AstExpression;
 use axle_ast::expression::ExpressionKind as AstKind;
 use axle_ast::pattern::Pattern as AstPattern;
-use axle_diagnostics::Span;
 use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir::pattern::HirPattern;
-use axle_hir_core::ids::{GlobalId, LocalId};
-use axle_hir_core::ty::HirType;
 
 use super::pattern_variant::{bare_name_is_enum_variant, convert_variant_pattern};
 use crate::error::msg::pattern as pat_msg;
@@ -447,10 +448,11 @@ fn is_int_comparable(ty: &HirType) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use axle_hir_core::ids::TypeId;
+
     use axle_ast::expression::{Expression, ExpressionKind};
     use axle_ast::NodeId;
     use axle_hir::program::{HirEnumVariant, HirTypeDef};
-    use axle_hir_core::ids::TypeId;
 
     use super::*;
 

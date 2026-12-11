@@ -12,10 +12,11 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_common::OwnershipKind;
+use axle_hir_core::ids::ParamId;
+
 use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir::program::HirFunction;
 use axle_hir::visitor::{walk_hir_expr, walk_hir_function, HirVisit};
-use axle_hir_core::ids::ParamId;
 
 /// The `own` parameters of one body that it names exactly once.
 pub(super) struct OwnParamMoves {

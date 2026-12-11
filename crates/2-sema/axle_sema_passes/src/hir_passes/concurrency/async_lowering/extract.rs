@@ -4,6 +4,7 @@
 //! dispatch builder stays focused on the state machine itself.
 
 use axle_diagnostics::Span;
+
 use axle_hir::expr::{HirAssignExpr, HirAwait, HirExpr, HirExprKind, HirLValue, UnwindEdge};
 use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir::visitor;
@@ -100,9 +101,10 @@ pub(super) fn stmt_contains_await(stmt: &HirStmt) -> bool {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::expr::{HirAwait, HirCallExpr, HirCallTarget};
     use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId};
     use axle_hir_core::ty::HirType;
+
+    use axle_hir::expr::{HirAwait, HirCallExpr, HirCallTarget};
 
     use super::*;
 

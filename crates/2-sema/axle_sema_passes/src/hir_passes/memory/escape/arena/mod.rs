@@ -102,13 +102,14 @@ mod tests {
 
     use axle_common::{Mutability, OwnershipKind};
     use axle_diagnostics::Span;
-    use axle_hir::expr::{HirAllocation, HirExpr, HirExprKind, HirSpawn};
-    use axle_hir::program::{HirFunction, HirProgram, HirTypeDef};
-    use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
     use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, TypeId};
     use axle_hir_core::stamp::Reason;
     use axle_hir_core::ty::HirType;
     use axle_hir_core::verdict::{HirAllocStrategy, HirFunctionKind};
+
+    use axle_hir::expr::{HirAllocation, HirExpr, HirExprKind, HirSpawn};
+    use axle_hir::program::{HirFunction, HirProgram, HirTypeDef};
+    use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 
     use axle_sema_decisions::{recorder, Blocker, Decision, Outcome, Subject};
     use axle_sema_facts::ownership::retention::OwnershipFacts;
@@ -251,8 +252,9 @@ mod tests {
     /// that only checked the tier.
     #[test]
     fn class_with_destructor_is_arena_promoted_carrying_its_finalizer() {
-        use axle_hir::program::HirParameter;
         use axle_hir_core::ids::ParamId;
+
+        use axle_hir::program::HirParameter;
         let ty = TypeId::new(0);
         let body = HirBlock::new(
             vec![HirStmt::new(
@@ -349,9 +351,10 @@ mod tests {
     /// would dangle once the caller frame's arena resets.
     #[test]
     fn arg_to_async_borrowed_param_stays_heap() {
+        use axle_hir_core::ids::ParamId;
+
         use axle_hir::expr::{HirCallExpr, HirCallTarget};
         use axle_hir::program::HirParameter;
-        use axle_hir_core::ids::ParamId;
 
         // OwnershipKind is already imported at the test-module top.
         let ty = TypeId::new(0);
@@ -441,8 +444,9 @@ mod tests {
     /// Push a constructor for `class` with a single value parameter of the
     /// given ownership (plus the implicit `self` receiver at index 0).
     fn push_ctor(prog: &mut HirProgram, fid: u32, class: TypeId, value_own: OwnershipKind) {
-        use axle_hir::program::HirParameter;
         use axle_hir_core::ids::ParamId;
+
+        use axle_hir::program::HirParameter;
         prog.push_function(HirFunction {
             kind: HirFunctionKind::Constructor {
                 class,
@@ -752,10 +756,11 @@ mod tests {
     /// pointer the container reads after the frame reset.
     #[test]
     fn arg_moved_into_a_container_stays_heap() {
-        use axle_hir::expr::{HirCallExpr, HirCallTarget};
-        use axle_hir::program::HirParameter;
         use axle_hir_core::ids::ParamId;
         use axle_hir_core::verdict::ContainerMove;
+
+        use axle_hir::expr::{HirCallExpr, HirCallTarget};
+        use axle_hir::program::HirParameter;
         let ty = TypeId::new(0);
         let call = HirExpr::new(
             HirNodeId::new(2),

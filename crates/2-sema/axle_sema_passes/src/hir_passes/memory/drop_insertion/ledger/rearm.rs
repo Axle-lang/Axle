@@ -20,8 +20,9 @@
 //! store's reclaim left them. Exit: the guard refused and nothing changed, or
 //! the release is filed and registered in the declaring block.
 
-use axle_hir::expr::HirExpr;
 use axle_hir_core::ids::LocalId;
+
+use axle_hir::expr::HirExpr;
 
 use super::release::{Backed, ReleasePlan};
 use super::scope::{ExitPaths, ScopeSerial};

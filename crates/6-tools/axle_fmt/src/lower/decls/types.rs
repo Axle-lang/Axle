@@ -6,8 +6,7 @@
 //! surface grammar (`string`, `bool`, `T?`, `T[]`, `ptr<T>`, `i32x4`, …),
 //! not the AST's `Display`, so a formatted type re-parses identically.
 
-use axle_ast::declaration::TraitBound;
-use axle_ast::declaration::{ExternAbi, GenericParam};
+use axle_ast::declaration::{ExternAbi, GenericParam, TraitBound};
 use axle_ast::types::AxleType;
 
 /// Render a type as surface source text.

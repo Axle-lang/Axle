@@ -77,6 +77,8 @@ mod recognise;
 
 use std::collections::{HashMap, HashSet};
 
+use axle_hir_core::ids::LocalId;
+
 use axle_hir::build::refresh_stmt_ids;
 use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir::program::{HirProgram, NodeIdAllocator};
@@ -84,7 +86,6 @@ use axle_hir::stmt::{HirBlock, HirForPattern, HirStmt, HirStmtKind};
 use axle_hir::visitor::{
     walk_block_rewrite, walk_hir_expr, walk_stmt_rewrite, HirStmtRewrite, HirVisit,
 };
-use axle_hir_core::ids::LocalId;
 
 use axle_sema_facts::place::counts::BufferCounts;
 
@@ -300,8 +301,6 @@ pub(in crate::hir_passes) fn references_local(expr: &HirExpr, target: LocalId) -
 mod tests {
     use axle_common::Mutability;
     use axle_diagnostics::Span;
-    use axle_hir::expr::{HirAssignExpr, HirLValue, HirRangeBinary};
-    use axle_hir::stmt::{FillByte, HirArrayFillStmt, HirForOfStmt, HirVariableDecl};
     use axle_hir_core::ids::HirNodeId;
     use axle_hir_core::ops::ArithOp;
     use axle_hir_core::stamp::Stamped;
@@ -310,6 +309,9 @@ mod tests {
         AccessBytes, BoundsCheckPolicy, HirAllocStrategy, HirLenSource, IndexSignedness,
         RangeSignedness,
     };
+
+    use axle_hir::expr::{HirAssignExpr, HirLValue, HirRangeBinary};
+    use axle_hir::stmt::{FillByte, HirArrayFillStmt, HirForOfStmt, HirVariableDecl};
 
     use super::*;
 

@@ -160,8 +160,9 @@ fn test_bit_and_two_i32x8_vectors_keeps_the_vector_type() {
 /// only ever sees two operands of one vector type.
 #[test]
 fn test_bit_shr_scalar_literal_count_on_u32x16_becomes_a_splat_of_the_lane_type() {
-    use axle_hir::expr::HirCallTarget;
     use axle_hir_core::vector::{VectorElem, VectorOp, VectorShape};
+
+    use axle_hir::expr::HirCallTarget;
 
     let mut ctx = LowerCtx::new();
     let ty = vector(HirType::U32, 16);

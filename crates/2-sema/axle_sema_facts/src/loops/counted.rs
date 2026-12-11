@@ -21,14 +21,15 @@
 //! or the update, or its address taken anywhere in the function, and the loop is
 //! not counted.
 
+use axle_hir_core::ids::LocalId;
+use axle_hir_core::ops::{ArithOp, CmpOp, CompoundOp, IncDecOp};
+use axle_hir_core::ty::HirType;
+
 use axle_hir::expr::{HirExpr, HirExprKind, RootBinding, WriteReach};
 use axle_hir::stmt::{
     HirBlock, HirForLoopStmt, HirForOfStmt, HirForPattern, HirStmt, HirStmtKind, HirWhileStmt,
 };
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
-use axle_hir_core::ids::LocalId;
-use axle_hir_core::ops::{ArithOp, CmpOp, CompoundOp, IncDecOp};
-use axle_hir_core::ty::HirType;
 
 use crate::int::const_eval::const_int;
 use crate::place::addr_taken::AddressTaken;

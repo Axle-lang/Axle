@@ -8,11 +8,12 @@
 
 use std::collections::{HashMap, HashSet};
 
+use axle_hir_core::ids::LocalId;
+use axle_hir_core::ops::{ArithOp, CompoundOp, IncDecOp};
+
 use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
 use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
-use axle_hir_core::ids::LocalId;
-use axle_hir_core::ops::{ArithOp, CompoundOp, IncDecOp};
 
 use super::{Induction, NonnegPremise};
 use crate::hir_analyses::bounds::relational::dataflow::guarded_steps::GuardedSteps;

@@ -7,14 +7,15 @@
 //! (E0001), a class with no base (E0040), a base chain with no constructor
 //! anywhere on it (E0041). Nothing is left for codegen to report.
 
-use axle_ast::expression::Expression as AstExpression;
 use axle_diagnostics::Span;
+use axle_hir_core::ids::{FunctionId, TypeId};
+use axle_hir_core::ty::HirType;
+
+use axle_ast::expression::Expression as AstExpression;
 use axle_hir::build::NodeBuilder;
 use axle_hir::expr::HirExpr;
 use axle_hir::program::HirTypeDef;
 use axle_hir::stmt::{HirStmt, HirStmtKind, HirSuperCall};
-use axle_hir_core::ids::{FunctionId, TypeId};
-use axle_hir_core::ty::HirType;
 
 use crate::assignability::AssignContext;
 use crate::error::SemanticError;
@@ -188,8 +189,9 @@ fn resolve_super_target(ctx: &LowerCtx, arg_types: &[HirType]) -> SuperTarget {
 
 #[cfg(test)]
 mod tests {
-    use axle_ast::expression::{Expression, ExpressionKind};
     use axle_common::NodeId;
+
+    use axle_ast::expression::{Expression, ExpressionKind};
 
     use super::*;
     use crate::error::ErrorCode;

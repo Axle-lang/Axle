@@ -5,9 +5,10 @@
 #![cfg(test)]
 
 use axle_diagnostics::Span;
+use axle_hir_core::ty::HirType;
+
 use axle_hir::program::{HirFunction, HirProgram};
 use axle_hir::stmt::{HirBlock, HirStmt};
-use axle_hir_core::ty::HirType;
 
 use axle_codegen_llvm_kernel::ir::Context;
 

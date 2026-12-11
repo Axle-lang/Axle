@@ -34,11 +34,12 @@
 //! reads garbage as a live value — a double-free on a `Shared<T>`. Keeping the
 //! memset unless the ctor is proven throw-free is the safe direction.
 
+use axle_hir_core::verdict::HirFunctionKind;
+
 use axle_hir::expr::{HirAssignExpr, HirExpr, HirExprKind, HirLValue};
 use axle_hir::program::{HirProgram, HirTypeDef};
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_stmt, HirVisit};
-use axle_hir_core::verdict::HirFunctionKind;
 
 /// Run the ctor-init analysis over every constructor in `program`.
 ///
@@ -206,14 +207,15 @@ fn mark_self_field_write(expr: &HirExpr, class: axle_hir_core::ids::TypeId, writ
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::expr::{HirAssignExpr, HirExpr, HirExprKind, HirLValue};
-    use axle_hir::program::{HirField, HirFunction, HirParameter};
-    use axle_hir::stmt::{HirBlock, HirIfStmt, HirStmt, HirStmtKind};
     use axle_hir_core::ids::{HirNodeId, LocalId, ParamId, TypeId};
     use axle_hir_core::naming::Visibility;
     use axle_hir_core::ops::{ArithOp, CompoundOp};
     use axle_hir_core::ty::HirType;
     use axle_hir_core::verdict::{AccessBytes, ErrorMask, HirFunctionKind};
+
+    use axle_hir::expr::{HirAssignExpr, HirExpr, HirExprKind, HirLValue};
+    use axle_hir::program::{HirField, HirFunction, HirParameter};
+    use axle_hir::stmt::{HirBlock, HirIfStmt, HirStmt, HirStmtKind};
 
     use super::*;
 

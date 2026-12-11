@@ -34,11 +34,12 @@ impl<'a> HirVisit for BareReturnChecker<'a> {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::expr::{HirExpr, HirExprKind};
-    use axle_hir::stmt::{HirBlock, HirStmt};
     use axle_hir_core::ids::{FunctionId, HirNodeId};
     use axle_hir_core::ty::HirType;
     use axle_hir_core::verdict::HirFunctionKind;
+
+    use axle_hir::expr::{HirExpr, HirExprKind};
+    use axle_hir::stmt::{HirBlock, HirStmt};
 
     use super::*;
     use crate::error::ErrorCode;

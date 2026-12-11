@@ -20,10 +20,11 @@
 
 use std::collections::HashMap;
 
-use axle_hir::expr::{HirExpr, HirExprKind, HirIndexExpr};
-use axle_hir::program::HirFunction;
 use axle_hir_core::ids::{FunctionId, LocalId, ParamId};
 use axle_hir_core::ty::HirType;
+
+use axle_hir::expr::{HirExpr, HirExprKind, HirIndexExpr};
+use axle_hir::program::HirFunction;
 
 use super::param_elements::SoleOwners;
 

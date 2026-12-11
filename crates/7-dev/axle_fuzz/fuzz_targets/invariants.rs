@@ -23,6 +23,7 @@
 use std::collections::HashSet;
 
 use axle_hir_core::ty::HirType;
+
 use axle_hir::expr::HirExpr;
 use axle_hir::program::HirProgram;
 use axle_hir::visitor::HirVisit;

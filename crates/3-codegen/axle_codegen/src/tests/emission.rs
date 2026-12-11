@@ -9,11 +9,12 @@ use super::*;
 /// `crates/6-tools/axle_cli/tests/integration.rs::compile_pass_*`.
 #[test]
 fn compile_hir_to_ir_roundtrips_for_minimal_program() {
+    use axle_hir_core::ids::HirNodeId;
+    use axle_hir_core::ty::HirType;
+
     use axle_hir::expr::{HirExpr, HirExprKind};
     use axle_hir::program::{HirFunction, HirProgram};
     use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
-    use axle_hir_core::ids::HirNodeId;
-    use axle_hir_core::ty::HirType;
 
     let sp = Span::dummy();
     let main = HirFunction {
@@ -56,10 +57,11 @@ fn compile_hir_to_ir_roundtrips_for_minimal_program() {
 /// through the inliner, so the attribute is observable.
 #[test]
 fn returns_fresh_alloc_stamps_return_noalias_end_to_end() {
-    use axle_hir::program::{HirFunction, HirProgram};
-    use axle_hir::stmt::HirBlock;
     use axle_hir_core::ty::HirType;
     use axle_hir_core::verdict::ReturnPointerClaim;
+
+    use axle_hir::program::{HirFunction, HirProgram};
+    use axle_hir::stmt::HirBlock;
 
     let sp = Span::dummy();
     let mut make = HirFunction {
@@ -134,11 +136,12 @@ fn no_fresh_alloc_stamp_omits_return_noalias_end_to_end() {
 /// bitcode magic.
 #[test]
 fn compile_hir_to_bitcode_emits_bitcode_magic() {
+    use axle_hir_core::ids::HirNodeId;
+    use axle_hir_core::ty::HirType;
+
     use axle_hir::expr::{HirExpr, HirExprKind};
     use axle_hir::program::{HirFunction, HirProgram};
     use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
-    use axle_hir_core::ids::HirNodeId;
-    use axle_hir_core::ty::HirType;
 
     let sp = Span::dummy();
     let main = HirFunction {
@@ -176,11 +179,12 @@ fn compile_hir_to_bitcode_emits_bitcode_magic() {
 /// `merge_bitcodes` folds several precompiled blobs into one.
 #[test]
 fn merge_bitcodes_folds_multiple_blobs() {
+    use axle_hir_core::ids::HirNodeId;
+    use axle_hir_core::ty::HirType;
+
     use axle_hir::expr::{HirExpr, HirExprKind};
     use axle_hir::program::{HirFunction, HirProgram};
     use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
-    use axle_hir_core::ids::HirNodeId;
-    use axle_hir_core::ty::HirType;
 
     fn bc_for(fn_name: &str) -> Vec<u8> {
         let sp = Span::dummy();
@@ -230,11 +234,12 @@ fn merge_bitcodes_folds_multiple_blobs() {
 #[test]
 fn with_opt_level_o2_strips_redundant_alloca() {
     use axle_common::OwnershipKind;
+    use axle_hir_core::ids::{HirNodeId, ParamId};
+    use axle_hir_core::ty::HirType;
+
     use axle_hir::expr::{HirExpr, HirExprKind};
     use axle_hir::program::{HirFunction, HirParameter, HirProgram};
     use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
-    use axle_hir_core::ids::{HirNodeId, ParamId};
-    use axle_hir_core::ty::HirType;
 
     let sp = Span::dummy();
     let echo = HirFunction {

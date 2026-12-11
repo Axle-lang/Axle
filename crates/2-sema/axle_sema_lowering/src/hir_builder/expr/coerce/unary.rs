@@ -11,14 +11,15 @@
 //! `Unit` / `Error` operands skip the check so already-errored
 //! subtrees don't produce duplicate diagnostics.
 
-use axle_ast::expression::UnaryOp as AstUnaryOp;
-use axle_ast::expression::{Expression as AstExpression, ExpressionKind as AstExprKind};
 use axle_diagnostics::Span;
-use axle_hir::expr::{HirExpr, HirExprKind, HirUnaryExpr};
 use axle_hir_core::ops::UnaryOp;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::vector::VectorShape;
 use axle_hir_core::verdict::{ArithOverflow, OverflowSafety};
+
+use axle_ast::expression::UnaryOp as AstUnaryOp;
+use axle_ast::expression::{Expression as AstExpression, ExpressionKind as AstExprKind};
+use axle_hir::expr::{HirExpr, HirExprKind, HirUnaryExpr};
 
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
@@ -162,9 +163,10 @@ fn translate_op(op: &AstUnaryOp) -> UnaryOp {
 
 #[cfg(test)]
 mod tests {
+    use axle_hir_core::ty::HirType;
+
     use axle_ast::expression::{Expression, ExpressionKind};
     use axle_ast::NodeId;
-    use axle_hir_core::ty::HirType;
 
     use super::*;
 

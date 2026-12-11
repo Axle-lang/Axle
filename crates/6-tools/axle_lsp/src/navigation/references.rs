@@ -10,12 +10,13 @@
 use tower_lsp::lsp_types::{Location, Position, Url};
 
 use axle_diagnostics::{SourceMap, Span};
-use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
-use axle_hir::program::{HirFunction, HirProgram};
-use axle_hir::visitor::{walk_hir_expr, walk_hir_program, HirVisit};
 use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, MethodId, ParamId, TypeId};
 use axle_hir_core::naming;
 use axle_hir_core::verdict::HirFunctionKind;
+
+use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
+use axle_hir::program::{HirFunction, HirProgram};
+use axle_hir::visitor::{walk_hir_expr, walk_hir_program, HirVisit};
 
 use axle_lexer::Token;
 

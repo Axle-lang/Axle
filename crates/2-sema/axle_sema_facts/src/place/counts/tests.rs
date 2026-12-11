@@ -3,11 +3,12 @@
 //! allocation, in every consumer that reads it.
 
 use axle_diagnostics::Span;
+use axle_hir_core::ids::{HirNodeId, LocalId};
+use axle_hir_core::ty::HirType;
+
 use axle_hir::expr::{HirAssignExpr, HirExpr, HirExprKind, HirLValue};
 use axle_hir::program::HirLocal;
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirWhileStmt};
-use axle_hir_core::ids::{HirNodeId, LocalId};
-use axle_hir_core::ty::HirType;
 
 use super::{BufferCount, BufferCounts};
 use crate::test_support::analyze_code;

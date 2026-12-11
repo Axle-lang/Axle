@@ -68,9 +68,10 @@ pub(super) use register_refusals::reject_reserved_fn_name;
 pub(super) use use_tree::{classify_use_bindings, SymbolImport};
 pub(crate) use xcrate::collect_use_leaves;
 
-use axle_ast::program::Program;
 use axle_diagnostics::Span;
 use axle_hir_core::ids::{FunctionId, TypeId};
+
+use axle_ast::program::Program;
 use axle_hir_exports::StdlibMetadata;
 
 use super::ctx::{IdTable, LowerCtx};

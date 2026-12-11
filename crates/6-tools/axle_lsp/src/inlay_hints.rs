@@ -37,12 +37,13 @@ use ropey::Rope;
 use tower_lsp::lsp_types::{InlayHint, InlayHintKind, InlayHintLabel, Position, Range};
 
 use axle_diagnostics::{SourceId, Span};
+use axle_hir_core::ids::{FunctionId, TypeId};
+use axle_hir_core::naming;
+
 use axle_hir::expr::{HirCallExpr, HirCallTarget, HirExpr, HirExprKind};
 use axle_hir::program::{HirFunction, HirLambda, HirParameter, HirTypeDef};
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_program, HirVisit};
-use axle_hir_core::ids::{FunctionId, TypeId};
-use axle_hir_core::naming;
 
 use crate::hover::render;
 use crate::session::conversions;

@@ -19,10 +19,11 @@
 
 use std::collections::{HashMap, HashSet};
 
+use axle_hir_core::ids::{LocalId, TypeId};
+
 use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir::stmt::HirBlock;
 use axle_hir::visitor::HirVisit;
-use axle_hir_core::ids::{LocalId, TypeId};
 
 use super::call_moves::CallMoves;
 use super::departure_doors::{DepartureDoors, Door};

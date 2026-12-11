@@ -4,14 +4,15 @@
 
 use axle_common::abi::symbol;
 use axle_diagnostics::Span;
+use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, ParamId};
+use axle_hir_core::ty::HirType;
+
 use axle_hir::expr::{
     Capture, CaptureMode, CaptureSource, ClosureEnvLayout, EnvTier, HirClosure, HirExpr,
     HirExprKind,
 };
 use axle_hir::program::{HirFunction, HirParameter, HirProgram};
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
-use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, ParamId};
-use axle_hir_core::ty::HirType;
 
 use axle_codegen_llvm_kernel::ir::Context;
 

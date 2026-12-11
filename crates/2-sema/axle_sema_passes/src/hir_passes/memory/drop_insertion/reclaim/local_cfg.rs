@@ -23,11 +23,12 @@
 
 use std::collections::{HashMap, HashSet};
 
+use axle_hir_core::ids::{HirNodeId, LocalId};
+
 use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
 use axle_hir::program::HirFunction;
 use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir::visitor::HirVisit;
-use axle_hir_core::ids::{HirNodeId, LocalId};
 
 use axle_sema_facts::cfg::descent::{descend, Descend, Part};
 use axle_sema_facts::ownership::reclaim::is_fresh_owned_alloc;

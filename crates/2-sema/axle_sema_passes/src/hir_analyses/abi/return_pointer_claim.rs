@@ -11,8 +11,9 @@
 //! function carries a [`ReturnPointerClaim`]. An un-run pass leaves every
 //! function `Unclaimed`, the declaration every caller can rely on.
 
-use axle_hir::program::{HirFunction, HirProgram};
 use axle_hir_core::verdict::ReturnPointerClaim;
+
+use axle_hir::program::{HirFunction, HirProgram};
 
 /// Stamp every function's [`ReturnPointerClaim`].
 pub(crate) fn run(program: &mut HirProgram) {

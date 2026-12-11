@@ -7,13 +7,13 @@
 //! `DeclarationKind` variant to the matching method. Adding a new
 //! variant fails to compile until every visitor picks it up.
 
-use axle_ast::declaration::{
-    ClassDecl, EnumDecl, ExceptionDecl, FunctionDecl, StructDecl, TraitDecl, TraitImpl,
-    TypeAliasDecl, UseDecl, VariableDecl,
-};
-use axle_ast::declaration::{Declaration, DeclarationKind};
-use axle_ast::program::Program;
 use axle_diagnostics::Span;
+
+use axle_ast::declaration::{
+    ClassDecl, Declaration, DeclarationKind, EnumDecl, ExceptionDecl, FunctionDecl, StructDecl,
+    TraitDecl, TraitImpl, TypeAliasDecl, UseDecl, VariableDecl,
+};
+use axle_ast::program::Program;
 
 use super::ctx::LowerCtx;
 use super::module_key::ModuleKey;

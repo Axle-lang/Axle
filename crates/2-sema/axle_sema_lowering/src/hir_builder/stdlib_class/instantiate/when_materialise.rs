@@ -16,9 +16,10 @@
 //! Codegen is unchanged: the materialised method is an instance method of a
 //! fully-substituted class, indistinguishable from a declared one (CONV-001).
 
+use axle_hir_core::ids::{MethodId, TypeId};
+
 use axle_ast::declaration::Visibility;
 use axle_hir::program::HirTypeDef;
-use axle_hir_core::ids::{MethodId, TypeId};
 
 use super::bounds;
 use super::method_clone::{clone_method_for_instance, Instantiation};

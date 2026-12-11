@@ -38,10 +38,11 @@
 
 use std::collections::HashSet;
 
+use axle_hir_core::ids::FunctionId;
+
 use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir::program::HirProgram;
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
-use axle_hir_core::ids::FunctionId;
 
 /// Compute [`HirProgram::address_taken`] and store it on the program.
 ///
@@ -208,11 +209,12 @@ impl HirVisit for SpawnScanner<'_> {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
+    use axle_hir_core::ids::{HirNodeId, TypeId};
+    use axle_hir_core::ty::HirType;
+
     use axle_hir::expr::{HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirSpawn};
     use axle_hir::program::{HirFunction, HirProgram};
     use axle_hir::stmt::{HirBlock, HirIfStmt, HirStmt, HirStmtKind};
-    use axle_hir_core::ids::{HirNodeId, TypeId};
-    use axle_hir_core::ty::HirType;
 
     use super::*;
 

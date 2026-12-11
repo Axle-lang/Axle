@@ -41,6 +41,10 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_diagnostics::Span;
+use axle_hir_core::ids::{LocalId, ParamId};
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::{HirFunctionKind, ParamRcConvention, PointerNullability};
+
 use axle_hir::build::NodeBuilder;
 use axle_hir::expr::{AggregateFlow, HirAssignExpr, HirExpr, HirExprKind, HirLValue};
 use axle_hir::program::{HirFunction, HirProgram, NodeIdAllocator};
@@ -49,9 +53,6 @@ use axle_hir::visitor::{
     rewrite_value_blocks, rewrite_value_blocks_in_stmt, walk_block_rewrite, walk_stmt_rewrite,
     HirStmtRewrite,
 };
-use axle_hir_core::ids::{LocalId, ParamId};
-use axle_hir_core::ty::HirType;
-use axle_hir_core::verdict::{HirFunctionKind, ParamRcConvention, PointerNullability};
 
 use axle_sema_facts::ownership::rc::{
     alias_pair_verdicts, classify_init, is_inc_balanced_shared, RcInitSource,
@@ -447,17 +448,18 @@ impl HirStmtRewrite for Walker<'_> {
 #[cfg(test)]
 mod tests {
     use axle_common::{Mutability, OwnershipKind};
+    use axle_hir_core::ids::{FunctionId, HirNodeId, TypeId};
+    use axle_hir_core::stamp::{Reason, Stamped};
+    use axle_hir_core::verdict::{
+        AccessBytes, BoundsCheckPolicy, HirAllocStrategy, HirLenSource, IndexSignedness,
+    };
+
     use axle_hir::expr::{
         HirAllocation, HirAssignExpr, HirCallExpr, HirCallTarget, HirFieldExpr, HirFieldInit,
         HirIndexExpr, HirStructInit,
     };
     use axle_hir::program::{HirLocal, HirParameter};
     use axle_hir::stmt::{HirBlock, HirVariableDecl};
-    use axle_hir_core::ids::{FunctionId, HirNodeId, TypeId};
-    use axle_hir_core::stamp::{Reason, Stamped};
-    use axle_hir_core::verdict::{
-        AccessBytes, BoundsCheckPolicy, HirAllocStrategy, HirLenSource, IndexSignedness,
-    };
 
     use axle_sema_decisions::{recorder, Blocker, Decision, Outcome, Subject};
 

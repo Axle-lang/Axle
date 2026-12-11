@@ -70,11 +70,12 @@ pub fn run_deep_check_pipeline_unit(
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
+    use axle_hir_core::ids::HirNodeId;
+    use axle_hir_core::ty::HirType;
+
     use axle_hir::expr::{HirExpr, HirExprKind};
     use axle_hir::program::HirFunction;
     use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
-    use axle_hir_core::ids::HirNodeId;
-    use axle_hir_core::ty::HirType;
 
     use super::*;
 

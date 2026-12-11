@@ -13,12 +13,13 @@
 
 use std::collections::HashSet;
 
-use axle_hir::expr::{HirExpr, HirExprKind};
-use axle_hir::program::HirProgram;
-use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
 use axle_hir_core::ids::TypeId;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::FieldReceiverStorage;
+
+use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::program::HirProgram;
+use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
 
 /// Stamp every field read in the program.
 pub(crate) fn run(program: &mut HirProgram) {

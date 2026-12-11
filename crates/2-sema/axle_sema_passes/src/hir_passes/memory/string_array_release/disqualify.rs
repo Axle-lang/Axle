@@ -54,13 +54,14 @@
 
 use std::collections::{HashMap, HashSet};
 
+use axle_hir_core::ids::LocalId;
+
 use axle_hir::expr::{HirAssignExpr, HirExpr, HirExprKind, HirLValue};
 use axle_hir::program::HirFunction;
 use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir::visitor::{
     walk_hir_expr, walk_hir_function, walk_hir_lvalue, walk_hir_stmt, HirVisit,
 };
-use axle_hir_core::ids::LocalId;
 
 use crate::hir_analyses::ffi_string_ownership::{produces_owned_string, OwnedStringFacts};
 

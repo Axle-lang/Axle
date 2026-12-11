@@ -9,6 +9,10 @@
 
 use axle_common::abi::ASYNC_STATE_DONE;
 use axle_diagnostics::Span;
+use axle_hir_core::naming::{ASYNC_FRAME_PARAM_ID, ASYNC_STATE_FIELD_INDEX};
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::AccessBytes;
+
 use axle_hir::build::NodeBuilder;
 use axle_hir::expr::{HirAssignExpr, HirExpr, HirExprKind, HirFieldExpr, HirLValue};
 use axle_hir::program::NodeIdAllocator;
@@ -17,9 +21,6 @@ use axle_hir::visitor::{
     walk_hir_catch_clause_mut, walk_hir_expr_mut, walk_hir_lvalue_mut, walk_hir_stmt_mut,
     HirVisitMut,
 };
-use axle_hir_core::naming::{ASYNC_FRAME_PARAM_ID, ASYNC_STATE_FIELD_INDEX};
-use axle_hir_core::ty::HirType;
-use axle_hir_core::verdict::AccessBytes;
 
 use axle_sema_facts::cfg::unwind;
 
@@ -236,8 +237,9 @@ impl HirVisitMut for RefRewriter<'_> {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::program::{HirFunction, HirProgram};
     use axle_hir_core::ids::{HirNodeId, LocalId};
+
+    use axle_hir::program::{HirFunction, HirProgram};
 
     use super::*;
     use crate::hir_passes::concurrency::async_lowering::frame::build_for;

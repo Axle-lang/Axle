@@ -13,8 +13,9 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use axle_ast::declaration::{TraitDecl, TraitMethod};
 use axle_hir_core::ids::TypeId;
+
+use axle_ast::declaration::{TraitDecl, TraitMethod};
 
 use super::as_named;
 use crate::hir_builder::ctx::LowerCtx;

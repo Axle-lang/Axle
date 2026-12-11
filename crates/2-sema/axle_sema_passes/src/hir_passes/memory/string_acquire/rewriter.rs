@@ -8,14 +8,15 @@
 use std::collections::{HashMap, HashSet};
 use std::mem;
 
+use axle_hir_core::ids::{BuiltinId, FunctionId, LocalId, ParamId};
+use axle_hir_core::ty::HirType;
+
 use axle_hir::build::NodeBuilder;
 use axle_hir::expr::{CaptureSource, HirCallExpr, HirCallTarget, HirExpr, HirExprKind};
 use axle_hir::program::{HirFunction, NodeIdAllocator};
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir::visitor;
 use axle_hir::visitor::{walk_hir_expr_mut, walk_hir_stmt_mut, HirVisit, HirVisitMut};
-use axle_hir_core::ids::{BuiltinId, FunctionId, LocalId, ParamId};
-use axle_hir_core::ty::HirType;
 
 use axle_sema_facts::ownership::retention::OwnershipFacts;
 use axle_sema_facts::ownership::strings::OwnedStringProducers;

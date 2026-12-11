@@ -5,12 +5,13 @@
 //! emission can only see what the tree says, and codegen stores the value it
 //! is handed at the width it has.
 
+use axle_hir_core::ops::CastKind;
+use axle_hir_core::ty::HirType;
+
 use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir::program::{HirFunction, HirProgram};
 use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
-use axle_hir_core::ops::CastKind;
-use axle_hir_core::ty::HirType;
 
 use super::analyze_code;
 

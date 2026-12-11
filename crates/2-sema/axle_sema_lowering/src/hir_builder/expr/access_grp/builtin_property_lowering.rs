@@ -15,10 +15,11 @@
 //! (the bootstrap harness), never a node of the wrong type.
 
 use axle_diagnostics::Span;
-use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
 use axle_hir_core::tables::builtin_properties::PropertyLowering;
 use axle_hir_core::tables::builtins::id_for as builtin_id;
 use axle_hir_core::ty::HirType;
+
+use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
 
 use crate::hir_builder::bounds::len_source_of;
 use crate::hir_builder::ctx::LowerCtx;

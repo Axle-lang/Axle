@@ -21,8 +21,9 @@ pub mod super_call;
 pub mod synchronized;
 pub mod var_decl;
 
-use axle_ast::statement::{Block as AstBlock, Statement as AstStatement, StatementKind};
 use axle_diagnostics::Span;
+
+use axle_ast::statement::{Block as AstBlock, Statement as AstStatement, StatementKind};
 use axle_hir::stmt::{HirStmt, HirStmtKind};
 
 use super::ctx::LowerCtx;
@@ -183,10 +184,11 @@ pub(crate) fn convert_statement(ctx: &mut LowerCtx, stmt: &AstStatement) -> HirS
 
 #[cfg(test)]
 mod tests {
-    use axle_ast::declaration::Mutability;
-    use axle_ast::expression::{Expression, ExpressionKind};
     use axle_common::NodeId;
     use axle_diagnostics::Span;
+
+    use axle_ast::declaration::Mutability;
+    use axle_ast::expression::{Expression, ExpressionKind};
     use axle_hir::expr::HirExprKind;
 
     use super::*;

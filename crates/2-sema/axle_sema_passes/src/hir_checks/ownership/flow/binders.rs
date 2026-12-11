@@ -25,13 +25,14 @@
 
 use std::collections::{HashMap, HashSet};
 
+use axle_hir_core::ids::LocalId;
+use axle_hir_core::ty::HirType;
+
 use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir::pattern::HirPattern;
 use axle_hir::program::{HirLocal, HirProgram, HirTypeDef};
 use axle_hir::stmt::HirBlock;
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
-use axle_hir_core::ids::LocalId;
-use axle_hir_core::ty::HirType;
 
 use super::state::BindingKey;
 

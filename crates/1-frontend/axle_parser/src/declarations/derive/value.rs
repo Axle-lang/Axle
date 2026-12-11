@@ -10,8 +10,7 @@
 //! Neither posts a trait conformance: the equality is the presence of the
 //! `equals` method, which is what `==` resolves.
 
-use axle_ast::declaration::FunctionDecl;
-use axle_ast::declaration::{EnumDecl, EnumVariant, StructDecl};
+use axle_ast::declaration::{EnumDecl, EnumVariant, FunctionDecl, StructDecl};
 use axle_ast::expression::{BinaryOp, Expression};
 use axle_ast::pattern::Pattern;
 use axle_ast::types::AxleType;

@@ -15,16 +15,17 @@
 use std::collections::HashMap;
 use std::mem;
 
-use axle_ast::declaration::OwnershipKind;
 use axle_common::id_alloc::IdAllocator;
 use axle_diagnostics::Span;
-use axle_hir::expr::{HirExpr, HirExprKind};
-use axle_hir::program::{HirFunction, HirParameter};
-use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir_core::ids::{FunctionId, ParamId, TypeId};
 use axle_hir_core::naming;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::HirFunctionKind;
+
+use axle_ast::declaration::OwnershipKind;
+use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::program::{HirFunction, HirParameter};
+use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 
 use super::contract::{self, WholeRead};
 use super::copy_source::CopySource;

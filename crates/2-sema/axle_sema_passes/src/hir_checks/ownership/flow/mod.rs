@@ -86,8 +86,9 @@ mod walk;
 
 use std::collections::{HashMap, HashSet};
 
-use axle_hir::program::{HirFunction, HirProgram};
 use axle_hir_core::ids::{LocalId, ParamId};
+
+use axle_hir::program::{HirFunction, HirProgram};
 
 use axle_sema_facts::ownership::retention::OwnershipFacts;
 use axle_sema_facts::place::result_sources::ResultSources;
@@ -169,6 +170,10 @@ pub(super) fn run(program: &HirProgram, f: &HirFunction) -> Vec<SemanticError> {
 mod tests {
     use axle_common::{Mutability, OwnershipKind};
     use axle_diagnostics::Span;
+    use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, ParamId, TypeId};
+    use axle_hir_core::ty::HirType;
+    use axle_hir_core::verdict::SlotClass;
+
     use axle_hir::expr::{HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirMatch, HirMatchArm};
     use axle_hir::pattern::HirPattern;
     use axle_hir::program::{HirLocal, HirParameter, HirProgram};
@@ -176,9 +181,6 @@ mod tests {
         HirBlock, HirCatchClause, HirElse, HirStmt, HirStmtKind, HirThrowStmt, HirTryCatchStmt,
         HirVariableDecl,
     };
-    use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, ParamId, TypeId};
-    use axle_hir_core::ty::HirType;
-    use axle_hir_core::verdict::SlotClass;
 
     use super::*;
     use crate::error::ErrorCode;

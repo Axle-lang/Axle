@@ -327,26 +327,26 @@ src/
   operator.rs                                 99
   patterns.rs                                283
   types.rs                                   369
-  declarations/                             3342  (22 files)
+  declarations/                             3343  (22 files)
     annotations.rs                            79
     extern_marker.rs                         230
     functions.rs                             325
-    mod.rs                                   285
-    use_decl.rs                              161
-    derive/                                  988  (8 files)
-      build.rs                               272
+    mod.rs                                   286
+    use_decl.rs                              160
+    derive/                                  987  (8 files)
+      build.rs                               273
       clone.rs                                54
       eq.rs                                   58
       hashable.rs                             67
-      mod.rs                                 159
+      mod.rs                                 158
       ord.rs                                  64
       tostring.rs                             56
-      value.rs                               258
-    structs/                                1274  (9 files)
+      value.rs                               257
+    structs/                                1276  (9 files)
       class.rs                               292
       enum_decl.rs                           184
-      enum_from.rs                           155
-      exception.rs                            59
+      enum_from.rs                           156
+      exception.rs                            60
       mod.rs                                 205
       struct_decl.rs                         105
       trait_decl.rs                          125
@@ -370,9 +370,9 @@ src/
     unzeroed_array_tests.rs                   68  [test]
   messages/                                   76  (1 files)
     foreign_spellings.rs                      76
-  parser/                                   1037  (5 files)
+  parser/                                   1038  (5 files)
     cursor.rs                                337
-    mod.rs                                   271
+    mod.rs                                   272
     nesting_tests.rs                         381  [test]
     recovery.rs                              429
     tests.rs                                 644  [test]

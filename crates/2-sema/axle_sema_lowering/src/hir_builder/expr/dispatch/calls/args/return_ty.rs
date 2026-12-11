@@ -1,10 +1,11 @@
 //! Return-type lookup helpers for resolved call targets.
 
-use axle_hir::expr::HirCallTarget;
-use axle_hir::program::HirTypeDef;
 use axle_hir_core::ids::FunctionId;
 use axle_hir_core::tables::builtins;
 use axle_hir_core::ty::HirType;
+
+use axle_hir::expr::HirCallTarget;
+use axle_hir::program::HirTypeDef;
 
 use crate::hir_builder::ctx::LowerCtx;
 

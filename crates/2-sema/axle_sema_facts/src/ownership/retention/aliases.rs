@@ -6,10 +6,11 @@
 //! answers [`ResultAlias::Unread`], which every reader here takes as naming
 //! every argument it could.
 
-use axle_hir::expr::{HirCallExpr, HirCallTarget, HirExpr, HirExprKind};
 use axle_hir_core::ids::FunctionId;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::ResultAlias;
+
+use axle_hir::expr::{HirCallExpr, HirCallTarget, HirExpr, HirExprKind};
 
 use super::OwnershipFacts;
 

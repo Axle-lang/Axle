@@ -21,8 +21,9 @@
 //! methods and flagged on the declaration, so the formatter, which prints what
 //! the author wrote, leaves it out (`EnumDecl::written_methods`).
 
-use axle_ast::declaration::{EnumDecl, RawConversion, RAW_CONVERSION};
-use axle_ast::declaration::{FunctionDecl, OwnershipKind, Parameter, Visibility};
+use axle_ast::declaration::{
+    EnumDecl, FunctionDecl, OwnershipKind, Parameter, RawConversion, Visibility, RAW_CONVERSION,
+};
 use axle_ast::expression::{BinaryOp, Expression, ExpressionKind};
 use axle_ast::statement::{Block, Statement, StatementKind};
 use axle_ast::types::AxleType;
@@ -155,8 +156,7 @@ fn named(name: &str) -> AxleType {
 
 #[cfg(test)]
 mod tests {
-    use axle_ast::declaration::DeclarationKind;
-    use axle_ast::declaration::RawConversion;
+    use axle_ast::declaration::{DeclarationKind, RawConversion};
 
     use axle_lexer::tokenize;
 

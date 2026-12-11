@@ -7,16 +7,17 @@
 //! body. Without this, every recursive call would surface as
 //! `E0006 Wrong number of arguments`.
 
-use axle_ast::declaration::{
-    ClassDecl, ClassMember, ExceptionDecl, FunctionDecl, HasGenericParams, Parameter, StructDecl,
-};
-use axle_ast::types::AxleType;
 use axle_diagnostics::Span;
-use axle_hir::program::HirParameter;
 use axle_hir_core::ids::ParamId;
 use axle_hir_core::naming;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::HirFunctionKind;
+
+use axle_ast::declaration::{
+    ClassDecl, ClassMember, ExceptionDecl, FunctionDecl, HasGenericParams, Parameter, StructDecl,
+};
+use axle_ast::types::AxleType;
+use axle_hir::program::HirParameter;
 
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;

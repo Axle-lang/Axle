@@ -399,12 +399,13 @@ fn try_fold_in_place(expr: &mut HirExpr) {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::expr::{HirArithBinary, HirBitBinary, HirLValue, HirUnaryExpr};
-    use axle_hir::program::HirGlobal;
     use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId};
     use axle_hir_core::ops::{ArithOp, BitOp, CompoundOp, IncDecOp, UnaryOp};
     use axle_hir_core::ty::{HirType, ScalarSignedness};
     use axle_hir_core::verdict::{HirFunctionKind, SlotClass};
+
+    use axle_hir::expr::{HirArithBinary, HirBitBinary, HirLValue, HirUnaryExpr};
+    use axle_hir::program::HirGlobal;
 
     use super::*;
 
@@ -534,8 +535,9 @@ mod tests {
     /// references can fold to `16`.
     #[test]
     fn record_const_binding_accepts_foldable_arith_init() {
-        use axle_hir::stmt::HirVariableDecl;
         use axle_hir_core::ids::LocalId;
+
+        use axle_hir::stmt::HirVariableDecl;
         let stmt = HirStmt::new(
             HirStmtKind::VariableDecl(HirVariableDecl {
                 local: LocalId::new(3),
@@ -561,8 +563,9 @@ mod tests {
     /// `Local(K)` substitution, so the fits-gate refuses it.
     #[test]
     fn record_const_binding_rejects_out_of_range_init() {
-        use axle_hir::stmt::HirVariableDecl;
         use axle_hir_core::ids::LocalId;
+
+        use axle_hir::stmt::HirVariableDecl;
         let i8_lit = |v: i128| {
             HirExpr::new(
                 HirNodeId::new(0),
@@ -605,12 +608,13 @@ mod tests {
 
     #[test]
     fn const_local_reference_substitutes_to_literal() {
+        use axle_hir_core::ids::LocalId;
+
         // const N = 21; let x = N + 14;
         // After fold, the body's `Local(N) + 14` should collapse to
         // `IntLiteral(35)`.
         use axle_hir::program::HirLocal;
         use axle_hir::stmt::HirVariableDecl;
-        use axle_hir_core::ids::LocalId;
         let n_id = LocalId::new(0);
         let stmts = vec![
             HirStmt::new(

@@ -58,11 +58,12 @@ pub(crate) use instance::dispatch_vec_instance;
 pub(crate) use lane::build_lane_extract;
 pub(crate) use splat::splat_lane_scalar;
 
-use axle_ast::expression::Expression as AstExpression;
 use axle_diagnostics::Span;
-use axle_hir::expr::{HirCallTarget, HirExpr};
 use axle_hir_core::ty::HirType;
 use axle_hir_core::vector::{VectorOp, VectorShape};
+
+use axle_ast::expression::Expression as AstExpression;
+use axle_hir::expr::{HirCallTarget, HirExpr};
 
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;

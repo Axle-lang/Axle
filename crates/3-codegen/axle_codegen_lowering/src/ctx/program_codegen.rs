@@ -10,10 +10,11 @@
 //! * [`EmitState`] — per-function ephemeral state, in
 //!   [`super::emit_state`].
 
-use axle_hir::program::HirProgram;
-use axle_hir::query::indices::TypeIndices;
 use axle_hir_core::ids::{FunctionId, TypeId};
 use axle_hir_core::verdict::RefcountAtomicity;
+
+use axle_hir::program::HirProgram;
+use axle_hir::query::indices::TypeIndices;
 use axle_hir_exports::StdlibMetadata;
 
 use axle_codegen_llvm_kernel::ir::{Context, Value};

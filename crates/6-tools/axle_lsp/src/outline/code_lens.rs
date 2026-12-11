@@ -17,10 +17,11 @@ use std::collections::HashSet;
 
 use tower_lsp::lsp_types::{CodeLens, Command, Location, Range, Url};
 
-use axle_hir::program::HirTypeDef;
 use axle_hir_core::ids::{FunctionId, MethodId, TypeId};
 use axle_hir_core::naming;
 use axle_hir_core::verdict::HirFunctionKind;
+
+use axle_hir::program::HirTypeDef;
 
 use crate::navigation::references::{collect_reference_spans, declaration_span, RefTarget};
 use crate::navigation::type_nav;

@@ -16,6 +16,7 @@
 //! scrutinee so every later read of it is refused.
 
 use axle_diagnostics::Span;
+
 use axle_hir::expr::{
     HirCallExpr, HirExpr, HirExprKind, HirLValue, HirMatch, PlaceRef, RootBinding,
 };

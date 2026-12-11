@@ -38,15 +38,16 @@ use std::collections::HashSet;
 use std::mem;
 
 use axle_diagnostics::{Span, SyntheticReason};
+use axle_hir_core::ids::LocalId;
+use axle_hir_core::ops::{ArithOp, BitOp, CastKind};
+use axle_hir_core::ty::ScalarSignedness;
+
 use axle_hir::build::NodeBuilder;
 use axle_hir::expr::{HirBitBinary, HirExpr, HirExprKind};
 use axle_hir::program::{HirFunction, HirLambda, HirProgram, NodeIdAllocator};
 use axle_hir::visitor::{
     walk_hir_expr_mut, walk_hir_function_mut, walk_hir_lambda_mut, HirVisitMut,
 };
-use axle_hir_core::ids::LocalId;
-use axle_hir_core::ops::{ArithOp, BitOp, CastKind};
-use axle_hir_core::ty::ScalarSignedness;
 
 use crate::hir_analyses::relational::{proven_nonneg_locals, NonnegPremise};
 
@@ -398,12 +399,13 @@ fn match_self_times_lit<'a>(left: &'a HirExpr, right: &'a HirExpr) -> Option<(&'
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::expr::HirArithBinary;
-    use axle_hir::program::NodeIdAllocator;
-    use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
     use axle_hir_core::ids::{HirNodeId, LocalId};
     use axle_hir_core::ty::HirType;
     use axle_hir_core::verdict::{ArithOverflow, OverflowSafety};
+
+    use axle_hir::expr::HirArithBinary;
+    use axle_hir::program::NodeIdAllocator;
+    use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 
     use super::*;
 
@@ -993,6 +995,7 @@ mod tests {
     #[test]
     fn test_strength_reduce_stepped_counter_dividend_keeps_signed_division() {
         use axle_common::Mutability;
+
         use axle_hir::expr::{HirAssignExpr, HirLValue};
         use axle_hir::stmt::HirVariableDecl;
 

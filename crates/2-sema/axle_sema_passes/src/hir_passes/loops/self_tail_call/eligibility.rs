@@ -7,13 +7,14 @@
 //! conservative, since a refused rewrite costs a stack frame per call while a
 //! wrong one changes what the program computes.
 
+use axle_hir_core::ids::FunctionId;
+use axle_hir_core::verdict::{HirFunctionKind, ParamPassing};
+
 use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
 use axle_hir::program::{HirFunction, HirParameter};
 use axle_hir::query::control_flow::TailExpression;
 use axle_hir::stmt::{HirBlock, HirStmtKind};
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
-use axle_hir_core::ids::FunctionId;
-use axle_hir_core::verdict::{HirFunctionKind, ParamPassing};
 
 /// Structural gates (see the module doc). Cheap checks first.
 pub(super) fn is_eligible(f: &HirFunction) -> bool {

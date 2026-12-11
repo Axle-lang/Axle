@@ -2,10 +2,11 @@
 //! conversion; the condition's proof is propagated into both branch frames by
 //! the `with_narrowed_guard` calls below.
 
+use axle_diagnostics::Span;
+
 use axle_ast::expression::Expression as AstExpression;
 use axle_ast::statement::Block as AstBlock;
 use axle_ast::statement::Statement as AstStatement;
-use axle_diagnostics::Span;
 use axle_hir::stmt::{HirElse, HirIfStmt, HirStmt, HirStmtKind};
 
 use super::{block, convert_statement};
@@ -69,8 +70,9 @@ pub(crate) fn check(
 
 #[cfg(test)]
 mod tests {
-    use axle_ast::expression::{Expression, ExpressionKind};
     use axle_common::NodeId;
+
+    use axle_ast::expression::{Expression, ExpressionKind};
 
     use super::*;
 

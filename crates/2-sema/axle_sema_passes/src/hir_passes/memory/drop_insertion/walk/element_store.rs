@@ -43,8 +43,7 @@ use std::mem;
 use axle_common::Mutability;
 use axle_diagnostics::Span;
 use axle_hir_core::ids::TypeId;
-use axle_hir_core::ty::ElementClassFacts;
-use axle_hir_core::ty::HirType;
+use axle_hir_core::ty::{ElementClassFacts, HirType};
 use axle_hir_core::verdict::{
     AccessBytes, ArrayElementCleanup, ElementOwnership, LeakReason, SlotOwnership,
 };

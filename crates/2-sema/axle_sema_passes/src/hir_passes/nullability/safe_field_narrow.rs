@@ -73,12 +73,13 @@ impl HirVisitMut for SafeFieldNarrow {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::expr::{HirExpr, HirExprKind, HirFieldExpr};
-    use axle_hir::program::{HirFunction, HirLambda, HirProgram};
-    use axle_hir::stmt::HirBlock;
     use axle_hir_core::ids::{HirNodeId, LambdaId, TypeId};
     use axle_hir_core::ty::HirType;
     use axle_hir_core::verdict::AccessBytes;
+
+    use axle_hir::expr::{HirExpr, HirExprKind, HirFieldExpr};
+    use axle_hir::program::{HirFunction, HirLambda, HirProgram};
+    use axle_hir::stmt::HirBlock;
 
     use super::*;
 

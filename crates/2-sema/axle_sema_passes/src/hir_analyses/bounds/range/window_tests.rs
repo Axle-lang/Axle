@@ -9,16 +9,17 @@
 
 use axle_common::Mutability;
 use axle_diagnostics::Span;
+use axle_hir_core::ids::{HirNodeId, LocalId, ParamId};
+use axle_hir_core::naming::Visibility;
+use axle_hir_core::ops::{ArithOp, CastKind, CmpOp, LogicOp};
+use axle_hir_core::ty::{BoundedWindow, HirType, ScalarSignedness};
+
 use axle_hir::expr::{
     HirArithBinary, HirAssignExpr, HirCastExpr, HirCmpBinary, HirExpr, HirExprKind, HirFieldExpr,
     HirLValue, HirLogicBinary,
 };
 use axle_hir::program::{HirField, HirFunction, HirLocal, HirParameter, HirProgram, HirTypeDef};
 use axle_hir::stmt::{HirBlock, HirIfStmt, HirStmt, HirStmtKind, HirVariableDecl};
-use axle_hir_core::ids::{HirNodeId, LocalId, ParamId};
-use axle_hir_core::naming::Visibility;
-use axle_hir_core::ops::{ArithOp, CastKind, CmpOp, LogicOp};
-use axle_hir_core::ty::{BoundedWindow, HirType, ScalarSignedness};
 
 use super::prove_windows;
 

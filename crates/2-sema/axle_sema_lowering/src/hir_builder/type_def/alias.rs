@@ -1,7 +1,8 @@
 //! [`TypeAliasDecl`] → [`HirTypeDef::Alias`] lowering.
 
-use axle_ast::declaration::TypeAliasDecl;
 use axle_diagnostics::Span;
+
+use axle_ast::declaration::TypeAliasDecl;
 use axle_hir::program::HirTypeDef;
 
 use crate::hir_builder::ctx::LowerCtx;

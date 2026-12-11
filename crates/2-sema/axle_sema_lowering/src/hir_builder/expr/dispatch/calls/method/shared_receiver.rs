@@ -20,11 +20,12 @@
 
 use axle_common::OwnershipKind;
 use axle_diagnostics::Span;
-use axle_hir::expr::{HirCastExpr, HirExpr, HirExprKind};
-use axle_hir::program::HirTypeDef;
 use axle_hir_core::ids::FunctionId;
 use axle_hir_core::ops::CastKind;
 use axle_hir_core::ty::{HirType, ScalarSignedness};
+
+use axle_hir::expr::{HirCastExpr, HirExpr, HirExprKind};
+use axle_hir::program::HirTypeDef;
 
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;

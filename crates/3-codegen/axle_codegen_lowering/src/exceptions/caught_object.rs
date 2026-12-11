@@ -6,6 +6,7 @@
 //! `axle_exception_free`.
 
 use axle_common::abi::symbol;
+
 use axle_hir::stmt::HirCatchClause;
 
 use axle_codegen_kernel::unwinding::{Floor, Pending, Termination};

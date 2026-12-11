@@ -8,11 +8,12 @@
 use tower_lsp::lsp_types::{Location, Position, Url};
 
 use axle_diagnostics::Span;
+use axle_hir_core::ids::{HirNodeId, LocalId, ParamId, TypeId};
+use axle_hir_core::ty::HirType;
+
 use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
 use axle_hir::program::{HirFunction, HirProgram, HirTypeDef};
 use axle_hir::visitor::{walk_hir_expr, walk_hir_program, HirVisit};
-use axle_hir_core::ids::{HirNodeId, LocalId, ParamId, TypeId};
-use axle_hir_core::ty::HirType;
 
 use super::references::classify_cursor;
 use super::unit_view::UnitView;

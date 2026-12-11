@@ -31,9 +31,10 @@
 //! doubled maximum, and `&` by whichever operand is provably non-negative, literal
 //! or not.
 
-use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir_core::ops::UnaryOp;
 use axle_interval::Interval;
+
+use axle_hir::expr::{HirExpr, HirExprKind};
 
 use axle_sema_facts::int::transfers;
 use axle_sema_facts::int::ty_range::{self, int_type_range};

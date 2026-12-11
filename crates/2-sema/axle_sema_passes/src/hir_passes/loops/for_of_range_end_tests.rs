@@ -1,10 +1,11 @@
-use axle_hir::expr::{HirAssignExpr, HirCallExpr, HirCallTarget, HirFieldExpr, HirRangeBinary};
-use axle_hir::program::HirLocal;
-use axle_hir::stmt::HirLoopMeta;
 use axle_hir_core::ids::{FunctionId, HirNodeId, TypeId};
 use axle_hir_core::stamp::{PassId, Reason, Stamped};
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::{BoundsCheckPolicy, RangeSignedness};
+
+use axle_hir::expr::{HirAssignExpr, HirCallExpr, HirCallTarget, HirFieldExpr, HirRangeBinary};
+use axle_hir::program::HirLocal;
+use axle_hir::stmt::HirLoopMeta;
 
 use super::*;
 use crate::tests::{analyze_code, user_fn};

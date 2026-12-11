@@ -12,9 +12,10 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_common::{abi, IntKind};
-use axle_hir::program::{HirField, HirProgram, HirTypeDef};
 use axle_hir_core::ids::TypeId;
 use axle_hir_core::ty::HirType;
+
+use axle_hir::program::{HirField, HirProgram, HirTypeDef};
 
 use axle_codegen_llvm_kernel::types::{Packing, Repr};
 

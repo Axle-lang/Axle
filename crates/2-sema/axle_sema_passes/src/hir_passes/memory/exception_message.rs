@@ -25,12 +25,13 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_common::abi::EXCEPTION_MESSAGE_FIELD_INDEX;
+use axle_hir_core::ids::{FunctionId, ParamId, TypeId};
+use axle_hir_core::verdict::HirFunctionKind;
+
 use axle_hir::expr::{CaptureSource, HirExpr, HirExprKind, HirLValue};
 use axle_hir::program::{HirParameter, HirProgram};
 use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_expr, walk_hir_function, walk_hir_stmt, HirVisit};
-use axle_hir_core::ids::{FunctionId, ParamId, TypeId};
-use axle_hir_core::verdict::HirFunctionKind;
 
 use axle_sema_facts::call::resolve::ALLOC_SELF_OFFSET;
 

@@ -12,9 +12,10 @@
 //! as proving nothing. This file is the one writer of
 //! [`HirCastExpr::discharge_window_check`].
 
-use axle_hir::expr::HirCastExpr;
 use axle_interval::arith_fit::{value_verdict, FitVerdict, ValueObligation};
 use axle_interval::Interval;
+
+use axle_hir::expr::HirCastExpr;
 
 /// Withdraw the store check of `cast` when `operand` is proven inside its
 /// window; a cast that is not a store check is left alone.
@@ -37,10 +38,11 @@ pub(super) fn discharge_proven_window(cast: &mut HirCastExpr, operand: Interval)
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::expr::{HirExpr, HirExprKind};
     use axle_hir_core::ids::HirNodeId;
     use axle_hir_core::ops::CastKind;
     use axle_hir_core::ty::{BoundedWindow, HirType, ScalarSignedness};
+
+    use axle_hir::expr::{HirExpr, HirExprKind};
 
     use super::*;
 

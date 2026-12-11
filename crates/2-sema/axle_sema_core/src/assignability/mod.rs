@@ -12,10 +12,11 @@
 mod rules;
 
 use axle_common::IntBits;
-use axle_hir::expr::{HirExpr, HirExprKind};
-use axle_hir::program::{HirProgram, HirTypeDef};
 use axle_hir_core::ids::TypeId;
 use axle_hir_core::ty::{Conversion, HirType};
+
+use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::program::{HirProgram, HirTypeDef};
 
 /// The class a plain `new T(...)` (a `HeapAlloc`) allocates when it flows into
 /// a refcounted `HeapShared` slot, else `None`.

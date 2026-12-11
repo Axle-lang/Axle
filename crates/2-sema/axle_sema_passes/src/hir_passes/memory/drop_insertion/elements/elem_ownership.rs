@@ -39,12 +39,13 @@
 
 use std::collections::HashSet;
 
+use axle_hir_core::ids::{LocalId, TypeId};
+use axle_hir_core::ty::HirType;
+
 use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind, SlotFill};
 use axle_hir::program::{HirFunction, HirTypeDef};
 use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_function, walk_hir_stmt, HirVisit};
-use axle_hir_core::ids::{LocalId, TypeId};
-use axle_hir_core::ty::HirType;
 
 use axle_sema_facts::ownership::reclaim::{is_fresh_owned_alloc_with, FreshTemps};
 use axle_sema_facts::ownership::retention::OwnershipFacts;

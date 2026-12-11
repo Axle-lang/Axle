@@ -20,6 +20,8 @@
 use std::collections::HashSet;
 
 use axle_diagnostics::{SourceId, Span};
+use axle_hir_core::ids::LocalId;
+
 use axle_hir::expr::HirMatchArm;
 use axle_hir::program::HirFunction;
 use axle_hir::stmt::{HirBlock, HirCatchClause, HirStmt, HirStmtKind};
@@ -27,7 +29,6 @@ use axle_hir::visitor::{
     walk_hir_block, walk_hir_catch_clause, walk_hir_function, walk_hir_match_arm, walk_hir_stmt,
     HirVisit,
 };
-use axle_hir_core::ids::LocalId;
 
 /// A source position a name is written at.
 #[derive(Debug, Clone, Copy)]
@@ -143,11 +144,12 @@ impl HirVisit for ScopeAt {
 mod tests {
     use axle_common::Mutability;
     use axle_diagnostics::Span;
+    use axle_hir_core::ids::HirNodeId;
+    use axle_hir_core::ty::HirType;
+
     use axle_hir::expr::{HirExpr, HirExprKind};
     use axle_hir::program::HirLocal;
     use axle_hir::stmt::{HirForOfStmt, HirForPattern, HirLoopMeta, HirVariableDecl};
-    use axle_hir_core::ids::HirNodeId;
-    use axle_hir_core::ty::HirType;
 
     use super::*;
 

@@ -11,13 +11,14 @@ use std::collections::HashSet;
 
 use axle_common::Mutability;
 use axle_diagnostics::Span;
+use axle_hir_core::ids::{CleanupSetId, HirNodeId, LocalId};
+use axle_hir_core::naming;
+use axle_hir_core::ty::HirType;
+
 use axle_hir::build;
 use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind, UnwindCleanups};
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirVariableDecl};
 use axle_hir::visitor::{walk_hir_expr, HirStmtRewrite, HirVisit};
-use axle_hir_core::ids::{CleanupSetId, HirNodeId, LocalId};
-use axle_hir_core::naming;
-use axle_hir_core::ty::HirType;
 
 use axle_sema_facts::cfg::unwind;
 
@@ -398,13 +399,14 @@ impl HirVisit for CallIdCollector {
 mod tests {
     use std::collections::HashSet;
 
+    use axle_hir_core::ids::{FunctionId, TypeId};
+    use axle_hir_core::ty::ArraySize;
+    use axle_hir_core::verdict::{HirAllocStrategy, LastDrop};
+
     use axle_hir::expr::{
         CallEffect, HirAllocation, HirAwait, HirCallExpr, HirCallTarget, WithheldLevel,
     };
     use axle_hir::stmt::HirCatchClause;
-    use axle_hir_core::ids::{FunctionId, TypeId};
-    use axle_hir_core::ty::ArraySize;
-    use axle_hir_core::verdict::{HirAllocStrategy, LastDrop};
 
     use super::*;
     use crate::hir_passes::memory::drop_insertion::test_support::Fixture;

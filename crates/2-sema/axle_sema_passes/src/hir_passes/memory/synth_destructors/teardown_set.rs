@@ -28,10 +28,11 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_common::limits;
-use axle_hir::program::{HirField, HirProgram, HirTypeDef};
 use axle_hir_core::ids::TypeId;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::FieldSlot;
+
+use axle_hir::program::{HirField, HirProgram, HirTypeDef};
 
 use axle_hir_core::ty::hierarchy::walk_chain;
 use axle_sema_kernel::dataflow;

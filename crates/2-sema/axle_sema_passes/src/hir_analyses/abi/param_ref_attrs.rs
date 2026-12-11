@@ -45,9 +45,10 @@
 
 use std::collections::HashSet;
 
+use axle_hir_core::verdict::{ParamAbiAttrs, ParamPassing};
+
 use axle_hir::program::HirProgram;
 use axle_hir::visitor::HirVisit;
-use axle_hir_core::verdict::{ParamAbiAttrs, ParamPassing};
 
 use axle_sema_facts::ownership::param::capture::captured_params;
 
@@ -110,15 +111,16 @@ pub(crate) fn run(program: &mut HirProgram) {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
+    use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, ParamId, TypeId};
+    use axle_hir_core::ops::{ArithOp, IncDecOp};
+    use axle_hir_core::ty::HirType;
+    use axle_hir_core::verdict::{AccessBytes, HirLenSource};
+
     use axle_hir::expr::{
         HirAssignExpr, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirFieldExpr,
         HirIncDecExpr, HirLValue,
     };
     use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
-    use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, ParamId, TypeId};
-    use axle_hir_core::ops::{ArithOp, IncDecOp};
-    use axle_hir_core::ty::HirType;
-    use axle_hir_core::verdict::{AccessBytes, HirLenSource};
 
     use super::*;
     use crate::tests::analyze_code;

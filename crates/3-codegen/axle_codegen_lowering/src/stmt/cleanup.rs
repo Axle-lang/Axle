@@ -11,8 +11,9 @@
 //! exception to the `lower_`/`emit_` naming rule).
 
 use axle_common::abi::symbol;
-use axle_hir::expr::{CallEffect, HirCallExpr, HirCallTarget, HirExpr, HirExprKind};
 use axle_hir_core::ty::HirType;
+
+use axle_hir::expr::{CallEffect, HirCallExpr, HirCallTarget, HirExpr, HirExprKind};
 
 use crate::alloc::dtor;
 use crate::ctx::llvm_helpers::ExpectPointer;
@@ -125,11 +126,12 @@ pub(crate) fn lower_stack_dtor<'ctx, 'hir>(
 mod tests {
     use axle_common::abi::symbol;
     use axle_diagnostics::Span;
+    use axle_hir_core::ids::{HirNodeId, ParamId};
+    use axle_hir_core::ty::HirType;
+
     use axle_hir::expr::{HirExpr, HirExprKind};
     use axle_hir::program::{HirFunction, HirParameter, HirProgram, HirTypeDef};
     use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
-    use axle_hir_core::ids::{HirNodeId, ParamId};
-    use axle_hir_core::ty::HirType;
 
     use axle_codegen_llvm_kernel::ir::Context;
 

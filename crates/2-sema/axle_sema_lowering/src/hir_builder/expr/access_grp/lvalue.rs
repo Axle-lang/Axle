@@ -7,13 +7,14 @@
 //! pushes a diagnostic and returns `HirLValue::Error` — no sentinel
 //! `TypeId(0)` or `LocalId(0)` flows into codegen.
 
-use axle_ast::declaration::Mutability;
-use axle_ast::expression::{Expression as AstExpression, ExpressionKind};
 use axle_diagnostics::Span;
-use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
 use axle_hir_core::ids::TypeId;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::{AccessBytes, IndexSignedness};
+
+use axle_ast::declaration::Mutability;
+use axle_ast::expression::{Expression as AstExpression, ExpressionKind};
+use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
 
 use super::access::{self, self_field_ref};
 use crate::error::SemanticError;
@@ -280,11 +281,12 @@ fn try_self_field_lvalue(ctx: &mut LowerCtx, name: &str, span: Span) -> Option<H
 
 #[cfg(test)]
 mod tests {
-    use axle_ast::expression::{Expression, ExpressionKind};
     use axle_common::NodeId;
     use axle_diagnostics::Span;
     use axle_hir_core::ids::{LocalId, ParamId};
     use axle_hir_core::ty::{ArraySize, HirType};
+
+    use axle_ast::expression::{Expression, ExpressionKind};
 
     use super::*;
     use crate::error::ErrorCode;

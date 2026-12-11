@@ -15,10 +15,11 @@
 //! (`param_idx` + resolved `bound_trait_ids`) resolved; the class's own
 //! method table and `GenericsCtx::param_bounds` entry are left as they were.
 
-use axle_ast::declaration::{ClassDecl, WhenBlock};
 use axle_diagnostics::Span;
-use axle_hir::program::WhenMethod;
 use axle_hir_core::ids::TypeId;
+
+use axle_ast::declaration::{ClassDecl, WhenBlock};
+use axle_hir::program::WhenMethod;
 
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;

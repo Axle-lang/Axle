@@ -31,10 +31,11 @@
 use std::collections::HashSet;
 use std::mem;
 
+use axle_hir_core::ids::LocalId;
+
 use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
 use axle_hir::program::HirProgram;
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
-use axle_hir_core::ids::LocalId;
 
 use super::overwritten_fields::OverwrittenFields;
 use super::owned_graph::{ContainerTier, OwnedGraphInputs, OwnedGraphScan};
@@ -128,14 +129,15 @@ impl HirVisitMut for ChildPromoter {
 mod tests {
     use axle_common::Mutability;
     use axle_diagnostics::Span;
-    use axle_hir::expr::{HirAllocation, HirAssignExpr, HirCompoundExpr};
-    use axle_hir::program::{HirField, HirFunction, HirLocal, HirParameter, HirTypeDef};
-    use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirVariableDecl};
     use axle_hir_core::ids::{FunctionId, HirNodeId, ParamId, TypeId};
     use axle_hir_core::naming::Visibility;
     use axle_hir_core::ops::{ArithOp, CompoundOp};
     use axle_hir_core::ty::HirType;
     use axle_hir_core::verdict::{AccessBytes, CtorDisposition, HirAllocStrategy, HirFunctionKind};
+
+    use axle_hir::expr::{HirAllocation, HirAssignExpr, HirCompoundExpr};
+    use axle_hir::program::{HirField, HirFunction, HirLocal, HirParameter, HirTypeDef};
+    use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirVariableDecl};
 
     use super::super::owned_graph::Refusal;
     use super::*;

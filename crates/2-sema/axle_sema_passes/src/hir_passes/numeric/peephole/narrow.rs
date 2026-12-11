@@ -6,9 +6,10 @@
 //! narrowed comparison is still a bool-typed `CmpBinary` the reflexive and
 //! bool-literal folds may examine in the same visit.
 
-use axle_hir::expr::{HirCastExpr, HirCmpBinary, HirExpr, HirExprKind};
 use axle_hir_core::ops::{CastKind, CmpOp};
 use axle_hir_core::ty::{HirType, ScalarSignedness};
+
+use axle_hir::expr::{HirCastExpr, HirCmpBinary, HirExpr, HirExprKind};
 
 /// Collapse a redundant width hop.
 ///

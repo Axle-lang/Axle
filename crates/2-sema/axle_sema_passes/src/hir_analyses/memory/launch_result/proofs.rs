@@ -7,13 +7,14 @@
 
 use std::collections::HashSet;
 
+use axle_hir_core::ids::LocalId;
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::SpawnRuntime;
+
 use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
 use axle_hir::program::{DeclaredNativeResult, HirFunction, HirProgram};
 use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_stmt, HirVisit};
-use axle_hir_core::ids::LocalId;
-use axle_hir_core::ty::HirType;
-use axle_hir_core::verdict::SpawnRuntime;
 
 use axle_sema_facts::ownership::retention::OwnershipFacts;
 use axle_sema_facts::ownership::strings::OwnedStringProducers;

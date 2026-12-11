@@ -32,8 +32,9 @@
 
 use std::collections::HashMap;
 
-use axle_hir::program::HirProgram;
 use axle_hir_core::ids::TypeId;
+
+use axle_hir::program::HirProgram;
 
 /// Fill `program.trait_impl_closure` with one entry per trait that has
 /// at least one concrete implementer. Idempotent: clears the map first
@@ -52,8 +53,9 @@ pub(crate) fn run(program: &mut HirProgram) {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::program::HirProgram;
     use axle_hir_core::ids::{FunctionId, TypeId};
+
+    use axle_hir::program::HirProgram;
 
     use super::*;
 

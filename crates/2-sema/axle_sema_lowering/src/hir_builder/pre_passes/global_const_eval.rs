@@ -29,11 +29,12 @@
 //! [`FoldedConst::poison`], so the constants above it fold silently and the
 //! mistake is reported once.
 
+use axle_diagnostics::Span;
+use axle_hir_core::ty::HirType;
+
 use axle_ast::declaration::VariableDecl;
 use axle_ast::expression::{BinaryOp, Expression, ExpressionKind, UnaryOp};
 use axle_ast::types::AxleType;
-use axle_diagnostics::Span;
-use axle_hir_core::ty::HirType;
 
 use super::folded_const::FoldedConst;
 use super::global_const_fold as fold;

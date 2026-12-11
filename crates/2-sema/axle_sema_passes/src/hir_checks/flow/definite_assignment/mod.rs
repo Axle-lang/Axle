@@ -107,12 +107,13 @@ impl AssignmentFacts for UninitializedReads<'_> {
 mod tests {
     use axle_common::Mutability;
     use axle_diagnostics::Span;
-    use axle_hir::expr::{HirAssignExpr, HirExpr, HirExprKind, HirLValue};
-    use axle_hir::program::{HirFunction, HirLocal};
-    use axle_hir::stmt::{HirBlock, HirElse, HirIfStmt, HirStmt, HirStmtKind, HirVariableDecl};
     use axle_hir_core::ids::{FunctionId, HirNodeId};
     use axle_hir_core::ty::HirType;
     use axle_hir_core::verdict::HirFunctionKind;
+
+    use axle_hir::expr::{HirAssignExpr, HirExpr, HirExprKind, HirLValue};
+    use axle_hir::program::{HirFunction, HirLocal};
+    use axle_hir::stmt::{HirBlock, HirElse, HirIfStmt, HirStmt, HirStmtKind, HirVariableDecl};
 
     use super::*;
     use crate::error::ErrorCode;

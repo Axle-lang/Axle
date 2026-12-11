@@ -4,9 +4,10 @@
 //! branching pattern, not a bitwise op.
 
 use axle_diagnostics::Span;
-use axle_hir::expr::{HirExpr, HirExprKind, HirLogicBinary};
 use axle_hir_core::ops::LogicOp;
 use axle_hir_core::ty::HirType;
+
+use axle_hir::expr::{HirExpr, HirExprKind, HirLogicBinary};
 
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;

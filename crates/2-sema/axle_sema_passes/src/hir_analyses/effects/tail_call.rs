@@ -25,11 +25,12 @@
 //! requires matching ABIs and stack-frame discipline the frontend
 //! does not verify, so it is the TCE rewriter's responsibility.
 
+use axle_hir_core::verdict::TailPosition;
+
 use axle_hir::expr::{HirCallExpr, HirExpr, HirExprKind};
 use axle_hir::program::HirProgram;
 use axle_hir::stmt::{HirBlock, HirElse, HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
-use axle_hir_core::verdict::TailPosition;
 
 /// Stamp `effect.tail_position` on every call: `Tail` for a recognised site,
 /// `No` for every other. Stamped both ways, so a rerun after the
@@ -148,6 +149,9 @@ mod tests {
     use std::collections::HashSet;
 
     use axle_diagnostics::Span;
+    use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, TypeId};
+    use axle_hir_core::ty::HirType;
+
     use axle_hir::expr::{HirCallExpr, HirCallTarget, HirExpr, HirExprKind};
     use axle_hir::program::{HirFunction, HirProgram};
     use axle_hir::stmt::{
@@ -155,8 +159,6 @@ mod tests {
         HirStmtKind, HirTryCatchStmt, HirWhileStmt,
     };
     use axle_hir::visitor::{walk_hir_expr, HirVisit};
-    use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, TypeId};
-    use axle_hir_core::ty::HirType;
 
     use super::*;
 

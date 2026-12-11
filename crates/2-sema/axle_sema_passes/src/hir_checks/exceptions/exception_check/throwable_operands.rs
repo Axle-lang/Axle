@@ -8,9 +8,10 @@
 //! the walk keeps the state they are asked against: the catch stack and the
 //! declared set.
 
+use axle_hir_core::ty::HirType;
+
 use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir::pretty::pretty_type;
-use axle_hir_core::ty::HirType;
 
 use super::ExceptionVisitor;
 use crate::error::SemanticError;

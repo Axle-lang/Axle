@@ -11,12 +11,13 @@
 //! the bound and body across the main range, the tail range and both loops, so
 //! every reuse would otherwise carry one `HirNodeId` on several nodes.
 
+use axle_hir_core::ids::HirNodeId;
+use axle_hir_core::stamp::Reason;
+
 use axle_hir::build::NodeBuilder;
 use axle_hir::program::NodeIdAllocator;
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_block_mut, HirVisitMut};
-use axle_hir_core::ids::HirNodeId;
-use axle_hir_core::stamp::Reason;
 
 use axle_sema_decisions::{record, Decision, Outcome, Subject};
 use axle_sema_kernel::pass::Changed;

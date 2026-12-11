@@ -29,13 +29,14 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_common::limits;
-use axle_hir::expr::{ExprWrite, HirExpr, HirExprKind, HirLValue, RootBinding};
-use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirVariableDecl};
-use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir_core::ids::LocalId;
 use axle_hir_core::ops::CastKind;
 use axle_hir_core::ty::{HirType, ProvenAlign};
 use axle_hir_core::verdict::HirAllocStrategy;
+
+use axle_hir::expr::{ExprWrite, HirExpr, HirExprKind, HirLValue, RootBinding};
+use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirVariableDecl};
+use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 
 /// What one body's declarations prove about the alignment of its bindings.
 #[derive(Debug, Default)]
@@ -286,10 +287,11 @@ fn allocation_is_aligned(strategy: HirAllocStrategy) -> bool {
 mod tests {
     use axle_common::{DataInit, Mutability};
     use axle_diagnostics::Span;
-    use axle_hir::expr::{HirAssignExpr, HirCallExpr, HirCallTarget, HirCastExpr, HirNewArray};
-    use axle_hir::stmt::{HirStmt, HirStmtKind};
     use axle_hir_core::ids::{FunctionId, HirNodeId};
     use axle_hir_core::ty::ArraySize;
+
+    use axle_hir::expr::{HirAssignExpr, HirCallExpr, HirCallTarget, HirCastExpr, HirNewArray};
+    use axle_hir::stmt::{HirStmt, HirStmtKind};
 
     use super::*;
 

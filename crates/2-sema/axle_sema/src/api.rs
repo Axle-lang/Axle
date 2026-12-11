@@ -10,10 +10,11 @@
 
 use std::rc::Rc;
 
-use axle_ast::program::Program;
 use axle_common::target::TargetFacts;
-use axle_hir::program::HirProgram;
 use axle_hir_core::ids::CrateId;
+
+use axle_ast::program::Program;
+use axle_hir::program::HirProgram;
 use axle_hir_exports::StdlibMetadata;
 
 use axle_sema_core::options::{EntryPoint, OptionalPasses, TrivialInlining, UnreachedBodies};

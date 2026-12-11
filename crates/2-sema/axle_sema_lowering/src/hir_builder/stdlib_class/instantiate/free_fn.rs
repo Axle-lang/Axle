@@ -19,10 +19,11 @@ use std::collections::HashSet;
 use std::mem;
 
 use axle_diagnostics::Span;
-use axle_hir::expr::HirExpr;
-use axle_hir::program::HirFunction;
 use axle_hir_core::ids::{FunctionId, TypeId};
 use axle_hir_core::ty::HirType;
+
+use axle_hir::expr::HirExpr;
+use axle_hir::program::HirFunction;
 
 use super::body_subst::BodySubstituter;
 use super::rebinding::Rebinding;

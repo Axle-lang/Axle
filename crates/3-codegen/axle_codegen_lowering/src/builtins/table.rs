@@ -5,8 +5,9 @@
 //! [`BuiltinRouter`] per compilation, refusing a row the spec does not know.
 
 use axle_common::abi::fn_name;
-use axle_hir::expr::HirExpr;
 use axle_hir_core::tables::builtins;
+
+use axle_hir::expr::HirExpr;
 
 use axle_codegen_kernel::dispatch::{Arity, BuiltinDispatcher};
 use axle_codegen_llvm_kernel::ir::Value;

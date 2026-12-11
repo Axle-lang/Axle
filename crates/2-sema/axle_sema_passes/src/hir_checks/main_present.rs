@@ -12,10 +12,11 @@
 //! other than `i32` / `void` — is the likelier mistake, and is reported at
 //! its own declaration with the shape it has, rather than as a missing one.
 
-use axle_hir::pretty;
-use axle_hir::program::{HirFunction, HirProgram};
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::HirFunctionKind;
+
+use axle_hir::pretty;
+use axle_hir::program::{HirFunction, HirProgram};
 
 use crate::error::{program_start_span, SemanticError};
 
@@ -66,10 +67,11 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::program::{HirFunction, HirParameter};
-    use axle_hir::stmt::HirBlock;
     use axle_hir_core::ids::FunctionId;
     use axle_hir_core::ty::HirType;
+
+    use axle_hir::program::{HirFunction, HirParameter};
+    use axle_hir::stmt::HirBlock;
 
     use super::*;
     use crate::error::ErrorCode;

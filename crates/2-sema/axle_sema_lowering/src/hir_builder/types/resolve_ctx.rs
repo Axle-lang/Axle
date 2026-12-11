@@ -8,13 +8,14 @@
 //! depends on what has been registered so far beyond the two tables it is
 //! handed.
 
-use axle_ast::declaration::ExternAbi;
-use axle_ast::types::AxleType;
 use axle_diagnostics::Span;
 use axle_hir_core::naming;
 use axle_hir_core::naming::{FUTURE_TYPE_NAME, RANGE_TYPE_NAME, SHARED_TYPE_NAME, WEAK_TYPE_NAME};
 use axle_hir_core::ty::{ArraySize, FnAbi, FunctionSig, HirType, TupleShape};
 use axle_hir_core::vector::{VectorElem, VectorShape};
+
+use axle_ast::declaration::ExternAbi;
+use axle_ast::types::AxleType;
 
 use super::bounded_window::WrittenWindow;
 use super::{names::builtin_generic_wrapper, names::parse_simd_vec_name, tables, type_param_index};

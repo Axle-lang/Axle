@@ -32,10 +32,11 @@
 
 use std::collections::{HashMap, HashSet};
 
-use axle_hir::program::HirFunction;
-use axle_hir::visitor::walk_hir_block;
 use axle_hir_core::ids::{HirNodeId, LocalId};
 use axle_hir_core::verdict::LaunchJoins;
+
+use axle_hir::program::HirFunction;
+use axle_hir::visitor::walk_hir_block;
 
 use axle_sema_facts::ownership::retention::OwnershipFacts;
 
@@ -233,6 +234,10 @@ enum LaunchUse {
 mod tests {
     use axle_common::{DataInit, OwnershipKind};
     use axle_diagnostics::Span;
+    use axle_hir_core::ids::{FunctionId, HirNodeId, ParamId, TypeId};
+    use axle_hir_core::ty::{ArraySize, HirType};
+    use axle_hir_core::verdict::{ArrayCountCheck, ArrayCountProof, HirAllocStrategy};
+
     use axle_hir::expr::{
         HirAllocation, HirArraySegment, HirAssignExpr, HirCallTarget, HirExpr, HirExprKind,
         HirLValue, HirNewArray, HirSpawn,
@@ -241,9 +246,6 @@ mod tests {
     use axle_hir::stmt::{
         HirBlock, HirForOfStmt, HirForPattern, HirStmt, HirStmtKind, HirVariableDecl,
     };
-    use axle_hir_core::ids::{FunctionId, HirNodeId, ParamId, TypeId};
-    use axle_hir_core::ty::{ArraySize, HirType};
-    use axle_hir_core::verdict::{ArrayCountCheck, ArrayCountProof, HirAllocStrategy};
 
     use axle_sema_facts::ownership::retention::OwnershipFacts;
 

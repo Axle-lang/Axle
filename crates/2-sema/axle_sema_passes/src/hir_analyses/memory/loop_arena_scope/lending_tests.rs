@@ -7,6 +7,10 @@ use std::collections::HashSet;
 
 use axle_common::{DataInit, Mutability, OwnershipKind};
 use axle_diagnostics::Span;
+use axle_hir_core::ids::{ArenaId, FunctionId, HirNodeId, LocalId, ParamId, TypeId};
+use axle_hir_core::ty::{ArraySize, HirType};
+use axle_hir_core::verdict::{AccessBytes, ContainerMove, HirAllocStrategy};
+
 use axle_hir::expr::{
     HirArenaAllocation, HirAssignExpr, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirLValue,
     HirNewArray,
@@ -15,9 +19,6 @@ use axle_hir::program::{HirFunction, HirParameter, HirProgram};
 use axle_hir::stmt::{
     HirBlock, HirForPattern, HirStmt, HirStmtKind, HirThrowStmt, HirVariableDecl, HirWhileStmt,
 };
-use axle_hir_core::ids::{ArenaId, FunctionId, HirNodeId, LocalId, ParamId, TypeId};
-use axle_hir_core::ty::{ArraySize, HirType};
-use axle_hir_core::verdict::{AccessBytes, ContainerMove, HirAllocStrategy};
 
 use super::origin::ArenaOrigins;
 use super::*;

@@ -12,9 +12,10 @@
 //! `stmt::super_call` and gets the same resolution, attestation of a throwing
 //! base and diagnostics as a written call.
 
-use axle_ast::statement::{Block as AstBlock, Statement, StatementKind};
 use axle_common::NodeId;
 use axle_hir_core::ids::TypeId;
+
+use axle_ast::statement::{Block as AstBlock, Statement, StatementKind};
 
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::mem::ctor_check;

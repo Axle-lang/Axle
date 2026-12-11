@@ -108,13 +108,14 @@ fn stmt_has_outer_continue(stmt: &HirStmt) -> bool {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
+    use axle_hir_core::ids::{HirNodeId, LocalId};
+    use axle_hir_core::ty::HirType;
+
     use axle_hir::expr::{HirExpr, HirExprKind};
     use axle_hir::stmt::{
         HirDoWhileStmt, HirElse, HirForLoopStmt, HirForOfStmt, HirForPattern, HirIfStmt,
         HirWhileStmt,
     };
-    use axle_hir_core::ids::{HirNodeId, LocalId};
-    use axle_hir_core::ty::HirType;
 
     use super::*;
 

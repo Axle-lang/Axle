@@ -4,10 +4,11 @@
 
 use axle_common::Mutability;
 use axle_diagnostics::Span;
-use axle_hir::expr::{HirAssignExpr, HirExpr, HirExprKind, HirLValue};
-use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirVariableDecl};
 use axle_hir_core::ids::{GlobalId, HirNodeId, LocalId, ParamId};
 use axle_hir_core::ty::HirType;
+
+use axle_hir::expr::{HirAssignExpr, HirExpr, HirExprKind, HirLValue};
+use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirVariableDecl};
 
 use super::value_needs::Needs;
 

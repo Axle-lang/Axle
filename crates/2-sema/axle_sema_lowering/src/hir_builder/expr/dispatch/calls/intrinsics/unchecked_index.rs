@@ -30,13 +30,14 @@
 //! twice in safe code with no `unsafe` in sight, so refusing its unchecked spelling
 //! would send the user to the spelling that crashes.
 
-use axle_ast::expression::Expression as AstExpression;
 use axle_diagnostics::Span;
-use axle_hir::build::NodeBuilder;
-use axle_hir::expr::{HirAssignExpr, HirExpr, HirExprKind, HirIndexExpr, HirLValue};
 use axle_hir_core::stamp::{PassId, Reason, Stamped};
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::{AccessBytes, BoundsCheckPolicy, HirLenSource, IndexSignedness};
+
+use axle_ast::expression::Expression as AstExpression;
+use axle_hir::build::NodeBuilder;
+use axle_hir::expr::{HirAssignExpr, HirExpr, HirExprKind, HirIndexExpr, HirLValue};
 
 use crate::assignability::AssignContext;
 use crate::error::SemanticError;

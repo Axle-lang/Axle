@@ -9,6 +9,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use axle_common::{timed, Profiler};
+
 use axle_hir::program::HirProgram;
 
 use axle_codegen_llvm_kernel::ir::Context;

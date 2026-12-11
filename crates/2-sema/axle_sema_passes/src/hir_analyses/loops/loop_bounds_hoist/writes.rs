@@ -10,9 +10,10 @@
 
 use std::collections::{HashMap, HashSet};
 
-use axle_hir::program::HirProgram;
 use axle_hir_core::ids::TypeId;
 use axle_hir_core::verdict::FieldSlot;
+
+use axle_hir::program::HirProgram;
 
 use super::keys::ArrayKey;
 

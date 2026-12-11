@@ -6,10 +6,11 @@
 //! for each kind of implementer and each way the trait is reached, and what a
 //! default the dependent crate cannot carry is reported as.
 
+use axle_hir_core::ids::{CrateId, FunctionId, TypeId};
+
 use axle_hir::expr::HirExprKind;
 use axle_hir::program::{HirFunction, HirTypeDef};
 use axle_hir::stmt::HirStmtKind;
-use axle_hir_core::ids::{CrateId, FunctionId, TypeId};
 
 use axle_lexer::tokenize;
 use axle_parser::parse;

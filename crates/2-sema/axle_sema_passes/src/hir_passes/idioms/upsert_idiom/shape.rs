@@ -29,12 +29,13 @@
 //! parameter 1 in an index position and no other, and must use it at least once.
 //! `self.values[slot] = value` says which one `slot` is without being asked.
 
-use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
-use axle_hir::program::{HirFunction, HirProgram};
-use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
 use axle_hir_core::ids::{FunctionId, MethodId, ParamId};
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::MapUpsertOps;
+
+use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
+use axle_hir::program::{HirFunction, HirProgram};
+use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
 
 /// The parameter the slot is passed in — position 0 is the receiver.
 const SLOT_PARAM: u32 = 1;
@@ -172,12 +173,13 @@ impl HirVisit for Params {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::expr::HirIndexExpr;
-    use axle_hir::program::{HirFunction, HirParameter};
-    use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
     use axle_hir_core::ids::{HirNodeId, LocalId, ParamId, TypeId};
     use axle_hir_core::ops::ArithOp;
     use axle_hir_core::verdict::AccessBytes;
+
+    use axle_hir::expr::HirIndexExpr;
+    use axle_hir::program::{HirFunction, HirParameter};
+    use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 
     use super::*;
 

@@ -35,8 +35,9 @@
 
 use std::collections::HashMap;
 
-use axle_hir::program::{HirFunction, HirProgram};
 use axle_hir_core::ids::{FunctionId, TypeId};
+
+use axle_hir::program::{HirFunction, HirProgram};
 
 use super::class_derivation::{ClassDerivation, ProgramScope};
 use super::external_write::FieldWrites;

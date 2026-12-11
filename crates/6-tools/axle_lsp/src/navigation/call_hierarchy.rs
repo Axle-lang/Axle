@@ -23,11 +23,12 @@ use tower_lsp::lsp_types::{
 };
 
 use axle_diagnostics::{SourceId, Span};
+use axle_hir_core::ids::FunctionId;
+use axle_hir_core::naming;
+
 use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir::program::HirFunction;
 use axle_hir::visitor::{walk_hir_expr, walk_hir_function, HirVisit};
-use axle_hir_core::ids::FunctionId;
-use axle_hir_core::naming;
 
 use super::references::{classify_cursor, RefTarget};
 use super::unit_view::UnitView;

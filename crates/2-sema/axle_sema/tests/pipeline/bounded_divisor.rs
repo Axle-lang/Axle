@@ -6,10 +6,11 @@
 //! Each fixture pair differs only in the window or in what the body does to the
 //! slot, so a verdict that moves is attributable to the one thing that changed.
 
+use axle_hir_core::ops::ArithOp;
+
 use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
-use axle_hir_core::ops::ArithOp;
 
 use super::{analyze_code, user_fn};
 

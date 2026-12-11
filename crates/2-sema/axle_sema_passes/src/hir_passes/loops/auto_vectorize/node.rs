@@ -8,15 +8,16 @@
 //! `VectorBuiltin` call has exactly one spelling in the pass.
 
 use axle_diagnostics::Span;
-use axle_hir::build::NodeBuilder;
-use axle_hir::expr::{
-    HirArithBinary, HirAssignExpr, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirLValue,
-};
 use axle_hir_core::ids::LocalId;
 use axle_hir_core::ops::ArithOp;
 use axle_hir_core::ty::{HirType, ScalarSignedness};
 use axle_hir_core::vector::{VectorOp, VectorShape};
 use axle_hir_core::verdict::{ArithOverflow, OverflowSafety};
+
+use axle_hir::build::NodeBuilder;
+use axle_hir::expr::{
+    HirArithBinary, HirAssignExpr, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirLValue,
+};
 
 use crate::hir_passes::loops::auto_vectorize::Vectorizer;
 

@@ -31,16 +31,17 @@
 //! loop stays scalar ([`Blocker::BoundNotLoopInvariant`]).
 
 use axle_common::Mutability;
-use axle_hir::build::NodeBuilder;
-use axle_hir::expr::{HirCmpBinary, HirExpr, HirExprKind, HirLValue, HirRangeBinary};
-use axle_hir::stmt::{
-    HirBlock, HirForLoopStmt, HirForOfStmt, HirForPattern, HirStmt, HirStmtKind, HirVariableDecl,
-};
 use axle_hir_core::ids::LocalId;
 use axle_hir_core::ops::{ArithOp, CmpOp};
 use axle_hir_core::ty::{HirType, ScalarSignedness};
 use axle_hir_core::vector::{VectorElem, VectorOp, VectorShape};
 use axle_hir_core::verdict::{FpMode, RangeSignedness};
+
+use axle_hir::build::NodeBuilder;
+use axle_hir::expr::{HirCmpBinary, HirExpr, HirExprKind, HirLValue, HirRangeBinary};
+use axle_hir::stmt::{
+    HirBlock, HirForLoopStmt, HirForOfStmt, HirForPattern, HirStmt, HirStmtKind, HirVariableDecl,
+};
 
 use axle_sema_decisions::Blocker;
 

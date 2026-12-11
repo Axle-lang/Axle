@@ -30,14 +30,15 @@ use std::collections::HashSet;
 use std::sync::OnceLock;
 use std::{fs, mem};
 
+use axle_hir_core::ids::HirNodeId;
+use axle_hir_core::naming;
+use axle_hir_core::ty::HirType;
+
 use axle_hir::expr::HirExpr;
 use axle_hir::program::HirProgram;
 use axle_hir::visitor::{
     walk_hir_expr, walk_hir_expr_mut, walk_hir_function, walk_hir_lambda, HirVisit, HirVisitMut,
 };
-use axle_hir_core::ids::HirNodeId;
-use axle_hir_core::naming;
-use axle_hir_core::ty::HirType;
 use axle_hir_exports::StdlibMetadata;
 
 use axle_parser::Parser;

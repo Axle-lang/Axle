@@ -10,8 +10,9 @@
 use std::collections::HashMap;
 
 use axle_common::limits;
-use axle_hir::program::{HirFunction, HirProgram};
 use axle_hir_core::ids::FunctionId;
+
+use axle_hir::program::{HirFunction, HirProgram};
 
 use axle_sema_kernel::dataflow::lattice::Lifted;
 use axle_sema_kernel::relational::{Dbc, DiffKey, MaxBound, StoreRows, TypeWindows};

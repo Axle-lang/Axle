@@ -13,9 +13,10 @@
 //!   to detect intra-template generic forwarding (`class
 //!   ArrayList<T> implements List<T>`).
 
-use axle_hir::program::HirFunction;
 use axle_hir_core::ids::TypeId;
 use axle_hir_core::ty::HirType;
+
+use axle_hir::program::HirFunction;
 
 /// `true` if `ty` contains any `TypeParam` anywhere in its tree.
 ///

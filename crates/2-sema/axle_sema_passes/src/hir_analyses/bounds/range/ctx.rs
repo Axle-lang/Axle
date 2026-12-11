@@ -15,10 +15,11 @@
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 
-use axle_hir::expr::{HirExpr, HirExprKind, HirFieldExpr};
-use axle_hir::program::HirLoopGuardRanges;
 use axle_hir_core::ids::{HirNodeId, LocalId, ParamId};
 use axle_interval::Interval;
+
+use axle_hir::expr::{HirExpr, HirExprKind, HirFieldExpr};
+use axle_hir::program::HirLoopGuardRanges;
 
 use axle_sema_facts::int::ty_range::fit_or_top;
 

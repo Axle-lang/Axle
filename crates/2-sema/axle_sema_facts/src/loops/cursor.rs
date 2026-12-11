@@ -22,12 +22,13 @@
 //! under a branch leaves it unreported, which keeps the guards it would have
 //! let go.
 
-use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
-use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
-use axle_hir::visitor::{walk_hir_expr, HirVisit};
 use axle_hir_core::ids::LocalId;
 use axle_hir_core::ops::IncDecOp;
 use axle_hir_core::ty::HirType;
+
+use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
+use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
+use axle_hir::visitor::{walk_hir_expr, HirVisit};
 
 use super::counted::{step_delta, writes_in_block};
 use crate::place::addr_taken::AddressTaken;

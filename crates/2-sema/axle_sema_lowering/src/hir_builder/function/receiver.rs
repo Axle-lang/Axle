@@ -17,14 +17,14 @@
 //! parameters would otherwise bind `self` to the first user argument, and a
 //! corrupt `self` is a corrupt GEP.
 
-use axle_ast::declaration::Mutability;
-use axle_ast::declaration::Parameter;
 use axle_diagnostics::Span;
-use axle_hir::program::HirParameter;
 use axle_hir_core::ids::{ParamId, TypeId};
 use axle_hir_core::naming;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::SelfAbiKind;
+
+use axle_ast::declaration::{Mutability, Parameter};
+use axle_hir::program::HirParameter;
 
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::function::lower_param::{bind_param, lower_param};

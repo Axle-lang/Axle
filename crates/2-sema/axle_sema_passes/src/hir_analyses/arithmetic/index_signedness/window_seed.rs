@@ -13,9 +13,10 @@
 
 use std::collections::HashSet;
 
-use axle_hir::program::HirFunction;
 use axle_hir_core::ids::{LocalId, ParamId};
 use axle_interval::Interval;
+
+use axle_hir::program::HirFunction;
 
 use axle_sema_facts::int::bounded_slots::BoundedSlots;
 
@@ -72,13 +73,14 @@ fn window_proves_nonneg(window: Interval, slot: u32) -> bool {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
+    use axle_hir_core::ids::HirNodeId;
+    use axle_hir_core::ty::{BoundedWindow, HirType};
+    use axle_hir_core::verdict::IndexSignedness;
+
     use axle_hir::expr::{HirAssignExpr, HirExpr, HirExprKind, HirLValue};
     use axle_hir::program::HirParameter;
     use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
     use axle_hir::visitor::{walk_hir_expr, HirVisit};
-    use axle_hir_core::ids::HirNodeId;
-    use axle_hir_core::ty::{BoundedWindow, HirType};
-    use axle_hir_core::verdict::IndexSignedness;
 
     use super::*;
     use crate::tests::analyze_code_without_transforms;

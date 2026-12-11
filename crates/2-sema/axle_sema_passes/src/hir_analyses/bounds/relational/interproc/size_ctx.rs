@@ -14,9 +14,10 @@
 //!     `ContainerSize` forget at every call keeps that fail-closed.
 
 use axle_common::limits;
-use axle_hir::expr::{HirCallExpr, HirCallTarget, HirExpr, HirExprKind};
 use axle_hir_core::ids::ParamId;
 use axle_hir_core::ops::{CmpOp, LogicOp, UnaryOp};
+
+use axle_hir::expr::{HirCallExpr, HirCallTarget, HirExpr, HirExprKind};
 
 use axle_sema_kernel::relational::{DiffKey, MaxBound};
 

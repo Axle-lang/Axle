@@ -27,10 +27,11 @@
 //! happens to its arguments.
 
 use axle_common::OwnershipKind;
-use axle_hir::expr::{HirCallTarget, HirExpr};
-use axle_hir::program::{HirFunction, HirProgram};
 use axle_hir_core::ids::{FunctionId, LocalId};
 use axle_hir_core::verdict::{BodyKeep, ContainerMove, ResultAlias, Retention};
+
+use axle_hir::expr::{HirCallTarget, HirExpr};
+use axle_hir::program::{HirFunction, HirProgram};
 
 use crate::call::resolve::ALLOC_SELF_OFFSET;
 use crate::call::trait_rows::TraitRows;
@@ -395,11 +396,12 @@ impl OwnershipFacts {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::expr::HirCallTarget;
-    use axle_hir::program::{HirProgram, HirTypeDef};
     use axle_hir_core::ids::{FunctionId, TypeId};
     use axle_hir_core::ty::{ArraySize, HirType};
     use axle_hir_core::verdict::HirFunctionKind;
+
+    use axle_hir::expr::HirCallTarget;
+    use axle_hir::program::{HirProgram, HirTypeDef};
 
     use super::OwnershipFacts;
     use crate::ownership::param::keep::Keep;

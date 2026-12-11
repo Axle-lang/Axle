@@ -27,6 +27,7 @@
 //! byte-identical.
 
 use axle_common::Profiler;
+
 use axle_hir::program::HirProgram;
 
 use axle_sema_core::options::EntryPoint;

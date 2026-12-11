@@ -13,8 +13,9 @@
 //! Codegen reads the stamped fact off the callee — it never inspects
 //! the symbol name to pick the intrinsic.
 
-use axle_hir::expr::HirExpr;
 use axle_hir_core::tables::intrinsics::IntrinsicLowering;
+
+use axle_hir::expr::HirExpr;
 
 use axle_codegen_llvm_kernel::calls::CallArgs;
 use axle_codegen_llvm_kernel::downcast;

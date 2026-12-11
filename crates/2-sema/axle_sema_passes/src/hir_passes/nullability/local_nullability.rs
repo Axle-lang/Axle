@@ -26,11 +26,12 @@
 
 use std::collections::HashSet;
 
+use axle_hir_core::ids::{LocalId, ParamId};
+use axle_hir_core::verdict::PointerNullability;
+
 use axle_hir::expr::{CaptureSource, HirExpr, HirExprKind};
 use axle_hir::program::{HirFunction, HirProgram};
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
-use axle_hir_core::ids::{LocalId, ParamId};
-use axle_hir_core::verdict::PointerNullability;
 
 use super::body_reading::BodyReading;
 use super::param_nullability::ProvenParams;
@@ -112,9 +113,10 @@ impl HirVisitMut for CaptureStamp<'_> {
 
 #[cfg(test)]
 mod tests {
+    use axle_hir_core::ops::{ArithOp, CompoundOp};
+
     use axle_hir::expr::{HirCompoundExpr, HirLValue};
     use axle_hir::stmt::{HirStmt, HirStmtKind};
-    use axle_hir_core::ops::{ArithOp, CompoundOp};
 
     use super::super::test_support::{
         assign, body, declare, expr, fresh, global, null, read, stmt,

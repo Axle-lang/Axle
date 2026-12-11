@@ -11,9 +11,10 @@ mod referenced_types;
 
 use std::collections::HashSet;
 
+use axle_diagnostics::{SourceId, SourceSpan, Span};
+
 use axle_ast::declaration::DeclarationKind;
 use axle_ast::program::Program;
-use axle_diagnostics::{SourceId, SourceSpan, Span};
 use axle_hir_exports::StdlibKind;
 
 use super::ctx::LowerCtx;

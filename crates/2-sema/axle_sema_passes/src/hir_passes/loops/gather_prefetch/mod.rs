@@ -56,6 +56,12 @@ mod recognise;
 mod tests;
 
 use axle_common::limits::PREFETCH_DISTANCE;
+use axle_hir_core::ids::LocalId;
+use axle_hir_core::ops::{ArithOp, CastKind, CmpOp};
+use axle_hir_core::stamp::{Reason, Stamped};
+use axle_hir_core::ty::{HirType, ScalarSignedness};
+use axle_hir_core::verdict::{AccessBytes, HirLenSource, IndexSignedness};
+
 use axle_hir::build::{refresh_subtree_ids, NodeBuilder};
 use axle_hir::expr::{
     HirArithBinary, HirArrayLen, HirCastExpr, HirCmpBinary, HirConditional, HirExpr, HirExprKind,
@@ -65,11 +71,6 @@ use axle_hir::program::{HirProgram, NodeIdAllocator};
 use axle_hir::stmt::{HirBlock, HirForPattern, HirStmt, HirStmtKind};
 use axle_hir::visitor;
 use axle_hir::visitor::HirVisitMut;
-use axle_hir_core::ids::LocalId;
-use axle_hir_core::ops::{ArithOp, CastKind, CmpOp};
-use axle_hir_core::stamp::{Reason, Stamped};
-use axle_hir_core::ty::{HirType, ScalarSignedness};
-use axle_hir_core::verdict::{AccessBytes, HirLenSource, IndexSignedness};
 
 use axle_sema_decisions::{record, Blocker, Decision, Outcome, Subject};
 

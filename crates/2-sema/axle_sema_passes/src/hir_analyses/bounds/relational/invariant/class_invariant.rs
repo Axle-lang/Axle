@@ -9,8 +9,9 @@
 
 use std::collections::HashMap;
 
-use axle_hir::program::{HirClassInvariant, HirFieldTerm, HirProgram};
 use axle_hir_core::ids::TypeId;
+
+use axle_hir::program::{HirClassInvariant, HirFieldTerm, HirProgram};
 
 use super::{class_invariants, HelperPreconditions, InvEdge};
 use crate::hir_analyses::relational::container::grow::GrowHelper;

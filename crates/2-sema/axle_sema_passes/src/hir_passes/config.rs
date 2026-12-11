@@ -8,6 +8,7 @@
 use std::rc::Rc;
 
 use axle_common::SimdCapabilities;
+
 #[cfg(test)]
 use axle_hir::program::HirProgram;
 

@@ -1,10 +1,11 @@
 //! Unit tests of the `match_expr` module.
 
+use axle_hir_core::ids::{GlobalId, HirNodeId, LocalId, TypeId};
+
 use axle_ast::expression::{Expression, ExpressionKind};
 use axle_ast::pattern::Pattern as AstPattern;
 use axle_ast::NodeId;
 use axle_hir::program::{HirConstValue, HirGlobal, HirTypeDef};
-use axle_hir_core::ids::{GlobalId, HirNodeId, LocalId, TypeId};
 
 use super::exhaustive::pattern_is_irrefutable;
 use super::*;

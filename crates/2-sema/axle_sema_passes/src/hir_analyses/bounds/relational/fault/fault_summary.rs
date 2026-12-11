@@ -12,11 +12,12 @@
 
 use std::collections::HashMap;
 
+use axle_hir_core::ids::FunctionId;
+use axle_hir_core::ty::HirType;
+
 use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir::program::{HirFunction, HirProgram};
 use axle_hir::stmt::{HirBlock, HirStmtKind};
-use axle_hir_core::ids::FunctionId;
-use axle_hir_core::ty::HirType;
 
 /// The relational guards under which a function faults. A guard is the condition
 /// of a **leading** `if (P) { fault }` clause; `None` means the function has no

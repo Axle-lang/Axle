@@ -10,10 +10,11 @@
 //! The table is a list searched linearly: the key holds types that are only
 //! comparable, and a module has few distinct launch shapes.
 
-use axle_hir::expr::ArgHandover;
 use axle_hir_core::ids::{FunctionId, TypeId};
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::{AsyncDropKind, HandedRelease};
+
+use axle_hir::expr::ArgHandover;
 
 use axle_codegen_llvm_kernel::ir::Function;
 use axle_codegen_llvm_kernel::types::Repr;

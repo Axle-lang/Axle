@@ -14,13 +14,14 @@
 //! value rather than stored into it, and that is what every rule below turns
 //! on.
 
-use axle_ast::expression::BinaryOp as AstBinaryOp;
-use axle_ast::expression::Expression as AstExpression;
 use axle_diagnostics::Span;
-use axle_hir::expr::{HirAssignExpr, HirCompoundExpr, HirExpr, HirExprKind, HirLValue, PlaceRef};
 use axle_hir_core::ops::{ArithOp, BitOp, CompoundOp, LogicOp};
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::OverflowSafety;
+
+use axle_ast::expression::BinaryOp as AstBinaryOp;
+use axle_ast::expression::Expression as AstExpression;
+use axle_hir::expr::{HirAssignExpr, HirCompoundExpr, HirExpr, HirExprKind, HirLValue, PlaceRef};
 
 use super::bounded_slot;
 use super::classify::{classify_arith, classify_bit, classify_logical, LogicalCompound};
@@ -329,10 +330,11 @@ fn expr_is_pure_chain(place: PlaceRef) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use axle_hir_core::ops::{ArithOp, BitOp, CompoundOp};
+
     use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
     use axle_hir::program::{HirFunction, HirProgram};
     use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
-    use axle_hir_core::ops::{ArithOp, BitOp, CompoundOp};
 
     use crate::tests::{analyze_code_uninlined, raised_codes};
 

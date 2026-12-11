@@ -2,6 +2,7 @@
 
 use axle_hir_core::naming::Visibility;
 use axle_hir_core::verdict::Wait;
+
 use axle_hir_exports::{
     HirFieldExport, HirFunctionExport, HirModuleExport, HirTypeRef, StdlibMetadata, StdlibModule,
 };

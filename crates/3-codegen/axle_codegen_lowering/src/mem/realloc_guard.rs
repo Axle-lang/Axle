@@ -17,8 +17,9 @@
 //! from the word before null.
 
 use axle_common::IntBits;
-use axle_hir::expr::HirExpr;
 use axle_hir_core::ty::ScalarSignedness;
+
+use axle_hir::expr::HirExpr;
 
 use axle_codegen_llvm_kernel::compare::{IntCmp, OrderRel, Signedness};
 use axle_codegen_llvm_kernel::downcast;

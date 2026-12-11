@@ -115,11 +115,12 @@ impl<'a> HirVisit for BreakContinueChecker<'a> {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::expr::{HirExpr, HirExprKind};
-    use axle_hir::stmt::{HirBlock, HirForLoopStmt, HirForPattern, HirStmt, HirWhileStmt};
     use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId};
     use axle_hir_core::ty::HirType;
     use axle_hir_core::verdict::HirFunctionKind;
+
+    use axle_hir::expr::{HirExpr, HirExprKind};
+    use axle_hir::stmt::{HirBlock, HirForLoopStmt, HirForPattern, HirStmt, HirWhileStmt};
 
     use super::*;
     use crate::error::ErrorCode;

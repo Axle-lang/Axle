@@ -26,8 +26,9 @@
 //! — same frame stack discipline, different payload (a flat set of
 //! "known non-null" keys instead of per-id `IntRange` entries).
 
-use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir_core::ids::{LocalId, ParamId};
+
+use axle_hir::expr::{HirExpr, HirExprKind};
 
 use axle_sema_kernel::scope::ScopeStack;
 

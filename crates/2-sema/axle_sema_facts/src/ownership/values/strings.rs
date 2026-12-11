@@ -26,9 +26,10 @@
 
 use std::collections::HashSet;
 
+use axle_hir_core::ty::HirType;
+
 use axle_hir::expr::HirCallTarget;
 use axle_hir::program::{DeclaredNativeResult, HirProgram};
-use axle_hir_core::ty::HirType;
 
 use crate::ownership::retention::OwnershipFacts;
 
@@ -120,9 +121,10 @@ pub fn call_returns_owned_string(
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
+    use axle_hir_core::ids::FunctionId;
+
     use axle_hir::program::HirFunction;
     use axle_hir::stmt::HirBlock;
-    use axle_hir_core::ids::FunctionId;
 
     use super::*;
 

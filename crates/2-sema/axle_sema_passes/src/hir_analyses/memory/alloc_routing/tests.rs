@@ -5,10 +5,11 @@
 use axle_common::limits::STACK_ALLOC_BYTES_MAX;
 use axle_common::DataInit;
 use axle_diagnostics::Span;
-use axle_hir::expr::{HirExpr, HirExprKind, HirNewArray};
 use axle_hir_core::ids::{HirNodeId, LocalId};
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::{ArrayCountCheck, FrameConfinement, HirAllocStrategy};
+
+use axle_hir::expr::{HirExpr, HirExprKind, HirNewArray};
 
 use super::release_plan::array_repeat_freed_when_uninit;
 use super::strategy::{decide_array_repeat, decide_new_array, ArrayHolder};
@@ -314,11 +315,12 @@ mod router {
 
     use axle_common::DataInit;
     use axle_diagnostics::Span;
-    use axle_hir::expr::{HirAllocation, HirArenaAllocation, HirExpr, HirExprKind};
-    use axle_hir::visitor::HirVisitMut;
     use axle_hir_core::ids::{ArenaId, HirNodeId, TypeId};
     use axle_hir_core::ty::HirType;
     use axle_hir_core::verdict::HirAllocStrategy;
+
+    use axle_hir::expr::{HirAllocation, HirArenaAllocation, HirExpr, HirExprKind};
+    use axle_hir::visitor::HirVisitMut;
 
     use super::super::router::AllocRouter;
 

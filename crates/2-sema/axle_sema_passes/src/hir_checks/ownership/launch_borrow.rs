@@ -27,11 +27,12 @@
 
 use std::collections::HashMap;
 
+use axle_hir_core::ids::{LocalId, ParamId};
+
 use axle_hir::expr::{HirExpr, HirExprKind, HirLValue, HirSpawn, PlaceRef};
 use axle_hir::program::{HirFunction, HirProgram};
 use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir::visitor::HirVisit;
-use axle_hir_core::ids::{LocalId, ParamId};
 
 use super::place_aliases::{each_candidate, AliasWalk, PlaceAliases};
 use super::projection::field_path;

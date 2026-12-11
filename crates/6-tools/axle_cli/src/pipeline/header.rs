@@ -22,9 +22,10 @@
 use std::collections::HashSet;
 use std::fmt::Write as _;
 
-use axle_hir::program::{HirProgram, HirTypeDef};
 use axle_hir_core::ids::TypeId;
 use axle_hir_core::ty::{ArraySize, HirType};
+
+use axle_hir::program::{HirProgram, HirTypeDef};
 
 /// Render the C header for `hir`'s exports.
 ///

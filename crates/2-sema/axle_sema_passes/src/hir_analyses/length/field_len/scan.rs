@@ -22,11 +22,12 @@
 
 use std::collections::{HashMap, HashSet};
 
+use axle_hir_core::ids::TypeId;
+use axle_hir_core::verdict::HirFunctionKind;
+
 use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
 use axle_hir::program::{HirGlobal, HirProgram};
 use axle_hir::visitor::{walk_hir_expr, walk_hir_lvalue, HirVisit};
-use axle_hir_core::ids::TypeId;
-use axle_hir_core::verdict::HirFunctionKind;
 
 use super::candidates::candidates;
 use super::constructors::{self, CtorSites};

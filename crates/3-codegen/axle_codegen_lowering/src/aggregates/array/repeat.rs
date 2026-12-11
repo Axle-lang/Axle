@@ -10,8 +10,9 @@
 //! and filled (or deliberately not) per the plan.
 
 use axle_common::DataInit;
-use axle_hir::expr::HirExpr;
 use axle_hir_core::verdict::{ArrayCountProof, HirAllocStrategy};
+
+use axle_hir::expr::HirExpr;
 
 use axle_codegen_llvm_kernel::ir::Value;
 

@@ -5,11 +5,12 @@
 //! thing that makes this inliner different from the others: which leaf of a
 //! constructor body addresses what at the allocation site.
 
+use axle_hir_core::ids::{LocalId, ParamId};
+
 use axle_hir::build::{splice_stmts, LeafAction, SpliceMap};
 use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir::program::NodeIdAllocator;
 use axle_hir::stmt::HirStmt;
-use axle_hir_core::ids::{LocalId, ParamId};
 
 impl CtorSubst<'_> {
     /// Rewrite `self` → `Local(container)` and each value parameter

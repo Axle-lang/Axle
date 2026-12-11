@@ -10,9 +10,10 @@
 
 use std::collections::HashMap;
 
-use axle_hir::program::{HirLoopGuardRanges, HirProgram};
 use axle_hir_core::ids::HirNodeId;
 use axle_interval::Interval;
+
+use axle_hir::program::{HirLoopGuardRanges, HirProgram};
 
 use axle_sema_kernel::dataflow::iterate_to_fixpoint;
 

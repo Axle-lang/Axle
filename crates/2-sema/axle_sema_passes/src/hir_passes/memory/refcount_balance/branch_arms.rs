@@ -85,6 +85,9 @@ impl Walker<'_> {
 mod tests {
     use axle_common::Mutability;
     use axle_diagnostics::Span;
+    use axle_hir_core::ids::{HirNodeId, LocalId};
+    use axle_hir_core::ty::HirType;
+
     use axle_hir::expr::{
         HirConditional, HirMatch, HirMatchArm, HirMatchType, HirMatchTypeArm, HirMatchTypePattern,
         HirNullCoalesce,
@@ -92,8 +95,6 @@ mod tests {
     use axle_hir::pattern::HirPattern;
     use axle_hir::program::{HirFunction, HirLocal, HirProgram};
     use axle_hir::stmt::HirVariableDecl;
-    use axle_hir_core::ids::{HirNodeId, LocalId};
-    use axle_hir_core::ty::HirType;
 
     use super::super::run;
     use super::*;

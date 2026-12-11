@@ -57,6 +57,7 @@ pub(crate) use traits::{edge_arity, trait_handle_dispatch};
 #[cfg(test)]
 pub(crate) mod test_support {
     use axle_diagnostics::Span;
+
     use axle_hir::program::{HirFunction, HirLocal};
     use axle_hir::stmt::{HirBlock, HirStmt};
 

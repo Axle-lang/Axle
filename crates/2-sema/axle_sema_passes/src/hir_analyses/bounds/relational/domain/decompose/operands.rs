@@ -6,9 +6,10 @@
 //! Every `_ =>` arm here is a shape recogniser answering "not this form"; none
 //! dispatches over all expression kinds, so none can hide a new one.
 
-use axle_hir::expr::{HirExpr, HirExprKind, RootBinding};
 use axle_hir_core::ids::ParamId;
 use axle_hir_core::ops::{ArithOp, BitOp, CmpOp};
+
+use axle_hir::expr::{HirExpr, HirExprKind, RootBinding};
 
 use axle_sema_kernel::relational::Extremum;
 

@@ -20,11 +20,12 @@
 
 use std::collections::HashSet;
 
+use axle_hir_core::ids::FunctionId;
+use axle_hir_core::verdict::{AbandonedBlockRelease, CtorDisposition, UnwindOwner};
+
 use axle_hir::expr::HirExpr;
 use axle_hir::program::HirProgram;
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
-use axle_hir_core::ids::FunctionId;
-use axle_hir_core::verdict::{AbandonedBlockRelease, CtorDisposition, UnwindOwner};
 
 /// Stamp the abandoned-block release on every allocation of every body.
 pub(crate) fn run(program: &mut HirProgram) {
@@ -91,9 +92,10 @@ impl HirVisitMut for ReleaseStamper<'_> {
 
 #[cfg(test)]
 mod tests {
+    use axle_hir_core::verdict::LeakReason;
+
     use axle_hir::expr::HirExprKind;
     use axle_hir::visitor::{walk_hir_expr, HirVisit};
-    use axle_hir_core::verdict::LeakReason;
 
     use crate::tests::analyze_code;
 

@@ -18,8 +18,9 @@
 //! gate and to the entry, export and native exclusions, so the attribute never
 //! lands on a symbol something outside the module reaches.
 
-use axle_hir::program::HirFunction;
 use axle_hir_core::ty::SlotWindow;
+
+use axle_hir::program::HirFunction;
 
 use axle_codegen_llvm_kernel::annotate::ValueRange;
 

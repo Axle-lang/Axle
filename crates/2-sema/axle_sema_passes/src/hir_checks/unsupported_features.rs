@@ -15,12 +15,13 @@
 //!   method, lambda, import, constructor, …)
 //! * E0792 — a function with a `mut` struct parameter named as a function value
 
+use axle_hir_core::ids::FunctionId;
+use axle_hir_core::verdict::ParamPassing;
+
 use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
 use axle_hir::program::{HirProgram, HirTypeDef};
 use axle_hir::stmt::{HirStmt, HirStmtKind, NestedItemRef};
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
-use axle_hir_core::ids::FunctionId;
-use axle_hir_core::verdict::ParamPassing;
 
 use super::harness;
 use crate::error::SemanticError;
@@ -152,12 +153,13 @@ impl<'a> UnsupportedCheck<'a> {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::expr::{HirCallExpr, HirExpr, HirSpawn};
-    use axle_hir::program::HirFunction;
-    use axle_hir::stmt::HirBlock;
     use axle_hir_core::ids::{BuiltinId, FunctionId, HirNodeId, LambdaId, TypeId};
     use axle_hir_core::ty::HirType;
     use axle_hir_core::verdict::HirFunctionKind;
+
+    use axle_hir::expr::{HirCallExpr, HirExpr, HirSpawn};
+    use axle_hir::program::HirFunction;
+    use axle_hir::stmt::HirBlock;
 
     use super::*;
     use crate::error::ErrorCode;

@@ -49,13 +49,14 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_diagnostics::Span;
+use axle_hir_core::ids::{FunctionId, LocalId, MethodId, TypeId};
+use axle_hir_core::ty::{ArraySize, HirType};
+
 use axle_hir::build::NodeBuilder;
 use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind, HirLValue};
 use axle_hir::program::{HirField, HirFunction, NodeIdAllocator};
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_stmt_rewrite, HirStmtRewrite, HirVisit};
-use axle_hir_core::ids::{FunctionId, LocalId, MethodId, TypeId};
-use axle_hir_core::ty::{ArraySize, HirType};
 
 use axle_sema_facts::ownership::rc;
 
@@ -381,9 +382,10 @@ impl HirStmtRewrite for ReturnIncWalker<'_> {
 /// release, so each assertion names the field index it reads.
 #[cfg(test)]
 mod source_ownership_tests {
-    use axle_hir::program::HirProgram;
     use axle_hir_core::ids::TypeId;
     use axle_hir_core::verdict::FieldSlot;
+
+    use axle_hir::program::HirProgram;
 
     use crate::tests::analyze_code;
 

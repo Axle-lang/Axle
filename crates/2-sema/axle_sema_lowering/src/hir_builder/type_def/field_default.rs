@@ -44,9 +44,10 @@
 //! no name to shadow. `px : i32[] = new i32[8]` stays legal on a class and is
 //! refused on a struct, and that asymmetry is the mechanism, not an inconsistency.
 
+use axle_hir_core::ids::TypeId;
+
 use axle_ast::declaration::StructField;
 use axle_ast::expression::{Expression, ExpressionKind};
-use axle_hir_core::ids::TypeId;
 
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
@@ -244,11 +245,11 @@ fn is_constant_path(namespace: &Expression, spelled: &mut Vec<String>) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use axle_ast::expression::{BinaryOp, FieldInit, UnaryOp};
-    use axle_ast::expression::{Expression, ExpressionKind};
+    use axle_diagnostics::Span;
+
+    use axle_ast::expression::{BinaryOp, Expression, ExpressionKind, FieldInit, UnaryOp};
     use axle_ast::types::AxleType;
     use axle_ast::NodeId;
-    use axle_diagnostics::Span;
 
     use super::is_constant;
 

@@ -401,7 +401,8 @@ renames, test counts. The git tag annotation may carry that detail.
   inside a module family, crate-absolute `use crate::…` across families, never a
   `super::super::` chain. A type used only in `#[cfg(test)]` is imported *there*.
   Groups, blank-line separated: `std`, third-party crates (`inkwell`, …), the
-  vocabulary crates a file reasons in (`axle_common`, `axle_hir`, …), the sema
+  vocabulary crates a file reasons in (L0 `axle_common`, `axle_hir_core`, … then L1
+  `axle_ast`, `axle_hir`, …), the sema
   crates (`axle_sema*`), the back-end crates (`axle_codegen*`, `axle_link`), then
   local — one `use` per module, one module per `use` (G-6).
   A path stops where the name starts speaking: a type bare, a variant with its

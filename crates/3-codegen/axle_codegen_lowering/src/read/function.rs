@@ -4,9 +4,6 @@
 //! by the call-site lowerers that need to know what the callee promises, and by
 //! the function-exit path for the shape of the body being emitted.
 
-use axle_hir::expr::ClosureEnvLayout;
-use axle_hir::program::{HirFunction, HirParameter};
-use axle_hir::stmt::HirBlock;
 use axle_hir_core::ids::{FunctionId, TypeId};
 use axle_hir_core::tables::atomics::AtomicLowering;
 use axle_hir_core::tables::intrinsics::IntrinsicLowering;
@@ -16,6 +13,10 @@ use axle_hir_core::verdict::{
     HirFunctionKind, InlineHint, InlineRequest, PurityInfo, ReturnPointerClaim, SelfAbiKind,
     TerminationInfo, TraitReleaseBody,
 };
+
+use axle_hir::expr::ClosureEnvLayout;
+use axle_hir::program::{HirFunction, HirParameter};
+use axle_hir::stmt::HirBlock;
 
 use crate::optimization::attrs::call_conv;
 use crate::types::FailShape;
@@ -326,10 +327,11 @@ pub(crate) fn termination<'hir>(
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::program::{HirFunction, HirParameter};
     use axle_hir_core::ids::{ParamId, TypeId};
     use axle_hir_core::ty::HirType;
     use axle_hir_core::verdict::SelfAbiKind;
+
+    use axle_hir::program::{HirFunction, HirParameter};
 
     use super::{abi_params, async_frame, effective_return_type, return_type, tail_expr_returns};
 

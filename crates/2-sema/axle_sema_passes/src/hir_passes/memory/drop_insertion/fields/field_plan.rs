@@ -52,13 +52,14 @@
 
 use std::collections::{HashMap, HashSet};
 
-use axle_hir::program::{HirProgram, HirTypeDef};
-use axle_hir::visitor::walk_hir_function;
 use axle_hir_core::ids::{FunctionId, TypeId};
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::{
     ArrayElementCleanup, ElementOwnership, FieldSlot, HirFunctionKind, LocalRole, SlotOwnership,
 };
+
+use axle_hir::program::{HirProgram, HirTypeDef};
+use axle_hir::visitor::walk_hir_function;
 
 use axle_sema_facts::ownership::reclaim::CleanMoveIns;
 use axle_sema_facts::ownership::retention::OwnershipFacts;
@@ -413,6 +414,12 @@ fn string_elem_ownership(program: &HirProgram, origin: TypeId, index: u32) -> Sl
 mod tests {
     use axle_common::{Mutability, OwnershipKind};
     use axle_diagnostics::Span;
+    use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, MethodId, ParamId};
+    use axle_hir_core::naming::Visibility;
+    use axle_hir_core::ops::CastKind;
+    use axle_hir_core::ty::{ArraySize, ScalarSignedness};
+    use axle_hir_core::verdict::{AccessBytes, HirAllocStrategy};
+
     use axle_hir::expr::{
         HirAllocation, HirAssignExpr, HirAwait, HirCallExpr, HirCallTarget, HirCastExpr,
         HirConditional, HirExpr, HirExprKind, HirFieldExpr, HirIndexExpr, HirLValue, HirMatch,
@@ -423,11 +430,6 @@ mod tests {
         FieldPayloadOwnership, HirField, HirFunction, HirLocal, HirParameter, HirTypeDef,
     };
     use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirVariableDecl};
-    use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, MethodId, ParamId};
-    use axle_hir_core::naming::Visibility;
-    use axle_hir_core::ops::CastKind;
-    use axle_hir_core::ty::{ArraySize, ScalarSignedness};
-    use axle_hir_core::verdict::{AccessBytes, HirAllocStrategy};
 
     use super::*;
     use crate::hir_analyses::ffi_string_ownership::OwnedStringFacts;

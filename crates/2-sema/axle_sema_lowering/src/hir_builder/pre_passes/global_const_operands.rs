@@ -10,10 +10,11 @@
 //! to an `i64` at `i64` and refuses a `u32` beside an `i32` exactly where a
 //! `let` does.
 
-use axle_ast::expression::BinaryOp;
 use axle_diagnostics::Span;
-use axle_hir::program::HirConstValue;
 use axle_hir_core::ty::HirType;
+
+use axle_ast::expression::BinaryOp;
+use axle_hir::program::HirConstValue;
 
 use super::folded_const::FoldedConst;
 use crate::assignability::{join_numeric, NumericJoin};

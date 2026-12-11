@@ -20,9 +20,10 @@
 //! which block a release is owed at, and which of the two mechanisms that can
 //! free a superseded buffer stands down.
 
+use axle_hir_core::ids::LocalId;
+
 use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir::visitor::HirVisit;
-use axle_hir_core::ids::LocalId;
 
 use super::store_rebind::StoreSite;
 use crate::hir_passes::memory::drop_insertion::ledger::release::{Backed, Withheld};
@@ -165,10 +166,11 @@ impl Walker<'_> {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
-    use axle_hir::stmt::HirStmt;
     use axle_hir_core::ids::{HirNodeId, LocalId};
     use axle_hir_core::ty::HirType;
+
+    use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
+    use axle_hir::stmt::HirStmt;
 
     use axle_sema_ownership::Origin;
 

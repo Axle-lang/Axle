@@ -21,11 +21,12 @@ pub(crate) fn run(program: &mut HirProgram) {
 mod tests {
     use axle_common::abi::fn_name;
     use axle_diagnostics::Span;
-    use axle_hir::program::HirFunction;
-    use axle_hir::stmt::HirBlock;
     use axle_hir_core::ids::FunctionId;
     use axle_hir_core::ty::HirType;
     use axle_hir_core::verdict::HirFunctionKind;
+
+    use axle_hir::program::HirFunction;
+    use axle_hir::stmt::HirBlock;
 
     use super::*;
 

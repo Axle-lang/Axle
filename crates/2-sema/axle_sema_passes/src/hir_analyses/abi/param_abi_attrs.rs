@@ -47,11 +47,12 @@ use std::collections::{HashMap, HashSet};
 
 use axle_common::abi::runtime_fn::def_for_symbol;
 use axle_common::OwnershipKind;
-use axle_hir::program::HirProgram;
 use axle_hir_core::ids::{FunctionId, TypeId};
 use axle_hir_core::stamp::Reason;
 use axle_hir_core::ty::{nullable, HirType};
 use axle_hir_core::verdict::{ParamAbiAttrs, ParamPassing, PointerNullability};
+
+use axle_hir::program::HirProgram;
 
 use axle_sema_decisions::{record, recording, Blocker, Decision, Outcome, Subject};
 

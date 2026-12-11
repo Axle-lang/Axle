@@ -3,10 +3,11 @@
 //! canonical pointer wrapping of a resolved class id. All read the
 //! already-built naming / type tables; none mutate instantiation state.
 
-use axle_hir::program::HirTypeDef;
 use axle_hir_core::ids::TypeId;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::ClassOrigin;
+
+use axle_hir::program::HirTypeDef;
 
 use crate::hir_builder::ctx::LowerCtx;
 

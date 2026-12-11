@@ -32,10 +32,10 @@
 
 use std::collections::HashMap;
 
-use axle_ast::declaration::VariableDecl;
-use axle_ast::declaration::{DeclarationKind, Mutability};
-use axle_ast::program::Program;
 use axle_diagnostics::Span;
+
+use axle_ast::declaration::{DeclarationKind, Mutability, VariableDecl};
+use axle_ast::program::Program;
 
 use super::folded_const::FoldedConst;
 use super::global_const_eval::eval_global_const;

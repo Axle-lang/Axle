@@ -11,6 +11,7 @@
 use tower_lsp::lsp_types::{Location, Url};
 
 use axle_diagnostics::{SourceMap, Span};
+
 use axle_hir::program::HirProgram;
 
 use crate::session::analysis::AnalysisReport;

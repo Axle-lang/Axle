@@ -5,8 +5,9 @@
 //! entirely by the literal value.
 
 use axle_diagnostics::Span;
-use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir_core::ty::HirType;
+
+use axle_hir::expr::{HirExpr, HirExprKind};
 
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;

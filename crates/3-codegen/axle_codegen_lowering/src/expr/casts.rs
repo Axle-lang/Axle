@@ -4,10 +4,11 @@
 //! already classified the (source, target) pair.
 
 use axle_common::limits::ARRAY_HEADER_SIZE;
-use axle_hir::expr::HirCastExpr;
 use axle_hir_core::ops::CastKind;
 use axle_hir_core::ty::ScalarSignedness;
 use axle_hir_core::verdict::NarrowingFit;
+
+use axle_hir::expr::HirCastExpr;
 
 use axle_codegen_llvm_kernel::calls::CallArgs;
 use axle_codegen_llvm_kernel::compare::Signedness;
@@ -326,14 +327,15 @@ fn reinterpret<'ctx, 'hir>(
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::expr::{HirExpr, HirExprKind};
-    use axle_hir::program::{HirFunction, HirParameter, HirProgram, HirTypeDef};
-    use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
     use axle_hir_core::ids::{HirNodeId, ParamId};
     use axle_hir_core::ops::CastKind;
     use axle_hir_core::stamp::Stamped;
     use axle_hir_core::ty::{HirType, ScalarSignedness};
     use axle_hir_core::verdict::NarrowingFit;
+
+    use axle_hir::expr::{HirExpr, HirExprKind};
+    use axle_hir::program::{HirFunction, HirParameter, HirProgram, HirTypeDef};
+    use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 
     use axle_codegen_llvm_kernel::ir::Context;
 

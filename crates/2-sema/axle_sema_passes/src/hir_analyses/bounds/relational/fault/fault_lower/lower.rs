@@ -10,12 +10,13 @@
 
 use std::collections::{HashMap, HashSet};
 
+use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, TypeId};
+
 use axle_hir::build::refresh_subtree_ids;
 use axle_hir::expr::{HirExpr, HirExprKind, RootBinding};
 use axle_hir::program::{HirProgram, NodeIdAllocator};
 use axle_hir::stmt::HirBlock;
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
-use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, TypeId};
 
 use axle_sema_kernel::relational::Dbc;
 
@@ -248,11 +249,12 @@ impl HirVisitMut for ExprWalk<'_, '_> {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::expr::{HirAssignExpr, HirCallExpr, HirCallTarget, HirFieldExpr, HirLValue};
     use axle_hir_core::ids::ParamId;
     use axle_hir_core::stamp::Stamped;
     use axle_hir_core::ty::HirType;
     use axle_hir_core::verdict::{AccessBytes, BoundsCheckPolicy, HirLenSource, IndexSignedness};
+
+    use axle_hir::expr::{HirAssignExpr, HirCallExpr, HirCallTarget, HirFieldExpr, HirLValue};
 
     use super::*;
     use crate::hir_analyses::relational::fault::fault_lower::recognise::BoundSpec;

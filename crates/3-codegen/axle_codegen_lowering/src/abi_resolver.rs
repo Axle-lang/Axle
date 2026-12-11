@@ -30,6 +30,7 @@
 //! and a missing row is a compile error rather than a silently unlinked call.
 
 use axle_common::abi::{runtime_fn, stdlib_symbol};
+
 use axle_hir_exports::{InternalRole, StdlibMetadata};
 
 use crate::error::{internal_err, msg, CodegenError};
@@ -85,6 +86,7 @@ pub(crate) fn runtime_symbol(key: &str) -> Result<&'static str, CodegenError> {
 #[cfg(test)]
 mod tests {
     use axle_common::abi::fn_name;
+
     use axle_hir_exports::{QualifiedName, StdlibMetadata};
 
     use super::*;

@@ -11,11 +11,12 @@
 
 use std::collections::{HashMap, HashSet};
 
+use axle_hir_core::ids::{LocalId, ParamId};
+
 use axle_hir::expr::HirExpr;
 use axle_hir::query::record_binding_write;
 use axle_hir::stmt::{HirBlock, HirStmt};
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
-use axle_hir_core::ids::{LocalId, ParamId};
 
 use axle_sema_facts::place::addr_taken::AddressTaken;
 

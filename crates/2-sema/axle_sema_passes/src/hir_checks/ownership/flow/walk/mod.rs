@@ -18,9 +18,10 @@ mod branches;
 mod expr;
 mod stmt;
 
+use axle_hir_core::ids::LocalId;
+
 use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir::stmt::HirBlock;
-use axle_hir_core::ids::LocalId;
 
 use axle_sema_kernel::dataflow::handler_entry::HandlerLattice;
 

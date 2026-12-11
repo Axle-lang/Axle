@@ -14,10 +14,11 @@
 //! variant — and which one it is is decided by walking the segments. That
 //! walk, and the four refusals it can end in, are this file.
 
-use axle_ast::expression::{Expression as AstExpression, ExpressionKind};
 use axle_diagnostics::Span;
-use axle_hir::expr::HirExpr;
 use axle_hir_core::ty::HirType;
+
+use axle_ast::expression::{Expression as AstExpression, ExpressionKind};
+use axle_hir::expr::HirExpr;
 
 use super::enum_ctor;
 use super::free_function::build_function_call;

@@ -8,13 +8,14 @@
 
 use std::mem;
 
+use axle_hir_core::ids::LocalId;
+use axle_hir_core::naming;
+
 use axle_hir::expr::{
     ControlFlowRef, HirExpr, HirExprKind, HirLValue, HirMatch, HirMatchType, MutationRef,
 };
 use axle_hir::stmt::{HirBlock, HirStmt};
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
-use axle_hir_core::ids::LocalId;
-use axle_hir_core::naming;
 
 use super::{Path, Resource, Walk};
 

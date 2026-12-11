@@ -32,10 +32,11 @@
 //! `hir_builder::function::builder` from the `mut` / `own` spelling.
 
 use axle_common::OwnershipKind;
+use axle_hir_core::verdict::HirFunctionKind;
+
 use axle_hir::expr::{HirCallExpr, HirExpr, HirExprKind, HirLValue};
 use axle_hir::program::{CalleeReceiver, HirFunction, HirParameter, HirProgram};
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
-use axle_hir_core::verdict::HirFunctionKind;
 
 use axle_sema_facts::place::result_sources::ResultSources;
 use axle_sema_facts::place::storage_names::{StorageName, StorageNames};

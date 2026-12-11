@@ -1,8 +1,9 @@
 //! The interprocedural proof on real front-end programs, and against the
 //! round-by-round proof it replaces a nest of fixpoints with.
 
-use axle_hir::program::HirProgram;
 use axle_hir_core::verdict::PointerNullability;
+
+use axle_hir::program::HirProgram;
 
 use axle_sema_kernel::dataflow::refine_greatest_fixpoint_batch;
 

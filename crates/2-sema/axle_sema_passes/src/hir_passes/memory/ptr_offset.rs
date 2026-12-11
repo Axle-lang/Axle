@@ -48,14 +48,15 @@
 //! `unsafe` gate the author already passed is what carries it.
 
 use axle_diagnostics::Span;
-use axle_hir::build::{refresh_subtree_ids, NodeBuilder};
-use axle_hir::expr::{HirCastExpr, HirExpr, HirExprKind, HirIndexExpr};
-use axle_hir::program::{HirProgram, NodeIdAllocator};
-use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
 use axle_hir_core::ops::{ArithOp, CastKind};
 use axle_hir_core::stamp::{PassId, Reason, Stamped};
 use axle_hir_core::ty::{HirType, ScalarSignedness};
 use axle_hir_core::verdict::{AccessBytes, BoundsCheckPolicy, HirLenSource, IndexSignedness};
+
+use axle_hir::build::{refresh_subtree_ids, NodeBuilder};
+use axle_hir::expr::{HirCastExpr, HirExpr, HirExprKind, HirIndexExpr};
+use axle_hir::program::{HirProgram, NodeIdAllocator};
+use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
 
 /// Rewrite every foldable pointer-offset round trip across the program's
 /// function and lambda bodies.
@@ -261,12 +262,13 @@ fn offset_signedness(offset: &HirExpr) -> IndexSignedness {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::expr::{HirArithBinary, HirCastExpr, HirExpr, HirExprKind};
-    use axle_hir::program::{HirFunction, HirProgram};
-    use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
     use axle_hir_core::ids::{HirNodeId, LocalId};
     use axle_hir_core::ops::{ArithOp, CastKind};
     use axle_hir_core::ty::{HirType, ScalarSignedness};
+
+    use axle_hir::expr::{HirArithBinary, HirCastExpr, HirExpr, HirExprKind};
+    use axle_hir::program::{HirFunction, HirProgram};
+    use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 
     use super::*;
 

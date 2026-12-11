@@ -39,11 +39,12 @@
 
 use std::collections::{HashMap, HashSet};
 
+use axle_hir_core::ids::FunctionId;
+
 use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind, HirLValue};
 use axle_hir::program::HirProgram;
 use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
-use axle_hir_core::ids::FunctionId;
 
 use axle_sema_kernel::dataflow;
 
@@ -327,13 +328,14 @@ fn reaches_root_through_an_index(expr: &HirExpr) -> bool {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::expr::{HirAssignExpr, HirCallExpr};
-    use axle_hir::program::HirFunction;
-    use axle_hir::stmt::HirBlock;
     use axle_hir_core::ids::{BuiltinId, HirNodeId, LocalId, ParamId, StringId, TypeId};
     use axle_hir_core::ops::{ArithOp, CastKind, CompoundOp, IncDecOp};
     use axle_hir_core::ty::HirType;
     use axle_hir_core::verdict::AccessBytes;
+
+    use axle_hir::expr::{HirAssignExpr, HirCallExpr};
+    use axle_hir::program::HirFunction;
+    use axle_hir::stmt::HirBlock;
 
     use super::*;
 

@@ -39,14 +39,16 @@ use std::fmt::{self, Display, Formatter};
 use std::path::{Path, PathBuf};
 use std::{env, fs, io};
 
-use axle_ast::declaration::{ExternLink, Mutability, OwnershipKind};
-use axle_ast::declaration::{HasGenericParams, StructDecl, VariableDecl};
-use axle_ast::expression::Expression;
-use axle_ast::types::AxleType;
 use axle_common::abi::stdlib_symbol;
 use axle_common::lang::next_enum_discriminant;
 use axle_common::target::{Target, TargetFacts};
 use axle_hir_core::naming;
+
+use axle_ast::declaration::{
+    ExternLink, HasGenericParams, Mutability, OwnershipKind, StructDecl, VariableDecl,
+};
+use axle_ast::expression::Expression;
+use axle_ast::types::AxleType;
 use axle_hir_exports::{
     ConstDefault, HirConstExport, HirFunctionExport, HirTraitExport, HirTypeExport, HirTypeRef,
     StdlibMetadata,
@@ -793,8 +795,9 @@ fn prediscover_stdlib_classes(
     base: Option<&StdlibMetadata>,
     target: &TargetFacts,
 ) -> (StdlibMetadata, HashMap<String, ModuleOwnNames>) {
-    use axle_ast::declaration::{ClassMember, DeclarationKind};
     use axle_hir_core::naming::Visibility;
+
+    use axle_ast::declaration::{ClassMember, DeclarationKind};
     use axle_hir_exports::{
         HirClassExport, HirFieldExport, HirFunctionExport, HirModuleExport, HirTraitExport,
         HirTypeExport, HirTypeExportKind, HirTypeRef, StdlibMetadata, StdlibModule,

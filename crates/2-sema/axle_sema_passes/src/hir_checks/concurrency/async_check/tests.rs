@@ -1,12 +1,13 @@
 //! Tests for the async-body checks.
 
 use axle_diagnostics::Span;
-use axle_hir::expr::{HirAwait, HirExpr, HirExprKind, HirSpawn};
-use axle_hir::program::HirFunction;
-use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirWhileStmt};
 use axle_hir_core::ids::{ArenaId, FunctionId, HirNodeId, LocalId, TypeId};
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::HirAllocStrategy;
+
+use axle_hir::expr::{HirAwait, HirExpr, HirExprKind, HirSpawn};
+use axle_hir::program::HirFunction;
+use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirWhileStmt};
 
 use axle_sema_facts::call::suspending::FrameSuspension;
 
@@ -727,8 +728,9 @@ fn test_async_check_future_handed_to_a_launch_emits_e0729() {
 /// Build a `caller` fn whose body launches, through `Thread::run`, a call
 /// typed `call_ty` — a launch whose fate construction seeds as discarded.
 fn thread_launching(call_ty: HirType) -> HirProgram {
-    use axle_hir::expr::{HirCallExpr, HirCallTarget};
     use axle_hir_core::verdict::SpawnRuntime;
+
+    use axle_hir::expr::{HirCallExpr, HirCallTarget};
     let call = HirExpr::new(
         HirNodeId::new(0),
         sp(),

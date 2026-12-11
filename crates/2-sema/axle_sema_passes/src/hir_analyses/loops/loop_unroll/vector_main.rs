@@ -16,10 +16,11 @@
 //! its serial chain runs through the accumulator itself, so without several
 //! iterations in flight the loop is one dependent add per vector.
 
-use axle_hir::expr::{HirCallTarget, HirExprKind, HirLValue};
-use axle_hir::stmt::{HirBlock, HirStmtKind};
 use axle_hir_core::ty::HirType;
 use axle_hir_core::vector::VectorOp;
+
+use axle_hir::expr::{HirCallTarget, HirExprKind, HirLValue};
+use axle_hir::stmt::{HirBlock, HirStmtKind};
 
 /// `true` when `body` is one of the two single-statement bodies
 /// `auto_vectorize` emits as its main loop.
@@ -54,12 +55,13 @@ pub(super) fn is_vector_main_body(body: &HirBlock) -> bool {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::expr::{CallEffect, HirAssignExpr, HirCallExpr, HirExpr};
-    use axle_hir::stmt::HirStmt;
     use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId};
     use axle_hir_core::ty::HirType;
     use axle_hir_core::vector::{VectorElem, VectorShape};
     use axle_hir_core::verdict::{AccessBytes, HirLenSource};
+
+    use axle_hir::expr::{CallEffect, HirAssignExpr, HirCallExpr, HirExpr};
+    use axle_hir::stmt::HirStmt;
 
     use super::*;
 

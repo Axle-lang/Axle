@@ -19,9 +19,10 @@
 
 mod support;
 
+use axle_hir_core::verdict::LocalRole;
+
 use axle_hir::program::HirProgram;
 use axle_hir::stmt::HirStmtKind;
-use axle_hir_core::verdict::LocalRole;
 
 use axle_sema::{analyze_recovering, AnalyzeOptions, ErrorCode};
 

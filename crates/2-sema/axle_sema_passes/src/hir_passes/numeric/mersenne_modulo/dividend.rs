@@ -7,8 +7,9 @@
 //!
 //! Entry: the left operand of an admitted `%`. Exit: a yes/no.
 
-use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir_core::ops::{ArithOp, BitOp};
+
+use axle_hir::expr::{HirExpr, HirExprKind};
 
 /// The most nodes a dividend may have. The fold reads it four times, so this
 /// bounds the code growth of one site; a larger expression keeps its `%`.

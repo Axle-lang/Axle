@@ -8,8 +8,9 @@
 //! operand evaluated before a sibling's write would be described by the wrong
 //! value.
 
-use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir_core::verdict::IntExtremum;
+
+use axle_hir::expr::{HirExpr, HirExprKind};
 
 use axle_sema_kernel::relational::Extremum;
 
@@ -56,9 +57,10 @@ fn reads_only(operand: &HirExpr) -> bool {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::expr::{CallEffect, HirCallExpr, HirCallTarget};
     use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId};
     use axle_hir_core::ty::HirType;
+
+    use axle_hir::expr::{CallEffect, HirCallExpr, HirCallTarget};
 
     use super::*;
 

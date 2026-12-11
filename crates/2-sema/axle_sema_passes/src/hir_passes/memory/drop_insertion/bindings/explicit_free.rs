@@ -19,11 +19,12 @@
 use std::mem;
 
 use axle_diagnostics::Span;
+use axle_hir_core::ids::LocalId;
+use axle_hir_core::verdict::AccessBytes;
+
 use axle_hir::build::NodeBuilder;
 use axle_hir::expr::{HirAssignExpr, HirExpr, HirExprKind, HirLValue};
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirTryCatchStmt};
-use axle_hir_core::ids::LocalId;
-use axle_hir_core::verdict::AccessBytes;
 
 use super::drop_flags::FlagState;
 use crate::hir_passes::memory::drop_insertion::ledger::release::{Backed, ContainerSlot, Withheld};

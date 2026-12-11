@@ -9,12 +9,13 @@
 
 use std::collections::{HashMap, HashSet};
 
+use axle_hir_core::ids::{FunctionId, LocalId, ParamId};
+
 use axle_hir::expr::{
     CaptureMode, CaptureSource, ExprWrite, HirCallTarget, HirExpr, HirExprKind, HirLValue,
 };
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
-use axle_hir_core::ids::{FunctionId, LocalId, ParamId};
 
 use axle_sema_kernel::dataflow::conjunctive::Requirements;
 

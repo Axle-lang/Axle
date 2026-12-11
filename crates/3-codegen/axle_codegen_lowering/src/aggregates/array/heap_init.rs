@@ -10,9 +10,10 @@
 //! `DropArray` releases it with `libc::free` reading the length header.
 
 use axle_common::{DataInit, IntBits};
-use axle_hir::expr::HirExpr;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::HirAllocStrategy;
+
+use axle_hir::expr::HirExpr;
 
 use axle_codegen_llvm_kernel::bounds::{InBounds, IndexProof};
 use axle_codegen_llvm_kernel::ir::{Array, ElemGep, Pointer, Value};

@@ -1,15 +1,16 @@
 //! Unit tests of the `synth_destructors` module.
 
 use axle_diagnostics::Span;
-use axle_hir::expr::{HirExpr, HirExprKind, HirFieldExpr};
-use axle_hir::program::HirField;
-use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir_core::ids::HirNodeId;
 use axle_hir_core::naming::Visibility;
 use axle_hir_core::ty::ArraySize;
 use axle_hir_core::verdict::{
     ArrayElementCleanup, DtorOrigin, FieldSlot, Finalization, HirFunctionKind,
 };
+
+use axle_hir::expr::{HirExpr, HirExprKind, HirFieldExpr};
+use axle_hir::program::HirField;
+use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 
 use super::*;
 

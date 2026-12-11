@@ -3,14 +3,6 @@
 
 use axle_common::{DataInit, Mutability};
 use axle_diagnostics::Span;
-use axle_hir::expr::{
-    CallEffect, HirArithBinary, HirAssignExpr, HirCallTarget, HirCastExpr, HirCmpBinary, HirExpr,
-    HirExprKind, HirIncDecExpr, HirIndexExpr, HirLValue, HirNewArray, HirRangeBinary,
-};
-use axle_hir::stmt::{
-    HirBlock, HirForOfStmt, HirForPattern, HirIfStmt, HirStmt, HirStmtKind, HirVariableDecl,
-    HirWhileStmt,
-};
 use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, ParamId};
 use axle_hir_core::ops::{ArithOp, CastKind, CmpOp, IncDecOp};
 use axle_hir_core::stamp::Stamped;
@@ -18,6 +10,15 @@ use axle_hir_core::ty::{HirType, ScalarSignedness};
 use axle_hir_core::verdict::{
     AccessBytes, BoundsCheckPolicy, HirAllocStrategy, HirLenSource, IndexSignedness,
     RangeSignedness,
+};
+
+use axle_hir::expr::{
+    CallEffect, HirArithBinary, HirAssignExpr, HirCallTarget, HirCastExpr, HirCmpBinary, HirExpr,
+    HirExprKind, HirIncDecExpr, HirIndexExpr, HirLValue, HirNewArray, HirRangeBinary,
+};
+use axle_hir::stmt::{
+    HirBlock, HirForOfStmt, HirForPattern, HirIfStmt, HirStmt, HirStmtKind, HirVariableDecl,
+    HirWhileStmt,
 };
 
 use axle_sema_facts::place::addr_taken;

@@ -4,11 +4,12 @@
 //! writes only the lanes a mask selects. `buf` must be `elem[]` / `elem[N]`,
 //! `i` an integer scalar.
 
-use axle_ast::expression::Expression as AstExpression;
 use axle_diagnostics::Span;
-use axle_hir::expr::HirExpr;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::vector::{VectorOp, VectorShape};
+
+use axle_ast::expression::Expression as AstExpression;
+use axle_hir::expr::HirExpr;
 
 use super::helpers::{expect_arity, internal_dispatch_invariant};
 use super::shape::{check_array_buf_arg, check_integer_index_arg};

@@ -12,9 +12,10 @@
 //! lowers from the node's `exactness`). Float `x++` follows IEEE 754 (overflows
 //! to ±Inf).
 
-use axle_hir::expr::HirIncDecExpr;
 use axle_hir_core::ops::{ArithOp, IncDecOp};
 use axle_hir_core::ty::HirType;
+
+use axle_hir::expr::HirIncDecExpr;
 
 use axle_codegen_llvm_kernel::ir::Value;
 use axle_codegen_llvm_kernel::widths::SignFill;

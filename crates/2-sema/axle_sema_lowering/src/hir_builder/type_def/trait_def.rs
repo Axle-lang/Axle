@@ -8,13 +8,14 @@
 //! A trait's default method bodies and its impl blocks are layered on by later
 //! passes; the contract (the method signatures) lowers here.
 
-use axle_ast::declaration::{HasGenericParams, TraitDecl, TraitMethod};
-use axle_ast::types::AxleType;
 use axle_diagnostics::Span;
-use axle_hir::program::{HirParameter, HirTraitMethod, HirTypeDef, TraitEdgeArgs};
 use axle_hir_core::ids::TypeId;
 use axle_hir_core::naming;
 use axle_hir_core::ty::HirType;
+
+use axle_ast::declaration::{HasGenericParams, TraitDecl, TraitMethod};
+use axle_ast::types::AxleType;
+use axle_hir::program::{HirParameter, HirTraitMethod, HirTypeDef, TraitEdgeArgs};
 
 use super::as_named;
 use crate::error::SemanticError;

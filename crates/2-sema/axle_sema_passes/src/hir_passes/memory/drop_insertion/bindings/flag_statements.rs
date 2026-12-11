@@ -9,14 +9,15 @@
 
 use axle_common::Mutability;
 use axle_diagnostics::Span;
-use axle_hir::build::NodeBuilder;
-use axle_hir::expr::{HirAssignExpr, HirExpr, HirExprKind, HirLValue, HirUnaryExpr};
-use axle_hir::stmt::{HirBlock, HirElse, HirIfStmt, HirStmt, HirStmtKind, HirVariableDecl};
 use axle_hir_core::ids::LocalId;
 use axle_hir_core::naming;
 use axle_hir_core::ops::UnaryOp;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::LocalRole;
+
+use axle_hir::build::NodeBuilder;
+use axle_hir::expr::{HirAssignExpr, HirExpr, HirExprKind, HirLValue, HirUnaryExpr};
+use axle_hir::stmt::{HirBlock, HirElse, HirIfStmt, HirStmt, HirStmtKind, HirVariableDecl};
 
 use super::drop_flags::FlagState;
 use crate::hir_passes::memory::drop_insertion::walk::walker::Walker;

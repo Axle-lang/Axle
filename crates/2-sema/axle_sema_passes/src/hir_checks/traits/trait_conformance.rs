@@ -19,9 +19,9 @@
 //! is not compared (`TraitBinding::admits`).
 
 use axle_diagnostics::Span;
-use axle_hir::program::TraitBinding;
-use axle_hir::program::{HirFunction, HirProgram, HirTraitMethod, HirTypeDef};
 use axle_hir_core::ids::TypeId;
+
+use axle_hir::program::{HirFunction, HirProgram, HirTraitMethod, HirTypeDef, TraitBinding};
 
 use super::edge_arity::MismatchedEdges;
 use crate::error::SemanticError;
@@ -261,12 +261,13 @@ mod tests {
 
     use axle_common::limits;
     use axle_diagnostics::Span;
-    use axle_hir::program::{HirParameter, HirTraitMethod};
-    use axle_hir::stmt::HirBlock;
     use axle_hir_core::ids::{FunctionId, ParamId, TypeId};
     use axle_hir_core::naming;
     use axle_hir_core::ty::HirType;
     use axle_hir_core::verdict::HirFunctionKind;
+
+    use axle_hir::program::{HirParameter, HirTraitMethod};
+    use axle_hir::stmt::HirBlock;
 
     use super::super::edge_arity;
     use super::*;

@@ -31,10 +31,11 @@ mod tests;
 use std::mem;
 
 use axle_diagnostics::{Span, SyntheticReason};
+use axle_hir_core::ops::ArithOp;
+
 use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir::program::{HirProgram, NodeIdAllocator};
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
-use axle_hir_core::ops::ArithOp;
 
 use dividend::Dividend;
 use divisor::MersenneDivisor;

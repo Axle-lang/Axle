@@ -23,8 +23,9 @@ pub(crate) mod functions;
 pub(crate) mod structs;
 pub(crate) mod use_decl;
 
-use axle_ast::declaration::EmptyExternBlock;
-use axle_ast::declaration::{Annotation, Declaration, DeclarationKind, Visibility};
+use axle_ast::declaration::{
+    Annotation, Declaration, DeclarationKind, EmptyExternBlock, Visibility,
+};
 use axle_ast::{NodeId, Span};
 
 use axle_lexer::Token;

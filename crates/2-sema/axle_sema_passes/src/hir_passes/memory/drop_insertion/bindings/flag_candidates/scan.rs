@@ -9,12 +9,13 @@ mod walk;
 
 use std::collections::{HashMap, HashSet};
 
+use axle_hir_core::ids::LocalId;
+use axle_hir_core::verdict::LocalRole;
+
 use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
 use axle_hir::program::HirFunction;
 use axle_hir::stmt::{HirForLoopStmt, HirStmtKind, HirVariableDecl};
 use axle_hir::visitor::HirVisit;
-use axle_hir_core::ids::LocalId;
-use axle_hir_core::verdict::LocalRole;
 
 use super::early_exits::EarlyExits;
 use super::joins::{CopyStore, StatementCopy};

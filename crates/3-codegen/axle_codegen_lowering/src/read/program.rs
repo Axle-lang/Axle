@@ -5,9 +5,10 @@
 //! Read by `emit_body`'s entry-point prologue, by the literal lowerers and by the
 //! unwind edge.
 
-use axle_hir::program::HirGlobal;
 use axle_hir_core::ids::HirNodeId;
 use axle_hir_core::verdict::{BranchPredictability, ColdArm};
+
+use axle_hir::program::HirGlobal;
 
 use crate::ProgramCodegen;
 

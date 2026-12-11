@@ -1,8 +1,9 @@
 //! What a class *is* and what it is called — the provenance a lowerer branches
 //! on and the names the runtime registries are keyed by.
 
-use axle_hir::program::HirTypeDef;
 use axle_hir_core::ids::{FunctionId, TypeId};
+
+use axle_hir::program::HirTypeDef;
 
 use crate::ProgramCodegen;
 

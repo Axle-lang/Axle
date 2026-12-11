@@ -2,15 +2,16 @@
 
 use axle_common::abi::{rtti, symbol};
 use axle_diagnostics::Span;
-use axle_hir::expr::{HirExpr, HirExprKind};
-use axle_hir::program::{HirField, HirFunction, HirParameter, HirProgram, HirTypeDef};
-use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir_core::ids::{HirNodeId, ParamId, TypeId};
 use axle_hir_core::naming::Visibility;
 use axle_hir_core::ty::{ArraySize, HirType};
 use axle_hir_core::verdict::{
     ArrayElementCleanup, CallConvention, HirFunctionKind, TraitReleaseBody,
 };
+
+use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::program::{HirField, HirFunction, HirParameter, HirProgram, HirTypeDef};
+use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir_exports::StdlibMetadata;
 
 use axle_codegen_llvm_kernel::ir::Context;

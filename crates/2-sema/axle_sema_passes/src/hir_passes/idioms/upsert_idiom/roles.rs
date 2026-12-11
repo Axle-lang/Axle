@@ -17,10 +17,11 @@
 
 use std::collections::{HashMap, HashSet};
 
-use axle_hir::program::{HirProgram, HirTypeDef};
 use axle_hir_core::ids::{FunctionId, MethodId, TypeId};
 use axle_hir_core::stamp::Reason;
 use axle_hir_core::verdict::{MapUpsertOps, UpsertRole};
+
+use axle_hir::program::{HirProgram, HirTypeDef};
 
 use axle_sema_decisions::{record, recording, Blocker, Decision, Outcome, Subject};
 
@@ -204,12 +205,13 @@ fn ops_of(
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::expr::{HirExpr, HirExprKind};
-    use axle_hir::program::{HirFunction, HirParameter};
-    use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
     use axle_hir_core::ids::{HirNodeId, ParamId};
     use axle_hir_core::ty::HirType;
     use axle_hir_core::verdict::AccessBytes;
+
+    use axle_hir::expr::{HirExpr, HirExprKind};
+    use axle_hir::program::{HirFunction, HirParameter};
+    use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 
     use super::*;
 

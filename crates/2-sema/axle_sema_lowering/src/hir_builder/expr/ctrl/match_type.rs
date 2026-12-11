@@ -11,11 +11,12 @@
 //!   carried to instantiation, where `BodySubstituter` substitutes the
 //!   scrutinee and folds it to the chosen arm.
 
+use axle_diagnostics::Span;
+use axle_hir_core::ty::HirType;
+
 use axle_ast::declaration::TypePattern;
 use axle_ast::expression::{MatchTypeArm, MatchTypeBody};
-use axle_diagnostics::Span;
 use axle_hir::expr::{HirExpr, HirExprKind, HirMatchType, HirMatchTypeArm, HirMatchTypePattern};
-use axle_hir_core::ty::HirType;
 
 use super::convert_expression;
 use crate::error::SemanticError;

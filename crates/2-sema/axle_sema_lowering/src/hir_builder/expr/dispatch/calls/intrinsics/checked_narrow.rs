@@ -29,13 +29,14 @@
 //! `narrowChecked` is always this, so a user function under that name could never
 //! be reached.
 
-use axle_ast::expression::Expression as AstExpression;
-use axle_ast::types::AxleType;
 use axle_diagnostics::Span;
-use axle_hir::expr::{HirCastExpr, HirExpr, HirExprKind};
 use axle_hir_core::ops::CastKind;
 use axle_hir_core::ty::{HirType, ScalarSignedness};
 use axle_interval::Interval;
+
+use axle_ast::expression::Expression as AstExpression;
+use axle_ast::types::AxleType;
+use axle_hir::expr::{HirCastExpr, HirExpr, HirExprKind};
 
 use crate::error::msg::types;
 use crate::error::SemanticError;
@@ -155,9 +156,10 @@ pub(crate) fn checked_narrowing(
 
 #[cfg(test)]
 mod tests {
+    use axle_hir_core::ops::CastKind;
+
     use axle_hir::expr::HirExprKind;
     use axle_hir::visitor;
-    use axle_hir_core::ops::CastKind;
 
     use crate::error::ErrorCode;
     use crate::tests::analyze_code;

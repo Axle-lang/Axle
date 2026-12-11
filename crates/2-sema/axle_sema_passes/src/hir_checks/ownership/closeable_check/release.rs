@@ -11,6 +11,10 @@
 use std::collections::HashMap;
 
 use axle_common::{abi, OwnershipKind};
+use axle_hir_core::ids::{FunctionId, TypeId};
+use axle_hir_core::naming;
+use axle_hir_core::naming::CLOSEABLE_RELEASE_METHOD;
+
 use axle_hir::expr::{
     HirAssignExpr, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirLValue, MutationRef,
     ObjectAllocRef,
@@ -18,9 +22,6 @@ use axle_hir::expr::{
 use axle_hir::program::HirProgram;
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
-use axle_hir_core::ids::{FunctionId, TypeId};
-use axle_hir_core::naming;
-use axle_hir_core::naming::CLOSEABLE_RELEASE_METHOD;
 
 use super::resource::{Resolver, Resource};
 

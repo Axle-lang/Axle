@@ -31,11 +31,12 @@
 
 use std::collections::HashSet;
 
+use axle_hir_core::verdict::{MonitorExclusion, SlotClass};
+
 use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir::program::HirProgram;
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirVariableDecl};
 use axle_hir::visitor::{walk_hir_stmt, walk_hir_stmt_mut, HirVisit, HirVisitMut};
-use axle_hir_core::verdict::{MonitorExclusion, SlotClass};
 
 /// Stamp `Vacuous` on every `synchronized` block whose exclusion nothing can
 /// observe, leaving every other site at [`MonitorExclusion::Observable`].

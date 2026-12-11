@@ -13,12 +13,13 @@
 
 use std::collections::HashSet;
 
-use axle_hir::expr::{HirExpr, HirExprKind};
-use axle_hir::program::{HirField, HirTypeDef, NodeIdAllocator};
-use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir_core::ids::{CrateId, ParamId, TypeId};
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::{ElementOwnership, FieldSlot, SlotOwnership};
+
+use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::program::{HirField, HirTypeDef, NodeIdAllocator};
+use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 
 use super::field_cleanup::{field_cleanup_stmts, owned_field_cleanup, OwnedField};
 use crate::hir_passes::LocalMinter;

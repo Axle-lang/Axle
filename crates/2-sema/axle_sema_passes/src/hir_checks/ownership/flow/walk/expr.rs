@@ -369,13 +369,14 @@ pub(super) fn walk_expr(t: &mut Tracker<'_>, expr: &HirExpr, state: &mut State) 
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::expr::{HirCompoundExpr, HirExpr, HirExprKind, HirIncDecExpr, HirLValue};
-    use axle_hir::program::{HirLocal, HirProgram};
-    use axle_hir::stmt::{HirStmt, HirStmtKind};
     use axle_hir_core::ids::{HirNodeId, LocalId};
     use axle_hir_core::ops::{ArithOp, CompoundOp, IncDecOp};
     use axle_hir_core::ty::HirType;
     use axle_hir_core::verdict::SlotClass;
+
+    use axle_hir::expr::{HirCompoundExpr, HirExpr, HirExprKind, HirIncDecExpr, HirLValue};
+    use axle_hir::program::{HirLocal, HirProgram};
+    use axle_hir::stmt::{HirStmt, HirStmtKind};
 
     use crate::error::ErrorCode;
     use crate::hir_checks::ownership::flow::run;

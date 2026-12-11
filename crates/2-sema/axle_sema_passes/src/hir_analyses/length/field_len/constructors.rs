@@ -16,11 +16,12 @@
 
 use std::collections::{HashMap, HashSet};
 
+use axle_hir_core::ids::{ParamId, TypeId};
+use axle_hir_core::verdict::HirFunctionKind;
+
 use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir::program::{HirFunction, HirGlobal, HirProgram};
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
-use axle_hir_core::ids::{ParamId, TypeId};
-use axle_hir_core::verdict::HirFunctionKind;
 
 use axle_sema_facts::int::const_eval::const_int;
 

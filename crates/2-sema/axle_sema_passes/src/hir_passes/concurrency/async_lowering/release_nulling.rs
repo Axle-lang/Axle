@@ -32,16 +32,17 @@ use std::mem;
 
 use axle_common::Mutability;
 use axle_diagnostics::Span;
+use axle_hir_core::ids::LocalId;
+use axle_hir_core::naming::async_throw_temp_name;
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::{AsyncFrameArrayDrop, AsyncFrameDrop};
+
 use axle_hir::build::NodeBuilder;
 use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
 use axle_hir::program::{HirFunction, NodeIdAllocator};
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirVariableDecl};
 use axle_hir::visitor;
 use axle_hir::visitor::{HirVisit, HirVisitMut};
-use axle_hir_core::ids::LocalId;
-use axle_hir_core::naming::async_throw_temp_name;
-use axle_hir_core::ty::HirType;
-use axle_hir_core::verdict::{AsyncFrameArrayDrop, AsyncFrameDrop};
 
 use axle_sema_facts::cfg::unwind;
 
@@ -434,18 +435,19 @@ impl ThrowHoist<'_> {
 mod tests {
     use std::collections::{HashMap, HashSet};
 
-    use axle_hir::expr::{
-        HirAssignExpr, HirAwait, HirCallExpr, HirCallTarget, HirFieldExpr, HirIndexExpr,
-        HirUnaryExpr,
-    };
-    use axle_hir::program::HirLocal;
-    use axle_hir::stmt::{HirIfStmt, HirThrowStmt};
     use axle_hir_core::ids::{FunctionId, HirNodeId, ParamId, TypeId};
     use axle_hir_core::naming::ASYNC_FRAME_PARAM_ID;
     use axle_hir_core::ops::UnaryOp;
     use axle_hir_core::verdict::{
         AccessBytes, ArrayRelease, AsyncDropKind, LocalRole, RefcountAtomicity,
     };
+
+    use axle_hir::expr::{
+        HirAssignExpr, HirAwait, HirCallExpr, HirCallTarget, HirFieldExpr, HirIndexExpr,
+        HirUnaryExpr,
+    };
+    use axle_hir::program::HirLocal;
+    use axle_hir::stmt::{HirIfStmt, HirThrowStmt};
 
     use super::*;
 

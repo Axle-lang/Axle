@@ -3,14 +3,15 @@
 //! initializer, and registers the binding in the current scope frame so later
 //! identifier lookups see it.
 
+use axle_diagnostics::Span;
+use axle_hir_core::ty::HirType;
+
 use axle_ast::declaration::Mutability;
 use axle_ast::declaration::VariableDecl as AstVarDecl;
 use axle_ast::types::AxleType;
-use axle_diagnostics::Span;
 use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir::program::HirLocal;
 use axle_hir::stmt::{HirStmt, HirStmtKind, HirVariableDecl};
-use axle_hir_core::ty::HirType;
 
 use crate::assignability::AssignContext;
 use crate::error::msg::types::decl_label;
@@ -313,10 +314,11 @@ fn promote_array_size(declared: HirType, init_ty: Option<&HirType>, rebind: Rebi
 
 #[cfg(test)]
 mod tests {
+    use axle_common::NodeId;
+
     use axle_ast::declaration::Mutability;
     use axle_ast::expression::{Expression, ExpressionKind};
     use axle_ast::types::AxleType;
-    use axle_common::NodeId;
     use axle_hir::expr::HirExprKind;
 
     use super::*;

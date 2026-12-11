@@ -3,9 +3,10 @@
 //! element count in the terms a loop bound is matched against.
 
 use axle_common::DataInit;
+use axle_hir_core::ids::LocalId;
+
 use axle_hir::expr::{HirExpr, HirExprKind, HirRangeBinary, RootBinding};
 use axle_hir::stmt::{HirStmt, HirStmtKind};
-use axle_hir_core::ids::LocalId;
 
 use crate::hir_analyses::alloc_routing::array_repeat_freed_when_uninit;
 

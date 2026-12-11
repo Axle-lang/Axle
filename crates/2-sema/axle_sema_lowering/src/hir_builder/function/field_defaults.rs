@@ -29,11 +29,12 @@
 //! evaluate one initialiser twice per construction and undo whatever the base
 //! constructor decided. [`FieldLayoutEntry::declared_by`] is the filter.
 
+use axle_common::NodeId;
+use axle_hir_core::ids::TypeId;
+
 use axle_ast::declaration::{ClassMember, ConstructorDecl};
 use axle_ast::expression::{Expression as AstExpression, ExpressionKind};
 use axle_ast::statement::{Block as AstBlock, Statement, StatementKind};
-use axle_common::NodeId;
-use axle_hir_core::ids::TypeId;
 
 use crate::hir_builder::ctx::LowerCtx;
 

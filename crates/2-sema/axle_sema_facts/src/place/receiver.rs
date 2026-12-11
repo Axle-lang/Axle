@@ -75,10 +75,11 @@ pub fn lvalue_field_key(lv: &HirLValue) -> Option<(PlaceRoot, u32)> {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::expr::HirFieldExpr;
     use axle_hir_core::ids::{HirNodeId, LocalId, TypeId};
     use axle_hir_core::ty::HirType;
     use axle_hir_core::verdict::AccessBytes;
+
+    use axle_hir::expr::HirFieldExpr;
 
     use super::*;
 

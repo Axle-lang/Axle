@@ -4,9 +4,10 @@
 //! method, a constructor and a free function all declare an error set, and none
 //! of them goes through [`super::builder::HirFunctionBuilder`] to do it.
 
-use axle_ast::types::AxleType;
 use axle_diagnostics::Span;
 use axle_hir_core::ty::HirType;
+
+use axle_ast::types::AxleType;
 
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::types::resolve_type;

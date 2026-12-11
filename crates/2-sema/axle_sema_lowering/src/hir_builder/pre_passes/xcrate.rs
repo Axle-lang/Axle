@@ -7,9 +7,10 @@
 //! boundary having dissolved into the one merged program. A missing or
 //! non-`pub` item surfaces E0036 / E0028.
 
-use axle_ast::declaration::{UseItem, UseTree};
 use axle_diagnostics::Span;
 use axle_hir_core::naming;
+
+use axle_ast::declaration::{UseItem, UseTree};
 
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;

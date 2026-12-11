@@ -5,8 +5,9 @@
 //! zeroing flavour when the buffer must start zeroed.
 
 use axle_common::DataInit;
-use axle_hir::expr::HirNewArray;
 use axle_hir_core::verdict::HirAllocStrategy;
+
+use axle_hir::expr::HirNewArray;
 
 /// A zeroed buffer on the libc tier is one `calloc`, where `malloc` plus a
 /// `memset` is two calls: one allocation call to emit and to count, and a large

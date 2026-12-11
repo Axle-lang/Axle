@@ -5,11 +5,12 @@
 //! validated arguments with the FFI dimension of each, or the type the
 //! application answers with when no instance is minted.
 
-use axle_ast::types::AxleType;
 use axle_diagnostics::Span;
 use axle_hir_core::ids::TypeId;
 use axle_hir_core::ty;
 use axle_hir_core::ty::HirType;
+
+use axle_ast::types::AxleType;
 
 use super::mint::TemplateShape;
 use super::{bounds, SemanticError};
@@ -158,8 +159,9 @@ pub(super) fn mono_dimension_in(ty: &HirType) -> Option<&'static str> {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::program::{HirProgram, HirTypeDef};
     use axle_hir_core::ty::HirType;
+
+    use axle_hir::program::{HirProgram, HirTypeDef};
 
     use crate::error::ErrorCode;
     use crate::tests::analyze_code_recovering;

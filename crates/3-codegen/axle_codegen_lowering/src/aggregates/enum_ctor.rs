@@ -15,8 +15,9 @@
 //! A nullary variant of a payload-bearing enum routes here with an empty
 //! payload: only the tag is written.
 
-use axle_hir::expr::HirExpr;
 use axle_hir_core::ids::TypeId;
+
+use axle_hir::expr::HirExpr;
 
 use axle_codegen_llvm_kernel::ir::Value;
 use axle_codegen_llvm_kernel::types::Repr;
@@ -102,12 +103,13 @@ fn build_enum_value<'ctx, 'hir>(
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
+    use axle_hir_core::ids::{HirNodeId, LocalId};
+    use axle_hir_core::ty::HirType;
+
     use axle_hir::expr::{HirExpr, HirExprKind, HirMatch, HirMatchArm};
     use axle_hir::pattern::HirPattern;
     use axle_hir::program::{HirEnumVariant, HirFunction, HirProgram, HirTypeDef};
     use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
-    use axle_hir_core::ids::{HirNodeId, LocalId};
-    use axle_hir_core::ty::HirType;
 
     use axle_codegen_llvm_kernel::ir::Context;
 

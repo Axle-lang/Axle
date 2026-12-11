@@ -18,9 +18,10 @@
 
 use std::mem;
 
+use axle_hir_core::ty::HirType;
+
 use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir::program::HirTypeDef;
-use axle_hir_core::ty::HirType;
 
 use crate::hir_builder::ctx::LowerCtx;
 

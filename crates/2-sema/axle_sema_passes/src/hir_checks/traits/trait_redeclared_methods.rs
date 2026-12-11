@@ -11,9 +11,10 @@
 //! A generic trait on either side writes its signature over its own
 //! parameters, which no `extends` edge binds, so the pair is not compared.
 
+use axle_hir_core::ids::TypeId;
+
 use axle_hir::program::collect_trait_closure;
 use axle_hir::program::{HirProgram, HirTraitMethod, HirTypeDef};
-use axle_hir_core::ids::TypeId;
 
 use crate::error::SemanticError;
 

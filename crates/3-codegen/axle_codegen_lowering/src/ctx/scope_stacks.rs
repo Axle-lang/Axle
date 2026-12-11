@@ -358,6 +358,7 @@ mod tests {
     use std::num::NonZeroU32;
 
     use axle_diagnostics::Span;
+
     use axle_hir::expr::WithheldLevel;
     use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 

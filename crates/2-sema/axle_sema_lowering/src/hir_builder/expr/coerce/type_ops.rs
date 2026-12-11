@@ -13,13 +13,14 @@
 //! distinct node shape, and the lowered `HirTypeCheck` carries no
 //! negation flag.
 
-use axle_ast::expression::Expression as AstExpression;
-use axle_ast::types::AxleType;
 use axle_diagnostics::Span;
-use axle_hir::expr::{HirCastExpr, HirExpr, HirExprKind, HirTypeCheck};
 use axle_hir_core::ops::CastKind;
 use axle_hir_core::ty::{HirType, ScalarSignedness};
 use axle_interval::Interval;
+
+use axle_ast::expression::Expression as AstExpression;
+use axle_ast::types::AxleType;
+use axle_hir::expr::{HirCastExpr, HirExpr, HirExprKind, HirTypeCheck};
 
 use super::cast_classify::{
     classify_user_cast, is_enum_type, nullable_value_cast, UserCastReject, UserCastVerdict,

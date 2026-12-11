@@ -12,9 +12,10 @@
 //! Exit: the declared type, or `None` when the name is unknown or ambiguous.
 
 use axle_diagnostics::SourceId;
-use axle_hir::program::{HirFunction, HirProgram};
 use axle_hir_core::naming;
 use axle_hir_core::ty::HirType;
+
+use axle_hir::program::{HirFunction, HirProgram};
 
 use super::enclosing::ExtentTrust;
 use crate::code_actions::local_scope::LocalScope;

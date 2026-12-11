@@ -28,16 +28,17 @@ pub(crate) use trait_methods::{
     DefaultReceiver, DependencyDefault, ImplReceiver, LocalDefault,
 };
 
-use axle_ast::declaration::{
-    Annotation, ConstructorDecl, FunctionDecl as AstFunctionDecl, HasGenericParams, Parameter,
-};
-use axle_ast::declaration::{ExternLink, OwnershipKind};
-use axle_ast::statement::Block as AstBlock;
 use axle_diagnostics::Span;
-use axle_hir::program::HirFunction;
 use axle_hir_core::ids::TypeId;
 use axle_hir_core::naming;
 use axle_hir_core::ty::HirType;
+
+use axle_ast::declaration::{
+    Annotation, ConstructorDecl, ExternLink, FunctionDecl as AstFunctionDecl, HasGenericParams,
+    OwnershipKind, Parameter,
+};
+use axle_ast::statement::Block as AstBlock;
+use axle_hir::program::HirFunction;
 
 use super::ctx::LowerCtx;
 use super::types::resolve_type;
@@ -307,13 +308,13 @@ pub(crate) fn convert_destructor(
 
 #[cfg(test)]
 mod tests {
-    use axle_ast::declaration::OwnershipKind;
-    use axle_ast::declaration::{Mutability, Parameter, VariableDecl};
+    use axle_common::NodeId;
+    use axle_hir_core::ty::HirType;
+
+    use axle_ast::declaration::{Mutability, OwnershipKind, Parameter, VariableDecl};
     use axle_ast::expression::{Expression, ExpressionKind};
     use axle_ast::statement::{Block, Statement, StatementKind};
     use axle_ast::types::AxleType;
-    use axle_common::NodeId;
-    use axle_hir_core::ty::HirType;
 
     use super::*;
     use crate::error::ErrorCode;
@@ -441,10 +442,11 @@ mod tests {
         assert!(ctx.fn_ctx.scope.lookup("p").is_none());
     }
 
-    use axle_ast::declaration::{Annotation, AnnotationArg, ConstructorDecl};
-    use axle_ast::declaration::{LINK, LINK_SYMBOL};
     use axle_hir_core::ids::TypeId;
     use axle_hir_core::verdict::HirFunctionKind;
+
+    use axle_ast::declaration::{Annotation, AnnotationArg, ConstructorDecl};
+    use axle_ast::declaration::{LINK, LINK_SYMBOL};
 
     /// Register a class name so `lookup_type_or_err` resolves it.
     fn register_class(ctx: &mut LowerCtx, name: &str, id: u32) -> TypeId {

@@ -25,10 +25,11 @@ pub mod scope;
 pub(crate) use scope::{place_key_of, BoundsScope, IntRange, PlaceKey};
 
 use axle_diagnostics::Span;
-use axle_hir::expr::HirExpr;
 use axle_hir_core::stamp::{PassId, Reason, Stamped};
 use axle_hir_core::ty::{ArraySize, HirType};
 use axle_hir_core::verdict::{BoundsCheckPolicy, HirLenSource};
+
+use axle_hir::expr::HirExpr;
 
 use axle_sema_kernel::bounds::{window_standing, WindowStanding};
 

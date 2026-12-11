@@ -32,11 +32,12 @@ mod substitute;
 use std::collections::HashMap;
 
 use axle_common::limits;
+use axle_hir_core::ids::{FunctionId, MethodId, TypeId};
+
 use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
 use axle_hir::program::{HirFunction, HirProgram, NodeIdAllocator};
 use axle_hir::stmt::HirStmtKind;
 use axle_hir::visitor::{walk_hir_expr, walk_hir_expr_mut, HirVisit, HirVisitMut};
-use axle_hir_core::ids::{FunctionId, MethodId, TypeId};
 
 use axle_sema_kernel::dataflow::iterate_to_fixpoint;
 
@@ -367,13 +368,14 @@ fn is_pure_arg(e: &HirExpr) -> bool {
 mod tests {
     use axle_common::OwnershipKind;
     use axle_diagnostics::Span;
-    use axle_hir::expr::{HirArithBinary, HirCallExpr, HirSpawn};
-    use axle_hir::program::HirParameter;
-    use axle_hir::stmt::{HirBlock, HirStmt};
     use axle_hir_core::ids::{FunctionId, HirNodeId, ParamId};
     use axle_hir_core::ops::ArithOp;
     use axle_hir_core::ty::{HirType, ScalarSignedness};
     use axle_hir_core::verdict::{HirFunctionKind, SelfAbiKind};
+
+    use axle_hir::expr::{HirArithBinary, HirCallExpr, HirSpawn};
+    use axle_hir::program::HirParameter;
+    use axle_hir::stmt::{HirBlock, HirStmt};
 
     use super::*;
 

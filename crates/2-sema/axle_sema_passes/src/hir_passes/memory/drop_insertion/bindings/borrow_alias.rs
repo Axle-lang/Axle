@@ -29,10 +29,11 @@
 
 use std::collections::HashSet;
 
+use axle_hir_core::ids::LocalId;
+
 use axle_hir::expr::{HirExpr, HirExprKind, HirMatch};
 use axle_hir::stmt::HirBlock;
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
-use axle_hir_core::ids::LocalId;
 
 use axle_sema_ownership::Reach;
 
@@ -89,11 +90,12 @@ pub(in super::super) fn of_pattern_binders(
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
+    use axle_hir_core::ids::{HirNodeId, TypeId};
+    use axle_hir_core::ty::HirType;
+
     use axle_hir::expr::HirMatchArm;
     use axle_hir::pattern::HirPattern;
     use axle_hir::stmt::{HirIfStmt, HirStmt, HirStmtKind};
-    use axle_hir_core::ids::{HirNodeId, TypeId};
-    use axle_hir_core::ty::HirType;
 
     use super::*;
 

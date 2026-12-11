@@ -4,8 +4,9 @@
 //! predicate the bitwise gate shares with the stand-alone bit operator.
 //! Pure tables: no [`super::LowerCtx`], no diagnostics.
 
-use axle_ast::expression::BinaryOp as AstBinaryOp;
 use axle_hir_core::ops::{ArithOp, BitOp};
+
+use axle_ast::expression::BinaryOp as AstBinaryOp;
 
 /// The short-circuit compound family: `&&=`, `||=`, `??=`.
 pub(super) enum LogicalCompound {

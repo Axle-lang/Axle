@@ -7,8 +7,9 @@
 //! `insertelement` calls over each user-provided lane value.
 
 use axle_common::IntBits;
-use axle_hir::expr::HirExpr;
 use axle_hir_core::vector::VectorShape;
+
+use axle_hir::expr::HirExpr;
 
 use axle_codegen_llvm_kernel::downcast;
 use axle_codegen_llvm_kernel::ir::Value;

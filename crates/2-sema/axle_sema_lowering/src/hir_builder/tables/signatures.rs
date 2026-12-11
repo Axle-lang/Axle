@@ -11,9 +11,10 @@
 
 use std::collections::{HashMap, HashSet};
 
-use axle_ast::declaration::{ClassBody, ClassMember, FunctionDecl};
 use axle_hir_core::ids::{FunctionId, MethodId, TypeId};
 use axle_hir_core::ty::HirType;
+
+use axle_ast::declaration::{ClassBody, ClassMember, FunctionDecl};
 
 use super::names::IdTable;
 use crate::hir_builder::module_key::ModuleKey;

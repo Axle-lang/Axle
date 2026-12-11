@@ -35,16 +35,17 @@
 
 use std::collections::{HashMap, HashSet};
 
+use axle_hir_core::ids::{FunctionId, HirNodeId};
+#[cfg(test)]
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::{ColdArm, Heat};
+
 use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir::program::{HirFunction, HirProgram};
 #[cfg(test)]
 use axle_hir::stmt::HirThrowStmt;
 use axle_hir::stmt::{HirBlock, HirIfStmt, HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_stmt, HirVisit};
-use axle_hir_core::ids::{FunctionId, HirNodeId};
-#[cfg(test)]
-use axle_hir_core::ty::HirType;
-use axle_hir_core::verdict::{ColdArm, Heat};
 
 use crate::hir_analyses::relational::leading_fault_guard;
 
@@ -230,6 +231,7 @@ impl HirVisit for ColdArmCollector<'_> {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
+
     use axle_hir::expr::HirCallTarget;
     use axle_hir::stmt::{HirElse, HirLoopMeta, HirWhileStmt};
 

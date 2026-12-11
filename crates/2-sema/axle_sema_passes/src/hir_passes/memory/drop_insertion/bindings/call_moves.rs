@@ -23,9 +23,10 @@
 
 use std::collections::HashMap;
 
-use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir_core::ids::{FunctionId, LocalId, TypeId};
 use axle_hir_core::ty::HirType;
+
+use axle_hir::expr::{HirExpr, HirExprKind};
 
 use axle_sema_facts::ownership::retention::{ArgumentHolders, OwnershipFacts};
 

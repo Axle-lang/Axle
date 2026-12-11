@@ -7,10 +7,11 @@
 //! case lowering cannot see is a generic body: `T | null` is only a tagged
 //! slot once `T` is known.
 
+use axle_hir_core::ty::{nullable, HirType};
+
 use axle_hir::program::{HirFunction, HirProgram};
 use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_stmt, HirVisit};
-use axle_hir_core::ty::{nullable, HirType};
 
 use super::analyze_code;
 

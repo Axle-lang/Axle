@@ -8,9 +8,10 @@
 
 use std::collections::HashMap;
 
-use axle_hir::program::HirProgram;
 use axle_hir_core::ids::{FunctionId, ParamId};
 use axle_interval::Interval;
+
+use axle_hir::program::HirProgram;
 
 use super::call_sites::{ArgumentSource, CallSites};
 use crate::hir_analyses::callee_lists::CalleeLists;

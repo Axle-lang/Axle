@@ -12,8 +12,9 @@
 
 use std::collections::HashSet;
 
-use axle_hir::program::{HirProgram, HirTypeDef, TraitEdgeArgs};
 use axle_hir_core::ids::TypeId;
+
+use axle_hir::program::{HirProgram, HirTypeDef, TraitEdgeArgs};
 
 use crate::error::SemanticError;
 

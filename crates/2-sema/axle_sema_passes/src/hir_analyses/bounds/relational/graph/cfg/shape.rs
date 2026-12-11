@@ -5,9 +5,10 @@
 //! Split out of the builder so the parent holds graph *construction* and this
 //! holds the "what does this HIR shape mean" queries — one responsibility each.
 
+use axle_hir_core::ids::ParamId;
+
 use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
-use axle_hir_core::ids::ParamId;
 
 use crate::hir_analyses::relational::domain::terms::{KeyMap, Place, Term};
 use crate::hir_analyses::relational::graph::cfg_types::{CsEffect, PendingCall};

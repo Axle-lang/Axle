@@ -41,13 +41,14 @@ mod substitute;
 use std::collections::{HashMap, HashSet};
 use std::mem;
 
+use axle_hir_core::ids::{FunctionId, HirNodeId, ParamId, TypeId};
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::{CtorDisposition, DtorOrigin, HirFunctionKind};
+
 use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
 use axle_hir::program::{HirFunction, HirProgram, HirTypeDef, NodeIdAllocator};
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_block_mut, HirVisitMut};
-use axle_hir_core::ids::{FunctionId, HirNodeId, ParamId, TypeId};
-use axle_hir_core::ty::HirType;
-use axle_hir_core::verdict::{CtorDisposition, DtorOrigin, HirFunctionKind};
 
 use substitute::CtorSubst;
 
@@ -422,12 +423,13 @@ impl Splicer<'_> {
 mod tests {
     use axle_common::{Mutability, OwnershipKind};
     use axle_diagnostics::Span;
-    use axle_hir::expr::{HirAllocation, HirAssignExpr, HirExpr, HirLValue};
-    use axle_hir::program::{HirField, HirParameter};
-    use axle_hir::stmt::{HirBlock, HirStmt, HirVariableDecl};
     use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, ParamId};
     use axle_hir_core::naming::Visibility;
     use axle_hir_core::verdict::{AccessBytes, InlineRequest};
+
+    use axle_hir::expr::{HirAllocation, HirAssignExpr, HirExpr, HirLValue};
+    use axle_hir::program::{HirField, HirParameter};
+    use axle_hir::stmt::{HirBlock, HirStmt, HirVariableDecl};
 
     use super::*;
 

@@ -62,13 +62,13 @@
 
 use std::collections::HashSet;
 
+use axle_hir_core::ids::LocalId;
+use axle_hir_core::verdict::FrameConfinement;
+
 use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir::program::HirProgram;
 use axle_hir::stmt::{HirBlock, HirLoopMeta, HirStmt, HirStmtKind, HirVariableDecl};
-use axle_hir::visitor::HirVisitMut;
-use axle_hir::visitor::{walk_hir_expr_mut, walk_hir_stmt_mut};
-use axle_hir_core::ids::LocalId;
-use axle_hir_core::verdict::FrameConfinement;
+use axle_hir::visitor::{walk_hir_expr_mut, walk_hir_stmt_mut, HirVisitMut};
 
 use axle_sema_facts::ownership::index_only::IndexOnlyLocals;
 use axle_sema_facts::ownership::retention::OwnershipFacts;
@@ -238,11 +238,12 @@ impl IterationScopes for IterationConfiner<'_> {
 mod tests {
     use axle_common::{DataInit, Mutability};
     use axle_diagnostics::Span;
-    use axle_hir::expr::{HirIndexExpr, HirNewArray};
-    use axle_hir::program::HirFunction;
     use axle_hir_core::ids::{FunctionId, HirNodeId, TypeId};
     use axle_hir_core::ty::{ArraySize, HirType};
     use axle_hir_core::verdict::{HirAllocStrategy, HirFunctionKind, HirLenSource};
+
+    use axle_hir::expr::{HirIndexExpr, HirNewArray};
+    use axle_hir::program::HirFunction;
 
     use super::*;
 
@@ -645,8 +646,9 @@ mod tests {
     /// A field of some object taking the buffer keeps it beyond the frame.
     #[test]
     fn test_stamp_leaves_a_buffer_stored_into_a_field_on_the_heap() {
-        use axle_hir::expr::{HirAssignExpr, HirLValue};
         use axle_hir_core::verdict::AccessBytes;
+
+        use axle_hir::expr::{HirAssignExpr, HirLValue};
         let store = expr(
             HirType::Unit,
             HirExprKind::Assign(HirAssignExpr {
@@ -685,8 +687,9 @@ mod tests {
     /// An element store is a write through the buffer, not a re-binding of it.
     #[test]
     fn test_stamp_confines_a_buffer_that_is_only_written_through_an_index() {
-        use axle_hir::expr::{HirAssignExpr, HirLValue};
         use axle_hir_core::verdict::AccessBytes;
+
+        use axle_hir::expr::{HirAssignExpr, HirLValue};
         let store = expr(
             HirType::Unit,
             HirExprKind::Assign(HirAssignExpr {

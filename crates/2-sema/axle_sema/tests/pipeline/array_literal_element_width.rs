@@ -11,10 +11,11 @@
 //! to carry the width is the real front end's output, and a hand-built one
 //! would only prove the test agrees with the author's model of it.
 
+use axle_hir_core::ty::{ArraySize, HirType};
+
 use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir::program::HirProgram;
 use axle_hir::stmt::HirStmtKind;
-use axle_hir_core::ty::{ArraySize, HirType};
 
 use crate::{analyze_code, analyze_code_recovering, analyze_code_uninlined};
 

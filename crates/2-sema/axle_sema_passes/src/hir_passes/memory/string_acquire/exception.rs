@@ -21,9 +21,10 @@
 //! the holder free a buffer someone else holds. The copy placed at a leaving
 //! position has no owner that frees it when the receiving binding is not one.
 
+use axle_hir_core::ids::{FunctionId, TypeId};
+
 use axle_hir::expr::{HirAssignExpr, HirExpr, HirExprKind};
 use axle_hir::stmt::HirSuperCall;
-use axle_hir_core::ids::{FunctionId, TypeId};
 
 use crate::hir_passes::memory::exception_message::CtorPosition;
 

@@ -23,13 +23,14 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_common::abi::fn_name;
-use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
-use axle_hir::program::{HirFunction, HirProgram, HirTypeDef};
-use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
 use axle_hir_core::ids::{BuiltinId, FunctionId};
 use axle_hir_core::ops::CmpOp;
 use axle_hir_core::tables::builtins;
 use axle_hir_core::ty::{ArraySize, HirType};
+
+use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
+use axle_hir::program::{HirFunction, HirProgram, HirTypeDef};
+use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
 
 use axle_sema_kernel::dataflow::propagate;
 

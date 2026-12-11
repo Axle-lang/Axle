@@ -29,10 +29,11 @@
 
 use std::collections::HashSet;
 
+use axle_hir_core::ids::LocalId;
+
 use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
 use axle_hir::stmt::{HirBlock, HirStmt};
 use axle_hir::visitor::{walk_hir_stmt, HirVisit};
-use axle_hir_core::ids::LocalId;
 
 use super::fresh_storage::FreshStorage;
 use crate::hir_passes::memory::drop_insertion::ledger::rearm::{RearmedName, StoreReach};
@@ -330,9 +331,10 @@ impl Walker<'_> {
 
 #[cfg(test)]
 mod tests {
+    use axle_hir_core::ids::LocalId;
+
     use axle_hir::stmt::{HirStmt, HirStmtKind};
     use axle_hir::visitor::{walk_hir_stmt, HirVisit};
-    use axle_hir_core::ids::LocalId;
 
     use super::{HandRelease, PathsAfterDrop};
     use crate::hir_passes::memory::drop_insertion::ledger::rearm::RearmSite;

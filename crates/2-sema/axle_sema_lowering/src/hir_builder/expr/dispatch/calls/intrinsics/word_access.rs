@@ -22,16 +22,17 @@
 //! (`axle_hir_core::tables::builtins`), so no analysis reads through a word store — the
 //! conservative direction for a write under a type the buffer never declared.
 
-use axle_ast::expression::Expression as AstExpression;
 use axle_common::word_access;
 use axle_common::word_access::{WordGuard, WordOp};
 use axle_diagnostics::Span;
-use axle_hir::build::refresh_subtree_ids;
-use axle_hir::build::NodeBuilder;
-use axle_hir::expr::{HirArrayLen, HirCallTarget, HirExpr, HirExprKind, PlaceRef};
 use axle_hir_core::tables::builtins;
 use axle_hir_core::ty::{ArraySize, HirType};
 use axle_hir_core::verdict::HirLenSource;
+
+use axle_ast::expression::Expression as AstExpression;
+use axle_hir::build::refresh_subtree_ids;
+use axle_hir::build::NodeBuilder;
+use axle_hir::expr::{HirArrayLen, HirCallTarget, HirExpr, HirExprKind, PlaceRef};
 
 use crate::assignability::AssignContext;
 use crate::error::SemanticError;

@@ -37,12 +37,13 @@
 
 use std::collections::{HashMap, HashSet};
 
+use axle_hir_core::ids::LocalId;
+use axle_hir_core::ty::{ArraySize, HirType};
+
 use axle_hir::expr::HirExpr;
 use axle_hir::program::{HirFunction, HirProgram};
 use axle_hir::query::BindingWrites;
 use axle_hir::visitor;
-use axle_hir_core::ids::LocalId;
-use axle_hir_core::ty::{ArraySize, HirType};
 
 use axle_sema_facts::ownership::index_only::IndexOnlyLocals;
 use axle_sema_facts::ownership::retention::OwnershipFacts;
@@ -330,6 +331,10 @@ fn returned_storage_under(
 mod tests {
     use axle_common::{Mutability, OwnershipKind};
     use axle_diagnostics::Span;
+    use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, ParamId, TypeId};
+    use axle_hir_core::stamp::{PassId, Reason, Stamped};
+    use axle_hir_core::verdict::{AccessBytes, HirFunctionKind};
+
     use axle_hir::expr::{
         HirAllocation, HirAssignExpr, HirCallTarget, HirExpr, HirExprKind, HirLValue, HirMatch,
         HirMatchArm,
@@ -337,9 +342,6 @@ mod tests {
     use axle_hir::pattern::HirPattern;
     use axle_hir::program::HirLocal;
     use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirVariableDecl};
-    use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, ParamId, TypeId};
-    use axle_hir_core::stamp::{PassId, Reason, Stamped};
-    use axle_hir_core::verdict::{AccessBytes, HirFunctionKind};
 
     use super::*;
 

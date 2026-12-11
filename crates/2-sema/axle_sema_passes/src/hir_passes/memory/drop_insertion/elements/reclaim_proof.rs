@@ -26,10 +26,11 @@
 
 use std::collections::HashSet;
 
+use axle_hir_core::ids::{LocalId, ParamId, TypeId};
+
 use axle_hir::expr::{HirAssignExpr, HirExpr, HirExprKind, HirLValue, SlotFill};
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_lvalue, walk_hir_stmt, HirVisit};
-use axle_hir_core::ids::{LocalId, ParamId, TypeId};
 
 use axle_sema_facts::ownership::reclaim::is_fresh_owned_alloc;
 use axle_sema_facts::place::escape::FrameEscapes;

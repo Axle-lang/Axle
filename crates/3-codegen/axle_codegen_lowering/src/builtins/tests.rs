@@ -2,12 +2,13 @@
 
 use axle_common::abi::fn_name;
 use axle_diagnostics::Span;
-use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
-use axle_hir::program::{HirFunction, HirProgram};
-use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir_core::ids::{BuiltinId, HirNodeId, StringId};
 use axle_hir_core::tables::builtins;
 use axle_hir_core::ty::{HirType, TupleShape};
+
+use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
+use axle_hir::program::{HirFunction, HirProgram};
+use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 
 use axle_codegen_llvm_kernel::ir::Context;
 
@@ -750,8 +751,9 @@ fn test_lower_bswap_i64_emits_exact_intrinsic_call() {
 /// would fold the zext into a bare constant, hiding the widening
 /// instruction the rotate lowering is supposed to emit).
 fn compile_rotate_with_param_count(name: &str) -> String {
-    use axle_hir::program::HirParameter;
     use axle_hir_core::ids::ParamId;
+
+    use axle_hir::program::HirParameter;
 
     let n_param = HirExpr::new(
         HirNodeId::new(0),

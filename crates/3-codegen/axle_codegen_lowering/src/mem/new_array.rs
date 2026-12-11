@@ -32,11 +32,12 @@
 
 use axle_common::limits::{ALLOCATION_ALIGN, ARRAY_HEADER_SIZE};
 use axle_common::{DataInit, IntBits};
-use axle_hir::expr::{HirExpr, HirReallocSource};
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::{
     ArrayCountCheck, ArrayCountProof, CopyBounds, CountCeiling, HirAllocStrategy,
 };
+
+use axle_hir::expr::{HirExpr, HirReallocSource};
 
 use axle_codegen_llvm_kernel::annotate::ProvenAlignment;
 use axle_codegen_llvm_kernel::calls::CallArgs;
@@ -366,12 +367,13 @@ mod tests {
     use axle_common::abi::symbol;
     use axle_common::DataInit;
     use axle_diagnostics::Span;
-    use axle_hir::expr::{HirExpr, HirExprKind, HirNewArray, HirReallocSource};
-    use axle_hir::program::{HirFunction, HirParameter, HirProgram};
-    use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
     use axle_hir_core::ids::{HirNodeId, ParamId};
     use axle_hir_core::ty::HirType;
     use axle_hir_core::verdict::{ArrayCountCheck, ArrayCountProof, CopyBounds, HirAllocStrategy};
+
+    use axle_hir::expr::{HirExpr, HirExprKind, HirNewArray, HirReallocSource};
+    use axle_hir::program::{HirFunction, HirParameter, HirProgram};
+    use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 
     use axle_codegen_llvm_kernel::ir::Context;
 

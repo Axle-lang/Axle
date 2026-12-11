@@ -18,12 +18,13 @@ use std::collections::HashMap;
 
 use axle_common::Mutability;
 use axle_diagnostics::{Span, SyntheticReason};
+use axle_hir_core::ids::{FunctionId, LocalId, ParamId};
+use axle_hir_core::ty::HirType;
+
 use axle_hir::build::{NodeBuilder, ParamRename};
 use axle_hir::expr::{HirAssignExpr, HirCallTarget, HirExpr, HirExprKind, HirLValue};
 use axle_hir::program::NodeIdAllocator;
 use axle_hir::stmt::{HirBlock, HirElse, HirIfStmt, HirStmt, HirStmtKind, HirVariableDecl};
-use axle_hir_core::ids::{FunctionId, LocalId, ParamId};
-use axle_hir_core::ty::HirType;
 
 use crate::hir_passes::LocalMinter;
 

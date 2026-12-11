@@ -16,9 +16,10 @@ use std::collections::HashSet;
 use std::mem;
 
 use axle_common::id_alloc::IdAllocator;
-use axle_hir::program::HirLocal;
 use axle_hir_core::ids::{LocalId, ParamId, TypeId};
 use axle_hir_core::ty::HirType;
+
+use axle_hir::program::HirLocal;
 
 use crate::hir_builder::bounds::BoundsScope;
 use crate::hir_builder::null_scope::NullScope;

@@ -21,16 +21,17 @@
 
 use std::mem;
 
-use axle_ast::declaration::Mutability;
-use axle_ast::expression::Expression as AstExpression;
-use axle_ast::expression::FieldInit;
 use axle_diagnostics::Span;
-use axle_hir::expr::{HirExpr, HirExprKind, HirFieldInit, HirStructInit};
-use axle_hir::program::HirTypeDef;
-use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir_core::ids::TypeId;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::AccessBytes;
+
+use axle_ast::declaration::Mutability;
+use axle_ast::expression::Expression as AstExpression;
+use axle_ast::expression::FieldInit;
+use axle_hir::expr::{HirExpr, HirExprKind, HirFieldInit, HirStructInit};
+use axle_hir::program::HirTypeDef;
+use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 
 use crate::assignability::AssignContext;
 use crate::error::SemanticError;
@@ -408,10 +409,11 @@ fn check_field_assignable(
 
 #[cfg(test)]
 mod tests {
+    use axle_hir_core::ids::TypeId;
+
     use axle_ast::declaration::Visibility;
     use axle_ast::expression::ExpressionKind;
     use axle_ast::NodeId;
-    use axle_hir_core::ids::TypeId;
 
     use super::*;
     use crate::hir_builder::ctx::FieldLayoutEntry;

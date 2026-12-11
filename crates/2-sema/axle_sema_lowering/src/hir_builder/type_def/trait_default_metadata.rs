@@ -9,10 +9,11 @@
 
 use std::collections::{HashMap, HashSet};
 
-use axle_ast::declaration::{ClassDecl, TraitDecl};
 use axle_diagnostics::Span;
 use axle_hir_core::ids::{FunctionId, TypeId};
 use axle_hir_core::naming;
+
+use axle_ast::declaration::{ClassDecl, TraitDecl};
 
 use axle_hir::expr::HirExpr;
 use axle_hir::program::{HirFunction, NodeIdAllocator, TraitDefaultImpl};

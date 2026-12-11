@@ -167,12 +167,13 @@ impl EdgeIndex {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::expr::{HirAllocation, HirExpr, HirExprKind};
-    use axle_hir::program::HirProgram;
-    use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirVariableDecl};
     use axle_hir_core::ids::{LocalId, TypeId};
     use axle_hir_core::ty::HirType;
     use axle_hir_core::verdict::HirAllocStrategy;
+
+    use axle_hir::expr::{HirAllocation, HirExpr, HirExprKind};
+    use axle_hir::program::HirProgram;
+    use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirVariableDecl};
 
     use axle_sema_facts::ownership::retention::OwnershipFacts;
 

@@ -13,12 +13,13 @@
 //! target with an effect cannot be spelled twice. Both are refused with the
 //! spelling that works.
 
-use axle_ast::expression::BinaryOp as AstBinaryOp;
-use axle_ast::expression::{Expression as AstExpression, ExpressionKind};
 use axle_common::NodeId;
 use axle_diagnostics::Span;
-use axle_hir::expr::{HirExpr, HirLValue};
 use axle_hir_core::ty::HirType;
+
+use axle_ast::expression::BinaryOp as AstBinaryOp;
+use axle_ast::expression::{Expression as AstExpression, ExpressionKind};
+use axle_hir::expr::{HirExpr, HirLValue};
 
 use super::{assign, lvalue_type};
 use crate::error::SemanticError;

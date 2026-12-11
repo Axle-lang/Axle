@@ -19,10 +19,11 @@
 //! literal argument that already flows would hand the later passes a
 //! different HIR for the same value.
 
-use axle_ast::expression::{Expression as AstExpression, ExpressionKind};
-use axle_hir::expr::{HirCallTarget, HirExpr};
 use axle_hir_core::ids::TypeId;
 use axle_hir_core::ty::HirType;
+
+use axle_ast::expression::{Expression as AstExpression, ExpressionKind};
+use axle_hir::expr::{HirCallTarget, HirExpr};
 
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::coerce::into_slot;

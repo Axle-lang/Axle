@@ -15,10 +15,11 @@ mod exports;
 mod per_crate;
 mod select;
 
-use axle_ast::program::Program;
 use axle_common::{timed, Profiler};
-use axle_hir::program::HirProgram;
 use axle_hir_core::ids::CrateId;
+
+use axle_ast::program::Program;
+use axle_hir::program::HirProgram;
 use axle_hir_exports::StdlibMetadata;
 
 pub use crate_front::CrateFront;

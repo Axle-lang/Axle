@@ -11,12 +11,13 @@
 
 use std::collections::{HashMap, HashSet};
 
-use axle_hir::expr::{ExprWrite, HirExpr, HirExprKind, HirLValue, RootBinding};
-use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
-use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir_core::ids::ParamId;
 use axle_hir_core::ops::ArithOp;
 use axle_hir_core::verdict::FieldSlot;
+
+use axle_hir::expr::{ExprWrite, HirExpr, HirExprKind, HirLValue, RootBinding};
+use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
+use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 
 use axle_sema_kernel::dataflow::propagate;
 
@@ -337,9 +338,10 @@ fn escaped_overwrite(inner: &HirExpr, recv: Option<ParamId>) -> Option<Overwrite
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::expr::{HirArithBinary, HirFieldExpr};
     use axle_hir_core::ids::{HirNodeId, LocalId, TypeId};
     use axle_hir_core::ty::{HirType, ScalarSignedness};
+
+    use axle_hir::expr::{HirArithBinary, HirFieldExpr};
 
     use super::*;
 

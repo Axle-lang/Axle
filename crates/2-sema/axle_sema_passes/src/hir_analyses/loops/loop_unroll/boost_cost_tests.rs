@@ -2,13 +2,14 @@
 
 use axle_common::limits::RANDOM_ACCESS_BOOST_BODY_COST_MAX;
 use axle_diagnostics::Span;
+use axle_hir_core::ids::{FunctionId, HirNodeId};
+use axle_hir_core::ops::ArithOp;
+use axle_hir_core::ty::HirType;
+
 use axle_hir::expr::{
     CallEffect, HirArithBinary, HirCallExpr, HirCallTarget, HirExpr, HirExprKind,
 };
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirWhileStmt};
-use axle_hir_core::ids::{FunctionId, HirNodeId};
-use axle_hir_core::ops::ArithOp;
-use axle_hir_core::ty::HirType;
 
 use super::body_earns_boost;
 

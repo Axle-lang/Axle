@@ -18,13 +18,13 @@
 
 use std::collections::HashMap;
 
-use axle_ast::declaration::{ClassBody, ClassMember};
-use axle_ast::declaration::{FunctionDecl, Visibility};
-use axle_ast::types::AxleType;
 use axle_diagnostics::Span;
 use axle_hir_core::ids::{FunctionId, MethodId};
 use axle_hir_core::naming;
 use axle_hir_core::naming::is_internal;
+
+use axle_ast::declaration::{ClassBody, ClassMember, FunctionDecl, Visibility};
+use axle_ast::types::AxleType;
 
 use crate::error::msg::internal::pre_pass_label;
 use crate::error::SemanticError;

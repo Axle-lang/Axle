@@ -68,11 +68,12 @@ mod walk;
 
 use std::collections::{HashMap, HashSet};
 
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::KeptAt;
+
 use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
 use axle_hir::stmt::{HirBlock, HirSuperCall};
 use axle_hir::visitor::HirVisit;
-use axle_hir_core::ty::HirType;
-use axle_hir_core::verdict::KeptAt;
 
 use self::walk::ParamCaptureWalk;
 
@@ -400,14 +401,15 @@ fn walk_body<'a>(
 mod tests {
     use axle_common::Mutability;
     use axle_diagnostics::Span;
-    use axle_hir::expr::{
-        HirAssignExpr, HirCallExpr, HirCallTarget, HirFieldExpr, HirIndexExpr, HirLValue,
-    };
-    use axle_hir::stmt::{HirStmt, HirStmtKind, HirSuperCall};
     use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, ParamId, TypeId};
     use axle_hir_core::ops::CastKind;
     use axle_hir_core::ty::HirType;
     use axle_hir_core::verdict::AccessBytes;
+
+    use axle_hir::expr::{
+        HirAssignExpr, HirCallExpr, HirCallTarget, HirFieldExpr, HirIndexExpr, HirLValue,
+    };
+    use axle_hir::stmt::{HirStmt, HirStmtKind, HirSuperCall};
 
     use super::*;
 

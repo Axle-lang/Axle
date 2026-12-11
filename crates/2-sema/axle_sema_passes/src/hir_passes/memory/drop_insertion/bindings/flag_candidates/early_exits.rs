@@ -23,9 +23,10 @@
 
 use std::collections::HashSet;
 
+use axle_hir_core::ids::LocalId;
+
 use axle_hir::expr::HirExpr;
 use axle_hir::stmt::HirStmtKind;
-use axle_hir_core::ids::LocalId;
 
 use crate::hir_passes::memory::drop_insertion::bindings::departure_doors::DepartureDoors;
 

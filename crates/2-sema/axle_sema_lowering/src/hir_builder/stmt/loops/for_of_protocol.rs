@@ -25,11 +25,12 @@
 //! A `T | null` or a weak handle is not recognised either: the calls the loop
 //! writes would be made on a receiver that may not be there.
 
-use axle_ast::declaration::Visibility;
-use axle_hir::program::HirFunction;
 use axle_hir_core::ids::TypeId;
 use axle_hir_core::naming::{ELEMENT_AT_METHOD, HAS_NEXT_METHOD, NEXT_METHOD, NEXT_SLOT_METHOD};
 use axle_hir_core::ty::HirType;
+
+use axle_ast::declaration::Visibility;
+use axle_hir::program::HirFunction;
 
 use crate::hir_builder::ctx::LowerCtx;
 

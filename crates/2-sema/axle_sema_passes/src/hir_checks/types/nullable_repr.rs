@@ -24,9 +24,10 @@
 use std::iter;
 
 use axle_diagnostics::Span;
+use axle_hir_core::ty::{ArraySize, HirType};
+
 use axle_hir::pretty;
 use axle_hir::program::{HirProgram, HirTypeDef};
-use axle_hir_core::ty::{ArraySize, HirType};
 
 use crate::error::SemanticError;
 use crate::hir_checks::harness;

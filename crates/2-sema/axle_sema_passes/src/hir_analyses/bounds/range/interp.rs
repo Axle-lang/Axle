@@ -25,6 +25,9 @@
 
 use std::collections::HashSet;
 
+use axle_hir_core::ids::LocalId;
+use axle_interval::Interval;
+
 use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir::program::HirFunction;
 use axle_hir::query::return_sites::tail_is_a_return;
@@ -32,8 +35,6 @@ use axle_hir::stmt::{
     HirBlock, HirDoWhileStmt, HirElse, HirForLoopStmt, HirForOfStmt, HirForPattern, HirStmt,
     HirStmtKind, HirWhileStmt,
 };
-use axle_hir_core::ids::LocalId;
-use axle_interval::Interval;
 
 use axle_sema_kernel::dataflow::iterate_to_fixpoint;
 
@@ -444,13 +445,14 @@ fn induction_seed(
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::expr::{HirCmpBinary, HirCompoundExpr, HirLValue, HirRangeBinary};
-    use axle_hir::stmt::HirIfStmt;
     use axle_hir_core::ids::HirNodeId;
     use axle_hir_core::ops::{ArithOp, CmpOp, CompoundOp};
     use axle_hir_core::ty::{HirType, ScalarSignedness};
     use axle_hir_core::verdict::RangeSignedness;
     use axle_interval::{NEG_INF, POS_INF};
+
+    use axle_hir::expr::{HirCmpBinary, HirCompoundExpr, HirLValue, HirRangeBinary};
+    use axle_hir::stmt::HirIfStmt;
 
     use super::*;
     use crate::hir_analyses::range::env::env_get;

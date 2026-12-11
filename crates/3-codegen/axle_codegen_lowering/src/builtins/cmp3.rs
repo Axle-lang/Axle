@@ -40,8 +40,9 @@
 
 use axle_common::abi::{mod_path, stdlib_symbol, stdlib_text};
 use axle_common::IntBits;
-use axle_hir::expr::HirExpr;
 use axle_hir_core::ty::{HirType, ScalarSignedness};
+
+use axle_hir::expr::HirExpr;
 
 use axle_codegen_llvm_kernel::calls::CallArgs;
 use axle_codegen_llvm_kernel::compare::{FloatCmp, IntCmp, OrderRel, Signedness};

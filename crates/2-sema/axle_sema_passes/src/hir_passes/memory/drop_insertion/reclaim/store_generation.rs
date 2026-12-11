@@ -36,11 +36,12 @@
 //! name, after it from a snapshot otherwise).
 
 use axle_diagnostics::Span;
+use axle_hir_core::ids::{HirNodeId, LocalId};
+use axle_hir_core::verdict::LeakReason;
+
 use axle_hir::build::NodeBuilder;
 use axle_hir::expr::{HirAssignExpr, HirExpr, HirExprKind, HirLValue};
 use axle_hir::stmt::HirStmt;
-use axle_hir_core::ids::{HirNodeId, LocalId};
-use axle_hir_core::verdict::LeakReason;
 
 use axle_sema_facts::ownership::reclaim::is_fresh_owned_alloc;
 
@@ -283,10 +284,11 @@ impl Walker<'_> {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
-    use axle_hir::stmt::{HirStmt, HirStmtKind};
     use axle_hir_core::ids::{HirNodeId, LocalId};
     use axle_hir_core::ty::HirType;
+
+    use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
+    use axle_hir::stmt::{HirStmt, HirStmtKind};
 
     use axle_sema_ownership::decide::ReleaseOwner;
     use axle_sema_ownership::Origin;

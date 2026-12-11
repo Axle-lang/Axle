@@ -8,9 +8,10 @@
 //! is an argument, not the receiver: the annotations are what is checked or
 //! read, the vocabulary the context they are held to.
 
+use axle_diagnostics::Span;
+
 use axle_ast::declaration::{Annotation, AnnotationArg};
 use axle_ast::expression::{Expression, ExpressionKind};
-use axle_diagnostics::Span;
 use axle_hir::program::AnnotationValue;
 
 use axle_sema_kernel::annotation::{self, Literal, Resolved, Written, WrittenArg};

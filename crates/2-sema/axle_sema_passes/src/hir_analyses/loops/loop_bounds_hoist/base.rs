@@ -14,11 +14,12 @@
 //! Only the shapes the canonicaliser accepts reach here; anything else answers
 //! `None` and the group is not prechecked.
 
-use axle_hir::expr::{HirArithBinary, HirCastExpr, HirExpr, HirExprKind, HirLValue};
 use axle_hir_core::ids::{HirNodeId, LocalId};
 use axle_hir_core::ops::{ArithOp, CastKind, IncDecOp};
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::{ArithOverflow, OverflowSafety};
+
+use axle_hir::expr::{HirArithBinary, HirCastExpr, HirExpr, HirExprKind, HirLValue};
 
 use axle_sema_facts::loops::cursor::CursorStep;
 use axle_sema_kernel::induction::LevelId;

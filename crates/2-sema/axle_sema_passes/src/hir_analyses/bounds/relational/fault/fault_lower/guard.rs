@@ -12,9 +12,10 @@
 //! `size_param <= recv.size()`).
 
 use axle_common::limits;
-use axle_hir::expr::{HirExpr, HirExprKind, RootBinding};
 use axle_hir_core::ids::{HirNodeId, ParamId};
 use axle_hir_core::ops::CmpOp;
+
+use axle_hir::expr::{HirExpr, HirExprKind, RootBinding};
 
 use axle_sema_kernel::relational::query_diff;
 

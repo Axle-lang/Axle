@@ -1,7 +1,8 @@
+use axle_hir_core::verdict::InlineHint;
+
 use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
 use axle_hir::program::{HirFunction, HirProgram};
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
-use axle_hir_core::verdict::InlineHint;
 
 use crate::Transform;
 

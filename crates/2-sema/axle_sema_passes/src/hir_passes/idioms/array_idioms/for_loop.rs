@@ -23,11 +23,12 @@
 //! through [`super::fission::try_peel`], exactly as the `for-of` path does —
 //! see the module-level fission section in `super`.
 
-use axle_hir::expr::{HirExpr, HirExprKind, HirRangeBinary};
-use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirVariableDecl};
 use axle_hir_core::ids::LocalId;
 use axle_hir_core::ops::CmpOp;
 use axle_hir_core::verdict::RangeSignedness;
+
+use axle_hir::expr::{HirExpr, HirExprKind, HirRangeBinary};
+use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirVariableDecl};
 
 use axle_sema_facts::loops::counted::{step_delta, writes_to};
 
@@ -127,15 +128,16 @@ mod tests {
 
     use axle_common::Mutability;
     use axle_diagnostics::Span;
-    use axle_hir::expr::{
-        HirArithBinary, HirAssignExpr, HirCmpBinary, HirIncDecExpr, HirIndexExpr, HirLValue,
-    };
-    use axle_hir::stmt::{FillByte, HirForLoopStmt};
     use axle_hir_core::ids::HirNodeId;
     use axle_hir_core::ops::{ArithOp, IncDecOp};
     use axle_hir_core::stamp::Stamped;
     use axle_hir_core::ty::HirType;
     use axle_hir_core::verdict::{AccessBytes, BoundsCheckPolicy, HirLenSource, IndexSignedness};
+
+    use axle_hir::expr::{
+        HirArithBinary, HirAssignExpr, HirCmpBinary, HirIncDecExpr, HirIndexExpr, HirLValue,
+    };
+    use axle_hir::stmt::{FillByte, HirForLoopStmt};
 
     use super::super::alias::AliasMap;
     use super::*;
@@ -392,9 +394,10 @@ mod tests {
     /// reached through the same normalised range.
     #[test]
     fn test_c_style_copy_between_distinct_buffers_rewrites() {
-        use axle_hir::stmt::HirVariableDecl as VDecl;
         use axle_hir_core::stamp::Stamped;
         use axle_hir_core::verdict::HirAllocStrategy;
+
+        use axle_hir::stmt::HirVariableDecl as VDecl;
         // Two fresh `i8[8]` buffers (locals 0 and 3) so the alias map
         // proves them distinct.
         let fresh = |id: u32| {

@@ -1,12 +1,13 @@
 //! Unit tests for new/arena/new-array/struct_init lowering.
 
+use axle_diagnostics::Span;
+use axle_hir_core::ids::TypeId;
+use axle_hir_core::ty::HirType;
+
 use axle_ast::expression::{Expression, ExpressionKind};
 use axle_ast::types::AxleType;
 use axle_ast::NodeId;
-use axle_diagnostics::Span;
 use axle_hir::expr::HirExprKind;
-use axle_hir_core::ids::TypeId;
-use axle_hir_core::ty::HirType;
 
 use crate::error::ErrorCode;
 use crate::hir_builder::ctx::LowerCtx;

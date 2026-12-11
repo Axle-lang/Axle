@@ -21,11 +21,12 @@
 
 use std::collections::HashSet;
 
+use axle_hir_core::ids::{LocalId, ParamId};
+
 use axle_hir::expr::{ExprWrite, HirExpr, HirExprKind, RootBinding};
 use axle_hir::query::Probe;
 use axle_hir::stmt::HirBlock;
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
-use axle_hir_core::ids::{LocalId, ParamId};
 
 /// The bindings whose address is taken somewhere in a function. A store
 /// through the resulting pointer can change one without a syntactic
@@ -115,9 +116,10 @@ impl HirVisit for Collector {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::stmt::{HirStmt, HirStmtKind};
     use axle_hir_core::ids::HirNodeId;
     use axle_hir_core::ty::HirType;
+
+    use axle_hir::stmt::{HirStmt, HirStmtKind};
 
     use super::*;
 

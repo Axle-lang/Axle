@@ -58,15 +58,16 @@ pub(crate) use run::compute;
 mod tests {
     use axle_common::{Mutability, OwnershipKind};
     use axle_diagnostics::Span;
+    use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, MethodId, ParamId, StringId, TypeId};
+    use axle_hir_core::ty::HirType;
+    use axle_hir_core::verdict::AccessBytes;
+
     use axle_hir::expr::{
         HirAssignExpr, HirAwait, HirCallExpr, HirCallTarget, HirConditional, HirExpr, HirExprKind,
         HirLValue, HirNullCoalesce,
     };
     use axle_hir::program::{HirFunction, HirLocal, HirParameter, HirProgram, HirTypeDef};
     use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirVariableDecl};
-    use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, MethodId, ParamId, StringId, TypeId};
-    use axle_hir_core::ty::HirType;
-    use axle_hir_core::verdict::AccessBytes;
 
     use super::*;
 

@@ -20,10 +20,11 @@
 //! a temporary is a supported construct, not a defect to reject at
 //! lowering.
 
-use axle_ast::expression::Expression as AstExpression;
 use axle_diagnostics::Span;
-use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir_core::ty::HirType;
+
+use axle_ast::expression::Expression as AstExpression;
+use axle_hir::expr::{HirExpr, HirExprKind};
 
 use crate::error::SemanticError;
 use crate::hir_builder::bounds::place_key_of;
@@ -118,10 +119,11 @@ fn check_heap_shared(ctx: &mut LowerCtx, ty: &HirType, span: Span) {
 
 #[cfg(test)]
 mod tests {
+    use axle_hir_core::ids::LocalId;
+
     use axle_ast::declaration::Mutability;
     use axle_ast::expression::{Expression, ExpressionKind};
     use axle_ast::NodeId;
-    use axle_hir_core::ids::LocalId;
 
     use super::*;
     use crate::error::ErrorCode;

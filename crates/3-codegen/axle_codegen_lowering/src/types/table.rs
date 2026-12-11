@@ -11,10 +11,11 @@ use std::collections::{HashMap, HashSet};
 use std::vec::Vec;
 
 use axle_common::IntBits;
-use axle_hir::program::HirTypeDef;
 use axle_hir_core::ids::TypeId;
 use axle_hir_core::ty::{nullable, ArraySize, HirType};
 use axle_hir_core::verdict::ParamPassing;
+
+use axle_hir::program::HirTypeDef;
 
 use axle_codegen_llvm_kernel::types::{
     array_type_of, FloatBits, Packing, PointerRepr, Repr, StructRepr, Types,

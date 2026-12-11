@@ -10,6 +10,13 @@ use std::collections::HashMap;
 
 use axle_common::Mutability;
 use axle_diagnostics::Span;
+use axle_hir_core::ids::{FunctionId, HirNodeId, LambdaId, LocalId, ParamId};
+use axle_hir_core::ops::{ArithOp, BitOp, CastKind, CompoundOp, IncDecOp};
+use axle_hir_core::stamp::Stamped;
+use axle_hir_core::ty::{ArraySize, HirType, ScalarSignedness};
+use axle_hir_core::verdict::{AccessBytes, BoundsCheckPolicy, HirLenSource, IndexSignedness};
+use axle_interval::Interval;
+
 use axle_hir::expr::{
     Capture, CaptureMode, CaptureSource, EnvTier, HirArithBinary, HirArrayLen, HirAssignExpr,
     HirBitBinary, HirCallExpr, HirCallTarget, HirCastExpr, HirClosure, HirCompoundExpr, HirExpr,
@@ -18,12 +25,6 @@ use axle_hir::expr::{
 use axle_hir::program::{HirFunction, HirProgram};
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirVariableDecl};
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
-use axle_hir_core::ids::{FunctionId, HirNodeId, LambdaId, LocalId, ParamId};
-use axle_hir_core::ops::{ArithOp, BitOp, CastKind, CompoundOp, IncDecOp};
-use axle_hir_core::stamp::Stamped;
-use axle_hir_core::ty::{ArraySize, HirType, ScalarSignedness};
-use axle_hir_core::verdict::{AccessBytes, BoundsCheckPolicy, HirLenSource, IndexSignedness};
-use axle_interval::Interval;
 
 use super::element_ranges;
 use crate::hir_analyses::range::env::Env;

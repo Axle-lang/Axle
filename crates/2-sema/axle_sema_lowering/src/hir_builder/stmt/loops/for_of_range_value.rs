@@ -30,16 +30,17 @@
 
 use std::collections::HashSet;
 
-use axle_ast::expression::{BinaryOp, Expression, ExpressionKind};
-use axle_ast::pattern::ForPattern;
-use axle_ast::statement::{Block, Statement, StatementKind};
 use axle_common::{NodeId, VectorizeHint};
 use axle_diagnostics::Span;
-use axle_hir::expr::{HirExpr, HirExprKind};
-use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir_core::naming;
 use axle_hir_core::naming::RANGE_FIELD_NAMES;
 use axle_hir_core::ty::HirType;
+
+use axle_ast::expression::{BinaryOp, Expression, ExpressionKind};
+use axle_ast::pattern::ForPattern;
+use axle_ast::statement::{Block, Statement, StatementKind};
+use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 
 use super::synthetic::LoopLocal;
 use crate::error::SemanticError;

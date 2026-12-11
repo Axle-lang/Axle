@@ -3,8 +3,9 @@
 //! threaded through the body, dispatch and handler emission phases.
 
 use axle_common::abi::EXCEPTION_CLASS_ID_KIND;
-use axle_hir::stmt::HirTryCatchStmt;
 use axle_hir_core::verdict::Rethrow;
+
+use axle_hir::stmt::HirTryCatchStmt;
 
 use axle_codegen_llvm_kernel::ir::{Addr, Block, Function};
 

@@ -14,12 +14,13 @@
 //! The rejection is at sema time so the user gets a pointed diagnostic with the
 //! iterable's span instead of a spanless `CodegenError::Unsupported`.
 
+use axle_hir_core::ty::HirType;
+
 use axle_hir::expr::HirExpr;
 use axle_hir::pretty::pretty_type;
 use axle_hir::program::HirProgram;
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_block, walk_hir_stmt, HirVisit};
-use axle_hir_core::ty::HirType;
 
 use crate::error::SemanticError;
 
@@ -89,11 +90,12 @@ impl<'a> RangeChecker<'a> {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
+    use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId};
+    use axle_hir_core::verdict::HirFunctionKind;
+
     use axle_hir::expr::{HirExpr, HirExprKind};
     use axle_hir::program::HirFunction;
     use axle_hir::stmt::{HirBlock, HirForOfStmt, HirForPattern, HirIfStmt, HirStmt, HirStmtKind};
-    use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId};
-    use axle_hir_core::verdict::HirFunctionKind;
 
     use super::*;
     use crate::error::ErrorCode;

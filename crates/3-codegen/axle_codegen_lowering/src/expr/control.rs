@@ -4,9 +4,10 @@
 //! `select` when sema stamped it branchless); `Block` lowers its statements in
 //! place.
 
+use axle_hir_core::ty::HirType;
+
 use axle_hir::expr::{HirConditional, HirExpr, HirNullCoalesce};
 use axle_hir::stmt::HirBlock;
-use axle_hir_core::ty::HirType;
 
 use axle_codegen_llvm_kernel::ir::Value;
 use axle_codegen_llvm_kernel::regions::{
@@ -205,11 +206,12 @@ pub(crate) fn block_expr<'ctx, 'hir>(
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
+    use axle_hir_core::ids::{HirNodeId, ParamId, StringId};
+    use axle_hir_core::ty::HirType;
+
     use axle_hir::expr::{HirExpr, HirExprKind};
     use axle_hir::program::{HirFunction, HirParameter, HirProgram};
     use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
-    use axle_hir_core::ids::{HirNodeId, ParamId, StringId};
-    use axle_hir_core::ty::HirType;
 
     use axle_codegen_llvm_kernel::ir::Context;
 

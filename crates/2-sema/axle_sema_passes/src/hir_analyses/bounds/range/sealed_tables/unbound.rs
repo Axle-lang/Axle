@@ -5,8 +5,9 @@
 //! local contributes the whole window of its type — wider, never narrower, than
 //! the truth, at whichever point the store runs.
 
-use axle_hir::expr::HirExpr;
 use axle_interval::Interval;
+
+use axle_hir::expr::HirExpr;
 
 use crate::hir_analyses::range::env::Env;
 use crate::hir_analyses::range::eval_pure::eval_pure;

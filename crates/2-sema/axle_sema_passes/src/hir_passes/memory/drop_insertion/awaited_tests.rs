@@ -2,12 +2,13 @@
 //! granted under the proof a direct call's result is released under, refused
 //! for a launch that may hand back an alias.
 
+use axle_hir_core::ids::LocalId;
+use axle_hir_core::verdict::ArrayElementCleanup;
+
 use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir::program::{HirFunction, HirProgram};
 use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_stmt, HirVisit};
-use axle_hir_core::ids::LocalId;
-use axle_hir_core::verdict::ArrayElementCleanup;
 
 use crate::tests;
 

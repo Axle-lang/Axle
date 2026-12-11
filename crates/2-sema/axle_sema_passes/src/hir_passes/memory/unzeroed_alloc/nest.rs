@@ -14,10 +14,11 @@
 //! zero-fill.
 
 use axle_common::Mutability;
-use axle_hir::expr::{HirExpr, HirExprKind};
-use axle_hir::stmt::{HirBlock, HirForPattern, HirStmt, HirStmtKind};
 use axle_hir_core::ids::LocalId;
 use axle_hir_core::ops::ArithOp;
+
+use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::stmt::{HirBlock, HirForPattern, HirStmt, HirStmtKind};
 
 use super::local_uses;
 use super::quiet_callees::QuietCallees;

@@ -24,10 +24,11 @@
 
 use std::collections::HashSet;
 
+use axle_hir_core::ids::LocalId;
+
 use axle_hir::expr::{ExprWrite, HirExpr, HirExprKind, RootBinding, WriteReach};
 use axle_hir::stmt::{HirBlock, HirForLoopStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
-use axle_hir_core::ids::LocalId;
 
 use axle_sema_facts::loops::counted::{self, CountedFor};
 use axle_sema_facts::place::addr_taken::AddressTaken;

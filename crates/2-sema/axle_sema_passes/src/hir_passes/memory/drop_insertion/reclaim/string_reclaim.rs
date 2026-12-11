@@ -33,11 +33,12 @@
 use std::collections::HashSet;
 use std::mem;
 
+use axle_hir_core::ids::LocalId;
+
 use axle_hir::build::NodeBuilder;
 use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
 use axle_hir::program::HirFunction;
 use axle_hir::stmt::{HirStmt, HirStmtKind};
-use axle_hir_core::ids::LocalId;
 
 use axle_sema_facts::ownership::retention::OwnershipFacts;
 use axle_sema_facts::ownership::strings::OwnedStringProducers;

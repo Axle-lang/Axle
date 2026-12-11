@@ -8,15 +8,16 @@
 
 use std::collections::HashMap;
 
+use axle_common::abi::stdlib_naming;
+use axle_diagnostics::Span;
+use axle_hir_core::ids::GlobalId;
+use axle_hir_core::naming;
+
 use axle_ast::declaration::{
     ClassDecl, EnumDecl, ExceptionDecl, FunctionDecl, StructDecl, TraitDecl, TypeAliasDecl,
     UseDecl, VariableDecl,
 };
-use axle_common::abi::stdlib_naming;
-use axle_diagnostics::Span;
 use axle_hir::program::DeclaredKind;
-use axle_hir_core::ids::GlobalId;
-use axle_hir_core::naming;
 
 use super::folded_const::FoldedConst;
 use super::global_constants::GlobalConstants;

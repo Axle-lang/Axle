@@ -22,10 +22,11 @@
 
 use std::collections::HashMap;
 
+use axle_hir_core::ids::HirNodeId;
+
 use axle_hir::expr::UnwindCleanups;
 use axle_hir::program::{HirFunction, HirProgram, NodeIdAllocator};
 use axle_hir::visitor::HirStmtRewrite;
-use axle_hir_core::ids::HirNodeId;
 
 use super::bindings::own_param_binding::PartialHandOffBinder;
 use super::bindings::reclaimable_ty::ReclaimableTypes;

@@ -3,10 +3,11 @@
 //! enclosing signature is checked in a later pass, since this caller does not
 //! track enclosing-function state.
 
-use axle_ast::expression::Expression as AstExpression;
 use axle_diagnostics::Span;
-use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir_core::ty::HirType;
+
+use axle_ast::expression::Expression as AstExpression;
+use axle_hir::stmt::{HirStmt, HirStmtKind};
 
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::coerce::into_slot;
@@ -41,8 +42,9 @@ pub(crate) fn check(ctx: &mut LowerCtx, value: Option<&AstExpression>, span: Spa
 
 #[cfg(test)]
 mod tests {
-    use axle_ast::expression::{Expression, ExpressionKind};
     use axle_common::NodeId;
+
+    use axle_ast::expression::{Expression, ExpressionKind};
     use axle_hir::expr::HirExprKind;
 
     use super::*;

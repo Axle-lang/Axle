@@ -2,10 +2,11 @@
 
 use std::collections::HashMap;
 
-use axle_ast::declaration::{HasGenericParams, StructDecl};
 use axle_diagnostics::Span;
-use axle_hir::program::{HirField, HirTypeDef};
 use axle_hir_core::ids::{FunctionId, MethodId, TypeId};
+
+use axle_ast::declaration::{HasGenericParams, StructDecl};
+use axle_hir::program::{HirField, HirTypeDef};
 
 use super::layout_decl::{self, RecordDecl};
 use super::{diagnose_duplicate_fields, field_default, lower_field, record_field_layout_with_vis};

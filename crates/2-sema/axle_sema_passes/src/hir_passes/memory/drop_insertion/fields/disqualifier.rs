@@ -18,12 +18,13 @@
 use std::collections::HashSet;
 use std::ptr;
 
-use axle_hir::expr::{ExprWrite, HirExpr, HirExprKind, HirLValue, HirMatch, HirStructInit};
-use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
-use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir_core::ids::{FunctionId, LocalId, TypeId};
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::FieldSlot;
+
+use axle_hir::expr::{ExprWrite, HirExpr, HirExprKind, HirLValue, HirMatch, HirStructInit};
+use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
+use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 
 use axle_sema_facts::ownership::reclaim::{
     ctor_alloc_args, is_fresh_owned_alloc_with, is_safe_move_in, FreshTemps, LiteralTakeover,

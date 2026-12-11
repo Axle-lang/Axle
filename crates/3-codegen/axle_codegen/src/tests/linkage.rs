@@ -62,11 +62,12 @@ fn internal_linkage_default_keeps_main_external() {
 /// emitted module rather than of what survives the optimiser.
 #[test]
 fn fastcc_is_stamped_symmetrically_as_codegen_emits_it() {
+    use axle_hir_core::ids::{FunctionId, HirNodeId};
+    use axle_hir_core::ty::HirType;
+
     use axle_hir::expr::{CallEffect, HirCallExpr, HirCallTarget, HirExpr, HirExprKind};
     use axle_hir::program::{HirFunction, HirProgram};
     use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
-    use axle_hir_core::ids::{FunctionId, HirNodeId};
-    use axle_hir_core::ty::HirType;
 
     let sp = Span::dummy();
     let call = |callee: u32| {

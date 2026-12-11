@@ -4,12 +4,13 @@ use std::collections::HashSet;
 
 use axle_common::Mutability;
 use axle_diagnostics::Span;
-use axle_hir::expr::{HirAssignExpr, HirExpr, HirExprKind, HirFieldExpr, HirLValue};
-use axle_hir::program::{HirFunction, HirParameter, HirProgram, HirTypeDef};
-use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirVariableDecl};
 use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, ParamId, TypeId};
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::{AccessBytes, HirFunctionKind, LocalRole};
+
+use axle_hir::expr::{HirAssignExpr, HirExpr, HirExprKind, HirFieldExpr, HirLValue};
+use axle_hir::program::{HirFunction, HirParameter, HirProgram, HirTypeDef};
+use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirVariableDecl};
 
 use super::ProgramFacts;
 use crate::error::SemanticError;

@@ -9,6 +9,12 @@
 use std::collections::HashSet;
 
 use axle_diagnostics::Span;
+use axle_hir_core::ids::{HirNodeId, LocalId};
+use axle_hir_core::ops::{ArithOp, IncDecOp};
+use axle_hir_core::stamp::Stamped;
+use axle_hir_core::ty::{HirType, ScalarSignedness};
+use axle_hir_core::verdict::{BoundsCheckPolicy, HirLenSource, RangeSignedness};
+
 use axle_hir::expr::{
     HirArithBinary, HirAssignExpr, HirExpr, HirExprKind, HirIncDecExpr, HirLValue, HirRangeBinary,
 };
@@ -16,11 +22,6 @@ use axle_hir::stmt::{
     HirDoWhileStmt, HirForLoopStmt, HirForOfStmt, HirForPattern, HirIfStmt, HirLoopMeta, HirStmt,
     HirStmtKind, HirWhileStmt,
 };
-use axle_hir_core::ids::{HirNodeId, LocalId};
-use axle_hir_core::ops::{ArithOp, IncDecOp};
-use axle_hir_core::stamp::Stamped;
-use axle_hir_core::ty::{HirType, ScalarSignedness};
-use axle_hir_core::verdict::{BoundsCheckPolicy, HirLenSource, RangeSignedness};
 
 use super::*;
 

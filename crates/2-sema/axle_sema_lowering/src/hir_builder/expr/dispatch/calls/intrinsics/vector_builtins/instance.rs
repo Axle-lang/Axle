@@ -8,11 +8,12 @@
 //! here is an internal-dispatch invariant. A new `VectorOp` breaks this match
 //! until it is routed (CONV-003).
 
-use axle_ast::expression::Expression as AstExpression;
 use axle_diagnostics::Span;
-use axle_hir::expr::HirExpr;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::vector::{VectorOp, VectorShape};
+
+use axle_ast::expression::Expression as AstExpression;
+use axle_hir::expr::HirExpr;
 
 use super::helpers::{
     check_vec_operands, expect_arity, extra_into_1, extra_into_2, internal_dispatch_invariant,

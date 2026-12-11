@@ -15,6 +15,7 @@
 //! later pass inlines the loop into a caller.
 
 use axle_common::limits::RANDOM_ACCESS_BOOST_BODY_COST_MAX;
+
 use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
 use axle_hir::stmt::{HirBlock, HirStmt};
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};

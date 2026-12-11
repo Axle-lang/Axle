@@ -19,10 +19,11 @@
 
 use std::collections::{HashMap, HashSet};
 
-use axle_hir::program::{HirField, HirProgram, HirTypeDef};
 use axle_hir_core::ids::TypeId;
 use axle_hir_core::naming::Visibility;
 use axle_hir_core::verdict::ClassOrigin;
+
+use axle_hir::program::{HirField, HirProgram, HirTypeDef};
 
 use super::scan::Count;
 use super::FieldKey;

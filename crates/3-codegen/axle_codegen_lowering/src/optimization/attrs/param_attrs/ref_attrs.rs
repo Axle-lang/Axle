@@ -104,11 +104,12 @@ mod tests {
     /// proven-clean slot earns the attribute.
     #[test]
     fn stamped_param_carries_readonly_in_emitted_ir() {
-        use axle_hir::program::{HirFunction, HirParameter, HirProgram};
-        use axle_hir::stmt::HirBlock;
         use axle_hir_core::ids::ParamId;
         use axle_hir_core::ty::HirType;
         use axle_hir_core::verdict::ParamAbiAttrs;
+
+        use axle_hir::program::{HirFunction, HirParameter, HirProgram};
+        use axle_hir::stmt::HirBlock;
 
         use crate::compile_hir_to_module;
 

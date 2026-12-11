@@ -12,12 +12,13 @@
 use std::collections::{HashMap, HashSet};
 use std::mem;
 
+use axle_hir_core::ids::{FunctionId, TypeId};
+use axle_hir_core::verdict::{FieldSlot, HirFunctionKind};
+
 use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind, HirLValue};
 use axle_hir::program::{HirFunction, HirProgram, HirTypeDef};
 use axle_hir::visitor;
 use axle_hir::visitor::{walk_hir_expr, walk_hir_lvalue, HirVisit};
-use axle_hir_core::ids::{FunctionId, TypeId};
-use axle_hir_core::verdict::{FieldSlot, HirFunctionKind};
 
 /// What the walk concluded: the fields given a fresh child, and the fields
 /// handed to somebody. Returned together because the decision needs both and

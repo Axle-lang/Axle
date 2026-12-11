@@ -10,9 +10,10 @@
 
 use alloc::{arena_finalizer, arena_inline};
 
+use axle_hir_core::verdict::HirTripCount;
+
 use axle_hir::expr::HirExpr;
 use axle_hir::stmt::{HirBlock, HirLoopMeta};
-use axle_hir_core::verdict::HirTripCount;
 
 use axle_codegen_llvm_kernel::ir::{Block, Instruction};
 use axle_codegen_llvm_kernel::regions::{LoopSkeleton, LoopSkeletonLabels};

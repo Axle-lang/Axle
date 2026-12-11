@@ -13,12 +13,13 @@
 
 use std::collections::HashSet;
 
-use axle_hir::expr::{HirCallExpr, HirCallTarget, HirExpr, HirLValue, NodeEffect};
-use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, StmtSideEffect};
-use axle_hir::visitor::{walk_hir_expr, walk_hir_lvalue, walk_hir_stmt, HirVisit};
 use axle_hir_core::ids::LocalId;
 use axle_hir_core::tables::builtins::builtin_writes_caller_memory;
 use axle_hir_core::verdict::FieldSlot;
+
+use axle_hir::expr::{HirCallExpr, HirCallTarget, HirExpr, HirLValue, NodeEffect};
+use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, StmtSideEffect};
+use axle_hir::visitor::{walk_hir_expr, walk_hir_lvalue, walk_hir_stmt, HirVisit};
 
 use super::keys::{array_key, ArrayKey};
 use super::run::ProgramFacts;
@@ -247,14 +248,15 @@ mod tests {
 
     use axle_common::Mutability;
     use axle_diagnostics::Span;
-    use axle_hir::expr::{CallEffect, HirAssignExpr, HirExprKind, HirIndexExpr};
-    use axle_hir::stmt::{HirSynchronizedStmt, HirVariableDecl};
     use axle_hir_core::ids::{BuiltinId, FunctionId, HirNodeId, MethodId, ParamId, TypeId};
     use axle_hir_core::stamp::Stamped;
     use axle_hir_core::ty::{ArraySize, HirType};
     use axle_hir_core::verdict::{
         AccessBytes, BoundsCheckPolicy, HirLenSource, IndexSignedness, MonitorExclusion,
     };
+
+    use axle_hir::expr::{CallEffect, HirAssignExpr, HirExprKind, HirIndexExpr};
+    use axle_hir::stmt::{HirSynchronizedStmt, HirVariableDecl};
 
     use super::*;
     use crate::hir_analyses::loop_bounds_hoist::stable_callees::StableCallees;

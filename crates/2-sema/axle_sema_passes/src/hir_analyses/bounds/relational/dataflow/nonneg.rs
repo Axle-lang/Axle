@@ -59,12 +59,13 @@ mod def_scan;
 
 use std::collections::{HashMap, HashSet};
 
-use axle_hir::expr::{HirExpr, HirExprKind};
-use axle_hir::stmt::HirBlock;
-use axle_hir::visitor::HirVisit;
 use axle_hir_core::ids::LocalId;
 use axle_hir_core::ops::ArithOp;
 use axle_interval::{Interval, POS_INF};
+
+use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::stmt::HirBlock;
+use axle_hir::visitor::HirVisit;
 
 use axle_sema_facts::int::transfers;
 use axle_sema_facts::int::ty_range::int_type_range;
@@ -381,14 +382,15 @@ impl NonnegPremise {
 mod tests {
     use axle_common::Mutability;
     use axle_diagnostics::Span;
-    use axle_hir::expr::{
-        HirArithBinary, HirAssignExpr, HirCompoundExpr, HirIncDecExpr, HirLValue,
-    };
-    use axle_hir::stmt::{HirStmt, HirStmtKind, HirVariableDecl};
     use axle_hir_core::ids::{HirNodeId, ParamId};
     use axle_hir_core::ops::{BitOp, CompoundOp, IncDecOp};
     use axle_hir_core::ty::{HirType, ScalarSignedness};
     use axle_hir_core::verdict::HirLenSource;
+
+    use axle_hir::expr::{
+        HirArithBinary, HirAssignExpr, HirCompoundExpr, HirIncDecExpr, HirLValue,
+    };
+    use axle_hir::stmt::{HirStmt, HirStmtKind, HirVariableDecl};
 
     use super::*;
 
@@ -718,10 +720,11 @@ mod tests {
     /// false `≥ 0` that elides the lower-bound check over `i - 100 = -95`.
     #[test]
     fn test_nonneg_locals_excludes_a_local_demoted_in_the_block_tail() {
-        use axle_hir::expr::HirAssignExpr;
-        use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirVariableDecl};
         use axle_hir_core::ids::HirNodeId;
         use axle_hir_core::ty::HirType;
+
+        use axle_hir::expr::HirAssignExpr;
+        use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirVariableDecl};
 
         let decl = HirStmt::new(
             HirStmtKind::VariableDecl(HirVariableDecl {
@@ -755,8 +758,9 @@ mod tests {
     /// kernel engine.
     #[test]
     fn test_nonneg_locals_admits_a_local_that_needs_a_second_round() {
-        use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirVariableDecl};
         use axle_hir_core::ty::HirType;
+
+        use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirVariableDecl};
         let decl = |id: u32, init: HirExpr| {
             HirStmt::new(
                 HirStmtKind::VariableDecl(HirVariableDecl {

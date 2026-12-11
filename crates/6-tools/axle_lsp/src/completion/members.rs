@@ -4,13 +4,14 @@
 use tower_lsp::lsp_types::{CompletionItem, CompletionItemKind};
 
 use axle_common::limits;
-use axle_hir::expr::HirExpr;
-use axle_hir::program::{HirProgram, HirTypeDef};
-use axle_hir::visitor::HirVisit;
 use axle_hir_core::ids::TypeId;
 use axle_hir_core::naming;
 use axle_hir_core::tables::primitive_methods;
 use axle_hir_core::ty::HirType;
+
+use axle_hir::expr::HirExpr;
+use axle_hir::program::{HirProgram, HirTypeDef};
+use axle_hir::visitor::HirVisit;
 
 use super::context;
 use super::enclosing::ExtentTrust;

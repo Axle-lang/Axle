@@ -2,9 +2,10 @@
 //! front-end output: each case is one source whose object `probe` allocates,
 //! and the verdict that allocation carries once the escape row has run.
 
+use axle_hir_core::verdict::{AllocEscape, LaunchJoins};
+
 use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
-use axle_hir_core::verdict::{AllocEscape, LaunchJoins};
 
 use crate::tests;
 

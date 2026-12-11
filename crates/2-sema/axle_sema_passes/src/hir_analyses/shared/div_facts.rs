@@ -23,13 +23,14 @@
 
 use std::collections::HashSet;
 
-use axle_hir::expr::{HirExpr, HirExprKind};
-use axle_hir::program::HirProgram;
-use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
 use axle_hir_core::ids::HirNodeId;
 use axle_hir_core::ops::ArithOp;
 use axle_hir_core::stamp::{PassId, Reason, Stamped};
 use axle_hir_core::verdict::DivGuard;
+
+use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::program::HirProgram;
+use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
 
 /// Which of the two questions a caller has just answered.
 ///
@@ -177,10 +178,11 @@ impl HirVisitMut for Authority<'_> {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
+    use axle_hir_core::ty::{HirType, ScalarSignedness};
+
     use axle_hir::expr::HirArithBinary;
     use axle_hir::program::HirFunction;
     use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
-    use axle_hir_core::ty::{HirType, ScalarSignedness};
 
     use super::*;
 

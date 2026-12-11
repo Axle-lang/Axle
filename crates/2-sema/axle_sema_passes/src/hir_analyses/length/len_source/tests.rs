@@ -6,12 +6,13 @@
 //! (or worse, the reverse) in every guard codegen emits.
 
 use axle_diagnostics::Span;
-use axle_hir::expr::{CallEffect, HirAssignExpr, HirCallExpr, HirIndexExpr};
 use axle_hir_core::ids::HirNodeId;
 use axle_hir_core::stamp::Stamped;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::vector::{VectorElem, VectorOp, VectorShape};
 use axle_hir_core::verdict::{AccessBytes, BoundsCheckPolicy, IndexSignedness};
+
+use axle_hir::expr::{CallEffect, HirAssignExpr, HirCallExpr, HirIndexExpr};
 
 use super::*;
 
@@ -266,8 +267,9 @@ fn test_len_source_rebound_frame_buffer_length_keeps_the_header() {
 #[test]
 fn test_len_source_frame_buffer_counts_need_the_verdict_and_the_shape() {
     use axle_common::DataInit;
-    use axle_hir::expr::HirNewArray;
     use axle_hir_core::verdict::{FrameConfinement, HirAllocStrategy};
+
+    use axle_hir::expr::HirNewArray;
 
     let declare = |local: u32, confinement: FrameConfinement, count: i128| {
         let init = HirExpr::new(

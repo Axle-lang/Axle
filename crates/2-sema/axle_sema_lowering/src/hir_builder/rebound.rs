@@ -40,13 +40,14 @@
 
 use std::collections::HashSet;
 
+use axle_hir_core::naming;
+
 use axle_ast::declaration::FunctionDecl;
 use axle_ast::expression::{Expression, ExpressionKind};
 use axle_ast::statement::{Block, Statement, StatementKind};
 use axle_ast::types::AxleType;
 use axle_ast::visitor::{walk_block, AstVisitor};
 use axle_ast::{declaration::Declaration, program::Program};
-use axle_hir_core::naming;
 
 /// Whether a binding is ever re-bound as a whole in the body being lowered.
 ///
@@ -121,10 +122,11 @@ impl AstVisitor for ReboundNames {
 
 #[cfg(test)]
 mod tests {
+    use axle_diagnostics::Span;
+
     use axle_ast::expression::{BinaryOp, Expression};
     use axle_ast::statement::{Statement, StatementKind};
     use axle_ast::NodeId;
-    use axle_diagnostics::Span;
 
     use super::*;
 

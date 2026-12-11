@@ -45,12 +45,13 @@
 //! Tier `Optimise`: `-O0` drops it, and its purchase is the one canonical shape it
 //! hands to `licm`, `cse` and `scalar_signedness` behind it.
 
-use axle_hir::expr::{HirExpr, HirExprKind, HirUnaryExpr};
-use axle_hir::program::HirProgram;
-use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
 use axle_hir_core::ops::{ArithOp, BitOp, CmpOp, UnaryOp};
 use axle_hir_core::ty::{HirType, ScalarSignedness};
 use axle_hir_core::verdict::{ArithOverflow, PlainOverflow};
+
+use axle_hir::expr::{HirExpr, HirExprKind, HirUnaryExpr};
+use axle_hir::program::HirProgram;
+use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
 
 mod bool_literal;
 mod narrow;
@@ -417,11 +418,12 @@ fn is_droppable_arith_under(expr: &HirExpr, policy: PlainOverflow) -> bool {
 mod tests {
     use axle_common::abi::fn_name;
     use axle_diagnostics::Span;
-    use axle_hir::expr::{CallEffect, HirArithBinary, HirBitBinary, HirCallTarget};
     use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId};
     use axle_hir_core::ops::LogicOp;
     use axle_hir_core::tables::builtins;
     use axle_hir_core::verdict::OverflowSafety;
+
+    use axle_hir::expr::{CallEffect, HirArithBinary, HirBitBinary, HirCallTarget};
 
     use super::*;
 

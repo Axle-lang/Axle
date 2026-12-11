@@ -13,9 +13,10 @@
 //! that ABI instead — the target's own datalayout, read at the codegen
 //! boundary through `AbiLayout`.
 
-use axle_hir::program::{HirProgram, HirTypeDef};
 use axle_hir_core::ids::TypeId;
 use axle_hir_core::ty::{ArraySize, HirType};
+
+use axle_hir::program::{HirProgram, HirTypeDef};
 
 use crate::hir_analyses::field_inline;
 
@@ -134,8 +135,9 @@ const MAX_RANK_DEPTH: u8 = 8;
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::program::HirField;
     use axle_hir_core::naming::Visibility;
+
+    use axle_hir::program::HirField;
 
     use super::*;
 

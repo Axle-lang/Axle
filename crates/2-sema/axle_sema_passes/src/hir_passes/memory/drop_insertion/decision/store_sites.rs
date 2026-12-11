@@ -18,10 +18,11 @@
 //! a site: its discipline is balance or none, decided elsewhere.
 
 use axle_diagnostics::Span;
+use axle_hir_core::ids::HirNodeId;
+
 use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir::stmt::HirBlock;
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
-use axle_hir_core::ids::HirNodeId;
 
 use crate::hir_passes::memory::drop_insertion::bindings::reclaimable_ty::ReclaimableTypes;
 

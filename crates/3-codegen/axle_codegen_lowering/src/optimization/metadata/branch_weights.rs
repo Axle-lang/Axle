@@ -243,11 +243,12 @@ mod tests {
     fn flipped_attachment_emits_inverse_weights_in_ir() {
         use axle_common::OwnershipKind;
         use axle_diagnostics::Span;
+        use axle_hir_core::ids::{HirNodeId, ParamId};
+        use axle_hir_core::ty::HirType;
+
         use axle_hir::expr::{HirExpr, HirExprKind};
         use axle_hir::program::{HirFunction, HirParameter, HirProgram};
         use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
-        use axle_hir_core::ids::{HirNodeId, ParamId};
-        use axle_hir_core::ty::HirType;
 
         use crate::test_support::module_ir;
 

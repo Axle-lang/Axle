@@ -12,11 +12,12 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_diagnostics::Span;
-use axle_hir::expr::{HirExpr, HirExprKind, UnwindCleanups};
-use axle_hir::program::{HirFunction, HirProgram, HirTypeDef, NodeIdAllocator};
 use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, TypeId};
 use axle_hir_core::naming;
 use axle_hir_core::ty::HirType;
+
+use axle_hir::expr::{HirExpr, HirExprKind, UnwindCleanups};
+use axle_hir::program::{HirFunction, HirProgram, HirTypeDef, NodeIdAllocator};
 
 use axle_sema_facts::ownership::retention::OwnershipFacts;
 use axle_sema_facts::ownership::strings::OwnedStringProducers;

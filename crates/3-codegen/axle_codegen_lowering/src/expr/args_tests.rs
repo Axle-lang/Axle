@@ -2,11 +2,12 @@
 
 use axle_common::IntBits;
 use axle_diagnostics::Span;
-use axle_hir::program::HirProgram;
 use axle_hir_core::ids::{HirNodeId, LocalId, ParamId};
 use axle_hir_core::ty::{ArraySize, HirType};
-use axle_hir_exports::StdlibMetadata;
 use axle_interval::{Interval, POS_INF};
+
+use axle_hir::program::HirProgram;
+use axle_hir_exports::StdlibMetadata;
 
 use axle_codegen_llvm_kernel::calls::FnParams;
 use axle_codegen_llvm_kernel::ir::{Addr, Context};

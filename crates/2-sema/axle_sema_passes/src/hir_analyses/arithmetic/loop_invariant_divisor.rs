@@ -33,13 +33,14 @@
 
 use std::collections::HashSet;
 
+use axle_hir_core::ids::{LocalId, ParamId};
+use axle_hir_core::ops::{ArithOp, CastKind};
+use axle_hir_core::ty::HirType;
+
 use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
 use axle_hir::program::HirProgram;
 use axle_hir::stmt::{HirBlock, HirForPattern, HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
-use axle_hir_core::ids::{LocalId, ParamId};
-use axle_hir_core::ops::{ArithOp, CastKind};
-use axle_hir_core::ty::HirType;
 
 use crate::hir_analyses::div_facts::{self, GuardHalf};
 
@@ -250,14 +251,15 @@ impl Ctx<'_> {
 mod tests {
     use axle_common::Mutability;
     use axle_diagnostics::Span;
-    use axle_hir::expr::{HirArithBinary, HirAssignExpr, HirCastExpr};
-    use axle_hir::program::HirFunction;
-    use axle_hir::stmt::{HirForOfStmt, HirLoopMeta, HirVariableDecl, HirWhileStmt};
-    use axle_hir::visitor;
     use axle_hir_core::ids::HirNodeId;
     use axle_hir_core::stamp::{PassId, Reason, Stamped};
     use axle_hir_core::ty::ScalarSignedness;
     use axle_hir_core::verdict::DivGuard;
+
+    use axle_hir::expr::{HirArithBinary, HirAssignExpr, HirCastExpr};
+    use axle_hir::program::HirFunction;
+    use axle_hir::stmt::{HirForOfStmt, HirLoopMeta, HirVariableDecl, HirWhileStmt};
+    use axle_hir::visitor;
 
     use super::*;
 

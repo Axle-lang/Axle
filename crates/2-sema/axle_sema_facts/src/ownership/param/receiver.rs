@@ -51,10 +51,11 @@
 //! Entry: the program. Exit: one [`Retention`] per readable constructor, or the
 //! kernel's [`Unconverged`] refusal.
 
-use axle_hir::program::{HirFunction, HirProgram};
-use axle_hir::stmt::HirSuperCall;
 use axle_hir_core::ids::FunctionId;
 use axle_hir_core::verdict::{KeptAt, Retention};
+
+use axle_hir::program::{HirFunction, HirProgram};
+use axle_hir::stmt::HirSuperCall;
 
 use axle_sema_ownership::decide::{CaptureWalk, RetentionTable, Unconverged};
 

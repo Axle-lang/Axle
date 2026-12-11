@@ -9,11 +9,12 @@
 
 use std::collections::HashSet;
 
+use axle_hir_core::ids::TypeId;
+use axle_hir_core::ty::HirType;
+
 use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
 use axle_hir::program::{HirProgram, HirTypeDef};
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
-use axle_hir_core::ids::TypeId;
-use axle_hir_core::ty::HirType;
 
 use super::{analyze_code_recovering, analyze_code_uninlined, user_fn};
 

@@ -12,14 +12,15 @@ use std::{env, fs};
 
 use axle_common::abi::stdlib_symbol;
 use axle_diagnostics::Span;
+use axle_hir_core::naming;
+use axle_hir_core::ty::ArraySize;
+use axle_hir_core::verdict::HirFunctionKind;
+
 use axle_hir::expr::HirLValue;
 use axle_hir::program::HirTypeDef;
 use axle_hir::query::borrowed_return::returns_receiver_field;
 use axle_hir::visitor;
 use axle_hir::visitor::HirVisit;
-use axle_hir_core::naming;
-use axle_hir_core::ty::ArraySize;
-use axle_hir_core::verdict::HirFunctionKind;
 use axle_hir_exports::{
     AbstractInstanceExport, GenericBodyRefs, HirClassExport, HirFieldExport, HirTypeRef,
     InternalRole, StdlibMetadata,
@@ -609,6 +610,7 @@ fn synthesize_generic_body_spans(
     mut f: axle_hir::program::HirFunction,
 ) -> axle_hir::program::HirFunction {
     use axle_diagnostics::{SourceId, SourceSpan};
+
     use axle_hir::visitor::HirVisitMut;
 
     let function = SourceSpan::new(SourceId::ANONYMOUS, 0, 0);
@@ -835,6 +837,7 @@ pub(crate) fn hir_type_to_ref_with_hir(
     ty: &axle_hir_core::ty::HirType,
 ) -> HirTypeRef {
     use axle_hir_core::ty::HirType as T;
+
     use axle_hir_exports::HirTypeRef as R;
 
     match ty {
@@ -917,6 +920,7 @@ pub(crate) fn hir_type_to_ref_with_hir(
 /// care about primitive / pointer / array shapes.
 fn hir_type_to_ref(ty: &axle_hir_core::ty::HirType) -> HirTypeRef {
     use axle_hir_core::ty::HirType as T;
+
     use axle_hir_exports::HirTypeRef as R;
 
     match ty {

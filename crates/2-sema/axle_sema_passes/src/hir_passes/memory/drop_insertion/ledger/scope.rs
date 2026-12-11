@@ -17,8 +17,9 @@
 //! closing, so this order and the release ledger say the same thing about who
 //! releases what.
 
-use axle_hir::stmt::HirStmt;
 use axle_hir_core::ids::LocalId;
+
+use axle_hir::stmt::HirStmt;
 
 /// Which block a cleanup frame is.
 ///

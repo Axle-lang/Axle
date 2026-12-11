@@ -27,13 +27,14 @@
 //! caller asserts that nothing will read the slot again, and asserting it wrongly
 //! makes the next read a use-after-free.
 
-use axle_ast::expression::{Expression as AstExpression, ExpressionKind};
 use axle_diagnostics::Span;
-use axle_hir::expr::{HirExprKind, HirIndexExpr};
-use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir_core::stamp::Stamped;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::{AccessBytes, ArrayElementCleanup, HirLenSource, IndexSignedness};
+
+use axle_ast::expression::{Expression as AstExpression, ExpressionKind};
+use axle_hir::expr::{HirExprKind, HirIndexExpr};
+use axle_hir::stmt::{HirStmt, HirStmtKind};
 
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;

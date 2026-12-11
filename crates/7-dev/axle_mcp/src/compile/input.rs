@@ -14,9 +14,10 @@ use std::path::Path;
 
 use serde_json::Value;
 
-use axle_ast::program::Program;
 use axle_common::target::TargetFacts;
 use axle_diagnostics::{SourceMap, Span};
+
+use axle_ast::program::Program;
 
 use axle_lexer::tokenize_with_source;
 use axle_project::{load_workspace, version_req, workspace_units, Manifest};

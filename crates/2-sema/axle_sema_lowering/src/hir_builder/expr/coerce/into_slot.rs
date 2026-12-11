@@ -26,11 +26,12 @@
 //! something else in a struct literal — and that difference is invisible at
 //! both sites, because each one reads as if it were the only one.
 
+use axle_hir_core::ty::{ArraySize, HirType};
+
 use axle_ast::expression::Expression as AstExpression;
 use axle_ast::expression::ExpressionKind as AstExprKind;
 use axle_hir::build::NodeBuilder;
 use axle_hir::expr::HirExpr;
-use axle_hir_core::ty::{ArraySize, HirType};
 
 use crate::assignability::AssignContext;
 use crate::error::SemanticError;

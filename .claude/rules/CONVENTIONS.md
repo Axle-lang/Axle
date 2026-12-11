@@ -1061,9 +1061,11 @@ A file's `use` block reads as groups separated by a blank line:
 
 1. `std` / `core` / `alloc`;
 2. the **third-party** crates — `inkwell`, `syn`, `tempfile`, …;
-3. the **vocabulary** crates — what the file is *about*: `axle_common`,
-   `axle_diagnostics`, `axle_ast`, `axle_interval`, `axle_hir_core`, `axle_hir`,
-   `axle_hir_exports`;
+3. the **vocabulary** crates — what the file is *about*, in two groups, the
+   lower layer first: L0 `axle_common`, `axle_diagnostics`, `axle_interval`,
+   `axle_hir_core`; then L1 `axle_ast`, `axle_hir`, `axle_hir_exports`. A core
+   crate is read before the tree built on it, and a blank line between the two
+   keeps rustfmt from sorting `axle_hir` back above `axle_hir_core`;
 4. the **sema** crates — every `axle_sema*`: the kernel, the facts, the decision
    journal, the lowering, the passes;
 5. the **back-end** crates — every `axle_codegen*` and `axle_link`;

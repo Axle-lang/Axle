@@ -8,13 +8,14 @@
 
 use std::collections::{HashMap, HashSet};
 
-use axle_ast::declaration::{EnumDecl, EnumVariant};
-use axle_ast::expression::{BinaryOp, Expression, ExpressionKind, UnaryOp};
 use axle_common::lang::next_enum_discriminant;
 use axle_diagnostics::Span;
-use axle_hir::program::{HirEnumVariant, HirTypeDef};
 use axle_hir_core::ids::{FunctionId, MethodId, TypeId};
 use axle_hir_core::ty::HirType;
+
+use axle_ast::declaration::{EnumDecl, EnumVariant};
+use axle_ast::expression::{BinaryOp, Expression, ExpressionKind, UnaryOp};
+use axle_hir::program::{HirEnumVariant, HirTypeDef};
 
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::{LowerCtx, MethodEntry};
@@ -260,8 +261,9 @@ fn apply_bin(op: &BinaryOp, l: i128, r: i128) -> Option<i128> {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::program::HirTypeDef;
     use axle_hir_core::ty::HirType;
+
+    use axle_hir::program::HirTypeDef;
 
     use crate::error::{ErrorCode, SemanticError};
     use crate::tests::analyze_code;

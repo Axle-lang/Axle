@@ -4,11 +4,12 @@
 
 use std::collections::{HashMap, HashSet};
 
-use axle_hir::expr::{HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirMatch};
-use axle_hir::pattern::HirPattern;
 use axle_hir_core::ids::LocalId;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::ResultAlias;
+
+use axle_hir::expr::{HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirMatch};
+use axle_hir::pattern::HirPattern;
 
 use axle_sema_facts::ownership::reclaim::{is_fresh_owned_alloc_with, FreshTemps};
 

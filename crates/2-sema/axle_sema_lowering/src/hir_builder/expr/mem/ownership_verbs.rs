@@ -10,8 +10,9 @@
 //! [`shared_call`](crate::hir_builder::expr::dispatch::calls::shared_call) and
 //! [`weak_call`](crate::hir_builder::expr::dispatch::calls::weak_call).
 
-use axle_ast::expression::{Expression as AstExpression, ExpressionKind};
 use axle_diagnostics::Span;
+
+use axle_ast::expression::{Expression as AstExpression, ExpressionKind};
 use axle_hir::expr::HirExpr;
 
 use super::allocation;

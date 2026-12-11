@@ -3,12 +3,13 @@
 
 use std::collections::{HashMap, HashSet};
 
+use axle_hir_core::ids::{FunctionId, LocalId, MethodId, TypeId};
+use axle_hir_core::ty::HirType;
+
 use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
 use axle_hir::program::{HirProgram, NodeIdAllocator};
 use axle_hir::stmt::HirStmt;
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt_mut, HirVisit, HirVisitMut};
-use axle_hir_core::ids::{FunctionId, LocalId, MethodId, TypeId};
-use axle_hir_core::ty::HirType;
 
 use axle_sema_decisions::Blocker;
 use axle_sema_facts::call::trait_rows::TraitRows;

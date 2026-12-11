@@ -6,15 +6,15 @@
 //! `self` for a class default or a struct, a by-value `self` for a primitive,
 //! enum or string.
 
-use axle_ast::declaration::OwnershipKind;
-use axle_ast::declaration::{Parameter, TraitMethod};
-use axle_ast::statement::Block as AstBlock;
-use axle_ast::types::AxleType;
 use axle_diagnostics::Span;
-use axle_hir::program::{HirFunction, HirTraitMethod};
 use axle_hir_core::ids::TypeId;
 use axle_hir_core::naming;
 use axle_hir_core::ty::HirType;
+
+use axle_ast::declaration::{OwnershipKind, Parameter, TraitMethod};
+use axle_ast::statement::Block as AstBlock;
+use axle_ast::types::AxleType;
+use axle_hir::program::{HirFunction, HirTraitMethod};
 
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::function::builder::{HirFunctionBuilder, KindTemplate};

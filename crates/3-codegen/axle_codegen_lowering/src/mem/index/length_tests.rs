@@ -3,12 +3,13 @@
 use axle_common::limits::{ARRAY_CAP_OFFSET, ARRAY_LEN_OFFSET};
 use axle_common::IntBits;
 use axle_diagnostics::Span;
-use axle_hir::expr::{HirArrayLen, HirExpr, HirExprKind};
-use axle_hir::program::{HirFunction, HirParameter, HirProgram};
-use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir_core::ids::{HirNodeId, ParamId};
 use axle_hir_core::ty::{ArraySize, HirType};
 use axle_hir_core::verdict::HirLenSource;
+
+use axle_hir::expr::{HirArrayLen, HirExpr, HirExprKind};
+use axle_hir::program::{HirFunction, HirParameter, HirProgram};
+use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir_exports::StdlibMetadata;
 
 use axle_codegen_llvm_kernel::calls::FnParams;

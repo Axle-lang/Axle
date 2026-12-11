@@ -21,11 +21,12 @@
 use std::collections::HashMap;
 use std::mem;
 
-use axle_ast::declaration::OwnershipKind;
 use axle_diagnostics::Span;
+use axle_hir_core::ty::HirType;
+
+use axle_ast::declaration::OwnershipKind;
 use axle_hir::expr::HirExpr;
 use axle_hir::program::HirProgram;
-use axle_hir_core::ty::HirType;
 
 use super::contract::{self, DeclaredParameter};
 use super::lower::ValueGesture;

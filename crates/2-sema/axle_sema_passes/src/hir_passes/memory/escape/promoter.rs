@@ -9,12 +9,13 @@
 use std::collections::HashSet;
 use std::mem;
 
-use axle_hir::expr::{EnvTier, HirClosure, HirExpr, HirExprKind};
-use axle_hir::visitor::walk_hir_expr_mut;
-use axle_hir::visitor::HirVisitMut;
 use axle_hir_core::ids::{HirNodeId, TypeId};
 use axle_hir_core::stamp::Reason;
 use axle_hir_core::ty::HirType;
+
+use axle_hir::expr::{EnvTier, HirClosure, HirExpr, HirExprKind};
+use axle_hir::visitor::walk_hir_expr_mut;
+use axle_hir::visitor::HirVisitMut;
 
 use axle_sema_decisions::{record, Blocker, Decision, Outcome, Subject};
 

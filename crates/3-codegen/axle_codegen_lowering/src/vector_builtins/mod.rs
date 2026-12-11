@@ -51,9 +51,10 @@ mod reduce;
 mod runtime_kernel;
 mod splat;
 
-use axle_hir::expr::HirExpr;
 use axle_hir_core::vector::{VectorOp, VectorShape};
 use axle_hir_core::verdict::{AccessBytes, HirLenSource};
+
+use axle_hir::expr::HirExpr;
 
 use axle_codegen_llvm_kernel::calls::CallArgs;
 use axle_codegen_llvm_kernel::ir::{CallSite, Value};

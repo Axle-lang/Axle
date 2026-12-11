@@ -25,11 +25,12 @@
 
 use std::collections::HashSet;
 
+use axle_hir_core::ids::{ParamId, TypeId};
+
 use axle_hir::expr::{ExprWrite, HirExpr, HirExprKind, HirLValue};
 use axle_hir::program::HirProgram;
 use axle_hir::stmt::HirBlock;
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
-use axle_hir_core::ids::{ParamId, TypeId};
 
 use crate::hir_analyses::relational::graph::extract::{is_self_or_alias, self_alias_locals};
 
@@ -137,17 +138,18 @@ impl<F: FnMut(SelfFieldWrite<'_>)> HirVisit for SelfFieldWrites<'_, F> {
 mod tests {
     use axle_common::Mutability;
     use axle_diagnostics::Span;
+    use axle_hir_core::ids::{HirNodeId, LocalId, ParamId, TypeId};
+    use axle_hir_core::ops::{ArithOp, CompoundOp, IncDecOp};
+    use axle_hir_core::stamp::Stamped;
+    use axle_hir_core::ty::HirType;
+    use axle_hir_core::verdict::{AccessBytes, BoundsCheckPolicy, HirLenSource, IndexSignedness};
+
     use axle_hir::expr::{
         HirAssignExpr, HirCompoundExpr, HirExpr, HirExprKind, HirFieldExpr, HirIncDecExpr,
         HirLValue,
     };
     use axle_hir::program::{ClassFacts, HirProgram, HirTypeDef};
     use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirVariableDecl};
-    use axle_hir_core::ids::{HirNodeId, LocalId, ParamId, TypeId};
-    use axle_hir_core::ops::{ArithOp, CompoundOp, IncDecOp};
-    use axle_hir_core::stamp::Stamped;
-    use axle_hir_core::ty::HirType;
-    use axle_hir_core::verdict::{AccessBytes, BoundsCheckPolicy, HirLenSource, IndexSignedness};
 
     use super::{for_each_self_field_write, FieldOwner};
 

@@ -10,8 +10,9 @@
 //! that gave up leaves the cap exactly where it was.
 
 use axle_common::limits::SMALL_TRIP_MAX;
-use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir_core::verdict::HirTripCount;
+
+use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 
 /// `true` when `trip_count` proves the loop runs at most [`SMALL_TRIP_MAX`] times.
 fn is_provably_small(trip_count: HirTripCount) -> bool {
@@ -83,10 +84,11 @@ mod tests {
     use std::num::NonZeroU32;
 
     use axle_diagnostics::Span;
-    use axle_hir::expr::{HirExpr, HirExprKind};
-    use axle_hir::stmt::{HirElse, HirIfStmt, HirLoopMeta, HirWhileStmt};
     use axle_hir_core::ids::HirNodeId;
     use axle_hir_core::ty::HirType;
+
+    use axle_hir::expr::{HirExpr, HirExprKind};
+    use axle_hir::stmt::{HirElse, HirIfStmt, HirLoopMeta, HirWhileStmt};
 
     use super::*;
 
@@ -210,10 +212,11 @@ mod tests {
 
     #[test]
     fn test_contains_heavy_inner_loop_inside_synchronized_is_false() {
+        use axle_hir_core::verdict::MonitorExclusion;
+
         // The detector deliberately does not descend into a
         // `Synchronized` body — locks the documented non-descent.
         use axle_hir::stmt::HirSynchronizedStmt;
-        use axle_hir_core::verdict::MonitorExclusion;
         let sync = HirStmt::new(
             HirStmtKind::Synchronized(HirSynchronizedStmt {
                 lock: bool_lit(),

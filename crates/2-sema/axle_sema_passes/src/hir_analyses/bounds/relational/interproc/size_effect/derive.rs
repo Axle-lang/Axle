@@ -6,12 +6,13 @@
 
 use std::collections::{HashMap, HashSet};
 
+use axle_hir_core::ids::{FunctionId, TypeId};
+use axle_hir_core::verdict::FieldSlot;
+
 use axle_hir::expr::{HirCallExpr, HirExpr, HirExprKind, HirLValue};
 use axle_hir::program::HirProgram;
 use axle_hir::stmt::{HirBlock, HirElse, HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
-use axle_hir_core::ids::{FunctionId, TypeId};
-use axle_hir_core::verdict::FieldSlot;
 
 use axle_sema_facts::call::writes;
 

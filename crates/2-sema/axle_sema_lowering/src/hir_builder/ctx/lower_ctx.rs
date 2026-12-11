@@ -14,12 +14,13 @@ use std::collections::HashSet;
 use std::mem;
 use std::sync::Arc;
 
-use axle_hir::build::NodeBuilder;
-use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
-use axle_hir::program::{HirFunction, HirLocal, HirProgram, NodeIdAllocator};
 use axle_hir_core::ids::{HirNodeId, LocalId, StringId, TypeId};
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::CallReturn;
+
+use axle_hir::build::NodeBuilder;
+use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
+use axle_hir::program::{HirFunction, HirLocal, HirProgram, NodeIdAllocator};
 use axle_hir_exports::StdlibMetadata;
 
 use super::crate_ctx::CrateCtx;

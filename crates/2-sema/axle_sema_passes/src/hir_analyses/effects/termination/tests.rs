@@ -9,6 +9,12 @@ use std::collections::HashSet;
 
 use axle_common::Mutability;
 use axle_diagnostics::Span;
+use axle_hir_core::ids::{BuiltinId, FunctionId, HirNodeId, LocalId, ParamId, TypeId};
+use axle_hir_core::naming::{ctor_of, dtor_of};
+use axle_hir_core::ops::{ArithOp, CmpOp, IncDecOp};
+use axle_hir_core::ty::{HirType, ScalarSignedness};
+use axle_hir_core::verdict::{HirAllocStrategy, TerminationInfo};
+
 use axle_hir::expr::{
     HirAllocation, HirArithBinary, HirAssignExpr, HirCallExpr, HirCallTarget, HirCmpBinary,
     HirExpr, HirExprKind, HirFieldExpr, HirIncDecExpr, HirLValue,
@@ -18,11 +24,6 @@ use axle_hir::stmt::{
     HirBlock, HirDoWhileStmt, HirForLoopStmt, HirForOfStmt, HirForPattern, HirLoopMeta, HirStmt,
     HirStmtKind, HirVariableDecl, HirWhileStmt,
 };
-use axle_hir_core::ids::{BuiltinId, FunctionId, HirNodeId, LocalId, ParamId, TypeId};
-use axle_hir_core::naming::{ctor_of, dtor_of};
-use axle_hir_core::ops::{ArithOp, CmpOp, IncDecOp};
-use axle_hir_core::ty::{HirType, ScalarSignedness};
-use axle_hir_core::verdict::{HirAllocStrategy, TerminationInfo};
 
 use super::compute::{will_return_fixpoint, LocalTermination};
 use super::*;

@@ -10,12 +10,13 @@
 //! dispatcher: `+` alone chooses between three of them by operand type, and
 //! that choice is about the operators, not about expression kinds.
 
-use axle_ast::expression::BinaryOp as AstBinaryOp;
-use axle_ast::expression::Expression as AstExpression;
 use axle_diagnostics::Span;
-use axle_hir::expr::{HirArraySegment, HirExpr};
 use axle_hir_core::ops::{ArithOp, BitOp, CmpOp, LogicOp};
 use axle_hir_core::ty::HirType;
+
+use axle_ast::expression::BinaryOp as AstBinaryOp;
+use axle_ast::expression::Expression as AstExpression;
+use axle_hir::expr::{HirArraySegment, HirExpr};
 
 use super::{arith, bit, cmp, logic, range};
 use crate::error::SemanticError;

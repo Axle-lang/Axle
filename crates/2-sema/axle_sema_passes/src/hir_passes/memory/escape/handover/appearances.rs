@@ -7,10 +7,11 @@
 //!
 //! Entry: the body as lowered. Exit: booleans and counts only, nothing written.
 
+use axle_hir_core::ids::{LocalId, ParamId};
+
 use axle_hir::expr::{CaptureSource, HirCallTarget, HirExpr, HirExprKind, HirLValue};
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_expr, walk_hir_lvalue, walk_hir_stmt, HirVisit};
-use axle_hir_core::ids::{LocalId, ParamId};
 
 use axle_sema_facts::ownership::retention::OwnershipFacts;
 

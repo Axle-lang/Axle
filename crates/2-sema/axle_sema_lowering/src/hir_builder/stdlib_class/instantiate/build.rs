@@ -15,10 +15,11 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_diagnostics::Span;
-use axle_hir::program::{HirField, HirTypeDef};
 use axle_hir_core::ids::{FunctionId, TypeId};
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::FieldSlot;
+
+use axle_hir::program::{HirField, HirTypeDef};
 
 use super::method_clone::{clone_method_for_instance, Instantiation};
 use super::mint::{self, TemplateShape};

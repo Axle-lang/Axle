@@ -13,10 +13,11 @@
 //! Not checked: that the record is non-empty or useful. The marker promises an
 //! arrangement, not a purpose.
 
-use axle_hir::pretty;
-use axle_hir::program::{HirProgram, HirTypeDef};
 use axle_hir_core::ids::TypeId;
 use axle_hir_core::ty::{ArraySize, HirType};
+
+use axle_hir::pretty;
+use axle_hir::program::{HirProgram, HirTypeDef};
 
 use crate::error::SemanticError;
 

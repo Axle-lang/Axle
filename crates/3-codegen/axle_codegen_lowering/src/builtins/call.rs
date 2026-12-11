@@ -4,9 +4,10 @@
 //! access is routed first; every other id is looked up in the compilation's
 //! dispatcher, and an arity sema's check did not see is refused.
 
-use axle_hir::expr::HirExpr;
 use axle_hir_core::ids::BuiltinId;
 use axle_hir_core::tables::builtins;
+
+use axle_hir::expr::HirExpr;
 
 use axle_codegen_kernel::dispatch::Arity;
 use axle_codegen_llvm_kernel::ir::Value;

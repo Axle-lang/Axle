@@ -11,9 +11,10 @@
 //! renderers live in `axle_hir::pretty` so the late-pass checkers, which hold no
 //! `&LowerCtx`, format identically.
 
-use axle_hir::pretty;
 use axle_hir_core::ids::TypeId;
 use axle_hir_core::ty::HirType;
+
+use axle_hir::pretty;
 
 use super::lower_ctx::LowerCtx;
 use crate::hir_builder::expr;

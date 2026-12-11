@@ -27,11 +27,12 @@
 use std::collections::HashSet;
 
 use axle_common::word_access::{WordGuard, WordOp};
+use axle_hir_core::tables::builtins;
+use axle_hir_core::verdict::{BoundsCheckPolicy, HirLenSource};
+
 use axle_hir::expr::{HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirLValue};
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_expr, walk_hir_lvalue, walk_hir_stmt, HirVisit};
-use axle_hir_core::tables::builtins;
-use axle_hir_core::verdict::{BoundsCheckPolicy, HirLenSource};
 
 use axle_sema_facts::cfg::descent::{descend, Descend, Part};
 use axle_sema_kernel::graph::dominance::{BlockId, PostDomTree};
@@ -223,12 +224,13 @@ impl HirVisit for OwnExprs {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::expr::HirIndexExpr;
-    use axle_hir::stmt::{HirElse, HirIfStmt};
     use axle_hir_core::ids::{HirNodeId, LocalId};
     use axle_hir_core::stamp::Stamped;
     use axle_hir_core::ty::{ArraySize, HirType};
     use axle_hir_core::verdict::{AccessBytes, IndexSignedness};
+
+    use axle_hir::expr::HirIndexExpr;
+    use axle_hir::stmt::{HirElse, HirIfStmt};
 
     use super::*;
 

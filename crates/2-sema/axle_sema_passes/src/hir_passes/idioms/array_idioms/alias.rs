@@ -14,11 +14,12 @@
 
 use std::collections::{HashMap, HashSet};
 
+use axle_hir_core::ids::LocalId;
+use axle_hir_core::verdict::AllocationShape;
+
 use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_expr, walk_hir_lvalue, walk_hir_stmt, HirVisit};
-use axle_hir_core::ids::LocalId;
-use axle_hir_core::verdict::AllocationShape;
 
 use axle_sema_facts::place::addr_taken;
 
@@ -256,12 +257,13 @@ pub(super) fn peel_local(init: &HirExpr) -> Option<LocalId> {
 mod tests {
     use axle_common::Mutability;
     use axle_diagnostics::Span;
-    use axle_hir::expr::{HirAssignExpr, HirCastExpr, HirExpr, HirIncDecExpr};
-    use axle_hir::stmt::{HirStmt, HirVariableDecl};
     use axle_hir_core::ids::{GlobalId, HirNodeId};
     use axle_hir_core::ops::{CastKind, IncDecOp};
     use axle_hir_core::ty::{ArraySize, HirType, ScalarSignedness};
     use axle_hir_core::verdict::HirAllocStrategy;
+
+    use axle_hir::expr::{HirAssignExpr, HirCastExpr, HirExpr, HirIncDecExpr};
+    use axle_hir::stmt::{HirStmt, HirVariableDecl};
 
     use super::*;
 

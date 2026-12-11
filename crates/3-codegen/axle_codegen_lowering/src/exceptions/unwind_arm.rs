@@ -5,9 +5,10 @@
 //! answered here once so the two askers cannot drift. Entry: a site has already
 //! split its guard. Exit: a verdict, nothing emitted.
 
+use axle_hir_core::ids::CleanupSetId;
+
 use axle_hir::expr::UnwindReplay;
 use axle_hir::stmt::HirStmt;
-use axle_hir_core::ids::CleanupSetId;
 
 use axle_codegen_llvm_kernel::ir::Block;
 

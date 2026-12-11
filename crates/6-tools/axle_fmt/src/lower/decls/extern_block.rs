@@ -22,8 +22,9 @@
 //! each member. The `extern "<abi>"` marker is the block's too, and a member is
 //! lowered with [`MarkerPolicy::Omitted`] rather than stripped afterwards.
 
-use axle_ast::declaration::{Annotation, Declaration, DeclarationKind, ExternAbi};
-use axle_ast::declaration::{EmptyExternBlock, UseDecl};
+use axle_ast::declaration::{
+    Annotation, Declaration, DeclarationKind, EmptyExternBlock, ExternAbi, UseDecl,
+};
 use axle_ast::program::Program;
 use axle_ast::Span;
 

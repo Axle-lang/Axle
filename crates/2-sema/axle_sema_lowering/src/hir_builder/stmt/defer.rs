@@ -2,8 +2,9 @@
 //! `drop_insertion` splices it into the HIR at every exit of the scope, so the
 //! lowering here decides nothing but the boxed inner statement.
 
-use axle_ast::statement::Statement as AstStatement;
 use axle_diagnostics::Span;
+
+use axle_ast::statement::Statement as AstStatement;
 use axle_hir::stmt::{HirStmt, HirStmtKind};
 
 use super::convert_statement;
@@ -16,9 +17,10 @@ pub(crate) fn defer(ctx: &mut LowerCtx, inner: &AstStatement, span: Span) -> Hir
 
 #[cfg(test)]
 mod tests {
+    use axle_common::NodeId;
+
     use axle_ast::expression::{Expression, ExpressionKind};
     use axle_ast::statement::{Block as AstBlock, StatementKind};
-    use axle_common::NodeId;
 
     use super::*;
 

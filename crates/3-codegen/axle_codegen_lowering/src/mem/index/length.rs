@@ -12,8 +12,9 @@
 //! inside the length is [`super::bounds_trap`]'s.
 
 use axle_common::IntBits;
-use axle_hir::expr::HirExpr;
 use axle_hir_core::verdict::HirLenSource;
+
+use axle_hir::expr::HirExpr;
 
 use axle_codegen_llvm_kernel::downcast;
 use axle_codegen_llvm_kernel::ir::{Int, Pointer, Value};

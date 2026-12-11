@@ -7,14 +7,15 @@
 
 use axle_common::DataInit;
 use axle_diagnostics::Span;
-use axle_hir::expr::{HirCallTarget, HirRangeBinary};
-use axle_hir::program::HirFunction;
-use axle_hir::stmt::{HirForOfStmt, HirForPattern};
-use axle_hir::visitor;
 use axle_hir_core::ids::{FunctionId, HirNodeId};
 use axle_hir_core::ops::CastKind;
 use axle_hir_core::ty::{ArraySize, ScalarSignedness};
 use axle_hir_core::verdict::BoundsCheckPolicy;
+
+use axle_hir::expr::{HirCallTarget, HirRangeBinary};
+use axle_hir::program::HirFunction;
+use axle_hir::stmt::{HirForOfStmt, HirForPattern};
+use axle_hir::visitor;
 
 use super::*;
 use crate::hir_analyses::scalar_signedness;

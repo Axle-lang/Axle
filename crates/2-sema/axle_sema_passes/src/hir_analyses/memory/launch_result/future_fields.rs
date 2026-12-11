@@ -23,11 +23,12 @@
 
 use std::collections::HashSet;
 
+use axle_hir_core::ids::TypeId;
+use axle_hir_core::verdict::FieldSlot;
+
 use axle_hir::expr::{HirExpr, HirExprKind, HirFieldExpr};
 use axle_hir::program::{HirFunction, HirProgram, HirTypeDef};
 use axle_hir::visitor::{walk_hir_expr, walk_hir_function, HirVisit};
-use axle_hir_core::ids::TypeId;
-use axle_hir_core::verdict::FieldSlot;
 
 use super::awaited::AwaitedValues;
 use super::proofs::ResultProofs;

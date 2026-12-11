@@ -8,9 +8,10 @@
 
 use axle_common::limits::{AUTOVEC_MIN_TRIP_COUNT, SIMD_BASELINE_LANE_BITS};
 use axle_common::SimdCapabilities;
-use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir_core::vector::VectorElem;
 use axle_interval::{trip_ceiling, RangeInclusion};
+
+use axle_hir::expr::{HirExpr, HirExprKind};
 
 use axle_sema_facts::int::bounded_slots::BoundedSlots;
 
@@ -132,11 +133,12 @@ pub(super) fn is_pure_bound(expr: &HirExpr) -> bool {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
+    use axle_hir_core::ids::{HirNodeId, LocalId, ParamId};
+    use axle_hir_core::ty::{BoundedWindow, HirType};
+
     use axle_hir::expr::{HirAssignExpr, HirLValue};
     use axle_hir::program::{HirFunction, HirLocal};
     use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
-    use axle_hir_core::ids::{HirNodeId, LocalId, ParamId};
-    use axle_hir_core::ty::{BoundedWindow, HirType};
 
     use super::*;
 

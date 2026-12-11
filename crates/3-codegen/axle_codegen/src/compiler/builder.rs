@@ -6,6 +6,7 @@
 //! lowered and how it is emitted.
 
 use axle_common::target::Target;
+
 use axle_hir_exports::StdlibMetadata;
 
 use axle_codegen_llvm_kernel::machine;

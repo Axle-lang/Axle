@@ -57,15 +57,16 @@ use std::mem;
 
 use axle_common::Mutability;
 use axle_diagnostics::Span;
+use axle_hir_core::ids::LocalId;
+use axle_hir_core::naming;
+use axle_hir_core::verdict::LocalRole;
+
 use axle_hir::expr::{HirExpr, HirExprKind, HirLValue, RootBinding};
 use axle_hir::program::{HirFunction, HirProgram, NodeIdAllocator};
 use axle_hir::stmt::{
     HirBlock, HirForOfStmt, HirForPattern, HirStmt, HirStmtKind, HirVariableDecl,
 };
 use axle_hir::visitor::{walk_hir_expr_mut, walk_hir_lvalue_mut, walk_hir_stmt_mut, HirVisitMut};
-use axle_hir_core::ids::LocalId;
-use axle_hir_core::naming;
-use axle_hir_core::verdict::LocalRole;
 
 use axle_sema_facts::place::addr_taken::{self, AddressTaken};
 

@@ -7,9 +7,10 @@ mod nullable;
 pub(crate) mod strings;
 
 use axle_common::IntBits;
-use axle_hir::expr::HirCmpBinary;
 use axle_hir_core::ops::CmpOp;
 use axle_hir_core::ty::{HirType, ScalarSignedness};
+
+use axle_hir::expr::HirCmpBinary;
 
 use axle_codegen_llvm_kernel::compare::{FloatCmp, IntCmp, OrderRel};
 use axle_codegen_llvm_kernel::downcast;

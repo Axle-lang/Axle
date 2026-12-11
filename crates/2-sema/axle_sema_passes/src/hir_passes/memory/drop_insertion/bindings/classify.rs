@@ -15,11 +15,11 @@
 //! answer is a shape the emitters can lower, and a `None` means *no* cleanup is
 //! owed here — never "one is owed but unclassified".
 
-use axle_hir::expr::HirExprKind;
 use axle_hir_core::ids::{LocalId, TypeId};
-use axle_hir_core::ty::ElementClassFacts;
-use axle_hir_core::ty::HirType;
+use axle_hir_core::ty::{ElementClassFacts, HirType};
 use axle_hir_core::verdict::{ArrayElementCleanup, ElementOwnership, SlotOwnership};
+
+use axle_hir::expr::HirExprKind;
 
 use crate::hir_passes::memory::drop_insertion::program::owned_object::{self, OwnedObjectDrop};
 use crate::hir_passes::memory::drop_insertion::walk::walker::Walker;

@@ -9,12 +9,13 @@
 //! Every predicate is total and conservative: an expression this module cannot
 //! reduce to a place answers `None`, and the caller refuses the rewrite.
 
-use axle_hir::expr::{HirExpr, HirExprKind, HirLValue, HirRangeBinary};
-use axle_hir::stmt::{HirForOfStmt, HirForPattern, HirStmt, HirStmtKind};
-use axle_hir::visitor::{walk_hir_expr, walk_hir_lvalue, walk_hir_stmt, HirVisit};
 use axle_hir_core::ids::LocalId;
 use axle_hir_core::ops::{ArithOp, CmpOp};
 use axle_hir_core::verdict::{ArrayElementCleanup, BoundsCheckPolicy, BulkBounds, CopyBounds};
+
+use axle_hir::expr::{HirExpr, HirExprKind, HirLValue, HirRangeBinary};
+use axle_hir::stmt::{HirForOfStmt, HirForPattern, HirStmt, HirStmtKind};
+use axle_hir::visitor::{walk_hir_expr, walk_hir_lvalue, walk_hir_stmt, HirVisit};
 
 /// The prefix a copy carries across: how many elements, whether its accesses
 /// were proven, and where its first index comes from.

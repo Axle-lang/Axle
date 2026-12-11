@@ -15,10 +15,11 @@
 
 use std::collections::HashMap;
 
-use axle_ast::declaration::{Annotation, DeclarationKind};
-use axle_ast::program::Program;
 use axle_hir_core::naming;
 use axle_hir_core::verdict::Wait;
+
+use axle_ast::declaration::{Annotation, DeclarationKind};
+use axle_ast::program::Program;
 
 use super::target_filter;
 use crate::hir_builder::annotation::{self, methods, DeclaredBinding, Site, Vocabulary};

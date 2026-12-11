@@ -9,9 +9,10 @@
 //! supertype is the base exception (an exception always derives an exception);
 //! any entries after the first comma are traits.
 
+use axle_common::lang::exception_name;
+
 use axle_ast::declaration::{DeclarationKind, ExceptionDecl};
 use axle_ast::types::AxleType;
-use axle_common::lang::exception_name;
 
 use axle_lexer::Token;
 

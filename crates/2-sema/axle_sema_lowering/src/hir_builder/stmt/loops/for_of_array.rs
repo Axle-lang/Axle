@@ -31,15 +31,16 @@
 //! already handle for `let v = arr[i];` and need no case for an element that
 //! owns something.
 
-use axle_ast::statement::Block as AstBlock;
 use axle_common::VectorizeHint;
 use axle_diagnostics::Span;
-use axle_hir::expr::{HirExpr, HirExprKind};
-use axle_hir::stmt::{HirBlock, HirForPattern, HirLoopMeta, HirStmt, HirStmtKind};
 use axle_hir_core::ids::LocalId;
 use axle_hir_core::naming;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::{LocalRole, RangeSignedness};
+
+use axle_ast::statement::Block as AstBlock;
+use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::stmt::{HirBlock, HirForPattern, HirLoopMeta, HirStmt, HirStmtKind};
 
 use super::synthetic::LoopLocal;
 use crate::hir_builder::ctx::LowerCtx;

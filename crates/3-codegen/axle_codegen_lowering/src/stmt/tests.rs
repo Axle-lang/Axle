@@ -2,13 +2,14 @@
 
 use axle_common::Mutability;
 use axle_diagnostics::Span;
-use axle_hir::expr::{HirExpr, HirExprKind};
-use axle_hir::program::{HirFunction, HirProgram};
-use axle_hir::stmt::{HirBlock, HirElse, HirStmt, HirStmtKind};
 use axle_hir_core::ids::HirNodeId;
 use axle_hir_core::ops::ArithOp;
 use axle_hir_core::ty::{HirType, ScalarSignedness};
 use axle_hir_core::verdict::SlotClass;
+
+use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::program::{HirFunction, HirProgram};
+use axle_hir::stmt::{HirBlock, HirElse, HirStmt, HirStmtKind};
 
 use axle_codegen_llvm_kernel::ir::Context;
 
@@ -93,8 +94,9 @@ fn while_with_break_compiles() {
 /// user-facing refusal.
 #[test]
 fn test_for_of_non_range_reports_internal_err() {
-    use axle_hir::stmt::{HirForOfStmt, HirForPattern};
     use axle_hir_core::ids::LocalId;
+
+    use axle_hir::stmt::{HirForOfStmt, HirForPattern};
 
     use crate::error::CodegenError;
 
@@ -142,9 +144,10 @@ fn test_for_of_non_range_reports_internal_err() {
 /// malformed IR (or fail `verify`).
 #[test]
 fn sparse_local_ids_resolve_to_correct_binding() {
+    use axle_hir_core::ids::LocalId;
+
     use axle_hir::program::HirLocal;
     use axle_hir::stmt::HirVariableDecl;
-    use axle_hir_core::ids::LocalId;
 
     let decl = |id: u32, init: i128| {
         HirStmt::new(
@@ -236,8 +239,9 @@ fn test_dispatch_defer_returns_internal_err() {
 /// surface a typed `internal_err`.
 #[test]
 fn test_dispatch_nested_type_returns_internal_err() {
-    use axle_hir::stmt::NestedItemRef;
     use axle_hir_core::ids::TypeId;
+
+    use axle_hir::stmt::NestedItemRef;
 
     let stmts = vec![HirStmt::new(
         HirStmtKind::NestedItem(NestedItemRef::Type(TypeId::new(1))),

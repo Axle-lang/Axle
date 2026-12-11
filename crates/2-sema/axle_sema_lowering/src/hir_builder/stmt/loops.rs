@@ -29,19 +29,20 @@ use for_of_iteration::IterationSite;
 use for_of_protocol::IterationProtocol;
 use for_of_range_value::RangeValueSite;
 
+use axle_common::VectorizeHint;
+use axle_diagnostics::Span;
+use axle_hir_core::ty::HirType;
+
 use axle_ast::declaration::Mutability;
 use axle_ast::expression::Expression as AstExpression;
 use axle_ast::pattern::ForPattern;
 use axle_ast::statement::Block as AstBlock;
 use axle_ast::statement::Statement as AstStatement;
-use axle_common::VectorizeHint;
-use axle_diagnostics::Span;
 use axle_hir::expr::HirExprKind;
 use axle_hir::stmt::{
     HirBlock, HirDoWhileStmt, HirForLoopStmt, HirForPattern, HirLoopMeta, HirStmt, HirStmtKind,
     HirWhileStmt,
 };
-use axle_hir_core::ty::HirType;
 
 use super::{block, convert_statement, convert_statement_seq};
 use crate::error::SemanticError;
@@ -375,8 +376,9 @@ fn declare_iter_binding(
 
 #[cfg(test)]
 mod tests {
-    use axle_ast::expression::{Expression, ExpressionKind};
     use axle_common::NodeId;
+
+    use axle_ast::expression::{Expression, ExpressionKind};
 
     use super::*;
 

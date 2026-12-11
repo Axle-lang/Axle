@@ -19,11 +19,12 @@
 
 use axle_common::lang::Mutability;
 use axle_diagnostics::Span;
-use axle_hir::expr::{HirCmpBinary, HirConditional, HirExpr, HirExprKind};
-use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirVariableDecl};
 use axle_hir_core::ids::LocalId;
 use axle_hir_core::ops::CmpOp;
 use axle_hir_core::ty::{HirType, ScalarSignedness};
+
+use axle_hir::expr::{HirCmpBinary, HirConditional, HirExpr, HirExprKind};
+use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirVariableDecl};
 
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::leaves::literals;

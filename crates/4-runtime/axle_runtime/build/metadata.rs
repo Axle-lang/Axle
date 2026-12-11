@@ -6,13 +6,14 @@
 
 use std::collections::HashMap;
 
-use axle_hir::program::{HirProgram, HirTypeDef};
-use axle_hir::query::borrowed_return::returns_receiver_field;
 use axle_hir_core::ids::{FunctionId, TypeId};
 use axle_hir_core::naming;
 use axle_hir_core::naming::Visibility;
 use axle_hir_core::ty::{ArraySize, HirType};
 use axle_hir_core::verdict::HirFunctionKind;
+
+use axle_hir::program::{HirProgram, HirTypeDef};
+use axle_hir::query::borrowed_return::returns_receiver_field;
 use axle_hir_exports::{
     HirClassExport, HirFieldExport, HirFunctionExport, HirModuleExport, HirTraitExport,
     HirTraitMethodExport, HirTypeRef, StdlibMetadata, StdlibModule, CURRENT_SCHEMA_VERSION,
@@ -272,6 +273,7 @@ fn type_name_of(hir: &HirProgram, id: TypeId) -> Option<String> {
 
 fn hir_type_to_ref_with_hir(hir: &HirProgram, ty: &HirType) -> HirTypeRef {
     use axle_hir_core::ty::HirType as T;
+
     use axle_hir_exports::HirTypeRef as R;
 
     match ty {

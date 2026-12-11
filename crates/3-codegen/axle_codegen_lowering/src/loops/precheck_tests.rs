@@ -2,14 +2,15 @@
 
 use axle_common::span_width::SpanWidth;
 use axle_diagnostics::Span;
+use axle_hir_core::ids::{HirNodeId, ParamId};
+use axle_hir_core::ty::{ArraySize, HirType};
+use axle_hir_core::verdict::{HirLenSource, HirPrecheckWindow};
+
 use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir::program::{HirFunction, HirParameter, HirProgram};
 use axle_hir::stmt::{
     HirBlock, HirBoundsPrecheck, HirPrecheckLevel, HirStmt, HirStmtKind, HirWhileStmt,
 };
-use axle_hir_core::ids::{HirNodeId, ParamId};
-use axle_hir_core::ty::{ArraySize, HirType};
-use axle_hir_core::verdict::{HirLenSource, HirPrecheckWindow};
 
 use axle_codegen_llvm_kernel::ir::Context;
 

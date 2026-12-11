@@ -5,11 +5,12 @@
 //! program, so a guard removed turns the refusal red and a refusal that refuses
 //! everything turns the acceptance red.
 
+use axle_hir_core::verdict::BoundsCheckPolicy;
+use axle_interval::Interval;
+
 use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
 use axle_hir::program::{HirProgram, HirReturnBound};
 use axle_hir::visitor::{walk_hir_expr, walk_hir_lvalue, HirVisit};
-use axle_hir_core::verdict::BoundsCheckPolicy;
-use axle_interval::Interval;
 
 use super::{analyze_code, user_fn};
 

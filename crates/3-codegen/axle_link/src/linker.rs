@@ -22,8 +22,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use axle_common::target::Reloc;
-use axle_common::target::Target;
+use axle_common::target::{Reloc, Target};
 
 use crate::error::{link_failed, msg, LinkError};
 use crate::lib_lookup::RuntimeArchives;

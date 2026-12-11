@@ -12,10 +12,11 @@
 
 use std::collections::{HashMap, HashSet};
 
-use axle_hir::expr::{ArgHandover, HirExpr, HirExprKind};
 use axle_hir_core::ids::{FunctionId, LocalId, TypeId};
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::{CountSource, HandedRelease};
+
+use axle_hir::expr::{ArgHandover, HirExpr, HirExprKind};
 
 use axle_sema_facts::ownership::rc::{classify_init, RcInitSource};
 use axle_sema_facts::ownership::reclaim::is_fresh_owned_alloc;

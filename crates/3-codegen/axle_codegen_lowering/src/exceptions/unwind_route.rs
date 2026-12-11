@@ -5,6 +5,7 @@
 //! block is terminated by the scope's receive or by the propagation terminator.
 
 use axle_common::abi::symbol;
+
 use axle_hir::expr::UnwindReplay;
 use axle_hir::stmt::HirStmt;
 

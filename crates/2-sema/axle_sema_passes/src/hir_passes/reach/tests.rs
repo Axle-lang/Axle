@@ -2,13 +2,14 @@
 //! and which it leaves, with the compile-and-run corpus as its front-end pair.
 
 use axle_diagnostics::Span;
-use axle_hir::expr::{HirCmpBinary, HirExpr, HirExprKind};
-use axle_hir::program::{HirFunction, HirProgram};
-use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir_core::ids::{FunctionId, HirNodeId};
 use axle_hir_core::ops::CmpOp;
 use axle_hir_core::ty::{HirType, TupleShape};
 use axle_hir_core::verdict::Reach;
+
+use axle_hir::expr::{HirCmpBinary, HirExpr, HirExprKind};
+use axle_hir::program::{HirFunction, HirProgram};
+use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 
 use super::drop_unemittable;
 

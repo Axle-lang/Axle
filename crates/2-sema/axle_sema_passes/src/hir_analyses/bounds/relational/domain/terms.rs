@@ -12,9 +12,10 @@ use std::collections::HashSet;
 use std::iter;
 
 use axle_common::limits;
+use axle_hir_core::verdict::FieldSlot;
+
 use axle_hir::expr::{HirExpr, RootBinding};
 use axle_hir::stmt::HirBlock;
-use axle_hir_core::verdict::FieldSlot;
 
 use axle_sema_kernel::relational::KeyIntern;
 

@@ -9,9 +9,10 @@
 
 use serde_json::{json, Value};
 
+use axle_hir_core::verdict::SlotClass;
+
 use axle_hir::pretty::{pretty_hir_with, pretty_type, DumpDetail};
 use axle_hir::program::{HirConstValue, HirGlobal, HirProgram, HirTypeDef};
-use axle_hir_core::verdict::SlotClass;
 
 use crate::compile::Unit;
 use crate::envelope::{Envelope, Verdict};

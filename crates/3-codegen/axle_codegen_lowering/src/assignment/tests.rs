@@ -5,11 +5,6 @@
 
 use axle_common::Mutability;
 use axle_diagnostics::Span;
-use axle_hir::expr::{
-    HirCompoundExpr, HirExpr, HirExprKind, HirFieldExpr, HirFieldInit, HirIncDecExpr, HirLValue,
-};
-use axle_hir::program::{HirField, HirFunction, HirLocal, HirParameter, HirProgram, HirTypeDef};
-use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir_core::ids::{HirNodeId, LocalId, ParamId};
 use axle_hir_core::naming::Visibility;
 use axle_hir_core::ops::{ArithOp, BitOp, CompoundOp, IncDecOp};
@@ -19,6 +14,12 @@ use axle_hir_core::verdict::{
     AccessBytes, ArithFit, ArithOverflow, HirLenSource, IndexSignedness, OverflowSafety,
     ParamAbiAttrs, SlotClass,
 };
+
+use axle_hir::expr::{
+    HirCompoundExpr, HirExpr, HirExprKind, HirFieldExpr, HirFieldInit, HirIncDecExpr, HirLValue,
+};
+use axle_hir::program::{HirField, HirFunction, HirLocal, HirParameter, HirProgram, HirTypeDef};
+use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 
 use axle_codegen_llvm_kernel::ir::Context;
 
@@ -302,8 +303,9 @@ fn assign_to_field_of_heap_pointer_compiles() {
     //   p.x = 42;
     // }
     use axle_common::OwnershipKind;
-    use axle_hir::program::{HirField, HirParameter, HirTypeDef};
     use axle_hir_core::ids::{ParamId, TypeId};
+
+    use axle_hir::program::{HirField, HirParameter, HirTypeDef};
 
     let point_id = TypeId::new(0);
     let p_param = ParamId::new(0);
@@ -767,9 +769,10 @@ fn consecutive_stores_to_same_local_collapse_to_one() {
 /// Helper: a `bool[N]` parameter and a `LocalId` for indexing it.
 #[cfg(test)]
 fn bool_array_param() -> (axle_hir::program::HirParameter, HirType) {
-    use axle_hir::program::HirParameter;
     use axle_hir_core::ids::ParamId;
     use axle_hir_core::ty::ArraySize;
+
+    use axle_hir::program::HirParameter;
     let arr_ty = HirType::Array {
         elem: Box::new(HirType::Bool),
         size: ArraySize::Static(4),
@@ -1047,8 +1050,9 @@ fn addr_of_literal_uses_fallback_temp() {
 /// `deref` lowering.
 #[test]
 fn deref_pointer_param_loads() {
-    use axle_hir::program::HirParameter;
     use axle_hir_core::ids::ParamId;
+
+    use axle_hir::program::HirParameter;
     let ptr_ty = HirType::Ptr(Some(Box::new(HirType::I32)));
     let deref = HirExpr::new(
         HirNodeId::new(0),

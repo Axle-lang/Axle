@@ -29,12 +29,13 @@
 
 use std::collections::HashMap;
 
-use axle_hir::expr::{HirExpr, HirExprKind};
-use axle_hir::program::{HirProgram, HirTypeDef};
-use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
 use axle_hir_core::ids::TypeId;
 use axle_hir_core::ops::CastKind;
 use axle_hir_core::ty::{HirType, ScalarSignedness};
+
+use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::program::{HirProgram, HirTypeDef};
+use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
 
 /// Entry point — stamp every scalar op node in every function body.
 pub(crate) fn run(program: &mut HirProgram) {
@@ -117,12 +118,13 @@ impl HirVisitMut for ScalarSignednessStamper {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::expr::{HirArithBinary, HirBitBinary, HirCastExpr, HirCmpBinary};
-    use axle_hir::program::{HirFunction, HirTypeDef};
-    use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
     use axle_hir_core::ids::{HirNodeId, TypeId};
     use axle_hir_core::ops::{ArithOp, BitOp, CastKind, CmpOp};
     use axle_hir_core::ty::{HirType, ScalarSignedness};
+
+    use axle_hir::expr::{HirArithBinary, HirBitBinary, HirCastExpr, HirCmpBinary};
+    use axle_hir::program::{HirFunction, HirTypeDef};
+    use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 
     use super::*;
 

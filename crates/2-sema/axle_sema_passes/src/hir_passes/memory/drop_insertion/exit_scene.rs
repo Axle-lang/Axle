@@ -10,14 +10,15 @@
 
 use axle_common::OwnershipKind;
 use axle_diagnostics::Span;
+use axle_hir_core::ids::{FunctionId, HirNodeId, MethodId, ParamId, TypeId};
+use axle_hir_core::ty::{ArraySize, HirType};
+use axle_hir_core::verdict::{HirAllocStrategy, RefcountAtomicity};
+
 use axle_hir::expr::{
     CallEffect, HirArraySegment, HirCallExpr, HirCallTarget, HirExpr, HirExprKind,
 };
 use axle_hir::program::{HirFunction, HirParameter, HirProgram};
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
-use axle_hir_core::ids::{FunctionId, HirNodeId, MethodId, ParamId, TypeId};
-use axle_hir_core::ty::{ArraySize, HirType};
-use axle_hir_core::verdict::{HirAllocStrategy, RefcountAtomicity};
 
 use axle_sema_facts::ownership::retention::OwnershipFacts;
 use axle_sema_facts::ownership::strings::OwnedStringProducers;

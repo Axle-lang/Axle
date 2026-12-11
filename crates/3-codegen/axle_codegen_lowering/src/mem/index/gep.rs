@@ -13,8 +13,9 @@
 pub(super) use super::plan::{Addressing, GepPlan};
 
 use axle_common::IntBits;
-use axle_hir::expr::HirExpr;
 use axle_hir_core::verdict::{BoundsCheckPolicy, HirLenSource, IndexSignedness};
+
+use axle_hir::expr::HirExpr;
 
 use axle_codegen_llvm_kernel::bounds::{InBounds, IndexProof};
 use axle_codegen_llvm_kernel::ir::{Addr, ElemGep, Int, LlvmTypeIdentity, Pointer, SsaIdentity};
@@ -368,9 +369,6 @@ fn emit_or_reuse_gep<'ctx, 'hir>(
 mod tests {
     use axle_common::{DataInit, Mutability};
     use axle_diagnostics::Span;
-    use axle_hir::expr::{HirArithBinary, HirExpr, HirExprKind, HirIndexExpr, HirNewArray};
-    use axle_hir::program::{HirFunction, HirParameter, HirProgram};
-    use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirVariableDecl};
     use axle_hir_core::ids::{HirNodeId, LocalId, ParamId};
     use axle_hir_core::ops::ArithOp;
     use axle_hir_core::stamp::{PassId, Reason, Stamped};
@@ -379,6 +377,10 @@ mod tests {
         AccessBytes, ArrayCountCheck, ArrayCountProof, BoundsCheckPolicy, HirAllocStrategy,
         HirLenSource, IndexSignedness,
     };
+
+    use axle_hir::expr::{HirArithBinary, HirExpr, HirExprKind, HirIndexExpr, HirNewArray};
+    use axle_hir::program::{HirFunction, HirParameter, HirProgram};
+    use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirVariableDecl};
 
     use axle_codegen_llvm_kernel::ir::Context;
 

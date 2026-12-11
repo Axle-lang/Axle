@@ -129,8 +129,9 @@ fn classify_leaf(
 
 #[cfg(test)]
 mod tests {
-    use axle_ast::declaration::{PathSegment, UseTree};
     use axle_diagnostics::Span;
+
+    use axle_ast::declaration::{PathSegment, UseTree};
     use axle_hir_exports::{HirModuleExport, StdlibMetadata, StdlibModule};
 
     use super::*;

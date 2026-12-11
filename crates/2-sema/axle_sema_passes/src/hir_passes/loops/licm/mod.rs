@@ -76,10 +76,11 @@ use std::collections::HashSet;
 use std::mem;
 
 use axle_diagnostics::Span;
+use axle_hir_core::ids::FunctionId;
+
 use axle_hir::program::{HirProgram, NodeIdAllocator};
 use axle_hir::stmt::{HirBlock, HirForLoopStmt, HirForPattern, HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_stmt_rewrite, HirStmtRewrite};
-use axle_hir_core::ids::FunctionId;
 
 use axle_sema_facts::place::addr_taken::{self, AddressTaken};
 
@@ -430,10 +431,6 @@ mod tests {
 
     use axle_common::Mutability;
     use axle_diagnostics::Span;
-    use axle_hir::expr::{
-        HirArithBinary, HirAssignExpr, HirCallTarget, HirExpr, HirExprKind, HirLValue,
-    };
-    use axle_hir::stmt::{HirVariableDecl, HirWhileStmt};
     use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, TypeId};
     use axle_hir_core::ops::ArithOp;
     use axle_hir_core::stamp::Stamped;
@@ -442,6 +439,11 @@ mod tests {
         AccessBytes, ArithOverflow, BoundsCheckPolicy, HirLenSource, IndexSignedness, LoadAbiAttrs,
         MemoryEffect, OverflowSafety, PurityInfo,
     };
+
+    use axle_hir::expr::{
+        HirArithBinary, HirAssignExpr, HirCallTarget, HirExpr, HirExprKind, HirLValue,
+    };
+    use axle_hir::stmt::{HirVariableDecl, HirWhileStmt};
 
     use super::*;
 
@@ -531,9 +533,10 @@ mod tests {
         pattern: HirForPattern,
         body: Vec<HirStmt>,
     ) -> HirStmt {
+        use axle_hir_core::verdict::RangeSignedness;
+
         use axle_hir::expr::HirRangeBinary;
         use axle_hir::stmt::HirForOfStmt;
-        use axle_hir_core::verdict::RangeSignedness;
         let range = HirExpr::new(
             HirNodeId::new(0),
             Span::new(0, 1),

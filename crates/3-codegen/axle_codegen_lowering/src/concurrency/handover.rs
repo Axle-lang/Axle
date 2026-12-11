@@ -14,9 +14,10 @@
 //! Entry: the arguments' values, in the order the block lays them out. Exit:
 //! the builder sits after the last raise or release.
 
-use axle_hir::expr::ArgHandover;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::{CountSource, HandedRelease, RefcountAtomicity};
+
+use axle_hir::expr::ArgHandover;
 
 use axle_codegen_llvm_kernel::calls::CallArgs;
 use axle_codegen_llvm_kernel::ir::Value;

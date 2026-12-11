@@ -21,10 +21,11 @@
 //! [`LaunchJoins::AwaitedAtEveryNormalExit`]: axle_hir_core::verdict::LaunchJoins::AwaitedAtEveryNormalExit
 
 use axle_diagnostics::Span;
+use axle_hir_core::ids::LocalId;
+
 use axle_hir::build::NodeBuilder;
 use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir::stmt::HirStmt;
-use axle_hir_core::ids::LocalId;
 
 use crate::hir_passes::memory::drop_insertion::ledger::rearm::{RearmedName, StoreReach};
 use crate::hir_passes::memory::drop_insertion::ledger::release::Backed;

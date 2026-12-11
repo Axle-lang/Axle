@@ -20,8 +20,9 @@
 //! reasoning — over-approximating the *math* value is not over-approximating the
 //! *concrete* one, because Axle integers wrap.
 
-use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_interval::Interval;
+
+use axle_hir::expr::{HirExpr, HirExprKind};
 
 use axle_sema_facts::int::transfers;
 use axle_sema_facts::int::ty_range::int_type_range;
@@ -67,11 +68,12 @@ mod tests {
     use std::collections::{HashMap, HashSet};
 
     use axle_diagnostics::Span;
-    use axle_hir::expr::{HirArithBinary, HirBitBinary, HirCastExpr, HirExprKind, HirIndexExpr};
     use axle_hir_core::ids::{HirNodeId, LocalId, ParamId};
     use axle_hir_core::ops::{ArithOp, BitOp, CastKind};
     use axle_hir_core::ty::{ArraySize, HirType, ScalarSignedness};
     use axle_hir_core::verdict::HirLenSource;
+
+    use axle_hir::expr::{HirArithBinary, HirBitBinary, HirCastExpr, HirExprKind, HirIndexExpr};
 
     use super::*;
     use crate::hir_analyses::range::env::Env;

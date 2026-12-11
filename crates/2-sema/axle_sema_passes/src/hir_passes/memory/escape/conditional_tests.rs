@@ -3,10 +3,11 @@
 //! binding that holds it.
 
 use axle_common::Mutability;
-use axle_hir::expr::{HirConditional, HirExpr, HirExprKind};
-use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirVariableDecl};
 use axle_hir_core::ids::{HirNodeId, LocalId, TypeId};
 use axle_hir_core::ty::HirType;
+
+use axle_hir::expr::{HirConditional, HirExpr, HirExprKind};
+use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirVariableDecl};
 
 use super::tests::{
     analyse_then_promote, heap_node, make_program_with_body, sp, tiers, HEAP, STACK,

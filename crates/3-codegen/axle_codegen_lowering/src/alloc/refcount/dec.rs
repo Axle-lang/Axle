@@ -12,9 +12,10 @@
 //! are documented once, in the parent module.
 
 use axle_common::abi::{fn_name, REFCOUNT_DEC_UNDERFLOW_MSG};
-use axle_hir::expr::HirExpr;
 use axle_hir_core::ids::TypeId;
 use axle_hir_core::verdict::{LastDrop, PointerNullability, RefcountAtomicity};
+
+use axle_hir::expr::HirExpr;
 
 use axle_codegen_llvm_kernel::atomics::{Ordering, SyncScope};
 use axle_codegen_llvm_kernel::compare::{IntCmp, OrderRel};
@@ -322,15 +323,16 @@ fn free_role(cg: &ProgramCodegen<'_, '_>) -> &'static str {
 mod tests {
     use axle_common::abi::symbol;
     use axle_diagnostics::Span;
-    use axle_hir::expr::{HirExpr, HirExprKind};
-    use axle_hir::program::{HirField, HirFunction, HirParameter, HirProgram, HirTypeDef};
-    use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
     use axle_hir_core::ids::{HirNodeId, ParamId, TypeId};
     use axle_hir_core::naming::Visibility;
     use axle_hir_core::ty::HirType;
     use axle_hir_core::verdict::{
         HirFunctionKind, LastDrop, ParamRcConvention, PointerNullability, RefcountAtomicity,
     };
+
+    use axle_hir::expr::{HirExpr, HirExprKind};
+    use axle_hir::program::{HirField, HirFunction, HirParameter, HirProgram, HirTypeDef};
+    use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 
     use axle_codegen_llvm_kernel::ir::Context;
 

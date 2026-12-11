@@ -4,9 +4,10 @@
 //! Entry: one assignment or call argument the walk is visiting. Exit: a
 //! verdict, or a disqualification recorded on the walk.
 
+use axle_hir_core::ids::LocalId;
+
 use axle_hir::expr::{HirAssignExpr, HirCallTarget, HirExpr, HirExprKind, HirLValue, SlotFill};
 use axle_hir::visitor::HirVisit;
-use axle_hir_core::ids::LocalId;
 
 use super::Disqualifier;
 

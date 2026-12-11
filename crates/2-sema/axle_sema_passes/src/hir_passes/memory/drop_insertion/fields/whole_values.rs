@@ -27,10 +27,11 @@
 use std::collections::HashSet;
 
 use axle_common::OwnershipKind;
+use axle_hir_core::ids::{FunctionId, ParamId, TypeId};
+
 use axle_hir::expr::{ExprWrite, HirExpr, HirExprKind, HirLValue};
 use axle_hir::program::{HirFunction, HirProgram};
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
-use axle_hir_core::ids::{FunctionId, ParamId, TypeId};
 
 use axle_sema_ownership::SharingLedger;
 

@@ -4,10 +4,11 @@
 //!
 //! A child of `call_effects`, so it reads the pass's tables directly.
 
-use axle_hir::expr::{HirCallTarget, HirExpr};
 use axle_hir_core::ids::FunctionId;
 use axle_hir_core::tables::builtins;
 use axle_hir_core::verdict::CallerBuffers;
+
+use axle_hir::expr::{HirCallTarget, HirExpr};
 
 use super::CallEffectPass;
 

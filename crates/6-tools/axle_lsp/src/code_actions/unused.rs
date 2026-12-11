@@ -18,6 +18,7 @@
 use tower_lsp::lsp_types::{CodeAction, Diagnostic, Range, TextEdit, Url};
 
 use axle_diagnostics::{SourceId, Span};
+
 use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir::program::HirProgram;
 use axle_hir::stmt::{HirStmt, HirStmtKind};

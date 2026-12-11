@@ -18,10 +18,11 @@
 
 use std::collections::HashSet;
 
+use axle_hir_core::ids::FunctionId;
+
 use axle_hir::expr::{ExprWrite, HirCallExpr, HirExpr, HirExprKind, HirLValue};
 use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
-use axle_hir_core::ids::FunctionId;
 
 use super::lower::{LenGuard, Lower};
 use crate::hir_analyses::relational::methods::MethodTable;

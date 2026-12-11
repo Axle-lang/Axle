@@ -43,10 +43,11 @@ pub(crate) fn promised_layout(
 #[cfg(test)]
 mod tests {
     use axle_common::IntBits;
-    use axle_hir::program::HirProgram;
     use axle_hir_core::ids::TypeId;
     use axle_hir_core::ty::HirType;
     use axle_hir_core::verdict::ParamAbiAttrs;
+
+    use axle_hir::program::HirProgram;
     use axle_hir_exports::StdlibMetadata;
 
     use axle_codegen_llvm_kernel::ir::Context;

@@ -169,12 +169,13 @@ impl Cfg<'_> {
 mod tests {
     use axle_common::Mutability;
     use axle_diagnostics::Span;
-    use axle_hir::expr::{CallEffect, HirArithBinary, HirCallExpr, HirCallTarget, HirExprKind};
-    use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirVariableDecl};
     use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId};
     use axle_hir_core::ops::ArithOp;
     use axle_hir_core::ty::{HirType, ScalarSignedness};
     use axle_hir_core::verdict::IntExtremum;
+
+    use axle_hir::expr::{CallEffect, HirArithBinary, HirCallExpr, HirCallTarget, HirExprKind};
+    use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirVariableDecl};
 
     use super::*;
 

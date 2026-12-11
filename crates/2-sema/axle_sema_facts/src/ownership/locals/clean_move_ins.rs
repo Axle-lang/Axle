@@ -28,13 +28,14 @@
 use std::collections::{HashMap, HashSet};
 use std::ptr;
 
+use axle_hir_core::ids::{FunctionId, LocalId};
+
 use axle_hir::expr::{HirAssignExpr, HirExpr, HirExprKind, HirLValue};
 use axle_hir::program::{HirFunction, HirProgram};
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir::visitor::{
     walk_hir_block, walk_hir_expr, walk_hir_function, walk_hir_stmt, HirVisit,
 };
-use axle_hir_core::ids::{FunctionId, LocalId};
 
 use crate::ownership::reclaim::{ctor_alloc_args, is_fresh_owned_alloc};
 use crate::ownership::retention::OwnershipFacts;

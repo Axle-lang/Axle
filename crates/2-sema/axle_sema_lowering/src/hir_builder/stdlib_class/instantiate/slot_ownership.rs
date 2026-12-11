@@ -12,10 +12,11 @@
 
 use std::collections::HashSet;
 
-use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir_core::ids::TypeId;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::ArrayElementCleanup;
+
+use axle_hir::expr::{HirExpr, HirExprKind};
 
 /// What the slot owes for an element of type `elem`, `receiver` being the backing
 /// array it sits in.

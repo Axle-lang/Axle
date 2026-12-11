@@ -17,12 +17,13 @@
 //! codegen refuses it. A lone non-constant operand is therefore joined with an
 //! empty tail, and the result is a fresh string.
 
-use axle_ast::expression::StringPart;
 use axle_diagnostics::Span;
-use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
 use axle_hir_core::ops::CastKind;
 use axle_hir_core::tables::primitive_methods;
 use axle_hir_core::ty::{HirType, ScalarSignedness};
+
+use axle_ast::expression::StringPart;
+use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
 
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;

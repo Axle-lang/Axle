@@ -16,6 +16,12 @@ use std::collections::HashMap;
 
 use axle_common::Mutability;
 use axle_diagnostics::Span;
+use axle_hir_core::ids::{CleanupSetId, FunctionId, HirNodeId, LocalId, ParamId, TypeId};
+use axle_hir_core::ops::UnaryOp;
+use axle_hir_core::stamp::{PassId, Reason, Stamped};
+use axle_hir_core::ty::{ArraySize, HirType};
+use axle_hir_core::verdict::{AccessBytes, AllocEscape, ArrayElementCleanup, HirAllocStrategy};
+
 use axle_hir::expr::{
     HirAllocation, HirAssignExpr, HirCallTarget, HirExpr, HirExprKind, HirLValue, HirMatch,
     HirMatchArm, UnwindCleanups,
@@ -24,11 +30,6 @@ use axle_hir::pattern::HirPattern;
 use axle_hir::program::{HirEnumVariant, HirFunction, HirLocal, HirProgram, HirTypeDef};
 use axle_hir::stmt::{HirBlock, HirIfStmt, HirStmt, HirStmtKind, HirVariableDecl};
 use axle_hir::visitor::{walk_hir_stmt, HirVisit};
-use axle_hir_core::ids::{CleanupSetId, FunctionId, HirNodeId, LocalId, ParamId, TypeId};
-use axle_hir_core::ops::UnaryOp;
-use axle_hir_core::stamp::{PassId, Reason, Stamped};
-use axle_hir_core::ty::{ArraySize, HirType};
-use axle_hir_core::verdict::{AccessBytes, AllocEscape, ArrayElementCleanup, HirAllocStrategy};
 
 use axle_sema_ownership::decide::Refusal;
 

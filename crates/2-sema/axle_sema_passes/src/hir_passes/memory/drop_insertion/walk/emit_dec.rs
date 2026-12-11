@@ -6,13 +6,13 @@
 //! `Shared<T>` bindings, `StringFree` for a `string` accumulator.
 
 use axle_diagnostics::Span;
+use axle_hir_core::ids::LocalId;
+use axle_hir_core::ty::{ArraySize, ElementClassFacts, HirType};
+use axle_hir_core::verdict::{ArrayElementCleanup, ElementOwnership, LastDrop};
+
 use axle_hir::build::NodeBuilder;
 use axle_hir::expr::{EnvTier, HirExprKind};
 use axle_hir::stmt::{HirStmt, HirStmtKind};
-use axle_hir_core::ids::LocalId;
-use axle_hir_core::ty::ElementClassFacts;
-use axle_hir_core::ty::{ArraySize, HirType};
-use axle_hir_core::verdict::{ArrayElementCleanup, ElementOwnership, LastDrop};
 
 use super::carried_fields::StructPlace;
 use super::walker::Walker;
@@ -318,11 +318,12 @@ impl Walker<'_> {
 #[cfg(test)]
 mod tests {
     use axle_common::Mutability;
+    use axle_hir_core::ids::{HirNodeId, TypeId};
+    use axle_hir_core::verdict::HirAllocStrategy;
+
     use axle_hir::expr::{HirAllocation, HirExpr};
     use axle_hir::program::{HirFunction, HirLocal, HirProgram};
     use axle_hir::stmt::{HirBlock, HirVariableDecl};
-    use axle_hir_core::ids::{HirNodeId, TypeId};
-    use axle_hir_core::verdict::HirAllocStrategy;
 
     use super::*;
     use crate::hir_passes::memory::drop_insertion;

@@ -26,8 +26,7 @@ mod ord;
 mod tostring;
 mod value;
 
-use axle_ast::declaration::ClassDecl;
-use axle_ast::declaration::{Annotation, AnnotationArg, DeclarationKind, DERIVE};
+use axle_ast::declaration::{Annotation, AnnotationArg, ClassDecl, DeclarationKind, DERIVE};
 use axle_ast::expression::ExpressionKind;
 use axle_ast::Span;
 

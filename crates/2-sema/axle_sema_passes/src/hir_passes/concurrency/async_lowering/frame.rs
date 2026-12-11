@@ -13,14 +13,14 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_diagnostics::Span;
-use axle_hir::program::{HirField, HirParameter, HirProgram, HirTypeDef};
 use axle_hir_core::ids::{LocalId, ParamId, TypeId};
-use axle_hir_core::naming::Visibility;
 use axle_hir_core::naming::{
-    async_frame_name, async_pend_field_name, ASYNC_STATE_FIELD, ASYNC_STATE_FIELD_INDEX,
+    async_frame_name, async_pend_field_name, Visibility, ASYNC_STATE_FIELD, ASYNC_STATE_FIELD_INDEX,
 };
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::{AsyncDropKind, AsyncFrameDrop};
+
+use axle_hir::program::{HirField, HirParameter, HirProgram, HirTypeDef};
 
 /// Field-index map for one frame: where each rewritten reference
 /// lands. Pend slots are appended on demand by the segmenter.
@@ -196,6 +196,7 @@ pub(super) fn build_for(program: &mut HirProgram, idx: usize, span: Span) -> Fra
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
+
     use axle_hir::program::{HirFunction, HirLocal, HirParameter};
     use axle_hir::stmt::HirBlock;
 

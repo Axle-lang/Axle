@@ -26,10 +26,11 @@
 use std::collections::HashMap;
 
 use axle_common::span_width::SpanWidth;
-use axle_hir::expr::{HirExpr, HirExprKind, HirRangeBinary};
-use axle_hir::stmt::{HirBoundsPrecheck, HirPrecheckLevel};
 use axle_hir_core::ids::LocalId;
 use axle_hir_core::verdict::{BoundsCheckPolicy, HirLenSource, HirPrecheckWindow};
+
+use axle_hir::expr::{HirExpr, HirExprKind, HirRangeBinary};
+use axle_hir::stmt::{HirBoundsPrecheck, HirPrecheckLevel};
 
 use crate::hir_analyses::loop_bounds_hoist::{self, nonneg_literal};
 
@@ -198,11 +199,12 @@ fn constant_count_covers(
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
+    use axle_hir_core::ids::{HirNodeId, LocalId, ParamId};
+    use axle_hir_core::ty::{ArraySize, HirType};
+
     use axle_hir::expr::{HirAssignExpr, HirLValue};
     use axle_hir::program::HirLocal;
     use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
-    use axle_hir_core::ids::{HirNodeId, LocalId, ParamId};
-    use axle_hir_core::ty::{ArraySize, HirType};
 
     use axle_sema_facts::place::counts::BufferCounts;
 

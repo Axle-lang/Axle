@@ -2,13 +2,14 @@
 //! independently. The lock is a required expression, so the HIR node always
 //! carries one and codegen needs no missing-lock branch.
 
-use axle_ast::expression::Expression as AstExpression;
-use axle_ast::statement::Block as AstBlock;
 use axle_diagnostics::Span;
-use axle_hir::expr::HirExpr;
-use axle_hir::stmt::{HirStmt, HirStmtKind, HirSynchronizedStmt};
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::MonitorExclusion;
+
+use axle_ast::expression::Expression as AstExpression;
+use axle_ast::statement::Block as AstBlock;
+use axle_hir::expr::HirExpr;
+use axle_hir::stmt::{HirStmt, HirStmtKind, HirSynchronizedStmt};
 
 use super::block;
 use crate::error::SemanticError;
@@ -103,8 +104,9 @@ fn is_value_type(ty: &HirType, ctx: &LowerCtx) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use axle_ast::expression::{Expression, ExpressionKind};
     use axle_common::NodeId;
+
+    use axle_ast::expression::{Expression, ExpressionKind};
 
     use super::*;
 

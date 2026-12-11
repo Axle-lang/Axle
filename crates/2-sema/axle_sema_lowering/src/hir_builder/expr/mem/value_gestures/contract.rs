@@ -12,13 +12,14 @@
 //! the element binding of a `for … of`, an instantiated generic — lowers no
 //! AST at these sites and notes nothing.
 
-use axle_ast::declaration::OwnershipKind;
 use axle_diagnostics::Span;
+use axle_hir_core::ids::{FunctionId, ParamId, TypeId};
+use axle_hir_core::ty::{ArraySize, HirType};
+
+use axle_ast::declaration::OwnershipKind;
 use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind, PlaceRef};
 use axle_hir::pretty;
 use axle_hir::program::{HirProgram, HirTypeDef};
-use axle_hir_core::ids::{FunctionId, ParamId, TypeId};
-use axle_hir_core::ty::{ArraySize, HirType};
 
 use super::functions::ValueGestureFns;
 use super::lower::ValueGesture;

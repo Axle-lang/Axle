@@ -17,10 +17,11 @@
 
 use std::collections::HashSet;
 
+use axle_hir_core::ids::LocalId;
+
 use axle_hir::stmt::{
     HirBlock, HirElse, HirForPattern, HirLoopMeta, HirStmt, HirStmtKind, HirVariableDecl,
 };
-use axle_hir_core::ids::LocalId;
 
 /// What a reader of the iteration scopes does at each one.
 pub(crate) trait IterationScopes {

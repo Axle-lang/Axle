@@ -24,10 +24,11 @@
 use std::collections::HashMap;
 
 use axle_diagnostics::Span;
-use axle_hir::program::HirTypeDef;
-use axle_hir::visitor::HirVisitMut;
 use axle_hir_core::ids::{FunctionId, MethodId, StringId, TypeId};
 use axle_hir_core::naming;
+
+use axle_hir::program::HirTypeDef;
+use axle_hir::visitor::HirVisitMut;
 use axle_hir_exports::{GenericBodyRefs, HirFunctionExport};
 
 use super::abstract_instances::CarriedSlots;

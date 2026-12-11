@@ -21,8 +21,9 @@
 //! that branch is intentionally skipped (matches the choice made by
 //! [`crate::hir_builder::bounds::propagate`]).
 
-use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir_core::ops::{CmpOp, LogicOp, UnaryOp};
+
+use axle_hir::expr::{HirExpr, HirExprKind};
 
 use super::null_scope::{NullKey, NullScope};
 
@@ -110,10 +111,11 @@ fn negate_cmp(op: CmpOp) -> CmpOp {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::expr::{HirCmpBinary, HirLogicBinary};
     use axle_hir_core::ids::{HirNodeId, LocalId, ParamId};
     use axle_hir_core::ty::{HirType, ScalarSignedness};
     use axle_hir_core::verdict::AccessBytes;
+
+    use axle_hir::expr::{HirCmpBinary, HirLogicBinary};
 
     use super::*;
 
@@ -275,12 +277,13 @@ mod tests {
 
     #[test]
     fn field_access_is_not_narrowed() {
+        use axle_hir_core::ids::TypeId;
+
         // Sema deliberately doesn't narrow on `obj.f != null` — a
         // second read of `obj.f` could observe a different value if
         // `f` is a mutable field, so the proof would be unsound
         // without a purity analysis.
         use axle_hir::expr::HirFieldExpr;
-        use axle_hir_core::ids::TypeId;
         let field = HirExpr::new(
             HirNodeId::new(0),
             Span::dummy(),

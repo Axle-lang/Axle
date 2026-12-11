@@ -30,11 +30,12 @@
 use std::collections::HashMap;
 
 use axle_common::limits;
+use axle_hir_core::ids::{FunctionId, MethodId, ParamId, TypeId};
+use axle_hir_core::ops::{ArithOp, BitOp};
+
 use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
 use axle_hir::program::HirProgram;
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
-use axle_hir_core::ids::{FunctionId, MethodId, ParamId, TypeId};
-use axle_hir_core::ops::{ArithOp, BitOp};
 
 use axle_sema_kernel::relational::{grown_edges, Dbc, DiffKey, MaxBound};
 

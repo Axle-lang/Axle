@@ -36,11 +36,12 @@
 //! cut by a cycle or the depth budget, and a `try` carrying a `finally` (it runs
 //! on the way out and may read below the floor).
 
+use axle_hir_core::ids::TypeId;
+use axle_hir_core::ty::HirType;
+
 use axle_hir::program::base_chain_walk;
 use axle_hir::program::HirTypeDef;
 use axle_hir::stmt::{HirBlock, HirCatchClause};
-use axle_hir_core::ids::TypeId;
-use axle_hir_core::ty::HirType;
 
 /// What a raising site can raise, as far as this pass can tell.
 #[derive(Debug, Clone, PartialEq, Eq)]

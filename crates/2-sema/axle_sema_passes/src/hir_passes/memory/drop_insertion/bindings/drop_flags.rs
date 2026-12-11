@@ -42,10 +42,11 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use axle_diagnostics::Span;
+use axle_hir_core::ids::LocalId;
+
 use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
 use axle_hir::program::HirFunction;
 use axle_hir::stmt::{HirStmt, HirVariableDecl};
-use axle_hir_core::ids::LocalId;
 
 use axle_sema_ownership::{BackingId, ReleaseLedger};
 
@@ -421,10 +422,11 @@ impl Walker<'_> {
 
 #[cfg(test)]
 mod tests {
+    use axle_hir_core::verdict::LocalRole;
+
     use axle_hir::program::HirFunction;
     use axle_hir::stmt::{HirBlock, HirElse, HirStmtKind};
     use axle_hir::visitor::{walk_hir_stmt, HirVisit};
-    use axle_hir_core::verdict::LocalRole;
 
     use super::*;
     use crate::hir_passes::memory::drop_insertion::test_support::with_walker;

@@ -17,10 +17,11 @@
 //! its `getOrDefault` and its `put`, and the two statements in that arm touch
 //! neither the map nor the key.
 
+use axle_hir_core::ids::LocalId;
+
 use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
 use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
-use axle_hir_core::ids::LocalId;
 
 /// Whether `stmt` may sit between the pair without changing what the fused form
 /// computes.
@@ -159,12 +160,13 @@ fn target_is_watched(target: &HirLValue, is_watched: impl Fn(LocalId) -> bool) -
 mod tests {
     use axle_common::Mutability;
     use axle_diagnostics::Span;
-    use axle_hir::expr::HirCallTarget;
-    use axle_hir::stmt::HirBlock;
     use axle_hir_core::ids::{FunctionId, HirNodeId, StringId, TypeId};
     use axle_hir_core::ops::{ArithOp, CompoundOp, UnaryOp};
     use axle_hir_core::ty::HirType;
     use axle_hir_core::verdict::AccessBytes;
+
+    use axle_hir::expr::HirCallTarget;
+    use axle_hir::stmt::HirBlock;
 
     use super::*;
 

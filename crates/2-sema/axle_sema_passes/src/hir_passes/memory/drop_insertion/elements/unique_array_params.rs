@@ -33,11 +33,12 @@
 
 use std::collections::{HashMap, HashSet};
 
+use axle_hir_core::ids::{FunctionId, LocalId, ParamId};
+use axle_hir_core::verdict::CallerElements;
+
 use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
 use axle_hir::program::{HirFunction, HirParameter, HirProgram};
 use axle_hir::visitor::{walk_hir_expr, walk_hir_function, HirVisit};
-use axle_hir_core::ids::{FunctionId, LocalId, ParamId};
-use axle_hir_core::verdict::CallerElements;
 
 use axle_sema_facts::ownership::reclaim::clean_move_in_locals;
 use axle_sema_facts::ownership::retention::OwnershipFacts;

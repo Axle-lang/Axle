@@ -54,16 +54,6 @@ mod tests {
 
     use axle_common::Mutability;
     use axle_diagnostics::Span;
-    use axle_hir::expr::{
-        HirArithBinary, HirAssignExpr, HirCallTarget, HirCmpBinary, HirExpr, HirExprKind,
-        HirIndexExpr, HirLValue, HirRangeBinary,
-    };
-    use axle_hir::program::HirFunction;
-    use axle_hir::stmt::{
-        HirBlock, HirForOfStmt, HirForPattern, HirLoopMeta, HirStmt, HirStmtKind, HirVariableDecl,
-        HirWhileStmt,
-    };
-    use axle_hir::visitor::{walk_hir_expr, HirVisit};
     use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, ParamId};
     use axle_hir_core::ops::{ArithOp, CmpOp};
     use axle_hir_core::stamp::Stamped;
@@ -73,7 +63,16 @@ mod tests {
     };
     use axle_interval::Interval;
 
-    use axle_hir::program::HirProgram;
+    use axle_hir::expr::{
+        HirArithBinary, HirAssignExpr, HirCallTarget, HirCmpBinary, HirExpr, HirExprKind,
+        HirIndexExpr, HirLValue, HirRangeBinary,
+    };
+    use axle_hir::program::{HirFunction, HirProgram};
+    use axle_hir::stmt::{
+        HirBlock, HirForOfStmt, HirForPattern, HirLoopMeta, HirStmt, HirStmtKind, HirVariableDecl,
+        HirWhileStmt,
+    };
+    use axle_hir::visitor::{walk_hir_expr, HirVisit};
 
     use super::*;
 

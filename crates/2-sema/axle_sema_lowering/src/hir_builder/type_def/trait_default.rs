@@ -36,11 +36,12 @@
 
 use std::collections::{HashMap, HashSet};
 
-use axle_ast::declaration::{ClassDecl, ClassMember, TraitDecl};
 use axle_diagnostics::Span;
-use axle_hir::program::{HirFunction, TraitDefaultImpl};
 use axle_hir_core::ids::{FunctionId, TypeId};
 use axle_hir_core::naming;
+
+use axle_ast::declaration::{ClassDecl, ClassMember, TraitDecl};
+use axle_hir::program::{HirFunction, TraitDefaultImpl};
 
 use super::trait_default_carry::DependencyGraft;
 use super::trait_default_metadata::{fill_metadata_default, reserve_metadata_grafts};
@@ -230,10 +231,11 @@ pub(super) fn ast_class_provides_method(
 
 #[cfg(test)]
 mod tests {
+    use axle_hir_core::verdict::HirFunctionKind;
+
     use axle_hir::expr::HirExprKind;
     use axle_hir::program::{HirTypeDef, TraitDefaultImpl};
     use axle_hir::stmt::HirStmtKind;
-    use axle_hir_core::verdict::HirFunctionKind;
 
     use crate::tests::analyze_code;
 

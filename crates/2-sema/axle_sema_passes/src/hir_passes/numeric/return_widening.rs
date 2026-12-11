@@ -33,11 +33,12 @@
 
 use std::collections::HashSet;
 
+use axle_hir_core::ty::{nullable, HirType};
+
 use axle_hir::expr::HirExpr;
 use axle_hir::program::{HirProgram, NodeIdAllocator};
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_block_mut, walk_hir_stmt_mut, HirVisitMut};
-use axle_hir_core::ty::{nullable, HirType};
 
 /// Insert implicit-widening casts on every return path whose value type
 /// differs from the declared return type.
@@ -136,11 +137,12 @@ impl HirVisitMut for ReturnWidener<'_> {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
+    use axle_hir_core::ids::{HirNodeId, LambdaId};
+    use axle_hir_core::ops::CastKind;
+
     use axle_hir::expr::{HirExpr, HirExprKind};
     use axle_hir::program::HirFunction;
     use axle_hir::stmt::HirIfStmt;
-    use axle_hir_core::ids::{HirNodeId, LambdaId};
-    use axle_hir_core::ops::CastKind;
 
     use super::*;
 

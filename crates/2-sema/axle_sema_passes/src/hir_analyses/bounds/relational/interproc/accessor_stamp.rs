@@ -23,8 +23,9 @@
 
 use std::collections::HashMap;
 
-use axle_hir::program::{HirAccessor, HirFunction, HirProgram};
 use axle_hir_core::ids::FunctionId;
+
+use axle_hir::program::{HirAccessor, HirFunction, HirProgram};
 
 use crate::hir_analyses::relational::fault::fault_lower::{
     length_return, non_fault_return, oob_guard_shape, single_index_store,

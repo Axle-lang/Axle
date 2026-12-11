@@ -15,12 +15,13 @@ use std::collections::BTreeMap;
 
 use axle_common::abi;
 use axle_diagnostics::Span;
+use axle_hir_core::ids::LocalId;
+use axle_hir_core::ty::HirType;
+
 use axle_hir::build::NodeBuilder;
 use axle_hir::expr::{HirAssignExpr, HirExpr, HirExprKind, HirLValue};
 use axle_hir::program::HirFunction;
 use axle_hir::stmt::{HirStmt, HirStmtKind};
-use axle_hir_core::ids::LocalId;
-use axle_hir_core::ty::HirType;
 
 use super::abandoned::{HandleMove, HandleStoreScan};
 use crate::error::SemanticError;
@@ -208,11 +209,12 @@ impl Walker<'_> {
 
 #[cfg(test)]
 mod tests {
+    use axle_hir_core::ids::{FunctionId, HirNodeId, TypeId};
+
     use axle_hir::expr::HirCoroCreate;
     use axle_hir::program::HirLocal;
     use axle_hir::stmt::HirBlock;
     use axle_hir::visitor::HirStmtRewrite;
-    use axle_hir_core::ids::{FunctionId, HirNodeId, TypeId};
 
     use super::*;
     use crate::hir_passes::memory::drop_insertion::test_support::{local_operand, with_walker};

@@ -106,14 +106,15 @@ fn positions(nodes: impl IntoIterator<Item = usize>) -> Vec<u32> {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
+    use axle_hir_core::ids::{BuiltinId, HirNodeId, ImportId, TypeId};
+    use axle_hir_core::ty::HirType;
+    use axle_hir_core::verdict::Wait;
+
     use axle_hir::expr::{
         HirAllocation, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirSpawn,
     };
     use axle_hir::program::{HirFunction, HirProgram, HirTypeDef};
     use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
-    use axle_hir_core::ids::{BuiltinId, HirNodeId, ImportId, TypeId};
-    use axle_hir_core::ty::HirType;
-    use axle_hir_core::verdict::Wait;
 
     use super::*;
     use crate::call::edge::CallEdge;

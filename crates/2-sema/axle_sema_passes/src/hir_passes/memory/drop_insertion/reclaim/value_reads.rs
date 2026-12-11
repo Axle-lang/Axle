@@ -3,9 +3,10 @@
 //! Entry: the value of a `s = V` store. Exit: the answer that decides whether
 //! the displaced buffer may be released before the store or only after it.
 
+use axle_hir_core::ids::LocalId;
+
 use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
-use axle_hir_core::ids::LocalId;
 
 /// `true` when `value` reads local `id` anywhere inside it.
 ///

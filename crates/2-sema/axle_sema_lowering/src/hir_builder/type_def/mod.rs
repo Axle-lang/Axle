@@ -50,11 +50,12 @@ pub(in crate::hir_builder) use trait_impl::TraitImplLowering;
 pub(crate) use trait_source::record_trait_source;
 pub(in crate::hir_builder) use when_methods::lower_when_methods;
 
+use axle_diagnostics::Span;
+use axle_hir_core::ids::TypeId;
+
 use axle_ast::declaration::StructField;
 use axle_ast::types::AxleType;
-use axle_diagnostics::Span;
 use axle_hir::program::HirField;
-use axle_hir_core::ids::TypeId;
 
 use super::ctx::{FieldLayoutEntry, LowerCtx};
 use super::types::resolve_type;
@@ -144,13 +145,14 @@ pub(super) fn diagnose_duplicate_fields<'a>(
 
 #[cfg(test)]
 mod tests {
+    use axle_hir_core::ty::HirType;
+
     use axle_ast::declaration::{
         EnumDecl, EnumVariant, Mutability, RawConversion, StructDecl, StructField, TypeAliasDecl,
         Visibility,
     };
     use axle_ast::types::AxleType;
     use axle_hir::program::HirTypeDef;
-    use axle_hir_core::ty::HirType;
 
     use super::*;
     use crate::error::ErrorCode;

@@ -17,14 +17,15 @@ use std::collections::{HashMap, HashSet};
 use std::mem;
 
 use axle_common::Mutability;
+use axle_hir_core::ids::{FunctionId, LocalId, ParamId};
+use axle_hir_core::ops::{ArithOp, UnaryOp};
+use axle_hir_core::verdict::{ArithOverflow, MemoryEffect, PlainOverflow, PurityInfo};
+
 use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir::program::NodeIdAllocator;
 use axle_hir::query::record_binding_write;
 use axle_hir::stmt::{HirBlock, HirForPattern, HirStmt, HirStmtKind, HirVariableDecl};
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
-use axle_hir_core::ids::{FunctionId, LocalId, ParamId};
-use axle_hir_core::ops::{ArithOp, UnaryOp};
-use axle_hir_core::verdict::{ArithOverflow, MemoryEffect, PlainOverflow, PurityInfo};
 
 use super::load_hoist::{computes_something, contains_trapping_load};
 use crate::hir_passes::write_effects::{AddressOf, MemoryWriteFinder};
@@ -414,7 +415,6 @@ impl SubexprExtractor<'_> {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::expr::{HirArithBinary, HirLValue};
     use axle_hir_core::ids::{HirNodeId, TypeId};
     use axle_hir_core::stamp::{PassId, Reason, Stamped};
     use axle_hir_core::ty::{HirType, ScalarSignedness};
@@ -422,6 +422,8 @@ mod tests {
         AccessBytes, ArithFit, ArithOverflow, BoundsCheckPolicy, HirLenSource, IndexSignedness,
         LoadAbiAttrs, OverflowSafety,
     };
+
+    use axle_hir::expr::{HirArithBinary, HirLValue};
 
     use super::*;
 

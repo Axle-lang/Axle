@@ -11,8 +11,9 @@
 //! index emits an `E0716` (index family) and recovers.
 
 use axle_diagnostics::Span;
-use axle_hir::expr::HirExpr;
 use axle_hir_core::vector::{VectorOp, VectorShape};
+
+use axle_hir::expr::HirExpr;
 
 use super::{
     make_vec_call,

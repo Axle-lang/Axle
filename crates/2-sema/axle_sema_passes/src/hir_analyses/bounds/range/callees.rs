@@ -16,11 +16,12 @@
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use axle_hir::expr::HirCallTarget;
-use axle_hir::program::{HirProgram, HirReturnBound};
 use axle_hir_core::ids::{FunctionId, MethodId, TypeId};
 use axle_hir_core::verdict::FieldSlot;
 use axle_interval::Interval;
+
+use axle_hir::expr::HirCallTarget;
+use axle_hir::program::{HirProgram, HirReturnBound};
 
 /// The function each `(class, method)` slot of the program runs.
 type MethodTable = HashMap<(TypeId, MethodId), FunctionId>;
@@ -229,9 +230,10 @@ impl CalleeSummaries {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::expr::HirExpr;
     use axle_hir_core::ids::{BuiltinId, HirNodeId};
     use axle_hir_core::ty::HirType;
+
+    use axle_hir::expr::HirExpr;
 
     use super::*;
 

@@ -14,12 +14,13 @@
 //! shared [`axle_hir::build::HirTypeIdRewrite`]; this configures it with the
 //! substitution maps and runs the `match type` fold prepass first.
 
+use axle_hir_core::ids::{FunctionId, StringId, TypeId};
+use axle_hir_core::ty::HirType;
+
 use axle_hir::build::HirTypeIdRewrite;
 use axle_hir::program::NodeIdAllocator;
 use axle_hir::stmt::HirBlock;
 use axle_hir::visitor::HirVisitMut;
-use axle_hir_core::ids::{FunctionId, StringId, TypeId};
-use axle_hir_core::ty::HirType;
 
 use super::match_type_fold::{FoldMatchTypes, MatchTypeInstFailure};
 use super::rebinding::Rebinding;

@@ -24,11 +24,11 @@
 //! one, and the payload already belongs to the binder.
 
 use axle_common::abi::symbol;
-use axle_hir::program::HirTypeDef;
 use axle_hir_core::ids::{LocalId, TypeId};
-use axle_hir_core::ty::ElementClassFacts;
-use axle_hir_core::ty::{EnumPayloadDrop, HirType};
+use axle_hir_core::ty::{ElementClassFacts, EnumPayloadDrop, HirType};
 use axle_hir_core::verdict::{ArrayElementCleanup, ElementOwnership};
+
+use axle_hir::program::HirTypeDef;
 
 use axle_codegen_llvm_kernel::ir::Pointer;
 use axle_codegen_llvm_kernel::regions::{NullGuard, NullGuardLabels, TagSwitch, TagSwitchLabels};

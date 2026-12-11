@@ -1,7 +1,6 @@
 //! Rust-style `use` declaration parsing.
 
-use axle_ast::declaration::DeclarationKind;
-use axle_ast::declaration::{PathSegment, UseDecl, UseItem, UseTree};
+use axle_ast::declaration::{DeclarationKind, PathSegment, UseDecl, UseItem, UseTree};
 
 use axle_lexer::Token;
 

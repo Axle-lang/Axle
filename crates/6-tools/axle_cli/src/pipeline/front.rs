@@ -16,11 +16,12 @@
 
 use std::path::PathBuf;
 
-use axle_ast::declaration::Declaration;
-use axle_ast::program::Program;
 use axle_common::target::TargetFacts;
 use axle_common::{Profiler, SimdCapabilities};
 use axle_diagnostics::{SourceId, SourceMap, Span};
+
+use axle_ast::declaration::Declaration;
+use axle_ast::program::Program;
 use axle_hir::program::HirProgram;
 
 use axle_lexer::{tokenize_with_source, SpannedToken};

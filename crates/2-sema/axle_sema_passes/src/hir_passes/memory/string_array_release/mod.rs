@@ -66,15 +66,16 @@ mod disqualify;
 
 use std::collections::HashSet;
 
+use axle_hir_core::ids::LocalId;
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::ArrayElementCleanup;
+
 use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir::program::{HirFunction, HirProgram};
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir::visitor::{
     walk_hir_block_mut, walk_hir_function, walk_hir_stmt, HirVisit, HirVisitMut,
 };
-use axle_hir_core::ids::LocalId;
-use axle_hir_core::ty::HirType;
-use axle_hir_core::verdict::ArrayElementCleanup;
 
 use crate::hir_analyses::ffi_string_ownership::OwnedStringFacts;
 use disqualify::disqualified_arrays;

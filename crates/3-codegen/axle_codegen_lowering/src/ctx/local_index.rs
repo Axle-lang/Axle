@@ -92,8 +92,9 @@ fn fill_positions(
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::program::HirLocal;
     use axle_hir_core::ids::LocalId;
+
+    use axle_hir::program::HirLocal;
 
     use super::{fill_positions, LOCAL_INDEX_NONE};
 

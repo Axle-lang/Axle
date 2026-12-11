@@ -8,11 +8,12 @@ use super::*;
 /// host's.
 #[test]
 fn with_target_sets_llvm_triple_on_emitted_ir() {
+    use axle_hir_core::ids::HirNodeId;
+    use axle_hir_core::ty::HirType;
+
     use axle_hir::expr::{HirExpr, HirExprKind};
     use axle_hir::program::{HirFunction, HirProgram};
     use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
-    use axle_hir_core::ids::HirNodeId;
-    use axle_hir_core::ty::HirType;
 
     let sp = Span::dummy();
     let main = HirFunction {
@@ -68,11 +69,12 @@ fn with_target_sets_llvm_triple_on_emitted_ir() {
 /// triple is proof the layout came from the wrong machine.
 #[test]
 fn with_target_sets_matching_data_layout_not_the_host_one() {
+    use axle_hir_core::ids::HirNodeId;
+    use axle_hir_core::ty::HirType;
+
     use axle_hir::expr::{HirExpr, HirExprKind};
     use axle_hir::program::{HirFunction, HirProgram};
     use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
-    use axle_hir_core::ids::HirNodeId;
-    use axle_hir_core::ty::HirType;
 
     let sp = Span::dummy();
     let main = HirFunction {

@@ -24,8 +24,9 @@
 
 use std::fmt;
 
-use axle_hir::program::{HirFunction, HirProgram, HirTypeDef};
 use axle_hir_core::verdict::Retention;
+
+use axle_hir::program::{HirFunction, HirProgram, HirTypeDef};
 
 /// A constructor that travels bodiless, which its build did not find
 /// contained.

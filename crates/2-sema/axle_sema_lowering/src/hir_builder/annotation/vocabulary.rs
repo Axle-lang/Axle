@@ -18,10 +18,11 @@
 
 use std::sync::OnceLock;
 
-use axle_ast::declaration::{DERIVE, LINK_FIELDS};
-use axle_hir::program::AnnotationValue;
 use axle_hir_core::ty::RecordPacking;
 use axle_hir_core::verdict::{FpMode, Heat, InlineRequest, Wait};
+
+use axle_ast::declaration::{DERIVE, LINK_FIELDS};
+use axle_hir::program::AnnotationValue;
 
 use axle_sema_kernel::annotation::{Registry, Repeat, Spec, ValueShape};
 

@@ -46,11 +46,12 @@
 
 use std::collections::HashSet;
 
+use axle_hir_core::ids::LocalId;
+use axle_hir_core::ty::HirType;
+
 use axle_hir::expr::{CaptureSource, HirCallTarget, HirExpr, HirExprKind, HirLValue, RootBinding};
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_expr, walk_hir_lvalue, walk_hir_stmt, HirVisit};
-use axle_hir_core::ids::LocalId;
-use axle_hir_core::ty::HirType;
 
 use crate::ownership::retention::OwnershipFacts;
 
@@ -274,10 +275,11 @@ impl HirVisit for NamedLocals<'_> {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::expr::{HirArrayLen, HirAssignExpr, HirIndexExpr};
-    use axle_hir::stmt::{HirStmt, HirStmtKind};
     use axle_hir_core::ids::HirNodeId;
     use axle_hir_core::verdict::HirLenSource;
+
+    use axle_hir::expr::{HirArrayLen, HirAssignExpr, HirIndexExpr};
+    use axle_hir::stmt::{HirStmt, HirStmtKind};
 
     use super::*;
     use crate::test_support::analyze_code;

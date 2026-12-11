@@ -15,10 +15,11 @@
 //! for resolution). The result type is the method's return type made nullable
 //! (`R | null`), pointer-shaped and value-primitive `R` alike.
 
+use axle_hir_core::ty::HirType;
+
 use axle_ast::expression::{Expression as AstExpression, ExpressionKind as AstKind};
 use axle_ast::NodeId;
 use axle_hir::expr::HirExpr;
-use axle_hir_core::ty::HirType;
 
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::convert_expression;

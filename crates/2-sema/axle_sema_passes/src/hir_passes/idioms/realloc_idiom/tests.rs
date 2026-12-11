@@ -7,15 +7,6 @@
 use axle_common::lang::Mutability;
 use axle_common::DataInit;
 use axle_diagnostics::Span;
-use axle_hir::expr::{
-    HirArithBinary, HirAssignExpr, HirCallExpr, HirCallTarget, HirCmpBinary, HirExpr, HirFieldExpr,
-    HirIndexExpr, HirLValue, HirNewArray, HirRangeBinary,
-};
-use axle_hir::program::HirTypeDef;
-use axle_hir::stmt::{
-    HirArrayCopyStmt, HirBoundsPrecheck, HirForOfStmt, HirForPattern, HirLoopMeta, HirVariableDecl,
-    HirWhileStmt,
-};
 use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, ParamId, TypeId};
 use axle_hir_core::ops::{ArithOp, CmpOp};
 use axle_hir_core::stamp::{PassId, Reason, Stamped};
@@ -24,6 +15,16 @@ use axle_hir_core::verdict::{
     AccessBytes, ArrayBulkMode, ArrayCountCheck, ArrayCountProof, ArrayElementCleanup,
     BoundsCheckPolicy, BulkBounds, CopyBounds, HirAllocStrategy, HirFunctionKind, HirLenSource,
     IndexSignedness, RefcountAtomicity,
+};
+
+use axle_hir::expr::{
+    HirArithBinary, HirAssignExpr, HirCallExpr, HirCallTarget, HirCmpBinary, HirExpr, HirFieldExpr,
+    HirIndexExpr, HirLValue, HirNewArray, HirRangeBinary,
+};
+use axle_hir::program::HirTypeDef;
+use axle_hir::stmt::{
+    HirArrayCopyStmt, HirBoundsPrecheck, HirForOfStmt, HirForPattern, HirLoopMeta, HirVariableDecl,
+    HirWhileStmt,
 };
 
 use super::*;

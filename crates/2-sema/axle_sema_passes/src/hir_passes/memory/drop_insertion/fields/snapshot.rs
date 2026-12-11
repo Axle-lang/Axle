@@ -13,10 +13,11 @@
 //! the temp's id.
 
 use axle_diagnostics::Span;
+use axle_hir_core::ids::{LocalId, TypeId};
+
 use axle_hir::build::{refresh_subtree_ids, NodeBuilder};
 use axle_hir::expr::{HirExpr, HirExprKind, HirFieldExpr};
 use axle_hir::stmt::HirStmt;
-use axle_hir_core::ids::{LocalId, TypeId};
 
 use crate::hir_passes::memory::drop_insertion::walk::walker::Walker;
 use crate::hir_passes::synth_destructors::field_cleanup::{field_cleanup_stmt_over, OwnedField};

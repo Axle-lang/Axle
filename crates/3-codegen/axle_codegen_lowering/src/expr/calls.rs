@@ -21,10 +21,11 @@
 
 use std::mem;
 
-use axle_hir::expr::{CallEffect, HirCallTarget, HirExpr};
 use axle_hir_core::ids::FunctionId;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::{CallerBuffers, TailPosition};
+
+use axle_hir::expr::{CallEffect, HirCallTarget, HirExpr};
 
 use axle_codegen_llvm_kernel::calls::Callee;
 use axle_codegen_llvm_kernel::compare::IntCmp;
@@ -339,6 +340,11 @@ fn call_result<'ctx, 'hir>(
 mod tests {
     use axle_common::Mutability;
     use axle_diagnostics::Span;
+    use axle_hir_core::ids::{FunctionId, HirNodeId, ImportId, LocalId, MethodId, ParamId};
+    use axle_hir_core::naming::Visibility;
+    use axle_hir_core::ty::HirType;
+    use axle_hir_core::verdict::{CallReturn, HirAllocStrategy, TailPosition};
+
     use axle_hir::expr::{
         CallEffect, HirAllocation, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirFieldExpr,
     };
@@ -346,10 +352,6 @@ mod tests {
         HirField, HirFunction, HirLocal, HirParameter, HirProgram, HirTypeDef,
     };
     use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
-    use axle_hir_core::ids::{FunctionId, HirNodeId, ImportId, LocalId, MethodId, ParamId};
-    use axle_hir_core::naming::Visibility;
-    use axle_hir_core::ty::HirType;
-    use axle_hir_core::verdict::{CallReturn, HirAllocStrategy, TailPosition};
 
     use axle_codegen_llvm_kernel::ir::Context;
 

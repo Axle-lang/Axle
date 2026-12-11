@@ -18,12 +18,13 @@
 //! the same enum the same way, and one resolution is what keeps the
 //! covered-variant set and the stamped discriminants in agreement.
 
-use axle_ast::declaration::Mutability;
 use axle_diagnostics::Span;
-use axle_hir::pattern::HirPattern;
-use axle_hir::program::{HirEnumVariant, HirTypeDef};
 use axle_hir_core::ids::{LocalId, TypeId};
 use axle_hir_core::ty::HirType;
+
+use axle_ast::declaration::Mutability;
+use axle_hir::pattern::HirPattern;
+use axle_hir::program::{HirEnumVariant, HirTypeDef};
 
 use super::pattern_lower::declare_pattern_local;
 use crate::error::msg::pattern as pat_msg;

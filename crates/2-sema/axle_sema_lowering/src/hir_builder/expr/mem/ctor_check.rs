@@ -15,10 +15,11 @@
 
 use axle_common::abi::stdlib_naming;
 use axle_diagnostics::Span;
-use axle_hir::expr::HirExpr;
 use axle_hir_core::ids::{FunctionId, TypeId};
 use axle_hir_core::naming;
 use axle_hir_core::ty::HirType;
+
+use axle_hir::expr::HirExpr;
 
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;

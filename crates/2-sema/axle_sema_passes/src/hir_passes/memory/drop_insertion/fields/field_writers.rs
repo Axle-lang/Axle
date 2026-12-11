@@ -24,11 +24,12 @@
 
 use std::collections::{HashMap, HashSet};
 
+use axle_hir_core::ids::{FunctionId, TypeId};
+use axle_hir_core::verdict::{FieldSlot, Wait};
+
 use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
 use axle_hir::program::HirProgram;
 use axle_hir::stmt::{HirStmt, HirStmtKind};
-use axle_hir_core::ids::{FunctionId, TypeId};
-use axle_hir_core::verdict::{FieldSlot, Wait};
 
 use axle_sema_facts::ownership::retention::OwnershipFacts;
 use axle_sema_kernel::dataflow::propagate_bounded;

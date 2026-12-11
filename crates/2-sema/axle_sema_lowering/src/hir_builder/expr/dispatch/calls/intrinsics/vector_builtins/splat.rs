@@ -1,9 +1,10 @@
 //! Lane-broadcast factories: `Splat` and `LiteralConstruct`.
 
-use axle_ast::expression::Expression as AstExpression;
 use axle_diagnostics::Span;
-use axle_hir::expr::HirExpr;
 use axle_hir_core::vector::{VectorOp, VectorShape};
+
+use axle_ast::expression::Expression as AstExpression;
+use axle_hir::expr::HirExpr;
 
 use super::shape::{adopt_lane_literal, type_matches_scalar};
 use super::{make_vec_call, LowerCtx, SemanticError};

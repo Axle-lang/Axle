@@ -13,13 +13,14 @@ mod operands;
 use std::mem;
 
 use axle_common::lang::Mutability;
+use axle_hir_core::ids::LocalId;
+use axle_hir_core::naming;
+use axle_hir_core::ty::HirType;
+
 use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
 use axle_hir::program::{HirProgram, NodeIdAllocator};
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirVariableDecl};
 use axle_hir::visitor::{walk_block_rewrite, walk_stmt_rewrite, HirStmtRewrite};
-use axle_hir_core::ids::LocalId;
-use axle_hir_core::naming;
-use axle_hir_core::ty::HirType;
 
 use axle_sema_facts::ownership::retention::OwnershipFacts;
 use axle_sema_facts::place::addr_taken::{self, AddressTaken};
@@ -321,11 +322,12 @@ fn is_inert(e: &HirExpr) -> bool {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::expr::{HirCallExpr, HirCallTarget, HirFieldExpr, HirLValue};
     use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, ParamId, TypeId};
     use axle_hir_core::ops::CastKind;
     use axle_hir_core::ty::ArraySize;
     use axle_hir_core::verdict::AccessBytes;
+
+    use axle_hir::expr::{HirCallExpr, HirCallTarget, HirFieldExpr, HirLValue};
 
     use super::*;
 

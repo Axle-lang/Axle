@@ -12,9 +12,9 @@
 //! thing a call across the boundary cannot afford to get wrong; writing
 //! it also means a second ABI needs no new syntax, only a new spelling.
 
-use axle_ast::declaration::EmptyExternBlock;
 use axle_ast::declaration::{
-    Annotation, Declaration, DeclarationKind, ExternAbi, ExternBlockOrigin, ExternLink, Visibility,
+    Annotation, Declaration, DeclarationKind, EmptyExternBlock, ExternAbi, ExternBlockOrigin,
+    ExternLink, Visibility,
 };
 use axle_ast::statement::Block;
 use axle_ast::types::AxleType;

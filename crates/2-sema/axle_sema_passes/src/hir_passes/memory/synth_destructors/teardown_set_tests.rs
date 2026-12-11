@@ -4,11 +4,12 @@
 use std::collections::HashSet;
 
 use axle_diagnostics::Span;
-use axle_hir::program::{HirEnumVariant, HirField, HirFunction, HirProgram, HirTypeDef};
 use axle_hir_core::ids::{ParamId, TypeId};
 use axle_hir_core::naming::Visibility;
 use axle_hir_core::ty::{ArraySize, HirType};
 use axle_hir_core::verdict::{FieldSlot, HirFunctionKind};
+
+use axle_hir::program::{HirEnumVariant, HirField, HirFunction, HirProgram, HirTypeDef};
 
 use super::TeardownSet;
 

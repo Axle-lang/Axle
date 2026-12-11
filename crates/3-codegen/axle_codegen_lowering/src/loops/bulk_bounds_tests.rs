@@ -1,12 +1,13 @@
 //! Unit tests of the `bulk_bounds` module.
 
 use axle_diagnostics::Span;
-use axle_hir::expr::{HirExpr, HirExprKind, HirRangeBinary};
-use axle_hir::program::{HirFunction, HirParameter, HirProgram};
-use axle_hir::stmt::{HirArrayCopyStmt, HirBlock, HirStmt, HirStmtKind};
 use axle_hir_core::ids::{HirNodeId, ParamId};
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::{ArrayBulkMode, BulkBounds, HirLenSource, RangeSignedness};
+
+use axle_hir::expr::{HirExpr, HirExprKind, HirRangeBinary};
+use axle_hir::program::{HirFunction, HirParameter, HirProgram};
+use axle_hir::stmt::{HirArrayCopyStmt, HirBlock, HirStmt, HirStmtKind};
 
 use axle_codegen_llvm_kernel::ir::Context;
 

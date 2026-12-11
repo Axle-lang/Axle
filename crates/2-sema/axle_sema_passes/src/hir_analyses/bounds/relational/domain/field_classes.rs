@@ -17,8 +17,9 @@
 
 use std::collections::{HashMap, HashSet};
 
-use axle_hir::program::{HirFunction, HirProgram};
 use axle_hir_core::ids::TypeId;
+
+use axle_hir::program::{HirFunction, HirProgram};
 
 use super::terms::Place;
 use super::ty_facts::class_of;

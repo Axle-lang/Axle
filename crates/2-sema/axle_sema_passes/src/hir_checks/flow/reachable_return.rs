@@ -7,10 +7,11 @@
 //! `TailExpression::FallsThrough`). Here `TailExpression::Exits`: a block's tail expression is the
 //! function's implicit return value, so it counts as termination.
 
+use axle_hir_core::ids::TypeId;
+
 use axle_hir::pretty::pretty_type;
 use axle_hir::program::{HirFunction, HirTypeDef};
 use axle_hir::query::control_flow::TailExpression;
-use axle_hir_core::ids::TypeId;
 
 use crate::error::SemanticError;
 
@@ -37,12 +38,13 @@ pub(super) fn check_function(
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::expr::{HirExpr, HirExprKind};
-    use axle_hir::program::HirFunction;
-    use axle_hir::stmt::{HirBlock, HirIfStmt, HirStmt, HirStmtKind};
     use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId};
     use axle_hir_core::ty::HirType;
     use axle_hir_core::verdict::HirFunctionKind;
+
+    use axle_hir::expr::{HirExpr, HirExprKind};
+    use axle_hir::program::HirFunction;
+    use axle_hir::stmt::{HirBlock, HirIfStmt, HirStmt, HirStmtKind};
 
     use super::*;
 

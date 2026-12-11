@@ -35,9 +35,10 @@ use axle_common::strength_reduce::{
     SDIV_AUX_ADD_BIAS, SDIV_AUX_ADD_OFFSET_BITS, SDIV_AUX_FIELD_BITS,
 };
 use axle_common::IntBits;
-use axle_hir::expr::HirArithBinary;
 use axle_hir_core::ops::ArithOp;
 use axle_hir_core::ty::{HirType, ScalarSignedness};
+
+use axle_hir::expr::HirArithBinary;
 
 use axle_codegen_llvm_kernel::calls::ShapedReturn;
 use axle_codegen_llvm_kernel::compare::{IntCmp, OrderRel, Signedness};

@@ -18,12 +18,13 @@
 use std::collections::HashSet;
 
 use axle_common::OwnershipKind;
+use axle_hir_core::ids::{LocalId, ParamId};
+use axle_hir_core::ty::{ArraySize, HirType};
+
 use axle_hir::expr::{HirExpr, HirExprKind, StorageOrigin};
 use axle_hir::program::HirFunction;
 use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_stmt, HirVisit};
-use axle_hir_core::ids::{LocalId, ParamId};
-use axle_hir_core::ty::{ArraySize, HirType};
 
 /// The `string[]` bindings of one function whose slots the frame releases.
 pub(super) struct OwnedStringArrays {

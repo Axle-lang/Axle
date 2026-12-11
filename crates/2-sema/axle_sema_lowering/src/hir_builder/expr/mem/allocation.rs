@@ -13,14 +13,15 @@
 //! still walked for its own diagnostics before an `HirExpr::Error`
 //! placeholder is returned.
 
-use axle_ast::expression::Expression as AstExpression;
-use axle_ast::types::AxleType;
 use axle_common::DataInit;
 use axle_diagnostics::Span;
-use axle_hir::expr::{HirAllocation, HirArenaAllocation, HirExpr, HirExprKind};
 use axle_hir_core::ids::{ArenaId, TypeId};
 use axle_hir_core::ty::{ArraySize, HirType};
 use axle_hir_core::verdict::HirAllocStrategy;
+
+use axle_ast::expression::Expression as AstExpression;
+use axle_ast::types::AxleType;
+use axle_hir::expr::{HirAllocation, HirArenaAllocation, HirExpr, HirExprKind};
 
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;

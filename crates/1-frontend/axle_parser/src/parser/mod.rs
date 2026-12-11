@@ -27,11 +27,12 @@ mod nesting_tests;
 #[cfg(test)]
 mod tests;
 
+use axle_common::limits;
+
 use axle_ast::expression::{Expression, ExpressionKind};
 use axle_ast::program::Program;
 use axle_ast::statement::Statement;
 use axle_ast::{NodeId, Span};
-use axle_common::limits;
 
 use axle_lexer::{SpannedToken, Token};
 

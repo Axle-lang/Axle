@@ -18,6 +18,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use axle_common::Profiler;
+
 use axle_hir::program::HirProgram;
 
 use axle_codegen_llvm_kernel::ir::Context;

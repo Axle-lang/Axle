@@ -9,9 +9,10 @@
 //! reach the right type — `fn f() : i32 { 1 + 1 }` produces an
 //! `I32`-typed block body instead of a silent `Unit` fall-through.
 
+use axle_hir_core::ty::HirType;
+
 use axle_ast::statement::{Block as AstBlock, Statement as AstStatement, StatementKind};
 use axle_hir::stmt::{HirBlock, HirStmt};
-use axle_hir_core::ty::HirType;
 
 use super::{convert_statement_seq, release_slot};
 use crate::error::SemanticError;
@@ -157,11 +158,12 @@ fn split_trailing_expr(
 
 #[cfg(test)]
 mod tests {
+    use axle_common::NodeId;
+    use axle_diagnostics::Span;
+
     use axle_ast::expression::{Expression, ExpressionKind};
     use axle_ast::statement::{Statement, StatementKind};
     use axle_ast::types::AxleType;
-    use axle_common::NodeId;
-    use axle_diagnostics::Span;
 
     use super::*;
     use crate::error::ErrorCode;

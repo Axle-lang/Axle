@@ -42,11 +42,12 @@
 
 use std::collections::{HashMap, HashSet};
 
-use axle_hir::expr::{ArgHandover, HirExpr, HirExprKind, HirSpawn};
-use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir_core::ids::{LocalId, ParamId};
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::HandedRelease;
+
+use axle_hir::expr::{ArgHandover, HirExpr, HirExprKind, HirSpawn};
+use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 
 use super::appearances::{last_use_at, sole_appearance_at};
 use super::binding::{Binding, BlockScope};

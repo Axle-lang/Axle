@@ -23,8 +23,7 @@
 use std::collections::{BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
 
-use axle_ast::declaration::DeclarationKind;
-use axle_ast::declaration::UseTree;
+use axle_ast::declaration::{DeclarationKind, UseTree};
 
 use crate::graph::{canon, UseKind, UseSite};
 use crate::ports::resolve::{self, PortResolveError};

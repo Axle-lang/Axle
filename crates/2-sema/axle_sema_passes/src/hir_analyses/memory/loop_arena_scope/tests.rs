@@ -5,14 +5,15 @@ use std::collections::HashSet;
 
 use axle_common::Mutability;
 use axle_diagnostics::Span;
+use axle_hir_core::ids::{ArenaId, FunctionId, HirNodeId, LocalId, TypeId};
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::{AccessBytes, HirAllocStrategy};
+
 use axle_hir::expr::{HirArenaAllocation, HirExpr, HirExprKind};
 use axle_hir::program::{HirFunction, HirProgram};
 use axle_hir::stmt::{
     HirBlock, HirForPattern, HirStmt, HirStmtKind, HirVariableDecl, HirWhileStmt,
 };
-use axle_hir_core::ids::{ArenaId, FunctionId, HirNodeId, LocalId, TypeId};
-use axle_hir_core::ty::HirType;
-use axle_hir_core::verdict::{AccessBytes, HirAllocStrategy};
 
 use super::origin::ArenaOrigins;
 use super::*;

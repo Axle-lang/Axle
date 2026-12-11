@@ -20,13 +20,14 @@
 
 use std::collections::{HashMap, HashSet};
 
+use axle_hir_core::ids::LocalId;
+use axle_hir_core::ty::HirType;
+
 use axle_hir::expr::{HirExpr, HirExprKind, HirLValue, HirSpawn};
 use axle_hir::pretty;
 use axle_hir::program::{HirFunction, HirProgram};
 use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
-use axle_hir_core::ids::LocalId;
-use axle_hir_core::ty::HirType;
 
 use super::type_reach::TypeReach;
 use crate::error::SemanticError;
@@ -205,14 +206,15 @@ impl HirVisit for ClosureConcurrencyWalk<'_> {
 mod tests {
     use axle_common::Mutability;
     use axle_diagnostics::Span;
+    use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId};
+    use axle_hir_core::ty::{FnAbi, HirType};
+
     use axle_hir::expr::{
         Capture, CaptureMode, CaptureSource, EnvTier, HirCallExpr, HirCallTarget, HirClosure,
         HirExpr, HirExprKind, HirSpawn,
     };
     use axle_hir::program::{HirFunction, HirLocal};
     use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirVariableDecl};
-    use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId};
-    use axle_hir_core::ty::{FnAbi, HirType};
 
     use super::*;
     use crate::error::ErrorCode;

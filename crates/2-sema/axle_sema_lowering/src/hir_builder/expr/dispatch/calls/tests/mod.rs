@@ -4,15 +4,16 @@ mod function_calls;
 mod handle_verbs;
 mod method_dispatch;
 
+use axle_diagnostics::Span;
+use axle_hir_core::ids::{FunctionId, MethodId, TypeId};
+use axle_hir_core::ty::HirType;
+
 use axle_ast::declaration::{Mutability, Visibility};
 use axle_ast::expression::{Expression, ExpressionKind};
 use axle_ast::NodeId;
-use axle_diagnostics::Span;
 use axle_hir::expr::{HirCallTarget, HirExprKind};
 use axle_hir::program::HirTypeDef;
 use axle_hir::stmt::HirBlock;
-use axle_hir_core::ids::{FunctionId, MethodId, TypeId};
-use axle_hir_core::ty::HirType;
 
 use super::{shared_call, task_methods, weak_call};
 use crate::error::ErrorCode;

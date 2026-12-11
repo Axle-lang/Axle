@@ -14,14 +14,15 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::mem;
 
+use axle_hir_core::ids::LocalId;
+use axle_hir_core::ops::UnaryOp;
+use axle_hir_core::verdict::LocalRole;
+
 use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
 use axle_hir::program::HirLocal;
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir::visitor;
 use axle_hir::visitor::HirVisit;
-use axle_hir_core::ids::LocalId;
-use axle_hir_core::ops::UnaryOp;
-use axle_hir_core::verdict::LocalRole;
 
 use axle_sema_facts::cfg::unwind;
 

@@ -3,12 +3,13 @@
 
 use std::collections::HashMap;
 
-use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
-use axle_hir::program::{HirProgram, HirTypeDef, NodeIdAllocator};
-use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
 use axle_hir_core::ids::{FunctionId, MethodId, TypeId};
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::ParamPassing;
+
+use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
+use axle_hir::program::{HirProgram, HirTypeDef, NodeIdAllocator};
+use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
 
 /// The passing of every parameter a call can name, for the callees that take any
 /// by address. Sparse on purpose: a program with none is not walked.

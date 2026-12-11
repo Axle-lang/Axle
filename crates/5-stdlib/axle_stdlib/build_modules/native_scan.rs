@@ -14,9 +14,10 @@ use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::{fs, iter};
 
+use axle_common::abi::stdlib_symbol;
+
 use axle_ast::declaration::{link_symbol, ClassMember, DeclarationKind, ExternLink};
 use axle_ast::types::AxleType;
-use axle_common::abi::stdlib_symbol;
 
 use super::native_raise::{self, Fallibility, FallibleShim, RaisedClasses};
 use super::{metadata, BuildError};

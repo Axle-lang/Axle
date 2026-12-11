@@ -42,10 +42,11 @@
 
 use core::mem;
 
-use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
 use axle_hir_core::ops::{ArithOp, CompoundOp};
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::ArithOverflow;
+
+use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
 
 /// Rebuild `rhs` as the value half of a read-modify-write when the plain
 /// assignment `lv = rhs` is really `place = place OP value`.
@@ -207,14 +208,15 @@ fn same_expr(a: &HirExpr, b: &HirExpr) -> bool {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::expr::{
-        CallEffect, HirArithBinary, HirBitBinary, HirCallExpr, HirCallTarget, HirIndexExpr,
-    };
     use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId};
     use axle_hir_core::ops::BitOp;
     use axle_hir_core::stamp::Stamped;
     use axle_hir_core::ty::{ArraySize, ScalarSignedness};
     use axle_hir_core::verdict::{AccessBytes, BoundsCheckPolicy, HirLenSource, IndexSignedness};
+
+    use axle_hir::expr::{
+        CallEffect, HirArithBinary, HirBitBinary, HirCallExpr, HirCallTarget, HirIndexExpr,
+    };
 
     use super::*;
 
@@ -420,10 +422,11 @@ mod tests {
 /// hand-built HIR the unit tests above assemble.
 #[cfg(test)]
 mod source_fixtures {
+    use axle_hir_core::ops::{BitOp, CompoundOp};
+
     use axle_hir::expr::{HirExpr, HirExprKind};
     use axle_hir::program::{HirFunction, HirProgram};
     use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
-    use axle_hir_core::ops::{BitOp, CompoundOp};
 
     use crate::tests::{analyze_code_uninlined, raised_codes};
 

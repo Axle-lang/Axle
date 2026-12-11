@@ -1,9 +1,10 @@
 //! The degenerate case: a class that declares a dangling-owner field and has
 //! no constructor at all, so nothing was ever walked.
 
+use axle_hir_core::verdict::ClassOrigin;
+
 use axle_hir::program::{HirProgram, HirTypeDef};
 use axle_hir::query::indices::TypeIndices;
-use axle_hir_core::verdict::ClassOrigin;
 
 use super::fields::required_fields;
 use crate::error::SemanticError;

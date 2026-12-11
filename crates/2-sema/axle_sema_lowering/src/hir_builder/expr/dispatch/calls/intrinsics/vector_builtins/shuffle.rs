@@ -13,9 +13,10 @@
 //! source wrote.
 
 use axle_diagnostics::Span;
-use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir_core::ty::HirType;
 use axle_hir_core::vector::{VectorElem, VectorOp, VectorShape};
+
+use axle_hir::expr::{HirExpr, HirExprKind};
 
 use super::helpers::{check_vec_operands, expect_arity};
 use super::shape::check_shuffle_indices_arg;

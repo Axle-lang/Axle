@@ -3,9 +3,10 @@
 use axle_common::abi::symbol;
 use axle_common::IntBits;
 use axle_diagnostics::Span;
+use axle_hir_core::ty::HirType;
+
 use axle_hir::program::HirFunction;
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
-use axle_hir_core::ty::HirType;
 
 use axle_codegen_llvm_kernel::calls::FnParams;
 
@@ -176,9 +177,10 @@ fn test_declare_shaped_fn_same_signature_reuses_value() {
 #[test]
 fn test_compile_skips_native_body_preserves_following_index() {
     use axle_diagnostics::Span;
+    use axle_hir_core::ty::HirType;
+
     use axle_hir::program::HirFunction;
     use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
-    use axle_hir_core::ty::HirType;
 
     let native = HirFunction {
         name: "ext".into(),

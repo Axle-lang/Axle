@@ -23,9 +23,10 @@
 
 use std::collections::{HashMap, HashSet};
 
-use axle_hir::stmt::HirBlock;
 use axle_hir_core::ids::LocalId;
 use axle_interval::Interval;
+
+use axle_hir::stmt::HirBlock;
 
 use super::declared::Declaration;
 use super::uses::TableUses;

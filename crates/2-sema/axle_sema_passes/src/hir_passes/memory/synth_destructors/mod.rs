@@ -35,11 +35,12 @@
 
 use std::collections::{HashMap, HashSet};
 
-use axle_hir::program::{HirFunction, HirParameter, HirProgram, HirTypeDef};
 use axle_hir_core::ids::{CrateId, ParamId, TypeId};
 use axle_hir_core::naming;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::HirFunctionKind;
+
+use axle_hir::program::{HirFunction, HirParameter, HirProgram, HirTypeDef};
 
 use crate::hir_analyses::ffi_string_ownership::OwnedStringFacts;
 use crate::hir_passes::LocalMinter;

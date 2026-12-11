@@ -25,6 +25,7 @@ mod pre_check;
 use std::rc::Rc;
 
 use axle_common::{Profiler, SimdCapabilities};
+
 use axle_hir::program::HirProgram;
 
 use axle_sema_kernel::error::KernelError;
@@ -213,12 +214,13 @@ pub(crate) fn post_check_order_specs() -> Result<Vec<OrderSpec>, KernelError> {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::expr::{HirArithBinary, HirExpr, HirExprKind};
-    use axle_hir::program::HirFunction;
-    use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
     use axle_hir_core::ids::{HirNodeId, LocalId};
     use axle_hir_core::ops::ArithOp;
     use axle_hir_core::ty::{HirType, ScalarSignedness};
+
+    use axle_hir::expr::{HirArithBinary, HirExpr, HirExprKind};
+    use axle_hir::program::HirFunction;
+    use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 
     use super::*;
     use crate::hir_passes::transform::Transform;

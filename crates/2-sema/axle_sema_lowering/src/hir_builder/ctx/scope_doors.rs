@@ -129,10 +129,11 @@ impl LowerCtx {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::expr::HirExprKind;
     use axle_hir_core::ids::LocalId;
     use axle_hir_core::ops::CmpOp;
     use axle_hir_core::ty::{HirType, ScalarSignedness};
+
+    use axle_hir::expr::HirExprKind;
 
     use super::*;
     use crate::hir_builder::bounds::PlaceKey;

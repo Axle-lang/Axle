@@ -39,15 +39,16 @@ use std::collections::{HashMap, HashSet};
 use std::mem;
 
 use axle_diagnostics::{Span, SyntheticReason};
-use axle_hir::expr::{HirCallTarget, HirCoroCreate, HirExpr, HirExprKind};
-use axle_hir::program::{HirFunction, HirParameter, HirProgram, HirTypeDef, NodeIdAllocator};
-use axle_hir::stmt::{HirBlock, HirStmt};
-use axle_hir::visitor::{walk_hir_block_mut, walk_hir_expr_mut, HirVisitMut};
 use axle_hir_core::ids::{FunctionId, MethodId, TypeId};
 use axle_hir_core::naming::{ASYNC_FRAME_PARAM_ID, ASYNC_FRAME_PARAM_NAME};
 use axle_hir_core::stamp::Stamped;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::{AsyncDropKind, AsyncFrameArrayDrop, AsyncFrameDrop};
+
+use axle_hir::expr::{HirCallTarget, HirCoroCreate, HirExpr, HirExprKind};
+use axle_hir::program::{HirFunction, HirParameter, HirProgram, HirTypeDef, NodeIdAllocator};
+use axle_hir::stmt::{HirBlock, HirStmt};
+use axle_hir::visitor::{walk_hir_block_mut, walk_hir_expr_mut, HirVisitMut};
 
 use axle_sema_facts::cfg::unwind;
 
@@ -375,14 +376,15 @@ fn synth(from: Span) -> Span {
 #[cfg(test)]
 mod tests {
     use axle_common::Mutability;
+    use axle_hir_core::ids::{HirNodeId, LocalId, ParamId};
+    use axle_hir_core::ops::ArithOp;
+    use axle_hir_core::ty::ScalarSignedness;
+
     use axle_hir::expr::{HirAwait, HirCallExpr};
     use axle_hir::program::HirFunction;
     use axle_hir::stmt::{HirBlock, HirElse, HirStmt, HirStmtKind, HirVariableDecl};
     use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
     use axle_hir::{pretty, visitor};
-    use axle_hir_core::ids::{HirNodeId, LocalId, ParamId};
-    use axle_hir_core::ops::ArithOp;
-    use axle_hir_core::ty::ScalarSignedness;
 
     use super::*;
     use crate::tests::analyze_code;
@@ -1136,10 +1138,11 @@ fn main() : i32 {
     /// drives `async_lowering::run` and checks the frame records the field.
     #[test]
     fn test_async_lowering_owned_string_field_recorded() {
+        use axle_hir_core::ids::LocalId;
+
         use axle_hir::expr::{HirAwait, HirCallExpr};
         use axle_hir::program::HirFunction;
         use axle_hir::stmt::{HirStmt, HirStmtKind};
-        use axle_hir_core::ids::LocalId;
 
         let mut p = HirProgram::new();
 

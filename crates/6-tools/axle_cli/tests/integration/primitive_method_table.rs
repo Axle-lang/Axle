@@ -26,6 +26,7 @@ use std::sync::OnceLock;
 use axle_hir_core::naming;
 use axle_hir_core::tables::primitive_methods::{NUMERIC_METHODS, STRING_METHODS};
 use axle_hir_core::ty::HirType;
+
 use axle_hir_exports::{HirFunctionExport, HirTypeRef, StdlibMetadata};
 
 /// Merged stdlib + runtime metadata, decoded as the CLI pipeline does.

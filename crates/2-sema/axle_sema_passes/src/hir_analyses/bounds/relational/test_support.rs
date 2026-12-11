@@ -5,13 +5,14 @@
 //! elision did not happen.
 
 use axle_common::limits;
+use axle_hir_core::ids::HirNodeId;
+use axle_hir_core::verdict::HirFunctionKind;
+
 use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir::program::HirProgram;
 use axle_hir::query::indices::TypeIndices;
 use axle_hir::stmt::HirBlock;
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
-use axle_hir_core::ids::HirNodeId;
-use axle_hir_core::verdict::HirFunctionKind;
 
 use axle_sema_kernel::dataflow::lattice::Lifted;
 use axle_sema_kernel::relational::{query_diff, tighten, Dbc, DiffKey};

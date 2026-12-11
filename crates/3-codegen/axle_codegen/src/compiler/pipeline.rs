@@ -297,6 +297,7 @@ mod tests {
     use axle_codegen_llvm_kernel::module::{Module, ModuleLinkError};
 
     use axle_common::target::{Arch, Platform, Target};
+
     use axle_hir::program::HirProgram;
 
     use axle_codegen_lowering::OptLevel;

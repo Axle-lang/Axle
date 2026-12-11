@@ -1,13 +1,13 @@
 //! Single-`Parameter` lowering shared by the function / method / constructor
 //! entry points, and the name binding lambdas share too.
 
-use axle_ast::declaration::Parameter;
-use axle_ast::declaration::{Mutability, OwnershipKind};
 use axle_common::abi::fn_name;
 use axle_diagnostics::Span;
-use axle_hir::program::HirParameter;
 use axle_hir_core::ids::ParamId;
 use axle_hir_core::ty::HirType;
+
+use axle_ast::declaration::{Mutability, OwnershipKind, Parameter};
+use axle_hir::program::HirParameter;
 
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
@@ -81,10 +81,10 @@ pub(in crate::hir_builder) fn bind_param(
 
 #[cfg(test)]
 mod tests {
-    use axle_ast::declaration::OwnershipKind;
-    use axle_ast::declaration::Parameter;
-    use axle_ast::types::AxleType;
     use axle_diagnostics::Span;
+
+    use axle_ast::declaration::{OwnershipKind, Parameter};
+    use axle_ast::types::AxleType;
 
     use super::*;
     use crate::error::ErrorCode;

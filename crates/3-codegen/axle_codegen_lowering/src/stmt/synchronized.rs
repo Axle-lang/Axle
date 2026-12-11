@@ -15,8 +15,9 @@
 //! released exactly once on every way out.
 
 use axle_common::abi::symbol;
-use axle_hir::expr::HirExpr;
 use axle_hir_core::verdict::MonitorExclusion;
+
+use axle_hir::expr::HirExpr;
 
 use axle_codegen_llvm_kernel::ir::Pointer;
 

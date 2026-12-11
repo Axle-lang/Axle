@@ -10,10 +10,11 @@
 
 use std::collections::{HashMap, HashSet};
 
-use axle_hir::program::{HirProgram, HirTypeDef};
 use axle_hir_core::ids::TypeId;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::{FieldSlot, RttiLayout};
+
+use axle_hir::program::{HirProgram, HirTypeDef};
 
 use axle_sema_kernel::dataflow;
 

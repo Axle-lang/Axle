@@ -16,10 +16,11 @@
 
 use std::collections::{HashMap, HashSet};
 
+use axle_hir_core::ids::ParamId;
+
 use axle_hir::expr::{ExprWrite, HirExpr, HirExprKind, HirLValue, RootBinding};
 use axle_hir::stmt::HirBlock;
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
-use axle_hir_core::ids::ParamId;
 
 use super::InvEdge;
 use crate::hir_analyses::relational::domain::terms::Term;
@@ -195,10 +196,11 @@ impl HirVisit for Scan<'_> {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::expr::HirAssignExpr;
-    use axle_hir::program::{HirProgram, HirTypeDef};
     use axle_hir_core::ids::{HirNodeId, LocalId};
     use axle_hir_core::ty::HirType;
+
+    use axle_hir::expr::HirAssignExpr;
+    use axle_hir::program::{HirProgram, HirTypeDef};
 
     use super::*;
     use crate::hir_analyses::relational::container::grow::grow_helpers;

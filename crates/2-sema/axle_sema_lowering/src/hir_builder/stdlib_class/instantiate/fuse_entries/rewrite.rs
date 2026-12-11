@@ -17,14 +17,15 @@
 use std::collections::HashMap;
 use std::mem;
 
+use axle_hir_core::ids::{FunctionId, LocalId};
+use axle_hir_core::ty::{ArraySize, HirType};
+use axle_hir_core::verdict::AccessBytes;
+
 use axle_hir::build::NodeBuilder;
 use axle_hir::expr::{HirExpr, HirExprKind, HirFieldExpr, HirLValue};
 use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir::visitor;
 use axle_hir::visitor::{walk_hir_expr_mut, walk_hir_stmt_mut, HirVisitMut};
-use axle_hir_core::ids::{FunctionId, LocalId};
-use axle_hir_core::ty::{ArraySize, HirType};
-use axle_hir_core::verdict::AccessBytes;
 
 use super::{Half, Plan};
 use crate::hir_builder::ctx::LowerCtx;

@@ -447,9 +447,10 @@ impl HirVisit for PositionScan<'_> {
 
 #[cfg(test)]
 mod tests {
+    use axle_hir_core::ids::HirNodeId;
+
     use axle_hir::expr::{HirExpr, HirExprKind};
     use axle_hir::visitor::{walk_hir_expr, HirVisit};
-    use axle_hir_core::ids::HirNodeId;
 
     use super::*;
     use crate::hir_passes::memory::drop_insertion::test_support::with_program_tables;

@@ -6,18 +6,19 @@ use std::collections::HashMap;
 
 use axle_common::DataInit;
 use axle_diagnostics::Span;
-use axle_hir::expr::{
-    HirAssignExpr, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirLValue, HirNewArray,
-    HirReallocSource,
-};
-use axle_hir::program::{HirFunction, HirParameter, HirProgram};
-use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, ParamId, TypeId};
 use axle_hir_core::ty::{ArraySize, HirType};
 use axle_hir_core::verdict::{
     AccessBytes, ArrayCountCheck, ArrayCountProof, ArrayElementCleanup, CopyBounds, FieldSlot,
     HirAllocStrategy, MemoryEffect, ParamPassing, PurityInfo, Reach,
 };
+
+use axle_hir::expr::{
+    HirAssignExpr, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirLValue, HirNewArray,
+    HirReallocSource,
+};
+use axle_hir::program::{HirFunction, HirParameter, HirProgram};
+use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 
 use super::*;
 use crate::test_support::analyze_code;

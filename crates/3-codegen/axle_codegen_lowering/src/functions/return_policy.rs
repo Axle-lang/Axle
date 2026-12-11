@@ -7,8 +7,9 @@
 
 use std::borrow::Cow;
 
-use axle_hir::program::HirFunction;
 use axle_hir_core::ty::HirType;
+
+use axle_hir::program::HirFunction;
 
 use crate::error::CodegenError;
 use crate::exit::ExitReason;

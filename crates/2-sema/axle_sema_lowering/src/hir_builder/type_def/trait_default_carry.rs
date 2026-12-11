@@ -18,13 +18,14 @@
 
 use std::collections::HashSet;
 
+use axle_diagnostics::Span;
+use axle_hir_core::ids::TypeId;
+use axle_hir_core::naming;
+
 use axle_ast::declaration::TraitMethod;
 use axle_ast::expression::{Expression, ExpressionKind};
 use axle_ast::statement::{Block, Statement, StatementKind};
-use axle_diagnostics::Span;
 use axle_hir::program::{HirFunction, HirTraitMethod, HirTypeDef};
-use axle_hir_core::ids::TypeId;
-use axle_hir_core::naming;
 
 use crate::error::msg::oop::carry_reason;
 use crate::error::SemanticError;

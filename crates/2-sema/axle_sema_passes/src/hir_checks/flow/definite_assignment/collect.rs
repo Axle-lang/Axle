@@ -9,13 +9,14 @@
 
 use std::collections::HashSet;
 
+use axle_hir_core::ids::LocalId;
+use axle_hir_core::ty::HirType;
+
 use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
 use axle_hir::program::HirFunction;
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir::visitor;
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
-use axle_hir_core::ids::LocalId;
-use axle_hir_core::ty::HirType;
 
 /// The locals eligible for the rule: declared without an initialiser
 /// AND never address-taken in the body. An address-taken local is
@@ -148,11 +149,12 @@ impl HirVisit for AssignedAnywhereScan {
 mod tests {
     use axle_common::Mutability;
     use axle_diagnostics::Span;
+    use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId};
+    use axle_hir_core::ty::{ArraySize, HirType};
+
     use axle_hir::expr::HirAssignExpr;
     use axle_hir::program::HirFunction;
     use axle_hir::stmt::{HirBlock, HirVariableDecl};
-    use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId};
-    use axle_hir_core::ty::{ArraySize, HirType};
 
     use super::*;
 

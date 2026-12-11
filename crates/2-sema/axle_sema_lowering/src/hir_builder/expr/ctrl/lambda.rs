@@ -27,19 +27,20 @@
 use std::collections::HashMap;
 use std::mem;
 
-use axle_ast::declaration::OwnershipKind;
-use axle_ast::expression::{LambdaBody, LambdaParam};
 use axle_common::abi::stdlib_naming;
 use axle_diagnostics::Span;
+use axle_hir_core::ids::FunctionId;
+use axle_hir_core::ty::{FnAbi, FunctionSig, HirType};
+use axle_hir_core::verdict::HirFunctionKind;
+
+use axle_ast::declaration::OwnershipKind;
+use axle_ast::expression::{LambdaBody, LambdaParam};
 use axle_hir::expr::{
     Capture, CaptureMode, CaptureSource, ClosureEnvLayout, EnvTier, HirClosure, HirExpr,
     HirExprKind,
 };
 use axle_hir::program::HirParameter;
 use axle_hir::stmt::HirBlock;
-use axle_hir_core::ids::FunctionId;
-use axle_hir_core::ty::{FnAbi, FunctionSig, HirType};
-use axle_hir_core::verdict::HirFunctionKind;
 
 use super::lambda_capture::{
     reject_capture, rewrite_body_captures, scan_captures, LambdaNesting, OuterBindings,
@@ -311,11 +312,12 @@ fn lower_body(ctx: &mut LowerCtx, body: &LambdaBody) -> (HirBlock, HirType) {
 
 #[cfg(test)]
 mod tests {
+    use axle_common::NodeId;
+
     use axle_ast::declaration::Mutability;
     use axle_ast::expression::{Expression, ExpressionKind};
     use axle_ast::statement::Block as AstBlock;
     use axle_ast::types::AxleType;
-    use axle_common::NodeId;
 
     use super::*;
     use crate::error::ErrorCode;

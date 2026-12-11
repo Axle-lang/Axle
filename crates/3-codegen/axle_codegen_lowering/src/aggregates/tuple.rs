@@ -1,8 +1,9 @@
 //! `(a, b, c)` tuple literal lowering — alloca, populate, load —
 //! plus `tuple.N` element reads via `extractvalue`.
 
-use axle_hir::expr::HirExpr;
 use axle_hir_core::ty::HirType;
+
+use axle_hir::expr::HirExpr;
 
 use axle_codegen_llvm_kernel::downcast;
 use axle_codegen_llvm_kernel::ir::Value;

@@ -12,14 +12,15 @@
 //! signed instruction.
 
 use axle_diagnostics::Span;
+use axle_hir_core::ops::{ArithOp, BitOp, CmpOp};
+use axle_hir_core::ty::{HirType, ScalarSignedness};
+use axle_hir_core::verdict::{ArithOverflow, OverflowSafety};
+
 use axle_hir::build::{refresh_subtree_ids, NodeBuilder};
 use axle_hir::expr::{
     HirArithBinary, HirBitBinary, HirCmpBinary, HirConditional, HirExpr, HirExprKind,
 };
 use axle_hir::program::NodeIdAllocator;
-use axle_hir_core::ops::{ArithOp, BitOp, CmpOp};
-use axle_hir_core::ty::{HirType, ScalarSignedness};
-use axle_hir_core::verdict::{ArithOverflow, OverflowSafety};
 
 use super::divisor::MersenneDivisor;
 

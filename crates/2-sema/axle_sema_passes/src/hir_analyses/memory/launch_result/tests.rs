@@ -1,10 +1,11 @@
 //! The consumer-side proof read back off real front-end output.
 
+use axle_hir_core::ids::TypeId;
+use axle_hir_core::ty::HirType;
+
 use axle_hir::expr::HirExpr;
 use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_stmt, HirVisit};
-use axle_hir_core::ids::TypeId;
-use axle_hir_core::ty::HirType;
 
 use axle_sema_facts::ownership::retention::OwnershipFacts;
 use axle_sema_facts::ownership::strings::OwnedStringProducers;

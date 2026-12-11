@@ -32,10 +32,11 @@
 use std::collections::HashSet;
 
 use axle_common::limits::{INLINE_ALWAYS_STMT_THRESHOLD, INLINE_HINT_STMT_THRESHOLD};
-use axle_hir::program::{HirFunction, HirProgram};
 use axle_hir_core::ids::FunctionId;
 use axle_hir_core::stamp::Reason;
 use axle_hir_core::verdict::{Heat, InlineHint, InlineRequest};
+
+use axle_hir::program::{HirFunction, HirProgram};
 
 use axle_sema_decisions::{record, Blocker, Decision, Outcome, Subject};
 
@@ -232,6 +233,7 @@ pub(in crate::hir_analyses) fn folds_into_caller(
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
+
     use axle_hir::expr::HirCallTarget;
     use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 
@@ -430,9 +432,10 @@ mod tests {
     /// small, so it falls back to `Hint`, not `Always`.
     #[test]
     fn test_decide_direct_self_recursive_wrapper_is_not_always() {
-        use axle_hir::expr::{HirCallExpr, HirExpr, HirExprKind};
         use axle_hir_core::ids::HirNodeId;
         use axle_hir_core::ty::HirType;
+
+        use axle_hir::expr::{HirCallExpr, HirExpr, HirExprKind};
 
         let self_id = FunctionId::new(7);
         let arg = HirExpr::new(
@@ -479,9 +482,10 @@ mod tests {
     /// stays `Always` — only self-recursion is excluded.
     #[test]
     fn test_decide_thin_wrapper_to_other_fn_stays_always() {
-        use axle_hir::expr::{HirCallExpr, HirExpr, HirExprKind};
         use axle_hir_core::ids::HirNodeId;
         use axle_hir_core::ty::HirType;
+
+        use axle_hir::expr::{HirCallExpr, HirExpr, HirExprKind};
 
         let self_id = FunctionId::new(7);
         let other = FunctionId::new(8);
@@ -571,9 +575,10 @@ mod tests {
     #[test]
     fn test_over_budget_counts_sites_past_the_first() {
         use axle_common::limits::INLINE_ALWAYS_UNCONDITIONAL_STMT_THRESHOLD;
-        use axle_hir::expr::{HirCallExpr, HirExpr, HirExprKind};
         use axle_hir_core::ids::HirNodeId;
         use axle_hir_core::ty::HirType;
+
+        use axle_hir::expr::{HirCallExpr, HirExpr, HirExprKind};
 
         fn body(n: usize) -> HirBlock {
             HirBlock::new(

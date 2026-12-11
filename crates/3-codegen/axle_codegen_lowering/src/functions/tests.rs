@@ -2,12 +2,13 @@
 
 use axle_common::{Mutability, OwnershipKind};
 use axle_diagnostics::Span;
-use axle_hir::program::{HirFunction, HirProgram, HirTypeDef};
-use axle_hir::stmt::HirBlock;
 use axle_hir_core::ids::{ArenaId, LocalId, ParamId};
 use axle_hir_core::naming::Visibility;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::{HirAllocStrategy, ParamAbiAttrs, SelfAbiKind, SlotClass};
+
+use axle_hir::program::{HirFunction, HirProgram, HirTypeDef};
+use axle_hir::stmt::HirBlock;
 
 use axle_codegen_llvm_kernel::ir::Context;
 
@@ -166,9 +167,10 @@ fn void_function_returns_void() {
 
 // Expression + statement lowering coverage.
 
+use axle_hir_core::ids::HirNodeId;
+
 use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir::stmt::{HirStmt, HirStmtKind};
-use axle_hir_core::ids::HirNodeId;
 
 fn fn_with_body(name: &str, ret: HirType, body: HirBlock) -> HirFunction {
     HirFunction {
@@ -444,6 +446,7 @@ fn param_passthrough_compiles() {
 }
 
 use axle_common::abi::symbol;
+
 use axle_hir_exports::StdlibMetadata;
 
 use crate::error::CodegenError;

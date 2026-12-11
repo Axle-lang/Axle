@@ -37,12 +37,13 @@
 use std::collections::HashSet;
 
 use axle_common::OwnershipKind;
+use axle_hir_core::ids::LocalId;
+use axle_hir_core::ty::HirType;
+
 use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
 use axle_hir::program::{HirFunction, HirProgram};
 use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_block, walk_hir_stmt, HirVisit};
-use axle_hir_core::ids::LocalId;
-use axle_hir_core::ty::HirType;
 
 use axle_sema_facts::ownership::retention::OwnershipFacts;
 use axle_sema_facts::ownership::strings;
@@ -269,10 +270,11 @@ fn is_owning_producer(
 mod tests {
     use axle_common::Mutability;
     use axle_diagnostics::Span;
+    use axle_hir_core::ids::{FunctionId, HirNodeId, StringId};
+
     use axle_hir::expr::{HirCallExpr, HirCallTarget, HirExpr};
     use axle_hir::program::HirProgram;
     use axle_hir::stmt::{HirBlock, HirVariableDecl};
-    use axle_hir_core::ids::{FunctionId, HirNodeId, StringId};
 
     use super::*;
 

@@ -15,9 +15,10 @@
 
 use std::collections::HashSet;
 
-use axle_hir::program::{HirProgram, HirTypeDef};
 use axle_hir_core::ids::TypeId;
 use axle_hir_core::ty::HirType;
+
+use axle_hir::program::{HirProgram, HirTypeDef};
 
 use crate::error::SemanticError;
 use crate::hir_checks::harness;

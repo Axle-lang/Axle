@@ -2,10 +2,11 @@
 //! rather than left to codegen, so a mismatch is a user-facing E0001 at the
 //! operand's span instead of an internal codegen trace.
 
-use axle_ast::expression::Expression as AstExpression;
 use axle_diagnostics::Span;
-use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir_core::ty::HirType;
+
+use axle_ast::expression::Expression as AstExpression;
+use axle_hir::stmt::{HirStmt, HirStmtKind};
 
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
@@ -32,8 +33,9 @@ pub(crate) fn lower(ctx: &mut LowerCtx, value: &AstExpression, span: Span) -> Hi
 
 #[cfg(test)]
 mod tests {
-    use axle_ast::expression::{Expression, ExpressionKind};
     use axle_common::NodeId;
+
+    use axle_ast::expression::{Expression, ExpressionKind};
 
     use super::*;
 

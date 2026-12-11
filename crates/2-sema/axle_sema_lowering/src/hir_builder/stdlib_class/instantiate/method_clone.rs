@@ -14,9 +14,10 @@ use std::collections::HashSet;
 use std::mem;
 
 use axle_common::abi::stdlib_symbol;
-use axle_hir::program::{HirFunction, HirTypeDef};
 use axle_hir_core::ids::TypeId;
 use axle_hir_core::ty::HirType;
+
+use axle_hir::program::{HirFunction, HirTypeDef};
 
 use super::body_subst::BodySubstituter;
 use super::rebinding::Rebinding;

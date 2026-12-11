@@ -2,12 +2,6 @@
 
 use axle_common::{DataInit, Mutability};
 use axle_diagnostics::Span;
-use axle_hir::expr::{
-    HirArithBinary, HirArrayLen, HirAssignExpr, HirExpr, HirExprKind, HirFieldExpr, HirLValue,
-    HirNewArray, HirRangeBinary,
-};
-use axle_hir::program::{HirField, HirFunction, HirLocal, HirParameter, HirProgram, HirTypeDef};
-use axle_hir::stmt::{FillByte, HirArrayFillStmt, HirBlock, HirStmt, HirStmtKind, HirVariableDecl};
 use axle_hir_core::ids::{HirNodeId, LocalId, ParamId};
 use axle_hir_core::naming::Visibility;
 use axle_hir_core::ops::ArithOp;
@@ -16,6 +10,13 @@ use axle_hir_core::verdict::{
     AccessBytes, ArrayCountCheck, ArrayCountProof, HirAllocStrategy, HirLenSource, RangeSignedness,
     SlotClass,
 };
+
+use axle_hir::expr::{
+    HirArithBinary, HirArrayLen, HirAssignExpr, HirExpr, HirExprKind, HirFieldExpr, HirLValue,
+    HirNewArray, HirRangeBinary,
+};
+use axle_hir::program::{HirField, HirFunction, HirLocal, HirParameter, HirProgram, HirTypeDef};
+use axle_hir::stmt::{FillByte, HirArrayFillStmt, HirBlock, HirStmt, HirStmtKind, HirVariableDecl};
 
 use axle_codegen_llvm_kernel::ir::Context;
 

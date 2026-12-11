@@ -24,11 +24,12 @@
 
 use std::collections::HashMap;
 
-use axle_ast::declaration::ClassBody;
-use axle_ast::program::Program;
 use axle_common::limits::MAX_INHERITANCE_DEPTH;
 use axle_diagnostics::Span;
 use axle_hir_core::ids::TypeId;
+
+use axle_ast::declaration::ClassBody;
+use axle_ast::program::Program;
 
 use axle_hir_core::ty::hierarchy::walk_chain;
 
@@ -164,12 +165,13 @@ fn chain_ending(
 
 #[cfg(test)]
 mod tests {
+    use axle_common::NodeId;
+
     use axle_ast::declaration::{
         ClassDecl, ClassMember, Declaration, DeclarationKind, ExceptionDecl,
     };
     use axle_ast::program::Program;
     use axle_ast::types::AxleType;
-    use axle_common::NodeId;
 
     use super::*;
     use crate::error::ErrorCode;

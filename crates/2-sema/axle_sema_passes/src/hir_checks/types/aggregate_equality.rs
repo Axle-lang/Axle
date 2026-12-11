@@ -33,12 +33,13 @@
 //! Ordering needs no arm: `binary::cmp` refuses every non-numeric operand at
 //! lowering.
 
+use axle_hir_core::ops::CmpOp;
+use axle_hir_core::ty::{ArraySize, HirType};
+
 use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir::pretty;
 use axle_hir::program::HirProgram;
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
-use axle_hir_core::ops::CmpOp;
-use axle_hir_core::ty::{ArraySize, HirType};
 
 use crate::error::SemanticError;
 use crate::hir_checks::harness;

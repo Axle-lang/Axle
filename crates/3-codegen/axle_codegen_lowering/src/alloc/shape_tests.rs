@@ -6,15 +6,16 @@
 use axle_common::abi::symbol;
 use axle_common::limits::ARRAY_HEADER_SIZE;
 use axle_diagnostics::Span;
-use axle_hir::expr::{HirAllocation, HirArenaAllocation, HirExpr, HirExprKind};
-use axle_hir::program::{HirField, HirFunction, HirParameter, HirProgram, HirTypeDef};
-use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir_core::ids::{ArenaId, FunctionId, HirNodeId, ParamId, TypeId};
 use axle_hir_core::naming::Visibility;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::{
     ArrayElementCleanup, CtorDisposition, HirAllocStrategy, HirFunctionKind,
 };
+
+use axle_hir::expr::{HirAllocation, HirArenaAllocation, HirExpr, HirExprKind};
+use axle_hir::program::{HirField, HirFunction, HirParameter, HirProgram, HirTypeDef};
+use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 
 use axle_codegen_llvm_kernel::ir::Context;
 

@@ -23,9 +23,10 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 
 use axle_common::abi::symbol_dispatch;
-use axle_hir::program::{HirFunction, HirProgram};
 use axle_hir_core::ids::FunctionId;
 use axle_hir_core::verdict::Wait;
+
+use axle_hir::program::{HirFunction, HirProgram};
 
 use axle_sema_facts::call::from_hir::TraitPolicy;
 use axle_sema_facts::call::suspending::{self, FrameSuspension, SuspendingFrames};

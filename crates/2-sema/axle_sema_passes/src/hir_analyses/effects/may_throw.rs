@@ -49,12 +49,13 @@
 
 use std::collections::HashMap;
 
-use axle_hir::expr::{HirExpr, HirExprKind};
-use axle_hir::program::{HirFunction, HirProgram};
-use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
 use axle_hir_core::ids::{FunctionId, TypeId};
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::ErrorMask;
+
+use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::program::{HirFunction, HirProgram};
+use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
 
 use axle_sema_facts::call::edge::CallEdge;
 use axle_sema_facts::call::from_hir::{self, EdgeSemantics, TraitPolicy};
@@ -341,12 +342,13 @@ mod tests {
     use std::collections::HashSet;
 
     use axle_diagnostics::Span;
-    use axle_hir::expr::{HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirSpawn};
-    use axle_hir::program::{HirFunction, HirProgram, HirTypeDef};
-    use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
     use axle_hir_core::ids::{HirNodeId, ImportId, LocalId, TypeId};
     use axle_hir_core::naming::ctor_of;
     use axle_hir_core::ty::{FnAbi, FunctionSig, HirType};
+
+    use axle_hir::expr::{HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirSpawn};
+    use axle_hir::program::{HirFunction, HirProgram, HirTypeDef};
+    use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 
     use super::*;
     use crate::tests::{analyze_code, user_fn};

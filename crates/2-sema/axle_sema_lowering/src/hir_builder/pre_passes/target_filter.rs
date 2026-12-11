@@ -41,10 +41,11 @@
 
 use std::borrow::Cow;
 
+use axle_common::target::{axis, Arch, Platform, TargetFacts, TargetPredicate};
+
 use axle_ast::declaration::{Annotation, AnnotationArg, ClassMember, Declaration, DeclarationKind};
 use axle_ast::expression::{Expression, ExpressionKind};
 use axle_ast::program::Program;
-use axle_common::target::{axis, Arch, Platform, TargetFacts, TargetPredicate};
 
 use crate::hir_builder::annotation::{dedup_repeated, methods, TARGET};
 use crate::SemanticError;

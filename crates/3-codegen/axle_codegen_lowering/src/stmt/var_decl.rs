@@ -5,10 +5,11 @@
 //! seed the function-scoped heap-pointer cache so later indexed accesses skip a
 //! redundant `load ptr, ptr %arr`.
 
-use axle_hir::expr::HirExpr;
 use axle_hir_core::ids::LocalId;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::SlotClass;
+
+use axle_hir::expr::HirExpr;
 
 use axle_codegen_llvm_kernel::ir::{Addr, Value};
 

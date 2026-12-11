@@ -12,10 +12,11 @@
 use std::iter;
 
 use axle_diagnostics::Span;
-use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
 use axle_hir_core::ids::TypeId;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::HirAllocStrategy;
+
+use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
 
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::dispatch::calls::named_args;

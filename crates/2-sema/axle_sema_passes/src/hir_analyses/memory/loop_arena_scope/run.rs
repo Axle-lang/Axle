@@ -3,9 +3,10 @@
 
 use std::collections::HashSet;
 
+use axle_hir_core::ids::LocalId;
+
 use axle_hir::program::HirProgram;
 use axle_hir::stmt::{HirBlock, HirLoopMeta};
-use axle_hir_core::ids::LocalId;
 
 use axle_sema_facts::ownership::retention::OwnershipFacts;
 

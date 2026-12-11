@@ -30,16 +30,17 @@
 
 use axle_common::abi::fn_name;
 use axle_common::IntKind;
+use axle_hir_core::ids::{BuiltinId, LocalId};
+use axle_hir_core::ops::{ArithOp, CmpOp, UnaryOp};
+use axle_hir_core::tables::builtins;
+use axle_hir_core::ty::HirType;
+
 use axle_hir::expr::{
     HirAssignExpr, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirLValue, OperatorRef,
 };
 use axle_hir::program::{HirProgram, NodeIdAllocator};
 use axle_hir::stmt::{HirBlock, HirIfStmt, HirStmt, HirStmtKind, HirVariableDecl};
 use axle_hir::visitor::{walk_hir_block_mut, HirVisitMut};
-use axle_hir_core::ids::{BuiltinId, LocalId};
-use axle_hir_core::ops::{ArithOp, CmpOp, UnaryOp};
-use axle_hir_core::tables::builtins;
-use axle_hir_core::ty::HirType;
 
 pub(in crate::hir_passes) fn run(program: &mut HirProgram) {
     // Without an `abs` builtin there is nothing to rewrite; the builtin table is

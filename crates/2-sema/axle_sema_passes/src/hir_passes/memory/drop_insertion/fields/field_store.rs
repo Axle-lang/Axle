@@ -27,9 +27,10 @@
 //! snapshot pushed ahead of the store, its release handed back for the caller
 //! to splice after the store, and the place rebound to what the store places.
 
+use axle_hir_core::verdict::LeakReason;
+
 use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
 use axle_hir::stmt::HirStmt;
-use axle_hir_core::verdict::LeakReason;
 
 use axle_sema_ownership::Claim;
 

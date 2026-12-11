@@ -15,9 +15,10 @@
 //! where the binding names its new value and every reservation follows an owner
 //! that still holds it.
 
+use axle_hir_core::ids::LocalId;
+
 use axle_hir::expr::{HirAssignExpr, HirExpr, HirExprKind, HirLValue};
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
-use axle_hir_core::ids::LocalId;
 
 use super::DoubleConsume;
 use crate::hir_analyses::shared::handle_flow::flow::Binding;

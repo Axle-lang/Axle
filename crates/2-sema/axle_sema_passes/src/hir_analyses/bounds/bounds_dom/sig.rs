@@ -39,12 +39,13 @@
 //! because a buffer's header length is written only by the allocation that
 //! produced it, which rebinds the place.
 
-use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
 use axle_hir_core::ids::{HirNodeId, LocalId};
 use axle_hir_core::ops::{ArithOp, UnaryOp};
 use axle_hir_core::stamp::{PassId, Reason, Stamped};
 use axle_hir_core::ty::ScalarSignedness;
 use axle_hir_core::verdict::{BoundsCheckPolicy, HirLenSource};
+
+use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
 
 use axle_sema_decisions::{record, Blocker, Decision, Outcome, Subject};
 use axle_sema_kernel::scope::ScopeStack;

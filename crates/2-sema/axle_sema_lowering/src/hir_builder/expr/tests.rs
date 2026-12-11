@@ -3,6 +3,9 @@
 //! Each test exercises one `HirExprKind` outcome of
 //! `convert_expression` — matching, peeling, error recovery.
 
+use axle_hir_core::ids::TypeId;
+use axle_hir_core::ops::{ArithOp, BitOp, CmpOp, LogicOp};
+
 use axle_ast::declaration::Mutability;
 use axle_ast::expression::BinaryOp as AstBinaryOp;
 use axle_ast::expression::Expression;
@@ -10,8 +13,6 @@ use axle_ast::NodeId;
 use axle_hir::expr::{
     HirArithBinary, HirBitBinary, HirCmpBinary, HirExprKind, HirLogicBinary, HirRangeBinary,
 };
-use axle_hir_core::ids::TypeId;
-use axle_hir_core::ops::{ArithOp, BitOp, CmpOp, LogicOp};
 
 use super::*;
 

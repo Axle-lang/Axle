@@ -43,12 +43,12 @@
 
 use std::collections::HashSet;
 
-use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
-use axle_hir::program::{HirFunction, HirProgram};
-use axle_hir::visitor::{walk_hir_expr, HirVisit};
-use axle_hir::visitor::{walk_hir_function, walk_hir_lambda};
 use axle_hir_core::ids::FunctionId;
 use axle_hir_core::stamp::Reason;
+
+use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
+use axle_hir::program::{HirFunction, HirProgram};
+use axle_hir::visitor::{walk_hir_expr, walk_hir_function, walk_hir_lambda, HirVisit};
 
 use axle_sema_decisions::{record, Blocker, Decision, Outcome, Subject};
 
@@ -281,11 +281,12 @@ impl HirVisit for CalleeScan<'_> {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
+    use axle_hir_core::ids::{HirNodeId, LambdaId, LocalId};
+    use axle_hir_core::ty::HirType;
+
     use axle_hir::expr::{CallEffect, HirCallExpr, HirCallTarget, HirExpr, HirExprKind};
     use axle_hir::program::{HirFunction, HirLambda, HirProgram};
     use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
-    use axle_hir_core::ids::{HirNodeId, LambdaId, LocalId};
-    use axle_hir_core::ty::HirType;
 
     use super::{Blocker, Outcome, Reason, RecordedCallers, SealedCallees};
     use crate::hir_analyses::relational::methods::MethodTable;

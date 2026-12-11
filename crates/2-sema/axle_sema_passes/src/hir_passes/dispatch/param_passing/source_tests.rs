@@ -6,11 +6,12 @@
 //! that run them, and fail without the pass, are
 //! `tests/samples/compile_pass/structs/mut_param_*.axle`.
 
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::ParamPassing;
+
 use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
 use axle_hir::program::HirProgram;
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
-use axle_hir_core::ty::HirType;
-use axle_hir_core::verdict::ParamPassing;
 
 use crate::error::ErrorCode;
 use crate::tests::{analyze_code, analyze_code_uninlined, user_fn};

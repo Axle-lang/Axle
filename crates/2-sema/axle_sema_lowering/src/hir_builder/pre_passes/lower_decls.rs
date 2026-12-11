@@ -14,15 +14,16 @@
 
 use std::collections::HashMap;
 
+use axle_diagnostics::Span;
+use axle_hir_core::ids::{FunctionId, TypeId};
+use axle_hir_core::naming;
+
 use axle_ast::declaration::{
     ClassBody, ClassDecl, ClassMember, ConstructorDecl, EnumDecl, ExceptionDecl, FunctionDecl,
     HasGenericParams, StructDecl, TraitDecl, TraitImpl, TypeAliasDecl,
 };
 use axle_ast::statement::Block;
-use axle_diagnostics::Span;
 use axle_hir::program::DeclaredKind;
-use axle_hir_core::ids::{FunctionId, TypeId};
-use axle_hir_core::naming;
 
 use super::impl_index::ImplIndex;
 use crate::error::msg::internal::pre_pass_label;
@@ -441,10 +442,11 @@ fn lower_destructor(ctx: &mut LowerCtx, class_name: &str, body: &Block, span: Sp
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::expr::HirExprKind;
-    use axle_hir::stmt::HirStmtKind;
     use axle_hir_core::naming;
     use axle_hir_core::verdict::HirFunctionKind;
+
+    use axle_hir::expr::HirExprKind;
+    use axle_hir::stmt::HirStmtKind;
 
     use crate::tests::analyze_code;
 

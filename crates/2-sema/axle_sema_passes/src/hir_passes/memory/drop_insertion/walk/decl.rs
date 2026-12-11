@@ -22,12 +22,13 @@
 //! registers directly.
 
 use axle_common::Mutability;
-use axle_hir::build::NodeBuilder;
-use axle_hir::expr::{HirExprKind, HirLValue};
-use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir_core::ids::LocalId;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::{ArrayElementCleanup, PointerNullability};
+
+use axle_hir::build::NodeBuilder;
+use axle_hir::expr::{HirExprKind, HirLValue};
+use axle_hir::stmt::{HirStmt, HirStmtKind};
 
 use axle_sema_facts::ownership::rc::scope_exit_dec_due;
 

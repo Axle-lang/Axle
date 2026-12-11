@@ -29,11 +29,12 @@
 //! release the walk would refuse. `drop_insertion` refuses a program where the
 //! refined solve loses a verdict the early one had.
 
-use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
-use axle_hir::program::HirProgram;
 use axle_hir_core::ids::{FunctionId, LocalId};
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::ResultAlias;
+
+use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
+use axle_hir::program::HirProgram;
 
 use axle_sema_facts::call::trait_rows::TraitRows;
 use axle_sema_facts::ownership::retention::OwnershipFacts;

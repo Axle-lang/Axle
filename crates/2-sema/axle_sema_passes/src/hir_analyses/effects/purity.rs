@@ -52,11 +52,12 @@
 use std::collections::HashMap;
 
 use axle_common::abi::libm_symbol;
+use axle_hir_core::ids::FunctionId;
+use axle_hir_core::verdict::{MemoryEffect, PurityInfo};
+
 use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir::program::{HirFunction, HirProgram};
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
-use axle_hir_core::ids::FunctionId;
-use axle_hir_core::verdict::{MemoryEffect, PurityInfo};
 
 use crate::hir_analyses::purity_compose::{self, Stripped};
 
@@ -364,16 +365,17 @@ impl<'a> PurityWalker<'a> {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
+    use axle_hir_core::ids::{GlobalId, HirNodeId, LocalId, ParamId, TypeId};
+    use axle_hir_core::ops::{ArithOp, CmpOp, IncDecOp, UnaryOp};
+    use axle_hir_core::ty::{HirType, ScalarSignedness};
+    use axle_hir_core::verdict::{AccessBytes, HirLenSource};
+
     use axle_hir::expr::{
         HirArithBinary, HirAssignExpr, HirCallExpr, HirCallTarget, HirCmpBinary, HirConditional,
         HirExprKind, HirFieldExpr, HirIncDecExpr, HirIndexExpr, HirLValue, HirUnaryExpr,
     };
     use axle_hir::program::HirFunction;
     use axle_hir::stmt::{HirLoopMeta, HirStmt, HirStmtKind, HirWhileStmt};
-    use axle_hir_core::ids::{GlobalId, HirNodeId, LocalId, ParamId, TypeId};
-    use axle_hir_core::ops::{ArithOp, CmpOp, IncDecOp, UnaryOp};
-    use axle_hir_core::ty::{HirType, ScalarSignedness};
-    use axle_hir_core::verdict::{AccessBytes, HirLenSource};
 
     use super::*;
 

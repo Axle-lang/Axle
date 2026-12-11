@@ -20,10 +20,11 @@
 //! value reaching the slot, and a value the compiler computes itself is one it
 //! can hold to that claim.
 
+use axle_hir_core::ty::HirType;
+
 use axle_ast::expression::UnaryOp as AstUnaryOp;
 use axle_ast::expression::{Expression as AstExpression, ExpressionKind as AstExprKind};
 use axle_hir::expr::HirExpr;
-use axle_hir_core::ty::HirType;
 
 use super::unary;
 use crate::hir_builder::ctx::LowerCtx;
@@ -87,9 +88,10 @@ fn lower_typed(ctx: &mut LowerCtx, e: &AstExpression, slot: &HirType) -> HirExpr
 
 #[cfg(test)]
 mod tests {
+    use axle_diagnostics::Span;
+
     use axle_ast::expression::BinaryOp as AstBinaryOp;
     use axle_ast::NodeId;
-    use axle_diagnostics::Span;
 
     use super::*;
 

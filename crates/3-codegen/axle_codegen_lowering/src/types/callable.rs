@@ -11,9 +11,10 @@
 //! two would agree until one of them was edited.
 
 use axle_common::IntBits;
-use axle_hir::program::HirParameter;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::ParamPassing;
+
+use axle_hir::program::HirParameter;
 
 use axle_codegen_llvm_kernel::calls::{CallShape, FnParams};
 use axle_codegen_llvm_kernel::types::{FnRepr, Packing, Repr, StructRepr};

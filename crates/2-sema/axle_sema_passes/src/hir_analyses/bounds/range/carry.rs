@@ -20,9 +20,6 @@
 //! re-deciding whether it is one.
 
 use axle_common::IntKind;
-use axle_hir::expr::{
-    HirArithBinary, HirCallExpr, HirCastExpr, HirCompoundExpr, HirIncDecExpr, HirUnaryExpr,
-};
 use axle_hir_core::ops::{ArithOp, CompoundOp, IncDecOp, UnaryOp};
 use axle_hir_core::stamp::{PassId, Reason, Stamped};
 use axle_hir_core::verdict::{ArithFit, OverflowSafety, ProvenRange};
@@ -30,6 +27,10 @@ use axle_interval::arith_fit::{
     arith_verdict, value_verdict, ArithKind, ArithObligation, FitVerdict, ValueObligation, Window,
 };
 use axle_interval::Interval;
+
+use axle_hir::expr::{
+    HirArithBinary, HirCallExpr, HirCastExpr, HirCompoundExpr, HirIncDecExpr, HirUnaryExpr,
+};
 
 use crate::hir_analyses::nonneg_facts::{interval_proves_nonneg, SRC_RANGE};
 use crate::hir_analyses::range::env::Env;
@@ -308,11 +309,12 @@ pub(super) fn narrowing_fit(c: &mut HirCastExpr, operand: Interval, target: Opti
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::expr::{HirExpr, HirExprKind};
     use axle_hir_core::ids::HirNodeId;
     use axle_hir_core::ops::{ArithOp, CastKind};
     use axle_hir_core::ty::{HirType, ScalarSignedness};
     use axle_hir_core::verdict::NarrowingFit;
+
+    use axle_hir::expr::{HirExpr, HirExprKind};
 
     use super::*;
 

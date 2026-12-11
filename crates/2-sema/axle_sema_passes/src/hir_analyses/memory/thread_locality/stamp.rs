@@ -5,15 +5,16 @@
 
 use std::collections::{HashMap, HashSet};
 
+use axle_hir_core::ids::{FunctionId, HirNodeId, TypeId};
+use axle_hir_core::stamp::Reason;
+use axle_hir_core::verdict::{ArrayElementCleanup, RefcountAtomicity};
+
 use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir::program::HirProgram;
 use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir::visitor::{
     walk_hir_expr, walk_hir_expr_mut, walk_hir_stmt, walk_hir_stmt_mut, HirVisit, HirVisitMut,
 };
-use axle_hir_core::ids::{FunctionId, HirNodeId, TypeId};
-use axle_hir_core::stamp::Reason;
-use axle_hir_core::verdict::{ArrayElementCleanup, RefcountAtomicity};
 
 use axle_sema_decisions::{record, Blocker, Decision, Outcome, Subject};
 use axle_sema_facts::cfg::unwind;
@@ -275,13 +276,14 @@ impl HirVisitMut for AtomicityStamper<'_> {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::expr::{HirArraySegment, HirAwait};
-    use axle_hir::program::HirTypeDef;
-    use axle_hir::stmt::HirBlock;
     use axle_hir_core::ids::{FunctionId, HirNodeId};
     use axle_hir_core::naming::Visibility;
     use axle_hir_core::ty::{ArraySize, HirType};
     use axle_hir_core::verdict::HirAllocStrategy;
+
+    use axle_hir::expr::{HirArraySegment, HirAwait};
+    use axle_hir::program::HirTypeDef;
+    use axle_hir::stmt::HirBlock;
 
     use super::*;
 

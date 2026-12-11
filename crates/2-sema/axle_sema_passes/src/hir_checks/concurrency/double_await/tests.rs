@@ -1,10 +1,11 @@
 use axle_common::Mutability;
 use axle_diagnostics::Span;
+use axle_hir_core::ids::{HirNodeId, LocalId};
+use axle_hir_core::ty::HirType;
+
 use axle_hir::expr::{HirAwait, HirAwaitTimeout, HirExpr, HirExprKind};
 use axle_hir::program::{HirFunction, HirLocal};
 use axle_hir::stmt::{HirElse, HirStmt, HirStmtKind, HirVariableDecl};
-use axle_hir_core::ids::{HirNodeId, LocalId};
-use axle_hir_core::ty::HirType;
 
 use crate::error::{ErrorCode, SemanticError};
 use crate::hir_analyses::shared::handle_flow::{self, ParamSummaries};

@@ -28,8 +28,9 @@
 
 use std::collections::{HashMap, HashSet};
 
-use axle_hir::program::HirFunction;
 use axle_hir_core::ids::{HirNodeId, LocalId};
+
+use axle_hir::program::HirFunction;
 
 use axle_sema_facts::ownership::retention::OwnershipFacts;
 use axle_sema_kernel::dataflow::lattice::{Lattice, MapLattice};
@@ -250,15 +251,16 @@ fn transfer(effect: &NodeEffect, in_state: &State) -> State {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
+    use axle_hir_core::ids::{LocalId, TypeId};
+    use axle_hir_core::ty::{ArraySize, HirType};
+    use axle_hir_core::verdict::HirAllocStrategy;
+
     use axle_hir::expr::{HirAllocation, HirAssignExpr, HirExpr, HirExprKind, HirLValue};
     use axle_hir::program::{HirFunction, HirProgram};
     use axle_hir::stmt::{
         HirBlock, HirForLoopStmt, HirForOfStmt, HirForPattern, HirIfStmt, HirStmt, HirStmtKind,
         HirVariableDecl, HirWhileStmt,
     };
-    use axle_hir_core::ids::{LocalId, TypeId};
-    use axle_hir_core::ty::{ArraySize, HirType};
-    use axle_hir_core::verdict::HirAllocStrategy;
 
     use super::*;
 

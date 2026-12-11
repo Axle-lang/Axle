@@ -7,9 +7,10 @@
 
 use std::collections::HashMap;
 
-use axle_hir::program::HirProgram;
 use axle_hir_core::ids::{FunctionId, TypeId};
 use axle_hir_core::verdict::Finalization;
+
+use axle_hir::program::HirProgram;
 
 /// What tearing each class down *does*, for the tier decisions that ask.
 ///

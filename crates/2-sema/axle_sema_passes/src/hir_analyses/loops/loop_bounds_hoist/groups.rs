@@ -37,15 +37,16 @@ use std::collections::HashSet;
 use axle_common::span_width::SpanWidth;
 use axle_common::word_access::{WordAccess, WordGuard};
 use axle_common::IntKind;
+use axle_hir_core::ids::LocalId;
+use axle_hir_core::stamp::{PassId, Reason, Stamped};
+use axle_hir_core::tables::builtins;
+use axle_hir_core::verdict::{BoundsCheckPolicy, HirLenSource, HirPrecheckWindow};
+
 use axle_hir::build::refresh_subtree_ids;
 use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind, HirLValue};
 use axle_hir::program::NodeIdAllocator;
 use axle_hir::stmt::{HirBlock, HirBoundsPrecheck, HirPrecheckLevel};
 use axle_hir::visitor::{walk_hir_expr_mut, walk_hir_lvalue_mut, HirVisitMut};
-use axle_hir_core::ids::LocalId;
-use axle_hir_core::stamp::{PassId, Reason, Stamped};
-use axle_hir_core::tables::builtins;
-use axle_hir_core::verdict::{BoundsCheckPolicy, HirLenSource, HirPrecheckWindow};
 
 use axle_sema_decisions::record;
 use axle_sema_facts::loops::canon::AtomKey;

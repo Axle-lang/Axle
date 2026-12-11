@@ -32,13 +32,14 @@
 
 use std::collections::{HashMap, HashSet};
 
+use axle_hir_core::ids::{FunctionId, MethodId, TypeId};
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::{CallerBuffers, ErrorMask, ErrorRanks, Rethrow};
+
 use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
 use axle_hir::program::HirProgram;
 use axle_hir::stmt::{HirCatchClause, HirStmt, HirStmtKind, HirTryCatchStmt};
 use axle_hir::visitor::{walk_hir_expr_mut, walk_hir_stmt_mut, HirVisitMut};
-use axle_hir_core::ids::{FunctionId, MethodId, TypeId};
-use axle_hir_core::ty::HirType;
-use axle_hir_core::verdict::{CallerBuffers, ErrorMask, ErrorRanks, Rethrow};
 
 use super::call_effects_tables::{catch_ranks, handle_ctors, inherited_ctors};
 
@@ -378,10 +379,11 @@ impl HirVisitMut for CallEffectPass<'_> {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
     use axle_hir_core::ids::{HirNodeId, LocalId, MethodId, TypeId};
     use axle_hir_core::ty::HirType;
     use axle_hir_core::vector::{VectorElem, VectorOp, VectorShape};
+
+    use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 
     use crate::tests::{analyze_code, user_fn};
 

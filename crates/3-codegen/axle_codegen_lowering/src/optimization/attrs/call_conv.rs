@@ -20,9 +20,10 @@
 //! here beside the verdict.
 
 use axle_common::abi::LLVM_CALLCONV_FAST;
-use axle_hir::program::HirFunction;
 use axle_hir_core::ids::FunctionId;
 use axle_hir_core::verdict::CallConvention;
+
+use axle_hir::program::HirFunction;
 
 use axle_codegen_llvm_kernel::annotate;
 use axle_codegen_llvm_kernel::ir::CallSite;

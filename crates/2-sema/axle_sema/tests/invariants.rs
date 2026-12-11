@@ -9,12 +9,13 @@
 use std::mem;
 
 use axle_common::abi::fn_name;
-use axle_hir::program::HirTypeDef;
-use axle_hir::stmt::HirStmtKind;
-use axle_hir::visitor;
 use axle_hir_core::tables::builtins;
 use axle_hir_core::ty::{ArraySize, HirType};
 use axle_hir_core::verdict::Finalization;
+
+use axle_hir::program::HirTypeDef;
+use axle_hir::stmt::HirStmtKind;
+use axle_hir::visitor;
 use axle_hir_exports::StdlibMetadata;
 
 use axle_lexer::tokenize;
@@ -424,9 +425,10 @@ fn spawn_launch_carries_unwind_cleanup_stamp() {
     let hir = analyze_with_opts(&program, AnalyzeOptions::with_stdlib(stdlib_metadata()))
         .expect("must analyze cleanly");
 
+    use axle_hir_core::ids::HirNodeId;
+
     use axle_hir::expr::{HirExpr, HirExprKind};
     use axle_hir::visitor::HirVisit;
-    use axle_hir_core::ids::HirNodeId;
     struct SpawnSites {
         sites: Vec<(HirNodeId, usize)>,
     }
@@ -1387,10 +1389,11 @@ fn a_refused_declaration_leaves_the_library_class_intact() {
 /// cancelled.
 #[test]
 fn a_conditionally_stored_handle_is_cleared_by_the_store() {
+    use axle_hir_core::ids::LocalId;
+
     use axle_hir::expr::{HirExpr, HirExprKind};
     use axle_hir::stmt::{HirStmt, HirStmtKind};
     use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
-    use axle_hir_core::ids::LocalId;
 
     /// The locals a `CancelFutureHandle` statement names in `f`'s body.
     fn cancelled(f: &axle_hir::program::HirFunction) -> Vec<LocalId> {
@@ -1610,10 +1613,11 @@ fn a_conditionally_stored_handle_is_cleared_by_the_store() {
 fn a_call_site_never_releases_a_local_on_its_own_list_and_its_withheld_list() {
     use std::collections::HashSet;
 
+    use axle_hir_core::ids::LocalId;
+
     use axle_hir::expr::{HirExpr, HirExprKind};
     use axle_hir::stmt::HirStmt;
     use axle_hir::visitor::{walk_hir_expr, HirVisit};
-    use axle_hir_core::ids::LocalId;
 
     #[derive(Default)]
     struct LocalReads {

@@ -26,8 +26,9 @@
 //! decision: a fourth lands here as a compile error rather than as an arm
 //! nobody wrote.
 
-use axle_hir::program::HirFunction;
 use axle_hir_core::verdict::{InlineHint, InlineRequest};
+
+use axle_hir::program::HirFunction;
 
 use axle_codegen_llvm_kernel::annotate::AttrKind;
 

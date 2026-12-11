@@ -29,6 +29,7 @@ fn method_call_emits_error_when_receiver_has_no_method() {
 #[test]
 fn builtin_class_method_call_uses_real_return_type() {
     use axle_hir_core::ty::HirType;
+
     use axle_hir_exports::StdlibMetadata;
 
     let mut meta = StdlibMetadata::empty();
@@ -78,10 +79,11 @@ fn builtin_class_method_call_uses_real_return_type() {
 /// `B` where an `A` was expected — a silent miscompile.
 #[test]
 fn method_call_picks_overload_by_unrelated_class_arg() {
-    use axle_hir::program::{HirFunction, HirParameter, HirTypeDef};
     use axle_hir_core::ids::{LocalId, ParamId};
     use axle_hir_core::ty::HirType;
     use axle_hir_core::verdict::HirFunctionKind;
+
+    use axle_hir::program::{HirFunction, HirParameter, HirTypeDef};
 
     use crate::hir_builder::ctx::MethodEntry;
     use crate::hir_builder::scope::{Symbol, SymbolKind};
@@ -241,10 +243,11 @@ fn method_call_picks_overload_by_unrelated_class_arg() {
 /// leaves the return type as `TypeParam(0)`.
 #[test]
 fn method_call_inherited_generic_method_substitutes_receiver_type_args() {
-    use axle_hir::program::{HirFunction, HirParameter, HirTypeDef};
     use axle_hir_core::ids::{LocalId, ParamId};
     use axle_hir_core::ty::HirType;
     use axle_hir_core::verdict::HirFunctionKind;
+
+    use axle_hir::program::{HirFunction, HirParameter, HirTypeDef};
 
     use crate::hir_builder::ctx::MethodEntry;
     use crate::hir_builder::scope::{Symbol, SymbolKind};
@@ -379,10 +382,11 @@ fn method_call_inherited_generic_method_substitutes_receiver_type_args() {
 /// ABI / signature mismatch downstream.
 #[test]
 fn method_call_static_method_injects_no_receiver() {
-    use axle_hir::program::{HirFunction, HirParameter, HirTypeDef};
     use axle_hir_core::ids::{LocalId, ParamId};
     use axle_hir_core::ty::HirType;
     use axle_hir_core::verdict::HirFunctionKind;
+
+    use axle_hir::program::{HirFunction, HirParameter, HirTypeDef};
 
     use crate::hir_builder::ctx::MethodEntry;
     use crate::hir_builder::scope::{Symbol, SymbolKind};

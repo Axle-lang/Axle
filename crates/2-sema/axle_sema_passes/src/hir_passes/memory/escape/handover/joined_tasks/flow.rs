@@ -12,10 +12,11 @@
 
 use std::collections::HashMap;
 
+use axle_hir_core::ids::{HirNodeId, LocalId};
+
 use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
-use axle_hir_core::ids::{HirNodeId, LocalId};
 
 use axle_sema_facts::cfg::descent::{Descend, Part};
 use axle_sema_kernel::dataflow::pending::{ExitKind, ObligationEffect, ObligationId};

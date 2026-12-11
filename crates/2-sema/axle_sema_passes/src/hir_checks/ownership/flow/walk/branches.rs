@@ -7,8 +7,9 @@
 //! forget body-local bindings between iterations so a fresh `let b = …` rebind
 //! does not smear iter N's terminal state into iter N+1's entry.
 
-use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir_core::ids::LocalId;
+
+use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 
 use axle_sema_facts::cfg::loop_parts::{LoopParts, TestOrder};
 use axle_sema_kernel::dataflow;

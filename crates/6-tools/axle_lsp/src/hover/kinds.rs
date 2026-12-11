@@ -8,8 +8,9 @@
 //! Exit invariant: a short, source-flavoured label string.
 
 use axle_common::abi::stdlib_naming;
-use axle_hir::expr::{HirCallTarget, HirExprKind};
 use axle_hir_core::tables::builtins;
+
+use axle_hir::expr::{HirCallTarget, HirExprKind};
 
 use crate::hover::hover_docs::DocCtx;
 use crate::hover::render;

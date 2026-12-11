@@ -8,8 +8,14 @@
 //! default) and passes the receiver in the shape that body's own `self` slot
 //! declares.
 
-use axle_ast::declaration::OwnershipKind;
 use axle_common::id_alloc::IdAllocator;
+use axle_hir_core::ids::{FunctionId, TypeId};
+use axle_hir_core::naming;
+use axle_hir_core::naming::Visibility;
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::{AccessBytes, ClassOrigin, HirFunctionKind, SelfAbiKind};
+
+use axle_ast::declaration::OwnershipKind;
 use axle_hir::expr::{
     HirAssignExpr, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirFieldExpr, HirLValue,
 };
@@ -17,11 +23,6 @@ use axle_hir::program::{
     HirField, HirFunction, HirParameter, HirTraitMethod, HirTypeDef, TraitBoxRow,
 };
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
-use axle_hir_core::ids::{FunctionId, TypeId};
-use axle_hir_core::naming;
-use axle_hir_core::naming::Visibility;
-use axle_hir_core::ty::HirType;
-use axle_hir_core::verdict::{AccessBytes, ClassOrigin, HirFunctionKind, SelfAbiKind};
 
 use super::{type_name_of, BoxKind, Boxable};
 use crate::hir_builder::ctx::LowerCtx;

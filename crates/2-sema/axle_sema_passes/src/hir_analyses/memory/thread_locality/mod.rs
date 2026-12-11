@@ -62,13 +62,14 @@ pub(crate) use run::run;
 mod tests {
     use axle_common::OwnershipKind;
     use axle_diagnostics::Span;
-    use axle_hir::expr::{HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirSpawn};
-    use axle_hir::program::{HirField, HirFunction, HirParameter, HirProgram, HirTypeDef};
-    use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
     use axle_hir_core::ids::{FunctionId, HirNodeId, ParamId, TypeId};
     use axle_hir_core::naming::Visibility;
     use axle_hir_core::ty::{ArraySize, FnAbi, HirType};
     use axle_hir_core::verdict::HirFunctionKind;
+
+    use axle_hir::expr::{HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirSpawn};
+    use axle_hir::program::{HirField, HirFunction, HirParameter, HirProgram, HirTypeDef};
+    use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 
     use super::*;
 

@@ -13,8 +13,9 @@
 
 use std::collections::HashMap;
 
-use axle_hir::program::HirProgram;
 use axle_hir_core::ids::FunctionId;
+
+use axle_hir::program::HirProgram;
 
 use super::flow::Binding;
 use super::handles::Handles;

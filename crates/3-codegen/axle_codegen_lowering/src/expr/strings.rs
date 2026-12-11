@@ -15,6 +15,7 @@
 use axle_common::abi::symbol;
 use axle_common::limits::STRING_CONCAT_VARIADIC_MIN_PARTS;
 use axle_common::IntBits;
+
 use axle_hir::expr::HirExpr;
 use axle_hir_exports::InternalRole;
 
@@ -110,11 +111,12 @@ fn lower_pair<'ctx, 'hir>(
 mod tests {
     use axle_common::abi::{fn_name, mod_path, stdlib_symbol, symbol};
     use axle_diagnostics::Span;
+    use axle_hir_core::ids::{HirNodeId, StringId};
+    use axle_hir_core::ty::HirType;
+
     use axle_hir::expr::{HirExpr, HirExprKind};
     use axle_hir::program::{HirFunction, HirProgram};
     use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
-    use axle_hir_core::ids::{HirNodeId, StringId};
-    use axle_hir_core::ty::HirType;
 
     use axle_codegen_llvm_kernel::ir::Context;
 

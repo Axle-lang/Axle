@@ -24,6 +24,7 @@
 //! (`PendingException` carries it).
 
 use axle_common::IntKind;
+
 use axle_hir::expr::WithheldLevel;
 use axle_hir::stmt::HirStmt;
 

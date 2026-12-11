@@ -11,11 +11,12 @@
 
 use std::collections::HashSet;
 
+use axle_hir_core::ids::{FunctionId, TypeId};
+use axle_hir_core::ty::HirType;
+
 use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir::program::HirFunction;
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
-use axle_hir_core::ids::{FunctionId, TypeId};
-use axle_hir_core::ty::HirType;
 
 /// The functions and types a function names outside its call sites.
 #[derive(Debug, Default)]
@@ -78,9 +79,10 @@ impl HirVisit for BodyReferences {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
+    use axle_hir_core::ids::{HirNodeId, LocalId};
+
     use axle_hir::program::{HirLocal, HirParameter};
     use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
-    use axle_hir_core::ids::{HirNodeId, LocalId};
 
     use super::*;
 

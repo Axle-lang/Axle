@@ -24,6 +24,7 @@ use axle_hir_core::ids::BuiltinId;
 use axle_hir_core::naming;
 use axle_hir_core::naming::Visibility;
 use axle_hir_core::tables::builtins;
+
 use axle_hir_exports::{HirClassExport, HirFunctionExport};
 
 use crate::completion::{format_type_ref, stdlib_static_export};

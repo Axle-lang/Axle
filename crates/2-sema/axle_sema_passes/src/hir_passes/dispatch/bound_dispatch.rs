@@ -39,11 +39,12 @@
 
 use std::collections::HashMap;
 
+use axle_hir_core::ids::{FunctionId, TypeId};
+use axle_hir_core::ty::HirType;
+
 use axle_hir::expr::{HirCallExpr, HirCallTarget, HirExpr, HirExprKind};
 use axle_hir::program::{HirProgram, HirTypeDef, ImplMethod, NodeIdAllocator};
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
-use axle_hir_core::ids::{FunctionId, TypeId};
-use axle_hir_core::ty::HirType;
 
 use super::sole_class_bodies::SoleClassBodies;
 use super::value_type_bodies::ValueTypeBodies;
@@ -252,11 +253,12 @@ impl HirVisitMut for Retargeter<'_> {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
+    use axle_hir_core::ids::{FunctionId, HirNodeId, TypeId};
+    use axle_hir_core::ty::HirType;
+
     use axle_hir::expr::HirCallExpr;
     use axle_hir::program::{HirFunction, HirTraitMethod, HirTypeDef};
     use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
-    use axle_hir_core::ids::{FunctionId, HirNodeId, TypeId};
-    use axle_hir_core::ty::HirType;
 
     use super::*;
 

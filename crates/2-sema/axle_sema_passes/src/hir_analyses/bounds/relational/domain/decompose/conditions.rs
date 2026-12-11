@@ -2,9 +2,10 @@
 //! tables (`&&` / `||` / `!`) and fold a comparison into the keyed
 //! `(DiffKey, MaxBound)` edges it proves under a given truth value.
 
-use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir_core::ids::ParamId;
 use axle_hir_core::ops::{CmpOp, LogicOp, UnaryOp};
+
+use axle_hir::expr::{HirExpr, HirExprKind};
 
 use axle_sema_kernel::relational::{DiffKey, MaxBound};
 
@@ -133,10 +134,11 @@ pub(crate) fn to_edge(keys: &mut KeyMap, r: Rel) -> Option<(DiffKey, MaxBound)> 
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::expr::HirCmpBinary;
     use axle_hir_core::ids::{HirNodeId, LocalId};
     use axle_hir_core::ops::ArithOp;
     use axle_hir_core::ty::{HirType, ScalarSignedness};
+
+    use axle_hir::expr::HirCmpBinary;
 
     use super::*;
 

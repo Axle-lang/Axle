@@ -175,6 +175,10 @@ fn update_writes_only(
 mod tests {
     use axle_common::Mutability;
     use axle_diagnostics::Span;
+    use axle_hir_core::ids::{HirNodeId, LambdaId, LocalId};
+    use axle_hir_core::ops::UnaryOp;
+    use axle_hir_core::ty::HirType;
+
     use axle_hir::expr::{
         HirAssignExpr, HirCallTarget, HirExpr, HirExprKind, HirLValue, HirUnaryExpr,
     };
@@ -183,9 +187,6 @@ mod tests {
         HirBlock, HirElse, HirForLoopStmt, HirIfStmt, HirStmt, HirStmtKind, HirVariableDecl,
     };
     use axle_hir::visitor::HirVisitMut;
-    use axle_hir_core::ids::{HirNodeId, LambdaId, LocalId};
-    use axle_hir_core::ops::UnaryOp;
-    use axle_hir_core::ty::HirType;
 
     use super::pattern::{detect_monotonic_flag_pattern, ForbiddenLocals};
     use super::{header_owns_its_induction, Rewriter};
@@ -627,8 +628,9 @@ mod tests {
 
     /// Build a value-position `Closure` capturing each of `locals` by value.
     fn closure_capturing(locals: &[u32]) -> HirExpr {
-        use axle_hir::expr::{Capture, CaptureMode, CaptureSource, EnvTier, HirClosure};
         use axle_hir_core::ids::FunctionId;
+
+        use axle_hir::expr::{Capture, CaptureMode, CaptureSource, EnvTier, HirClosure};
         let captures = locals
             .iter()
             .map(|&id| Capture {

@@ -10,12 +10,13 @@
 //! resolves SIMD lane extraction, requires an integer index (shared with the
 //! write path), and stamps the `BoundsCheckPolicy` codegen reads.
 
-use axle_ast::expression::{Expression as AstExpression, ExpressionKind};
 use axle_diagnostics::Span;
-use axle_hir::expr::{HirArraySegment, HirExpr, HirExprKind, HirIndexExpr};
-use axle_hir::program::HirTypeDef;
 use axle_hir_core::ty::{ArraySize, HirType, TupleShape};
 use axle_hir_core::verdict::{AccessBytes, HirAllocStrategy, IndexSignedness};
+
+use axle_ast::expression::{Expression as AstExpression, ExpressionKind};
+use axle_hir::expr::{HirArraySegment, HirExpr, HirExprKind, HirIndexExpr};
+use axle_hir::program::HirTypeDef;
 
 use axle_sema_facts::cfg::unwind;
 

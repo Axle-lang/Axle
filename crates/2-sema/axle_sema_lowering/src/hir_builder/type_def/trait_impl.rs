@@ -20,15 +20,16 @@
 
 use std::collections::HashSet;
 
+use axle_diagnostics::Span;
+use axle_hir_core::ids::TypeId;
+use axle_hir_core::naming;
+use axle_hir_core::ty::HirType;
+
 use axle_ast::declaration::{
     Parameter, ReservedSlot, TraitDecl, TraitImpl, TraitImplBody, TraitImplMethod, TraitMethod,
 };
 use axle_ast::statement::Block;
 use axle_ast::types::AxleType;
-use axle_diagnostics::Span;
-use axle_hir_core::ids::TypeId;
-use axle_hir_core::naming;
-use axle_hir_core::ty::HirType;
 
 use axle_hir::program::{HirFunction, HirTypeDef, ImplMethod};
 

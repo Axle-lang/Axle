@@ -14,11 +14,12 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_diagnostics::Span;
+use axle_hir_core::ids::{LocalId, ParamId};
+use axle_hir_core::ty::HirType;
+
 use axle_hir::expr::{CaptureSource, HirExpr, HirExprKind, HirLValue};
 use axle_hir::stmt::HirBlock;
 use axle_hir::visitor::{walk_hir_expr, walk_hir_expr_mut, walk_hir_lvalue, HirVisit, HirVisitMut};
-use axle_hir_core::ids::{LocalId, ParamId};
-use axle_hir_core::ty::HirType;
 
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::function_ctx::FunctionCtx;
@@ -227,11 +228,12 @@ impl HirVisitMut for CaptureRewrite<'_> {
 
 #[cfg(test)]
 mod tests {
+    use axle_hir_core::ids::FunctionId;
+    use axle_hir_core::ty::HirType;
+
     use axle_hir::expr::{CaptureSource, HirExpr, HirExprKind};
     use axle_hir::program::{HirFunction, HirProgram};
     use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
-    use axle_hir_core::ids::FunctionId;
-    use axle_hir_core::ty::HirType;
 
     use crate::tests::{analyze_code_uninlined, raised_codes};
 

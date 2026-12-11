@@ -16,6 +16,12 @@
 
 use axle_common::Mutability;
 use axle_diagnostics::Span;
+use axle_hir_core::ids::LocalId;
+use axle_hir_core::ops::{ArithOp, CmpOp};
+use axle_hir_core::ty::{HirType, ScalarSignedness};
+use axle_hir_core::vector::VectorOp;
+use axle_hir_core::verdict::FpMode;
+
 use axle_hir::build::NodeBuilder;
 use axle_hir::expr::{
     HirArithBinary, HirCmpBinary, HirExpr, HirExprKind, HirIndexExpr, HirRangeBinary,
@@ -24,11 +30,6 @@ use axle_hir::program::HirLocal;
 use axle_hir::stmt::{
     HirBlock, HirForLoopStmt, HirForOfStmt, HirForPattern, HirStmt, HirStmtKind, HirVariableDecl,
 };
-use axle_hir_core::ids::LocalId;
-use axle_hir_core::ops::{ArithOp, CmpOp};
-use axle_hir_core::ty::{HirType, ScalarSignedness};
-use axle_hir_core::vector::VectorOp;
-use axle_hir_core::verdict::FpMode;
 
 use crate::hir_passes::loops::auto_vectorize::bounds::{IndexedBuffer, LaneSpan};
 use crate::hir_passes::loops::auto_vectorize::refusal::{

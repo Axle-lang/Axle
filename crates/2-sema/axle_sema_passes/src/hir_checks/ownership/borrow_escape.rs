@@ -40,12 +40,13 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_common::OwnershipKind;
+use axle_hir_core::ty::HirType;
+
 use axle_hir::expr::{HirExpr, HirExprKind, HirLValue, PlaceRef};
 use axle_hir::program::{HirFunction, HirProgram};
 use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir::visitor;
 use axle_hir::visitor::HirVisit;
-use axle_hir_core::ty::HirType;
 
 use axle_sema_facts::ownership::escape;
 
@@ -333,11 +334,12 @@ impl HirVisit for BorrowEscapeVisitor<'_> {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
+    use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, ParamId, TypeId};
+    use axle_hir_core::verdict::{AccessBytes, HirFunctionKind, HirLenSource};
+
     use axle_hir::expr::HirConditional;
     use axle_hir::program::{HirParameter, HirProgram, HirTypeDef};
     use axle_hir::stmt::HirBlock;
-    use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, ParamId, TypeId};
-    use axle_hir_core::verdict::{AccessBytes, HirFunctionKind, HirLenSource};
 
     use super::*;
     use crate::error::ErrorCode;

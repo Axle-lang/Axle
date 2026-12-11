@@ -9,10 +9,11 @@
 
 use std::mem;
 
+use axle_hir_core::ids::LocalId;
+
 use axle_hir::stmt::{HirStmt, HirStmtKind, HirTryCatchStmt};
 use axle_hir::visitor;
 use axle_hir::visitor::HirStmtRewrite;
-use axle_hir_core::ids::LocalId;
 
 use super::walker::Walker;
 use crate::error::SemanticError;
@@ -323,9 +324,10 @@ impl Walker<'_> {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::expr::{HirExpr, HirExprKind};
     use axle_hir_core::ids::{HirNodeId, TypeId};
     use axle_hir_core::ty::HirType;
+
+    use axle_hir::expr::{HirExpr, HirExprKind};
 
     use super::*;
     use crate::hir_analyses::alloc_routing::ArrayBufferDrop;

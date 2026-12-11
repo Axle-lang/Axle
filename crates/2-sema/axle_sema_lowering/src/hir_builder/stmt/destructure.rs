@@ -29,12 +29,13 @@
 //! `defer` — and the parser refuses a destructuring binding there, since the
 //! names would be bound inside the deferred statement and readable nowhere.
 
-use axle_ast::declaration::{DestructureDecl as AstDestructureDecl, Mutability};
 use axle_diagnostics::Span;
-use axle_hir::expr::{HirExpr, HirExprKind};
-use axle_hir::stmt::{HirStmt, HirStmtKind, HirVariableDecl};
 use axle_hir_core::ids::LocalId;
 use axle_hir_core::ty::{HirType, TupleShape};
+
+use axle_ast::declaration::{DestructureDecl as AstDestructureDecl, Mutability};
+use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::stmt::{HirStmt, HirStmtKind, HirVariableDecl};
 
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;

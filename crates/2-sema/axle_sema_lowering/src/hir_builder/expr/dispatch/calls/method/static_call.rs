@@ -7,12 +7,13 @@
 //! differ — so the shared code stays in `method.rs` and this module only owns
 //! the static-receiver detection and desugar.
 
-use axle_hir::expr::{HirCallTarget, HirExpr};
-use axle_hir::program::HirTypeDef;
 use axle_hir_core::ids::TypeId;
 use axle_hir_core::naming::{ASYNC_RECEIVER_NAME, SHARED_TYPE_NAME, WEAK_TYPE_NAME};
 use axle_hir_core::tables::builtins;
 use axle_hir_core::ty::HirType;
+
+use axle_hir::expr::{HirCallTarget, HirExpr};
+use axle_hir::program::HirTypeDef;
 
 use super::named_args;
 use crate::error::SemanticError;

@@ -45,12 +45,13 @@
 
 use std::collections::{BTreeMap, HashMap};
 
+use axle_hir_core::ids::FunctionId;
+use axle_hir_core::ty::HirType;
+
 use axle_hir::expr::{HirCallExpr, HirCallTarget, HirExpr, PlaceRef};
 use axle_hir::program::{DeclaredNativeResult, HirFunction, HirProgram};
 use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_stmt, HirVisit};
-use axle_hir_core::ids::FunctionId;
-use axle_hir_core::ty::HirType;
 
 use super::storage_names::{may_name_storage, StorageName, StorageNames};
 use crate::call::trait_rows::TraitRows;

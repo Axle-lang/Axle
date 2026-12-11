@@ -24,10 +24,11 @@
 
 use axle_common::limits::{HUGE_PAGE_MIN_BYTES, STACK_ALLOC_BYTES_MAX};
 use axle_common::DataInit;
-use axle_hir::expr::{HirExpr, HirExprKind, HirNewArray};
 use axle_hir_core::stamp::Reason;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::{ArrayCountCheck, HirAllocStrategy};
+
+use axle_hir::expr::{HirExpr, HirExprKind, HirNewArray};
 
 use axle_sema_decisions::{record, Blocker, Decision, Outcome, Subject};
 

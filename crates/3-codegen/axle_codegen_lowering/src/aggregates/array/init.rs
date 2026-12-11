@@ -5,8 +5,9 @@
 //! is built in an alloca slot by slot and loaded back as the aggregate.
 
 use axle_common::IntBits;
-use axle_hir::expr::HirExpr;
 use axle_hir_core::ty::HirType;
+
+use axle_hir::expr::HirExpr;
 
 use axle_codegen_llvm_kernel::bounds::{InBounds, IndexProof};
 use axle_codegen_llvm_kernel::downcast;

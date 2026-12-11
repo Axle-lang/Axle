@@ -9,9 +9,6 @@ use axle_common::strength_reduce::{
 };
 use axle_common::{strength_reduce, OwnershipKind};
 use axle_diagnostics::Span;
-use axle_hir::expr::{HirExpr, HirExprKind};
-use axle_hir::program::{HirFunction, HirParameter, HirProgram};
-use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir_core::ids::{HirNodeId, ParamId};
 use axle_hir_core::ops::{ArithOp, BitOp, CmpOp, UnaryOp};
 use axle_hir_core::stamp::{PassId, Reason, Stamped};
@@ -20,8 +17,12 @@ use axle_hir_core::verdict::{
     AccessBytes, ArithFit, ArithOverflow, DivFacts, DivGuard, FpMode, HirLenSource,
     IndexSignedness, OverflowSafety, ParamAbiAttrs, ProvenRange, SlotClass,
 };
-use axle_hir_exports::StdlibMetadata;
 use axle_interval::Interval;
+
+use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::program::{HirFunction, HirParameter, HirProgram};
+use axle_hir::stmt::{HirStmt, HirStmtKind};
+use axle_hir_exports::StdlibMetadata;
 
 use axle_codegen_llvm_kernel::ir::Context;
 
@@ -114,8 +115,9 @@ fn bit_xor_compiles() {
 /// can't collapse the `sext` away.
 #[test]
 fn arith_i32_plus_i64_sign_extends_lhs() {
-    use axle_hir::program::HirParameter;
     use axle_hir_core::ids::ParamId;
+
+    use axle_hir::program::HirParameter;
     let ctx = Context::new();
     let lhs = HirExpr::new(
         HirNodeId::new(0),
@@ -274,9 +276,10 @@ fn unary_logical_not_bool_compiles() {
 /// erase fires and the module stays well-formed.
 #[test]
 fn unary_logical_not_over_bool_index_verifies() {
-    use axle_hir::program::HirParameter;
     use axle_hir_core::ids::ParamId;
     use axle_hir_core::ty::ArraySize;
+
+    use axle_hir::program::HirParameter;
     let ctx = Context::new();
     let arr_ty = HirType::Array {
         elem: Box::new(HirType::Bool),

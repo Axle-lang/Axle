@@ -14,8 +14,9 @@
 //! shorthand). A float surface would need a bitcast to the
 //! integer-lane shape before the compare.
 
-use axle_hir::expr::HirExpr;
 use axle_hir_core::vector::VectorShape;
+
+use axle_hir::expr::HirExpr;
 
 use axle_codegen_llvm_kernel::compare::{IntCmp, OrderRel};
 use axle_codegen_llvm_kernel::downcast;
@@ -119,12 +120,13 @@ fn pack_lane_bits<'ctx>(
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::expr::{HirCallExpr, HirCallTarget, HirExpr, HirExprKind};
-    use axle_hir::program::{HirFunction, HirProgram};
-    use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
     use axle_hir_core::ids::{HirNodeId, ParamId};
     use axle_hir_core::ty::HirType;
     use axle_hir_core::vector::{VectorElem, VectorOp, VectorShape};
+
+    use axle_hir::expr::{HirCallExpr, HirCallTarget, HirExpr, HirExprKind};
+    use axle_hir::program::{HirFunction, HirProgram};
+    use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 
     use axle_codegen_llvm_kernel::ir::Context;
 

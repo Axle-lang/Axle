@@ -44,8 +44,9 @@ mod type_edges;
 #[cfg(test)]
 mod tests;
 
-use axle_hir::program::{HirFunction, HirProgram};
 use axle_hir_core::verdict::Reach;
+
+use axle_hir::program::{HirFunction, HirProgram};
 
 use crate::error::SemanticError;
 use crate::hir_analyses::template_body;

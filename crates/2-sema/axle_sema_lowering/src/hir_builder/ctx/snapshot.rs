@@ -15,8 +15,9 @@
 
 use std::ops::{Deref, DerefMut};
 
-use axle_hir::program::NodeIdAllocator;
 use axle_hir_core::ids::{HirNodeId, LocalId, ParamId};
+
+use axle_hir::program::NodeIdAllocator;
 
 use super::function_ctx::FunctionCtx;
 use super::lower_ctx::LowerCtx;

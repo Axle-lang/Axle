@@ -18,8 +18,9 @@
 
 use axle_common::abi::symbol;
 use axle_common::IntBits;
-use axle_hir::expr::{HirExpr, UnwindReplay};
 use axle_hir_core::ty::HirType;
+
+use axle_hir::expr::{HirExpr, UnwindReplay};
 
 use axle_codegen_llvm_kernel::calls::CallArgs;
 use axle_codegen_llvm_kernel::ir::{Cond, Int, Value};
@@ -243,9 +244,10 @@ fn unbox_composite_result<'ctx, 'hir>(
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
+    use axle_hir_core::ids::HirNodeId;
+
     use axle_hir::expr::HirExprKind;
     use axle_hir::program::HirProgram;
-    use axle_hir_core::ids::HirNodeId;
     use axle_hir_exports::StdlibMetadata;
 
     use axle_codegen_llvm_kernel::calls::FnParams;

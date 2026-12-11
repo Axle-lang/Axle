@@ -17,10 +17,11 @@
 
 use std::collections::HashSet;
 
+use axle_hir_core::ids::{LocalId, ParamId, TypeId};
+
 use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir::program::{HirProgram, HirTypeDef};
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
-use axle_hir_core::ids::{LocalId, ParamId, TypeId};
 
 /// The place vocabulary this module addresses field storage by, from the
 /// shared fact layer, so a field read parked in a local and the store that

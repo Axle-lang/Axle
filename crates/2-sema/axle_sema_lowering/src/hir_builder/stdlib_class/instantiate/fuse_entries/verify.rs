@@ -16,11 +16,12 @@
 //! nobody thought of costs the fusion (one cache line and one allocation per
 //! map) rather than producing a body that reads the wrong bytes.
 
+use axle_hir_core::ids::FunctionId;
+
 use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
 use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir::visitor;
 use axle_hir::visitor::HirVisit;
-use axle_hir_core::ids::FunctionId;
 
 use crate::hir_builder::ctx::LowerCtx;
 

@@ -30,11 +30,12 @@
 use std::collections::HashMap;
 use std::hash::Hash;
 
-use axle_hir::expr::{HirExpr, HirExprKind};
-use axle_hir::program::HirFunction;
 use axle_hir_core::ids::{LocalId, ParamId};
 use axle_hir_core::ty::HirType;
 use axle_interval::Interval;
+
+use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::program::HirFunction;
 
 /// The window of every never-written bounded local and parameter of one function.
 #[derive(Debug, Default, Clone)]
@@ -137,11 +138,12 @@ fn premises<'ty, Id: Copy + Eq + Hash>(
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
+    use axle_hir_core::ids::HirNodeId;
+    use axle_hir_core::ty::BoundedWindow;
+
     use axle_hir::expr::{HirAssignExpr, HirLValue};
     use axle_hir::program::{HirLocal, HirParameter};
     use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
-    use axle_hir_core::ids::HirNodeId;
-    use axle_hir_core::ty::BoundedWindow;
 
     use super::*;
 

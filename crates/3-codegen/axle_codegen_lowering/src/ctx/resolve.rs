@@ -4,9 +4,10 @@
 //! through it too, so the `may_throw` skip works the same on
 //! `HirCallTarget::Function` and `HirCallTarget::Method`.
 
-use axle_hir::program::HirTypeDef;
 use axle_hir_core::ids::{LocalId, ParamId};
 use axle_hir_core::naming::ASYNC_FRAME_PARAM_ID;
+
+use axle_hir::program::HirTypeDef;
 
 use axle_codegen_llvm_kernel::downcast;
 use axle_codegen_llvm_kernel::ir::{Function, Pointer};

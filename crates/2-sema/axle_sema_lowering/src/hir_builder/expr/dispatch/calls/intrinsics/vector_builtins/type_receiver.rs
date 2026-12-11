@@ -6,11 +6,12 @@
 //! spelled on the value instead; the one canonical surface for those is
 //! [`super::dispatch_vec_instance`].
 
-use axle_ast::expression::Expression as AstExpression;
 use axle_diagnostics::Span;
-use axle_hir::expr::HirExpr;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::vector::{VectorOp, VectorShape};
+
+use axle_ast::expression::Expression as AstExpression;
+use axle_hir::expr::HirExpr;
 
 use super::helpers::internal_dispatch_invariant;
 use super::{blend, convert, memory, splat, LowerCtx, SemanticError};

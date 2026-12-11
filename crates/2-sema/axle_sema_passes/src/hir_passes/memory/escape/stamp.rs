@@ -20,11 +20,12 @@
 //! outlive the scope or do not, and `drop_insertion` needs that answer there
 //! most of all.
 
+use axle_hir_core::ids::HirNodeId;
+use axle_hir_core::verdict::AllocEscape;
+
 use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir::visitor::walk_hir_expr_mut;
 use axle_hir::visitor::HirVisitMut;
-use axle_hir_core::ids::HirNodeId;
-use axle_hir_core::verdict::AllocEscape;
 
 use super::collector::EscapeSets;
 

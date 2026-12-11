@@ -8,19 +8,20 @@
 //! it in the catch body's scope. `try(resources)` is a desugar into
 //! plain `let` + `defer`, so nothing downstream needs a node for it.
 
+use axle_common::lang::exception_name;
+use axle_common::NodeId;
+use axle_diagnostics::Span;
+use axle_hir_core::naming::CLOSEABLE_RELEASE_METHOD;
+use axle_hir_core::ty::HirType;
+
 use axle_ast::declaration::{Mutability, VariableDecl};
 use axle_ast::expression::{Expression as AstExpression, ExpressionKind};
 use axle_ast::statement::{
     Block as AstBlock, CatchClause, ResourceDecl, Statement as AstStatement, StatementKind,
 };
 use axle_ast::types::AxleType;
-use axle_common::lang::exception_name;
-use axle_common::NodeId;
-use axle_diagnostics::Span;
 use axle_hir::expr::HirExpr;
 use axle_hir::stmt::{HirCatchClause, HirStmt, HirStmtKind};
-use axle_hir_core::naming::CLOSEABLE_RELEASE_METHOD;
-use axle_hir_core::ty::HirType;
 
 use super::block;
 use crate::error::SemanticError;

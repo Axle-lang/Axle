@@ -2,12 +2,13 @@
 
 use axle_common::abi::fn_name;
 use axle_diagnostics::Span;
-use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
-use axle_hir::program::HirProgram;
-use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir_core::ids::{BuiltinId, HirNodeId, StringId};
 use axle_hir_core::tables::builtins;
 use axle_hir_core::ty::HirType;
+
+use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
+use axle_hir::program::HirProgram;
+use axle_hir::stmt::{HirStmt, HirStmtKind};
 
 use axle_codegen_llvm_kernel::ir::Context;
 
