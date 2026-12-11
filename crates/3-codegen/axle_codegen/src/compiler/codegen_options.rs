@@ -7,16 +7,17 @@
 //! pipeline is an order of operations (lower, fold, redirect, verify), this is
 //! a set of decisions whose reasons sit beside the field they justify.
 
-use super::Compiler;
 use axle_common::target::Target;
 
 use axle_codegen_lowering::units::UnitPlan;
 use axle_codegen_lowering::{CodegenOptions, ReleaseSize};
 
+use super::Compiler;
+
 impl Compiler {
     /// The options module `unit` is lowered under.
     pub(super) fn codegen_options(&self, unit: &UnitPlan) -> CodegenOptions {
-        let (target_cpu, target_features) = self.effective_cpu_attrs();
+        let cpu_attrs = self.effective_cpu_attrs();
         CodegenOptions {
             // A split unit cannot stamp `internal`: the symbol would be
             // invisible to the unit that calls it, and an `internal`
@@ -24,8 +25,8 @@ impl Compiler {
             // `internalize_post_link` internalises the merged stdlib.
             internal_linkage_default: self.internal_linkage_default.is_internal()
                 && unit.is_whole_program(),
-            target_cpu,
-            target_features,
+            target_cpu: cpu_attrs.cpu,
+            target_features: cpu_attrs.features,
             simd: self.simd_capabilities(),
             opt_level: self.opt_level,
 

@@ -52,9 +52,10 @@ Optimised Module
 ## What is here
 
 `compiler/` holds the `Compiler` builder, the per-format `compile_hir_to_*`
-entry points, the fold of foreign bitcode, the pass-pipeline drive, and what
-the pass manager and the target machine are asked for at each optimisation
-level (`compiler/machine_level.rs`).
+entry points, the fold of foreign bitcode, the pass-pipeline drive, which CPU and
+feature set the code targets (`compiler/cpu_attrs.rs`), and what the pass
+manager and the target machine are asked for at each optimisation level
+(`compiler/machine_level.rs`).
 
 `bitcode_link.rs` folds pre-emitted bitcode blobs into one, written in the
 order a whole fold creates their symbols so a user compile can fold them by
@@ -109,7 +110,7 @@ export LLVM_SYS_211_PREFIX=$(brew --prefix llvm@21)
 - [`docs/internal/overview/pipeline.md`](/docs/internal/overview/pipeline.md)
   — where codegen fits in the AST → HIR → IR → binary pipeline.
 
-[`Compiler`]: src/compiler/mod.rs
+[`Compiler`]: src/compiler/builder.rs
 
 [`Compiler::compile_hir_to_binary`]: src/compiler/emit.rs
 

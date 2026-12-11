@@ -14,7 +14,7 @@ Build with `Compiler::new(module_name)` then chain the builders, finally
 one of the terminal methods.
 
 ```rust
-// Builders (compiler/mod.rs)
+// Builders (compiler/builder.rs)
 Compiler::new(module_name: impl Into<String>) -> Self
     .with_target(target: Target)           -> Self
     .with_stdlib(meta: StdlibMetadata)     -> Self   // replace the role bindings (default: StdlibMetadata::with_defaults)

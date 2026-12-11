@@ -9,6 +9,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use axle_common::{timed, Profiler};
+use axle_hir::HirProgram;
 
 use axle_codegen_llvm_kernel::ir::Context;
 use axle_codegen_llvm_kernel::machine::{EmitFormat, Reloc};
@@ -29,21 +30,18 @@ use crate::post_link;
 use crate::timings::{EMIT_LINK, IR_BUILD, LLVM_OPT, REACH_PROBE, STAGE_DEPTH};
 
 impl Compiler {
-    /// Compile a [`HirProgram`](axle_hir::HirProgram) to LLVM IR text, after
+    /// Compile a [`HirProgram`] to LLVM IR text, after
     /// the `extra_bitcodes` fold and the level's pass pipeline, so it matches
     /// what [`compile_hir_to_binary`](Self::compile_hir_to_binary) feeds the
     /// backend.
-    pub fn compile_hir_to_ir_str(
-        &self,
-        hir: &axle_hir::HirProgram,
-    ) -> Result<String, Vec<CodegenError>> {
+    pub fn compile_hir_to_ir_str(&self, hir: &HirProgram) -> Result<String, Vec<CodegenError>> {
         let context = Context::new();
         let module = self.prepare_user_module(hir, &context, &UnitPlan::whole_program())?;
         self.run_passes(&module, self.pass_target_machine()?.as_ref())?;
         Ok(module.ir_text())
     }
 
-    /// Compile a [`HirProgram`](axle_hir::HirProgram) to LLVM IR text **as this
+    /// Compile a [`HirProgram`] to LLVM IR text **as this
     /// crate emits it**, before `run_passes` touches it.
     ///
     /// [`compile_hir_to_ir_str`](Self::compile_hir_to_ir_str) prints the module
@@ -58,10 +56,7 @@ impl Compiler {
     ///
     /// `extra_bitcodes` are folded in, so it is the module the pipeline would
     /// have optimised.
-    pub fn compile_hir_to_ir_str_raw(
-        &self,
-        hir: &axle_hir::HirProgram,
-    ) -> Result<String, Vec<CodegenError>> {
+    pub fn compile_hir_to_ir_str_raw(&self, hir: &HirProgram) -> Result<String, Vec<CodegenError>> {
         let context = Context::new();
         let module = self.prepare_user_module(hir, &context, &UnitPlan::whole_program())?;
         Ok(module.ir_text())
@@ -73,13 +68,13 @@ impl Compiler {
     /// The module is the one [`Self::compile_hir_to_ir_str_raw`] prints, so a
     /// refusal here is the refusal `--emit=llvm-raw` reports, without rendering
     /// the text or touching the LLVM pass pipeline, the linker or the disk.
-    pub fn verify_lowering(&self, hir: &axle_hir::HirProgram) -> Result<(), Vec<CodegenError>> {
+    pub fn verify_lowering(&self, hir: &HirProgram) -> Result<(), Vec<CodegenError>> {
         let context = Context::new();
         self.prepare_user_module(hir, &context, &UnitPlan::whole_program())?;
         Ok(())
     }
 
-    /// Compile a [`HirProgram`](axle_hir::HirProgram) directly to a native
+    /// Compile a [`HirProgram`] directly to a native
     /// binary.
     ///
     /// At `-O ≥ 2` the configured target machine is built once and shared
@@ -91,7 +86,7 @@ impl Compiler {
     /// rows). `None` costs nothing.
     pub fn compile_hir_to_binary(
         &self,
-        hir: &axle_hir::HirProgram,
+        hir: &HirProgram,
         output: &Path,
         prof: Option<&Profiler>,
     ) -> Result<(), Vec<CodegenError>> {
@@ -180,7 +175,7 @@ impl Compiler {
     /// archives on its command line, not the number of objects.
     fn emit_split_binary(
         &self,
-        hir: &axle_hir::HirProgram,
+        hir: &HirProgram,
         units: &[UnitPlan],
         plan: &BinaryEmitPlan<'_>,
     ) -> Result<(), Vec<CodegenError>> {
@@ -196,13 +191,10 @@ impl Compiler {
         })
     }
 
-    /// Compile a [`HirProgram`](axle_hir::HirProgram) straight to LLVM
+    /// Compile a [`HirProgram`] straight to LLVM
     /// bitcode, the stdlib build's entry point. It skips the bitcode fold and
     /// the layout pin: it produces the blobs user compiles fold in.
-    pub fn compile_hir_to_bitcode(
-        &self,
-        hir: &axle_hir::HirProgram,
-    ) -> Result<Vec<u8>, Vec<CodegenError>> {
+    pub fn compile_hir_to_bitcode(&self, hir: &HirProgram) -> Result<Vec<u8>, Vec<CodegenError>> {
         let blob = self.blob_compiler();
         let context = Context::new();
         let module = blob.compile_module(hir, &context, &UnitPlan::whole_program())?;
@@ -233,7 +225,7 @@ impl Compiler {
     /// directory.
     pub fn compile_hir_to_bitcode_file(
         &self,
-        hir: &axle_hir::HirProgram,
+        hir: &HirProgram,
         output: &Path,
     ) -> Result<(), Vec<CodegenError>> {
         let bytes = self.compile_hir_to_bitcode(hir)?;
@@ -245,7 +237,7 @@ impl Compiler {
     /// Compile HIR to a native assembly file (`.s`).
     pub fn compile_hir_to_asm(
         &self,
-        hir: &axle_hir::HirProgram,
+        hir: &HirProgram,
         output: &Path,
     ) -> Result<(), Vec<CodegenError>> {
         self.compile_hir_to_target_file(hir, output, EmitFormat::Assembly)
@@ -255,7 +247,7 @@ impl Compiler {
     /// (`--emit=object`).
     pub fn compile_hir_to_object(
         &self,
-        hir: &axle_hir::HirProgram,
+        hir: &HirProgram,
         output: &Path,
     ) -> Result<(), Vec<CodegenError>> {
         self.compile_hir_to_target_file(hir, output, EmitFormat::Object)
@@ -270,7 +262,7 @@ impl Compiler {
     /// Below `-O2` no pass machine exists and the emit machine is generic.
     fn compile_hir_to_target_file(
         &self,
-        hir: &axle_hir::HirProgram,
+        hir: &HirProgram,
         output: &Path,
         file_type: EmitFormat,
     ) -> Result<(), Vec<CodegenError>> {

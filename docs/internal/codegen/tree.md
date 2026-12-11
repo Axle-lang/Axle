@@ -514,27 +514,26 @@ src/
     strings.rs                                35
     testing.rs                                 9  [test]
     tests.rs                                 388  [test]
-  loops/                                    2989  (19 files)
-    builder.rs                               162
+  loops/                                    2915  (18 files)
+    builder.rs                               149
     bulk.rs                                  388
     bulk_bounds.rs                           142
     bulk_bounds_tests.rs                     311
-    emit.rs                                  237
-    lowerers.rs                              156
+    emit.rs                                  236
+    lowerers.rs                              154
     metadata.rs                              110
-    mod.rs                                    25
+    mod.rs                                    23
     precheck.rs                              271
     precheck_tests.rs                        445
     shape.rs                                  45
     tests.rs                                 474  [test]
-    range/                                   697  (7 files)
-      blocks.rs                               62
-      body.rs                                 29
-      compare.rs                              94
+    range/                                   641  (6 files)
+      blocks.rs                               46
+      compare.rs                              89
       latch.rs                               271
-      lower.rs                               172
-      mod.rs                                  19
-      plan.rs                                 50
+      lower.rs                               169
+      mod.rs                                  18
+      plan.rs                                 48
   mem/                                      4572  (26 files)
     array_alloc_guards.rs                    179
     array_alloc_guards_tests.rs              369
@@ -725,16 +724,18 @@ src/
       plan.rs                                103
       plan_tests.rs                          138
       scratch.rs                             114
-  compiler/                                 2022  (11 files)
+  compiler/                                 2047  (13 files)
     alloc_stats.rs                            63
-    codegen_options.rs                        55
-    emit.rs                                  310
+    builder.rs                               363
+    codegen_options.rs                        56
+    cpu_attrs.rs                             128
+    emit.rs                                  302
     fold.rs                                  126
     intent.rs                                116
     machine_level.rs                         160
-    mod.rs                                   384
+    mod.rs                                    34
     parallel.rs                              154
-    pipeline.rs                              398
+    pipeline.rs                              289
     unit_planning.rs                         110
     vector_kernels.rs                        146
   error/                                     143  (4 files)
