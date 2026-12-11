@@ -13,10 +13,11 @@ use crate::{HirFunction, HirParameter, HirProgram, HirTraitMethod, HirType, HirT
 /// before its user-visible parameters (a static method carries none).
 const SELF_PARAM_SLOTS: usize = 1;
 
-/// A trait together with the type arguments the implementing class wrote for
-/// it — the pair a contract slot is read against. `args` is empty for a bare or
-/// non-generic edge, and for a trait reached only through the closure of another
-/// (supertrait edges carry no arguments).
+/// A trait together with the type arguments the implementing class binds it to
+/// — the pair a contract slot is read against. `args` is what the class wrote
+/// for a trait it lists, and what the supertrait edges pass up for a trait it
+/// reaches through one it lists ([`HirProgram::closure_args_of`]). It is empty
+/// for a bare or non-generic edge, and for a trait no clause of the class reaches.
 #[derive(Clone, Copy)]
 pub struct TraitBinding<'a> {
     /// The trait whose contract is being verified — the `Self` to remap.
@@ -133,9 +134,10 @@ impl HirProgram {
             let HirTypeDef::Trait { methods, .. } = self.type_def(iface) else {
                 continue;
             };
+            let args = self.closure_args_of(class_id, iface).unwrap_or_default();
             let binding = TraitBinding {
                 id: iface,
-                args: self.edge_args_of(class_id, iface).unwrap_or(&[]),
+                args: &args,
             };
             for contract in methods {
                 let member = self

@@ -154,7 +154,8 @@ impl declaration_visitor::DeclarationVisitor for LowerDeclarationsVisitor<'_> {
         // `trait List<T>` states its contract in terms of `T`, which would
         // otherwise resolve to E0014 (or a silent `Unit` in a stdlib source).
         let type_params = t.generic_param_names();
-        let def = ctx.with_type_param_scope(&type_params, |ctx| type_def::trait_def(ctx, t, span));
+        let def =
+            ctx.with_type_param_scope(&type_params, |ctx| type_def::trait_def(ctx, id, t, span));
         ctx.program.set_type(id, def);
         ctx.stamp_type_declared_here(id);
         // Lower the impl blocks into the slots reserved in pass 1, and record

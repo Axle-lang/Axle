@@ -11,7 +11,7 @@
 use axle_ast::declaration::{HasGenericParams, TraitDecl, TraitMethod};
 use axle_ast::AxleType;
 use axle_diagnostics::Span;
-use axle_hir::{naming, HirParameter, HirTraitMethod, HirType, HirTypeDef, TypeId};
+use axle_hir::{naming, HirParameter, HirTraitMethod, HirType, HirTypeDef, TraitEdgeArgs, TypeId};
 
 use super::as_named;
 use crate::error::SemanticError;
@@ -63,14 +63,17 @@ fn lower_contract_method(ctx: &mut LowerCtx, method: &TraitMethod) -> HirTraitMe
 }
 
 /// Lower a `trait` to the shared [`HirTypeDef::Trait`] representation.
-/// Method signatures become the contract; supertraits become `extends`.
-///
+/// Method signatures become the contract; supertraits become `extends`, and the
+/// arguments each one is applied to are recorded as an edge owned by `id`
+/// (`trait Iterable<T> : Iterator<T>` records `[TypeParam(0)]`), so a class
+/// that lists only the subtrait still binds the supertrait's parameters.
 ///
 /// Default bodies and the impl blocks are captured on the AST and
 /// consumed by `trait_impl::TraitImplLowering` — they do not change the contract surface
 /// a conforming type must satisfy.
 pub(in crate::hir_builder) fn trait_def(
     ctx: &mut LowerCtx,
+    id: TypeId,
     decl: &TraitDecl,
     span: Span,
 ) -> HirTypeDef {
@@ -79,11 +82,18 @@ pub(in crate::hir_builder) fn trait_def(
         .iter()
         .map(|m| lower_contract_method(ctx, m))
         .collect();
-    let extends = decl
-        .supertraits
-        .iter()
-        .filter_map(|t| resolve_trait_supertype(ctx, t, span))
-        .collect();
+    let mut extends = Vec::new();
+    for written in &decl.supertraits {
+        let Some(supertrait) = resolve_trait_supertype(ctx, written, span) else {
+            continue;
+        };
+        ctx.program.record_trait_edge_args(TraitEdgeArgs {
+            class: id,
+            trait_id: supertrait.id,
+            args: supertrait.args,
+        });
+        extends.push(supertrait.id);
+    }
     HirTypeDef::Trait {
         name: decl.name.clone(),
         type_params: decl.generic_param_names(),
@@ -91,6 +101,14 @@ pub(in crate::hir_builder) fn trait_def(
         extends,
         span,
     }
+}
+
+/// A resolved supertrait clause: the trait it names and the arguments the
+/// clause applies it to, in the subtrait's own parameter scope.
+#[derive(Debug, PartialEq)]
+struct Supertrait {
+    id: TypeId,
+    args: Vec<HirType>,
 }
 
 /// Resolve one trait supertype (`trait … : T`) to its [`TypeId`]. A trait
@@ -114,15 +132,18 @@ fn resolve_trait_supertype(
     ctx: &mut LowerCtx,
     ty: &axle_ast::AxleType,
     span: Span,
-) -> Option<TypeId> {
+) -> Option<Supertrait> {
     match resolve_type(ctx, ty, span) {
         HirType::User(id) if matches!(ctx.program.type_def(id), HirTypeDef::Trait { .. }) => {
-            Some(id)
+            Some(Supertrait {
+                id,
+                args: Vec::new(),
+            })
         }
 
-        // A supertrait edge records no arguments: the applied form names the
-        // same declaration as the bare one.
-        HirType::TraitObject { trait_id, .. } => Some(trait_id),
+        // The applied form names the same declaration as the bare one and
+        // carries the arguments the subtrait passes up.
+        HirType::TraitObject { trait_id, args } => Some(Supertrait { id: trait_id, args }),
 
         // `Error` already carries its own diagnostic (E0014 from
         // `resolve_type`) — don't double-report.

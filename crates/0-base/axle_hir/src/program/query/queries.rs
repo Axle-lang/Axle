@@ -326,6 +326,58 @@ impl HirProgram {
         }
     }
 
+    /// The arguments `class_id` binds `trait_id`'s parameters to, whether the
+    /// class lists the trait itself ([`Self::edge_args_of`]) or reaches it
+    /// through a trait it lists: `class Counter : Iterable<i32>` over
+    /// `trait Iterable<T> : Iterator<T>` binds `Iterator`'s parameter to `i32`.
+    ///
+    /// Each supertrait edge states its arguments in the subtrait's own scope,
+    /// so they are bound to the arguments the subtrait was reached with before
+    /// the walk goes on. `None` when no clause on the chain reaches the trait;
+    /// a clause that lists a generic trait bare leaves the parameters unbound
+    /// in the answer, which the conformance check reads as undecided.
+    pub fn closure_args_of(&self, class_id: TypeId, trait_id: TypeId) -> Option<Vec<HirType>> {
+        if let Some(args) = self.edge_args_of(class_id, trait_id) {
+            return Some(args.to_vec());
+        }
+        let chain: Vec<TypeId> = self.base_chain(class_id).collect();
+        let mut visited: Vec<TypeId> = Vec::new();
+        self.trait_edge_args
+            .iter()
+            .filter(|edge| chain.contains(&edge.class))
+            .find_map(|edge| self.args_down_to(edge.trait_id, &edge.args, trait_id, &mut visited))
+    }
+
+    /// The arguments `target` receives when `from` is applied to `from_args`
+    /// and its supertrait edges are followed. `visited` keeps a diamond or a
+    /// cyclic `extends` from being walked twice.
+    fn args_down_to(
+        &self,
+        from: TypeId,
+        from_args: &[HirType],
+        target: TypeId,
+        visited: &mut Vec<TypeId>,
+    ) -> Option<Vec<HirType>> {
+        if from == target {
+            return Some(from_args.to_vec());
+        }
+        if visited.contains(&from) {
+            return None;
+        }
+        visited.push(from);
+        self.trait_edge_args
+            .iter()
+            .filter(|edge| edge.class == from)
+            .find_map(|edge| {
+                let bound: Vec<HirType> = edge
+                    .args
+                    .iter()
+                    .map(|arg| arg.with_type_params_bound(from_args))
+                    .collect();
+                self.args_down_to(edge.trait_id, &bound, target, visited)
+            })
+    }
+
     /// The edge by which `class_id` (or the nearest base in its chain that
     /// lists `trait_id`) lists the trait — the row [`Self::edge_args_of`] reads
     /// the arguments from. Its [`TraitEdgeArgs::class`] is the class that wrote
@@ -788,6 +840,67 @@ mod tests {
             None,
             "an edge states arguments for its own trait only"
         );
+    }
+
+    /// The program of `trait Iterable<T> : Iterator<T>` and a class listing
+    /// `Iterable<i32>`: the class, `Iterable` and `Iterator` in that order.
+    fn iterable_program() -> (HirProgram, TypeId, TypeId, TypeId) {
+        let mut p = HirProgram::new();
+        let iterator = p.push_type(trait_def("Iterator", Vec::new()));
+        let iterable = p.push_type(trait_def("Iterable", vec![iterator]));
+        let class = p.push_type(HirTypeDef::Class {
+            name: "Counter".into(),
+            base: None,
+            traits: vec![iterable],
+            fields: Vec::new(),
+            methods: Vec::new(),
+            type_params: Vec::new(),
+            type_args: Vec::new(),
+            template_id: None,
+            span: Span::dummy(),
+            facts: Default::default(),
+        });
+        p.record_trait_edge_args(crate::program::TraitEdgeArgs {
+            class,
+            trait_id: iterable,
+            args: vec![HirType::I32],
+        });
+        p.record_trait_edge_args(crate::program::TraitEdgeArgs {
+            class: iterable,
+            trait_id: iterator,
+            args: vec![HirType::TypeParam(0)],
+        });
+        (p, class, iterable, iterator)
+    }
+
+    /// A trait the class reaches only through one it lists is bound to the
+    /// arguments the supertrait edge passes up, with the subtrait's own
+    /// parameters replaced by what the class wrote.
+    #[test]
+    fn test_closure_args_of_binds_a_supertrait_through_the_listed_trait() {
+        let (p, class, iterable, iterator) = iterable_program();
+        assert_eq!(p.closure_args_of(class, iterable), Some(vec![HirType::I32]));
+        assert_eq!(p.closure_args_of(class, iterator), Some(vec![HirType::I32]));
+    }
+
+    #[test]
+    fn test_closure_args_of_answers_none_when_no_clause_reaches_the_trait() {
+        let (mut p, class, _, _) = iterable_program();
+        let unrelated = p.push_type(trait_def("Unrelated", Vec::new()));
+        assert_eq!(p.closure_args_of(class, unrelated), None);
+    }
+
+    /// A cyclic `extends` is diagnosed elsewhere; the walk must still end.
+    #[test]
+    fn test_closure_args_of_terminates_on_a_cyclic_extends() {
+        let (mut p, class, iterable, iterator) = iterable_program();
+        p.record_trait_edge_args(crate::program::TraitEdgeArgs {
+            class: iterator,
+            trait_id: iterable,
+            args: vec![HirType::TypeParam(0)],
+        });
+        let unrelated = p.push_type(trait_def("Unrelated", Vec::new()));
+        assert_eq!(p.closure_args_of(class, unrelated), None);
     }
 
     /// A wide closure (one trait extending many direct parents) is

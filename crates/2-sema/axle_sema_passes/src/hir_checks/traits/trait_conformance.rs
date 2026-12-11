@@ -13,9 +13,10 @@
 //!   the wrong number of type arguments ([`super::edge_arity`] reports that
 //!   one): the contract slots would be bound to arguments that are not there.
 //!
-//! A contract slot naming a trait parameter the clause gives no argument for is
-//! not compared (`TraitBinding::admits`): a trait reached only through another's
-//! closure carries none.
+//! The arguments a trait is read against are the ones the class binds it to,
+//! including through a trait it lists (`HirProgram::closure_args_of`). A contract
+//! slot naming a trait parameter no clause binds — a generic trait listed bare —
+//! is not compared (`TraitBinding::admits`).
 
 use axle_diagnostics::Span;
 use axle_hir::program::TraitBinding;
@@ -147,9 +148,10 @@ impl TraitImplementer<'_> {
         else {
             return;
         };
+        let args = program.closure_args_of(type_id, iface).unwrap_or_default();
         let binding = TraitBinding {
             id: iface,
-            args: program.edge_args_of(type_id, iface).unwrap_or(&[]),
+            args: &args,
         };
         for contract in methods {
             match resolve_type_method(program, type_id, iface, &contract.name) {

@@ -308,7 +308,7 @@ mod tests {
             annotations: vec![],
             span: sp(),
         };
-        let def = trait_def(&mut ctx, &decl, sp());
+        let def = trait_def(&mut ctx, TypeId::new(1), &decl, sp());
         let HirTypeDef::Trait { extends, .. } = def else {
             panic!();
         };

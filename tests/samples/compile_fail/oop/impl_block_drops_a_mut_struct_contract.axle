@@ -1,0 +1,21 @@
+// EXPECT_ERROR: E0029
+// A `mut` struct parameter travels by address, so a body that declares it
+// read-only would receive an address where it expects the value: the
+// `impl` block refuses it, as the class clause does. Read-only over a `mut`
+// handle is accepted, see `impl_block_honours_a_mut_contract`.
+struct Point {
+    x : i32;
+}
+
+trait Mover {
+    fn shift(self, mut p : Point) : void;
+}
+
+impl Mover for i32 {
+    fn shift(self, p : Point) : void {
+    }
+}
+
+fn main() : i32 {
+    return 0;
+}

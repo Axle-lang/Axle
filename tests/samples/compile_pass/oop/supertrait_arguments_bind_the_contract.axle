@@ -1,0 +1,51 @@
+// `Relay<T>` passes its own `T` up to `Source<T>`: a class that lists
+// `Relay<i32>` owes `pull() : i32`, and a class that lists `Relay<string>`
+// owes `pull() : string`. Each class lists only the sub-trait.
+// The compile_fail twin of the same name holds the mismatching `pull`.
+trait Source<T> {
+    fn pull(self) : T;
+}
+
+trait Relay<T> : Source<T> {
+    fn bump(self) : i32;
+}
+
+class Counter : Relay<i32> {
+    n : i32;
+
+    constructor(n : i32) {
+        self.n = n;
+    }
+    fn pull(self) : i32 {
+        return self.n;
+    }
+    fn bump(self) : i32 {
+        return self.n + 1;
+    }
+}
+
+class Label : Relay<string> {
+    s : string;
+
+    constructor(s : string) {
+        self.s = s;
+    }
+    fn pull(self) : string {
+        return self.s;
+    }
+    fn bump(self) : i32 {
+        return 2;
+    }
+}
+
+fn main() : i32 {
+    let c : Counter = new Counter(41);
+    if (c.pull() != 41) { return 1; }
+    if (c.bump() != 42) { return 2; }
+
+    let l : Label = new Label("hi");
+    if (!l.pull().equals("hi")) { return 3; }
+    if (l.bump() != 2) { return 4; }
+
+    return 0;
+}

@@ -19,6 +19,8 @@
 
 use std::collections::HashSet;
 
+use axle_common::OwnershipKind;
+
 use crate::ids::TypeId;
 use crate::program::{HirProgram, HirTypeDef};
 use crate::ty::{ArraySize, HirType};
@@ -98,6 +100,34 @@ impl HirProgram {
             // answers "not an aggregate value", which keeps `p = …` refused.
             _ => false,
         }
+    }
+
+    /// Whether a body that declares a parameter of type `ty` under `written`
+    /// honours a contract that declares it under `contract` — the one question
+    /// both doors of trait conformance ask of a parameter's ownership.
+    ///
+    /// Ownership must honour ([`OwnershipKind::honours`]) **and** the two must
+    /// cross the call boundary alike: a `mut` struct travels by address and every
+    /// other shape by value ([`ParamPassing`](super::param_passing::ParamPassing)), so a read-only body under a `mut`
+    /// struct contract would read an address as the value it declared. The
+    /// structural check reads that convention off the stamped parameters; an
+    /// `impl` block is judged before the stamp, so it asks the type here.
+    pub fn parameter_honours_contract(
+        &self,
+        written: OwnershipKind,
+        contract: OwnershipKind,
+        ty: &HirType,
+    ) -> bool {
+        written.honours(contract)
+            && self.is_written_through_caller(written, ty)
+                == self.is_written_through_caller(contract, ty)
+    }
+
+    /// `true` for a `mut` parameter of a struct: the one shape the stamp passes
+    /// by address.
+    fn is_written_through_caller(&self, ownership: OwnershipKind, ty: &HirType) -> bool {
+        let is_struct = matches!(ty, HirType::User(id) if self.is_struct_type(*id));
+        ownership == OwnershipKind::Mutable && is_struct
     }
 
     /// Whether a value of `ty` is an **object address** — a pointer an
@@ -453,6 +483,31 @@ mod tests {
         );
         assert!(p.resolved_def(id).is_some());
         assert!(p.is_tag_only_enum(id), "no variant carries a field");
+    }
+
+    /// A read-only body honours a `mut` contract on a handle, where the call
+    /// convention is the same, but not on a struct, which `mut` passes by
+    /// address; and a body that writes, or releases, a slot the contract keeps
+    /// read-only is refused for every type.
+    #[test]
+    fn test_parameter_honours_contract_follows_the_call_convention() {
+        let mut p = HirProgram::new();
+        let aggregate = p.push_type(struct_def("Point", vec![field(HirType::I32)]));
+        let handle = p.reserve_type(DeclaredKind::Class, "Obj", Span::dummy());
+        let (borrowed, mutable, owned) = (
+            OwnershipKind::Borrowed,
+            OwnershipKind::Mutable,
+            OwnershipKind::Owned,
+        );
+        let struct_ty = HirType::User(aggregate);
+        let handle_ty = HirType::User(handle);
+
+        assert!(p.parameter_honours_contract(borrowed, mutable, &handle_ty));
+        assert!(!p.parameter_honours_contract(borrowed, mutable, &struct_ty));
+        assert!(p.parameter_honours_contract(mutable, mutable, &struct_ty));
+        assert!(!p.parameter_honours_contract(mutable, borrowed, &handle_ty));
+        assert!(!p.parameter_honours_contract(owned, borrowed, &handle_ty));
+        assert!(!p.parameter_honours_contract(borrowed, owned, &handle_ty));
     }
 
     /// A struct value lays out itself and every struct nested in it; a class,

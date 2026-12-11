@@ -214,14 +214,26 @@ fn synth_one_shim(
         id: self_id,
         ..HirParameter::self_ptr(box_id, span)
     }];
-    // Forward the trait method's own parameters verbatim, re-id'd for this
-    // standalone function.
+    // Forward the trait method's own parameters, re-id'd for this standalone
+    // function, each with the ownership the concrete body gave it: a body that
+    // only reads a parameter its contract declares `mut` honours the contract,
+    // and a shim that kept the contract's `mut` would be a `mut` parameter its
+    // own body never writes.
+    let body_params: Vec<OwnershipKind> = ctx
+        .program
+        .function(impl_fid)
+        .params
+        .iter()
+        .skip(1)
+        .map(|p| p.ownership)
+        .collect();
     let mut fwd_ids = Vec::with_capacity(method.params.len());
-    for p in &method.params {
+    for (p, ownership) in method.params.iter().zip(body_params) {
         let pid = ctx.alloc_param_id();
         fwd_ids.push(pid);
         params.push(HirParameter {
             id: pid,
+            ownership,
             ..p.clone()
         });
     }

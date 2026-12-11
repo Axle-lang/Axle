@@ -47,10 +47,18 @@ pub struct TraitDefaultImpl {
 /// trait's `TypeParam(i)`; an instantiation of a generic class carries the row
 /// with its own arguments already substituted, so a reader never substitutes
 /// twice.
+///
+/// A trait's own supertrait clause is a row too, owned by the subtrait
+/// (`trait Relay<T> : Source<T>` records `[TypeParam(0)]` for `Source`), its
+/// arguments in the subtrait's scope.
+/// [`crate::HirProgram::closure_args_of`] binds them to what a class wrote.
 #[derive(Debug, Clone)]
 pub struct TraitEdgeArgs {
+    /// The type that wrote the clause: a class, or a trait for a supertrait.
     pub class: TypeId,
+    /// The trait the clause lists.
     pub trait_id: TypeId,
+    /// The arguments the clause applies the trait to, in parameter order.
     pub args: Vec<HirType>,
 }
 

@@ -21,7 +21,7 @@
 use std::collections::HashSet;
 
 use axle_ast::declaration::{
-    ReservedSlot, TraitDecl, TraitImpl, TraitImplBody, TraitImplMethod, TraitMethod,
+    Parameter, ReservedSlot, TraitDecl, TraitImpl, TraitImplBody, TraitImplMethod, TraitMethod,
 };
 use axle_ast::{AxleType, Block};
 use axle_diagnostics::Span;
@@ -221,18 +221,36 @@ impl TraitImplLowering<'_> {
         ok
     }
 
-    /// Whether `written` states the contract's signature: the same receiver
-    /// and ownership on each parameter, the same parameter types in order, the
-    /// same return type. Parameter names are the author's own.
+    /// Whether `written` states the contract's signature: the same parameter
+    /// types in order, ownership each parameter's body honours, the same return
+    /// type. Parameter names are the author's own.
     fn signature_matches(&mut self, written: &TraitImplMethod, contract: &TraitMethod) -> bool {
         if written.params.len() != contract.params.len() {
             return false;
         }
         let span = written.span;
         let params_agree = written.params.iter().zip(&contract.params).all(|(w, c)| {
-            w.ownership == c.ownership && self.same_type(&w.param_type, &c.param_type, span)
+            self.same_type(&w.param_type, &c.param_type, span) && self.parameter_honours(w, c, span)
         });
         params_agree && self.same_type(&written.return_type, &contract.return_type, span)
+    }
+
+    /// Whether `written`'s ownership honours the contract's, by the rule the
+    /// structural check of a class applies (`parameter_honours_contract`).
+    ///
+    /// The receiver names no type, so it has no convention to compare and must
+    /// match exactly.
+    fn parameter_honours(&mut self, written: &Parameter, contract: &Parameter, span: Span) -> bool {
+        if written.ownership == contract.ownership {
+            return true;
+        }
+        if matches!(contract.param_type, AxleType::Inferred) {
+            return false;
+        }
+        let ty = resolve_type(self.ctx, &contract.param_type, span);
+        self.ctx
+            .program
+            .parameter_honours_contract(written.ownership, contract.ownership, &ty)
     }
 
     /// Whether two written types name the same type. The receiver's `self`

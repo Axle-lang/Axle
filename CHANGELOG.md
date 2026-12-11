@@ -39,6 +39,8 @@ under **Breaking**.
 
 ### Fixed
 
+- A class that lists only a sub-trait (`class C : Relay<i32>` over `trait Relay<T> : Source<T>`) is now held to the supertrait's contract with `T` bound to `i32`: a `pull()` that returns another type is refused (E0029) instead of compiling into a call that reads the wrong type.
+- An `impl Trait for T` block now accepts a body that only reads a parameter its trait declares `mut` (a handle), as a class clause already did; a `mut` struct parameter, which is passed by address, is refused by both.
 - A float written into an integer variable by `let` or by an assignment now gets the same explanation as a call argument or a `return` (the conversion is lossy; write `x as T` or name a rounding), instead of a generic type mismatch. The text says "cannot use" where it said "cannot pass".
 - E0501 on a read after a value was stored into another object now says it was stored, instead of naming an `own` argument the program does not contain.
 - `padStart` and `padEnd` return the string unchanged for a target length far below `i32`'s range, instead of computing a wrapped pad count and asking for gigabytes; `StringBuilder` growth no longer loops forever on a request above 2^62 bytes.
