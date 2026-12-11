@@ -322,6 +322,14 @@ impl ArrayElementCleanup {
             return Self::WeakDec;
         }
 
+        // A borrowed element names an object another owner releases. MUST
+        // precede the class arm for the same reason: `peel_class_id` traverses
+        // `Borrow`, and evidence about the array says nothing of who owns what
+        // a borrow points at.
+        if matches!(elem, HirType::Borrow(_)) {
+            return Self::None;
+        }
+
         // A struct is laid out in the slot. MUST precede the class arm below:
         // `peel_class_id` reads a struct id as a class, and `DtorThenFree`
         // would load the slot's first word as an object pointer.
@@ -673,6 +681,16 @@ mod tests {
         let class = TypeId::new(4);
         let elem = HirType::HeapOwned(Box::new(HirType::User(class)));
         let got = ArrayElementCleanup::classify(&elem, |_| true, ElementOwnership::borrowed());
+        assert_eq!(got, ArrayElementCleanup::None);
+    }
+
+    /// A borrowed element names an object another owner releases: no evidence
+    /// about the array makes its slots the owner.
+    #[test]
+    fn test_classify_borrowed_class_element_with_evidence_releases_no_slot() {
+        let class = TypeId::new(4);
+        let elem = HirType::Borrow(Box::new(HirType::User(class)));
+        let got = ArrayElementCleanup::classify(&elem, |_| true, every_slot_owned());
         assert_eq!(got, ArrayElementCleanup::None);
     }
 
