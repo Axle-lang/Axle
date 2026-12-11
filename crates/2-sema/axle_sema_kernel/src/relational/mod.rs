@@ -35,7 +35,7 @@
 use axle_interval::{NEG_INF, POS_INF};
 
 use crate::dataflow::lattice::Lattice;
-use crate::MapLattice;
+use crate::dataflow::lattice::MapLattice;
 
 mod access_fact;
 mod coincident;

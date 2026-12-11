@@ -26,7 +26,7 @@ use axle_hir::program::{HirFunction, NodeIdAllocator};
 
 use axle_sema_facts::ownership::index_only::IndexOnlyLocals;
 use axle_sema_facts::ownership::reclaim::clean_move_in_locals;
-use axle_sema_ownership::ExitFrames;
+use axle_sema_ownership::exits::ExitFrames;
 
 use super::carried_fields::NamedFieldStores;
 use super::walker::{BlockPosition, Walker};

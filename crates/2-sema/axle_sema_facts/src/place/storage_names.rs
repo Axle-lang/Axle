@@ -57,7 +57,7 @@ use axle_hir::program::{HirFunction, HirProgram};
 use axle_hir::stmt::{HirForPattern, HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 
-use axle_sema_ownership::Reach;
+use axle_sema_ownership::reach::Reach;
 
 use super::result_sources::ResultSources;
 use crate::ownership::escape::for_each_value_out;

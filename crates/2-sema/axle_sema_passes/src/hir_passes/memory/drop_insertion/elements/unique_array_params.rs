@@ -42,7 +42,7 @@ use axle_hir::visitor::{walk_hir_expr, walk_hir_function, HirVisit};
 
 use axle_sema_facts::ownership::reclaim::clean_move_in_locals;
 use axle_sema_facts::ownership::retention::OwnershipFacts;
-use axle_sema_ownership::{CallerHandovers, Handed, UniqueHandovers};
+use axle_sema_ownership::handover::{CallerHandovers, Handed, UniqueHandovers};
 
 use crate::hir_analyses::enumerated_calls::EnumeratedCalls;
 use crate::hir_analyses::memory::launch_result::AwaitedValues;

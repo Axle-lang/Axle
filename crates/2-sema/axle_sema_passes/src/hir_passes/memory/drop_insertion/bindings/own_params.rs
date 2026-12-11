@@ -47,7 +47,7 @@ use axle_sema_facts::ownership::param::capture::{
     self, CapturePolicy, InteriorAddress, MatchOverParam,
 };
 use axle_sema_facts::ownership::retention::OwnershipFacts;
-use axle_sema_ownership::Origin;
+use axle_sema_ownership::ledger::Origin;
 
 use crate::hir_passes::memory::drop_insertion::bindings::reclaimable_ty::ReclaimableTypes;
 use crate::hir_passes::memory::drop_insertion::bindings::surrendered_scrutinees::SurrenderedScrutinees;

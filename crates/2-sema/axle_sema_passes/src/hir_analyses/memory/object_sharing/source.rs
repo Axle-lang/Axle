@@ -10,7 +10,7 @@ use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir::program::HirFunction;
 
 use axle_sema_facts::ownership::reclaim::{clean_move_in_locals, is_fresh_owned_alloc};
-use axle_sema_ownership::Source;
+use axle_sema_ownership::sharing::Source;
 
 use super::places::OwningPlace;
 use crate::hir_analyses::memory::CalleeReturns;

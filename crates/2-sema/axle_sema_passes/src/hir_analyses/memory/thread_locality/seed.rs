@@ -29,7 +29,7 @@ use axle_hir::visitor::{walk_hir_expr, HirVisit};
 use axle_sema_facts::ownership::retention::OwnershipFacts;
 
 use axle_sema_kernel::dataflow;
-use axle_sema_ownership::Reach;
+use axle_sema_ownership::reach::Reach;
 
 use super::cause::EscapeCause;
 use crate::hir_analyses::thread_locality::{

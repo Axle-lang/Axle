@@ -32,7 +32,7 @@ use axle_hir_core::verdict::LeakReason;
 use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
 use axle_hir::stmt::HirStmt;
 
-use axle_sema_ownership::Claim;
+use axle_sema_ownership::ledger::Claim;
 
 use super::decline::Decline;
 use super::snapshot::FieldPlace;
@@ -310,7 +310,7 @@ mod tests {
     use axle_hir::stmt::HirStmtKind;
 
     use axle_sema_ownership::decide::ReleaseOwner;
-    use axle_sema_ownership::Origin;
+    use axle_sema_ownership::ledger::Origin;
 
     use std::collections::HashSet;
 

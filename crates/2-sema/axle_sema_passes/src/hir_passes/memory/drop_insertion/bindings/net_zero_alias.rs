@@ -26,7 +26,7 @@ use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir::visitor;
 use axle_hir::visitor::HirVisit;
 
-use axle_sema_ownership::Reach;
+use axle_sema_ownership::reach::Reach;
 
 use crate::hir_passes::memory::drop_insertion::program::collectors::collect_locals;
 use crate::hir_passes::memory::drop_insertion::walk::walker::Walker;

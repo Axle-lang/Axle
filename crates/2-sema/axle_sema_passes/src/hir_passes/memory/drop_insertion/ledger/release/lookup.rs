@@ -10,7 +10,8 @@ use std::mem;
 
 use axle_hir_core::ids::{LocalId, TypeId};
 
-use axle_sema_ownership::{Closed, ReleaseLedger};
+use axle_sema_ownership::close::Closed;
+use axle_sema_ownership::ledger::ReleaseLedger;
 
 use super::{Backed, CarriedField, ReleasePlan, Withheld};
 use crate::hir_analyses::alloc_routing::ArrayBufferDrop;

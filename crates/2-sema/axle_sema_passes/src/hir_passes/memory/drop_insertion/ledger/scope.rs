@@ -3,7 +3,7 @@
 //! # Pipeline role
 //!
 //! `walk::walker::Walker` keeps the frames of the blocks it is inside in the
-//! kernel's [`ExitFrames`](axle_sema_ownership::ExitFrames), which owns
+//! kernel's [`ExitFrames`](axle_sema_ownership::exits::ExitFrames), which owns
 //! their identity, their nesting and the slice of them each way out runs. This
 //! module is what those frames hold: a binding the block releases or a `defer`
 //! body it runs, interleaved in a single list — because "which of the two runs
@@ -29,7 +29,7 @@ use axle_hir::stmt::HirStmt;
 /// sits in. Depth alone cannot say so: a sibling block reopens at the same
 /// depth, and registering there releases a binding on a path that never wrote
 /// it.
-pub(in super::super) use axle_sema_ownership::FrameSerial as ScopeSerial;
+pub(in super::super) use axle_sema_ownership::exits::FrameSerial as ScopeSerial;
 
 /// One thing a block owes at exit.
 ///

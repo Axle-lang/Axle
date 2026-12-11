@@ -48,7 +48,8 @@ use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
 use axle_hir::program::HirFunction;
 use axle_hir::stmt::{HirStmt, HirVariableDecl};
 
-use axle_sema_ownership::{BackingId, ReleaseLedger};
+use axle_sema_ownership::backing::BackingId;
+use axle_sema_ownership::ledger::ReleaseLedger;
 
 use super::departure_doors::{DepartureDoors, Door};
 use super::door_marks::DoorMarks;

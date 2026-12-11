@@ -43,7 +43,7 @@ use axle_hir::program::{HirFunction, HirProgram, HirTypeDef};
 use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 
-use axle_sema_ownership::Reach;
+use axle_sema_ownership::reach::Reach;
 
 /// A body's escaping locals, answerable by id.
 #[derive(Debug, Default)]

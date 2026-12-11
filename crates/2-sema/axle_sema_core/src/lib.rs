@@ -26,5 +26,3 @@ pub mod error;
 pub mod int_eval;
 pub mod options;
 pub mod transform;
-
-pub use error::{ErrorCode, NameKind, SemanticError, SemanticErrorData};

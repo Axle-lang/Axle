@@ -291,7 +291,7 @@ mod tests {
     use axle_hir::stmt::{HirStmt, HirStmtKind};
 
     use axle_sema_ownership::decide::ReleaseOwner;
-    use axle_sema_ownership::Origin;
+    use axle_sema_ownership::ledger::Origin;
 
     use super::super::store_rebind::{DisplacedBacking, StoreSite};
     use crate::hir_analyses::alloc_routing::ArrayBufferDrop;

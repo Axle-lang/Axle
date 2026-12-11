@@ -268,7 +268,7 @@ pub fn scale_bound(
 /// transitively for `hi ∈ his`, `lo ∈ los`: a targeted closure of one rectangle.
 ///
 /// # Why stored is not the same as provable
-/// The merge is *syntactic* ([`crate::MapLattice::join`] compares stored keys). A
+/// The merge is *syntactic* ([`crate::dataflow::lattice::MapLattice::join`] compares stored keys). A
 /// relation held directly on one path and transitively on another (via κ0, a
 /// counter chain, a bridging term) has two spellings, so the join drops it though
 /// both paths prove it. Pinning it as a one-hop edge on each incoming state
@@ -321,7 +321,7 @@ fn pin_pairs_on(dbc: &mut Dbc, graph: &mut Graph, his: &[u32], los: &[u32], max_
 /// Meet a set of lifted states after pinning each one's `his × los` rectangle —
 /// [`pin_pairs`] on every reached input, then the lattice meet.
 ///
-/// The order matters: [`crate::MapLattice::join`] compares **stored** keys, so
+/// The order matters: [`crate::dataflow::lattice::MapLattice::join`] compares **stored** keys, so
 /// pinning first gives both paths the same one-hop spelling and the meet keeps
 /// what both prove; pinning after would pin a rectangle the merge already emptied.
 ///

@@ -8,7 +8,7 @@
 //! producer released is a property of the *walk*, and a walk that ends without
 //! asking has exactly the shape of a walk that found nothing to release. That
 //! is the state a leak lives in, and the kernel answers it with
-//! [`axle_sema_ownership::Closed`].
+//! [`axle_sema_ownership::close::Closed`].
 //!
 //! # What is refused, and what is only reported
 //!
@@ -38,7 +38,7 @@ use axle_hir_core::ids::{HirNodeId, TypeId};
 
 use axle_hir::program::{HirFunction, HirTypeDef};
 
-use axle_sema_ownership::Closed;
+use axle_sema_ownership::close::Closed;
 
 use super::release::Backed;
 use crate::error::SemanticError;
@@ -186,7 +186,7 @@ const UNNAMED: &str = "<undeclared>";
 mod tests {
     use axle_hir_core::ids::LocalId;
 
-    use axle_sema_ownership::{Origin, ReleaseLedger};
+    use axle_sema_ownership::ledger::{Origin, ReleaseLedger};
 
     use super::*;
     use crate::hir_passes::memory::drop_insertion::ledger::release::{ReleasePlan, Withheld};

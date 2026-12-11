@@ -35,7 +35,7 @@ use axle_hir::expr::{HirExpr, HirExprKind, HirMatch};
 use axle_hir::stmt::HirBlock;
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
 
-use axle_sema_ownership::Reach;
+use axle_sema_ownership::reach::Reach;
 
 /// The walk that seeds the relation from a body's `match` patterns.
 struct PatternBinders<'a> {

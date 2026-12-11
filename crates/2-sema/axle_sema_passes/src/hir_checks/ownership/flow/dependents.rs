@@ -32,7 +32,7 @@ use axle_hir::program::{HirFunction, HirProgram};
 use axle_sema_facts::ownership::escape::for_each_value_out;
 use axle_sema_facts::place::result_sources::Containment;
 use axle_sema_facts::place::storage_names::{may_name_storage, StorageName};
-use axle_sema_ownership::Reach;
+use axle_sema_ownership::reach::Reach;
 
 use super::state::{BindingKey, State};
 use super::tracker::Tracker;

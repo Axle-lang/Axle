@@ -14,7 +14,7 @@
 use axle_hir_core::ids::LocalId;
 use axle_hir_core::ty::HirType;
 
-use axle_sema_ownership::Repointed;
+use axle_sema_ownership::ledger::Repointed;
 
 use crate::hir_passes::memory::drop_insertion::ledger::release::Backed;
 use crate::hir_passes::memory::drop_insertion::program::collectors::AssignedName;

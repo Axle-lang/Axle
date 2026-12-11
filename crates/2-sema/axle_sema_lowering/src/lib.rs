@@ -20,7 +20,7 @@
 pub(crate) mod hir_builder;
 pub mod lowering;
 
-pub(crate) use axle_sema_core::SemanticError;
+pub(crate) use axle_sema_core::error::SemanticError;
 
 pub(crate) use axle_sema_core::assignability;
 pub(crate) use axle_sema_core::error;

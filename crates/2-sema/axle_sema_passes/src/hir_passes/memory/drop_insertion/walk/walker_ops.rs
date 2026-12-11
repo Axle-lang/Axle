@@ -22,7 +22,7 @@ use axle_hir::visitor::{walk_hir_expr, HirStmtRewrite, HirVisit};
 
 use axle_sema_facts::cfg::unwind;
 
-use axle_sema_ownership::Raise;
+use axle_sema_ownership::exits::Raise;
 
 use super::exit_value::ExitChain;
 use super::terminates;

@@ -16,9 +16,8 @@
 //! * [`ledger`] — **arity**. That one storage carries at most one release
 //!   ([`ReleaseLedger`]) — and, through [`ResourceState`], whether it carries
 //!   one at all: `Unaccounted` is storage no producer decided about, which is
-//!   the state a forgotten release lives in. Filed with the plan its
-//!   allocation determines, and
-//!   that a second filing is refused instead of created.
+//!   the state a forgotten release lives in. Each filing carries the plan its
+//!   allocation determines, and a second filing is refused instead of created.
 //!
 //! * [`sharing`] — **multiplicity**. Whether a family of objects may be held by
 //!   several owning places ([`SharingLedger`]), and so must be counted. The

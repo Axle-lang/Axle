@@ -14,7 +14,7 @@
 //! an aggregate, a call result nothing proves — is a second holder.
 //!
 //! The arity is not kept here. Each verdict is filed with
-//! [`axle_sema_ownership::SharingLedger`], one family per struct type,
+//! [`axle_sema_ownership::sharing::SharingLedger`], one family per struct type,
 //! which answers `Sole` or `Counted` for the whole program whatever order the
 //! bodies were walked in. This module is the wiring: which HIR shape is which
 //! answer, and which operand a parent has already answered for.
@@ -33,7 +33,7 @@ use axle_hir::expr::{ExprWrite, HirExpr, HirExprKind, HirLValue};
 use axle_hir::program::{HirFunction, HirProgram};
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 
-use axle_sema_ownership::SharingLedger;
+use axle_sema_ownership::sharing::SharingLedger;
 
 use crate::hir_passes::memory::drop_insertion::program::callee_returns::CalleeReturns;
 

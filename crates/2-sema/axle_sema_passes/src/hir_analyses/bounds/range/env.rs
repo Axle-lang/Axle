@@ -16,7 +16,7 @@
 use axle_hir_core::ids::{LocalId, ParamId};
 use axle_interval::{Interval, POS_INF};
 
-use axle_sema_kernel::MapLattice;
+use axle_sema_kernel::dataflow::lattice::MapLattice;
 
 use crate::hir_analyses::range::RangeCtx;
 

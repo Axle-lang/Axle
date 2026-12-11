@@ -41,7 +41,7 @@ use axle_hir_core::ty::HirType;
 
 use axle_hir::expr::{HirExpr, HirExprKind};
 
-use axle_sema_ownership::{Claim, Displaced, Origin};
+use axle_sema_ownership::ledger::{Claim, Displaced, Origin};
 
 use super::scope::{ExitPaths, ScopeSerial};
 use crate::hir_passes::memory::drop_insertion::program::collectors::{
@@ -148,7 +148,7 @@ impl Walker<'_> {
     /// * a call result nothing proves this body obtained — no origin is stated,
     ///   so the claim comes back [`Claim::Unproven`].
     ///
-    /// [`ReleaseLedger::alias`]: axle_sema_ownership::ReleaseLedger::alias
+    /// [`ReleaseLedger::alias`]: axle_sema_ownership::ledger::ReleaseLedger::alias
     pub(in super::super) fn file_release(
         &mut self,
         local: LocalId,

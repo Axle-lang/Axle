@@ -20,8 +20,8 @@ pub(crate) mod hir_passes;
 pub(crate) mod pass;
 pub mod pipeline;
 
+pub(crate) use axle_sema_core::error::SemanticError;
 pub(crate) use axle_sema_core::transform::Transform;
-pub(crate) use axle_sema_core::SemanticError;
 
 pub(crate) use axle_sema_core::assignability;
 pub(crate) use axle_sema_core::error;

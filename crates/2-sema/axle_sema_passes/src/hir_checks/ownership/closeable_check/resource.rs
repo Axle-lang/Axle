@@ -20,7 +20,7 @@ use axle_hir::expr::HirExpr;
 
 use axle_sema_kernel::dataflow::handler_entry::{HandlerEntry, HandlerLattice};
 use axle_sema_kernel::dataflow::lattice::Lifted;
-use axle_sema_kernel::{Lattice, MapLattice};
+use axle_sema_kernel::dataflow::lattice::{Lattice, MapLattice};
 
 /// A binding the function must release: a `let` it declares or an `own`
 /// parameter it was handed.

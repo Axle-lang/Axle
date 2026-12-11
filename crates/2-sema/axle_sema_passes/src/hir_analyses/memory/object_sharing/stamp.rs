@@ -8,7 +8,7 @@ use axle_hir_core::verdict::{ClassSharing, SharingSite, SharingWitness, SharingW
 use axle_hir::program::HirProgram;
 
 use axle_sema_decisions::{record, Blocker, Decision, Outcome, Subject};
-use axle_sema_ownership::{Arity, Sharing};
+use axle_sema_ownership::sharing::{Arity, Sharing};
 
 use super::PASS_NAME;
 

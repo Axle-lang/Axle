@@ -172,7 +172,7 @@ mod tests {
     use axle_hir::stmt::HirStmtKind;
     use axle_hir::visitor::{walk_hir_stmt, HirVisit};
 
-    use axle_sema_ownership::Origin;
+    use axle_sema_ownership::ledger::Origin;
 
     use super::*;
     use crate::hir_passes::memory::drop_insertion::ledger::release::ReleasePlan;
