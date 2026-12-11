@@ -30,7 +30,7 @@ use axle_codegen_lowering::error::{llvm_err_vec as codegen_err_vec, CodegenError
 use axle_codegen_lowering::VectorKernels;
 
 use super::pipeline::module_link_error;
-use super::Compiler;
+use super::{Compiler, NativeLeaves};
 
 /// Inline the kernels into the loops that call them, then fold the constants
 /// and straighten the branches the inlined bodies bring.
@@ -44,16 +44,27 @@ const INLINE_KERNELS_TAIL: &str = concat!(
 const SWEEP_KERNELS: &str = "globaldce";
 
 impl Compiler {
+    /// Whether this build folds the native leaves into the module it compiles.
+    ///
+    /// Four conditions, all needed: the optimiser runs (nothing inlines a leaf
+    /// below it), the target is the host (the native IR carries the host
+    /// datalayout and triple), allocations are not counted (an allocation
+    /// inside an inlined leaf is invisible to the redirect, its release is
+    /// not), and the caller did not ask for the leaves out of line.
+    pub(super) fn folds_native_leaves(&self) -> bool {
+        self.opt_level.runs_optimiser()
+            && self.effective_target() == Target::host()
+            && !self.alloc_stats()
+            && self.native_leaves != NativeLeaves::OutOfLine
+    }
+
     /// Whether a module compiled now may name the kernels.
     ///
     /// `Folded` exactly where [`Self::fold_vector_kernels`] will define them:
     /// a kernel named and not folded would be a call into the runtime archive,
     /// whose single object the folded runtime bitcode already defines.
     pub(super) fn vector_kernels(&self) -> VectorKernels {
-        let folded = self.opt_level.runs_optimiser()
-            && self.effective_target() == Target::host()
-            && !self.alloc_stats()
-            && !self.vector_kernel_ir.is_empty();
+        let folded = self.folds_native_leaves() && !self.vector_kernel_ir.is_empty();
         match folded {
             true => VectorKernels::Folded,
             false => VectorKernels::Absent,
@@ -189,5 +200,16 @@ mod tests {
             .with_alloc_stats(AllocStats::On)
             .with_vector_kernel_leaves(&[(PROBE_KERNEL, PROBE_IR)]);
         assert!(matches!(counted.vector_kernels(), VectorKernels::Absent));
+    }
+
+    /// With the leaves asked out of line the fold step returns before it
+    /// reaches the kernels, so the module must not be told they are folded.
+    #[test]
+    fn test_vector_kernels_absent_when_the_leaves_stay_out_of_line() {
+        let compiler = Compiler::new("p")
+            .with_opt_level(OptLevel::O2)
+            .with_native_leaves(NativeLeaves::OutOfLine)
+            .with_vector_kernel_leaves(&[(PROBE_KERNEL, PROBE_IR)]);
+        assert!(matches!(compiler.vector_kernels(), VectorKernels::Absent));
     }
 }

@@ -13,13 +13,11 @@ use std::collections::HashSet;
 
 use axle_codegen_llvm_kernel::ir::Context;
 use axle_codegen_llvm_kernel::module::{self, Module};
-
-use super::pipeline::module_link_error;
-use super::{Compiler, NativeLeaves};
-use axle_common::target::Target;
-
 use axle_codegen_lowering::error::{llvm_err_vec as codegen_err_vec, CodegenError};
 use axle_codegen_lowering::runtime_attrs;
+
+use super::pipeline::module_link_error;
+use super::Compiler;
 
 /// Buffer label of the `extra_bitcodes` blobs in a fold diagnostic; the whole
 /// fold suffixes each blob's index.
@@ -62,18 +60,16 @@ impl Compiler {
     /// The rustc-baked `target-cpu` / `target-features` attributes are
     /// stripped: an empty feature set is a subset of every caller's, and LLVM
     /// refuses to inline a callee whose features the caller lacks.
+    ///
+    /// The gate is [`Self::folds_native_leaves`], which the vector-kernel
+    /// verdict reads too: a module is told a leaf is folded exactly when this
+    /// step folds it.
     fn import_native_ir<'ctx>(
         &self,
         module: &Module<'ctx>,
         context: &'ctx Context,
     ) -> Result<(), Vec<CodegenError>> {
-        // Allocation counting needs the leaves out of line: an allocation inside
-        // an inlined leaf is invisible to the redirect, its release is not.
-        if !self.opt_level.runs_optimiser()
-            || self.effective_target() != Target::host()
-            || self.alloc_stats()
-            || self.native_leaves == NativeLeaves::OutOfLine
-        {
+        if !self.folds_native_leaves() {
             return Ok(());
         }
         if !self.native_ir.is_empty() {
