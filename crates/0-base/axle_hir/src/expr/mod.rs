@@ -18,7 +18,7 @@
 //!   is a first-class variant (`StringConcat`), not an overloaded
 //!   `Add`.
 //! - Allocation is split by storage (`StackAlloc`, `ArenaAlloc`,
-//!   `HeapAlloc`, `NewArray`). Codegen dispatches on the variant;
+//!   `HeapAlloc`, `SharedAlloc`, `NewArray`). Codegen dispatches on the variant;
 //!   it doesn't re-derive the decision.
 //! - A call's target is an enum ([`HirCallTarget`]) already resolved by
 //!   sema — function / method / builtin / constructor / lambda / import.

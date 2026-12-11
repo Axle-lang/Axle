@@ -58,10 +58,9 @@ impl OptionalPasses {
     /// The level a caller holding a yes/no answer from the optimisation level
     /// asks for.
     pub fn from_transforms_enabled(enabled: bool) -> Self {
-        if enabled {
-            Self::Enabled
-        } else {
-            Self::Floor
+        match enabled {
+            true => Self::Enabled,
+            false => Self::Floor,
         }
     }
 

@@ -17,3 +17,17 @@ pub const ARCH: &str = "arch";
 pub const FEATURE: &str = "feature";
 /// The axes a value can be read from, as a diagnostic lists them.
 pub const READABLE: &str = "os, arch";
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The list a diagnostic prints is written by hand beside the axes it
+    /// names: it must name each readable axis and not the refused one.
+    #[test]
+    fn test_readable_lists_the_value_axes_and_not_the_feature_axis() {
+        let listed: Vec<&str> = READABLE.split(", ").collect();
+        assert_eq!(listed, [OS, ARCH]);
+        assert!(!listed.contains(&FEATURE));
+    }
+}

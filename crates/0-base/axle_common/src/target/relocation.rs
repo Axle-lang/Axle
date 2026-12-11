@@ -8,10 +8,10 @@
 
 /// The relocation models a build may ask for.
 ///
-/// A back end may know more; this names the two that have a linker half. The omitted
-/// pair is the reason the type exists: a link line asks only *is this static*
-/// and treats every other answer as position-independent, so `Default` or
-/// `DynamicNoPic` would put PIC flags on a link over code that is not, and
+/// A back end may know more; this names the two that have a linker half. The pair
+/// left out, `Default` and `DynamicNoPic`, is the reason the type exists: a
+/// link line asks only *is this static* and treats every other answer as
+/// position-independent, so either would put PIC flags on a link over code that is not, and
 /// nothing between the back end and the linker would report it. Two variants make that
 /// unwritable.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

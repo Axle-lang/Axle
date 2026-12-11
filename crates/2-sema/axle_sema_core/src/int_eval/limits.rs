@@ -12,7 +12,7 @@ use axle_hir_core::ty::HirType;
 /// `None` for non-integer types — callers treat that as "no constraint to
 /// check". `Bool` and `Char` answer `None` deliberately: they are not
 /// arithmetic types, and a literal is never lowered into one through this path.
-pub fn signed_range_of(ty: &HirType) -> Option<(i128, i128)> {
+pub fn int_range_of(ty: &HirType) -> Option<(i128, i128)> {
     ty.int_kind().map(|k| (k.min(), k.max()))
 }
 
@@ -33,7 +33,7 @@ mod tests {
 
     #[test]
     fn i8_range_matches_rust_i8() {
-        assert_eq!(signed_range_of(&HirType::I8), Some((-128, 127)));
+        assert_eq!(int_range_of(&HirType::I8), Some((-128, 127)));
     }
 
     #[test]
@@ -56,10 +56,10 @@ mod tests {
     }
 
     #[test]
-    fn test_signed_range_of_every_int_width_has_a_range() {
+    fn test_int_range_of_every_int_width_has_a_range() {
         for t in [HirType::I8, HirType::I16, HirType::I32, HirType::I64] {
             assert!(
-                signed_range_of(&t).is_some(),
+                int_range_of(&t).is_some(),
                 "signed integer {t:?} must carry a range — a None here is the \
                  silent-drift bug the enumerated match guards against"
             );
@@ -95,8 +95,8 @@ mod tests {
     /// An unsigned type's range starts at zero, not at a negative minimum: a `u8`
     /// slot that accepted `-1` would store the byte `255` and call it `-1`.
     #[test]
-    fn test_signed_range_of_unsigned_byte_is_zero_to_max() {
-        assert_eq!(signed_range_of(&HirType::U8), Some((0, BYTE_MAX)));
+    fn test_int_range_of_unsigned_byte_is_zero_to_max() {
+        assert_eq!(int_range_of(&HirType::U8), Some((0, BYTE_MAX)));
     }
 
     #[test]
@@ -117,8 +117,8 @@ mod tests {
     }
 
     #[test]
-    fn test_signed_range_of_bool_and_char_is_none() {
-        assert!(signed_range_of(&HirType::Bool).is_none());
-        assert!(signed_range_of(&HirType::Char).is_none());
+    fn test_int_range_of_bool_and_char_is_none() {
+        assert!(int_range_of(&HirType::Bool).is_none());
+        assert!(int_range_of(&HirType::Char).is_none());
     }
 }

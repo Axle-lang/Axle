@@ -64,18 +64,18 @@ impl HirExprKind {
     ///
     /// Read off [`HirExprKind::write`], the exhaustive list of what writes; a
     /// store kind whose value this method cannot type is `Unbounded`.
+    // The exhaustive list of what stores is `write`, read first; this match
+    // only says which of those stores has a value type to read.
+    #[allow(clippy::wildcard_enum_match_arm)]
     pub fn store_shape(&self) -> Option<StoreShape> {
         let ExprWrite::Place(target) = self.write()? else {
             return None;
         };
-        let shape = if let HirExprKind::Assign(assign) = self {
-            target.store_shape(Some(&assign.value.ty))
-        } else if let HirExprKind::Compound(compound) = self {
-            target.store_shape(Some(&compound.value.ty))
-        } else if let HirExprKind::IncDec(_) = self {
-            target.store_shape(None)
-        } else {
-            StoreShape::Unbounded
+        let shape = match self {
+            HirExprKind::Assign(assign) => target.store_shape(Some(&assign.value.ty)),
+            HirExprKind::Compound(compound) => target.store_shape(Some(&compound.value.ty)),
+            HirExprKind::IncDec(_) => target.store_shape(None),
+            _ => StoreShape::Unbounded,
         };
         Some(shape)
     }

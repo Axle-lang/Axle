@@ -368,9 +368,9 @@ pub enum HirExprKind {
     /// bytes on the sema side would be a second table to keep in step
     /// with the one that actually decides.
     ///
-    /// Sema's job is to say *which* type may be measured at all (E0752) — a
-    /// promise nothing outside the program may read is not a number a program
-    /// may write down.
+    /// Sema's job is to say *which* type may be measured at all (E0752): a
+    /// layout the compiler is free to change is not a number a program may
+    /// write down.
     LayoutQuery(HirLayoutQuery),
 
     // === Cast / type-check ===

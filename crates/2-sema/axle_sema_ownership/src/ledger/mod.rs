@@ -88,9 +88,9 @@ pub struct ReleaseLedger<K, P, R = ()> {
     /// is withheld before the walk begins, and that `drop a` is the only
     /// release it will get — it must still aim at the `[capacity|length]` base
     /// and use the tier's own deallocator, exactly as the scope-exit drop
-    /// would have. Dropping the plan with the filing is what forced the
-    /// consumer to keep a second table of its own, and two tables written at
-    /// one site is the drift this structure exists to remove.
+    /// would have. A plan dropped with its filing would have the consumer keep a
+    /// second table of its own, and two tables written at one site is the drift
+    /// this structure exists to remove.
     pub(super) plans: BTreeMap<usize, P>,
     /// The name that owes each backing's release. A `BTreeMap`, not a hash map:
     /// [`ReleaseLedger::claims`] iterates it, and a compiler's output must not

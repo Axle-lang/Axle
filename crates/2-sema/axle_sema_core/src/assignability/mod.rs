@@ -177,7 +177,7 @@ pub fn is_assignable(from: &HirType, to: &HirType, ctx: AssignContext) -> bool {
     is_assignable_checked(from, to, ctx, |sub, sup| sub == sup)
 }
 
-/// [`is_assignable`] with a caller-supplied hierarchy walker: `class_base(sub,
+/// The assignability rule with a caller-supplied hierarchy walker: `class_base(sub,
 /// sup)` is true iff `sub` is `sup` or a transitive subclass (identity for a
 /// non-class user type). Consulted only on the `User ↔ User` arm.
 pub fn is_assignable_checked<F>(

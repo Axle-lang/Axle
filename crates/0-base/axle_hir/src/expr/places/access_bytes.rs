@@ -8,13 +8,14 @@ use crate::expr::HirLValue;
 impl HirLValue {
     /// What a write here may claim about the bytes it lands in.
     ///
-    /// A projection reads its stamp. `*p = v` states nothing whatever `p` is,
-    /// where the read side asks the operand's type: a write through a typed
-    /// pointer is a store that could be tagged and is not, which costs an
-    /// optimisation and states nothing false — an untagged store is one LLVM
-    /// assumes may touch anything, so it blocks a forwarding the read's tag
-    /// would have allowed, and the reverse pairing is the one that deletes a
-    /// write. A named slot holds the type it was declared at.
+    /// A projection reads its stamp, and a named slot holds the type it was
+    /// declared at.
+    ///
+    /// `*p = v` states nothing whatever `p` is, where the read side asks the
+    /// operand's type. Which way it runs: an untagged store is one LLVM assumes
+    /// may touch anything, so it blocks a forwarding the read's tag would have
+    /// allowed — a lost optimisation. The reverse pairing, a tagged store over
+    /// an untagged read, is the one that deletes a write.
     pub fn access_bytes(&self) -> AccessBytes {
         match self {
             HirLValue::Field { bytes, .. } | HirLValue::Index { bytes, .. } => *bytes,

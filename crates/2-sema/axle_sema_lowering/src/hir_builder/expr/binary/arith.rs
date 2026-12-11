@@ -109,14 +109,14 @@ pub(crate) fn check_with(
         // `i8 INT_MIN / -1` is caught.
         let quotient_of_minimum_by_minus_one = matches!(op, ArithOp::Div | ArithOp::Mod)
             && *r == -1
-            && limits::signed_range_of(&ty).is_some_and(|(min, _)| *l == min);
+            && limits::int_range_of(&ty).is_some_and(|(min, _)| *l == min);
         if quotient_of_minimum_by_minus_one {
             ctx.err(SemanticError::division_overflow(span));
         }
         // The message names a **constant expression**, not a literal: this fold
         // computed the value. Only the innermost fold speaks, so
         // `let x : i8 = 100 * 2 - 1;` is one error about the 200, not two.
-        let diagnosed_range = limits::signed_range_of(&ty)
+        let diagnosed_range = limits::int_range_of(&ty)
             .filter(|_| meaning == ArithOverflow::Exact && !quotient_of_minimum_by_minus_one);
         if let Some(range) = diagnosed_range {
             let operands_fit = [*l, *r].iter().all(|v| range.0 <= *v && *v <= range.1);

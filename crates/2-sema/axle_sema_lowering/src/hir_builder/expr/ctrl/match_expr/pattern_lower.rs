@@ -155,7 +155,7 @@ fn int_literal_pattern(
     if !scrutinee_ty.is_integer() {
         return literal_kind_mismatch(ctx, pat_msg::INT_LITERAL_KIND, scrutinee_ty, span);
     }
-    if let Some(range) = limits::signed_range_of(scrutinee_ty) {
+    if let Some(range) = limits::int_range_of(scrutinee_ty) {
         if value < range.0 || value > range.1 {
             ctx.err(SemanticError::int_literal_out_of_range(
                 value,

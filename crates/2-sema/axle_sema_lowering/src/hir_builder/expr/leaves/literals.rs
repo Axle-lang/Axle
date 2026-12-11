@@ -56,7 +56,7 @@ pub(crate) fn int_literal_with_target(
     // When the target is a sized int, reject values that don't fit
     // so users get a sema diagnostic with a span. Without this, a
     // `let x : i8 = 1000;` would silently truncate at codegen time.
-    if let Some(range) = limits::signed_range_of(&ty) {
+    if let Some(range) = limits::int_range_of(&ty) {
         if value < range.0 || value > range.1 {
             ctx.err(SemanticError::int_literal_out_of_range(
                 value, &ty, range, span,

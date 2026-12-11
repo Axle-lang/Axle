@@ -79,9 +79,9 @@ impl Claim {
 /// side table keyed on the name needs to know which name stopped being a
 /// releaser.
 ///
-/// `#[must_use]` for that exact reason. `join_backing` dropped this value and
-/// left a revoked releaser on its emission stack, which freed the storage a
-/// hand-written `free` had already returned to the allocator.
+/// `#[must_use]` for that exact reason: a caller that drops this value leaves
+/// a revoked releaser on its emission stack, which frees storage a
+/// hand-written `free` already returned to the allocator.
 #[must_use]
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Displaced<K> {

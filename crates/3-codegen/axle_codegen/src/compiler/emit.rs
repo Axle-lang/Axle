@@ -119,18 +119,13 @@ impl Compiler {
             return self.emit_split_binary(hir, &units, &plan);
         }
 
-        // Otherwise the whole-program module is built first whatever the unit
-        // count: it is the single-module build, and the reachability probe a
-        // split needs when nothing was stamped, since then only
-        // `internalize_post_link` + `globaldce` say which bodies are reached.
-        // Its timing row is decided from the HIR alone (`may_split`) before it
-        // is built, so the stage carries the same memory reading as every
-        // other.
+        // The whole-program module is both the single-module build and the
+        // reachability probe of an unstamped split; its timing row is decided
+        // from the HIR before it is built.
         let context = Context::new();
-        let row = if self.may_split(hir) {
-            REACH_PROBE
-        } else {
-            IR_BUILD
+        let row = match self.may_split(hir) {
+            true => REACH_PROBE,
+            false => IR_BUILD,
         };
         let module = timed(prof, row, STAGE_DEPTH, || {
             self.prepare_user_module(hir, &context, &UnitPlan::whole_program())

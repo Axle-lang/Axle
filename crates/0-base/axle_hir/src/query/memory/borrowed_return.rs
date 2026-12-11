@@ -23,8 +23,7 @@
 use crate::expr::{HirExpr, HirExprKind};
 use crate::program::HirFunction;
 use crate::stmt::{HirStmt, HirStmtKind};
-use crate::visitor;
-use crate::visitor::{walk_hir_function, HirVisit};
+use crate::visitor::{self, walk_hir_function, HirVisit};
 
 /// `true` when some `return` in `f`'s body hands back a field read off the
 /// receiver — `return self.x`, or `return self.x.y`.

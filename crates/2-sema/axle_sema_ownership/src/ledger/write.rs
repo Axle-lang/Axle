@@ -102,8 +102,8 @@ impl<K: Eq + Hash + Clone, P, R> ReleaseLedger<K, P, R> {
     ///
     /// The second call on a backing does not file a second release — it
     /// returns [`Claim::Held`]. That refusal is the whole mechanism: a producer
-    /// that fails to recognise an alias no longer creates a double free, it
-    /// merely learns it was second.
+    /// that fails to recognise an alias creates no second release, it merely
+    /// learns it was second.
     ///
     /// The **plan is recorded whatever the verdict is**, first writer winning.
     /// It describes the storage, not the releaser, so it is as true of a

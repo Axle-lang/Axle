@@ -43,9 +43,9 @@ impl Interval {
     /// two bounds wins. When neither is, the two's-complement AND spans ⊤.
     ///
     /// This is why the caller needs no literal: [`Interval::and_mask`] is this
-    /// with a singleton operand, and asking "is the mask a literal?" was a
-    /// question about the *spelling* of a mask standing in for a question about
-    /// its *value*.
+    /// with a singleton operand, and asking "is the mask a literal?" is a
+    /// question about the *spelling* of a mask where the answer lies in its
+    /// *value*.
     #[allow(clippy::should_implement_trait)]
     pub fn bitand(self, other: Interval) -> Interval {
         if self.is_empty() || other.is_empty() {

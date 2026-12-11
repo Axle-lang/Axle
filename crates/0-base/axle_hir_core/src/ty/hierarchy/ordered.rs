@@ -1,6 +1,6 @@
 //! Graph reachability **whose visit order is part of the answer**.
 //!
-//! [`super::propagate`] returns a [`HashSet`] — the right shape for a
+//! The propagation of `axle_sema_kernel` returns a `HashSet` — the right shape for a
 //! membership test, the wrong one when the caller resolves a conflict by "first
 //! one wins".
 //!

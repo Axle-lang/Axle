@@ -9,7 +9,7 @@
 //! is that decision, written once:
 //!
 //! * [`retention`] — what a function does with an input it is handed
-//!   ([`axle_hir_core::verdict::Retention`]), and the greatest fixpoint of that answer over a call
+//!   ([`axle_hir_core::verdict::Retention`]), and the least fixpoint of that answer over a call
 //!   graph ([`RetentionTable`]). The engine owns the fixpoint; the caller owns
 //!   the walk that reads one body ([`CaptureWalk`]).
 //! * [`result_alias`] — which input a function's result may name

@@ -8,8 +8,7 @@ use crate::expr::HirExpr;
 use crate::program::table_fingerprint::{debug_hash, ordered, unordered};
 use crate::program::{HirFunction, HirLambda, HirProgram};
 use crate::stmt::HirStmt;
-use crate::visitor;
-use crate::visitor::{walk_hir_expr, walk_hir_function, walk_hir_lambda, HirVisit};
+use crate::visitor::{self, walk_hir_expr, walk_hir_function, walk_hir_lambda, HirVisit};
 
 /// Hash everything a later stage reads off `program`.
 ///
@@ -117,8 +116,8 @@ fn hash_function_facts(function: &HirFunction, h: &mut impl Hasher) {
     unordered(nonneg_locals, h);
     debug_hash(span, h);
     debug_hash(fp_mode, h);
-    let may_throw = !escapes.is_empty();
-    debug_hash(&may_throw, h);
+    let lets_an_exception_escape = !escapes.is_empty();
+    debug_hash(&lets_an_exception_escape, h);
     debug_hash(returns_owned_string, h);
     debug_hash(returns_fresh_alloc, h);
     debug_hash(uses_arena, h);

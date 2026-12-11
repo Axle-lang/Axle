@@ -8,7 +8,7 @@
 //!
 //! The HIR is a fully-resolved typed representation of an Axle
 //! program. Unlike the AST, every expression carries a concrete
-//! type (no `Inferred` / `Error`), every call's target is resolved
+//! type (no `Inferred`; `Error` only marks a node a diagnostic already covers), every call's target is resolved
 //! (function, method, builtin, …), and every allocation's storage is
 //! chosen (stack, arena, heap).
 //!

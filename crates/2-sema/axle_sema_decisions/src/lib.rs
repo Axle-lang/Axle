@@ -1,14 +1,14 @@
-//! Layer: L2 — Analysis — pure functions over the L1 structures.
+//! Layer: L2 — Analysis — the record the passes write beside the program.
 //! Depends on: axle_common (L0), axle_hir_core (L0).
 //!
 //! The decision journal — what each pass concluded, **and what it refused**.
 //!
 //! # Pipeline role
 //!
-//! `Stamped` records the facts that hold, with the pass and
-//! rule behind each. That covers half the question a reader actually asks. The
-//! other half — *why did this optimisation not apply here* — had no answer at
-//! all: an unapplied optimisation leaves a default value behind, and a default
+//! `axle_hir_core::stamp::Stamped` records the facts that hold, with the pass
+//! and rule behind each. That covers half the question a reader actually asks.
+//! The other half — *why did this optimisation not apply here* — is answered
+//! here: an unapplied optimisation leaves a default value behind, and a default
 //! is indistinguishable from a pass that never looked.
 //!
 //! One facility in the whole compiler said otherwise: `AXLE_REL_TRACE` logs
@@ -19,8 +19,8 @@
 //! # Why a thread-local, and not a parameter
 //!
 //! The alternative is a sink threaded through every pass signature. Fifty
-//! passes would carry a parameter that a handful use, and the schedule's own
-//! `Schedule<HirProgram, S, C>` sink type would change for all of them. The
+//! passes would carry a parameter that a handful use, and the sink type of the
+//! schedule that runs them would change for all of them. The
 //! journal is a property of a *compilation run*, not of the program, so it is
 //! also not a field on `HirProgram` — which is `Clone`,
 //! and cloning a log is meaningless.

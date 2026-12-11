@@ -169,7 +169,7 @@ fn resolve_backing(ctx: &mut LowerCtx, decl: &EnumDecl, span: Span) -> HirType {
         return DEFAULT_BACKING;
     };
     let ty = resolve_type(ctx, ast_ty, span);
-    if limits::signed_range_of(&ty).is_some() {
+    if limits::int_range_of(&ty).is_some() {
         ty
     } else {
         let pretty = ctx.pretty_type(&ty);

@@ -502,8 +502,8 @@ fn test_every_transfer_given_bottom_answers_bottom() {
 }
 
 // ─────────────────────────────────────────────────────────────────────
-// Remainder. The sign rule is the classic modelling error: in Rust and
-// in LLVM `%` takes the sign of the DIVIDEND, so `(-7) % 3 == -1` and
+// Remainder. The sign rule is the classic modelling error: on the
+// machine `%` takes the sign of the DIVIDEND, so `(-7) % 3 == -1` and
 // not `2`. A transfer that assumed the mathematical modulus would bound
 // a negative dividend's remainder to `[0, |c|-1]` — excluding every
 // value it can actually take.
@@ -708,7 +708,7 @@ fn test_bitor_and_bitxor_of_a_range_crossing_zero_refuse_to_bound() {
 
 #[test]
 fn test_shift_transfers_over_every_count_range_are_sound() {
-    // Rust panics on a shift count outside `0..bits`, so the concrete side is
+    // The oracle panics on a shift count outside `0..bits`, so the concrete side is
     // defined only where the abstract side claims to model it. A count range
     // that is negative or too wide must answer ⊤ rather than a bound.
     for a in all_intervals() {
@@ -800,7 +800,7 @@ fn test_shr_of_a_negative_range_keeps_the_sign_where_ushr_refuses_to() {
 
 #[test]
 fn test_shr_of_an_oversized_count_saturates_the_count_instead_of_panicking() {
-    // A shift of 128 or more is UB for the machine and a panic for Rust's `>>`.
+    // A shift of 128 or more is UB for the machine and a panic for the oracle.
     // The endpoint helper clamps it, so the transfer answers the limit shift
     // rather than aborting the compiler.
     assert_eq!(Interval::constant(-1).shr(1000), Interval::constant(-1));

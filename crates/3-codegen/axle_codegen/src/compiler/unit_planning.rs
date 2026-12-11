@@ -89,8 +89,8 @@ fn host_parallelism() -> usize {
 ///
 /// Read after internalisation and dead-stripping, so it is the set the program
 /// reaches, which the HIR cannot say. A bodyless declaration is excluded; a
-/// name that is not valid UTF-8 cannot match an Axle symbol and is dropped
-/// rather than lossily converted.
+/// name that is not valid UTF-8 is converted lossily, and the result matches
+/// no Axle symbol.
 pub(super) fn defined_symbols(module: &Module<'_>) -> HashSet<String> {
     module
         .functions()

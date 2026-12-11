@@ -220,8 +220,8 @@ impl Compiler {
 
     /// Fold a bitcode blob into the user module before the object is emitted,
     /// so Axle-defined stdlib and runtime bodies are visible to lld. The
-    /// production form of [`link_with_stdlib`](Self::link_with_stdlib)'s
-    /// test-only single-blob path. An empty blob is ignored.
+    /// several-blob form of [`link_with_stdlib`](Self::link_with_stdlib)'s
+    /// single-blob path. An empty blob is ignored.
     pub fn with_extra_bitcode(mut self, bc: &'static [u8]) -> Self {
         if !bc.is_empty() {
             self.extra_bitcodes.push(bc);

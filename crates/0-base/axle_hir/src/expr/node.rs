@@ -64,10 +64,10 @@ impl HirExpr {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir_core::ids::{BuiltinId, FunctionId, ImportId, LocalId, MethodId, TypeId};
+    use axle_hir_core::ids::LocalId;
 
     use super::*;
-    use crate::expr::{HirCallTarget, HirLValue};
+    use crate::expr::HirLValue;
 
     #[test]
     fn test_recovery_placeholder_unit_typed_error_node_is_one_and_void_value_is_not() {
@@ -90,7 +90,7 @@ mod tests {
     }
 
     #[test]
-    fn construct_int_literal() {
+    fn test_new_int_literal_keeps_its_kind_and_type() {
         let e = HirExpr::new(
             HirNodeId::new(0),
             Span::dummy(),
@@ -102,30 +102,13 @@ mod tests {
     }
 
     #[test]
-    fn construct_error_placeholder() {
+    fn test_error_builds_the_error_kind() {
         let e = HirExpr::error(HirNodeId::new(1), Span::dummy(), HirType::Unit);
         assert!(matches!(e.kind, HirExprKind::Error));
     }
 
     #[test]
-    fn call_target_variants() {
-        let _ = HirCallTarget::Function(FunctionId::new(0));
-        let _ = HirCallTarget::Method {
-            class: TypeId::new(1),
-            method: MethodId::new(2),
-        };
-        let _ = HirCallTarget::Builtin(BuiltinId::new(3));
-        let _ = HirCallTarget::Constructor(TypeId::new(4));
-        let _ = HirCallTarget::Indirect(Box::new(HirExpr::error(
-            HirNodeId::new(0),
-            Span::dummy(),
-            HirType::Unit,
-        )));
-        let _ = HirCallTarget::Import(ImportId::new(6));
-    }
-
-    #[test]
-    fn lvalue_local_roundtrip() {
+    fn test_lvalue_local_carries_its_id() {
         let lv = HirLValue::Local(LocalId::new(3));
         if let HirLValue::Local(id) = lv {
             assert_eq!(id, LocalId::new(3));

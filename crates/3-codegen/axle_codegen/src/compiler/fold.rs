@@ -51,7 +51,8 @@ impl Compiler {
     /// in the staticlib, so no competing symbol is emitted and a non-inlined
     /// call still resolves.
     ///
-    /// Gated to `-O ≥ 2` (`runs_optimiser`) on a **host** target: the fold pays
+    /// Gated by [`Self::folds_native_leaves`], of which two conditions are
+    /// about cost — `-O ≥ 2` (`runs_optimiser`) on a **host** target: the fold pays
     /// only under the `default<O…>` pipeline that inlines and hoists these
     /// leaves, and the native IR carries the host datalayout and triple, which
     /// a cross-target module would contradict. A cross, `-O0` or `-O1` build

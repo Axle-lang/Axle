@@ -16,7 +16,7 @@
 //!   overflow during the fold itself, any non-constant subtree, or
 //!   an intermediate result that escapes the width it is computed in
 //!   (which would wrap at runtime — folding past it would miscompile).
-//! - [`limits::signed_range_of`] reports the inclusive bounds of
+//! - [`limits::int_range_of`] reports the inclusive bounds of
 //!   each signed integer HIR type, and [`limits::fits`] — the helper
 //!   the overflow sites actually call (`var_decl`, `const_fold`,
 //!   `enum_`) — wraps it to answer "does this value fit this type?".
