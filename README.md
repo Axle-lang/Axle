@@ -5,7 +5,7 @@
 # Axle
 
 **Low-level control, high-level code.**<br/>
-Classes, generics and `match` the way you would write them in Kotlin or Swift,<br/>
+Classes, generics and `match` in readable, statically typed source,<br/>
 compiled ahead of time through LLVM into one native binary.<br/>
 **No garbage collector. No lifetime annotations. No runtime.**
 
@@ -85,10 +85,9 @@ Lists, maps, sets, JSON, regex, sockets, an HTTP client, tasks and async I/O, an
 </tr>
 </table>
 
-Systems languages make you choose: C and C++ hand you the machine and its
-footguns, Rust closes the safety gap and charges it back in lifetime annotations,
-high-level languages tax every run with a garbage collector. Axle's bet is that the
-choice is not forced. The ownership a Rust programmer spells out, Axle **infers**:
+Native code usually makes you choose: manage memory by hand, spell out
+ownership in annotations, or pay a garbage collector on every run. Axle's bet is that the
+choice is not forced. Ownership is **inferred**:
 the compiler runs the ownership and escape analyses and writes every release
 itself.
 
